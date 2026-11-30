@@ -20,7 +20,7 @@ Ship v1 of the Kaleo Dock Windows app in about 10 days of build time. It must be
 9. Settings window: general (start with Windows, edge, size), apps, widgets, scenes, styles, hotkeys, license, about.
 10. Performance: under 1% CPU and under 150MB RAM when idle.
 11. Privacy: no account, no telemetry.
-12. License: activation screen with a license key. Keys are Ed25519-signed on our server (the site's Paddle webhook, built separately) and verified offline in the app with the public key. Unlicensed = setup only, with a clear "Activate" prompt (no trial).
+12. License: activation screen with a license key. Keys are Ed25519-signed on our server (the site's Paddle webhook, built separately) and verified offline in the app with the public key. 7-day free trial with every feature, counted from first launch and stored per device; after it ends, the dock stays usable for setup only, with a clear "Buy" and "Activate" prompt. One license covers 3 PCs. All future updates included.
 13. Updates: Tauri updater with signed release artifacts on GitHub Releases.
 14. Installer: MSI/NSIS via the Tauri bundler. MSIX for the Microsoft Store later.
 
