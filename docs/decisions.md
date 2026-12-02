@@ -14,3 +14,6 @@
 - Headline: "Windows finally feels like yours."
 - Fonts: Funnel Display + Funnel Sans.
 - Default glass: clean clear liquid glass. Other styles: Prism, Frost, Solid dark.
+
+- Price (2026-12-02): $6.99 launch price, $12.99 regular price after the launch period. Lifetime license either way. The app's Buy prompt must read the current price from the license server or a config, not hard-code it.
+- Builder widgets at launch (2026-12-02): GitHub (open PRs, CI, streak, stars), Vercel/Netlify deploy status, local dev server ports, Docker containers, Claude Code usage (read from local files). Everything else in the Builders category (Codex, Cursor, Grok, API spend, Jira, Linear, Slack, meeting join, Stripe, PostHog/Plausible, Product Hunt, Sentry, uptime) is Coming soon.
