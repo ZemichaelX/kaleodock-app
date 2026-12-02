@@ -12,11 +12,12 @@ Ship v1 of the Kaleo Dock Windows app in about 10 days of build time. It must be
 1. Dock window: a borderless, transparent, always-on-top window reserved on the bottom edge (Windows AppBar API via SHAppBarMessage, so maximised windows don't go under it). Top edge as an option.
 2. Taskbar: auto-hide the Windows taskbar while Kaleo runs (or hide fully, user's choice), and ALWAYS restore it on quit, crash or uninstall (panic handler + a small watchdog process).
 3. Apps: pinned apps (user picks) plus open windows (EnumWindows, icons, active state, click to focus or launch, right-click: close, pin/unpin). Magnify on hover, open-app dots.
-4. Widgets (15 to 20 for v1, quality over count): clock, date/calendar (iCal URL), pomodoro, timer, now playing with controls (Windows media session, GlobalSystemMediaTransportControls), volume, battery, CPU, RAM, network, weather (Open-Meteo, no key), todos, notes, quick toggles where Windows allows. Drag to add and reorder in a Widgets panel.
+4. Widgets (owner decision 2026-12-02: 200+ widgets at launch, as the site claims; build a widget framework first so widgets are cheap to add, then ship the core set below at full quality and fill the catalogue in docs/widget-catalog from the site's src/lib/widgetCatalog.ts): clock, date/calendar (iCal URL), pomodoro, timer, now playing with controls (Windows media session, GlobalSystemMediaTransportControls), volume, battery, CPU, RAM, network, weather (Open-Meteo, no key), todos, notes, quick toggles where Windows allows. Drag to add and reorder in a Widgets panel.
 5. Island: a floating pill at the top centre that morphs for live moments: now playing, timer/pomodoro, charging, and an "app launched" toast. Expands on hover.
-6. Scenes: Focus, Game, Stream, Chill, Night. Each scene stores wallpaper, dock layout, widget set, accent colour, glass style and Do Not Disturb (Focus Assist where possible). Global hotkeys Alt+1 to Alt+5 (configurable). Auto-switch: when a fullscreen game starts, switch to Game, and optionally by time of day.
+6. Scenes: Focus, Game, Stream, Chill, Night, Code, Create (seven, decided 2026-12-02). Each scene stores wallpaper, dock layout, widget set, accent colour, glass style and Do Not Disturb (Focus Assist where possible). Global hotkeys Alt+1 to Alt+7 (configurable). Auto-switch: when a fullscreen game starts, switch to Game, and optionally by time of day.
 7. Styles: Clear (default, clean clear glass), Frost, Solid dark, Solid light. Use Windows Acrylic/Mica backdrop as the base, plus our own highlight and rim drawn in the UI.
 8. Fullscreen: the dock and Island step aside when a fullscreen app or game covers the display.
+8b. Dock edge (bottom, left, right) and size S/M/L, and import/export of setup codes in the same format as the site's playground (the site promises both).
 9. Settings window: general (start with Windows, edge, size), apps, widgets, scenes, styles, hotkeys, license, about.
 10. Performance: under 1% CPU and under 150MB RAM when idle.
 11. Privacy: no account, no telemetry.
@@ -25,7 +26,7 @@ Ship v1 of the Kaleo Dock Windows app in about 10 days of build time. It must be
 14. Installer: MSI/NSIS via the Tauri bundler. MSIX for the Microsoft Store later.
 
 ## Later (not v1)
-Multi-monitor per-screen docks, side placement, Theme Studio, setup codes, widget SDK, more widget packs (founder, trader, creator, gamer).
+Multi-monitor per-screen docks, Theme Studio, widget SDK, more widget packs (founder, trader, creator, gamer).
 
 ## Code signing and distribution (decide early)
 Unsigned installers trigger the "Windows protected your PC" warning, which kills sales.
