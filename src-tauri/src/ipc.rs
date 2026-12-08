@@ -144,19 +144,15 @@ fn dock_settled<R: Runtime>(app: AppHandle<R>) {
     let _ = app;
 }
 
-/// The UI painted its first frame: the dock is visible. Logged as the
-/// startup metric that CI reads.
+/// The UI painted its first frame. Once the core has also shown the window,
+/// the dock is on screen: that moment is logged as the start-up time CI reads.
 #[tauri::command]
 #[specta::specta]
 #[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
 fn dock_ready<R: Runtime>(app: AppHandle<R>) {
     // Idle from the start: memory goes Low unless the pointer arrives.
     crate::memory::set_active(&app, false);
-    if let Some(ms) = crate::startup_age_ms() {
-        tracing::info!(dock_visible_ms = ms, "startup");
-    } else {
-        tracing::info!("startup: dock visible");
-    }
+    crate::startup_step(crate::StartupStep::Painted);
 }
 
 #[tauri::command]

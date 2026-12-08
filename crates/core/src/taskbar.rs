@@ -19,6 +19,9 @@ pub enum TaskbarState {
     KeptNoWatchdog,
     /// Hiding failed and was rolled back.
     KeptAfterError,
+    /// Explorer wasn't running yet (an early start at sign-in, or a restart
+    /// in progress). The taskbar is hidden once it appears.
+    WaitingForShell,
 }
 
 pub struct TaskbarService<S, R> {
@@ -61,6 +64,13 @@ impl<S: TaskbarShell, R: LogonRecovery> TaskbarService<S, R> {
                 info!(?self.mode, original_autohide, logon_recovery_armed, "taskbar hidden");
                 TaskbarState::Hidden { mode: self.mode }
             }
+            Err(GuardError::ShellUnavailable) => {
+                // Nothing reached a shell. A journal written on the way stays:
+                // the watchdog restores from it if we end before Explorer
+                // starts, and the next hide reuses it.
+                info!("Explorer isn't running yet; the taskbar is hidden once it starts");
+                TaskbarState::WaitingForShell
+            }
             Err(err) => {
                 warn!(%err, "could not hide the taskbar, rolling back");
                 // restore() logs its own failure; the watchdog retries.
@@ -68,6 +78,16 @@ impl<S: TaskbarShell, R: LogonRecovery> TaskbarService<S, R> {
                 TaskbarState::KeptAfterError
             }
         };
+        self.state
+    }
+
+    /// Explorer (re)started: hide the new taskbar, or do the hide that had
+    /// to wait for it.
+    pub fn shell_started(&mut self) -> TaskbarState {
+        if self.state == TaskbarState::WaitingForShell {
+            return self.hide(true);
+        }
+        self.reassert();
         self.state
     }
 
@@ -108,10 +128,14 @@ mod tests {
         autohide: Cell<bool>,
         visible: Cell<bool>,
         fail_hide: bool,
+        running: Cell<bool>,
     }
 
     impl TaskbarShell for &Shell {
         fn is_autohide(&self) -> Result<bool, GuardError> {
+            if !self.running.get() {
+                return Err(GuardError::ShellUnavailable);
+            }
             Ok(self.autohide.get())
         }
         fn set_autohide(&self, on: bool) -> Result<(), GuardError> {
@@ -126,6 +150,9 @@ mod tests {
             Ok(())
         }
         fn show_all(&self) -> Result<(), GuardError> {
+            if !self.running.get() {
+                return Err(GuardError::ShellUnavailable);
+            }
             self.visible.set(true);
             Ok(())
         }
@@ -146,6 +173,7 @@ mod tests {
             autohide: Cell::new(false),
             visible: Cell::new(true),
             fail_hide,
+            running: Cell::new(true),
         }
     }
 
@@ -195,6 +223,29 @@ mod tests {
         assert_eq!(service.state(), TaskbarState::Visible);
         service.reassert();
         assert!(shell.visible.get());
+        Ok(())
+    }
+
+    #[test]
+    fn hides_once_explorer_starts() -> TestResult {
+        let dir = tempfile::tempdir()?;
+        let shell = shell(false);
+        shell.running.set(false);
+        let guard = TaskbarGuard::new(&shell, JournalStore::in_dir(dir.path()), NoRecovery);
+        let mut service = TaskbarService::new(guard, HideMode::Full);
+        assert_eq!(service.hide(true), TaskbarState::WaitingForShell);
+        shell.running.set(true);
+        assert_eq!(
+            service.shell_started(),
+            TaskbarState::Hidden {
+                mode: HideMode::Full
+            }
+        );
+        assert!(!shell.visible.get());
+        assert!(shell.autohide.get());
+        service.restore()?;
+        assert!(shell.visible.get());
+        assert!(!shell.autohide.get());
         Ok(())
     }
 }

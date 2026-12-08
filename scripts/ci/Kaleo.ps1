@@ -58,6 +58,13 @@ function Stop-Dock([string]$Exe, $Process) {
 
 function Get-WatchdogProcesses { @(Get-Process -Name 'kaleo-watchdog' -ErrorAction SilentlyContinue) }
 
+# The long-lived watcher only: `kaleo-watchdog --spawn` is a launcher that
+# lives a few milliseconds and must not be mistaken for it.
+function Get-Watchers {
+    @(Get-CimInstance Win32_Process -Filter "Name = 'kaleo-watchdog.exe'" |
+        Where-Object CommandLine -match '--watch ')
+}
+
 function Find-InstalledDock {
     $candidates = @(
         (Join-Path $env:LOCALAPPDATA 'Kaleo Dock\kaleo-dock.exe'),

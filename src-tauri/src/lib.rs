@@ -33,6 +33,30 @@ pub fn run() -> ExitCode {
     }
 }
 
+/// What has to happen before the dock is on screen: the UI has painted its
+/// first frame, and the core has shown the window (after the watchdog is up).
+#[derive(Clone, Copy)]
+enum StartupStep {
+    Painted = 1,
+    Shown = 2,
+}
+
+/// Records a step; the one that completes the pair logs the start-up time,
+/// whichever order they come in.
+fn startup_step(step: StartupStep) {
+    use std::sync::atomic::{AtomicU8, Ordering};
+    static DONE: AtomicU8 = AtomicU8::new(0);
+    let bit = step as u8;
+    let before = DONE.fetch_or(bit, Ordering::SeqCst);
+    if before & bit == 0 && before | bit == 3 {
+        if let Some(ms) = startup_age_ms() {
+            tracing::info!(dock_visible_ms = ms, "startup");
+        } else {
+            tracing::info!("startup: dock visible");
+        }
+    }
+}
+
 /// Milliseconds since the process started.
 fn startup_age_ms() -> Option<u64> {
     #[cfg(windows)]

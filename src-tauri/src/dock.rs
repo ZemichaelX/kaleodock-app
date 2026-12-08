@@ -261,6 +261,7 @@ impl DockController {
             }
         }
         self.show_shadow();
+        crate::startup_step(crate::StartupStep::Shown);
     }
 
     fn on_watchdog_lost(&mut self) {
@@ -287,7 +288,7 @@ impl DockController {
             ShellEvent::TaskbarCreated => {
                 info!("Explorer restarted; claiming the dock band again");
                 self.appbar = None;
-                lock(&self.taskbar).reassert();
+                let _ = lock(&self.taskbar).shell_started();
                 self.watch_taskbar();
                 self.place();
             }

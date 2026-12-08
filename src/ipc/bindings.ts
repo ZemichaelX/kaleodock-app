@@ -9,8 +9,8 @@ import * as __TAURI_EVENT from "@tauri-apps/api/event";
 /** Commands */
 export const commands = {
 	/**
-	 *  The UI painted its first frame: the dock is visible. Logged as the
-	 *  startup metric that CI reads.
+	 *  The UI painted its first frame. Once the core has also shown the window,
+	 *  the dock is on screen: that moment is logged as the start-up time CI reads.
 	 */
 	dockReady: (options?: InvokeOptions) => __TAURI_INVOKE<void>("dock_ready", undefined, options),
 	/**

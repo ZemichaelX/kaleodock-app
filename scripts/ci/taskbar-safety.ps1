@@ -119,10 +119,10 @@ Record 'Killing the app tree (End process tree) restores the taskbar' {
 
 Record 'A killed watchdog is replaced' {
     $run = Start-Dock $dock
-    Wait-Until -What 'watchdog running' -Condition { (Get-WatchdogProcesses).Count -ge 1 } | Out-Null
-    $first = (Get-WatchdogProcesses)[0].Id
+    Assert-Hidden
+    $first = [int](Get-Watchers)[0].ProcessId
     Stop-Process -Id $first -Force
-    Wait-Until -What 'new watchdog' -Condition { @(Get-WatchdogProcesses | Where-Object Id -ne $first).Count -ge 1 } | Out-Null
+    Wait-Until -What 'new watchdog' -Condition { @(Get-Watchers | Where-Object ProcessId -ne $first).Count -ge 1 } | Out-Null
     Assert-Hidden
     Stop-Process -Id $run.Process.Id -Force
     Assert-Restored
@@ -150,6 +150,7 @@ Record 'A panic restores the taskbar' {
 
 Record 'Explorer restart: the dock hides the new taskbar again' {
     $run = Start-Dock $dock
+    Assert-Hidden
     Get-Process explorer | Stop-Process -Force
     Start-Sleep -Seconds 3
     if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer.exe }
@@ -159,6 +160,33 @@ Record 'Explorer restart: the dock hides the new taskbar again' {
     } | Out-Null
     Assert (-not $run.Process.HasExited) 'the dock survives an Explorer restart'
     Stop-Dock $dock $run.Process
+    Assert-Restored
+}
+
+# At sign-in the dock can start before Explorer has made the taskbar.
+# Windows restarts a killed Explorer by itself; on this CI machine only,
+# that is switched off for the test so the dock really starts without one.
+Record 'Started while Explorer is down: the taskbar is hidden once it starts' {
+    $winlogon = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'
+    $autoRestart = (Get-ItemProperty $winlogon -Name AutoRestartShell -ErrorAction SilentlyContinue).AutoRestartShell
+    Set-ItemProperty $winlogon -Name AutoRestartShell -Value 0 -Type DWord
+    try {
+        Get-Process explorer | Stop-Process -Force
+        Wait-Until -What 'Explorer gone' -Condition { -not (Get-Process explorer -ErrorAction SilentlyContinue) } | Out-Null
+        $offset = Get-LogLength
+        $run = Start-Process -FilePath $dock -PassThru
+        Wait-Until -TimeoutMs 30000 -What 'dock waiting for Explorer' -Condition {
+            (Read-LogSince $offset) -match "Explorer isn't running yet"
+        } | Out-Null
+    } finally {
+        if ($null -ne $autoRestart) { Set-ItemProperty $winlogon -Name AutoRestartShell -Value $autoRestart -Type DWord }
+        if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer.exe }
+    }
+    Wait-Until -TimeoutMs 30000 -What 'taskbar hidden once Explorer is back' -Condition {
+        $s = Get-TaskbarStatus $script:Watchdog
+        $s.shellRunning -and $s.primaryTaskbarVisible -eq $false -and $s.journal -eq 'present'
+    } | Out-Null
+    Stop-Dock $dock $run
     Assert-Restored
 }
 
@@ -255,7 +283,8 @@ Record 'Maximised windows end at the dock top: S, M, L at 100, 125, 150 and 175%
         }
     } finally {
         Set-DisplayScale 100
-        [void](Set-DisplayResolution $original.Width $original.Height)
+        $back = Set-DisplayResolution $original.Width $original.Height
+        Write-Host "Resolution back to $($original.Width)x$($original.Height): result $back"
         Stop-Process -Id $notepad.Id -Force -ErrorAction SilentlyContinue
         Stop-Dock $dock $run.Process
         Remove-Item (Join-Path $script:DataDir 'settings.json') -Force -ErrorAction SilentlyContinue

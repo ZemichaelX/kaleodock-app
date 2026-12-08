@@ -128,14 +128,14 @@ function Get-WindowAtPoint([int]$X, [int]$Y) {
 function Get-DisplayResolution {
     $dm = New-Object KaleoCi.Native+DEVMODE
     $dm.dmSize = [System.Runtime.InteropServices.Marshal]::SizeOf($dm)
-    [void][KaleoCi.Native]::EnumDisplaySettingsW($null, -1, [ref]$dm) # ENUM_CURRENT_SETTINGS
+    [void][KaleoCi.Native]::EnumDisplaySettingsW([NullString]::Value, -1, [ref]$dm) # ENUM_CURRENT_SETTINGS
     return [pscustomobject]@{ Width = $dm.dmPelsWidth; Height = $dm.dmPelsHeight }
 }
 
 function Set-DisplayResolution([int]$Width, [int]$Height) {
     $dm = New-Object KaleoCi.Native+DEVMODE
     $dm.dmSize = [System.Runtime.InteropServices.Marshal]::SizeOf($dm)
-    [void][KaleoCi.Native]::EnumDisplaySettingsW($null, -1, [ref]$dm) # ENUM_CURRENT_SETTINGS
+    [void][KaleoCi.Native]::EnumDisplaySettingsW([NullString]::Value, -1, [ref]$dm) # ENUM_CURRENT_SETTINGS
     $dm.dmPelsWidth = $Width
     $dm.dmPelsHeight = $Height
     $dm.dmFields = 0x80000 -bor 0x100000 # DM_PELSWIDTH | DM_PELSHEIGHT
