@@ -36,7 +36,7 @@ Three crates of Rust and one thin UI:
 | Part | Job | Depends on |
 |---|---|---|
 | `crates/taskbar-guard` | Hide and restore the Windows taskbar, the on-disk restore journal, crash-safe writes, rotating logs. Shared by the app and the watchdog so both restore with the same code. | `windows` only |
-| `crates/watchdog` (`kaleo-watchdog.exe`) | Waits for the app to end, then restores the taskbar. Also `--restore` (uninstaller, sign-in safety net) and `--status` (CI, support). About 300 KB, about 1 MB of RAM. | `taskbar-guard` |
+| `crates/watchdog` (`kaleo-watchdog.exe`) | Waits for the app to end, then restores the taskbar. Also `--restore` (uninstaller, sign-in safety net) and `--status` (CI, support). Idle: 0.8 MB private memory, no CPU (measured). | `taskbar-guard` |
 | `crates/core` (`kaleo-core`) | The system services. Each has its own module, error type and a seam (trait or pure function) so its logic is unit-tested on Linux CI. No UI code. | `taskbar-guard`, `windows` |
 | `src-tauri` (`kaleo-dock.exe`) | The app shell: creates windows, owns the IPC contract, wires services to windows. No business logic. | `kaleo-core`, Tauri 2 |
 | `src/` | React + TypeScript UI. Draws what the core says; never polls it. | generated IPC bindings, generated tokens |
@@ -150,7 +150,7 @@ Nothing polls. Every reaction starts from a Windows event:
 | Watchdog ends | app, blocked in `WaitForSingleObject` on a thread | Starts a new one (at most 5 a minute, then gives the taskbar back) |
 | `ABN_POSCHANGED` | dock window subclass | Re-claims the band. An unchanged band or window is not sent again (the shell answers every `ABM_SETPOS` with this notification), and a fight with another AppBar is rate-limited |
 | `ABN_FULLSCREENAPP` | dock window subclass | Dock steps behind the full-screen app, returns after |
-| `TaskbarCreated` (Explorer restarted) | dock window subclass | Re-registers the AppBar, hides the new taskbar, re-hooks it |
+| `TaskbarCreated` (Explorer restarted) | dock window subclass | Re-registers the AppBar, hides the new taskbar, re-hooks it. A dock that started before Explorer (early at sign-in) does its first hide here |
 | `EVENT_OBJECT_SHOW` on the taskbar | WinEvent hook (out of context) | Hides it again; stops if Windows fights back more than 10 times in 5 s |
 | `WM_DISPLAYCHANGE`, `WM_DPICHANGED` | dock window subclass | Re-claims the band at the new size and scale |
 | `PBT_APMRESUMEAUTOMATIC` | dock window subclass | Re-asserts the hide and the band after sleep |
