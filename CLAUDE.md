@@ -1,11 +1,11 @@
 # Kaleo Dock app - instructions for Claude
 
-This repo is the Kaleo Dock Windows app: a paid Windows 10/11 app ($6.99 one-time, lifetime) that replaces the taskbar with a dock, a morphing Island and five Scenes (Focus, Game, Stream, Chill, Night).
+This repo is the Kaleo Dock Windows app: a paid Windows 10/11 app ($6.99 launch price for 14 days, then $9.99, one-time, lifetime, 7-day trial, 3 PCs) that replaces the taskbar with a dock, a morphing Island and seven Scenes (Focus, Game, Stream, Chill, Night, Code, Create).
 
 ## Read before you start
 - docs/app-kickoff.md - scope, stack, build order and quality bar. This is the plan.
 - docs/decisions.md - product facts. Don't invent other facts.
-The marketing site lives in a separate repo (ZemichaelX/kaleodock-site). Match its look: Funnel Display + Funnel Sans, scene accent colours, the Clear glass default.
+The marketing site lives in a separate repo (ZemichaelX/kaleodock-site). Match its look: Funnel Display + Funnel Sans, scene accent colours, the Clear glass default. Design source: Figma file z9CWaJptH31WsgsGn3m8hi. Widget spacing: docs/widget-layout-rules.md.
 
 ## Non-negotiable rules
 - Never leave the user without a taskbar. Every way the app can exit (quit, crash, panic, kill, uninstall) must restore the Windows taskbar. Test this first and keep testing it.

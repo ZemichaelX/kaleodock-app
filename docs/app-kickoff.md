@@ -1,48 +1,61 @@
-# Kaleo Dock - Windows app kickoff brief
+# Kaleo Dock - Windows app kickoff brief (App Builder)
+
+Updated 2026-12-08. If this brief and docs/decisions.md disagree, decisions.md wins.
 
 ## Goal
-Ship v1 of the Kaleo Dock Windows app in about 10 days of build time. It must be stable before it's feature-rich: people pay $6.99 and judge it in the first minute.
+Ship v1 of the Kaleo Dock Windows app, stable before feature-rich. People pay $6.99 (launch, then $9.99) and judge it in the first minute. Launch is roughly 2 to 3 weeks out, so v1 scope below is cut hard; everything else ships as free updates.
 
 ## Stack
 - Tauri 2 (Rust core) + React + TypeScript + Vite for the UI. Small installer, built-in signed updater.
-- Windows 10 and 11, x64 first (arm64 later). No admin rights needed.
-- GitHub Actions on windows-latest builds the installer for every PR and uploads it as an artifact, so the owner can test without a dev setup.
+- Windows 10 and 11, x64 first. No admin rights.
+- UI matches the site: Funnel Display + Funnel Sans (JetBrains Mono for code text only), Glass Clear default (Prism, Frost, Solid), Scene accent colours, no #FFFFFF. Design source: Figma file z9CWaJptH31WsgsGn3m8hi (Foundations, Widgets, Marketing site > Dock and Specs sections). Spacing rules: docs/widget-layout-rules.md.
+
+## Non-negotiables
+- Never leave the user without a taskbar: quit, crash, panic, kill, uninstall all restore the Windows taskbar (panic handler + a separate watchdog process). Test this first and keep testing it.
+- Never modify Windows permanently. No registry hacks that survive the app, no Explorer patching.
+- No account, no telemetry. Only the license check and widgets the user turns on go online.
+- Idle under 1% CPU and under 150 MB RAM. Event-driven over polling.
+- Copy rules: short, specific, human. No exclamation marks, no em dashes, no "seamless", "unlock", "elevate". Never call a style "Liquid Glass" or "iOS".
 
 ## v1 scope (must ship)
-1. Dock window: a borderless, transparent, always-on-top window reserved on the bottom edge (Windows AppBar API via SHAppBarMessage, so maximised windows don't go under it). Top edge as an option.
-2. Taskbar: auto-hide the Windows taskbar while Kaleo runs (or hide fully, user's choice), and ALWAYS restore it on quit, crash or uninstall (panic handler + a small watchdog process).
-3. Apps: pinned apps (user picks) plus open windows (EnumWindows, icons, active state, click to focus or launch, right-click: close, pin/unpin). Magnify on hover, open-app dots.
-4. Widgets (owner decision 2026-12-02: 100+ widgets at launch, 200+ on the way; build a widget framework first so widgets are cheap to add, then ship the core set below at full quality and fill the catalogue in docs/widget-catalog from the site's src/lib/widgetCatalog.ts): clock, date/calendar (iCal URL), pomodoro, timer, now playing with controls (Windows media session, GlobalSystemMediaTransportControls), volume, battery, CPU, RAM, network, weather (Open-Meteo, no key), todos, notes, quick toggles where Windows allows. Drag to add and reorder in a Widgets panel.
-5. Island: a floating pill at the top centre that morphs for live moments: now playing, timer/pomodoro, charging, and an "app launched" toast. Expands on hover.
-6. Scenes: Focus, Game, Stream, Chill, Night, Code, Create (seven, decided 2026-12-02). Each scene stores wallpaper, dock layout, widget set, accent colour, glass style and Do Not Disturb (Focus Assist where possible). Global hotkeys Alt+1 to Alt+7 (configurable). Auto-switch: when a fullscreen game starts, switch to Game, and optionally by time of day.
-7. Styles: Clear (default, clean clear glass), Frost, Solid dark, Solid light. Use Windows Acrylic/Mica backdrop as the base, plus our own highlight and rim drawn in the UI.
-8. Fullscreen: the dock and Island step aside when a fullscreen app or game covers the display.
-8b. Dock edge (bottom, left, right) and size S/M/L, and import/export of setup codes in the same format as the site's playground (the site promises both).
-9. Settings window: general (start with Windows, edge, size), apps, widgets, scenes, styles, hotkeys, license, about.
-10. Performance: under 1% CPU and under 150MB RAM when idle.
-11. Privacy: no account, no telemetry.
-12. License: activation screen with a license key. Keys are Ed25519-signed on our server (the site's Paddle webhook, built separately) and verified offline in the app with the public key. 7-day free trial with every feature, counted from first launch and stored per device; after it ends, the dock stays usable for setup only, with a clear "Buy" and "Activate" prompt. One license covers 3 PCs. All future updates included.
-13. Updates: Tauri updater with signed release artifacts on GitHub Releases.
-14. Installer: MSI/NSIS via the Tauri bundler. MSIX for the Microsoft Store later.
+1. Dock window: borderless, transparent, always-on-top, reserved as a Windows AppBar (SHAppBarMessage) so maximised windows don't go under it. Bottom edge default; top, left and right as options. Nav-width or compact pill. Sizes S, M, L.
+2. Taskbar: auto-hide or fully hide the Windows taskbar while Kaleo runs, always restored (see non-negotiables).
+3. Apps: pinned plus open windows (icons, active state, open-app dots), click to focus or launch, right-click menu (pin/unpin, close window, recent files where Windows exposes them), magnify on hover, badges and progress where Windows exposes them, window previews on hover.
+4. Tray: Wi-Fi, Sound, Battery (liquid tile), Clock tiles; hidden tray icons in an overflow chevron; mic/camera/location in-use dots; input language. Click opens the Control Center (Wi-Fi, Bluetooth, airplane mode, volume and output, mic mute, brightness, Do Not Disturb; night light and battery saver best effort).
+5. Search: inline in the dock (apps, files, settings, web), keyboard first.
+6. Widgets, v1 set (quality over count, the rest as free updates): clock, calendar (read-only iCal link), now playing with controls (GlobalSystemMediaTransportControls), volume, battery, CPU, RAM, network, weather (Open-Meteo, no key), focus/pomodoro, timer, stopwatch, to-dos, notes, clipboard history, screen time (local), keep awake, downloads, screenshots, recycle bin, Claude Code usage (local files). Desktop placement and dock pinning, S/M/L, drag to add and reorder.
+7. Island: top-centre pill, only the 5 v1 states: now playing, timer/pomodoro (incl. Timer done), charging, app launched, Do Not Disturb. Notifications never use the Island.
+8. Notifications: a Kaleo toast from the dock's right end and a notification list from the tray bell, fed by the Windows notification listener (user grants access). Explain to the user how to turn off Windows' own banners if they want only ours.
+9. Scenes: Focus, Game, Stream, Chill, Night, Code, Create (seven). Each stores wallpaper, dock layout, widget set, accent, glass style and Do Not Disturb. Hotkeys Alt+1 to Alt+7, Alt+0 back to Desktop (configurable). Auto-switch to Game on a fullscreen game.
+10. Smart moments (one switch each): Focus when a calendar meeting starts, pause music on a call, quiet hours. (AI limit warning and renewal reminder can follow.)
+11. Fullscreen: dock and Island step aside on fullscreen apps and games.
+12. Wallpapers: the launch library plus "use my own" (folder, rotation). Live wallpapers later.
+13. Settings window: general (start with Windows, edge, size, pill), apps, widgets, scenes, styles, hotkeys, notifications, smart moments, license, about.
+14. License and trial: 7-day free trial in the app, then Activate. Activation calls the site API (POST https://kaleodock.com/api/license/activate, /deactivate, /validate with JSON {"key","deviceId"}, nothing else). Max 3 devices per key. The app stores the Ed25519-signed activation token (base64url(payload).base64url(signature), payload {v, lic, dev, env, max, iat, exp}), checks it offline with the public key (the owner supplies it), requires env "live", and re-validates online at least daily when connected. A "revoked" or "invalid_key" answer turns the license off; network errors don't. Errors: 400 invalid_request, 404 invalid_key / not_activated, 403 revoked, 409 device_limit, 429 rate_limited, 503 unavailable.
+15. Updates: Tauri updater with signed artifacts on GitHub Releases.
+16. Installer: NSIS via the Tauri bundler, built by GitHub Actions on every PR so the owner can test without a dev setup.
 
-## Later (not v1)
-Multi-monitor per-screen docks, Theme Studio, widget SDK, more widget packs (founder, trader, creator, gamer).
+## Later (free updates)
+Multi-monitor per-screen docks, Theme Studio, setup codes, widget SDK, more widget packs, live wallpapers, the remaining coming-soon widgets, AI limit and renewal smart moments.
 
-## Code signing and distribution (decide early)
-Unsigned installers trigger the "Windows protected your PC" warning, which kills sales.
-- Microsoft Store (MSIX): Microsoft signs Store apps and individual registration is free. Likely the strongest option for a seller in Ethiopia.
-- Azure Artifact Signing (formerly Trusted Signing): check whether individual identity validation is available outside the US/Canada before relying on it.
+## Code signing and distribution (decide in week 1)
+Unsigned installers trigger "Windows protected your PC", which kills sales. Options:
+- Microsoft Store (MSIX): Microsoft signs Store apps, individual registration is free. Strongest option for a seller in Ethiopia.
+- Azure Artifact Signing (formerly Trusted Signing): check whether individual identity validation is available outside the US/Canada.
 - A traditional OV code-signing certificate as a fallback.
+Research and recommend; the owner decides.
 
 ## Quality bar
-- Must survive: Explorer restart, sleep/resume, DPI changes, display changes, Windows dark/light switch.
-- Never leave the user without a taskbar.
+- Survives: Explorer restart, sleep/resume, DPI changes, display changes, Windows dark/light switch, RDP.
 - Test on the owner's Windows 11 PC; keep Windows 10 working.
+- Every PR has a short "how to test" list: what to click, what should happen, what might break.
 
-## Build order (one PR per step, stop after each for the owner to test)
-1. Skeleton: Tauri app, dock window as an AppBar on the bottom edge, taskbar hide/restore with watchdog, tray icon with Quit, CI installer build.
-2. Apps in the dock (pinned + open windows).
-3. Widgets core (clock, now playing, battery, CPU/RAM, weather, pomodoro).
-4. Island.
-5. Scenes + hotkeys + fullscreen detection.
-6. Styles, settings, license screen, updater, installer polish.
+## Build order (one branch and one PR per step; stop after step 1 for the owner to test)
+1. Skeleton: Tauri app, dock window as an AppBar on the bottom edge, taskbar hide/restore with watchdog and panic restore, GitHub Actions building the installer.
+2. Apps in the dock (pinned + open windows, right-click, previews).
+3. Tray tiles + Control Center.
+4. Widgets core (clock, now playing, battery, CPU/RAM, weather, focus).
+5. Island + notifications.
+6. Scenes, hotkeys, fullscreen detection, smart moments.
+7. Search, settings, styles, wallpapers.
+8. License and trial, updater, signed installer.
