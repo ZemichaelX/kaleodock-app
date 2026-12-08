@@ -82,7 +82,18 @@ function PxAt([double]$Dip, [double]$Scale) { [int][math]::Ceiling($Dip * $Scale
 function Write-DockSettings([string]$Size, [bool]$Reserve) {
     $json = @{ version = 2; taskbar = @{ mode = 'full' }; dock = @{ size = $Size; reserveSpace = $Reserve } }
     New-Item -ItemType Directory -Force -Path $script:DataDir | Out-Null
-    $json | ConvertTo-Json -Depth 4 | Set-Content -Path (Join-Path $script:DataDir 'settings.json') -Encoding utf8NoBOM
+    $text = $json | ConvertTo-Json -Depth 4
+    # Something may hold the file for a moment (the dock re-reading it after
+    # the last change, or Windows scanning it), as with any editor's save.
+    for ($attempt = 1; ; $attempt++) {
+        try {
+            Set-Content -Path (Join-Path $script:DataDir 'settings.json') -Value $text -Encoding utf8NoBOM -ErrorAction Stop
+            return
+        } catch {
+            if ($attempt -ge 20) { throw }
+            Start-Sleep -Milliseconds 100
+        }
+    }
 }
 
 Record 'Clean quit restores the taskbar and the work area' {
