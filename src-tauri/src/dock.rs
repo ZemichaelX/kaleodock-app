@@ -7,6 +7,7 @@
 
 use std::cell::RefCell;
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 use kaleo_core::appbar::{Edge, to_px};
 use kaleo_core::taskbar::TaskbarState;
@@ -24,6 +25,12 @@ use crate::app::{SharedTaskbar, lock};
 use crate::ipc::{DockPlacement, publish_placement};
 
 pub const LABEL: &str = "dock";
+
+/// Two AppBars that keep moving each other could loop forever. Past this
+/// many placements in one window we stop reacting to the shell's "position
+/// changed" until the window passes, so a fight can't burn CPU.
+const MAX_PLACEMENTS: u32 = 30;
+const PLACEMENT_WINDOW: Duration = Duration::from_secs(10);
 
 /// Tauri's default WebView2 switches, which we keep.
 const BASE_BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection";
@@ -53,6 +60,8 @@ struct DockController {
     appbar: Option<AppBar>,
     rehide: Option<RehideHook>,
     edge: Edge,
+    placements: u32,
+    placement_window_start: Instant,
 }
 
 thread_local! {
@@ -97,6 +106,8 @@ pub fn start(app: &AppHandle, taskbar: SharedTaskbar, watchdog_exe: PathBuf) -> 
         appbar: None,
         rehide: None,
         edge: Edge::Bottom,
+        placements: 0,
+        placement_window_start: Instant::now(),
     }));
     shell_window::attach(
         hwnd,
@@ -145,8 +156,13 @@ impl DockController {
             self.watch_taskbar();
         }
         self.place();
-        if let Err(err) = self.window.show() {
-            warn!(%err, "could not show the dock");
+        match &self.appbar {
+            Some(appbar) => appbar.show(),
+            None => {
+                if let Err(err) = self.window.show() {
+                    warn!(%err, "could not show the dock");
+                }
+            }
         }
     }
 
@@ -158,7 +174,12 @@ impl DockController {
 
     fn on_shell_event(&mut self, event: ShellEvent) {
         match event {
-            ShellEvent::AppBarPositionChanged | ShellEvent::DisplayChanged => self.place(),
+            ShellEvent::AppBarPositionChanged => {
+                if self.within_placement_budget() {
+                    self.place();
+                }
+            }
+            ShellEvent::DisplayChanged => self.place(),
             ShellEvent::FullscreenApp(open) => {
                 if let Some(appbar) = &self.appbar {
                     appbar.set_topmost(!open);
@@ -196,6 +217,18 @@ impl DockController {
         if hidden_full {
             self.rehide = taskbar_guard::windows::primary_taskbar().and_then(RehideHook::install);
         }
+    }
+
+    fn within_placement_budget(&mut self) -> bool {
+        if self.placement_window_start.elapsed() > PLACEMENT_WINDOW {
+            self.placement_window_start = Instant::now();
+            self.placements = 0;
+        }
+        self.placements += 1;
+        if self.placements == MAX_PLACEMENTS + 1 {
+            warn!("the dock band keeps being moved; pausing for a few seconds");
+        }
+        self.placements <= MAX_PLACEMENTS
     }
 
     /// Claims the band on the primary monitor and moves the window onto it.

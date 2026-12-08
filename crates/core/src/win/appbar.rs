@@ -8,7 +8,8 @@ use windows::Win32::UI::Shell::{
     ABM_SETPOS, ABM_WINDOWPOSCHANGED, APPBARDATA, SHAppBarMessage,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    HWND_NOTOPMOST, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos,
+    HWND_BOTTOM, HWND_TOPMOST, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    SetWindowPos, ShowWindow,
 };
 
 use super::monitor::{from_win, to_win};
@@ -104,14 +105,17 @@ impl AppBar {
         Ok(granted)
     }
 
-    /// Steps the dock back while a full-screen app or game is in front, and
-    /// returns it on top afterwards, as the Windows taskbar does.
+    /// Shows the dock without taking focus from the app the user is in.
+    pub fn show(&self) {
+        // SAFETY: `self.hwnd` is our live dock window. The return value is
+        // the previous visibility, not an error.
+        let _ = unsafe { ShowWindow(self.hwnd, SW_SHOWNOACTIVATE) };
+    }
+
+    /// Steps the dock behind a full-screen app or game, and back on top when
+    /// it closes, as the Windows taskbar does.
     pub fn set_topmost(&self, topmost: bool) {
-        let after = if topmost {
-            HWND_TOPMOST
-        } else {
-            HWND_NOTOPMOST
-        };
+        let after = if topmost { HWND_TOPMOST } else { HWND_BOTTOM };
         // SAFETY: `self.hwnd` is our live dock window; the flags keep its
         // size and position.
         let _ = unsafe {
