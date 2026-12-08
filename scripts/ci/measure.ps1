@@ -126,21 +126,30 @@ function Measure-Hover([string]$Label, [string]$Scenario, [int]$IdleSeconds, [in
     $y = $win.Top + [int](($win.Bottom - $win.Top) / 3)
     [void][KaleoCi.Native]::SetCursorPos(0, 0)
     $samples = [System.Collections.Generic.List[object]]::new()
+    $missed = 0
     for ($i = 0; $i -lt $Count; $i++) {
         Start-Sleep -Seconds $IdleSeconds
         $offset = Get-LogLength
         [void][KaleoCi.Native]::SetCursorPos($x, $y)
         $script:hoverLine = $null
-        Wait-Until -TimeoutMs 10000 -What 'hover log line' -Condition {
-            $text = Read-LogSince $offset
-            if ($text -match 'hover_first_frame_ms=([\d.]+) from_low=(\w+)') {
-                $script:hoverLine = [pscustomobject]@{ Ms = [double]$Matches[1]; FromLow = $Matches[2] -eq 'true' }
-                if ($text -match 'memory_level_us=(\d+)') { $script:hoverLine | Add-Member -NotePropertyName LevelUs -NotePropertyValue ([int]$Matches[1]) }
-                return $true
-            }
-            return $false
-        } | Out-Null
-        $samples.Add($script:hoverLine)
+        try {
+            Wait-Until -TimeoutMs 10000 -What 'hover log line' -Condition {
+                $text = Read-LogSince $offset
+                if ($text -match 'hover_first_frame_ms=([\d.]+) from_low=(\w+)') {
+                    $script:hoverLine = [pscustomobject]@{ Ms = [double]$Matches[1]; FromLow = $Matches[2] -eq 'true' }
+                    if ($text -match 'memory_level_us=(\d+)') { $script:hoverLine | Add-Member -NotePropertyName LevelUs -NotePropertyValue ([int]$Matches[1]) }
+                    return $true
+                }
+                return $false
+            } | Out-Null
+            $samples.Add($script:hoverLine)
+        } catch {
+            # No frame reported: say what the log shows (did the pointer arrive?)
+            # and keep measuring, so one case can't hide the others.
+            $missed++
+            Write-Host "Hover $($i + 1) of '$Label': no frame within 10 s. Log since the move:"
+            Write-Host (Read-LogSince $offset)
+        }
         Start-Sleep -Milliseconds 500
         [void][KaleoCi.Native]::SetCursorPos(0, 0)
     }
@@ -151,8 +160,9 @@ function Measure-Hover([string]$Label, [string]$Scenario, [int]$IdleSeconds, [in
         Label = $Label
         Bench = $Scenario
         Samples = $ms
-        MedianMs = $ms[[int][math]::Floor(($ms.Count - 1) / 2)]
-        MaxMs = $ms[-1]
+        Missed = $missed
+        MedianMs = if ($ms.Count) { $ms[[int][math]::Floor(($ms.Count - 1) / 2)] } else { $null }
+        MaxMs = if ($ms.Count) { $ms[-1] } else { $null }
         FromLow = @($samples | Where-Object FromLow).Count
         LevelSwitchUs = @($samples | Where-Object { $_.PSObject.Properties['LevelUs'] } | ForEach-Object LevelUs)
     }
@@ -163,6 +173,7 @@ function Measure-Hover([string]$Label, [string]$Scenario, [int]$IdleSeconds, [in
 $hover = @(
     Measure-Hover 'After 15 s idle, shipped (Low when idle)' 'hover-probe,renderer-limit' 15
     Measure-Hover 'After 15 s idle, memory kept Normal' 'hover-probe,renderer-limit,memory-normal' 15
+    Measure-Hover 'After 15 s idle, memory kept Normal, no shadow window' 'hover-probe,renderer-limit,memory-normal,no-shadow' 15
     Measure-Hover 'Warm: 1 s after the pointer left' 'hover-probe,renderer-limit' 1
 )
 
@@ -183,7 +194,7 @@ DWM = the compositor's private working set, which holds the shadow window's surf
 $($lines -join "`n")
 "@
 $hoverLines = $hover | ForEach-Object {
-    "| $($_.Label) | $($_.MedianMs) | $($_.MaxMs) | $($_.FromLow) of $($_.Samples.Count) | $($_.Samples -join ', ') | $($_.LevelSwitchUs -join ', ') |"
+    "| $($_.Label) | $($_.MedianMs) | $($_.MaxMs) | $($_.FromLow) of $($_.Samples.Count) | $($_.Missed) | $($_.Samples -join ', ') | $($_.LevelSwitchUs -join ', ') |"
 }
 $summary += @"
 
@@ -192,11 +203,16 @@ $summary += @"
 
 Input event timestamp to two animation frames after the hover style applied. "From Low" counts hovers that found the dock at the Low memory target. Level switch = time spent in SetMemoryUsageTargetLevel(Normal) on the UI thread.
 
-| Case | Median ms | Max ms | From Low | All samples ms | Level switch us |
-|---|---|---|---|---|---|
+| Case | Median ms | Max ms | From Low | No frame in 10 s | All samples ms | Level switch us |
+|---|---|---|---|---|---|---|
 $($hoverLines -join "`n")
 "@
 $summary | Out-File -Append -FilePath $env:GITHUB_STEP_SUMMARY
 $all | ConvertTo-Json -Depth 5 | Out-File (Join-Path $env:RUNNER_TEMP 'measurements.json')
 $hover | ConvertTo-Json -Depth 4 | Out-File (Join-Path $env:RUNNER_TEMP 'hover.json')
 Write-Host $summary
+
+# Every hover must reach a frame; the numbers above are written first so a
+# miss still leaves them to read.
+$missedCases = @($hover | Where-Object { $_.Missed -gt 0 } | ForEach-Object Label)
+if ($missedCases.Count) { throw "Hovers with no frame within 10 s: $($missedCases -join '; ')" }

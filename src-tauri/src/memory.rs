@@ -40,6 +40,7 @@ pub fn entered_from_low<R: Runtime>(app: &AppHandle<R>) -> bool {
 pub fn set_active<R: Runtime>(app: &AppHandle<R>, active: bool) {
     let state = app.state::<MemoryState>();
     let generation = state.generation.fetch_add(1, Ordering::SeqCst) + 1;
+    tracing::debug!(active, "dock pointer");
     if active {
         let was_low = state.low.swap(false, Ordering::SeqCst);
         state.entered_from_low.store(was_low, Ordering::SeqCst);

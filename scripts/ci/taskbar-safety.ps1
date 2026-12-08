@@ -96,7 +96,7 @@ Record 'Clean quit restores the taskbar and the work area' {
     Assert ($dockTop -eq $wa.Bottom) "the dock's top ($dockTop) should be where maximised windows end ($($wa.Bottom))"
     Assert ([KaleoCi.Native]::IsWindowVisible((Get-ShadowWindow))) 'the shadow window should be showing'
     $exStyle = [KaleoCi.Native]::GetWindowLongW((Get-ShadowWindow), -20) # GWL_EXSTYLE
-    Assert (($exStyle -band 0x20) -ne 0 -and ($exStyle -band 0x80000) -ne 0) 'the shadow window should be layered and click-through
+    Assert (($exStyle -band 0x20) -ne 0 -and ($exStyle -band 0x80000) -ne 0) 'the shadow window should be layered and click-through'
     Write-Host "Work area bottom with dock: $($wa.Bottom) of $($wa.ScreenHeight)"
     Stop-Dock $dock $run.Process
     Assert-Restored
