@@ -147,8 +147,8 @@ look in Task Manager (Details, sum the kaleo-dock, kaleo-watchdog and
 msedgewebview2 rows) on a real PC.
 Each run starts the dock, waits 15 s, then samples 30 s; by then the dock has
 been idle for over 10 s and WebView2 is at its Low memory target, as it would
-be for a user doing something else. Numbers below are from run 48095440471
-(commit 3d4be6c).
+be for a user doing something else. Numbers below are from run 48144520402
+(commit d0ab10a); start-up varies by about 0.3 s between runs on these VMs.
 
 How to read the memory columns:
 - **Private bytes** (commit): memory the processes have reserved for
@@ -161,80 +161,90 @@ How to read the memory columns:
 
 | Run | Start to dock on screen | Idle CPU (all processes) | Private bytes (commit) | Working set | Private working set (Task Manager's Memory) |
 |---|---|---|---|---|---|
-| Installed, first start (cold WebView2 profile) | 3 294 ms | 0.13% | 92.5 MB | 50.4 MB | 7.1 MB |
-| Installed, second start | 660 ms | 0.10% | 95.3 MB | 49.4 MB | 7.6 MB |
-| Installed, third start | 674 ms | 0.10% | 95.5 MB | 49.4 MB | 7.6 MB |
-| Bench: dock, shipped settings | 695 ms | 0.10% | 93.0 MB | 49.2 MB | 6.7 MB |
+| Installed, first start (profile warmed by the installer) | 970 ms | 0.10% | 99.5 MB | 51.1 MB | 8.2 MB |
+| Installed, second start | 946 ms | 0.10% | 94.4 MB | 49.5 MB | 7.6 MB |
+| Installed, third start | 925 ms | 0.08% | 98.5 MB | 49.4 MB | 7.5 MB |
+| Installed, cold WebView2 profile (no warm-up) | 1 641 ms | 0.16% | 92.7 MB | 48.8 MB | 6.8 MB |
+| Bench: dock, shipped settings | 856 ms | 0.16% | 95.3 MB | 50.7 MB | 7.9 MB |
 
 ### RAM by process (installed build, third start, idle)
 
 | Process | Private bytes | Working set | Private working set | CPU over 30 s |
 |---|---|---|---|---|
-| kaleo-dock | 5.8 MB | 23.9 MB | 4.1 MB | 0 ms |
-| webview2 browser | 32.9 MB | 1.4 MB | 0.6 MB | 47 ms |
-| webview2 crashpad-handler | 3.5 MB | 17.9 MB | 2.1 MB | 0 ms |
+| kaleo-dock | 5.9 MB | 23.9 MB | 4.1 MB | 0 ms |
+| webview2 browser | 33.1 MB | 1.4 MB | 0.6 MB | 47 ms |
+| webview2 crashpad-handler | 3.4 MB | 17.9 MB | 2.0 MB | 0 ms |
 | webview2 utility:mojom | 10.7 MB | 0.0 MB | 0.0 MB | 0 ms |
 | webview2 gpu-process | 12.2 MB | 0.0 MB | 0.0 MB | 0 ms |
 | webview2 utility:mojom | 7.4 MB | 0.0 MB | 0.0 MB | 0 ms |
-| webview2 renderer | 21.9 MB | 0.0 MB | 0.0 MB | 16 ms |
+| webview2 renderer | 24.7 MB | 0.0 MB | 0.0 MB | 0 ms |
 | kaleo-watchdog | 1.1 MB | 6.2 MB | 0.8 MB | 0 ms |
-| **Total (8 processes)** | **95.5 MB** | 49.4 MB | 7.6 MB | 0.10% of 2 CPUs |
+| **Total (8 processes)** | **98.5 MB** | 49.4 MB | 7.5 MB | 0.08% of 2 CPUs |
 
 ### Window architecture options (bench build)
 
 | Scenario | Processes | Private bytes | Private working set | Idle CPU |
 |---|---|---|---|---|
-| dock, shipped settings | 8 | 93.0 MB | 6.7 MB | 0.10% |
-| dock without the shadow window | 8 | 92.8 MB | 6.8 MB | 0.10% |
-| dock, memory kept Normal (no idle trim) | 8 | 93.0 MB | 57.0 MB | 0.10% |
-| dock + 1 web view, own renderers, Normal | 9 | 122.2 MB | 76.1 MB | 0.05% |
-| dock + 3 web views, own renderers, Normal | 11 | 169.7 MB | 106.8 MB | 0.39% |
-| dock + 1 web view, shared renderer, Normal | 8 | 99.4 MB | 62.5 MB | 0.10% |
-| dock + 3 web views, shared renderer, Normal | 8 | 107.1 MB | 70.0 MB | 0.16% |
-| dock + 1 web view, shipped settings | 8 | 99.5 MB | 7.9 MB | 0.13% |
-| dock + 3 web views, shipped settings | 9 | 129.1 MB | 7.6 MB | 0.13% |
-| dock + native layered window, Normal | 8 | 94.5 MB | 58.2 MB | 0.05% |
+| dock, shipped settings | 8 | 95.3 MB | 7.9 MB | 0.16% |
+| dock without the shadow window | 8 | 92.7 MB | 6.7 MB | 0.10% |
+| dock, memory kept Normal (no idle trim) | 8 | 95.5 MB | 59.6 MB | 0.18% |
+| dock + 1 web view, own renderers, Normal | 9 | 121.4 MB | 75.6 MB | 0.05% |
+| dock + 3 web views, own renderers, Normal | 11 | 173.1 MB | 107.4 MB | 0.16% |
+| dock + 1 web view, shared renderer, Normal | 8 | 97.0 MB | 61.1 MB | 0.10% |
+| dock + 3 web views, shared renderer, Normal | 8 | 107.4 MB | 71.0 MB | 0.05% |
+| dock + 1 web view, shipped settings | 8 | 97.6 MB | 7.0 MB | 0.16% |
+| dock + 3 web views, shipped settings | 9 | 127.6 MB | 8.7 MB | 0.21% |
+| dock + native layered window, Normal | 8 | 93.3 MB | 57.2 MB | 0.05% |
 
 ### Dock shadow cost
 
 | | With shadow | Without | Difference |
 |---|---|---|---|
-| Private bytes, our processes | 93.0 MB | 92.8 MB | +0.2 MB |
-| Private working set, our processes | 6.7 MB | 6.8 MB | -0.1 MB |
-| DWM private working set | 30.9 MB | 30.4 MB | +0.5 MB |
-| Idle CPU, all processes | 0.10% | 0.10% | noise |
+| Private bytes, our processes | 95.3 MB | 92.7 MB | +2.6 MB |
+| Private working set, our processes | 7.9 MB | 6.7 MB | +1.2 MB |
+| DWM private working set | 30.7 MB | 30.2 MB | +0.5 MB |
+| Idle CPU, all processes | 0.16% | 0.10% | noise |
 | Bitmap handed to DWM | 504 KB | | |
-| Render, once per size, scale or theme | 12 to 49 ms | | |
+| Render, once per size, scale or theme | 14 to 50 ms | | |
 
 ### First hover: pointer enter to the first frame that shows it
 
 | Case | Median | Max | Hovers that reached a frame | Found the dock at Low |
 |---|---|---|---|---|
-| After 15 s idle, shipped (Low when idle) | 10.6 ms | 18.1 ms | 6 of 6 | 6 |
-| After 15 s idle, memory kept Normal | 8.4 ms | 12.3 ms | 6 of 6 | 0 |
-| After 15 s idle, memory kept Normal, no shadow window | 9.2 ms | 17.3 ms | 6 of 6 | 0 |
-| Warm: 1 s after the pointer left | 7.8 ms | 10.6 ms | 6 of 6 | 0 |
+| After 15 s idle, shipped (Low when idle) | 12.5 ms | 18.0 ms | 6 of 6 | 6 |
+| After 15 s idle, memory kept Normal | 14.1 ms | 15.9 ms | 6 of 6 | 0 |
+| After 15 s idle, memory kept Normal, no shadow window | 13.5 ms | 14.9 ms | 6 of 6 | 0 |
+| Warm: 1 s after the pointer left | 4.8 ms | 6.2 ms | 6 of 6 | 0 |
 
 Against the budgets:
-- **Idle CPU, under 1%:** 0.10% for all 8 processes together, after 15 s (0.05 to 0.13% across runs).
-- **RAM, under 150 MB in total:** 95.5 MB of private bytes in total, WebView2 included; 7.6 MB in Task Manager's terms.
-- **Start-up, under 1 s:** 660 to 695 ms from process start to the dock on screen. The first start after installing takes 3.3 s, because WebView2 creates its profile folder then; every later start is under 1 s.
-- **First hover, under 100 ms:** 10.6 ms median, 18.1 ms worst, after 15 s idle at the Low memory target; 7.8 ms median when warm. Every hover reached a frame.
+- **Idle CPU, under 1%:** 0.08 to 0.16% for all 8 processes together.
+- **RAM, under 150 MB in total:** 94 to 99 MB of private bytes, WebView2
+  included; about 8 MB in Task Manager's terms.
+- **Start-up, under 1 s:** 0.6 to 0.97 s from process start to the dock on
+  screen, the first start after installing included. The installer creates
+  the WebView2 profile in a hidden window (`kaleo-dock --warm-up`, 3.5 s, part
+  of the 5.8 s silent install); without that, the first start took 5.5 s on a
+  fresh VM and 1.6 s with WebView2 already used once.
+- **First hover, under 100 ms:** 12.5 ms median, 18 ms worst, after 15 s idle
+  at the Low memory target; 4.8 ms median when warm. Every hover reached a
+  frame.
 
 What the numbers decided:
 - **Low memory target when idle, Normal on hover.** Keeping WebView2 at
   Normal costs about 50 MB of private working set for nothing while the dock
-  waits. Low gives it back, and the first hover after idle costs about 2 ms
-  more than on a dock that was never trimmed (10.6 against 8.4 ms median),
-  far inside the 100 ms budget. The switch back to Normal itself takes under
-  0.1 ms on the UI thread.
+  waits. Low gives it back, and the first hover after idle is as quick as on a
+  dock that was never trimmed (12.5 against 14.1 ms median in this run; the
+  two trade places between runs), far inside the 100 ms budget. The switch
+  back to Normal itself takes under 0.1 ms on the UI thread.
 - **One renderer for every web view** (`--renderer-process-limit=1`). At
   Normal, one extra web view costs about 19 MB of private working set in its
   own renderer and about 5 MB in the shared one, so the Island and toast
   (step 5) will share it. At idle (Low) the difference all but disappears.
-- **Native shadow.** No measurable CPU at idle; the compositor holds the
-  504 KB bitmap. Its one-off render runs just after the dock appears, so it
-  doesn't delay start-up.
+- **Native shadow.** No measurable CPU at idle. The compositor holds the
+  504 KB bitmap (+0.5 MB in DWM), and our process keeps 0.2 to 1.6 MB more
+  between runs, most likely the render's scratch memory that the heap holds
+  on to. Its one-off render runs just after the dock appears, so it doesn't
+  delay start-up.
 
 ## Event flow
 

@@ -1,6 +1,7 @@
 //! One running copy at a time, and a clean way to ask it to quit.
 
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+use std::time::Duration;
 
 use taskbar_guard::{INSTANCE_MUTEX_NAME, QUIT_EVENT_NAME};
 use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError, HANDLE, WAIT_OBJECT_0};
@@ -32,20 +33,25 @@ impl InstanceLock {
 
     /// Like [`Self::acquire`], but gives a copy that is still exiting up to
     /// `patience` to finish, so starting the dock right after quitting it
-    /// works. Returns the lock and how long it waited, or `None` if another
-    /// copy still holds it.
-    pub fn acquire_within(
-        patience: std::time::Duration,
-    ) -> windows::core::Result<Option<(Self, std::time::Duration)>> {
+    /// works. Returns the lock and how long it waited (zero if it was free),
+    /// or `None` if another copy still holds it.
+    pub fn acquire_within(patience: Duration) -> windows::core::Result<Option<(Self, Duration)>> {
         let started = std::time::Instant::now();
+        let mut first = true;
         loop {
             if let Some(lock) = Self::acquire()? {
-                return Ok(Some((lock, started.elapsed())));
+                let waited = if first {
+                    Duration::ZERO
+                } else {
+                    started.elapsed()
+                };
+                return Ok(Some((lock, waited)));
             }
+            first = false;
             if started.elapsed() >= patience {
                 return Ok(None);
             }
-            std::thread::sleep(std::time::Duration::from_millis(100));
+            std::thread::sleep(Duration::from_millis(100));
         }
     }
 }
