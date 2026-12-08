@@ -266,9 +266,7 @@ impl DockController {
             }
         }
         crate::startup_step(crate::StartupStep::Shown);
-        let _ = self
-            .app
-            .run_on_main_thread(|| with_dock(DockController::draw_deferred_shadow));
+        shell_window::post(self.hwnd, ShellEvent::Shown);
     }
 
     fn draw_deferred_shadow(&mut self) {
@@ -327,6 +325,7 @@ impl DockController {
                     self.show_shadow();
                 }
             }
+            ShellEvent::Shown => self.draw_deferred_shadow(),
         }
     }
 

@@ -48,6 +48,9 @@ pub enum ShellEvent {
     /// A system setting changed (light or dark apps, high contrast, ...).
     /// The handler re-reads what it needs; most of these change nothing.
     SettingsChanged,
+    /// Posted by the app after it showed the dock: work that can wait one
+    /// turn of the message loop (drawing the shadow) runs on it.
+    Shown,
 }
 
 impl ShellEvent {
@@ -61,6 +64,7 @@ impl ShellEvent {
             Self::Resumed => 6,
             Self::SessionEnding => 7,
             Self::SettingsChanged => 8,
+            Self::Shown => 9,
         }
     }
 
@@ -74,6 +78,7 @@ impl ShellEvent {
             6 => Self::Resumed,
             7 => Self::SessionEnding,
             8 => Self::SettingsChanged,
+            9 => Self::Shown,
             _ => return None,
         })
     }
@@ -116,7 +121,9 @@ fn make_tool_window(hwnd: HWND) {
     unsafe { SetWindowLongPtrW(hwnd, GWL_EXSTYLE, (style | tool) & !app) };
 }
 
-fn post(hwnd: HWND, event: ShellEvent) {
+/// Queues `event` for `hwnd`'s handler, to run on a later turn of the
+/// window's message loop.
+pub fn post(hwnd: HWND, event: ShellEvent) {
     // SAFETY: posting to our own window; no pointers are passed.
     let _ = unsafe { PostMessageW(Some(hwnd), DEFERRED, WPARAM(event.code()), LPARAM(0)) };
 }
@@ -206,6 +213,7 @@ mod tests {
             ShellEvent::Resumed,
             ShellEvent::SessionEnding,
             ShellEvent::SettingsChanged,
+            ShellEvent::Shown,
         ] {
             assert_eq!(ShellEvent::from_code(event.code()), Some(event));
         }
