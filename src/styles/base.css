@@ -1,0 +1,33 @@
+/* Window-level rules shared by every Kaleo surface. */
+@import "@fontsource-variable/funnel-sans";
+@import "@fontsource-variable/funnel-display";
+
+:root {
+  color: var(--kd-ink-primary);
+  font-family: var(--kd-type-text-body-family);
+  font-size: var(--kd-type-text-body-size);
+  line-height: var(--kd-type-text-body-line);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  color-scheme: light dark;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  /* Transparent window: only the glass we draw is visible. */
+  background: transparent;
+  overflow: hidden;
+  user-select: none;
+  cursor: default;
+}
+
+/* Windows high contrast: drop the glass effects, use system colours. */
+@media (forced-colors: active) {
+  :root {
+    color: CanvasText;
+  }
+}

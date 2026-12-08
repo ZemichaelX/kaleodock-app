@@ -1,0 +1,63 @@
+//! Monitor geometry and DPI.
+
+use windows::Win32::Foundation::{HWND, POINT, RECT};
+use windows::Win32::Graphics::Gdi::{
+    GetMonitorInfoW, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint,
+};
+use windows::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI};
+
+use crate::appbar::Rect;
+
+#[must_use]
+pub fn from_win(rect: RECT) -> Rect {
+    Rect {
+        left: rect.left,
+        top: rect.top,
+        right: rect.right,
+        bottom: rect.bottom,
+    }
+}
+
+#[must_use]
+pub fn to_win(rect: Rect) -> RECT {
+    RECT {
+        left: rect.left,
+        top: rect.top,
+        right: rect.right,
+        bottom: rect.bottom,
+    }
+}
+
+/// The primary monitor (the one at 0,0): bounds in physical pixels and its
+/// scale factor (1.0 = 96 DPI).
+#[must_use]
+pub fn primary_monitor() -> Option<(Rect, f64)> {
+    // SAFETY: MonitorFromPoint takes values only and always returns a monitor
+    // with MONITOR_DEFAULTTOPRIMARY.
+    let monitor = unsafe { MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY) };
+    let mut info = MONITORINFO {
+        cbSize: u32::try_from(size_of::<MONITORINFO>()).ok()?,
+        ..Default::default()
+    };
+    // SAFETY: `info` is initialised with its size and outlives the call.
+    if !unsafe { GetMonitorInfoW(monitor, &raw mut info) }.as_bool() {
+        return None;
+    }
+    let (mut dpi_x, mut dpi_y) = (0u32, 0u32);
+    // SAFETY: `monitor` is valid and both out-pointers live for the call.
+    let scale = match unsafe {
+        GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &raw mut dpi_x, &raw mut dpi_y)
+    } {
+        Ok(()) if dpi_x > 0 => f64::from(dpi_x) / 96.0,
+        _ => 1.0,
+    };
+    Some((from_win(info.rcMonitor), scale))
+}
+
+/// Scale factor of the monitor a window is on (1.0 = 96 DPI).
+#[must_use]
+pub fn scale_for(hwnd: HWND) -> f64 {
+    // SAFETY: GetDpiForWindow accepts any handle and returns 0 if invalid.
+    let dpi = unsafe { GetDpiForWindow(hwnd) };
+    if dpi == 0 { 1.0 } else { f64::from(dpi) / 96.0 }
+}

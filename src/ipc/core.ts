@@ -1,0 +1,23 @@
+// The only module that talks to the Rust core. Components get a `DockCore`
+// so tests can pass a fake one.
+import { commands, events } from "./bindings";
+import type { DockPlacement } from "./bindings";
+
+export type { DockPlacement };
+
+export interface DockCore {
+  getPlacement: () => Promise<DockPlacement>;
+  onPlacement: (listener: (placement: DockPlacement) => void) => Promise<() => void>;
+  ready: () => Promise<void>;
+  openMenu: () => Promise<void>;
+}
+
+export const tauriCore: DockCore = {
+  getPlacement: () => commands.getDockPlacement(),
+  onPlacement: (listener) =>
+    events.dockPlacementChanged.listen((event) => {
+      listener(event.payload);
+    }),
+  ready: () => commands.dockReady(),
+  openMenu: () => commands.openDockMenu(),
+};

@@ -1,0 +1,165 @@
+name: CI
+
+# Every PR: quality gates, a Windows installer to download, the taskbar
+# safety tests and the performance numbers on a real Windows desktop.
+on:
+  pull_request:
+  push:
+    branches: [main, "claude/**"]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  checks:
+    name: Checks (fmt, clippy, tests, deny, TypeScript)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Linux libraries for compiling the Tauri crate
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev
+      - uses: dtolnay/rust-toolchain@1.97.0
+        with:
+          components: rustfmt, clippy
+          targets: x86_64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@v2
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Sidecar placeholders (the watchdog is only built on Windows)
+        run: |
+          mkdir -p src-tauri/binaries
+          touch src-tauri/binaries/kaleo-watchdog-x86_64-unknown-linux-gnu
+      - name: Generated files are current (tokens, IPC bindings)
+        run: |
+          pnpm tokens
+          pnpm build
+          pnpm ipc
+          git diff --exit-code
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo test --workspace
+      - uses: EmbarkStudios/cargo-deny-action@v2
+      - run: pnpm typecheck
+      - run: pnpm lint
+      - run: pnpm test
+
+  windows:
+    name: Windows build and installer
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.97.0
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm sidecar
+      - name: Clippy for Windows (app and bench build)
+        run: |
+          cargo clippy --workspace --all-targets -- -D warnings
+          cargo clippy -p kaleo-dock --all-targets --features bench -- -D warnings
+      - name: Tests on Windows
+        run: cargo test --workspace --features kaleo-dock/bench
+      - name: Bench build (measurement only, never shipped)
+        shell: pwsh
+        run: |
+          pnpm tauri build --no-bundle --features bench
+          New-Item -ItemType Directory -Force bench-build | Out-Null
+          Copy-Item target/release/kaleo-dock.exe bench-build/kaleo-dock-bench.exe
+          Copy-Item target/release/kaleo-watchdog.exe bench-build/kaleo-watchdog.exe
+      - name: Installer (NSIS, per-user, no admin)
+        run: pnpm tauri build
+      - name: Sizes
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem target/release/bundle/nsis/*.exe | Select-Object -First 1
+          $rows = @(
+            "| Installer | $([math]::Round($installer.Length / 1MB, 2)) MB |",
+            "| kaleo-dock.exe | $([math]::Round((Get-Item target/release/kaleo-dock.exe).Length / 1MB, 2)) MB |",
+            "| kaleo-watchdog.exe | $([math]::Round((Get-Item target/release/kaleo-watchdog.exe).Length / 1KB, 0)) KB |"
+          )
+          "### Sizes`n`n| File | Size |`n|---|---|`n$($rows -join "`n")`n" | Out-File -Append $env:GITHUB_STEP_SUMMARY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kaleo-dock-installer
+          path: target/release/bundle/nsis/*.exe
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kaleo-dock-bench
+          path: bench-build/
+          if-no-files-found: error
+
+  safety:
+    name: Taskbar safety tests (real Windows desktop)
+    needs: windows
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-installer
+          path: installer
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-bench
+          path: bench-build
+      - name: Run the safety tests
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/taskbar-safety.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build)
+      - name: Logs
+        if: always()
+        shell: pwsh
+        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 80 }
+
+  measure:
+    name: Performance (startup, idle CPU, RAM)
+    needs: windows
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-installer
+          path: installer
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-bench
+          path: bench-build
+      - name: Measure
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/measure.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build)
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: measurements
+          path: ${{ runner.temp }}/measurements.json
+      - name: Logs
+        if: always()
+        shell: pwsh
+        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 60 }

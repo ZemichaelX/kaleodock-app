@@ -1,0 +1,57 @@
+/* The nav-width dock: one glass bar, inset from the screen sides and lifted
+   off the bottom edge (Figma 391:20658). The window covers the whole
+   reserved band so the shadow has room. */
+.dock-band {
+  position: relative;
+  height: 100%;
+}
+
+.dock {
+  position: absolute;
+  left: var(--kd-dock-inset);
+  right: var(--kd-dock-inset);
+  bottom: var(--kd-dock-edge-gap);
+  height: var(--kd-dock-height);
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  padding: var(--kd-dock-pad-y) var(--kd-dock-pad-right) var(--kd-dock-pad-y) var(--kd-dock-pad-left);
+  border-radius: var(--kd-dock-radius);
+  /* Glass Clear: tint, 1 px rim inside, top highlight, bottom shade, drop. */
+  background: var(--kd-glass-clear-fill);
+  border: 1px solid var(--kd-rim-edge);
+  box-shadow:
+    inset 0 1px 0.5px var(--kd-rim-highlight),
+    inset 0 -2px 8px var(--kd-rim-shade),
+    var(--kd-shadow-clear);
+  /* First paint fades in; only opacity animates. */
+  animation: dock-in var(--kd-dur-dock-placement-change) var(--kd-ease-standard) both;
+}
+
+.dock:focus-visible {
+  outline: 2px solid var(--kd-accent-focus-base);
+  outline-offset: 2px;
+}
+
+@keyframes dock-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dock {
+    animation: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .dock {
+    background: Canvas;
+    border-color: CanvasText;
+    box-shadow: none;
+  }
+}

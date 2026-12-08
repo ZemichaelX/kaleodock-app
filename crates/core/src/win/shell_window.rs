@@ -1,0 +1,223 @@
+//! Turns the shell messages the dock window receives into [`ShellEvent`]s.
+//!
+//! The dock window is subclassed: our procedure sees each message, lets the
+//! original procedure (Tauri's) run first, then reacts. Work that moves
+//! windows is posted back to the queue and handled on its own turn, so the
+//! handler never runs re-entrantly inside another window message.
+
+use std::cell::RefCell;
+use std::sync::OnceLock;
+
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GWL_EXSTYLE, GetWindowLongPtrW, PBT_APMRESUMEAUTOMATIC, PostMessageW, RegisterWindowMessageW,
+    SetWindowLongPtrW, WM_ACTIVATE, WM_APP, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ENDSESSION,
+    WM_NCDESTROY, WM_POWERBROADCAST, WM_WINDOWPOSCHANGED, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
+};
+use windows::core::w;
+
+use super::appbar::{Notify, notify};
+
+/// Message the shell sends AppBar notifications with.
+pub const APPBAR_CALLBACK: u32 = WM_APP + 0x4B;
+/// Message we post to ourselves to handle an event on its own turn.
+const DEFERRED: u32 = WM_APP + 0x4C;
+const SUBCLASS_ID: usize = 0x4B44; // "KD"
+
+/// AppBar notification codes (`ABN_*`), from `shellapi.h`.
+const ABN_POSCHANGED: usize = 1;
+const ABN_FULLSCREENAPP: usize = 2;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShellEvent {
+    /// Another AppBar or the taskbar changed: re-claim our band.
+    AppBarPositionChanged,
+    /// A full-screen app opened (true) or closed (false) on our monitor.
+    FullscreenApp(bool),
+    /// Explorer started or restarted: register again, hide the taskbar again.
+    TaskbarCreated,
+    /// Monitors, resolution or scaling changed.
+    DisplayChanged,
+    /// The PC woke from sleep.
+    Resumed,
+    /// Windows is signing out or shutting down. Handled synchronously: the
+    /// process may end as soon as the message returns.
+    SessionEnding,
+}
+
+impl ShellEvent {
+    fn code(self) -> usize {
+        match self {
+            Self::AppBarPositionChanged => 1,
+            Self::FullscreenApp(false) => 2,
+            Self::FullscreenApp(true) => 3,
+            Self::TaskbarCreated => 4,
+            Self::DisplayChanged => 5,
+            Self::Resumed => 6,
+            Self::SessionEnding => 7,
+        }
+    }
+
+    fn from_code(code: usize) -> Option<Self> {
+        Some(match code {
+            1 => Self::AppBarPositionChanged,
+            2 => Self::FullscreenApp(false),
+            3 => Self::FullscreenApp(true),
+            4 => Self::TaskbarCreated,
+            5 => Self::DisplayChanged,
+            6 => Self::Resumed,
+            7 => Self::SessionEnding,
+            _ => return None,
+        })
+    }
+}
+
+type Handler = RefCell<Box<dyn FnMut(ShellEvent)>>;
+
+fn taskbar_created_message() -> u32 {
+    static MESSAGE: OnceLock<u32> = OnceLock::new();
+    // SAFETY: the name is a static wide literal.
+    *MESSAGE.get_or_init(|| unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) })
+}
+
+/// Hooks `hwnd`'s messages and calls `handler` with shell events on the
+/// window's thread. Also makes the window a tool window, so the dock never
+/// shows in Alt+Tab or Task View.
+pub fn attach(hwnd: HWND, handler: Box<dyn FnMut(ShellEvent)>) -> windows::core::Result<()> {
+    let _ = taskbar_created_message();
+    make_tool_window(hwnd);
+    let data = Box::into_raw(Box::new(RefCell::new(handler)));
+    // SAFETY: `data` is a valid heap pointer we own; it is handed to the
+    // subclass and freed exactly once, in WM_NCDESTROY.
+    let attached =
+        unsafe { SetWindowSubclass(hwnd, Some(subclass_proc), SUBCLASS_ID, data as usize) };
+    if attached.as_bool() {
+        Ok(())
+    } else {
+        // SAFETY: the subclass was not installed, so we still own `data`.
+        drop(unsafe { Box::from_raw(data) });
+        Err(windows::core::Error::from_thread())
+    }
+}
+
+fn make_tool_window(hwnd: HWND) {
+    // SAFETY: reading and writing the extended style of our own window.
+    let style = unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) };
+    let tool = isize::try_from(WS_EX_TOOLWINDOW.0).unwrap_or_default();
+    let app = isize::try_from(WS_EX_APPWINDOW.0).unwrap_or_default();
+    // SAFETY: as above.
+    unsafe { SetWindowLongPtrW(hwnd, GWL_EXSTYLE, (style | tool) & !app) };
+}
+
+fn post(hwnd: HWND, event: ShellEvent) {
+    // SAFETY: posting to our own window; no pointers are passed.
+    let _ = unsafe { PostMessageW(Some(hwnd), DEFERRED, WPARAM(event.code()), LPARAM(0)) };
+}
+
+fn dispatch(hwnd: HWND, handler: &Handler, event: ShellEvent) {
+    if let Ok(mut handler) = handler.try_borrow_mut() {
+        handler(event);
+    } else if event != ShellEvent::SessionEnding {
+        // Busy (a nested message): try again on the next turn.
+        post(hwnd, event);
+    }
+}
+
+/// Maps a raw window message to the event it means for the dock, if any.
+fn classify(msg: u32, wparam: usize, lparam: isize) -> Option<ShellEvent> {
+    match msg {
+        APPBAR_CALLBACK => match wparam {
+            ABN_POSCHANGED => Some(ShellEvent::AppBarPositionChanged),
+            ABN_FULLSCREENAPP => Some(ShellEvent::FullscreenApp(lparam != 0)),
+            _ => None,
+        },
+        WM_DISPLAYCHANGE | WM_DPICHANGED => Some(ShellEvent::DisplayChanged),
+        WM_POWERBROADCAST if wparam == PBT_APMRESUMEAUTOMATIC as usize => Some(ShellEvent::Resumed),
+        _ if msg == taskbar_created_message() && msg != 0 => Some(ShellEvent::TaskbarCreated),
+        _ => None,
+    }
+}
+
+unsafe extern "system" fn subclass_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+    _id: usize,
+    data: usize,
+) -> LRESULT {
+    // SAFETY: Windows passes our arguments through unchanged; the original
+    // procedure must see every message first.
+    let result = unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) };
+    let handler = data as *const Handler;
+
+    match msg {
+        WM_NCDESTROY => {
+            // SAFETY: last message the window gets: unhook, then free the
+            // handler box created in `attach`.
+            unsafe {
+                let _ = RemoveWindowSubclass(hwnd, Some(subclass_proc), SUBCLASS_ID);
+            }
+            // SAFETY: `handler` came from Box::into_raw in `attach` and the
+            // subclass is gone, so nothing can reach it again.
+            drop(unsafe { Box::from_raw(handler.cast_mut()) });
+        }
+        WM_ACTIVATE => notify(hwnd, Notify::Activated),
+        WM_WINDOWPOSCHANGED => notify(hwnd, Notify::WindowPosChanged),
+        WM_ENDSESSION if wparam.0 != 0 => {
+            // SAFETY: `handler` lives until WM_NCDESTROY, which comes later.
+            dispatch(hwnd, unsafe { &*handler }, ShellEvent::SessionEnding);
+        }
+        DEFERRED => {
+            if let Some(event) = ShellEvent::from_code(wparam.0) {
+                // SAFETY: as above.
+                dispatch(hwnd, unsafe { &*handler }, event);
+            }
+        }
+        _ => {
+            if let Some(event) = classify(msg, wparam.0, lparam.0) {
+                post(hwnd, event);
+            }
+        }
+    }
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn event_codes_round_trip() {
+        for event in [
+            ShellEvent::AppBarPositionChanged,
+            ShellEvent::FullscreenApp(false),
+            ShellEvent::FullscreenApp(true),
+            ShellEvent::TaskbarCreated,
+            ShellEvent::DisplayChanged,
+            ShellEvent::Resumed,
+            ShellEvent::SessionEnding,
+        ] {
+            assert_eq!(ShellEvent::from_code(event.code()), Some(event));
+        }
+        assert_eq!(ShellEvent::from_code(0), None);
+    }
+
+    #[test]
+    fn classifies_appbar_notifications() {
+        assert_eq!(
+            classify(APPBAR_CALLBACK, ABN_FULLSCREENAPP, 1),
+            Some(ShellEvent::FullscreenApp(true))
+        );
+        assert_eq!(
+            classify(APPBAR_CALLBACK, ABN_POSCHANGED, 0),
+            Some(ShellEvent::AppBarPositionChanged)
+        );
+        assert_eq!(classify(APPBAR_CALLBACK, 0, 0), None);
+        assert_eq!(
+            classify(WM_DPICHANGED, 0, 0),
+            Some(ShellEvent::DisplayChanged)
+        );
+    }
+}
