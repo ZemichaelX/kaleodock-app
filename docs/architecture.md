@@ -50,6 +50,9 @@ why.
 - **Dock**: one transparent, always-on-top WebView2 window, registered as an
   AppBar. It covers the glass bar and, while the gap to the screen edge is
   inside our reserved band, that gap too (see "Reserved space").
+- **Dock shadow**: a native layered window (`WS_EX_LAYERED |
+  WS_EX_TRANSPARENT | WS_EX_NOACTIVATE`), no web view, directly below the
+  dock in the z-order. See "Dock shadow".
 - **Menus** (right-click): native Win32 menus through Tauri's menu API. No web
   view.
 - **Island, toast** (steps 5): decided from the numbers below. Every web view
@@ -58,38 +61,80 @@ why.
 - **Settings** (step 7): a web view created on open and destroyed on close, so
   it costs nothing while closed.
 
-The window never covers transparent space over another app: a WebView2
+The dock window never covers transparent space over another app: a WebView2
 window takes clicks on its transparent pixels too, so any margin around the
 glass would swallow clicks meant for the app behind it (a maximised
-browser's scrollbar arrow, for example). The cost is that the glass's drop
-shadow is clipped at the window's edges; it still shows in the gap while the
-gap is reserved. Hover magnification (step 2) grows icons beyond the glass;
-that will use a temporary window resize while hovering, for the same reason.
+browser's scrollbar arrow, for example). Hover magnification (step 2) grows
+icons beyond the glass; that will use a temporary window resize while
+hovering, for the same reason.
 
 ## Reserved space
 
-"Keep windows clear of the dock" (setting `dock.reserveSpace`, on by default)
-reserves a band exactly as deep as the dock, so maximised windows stop where
-the band starts. The 20 px gap between the dock and the screen edge is never
-reserved: maximised windows end 20 px below the top of the glass, which
-floats over their last 20 px. With the setting off nothing is reserved, the
-AppBar stays registered (it still tells us when a full-screen app opens) and
-maximised windows run under the dock.
+"Keep windows clear of the dock" (setting `dock.reserveSpace`, on by default):
 
-Reserved band in physical pixels (the dock height, rounded up). The Windows
-11 taskbar reserves 48 at 100%.
+- **On**: the dock sits 8 px from the screen edge and the band covers the
+  dock and that gap. Maximised windows end exactly at the dock's top, so no
+  status bar or download bar is ever covered.
+- **Off**: the dock floats 20 px from the edge and nothing is reserved.
+  Maximised windows run under it. The AppBar stays registered with an empty
+  band, so we still hear when a full-screen app opens.
+
+Reserved band in physical pixels. Height and gap are each rounded up at the
+scale and then added, so the band's inner edge is exactly the glass's top at
+every scale (a unit test checks this from 100% to 350% on every edge). The
+UI lays the glass out from the core's physical pixel values for the same
+reason. The Windows 11 taskbar reserves 48 at 100%.
 
 | Dock size | Height (DIP) | 100% | 125% | 150% | 175% | Share of a 1080 p screen at 100% |
 |---|---|---|---|---|---|---|
-| S | 48 | 48 | 60 | 72 | 84 | 4.4% |
-| M (default) | 62 | 62 | 78 | 93 | 109 | 5.7% |
-| L | 76 | 76 | 95 | 114 | 133 | 7.0% |
+| S | 48 | 56 | 70 | 84 | 98 | 5.2% |
+| M (default) | 62 | 70 | 88 | 105 | 123 | 6.5% |
+| L | 76 | 84 | 105 | 126 | 147 | 7.8% |
 | Setting off | | 0 | 0 | 0 | 0 | 0 |
 
-Step 1 reserved 82 at 100% (dock plus gap); M now reserves 62. The sizes are
-a proposal (Figma has one dock size, M); unit tests pin this table
-(`crates/core/src/appbar.rs`) and the safety suite checks the work area and
-the dock window for every size, on and off, on the CI desktop.
+Sizes S 48, M 62 and L 76 are final (owner, 2026-12-08). The CI safety suite
+maximises a real window at 1920 x 1080 and checks that its bottom edge is the
+dock's top for every size at 100, 125, 150 and 175%, with the scale and the
+setting changed while the dock runs. With the setting off, it checks that the
+dock floats 20 px up and that a click under it reaches the app.
+
+### Turning the setting on or off
+
+The glass moves 12 px (at 100%) between its two gaps, animated with a
+transform only (240 ms, the `dockPlacementChange` token; instant with
+reduced motion). The window can't animate, so:
+
+1. The core reserves the new band and stretches the dock window over the old
+   and new places, then tells the UI the glass moved `movePx` toward the edge.
+2. The UI anchors the glass to the window's screen-edge side (which did not
+   move), at its new place, and plays a transform from the old place to none.
+3. At the end the UI anchors the glass to the side that will stay put when
+   the window shrinks, waits for that frame, and calls `dockSettled`.
+4. The core shrinks the window to the new place and shows the shadow again.
+
+Because every resize happens on the side the glass is not anchored to, the
+glass never jumps. If the UI never answers, the core finishes on its own
+after 1.5 s. The shadow is hidden during the 240 ms move.
+
+Dock settings edited in `settings.json` apply while the app runs (a thread
+waits on a folder change notification; a file that doesn't parse is ignored
+until it does). The taskbar mode applies at the next start.
+
+## Dock shadow
+
+The Clear glass's drop shadow (`0 12px 32px`, 12% `#16181B` light, 28% black
+dark) is drawn by Rust into a premultiplied bitmap: an anti-aliased rounded
+rectangle, Gaussian-blurred (three box passes) and cut out under the glass,
+as CSS does. Compared with Chromium's own `box-shadow` at the same values the
+alpha differs by at most 6 of 255 (mean 0.4).
+
+The bitmap goes to the compositor with `UpdateLayeredWindow` and our copy is
+freed at once, so at idle the shadow costs no CPU and almost no memory in our
+process (the surface lives in DWM; see the measurements). It is redrawn only
+when the glass size, the scale or light/dark changes (Scenes will add their
+tint to the same key), and only moved otherwise. Hidden behind full-screen
+apps, during the gap animation and in high contrast (where the web view drops
+its shadows too).
 
 ### Measurements
 
@@ -103,13 +148,15 @@ Nothing polls. Every reaction starts from a Windows event:
 |---|---|---|
 | Process ends (any reason) | watchdog, blocked in `WaitForSingleObject` | Restores the taskbar unless a new instance is running |
 | Watchdog ends | app, blocked in `WaitForSingleObject` on a thread | Starts a new one (at most 5 a minute, then gives the taskbar back) |
-| `ABN_POSCHANGED` | dock window subclass | Re-claims the band (rate-limited so two AppBars can't loop) |
+| `ABN_POSCHANGED` | dock window subclass | Re-claims the band. An unchanged band or window is not sent again (the shell answers every `ABM_SETPOS` with this notification), and a fight with another AppBar is rate-limited |
 | `ABN_FULLSCREENAPP` | dock window subclass | Dock steps behind the full-screen app, returns after |
 | `TaskbarCreated` (Explorer restarted) | dock window subclass | Re-registers the AppBar, hides the new taskbar, re-hooks it |
 | `EVENT_OBJECT_SHOW` on the taskbar | WinEvent hook (out of context) | Hides it again; stops if Windows fights back more than 10 times in 5 s |
 | `WM_DISPLAYCHANGE`, `WM_DPICHANGED` | dock window subclass | Re-claims the band at the new size and scale |
 | `PBT_APMRESUMEAUTOMATIC` | dock window subclass | Re-asserts the hide and the band after sleep |
 | `WM_ENDSESSION` | dock window subclass | Restores the taskbar before sign-out or shutdown |
+| `WM_SETTINGCHANGE`, `WM_SYSCOLORCHANGE` | dock window subclass | Redraws the shadow if light/dark changed; hides it in high contrast |
+| A file in the data folder changes | settings thread, blocked in `WaitForSingleObject` | Re-reads `settings.json`, applies dock changes live |
 | Named event `Local\KaleoDock.Quit` | app, blocked on a thread | Clean exit (`kaleo-dock.exe --quit`, the installer) |
 
 Messages that move windows are posted back to the window's own queue and
@@ -118,7 +165,8 @@ message.
 
 Core to UI: the core owns each domain's state and pushes changes as typed
 events (step 1: `DockPlacementChanged`). The UI asks once on start
-(`getDockPlacement`) and then listens.
+(`getDockPlacement`) and then listens. `DockPlacement` carries the edge,
+the size, the setting and the glass's depth and gap in physical pixels.
 
 ## Never without a taskbar
 
@@ -159,7 +207,7 @@ global auto-hide setting); per-screen docks come later.
   payloads. `src/ipc/bindings.ts` is generated (`pnpm ipc`) and a test fails
   if it is stale.
 - Each command must be listed in `src-tauri/build.rs` and granted per window in
-  `src-tauri/capabilities/`. The dock window can call its five commands and
+  `src-tauri/capabilities/`. The dock window can call its six commands and
   listen to events; nothing else.
 - Strict CSP, no remote content, `freezePrototype`, no global Tauri object.
 
@@ -168,8 +216,8 @@ global auto-hide setting); per-screen docks come later.
 `design/tokens.json` was pulled from the Figma Foundations page (file
 `z9CWaJptH31WsgsGn3m8hi`). `pnpm tokens` generates `src/styles/tokens.css`
 (CSS variables, Light and Dark), `src/design/tokens.ts` and
-`crates/core/src/tokens.rs` (dock heights, gap and inset for the AppBar and
-the window). The generator
+`crates/core/src/tokens.rs` (dock heights, both gaps, inset, radius and the
+shadow, for the AppBar, the window and the shadow bitmap). The generator
 refuses `#FFFFFF`; a test scans the UI for it too.
 
 ## Files on disk
