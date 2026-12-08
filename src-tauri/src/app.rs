@@ -108,13 +108,14 @@ pub fn run() -> ExitCode {
 }
 
 fn build_and_run(taskbar: &SharedTaskbar) -> tauri::Result<()> {
-    let ipc = ipc::builder::<tauri::Wry>();
+    let ipc = ipc::builder();
     let setup_taskbar = Arc::clone(taskbar);
     let exit_taskbar = Arc::clone(taskbar);
 
     let app = tauri::Builder::default()
         .invoke_handler(ipc.invoke_handler())
         .manage(ipc::PlacementState::default())
+        .manage(crate::memory::MemoryState::default())
         .on_menu_event(|app, event| menu::on_event(app, &event))
         .on_window_event(|window, event| {
             // Alt+F4 on the dock must not close it: quit is in its menu.

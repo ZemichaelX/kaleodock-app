@@ -35,13 +35,20 @@ const PLACEMENT_WINDOW: Duration = Duration::from_secs(10);
 /// Tauri's default WebView2 switches, which we keep.
 const BASE_BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection";
 
+/// Every Kaleo surface shares one renderer process. Measured on CI, a second
+/// web view costs about 4 MB this way instead of about 19 MB. The trade-off:
+/// a renderer crash takes every surface down at once, so they are reloaded
+/// together.
+const SHARED_RENDERER: &str = "--renderer-process-limit=1";
+
 pub fn browser_args() -> String {
     #[cfg(feature = "bench")]
-    {
-        format!("{BASE_BROWSER_ARGS} {}", crate::bench::extra_browser_args())
-    }
+    let shared = crate::bench::renderer_limit();
     #[cfg(not(feature = "bench"))]
-    {
+    let shared = true;
+    if shared {
+        format!("{BASE_BROWSER_ARGS} {SHARED_RENDERER}")
+    } else {
         BASE_BROWSER_ARGS.to_owned()
     }
 }
@@ -151,6 +158,10 @@ pub fn stop(_app: &AppHandle) {
 
 impl DockController {
     fn on_watchdog_ready(&mut self, running: bool) {
+        info!(
+            startup_age_ms = kaleo_core::win::startup::process_age_ms(),
+            running, "watchdog ready"
+        );
         let state = lock(&self.taskbar).hide(running);
         if matches!(state, TaskbarState::Hidden { .. }) {
             self.watch_taskbar();

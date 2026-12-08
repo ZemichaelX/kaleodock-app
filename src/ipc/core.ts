@@ -10,6 +10,7 @@ export interface DockCore {
   onPlacement: (listener: (placement: DockPlacement) => void) => Promise<() => void>;
   ready: () => Promise<void>;
   openMenu: () => Promise<void>;
+  setActive: (active: boolean) => Promise<void>;
 }
 
 export const tauriCore: DockCore = {
@@ -20,4 +21,5 @@ export const tauriCore: DockCore = {
     }),
   ready: () => commands.dockReady(),
   openMenu: () => commands.openDockMenu(),
+  setActive: (active) => commands.setDockActive(active),
 };

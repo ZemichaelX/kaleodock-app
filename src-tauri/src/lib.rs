@@ -8,6 +8,7 @@
 mod diagnostics;
 mod ipc;
 mod logging;
+mod memory;
 mod menu;
 
 #[cfg(windows)]

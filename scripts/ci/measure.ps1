@@ -91,28 +91,29 @@ $all = @(
     Measure-Run 'Installed, first start (cold WebView2 profile)' $dock
     Measure-Run 'Installed, second start' $dock
     Measure-Run 'Installed, third start' $dock
-    Measure-Run 'Bench: dock only' $bench ''
-    Measure-Run 'Bench: dock + 1 web view window (Island)' $bench 'webviews=1'
-    Measure-Run 'Bench: dock + 3 web view windows' $bench 'webviews=3'
-    Measure-Run 'Bench: dock + 1 web view, one shared renderer' $bench 'webviews=1,renderer-limit'
-    Measure-Run 'Bench: dock + 3 web views, one shared renderer' $bench 'webviews=3,renderer-limit'
-    Measure-Run 'Bench: dock, WebView2 memory target Low' $bench 'memory-low'
-    Measure-Run 'Bench: dock + native layered window (Island)' $bench 'native'
+    Measure-Run 'Bench: dock, memory kept Normal (no idle trim)' $bench 'memory-normal,renderer-limit'
+    Measure-Run 'Bench: dock + 1 web view, own renderers, Normal' $bench 'webviews=1,memory-normal'
+    Measure-Run 'Bench: dock + 3 web views, own renderers, Normal' $bench 'webviews=3,memory-normal'
+    Measure-Run 'Bench: dock + 1 web view, shared renderer, Normal' $bench 'webviews=1,memory-normal,renderer-limit'
+    Measure-Run 'Bench: dock + 3 web views, shared renderer, Normal' $bench 'webviews=3,memory-normal,renderer-limit'
+    Measure-Run 'Bench: dock + 1 web view, shipped settings' $bench 'webviews=1,renderer-limit'
+    Measure-Run 'Bench: dock + 3 web views, shipped settings' $bench 'webviews=3,renderer-limit'
+    Measure-Run 'Bench: dock + native layered window, Normal' $bench 'native,memory-normal,renderer-limit'
 )
 
 $cpu = (Get-CimInstance Win32_Processor | Select-Object -First 1).Name
 $lines = $all | ForEach-Object {
-    "| $($_.Label) | $($_.StartupAppMs) | $($_.StartupWallMs) | $($_.Processes) | $($_.PrivateWsMB) | $($_.WorkingSetMB) | $($_.CpuPercent) |"
+    "| $($_.Label) | $($_.StartupAppMs) | $($_.StartupWallMs) | $($_.Processes) | $($_.PrivateWsMB) | $($_.WorkingSetMB) | $($_.CommitMB) | $($_.CpuPercent) |"
 }
 $summary = @"
-### Measurements ($cpu, $([Environment]::ProcessorCount) logical CPUs, no GPU)
+### Measurements ($cpu, $([Environment]::ProcessorCount) logical CPUs, no GPU, GitHub Actions VM)
 
 Startup = process start to first painted dock frame (app clock) and launch to log line (wall clock).
-RAM = private working set (what Task Manager shows) summed over every process, WebView2 included.
+RAM = private working set (what Task Manager shows) summed over every process, WebView2 included. Commit = private bytes the processes have reserved.
 CPU = average over $SampleSeconds s of idle after $SettleSeconds s settling, as a share of all CPUs.
 
-| Run | Startup app ms | Startup wall ms | Processes | RAM private MB | Working set MB | Idle CPU % |
-|---|---|---|---|---|---|---|
+| Run | Startup app ms | Startup wall ms | Processes | RAM private MB | Working set MB | Commit MB | Idle CPU % |
+|---|---|---|---|---|---|---|---|
 $($lines -join "`n")
 "@
 $summary | Out-File -Append -FilePath $env:GITHUB_STEP_SUMMARY

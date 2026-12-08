@@ -69,11 +69,22 @@ pub fn publish_placement<R: Runtime>(app: &AppHandle<R>, placement: DockPlacemen
     }
 }
 
+/// The pointer entered (`true`) or left (`false`) the dock.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn set_dock_active<R: Runtime>(app: AppHandle<R>, active: bool) {
+    crate::memory::set_active(&app, active);
+}
+
 /// The UI painted its first frame: the dock is visible. Logged as the
 /// startup metric that CI reads.
 #[tauri::command]
 #[specta::specta]
-fn dock_ready() {
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn dock_ready<R: Runtime>(app: AppHandle<R>) {
+    // Idle from the start: memory goes Low unless the pointer arrives.
+    crate::memory::set_active(&app, false);
     if let Some(ms) = crate::startup_age_ms() {
         tracing::info!(dock_visible_ms = ms, "startup");
     } else {
@@ -101,12 +112,13 @@ fn open_dock_menu<R: Runtime>(window: WebviewWindow<R>) {
     menu::popup(&window);
 }
 
-pub fn builder<R: Runtime>() -> Builder<R> {
-    Builder::<R>::new()
+pub fn builder() -> Builder<tauri::Wry> {
+    Builder::<tauri::Wry>::new()
         .commands(collect_commands![
-            dock_ready,
+            dock_ready::<tauri::Wry>,
             get_dock_placement,
             open_dock_menu::<tauri::Wry>,
+            set_dock_active::<tauri::Wry>,
         ])
         .events(collect_events![DockPlacementChanged])
 }
@@ -127,7 +139,7 @@ mod tests {
     #[test]
     #[ignore = "writes the file; run with `pnpm ipc`"]
     fn write_ipc_bindings() -> Result<(), Box<dyn std::error::Error>> {
-        builder::<tauri::Wry>().export(typescript(), BINDINGS_PATH)?;
+        builder().export(typescript(), BINDINGS_PATH)?;
         Ok(())
     }
 
@@ -135,7 +147,7 @@ mod tests {
     fn ipc_bindings_are_current() -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempfile::tempdir()?;
         let fresh = dir.path().join("bindings.ts");
-        builder::<tauri::Wry>().export(typescript(), &fresh)?;
+        builder().export(typescript(), &fresh)?;
         let committed = std::fs::read_to_string(BINDINGS_PATH)?;
         let fresh = std::fs::read_to_string(fresh)?;
         assert!(

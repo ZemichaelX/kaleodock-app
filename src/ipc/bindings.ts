@@ -16,6 +16,8 @@ export const commands = {
 	getDockPlacement: (options?: InvokeOptions) => __TAURI_INVOKE<DockPlacement>("get_dock_placement", undefined, options),
 	/**  Opens the dock's right-click menu (a native menu, no extra web view). */
 	openDockMenu: (options?: InvokeOptions) => __TAURI_INVOKE<void>("open_dock_menu", undefined, options),
+	/**  The pointer entered (`true`) or left (`false`) the dock. */
+	setDockActive: (active: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_dock_active", { active }, options),
 };
 
 /** Events */

@@ -1,7 +1,9 @@
 //! Measurement build only (`--features bench`, used by CI). Adds surfaces and
 //! WebView2 options chosen by the `KALEO_BENCH` variable, so CI can measure
 //! what each window architecture costs before we commit to one. Example:
-//! `KALEO_BENCH=webviews=1,renderer-limit`.
+//! `KALEO_BENCH=webviews=1,renderer-limit`. The bench build leaves out the
+//! shipped shared-renderer switch unless `renderer-limit` is given, so each
+//! run shows what that switch saves.
 //!
 //! Never shipped, so the Win32 setup below uses grouped unsafe blocks rather
 //! than one wrapper per call.
@@ -9,11 +11,8 @@
 
 use std::cell::RefCell;
 
-use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{AppHandle, WebviewUrl, WebviewWindowBuilder};
 use tracing::{info, warn};
-use webview2_com::Microsoft::Web::WebView2::Win32::{
-    COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW, ICoreWebView2_19,
-};
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, SIZE, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     AC_SRC_ALPHA, AC_SRC_OVER, BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION,
@@ -36,8 +35,9 @@ use crate::dock::{browser_args, webview_data_dir};
 pub struct Scenario {
     /// Extra web view windows, each the size of the Island.
     pub extra_webviews: u32,
-    /// Ask WebView2 to keep memory low (`MemoryUsageTargetLevel::Low`).
-    pub memory_low: bool,
+    /// Keep the WebView2 memory target at Normal even when idle, to compare
+    /// with the shipped Low-when-idle behaviour.
+    pub memory_normal: bool,
     /// One renderer process shared by every web view.
     pub renderer_limit: bool,
     /// One native layered window the size of the Island.
@@ -52,7 +52,7 @@ pub fn parse(spec: &str) -> Scenario {
     for part in spec.split(',').map(str::trim) {
         match part.split_once('=') {
             Some(("webviews", n)) => scenario.extra_webviews = n.parse().unwrap_or(0),
-            None if part == "memory-low" => scenario.memory_low = true,
+            None if part == "memory-normal" => scenario.memory_normal = true,
             None if part == "renderer-limit" => scenario.renderer_limit = true,
             None if part == "native" => scenario.native_window = true,
             None if part == "panic" => scenario.panic = true,
@@ -68,12 +68,14 @@ fn scenario() -> Scenario {
         .unwrap_or_default()
 }
 
-pub fn extra_browser_args() -> String {
-    if scenario().renderer_limit {
-        "--renderer-process-limit=1".into()
-    } else {
-        String::new()
-    }
+/// Bench runs without the shipped shared-renderer switch unless asked, so
+/// the comparison shows what it saves.
+pub fn renderer_limit() -> bool {
+    scenario().renderer_limit
+}
+
+pub fn keep_memory_normal() -> bool {
+    scenario().memory_normal
 }
 
 const ISLAND_W: i32 = 360;
@@ -105,11 +107,6 @@ pub fn start(app: &AppHandle) {
             warn!(%err, "bench web view failed");
         }
     }
-    if scenario.memory_low {
-        for window in app.webview_windows().values() {
-            set_memory_low(window);
-        }
-    }
     if scenario.native_window {
         NATIVE.set(NativeSurface::create());
     }
@@ -122,25 +119,6 @@ pub fn start(app: &AppHandle) {
             }
         });
     }
-}
-
-fn set_memory_low(window: &WebviewWindow) {
-    let _ = window.with_webview(|webview| {
-        // SAFETY: COM calls on the live controller, on the UI thread where
-        // `with_webview` runs us.
-        let result = unsafe {
-            webview
-                .controller()
-                .CoreWebView2()
-                .and_then(|core| windows::core::Interface::cast::<ICoreWebView2_19>(&core))
-                .and_then(|core| {
-                    core.SetMemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW)
-                })
-        };
-        if let Err(err) = result {
-            warn!(%err, "memory target not set");
-        }
-    });
 }
 
 thread_local! {
@@ -275,10 +253,10 @@ mod tests {
     fn parses_scenarios() {
         assert_eq!(parse(""), Scenario::default());
         assert_eq!(
-            parse("webviews=3, memory-low,renderer-limit,native"),
+            parse("webviews=3, memory-normal,renderer-limit,native"),
             Scenario {
                 extra_webviews: 3,
-                memory_low: true,
+                memory_normal: true,
                 renderer_limit: true,
                 native_window: true,
                 panic: false

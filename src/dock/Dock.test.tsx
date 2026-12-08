@@ -15,6 +15,7 @@ function fakeCore() {
     }),
     ready: vi.fn(() => Promise.resolve()),
     openMenu: vi.fn(() => Promise.resolve()),
+    setActive: vi.fn<(active: boolean) => Promise<void>>(() => Promise.resolve()),
   } satisfies DockCore;
   return { core, emit: (placement: DockPlacement) => listener?.(placement) };
 }
@@ -53,6 +54,16 @@ describe("Dock", () => {
     fireEvent.keyDown(dock, { key: "F10", shiftKey: true });
     fireEvent.keyDown(dock, { key: "F10" });
     expect(core.openMenu).toHaveBeenCalledTimes(3);
+  });
+
+  it("tells the core when the pointer is on the dock, so memory can go back to normal", () => {
+    const { core } = fakeCore();
+    const { container } = render(<Dock core={core} />);
+    const band = container.querySelector(".dock-band");
+    if (!band) throw new Error("no dock band");
+    fireEvent.pointerEnter(band);
+    fireEvent.pointerLeave(band);
+    expect(core.setActive.mock.calls).toEqual([[true], [false]]);
   });
 
   it("follows placement changes from the core", async () => {

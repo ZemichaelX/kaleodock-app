@@ -23,7 +23,12 @@ export function Dock({ core }: DockProps) {
   };
 
   return (
-    <div className="dock-band" data-edge={placement.edge}>
+    <div
+      className="dock-band"
+      data-edge={placement.edge}
+      onPointerEnter={() => void core.setActive(true)}
+      onPointerLeave={() => void core.setActive(false)}
+    >
       <nav className="dock" aria-label="Kaleo Dock" tabIndex={0} onContextMenu={openMenu} onKeyDown={onKeyDown} />
     </div>
   );

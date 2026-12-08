@@ -8,6 +8,7 @@
     "core:event:allow-unlisten",
     "allow-dock-ready",
     "allow-get-dock-placement",
-    "allow-open-dock-menu"
+    "allow-open-dock-menu",
+    "allow-set-dock-active"
   ]
 }
