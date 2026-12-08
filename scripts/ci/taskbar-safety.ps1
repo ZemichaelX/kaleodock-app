@@ -299,19 +299,33 @@ $bandRows = ($bands | ForEach-Object { "| $($_.Scale) | $($_.Size) | $($_.Keep) 
 "### Reserved band and dock position (1920 x 1080)`n`n| Scale | Size | Keep windows clear | Reserved px | Gap px | Dock top | Maximised window bottom | As expected |`n|---|---|---|---|---|---|---|---|`n$bandRows`n" | Out-File -Append -FilePath $env:GITHUB_STEP_SUMMARY
 $bands | ConvertTo-Json | Out-File (Join-Path $env:RUNNER_TEMP 'bands.json')
 
-Record 'Uninstall while running restores the taskbar and removes everything' {
+function Test-UninstallWhileRunning([string]$Arguments) {
     $run = Start-Dock $dock
     $uninstaller = Join-Path $installDir 'uninstall.exe'
-    Start-Process -FilePath $uninstaller -ArgumentList '/S' -Wait
+    Start-Process -FilePath $uninstaller -ArgumentList $Arguments -Wait
     Wait-Until -TimeoutMs 30000 -What 'app gone' -Condition { $run.Process.HasExited } | Out-Null
     Wait-Until -TimeoutMs 30000 -What 'install folder removed' -Condition { -not (Test-Path $dock) } | Out-Null
     Wait-Until -What 'taskbar visible, auto-hide off' -Condition {
         (Test-TaskbarVisible) -and -not (Get-TaskbarAutoHide)
     } | Out-Null
-    Wait-Until -What 'data folder removed' -Condition { -not (Test-Path $script:DataDir) } | Out-Null
     Assert (-not (Test-RunOnceArmed)) 'no RunOnce entry left behind'
     $wa = Get-WorkArea
     Assert ($wa.Bottom -eq $fullWorkArea.Bottom) "work area restored ($($wa.Bottom))"
+}
+
+Record 'Uninstall while running restores the taskbar and keeps settings' {
+    Test-UninstallWhileRunning '/S'
+    Wait-Until -What 'WebView2 profile and logs removed' -Condition {
+        -not (Test-Path (Join-Path $script:DataDir 'WebView2')) -and -not (Test-Path (Join-Path $script:DataDir 'logs'))
+    } | Out-Null
+    Assert (Test-Path (Join-Path $script:DataDir 'settings.json')) 'settings are kept for a reinstall'
+}
+
+Record 'Uninstall with "Also remove my settings" removes everything' {
+    Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+    Assert ((Find-InstalledDock) -eq $dock) 'reinstalled in the same place'
+    Test-UninstallWhileRunning '/S /DELETEAPPDATA'
+    Wait-Until -What 'data folder removed' -Condition { -not (Test-Path $script:DataDir) } | Out-Null
 }
 
 $results | Format-Table -AutoSize | Out-String | Write-Host

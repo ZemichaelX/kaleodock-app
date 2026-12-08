@@ -22,16 +22,33 @@
   !insertmacro KALEO_STOP_AND_RESTORE_TASKBAR
 !macroend
 
+!macro NSIS_HOOK_POSTINSTALL
+  ; Run the new watchdog once (a read-only status check). The first launch
+  ; of a new exe is when antivirus scans it, which made the dock's first
+  ; start wait about 3 s for its watchdog; this moves that wait into the
+  ; install.
+  nsExec::Exec '"$INSTDIR\kaleo-watchdog.exe" --status'
+  Pop $0
+!macroend
+
 !macro NSIS_HOOK_PREUNINSTALL
   !insertmacro KALEO_STOP_AND_RESTORE_TASKBAR
 !macroend
 
 !macro NSIS_HOOK_POSTUNINSTALL
-  ; Updates keep settings. A real uninstall removes everything we created:
-  ; settings, logs, the WebView2 profile and the sign-in safety net.
+  ; Updates keep everything. A real uninstall removes the sign-in safety net
+  ; (the taskbar is already back, see PREUNINSTALL) and what is rebuilt on
+  ; the next start: the WebView2 profile and the logs. Settings stay, so a
+  ; reinstall remembers them, unless "Also remove my settings" is ticked
+  ; (or /DELETEAPPDATA is passed): then the whole data folder goes.
   ${If} $UpdateMode <> 1
     DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\RunOnce" "KaleoDockTaskbarRestore"
     SetShellVarContext current
-    RMDir /r "$LOCALAPPDATA\KaleoDock"
+    ${If} $DeleteAppDataCheckboxState = 1
+      RMDir /r "$LOCALAPPDATA\KaleoDock"
+    ${Else}
+      RMDir /r "$LOCALAPPDATA\KaleoDock\WebView2"
+      RMDir /r "$LOCALAPPDATA\KaleoDock\logs"
+    ${EndIf}
   ${EndIf}
 !macroend

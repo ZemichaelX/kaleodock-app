@@ -69,6 +69,9 @@ function Measure-Run([string]$Label, [string]$Exe, [string]$Bench = '') {
     $dwm = Get-Process dwm -ErrorAction SilentlyContinue | Select-Object -First 1
     $dwmMB = if ($dwm) { [math]::Round(($perf[[int]$dwm.Id].WorkingSetPrivate ?? 0) / 1MB, 1) } else { $null }
     $log = Read-LogSince $logStart
+    # Where the start-up time went (UI painted, watchdog up, window shown).
+    $log -split "`n" | Where-Object { $_ -match 'starting version|startup step|watchdog running|dock_visible_ms' } |
+        ForEach-Object { Write-Host "  $Label | $($_.Trim())" }
     $shadowUs = if ($log -match 'shadow_render_us=(\d+) shadow_bytes=(\d+)') { [int]$Matches[1] } else { $null }
     $shadowKB = if ($shadowUs) { [math]::Round([int]$Matches[2] / 1KB) } else { $null }
     $cores = [Environment]::ProcessorCount
@@ -94,7 +97,10 @@ function Measure-Run([string]$Label, [string]$Exe, [string]$Bench = '') {
     return $result
 }
 
+$installTimer = [Diagnostics.Stopwatch]::StartNew()
 Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+$installMs = $installTimer.ElapsedMilliseconds
+Write-Host ('KALEO_INSTALL {"SilentInstallMs":' + $installMs + '}')
 $dock = Find-InstalledDock
 Remove-Item -Recurse -Force (Join-Path $script:DataDir 'WebView2') -ErrorAction SilentlyContinue
 

@@ -7,13 +7,17 @@ Updated 2026-12-08. Don't invent other facts; ask the owner.
 - Concept: a dock that replaces the taskbar, a live Island at the top, and Scenes.
 - Scenes: seven. Focus (Alt+1), Game (Alt+2), Stream (Alt+3), Chill (Alt+4), Night (Alt+5), Code (Alt+6), Create (Alt+7); Alt+0 back to Desktop.
 - Island v1 states only: now playing, timer/pomodoro (incl. Timer done), charging, app launched, Do Not Disturb. Notifications never use the Island: a toast from the dock's right end and a list from the tray bell.
-- Dock: edge bottom (default), top, left, right; nav-width or compact pill; size S, M, L. Tray tiles: Battery (liquid, slosh on drag; Ring and Dots styles), Wi-Fi, Sound, Clock. Taskbar parts: tray overflow, privacy dots, language, toast, notification list, window previews, app right-click menu, badges/progress/attention, show desktop, calendar flyout, full-screen auto-hide. Multi-monitor later.
+- Dock: edge bottom (default), top, left, right; nav-width or compact pill; size S, M, L (heights 48, 62, 76 px at 100%, final). Tray tiles: Battery (liquid, slosh on drag; Ring and Dots styles), Wi-Fi, Sound, Clock. Taskbar parts: tray overflow, privacy dots, language, toast, notification list, window previews, app right-click menu, badges/progress/attention, show desktop, calendar flyout, full-screen auto-hide. Multi-monitor later: in v1 the dock is on the primary screen only, and other screens keep their Windows taskbars.
 - Control Center: Wi-Fi, Bluetooth, airplane mode, volume and output switch, mic mute, brightness, Do Not Disturb; night light and battery saver best effort.
 - Smart moments, one switch each: Focus when a meeting starts, pause music on a call, AI limit warning, renewal reminder, quiet hours.
 - Calendar: read-only iCal link (Google, Outlook, iCloud), kept on the PC.
 - Widgets: 224 designed (121 at launch on the site, 103 coming soon). The app's v1 set is in docs/app-kickoff.md; the rest arrive as free updates. Sizes S, M, L. Spacing: docs/widget-layout-rules.md. Sample data on the site uses the fictional "Fieldnote".
 - Wallpapers: original only, launch library plus "use my own" (folder, rotation). Live wallpapers later; they pause on maximised windows, games and battery.
-- Glass: default "Clear"; options Prism, Frost, Solid. Never "Liquid Glass" or "iOS".
+- Glass: default "Clear"; options Prism, Frost, Solid. Never "Liquid Glass" or "iOS". Clear is clear refraction with no blur. Frost may use the Windows Acrylic backdrop (blur), if it measures well (step 2).
+- Light/dark: by default follows the active Scene and wallpaper tone. Setting: Auto (default), Light, Dark, Match Windows.
+- "Keep windows clear of the dock" (on by default): the gap under the dock is 8 px and Windows reserves dock + gap, so maximised windows end at the dock's top. Off: the dock floats 20 px up and reserves nothing.
+- Uninstall: always restores the taskbar. Keeps settings by default; the uninstaller has an "Also remove my settings" checkbox.
+- First start after install: a one-time slower start is acceptable, but keep it as short as possible and measure it on a real PC.
 - Fonts: Funnel Display + Funnel Sans; JetBrains Mono for code text only. Never #FFFFFF.
 - Price: $6.99 launch price for 14 days after launch, then $9.99. One-time, lifetime, all future updates. Sold through Paddle (merchant of record).
 - Trial: 7 days in the app. Refund: 14 days.

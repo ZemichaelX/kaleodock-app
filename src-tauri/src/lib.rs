@@ -35,7 +35,7 @@ pub fn run() -> ExitCode {
 
 /// What has to happen before the dock is on screen: the UI has painted its
 /// first frame, and the core has shown the window (after the watchdog is up).
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 enum StartupStep {
     Painted = 1,
     Shown = 2,
@@ -48,7 +48,12 @@ fn startup_step(step: StartupStep) {
     static DONE: AtomicU8 = AtomicU8::new(0);
     let bit = step as u8;
     let before = DONE.fetch_or(bit, Ordering::SeqCst);
-    if before & bit == 0 && before | bit == 3 {
+    if before & bit != 0 {
+        return;
+    }
+    // Each step's own time shows which one a slow start waited for.
+    tracing::info!(?step, at_ms = startup_age_ms(), "startup step");
+    if before | bit == 3 {
         if let Some(ms) = startup_age_ms() {
             tracing::info!(dock_visible_ms = ms, "startup");
         } else {

@@ -278,7 +278,7 @@ idempotent `restore`:
 | Both killed, power loss | Sign-in safety net: a per-user `RunOnce` value that runs `kaleo-watchdog --restore` at the next sign-in. It exists only while the taskbar is hidden |
 | Sign-out, shutdown | `WM_ENDSESSION` restores before the session ends |
 | Explorer restart | Explorer brings the taskbar back itself; the app hides the new one again |
-| Install over, uninstall | Installer hooks ask the app to quit, kill it if needed, run `--restore`, then stop the watchdog |
+| Install over, uninstall | Installer hooks ask the app to quit, kill it if needed, run `--restore`, then stop the watchdog. Always, whatever the uninstaller keeps |
 | Watchdog can't start | The app never hides the taskbar; the dock sits above it |
 
 The rules in `taskbar-guard`:
@@ -318,7 +318,10 @@ refuses `#FFFFFF`; a test scans the UI for it too.
 
 ## Files on disk
 
-Everything lives in `%LOCALAPPDATA%\KaleoDock`, removed on uninstall:
+Everything lives in `%LOCALAPPDATA%\KaleoDock`. Uninstalling removes the
+WebView2 profile and the logs and keeps the rest, so a reinstall remembers the
+settings; the uninstaller's "Also remove my settings" checkbox (or
+`/DELETEAPPDATA`) removes the whole folder. An update keeps everything.
 
 | File | Written how |
 |---|---|
