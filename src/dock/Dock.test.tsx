@@ -3,10 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DockCore, DockPlacement } from "../ipc/core";
 import { Dock } from "./Dock";
 
+const placed: DockPlacement = { edge: "bottom", size: "m", reserve: true, glassPx: 62, gapPx: 8, movePx: 0 };
+
 function fakeCore() {
   let listener: ((placement: DockPlacement) => void) | undefined;
   const core = {
-    getPlacement: vi.fn(() => Promise.resolve<DockPlacement>({ edge: "bottom", size: "m" })),
+    getPlacement: vi.fn(() => Promise.resolve<DockPlacement>(placed)),
     onPlacement: vi.fn((next: (placement: DockPlacement) => void) => {
       listener = next;
       return Promise.resolve(() => {
@@ -14,6 +16,7 @@ function fakeCore() {
       });
     }),
     ready: vi.fn(() => Promise.resolve()),
+    settled: vi.fn(() => Promise.resolve()),
     openMenu: vi.fn(() => Promise.resolve()),
     setActive: vi.fn<(active: boolean) => Promise<void>>(() => Promise.resolve()),
     reportHoverFrame: vi.fn<(latencyUs: number) => Promise<void>>(() => Promise.resolve()),
@@ -102,9 +105,70 @@ describe("Dock", () => {
     });
     expect(band()?.getAttribute("data-size")).toBe("m");
     act(() => {
-      emit({ edge: "top", size: "l" });
+      emit({ ...placed, edge: "top", size: "l" });
     });
     expect(band()?.getAttribute("data-edge")).toBe("top");
     expect(band()?.getAttribute("data-size")).toBe("l");
+  });
+
+  describe("when Keep windows clear of the dock is turned off", () => {
+    const off: DockPlacement = { ...placed, reserve: false, gapPx: 20, movePx: -12 };
+
+    async function mounted() {
+      const fake = fakeCore();
+      render(<Dock core={fake.core} />);
+      await act(async () => {
+        await Promise.resolve();
+      });
+      return { ...fake, glass: screen.getByRole("navigation") };
+    }
+
+    it("animates the glass up with a transform, then lets the core shrink the window", async () => {
+      const finish = { onfinish: null as (() => void) | null, cancel: vi.fn() };
+      const animate = vi.spyOn(Element.prototype, "animate").mockReturnValueOnce(finish as unknown as Animation);
+      const { core, emit, glass } = await mounted();
+
+      act(() => {
+        emit(off);
+      });
+      expect(animate).toHaveBeenCalledTimes(1);
+      expect(animate.mock.calls[0]?.[0]).toEqual([{ transform: "translateY(12px)" }, { transform: "none" }]);
+      // While moving, anchored to the screen-edge side at the new 20 px gap.
+      expect(glass.style.bottom).toBe("20px");
+
+      act(() => {
+        finish.onfinish?.();
+      });
+      // Arrived: anchored to the inner side, which stays put when the window
+      // shrinks.
+      expect(glass.style.top).toBe("0px");
+      expect(core.settled).not.toHaveBeenCalled();
+      act(() => {
+        vi.advanceTimersToNextFrame();
+        vi.advanceTimersToNextFrame();
+      });
+      expect(core.settled).toHaveBeenCalledTimes(1);
+      animate.mockRestore();
+    });
+
+    it("jumps straight there with reduced motion", async () => {
+      const animate = vi.spyOn(Element.prototype, "animate");
+      const media = vi
+        .spyOn(window, "matchMedia")
+        .mockImplementation((query) => ({ matches: true, media: query }) as MediaQueryList);
+      const { core, emit } = await mounted();
+      act(() => {
+        emit(off);
+      });
+      act(() => {
+        vi.advanceTimersToNextFrame();
+        vi.advanceTimersToNextFrame();
+        vi.advanceTimersToNextFrame();
+      });
+      expect(animate).not.toHaveBeenCalled();
+      expect(core.settled).toHaveBeenCalledTimes(1);
+      media.mockRestore();
+      animate.mockRestore();
+    });
   });
 });

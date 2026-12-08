@@ -137,6 +137,7 @@
   --kd-dock-height: 62px;
   --kd-dock-inset: 32px;
   --kd-dock-edge-gap: 20px;
+  --kd-dock-edge-gap-reserved: 8px;
   --kd-dock-radius: 24px;
   --kd-dock-pad-left: 10px;
   --kd-dock-pad-right: 8px;

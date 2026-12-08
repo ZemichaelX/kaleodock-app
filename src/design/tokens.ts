@@ -7,6 +7,8 @@ export const tokens = {
     edgeGap: 20,
     magnifyMaxScale: 1.35,
     hoverMs: 180,
+    placementMs: 240,
+    easeStandard: "cubic-bezier(0.2, 0.8, 0.2, 1)",
   },
   scenes: ["focus","game","stream","chill","night","code","create"],
 } as const;

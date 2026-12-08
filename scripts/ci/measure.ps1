@@ -37,6 +37,7 @@ function Get-Role($p) {
 }
 
 function Measure-Run([string]$Label, [string]$Exe, [string]$Bench = '') {
+    $logStart = Get-LogLength
     $run = Start-Dock $Exe $Bench
     Start-Sleep -Seconds $SettleSeconds
     $tree = Get-DockProcessTree $run.Process.Id
@@ -63,6 +64,13 @@ function Measure-Run([string]$Label, [string]$Exe, [string]$Bench = '') {
             CpuMs = [math]::Round($cpuMs, 1)
         }
     }
+    # The compositor holds layered-window surfaces (the shadow), so its
+    # memory is shown too.
+    $dwm = Get-Process dwm -ErrorAction SilentlyContinue | Select-Object -First 1
+    $dwmMB = if ($dwm) { [math]::Round(($perf[[int]$dwm.Id].WorkingSetPrivate ?? 0) / 1MB, 1) } else { $null }
+    $log = Read-LogSince $logStart
+    $shadowUs = if ($log -match 'shadow_render_us=(\d+) shadow_bytes=(\d+)') { [int]$Matches[1] } else { $null }
+    $shadowKB = if ($shadowUs) { [math]::Round([int]$Matches[2] / 1KB) } else { $null }
     $cores = [Environment]::ProcessorCount
     $cpuTotal = ($rows | Measure-Object CpuMs -Sum).Sum
     $result = [pscustomobject]@{
@@ -75,6 +83,9 @@ function Measure-Run([string]$Label, [string]$Exe, [string]$Bench = '') {
         WorkingSetMB = [math]::Round(($rows | Measure-Object WorkingSetMB -Sum).Sum, 1)
         CommitMB = [math]::Round(($rows | Measure-Object CommitMB -Sum).Sum, 1)
         CpuPercent = [math]::Round(100 * $cpuTotal / ($elapsed * $cores), 3)
+        DwmPrivateMB = $dwmMB
+        ShadowRenderMs = if ($shadowUs) { [math]::Round($shadowUs / 1000, 1) } else { $null }
+        ShadowBitmapKB = $shadowKB
         Breakdown = $rows
     }
     Stop-Dock $Exe $run.Process
@@ -92,6 +103,8 @@ $all = @(
     Measure-Run 'Installed, first start (cold WebView2 profile)' $dock
     Measure-Run 'Installed, second start' $dock
     Measure-Run 'Installed, third start' $dock
+    Measure-Run 'Bench: dock, shipped settings' $bench 'renderer-limit'
+    Measure-Run 'Bench: dock without the shadow window' $bench 'renderer-limit,no-shadow'
     Measure-Run 'Bench: dock, memory kept Normal (no idle trim)' $bench 'memory-normal,renderer-limit'
     Measure-Run 'Bench: dock + 1 web view, own renderers, Normal' $bench 'webviews=1,memory-normal'
     Measure-Run 'Bench: dock + 3 web views, own renderers, Normal' $bench 'webviews=3,memory-normal'
@@ -155,7 +168,7 @@ $hover = @(
 
 $cpu = (Get-CimInstance Win32_Processor | Select-Object -First 1).Name
 $lines = $all | ForEach-Object {
-    "| $($_.Label) | $($_.StartupAppMs) | $($_.StartupWallMs) | $($_.Processes) | $($_.PrivateWsMB) | $($_.WorkingSetMB) | $($_.CommitMB) | $($_.CpuPercent) |"
+    "| $($_.Label) | $($_.StartupAppMs) | $($_.StartupWallMs) | $($_.Processes) | $($_.PrivateWsMB) | $($_.WorkingSetMB) | $($_.CommitMB) | $($_.CpuPercent) | $($_.DwmPrivateMB) | $($_.ShadowRenderMs) |"
 }
 $summary = @"
 ### Measurements ($cpu, $([Environment]::ProcessorCount) logical CPUs, no GPU, GitHub Actions VM)
@@ -163,9 +176,10 @@ $summary = @"
 Startup = process start to first painted dock frame (app clock) and launch to log line (wall clock).
 RAM = private working set (what Task Manager shows) summed over every process, WebView2 included. Commit = private bytes the processes have reserved.
 CPU = average over $SampleSeconds s of idle after $SettleSeconds s settling, as a share of all CPUs.
+DWM = the compositor's private working set, which holds the shadow window's surface (compare the two "shipped" and "without the shadow window" rows).
 
-| Run | Startup app ms | Startup wall ms | Processes | RAM private MB | Working set MB | Commit MB | Idle CPU % |
-|---|---|---|---|---|---|---|---|
+| Run | Startup app ms | Startup wall ms | Processes | RAM private MB | Working set MB | Commit MB | Idle CPU % | DWM private MB | Shadow drawn in ms |
+|---|---|---|---|---|---|---|---|---|---|
 $($lines -join "`n")
 "@
 $hoverLines = $hover | ForEach-Object {

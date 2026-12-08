@@ -13,7 +13,8 @@ use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindow
 use windows::Win32::UI::WindowsAndMessaging::{
     GWL_EXSTYLE, GetWindowLongPtrW, PBT_APMRESUMEAUTOMATIC, PostMessageW, RegisterWindowMessageW,
     SetWindowLongPtrW, WM_ACTIVATE, WM_APP, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ENDSESSION,
-    WM_NCDESTROY, WM_POWERBROADCAST, WM_WINDOWPOSCHANGED, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
+    WM_NCDESTROY, WM_POWERBROADCAST, WM_SETTINGCHANGE, WM_SYSCOLORCHANGE, WM_WINDOWPOSCHANGED,
+    WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
 };
 use windows::core::w;
 
@@ -44,6 +45,9 @@ pub enum ShellEvent {
     /// Windows is signing out or shutting down. Handled synchronously: the
     /// process may end as soon as the message returns.
     SessionEnding,
+    /// A system setting changed (light or dark apps, high contrast, ...).
+    /// The handler re-reads what it needs; most of these change nothing.
+    SettingsChanged,
 }
 
 impl ShellEvent {
@@ -56,6 +60,7 @@ impl ShellEvent {
             Self::DisplayChanged => 5,
             Self::Resumed => 6,
             Self::SessionEnding => 7,
+            Self::SettingsChanged => 8,
         }
     }
 
@@ -68,6 +73,7 @@ impl ShellEvent {
             5 => Self::DisplayChanged,
             6 => Self::Resumed,
             7 => Self::SessionEnding,
+            8 => Self::SettingsChanged,
             _ => return None,
         })
     }
@@ -134,6 +140,7 @@ fn classify(msg: u32, wparam: usize, lparam: isize) -> Option<ShellEvent> {
         },
         WM_DISPLAYCHANGE | WM_DPICHANGED => Some(ShellEvent::DisplayChanged),
         WM_POWERBROADCAST if wparam == PBT_APMRESUMEAUTOMATIC as usize => Some(ShellEvent::Resumed),
+        WM_SETTINGCHANGE | WM_SYSCOLORCHANGE => Some(ShellEvent::SettingsChanged),
         _ if msg == taskbar_created_message() && msg != 0 => Some(ShellEvent::TaskbarCreated),
         _ => None,
     }
@@ -198,6 +205,7 @@ mod tests {
             ShellEvent::DisplayChanged,
             ShellEvent::Resumed,
             ShellEvent::SessionEnding,
+            ShellEvent::SettingsChanged,
         ] {
             assert_eq!(ShellEvent::from_code(event.code()), Some(event));
         }

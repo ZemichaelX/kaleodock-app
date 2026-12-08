@@ -54,12 +54,24 @@ impl From<DockSize> for DockSizeName {
     }
 }
 
-/// Where the dock sits and how big it is. The UI lays itself out from this.
+/// Where the dock sits, how big it is and where the glass is inside the
+/// dock window. The UI lays itself out from this. Pixel values are physical
+/// pixels; the UI divides by `devicePixelRatio`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct DockPlacement {
     pub edge: DockEdge,
     pub size: DockSizeName,
+    /// "Keep windows clear of the dock".
+    pub reserve: bool,
+    /// Depth of the glass.
+    pub glass_px: u32,
+    /// Distance from the window's screen-edge side to the glass.
+    pub gap_px: u32,
+    /// Non-zero while the glass moves: how far it moved toward the screen
+    /// edge (negative: away from it). The UI animates it there with a
+    /// transform, then calls `dockSettled`.
+    pub move_px: i32,
 }
 
 impl Default for DockPlacement {
@@ -67,6 +79,10 @@ impl Default for DockPlacement {
         Self {
             edge: DockEdge::Bottom,
             size: DockSizeName::M,
+            reserve: true,
+            glass_px: 62,
+            gap_px: 8,
+            move_px: 0,
         }
     }
 }
@@ -116,6 +132,18 @@ fn report_hover_frame<R: Runtime>(app: AppHandle<R>, latency_us: u32) {
     }
 }
 
+/// The glass finished its move (see `DockPlacement::move_px`) and is now
+/// anchored to the side of the window that stays put.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn dock_settled<R: Runtime>(app: AppHandle<R>) {
+    #[cfg(windows)]
+    crate::dock::settled(&app);
+    #[cfg(not(windows))]
+    let _ = app;
+}
+
 /// The UI painted its first frame: the dock is visible. Logged as the
 /// startup metric that CI reads.
 #[tauri::command]
@@ -153,6 +181,7 @@ pub fn builder() -> Builder<tauri::Wry> {
     Builder::<tauri::Wry>::new()
         .commands(collect_commands![
             dock_ready::<tauri::Wry>,
+            dock_settled::<tauri::Wry>,
             get_dock_placement,
             open_dock_menu::<tauri::Wry>,
             report_hover_frame::<tauri::Wry>,

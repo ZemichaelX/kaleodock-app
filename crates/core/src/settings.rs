@@ -36,8 +36,10 @@ pub struct TaskbarSettings {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DockSettings {
     pub size: DockSize,
-    /// "Keep windows clear of the dock": maximised windows stop at the dock
-    /// instead of running under it.
+    /// "Keep windows clear of the dock": the dock sits 8 px from the edge
+    /// and maximised windows stop at its top. Off: it floats 20 px from the
+    /// edge and maximised windows run under it. Sizes S, M and L are final
+    /// (48, 62 and 76 DIP, approved 2026-12-08).
     pub reserve_space: bool,
 }
 
@@ -163,6 +165,16 @@ impl SettingsStore {
             ),
             Err(_) => self.recover(),
         }
+    }
+
+    /// Reads the file without changing anything on disk: no migration
+    /// write, no recovery. For picking up edits while the app runs, where a
+    /// half-written or broken file must just be ignored until it is fixed.
+    pub fn read(&self) -> Result<Settings, SettingsError> {
+        let bytes = std::fs::read(&self.path)?;
+        let doc = serde_json::from_slice::<Value>(&bytes)
+            .map_err(|err| SettingsError::Invalid(err.to_string()))?;
+        migrate(doc).map(|(settings, _)| settings)
     }
 
     pub fn save(&self, settings: &Settings) -> Result<(), SettingsError> {
@@ -301,6 +313,20 @@ mod tests {
         assert_eq!(settings, Settings::default());
         assert_eq!(outcome, LoadOutcome::NewerVersionKept { version: 7 });
         assert_eq!(std::fs::read(store.path())?, newer);
+        Ok(())
+    }
+
+    #[test]
+    fn read_never_touches_the_file() -> TestResult {
+        let (dir, store) = store()?;
+        assert!(matches!(store.read(), Err(SettingsError::Io(_))));
+        std::fs::write(store.path(), b"{\"version\": 2, \"tas")?;
+        assert!(matches!(store.read(), Err(SettingsError::Invalid(_))));
+        let old = br#"{"version":1,"taskbar":{"mode":"full"}}"#;
+        std::fs::write(store.path(), old)?;
+        assert_eq!(store.read()?.dock, DockSettings::default());
+        assert_eq!(std::fs::read(store.path())?, old);
+        assert_eq!(std::fs::read_dir(dir.path())?.count(), 1);
         Ok(())
     }
 

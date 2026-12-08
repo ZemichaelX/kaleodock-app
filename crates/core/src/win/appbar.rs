@@ -2,6 +2,8 @@
 //! windows out of the band the dock reserves. Dropping the value unregisters it, and
 //! Windows also drops the band by itself if our window is destroyed.
 
+use std::cell::Cell;
+
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Shell::{
     ABE_BOTTOM, ABE_LEFT, ABE_RIGHT, ABE_TOP, ABM_ACTIVATE, ABM_NEW, ABM_QUERYPOS, ABM_REMOVE,
@@ -61,6 +63,10 @@ pub enum Notify {
 #[derive(Debug)]
 pub struct AppBar {
     hwnd: HWND,
+    /// The band last sent with `ABM_SETPOS` and what Windows granted. Every
+    /// `ABM_SETPOS` makes the shell tell AppBars their position changed,
+    /// so sending an unchanged band again would answer our own echo forever.
+    last: Cell<Option<(u32, Rect, Rect)>>,
 }
 
 impl AppBar {
@@ -74,7 +80,10 @@ impl AppBar {
         if registered == 0 {
             return Err(AppBarError::Register);
         }
-        Ok(Self { hwnd })
+        Ok(Self {
+            hwnd,
+            last: Cell::new(None),
+        })
     }
 
     /// Reserves a band `thickness_px` deep on `edge` of `monitor` (0 keeps
@@ -86,10 +95,19 @@ impl AppBar {
         msg.rc = to_win(proposed_band(monitor, edge, thickness_px));
         // SAFETY: `msg` is valid; QUERYPOS adjusts `msg.rc` in place.
         unsafe { SHAppBarMessage(ABM_QUERYPOS, &raw mut msg) };
-        msg.rc = to_win(fit_band(from_win(msg.rc), edge, thickness_px));
+        let wanted = fit_band(from_win(msg.rc), edge, thickness_px);
+        if let Some((code, sent, granted)) = self.last.get()
+            && code == msg.uEdge
+            && sent == wanted
+        {
+            return granted;
+        }
+        msg.rc = to_win(wanted);
         // SAFETY: as above; SETPOS reserves the (possibly adjusted) `msg.rc`.
         unsafe { SHAppBarMessage(ABM_SETPOS, &raw mut msg) };
-        from_win(msg.rc)
+        let granted = from_win(msg.rc);
+        self.last.set(Some((msg.uEdge, wanted, granted)));
+        granted
     }
 
     /// Moves the dock window to `rect`, above other windows.

@@ -11,7 +11,7 @@
 //! the dock was at Low when the pointer arrived (see docs/architecture.md).
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use tauri::{AppHandle, Manager, Runtime};
 
@@ -68,6 +68,7 @@ fn apply<R: Runtime>(app: &AppHandle<R>, low: bool) {
 
 #[cfg(windows)]
 fn set_target<R: Runtime>(window: &tauri::WebviewWindow<R>, low: bool) {
+    use std::time::Instant;
     use webview2_com::Microsoft::Web::WebView2::Win32::{
         COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
         ICoreWebView2_19,

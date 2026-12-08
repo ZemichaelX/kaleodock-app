@@ -1,8 +1,8 @@
 /* The nav-width dock: one glass bar (Figma 391:20658). The core sizes the
-   window to the bar along the screen edge, inset from the sides, plus the
-   gap to the edge while that gap is inside the reserved band, so no
-   transparent part of the window ever sits over another app. The bar sits
-   on the window's inner side. */
+   window to the glass along the screen edge, plus the gap to the edge while
+   that gap is inside the reserved band, so no transparent part of the window
+   sits over another app. Position and depth come from the core in physical
+   pixels (glassLayout.ts). The drop shadow is a separate native window. */
 .dock-band {
   position: relative;
   height: 100%;
@@ -10,35 +10,18 @@
 
 .dock {
   position: absolute;
-  left: 0;
-  right: 0;
-  top: 0;
-  height: var(--kd-dock-height-m);
   box-sizing: border-box;
   display: flex;
   align-items: center;
   padding: var(--kd-dock-pad-y) var(--kd-dock-pad-right) var(--kd-dock-pad-y) var(--kd-dock-pad-left);
   border-radius: var(--kd-dock-radius);
-  /* Glass Clear: tint, 1 px rim inside, top highlight, bottom shade, drop. */
+  /* Glass Clear: tint, 1 px rim inside, top highlight, bottom shade. The
+     drop shadow (--kd-shadow-clear) is drawn by the native shadow window. */
   background: var(--kd-glass-clear-fill);
   border: 1px solid var(--kd-rim-edge);
   box-shadow:
     inset 0 1px 0.5px var(--kd-rim-highlight),
-    inset 0 -2px 8px var(--kd-rim-shade),
-    var(--kd-shadow-clear);
-}
-
-.dock-band[data-size="s"] .dock {
-  height: var(--kd-dock-height-s);
-}
-
-.dock-band[data-size="l"] .dock {
-  height: var(--kd-dock-height-l);
-}
-
-.dock-band[data-edge="top"] .dock {
-  top: auto;
-  bottom: 0;
+    inset 0 -2px 8px var(--kd-rim-shade);
 }
 
 /* Measurement build only (bench "hover-probe"): one app slot that magnifies

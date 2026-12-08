@@ -3,6 +3,7 @@ fn main() {
     // be granted to a window in capabilities/.
     let manifest = tauri_build::AppManifest::new().commands(&[
         "dock_ready",
+        "dock_settled",
         "get_dock_placement",
         "open_dock_menu",
         "report_hover_frame",

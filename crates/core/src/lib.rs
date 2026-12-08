@@ -12,6 +12,7 @@
 pub mod appbar;
 pub mod diagnostics;
 pub mod settings;
+pub mod shadow;
 pub mod taskbar;
 pub mod tokens;
 #[cfg(windows)]

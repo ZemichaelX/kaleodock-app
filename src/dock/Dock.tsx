@@ -2,6 +2,8 @@ import { useEffect, useRef } from "react";
 import type { KeyboardEvent, MouseEvent, PointerEvent } from "react";
 import type { DockCore } from "../ipc/core";
 import { timeFirstFrame } from "./firstFrame";
+import { glassStyle } from "./glassLayout";
+import { useGlassMove } from "./useGlassMove";
 import { useFirstPaint } from "./useFirstPaint";
 import { usePlacement } from "./usePlacement";
 import "./Dock.css";
@@ -16,6 +18,8 @@ interface DockProps {
 export function Dock({ core, probe = false }: DockProps) {
   const placement = usePlacement(core);
   useFirstPaint(core.ready);
+  const glass = useRef<HTMLElement>(null);
+  const moving = useGlassMove(placement, glass, core.settled);
   const cancelTiming = useRef<(() => void) | undefined>(undefined);
   useEffect(() => () => cancelTiming.current?.(), []);
 
@@ -44,7 +48,15 @@ export function Dock({ core, probe = false }: DockProps) {
       onPointerEnter={onPointerEnter}
       onPointerLeave={() => void core.setActive(false)}
     >
-      <nav className="dock" aria-label="Kaleo Dock" tabIndex={0} onContextMenu={openMenu} onKeyDown={onKeyDown}>
+      <nav
+        ref={glass}
+        className="dock"
+        aria-label="Kaleo Dock"
+        tabIndex={0}
+        style={glassStyle(placement, window.devicePixelRatio, moving)}
+        onContextMenu={openMenu}
+        onKeyDown={onKeyDown}
+      >
         {probe && <span className="dock-probe" aria-hidden="true" />}
       </nav>
     </div>

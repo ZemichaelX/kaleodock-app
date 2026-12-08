@@ -13,6 +13,11 @@ export const commands = {
 	 *  startup metric that CI reads.
 	 */
 	dockReady: (options?: InvokeOptions) => __TAURI_INVOKE<void>("dock_ready", undefined, options),
+	/**
+	 *  The glass finished its move (see `DockPlacement::move_px`) and is now
+	 *  anchored to the side of the window that stays put.
+	 */
+	dockSettled: (options?: InvokeOptions) => __TAURI_INVOKE<void>("dock_settled", undefined, options),
 	getDockPlacement: (options?: InvokeOptions) => __TAURI_INVOKE<DockPlacement>("get_dock_placement", undefined, options),
 	/**  Opens the dock's right-click menu (a native menu, no extra web view). */
 	openDockMenu: (options?: InvokeOptions) => __TAURI_INVOKE<void>("open_dock_menu", undefined, options),
@@ -36,10 +41,26 @@ export const events = {
 /**  Screen edge, as the UI sees it. */
 export type DockEdge = "bottom" | "top" | "left" | "right";
 
-/**  Where the dock sits and how big it is. The UI lays itself out from this. */
+/**
+ *  Where the dock sits, how big it is and where the glass is inside the
+ *  dock window. The UI lays itself out from this. Pixel values are physical
+ *  pixels; the UI divides by `devicePixelRatio`.
+ */
 export type DockPlacement = {
 	edge: DockEdge,
 	size: DockSizeName,
+	/**  "Keep windows clear of the dock". */
+	reserve: boolean,
+	/**  Depth of the glass. */
+	glassPx: number,
+	/**  Distance from the window's screen-edge side to the glass. */
+	gapPx: number,
+	/**
+	 *  Non-zero while the glass moves: how far it moved toward the screen
+	 *  edge (negative: away from it). The UI animates it there with a
+	 *  transform, then calls `dockSettled`.
+	 */
+	movePx: number,
 };
 
 /**  Sent whenever the placement changes (display change, Explorer restart). */

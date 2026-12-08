@@ -7,6 +7,7 @@
     "core:event:allow-listen",
     "core:event:allow-unlisten",
     "allow-dock-ready",
+    "allow-dock-settled",
     "allow-get-dock-placement",
     "allow-open-dock-menu",
     "allow-report-hover-frame",

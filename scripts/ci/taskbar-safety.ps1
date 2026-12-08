@@ -18,6 +18,8 @@ function Record([string]$Name, [scriptblock]$Body) {
     } catch {
         $results.Add([pscustomobject]@{ Test = $Name; Result = 'FAIL'; Detail = "$_" })
         Write-Host "::error::FAIL $Name : $_"
+        # The uninstall test deletes the logs, so show them while they exist.
+        if (Test-Path $script:LogFile) { Get-Content $script:LogFile -Tail 40 | ForEach-Object { Write-Host "  log: $_" } }
     } finally {
         # Whatever happened, leave the runner with a taskbar for the next test.
         Get-Process kaleo-dock, kaleo-dock-bench -ErrorAction SilentlyContinue | Stop-Process -Force
@@ -31,11 +33,17 @@ function Record([string]$Name, [scriptblock]$Body) {
 
 function Assert([bool]$Condition, [string]$Message) { if (-not $Condition) { throw $Message } }
 
+# The dock paints its first frame a few ms before the taskbar is hidden (the
+# hide waits for the watchdog), so "hidden" is waited for, not sampled.
 function Assert-Hidden {
-    $s = Get-TaskbarStatus $script:Watchdog
-    Assert ($s.primaryTaskbarVisible -eq $false) "taskbar should be hidden: $($s | ConvertTo-Json -Compress)"
-    Assert ($s.autohide -eq $true) 'auto-hide should be on while the dock runs'
-    Assert ($s.journal -eq 'present') 'restore journal should exist while hidden'
+    try {
+        Wait-Until -TimeoutMs 5000 -What 'taskbar hidden' -Condition {
+            $s = Get-TaskbarStatus $script:Watchdog
+            $s.primaryTaskbarVisible -eq $false -and $s.autohide -eq $true -and $s.journal -eq 'present'
+        } | Out-Null
+    } catch {
+        throw "taskbar should be hidden, with auto-hide on and a journal: $(Get-TaskbarStatus $script:Watchdog | ConvertTo-Json -Compress)"
+    }
 }
 
 function Assert-Restored([bool]$ExpectAutoHide = $false) {
@@ -63,59 +71,38 @@ if (-not $initial.shellRunning) {
 Set-TaskbarAutoHide $false
 $fullWorkArea = Get-WorkArea
 
-# Dock heights (DIPs) from design/tokens.json; the gap is never reserved.
+# Dock heights (DIPs) from design/tokens.json. The gap is 8 while windows
+# are kept clear (reserved with the dock), 20 while the dock floats.
 $dockHeights = @{ s = 48; m = 62; l = 76 }
-$dockGap = 20
+$gapReserved = 8
+$gapFloating = 20
 $dockInset = 32
+function PxAt([double]$Dip, [double]$Scale) { [int][math]::Ceiling($Dip * $Scale) }
+
+function Write-DockSettings([string]$Size, [bool]$Reserve) {
+    $json = @{ version = 2; taskbar = @{ mode = 'full' }; dock = @{ size = $Size; reserveSpace = $Reserve } }
+    New-Item -ItemType Directory -Force -Path $script:DataDir | Out-Null
+    $json | ConvertTo-Json -Depth 4 | Set-Content -Path (Join-Path $script:DataDir 'settings.json') -Encoding utf8NoBOM
+}
 
 Record 'Clean quit restores the taskbar and the work area' {
     $run = Start-Dock $dock
     Assert-Hidden
     $wa = Get-WorkArea
-    $want = [math]::Ceiling($dockHeights.m * (Get-DisplayScale))
+    $scale = Get-DisplayScale
+    $want = (PxAt $dockHeights.m $scale) + (PxAt $gapReserved $scale)
     Assert ($wa.ScreenHeight - $wa.Bottom -eq $want) "maximised windows should stop $want px up, at the dock (work area bottom $($wa.Bottom))"
+    $dockTop = (Get-DockWindowRect).Top
+    Assert ($dockTop -eq $wa.Bottom) "the dock's top ($dockTop) should be where maximised windows end ($($wa.Bottom))"
+    Assert ([KaleoCi.Native]::IsWindowVisible((Get-ShadowWindow))) 'the shadow window should be showing'
+    $exStyle = [KaleoCi.Native]::GetWindowLongW((Get-ShadowWindow), -20) # GWL_EXSTYLE
+    Assert (($exStyle -band 0x20) -ne 0 -and ($exStyle -band 0x80000) -ne 0) 'the shadow window should be layered and click-through
     Write-Host "Work area bottom with dock: $($wa.Bottom) of $($wa.ScreenHeight)"
     Stop-Dock $dock $run.Process
     Assert-Restored
     Wait-Until -What 'work area back' -Condition { (Get-WorkArea).Bottom -eq $fullWorkArea.Bottom } | Out-Null
 }
 
-$bands = [System.Collections.Generic.List[object]]::new()
-Record 'Reserved band: the dock height at S, M and L, nothing when turned off' {
-    $scale = Get-DisplayScale
-    $settings = Join-Path $script:DataDir 'settings.json'
-    foreach ($size in 's', 'm', 'l') {
-        foreach ($reserve in $true, $false) {
-            $json = @{ version = 2; taskbar = @{ mode = 'full' }; dock = @{ size = $size; reserveSpace = $reserve } }
-            New-Item -ItemType Directory -Force -Path $script:DataDir | Out-Null
-            $json | ConvertTo-Json -Depth 4 | Set-Content -Path $settings -Encoding utf8NoBOM
-            $run = Start-Dock $dock
-            $height = [math]::Ceiling($dockHeights[$size] * $scale)
-            $want = if ($reserve) { $height } else { 0 }
-            $wa = Get-WorkArea
-            $got = $wa.ScreenHeight - $wa.Bottom
-            $win = Get-DockWindowRect
-            $bands.Add([pscustomobject]@{
-                Size = $size.ToUpper(); Keep = $reserve; Scale = $scale; Reserved = $got
-                WindowTop = $win.Top; WindowBottom = $win.Bottom; WindowLeft = $win.Left; WindowRight = $win.Right
-            })
-            Stop-Dock $dock $run.Process
-            Assert-Restored
-            Assert ($got -eq $want) "$size reserve=$reserve : reserved $got px, expected $want"
-            $gap = [math]::Ceiling($dockGap * $scale)
-            $wantBottom = if ($reserve) { $wa.ScreenHeight } else { $wa.ScreenHeight - $gap }
-            Assert ($win.Bottom -eq $wantBottom) "$size reserve=$reserve : window bottom $($win.Bottom), expected $wantBottom"
-            Assert ($win.Top -eq $wa.ScreenHeight - $gap - $height) "$size reserve=$reserve : window top $($win.Top)"
-            Assert ($win.Left -eq [math]::Ceiling($dockInset * $scale)) "window should start at the dock inset ($($win.Left))"
-        }
-    }
-    Remove-Item $settings -Force
-    Wait-Until -What 'work area back' -Condition { (Get-WorkArea).Bottom -eq $fullWorkArea.Bottom } | Out-Null
-}
-$bands | Format-Table -AutoSize | Out-String | Write-Host
-$bandRows = ($bands | ForEach-Object { "| $($_.Size) | $($_.Keep) | $($_.Scale) | $($_.Reserved) | $($_.WindowTop)-$($_.WindowBottom) |" }) -join "`n"
-"### Reserved band`n`n| Size | Keep windows clear | Scale | Reserved px | Dock window rows |`n|---|---|---|---|---|`n$bandRows`n" | Out-File -Append -FilePath $env:GITHUB_STEP_SUMMARY
-$bands | ConvertTo-Json | Out-File (Join-Path $env:RUNNER_TEMP 'bands.json')
 
 Record 'Killing the app (End task) restores the taskbar via the watchdog' {
     $run = Start-Dock $dock
@@ -143,6 +130,7 @@ Record 'A killed watchdog is replaced' {
 
 Record 'Both processes killed: the sign-in safety net restores' {
     $run = Start-Dock $dock
+    Assert-Hidden
     Assert (Test-RunOnceArmed) 'sign-in safety net should be armed while hidden'
     Get-WatchdogProcesses | Stop-Process -Force
     Stop-Process -Id $run.Process.Id -Force
@@ -200,6 +188,84 @@ Record 'A corrupted settings file is set aside, the dock still starts' {
     Stop-Dock $dock $run.Process
     Assert-Restored
 }
+
+# Every scale the owner asked for, every size, the setting on and off. The
+# dock runs throughout: scale changes reach it live (WM_DPICHANGED) and the
+# settings reach it live too (it watches settings.json). A real maximised
+# window must end exactly at the dock's top whenever windows are kept clear.
+$bands = [System.Collections.Generic.List[object]]::new()
+Record 'Maximised windows end at the dock top: S, M, L at 100, 125, 150 and 175%' {
+    $original = Get-DisplayResolution
+    $resolution = Set-DisplayResolution 1920 1080
+    Write-Host "Resolution $($original.Width)x$($original.Height) -> 1920x1080: result $resolution"
+    Write-DockSettings 'm' $true
+    $run = Start-Dock $dock
+    $dockHwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock')
+    $notepad = Start-Process notepad.exe -PassThru
+    Wait-Until -What 'Notepad window' -Condition { $notepad.Refresh(); $notepad.MainWindowHandle -ne [IntPtr]::Zero } | Out-Null
+    [void][KaleoCi.Native]::ShowWindow($notepad.MainWindowHandle, 3) # SW_MAXIMIZE
+    try {
+        foreach ($percent in 100, 125, 150, 175) {
+            Set-DisplayScale $percent
+            $dpi = [int]($percent * 96 / 100)
+            Wait-Until -TimeoutMs 15000 -What "display scale $percent%" -Condition {
+                [KaleoCi.Native]::GetDpiForWindow($dockHwnd) -eq $dpi
+            } | Out-Null
+            $scale = $percent / 100.0
+            foreach ($size in 's', 'm', 'l') {
+                foreach ($reserve in $true, $false) {
+                    Write-DockSettings $size $reserve
+                    $height = PxAt $dockHeights[$size] $scale
+                    $gap = PxAt $(if ($reserve) { $gapReserved } else { $gapFloating }) $scale
+                    $screen = Get-MonitorRect $dockHwnd
+                    $wantTop = $screen.Bottom - $gap - $height
+                    $wantBottom = if ($reserve) { $screen.Bottom } else { $screen.Bottom - $gap }
+                    $wantWork = if ($reserve) { $wantTop } else { $screen.Bottom }
+                    $script:seen = $null
+                    $ok = $true
+                    try {
+                        Wait-Until -TimeoutMs 8000 -What "$size reserve=$reserve at $percent%" -Condition {
+                            $win = Get-DockWindowRect
+                            $max = Get-FrameBounds $notepad.MainWindowHandle
+                            $script:seen = [pscustomobject]@{ Win = $win; Max = $max; Work = (Get-WorkArea).Bottom }
+                            $win.Top -eq $wantTop -and $win.Bottom -eq $wantBottom -and $max.Bottom -eq $wantWork -and $script:seen.Work -eq $wantWork
+                        } | Out-Null
+                    } catch { $ok = $false }
+                    $seen = $script:seen
+                    $bands.Add([pscustomobject]@{
+                        Scale = "$percent%"; Size = $size.ToUpper(); Keep = $reserve
+                        Reserved = $screen.Bottom - $seen.Work; DockTop = $seen.Win.Top; MaximisedBottom = $seen.Max.Bottom
+                        Gap = $gap; Ok = $ok
+                    })
+                    Assert $ok "$size reserve=$reserve at $percent%: dock $($seen.Win.Top)-$($seen.Win.Bottom) (want $wantTop-$wantBottom), maximised bottom $($seen.Max.Bottom), work area $($seen.Work) (want $wantWork)"
+                    Assert ($seen.Win.Left -eq (PxAt $dockInset $scale)) "dock window should start at the inset ($($seen.Win.Left))"
+                    if ($reserve) {
+                        Assert ($seen.Max.Bottom -eq $seen.Win.Top) "maximised window bottom $($seen.Max.Bottom) must equal the dock top $($seen.Win.Top)"
+                    }
+                    # Clicks just outside the glass reach the app, through the shadow.
+                    $x = $seen.Win.Left + 4
+                    $hit = Get-WindowAtPoint $x ($seen.Win.Top - 4)
+                    Assert ($hit -ne $dockHwnd -and $hit -ne (Get-ShadowWindow)) "a click above the dock should reach the app behind it"
+                    if (-not $reserve) {
+                        $hit = Get-WindowAtPoint $x ($seen.Win.Bottom + 4)
+                        Assert ($hit -eq $notepad.MainWindowHandle) "a click in the gap under a floating dock should reach the maximised app"
+                    }
+                }
+            }
+        }
+    } finally {
+        Set-DisplayScale 100
+        [void](Set-DisplayResolution $original.Width $original.Height)
+        Stop-Process -Id $notepad.Id -Force -ErrorAction SilentlyContinue
+        Stop-Dock $dock $run.Process
+        Remove-Item (Join-Path $script:DataDir 'settings.json') -Force -ErrorAction SilentlyContinue
+    }
+    Assert-Restored
+}
+$bands | Format-Table -AutoSize | Out-String | Write-Host
+$bandRows = ($bands | ForEach-Object { "| $($_.Scale) | $($_.Size) | $($_.Keep) | $($_.Reserved) | $($_.Gap) | $($_.DockTop) | $($_.MaximisedBottom) | $(if ($_.Ok) { 'yes' } else { 'NO' }) |" }) -join "`n"
+"### Reserved band and dock position (1920 x 1080)`n`n| Scale | Size | Keep windows clear | Reserved px | Gap px | Dock top | Maximised window bottom | As expected |`n|---|---|---|---|---|---|---|---|`n$bandRows`n" | Out-File -Append -FilePath $env:GITHUB_STEP_SUMMARY
+$bands | ConvertTo-Json | Out-File (Join-Path $env:RUNNER_TEMP 'bands.json')
 
 Record 'Uninstall while running restores the taskbar and removes everything' {
     $run = Start-Dock $dock

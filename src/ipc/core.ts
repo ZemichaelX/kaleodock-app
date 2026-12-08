@@ -9,6 +9,7 @@ export interface DockCore {
   getPlacement: () => Promise<DockPlacement>;
   onPlacement: (listener: (placement: DockPlacement) => void) => Promise<() => void>;
   ready: () => Promise<void>;
+  settled: () => Promise<void>;
   openMenu: () => Promise<void>;
   setActive: (active: boolean) => Promise<void>;
   reportHoverFrame: (latencyUs: number) => Promise<void>;
@@ -21,6 +22,7 @@ export const tauriCore: DockCore = {
       listener(event.payload);
     }),
   ready: () => commands.dockReady(),
+  settled: () => commands.dockSettled(),
   openMenu: () => commands.openDockMenu(),
   setActive: (active) => commands.setDockActive(active),
   reportHoverFrame: (latencyUs) => commands.reportHoverFrame(latencyUs),

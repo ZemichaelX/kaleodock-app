@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { DockCore, DockPlacement } from "../ipc/core";
 
-const initial: DockPlacement = { edge: "bottom", size: "m" };
+const initial: DockPlacement = { edge: "bottom", size: "m", reserve: true, glassPx: 62, gapPx: 8, movePx: 0 };
 
 /** The dock's placement, kept in sync with the core's single copy. */
 export function usePlacement(core: DockCore): DockPlacement {

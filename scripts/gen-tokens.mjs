@@ -101,6 +101,7 @@ for (const [k, v] of Object.entries({
   height: nav.height,
   inset: nav.inset,
   "edge-gap": nav.edgeGap,
+  "edge-gap-reserved": nav.edgeGapReserved,
   radius: nav.radius,
   "pad-left": nav.paddingLeft,
   "pad-right": nav.paddingRight,
@@ -134,12 +135,20 @@ export const tokens = {
     edgeGap: ${nav.edgeGap},
     magnifyMaxScale: ${motion.dockHoverMagnify.maxScale},
     hoverMs: ${motion.durations.dockHover},
+    placementMs: ${motion.durations.dockPlacementChange},
+    easeStandard: ${JSON.stringify(motion.easing.standard)},
   },
   scenes: ${JSON.stringify(
     Object.keys(source.color.accent).filter((k) => !k.startsWith("_") && source.color.accent[k].shortcut),
   )},
 } as const;
 `;
+
+const rgba = (h) => {
+  const v = hex(h, "shadow colour").replace("#", "");
+  const n = [0, 2, 4, 6].map((i) => parseInt(v.slice(i, i + 2) || "FF", 16));
+  return `[${n.join(", ")}]`;
+};
 
 const rs = `// ${banner}
 //! Dock metrics from the design tokens, in device-independent pixels.
@@ -150,10 +159,21 @@ pub const DOCK_HEIGHT_S: f64 = ${sizes.s.toFixed(1)};
 pub const DOCK_HEIGHT_M: f64 = ${sizes.m.toFixed(1)};
 /// Height of the nav-width dock at size L.
 pub const DOCK_HEIGHT_L: f64 = ${sizes.l.toFixed(1)};
-/// Gap between the dock and the screen edge. Visual only: never reserved.
+/// Gap between the dock and the screen edge while the dock floats.
 pub const DOCK_EDGE_GAP: f64 = ${nav.edgeGap.toFixed(1)};
+/// Gap while "Keep windows clear of the dock" is on; reserved with the dock.
+pub const DOCK_EDGE_GAP_RESERVED: f64 = ${nav.edgeGapReserved.toFixed(1)};
 /// Space between the dock's ends and the screen sides.
 pub const DOCK_INSET: f64 = ${nav.inset.toFixed(1)};
+/// Corner radius of the dock glass.
+pub const DOCK_RADIUS: f64 = ${nav.radius.toFixed(1)};
+
+/// Drop shadow of the Clear glass: vertical offset and CSS blur radius.
+pub const SHADOW_OFFSET_Y: f64 = ${drop.clear.y.toFixed(1)};
+pub const SHADOW_BLUR: f64 = ${drop.clear.blur.toFixed(1)};
+/// Shadow colour as RGBA, light and dark.
+pub const SHADOW_LIGHT: [u8; 4] = ${rgba(drop.light)};
+pub const SHADOW_DARK: [u8; 4] = ${rgba(drop.dark)};
 `;
 
 const outputs = {

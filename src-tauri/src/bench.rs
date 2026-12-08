@@ -48,6 +48,8 @@ pub struct Scenario {
     /// Loads the dock with a probe slot that magnifies on hover, so CI can
     /// time pointer enter to the first magnified frame.
     pub hover_probe: bool,
+    /// No shadow window, so CI can measure what the shadow costs.
+    pub no_shadow: bool,
 }
 
 pub fn parse(spec: &str) -> Scenario {
@@ -60,6 +62,7 @@ pub fn parse(spec: &str) -> Scenario {
             None if part == "native" => scenario.native_window = true,
             None if part == "panic" => scenario.panic = true,
             None if part == "hover-probe" => scenario.hover_probe = true,
+            None if part == "no-shadow" => scenario.no_shadow = true,
             _ => {}
         }
     }
@@ -80,6 +83,10 @@ pub fn renderer_limit() -> bool {
 
 pub fn keep_memory_normal() -> bool {
     scenario().memory_normal
+}
+
+pub fn no_shadow() -> bool {
+    scenario().no_shadow
 }
 
 /// The dock page, with the hover probe when asked.
@@ -266,7 +273,7 @@ mod tests {
     fn parses_scenarios() {
         assert_eq!(parse(""), Scenario::default());
         assert_eq!(
-            parse("webviews=3, memory-normal,renderer-limit,native,hover-probe"),
+            parse("webviews=3, memory-normal,renderer-limit,native,hover-probe,no-shadow"),
             Scenario {
                 extra_webviews: 3,
                 memory_normal: true,
@@ -274,6 +281,7 @@ mod tests {
                 native_window: true,
                 panic: false,
                 hover_probe: true,
+                no_shadow: true,
             }
         );
         assert_eq!(parse("webviews=x").extra_webviews, 0);
