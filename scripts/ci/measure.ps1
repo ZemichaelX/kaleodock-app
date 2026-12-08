@@ -102,13 +102,20 @@ Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
 $installMs = $installTimer.ElapsedMilliseconds
 Write-Host ('KALEO_INSTALL {"SilentInstallMs":' + $installMs + '}')
 $dock = Find-InstalledDock
-Remove-Item -Recurse -Force (Join-Path $script:DataDir 'WebView2') -ErrorAction SilentlyContinue
+if (Test-Path $script:LogFile) {
+    Get-Content $script:LogFile | Where-Object { $_ -match 'warm' } | ForEach-Object { Write-Host "  install | $_" }
+}
+# The installer warms the WebView2 profile (kaleo-dock --warm-up), so the
+# first start below is the one a user gets right after installing.
 
 $bench = Join-Path $BenchDir 'kaleo-dock-bench.exe'
 $all = @(
-    Measure-Run 'Installed, first start (cold WebView2 profile)' $dock
+    Measure-Run 'Installed, first start (profile warmed by the installer)' $dock
     Measure-Run 'Installed, second start' $dock
     Measure-Run 'Installed, third start' $dock
+    # For comparison: what the first start costs without the warm-up.
+    Remove-Item -Recurse -Force (Join-Path $script:DataDir 'WebView2') -ErrorAction SilentlyContinue
+    Measure-Run 'Installed, cold WebView2 profile (no warm-up)' $dock
     Measure-Run 'Bench: dock, shipped settings' $bench 'renderer-limit'
     Measure-Run 'Bench: dock without the shadow window' $bench 'renderer-limit,no-shadow'
     Measure-Run 'Bench: dock, memory kept Normal (no idle trim)' $bench 'memory-normal,renderer-limit'

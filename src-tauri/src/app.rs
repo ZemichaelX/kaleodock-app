@@ -7,16 +7,23 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use kaleo_core::settings::{DockSettings, LoadOutcome, SettingsStore};
 use kaleo_core::taskbar::TaskbarService;
 use kaleo_core::win::instance::{InstanceLock, QuitSignal};
 use taskbar_guard::windows::{RunOnceRecovery, WindowsShell};
 use taskbar_guard::{JournalStore, TaskbarGuard, WATCHDOG_EXE, paths};
-use tauri::{RunEvent, WindowEvent};
+use tauri::webview::PageLoadEvent;
+use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tracing::{error, info, warn};
 
 use crate::{dock, ipc, logging, menu};
+
+/// How long a new copy waits for one that is still exiting.
+const INSTANCE_PATIENCE: Duration = Duration::from_secs(3);
+/// The longest the installer's warm-up may take before it gives up.
+const WARM_UP_LIMIT: Duration = Duration::from_secs(30);
 
 pub type Taskbar = TaskbarService<WindowsShell, RunOnceRecovery>;
 pub type SharedTaskbar = Arc<Mutex<Taskbar>>;
@@ -71,11 +78,23 @@ pub fn run() -> ExitCode {
     }
 
     let log_path = logging::init();
+    if std::env::args().any(|arg| arg == "--warm-up") {
+        return warm_up();
+    }
     install_panic_hook();
 
-    // A second copy exits before touching anything.
-    let _instance = match InstanceLock::acquire() {
-        Ok(Some(lock)) => lock,
+    // A second copy exits before touching anything. A copy that is still
+    // exiting (the dock was just quit) gets a moment to finish first.
+    let _instance = match InstanceLock::acquire_within(INSTANCE_PATIENCE) {
+        Ok(Some((lock, waited))) => {
+            if !waited.is_zero() {
+                info!(
+                    waited_ms = waited.as_millis(),
+                    "waited for the previous copy to exit"
+                );
+            }
+            lock
+        }
         Ok(None) => {
             info!("Kaleo Dock is already running; this copy exits");
             return ExitCode::SUCCESS;
@@ -103,6 +122,53 @@ pub fn run() -> ExitCode {
             error!(%err, "Kaleo Dock could not start");
             let _ = lock(&taskbar).restore();
             ExitCode::FAILURE
+        }
+    }
+}
+
+/// `kaleo-dock.exe --warm-up`, run by the installer: creates the WebView2
+/// profile and loads the dock page in a hidden window, then exits. The first
+/// real start then finds a warm profile (creating it took seconds on CI).
+/// Touches nothing else: no instance lock, no watchdog, no taskbar.
+fn warm_up() -> ExitCode {
+    // Never hold up the installer, whatever WebView2 does.
+    let _ = std::thread::Builder::new()
+        .name("warm-up-limit".into())
+        .spawn(|| {
+            std::thread::sleep(WARM_UP_LIMIT);
+            warn!("warm-up timed out");
+            std::process::exit(0);
+        });
+    let started = std::time::Instant::now();
+    let app = tauri::Builder::default()
+        .setup(move |app| {
+            WebviewWindowBuilder::new(app, "warm-up", WebviewUrl::App("index.html".into()))
+                .visible(false)
+                .skip_taskbar(true)
+                .focused(false)
+                .data_directory(dock::webview_data_dir())
+                .additional_browser_args(&dock::browser_args())
+                .on_page_load(move |window, payload| {
+                    if payload.event() == PageLoadEvent::Finished {
+                        info!(
+                            ms = started.elapsed().as_millis(),
+                            "WebView2 profile warmed"
+                        );
+                        window.app_handle().exit(0);
+                    }
+                })
+                .build()?;
+            Ok(())
+        })
+        .build(tauri::generate_context!());
+    match app {
+        Ok(app) => {
+            app.run(|_, _| {});
+            ExitCode::SUCCESS
+        }
+        Err(err) => {
+            warn!(%err, "warm-up failed; the first start creates the profile");
+            ExitCode::SUCCESS
         }
     }
 }

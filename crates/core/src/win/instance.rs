@@ -29,6 +29,25 @@ impl InstanceLock {
         let mutex = unsafe { OwnedHandle::from_raw_handle(handle.0) };
         Ok((!existed).then_some(Self { _mutex: mutex }))
     }
+
+    /// Like [`Self::acquire`], but gives a copy that is still exiting up to
+    /// `patience` to finish, so starting the dock right after quitting it
+    /// works. Returns the lock and how long it waited, or `None` if another
+    /// copy still holds it.
+    pub fn acquire_within(
+        patience: std::time::Duration,
+    ) -> windows::core::Result<Option<(Self, std::time::Duration)>> {
+        let started = std::time::Instant::now();
+        loop {
+            if let Some(lock) = Self::acquire()? {
+                return Ok(Some((lock, started.elapsed())));
+            }
+            if started.elapsed() >= patience {
+                return Ok(None);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+    }
 }
 
 /// A named event the running app waits on. `kaleo-dock.exe --quit` and the

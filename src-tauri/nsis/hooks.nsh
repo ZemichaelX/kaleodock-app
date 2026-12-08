@@ -23,11 +23,10 @@
 !macroend
 
 !macro NSIS_HOOK_POSTINSTALL
-  ; Run the new watchdog once (a read-only status check). The first launch
-  ; of a new exe is when antivirus scans it, which made the dock's first
-  ; start wait about 3 s for its watchdog; this moves that wait into the
-  ; install.
-  nsExec::Exec '"$INSTDIR\kaleo-watchdog.exe" --status'
+  ; Create the WebView2 profile now, in a hidden window that touches nothing
+  ; else, so the first start is as quick as every later one. It gives up by
+  ; itself after 30 s.
+  nsExec::Exec '"$INSTDIR\kaleo-dock.exe" --warm-up'
   Pop $0
 !macroend
 
