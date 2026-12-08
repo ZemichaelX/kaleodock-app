@@ -146,6 +146,9 @@
   --kd-dock-slot-gap: 6px;
   --kd-dock-divider-height: 28px;
   --kd-dock-group-gap: 10px;
+  --kd-dock-height-s: 48px;
+  --kd-dock-height-m: 62px;
+  --kd-dock-height-l: 76px;
   --kd-ink-primary: #16181B;
   --kd-ink-secondary: #2A2E33;
   --kd-ink-tertiary: #4A4F56;

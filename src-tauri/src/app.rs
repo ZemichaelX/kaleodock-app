@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::{Arc, Mutex};
 
-use kaleo_core::settings::{LoadOutcome, SettingsStore};
+use kaleo_core::settings::{DockSettings, LoadOutcome, SettingsStore};
 use kaleo_core::taskbar::TaskbarService;
 use kaleo_core::win::instance::{InstanceLock, QuitSignal};
 use taskbar_guard::windows::{RunOnceRecovery, WindowsShell};
@@ -97,7 +97,7 @@ pub fn run() -> ExitCode {
         settings.taskbar.mode,
     )));
 
-    match build_and_run(&taskbar) {
+    match build_and_run(&taskbar, settings.dock) {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
             error!(%err, "Kaleo Dock could not start");
@@ -107,7 +107,7 @@ pub fn run() -> ExitCode {
     }
 }
 
-fn build_and_run(taskbar: &SharedTaskbar) -> tauri::Result<()> {
+fn build_and_run(taskbar: &SharedTaskbar, dock_settings: DockSettings) -> tauri::Result<()> {
     let ipc = ipc::builder();
     let setup_taskbar = Arc::clone(taskbar);
     let exit_taskbar = Arc::clone(taskbar);
@@ -127,7 +127,7 @@ fn build_and_run(taskbar: &SharedTaskbar) -> tauri::Result<()> {
         })
         .setup(move |app| {
             ipc.mount_events(app);
-            dock::start(app.handle(), setup_taskbar, watchdog_exe())?;
+            dock::start(app.handle(), setup_taskbar, dock_settings, watchdog_exe())?;
             listen_for_quit(app.handle().clone());
             Ok(())
         })

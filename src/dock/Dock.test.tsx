@@ -6,7 +6,7 @@ import { Dock } from "./Dock";
 function fakeCore() {
   let listener: ((placement: DockPlacement) => void) | undefined;
   const core = {
-    getPlacement: vi.fn(() => Promise.resolve<DockPlacement>({ edge: "bottom" })),
+    getPlacement: vi.fn(() => Promise.resolve<DockPlacement>({ edge: "bottom", size: "m" })),
     onPlacement: vi.fn((next: (placement: DockPlacement) => void) => {
       listener = next;
       return Promise.resolve(() => {
@@ -16,6 +16,7 @@ function fakeCore() {
     ready: vi.fn(() => Promise.resolve()),
     openMenu: vi.fn(() => Promise.resolve()),
     setActive: vi.fn<(active: boolean) => Promise<void>>(() => Promise.resolve()),
+    reportHoverFrame: vi.fn<(latencyUs: number) => Promise<void>>(() => Promise.resolve()),
   } satisfies DockCore;
   return { core, emit: (placement: DockPlacement) => listener?.(placement) };
 }
@@ -66,15 +67,44 @@ describe("Dock", () => {
     expect(core.setActive.mock.calls).toEqual([[true], [false]]);
   });
 
-  it("follows placement changes from the core", async () => {
+  it("reports how long a hover took to reach its first frame, once per arrival", () => {
+    const { core } = fakeCore();
+    const { container } = render(<Dock core={core} />);
+    const band = container.querySelector(".dock-band");
+    if (!band) throw new Error("no dock band");
+    fireEvent.pointerEnter(band);
+    act(() => {
+      vi.advanceTimersToNextFrame();
+    });
+    expect(core.reportHoverFrame).not.toHaveBeenCalled();
+    act(() => {
+      vi.advanceTimersToNextFrame();
+    });
+    expect(core.reportHoverFrame).toHaveBeenCalledTimes(1);
+    const [us] = core.reportHoverFrame.mock.calls[0] ?? [];
+    expect(Number.isInteger(us)).toBe(true);
+    expect(us).toBeGreaterThanOrEqual(0);
+  });
+
+  it("shows the hover probe only in the measurement build", () => {
+    const { container, rerender } = render(<Dock core={fakeCore().core} />);
+    expect(container.querySelector(".dock-probe")).toBeNull();
+    rerender(<Dock core={fakeCore().core} probe />);
+    expect(container.querySelector(".dock-probe")).not.toBeNull();
+  });
+
+  it("follows placement and size changes from the core", async () => {
     const { core, emit } = fakeCore();
     const { container } = render(<Dock core={core} />);
+    const band = () => container.querySelector(".dock-band");
     await act(async () => {
       await Promise.resolve();
     });
+    expect(band()?.getAttribute("data-size")).toBe("m");
     act(() => {
-      emit({ edge: "top" });
+      emit({ edge: "top", size: "l" });
     });
-    expect(container.querySelector(".dock-band")?.getAttribute("data-edge")).toBe("top");
+    expect(band()?.getAttribute("data-edge")).toBe("top");
+    expect(band()?.getAttribute("data-size")).toBe("l");
   });
 });

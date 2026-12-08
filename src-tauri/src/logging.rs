@@ -41,6 +41,13 @@ impl<'a> MakeWriter<'a> for SharedLog {
     }
 }
 
+/// The measurement build also logs debug lines (every hover's first-frame
+/// time, memory target switches) for CI to read.
+#[cfg(feature = "bench")]
+const LEVEL: tracing::Level = tracing::Level::DEBUG;
+#[cfg(not(feature = "bench"))]
+const LEVEL: tracing::Level = tracing::Level::INFO;
+
 /// Starts logging and returns the live log path, or `None` if the log file
 /// can't be opened (the app runs without logs rather than not at all).
 pub fn init() -> Option<PathBuf> {
@@ -51,7 +58,7 @@ pub fn init() -> Option<PathBuf> {
         .with_writer(SharedLog(Arc::new(Mutex::new(file))))
         .with_ansi(false)
         .with_target(false)
-        .with_max_level(tracing::Level::INFO)
+        .with_max_level(LEVEL)
         .finish();
     tracing::subscriber::set_global_default(subscriber).ok()?;
     Some(path)

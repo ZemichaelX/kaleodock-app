@@ -9,9 +9,9 @@ use std::cell::RefCell;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use kaleo_core::appbar::{Edge, to_px};
+use kaleo_core::appbar::{DockLayout, Edge};
+use kaleo_core::settings::DockSettings;
 use kaleo_core::taskbar::TaskbarState;
-use kaleo_core::tokens::{DOCK_EDGE_GAP, DOCK_THICKNESS};
 use kaleo_core::win::appbar::AppBar;
 use kaleo_core::win::monitor::primary_monitor;
 use kaleo_core::win::rehide::RehideHook;
@@ -67,6 +67,7 @@ struct DockController {
     appbar: Option<AppBar>,
     rehide: Option<RehideHook>,
     edge: Edge,
+    settings: DockSettings,
     placements: u32,
     placement_window_start: Instant,
 }
@@ -90,8 +91,17 @@ fn with_dock(f: impl FnOnce(&mut DockController)) {
 
 /// Creates the dock window (hidden), then starts the watchdog. The taskbar
 /// is hidden and the dock shown only once the watchdog is running.
-pub fn start(app: &AppHandle, taskbar: SharedTaskbar, watchdog_exe: PathBuf) -> tauri::Result<()> {
-    let window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("index.html".into()))
+pub fn start(
+    app: &AppHandle,
+    taskbar: SharedTaskbar,
+    settings: DockSettings,
+    watchdog_exe: PathBuf,
+) -> tauri::Result<()> {
+    #[cfg(feature = "bench")]
+    let page = crate::bench::dock_page();
+    #[cfg(not(feature = "bench"))]
+    let page = "index.html";
+    let window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App(page.into()))
         .title("Kaleo Dock")
         .decorations(false)
         .transparent(true)
@@ -113,6 +123,7 @@ pub fn start(app: &AppHandle, taskbar: SharedTaskbar, watchdog_exe: PathBuf) -> 
         appbar: None,
         rehide: None,
         edge: Edge::Bottom,
+        settings,
         placements: 0,
         placement_window_start: Instant::now(),
     }));
@@ -242,7 +253,8 @@ impl DockController {
         self.placements <= MAX_PLACEMENTS
     }
 
-    /// Claims the band on the primary monitor and moves the window onto it.
+    /// Reserves the band on the primary monitor (if the user wants windows
+    /// kept clear) and moves the window onto the dock's place.
     fn place(&mut self) {
         let Some((monitor, scale)) = primary_monitor() else {
             warn!("no primary monitor");
@@ -257,15 +269,24 @@ impl DockController {
         let Some(appbar) = &self.appbar else {
             return;
         };
-        let band = to_px(DOCK_THICKNESS + DOCK_EDGE_GAP, scale);
-        match appbar.place(self.edge, monitor, band) {
-            Ok(granted) => info!(?granted, scale, "dock placed"),
+        let layout = DockLayout::new(self.settings.size, self.settings.reserve_space, scale);
+        let band = appbar.reserve(self.edge, monitor, layout.reserved());
+        let window = layout.window(monitor, band, self.edge);
+        match appbar.move_window(window) {
+            Ok(()) => info!(
+                ?band,
+                ?window,
+                scale,
+                reserved = layout.reserved(),
+                "dock placed"
+            ),
             Err(err) => warn!(%err, "could not place the dock"),
         }
         publish_placement(
             &self.app,
             DockPlacement {
                 edge: self.edge.into(),
+                size: self.settings.size.into(),
             },
         );
     }

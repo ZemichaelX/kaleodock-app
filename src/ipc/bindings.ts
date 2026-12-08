@@ -16,6 +16,13 @@ export const commands = {
 	getDockPlacement: (options?: InvokeOptions) => __TAURI_INVOKE<DockPlacement>("get_dock_placement", undefined, options),
 	/**  Opens the dock's right-click menu (a native menu, no extra web view). */
 	openDockMenu: (options?: InvokeOptions) => __TAURI_INVOKE<void>("open_dock_menu", undefined, options),
+	/**
+	 *  The pointer arrived and the dock drew its first frame `latency_us`
+	 *  microseconds after the input event. Logged locally (never sent
+	 *  anywhere): it shows whether the Low memory target when idle makes the
+	 *  first hover feel slow.
+	 */
+	reportHoverFrame: (latencyUs: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("report_hover_frame", { latencyUs }, options),
 	/**  The pointer entered (`true`) or left (`false`) the dock. */
 	setDockActive: (active: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_dock_active", { active }, options),
 };
@@ -29,13 +36,17 @@ export const events = {
 /**  Screen edge, as the UI sees it. */
 export type DockEdge = "bottom" | "top" | "left" | "right";
 
-/**  Where the dock sits. The UI lays itself out from this. */
+/**  Where the dock sits and how big it is. The UI lays itself out from this. */
 export type DockPlacement = {
 	edge: DockEdge,
+	size: DockSizeName,
 };
 
 /**  Sent whenever the placement changes (display change, Explorer restart). */
 export type DockPlacementChanged = DockPlacement;
+
+/**  Dock size, as the UI sees it. */
+export type DockSizeName = "s" | "m" | "l";
 
 /* Tauri Specta runtime */
 type EventEmit<T> = [T] extends [null] ? () => Promise<void> : (payload: T) => Promise<void>;

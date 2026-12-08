@@ -6,7 +6,7 @@
 
 use std::sync::Mutex;
 
-use kaleo_core::appbar::Edge;
+use kaleo_core::appbar::{DockSize, Edge};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::{AppHandle, Manager, Runtime, State, WebviewWindow};
@@ -35,11 +35,40 @@ impl From<Edge> for DockEdge {
     }
 }
 
-/// Where the dock sits. The UI lays itself out from this.
+/// Dock size, as the UI sees it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum DockSizeName {
+    S,
+    M,
+    L,
+}
+
+impl From<DockSize> for DockSizeName {
+    fn from(size: DockSize) -> Self {
+        match size {
+            DockSize::S => Self::S,
+            DockSize::M => Self::M,
+            DockSize::L => Self::L,
+        }
+    }
+}
+
+/// Where the dock sits and how big it is. The UI lays itself out from this.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct DockPlacement {
     pub edge: DockEdge,
+    pub size: DockSizeName,
+}
+
+impl Default for DockPlacement {
+    fn default() -> Self {
+        Self {
+            edge: DockEdge::Bottom,
+            size: DockSizeName::M,
+        }
+    }
 }
 
 /// Sent whenever the placement changes (display change, Explorer restart).
@@ -47,15 +76,8 @@ pub struct DockPlacement {
 pub struct DockPlacementChanged(pub DockPlacement);
 
 /// The core's copy of the placement: the single source of truth.
+#[derive(Default)]
 pub struct PlacementState(pub Mutex<DockPlacement>);
-
-impl Default for PlacementState {
-    fn default() -> Self {
-        Self(Mutex::new(DockPlacement {
-            edge: DockEdge::Bottom,
-        }))
-    }
-}
 
 /// Updates the placement and tells the UI, only if it changed.
 pub fn publish_placement<R: Runtime>(app: &AppHandle<R>, placement: DockPlacement) {
@@ -77,6 +99,23 @@ fn set_dock_active<R: Runtime>(app: AppHandle<R>, active: bool) {
     crate::memory::set_active(&app, active);
 }
 
+/// The pointer arrived and the dock drew its first frame `latency_us`
+/// microseconds after the input event. Logged locally (never sent
+/// anywhere): it shows whether the Low memory target when idle makes the
+/// first hover feel slow.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn report_hover_frame<R: Runtime>(app: AppHandle<R>, latency_us: u32) {
+    let from_low = crate::memory::entered_from_low(&app);
+    let ms = f64::from(latency_us) / 1000.0;
+    if from_low {
+        tracing::info!(hover_first_frame_ms = ms, from_low, "hover");
+    } else {
+        tracing::debug!(hover_first_frame_ms = ms, from_low, "hover");
+    }
+}
+
 /// The UI painted its first frame: the dock is visible. Logged as the
 /// startup metric that CI reads.
 #[tauri::command]
@@ -96,12 +135,10 @@ fn dock_ready<R: Runtime>(app: AppHandle<R>) {
 #[specta::specta]
 #[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
 fn get_dock_placement(state: State<'_, PlacementState>) -> DockPlacement {
-    state.0.lock().map_or(
-        DockPlacement {
-            edge: DockEdge::Bottom,
-        },
-        |placement| *placement,
-    )
+    state
+        .0
+        .lock()
+        .map_or_else(|_| DockPlacement::default(), |placement| *placement)
 }
 
 /// Opens the dock's right-click menu (a native menu, no extra web view).
@@ -118,6 +155,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             dock_ready::<tauri::Wry>,
             get_dock_placement,
             open_dock_menu::<tauri::Wry>,
+            report_hover_frame::<tauri::Wry>,
             set_dock_active::<tauri::Wry>,
         ])
         .events(collect_events![DockPlacementChanged])

@@ -133,13 +133,20 @@ jobs:
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           ./scripts/ci/taskbar-safety.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build)
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: safety
+          path: |
+            ${{ runner.temp }}/safety.json
+            ${{ runner.temp }}/bands.json
       - name: Logs
         if: always()
         shell: pwsh
         run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 80 }
 
   measure:
-    name: Performance (startup, idle CPU, RAM)
+    name: Performance (startup, idle CPU, RAM, first hover)
     needs: windows
     runs-on: windows-2025
     steps:
@@ -161,7 +168,9 @@ jobs:
         if: always()
         with:
           name: measurements
-          path: ${{ runner.temp }}/measurements.json
+          path: |
+            ${{ runner.temp }}/measurements.json
+            ${{ runner.temp }}/hover.json
       - name: Logs
         if: always()
         shell: pwsh

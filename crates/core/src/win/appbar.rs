@@ -1,5 +1,5 @@
 //! The dock's AppBar registration. While registered, Windows keeps maximised
-//! windows out of the dock's band. Dropping the value unregisters it, and
+//! windows out of the band the dock reserves. Dropping the value unregisters it, and
 //! Windows also drops the band by itself if our window is destroyed.
 
 use windows::Win32::Foundation::HWND;
@@ -77,9 +77,10 @@ impl AppBar {
         Ok(Self { hwnd })
     }
 
-    /// Claims a band `thickness_px` deep on `edge` of `monitor`, moves the
-    /// window onto it, and returns the band Windows granted.
-    pub fn place(&self, edge: Edge, monitor: Rect, thickness_px: i32) -> Result<Rect, AppBarError> {
+    /// Reserves a band `thickness_px` deep on `edge` of `monitor` (0 keeps
+    /// the AppBar registered, so we still hear about full-screen apps, but
+    /// takes no space) and returns the band Windows granted.
+    pub fn reserve(&self, edge: Edge, monitor: Rect, thickness_px: i32) -> Rect {
         let mut msg = data(self.hwnd);
         msg.uEdge = edge_code(edge);
         msg.rc = to_win(proposed_band(monitor, edge, thickness_px));
@@ -88,21 +89,24 @@ impl AppBar {
         msg.rc = to_win(fit_band(from_win(msg.rc), edge, thickness_px));
         // SAFETY: as above; SETPOS reserves the (possibly adjusted) `msg.rc`.
         unsafe { SHAppBarMessage(ABM_SETPOS, &raw mut msg) };
-        let granted = from_win(msg.rc);
+        from_win(msg.rc)
+    }
+
+    /// Moves the dock window to `rect`, above other windows.
+    pub fn move_window(&self, rect: Rect) -> Result<(), AppBarError> {
         // SAFETY: `self.hwnd` is our live dock window; values only otherwise.
         unsafe {
             SetWindowPos(
                 self.hwnd,
                 Some(HWND_TOPMOST),
-                granted.left,
-                granted.top,
-                granted.width(),
-                granted.height(),
+                rect.left,
+                rect.top,
+                rect.width(),
+                rect.height(),
                 SWP_NOACTIVATE,
             )
         }
-        .map_err(AppBarError::Move)?;
-        Ok(granted)
+        .map_err(AppBarError::Move)
     }
 
     /// Shows the dock without taking focus from the app the user is in.

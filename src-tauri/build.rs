@@ -5,6 +5,7 @@ fn main() {
         "dock_ready",
         "get_dock_placement",
         "open_dock_menu",
+        "report_hover_frame",
         "set_dock_active",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(manifest)).unwrap_or_else(

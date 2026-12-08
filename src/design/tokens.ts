@@ -2,6 +2,7 @@
 export const tokens = {
   dock: {
     height: 62,
+    heights: {"s":48,"m":62,"l":76},
     inset: 32,
     edgeGap: 20,
     magnifyMaxScale: 1.35,

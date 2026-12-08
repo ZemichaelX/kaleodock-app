@@ -1,6 +1,8 @@
-/* The nav-width dock: one glass bar, inset from the screen sides and lifted
-   off the bottom edge (Figma 391:20658). The window covers the whole
-   reserved band so the shadow has room. */
+/* The nav-width dock: one glass bar (Figma 391:20658). The core sizes the
+   window to the bar along the screen edge, inset from the sides, plus the
+   gap to the edge while that gap is inside the reserved band, so no
+   transparent part of the window ever sits over another app. The bar sits
+   on the window's inner side. */
 .dock-band {
   position: relative;
   height: 100%;
@@ -8,10 +10,10 @@
 
 .dock {
   position: absolute;
-  left: var(--kd-dock-inset);
-  right: var(--kd-dock-inset);
-  bottom: var(--kd-dock-edge-gap);
-  height: var(--kd-dock-height);
+  left: 0;
+  right: 0;
+  top: 0;
+  height: var(--kd-dock-height-m);
   box-sizing: border-box;
   display: flex;
   align-items: center;
@@ -24,6 +26,33 @@
     inset 0 1px 0.5px var(--kd-rim-highlight),
     inset 0 -2px 8px var(--kd-rim-shade),
     var(--kd-shadow-clear);
+}
+
+.dock-band[data-size="s"] .dock {
+  height: var(--kd-dock-height-s);
+}
+
+.dock-band[data-size="l"] .dock {
+  height: var(--kd-dock-height-l);
+}
+
+.dock-band[data-edge="top"] .dock {
+  top: auto;
+  bottom: 0;
+}
+
+/* Measurement build only (bench "hover-probe"): one app slot that magnifies
+   when the pointer is on the dock, so CI can time the first magnified frame. */
+.dock-probe {
+  width: var(--kd-dock-slot-size);
+  height: var(--kd-dock-slot-size);
+  border-radius: var(--kd-radius-inner);
+  background: var(--kd-rim-edge);
+  transition: transform var(--kd-dur-dock-hover) var(--kd-ease-standard);
+}
+
+.dock-band:hover .dock-probe {
+  transform: scale(1.35);
 }
 
 .dock:focus-visible {

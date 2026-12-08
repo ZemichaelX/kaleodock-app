@@ -63,16 +63,59 @@ if (-not $initial.shellRunning) {
 Set-TaskbarAutoHide $false
 $fullWorkArea = Get-WorkArea
 
+# Dock heights (DIPs) from design/tokens.json; the gap is never reserved.
+$dockHeights = @{ s = 48; m = 62; l = 76 }
+$dockGap = 20
+$dockInset = 32
+
 Record 'Clean quit restores the taskbar and the work area' {
     $run = Start-Dock $dock
     Assert-Hidden
     $wa = Get-WorkArea
-    Assert ($wa.Bottom -lt $wa.ScreenHeight) "maximised windows should stop above the dock (work area bottom $($wa.Bottom))"
+    $want = [math]::Ceiling($dockHeights.m * (Get-DisplayScale))
+    Assert ($wa.ScreenHeight - $wa.Bottom -eq $want) "maximised windows should stop $want px up, at the dock (work area bottom $($wa.Bottom))"
     Write-Host "Work area bottom with dock: $($wa.Bottom) of $($wa.ScreenHeight)"
     Stop-Dock $dock $run.Process
     Assert-Restored
     Wait-Until -What 'work area back' -Condition { (Get-WorkArea).Bottom -eq $fullWorkArea.Bottom } | Out-Null
 }
+
+$bands = [System.Collections.Generic.List[object]]::new()
+Record 'Reserved band: the dock height at S, M and L, nothing when turned off' {
+    $scale = Get-DisplayScale
+    $settings = Join-Path $script:DataDir 'settings.json'
+    foreach ($size in 's', 'm', 'l') {
+        foreach ($reserve in $true, $false) {
+            $json = @{ version = 2; taskbar = @{ mode = 'full' }; dock = @{ size = $size; reserveSpace = $reserve } }
+            New-Item -ItemType Directory -Force -Path $script:DataDir | Out-Null
+            $json | ConvertTo-Json -Depth 4 | Set-Content -Path $settings -Encoding utf8NoBOM
+            $run = Start-Dock $dock
+            $height = [math]::Ceiling($dockHeights[$size] * $scale)
+            $want = if ($reserve) { $height } else { 0 }
+            $wa = Get-WorkArea
+            $got = $wa.ScreenHeight - $wa.Bottom
+            $win = Get-DockWindowRect
+            $bands.Add([pscustomobject]@{
+                Size = $size.ToUpper(); Keep = $reserve; Scale = $scale; Reserved = $got
+                WindowTop = $win.Top; WindowBottom = $win.Bottom; WindowLeft = $win.Left; WindowRight = $win.Right
+            })
+            Stop-Dock $dock $run.Process
+            Assert-Restored
+            Assert ($got -eq $want) "$size reserve=$reserve : reserved $got px, expected $want"
+            $gap = [math]::Ceiling($dockGap * $scale)
+            $wantBottom = if ($reserve) { $wa.ScreenHeight } else { $wa.ScreenHeight - $gap }
+            Assert ($win.Bottom -eq $wantBottom) "$size reserve=$reserve : window bottom $($win.Bottom), expected $wantBottom"
+            Assert ($win.Top -eq $wa.ScreenHeight - $gap - $height) "$size reserve=$reserve : window top $($win.Top)"
+            Assert ($win.Left -eq [math]::Ceiling($dockInset * $scale)) "window should start at the dock inset ($($win.Left))"
+        }
+    }
+    Remove-Item $settings -Force
+    Wait-Until -What 'work area back' -Condition { (Get-WorkArea).Bottom -eq $fullWorkArea.Bottom } | Out-Null
+}
+$bands | Format-Table -AutoSize | Out-String | Write-Host
+$bandRows = ($bands | ForEach-Object { "| $($_.Size) | $($_.Keep) | $($_.Scale) | $($_.Reserved) | $($_.WindowTop)-$($_.WindowBottom) |" }) -join "`n"
+"### Reserved band`n`n| Size | Keep windows clear | Scale | Reserved px | Dock window rows |`n|---|---|---|---|---|`n$bandRows`n" | Out-File -Append -FilePath $env:GITHUB_STEP_SUMMARY
+$bands | ConvertTo-Json | Out-File (Join-Path $env:RUNNER_TEMP 'bands.json')
 
 Record 'Killing the app (End task) restores the taskbar via the watchdog' {
     $run = Start-Dock $dock

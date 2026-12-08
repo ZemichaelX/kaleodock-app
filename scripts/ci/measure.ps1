@@ -1,7 +1,7 @@
 # Measures Kaleo Dock on the Windows runner: startup time, idle CPU and RAM
-# for every process (app, watchdog, all WebView2 processes). Runs the
-# installed build three times, then each window-architecture scenario with
-# the bench build.
+# for every process (app, watchdog, all WebView2 processes), and how fast the
+# first hover after idle reaches its first frame. Runs the installed build
+# three times, then each window-architecture scenario with the bench build.
 param(
     [Parameter(Mandatory)] [string]$Installer,
     [Parameter(Mandatory)] [string]$BenchDir,
@@ -9,6 +9,7 @@ param(
     [int]$SampleSeconds = 30
 )
 . "$PSScriptRoot\Kaleo.ps1"
+. "$PSScriptRoot\Win32.ps1"
 
 function Get-DockProcessTree([int]$RootId) {
     $all = Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId, Name, CommandLine
@@ -101,6 +102,57 @@ $all = @(
     Measure-Run 'Bench: dock + native layered window, Normal' $bench 'native,memory-normal,renderer-limit'
 )
 
+# Hover: park the pointer off the dock, wait, move it onto the probe slot
+# (SetCursorPos makes Windows send the mouse move), and read the first-frame
+# time the dock logs. $IdleSeconds past the 10 s idle timer means the dock
+# is at Low memory when the pointer arrives, unless memory-normal is set.
+function Measure-Hover([string]$Label, [string]$Scenario, [int]$IdleSeconds, [int]$Count = 6) {
+    $run = Start-Dock $bench $Scenario
+    $win = Get-DockWindowRect
+    $x = $win.Left + 40
+    $y = $win.Top + [int](($win.Bottom - $win.Top) / 3)
+    [void][KaleoCi.Native]::SetCursorPos(0, 0)
+    $samples = [System.Collections.Generic.List[object]]::new()
+    for ($i = 0; $i -lt $Count; $i++) {
+        Start-Sleep -Seconds $IdleSeconds
+        $offset = Get-LogLength
+        [void][KaleoCi.Native]::SetCursorPos($x, $y)
+        $script:hoverLine = $null
+        Wait-Until -TimeoutMs 10000 -What 'hover log line' -Condition {
+            $text = Read-LogSince $offset
+            if ($text -match 'hover_first_frame_ms=([\d.]+) from_low=(\w+)') {
+                $script:hoverLine = [pscustomobject]@{ Ms = [double]$Matches[1]; FromLow = $Matches[2] -eq 'true' }
+                if ($text -match 'memory_level_us=(\d+)') { $script:hoverLine | Add-Member -NotePropertyName LevelUs -NotePropertyValue ([int]$Matches[1]) }
+                return $true
+            }
+            return $false
+        } | Out-Null
+        $samples.Add($script:hoverLine)
+        Start-Sleep -Milliseconds 500
+        [void][KaleoCi.Native]::SetCursorPos(0, 0)
+    }
+    Stop-Dock $bench $run.Process
+    Start-Sleep -Seconds 2
+    $ms = @($samples | ForEach-Object Ms | Sort-Object)
+    $result = [pscustomobject]@{
+        Label = $Label
+        Bench = $Scenario
+        Samples = $ms
+        MedianMs = $ms[[int][math]::Floor(($ms.Count - 1) / 2)]
+        MaxMs = $ms[-1]
+        FromLow = @($samples | Where-Object FromLow).Count
+        LevelSwitchUs = @($samples | Where-Object { $_.PSObject.Properties['LevelUs'] } | ForEach-Object LevelUs)
+    }
+    Write-Host "KALEO_HOVER $($result | ConvertTo-Json -Compress -Depth 3)"
+    return $result
+}
+
+$hover = @(
+    Measure-Hover 'After 15 s idle, shipped (Low when idle)' 'hover-probe,renderer-limit' 15
+    Measure-Hover 'After 15 s idle, memory kept Normal' 'hover-probe,renderer-limit,memory-normal' 15
+    Measure-Hover 'Warm: 1 s after the pointer left' 'hover-probe,renderer-limit' 1
+)
+
 $cpu = (Get-CimInstance Win32_Processor | Select-Object -First 1).Name
 $lines = $all | ForEach-Object {
     "| $($_.Label) | $($_.StartupAppMs) | $($_.StartupWallMs) | $($_.Processes) | $($_.PrivateWsMB) | $($_.WorkingSetMB) | $($_.CommitMB) | $($_.CpuPercent) |"
@@ -116,6 +168,21 @@ CPU = average over $SampleSeconds s of idle after $SettleSeconds s settling, as 
 |---|---|---|---|---|---|---|---|
 $($lines -join "`n")
 "@
+$hoverLines = $hover | ForEach-Object {
+    "| $($_.Label) | $($_.MedianMs) | $($_.MaxMs) | $($_.FromLow) of $($_.Samples.Count) | $($_.Samples -join ', ') | $($_.LevelSwitchUs -join ', ') |"
+}
+$summary += @"
+
+
+### First hover: pointer enter to the first magnified frame
+
+Input event timestamp to two animation frames after the hover style applied. "From Low" counts hovers that found the dock at the Low memory target. Level switch = time spent in SetMemoryUsageTargetLevel(Normal) on the UI thread.
+
+| Case | Median ms | Max ms | From Low | All samples ms | Level switch us |
+|---|---|---|---|---|---|
+$($hoverLines -join "`n")
+"@
 $summary | Out-File -Append -FilePath $env:GITHUB_STEP_SUMMARY
 $all | ConvertTo-Json -Depth 5 | Out-File (Join-Path $env:RUNNER_TEMP 'measurements.json')
+$hover | ConvertTo-Json -Depth 4 | Out-File (Join-Path $env:RUNNER_TEMP 'hover.json')
 Write-Host $summary

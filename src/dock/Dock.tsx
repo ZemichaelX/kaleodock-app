@@ -1,17 +1,31 @@
-import type { KeyboardEvent, MouseEvent } from "react";
+import { useEffect, useRef } from "react";
+import type { KeyboardEvent, MouseEvent, PointerEvent } from "react";
 import type { DockCore } from "../ipc/core";
+import { timeFirstFrame } from "./firstFrame";
 import { useFirstPaint } from "./useFirstPaint";
 import { usePlacement } from "./usePlacement";
 import "./Dock.css";
 
 interface DockProps {
   core: DockCore;
+  /** Measurement build only: a slot that magnifies on hover, to time it. */
+  probe?: boolean;
 }
 
 /** The dock bar. Step 1 draws the glass; apps arrive in step 2. */
-export function Dock({ core }: DockProps) {
+export function Dock({ core, probe = false }: DockProps) {
   const placement = usePlacement(core);
   useFirstPaint(core.ready);
+  const cancelTiming = useRef<(() => void) | undefined>(undefined);
+  useEffect(() => () => cancelTiming.current?.(), []);
+
+  // Memory goes back to Normal the moment the pointer arrives; the core logs
+  // how long this hover took to reach its first frame.
+  const onPointerEnter = (event: PointerEvent) => {
+    void core.setActive(true);
+    cancelTiming.current?.();
+    cancelTiming.current = timeFirstFrame(event.timeStamp, (us) => void core.reportHoverFrame(us));
+  };
 
   const openMenu = (event: MouseEvent | KeyboardEvent) => {
     event.preventDefault();
@@ -26,10 +40,13 @@ export function Dock({ core }: DockProps) {
     <div
       className="dock-band"
       data-edge={placement.edge}
-      onPointerEnter={() => void core.setActive(true)}
+      data-size={placement.size}
+      onPointerEnter={onPointerEnter}
       onPointerLeave={() => void core.setActive(false)}
     >
-      <nav className="dock" aria-label="Kaleo Dock" tabIndex={0} onContextMenu={openMenu} onKeyDown={onKeyDown} />
+      <nav className="dock" aria-label="Kaleo Dock" tabIndex={0} onContextMenu={openMenu} onKeyDown={onKeyDown}>
+        {probe && <span className="dock-probe" aria-hidden="true" />}
+      </nav>
     </div>
   );
 }

@@ -11,15 +11,18 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use taskbar_guard::{HideMode, atomic};
 
+use crate::appbar::DockSize;
+
 /// Current settings format. Bump it and add a step to [`migrate`] when the
 /// shape changes.
-pub const SETTINGS_VERSION: u32 = 1;
+pub const SETTINGS_VERSION: u32 = 2;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Settings {
     pub version: u32,
     pub taskbar: TaskbarSettings,
+    pub dock: DockSettings,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -29,6 +32,24 @@ pub struct TaskbarSettings {
     pub mode: HideMode,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DockSettings {
+    pub size: DockSize,
+    /// "Keep windows clear of the dock": maximised windows stop at the dock
+    /// instead of running under it.
+    pub reserve_space: bool,
+}
+
+impl Default for DockSettings {
+    fn default() -> Self {
+        Self {
+            size: DockSize::M,
+            reserve_space: true,
+        }
+    }
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Self {
@@ -36,6 +57,7 @@ impl Default for Settings {
             taskbar: TaskbarSettings {
                 mode: HideMode::Full,
             },
+            dock: DockSettings::default(),
         }
     }
 }
@@ -80,11 +102,17 @@ pub fn migrate(mut doc: Value) -> Result<(Settings, u32), SettingsError> {
     if from > SETTINGS_VERSION {
         return Err(SettingsError::FromNewerVersion(from));
     }
-    // Each future step upgrades `doc` by one version, for example:
-    // if version == 1 { doc = v1_to_v2(doc); }
-    if let Some(obj) = doc.as_object_mut() {
-        obj.insert("version".into(), Value::from(SETTINGS_VERSION));
+    let obj = doc
+        .as_object_mut()
+        .ok_or_else(|| SettingsError::Invalid("not an object".into()))?;
+    // One step per version, oldest first.
+    if from < 2 {
+        // v2 added the dock section.
+        let dock = serde_json::to_value(DockSettings::default())
+            .map_err(|err| SettingsError::Invalid(err.to_string()))?;
+        obj.entry("dock").or_insert(dock);
     }
+    obj.insert("version".into(), Value::from(SETTINGS_VERSION));
     let settings =
         serde_json::from_value(doc).map_err(|err| SettingsError::Invalid(err.to_string()))?;
     Ok((settings, from))
@@ -191,24 +219,61 @@ mod tests {
         let (_dir, store) = store()?;
         let mut settings = Settings::default();
         settings.taskbar.mode = HideMode::AutoHide;
+        settings.dock = DockSettings {
+            size: DockSize::L,
+            reserve_space: false,
+        };
         store.save(&settings)?;
         assert_eq!(store.load(), (settings, LoadOutcome::Loaded));
         let text = std::fs::read_to_string(store.path())?;
         assert!(text.contains(r#""mode": "autoHide""#));
+        assert!(text.contains(r#""size": "l""#));
+        assert!(text.contains(r#""reserveSpace": false"#));
+        Ok(())
+    }
+
+    #[test]
+    fn version_1_gains_the_dock_section_and_keeps_the_rest() -> TestResult {
+        let (_dir, store) = store()?;
+        std::fs::write(
+            store.path(),
+            br#"{"version":1,"taskbar":{"mode":"autoHide"}}"#,
+        )?;
+        let (settings, outcome) = store.load();
+        assert_eq!(outcome, LoadOutcome::Migrated { from: 1 });
+        assert_eq!(settings.taskbar.mode, HideMode::AutoHide);
+        assert_eq!(settings.dock, DockSettings::default());
+        assert!(settings.dock.reserve_space);
+        // The upgraded file is written back, so the next start just loads it.
+        assert_eq!(store.load(), (settings, LoadOutcome::Loaded));
+        Ok(())
+    }
+
+    #[test]
+    fn unknown_dock_size_counts_as_corrupt() -> TestResult {
+        let (_dir, store) = store()?;
+        std::fs::write(
+            store.path(),
+            br#"{"version":2,"taskbar":{"mode":"full"},"dock":{"size":"xl","reserveSpace":true}}"#,
+        )?;
+        assert!(matches!(
+            store.load().1,
+            LoadOutcome::RecoveredFromCorrupt { .. }
+        ));
         Ok(())
     }
 
     #[test]
     fn corrupt_file_is_kept_aside_and_defaults_used() -> TestResult {
         let (dir, store) = store()?;
-        std::fs::write(store.path(), b"{\"version\": 1, \"taskbar\": ")?;
+        std::fs::write(store.path(), b"{\"version\": 2, \"taskbar\": ")?;
         let (settings, outcome) = store.load();
         assert_eq!(settings, Settings::default());
         let LoadOutcome::RecoveredFromCorrupt { backup } = outcome else {
             return Err(format!("unexpected outcome {outcome:?}").into());
         };
         assert!(backup.starts_with(dir.path()));
-        assert_eq!(std::fs::read(&backup)?, b"{\"version\": 1, \"taskbar\": ");
+        assert_eq!(std::fs::read(&backup)?, b"{\"version\": 2, \"taskbar\": ");
         assert_eq!(store.load().1, LoadOutcome::Loaded);
         Ok(())
     }
@@ -218,7 +283,7 @@ mod tests {
         let (_dir, store) = store()?;
         std::fs::write(
             store.path(),
-            br#"{"version":1,"taskbar":{"mode":"sideways"}}"#,
+            br#"{"version":2,"taskbar":{"mode":"sideways"},"dock":{"size":"m","reserveSpace":true}}"#,
         )?;
         assert!(matches!(
             store.load().1,
@@ -242,5 +307,6 @@ mod tests {
     #[test]
     fn migrate_rejects_documents_without_a_version() {
         assert!(migrate(serde_json::json!({"taskbar": {"mode": "full"}})).is_err());
+        assert!(migrate(serde_json::json!([1, 2])).is_err());
     }
 }

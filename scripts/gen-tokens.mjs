@@ -3,7 +3,7 @@
 // Outputs (never edit by hand):
 //   src/styles/tokens.css        CSS custom properties, Light and Dark
 //   src/design/tokens.ts         numbers the UI needs in code
-//   crates/core/src/tokens.rs    dock metrics the core needs for the AppBar
+//   crates/core/src/tokens.rs    dock metrics the core needs for the AppBar and window
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
@@ -111,6 +111,9 @@ for (const [k, v] of Object.entries({
   "divider-height": dock.divider.height,
   "group-gap": dock.divider.groupGap,
 })) shared.set(`--kd-dock-${k}`, `${v}px`);
+const sizes = Object.fromEntries(Object.entries(dock.sizes).filter(([k]) => !k.startsWith("_")));
+if (sizes.m !== nav.height) throw new Error("dock.sizes.m must equal dock.navWidth.height");
+for (const [k, v] of Object.entries(sizes)) shared.set(`--kd-dock-height-${k}`, `${v}px`);
 
 const block = (selector, map) =>
   `${selector} {\n${[...map].map(([k, v]) => `  ${k}: ${v};`).join("\n")}\n}\n`;
@@ -126,6 +129,7 @@ const ts = `// ${banner}
 export const tokens = {
   dock: {
     height: ${nav.height},
+    heights: ${JSON.stringify(sizes)},
     inset: ${nav.inset},
     edgeGap: ${nav.edgeGap},
     magnifyMaxScale: ${motion.dockHoverMagnify.maxScale},
@@ -140,10 +144,16 @@ export const tokens = {
 const rs = `// ${banner}
 //! Dock metrics from the design tokens, in device-independent pixels.
 
-/// Height of the nav-width dock.
-pub const DOCK_THICKNESS: f64 = ${nav.height.toFixed(1)};
-/// Gap between the dock and the screen edge.
+/// Height of the nav-width dock at size S.
+pub const DOCK_HEIGHT_S: f64 = ${sizes.s.toFixed(1)};
+/// Height of the nav-width dock at size M (the Figma dock).
+pub const DOCK_HEIGHT_M: f64 = ${sizes.m.toFixed(1)};
+/// Height of the nav-width dock at size L.
+pub const DOCK_HEIGHT_L: f64 = ${sizes.l.toFixed(1)};
+/// Gap between the dock and the screen edge. Visual only: never reserved.
 pub const DOCK_EDGE_GAP: f64 = ${nav.edgeGap.toFixed(1)};
+/// Space between the dock's ends and the screen sides.
+pub const DOCK_INSET: f64 = ${nav.inset.toFixed(1)};
 `;
 
 const outputs = {

@@ -9,6 +9,7 @@
     "allow-dock-ready",
     "allow-get-dock-placement",
     "allow-open-dock-menu",
+    "allow-report-hover-frame",
     "allow-set-dock-active"
   ]
 }

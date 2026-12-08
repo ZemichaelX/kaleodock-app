@@ -24,6 +24,16 @@ function Get-LogLength {
     if (Test-Path $script:LogFile) { return (Get-Item $script:LogFile).Length } else { return 0 }
 }
 
+# Log text written since byte $Offset (the log is shared with the app).
+function Read-LogSince([long]$Offset) {
+    if (-not (Test-Path $script:LogFile)) { return '' }
+    $stream = [IO.File]::Open($script:LogFile, 'Open', 'Read', 'ReadWrite')
+    try {
+        [void]$stream.Seek([Math]::Min($Offset, $stream.Length), 'Begin')
+        return (New-Object IO.StreamReader($stream)).ReadToEnd()
+    } finally { $stream.Dispose() }
+}
+
 # Starts the dock and waits for its "dock visible" log line. Returns the
 # process, the startup time the app logged, and the wall-clock time.
 function Start-Dock([string]$Exe, [string]$Bench = '') {
@@ -33,13 +43,7 @@ function Start-Dock([string]$Exe, [string]$Bench = '') {
     $proc = Start-Process -FilePath $Exe -PassThru
     $appMs = $null
     Wait-Until -TimeoutMs 30000 -What 'dock visible log line' -Condition {
-        if (-not (Test-Path $script:LogFile)) { return $false }
-        $stream = [IO.File]::Open($script:LogFile, 'Open', 'Read', 'ReadWrite')
-        try {
-            [void]$stream.Seek([Math]::Min($offset, $stream.Length), 'Begin')
-            $text = (New-Object IO.StreamReader($stream)).ReadToEnd()
-        } finally { $stream.Dispose() }
-        if ($text -match 'dock_visible_ms=(\d+)') { $script:appMsFound = [int]$Matches[1]; return $true }
+        if ((Read-LogSince $offset) -match 'dock_visible_ms=(\d+)') { $script:appMsFound = [int]$Matches[1]; return $true }
         return $false
     } | Out-Null
     $wallMs = $sw.ElapsedMilliseconds

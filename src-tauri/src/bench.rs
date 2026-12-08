@@ -45,6 +45,9 @@ pub struct Scenario {
     /// Fault injection: panic on a worker thread three seconds after start,
     /// to prove the panic hook restores the taskbar.
     pub panic: bool,
+    /// Loads the dock with a probe slot that magnifies on hover, so CI can
+    /// time pointer enter to the first magnified frame.
+    pub hover_probe: bool,
 }
 
 pub fn parse(spec: &str) -> Scenario {
@@ -56,6 +59,7 @@ pub fn parse(spec: &str) -> Scenario {
             None if part == "renderer-limit" => scenario.renderer_limit = true,
             None if part == "native" => scenario.native_window = true,
             None if part == "panic" => scenario.panic = true,
+            None if part == "hover-probe" => scenario.hover_probe = true,
             _ => {}
         }
     }
@@ -76,6 +80,15 @@ pub fn renderer_limit() -> bool {
 
 pub fn keep_memory_normal() -> bool {
     scenario().memory_normal
+}
+
+/// The dock page, with the hover probe when asked.
+pub fn dock_page() -> &'static str {
+    if scenario().hover_probe {
+        "index.html?probe"
+    } else {
+        "index.html"
+    }
 }
 
 const ISLAND_W: i32 = 360;
@@ -253,13 +266,14 @@ mod tests {
     fn parses_scenarios() {
         assert_eq!(parse(""), Scenario::default());
         assert_eq!(
-            parse("webviews=3, memory-normal,renderer-limit,native"),
+            parse("webviews=3, memory-normal,renderer-limit,native,hover-probe"),
             Scenario {
                 extra_webviews: 3,
                 memory_normal: true,
                 renderer_limit: true,
                 native_window: true,
-                panic: false
+                panic: false,
+                hover_probe: true,
             }
         );
         assert_eq!(parse("webviews=x").extra_webviews, 0);

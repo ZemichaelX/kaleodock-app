@@ -5,30 +5,47 @@
 //! working set from about 57 MB to about 17 MB. Committed memory stays the
 //! same, so this is trimming, not freeing: pages come back on first use. We
 //! switch to Normal the moment the pointer arrives so hover stays smooth.
+//!
+//! Whether that is fast enough is measured, not assumed: the UI reports how
+//! long each hover took to reach its first frame, and the log says whether
+//! the dock was at Low when the pointer arrived (see docs/architecture.md).
 
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::Duration;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Manager, Runtime};
 
 /// How long the dock stays at Normal after the pointer leaves.
 pub const IDLE_AFTER: Duration = Duration::from_secs(10);
 
-/// Bumped on every change, so a pending "go Low" timer can tell it is stale.
 #[derive(Default)]
 pub struct MemoryState {
+    /// Bumped on every change, so a pending "go Low" timer can tell it is
+    /// stale.
     generation: AtomicU64,
+    /// The web views are at Low right now.
+    low: AtomicBool,
+    /// The pointer's latest arrival found the web views at Low.
+    entered_from_low: AtomicBool,
+}
+
+/// Whether the pointer's latest arrival found the dock at Low memory.
+pub fn entered_from_low<R: Runtime>(app: &AppHandle<R>) -> bool {
+    app.state::<MemoryState>()
+        .entered_from_low
+        .load(Ordering::SeqCst)
 }
 
 /// The dock is in use (`true`) or idle (`false`).
 pub fn set_active<R: Runtime>(app: &AppHandle<R>, active: bool) {
-    let generation = app
-        .state::<MemoryState>()
-        .generation
-        .fetch_add(1, Ordering::SeqCst)
-        + 1;
+    let state = app.state::<MemoryState>();
+    let generation = state.generation.fetch_add(1, Ordering::SeqCst) + 1;
     if active {
-        apply(app, false);
+        let was_low = state.low.swap(false, Ordering::SeqCst);
+        state.entered_from_low.store(was_low, Ordering::SeqCst);
+        if was_low {
+            apply(app, false);
+        }
         return;
     }
     let app = app.clone();
@@ -43,6 +60,7 @@ pub fn set_active<R: Runtime>(app: &AppHandle<R>, active: bool) {
 fn apply<R: Runtime>(app: &AppHandle<R>, low: bool) {
     #[cfg(feature = "bench")]
     let low = low && !crate::bench::keep_memory_normal();
+    app.state::<MemoryState>().low.store(low, Ordering::SeqCst);
     for window in app.webview_windows().values() {
         set_target(window, low);
     }
@@ -65,12 +83,18 @@ fn set_target<R: Runtime>(window: &tauri::WebviewWindow<R>, low: bool) {
         // SAFETY: a COM call on the live controller, on the UI thread where
         // `with_webview` runs this closure.
         let core = unsafe { webview.controller().CoreWebView2() };
+        let started = Instant::now();
         let result = core
             .and_then(|core| core.cast::<ICoreWebView2_19>())
             // SAFETY: as above, on the interface we just obtained.
             .and_then(|core| unsafe { core.SetMemoryUsageTargetLevel(level) });
-        if let Err(err) = result {
-            tracing::warn!(%err, "WebView2 memory target not set");
+        match result {
+            Ok(()) => tracing::debug!(
+                low,
+                memory_level_us = started.elapsed().as_micros(),
+                "WebView2 memory target"
+            ),
+            Err(err) => tracing::warn!(%err, "WebView2 memory target not set"),
         }
     });
 }
