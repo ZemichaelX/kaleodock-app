@@ -9,6 +9,7 @@
     "build": "tsc --noEmit && vite build",
     "tauri": "tauri",
     "tokens": "node scripts/gen-tokens.mjs",
+    "icons": "node scripts/gen-icons.mjs",
     "ipc": "cargo test -p kaleo-dock --lib -- --ignored write_ipc_bindings",
     "sidecar": "node scripts/prepare-sidecar.mjs",
     "typecheck": "tsc --noEmit",
