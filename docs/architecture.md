@@ -47,8 +47,9 @@ Three crates of Rust and one thin UI:
 WebView2 profile; heavy surfaces stay native.** See the measurements below for
 why.
 
-- **Dock**: one transparent, always-on-top WebView2 window covering the
-  reserved band (dock plus its 20 px gap), registered as an AppBar.
+- **Dock**: one transparent, always-on-top WebView2 window, registered as an
+  AppBar. It covers the glass bar and, while the gap to the screen edge is
+  inside our reserved band, that gap too (see "Reserved space").
 - **Menus** (right-click): native Win32 menus through Tauri's menu API. No web
   view.
 - **Island, toast** (steps 5): decided from the numbers below. Every web view
@@ -57,10 +58,38 @@ why.
 - **Settings** (step 7): a web view created on open and destroyed on close, so
   it costs nothing while closed.
 
-The window covers the whole band, not just the glass, so the drop shadow can
-draw. Hover magnification (step 2) grows icons above the band; that will use a
-temporary window resize while hovering rather than a taller window that would
-block clicks on the app behind it.
+The window never covers transparent space over another app: a WebView2
+window takes clicks on its transparent pixels too, so any margin around the
+glass would swallow clicks meant for the app behind it (a maximised
+browser's scrollbar arrow, for example). The cost is that the glass's drop
+shadow is clipped at the window's edges; it still shows in the gap while the
+gap is reserved. Hover magnification (step 2) grows icons beyond the glass;
+that will use a temporary window resize while hovering, for the same reason.
+
+## Reserved space
+
+"Keep windows clear of the dock" (setting `dock.reserveSpace`, on by default)
+reserves a band exactly as deep as the dock, so maximised windows stop where
+the band starts. The 20 px gap between the dock and the screen edge is never
+reserved: maximised windows end 20 px below the top of the glass, which
+floats over their last 20 px. With the setting off nothing is reserved, the
+AppBar stays registered (it still tells us when a full-screen app opens) and
+maximised windows run under the dock.
+
+Reserved band in physical pixels (the dock height, rounded up). The Windows
+11 taskbar reserves 48 at 100%.
+
+| Dock size | Height (DIP) | 100% | 125% | 150% | 175% | Share of a 1080 p screen at 100% |
+|---|---|---|---|---|---|---|
+| S | 48 | 48 | 60 | 72 | 84 | 4.4% |
+| M (default) | 62 | 62 | 78 | 93 | 109 | 5.7% |
+| L | 76 | 76 | 95 | 114 | 133 | 7.0% |
+| Setting off | | 0 | 0 | 0 | 0 | 0 |
+
+Step 1 reserved 82 at 100% (dock plus gap); M now reserves 62. The sizes are
+a proposal (Figma has one dock size, M); unit tests pin this table
+(`crates/core/src/appbar.rs`) and the safety suite checks the work area and
+the dock window for every size, on and off, on the CI desktop.
 
 ### Measurements
 
@@ -130,7 +159,7 @@ global auto-hide setting); per-screen docks come later.
   payloads. `src/ipc/bindings.ts` is generated (`pnpm ipc`) and a test fails
   if it is stale.
 - Each command must be listed in `src-tauri/build.rs` and granted per window in
-  `src-tauri/capabilities/`. The dock window can call its three commands and
+  `src-tauri/capabilities/`. The dock window can call its five commands and
   listen to events; nothing else.
 - Strict CSP, no remote content, `freezePrototype`, no global Tauri object.
 
@@ -139,7 +168,8 @@ global auto-hide setting); per-screen docks come later.
 `design/tokens.json` was pulled from the Figma Foundations page (file
 `z9CWaJptH31WsgsGn3m8hi`). `pnpm tokens` generates `src/styles/tokens.css`
 (CSS variables, Light and Dark), `src/design/tokens.ts` and
-`crates/core/src/tokens.rs` (the dock size the AppBar reserves). The generator
+`crates/core/src/tokens.rs` (dock heights, gap and inset for the AppBar and
+the window). The generator
 refuses `#FFFFFF`; a test scans the UI for it too.
 
 ## Files on disk
@@ -148,7 +178,7 @@ Everything lives in `%LOCALAPPDATA%\KaleoDock`, removed on uninstall:
 
 | File | Written how |
 |---|---|
-| `settings.json` | Versioned, migrated on load, atomic write (temp file, flush, rename). A damaged file is kept as `settings.corrupt-<time>.json` and defaults are used. A file from a newer version is never overwritten. |
+| `settings.json` | Version 2 (v1 gained the `dock` section: size and "Keep windows clear of the dock"). Migrated on load, atomic write (temp file, flush, rename). A damaged file is kept as `settings.corrupt-<time>.json` and defaults are used. A file from a newer version is never overwritten. |
 | `taskbar-journal.json` | Atomic write; exists only while the taskbar is hidden |
 | `logs\kaleo.log`, `logs\watchdog.log` | Rotating, 1 MB x 4 and 128 KB x 2. Local only. "Copy diagnostics" in the dock menu copies the last 200 lines, versions and settings, with the user's profile path masked |
 | `WebView2\` | The shared WebView2 profile |
