@@ -92,6 +92,9 @@ struct DockController {
     moving: Option<(u64, Placed)>,
     move_count: u64,
     shown: bool,
+    /// Set while the dock first appears: its shadow is drawn right after,
+    /// so rendering it doesn't delay the dock.
+    shadow_deferred: bool,
     fullscreen: bool,
     placements: u32,
     placement_window_start: Instant,
@@ -159,6 +162,7 @@ pub fn start(
         moving: None,
         move_count: 0,
         shown: false,
+        shadow_deferred: false,
         fullscreen: false,
         placements: 0,
         placement_window_start: Instant::now(),
@@ -251,6 +255,7 @@ impl DockController {
             self.watch_taskbar();
         }
         self.shown = true;
+        self.shadow_deferred = true;
         self.place();
         match &self.appbar {
             Some(appbar) => appbar.show(),
@@ -260,8 +265,18 @@ impl DockController {
                 }
             }
         }
-        self.show_shadow();
         crate::startup_step(crate::StartupStep::Shown);
+        let _ = self
+            .app
+            .run_on_main_thread(|| with_dock(DockController::draw_deferred_shadow));
+    }
+
+    fn draw_deferred_shadow(&mut self) {
+        self.shadow_deferred = false;
+        if let Some(placed) = self.placed {
+            self.draw_shadow(&placed);
+        }
+        self.show_shadow();
     }
 
     fn on_watchdog_lost(&mut self) {
@@ -483,6 +498,9 @@ impl DockController {
 
     /// Redraws the shadow bitmap if its look changed, else just moves it.
     fn draw_shadow(&mut self, placed: &Placed) {
+        if self.shadow_deferred {
+            return;
+        }
         let Some(shadow) = &mut self.shadow else {
             return;
         };
@@ -510,7 +528,12 @@ impl DockController {
         let Some(shadow) = &self.shadow else {
             return;
         };
-        if self.shown && !self.fullscreen && self.moving.is_none() && !theme::high_contrast() {
+        if self.shown
+            && !self.shadow_deferred
+            && !self.fullscreen
+            && self.moving.is_none()
+            && !theme::high_contrast()
+        {
             shadow.show_below(self.hwnd);
         } else {
             shadow.hide();
