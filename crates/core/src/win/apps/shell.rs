@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use windows::Win32::Foundation::{HWND, SIZE};
+use windows::Win32::Foundation::{ERROR_SUCCESS, HWND, SIZE};
 use windows::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, DeleteObject, GetDC, GetDIBits, HBITMAP,
     ReleaseDC,
@@ -13,21 +13,23 @@ use windows::Win32::Storage::EnhancedStorage::{PKEY_AppUserModel_ID, PKEY_Link_T
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree, IPersistFile, STGM_READ,
 };
+use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_BINARY, RegGetValueW};
 use windows::Win32::UI::Shell::Common::IObjectArray;
 use windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore;
 use windows::Win32::UI::Shell::{
     ADLT_RECENT, ApplicationDocumentLists, BHID_EnumItems, FOLDERID_UserPinned,
     IApplicationDocumentLists, IEnumShellItems, IShellItem, IShellItem2, IShellItemImageFactory,
-    IShellLinkW, KF_FLAG_DEFAULT, SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC,
+    IShellLinkW, KF_FLAG_DEFAULT, SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SHCreateItemFromIDList,
     SHCreateItemFromParsingName, SHELLEXECUTEINFOW, SHGetKnownFolderPath, SIGDN,
     SIGDN_DESKTOPABSOLUTEPARSING, SIGDN_NORMALDISPLAY, SIGDN_PARENTRELATIVEPARSING,
     SIIGBF_ICONONLY, SLGP_RAWPATH, ShellExecuteExW, ShellLink,
 };
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-use windows::core::{HSTRING, Interface, PCWSTR, PWSTR};
+use windows::core::{HSTRING, Interface, PCWSTR, PWSTR, w};
 
 use super::windows::property_string;
 use crate::apps::{Identity, Launch, PinnedApp};
+use crate::taskband::pinned_id_lists;
 
 /// The apps Windows lists in Start (the `shell:AppsFolder` folder): their
 /// names, AUMIDs and programs. Built once, after the dock is on screen.
@@ -348,10 +350,104 @@ pub fn launch(launch: Option<&Launch>, identity: &Identity) -> windows::core::Re
     last
 }
 
-/// The apps pinned to the Windows taskbar, oldest pin first: the shortcuts
-/// Windows keeps for them. Store apps pinned there have no shortcut and are
-/// not included.
+/// The Windows taskbar's pins, in taskbar order: programs (their
+/// shortcuts) and Store apps. Read from Explorer's own list, read only;
+/// if that can't be read, from the pinned shortcuts folder, which has no
+/// Store apps.
 pub fn taskbar_pins() -> Vec<PinnedApp> {
+    let lists = pinned_id_lists(&taskband_favorites());
+    let pins: Vec<PinnedApp> = lists.iter().filter_map(|list| list_pin(list)).collect();
+    if !pins.is_empty() {
+        tracing::info!(
+            listed = lists.len(),
+            copied = pins.len(),
+            "apps: taskbar pins read from Explorer's list"
+        );
+        return pins;
+    }
+    tracing::info!("apps: Explorer's pin list unreadable; using the pinned shortcuts");
+    pinned_shortcuts()
+}
+
+/// Explorer's pinned list, as stored (see `kaleo_core::taskband`).
+fn taskband_favorites() -> Vec<u8> {
+    let key = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Taskband");
+    let mut size = 0u32;
+    // SAFETY: asks for the size only; `size` outlives the call.
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            key,
+            w!("Favorites"),
+            RRF_RT_REG_BINARY,
+            None,
+            None,
+            Some(&raw mut size),
+        )
+    };
+    if status != ERROR_SUCCESS || size == 0 {
+        return Vec::new();
+    }
+    let mut blob = vec![0u8; usize::try_from(size).unwrap_or(0)];
+    // SAFETY: `blob` holds `size` bytes and outlives the call.
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            key,
+            w!("Favorites"),
+            RRF_RT_REG_BINARY,
+            None,
+            Some(blob.as_mut_ptr().cast()),
+            Some(&raw mut size),
+        )
+    };
+    if status != ERROR_SUCCESS {
+        return Vec::new();
+    }
+    blob.truncate(usize::try_from(size).unwrap_or(0));
+    blob
+}
+
+/// `shell:AppsFolder`, as it appears in an item's parsing path.
+const APPS_FOLDER: &str = "{4234D49B-0245-4DF3-B780-3893943456E1}";
+
+/// A pin for one item of Explorer's list: a Store app in
+/// `shell:AppsFolder`, or a shortcut in the pinned folder.
+fn list_pin(list: &[u8]) -> Option<PinnedApp> {
+    // SAFETY: `list` is a well-formed ID list (checked when it was read)
+    // that outlives the call; the shell copies what it keeps.
+    let item: IShellItem = unsafe { SHCreateItemFromIDList(list.as_ptr().cast()) }.ok()?;
+    let path = display_name(&item, SIGDN_DESKTOPABSOLUTEPARSING)?;
+    if path.to_ascii_uppercase().contains(APPS_FOLDER) {
+        let aumid = display_name(&item, SIGDN_PARENTRELATIVEPARSING)?;
+        // A program's ID in the folder is a path, not an AUMID; programs
+        // are pinned as shortcuts, so this is rare.
+        if aumid.contains('\\') {
+            return None;
+        }
+        let name = display_name(&item, SIGDN_NORMALDISPLAY).unwrap_or_else(|| aumid.clone());
+        return Some(PinnedApp {
+            name,
+            identity: Identity {
+                aumid: Some(aumid.clone()),
+                exe: None,
+            },
+            launch: Launch::AppsFolder { aumid },
+        });
+    }
+    let path = Path::new(&path);
+    if path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("lnk"))
+    {
+        return shortcut_pin(path);
+    }
+    None
+}
+
+/// The pinned shortcuts folder, oldest first (its files' order is the
+/// nearest thing it has to the taskbar's).
+fn pinned_shortcuts() -> Vec<PinnedApp> {
     // SAFETY: plain call; the string is freed by `take_string`.
     let Ok(folder) = (unsafe { SHGetKnownFolderPath(&FOLDERID_UserPinned, KF_FLAG_DEFAULT, None) })
     else {

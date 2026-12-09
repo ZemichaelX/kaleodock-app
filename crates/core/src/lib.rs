@@ -15,6 +15,7 @@ pub mod diagnostics;
 pub mod preview;
 pub mod settings;
 pub mod shadow;
+pub mod taskband;
 pub mod taskbar;
 pub mod tokens;
 #[cfg(windows)]
