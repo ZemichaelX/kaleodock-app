@@ -204,14 +204,65 @@ Record 'Started while Explorer is down: the taskbar is hidden once it starts' {
     Assert-Restored
 }
 
-Record 'A second copy exits and leaves the first alone' {
+Record 'A second copy makes the first one answer, then exits at once' {
     $run = Start-Dock $dock
-    $second = Start-Process -FilePath $dock -PassThru
-    Wait-Until -What 'second copy exits' -Condition { $second.HasExited } | Out-Null
+    Assert-Hidden
+    $offset = Get-LogLength
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    $second = [Diagnostics.Process]::Start($dock)
+    Assert ($second.WaitForExit(10000)) 'second copy should exit'
+    $exitMs = $sw.ElapsedMilliseconds
     Assert ($second.ExitCode -eq 0) "second copy exit code $($second.ExitCode)"
+    $log = Read-LogSince $offset
+    Assert ($log -match 'second launch; showing the dock') 'the running copy should pulse in answer'
+    Assert ($log -match 'it showed itself and this copy exits') 'the second copy should hear the answer'
+    Write-Host "KALEO_SECOND_LAUNCH exit_ms=$exitMs"
+    # The old behaviour waited out the full 3 s for a lock that never came.
+    Assert ($exitMs -lt 1500) "the second copy should exit as soon as the first answers, took $exitMs ms"
     Assert (-not $run.Process.HasExited) 'first copy still running'
     Assert-Hidden
     Stop-Dock $dock $run.Process
+    Assert-Restored
+}
+
+Record 'Quit, then start again within 100 ms: the new copy runs and keeps the taskbar hidden' {
+    $run = Start-Dock $dock
+    Assert-Hidden
+    $old = $run.Process
+    $oldWatchers = @(Get-Watchers | ForEach-Object ProcessId)
+    $offset = Get-LogLength
+    # The quit is sent when this process sets the event and exits.
+    $quit = [Diagnostics.Process]::Start($dock, '--quit')
+    Assert ($quit.WaitForExit(5000)) '--quit should return'
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    $next = [Diagnostics.Process]::Start($dock)
+    $gapMs = $sw.ElapsedMilliseconds
+    $oldAlive = -not $old.HasExited
+    Assert ($gapMs -lt 100) "the new copy should start within 100 ms of the quit, took $gapMs ms"
+
+    Wait-Until -TimeoutMs 30000 -What 'the new copy showing the dock' -Condition {
+        (Read-LogSince $offset) -match 'dock_visible_ms=\d+'
+    } | Out-Null
+    $log = Read-LogSince $offset
+    Assert (-not $next.HasExited) "the new copy should keep running (exit code $(if ($next.HasExited) { $next.ExitCode }))"
+    Assert ($log -notmatch 'already running') 'the new copy must not take the exiting one for a running one'
+    $waitedMs = if ($log -match 'waited_ms=(\d+)') { [int]$Matches[1] } else { 0 }
+    # The lock used to stay held until the old process was gone (about 2 s).
+    Assert ($waitedMs -lt 1000) "the new copy waited $waitedMs ms for the lock"
+    Assert-Hidden
+
+    # The old process, its web view and its watchdog end in their own time.
+    # None of them may give the taskbar back under the new dock.
+    Wait-Until -TimeoutMs 15000 -What 'the old copy exiting' -Condition { $old.HasExited } | Out-Null
+    $oldExitMs = $sw.ElapsedMilliseconds
+    Wait-Until -TimeoutMs 15000 -What 'the old watchdog exiting' -Condition {
+        @(Get-Watchers | Where-Object { $oldWatchers -contains $_.ProcessId }).Count -eq 0
+    } | Out-Null
+    Start-Sleep -Milliseconds 500
+    Assert-Hidden
+    Assert ((Get-Watchers).Count -eq 1) "the new copy should have one watchdog, found $((Get-Watchers).Count)"
+    Write-Host "KALEO_RELAUNCH gap_ms=$gapMs waited_ms=$waitedMs old_alive_at_start=$oldAlive old_exit_ms=$oldExitMs"
+    Stop-Dock $dock $next
     Assert-Restored
 }
 

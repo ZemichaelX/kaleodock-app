@@ -6,12 +6,11 @@
 use std::io;
 use std::path::Path;
 
-use windows::Win32::Foundation::{CloseHandle, ERROR_FILE_NOT_FOUND, HANDLE, HWND, LPARAM};
+use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, HWND, LPARAM};
 use windows::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, KEY_SET_VALUE, REG_OPTION_NON_VOLATILE, REG_SZ, RegCloseKey,
     RegCreateKeyExW, RegDeleteKeyValueW, RegSetValueExW,
 };
-use windows::Win32::System::Threading::{OpenMutexW, SYNCHRONIZATION_SYNCHRONIZE};
 use windows::Win32::UI::Shell::{
     ABM_GETSTATE, ABM_SETSTATE, ABS_ALWAYSONTOP, ABS_AUTOHIDE, APPBARDATA, SHAppBarMessage,
 };
@@ -21,6 +20,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{HSTRING, PCWSTR, w};
 
 use crate::guard::{GuardError, LogonRecovery, TaskbarShell};
+
+pub mod instance;
+pub use instance::app_is_running;
 
 /// The primary taskbar, if Explorer is running.
 #[must_use]
@@ -127,25 +129,6 @@ impl TaskbarShell for WindowsShell {
 pub fn primary_taskbar_visible() -> Option<bool> {
     // SAFETY: IsWindowVisible accepts any handle and only reads window state.
     primary_taskbar().map(|hwnd| unsafe { IsWindowVisible(hwnd) }.as_bool())
-}
-
-/// Whether a Kaleo Dock instance is running (it holds the instance mutex).
-#[must_use]
-pub fn app_is_running() -> bool {
-    let name = HSTRING::from(crate::INSTANCE_MUTEX_NAME);
-    // SAFETY: `name` outlives the call; we only ask for SYNCHRONIZE access.
-    match unsafe { OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, false, &name) } {
-        Ok(handle) => {
-            close(handle);
-            true
-        }
-        Err(_) => false,
-    }
-}
-
-fn close(handle: HANDLE) {
-    // SAFETY: `handle` came from a successful open call and is closed once.
-    let _ = unsafe { CloseHandle(handle) };
 }
 
 const RUN_ONCE_KEY: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\RunOnce");

@@ -33,6 +33,25 @@ pub fn run() -> ExitCode {
     }
 }
 
+/// Set once shutdown has begun. A copy that is exiting no longer answers a
+/// second launch, so that launch waits for the instance lock and becomes the
+/// dock instead.
+static EXITING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn begin_exit() {
+    EXITING.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
+fn exiting() -> bool {
+    EXITING.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// Every quit goes through here.
+fn quit<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    begin_exit();
+    app.exit(0);
+}
+
 /// What has to happen before the dock is on screen: the UI has painted its
 /// first frame, and the core has shown the window (after the watchdog is up).
 #[derive(Clone, Copy, Debug)]

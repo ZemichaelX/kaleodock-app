@@ -6,6 +6,7 @@ import { glassStyle } from "./glassLayout";
 import { useGlassMove } from "./useGlassMove";
 import { useFirstPaint } from "./useFirstPaint";
 import { usePlacement } from "./usePlacement";
+import { usePulse } from "./usePulse";
 import "./Dock.css";
 
 interface DockProps {
@@ -20,6 +21,9 @@ export function Dock({ core, probe = false }: DockProps) {
   useFirstPaint(core.ready);
   const glass = useRef<HTMLElement>(null);
   const moving = useGlassMove(placement, glass, core.settled);
+  const band = useRef<HTMLDivElement>(null);
+  const glow = useRef<HTMLSpanElement>(null);
+  usePulse(core, band, glow);
   const cancelTiming = useRef<(() => void) | undefined>(undefined);
   useEffect(() => () => cancelTiming.current?.(), []);
 
@@ -42,6 +46,7 @@ export function Dock({ core, probe = false }: DockProps) {
 
   return (
     <div
+      ref={band}
       className="dock-band"
       data-edge={placement.edge}
       data-size={placement.size}
@@ -57,6 +62,7 @@ export function Dock({ core, probe = false }: DockProps) {
         onContextMenu={openMenu}
         onKeyDown={onKeyDown}
       >
+        <span ref={glow} className="dock-glow" aria-hidden="true" />
         {probe && <span className="dock-probe" aria-hidden="true" />}
       </nav>
     </div>

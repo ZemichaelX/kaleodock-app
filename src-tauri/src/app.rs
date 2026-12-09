@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use kaleo_core::settings::{DockSettings, LoadOutcome, SettingsStore};
 use kaleo_core::taskbar::TaskbarService;
-use kaleo_core::win::instance::{InstanceLock, QuitSignal};
+use kaleo_core::win::instance::{self, InstanceLock, Launch, Signals};
 use taskbar_guard::windows::{RunOnceRecovery, WindowsShell};
 use taskbar_guard::{JournalStore, TaskbarGuard, WATCHDOG_EXE, paths};
 use tauri::webview::PageLoadEvent;
@@ -20,7 +20,8 @@ use tracing::{error, info, warn};
 
 use crate::{dock, ipc, logging, menu};
 
-/// How long a new copy waits for one that is still exiting.
+/// How long a new copy waits for one that is still exiting, or for a
+/// running one to answer.
 const INSTANCE_PATIENCE: Duration = Duration::from_secs(3);
 /// The longest the installer's warm-up may take before it gives up.
 const WARM_UP_LIMIT: Duration = Duration::from_secs(30);
@@ -70,7 +71,7 @@ pub fn taskbar_status() -> String {
 
 pub fn run() -> ExitCode {
     if std::env::args().any(|arg| arg == "--quit") {
-        return if QuitSignal::send() {
+        return if instance::send_quit() {
             ExitCode::SUCCESS
         } else {
             ExitCode::from(3)
@@ -83,10 +84,11 @@ pub fn run() -> ExitCode {
     }
     install_panic_hook();
 
-    // A second copy exits before touching anything. A copy that is still
-    // exiting (the dock was just quit) gets a moment to finish first.
-    let _instance = match InstanceLock::acquire_within(INSTANCE_PATIENCE) {
-        Ok(Some((lock, waited))) => {
+    // A second copy exits before touching anything, once the running copy
+    // has shown itself. A copy that is still exiting (the dock was just quit)
+    // releases the lock early in its shutdown, and this copy takes it.
+    let instance = match instance::launch(INSTANCE_PATIENCE) {
+        Ok(Launch::Run { lock, waited }) => {
             if !waited.is_zero() {
                 info!(
                     waited_ms = waited.as_millis(),
@@ -95,13 +97,24 @@ pub fn run() -> ExitCode {
             }
             lock
         }
-        Ok(None) => {
+        Ok(Launch::Answered) => {
+            info!("Kaleo Dock is already running; it showed itself and this copy exits");
+            return ExitCode::SUCCESS;
+        }
+        Ok(Launch::Busy) => {
             info!("Kaleo Dock is already running; this copy exits");
             return ExitCode::SUCCESS;
         }
         Err(err) => {
             warn!(%err, "instance check failed; exiting to be safe");
             return ExitCode::FAILURE;
+        }
+    };
+    let signals = match Signals::create() {
+        Ok(signals) => Some(signals),
+        Err(err) => {
+            warn!(%err, "quit and show signals unavailable");
+            None
         }
     };
     info!(version = env!("CARGO_PKG_VERSION"), ?log_path, "starting");
@@ -116,7 +129,7 @@ pub fn run() -> ExitCode {
         settings.taskbar.mode,
     )));
 
-    match build_and_run(&taskbar, settings.dock) {
+    match build_and_run(&taskbar, settings.dock, instance, signals) {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
             error!(%err, "Kaleo Dock could not start");
@@ -173,7 +186,12 @@ fn warm_up() -> ExitCode {
     }
 }
 
-fn build_and_run(taskbar: &SharedTaskbar, dock_settings: DockSettings) -> tauri::Result<()> {
+fn build_and_run(
+    taskbar: &SharedTaskbar,
+    dock_settings: DockSettings,
+    instance: InstanceLock,
+    signals: Option<Signals>,
+) -> tauri::Result<()> {
     let ipc = ipc::builder();
     let setup_taskbar = Arc::clone(taskbar);
     let exit_taskbar = Arc::clone(taskbar);
@@ -194,40 +212,65 @@ fn build_and_run(taskbar: &SharedTaskbar, dock_settings: DockSettings) -> tauri:
         .setup(move |app| {
             ipc.mount_events(app);
             dock::start(app.handle(), setup_taskbar, dock_settings, watchdog_exe())?;
-            listen_for_quit(app.handle().clone());
+            if let Some(signals) = signals {
+                listen(app.handle().clone(), signals);
+            }
             Ok(())
         })
         .build(tauri::generate_context!())?;
 
-    app.run(move |handle, event| {
-        if let RunEvent::Exit = event {
+    // Tauri ends the process with `exit` once the event loop is done, so the
+    // lock would otherwise live until Windows tore the process down, after
+    // the web view (about 2 s on CI). It is released here instead, on the
+    // main thread that owns it.
+    let mut instance = Some(instance);
+    app.run(move |handle, event| match event {
+        RunEvent::ExitRequested { .. } => crate::begin_exit(),
+        RunEvent::Exit => {
+            crate::begin_exit();
+            // The taskbar and the reserved band are handed back first, so a
+            // new copy never sees our band or has its hide undone by us.
             dock::stop(handle);
             let _ = lock(&exit_taskbar).restore();
-            info!("stopped");
+            drop(instance.take());
+            info!("stopped; a new copy can start");
         }
+        _ => {}
     });
     Ok(())
 }
 
-/// `kaleo-dock.exe --quit` (and the uninstaller) ask for a clean exit
-/// through a named event. The thread sleeps in the kernel until then.
-fn listen_for_quit(app: tauri::AppHandle) {
-    let signal = match QuitSignal::create() {
-        Ok(signal) => signal,
-        Err(err) => {
-            warn!(%err, "quit signal unavailable");
-            return;
-        }
-    };
+/// Listens for `kaleo-dock.exe --quit` (and the uninstaller) and for a
+/// second launch. The thread sleeps in the kernel until one arrives.
+fn listen(app: tauri::AppHandle, signals: Signals) {
     let spawned = std::thread::Builder::new()
-        .name("quit-signal".into())
+        .name("instance-signals".into())
         .spawn(move || {
-            if signal.wait() {
-                info!("quit requested");
-                app.exit(0);
+            loop {
+                match instance::wait_any(&[&signals.quit, &signals.show]) {
+                    Some(0) => {
+                        info!("quit requested");
+                        crate::quit(&app);
+                        return;
+                    }
+                    Some(_) => {
+                        if crate::exiting() {
+                            continue;
+                        }
+                        info!("second launch; showing the dock");
+                        signals.shown.set();
+                        ipc::pulse(&app);
+                    }
+                    None => {
+                        warn!(
+                            "waiting for signals failed; --quit and a second launch go unanswered"
+                        );
+                        return;
+                    }
+                }
             }
         });
     if let Err(err) = spawned {
-        warn!(%err, "quit listener did not start");
+        warn!(%err, "signal listener did not start");
     }
 }

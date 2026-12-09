@@ -7,6 +7,10 @@ const placed: DockPlacement = { edge: "bottom", size: "m", reserve: true, glassP
 
 function fakeCore() {
   let listener: ((placement: DockPlacement) => void) | undefined;
+  let pulseListener: (() => void) | undefined;
+  const stopPulse = vi.fn(() => {
+    pulseListener = undefined;
+  });
   const core = {
     getPlacement: vi.fn(() => Promise.resolve<DockPlacement>(placed)),
     onPlacement: vi.fn((next: (placement: DockPlacement) => void) => {
@@ -20,8 +24,17 @@ function fakeCore() {
     openMenu: vi.fn(() => Promise.resolve()),
     setActive: vi.fn<(active: boolean) => Promise<void>>(() => Promise.resolve()),
     reportHoverFrame: vi.fn<(latencyUs: number) => Promise<void>>(() => Promise.resolve()),
+    onPulse: vi.fn((next: () => void) => {
+      pulseListener = next;
+      return Promise.resolve(stopPulse);
+    }),
   } satisfies DockCore;
-  return { core, emit: (placement: DockPlacement) => listener?.(placement) };
+  return {
+    core,
+    emit: (placement: DockPlacement) => listener?.(placement),
+    pulse: () => pulseListener?.(),
+    stopPulse,
+  };
 }
 
 describe("Dock", () => {
@@ -169,6 +182,68 @@ describe("Dock", () => {
       expect(core.settled).toHaveBeenCalledTimes(1);
       media.mockRestore();
       animate.mockRestore();
+    });
+  });
+
+  describe("second launch", () => {
+    async function mountedForPulse() {
+      const fake = fakeCore();
+      const view = render(<Dock core={fake.core} />);
+      await act(async () => {
+        await Promise.resolve();
+      });
+      const band = view.container.querySelector(".dock-band");
+      const glow = view.container.querySelector(".dock-glow");
+      if (!band || !glow) throw new Error("no dock band or glow");
+      return { ...fake, ...view, band, glow };
+    }
+
+    it("pulses the dock with a transform and a glow", async () => {
+      const animate = vi.spyOn(Element.prototype, "animate");
+      const { pulse, band, glow } = await mountedForPulse();
+      animate.mockClear();
+      act(() => {
+        pulse();
+      });
+      const targets = animate.mock.contexts;
+      expect(targets).toEqual([band, glow]);
+      const [bandFrames, glowFrames] = animate.mock.calls.map((call) => call[0]);
+      expect(bandFrames).toEqual([
+        { transform: "scale(1)" },
+        { transform: "scale(0.97)", offset: 0.35 },
+        { transform: "scale(1)" },
+      ]);
+      expect(glowFrames).toEqual([{ opacity: 0 }, { opacity: 0.35, offset: 0.3 }, { opacity: 0 }]);
+      for (const frames of [bandFrames, glowFrames]) {
+        for (const frame of frames as Keyframe[]) {
+          const animated = Object.keys(frame).filter((key) => key !== "offset");
+          expect(animated.every((key) => key === "transform" || key === "opacity")).toBe(true);
+        }
+      }
+      animate.mockRestore();
+    });
+
+    it("only glows with reduced motion", async () => {
+      const animate = vi.spyOn(Element.prototype, "animate");
+      const media = vi
+        .spyOn(window, "matchMedia")
+        .mockImplementation((query) => ({ matches: true, media: query }) as MediaQueryList);
+      const { pulse, glow } = await mountedForPulse();
+      animate.mockClear();
+      act(() => {
+        pulse();
+      });
+      expect(animate.mock.contexts).toEqual([glow]);
+      media.mockRestore();
+      animate.mockRestore();
+    });
+
+    it("stops listening when the dock goes away", async () => {
+      const { core, stopPulse, unmount } = await mountedForPulse();
+      expect(core.onPulse).toHaveBeenCalledTimes(1);
+      expect(stopPulse).not.toHaveBeenCalled();
+      unmount();
+      expect(stopPulse).toHaveBeenCalledTimes(1);
     });
   });
 });

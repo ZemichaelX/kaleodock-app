@@ -91,6 +91,19 @@ impl Default for DockPlacement {
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, Type, Event)]
 pub struct DockPlacementChanged(pub DockPlacement);
 
+/// The dock was launched again while running: the UI gives a short pulse so
+/// the launch never looks like nothing happened. (Once Settings exists, a
+/// second launch opens Settings instead.)
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, Type, Event)]
+pub struct DockPulse;
+
+/// Asks the UI for a pulse.
+pub fn pulse<R: Runtime>(app: &AppHandle<R>) {
+    if let Err(err) = DockPulse.emit(app) {
+        tracing::warn!(%err, "could not pulse the dock");
+    }
+}
+
 /// The core's copy of the placement: the single source of truth.
 #[derive(Default)]
 pub struct PlacementState(pub Mutex<DockPlacement>);
@@ -183,7 +196,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             report_hover_frame::<tauri::Wry>,
             set_dock_active::<tauri::Wry>,
         ])
-        .events(collect_events![DockPlacementChanged])
+        .events(collect_events![DockPlacementChanged, DockPulse])
 }
 
 #[cfg(test)]

@@ -8,7 +8,7 @@ use std::time::Duration;
 use serde::Serialize;
 use taskbar_guard::logfile::RotatingFile;
 use taskbar_guard::windows::process::WatchedProcess;
-use taskbar_guard::windows::{RunOnceRecovery, WindowsShell, app_is_running};
+use taskbar_guard::windows::{RunOnceRecovery, WindowsShell, app_is_running, instance};
 use taskbar_guard::{GuardError, JournalRead, JournalStore, TaskbarGuard, TaskbarShell, paths};
 use windows::Win32::System::Threading::{
     CREATE_BREAKAWAY_FROM_JOB, CREATE_NEW_PROCESS_GROUP, DETACHED_PROCESS,
@@ -93,15 +93,23 @@ fn watch(pid: u32, created: u64) -> ExitCode {
 }
 
 /// Restores the taskbar unless a Kaleo Dock instance is running: a new
-/// instance owns the taskbar state and restoring would undo its hide.
+/// instance owns the taskbar state and restoring would undo its hide. Each
+/// attempt holds the instance lock, so a copy that starts meanwhile waits
+/// for the restore to finish instead of having its hide undone.
 fn restore_unless_running(reason: &str) -> ExitCode {
-    if app_is_running() {
-        log(&format!("{reason}; an instance is running, nothing to do"));
-        return ExitCode::SUCCESS;
-    }
-    let guard = guard();
     for attempt in 1..=RESTORE_ATTEMPTS {
-        match guard.restore() {
+        let held = match instance::try_claim() {
+            Ok(Some(lock)) => Some(lock),
+            Ok(None) => {
+                log(&format!("{reason}; an instance is running, nothing to do"));
+                return ExitCode::SUCCESS;
+            }
+            // Can't tell: restoring is the safe side.
+            Err(_) => None,
+        };
+        let result = guard().restore();
+        drop(held);
+        match result {
             Ok(report) => {
                 log(&format!("{reason}; restored ({report:?})"));
                 return ExitCode::SUCCESS;

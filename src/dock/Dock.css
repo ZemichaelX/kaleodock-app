@@ -24,6 +24,16 @@
     inset 0 -2px 8px var(--kd-rim-shade);
 }
 
+/* Lights up for a moment when the dock is launched again (usePulse). */
+.dock-glow {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--kd-rim-highlight);
+  opacity: 0;
+  pointer-events: none;
+}
+
 /* Measurement build only (bench "hover-probe"): one app slot that magnifies
    when the pointer is on the dock, so CI can time the first magnified frame. */
 .dock-probe {
@@ -48,5 +58,9 @@
     background: Canvas;
     border-color: CanvasText;
     box-shadow: none;
+  }
+
+  .dock-glow {
+    display: none;
   }
 }

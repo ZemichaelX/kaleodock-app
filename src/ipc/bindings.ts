@@ -35,6 +35,7 @@ export const commands = {
 /** Events */
 export const events = {
 	dockPlacementChanged: makeEvent<DockPlacementChanged, DockPlacementChanged>("dock-placement-changed"),
+	dockPulse: makeEvent<DockPulse, DockPulse>("dock-pulse"),
 };
 
 /* Types */
@@ -65,6 +66,13 @@ export type DockPlacement = {
 
 /**  Sent whenever the placement changes (display change, Explorer restart). */
 export type DockPlacementChanged = DockPlacement;
+
+/**
+ *  The dock was launched again while running: the UI gives a short pulse so
+ *  the launch never looks like nothing happened. (Once Settings exists, a
+ *  second launch opens Settings instead.)
+ */
+export type DockPulse = null;
 
 /**  Dock size, as the UI sees it. */
 export type DockSizeName = "s" | "m" | "l";

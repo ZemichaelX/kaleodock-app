@@ -264,6 +264,7 @@ Nothing polls. Every reaction starts from a Windows event:
 | `WM_SETTINGCHANGE`, `WM_SYSCOLORCHANGE` | dock window subclass | Redraws the shadow if light/dark changed; hides it in high contrast |
 | A file in the data folder changes | settings thread, blocked in `WaitForSingleObject` | Re-reads `settings.json`, applies dock changes live |
 | Named event `Local\KaleoDock.Quit` | app, blocked on a thread | Clean exit (`kaleo-dock.exe --quit`, the installer) |
+| Named event `Local\KaleoDock.Show` | the same thread | A second launch: the dock pulses and sets `Local\KaleoDock.Shown` so that copy exits at once. Once Settings exists (step 7), a second launch opens it instead |
 
 Messages that move windows are posted back to the window's own queue and
 handled on their own turn, so handlers never run inside another window
@@ -273,6 +274,33 @@ Core to UI: the core owns each domain's state and pushes changes as typed
 events (step 1: `DockPlacementChanged`). The UI asks once on start
 (`getDockPlacement`) and then listens. `DockPlacement` carries the edge,
 the size, the setting and the glass's depth and gap in physical pixels.
+`DockPulse` asks for the second-launch pulse (a 360 ms dip and glow,
+transform and opacity only; with reduced motion, the glow alone).
+
+## One copy at a time
+
+The running copy *owns* the named mutex `Local\KaleoDock.Instance` on its
+main thread. Ownership, not the mutex existing, is the lock, so:
+
+- Shutdown releases it on purpose, in `RunEvent::Exit`, right after the dock
+  has removed its AppBar and restored the taskbar, and before the web view and
+  the process are torn down. Tauri ends the process with `exit` after the
+  event loop, so before this change the lock was only freed when Windows
+  closed the handle, after WebView2 shut down: about 2 s on CI. A new copy
+  started right after a quit now waits only for the restore (tens of ms).
+- No other process can hold it. A handle opened by the watchdog, a child
+  process or a WebView2 process grants no ownership, and ownership is never
+  inherited. A copy that dies owning it leaves it abandoned, and the next
+  copy takes it at once.
+- A starting copy that finds it owned sets `Local\KaleoDock.Show` and waits,
+  in the kernel, for whichever comes first: the lock (the other copy was
+  exiting) or `Local\KaleoDock.Shown` (it is running and answered). An
+  exiting copy no longer answers, so a quick relaunch becomes the new dock.
+  With no answer in 3 s (the other copy is still starting), the new copy
+  exits.
+- The watchdog holds the lock for each restore attempt. A copy starting at
+  that moment waits for the restore to finish instead of having its hide
+  undone.
 
 ## Never without a taskbar
 
@@ -281,7 +309,7 @@ idempotent `restore`:
 
 | How the app ends | What restores the taskbar |
 |---|---|
-| Quit from the dock menu, `--quit` | The app, on `RunEvent::Exit` |
+| Quit from the dock menu, `--quit` | The app, on `RunEvent::Exit`, before it lets a new copy start |
 | Panic (any thread) | Panic hook restores first, then logs (release builds abort on panic) |
 | Crash, End task, End process tree, `taskkill /F` | The watchdog. It is started through a short-lived middle process, so it is not in the app's process tree and dies with neither |
 | Watchdog killed | The app starts a new one |
@@ -299,8 +327,10 @@ The rules in `taskbar-guard`:
 3. Restore shows the taskbar first, then puts auto-hide back, then deletes the
    journal. A failed restore keeps the journal for the next try.
 4. A corrupt journal restores to a pinned, visible taskbar.
-5. Restorers skip if a Kaleo Dock instance is running (it holds
+5. Restorers skip if a Kaleo Dock instance is running (it owns
    `Local\KaleoDock.Instance`), so a late watchdog can't undo a new instance.
+   They hold the lock while they restore, so a new instance can't start
+   halfway through one.
 
 What we change in Windows, all undone on every path above: taskbar auto-hide
 (Explorer's own setting), the primary taskbar window's visibility, and the

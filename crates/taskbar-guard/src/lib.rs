@@ -24,12 +24,21 @@ pub use guard::{
 };
 pub use journal::{Journal, JournalRead, JournalStore};
 
-/// Name of the mutex the running app holds. Restorers check it so they never
-/// undo the hide of a live instance.
+/// Name of the mutex the running app owns. Restorers check it so they never
+/// undo the hide of a live instance. See [`windows::instance`].
 pub const INSTANCE_MUTEX_NAME: &str = "Local\\KaleoDock.Instance";
 
 /// Name of the event that asks the running app to quit cleanly.
 pub const QUIT_EVENT_NAME: &str = "Local\\KaleoDock.Quit";
+
+/// Name of the event a second launch sets to ask the running app to show
+/// that it is there.
+pub const SHOW_EVENT_NAME: &str = "Local\\KaleoDock.Show";
+
+/// Name of the event the running app sets to tell a second launch it
+/// answered. An app that is exiting stays silent, and the new copy waits for
+/// the instance lock instead.
+pub const SHOWN_EVENT_NAME: &str = "Local\\KaleoDock.Shown";
 
 /// File name of the watchdog executable, next to the app executable.
 pub const WATCHDOG_EXE: &str = "kaleo-watchdog.exe";

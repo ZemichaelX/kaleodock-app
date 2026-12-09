@@ -13,6 +13,8 @@ export interface DockCore {
   openMenu: () => Promise<void>;
   setActive: (active: boolean) => Promise<void>;
   reportHoverFrame: (latencyUs: number) => Promise<void>;
+  /** The dock was launched again while running. */
+  onPulse: (listener: () => void) => Promise<() => void>;
 }
 
 export const tauriCore: DockCore = {
@@ -26,4 +28,8 @@ export const tauriCore: DockCore = {
   openMenu: () => commands.openDockMenu(),
   setActive: (active) => commands.setDockActive(active),
   reportHoverFrame: (latencyUs) => commands.reportHoverFrame(latencyUs),
+  onPulse: (listener) =>
+    events.dockPulse.listen(() => {
+      listener();
+    }),
 };
