@@ -43,6 +43,7 @@ pub fn start(settings: &AppsSettings, icon_px: u32) {
             }
             if let Some(app) = HANDLE.get() {
                 let _ = AppsChanged(apps).emit(app);
+                crate::preview::apps_changed();
             }
         }),
         icons: Box::new(|icons| {
@@ -93,6 +94,20 @@ pub fn click(key: String) {
 
 pub fn launch(key: String) {
     send(Command::Launch(key));
+}
+
+/// Brings one window forward. `id` is its handle as the UI got it.
+pub fn focus_window(id: &str) {
+    if let Ok(hwnd) = id.parse() {
+        send(Command::FocusWindow(hwnd));
+    }
+}
+
+/// Asks one window to close.
+pub fn close_window(id: &str) {
+    if let Ok(hwnd) = id.parse() {
+        send(Command::CloseWindow(hwnd));
+    }
 }
 
 /// The pins in the settings file changed (saved by us, or edited by hand).

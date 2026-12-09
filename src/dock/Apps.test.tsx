@@ -1,7 +1,8 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import type { AppIcon, DockAppInfo, DockCore, DockPlacement } from "../ipc/core";
+import type { AppIcon, PxRect, DockAppInfo, DockCore, DockPlacement } from "../ipc/core";
 import { Apps, appLabel } from "./Apps";
+import { PREVIEW_DWELL_MS } from "./usePreviewTrigger";
 
 const notepad: DockAppInfo = {
   key: "path:c:\\windows\\notepad.exe",
@@ -50,6 +51,8 @@ function fakeCore(initial: DockAppInfo[], icons: AppIcon[] = []) {
     clickApp: vi.fn<(key: string) => Promise<void>>(() => Promise.resolve()),
     launchApp: vi.fn<(key: string) => Promise<void>>(() => Promise.resolve()),
     openAppMenu: vi.fn<(key: string) => Promise<void>>(() => Promise.resolve()),
+    showPreview: vi.fn<(key: string, anchor: PxRect) => Promise<void>>(() => Promise.resolve()),
+    hidePreview: vi.fn(() => Promise.resolve()),
   } satisfies DockCore;
   return {
     core,
@@ -174,5 +177,48 @@ describe("Apps", () => {
       key: "Home",
     });
     expect(document.activeElement).toBe(first);
+  });
+
+  it("opens previews after the pointer rests on a running app, then switches at once", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const open = { ...notepad, windows: [{ id: "1", title: "a", minimized: false }] };
+      const paint = { ...open, key: "aumid:paint", name: "Paint" };
+      const { core } = fakeCore([open, paint, { ...notepad, key: "aumid:idle", name: "Idle" }]);
+      render(<Apps core={core} edge="bottom" />);
+      await settle();
+      const first = screen.getByRole("button", { name: "Notepad, 1 window" });
+      fireEvent.pointerEnter(first);
+      vi.advanceTimersByTime(PREVIEW_DWELL_MS - 1);
+      expect(core.showPreview).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      expect(core.showPreview).toHaveBeenCalledWith(open.key, expect.objectContaining({ x: 0, y: 0 }));
+      const second = screen.getByRole("button", { name: "Paint, 1 window" });
+      fireEvent.pointerLeave(first, { relatedTarget: second });
+      fireEvent.pointerEnter(second, { relatedTarget: first });
+      expect(core.showPreview).toHaveBeenLastCalledWith(paint.key, expect.anything());
+      // An app with no windows has nothing to preview.
+      fireEvent.pointerEnter(screen.getByRole("button", { name: "Idle" }));
+      expect(core.hidePreview).toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a click closes the previews and never opens them late", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const open = { ...notepad, windows: [{ id: "1", title: "a", minimized: false }] };
+      const { core } = fakeCore([open]);
+      render(<Apps core={core} edge="bottom" />);
+      await settle();
+      const button = screen.getByRole("button", { name: "Notepad, 1 window" });
+      fireEvent.pointerEnter(button);
+      fireEvent.click(button);
+      vi.advanceTimersByTime(PREVIEW_DWELL_MS * 2);
+      expect(core.showPreview).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

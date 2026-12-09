@@ -1,0 +1,139 @@
+/* Window previews: one Clear glass card, sized by the core to the window
+   (no Figma frame yet: it follows the dock's glass and app slot styles).
+   DWM draws each live thumbnail over the box the core leaves for it, so
+   nothing here may sit in those boxes except a minimised window's icon. */
+.previews {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  border-radius: var(--kd-radius-widget);
+  background: var(--kd-glass-clear-fill);
+  border: 1px solid var(--kd-rim-edge);
+  box-shadow:
+    inset 0 1px 0.5px var(--kd-rim-highlight),
+    inset 0 -2px 8px var(--kd-rim-shade);
+  animation: previews-in 120ms var(--kd-ease-standard);
+}
+
+@keyframes previews-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.preview {
+  position: absolute;
+}
+
+/* The whole tile is the button that brings the window forward. */
+.preview-pick {
+  position: absolute;
+  inset: 0;
+  display: block;
+  padding: 0;
+  border: 0;
+  border-radius: var(--kd-radius-inner);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: default;
+  transition: background-color 120ms var(--kd-ease-standard);
+}
+
+.preview-pick:hover {
+  background: var(--kd-fill-well);
+}
+
+.preview-pick:focus-visible {
+  outline: 2px solid var(--kd-accent-focus-base);
+  outline-offset: 1px;
+}
+
+.preview-title {
+  position: absolute;
+  top: 0;
+  left: 6px;
+  right: 30px;
+  height: 28px;
+  overflow: hidden;
+  font-size: var(--kd-type-text-label-size);
+  line-height: 28px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.preview-minimized {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  border-radius: var(--kd-radius-inner-s);
+  background: var(--kd-fill-well);
+  pointer-events: none;
+}
+
+.preview-minimized img {
+  width: 32px;
+  height: 32px;
+}
+
+.preview-close {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--kd-radius-pill);
+  background: none;
+  color: var(--kd-ink-secondary);
+  cursor: default;
+  opacity: 0;
+  transition:
+    opacity 120ms var(--kd-ease-standard),
+    background-color 120ms var(--kd-ease-standard);
+}
+
+.preview:hover .preview-close,
+.preview-close:focus-visible {
+  opacity: 1;
+}
+
+.preview-close:hover {
+  background: var(--kd-fill-well-strong);
+  color: var(--kd-ink-primary);
+}
+
+.preview-close:focus-visible {
+  outline: 2px solid var(--kd-accent-focus-base);
+}
+
+.preview-close svg {
+  width: 10px;
+  height: 10px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-width: 1.5;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .previews {
+    animation: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .previews {
+    background: Canvas;
+    border-color: CanvasText;
+    box-shadow: none;
+  }
+
+  .preview-close {
+    opacity: 1;
+  }
+}

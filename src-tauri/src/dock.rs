@@ -81,8 +81,22 @@ pub fn webview_data_dir() -> PathBuf {
 struct Placed {
     layout: DockLayout,
     scale: f64,
+    monitor: Rect,
     window: Rect,
     glass: Rect,
+}
+
+/// Where the dock is, for windows placed beside it (the previews).
+#[derive(Debug, Clone, Copy)]
+pub struct Geometry {
+    pub edge: Edge,
+    pub scale: f64,
+    pub monitor: Rect,
+    /// The dock window right now (the web view's origin).
+    pub window: Rect,
+    /// The dock window with room for magnified icons, whether or not it has
+    /// that room right now: what a window beside the dock must clear.
+    pub roomy: Rect,
 }
 
 struct DockController {
@@ -137,12 +151,27 @@ fn with_dock(f: impl FnOnce(&mut DockController)) {
     });
 }
 
-/// The UI finished animating the glass to its new place.
+/// Where the dock is now. Main thread only (the controller lives there).
+pub fn geometry() -> Option<Geometry> {
+    let mut geometry = None;
+    with_dock(|dock| {
+        geometry = dock.placed.map(|placed| Geometry {
+            edge: dock.edge,
+            scale: placed.scale,
+            monitor: placed.monitor,
+            window: dock.window_for(&placed),
+            roomy: dock.roomy(&placed),
+        });
+    });
+    geometry
+}
+
 /// The pointer arrived on the dock (`true`) or left it (`false`).
 pub fn set_hover<R: Runtime>(app: &AppHandle<R>, on: bool) {
     let _ = app.run_on_main_thread(move || with_dock(|dock| dock.set_hover(on)));
 }
 
+/// The UI finished animating the glass to its new place.
 pub fn settled<R: Runtime>(app: &AppHandle<R>) {
     let _ = app.run_on_main_thread(|| with_dock(|dock| dock.settle(None)));
 }
@@ -421,6 +450,7 @@ impl DockController {
         Some(Placed {
             layout,
             scale,
+            monitor,
             window: layout.window(monitor, band, self.edge),
             glass: layout.glass(monitor, band, self.edge),
         })
@@ -525,6 +555,11 @@ impl DockController {
         if !self.hover.on || self.fullscreen {
             return placed.window;
         }
+        self.roomy(placed)
+    }
+
+    /// `placed`'s window grown by the hover room.
+    fn roomy(&self, placed: &Placed) -> Rect {
         let room = HOVER_ROOM_DIP * self.settings.size.height() / kaleo_core::tokens::DOCK_HEIGHT_M
             * placed.scale;
         // A few dozen pixels at most.

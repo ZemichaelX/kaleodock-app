@@ -19,6 +19,8 @@ mod apps;
 mod bench;
 #[cfg(windows)]
 mod dock;
+#[cfg(windows)]
+mod preview;
 
 use std::process::ExitCode;
 
@@ -80,6 +82,8 @@ fn startup_step(step: StartupStep) {
         } else {
             tracing::info!("startup: dock visible");
         }
+        #[cfg(windows)]
+        preview::create_later();
     }
 }
 

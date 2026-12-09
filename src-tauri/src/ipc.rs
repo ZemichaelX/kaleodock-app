@@ -204,6 +204,118 @@ fn open_app_menu(window: WebviewWindow, key: String) {
     let _ = (window, key);
 }
 
+/// A rectangle in physical pixels from the top left of the window it
+/// belongs to (the UI divides by `devicePixelRatio`, as for the placement).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct PxRect {
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
+}
+
+/// One window in the previews: its tile, and where DWM draws its live
+/// thumbnail (the UI leaves that part clear; for a minimised window it
+/// shows the app's icon there instead).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PreviewTile {
+    pub id: String,
+    pub title: String,
+    pub minimized: bool,
+    pub frame: PxRect,
+    pub thumb: PxRect,
+}
+
+/// The previews of one app's windows. `seq` changes with every layout; the
+/// UI answers `preview_drawn(seq)` once it has painted it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct WindowPreview {
+    pub seq: u32,
+    pub key: String,
+    pub name: String,
+    pub tiles: Vec<PreviewTile>,
+}
+
+/// The previews changed, or closed (`None`).
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+pub struct PreviewChanged(pub Option<WindowPreview>);
+
+/// The pointer rested on an app with open windows: show their previews
+/// next to `anchor`, the app's slot in the dock window.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn show_preview(key: String, anchor: PxRect) {
+    #[cfg(windows)]
+    crate::preview::show(key, anchor);
+    #[cfg(not(windows))]
+    let _ = (key, anchor);
+}
+
+/// The pointer left the app (or the previews): close them soon, unless it
+/// arrives on them or on another app first.
+#[tauri::command]
+#[specta::specta]
+fn hide_preview() {
+    #[cfg(windows)]
+    crate::preview::hide_soon();
+}
+
+/// The previews' UI painted layout `seq`: time to show the window and
+/// its thumbnails.
+#[tauri::command]
+#[specta::specta]
+fn preview_drawn(seq: u32) {
+    #[cfg(windows)]
+    crate::preview::drawn(seq);
+    #[cfg(not(windows))]
+    let _ = seq;
+}
+
+/// The pointer is on the previews (`true`) or left them.
+#[tauri::command]
+#[specta::specta]
+fn set_preview_hovered(on: bool) {
+    #[cfg(windows)]
+    crate::preview::set_hovered(on);
+    #[cfg(not(windows))]
+    let _ = on;
+}
+
+/// The previews on screen now, for a previews UI that (re)loads.
+#[tauri::command]
+#[specta::specta]
+fn get_preview() -> Option<WindowPreview> {
+    #[cfg(windows)]
+    return crate::preview::current();
+    #[cfg(not(windows))]
+    None
+}
+
+/// Brings one window forward (a click on its preview).
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn focus_window(id: String) {
+    #[cfg(windows)]
+    crate::preview::focus(&id);
+    #[cfg(not(windows))]
+    let _ = id;
+}
+
+/// Asks one window to close, as its close button would.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn close_window(id: String) {
+    #[cfg(windows)]
+    crate::apps::close_window(&id);
+    #[cfg(not(windows))]
+    let _ = id;
+}
+
 /// The core's copy of the placement: the single source of truth.
 #[derive(Default)]
 pub struct PlacementState(pub Mutex<DockPlacement>);
@@ -292,22 +404,30 @@ pub fn builder() -> Builder<tauri::Wry> {
     Builder::<tauri::Wry>::new()
         .commands(collect_commands![
             click_app,
+            close_window,
             dock_ready::<tauri::Wry>,
             dock_settled::<tauri::Wry>,
             get_app_icons,
             get_apps,
+            focus_window,
             get_dock_placement,
+            get_preview,
+            hide_preview,
             launch_app,
             open_app_menu,
             open_dock_menu::<tauri::Wry>,
+            preview_drawn,
             report_hover_frame::<tauri::Wry>,
             set_dock_active::<tauri::Wry>,
+            set_preview_hovered,
+            show_preview,
         ])
         .events(collect_events![
             AppIconsAdded,
             AppsChanged,
             DockPlacementChanged,
-            DockPulse
+            DockPulse,
+            PreviewChanged
         ])
 }
 

@@ -58,6 +58,14 @@ pub fn set_active<R: Runtime>(app: &AppHandle<R>, active: bool) {
     });
 }
 
+/// Puts a web view made later (the previews) on the dock's current level.
+pub fn match_level<R: Runtime>(app: &AppHandle<R>, window: &tauri::WebviewWindow<R>) {
+    set_target(
+        window,
+        app.state::<MemoryState>().low.load(Ordering::SeqCst),
+    );
+}
+
 fn apply<R: Runtime>(app: &AppHandle<R>, low: bool) {
     #[cfg(feature = "bench")]
     let low = low && !crate::bench::keep_memory_normal();

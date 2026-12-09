@@ -429,7 +429,9 @@ fn id(hwnd: HWND) -> u64 {
     hwnd.0 as usize as u64
 }
 
-fn hwnd_of(id: u64) -> HWND {
+/// The window a UI id (see `id`) names.
+#[must_use]
+pub fn hwnd_of(id: u64) -> HWND {
     HWND(usize::try_from(id).unwrap_or(0) as _)
 }
 

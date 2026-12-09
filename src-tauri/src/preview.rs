@@ -1,0 +1,380 @@
+//! Window previews: rest the pointer on an app with open windows and a glass
+//! card shows each window's title and a live thumbnail.
+//!
+//! The card is a second web view (label "preview"), made a second after
+//! the dock is on screen so it never delays start-up, and kept hidden until
+//! used. The thumbnails are not pictures: DWM draws the windows live into
+//! the card at rectangles the core works out (`kaleo_core::preview`). The
+//! UI draws the glass, titles and buttons around them.
+//!
+//! A layout is shown in two steps so the glass and thumbnails appear
+//! together: the core sends it, the UI paints it and answers
+//! `preview_drawn`, and only then does the window show.
+//!
+//! Everything here runs on the main thread, where the window lives.
+
+use std::cell::RefCell;
+use std::sync::OnceLock;
+use std::time::Duration;
+
+use kaleo_core::appbar::Rect;
+use kaleo_core::preview::{PreviewLayout, layout};
+use kaleo_core::win::apps::hwnd_of;
+use kaleo_core::win::popup;
+use kaleo_core::win::thumbnail::Thumbnail;
+use tauri::{AppHandle, WebviewUrl, WebviewWindowBuilder};
+use tauri_specta::Event;
+use tracing::{info, warn};
+use windows::Win32::Foundation::HWND;
+
+use crate::ipc::{APPS, DockWindowInfo, PreviewChanged, PreviewTile, PxRect, WindowPreview};
+
+pub const LABEL: &str = "preview";
+/// After the dock is on screen, so start-up never waits for this.
+const CREATE_AFTER: Duration = Duration::from_secs(1);
+/// Leaving an app closes its previews this much later, so the pointer can
+/// travel from the app to them (or to the next app) without a flicker.
+const HIDE_AFTER: Duration = Duration::from_millis(250);
+
+static APP: OnceLock<AppHandle> = OnceLock::new();
+
+struct Previews {
+    hwnd: HWND,
+    /// The app shown and its slot in the dock window, to lay out
+    /// again when its windows change.
+    shown: Option<(String, PxRect)>,
+    /// What is on screen, or about to be once the UI has painted it.
+    preview: Option<WindowPreview>,
+    /// Thumbnails by source window, and where each goes (client pixels).
+    thumbs: Vec<(u64, Thumbnail, Rect, bool)>,
+    visible: bool,
+    hovered: bool,
+    /// Bumped by everything that shows or hides, so a late "hide" from an
+    /// earlier departure does nothing.
+    token: u64,
+    seq: u32,
+}
+
+/// A window's size in pixels, or `None` when it is minimised.
+type Source = Option<(i32, i32)>;
+
+thread_local! {
+    static PREVIEWS: RefCell<Option<Previews>> = const { RefCell::new(None) };
+}
+
+fn with_previews(f: impl FnOnce(&mut Previews)) {
+    PREVIEWS.with(|cell| {
+        if let Ok(mut previews) = cell.try_borrow_mut()
+            && let Some(previews) = previews.as_mut()
+        {
+            f(previews);
+        }
+    });
+}
+
+fn on_main(f: impl FnOnce(&mut Previews) + Send + 'static) {
+    if let Some(app) = APP.get() {
+        let _ = app.run_on_main_thread(move || with_previews(f));
+    }
+}
+
+/// From now on the previews can be made and shown.
+pub fn attach(app: &AppHandle) {
+    let _ = APP.set(app.clone());
+}
+
+/// Makes the previews window a moment from now (hidden).
+pub fn create_later() {
+    let Some(app) = APP.get().cloned() else {
+        return;
+    };
+    let spawned = std::thread::Builder::new()
+        .name("preview-later".into())
+        .spawn(move || {
+            std::thread::sleep(CREATE_AFTER);
+            let handle = app.clone();
+            let _ = app.run_on_main_thread(move || create(&handle));
+        });
+    if let Err(err) = spawned {
+        warn!(%err, "window previews not available");
+    }
+}
+
+fn create(app: &AppHandle) {
+    let built = WebviewWindowBuilder::new(
+        app,
+        LABEL,
+        WebviewUrl::App("index.html?view=preview".into()),
+    )
+    .title("Kaleo Dock previews")
+    .decorations(false)
+    .transparent(true)
+    .shadow(false)
+    .resizable(false)
+    .always_on_top(true)
+    .skip_taskbar(true)
+    .focused(false)
+    .visible(false)
+    .data_directory(crate::dock::webview_data_dir())
+    .additional_browser_args(&crate::dock::browser_args())
+    .build();
+    let window = match built {
+        Ok(window) => window,
+        Err(err) => {
+            warn!(%err, "window previews not available");
+            return;
+        }
+    };
+    let hwnd = match window.hwnd() {
+        Ok(hwnd) => hwnd,
+        Err(err) => {
+            warn!(%err, "window previews not available");
+            return;
+        }
+    };
+    popup::make_popup(hwnd);
+    crate::memory::match_level(app, &window);
+    PREVIEWS.with(|cell| {
+        if let Ok(mut previews) = cell.try_borrow_mut() {
+            *previews = Some(Previews {
+                hwnd,
+                shown: None,
+                preview: None,
+                thumbs: Vec::new(),
+                visible: false,
+                hovered: false,
+                token: 0,
+                seq: 0,
+            });
+        }
+    });
+    info!("window previews ready");
+}
+
+/// Shows the previews of `key`'s windows next to its slot.
+pub fn show(key: String, anchor: PxRect) {
+    on_main(move |previews| {
+        previews.token += 1;
+        previews.shown = Some((key, anchor));
+        previews.lay_out();
+    });
+}
+
+/// Closes the previews shortly, unless the pointer arrives on them or on
+/// another app first.
+pub fn hide_soon() {
+    on_main(|previews| {
+        previews.token += 1;
+        let token = previews.token;
+        let spawned = std::thread::Builder::new()
+            .name("preview-hide".into())
+            .spawn(move || {
+                std::thread::sleep(HIDE_AFTER);
+                on_main(move |previews| {
+                    if previews.token == token && !previews.hovered {
+                        previews.hide();
+                    }
+                });
+            });
+        if spawned.is_err() {
+            previews.hide();
+        }
+    });
+}
+
+pub fn set_hovered(on: bool) {
+    on_main(move |previews| {
+        previews.hovered = on;
+        if on {
+            previews.token += 1;
+        }
+    });
+    if !on {
+        hide_soon();
+    }
+}
+
+/// The UI painted layout `seq`: show it.
+pub fn drawn(seq: u32) {
+    on_main(move |previews| {
+        if previews
+            .preview
+            .as_ref()
+            .is_some_and(|preview| preview.seq == seq)
+        {
+            previews.reveal();
+        }
+    });
+}
+
+/// A click on a preview: that window comes forward and the previews close.
+pub fn focus(id: &str) {
+    crate::apps::focus_window(id);
+    on_main(Previews::hide);
+}
+
+/// The apps changed: the shown app's windows may have come or gone.
+pub fn apps_changed() {
+    on_main(|previews| {
+        if previews.shown.is_some() {
+            previews.lay_out();
+        }
+    });
+}
+
+/// What the previews show now (for a UI that reloads).
+pub fn current() -> Option<WindowPreview> {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    on_main(move |previews| {
+        let _ = sender.send(previews.preview.clone());
+    });
+    receiver
+        .recv_timeout(Duration::from_millis(200))
+        .ok()
+        .flatten()
+}
+
+impl Previews {
+    /// Keeps the thumbnails of windows still open and starts new ones.
+    /// Returns the windows that have one, and each one's size (`None` when
+    /// minimised).
+    fn sync_thumbs<'a>(
+        &mut self,
+        windows: &'a [DockWindowInfo],
+    ) -> (Vec<&'a DockWindowInfo>, Vec<Source>) {
+        let mut thumbs = Vec::with_capacity(windows.len());
+        let mut shown = Vec::with_capacity(windows.len());
+        let mut sources = Vec::with_capacity(windows.len());
+        for window in windows {
+            let Ok(id) = window.id.parse::<u64>() else {
+                continue;
+            };
+            let thumb = if let Some(at) = self.thumbs.iter().position(|(source, ..)| *source == id)
+            {
+                self.thumbs.swap_remove(at)
+            } else {
+                match Thumbnail::register(self.hwnd, hwnd_of(id)) {
+                    Ok(thumb) => (id, thumb, Rect::default(), false),
+                    Err(err) => {
+                        warn!(%err, "no preview for a window");
+                        continue;
+                    }
+                }
+            };
+            sources.push(if window.minimized {
+                None
+            } else {
+                thumb.1.source_size()
+            });
+            thumbs.push(thumb);
+            shown.push(window);
+        }
+        self.thumbs = thumbs;
+        (shown, sources)
+    }
+
+    fn lay_out(&mut self) {
+        let Some((key, anchor)) = self.shown.clone() else {
+            return;
+        };
+        let windows = APPS
+            .lock()
+            .ok()
+            .and_then(|apps| apps.iter().find(|app| app.key == key).cloned());
+        let Some(app) = windows.filter(|app| !app.windows.is_empty()) else {
+            self.hide();
+            return;
+        };
+        let Some(dock) = crate::dock::geometry() else {
+            return;
+        };
+
+        let (windows, sources) = self.sync_thumbs(&app.windows);
+
+        let slot = Rect {
+            left: dock.window.left + anchor.x,
+            top: dock.window.top + anchor.y,
+            right: dock.window.left + anchor.x + anchor.width,
+            bottom: dock.window.top + anchor.y + anchor.height,
+        };
+        let Some(PreviewLayout { card, tiles }) = layout(
+            &sources,
+            slot,
+            dock.roomy,
+            dock.monitor,
+            dock.edge,
+            dock.scale,
+        ) else {
+            self.hide();
+            return;
+        };
+        if let Err(err) = popup::place(self.hwnd, card) {
+            warn!(%err, "could not place the previews");
+            return;
+        }
+
+        let px = |rect: Rect| PxRect {
+            x: rect.left,
+            y: rect.top,
+            width: rect.width(),
+            height: rect.height(),
+        };
+        for ((_, _, at, live), (tile, source)) in
+            self.thumbs.iter_mut().zip(tiles.iter().zip(&sources))
+        {
+            *at = tile.thumb;
+            *live = source.is_some();
+        }
+        self.seq = self.seq.wrapping_add(1);
+        let preview = WindowPreview {
+            seq: self.seq,
+            key,
+            name: app.name.clone(),
+            tiles: windows
+                .iter()
+                .zip(&tiles)
+                .zip(&sources)
+                .map(|((window, tile), source)| PreviewTile {
+                    id: window.id.clone(),
+                    title: window.title.clone(),
+                    minimized: source.is_none(),
+                    frame: px(tile.frame),
+                    thumb: px(tile.thumb),
+                })
+                .collect(),
+        };
+        self.preview = Some(preview.clone());
+        if let Some(app) = APP.get() {
+            let _ = PreviewChanged(Some(preview)).emit_to(app, LABEL);
+        }
+    }
+
+    /// The UI has painted the layout: show the window and the thumbnails.
+    fn reveal(&mut self) {
+        for (_, thumb, at, live) in &self.thumbs {
+            if let Err(err) = thumb.show(*at, *live) {
+                warn!(%err, "a preview could not be drawn");
+            }
+        }
+        if !self.visible {
+            popup::show(self.hwnd);
+            self.visible = true;
+        }
+    }
+
+    fn hide(&mut self) {
+        self.token += 1;
+        self.shown = None;
+        self.hovered = false;
+        self.thumbs.clear();
+        if self.visible {
+            popup::hide(self.hwnd);
+            self.visible = false;
+        }
+        if self.preview.take().is_some()
+            && let Some(app) = APP.get()
+        {
+            let _ = PreviewChanged(None).emit_to(app, LABEL);
+        }
+    }
+}

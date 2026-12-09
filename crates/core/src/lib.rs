@@ -12,6 +12,7 @@
 pub mod appbar;
 pub mod apps;
 pub mod diagnostics;
+pub mod preview;
 pub mod settings;
 pub mod shadow;
 pub mod taskbar;

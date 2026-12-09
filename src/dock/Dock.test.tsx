@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { DockCore, DockPlacement } from "../ipc/core";
+import type { PxRect, DockCore, DockPlacement } from "../ipc/core";
 import { Dock } from "./Dock";
 
 const placed: DockPlacement = { edge: "bottom", size: "m", reserve: true, glassPx: 62, gapPx: 8, grownPx: 0, movePx: 0 };
@@ -35,6 +35,8 @@ function fakeCore() {
     clickApp: vi.fn(() => Promise.resolve()),
     launchApp: vi.fn(() => Promise.resolve()),
     openAppMenu: vi.fn(() => Promise.resolve()),
+    showPreview: vi.fn<(key: string, anchor: PxRect) => Promise<void>>(() => Promise.resolve()),
+    hidePreview: vi.fn(() => Promise.resolve()),
   } satisfies DockCore;
   return {
     core,

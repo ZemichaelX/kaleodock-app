@@ -13,6 +13,8 @@ export const commands = {
 	 *  minimises it if it is already in front, or starts it.
 	 */
 	clickApp: (key: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("click_app", { key }, options),
+	/**  Asks one window to close, as its close button would. */
+	closeWindow: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("close_window", { id }, options),
 	/**
 	 *  The UI painted its first frame. Once the core has also shown the window,
 	 *  the dock is on screen: that moment is logged as the start-up time CI reads.
@@ -25,7 +27,16 @@ export const commands = {
 	dockSettled: (options?: InvokeOptions) => __TAURI_INVOKE<void>("dock_settled", undefined, options),
 	getAppIcons: (options?: InvokeOptions) => __TAURI_INVOKE<AppIcon[]>("get_app_icons", undefined, options),
 	getApps: (options?: InvokeOptions) => __TAURI_INVOKE<DockAppInfo[]>("get_apps", undefined, options),
+	/**  Brings one window forward (a click on its preview). */
+	focusWindow: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("focus_window", { id }, options),
 	getDockPlacement: (options?: InvokeOptions) => __TAURI_INVOKE<DockPlacement>("get_dock_placement", undefined, options),
+	/**  The previews on screen now, for a previews UI that (re)loads. */
+	getPreview: (options?: InvokeOptions) => __TAURI_INVOKE<WindowPreview | null>("get_preview", undefined, options),
+	/**
+	 *  The pointer left the app (or the previews): close them soon, unless it
+	 *  arrives on them or on another app first.
+	 */
+	hidePreview: (options?: InvokeOptions) => __TAURI_INVOKE<void>("hide_preview", undefined, options),
 	/**  Starts another copy of an app (middle click, or Shift and click). */
 	launchApp: (key: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("launch_app", { key }, options),
 	/**
@@ -36,6 +47,11 @@ export const commands = {
 	/**  Opens the dock's right-click menu (a native menu, no extra web view). */
 	openDockMenu: (options?: InvokeOptions) => __TAURI_INVOKE<void>("open_dock_menu", undefined, options),
 	/**
+	 *  The previews' UI painted layout `seq`: time to show the window and
+	 *  its thumbnails.
+	 */
+	previewDrawn: (seq: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("preview_drawn", { seq }, options),
+	/**
 	 *  The pointer arrived and the dock drew its first frame `latency_us`
 	 *  microseconds after the input event. Logged locally (never sent
 	 *  anywhere): it shows whether the Low memory target when idle makes the
@@ -44,6 +60,13 @@ export const commands = {
 	reportHoverFrame: (latencyUs: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("report_hover_frame", { latencyUs }, options),
 	/**  The pointer entered (`true`) or left (`false`) the dock. */
 	setDockActive: (active: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_dock_active", { active }, options),
+	/**  The pointer is on the previews (`true`) or left them. */
+	setPreviewHovered: (on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_preview_hovered", { on }, options),
+	/**
+	 *  The pointer rested on an app with open windows: show their previews
+	 *  next to `anchor`, the app's slot in the dock window.
+	 */
+	showPreview: (key: string, anchor: PxRect, options?: InvokeOptions) => __TAURI_INVOKE<void>("show_preview", { key, anchor }, options),
 };
 
 /** Events */
@@ -52,6 +75,7 @@ export const events = {
 	appsChanged: makeEvent<AppsChanged, AppsChanged>("apps-changed"),
 	dockPlacementChanged: makeEvent<DockPlacementChanged, DockPlacementChanged>("dock-placement-changed"),
 	dockPulse: makeEvent<DockPulse, DockPulse>("dock-pulse"),
+	previewChanged: makeEvent<PreviewChanged_Serialize, PreviewChanged_Deserialize>("preview-changed"),
 };
 
 /* Types */
@@ -134,6 +158,50 @@ export type DockWindowInfo = {
 	id: string,
 	title: string,
 	minimized: boolean,
+};
+
+/**  The previews changed, or closed (`None`). */
+export type PreviewChanged = PreviewChanged_Serialize | PreviewChanged_Deserialize;
+
+/**  The previews changed, or closed (`None`). */
+export type PreviewChanged_Deserialize = WindowPreview | null;
+
+/**  The previews changed, or closed (`None`). */
+export type PreviewChanged_Serialize = WindowPreview | null;
+
+/**
+ *  One window in the previews: its tile, and where DWM draws its live
+ *  thumbnail (the UI leaves that part clear; for a minimised window it
+ *  shows the app's icon there instead).
+ */
+export type PreviewTile = {
+	id: string,
+	title: string,
+	minimized: boolean,
+	frame: PxRect,
+	thumb: PxRect,
+};
+
+/**
+ *  A rectangle in physical pixels from the top left of the window it
+ *  belongs to (the UI divides by `devicePixelRatio`, as for the placement).
+ */
+export type PxRect = {
+	x: number,
+	y: number,
+	width: number,
+	height: number,
+};
+
+/**
+ *  The previews of one app's windows. `seq` changes with every layout; the
+ *  UI answers `preview_drawn(seq)` once it has painted it.
+ */
+export type WindowPreview = {
+	seq: number,
+	key: string,
+	name: string,
+	tiles: PreviewTile[],
 };
 
 /* Tauri Specta runtime */

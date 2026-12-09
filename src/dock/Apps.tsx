@@ -3,6 +3,8 @@ import type { KeyboardEvent, MouseEvent } from "react";
 import type { DockAppInfo, DockCore, DockPlacement } from "../ipc/core";
 import { useApps } from "./useApps";
 import { useMagnify } from "./useMagnify";
+import { usePreviewTrigger } from "./usePreviewTrigger";
+import type { PreviewTrigger } from "./usePreviewTrigger";
 import { useReducedMotion } from "./useReducedMotion";
 import "./Apps.css";
 
@@ -21,11 +23,13 @@ interface SlotProps {
   app: DockAppInfo;
   icon: string | undefined;
   core: DockCore;
+  preview: PreviewTrigger;
 }
 
-function AppSlot({ app, icon, core }: SlotProps) {
+function AppSlot({ app, icon, core, preview }: SlotProps) {
   const openMenu = (event: MouseEvent | KeyboardEvent) => {
     event.preventDefault();
+    preview.dismiss();
     // The dock's own menu is for the empty glass.
     event.stopPropagation();
     void core.openAppMenu(app.key);
@@ -42,7 +46,12 @@ function AppSlot({ app, icon, core }: SlotProps) {
         data-running={app.windows.length > 0 || undefined}
         data-active={app.active || undefined}
         data-attention={app.attention || undefined}
+        onPointerEnter={(event) => {
+          preview.enter(app, event.currentTarget);
+        }}
+        onPointerLeave={preview.leave}
         onClick={(event) => {
+          preview.dismiss();
           void (event.shiftKey ? core.launchApp(app.key) : core.clickApp(app.key));
         }}
         onAuxClick={(event) => {
@@ -101,6 +110,7 @@ export function Apps({ core, edge }: AppsProps) {
   const vertical = edge === "left" || edge === "right";
   const reduced = useReducedMotion();
   const magnify = useMagnify(list, vertical, !reduced);
+  const preview = usePreviewTrigger(core);
 
   // Many apps on a small screen: slots shrink to fit the glass.
   useLayoutEffect(() => {
@@ -132,13 +142,16 @@ export function Apps({ core, edge }: AppsProps) {
       className="apps"
       aria-label="Apps"
       onPointerMove={magnify.onPointerMove}
-      onPointerLeave={magnify.onPointerLeave}
+      onPointerLeave={() => {
+        magnify.onPointerLeave();
+        preview.dismiss();
+      }}
       onKeyDown={(event) => {
         moveFocus(event, vertical);
       }}
     >
       {apps.map((app) => (
-        <AppSlot key={app.key} app={app} icon={icons.get(app.key)} core={core} />
+        <AppSlot key={app.key} app={app} icon={icons.get(app.key)} core={core} preview={preview} />
       ))}
     </ul>
   );

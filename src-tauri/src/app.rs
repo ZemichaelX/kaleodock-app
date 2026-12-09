@@ -234,6 +234,7 @@ fn build_and_run(
         .setup(move |app| {
             ipc.mount_events(app);
             crate::apps::attach(app.handle());
+            crate::preview::attach(app.handle());
             dock::start(app.handle(), setup_taskbar, dock_settings, watchdog)?;
             if let Some(signals) = signals {
                 listen(app.handle().clone(), signals);

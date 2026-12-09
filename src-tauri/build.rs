@@ -3,16 +3,23 @@ fn main() {
     // be granted to a window in capabilities/.
     let manifest = tauri_build::AppManifest::new().commands(&[
         "click_app",
+        "close_window",
         "dock_ready",
         "dock_settled",
+        "focus_window",
         "get_app_icons",
         "get_apps",
         "get_dock_placement",
+        "get_preview",
+        "hide_preview",
         "launch_app",
         "open_app_menu",
         "open_dock_menu",
+        "preview_drawn",
         "report_hover_frame",
         "set_dock_active",
+        "set_preview_hovered",
+        "show_preview",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(manifest)).unwrap_or_else(
         |err| {
