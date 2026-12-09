@@ -33,6 +33,8 @@ public struct APPBARDATA {
 [DllImport("user32.dll")] public static extern System.IntPtr SendMessageW(System.IntPtr hwnd, uint msg, System.IntPtr w, System.IntPtr l);
 [DllImport("user32.dll")] public static extern int GetMenuItemCount(System.IntPtr menu);
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetMenuStringW(System.IntPtr menu, uint item, System.Text.StringBuilder text, int max, uint flags);
+[DllImport("user32.dll")] public static extern bool MoveWindow(System.IntPtr hwnd, int x, int y, int width, int height, bool repaint);
+[DllImport("user32.dll")] public static extern System.IntPtr GetForegroundWindow();
 [DllImport("user32.dll")] public static extern bool GetMenuItemRect(System.IntPtr hwnd, System.IntPtr menu, uint item, [Out] int[] rect);
 [StructLayout(LayoutKind.Sequential)]
 public struct POINT { public int X, Y; }
@@ -244,6 +246,20 @@ function Invoke-MenuItem([string]$Name) {
     Send-Click $x $y
     Start-Sleep -Milliseconds 300
     Move-Pointer 0 0
+}
+
+# The open menu must sit fully beside the dock's glass, $GapPx away, and be
+# the window a click on it reaches (above the dock, never under it).
+# $GlassTop is the dock window's top while the pointer is away from it.
+function Assert-MenuClearOfDock([int]$GlassTop, [int]$GapPx, [string]$What) {
+    $menu = Get-WindowRect $script:menuWindow
+    $dockRect = Get-DockWindowRect
+    Write-Host "  $What menu: $($menu.Left),$($menu.Top)-$($menu.Right),$($menu.Bottom); glass top $GlassTop; dock window $($dockRect.Top)-$($dockRect.Bottom)"
+    if ($menu.Bottom -gt $GlassTop - $GapPx) {
+        throw "the $What menu should end $GapPx px above the dock (at $($GlassTop - $GapPx) or higher), not at $($menu.Bottom)"
+    }
+    $hit = Get-WindowAtPoint ([int](($menu.Left + $menu.Right) / 2)) ($menu.Bottom - 4)
+    if ($hit -ne $script:menuWindow) { throw "the $What menu should be on top at its bottom edge" }
 }
 
 # Quits the dock the way a user does: right-click it, click "Quit Kaleo

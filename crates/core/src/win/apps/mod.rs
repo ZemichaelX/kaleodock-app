@@ -14,7 +14,7 @@ mod windows;
 use std::cell::RefCell;
 use std::collections::HashSet;
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use ::windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use ::windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
@@ -40,7 +40,9 @@ use tracing::{debug, info, warn};
 use self::shell::AppIndex;
 pub use self::shell::RecentFile;
 use self::windows::ProcessCache;
-use crate::apps::{Arranger, Click, DockApp, Identity, Launch, OpenWindow, PinnedApp, click};
+use crate::apps::{
+    Arranger, Click, DockApp, Identity, Launch, OpenWindow, PinnedApp, click, start_needs_press,
+};
 
 /// Events this close together are handled as one.
 const SETTLE: Duration = Duration::from_millis(30);
@@ -121,6 +123,8 @@ pub enum Command {
     Menu(String, Sender<Option<AppMenu>>),
     /// Every window the dock shows, for the window previews.
     Windows(Sender<Vec<AppView>>),
+    /// The Start button: opens Start, or closes it.
+    Start,
 }
 
 /// The running service. Cheap to clone; commands are queued and handled on
@@ -192,6 +196,9 @@ struct State {
     /// Windows most recently in front first.
     recent: Vec<u64>,
     attention: HashSet<u64>,
+    /// The Start menu's window, once seen, and when it last closed.
+    start: Option<HWND>,
+    start_closed_at: Option<Instant>,
     icon_px: u32,
     icons_sent: HashSet<String>,
     listener: Listener,
@@ -251,6 +258,8 @@ fn run(
         foreground: None,
         recent: Vec::new(),
         attention: HashSet::new(),
+        start: None,
+        start_closed_at: None,
         icon_px,
         icons_sent: HashSet::new(),
         listener,
@@ -397,6 +406,14 @@ unsafe extern "system" fn on_event(
         return;
     }
     with_state(|state| match event {
+        EVENT_OBJECT_SHOW | EVENT_OBJECT_HIDE | EVENT_OBJECT_CLOAKED | EVENT_OBJECT_UNCLOAKED
+            if is_start(state, hwnd) =>
+        {
+            if matches!(event, EVENT_OBJECT_HIDE | EVENT_OBJECT_CLOAKED) {
+                debug!("apps: Start closed");
+                state.start_closed_at = Some(Instant::now());
+            }
+        }
         EVENT_SYSTEM_FOREGROUND => set_foreground(state, hwnd),
         EVENT_OBJECT_SHOW | EVENT_OBJECT_UNCLOAKED => {
             if windows::is_taskbar_window(hwnd) {
@@ -450,6 +467,36 @@ unsafe extern "system" fn window_proc(
     }
     // SAFETY: default handling for everything else.
     unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+}
+
+/// Whether `hwnd` is the Start menu's window. Checked fully once (the
+/// class first, so other windows cost almost nothing), then remembered.
+fn is_start(state: &mut State, hwnd: HWND) -> bool {
+    if state.start == Some(hwnd) {
+        return true;
+    }
+    if windows::is_start_window(hwnd) {
+        state.start = Some(hwnd);
+        return true;
+    }
+    false
+}
+
+/// The Start button: presses the Windows key, as the button on the taskbar
+/// does, unless that click already closed Start.
+fn toggle_start(state: &State) {
+    let open = state.start.is_some_and(windows::is_shown);
+    let closed_ago = state.start_closed_at.map(|at| at.elapsed());
+    if !start_needs_press(open, closed_ago) {
+        debug!(
+            ?closed_ago,
+            "apps: Start just closed with this click; left closed"
+        );
+        return;
+    }
+    if !crate::win::start::toggle_start_menu() {
+        warn!("apps: Windows did not take the Start key press");
+    }
 }
 
 fn id(hwnd: HWND) -> u64 {
@@ -682,6 +729,7 @@ fn handle(state: &mut State, command: Command) {
         Command::Windows(reply) => {
             let _ = reply.send(state.views.clone());
         }
+        Command::Start => toggle_start(state),
     }
 }
 

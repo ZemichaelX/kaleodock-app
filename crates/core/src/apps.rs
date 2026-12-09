@@ -298,6 +298,20 @@ pub fn click(app: &DockApp, foreground: Option<u64>, recent: &[u64]) -> Click {
     Click::Focus(latest)
 }
 
+/// A click on the dock closes Start as the button is pressed (Start closes
+/// when it loses the foreground), so by the time the click arrives Start
+/// can already be gone. A close this recent was that click's doing.
+pub const START_CLOSED_BY_CLICK: std::time::Duration = std::time::Duration::from_millis(500);
+
+/// Whether a click on the Start button should press the Windows key: yes
+/// to open Start, and yes to close it while it is still open, but not when
+/// Start closed `closed_ago` because of this very click (pressing then
+/// would open it again).
+#[must_use]
+pub fn start_needs_press(open_now: bool, closed_ago: Option<std::time::Duration>) -> bool {
+    open_now || closed_ago.is_none_or(|ago| ago >= START_CLOSED_BY_CLICK)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -491,6 +505,18 @@ mod tests {
         // In front: the next one, then around again.
         assert_eq!(click(&app(&[5, 6, 7]), Some(6), &[6]), Click::Focus(7));
         assert_eq!(click(&app(&[5, 6, 7]), Some(7), &[7]), Click::Focus(5));
+    }
+
+    #[test]
+    fn the_start_button_toggles_start() {
+        use std::time::Duration;
+        // Closed for a while, or never seen: open it.
+        assert!(start_needs_press(false, None));
+        assert!(start_needs_press(false, Some(Duration::from_secs(4))));
+        // Still open when the click arrives: close it.
+        assert!(start_needs_press(true, None));
+        // Closed a moment ago by this click: leave it closed.
+        assert!(!start_needs_press(false, Some(Duration::from_millis(120))));
     }
 
     #[test]

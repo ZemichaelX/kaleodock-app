@@ -124,6 +124,61 @@ Record 'Clean quit restores the taskbar and the work area' {
 }
 
 
+Record 'The dock shadow never takes a click' {
+    $run = Start-Dock $dock
+    $notepad = $null
+    try {
+        Assert-Hidden
+        Wait-Until -TimeoutMs 2000 -What 'the shadow window showing' -Condition {
+            [KaleoCi.Native]::IsWindowVisible((Get-ShadowWindow))
+        } | Out-Null
+        $shadow = Get-ShadowWindow
+        $exStyle = [KaleoCi.Native]::GetWindowLongW($shadow, -20) # GWL_EXSTYLE
+        foreach ($style in @(@{ Bit = 0x20; Name = 'TRANSPARENT' }, @{ Bit = 0x80000; Name = 'LAYERED' }, @{ Bit = 0x8000000; Name = 'NOACTIVATE' })) {
+            Assert (($exStyle -band $style.Bit) -ne 0) "the shadow window should have WS_EX_$($style.Name) (styles 0x$('{0:X}' -f $exStyle))"
+        }
+        $s = Get-WindowRect $shadow
+        $d = Get-DockWindowRect
+        Write-Host "Shadow $($s.Left),$($s.Top)-$($s.Right),$($s.Bottom); dock window $($d.Left),$($d.Top)-$($d.Right),$($d.Bottom)"
+        # A window under the whole shadow, the way an app's bottom strip
+        # sits above the dock.
+        $notepad = Start-Process notepad -PassThru
+        Wait-Until -TimeoutMs 10000 -What 'Notepad' -Condition {
+            $notepad.Refresh(); $notepad.MainWindowHandle -ne [IntPtr]::Zero
+        } | Out-Null
+        [void][KaleoCi.Native]::MoveWindow($notepad.MainWindowHandle, $s.Left - 40, $s.Top - 300, $s.Right - $s.Left + 80, $s.Bottom - $s.Top + 300, $true)
+        Start-Sleep -Milliseconds 500
+        # Every 8 px of the shadow outside the dock window: a click there
+        # reaches Notepad, never the shadow.
+        $checked = 0
+        for ($y = $s.Top + 1; $y -lt $s.Bottom; $y += 8) {
+            for ($x = $s.Left + 1; $x -lt $s.Right; $x += 8) {
+                if ($x -ge $d.Left -and $x -lt $d.Right -and $y -ge $d.Top -and $y -lt $d.Bottom) { continue }
+                $hit = Get-WindowAtPoint $x $y
+                Assert ($hit -ne $shadow) "a click at $x,$y hit the shadow window"
+                $checked++
+            }
+        }
+        Write-Host "Shadow area: $checked points, none hit the shadow"
+        Assert ($checked -gt 100) "too few shadow points checked ($checked)"
+        # A real click in the strip just above the dock brings Notepad forward.
+        Send-Click 2 2
+        Start-Sleep -Milliseconds 300
+        $x = [int](($d.Left + $d.Right) / 2)
+        $y = [int](($s.Top + $d.Top) / 2)
+        Send-Click $x $y
+        Wait-Until -TimeoutMs 3000 -What 'Notepad in front after a click through the shadow' -Condition {
+            [KaleoCi.Native]::GetForegroundWindow() -eq $notepad.MainWindowHandle
+        } | Out-Null
+        Write-Host "A click at $x,$y, $($d.Top - $y) px above the dock, reached Notepad"
+    } finally {
+        if ($notepad) { Stop-Process -Id $notepad.Id -Force -ErrorAction SilentlyContinue }
+        Stop-Dock $dock $run.Process
+    }
+    Assert-Restored
+}
+
+
 Record 'Killing the app (End task) restores the taskbar via the watchdog' {
     $run = Start-Dock $dock
     Assert-Hidden

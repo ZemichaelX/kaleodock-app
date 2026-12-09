@@ -94,6 +94,16 @@ pub fn click(key: String) {
     send(Command::Click(key));
 }
 
+/// The Start button. Without the apps service (it failed to start), the
+/// Windows key is pressed straight away.
+pub fn open_start() {
+    if let Some(service) = SERVICE.get() {
+        service.send(Command::Start);
+    } else if !kaleo_core::win::start::toggle_start_menu() {
+        warn!("Windows did not take the Start key press");
+    }
+}
+
 pub fn launch(key: String) {
     send(Command::Launch(key));
 }

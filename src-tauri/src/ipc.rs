@@ -204,14 +204,13 @@ fn open_app_menu(app: AppHandle, key: String) {
     let _ = (app, key);
 }
 
-/// The Start button: opens the Start menu, as the Windows key does.
+/// The Start button: opens the Start menu, as the Windows key does, and
+/// closes it when it is open.
 #[tauri::command]
 #[specta::specta]
 fn open_start() {
     #[cfg(windows)]
-    if !kaleo_core::win::start::toggle_start_menu() {
-        tracing::warn!("Windows did not take the Start key press");
-    }
+    crate::apps::open_start();
 }
 
 /// A rectangle in physical pixels from the top left of the window it

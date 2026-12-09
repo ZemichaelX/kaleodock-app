@@ -177,6 +177,23 @@ pub fn class_name(hwnd: HWND) -> String {
     String::from_utf16_lossy(&buffer[..usize::try_from(len).unwrap_or(0).min(buffer.len())])
 }
 
+/// Whether `hwnd` is the Start menu: a core window of Start's own process.
+pub fn is_start_window(hwnd: HWND) -> bool {
+    class_name(hwnd) == "Windows.UI.Core.CoreWindow"
+        && process_identity(window_pid(hwnd))
+            .0
+            .as_deref()
+            .and_then(std::path::Path::file_name)
+            .is_some_and(|name| name.eq_ignore_ascii_case("StartMenuExperienceHost.exe"))
+}
+
+/// Whether Start is open: its window is shown and not cloaked (Windows
+/// cloaks it while closed).
+pub fn is_shown(hwnd: HWND) -> bool {
+    // SAFETY: plain query on a window handle; a stale handle just fails.
+    unsafe { IsWindowVisible(hwnd) }.as_bool() && !is_cloaked(hwnd)
+}
+
 /// What app a window belongs to: the AUMID on the window (browsers and other
 /// apps set one per window), else the packaged app's AUMID, else the one
 /// Windows groups the program under (File Explorer), else the program.
