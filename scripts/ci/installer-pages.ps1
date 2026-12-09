@@ -239,10 +239,19 @@ function Test-UninstallerPages {
     $dock = Find-InstalledDock
     $dir = Split-Path $dock
     Start-Process -FilePath (Join-Path $dir 'uninstall.exe') | Out-Null
-    Wait-Until -TimeoutMs 30000 -What 'uninstaller window' -Condition {
-        $script:un = Find-Window 'Kaleo Dock Uninstall'
-        $script:un -ne [IntPtr]::Zero -and (Get-MainButton $script:un).Enabled
-    } | Out-Null
+    # The uninstaller runs from a copy of itself in %TEMP%, so look for its
+    # window by title in any process.
+    try {
+        Wait-Until -TimeoutMs 30000 -What 'uninstaller window' -Condition {
+            $p = Get-Process | Where-Object { $_.MainWindowTitle -match 'Uninstall' -and $_.MainWindowTitle -match 'Kaleo Dock' } | Select-Object -First 1
+            $script:un = if ($p) { $p.MainWindowHandle } else { [IntPtr]::Zero }
+            $script:un -ne [IntPtr]::Zero -and (Get-MainButton $script:un).Enabled
+        } | Out-Null
+    } catch {
+        Write-Host 'Windows open now:'
+        Get-Process | Where-Object MainWindowTitle | ForEach-Object { Write-Host "  $($_.ProcessName): '$($_.MainWindowTitle)'" }
+        throw
+    }
     $hwnd = $script:un
     Start-Sleep -Milliseconds 500
     Write-Host 'uninstall 1. Confirm'
@@ -254,9 +263,9 @@ function Test-UninstallerPages {
     Save-Shot $hwnd 'uninstall-1-confirm'
     (Get-MainButton $hwnd).Hwnd | ForEach-Object { [KaleoCi.Pages]::Click($_) }
     Wait-Until -TimeoutMs 60000 -What 'uninstall done' -Condition {
-        (Find-Window 'Kaleo Dock Uninstall') -eq [IntPtr]::Zero -or (Get-MainButton $hwnd).Text -eq 'Close'
+        -not [KaleoCi.Pages]::IsWindowVisible($hwnd) -or (Get-MainButton $hwnd).Text -eq 'Close'
     } | Out-Null
-    if ((Find-Window 'Kaleo Dock Uninstall') -ne [IntPtr]::Zero) {
+    if ([KaleoCi.Pages]::IsWindowVisible($hwnd)) {
         Save-Shot $hwnd 'uninstall-2-done'
         (Get-MainButton $hwnd).Hwnd | ForEach-Object { [KaleoCi.Pages]::Click($_) }
     }
