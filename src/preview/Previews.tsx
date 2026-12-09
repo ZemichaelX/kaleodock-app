@@ -87,7 +87,10 @@ export function Previews({ core }: PreviewsProps) {
               aria-label={`Show ${title}`}
               onClick={() => void core.focusWindow(tile.id)}
             >
-              <span className="preview-title">{title}</span>
+              <span className="preview-head">
+                {icon && <img className="preview-app" src={icon} alt="" draggable={false} />}
+                <span className="preview-title">{title}</span>
+              </span>
             </button>
             {tile.minimized && (
               <span
@@ -106,9 +109,7 @@ export function Previews({ core }: PreviewsProps) {
                 void core.closeWindow(tile.id);
               }}
             >
-              <svg viewBox="0 0 10 10" aria-hidden="true">
-                <path d="M1.5 1.5l7 7M8.5 1.5l-7 7" />
-              </svg>
+              <span className="preview-close-icon" aria-hidden="true" />
             </button>
           </div>
         );

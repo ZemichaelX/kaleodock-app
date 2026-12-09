@@ -86,7 +86,9 @@
   transition: opacity 120ms var(--kd-ease-standard);
 }
 
+/* In front (Figma 638:86674, 638:86679): a soft well behind the icon. */
 .app[data-active] .app-well {
+  background: var(--kd-fill-well);
   opacity: 1;
 }
 
@@ -165,6 +167,20 @@
 
 .app[data-running] .app-dot {
   opacity: 1;
+}
+
+/* In front: the dot becomes a 14 px pill, along the dock. */
+.app[data-active] .app-dot {
+  width: calc(14px * var(--app-unit));
+  margin-left: calc(-7px * var(--app-unit));
+}
+
+.dock-band[data-edge="left"] .app[data-active] .app-dot,
+.dock-band[data-edge="right"] .app[data-active] .app-dot {
+  width: calc(4px * var(--app-unit));
+  height: calc(14px * var(--app-unit));
+  margin-top: calc(-7px * var(--app-unit));
+  margin-left: 0;
 }
 
 /* Attention: an accent rim and glow on the slot, a wider accent dot, and a

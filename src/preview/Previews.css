@@ -1,17 +1,22 @@
-/* Window previews: one Clear glass card, sized by the core to the window
-   (no Figma frame yet: it follows the dock's glass and app slot styles).
+/* Window previews (Figma "Window previews" 464:27495): one Clear glass
+   card, sized by the core to the window, with a tile per window: a title
+   row (app icon, title, and the close button on the hovered tile) above
+   the thumbnail. The card's drop shadow is left out: it would fall over
+   the dock, and the card's window would then block the dock's pointer.
    DWM draws each live thumbnail over the box the core leaves for it, so
-   nothing here may sit in those boxes except a minimised window's icon. */
+   nothing here may sit in those boxes except a minimised window's icon.
+   Sizes match crates/core/src/preview.rs. */
 .previews {
   position: absolute;
   inset: 0;
   box-sizing: border-box;
-  border-radius: var(--kd-radius-widget);
+  border-radius: var(--kd-radius-dock-tile);
   background: var(--kd-glass-clear-fill);
   border: 1px solid var(--kd-rim-edge);
   box-shadow:
     inset 0 1px 0.5px var(--kd-rim-highlight),
     inset 0 -2px 8px var(--kd-rim-shade);
+  color: var(--kd-ink-primary);
   animation: previews-in 120ms var(--kd-ease-standard);
 }
 
@@ -25,7 +30,8 @@
   position: absolute;
 }
 
-/* The whole tile is the button that brings the window forward. */
+/* The whole tile is the button that brings the window forward; the
+   hovered tile gets the well. */
 .preview-pick {
   position: absolute;
   inset: 0;
@@ -41,7 +47,7 @@
   transition: background-color 120ms var(--kd-ease-standard);
 }
 
-.preview-pick:hover {
+.preview:hover .preview-pick {
   background: var(--kd-fill-well);
 }
 
@@ -50,15 +56,39 @@
   outline-offset: 1px;
 }
 
-.preview-title {
+/* 20 px tall, 8 px in from the tile's edges, the same on every tile. */
+.preview-head {
   position: absolute;
-  top: 0;
-  left: 6px;
-  right: 30px;
-  height: 28px;
+  top: 8px;
+  left: 8px;
+  right: 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 20px;
+}
+
+/* Room for the close button while it shows. */
+.preview:hover .preview-head,
+.preview:focus-within .preview-head {
+  right: 36px;
+}
+
+.preview-app {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+.preview-title {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
+  font-family: var(--kd-type-text-label-family);
   font-size: var(--kd-type-text-label-size);
-  line-height: 28px;
+  font-weight: var(--kd-type-text-label-weight);
+  line-height: var(--kd-type-text-label-line);
+  letter-spacing: var(--kd-type-text-label-tracking);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -79,17 +109,16 @@
 
 .preview-close {
   position: absolute;
-  top: 4px;
-  right: 4px;
+  top: 8px;
+  right: 8px;
   display: grid;
   place-items: center;
   width: 20px;
   height: 20px;
   padding: 0;
   border: 0;
-  border-radius: var(--kd-radius-pill);
-  background: none;
-  color: var(--kd-ink-secondary);
+  border-radius: var(--kd-radius-control);
+  background: var(--kd-fill-well);
   cursor: default;
   opacity: 0;
   transition:
@@ -98,26 +127,24 @@
 }
 
 .preview:hover .preview-close,
-.preview-close:focus-visible {
+.preview:focus-within .preview-close {
   opacity: 1;
 }
 
 .preview-close:hover {
   background: var(--kd-fill-well-strong);
-  color: var(--kd-ink-primary);
 }
 
 .preview-close:focus-visible {
   outline: 2px solid var(--kd-accent-focus-base);
 }
 
-.preview-close svg {
-  width: 10px;
-  height: 10px;
-  fill: none;
-  stroke: currentColor;
-  stroke-linecap: round;
-  stroke-width: 1.5;
+/* Fluent Dismiss 16, in the ink colour of the light or dark tone. */
+.preview-close-icon {
+  width: 16px;
+  height: 16px;
+  background: var(--kd-ink-primary);
+  mask: url("./icon-dismiss-16.svg") center / 16px 16px no-repeat;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -135,5 +162,9 @@
 
   .preview-close {
     opacity: 1;
+  }
+
+  .preview-close-icon {
+    background: ButtonText;
   }
 }

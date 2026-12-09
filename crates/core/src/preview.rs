@@ -6,14 +6,18 @@
 
 use crate::appbar::{Edge, Rect, to_px};
 
-/// The largest thumbnail box, in DIPs.
+// Sizes from the Figma "Window previews" card (464:27495), in DIPs.
+/// The largest thumbnail box.
 const THUMB_W: f64 = 200.0;
-const THUMB_H: f64 = 120.0;
-/// The title row above each thumbnail (title and close button), in DIPs.
-const TITLE_H: f64 = 28.0;
-/// Inside the card, and between tiles, in DIPs.
-const PAD: f64 = 8.0;
-const GAP: f64 = 8.0;
+const THUMB_H: f64 = 124.0;
+/// The title row above each thumbnail (icon, title and close button), and
+/// the space between it and the thumbnail.
+const TITLE_H: f64 = 20.0;
+const TITLE_GAP: f64 = 8.0;
+/// Inside each tile (its hover well), inside the card, and between tiles.
+const TILE_PAD: f64 = 8.0;
+const CARD_PAD: f64 = 16.0;
+const GAP: f64 = 12.0;
 /// Between the card and the dock window, and the card and the screen's
 /// sides, in DIPs.
 const MARGIN: f64 = 8.0;
@@ -24,7 +28,7 @@ const MIN_SHRINK: f64 = 0.35;
 /// One window's tile, relative to the card's top left corner.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Tile {
-    /// The whole tile: title row and thumbnail box.
+    /// The whole tile: its padding, title row and thumbnail box.
     pub frame: Rect,
     /// Where the thumbnail is drawn: the window fitted into the box,
     /// centred. For a minimised window (no thumbnail) it is the whole box.
@@ -54,7 +58,12 @@ pub fn layout(
         .ok()
         .filter(|count| *count > 0)?;
     let px = |dip: f64| to_px(dip, scale);
-    let (pad, gap, margin, title) = (px(PAD), px(GAP), px(MARGIN), px(TITLE_H));
+    let (pad, gap, margin) = (px(CARD_PAD), px(GAP), px(MARGIN));
+    let tile_pad = px(TILE_PAD);
+    // A tile's height above, below and beside its thumbnail.
+    let head = tile_pad + px(TITLE_H) + px(TITLE_GAP);
+    let chrome_w = 2 * tile_pad;
+    let chrome_h = head + tile_pad;
     let row = edge.is_horizontal();
 
     // Shrink the thumbnails until the card fits along the dock.
@@ -64,41 +73,42 @@ pub fn layout(
         monitor.height()
     } - 2 * margin;
     let natural = if row {
-        2 * pad + count * px(THUMB_W) + (count - 1) * gap
+        2 * pad + count * (chrome_w + px(THUMB_W)) + (count - 1) * gap
     } else {
-        2 * pad + count * (title + px(THUMB_H)) + (count - 1) * gap
+        2 * pad + count * (chrome_h + px(THUMB_H)) + (count - 1) * gap
     };
     let shrink = if natural <= room {
         1.0
     } else {
-        let fixed = 2 * pad + (count - 1) * gap + if row { 0 } else { count * title };
+        let fixed = 2 * pad + (count - 1) * gap + count * if row { chrome_w } else { chrome_h };
         let each = if row { px(THUMB_W) } else { px(THUMB_H) };
         (f64::from(room - fixed) / f64::from(count * each)).clamp(MIN_SHRINK, 1.0)
     };
     let box_w = px(THUMB_W * shrink);
     let box_h = px(THUMB_H * shrink);
-    let tile_h = title + box_h;
+    let tile_w = chrome_w + box_w;
+    let tile_h = chrome_h + box_h;
 
     let tiles: Vec<Tile> = sources
         .iter()
         .zip(0..)
         .map(|(source, at)| {
             let (left, top) = if row {
-                (pad + at * (box_w + gap), pad)
+                (pad + at * (tile_w + gap), pad)
             } else {
                 (pad, pad + at * (tile_h + gap))
             };
             let frame = Rect {
                 left,
                 top,
-                right: left + box_w,
+                right: left + tile_w,
                 bottom: top + tile_h,
             };
             let space = Rect {
-                left,
-                top: top + title,
-                right: left + box_w,
-                bottom: top + tile_h,
+                left: left + tile_pad,
+                top: top + head,
+                right: left + tile_pad + box_w,
+                bottom: top + head + box_h,
             };
             Tile {
                 frame,
@@ -109,15 +119,31 @@ pub fn layout(
 
     let (width, height) = if row {
         (
-            2 * pad + count * box_w + (count - 1) * gap,
+            2 * pad + count * tile_w + (count - 1) * gap,
             2 * pad + tile_h,
         )
     } else {
         (
-            2 * pad + box_w,
+            2 * pad + tile_w,
             2 * pad + count * tile_h + (count - 1) * gap,
         )
     };
+    Some(PreviewLayout {
+        card: place((width, height), anchor, dock, monitor, edge, margin),
+        tiles,
+    })
+}
+
+/// A card of `size` beside the dock, centred on the app's slot and kept
+/// `margin` from the dock and the screen's sides.
+fn place(
+    (width, height): (i32, i32),
+    anchor: Rect,
+    dock: Rect,
+    monitor: Rect,
+    edge: Edge,
+    margin: i32,
+) -> Rect {
     let centre_x = i32::midpoint(anchor.left, anchor.right);
     let centre_y = i32::midpoint(anchor.top, anchor.bottom);
     let along = |centre: i32, length: i32, low: i32, high: i32| {
@@ -144,15 +170,12 @@ pub fn layout(
             along(centre_y, height, monitor.top, monitor.bottom),
         ),
     };
-    Some(PreviewLayout {
-        card: Rect {
-            left,
-            top,
-            right: left + width,
-            bottom: top + height,
-        },
-        tiles,
-    })
+    Rect {
+        left,
+        top,
+        right: left + width,
+        bottom: top + height,
+    }
 }
 
 /// A window of `size` fitted into `space` (never enlarged), centred.
@@ -218,13 +241,14 @@ mod tests {
             1.0,
         )
         .ok_or("no layout")?;
-        // 200 + 2 * 8 wide, 28 + 120 + 2 * 8 tall, centred on the slot.
+        // A 216 x 168 tile (8 + 20 + 8 + 124 + 8 tall) in 16 of padding:
+        // 248 x 200, centred on the slot.
         assert_eq!(
             preview.card,
             Rect {
-                left: 852,
-                top: 822,
-                right: 1068,
+                left: 836,
+                top: 786,
+                right: 1084,
                 bottom: 986
             }
         );
@@ -232,20 +256,20 @@ mod tests {
         assert_eq!(
             tile.frame,
             Rect {
-                left: 8,
-                top: 8,
-                right: 208,
-                bottom: 156
+                left: 16,
+                top: 16,
+                right: 232,
+                bottom: 184
             }
         );
-        // 16:9 into 200 x 120: 200 x 113, centred under the title.
+        // 16:9 into 200 x 124: 200 x 113, centred below the title row.
         assert_eq!(
             tile.thumb,
             Rect {
-                left: 8,
-                top: 39,
-                right: 208,
-                bottom: 152
+                left: 24,
+                top: 57,
+                right: 224,
+                bottom: 170
             }
         );
         Ok(())
@@ -271,7 +295,7 @@ mod tests {
             "{:?}",
             preview.card
         );
-        assert!(preview.tiles[0].frame.width() < 200);
+        assert!(preview.tiles[0].thumb.width() < 200);
         // Tiles don't overlap.
         assert!(preview.tiles[0].frame.right < preview.tiles[1].frame.left);
         Ok(())
@@ -295,7 +319,7 @@ mod tests {
             (100, 50)
         );
         assert_eq!(preview.tiles[1].thumb.width(), 200);
-        assert_eq!(preview.tiles[1].thumb.height(), 120);
+        assert_eq!(preview.tiles[1].thumb.height(), 124);
         Ok(())
     }
     #[test]
@@ -315,7 +339,7 @@ mod tests {
         let sources = [Some((1600, 900)), Some((1600, 900))];
         let left = layout(&sources, anchor, dock, MONITOR, Edge::Left, 1.0).ok_or("no layout")?;
         assert_eq!(left.card.left, 94);
-        assert_eq!(left.tiles[1].frame.top, left.tiles[0].frame.bottom + 8);
+        assert_eq!(left.tiles[1].frame.top, left.tiles[0].frame.bottom + 12);
         let right_dock = Rect {
             left: 1834,
             right: 1920,
@@ -337,7 +361,8 @@ mod tests {
             1.5,
         )
         .ok_or("no layout")?;
-        assert_eq!(preview.card.width(), 300 + 24);
+        // The thumbnail, the tile's padding and the card's, all at 1.5.
+        assert_eq!(preview.card.width(), 300 + 2 * 12 + 2 * 24);
         Ok(())
     }
     #[test]

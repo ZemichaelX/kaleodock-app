@@ -101,6 +101,10 @@ describe("Previews", () => {
     const { container } = await mounted();
     expect(screen.getByRole("button", { name: "Show Notepad" })).toBeTruthy();
     expect(container.querySelector(".preview-minimized img")?.getAttribute("src")).toBe("data:image/png;base64,AA==");
+    // Each title row starts with the app's icon.
+    const heads = container.querySelectorAll(".preview-head img");
+    expect(heads).toHaveLength(2);
+    expect(heads[0]?.getAttribute("src")).toBe("data:image/png;base64,AA==");
   });
 
   it("keeps itself open while the pointer is on it", async () => {
