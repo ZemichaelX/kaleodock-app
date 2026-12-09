@@ -14,8 +14,8 @@
   ${ElseIf} ${WIDTH} <= 273
   ${AndIf} ${HEIGHT} <= 555
     File "/oname=$PLUGINSDIR\modern-wizard.bmp" "${TAURIDIR}\nsis\images\side-175.bmp"
-  ${ElseIf} ${WIDTH} <= 330
-  ${AndIf} ${HEIGHT} <= 640
+  ${ElseIf} ${WIDTH} <= 327
+  ${AndIf} ${HEIGHT} <= 603
     File "/oname=$PLUGINSDIR\modern-wizard.bmp" "${TAURIDIR}\nsis\images\side-200.bmp"
   ${ElseIf} ${WIDTH} <= 410
   ${AndIf} ${HEIGHT} <= 792
@@ -38,7 +38,7 @@
   ${AndIf} ${HEIGHT} <= 101
     File "/oname=$PLUGINSDIR\modern-header.bmp" "${TAURIDIR}\nsis\images\header-175.bmp"
   ${ElseIf} ${WIDTH} <= 300
-  ${AndIf} ${HEIGHT} <= 116
+  ${AndIf} ${HEIGHT} <= 109
     File "/oname=$PLUGINSDIR\modern-header.bmp" "${TAURIDIR}\nsis\images\header-200.bmp"
   ${ElseIf} ${WIDTH} <= 375
   ${AndIf} ${HEIGHT} <= 145

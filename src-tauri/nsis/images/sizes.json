@@ -1,5 +1,5 @@
 {
-  "_comment": "Pixel size of the installer's side image control (109 x 193 dialog units) and header image control (id 1046) at each display scale. 100 to 175% are measured on Windows by scripts/ci/installer-pages.ps1 (KALEO_IMAGE_SIZE lines). Larger scales are upper bounds until measured, so their images are only ever shrunk to fit. scripts/gen-installer-images.mjs renders each image at exactly this size.",
+  "_comment": "Pixel size of the installer's side image control (109 x 193 dialog units) and header image control (id 1046) at each display scale. 100 to 200% are measured on Windows by scripts/ci/installer-pages.ps1 (KALEO_IMAGE_SIZE lines). Larger scales are upper bounds until measured, so their images are only ever shrunk to fit. scripts/gen-installer-images.mjs renders each image at exactly this size.",
   "scales": {
     "100": {
       "side": [164, 314],
@@ -18,8 +18,8 @@
       "header": [250, 101]
     },
     "200": {
-      "side": [330, 640],
-      "header": [300, 116]
+      "side": [327, 603],
+      "header": [300, 109]
     },
     "250": {
       "side": [410, 792],
