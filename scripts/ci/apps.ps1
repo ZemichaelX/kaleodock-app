@@ -18,10 +18,6 @@ Add-Type -AssemblyName UIAutomationTypes
 Add-Type -Namespace KaleoCi -Name Apps -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool IsIconic(System.IntPtr hwnd);
 [DllImport("user32.dll")] public static extern System.IntPtr GetForegroundWindow();
-[DllImport("user32.dll")] public static extern System.IntPtr SendMessageW(System.IntPtr hwnd, uint msg, System.IntPtr w, System.IntPtr l);
-[DllImport("user32.dll")] public static extern int GetMenuItemCount(System.IntPtr menu);
-[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetMenuStringW(System.IntPtr menu, uint item, System.Text.StringBuilder text, int max, uint flags);
-[DllImport("user32.dll")] public static extern bool GetMenuItemRect(System.IntPtr hwnd, System.IntPtr menu, uint item, [Out] int[] rect);
 '@
 
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
@@ -80,16 +76,6 @@ function Click-Button($Element) {
     Move-Pointer 0 0
 }
 
-# Moves the pointer the way a mouse does: to a point beside the target, then
-# a real relative move onto it, so the page under it sees the pointer arrive.
-function Move-Pointer([int]$X, [int]$Y) {
-    [void][KaleoCi.Native]::SetCursorPos($X, $Y - 3)
-    Start-Sleep -Milliseconds 50
-    [KaleoCi.Native]::mouse_event(0x0001, 0, 3, 0, [UIntPtr]::Zero)
-    Start-Sleep -Milliseconds 50
-    [KaleoCi.Native]::mouse_event(0x0001, 0, 0, 0, [UIntPtr]::Zero)
-}
-
 function Save-Region([int]$Left, [int]$Top, [int]$Right, [int]$Bottom, [string]$Name) {
     $bitmap = New-Object Drawing.Bitmap ($Right - $Left), ($Bottom - $Top)
     $graphics = [Drawing.Graphics]::FromImage($bitmap)
@@ -122,31 +108,7 @@ function Write-Shots {
 # every menu, where UI Automation sees some menus as empty.
 function Open-AppMenu($Element) {
     $c = Get-Centre $Element
-    Send-Click $c.X $c.Y $true
-    Wait-Until -TimeoutMs 5000 -What 'the app menu' -Condition {
-        $script:menu = [KaleoCi.Native]::FindWindowW('#32768', [NullString]::Value)
-        $script:menu -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($script:menu)
-    } | Out-Null
-    Start-Sleep -Milliseconds 300
-    $script:hmenu = [KaleoCi.Apps]::SendMessageW($script:menu, 0x01E1, [IntPtr]::Zero, [IntPtr]::Zero)
-    $count = [KaleoCi.Apps]::GetMenuItemCount($script:hmenu)
-    $script:menuItems = @(for ($i = 0; $i -lt $count; $i++) {
-        $text = New-Object System.Text.StringBuilder 256
-        [void][KaleoCi.Apps]::GetMenuStringW($script:hmenu, [uint32]$i, $text, 256, 0x0400)
-        $text.ToString()
-    })
-    return $script:menuItems
-}
-
-# Clicks a menu item with the mouse, where the menu shows it.
-function Invoke-MenuItem([string]$Name) {
-    $at = [array]::IndexOf($script:menuItems, $Name)
-    if ($at -lt 0) { throw "no menu item '$Name' (menu: $($script:menuItems -join ' | '))" }
-    $r = New-Object int[] 4
-    if (-not [KaleoCi.Apps]::GetMenuItemRect([IntPtr]::Zero, $script:hmenu, [uint32]$at, $r)) { throw "menu item '$Name' has no place on screen" }
-    Send-Click ([int](($r[0] + $r[2]) / 2)) ([int](($r[1] + $r[3]) / 2))
-    Start-Sleep -Milliseconds 300
-    Move-Pointer 0 0
+    return Open-ContextMenu $c.X $c.Y
 }
 
 function Get-Settings { Get-Content (Join-Path $script:DataDir 'settings.json') -Raw | ConvertFrom-Json }
@@ -253,7 +215,7 @@ try {
     $button = Wait-AppButton '^Notepad, 1 window' 'Notepad with 1 window'
     $items = Open-AppMenu $button
     Write-Host "  menu: $($items -join ' | ')"
-    $menuRect = Get-WindowRect $script:menu
+    $menuRect = Get-WindowRect $script:menuWindow
     Save-Region ($menuRect.Left - 8) ($menuRect.Top - 8) ($menuRect.Right + 8) ($menuRect.Bottom + 8) '3-app-menu'
     Assert ($items -contains 'Pin to dock') 'the menu offers Pin to dock'
     Assert ($items -contains 'Close window') 'the menu offers Close window'

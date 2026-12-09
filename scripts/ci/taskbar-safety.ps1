@@ -305,7 +305,13 @@ Record 'Auto-hide on is kept: menu Quit, twice' {
     Test-AutoHideKept 'a menu Quit' {
         param($run)
         Invoke-DockMenuQuit
-        Wait-Until -What 'the dock quitting from its menu' -Condition { $run.Process.HasExited } | Out-Null
+        try {
+            Wait-Until -What 'the dock quitting from its menu' -Condition { $run.Process.HasExited } | Out-Null
+        } catch {
+            Write-Host "  menu: $($script:menuItems -join ' | ')"
+            (Read-LogSince $offset) -split "`n" | Select-Object -Last 8 | ForEach-Object { Write-Host "  log: $($_.Trim())" }
+            throw
+        }
         Assert ((Read-LogSince $offset) -match 'quit from the menu') 'the dock should have quit through its menu'
     }
 }

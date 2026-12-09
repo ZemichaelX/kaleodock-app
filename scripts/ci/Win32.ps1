@@ -30,6 +30,10 @@ public struct APPBARDATA {
 [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(System.IntPtr hwnd, int attr, out RECT rect, int size);
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern bool EnumDisplaySettingsW(string device, int mode, ref DEVMODE dm);
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int ChangeDisplaySettingsW(ref DEVMODE dm, int flags);
+[DllImport("user32.dll")] public static extern System.IntPtr SendMessageW(System.IntPtr hwnd, uint msg, System.IntPtr w, System.IntPtr l);
+[DllImport("user32.dll")] public static extern int GetMenuItemCount(System.IntPtr menu);
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetMenuStringW(System.IntPtr menu, uint item, System.Text.StringBuilder text, int max, uint flags);
+[DllImport("user32.dll")] public static extern bool GetMenuItemRect(System.IntPtr hwnd, System.IntPtr menu, uint item, [Out] int[] rect);
 [StructLayout(LayoutKind.Sequential)]
 public struct POINT { public int X, Y; }
 [StructLayout(LayoutKind.Sequential)]
@@ -195,18 +199,58 @@ function Send-Click([int]$X, [int]$Y, [bool]$Right = $false) {
     [KaleoCi.Native]::mouse_event($up, 0, 0, 0, [UIntPtr]::Zero)
 }
 
+# Moves the pointer the way a mouse does: to a point beside the target, then
+# a real relative move onto it, so the page or menu under it sees the
+# pointer arrive (SetCursorPos alone sends no mouse input).
+function Move-Pointer([int]$X, [int]$Y) {
+    [void][KaleoCi.Native]::SetCursorPos($X, $Y - 3)
+    Start-Sleep -Milliseconds 50
+    [KaleoCi.Native]::mouse_event(0x0001, 0, 3, 0, [UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 50
+    [KaleoCi.Native]::mouse_event(0x0001, 0, 0, 0, [UIntPtr]::Zero)
+}
+
+# Right-clicks at a point and waits for the native menu that opens. Returns
+# its items' text; $script:hmenu holds the menu for Invoke-MenuItem.
+function Open-ContextMenu([int]$X, [int]$Y) {
+    Send-Click $X $Y $true
+    Wait-Until -TimeoutMs 5000 -What 'a menu' -Condition {
+        $script:menuWindow = [KaleoCi.Native]::FindWindowW('#32768', [NullString]::Value)
+        $script:menuWindow -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($script:menuWindow)
+    } | Out-Null
+    Start-Sleep -Milliseconds 300
+    # MN_GETHMENU: the menu the popup window shows.
+    $script:hmenu = [KaleoCi.Native]::SendMessageW($script:menuWindow, 0x01E1, [IntPtr]::Zero, [IntPtr]::Zero)
+    $count = [KaleoCi.Native]::GetMenuItemCount($script:hmenu)
+    $script:menuItems = @(for ($i = 0; $i -lt $count; $i++) {
+        $text = New-Object System.Text.StringBuilder 256
+        [void][KaleoCi.Native]::GetMenuStringW($script:hmenu, [uint32]$i, $text, 256, 0x0400)
+        $text.ToString()
+    })
+    return $script:menuItems
+}
+
+# Clicks an item of the open menu by name, with the mouse, where the menu
+# shows it: the pointer moves onto the item first, as a hand does.
+function Invoke-MenuItem([string]$Name) {
+    $at = [array]::IndexOf($script:menuItems, $Name)
+    if ($at -lt 0) { throw "no menu item '$Name' (menu: $($script:menuItems -join ' | '))" }
+    $r = New-Object int[] 4
+    if (-not [KaleoCi.Native]::GetMenuItemRect([IntPtr]::Zero, $script:hmenu, [uint32]$at, $r)) { throw "menu item '$Name' has no place on screen" }
+    $x = [int](($r[0] + $r[2]) / 2)
+    $y = [int](($r[1] + $r[3]) / 2)
+    Move-Pointer $x $y
+    Start-Sleep -Milliseconds 150
+    Send-Click $x $y
+    Start-Sleep -Milliseconds 300
+    Move-Pointer 0 0
+}
+
 # Quits the dock the way a user does: right-click it, click "Quit Kaleo
-# Dock", the last item of its menu.
+# Dock" in its menu.
 function Invoke-DockMenuQuit {
     $dockRect = Get-DockWindowRect
     if ($null -eq $dockRect) { throw 'no dock window to right-click' }
-    Send-Click ([int](($dockRect.Left + $dockRect.Right) / 2)) ([int](($dockRect.Top + $dockRect.Bottom) / 2)) $true
-    Wait-Until -TimeoutMs 5000 -What 'the dock menu' -Condition {
-        $script:MenuWindow = [KaleoCi.Native]::FindWindowW('#32768', [NullString]::Value)
-        $script:MenuWindow -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($script:MenuWindow)
-    } | Out-Null
-    Start-Sleep -Milliseconds 300
-    $menu = Get-WindowRect $script:MenuWindow
-    $scale = Get-DisplayScale
-    Send-Click ([int](($menu.Left + $menu.Right) / 2)) ($menu.Bottom - [int](14 * $scale))
+    [void](Open-ContextMenu ([int](($dockRect.Left + $dockRect.Right) / 2)) ([int](($dockRect.Top + $dockRect.Bottom) / 2)))
+    Invoke-MenuItem 'Quit Kaleo Dock'
 }
