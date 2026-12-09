@@ -1,7 +1,6 @@
 # Kaleo Dock architecture
 
-Kept current with every PR. Last updated: step 1 (dock window and safe
-taskbar hide/restore).
+Kept current with every PR. Last updated: step 2 (apps in the dock).
 
 ## The shape of it
 
@@ -10,18 +9,21 @@ flowchart LR
   subgraph app["kaleo-dock.exe (one process)"]
     direction TB
     shell["App shell (src-tauri)\nwindows, IPC, wiring"]
-    core["kaleo-core services\ntaskbar · appbar · settings · diagnostics"]
+    core["kaleo-core services\ntaskbar · appbar · apps · settings · diagnostics"]
     guard["taskbar-guard\nhide/restore, journal"]
     shell --> core --> guard
   end
   subgraph wv["WebView2 (shared profile)"]
     ui["Dock UI\nReact, thin view"]
+    pv["Window previews\n(made after start-up)"]
   end
   wd["kaleo-watchdog.exe\n(detached)"]
   explorer["Explorer\ntaskbar, AppBars"]
   disk[("%LOCALAPPDATA%\\KaleoDock\njournal · settings · logs · WebView2")]
 
   ui <-- "typed IPC\ncommands up, events down" --> shell
+  pv <-- "typed IPC" --> shell
+  core -- "DWM thumbnails" --> pv
   core -- "SHAppBarMessage, ShowWindowAsync" --> explorer
   explorer -- "ABN_*, TaskbarCreated,\nWinEvent show" --> core
   wd -- "waits on process handle" --> app
@@ -53,7 +55,16 @@ WebView2 profile; heavy surfaces stay native.** See "Measurements" for why.
   WS_EX_TRANSPARENT | WS_EX_NOACTIVATE`), no web view, directly below the
   dock in the z-order. See "Dock shadow".
 - **Menus** (right-click): native Win32 menus through Tauri's menu API. No web
-  view.
+  view. The app menu (recent files, pin, close) is built per click.
+- **Window previews** (step 2): a second transparent WebView2 window, made a
+  second after the dock is on screen and kept hidden until used, so start-up
+  never waits for it. It draws the glass card, titles and close buttons; the
+  thumbnails are DWM thumbnails (`DwmRegisterThumbnail`) that Windows draws
+  live into it at rectangles the core lays out (`kaleo_core::preview`). It is
+  a tool window with `WS_EX_NOACTIVATE`: never focused, never in Alt+Tab. It
+  follows the dock's memory level. A layout shows in two steps so the glass
+  and thumbnails appear together: the core sends it, the UI paints and
+  answers `preview_drawn`, and only then is the window shown.
 - **Island, toast** (steps 5): decided from the numbers below. Every web view
   in the same profile shares one browser and one GPU process; what each extra
   surface costs is a renderer process, unless renderers are shared.
@@ -63,9 +74,13 @@ WebView2 profile; heavy surfaces stay native.** See "Measurements" for why.
 The dock window never covers transparent space over another app: a WebView2
 window takes clicks on its transparent pixels too, so any margin around the
 glass would swallow clicks meant for the app behind it (a maximised
-browser's scrollbar arrow, for example). Hover magnification (step 2) grows
-icons beyond the glass; that will use a temporary window resize while
-hovering, for the same reason.
+browser's scrollbar arrow, for example). Hover magnification grows icons
+beyond the glass, so while the pointer is on the dock the window grows
+16 DIP (on the M dock, scaled with the size) away from the screen edge, and
+shrinks 320 ms after the pointer leaves, once the icons are back. The glass
+stays anchored to the screen-edge side while the window is grown or about
+to grow (`grownPx` in the placement), so it never moves. The shell's
+"position changed" echo of these resizes is not counted as a fight.
 
 ## Reserved space
 
@@ -271,11 +286,58 @@ handled on their own turn, so handlers never run inside another window
 message.
 
 Core to UI: the core owns each domain's state and pushes changes as typed
-events (step 1: `DockPlacementChanged`). The UI asks once on start
-(`getDockPlacement`) and then listens. `DockPlacement` carries the edge,
-the size, the setting and the glass's depth and gap in physical pixels.
+events (`DockPlacementChanged`, `AppsChanged`, `AppIconsAdded`,
+`PreviewChanged`). The UI listens first, then asks once (`getDockPlacement`,
+`getApps`, `getAppIcons`, `getPreview`), and an event wins over an answer
+still on its way. `DockPlacement` carries the edge, the size, the setting,
+the glass's depth and gap and the hover room in physical pixels.
 `DockPulse` asks for the second-launch pulse (a 360 ms dip and glow,
 transform and opacity only; with reduced motion, the glow alone).
+
+## Apps
+
+The apps service (`kaleo_core::win::apps`) runs on its own thread with a
+COM apartment and a hidden message window. It starts with the watchdog,
+before the dock window exists, so its first list is usually ready when the
+UI asks.
+
+- **Which windows**: the taskbar's rule. Visible, not cloaked (other
+  virtual desktops, suspended Store apps), not a tool window unless it asks
+  for a taskbar button, not owned, with a title, and not ours.
+- **Grouping**: like the taskbar, by AppUserModelID when the window or its
+  process has one (Store apps, Chrome profiles, Office), else by program
+  path. UWP frames (`ApplicationFrameWindow`) are attributed to the app
+  inside.
+- **Names and icons**: from `shell:AppsFolder`, the same list Start uses,
+  matched by AppUserModelID or program path; icons from the shell at the
+  size the dock draws them (`icon_px`: 28 DIP x magnification x scale), as
+  PNGs, sent to the UI once each and again only when the size changes.
+- **Pins**: in `settings.json` (`apps.pinned`). The first start with this
+  version copies the taskbar's pinned shortcuts in, in their order. Store
+  apps pinned to the taskbar are not in that folder and are left out.
+- **Click**: start the app if it has no windows; else bring forward its
+  most recent window; if one of its windows is already in front, step to
+  the next; if its only window is in front, minimise it. Shift or middle
+  click starts another copy.
+- **Menu**: recent files where Windows keeps them for the app
+  (`IApplicationDocumentLists`), the app, pin or unpin, close the window(s).
+- **Not built, Windows has no public API**: taskbar badges and progress
+  (`ITaskbarList3` is read only by Explorer; reading them means hooking
+  Explorer, which we never do). The attention state (a window flashing) is
+  built.
+
+Events it follows (no polling):
+
+| Windows event | What happens |
+|---|---|
+| Shell hook: window created, destroyed, activated, flashed, redrawn (title) | Refresh |
+| WinEvent: foreground, minimise start and end, show, hide, destroy, cloak, uncloak | Refresh |
+| Settings file changed (pins) | Re-arrange |
+| Dock size or display scale changed | Icons made again at the new size |
+
+Bursts are coalesced: the first event starts a 30 ms timer and one refresh
+runs when it fires. A refresh compares the result and sends `AppsChanged`
+only when something the dock shows changed.
 
 ## One copy at a time
 
@@ -354,8 +416,10 @@ global auto-hide setting); per-screen docks come later.
   payloads. `src/ipc/bindings.ts` is generated (`pnpm ipc`) and a test fails
   if it is stale.
 - Each command must be listed in `src-tauri/build.rs` and granted per window in
-  `src-tauri/capabilities/`. The dock window can call its six commands and
-  listen to events; nothing else.
+  `src-tauri/capabilities/`. The dock window can call its own commands
+  (placement, menu, apps, show and hide previews); the previews window only
+  its own (focus or close a window, say a layout is painted, hover). Both
+  can listen to events; nothing else.
 - Strict CSP, no remote content, `freezePrototype`, no global Tauri object.
 
 ## Design tokens
@@ -376,7 +440,7 @@ settings; the uninstaller's "Also remove my settings" checkbox (or
 
 | File | Written how |
 |---|---|
-| `settings.json` | Version 2 (v1 gained the `dock` section: size and "Keep windows clear of the dock"). Migrated on load, atomic write (temp file, flush, rename). A damaged file is kept as `settings.corrupt-<time>.json` and defaults are used. A file from a newer version is never overwritten. |
+| `settings.json` | Version 3 (v1 gained the `dock` section: size and "Keep windows clear of the dock"; v3 the `apps` section: pinned apps, and whether the taskbar's pins were copied in). Migrated on load, atomic write (temp file, flush, rename). A damaged file is kept as `settings.corrupt-<time>.json` and defaults are used. A file from a newer version is never overwritten. |
 | `taskbar-journal.json` | Atomic write; exists only while the taskbar is hidden |
 | `logs\kaleo.log`, `logs\watchdog.log` | Rotating, 1 MB x 4 and 128 KB x 2. Local only. "Copy diagnostics" in the dock menu copies the last 200 lines, versions and settings, with the user's profile path masked |
 | `WebView2\` | The shared WebView2 profile |
@@ -388,4 +452,6 @@ Linux: rustfmt, clippy `-D warnings` with pedantic, no `unwrap`/`expect`/
 `cargo test`, `cargo deny`, generated files current, `tsc` strict, ESLint
 strict type-checked, Vitest.
 Windows: clippy and tests for the Windows code, NSIS installer, the taskbar
-safety tests on a real desktop, and the measurements above.
+safety tests on a real desktop, the installer pages, the apps (open, click,
+previews, menu, pin, close) driven through UI Automation, and the
+measurements above.
