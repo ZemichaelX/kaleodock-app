@@ -36,7 +36,9 @@ function Get-Role($p) {
     return 'webview2 browser'
 }
 
-function Measure-Run([string]$Label, [string]$Exe, [string]$Bench = '') {
+function Measure-Run([string]$Label, [string]$Exe, [string]$Bench = '', [int]$OpenWindows = 0) {
+    # Apps running while measuring: the dock follows their windows.
+    $opened = @(for ($i = 0; $i -lt $OpenWindows; $i++) { Start-Process notepad -PassThru })
     $logStart = Get-LogLength
     $run = Start-Dock $Exe $Bench
     Start-Sleep -Seconds $SettleSeconds
@@ -70,7 +72,7 @@ function Measure-Run([string]$Label, [string]$Exe, [string]$Bench = '') {
     $dwmMB = if ($dwm) { [math]::Round(($perf[[int]$dwm.Id].WorkingSetPrivate ?? 0) / 1MB, 1) } else { $null }
     $log = Read-LogSince $logStart
     # Where the start-up time went (UI painted, watchdog up, window shown).
-    $log -split "`n" | Where-Object { $_ -match 'starting version|dock window created|startup step|watchdog running|watchdog ready|waited for the previous|dock_visible_ms' } |
+    $log -split "`n" | Where-Object { $_ -match 'starting version|dock window created|startup step|watchdog running|watchdog ready|waited for the previous|dock_visible_ms|apps: ready|window previews ready' } |
         ForEach-Object { Write-Host "  $Label | $($_.Trim())" }
     $shadowUs = if ($log -match 'shadow_render_us=(\d+) shadow_bytes=(\d+)') { [int]$Matches[1] } else { $null }
     $shadowKB = if ($shadowUs) { [math]::Round([int]$Matches[2] / 1KB) } else { $null }
@@ -92,6 +94,7 @@ function Measure-Run([string]$Label, [string]$Exe, [string]$Bench = '') {
         Breakdown = $rows
     }
     Stop-Dock $Exe $run.Process
+    $opened | Stop-Process -Force -ErrorAction SilentlyContinue
     Start-Sleep -Seconds 2
     Write-Host "KALEO_MEASURE $($result | ConvertTo-Json -Compress -Depth 4)"
     return $result
@@ -113,6 +116,7 @@ $all = @(
     Measure-Run 'Installed, first start (profile warmed by the installer)' $dock
     Measure-Run 'Installed, second start' $dock
     Measure-Run 'Installed, third start' $dock
+    Measure-Run 'Installed, 3 Notepad windows open' $dock '' 3
     # For comparison: what the first start costs without the warm-up.
     Remove-Item -Recurse -Force (Join-Path $script:DataDir 'WebView2') -ErrorAction SilentlyContinue
     Measure-Run 'Installed, cold WebView2 profile (no warm-up)' $dock
