@@ -94,9 +94,9 @@ function Get-MainButton([IntPtr]$Hwnd) {
     return [pscustomobject]@{ Hwnd = $button; Text = ([KaleoCi.Pages]::Text($button) -replace '&', ''); Enabled = [KaleoCi.Pages]::IsWindowEnabled($button) }
 }
 
-function Save-Shot([IntPtr]$Hwnd, [string]$Name) {
+function Save-Shot([IntPtr]$Hwnd, [string]$Name, [switch]$Quick) {
     [void][KaleoCi.Pages]::SetForegroundWindow($Hwnd)
-    Start-Sleep -Milliseconds 250
+    Start-Sleep -Milliseconds $(if ($Quick) { 30 } else { 250 })
     $r = Get-FrameBounds $Hwnd
     $bitmap = New-Object Drawing.Bitmap ($r.Right - $r.Left), ($r.Bottom - $r.Top)
     $graphics = [Drawing.Graphics]::FromImage($bitmap)
@@ -105,14 +105,20 @@ function Save-Shot([IntPtr]$Hwnd, [string]$Name) {
     $path = Join-Path $OutDir "$Name.png"
     $bitmap.Save($path, [Drawing.Imaging.ImageFormat]::Png)
     $bitmap.Dispose()
-    $data = [Convert]::ToBase64String([IO.File]::ReadAllBytes($path))
-    $size = 12000
-    $count = [Math]::Ceiling($data.Length / $size)
-    for ($i = 0; $i -lt $count; $i++) {
-        $chunk = $data.Substring($i * $size, [Math]::Min($size, $data.Length - $i * $size))
-        Write-Host "KALEO_SHOT $Name $($i + 1)/$count $chunk"
-    }
     Write-Host "  shot $Name ($($r.Right - $r.Left) x $($r.Bottom - $r.Top))"
+}
+
+# Every screenshot into the log, in chunks, once the walks are done.
+function Write-Shots {
+    Get-ChildItem $OutDir -Filter '*.png' | Sort-Object Name | ForEach-Object {
+        $data = [Convert]::ToBase64String([IO.File]::ReadAllBytes($_.FullName))
+        $size = 12000
+        $count = [Math]::Ceiling($data.Length / $size)
+        for ($i = 0; $i -lt $count; $i++) {
+            $chunk = $data.Substring($i * $size, [Math]::Min($size, $data.Length - $i * $size))
+            Write-Host "KALEO_SHOT $($_.BaseName) $($i + 1)/$count $chunk"
+        }
+    }
 }
 
 function Get-Pixels([Drawing.Bitmap]$Bitmap) {
@@ -137,7 +143,7 @@ function Get-SideImageControl([IntPtr]$Hwnd) {
 
 # The image on screen must be one of ours, at its own size, pixel for pixel:
 # made for exactly this control size, and not stretched by Windows.
-function Assert-Crisp([IntPtr]$Window, [IntPtr]$Control, [string]$Kind, [string]$Where) {
+function Assert-Crisp([IntPtr]$Window, [IntPtr]$Control, [string]$Kind, [string]$Where, [switch]$Quick) {
     if (-not $Control -or $Control -eq [IntPtr]::Zero) { Assert $false "$Where`: $Kind image control found"; return }
     $dpi = [KaleoCi.Native]::GetDpiForWindow($Window)
     $r = Get-WindowRect $Control
@@ -149,7 +155,7 @@ function Assert-Crisp([IntPtr]$Window, [IntPtr]$Control, [string]$Kind, [string]
     } | Select-Object -First 1
     if (-not $file) { Assert $false "$Where`: an image made for ${w}x${h} (dpi $dpi)"; return }
     [void][KaleoCi.Pages]::SetForegroundWindow($Window)
-    Start-Sleep -Milliseconds 200
+    if (-not $Quick) { Start-Sleep -Milliseconds 200 }
     $screen = New-Object Drawing.Bitmap $w, $h, ([Drawing.Imaging.PixelFormat]::Format24bppRgb)
     $graphics = [Drawing.Graphics]::FromImage($screen)
     $graphics.CopyFromScreen($r.Left, $r.Top, 0, 0, $screen.Size)
@@ -197,8 +203,11 @@ function Test-InstallerPages([string]$Prefix) {
         $controls = Get-Controls $hwnd
         foreach ($t in $controls.Text) { if ($t) { [void]$seen.Add($t) } }
         if (-not $shotTaken -and ($controls.Text -contains 'Getting Kaleo Dock ready')) {
-            Assert-Crisp $hwnd ([KaleoCi.Pages]::GetDlgItem($hwnd, 1046)) 'header' "$Prefix installing"
-            Save-Shot $hwnd "$Prefix-2-installing"
+            # The page moves on by itself, so both pictures are taken at
+            # once, then checked to be of this page.
+            Assert-Crisp $hwnd ([KaleoCi.Pages]::GetDlgItem($hwnd, 1046)) 'header' "$Prefix installing" -Quick
+            Save-Shot $hwnd "$Prefix-2-installing" -Quick
+            Assert ((Get-MainButton $hwnd).Text -ne 'Finish') "$Prefix installing: still on the Installing page after its checks and screenshot"
             $shotTaken = $true
         }
         if ((Get-MainButton $hwnd).Text -eq 'Finish') { break }
@@ -277,8 +286,8 @@ function Test-UninstallerPages {
 # Every scale we make images for. The first walk is a fresh install, every
 # later one runs over the installed copy: still Welcome, Installing, Finish,
 # with no reinstall question. Windows offers a scale only when the screen
-# stays at least 800 x 600 at it, so each walk takes the smallest display
-# mode that allows it, and is skipped if the runner has none.
+# stays at least 800 x 600 at it, so each walk takes a display mode that
+# allows it, and is skipped if the runner has none.
 function Get-DisplayModes {
     $modes = @()
     for ($i = 0; ; $i++) {
@@ -296,8 +305,10 @@ $scales = (Get-Content (Join-Path $images 'sizes.json') -Raw | ConvertFrom-Json)
 $original = Get-DisplayResolution
 try {
     foreach ($scale in $scales) {
-        $mode = $modes | Where-Object { $_.Width -ge 1920 -and $_.Width * 100 / $scale -ge 800 -and $_.Height * 100 / $scale -ge 600 } |
-            Sort-Object { $_.Width * $_.Height } | Select-Object -First 1
+        # A full HD screen where it allows the scale, otherwise the smallest
+        # mode that does.
+        $mode = $modes | Where-Object { $_.Width * 100 / $scale -ge 800 -and $_.Height * 100 / $scale -ge 600 } |
+            Sort-Object { $_.Width -lt 1920 }, { $_.Width * $_.Height } | Select-Object -First 1
         if (-not $mode) { Write-Host "== $scale%: skipped, this runner has no display mode big enough"; continue }
         $result = Set-DisplayResolution $mode.Width $mode.Height
         if ($result -ne 0) { Write-Host "== $scale%: skipped, $($mode.Width)x$($mode.Height) refused (result $result)"; continue }
@@ -316,7 +327,7 @@ try {
     [void](Set-DisplayResolution $original.Width $original.Height)
     Start-Sleep -Seconds 2
 }
-Test-UninstallerPages
+try { Test-UninstallerPages } finally { Write-Shots }
 
 if ($script:failures.Count -gt 0) {
     Write-Host "`n$($script:failures.Count) check(s) failed:"
