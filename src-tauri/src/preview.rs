@@ -7,9 +7,12 @@
 //! the card at rectangles the core works out (`kaleo_core::preview`). The
 //! UI draws the glass, titles and buttons around them.
 //!
-//! A layout is shown in two steps so the glass and thumbnails appear
-//! together: the core sends it, the UI paints it and answers
-//! `preview_drawn`, and only then does the window show.
+//! A layout is shown in two steps so the thumbnails never appear on bare
+//! glass: the window shows (still empty, so nothing is seen), the core
+//! sends the layout, the UI paints it and answers `preview_drawn`, and only
+//! then do the thumbnails go on. A hidden web view does not paint, which is
+//! why the window shows first. If the answer never comes the thumbnails go
+//! on anyway a moment later.
 //!
 //! Everything here runs on the main thread, where the window lives.
 
@@ -35,6 +38,8 @@ const CREATE_AFTER: Duration = Duration::from_secs(1);
 /// Leaving an app closes its previews this much later, so the pointer can
 /// travel from the app to them (or to the next app) without a flicker.
 const HIDE_AFTER: Duration = Duration::from_millis(250);
+/// The longest the thumbnails wait for the UI to paint a layout.
+const DRAWN_WITHIN: Duration = Duration::from_millis(200);
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
 
@@ -48,6 +53,8 @@ struct Previews {
     /// Thumbnails by source window, and where each goes (client pixels).
     thumbs: Vec<(u64, Thumbnail, Rect, bool)>,
     visible: bool,
+    /// The layout whose thumbnails are on.
+    revealed: Option<u32>,
     hovered: bool,
     /// Bumped by everything that shows or hides, so a late "hide" from an
     /// earlier departure does nothing.
@@ -142,6 +149,7 @@ fn create(app: &AppHandle) {
                 preview: None,
                 thumbs: Vec::new(),
                 visible: false,
+                revealed: None,
                 hovered: false,
                 token: 0,
                 seq: 0,
@@ -194,17 +202,23 @@ pub fn set_hovered(on: bool) {
     }
 }
 
-/// The UI painted layout `seq`: show it.
+/// The UI painted layout `seq`: its thumbnails go on.
 pub fn drawn(seq: u32) {
-    on_main(move |previews| {
-        if previews
-            .preview
-            .as_ref()
-            .is_some_and(|preview| preview.seq == seq)
-        {
-            previews.reveal();
-        }
-    });
+    on_main(move |previews| previews.reveal(seq));
+}
+
+/// Turns the thumbnails of layout `seq` on after `DRAWN_WITHIN`, in case the
+/// UI never says it painted it.
+fn reveal_later(seq: u32) {
+    let spawned = std::thread::Builder::new()
+        .name("preview-reveal".into())
+        .spawn(move || {
+            std::thread::sleep(DRAWN_WITHIN);
+            on_main(move |previews| previews.reveal(seq));
+        });
+    if let Err(err) = spawned {
+        warn!(%err, "previews wait for the UI only");
+    }
 }
 
 /// A click on a preview: that window comes forward and the previews close.
@@ -312,6 +326,10 @@ impl Previews {
             warn!(%err, "could not place the previews");
             return;
         }
+        if !self.visible {
+            popup::show(self.hwnd);
+            self.visible = true;
+        }
 
         let px = |rect: Rect| PxRect {
             x: rect.left,
@@ -344,37 +362,47 @@ impl Previews {
                 .collect(),
         };
         self.preview = Some(preview.clone());
+        self.revealed = None;
         if let Some(app) = APP.get() {
             let _ = PreviewChanged(Some(preview)).emit_to(app, LABEL);
         }
+        reveal_later(self.seq);
     }
 
-    /// The UI has painted the layout: show the window and the thumbnails.
-    fn reveal(&mut self) {
+    /// Layout `seq` is painted (or waited long enough for): its thumbnails
+    /// go on, once.
+    fn reveal(&mut self, seq: u32) {
+        let current = self
+            .preview
+            .as_ref()
+            .is_some_and(|preview| preview.seq == seq);
+        if !current || self.revealed == Some(seq) {
+            return;
+        }
+        self.revealed = Some(seq);
         for (_, thumb, at, live) in &self.thumbs {
             if let Err(err) = thumb.show(*at, *live) {
                 warn!(%err, "a preview could not be drawn");
             }
         }
-        if !self.visible {
-            popup::show(self.hwnd);
-            self.visible = true;
-        }
     }
 
+    /// Clears the card first, while the web view can still paint, so the
+    /// next show starts from empty glass rather than the last app's card.
     fn hide(&mut self) {
         self.token += 1;
         self.shown = None;
         self.hovered = false;
         self.thumbs.clear();
-        if self.visible {
-            popup::hide(self.hwnd);
-            self.visible = false;
-        }
+        self.revealed = None;
         if self.preview.take().is_some()
             && let Some(app) = APP.get()
         {
             let _ = PreviewChanged(None).emit_to(app, LABEL);
+        }
+        if self.visible {
+            popup::hide(self.hwnd);
+            self.visible = false;
         }
     }
 }
