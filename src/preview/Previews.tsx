@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import type { CSSProperties, KeyboardEvent, WheelEvent } from "react";
+import { useEffect, useState } from "react";
+import type { CSSProperties, KeyboardEvent } from "react";
 import type {
   PreviewCore,
   PreviewTile,
@@ -46,9 +46,6 @@ function usePreview(core: PreviewCore): WindowPreview | null {
   return preview;
 }
 
-/** Wheel steps closer together than this move one tile, not several. */
-const WHEEL_STEP_MS = 120;
-
 /** Tiles run along x (a dock at the top or bottom) or along y. */
 function alongX(tiles: PreviewTile[]): boolean {
   const [first, second] = tiles;
@@ -83,8 +80,6 @@ export function Previews({ core }: PreviewsProps) {
     };
   }, [core, preview]);
 
-  const lastWheel = useRef(0);
-
   if (!preview) return null;
   const icon = icons.get(preview.key);
   const ratio = window.devicePixelRatio;
@@ -97,17 +92,6 @@ export function Previews({ core }: PreviewsProps) {
     const last = preview.tiles.length - visible;
     const to = Math.min(Math.max(next, 0), last);
     if (to !== first) void core.scrollPreview(to);
-  };
-  const onWheel = (event: WheelEvent) => {
-    if (!more.before && !more.after) return;
-    const delta =
-      Math.abs(event.deltaY) >= Math.abs(event.deltaX)
-        ? event.deltaY
-        : event.deltaX;
-    if (delta === 0 || event.timeStamp - lastWheel.current < WHEEL_STEP_MS)
-      return;
-    lastWheel.current = event.timeStamp;
-    scrollTo(first + Math.sign(delta));
   };
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key === "Escape") void core.hidePreview();
@@ -126,7 +110,6 @@ export function Previews({ core }: PreviewsProps) {
       data-solid={preview.solid || undefined}
       onPointerEnter={() => void core.setPreviewHovered(true)}
       onPointerLeave={() => void core.setPreviewHovered(false)}
-      onWheel={onWheel}
       onKeyDown={onKeyDown}
     >
       <div className="preview-strip">

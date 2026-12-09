@@ -21,10 +21,11 @@ use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 use kaleo_core::appbar::Rect;
-use kaleo_core::preview::{PreviewLayout, layout};
+use kaleo_core::preview::{PreviewLayout, layout, scrolled, wheel_tiles};
 use kaleo_core::win::apps::hwnd_of;
 use kaleo_core::win::popup;
 use kaleo_core::win::thumbnail::Thumbnail;
+use kaleo_core::win::wheel::WheelHook;
 use tauri::{AppHandle, WebviewUrl, WebviewWindowBuilder};
 use tauri_specta::Event;
 use tracing::{debug, info, warn};
@@ -60,6 +61,12 @@ struct Previews {
     /// Thumbnails by source window, and where each goes (client pixels).
     thumbs: Vec<(u64, Thumbnail, Rect, bool)>,
     visible: bool,
+    /// Where the card is on screen, while it is.
+    card: Option<Rect>,
+    /// Takes wheel turns over the card while it is on screen.
+    wheel: Option<WheelHook>,
+    /// A wheel turn short of a notch, kept for the next.
+    wheel_carry: i32,
     /// The layout whose thumbnails are on.
     revealed: Option<u32>,
     hovered: bool,
@@ -160,6 +167,9 @@ fn create(app: &AppHandle) {
                 preview: None,
                 thumbs: Vec::new(),
                 visible: false,
+                card: None,
+                wheel: None,
+                wheel_carry: 0,
                 revealed: None,
                 hovered: false,
                 token: 0,
@@ -184,6 +194,13 @@ pub fn show(key: String, anchor: PxRect) {
         previews.shown = Some((key, anchor));
         previews.lay_out();
     });
+}
+
+/// The wheel hook's callback, on the main thread.
+fn on_wheel(x: i32, y: i32, delta: i32, horizontal: bool) -> bool {
+    let mut taken = false;
+    with_previews(|previews| taken = previews.wheel(x, y, delta, horizontal));
+    taken
 }
 
 /// Scrolls the previews so tile `first` is the first in view.
@@ -366,9 +383,16 @@ impl Previews {
             card.height(),
             kaleo_core::appbar::to_px(CARD_RADIUS, dock.scale),
         );
+        self.card = Some(card);
         if !self.visible {
             popup::show(self.hwnd);
             self.visible = true;
+        }
+        if self.wheel.is_none() {
+            self.wheel = WheelHook::install(on_wheel);
+            if self.wheel.is_none() {
+                warn!("the wheel can't scroll the previews");
+            }
         }
 
         let px = |rect: Rect| PxRect {
@@ -435,11 +459,39 @@ impl Previews {
 
     /// Clears the card first, while the web view can still paint, so the
     /// next show starts from empty glass rather than the last app's card.
+    /// A wheel turn: over the card it scrolls by whole tiles and is taken,
+    /// so the window behind the card doesn't scroll too.
+    fn wheel(&mut self, x: i32, y: i32, delta: i32, horizontal: bool) -> bool {
+        let over = self.card.is_some_and(|card| {
+            x >= card.left && x < card.right && y >= card.top && y < card.bottom
+        });
+        if !over {
+            return false;
+        }
+        let (by, carry) = wheel_tiles(self.wheel_carry, delta, horizontal);
+        self.wheel_carry = carry;
+        let Some(preview) = &self.preview else {
+            return true;
+        };
+        let count = preview.tiles.len();
+        let visible = usize::try_from(preview.visible).unwrap_or(count);
+        let to = scrolled(self.first, by, count, visible);
+        if to != self.first {
+            debug!(first = to, "previews: scroll");
+            self.first = to;
+            self.lay_out();
+        }
+        true
+    }
+
     fn hide(&mut self) {
         self.token += 1;
         self.shown = None;
         self.first = 0;
         self.hovered = false;
+        self.card = None;
+        self.wheel = None;
+        self.wheel_carry = 0;
         self.thumbs.clear();
         self.revealed = None;
         set_shown(None);

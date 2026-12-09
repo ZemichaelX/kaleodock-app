@@ -231,6 +231,33 @@ fn fit((width, height): (i32, i32), space: Rect) -> Rect {
     }
 }
 
+/// One notch of a mouse wheel, in Windows' units (`WHEEL_DELTA`).
+pub const NOTCH: i32 = 120;
+
+/// A wheel turn to whole tiles: down or right moves on, up or left moves
+/// back. A touchpad sends a notch in small parts, so what is short of a
+/// notch carries over to the next turn. Returns the tiles to move and the
+/// carry.
+pub fn wheel_tiles(carry: i32, delta: i32, horizontal: bool) -> (i32, i32) {
+    // Positive deltas turn away from the user (back) or to the right (on).
+    let turn = carry.saturating_add(if horizontal { delta } else { -delta });
+    let tiles = turn / NOTCH;
+    (tiles, turn - tiles * NOTCH)
+}
+
+/// The first tile in view after moving `by` tiles, with `visible` of
+/// `count` in view at once.
+pub fn scrolled(first: usize, by: i32, count: usize, visible: usize) -> usize {
+    let last = count.saturating_sub(visible);
+    let by_abs = usize::try_from(by.unsigned_abs()).unwrap_or(usize::MAX);
+    let to = if by < 0 {
+        first.saturating_sub(by_abs)
+    } else {
+        first.saturating_add(by_abs)
+    };
+    to.min(last)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -463,5 +490,35 @@ mod tests {
     #[test]
     fn nothing_to_preview_without_windows() {
         assert!(layout(&[], slot(938), DOCK, MONITOR, Edge::Bottom, 1.0, 0).is_none());
+    }
+
+    #[test]
+    fn a_wheel_notch_moves_one_whole_tile() {
+        // A notch down (toward the user) or to the right moves on.
+        assert_eq!(wheel_tiles(0, -NOTCH, false), (1, 0));
+        assert_eq!(wheel_tiles(0, NOTCH, true), (1, 0));
+        // Up or to the left moves back.
+        assert_eq!(wheel_tiles(0, NOTCH, false), (-1, 0));
+        assert_eq!(wheel_tiles(0, -NOTCH, true), (-1, 0));
+        // A touchpad's small parts add up to a notch.
+        let (tiles, carry) = wheel_tiles(0, -40, false);
+        assert_eq!((tiles, carry), (0, 40));
+        let (tiles, carry) = wheel_tiles(carry, -40, false);
+        assert_eq!((tiles, carry), (0, 80));
+        assert_eq!(wheel_tiles(carry, -40, false), (1, 0));
+        // A fast spin moves several.
+        assert_eq!(wheel_tiles(0, -3 * NOTCH, false), (3, 0));
+    }
+
+    #[test]
+    fn scrolling_stops_at_either_end() {
+        // Eight windows, six in view: the first can be 0 to 2.
+        assert_eq!(scrolled(0, 1, 8, 6), 1);
+        assert_eq!(scrolled(2, 1, 8, 6), 2);
+        assert_eq!(scrolled(0, -1, 8, 6), 0);
+        assert_eq!(scrolled(1, -5, 8, 6), 0);
+        assert_eq!(scrolled(0, 9, 8, 6), 2);
+        // All in view: nowhere to go.
+        assert_eq!(scrolled(0, 1, 3, 3), 0);
     }
 }

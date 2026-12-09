@@ -17,3 +17,4 @@ pub mod theme;
 pub mod thumbnail;
 pub mod watch;
 pub mod watchdog;
+pub mod wheel;

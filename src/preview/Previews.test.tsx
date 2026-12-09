@@ -226,7 +226,7 @@ describe("Previews", () => {
     });
   });
 
-  it("scrolls by whole tiles: wheel, arrow keys, and a click on a sliver", async () => {
+  it("scrolls by whole tiles: arrow keys and a click on a sliver", async () => {
     const { core, container } = await mounted(many);
     const card = screen.getByRole("region", { name: "Notepad windows" });
     expect(card.dataset.moreBefore).toBe("true");
@@ -234,9 +234,8 @@ describe("Previews", () => {
     // Only the tiles in view are buttons for the window.
     expect(screen.getAllByRole("button", { name: /^Show / })).toHaveLength(3);
     expect(container.querySelectorAll(".preview[data-off]")).toHaveLength(6);
-    fireEvent.wheel(card, { deltaY: 100, timeStamp: 1000 });
-    // A second notch at once is the same step.
-    fireEvent.wheel(card, { deltaY: 100, timeStamp: 1010 });
+    // The wheel is the core's (a hook sees it before the inactive window).
+    fireEvent.keyDown(card, { key: "ArrowRight" });
     fireEvent.keyDown(card, { key: "ArrowLeft" });
     expect(core.scrollPreview.mock.calls).toEqual([[2], [0]]);
     // The sliver after the last tile in view brings that tile in.
@@ -252,7 +251,7 @@ describe("Previews", () => {
     const { core } = await mounted();
     const card = screen.getByRole("region", { name: "Notepad windows" });
     expect(card.dataset.moreBefore).toBeUndefined();
-    fireEvent.wheel(card, { deltaY: 100 });
+    fireEvent.keyDown(card, { key: "ArrowRight" });
     expect(core.scrollPreview).not.toHaveBeenCalled();
   });
 

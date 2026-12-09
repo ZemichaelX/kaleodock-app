@@ -79,9 +79,14 @@ WebView2 profile; heavy surfaces stay native.** See "Measurements" for why.
   inactive; Windows 11's system backdrops switch off then, and this window
   is never active), and it is clipped to the card's rounded corners with a
   window region. The card's tint alone keeps titles at 4.5:1 over any
-  window behind it. With more windows than fit in the work area, tiles
+  window behind it, and with Windows' transparency effects off the same
+  tint is drawn solid. With more windows than fit in the work area, tiles
   shrink to 120 DIP thumbnails and then the card scrolls by whole tiles;
-  only tiles wholly in view get a thumbnail.
+  only tiles wholly in view get a thumbnail. The wheel scrolls it through a
+  low-level mouse hook that exists only while the card is on screen: an
+  inactive web view does not reliably get wheel turns, and the hook takes
+  the turns over the card so the window behind doesn't scroll too. Every
+  other mouse event passes straight on.
 - **Island, toast** (steps 5): decided from the numbers below. Every web view
   in the same profile shares one browser and one GPU process; what each extra
   surface costs is a renderer process, unless renderers are shared.
