@@ -72,7 +72,7 @@ function Measure-Run([string]$Label, [string]$Exe, [string]$Bench = '', [int]$Op
     $dwmMB = if ($dwm) { [math]::Round(($perf[[int]$dwm.Id].WorkingSetPrivate ?? 0) / 1MB, 1) } else { $null }
     $log = Read-LogSince $logStart
     # Where the start-up time went (UI painted, watchdog up, window shown).
-    $log -split "`n" | Where-Object { $_ -match 'starting version|dock window created|startup step|watchdog running|watchdog ready|waited for the previous|dock_visible_ms|apps: ready|window previews ready' } |
+    $log -split "`n" | Where-Object { $_ -match 'starting version|dock window created|startup step|watchdog running|watchdog launched|watchdog ready|waited for the previous|dock_visible_ms|apps: ready|window previews ready' } |
         ForEach-Object { Write-Host "  $Label | $($_.Trim())" }
     $shadowUs = if ($log -match 'shadow_render_us=(\d+) shadow_bytes=(\d+)') { [int]$Matches[1] } else { $null }
     $shadowKB = if ($shadowUs) { [math]::Round([int]$Matches[2] / 1KB) } else { $null }
@@ -123,6 +123,8 @@ $all = @(
     Measure-Run 'Bench: dock, shipped settings' $bench 'renderer-limit'
     Measure-Run 'Bench: dock without the shadow window' $bench 'renderer-limit,no-shadow'
     Measure-Run 'Bench: dock without the apps service' $bench 'renderer-limit,no-apps'
+    Measure-Run 'Bench: watchdog launched 300 ms later' $bench 'renderer-limit,watchdog-delay=300'
+    Measure-Run 'Bench: watchdog launched 500 ms later' $bench 'renderer-limit,watchdog-delay=500'
     Measure-Run 'Bench: dock, memory kept Normal (no idle trim)' $bench 'memory-normal,renderer-limit'
     Measure-Run 'Bench: dock + 1 web view, own renderers, Normal' $bench 'webviews=1,memory-normal'
     Measure-Run 'Bench: dock + 3 web views, own renderers, Normal' $bench 'webviews=3,memory-normal'

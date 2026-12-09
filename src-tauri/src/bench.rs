@@ -52,6 +52,9 @@ pub struct Scenario {
     pub no_shadow: bool,
     /// No apps service, so CI can measure what finding apps costs start-up.
     pub no_apps: bool,
+    /// Hold the watchdog launch back this many milliseconds, to measure
+    /// where in start-up it costs least.
+    pub watchdog_delay_ms: u64,
 }
 
 pub fn parse(spec: &str) -> Scenario {
@@ -59,6 +62,7 @@ pub fn parse(spec: &str) -> Scenario {
     for part in spec.split(',').map(str::trim) {
         match part.split_once('=') {
             Some(("webviews", n)) => scenario.extra_webviews = n.parse().unwrap_or(0),
+            Some(("watchdog-delay", ms)) => scenario.watchdog_delay_ms = ms.parse().unwrap_or(0),
             None if part == "memory-normal" => scenario.memory_normal = true,
             None if part == "renderer-limit" => scenario.renderer_limit = true,
             None if part == "native" => scenario.native_window = true,
@@ -94,6 +98,10 @@ pub fn no_shadow() -> bool {
 
 pub fn no_apps() -> bool {
     scenario().no_apps
+}
+
+pub fn watchdog_delay() -> std::time::Duration {
+    std::time::Duration::from_millis(scenario().watchdog_delay_ms)
 }
 
 /// The dock page, with the hover probe when asked.
@@ -280,7 +288,9 @@ mod tests {
     fn parses_scenarios() {
         assert_eq!(parse(""), Scenario::default());
         assert_eq!(
-            parse("webviews=3, memory-normal,renderer-limit,native,hover-probe,no-shadow,no-apps"),
+            parse(
+                "webviews=3, memory-normal,renderer-limit,native,hover-probe,no-shadow,no-apps,watchdog-delay=400"
+            ),
             Scenario {
                 extra_webviews: 3,
                 memory_normal: true,
@@ -290,6 +300,7 @@ mod tests {
                 hover_probe: true,
                 no_shadow: true,
                 no_apps: true,
+                watchdog_delay_ms: 400,
             }
         );
         assert_eq!(parse("webviews=x").extra_webviews, 0);
