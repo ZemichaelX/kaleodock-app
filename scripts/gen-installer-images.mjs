@@ -7,8 +7,9 @@
 //
 // Sources: the Fan mark is the scene fan from design/brand/kaleo-app-icon.svg
 // without its dark tile; the backdrop is the "Four petals" desktop wallpaper
-// (Figma, Wallpapers page, "Desktop - 01 - Four petals"), saved as
-// design/brand/four-petals-480x300.png.
+// (Figma, Wallpapers page, "Desktop - 01 - Four petals"): its full-size image
+// fill, design/brand/four-petals-1920x1080.png, so even the 300% images take
+// the petals at about their own size.
 //
 // Run: node scripts/gen-installer-images.mjs   (needs playwright and Chromium)
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
@@ -31,20 +32,25 @@ const fan = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="9 2 82 89"><defs>$
   'mix-blend-mode:normal',
 )}<circle cx="22.5" cy="77.5" r="3.4" fill="${ink}"/></svg>`;
 const fanUri = `data:image/svg+xml;base64,${Buffer.from(fan).toString('base64')}`;
-const petals = await readFile(join(root, 'design/brand/four-petals-480x300.png'));
+const petals = await readFile(join(root, 'design/brand/four-petals-1920x1080.png'));
 const petalsUri = `data:image/png;base64,${petals.toString('base64')}`;
-// Where the petals sit in the 480 x 300 wallpaper.
-const PETALS = { x: 305, y: 214 };
+// The designs below were drawn on the 480 x 300 wallpaper frame, which shows
+// the 1920 x 1080 image scaled to cover it (by 300 / 1080) and cropped at the
+// sides. FRAME converts frame sizes to image sizes; PETALS is where the petals
+// sit in the image.
+const FRAME = 300 / 1080;
+const PETALS = { x: (305 + (1920 * FRAME - 480) / 2) / FRAME, y: 214 / FRAME };
 
 /**
  * One image: the petals scaled and softened, washed toward the paper colour
  * where the mark sits, and the mark on top. Positions in image pixels.
  */
 function page({ width, height, petalsScale, petalsAt, petalsOpacity, blur, wash, mark }) {
-  const bgW = 480 * petalsScale;
-  const bgH = 300 * petalsScale;
-  const bgX = petalsAt.x - PETALS.x * petalsScale;
-  const bgY = petalsAt.y - PETALS.y * petalsScale;
+  const fit = petalsScale * FRAME;
+  const bgW = 1920 * fit;
+  const bgH = 1080 * fit;
+  const bgX = petalsAt.x - PETALS.x * fit;
+  const bgY = petalsAt.y - PETALS.y * fit;
   return `<!doctype html><html><head><style>
     html, body { margin: 0; width: ${width}px; height: ${height}px; overflow: hidden; background: ${paper}; }
     .petals { position: absolute; inset: 0; background: url(${petalsUri}) no-repeat;
