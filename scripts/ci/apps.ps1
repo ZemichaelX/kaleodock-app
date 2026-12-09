@@ -129,10 +129,16 @@ function Start-Backdrop([string]$Color) {
 }
 
 # Opens Notepad windows until there are $Count.
+# Each window opens its own file, so each tile has its own title and a
+# scroll shows as a different set of titles in view.
+$notes = Join-Path ([IO.Path]::GetTempPath()) 'kaleo-notes'
+New-Item -ItemType Directory -Force -Path $notes | Out-Null
 function Set-NotepadWindows([int]$Count) {
     while ((Get-NotepadWindows).Count -lt $Count) {
         $before = (Get-NotepadWindows).Count
-        Start-Process notepad | Out-Null
+        $file = Join-Path $notes "Window $($before + 1).txt"
+        Set-Content -Path $file -Value '' -NoNewline
+        Start-Process notepad -ArgumentList "`"$file`"" | Out-Null
         Wait-Until -TimeoutMs 10000 -What "Notepad window $($before + 1)" -Condition { (Get-NotepadWindows).Count -gt $before } | Out-Null
     }
 }
@@ -172,6 +178,12 @@ Remove-Item Env:\KALEO_LOG -ErrorAction SilentlyContinue
 Start-Sleep -Seconds 2
 $log = Read-LogSince $logStart
 $log -split "`n" | Where-Object { $_ -match 'apps: ready|pins imported|pinned apps|window previews ready' } | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+# Two Windows settings the previews depend on: the wheel goes to the window
+# under the pointer (MouseWheelRouting 2) and the blur behind the card
+# (EnableTransparency 1).
+$routing = (Get-ItemProperty 'HKCU:\Control Panel\Desktop' -Name MouseWheelRouting -ErrorAction SilentlyContinue).MouseWheelRouting
+$transparency = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' -Name EnableTransparency -ErrorAction SilentlyContinue).EnableTransparency
+Write-Host "  windows: MouseWheelRouting=$routing EnableTransparency=$transparency"
 Write-Host "  dock at start: $((Get-AppButtons | ForEach-Object { $_.Current.Name }) -join ' | ')"
 # The glass's top: the dock window's top while the pointer is away from it
 # (on the dock, the window grows by room for magnified icons).
@@ -354,8 +366,10 @@ try {
                     # Onto the card, then one notch of the wheel: one tile on.
                     Move-Pointer ([int](($card.Left + $card.Right) / 2)) ([int](($card.Top + $card.Bottom) / 2))
                     Start-Sleep -Milliseconds 200
+                    $wheelLog = Get-LogLength
                     [KaleoCi.Native]::mouse_event(0x0800, 0, 0, [uint32]::MaxValue - 119, [UIntPtr]::Zero) # MOUSEEVENTF_WHEEL, -120
                     Start-Sleep -Milliseconds 700
+                    (Read-LogSince $wheelLog) -split "`n" | Where-Object { $_ -match 'previews: scroll' } | ForEach-Object { Write-Host "  log | $($_.Trim())" }
                     $after = @($Uia::FromHandle((Get-PreviewHwnd)).FindAll($Tree::Descendants, $tile) | ForEach-Object { $_.Current.Name } | Where-Object { $_ -match '^Show ' })
                     Write-Host "  in view after a wheel notch: $($after -join ' | ')"
                     if ($before.Count -lt 8) {

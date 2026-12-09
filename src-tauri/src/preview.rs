@@ -27,7 +27,7 @@ use kaleo_core::win::popup;
 use kaleo_core::win::thumbnail::Thumbnail;
 use tauri::{AppHandle, WebviewUrl, WebviewWindowBuilder};
 use tauri_specta::Event;
-use tracing::{info, warn};
+use tracing::{debug, info, warn};
 use windows::Win32::Foundation::HWND;
 
 use crate::ipc::{APPS, DockWindowInfo, PreviewChanged, PreviewTile, PxRect, WindowPreview};
@@ -188,6 +188,7 @@ pub fn show(key: String, anchor: PxRect) {
 
 /// Scrolls the previews so tile `first` is the first in view.
 pub fn scroll(first: u32) {
+    debug!(first, "previews: scroll");
     on_main(move |previews| {
         previews.first = usize::try_from(first).unwrap_or(0);
         previews.lay_out();
@@ -403,6 +404,7 @@ impl Previews {
                 .collect(),
             first: u32::try_from(first).unwrap_or(0),
             visible: u32::try_from(visible).unwrap_or(0),
+            solid: !kaleo_core::win::theme::transparency_on(),
         };
         set_shown(Some(&preview));
         self.preview = Some(preview.clone());

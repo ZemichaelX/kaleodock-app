@@ -28,6 +28,7 @@ const preview: WindowPreview = {
   ],
   first: 0,
   visible: 2,
+  solid: false,
 };
 
 /** Nine windows, three in view from the second: a sliver of the first and fifth. */
@@ -48,6 +49,7 @@ const many: WindowPreview = {
   }),
   first: 1,
   visible: 3,
+  solid: false,
 };
 
 function fakeCore() {
@@ -207,11 +209,12 @@ describe("Previews", () => {
   it("keeps titles at 4.5:1 or better over the brightest and the darkest window, light and dark", () => {
     const fills = values(stylesheet("./Previews.css"), "--preview-fill");
     const inks = values(stylesheet("../styles/tokens.css"), "--kd-ink-primary");
-    expect(fills).toHaveLength(2);
+    // Light and dark glass, then light and dark solid (transparency off).
+    expect(fills).toHaveLength(4);
     expect(inks).toHaveLength(2);
-    // Light, then dark: the worst case is the window behind at either extreme.
+    // The worst case is the window behind at either extreme.
     fills.forEach((fill, at) => {
-      const ink = hex(inks[at] ?? "");
+      const ink = hex(inks[at % 2] ?? "");
       for (const behind of [
         [251, 250, 247],
         [255, 255, 255],
@@ -251,6 +254,18 @@ describe("Previews", () => {
     expect(card.dataset.moreBefore).toBeUndefined();
     fireEvent.wheel(card, { deltaY: 100 });
     expect(core.scrollPreview).not.toHaveBeenCalled();
+  });
+
+  it("draws the card solid when Windows' transparency effects are off", async () => {
+    const { emit } = await mounted();
+    const card = screen.getByRole("region", { name: "Notepad windows" });
+    expect(card.dataset.solid).toBeUndefined();
+    act(() => {
+      emit({ ...preview, seq: 5, solid: true });
+    });
+    expect(
+      screen.getByRole("region", { name: "Notepad windows" }).dataset.solid,
+    ).toBe("true");
   });
 
   it("empties when the core closes it", async () => {

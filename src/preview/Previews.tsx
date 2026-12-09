@@ -123,6 +123,7 @@ export function Previews({ core }: PreviewsProps) {
       data-axis={alongX(preview.tiles) ? "x" : "y"}
       data-more-before={more.before || undefined}
       data-more-after={more.after || undefined}
+      data-solid={preview.solid || undefined}
       onPointerEnter={() => void core.setPreviewHovered(true)}
       onPointerLeave={() => void core.setPreviewHovered(false)}
       onWheel={onWheel}

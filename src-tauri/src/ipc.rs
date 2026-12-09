@@ -252,6 +252,9 @@ pub struct WindowPreview {
     /// are. The card scrolls by whole tiles.
     pub first: u32,
     pub visible: u32,
+    /// Windows' transparency effects are off: the card is drawn solid, as
+    /// Windows draws its own surfaces then.
+    pub solid: bool,
 }
 
 /// The previews changed, or closed (`None`).

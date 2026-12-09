@@ -36,6 +36,17 @@
   }
 }
 
+/* Transparency effects off in Windows: the same tint, solid. */
+.previews[data-solid] {
+  --preview-fill: #fbfaf7;
+}
+
+@media (prefers-color-scheme: dark) {
+  .previews[data-solid] {
+    --preview-fill: #0e1014;
+  }
+}
+
 /* The tiles. With more than fit, the card scrolls by whole tiles and a
    side with more shows a sliver of the next tile, fading out toward the
    card's edge. The fade spans the card's padding and the sliver (16 + 24

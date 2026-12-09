@@ -223,6 +223,11 @@ export type WindowPreview = {
 	 */
 	first: number,
 	visible: number,
+	/**
+	 *  Windows' transparency effects are off: the card is drawn solid, as
+	 *  Windows draws its own surfaces then.
+	 */
+	solid: boolean,
 };
 
 /* Tauri Specta runtime */
