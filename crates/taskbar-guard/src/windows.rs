@@ -8,8 +8,9 @@ use std::path::Path;
 
 use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, HWND, LPARAM};
 use windows::Win32::System::Registry::{
-    HKEY, HKEY_CURRENT_USER, KEY_SET_VALUE, REG_OPTION_NON_VOLATILE, REG_SZ, RegCloseKey,
-    RegCreateKeyExW, RegDeleteKeyValueW, RegSetValueExW,
+    HKEY, HKEY_CURRENT_USER, KEY_SET_VALUE, REG_BINARY, REG_OPTION_NON_VOLATILE, REG_SZ,
+    RRF_RT_REG_BINARY, RegCloseKey, RegCreateKeyExW, RegDeleteKeyValueW, RegGetValueW,
+    RegSetKeyValueW, RegSetValueExW,
 };
 use windows::Win32::UI::Shell::{
     ABM_GETSTATE, ABM_SETSTATE, ABS_ALWAYSONTOP, ABS_AUTOHIDE, APPBARDATA, SHAppBarMessage,
@@ -96,14 +97,52 @@ impl TaskbarShell for WindowsShell {
         };
         // SAFETY: `data` is a valid, initialised APPBARDATA that outlives the call.
         unsafe { SHAppBarMessage(ABM_SETSTATE, &raw mut data) };
-        // ABM_SETSTATE has no useful return value: read the state back.
-        if self.is_autohide()? == on {
-            Ok(())
-        } else {
-            Err(GuardError::ShellCall {
-                call: "ABM_SETSTATE",
-            })
+        // ABM_SETSTATE has no useful return value, and the Windows 11
+        // taskbar may apply it a moment later: read the state back.
+        for _ in 0..SETSTATE_CHECKS {
+            if self.is_autohide()? == on {
+                return Ok(());
+            }
+            std::thread::sleep(SETSTATE_CHECK_INTERVAL);
         }
+        Err(GuardError::ShellCall {
+            call: "ABM_SETSTATE",
+        })
+    }
+
+    fn saved_autohide(&self) -> Option<bool> {
+        let bytes = read_stuck_rects()?;
+        bytes
+            .get(STUCK_RECTS_STATE_BYTE)
+            .map(|state| u32::from(*state) & ABS_AUTOHIDE != 0)
+    }
+
+    fn save_autohide(&self, on: bool) -> Result<(), GuardError> {
+        let failed = || GuardError::ShellCall {
+            call: "save StuckRects3",
+        };
+        let mut bytes = read_stuck_rects().ok_or_else(failed)?;
+        let flag = u8::try_from(ABS_AUTOHIDE).unwrap_or(1);
+        let state = bytes.get_mut(STUCK_RECTS_STATE_BYTE).ok_or_else(failed)?;
+        if on {
+            *state |= flag;
+        } else {
+            *state &= !flag;
+        }
+        let len = u32::try_from(bytes.len()).unwrap_or(0);
+        // SAFETY: both strings are static literals and `bytes` outlives the call.
+        unsafe {
+            RegSetKeyValueW(
+                HKEY_CURRENT_USER,
+                STUCK_RECTS_KEY,
+                STUCK_RECTS_VALUE,
+                REG_BINARY.0,
+                Some(bytes.as_ptr().cast()),
+                len,
+            )
+        }
+        .ok()
+        .map_err(|_| failed())
     }
 
     fn hide_primary(&self) -> Result<(), GuardError> {
@@ -122,6 +161,53 @@ impl TaskbarShell for WindowsShell {
         }
         Ok(())
     }
+}
+
+/// How long `set_autohide` gives the taskbar to apply the change.
+const SETSTATE_CHECKS: u32 = 20;
+const SETSTATE_CHECK_INTERVAL: std::time::Duration = std::time::Duration::from_millis(50);
+
+/// Where Explorer saves the taskbar's settings for the user, and reads them
+/// back at sign-in or when it reloads them. Byte 8 of `Settings` holds the
+/// same `ABS_*` flags as `ABM_GETSTATE`.
+const STUCK_RECTS_KEY: PCWSTR =
+    w!("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StuckRects3");
+const STUCK_RECTS_VALUE: PCWSTR = w!("Settings");
+const STUCK_RECTS_STATE_BYTE: usize = 8;
+
+fn read_stuck_rects() -> Option<Vec<u8>> {
+    let mut size = 0u32;
+    // SAFETY: both strings are static literals; this call only asks the size.
+    unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            STUCK_RECTS_KEY,
+            STUCK_RECTS_VALUE,
+            RRF_RT_REG_BINARY,
+            None,
+            None,
+            Some(&raw mut size),
+        )
+    }
+    .ok()
+    .ok()?;
+    let mut bytes = vec![0u8; usize::try_from(size).ok()?];
+    // SAFETY: `bytes` holds `size` bytes and outlives the call.
+    unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            STUCK_RECTS_KEY,
+            STUCK_RECTS_VALUE,
+            RRF_RT_REG_BINARY,
+            None,
+            Some(bytes.as_mut_ptr().cast()),
+            Some(&raw mut size),
+        )
+    }
+    .ok()
+    .ok()?;
+    bytes.truncate(usize::try_from(size).ok()?);
+    (bytes.len() > STUCK_RECTS_STATE_BYTE).then_some(bytes)
 }
 
 /// Whether the primary taskbar window is visible right now.

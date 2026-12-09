@@ -9,12 +9,14 @@ use serde::Serialize;
 use taskbar_guard::logfile::RotatingFile;
 use taskbar_guard::windows::process::WatchedProcess;
 use taskbar_guard::windows::{RunOnceRecovery, WindowsShell, app_is_running, instance};
-use taskbar_guard::{GuardError, JournalRead, JournalStore, TaskbarGuard, TaskbarShell, paths};
+use taskbar_guard::{
+    GuardError, JournalRead, JournalStore, TaskbarGuard, TaskbarShell, Verify, paths,
+};
 use windows::Win32::System::Threading::{
     CREATE_BREAKAWAY_FROM_JOB, CREATE_NEW_PROCESS_GROUP, DETACHED_PROCESS,
 };
 
-use crate::{Command, RESTORE_ATTEMPTS, RESTORE_RETRY_DELAY_MS};
+use crate::{Command, RESTORE_ATTEMPTS, RESTORE_RETRY_DELAY_MS, Settle, SettleStep};
 
 /// Watchdog log: small, it only records restores.
 const LOG_MAX_BYTES: u64 = 128 * 1024;
@@ -112,7 +114,10 @@ fn restore_unless_running(reason: &str) -> ExitCode {
         match result {
             Ok(report) => {
                 log(&format!("{reason}; restored ({report:?})"));
-                return ExitCode::SUCCESS;
+                if report.autohide_restored_to.is_none() {
+                    return ExitCode::SUCCESS;
+                }
+                return verify_restore();
             }
             Err(GuardError::ShellUnavailable) if attempt < RESTORE_ATTEMPTS => {
                 std::thread::sleep(Duration::from_millis(RESTORE_RETRY_DELAY_MS));
@@ -125,6 +130,67 @@ fn restore_unless_running(reason: &str) -> ExitCode {
         }
     }
     ExitCode::FAILURE
+}
+
+/// Watches the restored auto-hide setting for a few seconds and sets it
+/// again if Windows changes it back. Removes the journal only once it held.
+/// Each check holds the instance lock: a dock that starts meanwhile waits a
+/// moment, then takes over the journal (and with it the user's setting).
+fn verify_restore() -> ExitCode {
+    let mut settle = Settle::default();
+    let mut delay = settle.delay();
+    loop {
+        std::thread::sleep(delay);
+        let held_lock = match instance::try_claim() {
+            Ok(Some(lock)) => Some(lock),
+            Ok(None) => {
+                log("a dock started before the restore was verified; it keeps the journal");
+                return ExitCode::SUCCESS;
+            }
+            Err(_) => None,
+        };
+        let guard = guard();
+        let held = match guard.verify() {
+            Ok(Verify::Held { .. }) => true,
+            Ok(Verify::Reapplied { want, live, saved }) => {
+                log(&format!(
+                    "WARNING: auto-hide did not hold: the user's setting is {want}, \
+                     Explorer had {live}, saved {saved:?}; set it again"
+                ));
+                false
+            }
+            // Already verified, or a dock hid the taskbar again.
+            Ok(Verify::Clean | Verify::Hidden) => return ExitCode::SUCCESS,
+            Err(err) => {
+                log(&format!("WARNING: could not check auto-hide: {err}"));
+                false
+            }
+        };
+        match settle.record(held) {
+            SettleStep::Wait(next) => delay = next,
+            SettleStep::Verified => {
+                let finished = guard.finish();
+                drop(held_lock);
+                return match finished {
+                    Ok(()) => {
+                        log("auto-hide held; restore verified");
+                        ExitCode::SUCCESS
+                    }
+                    Err(err) => {
+                        log(&format!("ERROR: could not remove the journal: {err}"));
+                        ExitCode::FAILURE
+                    }
+                };
+            }
+            SettleStep::GiveUp => {
+                log(
+                    "ERROR: Windows kept changing auto-hide back; the journal stays so the \
+                     next start and the sign-in safety net put the user's setting back again",
+                );
+                return ExitCode::FAILURE;
+            }
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -140,6 +206,7 @@ struct Status {
 fn print_status() -> ExitCode {
     let journal = match JournalStore::in_dir(&paths::data_dir()).read() {
         JournalRead::Missing => "missing",
+        JournalRead::Valid(journal) if journal.restored => "restored",
         JournalRead::Valid(_) => "present",
         JournalRead::Corrupt => "corrupt",
     };

@@ -21,6 +21,7 @@ pub mod windows;
 
 pub use guard::{
     GuardError, HideMode, HideReport, LogonRecovery, RestoreReport, TaskbarGuard, TaskbarShell,
+    Verify,
 };
 pub use journal::{Journal, JournalRead, JournalStore};
 

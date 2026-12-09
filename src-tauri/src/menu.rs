@@ -33,7 +33,10 @@ pub fn popup<R: Runtime>(window: &WebviewWindow<R>) {
 pub fn on_event<R: Runtime>(app: &AppHandle<R>, event: &MenuEvent) {
     match event.id().as_ref() {
         COPY_DIAGNOSTICS => crate::diagnostics::copy_to_clipboard(app),
-        QUIT => crate::quit(app),
+        QUIT => {
+            tracing::info!("quit from the menu");
+            crate::quit(app);
+        }
         _ => {}
     }
 }

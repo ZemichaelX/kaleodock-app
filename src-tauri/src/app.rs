@@ -122,6 +122,10 @@ pub fn run() -> ExitCode {
     let (settings, outcome) = SettingsStore::in_dir(&paths::data_dir()).load();
     match &outcome {
         LoadOutcome::Loaded => {}
+        // First run, or an older file brought up to date: nothing is wrong.
+        LoadOutcome::CreatedDefaults | LoadOutcome::Migrated { .. } => {
+            info!(?outcome, "settings");
+        }
         other => warn!(outcome = ?other, "settings"),
     }
     let taskbar: SharedTaskbar = Arc::new(Mutex::new(TaskbarService::new(

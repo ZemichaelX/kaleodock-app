@@ -17,6 +17,7 @@ public struct APPBARDATA {
 [DllImport("user32.dll")] public static extern bool GetWindowRect(System.IntPtr hwnd, out RECT rect);
 [DllImport("user32.dll")] public static extern uint GetDpiForSystem();
 [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+[DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint dx, uint dy, uint data, System.UIntPtr extra);
 [DllImport("user32.dll")] public static extern uint GetDpiForWindow(System.IntPtr hwnd);
 [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(System.IntPtr value);
 [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW")] public static extern bool SpiInt(uint action, int param, ref int value, uint flags);
@@ -63,6 +64,30 @@ function Set-TaskbarAutoHide([bool]$On) {
     $data = New-AppBarData
     $data.lParam = [System.IntPtr]::new($(if ($On) { 1 } else { 2 }))
     [void][KaleoCi.Native]::SHAppBarMessage(10, [ref]$data) # ABM_SETSTATE
+}
+
+# What the Settings app does: change it in Explorer and save it where
+# Windows keeps it (StuckRects3, byte 8, bit 0).
+function Set-UserAutoHide([bool]$On) {
+    Set-TaskbarAutoHide $On
+    Set-SavedAutoHide $On
+}
+
+$script:StuckRects = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StuckRects3'
+
+# Auto-hide as Windows saved it, or $null if the value isn't there.
+function Get-SavedAutoHide {
+    $value = Get-ItemProperty -Path $script:StuckRects -Name Settings -ErrorAction SilentlyContinue
+    if ($null -eq $value -or $value.Settings.Length -le 8) { return $null }
+    return ($value.Settings[8] -band 1) -eq 1
+}
+
+function Set-SavedAutoHide([bool]$On) {
+    $value = Get-ItemProperty -Path $script:StuckRects -Name Settings -ErrorAction SilentlyContinue
+    if ($null -eq $value -or $value.Settings.Length -le 8) { return }
+    $bytes = [byte[]]$value.Settings
+    if ($On) { $bytes[8] = $bytes[8] -bor 1 } else { $bytes[8] = $bytes[8] -band 0xFE }
+    Set-ItemProperty -Path $script:StuckRects -Name Settings -Value $bytes -Type Binary
 }
 
 function Get-TaskbarAutoHide {
@@ -160,4 +185,28 @@ function Test-RunOnceArmed {
     $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce'
     $value = Get-ItemProperty -Path $key -Name 'KaleoDockTaskbarRestore' -ErrorAction SilentlyContinue
     return $null -ne $value
+}
+
+function Send-Click([int]$X, [int]$Y, [bool]$Right = $false) {
+    [void][KaleoCi.Native]::SetCursorPos($X, $Y)
+    Start-Sleep -Milliseconds 150
+    $down, $up = if ($Right) { 0x0008, 0x0010 } else { 0x0002, 0x0004 }
+    [KaleoCi.Native]::mouse_event($down, 0, 0, 0, [UIntPtr]::Zero)
+    [KaleoCi.Native]::mouse_event($up, 0, 0, 0, [UIntPtr]::Zero)
+}
+
+# Quits the dock the way a user does: right-click it, click "Quit Kaleo
+# Dock", the last item of its menu.
+function Invoke-DockMenuQuit {
+    $dockRect = Get-DockWindowRect
+    if ($null -eq $dockRect) { throw 'no dock window to right-click' }
+    Send-Click ([int](($dockRect.Left + $dockRect.Right) / 2)) ([int](($dockRect.Top + $dockRect.Bottom) / 2)) $true
+    Wait-Until -TimeoutMs 5000 -What 'the dock menu' -Condition {
+        $script:MenuWindow = [KaleoCi.Native]::FindWindowW('#32768', [NullString]::Value)
+        $script:MenuWindow -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($script:MenuWindow)
+    } | Out-Null
+    Start-Sleep -Milliseconds 300
+    $menu = Get-WindowRect $script:MenuWindow
+    $scale = Get-DisplayScale
+    Send-Click ([int](($menu.Left + $menu.Right) / 2)) ($menu.Bottom - [int](14 * $scale))
 }

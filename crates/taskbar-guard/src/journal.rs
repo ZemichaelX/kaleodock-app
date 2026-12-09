@@ -17,14 +17,30 @@ pub struct Journal {
     pub version: u32,
     /// Whether the user had taskbar auto-hide on before Kaleo Dock started.
     pub original_autohide: bool,
+    /// The taskbar was given back, but Windows hasn't yet been seen to keep
+    /// the auto-hide setting. The journal stays until it has, so the next
+    /// start still knows the user's real setting.
+    #[serde(default)]
+    pub restored: bool,
 }
 
 impl Journal {
+    /// The journal for a hide.
     #[must_use]
     pub fn new(original_autohide: bool) -> Self {
         Self {
             version: JOURNAL_VERSION,
             original_autohide,
+            restored: false,
+        }
+    }
+
+    /// The same original, marked as given back and waiting to be verified.
+    #[must_use]
+    pub fn restored(original_autohide: bool) -> Self {
+        Self {
+            restored: true,
+            ..Self::new(original_autohide)
         }
     }
 }
@@ -118,6 +134,9 @@ mod tests {
         assert_eq!(store.read(), JournalRead::Corrupt);
         std::fs::write(store.path(), b"")?;
         assert_eq!(store.read(), JournalRead::Corrupt);
+        // A journal from before `restored` existed is a hide in progress.
+        std::fs::write(store.path(), br#"{"version":1,"original_autohide":true}"#)?;
+        assert_eq!(store.read(), JournalRead::Valid(Journal::new(true)));
         Ok(())
     }
 }

@@ -324,10 +324,21 @@ The rules in `taskbar-guard`:
 1. The original state goes to a journal on disk before anything changes.
 2. A journal from an earlier run is never overwritten: after a crash the live
    state is ours, not the user's.
-3. Restore shows the taskbar first, then puts auto-hide back, then deletes the
-   journal. A failed restore keeps the journal for the next try.
-4. A corrupt journal restores to a pinned, visible taskbar.
-5. Restorers skip if a Kaleo Dock instance is running (it owns
+3. Restore shows the taskbar first, then puts auto-hide back, both in
+   Explorer (`ABM_SETSTATE`) and where Windows saves it for the user
+   (`StuckRects3`, byte 8, which Explorer reads back when it starts or
+   reloads its settings). It writes the saved copy only to put the user's
+   own value back, and only if it differs. The journal is then marked
+   restored, not deleted.
+4. The watchdog verifies the restore: it checks the live and saved values
+   after 1, 3 and 5 s, sets the value again if Windows changed it back (and
+   logs that loudly in `watchdog.log`, which Copy diagnostics includes), and
+   deletes the journal only after three checks in a row held. Until then the
+   journal carries the user's original forward: a dock that starts meanwhile
+   reads the original from it, never the live value, which may be ours or
+   one Windows changed. A failed restore keeps the journal for the next try.
+5. A corrupt journal restores to a pinned, visible taskbar.
+6. Restorers skip if a Kaleo Dock instance is running (it owns
    `Local\KaleoDock.Instance`), so a late watchdog can't undo a new instance.
    They hold the lock while they restore, so a new instance can't start
    halfway through one.

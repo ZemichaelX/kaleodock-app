@@ -46,11 +46,17 @@ function Assert-Hidden {
     }
 }
 
+# Restored and verified: the watchdog removes the journal once Windows has
+# kept the auto-hide setting for a few seconds.
 function Assert-Restored([bool]$ExpectAutoHide = $false) {
-    Wait-Until -TimeoutMs 15000 -What 'taskbar restored' -Condition {
-        $s = Get-TaskbarStatus $script:Watchdog
-        $s.primaryTaskbarVisible -eq $true -and $s.autohide -eq $ExpectAutoHide -and $s.journal -eq 'missing'
-    } | Out-Null
+    try {
+        Wait-Until -TimeoutMs 20000 -What 'taskbar restored' -Condition {
+            $s = Get-TaskbarStatus $script:Watchdog
+            $s.primaryTaskbarVisible -eq $true -and $s.autohide -eq $ExpectAutoHide -and $s.journal -eq 'missing'
+        } | Out-Null
+    } catch {
+        throw "taskbar should be visible, auto-hide $ExpectAutoHide, journal gone: $(Get-TaskbarStatus $script:Watchdog | ConvertTo-Json -Compress)"
+    }
     Assert (-not (Test-RunOnceArmed)) 'sign-in safety net should be removed after a restore'
 }
 
@@ -266,12 +272,101 @@ Record 'Quit, then start again within 100 ms: the new copy runs and keeps the ta
     Assert-Restored
 }
 
-Record 'A user who already used auto-hide keeps it' {
+# A user who has auto-hide on must keep it, however the dock ends, and not
+# just for a moment. The owner's PC: a menu Quit put it back, Windows turned
+# it off again within half a minute, and the next start took "off" for the
+# user's setting. Each way of ending gets two full rounds with a wait after
+# each, and every start must see the user's "on".
+function Test-AutoHideKept([string]$How, [scriptblock]$End) {
+    Set-UserAutoHide $true
+    try {
+        foreach ($round in 1, 2) {
+            $offset = Get-LogLength
+            $run = Start-Dock $dock
+            Assert-Hidden
+            Assert ((Read-LogSince $offset) -match 'original_autohide=true') "round ${round}: the dock should start with the user's auto-hide on as the original"
+            & $End $run
+            Assert-Restored -ExpectAutoHide $true
+            Start-Sleep -Seconds 5
+            $live = Get-TaskbarAutoHide
+            $saved = Get-SavedAutoHide
+            Write-Host "Round ${round}, ${How}: 5 s later auto-hide is $live, saved $saved"
+            Assert $live "round ${round}: auto-hide should still be on 5 s after ${How}"
+            Assert ($saved -ne $false) "round ${round}: auto-hide should still be saved on 5 s after ${How}"
+        }
+        $watchdogLog = Join-Path $script:DataDir 'logs\watchdog.log'
+        if (Test-Path $watchdogLog) { Get-Content $watchdogLog -Tail 6 | ForEach-Object { Write-Host "  watchdog: $_" } }
+    } finally {
+        Set-UserAutoHide $false
+    }
+}
+
+Record 'Auto-hide on is kept: menu Quit, twice' {
+    Test-AutoHideKept 'a menu Quit' {
+        param($run)
+        Invoke-DockMenuQuit
+        Wait-Until -What 'the dock quitting from its menu' -Condition { $run.Process.HasExited } | Out-Null
+        Assert ((Read-LogSince $offset) -match 'quit from the menu') 'the dock should have quit through its menu'
+    }
+}
+
+Record 'Auto-hide on is kept: the watchdog restores after a crash, twice' {
+    Test-AutoHideKept 'a crash' {
+        param($run)
+        Stop-Process -Id $run.Process.Id -Force
+    }
+}
+
+Record 'Auto-hide on is kept: End task, twice' {
+    Test-AutoHideKept 'End task' {
+        param($run)
+        # Task Manager asks the app to close first, then ends it.
+        & taskkill.exe /PID $run.Process.Id | Out-Null
+        Start-Sleep -Seconds 1
+        if (-not $run.Process.HasExited) { & taskkill.exe /F /PID $run.Process.Id | Out-Null }
+    }
+}
+
+Record 'Auto-hide on is kept: the sign-in safety net restores, twice' {
+    Test-AutoHideKept 'the sign-in safety net' {
+        param($run)
+        $command = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce').KaleoDockTaskbarRestore
+        Assert ($command -match '^"([^"]+)"\s+(.+)$') "unexpected RunOnce command: $command"
+        $exe = $Matches[1]
+        $arguments = $Matches[2]
+        $ids = @(Get-Watchers | ForEach-Object ProcessId) + $run.Process.Id
+        Stop-Process -Id $ids -Force
+        Start-Sleep -Seconds 1
+        # What Windows runs at the next sign-in.
+        Start-Process -FilePath $exe -ArgumentList $arguments -Wait -NoNewWindow
+    }
+}
+
+# The likely cause on the owner's PC: Explorer had auto-hide on, but its
+# saved copy said off, and Explorer reloads the saved copy. The restore must
+# save the user's setting, so it survives Explorer starting again.
+Record 'Auto-hide on with a stale saved copy: kept after an Explorer restart' {
     Set-TaskbarAutoHide $true
-    $run = Start-Dock $dock
-    Stop-Process -Id $run.Process.Id -Force
-    Assert-Restored -ExpectAutoHide $true
-    Set-TaskbarAutoHide $false
+    Set-SavedAutoHide $false
+    try {
+        $run = Start-Dock $dock
+        Assert-Hidden
+        Stop-Dock $dock $run.Process
+        Assert-Restored -ExpectAutoHide $true
+        $saved = Get-SavedAutoHide
+        Write-Host "Saved after the restore: $saved"
+        Assert ($saved -ne $false) 'the restore should save auto-hide on'
+        Get-Process explorer | Stop-Process -Force
+        Start-Sleep -Seconds 3
+        if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer.exe }
+        Wait-Until -TimeoutMs 30000 -What 'the taskbar back after the Explorer restart' -Condition {
+            (Get-TaskbarStatus $script:Watchdog).shellRunning
+        } | Out-Null
+        Start-Sleep -Seconds 2
+        Assert (Get-TaskbarAutoHide) 'auto-hide should still be on after Explorer restarts'
+    } finally {
+        Set-UserAutoHide $false
+    }
 }
 
 Record 'A corrupted settings file is set aside, the dock still starts' {

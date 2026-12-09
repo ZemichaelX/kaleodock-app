@@ -59,9 +59,18 @@ impl<S: TaskbarShell, R: LogonRecovery> TaskbarService<S, R> {
         self.state = match self.guard.hide(self.mode) {
             Ok(HideReport {
                 original_autohide,
+                original_from_journal,
+                saved_autohide,
                 logon_recovery_armed,
             }) => {
-                info!(?self.mode, original_autohide, logon_recovery_armed, "taskbar hidden");
+                info!(
+                    ?self.mode,
+                    original_autohide,
+                    original_from_journal,
+                    ?saved_autohide,
+                    logon_recovery_armed,
+                    "taskbar hidden"
+                );
                 TaskbarState::Hidden { mode: self.mode }
             }
             Err(GuardError::ShellUnavailable) => {
@@ -105,7 +114,7 @@ impl<S: TaskbarShell, R: LogonRecovery> TaskbarService<S, R> {
     pub fn restore(&mut self) -> Result<RestoreReport, GuardError> {
         let result = self.guard.restore();
         match &result {
-            Ok(report) => info!(?report, "taskbar restored"),
+            Ok(report) => info!(?report, "taskbar restored; the watchdog verifies it held"),
             Err(err) => warn!(%err, "taskbar restore failed; the watchdog will retry"),
         }
         if result.is_ok() {
@@ -140,6 +149,12 @@ mod tests {
         }
         fn set_autohide(&self, on: bool) -> Result<(), GuardError> {
             self.autohide.set(on);
+            Ok(())
+        }
+        fn saved_autohide(&self) -> Option<bool> {
+            None
+        }
+        fn save_autohide(&self, _on: bool) -> Result<(), GuardError> {
             Ok(())
         }
         fn hide_primary(&self) -> Result<(), GuardError> {
