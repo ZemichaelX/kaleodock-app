@@ -458,9 +458,11 @@ fn set_foreground(state: &mut State, hwnd: HWND) {
     } else {
         let root = windows::root_owner(hwnd);
         if windows::window_pid(root) == state.own_pid {
+            debug!(window = id(root), "apps: our own window in front, ignored");
             return;
         }
         let front = id(root);
+        debug!(window = front, "apps: in front");
         state.foreground = Some(front);
         state.recent.retain(|&other| other != front);
         state.recent.insert(0, front);
@@ -593,7 +595,9 @@ fn handle(state: &mut State, command: Command) {
             let Some(app) = state.apps.iter().find(|app| app.key == key) else {
                 return;
             };
-            match click(app, state.foreground, &state.recent) {
+            let decision = click(app, state.foreground, &state.recent);
+            debug!(key, foreground = ?state.foreground, windows = ?app.windows, ?decision, "apps: click");
+            match decision {
                 Click::Launch => start(app.launch.clone(), app.identity.clone(), &app.name),
                 Click::Focus(window) => focus(hwnd_of(window)),
                 Click::Minimize(window) => {

@@ -68,10 +68,13 @@ function Get-Centre($Element) {
     return [pscustomobject]@{ X = [int]($r.X + $r.Width / 2); Y = [int]($r.Y + $r.Height / 2) }
 }
 
-# A left click in the middle of a dock button, with the mouse. The pointer
-# then leaves the dock, so the next check starts from rest.
+# A left click in the middle of a dock button, with the mouse, after the
+# pointer has rested there a moment as a person's does. The pointer then
+# leaves the dock, so the next check starts from rest.
 function Click-Button($Element) {
     $c = Get-Centre $Element
+    Move-Pointer $c.X $c.Y
+    Start-Sleep -Milliseconds 300
     Send-Click $c.X $c.Y
     Start-Sleep -Milliseconds 150
     Move-Pointer 0 0
@@ -159,7 +162,11 @@ Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
 $dock = Find-InstalledDock
 Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force
 $logStart = Get-LogLength
+# Debug lines (each click's decision, what Windows says is in front) so a
+# failure here says why.
+$env:KALEO_LOG = 'debug'
 $run = Start-Dock $dock
+Remove-Item Env:\KALEO_LOG -ErrorAction SilentlyContinue
 Start-Sleep -Seconds 2
 $log = Read-LogSince $logStart
 $log -split "`n" | Where-Object { $_ -match 'apps: ready|pins imported|pinned apps|window previews ready' } | ForEach-Object { Write-Host "  log | $($_.Trim())" }
@@ -189,6 +196,7 @@ try {
     $minimised = $false
     try { Wait-Until -TimeoutMs 5000 -What 'Notepad minimised' -Condition { [KaleoCi.Apps]::IsIconic($npHwnd) } | Out-Null; $minimised = $true } catch {}
     Assert $minimised 'click on the app in front minimises it'
+    if (-not $minimised) { Note "Notepad window $npHwnd, in front now $([KaleoCi.Apps]::GetForegroundWindow()), dock $(Get-DockHwnd)" }
     $button = Wait-AppButton '^Notepad, 1 window$' 'Notepad not in front'
     Assert ($null -ne $button) 'the dock no longer marks it in front'
     if ($button) { Click-Button $button }
@@ -297,7 +305,7 @@ try {
     Start-Sleep -Seconds 2
     Assert (Test-TaskbarVisible) 'taskbar is back after quitting'
     $log = Read-LogSince $logStart
-    $log -split "`n" | Where-Object { $_ -match 'WARN|ERROR' } | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+    $log -split "`n" | Where-Object { $_ -match 'WARN|ERROR|apps: click|in front' } | ForEach-Object { Write-Host "  log | $($_.Trim())" }
     Write-Shots
 }
 
