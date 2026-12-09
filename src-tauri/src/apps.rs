@@ -5,32 +5,30 @@
 //! The service starts with the watchdog, before the dock window exists, so
 //! its first list is usually ready when the UI asks for it.
 
-use std::sync::{Mutex, OnceLock};
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use kaleo_core::apps::{AppsSettings, PinnedApp};
 use kaleo_core::settings::{LoadOutcome, SettingsStore};
-use kaleo_core::win::apps::{AppMenu, AppView, AppsService, Command, Listener, RecentFile};
-use tauri::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
-use tauri::{AppHandle, Manager, WebviewWindow};
+use kaleo_core::win::apps::{AppMenu, AppView, AppsService, Command, Listener};
+use tauri::AppHandle;
 use tauri_specta::Event;
 use tracing::{info, warn};
 
 use crate::ipc::{APPS, AppIcon, AppIconsAdded, AppsChanged, DockAppInfo, DockWindowInfo, ICONS};
+use crate::menu::Entry;
 
 static SERVICE: OnceLock<AppsService> = OnceLock::new();
 static HANDLE: OnceLock<AppHandle> = OnceLock::new();
-/// The app whose menu is open, and its recent files, by menu position.
-static MENU: Mutex<Option<(String, Vec<RecentFile>)>> = Mutex::new(None);
 
 /// How long a right-click waits for the app's recent files.
 const MENU_WAIT: Duration = Duration::from_millis(400);
-const MENU_PREFIX: &str = "app-";
-const RECENT_PREFIX: &str = "app-recent-";
-const LAUNCH: &str = "app-launch";
-const PIN: &str = "app-pin";
-const UNPIN: &str = "app-unpin";
-const CLOSE: &str = "app-close";
+const LAUNCH: u32 = 1;
+const PIN: u32 = 2;
+const UNPIN: u32 = 3;
+const CLOSE: u32 = 4;
+/// Recent file `n` is item `RECENT + n`.
+const RECENT: u32 = 100;
 
 /// Starts the service. Never fails the app: without it the dock shows no
 /// apps, and the log says why.
@@ -166,8 +164,9 @@ fn save_pins(pins: Vec<PinnedApp>) {
 }
 
 /// Opens an app's menu: recent files (where Windows keeps them for it),
-/// the app itself to start another copy, pin or unpin, and close.
-pub fn open_menu(window: &WebviewWindow, key: &str) {
+/// the app itself to start another copy, pin or unpin, and close. Call it
+/// off the IPC callback: it waits for the apps service.
+pub fn open_menu(app: &AppHandle, key: &str) {
     let Some(service) = SERVICE.get() else {
         return;
     };
@@ -175,90 +174,66 @@ pub fn open_menu(window: &WebviewWindow, key: &str) {
     let Some(Some(menu)) = service.ask(|reply| Command::Menu(key, reply), MENU_WAIT) else {
         return;
     };
-    match build_menu(window.app_handle(), &menu) {
-        Ok(built) => {
-            if let Ok(mut open) = MENU.lock() {
-                *open = Some((menu.key.clone(), menu.recent.clone()));
+    let entries = menu_entries(&menu);
+    let AppMenu { key, recent, .. } = menu;
+    crate::menu::show(app, entries, move |chosen| {
+        let command = match chosen {
+            LAUNCH => Command::Launch(key),
+            PIN => Command::Pin(key),
+            UNPIN => Command::Unpin(key),
+            CLOSE => Command::CloseApp(key),
+            _ => {
+                let Some(file) = chosen
+                    .checked_sub(RECENT)
+                    .and_then(|at| usize::try_from(at).ok())
+                    .and_then(|at| recent.into_iter().nth(at))
+                else {
+                    return;
+                };
+                Command::OpenRecent(file.target)
             }
-            if let Err(err) = window.popup_menu(&built) {
-                warn!(%err, "could not open the app menu");
-            }
-        }
-        Err(err) => warn!(%err, "could not build the app menu"),
-    }
+        };
+        send(command);
+    });
 }
 
-fn build_menu(app: &AppHandle, menu: &AppMenu) -> tauri::Result<Menu<tauri::Wry>> {
-    let built = Menu::new(app)?;
+fn menu_entries(menu: &AppMenu) -> Vec<Entry> {
+    let mut entries = Vec::new();
     if !menu.recent.is_empty() {
-        built.append(&MenuItem::new(app, "Recent", false, None::<&str>)?)?;
-        for (at, file) in menu.recent.iter().enumerate() {
-            let id = format!("{RECENT_PREFIX}{at}");
-            built.append(&MenuItem::with_id(app, id, &file.name, true, None::<&str>)?)?;
-        }
-        built.append(&PredefinedMenuItem::separator(app)?)?;
+        entries.push(Entry::Heading("Recent".into()));
+        entries.extend((RECENT..).zip(&menu.recent).map(|(id, file)| Entry::Item {
+            id,
+            label: file.name.clone(),
+        }));
+        entries.push(Entry::Separator);
     }
-    built.append(&MenuItem::with_id(
-        app,
-        LAUNCH,
-        &menu.name,
-        true,
-        None::<&str>,
-    )?)?;
+    entries.push(Entry::Item {
+        id: LAUNCH,
+        label: menu.name.clone(),
+    });
     if menu.pinned {
-        built.append(&MenuItem::with_id(
-            app,
-            UNPIN,
-            "Unpin from dock",
-            true,
-            None::<&str>,
-        )?)?;
+        entries.push(Entry::Item {
+            id: UNPIN,
+            label: "Unpin from dock".into(),
+        });
     } else if menu.can_pin {
-        built.append(&MenuItem::with_id(
-            app,
-            PIN,
-            "Pin to dock",
-            true,
-            None::<&str>,
-        )?)?;
+        entries.push(Entry::Item {
+            id: PIN,
+            label: "Pin to dock".into(),
+        });
     }
     if menu.windows > 0 {
-        let close = if menu.windows == 1 {
+        let label = if menu.windows == 1 {
             "Close window"
         } else {
             "Close all windows"
         };
-        built.append(&MenuItem::with_id(app, CLOSE, close, true, None::<&str>)?)?;
+        entries.push(Entry::Item {
+            id: CLOSE,
+            label: label.into(),
+        });
     }
-    Ok(built)
-}
-
-/// Handles a click in an app menu. Returns `false` for other menus' items.
-pub fn on_menu_event(event: &MenuEvent) -> bool {
-    let id = event.id().as_ref();
-    if !id.starts_with(MENU_PREFIX) {
-        return false;
-    }
-    let Some((key, recent)) = MENU.lock().ok().and_then(|mut open| open.take()) else {
-        return true;
-    };
-    if let Some(at) = id
-        .strip_prefix(RECENT_PREFIX)
-        .and_then(|at| at.parse::<usize>().ok())
-    {
-        if let Some(file) = recent.into_iter().nth(at) {
-            send(Command::OpenRecent(file.target));
-        }
-        return true;
-    }
-    match id {
-        LAUNCH => send(Command::Launch(key)),
-        PIN => send(Command::Pin(key)),
-        UNPIN => send(Command::Unpin(key)),
-        CLOSE => send(Command::CloseApp(key)),
-        _ => {}
-    }
-    true
+    entries
 }
 
 /// Standard base64 with padding, for `data:` URLs.

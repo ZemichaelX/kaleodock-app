@@ -9,7 +9,7 @@ use std::sync::Mutex;
 use kaleo_core::appbar::{DockSize, Edge};
 use serde::{Deserialize, Serialize};
 use specta::Type;
-use tauri::{AppHandle, Manager, Runtime, State, WebviewWindow};
+use tauri::{AppHandle, Manager, Runtime, State};
 use tauri_specta::{Builder, Event, collect_commands, collect_events};
 
 use crate::menu;
@@ -197,11 +197,11 @@ fn launch_app(key: String) {
 #[tauri::command]
 #[specta::specta]
 #[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
-fn open_app_menu(window: WebviewWindow, key: String) {
+fn open_app_menu(app: AppHandle, key: String) {
     #[cfg(windows)]
-    off_ipc_callback(move || crate::apps::open_menu(&window, &key));
+    off_ipc_callback(move || crate::apps::open_menu(&app, &key));
     #[cfg(not(windows))]
-    let _ = (window, key);
+    let _ = (app, key);
 }
 
 /// The Start button: opens the Start menu, as the Windows key does.
@@ -406,17 +406,17 @@ fn get_dock_placement(state: State<'_, PlacementState>) -> DockPlacement {
 #[tauri::command]
 #[specta::specta]
 #[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
-fn open_dock_menu<R: Runtime>(window: WebviewWindow<R>) {
-    off_ipc_callback(move || menu::popup(&window));
+fn open_dock_menu<R: Runtime>(app: AppHandle<R>) {
+    off_ipc_callback(move || menu::open_dock_menu(&app));
 }
 
 /// Runs a native menu from the event loop rather than from here. A command
 /// like this runs on the main thread inside WebView2's IPC callback, and a
 /// menu's modal loop there holds back every other WebView2 callback: the
 /// previews window, made a second after start, then never finished
-/// creating, the menu could not return and the dock hung. The menu still
-/// opens on the main thread (Tauri posts it there); this thread only waits
-/// for it to close.
+/// creating, the menu could not return and the dock hung. From another
+/// thread, the menu is posted to the main thread's event loop instead of
+/// running here (see `menu::show`).
 fn off_ipc_callback(menu: impl FnOnce() + Send + 'static) {
     drop(tauri::async_runtime::spawn_blocking(menu));
 }

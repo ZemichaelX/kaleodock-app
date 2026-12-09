@@ -1,46 +1,81 @@
-//! The dock's right-click menu. Native, so it costs no web view.
+//! The dock's right-click menus: native, so they cost no web view, and
+//! placed beside the dock, a small gap away, so they never cover it.
 
-use tauri::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
-use tauri::{AppHandle, Manager, Runtime, WebviewWindow};
+use tauri::{AppHandle, Runtime};
 
-const COPY_DIAGNOSTICS: &str = "copy-diagnostics";
-const QUIT: &str = "quit";
+#[cfg(windows)]
+pub use kaleo_core::win::menu::Entry;
 
-pub fn popup<R: Runtime>(window: &WebviewWindow<R>) {
-    let built = (|| {
-        let app = window.app_handle();
-        let copy = MenuItem::with_id(
-            app,
-            COPY_DIAGNOSTICS,
-            "Copy diagnostics",
-            true,
-            None::<&str>,
-        )?;
-        let separator = PredefinedMenuItem::separator(app)?;
-        let quit = MenuItem::with_id(app, QUIT, "Quit Kaleo Dock", true, None::<&str>)?;
-        Menu::with_items(app, &[&copy, &separator, &quit])
-    })();
-    match built {
-        Ok(menu) => {
-            if let Err(err) = window.popup_menu(&menu) {
-                tracing::warn!(%err, "could not open the dock menu");
+#[cfg(windows)]
+const COPY_DIAGNOSTICS: u32 = 1;
+#[cfg(windows)]
+const QUIT: u32 = 2;
+
+/// Opens the dock's own menu. Call it off the IPC callback (see
+/// `ipc::off_ipc_callback`).
+pub fn open_dock_menu<R: Runtime>(app: &AppHandle<R>) {
+    #[cfg(windows)]
+    {
+        let entries = vec![
+            Entry::Item {
+                id: COPY_DIAGNOSTICS,
+                label: "Copy diagnostics".into(),
+            },
+            Entry::Separator,
+            Entry::Item {
+                id: QUIT,
+                label: "Quit Kaleo Dock".into(),
+            },
+        ];
+        let handle = app.clone();
+        show(app, entries, move |chosen| match chosen {
+            COPY_DIAGNOSTICS => crate::diagnostics::copy_to_clipboard(&handle),
+            QUIT => {
+                tracing::info!("quit from the menu");
+                crate::quit(&handle);
             }
-        }
-        Err(err) => tracing::warn!(%err, "could not build the dock menu"),
+            _ => {}
+        });
     }
+    #[cfg(not(windows))]
+    let _ = app;
 }
 
-pub fn on_event<R: Runtime>(app: &AppHandle<R>, event: &MenuEvent) {
-    #[cfg(windows)]
-    if crate::apps::on_menu_event(event) {
-        return;
-    }
-    match event.id().as_ref() {
-        COPY_DIAGNOSTICS => crate::diagnostics::copy_to_clipboard(app),
-        QUIT => {
-            tracing::info!("quit from the menu");
-            crate::quit(app);
+/// Shows `entries` beside the dock and hands the chosen item's id to
+/// `chosen`. The window previews close first. The menu's loop runs on the
+/// main thread, posted to the event loop: from here (never from inside a
+/// web view callback, where it would hold the web views up).
+#[cfg(windows)]
+pub fn show<R: Runtime>(
+    app: &AppHandle<R>,
+    entries: Vec<Entry>,
+    chosen: impl FnOnce(u32) + Send + 'static,
+) {
+    use tauri::Manager;
+
+    let handle = app.clone();
+    let posted = app.run_on_main_thread(move || {
+        crate::preview::hide_now();
+        let Some(dock) = crate::dock::geometry() else {
+            return;
+        };
+        let Some(Ok(owner)) = handle
+            .get_webview_window(crate::dock::LABEL)
+            .map(|window| window.hwnd())
+        else {
+            return;
+        };
+        let at = kaleo_core::menu::place(
+            dock.edge,
+            dock.glass,
+            kaleo_core::win::menu::pointer(),
+            dock.scale,
+        );
+        if let Some(id) = kaleo_core::win::menu::track(owner, &entries, &at) {
+            chosen(id);
         }
-        _ => {}
+    });
+    if let Err(err) = posted {
+        tracing::warn!(%err, "could not open a menu");
     }
 }

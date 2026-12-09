@@ -171,6 +171,12 @@ pub fn show(key: String, anchor: PxRect) {
     });
 }
 
+/// Closes the previews now. Main thread only: a menu about to open calls
+/// it, and anything posted would wait until the menu closed.
+pub fn hide_now() {
+    with_previews(Previews::hide);
+}
+
 /// Closes the previews shortly, unless the pointer arrives on them or on
 /// another app first.
 pub fn hide_soon() {

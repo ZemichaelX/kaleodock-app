@@ -97,6 +97,8 @@ pub struct Geometry {
     /// The dock window with room for magnified icons, whether or not it has
     /// that room right now: what a window beside the dock must clear.
     pub roomy: Rect,
+    /// The glass itself: what a menu opened from the dock must clear.
+    pub glass: Rect,
 }
 
 struct DockController {
@@ -161,6 +163,7 @@ pub fn geometry() -> Option<Geometry> {
             monitor: placed.monitor,
             window: dock.window_for(&placed),
             roomy: dock.roomy(&placed),
+            glass: placed.glass,
         });
     });
     geometry
@@ -603,7 +606,13 @@ impl DockController {
         };
         let window = self.window_for(&placed);
         self.hover.moved_at = Some(Instant::now());
-        self.move_window(window);
+        // Grown or shrunk where it is in the z-order: a menu just opened
+        // from the dock stays above it.
+        if let Some(appbar) = &self.appbar
+            && let Err(err) = appbar.resize_window(window)
+        {
+            warn!(%err, "could not resize the dock");
+        }
         self.publish(&placed, window, 0);
     }
 

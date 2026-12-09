@@ -5,6 +5,7 @@
 pub mod appbar;
 pub mod apps;
 pub mod instance;
+pub mod menu;
 pub mod monitor;
 pub mod popup;
 pub mod rehide;

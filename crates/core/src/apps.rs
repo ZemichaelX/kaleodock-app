@@ -8,7 +8,7 @@
 //! apps, and desktop apps that set one, such as browsers and editors), and
 //! otherwise by its program's path, the way the Windows taskbar groups them.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
@@ -47,14 +47,58 @@ impl Identity {
     /// Whether a window with this identity belongs to `pin`. The AUMIDs
     /// decide when both have one. A program can set its AUMID for the whole
     /// process, where other programs can't read it, so a window without one
-    /// still matches a pinned shortcut that has one by program path.
+    /// still matches a pinned shortcut that has one by its program.
     #[must_use]
     pub fn belongs_to(&self, pin: &Self) -> bool {
         match (self.aumid_key(), pin.aumid_key()) {
             (Some(window), Some(pinned)) => window == pinned,
-            _ => self.exe_key().is_some() && self.exe_key() == pin.exe_key(),
+            _ => match (self.exe_key(), pin.exe_key()) {
+                (Some(window), Some(pinned)) => same_program(&window, &pinned),
+                _ => false,
+            },
         }
     }
+}
+
+/// Whether a window's program is the pinned one: the same file, or the
+/// same file name one folder down from it. Apps that update themselves in
+/// place (Figma, Discord, Slack) pin a launcher at `<app>\Figma.exe` that
+/// starts the current version at `<app>\app-126.12.8\Figma.exe`. Both
+/// paths come lowercased.
+fn same_program(window: &str, pinned: &str) -> bool {
+    if window == pinned {
+        return true;
+    }
+    let (Some((window_dir, window_file)), Some((pinned_dir, pinned_file))) =
+        (window.rsplit_once('\\'), pinned.rsplit_once('\\'))
+    else {
+        return false;
+    };
+    window_file == pinned_file
+        && window_dir
+            .strip_prefix(pinned_dir)
+            .and_then(|rest| rest.strip_prefix('\\'))
+            .is_some_and(|folder| !folder.is_empty() && !folder.contains('\\'))
+}
+
+/// The AUMID File Explorer's pin carries. Explorer's own windows don't
+/// carry it, so they are given it (see [`known_aumid`]).
+pub const EXPLORER_AUMID: &str = "Microsoft.Windows.Explorer";
+
+/// The AUMID Windows groups a program's windows under when the windows
+/// don't say: File Explorer's windows run in `<Windows>\explorer.exe`.
+#[must_use]
+pub fn known_aumid(exe: &Path, windows_dir: &Path) -> Option<&'static str> {
+    let exe = exe.to_string_lossy().to_lowercase().replace('/', "\\");
+    let explorer = format!(
+        "{}\\explorer.exe",
+        windows_dir
+            .to_string_lossy()
+            .to_lowercase()
+            .replace('/', "\\")
+            .trim_end_matches('\\')
+    );
+    (exe == explorer).then_some(EXPLORER_AUMID)
 }
 
 /// How to start an app.
@@ -371,6 +415,46 @@ mod tests {
         assert!(exe(r"c:\code\code.exe").belongs_to(&code));
         // Nothing to compare: never a match.
         assert!(!Identity::default().belongs_to(&Identity::default()));
+    }
+
+    #[test]
+    fn a_window_of_a_self_updating_app_belongs_to_its_launcher_pin() {
+        let figma = aumid(
+            "com.squirrel.figma.Figma",
+            r"C:\Users\A\AppData\Local\Figma\Figma.exe",
+        );
+        let running = exe(r"C:\Users\A\AppData\Local\Figma\app-126.12.8\figma.exe");
+        assert!(running.belongs_to(&figma));
+        let apps = Arranger::default().arrange(
+            &[pin("Figma", figma.clone())],
+            &[window(4, running)],
+            None,
+        );
+        assert_eq!(apps.len(), 1);
+        assert_eq!(apps[0].windows, [4]);
+        // Another program in that folder, or two folders down, is not it.
+        assert!(!exe(r"C:\Users\A\AppData\Local\Figma\app-1\Update.exe").belongs_to(&figma));
+        assert!(!exe(r"C:\Users\A\AppData\Local\Figma\a\b\Figma.exe").belongs_to(&figma));
+        // A program next to the launcher's folder, not in it.
+        assert!(!exe(r"C:\Users\A\AppData\Local\FigmaX\Figma.exe").belongs_to(&figma));
+    }
+
+    #[test]
+    fn explorer_windows_join_the_file_explorer_pin() {
+        let windows_dir = Path::new(r"C:\WINDOWS");
+        let found = known_aumid(Path::new(r"C:\Windows\explorer.exe"), windows_dir);
+        assert_eq!(found, Some(EXPLORER_AUMID));
+        assert_eq!(
+            known_aumid(Path::new(r"C:\Tools\explorer.exe"), windows_dir),
+            None
+        );
+        // Explorer's pin is a shortcut to a folder: an AUMID and no program.
+        let pinned = Identity {
+            aumid: Some(EXPLORER_AUMID.into()),
+            exe: None,
+        };
+        let running = aumid(EXPLORER_AUMID, r"C:\Windows\explorer.exe");
+        assert!(running.belongs_to(&pinned));
     }
 
     #[test]

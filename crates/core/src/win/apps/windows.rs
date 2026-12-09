@@ -20,7 +20,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{BOOL, PWSTR};
 
-use crate::apps::Identity;
+use crate::apps::{Identity, known_aumid};
 
 /// A window the taskbar would show.
 #[derive(Debug, Clone)]
@@ -178,7 +178,8 @@ pub fn class_name(hwnd: HWND) -> String {
 }
 
 /// What app a window belongs to: the AUMID on the window (browsers and other
-/// apps set one per window), else the packaged app's AUMID, else the program.
+/// apps set one per window), else the packaged app's AUMID, else the one
+/// Windows groups the program under (File Explorer), else the program.
 fn identify(hwnd: HWND, pid: u32, cache: &mut ProcessCache) -> Identity {
     // A Store app's frame window belongs to ApplicationFrameHost; the app
     // itself is the process of the core window inside it.
@@ -188,10 +189,11 @@ fn identify(hwnd: HWND, pid: u32, cache: &mut ProcessCache) -> Identity {
         pid
     };
     let (exe, package_aumid) = cache.lookup(pid);
-    Identity {
-        aumid: window_aumid(hwnd).or(package_aumid),
-        exe,
-    }
+    let aumid = window_aumid(hwnd).or(package_aumid).or_else(|| {
+        let windows_dir = std::env::var_os("SystemRoot")?;
+        known_aumid(exe.as_deref()?, std::path::Path::new(&windows_dir)).map(str::to_owned)
+    });
+    Identity { aumid, exe }
 }
 
 fn core_window_pid(frame: HWND, frame_pid: u32) -> Option<u32> {

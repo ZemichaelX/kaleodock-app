@@ -29,7 +29,7 @@ use windows::core::{HSTRING, Interface, PCWSTR, PWSTR, w};
 
 use super::windows::property_string;
 use crate::apps::{Identity, Launch, PinnedApp};
-use crate::taskband::pinned_id_lists;
+use crate::taskband::{is_packaged_aumid, packaged_aumids, pinned_id_lists};
 
 /// The apps Windows lists in Start (the `shell:AppsFolder` folder): their
 /// names, AUMIDs and programs. Built once, after the dock is on screen.
@@ -351,16 +351,52 @@ pub fn launch(launch: Option<&Launch>, identity: &Identity) -> windows::core::Re
 }
 
 /// The Windows taskbar's pins, in taskbar order: programs (their
-/// shortcuts) and Store apps. Read from Explorer's own list, read only;
-/// if that can't be read, from the pinned shortcuts folder, which has no
-/// Store apps.
+/// shortcuts) and packaged apps (Store apps, and apps installed as MSIX).
+/// Read from Explorer's own list, read only; if that can't be read, from
+/// the pinned shortcuts folder, which has no packaged apps.
 pub fn taskbar_pins() -> Vec<PinnedApp> {
-    let lists = pinned_id_lists(&taskband_favorites());
-    let pins: Vec<PinnedApp> = lists.iter().filter_map(|list| list_pin(list)).collect();
+    let blob = taskband_favorites();
+    let lists = pinned_id_lists(&blob);
+    let mut pins: Vec<(usize, PinnedApp)> = Vec::new();
+    for (at, list) in &lists {
+        match list_pin(list) {
+            Ok(pin) => pins.push((*at, pin)),
+            Err(skipped) => {
+                tracing::info!(at, skipped, "apps: a taskbar pin was not read as an item");
+            }
+        }
+    }
+    // Packaged apps whose item didn't open: found by their ID in the list.
+    let mut found_by_id = 0;
+    for (at, readings) in packaged_aumids(&blob) {
+        let known = |aumid: &str| {
+            pins.iter().any(|(_, pin)| {
+                pin.identity
+                    .aumid
+                    .as_deref()
+                    .is_some_and(|known| known.eq_ignore_ascii_case(aumid))
+            })
+        };
+        if readings.iter().any(|aumid| known(aumid)) {
+            continue;
+        }
+        if let Some(pin) = readings.iter().find_map(|aumid| apps_folder_pin(aumid)) {
+            found_by_id += 1;
+            pins.push((at, pin));
+        }
+    }
+    pins.sort_by_key(|(at, _)| *at);
+    let pins: Vec<PinnedApp> = pins.into_iter().map(|(_, pin)| pin).collect();
     if !pins.is_empty() {
+        let packaged = pins
+            .iter()
+            .filter(|pin| matches!(pin.launch, Launch::AppsFolder { .. }))
+            .count();
         tracing::info!(
             listed = lists.len(),
             copied = pins.len(),
+            packaged,
+            found_by_id,
             "apps: taskbar pins read from Explorer's list"
         );
         return pins;
@@ -411,38 +447,58 @@ fn taskband_favorites() -> Vec<u8> {
 /// `shell:AppsFolder`, as it appears in an item's parsing path.
 const APPS_FOLDER: &str = "{4234D49B-0245-4DF3-B780-3893943456E1}";
 
-/// A pin for one item of Explorer's list: a Store app in
-/// `shell:AppsFolder`, or a shortcut in the pinned folder.
-fn list_pin(list: &[u8]) -> Option<PinnedApp> {
+/// A pin for one item of Explorer's list: a packaged app in
+/// `shell:AppsFolder`, or a shortcut in the pinned folder. Says why not
+/// otherwise, for the log.
+fn list_pin(list: &[u8]) -> Result<PinnedApp, &'static str> {
     // SAFETY: `list` is a well-formed ID list (checked when it was read)
     // that outlives the call; the shell copies what it keeps.
-    let item: IShellItem = unsafe { SHCreateItemFromIDList(list.as_ptr().cast()) }.ok()?;
-    let path = display_name(&item, SIGDN_DESKTOPABSOLUTEPARSING)?;
-    if path.to_ascii_uppercase().contains(APPS_FOLDER) {
-        let aumid = display_name(&item, SIGDN_PARENTRELATIVEPARSING)?;
+    let item: IShellItem =
+        unsafe { SHCreateItemFromIDList(list.as_ptr().cast()) }.map_err(|_| "not a shell item")?;
+    let path = display_name(&item, SIGDN_DESKTOPABSOLUTEPARSING).ok_or("no parsing name")?;
+    let id = display_name(&item, SIGDN_PARENTRELATIVEPARSING);
+    if path.to_ascii_uppercase().contains(APPS_FOLDER)
+        || id.as_deref().is_some_and(is_packaged_aumid)
+    {
+        let aumid = id.ok_or("an app with no ID")?;
         // A program's ID in the folder is a path, not an AUMID; programs
         // are pinned as shortcuts, so this is rare.
         if aumid.contains('\\') {
-            return None;
+            return Err("a program in the apps folder");
         }
         let name = display_name(&item, SIGDN_NORMALDISPLAY).unwrap_or_else(|| aumid.clone());
-        return Some(PinnedApp {
-            name,
-            identity: Identity {
-                aumid: Some(aumid.clone()),
-                exe: None,
-            },
-            launch: Launch::AppsFolder { aumid },
-        });
+        return Ok(packaged_pin(name, aumid));
     }
     let path = Path::new(&path);
     if path
         .extension()
         .is_some_and(|ext| ext.eq_ignore_ascii_case("lnk"))
     {
-        return shortcut_pin(path);
+        return shortcut_pin(path).ok_or("a shortcut with no program or ID");
     }
-    None
+    Err("neither an app nor a shortcut")
+}
+
+/// A pin for a packaged app Windows knows by this ID.
+fn apps_folder_pin(aumid: &str) -> Option<PinnedApp> {
+    let item = parse_item::<IShellItem>(&format!("shell:AppsFolder\\{aumid}")).ok()?;
+    // Windows' own spelling of the ID.
+    let aumid = display_name(&item, SIGDN_PARENTRELATIVEPARSING)
+        .filter(|id| id.eq_ignore_ascii_case(aumid))
+        .unwrap_or_else(|| aumid.to_owned());
+    let name = display_name(&item, SIGDN_NORMALDISPLAY)?;
+    Some(packaged_pin(name, aumid))
+}
+
+fn packaged_pin(name: String, aumid: String) -> PinnedApp {
+    PinnedApp {
+        name,
+        identity: Identity {
+            aumid: Some(aumid.clone()),
+            exe: None,
+        },
+        launch: Launch::AppsFolder { aumid },
+    }
 }
 
 /// The pinned shortcuts folder, oldest first (its files' order is the

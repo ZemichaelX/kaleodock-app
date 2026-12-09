@@ -19,7 +19,7 @@ use tauri::webview::PageLoadEvent;
 use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tracing::{error, info, warn};
 
-use crate::{dock, ipc, logging, menu};
+use crate::{dock, ipc, logging};
 
 /// How long a new copy waits for one that is still exiting, or for a
 /// running one to answer.
@@ -222,7 +222,6 @@ fn build_and_run(
         .invoke_handler(ipc.invoke_handler())
         .manage(ipc::PlacementState::default())
         .manage(crate::memory::MemoryState::default())
-        .on_menu_event(|app, event| menu::on_event(app, &event))
         .on_window_event(|window, event| {
             // Alt+F4 on the dock must not close it: quit is in its menu.
             if let WindowEvent::CloseRequested { api, .. } = event

@@ -16,7 +16,7 @@ use crate::apps::AppsSettings;
 
 /// Current settings format. Bump it and add a step to [`migrate`] when the
 /// shape changes.
-pub const SETTINGS_VERSION: u32 = 3;
+pub const SETTINGS_VERSION: u32 = 4;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -123,6 +123,15 @@ pub fn migrate(mut doc: Value) -> Result<(Settings, u32), SettingsError> {
         let apps = serde_json::to_value(AppsSettings::default())
             .map_err(|err| SettingsError::Invalid(err.to_string()))?;
         obj.entry("apps").or_insert(apps);
+    }
+    if from < 4 {
+        // v4 reads packaged apps (Store and MSIX) from the taskbar's pins,
+        // which earlier test builds missed: the taskbar's pins are copied
+        // in again on the next start. Pins already in the dock stay as
+        // they are; only the missing ones are added after them.
+        if let Some(apps) = obj.get_mut("apps").and_then(Value::as_object_mut) {
+            apps.insert("importedTaskbarPins".into(), Value::Bool(false));
+        }
     }
     obj.insert("version".into(), Value::from(SETTINGS_VERSION));
     let settings =
@@ -284,6 +293,22 @@ mod tests {
         assert!(settings.apps.pinned.is_empty());
         assert!(!settings.apps.imported_taskbar_pins);
         assert_eq!(store.load(), (settings, LoadOutcome::Loaded));
+        Ok(())
+    }
+
+    #[test]
+    fn version_3_keeps_its_pins_and_reads_the_taskbar_pins_again() -> TestResult {
+        let (_dir, store) = store()?;
+        std::fs::write(
+            store.path(),
+            br#"{"version":3,"taskbar":{"mode":"full"},"dock":{"size":"m","reserveSpace":true},
+                "apps":{"pinned":[{"name":"Notepad","identity":{"exe":"C:\\notepad.exe"},
+                "launch":{"kind":"exe","path":"C:\\notepad.exe"}}],"importedTaskbarPins":true}}"#,
+        )?;
+        let (settings, outcome) = store.load();
+        assert_eq!(outcome, LoadOutcome::Migrated { from: 3 });
+        assert_eq!(settings.apps.pinned.len(), 1);
+        assert!(!settings.apps.imported_taskbar_pins);
         Ok(())
     }
 
