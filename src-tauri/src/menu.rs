@@ -31,6 +31,10 @@ pub fn popup<R: Runtime>(window: &WebviewWindow<R>) {
 }
 
 pub fn on_event<R: Runtime>(app: &AppHandle<R>, event: &MenuEvent) {
+    #[cfg(windows)]
+    if crate::apps::on_menu_event(event) {
+        return;
+    }
     match event.id().as_ref() {
         COPY_DIAGNOSTICS => crate::diagnostics::copy_to_clipboard(app),
         QUIT => {

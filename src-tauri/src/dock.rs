@@ -33,6 +33,15 @@ pub const LABEL: &str = "dock";
 /// many placements in one window we stop reacting to the shell's "position
 /// changed" until the window passes, so a fight can't burn CPU.
 const MAX_PLACEMENTS: u32 = 30;
+/// Room for magnified icons beyond the glass while the pointer is on the
+/// dock, in DIPs on the M dock (scaled with the dock size).
+const HOVER_ROOM_DIP: f64 = 16.0;
+/// The room stays this long after the pointer leaves, so the icons shrink
+/// back before it goes.
+const HOVER_ROOM_LINGER: Duration = Duration::from_millis(320);
+/// The shell's "position changed" this soon after we grew or shrank the
+/// window for hover is our own echo, not a fight over the band.
+const HOVER_ECHO: Duration = Duration::from_millis(500);
 const PLACEMENT_WINDOW: Duration = Duration::from_secs(10);
 
 /// If the UI never says its gap animation ended (a hung web view), the dock
@@ -98,6 +107,17 @@ struct DockController {
     fullscreen: bool,
     placements: u32,
     placement_window_start: Instant,
+    hover: Hover,
+}
+
+/// While the pointer is on the dock the window has room for magnified icons.
+#[derive(Debug, Default)]
+struct Hover {
+    on: bool,
+    /// Bumped on every arrival or departure, so a stale "shrink" is ignored.
+    token: u64,
+    /// When the window last grew or shrank for hover.
+    moved_at: Option<Instant>,
 }
 
 thread_local! {
@@ -118,6 +138,11 @@ fn with_dock(f: impl FnOnce(&mut DockController)) {
 }
 
 /// The UI finished animating the glass to its new place.
+/// The pointer arrived on the dock (`true`) or left it (`false`).
+pub fn set_hover<R: Runtime>(app: &AppHandle<R>, on: bool) {
+    let _ = app.run_on_main_thread(move || with_dock(|dock| dock.set_hover(on)));
+}
+
 pub fn settled<R: Runtime>(app: &AppHandle<R>) {
     let _ = app.run_on_main_thread(|| with_dock(|dock| dock.settle(None)));
 }
@@ -171,6 +196,7 @@ pub fn start(
         fullscreen: false,
         placements: 0,
         placement_window_start: Instant::now(),
+        hover: Hover::default(),
     }));
     shell_window::attach(
         hwnd,
@@ -229,6 +255,7 @@ fn watch_settings(app: AppHandle) -> std::io::Result<()> {
             let store = SettingsStore::in_dir(&dir);
             let watched = watch::watch(&dir, || match store.read() {
                 Ok(settings) => {
+                    crate::apps::set_pins(settings.apps.pinned);
                     let _ = app.run_on_main_thread(move || {
                         with_dock(|dock| dock.apply_settings(settings.dock));
                     });
@@ -250,6 +277,14 @@ pub fn stop(_app: &AppHandle) {
             dock.take();
         }
     });
+}
+
+/// How deep a rectangle is, measured away from `edge`.
+fn depth(rect: Rect, edge: Edge) -> i32 {
+    match edge {
+        Edge::Bottom | Edge::Top => rect.height(),
+        Edge::Left | Edge::Right => rect.width(),
+    }
 }
 
 impl DockController {
@@ -294,7 +329,11 @@ impl DockController {
     fn on_shell_event(&mut self, event: ShellEvent) {
         match event {
             ShellEvent::AppBarPositionChanged => {
-                if self.within_placement_budget() {
+                let echo = self
+                    .hover
+                    .moved_at
+                    .is_some_and(|at| at.elapsed() < HOVER_ECHO);
+                if echo || self.within_placement_budget() {
                     self.place();
                 }
             }
@@ -402,7 +441,8 @@ impl DockController {
         {
             return;
         }
-        self.move_window(placed.window);
+        let window = self.window_for(&placed);
+        self.move_window(window);
         info!(
             window = ?placed.window,
             scale = placed.scale,
@@ -412,7 +452,7 @@ impl DockController {
         self.placed = Some(placed);
         self.draw_shadow(&placed);
         self.show_shadow();
-        self.publish(&placed, placed.window, 0);
+        self.publish(&placed, window, 0);
     }
 
     /// Applies dock settings changed on disk. Turning "Keep windows clear of
@@ -470,12 +510,66 @@ impl DockController {
             warn!("the dock UI did not finish its move in time");
         }
         self.moving = None;
-        self.move_window(placed.window);
+        let window = self.window_for(&placed);
+        self.move_window(window);
         self.placed = Some(placed);
         self.draw_shadow(&placed);
         self.show_shadow();
-        self.publish(&placed, placed.window, 0);
+        self.publish(&placed, window, 0);
         info!(window = ?placed.window, reserved = placed.layout.reserved(), "dock moved");
+    }
+
+    /// The window for `placed`: the glass's place, plus room for magnified
+    /// icons while the pointer is on the dock.
+    fn window_for(&self, placed: &Placed) -> Rect {
+        if !self.hover.on || self.fullscreen {
+            return placed.window;
+        }
+        let room = HOVER_ROOM_DIP * self.settings.size.height() / kaleo_core::tokens::DOCK_HEIGHT_M
+            * placed.scale;
+        // A few dozen pixels at most.
+        #[allow(clippy::cast_possible_truncation)]
+        let room = room.ceil() as i32;
+        placed.window.grown_inward(self.edge, room)
+    }
+
+    fn set_hover(&mut self, on: bool) {
+        self.hover.token += 1;
+        if on {
+            if !self.hover.on {
+                self.hover.on = true;
+                self.apply_hover();
+            }
+            return;
+        }
+        let token = self.hover.token;
+        let app = self.app.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(HOVER_ROOM_LINGER).await;
+            let _ = app.run_on_main_thread(move || {
+                with_dock(|dock| {
+                    if dock.hover.token == token && dock.hover.on {
+                        dock.hover.on = false;
+                        dock.apply_hover();
+                    }
+                });
+            });
+        });
+    }
+
+    /// Grows or shrinks the window for hover. The screen-edge side stays
+    /// put and the UI anchors the glass to it, so the glass never moves.
+    fn apply_hover(&mut self) {
+        if self.moving.is_some() || !self.shown {
+            return;
+        }
+        let Some(placed) = self.placed else {
+            return;
+        };
+        let window = self.window_for(&placed);
+        self.hover.moved_at = Some(Instant::now());
+        self.move_window(window);
+        self.publish(&placed, window, 0);
     }
 
     fn move_window(&self, rect: Rect) {
@@ -489,6 +583,10 @@ impl DockController {
     /// Tells the UI where the glass is inside `window` and how far it just
     /// travelled toward the screen edge (0 when it didn't move).
     fn publish(&self, placed: &Placed, window: Rect, travel: i32) {
+        crate::apps::set_icon_px(kaleo_core::apps::icon_px(
+            self.settings.size.height(),
+            placed.scale,
+        ));
         let px = |value: i32| u32::try_from(value).unwrap_or_default();
         publish_placement(
             &self.app,
@@ -498,6 +596,11 @@ impl DockController {
                 reserve: placed.layout.reserve,
                 glass_px: px(placed.layout.height),
                 gap_px: px(window.outer_offset(&placed.glass, self.edge)),
+                grown_px: if travel == 0 && self.moving.is_none() {
+                    px(depth(window, self.edge) - depth(placed.window, self.edge))
+                } else {
+                    0
+                },
                 move_px: travel,
             },
         );

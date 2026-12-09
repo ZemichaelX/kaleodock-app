@@ -13,6 +13,8 @@ mod menu;
 
 #[cfg(windows)]
 mod app;
+#[cfg(windows)]
+mod apps;
 #[cfg(all(windows, feature = "bench"))]
 mod bench;
 #[cfg(windows)]

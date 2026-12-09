@@ -10,6 +10,7 @@
 //! - [`diagnostics`]: the text behind "Copy diagnostics".
 
 pub mod appbar;
+pub mod apps;
 pub mod diagnostics;
 pub mod settings;
 pub mod shadow;

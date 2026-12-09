@@ -1,0 +1,295 @@
+//! Which windows the taskbar would show, and what app each belongs to.
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+
+use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, LPARAM};
+use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
+use windows::Win32::Storage::EnhancedStorage::PKEY_AppUserModel_ID;
+use windows::Win32::Storage::Packaging::Appx::GetApplicationUserModelId;
+use windows::Win32::System::Com::CoTaskMemFree;
+use windows::Win32::System::Com::StructuredStorage::PropVariantToStringAlloc;
+use windows::Win32::System::Threading::{
+    OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+};
+use windows::Win32::UI::Shell::PropertiesSystem::{IPropertyStore, SHGetPropertyStoreForWindow};
+use windows::Win32::UI::WindowsAndMessaging::{
+    EnumChildWindows, EnumWindows, GA_ROOTOWNER, GW_OWNER, GWL_EXSTYLE, GetAncestor, GetClassNameW,
+    GetWindow, GetWindowLongPtrW, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId,
+    IsIconic, IsWindowVisible, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+};
+use windows::core::{BOOL, PWSTR};
+
+use crate::apps::Identity;
+
+/// A window the taskbar would show.
+#[derive(Debug, Clone)]
+pub struct Found {
+    pub hwnd: HWND,
+    pub identity: Identity,
+    pub title: String,
+    pub minimized: bool,
+}
+
+/// Program paths by process id, so each process is looked up once.
+#[derive(Debug, Default)]
+pub struct ProcessCache {
+    by_pid: HashMap<u32, (Option<PathBuf>, Option<String>)>,
+}
+
+impl ProcessCache {
+    /// Forgets processes that have no windows any more.
+    pub fn retain(&mut self, alive: &[u32]) {
+        self.by_pid.retain(|pid, _| alive.contains(pid));
+    }
+
+    fn lookup(&mut self, pid: u32) -> (Option<PathBuf>, Option<String>) {
+        self.by_pid
+            .entry(pid)
+            .or_insert_with(|| process_identity(pid))
+            .clone()
+    }
+}
+
+/// Every window the taskbar would show, top of the z-order first. Skips the
+/// windows of `own_pid` (the dock and its previews).
+pub fn taskbar_windows(cache: &mut ProcessCache, own_pid: u32) -> Vec<Found> {
+    let mut handles: Vec<HWND> = Vec::new();
+    // SAFETY: `collect` matches WNDENUMPROC and `handles` outlives the call.
+    let _ = unsafe {
+        EnumWindows(
+            Some(collect),
+            LPARAM(std::ptr::from_mut(&mut handles) as isize),
+        )
+    };
+    let mut found = Vec::new();
+    let mut pids = Vec::new();
+    for hwnd in handles {
+        if !is_taskbar_window(hwnd) {
+            continue;
+        }
+        let pid = window_pid(hwnd);
+        if pid == own_pid || pid == 0 {
+            continue;
+        }
+        let title = window_text(hwnd);
+        if title.is_empty() {
+            continue;
+        }
+        let identity = identify(hwnd, pid, cache);
+        pids.push(pid);
+        found.push(Found {
+            hwnd,
+            identity,
+            title,
+            // SAFETY: plain query on a window handle.
+            minimized: unsafe { IsIconic(hwnd) }.as_bool(),
+        });
+    }
+    cache.retain(&pids);
+    found
+}
+
+unsafe extern "system" fn collect(hwnd: HWND, lparam: LPARAM) -> BOOL {
+    // SAFETY: `lparam` is the `Vec<HWND>` passed by `taskbar_windows`,
+    // alive and not otherwise borrowed during the enumeration.
+    let handles = unsafe { &mut *(lparam.0 as *mut Vec<HWND>) };
+    handles.push(hwnd);
+    BOOL::from(true)
+}
+
+/// The taskbar's rule: visible, not cloaked (another virtual desktop, a
+/// suspended app), and either unowned and not a tool window, or marked as
+/// an app window.
+pub fn is_taskbar_window(hwnd: HWND) -> bool {
+    // SAFETY: plain queries on a window handle; a stale handle just fails.
+    if !unsafe { IsWindowVisible(hwnd) }.as_bool() || is_cloaked(hwnd) {
+        return false;
+    }
+    // SAFETY: as above.
+    let ex = unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) };
+    // Extended styles live in the low 32 bits.
+    let ex = u32::try_from(ex & 0xFFFF_FFFF).unwrap_or(0);
+    if ex & WS_EX_APPWINDOW.0 != 0 {
+        return true;
+    }
+    if ex & (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0) != 0 {
+        return false;
+    }
+    // SAFETY: as above.
+    let owner = unsafe { GetWindow(hwnd, GW_OWNER) }.unwrap_or_default();
+    if !owner.is_invalid() {
+        return false;
+    }
+    !matches!(
+        class_name(hwnd).as_str(),
+        "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "Progman" | "WorkerW"
+    )
+}
+
+fn is_cloaked(hwnd: HWND) -> bool {
+    let mut cloaked = 0u32;
+    // SAFETY: `cloaked` is a valid u32 out-buffer of the size passed.
+    let result = unsafe {
+        DwmGetWindowAttribute(
+            hwnd,
+            DWMWA_CLOAKED,
+            std::ptr::from_mut(&mut cloaked).cast(),
+            4,
+        )
+    };
+    result.is_ok() && cloaked != 0
+}
+
+/// The window the taskbar shows for `hwnd`: itself, or the window that owns
+/// it (a dialog belongs to its app's window).
+pub fn root_owner(hwnd: HWND) -> HWND {
+    // SAFETY: plain query on a window handle.
+    unsafe { GetAncestor(hwnd, GA_ROOTOWNER) }
+}
+
+pub fn window_pid(hwnd: HWND) -> u32 {
+    let mut pid = 0u32;
+    // SAFETY: `pid` is a valid out-pointer.
+    unsafe { GetWindowThreadProcessId(hwnd, Some(&raw mut pid)) };
+    pid
+}
+
+pub fn window_text(hwnd: HWND) -> String {
+    // SAFETY: plain query on a window handle.
+    let len = unsafe { GetWindowTextLengthW(hwnd) };
+    let Ok(len) = usize::try_from(len) else {
+        return String::new();
+    };
+    if len == 0 {
+        return String::new();
+    }
+    let mut buffer = vec![0u16; len + 1];
+    // SAFETY: `buffer` holds `len + 1` characters.
+    let copied = unsafe { GetWindowTextW(hwnd, &mut buffer) };
+    String::from_utf16_lossy(&buffer[..usize::try_from(copied).unwrap_or(0).min(len)])
+}
+
+pub fn class_name(hwnd: HWND) -> String {
+    let mut buffer = [0u16; 128];
+    // SAFETY: `buffer` is a valid buffer of its length.
+    let len = unsafe { GetClassNameW(hwnd, &mut buffer) };
+    String::from_utf16_lossy(&buffer[..usize::try_from(len).unwrap_or(0).min(buffer.len())])
+}
+
+/// What app a window belongs to: the AUMID on the window (browsers and other
+/// apps set one per window), else the packaged app's AUMID, else the program.
+fn identify(hwnd: HWND, pid: u32, cache: &mut ProcessCache) -> Identity {
+    // A Store app's frame window belongs to ApplicationFrameHost; the app
+    // itself is the process of the core window inside it.
+    let pid = if class_name(hwnd) == "ApplicationFrameWindow" {
+        core_window_pid(hwnd, pid).unwrap_or(pid)
+    } else {
+        pid
+    };
+    let (exe, package_aumid) = cache.lookup(pid);
+    Identity {
+        aumid: window_aumid(hwnd).or(package_aumid),
+        exe,
+    }
+}
+
+fn core_window_pid(frame: HWND, frame_pid: u32) -> Option<u32> {
+    let mut found: (u32, u32) = (frame_pid, 0);
+    // SAFETY: `find_core` matches WNDENUMPROC and `found` outlives the call.
+    let _ = unsafe {
+        EnumChildWindows(
+            Some(frame),
+            Some(find_core),
+            LPARAM(std::ptr::from_mut(&mut found) as isize),
+        )
+    };
+    (found.1 != 0).then_some(found.1)
+}
+
+unsafe extern "system" fn find_core(hwnd: HWND, lparam: LPARAM) -> BOOL {
+    // SAFETY: `lparam` is the `(u32, u32)` passed by `core_window_pid`.
+    let found = unsafe { &mut *(lparam.0 as *mut (u32, u32)) };
+    let pid = window_pid(hwnd);
+    if pid != found.0 && class_name(hwnd) == "Windows.UI.Core.CoreWindow" {
+        found.1 = pid;
+        return BOOL::from(false);
+    }
+    BOOL::from(true)
+}
+
+/// The AUMID an app set on this window, if any.
+pub fn window_aumid(hwnd: HWND) -> Option<String> {
+    // SAFETY: plain call; the store is released when dropped.
+    let store: IPropertyStore = unsafe { SHGetPropertyStoreForWindow(hwnd) }.ok()?;
+    property_string(&store, &PKEY_AppUserModel_ID)
+}
+
+/// A string property, or `None` if it is empty or not a string.
+pub fn property_string(
+    store: &IPropertyStore,
+    key: &windows::Win32::Foundation::PROPERTYKEY,
+) -> Option<String> {
+    // SAFETY: `key` is a valid property key.
+    let value = unsafe { store.GetValue(key) }.ok()?;
+    // SAFETY: `value` is a valid PROPVARIANT owned by us.
+    let text = unsafe { PropVariantToStringAlloc(&raw const value) }.ok()?;
+    // SAFETY: `text` is a NUL-terminated string from the call above.
+    let string = unsafe { text.to_string() }.ok();
+    // SAFETY: allocated by PropVariantToStringAlloc, freed once here.
+    unsafe { CoTaskMemFree(Some(text.0.cast())) };
+    string.filter(|value| !value.is_empty())
+}
+
+struct Process(HANDLE);
+
+impl Drop for Process {
+    fn drop(&mut self) {
+        // SAFETY: the handle came from OpenProcess and is closed only here.
+        let _ = unsafe { CloseHandle(self.0) };
+    }
+}
+
+/// A process's program path and, for a packaged (Store) app, its AUMID.
+fn process_identity(pid: u32) -> (Option<PathBuf>, Option<String>) {
+    // SAFETY: plain call; the handle is closed by `Process`.
+    let Ok(handle) = (unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }) else {
+        return (None, None);
+    };
+    let process = Process(handle);
+    let mut buffer = vec![0u16; 1024];
+    let mut len = u32::try_from(buffer.len()).unwrap_or(0);
+    // SAFETY: `buffer` holds `len` characters and outlives the call.
+    let exe = unsafe {
+        QueryFullProcessImageNameW(
+            process.0,
+            PROCESS_NAME_WIN32,
+            PWSTR(buffer.as_mut_ptr()),
+            &raw mut len,
+        )
+    }
+    .ok()
+    .map(|()| {
+        PathBuf::from(String::from_utf16_lossy(
+            &buffer[..usize::try_from(len).unwrap_or(0).min(buffer.len())],
+        ))
+    });
+    let mut aumid = vec![0u16; 512];
+    let mut aumid_len = u32::try_from(aumid.len()).unwrap_or(0);
+    // SAFETY: `aumid` holds `aumid_len` characters and outlives the call.
+    let packaged = unsafe {
+        GetApplicationUserModelId(
+            process.0,
+            &raw mut aumid_len,
+            Some(PWSTR(aumid.as_mut_ptr())),
+        )
+    };
+    let aumid = (packaged.0 == 0).then(|| {
+        let end = usize::try_from(aumid_len)
+            .unwrap_or(0)
+            .saturating_sub(1)
+            .min(aumid.len());
+        String::from_utf16_lossy(&aumid[..end])
+    });
+    (exe, aumid.filter(|id| !id.is_empty()))
+}

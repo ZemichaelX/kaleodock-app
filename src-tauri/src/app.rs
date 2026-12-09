@@ -138,6 +138,13 @@ pub fn run() -> ExitCode {
         }
         other => warn!(outcome = ?other, "settings"),
     }
+    // Apps are found while the dock window is created, so the first frame
+    // can show them.
+    let scale = kaleo_core::win::monitor::primary_monitor().map_or(1.0, |(_, scale)| scale);
+    crate::apps::start(
+        &settings.apps,
+        kaleo_core::apps::icon_px(settings.dock.size.height(), scale),
+    );
     let taskbar: SharedTaskbar = Arc::new(Mutex::new(TaskbarService::new(
         new_guard(),
         settings.taskbar.mode,
@@ -226,6 +233,7 @@ fn build_and_run(
         })
         .setup(move |app| {
             ipc.mount_events(app);
+            crate::apps::attach(app.handle());
             dock::start(app.handle(), setup_taskbar, dock_settings, watchdog)?;
             if let Some(signals) = signals {
                 listen(app.handle().clone(), signals);

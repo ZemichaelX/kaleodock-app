@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DockCore, DockPlacement } from "../ipc/core";
 import { Dock } from "./Dock";
 
-const placed: DockPlacement = { edge: "bottom", size: "m", reserve: true, glassPx: 62, gapPx: 8, movePx: 0 };
+const placed: DockPlacement = { edge: "bottom", size: "m", reserve: true, glassPx: 62, gapPx: 8, grownPx: 0, movePx: 0 };
 
 function fakeCore() {
   let listener: ((placement: DockPlacement) => void) | undefined;
@@ -28,6 +28,13 @@ function fakeCore() {
       pulseListener = next;
       return Promise.resolve(stopPulse);
     }),
+    getApps: vi.fn(() => Promise.resolve([])),
+    onApps: vi.fn(() => Promise.resolve(() => undefined)),
+    getAppIcons: vi.fn(() => Promise.resolve([])),
+    onAppIcons: vi.fn(() => Promise.resolve(() => undefined)),
+    clickApp: vi.fn(() => Promise.resolve()),
+    launchApp: vi.fn(() => Promise.resolve()),
+    openAppMenu: vi.fn(() => Promise.resolve()),
   } satisfies DockCore;
   return {
     core,
@@ -168,7 +175,10 @@ describe("Dock", () => {
       const animate = vi.spyOn(Element.prototype, "animate");
       const media = vi
         .spyOn(window, "matchMedia")
-        .mockImplementation((query) => ({ matches: true, media: query }) as MediaQueryList);
+        .mockImplementation(
+          (query) =>
+            ({ matches: true, media: query, addEventListener: vi.fn(), removeEventListener: vi.fn() }) as unknown as MediaQueryList,
+        );
       const { core, emit } = await mounted();
       act(() => {
         emit(off);
@@ -227,7 +237,10 @@ describe("Dock", () => {
       const animate = vi.spyOn(Element.prototype, "animate");
       const media = vi
         .spyOn(window, "matchMedia")
-        .mockImplementation((query) => ({ matches: true, media: query }) as MediaQueryList);
+        .mockImplementation(
+          (query) =>
+            ({ matches: true, media: query, addEventListener: vi.fn(), removeEventListener: vi.fn() }) as unknown as MediaQueryList,
+        );
       const { pulse, glow } = await mountedForPulse();
       animate.mockClear();
       act(() => {

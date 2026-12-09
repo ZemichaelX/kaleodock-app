@@ -2,9 +2,14 @@ fn main() {
     // Only the commands listed here exist for the UI, and each one must also
     // be granted to a window in capabilities/.
     let manifest = tauri_build::AppManifest::new().commands(&[
+        "click_app",
         "dock_ready",
         "dock_settled",
+        "get_app_icons",
+        "get_apps",
         "get_dock_placement",
+        "launch_app",
+        "open_app_menu",
         "open_dock_menu",
         "report_hover_frame",
         "set_dock_active",

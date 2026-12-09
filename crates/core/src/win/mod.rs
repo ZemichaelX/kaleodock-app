@@ -3,6 +3,7 @@
 //! frees it.
 
 pub mod appbar;
+pub mod apps;
 pub mod instance;
 pub mod monitor;
 pub mod rehide;

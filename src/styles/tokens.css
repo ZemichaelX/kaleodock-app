@@ -28,6 +28,8 @@
   --kd-accent-create-hi: #FFC2D8;
   --kd-accent-create-text: #92264D;
   --kd-accent-create-on: #2A0B17;
+  --kd-accent-glow: #7FD8C68C;
+  --kd-accent-soft: #1F7A6B33;
   --kd-type-display-hero-family: "Funnel Display", system-ui, sans-serif;
   --kd-type-display-hero-size: 64px;
   --kd-type-display-hero-line: 60px;
@@ -170,6 +172,7 @@
   --kd-rim-shade: #16181B14;
   --kd-shadow-drop: #16181B1F;
   --kd-glass-clear-fill: #FBFAF71A;
+  --kd-accent-mark: #1F7A6B;
   --kd-shadow-clear: 0px 12px 32px #16181B1F;
 }
 
@@ -189,6 +192,7 @@
     --kd-rim-shade: #00000047;
     --kd-shadow-drop: #00000047;
     --kd-glass-clear-fill: #0E101433;
+    --kd-accent-mark: #7FD8C6;
     --kd-shadow-clear: 0px 12px 32px #00000047;
   }
 }

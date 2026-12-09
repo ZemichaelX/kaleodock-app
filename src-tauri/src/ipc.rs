@@ -68,6 +68,10 @@ pub struct DockPlacement {
     pub glass_px: u32,
     /// Distance from the window's screen-edge side to the glass.
     pub gap_px: u32,
+    /// Room added on the window's inner side while the pointer is on the
+    /// dock, for magnified icons. Non-zero: keep the glass anchored to the
+    /// screen-edge side.
+    pub grown_px: u32,
     /// Non-zero while the glass moves: how far it moved toward the screen
     /// edge (negative: away from it). The UI animates it there with a
     /// transform, then calls `dockSettled`.
@@ -82,6 +86,7 @@ impl Default for DockPlacement {
             reserve: true,
             glass_px: 62,
             gap_px: 8,
+            grown_px: 0,
             move_px: 0,
         }
     }
@@ -102,6 +107,101 @@ pub fn pulse<R: Runtime>(app: &AppHandle<R>) {
     if let Err(err) = DockPulse.emit(app) {
         tracing::warn!(%err, "could not pulse the dock");
     }
+}
+
+/// One window of an app in the dock.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct DockWindowInfo {
+    /// The window's handle, as text (it can be larger than a JS number).
+    pub id: String,
+    pub title: String,
+    pub minimized: bool,
+}
+
+/// One app in the dock: pinned, running or both.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct DockAppInfo {
+    /// Stable for the app (its AUMID or program path); icons are keyed by it.
+    pub key: String,
+    pub name: String,
+    pub pinned: bool,
+    /// One of its windows is in front.
+    pub active: bool,
+    /// A window flashed for attention and hasn't been looked at since.
+    pub attention: bool,
+    /// Open windows, oldest first. Empty: not running.
+    pub windows: Vec<DockWindowInfo>,
+}
+
+/// An app's icon, as a `data:image/png` URL.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct AppIcon {
+    pub key: String,
+    pub url: String,
+}
+
+/// The dock's apps changed: the whole list, in dock order.
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+pub struct AppsChanged(pub Vec<DockAppInfo>);
+
+/// Icons for apps the UI hasn't had icons for (or all of them again, at a
+/// new size).
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+pub struct AppIconsAdded(pub Vec<AppIcon>);
+
+/// The core's copy of the apps and their icons, for a UI that (re)loads.
+/// Written by the apps service, which starts before the UI exists.
+pub static APPS: Mutex<Vec<DockAppInfo>> = Mutex::new(Vec::new());
+pub static ICONS: Mutex<Vec<AppIcon>> = Mutex::new(Vec::new());
+
+#[tauri::command]
+#[specta::specta]
+fn get_apps() -> Vec<DockAppInfo> {
+    APPS.lock().map(|apps| apps.clone()).unwrap_or_default()
+}
+
+#[tauri::command]
+#[specta::specta]
+fn get_app_icons() -> Vec<AppIcon> {
+    ICONS.lock().map(|icons| icons.clone()).unwrap_or_default()
+}
+
+/// A click on an app: brings it forward, steps through its windows,
+/// minimises it if it is already in front, or starts it.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn click_app(key: String) {
+    #[cfg(windows)]
+    crate::apps::click(key);
+    #[cfg(not(windows))]
+    let _ = key;
+}
+
+/// Starts another copy of an app (middle click, or Shift and click).
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn launch_app(key: String) {
+    #[cfg(windows)]
+    crate::apps::launch(key);
+    #[cfg(not(windows))]
+    let _ = key;
+}
+
+/// Opens an app's right-click menu (native): recent files, the app, pin or
+/// unpin, close.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn open_app_menu(window: WebviewWindow, key: String) {
+    #[cfg(windows)]
+    crate::apps::open_menu(&window, &key);
+    #[cfg(not(windows))]
+    let _ = (window, key);
 }
 
 /// The core's copy of the placement: the single source of truth.
@@ -126,6 +226,8 @@ pub fn publish_placement<R: Runtime>(app: &AppHandle<R>, placement: DockPlacemen
 #[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
 fn set_dock_active<R: Runtime>(app: AppHandle<R>, active: bool) {
     crate::memory::set_active(&app, active);
+    #[cfg(windows)]
+    crate::dock::set_hover(&app, active);
 }
 
 /// The pointer arrived and the dock drew its first frame `latency_us`
@@ -189,14 +291,24 @@ fn open_dock_menu<R: Runtime>(window: WebviewWindow<R>) {
 pub fn builder() -> Builder<tauri::Wry> {
     Builder::<tauri::Wry>::new()
         .commands(collect_commands![
+            click_app,
             dock_ready::<tauri::Wry>,
             dock_settled::<tauri::Wry>,
+            get_app_icons,
+            get_apps,
             get_dock_placement,
+            launch_app,
+            open_app_menu,
             open_dock_menu::<tauri::Wry>,
             report_hover_frame::<tauri::Wry>,
             set_dock_active::<tauri::Wry>,
         ])
-        .events(collect_events![DockPlacementChanged, DockPulse])
+        .events(collect_events![
+            AppIconsAdded,
+            AppsChanged,
+            DockPlacementChanged,
+            DockPulse
+        ])
 }
 
 #[cfg(test)]

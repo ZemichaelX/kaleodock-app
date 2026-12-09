@@ -1,0 +1,440 @@
+//! Apps in the dock: pinned apps and open windows, grouped by app.
+//!
+//! Pure logic, unit-tested on any OS. The Windows side (`win::apps`) finds
+//! the windows and what app each belongs to; this module decides what the
+//! dock shows, in what order, and what a click does.
+//!
+//! An app is known by its App User Model ID (AUMID) when it has one (Store
+//! apps, and desktop apps that set one, such as browsers and editors), and
+//! otherwise by its program's path, the way the Windows taskbar groups them.
+
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+
+/// What identifies an app. Comparisons ignore case, as Windows does for
+/// both AUMIDs and paths.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Identity {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aumid: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exe: Option<PathBuf>,
+}
+
+impl Identity {
+    /// The key the dock groups by: the AUMID if there is one, else the path.
+    #[must_use]
+    pub fn key(&self) -> String {
+        match (&self.aumid, &self.exe) {
+            (Some(aumid), _) => format!("aumid:{}", aumid.to_lowercase()),
+            (None, Some(exe)) => format!("path:{}", exe.to_string_lossy().to_lowercase()),
+            (None, None) => String::from("unknown"),
+        }
+    }
+
+    fn aumid_key(&self) -> Option<String> {
+        self.aumid.as_deref().map(str::to_lowercase)
+    }
+
+    fn exe_key(&self) -> Option<String> {
+        self.exe
+            .as_deref()
+            .map(|exe| exe.to_string_lossy().to_lowercase())
+    }
+
+    /// Whether a window with this identity belongs to `pin`. The AUMIDs
+    /// decide when both have one. A program can set its AUMID for the whole
+    /// process, where other programs can't read it, so a window without one
+    /// still matches a pinned shortcut that has one by program path.
+    #[must_use]
+    pub fn belongs_to(&self, pin: &Self) -> bool {
+        match (self.aumid_key(), pin.aumid_key()) {
+            (Some(window), Some(pinned)) => window == pinned,
+            _ => self.exe_key().is_some() && self.exe_key() == pin.exe_key(),
+        }
+    }
+}
+
+/// How to start an app.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+pub enum Launch {
+    /// A shortcut (`.lnk`): keeps the app's arguments and working folder.
+    Shortcut { path: PathBuf },
+    /// A Store app or any app Windows lists by AUMID
+    /// (`shell:AppsFolder\<aumid>`).
+    AppsFolder { aumid: String },
+    /// A program, started without arguments.
+    Exe { path: PathBuf },
+}
+
+/// A pinned app, as saved in the settings.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PinnedApp {
+    pub name: String,
+    pub identity: Identity,
+    pub launch: Launch,
+}
+
+/// The apps section of the settings.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AppsSettings {
+    /// In dock order.
+    pub pinned: Vec<PinnedApp>,
+    /// The Windows taskbar's pins were copied in once, on the first start.
+    pub imported_taskbar_pins: bool,
+}
+
+/// An open window the taskbar would show.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OpenWindow {
+    /// The window handle, as a number.
+    pub id: u64,
+    pub identity: Identity,
+    pub title: String,
+    /// The app's name, for apps that aren't pinned.
+    pub app_name: String,
+    /// How to start another copy, for apps that aren't pinned.
+    pub launch: Option<Launch>,
+    pub minimized: bool,
+    /// The window flashed for attention and hasn't been looked at since.
+    pub attention: bool,
+}
+
+/// One app in the dock.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DockApp {
+    pub key: String,
+    pub name: String,
+    pub identity: Identity,
+    pub pinned: bool,
+    /// Its windows, oldest first.
+    pub windows: Vec<u64>,
+    /// One of its windows is in the foreground.
+    pub active: bool,
+    pub attention: bool,
+    pub launch: Option<Launch>,
+}
+
+/// Keeps the order of apps that aren't pinned: the order they opened in,
+/// so a running app never jumps around while it stays open.
+#[derive(Debug, Default)]
+pub struct Arranger {
+    running: Vec<String>,
+}
+
+impl Arranger {
+    /// The dock's apps: pinned apps in their order, then the other running
+    /// apps in the order they opened. `windows` comes oldest first.
+    pub fn arrange(
+        &mut self,
+        pins: &[PinnedApp],
+        windows: &[OpenWindow],
+        foreground: Option<u64>,
+    ) -> Vec<DockApp> {
+        let mut apps: Vec<DockApp> = pins
+            .iter()
+            .map(|pin| DockApp {
+                key: pin.identity.key(),
+                name: pin.name.clone(),
+                identity: pin.identity.clone(),
+                pinned: true,
+                windows: Vec::new(),
+                active: false,
+                attention: false,
+                launch: Some(pin.launch.clone()),
+            })
+            .collect();
+        let pinned = apps.len();
+        for window in windows {
+            let index = apps[..pinned]
+                .iter()
+                .position(|app| window.identity.belongs_to(&app.identity))
+                .or_else(|| {
+                    let key = window.identity.key();
+                    apps[pinned..]
+                        .iter()
+                        .position(|app| app.key == key)
+                        .map(|found| found + pinned)
+                });
+            let index = index.unwrap_or_else(|| {
+                apps.push(DockApp {
+                    key: window.identity.key(),
+                    name: window.app_name.clone(),
+                    identity: window.identity.clone(),
+                    pinned: false,
+                    windows: Vec::new(),
+                    active: false,
+                    attention: false,
+                    launch: window.launch.clone(),
+                });
+                apps.len() - 1
+            });
+            if let Some(app) = apps.get_mut(index) {
+                app.windows.push(window.id);
+                app.active |= foreground == Some(window.id);
+                app.attention |= window.attention;
+            }
+        }
+        let mut running = apps.split_off(pinned);
+        // Apps seen before keep their place; new ones go at the end.
+        self.running
+            .retain(|key| running.iter().any(|app| &app.key == key));
+        for app in &running {
+            if !self.running.contains(&app.key) {
+                self.running.push(app.key.clone());
+            }
+        }
+        running.sort_by_key(|app| self.running.iter().position(|key| key == &app.key));
+        apps.extend(running);
+        apps
+    }
+}
+
+/// App icons are 28 DIP on the M dock and grow with the dock size and with
+/// hover magnification (1.35). Icons are made at that largest size, in
+/// physical pixels, rounded up to a multiple of 8, so they never scale up.
+#[must_use]
+pub fn icon_px(dock_height_dip: f64, scale: f64) -> u32 {
+    const ICON_M: f64 = 28.0;
+    const DOCK_M: f64 = 62.0;
+    const MAGNIFY: f64 = 1.35;
+    let px = (ICON_M * dock_height_dip / DOCK_M * MAGNIFY * scale.max(1.0)).ceil();
+    let px = if px.is_finite() {
+        px.clamp(16.0, 256.0)
+    } else {
+        64.0
+    };
+    // Within 16..=256 after the clamp.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let px = px as u32;
+    px.div_ceil(8) * 8
+}
+
+/// What a click on an app does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Click {
+    /// Not running: start it.
+    Launch,
+    /// Bring this window to the front (restoring it if minimised).
+    Focus(u64),
+    /// Its only window is already in front: minimise it, as the taskbar does.
+    Minimize(u64),
+}
+
+/// Decides what a click on `app` does. `recent` lists windows most recently
+/// active first. A click on a background app brings its most recently used
+/// window forward; clicking again steps through its other windows.
+#[must_use]
+pub fn click(app: &DockApp, foreground: Option<u64>, recent: &[u64]) -> Click {
+    let Some(&first) = app.windows.first() else {
+        return Click::Launch;
+    };
+    if let Some(front) = foreground.filter(|front| app.windows.contains(front)) {
+        if app.windows.len() == 1 {
+            return Click::Minimize(front);
+        }
+        let at = app
+            .windows
+            .iter()
+            .position(|&id| id == front)
+            .unwrap_or_default();
+        let next = app.windows.get(at + 1).copied().unwrap_or(first);
+        return Click::Focus(next);
+    }
+    let latest = recent
+        .iter()
+        .find(|id| app.windows.contains(id))
+        .copied()
+        .unwrap_or(first);
+    Click::Focus(latest)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn exe(path: &str) -> Identity {
+        Identity {
+            aumid: None,
+            exe: Some(PathBuf::from(path)),
+        }
+    }
+
+    fn aumid(id: &str, path: &str) -> Identity {
+        Identity {
+            aumid: Some(id.into()),
+            exe: Some(PathBuf::from(path)),
+        }
+    }
+
+    fn pin(name: &str, identity: Identity) -> PinnedApp {
+        PinnedApp {
+            name: name.into(),
+            launch: Launch::Exe {
+                path: identity.exe.clone().unwrap_or_default(),
+            },
+            identity,
+        }
+    }
+
+    fn window(id: u64, identity: Identity) -> OpenWindow {
+        OpenWindow {
+            id,
+            app_name: identity.key(),
+            identity,
+            title: format!("window {id}"),
+            launch: None,
+            minimized: false,
+            attention: false,
+        }
+    }
+
+    fn keys(apps: &[DockApp]) -> Vec<String> {
+        apps.iter().map(|app| app.name.clone()).collect()
+    }
+
+    #[test]
+    fn pinned_apps_come_first_then_running_ones_in_the_order_they_opened() {
+        let pins = [
+            pin(
+                "Files",
+                aumid("Microsoft.Windows.Explorer", r"C:\Windows\explorer.exe"),
+            ),
+            pin("Notepad", exe(r"C:\Windows\notepad.exe")),
+        ];
+        let windows = [
+            window(10, exe(r"C:\Tools\b.exe")),
+            window(11, exe(r"C:\Windows\NOTEPAD.EXE")),
+            window(12, exe(r"C:\Tools\a.exe")),
+        ];
+        let apps = Arranger::default().arrange(&pins, &windows, Some(11));
+        assert_eq!(
+            keys(&apps),
+            [
+                "Files",
+                "Notepad",
+                r"path:c:\tools\b.exe",
+                r"path:c:\tools\a.exe"
+            ]
+        );
+        let notepad = &apps[1];
+        assert_eq!(notepad.windows, [11]);
+        assert!(notepad.active && notepad.pinned);
+        assert!(apps[0].windows.is_empty() && !apps[0].active);
+    }
+
+    #[test]
+    fn windows_of_one_app_are_grouped() {
+        let windows = [
+            window(1, exe(r"C:\a.exe")),
+            window(2, exe(r"C:\b.exe")),
+            window(3, exe(r"C:\A.exe")),
+        ];
+        let apps = Arranger::default().arrange(&[], &windows, None);
+        assert_eq!(apps.len(), 2);
+        assert_eq!(apps[0].windows, [1, 3]);
+    }
+
+    #[test]
+    fn a_running_app_keeps_its_place_while_others_come_and_go() {
+        let mut arranger = Arranger::default();
+        let a = window(1, exe(r"C:\a.exe"));
+        let b = window(2, exe(r"C:\b.exe"));
+        let c = window(3, exe(r"C:\c.exe"));
+        arranger.arrange(&[], &[a.clone(), b.clone()], None);
+        // a's window closes and reopens with a new handle: it goes last.
+        let reopened = window(4, exe(r"C:\a.exe"));
+        let apps = arranger.arrange(&[], &[b.clone(), c.clone()], None);
+        assert_eq!(keys(&apps), [r"path:c:\b.exe", r"path:c:\c.exe"]);
+        // The window list comes in any order; the dock order stays.
+        let apps = arranger.arrange(&[], &[c, reopened, b], None);
+        assert_eq!(
+            keys(&apps),
+            [r"path:c:\b.exe", r"path:c:\c.exe", r"path:c:\a.exe"]
+        );
+    }
+
+    #[test]
+    fn aumids_decide_when_both_sides_have_one() {
+        // Two Chrome profiles: same program, different AUMIDs.
+        let work = aumid("Chrome.Work", r"C:\Chrome\chrome.exe");
+        let home = aumid("Chrome.Home", r"C:\Chrome\chrome.exe");
+        assert!(!work.belongs_to(&home));
+        assert!(work.belongs_to(&aumid("chrome.work", r"D:\elsewhere.exe")));
+        // A process-wide AUMID can't be read, so the path decides.
+        let code = aumid("Microsoft.VisualStudioCode", r"C:\Code\Code.exe");
+        assert!(exe(r"c:\code\code.exe").belongs_to(&code));
+        // Nothing to compare: never a match.
+        assert!(!Identity::default().belongs_to(&Identity::default()));
+    }
+
+    #[test]
+    fn attention_shows_on_the_app() {
+        let mut flashing = window(1, exe(r"C:\a.exe"));
+        flashing.attention = true;
+        let apps = Arranger::default().arrange(&[], &[flashing, window(2, exe(r"C:\a.exe"))], None);
+        assert!(apps[0].attention);
+    }
+
+    fn app(windows: &[u64]) -> DockApp {
+        DockApp {
+            key: "k".into(),
+            name: "App".into(),
+            identity: Identity::default(),
+            pinned: true,
+            windows: windows.to_vec(),
+            active: false,
+            attention: false,
+            launch: None,
+        }
+    }
+
+    #[test]
+    fn clicks_launch_focus_minimise_and_step_through_windows() {
+        assert_eq!(click(&app(&[]), None, &[]), Click::Launch);
+        assert_eq!(click(&app(&[5]), Some(9), &[]), Click::Focus(5));
+        assert_eq!(click(&app(&[5]), Some(5), &[]), Click::Minimize(5));
+        // In the background: the window used last comes forward.
+        assert_eq!(
+            click(&app(&[5, 6, 7]), Some(9), &[9, 6, 5]),
+            Click::Focus(6)
+        );
+        // In front: the next one, then around again.
+        assert_eq!(click(&app(&[5, 6, 7]), Some(6), &[6]), Click::Focus(7));
+        assert_eq!(click(&app(&[5, 6, 7]), Some(7), &[7]), Click::Focus(5));
+    }
+
+    #[test]
+    fn icons_are_made_at_the_largest_size_they_are_shown() {
+        // M at 100%: 28 x 1.35 = 37.8, rounded up to 40.
+        assert_eq!(icon_px(62.0, 1.0), 40);
+        // L at 200%: 34.3 x 1.35 x 2 = 92.6, rounded up to 96.
+        assert_eq!(icon_px(76.0, 2.0), 96);
+        assert_eq!(icon_px(48.0, 1.25), 40);
+        // An unknown scale counts as 100%.
+        assert_eq!(icon_px(62.0, f64::NAN), 40);
+    }
+
+    #[test]
+    fn pinned_apps_round_trip_through_json() -> Result<(), serde_json::Error> {
+        let settings = AppsSettings {
+            pinned: vec![PinnedApp {
+                name: "Terminal".into(),
+                identity: aumid("Microsoft.WindowsTerminal_8wekyb3d8bbwe!App", r"C:\wt.exe"),
+                launch: Launch::AppsFolder {
+                    aumid: "Microsoft.WindowsTerminal_8wekyb3d8bbwe!App".into(),
+                },
+            }],
+            imported_taskbar_pins: true,
+        };
+        let json = serde_json::to_string(&settings)?;
+        assert!(json.contains(r#""kind":"appsFolder""#));
+        assert_eq!(serde_json::from_str::<AppsSettings>(&json)?, settings);
+        Ok(())
+    }
+}

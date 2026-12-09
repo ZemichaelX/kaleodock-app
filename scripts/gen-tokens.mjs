@@ -62,6 +62,14 @@ for (const [scene, accent] of Object.entries(source.color.accent)) {
   }
 }
 
+// The active accent. Scenes (step 6) will switch it; until then it is
+// Focus, the only Scene whose mark, glow and soft are resolved in Figma.
+const focus = source.color.accent.focus;
+light.set("--kd-accent-mark", hex(focus.mark.light, "accent.focus.mark.light"));
+dark.set("--kd-accent-mark", hex(focus.mark.dark, "accent.focus.mark.dark"));
+shared.set("--kd-accent-glow", hex(focus.glow, "accent.focus.glow"));
+shared.set("--kd-accent-soft", hex(focus.soft, "accent.focus.soft"));
+
 // Shadows.
 const drop = source.shadow.drop;
 for (const [mode, target] of [["light", light], ["dark", dark]]) {

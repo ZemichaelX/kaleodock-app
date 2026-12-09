@@ -9,6 +9,11 @@ import * as __TAURI_EVENT from "@tauri-apps/api/event";
 /** Commands */
 export const commands = {
 	/**
+	 *  A click on an app: brings it forward, steps through its windows,
+	 *  minimises it if it is already in front, or starts it.
+	 */
+	clickApp: (key: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("click_app", { key }, options),
+	/**
 	 *  The UI painted its first frame. Once the core has also shown the window,
 	 *  the dock is on screen: that moment is logged as the start-up time CI reads.
 	 */
@@ -18,7 +23,16 @@ export const commands = {
 	 *  anchored to the side of the window that stays put.
 	 */
 	dockSettled: (options?: InvokeOptions) => __TAURI_INVOKE<void>("dock_settled", undefined, options),
+	getAppIcons: (options?: InvokeOptions) => __TAURI_INVOKE<AppIcon[]>("get_app_icons", undefined, options),
+	getApps: (options?: InvokeOptions) => __TAURI_INVOKE<DockAppInfo[]>("get_apps", undefined, options),
 	getDockPlacement: (options?: InvokeOptions) => __TAURI_INVOKE<DockPlacement>("get_dock_placement", undefined, options),
+	/**  Starts another copy of an app (middle click, or Shift and click). */
+	launchApp: (key: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("launch_app", { key }, options),
+	/**
+	 *  Opens an app's right-click menu (native): recent files, the app, pin or
+	 *  unpin, close.
+	 */
+	openAppMenu: (key: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_app_menu", { key }, options),
 	/**  Opens the dock's right-click menu (a native menu, no extra web view). */
 	openDockMenu: (options?: InvokeOptions) => __TAURI_INVOKE<void>("open_dock_menu", undefined, options),
 	/**
@@ -34,11 +48,42 @@ export const commands = {
 
 /** Events */
 export const events = {
+	appIconsAdded: makeEvent<AppIconsAdded, AppIconsAdded>("app-icons-added"),
+	appsChanged: makeEvent<AppsChanged, AppsChanged>("apps-changed"),
 	dockPlacementChanged: makeEvent<DockPlacementChanged, DockPlacementChanged>("dock-placement-changed"),
 	dockPulse: makeEvent<DockPulse, DockPulse>("dock-pulse"),
 };
 
 /* Types */
+/**  An app's icon, as a `data:image/png` URL. */
+export type AppIcon = {
+	key: string,
+	url: string,
+};
+
+/**
+ *  Icons for apps the UI hasn't had icons for (or all of them again, at a
+ *  new size).
+ */
+export type AppIconsAdded = AppIcon[];
+
+/**  The dock's apps changed: the whole list, in dock order. */
+export type AppsChanged = DockAppInfo[];
+
+/**  One app in the dock: pinned, running or both. */
+export type DockAppInfo = {
+	/**  Stable for the app (its AUMID or program path); icons are keyed by it. */
+	key: string,
+	name: string,
+	pinned: boolean,
+	/**  One of its windows is in front. */
+	active: boolean,
+	/**  A window flashed for attention and hasn't been looked at since. */
+	attention: boolean,
+	/**  Open windows, oldest first. Empty: not running. */
+	windows: DockWindowInfo[],
+};
+
 /**  Screen edge, as the UI sees it. */
 export type DockEdge = "bottom" | "top" | "left" | "right";
 
@@ -56,6 +101,12 @@ export type DockPlacement = {
 	glassPx: number,
 	/**  Distance from the window's screen-edge side to the glass. */
 	gapPx: number,
+	/**
+	 *  Room added on the window's inner side while the pointer is on the
+	 *  dock, for magnified icons. Non-zero: keep the glass anchored to the
+	 *  screen-edge side.
+	 */
+	grownPx: number,
 	/**
 	 *  Non-zero while the glass moves: how far it moved toward the screen
 	 *  edge (negative: away from it). The UI animates it there with a
@@ -76,6 +127,14 @@ export type DockPulse = null;
 
 /**  Dock size, as the UI sees it. */
 export type DockSizeName = "s" | "m" | "l";
+
+/**  One window of an app in the dock. */
+export type DockWindowInfo = {
+	/**  The window's handle, as text (it can be larger than a JS number). */
+	id: string,
+	title: string,
+	minimized: boolean,
+};
 
 /* Tauri Specta runtime */
 type EventEmit<T> = [T] extends [null] ? () => Promise<void> : (payload: T) => Promise<void>;

@@ -6,9 +6,14 @@
   "permissions": [
     "core:event:allow-listen",
     "core:event:allow-unlisten",
+    "allow-click-app",
     "allow-dock-ready",
     "allow-dock-settled",
+    "allow-get-app-icons",
+    "allow-get-apps",
     "allow-get-dock-placement",
+    "allow-launch-app",
+    "allow-open-app-menu",
     "allow-open-dock-menu",
     "allow-report-hover-frame",
     "allow-set-dock-active"

@@ -1,0 +1,145 @@
+import { useLayoutEffect, useRef } from "react";
+import type { KeyboardEvent, MouseEvent } from "react";
+import type { DockAppInfo, DockCore, DockPlacement } from "../ipc/core";
+import { useApps } from "./useApps";
+import { useMagnify } from "./useMagnify";
+import { useReducedMotion } from "./useReducedMotion";
+import "./Apps.css";
+
+/** What a screen reader says for an app. */
+export function appLabel(app: DockAppInfo): string {
+  const parts = [app.name];
+  const open = app.windows.length;
+  if (open === 1) parts.push("1 window");
+  else if (open > 1) parts.push(`${String(open)} windows`);
+  if (app.active) parts.push("in front");
+  if (app.attention) parts.push("needs attention");
+  return parts.join(", ");
+}
+
+interface SlotProps {
+  app: DockAppInfo;
+  icon: string | undefined;
+  core: DockCore;
+}
+
+function AppSlot({ app, icon, core }: SlotProps) {
+  const openMenu = (event: MouseEvent | KeyboardEvent) => {
+    event.preventDefault();
+    // The dock's own menu is for the empty glass.
+    event.stopPropagation();
+    void core.openAppMenu(app.key);
+  };
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey)) openMenu(event);
+  };
+  return (
+    <li data-slot>
+      <button
+        type="button"
+        className="app"
+        aria-label={appLabel(app)}
+        data-running={app.windows.length > 0 || undefined}
+        data-active={app.active || undefined}
+        data-attention={app.attention || undefined}
+        onClick={(event) => {
+          void (event.shiftKey ? core.launchApp(app.key) : core.clickApp(app.key));
+        }}
+        onAuxClick={(event) => {
+          if (event.button !== 1) return;
+          event.preventDefault();
+          void core.launchApp(app.key);
+        }}
+        onMouseDown={(event) => {
+          // A middle click must not start autoscroll.
+          if (event.button === 1) event.preventDefault();
+        }}
+        onContextMenu={openMenu}
+        onKeyDown={onKeyDown}
+      >
+        <span className="app-art" data-art>
+          <span className="app-well" />
+          {icon ? (
+            <img className="app-icon" src={icon} alt="" draggable={false} />
+          ) : (
+            <span className="app-icon app-icon-blank">{app.name.slice(0, 1)}</span>
+          )}
+        </span>
+        <span className="app-dot" />
+      </button>
+    </li>
+  );
+}
+
+/** Steps focus between apps with the arrow keys along the dock. */
+function moveFocus(event: KeyboardEvent<HTMLUListElement>, vertical: boolean) {
+  const back = vertical ? "ArrowUp" : "ArrowLeft";
+  const ahead = vertical ? "ArrowDown" : "ArrowRight";
+  if (event.key !== back && event.key !== ahead && event.key !== "Home" && event.key !== "End") return;
+  const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>("button.app")];
+  const at = buttons.findIndex((button) => button === document.activeElement);
+  const next =
+    event.key === "Home"
+      ? 0
+      : event.key === "End"
+        ? buttons.length - 1
+        : Math.min(buttons.length - 1, Math.max(0, at + (event.key === ahead ? 1 : -1)));
+  buttons[next]?.focus();
+  event.preventDefault();
+  event.stopPropagation();
+}
+
+interface AppsProps {
+  core: DockCore;
+  edge: DockPlacement["edge"];
+}
+
+/** Pinned apps, then running ones: icons, open-app dots, the app in front. */
+export function Apps({ core, edge }: AppsProps) {
+  const { apps, icons } = useApps(core);
+  const list = useRef<HTMLUListElement>(null);
+  const vertical = edge === "left" || edge === "right";
+  const reduced = useReducedMotion();
+  const magnify = useMagnify(list, vertical, !reduced);
+
+  // Many apps on a small screen: slots shrink to fit the glass.
+  useLayoutEffect(() => {
+    const element = list.current;
+    const glass = element?.parentElement;
+    if (!element || !glass) return;
+    const fit = () => {
+      element.style.setProperty("--app-fit", "1");
+      const room = vertical ? glass.clientHeight : glass.clientWidth;
+      const style = getComputedStyle(glass);
+      const padding = vertical
+        ? parseFloat(style.paddingTop) + parseFloat(style.paddingBottom)
+        : parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+      const need = vertical ? element.scrollHeight : element.scrollWidth;
+      const fitTo = need > 0 ? Math.min(1, (room - padding) / need) : 1;
+      element.style.setProperty("--app-fit", String(Math.max(0.5, fitTo)));
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(glass);
+    return () => {
+      observer.disconnect();
+    };
+  }, [apps.length, vertical]);
+
+  return (
+    <ul
+      ref={list}
+      className="apps"
+      aria-label="Apps"
+      onPointerMove={magnify.onPointerMove}
+      onPointerLeave={magnify.onPointerLeave}
+      onKeyDown={(event) => {
+        moveFocus(event, vertical);
+      }}
+    >
+      {apps.map((app) => (
+        <AppSlot key={app.key} app={app} icon={icons.get(app.key)} core={core} />
+      ))}
+    </ul>
+  );
+}

@@ -1,0 +1,202 @@
+/* Apps in the dock (Figma "Dock app" 464:27671). Sizes are the M dock's,
+   scaled with the dock size (--app-k) and, when there are too many apps for
+   the glass, shrunk to fit (--app-fit). Hover magnification and the moves
+   that make room for it are transforms set by useMagnify. */
+.dock-band {
+  --app-k: 1;
+}
+
+.dock-band[data-size="s"] {
+  --app-k: 0.7742; /* 48 / 62 */
+}
+
+.dock-band[data-size="l"] {
+  --app-k: 1.2258; /* 76 / 62 */
+}
+
+.apps {
+  --app-unit: calc(var(--app-k) * var(--app-fit, 1));
+  --app-size: calc(var(--kd-dock-slot-size) * var(--app-unit));
+  /* The slots' offset parent, so magnify measures them from here. */
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: calc(var(--kd-dock-slot-gap) * var(--app-unit));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dock-band[data-edge="left"] .apps,
+.dock-band[data-edge="right"] .apps {
+  flex-direction: column;
+}
+
+.apps > li {
+  display: flex;
+}
+
+.app {
+  position: relative;
+  width: var(--app-size);
+  height: var(--app-size);
+  padding: 0;
+  border: 0;
+  border-radius: calc(var(--kd-radius-inner) * var(--app-unit));
+  background: none;
+  color: var(--kd-ink-primary);
+  font: inherit;
+  cursor: default;
+}
+
+.app:focus-visible {
+  outline: 2px solid var(--kd-accent-focus-base);
+  outline-offset: 1px;
+}
+
+/* The icon and what sits on it; magnified as one, growing away from the
+   screen edge so it never runs off the glass's outer side. */
+.app-art {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  transform-origin: 50% 100%;
+}
+
+.dock-band[data-edge="top"] .app-art {
+  transform-origin: 50% 0;
+}
+
+.dock-band[data-edge="left"] .app-art {
+  transform-origin: 0 50%;
+}
+
+.dock-band[data-edge="right"] .app-art {
+  transform-origin: 100% 50%;
+}
+
+/* The well behind the icon: the app in front, keyboard focus and, with
+   reduced motion, hover (a 120 ms fade instead of magnifying). */
+.app-well {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--kd-fill-well-strong);
+  opacity: 0;
+  transition: opacity 120ms var(--kd-ease-standard);
+}
+
+.app[data-active] .app-well {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app:hover .app-well {
+    opacity: 1;
+  }
+}
+
+.app-icon {
+  position: absolute;
+  top: calc(8px * var(--app-unit));
+  left: calc(8px * var(--app-unit));
+  width: calc(28px * var(--app-unit));
+  height: calc(28px * var(--app-unit));
+  transition: transform 120ms var(--kd-ease-standard);
+}
+
+.app:active .app-icon {
+  transform: scale(0.92);
+}
+
+/* No icon from Windows (yet): the app's first letter on a well. */
+.app-icon-blank {
+  display: grid;
+  place-items: center;
+  border-radius: calc(8px * var(--app-unit));
+  background: var(--kd-fill-well);
+  font-size: calc(13px * var(--app-unit));
+  font-weight: 500;
+}
+
+/* Running: a 4 px dot 3 px outside the slot, on the screen-edge side. */
+.app-dot {
+  position: absolute;
+  left: 50%;
+  top: calc(100% + 3px * var(--app-unit));
+  width: calc(4px * var(--app-unit));
+  height: calc(4px * var(--app-unit));
+  margin-left: calc(-2px * var(--app-unit));
+  border-radius: calc(2px * var(--app-unit));
+  background: var(--kd-ink-primary);
+  opacity: 0;
+  transition: opacity 120ms var(--kd-ease-standard);
+}
+
+.dock-band[data-edge="top"] .app-dot {
+  top: auto;
+  bottom: calc(100% + 3px * var(--app-unit));
+}
+
+.dock-band[data-edge="left"] .app-dot,
+.dock-band[data-edge="right"] .app-dot {
+  top: 50%;
+  margin-top: calc(-2px * var(--app-unit));
+  margin-left: 0;
+}
+
+.dock-band[data-edge="left"] .app-dot {
+  left: auto;
+  right: calc(100% + 3px * var(--app-unit));
+}
+
+.dock-band[data-edge="right"] .app-dot {
+  left: calc(100% + 3px * var(--app-unit));
+}
+
+.app[data-running] .app-dot {
+  opacity: 1;
+}
+
+/* Attention: an accent rim and glow on the slot, a wider accent dot, and a
+   slow pulse (opacity only) until the window is looked at. */
+.app[data-attention] .app-art {
+  box-shadow:
+    inset 0 0 0 1.5px var(--kd-accent-mark),
+    0 0 5px color-mix(in srgb, var(--kd-accent-mark) 35%, transparent);
+}
+
+.app[data-attention] .app-well {
+  background: color-mix(in srgb, var(--kd-accent-mark) 18%, transparent);
+  opacity: 1;
+  animation: app-attention 2s var(--kd-ease-standard) infinite;
+}
+
+.app[data-attention] .app-dot {
+  width: calc(6px * var(--app-unit));
+  margin-left: calc(-3px * var(--app-unit));
+  background: var(--kd-accent-mark);
+}
+
+@keyframes app-attention {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app[data-attention] .app-well {
+    animation: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .app-dot {
+    background: CanvasText;
+  }
+
+  .app[data-active] .app-well,
+  .app[data-attention] .app-well {
+    background: Highlight;
+  }
+}

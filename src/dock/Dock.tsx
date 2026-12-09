@@ -1,6 +1,7 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent, MouseEvent, PointerEvent } from "react";
 import type { DockCore } from "../ipc/core";
+import { Apps } from "./Apps";
 import { timeFirstFrame } from "./firstFrame";
 import { glassStyle } from "./glassLayout";
 import { useGlassMove } from "./useGlassMove";
@@ -15,7 +16,7 @@ interface DockProps {
   probe?: boolean;
 }
 
-/** The dock bar. Step 1 draws the glass; apps arrive in step 2. */
+/** The dock bar: the glass and the apps on it. */
 export function Dock({ core, probe = false }: DockProps) {
   const placement = usePlacement(core);
   useFirstPaint(core.ready);
@@ -24,12 +25,14 @@ export function Dock({ core, probe = false }: DockProps) {
   const band = useRef<HTMLDivElement>(null);
   const glow = useRef<HTMLSpanElement>(null);
   usePulse(core, band, glow);
+  const [hovering, setHovering] = useState(false);
   const cancelTiming = useRef<(() => void) | undefined>(undefined);
   useEffect(() => () => cancelTiming.current?.(), []);
 
   // Memory goes back to Normal the moment the pointer arrives; the core logs
   // how long this hover took to reach its first frame.
   const onPointerEnter = (event: PointerEvent) => {
+    setHovering(true);
     void core.setActive(true);
     cancelTiming.current?.();
     cancelTiming.current = timeFirstFrame(event.timeStamp, (us) => void core.reportHoverFrame(us));
@@ -51,19 +54,23 @@ export function Dock({ core, probe = false }: DockProps) {
       data-edge={placement.edge}
       data-size={placement.size}
       onPointerEnter={onPointerEnter}
-      onPointerLeave={() => void core.setActive(false)}
+      onPointerLeave={() => {
+        setHovering(false);
+        void core.setActive(false);
+      }}
     >
       <nav
         ref={glass}
         className="dock"
         aria-label="Kaleo Dock"
         tabIndex={0}
-        style={glassStyle(placement, window.devicePixelRatio, moving)}
+        style={glassStyle(placement, window.devicePixelRatio, moving || hovering)}
         onContextMenu={openMenu}
         onKeyDown={onKeyDown}
       >
         <span ref={glow} className="dock-glow" aria-hidden="true" />
         {probe && <span className="dock-probe" aria-hidden="true" />}
+        <Apps core={core} edge={placement.edge} />
       </nav>
     </div>
   );
