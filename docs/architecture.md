@@ -62,9 +62,12 @@ WebView2 profile; heavy surfaces stay native.** See "Measurements" for why.
   thumbnails are DWM thumbnails (`DwmRegisterThumbnail`) that Windows draws
   live into it at rectangles the core lays out (`kaleo_core::preview`). It is
   a tool window with `WS_EX_NOACTIVATE`: never focused, never in Alt+Tab. It
-  follows the dock's memory level. A layout shows in two steps so the glass
-  and thumbnails appear together: the core sends it, the UI paints and
-  answers `preview_drawn`, and only then is the window shown.
+  follows the dock's memory level. A layout shows in two steps so the
+  thumbnails never sit on bare glass: the window shows (still empty), the
+  core sends the layout, the UI paints and answers `preview_drawn`, and only
+  then do the thumbnails go on (or after 200 ms at most). The window has to
+  show first because a hidden web view does not paint. Hiding clears the
+  card before the window goes, so the next show starts from empty glass.
 - **Island, toast** (steps 5): decided from the numbers below. Every web view
   in the same profile shares one browser and one GPU process; what each extra
   surface costs is a renderer process, unless renderers are shared.
@@ -312,19 +315,30 @@ UI asks.
   matched by AppUserModelID or program path; icons from the shell at the
   size the dock draws them (`icon_px`: 28 DIP x magnification x scale), as
   PNGs, sent to the UI once each and again only when the size changes.
+- **Start button**: first in the dock. A click is one Windows-key press
+  through `SendInput` (`kaleo_core::win::start`), so Start opens and closes
+  exactly as with the key, wherever Windows puts it.
 - **Pins**: in `settings.json` (`apps.pinned`). The first start with this
-  version copies the taskbar's pinned shortcuts in, in their order. Store
-  apps pinned to the taskbar are not in that folder and are left out.
+  version copies the taskbar's pins in, in the taskbar's order, Store apps
+  included. They come from Explorer's own list (the `Favorites` value under
+  `HKCU\...\Explorer\Taskband`), read and never written. Its format is
+  undocumented: `kaleo_core::taskband` takes it apart defensively (each
+  entry is checked to be a well-formed ID list, anything else is skipped)
+  and the shell turns each ID list into an item. Store apps start by
+  AppUserModelID through `shell:AppsFolder`. If the list can't be read, the
+  pinned shortcuts folder is used instead (desktop apps only).
 - **Click**: start the app if it has no windows; else bring forward its
   most recent window; if one of its windows is already in front, step to
   the next; if its only window is in front, minimise it. Shift or middle
   click starts another copy.
 - **Menu**: recent files where Windows keeps them for the app
   (`IApplicationDocumentLists`), the app, pin or unpin, close the window(s).
-- **Not built, Windows has no public API**: taskbar badges and progress
-  (`ITaskbarList3` is read only by Explorer; reading them means hooking
-  Explorer, which we never do). The attention state (a window flashing) is
-  built.
+- **Not in v1**: taskbar badges and progress. Windows has no public API
+  for them (`ITaskbarList3` is read only by Explorer; reading it means
+  hooking Explorer, which we never do). The attention state (a window
+  flashing) is built. After v1 a short read-only test checks whether UI
+  Automation on the hidden taskbar can read badge counts, with no hooks or
+  injection; they come back only if that is reliable.
 
 Events it follows (no polling):
 
@@ -371,7 +385,7 @@ idempotent `restore`:
 
 | How the app ends | What restores the taskbar |
 |---|---|
-| Quit from the dock menu, `--quit` | The app, on `RunEvent::Exit`, before it lets a new copy start |
+| Quit from the dock menu, `--quit` | The app, on `RunEvent::Exit`, before it lets a new copy start. A menu left open on the dock is closed first, since its loop would hold the exit |
 | Panic (any thread) | Panic hook restores first, then logs (release builds abort on panic) |
 | Crash, End task, End process tree, `taskkill /F` | The watchdog. It is started through a short-lived middle process, so it is not in the app's process tree and dies with neither |
 | Watchdog killed | The app starts a new one |
@@ -417,7 +431,7 @@ global auto-hide setting); per-screen docks come later.
   if it is stale.
 - Each command must be listed in `src-tauri/build.rs` and granted per window in
   `src-tauri/capabilities/`. The dock window can call its own commands
-  (placement, menu, apps, show and hide previews); the previews window only
+  (placement, menu, apps, Start, show and hide previews); the previews window only
   its own (focus or close a window, say a layout is painted, hover). Both
   can listen to events; nothing else.
 - Strict CSP, no remote content, `freezePrototype`, no global Tauri object.
@@ -453,5 +467,5 @@ Linux: rustfmt, clippy `-D warnings` with pedantic, no `unwrap`/`expect`/
 strict type-checked, Vitest.
 Windows: clippy and tests for the Windows code, NSIS installer, the taskbar
 safety tests on a real desktop, the installer pages, the apps (open, click,
-previews, menu, pin, close) driven through UI Automation, and the
-measurements above.
+previews, menu, pin, close) driven with real mouse input and read through UI
+Automation, and the measurements above.
