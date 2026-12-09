@@ -202,6 +202,13 @@ function Assert-PageColour([IntPtr]$Window, [string]$Where) {
     } finally { $screen.Dispose() }
     $share = [Math]::Round(100.0 * $match / ($w * $h), 1)
     Assert ($share -ge 60) "$Where`: page area is off-white F7F5F0 ($share% of ${w}x${h})"
+    # No grey frame round the page: it is as wide as the header, which spans
+    # the window, and meets the header's bottom edge.
+    $header = Get-WindowRect ([KaleoCi.Pages]::GetDlgItem($Window, 1034))
+    Assert ([Math]::Abs($r.Left - $header.Left) -le 1 -and [Math]::Abs($r.Right - $header.Right) -le 1) `
+        "$Where`: page spans the window ($($r.Left)..$($r.Right), header $($header.Left)..$($header.Right))"
+    Assert ($r.Top - $header.Bottom -ge 0 -and $r.Top - $header.Bottom -le 2) `
+        "$Where`: page starts at the header ($($r.Top), header ends at $($header.Bottom))"
 }
 
 $welcome = "Kaleo Dock replaces your taskbar with a dock. It installs just for you and doesn't change Windows. Close it any time and your taskbar is back."

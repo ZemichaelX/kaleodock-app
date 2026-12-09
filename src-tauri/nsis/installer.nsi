@@ -313,11 +313,94 @@ FunctionEnd
   Pop $0
 !macroend
 
+;Kaleo Dock: the page fills the window between the header and the line
+;above the buttons, as Welcome and Finish do, so no grey frame shows round
+;it. Its controls keep their place on screen.
+!macro KALEO_PAGE_FILL
+  Push $0
+  Push $1
+  Push $2
+  Push $3
+  Push $4
+  Push $5
+  Push $6
+  Push $7
+  Push $8
+  Push $9
+  Push $R0
+  Push $R1
+  Push $R2
+  FindWindow $0 "#32770" "" $HWNDPARENT
+  System::Call "*(i, i, i, i) p .r1"
+  ; The page now: left $2, top $3, bottom $4 in the window's client area
+  System::Call "user32::GetWindowRect(p r0, p r1)"
+  System::Call "user32::MapWindowPoints(p 0, p $HWNDPARENT, p r1, i 2)"
+  System::Call "*$1(i .r2, i .r3, i, i .r4)"
+  ; The client area: width $5, height $6
+  System::Call "user32::GetClientRect(p $HWNDPARENT, p r1)"
+  System::Call "*$1(i, i, i .r5, i .r6)"
+  ; Room: from the lowest edge of what is above the page ($7) to the
+  ; highest edge of what is below it ($8)
+  StrCpy $7 0
+  StrCpy $8 $6
+  FindWindow $9 "" "" $HWNDPARENT
+  ${DoWhile} $9 <> 0
+    System::Call "user32::IsWindowVisible(p r9) i .R0"
+    ${If} $9 <> $0
+    ${AndIf} $R0 <> 0
+      System::Call "user32::GetWindowRect(p r9, p r1)"
+      System::Call "user32::MapWindowPoints(p 0, p $HWNDPARENT, p r1, i 2)"
+      System::Call "*$1(i, i .R1, i, i .R2)"
+      ${If} $R2 <= $3
+      ${AndIf} $R2 > $7
+        StrCpy $7 $R2
+      ${EndIf}
+      ${If} $R1 >= $4
+      ${AndIf} $R1 < $8
+        StrCpy $8 $R1
+      ${EndIf}
+    ${EndIf}
+    FindWindow $9 "" "" $HWNDPARENT $9
+  ${Loop}
+  ; SWP_NOZORDER | SWP_NOACTIVATE
+  IntOp $R1 $8 - $7
+  System::Call "user32::SetWindowPos(p r0, p 0, i 0, i r7, i r5, i R1, i 0x14)"
+  ; The page moved left by $2 and up by $3 - $7: move its controls back
+  IntOp $3 $3 - $7
+  FindWindow $9 "" "" $0
+  ${DoWhile} $9 <> 0
+    System::Call "user32::GetWindowRect(p r9, p r1)"
+    System::Call "user32::MapWindowPoints(p 0, p r0, p r1, i 1)"
+    System::Call "*$1(i .R1, i .R2)"
+    IntOp $R1 $R1 + $2
+    IntOp $R2 $R2 + $3
+    ; SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE
+    System::Call "user32::SetWindowPos(p r9, p 0, i R1, i R2, i 0, i 0, i 0x15)"
+    FindWindow $9 "" "" $0 $9
+  ${Loop}
+  System::Free $1
+  Pop $R2
+  Pop $R1
+  Pop $R0
+  Pop $9
+  Pop $8
+  Pop $7
+  Pop $6
+  Pop $5
+  Pop $4
+  Pop $3
+  Pop $2
+  Pop $1
+  Pop $0
+!macroend
+
 Function KaleoPageColours
+  !insertmacro KALEO_PAGE_FILL
   !insertmacro KALEO_PAGE_COLOURS
 FunctionEnd
 
 Function un.KaleoPageColours
+  !insertmacro KALEO_PAGE_FILL
   !insertmacro KALEO_PAGE_COLOURS
 FunctionEnd
 
