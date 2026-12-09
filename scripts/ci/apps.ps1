@@ -1,7 +1,10 @@
 # Drives the apps in the dock on a real Windows desktop, the way a person
 # does: open Notepad and find it in the dock, click it to minimise and bring
 # it back, rest the pointer on it for the window previews, right-click for
-# its menu, pin it, close it, start it from the pin, unpin it. Clicks and
+# its menu, pin it, close it, start it from the pin, unpin it; open the
+# dock's own menu; then previews of 1, 3 and 8 windows over a bright and a
+# dark window, scrolled with the wheel when they don't all fit. Menus must
+# open fully above the dock. Clicks and
 # moves are real mouse input. Reads the dock through UI Automation (the
 # names screen readers hear), so it checks those too, and reads menus from
 # the menu itself. Screenshots go to $OutDir and into the log as KALEO_SHOT
@@ -111,6 +114,43 @@ function Open-AppMenu($Element) {
     return Open-ContextMenu $c.X $c.Y
 }
 
+# A bright or a dark window behind the dock and its previews, in a process
+# of its own. Returns the process; stop it when done.
+function Start-Backdrop([string]$Color) {
+    $shell = (Get-Process -Id $PID).Path
+    $process = Start-Process -FilePath $shell -PassThru -WindowStyle Hidden -ArgumentList @(
+        '-NoProfile', '-File', (Join-Path $PSScriptRoot 'backdrop.ps1'), '-Color', $Color)
+    Wait-Until -TimeoutMs 15000 -What "backdrop $Color" -Condition {
+        $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo CI backdrop')
+        $hwnd -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($hwnd)
+    } | Out-Null
+    Start-Sleep -Milliseconds 500
+    return $process
+}
+
+# Opens Notepad windows until there are $Count.
+function Set-NotepadWindows([int]$Count) {
+    while ((Get-NotepadWindows).Count -lt $Count) {
+        $before = (Get-NotepadWindows).Count
+        Start-Process notepad | Out-Null
+        Wait-Until -TimeoutMs 10000 -What "Notepad window $($before + 1)" -Condition { (Get-NotepadWindows).Count -gt $before } | Out-Null
+    }
+}
+
+function Test-PreviewsShown {
+    $p = Get-PreviewHwnd
+    return $p -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($p)
+}
+
+# Closes an open menu the way a click elsewhere does.
+function Close-Menu {
+    Send-Click 2 2
+    Wait-Until -TimeoutMs 3000 -What 'menu closed' -Condition {
+        -not [KaleoCi.Native]::IsWindowVisible($script:menuWindow)
+    } | Out-Null
+    Move-Pointer 0 0
+}
+
 function Get-Settings { Get-Content (Join-Path $script:DataDir 'settings.json') -Raw | ConvertFrom-Json }
 function Test-NotepadPinned {
     @((Get-Settings).apps.pinned | Where-Object { $_.identity.exe -match 'notepad\.exe$' -or $_.name -match '^Notepad' }).Count -gt 0
@@ -133,6 +173,13 @@ Start-Sleep -Seconds 2
 $log = Read-LogSince $logStart
 $log -split "`n" | Where-Object { $_ -match 'apps: ready|pins imported|pinned apps|window previews ready' } | ForEach-Object { Write-Host "  log | $($_.Trim())" }
 Write-Host "  dock at start: $((Get-AppButtons | ForEach-Object { $_.Current.Name }) -join ' | ')"
+# The glass's top: the dock window's top while the pointer is away from it
+# (on the dock, the window grows by room for magnified icons).
+Move-Pointer 0 0
+Start-Sleep -Milliseconds 600
+$glassTop = (Get-WindowRect (Get-DockHwnd)).Top
+$scale = Get-DisplayScale
+$menuGap = [int][math]::Round(8 * $scale)
 
 try {
     # Open: Notepad appears with one window, in front.
@@ -197,6 +244,10 @@ try {
         $names = @($Uia::FromHandle((Get-PreviewHwnd)).FindAll($Tree::Descendants, $tile) | ForEach-Object { $_.Current.Name })
         Assert (@($names | Where-Object { $_ -match '^Show ' }).Count -eq 2) "one tile per window ($($names -join ' | '))"
         Save-Region ($preview.Left - 16) ($preview.Top - 16) ($preview.Right + 16) ($dockRect.Bottom) '2-previews'
+        # A right-click while they show: the menu opens and they close.
+        $items = Open-AppMenu $button
+        Assert (-not (Test-PreviewsShown)) "opening the app's menu closes the previews"
+        Close-Menu
     }
     Move-Pointer 0 0
     $hidden = $false
@@ -216,7 +267,10 @@ try {
     $items = Open-AppMenu $button
     Write-Host "  menu: $($items -join ' | ')"
     $menuRect = Get-WindowRect $script:menuWindow
-    Save-Region ($menuRect.Left - 8) ($menuRect.Top - 8) ($menuRect.Right + 8) ($menuRect.Bottom + 8) '3-app-menu'
+    $dockRect = Get-WindowRect (Get-DockHwnd)
+    Save-Region ([Math]::Max(0, $menuRect.Left - 48)) ($menuRect.Top - 8) ($menuRect.Right + 48) $dockRect.Bottom '3-app-menu'
+    try { Assert-MenuClearOfDock $glassTop $menuGap 'app'; Assert $true "the app menu opens fully above the dock, $menuGap px away, on top" }
+    catch { Assert $false "$_" }
     Assert ($items -contains 'Pin to dock') 'the menu offers Pin to dock'
     Assert ($items -contains 'Close window') 'the menu offers Close window'
     Invoke-MenuItem 'Pin to dock'
@@ -257,6 +311,68 @@ try {
         $gone = $true
     } catch {}
     Assert $gone 'Close window closes it, and an unpinned app leaves the dock'
+
+    # The dock's own menu, from the empty glass at its far end.
+    $dockRect = Get-WindowRect (Get-DockHwnd)
+    $items = Open-ContextMenu ($dockRect.Right - 40) ([int](($glassTop + $dockRect.Bottom) / 2))
+    Write-Host "  dock menu: $($items -join ' | ')"
+    Assert (($items -contains 'Copy diagnostics') -and ($items -contains 'Quit Kaleo Dock')) 'the dock menu offers Copy diagnostics and Quit'
+    $menuRect = Get-WindowRect $script:menuWindow
+    Save-Region ($menuRect.Left - 48) ($menuRect.Top - 8) ([Math]::Min($dockRect.Right, $menuRect.Right + 48)) $dockRect.Bottom '5-dock-menu'
+    try { Assert-MenuClearOfDock $glassTop $menuGap 'dock'; Assert $true "the dock menu opens fully above the dock, $menuGap px away, on top" }
+    catch { Assert $false "$_" }
+    Close-Menu
+
+    # Previews with 1, 3 and 8 windows, over a bright and a dark window.
+    $areaLeft = (Get-MonitorRect (Get-DockHwnd)).Left
+    $areaRight = (Get-MonitorRect (Get-DockHwnd)).Right
+    $sideMargin = [int][math]::Round(12 * $scale)
+    foreach ($count in 1, 3, 8) {
+        Set-NotepadWindows $count
+        $label = if ($count -eq 1) { '^Notepad, 1 window' } else { "^Notepad, $count windows" }
+        foreach ($backdrop in @(@{ Name = 'light'; Color = '#FFFFFF' }, @{ Name = 'dark'; Color = '#000000' })) {
+            $behind = Start-Backdrop $backdrop.Color
+            try {
+                $button = Wait-AppButton $label "Notepad with $count windows"
+                if (-not $button) { Assert $false "Notepad shows $count windows"; continue }
+                $c = Get-Centre $button
+                Move-Pointer $c.X $c.Y
+                $shown = $false
+                try { Wait-Until -TimeoutMs 5000 -What 'window previews' -Condition { Test-PreviewsShown } | Out-Null; $shown = $true } catch {}
+                Assert $shown "previews of $count windows over a $($backdrop.Name) window"
+                if (-not $shown) { continue }
+                Start-Sleep -Milliseconds 700
+                $card = Get-WindowRect (Get-PreviewHwnd)
+                $dockRect = Get-WindowRect (Get-DockHwnd)
+                $name = "6-previews-$count-$($backdrop.Name)"
+                Save-Region ([Math]::Max($areaLeft, $card.Left - 24)) ($card.Top - 24) ([Math]::Min($areaRight, $card.Right + 24)) $dockRect.Bottom $name
+                Assert ($card.Left -ge $areaLeft + $sideMargin - 1 -and $card.Right -le $areaRight - $sideMargin + 1) "the card stays $sideMargin px inside the screen ($($card.Left)-$($card.Right) of $areaLeft-$areaRight)"
+                if ($count -eq 8) {
+                    $tile = New-Object Windows.Automation.PropertyCondition($Uia::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
+                    $before = @($Uia::FromHandle((Get-PreviewHwnd)).FindAll($Tree::Descendants, $tile) | ForEach-Object { $_.Current.Name } | Where-Object { $_ -match '^Show ' })
+                    Write-Host "  in view: $($before -join ' | ')"
+                    # Onto the card, then one notch of the wheel: one tile on.
+                    Move-Pointer ([int](($card.Left + $card.Right) / 2)) ([int](($card.Top + $card.Bottom) / 2))
+                    Start-Sleep -Milliseconds 200
+                    [KaleoCi.Native]::mouse_event(0x0800, 0, 0, [uint32]::MaxValue - 119, [UIntPtr]::Zero) # MOUSEEVENTF_WHEEL, -120
+                    Start-Sleep -Milliseconds 700
+                    $after = @($Uia::FromHandle((Get-PreviewHwnd)).FindAll($Tree::Descendants, $tile) | ForEach-Object { $_.Current.Name } | Where-Object { $_ -match '^Show ' })
+                    Write-Host "  in view after a wheel notch: $($after -join ' | ')"
+                    if ($before.Count -lt 8) {
+                        Assert ($before.Count -eq $after.Count -and ($after -join '|') -ne ($before -join '|')) 'the wheel scrolls the previews by a whole tile'
+                    } else {
+                        Note 'all 8 tiles fit on this screen; no scrolling to check'
+                    }
+                    Save-Region ([Math]::Max($areaLeft, $card.Left - 24)) ($card.Top - 24) ([Math]::Min($areaRight, $card.Right + 24)) $dockRect.Bottom "$name-scrolled"
+                }
+                Move-Pointer 0 0
+                try { Wait-Until -TimeoutMs 3000 -What 'previews closed' -Condition { -not (Test-PreviewsShown) } | Out-Null } catch {}
+            } finally {
+                Stop-Process -Id $behind.Id -Force -ErrorAction SilentlyContinue
+                Start-Sleep -Milliseconds 300
+            }
+        }
+    }
 } catch {
     Write-Host "  FAIL $($_.Exception.Message)"
     $script:failures++
