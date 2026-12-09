@@ -1,9 +1,11 @@
 # Drives the apps in the dock on a real Windows desktop, the way a person
 # does: open Notepad and find it in the dock, click it to minimise and bring
 # it back, rest the pointer on it for the window previews, right-click for
-# its menu, pin it, close it, start it from the pin, unpin it. Reads the
-# dock through UI Automation (the names screen readers hear), so it checks
-# those too. Screenshots go to $OutDir and into the log as KALEO_SHOT lines.
+# its menu, pin it, close it, start it from the pin, unpin it. Clicks and
+# moves are real mouse input. Reads the dock through UI Automation (the
+# names screen readers hear), so it checks those too, and reads menus from
+# the menu itself. Screenshots go to $OutDir and into the log as KALEO_SHOT
+# lines.
 param(
     [Parameter(Mandatory)] [string]$Installer,
     [Parameter(Mandatory)] [string]$OutDir
@@ -16,6 +18,10 @@ Add-Type -AssemblyName UIAutomationTypes
 Add-Type -Namespace KaleoCi -Name Apps -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool IsIconic(System.IntPtr hwnd);
 [DllImport("user32.dll")] public static extern System.IntPtr GetForegroundWindow();
+[DllImport("user32.dll")] public static extern System.IntPtr SendMessageW(System.IntPtr hwnd, uint msg, System.IntPtr w, System.IntPtr l);
+[DllImport("user32.dll")] public static extern int GetMenuItemCount(System.IntPtr menu);
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetMenuStringW(System.IntPtr menu, uint item, System.Text.StringBuilder text, int max, uint flags);
+[DllImport("user32.dll")] public static extern bool GetMenuItemRect(System.IntPtr hwnd, System.IntPtr menu, uint item, [Out] int[] rect);
 '@
 
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
@@ -57,13 +63,28 @@ function Wait-AppButton([string]$Pattern, [string]$What, [int]$TimeoutMs = 10000
     return $script:found
 }
 
-function Invoke-Button($Element) {
-    $Element.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
-}
-
 function Get-Centre($Element) {
     $r = $Element.Current.BoundingRectangle
     return [pscustomobject]@{ X = [int]($r.X + $r.Width / 2); Y = [int]($r.Y + $r.Height / 2) }
+}
+
+# A left click in the middle of a dock button, with the mouse. The pointer
+# then leaves the dock, so the next check starts from rest.
+function Click-Button($Element) {
+    $c = Get-Centre $Element
+    Send-Click $c.X $c.Y
+    Start-Sleep -Milliseconds 150
+    Move-Pointer 0 0
+}
+
+# Moves the pointer the way a mouse does: to a point beside the target, then
+# a real relative move onto it, so the page under it sees the pointer arrive.
+function Move-Pointer([int]$X, [int]$Y) {
+    [void][KaleoCi.Native]::SetCursorPos($X, $Y - 3)
+    Start-Sleep -Milliseconds 50
+    [KaleoCi.Native]::mouse_event(0x0001, 0, 3, 0, [UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 50
+    [KaleoCi.Native]::mouse_event(0x0001, 0, 0, 0, [UIntPtr]::Zero)
 }
 
 function Save-Region([int]$Left, [int]$Top, [int]$Right, [int]$Bottom, [string]$Name) {
@@ -93,7 +114,9 @@ function Write-Shots {
     }
 }
 
-# Right-clicks an app and returns its menu's item names (the menu stays open).
+# Right-clicks an app and returns its menu's item names (the menu stays
+# open). The names come from the menu itself (MN_GETHMENU), which works for
+# every menu, where UI Automation sees some menus as empty.
 function Open-AppMenu($Element) {
     $c = Get-Centre $Element
     Send-Click $c.X $c.Y $true
@@ -102,16 +125,25 @@ function Open-AppMenu($Element) {
         $script:menu -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($script:menu)
     } | Out-Null
     Start-Sleep -Milliseconds 300
-    $item = New-Object Windows.Automation.PropertyCondition($Uia::ControlTypeProperty, [Windows.Automation.ControlType]::MenuItem)
-    $script:menuItems = @($Uia::FromHandle($script:menu).FindAll($Tree::Descendants, $item))
-    return @($script:menuItems | ForEach-Object { $_.Current.Name })
+    $script:hmenu = [KaleoCi.Apps]::SendMessageW($script:menu, 0x01E1, [IntPtr]::Zero, [IntPtr]::Zero)
+    $count = [KaleoCi.Apps]::GetMenuItemCount($script:hmenu)
+    $script:menuItems = @(for ($i = 0; $i -lt $count; $i++) {
+        $text = New-Object System.Text.StringBuilder 256
+        [void][KaleoCi.Apps]::GetMenuStringW($script:hmenu, [uint32]$i, $text, 256, 0x0400)
+        $text.ToString()
+    })
+    return $script:menuItems
 }
 
+# Clicks a menu item with the mouse, where the menu shows it.
 function Invoke-MenuItem([string]$Name) {
-    $item = $script:menuItems | Where-Object { $_.Current.Name -eq $Name } | Select-Object -First 1
-    if (-not $item) { throw "no menu item '$Name'" }
-    Invoke-Button $item
+    $at = [array]::IndexOf($script:menuItems, $Name)
+    if ($at -lt 0) { throw "no menu item '$Name' (menu: $($script:menuItems -join ' | '))" }
+    $r = New-Object int[] 4
+    if (-not [KaleoCi.Apps]::GetMenuItemRect([IntPtr]::Zero, $script:hmenu, [uint32]$at, $r)) { throw "menu item '$Name' has no place on screen" }
+    Send-Click ([int](($r[0] + $r[2]) / 2)) ([int](($r[1] + $r[3]) / 2))
     Start-Sleep -Milliseconds 300
+    Move-Pointer 0 0
 }
 
 function Get-Settings { Get-Content (Join-Path $script:DataDir 'settings.json') -Raw | ConvertFrom-Json }
@@ -144,7 +176,7 @@ try {
     if ($button.Current.Name -notmatch 'in front$') {
         # Windows gave the focus elsewhere: a click brings it forward.
         Note 'Notepad opened behind another window; clicking it in the dock'
-        Invoke-Button $button
+        Click-Button $button
     }
     $button = Wait-AppButton '^Notepad, 1 window, in front$' 'Notepad in front'
     Assert ($null -ne $button) 'the dock marks the app in front'
@@ -153,13 +185,13 @@ try {
     Save-Region $dockRect.Left ($dockRect.Top - 8) $dockRect.Right $dockRect.Bottom '1-dock-with-notepad'
 
     # Click: the one window in front minimises; click again brings it back.
-    Invoke-Button $button
+    Click-Button $button
     $minimised = $false
     try { Wait-Until -TimeoutMs 5000 -What 'Notepad minimised' -Condition { [KaleoCi.Apps]::IsIconic($npHwnd) } | Out-Null; $minimised = $true } catch {}
     Assert $minimised 'click on the app in front minimises it'
     $button = Wait-AppButton '^Notepad, 1 window$' 'Notepad not in front'
     Assert ($null -ne $button) 'the dock no longer marks it in front'
-    if ($button) { Invoke-Button $button }
+    if ($button) { Click-Button $button }
     $restored = $false
     try { Wait-Until -TimeoutMs 5000 -What 'Notepad restored' -Condition { -not [KaleoCi.Apps]::IsIconic($npHwnd) } | Out-Null; $restored = $true } catch {}
     Assert $restored 'click again restores it'
@@ -175,9 +207,7 @@ try {
 
     # Previews: rest the pointer on the app.
     $c = Get-Centre $button
-    [void][KaleoCi.Native]::SetCursorPos($c.X, $c.Y - 2)
-    Start-Sleep -Milliseconds 100
-    [void][KaleoCi.Native]::SetCursorPos($c.X, $c.Y)
+    Move-Pointer $c.X $c.Y
     $shown = $false
     try {
         Wait-Until -TimeoutMs 5000 -What 'window previews' -Condition {
@@ -198,7 +228,7 @@ try {
         Assert (@($names | Where-Object { $_ -match '^Show ' }).Count -eq 2) "one tile per window ($($names -join ' | '))"
         Save-Region ($preview.Left - 16) ($preview.Top - 16) ($preview.Right + 16) ($dockRect.Bottom) '2-previews'
     }
-    [void][KaleoCi.Native]::SetCursorPos(0, 0)
+    Move-Pointer 0 0
     $hidden = $false
     try {
         Wait-Until -TimeoutMs 3000 -What 'previews closed' -Condition {
@@ -231,7 +261,7 @@ try {
     Assert ($null -ne $button) 'a pinned app stays in the dock when closed'
 
     # Click the pin: it starts.
-    if ($button) { Invoke-Button $button }
+    if ($button) { Click-Button $button }
     $started = $false
     try { Wait-Until -TimeoutMs 10000 -What 'Notepad started from its pin' -Condition { (Get-NotepadWindows).Count -gt 0 } | Out-Null; $started = $true } catch {}
     Assert $started 'clicking a pinned app starts it'
