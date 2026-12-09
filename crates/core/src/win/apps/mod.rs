@@ -19,6 +19,9 @@ use std::time::Duration;
 use ::windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use ::windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
 use ::windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use ::windows::Win32::System::Threading::{
+    GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN, THREAD_MODE_BACKGROUND_END,
+};
 use ::windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook};
 use ::windows::Win32::UI::Input::KeyboardAndMouse::{INPUT, INPUT_MOUSE, SendInput};
 use ::windows::Win32::UI::WindowsAndMessaging::{
@@ -220,8 +223,13 @@ fn run(
     // SAFETY: this thread's first COM call; it stays initialised for the
     // thread's life.
     let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+    // The first pass (finding apps, their names and icons) runs while
+    // WebView2 starts. In background mode it gets only CPU and disk time
+    // nothing else wants, so it never slows the dock onto the screen.
+    set_background(true);
     let Some(hwnd) = create_window() else {
         warn!("apps: could not create the service window; the dock shows no apps");
+        set_background(false);
         return;
     };
     // SAFETY: registers our hidden window for shell notifications.
@@ -229,25 +237,6 @@ fn run(
     // SAFETY: a static string.
     let shell_hook = unsafe { RegisterWindowMessageW(w!("SHELLHOOK")) };
     install_hooks();
-    let mut pins = pins;
-    let imported = if import_taskbar_pins {
-        let found = shell::taskbar_pins();
-        info!(
-            count = found.len(),
-            "apps: copied the Windows taskbar's pins"
-        );
-        for pin in found {
-            if !pins
-                .iter()
-                .any(|known| known.identity.key() == pin.identity.key())
-            {
-                pins.push(pin);
-            }
-        }
-        true
-    } else {
-        false
-    };
     STATE.set(Some(State {
         hwnd,
         own_pid: std::process::id(),
@@ -267,10 +256,11 @@ fn run(
         listener,
         commands,
     }));
+    // The caller waits only for this: everything after runs on our time.
     let _ = ready.send(hwnd.0 as isize);
     with_state(|state| {
-        if imported {
-            (state.listener.pins)(state.pins.clone());
+        if import_taskbar_pins {
+            import_pins(state);
         }
         state.foreground = foreground_window(state.own_pid);
         refresh(state);
@@ -288,6 +278,7 @@ fn run(
             .retain(|key| state.apps.iter().any(|app| &app.key == key && app.pinned));
         refresh(state);
     });
+    set_background(false);
     let mut msg = MSG::default();
     // SAFETY: a standard message loop on this thread.
     while unsafe { GetMessageW(&raw mut msg, None, 0, 0) }.as_bool() {
@@ -295,6 +286,42 @@ fn run(
         let _ = unsafe { TranslateMessage(&raw const msg) };
         // SAFETY: as above.
         unsafe { DispatchMessageW(&raw const msg) };
+    }
+}
+
+/// Copies the taskbar's pins in after ours (the first start with apps), and
+/// saves the result.
+fn import_pins(state: &mut State) {
+    let found = shell::taskbar_pins();
+    info!(
+        count = found.len(),
+        "apps: copied the Windows taskbar's pins"
+    );
+    for pin in found {
+        if !state
+            .pins
+            .iter()
+            .any(|known| known.identity.key() == pin.identity.key())
+        {
+            state.pins.push(pin);
+        }
+    }
+    (state.listener.pins)(state.pins.clone());
+}
+
+/// Background mode lowers this thread's CPU, disk and memory priority
+/// below every normal thread on the PC, the dock's start-up included.
+fn set_background(on: bool) {
+    let mode = if on {
+        THREAD_MODE_BACKGROUND_BEGIN
+    } else {
+        THREAD_MODE_BACKGROUND_END
+    };
+    // SAFETY: a pseudo-handle for the calling thread; nothing to free.
+    let this = unsafe { GetCurrentThread() };
+    // SAFETY: changes only the calling thread's own priority.
+    if let Err(err) = unsafe { SetThreadPriority(this, mode) } {
+        debug!(%err, on, "apps: background mode not changed");
     }
 }
 

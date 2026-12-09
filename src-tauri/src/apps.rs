@@ -35,6 +35,10 @@ const CLOSE: &str = "app-close";
 /// Starts the service. Never fails the app: without it the dock shows no
 /// apps, and the log says why.
 pub fn start(settings: &AppsSettings, icon_px: u32) {
+    #[cfg(feature = "bench")]
+    if crate::bench::no_apps() {
+        return;
+    }
     let listener = Listener {
         apps: Box::new(|views| {
             let apps: Vec<DockAppInfo> = views.into_iter().map(info).collect();

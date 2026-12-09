@@ -50,6 +50,8 @@ pub struct Scenario {
     pub hover_probe: bool,
     /// No shadow window, so CI can measure what the shadow costs.
     pub no_shadow: bool,
+    /// No apps service, so CI can measure what finding apps costs start-up.
+    pub no_apps: bool,
 }
 
 pub fn parse(spec: &str) -> Scenario {
@@ -63,6 +65,7 @@ pub fn parse(spec: &str) -> Scenario {
             None if part == "panic" => scenario.panic = true,
             None if part == "hover-probe" => scenario.hover_probe = true,
             None if part == "no-shadow" => scenario.no_shadow = true,
+            None if part == "no-apps" => scenario.no_apps = true,
             _ => {}
         }
     }
@@ -87,6 +90,10 @@ pub fn keep_memory_normal() -> bool {
 
 pub fn no_shadow() -> bool {
     scenario().no_shadow
+}
+
+pub fn no_apps() -> bool {
+    scenario().no_apps
 }
 
 /// The dock page, with the hover probe when asked.
@@ -273,7 +280,7 @@ mod tests {
     fn parses_scenarios() {
         assert_eq!(parse(""), Scenario::default());
         assert_eq!(
-            parse("webviews=3, memory-normal,renderer-limit,native,hover-probe,no-shadow"),
+            parse("webviews=3, memory-normal,renderer-limit,native,hover-probe,no-shadow,no-apps"),
             Scenario {
                 extra_webviews: 3,
                 memory_normal: true,
@@ -282,6 +289,7 @@ mod tests {
                 panic: false,
                 hover_probe: true,
                 no_shadow: true,
+                no_apps: true,
             }
         );
         assert_eq!(parse("webviews=x").extra_webviews, 0);
