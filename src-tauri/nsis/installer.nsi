@@ -11,6 +11,8 @@
 ;   5. Finish page: our own text, Run ticked, desktop shortcut unticked.
 ;   6. Side and header images at the exact pixel size of each display scale,
 ;      picked when the installer starts, so Windows never stretches them up.
+;   7. The Installing page and the uninstaller's pages are off-white too,
+;      like Welcome and Finish (Windows draws inner pages grey otherwise).
 ; Built and checked by CI, see .github/workflows/ci.yml.
 
 Target {{installer_target}}
@@ -277,6 +279,48 @@ Function un.KaleoGuiInit
   Pop $0
 FunctionEnd
 
+; Kaleo Dock: inner pages (Installing, and the uninstaller's) take the page
+; colour like Welcome and Finish do. The page itself and its labels and
+; checkboxes are coloured; fields, buttons and the progress bar keep their
+; own look.
+!macro KALEO_PAGE_COLOURS
+  Push $0
+  Push $1
+  Push $2
+  FindWindow $0 "#32770" "" $HWNDPARENT
+  SetCtlColors $0 "${MUI_TEXTCOLOR}" "${MUI_BGCOLOR}"
+  FindWindow $1 "" "" $0
+  ${DoWhile} $1 <> 0
+    System::Call "user32::GetClassNameW(p r1, w .r2, i 64)"
+    ${If} $2 == "Static"
+      SetCtlColors $1 "${MUI_TEXTCOLOR}" "${MUI_BGCOLOR}"
+    ${ElseIf} $2 == "Button"
+      ; BS_CHECKBOX, BS_AUTOCHECKBOX, BS_RADIOBUTTON, BS_GROUPBOX, BS_AUTORADIOBUTTON
+      System::Call "user32::GetWindowLongW(p r1, i -16) i .r2"
+      IntOp $2 $2 & 0xF
+      ${If} $2 = 2
+      ${OrIf} $2 = 3
+      ${OrIf} $2 = 4
+      ${OrIf} $2 = 7
+      ${OrIf} $2 = 9
+        SetCtlColors $1 "${MUI_TEXTCOLOR}" "${MUI_BGCOLOR}"
+      ${EndIf}
+    ${EndIf}
+    FindWindow $1 "" "" $0 $1
+  ${Loop}
+  Pop $2
+  Pop $1
+  Pop $0
+!macroend
+
+Function KaleoPageColours
+  !insertmacro KALEO_PAGE_COLOURS
+FunctionEnd
+
+Function un.KaleoPageColours
+  !insertmacro KALEO_PAGE_COLOURS
+FunctionEnd
+
 ; Installer pages, must be ordered as they appear
 ; 1. Welcome Page
 ; Kaleo Dock: our title and text, and the button says what it does
@@ -318,6 +362,9 @@ FunctionEnd
 !insertmacro MUI_PAGE_STARTMENU Application $AppStartMenuFolder
 
 ; 7. Installation page
+; Kaleo Dock: our page colour, and in the details list too
+!define MUI_PAGE_CUSTOMFUNCTION_SHOW KaleoPageColours
+!define MUI_INSTFILESPAGE_COLORS "${MUI_TEXTCOLOR} ${MUI_BGCOLOR}"
 !insertmacro MUI_PAGE_INSTFILES
 
 ; 8. Finish page
@@ -351,12 +398,20 @@ FunctionEnd
 ; Uninstaller Pages
 ; 1. Confirm uninstall page
 !include "pages\uninstall-confirm.nsh"
-!define MUI_PAGE_CUSTOMFUNCTION_SHOW un.ConfirmShow
+; Kaleo Dock: our page colour once the page has added its checkbox
+!define MUI_PAGE_CUSTOMFUNCTION_SHOW un.KaleoConfirmShow
 !define MUI_PAGE_CUSTOMFUNCTION_LEAVE un.ConfirmLeave
 !define MUI_PAGE_CUSTOMFUNCTION_PRE un.SkipIfPassive
 !insertmacro MUI_UNPAGE_CONFIRM
 
+Function un.KaleoConfirmShow
+  Call un.ConfirmShow
+  Call un.KaleoPageColours
+FunctionEnd
+
 ; 2. Uninstalling Page
+; Kaleo Dock: our page colour (the details list colours are set above)
+!define MUI_PAGE_CUSTOMFUNCTION_SHOW un.KaleoPageColours
 !insertmacro MUI_UNPAGE_INSTFILES
 
 ;Languages

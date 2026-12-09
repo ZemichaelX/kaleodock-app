@@ -63,6 +63,17 @@ public static class Pages {
         }
         return count;
     }
+    // Pixels (3 bytes each, blue green red) that are exactly this colour.
+    public static int Matching(byte[] a, int stride, int width, int height, byte r, byte g, byte b) {
+        int count = 0;
+        for (int y = 0; y < height; y++) {
+            for (int x = 0; x < width; x++) {
+                int i = y * stride + x * 3;
+                if (a[i] == b && a[i + 1] == g && a[i + 2] == r) { count++; }
+            }
+        }
+        return count;
+    }
 }
 }
 '@
@@ -170,6 +181,29 @@ function Assert-Crisp([IntPtr]$Window, [IntPtr]$Control, [string]$Kind, [string]
     Assert ($share -le 0.5) "$Where`: $($file.Name) shown pixel for pixel at ${w}x${h} ($share% of pixels differ)"
 }
 
+# The page area (the inner dialog under the header) is our off-white F7F5F0,
+# like Welcome and Finish, not the Windows grey. Labels, the progress bar,
+# buttons and fields cover some of it, so most of it is enough.
+function Assert-PageColour([IntPtr]$Window, [string]$Where) {
+    $page = [KaleoCi.Pages]::Children($Window) | Where-Object {
+        [KaleoCi.Pages]::ClassOf($_) -eq '#32770' -and [KaleoCi.Pages]::IsWindowVisible($_)
+    } | Select-Object -First 1
+    if (-not $page) { Assert $false "$Where`: page area found"; return }
+    $r = Get-WindowRect $page
+    $w = $r.Right - $r.Left
+    $h = $r.Bottom - $r.Top
+    $screen = New-Object Drawing.Bitmap $w, $h, ([Drawing.Imaging.PixelFormat]::Format24bppRgb)
+    $graphics = [Drawing.Graphics]::FromImage($screen)
+    $graphics.CopyFromScreen($r.Left, $r.Top, 0, 0, $screen.Size)
+    $graphics.Dispose()
+    try {
+        $a = Get-Pixels $screen
+        $match = [KaleoCi.Pages]::Matching($a.Bytes, $a.Stride, $w, $h, 0xF7, 0xF5, 0xF0)
+    } finally { $screen.Dispose() }
+    $share = [Math]::Round(100.0 * $match / ($w * $h), 1)
+    Assert ($share -ge 60) "$Where`: page area is off-white F7F5F0 ($share% of ${w}x${h})"
+}
+
 $welcome = "Kaleo Dock replaces your taskbar with a dock. It installs just for you and doesn't change Windows. Close it any time and your taskbar is back."
 # Text that must never be on a page: the folder page, the reinstall page and
 # the generic setup wording the owner asked us to drop.
@@ -207,6 +241,7 @@ function Test-InstallerPages([string]$Prefix) {
             # once, then checked to be of this page.
             Assert-Crisp $hwnd ([KaleoCi.Pages]::GetDlgItem($hwnd, 1046)) 'header' "$Prefix installing" -Quick
             Save-Shot $hwnd "$Prefix-2-installing" -Quick
+            Assert-PageColour $hwnd "$Prefix installing"
             Assert ((Get-MainButton $hwnd).Text -ne 'Finish') "$Prefix installing: still on the Installing page after its checks and screenshot"
             $shotTaken = $true
         }
@@ -269,12 +304,14 @@ function Test-UninstallerPages {
     Assert ($null -ne $keep -and $keep.Checked -eq 0) "'Also remove my settings' is there and unticked"
     Assert ((Get-MainButton $hwnd).Text -eq 'Uninstall') 'main button reads Uninstall'
     Assert-Crisp $hwnd ([KaleoCi.Pages]::GetDlgItem($hwnd, 1046)) 'header' 'uninstall confirm'
+    Assert-PageColour $hwnd 'uninstall confirm'
     Save-Shot $hwnd 'uninstall-1-confirm'
     (Get-MainButton $hwnd).Hwnd | ForEach-Object { [KaleoCi.Pages]::Click($_) }
     Wait-Until -TimeoutMs 60000 -What 'uninstall done' -Condition {
         -not [KaleoCi.Pages]::IsWindowVisible($hwnd) -or (Get-MainButton $hwnd).Text -eq 'Close'
     } | Out-Null
     if ([KaleoCi.Pages]::IsWindowVisible($hwnd)) {
+        Assert-PageColour $hwnd 'uninstall done'
         Save-Shot $hwnd 'uninstall-2-done'
         (Get-MainButton $hwnd).Hwnd | ForEach-Object { [KaleoCi.Pages]::Click($_) }
     }
