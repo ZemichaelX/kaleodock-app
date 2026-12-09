@@ -199,7 +199,7 @@ fn launch_app(key: String) {
 #[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
 fn open_app_menu(window: WebviewWindow, key: String) {
     #[cfg(windows)]
-    crate::apps::open_menu(&window, &key);
+    off_ipc_callback(move || crate::apps::open_menu(&window, &key));
     #[cfg(not(windows))]
     let _ = (window, key);
 }
@@ -407,7 +407,18 @@ fn get_dock_placement(state: State<'_, PlacementState>) -> DockPlacement {
 #[specta::specta]
 #[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
 fn open_dock_menu<R: Runtime>(window: WebviewWindow<R>) {
-    menu::popup(&window);
+    off_ipc_callback(move || menu::popup(&window));
+}
+
+/// Runs a native menu from the event loop rather than from here. A command
+/// like this runs on the main thread inside WebView2's IPC callback, and a
+/// menu's modal loop there holds back every other WebView2 callback: the
+/// previews window, made a second after start, then never finished
+/// creating, the menu could not return and the dock hung. The menu still
+/// opens on the main thread (Tauri posts it there); this thread only waits
+/// for it to close.
+fn off_ipc_callback(menu: impl FnOnce() + Send + 'static) {
+    drop(tauri::async_runtime::spawn_blocking(menu));
 }
 
 pub fn builder() -> Builder<tauri::Wry> {

@@ -247,10 +247,11 @@ function Invoke-MenuItem([string]$Name) {
 }
 
 # Quits the dock the way a user does: right-click it, click "Quit Kaleo
-# Dock" in its menu.
-function Invoke-DockMenuQuit {
+# Dock" in its menu. -HoldMs leaves the menu open that long first.
+function Invoke-DockMenuQuit([int]$HoldMs = 0) {
     $dockRect = Get-DockWindowRect
     if ($null -eq $dockRect) { throw 'no dock window to right-click' }
     [void](Open-ContextMenu ([int](($dockRect.Left + $dockRect.Right) / 2)) ([int](($dockRect.Top + $dockRect.Bottom) / 2)))
+    if ($HoldMs -gt 0) { Start-Sleep -Milliseconds $HoldMs }
     Invoke-MenuItem 'Quit Kaleo Dock'
 }

@@ -304,7 +304,9 @@ function Test-AutoHideKept([string]$How, [scriptblock]$End) {
 Record 'Auto-hide on is kept: menu Quit, twice' {
     Test-AutoHideKept 'a menu Quit' {
         param($run)
-        Invoke-DockMenuQuit
+        # The menu stays open past the moment the previews window is made
+        # (a second after the dock shows): that once hung the dock.
+        Invoke-DockMenuQuit -HoldMs 1500
         try {
             Wait-Until -What 'the dock quitting from its menu' -Condition { $run.Process.HasExited } | Out-Null
         } catch {
