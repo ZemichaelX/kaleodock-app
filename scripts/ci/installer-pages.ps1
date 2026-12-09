@@ -31,6 +31,17 @@ public static class Pages {
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);
     [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr hwnd, [Out] int[] rect);
+    [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr hwnd, [In, Out] int[] point);
+
+    // The client area on screen: left, top, right, bottom.
+    public static int[] ClientOnScreen(IntPtr hwnd) {
+        var size = new int[4];
+        GetClientRect(hwnd, size);
+        var origin = new int[2];
+        ClientToScreen(hwnd, origin);
+        return new[] { origin[0], origin[1], origin[0] + size[2], origin[1] + size[3] };
+    }
 
     public static List<IntPtr> Children(IntPtr parent) {
         var found = new List<IntPtr>();
@@ -202,11 +213,13 @@ function Assert-PageColour([IntPtr]$Window, [string]$Where) {
     } finally { $screen.Dispose() }
     $share = [Math]::Round(100.0 * $match / ($w * $h), 1)
     Assert ($share -ge 60) "$Where`: page area is off-white F7F5F0 ($share% of ${w}x${h})"
-    # No grey frame round the page: it is as wide as the header, which spans
-    # the window, and meets the header's bottom edge.
+    # No grey frame round the page: it spans the window's client area (the
+    # header control can overhang it by a pixel or two at some scales) and
+    # meets the header's bottom edge.
+    $client = [KaleoCi.Pages]::ClientOnScreen($Window)
     $header = Get-WindowRect ([KaleoCi.Pages]::GetDlgItem($Window, 1034))
-    Assert ([Math]::Abs($r.Left - $header.Left) -le 1 -and [Math]::Abs($r.Right - $header.Right) -le 1) `
-        "$Where`: page spans the window ($($r.Left)..$($r.Right), header $($header.Left)..$($header.Right))"
+    Assert ([Math]::Abs($r.Left - $client[0]) -le 1 -and [Math]::Abs($r.Right - $client[2]) -le 1) `
+        "$Where`: page spans the window ($($r.Left)..$($r.Right), window $($client[0])..$($client[2]))"
     Assert ($r.Top - $header.Bottom -ge 0 -and $r.Top - $header.Bottom -le 2) `
         "$Where`: page starts at the header ($($r.Top), header ends at $($header.Bottom))"
 }

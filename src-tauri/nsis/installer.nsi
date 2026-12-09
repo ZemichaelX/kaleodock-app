@@ -340,12 +340,15 @@ FunctionEnd
   System::Call "user32::GetClientRect(p $HWNDPARENT, p r1)"
   System::Call "*$1(i, i, i .r5, i .r6)"
   ; Room: from the lowest edge of what is above the page ($7) to the
-  ; highest edge of what is below it ($8)
+  ; highest edge of what is below it ($8). Shown controls are those with
+  ; WS_VISIBLE: on an uninstaller's first page the window itself is not on
+  ; screen yet, so IsWindowVisible would call every control hidden.
   StrCpy $7 0
   StrCpy $8 $6
   FindWindow $9 "" "" $HWNDPARENT
   ${DoWhile} $9 <> 0
-    System::Call "user32::IsWindowVisible(p r9) i .R0"
+    System::Call "user32::GetWindowLongW(p r9, i -16) i .R0"
+    IntOp $R0 $R0 & 0x10000000
     ${If} $9 <> $0
     ${AndIf} $R0 <> 0
       System::Call "user32::GetWindowRect(p r9, p r1)"
