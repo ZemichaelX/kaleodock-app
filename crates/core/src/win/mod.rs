@@ -1,0 +1,14 @@
+//! Windows implementations. Every `unsafe` block is small, says why it is
+//! sound, and sits behind a safe function; every handle has an owner that
+//! frees it.
+
+pub mod appbar;
+pub mod instance;
+pub mod monitor;
+pub mod rehide;
+pub mod shadow;
+pub mod shell_window;
+pub mod startup;
+pub mod theme;
+pub mod watch;
+pub mod watchdog;

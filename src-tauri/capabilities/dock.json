@@ -1,0 +1,16 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "dock",
+  "description": "The dock window: listen to core events and call the dock commands. Nothing else.",
+  "windows": ["dock"],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "allow-dock-ready",
+    "allow-dock-settled",
+    "allow-get-dock-placement",
+    "allow-open-dock-menu",
+    "allow-report-hover-frame",
+    "allow-set-dock-active"
+  ]
+}

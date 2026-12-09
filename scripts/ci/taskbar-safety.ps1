@@ -1,0 +1,492 @@
+# Taskbar safety tests on a real Windows desktop (GitHub's Windows runner).
+# Every way Kaleo Dock can end must give the taskbar back. Exits non-zero on
+# the first failure.
+param(
+    [Parameter(Mandatory)] [string]$Installer,
+    [Parameter(Mandatory)] [string]$BenchDir
+)
+. "$PSScriptRoot\Kaleo.ps1"
+. "$PSScriptRoot\Win32.ps1"
+
+$results = [System.Collections.Generic.List[object]]::new()
+function Record([string]$Name, [scriptblock]$Body) {
+    Write-Host "::group::$Name"
+    try {
+        & $Body
+        $results.Add([pscustomobject]@{ Test = $Name; Result = 'pass'; Detail = '' })
+        Write-Host "PASS $Name"
+    } catch {
+        $results.Add([pscustomobject]@{ Test = $Name; Result = 'FAIL'; Detail = "$_" })
+        Write-Host "::error::FAIL $Name : $_"
+        # The uninstall test deletes the logs, so show them while they exist.
+        if (Test-Path $script:LogFile) { Get-Content $script:LogFile -Tail 40 | ForEach-Object { Write-Host "  log: $_" } }
+    } finally {
+        # Whatever happened, leave the runner with a taskbar for the next test.
+        Get-Process kaleo-dock, kaleo-dock-bench -ErrorAction SilentlyContinue | Stop-Process -Force
+        Start-Sleep -Milliseconds 500
+        if (Test-Path $script:Watchdog) {
+            Start-Process -FilePath $script:Watchdog -ArgumentList '--restore' -Wait -NoNewWindow
+        }
+        Write-Host '::endgroup::'
+    }
+}
+
+function Assert([bool]$Condition, [string]$Message) { if (-not $Condition) { throw $Message } }
+
+# The dock paints its first frame a few ms before the taskbar is hidden (the
+# hide waits for the watchdog), so "hidden" is waited for, not sampled.
+function Assert-Hidden {
+    try {
+        Wait-Until -TimeoutMs 5000 -What 'taskbar hidden' -Condition {
+            $s = Get-TaskbarStatus $script:Watchdog
+            $s.primaryTaskbarVisible -eq $false -and $s.autohide -eq $true -and $s.journal -eq 'present'
+        } | Out-Null
+    } catch {
+        throw "taskbar should be hidden, with auto-hide on and a journal: $(Get-TaskbarStatus $script:Watchdog | ConvertTo-Json -Compress)"
+    }
+}
+
+# Restored and verified: the watchdog removes the journal once Windows has
+# kept the auto-hide setting for a few seconds.
+function Assert-Restored([bool]$ExpectAutoHide = $false) {
+    try {
+        Wait-Until -TimeoutMs 20000 -What 'taskbar restored' -Condition {
+            $s = Get-TaskbarStatus $script:Watchdog
+            $s.primaryTaskbarVisible -eq $true -and $s.autohide -eq $ExpectAutoHide -and $s.journal -eq 'missing'
+        } | Out-Null
+    } catch {
+        throw "taskbar should be visible, auto-hide $ExpectAutoHide, journal gone: $(Get-TaskbarStatus $script:Watchdog | ConvertTo-Json -Compress)"
+    }
+    Assert (-not (Test-RunOnceArmed)) 'sign-in safety net should be removed after a restore'
+}
+
+# Install, the way a user would (per-user, no admin prompt).
+Write-Host "Installing $Installer"
+Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+$dock = Find-InstalledDock
+$installDir = Split-Path $dock
+$script:Watchdog = Join-Path $installDir 'kaleo-watchdog.exe'
+Assert (Test-Path $script:Watchdog) 'watchdog is installed next to the app'
+
+$initial = Get-TaskbarStatus $script:Watchdog
+Write-Host "Initial: $($initial | ConvertTo-Json -Compress)"
+if (-not $initial.shellRunning) {
+    Write-Host '::error::No Explorer shell on this runner; the taskbar tests cannot run.'
+    exit 1
+}
+Set-TaskbarAutoHide $false
+$fullWorkArea = Get-WorkArea
+
+# Dock heights (DIPs) from design/tokens.json. The gap is 8 while windows
+# are kept clear (reserved with the dock), 20 while the dock floats.
+$dockHeights = @{ s = 48; m = 62; l = 76 }
+$gapReserved = 8
+$gapFloating = 20
+$dockInset = 32
+function PxAt([double]$Dip, [double]$Scale) { [int][math]::Ceiling($Dip * $Scale) }
+
+function Write-DockSettings([string]$Size, [bool]$Reserve) {
+    $json = @{ version = 2; taskbar = @{ mode = 'full' }; dock = @{ size = $Size; reserveSpace = $Reserve } }
+    New-Item -ItemType Directory -Force -Path $script:DataDir | Out-Null
+    $text = $json | ConvertTo-Json -Depth 4
+    # Something may hold the file for a moment (the dock re-reading it after
+    # the last change, or Windows scanning it), as with any editor's save.
+    for ($attempt = 1; ; $attempt++) {
+        try {
+            Set-Content -Path (Join-Path $script:DataDir 'settings.json') -Value $text -Encoding utf8NoBOM -ErrorAction Stop
+            return
+        } catch {
+            if ($attempt -ge 20) { throw }
+            Start-Sleep -Milliseconds 100
+        }
+    }
+}
+
+Record 'Clean quit restores the taskbar and the work area' {
+    $run = Start-Dock $dock
+    Assert-Hidden
+    $wa = Get-WorkArea
+    $scale = Get-DisplayScale
+    $want = (PxAt $dockHeights.m $scale) + (PxAt $gapReserved $scale)
+    Assert ($wa.ScreenHeight - $wa.Bottom -eq $want) "maximised windows should stop $want px up, at the dock (work area bottom $($wa.Bottom))"
+    $dockTop = (Get-DockWindowRect).Top
+    Assert ($dockTop -eq $wa.Bottom) "the dock's top ($dockTop) should be where maximised windows end ($($wa.Bottom))"
+    # The shadow is drawn just after the dock appears.
+    Wait-Until -TimeoutMs 2000 -What 'the shadow window showing' -Condition {
+        [KaleoCi.Native]::IsWindowVisible((Get-ShadowWindow))
+    } | Out-Null
+    $exStyle = [KaleoCi.Native]::GetWindowLongW((Get-ShadowWindow), -20) # GWL_EXSTYLE
+    Assert (($exStyle -band 0x20) -ne 0 -and ($exStyle -band 0x80000) -ne 0) 'the shadow window should be layered and click-through'
+    Write-Host "Work area bottom with dock: $($wa.Bottom) of $($wa.ScreenHeight)"
+    Stop-Dock $dock $run.Process
+    Assert-Restored
+    Wait-Until -What 'work area back' -Condition { (Get-WorkArea).Bottom -eq $fullWorkArea.Bottom } | Out-Null
+}
+
+
+Record 'Killing the app (End task) restores the taskbar via the watchdog' {
+    $run = Start-Dock $dock
+    Assert-Hidden
+    Stop-Process -Id $run.Process.Id -Force
+    Assert-Restored
+}
+
+Record 'Killing the app tree (End process tree) restores the taskbar' {
+    $run = Start-Dock $dock
+    & taskkill /F /T /PID $run.Process.Id | Out-Null
+    Assert-Restored
+}
+
+Record 'A killed watchdog is replaced' {
+    $run = Start-Dock $dock
+    Assert-Hidden
+    $first = [int](Get-Watchers)[0].ProcessId
+    Stop-Process -Id $first -Force
+    Wait-Until -What 'new watchdog' -Condition { @(Get-Watchers | Where-Object ProcessId -ne $first).Count -ge 1 } | Out-Null
+    Assert-Hidden
+    Stop-Process -Id $run.Process.Id -Force
+    Assert-Restored
+}
+
+Record 'Both processes killed: the sign-in safety net restores' {
+    $run = Start-Dock $dock
+    Assert-Hidden
+    Assert (Test-RunOnceArmed) 'sign-in safety net should be armed while hidden'
+    Get-WatchdogProcesses | Stop-Process -Force
+    Stop-Process -Id $run.Process.Id -Force
+    Start-Sleep -Seconds 1
+    # This is what Windows runs at the next sign-in.
+    Start-Process -FilePath $script:Watchdog -ArgumentList '--restore' -Wait -NoNewWindow
+    Assert-Restored
+}
+
+Record 'A panic restores the taskbar' {
+    $bench = Join-Path $BenchDir 'kaleo-dock-bench.exe'
+    $run = Start-Dock $bench 'panic'
+    Wait-Until -TimeoutMs 20000 -What 'panic exit' -Condition { $run.Process.HasExited } | Out-Null
+    Assert-Restored
+    Assert ((Get-Content $script:LogFile -Raw) -match 'panic; taskbar restored') 'panic hook should log its restore'
+}
+
+Record 'Explorer restart: the dock hides the new taskbar again' {
+    $run = Start-Dock $dock
+    Assert-Hidden
+    Get-Process explorer | Stop-Process -Force
+    Start-Sleep -Seconds 3
+    if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer.exe }
+    Wait-Until -TimeoutMs 30000 -What 'taskbar hidden again' -Condition {
+        $s = Get-TaskbarStatus $script:Watchdog
+        $s.shellRunning -and $s.primaryTaskbarVisible -eq $false
+    } | Out-Null
+    Assert (-not $run.Process.HasExited) 'the dock survives an Explorer restart'
+    Stop-Dock $dock $run.Process
+    Assert-Restored
+}
+
+# At sign-in the dock can start before Explorer has made the taskbar.
+# Windows restarts a killed Explorer by itself; on this CI machine only,
+# that is switched off for the test so the dock really starts without one.
+Record 'Started while Explorer is down: the taskbar is hidden once it starts' {
+    $winlogon = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'
+    $autoRestart = (Get-ItemProperty $winlogon -Name AutoRestartShell -ErrorAction SilentlyContinue).AutoRestartShell
+    Set-ItemProperty $winlogon -Name AutoRestartShell -Value 0 -Type DWord
+    try {
+        Get-Process explorer | Stop-Process -Force
+        Wait-Until -What 'Explorer gone' -Condition { -not (Get-Process explorer -ErrorAction SilentlyContinue) } | Out-Null
+        $offset = Get-LogLength
+        $run = Start-Process -FilePath $dock -PassThru
+        Wait-Until -TimeoutMs 30000 -What 'dock waiting for Explorer' -Condition {
+            (Read-LogSince $offset) -match "Explorer isn't running yet"
+        } | Out-Null
+    } finally {
+        if ($null -ne $autoRestart) { Set-ItemProperty $winlogon -Name AutoRestartShell -Value $autoRestart -Type DWord }
+        if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer.exe }
+    }
+    Wait-Until -TimeoutMs 30000 -What 'taskbar hidden once Explorer is back' -Condition {
+        $s = Get-TaskbarStatus $script:Watchdog
+        $s.shellRunning -and $s.primaryTaskbarVisible -eq $false -and $s.journal -eq 'present'
+    } | Out-Null
+    Stop-Dock $dock $run
+    Assert-Restored
+}
+
+Record 'A second copy makes the first one answer, then exits at once' {
+    $run = Start-Dock $dock
+    Assert-Hidden
+    $offset = Get-LogLength
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    $second = [Diagnostics.Process]::Start($dock)
+    Assert ($second.WaitForExit(10000)) 'second copy should exit'
+    $exitMs = $sw.ElapsedMilliseconds
+    Assert ($second.ExitCode -eq 0) "second copy exit code $($second.ExitCode)"
+    $log = Read-LogSince $offset
+    Assert ($log -match 'second launch; showing the dock') 'the running copy should pulse in answer'
+    Assert ($log -match 'it showed itself and this copy exits') 'the second copy should hear the answer'
+    Write-Host "KALEO_SECOND_LAUNCH exit_ms=$exitMs"
+    # The old behaviour waited out the full 3 s for a lock that never came.
+    Assert ($exitMs -lt 1500) "the second copy should exit as soon as the first answers, took $exitMs ms"
+    Assert (-not $run.Process.HasExited) 'first copy still running'
+    Assert-Hidden
+    Stop-Dock $dock $run.Process
+    Assert-Restored
+}
+
+Record 'Quit, then start again within 100 ms: the new copy runs and keeps the taskbar hidden' {
+    $run = Start-Dock $dock
+    Assert-Hidden
+    $old = $run.Process
+    $oldWatchers = @(Get-Watchers | ForEach-Object ProcessId)
+    $offset = Get-LogLength
+    # The quit is sent when this process sets the event and exits.
+    $quit = [Diagnostics.Process]::Start($dock, '--quit')
+    Assert ($quit.WaitForExit(5000)) '--quit should return'
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    $next = [Diagnostics.Process]::Start($dock)
+    $gapMs = $sw.ElapsedMilliseconds
+    $oldAlive = -not $old.HasExited
+    Assert ($gapMs -lt 100) "the new copy should start within 100 ms of the quit, took $gapMs ms"
+
+    Wait-Until -TimeoutMs 30000 -What 'the new copy showing the dock' -Condition {
+        (Read-LogSince $offset) -match 'dock_visible_ms=\d+'
+    } | Out-Null
+    $log = Read-LogSince $offset
+    Assert (-not $next.HasExited) "the new copy should keep running (exit code $(if ($next.HasExited) { $next.ExitCode }))"
+    Assert ($log -notmatch 'already running') 'the new copy must not take the exiting one for a running one'
+    $waitedMs = if ($log -match 'waited_ms=(\d+)') { [int]$Matches[1] } else { 0 }
+    # The lock used to stay held until the old process was gone (about 2 s).
+    Assert ($waitedMs -lt 1000) "the new copy waited $waitedMs ms for the lock"
+    Assert-Hidden
+
+    # The old process, its web view and its watchdog end in their own time.
+    # None of them may give the taskbar back under the new dock.
+    Wait-Until -TimeoutMs 15000 -What 'the old copy exiting' -Condition { $old.HasExited } | Out-Null
+    $oldExitMs = $sw.ElapsedMilliseconds
+    Wait-Until -TimeoutMs 15000 -What 'the old watchdog exiting' -Condition {
+        @(Get-Watchers | Where-Object { $oldWatchers -contains $_.ProcessId }).Count -eq 0
+    } | Out-Null
+    Start-Sleep -Milliseconds 500
+    Assert-Hidden
+    Assert ((Get-Watchers).Count -eq 1) "the new copy should have one watchdog, found $((Get-Watchers).Count)"
+    Write-Host "KALEO_RELAUNCH gap_ms=$gapMs waited_ms=$waitedMs old_alive_at_start=$oldAlive old_exit_ms=$oldExitMs"
+    Stop-Dock $dock $next
+    Assert-Restored
+}
+
+# A user who has auto-hide on must keep it, however the dock ends, and not
+# just for a moment. The owner's PC: a menu Quit put it back, Windows turned
+# it off again within half a minute, and the next start took "off" for the
+# user's setting. Each way of ending gets two full rounds with a wait after
+# each, and every start must see the user's "on".
+function Test-AutoHideKept([string]$How, [scriptblock]$End) {
+    Set-UserAutoHide $true
+    try {
+        foreach ($round in 1, 2) {
+            $offset = Get-LogLength
+            $run = Start-Dock $dock
+            Assert-Hidden
+            Assert ((Read-LogSince $offset) -match 'original_autohide=true') "round ${round}: the dock should start with the user's auto-hide on as the original"
+            & $End $run
+            Assert-Restored -ExpectAutoHide $true
+            Start-Sleep -Seconds 5
+            $live = Get-TaskbarAutoHide
+            $saved = Get-SavedAutoHide
+            Write-Host "Round ${round}, ${How}: 5 s later auto-hide is $live, saved $saved"
+            Assert $live "round ${round}: auto-hide should still be on 5 s after ${How}"
+            Assert ($saved -ne $false) "round ${round}: auto-hide should still be saved on 5 s after ${How}"
+        }
+        $watchdogLog = Join-Path $script:DataDir 'logs\watchdog.log'
+        if (Test-Path $watchdogLog) { Get-Content $watchdogLog -Tail 6 | ForEach-Object { Write-Host "  watchdog: $_" } }
+    } finally {
+        Set-UserAutoHide $false
+    }
+}
+
+Record 'Auto-hide on is kept: menu Quit, twice' {
+    Test-AutoHideKept 'a menu Quit' {
+        param($run)
+        Invoke-DockMenuQuit
+        Wait-Until -What 'the dock quitting from its menu' -Condition { $run.Process.HasExited } | Out-Null
+        Assert ((Read-LogSince $offset) -match 'quit from the menu') 'the dock should have quit through its menu'
+    }
+}
+
+Record 'Auto-hide on is kept: the watchdog restores after a crash, twice' {
+    Test-AutoHideKept 'a crash' {
+        param($run)
+        Stop-Process -Id $run.Process.Id -Force
+    }
+}
+
+Record 'Auto-hide on is kept: End task, twice' {
+    Test-AutoHideKept 'End task' {
+        param($run)
+        # Task Manager asks the app to close first, then ends it.
+        & taskkill.exe /PID $run.Process.Id | Out-Null
+        Start-Sleep -Seconds 1
+        if (-not $run.Process.HasExited) { & taskkill.exe /F /PID $run.Process.Id | Out-Null }
+    }
+}
+
+Record 'Auto-hide on is kept: the sign-in safety net restores, twice' {
+    Test-AutoHideKept 'the sign-in safety net' {
+        param($run)
+        $command = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce').KaleoDockTaskbarRestore
+        Assert ($command -match '^"([^"]+)"\s+(.+)$') "unexpected RunOnce command: $command"
+        $exe = $Matches[1]
+        $arguments = $Matches[2]
+        $ids = @(Get-Watchers | ForEach-Object ProcessId) + $run.Process.Id
+        Stop-Process -Id $ids -Force
+        Start-Sleep -Seconds 1
+        # What Windows runs at the next sign-in.
+        Start-Process -FilePath $exe -ArgumentList $arguments -Wait -NoNewWindow
+    }
+}
+
+# The likely cause on the owner's PC: Explorer had auto-hide on, but its
+# saved copy said off, and Explorer reloads the saved copy. The restore must
+# save the user's setting, so it survives Explorer starting again.
+Record 'Auto-hide on with a stale saved copy: kept after an Explorer restart' {
+    Set-TaskbarAutoHide $true
+    Set-SavedAutoHide $false
+    try {
+        $run = Start-Dock $dock
+        Assert-Hidden
+        Stop-Dock $dock $run.Process
+        Assert-Restored -ExpectAutoHide $true
+        $saved = Get-SavedAutoHide
+        Write-Host "Saved after the restore: $saved"
+        Assert ($saved -ne $false) 'the restore should save auto-hide on'
+        Get-Process explorer | Stop-Process -Force
+        Start-Sleep -Seconds 3
+        if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer.exe }
+        Wait-Until -TimeoutMs 30000 -What 'the taskbar back after the Explorer restart' -Condition {
+            (Get-TaskbarStatus $script:Watchdog).shellRunning
+        } | Out-Null
+        Start-Sleep -Seconds 2
+        Assert (Get-TaskbarAutoHide) 'auto-hide should still be on after Explorer restarts'
+    } finally {
+        Set-UserAutoHide $false
+    }
+}
+
+Record 'A corrupted settings file is set aside, the dock still starts' {
+    Set-Content -Path (Join-Path $script:DataDir 'settings.json') -Value '{"version": 1, "taskb'
+    $run = Start-Dock $dock
+    Assert (@(Get-ChildItem $script:DataDir -Filter 'settings.corrupt-*.json').Count -ge 1) 'corrupt file kept for support'
+    Stop-Dock $dock $run.Process
+    Assert-Restored
+}
+
+# Every scale the owner asked for, every size, the setting on and off. The
+# dock runs throughout: scale changes reach it live (WM_DPICHANGED) and the
+# settings reach it live too (it watches settings.json). A real maximised
+# window must end exactly at the dock's top whenever windows are kept clear.
+$bands = [System.Collections.Generic.List[object]]::new()
+Record 'Maximised windows end at the dock top: S, M, L at 100, 125, 150 and 175%' {
+    $original = Get-DisplayResolution
+    $resolution = Set-DisplayResolution 1920 1080
+    Write-Host "Resolution $($original.Width)x$($original.Height) -> 1920x1080: result $resolution"
+    Write-DockSettings 'm' $true
+    $run = Start-Dock $dock
+    $dockHwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock')
+    $notepad = Start-Process notepad.exe -PassThru
+    Wait-Until -What 'Notepad window' -Condition { $notepad.Refresh(); $notepad.MainWindowHandle -ne [IntPtr]::Zero } | Out-Null
+    [void][KaleoCi.Native]::ShowWindow($notepad.MainWindowHandle, 3) # SW_MAXIMIZE
+    try {
+        foreach ($percent in 100, 125, 150, 175) {
+            Set-DisplayScale $percent
+            $dpi = [int]($percent * 96 / 100)
+            Wait-Until -TimeoutMs 15000 -What "display scale $percent%" -Condition {
+                [KaleoCi.Native]::GetDpiForWindow($dockHwnd) -eq $dpi
+            } | Out-Null
+            $scale = $percent / 100.0
+            foreach ($size in 's', 'm', 'l') {
+                foreach ($reserve in $true, $false) {
+                    Write-DockSettings $size $reserve
+                    $height = PxAt $dockHeights[$size] $scale
+                    $gap = PxAt $(if ($reserve) { $gapReserved } else { $gapFloating }) $scale
+                    $screen = Get-MonitorRect $dockHwnd
+                    $wantTop = $screen.Bottom - $gap - $height
+                    $wantBottom = if ($reserve) { $screen.Bottom } else { $screen.Bottom - $gap }
+                    $wantWork = if ($reserve) { $wantTop } else { $screen.Bottom }
+                    $script:seen = $null
+                    $ok = $true
+                    try {
+                        Wait-Until -TimeoutMs 8000 -What "$size reserve=$reserve at $percent%" -Condition {
+                            $win = Get-DockWindowRect
+                            $max = Get-FrameBounds $notepad.MainWindowHandle
+                            $script:seen = [pscustomobject]@{ Win = $win; Max = $max; Work = (Get-WorkArea).Bottom }
+                            $win.Top -eq $wantTop -and $win.Bottom -eq $wantBottom -and $max.Bottom -eq $wantWork -and $script:seen.Work -eq $wantWork
+                        } | Out-Null
+                    } catch { $ok = $false }
+                    $seen = $script:seen
+                    $bands.Add([pscustomobject]@{
+                        Scale = "$percent%"; Size = $size.ToUpper(); Keep = $reserve
+                        Reserved = $screen.Bottom - $seen.Work; DockTop = $seen.Win.Top; MaximisedBottom = $seen.Max.Bottom
+                        Gap = $gap; Ok = $ok
+                    })
+                    Assert $ok "$size reserve=$reserve at $percent%: dock $($seen.Win.Top)-$($seen.Win.Bottom) (want $wantTop-$wantBottom), maximised bottom $($seen.Max.Bottom), work area $($seen.Work) (want $wantWork)"
+                    Assert ($seen.Win.Left -eq (PxAt $dockInset $scale)) "dock window should start at the inset ($($seen.Win.Left))"
+                    if ($reserve) {
+                        Assert ($seen.Max.Bottom -eq $seen.Win.Top) "maximised window bottom $($seen.Max.Bottom) must equal the dock top $($seen.Win.Top)"
+                    }
+                    # Clicks just outside the glass reach the app, through the shadow.
+                    $x = $seen.Win.Left + 4
+                    $hit = Get-WindowAtPoint $x ($seen.Win.Top - 4)
+                    Assert ($hit -ne $dockHwnd -and $hit -ne (Get-ShadowWindow)) "a click above the dock should reach the app behind it"
+                    if (-not $reserve) {
+                        $hit = Get-WindowAtPoint $x ($seen.Win.Bottom + 4)
+                        Assert ($hit -eq $notepad.MainWindowHandle) "a click in the gap under a floating dock should reach the maximised app"
+                    }
+                }
+            }
+        }
+    } finally {
+        Set-DisplayScale 100
+        $back = Set-DisplayResolution $original.Width $original.Height
+        Write-Host "Resolution back to $($original.Width)x$($original.Height): result $back"
+        Stop-Process -Id $notepad.Id -Force -ErrorAction SilentlyContinue
+        Stop-Dock $dock $run.Process
+        Remove-Item (Join-Path $script:DataDir 'settings.json') -Force -ErrorAction SilentlyContinue
+    }
+    Assert-Restored
+}
+$bands | Format-Table -AutoSize | Out-String | Write-Host
+$bandRows = ($bands | ForEach-Object { "| $($_.Scale) | $($_.Size) | $($_.Keep) | $($_.Reserved) | $($_.Gap) | $($_.DockTop) | $($_.MaximisedBottom) | $(if ($_.Ok) { 'yes' } else { 'NO' }) |" }) -join "`n"
+"### Reserved band and dock position (1920 x 1080)`n`n| Scale | Size | Keep windows clear | Reserved px | Gap px | Dock top | Maximised window bottom | As expected |`n|---|---|---|---|---|---|---|---|`n$bandRows`n" | Out-File -Append -FilePath $env:GITHUB_STEP_SUMMARY
+$bands | ConvertTo-Json | Out-File (Join-Path $env:RUNNER_TEMP 'bands.json')
+
+function Test-UninstallWhileRunning([string]$Arguments) {
+    $run = Start-Dock $dock
+    $uninstaller = Join-Path $installDir 'uninstall.exe'
+    Start-Process -FilePath $uninstaller -ArgumentList $Arguments -Wait
+    Wait-Until -TimeoutMs 30000 -What 'app gone' -Condition { $run.Process.HasExited } | Out-Null
+    Wait-Until -TimeoutMs 30000 -What 'install folder removed' -Condition { -not (Test-Path $dock) } | Out-Null
+    Wait-Until -What 'taskbar visible, auto-hide off' -Condition {
+        (Test-TaskbarVisible) -and -not (Get-TaskbarAutoHide)
+    } | Out-Null
+    Assert (-not (Test-RunOnceArmed)) 'no RunOnce entry left behind'
+    $wa = Get-WorkArea
+    Assert ($wa.Bottom -eq $fullWorkArea.Bottom) "work area restored ($($wa.Bottom))"
+}
+
+Record 'Uninstall while running restores the taskbar and keeps settings' {
+    Test-UninstallWhileRunning '/S'
+    Wait-Until -What 'WebView2 profile and logs removed' -Condition {
+        -not (Test-Path (Join-Path $script:DataDir 'WebView2')) -and -not (Test-Path (Join-Path $script:DataDir 'logs'))
+    } | Out-Null
+    Assert (Test-Path (Join-Path $script:DataDir 'settings.json')) 'settings are kept for a reinstall'
+}
+
+Record 'Uninstall with "Also remove my settings" removes everything' {
+    Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+    Assert ((Find-InstalledDock) -eq $dock) 'reinstalled in the same place'
+    Test-UninstallWhileRunning '/S /DELETEAPPDATA'
+    Wait-Until -What 'data folder removed' -Condition { -not (Test-Path $script:DataDir) } | Out-Null
+}
+
+$results | Format-Table -AutoSize | Out-String | Write-Host
+$table = ($results | ForEach-Object { "| $($_.Test) | $($_.Result) | $($_.Detail) |" }) -join "`n"
+"### Taskbar safety`n`n| Test | Result | Detail |`n|---|---|---|`n$table`n" | Out-File -Append -FilePath $env:GITHUB_STEP_SUMMARY
+$results | ConvertTo-Json | Out-File (Join-Path $env:RUNNER_TEMP 'safety.json')
+if ($results | Where-Object Result -ne 'pass') { exit 1 }

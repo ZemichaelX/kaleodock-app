@@ -1,0 +1,289 @@
+//! Measurement build only (`--features bench`, used by CI). Adds surfaces and
+//! WebView2 options chosen by the `KALEO_BENCH` variable, so CI can measure
+//! what each window architecture costs before we commit to one. Example:
+//! `KALEO_BENCH=webviews=1,renderer-limit`. The bench build leaves out the
+//! shipped shared-renderer switch unless `renderer-limit` is given, so each
+//! run shows what that switch saves.
+//!
+//! Never shipped, so the Win32 setup below uses grouped unsafe blocks rather
+//! than one wrapper per call.
+#![allow(clippy::multiple_unsafe_ops_per_block)]
+
+use std::cell::RefCell;
+
+use tauri::{AppHandle, WebviewUrl, WebviewWindowBuilder};
+use tracing::{info, warn};
+use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, SIZE, WPARAM};
+use windows::Win32::Graphics::Gdi::{
+    AC_SRC_ALPHA, AC_SRC_OVER, BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION,
+    CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject, HBITMAP, HDC,
+    HGDIOBJ, SelectObject,
+};
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::WindowsAndMessaging::{
+    CreateWindowExW, DefWindowProcW, DestroyWindow, RegisterClassW, SW_SHOWNOACTIVATE, ShowWindow,
+    ULW_ALPHA, UpdateLayeredWindow, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    WS_EX_TOPMOST, WS_POPUP,
+};
+use windows::core::w;
+
+use crate::dock::{browser_args, webview_data_dir};
+
+/// What one bench run turns on. Independent switches, so plain bools.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[allow(clippy::struct_excessive_bools)]
+pub struct Scenario {
+    /// Extra web view windows, each the size of the Island.
+    pub extra_webviews: u32,
+    /// Keep the WebView2 memory target at Normal even when idle, to compare
+    /// with the shipped Low-when-idle behaviour.
+    pub memory_normal: bool,
+    /// One renderer process shared by every web view.
+    pub renderer_limit: bool,
+    /// One native layered window the size of the Island.
+    pub native_window: bool,
+    /// Fault injection: panic on a worker thread three seconds after start,
+    /// to prove the panic hook restores the taskbar.
+    pub panic: bool,
+    /// Loads the dock with a probe slot that magnifies on hover, so CI can
+    /// time pointer enter to the first magnified frame.
+    pub hover_probe: bool,
+    /// No shadow window, so CI can measure what the shadow costs.
+    pub no_shadow: bool,
+}
+
+pub fn parse(spec: &str) -> Scenario {
+    let mut scenario = Scenario::default();
+    for part in spec.split(',').map(str::trim) {
+        match part.split_once('=') {
+            Some(("webviews", n)) => scenario.extra_webviews = n.parse().unwrap_or(0),
+            None if part == "memory-normal" => scenario.memory_normal = true,
+            None if part == "renderer-limit" => scenario.renderer_limit = true,
+            None if part == "native" => scenario.native_window = true,
+            None if part == "panic" => scenario.panic = true,
+            None if part == "hover-probe" => scenario.hover_probe = true,
+            None if part == "no-shadow" => scenario.no_shadow = true,
+            _ => {}
+        }
+    }
+    scenario
+}
+
+fn scenario() -> Scenario {
+    std::env::var("KALEO_BENCH")
+        .map(|spec| parse(&spec))
+        .unwrap_or_default()
+}
+
+/// Bench runs without the shipped shared-renderer switch unless asked, so
+/// the comparison shows what it saves.
+pub fn renderer_limit() -> bool {
+    scenario().renderer_limit
+}
+
+pub fn keep_memory_normal() -> bool {
+    scenario().memory_normal
+}
+
+pub fn no_shadow() -> bool {
+    scenario().no_shadow
+}
+
+/// The dock page, with the hover probe when asked.
+pub fn dock_page() -> &'static str {
+    if scenario().hover_probe {
+        "index.html?probe"
+    } else {
+        "index.html"
+    }
+}
+
+const ISLAND_W: i32 = 360;
+const ISLAND_H: i32 = 80;
+
+pub fn start(app: &AppHandle) {
+    let scenario = scenario();
+    info!(?scenario, "bench scenario");
+    for index in 0..scenario.extra_webviews {
+        let built = WebviewWindowBuilder::new(
+            app,
+            format!("bench-{index}"),
+            WebviewUrl::App("bench.html".into()),
+        )
+        .title("Kaleo bench surface")
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .resizable(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .focused(false)
+        .inner_size(f64::from(ISLAND_W), f64::from(ISLAND_H))
+        .position(f64::from(400 + index * 20), 8.0)
+        .data_directory(webview_data_dir())
+        .additional_browser_args(&browser_args())
+        .build();
+        if let Err(err) = built {
+            warn!(%err, "bench web view failed");
+        }
+    }
+    if scenario.native_window {
+        NATIVE.set(NativeSurface::create());
+    }
+    if scenario.panic {
+        std::thread::spawn(|| {
+            std::thread::sleep(std::time::Duration::from_secs(3));
+            #[allow(clippy::panic)] // Deliberate: this is the fault being tested.
+            {
+                panic!("bench fault injection");
+            }
+        });
+    }
+}
+
+thread_local! {
+    static NATIVE: RefCell<Option<NativeSurface>> = const { RefCell::new(None) };
+}
+
+/// A layered popup window painted once from a 32-bit bitmap: the cheapest
+/// possible always-on-top surface, as a baseline against a web view.
+struct NativeSurface {
+    hwnd: HWND,
+    dc: HDC,
+    bitmap: HBITMAP,
+    previous: HGDIOBJ,
+}
+
+unsafe extern "system" fn native_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    // SAFETY: default handling for every message.
+    unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+}
+
+impl NativeSurface {
+    fn create() -> Option<Self> {
+        // SAFETY: each call below gets valid arguments built in this
+        // function; every created object is owned by the returned value
+        // and released in Drop.
+        unsafe {
+            let instance = GetModuleHandleW(None).ok()?;
+            let class = WNDCLASSW {
+                lpfnWndProc: Some(native_proc),
+                hInstance: instance.into(),
+                lpszClassName: w!("KaleoBenchSurface"),
+                ..Default::default()
+            };
+            RegisterClassW(&raw const class);
+            let hwnd = CreateWindowExW(
+                WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE,
+                w!("KaleoBenchSurface"),
+                w!("Kaleo bench surface"),
+                WS_POPUP,
+                800,
+                8,
+                ISLAND_W,
+                ISLAND_H,
+                None,
+                None,
+                Some(instance.into()),
+                None,
+            )
+            .ok()?;
+            let dc = CreateCompatibleDC(None);
+            let info = BITMAPINFO {
+                bmiHeader: BITMAPINFOHEADER {
+                    biSize: u32::try_from(size_of::<BITMAPINFOHEADER>()).ok()?,
+                    biWidth: ISLAND_W,
+                    biHeight: -ISLAND_H,
+                    biPlanes: 1,
+                    biBitCount: 32,
+                    biCompression: BI_RGB.0,
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
+            let mut bits = std::ptr::null_mut();
+            let bitmap = CreateDIBSection(
+                Some(dc),
+                &raw const info,
+                DIB_RGB_COLORS,
+                &raw mut bits,
+                None,
+                0,
+            )
+            .ok()?;
+            let pixels = usize::try_from(ISLAND_W * ISLAND_H).ok()?;
+            // Premultiplied 50% dark grey, BGRA.
+            std::slice::from_raw_parts_mut(bits.cast::<u32>(), pixels).fill(0x8010_1010);
+            let previous = SelectObject(dc, bitmap.into());
+            let blend = BLENDFUNCTION {
+                BlendOp: u8::try_from(AC_SRC_OVER).ok()?,
+                SourceConstantAlpha: 255,
+                AlphaFormat: u8::try_from(AC_SRC_ALPHA).ok()?,
+                ..Default::default()
+            };
+            let size = SIZE {
+                cx: ISLAND_W,
+                cy: ISLAND_H,
+            };
+            let origin = POINT::default();
+            let _ = UpdateLayeredWindow(
+                hwnd,
+                None,
+                None,
+                Some(&raw const size),
+                Some(dc),
+                Some(&raw const origin),
+                COLORREF(0),
+                Some(&raw const blend),
+                ULW_ALPHA,
+            );
+            let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+            Some(Self {
+                hwnd,
+                dc,
+                bitmap,
+                previous,
+            })
+        }
+    }
+}
+
+impl Drop for NativeSurface {
+    fn drop(&mut self) {
+        // SAFETY: releases the objects created in `create`, once.
+        unsafe {
+            SelectObject(self.dc, self.previous);
+            let _ = DeleteObject(self.bitmap.into());
+            let _ = DeleteDC(self.dc);
+            let _ = DestroyWindow(self.hwnd);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_scenarios() {
+        assert_eq!(parse(""), Scenario::default());
+        assert_eq!(
+            parse("webviews=3, memory-normal,renderer-limit,native,hover-probe,no-shadow"),
+            Scenario {
+                extra_webviews: 3,
+                memory_normal: true,
+                renderer_limit: true,
+                native_window: true,
+                panic: false,
+                hover_probe: true,
+                no_shadow: true,
+            }
+        );
+        assert_eq!(parse("webviews=x").extra_webviews, 0);
+    }
+}

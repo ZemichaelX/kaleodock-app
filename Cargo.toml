@@ -1,0 +1,54 @@
+[workspace]
+resolver = "3"
+members = ["crates/taskbar-guard", "crates/watchdog", "crates/core", "src-tauri"]
+default-members = ["crates/taskbar-guard", "crates/watchdog", "crates/core", "src-tauri"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.92"
+license = "LicenseRef-KaleoDock-Proprietary"
+publish = false
+authors = ["Kaleo Dock"]
+
+[workspace.dependencies]
+taskbar-guard = { path = "crates/taskbar-guard" }
+kaleo-core = { path = "crates/core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tracing = "0.1"
+tempfile = "3"
+# Same version Tauri 2.13 uses, so the binary carries one copy.
+windows = "0.62.2"
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"
+missing_errors_doc = "allow"
+must_use_candidate = "allow"
+# Runtime paths must never panic: the taskbar has to come back.
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"
+undocumented_unsafe_blocks = "deny"
+multiple_unsafe_ops_per_block = "deny"
+
+[profile.release]
+# A panic anywhere ends the process; the panic hook and the watchdog restore
+# the taskbar. A half-alive dock with a dead service thread is worse.
+panic = "abort"
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true
+
+[profile.dev]
+panic = "abort"

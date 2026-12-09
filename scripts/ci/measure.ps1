@@ -1,0 +1,231 @@
+# Measures Kaleo Dock on the Windows runner: startup time, idle CPU and RAM
+# for every process (app, watchdog, all WebView2 processes), and how fast the
+# first hover after idle reaches its first frame. Runs the installed build
+# three times, then each window-architecture scenario with the bench build.
+param(
+    [Parameter(Mandatory)] [string]$Installer,
+    [Parameter(Mandatory)] [string]$BenchDir,
+    [int]$SettleSeconds = 15,
+    [int]$SampleSeconds = 30
+)
+. "$PSScriptRoot\Kaleo.ps1"
+. "$PSScriptRoot\Win32.ps1"
+
+function Get-DockProcessTree([int]$RootId) {
+    $all = Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId, Name, CommandLine
+    $ids = [System.Collections.Generic.HashSet[int]]::new()
+    [void]$ids.Add($RootId)
+    do {
+        $added = $false
+        foreach ($p in $all) {
+            if ($ids.Contains([int]$p.ParentProcessId) -and $ids.Add([int]$p.ProcessId)) { $added = $true }
+        }
+    } while ($added)
+    # The watchdog is detached on purpose, so it isn't in the tree.
+    foreach ($p in $all | Where-Object Name -eq 'kaleo-watchdog.exe') { [void]$ids.Add([int]$p.ProcessId) }
+    return $all | Where-Object { $ids.Contains([int]$_.ProcessId) }
+}
+
+function Get-Role($p) {
+    if ($p.Name -ne 'msedgewebview2.exe') { return $p.Name -replace '\.exe$', '' }
+    if ($p.CommandLine -match '--type=([\w-]+)') {
+        $type = $Matches[1]
+        if ($type -eq 'utility' -and $p.CommandLine -match '--utility-sub-type=([\w.]+)') { $type = "utility:$($Matches[1].Split('.')[-2])" }
+        return "webview2 $type"
+    }
+    return 'webview2 browser'
+}
+
+function Measure-Run([string]$Label, [string]$Exe, [string]$Bench = '') {
+    $logStart = Get-LogLength
+    $run = Start-Dock $Exe $Bench
+    Start-Sleep -Seconds $SettleSeconds
+    $tree = Get-DockProcessTree $run.Process.Id
+    $cpu0 = @{}
+    foreach ($p in $tree) {
+        $proc = Get-Process -Id $p.ProcessId -ErrorAction SilentlyContinue
+        if ($proc) { $cpu0[[int]$p.ProcessId] = $proc.TotalProcessorTime.TotalMilliseconds }
+    }
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    Start-Sleep -Seconds $SampleSeconds
+    $elapsed = $sw.Elapsed.TotalMilliseconds
+    $perf = @{}
+    Get-CimInstance Win32_PerfFormattedData_PerfProc_Process | ForEach-Object { $perf[[int]$_.IDProcess] = $_ }
+    $rows = foreach ($p in $tree) {
+        $proc = Get-Process -Id $p.ProcessId -ErrorAction SilentlyContinue
+        if (-not $proc) { continue }
+        $cpuMs = $proc.TotalProcessorTime.TotalMilliseconds - ($cpu0[[int]$p.ProcessId] ?? 0)
+        [pscustomobject]@{
+            Role = Get-Role $p
+            Pid = $p.ProcessId
+            PrivateWsMB = [math]::Round(($perf[[int]$p.ProcessId].WorkingSetPrivate ?? 0) / 1MB, 1)
+            WorkingSetMB = [math]::Round($proc.WorkingSet64 / 1MB, 1)
+            CommitMB = [math]::Round($proc.PrivateMemorySize64 / 1MB, 1)
+            CpuMs = [math]::Round($cpuMs, 1)
+        }
+    }
+    # The compositor holds layered-window surfaces (the shadow), so its
+    # memory is shown too.
+    $dwm = Get-Process dwm -ErrorAction SilentlyContinue | Select-Object -First 1
+    $dwmMB = if ($dwm) { [math]::Round(($perf[[int]$dwm.Id].WorkingSetPrivate ?? 0) / 1MB, 1) } else { $null }
+    $log = Read-LogSince $logStart
+    # Where the start-up time went (UI painted, watchdog up, window shown).
+    $log -split "`n" | Where-Object { $_ -match 'starting version|startup step|watchdog running|dock_visible_ms' } |
+        ForEach-Object { Write-Host "  $Label | $($_.Trim())" }
+    $shadowUs = if ($log -match 'shadow_render_us=(\d+) shadow_bytes=(\d+)') { [int]$Matches[1] } else { $null }
+    $shadowKB = if ($shadowUs) { [math]::Round([int]$Matches[2] / 1KB) } else { $null }
+    $cores = [Environment]::ProcessorCount
+    $cpuTotal = ($rows | Measure-Object CpuMs -Sum).Sum
+    $result = [pscustomobject]@{
+        Label = $Label
+        Bench = $Bench
+        StartupAppMs = $run.AppMs
+        StartupWallMs = $run.WallMs
+        Processes = @($rows).Count
+        PrivateWsMB = [math]::Round(($rows | Measure-Object PrivateWsMB -Sum).Sum, 1)
+        WorkingSetMB = [math]::Round(($rows | Measure-Object WorkingSetMB -Sum).Sum, 1)
+        CommitMB = [math]::Round(($rows | Measure-Object CommitMB -Sum).Sum, 1)
+        CpuPercent = [math]::Round(100 * $cpuTotal / ($elapsed * $cores), 3)
+        DwmPrivateMB = $dwmMB
+        ShadowRenderMs = if ($shadowUs) { [math]::Round($shadowUs / 1000, 1) } else { $null }
+        ShadowBitmapKB = $shadowKB
+        Breakdown = $rows
+    }
+    Stop-Dock $Exe $run.Process
+    Start-Sleep -Seconds 2
+    Write-Host "KALEO_MEASURE $($result | ConvertTo-Json -Compress -Depth 4)"
+    return $result
+}
+
+$installTimer = [Diagnostics.Stopwatch]::StartNew()
+Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+$installMs = $installTimer.ElapsedMilliseconds
+Write-Host ('KALEO_INSTALL {"SilentInstallMs":' + $installMs + '}')
+$dock = Find-InstalledDock
+if (Test-Path $script:LogFile) {
+    Get-Content $script:LogFile | Where-Object { $_ -match 'warm' } | ForEach-Object { Write-Host "  install | $_" }
+}
+# The installer warms the WebView2 profile (kaleo-dock --warm-up), so the
+# first start below is the one a user gets right after installing.
+
+$bench = Join-Path $BenchDir 'kaleo-dock-bench.exe'
+$all = @(
+    Measure-Run 'Installed, first start (profile warmed by the installer)' $dock
+    Measure-Run 'Installed, second start' $dock
+    Measure-Run 'Installed, third start' $dock
+    # For comparison: what the first start costs without the warm-up.
+    Remove-Item -Recurse -Force (Join-Path $script:DataDir 'WebView2') -ErrorAction SilentlyContinue
+    Measure-Run 'Installed, cold WebView2 profile (no warm-up)' $dock
+    Measure-Run 'Bench: dock, shipped settings' $bench 'renderer-limit'
+    Measure-Run 'Bench: dock without the shadow window' $bench 'renderer-limit,no-shadow'
+    Measure-Run 'Bench: dock, memory kept Normal (no idle trim)' $bench 'memory-normal,renderer-limit'
+    Measure-Run 'Bench: dock + 1 web view, own renderers, Normal' $bench 'webviews=1,memory-normal'
+    Measure-Run 'Bench: dock + 3 web views, own renderers, Normal' $bench 'webviews=3,memory-normal'
+    Measure-Run 'Bench: dock + 1 web view, shared renderer, Normal' $bench 'webviews=1,memory-normal,renderer-limit'
+    Measure-Run 'Bench: dock + 3 web views, shared renderer, Normal' $bench 'webviews=3,memory-normal,renderer-limit'
+    Measure-Run 'Bench: dock + 1 web view, shipped settings' $bench 'webviews=1,renderer-limit'
+    Measure-Run 'Bench: dock + 3 web views, shipped settings' $bench 'webviews=3,renderer-limit'
+    Measure-Run 'Bench: dock + native layered window, Normal' $bench 'native,memory-normal,renderer-limit'
+)
+
+# Hover: park the pointer off the dock, wait, move it onto the probe slot
+# (SetCursorPos makes Windows send the mouse move), and read the first-frame
+# time the dock logs. $IdleSeconds past the 10 s idle timer means the dock
+# is at Low memory when the pointer arrives, unless memory-normal is set.
+function Measure-Hover([string]$Label, [string]$Scenario, [int]$IdleSeconds, [int]$Count = 6) {
+    $run = Start-Dock $bench $Scenario
+    $win = Get-DockWindowRect
+    $x = $win.Left + 40
+    $y = $win.Top + [int](($win.Bottom - $win.Top) / 3)
+    [void][KaleoCi.Native]::SetCursorPos(0, 0)
+    $samples = [System.Collections.Generic.List[object]]::new()
+    $missed = 0
+    for ($i = 0; $i -lt $Count; $i++) {
+        Start-Sleep -Seconds $IdleSeconds
+        $offset = Get-LogLength
+        [void][KaleoCi.Native]::SetCursorPos($x, $y)
+        $script:hoverLine = $null
+        try {
+            Wait-Until -TimeoutMs 10000 -What 'hover log line' -Condition {
+                $text = Read-LogSince $offset
+                if ($text -match 'hover_first_frame_ms=([\d.]+) from_low=(\w+)') {
+                    $script:hoverLine = [pscustomobject]@{ Ms = [double]$Matches[1]; FromLow = $Matches[2] -eq 'true' }
+                    if ($text -match 'memory_level_us=(\d+)') { $script:hoverLine | Add-Member -NotePropertyName LevelUs -NotePropertyValue ([int]$Matches[1]) }
+                    return $true
+                }
+                return $false
+            } | Out-Null
+            $samples.Add($script:hoverLine)
+        } catch {
+            # No frame reported: say what the log shows (did the pointer arrive?)
+            # and keep measuring, so one case can't hide the others.
+            $missed++
+            Write-Host "Hover $($i + 1) of '$Label': no frame within 10 s. Log since the move:"
+            Write-Host (Read-LogSince $offset)
+        }
+        Start-Sleep -Milliseconds 500
+        [void][KaleoCi.Native]::SetCursorPos(0, 0)
+    }
+    Stop-Dock $bench $run.Process
+    Start-Sleep -Seconds 2
+    $ms = @($samples | ForEach-Object Ms | Sort-Object)
+    $result = [pscustomobject]@{
+        Label = $Label
+        Bench = $Scenario
+        Samples = $ms
+        Missed = $missed
+        MedianMs = if ($ms.Count) { $ms[[int][math]::Floor(($ms.Count - 1) / 2)] } else { $null }
+        MaxMs = if ($ms.Count) { $ms[-1] } else { $null }
+        FromLow = @($samples | Where-Object FromLow).Count
+        LevelSwitchUs = @($samples | Where-Object { $_.PSObject.Properties['LevelUs'] } | ForEach-Object LevelUs)
+    }
+    Write-Host "KALEO_HOVER $($result | ConvertTo-Json -Compress -Depth 3)"
+    return $result
+}
+
+$hover = @(
+    Measure-Hover 'After 15 s idle, shipped (Low when idle)' 'hover-probe,renderer-limit' 15
+    Measure-Hover 'After 15 s idle, memory kept Normal' 'hover-probe,renderer-limit,memory-normal' 15
+    Measure-Hover 'After 15 s idle, memory kept Normal, no shadow window' 'hover-probe,renderer-limit,memory-normal,no-shadow' 15
+    Measure-Hover 'Warm: 1 s after the pointer left' 'hover-probe,renderer-limit' 1
+)
+
+$cpu = (Get-CimInstance Win32_Processor | Select-Object -First 1).Name
+$lines = $all | ForEach-Object {
+    "| $($_.Label) | $($_.StartupAppMs) | $($_.StartupWallMs) | $($_.Processes) | $($_.PrivateWsMB) | $($_.WorkingSetMB) | $($_.CommitMB) | $($_.CpuPercent) | $($_.DwmPrivateMB) | $($_.ShadowRenderMs) |"
+}
+$summary = @"
+### Measurements ($cpu, $([Environment]::ProcessorCount) logical CPUs, no GPU, GitHub Actions VM)
+
+Startup = process start to first painted dock frame (app clock) and launch to log line (wall clock).
+RAM = private working set (what Task Manager shows) summed over every process, WebView2 included. Commit = private bytes the processes have reserved.
+CPU = average over $SampleSeconds s of idle after $SettleSeconds s settling, as a share of all CPUs.
+DWM = the compositor's private working set, which holds the shadow window's surface (compare the two "shipped" and "without the shadow window" rows).
+
+| Run | Startup app ms | Startup wall ms | Processes | RAM private MB | Working set MB | Commit MB | Idle CPU % | DWM private MB | Shadow drawn in ms |
+|---|---|---|---|---|---|---|---|---|---|
+$($lines -join "`n")
+"@
+$hoverLines = $hover | ForEach-Object {
+    "| $($_.Label) | $($_.MedianMs) | $($_.MaxMs) | $($_.FromLow) of $($_.Samples.Count) | $($_.Missed) | $($_.Samples -join ', ') | $($_.LevelSwitchUs -join ', ') |"
+}
+$summary += @"
+
+
+### First hover: pointer enter to the first magnified frame
+
+Input event timestamp to two animation frames after the hover style applied. "From Low" counts hovers that found the dock at the Low memory target. Level switch = time spent in SetMemoryUsageTargetLevel(Normal) on the UI thread.
+
+| Case | Median ms | Max ms | From Low | No frame in 10 s | All samples ms | Level switch us |
+|---|---|---|---|---|---|---|
+$($hoverLines -join "`n")
+"@
+$summary | Out-File -Append -FilePath $env:GITHUB_STEP_SUMMARY
+$all | ConvertTo-Json -Depth 5 | Out-File (Join-Path $env:RUNNER_TEMP 'measurements.json')
+$hover | ConvertTo-Json -Depth 4 | Out-File (Join-Path $env:RUNNER_TEMP 'hover.json')
+Write-Host $summary
+
+# Every hover must reach a frame; the numbers above are written first so a
+# miss still leaves them to read.
+$missedCases = @($hover | Where-Object { $_.Missed -gt 0 } | ForEach-Object Label)
+if ($missedCases.Count) { throw "Hovers with no frame within 10 s: $($missedCases -join '; ')" }

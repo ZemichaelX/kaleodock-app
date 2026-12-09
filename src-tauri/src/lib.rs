@@ -1,0 +1,106 @@
+//! Kaleo Dock app shell: wires the core services to Tauri windows. Logic
+//! lives in `kaleo-core`; this crate only connects things.
+//!
+//! The crate also builds on Linux, only so CI can type-check the IPC contract
+//! and regenerate its bindings there; the Windows wiring is unused on Linux.
+#![cfg_attr(not(windows), allow(dead_code))]
+
+mod diagnostics;
+mod ipc;
+mod logging;
+mod memory;
+mod menu;
+
+#[cfg(windows)]
+mod app;
+#[cfg(all(windows, feature = "bench"))]
+mod bench;
+#[cfg(windows)]
+mod dock;
+
+use std::process::ExitCode;
+
+/// Runs the app and returns its exit code.
+pub fn run() -> ExitCode {
+    #[cfg(windows)]
+    {
+        app::run()
+    }
+    #[cfg(not(windows))]
+    {
+        eprintln!("Kaleo Dock runs on Windows 10 and 11.");
+        ExitCode::FAILURE
+    }
+}
+
+/// Set once shutdown has begun. A copy that is exiting no longer answers a
+/// second launch, so that launch waits for the instance lock and becomes the
+/// dock instead.
+static EXITING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn begin_exit() {
+    EXITING.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
+fn exiting() -> bool {
+    EXITING.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// Every quit goes through here.
+fn quit<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    begin_exit();
+    app.exit(0);
+}
+
+/// What has to happen before the dock is on screen: the UI has painted its
+/// first frame, and the core has shown the window (after the watchdog is up).
+#[derive(Clone, Copy, Debug)]
+enum StartupStep {
+    Painted = 1,
+    Shown = 2,
+}
+
+/// Records a step; the one that completes the pair logs the start-up time,
+/// whichever order they come in.
+fn startup_step(step: StartupStep) {
+    use std::sync::atomic::{AtomicU8, Ordering};
+    static DONE: AtomicU8 = AtomicU8::new(0);
+    let bit = step as u8;
+    let before = DONE.fetch_or(bit, Ordering::SeqCst);
+    if before & bit != 0 {
+        return;
+    }
+    // Each step's own time shows which one a slow start waited for.
+    tracing::info!(?step, at_ms = startup_age_ms(), "startup step");
+    if before | bit == 3 {
+        if let Some(ms) = startup_age_ms() {
+            tracing::info!(dock_visible_ms = ms, "startup");
+        } else {
+            tracing::info!("startup: dock visible");
+        }
+    }
+}
+
+/// Milliseconds since the process started.
+fn startup_age_ms() -> Option<u64> {
+    #[cfg(windows)]
+    {
+        kaleo_core::win::startup::process_age_ms()
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
+
+/// One-line taskbar state for diagnostics.
+fn taskbar_status() -> String {
+    #[cfg(windows)]
+    {
+        app::taskbar_status()
+    }
+    #[cfg(not(windows))]
+    {
+        "not on Windows".into()
+    }
+}

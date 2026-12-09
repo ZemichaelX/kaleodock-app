@@ -1,0 +1,391 @@
+# Kaleo Dock architecture
+
+Kept current with every PR. Last updated: step 1 (dock window and safe
+taskbar hide/restore).
+
+## The shape of it
+
+```mermaid
+flowchart LR
+  subgraph app["kaleo-dock.exe (one process)"]
+    direction TB
+    shell["App shell (src-tauri)\nwindows, IPC, wiring"]
+    core["kaleo-core services\ntaskbar · appbar · settings · diagnostics"]
+    guard["taskbar-guard\nhide/restore, journal"]
+    shell --> core --> guard
+  end
+  subgraph wv["WebView2 (shared profile)"]
+    ui["Dock UI\nReact, thin view"]
+  end
+  wd["kaleo-watchdog.exe\n(detached)"]
+  explorer["Explorer\ntaskbar, AppBars"]
+  disk[("%LOCALAPPDATA%\\KaleoDock\njournal · settings · logs · WebView2")]
+
+  ui <-- "typed IPC\ncommands up, events down" --> shell
+  core -- "SHAppBarMessage, ShowWindowAsync" --> explorer
+  explorer -- "ABN_*, TaskbarCreated,\nWinEvent show" --> core
+  wd -- "waits on process handle" --> app
+  app -- "waits on process handle" --> wd
+  wd -- "restore on exit" --> explorer
+  guard --- disk
+  wd --- disk
+```
+
+Three crates of Rust and one thin UI:
+
+| Part | Job | Depends on |
+|---|---|---|
+| `crates/taskbar-guard` | Hide and restore the Windows taskbar, the on-disk restore journal, crash-safe writes, rotating logs. Shared by the app and the watchdog so both restore with the same code. | `windows` only |
+| `crates/watchdog` (`kaleo-watchdog.exe`) | Waits for the app to end, then restores the taskbar. Also `--restore` (uninstaller, sign-in safety net) and `--status` (CI, support). Idle: 0.8 MB private memory, no CPU (measured). | `taskbar-guard` |
+| `crates/core` (`kaleo-core`) | The system services. Each has its own module, error type and a seam (trait or pure function) so its logic is unit-tested on Linux CI. No UI code. | `taskbar-guard`, `windows` |
+| `src-tauri` (`kaleo-dock.exe`) | The app shell: creates windows, owns the IPC contract, wires services to windows. No business logic. | `kaleo-core`, Tauri 2 |
+| `src/` | React + TypeScript UI. Draws what the core says; never polls it. | generated IPC bindings, generated tokens |
+
+## Window model
+
+**Decision for v1: one WebView2 window per visible surface, all sharing one
+WebView2 profile; heavy surfaces stay native.** See "Measurements" for why.
+
+- **Dock**: one transparent, always-on-top WebView2 window, registered as an
+  AppBar. It covers the glass bar and, while the gap to the screen edge is
+  inside our reserved band, that gap too (see "Reserved space").
+- **Dock shadow**: a native layered window (`WS_EX_LAYERED |
+  WS_EX_TRANSPARENT | WS_EX_NOACTIVATE`), no web view, directly below the
+  dock in the z-order. See "Dock shadow".
+- **Menus** (right-click): native Win32 menus through Tauri's menu API. No web
+  view.
+- **Island, toast** (steps 5): decided from the numbers below. Every web view
+  in the same profile shares one browser and one GPU process; what each extra
+  surface costs is a renderer process, unless renderers are shared.
+- **Settings** (step 7): a web view created on open and destroyed on close, so
+  it costs nothing while closed.
+
+The dock window never covers transparent space over another app: a WebView2
+window takes clicks on its transparent pixels too, so any margin around the
+glass would swallow clicks meant for the app behind it (a maximised
+browser's scrollbar arrow, for example). Hover magnification (step 2) grows
+icons beyond the glass; that will use a temporary window resize while
+hovering, for the same reason.
+
+## Reserved space
+
+"Keep windows clear of the dock" (setting `dock.reserveSpace`, on by default):
+
+- **On**: the dock sits 8 px from the screen edge and the band covers the
+  dock and that gap. Maximised windows end exactly at the dock's top, so no
+  status bar or download bar is ever covered.
+- **Off**: the dock floats 20 px from the edge and nothing is reserved.
+  Maximised windows run under it. The AppBar stays registered with an empty
+  band, so we still hear when a full-screen app opens.
+
+Reserved band in physical pixels. Height and gap are each rounded up at the
+scale and then added, so the band's inner edge is exactly the glass's top at
+every scale (a unit test checks this from 100% to 350% on every edge). The
+UI lays the glass out from the core's physical pixel values for the same
+reason. The Windows 11 taskbar reserves 48 at 100%.
+
+| Dock size | Height (DIP) | 100% | 125% | 150% | 175% | Share of a 1080 p screen at 100% |
+|---|---|---|---|---|---|---|
+| S | 48 | 56 | 70 | 84 | 98 | 5.2% |
+| M (default) | 62 | 70 | 88 | 105 | 123 | 6.5% |
+| L | 76 | 84 | 105 | 126 | 147 | 7.8% |
+| Setting off | | 0 | 0 | 0 | 0 | 0 |
+
+Sizes S 48, M 62 and L 76 are final (owner, 2026-12-08). The CI safety suite
+maximises a real window at 1920 x 1080 and checks that its bottom edge is the
+dock's top for every size at 100, 125, 150 and 175%, with the scale and the
+setting changed while the dock runs. With the setting off, it checks that the
+dock floats 20 px up and that a click under it reaches the app.
+
+### Turning the setting on or off
+
+The glass moves 12 px (at 100%) between its two gaps, animated with a
+transform only (240 ms, the `dockPlacementChange` token; instant with
+reduced motion). The window can't animate, so:
+
+1. The core reserves the new band and stretches the dock window over the old
+   and new places, then tells the UI the glass moved `movePx` toward the edge.
+2. The UI anchors the glass to the window's screen-edge side (which did not
+   move), at its new place, and plays a transform from the old place to none.
+3. At the end the UI anchors the glass to the side that will stay put when
+   the window shrinks, waits for that frame, and calls `dockSettled`.
+4. The core shrinks the window to the new place and shows the shadow again.
+
+Because every resize happens on the side the glass is not anchored to, the
+glass never jumps. If the UI never answers, the core finishes on its own
+after 1.5 s. The shadow is hidden during the 240 ms move.
+
+Dock settings edited in `settings.json` apply while the app runs (a thread
+waits on a folder change notification; a file that doesn't parse is ignored
+until it does). The taskbar mode applies at the next start.
+
+## Dock shadow
+
+The Clear glass's drop shadow (`0 12px 32px`, 12% `#16181B` light, 28% black
+dark) is drawn by Rust into a premultiplied bitmap: an anti-aliased rounded
+rectangle, Gaussian-blurred (three box passes) and cut out under the glass,
+as CSS does. Compared with Chromium's own `box-shadow` at the same values the
+alpha differs by at most 6 of 255 (mean 0.4).
+
+The bitmap goes to the compositor with `UpdateLayeredWindow` and our copy is
+freed at once, so at idle the shadow costs no CPU and almost no memory in our
+process (the surface lives in DWM; see the measurements). It is redrawn only
+when the glass size, the scale or light/dark changes (Scenes will add their
+tint to the same key), and only moved otherwise. Hidden behind full-screen
+apps, during the gap animation and in high contrast (where the web view drops
+its shadows too).
+
+Its cost is measured in CI with and without it; see "Measurements".
+
+## Measurements
+
+Measured by CI on every push (`scripts/ci/measure.ps1`, job "Performance"), on
+a GitHub Windows Server VM: 2 vCPUs (AMD EPYC 7763), no GPU, 1024x768 at 100%.
+Start-up and CPU will likely be better on a typical Windows 11 PC. With a real
+GPU, WebView2's GPU process may hold more memory than it does here: worth a
+look in Task Manager (Details, sum the kaleo-dock, kaleo-watchdog and
+msedgewebview2 rows) on a real PC.
+Each run starts the dock, waits 15 s, then samples 30 s; by then the dock has
+been idle for over 10 s and WebView2 is at its Low memory target, as it would
+be for a user doing something else. Numbers below are from run 48144520402
+(commit d0ab10a); start-up varies by about 0.3 s between runs on these VMs.
+
+How to read the memory columns:
+- **Private bytes** (commit): memory the processes have reserved for
+  themselves. The strictest number, and the one the 150 MB budget is held to.
+- **Working set**: pages in RAM right now, shared ones (system DLLs) counted
+  in each process.
+- **Private working set**: what Task Manager's Memory column shows.
+
+### Start-up and idle cost of what ships
+
+| Run | Start to dock on screen | Idle CPU (all processes) | Private bytes (commit) | Working set | Private working set (Task Manager's Memory) |
+|---|---|---|---|---|---|
+| Installed, first start (profile warmed by the installer) | 970 ms | 0.10% | 99.5 MB | 51.1 MB | 8.2 MB |
+| Installed, second start | 946 ms | 0.10% | 94.4 MB | 49.5 MB | 7.6 MB |
+| Installed, third start | 925 ms | 0.08% | 98.5 MB | 49.4 MB | 7.5 MB |
+| Installed, cold WebView2 profile (no warm-up) | 1 641 ms | 0.16% | 92.7 MB | 48.8 MB | 6.8 MB |
+| Bench: dock, shipped settings | 856 ms | 0.16% | 95.3 MB | 50.7 MB | 7.9 MB |
+
+### RAM by process (installed build, third start, idle)
+
+| Process | Private bytes | Working set | Private working set | CPU over 30 s |
+|---|---|---|---|---|
+| kaleo-dock | 5.9 MB | 23.9 MB | 4.1 MB | 0 ms |
+| webview2 browser | 33.1 MB | 1.4 MB | 0.6 MB | 47 ms |
+| webview2 crashpad-handler | 3.4 MB | 17.9 MB | 2.0 MB | 0 ms |
+| webview2 utility:mojom | 10.7 MB | 0.0 MB | 0.0 MB | 0 ms |
+| webview2 gpu-process | 12.2 MB | 0.0 MB | 0.0 MB | 0 ms |
+| webview2 utility:mojom | 7.4 MB | 0.0 MB | 0.0 MB | 0 ms |
+| webview2 renderer | 24.7 MB | 0.0 MB | 0.0 MB | 0 ms |
+| kaleo-watchdog | 1.1 MB | 6.2 MB | 0.8 MB | 0 ms |
+| **Total (8 processes)** | **98.5 MB** | 49.4 MB | 7.5 MB | 0.08% of 2 CPUs |
+
+### Window architecture options (bench build)
+
+| Scenario | Processes | Private bytes | Private working set | Idle CPU |
+|---|---|---|---|---|
+| dock, shipped settings | 8 | 95.3 MB | 7.9 MB | 0.16% |
+| dock without the shadow window | 8 | 92.7 MB | 6.7 MB | 0.10% |
+| dock, memory kept Normal (no idle trim) | 8 | 95.5 MB | 59.6 MB | 0.18% |
+| dock + 1 web view, own renderers, Normal | 9 | 121.4 MB | 75.6 MB | 0.05% |
+| dock + 3 web views, own renderers, Normal | 11 | 173.1 MB | 107.4 MB | 0.16% |
+| dock + 1 web view, shared renderer, Normal | 8 | 97.0 MB | 61.1 MB | 0.10% |
+| dock + 3 web views, shared renderer, Normal | 8 | 107.4 MB | 71.0 MB | 0.05% |
+| dock + 1 web view, shipped settings | 8 | 97.6 MB | 7.0 MB | 0.16% |
+| dock + 3 web views, shipped settings | 9 | 127.6 MB | 8.7 MB | 0.21% |
+| dock + native layered window, Normal | 8 | 93.3 MB | 57.2 MB | 0.05% |
+
+### Dock shadow cost
+
+| | With shadow | Without | Difference |
+|---|---|---|---|
+| Private bytes, our processes | 95.3 MB | 92.7 MB | +2.6 MB |
+| Private working set, our processes | 7.9 MB | 6.7 MB | +1.2 MB |
+| DWM private working set | 30.7 MB | 30.2 MB | +0.5 MB |
+| Idle CPU, all processes | 0.16% | 0.10% | noise |
+| Bitmap handed to DWM | 504 KB | | |
+| Render, once per size, scale or theme | 14 to 50 ms | | |
+
+### First hover: pointer enter to the first frame that shows it
+
+| Case | Median | Max | Hovers that reached a frame | Found the dock at Low |
+|---|---|---|---|---|
+| After 15 s idle, shipped (Low when idle) | 12.5 ms | 18.0 ms | 6 of 6 | 6 |
+| After 15 s idle, memory kept Normal | 14.1 ms | 15.9 ms | 6 of 6 | 0 |
+| After 15 s idle, memory kept Normal, no shadow window | 13.5 ms | 14.9 ms | 6 of 6 | 0 |
+| Warm: 1 s after the pointer left | 4.8 ms | 6.2 ms | 6 of 6 | 0 |
+
+Against the budgets:
+- **Idle CPU, under 1%:** 0.08 to 0.16% for all 8 processes together.
+- **RAM, under 150 MB in total:** 94 to 99 MB of private bytes, WebView2
+  included; about 8 MB in Task Manager's terms.
+- **Start-up, under 1 s:** 0.6 to 0.97 s from process start to the dock on
+  screen, the first start after installing included. The installer creates
+  the WebView2 profile in a hidden window (`kaleo-dock --warm-up`, 3.5 s, part
+  of the 5.8 s silent install); without that, the first start took 5.5 s on a
+  fresh VM and 1.6 s with WebView2 already used once.
+- **First hover, under 100 ms:** 12.5 ms median, 18 ms worst, after 15 s idle
+  at the Low memory target; 4.8 ms median when warm. Every hover reached a
+  frame.
+
+What the numbers decided:
+- **Low memory target when idle, Normal on hover.** Keeping WebView2 at
+  Normal costs about 50 MB of private working set for nothing while the dock
+  waits. Low gives it back, and the first hover after idle is as quick as on a
+  dock that was never trimmed (12.5 against 14.1 ms median in this run; the
+  two trade places between runs), far inside the 100 ms budget. The switch
+  back to Normal itself takes under 0.1 ms on the UI thread.
+- **One renderer for every web view** (`--renderer-process-limit=1`). At
+  Normal, one extra web view costs about 19 MB of private working set in its
+  own renderer and about 5 MB in the shared one, so the Island and toast
+  (step 5) will share it. At idle (Low) the difference all but disappears.
+- **Native shadow.** No measurable CPU at idle. The compositor holds the
+  504 KB bitmap (+0.5 MB in DWM), and our process keeps 0.2 to 1.6 MB more
+  between runs, most likely the render's scratch memory that the heap holds
+  on to. Its one-off render runs just after the dock appears, so it doesn't
+  delay start-up.
+
+## Event flow
+
+Nothing polls. Every reaction starts from a Windows event:
+
+| Windows event | Who hears it | What happens |
+|---|---|---|
+| Process ends (any reason) | watchdog, blocked in `WaitForSingleObject` | Restores the taskbar unless a new instance is running |
+| Watchdog ends | app, blocked in `WaitForSingleObject` on a thread | Starts a new one (at most 5 a minute, then gives the taskbar back) |
+| `ABN_POSCHANGED` | dock window subclass | Re-claims the band. An unchanged band or window is not sent again (the shell answers every `ABM_SETPOS` with this notification), and a fight with another AppBar is rate-limited |
+| `ABN_FULLSCREENAPP` | dock window subclass | Dock steps behind the full-screen app, returns after |
+| `TaskbarCreated` (Explorer restarted) | dock window subclass | Re-registers the AppBar, hides the new taskbar, re-hooks it. A dock that started before Explorer (early at sign-in) does its first hide here |
+| `EVENT_OBJECT_SHOW` on the taskbar | WinEvent hook (out of context) | Hides it again; stops if Windows fights back more than 10 times in 5 s |
+| `WM_DISPLAYCHANGE`, `WM_DPICHANGED` | dock window subclass | Re-claims the band at the new size and scale |
+| `PBT_APMRESUMEAUTOMATIC` | dock window subclass | Re-asserts the hide and the band after sleep |
+| `WM_ENDSESSION` | dock window subclass | Restores the taskbar before sign-out or shutdown |
+| `WM_SETTINGCHANGE`, `WM_SYSCOLORCHANGE` | dock window subclass | Redraws the shadow if light/dark changed; hides it in high contrast |
+| A file in the data folder changes | settings thread, blocked in `WaitForSingleObject` | Re-reads `settings.json`, applies dock changes live |
+| Named event `Local\KaleoDock.Quit` | app, blocked on a thread | Clean exit (`kaleo-dock.exe --quit`, the installer) |
+| Named event `Local\KaleoDock.Show` | the same thread | A second launch: the dock pulses and sets `Local\KaleoDock.Shown` so that copy exits at once. Once Settings exists (step 7), a second launch opens it instead |
+
+Messages that move windows are posted back to the window's own queue and
+handled on their own turn, so handlers never run inside another window
+message.
+
+Core to UI: the core owns each domain's state and pushes changes as typed
+events (step 1: `DockPlacementChanged`). The UI asks once on start
+(`getDockPlacement`) and then listens. `DockPlacement` carries the edge,
+the size, the setting and the glass's depth and gap in physical pixels.
+`DockPulse` asks for the second-launch pulse (a 360 ms dip and glow,
+transform and opacity only; with reduced motion, the glow alone).
+
+## One copy at a time
+
+The running copy *owns* the named mutex `Local\KaleoDock.Instance` on its
+main thread. Ownership, not the mutex existing, is the lock, so:
+
+- Shutdown releases it on purpose, in `RunEvent::Exit`, right after the dock
+  has removed its AppBar and restored the taskbar, and before the web view and
+  the process are torn down. Tauri ends the process with `exit` after the
+  event loop, so before this change the lock was only freed when Windows
+  closed the handle, after WebView2 shut down: about 2 s on CI. A new copy
+  started right after a quit now waits only for the restore (tens of ms).
+- No other process can hold it. A handle opened by the watchdog, a child
+  process or a WebView2 process grants no ownership, and ownership is never
+  inherited. A copy that dies owning it leaves it abandoned, and the next
+  copy takes it at once.
+- A starting copy that finds it owned sets `Local\KaleoDock.Show` and waits,
+  in the kernel, for whichever comes first: the lock (the other copy was
+  exiting) or `Local\KaleoDock.Shown` (it is running and answered). An
+  exiting copy no longer answers, so a quick relaunch becomes the new dock.
+  With no answer in 3 s (the other copy is still starting), the new copy
+  exits.
+- The watchdog holds the lock for each restore attempt. A copy starting at
+  that moment waits for the restore to finish instead of having its hide
+  undone.
+
+## Never without a taskbar
+
+Every exit path is covered by at least one layer, and all layers use the same
+idempotent `restore`:
+
+| How the app ends | What restores the taskbar |
+|---|---|
+| Quit from the dock menu, `--quit` | The app, on `RunEvent::Exit`, before it lets a new copy start |
+| Panic (any thread) | Panic hook restores first, then logs (release builds abort on panic) |
+| Crash, End task, End process tree, `taskkill /F` | The watchdog. It is started through a short-lived middle process, so it is not in the app's process tree and dies with neither |
+| Watchdog killed | The app starts a new one |
+| Both killed, power loss | Sign-in safety net: a per-user `RunOnce` value that runs `kaleo-watchdog --restore` at the next sign-in. It exists only while the taskbar is hidden |
+| Sign-out, shutdown | `WM_ENDSESSION` restores before the session ends |
+| Explorer restart | Explorer brings the taskbar back itself; the app hides the new one again |
+| Install over, uninstall | Installer hooks ask the app to quit, kill it if needed, run `--restore`, then stop the watchdog. Always, whatever the uninstaller keeps |
+| Watchdog can't start | The app never hides the taskbar; the dock sits above it |
+
+The rules in `taskbar-guard`:
+
+1. The original state goes to a journal on disk before anything changes.
+2. A journal from an earlier run is never overwritten: after a crash the live
+   state is ours, not the user's.
+3. Restore shows the taskbar first, then puts auto-hide back, both in
+   Explorer (`ABM_SETSTATE`) and where Windows saves it for the user
+   (`StuckRects3`, byte 8, which Explorer reads back when it starts or
+   reloads its settings). It writes the saved copy only to put the user's
+   own value back, and only if it differs. The journal is then marked
+   restored, not deleted.
+4. The watchdog verifies the restore: it checks the live and saved values
+   after 1, 3 and 5 s, sets the value again if Windows changed it back (and
+   logs that loudly in `watchdog.log`, which Copy diagnostics includes), and
+   deletes the journal only after three checks in a row held. Until then the
+   journal carries the user's original forward: a dock that starts meanwhile
+   reads the original from it, never the live value, which may be ours or
+   one Windows changed. A failed restore keeps the journal for the next try.
+5. A corrupt journal restores to a pinned, visible taskbar.
+6. Restorers skip if a Kaleo Dock instance is running (it owns
+   `Local\KaleoDock.Instance`), so a late watchdog can't undo a new instance.
+   They hold the lock while they restore, so a new instance can't start
+   halfway through one.
+
+What we change in Windows, all undone on every path above: taskbar auto-hide
+(Explorer's own setting), the primary taskbar window's visibility, and the
+`RunOnce` value. Secondary-monitor taskbars are never hidden (they follow the
+global auto-hide setting); per-screen docks come later.
+
+## IPC contract
+
+- Declared once in `src-tauri/src/ipc.rs`: commands and events with typed
+  payloads. `src/ipc/bindings.ts` is generated (`pnpm ipc`) and a test fails
+  if it is stale.
+- Each command must be listed in `src-tauri/build.rs` and granted per window in
+  `src-tauri/capabilities/`. The dock window can call its six commands and
+  listen to events; nothing else.
+- Strict CSP, no remote content, `freezePrototype`, no global Tauri object.
+
+## Design tokens
+
+`design/tokens.json` was pulled from the Figma Foundations page (file
+`z9CWaJptH31WsgsGn3m8hi`). `pnpm tokens` generates `src/styles/tokens.css`
+(CSS variables, Light and Dark), `src/design/tokens.ts` and
+`crates/core/src/tokens.rs` (dock heights, both gaps, inset, radius and the
+shadow, for the AppBar, the window and the shadow bitmap). The generator
+refuses `#FFFFFF`; a test scans the UI for it too.
+
+## Files on disk
+
+Everything lives in `%LOCALAPPDATA%\KaleoDock`. Uninstalling removes the
+WebView2 profile and the logs and keeps the rest, so a reinstall remembers the
+settings; the uninstaller's "Also remove my settings" checkbox (or
+`/DELETEAPPDATA`) removes the whole folder. An update keeps everything.
+
+| File | Written how |
+|---|---|
+| `settings.json` | Version 2 (v1 gained the `dock` section: size and "Keep windows clear of the dock"). Migrated on load, atomic write (temp file, flush, rename). A damaged file is kept as `settings.corrupt-<time>.json` and defaults are used. A file from a newer version is never overwritten. |
+| `taskbar-journal.json` | Atomic write; exists only while the taskbar is hidden |
+| `logs\kaleo.log`, `logs\watchdog.log` | Rotating, 1 MB x 4 and 128 KB x 2. Local only. "Copy diagnostics" in the dock menu copies the last 200 lines, versions and settings, with the user's profile path masked |
+| `WebView2\` | The shared WebView2 profile |
+
+## Quality gates (CI)
+
+Linux: rustfmt, clippy `-D warnings` with pedantic, no `unwrap`/`expect`/
+`panic` outside tests, one unsafe operation per block with a `SAFETY` comment,
+`cargo test`, `cargo deny`, generated files current, `tsc` strict, ESLint
+strict type-checked, Vitest.
+Windows: clippy and tests for the Windows code, NSIS installer, the taskbar
+safety tests on a real desktop, and the measurements above.

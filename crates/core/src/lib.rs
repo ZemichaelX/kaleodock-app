@@ -1,0 +1,21 @@
+//! Kaleo Dock core: the system services. The UI is a thin view on top.
+//!
+//! Each service owns one domain, has its own error type, and keeps its
+//! Windows calls behind a small seam so the logic is unit-tested on any OS.
+//! Step 1 ships the services the dock needs to exist safely:
+//!
+//! - [`taskbar`]: hides the Windows taskbar and always restores it.
+//! - [`appbar`]: reserves the dock's band on the screen edge.
+//! - [`settings`]: versioned, migrated, crash-safe settings.
+//! - [`diagnostics`]: the text behind "Copy diagnostics".
+
+pub mod appbar;
+pub mod diagnostics;
+pub mod settings;
+pub mod shadow;
+pub mod taskbar;
+pub mod tokens;
+#[cfg(windows)]
+pub mod win;
+
+pub use taskbar_guard::{HideMode, paths};

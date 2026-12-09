@@ -1,0 +1,541 @@
+//! The dock window and its place on screen.
+//!
+//! `DockController` lives on the UI thread (window handles are not
+//! thread-safe) and reacts to shell events: it claims the AppBar band, keeps
+//! the taskbar hidden, steps aside for full-screen apps and recovers after an
+//! Explorer restart. It also owns the shadow window and applies dock
+//! settings edited while the app runs.
+
+use std::cell::RefCell;
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use kaleo_core::appbar::{DockLayout, Edge, Rect};
+use kaleo_core::settings::{DockSettings, SettingsStore};
+use kaleo_core::shadow::ShadowSpec;
+use kaleo_core::taskbar::TaskbarState;
+use kaleo_core::win::appbar::AppBar;
+use kaleo_core::win::monitor::primary_monitor;
+use kaleo_core::win::rehide::RehideHook;
+use kaleo_core::win::shadow::ShadowWindow;
+use kaleo_core::win::shell_window::{self, APPBAR_CALLBACK, ShellEvent};
+use kaleo_core::win::{theme, watch, watchdog};
+use tauri::{AppHandle, Runtime, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tracing::{debug, info, warn};
+use windows::Win32::Foundation::HWND;
+
+use crate::app::{SharedTaskbar, lock};
+use crate::ipc::{DockPlacement, publish_placement};
+
+pub const LABEL: &str = "dock";
+
+/// Two AppBars that keep moving each other could loop forever. Past this
+/// many placements in one window we stop reacting to the shell's "position
+/// changed" until the window passes, so a fight can't burn CPU.
+const MAX_PLACEMENTS: u32 = 30;
+const PLACEMENT_WINDOW: Duration = Duration::from_secs(10);
+
+/// If the UI never says its gap animation ended (a hung web view), the dock
+/// window is shrunk back to its final size anyway after this long. The
+/// animation itself is 240 ms.
+const MOVE_TIMEOUT: Duration = Duration::from_millis(1500);
+
+/// Tauri's default WebView2 switches, which we keep.
+const BASE_BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection";
+
+/// Every Kaleo surface shares one renderer process. Measured on CI, a second
+/// web view costs about 4 MB this way instead of about 19 MB. The trade-off:
+/// a renderer crash takes every surface down at once, so they are reloaded
+/// together.
+const SHARED_RENDERER: &str = "--renderer-process-limit=1";
+
+pub fn browser_args() -> String {
+    #[cfg(feature = "bench")]
+    let shared = crate::bench::renderer_limit();
+    #[cfg(not(feature = "bench"))]
+    let shared = true;
+    if shared {
+        format!("{BASE_BROWSER_ARGS} {SHARED_RENDERER}")
+    } else {
+        BASE_BROWSER_ARGS.to_owned()
+    }
+}
+
+/// Every Kaleo web view shares one WebView2 profile in our data folder, so
+/// they share one browser process and uninstall removes one folder.
+pub fn webview_data_dir() -> PathBuf {
+    taskbar_guard::paths::data_dir().join("WebView2")
+}
+
+/// Where everything is, in physical pixels, once placed.
+#[derive(Debug, Clone, Copy)]
+struct Placed {
+    layout: DockLayout,
+    scale: f64,
+    window: Rect,
+    glass: Rect,
+}
+
+struct DockController {
+    app: AppHandle,
+    window: WebviewWindow,
+    hwnd: HWND,
+    taskbar: SharedTaskbar,
+    appbar: Option<AppBar>,
+    rehide: Option<RehideHook>,
+    shadow: Option<ShadowWindow>,
+    edge: Edge,
+    settings: DockSettings,
+    placed: Option<Placed>,
+    /// A gap change being animated: the window spans the old and new
+    /// places until the UI says the glass has arrived.
+    moving: Option<(u64, Placed)>,
+    move_count: u64,
+    shown: bool,
+    /// Set while the dock first appears: its shadow is drawn right after,
+    /// so rendering it doesn't delay the dock.
+    shadow_deferred: bool,
+    fullscreen: bool,
+    placements: u32,
+    placement_window_start: Instant,
+}
+
+thread_local! {
+    static DOCK: RefCell<Option<DockController>> = const { RefCell::new(None) };
+}
+
+/// Runs `f` on the dock controller, if it exists and isn't busy.
+fn with_dock(f: impl FnOnce(&mut DockController)) {
+    DOCK.with(|cell| {
+        if let Ok(mut dock) = cell.try_borrow_mut() {
+            if let Some(dock) = dock.as_mut() {
+                f(dock);
+            }
+        } else {
+            warn!("dock controller busy; event skipped");
+        }
+    });
+}
+
+/// The UI finished animating the glass to its new place.
+pub fn settled<R: Runtime>(app: &AppHandle<R>) {
+    let _ = app.run_on_main_thread(|| with_dock(|dock| dock.settle(None)));
+}
+
+/// Creates the dock window (hidden), then starts the watchdog. The taskbar
+/// is hidden and the dock shown only once the watchdog is running.
+pub fn start(
+    app: &AppHandle,
+    taskbar: SharedTaskbar,
+    settings: DockSettings,
+    watchdog_exe: PathBuf,
+) -> tauri::Result<()> {
+    #[cfg(feature = "bench")]
+    let page = crate::bench::dock_page();
+    #[cfg(not(feature = "bench"))]
+    let page = "index.html";
+    let window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App(page.into()))
+        .title("Kaleo Dock")
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .resizable(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .focused(false)
+        .visible(false)
+        .data_directory(webview_data_dir())
+        .additional_browser_args(&browser_args())
+        .build()?;
+    let hwnd = window.hwnd()?;
+    DOCK.set(Some(DockController {
+        app: app.clone(),
+        window,
+        hwnd,
+        taskbar,
+        appbar: None,
+        rehide: None,
+        shadow: create_shadow(),
+        edge: Edge::Bottom,
+        settings,
+        placed: None,
+        moving: None,
+        move_count: 0,
+        shown: false,
+        shadow_deferred: false,
+        fullscreen: false,
+        placements: 0,
+        placement_window_start: Instant::now(),
+    }));
+    shell_window::attach(
+        hwnd,
+        Box::new(|event| with_dock(|dock| dock.on_shell_event(event))),
+    )
+    .map_err(|err| tauri::Error::Anyhow(err.into()))?;
+
+    #[cfg(feature = "bench")]
+    crate::bench::start(app);
+
+    watch_settings(app.clone())?;
+
+    let handle = app.clone();
+    std::thread::Builder::new()
+        .name("watchdog".into())
+        .spawn(move || {
+            let ready = handle.clone();
+            watchdog::supervise(
+                &watchdog_exe,
+                move |running| {
+                    let _ = ready.run_on_main_thread(move || {
+                        with_dock(|dock| dock.on_watchdog_ready(running));
+                    });
+                },
+                move || {
+                    let _ =
+                        handle.run_on_main_thread(|| with_dock(DockController::on_watchdog_lost));
+                },
+            );
+        })?;
+    Ok(())
+}
+
+fn create_shadow() -> Option<ShadowWindow> {
+    #[cfg(feature = "bench")]
+    if crate::bench::no_shadow() {
+        return None;
+    }
+    ShadowWindow::create()
+        .inspect_err(|err| warn!(%err, "no shadow window; the dock works without it"))
+        .ok()
+}
+
+/// Applies dock settings edited while the app runs (until step 7 brings a
+/// Settings window, editing settings.json is how they change). A thread
+/// sleeps until a file in the data folder changes; a file that doesn't
+/// parse is ignored until it does.
+fn watch_settings(app: AppHandle) -> std::io::Result<()> {
+    let dir = taskbar_guard::paths::data_dir();
+    std::thread::Builder::new()
+        .name("settings".into())
+        .spawn(move || {
+            let store = SettingsStore::in_dir(&dir);
+            let watched = watch::watch(&dir, || match store.read() {
+                Ok(settings) => {
+                    let _ = app.run_on_main_thread(move || {
+                        with_dock(|dock| dock.apply_settings(settings.dock));
+                    });
+                }
+                Err(err) => debug!(%err, "settings file not applied"),
+            });
+            if let Err(err) = watched {
+                warn!(%err, "settings changes apply at the next start");
+            }
+        })
+        .map(drop)
+}
+
+/// Takes the dock down: unhooks, gives the band back. Called on exit, before
+/// the taskbar is restored.
+pub fn stop(_app: &AppHandle) {
+    DOCK.with(|cell| {
+        if let Ok(mut dock) = cell.try_borrow_mut() {
+            dock.take();
+        }
+    });
+}
+
+impl DockController {
+    fn on_watchdog_ready(&mut self, running: bool) {
+        info!(
+            startup_age_ms = kaleo_core::win::startup::process_age_ms(),
+            running, "watchdog ready"
+        );
+        let state = lock(&self.taskbar).hide(running);
+        if matches!(state, TaskbarState::Hidden { .. }) {
+            self.watch_taskbar();
+        }
+        self.shown = true;
+        self.shadow_deferred = true;
+        self.place();
+        match &self.appbar {
+            Some(appbar) => appbar.show(),
+            None => {
+                if let Err(err) = self.window.show() {
+                    warn!(%err, "could not show the dock");
+                }
+            }
+        }
+        crate::startup_step(crate::StartupStep::Shown);
+        shell_window::post(self.hwnd, ShellEvent::Shown);
+    }
+
+    fn draw_deferred_shadow(&mut self) {
+        self.shadow_deferred = false;
+        if let Some(placed) = self.placed {
+            self.draw_shadow(&placed);
+        }
+        self.show_shadow();
+    }
+
+    fn on_watchdog_lost(&mut self) {
+        self.rehide = None;
+        let _ = lock(&self.taskbar).restore();
+        self.place();
+    }
+
+    fn on_shell_event(&mut self, event: ShellEvent) {
+        match event {
+            ShellEvent::AppBarPositionChanged => {
+                if self.within_placement_budget() {
+                    self.place();
+                }
+            }
+            ShellEvent::DisplayChanged => self.place(),
+            ShellEvent::FullscreenApp(open) => {
+                self.fullscreen = open;
+                if let Some(appbar) = &self.appbar {
+                    appbar.set_topmost(!open);
+                }
+                self.show_shadow();
+            }
+            ShellEvent::TaskbarCreated => {
+                info!("Explorer restarted; claiming the dock band again");
+                self.appbar = None;
+                let _ = lock(&self.taskbar).shell_started();
+                self.watch_taskbar();
+                self.place();
+            }
+            ShellEvent::Resumed => {
+                lock(&self.taskbar).reassert();
+                self.place();
+            }
+            ShellEvent::SessionEnding => {
+                // Sign-out or shutdown: put everything back now. The process
+                // may be ended as soon as this returns.
+                self.rehide = None;
+                let _ = lock(&self.taskbar).restore();
+            }
+            ShellEvent::SettingsChanged => {
+                // Light/dark or high contrast may have changed. Redraws the
+                // shadow only if its look actually changed.
+                if self.moving.is_none()
+                    && let Some(placed) = self.placed
+                {
+                    self.draw_shadow(&placed);
+                    self.show_shadow();
+                }
+            }
+            ShellEvent::Shown => self.draw_deferred_shadow(),
+        }
+    }
+
+    /// Hooks the current taskbar window so we hear when Windows shows it.
+    fn watch_taskbar(&mut self) {
+        let hidden_full = matches!(
+            lock(&self.taskbar).state(),
+            TaskbarState::Hidden {
+                mode: kaleo_core::HideMode::Full
+            }
+        );
+        self.rehide = None;
+        if hidden_full {
+            self.rehide = taskbar_guard::windows::primary_taskbar().and_then(RehideHook::install);
+        }
+    }
+
+    fn within_placement_budget(&mut self) -> bool {
+        if self.placement_window_start.elapsed() > PLACEMENT_WINDOW {
+            self.placement_window_start = Instant::now();
+            self.placements = 0;
+        }
+        self.placements += 1;
+        if self.placements == MAX_PLACEMENTS + 1 {
+            warn!("the dock band keeps being moved; pausing for a few seconds");
+        }
+        self.placements <= MAX_PLACEMENTS
+    }
+
+    /// Reserves the band on the primary monitor (if the user keeps windows
+    /// clear of the dock) and works out where the glass and window go.
+    fn layout(&mut self) -> Option<Placed> {
+        let Some((monitor, scale)) = primary_monitor() else {
+            warn!("no primary monitor");
+            return None;
+        };
+        if self.appbar.is_none() {
+            match AppBar::register(self.hwnd, APPBAR_CALLBACK) {
+                Ok(appbar) => self.appbar = Some(appbar),
+                Err(err) => warn!(%err, "AppBar registration failed"),
+            }
+        }
+        let appbar = self.appbar.as_ref()?;
+        let layout = DockLayout::new(self.settings.size, self.settings.reserve_space, scale);
+        let band = appbar.reserve(self.edge, monitor, layout.reserved());
+        Some(Placed {
+            layout,
+            scale,
+            window: layout.window(monitor, band, self.edge),
+            glass: layout.glass(monitor, band, self.edge),
+        })
+    }
+
+    /// Puts the dock in its final place, ending any gap animation. Does
+    /// nothing visible when nothing changed: the shell answers every move
+    /// with a "position changed" that lands back here.
+    fn place(&mut self) {
+        let was_moving = self.moving.take().is_some();
+        let Some(placed) = self.layout() else {
+            return;
+        };
+        if !was_moving
+            && self
+                .placed
+                .is_some_and(|old| old.window == placed.window && old.layout == placed.layout)
+        {
+            return;
+        }
+        self.move_window(placed.window);
+        info!(
+            window = ?placed.window,
+            scale = placed.scale,
+            reserved = placed.layout.reserved(),
+            "dock placed"
+        );
+        self.placed = Some(placed);
+        self.draw_shadow(&placed);
+        self.show_shadow();
+        self.publish(&placed, placed.window, 0);
+    }
+
+    /// Applies dock settings changed on disk. Turning "Keep windows clear of
+    /// the dock" on or off moves the glass between its 20 px and 8 px gaps;
+    /// that move is animated by the UI with a transform. Everything else
+    /// just places the dock again.
+    fn apply_settings(&mut self, settings: DockSettings) {
+        if settings == self.settings {
+            return;
+        }
+        let gap_only = settings.size == self.settings.size;
+        info!(?settings, "dock settings changed");
+        self.settings = settings;
+        let from = self
+            .placed
+            .filter(|_| gap_only && self.shown && !self.fullscreen);
+        let Some(from) = from else {
+            self.place();
+            return;
+        };
+        let Some(to) = self.layout() else {
+            return;
+        };
+        // The window covers both places while the glass travels, then
+        // shrinks to the new place once the UI has anchored the glass to
+        // the side that stays put.
+        let span = from.window.union(&to.window);
+        self.move_window(span);
+        if let Some(shadow) = &self.shadow {
+            shadow.hide();
+        }
+        self.move_count += 1;
+        let token = self.move_count;
+        self.moving = Some((token, to));
+        let travel =
+            span.outer_offset(&from.glass, self.edge) - span.outer_offset(&to.glass, self.edge);
+        self.publish(&to, span, travel);
+        let app = self.app.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(MOVE_TIMEOUT).await;
+            let _ = app.run_on_main_thread(move || with_dock(|dock| dock.settle(Some(token))));
+        });
+    }
+
+    /// Ends the gap animation `token` (or whichever is running): the window
+    /// shrinks to the glass's final place and the shadow comes back.
+    fn settle(&mut self, token: Option<u64>) {
+        let Some((current, placed)) = self.moving else {
+            return;
+        };
+        if token.is_some_and(|token| token != current) {
+            return;
+        }
+        if token.is_some() {
+            warn!("the dock UI did not finish its move in time");
+        }
+        self.moving = None;
+        self.move_window(placed.window);
+        self.placed = Some(placed);
+        self.draw_shadow(&placed);
+        self.show_shadow();
+        self.publish(&placed, placed.window, 0);
+        info!(window = ?placed.window, reserved = placed.layout.reserved(), "dock moved");
+    }
+
+    fn move_window(&self, rect: Rect) {
+        if let Some(appbar) = &self.appbar
+            && let Err(err) = appbar.move_window(rect)
+        {
+            warn!(%err, "could not move the dock");
+        }
+    }
+
+    /// Tells the UI where the glass is inside `window` and how far it just
+    /// travelled toward the screen edge (0 when it didn't move).
+    fn publish(&self, placed: &Placed, window: Rect, travel: i32) {
+        let px = |value: i32| u32::try_from(value).unwrap_or_default();
+        publish_placement(
+            &self.app,
+            DockPlacement {
+                edge: self.edge.into(),
+                size: self.settings.size.into(),
+                reserve: placed.layout.reserve,
+                glass_px: px(placed.layout.height),
+                gap_px: px(window.outer_offset(&placed.glass, self.edge)),
+                move_px: travel,
+            },
+        );
+    }
+
+    /// Redraws the shadow bitmap if its look changed, else just moves it.
+    fn draw_shadow(&mut self, placed: &Placed) {
+        if self.shadow_deferred {
+            return;
+        }
+        let Some(shadow) = &mut self.shadow else {
+            return;
+        };
+        let glass = placed.glass;
+        let spec = ShadowSpec::clear(
+            glass.width(),
+            glass.height(),
+            placed.scale,
+            theme::apps_use_dark(),
+        );
+        match shadow.update(spec, glass) {
+            Ok(Some(redraw)) => info!(
+                shadow_render_us = redraw.render_us,
+                shadow_bytes = redraw.bytes,
+                "shadow drawn"
+            ),
+            Ok(None) => {}
+            Err(err) => warn!(%err, "shadow not drawn"),
+        }
+    }
+
+    /// The shadow shows with the dock, below it, except behind full-screen
+    /// apps, in high contrast and while the glass is moving.
+    fn show_shadow(&self) {
+        let Some(shadow) = &self.shadow else {
+            return;
+        };
+        if self.shown
+            && !self.shadow_deferred
+            && !self.fullscreen
+            && self.moving.is_none()
+            && !theme::high_contrast()
+        {
+            shadow.show_below(self.hwnd);
+        } else {
+            shadow.hide();
+        }
+    }
+}

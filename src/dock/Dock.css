@@ -1,0 +1,66 @@
+/* The nav-width dock: one glass bar (Figma 391:20658). The core sizes the
+   window to the glass along the screen edge, plus the gap to the edge while
+   that gap is inside the reserved band, so no transparent part of the window
+   sits over another app. Position and depth come from the core in physical
+   pixels (glassLayout.ts). The drop shadow is a separate native window. */
+.dock-band {
+  position: relative;
+  height: 100%;
+}
+
+.dock {
+  position: absolute;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  padding: var(--kd-dock-pad-y) var(--kd-dock-pad-right) var(--kd-dock-pad-y) var(--kd-dock-pad-left);
+  border-radius: var(--kd-dock-radius);
+  /* Glass Clear: tint, 1 px rim inside, top highlight, bottom shade. The
+     drop shadow (--kd-shadow-clear) is drawn by the native shadow window. */
+  background: var(--kd-glass-clear-fill);
+  border: 1px solid var(--kd-rim-edge);
+  box-shadow:
+    inset 0 1px 0.5px var(--kd-rim-highlight),
+    inset 0 -2px 8px var(--kd-rim-shade);
+}
+
+/* Lights up for a moment when the dock is launched again (usePulse). */
+.dock-glow {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--kd-rim-highlight);
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Measurement build only (bench "hover-probe"): one app slot that magnifies
+   when the pointer is on the dock, so CI can time the first magnified frame. */
+.dock-probe {
+  width: var(--kd-dock-slot-size);
+  height: var(--kd-dock-slot-size);
+  border-radius: var(--kd-radius-inner);
+  background: var(--kd-rim-edge);
+  transition: transform var(--kd-dur-dock-hover) var(--kd-ease-standard);
+}
+
+.dock-band:hover .dock-probe {
+  transform: scale(1.35);
+}
+
+.dock:focus-visible {
+  outline: 2px solid var(--kd-accent-focus-base);
+  outline-offset: 2px;
+}
+
+@media (forced-colors: active) {
+  .dock {
+    background: Canvas;
+    border-color: CanvasText;
+    box-shadow: none;
+  }
+
+  .dock-glow {
+    display: none;
+  }
+}

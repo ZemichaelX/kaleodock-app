@@ -1,0 +1,253 @@
+//! The dock's shadow window: a layered, click-through window that never
+//! takes focus and has no web view. It shows one bitmap from
+//! [`crate::shadow::render`], handed to the compositor with
+//! `UpdateLayeredWindow`. Our copy of the pixels is freed right after: the
+//! compositor keeps its own, so at idle the window costs no CPU and almost
+//! no memory in our process.
+
+use std::time::Instant;
+
+use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, SIZE, WPARAM};
+use windows::Win32::Graphics::Gdi::{
+    AC_SRC_ALPHA, AC_SRC_OVER, BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION,
+    CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject, HBITMAP, HDC,
+    HGDIOBJ, SelectObject,
+};
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::WindowsAndMessaging::{
+    CreateWindowExW, DefWindowProcW, DestroyWindow, RegisterClassW, SW_HIDE, SWP_NOACTIVATE,
+    SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SetWindowPos, ShowWindow, ULW_ALPHA,
+    UpdateLayeredWindow, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+};
+use windows::core::w;
+
+use crate::appbar::Rect;
+use crate::shadow::{ShadowBitmap, ShadowSpec, render};
+
+/// What a redraw cost, for the log and the CI measurements.
+#[derive(Debug, Clone, Copy)]
+pub struct Redraw {
+    pub render_us: u128,
+    pub bytes: usize,
+}
+
+pub struct ShadowWindow {
+    hwnd: HWND,
+    /// What is on screen now, and where the glass sits inside the bitmap.
+    drawn: Option<(ShadowSpec, i32, i32)>,
+}
+
+unsafe extern "system" fn shadow_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    // SAFETY: default handling for every message; arguments pass through.
+    unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+}
+
+impl ShadowWindow {
+    pub fn create() -> windows::core::Result<Self> {
+        // SAFETY: no arguments; the module handle of our own exe.
+        let instance = unsafe { GetModuleHandleW(None) }?;
+        let class = WNDCLASSW {
+            lpfnWndProc: Some(shadow_proc),
+            hInstance: instance.into(),
+            lpszClassName: w!("KaleoDockShadow"),
+            ..Default::default()
+        };
+        // SAFETY: `class` is valid for the call. A second registration
+        // fails harmlessly (the class exists), so the result is not needed.
+        unsafe { RegisterClassW(&raw const class) };
+        // SAFETY: the class is registered above; all other arguments are
+        // plain values. Click-through (TRANSPARENT), never activated.
+        let hwnd = unsafe {
+            CreateWindowExW(
+                WS_EX_LAYERED
+                    | WS_EX_TRANSPARENT
+                    | WS_EX_NOACTIVATE
+                    | WS_EX_TOOLWINDOW
+                    | WS_EX_TOPMOST,
+                w!("KaleoDockShadow"),
+                w!("Kaleo Dock shadow"),
+                WS_POPUP,
+                0,
+                0,
+                0,
+                0,
+                None,
+                None,
+                Some(instance.into()),
+                None,
+            )
+        }?;
+        Ok(Self { hwnd, drawn: None })
+    }
+
+    /// Puts the shadow around `glass` (screen pixels). Draws a new bitmap
+    /// only when `spec` differs from what is on screen; otherwise it just
+    /// moves the window. Returns what a redraw cost.
+    pub fn update(
+        &mut self,
+        spec: ShadowSpec,
+        glass: Rect,
+    ) -> windows::core::Result<Option<Redraw>> {
+        if let Some((drawn, x, y)) = self.drawn
+            && drawn == spec
+        {
+            // SAFETY: our live window; position only.
+            unsafe {
+                SetWindowPos(
+                    self.hwnd,
+                    None,
+                    glass.left - x,
+                    glass.top - y,
+                    0,
+                    0,
+                    SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+                )
+            }?;
+            return Ok(None);
+        }
+        let started = Instant::now();
+        let bitmap = render(&spec);
+        let bytes = bitmap.pixels.len();
+        self.present(&bitmap, glass)?;
+        self.drawn = Some((spec, bitmap.glass_x, bitmap.glass_y));
+        Ok(Some(Redraw {
+            render_us: started.elapsed().as_micros(),
+            bytes,
+        }))
+    }
+
+    fn present(&self, bitmap: &ShadowBitmap, glass: Rect) -> windows::core::Result<()> {
+        let surface = Surface::new(bitmap)?;
+        let blend = BLENDFUNCTION {
+            BlendOp: u8::try_from(AC_SRC_OVER).unwrap_or_default(),
+            SourceConstantAlpha: 255,
+            AlphaFormat: u8::try_from(AC_SRC_ALPHA).unwrap_or(1),
+            ..Default::default()
+        };
+        let at = POINT {
+            x: glass.left - bitmap.glass_x,
+            y: glass.top - bitmap.glass_y,
+        };
+        let size = SIZE {
+            cx: bitmap.width,
+            cy: bitmap.height,
+        };
+        let origin = POINT::default();
+        // SAFETY: every pointer is to a local that outlives the call; the
+        // DC holds a 32-bit premultiplied bitmap of exactly `size`.
+        unsafe {
+            UpdateLayeredWindow(
+                self.hwnd,
+                None,
+                Some(&raw const at),
+                Some(&raw const size),
+                Some(surface.dc),
+                Some(&raw const origin),
+                COLORREF(0),
+                Some(&raw const blend),
+                ULW_ALPHA,
+            )
+        }
+    }
+
+    /// Shows the shadow directly below the dock window in the z-order.
+    pub fn show_below(&self, dock: HWND) {
+        // SAFETY: both windows are ours and alive; z-order and visibility only.
+        let _ = unsafe {
+            SetWindowPos(
+                self.hwnd,
+                Some(dock),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+            )
+        };
+    }
+
+    pub fn hide(&self) {
+        // SAFETY: our live window. The return value is the old visibility.
+        let _ = unsafe { ShowWindow(self.hwnd, SW_HIDE) };
+    }
+}
+
+impl Drop for ShadowWindow {
+    fn drop(&mut self) {
+        // SAFETY: our window, destroyed once, on the thread that made it.
+        let _ = unsafe { DestroyWindow(self.hwnd) };
+    }
+}
+
+/// A memory DC holding a DIB with the shadow's pixels; freed on drop.
+struct Surface {
+    dc: HDC,
+    bitmap: HBITMAP,
+    previous: HGDIOBJ,
+}
+
+impl Surface {
+    fn new(source: &ShadowBitmap) -> windows::core::Result<Self> {
+        let info = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: u32::try_from(size_of::<BITMAPINFOHEADER>()).unwrap_or(40),
+                biWidth: source.width,
+                biHeight: -source.height, // top-down
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        // SAFETY: no arguments; a DC compatible with the screen.
+        let dc = unsafe { CreateCompatibleDC(None) };
+        let mut bits = std::ptr::null_mut();
+        // SAFETY: `info` describes the bitmap; `bits` receives its pixels.
+        let bitmap = match unsafe {
+            CreateDIBSection(
+                Some(dc),
+                &raw const info,
+                DIB_RGB_COLORS,
+                &raw mut bits,
+                None,
+                0,
+            )
+        } {
+            Ok(bitmap) => bitmap,
+            Err(err) => {
+                // SAFETY: the DC was created above and is not selected into anything.
+                let _ = unsafe { DeleteDC(dc) };
+                return Err(err);
+            }
+        };
+        let len = source.pixels.len();
+        // SAFETY: the DIB holds width * height 32-bit pixels, which is
+        // exactly `len` bytes, and nothing else refers to it yet.
+        unsafe { std::ptr::copy_nonoverlapping(source.pixels.as_ptr(), bits.cast::<u8>(), len) };
+        // SAFETY: selecting our new bitmap into our new DC.
+        let previous = unsafe { SelectObject(dc, bitmap.into()) };
+        Ok(Self {
+            dc,
+            bitmap,
+            previous,
+        })
+    }
+}
+
+impl Drop for Surface {
+    fn drop(&mut self) {
+        // SAFETY: puts the DC's original object back before freeing ours.
+        unsafe { SelectObject(self.dc, self.previous) };
+        // SAFETY: the bitmap is no longer selected; freed once.
+        let _ = unsafe { DeleteObject(self.bitmap.into()) };
+        // SAFETY: our DC, freed once.
+        let _ = unsafe { DeleteDC(self.dc) };
+    }
+}

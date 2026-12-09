@@ -1,0 +1,48 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Kaleo Dock",
+  "mainBinaryName": "kaleo-dock",
+  "version": "0.1.0",
+  "identifier": "com.kaleodock.app",
+  "build": {
+    "frontendDist": "../dist",
+    "devUrl": "http://localhost:1420",
+    "beforeDevCommand": "pnpm dev",
+    "beforeBuildCommand": "pnpm build && pnpm sidecar"
+  },
+  "app": {
+    "withGlobalTauri": false,
+    "windows": [],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+      "devCsp": "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src ipc: http://ipc.localhost ws://localhost:1420; object-src 'none'",
+      "freezePrototype": true,
+      "capabilities": ["dock"]
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "publisher": "Kaleo Dock",
+    "copyright": "Kaleo Dock",
+    "category": "Utility",
+    "shortDescription": "A dock, an Island and Scenes for Windows.",
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.ico"],
+    "externalBin": ["binaries/kaleo-watchdog"],
+    "windows": {
+      "webviewInstallMode": { "type": "downloadBootstrapper", "silent": true },
+      "nsis": {
+        "installMode": "currentUser",
+        "template": "./nsis/installer.nsi",
+        "installerIcon": "./icons/icon.ico",
+        "uninstallerIcon": "./icons/icon.ico",
+        "sidebarImage": "./nsis/images/side-100.bmp",
+        "headerImage": "./nsis/images/header-100.bmp",
+        "uninstallerHeaderImage": "./nsis/images/header-100.bmp",
+        "installerHooks": "./nsis/hooks.nsh",
+        "customLanguageFiles": { "English": "./nsis/English.nsh" },
+        "displayLanguageSelector": false
+      }
+    }
+  }
+}

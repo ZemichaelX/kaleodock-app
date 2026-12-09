@@ -1,0 +1,2 @@
+# Windows terms used in docs as plain words.
+doc-valid-idents = ["AppBar", "AppBars", "WinEvent", "WebView2", "DirectComposition", "..", ]
