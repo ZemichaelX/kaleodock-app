@@ -70,7 +70,7 @@ function Measure-Run([string]$Label, [string]$Exe, [string]$Bench = '') {
     $dwmMB = if ($dwm) { [math]::Round(($perf[[int]$dwm.Id].WorkingSetPrivate ?? 0) / 1MB, 1) } else { $null }
     $log = Read-LogSince $logStart
     # Where the start-up time went (UI painted, watchdog up, window shown).
-    $log -split "`n" | Where-Object { $_ -match 'starting version|startup step|watchdog running|dock_visible_ms' } |
+    $log -split "`n" | Where-Object { $_ -match 'starting version|dock window created|startup step|watchdog running|watchdog ready|waited for the previous|dock_visible_ms' } |
         ForEach-Object { Write-Host "  $Label | $($_.Trim())" }
     $shadowUs = if ($log -match 'shadow_render_us=(\d+) shadow_bytes=(\d+)') { [int]$Matches[1] } else { $null }
     $shadowKB = if ($shadowUs) { [math]::Round([int]$Matches[2] / 1KB) } else { $null }

@@ -122,13 +122,14 @@ pub fn settled<R: Runtime>(app: &AppHandle<R>) {
     let _ = app.run_on_main_thread(|| with_dock(|dock| dock.settle(None)));
 }
 
-/// Creates the dock window (hidden), then starts the watchdog. The taskbar
-/// is hidden and the dock shown only once the watchdog is running.
+/// Creates the dock window (hidden) and supervises the watchdog, which
+/// `app::run` began launching earlier. The taskbar is hidden and the dock
+/// shown only once the watchdog is running.
 pub fn start(
     app: &AppHandle,
     taskbar: SharedTaskbar,
     settings: DockSettings,
-    watchdog_exe: PathBuf,
+    watchdog: Option<watchdog::Starting>,
 ) -> tauri::Result<()> {
     #[cfg(feature = "bench")]
     let page = crate::bench::dock_page();
@@ -147,6 +148,10 @@ pub fn start(
         .data_directory(webview_data_dir())
         .additional_browser_args(&browser_args())
         .build()?;
+    info!(
+        at_ms = kaleo_core::win::startup::process_age_ms(),
+        "dock window created"
+    );
     let hwnd = window.hwnd()?;
     DOCK.set(Some(DockController {
         app: app.clone(),
@@ -178,13 +183,16 @@ pub fn start(
 
     watch_settings(app.clone())?;
 
+    let Some(watchdog) = watchdog else {
+        let _ = app.run_on_main_thread(|| with_dock(|dock| dock.on_watchdog_ready(false)));
+        return Ok(());
+    };
     let handle = app.clone();
     std::thread::Builder::new()
         .name("watchdog".into())
         .spawn(move || {
             let ready = handle.clone();
-            watchdog::supervise(
-                &watchdog_exe,
+            watchdog.supervise(
                 move |running| {
                     let _ = ready.run_on_main_thread(move || {
                         with_dock(|dock| dock.on_watchdog_ready(running));

@@ -12,6 +12,7 @@ use std::time::Duration;
 use kaleo_core::settings::{DockSettings, LoadOutcome, SettingsStore};
 use kaleo_core::taskbar::TaskbarService;
 use kaleo_core::win::instance::{self, InstanceLock, Launch, Signals};
+use kaleo_core::win::watchdog;
 use taskbar_guard::windows::{RunOnceRecovery, WindowsShell};
 use taskbar_guard::{JournalStore, TaskbarGuard, WATCHDOG_EXE, paths};
 use tauri::webview::PageLoadEvent;
@@ -118,6 +119,15 @@ pub fn run() -> ExitCode {
         }
     };
     info!(version = env!("CARGO_PKG_VERSION"), ?log_path, "starting");
+    // The watchdog launches in the background while the dock window and
+    // WebView2 are created; the taskbar is still only hidden once it runs.
+    let watchdog = match watchdog::start(watchdog_exe()) {
+        Ok(starting) => Some(starting),
+        Err(err) => {
+            warn!(%err, "could not start the watchdog thread");
+            None
+        }
+    };
 
     let (settings, outcome) = SettingsStore::in_dir(&paths::data_dir()).load();
     match &outcome {
@@ -133,7 +143,7 @@ pub fn run() -> ExitCode {
         settings.taskbar.mode,
     )));
 
-    match build_and_run(&taskbar, settings.dock, instance, signals) {
+    match build_and_run(&taskbar, settings.dock, watchdog, instance, signals) {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
             error!(%err, "Kaleo Dock could not start");
@@ -193,6 +203,7 @@ fn warm_up() -> ExitCode {
 fn build_and_run(
     taskbar: &SharedTaskbar,
     dock_settings: DockSettings,
+    watchdog: Option<watchdog::Starting>,
     instance: InstanceLock,
     signals: Option<Signals>,
 ) -> tauri::Result<()> {
@@ -215,7 +226,7 @@ fn build_and_run(
         })
         .setup(move |app| {
             ipc.mount_events(app);
-            dock::start(app.handle(), setup_taskbar, dock_settings, watchdog_exe())?;
+            dock::start(app.handle(), setup_taskbar, dock_settings, watchdog)?;
             if let Some(signals) = signals {
                 listen(app.handle().clone(), signals);
             }

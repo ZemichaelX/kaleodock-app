@@ -7,6 +7,7 @@ use std::io::{BufRead, BufReader};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use taskbar_guard::windows::process::{WatchedProcess, current_creation_time};
@@ -28,6 +29,8 @@ pub enum WatchdogError {
     NoPid,
     #[error("could not open the watchdog process")]
     Open,
+    #[error("the thread starting the watchdog ended early")]
+    Thread,
 }
 
 /// Starts a watcher through `kaleo-watchdog --spawn` and returns a handle to
@@ -58,43 +61,79 @@ fn spawn(exe: &Path) -> Result<WatchedProcess, WatchdogError> {
     WatchedProcess::open_fresh(pid).ok_or(WatchdogError::Open)
 }
 
-/// Runs on its own thread for the life of the app. Calls `on_ready(true)`
-/// once the first watcher is up (or `on_ready(false)` if it can't start),
-/// and `on_lost()` if the watcher keeps dying and we give up.
-pub fn supervise(exe: &Path, on_ready: impl FnOnce(bool), on_lost: impl FnOnce()) {
-    let mut watcher = match spawn(exe) {
-        Ok(watcher) => {
-            info!("watchdog running");
-            on_ready(true);
-            watcher
-        }
-        Err(err) => {
-            warn!(%err, "watchdog failed to start");
-            on_ready(false);
-            return;
-        }
+/// A watchdog whose first launch is under way on its own thread. Started as
+/// soon as this copy holds the instance lock, so its two process launches
+/// (and any antivirus scan of them) run while the dock window and WebView2
+/// are created, not after.
+#[derive(Debug)]
+pub struct Starting {
+    exe: PathBuf,
+    first: JoinHandle<Result<WatchedProcess, WatchdogError>>,
+    begun_at_ms: Option<u64>,
+}
+
+/// Starts launching the watchdog in the background and returns at once.
+pub fn start(exe: PathBuf) -> std::io::Result<Starting> {
+    let begun_at_ms = super::startup::process_age_ms();
+    let first = {
+        let exe = exe.clone();
+        std::thread::Builder::new()
+            .name("watchdog-start".into())
+            .spawn(move || spawn(&exe))?
     };
-    let mut window_start = Instant::now();
-    let mut respawns = 0;
-    loop {
-        let _ = watcher.wait_for_exit();
-        if window_start.elapsed() > RESPAWN_WINDOW {
-            window_start = Instant::now();
-            respawns = 0;
-        }
-        respawns += 1;
-        if respawns > MAX_RESPAWNS {
-            warn!("watchdog keeps ending; giving the taskbar back");
-            on_lost();
-            return;
-        }
-        warn!("watchdog ended unexpectedly, starting a new one");
-        match spawn(exe) {
-            Ok(next) => watcher = next,
+    Ok(Starting {
+        exe,
+        first,
+        begun_at_ms,
+    })
+}
+
+impl Starting {
+    /// Runs for the life of the app, on a thread of its own: waits for the
+    /// first watcher (usually up already), calls `on_ready(true)`, or
+    /// `on_ready(false)` if it could not start, and `on_lost()` if the
+    /// watcher keeps dying and we give up.
+    pub fn supervise(self, on_ready: impl FnOnce(bool), on_lost: impl FnOnce()) {
+        let first = self.first.join().unwrap_or(Err(WatchdogError::Thread));
+        let mut watcher = match first {
+            Ok(watcher) => {
+                info!(
+                    begun_at_ms = self.begun_at_ms,
+                    at_ms = super::startup::process_age_ms(),
+                    "watchdog running"
+                );
+                on_ready(true);
+                watcher
+            }
             Err(err) => {
-                warn!(%err, "watchdog restart failed; giving the taskbar back");
+                warn!(%err, "watchdog failed to start");
+                on_ready(false);
+                return;
+            }
+        };
+        let exe = self.exe;
+        let mut window_start = Instant::now();
+        let mut respawns = 0;
+        loop {
+            let _ = watcher.wait_for_exit();
+            if window_start.elapsed() > RESPAWN_WINDOW {
+                window_start = Instant::now();
+                respawns = 0;
+            }
+            respawns += 1;
+            if respawns > MAX_RESPAWNS {
+                warn!("watchdog keeps ending; giving the taskbar back");
                 on_lost();
                 return;
+            }
+            warn!("watchdog ended unexpectedly, starting a new one");
+            match spawn(&exe) {
+                Ok(next) => watcher = next,
+                Err(err) => {
+                    warn!(%err, "watchdog restart failed; giving the taskbar back");
+                    on_lost();
+                    return;
+                }
             }
         }
     }
