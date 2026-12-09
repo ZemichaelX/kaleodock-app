@@ -25,7 +25,9 @@
 !macro NSIS_HOOK_POSTINSTALL
   ; Create the WebView2 profile now, in a hidden window that touches nothing
   ; else, so the first start is as quick as every later one. It gives up by
-  ; itself after 30 s.
+  ; itself after 30 s. The status line says what is happening, so the page
+  ; never looks stuck.
+  DetailPrint "$(kaleoGettingReady)"
   nsExec::Exec '"$INSTDIR\kaleo-dock.exe" --warm-up'
   Pop $0
 !macroend

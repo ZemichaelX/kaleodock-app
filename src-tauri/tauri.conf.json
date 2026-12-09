@@ -33,6 +33,12 @@
       "webviewInstallMode": { "type": "downloadBootstrapper", "silent": true },
       "nsis": {
         "installMode": "currentUser",
+        "template": "./nsis/installer.nsi",
+        "installerIcon": "./icons/icon.ico",
+        "uninstallerIcon": "./icons/icon.ico",
+        "sidebarImage": "./nsis/images/sidebar.bmp",
+        "headerImage": "./nsis/images/header.bmp",
+        "uninstallerHeaderImage": "./nsis/images/header.bmp",
         "installerHooks": "./nsis/hooks.nsh",
         "customLanguageFiles": { "English": "./nsis/English.nsh" },
         "displayLanguageSelector": false

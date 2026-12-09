@@ -1,0 +1,210 @@
+# Walks the installer the way a person would, on a real Windows desktop:
+# Welcome, Installing, Finish. Checks each page says and does what it should,
+# takes a screenshot of each, then runs it again over the installed copy and
+# walks the uninstaller. Screenshots go to $OutDir and into the log as
+# KALEO_SHOT lines (base64 PNG in chunks).
+param(
+    [Parameter(Mandatory)] [string]$Installer,
+    [Parameter(Mandatory)] [string]$OutDir
+)
+. $PSScriptRoot/Kaleo.ps1
+. $PSScriptRoot/Win32.ps1
+Add-Type -AssemblyName System.Drawing
+Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Text;
+namespace KaleoCi {
+public static class Pages {
+    delegate bool EnumProc(IntPtr hwnd, IntPtr lParam);
+    [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr parent, EnumProc proc, IntPtr lParam);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessageW(IntPtr hwnd, uint msg, IntPtr w, StringBuilder l);
+    [DllImport("user32.dll")] static extern IntPtr SendMessageW(IntPtr hwnd, uint msg, IntPtr w, IntPtr l);
+    [DllImport("user32.dll")] static extern bool PostMessageW(IntPtr hwnd, uint msg, IntPtr w, IntPtr l);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassNameW(IntPtr hwnd, StringBuilder name, int max);
+    [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr dlg, int id);
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);
+    [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr hwnd);
+
+    public static List<IntPtr> Children(IntPtr parent) {
+        var found = new List<IntPtr>();
+        EnumChildWindows(parent, (h, l) => { found.Add(h); return true; }, IntPtr.Zero);
+        return found;
+    }
+    // WM_GETTEXT, which Windows carries across processes.
+    public static string Text(IntPtr hwnd) {
+        var text = new StringBuilder(2048);
+        SendMessageW(hwnd, 0x000D, (IntPtr)text.Capacity, text);
+        return text.ToString();
+    }
+    public static string ClassOf(IntPtr hwnd) {
+        var name = new StringBuilder(256);
+        GetClassNameW(hwnd, name, name.Capacity);
+        return name.ToString();
+    }
+    public static int Checked(IntPtr hwnd) { return (int)SendMessageW(hwnd, 0x00F0, IntPtr.Zero, IntPtr.Zero); } // BM_GETCHECK
+    public static void Click(IntPtr hwnd) { PostMessageW(hwnd, 0x00F5, IntPtr.Zero, IntPtr.Zero); } // BM_CLICK
+}
+}
+'@
+
+New-Item -ItemType Directory -Force $OutDir | Out-Null
+$script:failures = @()
+function Assert([bool]$Condition, [string]$Message) {
+    if ($Condition) { Write-Host "  ok   $Message" } else { Write-Host "  FAIL $Message"; $script:failures += $Message }
+}
+
+function Find-Window([string]$Title) { [KaleoCi.Native]::FindWindowW('#32770', $Title) }
+
+# Every visible control of the window: class, text and, for buttons, whether
+# it is ticked.
+function Get-Controls([IntPtr]$Hwnd) {
+    [KaleoCi.Pages]::Children($Hwnd) | Where-Object { [KaleoCi.Pages]::IsWindowVisible($_) } | ForEach-Object {
+        [pscustomobject]@{
+            Hwnd    = $_
+            Class   = [KaleoCi.Pages]::ClassOf($_)
+            Text    = [KaleoCi.Pages]::Text($_)
+            Checked = [KaleoCi.Pages]::Checked($_)
+        }
+    }
+}
+
+# The main button (Install, Next, Finish, Uninstall), without its & accelerator.
+function Get-MainButton([IntPtr]$Hwnd) {
+    $button = [KaleoCi.Pages]::GetDlgItem($Hwnd, 1)
+    return [pscustomobject]@{ Hwnd = $button; Text = ([KaleoCi.Pages]::Text($button) -replace '&', ''); Enabled = [KaleoCi.Pages]::IsWindowEnabled($button) }
+}
+
+function Save-Shot([IntPtr]$Hwnd, [string]$Name) {
+    [void][KaleoCi.Pages]::SetForegroundWindow($Hwnd)
+    Start-Sleep -Milliseconds 250
+    $r = Get-FrameBounds $Hwnd
+    $bitmap = New-Object Drawing.Bitmap ($r.Right - $r.Left), ($r.Bottom - $r.Top)
+    $graphics = [Drawing.Graphics]::FromImage($bitmap)
+    $graphics.CopyFromScreen($r.Left, $r.Top, 0, 0, $bitmap.Size)
+    $graphics.Dispose()
+    $path = Join-Path $OutDir "$Name.png"
+    $bitmap.Save($path, [Drawing.Imaging.ImageFormat]::Png)
+    $bitmap.Dispose()
+    $data = [Convert]::ToBase64String([IO.File]::ReadAllBytes($path))
+    $size = 12000
+    $count = [Math]::Ceiling($data.Length / $size)
+    for ($i = 0; $i -lt $count; $i++) {
+        $chunk = $data.Substring($i * $size, [Math]::Min($size, $data.Length - $i * $size))
+        Write-Host "KALEO_SHOT $Name $($i + 1)/$count $chunk"
+    }
+    Write-Host "  shot $Name ($($r.Right - $r.Left) x $($r.Bottom - $r.Top))"
+}
+
+$welcome = "Kaleo Dock replaces your taskbar with a dock. It installs just for you and doesn't change Windows. Close it any time and your taskbar is back."
+# Text that must never be on a page: the folder page, the reinstall page and
+# the generic setup wording the owner asked us to drop.
+$banned = 'Install Location|Destination Folder|Choose Install|already installed|close all other applications|system files|uninstall before installing'
+
+function Test-InstallerPages([string]$Prefix) {
+    $proc = Start-Process -FilePath $Installer -PassThru
+    Wait-Until -TimeoutMs 30000 -What 'installer window' -Condition {
+        $script:setup = Find-Window 'Kaleo Dock Setup'
+        $script:setup -ne [IntPtr]::Zero -and (Get-MainButton $script:setup).Enabled
+    } | Out-Null
+    $hwnd = $script:setup
+    Start-Sleep -Milliseconds 500
+
+    Write-Host "$Prefix 1. Welcome"
+    $controls = Get-Controls $hwnd
+    $texts = ($controls | ForEach-Object Text) -join "`n"
+    Assert ($texts -match 'Welcome to Kaleo Dock') 'welcome title'
+    Assert ($controls.Text -contains $welcome) 'welcome text, word for word'
+    Assert ((Get-MainButton $hwnd).Text -eq 'Install') "main button reads Install (got '$((Get-MainButton $hwnd).Text)')"
+    Assert ($texts -notmatch $banned) 'no folder, reinstall or system-files wording'
+    Save-Shot $hwnd "$Prefix-1-welcome"
+
+    Write-Host "$Prefix 2. Installing"
+    (Get-MainButton $hwnd).Hwnd | ForEach-Object { [KaleoCi.Pages]::Click($_) }
+    $seen = New-Object System.Collections.Generic.HashSet[string]
+    $shotTaken = $false
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    while ($sw.ElapsedMilliseconds -lt 120000) {
+        $controls = Get-Controls $hwnd
+        foreach ($t in $controls.Text) { if ($t) { [void]$seen.Add($t) } }
+        if (-not $shotTaken -and ($controls.Text -contains 'Getting Kaleo Dock ready')) {
+            Save-Shot $hwnd "$Prefix-2-installing"
+            $shotTaken = $true
+        }
+        if ((Get-MainButton $hwnd).Text -eq 'Finish') { break }
+        Start-Sleep -Milliseconds 40
+    }
+    $all = $seen -join "`n"
+    Assert $shotTaken "status line 'Getting Kaleo Dock ready' shown while it gets ready"
+    Assert ($all -notmatch $banned) 'no folder or reinstall page on the way'
+    Assert ((Get-MainButton $hwnd).Text -eq 'Finish') 'moves on to Finish by itself'
+
+    Write-Host "$Prefix 3. Finish"
+    Start-Sleep -Milliseconds 300
+    $controls = Get-Controls $hwnd
+    $run = $controls | Where-Object { ($_.Text -replace '&', '') -eq 'Run Kaleo Dock' }
+    $desktop = $controls | Where-Object { ($_.Text -replace '&', '') -eq 'Create a desktop shortcut' }
+    Assert ($null -ne $run -and $run.Checked -eq 1) "'Run Kaleo Dock' is there and ticked"
+    Assert ($null -ne $desktop -and $desktop.Checked -eq 0) "'Create a desktop shortcut' is there and unticked"
+    Assert ((($controls | ForEach-Object Text) -join "`n") -match 'Kaleo Dock is installed') 'finish title'
+    Save-Shot $hwnd "$Prefix-3-finish"
+
+    $offset = Get-LogLength
+    (Get-MainButton $hwnd).Hwnd | ForEach-Object { [KaleoCi.Pages]::Click($_) }
+    Wait-Until -TimeoutMs 15000 -What 'installer exit' -Condition { $proc.HasExited } | Out-Null
+    Wait-Until -TimeoutMs 30000 -What 'the dock starts from the finish page' -Condition { (Read-LogSince $offset) -match 'dock_visible_ms=' } | Out-Null
+    Assert $true 'Finish runs Kaleo Dock'
+    $shortcut = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Kaleo Dock.lnk'
+    Assert (-not (Test-Path $shortcut)) 'no desktop shortcut unless ticked'
+
+    $dock = Find-InstalledDock
+    $running = Get-Process -Name 'kaleo-dock' -ErrorAction SilentlyContinue | Select-Object -First 1
+    Stop-Dock $dock $running
+    Wait-Until -TimeoutMs 20000 -What 'taskbar back' -Condition { Test-TaskbarVisible } | Out-Null
+    Assert $true 'quit restores the taskbar'
+}
+
+function Test-UninstallerPages {
+    $dock = Find-InstalledDock
+    $dir = Split-Path $dock
+    Start-Process -FilePath (Join-Path $dir 'uninstall.exe') | Out-Null
+    Wait-Until -TimeoutMs 30000 -What 'uninstaller window' -Condition {
+        $script:un = Find-Window 'Kaleo Dock Uninstall'
+        $script:un -ne [IntPtr]::Zero -and (Get-MainButton $script:un).Enabled
+    } | Out-Null
+    $hwnd = $script:un
+    Start-Sleep -Milliseconds 500
+    Write-Host 'uninstall 1. Confirm'
+    $controls = Get-Controls $hwnd
+    $keep = $controls | Where-Object { ($_.Text -replace '&', '') -eq 'Also remove my settings' }
+    Assert ($null -ne $keep -and $keep.Checked -eq 0) "'Also remove my settings' is there and unticked"
+    Assert ((Get-MainButton $hwnd).Text -eq 'Uninstall') 'main button reads Uninstall'
+    Save-Shot $hwnd 'uninstall-1-confirm'
+    (Get-MainButton $hwnd).Hwnd | ForEach-Object { [KaleoCi.Pages]::Click($_) }
+    Wait-Until -TimeoutMs 60000 -What 'uninstall done' -Condition {
+        (Find-Window 'Kaleo Dock Uninstall') -eq [IntPtr]::Zero -or (Get-MainButton $hwnd).Text -eq 'Close'
+    } | Out-Null
+    if ((Find-Window 'Kaleo Dock Uninstall') -ne [IntPtr]::Zero) {
+        Save-Shot $hwnd 'uninstall-2-done'
+        (Get-MainButton $hwnd).Hwnd | ForEach-Object { [KaleoCi.Pages]::Click($_) }
+    }
+    Wait-Until -TimeoutMs 30000 -What 'app removed' -Condition { -not (Test-Path $dock) } | Out-Null
+    Assert $true 'uninstall removes the app'
+    Assert (Test-TaskbarVisible) 'taskbar is visible after uninstall'
+}
+
+Write-Host "Display scale: $([int]((Get-DisplayScale) * 100))%"
+Test-InstallerPages 'install'
+# The same installer again over the installed copy: still Welcome,
+# Installing, Finish, with no reinstall question.
+Test-InstallerPages 'reinstall'
+Test-UninstallerPages
+
+if ($script:failures.Count -gt 0) {
+    Write-Host "`n$($script:failures.Count) check(s) failed:"
+    $script:failures | ForEach-Object { Write-Host "  - $_" }
+    exit 1
+}
+Write-Host "`nInstaller pages: all checks passed."

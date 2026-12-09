@@ -57,6 +57,8 @@ jobs:
         with:
           tool: cargo-deny
       - run: cargo deny check
+      - name: The installer template is the fork of the Tauri CLI's template
+        run: pnpm nsis-template
       - run: pnpm typecheck
       - run: pnpm lint
       - run: pnpm test
@@ -144,6 +146,27 @@ jobs:
         if: always()
         shell: pwsh
         run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 80 }
+
+  installer-pages:
+    name: Installer pages (checks and screenshots)
+    needs: windows
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-installer
+          path: installer
+      - name: Walk the installer and uninstaller
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/installer-pages.ps1 -Installer $installer -OutDir "$env:RUNNER_TEMP/installer-pages"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: installer-pages
+          path: ${{ runner.temp }}/installer-pages/
 
   measure:
     name: Performance (startup, idle CPU, RAM, first hover)
