@@ -452,8 +452,19 @@ fn foreground_window(own_pid: u32) -> Option<u64> {
         .then(|| id(windows::root_owner(front)))
 }
 
+/// A window came to the front. The shell hook names no window when the one
+/// activated has no taskbar button, our dock included (a click on it
+/// activates it), so then Windows is asked which window it is; without
+/// that, a click on the app in front would find nothing in front.
 fn set_foreground(state: &mut State, hwnd: HWND) {
+    let hwnd = if hwnd.is_invalid() {
+        // SAFETY: plain query.
+        unsafe { ::windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() }
+    } else {
+        hwnd
+    };
     if hwnd.is_invalid() {
+        debug!("apps: nothing in front");
         state.foreground = None;
     } else {
         let root = windows::root_owner(hwnd);
