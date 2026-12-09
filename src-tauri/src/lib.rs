@@ -50,9 +50,19 @@ fn exiting() -> bool {
     EXITING.load(std::sync::atomic::Ordering::SeqCst)
 }
 
-/// Every quit goes through here.
+/// Every quit goes through here. A menu left open on the dock would hold
+/// the quit (and the taskbar) until someone closed it, so it closes first.
 fn quit<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     begin_exit();
+    #[cfg(windows)]
+    {
+        use tauri::Manager;
+        for window in app.webview_windows().values() {
+            if let Ok(hwnd) = window.hwnd() {
+                kaleo_core::win::popup::cancel_menus(hwnd);
+            }
+        }
+    }
     app.exit(0);
 }
 

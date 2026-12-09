@@ -1,11 +1,12 @@
 //! A borderless helper window that floats over everything without ever
-//! taking focus or showing in Alt+Tab: the window previews.
+//! taking focus or showing in Alt+Tab: the window previews. Also closes a
+//! menu left open on one of our windows.
 
-use windows::Win32::Foundation::HWND;
+use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GWL_EXSTYLE, GetWindowLongPtrW, HWND_TOPMOST, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE,
-    SetWindowLongPtrW, SetWindowPos, ShowWindow, WS_EX_APPWINDOW, WS_EX_NOACTIVATE,
-    WS_EX_TOOLWINDOW,
+    GWL_EXSTYLE, GetWindowLongPtrW, HWND_TOPMOST, PostMessageW, SW_HIDE, SW_SHOWNOACTIVATE,
+    SWP_NOACTIVATE, SetWindowLongPtrW, SetWindowPos, ShowWindow, WM_CANCELMODE, WS_EX_APPWINDOW,
+    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
 };
 
 use crate::appbar::Rect;
@@ -48,4 +49,12 @@ pub fn show(hwnd: HWND) {
 pub fn hide(hwnd: HWND) {
     // SAFETY: plain values; Windows checks the handle.
     let _ = unsafe { ShowWindow(hwnd, SW_HIDE) };
+}
+
+/// Closes a menu open on `hwnd` (ours), from any thread. An open menu runs
+/// its own loop on the main thread, and the app can't finish quitting
+/// until that loop ends.
+pub fn cancel_menus(hwnd: HWND) {
+    // SAFETY: posts a plain message; Windows checks the handle.
+    let _ = unsafe { PostMessageW(Some(hwnd), WM_CANCELMODE, WPARAM(0), LPARAM(0)) };
 }
