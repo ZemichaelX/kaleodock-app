@@ -74,19 +74,12 @@ pub struct Starting {
 
 /// Starts launching the watchdog in the background and returns at once.
 pub fn start(exe: PathBuf) -> std::io::Result<Starting> {
-    start_after(exe, std::time::Duration::ZERO)
-}
-
-/// As `start`, with the launch held back by `delay` (the bench build uses
-/// it to measure where in start-up the launch costs least).
-pub fn start_after(exe: PathBuf, delay: std::time::Duration) -> std::io::Result<Starting> {
     let begun_at_ms = super::startup::process_age_ms();
     let first = {
         let exe = exe.clone();
         std::thread::Builder::new()
             .name("watchdog-start".into())
             .spawn(move || {
-                std::thread::sleep(delay);
                 let launched = spawn(&exe);
                 info!(
                     at_ms = super::startup::process_age_ms(),

@@ -123,8 +123,6 @@ $all = @(
     Measure-Run 'Bench: dock, shipped settings' $bench 'renderer-limit'
     Measure-Run 'Bench: dock without the shadow window' $bench 'renderer-limit,no-shadow'
     Measure-Run 'Bench: dock without the apps service' $bench 'renderer-limit,no-apps'
-    Measure-Run 'Bench: watchdog launched 300 ms later' $bench 'renderer-limit,watchdog-delay=300'
-    Measure-Run 'Bench: watchdog launched 500 ms later' $bench 'renderer-limit,watchdog-delay=500'
     Measure-Run 'Bench: dock, memory kept Normal (no idle trim)' $bench 'memory-normal,renderer-limit'
     Measure-Run 'Bench: dock + 1 web view, own renderers, Normal' $bench 'webviews=1,memory-normal'
     Measure-Run 'Bench: dock + 3 web views, own renderers, Normal' $bench 'webviews=3,memory-normal'

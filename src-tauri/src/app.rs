@@ -121,11 +121,7 @@ pub fn run() -> ExitCode {
     info!(version = env!("CARGO_PKG_VERSION"), ?log_path, "starting");
     // The watchdog launches in the background while the dock window and
     // WebView2 are created; the taskbar is still only hidden once it runs.
-    #[cfg(feature = "bench")]
-    let started = watchdog::start_after(watchdog_exe(), crate::bench::watchdog_delay());
-    #[cfg(not(feature = "bench"))]
-    let started = watchdog::start(watchdog_exe());
-    let watchdog = match started {
+    let watchdog = match watchdog::start(watchdog_exe()) {
         Ok(starting) => Some(starting),
         Err(err) => {
             warn!(%err, "could not start the watchdog thread");
