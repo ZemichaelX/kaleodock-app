@@ -42,6 +42,7 @@ export interface PreviewCore extends IconSource {
   onPreview: (listener: (preview: WindowPreview | null) => void) => Promise<() => void>;
   /** Layout `seq` is painted: the core shows the window and thumbnails. */
   previewDrawn: (seq: number) => Promise<void>;
+  scrollPreview: (first: number) => Promise<void>;
   setPreviewHovered: (on: boolean) => Promise<void>;
   focusWindow: (id: string) => Promise<void>;
   closeWindow: (id: string) => Promise<void>;
@@ -90,6 +91,7 @@ export const tauriPreviewCore: PreviewCore = {
       listener(event.payload);
     }),
   previewDrawn: (seq) => commands.previewDrawn(seq),
+  scrollPreview: (first) => commands.scrollPreview(first),
   setPreviewHovered: (on) => commands.setPreviewHovered(on),
   focusWindow: (id) => commands.focusWindow(id),
   closeWindow: (id) => commands.closeWindow(id),

@@ -5,19 +5,69 @@
    the dock, and the card's window would then block the dock's pointer.
    DWM draws each live thumbnail over the box the core leaves for it, so
    nothing here may sit in those boxes except a minimised window's icon.
-   Sizes match crates/core/src/preview.rs. */
+   Sizes match crates/core/src/preview.rs.
+
+   The core blurs what is behind the window and rounds it to the card.
+   The tint is the Clear glass's, made strong enough that titles keep a
+   contrast of 4.5:1 or more over anything behind the card, the brightest
+   and the darkest window included, with or without the blur
+   (Previews.test.tsx checks it). */
 .previews {
+  --preview-fill: #fbfaf7a0;
+  --preview-fade: 40px;
+
   position: absolute;
   inset: 0;
+  overflow: hidden;
   box-sizing: border-box;
   border-radius: var(--kd-radius-dock-tile);
-  background: var(--kd-glass-clear-fill);
+  background: var(--preview-fill);
   border: 1px solid var(--kd-rim-edge);
   box-shadow:
     inset 0 1px 0.5px var(--kd-rim-highlight),
     inset 0 -2px 8px var(--kd-rim-shade);
   color: var(--kd-ink-primary);
   animation: previews-in 120ms var(--kd-ease-standard);
+}
+
+@media (prefers-color-scheme: dark) {
+  .previews {
+    --preview-fill: #0e1014ad;
+  }
+}
+
+/* The tiles. With more than fit, the card scrolls by whole tiles and a
+   side with more shows a sliver of the next tile, fading out toward the
+   card's edge. The fade spans the card's padding and the sliver (16 + 24
+   px), never a thumbnail; the glass and rim stay as they are. */
+.preview-strip {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+}
+
+.previews[data-more-before] .preview-strip,
+.previews[data-more-after] .preview-strip {
+  mask-image: linear-gradient(
+    var(--fade-direction, to right),
+    transparent 0,
+    #000 var(--fade-start, 0px),
+    #000 calc(100% - var(--fade-end, 0px)),
+    transparent 100%
+  );
+}
+
+.previews[data-axis="y"] {
+  --fade-direction: to bottom;
+}
+
+.previews[data-more-before] {
+  --fade-start: var(--preview-fade);
+}
+
+.previews[data-more-after] {
+  --fade-end: var(--preview-fade);
 }
 
 @keyframes previews-in {
@@ -28,6 +78,10 @@
 
 .preview {
   position: absolute;
+}
+
+.preview[data-off] .preview-pick {
+  cursor: pointer;
 }
 
 /* The whole tile is the button that brings the window forward; the

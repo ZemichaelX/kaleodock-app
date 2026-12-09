@@ -1,5 +1,8 @@
 //! Where window previews go: one glass card beside the dock, over the
 //! hovered app, with a tile per window (its title above a live thumbnail).
+//! With more windows than fit, the tiles shrink to a smallest size, then
+//! the card shows as many whole tiles as fit and scrolls by whole tiles,
+//! with a sliver of the next tile at each side that has more.
 //!
 //! Pure geometry in physical pixels, so it is tested on any OS. The Windows
 //! side draws the thumbnails with DWM at the rectangles worked out here.
@@ -18,12 +21,16 @@ const TITLE_GAP: f64 = 8.0;
 const TILE_PAD: f64 = 8.0;
 const CARD_PAD: f64 = 16.0;
 const GAP: f64 = 12.0;
-/// Between the card and the dock window, and the card and the screen's
-/// sides, in DIPs.
+/// Between the card and the dock window.
 const MARGIN: f64 = 8.0;
-/// With many windows the thumbnails shrink to fit the screen, to this at
-/// the smallest. Past that the card is cut off at the screen's side.
-const MIN_SHRINK: f64 = 0.35;
+/// Between the card and the sides of the work area.
+const SIDE_MARGIN: f64 = 12.0;
+/// With many windows the thumbnails shrink to fit, to this at the smallest
+/// (120 x 74 DIP); past that the card scrolls.
+const MIN_SHRINK: f64 = 0.6;
+/// How much of a scrolled-off tile shows at a side of the card (beyond the
+/// card's padding), faded out.
+const PEEK: f64 = 24.0;
 
 /// One window's tile, relative to the card's top left corner.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -33,6 +40,9 @@ pub struct Tile {
     /// Where the thumbnail is drawn: the window fitted into the box,
     /// centred. For a minimised window (no thumbnail) it is the whole box.
     pub thumb: Rect,
+    /// Wholly in view. Tiles scrolled off (or peeking in at a side) are
+    /// not: their thumbnails are not drawn.
+    pub shown: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -40,25 +50,31 @@ pub struct PreviewLayout {
     /// The card on screen.
     pub card: Rect,
     pub tiles: Vec<Tile>,
+    /// The first tile in view, and how many are.
+    pub first: usize,
+    pub visible: usize,
 }
 
 /// Lays out the previews of `sources`, each a window's size in pixels
 /// (`None` when minimised), for the app whose slot is `anchor` on a dock
-/// whose window is `dock` on `edge` of `monitor`. All in physical pixels.
+/// whose window is `dock` on `edge`, within the work area `area`, scrolled
+/// to show tile `first` first (kept in range). All in physical pixels.
 #[must_use]
 pub fn layout(
     sources: &[Option<(i32, i32)>],
     anchor: Rect,
     dock: Rect,
-    monitor: Rect,
+    area: Rect,
     edge: Edge,
     scale: f64,
+    first: usize,
 ) -> Option<PreviewLayout> {
     let count = i32::try_from(sources.len())
         .ok()
         .filter(|count| *count > 0)?;
     let px = |dip: f64| to_px(dip, scale);
     let (pad, gap, margin) = (px(CARD_PAD), px(GAP), px(MARGIN));
+    let side_margin = px(SIDE_MARGIN);
     let tile_pad = px(TILE_PAD);
     // A tile's height above, below and beside its thumbnail.
     let head = tile_pad + px(TITLE_H) + px(TITLE_GAP);
@@ -67,37 +83,51 @@ pub fn layout(
     let row = edge.is_horizontal();
 
     // Shrink the thumbnails until the card fits along the dock.
-    let room = if row {
-        monitor.width()
+    let room = if row { area.width() } else { area.height() } - 2 * side_margin;
+    let (chrome_along, each) = if row {
+        (chrome_w, px(THUMB_W))
     } else {
-        monitor.height()
-    } - 2 * margin;
-    let natural = if row {
-        2 * pad + count * (chrome_w + px(THUMB_W)) + (count - 1) * gap
-    } else {
-        2 * pad + count * (chrome_h + px(THUMB_H)) + (count - 1) * gap
+        (chrome_h, px(THUMB_H))
     };
-    let shrink = if natural <= room {
-        1.0
+    let natural = 2 * pad + count * (chrome_along + each) + (count - 1) * gap;
+    // In whole pixels, rounded down, so shrunk tiles always fit.
+    let along_box = if natural <= room {
+        each
     } else {
-        let fixed = 2 * pad + (count - 1) * gap + count * if row { chrome_w } else { chrome_h };
-        let each = if row { px(THUMB_W) } else { px(THUMB_H) };
-        (f64::from(room - fixed) / f64::from(count * each)).clamp(MIN_SHRINK, 1.0)
+        let fixed = 2 * pad + (count - 1) * gap + count * chrome_along;
+        let smallest = to_px(if row { THUMB_W } else { THUMB_H } * MIN_SHRINK, scale);
+        ((room - fixed) / count).clamp(smallest, each)
     };
-    let box_w = px(THUMB_W * shrink);
-    let box_h = px(THUMB_H * shrink);
+    let shrink = f64::from(along_box) / f64::from(each.max(1));
+    let (box_w, box_h) = if row {
+        (along_box, px(THUMB_H * shrink))
+    } else {
+        (px(THUMB_W * shrink), along_box)
+    };
     let tile_w = chrome_w + box_w;
     let tile_h = chrome_h + box_h;
+    let tile_len = if row { tile_w } else { tile_h };
+
+    // Still too long: as many whole tiles as fit, with room at each end
+    // for the sliver of a tile scrolled off.
+    let (visible, peek) = if 2 * pad + count * tile_len + (count - 1) * gap <= room {
+        (count, 0)
+    } else {
+        let peek = px(PEEK);
+        let fit = (room - 2 * pad - 2 * peek + gap) / (tile_len + gap);
+        (fit.clamp(1, count), peek)
+    };
+    let first = i32::try_from(first)
+        .unwrap_or(i32::MAX)
+        .min(count - visible);
+    let along = 2 * pad + 2 * peek + visible * tile_len + (visible - 1) * gap;
 
     let tiles: Vec<Tile> = sources
         .iter()
         .zip(0..)
         .map(|(source, at)| {
-            let (left, top) = if row {
-                (pad + at * (tile_w + gap), pad)
-            } else {
-                (pad, pad + at * (tile_h + gap))
-            };
+            let offset = pad + peek + (at - first) * (tile_len + gap);
+            let (left, top) = if row { (offset, pad) } else { (pad, offset) };
             let frame = Rect {
                 left,
                 top,
@@ -113,61 +143,60 @@ pub fn layout(
             Tile {
                 frame,
                 thumb: source.map_or(space, |size| fit(size, space)),
+                shown: (first..first + visible).contains(&at),
             }
         })
         .collect();
 
-    let (width, height) = if row {
-        (
-            2 * pad + count * tile_w + (count - 1) * gap,
-            2 * pad + tile_h,
-        )
+    let size = if row {
+        (along, 2 * pad + tile_h)
     } else {
-        (
-            2 * pad + tile_w,
-            2 * pad + count * tile_h + (count - 1) * gap,
-        )
+        (2 * pad + tile_w, along)
     };
     Some(PreviewLayout {
-        card: place((width, height), anchor, dock, monitor, edge, margin),
+        card: place(size, anchor, dock, area, edge, (margin, side_margin)),
         tiles,
+        first: usize::try_from(first).unwrap_or(0),
+        visible: usize::try_from(visible).unwrap_or(1),
     })
 }
 
-/// A card of `size` beside the dock, centred on the app's slot and kept
-/// `margin` from the dock and the screen's sides.
+/// A card of `size` beside the dock, centred on the app's slot, `margin`
+/// from the dock and `side_margin` inside the work area's sides.
 fn place(
     (width, height): (i32, i32),
     anchor: Rect,
     dock: Rect,
-    monitor: Rect,
+    area: Rect,
     edge: Edge,
-    margin: i32,
+    (margin, side_margin): (i32, i32),
 ) -> Rect {
     let centre_x = i32::midpoint(anchor.left, anchor.right);
     let centre_y = i32::midpoint(anchor.top, anchor.bottom);
     let along = |centre: i32, length: i32, low: i32, high: i32| {
         let start = centre - length / 2;
-        // The far side first, so a card wider than the screen starts at its
-        // near side and is cut off at the far one.
-        start.min(high - margin - length).max(low + margin)
+        // The far side first, so a card that somehow doesn't fit starts at
+        // the near side.
+        start
+            .min(high - side_margin - length)
+            .max(low + side_margin)
     };
     let (left, top) = match edge {
         Edge::Bottom => (
-            along(centre_x, width, monitor.left, monitor.right),
+            along(centre_x, width, area.left, area.right),
             dock.top - margin - height,
         ),
         Edge::Top => (
-            along(centre_x, width, monitor.left, monitor.right),
+            along(centre_x, width, area.left, area.right),
             dock.bottom + margin,
         ),
         Edge::Left => (
             dock.right + margin,
-            along(centre_y, height, monitor.top, monitor.bottom),
+            along(centre_y, height, area.top, area.bottom),
         ),
         Edge::Right => (
             dock.left - margin - width,
-            along(centre_y, height, monitor.top, monitor.bottom),
+            along(centre_y, height, area.top, area.bottom),
         ),
     };
     Rect {
@@ -239,6 +268,7 @@ mod tests {
             MONITOR,
             Edge::Bottom,
             1.0,
+            0,
         )
         .ok_or("no layout")?;
         // A 216 x 168 tile (8 + 20 + 8 + 124 + 8 tall) in 16 of padding:
@@ -278,28 +308,90 @@ mod tests {
     fn stays_on_screen_at_the_sides() -> Result<(), &'static str> {
         let sources = [Some((800, 600)), Some((800, 600))];
         let left =
-            layout(&sources, slot(40), DOCK, MONITOR, Edge::Bottom, 1.0).ok_or("no layout")?;
-        assert_eq!(left.card.left, 8);
+            layout(&sources, slot(40), DOCK, MONITOR, Edge::Bottom, 1.0, 0).ok_or("no layout")?;
+        assert_eq!(left.card.left, 12);
         let right =
-            layout(&sources, slot(1840), DOCK, MONITOR, Edge::Bottom, 1.0).ok_or("no layout")?;
-        assert_eq!(right.card.right, 1912);
+            layout(&sources, slot(1840), DOCK, MONITOR, Edge::Bottom, 1.0, 0).ok_or("no layout")?;
+        assert_eq!(right.card.right, 1908);
         Ok(())
     }
     #[test]
-    fn many_windows_shrink_to_fit_the_screen() -> Result<(), &'static str> {
-        let sources = vec![Some((1600, 900)); 12];
+    fn a_few_more_windows_shrink_to_fit_the_screen() -> Result<(), &'static str> {
+        // Eight fit at full size on 1920 px; nine shrink a little.
+        let sources = vec![Some((1600, 900)); 9];
         let preview =
-            layout(&sources, slot(938), DOCK, MONITOR, Edge::Bottom, 1.0).ok_or("no layout")?;
+            layout(&sources, slot(938), DOCK, MONITOR, Edge::Bottom, 1.0, 0).ok_or("no layout")?;
         assert!(
-            preview.card.left >= 8 && preview.card.right <= 1912,
+            preview.card.left >= 12 && preview.card.right <= 1908,
             "{:?}",
             preview.card
         );
-        assert!(preview.tiles[0].thumb.width() < 200);
+        assert_eq!((preview.first, preview.visible), (0, 9));
+        assert!(preview.tiles.iter().all(|tile| tile.shown));
+        let width = preview.tiles[0].thumb.width();
+        assert!((120..200).contains(&width), "{width}");
         // Tiles don't overlap.
         assert!(preview.tiles[0].frame.right < preview.tiles[1].frame.left);
         Ok(())
     }
+
+    /// 1920 x 1200 at 125%, the taskbar on auto-hide: the work area is the
+    /// whole screen above a reserved dock.
+    const WIDE: Rect = Rect {
+        left: 0,
+        top: 0,
+        right: 1920,
+        bottom: 1090,
+    };
+
+    #[test]
+    fn many_windows_scroll_by_whole_tiles_inside_the_work_area() -> Result<(), &'static str> {
+        let sources = vec![Some((1600, 900)); 14];
+        let at = |first| layout(&sources, slot(1800), DOCK, WIDE, Edge::Bottom, 1.25, first);
+        let start = at(0).ok_or("no layout")?;
+        // 12 DIP (15 px) inside the work area's sides, wherever the app is.
+        assert!(
+            start.card.left >= 15 && start.card.right <= 1905,
+            "{:?}",
+            start.card
+        );
+        // The smallest tiles: 120 DIP thumbnails.
+        assert_eq!(start.tiles[0].thumb.width(), to_px(120.0, 1.25));
+        let visible = start.visible;
+        assert!(visible > 1 && visible < 14, "{visible}");
+        assert_eq!(start.first, 0);
+        // Whole tiles in view, inside the card; the rest off it or peeking.
+        let card_width = start.card.width();
+        for (at, tile) in start.tiles.iter().enumerate() {
+            assert_eq!(tile.shown, at < visible);
+            if tile.shown {
+                assert!(tile.frame.left >= 0 && tile.frame.right <= card_width);
+            }
+        }
+        // The tile after the last in view peeks in at the far side.
+        let next = start.tiles[visible].frame;
+        assert!(
+            next.left < card_width && next.right > card_width,
+            "{next:?}"
+        );
+
+        // Scrolled by one: the card stays put, every tile moves one along.
+        let step = at(1).ok_or("no layout")?;
+        assert_eq!(step.card, start.card);
+        assert_eq!(step.first, 1);
+        assert_eq!(
+            start.tiles[1].frame.left - step.tiles[1].frame.left,
+            start.tiles[1].frame.left - start.tiles[0].frame.left
+        );
+        assert!(!step.tiles[0].shown && step.tiles[visible].shown);
+
+        // Scrolled past the end: the last tiles fill the card.
+        let end = at(99).ok_or("no layout")?;
+        assert_eq!(end.first, 14 - visible);
+        assert!(end.tiles[13].shown && end.tiles[13].frame.right <= card_width);
+        Ok(())
+    }
+
     #[test]
     fn small_windows_are_not_enlarged_and_minimised_ones_get_the_box() -> Result<(), &'static str> {
         let preview = layout(
@@ -309,6 +401,7 @@ mod tests {
             MONITOR,
             Edge::Bottom,
             1.0,
+            0,
         )
         .ok_or("no layout")?;
         assert_eq!(
@@ -337,7 +430,8 @@ mod tests {
             bottom: 544,
         };
         let sources = [Some((1600, 900)), Some((1600, 900))];
-        let left = layout(&sources, anchor, dock, MONITOR, Edge::Left, 1.0).ok_or("no layout")?;
+        let left =
+            layout(&sources, anchor, dock, MONITOR, Edge::Left, 1.0, 0).ok_or("no layout")?;
         assert_eq!(left.card.left, 94);
         assert_eq!(left.tiles[1].frame.top, left.tiles[0].frame.bottom + 12);
         let right_dock = Rect {
@@ -345,8 +439,8 @@ mod tests {
             right: 1920,
             ..dock
         };
-        let right =
-            layout(&sources, anchor, right_dock, MONITOR, Edge::Right, 1.0).ok_or("no layout")?;
+        let right = layout(&sources, anchor, right_dock, MONITOR, Edge::Right, 1.0, 0)
+            .ok_or("no layout")?;
         assert_eq!(right.card.right, 1826);
         Ok(())
     }
@@ -359,6 +453,7 @@ mod tests {
             MONITOR,
             Edge::Bottom,
             1.5,
+            0,
         )
         .ok_or("no layout")?;
         // The thumbnail, the tile's padding and the card's, all at 1.5.
@@ -367,6 +462,6 @@ mod tests {
     }
     #[test]
     fn nothing_to_preview_without_windows() {
-        assert!(layout(&[], slot(938), DOCK, MONITOR, Edge::Bottom, 1.0).is_none());
+        assert!(layout(&[], slot(938), DOCK, MONITOR, Edge::Bottom, 1.0, 0).is_none());
     }
 }

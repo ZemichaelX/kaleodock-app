@@ -46,13 +46,21 @@ export const commands = {
 	openAppMenu: (key: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_app_menu", { key }, options),
 	/**  Opens the dock's right-click menu (a native menu, no extra web view). */
 	openDockMenu: (options?: InvokeOptions) => __TAURI_INVOKE<void>("open_dock_menu", undefined, options),
-	/**  The Start button: opens the Start menu, as the Windows key does. */
+	/**
+	 *  The Start button: opens the Start menu, as the Windows key does, and
+	 *  closes it when it is open.
+	 */
 	openStart: (options?: InvokeOptions) => __TAURI_INVOKE<void>("open_start", undefined, options),
 	/**
 	 *  The previews' UI painted layout `seq`: time to show the window and
 	 *  its thumbnails.
 	 */
 	previewDrawn: (seq: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("preview_drawn", { seq }, options),
+	/**
+	 *  Scrolls the previews so tile `first` is the first in view (kept in
+	 *  range).
+	 */
+	scrollPreview: (first: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("scroll_preview", { first }, options),
 	/**
 	 *  The pointer arrived and the dock drew its first frame `latency_us`
 	 *  microseconds after the input event. Logged locally (never sent
@@ -182,6 +190,11 @@ export type PreviewTile = {
 	minimized: boolean,
 	frame: PxRect,
 	thumb: PxRect,
+	/**
+	 *  Wholly in view: its thumbnail is drawn. A tile scrolled off (or
+	 *  peeking in at a side) shows the app's icon in its place.
+	 */
+	shown: boolean,
 };
 
 /**
@@ -204,6 +217,12 @@ export type WindowPreview = {
 	key: string,
 	name: string,
 	tiles: PreviewTile[],
+	/**
+	 *  With more windows than fit: the first tile in view, and how many
+	 *  are. The card scrolls by whole tiles.
+	 */
+	first: number,
+	visible: number,
 };
 
 /* Tauri Specta runtime */

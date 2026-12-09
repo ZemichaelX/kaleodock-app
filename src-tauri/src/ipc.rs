@@ -234,6 +234,9 @@ pub struct PreviewTile {
     pub minimized: bool,
     pub frame: PxRect,
     pub thumb: PxRect,
+    /// Wholly in view: its thumbnail is drawn. A tile scrolled off (or
+    /// peeking in at a side) shows the app's icon in its place.
+    pub shown: bool,
 }
 
 /// The previews of one app's windows. `seq` changes with every layout; the
@@ -245,6 +248,10 @@ pub struct WindowPreview {
     pub key: String,
     pub name: String,
     pub tiles: Vec<PreviewTile>,
+    /// With more windows than fit: the first tile in view, and how many
+    /// are. The card scrolls by whole tiles.
+    pub first: u32,
+    pub visible: u32,
 }
 
 /// The previews changed, or closed (`None`).
@@ -291,6 +298,17 @@ fn set_preview_hovered(on: bool) {
     crate::preview::set_hovered(on);
     #[cfg(not(windows))]
     let _ = on;
+}
+
+/// Scrolls the previews so tile `first` is the first in view (kept in
+/// range).
+#[tauri::command]
+#[specta::specta]
+fn scroll_preview(first: u32) {
+    #[cfg(windows)]
+    crate::preview::scroll(first);
+    #[cfg(not(windows))]
+    let _ = first;
 }
 
 /// The previews on screen now, for a previews UI that (re)loads.
@@ -438,6 +456,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             open_dock_menu::<tauri::Wry>,
             open_start,
             preview_drawn,
+            scroll_preview,
             report_hover_frame::<tauri::Wry>,
             set_dock_active::<tauri::Wry>,
             set_preview_hovered,

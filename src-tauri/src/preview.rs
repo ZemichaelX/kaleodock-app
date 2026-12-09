@@ -38,6 +38,8 @@ const CREATE_AFTER: Duration = Duration::from_secs(1);
 /// Leaving an app closes its previews this much later, so the pointer can
 /// travel from the app to them (or to the next app) without a flicker.
 const HIDE_AFTER: Duration = Duration::from_millis(250);
+/// The card's corner radius (`--kd-radius-dock-tile`), in DIPs.
+const CARD_RADIUS: f64 = 20.0;
 /// The longest the thumbnails wait for the UI to paint a layout.
 const DRAWN_WITHIN: Duration = Duration::from_millis(200);
 
@@ -51,6 +53,8 @@ struct Previews {
     /// The app shown and its slot in the dock window, to lay out
     /// again when its windows change.
     shown: Option<(String, PxRect)>,
+    /// The first tile in view, when there are more than fit.
+    first: usize,
     /// What is on screen, or about to be once the UI has painted it.
     preview: Option<WindowPreview>,
     /// Thumbnails by source window, and where each goes (client pixels).
@@ -143,12 +147,16 @@ fn create(app: &AppHandle) {
         }
     };
     popup::make_popup(hwnd);
+    if !popup::blur_behind(hwnd) {
+        warn!("no blur behind the window previews; the card's tint keeps titles legible");
+    }
     crate::memory::match_level(app, &window);
     PREVIEWS.with(|cell| {
         if let Ok(mut previews) = cell.try_borrow_mut() {
             *previews = Some(Previews {
                 hwnd,
                 shown: None,
+                first: 0,
                 preview: None,
                 thumbs: Vec::new(),
                 visible: false,
@@ -166,7 +174,22 @@ fn create(app: &AppHandle) {
 pub fn show(key: String, anchor: PxRect) {
     on_main(move |previews| {
         previews.token += 1;
+        if previews
+            .shown
+            .as_ref()
+            .is_none_or(|(shown, _)| *shown != key)
+        {
+            previews.first = 0;
+        }
         previews.shown = Some((key, anchor));
+        previews.lay_out();
+    });
+}
+
+/// Scrolls the previews so tile `first` is the first in view.
+pub fn scroll(first: u32) {
+    on_main(move |previews| {
+        previews.first = usize::try_from(first).unwrap_or(0);
         previews.lay_out();
     });
 }
@@ -319,14 +342,16 @@ impl Previews {
             right: dock.window.left + anchor.x + anchor.width,
             bottom: dock.window.top + anchor.y + anchor.height,
         };
-        let Some(PreviewLayout { card, tiles }) = layout(
-            &sources,
-            slot,
-            dock.roomy,
-            dock.monitor,
-            dock.edge,
-            dock.scale,
-        ) else {
+        let area = kaleo_core::win::monitor::work_area(dock.monitor).unwrap_or(dock.monitor);
+        let Some(PreviewLayout {
+            card,
+            tiles,
+            first,
+            visible,
+        }) = layout(
+            &sources, slot, dock.roomy, area, dock.edge, dock.scale, self.first,
+        )
+        else {
             self.hide();
             return;
         };
@@ -334,6 +359,12 @@ impl Previews {
             warn!(%err, "could not place the previews");
             return;
         }
+        popup::round(
+            self.hwnd,
+            card.width(),
+            card.height(),
+            kaleo_core::appbar::to_px(CARD_RADIUS, dock.scale),
+        );
         if !self.visible {
             popup::show(self.hwnd);
             self.visible = true;
@@ -349,8 +380,9 @@ impl Previews {
             self.thumbs.iter_mut().zip(tiles.iter().zip(&sources))
         {
             *at = tile.thumb;
-            *live = source.is_some();
+            *live = source.is_some() && tile.shown;
         }
+        self.first = first;
         self.seq = self.seq.wrapping_add(1);
         let preview = WindowPreview {
             seq: self.seq,
@@ -366,8 +398,11 @@ impl Previews {
                     minimized: source.is_none(),
                     frame: px(tile.frame),
                     thumb: px(tile.thumb),
+                    shown: tile.shown,
                 })
                 .collect(),
+            first: u32::try_from(first).unwrap_or(0),
+            visible: u32::try_from(visible).unwrap_or(0),
         };
         set_shown(Some(&preview));
         self.preview = Some(preview.clone());
@@ -401,6 +436,7 @@ impl Previews {
     fn hide(&mut self) {
         self.token += 1;
         self.shown = None;
+        self.first = 0;
         self.hovered = false;
         self.thumbs.clear();
         self.revealed = None;

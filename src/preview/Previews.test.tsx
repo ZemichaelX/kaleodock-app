@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppIcon, PreviewCore, WindowPreview } from "../ipc/core";
 import { Previews } from "./Previews";
+import { readFileSync } from "node:fs";
 
 const preview: WindowPreview = {
   seq: 3,
@@ -14,6 +15,7 @@ const preview: WindowPreview = {
       minimized: false,
       frame: { x: 8, y: 8, width: 200, height: 148 },
       thumb: { x: 8, y: 39, width: 200, height: 113 },
+      shown: true,
     },
     {
       id: "102",
@@ -21,14 +23,41 @@ const preview: WindowPreview = {
       minimized: true,
       frame: { x: 216, y: 8, width: 200, height: 148 },
       thumb: { x: 216, y: 36, width: 200, height: 120 },
+      shown: true,
     },
   ],
+  first: 0,
+  visible: 2,
+};
+
+/** Nine windows, three in view from the second: a sliver of the first and fifth. */
+const many: WindowPreview = {
+  seq: 4,
+  key: preview.key,
+  name: "Notepad",
+  tiles: Array.from({ length: 9 }, (_, at) => {
+    const x = 40 + (at - 1) * 152;
+    return {
+      id: String(200 + at),
+      title: `window ${String(at)}`,
+      minimized: false,
+      frame: { x, y: 16, width: 140, height: 110 },
+      thumb: { x: x + 8, y: 52, width: 124, height: 66 },
+      shown: at >= 1 && at <= 3,
+    };
+  }),
+  first: 1,
+  visible: 3,
 };
 
 function fakeCore() {
   let listener: ((next: WindowPreview | null) => void) | undefined;
   const core = {
-    getAppIcons: vi.fn(() => Promise.resolve<AppIcon[]>([{ key: preview.key, url: "data:image/png;base64,AA==" }])),
+    getAppIcons: vi.fn(() =>
+      Promise.resolve<AppIcon[]>([
+        { key: preview.key, url: "data:image/png;base64,AA==" },
+      ]),
+    ),
     onAppIcons: vi.fn(() => Promise.resolve(() => undefined)),
     getPreview: vi.fn(() => Promise.resolve<WindowPreview | null>(null)),
     onPreview: vi.fn((next: (value: WindowPreview | null) => void) => {
@@ -37,8 +66,15 @@ function fakeCore() {
         listener = undefined;
       });
     }),
-    previewDrawn: vi.fn<(seq: number) => Promise<void>>(() => Promise.resolve()),
-    setPreviewHovered: vi.fn<(on: boolean) => Promise<void>>(() => Promise.resolve()),
+    previewDrawn: vi.fn<(seq: number) => Promise<void>>(() =>
+      Promise.resolve(),
+    ),
+    scrollPreview: vi.fn<(first: number) => Promise<void>>(() =>
+      Promise.resolve(),
+    ),
+    setPreviewHovered: vi.fn<(on: boolean) => Promise<void>>(() =>
+      Promise.resolve(),
+    ),
     focusWindow: vi.fn<(id: string) => Promise<void>>(() => Promise.resolve()),
     closeWindow: vi.fn<(id: string) => Promise<void>>(() => Promise.resolve()),
     hidePreview: vi.fn(() => Promise.resolve()),
@@ -46,21 +82,66 @@ function fakeCore() {
   return { core, emit: (next: WindowPreview | null) => listener?.(next) };
 }
 
-async function mounted() {
+async function mounted(shown: WindowPreview = preview) {
   const fake = fakeCore();
   const view = render(<Previews core={fake.core} />);
   await act(async () => {
     await Promise.resolve();
   });
   act(() => {
-    fake.emit(preview);
+    fake.emit(shown);
   });
   return { ...fake, ...view };
 }
 
+/** sRGB channel to linear light. */
+function linear(channel: number): number {
+  const c = channel / 255;
+  return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+}
+
+function luminance([r, g, b]: number[]): number {
+  return (
+    0.2126 * linear(r ?? 0) + 0.7152 * linear(g ?? 0) + 0.0722 * linear(b ?? 0)
+  );
+}
+
+function contrast(a: number[], b: number[]): number {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return ((hi ?? 0) + 0.05) / ((lo ?? 0) + 0.05);
+}
+
+/** #RRGGBB or #RRGGBBAA as [r, g, b, alpha 0..1]. */
+function hex(value: string): number[] {
+  const parts = value.replace("#", "").match(/../g) ?? [];
+  const [r, g, b, a] = parts.map((part) => parseInt(part, 16));
+  return [r ?? 0, g ?? 0, b ?? 0, (a ?? 255) / 255];
+}
+
+/** A colour with alpha laid over an opaque one, as the browser blends. */
+function over([r, g, b, a]: number[], under: number[]): number[] {
+  const alpha = a ?? 1;
+  return [r, g, b].map(
+    (channel, at) => (channel ?? 0) * alpha + (under[at] ?? 0) * (1 - alpha),
+  );
+}
+
+/** A stylesheet's text (Vitest hands CSS imports over empty). */
+function stylesheet(path: string): string {
+  return readFileSync(new URL(path, import.meta.url), "utf8");
+}
+
+function values(css: string, name: string): string[] {
+  return [
+    ...css.matchAll(new RegExp(`${name}:\\s*(#[0-9a-fA-F]{6,8})`, "g")),
+  ].map((match) => match[1] ?? "");
+}
+
 describe("Previews", () => {
   beforeEach(() => {
-    vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
+    vi.useFakeTimers({
+      toFake: ["requestAnimationFrame", "cancelAnimationFrame"],
+    });
   });
   afterEach(() => {
     vi.useRealTimers();
@@ -77,14 +158,20 @@ describe("Previews", () => {
   });
 
   it("places tiles where the core laid them out, in CSS pixels", async () => {
-    Object.defineProperty(window, "devicePixelRatio", { configurable: true, value: 2 });
+    Object.defineProperty(window, "devicePixelRatio", {
+      configurable: true,
+      value: 2,
+    });
     try {
       const { container } = await mounted();
       const tile = container.querySelector<HTMLElement>(".preview");
       expect(tile?.style.left).toBe("4px");
       expect(tile?.style.width).toBe("100px");
     } finally {
-      Object.defineProperty(window, "devicePixelRatio", { configurable: true, value: 1 });
+      Object.defineProperty(window, "devicePixelRatio", {
+        configurable: true,
+        value: 1,
+      });
     }
   });
 
@@ -100,7 +187,9 @@ describe("Previews", () => {
   it("names an untitled window after its app and shows a minimised one's icon", async () => {
     const { container } = await mounted();
     expect(screen.getByRole("button", { name: "Show Notepad" })).toBeTruthy();
-    expect(container.querySelector(".preview-minimized img")?.getAttribute("src")).toBe("data:image/png;base64,AA==");
+    expect(
+      container.querySelector(".preview-minimized img")?.getAttribute("src"),
+    ).toBe("data:image/png;base64,AA==");
     // Each title row starts with the app's icon.
     const heads = container.querySelectorAll(".preview-head img");
     expect(heads).toHaveLength(2);
@@ -113,6 +202,55 @@ describe("Previews", () => {
     fireEvent.pointerEnter(card);
     fireEvent.pointerLeave(card);
     expect(core.setPreviewHovered.mock.calls).toEqual([[true], [false]]);
+  });
+
+  it("keeps titles at 4.5:1 or better over the brightest and the darkest window, light and dark", () => {
+    const fills = values(stylesheet("./Previews.css"), "--preview-fill");
+    const inks = values(stylesheet("../styles/tokens.css"), "--kd-ink-primary");
+    expect(fills).toHaveLength(2);
+    expect(inks).toHaveLength(2);
+    // Light, then dark: the worst case is the window behind at either extreme.
+    fills.forEach((fill, at) => {
+      const ink = hex(inks[at] ?? "");
+      for (const behind of [
+        [251, 250, 247],
+        [255, 255, 255],
+        [0, 0, 0],
+      ]) {
+        const card = over(hex(fill), behind);
+        expect(contrast(ink, card)).toBeGreaterThanOrEqual(4.5);
+      }
+    });
+  });
+
+  it("scrolls by whole tiles: wheel, arrow keys, and a click on a sliver", async () => {
+    const { core, container } = await mounted(many);
+    const card = screen.getByRole("region", { name: "Notepad windows" });
+    expect(card.dataset.moreBefore).toBe("true");
+    expect(card.dataset.moreAfter).toBe("true");
+    // Only the tiles in view are buttons for the window.
+    expect(screen.getAllByRole("button", { name: /^Show / })).toHaveLength(3);
+    expect(container.querySelectorAll(".preview[data-off]")).toHaveLength(6);
+    fireEvent.wheel(card, { deltaY: 100, timeStamp: 1000 });
+    // A second notch at once is the same step.
+    fireEvent.wheel(card, { deltaY: 100, timeStamp: 1010 });
+    fireEvent.keyDown(card, { key: "ArrowLeft" });
+    expect(core.scrollPreview.mock.calls).toEqual([[2], [0]]);
+    // The sliver after the last tile in view brings that tile in.
+    const sliver = container.querySelectorAll<HTMLElement>(
+      ".preview[data-off] .preview-pick",
+    )[1];
+    if (sliver) fireEvent.click(sliver);
+    expect(core.scrollPreview).toHaveBeenLastCalledWith(2);
+    expect(core.focusWindow).not.toHaveBeenCalled();
+  });
+
+  it("doesn't scroll when every tile is in view", async () => {
+    const { core } = await mounted();
+    const card = screen.getByRole("region", { name: "Notepad windows" });
+    expect(card.dataset.moreBefore).toBeUndefined();
+    fireEvent.wheel(card, { deltaY: 100 });
+    expect(core.scrollPreview).not.toHaveBeenCalled();
   });
 
   it("empties when the core closes it", async () => {
