@@ -17,7 +17,7 @@
 //! Everything here runs on the main thread, where the window lives.
 
 use std::cell::RefCell;
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 use kaleo_core::appbar::Rect;
@@ -42,6 +42,9 @@ const HIDE_AFTER: Duration = Duration::from_millis(250);
 const DRAWN_WITHIN: Duration = Duration::from_millis(200);
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
+/// A copy of the layout on screen, for `current` to read from any thread:
+/// commands run on the main thread, which must not wait on itself.
+static SHOWN: Mutex<Option<WindowPreview>> = Mutex::new(None);
 
 struct Previews {
     hwnd: HWND,
@@ -238,14 +241,13 @@ pub fn apps_changed() {
 
 /// What the previews show now (for a UI that reloads).
 pub fn current() -> Option<WindowPreview> {
-    let (sender, receiver) = std::sync::mpsc::channel();
-    on_main(move |previews| {
-        let _ = sender.send(previews.preview.clone());
-    });
-    receiver
-        .recv_timeout(Duration::from_millis(200))
-        .ok()
-        .flatten()
+    SHOWN.lock().ok().and_then(|shown| shown.clone())
+}
+
+fn set_shown(preview: Option<&WindowPreview>) {
+    if let Ok(mut shown) = SHOWN.lock() {
+        *shown = preview.cloned();
+    }
 }
 
 impl Previews {
@@ -361,6 +363,7 @@ impl Previews {
                 })
                 .collect(),
         };
+        set_shown(Some(&preview));
         self.preview = Some(preview.clone());
         self.revealed = None;
         if let Some(app) = APP.get() {
@@ -395,6 +398,7 @@ impl Previews {
         self.hovered = false;
         self.thumbs.clear();
         self.revealed = None;
+        set_shown(None);
         if self.preview.take().is_some()
             && let Some(app) = APP.get()
         {

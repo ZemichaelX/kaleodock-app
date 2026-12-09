@@ -475,4 +475,31 @@ mod tests {
         );
         Ok(())
     }
+
+    /// Tauri grants only the capabilities `tauri.conf.json` lists, so a
+    /// file in `capabilities/` that is left out grants nothing: its window
+    /// can't even listen for events.
+    #[test]
+    fn every_capability_file_is_granted() -> Result<(), Box<dyn std::error::Error>> {
+        let config: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string("tauri.conf.json")?)?;
+        let listed: Vec<&str> = config["app"]["security"]["capabilities"]
+            .as_array()
+            .ok_or("tauri.conf.json lists no capabilities")?
+            .iter()
+            .filter_map(serde_json::Value::as_str)
+            .collect();
+        for entry in std::fs::read_dir("capabilities")? {
+            let file: serde_json::Value =
+                serde_json::from_str(&std::fs::read_to_string(entry?.path())?)?;
+            let identifier = file["identifier"]
+                .as_str()
+                .ok_or("a capability file has no identifier")?;
+            assert!(
+                listed.contains(&identifier),
+                "capability `{identifier}` is not listed in tauri.conf.json, so it grants nothing"
+            );
+        }
+        Ok(())
+    }
 }
