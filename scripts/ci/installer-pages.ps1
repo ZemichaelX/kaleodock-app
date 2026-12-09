@@ -276,28 +276,40 @@ function Test-UninstallerPages {
 
 # Every scale we make images for. The first walk is a fresh install, every
 # later one runs over the installed copy: still Welcome, Installing, Finish,
-# with no reinstall question. 250% and 300% need a 4K screen.
+# with no reinstall question. Windows offers a scale only when the screen
+# stays at least 800 x 600 at it, so each walk takes the smallest display
+# mode that allows it, and is skipped if the runner has none.
+function Get-DisplayModes {
+    $modes = @()
+    for ($i = 0; ; $i++) {
+        $dm = New-Object KaleoCi.Native+DEVMODE
+        $dm.dmSize = [System.Runtime.InteropServices.Marshal]::SizeOf($dm)
+        if (-not [KaleoCi.Native]::EnumDisplaySettingsW([NullString]::Value, $i, [ref]$dm)) { break }
+        $modes += [pscustomobject]@{ Width = $dm.dmPelsWidth; Height = $dm.dmPelsHeight }
+    }
+    return $modes | Sort-Object Width, Height -Unique
+}
+$modes = Get-DisplayModes
+Write-Host "Display modes: $(($modes | ForEach-Object { "$($_.Width)x$($_.Height)" }) -join ', ')"
+$scales = (Get-Content (Join-Path $images 'sizes.json') -Raw | ConvertFrom-Json).scales.PSObject.Properties.Name |
+    ForEach-Object { [int]$_ } | Sort-Object
 $original = Get-DisplayResolution
-$walks = @(
-    @{ Scale = 100; Width = 1920; Height = 1080 },
-    @{ Scale = 125; Width = 1920; Height = 1080 },
-    @{ Scale = 150; Width = 1920; Height = 1080 },
-    @{ Scale = 175; Width = 1920; Height = 1080 },
-    @{ Scale = 200; Width = 1920; Height = 1080 },
-    @{ Scale = 250; Width = 3840; Height = 2160 },
-    @{ Scale = 300; Width = 3840; Height = 2160 }
-)
 try {
-    foreach ($walk in $walks) {
-        $result = Set-DisplayResolution $walk.Width $walk.Height
-        if ($result -ne 0) {
-            Write-Host "== $($walk.Scale)%: skipped, this runner can't show $($walk.Width)x$($walk.Height) (result $result)"
+    foreach ($scale in $scales) {
+        $mode = $modes | Where-Object { $_.Width -ge 1920 -and $_.Width * 100 / $scale -ge 800 -and $_.Height * 100 / $scale -ge 600 } |
+            Sort-Object { $_.Width * $_.Height } | Select-Object -First 1
+        if (-not $mode) { Write-Host "== $scale%: skipped, this runner has no display mode big enough"; continue }
+        $result = Set-DisplayResolution $mode.Width $mode.Height
+        if ($result -ne 0) { Write-Host "== $scale%: skipped, $($mode.Width)x$($mode.Height) refused (result $result)"; continue }
+        Set-DisplayScale $scale
+        Start-Sleep -Seconds 2
+        $dpi = [KaleoCi.Native]::GetDpiForWindow([KaleoCi.Native]::FindWindowW('Shell_TrayWnd', [NullString]::Value))
+        if ([Math]::Round($dpi * 100 / 96) -ne $scale) {
+            Write-Host "== $scale%: skipped, Windows kept $([Math]::Round($dpi * 100 / 96))% at $($mode.Width)x$($mode.Height)"
             continue
         }
-        Set-DisplayScale $walk.Scale
-        Start-Sleep -Seconds 2
-        Write-Host "== $($walk.Scale)% on $($walk.Width)x$($walk.Height)"
-        Test-InstallerPages "$($walk.Scale)"
+        Write-Host "== $scale% on $($mode.Width)x$($mode.Height)"
+        Test-InstallerPages "$scale"
     }
 } finally {
     Set-DisplayScale 100

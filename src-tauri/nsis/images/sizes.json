@@ -1,75 +1,33 @@
 {
-  "_comment": "Pixel size of the installer's side image control (109 x 193 dialog units) and header image control (id 1046) at each display scale. Measured on Windows by scripts/ci/installer-pages.ps1 (KALEO_IMAGE_SIZE lines); scripts/gen-installer-images.mjs renders each image at exactly this size.",
+  "_comment": "Pixel size of the installer's side image control (109 x 193 dialog units) and header image control (id 1046) at each display scale. 100 to 175% are measured on Windows by scripts/ci/installer-pages.ps1 (KALEO_IMAGE_SIZE lines). Larger scales are upper bounds until measured, so their images are only ever shrunk to fit. scripts/gen-installer-images.mjs renders each image at exactly this size.",
   "scales": {
     "100": {
-      "side": [
-        164,
-        314
-      ],
-      "header": [
-        150,
-        57
-      ]
+      "side": [164, 314],
+      "header": [150, 57]
     },
     "125": {
-      "side": [
-        205,
-        392
-      ],
-      "header": [
-        188,
-        71
-      ]
+      "side": [191, 386],
+      "header": [175, 70]
     },
     "150": {
-      "side": [
-        246,
-        471
-      ],
-      "header": [
-        225,
-        86
-      ]
+      "side": [245, 458],
+      "header": [225, 83]
     },
     "175": {
-      "side": [
-        287,
-        550
-      ],
-      "header": [
-        262,
-        100
-      ]
+      "side": [273, 555],
+      "header": [250, 101]
     },
     "200": {
-      "side": [
-        328,
-        628
-      ],
-      "header": [
-        300,
-        114
-      ]
+      "side": [330, 640],
+      "header": [300, 116]
     },
     "250": {
-      "side": [
-        410,
-        785
-      ],
-      "header": [
-        375,
-        142
-      ]
+      "side": [410, 792],
+      "header": [375, 145]
     },
     "300": {
-      "side": [
-        492,
-        942
-      ],
-      "header": [
-        450,
-        171
-      ]
+      "side": [492, 951],
+      "header": [450, 174]
     }
   }
 }
