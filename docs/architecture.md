@@ -54,8 +54,14 @@ WebView2 profile; heavy surfaces stay native.** See "Measurements" for why.
 - **Dock shadow**: a native layered window (`WS_EX_LAYERED |
   WS_EX_TRANSPARENT | WS_EX_NOACTIVATE`), no web view, directly below the
   dock in the z-order. See "Dock shadow".
-- **Menus** (right-click): native Win32 menus through Tauri's menu API. No web
-  view. The app menu (recent files, pin, close) is built per click.
+- **Menus** (right-click): plain Win32 popup menus (`kaleo_core::win::menu`),
+  no web view, built per click. They open beside the dock's glass, 8 DIP
+  away, with the glass excluded (`TrackPopupMenuEx` with `rcExclude`), so a
+  menu never covers the dock or opens under it, and the window previews
+  close first. The menu's loop runs on the main thread, posted to the event
+  loop, never inside a WebView2 callback (where it would hold the web views
+  up). While a menu is open, the dock grows and shrinks for hover without
+  changing its place in the z-order, so it can't rise above the menu.
 - **Window previews** (step 2): a second transparent WebView2 window, made a
   second after the dock is on screen and kept hidden until used, so start-up
   never waits for it. It draws the glass card, titles and close buttons; the
@@ -68,6 +74,14 @@ WebView2 profile; heavy surfaces stay native.** See "Measurements" for why.
   then do the thumbnails go on (or after 200 ms at most). The window has to
   show first because a hidden web view does not paint. Hiding clears the
   card before the window goes, so the next show starts from empty glass.
+  Windows blurs what is behind it (a per-window blur through
+  `SetWindowCompositionAttribute`, which stays on while the window is
+  inactive; Windows 11's system backdrops switch off then, and this window
+  is never active), and it is clipped to the card's rounded corners with a
+  window region. The card's tint alone keeps titles at 4.5:1 over any
+  window behind it. With more windows than fit in the work area, tiles
+  shrink to 120 DIP thumbnails and then the card scrolls by whole tiles;
+  only tiles wholly in view get a thumbnail.
 - **Island, toast** (steps 5): decided from the numbers below. Every web view
   in the same profile shares one browser and one GPU process; what each extra
   surface costs is a renderer process, unless renderers are shared.
@@ -152,6 +166,11 @@ when the glass size, the scale or light/dark changes (Scenes will add their
 tint to the same key), and only moved otherwise. Hidden behind full-screen
 apps, during the gap animation and in high contrast (where the web view drops
 its shadows too).
+
+It never takes a click: it is layered and `WS_EX_TRANSPARENT` (clicks go to
+the window under it), never activated, and answers every hit test with
+`HTTRANSPARENT`. The safety tests hit-test every 8 px of it with an app
+underneath and click through it just above the dock.
 
 Its cost is measured in CI with and without it; see "Measurements".
 
@@ -310,23 +329,37 @@ UI asks.
 - **Grouping**: like the taskbar, by AppUserModelID when the window or its
   process has one (Store apps, Chrome profiles, Office), else by program
   path. UWP frames (`ApplicationFrameWindow`) are attributed to the app
-  inside.
+  inside. File Explorer's windows carry no AppUserModelID; they get
+  Explorer's (`Microsoft.Windows.Explorer`), so they join its pin. A window
+  without an AppUserModelID joins a pin with the same program, or with the
+  same program file one folder down: apps that update themselves (Figma,
+  Discord, Slack) pin a launcher whose window runs from `app-<version>\`.
 - **Names and icons**: from `shell:AppsFolder`, the same list Start uses,
   matched by AppUserModelID or program path; icons from the shell at the
   size the dock draws them (`icon_px`: 28 DIP x magnification x scale), as
   PNGs, sent to the UI once each and again only when the size changes.
 - **Start button**: first in the dock. A click is one Windows-key press
-  through `SendInput` (`kaleo_core::win::start`), so Start opens and closes
-  exactly as with the key, wherever Windows puts it.
+  through `SendInput` (`kaleo_core::win::start`), so Start opens exactly as
+  with the key, wherever Windows puts it. Start closes when it loses the
+  foreground, which a click on the dock does as the button goes down, so by
+  the time the click arrives Start may already be closed. The apps service
+  watches Start's window (shown, hidden, cloaked) with its window events:
+  a click presses the key while Start is open (to close it) or when it has
+  been closed for 500 ms or more (to open it), and does nothing when the
+  click itself just closed it.
 - **Pins**: in `settings.json` (`apps.pinned`). The first start with this
   version copies the taskbar's pins in, in the taskbar's order, Store apps
   included. They come from Explorer's own list (the `Favorites` value under
   `HKCU\...\Explorer\Taskband`), read and never written. Its format is
   undocumented: `kaleo_core::taskband` takes it apart defensively (each
   entry is checked to be a well-formed ID list, anything else is skipped)
-  and the shell turns each ID list into an item. Store apps start by
-  AppUserModelID through `shell:AppsFolder`. If the list can't be read, the
-  pinned shortcuts folder is used instead (desktop apps only).
+  and the shell turns each ID list into an item. A packaged app's entry
+  also carries its AppUserModelID as text, so one that doesn't open as an
+  item is still found by that ID, in its place. Packaged apps (Store and
+  MSIX) start by AppUserModelID through `shell:AppsFolder`. If the list
+  can't be read, the pinned shortcuts folder is used instead (desktop apps
+  only). Settings version 4 copies the pins in once more, adding only the
+  ones missing, because earlier test builds missed packaged apps.
 - **Click**: start the app if it has no windows; else bring forward its
   most recent window; if one of its windows is already in front, step to
   the next; if its only window is in front, minimise it. Shift or middle
