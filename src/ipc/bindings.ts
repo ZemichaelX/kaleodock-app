@@ -46,6 +46,8 @@ export const commands = {
 	openAppMenu: (key: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_app_menu", { key }, options),
 	/**  Opens the dock's right-click menu (a native menu, no extra web view). */
 	openDockMenu: (options?: InvokeOptions) => __TAURI_INVOKE<void>("open_dock_menu", undefined, options),
+	/**  The Start button: opens the Start menu, as the Windows key does. */
+	openStart: (options?: InvokeOptions) => __TAURI_INVOKE<void>("open_start", undefined, options),
 	/**
 	 *  The previews' UI painted layout `seq`: time to show the window and
 	 *  its thumbnails.

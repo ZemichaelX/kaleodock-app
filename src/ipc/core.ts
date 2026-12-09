@@ -28,6 +28,8 @@ export interface DockCore extends IconSource {
   /** Start another copy. */
   launchApp: (key: string) => Promise<void>;
   openAppMenu: (key: string) => Promise<void>;
+  /** The Start button: opens the Start menu, as the Windows key does. */
+  openStart: () => Promise<void>;
   /** Show the previews of an app's windows next to its slot (physical px). */
   showPreview: (key: string, anchor: PxRect) => Promise<void>;
   /** Close the previews soon, unless the pointer arrives on them. */
@@ -74,6 +76,7 @@ export const tauriCore: DockCore = {
   clickApp: (key) => commands.clickApp(key),
   launchApp: (key) => commands.launchApp(key),
   openAppMenu: (key) => commands.openAppMenu(key),
+  openStart: () => commands.openStart(),
   showPreview: (key, anchor) => commands.showPreview(key, anchor),
   hidePreview: () => commands.hidePreview(),
 };

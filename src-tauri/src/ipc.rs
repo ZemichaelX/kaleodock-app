@@ -204,6 +204,16 @@ fn open_app_menu(window: WebviewWindow, key: String) {
     let _ = (window, key);
 }
 
+/// The Start button: opens the Start menu, as the Windows key does.
+#[tauri::command]
+#[specta::specta]
+fn open_start() {
+    #[cfg(windows)]
+    if !kaleo_core::win::start::toggle_start_menu() {
+        tracing::warn!("Windows did not take the Start key press");
+    }
+}
+
 /// A rectangle in physical pixels from the top left of the window it
 /// belongs to (the UI divides by `devicePixelRatio`, as for the placement).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -416,6 +426,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             launch_app,
             open_app_menu,
             open_dock_menu::<tauri::Wry>,
+            open_start,
             preview_drawn,
             report_hover_frame::<tauri::Wry>,
             set_dock_active::<tauri::Wry>,

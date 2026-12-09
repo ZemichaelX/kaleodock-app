@@ -10,6 +10,7 @@ pub mod popup;
 pub mod rehide;
 pub mod shadow;
 pub mod shell_window;
+pub mod start;
 pub mod startup;
 pub mod theme;
 pub mod thumbnail;

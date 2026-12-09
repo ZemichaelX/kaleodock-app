@@ -16,6 +16,7 @@
     "allow-launch-app",
     "allow-open-app-menu",
     "allow-open-dock-menu",
+    "allow-open-start",
     "allow-report-hover-frame",
     "allow-set-dock-active",
     "allow-show-preview"

@@ -15,6 +15,7 @@ fn main() {
         "launch_app",
         "open_app_menu",
         "open_dock_menu",
+        "open_start",
         "preview_drawn",
         "report_hover_frame",
         "set_dock_active",

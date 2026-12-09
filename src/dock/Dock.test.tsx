@@ -35,6 +35,7 @@ function fakeCore() {
     clickApp: vi.fn(() => Promise.resolve()),
     launchApp: vi.fn(() => Promise.resolve()),
     openAppMenu: vi.fn(() => Promise.resolve()),
+    openStart: vi.fn(() => Promise.resolve()),
     showPreview: vi.fn<(key: string, anchor: PxRect) => Promise<void>>(() => Promise.resolve()),
     hidePreview: vi.fn(() => Promise.resolve()),
   } satisfies DockCore;

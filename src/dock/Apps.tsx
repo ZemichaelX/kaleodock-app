@@ -80,6 +80,49 @@ function AppSlot({ app, icon, core, preview }: SlotProps) {
   );
 }
 
+/** The four squares of the Windows Start mark (Figma "System icon/Start"). */
+const START_SQUARES = [
+  [2, 2],
+  [12.5, 2],
+  [2, 12.5],
+  [12.5, 12.5],
+] as const;
+
+/** The Start button, first in the dock: opens the Start menu. */
+function StartSlot({ core, preview }: { core: DockCore; preview: PreviewTrigger }) {
+  return (
+    <li data-slot>
+      <button
+        type="button"
+        className="app app-start"
+        aria-label="Start"
+        onPointerEnter={() => {
+          preview.leave();
+        }}
+        onClick={() => {
+          preview.dismiss();
+          void core.openStart();
+        }}
+      >
+        <span className="app-art" data-art>
+          <span className="app-well" />
+          <svg className="app-icon start-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <defs>
+              <linearGradient id="start-mark" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stopColor="#4DC2FF" />
+                <stop offset="0.71429" stopColor="#0066BF" />
+              </linearGradient>
+            </defs>
+            {START_SQUARES.map(([x, y]) => (
+              <rect key={`${String(x)}-${String(y)}`} x={x} y={y} width="9.5" height="9.5" rx="1.5" />
+            ))}
+          </svg>
+        </span>
+      </button>
+    </li>
+  );
+}
+
 /** Steps focus between apps with the arrow keys along the dock. */
 function moveFocus(event: KeyboardEvent<HTMLUListElement>, vertical: boolean) {
   const back = vertical ? "ArrowUp" : "ArrowLeft";
@@ -103,7 +146,10 @@ interface AppsProps {
   edge: DockPlacement["edge"];
 }
 
-/** Pinned apps, then running ones: icons, open-app dots, the app in front. */
+/**
+ * The Start button, then pinned apps, then running ones: icons, open-app
+ * dots, the app in front.
+ */
 export function Apps({ core, edge }: AppsProps) {
   const { apps, icons } = useApps(core);
   const list = useRef<HTMLUListElement>(null);
@@ -150,6 +196,7 @@ export function Apps({ core, edge }: AppsProps) {
         moveFocus(event, vertical);
       }}
     >
+      <StartSlot core={core} preview={preview} />
       {apps.map((app) => (
         <AppSlot key={app.key} app={app} icon={icons.get(app.key)} core={core} preview={preview} />
       ))}

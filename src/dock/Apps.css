@@ -109,6 +109,15 @@
   transform: scale(0.92);
 }
 
+/* The Start mark: 26 px at 9 px in the 44 px slot, as in Figma. */
+.start-icon {
+  top: calc(9px * var(--app-unit));
+  left: calc(9px * var(--app-unit));
+  width: calc(26px * var(--app-unit));
+  height: calc(26px * var(--app-unit));
+  fill: url("#start-mark");
+}
+
 /* No icon from Windows (yet): the app's first letter on a well. */
 .app-icon-blank {
   display: grid;
@@ -198,5 +207,9 @@
   .app[data-active] .app-well,
   .app[data-attention] .app-well {
     background: Highlight;
+  }
+
+  .start-icon {
+    fill: ButtonText;
   }
 }

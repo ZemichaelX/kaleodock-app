@@ -51,6 +51,7 @@ function fakeCore(initial: DockAppInfo[], icons: AppIcon[] = []) {
     clickApp: vi.fn<(key: string) => Promise<void>>(() => Promise.resolve()),
     launchApp: vi.fn<(key: string) => Promise<void>>(() => Promise.resolve()),
     openAppMenu: vi.fn<(key: string) => Promise<void>>(() => Promise.resolve()),
+    openStart: vi.fn(() => Promise.resolve()),
     showPreview: vi.fn<(key: string, anchor: PxRect) => Promise<void>>(() => Promise.resolve()),
     hidePreview: vi.fn(() => Promise.resolve()),
   } satisfies DockCore;
@@ -164,19 +165,33 @@ describe("Apps", () => {
     expect(dockMenu).not.toHaveBeenCalled();
   });
 
+  it("starts with a Start button that opens the Start menu", async () => {
+    const { core } = fakeCore([notepad]);
+    render(<Apps core={core} edge="bottom" />);
+    await settle();
+    const buttons = screen.getAllByRole("button");
+    expect(buttons.map((button) => button.getAttribute("aria-label"))).toEqual(["Start", "Notepad"]);
+    fireEvent.click(screen.getByRole("button", { name: "Start" }));
+    expect(core.openStart).toHaveBeenCalledTimes(1);
+    expect(core.clickApp).not.toHaveBeenCalled();
+  });
+
   it("moves focus along the dock with the arrow keys", async () => {
     const paint = { ...notepad, key: "aumid:paint", name: "Paint" };
     const { core } = fakeCore([notepad, paint]);
     render(<Apps core={core} edge="left" />);
     await settle();
+    const start = screen.getByRole("button", { name: "Start" });
+    start.focus();
+    fireEvent.keyDown(start, { key: "ArrowDown" });
     const first = screen.getByRole("button", { name: "Notepad" });
-    first.focus();
+    expect(document.activeElement).toBe(first);
     fireEvent.keyDown(first, { key: "ArrowDown" });
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Paint" }));
     fireEvent.keyDown(screen.getByRole("button", { name: "Paint" }), {
       key: "Home",
     });
-    expect(document.activeElement).toBe(first);
+    expect(document.activeElement).toBe(start);
   });
 
   it("opens previews after the pointer rests on a running app, then switches at once", async () => {
