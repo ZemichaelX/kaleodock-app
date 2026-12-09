@@ -3,7 +3,7 @@
 Updated 2026-12-08. If this brief and docs/decisions.md disagree, decisions.md wins.
 
 ## Goal
-Ship v1 of the Kaleo Dock Windows app, stable before feature-rich. People pay $6.99 (launch, then $9.99) and judge it in the first minute. Launch is roughly 2 to 3 weeks out, so v1 scope below is cut hard; everything else ships as free updates.
+Ship v1 of the Kaleo Dock Windows app, stable before feature-rich. People pay $6.99 at launch ($9.99 later) and judge it in the first minute. Launch is roughly 2 to 3 weeks out, so v1 scope below is cut hard; everything else ships as free updates.
 
 ## Stack
 - Tauri 2 (Rust core) + React + TypeScript + Vite for the UI. Small installer, built-in signed updater.
@@ -31,16 +31,16 @@ Ship v1 of the Kaleo Dock Windows app, stable before feature-rich. People pay $6
 11. Fullscreen: dock and Island step aside on fullscreen apps and games.
 12. Wallpapers: the launch library plus "use my own" (folder, rotation). Live wallpapers later.
 13. Settings window: general (start with Windows, edge, size, pill), apps, widgets, scenes, styles, hotkeys, notifications, smart moments, license, about.
-14. License and trial: 7-day free trial in the app, then Activate. Activation calls the site API (POST https://kaleodock.com/api/license/activate, /deactivate, /validate with JSON {"key","deviceId"}, nothing else). Max 3 devices per key. The app stores the Ed25519-signed activation token (base64url(payload).base64url(signature), payload {v, lic, dev, env, max, iat, exp}), checks it offline with the public key (the owner supplies it), requires env "live", and re-validates online at least daily when connected. A "revoked" or "invalid_key" answer turns the license off; network errors don't. Errors: 400 invalid_request, 404 invalid_key / not_activated, 403 revoked, 409 device_limit, 429 rate_limited, 503 unavailable.
+14. License: no free trial. With no valid key, the app's first start shows only an "Enter your license key" window: the taskbar stays, and the app hides nothing and takes over nothing until the key is activated. Activation calls the site API (POST https://kaleodock.com/api/license/activate, /deactivate, /validate with JSON {"key","deviceId"}, nothing else). Max 3 devices per key. The app stores the Ed25519-signed activation token (base64url(payload).base64url(signature), payload {v, lic, dev, env, max, iat, exp}), checks it offline with the public key (the owner supplies it), requires env "live", and re-validates online at least daily when connected. A "revoked" or "invalid_key" answer turns the license off; network errors don't. Errors: 400 invalid_request, 404 invalid_key / not_activated, 403 revoked, 409 device_limit, 429 rate_limited, 503 unavailable.
 15. Updates: Tauri updater with signed artifacts on GitHub Releases.
-16. Installer: NSIS via the Tauri bundler, built by GitHub Actions on every PR so the owner can test without a dev setup.
+16. Installer: NSIS via the Tauri bundler, built by GitHub Actions on every PR so the owner can test without a dev setup. At launch this is how the app ships: our own NSIS installer, unsigned for now.
 
 ## Later (free updates)
 Multi-monitor per-screen docks, Theme Studio, setup codes, widget SDK, more widget packs, live wallpapers, the remaining coming-soon widgets, AI limit and renewal smart moments.
 
-## Code signing and distribution (decide in week 1)
-Unsigned installers trigger "Windows protected your PC", which kills sales. Options:
-- Microsoft Store (MSIX): Microsoft signs Store apps, individual registration is free. Strongest option for a seller in Ethiopia.
+## Code signing and distribution
+Decided for launch: our own NSIS installer, unsigned for now. Unsigned installers show "Windows protected your PC" (SmartScreen) until they build a reputation. Options for later:
+- Microsoft Store (MSIX): Microsoft signs Store apps, individual registration is free. Being researched in docs/msix-research.md.
 - Azure Artifact Signing (formerly Trusted Signing): check whether individual identity validation is available outside the US/Canada.
 - A traditional OV code-signing certificate as a fallback.
 Research and recommend; the owner decides.
@@ -58,4 +58,4 @@ Research and recommend; the owner decides.
 5. Island + notifications.
 6. Scenes, hotkeys, fullscreen detection, smart moments.
 7. Search, settings, styles, wallpapers.
-8. License and trial, updater, signed installer.
+8. License (the "Enter your license key" window first, no trial), updater, launch installer (NSIS, unsigned for now).
