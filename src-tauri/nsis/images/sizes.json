@@ -1,0 +1,75 @@
+{
+  "_comment": "Pixel size of the installer's side image control (109 x 193 dialog units) and header image control (id 1046) at each display scale. Measured on Windows by scripts/ci/installer-pages.ps1 (KALEO_IMAGE_SIZE lines); scripts/gen-installer-images.mjs renders each image at exactly this size.",
+  "scales": {
+    "100": {
+      "side": [
+        164,
+        314
+      ],
+      "header": [
+        150,
+        57
+      ]
+    },
+    "125": {
+      "side": [
+        205,
+        392
+      ],
+      "header": [
+        188,
+        71
+      ]
+    },
+    "150": {
+      "side": [
+        246,
+        471
+      ],
+      "header": [
+        225,
+        86
+      ]
+    },
+    "175": {
+      "side": [
+        287,
+        550
+      ],
+      "header": [
+        262,
+        100
+      ]
+    },
+    "200": {
+      "side": [
+        328,
+        628
+      ],
+      "header": [
+        300,
+        114
+      ]
+    },
+    "250": {
+      "side": [
+        410,
+        785
+      ],
+      "header": [
+        375,
+        142
+      ]
+    },
+    "300": {
+      "side": [
+        492,
+        942
+      ],
+      "header": [
+        450,
+        171
+      ]
+    }
+  }
+}

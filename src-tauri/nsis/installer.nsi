@@ -9,6 +9,8 @@
 ;      update installs over the previous copy. Downgrades stay allowed.
 ;   4. The Installing page moves on to Finish by itself.
 ;   5. Finish page: our own text, Run ticked, desktop shortcut unticked.
+;   6. Side and header images at the exact pixel size of each display scale,
+;      picked when the installer starts, so Windows never stretches them up.
 ; Built and checked by CI, see .github/workflows/ci.yml.
 
 Target {{installer_target}}
@@ -226,6 +228,54 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 ; Kaleo Dock: page and header colours (MUI's default background is pure white)
 !define MUI_BGCOLOR F7F5F0
 !define MUI_TEXTCOLOR 16181B
+
+; Kaleo Dock: Modern UI extracts the 100% images first and then calls these,
+; which put the images for this display scale in their place.
+!include "${TAURIDIR}\nsis\images\images.nsh"
+!define MUI_CUSTOMFUNCTION_GUIINIT KaleoGuiInit
+!define MUI_CUSTOMFUNCTION_UNGUIINIT un.KaleoGuiInit
+
+; The header image control (1046), measured in pixels, gets the header image
+; made for that size, loaded at its own size.
+!macro KALEO_HEADER_IMAGE
+  GetDlgItem $0 $HWNDPARENT 1046
+  System::Call "*(i 0, i 0, i 0, i 0) p .r1"
+  System::Call "user32::GetClientRect(p r0, p r1)"
+  System::Call "*$1(i, i, i .r2, i .r3)"
+  System::Free $1
+  !insertmacro KALEO_PICK_HEADER $2 $3
+  SetBrandingImage /IMGID=1046 /RESIZETOFIT "$PLUGINSDIR\modern-header.bmp"
+!macroend
+
+Function KaleoGuiInit
+  Push $0
+  Push $1
+  Push $2
+  Push $3
+  ; The Welcome and Finish image control is 109 x 193 dialog units.
+  System::Call "*(i 0, i 0, i 109, i 193) p .r1"
+  System::Call "user32::MapDialogRect(p $HWNDPARENT, p r1)"
+  System::Call "*$1(i, i, i .r2, i .r3)"
+  System::Free $1
+  !insertmacro KALEO_PICK_SIDE $2 $3
+  !insertmacro KALEO_HEADER_IMAGE
+  Pop $3
+  Pop $2
+  Pop $1
+  Pop $0
+FunctionEnd
+
+Function un.KaleoGuiInit
+  Push $0
+  Push $1
+  Push $2
+  Push $3
+  !insertmacro KALEO_HEADER_IMAGE
+  Pop $3
+  Pop $2
+  Pop $1
+  Pop $0
+FunctionEnd
 
 ; Installer pages, must be ordered as they appear
 ; 1. Welcome Page

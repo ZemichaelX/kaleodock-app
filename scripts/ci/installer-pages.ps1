@@ -1,12 +1,16 @@
 # Walks the installer the way a person would, on a real Windows desktop:
-# Welcome, Installing, Finish. Checks each page says and does what it should,
-# takes a screenshot of each, then runs it again over the installed copy and
-# walks the uninstaller. Screenshots go to $OutDir and into the log as
-# KALEO_SHOT lines (base64 PNG in chunks).
+# Welcome, Installing, Finish, at every display scale we make images for
+# (the first time a fresh install, then over the installed copy), then the
+# uninstaller. Checks each page says and does what it should, that the side
+# and header images are shown pixel for pixel (never stretched), and takes a
+# screenshot of each page. Screenshots go to $OutDir and into the log as
+# KALEO_SHOT lines (base64 PNG in chunks). KALEO_IMAGE_SIZE lines give the
+# image control sizes for src-tauri/nsis/images/sizes.json.
 param(
     [Parameter(Mandatory)] [string]$Installer,
     [Parameter(Mandatory)] [string]$OutDir
 )
+$images = Join-Path $PSScriptRoot '../../src-tauri/nsis/images'
 . $PSScriptRoot/Kaleo.ps1
 . $PSScriptRoot/Win32.ps1
 Add-Type -AssemblyName System.Drawing
@@ -46,6 +50,19 @@ public static class Pages {
     }
     public static int Checked(IntPtr hwnd) { return (int)SendMessageW(hwnd, 0x00F0, IntPtr.Zero, IntPtr.Zero); } // BM_GETCHECK
     public static void Click(IntPtr hwnd) { PostMessageW(hwnd, 0x00F5, IntPtr.Zero, IntPtr.Zero); } // BM_CLICK
+    // Pixels (3 bytes each, rows of `width`) that differ by more than
+    // `tolerance` in any channel.
+    public static int Differ(byte[] a, int strideA, byte[] b, int strideB, int width, int height, int tolerance) {
+        int count = 0;
+        for (int y = 0; y < height; y++) {
+            for (int x = 0; x < width; x++) {
+                for (int c = 0; c < 3; c++) {
+                    if (Math.Abs(a[y * strideA + x * 3 + c] - b[y * strideB + x * 3 + c]) > tolerance) { count++; break; }
+                }
+            }
+        }
+        return count;
+    }
 }
 }
 '@
@@ -98,6 +115,55 @@ function Save-Shot([IntPtr]$Hwnd, [string]$Name) {
     Write-Host "  shot $Name ($($r.Right - $r.Left) x $($r.Bottom - $r.Top))"
 }
 
+function Get-Pixels([Drawing.Bitmap]$Bitmap) {
+    $rect = New-Object Drawing.Rectangle 0, 0, $Bitmap.Width, $Bitmap.Height
+    $data = $Bitmap.LockBits($rect, [Drawing.Imaging.ImageLockMode]::ReadOnly, [Drawing.Imaging.PixelFormat]::Format24bppRgb)
+    try {
+        $bytes = New-Object byte[] ($data.Stride * $Bitmap.Height)
+        [Runtime.InteropServices.Marshal]::Copy($data.Scan0, $bytes, 0, $bytes.Length)
+        return [pscustomobject]@{ Bytes = $bytes; Stride = $data.Stride }
+    } finally { $Bitmap.UnlockBits($data) }
+}
+
+# The side image is the bitmap control (SS_BITMAP) on the Welcome and Finish
+# pages; the header image is control 1046 of the main window.
+function Get-SideImageControl([IntPtr]$Hwnd) {
+    $header = [KaleoCi.Pages]::GetDlgItem($Hwnd, 1046)
+    [KaleoCi.Pages]::Children($Hwnd) | Where-Object {
+        $_ -ne $header -and [KaleoCi.Pages]::IsWindowVisible($_) -and [KaleoCi.Pages]::ClassOf($_) -eq 'Static' -and
+            (([KaleoCi.Native]::GetWindowLongW($_, -16) -band 0x1F) -eq 0x0E)
+    } | Select-Object -First 1
+}
+
+# The image on screen must be one of ours, at its own size, pixel for pixel:
+# made for exactly this control size, and not stretched by Windows.
+function Assert-Crisp([IntPtr]$Window, [IntPtr]$Control, [string]$Kind, [string]$Where) {
+    if (-not $Control -or $Control -eq [IntPtr]::Zero) { Assert $false "$Where`: $Kind image control found"; return }
+    $dpi = [KaleoCi.Native]::GetDpiForWindow($Window)
+    $r = Get-WindowRect $Control
+    $w = $r.Right - $r.Left
+    $h = $r.Bottom - $r.Top
+    Write-Host "KALEO_IMAGE_SIZE kind=$Kind dpi=$dpi scale=$([Math]::Round($dpi * 100 / 96)) width=$w height=$h"
+    $file = Get-ChildItem $images -Filter "$Kind-*.bmp" | Where-Object {
+        $b = [Drawing.Image]::FromFile($_.FullName); try { $b.Width -eq $w -and $b.Height -eq $h } finally { $b.Dispose() }
+    } | Select-Object -First 1
+    if (-not $file) { Assert $false "$Where`: an image made for ${w}x${h} (dpi $dpi)"; return }
+    [void][KaleoCi.Pages]::SetForegroundWindow($Window)
+    Start-Sleep -Milliseconds 200
+    $screen = New-Object Drawing.Bitmap $w, $h, ([Drawing.Imaging.PixelFormat]::Format24bppRgb)
+    $graphics = [Drawing.Graphics]::FromImage($screen)
+    $graphics.CopyFromScreen($r.Left, $r.Top, 0, 0, $screen.Size)
+    $graphics.Dispose()
+    $expected = New-Object Drawing.Bitmap $file.FullName
+    try {
+        $a = Get-Pixels $screen
+        $b = Get-Pixels $expected
+        $diff = [KaleoCi.Pages]::Differ($a.Bytes, $a.Stride, $b.Bytes, $b.Stride, $w, $h, 2)
+    } finally { $screen.Dispose(); $expected.Dispose() }
+    $share = [Math]::Round(100.0 * $diff / ($w * $h), 2)
+    Assert ($share -le 0.5) "$Where`: $($file.Name) shown pixel for pixel at ${w}x${h} ($share% of pixels differ)"
+}
+
 $welcome = "Kaleo Dock replaces your taskbar with a dock. It installs just for you and doesn't change Windows. Close it any time and your taskbar is back."
 # Text that must never be on a page: the folder page, the reinstall page and
 # the generic setup wording the owner asked us to drop.
@@ -119,6 +185,7 @@ function Test-InstallerPages([string]$Prefix) {
     Assert ($controls.Text -contains $welcome) 'welcome text, word for word'
     Assert ((Get-MainButton $hwnd).Text -eq 'Install') "main button reads Install (got '$((Get-MainButton $hwnd).Text)')"
     Assert ($texts -notmatch $banned) 'no folder, reinstall or system-files wording'
+    Assert-Crisp $hwnd (Get-SideImageControl $hwnd) 'side' "$Prefix welcome"
     Save-Shot $hwnd "$Prefix-1-welcome"
 
     Write-Host "$Prefix 2. Installing"
@@ -130,6 +197,7 @@ function Test-InstallerPages([string]$Prefix) {
         $controls = Get-Controls $hwnd
         foreach ($t in $controls.Text) { if ($t) { [void]$seen.Add($t) } }
         if (-not $shotTaken -and ($controls.Text -contains 'Getting Kaleo Dock ready')) {
+            Assert-Crisp $hwnd ([KaleoCi.Pages]::GetDlgItem($hwnd, 1046)) 'header' "$Prefix installing"
             Save-Shot $hwnd "$Prefix-2-installing"
             $shotTaken = $true
         }
@@ -149,6 +217,7 @@ function Test-InstallerPages([string]$Prefix) {
     Assert ($null -ne $run -and $run.Checked -eq 1) "'Run Kaleo Dock' is there and ticked"
     Assert ($null -ne $desktop -and $desktop.Checked -eq 0) "'Create a desktop shortcut' is there and unticked"
     Assert ((($controls | ForEach-Object Text) -join "`n") -match 'Kaleo Dock is installed') 'finish title'
+    Assert-Crisp $hwnd (Get-SideImageControl $hwnd) 'side' "$Prefix finish"
     Save-Shot $hwnd "$Prefix-3-finish"
 
     $offset = Get-LogLength
@@ -181,6 +250,7 @@ function Test-UninstallerPages {
     $keep = $controls | Where-Object { ($_.Text -replace '&', '') -eq 'Also remove my settings' }
     Assert ($null -ne $keep -and $keep.Checked -eq 0) "'Also remove my settings' is there and unticked"
     Assert ((Get-MainButton $hwnd).Text -eq 'Uninstall') 'main button reads Uninstall'
+    Assert-Crisp $hwnd ([KaleoCi.Pages]::GetDlgItem($hwnd, 1046)) 'header' 'uninstall confirm'
     Save-Shot $hwnd 'uninstall-1-confirm'
     (Get-MainButton $hwnd).Hwnd | ForEach-Object { [KaleoCi.Pages]::Click($_) }
     Wait-Until -TimeoutMs 60000 -What 'uninstall done' -Condition {
@@ -195,11 +265,36 @@ function Test-UninstallerPages {
     Assert (Test-TaskbarVisible) 'taskbar is visible after uninstall'
 }
 
-Write-Host "Display scale: $([int]((Get-DisplayScale) * 100))%"
-Test-InstallerPages 'install'
-# The same installer again over the installed copy: still Welcome,
-# Installing, Finish, with no reinstall question.
-Test-InstallerPages 'reinstall'
+# Every scale we make images for. The first walk is a fresh install, every
+# later one runs over the installed copy: still Welcome, Installing, Finish,
+# with no reinstall question. 250% and 300% need a 4K screen.
+$original = Get-DisplayResolution
+$walks = @(
+    @{ Scale = 100; Width = 1920; Height = 1080 },
+    @{ Scale = 125; Width = 1920; Height = 1080 },
+    @{ Scale = 150; Width = 1920; Height = 1080 },
+    @{ Scale = 175; Width = 1920; Height = 1080 },
+    @{ Scale = 200; Width = 1920; Height = 1080 },
+    @{ Scale = 250; Width = 3840; Height = 2160 },
+    @{ Scale = 300; Width = 3840; Height = 2160 }
+)
+try {
+    foreach ($walk in $walks) {
+        $result = Set-DisplayResolution $walk.Width $walk.Height
+        if ($result -ne 0) {
+            Write-Host "== $($walk.Scale)%: skipped, this runner can't show $($walk.Width)x$($walk.Height) (result $result)"
+            continue
+        }
+        Set-DisplayScale $walk.Scale
+        Start-Sleep -Seconds 2
+        Write-Host "== $($walk.Scale)% on $($walk.Width)x$($walk.Height)"
+        Test-InstallerPages "$($walk.Scale)"
+    }
+} finally {
+    Set-DisplayScale 100
+    [void](Set-DisplayResolution $original.Width $original.Height)
+    Start-Sleep -Seconds 2
+}
 Test-UninstallerPages
 
 if ($script:failures.Count -gt 0) {
