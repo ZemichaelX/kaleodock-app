@@ -86,7 +86,9 @@ WebView2 profile; heavy surfaces stay native.** See "Measurements" for why.
   low-level mouse hook that exists only while the card is on screen: an
   inactive web view does not reliably get wheel turns, and the hook takes
   the turns over the card so the window behind doesn't scroll too. Every
-  other mouse event passes straight on.
+  other mouse event passes straight on. The hook only records the turn: the
+  card is laid out from a zero-delay timer, because Windows can call the
+  hook from inside the dock's own window moves.
 - **Island, toast** (steps 5): decided from the numbers below. Every web view
   in the same profile shares one browser and one GPU process; what each extra
   surface costs is a renderer process, unless renderers are shared.

@@ -196,6 +196,15 @@ pub fn show(key: String, anchor: PxRect) {
     });
 }
 
+/// The [`popup::run_soon`] timer that lays the card out after a wheel turn.
+/// An id no other timer on the window uses ("KDPR").
+const RELAYOUT_TIMER: usize = 0x4B44_5052;
+
+unsafe extern "system" fn relayout(hwnd: HWND, _msg: u32, id: usize, _time: u32) {
+    popup::stop_soon(hwnd, id);
+    with_previews(Previews::lay_out);
+}
+
 /// The wheel hook's callback, on the main thread.
 fn on_wheel(x: i32, y: i32, delta: i32, horizontal: bool) -> bool {
     let mut taken = false;
@@ -484,7 +493,9 @@ impl Previews {
             // inside the dock's own work (Windows calls it from a window
             // move, such as the dock shrinking after the pointer left),
             // and the layout needs the dock. CI saw that turn get lost.
-            on_main(Previews::lay_out);
+            // A timer, as Tauri runs main-thread work at once when asked
+            // from the main thread.
+            popup::run_soon(self.hwnd, RELAYOUT_TIMER, Some(relayout));
         }
         true
     }

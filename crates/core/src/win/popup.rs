@@ -8,14 +8,31 @@ use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::Graphics::Gdi::{CreateRoundRectRgn, SetWindowRgn};
 use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GWL_EXSTYLE, GetWindowLongPtrW, HWND_TOPMOST, PostMessageW, SW_HIDE, SW_SHOWNOACTIVATE,
-    SWP_NOACTIVATE, SetWindowLongPtrW, SetWindowPos, ShowWindow, WM_CANCELMODE, WS_EX_APPWINDOW,
-    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    GWL_EXSTYLE, GetWindowLongPtrW, HWND_TOPMOST, KillTimer, PostMessageW, SW_HIDE,
+    SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SetTimer, SetWindowLongPtrW, SetWindowPos, ShowWindow,
+    TIMERPROC, WM_CANCELMODE, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
 };
 
 use windows::core::{BOOL, s, w};
 
 use crate::appbar::Rect;
+
+/// Runs `run` from this thread's message loop as soon as the message being
+/// handled now is done: a zero-delay timer on `hwnd` (ours), whose
+/// callback must call [`stop_soon`]. For work that can't happen inside a
+/// callback Windows makes from the middle of other work, such as a
+/// low-level hook, where the app's state may still be in use.
+pub fn run_soon(hwnd: HWND, id: usize, run: TIMERPROC) {
+    // SAFETY: a timer on our own window; `run` is called by the message
+    // loop's DispatchMessage, never from inside this call.
+    unsafe { SetTimer(Some(hwnd), id, 0, run) };
+}
+
+/// Ends a [`run_soon`] timer, from its callback.
+pub fn stop_soon(hwnd: HWND, id: usize) {
+    // SAFETY: our own timer on our own window.
+    let _ = unsafe { KillTimer(Some(hwnd), id) };
+}
 
 /// Makes `hwnd` (ours) a tool window that clicks don't activate.
 pub fn make_popup(hwnd: HWND) {
