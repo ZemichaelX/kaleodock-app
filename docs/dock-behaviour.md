@@ -146,7 +146,10 @@ Notes, row by row:
 - **Not responding**: Windows replaces a hung window with a "ghost" window
   that says "(Not Responding)". The ghost counts as the hung window; it
   never gets its own slot. Every call the dock makes to another app's
-  window is asynchronous, so a hung app can never stall the dock.
+  window is asynchronous, so a hung app can never stall the dock. While
+  the hung app has the front, a click on another app acts as it would on
+  the taskbar; where Windows itself ignores clicks then (the matrix checks
+  with a click on a plain window), the dock acts as soon as the hang ends.
   Scenario `hung-app`.
 - **Elevated**: Windows does not let a program without administrator
   rights minimise or close an administrator's window. The dock asks, and
@@ -238,5 +241,5 @@ to find the race, never to wait longer.
 | `menu-while-windows-change` | A menu stays usable and closes cleanly while its app's windows come and go |
 | `start-toggle` | Click opens Start, the next click closes it |
 | `attention` | A flash shows attention; bringing the window forward clears it |
-| `hung-app` | A click on an app that stops answering never stalls the dock |
+| `hung-app` | A click on an app that stops answering never stalls the dock; a click on another app still acts |
 | `store-app` | Calculator (Settings where it is not installed): click, minimise, restore |

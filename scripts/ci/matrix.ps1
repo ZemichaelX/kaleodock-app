@@ -157,7 +157,7 @@ static class Probe {
             }
             if (Mode == "hang" && File.Exists(trigger + ".hang")) {
                 File.Delete(trigger + ".hang");
-                Thread.Sleep(7000);
+                Thread.Sleep(12000);
             }
             if (Mode == "churn" && ++tick % 4 == 0) {
                 if (extra == null) { extra = Window(Name + " extra", left + 40, 120, true); extra.Show(); }
@@ -550,8 +550,10 @@ $scenarios['hung-app'] = @{
         param($n)
         $h = Get-Window 'ProbeHang 1'
         $a = Get-Window 'ProbeA 1'
-        Wait-Until -TimeoutMs 10000 -What 'ProbeHang answering again' -Condition { -not [KaleoCi.Matrix]::IsHungAppWindow($h) } | Out-Null
+        Wait-Until -TimeoutMs 15000 -What 'ProbeHang answering again' -Condition { -not [KaleoCi.Matrix]::IsHungAppWindow($h) } | Out-Null
         Set-Front $a
+        # ProbeHang stops answering for 12 s; Windows calls it not
+        # responding after 5, which leaves about 7 s for the checks.
         New-Item -ItemType File -Force -Path (Join-Path $work 'ProbeHang.hang') | Out-Null
         Wait-Until -TimeoutMs 9000 -What 'Windows sees ProbeHang as not responding' -Condition { [KaleoCi.Matrix]::IsHungAppWindow($h) } | Out-Null
         Click-App 'ProbeHang'
@@ -561,26 +563,37 @@ $scenarios['hung-app'] = @{
         }
         $hangButtons = @(Get-DockButtons | Where-Object { $_.Current.Name -match '^ProbeHang' })
         Expect ($hangButtons.Count -eq 1) "the hung app keeps one slot, its ghost none ($(($hangButtons | ForEach-Object { $_.Current.Name }) -join ' | '))"
-        # Another app works as usual meanwhile.
-        $clicked = Get-LogLength
+        # The control: a click on ProbeA's own title bar, with the hung app
+        # in front. Whether Windows acts on it says what the dock can do.
+        $r = Get-WindowRect $a
+        Click-At ([pscustomobject]@{ X = [int](($r.Left + $r.Right) / 2); Y = $r.Top + 12 })
+        $windowsActs = $true
+        try { Wait-Stable { Test-InFront $a } 'control' 2000 100 } catch { $windowsActs = $false }
+        Expect ([KaleoCi.Matrix]::IsHungAppWindow($h)) 'set up: ProbeHang still hung for the dock click'
+        # The dock, still during the hang: ProbeA in front minimises, else
+        # comes to the front.
+        $wasFront = Test-InFront $a
         $atA = Get-RestCentre '^ProbeA, '
         Click-At $atA
         try {
-            Wait-Stable { (Test-InFront $a) -or (Test-Iconic $a) } 'a click on another app still acts' 4000 100
+            Wait-Stable { if ($wasFront) { Test-Iconic $a } else { Test-InFront $a } } 'a click on another app acts while one is hung' 2500 100
+            $script:hungNote['acted'] = $script:hungNote['acted'] + 1
         } catch {
-            # Lost where? What is under the pointer, and which of the dock's
-            # windows answer, while the app is still hung.
-            $point = New-Object KaleoCi.Native+POINT
-            $point.X = $atA.X; $point.Y = $atA.Y
-            $under = [KaleoCi.Native]::GetAncestor([KaleoCi.Native]::WindowFromPoint($point), 2) # GA_ROOT
-            Write-Host "    under ProbeA's icon: $(Describe $under); the dock is $(Get-DockHwnd)"
-            Write-Host "    answering: $([KaleoCi.Answers]::Describe((Get-DockHwnd)))"
-            Write-Host "    hung: $([KaleoCi.Matrix]::IsHungAppWindow($h)), in front: $(Describe (Get-Front))"
-            # Late or lost: what the dock logged until the hang ended says which.
-            try { Wait-Until -TimeoutMs 10000 -What 'ProbeHang answering again' -Condition { -not [KaleoCi.Matrix]::IsHungAppWindow($h) } | Out-Null } catch {}
-            Start-Sleep -Milliseconds 500
-            (Read-LogSince $clicked) -split "`n" | Where-Object { $_ -notmatch 'hover_first_frame' } | Select-Object -First 25 | ForEach-Object { Write-Host "    after | $($_.Trim())" }
-            throw
+            if ($windowsActs) {
+                $point = New-Object KaleoCi.Native+POINT
+                $point.X = $atA.X; $point.Y = $atA.Y
+                $under = [KaleoCi.Native]::GetAncestor([KaleoCi.Native]::WindowFromPoint($point), 2) # GA_ROOT
+                Write-Host "    in front: $(Describe (Get-Front)); under ProbeA's icon: $(Describe $under)"
+                throw
+            }
+            # Windows itself ignored a click on a window while the hung app
+            # had the front, so no shell button could act either. Once the
+            # hang ends the dock must act at once.
+            $script:hungNote['windows-ignored'] = $script:hungNote['windows-ignored'] + 1
+            Wait-Until -TimeoutMs 15000 -What 'ProbeHang answering again' -Condition { -not [KaleoCi.Matrix]::IsHungAppWindow($h) } | Out-Null
+            Set-Front $a
+            Click-App 'ProbeA'
+            Wait-Stable { Test-Iconic $a } 'a click acts as soon as the hang ends' 2500 100
         }
         Move-Pointer 0 0
     }
@@ -646,6 +659,7 @@ $storeApp = if ($calculator) {
 }
 Write-Host "Store app: $($storeApp.Name)"
 $results = [ordered]@{}
+$script:hungNote = @{ 'acted' = 0; 'windows-ignored' = 0 }
 $failed = 0
 try {
     foreach ($id in $scenarios.Keys) {
@@ -675,6 +689,7 @@ try {
         }
         if ($id -eq 'store-app') { Get-Process $storeApp.Processes -ErrorAction SilentlyContinue | Stop-Process -Force }
         $results[$id] = "$passes/$Runs"
+        if ($id -eq 'hung-app') { $results[$id] += " (acted during the hang $($script:hungNote['acted']) times; Windows ignored a direct click during the hang $($script:hungNote['windows-ignored']) times)" }
         Write-Host "  $id`: $passes/$Runs"
         if ($passes -ne $Runs) { $failed++ }
         Expect ($null -ne (Get-DockHwnd) -and -not $run.Process.HasExited) 'the dock is still running'
