@@ -6,12 +6,16 @@ import type { Spring } from "./magnify";
 interface Magnify {
   onPointerMove: (event: PointerEvent) => void;
   onPointerLeave: () => void;
+  /** The slots changed: place them all again, a new one included. */
+  refresh: () => void;
 }
 
 interface Motion {
   /** Pointer position along the list, in CSS px; null when it has left. */
   pointer: number | null;
-  springs: Spring[];
+  /** Each slot's spring, by its `data-slot` key, so a slot added or
+   * removed never takes over its neighbour's motion. */
+  springs: Map<string, Spring>;
   frame: number | null;
   last: number;
 }
@@ -32,19 +36,24 @@ function advance(motion: Motion, list: HTMLElement, vertical: boolean, now: numb
   const pitch = first && second ? start(second) - start(first) : size;
   let moving = false;
   const scales: number[] = [];
-  for (const [at, slot] of slots.entries()) {
+  const keys = new Set<string>();
+  for (const slot of slots) {
     // Rest positions (layout, not transforms), so the pointer never chases
     // the slots it moves.
     const centre = start(slot) + length(slot) / 2;
     const target = motion.pointer === null ? 1 : targetScale(motion.pointer - centre, pitch);
-    const spring = step(motion.springs[at] ?? { value: 1, velocity: 0 }, target, dt);
+    const key = slot.dataset.slot ?? "";
+    keys.add(key);
+    const spring = step(motion.springs.get(key) ?? { value: 1, velocity: 0 }, target, dt);
     const settled = atRest(spring, target);
     if (!settled) moving = true;
     const next = settled ? { value: target, velocity: 0 } : spring;
-    motion.springs[at] = next;
+    motion.springs.set(key, next);
     scales.push(next.value);
   }
-  motion.springs.length = slots.length;
+  for (const key of motion.springs.keys()) {
+    if (!keys.has(key)) motion.springs.delete(key);
+  }
   const moved = shifts(scales, size);
   for (const [at, slot] of slots.entries()) {
     const shift = moved[at] ?? 0;
@@ -66,7 +75,7 @@ function advance(motion: Motion, list: HTMLElement, vertical: boolean, now: numb
 export function useMagnify(list: RefObject<HTMLElement | null>, vertical: boolean, enabled: boolean): Magnify {
   const motion = useRef<Motion>({
     pointer: null,
-    springs: [],
+    springs: new Map(),
     frame: null,
     last: 0,
   });
@@ -115,5 +124,12 @@ export function useMagnify(list: RefObject<HTMLElement | null>, vertical: boolea
     if (enabled) run();
   }, [enabled, run]);
 
-  return { onPointerMove, onPointerLeave };
+  // Every slot's transform is written each frame, so a slot that arrives
+  // while the others are magnified is placed among them at once rather
+  // than at its rest place, under a shifted neighbour.
+  const refresh = useCallback(() => {
+    if (enabled) run();
+  }, [enabled, run]);
+
+  return { onPointerMove, onPointerLeave, refresh };
 }

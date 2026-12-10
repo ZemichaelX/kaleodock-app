@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { KeyboardEvent, MouseEvent } from "react";
 import type { DockAppInfo, DockCore, DockPlacement } from "../ipc/core";
 import { useApps } from "./useApps";
@@ -24,14 +24,19 @@ export function appLabel(app: DockAppInfo): string {
   return parts.join(", ");
 }
 
+/** The longest a new app's icon waits for the glass to make room. */
+export const ENTER_WAIT_MS = 300;
+
 interface SlotProps {
   app: DockAppInfo;
   icon: string | undefined;
+  /** Its slot has just opened; the icon shows once the glass has room. */
+  entering: boolean;
   core: DockCore;
   preview: PreviewTrigger;
 }
 
-function AppSlot({ app, icon, core, preview }: SlotProps) {
+function AppSlot({ app, icon, entering, core, preview }: SlotProps) {
   const openMenu = (event: MouseEvent<HTMLButtonElement> | KeyboardEvent<HTMLButtonElement>, keyboard: boolean) => {
     event.preventDefault();
     preview.dismiss();
@@ -54,7 +59,7 @@ function AppSlot({ app, icon, core, preview }: SlotProps) {
     if (event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey)) openMenu(event, true);
   };
   return (
-    <li data-slot>
+    <li data-slot={app.key} data-entering={entering || undefined}>
       <button
         type="button"
         className="app"
@@ -109,7 +114,7 @@ const START_SQUARES = [
 /** The Start button, first in the dock: opens the Start menu. */
 function StartSlot({ core, preview }: { core: DockCore; preview: PreviewTrigger }) {
   return (
-    <li data-slot>
+    <li data-slot="start">
       <button
         type="button"
         className="app app-start"
@@ -174,7 +179,57 @@ export function Apps({ core, edge }: AppsProps) {
   const vertical = edge === "left" || edge === "right";
   const reduced = useReducedMotion();
   const magnify = useMagnify(list, vertical, !reduced);
+  const { refresh } = magnify;
   const preview = usePreviewTrigger(core);
+
+  // A new app's slot opens first and its icon shows after, so it never
+  // draws over a neighbour while the glass grows to make room. The first
+  // list (start-up) shows at once.
+  const known = useRef<Set<string> | null>(null);
+  const [entering, setEntering] = useState<ReadonlySet<string>>(() => new Set());
+  useLayoutEffect(() => {
+    const keys = new Set(apps.map((app) => app.key));
+    const before = known.current;
+    known.current = keys;
+    refresh();
+    if (!before || before.size === 0) return;
+    const added = [...keys].filter((key) => !before.has(key));
+    if (added.length > 0) setEntering((now) => new Set([...now, ...added]));
+  }, [apps, refresh]);
+
+  // The icons show once the glass has grown (the core resizes the window
+  // to fit the new slot), or at once if it had room already.
+  useEffect(() => {
+    const glass = list.current?.parentElement;
+    if (entering.size === 0 || !glass) return;
+    const show = () => {
+      setEntering(new Set());
+    };
+    let first: string | null = null;
+    let frame = 0;
+    const observer = new ResizeObserver(([entry]) => {
+      const size = entry ? `${String(entry.contentRect.width)}x${String(entry.contentRect.height)}` : "";
+      if (first === null) {
+        first = size;
+        // Room already: show after the slot has been drawn open.
+        if (list.current?.style.getPropertyValue("--app-fit") === "1") {
+          frame = requestAnimationFrame(() => {
+            frame = requestAnimationFrame(show);
+          });
+        }
+      } else if (size !== first) {
+        cancelAnimationFrame(frame);
+        frame = requestAnimationFrame(show);
+      }
+    });
+    observer.observe(glass);
+    const late = window.setTimeout(show, ENTER_WAIT_MS);
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+      window.clearTimeout(late);
+    };
+  }, [entering]);
 
   // The dock shortcut: focus goes to the app in front, else the first app
   // after Start, so the arrow keys and Enter work at once. The ring shows
@@ -215,7 +270,13 @@ export function Apps({ core, edge }: AppsProps) {
       const padding = vertical
         ? parseFloat(style.paddingTop) + parseFloat(style.paddingBottom)
         : parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
-      const need = vertical ? element.scrollHeight : element.scrollWidth;
+      // A slot still opening takes room only once the glass has grown:
+      // icons never shrink for a moment and pop back.
+      const gap = parseFloat(vertical ? getComputedStyle(element).rowGap : getComputedStyle(element).columnGap) || 0;
+      let need = vertical ? element.scrollHeight : element.scrollWidth;
+      for (const slot of element.querySelectorAll<HTMLElement>("li[data-entering]")) {
+        need -= (vertical ? slot.offsetHeight : slot.offsetWidth) + gap;
+      }
       const fitTo = need > 0 ? Math.min(1, (room - padding) / need) : 1;
       element.style.setProperty("--app-fit", String(Math.max(0.5, fitTo)));
     };
@@ -225,7 +286,7 @@ export function Apps({ core, edge }: AppsProps) {
     return () => {
       observer.disconnect();
     };
-  }, [apps.length, vertical]);
+  }, [apps.length, entering, vertical]);
 
   return (
     <ul
@@ -258,7 +319,14 @@ export function Apps({ core, edge }: AppsProps) {
     >
       <StartSlot core={core} preview={preview} />
       {apps.map((app) => (
-        <AppSlot key={app.key} app={app} icon={icons.get(app.key)} core={core} preview={preview} />
+        <AppSlot
+          key={app.key}
+          app={app}
+          icon={icons.get(app.key)}
+          entering={entering.has(app.key)}
+          core={core}
+          preview={preview}
+        />
       ))}
     </ul>
   );

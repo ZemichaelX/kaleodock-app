@@ -1,0 +1,597 @@
+# The dock behaviour matrix (docs/dock-behaviour.md, "The matrix"): each
+# scenario runs 20 times in a row on the runner's real desktop, with real
+# mouse and keyboard input, and any failure fails the job. Every check reads
+# Windows itself (the foreground window, IsIconic, IsHungAppWindow), never
+# the dock's idea of it. A flaky pass is a failure: waits here only wait for
+# an outcome, and an outcome must then hold, so a late second action shows.
+#
+# Small test apps are built here with the .NET Framework compiler, one exe
+# per app so the dock groups each on its own: ProbeA and ProbeB (one
+# window), ProbeTwo (two windows), ProbeFlash (flashes on request),
+# ProbeHang (stops answering for 7 s on request) and ProbeChurn (a second
+# window opens and closes every 400 ms without taking the front).
+param(
+    [Parameter(Mandatory)] [string]$Installer,
+    [int]$Runs = 20,
+    [string[]]$Only = @()
+)
+. $PSScriptRoot/Kaleo.ps1
+. $PSScriptRoot/Win32.ps1
+Add-Type -Namespace KaleoCi -Name Matrix -MemberDefinition @'
+[DllImport("user32.dll")] public static extern bool IsIconic(System.IntPtr hwnd);
+[DllImport("user32.dll")] public static extern bool IsWindow(System.IntPtr hwnd);
+[DllImport("user32.dll")] public static extern bool IsHungAppWindow(System.IntPtr hwnd);
+[DllImport("user32.dll")] public static extern System.IntPtr GetForegroundWindow();
+[DllImport("user32.dll")] public static extern bool SetForegroundWindow(System.IntPtr hwnd);
+[DllImport("user32.dll")] public static extern bool ShowWindow(System.IntPtr hwnd, int cmd);
+[DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, System.UIntPtr extra);
+[DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(System.IntPtr hwnd, out uint pid);
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassNameW(System.IntPtr hwnd, System.Text.StringBuilder name, int max);
+[DllImport("user32.dll")] public static extern System.IntPtr SendMessageTimeoutW(System.IntPtr hwnd, uint msg, System.IntPtr w, System.IntPtr l, uint flags, uint timeout, out System.IntPtr result);
+'@
+
+$Uia = [Windows.Automation.AutomationElement]
+$Tree = [Windows.Automation.TreeScope]
+$work = Join-Path ([IO.Path]::GetTempPath()) 'kaleo-matrix'
+New-Item -ItemType Directory -Force -Path $work | Out-Null
+
+# --- Test apps -------------------------------------------------------------
+
+$probeSource = @'
+using System;
+using System.IO;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Threading;
+using System.Windows.Forms;
+[assembly: AssemblyTitle("%NAME%")]
+[assembly: AssemblyProduct("%NAME%")]
+class Quiet : Form {
+    protected override bool ShowWithoutActivation { get { return true; } }
+}
+static class Probe {
+    const string Name = "%NAME%";
+    const string Mode = "%MODE%";
+    [StructLayout(LayoutKind.Sequential)]
+    struct FLASHWINFO { public uint cbSize; public IntPtr hwnd; public uint dwFlags; public uint uCount; public uint dwTimeout; }
+    [DllImport("user32.dll")] static extern bool FlashWindowEx(ref FLASHWINFO info);
+    static Form Window(string title, int left, int top, bool quiet) {
+        Form form = quiet ? new Quiet() : new Form();
+        form.Text = title;
+        form.Width = 360;
+        form.Height = 260;
+        form.StartPosition = FormStartPosition.Manual;
+        form.Left = left;
+        form.Top = top;
+        return form;
+    }
+    [STAThread]
+    static void Main(string[] args) {
+        string dir = args.Length > 0 ? args[0] : Path.GetTempPath();
+        int left = %LEFT%;
+        Form main = Window(Name + " 1", left, 40, false);
+        if (Mode == "two") {
+            main.Shown += (s, e) => Window(Name + " 2", left + 40, 120, false).Show();
+        }
+        Form extra = null;
+        int tick = 0;
+        var timer = new System.Windows.Forms.Timer { Interval = 100 };
+        timer.Tick += (s, e) => {
+            string trigger = Path.Combine(dir, Name);
+            if (Mode == "flash" && File.Exists(trigger + ".flash")) {
+                File.Delete(trigger + ".flash");
+                var info = new FLASHWINFO();
+                info.cbSize = (uint)Marshal.SizeOf(info);
+                info.hwnd = main.Handle;
+                info.dwFlags = 0x0E; // FLASHW_TRAY | FLASHW_TIMERNOFG
+                FlashWindowEx(ref info);
+            }
+            if (Mode == "hang" && File.Exists(trigger + ".hang")) {
+                File.Delete(trigger + ".hang");
+                Thread.Sleep(7000);
+            }
+            if (Mode == "churn" && ++tick % 4 == 0) {
+                if (extra == null) { extra = Window(Name + " extra", left + 40, 120, true); extra.Show(); }
+                else { extra.Close(); extra = null; }
+            }
+        };
+        timer.Start();
+        Application.Run(main);
+    }
+}
+'@
+
+$csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+$probes = [ordered]@{
+    ProbeA = @{ Mode = 'one'; Left = 20 }
+    ProbeB = @{ Mode = 'one'; Left = 220 }
+    ProbeTwo = @{ Mode = 'two'; Left = 420 }
+    ProbeFlash = @{ Mode = 'flash'; Left = 620 }
+    ProbeHang = @{ Mode = 'hang'; Left = 300 }
+    ProbeChurn = @{ Mode = 'churn'; Left = 500 }
+}
+foreach ($name in $probes.Keys) {
+    $source = Join-Path $work "$name.cs"
+    $exe = Join-Path $work "$name.exe"
+    $text = $probeSource.Replace('%NAME%', $name).Replace('%MODE%', $probes[$name].Mode).Replace('%LEFT%', [string]$probes[$name].Left)
+    Set-Content -Path $source -Value $text
+    & $csc /nologo /target:winexe "/out:$exe" /r:System.Windows.Forms.dll $source | Out-Host
+    if (-not (Test-Path $exe)) { throw "could not build $name" }
+    $probes[$name].Exe = $exe
+}
+
+# --- Reading Windows -------------------------------------------------------
+
+function Get-Front { [KaleoCi.Matrix]::GetForegroundWindow() }
+function Get-DockHwnd { [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock') }
+function Get-PreviewHwnd { [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock previews') }
+function Get-Window([string]$Title) { [KaleoCi.Native]::FindWindowW([NullString]::Value, $Title) }
+function Test-Iconic([IntPtr]$Hwnd) { [KaleoCi.Matrix]::IsIconic($Hwnd) }
+function Test-InFront([IntPtr]$Hwnd) { (Get-Front) -eq $Hwnd -and -not (Test-Iconic $Hwnd) }
+function Test-PreviewsShown {
+    $p = Get-PreviewHwnd
+    return $p -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($p)
+}
+
+function Get-WindowClass([IntPtr]$Hwnd) {
+    $name = New-Object System.Text.StringBuilder 256
+    [void][KaleoCi.Matrix]::GetClassNameW($Hwnd, $name, 256)
+    return $name.ToString()
+}
+
+function Get-ProcessName([IntPtr]$Hwnd) {
+    $id = [uint32]0
+    [void][KaleoCi.Matrix]::GetWindowThreadProcessId($Hwnd, [ref]$id)
+    $p = Get-Process -Id $id -ErrorAction SilentlyContinue
+    return $(if ($p) { $p.ProcessName } else { '' })
+}
+
+function Describe([IntPtr]$Hwnd) {
+    if ($Hwnd -eq [IntPtr]::Zero) { return 'nothing' }
+    return "$Hwnd ($(Get-ProcessName $Hwnd), $(Get-WindowClass $Hwnd))"
+}
+
+# Whether the dock's window answers a message within 300 ms.
+function Test-DockAnswers {
+    $result = [IntPtr]::Zero
+    return [KaleoCi.Matrix]::SendMessageTimeoutW((Get-DockHwnd), 0, [IntPtr]::Zero, [IntPtr]::Zero, 2, 300, [ref]$result) -ne [IntPtr]::Zero # WM_NULL, SMTO_ABORTIFHUNG
+}
+
+# Waits until $Condition is true, then requires it to stay true for
+# $HoldMs, so a late extra action (a second minimise, a stray restore)
+# fails the check instead of passing it.
+function Wait-Stable([scriptblock]$Condition, [string]$What, [int]$TimeoutMs = 4000, [int]$HoldMs = 400) {
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    $since = $null
+    while ($sw.ElapsedMilliseconds -lt $TimeoutMs + $HoldMs) {
+        if (& $Condition) {
+            if ($null -eq $since) { $since = $sw.ElapsedMilliseconds }
+            if ($sw.ElapsedMilliseconds - $since -ge $HoldMs) { return }
+        } else {
+            $since = $null
+        }
+        Start-Sleep -Milliseconds 25
+    }
+    throw "not true and steady: $What (in front: $(Describe (Get-Front)))"
+}
+
+function Expect([bool]$Condition, [string]$What) { if (-not $Condition) { throw $What } }
+
+# --- Acting like a person --------------------------------------------------
+
+# Brings a window to the front the way Alt+Tab does, to set a scenario up.
+# The script sends an input of its own first (a mouse move of nothing), so
+# Windows lets it choose the foreground.
+function Set-Front([IntPtr]$Hwnd) {
+    if (Test-Iconic $Hwnd) { [void][KaleoCi.Matrix]::ShowWindow($Hwnd, 9) } # SW_RESTORE
+    [KaleoCi.Native]::mouse_event(0x0001, 0, 0, 0, [UIntPtr]::Zero)
+    [void][KaleoCi.Matrix]::SetForegroundWindow($Hwnd)
+    Wait-Stable { Test-InFront $Hwnd } "set up: $Hwnd in front" 3000 100
+}
+
+function Send-Keys([byte[]]$Keys) {
+    $extended = { param($key) if ($key -eq 0x5B -or ($key -ge 0x25 -and $key -le 0x28)) { 1 } else { 0 } }
+    foreach ($key in $Keys) { [KaleoCi.Matrix]::keybd_event($key, 0, (& $extended $key), [UIntPtr]::Zero) }
+    [array]::Reverse($Keys)
+    foreach ($key in $Keys) { [KaleoCi.Matrix]::keybd_event($key, 0, ((& $extended $key) -bor 2), [UIntPtr]::Zero) }
+}
+
+function Get-DockButtons {
+    $hwnd = Get-DockHwnd
+    if ($hwnd -eq [IntPtr]::Zero) { return @() }
+    $button = New-Object Windows.Automation.PropertyCondition($Uia::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
+    return @($Uia::FromHandle($hwnd).FindAll($Tree::Descendants, $button) | Where-Object { $_.Current.Name -ne '' })
+}
+
+function Find-Button([string]$Pattern) {
+    Get-DockButtons | Where-Object { $_.Current.Name -match $Pattern } | Select-Object -First 1
+}
+
+function Wait-Button([string]$Pattern, [int]$TimeoutMs = 10000) {
+    $script:found = $null
+    try {
+        Wait-Until -TimeoutMs $TimeoutMs -What "dock button $Pattern" -Condition {
+            $script:found = Find-Button $Pattern
+            $null -ne $script:found
+        } | Out-Null
+    } catch {
+        throw "no dock button like '$Pattern' (dock: $((Get-DockButtons | ForEach-Object { $_.Current.Name }) -join ' | '))"
+    }
+    return $script:found
+}
+
+# Where a button is with the pointer away from the dock and the icons at
+# rest (magnify moves them while the pointer is on the dock).
+function Get-RestCentre([string]$Pattern) {
+    Move-Pointer 0 0
+    $last = $null
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    while ($sw.ElapsedMilliseconds -lt 3000) {
+        $r = (Wait-Button $Pattern).Current.BoundingRectangle
+        $now = "$([int]$r.X),$([int]$r.Y),$([int]$r.Width)"
+        if ($now -eq $last) { return [pscustomobject]@{ X = [int]($r.X + $r.Width / 2); Y = [int]($r.Y + $r.Height / 2) } }
+        $last = $now
+        Start-Sleep -Milliseconds 60
+    }
+    throw "the dock button '$Pattern' never came to rest"
+}
+
+# Points at a spot and presses there: $Count clicks, $GapMs apart, with
+# Ctrl or Shift held if asked. The pointer arrives as a mouse's does.
+function Click-At($At, [int]$Count = 1, [int]$GapMs = 0, [byte[]]$Hold = @(), [switch]$Right) {
+    Move-Pointer $At.X $At.Y
+    foreach ($key in $Hold) { [KaleoCi.Matrix]::keybd_event($key, 0, 0, [UIntPtr]::Zero) }
+    try {
+        $down, $up = if ($Right) { 0x0008, 0x0010 } else { 0x0002, 0x0004 }
+        for ($i = 0; $i -lt $Count; $i++) {
+            if ($i -gt 0) { Start-Sleep -Milliseconds $GapMs }
+            [KaleoCi.Native]::mouse_event($down, 0, 0, 0, [UIntPtr]::Zero)
+            [KaleoCi.Native]::mouse_event($up, 0, 0, 0, [UIntPtr]::Zero)
+        }
+    } finally {
+        foreach ($key in $Hold) { [KaleoCi.Matrix]::keybd_event($key, 0, 2, [UIntPtr]::Zero) }
+    }
+}
+
+function Click-App([string]$Name, [int]$Count = 1, [int]$GapMs = 0, [byte[]]$Hold = @()) {
+    Click-At (Get-RestCentre "^$Name, ") -Count $Count -GapMs $GapMs -Hold $Hold
+}
+
+# --- Test apps on and off --------------------------------------------------
+
+function Start-Probe([string]$Name) {
+    $p = Start-Process -FilePath $probes[$Name].Exe -ArgumentList "`"$work`"" -PassThru
+    Wait-Until -TimeoutMs 10000 -What "$Name window" -Condition { (Get-Window "$Name 1") -ne [IntPtr]::Zero } | Out-Null
+    if ($probes[$Name].Mode -eq 'two') {
+        Wait-Until -TimeoutMs 10000 -What "$Name second window" -Condition { (Get-Window "$Name 2") -ne [IntPtr]::Zero } | Out-Null
+    }
+    [void](Wait-Button "^$Name, ")
+    return $p
+}
+
+function Stop-Probes {
+    foreach ($name in $probes.Keys) { Get-Process $name -ErrorAction SilentlyContinue | Stop-Process -Force }
+    Get-ChildItem $work -Include '*.flash', '*.hang' -Recurse -ErrorAction SilentlyContinue | Remove-Item -Force
+    Wait-Until -TimeoutMs 8000 -What 'test apps gone from the dock' -Condition {
+        $null -eq (Get-DockButtons | Where-Object { $_.Current.Name -match '^Probe' } | Select-Object -First 1)
+    } | Out-Null
+}
+
+# --- Scenarios -------------------------------------------------------------
+
+# Each gets the run number and throws on the first thing that is wrong.
+$scenarios = [ordered]@{}
+
+$scenarios['click-toggle'] = @{
+    Apps = @('ProbeB', 'ProbeA')
+    Run = {
+        param($n)
+        $a = Get-Window 'ProbeA 1'
+        Set-Front $a
+        Click-App 'ProbeA'
+        Wait-Stable { Test-Iconic $a } 'ProbeA minimised by the click'
+        Expect ((Get-Front) -ne (Get-DockHwnd)) "the dock took the front after minimising (in front: $(Describe (Get-Front)))"
+        Click-App 'ProbeA'
+        Wait-Stable { Test-InFront $a } 'ProbeA back in front after the second click'
+    }
+}
+
+$scenarios['fast-clicks'] = @{
+    Apps = @('ProbeA')
+    Run = {
+        param($n)
+        $a = Get-Window 'ProbeA 1'
+        Set-Front $a
+        $count = 2 + ($n % 4)
+        $gap = 120 + 40 * ($n % 4) # 120 to 240 ms, all under 300
+        Click-App 'ProbeA' -Count $count -GapMs $gap
+        if ($count % 2 -eq 1) { Wait-Stable { Test-Iconic $a } "$count clicks $gap ms apart leave ProbeA minimised" 4000 800 }
+        else { Wait-Stable { Test-InFront $a } "$count clicks $gap ms apart leave ProbeA in front" 4000 800 }
+    }
+}
+
+$scenarios['click-during-animation'] = @{
+    Apps = @('ProbeA')
+    Run = {
+        param($n)
+        $a = Get-Window 'ProbeA 1'
+        Set-Front $a
+        $at = Get-RestCentre '^ProbeA, '
+        # Minimise, and click again while it is still animating down.
+        Click-At $at
+        Start-Sleep -Milliseconds (40 + 10 * ($n % 5))
+        Click-At $at
+        Wait-Stable { Test-InFront $a } 'a click during the minimise brings ProbeA back' 4000 600
+        # Minimise, wait for it, restore, and click again while it animates up.
+        Click-At $at
+        Wait-Stable { Test-Iconic $a } 'ProbeA minimised' 4000 100
+        Click-At $at
+        Start-Sleep -Milliseconds (40 + 10 * ($n % 5))
+        Click-At $at
+        Wait-Stable { Test-Iconic $a } 'a click during the restore minimises ProbeA again' 4000 600
+    }
+}
+
+$scenarios['next-app'] = @{
+    Apps = @('ProbeA', 'ProbeB')
+    Run = {
+        param($n)
+        $a = Get-Window 'ProbeA 1'
+        $b = Get-Window 'ProbeB 1'
+        Set-Front $b
+        Set-Front $a
+        Click-App 'ProbeA'
+        Wait-Stable { Test-Iconic $a } 'ProbeA minimised'
+        # Windows hands the front to the next window, never to the dock.
+        Wait-Stable { Test-InFront $b } "Windows brings ProbeB forward after ProbeA (dock $(Get-DockHwnd))"
+        # The first click on B minimises it: it is in front.
+        Click-App 'ProbeB'
+        Wait-Stable { Test-Iconic $b } 'the first click on ProbeB minimises it'
+        Set-Front $a
+    }
+}
+
+$scenarios['several-windows'] = @{
+    Apps = @('ProbeTwo')
+    Run = {
+        param($n)
+        $one = Get-Window 'ProbeTwo 1'
+        $two = Get-Window 'ProbeTwo 2'
+        Set-Front $two
+        Set-Front $one
+        $at = Get-RestCentre '^ProbeTwo, 2 windows'
+        Click-At $at
+        Wait-Stable { Test-PreviewsShown } 'a click on an app with 2 windows shows its previews' 3000 300
+        Click-At $at
+        Wait-Stable { -not (Test-PreviewsShown) } 'a second click closes them' 3000 300
+        Expect (Test-InFront $one) 'opening and closing the previews leaves the window in front'
+        Click-At $at -Hold ([byte[]](0x11))
+        Wait-Stable { Test-InFront $two } 'Ctrl+click brings the next window forward'
+        Click-At $at -Hold ([byte[]](0x11))
+        Wait-Stable { Test-InFront $one } 'Ctrl+click again wraps round to the first'
+        Move-Pointer 0 0
+        Wait-Stable { -not (Test-PreviewsShown) } 'no previews left open' 3000 100
+    }
+}
+
+$scenarios['windows-churn'] = @{
+    Apps = @('ProbeChurn')
+    Run = {
+        param($n)
+        $main = Get-Window 'ProbeChurn 1'
+        Set-Front $main
+        $before = @(Get-Process ProbeChurn).Count
+        # Clicks land as the second window comes and goes (it lives 400 ms).
+        $at = Get-RestCentre '^ProbeChurn, '
+        for ($i = 0; $i -lt 4; $i++) { Click-At $at; Start-Sleep -Milliseconds (150 + 70 * $i) }
+        Click-At $at
+        Move-Pointer 0 0
+        Start-Sleep -Milliseconds 600
+        Expect (Test-DockAnswers) 'the dock answers while windows come and go'
+        Expect (@(Get-Process ProbeChurn).Count -eq $before) 'clicks never start another copy'
+        Expect ($null -ne (Find-Button '^ProbeChurn, ')) 'the app stays in the dock'
+        Expect ((Get-Front) -ne (Get-DockHwnd)) "the dock never takes the front (in front: $(Describe (Get-Front)))"
+        Close-PreviewsAndMenus
+    }
+}
+
+$scenarios['shortcut-then-mouse'] = @{
+    Apps = @('ProbeA')
+    Run = {
+        param($n)
+        $a = Get-Window 'ProbeA 1'
+        Set-Front $a
+        Send-Keys $script:shortcut
+        Wait-Stable { (Get-Front) -eq (Get-DockHwnd) } 'the shortcut brings the dock forward' 3000 100
+        $script:focused = $null
+        Wait-Until -TimeoutMs 2000 -What 'focus on ProbeA in the dock' -Condition {
+            $script:focused = [Windows.Automation.AutomationElement]::FocusedElement
+            $null -ne $script:focused -and $script:focused.Current.Name -match '^ProbeA, '
+        } | Out-Null
+        if ($n % 2 -eq 0) {
+            # Esc gives the keyboard back; the app is in front again, so a
+            # click minimises it.
+            Send-Keys ([byte[]](0x1B))
+            Wait-Stable { Test-InFront $a } 'Esc gives the keyboard back to ProbeA' 3000 200
+            Click-App 'ProbeA'
+            Wait-Stable { Test-Iconic $a } 'a click after Esc minimises ProbeA'
+        } else {
+            # The dock has the keyboard, so ProbeA is not in front: a click
+            # brings it forward and never minimises it.
+            Click-App 'ProbeA'
+            Wait-Stable { Test-InFront $a } 'a click after the shortcut brings ProbeA forward'
+        }
+    }
+}
+
+$scenarios['menu-while-windows-change'] = @{
+    Apps = @('ProbeA', 'ProbeChurn')
+    Run = {
+        param($n)
+        $a = Get-Window 'ProbeA 1'
+        Set-Front $a
+        $at = Get-RestCentre '^ProbeChurn, '
+        $items = @(Open-ContextMenu $at.X $at.Y)
+        Expect ($items -contains 'Pin to dock') "the menu has its rows ($($items -join ' | '))"
+        # The app's second window comes and goes twice while it is open.
+        $sw = [Diagnostics.Stopwatch]::StartNew()
+        while ($sw.ElapsedMilliseconds -lt 1700) {
+            Expect (Test-MenuShown) 'the menu stays open while the windows change'
+            Start-Sleep -Milliseconds 100
+        }
+        Expect (@(Get-MenuRows).Count -eq $items.Count) 'the menu keeps its rows'
+        if ($n % 2 -eq 0) { Send-Keys ([byte[]](0x1B)) } else { Send-Click 2 300 }
+        Wait-Stable { -not [KaleoCi.Native]::IsWindowVisible((Get-MenuWindow)) } 'the menu closes' 3000 200
+        $front = Get-Front
+        Expect ($front -ne (Get-DockHwnd) -and $front -ne (Get-MenuWindow)) "the keyboard goes back to an app, not the dock (in front: $(Describe $front))"
+        if ($n % 2 -eq 0) { Wait-Stable { Test-InFront $a } 'Esc gives the keyboard back to ProbeA' 3000 100 }
+    }
+}
+
+$scenarios['start-toggle'] = @{
+    Apps = @('ProbeA')
+    Run = {
+        param($n)
+        Set-Front (Get-Window 'ProbeA 1')
+        $at = Get-RestCentre '^Start$'
+        Click-At $at
+        Wait-Stable { Test-StartOpen } 'a click opens Start' 4000 300
+        Click-At $at
+        Wait-Stable { -not (Test-StartOpen) } 'the next click closes Start' 4000 300
+    }
+}
+
+$scenarios['attention'] = @{
+    Apps = @('ProbeFlash', 'ProbeA')
+    Run = {
+        param($n)
+        $f = Get-Window 'ProbeFlash 1'
+        Set-Front (Get-Window 'ProbeA 1')
+        New-Item -ItemType File -Force -Path (Join-Path $work 'ProbeFlash.flash') | Out-Null
+        [void](Wait-Button '^ProbeFlash, .*wants attention' 5000)
+        Click-App 'ProbeFlash'
+        Wait-Stable { Test-InFront $f } 'a click brings the flashing window forward'
+        Wait-Stable { $b = Find-Button '^ProbeFlash, '; $null -ne $b -and $b.Current.Name -notmatch 'wants attention' } 'bringing it forward clears attention' 3000 200
+    }
+}
+
+$scenarios['hung-app'] = @{
+    Apps = @('ProbeA', 'ProbeHang')
+    Run = {
+        param($n)
+        $h = Get-Window 'ProbeHang 1'
+        $a = Get-Window 'ProbeA 1'
+        Wait-Until -TimeoutMs 10000 -What 'ProbeHang answering again' -Condition { -not [KaleoCi.Matrix]::IsHungAppWindow($h) } | Out-Null
+        Set-Front $a
+        New-Item -ItemType File -Force -Path (Join-Path $work 'ProbeHang.hang') | Out-Null
+        Wait-Until -TimeoutMs 9000 -What 'Windows sees ProbeHang as not responding' -Condition { [KaleoCi.Matrix]::IsHungAppWindow($h) } | Out-Null
+        Click-App 'ProbeHang'
+        for ($i = 0; $i -lt 5; $i++) {
+            Expect (Test-DockAnswers) 'the dock answers while the app it clicked is hung'
+            Start-Sleep -Milliseconds 200
+        }
+        $hangButtons = @(Get-DockButtons | Where-Object { $_.Current.Name -match '^ProbeHang' })
+        Expect ($hangButtons.Count -eq 1) "the hung app keeps one slot, its ghost none ($(($hangButtons | ForEach-Object { $_.Current.Name }) -join ' | '))"
+        # Another app works as usual meanwhile.
+        Click-App 'ProbeA'
+        Wait-Stable { (Test-InFront $a) -or (Test-Iconic $a) } 'a click on another app still acts' 4000 100
+        Move-Pointer 0 0
+    }
+}
+
+$scenarios['store-app'] = @{
+    Apps = @('ProbeA')
+    Run = {
+        param($n)
+        $calc = Get-CalculatorWindow
+        if ($calc -eq [IntPtr]::Zero -or -not [KaleoCi.Matrix]::IsWindow($calc)) { throw 'Calculator is not open' }
+        Set-Front $calc
+        Click-App 'Calculator'
+        Wait-Stable { Test-Iconic $calc } 'a click minimises Calculator'
+        Click-App 'Calculator'
+        Wait-Stable { Test-InFront $calc } 'a click brings Calculator back'
+    }
+}
+
+# A Store app's window is the frame Windows draws around it.
+function Get-CalculatorWindow { [KaleoCi.Native]::FindWindowW('ApplicationFrameWindow', 'Calculator') }
+
+function Test-StartOpen {
+    $front = Get-Front
+    return $front -ne [IntPtr]::Zero -and (Get-ProcessName $front) -eq 'StartMenuExperienceHost'
+}
+
+function Close-PreviewsAndMenus {
+    Move-Pointer 0 0
+    if ([KaleoCi.Native]::IsWindowVisible((Get-MenuWindow))) { Send-Keys ([byte[]](0x1B)) }
+    try { Wait-Until -TimeoutMs 3000 -What 'previews and menus closed' -Condition { -not (Test-PreviewsShown) -and -not [KaleoCi.Native]::IsWindowVisible((Get-MenuWindow)) } | Out-Null } catch {}
+}
+
+# --- Run -------------------------------------------------------------------
+
+Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+$dock = Find-InstalledDock
+$logStart = Get-LogLength
+$env:KALEO_LOG = 'debug'
+$run = Start-Dock $dock
+Remove-Item Env:\KALEO_LOG -ErrorAction SilentlyContinue
+Wait-Until -TimeoutMs 10000 -What 'menus ready' -Condition { (Read-LogSince $logStart) -match 'menus ready' } | Out-Null
+$registered = ((Read-LogSince $logStart) -split "`n" | Where-Object { $_ -match 'shortcut: focuses the dock' } | Select-Object -First 1)
+$script:shortcut = if ($registered -match 'Ctrl\+Win\+Alt\+D') { [byte[]](0x11, 0x5B, 0x12, 0x44) } else { [byte[]](0x5B, 0x12, 0x44) }
+Write-Host "dock shortcut: $(if ($script:shortcut.Count -eq 4) { 'Ctrl+Win+Alt+D' } else { 'Win+Alt+D' })"
+
+$calculator = Get-AppxPackage -Name 'Microsoft.WindowsCalculator' -ErrorAction SilentlyContinue
+$results = [ordered]@{}
+$failed = 0
+try {
+    foreach ($id in $scenarios.Keys) {
+        if ($Only.Count -gt 0 -and $Only -notcontains $id) { continue }
+        $scenario = $scenarios[$id]
+        Write-Host "== $id"
+        Stop-Probes
+        if ($id -eq 'store-app') {
+            if (-not $calculator) {
+                Write-Host "  FAIL Calculator is not installed on this runner, so the Store app scenario cannot run"
+                $results[$id] = "0/$Runs (no Calculator)"
+                $failed++
+                continue
+            }
+            Start-Process "shell:AppsFolder\$($calculator.PackageFamilyName)!App"
+            Wait-Until -TimeoutMs 15000 -What 'Calculator window' -Condition { (Get-CalculatorWindow) -ne [IntPtr]::Zero } | Out-Null
+            [void](Wait-Button '^Calculator, ')
+        }
+        foreach ($name in $scenario.Apps) { [void](Start-Probe $name) }
+        $passes = 0
+        for ($n = 1; $n -le $Runs; $n++) {
+            $at = Get-LogLength
+            try {
+                & $scenario.Run $n
+                $passes++
+            } catch {
+                Write-Host "  FAIL run $n of $id`: $($_.Exception.Message)"
+                (Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'apps: (click|the record)|menus: |previews: (closed|shown)|WARN|ERROR' } |
+                    Select-Object -Last 12 | ForEach-Object { Write-Host "    log | $($_.Trim())" }
+                Close-PreviewsAndMenus
+            }
+        }
+        if ($id -eq 'store-app') { Get-Process CalculatorApp, Calculator -ErrorAction SilentlyContinue | Stop-Process -Force }
+        $results[$id] = "$passes/$Runs"
+        Write-Host "  $id`: $passes/$Runs"
+        if ($passes -ne $Runs) { $failed++ }
+        Expect ($null -ne (Get-DockHwnd) -and -not $run.Process.HasExited) 'the dock is still running'
+    }
+} catch {
+    Write-Host "  FAIL $($_.Exception.Message)"
+    $failed++
+} finally {
+    Stop-Probes
+    [void][KaleoCi.Native]::SetCursorPos(0, 0)
+    if (-not $run.Process.HasExited) { Stop-Dock $dock $run.Process }
+    Start-Sleep -Seconds 2
+    if (-not (Test-TaskbarVisible)) { Write-Host '  FAIL the taskbar is not back after quitting'; $failed++ }
+}
+
+Write-Host ''
+Write-Host 'Dock behaviour matrix'
+foreach ($id in $results.Keys) { Write-Host ("  {0,-28} {1}" -f $id, $results[$id]) }
+if ($failed -gt 0) { throw "$failed scenario(s) did not pass $Runs out of $Runs" }

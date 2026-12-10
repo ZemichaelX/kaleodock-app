@@ -34,6 +34,14 @@
 
 .apps > li {
   display: flex;
+  transition: opacity 160ms var(--kd-ease-standard);
+}
+
+/* A new app: its slot holds its place in the dock while the glass grows,
+   then the icon fades in (Apps.tsx). */
+.apps > li[data-entering] {
+  opacity: 0;
+  transition: none;
 }
 
 .app {
@@ -97,6 +105,10 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .apps > li {
+    transition: none;
+  }
+
   .app:hover .app-well {
     opacity: 1;
   }

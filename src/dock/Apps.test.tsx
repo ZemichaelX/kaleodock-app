@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { AppClick, AppIcon, PxRect, DockAppInfo, DockCore, DockPlacement } from "../ipc/core";
-import { Apps, appLabel } from "./Apps";
+import { Apps, ENTER_WAIT_MS, appLabel } from "./Apps";
 import { PREVIEW_DWELL_MS } from "./usePreviewTrigger";
 import { readFileSync } from "node:fs";
 
@@ -159,6 +159,30 @@ describe("Apps", () => {
     });
     expect(screen.getByRole("button", { name: "New, not running" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Old" })).toBeNull();
+  });
+
+  it("opens a new app's slot first and shows its icon after, never at start-up", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const paint = { ...notepad, key: "aumid:paint", name: "Paint" };
+      const { core, emitApps } = fakeCore([notepad]);
+      render(<Apps core={core} edge="bottom" />);
+      await settle();
+      const slot = (name: RegExp) => screen.getByRole("button", { name }).closest("li");
+      expect(slot(/^Notepad/)?.dataset.entering).toBeUndefined();
+      act(() => {
+        emitApps([notepad, paint]);
+      });
+      // In the list, holding its place, but not drawn yet.
+      expect(slot(/^Paint/)?.dataset.entering).toBe("true");
+      expect(slot(/^Notepad/)?.dataset.entering).toBeUndefined();
+      act(() => {
+        vi.advanceTimersByTime(ENTER_WAIT_MS);
+      });
+      expect(slot(/^Paint/)?.dataset.entering).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("shows the icon once Windows gives it, else the first letter", async () => {
