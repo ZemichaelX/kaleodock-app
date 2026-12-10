@@ -37,24 +37,11 @@ $Uia = [Windows.Automation.AutomationElement]
 $Tree = [Windows.Automation.TreeScope]
 function Get-DockHwnd { [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock') }
 function Get-PreviewHwnd { [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock previews') }
-function Get-TooltipHwnd { [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock tooltip') }
-
-# The tooltip is on screen and revealed: clipped to its rounded label, not
-# to the one clear pixel it waits behind while the UI lays it out.
-function Test-TooltipShown {
-    $hwnd = Get-TooltipHwnd
-    if ($hwnd -eq [IntPtr]::Zero -or -not [KaleoCi.Native]::IsWindowVisible($hwnd)) { return $false }
-    $p = Get-WindowRect $hwnd
-    $box = New-Object KaleoCi.Design+Box
-    $kind = [KaleoCi.Design]::GetWindowRgnBox($hwnd, [ref]$box)
-    return $kind -eq 3 -and ($box.Right - $box.Left) -eq ($p.Right - $p.Left) -and ($box.Bottom - $box.Top) -eq ($p.Bottom - $p.Top)
-}
-
 # Figma 683:69688: 12 px off the glass, centred on the icon (as drawn, so
 # the centre the core logs: UI Automation can't see magnify's shift), 32 px
 # tall, 8 px inside the screen, and the text the dock shows.
 function Assert-Tooltip([string]$Name, [int]$GlassTop, [double]$Scale, [long]$Since, [string]$Text) {
-    $t = Get-WindowRect (Get-TooltipHwnd)
+    $t = Get-WindowRect (Get-FlyoutHwnd)
     $gap = Get-FlyoutGap $Scale
     $screen = Get-MonitorRect (Get-DockHwnd)
     $line = (Read-LogSince $Since) -split "`n" | Where-Object { $_ -match 'tooltip: shown' } | Select-Object -Last 1
@@ -68,7 +55,7 @@ function Assert-Tooltip([string]$Name, [int]$GlassTop, [double]$Scale, [long]$Si
     } else {
         Assert $false "$script:prefix $Name logged where it shows"
     }
-    $tip = [Windows.Automation.AutomationElement]::FromHandle((Get-TooltipHwnd)).FindFirst(
+    $tip = [Windows.Automation.AutomationElement]::FromHandle((Get-FlyoutHwnd)).FindFirst(
         [Windows.Automation.TreeScope]::Descendants,
         (New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::ToolTip)))
     $said = if ($tip) { $tip.Current.Name } else { '' }
@@ -384,7 +371,7 @@ try {
                 $m = Get-WindowRect (Get-MenuWindow)
                 Assert ([Math]::Abs(($m.Left + $m.Right) / 2 - $c.X) -le 1) "$script:prefix app menu centred on its icon"
                 Start-Sleep -Milliseconds 300
-                Assert (-not (Test-TooltipShown)) "$script:prefix no tooltip while the app menu is open"
+                Assert (-not (Test-FlyoutShown)) "$script:prefix no tooltip while the app menu is open"
                 Send-Keys ([byte[]](0x1B))
                 Start-Sleep -Milliseconds 400
                 $c = Get-Centre (Wait-Button '^Notepad, ')
@@ -407,28 +394,28 @@ try {
                 Move-Pointer $c.X $c.Y
                 $tipAt = Get-LogLength
                 Send-Click $c.X $c.Y
-                Wait-Until -TimeoutMs 4000 -What 'the tooltip' -Condition { Test-TooltipShown } | Out-Null
+                Wait-Until -TimeoutMs 4000 -What 'the tooltip' -Condition { Test-FlyoutShown } | Out-Null
                 Start-Sleep -Milliseconds 300
-                Save-Popup (Get-TooltipHwnd) 'i-tooltip-name'
+                Save-Popup (Get-FlyoutHwnd) 'i-tooltip-name'
                 Assert-Tooltip 'tooltip' $glassTop ($percent / 100) $tipAt '^Mail$'
                 # It goes as soon as the pointer leaves, and never shows
                 # beside previews: Notepad's open on hover.
                 $c = Get-Centre (Wait-Button '^Notepad, 2 windows')
                 Move-Pointer $c.X $c.Y
                 Start-Sleep -Milliseconds 150
-                Assert (-not (Test-TooltipShown)) "$script:prefix the tooltip goes when the pointer leaves"
+                Assert (-not (Test-FlyoutShown)) "$script:prefix the tooltip goes when the pointer leaves"
                 Wait-Until -TimeoutMs 4000 -What 'previews' -Condition {
                     $p = Get-PreviewHwnd
                     $p -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($p)
                 } | Out-Null
                 Start-Sleep -Milliseconds 600
-                Assert (-not (Test-TooltipShown)) "$script:prefix no tooltip while previews are open"
+                Assert (-not (Test-FlyoutShown)) "$script:prefix no tooltip while previews are open"
                 # A click closes them; the name and window count show.
                 $tipAt = Get-LogLength
                 Send-Click $c.X $c.Y
-                Wait-Until -TimeoutMs 4000 -What 'the tooltip with windows' -Condition { Test-TooltipShown } | Out-Null
+                Wait-Until -TimeoutMs 4000 -What 'the tooltip with windows' -Condition { Test-FlyoutShown } | Out-Null
                 Start-Sleep -Milliseconds 300
-                Save-Popup (Get-TooltipHwnd) 'j-tooltip-windows'
+                Save-Popup (Get-FlyoutHwnd) 'j-tooltip-windows'
                 Assert-Tooltip 'tooltip with windows' $glassTop ($percent / 100) $tipAt '^Notepad, 2 windows$'
                 Move-Pointer 0 0
                 Start-Sleep -Milliseconds 400

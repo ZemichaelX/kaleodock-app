@@ -42,6 +42,64 @@
   z-index: 1;
 }
 
+/* Lifted (Figma "Dock app" Lifted 682:56979 / 682:56989): the dragged icon
+   rides 12 px off the dock in a 48 px Clear glass tile with 14 px corners,
+   the icon at 32 px, unmagnified, without its dot. */
+.app-art::before {
+  content: "";
+  position: absolute;
+  inset: calc(-2px * var(--app-unit));
+  box-sizing: border-box;
+  border: 1px solid var(--kd-rim-edge);
+  border-radius: calc(14px * var(--app-unit));
+  background: var(--kd-glass-clear-fill);
+  box-shadow:
+    var(--kd-shadow-clear),
+    inset 0 -2px 8px var(--kd-rim-shade),
+    inset 0 1px 0.5px var(--kd-rim-highlight);
+  opacity: 0;
+  transform: scale(0.9167); /* 44 / 48: the slot's own size until lifted */
+  transition:
+    opacity 180ms var(--kd-ease-standard),
+    transform 180ms var(--kd-ease-standard);
+}
+
+.apps > li[data-dragging] .app-art {
+  transform: translateY(calc(-12px * var(--app-unit)));
+}
+
+.dock-band[data-edge="top"] .apps > li[data-dragging] .app-art {
+  transform: translateY(calc(12px * var(--app-unit)));
+}
+
+.dock-band[data-edge="left"] .apps > li[data-dragging] .app-art {
+  transform: translateX(calc(12px * var(--app-unit)));
+}
+
+.dock-band[data-edge="right"] .apps > li[data-dragging] .app-art {
+  transform: translateX(calc(-12px * var(--app-unit)));
+}
+
+.apps > li[data-dragging] .app-art::before {
+  opacity: 1;
+  transform: none;
+}
+
+.apps > li[data-dragging] .app-well,
+.apps > li[data-dragging] .app-dot {
+  opacity: 0;
+}
+
+.apps > li[data-dragging] .app-icon {
+  transform: scale(1.1429); /* 32 / 28 */
+}
+
+/* Off the dock: the icon goes to the pointer (the core's flyout window)
+   and its place here stays open, empty. */
+.apps > li[data-away] {
+  opacity: 0;
+}
+
 /* Read by Narrator after a keyboard move; never seen. */
 .apps-status {
   position: absolute;
@@ -120,7 +178,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .apps > li {
+  .apps > li,
+  .app-art::before {
     transition: none;
   }
 

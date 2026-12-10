@@ -1,18 +1,22 @@
-//! The dock's tooltip (Figma "Dock tooltip" 682:56978, rules 683:69688): an
-//! app's name, and its window count with 2 or more, in a small Clear glass
-//! label beside its icon. It lives in a web view of its own (label
-//! "flyout"), made a second after the dock is on screen and kept hidden
-//! until used.
+//! What the dock shows beside or above it without taking focus, in a web
+//! view of its own (label "flyout"), made a second after the dock is on
+//! screen and kept hidden until used:
 //!
-//! The dock asks for it after the pointer rests on an app for 400 ms and no
-//! previews open; it goes as soon as the pointer leaves or presses, and is
-//! never shown while a menu or previews are open (`docs/dock-behaviour.md`).
+//! - The tooltip (Figma "Dock tooltip" 682:56978, rules 683:69688): an
+//!   app's name, and its window count with 2 or more, beside its icon. The
+//!   dock asks for it after the pointer rests on an app for 400 ms and no
+//!   previews open; it goes as soon as the pointer leaves or presses, and is
+//!   never shown while a menu or previews are open.
+//! - An app dragged off the dock (Figma "Lifted outside" 682:56984, rules
+//!   683:69708): its tile, faded, follows the pointer with "Let go to
+//!   cancel" under it, until the pointer is back on the dock or the drag
+//!   ends (`docs/dock-behaviour.md`).
 //!
-//! Its width follows the name, so it is shown in two steps: the window is
-//! put on screen clipped to one clear pixel, the UI lays the label out and
-//! answers `flyout_drawn` with its size, and only then is the window sized
-//! to it, placed beside the dock ([`kaleo_core::flyout::place`]) and
-//! revealed. If the answer never comes nothing is shown.
+//! Their width follows their text, so each is shown in two steps: the
+//! window is put on screen clipped to one clear pixel, the UI lays it out
+//! and answers `flyout_drawn` with its size, and only then is the window
+//! sized to it, placed, clipped to its shapes and revealed. If the answer
+//! never comes nothing is shown.
 //!
 //! Everything here runs on the main thread, where the window lives.
 
@@ -20,25 +24,27 @@ use std::cell::RefCell;
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
-use kaleo_core::appbar::to_px;
-use kaleo_core::flyout::{TOOLTIP_RADIUS_DIP, place};
+use kaleo_core::appbar::{Rect, to_px};
+use kaleo_core::flyout::{TOOLTIP_RADIUS_DIP, ghost_at, ghost_parts, place};
 use kaleo_core::win::popup;
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
 use tauri_specta::Event;
 use tracing::{debug, info, warn};
 use windows::Win32::Foundation::HWND;
 
-use crate::ipc::{APPS, FlyoutChanged, FlyoutView, PxRect};
+use crate::ipc::{APPS, FlyoutChanged, FlyoutContent, FlyoutView, ICONS, PxRect};
 
 pub const LABEL: &str = "flyout";
-/// The longest the window waits for the UI to lay a tooltip out.
+/// The longest the window waits for the UI to lay something out.
 const DRAWN_WITHIN: Duration = Duration::from_millis(150);
 /// The same before the UI has laid out its first: the page may still be
 /// loading.
 const FIRST_DRAWN_WITHIN: Duration = Duration::from_secs(1);
-/// Room for the label to lay out on one line before it is measured, in
-/// DIP: its widest (`.tooltip`'s max-width) and its height.
+/// Room for the UI to lay out on one line before it is measured, in DIP:
+/// the tooltip's widest (`.tooltip`'s max-width) and height, and the
+/// dragged tile with its label.
 const ROOM_DIP: (f64, f64) = (320.0, 32.0);
+const GHOST_ROOM_DIP: (f64, f64) = (160.0, 90.0);
 /// Timer id on the window ("KDFT").
 const GIVE_UP_TIMER: usize = 0x4B44_4654;
 
@@ -46,19 +52,29 @@ static APP: OnceLock<AppHandle> = OnceLock::new();
 /// A copy of what the UI shows, for `current` to read from any thread.
 static SHOWN: Mutex<Option<FlyoutView>> = Mutex::new(None);
 
-struct Tip {
+/// Where what is shown goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Anchor {
+    /// Beside the dock, centred on the icon whose centre (on screen,
+    /// physical pixels) this is: the tooltip.
+    Beside((i32, i32)),
+    /// Held by the pointer: an app dragged off the dock.
+    Pointer,
+}
+
+struct Shown {
     seq: u32,
     key: String,
-    /// The icon's centre on screen, in physical pixels.
-    center: (i32, i32),
-    revealed: bool,
+    anchor: Anchor,
+    /// Its size in physical pixels, once laid out and revealed.
+    size: Option<(i32, i32)>,
 }
 
 struct Flyout {
     hwnd: HWND,
     seq: u32,
-    tip: Option<Tip>,
-    /// The UI has laid out a tooltip: its page is loaded.
+    shown: Option<Shown>,
+    /// The UI has laid something out: its page is loaded.
     painted: bool,
 }
 
@@ -132,7 +148,7 @@ pub fn create(app: &AppHandle) {
             *flyout = Some(Flyout {
                 hwnd,
                 seq: 0,
-                tip: None,
+                shown: None,
                 painted: false,
             });
         }
@@ -140,7 +156,7 @@ pub fn create(app: &AppHandle) {
     info!("tooltips ready");
 }
 
-/// What the tooltip's UI shows now.
+/// What the flyout's UI shows now.
 pub fn current() -> Option<FlyoutView> {
     SHOWN.lock().ok().and_then(|shown| shown.clone())
 }
@@ -152,7 +168,7 @@ fn set_shown(view: Option<FlyoutView>) {
     if let Some(app) = APP.get()
         && let Err(err) = FlyoutChanged(view).emit_to(app, LABEL)
     {
-        warn!(%err, "the tooltip's UI was not told");
+        warn!(%err, "the flyout's UI was not told");
     }
 }
 
@@ -164,7 +180,15 @@ pub fn show_tooltip(key: String, anchor: PxRect) {
 
 /// The pointer left the app, or pressed: the tooltip goes.
 pub fn hide_tooltip() {
-    on_main(Flyout::hide);
+    on_main(|flyout| {
+        if flyout
+            .shown
+            .as_ref()
+            .is_some_and(|shown| matches!(shown.anchor, Anchor::Beside(_)))
+        {
+            flyout.hide();
+        }
+    });
 }
 
 /// Hides the tooltip now. Main thread: a menu or previews about to show
@@ -173,21 +197,35 @@ pub fn hide_now() {
     with_flyout(Flyout::hide);
 }
 
-/// The UI laid tooltip `seq` out at `width` x `height` DIP: it is sized,
-/// placed and revealed.
+/// The app `key` is dragged off the dock (the pointer moved there): its
+/// tile follows the pointer. `None`: back on the dock, it goes.
+pub fn drag_outside(key: Option<String>) {
+    on_main(move |flyout| match key {
+        Some(key) => flyout.ghost(key),
+        None => flyout.drag_ended(),
+    });
+}
+
+/// A drag ended: the dragged tile goes, wherever the pointer is.
+pub fn drag_ended() {
+    on_main(Flyout::drag_ended);
+}
+
+/// The UI laid `seq` out at `width` x `height` DIP: it is sized, placed and
+/// revealed.
 pub fn drawn(seq: u32, width: f64, height: f64) {
     on_main(move |flyout| flyout.reveal(seq, (width, height)));
 }
 
-/// The apps changed: a tooltip goes once its app is gone.
+/// The apps changed: what shows for an app goes once the app is gone.
 pub fn apps_changed(keys: Vec<String>) {
     on_main(move |flyout| {
         if flyout
-            .tip
+            .shown
             .as_ref()
-            .is_some_and(|tip| !keys.contains(&tip.key))
+            .is_some_and(|shown| !keys.contains(&shown.key))
         {
-            debug!("tooltip: its app is gone");
+            debug!("flyout: its app is gone");
             flyout.hide();
         }
     });
@@ -196,8 +234,12 @@ pub fn apps_changed(keys: Vec<String>) {
 unsafe extern "system" fn give_up(hwnd: HWND, _msg: u32, id: usize, _time: u32) {
     popup::stop_soon(hwnd, id);
     with_flyout(|flyout| {
-        if flyout.tip.as_ref().is_some_and(|tip| !tip.revealed) {
-            debug!("tooltip: the UI never laid it out");
+        if flyout
+            .shown
+            .as_ref()
+            .is_some_and(|shown| shown.size.is_none())
+        {
+            debug!("flyout: the UI never laid it out");
             flyout.hide();
         }
     });
@@ -207,6 +249,13 @@ impl Flyout {
     fn show_tooltip(&mut self, key: String, anchor: PxRect) {
         if crate::menu::showing() || crate::preview::showing() {
             debug!("tooltip: not while a menu or previews are open");
+            return;
+        }
+        if self
+            .shown
+            .as_ref()
+            .is_some_and(|shown| shown.anchor == Anchor::Pointer)
+        {
             return;
         }
         let app = APPS
@@ -223,19 +272,6 @@ impl Flyout {
             dock.window.left + anchor.x + anchor.width / 2,
             dock.window.top + anchor.y + anchor.height / 2,
         );
-        self.seq = self.seq.wrapping_add(1);
-        set_shown(Some(FlyoutView {
-            seq: self.seq,
-            name: app.name,
-            windows: u32::try_from(app.windows.len()).unwrap_or(u32::MAX),
-            solid: !kaleo_core::win::theme::transparency_on(),
-        }));
-        self.tip = Some(Tip {
-            seq: self.seq,
-            key,
-            center,
-            revealed: false,
-        });
         let room = place(
             dock.edge,
             dock.glass,
@@ -244,9 +280,93 @@ impl Flyout {
             ROOM_DIP,
             dock.scale,
         );
+        let content = FlyoutContent::Tooltip {
+            name: app.name,
+            windows: u32::try_from(app.windows.len()).unwrap_or(u32::MAX),
+        };
+        self.open(key, Anchor::Beside(center), content, room);
+        debug!(seq = self.seq, "tooltip: asked for");
+    }
+
+    /// The dragged app's tile by the pointer: shown the first time, moved
+    /// with the pointer after.
+    fn ghost(&mut self, key: String) {
+        if let Some(shown) = self
+            .shown
+            .as_ref()
+            .filter(|shown| shown.anchor == Anchor::Pointer && shown.key == key)
+        {
+            if let Some(size) = shown.size {
+                let Some(dock) = crate::dock::geometry() else {
+                    return;
+                };
+                let rect = ghost_at(popup::pointer(), size, dock.scale);
+                if let Err(err) = popup::place(self.hwnd, rect) {
+                    warn!(%err, "drag: could not move the dragged icon");
+                }
+            }
+            return;
+        }
+        let app = APPS
+            .lock()
+            .ok()
+            .and_then(|apps| apps.iter().find(|app| app.key == key).cloned());
+        let Some(app) = app else {
+            return;
+        };
+        let Some(dock) = crate::dock::geometry() else {
+            return;
+        };
+        let icon = ICONS.lock().ok().and_then(|icons| {
+            icons
+                .iter()
+                .find(|icon| icon.key == key)
+                .map(|icon| icon.url.clone())
+        });
+        let room = ghost_at(
+            popup::pointer(),
+            (
+                to_px(GHOST_ROOM_DIP.0, dock.scale),
+                to_px(GHOST_ROOM_DIP.1, dock.scale),
+            ),
+            dock.scale,
+        );
+        let content = FlyoutContent::Ghost {
+            name: app.name,
+            icon,
+        };
+        self.open(key, Anchor::Pointer, content, room);
+        info!("drag: off the dock, the icon follows the pointer");
+    }
+
+    fn drag_ended(&mut self) {
+        if self
+            .shown
+            .as_ref()
+            .is_some_and(|shown| shown.anchor == Anchor::Pointer)
+        {
+            self.hide();
+        }
+    }
+
+    /// Puts `content` on screen at `room`, clipped to one clear pixel, and
+    /// tells the UI to lay it out.
+    fn open(&mut self, key: String, anchor: Anchor, content: FlyoutContent, room: Rect) {
+        self.seq = self.seq.wrapping_add(1);
+        set_shown(Some(FlyoutView {
+            seq: self.seq,
+            content,
+            solid: !kaleo_core::win::theme::transparency_on(),
+        }));
+        self.shown = Some(Shown {
+            seq: self.seq,
+            key,
+            anchor,
+            size: None,
+        });
         popup::veil(self.hwnd);
         if let Err(err) = popup::place(self.hwnd, room) {
-            warn!(%err, "tooltip: could not place the window");
+            warn!(%err, "flyout: could not place the window");
         }
         popup::show(self.hwnd);
         let within = if self.painted {
@@ -264,14 +384,13 @@ impl Flyout {
                 Some(give_up),
             )
         };
-        debug!(seq = self.seq, "tooltip: asked for");
     }
 
     fn reveal(&mut self, seq: u32, size_dip: (f64, f64)) {
-        let Some(tip) = self
-            .tip
+        let Some(shown) = self
+            .shown
             .as_mut()
-            .filter(|tip| tip.seq == seq && !tip.revealed)
+            .filter(|shown| shown.seq == seq && shown.size.is_none())
         else {
             return;
         };
@@ -282,43 +401,56 @@ impl Flyout {
         let Some(dock) = crate::dock::geometry() else {
             return;
         };
-        let rect = place(
-            dock.edge,
-            dock.glass,
-            dock.monitor,
-            tip.center,
-            size_dip,
-            dock.scale,
-        );
+        let size = (to_px(size_dip.0, dock.scale), to_px(size_dip.1, dock.scale));
+        let rect = match shown.anchor {
+            Anchor::Beside(center) => place(
+                dock.edge,
+                dock.glass,
+                dock.monitor,
+                center,
+                size_dip,
+                dock.scale,
+            ),
+            Anchor::Pointer => ghost_at(popup::pointer(), size, dock.scale),
+        };
         popup::stop_soon(self.hwnd, GIVE_UP_TIMER);
         if let Err(err) = popup::place(self.hwnd, rect) {
-            warn!(%err, "tooltip: could not place the window");
+            warn!(%err, "flyout: could not place the window");
             return;
         }
-        popup::round(
-            self.hwnd,
-            rect.width(),
-            rect.height(),
-            to_px(TOOLTIP_RADIUS_DIP, dock.scale),
-        );
-        tip.revealed = true;
-        debug!(
-            seq,
-            ?rect,
-            center_x = tip.center.0,
-            center_y = tip.center.1,
-            "tooltip: shown"
-        );
+        let (width, height) = (rect.width(), rect.height());
+        match shown.anchor {
+            Anchor::Beside(center) => {
+                popup::round(
+                    self.hwnd,
+                    width,
+                    height,
+                    to_px(TOOLTIP_RADIUS_DIP, dock.scale),
+                );
+                debug!(
+                    seq,
+                    ?rect,
+                    center_x = center.0,
+                    center_y = center.1,
+                    "tooltip: shown"
+                );
+            }
+            Anchor::Pointer => {
+                popup::round_parts(self.hwnd, &ghost_parts((width, height), dock.scale));
+                debug!(seq, ?rect, "drag: the dragged icon shown by the pointer");
+            }
+        }
+        shown.size = Some((width, height));
     }
 
     fn hide(&mut self) {
-        if self.tip.take().is_none() {
+        if self.shown.take().is_none() {
             return;
         }
         popup::stop_soon(self.hwnd, GIVE_UP_TIMER);
         popup::veil(self.hwnd);
         popup::hide(self.hwnd);
         set_shown(None);
-        debug!("tooltip: hidden");
+        debug!("flyout: hidden");
     }
 }

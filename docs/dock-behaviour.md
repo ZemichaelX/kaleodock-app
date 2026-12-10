@@ -112,13 +112,19 @@ Notes, row by row:
 - **Drag**: as the taskbar. A press that moves further than Windows' drag
   threshold (`SM_CXDRAG`, 4 px at 100%) picks the app up; less than that
   stays a click, so a click that wobbles never becomes a drag. The icon
-  follows the pointer and the other apps slide apart to show where it
-  will land; releasing on the dock puts it there. Any app moves, pinned
+  lifts 12 px off the dock in a 48 px glass tile (Figma "Lifted",
+  682:56979) and follows the pointer; the other apps slide apart over
+  180 ms to show where it will land; releasing on the dock puts it there
+  and it settles into the gap. Off the dock (Figma "Lifted outside",
+  682:56984) the dock settles, the app's old place stays open, and its
+  tile, faded to 55%, follows the pointer anywhere on the screen with
+  "Let go to cancel" under it; letting go there puts it back. Any app moves, pinned
   or running, and a running app that is not pinned can sit between pins.
   Pinned order is saved at once. An app that is not pinned keeps its place
   while it runs and leaves when it closes; pinning it keeps it where it
   is. Esc, or releasing off the dock, puts it back with nothing changed.
-  Start stays first; widgets and the tray never move with apps. Each drag
+  Start stays first, and Search with it once the dock has Search; apps
+  never go before them or past the widgets and the tray. Each drag
   is logged (`apps: drag`, with the app, from, to and the result).
   Scenarios `drag-reorder-restart`, `drag-unpinned-between-pins`,
   `drag-esc`, `drag-outside`, `drag-windows-churn`, `drag-magnify`,

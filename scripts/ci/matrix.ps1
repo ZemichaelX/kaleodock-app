@@ -936,10 +936,41 @@ $scenarios['drag-outside'] = @{
         Expect ($dockRight -le $screenRight - 16) "room beside the dock to drop (dock ends at $dockRight, screen at $screenRight)"
         $off = if ($n % 2 -eq 0) { [pscustomobject]@{ X = $from.X; Y = $from.Y - 200 } } else { [pscustomobject]@{ X = [int](($dockRight + $screenRight) / 2); Y = $from.Y } }
         $before = @(Get-Process ProbeA, ProbeB, ProbeTwo).Count
+        $rest = @{}
+        foreach ($other in $order) { $rest[$other] = (Get-RestCentre "^$other, ").X }
         $since = Get-LogLength
-        Drag-Pointer $from @([pscustomobject]@{ X = $from.X + $pitch; Y = $from.Y }, $off)
+        Drag-Pointer $from @([pscustomobject]@{ X = $from.X + $pitch; Y = $from.Y }, $off) -Hold
+        try {
+            # Figma 682:56984: off the dock the icon follows the pointer in
+            # its faded tile, "Let go to cancel" under it; its old place in
+            # the dock stays open and the others are back at rest.
+            Wait-Until -TimeoutMs 2000 -What 'the dragged icon by the pointer' -Condition { Test-FlyoutShown } | Out-Null
+            $scale = [KaleoCi.Native]::GetDpiForWindow((Get-DockHwnd)) / 96
+            $tile = [int][math]::Round(48 * $scale)
+            $hold = [int][math]::Round(30 * $scale)
+            $g = Get-WindowRect (Get-FlyoutHwnd)
+            $heldX = $g.Left + [int](($g.Right - $g.Left - $tile) / 2) + $hold
+            $heldY = $g.Top + $hold
+            Expect ([math]::Abs($heldX - $off.X) -le 2 -and [math]::Abs($heldY - $off.Y) -le 2) "the tile is held at the pointer (held at $heldX,$heldY; pointer $($off.X),$($off.Y))"
+            Expect ((Read-LogSince $since) -match 'drag: off the dock, the icon follows the pointer') 'the core logged the icon off the dock'
+            # It follows: a move of 40 px takes the window with it.
+            $further = [pscustomobject]@{ X = $off.X - 40; Y = $off.Y }
+            Send-PointerTo $further.X $further.Y
+            Wait-Until -TimeoutMs 1000 -What 'the tile following the pointer' -Condition { (Get-WindowRect (Get-FlyoutHwnd)).Left -eq $g.Left - 40 } | Out-Null
+            Start-Sleep -Milliseconds 350
+            $band = Get-Band
+            Expect ((Find-Drawn $band $name).Width -eq 0) "$name is not drawn in the dock while it is off it"
+            foreach ($other in $order | Where-Object { $_ -ne $name }) {
+                $drawn = Find-Drawn $band $other
+                Expect ([math]::Abs($drawn.Centre - $rest[$other]) -le 2) "$other is back at its place, leaving $name's open (drawn at $($drawn.Centre), rests at $($rest[$other]))"
+            }
+        } finally {
+            Start-Sleep -Milliseconds 80
+            Release-Left
+        }
         $line = Wait-DragLog $since $name 'cancelled'
         Expect ($line -match 'Outside') "the drop is off the dock ($line)"
+        Wait-Until -TimeoutMs 1000 -What 'the dragged icon gone' -Condition { -not [KaleoCi.Native]::IsWindowVisible((Get-FlyoutHwnd)) } | Out-Null
         Expect-Order $order 'a drop off the dock puts the app back'
         Expect ((Get-DragLines $since).Count -eq 1) 'one drag'
         Expect (@(Get-Process ProbeA, ProbeB, ProbeTwo).Count -eq $before) 'nothing started'

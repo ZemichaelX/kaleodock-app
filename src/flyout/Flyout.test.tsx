@@ -1,7 +1,7 @@
 import { act, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FlyoutCore, FlyoutView } from "../ipc/core";
-import { Flyout, windowCount } from "./Flyout";
+import { CANCEL_LABEL, Flyout, windowCount } from "./Flyout";
 import { readFileSync } from "node:fs";
 
 function fakeCore() {
@@ -54,7 +54,11 @@ describe("Flyout", () => {
   });
 
   it("shows the name only, measured in whole pixels, then tells the core its size", async () => {
-    const { core, container } = await mounted({ seq: 3, name: "Notepad", windows: 1, solid: false });
+    const { core, container } = await mounted({
+      seq: 3,
+      content: { kind: "tooltip", name: "Notepad", windows: 1 },
+      solid: false,
+    });
     expect(screen.getByRole("tooltip").textContent).toBe("Notepad");
     expect(container.querySelector(".tooltip-count")).toBeNull();
     expect(load).toHaveBeenCalledWith(expect.any(String), "Notepad");
@@ -64,23 +68,64 @@ describe("Flyout", () => {
       vi.advanceTimersToNextFrame();
     });
     expect(core.flyoutDrawn).toHaveBeenCalledWith(3, 105, 32);
-    expect(screen.getByRole("tooltip").style.width).toBe("105px");
+    expect(container.querySelector<HTMLElement>(".flyout")?.style.width).toBe("105px");
   });
 
   it("adds the window count in the secondary ink from 2 windows", async () => {
-    const { container } = await mounted({ seq: 4, name: "Telegram", windows: 2, solid: false });
+    const { container } = await mounted({
+      seq: 4,
+      content: { kind: "tooltip", name: "Telegram", windows: 2 },
+      solid: false,
+    });
     expect(container.querySelector(".tooltip-name")?.textContent).toBe("Telegram");
     expect(container.querySelector(".tooltip-count")?.textContent).toBe("2 windows");
     expect(screen.getByRole("tooltip").getAttribute("aria-label")).toBe("Telegram, 2 windows");
   });
 
   it("draws solid when Windows' transparency effects are off, and goes with None", async () => {
-    const { emit } = await mounted({ seq: 5, name: "Paint", windows: 0, solid: true });
-    expect(screen.getByRole("tooltip").dataset.solid).toBe("true");
+    const { emit, container } = await mounted({
+      seq: 5,
+      content: { kind: "tooltip", name: "Paint", windows: 0 },
+      solid: true,
+    });
+    expect(container.querySelector<HTMLElement>(".flyout")?.dataset.solid).toBe("true");
     act(() => {
       emit(null);
     });
     expect(screen.queryByRole("tooltip")).toBeNull();
+  });
+
+  it("shows an app dragged off the dock as its faded tile with 'Let go to cancel', and reports its size", async () => {
+    const { core, container } = await mounted({
+      seq: 9,
+      content: { kind: "ghost", name: "Telegram", icon: "data:image/png;base64,AA==" },
+      solid: false,
+    });
+    expect(container.querySelector(".ghost-tile img")?.getAttribute("src")).toBe("data:image/png;base64,AA==");
+    expect(screen.getByRole("tooltip").textContent).toBe(CANCEL_LABEL);
+    expect(screen.getByRole("tooltip").getAttribute("aria-label")).toBe("Telegram: Let go to cancel");
+    act(() => {
+      vi.advanceTimersToNextFrame();
+      vi.advanceTimersToNextFrame();
+    });
+    expect(core.flyoutDrawn).toHaveBeenCalledWith(9, 105, 32);
+  });
+
+  it("an app with no icon yet shows its first letter in the tile", async () => {
+    const { container } = await mounted({
+      seq: 10,
+      content: { kind: "ghost", name: "Paint", icon: null },
+      solid: false,
+    });
+    expect(container.querySelector(".ghost-icon-blank")?.textContent).toBe("P");
+  });
+
+  it("draws the dragged tile as Figma's lifted tile at 55%, 10 px above its label", () => {
+    const css = readFileSync("src/flyout/Flyout.css", "utf8");
+    expect(css).toMatch(
+      /\.ghost-tile \{[^}]*width: 48px;[^}]*height: 48px;[^}]*border-radius: 14px;[^}]*opacity: 0\.55;/s,
+    );
+    expect(css).toMatch(/\.flyout \{[^}]*gap: 10px;/s);
   });
 
   it("matches Figma's label: 32 px tall, 7 x 12 padding, radius 10, a 6 px gap", () => {

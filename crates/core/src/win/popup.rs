@@ -4,7 +4,9 @@
 use std::ffi::c_void;
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
-use windows::Win32::Graphics::Gdi::{CreateRectRgn, CreateRoundRectRgn, SetWindowRgn};
+use windows::Win32::Graphics::Gdi::{
+    CombineRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject, RGN_OR, SetWindowRgn,
+};
 use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use windows::Win32::UI::Input::KeyboardAndMouse::{INPUT, INPUT_MOUSE, SendInput};
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
@@ -157,6 +159,40 @@ pub fn round(hwnd: HWND, width: i32, height: i32, radius: i32) {
     set_region(hwnd, region);
 }
 
+/// Clips `hwnd` (ours) to several rounded rectangles (physical pixels from
+/// its top left, each with its corner radius): a window that draws more
+/// than one shape, such as a dragged tile and its label.
+pub fn round_parts(hwnd: HWND, parts: &[(Rect, i32)]) {
+    // SAFETY: plain values; the region is handed to the window below.
+    let region = unsafe { CreateRectRgn(0, 0, 0, 0) };
+    if region.is_invalid() {
+        return;
+    }
+    for (part, radius) in parts {
+        let diameter = 2 * (*radius).max(0);
+        // SAFETY: plain values; freed below.
+        let shape = unsafe {
+            CreateRoundRectRgn(
+                part.left,
+                part.top,
+                part.right + 1,
+                part.bottom + 1,
+                diameter,
+                diameter,
+            )
+        };
+        if shape.is_invalid() {
+            continue;
+        }
+        // SAFETY: both regions are ours and valid; the result goes into
+        // `region`.
+        let _ = unsafe { CombineRgn(Some(region), Some(region), Some(shape), RGN_OR) };
+        // SAFETY: ours, combined into `region` and no longer needed.
+        let _ = unsafe { DeleteObject(shape.into()) };
+    }
+    set_region(hwnd, region);
+}
+
 /// Clips `hwnd` (ours) to its top-left pixel, which the card's rounded
 /// corner leaves clear: the window is on screen, so its web view paints,
 /// but nothing of it shows.
@@ -174,7 +210,7 @@ fn set_region(hwnd: HWND, region: windows::Win32::Graphics::Gdi::HRGN) {
     // checks the handle.
     if unsafe { SetWindowRgn(hwnd, Some(region), true) } == 0 {
         // SAFETY: not taken by the window, so still ours to free.
-        let _ = unsafe { windows::Win32::Graphics::Gdi::DeleteObject(region.into()) };
+        let _ = unsafe { DeleteObject(region.into()) };
     }
 }
 

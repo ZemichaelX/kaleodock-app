@@ -58,7 +58,33 @@ export function atRest(spring: Spring, target: number): boolean {
   return Math.abs(spring.value - target) < restScale && Math.abs(spring.velocity) < restSpeed;
 }
 
-/** A slide (drag offsets, in px) close enough to rest to stop animating. */
-export function slideAtRest(spring: Spring, target: number): boolean {
-  return Math.abs(spring.value - target) < 0.25 && Math.abs(spring.velocity) < 2;
+/** How long a drag slide takes: neighbours opening a gap, an icon settling (Figma 683:69708). */
+export const SLIDE_MS = 180;
+
+/** A drag slide (px along the dock): a tween from `from` to `to`, `t` from 0 to 1. */
+export interface Slide {
+  from: number;
+  to: number;
+  value: number;
+  t: number;
+}
+
+/** A slide standing still at `value`. */
+export function still(value: number): Slide {
+  return { from: value, to: value, value, t: 1 };
+}
+
+/** Eases out, close to the dock's standard curve: quick to start, soft to land. */
+function easeOut(t: number): number {
+  return 1 - (1 - t) ** 3;
+}
+
+/**
+ * Advances a slide by `dt` seconds toward `target`. A new target starts a
+ * fresh tween from where the slide is now, so nothing jumps.
+ */
+export function slideTo(slide: Slide, target: number, dt: number): Slide {
+  const now = slide.to === target ? slide : { from: slide.value, to: target, value: slide.value, t: 0 };
+  const t = Math.min(1, now.t + (dt * 1000) / SLIDE_MS);
+  return { ...now, t, value: now.from + (now.to - now.from) * easeOut(t) };
 }

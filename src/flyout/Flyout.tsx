@@ -34,20 +34,26 @@ export function windowCount(windows: number): string | null {
   return windows >= 2 ? `${String(windows)} windows` : null;
 }
 
+/** What follows an app dragged off the dock (Figma 682:56984). */
+export const CANCEL_LABEL = "Let go to cancel";
+
 interface FlyoutProps {
   core: FlyoutCore;
 }
 
 /**
- * The dock's tooltip (Figma "Dock tooltip" 682:56978): the app's name, and
- * its window count from 2, in a Clear glass label. Its width follows the
- * name, so once the bundled font is ready it is measured, set to whole
- * pixels and reported; the core then sizes the window to it, places it
- * beside the dock (crates/core/src/flyout.rs) and shows it.
+ * What the dock shows beside or above it without taking focus: the
+ * tooltip (Figma "Dock tooltip" 682:56978), the app's name and its window
+ * count from 2 in a Clear glass label; or an app dragged off the dock
+ * (Figma "Lifted outside" 682:56984), its tile faded to 55% with "Let go
+ * to cancel" under it. Their width follows the text, so once the bundled
+ * font is ready they are measured, set to whole pixels and reported; the
+ * core then sizes the window to them, places it (crates/core/src/flyout.rs)
+ * and shows it.
  */
 export function Flyout({ core }: FlyoutProps) {
   const view = useFlyout(core);
-  const tipRef = useRef<HTMLDivElement>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!view) return;
@@ -55,7 +61,7 @@ export function Flyout({ core }: FlyoutProps) {
     let first = 0;
     let second = 0;
     const measure = () => {
-      const element = tipRef.current;
+      const element = rootRef.current;
       if (!live || !element) return;
       element.style.width = "";
       const box = element.getBoundingClientRect();
@@ -68,9 +74,9 @@ export function Flyout({ core }: FlyoutProps) {
         });
       });
     };
-    const element = tipRef.current;
+    const element = rootRef.current;
     if (!element) return;
-    // The label is measured in the font it is drawn in, never a fallback.
+    // Measured in the font it is drawn in, never a fallback.
     void document.fonts.load(getComputedStyle(element).font, element.textContent).then(measure, measure);
     return () => {
       live = false;
@@ -80,17 +86,30 @@ export function Flyout({ core }: FlyoutProps) {
   }, [core, view]);
 
   if (!view) return null;
-  const count = windowCount(view.windows);
+  const { content } = view;
+  if (content.kind === "ghost") {
+    return (
+      <div ref={rootRef} className="flyout flyout-ghost" data-solid={view.solid || undefined}>
+        <div className="ghost-tile" aria-hidden="true">
+          {content.icon ? (
+            <img className="ghost-icon" src={content.icon} alt="" draggable={false} />
+          ) : (
+            <span className="ghost-icon ghost-icon-blank">{content.name.slice(0, 1)}</span>
+          )}
+        </div>
+        <div className="tooltip" role="tooltip" aria-label={`${content.name}: ${CANCEL_LABEL}`}>
+          <span className="tooltip-name">{CANCEL_LABEL}</span>
+        </div>
+      </div>
+    );
+  }
+  const count = windowCount(content.windows);
   return (
-    <div
-      ref={tipRef}
-      className="tooltip"
-      role="tooltip"
-      aria-label={count ? `${view.name}, ${count}` : view.name}
-      data-solid={view.solid || undefined}
-    >
-      <span className="tooltip-name">{view.name}</span>
-      {count && <span className="tooltip-count">{count}</span>}
+    <div ref={rootRef} className="flyout" data-solid={view.solid || undefined}>
+      <div className="tooltip" role="tooltip" aria-label={count ? `${content.name}, ${count}` : content.name}>
+        <span className="tooltip-name">{content.name}</span>
+        {count && <span className="tooltip-count">{count}</span>}
+      </div>
     </div>
   );
 }

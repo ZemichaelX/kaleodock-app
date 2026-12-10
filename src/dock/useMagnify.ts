@@ -1,16 +1,19 @@
 import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import type { PointerEvent, RefObject } from "react";
-import { atRest, shifts, slideAtRest, step, targetScale } from "./magnify";
-import type { Spring } from "./magnify";
+import { atRest, shifts, slideTo, step, still, targetScale } from "./magnify";
+import type { Slide, Spring } from "./magnify";
 
 /**
  * A drag in progress: the dragged slot sits `offset` px from its rest
  * place, and the others slide by their `gaps` to open the drop slot.
+ * `away`: the pointer is off the dock, so the slot is hidden and its old
+ * place stays open (the core shows the icon by the pointer).
  */
 export interface DragMotion {
   key: string;
   offset: number;
   gaps: ReadonlyMap<string, number>;
+  away: boolean;
 }
 
 interface Magnify {
@@ -37,26 +40,27 @@ interface Motion {
   last: number;
   drag: DragMotion | null;
   /** Each slot's drag slide, by key, in px. */
-  slides: Map<string, Spring>;
+  slides: Map<string, Slide>;
 }
 
 /**
- * Steps each slot's drag slide toward its gap (0 without a drag). With
- * `animate` off (reduced motion) slides jump. Returns whether any moves.
+ * Steps each slot's drag slide toward its gap (0 without a drag), over
+ * SLIDE_MS. With `animate` off (reduced motion) slides jump. Returns
+ * whether any moves.
  */
 function slide(motion: Motion, keys: ReadonlySet<string>, dt: number, animate: boolean): boolean {
   let moving = false;
   for (const key of keys) {
     if (motion.drag?.key === key) {
-      motion.slides.set(key, { value: motion.drag.offset, velocity: 0 });
+      motion.slides.set(key, still(motion.drag.offset));
       continue;
     }
     const target = motion.drag?.gaps.get(key) ?? 0;
-    const now = motion.slides.get(key) ?? { value: 0, velocity: 0 };
-    const next = animate ? step(now, target, dt) : { value: target, velocity: 0 };
-    if (slideAtRest(next, target)) {
+    const now = motion.slides.get(key) ?? still(0);
+    const next = animate ? slideTo(now, target, dt) : still(target);
+    if (next.t >= 1) {
       if (target === 0) motion.slides.delete(key);
-      else motion.slides.set(key, { value: target, velocity: 0 });
+      else motion.slides.set(key, still(target));
     } else {
       motion.slides.set(key, next);
       moving = true;
@@ -85,11 +89,13 @@ function advance(motion: Motion, list: HTMLElement, vertical: boolean, now: numb
   let moving = false;
   const scales: number[] = [];
   const keys = new Set<string>();
+  // An app dragged off the dock leaves the dock at rest, unmagnified.
+  const pointer = motion.drag?.away ? null : motion.pointer;
   for (const slot of slots) {
     // Rest positions (layout, not transforms), so the pointer never chases
     // the slots it moves.
     const centre = start(slot) + length(slot) / 2;
-    const target = motion.pointer === null ? 1 : targetScale(motion.pointer - centre, pitch);
+    const target = pointer === null ? 1 : targetScale(pointer - centre, pitch);
     const key = slot.dataset.slot ?? "";
     keys.add(key);
     const spring = step(motion.springs.get(key) ?? { value: 1, velocity: 0 }, target, dt);
@@ -112,11 +118,15 @@ function advance(motion: Motion, list: HTMLElement, vertical: boolean, now: numb
     // slide to magnify's shift.
     const shift = dragged ? drag.offset : (moved[at] ?? 0) + (motion.slides.get(key)?.value ?? 0);
     const scale = scales[at] ?? 1;
+    // The dragged icon is lifted in its glass tile (Apps.css), unmagnified;
+    // off the dock it hides, and its place stays open.
     if (dragged) slot.dataset.dragging = "";
     else delete slot.dataset.dragging;
+    if (dragged && drag.away) slot.dataset.away = "";
+    else delete slot.dataset.away;
     slot.style.transform = shift === 0 ? "" : `translate${vertical ? "Y" : "X"}(${String(shift)}px)`;
     const art = slot.querySelector<HTMLElement>("[data-art]");
-    if (art) art.style.transform = scale === 1 ? "" : `scale(${String(scale)})`;
+    if (art) art.style.transform = scale === 1 || dragged ? "" : `scale(${String(scale)})`;
   }
   return moving;
 }
@@ -200,7 +210,7 @@ export function useMagnify(list: RefObject<HTMLElement | null>, vertical: boolea
       const state = motion.current;
       if (!drag && state.drag) {
         // Released: the dragged slot springs home from where it is.
-        state.slides.set(state.drag.key, { value: state.drag.offset, velocity: 0 });
+        state.slides.set(state.drag.key, still(state.drag.offset));
       }
       state.drag = drag;
       run();
@@ -212,7 +222,7 @@ export function useMagnify(list: RefObject<HTMLElement | null>, vertical: boolea
     (from: ReadonlyMap<string, number>) => {
       const state = motion.current;
       state.drag = null;
-      for (const [key, value] of from) state.slides.set(key, { value, velocity: 0 });
+      for (const [key, value] of from) state.slides.set(key, still(value));
       run();
     },
     [run],

@@ -8,6 +8,7 @@ fn main() {
         "dock_ready",
         "dock_settled",
         "drag_app",
+        "drag_outside",
         "drag_started",
         "flyout_drawn",
         "focus_window",

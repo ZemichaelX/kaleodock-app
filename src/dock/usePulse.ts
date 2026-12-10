@@ -42,10 +42,7 @@ export function usePulse(
       }
       if (glow.current) {
         running.push(
-          glow.current.animate(
-            [{ opacity: 0 }, { opacity: glowPeak, offset: 0.3 }, { opacity: 0 }],
-            timing,
-          ),
+          glow.current.animate([{ opacity: 0 }, { opacity: glowPeak, offset: 0.3 }, { opacity: 0 }], timing),
         );
       }
     };

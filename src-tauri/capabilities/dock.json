@@ -11,6 +11,7 @@
     "allow-dock-ready",
     "allow-dock-settled",
     "allow-drag-app",
+    "allow-drag-outside",
     "allow-drag-started",
     "allow-get-app-icons",
     "allow-get-apps",

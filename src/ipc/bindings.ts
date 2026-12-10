@@ -29,11 +29,16 @@ export const commands = {
 	 */
 	dragApp: (key: string, end: AppDragEnd, options?: InvokeOptions) => __TAURI_INVOKE<void>("drag_app", { key, end }, options),
 	/**
+	 *  An app being dragged is off the dock (the pointer moved there): its
+	 *  tile follows the pointer. `None`: back on the dock.
+	 */
+	dragOutside: (key: string | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("drag_outside", { key }, options),
+	/**
 	 *  A press on an app moved past the drag threshold: a drag began. Esc
 	 *  cancels it until `dragApp` says it ended.
 	 */
 	dragStarted: (options?: InvokeOptions) => __TAURI_INVOKE<void>("drag_started", undefined, options),
-	/**  The tooltip's UI laid tooltip `seq` out at `width` x `height` (DIP). */
+	/**  The flyout's UI laid `seq` out at `width` x `height` (DIP). */
 	flyoutDrawn: (seq: number, width: number | null, height: number | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("flyout_drawn", { seq, width, height }, options),
 	getAppIcons: (options?: InvokeOptions) => __TAURI_INVOKE<AppIcon[]>("get_app_icons", undefined, options),
 	getApps: (options?: InvokeOptions) => __TAURI_INVOKE<DockAppInfo[]>("get_apps", undefined, options),
@@ -46,7 +51,7 @@ export const commands = {
 	 */
 	getDragThreshold: (options?: InvokeOptions) => __TAURI_INVOKE<number>("get_drag_threshold", undefined, options),
 	/**  The tooltip on screen now, for a UI that (re)loads. */
-	getFlyout: (options?: InvokeOptions) => __TAURI_INVOKE<FlyoutView | null>("get_flyout", undefined, options),
+	getFlyout: (options?: InvokeOptions) => __TAURI_INVOKE<FlyoutView_Serialize | null>("get_flyout", undefined, options),
 	getMenu: (options?: InvokeOptions) => __TAURI_INVOKE<MenuView_Serialize | null>("get_menu", undefined, options),
 	/**  The previews on screen now, for a previews UI that (re)loads. */
 	getPreview: (options?: InvokeOptions) => __TAURI_INVOKE<WindowPreview | null>("get_preview", undefined, options),
@@ -255,24 +260,68 @@ export type DockWindowInfo = {
  */
 export type DragEscape = null;
 
-/**  The tooltip changed, or went (`None`). */
+/**  The flyout changed, or went (`None`). */
 export type FlyoutChanged = FlyoutChanged_Serialize | FlyoutChanged_Deserialize;
 
-/**  The tooltip changed, or went (`None`). */
-export type FlyoutChanged_Deserialize = FlyoutView | null;
+/**  The flyout changed, or went (`None`). */
+export type FlyoutChanged_Deserialize = FlyoutView_Deserialize | null;
 
-/**  The tooltip changed, or went (`None`). */
-export type FlyoutChanged_Serialize = FlyoutView | null;
+/**  The flyout changed, or went (`None`). */
+export type FlyoutChanged_Serialize = FlyoutView_Serialize | null;
+
+/**  What the flyout window shows. */
+export type FlyoutContent = FlyoutContent_Serialize | FlyoutContent_Deserialize;
+
+/**  What the flyout window shows. */
+export type FlyoutContent_Deserialize = 
+/**
+ *  An app's name and how many windows it has (the UI adds the count
+ *  from 2).
+ */
+{ kind: "tooltip"; name: string; windows: number } | 
+/**
+ *  An app dragged off the dock: its icon (a data URL, when Windows gave
+ *  one) in a faded tile, with "Let go to cancel" under it.
+ */
+{ kind: "ghost"; name: string; icon?: string | null };
+
+/**  What the flyout window shows. */
+export type FlyoutContent_Serialize = 
+/**
+ *  An app's name and how many windows it has (the UI adds the count
+ *  from 2).
+ */
+{ kind: "tooltip"; name: string; windows: number } | 
+/**
+ *  An app dragged off the dock: its icon (a data URL, when Windows gave
+ *  one) in a faded tile, with "Let go to cancel" under it.
+ */
+{ kind: "ghost"; name: string; icon: string | null };
 
 /**
- *  What the tooltip shows: an app's name and how many windows it has (the
- *  UI adds the count from 2). `seq` changes with every tooltip; the UI
- *  answers `flyout_drawn` with its size once it has laid it out.
+ *  `seq` changes with everything shown; the UI answers `flyout_drawn` with
+ *  its size once it has laid it out.
  */
-export type FlyoutView = {
+export type FlyoutView = FlyoutView_Serialize | FlyoutView_Deserialize;
+
+/**
+ *  `seq` changes with everything shown; the UI answers `flyout_drawn` with
+ *  its size once it has laid it out.
+ */
+export type FlyoutView_Deserialize = {
 	seq: number,
-	name: string,
-	windows: number,
+	content: FlyoutContent_Deserialize,
+	/**  Windows' transparency effects are off: drawn solid. */
+	solid: boolean,
+};
+
+/**
+ *  `seq` changes with everything shown; the UI answers `flyout_drawn` with
+ *  its size once it has laid it out.
+ */
+export type FlyoutView_Serialize = {
+	seq: number,
+	content: FlyoutContent_Serialize,
 	/**  Windows' transparency effects are off: drawn solid. */
 	solid: boolean,
 };

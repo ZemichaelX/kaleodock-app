@@ -13,12 +13,16 @@ interface Press {
   y: number;
 }
 
-/** A drag in progress. `grab`: where the pointer holds the slot, from its start. */
+/**
+ * A drag in progress. `grab`: where the pointer holds the slot, from its
+ * start. `away`: the pointer is off the dock.
+ */
 interface Dragging {
   key: string;
   pointerId: number;
   grab: number;
   to: number;
+  away: boolean;
 }
 
 interface Options {
@@ -57,6 +61,14 @@ function readSlots(list: HTMLElement, vertical: boolean): Slot[] {
     }));
 }
 
+/** The pointer is over the dock: along the glass, and within the dock window across it. */
+function overDock(list: HTMLElement, event: { clientX: number; clientY: number }, vertical: boolean): boolean {
+  const glass = list.parentElement?.getBoundingClientRect();
+  if (!glass) return false;
+  const view = { width: window.innerWidth, height: window.innerHeight };
+  return onDock({ x: event.clientX, y: event.clientY }, glass, view, vertical);
+}
+
 /** Where each app slot is drawn now (transforms included), along the dock. */
 function drawnAt(list: HTMLElement, vertical: boolean): Map<string, number> {
   const box = list.getBoundingClientRect();
@@ -84,6 +96,26 @@ export function useDrag({ core, list: listRef, vertical, apps, move, setDrag, ca
   const pending = useRef<Map<string, number> | null>(null);
   const refocus = useRef<string | null>(null);
   const [announcement, setAnnouncement] = useState("");
+  const followFrame = useRef(0);
+
+  /**
+   * Off the dock the core shows the icon by the pointer; this tells it,
+   * once a frame at most, that the pointer moved (`key`) or came back
+   * (`null`), and it reads the pointer itself.
+   */
+  const follow = useCallback(
+    (key: string | null) => {
+      cancelAnimationFrame(followFrame.current);
+      if (key === null) {
+        void core.dragOutside(null);
+        return;
+      }
+      followFrame.current = requestAnimationFrame(() => {
+        void core.dragOutside(key);
+      });
+    },
+    [core],
+  );
 
   useEffect(() => {
     let live = true;
@@ -111,6 +143,8 @@ export function useDrag({ core, list: listRef, vertical, apps, move, setDrag, ca
       const element = listRef.current;
       if (!drag || !element) return;
       dragging.current = null;
+      // The core takes the icon by the pointer away as the drag ends.
+      cancelAnimationFrame(followFrame.current);
       if (element.hasPointerCapture(drag.pointerId)) element.releasePointerCapture(drag.pointerId);
       const from = apps.findIndex((app) => app.key === drag.key);
       if (end.kind === "dropped" && from >= 0 && end.to !== from) {
@@ -135,6 +169,20 @@ export function useDrag({ core, list: listRef, vertical, apps, move, setDrag, ca
         finish({ kind: "lost" });
         return;
       }
+      // Off the dock (where letting go cancels): the icon shows by the
+      // pointer, in the core's window, and its old place stays open.
+      const away = !overDock(element, event, vertical);
+      if (away) {
+        drag.to = slots.indexOf(slot);
+        if (!drag.away) setDrag({ key: drag.key, offset: 0, gaps: new Map(), away: true });
+        drag.away = true;
+        follow(drag.key);
+        return;
+      }
+      if (drag.away) {
+        drag.away = false;
+        follow(null);
+      }
       // The drop place follows the pointer (past the last app is the last
       // place); the icon itself stays between the first and last places.
       const held = along(event) - drag.grab + slot.size / 2;
@@ -146,9 +194,10 @@ export function useDrag({ core, list: listRef, vertical, apps, move, setDrag, ca
         key: drag.key,
         offset: centre - slot.size / 2 - slot.start,
         gaps: gaps(slots, drag.key, drag.to, pitch),
+        away: false,
       });
     },
-    [along, finish, listRef, setDrag, vertical],
+    [along, finish, follow, listRef, setDrag, vertical],
   );
 
   const begin = useCallback(
@@ -162,6 +211,7 @@ export function useDrag({ core, list: listRef, vertical, apps, move, setDrag, ca
         pointerId: event.pointerId,
         grab: along({ clientX: from.x, clientY: from.y }) - slot.start,
         to: apps.findIndex((app) => app.key === from.key),
+        away: false,
       };
       suppressClick.current = true;
       onStart();
@@ -206,11 +256,9 @@ export function useDrag({ core, list: listRef, vertical, apps, move, setDrag, ca
     (event: PointerEvent<HTMLUListElement>) => {
       press.current = null;
       const drag = dragging.current;
-      const glass = listRef.current?.parentElement?.getBoundingClientRect();
-      if (!drag || !glass) return;
-      const view = { width: window.innerWidth, height: window.innerHeight };
-      const point = { x: event.clientX, y: event.clientY };
-      finish(onDock(point, glass, view, vertical) ? { kind: "dropped", to: drag.to } : { kind: "outside" });
+      const element = listRef.current;
+      if (!drag || !element) return;
+      finish(overDock(element, event, vertical) ? { kind: "dropped", to: drag.to } : { kind: "outside" });
     },
     [finish, listRef, vertical],
   );

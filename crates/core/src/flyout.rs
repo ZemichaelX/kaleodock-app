@@ -11,6 +11,14 @@ use crate::tokens::DOCK_FLYOUT_GAP;
 pub const SIDE_DIP: f64 = 8.0;
 /// The tooltip's corner radius (Figma "Dock tooltip" 682:56978), in DIP.
 pub const TOOLTIP_RADIUS_DIP: f64 = 10.0;
+/// An app dragged off the dock (Figma "Lifted outside" 682:56984): its
+/// 48 px glass tile with 14 px corners follows the pointer, held 30 px in
+/// from the tile's top left, and the "Let go to cancel" label sits 10 px
+/// under it. In DIP.
+pub const GHOST_TILE_DIP: f64 = 48.0;
+pub const GHOST_TILE_RADIUS_DIP: f64 = 14.0;
+pub const GHOST_LABEL_TOP_DIP: f64 = 58.0;
+pub const GHOST_HOLD_DIP: f64 = 30.0;
 
 /// Where a part of `size_dip` goes, in physical pixels, for a dock on
 /// `edge` whose glass is at `glass`, on `monitor`, for the icon centred at
@@ -63,6 +71,52 @@ pub fn place(
         right: left + width,
         bottom: top + height,
     }
+}
+
+/// Where the dragged tile and its label go, a window of `size` physical
+/// pixels with the pointer at `pointer`: the tile is centred at the top of
+/// the window and the pointer holds it [`GHOST_HOLD_DIP`] in.
+#[must_use]
+pub fn ghost_at(pointer: (i32, i32), size: (i32, i32), scale: f64) -> Rect {
+    let tile = to_px(GHOST_TILE_DIP, scale);
+    let hold = to_px(GHOST_HOLD_DIP, scale);
+    let left = pointer.0 - (size.0 - tile) / 2 - hold;
+    let top = pointer.1 - hold;
+    Rect {
+        left,
+        top,
+        right: left + size.0,
+        bottom: top + size.1,
+    }
+}
+
+/// The two shapes of that window, in its own pixels, with their corner
+/// radii: the tile centred at the top, the label across the bottom.
+#[must_use]
+pub fn ghost_parts(size: (i32, i32), scale: f64) -> [(Rect, i32); 2] {
+    let tile = to_px(GHOST_TILE_DIP, scale);
+    let left = (size.0 - tile) / 2;
+    let label = to_px(GHOST_LABEL_TOP_DIP, scale);
+    [
+        (
+            Rect {
+                left,
+                top: 0,
+                right: left + tile,
+                bottom: tile,
+            },
+            to_px(GHOST_TILE_RADIUS_DIP, scale),
+        ),
+        (
+            Rect {
+                left: 0,
+                top: label,
+                right: size.0,
+                bottom: size.1,
+            },
+            to_px(TOOLTIP_RADIUS_DIP, scale),
+        ),
+    ]
 }
 
 #[cfg(test)]
@@ -181,5 +235,48 @@ mod tests {
             1.5,
         );
         assert_eq!(at.right, 1908);
+    }
+
+    #[test]
+    fn a_tile_dragged_off_the_dock_is_held_where_figma_draws_the_pointer() {
+        // Figma 683:58167: tile 48 x 48, "Let go to cancel" 112 x 32 at
+        // 58, so the window is 112 x 90 and the tile starts 32 px in.
+        let at = ghost_at((500, 400), (112, 90), 1.0);
+        assert_eq!(
+            at,
+            Rect {
+                left: 438,
+                top: 370,
+                right: 550,
+                bottom: 460
+            }
+        );
+        // 125%: 140 x 113 px, the tile 60 px, held 38 px in.
+        let at = ghost_at((500, 400), (140, 113), 1.25);
+        assert_eq!((at.left, at.top), (500 - 40 - 38, 362));
+    }
+
+    #[test]
+    fn the_dragged_tile_and_its_label_are_its_only_shapes() {
+        let [(tile, tile_radius), (label, label_radius)] = ghost_parts((112, 90), 1.0);
+        assert_eq!(
+            tile,
+            Rect {
+                left: 32,
+                top: 0,
+                right: 80,
+                bottom: 48
+            }
+        );
+        assert_eq!(
+            label,
+            Rect {
+                left: 0,
+                top: 58,
+                right: 112,
+                bottom: 90
+            }
+        );
+        assert_eq!((tile_radius, label_radius), (14, 10));
     }
 }

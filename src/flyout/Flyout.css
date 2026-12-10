@@ -1,3 +1,20 @@
+/* What the core shows in the flyout window, laid out from its top left and
+   measured whole (Flyout.tsx). */
+.flyout {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.flyout > .tooltip {
+  align-self: stretch;
+  justify-content: center;
+}
+
 /* The dock's tooltip (Figma "Dock tooltip" 682:56978): a Clear glass label,
    32 px tall, 7 px by 12 px padding inside a 1 px rim, radius 10. The name
    is Funnel Sans Medium 12/16; the window count follows it 6 px on in the
@@ -10,9 +27,6 @@
 .tooltip {
   --tooltip-fill: #fbfaf7a0;
 
-  position: absolute;
-  top: 0;
-  left: 0;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -43,12 +57,12 @@
 }
 
 /* Transparency effects off in Windows: the same tint, solid. */
-.tooltip[data-solid] {
+.flyout[data-solid] .tooltip {
   --tooltip-fill: #fbfaf7;
 }
 
 @media (prefers-color-scheme: dark) {
-  .tooltip[data-solid] {
+  .flyout[data-solid] .tooltip {
     --tooltip-fill: #0e1014;
   }
 }
@@ -64,6 +78,53 @@
   color: var(--kd-ink-secondary);
 }
 
+/* An app dragged off the dock (Figma "Lifted outside" 682:56984): the
+   lifted tile, 48 px with 14 px corners and the icon at 32 px, faded to
+   55% while letting go here would cancel. Its label is a tooltip at full
+   strength, 10 px under it. */
+.ghost-tile {
+  position: relative;
+  flex: none;
+  box-sizing: border-box;
+  width: 48px;
+  height: 48px;
+  border: 1px solid var(--kd-rim-edge);
+  border-radius: 14px;
+  background: var(--kd-glass-clear-fill);
+  box-shadow:
+    inset 0 -2px 8px var(--kd-rim-shade),
+    inset 0 1px 0.5px var(--kd-rim-highlight);
+  opacity: 0.55;
+}
+
+.flyout[data-solid] .ghost-tile {
+  background: #fbfaf7;
+}
+
+@media (prefers-color-scheme: dark) {
+  .flyout[data-solid] .ghost-tile {
+    background: #0e1014;
+  }
+}
+
+.ghost-icon {
+  position: absolute;
+  top: 7px;
+  left: 7px;
+  width: 32px;
+  height: 32px;
+}
+
+.ghost-icon-blank {
+  display: grid;
+  place-items: center;
+  border-radius: 9px;
+  background: var(--kd-fill-well);
+  color: var(--kd-ink-primary);
+  font-size: 15px;
+  font-weight: 500;
+}
+
 @media (forced-colors: active) {
   .tooltip {
     background: Canvas;
@@ -74,5 +135,11 @@
 
   .tooltip-count {
     color: CanvasText;
+  }
+
+  .ghost-tile {
+    background: Canvas;
+    border-color: CanvasText;
+    box-shadow: none;
   }
 }

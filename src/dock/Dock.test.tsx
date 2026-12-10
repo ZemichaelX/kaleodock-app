@@ -54,6 +54,7 @@ function fakeCore() {
     getDragThreshold: vi.fn(() => Promise.resolve(4)),
     dragStarted: vi.fn(() => Promise.resolve()),
     dragApp: vi.fn(() => Promise.resolve()),
+    dragOutside: vi.fn(() => Promise.resolve()),
     onDragEscape: vi.fn(() => Promise.resolve(() => undefined)),
   } satisfies DockCore;
   return {

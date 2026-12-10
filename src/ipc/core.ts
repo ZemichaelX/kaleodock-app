@@ -80,6 +80,11 @@ export interface DockCore extends IconSource {
   dragStarted: () => Promise<void>;
   /** A drag ended: the core moves the app and saves the pins, or logs why not. */
   dragApp: (key: string, end: AppDragEnd) => Promise<void>;
+  /**
+   * The dragged app is off the dock: the core shows it by the pointer
+   * (`key`), or takes it away (`null`, back on the dock).
+   */
+  dragOutside: (key: string | null) => Promise<void>;
   /** Esc was pressed during the drag. */
   onDragEscape: (listener: () => void) => Promise<() => void>;
 }
@@ -157,6 +162,7 @@ export const tauriCore: DockCore = {
   getDragThreshold: () => commands.getDragThreshold(),
   dragStarted: () => commands.dragStarted(),
   dragApp: (key, end) => commands.dragApp(key, end),
+  dragOutside: (key) => commands.dragOutside(key),
   onDragEscape: (listener) =>
     events.dragEscape.listen(() => {
       listener();

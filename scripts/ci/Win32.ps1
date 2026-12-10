@@ -15,6 +15,7 @@ public struct APPBARDATA {
 [DllImport("user32.dll")] public static extern int GetSystemMetrics(int index);
 [DllImport("user32.dll")] public static extern bool IsWindowVisible(System.IntPtr hwnd);
 [DllImport("user32.dll")] public static extern bool GetWindowRect(System.IntPtr hwnd, out RECT rect);
+[DllImport("user32.dll")] public static extern int GetWindowRgnBox(System.IntPtr hwnd, out RECT box);
 [DllImport("user32.dll")] public static extern uint GetDpiForSystem();
 [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
 [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint dx, uint dy, uint data, System.UIntPtr extra);
@@ -306,6 +307,21 @@ function Invoke-MenuItem([string]$Name) {
 # The flyout gap (design/tokens.json dock.navWidth.flyoutGap): everything
 # above the dock sits this far from the glass. In physical pixels at $Scale.
 function Get-FlyoutGap([double]$Scale) { [int][math]::Round(12 * $Scale) }
+
+# The window for the tooltip and for an app dragged off the dock.
+function Get-FlyoutHwnd { [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock tooltip') }
+
+# It is on screen and revealed: clipped to its rounded shapes (a complex
+# region as big as the window), not to the one clear pixel it waits behind
+# while the UI lays it out.
+function Test-FlyoutShown {
+    $hwnd = Get-FlyoutHwnd
+    if ($hwnd -eq [IntPtr]::Zero -or -not [KaleoCi.Native]::IsWindowVisible($hwnd)) { return $false }
+    $p = Get-WindowRect $hwnd
+    $box = New-Object KaleoCi.Native+RECT
+    $kind = [KaleoCi.Native]::GetWindowRgnBox($hwnd, [ref]$box)
+    return $kind -eq 3 -and ($box.Right - $box.Left) -eq ($p.Right - $p.Left) -and ($box.Bottom - $box.Top) -eq ($p.Bottom - $p.Top)
+}
 
 # The open menu must sit fully beside the dock's glass, exactly $GapPx away
 # (a pixel either way for rounding), and be the window a click on it

@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppClick, AppDragEnd, AppIcon, PxRect, DockAppInfo, DockCore, DockPlacement } from "../ipc/core";
 import { Apps, ENTER_WAIT_MS, appLabel } from "./Apps";
+import { SLIDE_MS } from "./magnify";
 import { PREVIEW_DWELL_MS, TOOLTIP_DWELL_MS } from "./usePreviewTrigger";
 import { readFileSync } from "node:fs";
 
@@ -73,6 +74,7 @@ function fakeCore(initial: DockAppInfo[], icons: AppIcon[] = []) {
     getDragThreshold: vi.fn(() => Promise.resolve(4)),
     dragStarted: vi.fn(() => Promise.resolve()),
     dragApp: vi.fn<(key: string, end: AppDragEnd) => Promise<void>>(() => Promise.resolve()),
+    dragOutside: vi.fn<(key: string | null) => Promise<void>>(() => Promise.resolve()),
     onDragEscape: vi.fn((next: () => void) => {
       escapeListener = next;
       return Promise.resolve(() => {
@@ -579,6 +581,51 @@ describe("Apps drag to reorder", () => {
     expect(core.dragApp).toHaveBeenLastCalledWith("b", { kind: "escape" });
     expect(core.dragApp).toHaveBeenCalledTimes(2);
     expect(order()).toEqual(["A", "B", "C"]);
+  });
+
+  it("off the dock: hides the app's slot, keeps its place open and has the core show it by the pointer", async () => {
+    vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
+    try {
+      const { core } = await renderApps();
+      const slot = () => document.querySelector<HTMLElement>('li[data-slot="a"]');
+      fireEvent.pointerDown(button("A"), pointer(75));
+      fireEvent.pointerMove(button("A"), pointer(140));
+      act(() => {
+        vi.advanceTimersToNextFrame();
+      });
+      expect(slot()?.dataset.dragging).toBe("");
+      expect(slot()?.dataset.away).toBeUndefined();
+      // Up off the dock: the core is told once a frame, with the app.
+      fireEvent.pointerMove(button("A"), pointer(140, -40));
+      fireEvent.pointerMove(button("A"), pointer(150, -60));
+      expect(core.dragOutside).not.toHaveBeenCalled();
+      act(() => {
+        vi.advanceTimersToNextFrame();
+      });
+      expect(core.dragOutside).toHaveBeenCalledTimes(1);
+      expect(core.dragOutside).toHaveBeenLastCalledWith("a");
+      expect(slot()?.dataset.away).toBe("");
+      // Its old place stays open: B, which had slid into it, slides back
+      // (and magnify settles: the pointer is off the dock).
+      act(() => {
+        vi.advanceTimersByTime(SLIDE_MS + 1000);
+      });
+      expect(document.querySelector<HTMLElement>('li[data-slot="b"]')?.style.transform).toBe("");
+      // Back on the dock: the core takes it away at once.
+      fireEvent.pointerMove(button("A"), pointer(140, 30));
+      expect(core.dragOutside).toHaveBeenLastCalledWith(null);
+      act(() => {
+        vi.advanceTimersToNextFrame();
+      });
+      expect(slot()?.dataset.away).toBeUndefined();
+      // Let go off the dock: nothing moves.
+      fireEvent.pointerMove(button("A"), pointer(140, -40));
+      fireEvent.pointerUp(button("A"), pointer(140, -40, 0));
+      expect(core.dragApp).toHaveBeenLastCalledWith("a", { kind: "outside" });
+      expect(order()).toEqual(["A", "B", "C"]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("moves the focused app with Alt+Shift+arrows, keeps its focus and says where it went", async () => {

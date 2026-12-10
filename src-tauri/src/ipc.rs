@@ -283,6 +283,7 @@ fn drag_app<R: Runtime>(app: AppHandle<R>, key: String, end: AppDragEnd) {
     {
         use kaleo_core::win::apps::DragEnd;
         crate::dock::dragging(&app, false);
+        crate::flyout::drag_ended();
         let place = |to: u32| usize::try_from(to).unwrap_or(usize::MAX);
         let end = match end {
             AppDragEnd::Dropped { to } => DragEnd::Dropped(place(to)),
@@ -297,20 +298,30 @@ fn drag_app<R: Runtime>(app: AppHandle<R>, key: String, end: AppDragEnd) {
     let _ = (app, key, end);
 }
 
-/// What the tooltip shows: an app's name and how many windows it has (the
-/// UI adds the count from 2). `seq` changes with every tooltip; the UI
-/// answers `flyout_drawn` with its size once it has laid it out.
+/// What the flyout window shows.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum FlyoutContent {
+    /// An app's name and how many windows it has (the UI adds the count
+    /// from 2).
+    Tooltip { name: String, windows: u32 },
+    /// An app dragged off the dock: its icon (a data URL, when Windows gave
+    /// one) in a faded tile, with "Let go to cancel" under it.
+    Ghost { name: String, icon: Option<String> },
+}
+
+/// `seq` changes with everything shown; the UI answers `flyout_drawn` with
+/// its size once it has laid it out.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct FlyoutView {
     pub seq: u32,
-    pub name: String,
-    pub windows: u32,
+    pub content: FlyoutContent,
     /// Windows' transparency effects are off: drawn solid.
     pub solid: bool,
 }
 
-/// The tooltip changed, or went (`None`).
+/// The flyout changed, or went (`None`).
 #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
 pub struct FlyoutChanged(pub Option<FlyoutView>);
 
@@ -335,7 +346,19 @@ fn hide_tooltip() {
     crate::flyout::hide_tooltip();
 }
 
-/// The tooltip's UI laid tooltip `seq` out at `width` x `height` (DIP).
+/// An app being dragged is off the dock (the pointer moved there): its
+/// tile follows the pointer. `None`: back on the dock.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn drag_outside(key: Option<String>) {
+    #[cfg(windows)]
+    crate::flyout::drag_outside(key);
+    #[cfg(not(windows))]
+    let _ = key;
+}
+
+/// The flyout's UI laid `seq` out at `width` x `height` (DIP).
 #[tauri::command]
 #[specta::specta]
 fn flyout_drawn(seq: u32, width: f64, height: f64) {
@@ -723,6 +746,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             dock_ready::<tauri::Wry>,
             dock_settled::<tauri::Wry>,
             drag_app::<tauri::Wry>,
+            drag_outside,
             drag_started::<tauri::Wry>,
             flyout_drawn,
             get_app_icons,
