@@ -31,32 +31,43 @@ export function restingSlotPx(button: Element): PxRect {
 
 /** How long the pointer rests on an app before its previews open. */
 export const PREVIEW_DWELL_MS = 400;
+/** How long it rests before the app's name shows, as on the Windows 11 taskbar. */
+export const TOOLTIP_DWELL_MS = 400;
 
 export interface PreviewTrigger {
   /** The pointer arrived on an app's slot. */
   enter: (app: DockAppInfo, slot: Element) => void;
-  /** The pointer left the slot (the core waits a moment before closing). */
+  /** The pointer left the slot (the core waits a moment before closing previews). */
   leave: () => void;
-  /** A menu, or the pointer off the dock: no previews now. */
+  /** A menu, a drag, or the pointer off the dock: no previews or tooltip now. */
   dismiss: () => void;
+  /** A press on the dock: the tooltip goes. Previews are the click's to decide. */
+  pressed: () => void;
   /**
    * A click on an app: no hover previews from this rest. The core closes
    * or toggles any that show once it has decided the click, so nothing is
-   * sent here that could arrive after that decision.
+   * sent here that could arrive after that decision. A running app's name
+   * and window count show if the pointer stays.
    */
-  clicked: () => void;
+  clicked: (app: DockAppInfo, slot: Element) => void;
 }
 
 /**
- * Opens window previews after the pointer rests on a running app. Once
- * they are open, moving to another running app switches at once.
+ * What resting the pointer on an app shows (`docs/dock-behaviour.md`):
+ * a running app's window previews, else its name (the tooltip). Once
+ * previews are open, moving to another running app switches at once. The
+ * tooltip goes as soon as the pointer leaves or presses; the core never
+ * shows it while a menu or previews are open.
  */
 export function usePreviewTrigger(core: DockCore): PreviewTrigger {
   const timer = useRef<number | undefined>(undefined);
+  const tipTimer = useRef<number | undefined>(undefined);
   const open = useRef(false);
+  const tipAsked = useRef(false);
   useEffect(
     () => () => {
       window.clearTimeout(timer.current);
+      window.clearTimeout(tipTimer.current);
     },
     [],
   );
@@ -69,19 +80,38 @@ export function usePreviewTrigger(core: DockCore): PreviewTrigger {
       open.current = true;
       void core.showPreview(key, slotPx(slot));
     };
+    // Only sent when a tooltip was asked for: most pointer moves have none.
+    const hideTip = () => {
+      window.clearTimeout(tipTimer.current);
+      tipTimer.current = undefined;
+      if (!tipAsked.current) return;
+      tipAsked.current = false;
+      void core.hideTooltip();
+    };
+    const tipLater = (key: string, slot: Element) => {
+      tipTimer.current = window.setTimeout(() => {
+        tipTimer.current = undefined;
+        tipAsked.current = true;
+        void core.showTooltip(key, slotPx(slot));
+      }, TOOLTIP_DWELL_MS);
+    };
     // Always tells the core: a click may have opened previews (an app
     // with several windows) that this never saw; the core ignores it when
     // none show. Never sent for a click itself (see `clicked`).
     const dismiss = () => {
       cancel();
+      hideTip();
       open.current = false;
       void core.hidePreview();
     };
     return {
       enter: (app, slot) => {
         cancel();
+        hideTip();
         if (app.windows.length === 0) {
-          dismiss();
+          open.current = false;
+          void core.hidePreview();
+          tipLater(app.key, slot);
         } else if (open.current) {
           show(app.key, slot);
         } else {
@@ -94,12 +124,16 @@ export function usePreviewTrigger(core: DockCore): PreviewTrigger {
       // another app first; moving to another app keeps switching at once.
       leave: () => {
         cancel();
+        hideTip();
         void core.hidePreview();
       },
       dismiss,
-      clicked: () => {
+      pressed: hideTip,
+      clicked: (app, slot) => {
         cancel();
+        hideTip();
         open.current = false;
+        if (app.windows.length > 0) tipLater(app.key, slot);
       },
     };
   }, [core]);

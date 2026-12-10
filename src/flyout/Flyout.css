@@ -1,0 +1,78 @@
+/* The dock's tooltip (Figma "Dock tooltip" 682:56978): a Clear glass label,
+   32 px tall, 7 px by 12 px padding inside a 1 px rim, radius 10. The name
+   is Funnel Sans Medium 12/16; the window count follows it 6 px on in the
+   secondary ink.
+
+   As with the menus, the core blurs what is behind the window and clips it
+   to the label, and the drop shadow is left out: it would fall outside the
+   window. The tint is the menus' tint, so the name keeps a contrast of
+   4.5:1 or more over anything behind it. */
+.tooltip {
+  --tooltip-fill: #fbfaf7a0;
+
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  max-width: 320px;
+  height: 32px;
+  padding: 7px 12px;
+  overflow: hidden;
+  border: 1px solid var(--kd-rim-edge);
+  border-radius: 10px;
+  background: var(--tooltip-fill);
+  box-shadow:
+    inset 0 1px 0.5px var(--kd-rim-highlight),
+    inset 0 -2px 8px var(--kd-rim-shade);
+  color: var(--kd-ink-primary);
+  font-family: var(--kd-type-text-label-family);
+  font-size: var(--kd-type-text-label-size);
+  font-weight: var(--kd-type-text-label-weight);
+  line-height: var(--kd-type-text-label-line);
+  letter-spacing: var(--kd-type-text-label-tracking);
+  white-space: nowrap;
+}
+
+@media (prefers-color-scheme: dark) {
+  .tooltip {
+    --tooltip-fill: #0e1014ad;
+  }
+}
+
+/* Transparency effects off in Windows: the same tint, solid. */
+.tooltip[data-solid] {
+  --tooltip-fill: #fbfaf7;
+}
+
+@media (prefers-color-scheme: dark) {
+  .tooltip[data-solid] {
+    --tooltip-fill: #0e1014;
+  }
+}
+
+.tooltip-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tooltip-count {
+  flex: none;
+  color: var(--kd-ink-secondary);
+}
+
+@media (forced-colors: active) {
+  .tooltip {
+    background: Canvas;
+    border-color: CanvasText;
+    box-shadow: none;
+    color: CanvasText;
+  }
+
+  .tooltip-count {
+    color: CanvasText;
+  }
+}

@@ -47,7 +47,7 @@ function AppSlot({ app, icon, entering, core, preview }: SlotProps) {
     void core.openAppMenu(app.key, restingSlotPx(event.currentTarget), keyboard, !keyboard && event.shiftKey);
   };
   const click = (event: MouseEvent<HTMLButtonElement>, middle: boolean) => {
-    preview.clicked();
+    preview.clicked(app, event.currentTarget);
     void core.clickApp(app.key, {
       ctrl: event.ctrlKey,
       shift: event.shiftKey,
@@ -315,6 +315,7 @@ export function Apps({ core, edge }: AppsProps) {
         }}
         onPointerDown={(event) => {
           delete event.currentTarget.dataset.keys;
+          preview.pressed();
           drag.onPointerDown(event);
         }}
         onBlur={(event) => {

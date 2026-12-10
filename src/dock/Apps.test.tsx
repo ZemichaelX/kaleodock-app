@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppClick, AppDragEnd, AppIcon, PxRect, DockAppInfo, DockCore, DockPlacement } from "../ipc/core";
 import { Apps, ENTER_WAIT_MS, appLabel } from "./Apps";
-import { PREVIEW_DWELL_MS } from "./usePreviewTrigger";
+import { PREVIEW_DWELL_MS, TOOLTIP_DWELL_MS } from "./usePreviewTrigger";
 import { readFileSync } from "node:fs";
 
 const notepad: DockAppInfo = {
@@ -68,6 +68,8 @@ function fakeCore(initial: DockAppInfo[], icons: AppIcon[] = []) {
     openStart: vi.fn(() => Promise.resolve()),
     showPreview: vi.fn<(key: string, anchor: PxRect) => Promise<void>>(() => Promise.resolve()),
     hidePreview: vi.fn(() => Promise.resolve()),
+    showTooltip: vi.fn<(key: string, anchor: PxRect) => Promise<void>>(() => Promise.resolve()),
+    hideTooltip: vi.fn(() => Promise.resolve()),
     getDragThreshold: vi.fn(() => Promise.resolve(4)),
     dragStarted: vi.fn(() => Promise.resolve()),
     dragApp: vi.fn<(key: string, end: AppDragEnd) => Promise<void>>(() => Promise.resolve()),
@@ -407,6 +409,97 @@ describe("Apps", () => {
       // previews opened and close them (IPC calls keep no order).
       expect(core.hidePreview).not.toHaveBeenCalled();
       expect(core.clickApp).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("Apps tooltip", () => {
+  const running = {
+    ...notepad,
+    key: "aumid:telegram",
+    name: "Telegram",
+    windows: [{ id: "1", title: "a", minimized: false }],
+  };
+
+  it("shows a closed app's name after the pointer rests 400 ms, and hides it when the pointer leaves", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const { core } = fakeCore([notepad]);
+      render(<Apps core={core} edge="bottom" />);
+      await settle();
+      const button = screen.getByRole("button", { name: "Notepad, not running" });
+      fireEvent.pointerEnter(button);
+      vi.advanceTimersByTime(TOOLTIP_DWELL_MS - 1);
+      expect(core.showTooltip).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      expect(core.showTooltip).toHaveBeenCalledWith(notepad.key, expect.objectContaining({ x: 0, y: 0 }));
+      expect(core.hideTooltip).not.toHaveBeenCalled();
+      fireEvent.pointerLeave(button);
+      expect(core.hideTooltip).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("goes on a press, and never asks for a tooltip the pointer left before", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const { core } = fakeCore([notepad]);
+      const { container } = render(<Apps core={core} edge="bottom" />);
+      await settle();
+      const button = screen.getByRole("button", { name: "Notepad, not running" });
+      fireEvent.pointerEnter(button);
+      vi.advanceTimersByTime(TOOLTIP_DWELL_MS - 1);
+      fireEvent.pointerLeave(button);
+      vi.advanceTimersByTime(TOOLTIP_DWELL_MS);
+      expect(core.showTooltip).not.toHaveBeenCalled();
+      // Nothing was asked for, so nothing is sent to hide.
+      expect(core.hideTooltip).not.toHaveBeenCalled();
+      fireEvent.pointerEnter(button);
+      vi.advanceTimersByTime(TOOLTIP_DWELL_MS);
+      const list = container.querySelector("ul.apps");
+      if (!list) throw new Error("no list");
+      fireEvent.pointerDown(list, { pointerId: 1, button: 0, buttons: 1 });
+      expect(core.hideTooltip).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a running app shows previews on hover, not its name; after a click its name and count show", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const { core } = fakeCore([running]);
+      render(<Apps core={core} edge="bottom" />);
+      await settle();
+      const button = screen.getByRole("button", { name: "Telegram, 1 window" });
+      fireEvent.pointerEnter(button);
+      vi.advanceTimersByTime(PREVIEW_DWELL_MS);
+      expect(core.showPreview).toHaveBeenCalledTimes(1);
+      expect(core.showTooltip).not.toHaveBeenCalled();
+      fireEvent.click(button);
+      vi.advanceTimersByTime(TOOLTIP_DWELL_MS);
+      expect(core.showTooltip).toHaveBeenCalledWith(running.key, expect.anything());
+      expect(core.showPreview).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a menu or a drag takes the tooltip away", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const { core } = fakeCore([notepad]);
+      render(<Apps core={core} edge="bottom" />);
+      await settle();
+      const button = screen.getByRole("button", { name: "Notepad, not running" });
+      fireEvent.pointerEnter(button);
+      vi.advanceTimersByTime(TOOLTIP_DWELL_MS);
+      fireEvent.contextMenu(button);
+      expect(core.hideTooltip).toHaveBeenCalledTimes(1);
+      expect(core.openAppMenu).toHaveBeenCalled();
     } finally {
       vi.useRealTimers();
     }

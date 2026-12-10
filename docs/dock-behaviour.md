@@ -78,7 +78,7 @@ desktop.
 | Right-click | App menu | App menu | App menu |
 | Shift+right-click | App menu | Window menu | Window menu |
 | Wheel | Nothing | Nothing | Nothing |
-| Hover | Name label after 400 ms | Window previews after 400 ms | Window previews after 400 ms |
+| Hover | Tooltip (its name) after 400 ms | Window previews after 400 ms | Window previews after 400 ms |
 | Drag | Moves the app along the dock | Same | Same |
 
 Notes, row by row:
@@ -106,9 +106,9 @@ Notes, row by row:
 - **Wheel**: the taskbar does nothing with the wheel on a button. Over open
   window previews, the wheel moves through the windows when there are more
   than fit.
-- **Hover**: the name label is the taskbar's tooltip. The previews follow
-  the pointer from app to app at once once they are open, and close 250 ms
-  after the pointer leaves both the app and the previews.
+- **Hover**: the tooltip is the taskbar's (see Tooltip below). The
+  previews follow the pointer from app to app at once once they are open,
+  and close 250 ms after the pointer leaves both the app and the previews.
 - **Drag**: as the taskbar. A press that moves further than Windows' drag
   threshold (`SM_CXDRAG`, 4 px at 100%) picks the app up; less than that
   stays a click, so a click that wobbles never becomes a drag. The icon
@@ -233,6 +233,27 @@ Figma "Window previews" (464:27495).
 - More than fit on the screen: the wheel moves by whole tiles.
 - The previews close when a menu opens, when the app is clicked, or 250 ms
   after the pointer leaves both the app and the previews.
+
+## Tooltip
+
+Figma "Dock tooltip" (682:56978), rules 683:69688.
+
+- Shows the app's name after the pointer rests on it for 400 ms, as on the
+  Windows 11 taskbar. With 2 or more windows the count follows the name
+  ("Telegram 2 windows", the count in the secondary ink).
+- It shows wherever resting does not open previews: on an app that is not
+  running, and on a running app after a click, while the pointer stays.
+- Goes as soon as the pointer leaves the app or presses. Never shown while
+  window previews or a menu are open: previews or a menu opening take it
+  away, and a drag starting does too.
+- Placement: 12 px off the glass (the flyout gap) on the side away from
+  the screen edge, centred on the icon, slid along the dock to stay 8 px
+  inside the screen.
+- Look: Clear glass label, 32 px tall, 7 px by 12 px padding, 10 px
+  corners; Funnel Sans Medium 12/16. As with the menus the tint is a
+  little stronger than Figma's Clear glass so the name stays legible over
+  anything, and the drop shadow is left out (it would fall outside the
+  window).
 
 ## The matrix
 

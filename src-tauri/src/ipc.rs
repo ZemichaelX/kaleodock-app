@@ -265,7 +265,10 @@ fn get_drag_threshold() -> u32 {
 #[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
 fn drag_started<R: Runtime>(app: AppHandle<R>) {
     #[cfg(windows)]
-    crate::dock::dragging(&app, true);
+    {
+        crate::flyout::hide_tooltip();
+        crate::dock::dragging(&app, true);
+    }
     #[cfg(not(windows))]
     let _ = app;
 }
@@ -292,6 +295,64 @@ fn drag_app<R: Runtime>(app: AppHandle<R>, key: String, end: AppDragEnd) {
     }
     #[cfg(not(windows))]
     let _ = (app, key, end);
+}
+
+/// What the tooltip shows: an app's name and how many windows it has (the
+/// UI adds the count from 2). `seq` changes with every tooltip; the UI
+/// answers `flyout_drawn` with its size once it has laid it out.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct FlyoutView {
+    pub seq: u32,
+    pub name: String,
+    pub windows: u32,
+    /// Windows' transparency effects are off: drawn solid.
+    pub solid: bool,
+}
+
+/// The tooltip changed, or went (`None`).
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+pub struct FlyoutChanged(pub Option<FlyoutView>);
+
+/// The pointer rested 400 ms on an app and no previews opened: its tooltip
+/// shows beside `anchor`, its slot in the dock window. Not while a menu or
+/// previews are open.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn show_tooltip(key: String, anchor: PxRect) {
+    #[cfg(windows)]
+    crate::flyout::show_tooltip(key, anchor);
+    #[cfg(not(windows))]
+    let _ = (key, anchor);
+}
+
+/// The pointer left the app, or pressed: the tooltip goes.
+#[tauri::command]
+#[specta::specta]
+fn hide_tooltip() {
+    #[cfg(windows)]
+    crate::flyout::hide_tooltip();
+}
+
+/// The tooltip's UI laid tooltip `seq` out at `width` x `height` (DIP).
+#[tauri::command]
+#[specta::specta]
+fn flyout_drawn(seq: u32, width: f64, height: f64) {
+    #[cfg(windows)]
+    crate::flyout::drawn(seq, width, height);
+    #[cfg(not(windows))]
+    let _ = (seq, width, height);
+}
+
+/// The tooltip on screen now, for a UI that (re)loads.
+#[tauri::command]
+#[specta::specta]
+fn get_flyout() -> Option<FlyoutView> {
+    #[cfg(windows)]
+    return crate::flyout::current();
+    #[cfg(not(windows))]
+    None
 }
 
 /// Esc in the dock: the keyboard goes back to the window that had it
@@ -663,14 +724,17 @@ pub fn builder() -> Builder<tauri::Wry> {
             dock_settled::<tauri::Wry>,
             drag_app::<tauri::Wry>,
             drag_started::<tauri::Wry>,
+            flyout_drawn,
             get_app_icons,
             get_apps,
             focus_window,
             get_dock_placement,
             get_drag_threshold,
+            get_flyout,
             get_menu,
             get_preview,
             hide_preview,
+            hide_tooltip,
             menu_choose,
             menu_drawn,
             open_app_menu,
@@ -684,6 +748,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             set_dock_active::<tauri::Wry>,
             set_preview_hovered,
             show_preview,
+            show_tooltip,
         ])
         .events(collect_events![
             AppIconsAdded,
@@ -691,6 +756,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             DockPlacementChanged,
             DockPulse,
             DragEscape,
+            FlyoutChanged,
             FocusApps,
             MenuChanged,
             PreviewChanged

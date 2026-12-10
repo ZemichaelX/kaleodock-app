@@ -1,0 +1,93 @@
+import { act, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { FlyoutCore, FlyoutView } from "../ipc/core";
+import { Flyout, windowCount } from "./Flyout";
+import { readFileSync } from "node:fs";
+
+function fakeCore() {
+  let listener: ((next: FlyoutView | null) => void) | undefined;
+  const core = {
+    getFlyout: vi.fn(() => Promise.resolve<FlyoutView | null>(null)),
+    onFlyout: vi.fn((next: (view: FlyoutView | null) => void) => {
+      listener = next;
+      return Promise.resolve(() => {
+        listener = undefined;
+      });
+    }),
+    flyoutDrawn: vi.fn<(seq: number, width: number, height: number) => Promise<void>>(() => Promise.resolve()),
+  } satisfies FlyoutCore;
+  return { core, emit: (next: FlyoutView | null) => listener?.(next) };
+}
+
+async function mounted(shown: FlyoutView) {
+  const fake = fakeCore();
+  const view = render(<Flyout core={fake.core} />);
+  await act(async () => {
+    await Promise.resolve();
+  });
+  await act(async () => {
+    fake.emit(shown);
+    await Promise.resolve();
+  });
+  return { ...fake, ...view };
+}
+
+describe("windowCount", () => {
+  it("follows the name from 2 windows only (Figma 683:69688)", () => {
+    expect(windowCount(0)).toBeNull();
+    expect(windowCount(1)).toBeNull();
+    expect(windowCount(2)).toBe("2 windows");
+    expect(windowCount(12)).toBe("12 windows");
+  });
+});
+
+describe("Flyout", () => {
+  const load = vi.fn(() => Promise.resolve([]));
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
+    Object.defineProperty(document, "fonts", { configurable: true, value: { load } });
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 104.3, 32));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it("shows the name only, measured in whole pixels, then tells the core its size", async () => {
+    const { core, container } = await mounted({ seq: 3, name: "Notepad", windows: 1, solid: false });
+    expect(screen.getByRole("tooltip").textContent).toBe("Notepad");
+    expect(container.querySelector(".tooltip-count")).toBeNull();
+    expect(load).toHaveBeenCalledWith(expect.any(String), "Notepad");
+    expect(core.flyoutDrawn).not.toHaveBeenCalled();
+    act(() => {
+      vi.advanceTimersToNextFrame();
+      vi.advanceTimersToNextFrame();
+    });
+    expect(core.flyoutDrawn).toHaveBeenCalledWith(3, 105, 32);
+    expect(screen.getByRole("tooltip").style.width).toBe("105px");
+  });
+
+  it("adds the window count in the secondary ink from 2 windows", async () => {
+    const { container } = await mounted({ seq: 4, name: "Telegram", windows: 2, solid: false });
+    expect(container.querySelector(".tooltip-name")?.textContent).toBe("Telegram");
+    expect(container.querySelector(".tooltip-count")?.textContent).toBe("2 windows");
+    expect(screen.getByRole("tooltip").getAttribute("aria-label")).toBe("Telegram, 2 windows");
+  });
+
+  it("draws solid when Windows' transparency effects are off, and goes with None", async () => {
+    const { emit } = await mounted({ seq: 5, name: "Paint", windows: 0, solid: true });
+    expect(screen.getByRole("tooltip").dataset.solid).toBe("true");
+    act(() => {
+      emit(null);
+    });
+    expect(screen.queryByRole("tooltip")).toBeNull();
+  });
+
+  it("matches Figma's label: 32 px tall, 7 x 12 padding, radius 10, a 6 px gap", () => {
+    const css = readFileSync("src/flyout/Flyout.css", "utf8");
+    expect(css).toMatch(/height: 32px;/);
+    expect(css).toMatch(/padding: 7px 12px;/);
+    expect(css).toMatch(/border-radius: 10px;/);
+    expect(css).toMatch(/gap: 6px;/);
+  });
+});

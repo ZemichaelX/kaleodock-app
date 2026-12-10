@@ -12,6 +12,7 @@
 pub mod appbar;
 pub mod apps;
 pub mod diagnostics;
+pub mod flyout;
 pub mod menu;
 pub mod preview;
 pub mod settings;

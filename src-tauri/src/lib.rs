@@ -19,6 +19,8 @@ mod bench;
 #[cfg(windows)]
 mod dock;
 #[cfg(windows)]
+mod flyout;
+#[cfg(windows)]
 mod menu;
 #[cfg(windows)]
 mod preview;

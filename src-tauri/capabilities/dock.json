@@ -17,6 +17,7 @@
     "allow-get-dock-placement",
     "allow-get-drag-threshold",
     "allow-hide-preview",
+    "allow-hide-tooltip",
     "allow-open-app-menu",
     "allow-open-dock-menu",
     "allow-open-start",
@@ -24,6 +25,7 @@
     "allow-report-motion",
     "allow-return-keyboard",
     "allow-set-dock-active",
-    "allow-show-preview"
+    "allow-show-preview",
+    "allow-show-tooltip"
   ]
 }

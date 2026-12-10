@@ -49,6 +49,8 @@ function fakeCore() {
     openStart: vi.fn(() => Promise.resolve()),
     showPreview: vi.fn<(key: string, anchor: PxRect) => Promise<void>>(() => Promise.resolve()),
     hidePreview: vi.fn(() => Promise.resolve()),
+    showTooltip: vi.fn<(key: string, anchor: PxRect) => Promise<void>>(() => Promise.resolve()),
+    hideTooltip: vi.fn(() => Promise.resolve()),
     getDragThreshold: vi.fn(() => Promise.resolve(4)),
     dragStarted: vi.fn(() => Promise.resolve()),
     dragApp: vi.fn(() => Promise.resolve()),
@@ -192,9 +194,7 @@ describe("Dock", () => {
 
     it("animates the glass up with a transform, then lets the core shrink the window", async () => {
       const finish = { onfinish: null as (() => void) | null, cancel: vi.fn() };
-      const animate = vi
-        .spyOn(Element.prototype, "animate")
-        .mockReturnValueOnce(finish as unknown as Animation);
+      const animate = vi.spyOn(Element.prototype, "animate").mockReturnValueOnce(finish as unknown as Animation);
       const { core, emit, glass } = await mounted();
 
       act(() => {

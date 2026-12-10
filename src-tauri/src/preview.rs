@@ -115,12 +115,13 @@ pub fn create_later() {
             std::thread::sleep(CREATE_AFTER);
             let handle = app.clone();
             // One main-thread task makes the previews' window, then the
-            // menus'. Never two at once: making a web view waits for it
+            // menus', then the tooltip's. Never two at once: making a web view waits for it
             // while running other main-thread tasks, and one made inside
             // another hangs the dock.
             let _ = app.run_on_main_thread(move || {
                 create(&handle);
                 crate::menu::create(&handle);
+                crate::flyout::create(&handle);
             });
         });
     if let Err(err) = spawned {
@@ -342,6 +343,13 @@ pub fn apps_changed() {
     });
 }
 
+/// Previews are on screen, or on their way. Main thread.
+pub fn showing() -> bool {
+    let mut on = false;
+    with_previews(|previews| on = previews.shown.is_some());
+    on
+}
+
 /// What the previews show now (for a UI that reloads).
 pub fn current() -> Option<WindowPreview> {
     SHOWN.lock().ok().and_then(|shown| shown.clone())
@@ -390,6 +398,13 @@ impl Previews {
         }
         self.thumbs = thumbs;
         (shown, sources)
+    }
+
+    /// Puts the card on screen. The tooltip goes first: never both.
+    fn appear(&mut self) {
+        crate::flyout::hide_now();
+        popup::show(self.hwnd);
+        self.visible = true;
     }
 
     fn lay_out(&mut self) {
@@ -443,8 +458,7 @@ impl Previews {
         self.card = Some(card);
         if !self.visible {
             debug!(windows = app.windows.len(), "previews: shown");
-            popup::show(self.hwnd);
-            self.visible = true;
+            self.appear();
         }
         if self.wheel.is_none() {
             self.wheel = WheelHook::install(on_wheel);

@@ -33,6 +33,8 @@ export const commands = {
 	 *  cancels it until `dragApp` says it ended.
 	 */
 	dragStarted: (options?: InvokeOptions) => __TAURI_INVOKE<void>("drag_started", undefined, options),
+	/**  The tooltip's UI laid tooltip `seq` out at `width` x `height` (DIP). */
+	flyoutDrawn: (seq: number, width: number | null, height: number | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("flyout_drawn", { seq, width, height }, options),
 	getAppIcons: (options?: InvokeOptions) => __TAURI_INVOKE<AppIcon[]>("get_app_icons", undefined, options),
 	getApps: (options?: InvokeOptions) => __TAURI_INVOKE<DockAppInfo[]>("get_apps", undefined, options),
 	/**  Brings one window forward (a click on its preview). */
@@ -43,6 +45,8 @@ export const commands = {
 	 *  click: Windows' drag threshold.
 	 */
 	getDragThreshold: (options?: InvokeOptions) => __TAURI_INVOKE<number>("get_drag_threshold", undefined, options),
+	/**  The tooltip on screen now, for a UI that (re)loads. */
+	getFlyout: (options?: InvokeOptions) => __TAURI_INVOKE<FlyoutView | null>("get_flyout", undefined, options),
 	getMenu: (options?: InvokeOptions) => __TAURI_INVOKE<MenuView_Serialize | null>("get_menu", undefined, options),
 	/**  The previews on screen now, for a previews UI that (re)loads. */
 	getPreview: (options?: InvokeOptions) => __TAURI_INVOKE<WindowPreview | null>("get_preview", undefined, options),
@@ -51,6 +55,8 @@ export const commands = {
 	 *  arrives on them or on another app first.
 	 */
 	hidePreview: (options?: InvokeOptions) => __TAURI_INVOKE<void>("hide_preview", undefined, options),
+	/**  The pointer left the app, or pressed: the tooltip goes. */
+	hideTooltip: (options?: InvokeOptions) => __TAURI_INVOKE<void>("hide_tooltip", undefined, options),
 	/**  The menu's answer: the row chosen, or `null` (Esc). */
 	menuChoose: (seq: number, id: number | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("menu_choose", { seq, id }, options),
 	/**  The menu's UI painted menu `seq`. */
@@ -104,6 +110,12 @@ export const commands = {
 	 *  next to `anchor`, the app's slot in the dock window.
 	 */
 	showPreview: (key: string, anchor: PxRect, options?: InvokeOptions) => __TAURI_INVOKE<void>("show_preview", { key, anchor }, options),
+	/**
+	 *  The pointer rested 400 ms on an app and no previews opened: its tooltip
+	 *  shows beside `anchor`, its slot in the dock window. Not while a menu or
+	 *  previews are open.
+	 */
+	showTooltip: (key: string, anchor: PxRect, options?: InvokeOptions) => __TAURI_INVOKE<void>("show_tooltip", { key, anchor }, options),
 };
 
 /** Events */
@@ -113,6 +125,7 @@ export const events = {
 	dockPlacementChanged: makeEvent<DockPlacementChanged, DockPlacementChanged>("dock-placement-changed"),
 	dockPulse: makeEvent<DockPulse, DockPulse>("dock-pulse"),
 	dragEscape: makeEvent<DragEscape, DragEscape>("drag-escape"),
+	flyoutChanged: makeEvent<FlyoutChanged_Serialize, FlyoutChanged_Deserialize>("flyout-changed"),
 	focusApps: makeEvent<FocusApps, FocusApps>("focus-apps"),
 	menuChanged: makeEvent<MenuChanged_Serialize, MenuChanged_Deserialize>("menu-changed"),
 	previewChanged: makeEvent<PreviewChanged_Serialize, PreviewChanged_Deserialize>("preview-changed"),
@@ -241,6 +254,28 @@ export type DockWindowInfo = {
  *  with `dragApp`, as `escape`).
  */
 export type DragEscape = null;
+
+/**  The tooltip changed, or went (`None`). */
+export type FlyoutChanged = FlyoutChanged_Serialize | FlyoutChanged_Deserialize;
+
+/**  The tooltip changed, or went (`None`). */
+export type FlyoutChanged_Deserialize = FlyoutView | null;
+
+/**  The tooltip changed, or went (`None`). */
+export type FlyoutChanged_Serialize = FlyoutView | null;
+
+/**
+ *  What the tooltip shows: an app's name and how many windows it has (the
+ *  UI adds the count from 2). `seq` changes with every tooltip; the UI
+ *  answers `flyout_drawn` with its size once it has laid it out.
+ */
+export type FlyoutView = {
+	seq: number,
+	name: string,
+	windows: number,
+	/**  Windows' transparency effects are off: drawn solid. */
+	solid: boolean,
+};
 
 /**
  *  The dock shortcut was pressed and the dock is in front: the UI puts

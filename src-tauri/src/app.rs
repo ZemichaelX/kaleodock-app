@@ -235,6 +235,7 @@ fn build_and_run(
             crate::apps::attach(app.handle());
             crate::preview::attach(app.handle());
             crate::menu::attach(app.handle());
+            crate::flyout::attach(app.handle());
             crate::tone::start(app.handle());
             dock::start(app.handle(), setup_taskbar, dock_settings, watchdog)?;
             crate::shortcut::start(app.handle());

@@ -8,6 +8,7 @@ import type {
   PxRect,
   DockAppInfo,
   DockPlacement,
+  FlyoutView,
   MenuIcon,
   MenuItem,
   MenuSection,
@@ -23,6 +24,7 @@ export type {
   PxRect,
   DockAppInfo,
   DockPlacement,
+  FlyoutView,
   MenuIcon,
   MenuItem,
   MenuSection,
@@ -68,6 +70,10 @@ export interface DockCore extends IconSource {
   showPreview: (key: string, anchor: PxRect) => Promise<void>;
   /** Close the previews soon, unless the pointer arrives on them. */
   hidePreview: () => Promise<void>;
+  /** The app's tooltip beside its slot (physical px); not while a menu or previews show. */
+  showTooltip: (key: string, anchor: PxRect) => Promise<void>;
+  /** The pointer left or pressed: the tooltip goes. */
+  hideTooltip: () => Promise<void>;
   /** How far a press may move, in physical px each way, and stay a click. */
   getDragThreshold: () => Promise<number>;
   /** A drag of an app began: Esc cancels it until `dragApp`. */
@@ -86,6 +92,14 @@ export interface MenuCore {
   menuDrawn: (seq: number) => Promise<void>;
   /** A row chosen, or `null` (Esc). */
   choose: (seq: number, id: number | null) => Promise<void>;
+}
+
+/** What the tooltip asks of the core. */
+export interface FlyoutCore {
+  getFlyout: () => Promise<FlyoutView | null>;
+  onFlyout: (listener: (view: FlyoutView | null) => void) => Promise<() => void>;
+  /** Tooltip `seq` is laid out at this size (CSS px): the core sizes, places and shows it. */
+  flyoutDrawn: (seq: number, width: number, height: number) => Promise<void>;
 }
 
 /** What the window previews ask of the core. */
@@ -138,6 +152,8 @@ export const tauriCore: DockCore = {
   openStart: () => commands.openStart(),
   showPreview: (key, anchor) => commands.showPreview(key, anchor),
   hidePreview: () => commands.hidePreview(),
+  showTooltip: (key, anchor) => commands.showTooltip(key, anchor),
+  hideTooltip: () => commands.hideTooltip(),
   getDragThreshold: () => commands.getDragThreshold(),
   dragStarted: () => commands.dragStarted(),
   dragApp: (key, end) => commands.dragApp(key, end),
@@ -171,4 +187,13 @@ export const tauriMenuCore: MenuCore = {
     }),
   menuDrawn: (seq) => commands.menuDrawn(seq),
   choose: (seq, id) => commands.menuChoose(seq, id),
+};
+
+export const tauriFlyoutCore: FlyoutCore = {
+  getFlyout: () => commands.getFlyout(),
+  onFlyout: (listener) =>
+    events.flyoutChanged.listen((event) => {
+      listener(event.payload);
+    }),
+  flyoutDrawn: (seq, width, height) => commands.flyoutDrawn(seq, width, height),
 };

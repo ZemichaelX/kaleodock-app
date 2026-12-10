@@ -22,7 +22,8 @@ use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 use kaleo_core::appbar::Rect;
-use kaleo_core::menu::{Part, RADIUS_DIP, WIDTH_DIP, height_dip, place};
+use kaleo_core::flyout::place;
+use kaleo_core::menu::{Part, RADIUS_DIP, WIDTH_DIP, height_dip};
 use kaleo_core::win::popup;
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
 use tauri_specta::Event;
@@ -179,6 +180,13 @@ pub fn create(app: &AppHandle) {
             );
         });
     }
+}
+
+/// A menu is open. Main thread.
+pub fn showing() -> bool {
+    let mut on = false;
+    with_menus(|menus| on = menus.open.is_some());
+    on
 }
 
 /// What the menu's UI shows now.
@@ -341,6 +349,7 @@ impl Menus {
             self.hide();
         }
         crate::preview::hide_now();
+        crate::flyout::hide_now();
         let Some(dock) = crate::dock::geometry() else {
             return;
         };

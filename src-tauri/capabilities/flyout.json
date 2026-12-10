@@ -1,0 +1,12 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "flyout",
+  "description": "The dock's tooltip: listen to core events, read the tooltip and say when it is laid out. Nothing else.",
+  "windows": ["flyout"],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "allow-flyout-drawn",
+    "allow-get-flyout"
+  ]
+}

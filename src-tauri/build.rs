@@ -9,14 +9,17 @@ fn main() {
         "dock_settled",
         "drag_app",
         "drag_started",
+        "flyout_drawn",
         "focus_window",
         "get_app_icons",
         "get_apps",
         "get_dock_placement",
         "get_drag_threshold",
+        "get_flyout",
         "get_menu",
         "get_preview",
         "hide_preview",
+        "hide_tooltip",
         "menu_choose",
         "menu_drawn",
         "open_app_menu",
@@ -30,6 +33,7 @@ fn main() {
         "set_dock_active",
         "set_preview_hovered",
         "show_preview",
+        "show_tooltip",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(manifest)).unwrap_or_else(
         |err| {
