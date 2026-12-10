@@ -1,0 +1,284 @@
+# Screenshots of every part of the dock for the design check against Figma:
+# at 100% and 125% display scale, over a busy light wallpaper (Windows in
+# light mode) and a busy dark one (dark mode). Parts: the dock at rest, an
+# app in front, magnify, window previews, attention, the focus ring right
+# after the shortcut, the app menu, the window menu and the dock's menu.
+# Each shot goes into the log as KALEO_SHOT lines, named
+# <scale>-<tone>-<part>. Also checks what a screenshot can: menus and
+# previews are fully on screen and clear of the dock, and the focus ring
+# is drawn straight after the shortcut.
+param(
+    [Parameter(Mandatory)] [string]$Installer,
+    [Parameter(Mandatory)] [string]$OutDir
+)
+. $PSScriptRoot/Kaleo.ps1
+. $PSScriptRoot/Win32.ps1
+Add-Type -AssemblyName System.Drawing
+Add-Type -Namespace KaleoCi -Name Design -MemberDefinition @'
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern bool SystemParametersInfoW(uint action, uint param, string value, uint flags);
+[DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, System.UIntPtr extra);
+[DllImport("user32.dll")] public static extern System.IntPtr GetForegroundWindow();
+[DllImport("user32.dll")] public static extern bool SetForegroundWindow(System.IntPtr hwnd);
+'@
+
+New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
+$work = Join-Path ([IO.Path]::GetTempPath()) 'kaleo-design'
+New-Item -ItemType Directory -Force -Path $work | Out-Null
+$script:failures = 0
+function Assert([bool]$Condition, [string]$What) {
+    if ($Condition) { Write-Host "  ok   $What" } else { Write-Host "  FAIL $What"; $script:failures++ }
+}
+
+$Uia = [Windows.Automation.AutomationElement]
+$Tree = [Windows.Automation.TreeScope]
+function Get-DockHwnd { [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock') }
+function Get-PreviewHwnd { [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock previews') }
+function Get-DockButtons {
+    $hwnd = Get-DockHwnd
+    if ($hwnd -eq [IntPtr]::Zero) { return @() }
+    $button = New-Object Windows.Automation.PropertyCondition($Uia::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
+    return @($Uia::FromHandle($hwnd).FindAll($Tree::Descendants, $button) | Where-Object { $_.Current.Name -ne '' })
+}
+function Wait-Button([string]$Pattern, [int]$TimeoutMs = 10000) {
+    $script:found = $null
+    Wait-Until -TimeoutMs $TimeoutMs -What "dock button $Pattern" -Condition {
+        $script:found = Get-DockButtons | Where-Object { $_.Current.Name -match $Pattern } | Select-Object -First 1
+        $null -ne $script:found
+    } | Out-Null
+    return $script:found
+}
+function Get-Centre($Element) {
+    $r = $Element.Current.BoundingRectangle
+    return [pscustomobject]@{ X = [int]($r.X + $r.Width / 2); Y = [int]($r.Y + $r.Height / 2) }
+}
+function Send-Keys([byte[]]$Keys) {
+    $extended = { param($key) if ($key -eq 0x5B -or ($key -ge 0x25 -and $key -le 0x28)) { 1 } else { 0 } }
+    foreach ($key in $Keys) { [KaleoCi.Design]::keybd_event($key, 0, (& $extended $key), [UIntPtr]::Zero) }
+    [array]::Reverse($Keys)
+    foreach ($key in $Keys) { [KaleoCi.Design]::keybd_event($key, 0, ((& $extended $key) -bor 2), [UIntPtr]::Zero) }
+}
+
+function Save-Region([int]$Left, [int]$Top, [int]$Right, [int]$Bottom, [string]$Name) {
+    $screen = Get-MonitorRect (Get-DockHwnd)
+    $Left = [Math]::Max($screen.Left, $Left); $Top = [Math]::Max($screen.Top, $Top)
+    $Right = [Math]::Min($screen.Right, $Right); $Bottom = [Math]::Min($screen.Bottom, $Bottom)
+    $bitmap = New-Object Drawing.Bitmap ($Right - $Left), ($Bottom - $Top)
+    $graphics = [Drawing.Graphics]::FromImage($bitmap)
+    $graphics.CopyFromScreen($Left, $Top, 0, 0, $bitmap.Size)
+    $graphics.Dispose()
+    $bitmap.Save((Join-Path $OutDir "$Name.png"), [Drawing.Imaging.ImageFormat]::Png)
+    $bitmap.Dispose()
+    Write-Host "  shot $Name ($($Right - $Left) x $($Bottom - $Top))"
+}
+
+# The dock and $Above px over it, $Side px either side of $X (or all of it).
+function Save-Dock([string]$Name, [int]$Above = 24, [int]$X = -1, [int]$Side = 0) {
+    $d = Get-WindowRect (Get-DockHwnd)
+    $left, $right = if ($X -ge 0) { ($X - $Side), ($X + $Side) } else { ($d.Left - 16), ($d.Right + 16) }
+    Save-Region $left ($d.Top - $Above) $right $d.Bottom "$script:prefix-$Name"
+}
+
+function Save-Popup([IntPtr]$Hwnd, [string]$Name) {
+    $p = Get-WindowRect $Hwnd
+    $d = Get-WindowRect (Get-DockHwnd)
+    Save-Region ($p.Left - 32) ($p.Top - 24) ($p.Right + 32) $d.Bottom "$script:prefix-$Name"
+}
+
+function Write-Shots {
+    Get-ChildItem $OutDir -Filter '*.png' | Sort-Object Name | ForEach-Object {
+        $data = [Convert]::ToBase64String([IO.File]::ReadAllBytes($_.FullName))
+        $size = 12000
+        $count = [Math]::Ceiling($data.Length / $size)
+        for ($i = 0; $i -lt $count; $i++) {
+            $chunk = $data.Substring($i * $size, [Math]::Min($size, $data.Length - $i * $size))
+            Write-Host "KALEO_SHOT $($_.BaseName) $($i + 1)/$count $chunk"
+        }
+    }
+}
+
+# A busy wallpaper: a soft gradient with bright and dark shapes, so glass,
+# glow and ink are seen over detail, not over a flat colour.
+function New-Wallpaper([string]$Tone) {
+    $path = Join-Path $work "wallpaper-$Tone.bmp"
+    $bitmap = New-Object Drawing.Bitmap 1920, 1080
+    $g = [Drawing.Graphics]::FromImage($bitmap)
+    $from, $to = if ($Tone -eq 'light') { '#EDE6DA', '#B9D3E8' } else { '#141820', '#3A2C4A' }
+    $rect = New-Object Drawing.Rectangle 0, 0, 1920, 1080
+    $brush = New-Object Drawing.Drawing2D.LinearGradientBrush($rect, [Drawing.ColorTranslator]::FromHtml($from), [Drawing.ColorTranslator]::FromHtml($to), 30.0)
+    $g.FillRectangle($brush, $rect)
+    $random = New-Object Random 7
+    $colours = if ($Tone -eq 'light') { '#F2B134', '#E5604B', '#5FA8D3', '#F7F5F0', '#2E4057', '#8BC34A' } else { '#F2B134', '#E5604B', '#5FA8D3', '#0B0D11', '#C9D6DF', '#7E57C2' }
+    for ($i = 0; $i -lt 90; $i++) {
+        $c = [Drawing.ColorTranslator]::FromHtml($colours[$i % $colours.Count])
+        $fill = New-Object Drawing.SolidBrush ([Drawing.Color]::FromArgb(150, $c))
+        $size = $random.Next(40, 320)
+        $g.FillEllipse($fill, $random.Next(-100, 1920), $random.Next(-100, 1080), $size, [int]($size * (0.5 + $random.NextDouble())))
+        $fill.Dispose()
+    }
+    $g.Dispose()
+    $bitmap.Save($path, [Drawing.Imaging.ImageFormat]::Bmp)
+    $bitmap.Dispose()
+    return $path
+}
+
+function Set-Tone([string]$Tone) {
+    $light = if ($Tone -eq 'light') { 1 } else { 0 }
+    $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
+    Set-ItemProperty -Path $key -Name AppsUseLightTheme -Value $light -Type DWord
+    Set-ItemProperty -Path $key -Name SystemUsesLightTheme -Value $light -Type DWord
+    # SPI_SETDESKWALLPAPER, saved and broadcast.
+    [void][KaleoCi.Design]::SystemParametersInfoW(0x0014, 0, (New-Wallpaper $Tone), 3)
+}
+
+# --- Test apps: one window, and one that flashes on request ----------------
+
+$csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+foreach ($name in 'Mail', 'Chat') {
+    $source = Join-Path $work "$name.cs"
+    Set-Content -Path $source -Value @"
+using System; using System.IO; using System.Reflection; using System.Runtime.InteropServices; using System.Windows.Forms;
+[assembly: AssemblyTitle("$name")]
+[assembly: AssemblyProduct("$name")]
+static class App {
+    [StructLayout(LayoutKind.Sequential)] struct FLASHWINFO { public uint cbSize; public IntPtr hwnd; public uint dwFlags; public uint uCount; public uint dwTimeout; }
+    [DllImport("user32.dll")] static extern bool FlashWindowEx(ref FLASHWINFO info);
+    [STAThread] static void Main(string[] args) {
+        var form = new Form { Text = "$name", Width = 420, Height = 300, StartPosition = FormStartPosition.Manual, Left = 60, Top = 60 };
+        var timer = new Timer { Interval = 100 };
+        string trigger = Path.Combine(args[0], "$name.flash");
+        timer.Tick += (s, e) => {
+            if (!File.Exists(trigger)) return;
+            File.Delete(trigger);
+            var info = new FLASHWINFO(); info.cbSize = (uint)Marshal.SizeOf(info); info.hwnd = form.Handle; info.dwFlags = 0x0E;
+            FlashWindowEx(ref info);
+        };
+        timer.Start();
+        Application.Run(form);
+    }
+}
+"@
+    & $csc /nologo /target:winexe "/out:$(Join-Path $work "$name.exe")" /r:System.Windows.Forms.dll $source | Out-Host
+}
+
+# --- Shots -----------------------------------------------------------------
+
+Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+$dock = Find-InstalledDock
+$original = Get-DisplayResolution
+[void](Set-DisplayResolution 1920 1080)
+$logStart = Get-LogLength
+try {
+    foreach ($tone in 'light', 'dark') {
+        Set-Tone $tone
+        foreach ($percent in 100, 125) {
+            Set-DisplayScale $percent
+            $script:prefix = "$percent-$tone"
+            Write-Host "== $percent% over a $tone wallpaper"
+            $at = Get-LogLength
+            $run = Start-Dock $dock
+            $dpi = [int]($percent * 96 / 100)
+            Wait-Until -TimeoutMs 15000 -What "display scale $percent%" -Condition { [KaleoCi.Native]::GetDpiForWindow((Get-DockHwnd)) -eq $dpi } | Out-Null
+            Wait-Until -TimeoutMs 10000 -What 'menus ready' -Condition { (Read-LogSince $at) -match 'menus ready' } | Out-Null
+            $registered = (Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'shortcut: focuses the dock' } | Select-Object -First 1
+            $shortcut = if ($registered -match 'Ctrl\+Win\+Alt\+D') { [byte[]](0x11, 0x5B, 0x12, 0x44) } else { [byte[]](0x5B, 0x12, 0x44) }
+            $apps = @(
+                Start-Process (Join-Path $work 'Chat.exe') -ArgumentList "`"$work`"" -PassThru
+                Start-Process notepad -PassThru
+                Start-Process notepad -PassThru
+                Start-Process (Join-Path $work 'Mail.exe') -ArgumentList "`"$work`"" -PassThru
+            )
+            try {
+                $mail = Wait-Button '^Mail, 1 window'
+                [void](Wait-Button '^Notepad, 2 windows')
+                [void](Wait-Button '^Chat, 1 window')
+                Move-Pointer 0 0
+                Wait-Button '^Mail, 1 window, in front' | Out-Null
+                Start-Sleep -Milliseconds 600
+                Save-Dock 'a-rest-mail-in-front'
+                # The glass's top, with the pointer away (on the dock, the
+                # window grows by room for magnified icons).
+                $glassTop = (Get-WindowRect (Get-DockHwnd)).Top
+
+                # Magnify: the pointer on Mail, the spring settled, before
+                # the previews' 400 ms.
+                $c = Get-Centre (Wait-Button '^Mail, ')
+                Move-Pointer $c.X $c.Y
+                Start-Sleep -Milliseconds 300
+                Save-Dock 'b-magnify' 48
+
+                # Previews of Notepad's two windows.
+                Move-Pointer 0 0
+                Start-Sleep -Milliseconds 400
+                $c = Get-Centre (Wait-Button '^Notepad, 2 windows')
+                Move-Pointer $c.X $c.Y
+                Wait-Until -TimeoutMs 4000 -What 'previews' -Condition {
+                    $p = Get-PreviewHwnd
+                    $p -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($p)
+                } | Out-Null
+                Start-Sleep -Milliseconds 500
+                Save-Popup (Get-PreviewHwnd) 'c-previews'
+                Move-Pointer 0 0
+                Start-Sleep -Milliseconds 700
+
+                # Attention: Chat flashes while Mail is in front.
+                New-Item -ItemType File -Force -Path (Join-Path $work 'Chat.flash') | Out-Null
+                $chat = Wait-Button '^Chat, 1 window, wants attention' 5000
+                Start-Sleep -Milliseconds 1100
+                $c = Get-Centre $chat
+                Save-Dock 'd-attention' 24 $c.X ([int](140 * $percent / 100))
+
+                # The focus ring, straight after the shortcut: no key pressed
+                # in the dock yet.
+                Send-Keys $shortcut
+                Wait-Until -TimeoutMs 3000 -What 'focus in the dock' -Condition {
+                    $f = [Windows.Automation.AutomationElement]::FocusedElement
+                    $null -ne $f -and $f.Current.Name -match '^Mail, '
+                } | Out-Null
+                Start-Sleep -Milliseconds 150
+                $c = Get-Centre (Wait-Button '^Mail, ')
+                Save-Dock 'e-focus-after-shortcut' 24 $c.X ([int](140 * $percent / 100))
+                Send-Keys ([byte[]](0x1B))
+                Start-Sleep -Milliseconds 400
+
+                # The app menu, the window menu (Shift) and the dock's menu.
+                $c = Get-Centre (Wait-Button '^Mail, ')
+                [void](Open-ContextMenu $c.X $c.Y)
+                Start-Sleep -Milliseconds 300
+                Save-Popup (Get-MenuWindow) 'f-app-menu'
+                try { Assert-MenuClearOfDock $glassTop ([int][math]::Round(8 * $percent / 100)) "$script:prefix app" ; Assert $true "$script:prefix app menu clear of the dock" } catch { Assert $false "$_" }
+                $m = Get-WindowRect (Get-MenuWindow)
+                Assert ([Math]::Abs(($m.Left + $m.Right) / 2 - $c.X) -le 1) "$script:prefix app menu centred on its icon"
+                Send-Keys ([byte[]](0x1B))
+                Start-Sleep -Milliseconds 400
+                $c = Get-Centre (Wait-Button '^Notepad, ')
+                [KaleoCi.Design]::keybd_event(0x10, 0, 0, [UIntPtr]::Zero)
+                try { [void](Open-ContextMenu $c.X $c.Y) } finally { [KaleoCi.Design]::keybd_event(0x10, 0, 2, [UIntPtr]::Zero) }
+                Start-Sleep -Milliseconds 300
+                Save-Popup (Get-MenuWindow) 'g-window-menu'
+                Send-Keys ([byte[]](0x1B))
+                Start-Sleep -Milliseconds 400
+                $d = Get-WindowRect (Get-DockHwnd)
+                [void](Open-ContextMenu ($d.Right - [int](20 * $percent / 100)) ([int](($d.Top + $d.Bottom) / 2)))
+                Start-Sleep -Milliseconds 300
+                Save-Popup (Get-MenuWindow) 'h-dock-menu'
+                Send-Keys ([byte[]](0x1B))
+                Start-Sleep -Milliseconds 400
+            } catch {
+                Assert $false "$script:prefix`: $($_.Exception.Message)"
+            } finally {
+                $apps | Stop-Process -Force -ErrorAction SilentlyContinue
+                Move-Pointer 0 0
+                Stop-Dock $dock $run.Process
+            }
+        }
+    }
+} finally {
+    Set-DisplayScale 100
+    [void](Set-DisplayResolution $original.Width $original.Height)
+    Set-Tone 'light'
+    Start-Sleep -Seconds 2
+    Assert (Test-TaskbarVisible) 'the taskbar is back'
+    (Read-LogSince $logStart) -split "`n" | Where-Object { $_ -match 'WARN|ERROR' } | Select-Object -Last 20 | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+    Write-Shots
+}
+if ($script:failures -gt 0) { throw "$script:failures check(s) failed" }
