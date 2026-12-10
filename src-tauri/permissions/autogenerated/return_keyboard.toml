@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-return-keyboard"
+description = "Enables the return_keyboard command without any pre-configured scope."
+commands.allow = ["return_keyboard"]
+
+[[permission]]
+identifier = "deny-return-keyboard"
+description = "Denies the return_keyboard command without any pre-configured scope."
+commands.deny = ["return_keyboard"]

@@ -29,7 +29,7 @@ function fakeCore() {
     }),
     ready: vi.fn(() => Promise.resolve()),
     settled: vi.fn(() => Promise.resolve()),
-    openMenu: vi.fn(() => Promise.resolve()),
+    openMenu: vi.fn<(keyboard: boolean) => Promise<void>>(() => Promise.resolve()),
     setActive: vi.fn<(active: boolean) => Promise<void>>(() => Promise.resolve()),
     reportHoverFrame: vi.fn<(latencyUs: number) => Promise<void>>(() => Promise.resolve()),
     onPulse: vi.fn((next: () => void) => {
@@ -41,8 +41,9 @@ function fakeCore() {
     onApps: vi.fn(() => Promise.resolve(() => undefined)),
     getAppIcons: vi.fn(() => Promise.resolve([])),
     onAppIcons: vi.fn(() => Promise.resolve(() => undefined)),
+    dockPressed: vi.fn(() => Promise.resolve()),
+    returnKeyboard: vi.fn(() => Promise.resolve()),
     clickApp: vi.fn(() => Promise.resolve()),
-    launchApp: vi.fn(() => Promise.resolve()),
     openAppMenu: vi.fn(() => Promise.resolve()),
     openStart: vi.fn(() => Promise.resolve()),
     showPreview: vi.fn<(key: string, anchor: PxRect) => Promise<void>>(() => Promise.resolve()),
@@ -95,7 +96,7 @@ describe("Dock", () => {
     expect(core.ready).toHaveBeenCalledTimes(1);
   });
 
-  it("opens the native menu on right-click, the Menu key and Shift+F10", () => {
+  it("opens the dock menu on right-click, the Menu key and Shift+F10", () => {
     const { core } = fakeCore();
     render(<Dock core={core} />);
     const dock = screen.getByRole("navigation");
@@ -103,7 +104,17 @@ describe("Dock", () => {
     fireEvent.keyDown(dock, { key: "ContextMenu" });
     fireEvent.keyDown(dock, { key: "F10", shiftKey: true });
     fireEvent.keyDown(dock, { key: "F10" });
-    expect(core.openMenu).toHaveBeenCalledTimes(3);
+    expect(core.openMenu.mock.calls).toEqual([[false], [true], [true]]);
+  });
+
+  it("closes an open menu on a left or middle press, not on the right-click that opens one", () => {
+    const { core } = fakeCore();
+    render(<Dock core={core} />);
+    const dock = screen.getByRole("navigation");
+    fireEvent.pointerDown(dock, { button: 0 });
+    fireEvent.pointerDown(dock, { button: 1 });
+    fireEvent.pointerDown(dock, { button: 2 });
+    expect(core.dockPressed).toHaveBeenCalledTimes(2);
   });
 
   it("tells the core when the pointer is on the dock, so memory can go back to normal", () => {

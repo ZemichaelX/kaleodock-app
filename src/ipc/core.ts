@@ -1,9 +1,33 @@
 // The only module that talks to the Rust core. Components get a `DockCore`
 // so tests can pass a fake one.
 import { commands, events } from "./bindings";
-import type { AppIcon, PxRect, DockAppInfo, DockPlacement, PreviewTile, WindowPreview } from "./bindings";
+import type {
+  AppClick,
+  AppIcon,
+  PxRect,
+  DockAppInfo,
+  DockPlacement,
+  MenuIcon,
+  MenuItem,
+  MenuSection,
+  MenuView,
+  PreviewTile,
+  WindowPreview,
+} from "./bindings";
 
-export type { AppIcon, PxRect, DockAppInfo, DockPlacement, PreviewTile, WindowPreview };
+export type {
+  AppClick,
+  AppIcon,
+  PxRect,
+  DockAppInfo,
+  DockPlacement,
+  MenuIcon,
+  MenuItem,
+  MenuSection,
+  MenuView,
+  PreviewTile,
+  WindowPreview,
+};
 
 /** Where app icons come from: every Kaleo window that shows apps. */
 export interface IconSource {
@@ -16,7 +40,12 @@ export interface DockCore extends IconSource {
   onPlacement: (listener: (placement: DockPlacement) => void) => Promise<() => void>;
   ready: () => Promise<void>;
   settled: () => Promise<void>;
-  openMenu: () => Promise<void>;
+  /** The dock's own menu (right-click on the glass, or the keyboard). */
+  openMenu: (keyboard: boolean) => Promise<void>;
+  /** A press on the dock that is not a right-click: an open menu closes. */
+  dockPressed: () => Promise<void>;
+  /** Esc: the keyboard goes back to the window that had it. */
+  returnKeyboard: () => Promise<void>;
   setActive: (active: boolean) => Promise<void>;
   reportHoverFrame: (latencyUs: number) => Promise<void>;
   /** The dock was launched again while running. */
@@ -25,17 +54,26 @@ export interface DockCore extends IconSource {
   onFocusApps: (listener: () => void) => Promise<() => void>;
   getApps: () => Promise<DockAppInfo[]>;
   onApps: (listener: (apps: DockAppInfo[]) => void) => Promise<() => void>;
-  /** Focus, step through, minimise or launch. */
-  clickApp: (key: string) => Promise<void>;
-  /** Start another copy. */
-  launchApp: (key: string) => Promise<void>;
-  openAppMenu: (key: string) => Promise<void>;
+  /** A click: the core decides from Windows as it is when it lands. */
+  clickApp: (key: string, click: AppClick) => Promise<void>;
+  /** The app menu beside its slot; `windowMenu` with Shift held. */
+  openAppMenu: (key: string, anchor: PxRect, keyboard: boolean, windowMenu: boolean) => Promise<void>;
   /** The Start button: opens the Start menu, as the Windows key does. */
   openStart: () => Promise<void>;
   /** Show the previews of an app's windows next to its slot (physical px). */
   showPreview: (key: string, anchor: PxRect) => Promise<void>;
   /** Close the previews soon, unless the pointer arrives on them. */
   hidePreview: () => Promise<void>;
+}
+
+/** What a menu's card asks of the core. */
+export interface MenuCore {
+  getMenu: () => Promise<MenuView | null>;
+  onMenu: (listener: (menu: MenuView | null) => void) => Promise<() => void>;
+  /** Menu `seq` is painted: the core reveals the card. */
+  menuDrawn: (seq: number) => Promise<void>;
+  /** A row chosen, or `null` (Esc). */
+  choose: (seq: number, id: number | null) => Promise<void>;
 }
 
 /** What the window previews ask of the core. */
@@ -59,7 +97,9 @@ export const tauriCore: DockCore = {
     }),
   ready: () => commands.dockReady(),
   settled: () => commands.dockSettled(),
-  openMenu: () => commands.openDockMenu(),
+  openMenu: (keyboard) => commands.openDockMenu(keyboard),
+  dockPressed: () => commands.dockPressed(),
+  returnKeyboard: () => commands.returnKeyboard(),
   setActive: (active) => commands.setDockActive(active),
   reportHoverFrame: (latencyUs) => commands.reportHoverFrame(latencyUs),
   onPulse: (listener) =>
@@ -80,9 +120,8 @@ export const tauriCore: DockCore = {
     events.appIconsAdded.listen((event) => {
       listener(event.payload);
     }),
-  clickApp: (key) => commands.clickApp(key),
-  launchApp: (key) => commands.launchApp(key),
-  openAppMenu: (key) => commands.openAppMenu(key),
+  clickApp: (key, click) => commands.clickApp(key, click),
+  openAppMenu: (key, anchor, keyboard, windowMenu) => commands.openAppMenu(key, anchor, keyboard, windowMenu),
   openStart: () => commands.openStart(),
   showPreview: (key, anchor) => commands.showPreview(key, anchor),
   hidePreview: () => commands.hidePreview(),
@@ -102,4 +141,14 @@ export const tauriPreviewCore: PreviewCore = {
   focusWindow: (id) => commands.focusWindow(id),
   closeWindow: (id) => commands.closeWindow(id),
   hidePreview: () => commands.hidePreview(),
+};
+
+export const tauriMenuCore: MenuCore = {
+  getMenu: () => commands.getMenu(),
+  onMenu: (listener) =>
+    events.menuChanged.listen((event) => {
+      listener(event.payload);
+    }),
+  menuDrawn: (seq) => commands.menuDrawn(seq),
+  choose: (seq, id) => commands.menuChoose(seq, id),
 };

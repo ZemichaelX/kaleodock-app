@@ -259,48 +259,9 @@ pub fn icon_px(dock_height_dip: f64, scale: f64) -> u32 {
     px.div_ceil(8) * 8
 }
 
-/// What a click on an app does.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Click {
-    /// Not running: start it.
-    Launch,
-    /// Bring this window to the front (restoring it if minimised).
-    Focus(u64),
-    /// Its only window is already in front: minimise it, as the taskbar does.
-    Minimize(u64),
-}
-
-/// Decides what a click on `app` does. `recent` lists windows most recently
-/// active first. A click on a background app brings its most recently used
-/// window forward; clicking again steps through its other windows.
-#[must_use]
-pub fn click(app: &DockApp, foreground: Option<u64>, recent: &[u64]) -> Click {
-    let Some(&first) = app.windows.first() else {
-        return Click::Launch;
-    };
-    if let Some(front) = foreground.filter(|front| app.windows.contains(front)) {
-        if app.windows.len() == 1 {
-            return Click::Minimize(front);
-        }
-        let at = app
-            .windows
-            .iter()
-            .position(|&id| id == front)
-            .unwrap_or_default();
-        let next = app.windows.get(at + 1).copied().unwrap_or(first);
-        return Click::Focus(next);
-    }
-    let latest = recent
-        .iter()
-        .find(|id| app.windows.contains(id))
-        .copied()
-        .unwrap_or(first);
-    Click::Focus(latest)
-}
-
-/// A click on the dock closes Start as the button is pressed (Start closes
-/// when it loses the foreground), so by the time the click arrives Start
-/// can already be gone. A close this recent was that click's doing.
+/// Start can close as the dock's button is pressed (it closes when it
+/// loses the keyboard), so by the time the click arrives it can already be
+/// gone. A close this recent was that click's doing.
 pub const START_CLOSED_BY_CLICK: std::time::Duration = std::time::Duration::from_millis(500);
 
 /// Whether a click on the Start button should press the Windows key: yes
@@ -506,34 +467,6 @@ mod tests {
         flashing.attention = true;
         let apps = Arranger::default().arrange(&[], &[flashing, window(2, exe(r"C:\a.exe"))], None);
         assert!(apps[0].attention);
-    }
-
-    fn app(windows: &[u64]) -> DockApp {
-        DockApp {
-            key: "k".into(),
-            name: "App".into(),
-            identity: Identity::default(),
-            pinned: true,
-            windows: windows.to_vec(),
-            active: false,
-            attention: false,
-            launch: None,
-        }
-    }
-
-    #[test]
-    fn clicks_launch_focus_minimise_and_step_through_windows() {
-        assert_eq!(click(&app(&[]), None, &[]), Click::Launch);
-        assert_eq!(click(&app(&[5]), Some(9), &[]), Click::Focus(5));
-        assert_eq!(click(&app(&[5]), Some(5), &[]), Click::Minimize(5));
-        // In the background: the window used last comes forward.
-        assert_eq!(
-            click(&app(&[5, 6, 7]), Some(9), &[9, 6, 5]),
-            Click::Focus(6)
-        );
-        // In front: the next one, then around again.
-        assert_eq!(click(&app(&[5, 6, 7]), Some(6), &[6]), Click::Focus(7));
-        assert_eq!(click(&app(&[5, 6, 7]), Some(7), &[7]), Click::Focus(5));
     }
 
     #[test]

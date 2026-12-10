@@ -38,13 +38,13 @@ export function Dock({ core, probe = false }: DockProps) {
     cancelTiming.current = timeFirstFrame(event.timeStamp, (us) => void core.reportHoverFrame(us));
   };
 
-  const openMenu = (event: MouseEvent | KeyboardEvent) => {
+  const openMenu = (event: MouseEvent | KeyboardEvent, keyboard: boolean) => {
     event.preventDefault();
-    void core.openMenu();
+    void core.openMenu(keyboard);
   };
 
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey)) openMenu(event);
+    if (event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey)) openMenu(event, true);
   };
 
   return (
@@ -64,8 +64,15 @@ export function Dock({ core, probe = false }: DockProps) {
         className="dock"
         aria-label="Kaleo Dock"
         style={glassStyle(placement, window.devicePixelRatio, moving || hovering)}
-        onContextMenu={openMenu}
+        onContextMenu={(event) => {
+          openMenu(event, false);
+        }}
         onKeyDown={onKeyDown}
+        // A press anywhere on the dock closes an open menu, as on the
+        // taskbar; a right-click opens one instead.
+        onPointerDown={(event) => {
+          if (event.button !== 2) void core.dockPressed();
+        }}
       >
         <span ref={glow} className="dock-glow" aria-hidden="true" />
         {probe && <span className="dock-probe" aria-hidden="true" />}

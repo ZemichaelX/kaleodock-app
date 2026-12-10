@@ -9,6 +9,7 @@ use windows::Win32::Storage::EnhancedStorage::PKEY_AppUserModel_ID;
 use windows::Win32::Storage::Packaging::Appx::GetApplicationUserModelId;
 use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::System::Com::StructuredStorage::PropVariantToStringAlloc;
+use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use windows::Win32::System::Threading::{
     OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
 };
@@ -16,9 +17,10 @@ use windows::Win32::UI::Shell::PropertiesSystem::{IPropertyStore, SHGetPropertyS
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumChildWindows, EnumWindows, GA_ROOTOWNER, GW_OWNER, GWL_EXSTYLE, GetAncestor, GetClassNameW,
     GetWindow, GetWindowLongPtrW, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId,
-    IsIconic, IsWindowVisible, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    IsHungAppWindow, IsIconic, IsWindow, IsWindowVisible, WS_EX_APPWINDOW, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW,
 };
-use windows::core::{BOOL, PWSTR};
+use windows::core::{BOOL, PWSTR, s, w};
 
 use crate::apps::{Identity, known_aumid};
 
@@ -43,6 +45,11 @@ impl ProcessCache {
         self.by_pid.retain(|pid, _| alive.contains(pid));
     }
 
+    /// Forgets a process whose last window closed: its id can be reused.
+    pub fn forget(&mut self, pid: u32) {
+        self.by_pid.remove(&pid);
+    }
+
     fn lookup(&mut self, pid: u32) -> (Option<PathBuf>, Option<String>) {
         self.by_pid
             .entry(pid)
@@ -65,29 +72,97 @@ pub fn taskbar_windows(cache: &mut ProcessCache, own_pid: u32) -> Vec<Found> {
     let mut found = Vec::new();
     let mut pids = Vec::new();
     for hwnd in handles {
-        if !is_taskbar_window(hwnd) {
-            continue;
+        if let Some((pid, window)) = read(hwnd, cache, own_pid) {
+            pids.push(pid);
+            found.push(window);
         }
-        let pid = window_pid(hwnd);
-        if pid == own_pid || pid == 0 {
-            continue;
-        }
-        let title = window_text(hwnd);
-        if title.is_empty() {
-            continue;
-        }
-        let identity = identify(hwnd, pid, cache);
-        pids.push(pid);
-        found.push(Found {
-            hwnd,
-            identity,
-            title,
-            // SAFETY: plain query on a window handle.
-            minimized: unsafe { IsIconic(hwnd) }.as_bool(),
-        });
     }
     cache.retain(&pids);
     found
+}
+
+/// One window, if the taskbar would show it, with its process id.
+pub fn read(hwnd: HWND, cache: &mut ProcessCache, own_pid: u32) -> Option<(u32, Found)> {
+    if !is_taskbar_window(hwnd) {
+        return None;
+    }
+    let pid = window_pid(hwnd);
+    if pid == own_pid || pid == 0 {
+        return None;
+    }
+    let title = window_text(hwnd);
+    if title.is_empty() {
+        return None;
+    }
+    let identity = identify(hwnd, pid, cache);
+    Some((
+        pid,
+        Found {
+            hwnd,
+            identity,
+            title,
+            minimized: is_minimized(hwnd),
+        },
+    ))
+}
+
+/// Whether `hwnd` is minimised, read from Windows now. `None` when the
+/// window is gone.
+#[must_use]
+pub fn probe(hwnd: HWND) -> Option<bool> {
+    // SAFETY: plain query on a window handle; a stale handle reads false.
+    unsafe { IsWindow(Some(hwnd)) }
+        .as_bool()
+        .then(|| is_minimized(hwnd))
+}
+
+fn is_minimized(hwnd: HWND) -> bool {
+    // SAFETY: plain query on a window handle.
+    unsafe { IsIconic(hwnd) }.as_bool()
+}
+
+/// The window Windows treats as `hwnd` for the taskbar: its root owner,
+/// and for a hung app's "ghost" stand-in, the hung window it stands for.
+#[must_use]
+pub fn taskbar_owner(hwnd: HWND) -> HWND {
+    let root = root_owner(hwnd);
+    if class_name(root) == GHOST_CLASS
+        && let Some(hung) = hung_window_from_ghost(root)
+    {
+        return root_owner(hung);
+    }
+    root
+}
+
+/// The class of the window Windows shows in place of one that stopped
+/// answering ("(Not Responding)").
+const GHOST_CLASS: &str = "Ghost";
+
+type HungWindowFromGhostWindow = unsafe extern "system" fn(HWND) -> HWND;
+
+/// `HungWindowFromGhostWindow` from user32: exported and documented, but
+/// missing from the SDK headers the bindings come from.
+fn hung_window_from_ghost(ghost: HWND) -> Option<HWND> {
+    // SAFETY: user32 is loaded in every GUI process; no reference is kept.
+    let user32 = unsafe { GetModuleHandleW(w!("user32.dll")) }.ok()?;
+    // SAFETY: a valid module and a NUL-terminated name.
+    let found = unsafe { GetProcAddress(user32, s!("HungWindowFromGhostWindow")) }?;
+    // SAFETY: user32's export has this signature (HWND (HWND)).
+    let call: HungWindowFromGhostWindow = unsafe {
+        std::mem::transmute::<unsafe extern "system" fn() -> isize, HungWindowFromGhostWindow>(
+            found,
+        )
+    };
+    // SAFETY: plain query on a window handle.
+    let hung = unsafe { call(ghost) };
+    (!hung.is_invalid()).then_some(hung)
+}
+
+/// Whether the app that owns `hwnd` has stopped answering (for logs).
+#[must_use]
+pub fn is_hung(hwnd: HWND) -> bool {
+    // SAFETY: plain query on a window handle.
+    unsafe { IsHungAppWindow(hwnd) }.as_bool()
 }
 
 unsafe extern "system" fn collect(hwnd: HWND, lparam: LPARAM) -> BOOL {
@@ -123,7 +198,7 @@ pub fn is_taskbar_window(hwnd: HWND) -> bool {
     }
     !matches!(
         class_name(hwnd).as_str(),
-        "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "Progman" | "WorkerW"
+        "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "Progman" | "WorkerW" | GHOST_CLASS
     )
 }
 

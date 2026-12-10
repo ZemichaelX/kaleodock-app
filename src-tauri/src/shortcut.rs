@@ -3,6 +3,8 @@
 //! comes to the front and focus lands on the app in front, else the first
 //! app, so the arrow keys and Enter work at once.
 
+use std::sync::OnceLock;
+
 use tauri::{AppHandle, Manager};
 use tauri_specta::Event;
 use tracing::{info, warn};
@@ -10,8 +12,11 @@ use tracing::{info, warn};
 use crate::dock;
 use crate::ipc::FocusApps;
 
+static APP: OnceLock<AppHandle> = OnceLock::new();
+
 /// Registers the shortcut. Done once, after the dock window exists.
 pub fn start(app: &AppHandle) {
+    let _ = APP.set(app.clone());
     let Some(Ok(window)) = app
         .get_webview_window(dock::LABEL)
         .map(|window| window.hwnd())
@@ -37,6 +42,7 @@ pub fn start(app: &AppHandle) {
 
 /// The dock is in front: keyboard focus goes into its page, then to an app.
 fn focus_dock(app: &AppHandle) {
+    crate::menu::close_now();
     let Some(window) = app.get_webview_window(dock::LABEL) else {
         return;
     };
@@ -49,4 +55,26 @@ fn focus_dock(app: &AppHandle) {
         warn!(%err, "shortcut: could not tell the dock");
     }
     info!("shortcut: dock focused");
+}
+
+/// A menu opened from the dock's keyboard closed without a choice: the
+/// keyboard goes back to the dock, to the app it was on. Main thread.
+pub fn refocus_dock() {
+    let Some(window) = APP
+        .get()
+        .and_then(|app| app.get_webview_window(dock::LABEL))
+    else {
+        return;
+    };
+    let Ok(hwnd) = window.hwnd() else {
+        return;
+    };
+    if !kaleo_core::win::popup::take_foreground(hwnd) {
+        warn!("shortcut: Windows kept the keyboard elsewhere");
+        return;
+    }
+    let webview: &tauri::Webview = window.as_ref();
+    if let Err(err) = webview.set_focus() {
+        warn!(%err, "shortcut: could not focus the dock");
+    }
 }

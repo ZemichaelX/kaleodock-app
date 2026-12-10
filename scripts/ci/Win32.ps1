@@ -212,39 +212,64 @@ function Move-Pointer([int]$X, [int]$Y) {
     [KaleoCi.Native]::mouse_event(0x0001, 0, 0, 0, [UIntPtr]::Zero)
 }
 
-# Right-clicks at a point and waits for the native menu that opens. Returns
-# its items' text; $script:hmenu holds the menu for Invoke-MenuItem.
-function Open-ContextMenu([int]$X, [int]$Y) {
-    Send-Click $X $Y $true
+# The dock's menus are a web view window of their own ("Kaleo Dock menu",
+# src-tauri/src/menu.rs): rows are menu items to UI Automation, named by
+# their label. Right-clicks at a point and waits for the menu to be on
+# screen and drawn (a click on its middle reaches it: while it is being
+# drawn it is clipped to one pixel). Returns the rows' names;
+# $script:menuRows holds them for Invoke-MenuItem.
+Add-Type -AssemblyName UIAutomationClient
+Add-Type -AssemblyName UIAutomationTypes
+
+function Get-MenuWindow { [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock menu') }
+
+function Test-MenuShown {
+    $hwnd = Get-MenuWindow
+    if ($hwnd -eq [IntPtr]::Zero -or -not [KaleoCi.Native]::IsWindowVisible($hwnd)) { return $false }
+    $r = Get-WindowRect $hwnd
+    return (Get-WindowAtPoint ([int](($r.Left + $r.Right) / 2)) ([int](($r.Top + $r.Bottom) / 2))) -eq $hwnd
+}
+
+function Get-MenuRows {
+    $hwnd = Get-MenuWindow
+    if ($hwnd -eq [IntPtr]::Zero) { return @() }
+    $item = New-Object Windows.Automation.PropertyCondition(
+        [Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::MenuItem)
+    return @([Windows.Automation.AutomationElement]::FromHandle($hwnd).FindAll([Windows.Automation.TreeScope]::Descendants, $item))
+}
+
+function Wait-Menu {
     Wait-Until -TimeoutMs 5000 -What 'a menu' -Condition {
-        $script:menuWindow = [KaleoCi.Native]::FindWindowW('#32768', [NullString]::Value)
-        $script:menuWindow -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($script:menuWindow)
+        if (-not (Test-MenuShown)) { return $false }
+        $script:menuRows = @(Get-MenuRows)
+        $script:menuRows.Count -gt 0
     } | Out-Null
-    Start-Sleep -Milliseconds 300
-    # MN_GETHMENU: the menu the popup window shows.
-    $script:hmenu = [KaleoCi.Native]::SendMessageW($script:menuWindow, 0x01E1, [IntPtr]::Zero, [IntPtr]::Zero)
-    $count = [KaleoCi.Native]::GetMenuItemCount($script:hmenu)
-    $script:menuItems = @(for ($i = 0; $i -lt $count; $i++) {
-        $text = New-Object System.Text.StringBuilder 256
-        [void][KaleoCi.Native]::GetMenuStringW($script:hmenu, [uint32]$i, $text, 256, 0x0400)
-        $text.ToString()
-    })
+    $script:menuWindow = Get-MenuWindow
+    $script:menuItems = @($script:menuRows | ForEach-Object { $_.Current.Name })
     return $script:menuItems
 }
 
-# Clicks an item of the open menu by name, with the mouse, where the menu
-# shows it: the pointer moves onto the item first, as a hand does.
+function Open-ContextMenu([int]$X, [int]$Y) {
+    Send-Click $X $Y $true
+    return Wait-Menu
+}
+
+# Clicks a row of the open menu by name, with the mouse, where the menu
+# shows it: the pointer moves onto the row first, as a hand does. Waits for
+# the menu to close.
 function Invoke-MenuItem([string]$Name) {
-    $at = [array]::IndexOf($script:menuItems, $Name)
-    if ($at -lt 0) { throw "no menu item '$Name' (menu: $($script:menuItems -join ' | '))" }
-    $r = New-Object int[] 4
-    if (-not [KaleoCi.Native]::GetMenuItemRect([IntPtr]::Zero, $script:hmenu, [uint32]$at, $r)) { throw "menu item '$Name' has no place on screen" }
-    $x = [int](($r[0] + $r[2]) / 2)
-    $y = [int](($r[1] + $r[3]) / 2)
+    $row = $script:menuRows | Where-Object { $_.Current.Name -eq $Name } | Select-Object -First 1
+    if ($null -eq $row) { throw "no menu item '$Name' (menu: $($script:menuItems -join ' | '))" }
+    $r = $row.Current.BoundingRectangle
+    if ($r.IsEmpty) { throw "menu item '$Name' has no place on screen" }
+    $x = [int]($r.X + $r.Width / 2)
+    $y = [int]($r.Y + $r.Height / 2)
     Move-Pointer $x $y
     Start-Sleep -Milliseconds 150
     Send-Click $x $y
-    Start-Sleep -Milliseconds 300
+    Wait-Until -TimeoutMs 3000 -What "the menu closes after '$Name'" -Condition {
+        -not [KaleoCi.Native]::IsWindowVisible($script:menuWindow)
+    } | Out-Null
     Move-Pointer 0 0
 }
 

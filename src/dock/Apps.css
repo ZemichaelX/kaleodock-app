@@ -49,7 +49,11 @@
   cursor: default;
 }
 
-.app:focus-visible {
+/* The keyboard focus ring. [data-keys] is set by the dock shortcut, so
+   the ring shows on the first focused app at once, not only after the
+   first key press inside the page. */
+.app:focus-visible,
+.apps[data-keys] .app:focus {
   outline: 2px solid var(--kd-accent-focus-base);
   outline-offset: 1px;
 }
@@ -184,15 +188,17 @@
 }
 
 /* Attention (Figma 464:27642, 464:27667): a soft accent glow, the tinted
-   well and a 5 px halo, a wider accent dot, and a slow pulse (opacity
-   only) until the window is looked at. No rim: a crisp accent line is the
-   keyboard focus ring's look, and the two must never be mistaken. */
+   well and a halo, a wider accent dot, and a slow pulse (opacity only)
+   until the window is looked at. No rim: a crisp accent line is the
+   keyboard focus ring's look, and the two must never be mistaken. The
+   glow and tint are 1.5x Figma's (35% to 53%, 18% to 27%, 5 px to 8 px)
+   so they read on busy wallpapers (owner's call, 2026-12-10). */
 .app[data-attention] .app-art {
-  box-shadow: 0 0 5px color-mix(in srgb, var(--kd-accent-mark) 35%, transparent);
+  box-shadow: 0 0 calc(8px * var(--app-unit)) color-mix(in srgb, var(--kd-accent-mark) 53%, transparent);
 }
 
 .app[data-attention] .app-well {
-  background: color-mix(in srgb, var(--kd-accent-mark) 18%, transparent);
+  background: color-mix(in srgb, var(--kd-accent-mark) 27%, transparent);
   opacity: 1;
   animation: app-attention 2s var(--kd-ease-standard) infinite;
 }

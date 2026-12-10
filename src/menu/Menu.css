@@ -1,0 +1,179 @@
+/* A menu of the dock (Figma "App menu" 464:27614): a Clear glass card,
+   256 px wide, 8 px padding, radius 16. Rows are 32 px tall with a 16 px
+   icon, the label and an optional hint; the heading sits over the first
+   part; a 1 px divider with 4 px either side splits the parts. Sizes
+   match crates/core/src/menu.rs, which sizes the window to the card.
+
+   As with the previews, the core blurs what is behind the window and
+   rounds it to the card, and the drop shadow is left out: it would fall
+   outside the window. The tint is the previews' tint, so labels keep a
+   contrast of 4.5:1 or more over anything behind the card. */
+.menu {
+  --menu-fill: #fbfaf7a0;
+
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  padding: 8px;
+  overflow: hidden;
+  border-radius: 16px;
+  background: var(--menu-fill);
+  border: 1px solid var(--kd-rim-edge);
+  box-shadow:
+    inset 0 1px 0.5px var(--kd-rim-highlight),
+    inset 0 -2px 8px var(--kd-rim-shade);
+  color: var(--kd-ink-primary);
+  outline: none;
+  animation: menu-in 120ms var(--kd-ease-standard);
+}
+
+@media (prefers-color-scheme: dark) {
+  .menu {
+    --menu-fill: #0e1014ad;
+  }
+}
+
+/* Transparency effects off in Windows: the same tint, solid. */
+.menu[data-solid] {
+  --menu-fill: #fbfaf7;
+}
+
+@media (prefers-color-scheme: dark) {
+  .menu[data-solid] {
+    --menu-fill: #0e1014;
+  }
+}
+
+@keyframes menu-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.menu-divider {
+  height: 1px;
+  margin: 4px 0;
+  background: var(--kd-line-divider);
+}
+
+/* 8 + 14 + 4 = 26 px. */
+.menu-heading {
+  padding: 8px 12px 4px;
+  color: var(--kd-ink-secondary);
+  font-family: var(--kd-type-text-caption-family);
+  font-size: var(--kd-type-text-caption-size);
+  font-weight: var(--kd-type-text-caption-weight);
+  line-height: var(--kd-type-text-caption-line);
+  letter-spacing: var(--kd-type-text-caption-tracking);
+}
+
+.menu-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-sizing: border-box;
+  width: 100%;
+  height: 32px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: var(--kd-radius-inner-s);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: default;
+  outline: none;
+  transition: background-color 120ms var(--kd-ease-standard);
+}
+
+/* Hover and keyboard share one highlight: the pointer focuses its row. */
+.menu-row:focus {
+  background: var(--kd-fill-well);
+}
+
+.menu-row:focus-visible {
+  outline: 2px solid var(--kd-accent-focus-base);
+  outline-offset: -2px;
+}
+
+.menu-icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  background: var(--kd-ink-primary);
+  mask: var(--menu-icon) center / 16px 16px no-repeat;
+}
+
+.menu-icon[data-icon="none"] {
+  background: none;
+}
+
+.menu-icon[data-icon="document"] {
+  --menu-icon: url("./icon-document-16.svg");
+}
+
+.menu-icon[data-icon="desktop"] {
+  --menu-icon: url("./icon-desktop-16.svg");
+}
+
+.menu-icon[data-icon="pin"] {
+  --menu-icon: url("./icon-pin-16.svg");
+}
+
+.menu-icon[data-icon="dismiss"] {
+  --menu-icon: url("./icon-dismiss-16.svg");
+}
+
+.menu-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--kd-type-text-label-family);
+  font-size: var(--kd-type-text-label-size);
+  font-weight: var(--kd-type-text-label-weight);
+  line-height: var(--kd-type-text-label-line);
+  letter-spacing: var(--kd-type-text-label-tracking);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.menu-hint {
+  flex: none;
+  color: var(--kd-ink-secondary);
+  font-family: var(--kd-type-text-caption-family);
+  font-size: var(--kd-type-text-caption-size);
+  font-weight: var(--kd-type-text-caption-weight);
+  line-height: var(--kd-type-text-caption-line);
+  letter-spacing: var(--kd-type-text-caption-tracking);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .menu {
+    animation: none;
+  }
+
+  .menu-row {
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .menu {
+    background: Canvas;
+    border-color: CanvasText;
+    box-shadow: none;
+  }
+
+  .menu-icon {
+    background: ButtonText;
+  }
+
+  .menu-row:focus {
+    background: Highlight;
+    color: HighlightText;
+  }
+
+  .menu-row:focus .menu-icon {
+    background: HighlightText;
+  }
+}

@@ -11,10 +11,11 @@ use std::sync::OnceLock;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GWL_EXSTYLE, GetWindowLongPtrW, PBT_APMRESUMEAUTOMATIC, PostMessageW, RegisterWindowMessageW,
-    SetWindowLongPtrW, WM_ACTIVATE, WM_APP, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ENDSESSION,
-    WM_NCDESTROY, WM_POWERBROADCAST, WM_SETTINGCHANGE, WM_SYSCOLORCHANGE, WM_WINDOWPOSCHANGED,
-    WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
+    GWL_EXSTYLE, GetWindowLongPtrW, MA_NOACTIVATE, PBT_APMRESUMEAUTOMATIC, PostMessageW,
+    RegisterWindowMessageW, SetWindowLongPtrW, WM_ACTIVATE, WM_APP, WM_DISPLAYCHANGE,
+    WM_DPICHANGED, WM_ENDSESSION, WM_MOUSEACTIVATE, WM_NCDESTROY, WM_POWERBROADCAST,
+    WM_SETTINGCHANGE, WM_SYSCOLORCHANGE, WM_WINDOWPOSCHANGED, WS_EX_APPWINDOW, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW,
 };
 use windows::core::w;
 
@@ -94,7 +95,11 @@ fn taskbar_created_message() -> u32 {
 
 /// Hooks `hwnd`'s messages and calls `handler` with shell events on the
 /// window's thread. Also makes the window a tool window, so the dock never
-/// shows in Alt+Tab or Task View.
+/// shows in Alt+Tab or Task View, and one that a click never activates,
+/// like the taskbar: a click leaves the keyboard with the app in front, and
+/// when an app is minimised Windows hands the front to the next app, never
+/// to the dock. The dock still takes the keyboard when it asks for it (its
+/// shortcut).
 pub fn attach(hwnd: HWND, handler: Box<dyn FnMut(ShellEvent)>) -> windows::core::Result<()> {
     let _ = taskbar_created_message();
     make_tool_window(hwnd);
@@ -115,7 +120,7 @@ pub fn attach(hwnd: HWND, handler: Box<dyn FnMut(ShellEvent)>) -> windows::core:
 fn make_tool_window(hwnd: HWND) {
     // SAFETY: reading and writing the extended style of our own window.
     let style = unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) };
-    let tool = isize::try_from(WS_EX_TOOLWINDOW.0).unwrap_or_default();
+    let tool = isize::try_from(WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0).unwrap_or_default();
     let app = isize::try_from(WS_EX_APPWINDOW.0).unwrap_or_default();
     // SAFETY: as above.
     unsafe { SetWindowLongPtrW(hwnd, GWL_EXSTYLE, (style | tool) & !app) };
@@ -161,6 +166,10 @@ unsafe extern "system" fn subclass_proc(
     _id: usize,
     data: usize,
 ) -> LRESULT {
+    if msg == WM_MOUSEACTIVATE {
+        // A click on the dock (or the web view in it) never activates it.
+        return LRESULT(isize::try_from(MA_NOACTIVATE).unwrap_or(3));
+    }
     // SAFETY: Windows passes our arguments through unchanged; the original
     // procedure must see every message first.
     let result = unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) };

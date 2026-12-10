@@ -1,16 +1,18 @@
 //! A borderless helper window that floats over everything without ever
-//! taking focus or showing in Alt+Tab: the window previews. Also closes a
-//! menu left open on one of our windows.
+//! taking focus or showing in Alt+Tab: the window previews and the menus.
 
 use std::ffi::c_void;
 
-use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
-use windows::Win32::Graphics::Gdi::{CreateRoundRectRgn, SetWindowRgn};
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
+use windows::Win32::Graphics::Gdi::{CreateRectRgn, CreateRoundRectRgn, SetWindowRgn};
 use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
+use windows::Win32::UI::Input::KeyboardAndMouse::{INPUT, INPUT_MOUSE, SendInput};
+use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GWL_EXSTYLE, GetWindowLongPtrW, HWND_TOPMOST, KillTimer, PostMessageW, SW_HIDE,
-    SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SetTimer, SetWindowLongPtrW, SetWindowPos, ShowWindow,
-    TIMERPROC, WM_CANCELMODE, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    GWL_EXSTYLE, GetCursorPos, GetWindowLongPtrW, HWND_TOPMOST, KillTimer, SW_HIDE,
+    SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SetForegroundWindow, SetTimer, SetWindowLongPtrW,
+    SetWindowPos, ShowWindow, TIMERPROC, WA_INACTIVE, WM_ACTIVATE, WM_NCDESTROY, WS_EX_APPWINDOW,
+    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
 };
 
 use windows::core::{BOOL, s, w};
@@ -74,12 +76,75 @@ pub fn hide(hwnd: HWND) {
     let _ = unsafe { ShowWindow(hwnd, SW_HIDE) };
 }
 
-/// Closes a menu open on `hwnd` (ours), from any thread. An open menu runs
-/// its own loop on the main thread, and the app can't finish quitting
-/// until that loop ends.
-pub fn cancel_menus(hwnd: HWND) {
-    // SAFETY: posts a plain message; Windows checks the handle.
-    let _ = unsafe { PostMessageW(Some(hwnd), WM_CANCELMODE, WPARAM(0), LPARAM(0)) };
+/// Where the pointer is, in physical pixels.
+#[must_use]
+pub fn pointer() -> (i32, i32) {
+    let mut point = POINT::default();
+    // SAFETY: `point` is a valid out-pointer.
+    let _ = unsafe { GetCursorPos(&raw mut point) };
+    (point.x, point.y)
+}
+
+/// Gives `hwnd` the keyboard. Windows only lets the process that had the
+/// last input do this; a click on the dock goes to the web view's process,
+/// so an empty input event from us comes first (the same way `PowerToys`
+/// Run does it). Returns whether Windows agreed.
+pub fn take_foreground(hwnd: HWND) -> bool {
+    let input = INPUT {
+        r#type: INPUT_MOUSE,
+        ..Default::default()
+    };
+    // SAFETY: one valid INPUT of the size passed.
+    unsafe {
+        SendInput(
+            &[input],
+            i32::try_from(std::mem::size_of::<INPUT>()).unwrap_or(0),
+        )
+    };
+    // SAFETY: plain call on a window handle; a stale handle just fails.
+    unsafe { SetForegroundWindow(hwnd) }.as_bool()
+}
+
+/// Called on `hwnd`'s thread when it loses the keyboard.
+pub type OnDeactivate = fn(HWND);
+
+const DEACTIVATE_SUBCLASS: usize = 0x4B44_4D4E; // "KDMN"
+
+/// Calls `on_deactivate` whenever `hwnd` (ours) stops being the active
+/// window, for as long as the window lives.
+pub fn watch_deactivate(hwnd: HWND, on_deactivate: OnDeactivate) -> bool {
+    // SAFETY: a function pointer lives for the program; the subclass is
+    // removed with the window.
+    unsafe {
+        SetWindowSubclass(
+            hwnd,
+            Some(deactivate_proc),
+            DEACTIVATE_SUBCLASS,
+            on_deactivate as usize,
+        )
+    }
+    .as_bool()
+}
+
+unsafe extern "system" fn deactivate_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+    _id: usize,
+    data: usize,
+) -> LRESULT {
+    // SAFETY: the original procedure sees every message first.
+    let result = unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) };
+    if msg == WM_NCDESTROY {
+        // SAFETY: last message: unhook.
+        let _ = unsafe { RemoveWindowSubclass(hwnd, Some(deactivate_proc), DEACTIVATE_SUBCLASS) };
+    } else if msg == WM_ACTIVATE && (wparam.0 & 0xFFFF) == WA_INACTIVE as usize {
+        // SAFETY: `data` is the `OnDeactivate` given to `watch_deactivate`.
+        let on_deactivate = unsafe { std::mem::transmute::<usize, OnDeactivate>(data) };
+        on_deactivate(hwnd);
+    }
+    result
 }
 
 /// Clips `hwnd` (ours) to a rounded rectangle of `width` x `height` with
@@ -89,6 +154,19 @@ pub fn round(hwnd: HWND, width: i32, height: i32, radius: i32) {
     let diameter = 2 * radius.max(0);
     // SAFETY: plain values; the region is handed to the window below.
     let region = unsafe { CreateRoundRectRgn(0, 0, width + 1, height + 1, diameter, diameter) };
+    set_region(hwnd, region);
+}
+
+/// Clips `hwnd` (ours) to its top-left pixel, which the card's rounded
+/// corner leaves clear: the window is on screen, so its web view paints,
+/// but nothing of it shows.
+pub fn veil(hwnd: HWND) {
+    // SAFETY: plain values; the region is handed to the window below.
+    let region = unsafe { CreateRectRgn(0, 0, 1, 1) };
+    set_region(hwnd, region);
+}
+
+fn set_region(hwnd: HWND, region: windows::Win32::Graphics::Gdi::HRGN) {
     if region.is_invalid() {
         return;
     }

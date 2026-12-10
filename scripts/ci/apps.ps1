@@ -6,7 +6,8 @@
 # for attention; start a slow app from its pin and click it again while it
 # starts; then previews of 1, 3 and 9 windows over a bright and a dark
 # window, scrolled with the wheel when they don't all fit. Menus must open
-# fully above the dock. Clicks and moves are real mouse input. Reads the dock through UI Automation (the
+# fully above the dock, centred on their icon. The dock must never take the
+# front from a click. Clicks and moves are real mouse input. Reads the dock through UI Automation (the
 # names screen readers hear), so it checks those too, and reads menus from
 # the menu itself. Screenshots go to $OutDir and into the log as KALEO_SHOT
 # lines.
@@ -112,8 +113,7 @@ function Write-Shots {
 }
 
 # Right-clicks an app and returns its menu's item names (the menu stays
-# open). The names come from the menu itself (MN_GETHMENU), which works for
-# every menu, where UI Automation sees some menus as empty.
+# open), as UI Automation reads them from the menu's window.
 function Open-AppMenu($Element) {
     $c = Get-Centre $Element
     return Open-ContextMenu $c.X $c.Y
@@ -261,6 +261,9 @@ try {
     try { Wait-Until -TimeoutMs 5000 -What 'Notepad minimised' -Condition { [KaleoCi.Apps]::IsIconic($npHwnd) } | Out-Null; $minimised = $true } catch {}
     Assert $minimised 'click on the app in front minimises it'
     if (-not $minimised) { Note "Notepad window $npHwnd, in front now $([KaleoCi.Apps]::GetForegroundWindow()), dock $(Get-DockHwnd)" }
+    # As on the taskbar, a click never makes the dock the active window, so
+    # Windows hands the front to the next app (or the desktop), never to us.
+    Assert ([KaleoCi.Apps]::GetForegroundWindow() -ne (Get-DockHwnd)) 'the dock does not take the front from the click'
     $button = Wait-AppButton '^Notepad, 1 window$' 'Notepad not in front'
     Assert ($null -ne $button) 'the dock no longer marks it in front'
     if ($button) { Click-Button $button }
@@ -276,6 +279,22 @@ try {
     Wait-Until -TimeoutMs 10000 -What 'second Notepad window' -Condition { $np2.Refresh(); $np2.MainWindowHandle -ne [IntPtr]::Zero } | Out-Null
     $button = Wait-AppButton '^Notepad, 2 windows' 'Notepad with 2 windows'
     Assert ($null -ne $button) "two windows group under one app ($(if ($button) { $button.Current.Name }))"
+
+    # A click on an app with several windows shows its previews; a second
+    # click closes them (the pointer stays on the app, too briefly for the
+    # hover to open them by itself).
+    $c = Get-Centre $button
+    Move-Pointer $c.X $c.Y
+    Send-Click $c.X $c.Y
+    $toggled = $false
+    try { Wait-Until -TimeoutMs 3000 -What 'previews from a click' -Condition { Test-PreviewsShown } | Out-Null; $toggled = $true } catch {}
+    Assert $toggled 'a click on an app with 2 windows shows its previews'
+    Send-Click $c.X $c.Y
+    $closed = $false
+    try { Wait-Until -TimeoutMs 3000 -What 'previews closed by a second click' -Condition { -not (Test-PreviewsShown) } | Out-Null; $closed = $true } catch {}
+    Assert $closed 'a second click closes them'
+    Move-Pointer 0 0
+    Wait-Until -TimeoutMs 3000 -What 'previews closed' -Condition { -not (Test-PreviewsShown) } | Out-Null
 
     # Previews: rest the pointer on the app.
     $c = Get-Centre $button
@@ -326,6 +345,11 @@ try {
     Save-Region ([Math]::Max(0, $menuRect.Left - 48)) ($menuRect.Top - 8) ($menuRect.Right + 48) $dockRect.Bottom '3-app-menu'
     try { Assert-MenuClearOfDock $glassTop $menuGap 'app'; Assert $true "the app menu opens fully above the dock, $menuGap px away, on top" }
     catch { Assert $false "$_" }
+    $iconX = (Get-Centre $button).X
+    $menuX = [int](($menuRect.Left + $menuRect.Right) / 2)
+    $monitor = Get-MonitorRect (Get-DockHwnd)
+    $atEdge = $menuRect.Left -le $monitor.Left + $menuGap -or $menuRect.Right -ge $monitor.Right - $menuGap
+    Assert ([Math]::Abs($menuX - $iconX) -le 1 -or $atEdge) "the app menu is centred over its icon (menu centre $menuX, icon $iconX)"
     Assert ($items -contains 'Pin to dock') 'the menu offers Pin to dock'
     Assert ($items -contains 'Close window') 'the menu offers Close window'
     Invoke-MenuItem 'Pin to dock'
@@ -347,6 +371,34 @@ try {
     $button = Wait-AppButton '^Notepad, 1 window' 'Notepad running again'
     $dockRect = Get-WindowRect (Get-DockHwnd)
     Save-Region $dockRect.Left ($dockRect.Top - 8) $dockRect.Right $dockRect.Bottom '4-dock-pinned-running'
+
+    # Middle click starts another copy, as Shift+click does.
+    $c = Get-Centre $button
+    Move-Pointer $c.X $c.Y
+    Start-Sleep -Milliseconds 150
+    [KaleoCi.Native]::mouse_event(0x0020, 0, 0, 0, [UIntPtr]::Zero) # MIDDLEDOWN
+    [KaleoCi.Native]::mouse_event(0x0040, 0, 0, 0, [UIntPtr]::Zero) # MIDDLEUP
+    Move-Pointer 0 0
+    $another = $false
+    try { Wait-Until -TimeoutMs 10000 -What 'a second Notepad from a middle click' -Condition { (Get-NotepadWindows).Count -ge 2 } | Out-Null; $another = $true } catch {}
+    Assert $another 'a middle click starts another copy'
+    Get-NotepadWindows | Select-Object -Skip 1 | ForEach-Object { [void]$_.CloseMainWindow() }
+    Wait-Until -TimeoutMs 8000 -What 'back to one Notepad' -Condition { (Get-NotepadWindows).Count -eq 1 } | Out-Null
+    $button = Wait-AppButton '^Notepad, 1 window' 'Notepad with 1 window again'
+
+    # Shift+right-click: the window menu, here for one window.
+    $c = Get-Centre $button
+    [KaleoCi.Apps]::keybd_event(0x10, 0, 0, [UIntPtr]::Zero) # Shift down
+    try { $items = Open-ContextMenu $c.X $c.Y }
+    finally { [KaleoCi.Apps]::keybd_event(0x10, 0, 2, [UIntPtr]::Zero) }
+    Write-Host "  window menu: $($items -join ' | ')"
+    Assert (($items -contains 'Minimise') -and ($items -contains 'Close window')) 'Shift+right-click opens the window menu'
+    $npHwnd = (Get-NotepadWindows | Select-Object -First 1).MainWindowHandle
+    Invoke-MenuItem 'Minimise'
+    $minimised = $false
+    try { Wait-Until -TimeoutMs 5000 -What 'Notepad minimised from the window menu' -Condition { [KaleoCi.Apps]::IsIconic($npHwnd) } | Out-Null; $minimised = $true } catch {}
+    Assert $minimised 'Minimise in the window menu minimises it'
+    $button = Wait-AppButton '^Notepad, 1 window' 'Notepad still running'
 
     # Unpin while it runs: it stays (running) but is no longer saved.
     $items = Open-AppMenu $button

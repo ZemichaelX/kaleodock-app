@@ -3,7 +3,7 @@ import type { KeyboardEvent, MouseEvent } from "react";
 import type { DockAppInfo, DockCore, DockPlacement } from "../ipc/core";
 import { useApps } from "./useApps";
 import { useMagnify } from "./useMagnify";
-import { usePreviewTrigger } from "./usePreviewTrigger";
+import { slotPx, usePreviewTrigger } from "./usePreviewTrigger";
 import type { PreviewTrigger } from "./usePreviewTrigger";
 import { useReducedMotion } from "./useReducedMotion";
 import "./Apps.css";
@@ -32,15 +32,26 @@ interface SlotProps {
 }
 
 function AppSlot({ app, icon, core, preview }: SlotProps) {
-  const openMenu = (event: MouseEvent | KeyboardEvent) => {
+  const openMenu = (event: MouseEvent<HTMLButtonElement> | KeyboardEvent<HTMLButtonElement>, keyboard: boolean) => {
     event.preventDefault();
     preview.dismiss();
     // The dock's own menu is for the empty glass.
     event.stopPropagation();
-    void core.openAppMenu(app.key);
+    // Shift+right-click is the window menu; Shift+F10 is only the menu key.
+    void core.openAppMenu(app.key, slotPx(event.currentTarget), keyboard, !keyboard && event.shiftKey);
   };
-  const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey)) openMenu(event);
+  const click = (event: MouseEvent<HTMLButtonElement>, middle: boolean) => {
+    preview.dismiss();
+    void core.clickApp(app.key, {
+      ctrl: event.ctrlKey,
+      shift: event.shiftKey,
+      middle,
+      seenRunning: app.windows.length > 0,
+      anchor: slotPx(event.currentTarget),
+    });
+  };
+  const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
+    if (event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey)) openMenu(event, true);
   };
   return (
     <li data-slot>
@@ -57,19 +68,20 @@ function AppSlot({ app, icon, core, preview }: SlotProps) {
         }}
         onPointerLeave={preview.leave}
         onClick={(event) => {
-          preview.dismiss();
-          void (event.shiftKey ? core.launchApp(app.key) : core.clickApp(app.key));
+          click(event, false);
         }}
         onAuxClick={(event) => {
           if (event.button !== 1) return;
           event.preventDefault();
-          void core.launchApp(app.key);
+          click(event, true);
         }}
         onMouseDown={(event) => {
           // A middle click must not start autoscroll.
           if (event.button === 1) event.preventDefault();
         }}
-        onContextMenu={openMenu}
+        onContextMenu={(event) => {
+          openMenu(event, false);
+        }}
         onKeyDown={onKeyDown}
       >
         <span className="app-art" data-art>
@@ -165,7 +177,9 @@ export function Apps({ core, edge }: AppsProps) {
   const preview = usePreviewTrigger(core);
 
   // The dock shortcut: focus goes to the app in front, else the first app
-  // after Start, so the arrow keys and Enter work at once.
+  // after Start, so the arrow keys and Enter work at once. The ring shows
+  // at once ([data-keys]): browsers only draw focus-visible after a key
+  // press in the page, and the shortcut was pressed outside it.
   useEffect(() => {
     let live = true;
     let stop: (() => void) | undefined;
@@ -176,6 +190,7 @@ export function Apps({ core, edge }: AppsProps) {
         const buttons = element.querySelectorAll<HTMLButtonElement>("button.app");
         const target =
           element.querySelector<HTMLButtonElement>("button.app[data-active]") ?? buttons[1] ?? buttons[0];
+        element.dataset.keys = "";
         target?.focus({ focusVisible: true });
       })
       .then((unlisten) => {
@@ -225,7 +240,19 @@ export function Apps({ core, edge }: AppsProps) {
         magnify.onPointerLeave();
         preview.dismiss();
       }}
+      onPointerDown={(event) => {
+        delete event.currentTarget.dataset.keys;
+      }}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) delete event.currentTarget.dataset.keys;
+      }}
       onKeyDown={(event) => {
+        if (event.key === "Escape") {
+          delete event.currentTarget.dataset.keys;
+          if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+          void core.returnKeyboard();
+          return;
+        }
         moveFocus(event, vertical);
       }}
     >

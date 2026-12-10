@@ -12,6 +12,7 @@ use specta::Type;
 use tauri::{AppHandle, Manager, Runtime, State};
 use tauri_specta::{Builder, Event, collect_commands, collect_events};
 
+#[cfg(windows)]
 use crate::menu;
 
 /// Screen edge, as the UI sees it.
@@ -178,39 +179,144 @@ fn get_app_icons() -> Vec<AppIcon> {
     ICONS.lock().map(|icons| icons.clone()).unwrap_or_default()
 }
 
-/// A click on an app: brings it forward, steps through its windows,
-/// minimises it if it is already in front, or starts it.
-#[tauri::command]
-#[specta::specta]
-#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
-fn click_app(key: String) {
-    #[cfg(windows)]
-    crate::apps::click(key);
-    #[cfg(not(windows))]
-    let _ = key;
+/// A click on an app (`docs/dock-behaviour.md`): the core reads Windows
+/// as it is when the click lands and does what the taskbar would.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+#[allow(clippy::struct_excessive_bools)] // Independent keys.
+pub struct AppClick {
+    pub ctrl: bool,
+    pub shift: bool,
+    /// The middle button.
+    pub middle: bool,
+    /// The app showed open windows when it was clicked.
+    pub seen_running: bool,
+    /// The app's slot, for the previews of an app with several windows.
+    pub anchor: PxRect,
 }
 
-/// Starts another copy of an app (middle click, or Shift and click).
 #[tauri::command]
 #[specta::specta]
 #[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
-fn launch_app(key: String) {
+fn click_app(key: String, click: AppClick) {
     #[cfg(windows)]
-    crate::apps::launch(key);
+    crate::apps::click(
+        key,
+        kaleo_core::win::apps::ClickInput {
+            ctrl: click.ctrl,
+            shift: click.shift,
+            middle: click.middle,
+            seen_running: click.seen_running,
+        },
+        click.anchor,
+    );
     #[cfg(not(windows))]
-    let _ = key;
+    let _ = (key, click);
 }
 
-/// Opens an app's right-click menu (native): recent files, the app, pin or
-/// unpin, close.
+/// Esc in the dock: the keyboard goes back to the window that had it
+/// before the dock's shortcut.
+#[tauri::command]
+#[specta::specta]
+fn return_keyboard() {
+    #[cfg(windows)]
+    crate::apps::return_keyboard();
+}
+
+/// Opens an app's menu beside its slot (`anchor`), from a right-click or
+/// the keyboard. `windowMenu` (Shift held) opens the window menu instead.
 #[tauri::command]
 #[specta::specta]
 #[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
-fn open_app_menu(app: AppHandle, key: String) {
+fn open_app_menu(key: String, anchor: PxRect, keyboard: bool, window_menu: bool) {
     #[cfg(windows)]
-    off_ipc_callback(move || crate::apps::open_menu(&app, &key));
+    off_ipc_callback(move || crate::apps::open_menu(&key, anchor, keyboard, window_menu));
     #[cfg(not(windows))]
-    let _ = (app, key);
+    let _ = (key, anchor, keyboard, window_menu);
+}
+
+/// A 16 px icon in a menu row (Figma's Fluent icons).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum MenuIcon {
+    None,
+    Document,
+    Desktop,
+    Pin,
+    Dismiss,
+}
+
+/// One row of a menu.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct MenuItem {
+    pub id: u32,
+    pub label: String,
+    pub icon: MenuIcon,
+    /// A key hint at the row's end ("Alt + F4").
+    pub hint: Option<String>,
+}
+
+/// A part of a menu; parts are separated by dividers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct MenuSection {
+    pub heading: Option<String>,
+    pub items: Vec<MenuItem>,
+}
+
+/// The menu on screen. `seq` changes with every menu; the UI answers
+/// `menu_drawn(seq)` once it has painted it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct MenuView {
+    pub seq: u32,
+    pub sections: Vec<MenuSection>,
+    /// Opened from the keyboard: focus starts on the first row.
+    pub keyboard: bool,
+    /// Windows' transparency effects are off: the card is drawn solid.
+    pub solid: bool,
+}
+
+/// A menu opened, or closed (`None`).
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+pub struct MenuChanged(pub Option<MenuView>);
+
+#[tauri::command]
+#[specta::specta]
+fn get_menu() -> Option<MenuView> {
+    #[cfg(windows)]
+    return menu::current();
+    #[cfg(not(windows))]
+    None
+}
+
+/// The menu's UI painted menu `seq`.
+#[tauri::command]
+#[specta::specta]
+fn menu_drawn(seq: u32) {
+    #[cfg(windows)]
+    menu::drawn(seq);
+    #[cfg(not(windows))]
+    let _ = seq;
+}
+
+/// The menu's answer: the row chosen, or `null` (Esc).
+#[tauri::command]
+#[specta::specta]
+fn menu_choose(seq: u32, id: Option<u32>) {
+    #[cfg(windows)]
+    menu::choose(seq, id);
+    #[cfg(not(windows))]
+    let _ = (seq, id);
+}
+
+/// A press on the dock (not a right-click): an open menu closes.
+#[tauri::command]
+#[specta::specta]
+fn dock_pressed() {
+    #[cfg(windows)]
+    menu::dock_pressed();
 }
 
 /// The Start button: opens the Start menu, as the Windows key does, and
@@ -431,23 +537,23 @@ fn get_dock_placement(state: State<'_, PlacementState>) -> DockPlacement {
         .map_or_else(|_| DockPlacement::default(), |placement| *placement)
 }
 
-/// Opens the dock's right-click menu (a native menu, no extra web view).
+/// Opens the dock's own menu, at the pointer or from the keyboard.
 #[tauri::command]
 #[specta::specta]
 #[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
-fn open_dock_menu<R: Runtime>(app: AppHandle<R>) {
-    off_ipc_callback(move || menu::open_dock_menu(&app));
+fn open_dock_menu(app: AppHandle, keyboard: bool) {
+    #[cfg(windows)]
+    menu::open_dock_menu(&app, keyboard);
+    #[cfg(not(windows))]
+    let _ = (app, keyboard);
 }
 
-/// Runs a native menu from the event loop rather than from here. A command
-/// like this runs on the main thread inside WebView2's IPC callback, and a
-/// menu's modal loop there holds back every other WebView2 callback: the
-/// previews window, made a second after start, then never finished
-/// creating, the menu could not return and the dock hung. From another
-/// thread, the menu is posted to the main thread's event loop instead of
-/// running here (see `menu::show`).
-fn off_ipc_callback(menu: impl FnOnce() + Send + 'static) {
-    drop(tauri::async_runtime::spawn_blocking(menu));
+/// Runs work that waits on the apps service off the IPC callback, which
+/// runs on the main thread: the service may be waiting on the main thread
+/// itself.
+#[cfg(windows)]
+fn off_ipc_callback(work: impl FnOnce() + Send + 'static) {
+    drop(tauri::async_runtime::spawn_blocking(work));
 }
 
 pub fn builder() -> Builder<tauri::Wry> {
@@ -455,19 +561,23 @@ pub fn builder() -> Builder<tauri::Wry> {
         .commands(collect_commands![
             click_app,
             close_window,
+            dock_pressed,
             dock_ready::<tauri::Wry>,
             dock_settled::<tauri::Wry>,
             get_app_icons,
             get_apps,
             focus_window,
             get_dock_placement,
+            get_menu,
             get_preview,
             hide_preview,
-            launch_app,
+            menu_choose,
+            menu_drawn,
             open_app_menu,
-            open_dock_menu::<tauri::Wry>,
+            open_dock_menu,
             open_start,
             preview_drawn,
+            return_keyboard,
             scroll_preview,
             report_hover_frame::<tauri::Wry>,
             set_dock_active::<tauri::Wry>,
@@ -480,6 +590,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             DockPlacementChanged,
             DockPulse,
             FocusApps,
+            MenuChanged,
             PreviewChanged
         ])
 }

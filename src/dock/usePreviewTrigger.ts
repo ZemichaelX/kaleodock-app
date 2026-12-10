@@ -1,5 +1,17 @@
 import { useEffect, useMemo, useRef } from "react";
-import type { DockAppInfo, DockCore } from "../ipc/core";
+import type { DockAppInfo, DockCore, PxRect } from "../ipc/core";
+
+/** An element's box in the dock window's physical pixels, as the core works. */
+export function slotPx(slot: Element): PxRect {
+  const box = slot.getBoundingClientRect();
+  const px = (css: number) => Math.round(css * window.devicePixelRatio);
+  return {
+    x: px(box.left),
+    y: px(box.top),
+    width: px(box.right) - px(box.left),
+    height: px(box.bottom) - px(box.top),
+  };
+}
 
 /** How long the pointer rests on an app before its previews open. */
 export const PREVIEW_DWELL_MS = 400;
@@ -33,22 +45,15 @@ export function usePreviewTrigger(core: DockCore): PreviewTrigger {
     };
     const show = (key: string, slot: Element) => {
       open.current = true;
-      // The core works in physical pixels of the dock window.
-      const box = slot.getBoundingClientRect();
-      const px = (css: number) => Math.round(css * window.devicePixelRatio);
-      void core.showPreview(key, {
-        x: px(box.left),
-        y: px(box.top),
-        width: px(box.right) - px(box.left),
-        height: px(box.bottom) - px(box.top),
-      });
+      void core.showPreview(key, slotPx(slot));
     };
+    // Always tells the core: a click may have opened previews (an app
+    // with several windows) that this never saw; the core ignores it when
+    // none show.
     const dismiss = () => {
       cancel();
-      if (open.current) {
-        open.current = false;
-        void core.hidePreview();
-      }
+      open.current = false;
+      void core.hidePreview();
     };
     return {
       enter: (app, slot) => {
@@ -63,9 +68,11 @@ export function usePreviewTrigger(core: DockCore): PreviewTrigger {
           }, PREVIEW_DWELL_MS);
         }
       },
+      // The core closes them soon, unless the pointer reaches them or
+      // another app first; moving to another app keeps switching at once.
       leave: () => {
         cancel();
-        if (open.current) void core.hidePreview();
+        void core.hidePreview();
       },
       dismiss,
     };

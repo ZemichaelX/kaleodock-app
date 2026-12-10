@@ -1,81 +1,494 @@
-//! The dock's right-click menus: native, so they cost no web view, and
-//! placed beside the dock, a small gap away, so they never cover it.
+//! The dock's menus (Figma "App menu" 464:27614): a Clear glass card in a
+//! web view of its own (label "menu"), made a second after the dock is on
+//! screen and kept hidden until used.
+//!
+//! A menu opens centred over the icon it belongs to, beside the dock, and
+//! takes the keyboard while it is open, as the taskbar's menus do. It
+//! closes on a choice, Esc, a click anywhere else (it loses the keyboard,
+//! or the dock reports a press), a right-click on the same app, the dock's
+//! shortcut, or when its app stops running. Closing without a choice gives
+//! the keyboard back: to the dock if the menu was opened from the keyboard,
+//! else to the window that had it (`docs/dock-behaviour.md`).
+//!
+//! It is shown in two steps so a stale frame never flashes: the window is
+//! put on screen clipped to one clear pixel, the UI paints the menu and
+//! answers `menu_drawn`, and only then is the card revealed. If the answer
+//! never comes the card is revealed anyway a moment later.
+//!
+//! Everything here runs on the main thread, where the window lives.
 
-use tauri::{AppHandle, Runtime};
+use std::cell::RefCell;
+use std::sync::{Mutex, OnceLock};
+use std::time::Duration;
 
-#[cfg(windows)]
-pub use kaleo_core::win::menu::Entry;
+use kaleo_core::appbar::Rect;
+use kaleo_core::menu::{Part, RADIUS_DIP, WIDTH_DIP, height_dip, place};
+use kaleo_core::win::popup;
+use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri_specta::Event;
+use tracing::{debug, info, warn};
+use windows::Win32::Foundation::HWND;
 
-#[cfg(windows)]
+use crate::ipc::{MenuChanged, MenuIcon, MenuItem, MenuSection, MenuView, PxRect};
+
+pub const LABEL: &str = "menu";
+/// After the dock is on screen, so start-up never waits for this.
+const CREATE_AFTER: Duration = Duration::from_millis(1200);
+/// The longest the card waits for the UI to paint a menu.
+const DRAWN_WITHIN: Duration = Duration::from_millis(150);
+/// The same before the UI has painted its first menu: the page may still
+/// be loading.
+const FIRST_DRAWN_WITHIN: Duration = Duration::from_secs(1);
+/// Timer ids on the menu's window ("KDMC", "KDMR").
+const CLOSE_TIMER: usize = 0x4B44_4D43;
+const REVEAL_TIMER: usize = 0x4B44_4D52;
 const COPY_DIAGNOSTICS: u32 = 1;
-#[cfg(windows)]
 const QUIT: u32 = 2;
 
-/// Opens the dock's own menu. Call it off the IPC callback (see
-/// `ipc::off_ipc_callback`).
-pub fn open_dock_menu<R: Runtime>(app: &AppHandle<R>) {
-    #[cfg(windows)]
-    {
-        let entries = vec![
-            Entry::Item {
-                id: COPY_DIAGNOSTICS,
-                label: "Copy diagnostics".into(),
-            },
-            Entry::Separator,
-            Entry::Item {
-                id: QUIT,
-                label: "Quit Kaleo Dock".into(),
-            },
-        ];
-        let handle = app.clone();
-        show(app, entries, move |chosen| match chosen {
-            COPY_DIAGNOSTICS => crate::diagnostics::copy_to_clipboard(&handle),
-            QUIT => {
-                tracing::info!("quit from the menu");
-                crate::quit(&handle);
-            }
-            _ => {}
-        });
-    }
-    #[cfg(not(windows))]
-    let _ = app;
+static APP: OnceLock<AppHandle> = OnceLock::new();
+/// A copy of the menu on screen, for `current` to read from any thread.
+static SHOWN: Mutex<Option<MenuView>> = Mutex::new(None);
+
+/// What to do with the choice: `Some(id)`, or `None` when the menu closed
+/// without one.
+pub type Chosen = Box<dyn FnOnce(Option<u32>) + Send>;
+
+/// What a menu belongs to, for toggling and closing it with its app.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Owner {
+    App(String),
+    Dock,
 }
 
-/// Shows `entries` beside the dock and hands the chosen item's id to
-/// `chosen`. The window previews close first. The menu's loop runs on the
-/// main thread, posted to the event loop: from here (never from inside a
-/// web view callback, where it would hold the web views up).
-#[cfg(windows)]
-pub fn show<R: Runtime>(
-    app: &AppHandle<R>,
-    entries: Vec<Entry>,
-    chosen: impl FnOnce(u32) + Send + 'static,
-) {
-    use tauri::Manager;
+struct Open {
+    seq: u32,
+    owner: Owner,
+    rect: Rect,
+    radius: i32,
+    keyboard: bool,
+    chosen: Option<Chosen>,
+    revealed: bool,
+}
 
+struct Menus {
+    hwnd: HWND,
+    seq: u32,
+    open: Option<Open>,
+    /// The UI has painted a menu: its page is loaded.
+    painted: bool,
+}
+
+thread_local! {
+    static MENUS: RefCell<Option<Menus>> = const { RefCell::new(None) };
+}
+
+fn with_menus(f: impl FnOnce(&mut Menus)) {
+    MENUS.with(|cell| {
+        if let Ok(mut menus) = cell.try_borrow_mut()
+            && let Some(menus) = menus.as_mut()
+        {
+            f(menus);
+        }
+    });
+}
+
+fn on_main(f: impl FnOnce(&mut Menus) + Send + 'static) {
+    if let Some(app) = APP.get() {
+        let _ = app.run_on_main_thread(move || with_menus(f));
+    }
+}
+
+/// From now on menus can be made and shown.
+pub fn attach(app: &AppHandle) {
+    let _ = APP.set(app.clone());
+}
+
+/// Makes the menu window a moment from now (hidden).
+pub fn create_later() {
+    let Some(app) = APP.get().cloned() else {
+        return;
+    };
+    let spawned = std::thread::Builder::new()
+        .name("menu-later".into())
+        .spawn(move || {
+            std::thread::sleep(CREATE_AFTER);
+            let handle = app.clone();
+            let _ = app.run_on_main_thread(move || create(&handle));
+        });
+    if let Err(err) = spawned {
+        warn!(%err, "menus not available");
+    }
+}
+
+fn create(app: &AppHandle) {
+    if app.get_webview_window(LABEL).is_some() {
+        return;
+    }
+    let built =
+        WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("index.html?view=menu".into()))
+            .title("Kaleo Dock menu")
+            .decorations(false)
+            .transparent(true)
+            .shadow(false)
+            .resizable(false)
+            .always_on_top(true)
+            .skip_taskbar(true)
+            .focused(false)
+            .visible(false)
+            .data_directory(crate::dock::webview_data_dir())
+            .additional_browser_args(&crate::dock::browser_args())
+            .build();
+    let window = match built {
+        Ok(window) => window,
+        Err(err) => {
+            warn!(%err, "menus not available");
+            return;
+        }
+    };
+    let hwnd = match window.hwnd() {
+        Ok(hwnd) => hwnd,
+        Err(err) => {
+            warn!(%err, "menus not available");
+            return;
+        }
+    };
+    popup::make_popup(hwnd);
+    if !popup::blur_behind(hwnd) {
+        warn!("no blur behind the menus; the card's tint keeps them legible");
+    }
+    if !popup::watch_deactivate(hwnd, on_deactivate) {
+        warn!("menus can't tell when they lose the keyboard");
+    }
+    crate::memory::match_level(app, &window);
+    MENUS.with(|cell| {
+        if let Ok(mut menus) = cell.try_borrow_mut() {
+            *menus = Some(Menus {
+                hwnd,
+                seq: 0,
+                open: None,
+                painted: false,
+            });
+        }
+    });
+    info!("menus ready");
+}
+
+/// What the menu's UI shows now.
+pub fn current() -> Option<MenuView> {
+    SHOWN.lock().ok().and_then(|shown| shown.clone())
+}
+
+fn set_shown(view: Option<MenuView>) {
+    if let Ok(mut shown) = SHOWN.lock() {
+        shown.clone_from(&view);
+    }
+    if let Some(app) = APP.get()
+        && let Err(err) = MenuChanged(view).emit_to(app, LABEL)
+    {
+        warn!(%err, "the menu's UI was not told");
+    }
+}
+
+/// Where a menu opens from.
+#[derive(Debug, Clone, Copy)]
+pub enum Anchor {
+    /// An app's slot in the dock window (physical pixels from its top left).
+    Slot(PxRect),
+    /// Where the pointer is now (a right-click on the empty glass).
+    Pointer,
+}
+
+/// Opens a menu of `sections` beside the dock and hands the choice to
+/// `chosen`. A second right-click on the app whose menu is open closes it.
+pub fn open(
+    owner: Owner,
+    sections: Vec<MenuSection>,
+    anchor: Anchor,
+    keyboard: bool,
+    chosen: Chosen,
+) {
+    let Some(app) = APP.get().cloned() else {
+        return;
+    };
     let handle = app.clone();
-    let posted = app.run_on_main_thread(move || {
+    let _ = app.run_on_main_thread(move || {
+        // A right-click before the window was made: make it now.
+        let made = MENUS.with(|cell| cell.try_borrow().is_ok_and(|menus| menus.is_some()));
+        if !made {
+            create(&handle);
+        }
+        with_menus(|menus| menus.open(owner, sections, anchor, keyboard, chosen));
+    });
+}
+
+/// The UI painted menu `seq`: reveal the card and give it the keyboard.
+pub fn drawn(seq: u32) {
+    on_main(move |menus| {
+        menus.painted = true;
+        menus.reveal(seq);
+    });
+}
+
+/// The UI's answer: an item chosen, or `None` (Esc).
+pub fn choose(seq: u32, id: Option<u32>) {
+    on_main(move |menus| {
+        if menus.open.as_ref().is_some_and(|open| open.seq == seq) {
+            menus.close(id);
+        }
+    });
+}
+
+/// A press on the dock (not a right-click): an open menu closes, as the
+/// taskbar's does. Main thread (an IPC command).
+pub fn dock_pressed() {
+    with_menus(|menus| {
+        if menus.open.is_some() {
+            debug!("menus: closed by a press on the dock");
+            menus.close(None);
+        }
+    });
+}
+
+/// Closes any open menu without a choice (the dock's shortcut). Main
+/// thread.
+pub fn close_now() {
+    with_menus(|menus| {
+        if menus.open.is_some() {
+            menus.close(None);
+        }
+    });
+}
+
+/// The apps changed: an app's menu closes once the app is gone.
+pub fn apps_changed(keys: Vec<String>) {
+    on_main(move |menus| {
+        let gone = menus
+            .open
+            .as_ref()
+            .is_some_and(|open| matches!(&open.owner, Owner::App(key) if !keys.contains(key)));
+        if gone {
+            debug!("menus: its app is gone");
+            menus.close(None);
+        }
+    });
+}
+
+/// The menu's window lost the keyboard: something else was clicked.
+fn on_deactivate(hwnd: HWND) {
+    // Closed from the message loop, not from inside the activation change.
+    popup::run_soon(hwnd, CLOSE_TIMER, Some(close_soon));
+}
+
+unsafe extern "system" fn close_soon(hwnd: HWND, _msg: u32, id: usize, _time: u32) {
+    popup::stop_soon(hwnd, id);
+    with_menus(|menus| {
+        if menus.open.as_ref().is_some_and(|open| open.revealed) {
+            debug!("menus: lost the keyboard");
+            menus.close(None);
+        }
+    });
+}
+
+unsafe extern "system" fn reveal_late(hwnd: HWND, _msg: u32, id: usize, _time: u32) {
+    popup::stop_soon(hwnd, id);
+    with_menus(|menus| {
+        if let Some(seq) = menus
+            .open
+            .as_ref()
+            .filter(|open| !open.revealed)
+            .map(|open| open.seq)
+        {
+            debug!("menus: revealed before the UI answered");
+            menus.reveal(seq);
+        }
+    });
+}
+
+impl Menus {
+    fn open(
+        &mut self,
+        owner: Owner,
+        sections: Vec<MenuSection>,
+        anchor: Anchor,
+        keyboard: bool,
+        chosen: Chosen,
+    ) {
+        if let Some(open) = &self.open {
+            if open.owner == owner && !keyboard {
+                debug!("menus: closed by a second right-click");
+                self.close(None);
+                return;
+            }
+            // Another app's menu: this one goes without giving the
+            // keyboard back.
+            self.hide();
+        }
         crate::preview::hide_now();
         let Some(dock) = crate::dock::geometry() else {
             return;
         };
-        let Some(Ok(owner)) = handle
-            .get_webview_window(crate::dock::LABEL)
-            .map(|window| window.hwnd())
+        let center = match anchor {
+            Anchor::Slot(slot) => (
+                dock.window.left + slot.x + slot.width / 2,
+                dock.window.top + slot.y + slot.height / 2,
+            ),
+            Anchor::Pointer => {
+                let (x, y) = popup::pointer();
+                (
+                    x.clamp(dock.glass.left, dock.glass.right),
+                    y.clamp(dock.glass.top, dock.glass.bottom),
+                )
+            }
+        };
+        let parts: Vec<Part> = sections
+            .iter()
+            .map(|section| Part {
+                heading: section.heading.is_some(),
+                rows: section.items.len(),
+            })
+            .collect();
+        let size = (WIDTH_DIP, height_dip(&parts));
+        let rect = place(
+            dock.edge,
+            dock.glass,
+            dock.monitor,
+            center,
+            size,
+            dock.scale,
+        );
+        let radius = kaleo_core::appbar::to_px(RADIUS_DIP, dock.scale);
+        self.seq = self.seq.wrapping_add(1);
+        let sections: Vec<MenuSection> = sections
+            .into_iter()
+            .filter(|section| !section.items.is_empty())
+            .collect();
+        let view = MenuView {
+            seq: self.seq,
+            sections,
+            keyboard,
+            solid: !kaleo_core::win::theme::transparency_on(),
+        };
+        set_shown(Some(view));
+        self.open = Some(Open {
+            seq: self.seq,
+            owner,
+            rect,
+            radius,
+            keyboard,
+            chosen: Some(chosen),
+            revealed: false,
+        });
+        popup::veil(self.hwnd);
+        if let Err(err) = popup::place(self.hwnd, rect) {
+            warn!(%err, "menus: could not place the menu");
+        }
+        popup::show(self.hwnd);
+        let within = if self.painted {
+            DRAWN_WITHIN
+        } else {
+            FIRST_DRAWN_WITHIN
+        };
+        let wait = u32::try_from(within.as_millis()).unwrap_or(150);
+        // SAFETY: a timer on our own window; `reveal_late` stops it.
+        unsafe {
+            windows::Win32::UI::WindowsAndMessaging::SetTimer(
+                Some(self.hwnd),
+                REVEAL_TIMER,
+                wait,
+                Some(reveal_late),
+            )
+        };
+        debug!(seq = self.seq, ?rect, keyboard, "menus: opened");
+    }
+
+    fn reveal(&mut self, seq: u32) {
+        let Some(open) = self
+            .open
+            .as_mut()
+            .filter(|open| open.seq == seq && !open.revealed)
         else {
             return;
         };
-        let at = kaleo_core::menu::place(
-            dock.edge,
-            dock.glass,
-            kaleo_core::win::menu::pointer(),
-            dock.scale,
+        open.revealed = true;
+        popup::stop_soon(self.hwnd, REVEAL_TIMER);
+        popup::round(
+            self.hwnd,
+            open.rect.width(),
+            open.rect.height(),
+            open.radius,
         );
-        if let Some(id) = kaleo_core::win::menu::track(owner, &entries, &at) {
-            chosen(id);
+        let active = popup::take_foreground(self.hwnd);
+        if !active {
+            warn!("menus: Windows kept the keyboard elsewhere");
         }
-    });
-    if let Err(err) = posted {
-        tracing::warn!(%err, "could not open a menu");
+        if let Some(app) = APP.get()
+            && let Some(window) = app.get_webview_window(LABEL)
+        {
+            let webview: &tauri::Webview = window.as_ref();
+            if let Err(err) = webview.set_focus() {
+                warn!(%err, "menus: the menu could not take the keyboard");
+            }
+        }
+        debug!(seq, active, "menus: revealed");
     }
+
+    /// Takes the menu off the screen without giving the keyboard back.
+    fn hide(&mut self) -> Option<Open> {
+        let open = self.open.take()?;
+        popup::veil(self.hwnd);
+        popup::hide(self.hwnd);
+        set_shown(None);
+        Some(open)
+    }
+
+    fn close(&mut self, choice: Option<u32>) {
+        let Some(mut open) = self.hide() else {
+            return;
+        };
+        info!(choice, keyboard = open.keyboard, "menus: closed");
+        if open.keyboard {
+            crate::shortcut::refocus_dock();
+        } else {
+            crate::apps::return_keyboard();
+        }
+        if let Some(chosen) = open.chosen.take() {
+            chosen(choice);
+        }
+    }
+}
+
+/// The dock's own menu (right-click on the empty glass or on Start).
+pub fn open_dock_menu(app: &AppHandle, keyboard: bool) {
+    let sections = vec![MenuSection {
+        heading: None,
+        items: vec![
+            MenuItem {
+                id: COPY_DIAGNOSTICS,
+                label: "Copy diagnostics".into(),
+                icon: MenuIcon::Document,
+                hint: None,
+            },
+            MenuItem {
+                id: QUIT,
+                label: "Quit Kaleo Dock".into(),
+                icon: MenuIcon::Dismiss,
+                hint: None,
+            },
+        ],
+    }];
+    let handle = app.clone();
+    open(
+        Owner::Dock,
+        sections,
+        Anchor::Pointer,
+        keyboard,
+        Box::new(move |chosen| match chosen {
+            Some(COPY_DIAGNOSTICS) => crate::diagnostics::copy_to_clipboard(&handle),
+            Some(QUIT) => {
+                info!("quit from the menu");
+                crate::quit(&handle);
+            }
+            _ => {}
+        }),
+    );
 }

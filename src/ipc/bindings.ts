@@ -8,13 +8,11 @@ import * as __TAURI_EVENT from "@tauri-apps/api/event";
 
 /** Commands */
 export const commands = {
-	/**
-	 *  A click on an app: brings it forward, steps through its windows,
-	 *  minimises it if it is already in front, or starts it.
-	 */
-	clickApp: (key: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("click_app", { key }, options),
+	clickApp: (key: string, click: AppClick, options?: InvokeOptions) => __TAURI_INVOKE<void>("click_app", { key, click }, options),
 	/**  Asks one window to close, as its close button would. */
 	closeWindow: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("close_window", { id }, options),
+	/**  A press on the dock (not a right-click): an open menu closes. */
+	dockPressed: (options?: InvokeOptions) => __TAURI_INVOKE<void>("dock_pressed", undefined, options),
 	/**
 	 *  The UI painted its first frame. Once the core has also shown the window,
 	 *  the dock is on screen: that moment is logged as the start-up time CI reads.
@@ -30,6 +28,7 @@ export const commands = {
 	/**  Brings one window forward (a click on its preview). */
 	focusWindow: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("focus_window", { id }, options),
 	getDockPlacement: (options?: InvokeOptions) => __TAURI_INVOKE<DockPlacement>("get_dock_placement", undefined, options),
+	getMenu: (options?: InvokeOptions) => __TAURI_INVOKE<MenuView_Serialize | null>("get_menu", undefined, options),
 	/**  The previews on screen now, for a previews UI that (re)loads. */
 	getPreview: (options?: InvokeOptions) => __TAURI_INVOKE<WindowPreview | null>("get_preview", undefined, options),
 	/**
@@ -37,15 +36,17 @@ export const commands = {
 	 *  arrives on them or on another app first.
 	 */
 	hidePreview: (options?: InvokeOptions) => __TAURI_INVOKE<void>("hide_preview", undefined, options),
-	/**  Starts another copy of an app (middle click, or Shift and click). */
-	launchApp: (key: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("launch_app", { key }, options),
+	/**  The menu's answer: the row chosen, or `null` (Esc). */
+	menuChoose: (seq: number, id: number | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("menu_choose", { seq, id }, options),
+	/**  The menu's UI painted menu `seq`. */
+	menuDrawn: (seq: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("menu_drawn", { seq }, options),
 	/**
-	 *  Opens an app's right-click menu (native): recent files, the app, pin or
-	 *  unpin, close.
+	 *  Opens an app's menu beside its slot (`anchor`), from a right-click or
+	 *  the keyboard. `windowMenu` (Shift held) opens the window menu instead.
 	 */
-	openAppMenu: (key: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_app_menu", { key }, options),
-	/**  Opens the dock's right-click menu (a native menu, no extra web view). */
-	openDockMenu: (options?: InvokeOptions) => __TAURI_INVOKE<void>("open_dock_menu", undefined, options),
+	openAppMenu: (key: string, anchor: PxRect, keyboard: boolean, windowMenu: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_app_menu", { key, anchor, keyboard, windowMenu }, options),
+	/**  Opens the dock's own menu, at the pointer or from the keyboard. */
+	openDockMenu: (keyboard: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_dock_menu", { keyboard }, options),
 	/**
 	 *  The Start button: opens the Start menu, as the Windows key does, and
 	 *  closes it when it is open.
@@ -56,6 +57,11 @@ export const commands = {
 	 *  its thumbnails.
 	 */
 	previewDrawn: (seq: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("preview_drawn", { seq }, options),
+	/**
+	 *  Esc in the dock: the keyboard goes back to the window that had it
+	 *  before the dock's shortcut.
+	 */
+	returnKeyboard: (options?: InvokeOptions) => __TAURI_INVOKE<void>("return_keyboard", undefined, options),
 	/**
 	 *  Scrolls the previews so tile `first` is the first in view (kept in
 	 *  range).
@@ -86,10 +92,26 @@ export const events = {
 	dockPlacementChanged: makeEvent<DockPlacementChanged, DockPlacementChanged>("dock-placement-changed"),
 	dockPulse: makeEvent<DockPulse, DockPulse>("dock-pulse"),
 	focusApps: makeEvent<FocusApps, FocusApps>("focus-apps"),
+	menuChanged: makeEvent<MenuChanged_Serialize, MenuChanged_Deserialize>("menu-changed"),
 	previewChanged: makeEvent<PreviewChanged_Serialize, PreviewChanged_Deserialize>("preview-changed"),
 };
 
 /* Types */
+/**
+ *  A click on an app (`docs/dock-behaviour.md`): the core reads Windows
+ *  as it is when the click lands and does what the taskbar would.
+ */
+export type AppClick = {
+	ctrl: boolean,
+	shift: boolean,
+	/**  The middle button. */
+	middle: boolean,
+	/**  The app showed open windows when it was clicked. */
+	seenRunning: boolean,
+	/**  The app's slot, for the previews of an app with several windows. */
+	anchor: PxRect,
+};
+
 /**  An app's icon, as a `data:image/png` URL. */
 export type AppIcon = {
 	key: string,
@@ -181,6 +203,86 @@ export type DockWindowInfo = {
  *  keyboard focus on the app in front, else the first app.
  */
 export type FocusApps = null;
+
+/**  A menu opened, or closed (`None`). */
+export type MenuChanged = MenuChanged_Serialize | MenuChanged_Deserialize;
+
+/**  A menu opened, or closed (`None`). */
+export type MenuChanged_Deserialize = MenuView_Deserialize | null;
+
+/**  A menu opened, or closed (`None`). */
+export type MenuChanged_Serialize = MenuView_Serialize | null;
+
+/**  A 16 px icon in a menu row (Figma's Fluent icons). */
+export type MenuIcon = "none" | "document" | "desktop" | "pin" | "dismiss";
+
+/**  One row of a menu. */
+export type MenuItem = MenuItem_Serialize | MenuItem_Deserialize;
+
+/**  One row of a menu. */
+export type MenuItem_Deserialize = {
+	id: number,
+	label: string,
+	icon: MenuIcon,
+	/**  A key hint at the row's end ("Alt + F4"). */
+	hint?: string | null,
+};
+
+/**  One row of a menu. */
+export type MenuItem_Serialize = {
+	id: number,
+	label: string,
+	icon: MenuIcon,
+	/**  A key hint at the row's end ("Alt + F4"). */
+	hint: string | null,
+};
+
+/**  A part of a menu; parts are separated by dividers. */
+export type MenuSection = MenuSection_Serialize | MenuSection_Deserialize;
+
+/**  A part of a menu; parts are separated by dividers. */
+export type MenuSection_Deserialize = {
+	heading?: string | null,
+	items: MenuItem_Deserialize[],
+};
+
+/**  A part of a menu; parts are separated by dividers. */
+export type MenuSection_Serialize = {
+	heading: string | null,
+	items: MenuItem_Serialize[],
+};
+
+/**
+ *  The menu on screen. `seq` changes with every menu; the UI answers
+ *  `menu_drawn(seq)` once it has painted it.
+ */
+export type MenuView = MenuView_Serialize | MenuView_Deserialize;
+
+/**
+ *  The menu on screen. `seq` changes with every menu; the UI answers
+ *  `menu_drawn(seq)` once it has painted it.
+ */
+export type MenuView_Deserialize = {
+	seq: number,
+	sections: MenuSection_Deserialize[],
+	/**  Opened from the keyboard: focus starts on the first row. */
+	keyboard: boolean,
+	/**  Windows' transparency effects are off: the card is drawn solid. */
+	solid: boolean,
+};
+
+/**
+ *  The menu on screen. `seq` changes with every menu; the UI answers
+ *  `menu_drawn(seq)` once it has painted it.
+ */
+export type MenuView_Serialize = {
+	seq: number,
+	sections: MenuSection_Serialize[],
+	/**  Opened from the keyboard: focus starts on the first row. */
+	keyboard: boolean,
+	/**  Windows' transparency effects are off: the card is drawn solid. */
+	solid: boolean,
+};
 
 /**  The previews changed, or closed (`None`). */
 export type PreviewChanged = PreviewChanged_Serialize | PreviewChanged_Deserialize;

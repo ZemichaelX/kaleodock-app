@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import type { AppIcon, PxRect, DockAppInfo, DockCore, DockPlacement } from "../ipc/core";
+import type { AppClick, AppIcon, PxRect, DockAppInfo, DockCore, DockPlacement } from "../ipc/core";
 import { Apps, appLabel } from "./Apps";
 import { PREVIEW_DWELL_MS } from "./usePreviewTrigger";
 import { readFileSync } from "node:fs";
@@ -57,9 +57,12 @@ function fakeCore(initial: DockAppInfo[], icons: AppIcon[] = []) {
         iconsListener = undefined;
       });
     }),
-    clickApp: vi.fn<(key: string) => Promise<void>>(() => Promise.resolve()),
-    launchApp: vi.fn<(key: string) => Promise<void>>(() => Promise.resolve()),
-    openAppMenu: vi.fn<(key: string) => Promise<void>>(() => Promise.resolve()),
+    dockPressed: vi.fn(() => Promise.resolve()),
+    returnKeyboard: vi.fn(() => Promise.resolve()),
+    clickApp: vi.fn<(key: string, click: AppClick) => Promise<void>>(() => Promise.resolve()),
+    openAppMenu: vi.fn<(key: string, anchor: PxRect, keyboard: boolean, windowMenu: boolean) => Promise<void>>(
+      () => Promise.resolve(),
+    ),
     openStart: vi.fn(() => Promise.resolve()),
     showPreview: vi.fn<(key: string, anchor: PxRect) => Promise<void>>(() => Promise.resolve()),
     hidePreview: vi.fn(() => Promise.resolve()),
@@ -102,7 +105,7 @@ describe("appLabel", () => {
       .join("\n");
     // The focus ring is a crisp accent line; attention is a soft glow.
     expect(attention).not.toMatch(/outline|border|inset/);
-    expect(attention).toMatch(/box-shadow: 0 0 5px/);
+    expect(attention).toMatch(/box-shadow: 0 0 calc\(8px/);
   });
 });
 
@@ -169,17 +172,27 @@ describe("Apps", () => {
     expect(container.querySelector("img.app-icon")?.getAttribute("src")).toBe("data:image/png;base64,AA==");
   });
 
-  it("clicks focus or launch, Shift and middle click start another copy", async () => {
-    const { core } = fakeCore([notepad]);
+  it("hands every click to the core with its keys, which decides from what Windows shows", async () => {
+    const open = { ...notepad, windows: [{ id: "1", title: "a", minimized: false }] };
+    const { core } = fakeCore([open]);
     render(<Apps core={core} edge="bottom" />);
     await settle();
-    const button = screen.getByRole("button", { name: "Notepad, not running" });
+    const button = screen.getByRole("button", { name: "Notepad, 1 window" });
     fireEvent.click(button);
-    expect(core.clickApp).toHaveBeenCalledWith(notepad.key);
     fireEvent.click(button, { shiftKey: true });
+    fireEvent.click(button, { ctrlKey: true });
     fireEvent(button, new MouseEvent("auxclick", { bubbles: true, button: 1 }));
-    expect(core.launchApp).toHaveBeenCalledTimes(2);
-    expect(core.clickApp).toHaveBeenCalledTimes(1);
+    // A right button's auxclick is the menu's, never a click.
+    fireEvent(button, new MouseEvent("auxclick", { bubbles: true, button: 2 }));
+    const clicks = core.clickApp.mock.calls.map(([key, click]) => ({
+      key,
+      ctrl: click.ctrl,
+      shift: click.shift,
+      middle: click.middle,
+      seenRunning: click.seenRunning,
+    }));
+    const plain = { key: open.key, ctrl: false, shift: false, middle: false, seenRunning: true };
+    expect(clicks).toEqual([plain, { ...plain, shift: true }, { ...plain, ctrl: true }, { ...plain, middle: true }]);
   });
 
   it("opens the app's menu, not the dock's, by mouse and keyboard", async () => {
@@ -193,9 +206,16 @@ describe("Apps", () => {
     await settle();
     const button = screen.getByRole("button", { name: "Notepad, not running" });
     fireEvent.contextMenu(button);
+    fireEvent.contextMenu(button, { shiftKey: true });
     fireEvent.keyDown(button, { key: "F10", shiftKey: true });
     fireEvent.keyDown(button, { key: "ContextMenu" });
-    expect(core.openAppMenu).toHaveBeenCalledTimes(3);
+    // Opened from the keyboard or by mouse; Shift+right-click is the window menu.
+    expect(core.openAppMenu.mock.calls.map(([key, , keyboard, windowMenu]) => [key, keyboard, windowMenu])).toEqual([
+      [notepad.key, false, false],
+      [notepad.key, false, true],
+      [notepad.key, true, false],
+      [notepad.key, true, false],
+    ]);
     expect(dockMenu).not.toHaveBeenCalled();
   });
 
@@ -235,6 +255,32 @@ describe("Apps", () => {
       emitFocus();
     });
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Paint, not running" }));
+  });
+
+  it("shows the focus ring right after the shortcut, and Esc gives the keyboard back", async () => {
+    const { core, emitFocus } = fakeCore([notepad]);
+    render(<Apps core={core} edge="bottom" />);
+    await settle();
+    const list = screen.getByRole("list", { name: "Apps" });
+    act(() => {
+      emitFocus();
+    });
+    // The ring rule (.apps[data-keys] .app:focus) holds before any arrow key.
+    expect(list.dataset.keys).toBe("");
+    const css = readFileSync("src/dock/Apps.css", "utf8");
+    expect(css).toMatch(/\.apps\[data-keys\] \.app:focus/);
+    const focused = document.activeElement;
+    if (!(focused instanceof HTMLElement)) throw new Error("nothing focused");
+    fireEvent.keyDown(focused, { key: "Escape" });
+    expect(list.dataset.keys).toBeUndefined();
+    expect(document.activeElement).toBe(document.body);
+    expect(core.returnKeyboard).toHaveBeenCalledTimes(1);
+    // A pointer press ends keyboard mode too.
+    act(() => {
+      emitFocus();
+    });
+    fireEvent.pointerDown(list);
+    expect(list.dataset.keys).toBeUndefined();
   });
 
   it("moves focus along the dock with the arrow keys", async () => {

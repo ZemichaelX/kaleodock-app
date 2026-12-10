@@ -221,6 +221,27 @@ pub fn scroll(first: u32) {
     });
 }
 
+/// A click on an app with several windows: its previews open at once, or
+/// close if they are already open for it (`docs/dock-behaviour.md`).
+pub fn toggle(key: String, anchor: PxRect) {
+    on_main(move |previews| {
+        let open = previews.visible
+            && previews
+                .shown
+                .as_ref()
+                .is_some_and(|(shown, _)| *shown == key);
+        if open {
+            debug!("previews: closed by a click on their app");
+            previews.hide();
+            return;
+        }
+        previews.token += 1;
+        previews.first = 0;
+        previews.shown = Some((key, anchor));
+        previews.lay_out();
+    });
+}
+
 /// Closes the previews now. Main thread only: a menu about to open calls
 /// it, and anything posted would wait until the menu closed.
 pub fn hide_now() {
@@ -231,6 +252,10 @@ pub fn hide_now() {
 /// another app first.
 pub fn hide_soon() {
     on_main(|previews| {
+        // Nothing shown or on its way: nothing to close.
+        if previews.shown.is_none() {
+            return;
+        }
         previews.token += 1;
         let token = previews.token;
         let spawned = std::thread::Builder::new()

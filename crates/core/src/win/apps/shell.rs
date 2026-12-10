@@ -293,14 +293,20 @@ pub fn recent_files(app_id: &str, max: u32) -> Vec<RecentFile> {
 }
 
 /// Opens a file, a program, a shortcut or a `shell:` name, as a double-click
-/// in Explorer would. Blocks until the shell has started it.
-pub fn open(target: &str, directory: Option<&Path>) -> windows::core::Result<()> {
+/// in Explorer would; `elevated` asks Windows to run it as administrator
+/// (Windows asks the user first). Blocks until the shell has started it.
+pub fn open(target: &str, directory: Option<&Path>, elevated: bool) -> windows::core::Result<()> {
     let file = HSTRING::from(target);
     let directory = directory.map(HSTRING::from);
     let mut info = SHELLEXECUTEINFOW {
         cbSize: u32::try_from(std::mem::size_of::<SHELLEXECUTEINFOW>()).unwrap_or(0),
         fMask: SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI,
         hwnd: HWND::default(),
+        lpVerb: if elevated {
+            w!("runas")
+        } else {
+            PCWSTR::null()
+        },
         lpFile: PCWSTR(file.as_ptr()),
         lpDirectory: directory
             .as_ref()
@@ -314,7 +320,11 @@ pub fn open(target: &str, directory: Option<&Path>) -> windows::core::Result<()>
 
 /// Starts an app the way its pin or window says, falling back to what else
 /// is known about it if a shortcut has gone.
-pub fn launch(launch: Option<&Launch>, identity: &Identity) -> windows::core::Result<()> {
+pub fn launch(
+    launch: Option<&Launch>,
+    identity: &Identity,
+    elevated: bool,
+) -> windows::core::Result<()> {
     let mut tries: Vec<(String, Option<PathBuf>)> = Vec::new();
     match launch {
         Some(Launch::Shortcut { path }) if path.exists() => {
@@ -342,7 +352,7 @@ pub fn launch(launch: Option<&Launch>, identity: &Identity) -> windows::core::Re
     }
     let mut last = Err(windows::core::Error::empty());
     for (target, directory) in tries {
-        last = open(&target, directory.as_deref());
+        last = open(&target, directory.as_deref(), elevated);
         if last.is_ok() {
             break;
         }

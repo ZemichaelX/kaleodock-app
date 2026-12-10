@@ -19,6 +19,7 @@ pub mod shadow;
 pub mod taskband;
 pub mod taskbar;
 pub mod tokens;
+pub mod tracker;
 #[cfg(windows)]
 pub mod win;
 

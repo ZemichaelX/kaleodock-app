@@ -3,10 +3,17 @@
 //! launch, minimise, close, pin).
 //!
 //! It all runs on one thread of its own that sleeps in its message loop.
-//! The shell tells it when a window is created, destroyed, retitled or
-//! flashes; WinEvent hooks tell it when one is shown, hidden, cloaked,
-//! minimised or brought to the front. A burst of events is handled once,
-//! a moment after it ends, and the dock only hears about real changes.
+//! One record of the windows ([`Tracker`]) is kept current by Windows'
+//! events, each applied as it arrives: the shell says when a window is
+//! created, destroyed, retitled or flashes; WinEvent hooks say when one is
+//! shown, hidden, cloaked, minimised, restored or brought to the front. An
+//! event reads only the window it names. The dock hears about a burst of
+//! changes once, a frame later, and only about real ones.
+//!
+//! A click never trusts the record alone: it reads Windows again (the
+//! window in front, which windows are minimised) and decides from that,
+//! the rules being the taskbar's (`docs/dock-behaviour.md`). Each click is
+//! logged with what was in front, the decision and Windows' answer.
 
 mod shell;
 mod windows;
@@ -23,16 +30,15 @@ use ::windows::Win32::System::Threading::{
     GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN, THREAD_MODE_BACKGROUND_END,
 };
 use ::windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook};
-use ::windows::Win32::UI::Input::KeyboardAndMouse::{INPUT, INPUT_MOUSE, SendInput};
 use ::windows::Win32::UI::WindowsAndMessaging::{
     CHILDID_SELF, CreateWindowExW, DefWindowProcW, DispatchMessageW, EVENT_OBJECT_CLOAKED,
     EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE, EVENT_OBJECT_SHOW, EVENT_OBJECT_UNCLOAKED,
-    EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, GetMessageW,
-    HSHELL_WINDOWACTIVATED, IsIconic, KillTimer, MSG, OBJID_WINDOW, PostMessageW, RegisterClassW,
-    RegisterShellHookWindow, RegisterWindowMessageW, SC_CLOSE, SW_MINIMIZE, SW_RESTORE,
-    SetForegroundWindow, SetTimer, ShowWindowAsync, TranslateMessage, WINEVENT_OUTOFCONTEXT,
-    WINEVENT_SKIPOWNPROCESS, WM_APP, WM_SYSCOMMAND, WM_TIMER, WNDCLASSW, WS_EX_TOOLWINDOW,
-    WS_POPUP,
+    EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART,
+    GetForegroundWindow, GetMessageW, HSHELL_WINDOWACTIVATED, IsIconic, KillTimer, MSG,
+    OBJID_WINDOW, PBT_APMRESUMEAUTOMATIC, PostMessageW, RegisterClassW, RegisterShellHookWindow,
+    RegisterWindowMessageW, SC_CLOSE, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SetTimer,
+    ShowWindowAsync, TranslateMessage, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_APP,
+    WM_POWERBROADCAST, WM_SYSCOMMAND, WM_TIMER, WNDCLASSW, WS_EX_TOOLWINDOW, WS_POPUP,
 };
 use ::windows::core::w;
 use tracing::{debug, info, warn};
@@ -41,13 +47,14 @@ use self::shell::AppIndex;
 pub use self::shell::RecentFile;
 use self::windows::ProcessCache;
 use crate::apps::{
-    Arranger, Click, DockApp, Identity, Launch, OpenWindow, PinnedApp, Starting, click,
-    start_needs_press,
+    Arranger, DockApp, Identity, Launch, OpenWindow, PinnedApp, Starting, start_needs_press,
 };
+pub use crate::tracker::ClickInput;
+use crate::tracker::{Decision, Front, Probe, Seen, Tracker, decide};
 
-/// Events this close together are handled as one.
-const SETTLE: Duration = Duration::from_millis(30);
-const REFRESH_TIMER: usize = 1;
+/// The dock hears about changes this close together once (about a frame).
+const PUBLISH_AFTER: Duration = Duration::from_millis(15);
+const PUBLISH_TIMER: usize = 1;
 /// Fires when the app started longest ago stops counting as starting.
 const STARTING_TIMER: usize = 2;
 /// Posted to the thread's window when a command is waiting.
@@ -55,6 +62,10 @@ const COMMAND: u32 = WM_APP + 0x41;
 /// Shell hook codes missing from the bindings (`winuser.h`).
 const HSHELL_RUDEAPPACTIVATED: u32 = 0x8004;
 const HSHELL_FLASH: u32 = 0x8006;
+const HSHELL_WINDOWCREATED: u32 = 1;
+const HSHELL_WINDOWDESTROYED: u32 = 2;
+const HSHELL_REDRAW: u32 = 6;
+const HSHELL_WINDOWREPLACED: u32 = 13;
 /// Recent files shown in an app's menu.
 pub const MAX_RECENT: u32 = 8;
 
@@ -104,6 +115,18 @@ pub struct Listener {
     pub icons: IconSink,
     /// The pinned apps changed (pinned, unpinned, or imported): save them.
     pub pins: Box<dyn Fn(Vec<PinnedApp>) + Send>,
+    /// A click on an app with several windows: show or hide its window
+    /// previews.
+    pub previews: Box<dyn Fn(String) + Send>,
+}
+
+/// What the window menu (Shift+right-click) does to an app's windows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WindowAction {
+    Restore,
+    Minimize,
+    Maximize,
+    Close,
 }
 
 /// Something the dock asks for.
@@ -114,10 +137,14 @@ pub enum Command {
     /// Icons are needed at this size now (dock size or display scale
     /// changed): every icon is made again.
     SetIconSize(u32),
-    /// A click on an app: focus, step through, minimise or launch.
-    Click(String),
+    /// A click on an app, decided from Windows as it is when it lands.
+    Click(String, ClickInput),
     /// Start another copy, whatever is running.
     Launch(String),
+    /// The window menu's choice, for each of the app's windows.
+    Windows(String, WindowAction),
+    /// Give the keyboard back from the dock to the window that had it.
+    ReturnKeyboard,
     FocusWindow(u64),
     CloseWindow(u64),
     /// Close every window of an app.
@@ -128,7 +155,7 @@ pub enum Command {
     OpenRecent(String),
     Menu(String, Sender<Option<AppMenu>>),
     /// Every window the dock shows, for the window previews.
-    Windows(Sender<Vec<AppView>>),
+    Views(Sender<Vec<AppView>>),
     /// The Start button: opens Start, or closes it.
     Start,
 }
@@ -194,14 +221,13 @@ struct State {
     arranger: Arranger,
     cache: ProcessCache,
     index: AppIndex,
-    /// Open windows, oldest first.
-    windows: Vec<OpenWindow>,
+    /// The one record of the windows the dock shows.
+    tracker: Tracker,
+    /// Each tracked window's process, so a process's cached identity is
+    /// forgotten when its last window goes (process ids are reused).
+    pids: HashMap<u64, u32>,
     apps: Vec<DockApp>,
     views: Vec<AppView>,
-    foreground: Option<u64>,
-    /// Windows most recently in front first.
-    recent: Vec<u64>,
-    attention: HashSet<u64>,
     /// Apps started from the dock that have no new window yet, by key.
     starting: HashMap<String, Starting>,
     /// The Start menu's window, once seen, and when it last closed.
@@ -260,12 +286,10 @@ fn run(
         arranger: Arranger::default(),
         cache: ProcessCache::default(),
         index: AppIndex::default(),
-        windows: Vec::new(),
+        tracker: Tracker::default(),
+        pids: HashMap::new(),
         apps: Vec::new(),
         views: Vec::new(),
-        foreground: None,
-        recent: Vec::new(),
-        attention: HashSet::new(),
         starting: HashMap::new(),
         start: None,
         start_closed_at: None,
@@ -280,8 +304,8 @@ fn run(
         if import_taskbar_pins {
             import_pins(state);
         }
-        state.foreground = foreground_window(state.own_pid);
-        refresh(state);
+        reconcile(state);
+        publish(state);
         // Names and icons from Start for apps that aren't pinned. Built after
         // the first list so the dock fills in at once.
         let started = std::time::Instant::now();
@@ -294,7 +318,7 @@ fn run(
         state
             .icons_sent
             .retain(|key| state.apps.iter().any(|app| &app.key == key && app.pinned));
-        refresh(state);
+        publish(state);
     });
     set_background(false);
     let mut msg = MSG::default();
@@ -376,26 +400,23 @@ fn create_window() -> Option<HWND> {
 }
 
 fn install_hooks() {
+    // The foreground hook sees our own windows too: the record must know
+    // when the dock has the keyboard (its shortcut, a menu).
     let ranges = [
-        (EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND),
-        (EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND),
-        (EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE),
-        (EVENT_OBJECT_CLOAKED, EVENT_OBJECT_UNCLOAKED),
+        (EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, false),
+        (EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND, true),
+        (EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE, true),
+        (EVENT_OBJECT_CLOAKED, EVENT_OBJECT_UNCLOAKED, true),
     ];
-    for (min, max) in ranges {
+    for (min, max, skip_own) in ranges {
+        let flags = if skip_own {
+            WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS
+        } else {
+            WINEVENT_OUTOFCONTEXT
+        };
         // SAFETY: `on_event` matches WINEVENTPROC and lives for the program;
         // out-of-context hooks need no DLL and call back on this thread.
-        let hook = unsafe {
-            SetWinEventHook(
-                min,
-                max,
-                None,
-                Some(on_event),
-                0,
-                0,
-                WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS,
-            )
-        };
+        let hook = unsafe { SetWinEventHook(min, max, None, Some(on_event), 0, 0, flags) };
         if hook.is_invalid() {
             warn!(min, max, "apps: a window event hook failed");
         }
@@ -414,26 +435,36 @@ unsafe extern "system" fn on_event(
     if object != OBJID_WINDOW.0 || child != CHILDID_SELF.cast_signed() || hwnd.is_invalid() {
         return;
     }
-    with_state(|state| match event {
-        EVENT_OBJECT_SHOW | EVENT_OBJECT_HIDE | EVENT_OBJECT_CLOAKED | EVENT_OBJECT_UNCLOAKED
-            if is_start(state, hwnd) =>
-        {
-            if matches!(event, EVENT_OBJECT_HIDE | EVENT_OBJECT_CLOAKED) {
-                debug!("apps: Start closed");
-                state.start_closed_at = Some(Instant::now());
+    with_state(|state| {
+        let changed = match event {
+            EVENT_OBJECT_SHOW
+            | EVENT_OBJECT_HIDE
+            | EVENT_OBJECT_CLOAKED
+            | EVENT_OBJECT_UNCLOAKED
+                if is_start(state, hwnd) =>
+            {
+                if matches!(event, EVENT_OBJECT_HIDE | EVENT_OBJECT_CLOAKED) {
+                    debug!("apps: Start closed");
+                    state.start_closed_at = Some(Instant::now());
+                }
+                false
             }
-        }
-        EVENT_SYSTEM_FOREGROUND => set_foreground(state, hwnd),
-        EVENT_OBJECT_SHOW | EVENT_OBJECT_UNCLOAKED => {
-            if windows::is_taskbar_window(hwnd) {
-                schedule(state);
+            EVENT_SYSTEM_FOREGROUND => {
+                let front = front_now(state.own_pid);
+                state.tracker.set_front(front)
             }
-        }
-        // A window we show went away or changed state.
-        _ => {
-            if state.windows.iter().any(|window| window.id == id(hwnd)) {
-                schedule(state);
+            EVENT_SYSTEM_MINIMIZESTART | EVENT_SYSTEM_MINIMIZEEND => state
+                .tracker
+                .set_minimized(id(hwnd), event == EVENT_SYSTEM_MINIMIZESTART),
+            EVENT_OBJECT_SHOW | EVENT_OBJECT_UNCLOAKED => {
+                windows::is_taskbar_window(hwnd) && track(state, hwnd)
             }
+            EVENT_OBJECT_DESTROY => untrack(state, id(hwnd)),
+            // Hidden or cloaked: gone from the taskbar unless still shown.
+            _ => is_tracked(state, hwnd) && track(state, hwnd),
+        };
+        if changed {
+            schedule(state);
         }
     });
 }
@@ -449,21 +480,45 @@ unsafe extern "system" fn window_proc(
         if msg == state.shell_hook {
             handled = true;
             let target = HWND(lparam.0 as _);
-            match u32::try_from(wparam.0).unwrap_or(0) {
-                HSHELL_WINDOWACTIVATED | HSHELL_RUDEAPPACTIVATED => set_foreground(state, target),
-                HSHELL_FLASH => {
-                    if !really_in_front(target) && state.attention.insert(id(target)) {
-                        debug!("apps: a window asks for attention");
-                        schedule(state);
-                    }
+            let changed = match u32::try_from(wparam.0).unwrap_or(0) {
+                HSHELL_WINDOWACTIVATED | HSHELL_RUDEAPPACTIVATED => {
+                    let front = front_now(state.own_pid);
+                    state.tracker.set_front(front)
                 }
-                _ => schedule(state),
+                HSHELL_FLASH => {
+                    // What has the keyboard now decides, not the record.
+                    let front = front_now(state.own_pid);
+                    state.tracker.set_front(front);
+                    let flashed = state.tracker.flash(id(windows::root_owner(target)));
+                    if flashed {
+                        debug!("apps: a window asks for attention");
+                    }
+                    flashed
+                }
+                HSHELL_WINDOWCREATED | HSHELL_REDRAW | HSHELL_WINDOWREPLACED => {
+                    !target.is_invalid() && track(state, target)
+                }
+                HSHELL_WINDOWDESTROYED => untrack(state, id(target)),
+                _ => false,
+            };
+            if changed {
+                schedule(state);
             }
-        } else if msg == WM_TIMER && (wparam.0 == REFRESH_TIMER || wparam.0 == STARTING_TIMER) {
+        } else if msg == taskbar_created() && msg != 0 {
+            // Explorer restarted: read the whole list again.
+            handled = true;
+            info!("apps: Explorer restarted; reading the windows again");
+            reconcile(state);
+            schedule(state);
+        } else if msg == WM_POWERBROADCAST && wparam.0 == PBT_APMRESUMEAUTOMATIC as usize {
+            info!("apps: the PC woke; reading the windows again");
+            reconcile(state);
+            schedule(state);
+        } else if msg == WM_TIMER && (wparam.0 == PUBLISH_TIMER || wparam.0 == STARTING_TIMER) {
             handled = true;
             // SAFETY: our own timer on our own window.
             let _ = unsafe { KillTimer(Some(hwnd), wparam.0) };
-            refresh(state);
+            publish(state);
         } else if msg == COMMAND {
             handled = true;
             while let Ok(command) = state.commands.try_recv() {
@@ -476,6 +531,71 @@ unsafe extern "system" fn window_proc(
     }
     // SAFETY: default handling for everything else.
     unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+}
+
+fn taskbar_created() -> u32 {
+    static MESSAGE: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    // SAFETY: the name is a static wide literal.
+    *MESSAGE.get_or_init(|| unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) })
+}
+
+fn is_tracked(state: &State, hwnd: HWND) -> bool {
+    state
+        .tracker
+        .windows()
+        .iter()
+        .any(|window| window.id == id(hwnd))
+}
+
+/// Reads `hwnd` from Windows and records it, or forgets it if the taskbar
+/// would no longer show it. Returns whether the record changed.
+fn track(state: &mut State, hwnd: HWND) -> bool {
+    match windows::read(hwnd, &mut state.cache, state.own_pid) {
+        Some((pid, found)) => {
+            state.pids.insert(id(hwnd), pid);
+            state.tracker.upsert(seen(&found))
+        }
+        None => untrack(state, id(hwnd)),
+    }
+}
+
+fn untrack(state: &mut State, window: u64) -> bool {
+    if !state.tracker.remove(window) {
+        return false;
+    }
+    if let Some(pid) = state.pids.remove(&window)
+        && !state.pids.values().any(|&other| other == pid)
+    {
+        state.cache.forget(pid);
+    }
+    true
+}
+
+fn seen(found: &windows::Found) -> Seen {
+    Seen {
+        id: id(found.hwnd),
+        identity: found.identity.clone(),
+        title: found.title.clone(),
+        minimized: found.minimized,
+    }
+}
+
+/// Reads every window again (at start, after Explorer restarts or the PC
+/// wakes): the record keeps known windows in place.
+fn reconcile(state: &mut State) {
+    let found = windows::taskbar_windows(&mut state.cache, state.own_pid);
+    state.pids.clear();
+    for window in &found {
+        state
+            .pids
+            .insert(id(window.hwnd), windows::window_pid(window.hwnd));
+    }
+    // Top of the z-order first: the oldest window is the lowest.
+    state
+        .tracker
+        .reconcile(found.iter().rev().map(seen).collect());
+    let front = front_now(state.own_pid);
+    state.tracker.set_front(front);
 }
 
 /// Whether `hwnd` is the Start menu's window. Checked fully once (the
@@ -518,97 +638,40 @@ pub fn hwnd_of(id: u64) -> HWND {
     HWND(usize::try_from(id).unwrap_or(0) as _)
 }
 
-/// Handles the burst of events this one belongs to once it settles.
+/// Tells the dock about this burst of changes once it settles (a frame).
 fn schedule(state: &State) {
-    let ms = u32::try_from(SETTLE.as_millis()).unwrap_or(30);
-    // SAFETY: (re)starts our own timer on our own window.
-    unsafe { SetTimer(Some(state.hwnd), REFRESH_TIMER, ms, None) };
+    let ms = u32::try_from(PUBLISH_AFTER.as_millis()).unwrap_or(15);
+    // SAFETY: starts our own timer on our own window, unless running.
+    unsafe { SetTimer(Some(state.hwnd), PUBLISH_TIMER, ms, None) };
 }
 
-/// The window in front, as the taskbar sees it: a dialog counts as its
-/// app's window. The dock itself never counts: clicking it keeps the app
-/// that was in front marked as active.
-fn foreground_window(own_pid: u32) -> Option<u64> {
+/// What has the keyboard now, read from Windows: a dialog counts as its
+/// app's window, a hung app's stand-in as the hung window.
+fn front_now(own_pid: u32) -> Front {
     // SAFETY: plain query.
-    let front = unsafe { ::windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() };
-    (!front.is_invalid() && windows::window_pid(front) != own_pid)
-        .then(|| id(windows::root_owner(front)))
-}
-
-/// Whether `hwnd` has the keyboard right now. Not `state.foreground`, which
-/// skips our own windows: while the dock has the keyboard (its shortcut),
-/// the app it shows in front can still flash for attention.
-fn really_in_front(hwnd: HWND) -> bool {
-    // SAFETY: plain query.
-    let front = unsafe { ::windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() };
-    !front.is_invalid() && id(windows::root_owner(front)) == id(windows::root_owner(hwnd))
-}
-
-/// A window came to the front. The shell hook names no window when the one
-/// activated has no taskbar button, our dock included (a click on it
-/// activates it), so then Windows is asked which window it is; without
-/// that, a click on the app in front would find nothing in front.
-fn set_foreground(state: &mut State, hwnd: HWND) {
-    let hwnd = if hwnd.is_invalid() {
-        // SAFETY: plain query.
-        unsafe { ::windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() }
-    } else {
-        hwnd
-    };
-    if hwnd.is_invalid() {
-        debug!("apps: nothing in front");
-        state.foreground = None;
-    } else {
-        let root = windows::root_owner(hwnd);
-        if windows::window_pid(root) == state.own_pid {
-            debug!(window = id(root), "apps: our own window in front, ignored");
-            return;
-        }
-        let front = id(root);
-        debug!(window = front, "apps: in front");
-        state.foreground = Some(front);
-        state.recent.retain(|&other| other != front);
-        state.recent.insert(0, front);
-        state.attention.remove(&front);
+    let front = unsafe { GetForegroundWindow() };
+    if front.is_invalid() {
+        return Front::Nothing;
     }
-    schedule(state);
+    let root = windows::taskbar_owner(front);
+    if windows::window_pid(root) == own_pid {
+        Front::Dock
+    } else {
+        Front::Window(id(root))
+    }
 }
 
-fn refresh(state: &mut State) {
-    let found = windows::taskbar_windows(&mut state.cache, state.own_pid);
-    // Keep the order windows first appeared in; new ones go last.
-    let mut windows: Vec<OpenWindow> = state
-        .windows
+/// Sends the dock its apps, if they changed.
+fn publish(state: &mut State) {
+    let windows: Vec<OpenWindow> = state
+        .tracker
+        .windows()
         .iter()
-        .filter_map(|known| found.iter().find(|window| id(window.hwnd) == known.id))
-        .chain(found.iter().rev().filter(|window| {
-            !state
-                .windows
-                .iter()
-                .any(|known| known.id == id(window.hwnd))
-        }))
         .map(|window| open_window(state, window))
         .collect();
-    windows.dedup_by_key(|window| window.id);
-    // A minimised window is not in front. Windows says so itself when the
-    // window in front is minimised, but not when the dock had the keyboard
-    // (its shortcut) and the window shown in front was minimised from it.
-    if windows
-        .iter()
-        .any(|window| Some(window.id) == state.foreground && window.minimized)
-    {
-        state.foreground = None;
-    }
-    state
-        .attention
-        .retain(|attention| windows.iter().any(|window| window.id == *attention));
-    state
-        .recent
-        .retain(|recent| windows.iter().any(|window| window.id == *recent));
-    state.windows = windows;
     state.apps = state
         .arranger
-        .arrange(&state.pins, &state.windows, state.foreground);
+        .arrange(&state.pins, &windows, state.tracker.shown_front());
     let now = Instant::now();
     let apps = &state.apps;
     state.starting.retain(|key, starting| {
@@ -637,7 +700,7 @@ fn refresh(state: &mut State) {
     send_icons(state);
 }
 
-fn open_window(state: &State, window: &windows::Found) -> OpenWindow {
+fn open_window(state: &State, window: &crate::tracker::Tracked) -> OpenWindow {
     let entry = state.index.find(&window.identity);
     let app_name = entry.map_or_else(
         || {
@@ -659,13 +722,13 @@ fn open_window(state: &State, window: &windows::Found) -> OpenWindow {
         })
         .or_else(|| window.identity.exe.clone().map(|path| Launch::Exe { path }));
     OpenWindow {
-        id: id(window.hwnd),
+        id: window.id,
         identity: window.identity.clone(),
         title: window.title.clone(),
         app_name,
         launch,
         minimized: window.minimized,
-        attention: state.attention.contains(&id(window.hwnd)),
+        attention: window.attention,
     }
 }
 
@@ -680,7 +743,13 @@ fn view(state: &State, app: &DockApp) -> AppView {
         windows: app
             .windows
             .iter()
-            .filter_map(|&wid| state.windows.iter().find(|window| window.id == wid))
+            .filter_map(|&wid| {
+                state
+                    .tracker
+                    .windows()
+                    .iter()
+                    .find(|window| window.id == wid)
+            })
             .map(|window| WindowView {
                 id: window.id,
                 title: window.title.clone(),
@@ -714,7 +783,7 @@ fn handle(state: &mut State, command: Command) {
         Command::SetPins(pins) => {
             if pins != state.pins {
                 state.pins = pins;
-                refresh(state);
+                publish(state);
             }
         }
         Command::SetIconSize(px) => {
@@ -724,44 +793,28 @@ fn handle(state: &mut State, command: Command) {
                 send_icons(state);
             }
         }
-        Command::Click(key) => {
-            let Some(app) = state.apps.iter().find(|app| app.key == key) else {
-                return;
-            };
-            let decision = click(app, state.foreground, &state.recent);
-            debug!(key, foreground = ?state.foreground, windows = ?app.windows, ?decision, "apps: click");
-            match decision {
-                Click::Launch => {
-                    let now = Instant::now();
-                    if state
-                        .starting
-                        .get(&key)
-                        .is_some_and(|starting| starting.pending(now, 0))
-                    {
-                        debug!(key, "apps: still starting, click ignored");
-                        return;
-                    }
-                    let (launch, identity, name) =
-                        (app.launch.clone(), app.identity.clone(), app.name.clone());
-                    start(launch, identity, &name);
-                    mark_starting(state, key, 0);
-                }
-                Click::Focus(window) => focus(hwnd_of(window)),
-                Click::Minimize(window) => {
-                    // SAFETY: plain call on a window handle; async so a hung
-                    // app can't block us.
-                    let _ = unsafe { ShowWindowAsync(hwnd_of(window), SW_MINIMIZE) };
-                }
-            }
-        }
+        Command::Click(key, input) => click(state, &key, input),
         Command::Launch(key) => {
             if let Some(app) = state.apps.iter().find(|app| app.key == key) {
                 let windows = app.windows.len();
-                start(app.launch.clone(), app.identity.clone(), &app.name);
+                start(app.launch.clone(), app.identity.clone(), &app.name, false);
                 mark_starting(state, key, windows);
             }
         }
-        Command::FocusWindow(window) => focus(hwnd_of(window)),
+        Command::Windows(key, action) => act_on_windows(state, &key, action),
+        Command::ReturnKeyboard => {
+            let front = front_now(state.own_pid);
+            match (front, state.tracker.returns_to()) {
+                (Front::Dock, Some(window)) if windows::probe(hwnd_of(window)).is_some() => {
+                    info!("apps: keyboard given back to the window that had it");
+                    bring_forward(state, window);
+                }
+                _ => debug!(?front, "apps: the dock has no keyboard to give back"),
+            }
+        }
+        Command::FocusWindow(window) => {
+            bring_forward(state, window);
+        }
         Command::CloseWindow(window) => close(window),
         Command::CloseApp(key) => {
             if let Some(app) = state.apps.iter().find(|app| app.key == key) {
@@ -775,13 +828,13 @@ fn handle(state: &mut State, command: Command) {
             if state.pins.len() != before {
                 info!("apps: unpinned an app");
                 (state.listener.pins)(state.pins.clone());
-                refresh(state);
+                publish(state);
             }
         }
         Command::OpenRecent(target) => {
             std::thread::spawn(move || {
                 com_thread(|| {
-                    if let Err(err) = shell::open(&target, None) {
+                    if let Err(err) = shell::open(&target, None, false) {
                         warn!(%err, "apps: could not open a recent file");
                     }
                 });
@@ -790,7 +843,7 @@ fn handle(state: &mut State, command: Command) {
         Command::Menu(key, reply) => {
             let _ = reply.send(menu(state, &key));
         }
-        Command::Windows(reply) => {
+        Command::Views(reply) => {
             let _ = reply.send(state.views.clone());
         }
         Command::Start => toggle_start(state),
@@ -811,7 +864,7 @@ fn pin(state: &mut State, key: &str) {
     });
     info!("apps: pinned an app");
     (state.listener.pins)(state.pins.clone());
-    refresh(state);
+    publish(state);
 }
 
 fn menu(state: &State, key: &str) -> Option<AppMenu> {
@@ -853,17 +906,17 @@ fn mark_starting(state: &mut State, key: String, windows: usize) {
             windows,
         },
     );
-    refresh(state);
+    publish(state);
 }
 
 /// Starts an app on a short-lived thread: the shell can take a moment.
-fn start(launch: Option<Launch>, identity: Identity, name: &str) {
-    info!(app = %name, "apps: launching");
+fn start(launch: Option<Launch>, identity: Identity, name: &str, elevated: bool) {
+    info!(app = %name, elevated, "apps: launching");
     let spawned = std::thread::Builder::new()
         .name("launch".into())
         .spawn(move || {
             com_thread(|| {
-                if let Err(err) = shell::launch(launch.as_ref(), &identity) {
+                if let Err(err) = shell::launch(launch.as_ref(), &identity, elevated) {
                     warn!(%err, "apps: could not launch the app");
                 }
             });
@@ -873,31 +926,134 @@ fn start(launch: Option<Launch>, identity: Identity, name: &str) {
     }
 }
 
-/// Brings a window to the front, restoring it if minimised. Windows only
-/// lets the process that had the last input do this; the click on the dock
-/// went to the web view's process, so an empty input event from us comes
-/// first (the same way `PowerToys` Run does it).
-fn focus(hwnd: HWND) {
+/// A click on an app: reads Windows now, decides, acts, and logs all
+/// three (`docs/dock-behaviour.md`, "How the dock knows").
+fn click(state: &mut State, key: &str, input: ClickInput) {
+    let Some(app) = state.apps.iter().find(|app| app.key == key) else {
+        info!(key, "apps: click on an app that is gone; nothing to do");
+        return;
+    };
+    let (name, windows) = (app.name.clone(), app.windows.clone());
+    let now = Instant::now();
+    let front = front_now(state.own_pid);
+    let probes: Vec<Probe> = windows
+        .iter()
+        .map(|&window| Probe {
+            id: window,
+            minimized: windows::probe(hwnd_of(window)),
+        })
+        .collect();
+    let (live, drift) = state.tracker.live(front, &probes, now);
+    if !drift.is_empty() {
+        info!(?drift, "apps: the record was behind Windows; Windows wins");
+    }
+    let decision = decide(&live, input);
+    let result = match decision {
+        Decision::Launch { another, elevated } => {
+            let starting = state
+                .starting
+                .get(key)
+                .is_some_and(|starting| starting.pending(now, 0));
+            if starting && !another && !elevated {
+                "ignored: still starting"
+            } else {
+                let app = state.apps.iter().find(|app| app.key == key);
+                if let Some(app) = app {
+                    let count = app.windows.len();
+                    start(app.launch.clone(), app.identity.clone(), &name, elevated);
+                    mark_starting(state, key.to_owned(), count);
+                }
+                "starting"
+            }
+        }
+        Decision::Focus(window) => {
+            if bring_forward(state, window) {
+                "brought to the front"
+            } else {
+                "Windows kept another window in front"
+            }
+        }
+        Decision::Minimize(window) => {
+            state.tracker.expect(window, true, now);
+            // SAFETY: plain call on a window handle; async so a hung app
+            // can't block us.
+            let _ = unsafe { ShowWindowAsync(hwnd_of(window), SW_MINIMIZE) };
+            if windows::is_hung(hwnd_of(window)) {
+                "asked; the app is not responding"
+            } else {
+                "minimising"
+            }
+        }
+        Decision::Previews => {
+            (state.listener.previews)(key.to_owned());
+            "previews"
+        }
+        Decision::Nothing(why) => why,
+    };
+    info!(
+        app = %name,
+        ?front,
+        windows = ?live.windows,
+        live_front = ?live.front,
+        ctrl = input.ctrl,
+        shift = input.shift,
+        middle = input.middle,
+        ?decision,
+        result,
+        "apps: click"
+    );
+    schedule(state);
+}
+
+/// The window menu's choice, on each of the app's windows as they are now.
+fn act_on_windows(state: &mut State, key: &str, action: WindowAction) {
+    let Some(app) = state.apps.iter().find(|app| app.key == key) else {
+        return;
+    };
+    let windows = app.windows.clone();
+    info!(app = %app.name, ?action, windows = windows.len(), "apps: window menu");
+    let now = Instant::now();
+    for &window in &windows {
+        let hwnd = hwnd_of(window);
+        let show = match action {
+            WindowAction::Close => {
+                close(window);
+                continue;
+            }
+            WindowAction::Restore => SW_RESTORE,
+            WindowAction::Minimize => SW_MINIMIZE,
+            WindowAction::Maximize => SW_MAXIMIZE,
+        };
+        state
+            .tracker
+            .expect(window, action == WindowAction::Minimize, now);
+        // SAFETY: plain call on a window handle; async so a hung app can't
+        // block us.
+        let _ = unsafe { ShowWindowAsync(hwnd, show) };
+    }
+    if action != WindowAction::Minimize
+        && action != WindowAction::Close
+        && let Some(&last) = windows.last()
+    {
+        bring_forward(state, last);
+    }
+}
+
+/// Brings a window to the front, restoring it if minimised, and records
+/// that the dock asked for it. Returns whether Windows agreed.
+fn bring_forward(state: &mut State, window: u64) -> bool {
+    let hwnd = hwnd_of(window);
+    state.tracker.expect(window, false, Instant::now());
     // SAFETY: plain query on a window handle; a stale handle just fails.
     if unsafe { IsIconic(hwnd) }.as_bool() {
         // SAFETY: as above; async so a hung app can't block us.
         let _ = unsafe { ShowWindowAsync(hwnd, SW_RESTORE) };
     }
-    let input = INPUT {
-        r#type: INPUT_MOUSE,
-        ..Default::default()
-    };
-    // SAFETY: one valid INPUT of the size passed.
-    unsafe {
-        SendInput(
-            &[input],
-            i32::try_from(std::mem::size_of::<INPUT>()).unwrap_or(0),
-        )
-    };
-    // SAFETY: plain call on a window handle.
-    if !unsafe { SetForegroundWindow(hwnd) }.as_bool() {
+    let agreed = crate::win::popup::take_foreground(hwnd);
+    if !agreed {
         warn!("apps: Windows did not bring the window to the front");
     }
+    agreed
 }
 
 /// Asks a window to close, as its title bar's close button would.

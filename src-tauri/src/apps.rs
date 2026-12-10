@@ -5,21 +5,28 @@
 //! The service starts with the watchdog, before the dock window exists, so
 //! its first list is usually ready when the UI asks for it.
 
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 use kaleo_core::apps::{AppsSettings, PinnedApp};
 use kaleo_core::settings::{LoadOutcome, SettingsStore};
-use kaleo_core::win::apps::{AppMenu, AppView, AppsService, Command, Listener};
+use kaleo_core::win::apps::{
+    AppMenu, AppView, AppsService, ClickInput, Command, Listener, WindowAction,
+};
 use tauri::AppHandle;
 use tauri_specta::Event;
 use tracing::{info, warn};
 
-use crate::ipc::{APPS, AppIcon, AppIconsAdded, AppsChanged, DockAppInfo, DockWindowInfo, ICONS};
-use crate::menu::Entry;
+use crate::ipc::{
+    APPS, AppIcon, AppIconsAdded, AppsChanged, DockAppInfo, DockWindowInfo, ICONS, MenuIcon,
+    MenuItem, MenuSection, PxRect,
+};
+use crate::menu::{Anchor, Owner};
 
 static SERVICE: OnceLock<AppsService> = OnceLock::new();
 static HANDLE: OnceLock<AppHandle> = OnceLock::new();
+/// The app clicked last and its slot, for the previews a click opens.
+static CLICKED: Mutex<Option<(String, PxRect)>> = Mutex::new(None);
 
 /// How long a right-click waits for the app's recent files.
 const MENU_WAIT: Duration = Duration::from_millis(400);
@@ -27,6 +34,9 @@ const LAUNCH: u32 = 1;
 const PIN: u32 = 2;
 const UNPIN: u32 = 3;
 const CLOSE: u32 = 4;
+const RESTORE: u32 = 5;
+const MINIMIZE: u32 = 6;
+const MAXIMIZE: u32 = 7;
 /// Recent file `n` is item `RECENT + n`.
 const RECENT: u32 = 100;
 
@@ -44,6 +54,7 @@ pub fn start(settings: &AppsSettings, icon_px: u32) {
                 current.clone_from(&apps);
             }
             if let Some(app) = HANDLE.get() {
+                crate::menu::apps_changed(apps.iter().map(|app| app.key.clone()).collect());
                 let _ = AppsChanged(apps).emit(app);
                 crate::preview::apps_changed();
             }
@@ -65,6 +76,17 @@ pub fn start(settings: &AppsSettings, icon_px: u32) {
             }
         }),
         pins: Box::new(save_pins),
+        previews: Box::new(|key| {
+            let anchor = CLICKED.lock().ok().and_then(|clicked| {
+                clicked
+                    .as_ref()
+                    .filter(|(at, _)| *at == key)
+                    .map(|&(_, anchor)| anchor)
+            });
+            if let Some(anchor) = anchor {
+                crate::preview::toggle(key, anchor);
+            }
+        }),
     };
     match AppsService::start(
         settings.pinned.clone(),
@@ -90,8 +112,18 @@ fn send(command: Command) {
     }
 }
 
-pub fn click(key: String) {
-    send(Command::Click(key));
+/// A click on an app, with the keys held and where its slot is (for the
+/// previews, if it has several windows).
+pub fn click(key: String, input: ClickInput, anchor: PxRect) {
+    if let Ok(mut clicked) = CLICKED.lock() {
+        *clicked = Some((key.clone(), anchor));
+    }
+    send(Command::Click(key, input));
+}
+
+/// Esc in the dock: the keyboard goes back to the window that had it.
+pub fn return_keyboard() {
+    send(Command::ReturnKeyboard);
 }
 
 /// The Start button. Without the apps service (it failed to start), the
@@ -102,10 +134,6 @@ pub fn open_start() {
     } else if !kaleo_core::win::start::toggle_start_menu() {
         warn!("Windows did not take the Start key press");
     }
-}
-
-pub fn launch(key: String) {
-    send(Command::Launch(key));
 }
 
 /// Brings one window forward. `id` is its handle as the UI got it.
@@ -174,10 +202,12 @@ fn save_pins(pins: Vec<PinnedApp>) {
     }
 }
 
-/// Opens an app's menu: recent files (where Windows keeps them for it),
-/// the app itself to start another copy, pin or unpin, and close. Call it
-/// off the IPC callback: it waits for the apps service.
-pub fn open_menu(app: &AppHandle, key: &str) {
+/// Opens an app's menu (Figma "App menu"): recent files (where Windows
+/// keeps them for it), a new window or the app itself, pin or unpin, and
+/// close. With Shift held on a running app, the window menu instead:
+/// restore, minimise, maximise and close. Call it off the IPC callback: it
+/// waits for the apps service.
+pub fn open_menu(key: &str, anchor: PxRect, keyboard: bool, window_menu: bool) {
     let Some(service) = SERVICE.get() else {
         return;
     };
@@ -185,66 +215,158 @@ pub fn open_menu(app: &AppHandle, key: &str) {
     let Some(Some(menu)) = service.ask(|reply| Command::Menu(key, reply), MENU_WAIT) else {
         return;
     };
-    let entries = menu_entries(&menu);
-    let AppMenu { key, recent, .. } = menu;
-    crate::menu::show(app, entries, move |chosen| {
-        let command = match chosen {
-            LAUNCH => Command::Launch(key),
-            PIN => Command::Pin(key),
-            UNPIN => Command::Unpin(key),
-            CLOSE => Command::CloseApp(key),
-            _ => {
-                let Some(file) = chosen
-                    .checked_sub(RECENT)
-                    .and_then(|at| usize::try_from(at).ok())
-                    .and_then(|at| recent.into_iter().nth(at))
-                else {
-                    return;
+    let owner = Owner::App(menu.key.clone());
+    let anchor = Anchor::Slot(anchor);
+    if window_menu && menu.windows > 0 {
+        let AppMenu { key, .. } = menu.clone();
+        crate::menu::open(
+            owner,
+            window_sections(&menu),
+            anchor,
+            keyboard,
+            Box::new(move |chosen| {
+                let action = match chosen {
+                    Some(RESTORE) => WindowAction::Restore,
+                    Some(MINIMIZE) => WindowAction::Minimize,
+                    Some(MAXIMIZE) => WindowAction::Maximize,
+                    Some(CLOSE) => WindowAction::Close,
+                    _ => return,
                 };
-                Command::OpenRecent(file.target)
-            }
-        };
-        send(command);
-    });
+                send(Command::Windows(key, action));
+            }),
+        );
+        return;
+    }
+    let sections = app_sections(&menu);
+    let AppMenu { key, recent, .. } = menu;
+    crate::menu::open(
+        owner,
+        sections,
+        anchor,
+        keyboard,
+        Box::new(move |chosen| {
+            let Some(chosen) = chosen else {
+                return;
+            };
+            let command = match chosen {
+                LAUNCH => Command::Launch(key),
+                PIN => Command::Pin(key),
+                UNPIN => Command::Unpin(key),
+                CLOSE => Command::CloseApp(key),
+                _ => {
+                    let Some(file) = chosen
+                        .checked_sub(RECENT)
+                        .and_then(|at| usize::try_from(at).ok())
+                        .and_then(|at| recent.into_iter().nth(at))
+                    else {
+                        return;
+                    };
+                    Command::OpenRecent(file.target)
+                }
+            };
+            send(command);
+        }),
+    );
 }
 
-fn menu_entries(menu: &AppMenu) -> Vec<Entry> {
-    let mut entries = Vec::new();
-    if !menu.recent.is_empty() {
-        entries.push(Entry::Heading("Recent".into()));
-        entries.extend((RECENT..).zip(&menu.recent).map(|(id, file)| Entry::Item {
-            id,
-            label: file.name.clone(),
-        }));
-        entries.push(Entry::Separator);
+fn item(id: u32, label: impl Into<String>, icon: MenuIcon, hint: Option<&str>) -> MenuItem {
+    MenuItem {
+        id,
+        label: label.into(),
+        icon,
+        hint: hint.map(Into::into),
     }
-    entries.push(Entry::Item {
-        id: LAUNCH,
-        label: menu.name.clone(),
-    });
+}
+
+fn close_item(windows: usize) -> MenuItem {
+    if windows == 1 {
+        item(CLOSE, "Close window", MenuIcon::Dismiss, Some("Alt + F4"))
+    } else {
+        item(
+            CLOSE,
+            format!("Close all {windows} windows"),
+            MenuIcon::Dismiss,
+            None,
+        )
+    }
+}
+
+/// The app menu's parts, top to bottom, as in Figma. An empty part is
+/// left out with its divider.
+fn app_sections(menu: &AppMenu) -> Vec<MenuSection> {
+    let recent = MenuSection {
+        heading: Some("Recent".into()),
+        items: (RECENT..)
+            .zip(&menu.recent)
+            .map(|(id, file)| item(id, file.name.clone(), MenuIcon::Document, None))
+            .collect(),
+    };
+    let start = if menu.windows > 0 {
+        "New window".to_owned()
+    } else {
+        menu.name.clone()
+    };
+    let mut middle = vec![item(LAUNCH, start, MenuIcon::Desktop, None)];
     if menu.pinned {
-        entries.push(Entry::Item {
-            id: UNPIN,
-            label: "Unpin from dock".into(),
-        });
+        middle.push(item(UNPIN, "Unpin from dock", MenuIcon::Pin, None));
     } else if menu.can_pin {
-        entries.push(Entry::Item {
-            id: PIN,
-            label: "Pin to dock".into(),
-        });
+        middle.push(item(PIN, "Pin to dock", MenuIcon::Pin, None));
     }
-    if menu.windows > 0 {
-        let label = if menu.windows == 1 {
-            "Close window"
+    let close = MenuSection {
+        heading: None,
+        items: if menu.windows > 0 {
+            vec![close_item(menu.windows)]
         } else {
-            "Close all windows"
-        };
-        entries.push(Entry::Item {
-            id: CLOSE,
-            label: label.into(),
-        });
+            Vec::new()
+        },
+    };
+    vec![
+        recent,
+        MenuSection {
+            heading: None,
+            items: middle,
+        },
+        close,
+    ]
+}
+
+/// The window menu (Shift+right-click on a running app).
+fn window_sections(menu: &AppMenu) -> Vec<MenuSection> {
+    let several = menu.windows > 1;
+    let label = |one: &str, all: &str| {
+        if several {
+            all.to_owned()
+        } else {
+            one.to_owned()
+        }
+    };
+    let mut items = vec![
+        item(
+            RESTORE,
+            label("Restore", "Restore all windows"),
+            MenuIcon::Desktop,
+            None,
+        ),
+        item(
+            MINIMIZE,
+            label("Minimise", "Minimise all windows"),
+            MenuIcon::None,
+            None,
+        ),
+    ];
+    if !several {
+        items.push(item(MAXIMIZE, "Maximise", MenuIcon::None, None));
     }
-    entries
+    vec![
+        MenuSection {
+            heading: None,
+            items,
+        },
+        MenuSection {
+            heading: None,
+            items: vec![close_item(menu.windows)],
+        },
+    ]
 }
 
 /// Standard base64 with padding, for `data:` URLs.

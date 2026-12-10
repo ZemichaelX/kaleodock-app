@@ -9,7 +9,6 @@ mod diagnostics;
 mod ipc;
 mod logging;
 mod memory;
-mod menu;
 
 #[cfg(windows)]
 mod app;
@@ -19,6 +18,8 @@ mod apps;
 mod bench;
 #[cfg(windows)]
 mod dock;
+#[cfg(windows)]
+mod menu;
 #[cfg(windows)]
 mod preview;
 #[cfg(windows)]
@@ -52,19 +53,9 @@ fn exiting() -> bool {
     EXITING.load(std::sync::atomic::Ordering::SeqCst)
 }
 
-/// Every quit goes through here. A menu left open on the dock would hold
-/// the quit (and the taskbar) until someone closed it, so it closes first.
+/// Every quit goes through here.
 fn quit<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     begin_exit();
-    #[cfg(windows)]
-    {
-        use tauri::Manager;
-        for window in app.webview_windows().values() {
-            if let Ok(hwnd) = window.hwnd() {
-                kaleo_core::win::popup::cancel_menus(hwnd);
-            }
-        }
-    }
     app.exit(0);
 }
 
@@ -95,7 +86,10 @@ fn startup_step(step: StartupStep) {
             tracing::info!("startup: dock visible");
         }
         #[cfg(windows)]
-        preview::create_later();
+        {
+            preview::create_later();
+            menu::create_later();
+        }
     }
 }
 
