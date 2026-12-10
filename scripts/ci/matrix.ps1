@@ -36,48 +36,44 @@ Add-Type -Namespace KaleoCi -Name Matrix -MemberDefinition @'
 # Start (SearchHost) takes it.
 Add-Type -TypeDefinition @'
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
 namespace KaleoCi {
 public static class StartMenu {
-    delegate bool EnumProc(IntPtr hwnd, IntPtr data);
-    [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc proc, IntPtr data);
+    // EnumWindows leaves out Store apps' core windows (Start's among them)
+    // since Windows 8; FindWindowEx by class finds them.
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowExW(IntPtr parent, IntPtr after, string cls, string title);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassNameW(IntPtr hwnd, StringBuilder name, int max);
     [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out int value, int size);
     static string ProcessName(IntPtr hwnd) {
         uint pid;
         GetWindowThreadProcessId(hwnd, out pid);
         try { return Process.GetProcessById((int)pid).ProcessName; } catch (ArgumentException) { return ""; }
     }
+    static List<IntPtr> CoreWindows() {
+        var found = new List<IntPtr>();
+        IntPtr hwnd = IntPtr.Zero;
+        while ((hwnd = FindWindowExW(IntPtr.Zero, hwnd, "Windows.UI.Core.CoreWindow", null)) != IntPtr.Zero) found.Add(hwnd);
+        return found;
+    }
+    static int Cloaked(IntPtr hwnd) {
+        int cloaked;
+        return DwmGetWindowAttribute(hwnd, 14, out cloaked, 4) == 0 ? cloaked : -1;
+    }
     // Every shell core window, for a failure's log: process, shown, cloaked.
     public static string Describe() {
         var lines = new StringBuilder();
-        EnumWindows((hwnd, data) => {
-            var name = new StringBuilder(64);
-            GetClassNameW(hwnd, name, 64);
-            if (name.ToString() != "Windows.UI.Core.CoreWindow") return true;
-            int cloaked;
-            if (DwmGetWindowAttribute(hwnd, 14, out cloaked, 4) != 0) cloaked = -1;
-            lines.AppendFormat("{0} {1} shown={2} cloaked={3}; ", hwnd, ProcessName(hwnd), IsWindowVisible(hwnd), cloaked);
-            return true;
-        }, IntPtr.Zero);
+        foreach (var hwnd in CoreWindows())
+            lines.AppendFormat("{0} {1} shown={2} cloaked={3}; ", hwnd, ProcessName(hwnd), IsWindowVisible(hwnd), Cloaked(hwnd));
         return lines.ToString();
     }
     public static bool IsOpen() {
-        bool open = false;
-        EnumWindows((hwnd, data) => {
-            var name = new StringBuilder(64);
-            GetClassNameW(hwnd, name, 64);
-            if (name.ToString() != "Windows.UI.Core.CoreWindow" || !IsWindowVisible(hwnd)) return true;
-            if (ProcessName(hwnd) != "StartMenuExperienceHost") return true;
-            int cloaked;
-            if (DwmGetWindowAttribute(hwnd, 14, out cloaked, 4) == 0 && cloaked == 0) { open = true; return false; }
-            return true;
-        }, IntPtr.Zero);
-        return open;
+        foreach (var hwnd in CoreWindows())
+            if (IsWindowVisible(hwnd) && Cloaked(hwnd) == 0 && ProcessName(hwnd) == "StartMenuExperienceHost") return true;
+        return false;
     }
 }
 }
@@ -546,8 +542,17 @@ $scenarios['hung-app'] = @{
         $hangButtons = @(Get-DockButtons | Where-Object { $_.Current.Name -match '^ProbeHang' })
         Expect ($hangButtons.Count -eq 1) "the hung app keeps one slot, its ghost none ($(($hangButtons | ForEach-Object { $_.Current.Name }) -join ' | '))"
         # Another app works as usual meanwhile.
+        $clicked = Get-LogLength
         Click-App 'ProbeA'
-        Wait-Stable { (Test-InFront $a) -or (Test-Iconic $a) } 'a click on another app still acts' 4000 100
+        try {
+            Wait-Stable { (Test-InFront $a) -or (Test-Iconic $a) } 'a click on another app still acts' 4000 100
+        } catch {
+            # Late or lost: what the dock logged until the hang ended says which.
+            try { Wait-Until -TimeoutMs 10000 -What 'ProbeHang answering again' -Condition { -not [KaleoCi.Matrix]::IsHungAppWindow($h) } | Out-Null } catch {}
+            Start-Sleep -Milliseconds 500
+            (Read-LogSince $clicked) -split "`n" | Where-Object { $_ -notmatch 'hover_first_frame' } | Select-Object -First 25 | ForEach-Object { Write-Host "    after | $($_.Trim())" }
+            throw
+        }
         Move-Pointer 0 0
     }
 }

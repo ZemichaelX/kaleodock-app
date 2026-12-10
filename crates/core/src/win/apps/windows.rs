@@ -15,10 +15,10 @@ use windows::Win32::System::Threading::{
 };
 use windows::Win32::UI::Shell::PropertiesSystem::{IPropertyStore, SHGetPropertyStoreForWindow};
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumChildWindows, EnumWindows, GA_ROOTOWNER, GW_OWNER, GWL_EXSTYLE, GetAncestor, GetClassNameW,
-    GetWindow, GetWindowLongPtrW, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId,
-    IsHungAppWindow, IsIconic, IsWindow, IsWindowVisible, WS_EX_APPWINDOW, WS_EX_NOACTIVATE,
-    WS_EX_TOOLWINDOW,
+    EnumChildWindows, EnumWindows, GA_ROOT, GA_ROOTOWNER, GW_OWNER, GWL_EXSTYLE, GetAncestor,
+    GetClassNameW, GetWindow, GetWindowLongPtrW, GetWindowTextLengthW, GetWindowTextW,
+    GetWindowThreadProcessId, IsHungAppWindow, IsIconic, IsWindow, IsWindowVisible,
+    WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
 };
 use windows::core::{BOOL, PWSTR, s, w};
 
@@ -107,13 +107,22 @@ pub fn read(hwnd: HWND, cache: &mut ProcessCache, own_pid: u32) -> Option<(u32, 
 }
 
 /// Whether `hwnd` is minimised, read from Windows now. `None` when the
-/// window is gone.
+/// window is gone, or is no longer a top-level window (a Store app's core
+/// window, once Windows moves it into the app's frame).
 #[must_use]
 pub fn probe(hwnd: HWND) -> Option<bool> {
     // SAFETY: plain query on a window handle; a stale handle reads false.
-    unsafe { IsWindow(Some(hwnd)) }
-        .as_bool()
-        .then(|| is_minimized(hwnd))
+    let alive = unsafe { IsWindow(Some(hwnd)) }.as_bool();
+    (alive && is_top_level(hwnd)).then(|| is_minimized(hwnd))
+}
+
+/// Whether `hwnd` is a top-level window: only those get a taskbar button.
+/// Windows moves a Store app's core window into the app's frame without a
+/// show or hide event, so this is checked, not assumed.
+fn is_top_level(hwnd: HWND) -> bool {
+    // SAFETY: plain query on a window handle.
+    let root = unsafe { GetAncestor(hwnd, GA_ROOT) };
+    root == hwnd
 }
 
 fn is_minimized(hwnd: HWND) -> bool {
@@ -178,7 +187,7 @@ unsafe extern "system" fn collect(hwnd: HWND, lparam: LPARAM) -> BOOL {
 /// an app window.
 pub fn is_taskbar_window(hwnd: HWND) -> bool {
     // SAFETY: plain queries on a window handle; a stale handle just fails.
-    if !unsafe { IsWindowVisible(hwnd) }.as_bool() || is_cloaked(hwnd) {
+    if !unsafe { IsWindowVisible(hwnd) }.as_bool() || is_cloaked(hwnd) || !is_top_level(hwnd) {
         return false;
     }
     // SAFETY: as above.
@@ -199,6 +208,9 @@ pub fn is_taskbar_window(hwnd: HWND) -> bool {
     !matches!(
         class_name(hwnd).as_str(),
         "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "Progman" | "WorkerW" | GHOST_CLASS
+        // A Store app's taskbar button is its frame (ApplicationFrameWindow);
+        // its core window is on its own only while starting or suspended.
+            | "Windows.UI.Core.CoreWindow"
     )
 }
 
