@@ -1015,10 +1015,35 @@ $scenarios['drag-magnify'] = @{
     Setup = {
         $script:animationWas = Get-AnimationEffects
         if (-not $script:animationWas) {
-            Write-Host '  note: animation effects are off on this runner (so the dock does not magnify); on for this scenario'
             Set-AnimationEffects $true
-            Restart-Dock
+            Write-Host "  note: animation effects are off on this runner (so the dock does not magnify); turned on for this scenario, Windows now reads $(Get-AnimationEffects)"
+            # A fresh WebView2 reads the setting: wait until the dock's
+            # browser processes are gone before it starts again.
+            Stop-Dock $dock $script:run.Process
+            Wait-Until -TimeoutMs 15000 -What "the dock's WebView2 processes gone" -Condition {
+                @(Get-CimInstance Win32_Process -Filter "Name = 'msedgewebview2.exe'" | Where-Object CommandLine -match 'KaleoDock').Count -eq 0
+            } | Out-Null
+            $since = Get-LogLength
+            $env:KALEO_LOG = 'debug'
+            $script:run = Start-Dock $dock
+            Remove-Item Env:\KALEO_LOG -ErrorAction SilentlyContinue
+            Wait-Until -TimeoutMs 10000 -What 'menus ready after a restart' -Condition { (Read-LogSince $since) -match 'menus ready' } | Out-Null
             foreach ($name in 'ProbeA', 'ProbeB', 'ProbeTwo', 'ProbeFlash') { [void](Wait-Button "^$name, ") }
+        }
+        # Magnify must now be on, or no run can say anything.
+        $rest = Find-Drawn (Get-Band) 'ProbeA'
+        $over = Get-RestCentre '^ProbeA, '
+        Move-Pointer $over.X $over.Y
+        $script:hover = $null
+        try {
+            Wait-Until -TimeoutMs 3000 -What 'magnify' -Condition {
+                $script:hover = Find-Drawn (Get-Band) 'ProbeA'
+                $script:hover.Width -ge $rest.Width * 1.15
+            } | Out-Null
+        } catch {
+            throw "magnify is still off with animation effects on (Windows reads $(Get-AnimationEffects); ProbeA $($script:hover.Width) px under the pointer, $($rest.Width) px at rest)"
+        } finally {
+            Move-Pointer 0 0
         }
     }
     Cleanup = { if (-not $script:animationWas) { Set-AnimationEffects $false } }
@@ -1156,7 +1181,16 @@ try {
             [void](Wait-Button "^$($storeApp.Name), ")
         }
         foreach ($name in $scenario.Apps) { [void](Start-Probe $name) }
-        if ($scenario.Setup) { & $scenario.Setup }
+        if ($scenario.Setup) {
+            try { & $scenario.Setup } catch {
+                Write-Host "  FAIL setup of $id`: $($_.Exception.Message)"
+                Reset-Pointer
+                if ($scenario.Cleanup) { try { & $scenario.Cleanup } catch { Write-Host "  cleanup of $id`: $($_.Exception.Message)" } }
+                $results[$id] = 'setup failed'
+                $failed++
+                continue
+            }
+        }
         $passes = 0
         for ($n = 1; $n -le $Runs; $n++) {
             $at = Get-LogLength
