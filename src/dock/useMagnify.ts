@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import type { PointerEvent, RefObject } from "react";
 import { atRest, shifts, slideAtRest, step, targetScale } from "./magnify";
 import type { Spring } from "./magnify";
@@ -137,18 +137,15 @@ export function useMagnify(list: RefObject<HTMLElement | null>, vertical: boolea
     drag: null,
     slides: new Map(),
   });
-  const loop = useRef<(now: number) => void>(() => undefined);
+  const loop = useRef<(now: number) => boolean>(() => false);
 
-  useEffect(() => {
+  // A layout effect, so the loop is in place before the slots' own layout
+  // effects ask for the first frame.
+  useLayoutEffect(() => {
     const state = motion.current;
     loop.current = (now) => {
-      state.frame = null;
       const element = list.current;
-      if (element && advance(state, element, vertical, now, enabled)) {
-        state.frame = requestAnimationFrame(loop.current);
-      } else {
-        state.last = 0;
-      }
+      return element !== null && advance(state, element, vertical, now, enabled);
     };
   }, [list, vertical, enabled]);
 
@@ -160,10 +157,17 @@ export function useMagnify(list: RefObject<HTMLElement | null>, vertical: boolea
     };
   }, []);
 
+  // Each frame clears its handle before anything else, so a frame that
+  // finds nothing to do never leaves the loop looking busy (which would
+  // block every later run).
   const run = useCallback(() => {
-    motion.current.frame ??= requestAnimationFrame((now) => {
-      loop.current(now);
-    });
+    const state = motion.current;
+    const frame = (now: number) => {
+      state.frame = null;
+      if (loop.current(now)) state.frame = requestAnimationFrame(frame);
+      else state.last = 0;
+    };
+    state.frame ??= requestAnimationFrame(frame);
   }, []);
 
   const onPointerMove = useCallback(
