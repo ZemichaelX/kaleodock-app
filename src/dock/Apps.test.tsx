@@ -255,6 +255,31 @@ describe("Apps", () => {
     expect(dockMenu).not.toHaveBeenCalled();
   });
 
+  it("anchors an app's menu where its slot rests, not where magnify draws it", async () => {
+    const { core } = fakeCore([notepad]);
+    render(<Apps core={core} edge="bottom" />);
+    await settle();
+    const button = screen.getByRole("button", { name: "Notepad, not running" });
+    const slot = button.closest("li");
+    const list = button.closest("ul");
+    if (!slot || !list) throw new Error("no slot");
+    // Magnify draws the slot 20 px right of its place; the icons settle
+    // back as the menu opens, so the menu goes over the resting place.
+    const rect = (left: number, top: number, width: number, height: number) =>
+      ({ left, top, right: left + width, bottom: top + height, width, height, x: left, y: top }) as DOMRect;
+    vi.spyOn(button, "getBoundingClientRect").mockReturnValue(rect(170, 9, 44, 44));
+    vi.spyOn(list, "getBoundingClientRect").mockReturnValue(rect(100, 9, 400, 44));
+    Object.defineProperties(slot, {
+      offsetParent: { value: list },
+      offsetLeft: { value: 50 },
+      offsetTop: { value: 0 },
+      offsetWidth: { value: 44 },
+      offsetHeight: { value: 44 },
+    });
+    fireEvent.contextMenu(button);
+    expect(core.openAppMenu.mock.calls[0]?.[1]).toEqual({ x: 150, y: 9, width: 44, height: 44 });
+  });
+
   it("starts with a Start button that opens the Start menu", async () => {
     const { core } = fakeCore([notepad]);
     render(<Apps core={core} edge="bottom" />);

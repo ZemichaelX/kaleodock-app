@@ -4,7 +4,7 @@ import type { DockAppInfo, DockCore, DockPlacement } from "../ipc/core";
 import { useApps } from "./useApps";
 import { useDrag } from "./useDrag";
 import { useMagnify } from "./useMagnify";
-import { slotPx, usePreviewTrigger } from "./usePreviewTrigger";
+import { restingSlotPx, slotPx, usePreviewTrigger } from "./usePreviewTrigger";
 import type { PreviewTrigger } from "./usePreviewTrigger";
 import { useReducedMotion } from "./useReducedMotion";
 import "./Apps.css";
@@ -44,7 +44,7 @@ function AppSlot({ app, icon, entering, core, preview }: SlotProps) {
     // The dock's own menu is for the empty glass.
     event.stopPropagation();
     // Shift+right-click is the window menu; Shift+F10 is only the menu key.
-    void core.openAppMenu(app.key, slotPx(event.currentTarget), keyboard, !keyboard && event.shiftKey);
+    void core.openAppMenu(app.key, restingSlotPx(event.currentTarget), keyboard, !keyboard && event.shiftKey);
   };
   const click = (event: MouseEvent<HTMLButtonElement>, middle: boolean) => {
     preview.clicked();

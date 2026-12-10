@@ -1,16 +1,32 @@
 import { useEffect, useMemo, useRef } from "react";
 import type { DockAppInfo, DockCore, PxRect } from "../ipc/core";
 
-/** An element's box in the dock window's physical pixels, as the core works. */
+/** A box in CSS px as the dock window's physical pixels, as the core works. */
+function toPx(left: number, top: number, right: number, bottom: number): PxRect {
+  const px = (css: number) => Math.round(css * window.devicePixelRatio);
+  return { x: px(left), y: px(top), width: px(right) - px(left), height: px(bottom) - px(top) };
+}
+
+/** An element's box as drawn (magnify's shift included), in physical pixels. */
 export function slotPx(slot: Element): PxRect {
   const box = slot.getBoundingClientRect();
-  const px = (css: number) => Math.round(css * window.devicePixelRatio);
-  return {
-    x: px(box.left),
-    y: px(box.top),
-    width: px(box.right) - px(box.left),
-    height: px(box.bottom) - px(box.top),
-  };
+  return toPx(box.left, box.top, box.right, box.bottom);
+}
+
+/**
+ * Where an app's slot rests, in physical pixels: its place in the list's
+ * layout, without the shift magnify or a drag draws it with. Menus anchor
+ * here, because the icons settle back to rest as a menu opens. The list is
+ * the slots' offset parent (see useMagnify).
+ */
+export function restingSlotPx(button: Element): PxRect {
+  const slot = button.closest<HTMLElement>("[data-slot]");
+  const list = slot?.offsetParent;
+  if (!slot || !list) return slotPx(button);
+  const origin = list.getBoundingClientRect();
+  const left = origin.left + slot.offsetLeft;
+  const top = origin.top + slot.offsetTop;
+  return toPx(left, top, left + slot.offsetWidth, top + slot.offsetHeight);
 }
 
 /** How long the pointer rests on an app before its previews open. */
