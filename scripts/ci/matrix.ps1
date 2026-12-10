@@ -41,6 +41,26 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
 namespace KaleoCi {
+// Which of the dock's windows answer: its own, and each web view window
+// inside it (WebView2's, in the browser process), 300 ms each.
+public static class Answers {
+    delegate bool EnumProc(IntPtr hwnd, IntPtr data);
+    [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr parent, EnumProc proc, IntPtr data);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassNameW(IntPtr hwnd, StringBuilder name, int max);
+    [DllImport("user32.dll")] static extern IntPtr SendMessageTimeoutW(IntPtr hwnd, uint msg, IntPtr w, IntPtr l, uint flags, uint timeout, out IntPtr result);
+    static string One(IntPtr hwnd) {
+        var name = new StringBuilder(64);
+        GetClassNameW(hwnd, name, 64);
+        IntPtr result;
+        bool answered = SendMessageTimeoutW(hwnd, 0, IntPtr.Zero, IntPtr.Zero, 2, 300, out result) != IntPtr.Zero;
+        return name + "=" + (answered ? "answers" : "SILENT");
+    }
+    public static string Describe(IntPtr top) {
+        var lines = new StringBuilder(One(top));
+        EnumChildWindows(top, (hwnd, data) => { lines.Append("; ").Append(One(hwnd)); return true; }, IntPtr.Zero);
+        return lines.ToString();
+    }
+}
 public static class StartMenu {
     // EnumWindows leaves out Store apps' core windows (Start's among them)
     // since Windows 8; FindWindowEx by class finds them.
@@ -543,10 +563,19 @@ $scenarios['hung-app'] = @{
         Expect ($hangButtons.Count -eq 1) "the hung app keeps one slot, its ghost none ($(($hangButtons | ForEach-Object { $_.Current.Name }) -join ' | '))"
         # Another app works as usual meanwhile.
         $clicked = Get-LogLength
-        Click-App 'ProbeA'
+        $atA = Get-RestCentre '^ProbeA, '
+        Click-At $atA
         try {
             Wait-Stable { (Test-InFront $a) -or (Test-Iconic $a) } 'a click on another app still acts' 4000 100
         } catch {
+            # Lost where? What is under the pointer, and which of the dock's
+            # windows answer, while the app is still hung.
+            $point = New-Object KaleoCi.Native+POINT
+            $point.X = $atA.X; $point.Y = $atA.Y
+            $under = [KaleoCi.Native]::GetAncestor([KaleoCi.Native]::WindowFromPoint($point), 2) # GA_ROOT
+            Write-Host "    under ProbeA's icon: $(Describe $under); the dock is $(Get-DockHwnd)"
+            Write-Host "    answering: $([KaleoCi.Answers]::Describe((Get-DockHwnd)))"
+            Write-Host "    hung: $([KaleoCi.Matrix]::IsHungAppWindow($h)), in front: $(Describe (Get-Front))"
             # Late or lost: what the dock logged until the hang ended says which.
             try { Wait-Until -TimeoutMs 10000 -What 'ProbeHang answering again' -Condition { -not [KaleoCi.Matrix]::IsHungAppWindow($h) } | Out-Null } catch {}
             Start-Sleep -Milliseconds 500
