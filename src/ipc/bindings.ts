@@ -89,6 +89,12 @@ export const commands = {
 	 *  first hover feel slow.
 	 */
 	reportHoverFrame: (latencyUs: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("report_hover_frame", { latencyUs }, options),
+	/**
+	 *  Whether the dock follows reduced motion (Windows' animation effects
+	 *  off): then it does not magnify and slides jump. Sent at start and on
+	 *  change, and logged, so a dock that does not magnify can be explained.
+	 */
+	reportMotion: (reduced: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("report_motion", { reduced }, options),
 	/**  The pointer entered (`true`) or left (`false`) the dock. */
 	setDockActive: (active: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_dock_active", { active }, options),
 	/**  The pointer is on the previews (`true`) or left them. */

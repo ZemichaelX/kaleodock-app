@@ -1041,7 +1041,8 @@ $scenarios['drag-magnify'] = @{
                 $script:hover.Width -ge $rest.Width * 1.15
             } | Out-Null
         } catch {
-            throw "magnify is still off with animation effects on (Windows reads $(Get-AnimationEffects); ProbeA $($script:hover.Width) px under the pointer, $($rest.Width) px at rest)"
+            $motion = ((Read-LogSince 0) -split "`n" | Where-Object { $_ -match 'motion: ' } | Select-Object -Last 2 | ForEach-Object { $_.Trim() }) -join ' / '
+            throw "magnify is still off with animation effects on (Windows reads $(Get-AnimationEffects); ProbeA $($script:hover.Width) px under the pointer, $($rest.Width) px at rest; the dock says: $motion)"
         } finally {
             Move-Pointer 0 0
         }

@@ -21,6 +21,7 @@
     "allow-open-dock-menu",
     "allow-open-start",
     "allow-report-hover-frame",
+    "allow-report-motion",
     "allow-return-keyboard",
     "allow-set-dock-active",
     "allow-show-preview"

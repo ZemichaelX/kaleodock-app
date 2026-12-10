@@ -32,6 +32,7 @@ function fakeCore() {
     openMenu: vi.fn<(keyboard: boolean) => Promise<void>>(() => Promise.resolve()),
     setActive: vi.fn<(active: boolean) => Promise<void>>(() => Promise.resolve()),
     reportHoverFrame: vi.fn<(latencyUs: number) => Promise<void>>(() => Promise.resolve()),
+    reportMotion: vi.fn(() => Promise.resolve()),
     onPulse: vi.fn((next: () => void) => {
       pulseListener = next;
       return Promise.resolve(stopPulse);

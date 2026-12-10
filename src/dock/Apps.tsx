@@ -180,6 +180,9 @@ export function Apps({ core, edge }: AppsProps) {
   const list = useRef<HTMLUListElement>(null);
   const vertical = edge === "left" || edge === "right";
   const reduced = useReducedMotion();
+  useEffect(() => {
+    void core.reportMotion(reduced);
+  }, [core, reduced]);
   const magnify = useMagnify(list, vertical, !reduced);
   const { refresh, setDrag, carry } = magnify;
   const preview = usePreviewTrigger(core);

@@ -24,6 +24,7 @@ fn main() {
         "open_start",
         "preview_drawn",
         "report_hover_frame",
+        "report_motion",
         "return_keyboard",
         "scroll_preview",
         "set_dock_active",

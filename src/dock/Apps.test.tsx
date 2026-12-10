@@ -37,6 +37,7 @@ function fakeCore(initial: DockAppInfo[], icons: AppIcon[] = []) {
     openMenu: vi.fn(() => Promise.resolve()),
     setActive: vi.fn(() => Promise.resolve()),
     reportHoverFrame: vi.fn(() => Promise.resolve()),
+    reportMotion: vi.fn(() => Promise.resolve()),
     onPulse: vi.fn(() => Promise.resolve(() => undefined)),
     onFocusApps: vi.fn((next: () => void) => {
       focusListener = next;

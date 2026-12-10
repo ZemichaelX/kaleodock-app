@@ -585,6 +585,22 @@ fn report_hover_frame<R: Runtime>(app: AppHandle<R>, latency_us: u32) {
     }
 }
 
+/// Whether the dock follows reduced motion (Windows' animation effects
+/// off): then it does not magnify and slides jump. Sent at start and on
+/// change, and logged, so a dock that does not magnify can be explained.
+#[tauri::command]
+#[specta::specta]
+fn report_motion(reduced: bool) {
+    if reduced {
+        tracing::info!(
+            reduced,
+            "motion: Windows' animation effects are off, so the dock does not magnify"
+        );
+    } else {
+        tracing::info!(reduced, "motion: animation effects are on");
+    }
+}
+
 /// The glass finished its move (see `DockPlacement::move_px`) and is now
 /// anchored to the side of the window that stays put.
 #[tauri::command]
@@ -664,6 +680,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             return_keyboard,
             scroll_preview,
             report_hover_frame::<tauri::Wry>,
+            report_motion,
             set_dock_active::<tauri::Wry>,
             set_preview_hovered,
             show_preview,
