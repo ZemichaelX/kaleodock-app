@@ -19,6 +19,8 @@ Add-Type -Namespace KaleoCi -Name Design -MemberDefinition @'
 [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, System.UIntPtr extra);
 [DllImport("user32.dll")] public static extern System.IntPtr GetForegroundWindow();
 [DllImport("user32.dll")] public static extern bool SetForegroundWindow(System.IntPtr hwnd);
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowTextW(System.IntPtr hwnd, System.Text.StringBuilder text, int max);
+[DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(System.IntPtr hwnd, out uint pid);
 '@
 
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
@@ -46,6 +48,25 @@ function Wait-Button([string]$Pattern, [int]$TimeoutMs = 10000) {
         $null -ne $script:found
     } | Out-Null
     return $script:found
+}
+# What Windows has in front, for a failure's log.
+function Get-FrontDescription {
+    $hwnd = [KaleoCi.Design]::GetForegroundWindow()
+    $title = New-Object System.Text.StringBuilder 256
+    [void][KaleoCi.Design]::GetWindowTextW($hwnd, $title, 256)
+    $id = [uint32]0
+    [void][KaleoCi.Design]::GetWindowThreadProcessId($hwnd, [ref]$id)
+    $name = (Get-Process -Id $id -ErrorAction SilentlyContinue).ProcessName
+    return "'$title' ($name, $hwnd)"
+}
+# Puts a window in front the way a person's click would: input first, so
+# Windows lets the foreground move, then waits for Windows to agree.
+function Set-Front([IntPtr]$Hwnd) {
+    [KaleoCi.Native]::mouse_event(0x0001, 0, 0, 0, [UIntPtr]::Zero)
+    [void][KaleoCi.Design]::SetForegroundWindow($Hwnd)
+    Wait-Until -TimeoutMs 3000 -What "set up: window $Hwnd in front" -Condition {
+        [KaleoCi.Design]::GetForegroundWindow() -eq $Hwnd
+    } | Out-Null
 }
 function Get-Centre($Element) {
     $r = $Element.Current.BoundingRectangle
@@ -192,6 +213,11 @@ try {
                 [void](Wait-Button '^Notepad, 2 windows')
                 [void](Wait-Button '^Chat, 1 window')
                 Move-Pointer 0 0
+                # Notepad can open after Mail and take the front, so put Mail
+                # in front, then check the dock follows Windows.
+                $mailProcess = $apps[3]
+                Wait-Until -TimeoutMs 5000 -What 'Mail window' -Condition { $mailProcess.Refresh(); $mailProcess.MainWindowHandle -ne [IntPtr]::Zero } | Out-Null
+                Set-Front $mailProcess.MainWindowHandle
                 Wait-Button '^Mail, 1 window, in front' | Out-Null
                 Start-Sleep -Milliseconds 600
                 Save-Dock 'a-rest-mail-in-front'
@@ -265,6 +291,9 @@ try {
                 Start-Sleep -Milliseconds 400
             } catch {
                 Assert $false "$script:prefix`: $($_.Exception.Message)"
+                Write-Host "  in front: $(Get-FrontDescription)"
+                Get-DockButtons | ForEach-Object { Write-Host "  button: $($_.Current.Name)" }
+                (Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'apps:' } | Select-Object -Last 15 | ForEach-Object { Write-Host "  log | $($_.Trim())" }
             } finally {
                 $apps | Stop-Process -Force -ErrorAction SilentlyContinue
                 Move-Pointer 0 0
