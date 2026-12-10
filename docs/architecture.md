@@ -54,14 +54,19 @@ WebView2 profile; heavy surfaces stay native.** See "Measurements" for why.
 - **Dock shadow**: a native layered window (`WS_EX_LAYERED |
   WS_EX_TRANSPARENT | WS_EX_NOACTIVATE`), no web view, directly below the
   dock in the z-order. See "Dock shadow".
-- **Menus** (right-click): plain Win32 popup menus (`kaleo_core::win::menu`),
-  no web view, built per click. They open beside the dock's glass, 8 DIP
-  away, with the glass excluded (`TrackPopupMenuEx` with `rcExclude`), so a
-  menu never covers the dock or opens under it, and the window previews
-  close first. The menu's loop runs on the main thread, posted to the event
-  loop, never inside a WebView2 callback (where it would hold the web views
-  up). While a menu is open, the dock grows and shrinks for hover without
-  changing its place in the z-order, so it can't rise above the menu.
+- **Menus** (right-click): a third transparent WebView2 window
+  (`src-tauri/src/menu.rs`, label `menu`), made 1.2 s after the dock is on
+  screen (or at the first right-click, if that comes sooner) and drawn to
+  the Figma App menu (464:27614) by `src/menu/Menu.tsx`. The core sizes and
+  places it (`kaleo_core::menu`): centred over the icon it belongs to, 8 DIP
+  beside the glass, slid along the dock just enough to stay on the screen,
+  never over the dock. It is shown clipped to one pixel, the UI paints the
+  menu and answers `menu_drawn`, and only then is the card revealed, so a
+  stale menu never flashes. It takes the keyboard while open, as the
+  taskbar's menus do, and closes on a choice, Esc, losing the keyboard, a
+  press on the dock or a second right-click on its app. Closing without a
+  choice gives the keyboard back to the window that was in front. It
+  shares the dock's renderer process and drops to Low memory with it.
 - **Window previews** (step 2): a second transparent WebView2 window, made a
   second after the dock is on screen and kept hidden until used, so start-up
   never waits for it. It draws the glass card, titles and close buttons; the
@@ -367,10 +372,27 @@ UI asks.
   can't be read, the pinned shortcuts folder is used instead (desktop apps
   only). Settings version 4 copies the pins in once more, adding only the
   ones missing, because earlier test builds missed packaged apps.
-- **Click**: start the app if it has no windows; else bring forward its
-  most recent window; if one of its windows is already in front, step to
-  the next; if its only window is in front, minimise it. Shift or middle
-  click starts another copy.
+- **Window state**: one tracker (`kaleo_core::tracker`, pure logic, unit
+  tested) holds the windows, their app, title, minimised state, attention,
+  the window in front and the order they were last used. The events below
+  feed it, each applied the moment it arrives and reading only the window
+  it names; the full window list is read once at start and again after
+  Explorer restarts or the PC wakes. The dock's look is drawn from it.
+- **Click**: decided from Windows as it is when the click lands. The
+  service reads the foreground window and each of the app's windows again
+  (`IsWindow`, `IsIconic`), corrects the tracker where it differs (and logs
+  that), then decides (`tracker::decide`) as `docs/dock-behaviour.md`
+  says: start, bring forward, minimise, show the previews (several
+  windows) or, with Ctrl, the next window. A minimise or restore the dock
+  asked for and Windows has not carried out yet counts as done for up to
+  1 s, so quick clicks act on the state the click before left. Each click
+  is logged at info ("apps: click": app, what was in front, the decision,
+  the result).
+- **No activation**: the dock window is `WS_EX_NOACTIVATE` and answers
+  `WM_MOUSEACTIVATE` with `MA_NOACTIVATE`, as the taskbar does, so a click
+  never makes it the active window. When it minimises the app in front,
+  Windows hands the front to the next app, never to the dock. It takes the
+  keyboard only for its shortcut and for a menu opened from the keyboard.
 - **Starting**: an app started from the dock is marked starting
   (`kaleo_core::apps::Starting`) until it has a window more than when it
   was started, or for 10 s. The slot pulses (opacity only; a steady dim
@@ -393,6 +415,8 @@ UI asks.
   Automation, so Narrator reads it.
 - **Menu**: recent files where Windows keeps them for the app
   (`IApplicationDocumentLists`), the app, pin or unpin, close the window(s).
+  Shift+right-click on a running app opens the window menu instead
+  (restore, minimise, maximise, close).
 - **Not in v1**: taskbar badges and progress. Windows has no public API
   for them (`ITaskbarList3` is read only by Explorer; reading it means
   hooking Explorer, which we never do). The attention state (a window
@@ -404,14 +428,16 @@ Events it follows (no polling):
 
 | Windows event | What happens |
 |---|---|
-| Shell hook: window created, destroyed, activated, flashed, redrawn (title) | Refresh |
-| WinEvent: foreground, minimise start and end, show, hide, destroy, cloak, uncloak | Refresh |
+| Shell hook: window created, destroyed, activated, flashed, redrawn (title), replaced | The tracker, for that window |
+| WinEvent: foreground, minimise start and end, show, hide, destroy, cloak, uncloak | The tracker, for that window |
+| Explorer restarted (`TaskbarCreated`), the PC woke | The tracker, from the full window list |
 | Settings file changed (pins) | Re-arrange |
 | Dock size or display scale changed | Icons made again at the new size |
 
-Bursts are coalesced: the first event starts a 30 ms timer and one refresh
-runs when it fires. A refresh compares the result and sends `AppsChanged`
-only when something the dock shows changed.
+The tracker changes at once; what the dock shows is sent in one
+`AppsChanged` per burst (15 ms after the first change), and only when
+something the dock shows changed. A hung app's "ghost" window counts as the
+hung window and never gets a slot of its own.
 
 ## One copy at a time
 
@@ -445,7 +471,7 @@ idempotent `restore`:
 
 | How the app ends | What restores the taskbar |
 |---|---|
-| Quit from the dock menu, `--quit` | The app, on `RunEvent::Exit`, before it lets a new copy start. A menu left open on the dock is closed first, since its loop would hold the exit |
+| Quit from the dock menu, `--quit` | The app, on `RunEvent::Exit`, before it lets a new copy start |
 | Panic (any thread) | Panic hook restores first, then logs (release builds abort on panic) |
 | Crash, End task, End process tree, `taskkill /F` | The watchdog. It is started through a short-lived middle process, so it is not in the app's process tree and dies with neither |
 | Watchdog killed | The app starts a new one |
@@ -498,8 +524,9 @@ global auto-hide setting); per-screen docks come later.
 - Each command must be listed in `src-tauri/build.rs` and granted per window in
   `src-tauri/capabilities/`. The dock window can call its own commands
   (placement, menu, apps, Start, show and hide previews); the previews window only
-  its own (focus or close a window, say a layout is painted, hover). Both
-  can listen to events; nothing else.
+  its own (focus or close a window, scroll, say a layout is painted, hover);
+  the menu window only its own (read the menu, say it is painted, choose).
+  All can listen to events; nothing else.
 - Strict CSP, no remote content, `freezePrototype`, no global Tauri object.
 
 ## Design tokens
@@ -534,4 +561,6 @@ strict type-checked, Vitest.
 Windows: clippy and tests for the Windows code, NSIS installer, the taskbar
 safety tests on a real desktop, the installer pages, the apps (open, click,
 previews, menu, pin, close) driven with real mouse input and read through UI
-Automation, and the measurements above.
+Automation, the dock behaviour matrix (every scenario in
+`docs/dock-behaviour.md` 20 times, no failure allowed), design shots at 100%
+and 125% over light and dark wallpapers, and the measurements above.
