@@ -973,7 +973,7 @@ $scenarios['drag-windows-churn'] = @{
 # Where the dock draws a test app's icon along the dock, from the screen:
 # the centre and width of its colour in the dock's window (which grows to
 # hold magnified icons while the pointer is on it; previews open outside it).
-function Get-Band {
+function Get-Band([switch]$Keep) {
     $dock = Get-DockWindowRect
     $bitmap = New-Object Drawing.Bitmap ($dock.Right - $dock.Left), ($dock.Bottom - $dock.Top)
     $graphics = [Drawing.Graphics]::FromImage($bitmap)
@@ -983,10 +983,25 @@ function Get-Band {
     $data = $bitmap.LockBits($area, [Drawing.Imaging.ImageLockMode]::ReadOnly, [Drawing.Imaging.PixelFormat]::Format32bppArgb)
     $bytes = New-Object byte[] ($data.Stride * $data.Height)
     [Runtime.InteropServices.Marshal]::Copy($data.Scan0, $bytes, 0, $bytes.Length)
-    $band = [pscustomobject]@{ Bytes = $bytes; Width = $bitmap.Width; Height = $bitmap.Height; Stride = $data.Stride; Left = $dock.Left }
+    $band = [pscustomobject]@{ Bytes = $bytes; Width = $bitmap.Width; Height = $bitmap.Height; Stride = $data.Stride; Left = $dock.Left; Png = $null; Rect = "$($dock.Left),$($dock.Top),$($dock.Right),$($dock.Bottom)" }
     $bitmap.UnlockBits($data)
+    if ($Keep) {
+        $png = New-Object IO.MemoryStream
+        $bitmap.Save($png, [Drawing.Imaging.ImageFormat]::Png)
+        $band.Png = [Convert]::ToBase64String($png.ToArray())
+    }
     $bitmap.Dispose()
     return $band
+}
+
+# A screenshot into the log, as the design job writes them (KALEO_SHOT
+# lines), for a failure that needs to be seen.
+function Write-Shot([string]$Name, [string]$Png) {
+    $size = 12000
+    $count = [Math]::Ceiling($Png.Length / $size)
+    for ($i = 0; $i -lt $count; $i++) {
+        Write-Host "KALEO_SHOT $Name $($i + 1)/$count $($Png.Substring($i * $size, [Math]::Min($size, $Png.Length - $i * $size)))"
+    }
 }
 
 function Find-Drawn($Band, [string]$Name) {
@@ -1031,16 +1046,27 @@ $scenarios['drag-magnify'] = @{
             foreach ($name in 'ProbeA', 'ProbeB', 'ProbeTwo', 'ProbeFlash') { [void](Wait-Button "^$name, ") }
         }
         # Magnify must now be on, or no run can say anything.
-        $rest = Find-Drawn (Get-Band) 'ProbeA'
         $over = Get-RestCentre '^ProbeA, '
+        $restBand = Get-Band -Keep
+        $rest = Find-Drawn $restBand 'ProbeA'
         Move-Pointer $over.X $over.Y
         $script:hover = $null
+        $script:polls = New-Object Collections.Generic.List[object]
+        $clock = [Diagnostics.Stopwatch]::StartNew()
         try {
             Wait-Until -TimeoutMs 3000 -What 'magnify' -Condition {
-                $script:hover = Find-Drawn (Get-Band) 'ProbeA'
+                $band = Get-Band -Keep
+                $script:polls.Add([pscustomobject]@{ Ms = $clock.ElapsedMilliseconds; Band = $band })
+                $script:hover = Find-Drawn $band 'ProbeA'
                 $script:hover.Width -ge $rest.Width * 1.15
             } | Out-Null
         } catch {
+            Write-Host "  magnify check: pointer at $($over.X),$($over.Y); rest band $($restBand.Rect)"
+            Write-Shot 'magnify-0-rest' $restBand.Png
+            foreach ($poll in ($script:polls | Select-Object -First 4)) {
+                Write-Host "  poll at $($poll.Ms) ms: band $($poll.Band.Rect), ProbeA $((Find-Drawn $poll.Band 'ProbeA').Width) px"
+                Write-Shot "magnify-$($poll.Ms)" $poll.Band.Png
+            }
             $motion = ((Read-LogSince 0) -split "`n" | Where-Object { $_ -match 'motion: ' } | Select-Object -Last 2 | ForEach-Object { $_.Trim() }) -join ' / '
             throw "magnify is still off with animation effects on (Windows reads $(Get-AnimationEffects); ProbeA $($script:hover.Width) px under the pointer, $($rest.Width) px at rest; the dock says: $motion)"
         } finally {
