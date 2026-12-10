@@ -558,7 +558,7 @@ static class SlowStart {
     Start-Sleep -Seconds 2
     Assert (Test-TaskbarVisible) 'taskbar is back after quitting'
     $log = Read-LogSince $logStart
-    $log -split "`n" | Where-Object { $_ -match 'WARN|ERROR|apps: click|in front' } | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+    $log -split "`n" | Where-Object { $_ -match 'WARN|ERROR|apps: click|in front|attention' } | ForEach-Object { Write-Host "  log | $($_.Trim())" }
     Write-Shots
 }
 

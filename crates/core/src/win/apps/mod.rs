@@ -452,7 +452,7 @@ unsafe extern "system" fn window_proc(
             match u32::try_from(wparam.0).unwrap_or(0) {
                 HSHELL_WINDOWACTIVATED | HSHELL_RUDEAPPACTIVATED => set_foreground(state, target),
                 HSHELL_FLASH => {
-                    if state.foreground != Some(id(target)) && state.attention.insert(id(target)) {
+                    if !really_in_front(target) && state.attention.insert(id(target)) {
                         debug!("apps: a window asks for attention");
                         schedule(state);
                     }
@@ -533,6 +533,15 @@ fn foreground_window(own_pid: u32) -> Option<u64> {
     let front = unsafe { ::windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() };
     (!front.is_invalid() && windows::window_pid(front) != own_pid)
         .then(|| id(windows::root_owner(front)))
+}
+
+/// Whether `hwnd` has the keyboard right now. Not `state.foreground`, which
+/// skips our own windows: while the dock has the keyboard (its shortcut),
+/// the app it shows in front can still flash for attention.
+fn really_in_front(hwnd: HWND) -> bool {
+    // SAFETY: plain query.
+    let front = unsafe { ::windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() };
+    !front.is_invalid() && id(windows::root_owner(front)) == id(windows::root_owner(hwnd))
 }
 
 /// A window came to the front. The shell hook names no window when the one
