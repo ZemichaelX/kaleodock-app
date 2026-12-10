@@ -21,6 +21,8 @@ Add-Type -Namespace KaleoCi -Name Design -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool SetForegroundWindow(System.IntPtr hwnd);
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowTextW(System.IntPtr hwnd, System.Text.StringBuilder text, int max);
 [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(System.IntPtr hwnd, out uint pid);
+public struct Box { public int Left, Top, Right, Bottom; }
+[DllImport("user32.dll")] public static extern int GetWindowRgnBox(System.IntPtr hwnd, out Box box);
 '@
 
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
@@ -101,6 +103,13 @@ function Save-Dock([string]$Name, [int]$Above = 24, [int]$X = -1, [int]$Side = 0
 
 function Save-Popup([IntPtr]$Hwnd, [string]$Name) {
     $p = Get-WindowRect $Hwnd
+    # The card is clipped to its rounded edge (COMPLEXREGION, 3, as big as
+    # the window), so nothing of the blur shows past its corners.
+    $box = New-Object KaleoCi.Design+Box
+    $kind = [KaleoCi.Design]::GetWindowRgnBox($Hwnd, [ref]$box)
+    $size = "$($p.Right - $p.Left) x $($p.Bottom - $p.Top)"
+    $clip = "$($box.Right - $box.Left) x $($box.Bottom - $box.Top)"
+    Assert ($kind -eq 3 -and $clip -eq $size) "$script:prefix $Name clipped to its rounded card (region kind $kind, $clip; window $size)"
     $d = Get-WindowRect (Get-DockHwnd)
     Save-Region ($p.Left - 32) ($p.Top - 24) ($p.Right + 32) $d.Bottom "$script:prefix-$Name"
 }
