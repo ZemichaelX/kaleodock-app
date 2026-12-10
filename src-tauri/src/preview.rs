@@ -480,7 +480,11 @@ impl Previews {
         if to != self.first {
             debug!(first = to, "previews: scroll");
             self.first = to;
-            self.lay_out();
+            // Later, not here: the hook can run while the main thread is
+            // inside the dock's own work (Windows calls it from a window
+            // move, such as the dock shrinking after the pointer left),
+            // and the layout needs the dock. CI saw that turn get lost.
+            on_main(Previews::lay_out);
         }
         true
     }
