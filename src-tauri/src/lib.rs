@@ -87,8 +87,8 @@ fn startup_step(step: StartupStep) {
         }
         #[cfg(windows)]
         {
+            // The previews' window, then the menus' (preview.rs).
             preview::create_later();
-            menu::create_later();
         }
     }
 }

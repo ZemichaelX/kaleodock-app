@@ -114,7 +114,14 @@ pub fn create_later() {
         .spawn(move || {
             std::thread::sleep(CREATE_AFTER);
             let handle = app.clone();
-            let _ = app.run_on_main_thread(move || create(&handle));
+            // One main-thread task makes the previews' window, then the
+            // menus'. Never two at once: making a web view waits for it
+            // while running other main-thread tasks, and one made inside
+            // another hangs the dock.
+            let _ = app.run_on_main_thread(move || {
+                create(&handle);
+                crate::menu::create(&handle);
+            });
         });
     if let Err(err) = spawned {
         warn!(%err, "window previews not available");

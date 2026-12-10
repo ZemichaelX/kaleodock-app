@@ -32,8 +32,6 @@ use windows::Win32::Foundation::HWND;
 use crate::ipc::{MenuChanged, MenuIcon, MenuItem, MenuSection, MenuView, PxRect};
 
 pub const LABEL: &str = "menu";
-/// After the dock is on screen, so start-up never waits for this.
-const CREATE_AFTER: Duration = Duration::from_millis(1200);
 /// The longest the card waits for the UI to paint a menu.
 const DRAWN_WITHIN: Duration = Duration::from_millis(150);
 /// The same before the UI has painted its first menu: the page may still
@@ -80,6 +78,7 @@ struct Menus {
 
 thread_local! {
     static MENUS: RefCell<Option<Menus>> = const { RefCell::new(None) };
+    static ASKED: RefCell<Option<Asked>> = const { RefCell::new(None) };
 }
 
 fn with_menus(f: impl FnOnce(&mut Menus)) {
@@ -103,24 +102,20 @@ pub fn attach(app: &AppHandle) {
     let _ = APP.set(app.clone());
 }
 
-/// Makes the menu window a moment from now (hidden).
-pub fn create_later() {
-    let Some(app) = APP.get().cloned() else {
-        return;
-    };
-    let spawned = std::thread::Builder::new()
-        .name("menu-later".into())
-        .spawn(move || {
-            std::thread::sleep(CREATE_AFTER);
-            let handle = app.clone();
-            let _ = app.run_on_main_thread(move || create(&handle));
-        });
-    if let Err(err) = spawned {
-        warn!(%err, "menus not available");
-    }
+/// A menu asked for before its window was made: shown once it is.
+struct Asked {
+    owner: Owner,
+    sections: Vec<MenuSection>,
+    anchor: Anchor,
+    keyboard: bool,
+    chosen: Chosen,
 }
 
-fn create(app: &AppHandle) {
+/// Makes the menu window (hidden), right after the previews' window and in
+/// the same main-thread task (`preview::create_later`), a second after the
+/// dock is on screen, so start-up never waits for it. Then shows a menu
+/// asked for meanwhile. Main thread.
+pub fn create(app: &AppHandle) {
     if app.get_webview_window(LABEL).is_some() {
         return;
     }
@@ -171,6 +166,18 @@ fn create(app: &AppHandle) {
         }
     });
     info!("menus ready");
+    let asked = ASKED.with(|cell| cell.borrow_mut().take());
+    if let Some(asked) = asked {
+        with_menus(|menus| {
+            menus.open(
+                asked.owner,
+                asked.sections,
+                asked.anchor,
+                asked.keyboard,
+                asked.chosen,
+            );
+        });
+    }
 }
 
 /// What the menu's UI shows now.
@@ -207,17 +214,26 @@ pub fn open(
     keyboard: bool,
     chosen: Chosen,
 ) {
-    let Some(app) = APP.get().cloned() else {
+    let Some(app) = APP.get() else {
         return;
     };
-    let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
-        // A right-click before the window was made: make it now.
         let made = MENUS.with(|cell| cell.try_borrow().is_ok_and(|menus| menus.is_some()));
-        if !made {
-            create(&handle);
+        if made {
+            with_menus(|menus| menus.open(owner, sections, anchor, keyboard, chosen));
+        } else {
+            // In the first second: shown once the window is made. Never
+            // made here, inside another task (see `create`).
+            debug!("menus: asked for before the window was made");
+            let asked = Asked {
+                owner,
+                sections,
+                anchor,
+                keyboard,
+                chosen,
+            };
+            ASKED.with(|cell| *cell.borrow_mut() = Some(asked));
         }
-        with_menus(|menus| menus.open(owner, sections, anchor, keyboard, chosen));
     });
 }
 
