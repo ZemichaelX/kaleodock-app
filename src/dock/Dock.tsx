@@ -35,7 +35,10 @@ export function Dock({ core, probe = false }: DockProps) {
     setHovering(true);
     void core.setActive(true);
     cancelTiming.current?.();
-    cancelTiming.current = timeFirstFrame(event.timeStamp, (us) => void core.reportHoverFrame(us));
+    cancelTiming.current = timeFirstFrame(
+      event.timeStamp,
+      (us) => void core.reportHoverFrame(us),
+    );
   };
 
   const openMenu = (event: MouseEvent | KeyboardEvent) => {
@@ -44,7 +47,8 @@ export function Dock({ core, probe = false }: DockProps) {
   };
 
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey)) openMenu(event);
+    if (event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey))
+      openMenu(event);
   };
 
   return (
@@ -63,8 +67,11 @@ export function Dock({ core, probe = false }: DockProps) {
         ref={glass}
         className="dock"
         aria-label="Kaleo Dock"
-        tabIndex={0}
-        style={glassStyle(placement, window.devicePixelRatio, moving || hovering)}
+        style={glassStyle(
+          placement,
+          window.devicePixelRatio,
+          moving || hovering,
+        )}
         onContextMenu={openMenu}
         onKeyDown={onKeyDown}
       >

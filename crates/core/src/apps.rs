@@ -312,6 +312,35 @@ pub fn start_needs_press(open_now: bool, closed_ago: Option<std::time::Duration>
     open_now || closed_ago.is_none_or(|ago| ago >= START_CLOSED_BY_CLICK)
 }
 
+/// The longest an app started from the dock shows as starting while no
+/// new window of its has appeared.
+pub const START_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// An app started from the dock: when, and how many windows it had then.
+/// It shows as starting, and plain clicks don't start it again, until a
+/// new window of its appears or [`START_WAIT`] passes. Some apps (Slack,
+/// Teams) show nothing for seconds, and each click would start another
+/// copy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Starting {
+    pub since: std::time::Instant,
+    pub windows: usize,
+}
+
+impl Starting {
+    /// Still starting at `now`, with `windows` open.
+    #[must_use]
+    pub fn pending(self, now: std::time::Instant, windows: usize) -> bool {
+        windows <= self.windows && now.saturating_duration_since(self.since) < START_WAIT
+    }
+
+    /// How long until it stops counting as starting, at the latest.
+    #[must_use]
+    pub fn left(self, now: std::time::Instant) -> std::time::Duration {
+        START_WAIT.saturating_sub(now.saturating_duration_since(self.since))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -505,6 +534,25 @@ mod tests {
         // In front: the next one, then around again.
         assert_eq!(click(&app(&[5, 6, 7]), Some(6), &[6]), Click::Focus(7));
         assert_eq!(click(&app(&[5, 6, 7]), Some(7), &[7]), Click::Focus(5));
+    }
+
+    #[test]
+    fn a_started_app_shows_as_starting_until_a_new_window_or_ten_seconds() {
+        let since = std::time::Instant::now();
+        let second = std::time::Duration::from_secs(1);
+        let cold = Starting { since, windows: 0 };
+        assert!(cold.pending(since, 0));
+        assert!(cold.pending(since + 9 * second, 0));
+        // Its first window ends it.
+        assert!(!cold.pending(since + second, 1));
+        // So do ten seconds with nothing.
+        assert!(!cold.pending(since + 10 * second, 0));
+        assert_eq!(cold.left(since + 4 * second), 6 * second);
+        assert_eq!(cold.left(since + 11 * second), std::time::Duration::ZERO);
+        // A new copy of an app that is open (Shift+click): a new window ends it.
+        let more = Starting { since, windows: 2 };
+        assert!(more.pending(since + second, 2));
+        assert!(!more.pending(since + second, 3));
     }
 
     #[test]

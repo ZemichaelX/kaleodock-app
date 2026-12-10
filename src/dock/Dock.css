@@ -13,7 +13,8 @@
   box-sizing: border-box;
   display: flex;
   align-items: center;
-  padding: var(--kd-dock-pad-y) var(--kd-dock-pad-right) var(--kd-dock-pad-y) var(--kd-dock-pad-left);
+  padding: var(--kd-dock-pad-y) var(--kd-dock-pad-right) var(--kd-dock-pad-y)
+    var(--kd-dock-pad-left);
   border-radius: var(--kd-dock-radius);
   /* Glass Clear: tint, 1 px rim inside, top highlight, bottom shade. The
      drop shadow (--kd-shadow-clear) is drawn by the native shadow window. */
@@ -46,11 +47,6 @@
 
 .dock-band:hover .dock-probe {
   transform: scale(1.35);
-}
-
-.dock:focus-visible {
-  outline: 2px solid var(--kd-accent-focus-base);
-  outline-offset: 2px;
 }
 
 @media (forced-colors: active) {

@@ -3,7 +3,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PxRect, DockCore, DockPlacement } from "../ipc/core";
 import { Dock } from "./Dock";
 
-const placed: DockPlacement = { edge: "bottom", size: "m", reserve: true, glassPx: 62, gapPx: 8, grownPx: 0, movePx: 0 };
+const placed: DockPlacement = {
+  edge: "bottom",
+  size: "m",
+  reserve: true,
+  glassPx: 62,
+  gapPx: 8,
+  grownPx: 0,
+  movePx: 0,
+};
 
 function fakeCore() {
   let listener: ((placement: DockPlacement) => void) | undefined;
@@ -22,12 +30,17 @@ function fakeCore() {
     ready: vi.fn(() => Promise.resolve()),
     settled: vi.fn(() => Promise.resolve()),
     openMenu: vi.fn(() => Promise.resolve()),
-    setActive: vi.fn<(active: boolean) => Promise<void>>(() => Promise.resolve()),
-    reportHoverFrame: vi.fn<(latencyUs: number) => Promise<void>>(() => Promise.resolve()),
+    setActive: vi.fn<(active: boolean) => Promise<void>>(() =>
+      Promise.resolve(),
+    ),
+    reportHoverFrame: vi.fn<(latencyUs: number) => Promise<void>>(() =>
+      Promise.resolve(),
+    ),
     onPulse: vi.fn((next: () => void) => {
       pulseListener = next;
       return Promise.resolve(stopPulse);
     }),
+    onFocusApps: vi.fn(() => Promise.resolve(() => undefined)),
     getApps: vi.fn(() => Promise.resolve([])),
     onApps: vi.fn(() => Promise.resolve(() => undefined)),
     getAppIcons: vi.fn(() => Promise.resolve([])),
@@ -36,7 +49,9 @@ function fakeCore() {
     launchApp: vi.fn(() => Promise.resolve()),
     openAppMenu: vi.fn(() => Promise.resolve()),
     openStart: vi.fn(() => Promise.resolve()),
-    showPreview: vi.fn<(key: string, anchor: PxRect) => Promise<void>>(() => Promise.resolve()),
+    showPreview: vi.fn<(key: string, anchor: PxRect) => Promise<void>>(() =>
+      Promise.resolve(),
+    ),
     hidePreview: vi.fn(() => Promise.resolve()),
   } satisfies DockCore;
   return {
@@ -49,16 +64,30 @@ function fakeCore() {
 
 describe("Dock", () => {
   beforeEach(() => {
-    vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
+    vi.useFakeTimers({
+      toFake: ["requestAnimationFrame", "cancelAnimationFrame"],
+    });
   });
   afterEach(() => {
     vi.useRealTimers();
   });
 
-  it("is a named landmark for screen readers and keyboard users", () => {
+  it("is a named landmark whose apps, not the landmark, take focus", () => {
     render(<Dock core={fakeCore().core} />);
     const dock = screen.getByRole("navigation", { name: "Kaleo Dock" });
-    expect(dock.tabIndex).toBe(0);
+    // A focusable landmark is the first Tab stop, and a screen reader then
+    // reads only "Kaleo Dock". The Start button and apps are the stops.
+    expect(dock.hasAttribute("tabindex")).toBe(false);
+    expect(screen.getByRole("button", { name: "Start" }).tabIndex).toBe(0);
+  });
+
+  it("opens the dock menu from the Start button by keyboard", () => {
+    const { core } = fakeCore();
+    render(<Dock core={core} />);
+    const start = screen.getByRole("button", { name: "Start" });
+    fireEvent.keyDown(start, { key: "ContextMenu" });
+    fireEvent.keyDown(start, { key: "F10", shiftKey: true });
+    expect(core.openMenu).toHaveBeenCalledTimes(2);
   });
 
   it("tells the core once the first frame is painted", () => {
@@ -135,7 +164,12 @@ describe("Dock", () => {
   });
 
   describe("when Keep windows clear of the dock is turned off", () => {
-    const off: DockPlacement = { ...placed, reserve: false, gapPx: 20, movePx: -12 };
+    const off: DockPlacement = {
+      ...placed,
+      reserve: false,
+      gapPx: 20,
+      movePx: -12,
+    };
 
     async function mounted() {
       const fake = fakeCore();
@@ -148,14 +182,19 @@ describe("Dock", () => {
 
     it("animates the glass up with a transform, then lets the core shrink the window", async () => {
       const finish = { onfinish: null as (() => void) | null, cancel: vi.fn() };
-      const animate = vi.spyOn(Element.prototype, "animate").mockReturnValueOnce(finish as unknown as Animation);
+      const animate = vi
+        .spyOn(Element.prototype, "animate")
+        .mockReturnValueOnce(finish as unknown as Animation);
       const { core, emit, glass } = await mounted();
 
       act(() => {
         emit(off);
       });
       expect(animate).toHaveBeenCalledTimes(1);
-      expect(animate.mock.calls[0]?.[0]).toEqual([{ transform: "translateY(12px)" }, { transform: "none" }]);
+      expect(animate.mock.calls[0]?.[0]).toEqual([
+        { transform: "translateY(12px)" },
+        { transform: "none" },
+      ]);
       // While moving, anchored to the screen-edge side at the new 20 px gap.
       expect(glass.style.bottom).toBe("20px");
 
@@ -180,7 +219,12 @@ describe("Dock", () => {
         .spyOn(window, "matchMedia")
         .mockImplementation(
           (query) =>
-            ({ matches: true, media: query, addEventListener: vi.fn(), removeEventListener: vi.fn() }) as unknown as MediaQueryList,
+            ({
+              matches: true,
+              media: query,
+              addEventListener: vi.fn(),
+              removeEventListener: vi.fn(),
+            }) as unknown as MediaQueryList,
         );
       const { core, emit } = await mounted();
       act(() => {
@@ -220,17 +264,25 @@ describe("Dock", () => {
       });
       const targets = animate.mock.contexts;
       expect(targets).toEqual([band, glow]);
-      const [bandFrames, glowFrames] = animate.mock.calls.map((call) => call[0]);
+      const [bandFrames, glowFrames] = animate.mock.calls.map(
+        (call) => call[0],
+      );
       expect(bandFrames).toEqual([
         { transform: "scale(1)" },
         { transform: "scale(0.97)", offset: 0.35 },
         { transform: "scale(1)" },
       ]);
-      expect(glowFrames).toEqual([{ opacity: 0 }, { opacity: 0.35, offset: 0.3 }, { opacity: 0 }]);
+      expect(glowFrames).toEqual([
+        { opacity: 0 },
+        { opacity: 0.35, offset: 0.3 },
+        { opacity: 0 },
+      ]);
       for (const frames of [bandFrames, glowFrames]) {
         for (const frame of frames as Keyframe[]) {
           const animated = Object.keys(frame).filter((key) => key !== "offset");
-          expect(animated.every((key) => key === "transform" || key === "opacity")).toBe(true);
+          expect(
+            animated.every((key) => key === "transform" || key === "opacity"),
+          ).toBe(true);
         }
       }
       animate.mockRestore();
@@ -242,7 +294,12 @@ describe("Dock", () => {
         .spyOn(window, "matchMedia")
         .mockImplementation(
           (query) =>
-            ({ matches: true, media: query, addEventListener: vi.fn(), removeEventListener: vi.fn() }) as unknown as MediaQueryList,
+            ({
+              matches: true,
+              media: query,
+              addEventListener: vi.fn(),
+              removeEventListener: vi.fn(),
+            }) as unknown as MediaQueryList,
         );
       const { pulse, glow } = await mountedForPulse();
       animate.mockClear();

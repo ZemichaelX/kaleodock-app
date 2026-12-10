@@ -20,12 +20,19 @@ interface Motion {
  * One frame: steps every slot's spring toward its target and writes the
  * transforms. Returns whether anything is still moving.
  */
-function advance(motion: Motion, list: HTMLElement, vertical: boolean, now: number): boolean {
+function advance(
+  motion: Motion,
+  list: HTMLElement,
+  vertical: boolean,
+  now: number,
+): boolean {
   const slots = [...list.querySelectorAll<HTMLElement>("[data-slot]")];
   const dt = motion.last ? Math.min((now - motion.last) / 1000, 0.05) : 1 / 60;
   motion.last = now;
-  const start = (slot: HTMLElement) => (vertical ? slot.offsetTop : slot.offsetLeft);
-  const length = (slot: HTMLElement) => (vertical ? slot.offsetHeight : slot.offsetWidth);
+  const start = (slot: HTMLElement) =>
+    vertical ? slot.offsetTop : slot.offsetLeft;
+  const length = (slot: HTMLElement) =>
+    vertical ? slot.offsetHeight : slot.offsetWidth;
   const first = slots[0];
   const second = slots[1];
   const size = first ? length(first) : 0;
@@ -36,8 +43,13 @@ function advance(motion: Motion, list: HTMLElement, vertical: boolean, now: numb
     // Rest positions (layout, not transforms), so the pointer never chases
     // the slots it moves.
     const centre = start(slot) + length(slot) / 2;
-    const target = motion.pointer === null ? 1 : targetScale(motion.pointer - centre, pitch);
-    const spring = step(motion.springs[at] ?? { value: 1, velocity: 0 }, target, dt);
+    const target =
+      motion.pointer === null ? 1 : targetScale(motion.pointer - centre, pitch);
+    const spring = step(
+      motion.springs[at] ?? { value: 1, velocity: 0 },
+      target,
+      dt,
+    );
     const settled = atRest(spring, target);
     if (!settled) moving = true;
     const next = settled ? { value: target, velocity: 0 } : spring;
@@ -49,7 +61,8 @@ function advance(motion: Motion, list: HTMLElement, vertical: boolean, now: numb
   for (const [at, slot] of slots.entries()) {
     const shift = moved[at] ?? 0;
     const scale = scales[at] ?? 1;
-    slot.style.transform = shift === 0 ? "" : `translate${vertical ? "Y" : "X"}(${String(shift)}px)`;
+    slot.style.transform =
+      shift === 0 ? "" : `translate${vertical ? "Y" : "X"}(${String(shift)}px)`;
     const art = slot.querySelector<HTMLElement>("[data-art]");
     if (art) art.style.transform = scale === 1 ? "" : `scale(${String(scale)})`;
   }
@@ -63,7 +76,11 @@ function advance(motion: Motion, list: HTMLElement, vertical: boolean, now: numb
  * `vertical`: the dock is on the left or right edge. The list must be the
  * slots' offset parent (positioned).
  */
-export function useMagnify(list: RefObject<HTMLElement | null>, vertical: boolean, enabled: boolean): Magnify {
+export function useMagnify(
+  list: RefObject<HTMLElement | null>,
+  vertical: boolean,
+  enabled: boolean,
+): Magnify {
   const motion = useRef<Motion>({
     pointer: null,
     springs: [],
@@ -104,7 +121,9 @@ export function useMagnify(list: RefObject<HTMLElement | null>, vertical: boolea
       const element = list.current;
       if (!enabled || !element) return;
       const box = element.getBoundingClientRect();
-      motion.current.pointer = vertical ? event.clientY - box.top : event.clientX - box.left;
+      motion.current.pointer = vertical
+        ? event.clientY - box.top
+        : event.clientX - box.left;
       run();
     },
     [enabled, list, run, vertical],

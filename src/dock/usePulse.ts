@@ -27,7 +27,9 @@ export function usePulse(
       for (const animation of running) animation.cancel();
       running = [];
       const timing = { duration: pulseMs, easing: tokens.dock.easeStandard };
-      const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const still = window.matchMedia(
+        "(prefers-reduced-motion: reduce)",
+      ).matches;
       if (!still && band.current) {
         running.push(
           band.current.animate(
@@ -43,7 +45,11 @@ export function usePulse(
       if (glow.current) {
         running.push(
           glow.current.animate(
-            [{ opacity: 0 }, { opacity: glowPeak, offset: 0.3 }, { opacity: 0 }],
+            [
+              { opacity: 0 },
+              { opacity: glowPeak, offset: 0.3 },
+              { opacity: 0 },
+            ],
             timing,
           ),
         );

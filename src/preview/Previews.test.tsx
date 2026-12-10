@@ -226,6 +226,42 @@ describe("Previews", () => {
     });
   });
 
+  it("keeps titles at 4.5:1 on a hovered tile and the close button at 3:1, resting or hovered", () => {
+    const tokens = stylesheet("../styles/tokens.css");
+    const fills = values(stylesheet("./Previews.css"), "--preview-fill");
+    const inks = values(tokens, "--kd-ink-primary");
+    const wells = values(tokens, "--kd-fill-well");
+    const strong = values(tokens, "--kd-fill-well-strong");
+    fills.forEach((fill, at) => {
+      const tone = at % 2;
+      const ink = hex(inks[tone] ?? "");
+      const well = hex(wells[tone] ?? "");
+      for (const behind of [
+        [255, 255, 255],
+        [0, 0, 0],
+      ]) {
+        // The hovered tile's well, then the close button's on top of it.
+        const tile = over(well, over(hex(fill), behind));
+        expect(contrast(ink, tile)).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(ink, over(well, tile))).toBeGreaterThanOrEqual(3);
+        const pressed = over(hex(strong[tone] ?? ""), tile);
+        expect(contrast(ink, pressed)).toBeGreaterThanOrEqual(3);
+      }
+    });
+  });
+
+  it("keeps the close button 8 px from the title", () => {
+    const css = stylesheet("./Previews.css");
+    const px = (block: string, name: string) =>
+      Number(
+        new RegExp(`${block}\\s*\\{[^}]*?${name}:\\s*(\\d+)px`).exec(css)?.[1],
+      );
+    // While the button shows, the title row stops short of it.
+    const rowRight = px("\\.preview:focus-within \\.preview-head", "right");
+    const button = px("\\.preview-close", "right") + px("\\.preview-close", "width");
+    expect(rowRight - button).toBe(8);
+  });
+
   it("scrolls by whole tiles: arrow keys and a click on a sliver", async () => {
     const { core, container } = await mounted(many);
     const card = screen.getByRole("region", { name: "Notepad windows" });

@@ -21,6 +21,8 @@ mod bench;
 mod dock;
 #[cfg(windows)]
 mod preview;
+#[cfg(windows)]
+mod shortcut;
 
 use std::process::ExitCode;
 

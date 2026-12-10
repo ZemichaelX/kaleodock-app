@@ -7,6 +7,8 @@ use std::time::Duration;
 
 use serde::Serialize;
 use taskbar_guard::logfile::RotatingFile;
+use taskbar_guard::peek::shown_at;
+use taskbar_guard::windows::peek::{Peek, peek_primary, primary_bounds};
 use taskbar_guard::windows::process::WatchedProcess;
 use taskbar_guard::windows::{RunOnceRecovery, WindowsShell, app_is_running, instance};
 use taskbar_guard::{
@@ -25,7 +27,7 @@ pub fn execute(command: Command) -> ExitCode {
     match command {
         Command::Spawn { pid, created } => spawn_watcher(pid, created),
         Command::Watch { pid, created } => watch(pid, created),
-        Command::Restore => restore_unless_running("restore requested"),
+        Command::Restore => restore_unless_running("restore requested", Ending::Expected),
         Command::Status => print_status(),
     }
 }
@@ -82,23 +84,45 @@ fn spawn_watcher(pid: u32, created: u64) -> ExitCode {
     }
 }
 
+/// How the dock ended. Quit exits with code 0; End task, a crash or a
+/// panic end it with another code.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Ending {
+    Expected,
+    Unexpected,
+}
+
+/// How long an auto-hidden taskbar stays up after the dock ended
+/// unexpectedly, so the user sees it is back.
+const PEEK_FOR: Duration = Duration::from_secs(3);
+
 fn watch(pid: u32, created: u64) -> ExitCode {
     let Some(app) = WatchedProcess::open(pid, created) else {
         // The app is already gone. Restore anyway: that is our whole job.
-        return restore_unless_running("app ended before the watch began");
+        return restore_unless_running("app ended before the watch began", Ending::Unexpected);
     };
     if !app.wait_for_exit() {
         log("waiting on the app failed, restoring to be safe");
     }
+    let code = app.exit_code();
     drop(app);
-    restore_unless_running("app ended")
+    let ending = if code == Some(0) {
+        Ending::Expected
+    } else {
+        Ending::Unexpected
+    };
+    let reason = match code {
+        Some(code) => format!("app ended (exit code {code:#x})"),
+        None => "app ended (exit code unknown)".to_owned(),
+    };
+    restore_unless_running(&reason, ending)
 }
 
 /// Restores the taskbar unless a Kaleo Dock instance is running: a new
 /// instance owns the taskbar state and restoring would undo its hide. Each
 /// attempt holds the instance lock, so a copy that starts meanwhile waits
 /// for the restore to finish instead of having its hide undone.
-fn restore_unless_running(reason: &str) -> ExitCode {
+fn restore_unless_running(reason: &str, ending: Ending) -> ExitCode {
     for attempt in 1..=RESTORE_ATTEMPTS {
         let held = match instance::try_claim() {
             Ok(Some(lock)) => Some(lock),
@@ -114,10 +138,11 @@ fn restore_unless_running(reason: &str) -> ExitCode {
         match result {
             Ok(report) => {
                 log(&format!("{reason}; restored ({report:?})"));
-                if report.autohide_restored_to.is_none() {
-                    return ExitCode::SUCCESS;
-                }
-                return verify_restore();
+                return match report.autohide_restored_to {
+                    None => ExitCode::SUCCESS,
+                    Some(true) if ending == Ending::Unexpected => verify_with_peek(),
+                    Some(_) => verify_restore(),
+                };
             }
             Err(GuardError::ShellUnavailable) if attempt < RESTORE_ATTEMPTS => {
                 std::thread::sleep(Duration::from_millis(RESTORE_RETRY_DELAY_MS));
@@ -130,6 +155,26 @@ fn restore_unless_running(reason: &str) -> ExitCode {
         }
     }
     ExitCode::FAILURE
+}
+
+/// After an unexpected end the restored taskbar is back but auto-hidden,
+/// and the screen's edge looks empty. Shows it for a moment while the
+/// restore is verified; the auto-hide setting itself is left alone.
+fn verify_with_peek() -> ExitCode {
+    let peek = std::thread::Builder::new()
+        .name("peek".to_owned())
+        .spawn(|| peek_primary(PEEK_FOR));
+    let verified = verify_restore();
+    match peek.map(std::thread::JoinHandle::join) {
+        Ok(Ok(Peek::Shown)) => log("showed the auto-hidden taskbar for 3 s"),
+        Ok(Ok(Peek::LeftToExplorer)) => {
+            log("showed the auto-hidden taskbar; the user reached for it, Explorer hides it");
+        }
+        Ok(Ok(Peek::NotNeeded)) => log("taskbar already on screen, no need to show it"),
+        Ok(Ok(Peek::NotShown)) => log("could not show the auto-hidden taskbar"),
+        Ok(Err(_)) | Err(_) => log("showing the auto-hidden taskbar failed"),
+    }
+    verified
 }
 
 /// Watches the restored auto-hide setting for a few seconds and sets it
@@ -199,6 +244,11 @@ struct Status {
     shell_running: bool,
     primary_taskbar_visible: Option<bool>,
     autohide: Option<bool>,
+    /// Left, top, right, bottom of the primary taskbar window.
+    taskbar_rect: Option<[i32; 4]>,
+    /// Whether the primary taskbar is inside its monitor (shown), not slid
+    /// off its edge by auto-hide.
+    taskbar_on_screen: Option<bool>,
     journal: &'static str,
     app_running: bool,
 }
@@ -210,10 +260,13 @@ fn print_status() -> ExitCode {
         JournalRead::Valid(_) => "present",
         JournalRead::Corrupt => "corrupt",
     };
+    let bounds = primary_bounds();
     let status = Status {
         shell_running: taskbar_guard::windows::primary_taskbar().is_some(),
         primary_taskbar_visible: taskbar_guard::windows::primary_taskbar_visible(),
         autohide: WindowsShell.is_autohide().ok(),
+        taskbar_rect: bounds.map(|(rect, _)| [rect.left, rect.top, rect.right, rect.bottom]),
+        taskbar_on_screen: bounds.map(|(rect, monitor)| shown_at(rect, monitor).is_none()),
         journal,
         app_running: app_is_running(),
     };

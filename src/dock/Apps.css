@@ -183,12 +183,12 @@
   margin-left: 0;
 }
 
-/* Attention: an accent rim and glow on the slot, a wider accent dot, and a
-   slow pulse (opacity only) until the window is looked at. */
+/* Attention (Figma 464:27642, 464:27667): a soft accent glow, the tinted
+   well and a 5 px halo, a wider accent dot, and a slow pulse (opacity
+   only) until the window is looked at. No rim: a crisp accent line is the
+   keyboard focus ring's look, and the two must never be mistaken. */
 .app[data-attention] .app-art {
-  box-shadow:
-    inset 0 0 0 1.5px var(--kd-accent-mark),
-    0 0 5px color-mix(in srgb, var(--kd-accent-mark) 35%, transparent);
+  box-shadow: 0 0 5px color-mix(in srgb, var(--kd-accent-mark) 35%, transparent);
 }
 
 .app[data-attention] .app-well {
@@ -212,6 +212,26 @@
 @media (prefers-reduced-motion: reduce) {
   .app[data-attention] .app-well {
     animation: none;
+  }
+}
+
+/* Starting: started from the dock and no window yet. The icon breathes
+   (opacity only) until the first window shows or 10 s pass; with reduced
+   motion it stays dimmed instead. */
+.app[data-starting] .app-icon {
+  animation: app-starting 1.2s var(--kd-ease-standard) infinite;
+}
+
+@keyframes app-starting {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app[data-starting] .app-icon {
+    animation: none;
+    opacity: 0.6;
   }
 }
 

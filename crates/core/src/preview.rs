@@ -493,6 +493,58 @@ mod tests {
     }
 
     #[test]
+    fn nine_windows_at_125_percent_centre_on_the_app_or_keep_the_margin() -> Result<(), &'static str>
+    {
+        // The owner's screen: 1920 x 1200 at 125%, the dock at the bottom.
+        let area = Rect {
+            left: 0,
+            top: 0,
+            right: 1920,
+            bottom: 1200,
+        };
+        let dock = Rect {
+            left: 40,
+            top: 1092,
+            right: 1880,
+            bottom: 1200,
+        };
+        let on = |left: i32| Rect {
+            left,
+            top: 1112,
+            right: left + 55,
+            bottom: 1167,
+        };
+        let sources = vec![Some((1600, 900)); 9];
+        let margin = to_px(12.0, 1.25);
+        for left in [400, 932, 1800] {
+            let preview =
+                layout(&sources, on(left), dock, area, Edge::Bottom, 1.25, 0).ok_or("no layout")?;
+            let card = preview.card;
+            assert!(
+                card.left >= margin && card.right <= 1920 - margin,
+                "{left}: {card:?}"
+            );
+            // Centred on the app unless that would cross the margin.
+            let centre = i32::midpoint(left, left + 55);
+            let centred = (i32::midpoint(card.left, card.right) - centre).abs() <= 1;
+            let at_side = card.left == margin || card.right == 1920 - margin;
+            assert!(centred || at_side, "{left}: {card:?}");
+            // Never a cut tile: each one in view lies wholly inside the card.
+            for tile in preview.tiles.iter().filter(|tile| tile.shown) {
+                assert!(
+                    tile.frame.left >= 0 && tile.frame.right <= card.width(),
+                    "{left}: {tile:?}"
+                );
+            }
+        }
+        // From the middle of the dock the card is centred on the app.
+        let middle =
+            layout(&sources, on(932), dock, area, Edge::Bottom, 1.25, 0).ok_or("no layout")?;
+        assert!((i32::midpoint(middle.card.left, middle.card.right) - 960).abs() <= 1);
+        Ok(())
+    }
+
+    #[test]
     fn a_wheel_notch_moves_one_whole_tile() {
         // A notch down (toward the user) or to the right moves on.
         assert_eq!(wheel_tiles(0, -NOTCH, false), (1, 0));

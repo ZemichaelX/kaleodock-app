@@ -4,6 +4,7 @@
 
 pub mod appbar;
 pub mod apps;
+pub mod hotkey;
 pub mod instance;
 pub mod menu;
 pub mod monitor;

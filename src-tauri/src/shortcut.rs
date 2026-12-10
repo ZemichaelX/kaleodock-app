@@ -1,0 +1,41 @@
+//! The keyboard shortcut that takes focus to the dock (Win+Alt+D, or
+//! Ctrl+Win+Alt+D where Windows keeps Win+Alt+D for its clock): the dock
+//! comes to the front and focus lands on the app in front, else the first
+//! app, so the arrow keys and Enter work at once.
+
+use tauri::{AppHandle, Manager};
+use tauri_specta::Event;
+use tracing::{info, warn};
+
+use crate::dock;
+use crate::ipc::FocusApps;
+
+/// Registers the shortcut. Done once, after the dock window exists.
+pub fn start(app: &AppHandle) {
+    let handle = app.clone();
+    let got = kaleo_core::win::hotkey::listen(move || {
+        let app = handle.clone();
+        let _ = handle.run_on_main_thread(move || focus_dock(&app));
+    });
+    if let Some(shortcut) = got {
+        info!(shortcut = shortcut.label, "shortcut: focuses the dock");
+    } else {
+        warn!("shortcut: Windows refused every dock shortcut; click the dock, then Tab");
+    }
+}
+
+/// The shortcut was pressed: the press is the last input, so Windows lets
+/// this process bring its window to the front.
+fn focus_dock(app: &AppHandle) {
+    let Some(window) = app.get_webview_window(dock::LABEL) else {
+        return;
+    };
+    if let Err(err) = window.set_focus() {
+        warn!(%err, "shortcut: could not focus the dock");
+        return;
+    }
+    if let Err(err) = FocusApps.emit_to(app, dock::LABEL) {
+        warn!(%err, "shortcut: could not tell the dock");
+    }
+    info!("shortcut: dock focused");
+}

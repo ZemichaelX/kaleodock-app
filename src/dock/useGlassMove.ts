@@ -40,7 +40,10 @@ export function useGlassMove(
       };
     }
     const animation = element.animate(
-      [{ transform: moveFrom(placement, window.devicePixelRatio) }, { transform: "none" }],
+      [
+        { transform: moveFrom(placement, window.devicePixelRatio) },
+        { transform: "none" },
+      ],
       { duration: tokens.dock.placementMs, easing: tokens.dock.easeStandard },
     );
     animation.onfinish = finish;

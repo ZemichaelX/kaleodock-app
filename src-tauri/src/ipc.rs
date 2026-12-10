@@ -102,6 +102,11 @@ pub struct DockPlacementChanged(pub DockPlacement);
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, Type, Event)]
 pub struct DockPulse;
 
+/// The dock shortcut was pressed and the dock is in front: the UI puts
+/// keyboard focus on the app in front, else the first app.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, Type, Event)]
+pub struct FocusApps;
+
 /// Asks the UI for a pulse.
 pub fn pulse<R: Runtime>(app: &AppHandle<R>) {
     if let Err(err) = DockPulse.emit(app) {
@@ -122,6 +127,7 @@ pub struct DockWindowInfo {
 /// One app in the dock: pinned, running or both.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
+#[allow(clippy::struct_excessive_bools)] // Independent states the slot shows at once.
 pub struct DockAppInfo {
     /// Stable for the app (its AUMID or program path); icons are keyed by it.
     pub key: String,
@@ -131,6 +137,9 @@ pub struct DockAppInfo {
     pub active: bool,
     /// A window flashed for attention and hasn't been looked at since.
     pub attention: bool,
+    /// Started from the dock and no new window of its yet (at most 10 s):
+    /// plain clicks don't start it again meanwhile.
+    pub starting: bool,
     /// Open windows, oldest first. Empty: not running.
     pub windows: Vec<DockWindowInfo>,
 }
@@ -470,6 +479,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             AppsChanged,
             DockPlacementChanged,
             DockPulse,
+            FocusApps,
             PreviewChanged
         ])
 }

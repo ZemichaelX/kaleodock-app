@@ -1,8 +1,15 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import type { AppIcon, PxRect, DockAppInfo, DockCore, DockPlacement } from "../ipc/core";
+import type {
+  AppIcon,
+  PxRect,
+  DockAppInfo,
+  DockCore,
+  DockPlacement,
+} from "../ipc/core";
 import { Apps, appLabel } from "./Apps";
 import { PREVIEW_DWELL_MS } from "./usePreviewTrigger";
+import { readFileSync } from "node:fs";
 
 const notepad: DockAppInfo = {
   key: "path:c:\\windows\\notepad.exe",
@@ -10,12 +17,14 @@ const notepad: DockAppInfo = {
   pinned: true,
   active: false,
   attention: false,
+  starting: false,
   windows: [],
 };
 
 function fakeCore(initial: DockAppInfo[], icons: AppIcon[] = []) {
   let appsListener: ((apps: DockAppInfo[]) => void) | undefined;
   let iconsListener: ((icons: AppIcon[]) => void) | undefined;
+  let focusListener: (() => void) | undefined;
   const placement: DockPlacement = {
     edge: "bottom",
     size: "m",
@@ -34,6 +43,12 @@ function fakeCore(initial: DockAppInfo[], icons: AppIcon[] = []) {
     setActive: vi.fn(() => Promise.resolve()),
     reportHoverFrame: vi.fn(() => Promise.resolve()),
     onPulse: vi.fn(() => Promise.resolve(() => undefined)),
+    onFocusApps: vi.fn((next: () => void) => {
+      focusListener = next;
+      return Promise.resolve(() => {
+        focusListener = undefined;
+      });
+    }),
     getApps: vi.fn(() => Promise.resolve(initial)),
     onApps: vi.fn((next: (apps: DockAppInfo[]) => void) => {
       appsListener = next;
@@ -52,13 +67,16 @@ function fakeCore(initial: DockAppInfo[], icons: AppIcon[] = []) {
     launchApp: vi.fn<(key: string) => Promise<void>>(() => Promise.resolve()),
     openAppMenu: vi.fn<(key: string) => Promise<void>>(() => Promise.resolve()),
     openStart: vi.fn(() => Promise.resolve()),
-    showPreview: vi.fn<(key: string, anchor: PxRect) => Promise<void>>(() => Promise.resolve()),
+    showPreview: vi.fn<(key: string, anchor: PxRect) => Promise<void>>(() =>
+      Promise.resolve(),
+    ),
     hidePreview: vi.fn(() => Promise.resolve()),
   } satisfies DockCore;
   return {
     core,
     emitApps: (apps: DockAppInfo[]) => appsListener?.(apps),
     emitIcons: (added: AppIcon[]) => iconsListener?.(added),
+    emitFocus: () => focusListener?.(),
   };
 }
 
@@ -70,17 +88,35 @@ async function settle() {
 
 describe("appLabel", () => {
   it("says what a sighted user sees on the slot", () => {
-    expect(appLabel(notepad)).toBe("Notepad");
+    expect(appLabel(notepad)).toBe("Notepad, not running");
+    expect(appLabel({ ...notepad, starting: true })).toBe("Notepad, starting");
     const open = {
       ...notepad,
       windows: [{ id: "1", title: "a", minimized: false }],
     };
-    expect(appLabel({ ...open, active: true })).toBe("Notepad, 1 window, in front");
+    expect(appLabel({ ...open, active: true })).toBe(
+      "Notepad, 1 window, in front",
+    );
     const two = {
       ...open,
       windows: [...open.windows, { id: "2", title: "b", minimized: true }],
     };
-    expect(appLabel({ ...two, attention: true })).toBe("Notepad, 2 windows, needs attention");
+    expect(appLabel({ ...two, attention: true })).toBe(
+      "Notepad, 2 windows, wants attention",
+    );
+  });
+
+  it("never draws attention like the keyboard focus ring", () => {
+    // Vitest runs from the project root.
+    const css = readFileSync("src/dock/Apps.css", "utf8");
+    const attention = [
+      ...css.matchAll(/\.app\[data-attention\][^{]*\{([^}]*)\}/g),
+    ]
+      .map((match) => match[1] ?? "")
+      .join("\n");
+    // The focus ring is a crisp accent line; attention is a soft glow.
+    expect(attention).not.toMatch(/outline|border|inset/);
+    expect(attention).toMatch(/box-shadow: 0 0 5px/);
   });
 });
 
@@ -100,6 +136,20 @@ describe("Apps", () => {
     expect(button.dataset.running).toBe("true");
     expect(button.dataset.active).toBe("true");
     expect(button.dataset.attention).toBeUndefined();
+    expect(button.dataset.starting).toBeUndefined();
+  });
+
+  it("shows an app started from the dock as starting, inside a named list", async () => {
+    const { core } = fakeCore([
+      { ...notepad, key: "slack", name: "Slack", starting: true },
+    ]);
+    render(<Apps core={core} edge="bottom" />);
+    await settle();
+    const list = screen.getByRole("list", { name: "Apps" });
+    const button = screen.getByRole("button", { name: "Slack, starting" });
+    expect(list.contains(button)).toBe(true);
+    expect(button.closest("li")).not.toBeNull();
+    expect(button.dataset.starting).toBe("true");
   });
 
   it("follows the core's updates, and an update beats a late first answer", async () => {
@@ -120,7 +170,9 @@ describe("Apps", () => {
       answer([{ ...notepad, name: "Old" }]);
       await Promise.resolve();
     });
-    expect(screen.getByRole("button", { name: "New" })).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "New, not running" }),
+    ).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Old" })).toBeNull();
   });
 
@@ -132,14 +184,16 @@ describe("Apps", () => {
     act(() => {
       emitIcons([{ key: notepad.key, url: "data:image/png;base64,AA==" }]);
     });
-    expect(container.querySelector("img.app-icon")?.getAttribute("src")).toBe("data:image/png;base64,AA==");
+    expect(container.querySelector("img.app-icon")?.getAttribute("src")).toBe(
+      "data:image/png;base64,AA==",
+    );
   });
 
   it("clicks focus or launch, Shift and middle click start another copy", async () => {
     const { core } = fakeCore([notepad]);
     render(<Apps core={core} edge="bottom" />);
     await settle();
-    const button = screen.getByRole("button", { name: "Notepad" });
+    const button = screen.getByRole("button", { name: "Notepad, not running" });
     fireEvent.click(button);
     expect(core.clickApp).toHaveBeenCalledWith(notepad.key);
     fireEvent.click(button, { shiftKey: true });
@@ -157,7 +211,7 @@ describe("Apps", () => {
       </div>,
     );
     await settle();
-    const button = screen.getByRole("button", { name: "Notepad" });
+    const button = screen.getByRole("button", { name: "Notepad, not running" });
     fireEvent.contextMenu(button);
     fireEvent.keyDown(button, { key: "F10", shiftKey: true });
     fireEvent.keyDown(button, { key: "ContextMenu" });
@@ -170,10 +224,41 @@ describe("Apps", () => {
     render(<Apps core={core} edge="bottom" />);
     await settle();
     const buttons = screen.getAllByRole("button");
-    expect(buttons.map((button) => button.getAttribute("aria-label"))).toEqual(["Start", "Notepad"]);
+    expect(buttons.map((button) => button.getAttribute("aria-label"))).toEqual([
+      "Start",
+      "Notepad, not running",
+    ]);
     fireEvent.click(screen.getByRole("button", { name: "Start" }));
     expect(core.openStart).toHaveBeenCalledTimes(1);
     expect(core.clickApp).not.toHaveBeenCalled();
+  });
+
+  it("takes focus to the app in front, else the first app, when the shortcut is pressed", async () => {
+    const paint = { ...notepad, key: "aumid:paint", name: "Paint" };
+    const front = {
+      ...notepad,
+      windows: [{ id: "1", title: "a", minimized: false }],
+      active: true,
+    };
+    const { core, emitFocus, emitApps } = fakeCore([paint, front]);
+    render(<Apps core={core} edge="bottom" />);
+    await settle();
+    act(() => {
+      emitFocus();
+    });
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Notepad, 1 window, in front" }),
+    );
+    // Nothing in front: the first app after Start.
+    act(() => {
+      emitApps([paint, { ...front, active: false }]);
+    });
+    act(() => {
+      emitFocus();
+    });
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Paint, not running" }),
+    );
   });
 
   it("moves focus along the dock with the arrow keys", async () => {
@@ -184,22 +269,34 @@ describe("Apps", () => {
     const start = screen.getByRole("button", { name: "Start" });
     start.focus();
     fireEvent.keyDown(start, { key: "ArrowDown" });
-    const first = screen.getByRole("button", { name: "Notepad" });
+    const first = screen.getByRole("button", { name: "Notepad, not running" });
     expect(document.activeElement).toBe(first);
     fireEvent.keyDown(first, { key: "ArrowDown" });
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Paint" }));
-    fireEvent.keyDown(screen.getByRole("button", { name: "Paint" }), {
-      key: "Home",
-    });
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Paint, not running" }),
+    );
+    fireEvent.keyDown(
+      screen.getByRole("button", { name: "Paint, not running" }),
+      {
+        key: "Home",
+      },
+    );
     expect(document.activeElement).toBe(start);
   });
 
   it("opens previews after the pointer rests on a running app, then switches at once", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {
-      const open = { ...notepad, windows: [{ id: "1", title: "a", minimized: false }] };
+      const open = {
+        ...notepad,
+        windows: [{ id: "1", title: "a", minimized: false }],
+      };
       const paint = { ...open, key: "aumid:paint", name: "Paint" };
-      const { core } = fakeCore([open, paint, { ...notepad, key: "aumid:idle", name: "Idle" }]);
+      const { core } = fakeCore([
+        open,
+        paint,
+        { ...notepad, key: "aumid:idle", name: "Idle" },
+      ]);
       render(<Apps core={core} edge="bottom" />);
       await settle();
       const first = screen.getByRole("button", { name: "Notepad, 1 window" });
@@ -207,13 +304,21 @@ describe("Apps", () => {
       vi.advanceTimersByTime(PREVIEW_DWELL_MS - 1);
       expect(core.showPreview).not.toHaveBeenCalled();
       vi.advanceTimersByTime(1);
-      expect(core.showPreview).toHaveBeenCalledWith(open.key, expect.objectContaining({ x: 0, y: 0 }));
+      expect(core.showPreview).toHaveBeenCalledWith(
+        open.key,
+        expect.objectContaining({ x: 0, y: 0 }),
+      );
       const second = screen.getByRole("button", { name: "Paint, 1 window" });
       fireEvent.pointerLeave(first, { relatedTarget: second });
       fireEvent.pointerEnter(second, { relatedTarget: first });
-      expect(core.showPreview).toHaveBeenLastCalledWith(paint.key, expect.anything());
+      expect(core.showPreview).toHaveBeenLastCalledWith(
+        paint.key,
+        expect.anything(),
+      );
       // An app with no windows has nothing to preview.
-      fireEvent.pointerEnter(screen.getByRole("button", { name: "Idle" }));
+      fireEvent.pointerEnter(
+        screen.getByRole("button", { name: "Idle, not running" }),
+      );
       expect(core.hidePreview).toHaveBeenCalled();
     } finally {
       vi.useRealTimers();
@@ -223,7 +328,10 @@ describe("Apps", () => {
   it("a click closes the previews and never opens them late", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {
-      const open = { ...notepad, windows: [{ id: "1", title: "a", minimized: false }] };
+      const open = {
+        ...notepad,
+        windows: [{ id: "1", title: "a", minimized: false }],
+      };
       const { core } = fakeCore([open]);
       render(<Apps core={core} edge="bottom" />);
       await settle();

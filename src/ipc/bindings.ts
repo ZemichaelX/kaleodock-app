@@ -85,6 +85,7 @@ export const events = {
 	appsChanged: makeEvent<AppsChanged, AppsChanged>("apps-changed"),
 	dockPlacementChanged: makeEvent<DockPlacementChanged, DockPlacementChanged>("dock-placement-changed"),
 	dockPulse: makeEvent<DockPulse, DockPulse>("dock-pulse"),
+	focusApps: makeEvent<FocusApps, FocusApps>("focus-apps"),
 	previewChanged: makeEvent<PreviewChanged_Serialize, PreviewChanged_Deserialize>("preview-changed"),
 };
 
@@ -114,6 +115,11 @@ export type DockAppInfo = {
 	active: boolean,
 	/**  A window flashed for attention and hasn't been looked at since. */
 	attention: boolean,
+	/**
+	 *  Started from the dock and no new window of its yet (at most 10 s):
+	 *  plain clicks don't start it again meanwhile.
+	 */
+	starting: boolean,
 	/**  Open windows, oldest first. Empty: not running. */
 	windows: DockWindowInfo[],
 };
@@ -169,6 +175,12 @@ export type DockWindowInfo = {
 	title: string,
 	minimized: boolean,
 };
+
+/**
+ *  The dock shortcut was pressed and the dock is in front: the UI puts
+ *  keyboard focus on the app in front, else the first app.
+ */
+export type FocusApps = null;
 
 /**  The previews changed, or closed (`None`). */
 export type PreviewChanged = PreviewChanged_Serialize | PreviewChanged_Deserialize;

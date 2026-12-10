@@ -12,7 +12,7 @@ mod shell;
 mod windows;
 
 use std::cell::RefCell;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant};
 
@@ -41,12 +41,15 @@ use self::shell::AppIndex;
 pub use self::shell::RecentFile;
 use self::windows::ProcessCache;
 use crate::apps::{
-    Arranger, Click, DockApp, Identity, Launch, OpenWindow, PinnedApp, click, start_needs_press,
+    Arranger, Click, DockApp, Identity, Launch, OpenWindow, PinnedApp, Starting, click,
+    start_needs_press,
 };
 
 /// Events this close together are handled as one.
 const SETTLE: Duration = Duration::from_millis(30);
 const REFRESH_TIMER: usize = 1;
+/// Fires when the app started longest ago stops counting as starting.
+const STARTING_TIMER: usize = 2;
 /// Posted to the thread's window when a command is waiting.
 const COMMAND: u32 = WM_APP + 0x41;
 /// Shell hook codes missing from the bindings (`winuser.h`).
@@ -65,12 +68,15 @@ pub struct WindowView {
 
 /// One app, as the dock shows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[allow(clippy::struct_excessive_bools)] // Independent states the slot shows at once.
 pub struct AppView {
     pub key: String,
     pub name: String,
     pub pinned: bool,
     pub active: bool,
     pub attention: bool,
+    /// Started from the dock and no new window of its yet (at most 10 s).
+    pub starting: bool,
     pub windows: Vec<WindowView>,
 }
 
@@ -196,6 +202,8 @@ struct State {
     /// Windows most recently in front first.
     recent: Vec<u64>,
     attention: HashSet<u64>,
+    /// Apps started from the dock that have no new window yet, by key.
+    starting: HashMap<String, Starting>,
     /// The Start menu's window, once seen, and when it last closed.
     start: Option<HWND>,
     start_closed_at: Option<Instant>,
@@ -258,6 +266,7 @@ fn run(
         foreground: None,
         recent: Vec::new(),
         attention: HashSet::new(),
+        starting: HashMap::new(),
         start: None,
         start_closed_at: None,
         icon_px,
@@ -450,10 +459,10 @@ unsafe extern "system" fn window_proc(
                 }
                 _ => schedule(state),
             }
-        } else if msg == WM_TIMER && wparam.0 == REFRESH_TIMER {
+        } else if msg == WM_TIMER && (wparam.0 == REFRESH_TIMER || wparam.0 == STARTING_TIMER) {
             handled = true;
             // SAFETY: our own timer on our own window.
-            let _ = unsafe { KillTimer(Some(hwnd), REFRESH_TIMER) };
+            let _ = unsafe { KillTimer(Some(hwnd), wparam.0) };
             refresh(state);
         } else if msg == COMMAND {
             handled = true;
@@ -582,6 +591,26 @@ fn refresh(state: &mut State) {
     state.apps = state
         .arranger
         .arrange(&state.pins, &state.windows, state.foreground);
+    let now = Instant::now();
+    let apps = &state.apps;
+    state.starting.retain(|key, starting| {
+        apps.iter()
+            .find(|app| &app.key == key)
+            .is_some_and(|app| starting.pending(now, app.windows.len()))
+    });
+    if let Some(left) = state
+        .starting
+        .values()
+        .map(|starting| starting.left(now))
+        .min()
+    {
+        // Rounded up, so the timer never fires a moment early.
+        let ms = u32::try_from(left.as_millis())
+            .unwrap_or(u32::MAX)
+            .saturating_add(1);
+        // SAFETY: (re)starts our own timer on our own window.
+        unsafe { SetTimer(Some(state.hwnd), STARTING_TIMER, ms, None) };
+    }
     let views: Vec<AppView> = state.apps.iter().map(|app| view(state, app)).collect();
     if views != state.views {
         state.views.clone_from(&views);
@@ -629,6 +658,7 @@ fn view(state: &State, app: &DockApp) -> AppView {
         pinned: app.pinned,
         active: app.active,
         attention: app.attention,
+        starting: state.starting.contains_key(&app.key),
         windows: app
             .windows
             .iter()
@@ -683,7 +713,21 @@ fn handle(state: &mut State, command: Command) {
             let decision = click(app, state.foreground, &state.recent);
             debug!(key, foreground = ?state.foreground, windows = ?app.windows, ?decision, "apps: click");
             match decision {
-                Click::Launch => start(app.launch.clone(), app.identity.clone(), &app.name),
+                Click::Launch => {
+                    let now = Instant::now();
+                    if state
+                        .starting
+                        .get(&key)
+                        .is_some_and(|starting| starting.pending(now, 0))
+                    {
+                        debug!(key, "apps: still starting, click ignored");
+                        return;
+                    }
+                    let (launch, identity, name) =
+                        (app.launch.clone(), app.identity.clone(), app.name.clone());
+                    start(launch, identity, &name);
+                    mark_starting(state, key, 0);
+                }
                 Click::Focus(window) => focus(hwnd_of(window)),
                 Click::Minimize(window) => {
                     // SAFETY: plain call on a window handle; async so a hung
@@ -694,7 +738,9 @@ fn handle(state: &mut State, command: Command) {
         }
         Command::Launch(key) => {
             if let Some(app) = state.apps.iter().find(|app| app.key == key) {
+                let windows = app.windows.len();
                 start(app.launch.clone(), app.identity.clone(), &app.name);
+                mark_starting(state, key, windows);
             }
         }
         Command::FocusWindow(window) => focus(hwnd_of(window)),
@@ -778,6 +824,18 @@ fn com_thread(f: impl FnOnce()) {
     // SAFETY: first COM call on a fresh thread that ends after `f`.
     let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
     f();
+}
+
+/// Shows `key` as starting from now, with `windows` open, and tells the UI.
+fn mark_starting(state: &mut State, key: String, windows: usize) {
+    state.starting.insert(
+        key,
+        Starting {
+            since: Instant::now(),
+            windows,
+        },
+    );
+    refresh(state);
 }
 
 /// Starts an app on a short-lived thread: the shell can take a moment.

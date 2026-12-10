@@ -235,6 +235,7 @@ fn build_and_run(
             crate::apps::attach(app.handle());
             crate::preview::attach(app.handle());
             dock::start(app.handle(), setup_taskbar, dock_settings, watchdog)?;
+            crate::shortcut::start(app.handle());
             if let Some(signals) = signals {
                 listen(app.handle().clone(), signals);
             }

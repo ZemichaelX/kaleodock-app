@@ -293,7 +293,7 @@ try {
     # Close it: a pinned app stays, without the running dot.
     $np.CloseMainWindow() | Out-Null
     Wait-Until -TimeoutMs 5000 -What 'Notepad closed' -Condition { $np.HasExited } | Out-Null
-    $button = Wait-AppButton '^Notepad$' 'pinned Notepad, not running'
+    $button = Wait-AppButton '^Notepad, not running$' 'pinned Notepad, not running'
     Assert ($null -ne $button) 'a pinned app stays in the dock when closed'
 
     # Click the pin: it starts.
