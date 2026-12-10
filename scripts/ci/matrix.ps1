@@ -99,6 +99,28 @@ public static class StartMenu {
 }
 '@
 
+Add-Type -AssemblyName System.Drawing
+Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
+namespace KaleoCi {
+public static class Pixels {
+    // The first and last columns where at least minRows pixels are within
+    // tol of the colour on each channel; {-1, -1} if none.
+    public static int[] Extent(System.Drawing.Bitmap bitmap, int r, int g, int b, int tol, int minRows) {
+        int first = -1, last = -1;
+        for (int x = 0; x < bitmap.Width; x++) {
+            int hits = 0;
+            for (int y = 0; y < bitmap.Height; y++) {
+                var p = bitmap.GetPixel(x, y);
+                if (System.Math.Abs(p.R - r) <= tol && System.Math.Abs(p.G - g) <= tol && System.Math.Abs(p.B - b) <= tol) hits++;
+            }
+            if (hits >= minRows) { if (first < 0) first = x; last = x; }
+        }
+        return new[] { first, last };
+    }
+}
+}
+'@
+
 $Uia = [Windows.Automation.AutomationElement]
 $Tree = [Windows.Automation.TreeScope]
 $work = Join-Path ([IO.Path]::GetTempPath()) 'kaleo-matrix'
@@ -171,20 +193,44 @@ static class Probe {
 '@
 
 $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+# Each test app has a plain icon of its own colour, so a check can find on
+# screen where the dock draws it: UI Automation gives a slot's place at
+# rest, not where a transform (magnify, a drag) draws it.
 $probes = [ordered]@{
-    ProbeA = @{ Mode = 'one'; Left = 20 }
-    ProbeB = @{ Mode = 'one'; Left = 220 }
-    ProbeTwo = @{ Mode = 'two'; Left = 420 }
-    ProbeFlash = @{ Mode = 'flash'; Left = 620 }
-    ProbeHang = @{ Mode = 'hang'; Left = 300 }
-    ProbeChurn = @{ Mode = 'churn'; Left = 500 }
+    ProbeA = @{ Mode = 'one'; Left = 20; Colour = @(230, 50, 50) }
+    ProbeB = @{ Mode = 'one'; Left = 220; Colour = @(40, 170, 70) }
+    ProbeTwo = @{ Mode = 'two'; Left = 420; Colour = @(200, 50, 200) }
+    ProbeFlash = @{ Mode = 'flash'; Left = 620; Colour = @(240, 180, 20) }
+    ProbeHang = @{ Mode = 'hang'; Left = 300; Colour = @(50, 100, 230) }
+    ProbeChurn = @{ Mode = 'churn'; Left = 500; Colour = @(30, 190, 200) }
+}
+
+# A 48 px icon of one colour: one 32-bit image, opaque.
+function New-ProbeIcon([string]$Path, [int[]]$Rgb) {
+    $size = 48
+    $pixels = $size * $size * 4
+    $mask = 8 * $size # 48 bits a row, padded to 4 bytes
+    $stream = New-Object IO.MemoryStream
+    $out = New-Object IO.BinaryWriter $stream
+    $out.Write([uint16]0); $out.Write([uint16]1); $out.Write([uint16]1)
+    $out.Write([byte]$size); $out.Write([byte]$size); $out.Write([byte]0); $out.Write([byte]0)
+    $out.Write([uint16]1); $out.Write([uint16]32); $out.Write([uint32](40 + $pixels + $mask)); $out.Write([uint32]22)
+    $out.Write([uint32]40); $out.Write([int32]$size); $out.Write([int32]($size * 2)); $out.Write([uint16]1); $out.Write([uint16]32)
+    $out.Write([uint32]0); $out.Write([uint32]($pixels + $mask)); $out.Write([int32]0); $out.Write([int32]0); $out.Write([uint32]0); $out.Write([uint32]0)
+    $pixel = [byte[]]@($Rgb[2], $Rgb[1], $Rgb[0], 255)
+    for ($i = 0; $i -lt $size * $size; $i++) { $out.Write($pixel) }
+    $out.Write((New-Object byte[] $mask))
+    $out.Flush()
+    [IO.File]::WriteAllBytes($Path, $stream.ToArray())
 }
 foreach ($name in $probes.Keys) {
     $source = Join-Path $work "$name.cs"
     $exe = Join-Path $work "$name.exe"
     $text = $probeSource.Replace('%NAME%', $name).Replace('%MODE%', $probes[$name].Mode).Replace('%LEFT%', [string]$probes[$name].Left)
     Set-Content -Path $source -Value $text
-    & $csc /nologo /target:winexe "/out:$exe" /r:System.Windows.Forms.dll $source | Out-Host
+    $icon = Join-Path $work "$name.ico"
+    New-ProbeIcon $icon $probes[$name].Colour
+    & $csc /nologo /target:winexe "/out:$exe" "/win32icon:$icon" /r:System.Windows.Forms.dll $source | Out-Host
     if (-not (Test-Path $exe)) { throw "could not build $name" }
     $probes[$name].Exe = $exe
 }
@@ -294,15 +340,18 @@ function Wait-Button([string]$Pattern, [int]$TimeoutMs = 10000) {
 function Get-RestCentre([string]$Pattern) {
     Move-Pointer 0 0
     $last = $null
+    $seen = New-Object Collections.Generic.List[string]
     $sw = [Diagnostics.Stopwatch]::StartNew()
     while ($sw.ElapsedMilliseconds -lt 3000) {
-        $r = (Wait-Button $Pattern).Current.BoundingRectangle
+        $button = Wait-Button $Pattern
+        $r = $button.Current.BoundingRectangle
         $now = "$([int]$r.X),$([int]$r.Y),$([int]$r.Width)"
         if ($now -eq $last) { return [pscustomobject]@{ X = [int]($r.X + $r.Width / 2); Y = [int]($r.Y + $r.Height / 2) } }
+        $seen.Add("$now '$($button.Current.Name)'")
         $last = $now
         Start-Sleep -Milliseconds 60
     }
-    throw "the dock button '$Pattern' never came to rest"
+    throw "the dock button '$Pattern' never came to rest (last seen: $(($seen | Select-Object -Last 6) -join '; '))"
 }
 
 # Points at a spot and presses there: $Count clicks, $GapMs apart, with
@@ -615,8 +664,17 @@ $scenarios['store-app'] = @{
         $frame = Get-StoreAppWindow
         if ($frame -eq [IntPtr]::Zero -or -not [KaleoCi.Matrix]::IsWindow($frame)) { throw "$($storeApp.Name) is not open" }
         Set-Front $frame
-        Click-App $storeApp.Name
-        Wait-Stable { Test-Iconic $frame } "a click minimises $($storeApp.Name)"
+        $since = Get-LogLength
+        $at = Get-RestCentre "^$($storeApp.Name), "
+        $before = Describe (Get-Front)
+        $under = Describe (Get-WindowAtPoint $at.X $at.Y)
+        Click-At $at
+        try {
+            Wait-Stable { Test-Iconic $frame } "a click minimises $($storeApp.Name)"
+        } catch {
+            $clicks = @((Read-LogSince $since) -split "`n" | Where-Object { $_ -match 'apps: click' })
+            throw "$($_.Exception.Message); in front before the click: $before; under the click: $under; clicks the dock logged: $($clicks.Count)"
+        }
         Click-App $storeApp.Name
         Wait-Stable { Test-InFront $frame } "a click brings $($storeApp.Name) back"
     }
@@ -869,10 +927,13 @@ $scenarios['drag-outside'] = @{
         $order = Get-ProbeOrder
         $name = $order[$n % 3]
         $from = Get-RestCentre "^$name, "
-        $last = Get-RestCentre "^$($order[2]), "
         $pitch = Get-Pitch
-        # Above the dock, or beside its glass along the dock.
-        $off = if ($n % 2 -eq 0) { [pscustomobject]@{ X = $from.X; Y = $from.Y - 200 } } else { [pscustomobject]@{ X = $last.X + 3 * $pitch; Y = $from.Y } }
+        # Above the dock, or past the end of the dock's window along it (the
+        # glass can span most of the screen; past its last app is still on it).
+        $dockRight = (Get-DockWindowRect).Right
+        $screenRight = [KaleoCi.Native]::GetSystemMetrics(0)
+        Expect ($dockRight -le $screenRight - 16) "room beside the dock to drop (dock ends at $dockRight, screen at $screenRight)"
+        $off = if ($n % 2 -eq 0) { [pscustomobject]@{ X = $from.X; Y = $from.Y - 200 } } else { [pscustomobject]@{ X = [int](($dockRight + $screenRight) / 2); Y = $from.Y } }
         $before = @(Get-Process ProbeA, ProbeB, ProbeTwo).Count
         $since = Get-LogLength
         Drag-Pointer $from @([pscustomobject]@{ X = $from.X + $pitch; Y = $from.Y }, $off)
@@ -907,26 +968,65 @@ $scenarios['drag-windows-churn'] = @{
     }
 }
 
+# Where the dock draws a test app's icon along the dock, from the screen:
+# the centre and width of its colour in the dock's window (which grows to
+# hold magnified icons while the pointer is on it; previews open outside it).
+function Get-Band {
+    $dock = Get-DockWindowRect
+    $bitmap = New-Object Drawing.Bitmap ($dock.Right - $dock.Left), ($dock.Bottom - $dock.Top)
+    $graphics = [Drawing.Graphics]::FromImage($bitmap)
+    $graphics.CopyFromScreen($dock.Left, $dock.Top, 0, 0, $bitmap.Size)
+    $graphics.Dispose()
+    return [pscustomobject]@{ Bitmap = $bitmap; Left = $dock.Left }
+}
+
+function Find-Drawn($Band, [string]$Name) {
+    $c = $probes[$Name].Colour
+    $x = [KaleoCi.Pixels]::Extent($Band.Bitmap, $c[0], $c[1], $c[2], 40, 6)
+    if ($x[0] -lt 0) { return [pscustomobject]@{ Centre = [double]::NaN; Width = 0 } }
+    return [pscustomobject]@{ Centre = $Band.Left + ($x[0] + $x[1]) / 2; Width = $x[1] - $x[0] + 1 }
+}
+
 $scenarios['drag-magnify'] = @{
     Apps = @('ProbeA', 'ProbeB', 'ProbeTwo', 'ProbeFlash')
     Run = {
         param($n)
         $order = Get-ProbeOrder
-        $name = $order[0]
-        $neighbour = Get-RestCentre "^$($order[1]), "
+        $name, $neighbour = $order[0], $order[1]
         $want = Move-InList $order $name $order[2] 1
-        $since = Get-LogLength
         $pitch = Get-Pitch
+        $rest = Get-Band
+        $restDragged = Find-Drawn $rest $name
+        $restNeighbour = Find-Drawn $rest $neighbour
+        Expect ($restNeighbour.Width -gt 0 -and $restDragged.Width -gt 0) "$name and $neighbour are drawn in their colours at rest"
+        # Magnify is on: the icon under a resting pointer grows.
+        $over = Get-RestCentre "^$neighbour, "
+        Move-Pointer $over.X $over.Y
+        $script:hover = $null
+        try {
+            Wait-Until -TimeoutMs 2000 -What 'magnify' -Condition {
+                $script:hover = Find-Drawn (Get-Band) $neighbour
+                $script:hover.Width -ge $restNeighbour.Width * 1.15
+            } | Out-Null
+        } catch {
+            throw "magnify is not on ($neighbour is $($script:hover.Width) px wide under the pointer, $($restNeighbour.Width) px at rest)"
+        }
+        $since = Get-LogLength
         # Slowly, so the icons under the pointer grow as it passes.
         $at = Drag-App $name $order[2] 1 -Steps 30 -StepMs 25 -Hold
+        $script:dragged = $null
+        $script:slid = $null
         try {
-            Start-Sleep -Milliseconds 400
-            $held = (Find-Button "^$name, ").Current.BoundingRectangle
-            $drawn = [int]($held.X + $held.Width / 2)
-            Expect ([math]::Abs($drawn - $at.X) -le $pitch / 2) "the icon follows the pointer (drawn at $drawn, pointer at $($at.X))"
-            $slid = (Find-Button "^$($order[1]), ").Current.BoundingRectangle
-            $shift = [int]($slid.X + $slid.Width / 2) - $neighbour.X
-            Expect ($shift -le -$pitch / 2) "$($order[1]) slides over to open the drop slot (moved $shift px, a slot is $pitch)"
+            try {
+                Wait-Until -TimeoutMs 2000 -What 'the drag drawn' -Condition {
+                    $band = Get-Band
+                    $script:dragged = Find-Drawn $band $name
+                    $script:slid = Find-Drawn $band $neighbour
+                    [math]::Abs($script:dragged.Centre - $at.X) -le $pitch / 4 -and ($script:slid.Centre - $restNeighbour.Centre) -le -$pitch / 2
+                } | Out-Null
+            } catch {
+                throw "while held: $name drawn at $($script:dragged.Centre) (pointer at $($at.X), at rest $($restDragged.Centre)); $neighbour drawn at $($script:slid.Centre) (at rest $($restNeighbour.Centre)); a slot is $pitch px"
+            }
         } finally {
             Release-Left
         }
@@ -1032,7 +1132,7 @@ try {
                 $passes++
             } catch {
                 Write-Host "  FAIL run $n of $id`: $($_.Exception.Message)"
-                (Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'apps: |menus: |previews|dock pointer|drag|Start|WARN|ERROR' } |
+                (Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'apps: |menus: |previews|dock pointer|dock placed|tone: |drag|Start|WARN|ERROR' } |
                     Select-Object -Last 30 | ForEach-Object { Write-Host "    log | $($_.Trim())" }
                 Reset-Pointer
                 Close-Start
