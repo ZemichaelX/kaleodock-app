@@ -12,8 +12,19 @@ use crate::ipc::FocusApps;
 
 /// Registers the shortcut. Done once, after the dock window exists.
 pub fn start(app: &AppHandle) {
+    let Some(Ok(window)) = app
+        .get_webview_window(dock::LABEL)
+        .map(|window| window.hwnd())
+    else {
+        warn!("shortcut: no dock window");
+        return;
+    };
     let handle = app.clone();
-    let got = kaleo_core::win::hotkey::listen(move || {
+    let got = kaleo_core::win::hotkey::listen(window, move |front| {
+        if !front {
+            warn!("shortcut: Windows kept another window in front");
+            return;
+        }
         let app = handle.clone();
         let _ = handle.run_on_main_thread(move || focus_dock(&app));
     });
@@ -24,13 +35,13 @@ pub fn start(app: &AppHandle) {
     }
 }
 
-/// The shortcut was pressed: the press is the last input, so Windows lets
-/// this process bring its window to the front.
+/// The dock is in front: keyboard focus goes into its page, then to an app.
 fn focus_dock(app: &AppHandle) {
     let Some(window) = app.get_webview_window(dock::LABEL) else {
         return;
     };
-    if let Err(err) = window.set_focus() {
+    let webview: &tauri::Webview = window.as_ref();
+    if let Err(err) = webview.set_focus() {
         warn!(%err, "shortcut: could not focus the dock");
         return;
     }

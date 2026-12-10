@@ -12,8 +12,8 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::UI::Shell::ABS_AUTOHIDE;
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetCursorPos, GetWindowRect, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER,
-    SetWindowPos,
+    GetCursorPos, GetWindowRect, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOSENDCHANGING,
+    SWP_NOSIZE, SWP_NOZORDER, SetWindowPos,
 };
 
 use super::{appbar_state, primary_taskbar};
@@ -30,8 +30,14 @@ const MOVE_CHECK: Duration = Duration::from_millis(150);
 pub enum Peek {
     /// Auto-hide is off or the taskbar is already on screen.
     NotNeeded,
-    /// No taskbar, or Explorer didn't take the move.
+    /// No taskbar, or it couldn't be read.
     NotShown,
+    /// Explorer kept the taskbar where it was: `hidden`, not `shown_at`.
+    Refused {
+        hidden: Bounds,
+        shown_at: (i32, i32),
+        now: Option<Bounds>,
+    },
     /// Shown, then hidden again.
     Shown,
     /// Shown; the user reached for it, or Explorer moved it, so Explorer
@@ -73,6 +79,8 @@ fn bounds(rect: RECT) -> Bounds {
 fn move_to(hwnd: HWND, left: i32, top: i32) {
     // SAFETY: the async form posts the move to Explorer's thread, so a hung
     // Explorer can't hang the watchdog; a stale handle only fails the call.
+    // NOSENDCHANGING: the taskbar pins itself to its auto-hide place when
+    // asked whether it may move; this moves it without asking.
     let _ = unsafe {
         SetWindowPos(
             hwnd,
@@ -81,7 +89,7 @@ fn move_to(hwnd: HWND, left: i32, top: i32) {
             top,
             0,
             0,
-            SWP_ASYNCWINDOWPOS | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+            SWP_ASYNCWINDOWPOS | SWP_NOSENDCHANGING | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
         )
     };
 }
@@ -111,9 +119,13 @@ pub fn peek_primary(show_for: Duration) -> Peek {
     };
     move_to(taskbar, left, top);
     std::thread::sleep(MOVE_CHECK);
-    let Some(shown) = window_bounds(taskbar).filter(|now| now.left == left && now.top == top)
-    else {
-        return Peek::NotShown;
+    let now = window_bounds(taskbar);
+    let Some(shown) = now.filter(|now| now.left == left && now.top == top) else {
+        return Peek::Refused {
+            hidden,
+            shown_at: (left, top),
+            now,
+        };
     };
     std::thread::sleep(show_for);
     if window_bounds(taskbar) != Some(shown) || cursor_inside(shown) {

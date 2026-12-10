@@ -398,9 +398,9 @@ function Test-AutoHideKept([string]$How, [scriptblock]$End, [bool]$ExpectPeek = 
             Assert $live "round ${round}: auto-hide should still be on 5 s after ${How}"
             Assert ($saved -ne $false) "round ${round}: auto-hide should still be saved on 5 s after ${How}"
         }
+    } finally {
         $watchdogLog = Join-Path $script:DataDir 'logs\watchdog.log'
         if (Test-Path $watchdogLog) { Get-Content $watchdogLog -Tail 6 | ForEach-Object { Write-Host "  watchdog: $_" } }
-    } finally {
         Set-UserAutoHide $false
     }
 }

@@ -172,6 +172,14 @@ fn verify_with_peek() -> ExitCode {
         }
         Ok(Ok(Peek::NotNeeded)) => log("taskbar already on screen, no need to show it"),
         Ok(Ok(Peek::NotShown)) => log("could not show the auto-hidden taskbar"),
+        Ok(Ok(Peek::Refused {
+            hidden,
+            shown_at,
+            now,
+        })) => log(&format!(
+            "could not show the auto-hidden taskbar: Explorer kept it at {now:?}, \
+             hidden at {hidden:?}, asked for {shown_at:?}"
+        )),
         Ok(Err(_)) | Err(_) => log("showing the auto-hidden taskbar failed"),
     }
     verified

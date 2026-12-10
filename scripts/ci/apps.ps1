@@ -530,7 +530,7 @@ static class SlowStart {
                     $wheelLog = Get-LogLength
                     [KaleoCi.Native]::mouse_event(0x0800, 0, 0, [uint32]::MaxValue - 119, [UIntPtr]::Zero) # MOUSEEVENTF_WHEEL, -120
                     Start-Sleep -Milliseconds 700
-                    (Read-LogSince $wheelLog) -split "`n" | Where-Object { $_ -match 'previews: scroll' } | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+                    (Read-LogSince $wheelLog) -split "`n" | Where-Object { $_ -match 'previews: ' } | ForEach-Object { Write-Host "  log | $($_.Trim())" }
                     $after = @($Uia::FromHandle((Get-PreviewHwnd)).FindAll($Tree::Descendants, $tile) | ForEach-Object { $_.Current.Name } | Where-Object { $_ -match '^Show ' })
                     Write-Host "  in view after a wheel notch: $($after -join ' | ')"
                     if ($before.Count -lt 9) {

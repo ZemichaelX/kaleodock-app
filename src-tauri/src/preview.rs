@@ -430,6 +430,7 @@ impl Previews {
             visible: u32::try_from(visible).unwrap_or(0),
             solid: !kaleo_core::win::theme::transparency_on(),
         };
+        debug!(seq = self.seq, first, visible, "previews: laid out");
         set_shown(Some(&preview));
         self.preview = Some(preview.clone());
         self.revealed = None;
@@ -485,6 +486,9 @@ impl Previews {
     }
 
     fn hide(&mut self) {
+        if self.shown.is_some() {
+            debug!("previews: hidden");
+        }
         self.token += 1;
         self.shown = None;
         self.first = 0;
