@@ -251,6 +251,11 @@ $dock = Find-InstalledDock
 $original = Get-DisplayResolution
 [void](Set-DisplayResolution 1920 1080)
 $logStart = Get-LogLength
+# Shot as on a real PC: animation effects on, so the dock magnifies (the
+# runner has them off, which the dock follows as reduced motion).
+$animationWas = Get-AnimationEffects
+Set-AnimationEffects $true
+Write-Host "Animation effects: $animationWas on this runner, now $(Get-AnimationEffects)"
 try {
     foreach ($tone in 'light', 'dark') {
         Set-Tone $tone
@@ -366,6 +371,7 @@ try {
     }
     Test-WallpaperTone
 } finally {
+    Set-AnimationEffects $animationWas
     Set-DisplayScale 100
     [void](Set-DisplayResolution $original.Width $original.Height)
     Set-Tone 'light'

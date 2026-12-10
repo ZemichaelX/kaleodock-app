@@ -21,6 +21,7 @@ public struct APPBARDATA {
 [DllImport("user32.dll")] public static extern uint GetDpiForWindow(System.IntPtr hwnd);
 [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(System.IntPtr value);
 [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW")] public static extern bool SpiInt(uint action, int param, ref int value, uint flags);
+[DllImport("user32.dll", EntryPoint = "SystemParametersInfoW")] public static extern bool SpiSet(uint action, uint param, System.IntPtr value, uint flags);
 [DllImport("user32.dll")] public static extern bool ShowWindow(System.IntPtr hwnd, int cmd);
 [DllImport("user32.dll")] public static extern System.IntPtr WindowFromPoint(POINT point);
 [DllImport("user32.dll")] public static extern System.IntPtr GetAncestor(System.IntPtr hwnd, uint flags);
@@ -204,6 +205,19 @@ function Send-Click([int]$X, [int]$Y, [bool]$Right = $false) {
 # Moves the pointer the way a mouse does: to a point beside the target, then
 # a real relative move onto it, so the page or menu under it sees the
 # pointer arrive (SetCursorPos alone sends no mouse input).
+# Windows' "Animation effects" (Settings, Accessibility, Visual effects).
+# GitHub's runners have them off, which the dock follows as reduced motion
+# (no magnify); a real PC has them on.
+function Get-AnimationEffects {
+    $on = 0
+    [void][KaleoCi.Native]::SpiInt(0x1042, 0, [ref]$on, 0) # SPI_GETCLIENTAREAANIMATION
+    return $on -ne 0
+}
+
+function Set-AnimationEffects([bool]$On) {
+    [void][KaleoCi.Native]::SpiSet(0x1043, 0, [IntPtr]([int]$On), 2) # SPIF_SENDCHANGE, not saved
+}
+
 function Move-Pointer([int]$X, [int]$Y) {
     [void][KaleoCi.Native]::SetCursorPos($X, $Y - 3)
     Start-Sleep -Milliseconds 50
