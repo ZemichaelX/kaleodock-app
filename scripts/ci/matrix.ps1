@@ -28,6 +28,7 @@ Add-Type -Namespace KaleoCi -Name Matrix -MemberDefinition @'
 [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(System.IntPtr hwnd, out uint pid);
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassNameW(System.IntPtr hwnd, System.Text.StringBuilder name, int max);
 [DllImport("user32.dll")] public static extern System.IntPtr SendMessageTimeoutW(System.IntPtr hwnd, uint msg, System.IntPtr w, System.IntPtr l, uint flags, uint timeout, out System.IntPtr result);
+[DllImport("user32.dll", EntryPoint = "SystemParametersInfoW")] public static extern bool SpiSet(uint action, uint param, System.IntPtr value, uint flags);
 '@
 
 # Start is open when its window (a core window of StartMenuExperienceHost)
@@ -995,8 +996,32 @@ function Find-Drawn($Band, [string]$Name) {
     return [pscustomobject]@{ Centre = $Band.Left + ($x[0] + $x[1]) / 2; Width = $x[1] - $x[0] + 1 }
 }
 
+# Windows' animation effects (SPI_GETCLIENTAREAANIMATION): off, the dock
+# follows reduced motion and does not magnify.
+function Get-AnimationEffects {
+    $on = 0
+    [void][KaleoCi.Native]::SpiInt(0x1042, 0, [ref]$on, 0)
+    return $on -ne 0
+}
+
+function Set-AnimationEffects([bool]$On) {
+    [void][KaleoCi.Matrix]::SpiSet(0x1043, 0, [IntPtr]([int]$On), 2) # SPIF_SENDCHANGE, not saved
+}
+
 $scenarios['drag-magnify'] = @{
     Apps = @('ProbeA', 'ProbeB', 'ProbeTwo', 'ProbeFlash')
+    # The runner may have animation effects off; magnify needs them on. A
+    # fresh start reads them for certain.
+    Setup = {
+        $script:animationWas = Get-AnimationEffects
+        if (-not $script:animationWas) {
+            Write-Host '  note: animation effects are off on this runner (so the dock does not magnify); on for this scenario'
+            Set-AnimationEffects $true
+            Restart-Dock
+            foreach ($name in 'ProbeA', 'ProbeB', 'ProbeTwo', 'ProbeFlash') { [void](Wait-Button "^$name, ") }
+        }
+    }
+    Cleanup = { if (-not $script:animationWas) { Set-AnimationEffects $false } }
     Run = {
         param($n)
         $order = Get-ProbeOrder
