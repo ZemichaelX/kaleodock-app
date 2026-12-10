@@ -164,9 +164,10 @@ function Close-Menu {
 
 # Presses keys together, then lets go in reverse, as fingers do.
 function Send-Keys([byte[]]$Keys) {
-    # The Windows key is an extended key (KEYEVENTF_EXTENDEDKEY); the others
-    # are the left-hand ones. KEYEVENTF_KEYUP is 2.
-    $extended = { param($key) if ($key -eq 0x5B) { 1 } else { 0 } }
+    # The Windows key and the arrows are extended keys
+    # (KEYEVENTF_EXTENDEDKEY); the others are the left-hand ones.
+    # KEYEVENTF_KEYUP is 2.
+    $extended = { param($key) if ($key -eq 0x5B -or ($key -ge 0x25 -and $key -le 0x28)) { 1 } else { 0 } }
     foreach ($key in $Keys) { [KaleoCi.Apps]::keybd_event($key, 0, (& $extended $key), [UIntPtr]::Zero); Start-Sleep -Milliseconds 30 }
     [array]::Reverse($Keys)
     foreach ($key in $Keys) { [KaleoCi.Apps]::keybd_event($key, 0, ((& $extended $key) -bor 2), [UIntPtr]::Zero); Start-Sleep -Milliseconds 30 }
@@ -412,6 +413,12 @@ try {
 
     # Attention: Notepad flashes while the dock has the focus. The slot
     # glows (never the focus ring's look) and reads "wants attention".
+    # Focus moves one app left first, so the shot shows the focus ring and
+    # the attention glow side by side.
+    Send-Keys ([byte[]](0x25)) # Left
+    Start-Sleep -Milliseconds 300
+    $left = [Windows.Automation.AutomationElement]::FocusedElement
+    Write-Host "  focus moved to: $(if ($left) { $left.Current.Name })"
     $flash = New-Object KaleoCi.Apps+FLASHWINFO
     $flash.cbSize = [Runtime.InteropServices.Marshal]::SizeOf([type][KaleoCi.Apps+FLASHWINFO])
     $flash.hwnd = $npHwnd
