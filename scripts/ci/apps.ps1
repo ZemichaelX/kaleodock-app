@@ -234,7 +234,8 @@ Move-Pointer 0 0
 Start-Sleep -Milliseconds 600
 $glassTop = (Get-WindowRect (Get-DockHwnd)).Top
 $scale = Get-DisplayScale
-$menuGap = [int][math]::Round(8 * $scale)
+$menuGap = Get-FlyoutGap $scale
+$sideGap = [int][math]::Round(8 * $scale)
 
 try {
     # Open: Notepad appears with one window, in front.
@@ -313,6 +314,7 @@ try {
         $preview = Get-WindowRect (Get-PreviewHwnd)
         $dockRect = Get-WindowRect (Get-DockHwnd)
         Assert ($preview.Bottom -le $dockRect.Top) "previews sit above the dock (previews end at $($preview.Bottom), dock starts at $($dockRect.Top))"
+        Assert ([math]::Abs($preview.Bottom - ($glassTop - $menuGap)) -le 1) "previews end $menuGap px above the glass (at $($glassTop - $menuGap), they end at $($preview.Bottom))"
         Assert ($preview.Left -le $c.X -and $preview.Right -ge $c.X) 'previews are over the app'
         $tile = New-Object Windows.Automation.PropertyCondition($Uia::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
         $names = @($Uia::FromHandle((Get-PreviewHwnd)).FindAll($Tree::Descendants, $tile) | ForEach-Object { $_.Current.Name })
@@ -348,7 +350,7 @@ try {
     $iconX = (Get-Centre $button).X
     $menuX = [int](($menuRect.Left + $menuRect.Right) / 2)
     $monitor = Get-MonitorRect (Get-DockHwnd)
-    $atEdge = $menuRect.Left -le $monitor.Left + $menuGap -or $menuRect.Right -ge $monitor.Right - $menuGap
+    $atEdge = $menuRect.Left -le $monitor.Left + $sideGap -or $menuRect.Right -ge $monitor.Right - $sideGap
     Assert ([Math]::Abs($menuX - $iconX) -le 1 -or $atEdge) "the app menu is centred over its icon (menu centre $menuX, icon $iconX)"
     Assert ($items -contains 'Pin to dock') 'the menu offers Pin to dock'
     Assert ($items -contains 'Close window') 'the menu offers Close window'

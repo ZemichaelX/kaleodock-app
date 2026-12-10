@@ -424,7 +424,7 @@ impl Previews {
             first,
             visible,
         }) = layout(
-            &sources, slot, dock.roomy, area, dock.edge, dock.scale, self.first,
+            &sources, slot, dock.glass, area, dock.edge, dock.scale, self.first,
         )
         else {
             self.hide();

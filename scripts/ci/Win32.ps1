@@ -303,15 +303,20 @@ function Invoke-MenuItem([string]$Name) {
     Move-Pointer 0 0
 }
 
-# The open menu must sit fully beside the dock's glass, $GapPx away, and be
-# the window a click on it reaches (above the dock, never under it).
-# $GlassTop is the dock window's top while the pointer is away from it.
+# The flyout gap (design/tokens.json dock.navWidth.flyoutGap): everything
+# above the dock sits this far from the glass. In physical pixels at $Scale.
+function Get-FlyoutGap([double]$Scale) { [int][math]::Round(12 * $Scale) }
+
+# The open menu must sit fully beside the dock's glass, exactly $GapPx away
+# (a pixel either way for rounding), and be the window a click on it
+# reaches (above the dock, never under it). $GlassTop is the dock window's
+# top while the pointer is away from it.
 function Assert-MenuClearOfDock([int]$GlassTop, [int]$GapPx, [string]$What) {
     $menu = Get-WindowRect $script:menuWindow
     $dockRect = Get-DockWindowRect
     Write-Host "  $What menu: $($menu.Left),$($menu.Top)-$($menu.Right),$($menu.Bottom); glass top $GlassTop; dock window $($dockRect.Top)-$($dockRect.Bottom)"
-    if ($menu.Bottom -gt $GlassTop - $GapPx) {
-        throw "the $What menu should end $GapPx px above the dock (at $($GlassTop - $GapPx) or higher), not at $($menu.Bottom)"
+    if ([math]::Abs($menu.Bottom - ($GlassTop - $GapPx)) -gt 1) {
+        throw "the $What menu should end $GapPx px above the glass (at $($GlassTop - $GapPx)), not at $($menu.Bottom)"
     }
     $hit = Get-WindowAtPoint ([int](($menu.Left + $menu.Right) / 2)) ($menu.Bottom - 4)
     if ($hit -ne $script:menuWindow) { throw "the $What menu should be on top at its bottom edge" }

@@ -8,6 +8,7 @@
 //! side draws the thumbnails with DWM at the rectangles worked out here.
 
 use crate::appbar::{Edge, Rect, to_px};
+use crate::tokens::DOCK_FLYOUT_GAP;
 
 // Sizes from the Figma "Window previews" card (464:27495), in DIPs.
 /// The largest thumbnail box.
@@ -21,8 +22,6 @@ const TITLE_GAP: f64 = 8.0;
 const TILE_PAD: f64 = 8.0;
 const CARD_PAD: f64 = 16.0;
 const GAP: f64 = 12.0;
-/// Between the card and the dock window.
-const MARGIN: f64 = 8.0;
 /// Between the card and the sides of the work area.
 const SIDE_MARGIN: f64 = 12.0;
 /// With many windows the thumbnails shrink to fit, to this at the smallest
@@ -57,13 +56,13 @@ pub struct PreviewLayout {
 
 /// Lays out the previews of `sources`, each a window's size in pixels
 /// (`None` when minimised), for the app whose slot is `anchor` on a dock
-/// whose window is `dock` on `edge`, within the work area `area`, scrolled
+/// whose glass is `glass` on `edge`, within the work area `area`, scrolled
 /// to show tile `first` first (kept in range). All in physical pixels.
 #[must_use]
 pub fn layout(
     sources: &[Option<(i32, i32)>],
     anchor: Rect,
-    dock: Rect,
+    glass: Rect,
     area: Rect,
     edge: Edge,
     scale: f64,
@@ -73,7 +72,7 @@ pub fn layout(
         .ok()
         .filter(|count| *count > 0)?;
     let px = |dip: f64| to_px(dip, scale);
-    let (pad, gap, margin) = (px(CARD_PAD), px(GAP), px(MARGIN));
+    let (pad, gap, margin) = (px(CARD_PAD), px(GAP), px(DOCK_FLYOUT_GAP));
     let side_margin = px(SIDE_MARGIN);
     let tile_pad = px(TILE_PAD);
     // A tile's height above, below and beside its thumbnail.
@@ -154,7 +153,7 @@ pub fn layout(
         (2 * pad + tile_w, along)
     };
     Some(PreviewLayout {
-        card: place(size, anchor, dock, area, edge, (margin, side_margin)),
+        card: place(size, anchor, glass, area, edge, (margin, side_margin)),
         tiles,
         first: usize::try_from(first).unwrap_or(0),
         visible: usize::try_from(visible).unwrap_or(1),
@@ -162,11 +161,11 @@ pub fn layout(
 }
 
 /// A card of `size` beside the dock, centred on the app's slot, `margin`
-/// from the dock and `side_margin` inside the work area's sides.
+/// from the glass and `side_margin` inside the work area's sides.
 fn place(
     (width, height): (i32, i32),
     anchor: Rect,
-    dock: Rect,
+    glass: Rect,
     area: Rect,
     edge: Edge,
     (margin, side_margin): (i32, i32),
@@ -184,18 +183,18 @@ fn place(
     let (left, top) = match edge {
         Edge::Bottom => (
             along(centre_x, width, area.left, area.right),
-            dock.top - margin - height,
+            glass.top - margin - height,
         ),
         Edge::Top => (
             along(centre_x, width, area.left, area.right),
-            dock.bottom + margin,
+            glass.bottom + margin,
         ),
         Edge::Left => (
-            dock.right + margin,
+            glass.right + margin,
             along(centre_y, height, area.top, area.bottom),
         ),
         Edge::Right => (
-            dock.left - margin - width,
+            glass.left - margin - width,
             along(centre_y, height, area.top, area.bottom),
         ),
     };
@@ -268,13 +267,12 @@ mod tests {
         right: 1920,
         bottom: 1080,
     };
-    /// A bottom dock window, 86 px deep (62 of glass, 8 of gap, 16 of
-    /// hover room).
+    /// A bottom dock's glass, 62 px deep, 8 px off the screen's bottom.
     const DOCK: Rect = Rect {
         left: 32,
-        top: 994,
+        top: 1010,
         right: 1888,
-        bottom: 1080,
+        bottom: 1072,
     };
 
     fn slot(left: i32) -> Rect {
@@ -304,9 +302,9 @@ mod tests {
             preview.card,
             Rect {
                 left: 836,
-                top: 786,
+                top: 798,
                 right: 1084,
-                bottom: 986
+                bottom: 998
             }
         );
         let tile = preview.tiles[0];
@@ -445,9 +443,9 @@ mod tests {
     #[test]
     fn side_docks_stack_tiles_beside_the_dock() -> Result<(), &'static str> {
         let dock = Rect {
-            left: 0,
+            left: 8,
             top: 32,
-            right: 86,
+            right: 70,
             bottom: 1048,
         };
         let anchor = Rect {
@@ -459,16 +457,16 @@ mod tests {
         let sources = [Some((1600, 900)), Some((1600, 900))];
         let left =
             layout(&sources, anchor, dock, MONITOR, Edge::Left, 1.0, 0).ok_or("no layout")?;
-        assert_eq!(left.card.left, 94);
+        assert_eq!(left.card.left, 82);
         assert_eq!(left.tiles[1].frame.top, left.tiles[0].frame.bottom + 12);
         let right_dock = Rect {
-            left: 1834,
-            right: 1920,
+            left: 1850,
+            right: 1912,
             ..dock
         };
         let right = layout(&sources, anchor, right_dock, MONITOR, Edge::Right, 1.0, 0)
             .ok_or("no layout")?;
-        assert_eq!(right.card.right, 1826);
+        assert_eq!(right.card.right, 1838);
         Ok(())
     }
     #[test]

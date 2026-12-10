@@ -311,6 +311,10 @@ try {
                 } | Out-Null
                 Start-Sleep -Milliseconds 500
                 Save-Popup (Get-PreviewHwnd) 'c-previews'
+                $card = Get-WindowRect (Get-PreviewHwnd)
+                $gap = Get-FlyoutGap ($percent / 100)
+                Write-Host "  $script:prefix previews: $($card.Left),$($card.Top)-$($card.Right),$($card.Bottom); glass top $glassTop"
+                Assert ([math]::Abs($card.Bottom - ($glassTop - $gap)) -le 1) "$script:prefix previews end $gap px above the glass"
                 Move-Pointer 0 0
                 Start-Sleep -Milliseconds 700
 
@@ -339,7 +343,7 @@ try {
                 [void](Open-ContextMenu $c.X $c.Y)
                 Start-Sleep -Milliseconds 300
                 Save-Popup (Get-MenuWindow) 'f-app-menu'
-                try { Assert-MenuClearOfDock $glassTop ([int][math]::Round(8 * $percent / 100)) "$script:prefix app" ; Assert $true "$script:prefix app menu clear of the dock" } catch { Assert $false "$_" }
+                try { Assert-MenuClearOfDock $glassTop (Get-FlyoutGap ($percent / 100)) "$script:prefix app" ; Assert $true "$script:prefix app menu clear of the dock" } catch { Assert $false "$_" }
                 $m = Get-WindowRect (Get-MenuWindow)
                 Assert ([Math]::Abs(($m.Left + $m.Right) / 2 - $c.X) -le 1) "$script:prefix app menu centred on its icon"
                 Send-Keys ([byte[]](0x1B))

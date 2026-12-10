@@ -198,9 +198,9 @@ Figma "App menu" (464:27614) and "Taskbar - app menu at 1440" (466:28666).
 - Shift+right-click on a running app opens the **window menu** instead:
   one window gets Restore, Minimise, Maximise and Close (Alt + F4); several
   get Restore all windows, Minimise all windows and Close all N windows.
-- Placement: centred over its icon, 8 px off the dock on the screen side,
-  slid along the dock just enough to stay fully on the screen. It never
-  covers the dock.
+- Placement: centred over its icon, 12 px off the glass on the screen side
+  (the flyout gap every part above the dock shares), slid along the dock
+  just enough to stay 8 px inside the screen. It never covers the dock.
 - Look: Clear glass card, 256 px wide, 8 px padding, 16 px corners; rows
   32 px high with a 16 px icon, 12 px gap and 12 px side padding; the
   hovered or focused row gets the soft well; dividers are 1 px lines with
@@ -224,6 +224,8 @@ Figma "App menu" (464:27614) and "Taskbar - app menu at 1440" (466:28666).
 Figma "Window previews" (464:27495).
 
 - Hover a running app for 400 ms, or click an app with several windows.
+- Placement: centred over the app, 12 px off the glass (the flyout gap),
+  and 12 px inside the work area's sides.
 - One tile per window, in the order they opened, with its title and a
   live thumbnail; a minimised window shows its icon. The close button
   shows on the hovered tile. Click a tile: that window comes to the front.

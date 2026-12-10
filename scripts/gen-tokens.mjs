@@ -110,6 +110,7 @@ for (const [k, v] of Object.entries({
   inset: nav.inset,
   "edge-gap": nav.edgeGap,
   "edge-gap-reserved": nav.edgeGapReserved,
+  "flyout-gap": nav.flyoutGap,
   radius: nav.radius,
   "pad-left": nav.paddingLeft,
   "pad-right": nav.paddingRight,
@@ -175,6 +176,9 @@ pub const DOCK_HEIGHT_L: f64 = ${sizes.l.toFixed(1)};
 pub const DOCK_EDGE_GAP: f64 = ${nav.edgeGap.toFixed(1)};
 /// Gap while "Keep windows clear of the dock" is on; reserved with the dock.
 pub const DOCK_EDGE_GAP_RESERVED: f64 = ${nav.edgeGapReserved.toFixed(1)};
+/// Between the glass and anything that opens beside the dock (menus,
+/// window previews, the tooltip).
+pub const DOCK_FLYOUT_GAP: f64 = ${nav.flyoutGap.toFixed(1)};
 /// Space between the dock's ends and the screen sides.
 pub const DOCK_INSET: f64 = ${nav.inset.toFixed(1)};
 /// Corner radius of the dock glass.

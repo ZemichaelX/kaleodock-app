@@ -94,10 +94,8 @@ pub struct Geometry {
     pub monitor: Rect,
     /// The dock window right now (the web view's origin).
     pub window: Rect,
-    /// The dock window with room for magnified icons, whether or not it has
-    /// that room right now: what a window beside the dock must clear.
-    pub roomy: Rect,
-    /// The glass itself: what a menu opened from the dock must clear.
+    /// The glass itself: what a menu, the previews or the tooltip opened
+    /// from the dock sit a flyout gap from.
     pub glass: Rect,
 }
 
@@ -165,7 +163,6 @@ pub fn geometry() -> Option<Geometry> {
             scale: placed.scale,
             monitor: placed.monitor,
             window: dock.window_for(&placed),
-            roomy: dock.roomy(&placed),
             glass: placed.glass,
         });
     });

@@ -6,10 +6,11 @@
 //! on the screen. It never covers the dock.
 
 use crate::appbar::{Edge, Rect, to_px};
+use crate::tokens::DOCK_FLYOUT_GAP;
 
-/// The gap between a menu and the dock, and between a menu and the screen
-/// edge, in DIP.
-pub const GAP_DIP: f64 = 8.0;
+/// The least gap between a menu and the screen's sides, in DIP. From the
+/// dock it is the flyout gap every part above the dock shares.
+pub const SIDE_DIP: f64 = 8.0;
 /// The card's width, padding, row height, heading height ("Recent": 8 px
 /// above, a 14 px line, 4 px below) and divider (1 px with 4 px above and
 /// below), in DIP.
@@ -59,13 +60,14 @@ pub fn place(
     } else {
         1.0
     };
-    let gap = to_px(GAP_DIP, scale);
+    let gap = to_px(DOCK_FLYOUT_GAP, scale);
+    let side = to_px(SIDE_DIP, scale);
     let width = to_px(size_dip.0, scale);
     let height = to_px(size_dip.1, scale);
     // Along the dock: centred on the icon, kept on the screen.
     let along = |centre: i32, size: i32, low: i32, high: i32| {
         let start = centre - size / 2;
-        start.clamp(low + gap, (high - gap - size).max(low + gap))
+        start.clamp(low + side, (high - side - size).max(low + side))
     };
     let (left, top) = match edge {
         Edge::Bottom => (
@@ -144,7 +146,7 @@ mod tests {
 
     #[test]
     fn a_bottom_dock_menu_is_centred_over_its_icon_above_the_gap() {
-        // 125%: 256 x 100 DIP is 320 x 125 px, the gap 10 px.
+        // 125%: 256 x 100 DIP is 320 x 125 px, the gap 12 x 1.25 = 15 px.
         let at = place(
             Edge::Bottom,
             GLASS,
@@ -157,9 +159,9 @@ mod tests {
             at,
             Rect {
                 left: 740,
-                top: 965,
+                top: 960,
                 right: 1060,
-                bottom: 1090
+                bottom: 1085
             }
         );
     }
@@ -189,7 +191,7 @@ mod tests {
     #[test]
     fn other_edges_open_on_the_screen_side_of_the_dock() {
         let top = place(Edge::Top, GLASS, MONITOR, (900, 1139), (256.0, 100.0), 1.0);
-        assert_eq!((top.left, top.top), (772, 1186));
+        assert_eq!((top.left, top.top), (772, 1190));
         let side = Rect {
             left: 8,
             top: 300,
@@ -197,8 +199,8 @@ mod tests {
             bottom: 900,
         };
         let left = place(Edge::Left, side, MONITOR, (39, 500), (256.0, 100.0), 1.0);
-        assert_eq!((left.left, left.top), (78, 450));
+        assert_eq!((left.left, left.top), (82, 450));
         let right = place(Edge::Right, side, MONITOR, (39, 1190), (256.0, 100.0), 1.0);
-        assert_eq!((right.right, right.bottom), (0, 1192));
+        assert_eq!((right.right, right.bottom), (-4, 1192));
     }
 }
