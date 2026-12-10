@@ -80,8 +80,13 @@ for (const [mode, target] of [["light", light], ["dark", dark]]) {
 
 // Type ramp.
 const families = source.type.family;
+// Funnel Sans and Funnel Display ship with the app (@fontsource-variable,
+// imported in base.css), which names them "<family> Variable". The plain
+// name follows for a PC that has the font installed.
 const stack = (family) =>
-  family === families.code ? `"${family}", ui-monospace, monospace` : `"${family}", system-ui, sans-serif`;
+  family === families.code
+    ? `"${family}", ui-monospace, monospace`
+    : `"${family} Variable", "${family}", system-ui, sans-serif`;
 for (const [style, t] of Object.entries(source.type.ramp)) {
   const p = `--kd-type-${kebab(style)}`;
   shared.set(`${p}-family`, stack(t.family));
