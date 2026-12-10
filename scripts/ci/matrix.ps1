@@ -622,6 +622,347 @@ $scenarios['store-app'] = @{
     }
 }
 
+# --- Dragging --------------------------------------------------------------
+
+# Moves the pointer to an exact point with real input. Absolute moves, as a
+# pen or remote desktop sends them, so pointer speed never bends the path.
+function Send-PointerTo([int]$X, [int]$Y) {
+    $w = [KaleoCi.Native]::GetSystemMetrics(0)
+    $h = [KaleoCi.Native]::GetSystemMetrics(1)
+    $nx = [uint32][math]::Round($X * 65535.0 / ($w - 1))
+    $ny = [uint32][math]::Round($Y * 65535.0 / ($h - 1))
+    [KaleoCi.Native]::mouse_event(0x8001, $nx, $ny, 0, [UIntPtr]::Zero) # MOVE | ABSOLUTE
+}
+
+$script:leftHeld = $false
+function Press-Left { [KaleoCi.Native]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero); $script:leftHeld = $true }
+function Release-Left { [KaleoCi.Native]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero); $script:leftHeld = $false }
+
+# After a failed run: a button still held would drag whatever comes next.
+# Off the dock first, so letting go there cancels instead of dropping.
+function Reset-Pointer {
+    if (-not $script:leftHeld) { return }
+    Send-PointerTo 0 0
+    Start-Sleep -Milliseconds 50
+    Release-Left
+}
+
+# Presses at $From, moves through each point of $Path in $Steps moves of
+# $StepMs, and lets go at the end unless -Hold.
+function Drag-Pointer($From, [object[]]$Path, [int]$Steps = 8, [int]$StepMs = 16, [switch]$Hold) {
+    Move-Pointer $From.X $From.Y
+    # Exactly on the point, so a wobble is measured from where it presses.
+    Send-PointerTo $From.X $From.Y
+    Start-Sleep -Milliseconds 100
+    Press-Left
+    $at = $From
+    foreach ($to in $Path) {
+        for ($i = 1; $i -le $Steps; $i++) {
+            Send-PointerTo ([int]($at.X + ($to.X - $at.X) * $i / $Steps)) ([int]($at.Y + ($to.Y - $at.Y) * $i / $Steps))
+            Start-Sleep -Milliseconds $StepMs
+        }
+        $at = $to
+    }
+    if (-not $Hold) {
+        Start-Sleep -Milliseconds 80
+        Release-Left
+    }
+}
+
+function Get-AppName($Button) { $Button.Current.Name -replace ',.*$', '' }
+
+# The test apps in the order the dock draws them, the pointer away and the
+# icons at rest. The order Narrator reads (the UI Automation tree) must be
+# the same.
+function Get-ProbeOrder {
+    Move-Pointer 0 0
+    $last = $null
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    while ($sw.ElapsedMilliseconds -lt 3000) {
+        $buttons = @(Get-DockButtons | Where-Object { $_.Current.Name -match '^Probe' })
+        $drawn = @($buttons | Sort-Object { $_.Current.BoundingRectangle.X })
+        $now = ($drawn | ForEach-Object { "$(Get-AppName $_)@$([int]$_.Current.BoundingRectangle.X)" }) -join ' '
+        if ($now -eq $last) {
+            $read = @($buttons | ForEach-Object { Get-AppName $_ }) -join ' '
+            $shown = @($drawn | ForEach-Object { Get-AppName $_ })
+            if ($read -ne ($shown -join ' ')) { throw "Narrator's order ($read) is not the order drawn ($($shown -join ' '))" }
+            return $shown
+        }
+        $last = $now
+        Start-Sleep -Milliseconds 60
+    }
+    throw 'the test apps never came to rest'
+}
+
+function Get-PinnedProbes {
+    $settings = Get-Content (Join-Path $script:DataDir 'settings.json') -Raw | ConvertFrom-Json
+    @($settings.apps.pinned | Where-Object { $_.name -match '^Probe' } | ForEach-Object { $_.name })
+}
+
+# $List with $Name moved to sit just before ($Side -1) or after ($Side 1) $Next.
+function Move-InList([string[]]$List, [string]$Name, [string]$Next, [int]$Side) {
+    $rest = [Collections.Generic.List[string]]@($List | Where-Object { $_ -ne $Name })
+    $at = $rest.IndexOf($Next) + $(if ($Side -gt 0) { 1 } else { 0 })
+    $rest.Insert($at, $Name)
+    return @($rest)
+}
+
+# Drags $Name to sit before ($Side -1) or after ($Side 1) $Next: its icon's
+# centre lands a third of a slot to that side of $Next's.
+function Drag-App([string]$Name, [string]$Next, [int]$Side, [int]$Steps = 8, [int]$StepMs = 16, [switch]$Hold) {
+    $from = Get-RestCentre "^$Name, "
+    $target = Get-RestCentre "^$Next, "
+    $pitch = Get-Pitch
+    $to = [pscustomobject]@{ X = [int]($target.X + $Side * $pitch / 3); Y = $target.Y }
+    Drag-Pointer $from @($to) -Steps $Steps -StepMs $StepMs -Hold:$Hold
+    return $to
+}
+
+# The distance between two neighbouring apps' centres, at rest.
+function Get-Pitch {
+    $order = Get-ProbeOrder
+    $a = Get-RestCentre "^$($order[0]), "
+    $b = Get-RestCentre "^$($order[1]), "
+    return [math]::Abs($b.X - $a.X)
+}
+
+function Expect-Order([string[]]$Want, [string]$What) {
+    $have = Get-ProbeOrder
+    Expect (($have -join ' ') -eq ($Want -join ' ')) "$What`: the dock shows $($have -join ' '), expected $($Want -join ' ')"
+}
+
+# Waits for the drag's log line and returns it.
+function Wait-DragLog([long]$Since, [string]$Name, [string]$Result) {
+    $pattern = "(?i)apps: drag.*$Name.*result=`"?$Result"
+    try {
+        Wait-Until -TimeoutMs 4000 -What "drag log $Name $Result" -Condition { (Read-LogSince $Since) -match $pattern } | Out-Null
+    } catch {
+        $seen = ((Read-LogSince $Since) -split "`n" | Where-Object { $_ -match 'apps: drag|drag: ' }) -join ' / '
+        throw "no '$Result' drag log for $Name (drag lines: $seen)"
+    }
+    return ((Read-LogSince $Since) -split "`n" | Where-Object { $_ -match $pattern } | Select-Object -Last 1).Trim()
+}
+
+function Get-DragLines([long]$Since) { @((Read-LogSince $Since) -split "`n" | Where-Object { $_ -match 'apps: drag' }) }
+
+function Set-Pinned([string]$Name, [bool]$On) {
+    $at = Get-RestCentre "^$Name, "
+    [void](Open-ContextMenu $at.X $at.Y)
+    Invoke-MenuItem $(if ($On) { 'Pin to dock' } else { 'Unpin from dock' })
+    Wait-Until -TimeoutMs 5000 -What "$Name $(if ($On) { 'pinned' } else { 'unpinned' })" -Condition {
+        (@(Get-PinnedProbes) -contains $Name) -eq $On
+    } | Out-Null
+}
+
+function Restart-Dock {
+    Stop-Dock $dock $script:run.Process
+    $since = Get-LogLength
+    $env:KALEO_LOG = 'debug'
+    $script:run = Start-Dock $dock
+    Remove-Item Env:\KALEO_LOG -ErrorAction SilentlyContinue
+    Wait-Until -TimeoutMs 10000 -What 'menus ready after a restart' -Condition { (Read-LogSince $since) -match 'menus ready' } | Out-Null
+}
+
+$scenarios['drag-reorder-restart'] = @{
+    Apps = @('ProbeA', 'ProbeB', 'ProbeFlash')
+    Setup = { foreach ($name in 'ProbeA', 'ProbeB', 'ProbeFlash') { Set-Pinned $name $true } }
+    Cleanup = { foreach ($name in 'ProbeA', 'ProbeB', 'ProbeFlash') { Set-Pinned $name $false } }
+    Run = {
+        param($n)
+        $order = Get-ProbeOrder
+        Expect (((Get-PinnedProbes) -join ' ') -eq ($order -join ' ')) "pins saved as $((Get-PinnedProbes) -join ' '), dock shows $($order -join ' ')"
+        # The middle one to the front, the first to the end, the last to the front.
+        $move = @(@(1, 0, -1), @(0, 2, 1), @(2, 0, -1))[$n % 3]
+        $name, $next, $side = $order[$move[0]], $order[$move[1]], $move[2]
+        $want = Move-InList $order $name $next $side
+        $since = Get-LogLength
+        [void](Drag-App $name $next $side)
+        $line = Wait-DragLog $since $name 'moved'
+        Expect ($line -match 'pins_saved=true') "the new pin order is saved ($line)"
+        Expect-Order $want "after dragging $name"
+        Expect (((Get-PinnedProbes) -join ' ') -eq ($want -join ' ')) "settings.json has $((Get-PinnedProbes) -join ' '), expected $($want -join ' ')"
+        Restart-Dock
+        foreach ($probe in $want) { [void](Wait-Button "^$probe, ") }
+        Expect-Order $want 'after a restart'
+    }
+}
+
+$scenarios['drag-unpinned-between-pins'] = @{
+    Apps = @('ProbeA', 'ProbeB')
+    Setup = { foreach ($name in 'ProbeA', 'ProbeB') { Set-Pinned $name $true } }
+    Cleanup = { foreach ($name in 'ProbeA', 'ProbeB') { Set-Pinned $name $false } }
+    Run = {
+        param($n)
+        $flash = Start-Probe 'ProbeFlash'
+        try {
+            # A newly running app that is not pinned comes last.
+            Expect-Order @('ProbeA', 'ProbeB', 'ProbeFlash') 'ProbeFlash opens after the pins'
+            $since = Get-LogLength
+            if ($n % 2 -eq 0) { [void](Drag-App 'ProbeFlash' 'ProbeB' -1) } else { [void](Drag-App 'ProbeFlash' 'ProbeA' 1) }
+            $line = Wait-DragLog $since 'ProbeFlash' 'moved'
+            Expect ($line -match 'pins_saved=false') "moving an app that is not pinned saves no pins ($line)"
+            $between = @('ProbeA', 'ProbeFlash', 'ProbeB')
+            Expect-Order $between 'ProbeFlash dropped between the pins'
+            Expect (((Get-PinnedProbes) -join ' ') -eq 'ProbeA ProbeB') "the pins are unchanged ($((Get-PinnedProbes) -join ' '))"
+            # It keeps its place while it runs, whatever comes to the front.
+            Set-Front (Get-Window 'ProbeB 1')
+            Set-Front (Get-Window 'ProbeFlash 1')
+            Expect-Order $between 'ProbeFlash keeps its place while it runs'
+            if ($n % 5 -eq 0) {
+                # Pinning keeps it where it is; unpinning it while it runs too.
+                Set-Pinned 'ProbeFlash' $true
+                Expect (((Get-PinnedProbes) -join ' ') -eq ($between -join ' ')) "pinned where it is ($((Get-PinnedProbes) -join ' '))"
+                Expect-Order $between 'pinning ProbeFlash keeps it in place'
+                Set-Pinned 'ProbeFlash' $false
+                Expect-Order $between 'unpinning a running ProbeFlash keeps it in place'
+            }
+        } finally {
+            $flash | Stop-Process -Force -ErrorAction SilentlyContinue
+        }
+        Wait-Until -TimeoutMs 8000 -What 'ProbeFlash leaves the dock' -Condition { $null -eq (Find-Button '^ProbeFlash, ') } | Out-Null
+        Expect-Order @('ProbeA', 'ProbeB') 'after ProbeFlash closes'
+    }
+}
+
+$scenarios['drag-esc'] = @{
+    Apps = @('ProbeA', 'ProbeB', 'ProbeTwo')
+    Run = {
+        param($n)
+        $a = Get-Window 'ProbeA 1'
+        Set-Front $a
+        $order = Get-ProbeOrder
+        $name = $order[$n % 3]
+        $next = if ($name -eq $order[2]) { $order[0] } else { $order[2] }
+        $side = if ($name -eq $order[2]) { -1 } else { 1 }
+        $since = Get-LogLength
+        [void](Drag-App $name $next $side -Hold)
+        try {
+            Start-Sleep -Milliseconds 150
+            Send-Keys ([byte[]](0x1B))
+            [void](Wait-DragLog $since $name 'cancelled')
+            Expect ((Read-LogSince $since) -match 'drag: Esc pressed') 'the dock caught Esc'
+            # Letting go after Esc is not a drop, and not a click.
+            Start-Sleep -Milliseconds 100
+        } finally {
+            Release-Left
+        }
+        Start-Sleep -Milliseconds 300
+        Expect-Order $order 'Esc puts the app back'
+        $lines = Get-DragLines $since
+        Expect ($lines.Count -eq 1) "one drag, cancelled ($($lines -join ' / '))"
+        Wait-Stable { Test-InFront $a } 'the window in front is untouched'
+        # The dock holds Esc only during a drag: the next Esc is not caught.
+        $after = Get-LogLength
+        Send-Keys ([byte[]](0x1B))
+        Start-Sleep -Milliseconds 300
+        Expect (-not ((Read-LogSince $after) -match 'drag: Esc pressed')) 'Esc is let go after the drag'
+        Close-PreviewsAndMenus
+    }
+}
+
+$scenarios['drag-outside'] = @{
+    Apps = @('ProbeA', 'ProbeB', 'ProbeTwo')
+    Run = {
+        param($n)
+        $a = Get-Window 'ProbeA 1'
+        Set-Front $a
+        $order = Get-ProbeOrder
+        $name = $order[$n % 3]
+        $from = Get-RestCentre "^$name, "
+        $last = Get-RestCentre "^$($order[2]), "
+        $pitch = Get-Pitch
+        # Above the dock, or beside its glass along the dock.
+        $off = if ($n % 2 -eq 0) { [pscustomobject]@{ X = $from.X; Y = $from.Y - 200 } } else { [pscustomobject]@{ X = $last.X + 3 * $pitch; Y = $from.Y } }
+        $before = @(Get-Process ProbeA, ProbeB, ProbeTwo).Count
+        $since = Get-LogLength
+        Drag-Pointer $from @([pscustomobject]@{ X = $from.X + $pitch; Y = $from.Y }, $off)
+        $line = Wait-DragLog $since $name 'cancelled'
+        Expect ($line -match 'Outside') "the drop is off the dock ($line)"
+        Expect-Order $order 'a drop off the dock puts the app back'
+        Expect ((Get-DragLines $since).Count -eq 1) 'one drag'
+        Expect (@(Get-Process ProbeA, ProbeB, ProbeTwo).Count -eq $before) 'nothing started'
+        Wait-Stable { Test-InFront $a } 'the window in front is untouched'
+        Close-PreviewsAndMenus
+    }
+}
+
+$scenarios['drag-windows-churn'] = @{
+    Apps = @('ProbeA', 'ProbeB', 'ProbeChurn')
+    Run = {
+        param($n)
+        $order = Get-ProbeOrder
+        $before = @(Get-Process ProbeChurn).Count
+        # ProbeChurn's second window comes and goes every 400 ms; the drag
+        # takes over a second.
+        $next, $side = if ($order[0] -eq 'ProbeChurn') { $order[2], 1 } else { $order[0], -1 }
+        $want = Move-InList $order 'ProbeChurn' $next $side
+        $since = Get-LogLength
+        [void](Drag-App 'ProbeChurn' $next $side -Steps (20 + 4 * ($n % 5)) -StepMs 50)
+        [void](Wait-DragLog $since 'ProbeChurn' 'moved')
+        Expect-Order $want 'ProbeChurn dropped while its windows came and went'
+        Expect (Test-DockAnswers) 'the dock answers'
+        Expect (@(Get-Process ProbeChurn).Count -eq $before) 'no copy started'
+        Expect ((Get-Front) -ne (Get-DockHwnd)) "the dock never takes the front (in front: $(Describe (Get-Front)))"
+        Close-PreviewsAndMenus
+    }
+}
+
+$scenarios['drag-magnify'] = @{
+    Apps = @('ProbeA', 'ProbeB', 'ProbeTwo', 'ProbeFlash')
+    Run = {
+        param($n)
+        $order = Get-ProbeOrder
+        $name = $order[0]
+        $neighbour = Get-RestCentre "^$($order[1]), "
+        $want = Move-InList $order $name $order[2] 1
+        $since = Get-LogLength
+        $pitch = Get-Pitch
+        # Slowly, so the icons under the pointer grow as it passes.
+        $at = Drag-App $name $order[2] 1 -Steps 30 -StepMs 25 -Hold
+        try {
+            Start-Sleep -Milliseconds 400
+            $held = (Find-Button "^$name, ").Current.BoundingRectangle
+            $drawn = [int]($held.X + $held.Width / 2)
+            Expect ([math]::Abs($drawn - $at.X) -le $pitch / 2) "the icon follows the pointer (drawn at $drawn, pointer at $($at.X))"
+            $slid = (Find-Button "^$($order[1]), ").Current.BoundingRectangle
+            $shift = [int]($slid.X + $slid.Width / 2) - $neighbour.X
+            Expect ($shift -le -$pitch / 2) "$($order[1]) slides over to open the drop slot (moved $shift px, a slot is $pitch)"
+        } finally {
+            Release-Left
+        }
+        [void](Wait-DragLog $since $name 'moved')
+        Expect-Order $want 'the app lands where the slot opened'
+        Close-PreviewsAndMenus
+    }
+}
+
+$scenarios['click-wobble'] = @{
+    Apps = @('ProbeB', 'ProbeA')
+    Run = {
+        param($n)
+        $a = Get-Window 'ProbeA 1'
+        Set-Front $a
+        $order = Get-ProbeOrder
+        $threshold = [math]::Min([KaleoCi.Native]::GetSystemMetrics(68), [KaleoCi.Native]::GetSystemMetrics(69)) # SM_CXDRAG, SM_CYDRAG
+        # 1 px up to 2 short of the threshold (absolute moves round to a pixel).
+        $wobble = 1 + ($n % [math]::Max(1, $threshold - 2))
+        $at = Get-RestCentre '^ProbeA, '
+        $since = Get-LogLength
+        $path = @(
+            [pscustomobject]@{ X = $at.X + $wobble; Y = $at.Y },
+            [pscustomobject]@{ X = $at.X - $wobble; Y = $at.Y + $wobble },
+            [pscustomobject]@{ X = $at.X; Y = $at.Y - $wobble },
+            [pscustomobject]@{ X = $at.X + $wobble; Y = $at.Y + $wobble }
+        )
+        Drag-Pointer $at $path -Steps 2
+        Wait-Stable { Test-Iconic $a } "a press that wobbled $wobble px is a click: ProbeA minimised"
+        Expect ((Get-DragLines $since).Count -eq 0) "no drag ($((Get-DragLines $since) -join ' / '))"
+        Expect-Order $order 'nothing moved'
+        Click-App 'ProbeA'
+        Wait-Stable { Test-InFront $a } 'ProbeA back in front'
+    }
+}
+
 # A Store app's window is the frame Windows draws around it.
 function Get-StoreAppWindow { [KaleoCi.Native]::FindWindowW('ApplicationFrameWindow', $storeApp.Name) }
 
@@ -682,6 +1023,7 @@ try {
             [void](Wait-Button "^$($storeApp.Name), ")
         }
         foreach ($name in $scenario.Apps) { [void](Start-Probe $name) }
+        if ($scenario.Setup) { & $scenario.Setup }
         $passes = 0
         for ($n = 1; $n -le $Runs; $n++) {
             $at = Get-LogLength
@@ -690,12 +1032,14 @@ try {
                 $passes++
             } catch {
                 Write-Host "  FAIL run $n of $id`: $($_.Exception.Message)"
-                (Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'apps: |menus: |previews|dock pointer|Start|WARN|ERROR' } |
+                (Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'apps: |menus: |previews|dock pointer|drag|Start|WARN|ERROR' } |
                     Select-Object -Last 30 | ForEach-Object { Write-Host "    log | $($_.Trim())" }
+                Reset-Pointer
                 Close-Start
                 Close-PreviewsAndMenus
             }
         }
+        if ($scenario.Cleanup) { & $scenario.Cleanup }
         if ($id -eq 'store-app') { Get-Process $storeApp.Processes -ErrorAction SilentlyContinue | Stop-Process -Force }
         $results[$id] = "$passes/$Runs"
         if ($id -eq 'hung-app') { $results[$id] += " (acted during the hang $($script:hungNote['acted']) times; Windows ignored a direct click during the hang $($script:hungNote['windows-ignored']) times)" }
