@@ -76,15 +76,16 @@ pub fn start(settings: &AppsSettings, icon_px: u32) {
             }
         }),
         pins: Box::new(save_pins),
-        previews: Box::new(|key| {
+        clicked: Box::new(|key, previews| {
             let anchor = CLICKED.lock().ok().and_then(|clicked| {
                 clicked
                     .as_ref()
                     .filter(|(at, _)| *at == key)
                     .map(|&(_, anchor)| anchor)
             });
-            if let Some(anchor) = anchor {
-                crate::preview::toggle(key, anchor);
+            match anchor {
+                Some(anchor) if previews => crate::preview::toggle(key, anchor),
+                _ => crate::preview::close_for_click(),
             }
         }),
     };

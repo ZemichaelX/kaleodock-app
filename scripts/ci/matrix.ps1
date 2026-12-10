@@ -52,6 +52,20 @@ public static class StartMenu {
         GetWindowThreadProcessId(hwnd, out pid);
         try { return Process.GetProcessById((int)pid).ProcessName; } catch (ArgumentException) { return ""; }
     }
+    // Every shell core window, for a failure's log: process, shown, cloaked.
+    public static string Describe() {
+        var lines = new StringBuilder();
+        EnumWindows((hwnd, data) => {
+            var name = new StringBuilder(64);
+            GetClassNameW(hwnd, name, 64);
+            if (name.ToString() != "Windows.UI.Core.CoreWindow") return true;
+            int cloaked;
+            if (DwmGetWindowAttribute(hwnd, 14, out cloaked, 4) != 0) cloaked = -1;
+            lines.AppendFormat("{0} {1} shown={2} cloaked={3}; ", hwnd, ProcessName(hwnd), IsWindowVisible(hwnd), cloaked);
+            return true;
+        }, IntPtr.Zero);
+        return lines.ToString();
+    }
     public static bool IsOpen() {
         bool open = false;
         EnumWindows((hwnd, data) => {
@@ -560,9 +574,13 @@ function Test-StartOpen { [KaleoCi.StartMenu]::IsOpen() }
 # After a failed run: Start left open would keep every later window from
 # the front, so one failure would fail the rest. Esc closes it.
 function Close-Start {
-    if (-not (Test-StartOpen)) { return }
+    $shell = 'StartMenuExperienceHost', 'SearchHost'
+    if (-not (Test-StartOpen) -and $shell -notcontains (Get-ProcessName (Get-Front))) { return }
+    Write-Host "    shell windows: $([KaleoCi.StartMenu]::Describe())"
     Send-Keys ([byte[]](0x1B))
-    try { Wait-Until -TimeoutMs 3000 -What 'Start closed' -Condition { -not (Test-StartOpen) } | Out-Null } catch { Write-Host "    Start stayed open after Esc" }
+    try {
+        Wait-Until -TimeoutMs 3000 -What 'Start closed' -Condition { -not (Test-StartOpen) -and $shell -notcontains (Get-ProcessName (Get-Front)) } | Out-Null
+    } catch { Write-Host "    Start stayed open after Esc: $([KaleoCi.StartMenu]::Describe())" }
 }
 
 function Close-PreviewsAndMenus {

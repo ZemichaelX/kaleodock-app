@@ -249,6 +249,17 @@ pub fn toggle(key: String, anchor: PxRect) {
     });
 }
 
+/// A click on an app that did something other than show its previews
+/// (focus, minimise, start): any previews close, as on the taskbar.
+pub fn close_for_click() {
+    on_main(|previews| {
+        if previews.shown.is_some() {
+            debug!("previews: closed by a click");
+            previews.hide();
+        }
+    });
+}
+
 /// Closes the previews now. Main thread only: a menu about to open calls
 /// it, and anything posted would wait until the menu closed.
 pub fn hide_now() {

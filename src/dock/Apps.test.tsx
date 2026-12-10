@@ -354,7 +354,7 @@ describe("Apps", () => {
     }
   });
 
-  it("a click closes the previews and never opens them late", async () => {
+  it("a click never opens previews late, and leaves closing them to the core's decision", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {
       const open = {
@@ -369,6 +369,10 @@ describe("Apps", () => {
       fireEvent.click(button);
       vi.advanceTimersByTime(PREVIEW_DWELL_MS * 2);
       expect(core.showPreview).not.toHaveBeenCalled();
+      // Sent beside the click, a close could arrive after the click's own
+      // previews opened and close them (IPC calls keep no order).
+      expect(core.hidePreview).not.toHaveBeenCalled();
+      expect(core.clickApp).toHaveBeenCalledTimes(1);
     } finally {
       vi.useRealTimers();
     }

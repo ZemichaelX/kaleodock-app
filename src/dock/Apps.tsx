@@ -46,7 +46,7 @@ function AppSlot({ app, icon, entering, core, preview }: SlotProps) {
     void core.openAppMenu(app.key, slotPx(event.currentTarget), keyboard, !keyboard && event.shiftKey);
   };
   const click = (event: MouseEvent<HTMLButtonElement>, middle: boolean) => {
-    preview.dismiss();
+    preview.clicked();
     void core.clickApp(app.key, {
       ctrl: event.ctrlKey,
       shift: event.shiftKey,

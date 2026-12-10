@@ -21,8 +21,14 @@ export interface PreviewTrigger {
   enter: (app: DockAppInfo, slot: Element) => void;
   /** The pointer left the slot (the core waits a moment before closing). */
   leave: () => void;
-  /** A click or menu: no previews now. */
+  /** A menu, or the pointer off the dock: no previews now. */
   dismiss: () => void;
+  /**
+   * A click on an app: no hover previews from this rest. The core closes
+   * or toggles any that show once it has decided the click, so nothing is
+   * sent here that could arrive after that decision.
+   */
+  clicked: () => void;
 }
 
 /**
@@ -49,7 +55,7 @@ export function usePreviewTrigger(core: DockCore): PreviewTrigger {
     };
     // Always tells the core: a click may have opened previews (an app
     // with several windows) that this never saw; the core ignores it when
-    // none show.
+    // none show. Never sent for a click itself (see `clicked`).
     const dismiss = () => {
       cancel();
       open.current = false;
@@ -75,6 +81,10 @@ export function usePreviewTrigger(core: DockCore): PreviewTrigger {
         void core.hidePreview();
       },
       dismiss,
+      clicked: () => {
+        cancel();
+        open.current = false;
+      },
     };
   }, [core]);
 }

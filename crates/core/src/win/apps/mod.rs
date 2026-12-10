@@ -115,9 +115,12 @@ pub struct Listener {
     pub icons: IconSink,
     /// The pinned apps changed (pinned, unpinned, or imported): save them.
     pub pins: Box<dyn Fn(Vec<PinnedApp>) + Send>,
-    /// A click on an app with several windows: show or hide its window
-    /// previews.
-    pub previews: Box<dyn Fn(String) + Send>,
+    /// A click on an app was decided: `true` when it shows or hides the
+    /// app's window previews (an app with several windows), `false` when
+    /// it did something else, which closes any previews, as on the taskbar.
+    /// One report per click, after the decision, so the previews never
+    /// depend on the order of messages from the dock.
+    pub clicked: Box<dyn Fn(String, bool) + Send>,
 }
 
 /// What the window menu (Shift+right-click) does to an app's windows.
@@ -616,6 +619,12 @@ fn is_start(state: &mut State, hwnd: HWND) -> bool {
 fn toggle_start(state: &State) {
     let open = state.start.is_some_and(windows::is_shown);
     let closed_ago = state.start_closed_at.map(|at| at.elapsed());
+    debug!(
+        open,
+        ?closed_ago,
+        known = state.start.is_some(),
+        "apps: Start button"
+    );
     if !start_needs_press(open, closed_ago) {
         debug!(
             ?closed_ago,
@@ -984,12 +993,10 @@ fn click(state: &mut State, key: &str, input: ClickInput) {
                 "minimising"
             }
         }
-        Decision::Previews => {
-            (state.listener.previews)(key.to_owned());
-            "previews"
-        }
+        Decision::Previews => "previews",
         Decision::Nothing(why) => why,
     };
+    (state.listener.clicked)(key.to_owned(), decision == Decision::Previews);
     info!(
         app = %name,
         ?front,
