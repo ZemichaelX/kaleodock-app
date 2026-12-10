@@ -279,6 +279,8 @@ $logStart = Get-LogLength
 # runner has them off, which the dock follows as reduced motion).
 $animationWas = Get-AnimationEffects
 Set-AnimationEffects $true
+# Debug lines too: the tooltip's check reads where the core centred it.
+$env:KALEO_LOG = 'debug'
 Write-Host "Animation effects: $animationWas on this runner, now $(Get-AnimationEffects)"
 try {
     foreach ($tone in 'light', 'dark') {
@@ -433,6 +435,7 @@ try {
     }
     Test-WallpaperTone
 } finally {
+    Remove-Item Env:\KALEO_LOG -ErrorAction SilentlyContinue
     Set-AnimationEffects $animationWas
     Set-DisplayScale 100
     [void](Set-DisplayResolution $original.Width $original.Height)

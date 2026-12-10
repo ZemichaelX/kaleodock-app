@@ -313,7 +313,11 @@ try {
         Start-Sleep -Milliseconds 400
         $preview = Get-WindowRect (Get-PreviewHwnd)
         $dockRect = Get-WindowRect (Get-DockHwnd)
-        Assert ($preview.Bottom -le $dockRect.Top) "previews sit above the dock (previews end at $($preview.Bottom), dock starts at $($dockRect.Top))"
+        # They sit the flyout gap off the glass, inside the dock window's
+        # room for magnified icons but clear of the magnified icon itself
+        # (44 px x 1.35, from 8 px inside the glass).
+        $iconTop = $glassTop + [int][math]::Round(8 * $scale) - [int][math]::Ceiling(44 * 0.35 * $scale)
+        Assert ($preview.Bottom -le $iconTop) "previews clear the magnified icon (previews end at $($preview.Bottom), the icon rises to $iconTop)"
         Assert ([math]::Abs($preview.Bottom - ($glassTop - $menuGap)) -le 1) "previews end $menuGap px above the glass (at $($glassTop - $menuGap), they end at $($preview.Bottom))"
         Assert ($preview.Left -le $c.X -and $preview.Right -ge $c.X) 'previews are over the app'
         $tile = New-Object Windows.Automation.PropertyCondition($Uia::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
