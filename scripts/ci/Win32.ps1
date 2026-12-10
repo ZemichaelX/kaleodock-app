@@ -260,8 +260,24 @@ function Open-ContextMenu([int]$X, [int]$Y) {
 function Invoke-MenuItem([string]$Name) {
     $row = $script:menuRows | Where-Object { $_.Current.Name -eq $Name } | Select-Object -First 1
     if ($null -eq $row) { throw "no menu item '$Name' (menu: $($script:menuItems -join ' | '))" }
-    $r = $row.Current.BoundingRectangle
-    if ($r.IsEmpty) { throw "menu item '$Name' has no place on screen" }
+    # UI Automation can give a just-made menu window's rows where the window
+    # was before it moved into place. Click a row only once UI Automation
+    # puts it inside the menu window as Windows places it.
+    $win = Get-WindowRect $script:menuWindow
+    $first = $row.Current.BoundingRectangle
+    $script:menuRow = $row
+    try {
+        Wait-Until -TimeoutMs 2000 -What "menu item '$Name' inside the menu" -Condition {
+            $script:menuRow = Get-MenuRows | Where-Object { $_.Current.Name -eq $Name } | Select-Object -First 1
+            if ($null -eq $script:menuRow) { return $false }
+            $b = $script:menuRow.Current.BoundingRectangle
+            -not $b.IsEmpty -and $b.Left -ge $win.Left - 1 -and $b.Right -le $win.Right + 1 -and $b.Top -ge $win.Top - 1 -and $b.Bottom -le $win.Bottom + 1
+        } | Out-Null
+    } catch {
+        throw "menu item '$Name' is at $($first) by UI Automation, outside the menu window ($($win.Left),$($win.Top),$($win.Right),$($win.Bottom))"
+    }
+    $r = $script:menuRow.Current.BoundingRectangle
+    if ($r -ne $first) { Write-Host "  note: menu item '$Name' was at $first by UI Automation at first, then at $r (menu window $($win.Left),$($win.Top),$($win.Right),$($win.Bottom))" }
     $x = [int]($r.X + $r.Width / 2)
     $y = [int]($r.Y + $r.Height / 2)
     Move-Pointer $x $y
