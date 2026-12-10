@@ -100,18 +100,19 @@ public static class StartMenu {
 '@
 
 Add-Type -AssemblyName System.Drawing
-Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
+Add-Type -TypeDefinition @'
 namespace KaleoCi {
 public static class Pixels {
-    // The first and last columns where at least minRows pixels are within
-    // tol of the colour on each channel; {-1, -1} if none.
-    public static int[] Extent(System.Drawing.Bitmap bitmap, int r, int g, int b, int tol, int minRows) {
+    // In 32-bit BGRA rows, the first and last columns where at least
+    // minRows pixels are within tol of the colour on each channel;
+    // {-1, -1} if none.
+    public static int[] Extent(byte[] bgra, int width, int height, int stride, int r, int g, int b, int tol, int minRows) {
         int first = -1, last = -1;
-        for (int x = 0; x < bitmap.Width; x++) {
+        for (int x = 0; x < width; x++) {
             int hits = 0;
-            for (int y = 0; y < bitmap.Height; y++) {
-                var p = bitmap.GetPixel(x, y);
-                if (System.Math.Abs(p.R - r) <= tol && System.Math.Abs(p.G - g) <= tol && System.Math.Abs(p.B - b) <= tol) hits++;
+            for (int y = 0; y < height; y++) {
+                int i = y * stride + x * 4;
+                if (System.Math.Abs(bgra[i + 2] - r) <= tol && System.Math.Abs(bgra[i + 1] - g) <= tol && System.Math.Abs(bgra[i] - b) <= tol) hits++;
             }
             if (hits >= minRows) { if (first < 0) first = x; last = x; }
         }
@@ -977,12 +978,19 @@ function Get-Band {
     $graphics = [Drawing.Graphics]::FromImage($bitmap)
     $graphics.CopyFromScreen($dock.Left, $dock.Top, 0, 0, $bitmap.Size)
     $graphics.Dispose()
-    return [pscustomobject]@{ Bitmap = $bitmap; Left = $dock.Left }
+    $area = New-Object Drawing.Rectangle 0, 0, $bitmap.Width, $bitmap.Height
+    $data = $bitmap.LockBits($area, [Drawing.Imaging.ImageLockMode]::ReadOnly, [Drawing.Imaging.PixelFormat]::Format32bppArgb)
+    $bytes = New-Object byte[] ($data.Stride * $data.Height)
+    [Runtime.InteropServices.Marshal]::Copy($data.Scan0, $bytes, 0, $bytes.Length)
+    $band = [pscustomobject]@{ Bytes = $bytes; Width = $bitmap.Width; Height = $bitmap.Height; Stride = $data.Stride; Left = $dock.Left }
+    $bitmap.UnlockBits($data)
+    $bitmap.Dispose()
+    return $band
 }
 
 function Find-Drawn($Band, [string]$Name) {
     $c = $probes[$Name].Colour
-    $x = [KaleoCi.Pixels]::Extent($Band.Bitmap, $c[0], $c[1], $c[2], 40, 6)
+    $x = [KaleoCi.Pixels]::Extent($Band.Bytes, $Band.Width, $Band.Height, $Band.Stride, $c[0], $c[1], $c[2], 40, 6)
     if ($x[0] -lt 0) { return [pscustomobject]@{ Centre = [double]::NaN; Width = 0 } }
     return [pscustomobject]@{ Centre = $Band.Left + ($x[0] + $x[1]) / 2; Width = $x[1] - $x[0] + 1 }
 }
