@@ -153,7 +153,7 @@ Notes, row by row:
   if Windows refuses, the log says so; nothing in the dock breaks.
 - **Store (UWP) apps** live in a frame window (`ApplicationFrameWindow`)
   whose app is found from the window inside it. Minimised Store apps can
-  be suspended; their slot stays. Scenario `store-app` (Calculator).
+  be suspended; their slot stays. Scenario `store-app` (Calculator, or Settings where Calculator is not installed).
 - **Closing**: the slot of an app that is not pinned closes when its last
   window is destroyed. A pinned app's slot stays and loses its dot.
 
@@ -239,4 +239,4 @@ to find the race, never to wait longer.
 | `start-toggle` | Click opens Start, the next click closes it |
 | `attention` | A flash shows attention; bringing the window forward clears it |
 | `hung-app` | A click on an app that stops answering never stalls the dock |
-| `store-app` | Calculator: click, minimise, restore |
+| `store-app` | Calculator (Settings where it is not installed): click, minimise, restore |

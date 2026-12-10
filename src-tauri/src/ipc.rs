@@ -393,6 +393,7 @@ fn show_preview(key: String, anchor: PxRect) {
 #[tauri::command]
 #[specta::specta]
 fn hide_preview() {
+    tracing::debug!("previews: the dock's pointer left an app or clicked");
     #[cfg(windows)]
     crate::preview::hide_soon();
 }

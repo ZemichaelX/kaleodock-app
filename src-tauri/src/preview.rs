@@ -252,6 +252,7 @@ pub fn toggle(key: String, anchor: PxRect) {
 /// Closes the previews now. Main thread only: a menu about to open calls
 /// it, and anything posted would wait until the menu closed.
 pub fn hide_now() {
+    debug!("previews: closed for a menu");
     with_previews(Previews::hide);
 }
 
@@ -271,6 +272,7 @@ pub fn hide_soon() {
                 std::thread::sleep(HIDE_AFTER);
                 on_main(move |previews| {
                     if previews.token == token && !previews.hovered {
+                        debug!("previews: closed, the pointer left");
                         previews.hide();
                     }
                 });
@@ -282,6 +284,7 @@ pub fn hide_soon() {
 }
 
 pub fn set_hovered(on: bool) {
+    debug!(on, "previews: pointer on the card");
     on_main(move |previews| {
         previews.hovered = on;
         if on {
@@ -386,6 +389,7 @@ impl Previews {
             .ok()
             .and_then(|apps| apps.iter().find(|app| app.key == key).cloned());
         let Some(app) = windows.filter(|app| !app.windows.is_empty()) else {
+            debug!("previews: closed, the app has no windows");
             self.hide();
             return;
         };
@@ -426,6 +430,7 @@ impl Previews {
         );
         self.card = Some(card);
         if !self.visible {
+            debug!(windows = app.windows.len(), "previews: shown");
             popup::show(self.hwnd);
             self.visible = true;
         }

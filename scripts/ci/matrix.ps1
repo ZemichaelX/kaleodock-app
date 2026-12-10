@@ -30,6 +30,45 @@ Add-Type -Namespace KaleoCi -Name Matrix -MemberDefinition @'
 [DllImport("user32.dll")] public static extern System.IntPtr SendMessageTimeoutW(System.IntPtr hwnd, uint msg, System.IntPtr w, System.IntPtr l, uint flags, uint timeout, out System.IntPtr result);
 '@
 
+# Start is open when its window (a core window of StartMenuExperienceHost)
+# is shown and not cloaked: Windows cloaks it while closed. What has the
+# keyboard says nothing here: on Windows 11 the search box at the top of
+# Start (SearchHost) takes it.
+Add-Type -TypeDefinition @'
+using System;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text;
+namespace KaleoCi {
+public static class StartMenu {
+    delegate bool EnumProc(IntPtr hwnd, IntPtr data);
+    [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc proc, IntPtr data);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassNameW(IntPtr hwnd, StringBuilder name, int max);
+    [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out int value, int size);
+    static string ProcessName(IntPtr hwnd) {
+        uint pid;
+        GetWindowThreadProcessId(hwnd, out pid);
+        try { return Process.GetProcessById((int)pid).ProcessName; } catch (ArgumentException) { return ""; }
+    }
+    public static bool IsOpen() {
+        bool open = false;
+        EnumWindows((hwnd, data) => {
+            var name = new StringBuilder(64);
+            GetClassNameW(hwnd, name, 64);
+            if (name.ToString() != "Windows.UI.Core.CoreWindow" || !IsWindowVisible(hwnd)) return true;
+            if (ProcessName(hwnd) != "StartMenuExperienceHost") return true;
+            int cloaked;
+            if (DwmGetWindowAttribute(hwnd, 14, out cloaked, 4) == 0 && cloaked == 0) { open = true; return false; }
+            return true;
+        }, IntPtr.Zero);
+        return open;
+    }
+}
+}
+'@
+
 $Uia = [Windows.Automation.AutomationElement]
 $Tree = [Windows.Automation.TreeScope]
 $work = Join-Path ([IO.Path]::GetTempPath()) 'kaleo-matrix'
@@ -503,22 +542,27 @@ $scenarios['store-app'] = @{
     Apps = @('ProbeA')
     Run = {
         param($n)
-        $calc = Get-CalculatorWindow
-        if ($calc -eq [IntPtr]::Zero -or -not [KaleoCi.Matrix]::IsWindow($calc)) { throw 'Calculator is not open' }
-        Set-Front $calc
-        Click-App 'Calculator'
-        Wait-Stable { Test-Iconic $calc } 'a click minimises Calculator'
-        Click-App 'Calculator'
-        Wait-Stable { Test-InFront $calc } 'a click brings Calculator back'
+        $frame = Get-StoreAppWindow
+        if ($frame -eq [IntPtr]::Zero -or -not [KaleoCi.Matrix]::IsWindow($frame)) { throw "$($storeApp.Name) is not open" }
+        Set-Front $frame
+        Click-App $storeApp.Name
+        Wait-Stable { Test-Iconic $frame } "a click minimises $($storeApp.Name)"
+        Click-App $storeApp.Name
+        Wait-Stable { Test-InFront $frame } "a click brings $($storeApp.Name) back"
     }
 }
 
 # A Store app's window is the frame Windows draws around it.
-function Get-CalculatorWindow { [KaleoCi.Native]::FindWindowW('ApplicationFrameWindow', 'Calculator') }
+function Get-StoreAppWindow { [KaleoCi.Native]::FindWindowW('ApplicationFrameWindow', $storeApp.Name) }
 
-function Test-StartOpen {
-    $front = Get-Front
-    return $front -ne [IntPtr]::Zero -and (Get-ProcessName $front) -eq 'StartMenuExperienceHost'
+function Test-StartOpen { [KaleoCi.StartMenu]::IsOpen() }
+
+# After a failed run: Start left open would keep every later window from
+# the front, so one failure would fail the rest. Esc closes it.
+function Close-Start {
+    if (-not (Test-StartOpen)) { return }
+    Send-Keys ([byte[]](0x1B))
+    try { Wait-Until -TimeoutMs 3000 -What 'Start closed' -Condition { -not (Test-StartOpen) } | Out-Null } catch { Write-Host "    Start stayed open after Esc" }
 }
 
 function Close-PreviewsAndMenus {
@@ -540,7 +584,15 @@ $registered = ((Read-LogSince $logStart) -split "`n" | Where-Object { $_ -match 
 $script:shortcut = if ($registered -match 'Ctrl\+Win\+Alt\+D') { [byte[]](0x11, 0x5B, 0x12, 0x44) } else { [byte[]](0x5B, 0x12, 0x44) }
 Write-Host "dock shortcut: $(if ($script:shortcut.Count -eq 4) { 'Ctrl+Win+Alt+D' } else { 'Win+Alt+D' })"
 
+# The Store app: Calculator where it is installed, else Settings, which
+# every Windows has and Windows frames the same way (ApplicationFrameHost).
 $calculator = Get-AppxPackage -Name 'Microsoft.WindowsCalculator' -ErrorAction SilentlyContinue
+$storeApp = if ($calculator) {
+    @{ Name = 'Calculator'; Open = "shell:AppsFolder\$($calculator.PackageFamilyName)!App"; Processes = @('CalculatorApp', 'Calculator') }
+} else {
+    @{ Name = 'Settings'; Open = 'ms-settings:'; Processes = @('SystemSettings') }
+}
+Write-Host "Store app: $($storeApp.Name)"
 $results = [ordered]@{}
 $failed = 0
 try {
@@ -550,15 +602,9 @@ try {
         Write-Host "== $id"
         Stop-Probes
         if ($id -eq 'store-app') {
-            if (-not $calculator) {
-                Write-Host "  FAIL Calculator is not installed on this runner, so the Store app scenario cannot run"
-                $results[$id] = "0/$Runs (no Calculator)"
-                $failed++
-                continue
-            }
-            Start-Process "shell:AppsFolder\$($calculator.PackageFamilyName)!App"
-            Wait-Until -TimeoutMs 15000 -What 'Calculator window' -Condition { (Get-CalculatorWindow) -ne [IntPtr]::Zero } | Out-Null
-            [void](Wait-Button '^Calculator, ')
+            Start-Process $storeApp.Open
+            Wait-Until -TimeoutMs 15000 -What "$($storeApp.Name) window" -Condition { (Get-StoreAppWindow) -ne [IntPtr]::Zero } | Out-Null
+            [void](Wait-Button "^$($storeApp.Name), ")
         }
         foreach ($name in $scenario.Apps) { [void](Start-Probe $name) }
         $passes = 0
@@ -569,12 +615,13 @@ try {
                 $passes++
             } catch {
                 Write-Host "  FAIL run $n of $id`: $($_.Exception.Message)"
-                (Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'apps: (click|the record)|menus: |previews: (closed|shown)|WARN|ERROR' } |
-                    Select-Object -Last 12 | ForEach-Object { Write-Host "    log | $($_.Trim())" }
+                (Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'apps: |menus: |previews|dock pointer|Start|WARN|ERROR' } |
+                    Select-Object -Last 30 | ForEach-Object { Write-Host "    log | $($_.Trim())" }
+                Close-Start
                 Close-PreviewsAndMenus
             }
         }
-        if ($id -eq 'store-app') { Get-Process CalculatorApp, Calculator -ErrorAction SilentlyContinue | Stop-Process -Force }
+        if ($id -eq 'store-app') { Get-Process $storeApp.Processes -ErrorAction SilentlyContinue | Stop-Process -Force }
         $results[$id] = "$passes/$Runs"
         Write-Host "  $id`: $passes/$Runs"
         if ($passes -ne $Runs) { $failed++ }
