@@ -544,13 +544,22 @@ $scenarios['attention'] = @{
     }
 }
 
+# A hang is over once the app answers and Windows has swapped its "Ghost"
+# stand-in back for the real window. The swap hands the real window the
+# front, so a setup that runs before it ends loses the front to it.
+function Wait-HangOver([IntPtr]$Hung) {
+    Wait-Until -TimeoutMs 15000 -What 'the hung app answering again, its ghost gone' -Condition {
+        -not [KaleoCi.Matrix]::IsHungAppWindow($Hung) -and [KaleoCi.Native]::FindWindowW('Ghost', [NullString]::Value) -eq [IntPtr]::Zero
+    } | Out-Null
+}
+
 $scenarios['hung-app'] = @{
     Apps = @('ProbeA', 'ProbeHang')
     Run = {
         param($n)
         $h = Get-Window 'ProbeHang 1'
         $a = Get-Window 'ProbeA 1'
-        Wait-Until -TimeoutMs 15000 -What 'ProbeHang answering again' -Condition { -not [KaleoCi.Matrix]::IsHungAppWindow($h) } | Out-Null
+        Wait-HangOver $h
         Set-Front $a
         # ProbeHang stops answering for 12 s; Windows calls it not
         # responding after 5, which leaves about 7 s for the checks.
@@ -590,7 +599,7 @@ $scenarios['hung-app'] = @{
             # had the front, so no shell button could act either. Once the
             # hang ends the dock must act at once.
             $script:hungNote['windows-ignored'] = $script:hungNote['windows-ignored'] + 1
-            Wait-Until -TimeoutMs 15000 -What 'ProbeHang answering again' -Condition { -not [KaleoCi.Matrix]::IsHungAppWindow($h) } | Out-Null
+            Wait-HangOver $h
             Set-Front $a
             Click-App 'ProbeA'
             Wait-Stable { Test-Iconic $a } 'a click acts as soon as the hang ends' 2500 100
