@@ -953,10 +953,12 @@ $scenarios['drag-outside'] = @{
             $heldY = $g.Top + $hold
             Expect ([math]::Abs($heldX - $off.X) -le 2 -and [math]::Abs($heldY - $off.Y) -le 2) "the tile is held at the pointer (held at $heldX,$heldY; pointer $($off.X),$($off.Y))"
             Expect ((Read-LogSince $since) -match 'drag: off the dock, the icon follows the pointer') 'the core logged the icon off the dock'
-            # It follows: a move of 40 px takes the window with it.
-            $further = [pscustomobject]@{ X = $off.X - 40; Y = $off.Y }
+            # It follows: a move of 40 px takes the window with it. Up, away
+            # from the dock: beside the dock, a move along it can land back on
+            # the dock's window past its last app, which is a drop there.
+            $further = [pscustomobject]@{ X = $off.X; Y = $off.Y - 40 }
             Send-PointerTo $further.X $further.Y
-            Wait-Until -TimeoutMs 1000 -What 'the tile following the pointer' -Condition { (Get-WindowRect (Get-FlyoutHwnd)).Left -eq $g.Left - 40 } | Out-Null
+            Wait-Until -TimeoutMs 1000 -What 'the tile following the pointer' -Condition { $r = Get-WindowRect (Get-FlyoutHwnd); $r.Top -eq $g.Top - 40 -and $r.Left -eq $g.Left } | Out-Null
             Start-Sleep -Milliseconds 350
             $band = Get-Band
             Expect ((Find-Drawn $band $name).Width -eq 0) "$name is not drawn in the dock while it is off it"
