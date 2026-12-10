@@ -122,6 +122,11 @@ pub fn click(key: String, input: ClickInput, anchor: PxRect) {
     send(Command::Click(key, input));
 }
 
+/// A drag of an app ended: it moves, or the log says why not.
+pub fn drag(key: String, end: kaleo_core::win::apps::DragEnd) {
+    send(Command::Drag(key, end));
+}
+
 /// Esc in the dock: the keyboard goes back to the window that had it.
 pub fn return_keyboard() {
     send(Command::ReturnKeyboard);

@@ -48,6 +48,10 @@ function fakeCore() {
     openStart: vi.fn(() => Promise.resolve()),
     showPreview: vi.fn<(key: string, anchor: PxRect) => Promise<void>>(() => Promise.resolve()),
     hidePreview: vi.fn(() => Promise.resolve()),
+    getDragThreshold: vi.fn(() => Promise.resolve(4)),
+    dragStarted: vi.fn(() => Promise.resolve()),
+    dragApp: vi.fn(() => Promise.resolve()),
+    onDragEscape: vi.fn(() => Promise.resolve(() => undefined)),
   } satisfies DockCore;
   return {
     core,

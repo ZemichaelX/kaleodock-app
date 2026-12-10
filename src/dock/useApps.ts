@@ -1,10 +1,13 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { AppIcon, DockAppInfo, DockCore, IconSource } from "../ipc/core";
+import { reorder } from "./drag";
 
 export interface Apps {
   apps: DockAppInfo[];
   /** Icon `data:` URLs by app key. */
   icons: ReadonlyMap<string, string>;
+  /** Shows an app at its new place at once; the core's list confirms it. */
+  move: (key: string, to: number) => void;
 }
 
 function withIcons(current: ReadonlyMap<string, string>, added: AppIcon[]): ReadonlyMap<string, string> {
@@ -51,7 +54,8 @@ export function useIcons(core: IconSource): ReadonlyMap<string, string> {
       () => {
         void core.getAppIcons().then((current) => {
           // Icons only ever arrive, so merge: what came by event wins.
-          if (active) setIcons((known) => withIcons(new Map(current.map((icon) => [icon.key, icon.url])), toList(known)));
+          if (active)
+            setIcons((known) => withIcons(new Map(current.map((icon) => [icon.key, icon.url])), toList(known)));
         });
       },
     );
@@ -89,5 +93,8 @@ export function useApps(core: DockCore): Apps {
       stop();
     };
   }, [core]);
-  return { apps, icons };
+  const move = useCallback((key: string, to: number) => {
+    setApps((current) => reorder(current, key, to));
+  }, []);
+  return { apps, icons, move };
 }

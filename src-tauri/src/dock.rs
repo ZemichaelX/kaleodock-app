@@ -126,6 +126,9 @@ struct DockController {
     hover: Hover,
 }
 
+/// Esc is held for a drag in progress (main thread only).
+static ESCAPE_HELD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// While the pointer is on the dock the window has room for magnified icons.
 #[derive(Debug, Default)]
 struct Hover {
@@ -167,6 +170,11 @@ pub fn geometry() -> Option<Geometry> {
         });
     });
     geometry
+}
+
+/// A drag of an app began (`true`) or ended: Esc cancels it meanwhile.
+pub fn dragging<R: Runtime>(app: &AppHandle<R>, on: bool) {
+    let _ = app.run_on_main_thread(move || with_dock(|dock| dock.catch_escape(on)));
 }
 
 /// The tone changed (on the main thread): the shadow follows it.
@@ -408,6 +416,13 @@ impl DockController {
                 self.redraw_shadow();
             }
             ShellEvent::Shown => self.draw_deferred_shadow(),
+            ShellEvent::DragEscape => {
+                // Esc is given back at once: even if the UI never answers,
+                // it holds at most this one press.
+                self.catch_escape(false);
+                info!("drag: Esc pressed, the drag is cancelled");
+                crate::ipc::drag_escape(&self.app);
+            }
         }
     }
 
@@ -652,6 +667,19 @@ impl DockController {
                 move_px: travel,
             },
         );
+    }
+
+    /// Holds Esc for a drag (`on`), or gives it back.
+    fn catch_escape(&self, on: bool) {
+        use std::sync::atomic::Ordering;
+        if on == ESCAPE_HELD.load(Ordering::SeqCst) {
+            return;
+        }
+        let done = shell_window::catch_escape(self.hwnd, on);
+        ESCAPE_HELD.store(on && done, Ordering::SeqCst);
+        if on && !done {
+            warn!("drag: Esc could not be held; Esc won't cancel this drag");
+        }
     }
 
     /// Draws the shadow again for a new tone or system setting.

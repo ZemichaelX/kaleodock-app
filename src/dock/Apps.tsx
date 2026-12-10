@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { KeyboardEvent, MouseEvent } from "react";
 import type { DockAppInfo, DockCore, DockPlacement } from "../ipc/core";
 import { useApps } from "./useApps";
+import { useDrag } from "./useDrag";
 import { useMagnify } from "./useMagnify";
 import { slotPx, usePreviewTrigger } from "./usePreviewTrigger";
 import type { PreviewTrigger } from "./usePreviewTrigger";
@@ -170,17 +171,19 @@ interface AppsProps {
 }
 
 /**
- * The Start button, then pinned apps, then running ones: icons, open-app
- * dots, the app in front.
+ * The Start button, then the apps in the order the user left them (pinned
+ * and running, as on the taskbar): icons, open-app dots, the app in front.
+ * Any app can be dragged to a new place.
  */
 export function Apps({ core, edge }: AppsProps) {
-  const { apps, icons } = useApps(core);
+  const { apps, icons, move } = useApps(core);
   const list = useRef<HTMLUListElement>(null);
   const vertical = edge === "left" || edge === "right";
   const reduced = useReducedMotion();
   const magnify = useMagnify(list, vertical, !reduced);
-  const { refresh } = magnify;
+  const { refresh, setDrag, carry } = magnify;
   const preview = usePreviewTrigger(core);
+  const drag = useDrag({ core, list, vertical, apps, move, setDrag, carry, onStart: preview.dismiss });
 
   // A new app's slot opens first and its icon shows after, so it never
   // draws over a neighbour while the glass grows to make room. The first
@@ -243,8 +246,7 @@ export function Apps({ core, edge }: AppsProps) {
         const element = list.current;
         if (!element) return;
         const buttons = element.querySelectorAll<HTMLButtonElement>("button.app");
-        const target =
-          element.querySelector<HTMLButtonElement>("button.app[data-active]") ?? buttons[1] ?? buttons[0];
+        const target = element.querySelector<HTMLButtonElement>("button.app[data-active]") ?? buttons[1] ?? buttons[0];
         element.dataset.keys = "";
         target?.focus({ focusVisible: true });
       })
@@ -289,45 +291,58 @@ export function Apps({ core, edge }: AppsProps) {
   }, [apps.length, entering, vertical]);
 
   return (
-    <ul
-      ref={list}
-      className="apps"
-      aria-label="Apps"
-      onPointerMove={magnify.onPointerMove}
-      // A menu takes the pointer until it closes: icons settle first, so
-      // none is left magnified next to it.
-      onContextMenuCapture={magnify.onPointerLeave}
-      onPointerLeave={() => {
-        magnify.onPointerLeave();
-        preview.dismiss();
-      }}
-      onPointerDown={(event) => {
-        delete event.currentTarget.dataset.keys;
-      }}
-      onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget)) delete event.currentTarget.dataset.keys;
-      }}
-      onKeyDown={(event) => {
-        if (event.key === "Escape") {
+    <>
+      <ul
+        ref={list}
+        className="apps"
+        aria-label="Apps"
+        onPointerMove={(event) => {
+          magnify.onPointerMove(event);
+          drag.onPointerMove(event);
+        }}
+        onPointerUp={drag.onPointerUp}
+        onLostPointerCapture={drag.onLostPointerCapture}
+        onClickCapture={drag.onClickCapture}
+        // A menu takes the pointer until it closes: icons settle first, so
+        // none is left magnified next to it.
+        onContextMenuCapture={magnify.onPointerLeave}
+        onPointerLeave={() => {
+          magnify.onPointerLeave();
+          preview.dismiss();
+        }}
+        onPointerDown={(event) => {
           delete event.currentTarget.dataset.keys;
-          if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-          void core.returnKeyboard();
-          return;
-        }
-        moveFocus(event, vertical);
-      }}
-    >
-      <StartSlot core={core} preview={preview} />
-      {apps.map((app) => (
-        <AppSlot
-          key={app.key}
-          app={app}
-          icon={icons.get(app.key)}
-          entering={entering.has(app.key)}
-          core={core}
-          preview={preview}
-        />
-      ))}
-    </ul>
+          drag.onPointerDown(event);
+        }}
+        onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget)) delete event.currentTarget.dataset.keys;
+        }}
+        onKeyDown={(event) => {
+          if (drag.onKeyDown(event)) return;
+          if (event.key === "Escape") {
+            delete event.currentTarget.dataset.keys;
+            if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+            void core.returnKeyboard();
+            return;
+          }
+          moveFocus(event, vertical);
+        }}
+      >
+        <StartSlot core={core} preview={preview} />
+        {apps.map((app) => (
+          <AppSlot
+            key={app.key}
+            app={app}
+            icon={icons.get(app.key)}
+            entering={entering.has(app.key)}
+            core={core}
+            preview={preview}
+          />
+        ))}
+      </ul>
+      <span className="apps-status" role="status" aria-live="polite">
+        {drag.announcement}
+      </span>
+    </>
   );
 }

@@ -164,79 +164,152 @@ pub struct DockApp {
     pub launch: Option<Launch>,
 }
 
-/// Keeps the order of apps that aren't pinned: the order they opened in,
-/// so a running app never jumps around while it stays open.
+/// Keeps the dock's order: every app in it, pinned or running, as the user
+/// left it, the way the Windows taskbar does.
+///
+/// - Pinned apps keep the settings' order among themselves.
+/// - A running app that isn't pinned goes at the end when it opens, keeps
+///   whatever place it has (dragged between pins, too) while it runs, and
+///   leaves when it closes.
+/// - Pinning an app keeps it where it is; unpinning a running one too.
 #[derive(Debug, Default)]
 pub struct Arranger {
-    running: Vec<String>,
+    order: Vec<String>,
 }
 
 impl Arranger {
-    /// The dock's apps: pinned apps in their order, then the other running
-    /// apps in the order they opened. `windows` comes oldest first.
+    /// The dock's apps in dock order. `windows` comes oldest first.
     pub fn arrange(
         &mut self,
         pins: &[PinnedApp],
         windows: &[OpenWindow],
         foreground: Option<u64>,
     ) -> Vec<DockApp> {
-        let mut apps: Vec<DockApp> = pins
+        let mut apps = group(pins, windows, foreground);
+        self.reconcile(&apps);
+        apps.sort_by_key(|app| self.position(&app.key));
+        apps
+    }
+
+    /// Brings the order up to date with the apps in the dock now: drops the
+    /// ones that left, places new pins after the pin before them, puts the
+    /// pins in the settings' order in the places pins hold, and adds new
+    /// running apps at the end. `apps` holds the pins first, in settings
+    /// order.
+    fn reconcile(&mut self, apps: &[DockApp]) {
+        self.order
+            .retain(|key| apps.iter().any(|app| &app.key == key));
+        let pinned: Vec<&str> = apps
             .iter()
-            .map(|pin| DockApp {
-                key: pin.identity.key(),
-                name: pin.name.clone(),
-                identity: pin.identity.clone(),
-                pinned: true,
+            .filter(|app| app.pinned)
+            .map(|app| app.key.as_str())
+            .collect();
+        for (index, key) in pinned.iter().enumerate() {
+            if self.order.iter().any(|known| known == key) {
+                continue;
+            }
+            let at = pinned[..index]
+                .iter()
+                .rev()
+                .find_map(|before| self.order.iter().position(|known| known == before))
+                .map_or(0, |found| found + 1);
+            self.order.insert(at, (*key).to_owned());
+        }
+        let slots: Vec<usize> = self
+            .order
+            .iter()
+            .enumerate()
+            .filter(|(_, key)| pinned.contains(&key.as_str()))
+            .map(|(slot, _)| slot)
+            .collect();
+        for (slot, key) in slots.into_iter().zip(&pinned) {
+            if let Some(place) = self.order.get_mut(slot) {
+                (*key).clone_into(place);
+            }
+        }
+        for app in apps.iter().filter(|app| !app.pinned) {
+            if !self.order.contains(&app.key) {
+                self.order.push(app.key.clone());
+            }
+        }
+    }
+
+    fn position(&self, key: &str) -> usize {
+        self.order
+            .iter()
+            .position(|known| known == key)
+            .unwrap_or(usize::MAX)
+    }
+
+    /// Moves `key` to place `to` among the dock's apps (0 is the first after
+    /// Start). Returns where it was and where it went, or None if the dock
+    /// doesn't hold it.
+    pub fn move_to(&mut self, key: &str, to: usize) -> Option<(usize, usize)> {
+        let from = self.order.iter().position(|known| known == key)?;
+        let moved = self.order.remove(from);
+        let to = to.min(self.order.len());
+        self.order.insert(to, moved);
+        Some((from, to))
+    }
+
+    /// Puts `pins` in dock order, so a pin dragged or newly pinned is saved
+    /// where it shows. Pins the dock doesn't hold yet keep their order, at
+    /// the end. Returns whether anything moved.
+    pub fn order_pins(&self, pins: &mut [PinnedApp]) -> bool {
+        let before: Vec<String> = pins.iter().map(|pin| pin.identity.key()).collect();
+        pins.sort_by_key(|pin| self.position(&pin.identity.key()));
+        pins.iter().map(|pin| pin.identity.key()).ne(before)
+    }
+}
+
+/// The dock's apps, pinned ones first in settings order, then the other
+/// running apps in the order their windows came.
+fn group(pins: &[PinnedApp], windows: &[OpenWindow], foreground: Option<u64>) -> Vec<DockApp> {
+    let mut apps: Vec<DockApp> = pins
+        .iter()
+        .map(|pin| DockApp {
+            key: pin.identity.key(),
+            name: pin.name.clone(),
+            identity: pin.identity.clone(),
+            pinned: true,
+            windows: Vec::new(),
+            active: false,
+            attention: false,
+            launch: Some(pin.launch.clone()),
+        })
+        .collect();
+    let pinned = apps.len();
+    for window in windows {
+        let index = apps[..pinned]
+            .iter()
+            .position(|app| window.identity.belongs_to(&app.identity))
+            .or_else(|| {
+                let key = window.identity.key();
+                apps[pinned..]
+                    .iter()
+                    .position(|app| app.key == key)
+                    .map(|found| found + pinned)
+            });
+        let index = index.unwrap_or_else(|| {
+            apps.push(DockApp {
+                key: window.identity.key(),
+                name: window.app_name.clone(),
+                identity: window.identity.clone(),
+                pinned: false,
                 windows: Vec::new(),
                 active: false,
                 attention: false,
-                launch: Some(pin.launch.clone()),
-            })
-            .collect();
-        let pinned = apps.len();
-        for window in windows {
-            let index = apps[..pinned]
-                .iter()
-                .position(|app| window.identity.belongs_to(&app.identity))
-                .or_else(|| {
-                    let key = window.identity.key();
-                    apps[pinned..]
-                        .iter()
-                        .position(|app| app.key == key)
-                        .map(|found| found + pinned)
-                });
-            let index = index.unwrap_or_else(|| {
-                apps.push(DockApp {
-                    key: window.identity.key(),
-                    name: window.app_name.clone(),
-                    identity: window.identity.clone(),
-                    pinned: false,
-                    windows: Vec::new(),
-                    active: false,
-                    attention: false,
-                    launch: window.launch.clone(),
-                });
-                apps.len() - 1
+                launch: window.launch.clone(),
             });
-            if let Some(app) = apps.get_mut(index) {
-                app.windows.push(window.id);
-                app.active |= foreground == Some(window.id);
-                app.attention |= window.attention;
-            }
+            apps.len() - 1
+        });
+        if let Some(app) = apps.get_mut(index) {
+            app.windows.push(window.id);
+            app.active |= foreground == Some(window.id);
+            app.attention |= window.attention;
         }
-        let mut running = apps.split_off(pinned);
-        // Apps seen before keep their place; new ones go at the end.
-        self.running
-            .retain(|key| running.iter().any(|app| &app.key == key));
-        for app in &running {
-            if !self.running.contains(&app.key) {
-                self.running.push(app.key.clone());
-            }
-        }
-        running.sort_by_key(|app| self.running.iter().position(|key| key == &app.key));
-        apps.extend(running);
-        apps
     }
+    apps
 }
 
 /// App icons are 28 DIP on the M dock and grow with the dock size and with
@@ -405,6 +478,95 @@ mod tests {
             keys(&apps),
             [r"path:c:\b.exe", r"path:c:\c.exe", r"path:c:\a.exe"]
         );
+    }
+
+    fn short(apps: &[DockApp]) -> Vec<String> {
+        keys(apps)
+            .iter()
+            .map(|key| {
+                key.trim_start_matches(r"path:c:\")
+                    .trim_end_matches(".exe")
+                    .to_lowercase()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn dragging_a_pin_saves_the_new_order() {
+        let mut arranger = Arranger::default();
+        let mut pins = vec![
+            pin("A", exe(r"C:\a.exe")),
+            pin("B", exe(r"C:\b.exe")),
+            pin("C", exe(r"C:\c.exe")),
+        ];
+        arranger.arrange(&pins, &[], None);
+        assert_eq!(arranger.move_to(r"path:c:\c.exe", 0), Some((2, 0)));
+        assert!(arranger.order_pins(&mut pins));
+        let apps = arranger.arrange(&pins, &[], None);
+        assert_eq!(short(&apps), ["c", "a", "b"]);
+        // Saving and reading back the same order changes nothing.
+        assert!(!arranger.order_pins(&mut pins));
+        // A drop past the end lands last; an unknown app moves nothing.
+        assert_eq!(arranger.move_to(r"path:c:\c.exe", 9), Some((0, 2)));
+        assert_eq!(arranger.move_to("path:c:\\gone.exe", 0), None);
+    }
+
+    #[test]
+    fn a_running_app_dragged_between_pins_stays_there_until_it_closes() {
+        let mut arranger = Arranger::default();
+        let mut pins = vec![pin("A", exe(r"C:\a.exe")), pin("B", exe(r"C:\b.exe"))];
+        let x = window(7, exe(r"C:\x.exe"));
+        assert_eq!(
+            short(&arranger.arrange(&pins, std::slice::from_ref(&x), None)),
+            ["a", "b", "x"]
+        );
+        arranger.move_to(r"path:c:\x.exe", 1);
+        // Pins never move for it, and it stays as other windows come.
+        assert!(!arranger.order_pins(&mut pins));
+        let y = window(8, exe(r"C:\y.exe"));
+        let apps = arranger.arrange(&pins, &[x.clone(), y.clone()], None);
+        assert_eq!(short(&apps), ["a", "x", "b", "y"]);
+        // Closed, it leaves; opened again, it goes last.
+        assert_eq!(
+            short(&arranger.arrange(&pins, std::slice::from_ref(&y), None)),
+            ["a", "b", "y"]
+        );
+        let apps = arranger.arrange(&pins, &[y, window(9, exe(r"C:\x.exe"))], None);
+        assert_eq!(short(&apps), ["a", "b", "y", "x"]);
+    }
+
+    #[test]
+    fn pinning_keeps_an_app_in_place_and_settings_edits_apply() {
+        let mut arranger = Arranger::default();
+        let mut pins = vec![pin("A", exe(r"C:\a.exe")), pin("B", exe(r"C:\b.exe"))];
+        let x = window(7, exe(r"C:\x.exe"));
+        arranger.arrange(&pins, std::slice::from_ref(&x), None);
+        arranger.move_to(r"path:c:\x.exe", 1);
+        // Pinned: the service adds it last, then puts the pins in dock order.
+        pins.push(pin("X", exe(r"C:\x.exe")));
+        assert!(arranger.order_pins(&mut pins));
+        let apps = arranger.arrange(&pins, std::slice::from_ref(&x), None);
+        assert_eq!(short(&apps), ["a", "x", "b"]);
+        assert!(apps.iter().all(|app| app.pinned));
+        // Unpinned while running: it stays where it is.
+        pins.retain(|pin| pin.name != "X");
+        assert_eq!(
+            short(&arranger.arrange(&pins, std::slice::from_ref(&x), None)),
+            ["a", "x", "b"]
+        );
+        // The settings file says B before A: pins swap, x keeps its place.
+        let edited = vec![pins[1].clone(), pins[0].clone()];
+        assert_eq!(
+            short(&arranger.arrange(&edited, &[x], None)),
+            ["b", "x", "a"]
+        );
+        // A pin added in the file goes after the pin before it there.
+        let added = vec![
+            edited[0].clone(),
+            pin("N", exe(r"C:\n.exe")),
+            edited[1].clone(),
+        ];
+        assert_eq!(short(&arranger.arrange(&added, &[], None)), ["b", "n", "a"]);
     }
 
     #[test]

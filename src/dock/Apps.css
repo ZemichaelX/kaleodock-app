@@ -37,6 +37,21 @@
   transition: opacity 160ms var(--kd-ease-standard);
 }
 
+/* The app being dragged rides over its neighbours as they slide apart. */
+.apps > li[data-dragging] {
+  z-index: 1;
+}
+
+/* Read by Narrator after a keyboard move; never seen. */
+.apps-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 /* A new app: its slot holds its place in the dock while the glass grows,
    then the icon fades in (Apps.tsx). */
 .apps > li[data-entering] {

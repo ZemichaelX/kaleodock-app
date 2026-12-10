@@ -214,6 +214,86 @@ fn click_app(key: String, click: AppClick) {
     let _ = (key, click);
 }
 
+/// How a drag of an app ended. `to` is the app's new place, counted from
+/// the first app after Start.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum AppDragEnd {
+    /// Dropped on the dock.
+    Dropped { to: u32 },
+    /// Alt+Shift+arrow.
+    Keyboard { to: u32 },
+    /// Esc during the drag.
+    Escape,
+    /// Released off the dock.
+    Outside,
+    /// The drag ended another way (the pointer was taken away).
+    Lost,
+}
+
+/// Esc was pressed during a drag: the UI cancels it (and then reports it
+/// with `dragApp`, as `escape`).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, Type, Event)]
+pub struct DragEscape;
+
+/// Tells the dock that Esc cancelled the drag.
+pub fn drag_escape<R: Runtime>(app: &AppHandle<R>) {
+    if let Err(err) = DragEscape.emit(app) {
+        tracing::warn!(%err, "could not cancel the drag");
+    }
+}
+
+/// How far a press may move, in physical pixels each way, and still be a
+/// click: Windows' drag threshold.
+#[tauri::command]
+#[specta::specta]
+fn get_drag_threshold() -> u32 {
+    #[cfg(windows)]
+    {
+        kaleo_core::win::shell_window::drag_threshold()
+    }
+    #[cfg(not(windows))]
+    {
+        4
+    }
+}
+
+/// A press on an app moved past the drag threshold: a drag began. Esc
+/// cancels it until `dragApp` says it ended.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn drag_started<R: Runtime>(app: AppHandle<R>) {
+    #[cfg(windows)]
+    crate::dock::dragging(&app, true);
+    #[cfg(not(windows))]
+    let _ = app;
+}
+
+/// A drag of an app ended (`docs/dock-behaviour.md`): the core moves it and
+/// saves the pins' order, or logs why nothing moved.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn drag_app<R: Runtime>(app: AppHandle<R>, key: String, end: AppDragEnd) {
+    #[cfg(windows)]
+    {
+        use kaleo_core::win::apps::DragEnd;
+        crate::dock::dragging(&app, false);
+        let place = |to: u32| usize::try_from(to).unwrap_or(usize::MAX);
+        let end = match end {
+            AppDragEnd::Dropped { to } => DragEnd::Dropped(place(to)),
+            AppDragEnd::Keyboard { to } => DragEnd::Keyboard(place(to)),
+            AppDragEnd::Escape => DragEnd::Escape,
+            AppDragEnd::Outside => DragEnd::Outside,
+            AppDragEnd::Lost => DragEnd::Lost,
+        };
+        crate::apps::drag(key, end);
+    }
+    #[cfg(not(windows))]
+    let _ = (app, key, end);
+}
+
 /// Esc in the dock: the keyboard goes back to the window that had it
 /// before the dock's shortcut.
 #[tauri::command]
@@ -565,10 +645,13 @@ pub fn builder() -> Builder<tauri::Wry> {
             dock_pressed,
             dock_ready::<tauri::Wry>,
             dock_settled::<tauri::Wry>,
+            drag_app::<tauri::Wry>,
+            drag_started::<tauri::Wry>,
             get_app_icons,
             get_apps,
             focus_window,
             get_dock_placement,
+            get_drag_threshold,
             get_menu,
             get_preview,
             hide_preview,
@@ -590,6 +673,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             AppsChanged,
             DockPlacementChanged,
             DockPulse,
+            DragEscape,
             FocusApps,
             MenuChanged,
             PreviewChanged

@@ -3,6 +3,7 @@
 import { commands, events } from "./bindings";
 import type {
   AppClick,
+  AppDragEnd,
   AppIcon,
   PxRect,
   DockAppInfo,
@@ -17,6 +18,7 @@ import type {
 
 export type {
   AppClick,
+  AppDragEnd,
   AppIcon,
   PxRect,
   DockAppInfo,
@@ -64,6 +66,14 @@ export interface DockCore extends IconSource {
   showPreview: (key: string, anchor: PxRect) => Promise<void>;
   /** Close the previews soon, unless the pointer arrives on them. */
   hidePreview: () => Promise<void>;
+  /** How far a press may move, in physical px each way, and stay a click. */
+  getDragThreshold: () => Promise<number>;
+  /** A drag of an app began: Esc cancels it until `dragApp`. */
+  dragStarted: () => Promise<void>;
+  /** A drag ended: the core moves the app and saves the pins, or logs why not. */
+  dragApp: (key: string, end: AppDragEnd) => Promise<void>;
+  /** Esc was pressed during the drag. */
+  onDragEscape: (listener: () => void) => Promise<() => void>;
 }
 
 /** What a menu's card asks of the core. */
@@ -125,6 +135,13 @@ export const tauriCore: DockCore = {
   openStart: () => commands.openStart(),
   showPreview: (key, anchor) => commands.showPreview(key, anchor),
   hidePreview: () => commands.hidePreview(),
+  getDragThreshold: () => commands.getDragThreshold(),
+  dragStarted: () => commands.dragStarted(),
+  dragApp: (key, end) => commands.dragApp(key, end),
+  onDragEscape: (listener) =>
+    events.dragEscape.listen(() => {
+      listener();
+    }),
 };
 
 export const tauriPreviewCore: PreviewCore = {

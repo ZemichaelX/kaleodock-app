@@ -57,3 +57,8 @@ export function step(spring: Spring, target: number, dt: number): Spring {
 export function atRest(spring: Spring, target: number): boolean {
   return Math.abs(spring.value - target) < restScale && Math.abs(spring.velocity) < restSpeed;
 }
+
+/** A slide (drag offsets, in px) close enough to rest to stop animating. */
+export function slideAtRest(spring: Spring, target: number): boolean {
+  return Math.abs(spring.value - target) < 0.25 && Math.abs(spring.velocity) < 2;
+}

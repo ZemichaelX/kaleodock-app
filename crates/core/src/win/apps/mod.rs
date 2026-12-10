@@ -132,6 +132,23 @@ pub enum WindowAction {
     Close,
 }
 
+/// How a drag of an app ended. Places count from the first app after
+/// Start; the place is where the app ends up.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DragEnd {
+    /// Dropped on the dock.
+    Dropped(usize),
+    /// Moved with Alt+Shift+arrow.
+    Keyboard(usize),
+    /// Esc during the drag: nothing moves.
+    Escape,
+    /// Released off the dock: nothing moves.
+    Outside,
+    /// The drag ended some other way (Windows took the pointer): nothing
+    /// moves.
+    Lost,
+}
+
 /// Something the dock asks for.
 #[derive(Debug)]
 pub enum Command {
@@ -154,6 +171,8 @@ pub enum Command {
     CloseApp(String),
     Pin(String),
     Unpin(String),
+    /// A drag of an app ended: move it, or log why nothing moved.
+    Drag(String, DragEnd),
     /// Open a file from an app's recent files.
     OpenRecent(String),
     Menu(String, Sender<Option<AppMenu>>),
@@ -831,6 +850,7 @@ fn handle(state: &mut State, command: Command) {
             }
         }
         Command::Pin(key) => pin(state, &key),
+        Command::Drag(key, end) => drag(state, &key, end),
         Command::Unpin(key) => {
             let before = state.pins.len();
             state.pins.retain(|pin| pin.identity.key() != key);
@@ -871,8 +891,54 @@ fn pin(state: &mut State, key: &str) {
         identity: app.identity.clone(),
         launch,
     });
+    // Pinned where it is, as on the taskbar, not moved to the end.
+    state.arranger.order_pins(&mut state.pins);
     info!("apps: pinned an app");
     (state.listener.pins)(state.pins.clone());
+    publish(state);
+}
+
+/// Moves a dragged app and saves the pins' new order; a cancelled drag
+/// moves nothing. Each drag is logged: the app, where it was, where it
+/// went and what happened.
+fn drag(state: &mut State, key: &str, end: DragEnd) {
+    let from = state.apps.iter().position(|app| app.key == key);
+    let to = match end {
+        DragEnd::Dropped(to) | DragEnd::Keyboard(to) => to,
+        DragEnd::Escape | DragEnd::Outside | DragEnd::Lost => {
+            info!(
+                app = key,
+                ?from,
+                ?end,
+                result = "cancelled, nothing moved",
+                "apps: drag"
+            );
+            return;
+        }
+    };
+    let Some((from, to)) = state.arranger.move_to(key, to) else {
+        info!(
+            app = key,
+            ?end,
+            result = "the app has left the dock",
+            "apps: drag"
+        );
+        return;
+    };
+    let saved = state.arranger.order_pins(&mut state.pins);
+    if saved {
+        (state.listener.pins)(state.pins.clone());
+    }
+    let result = if from == to { "unchanged" } else { "moved" };
+    info!(
+        app = key,
+        from,
+        to,
+        ?end,
+        pins_saved = saved,
+        result,
+        "apps: drag"
+    );
     publish(state);
 }
 

@@ -9,13 +9,16 @@ use std::cell::RefCell;
 use std::sync::OnceLock;
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    MOD_NOREPEAT, RegisterHotKey, UnregisterHotKey, VK_ESCAPE,
+};
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GWL_EXSTYLE, GetWindowLongPtrW, MA_NOACTIVATE, PBT_APMRESUMEAUTOMATIC, PostMessageW,
-    RegisterWindowMessageW, SetWindowLongPtrW, WM_ACTIVATE, WM_APP, WM_DISPLAYCHANGE,
-    WM_DPICHANGED, WM_ENDSESSION, WM_MOUSEACTIVATE, WM_NCDESTROY, WM_POWERBROADCAST,
-    WM_SETTINGCHANGE, WM_SYSCOLORCHANGE, WM_WINDOWPOSCHANGED, WS_EX_APPWINDOW, WS_EX_NOACTIVATE,
-    WS_EX_TOOLWINDOW,
+    GWL_EXSTYLE, GetSystemMetrics, GetWindowLongPtrW, MA_NOACTIVATE, PBT_APMRESUMEAUTOMATIC,
+    PostMessageW, RegisterWindowMessageW, SM_CXDRAG, SM_CYDRAG, SetWindowLongPtrW, WM_ACTIVATE,
+    WM_APP, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ENDSESSION, WM_HOTKEY, WM_MOUSEACTIVATE,
+    WM_NCDESTROY, WM_POWERBROADCAST, WM_SETTINGCHANGE, WM_SYSCOLORCHANGE, WM_WINDOWPOSCHANGED,
+    WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
 };
 use windows::core::w;
 
@@ -26,6 +29,8 @@ pub const APPBAR_CALLBACK: u32 = WM_APP + 0x4B;
 /// Message we post to ourselves to handle an event on its own turn.
 const DEFERRED: u32 = WM_APP + 0x4C;
 const SUBCLASS_ID: usize = 0x4B44; // "KD"
+/// The hotkey id that holds Esc while an app is being dragged.
+const DRAG_ESCAPE_HOTKEY: usize = 0x4B45;
 
 /// AppBar notification codes (`ABN_*`), from `shellapi.h`.
 const ABN_POSCHANGED: usize = 1;
@@ -52,6 +57,9 @@ pub enum ShellEvent {
     /// Posted by the app after it showed the dock: work that can wait one
     /// turn of the message loop (drawing the shadow) runs on it.
     Shown,
+    /// Esc was pressed while an app was being dragged (see
+    /// [`catch_escape`]).
+    DragEscape,
 }
 
 impl ShellEvent {
@@ -66,6 +74,7 @@ impl ShellEvent {
             Self::SessionEnding => 7,
             Self::SettingsChanged => 8,
             Self::Shown => 9,
+            Self::DragEscape => 10,
         }
     }
 
@@ -80,6 +89,7 @@ impl ShellEvent {
             7 => Self::SessionEnding,
             8 => Self::SettingsChanged,
             9 => Self::Shown,
+            10 => Self::DragEscape,
             _ => return None,
         })
     }
@@ -126,6 +136,32 @@ fn make_tool_window(hwnd: HWND) {
     unsafe { SetWindowLongPtrW(hwnd, GWL_EXSTYLE, (style | tool) & !app) };
 }
 
+/// While an app is dragged, Esc cancels the drag. The dock never has the
+/// keyboard from a click (it never activates), so Esc is held as a hotkey
+/// of the dock window for the drag only: `on` takes it, `false` gives it
+/// back. Returns whether Windows let us take it.
+pub fn catch_escape(hwnd: HWND, on: bool) -> bool {
+    let id = i32::try_from(DRAG_ESCAPE_HOTKEY).unwrap_or_default();
+    if on {
+        // SAFETY: registers a hotkey for our own window; values only.
+        unsafe { RegisterHotKey(Some(hwnd), id, MOD_NOREPEAT, u32::from(VK_ESCAPE.0)) }.is_ok()
+    } else {
+        // SAFETY: unregisters our own hotkey; harmless if it isn't there.
+        unsafe { UnregisterHotKey(Some(hwnd), id) }.is_ok()
+    }
+}
+
+/// How far, in physical pixels, a press may move (each way) and still be a
+/// click: Windows' drag threshold, as the taskbar uses it.
+#[must_use]
+pub fn drag_threshold() -> u32 {
+    // SAFETY: GetSystemMetrics takes values only.
+    let x = unsafe { GetSystemMetrics(SM_CXDRAG) };
+    // SAFETY: as above.
+    let y = unsafe { GetSystemMetrics(SM_CYDRAG) };
+    u32::try_from(x.max(y)).unwrap_or(4).max(1)
+}
+
 /// Queues `event` for `hwnd`'s handler, to run on a later turn of the
 /// window's message loop.
 pub fn post(hwnd: HWND, event: ShellEvent) {
@@ -153,6 +189,7 @@ fn classify(msg: u32, wparam: usize, lparam: isize) -> Option<ShellEvent> {
         WM_DISPLAYCHANGE | WM_DPICHANGED => Some(ShellEvent::DisplayChanged),
         WM_POWERBROADCAST if wparam == PBT_APMRESUMEAUTOMATIC as usize => Some(ShellEvent::Resumed),
         WM_SETTINGCHANGE | WM_SYSCOLORCHANGE => Some(ShellEvent::SettingsChanged),
+        WM_HOTKEY if wparam == DRAG_ESCAPE_HOTKEY => Some(ShellEvent::DragEscape),
         _ if msg == taskbar_created_message() && msg != 0 => Some(ShellEvent::TaskbarCreated),
         _ => None,
     }
@@ -223,6 +260,7 @@ mod tests {
             ShellEvent::SessionEnding,
             ShellEvent::SettingsChanged,
             ShellEvent::Shown,
+            ShellEvent::DragEscape,
         ] {
             assert_eq!(ShellEvent::from_code(event.code()), Some(event));
         }
@@ -244,5 +282,10 @@ mod tests {
             classify(WM_DPICHANGED, 0, 0),
             Some(ShellEvent::DisplayChanged)
         );
+        assert_eq!(
+            classify(WM_HOTKEY, DRAG_ESCAPE_HOTKEY, 0),
+            Some(ShellEvent::DragEscape)
+        );
+        assert_eq!(classify(WM_HOTKEY, 1, 0), None);
     }
 }

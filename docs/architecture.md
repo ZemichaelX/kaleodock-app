@@ -403,6 +403,22 @@ UI asks.
   can't be read, the pinned shortcuts folder is used instead (desktop apps
   only). Settings version 4 copies the pins in once more, adding only the
   ones missing, because earlier test builds missed packaged apps.
+- **Order**: one list of every app on the dock, in dock order
+  (`kaleo_core::apps::Arranger`, pure logic, unit tested). A new pin goes
+  after the pin before it in settings; a newly running app that is not
+  pinned goes last; an app that leaves the dock leaves the list. A drag or
+  Alt+Shift+arrow moves an app in it (`Command::Drag`), and the pins are
+  then saved in the order they show. The dock draws the move at once and
+  the next app list confirms it.
+- **Drag**: the UI does the gesture (`src/dock/useDrag.ts`, geometry in
+  `drag.ts`): it waits for Windows' drag threshold (`get_drag_threshold`,
+  physical px), captures the pointer and moves the slots through the
+  magnify engine's springs, so drag and magnify never fight over one
+  transform. The dock window never takes the keyboard from a click, so
+  while a drag runs (`drag_started`) the core holds Esc as a hotkey on the
+  dock window and lets it go at the drop or the first Esc
+  (`ShellEvent::DragEscape`, event `drag-escape`). The drop, cancel or
+  keyboard move goes to the core as `drag_app`, which logs it.
 - **Window state**: one tracker (`kaleo_core::tracker`, pure logic, unit
   tested) holds the windows, their app, title, minimised state, attention,
   the window in front and the order they were last used. The events below
@@ -554,7 +570,7 @@ global auto-hide setting); per-screen docks come later.
   if it is stale.
 - Each command must be listed in `src-tauri/build.rs` and granted per window in
   `src-tauri/capabilities/`. The dock window can call its own commands
-  (placement, menu, apps, Start, show and hide previews); the previews window only
+  (placement, menu, apps, Start, show and hide previews, drag); the previews window only
   its own (focus or close a window, scroll, say a layout is painted, hover);
   the menu window only its own (read the menu, say it is painted, choose).
   All can listen to events; nothing else.

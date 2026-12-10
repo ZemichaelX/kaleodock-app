@@ -23,11 +23,26 @@ export const commands = {
 	 *  anchored to the side of the window that stays put.
 	 */
 	dockSettled: (options?: InvokeOptions) => __TAURI_INVOKE<void>("dock_settled", undefined, options),
+	/**
+	 *  A drag of an app ended (`docs/dock-behaviour.md`): the core moves it and
+	 *  saves the pins' order, or logs why nothing moved.
+	 */
+	dragApp: (key: string, end: AppDragEnd, options?: InvokeOptions) => __TAURI_INVOKE<void>("drag_app", { key, end }, options),
+	/**
+	 *  A press on an app moved past the drag threshold: a drag began. Esc
+	 *  cancels it until `dragApp` says it ended.
+	 */
+	dragStarted: (options?: InvokeOptions) => __TAURI_INVOKE<void>("drag_started", undefined, options),
 	getAppIcons: (options?: InvokeOptions) => __TAURI_INVOKE<AppIcon[]>("get_app_icons", undefined, options),
 	getApps: (options?: InvokeOptions) => __TAURI_INVOKE<DockAppInfo[]>("get_apps", undefined, options),
 	/**  Brings one window forward (a click on its preview). */
 	focusWindow: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("focus_window", { id }, options),
 	getDockPlacement: (options?: InvokeOptions) => __TAURI_INVOKE<DockPlacement>("get_dock_placement", undefined, options),
+	/**
+	 *  How far a press may move, in physical pixels each way, and still be a
+	 *  click: Windows' drag threshold.
+	 */
+	getDragThreshold: (options?: InvokeOptions) => __TAURI_INVOKE<number>("get_drag_threshold", undefined, options),
 	getMenu: (options?: InvokeOptions) => __TAURI_INVOKE<MenuView_Serialize | null>("get_menu", undefined, options),
 	/**  The previews on screen now, for a previews UI that (re)loads. */
 	getPreview: (options?: InvokeOptions) => __TAURI_INVOKE<WindowPreview | null>("get_preview", undefined, options),
@@ -91,6 +106,7 @@ export const events = {
 	appsChanged: makeEvent<AppsChanged, AppsChanged>("apps-changed"),
 	dockPlacementChanged: makeEvent<DockPlacementChanged, DockPlacementChanged>("dock-placement-changed"),
 	dockPulse: makeEvent<DockPulse, DockPulse>("dock-pulse"),
+	dragEscape: makeEvent<DragEscape, DragEscape>("drag-escape"),
 	focusApps: makeEvent<FocusApps, FocusApps>("focus-apps"),
 	menuChanged: makeEvent<MenuChanged_Serialize, MenuChanged_Deserialize>("menu-changed"),
 	previewChanged: makeEvent<PreviewChanged_Serialize, PreviewChanged_Deserialize>("preview-changed"),
@@ -111,6 +127,22 @@ export type AppClick = {
 	/**  The app's slot, for the previews of an app with several windows. */
 	anchor: PxRect,
 };
+
+/**
+ *  How a drag of an app ended. `to` is the app's new place, counted from
+ *  the first app after Start.
+ */
+export type AppDragEnd = 
+/**  Dropped on the dock. */
+{ kind: "dropped"; to: number } | 
+/**  Alt+Shift+arrow. */
+{ kind: "keyboard"; to: number } | 
+/**  Esc during the drag. */
+{ kind: "escape" } | 
+/**  Released off the dock. */
+{ kind: "outside" } | 
+/**  The drag ended another way (the pointer was taken away). */
+{ kind: "lost" };
 
 /**  An app's icon, as a `data:image/png` URL. */
 export type AppIcon = {
@@ -197,6 +229,12 @@ export type DockWindowInfo = {
 	title: string,
 	minimized: boolean,
 };
+
+/**
+ *  Esc was pressed during a drag: the UI cancels it (and then reports it
+ *  with `dragApp`, as `escape`).
+ */
+export type DragEscape = null;
 
 /**
  *  The dock shortcut was pressed and the dock is in front: the UI puts

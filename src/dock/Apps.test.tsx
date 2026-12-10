@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
-import type { AppClick, AppIcon, PxRect, DockAppInfo, DockCore, DockPlacement } from "../ipc/core";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { AppClick, AppDragEnd, AppIcon, PxRect, DockAppInfo, DockCore, DockPlacement } from "../ipc/core";
 import { Apps, ENTER_WAIT_MS, appLabel } from "./Apps";
 import { PREVIEW_DWELL_MS } from "./usePreviewTrigger";
 import { readFileSync } from "node:fs";
@@ -19,6 +19,7 @@ function fakeCore(initial: DockAppInfo[], icons: AppIcon[] = []) {
   let appsListener: ((apps: DockAppInfo[]) => void) | undefined;
   let iconsListener: ((icons: AppIcon[]) => void) | undefined;
   let focusListener: (() => void) | undefined;
+  let escapeListener: (() => void) | undefined;
   const placement: DockPlacement = {
     edge: "bottom",
     size: "m",
@@ -60,18 +61,28 @@ function fakeCore(initial: DockAppInfo[], icons: AppIcon[] = []) {
     dockPressed: vi.fn(() => Promise.resolve()),
     returnKeyboard: vi.fn(() => Promise.resolve()),
     clickApp: vi.fn<(key: string, click: AppClick) => Promise<void>>(() => Promise.resolve()),
-    openAppMenu: vi.fn<(key: string, anchor: PxRect, keyboard: boolean, windowMenu: boolean) => Promise<void>>(
-      () => Promise.resolve(),
+    openAppMenu: vi.fn<(key: string, anchor: PxRect, keyboard: boolean, windowMenu: boolean) => Promise<void>>(() =>
+      Promise.resolve(),
     ),
     openStart: vi.fn(() => Promise.resolve()),
     showPreview: vi.fn<(key: string, anchor: PxRect) => Promise<void>>(() => Promise.resolve()),
     hidePreview: vi.fn(() => Promise.resolve()),
+    getDragThreshold: vi.fn(() => Promise.resolve(4)),
+    dragStarted: vi.fn(() => Promise.resolve()),
+    dragApp: vi.fn<(key: string, end: AppDragEnd) => Promise<void>>(() => Promise.resolve()),
+    onDragEscape: vi.fn((next: () => void) => {
+      escapeListener = next;
+      return Promise.resolve(() => {
+        escapeListener = undefined;
+      });
+    }),
   } satisfies DockCore;
   return {
     core,
     emitApps: (apps: DockAppInfo[]) => appsListener?.(apps),
     emitIcons: (added: AppIcon[]) => iconsListener?.(added),
     emitFocus: () => focusListener?.(),
+    emitEscape: () => escapeListener?.(),
   };
 }
 
@@ -248,10 +259,7 @@ describe("Apps", () => {
     render(<Apps core={core} edge="bottom" />);
     await settle();
     const buttons = screen.getAllByRole("button");
-    expect(buttons.map((button) => button.getAttribute("aria-label"))).toEqual([
-      "Start",
-      "Notepad, not running",
-    ]);
+    expect(buttons.map((button) => button.getAttribute("aria-label"))).toEqual(["Start", "Notepad, not running"]);
     fireEvent.click(screen.getByRole("button", { name: "Start" }));
     expect(core.openStart).toHaveBeenCalledTimes(1);
     expect(core.clickApp).not.toHaveBeenCalled();
@@ -376,5 +384,94 @@ describe("Apps", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("Apps drag to reorder", () => {
+  const apps = ["A", "B", "C"].map((name) => ({ ...notepad, key: name.toLowerCase(), name }));
+  const order = () => screen.getAllByRole("button", { name: /not running/ }).map((button) => button.textContent);
+
+  /** Lays the slots out 50 px apart on a 200 px glass (jsdom has no layout). */
+  function layOut(container: HTMLElement) {
+    container.getBoundingClientRect = () => new DOMRect(0, 0, 200, 60);
+    for (const slot of container.querySelectorAll<HTMLElement>("li[data-slot]")) {
+      const at = ["start", "a", "b", "c"].indexOf(slot.dataset.slot ?? "");
+      Object.defineProperty(slot, "offsetLeft", { value: at * 50, configurable: true });
+      Object.defineProperty(slot, "offsetWidth", { value: 50, configurable: true });
+    }
+  }
+
+  async function renderApps() {
+    const fake = fakeCore(apps);
+    const view = render(<Apps core={fake.core} edge="bottom" />);
+    await settle();
+    layOut(view.container);
+    return fake;
+  }
+
+  const button = (name: string) => screen.getByRole("button", { name: `${name}, not running` });
+  const pointer = (x: number, y = 30, buttons = 1) => ({ pointerId: 1, button: 0, buttons, clientX: x, clientY: y });
+
+  beforeEach(() => {
+    Element.prototype.setPointerCapture = vi.fn();
+    Element.prototype.releasePointerCapture = vi.fn();
+    Element.prototype.hasPointerCapture = vi.fn(() => true);
+  });
+
+  it("keeps a press that wobbles less than the system threshold a click", async () => {
+    const { core } = await renderApps();
+    fireEvent.pointerDown(button("A"), pointer(75));
+    fireEvent.pointerMove(button("A"), pointer(78, 32));
+    fireEvent.pointerUp(button("A"), pointer(78, 32, 0));
+    fireEvent.click(button("A"));
+    expect(core.dragStarted).not.toHaveBeenCalled();
+    expect(core.dragApp).not.toHaveBeenCalled();
+    expect(core.clickApp).toHaveBeenCalledTimes(1);
+  });
+
+  it("moves an app dropped on the dock, past the last app included, and is not also a click", async () => {
+    const { core } = await renderApps();
+    fireEvent.pointerDown(button("A"), pointer(75));
+    fireEvent.pointerMove(button("A"), pointer(85));
+    expect(core.dragStarted).toHaveBeenCalledTimes(1);
+    fireEvent.pointerMove(button("A"), pointer(190));
+    fireEvent.pointerUp(button("A"), pointer(190, 30, 0));
+    fireEvent.click(button("A"));
+    expect(core.clickApp).not.toHaveBeenCalled();
+    expect(core.dragApp).toHaveBeenCalledWith("a", { kind: "dropped", to: 2 });
+    expect(order()).toEqual(["B", "C", "A"]);
+  });
+
+  it("changes nothing when dropped off the dock or cancelled with Esc", async () => {
+    const { core, emitEscape } = await renderApps();
+    fireEvent.pointerDown(button("A"), pointer(75));
+    fireEvent.pointerMove(button("A"), pointer(140));
+    fireEvent.pointerUp(button("A"), pointer(140, -40, 0));
+    expect(core.dragApp).toHaveBeenLastCalledWith("a", { kind: "outside" });
+    expect(order()).toEqual(["A", "B", "C"]);
+
+    fireEvent.pointerDown(button("B"), pointer(125));
+    fireEvent.pointerMove(button("B"), pointer(60));
+    act(() => {
+      emitEscape();
+    });
+    // The release after Esc is not a drop.
+    fireEvent.pointerUp(button("B"), pointer(60, 30, 0));
+    expect(core.dragApp).toHaveBeenLastCalledWith("b", { kind: "escape" });
+    expect(core.dragApp).toHaveBeenCalledTimes(2);
+    expect(order()).toEqual(["A", "B", "C"]);
+  });
+
+  it("moves the focused app with Alt+Shift+arrows, keeps its focus and says where it went", async () => {
+    const { core } = await renderApps();
+    button("B").focus();
+    fireEvent.keyDown(button("B"), { key: "ArrowRight", altKey: true, shiftKey: true });
+    expect(order()).toEqual(["A", "C", "B"]);
+    expect(document.activeElement).toBe(button("B"));
+    expect(screen.getByRole("status").textContent).toBe("B, moved to position 3 of 3");
+    expect(core.dragApp).toHaveBeenCalledWith("b", { kind: "keyboard", to: 2 });
+    // Without both modifiers, arrows keep moving the focus only.
+    fireEvent.keyDown(button("B"), { key: "ArrowLeft", shiftKey: true });
+    expect(order()).toEqual(["A", "C", "B"]);
   });
 });

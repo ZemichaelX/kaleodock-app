@@ -109,13 +109,21 @@ Notes, row by row:
 - **Hover**: the name label is the taskbar's tooltip. The previews follow
   the pointer from app to app at once once they are open, and close 250 ms
   after the pointer leaves both the app and the previews.
-- **Drag**: press and move more than 4 px (the Windows drag threshold) to
-  pick an app up; the other apps make room; release to drop. Pinned apps
-  move among pinned apps and the new order is saved; running apps that
-  are not pinned move among themselves for as long as they run. Dragging
-  off the dock puts the app back. Differs: the taskbar lets a running app
-  sit between pinned ones and switches to an app's window when a file is
-  held over its button; the dock does neither yet (owner to decide).
+- **Drag**: as the taskbar. A press that moves further than Windows' drag
+  threshold (`SM_CXDRAG`, 4 px at 100%) picks the app up; less than that
+  stays a click, so a click that wobbles never becomes a drag. The icon
+  follows the pointer and the other apps slide apart to show where it
+  will land; releasing on the dock puts it there. Any app moves, pinned
+  or running, and a running app that is not pinned can sit between pins.
+  Pinned order is saved at once. An app that is not pinned keeps its place
+  while it runs and leaves when it closes; pinning it keeps it where it
+  is. Esc, or releasing off the dock, puts it back with nothing changed.
+  Start stays first; widgets and the tray never move with apps. Each drag
+  is logged (`apps: drag`, with the app, from, to and the result).
+  Scenarios `drag-reorder-restart`, `drag-unpinned-between-pins`,
+  `drag-esc`, `drag-outside`, `drag-windows-churn`, `drag-magnify`,
+  `click-wobble`. Differs: the taskbar switches to an app's window when a
+  file is held over its button; the dock does not.
 - **Win+1 to Win+9**: Windows keeps these for its own taskbar buttons even
   while the taskbar is hidden, so the dock can't take them. Differs.
 
@@ -171,6 +179,9 @@ Notes, row by row:
   running app comes to the front and the keyboard goes with it). Shift+Enter
   starts another copy. Shift+F10 or the Menu key opens the app menu. Esc
   gives the keyboard back to the window that was in front.
+- Alt+Shift+Left and Alt+Shift+Right (Up and Down on a side dock) move the
+  focused app one place, as a drag would, and keep the focus on it.
+  Narrator says its new place ("Notepad, moved to position 3 of 7").
 - After the shortcut, mouse clicks behave exactly as without it: the next
   click decides from what is in front at that moment (the dock).
 
@@ -243,3 +254,10 @@ to find the race, never to wait longer.
 | `attention` | A flash shows attention; bringing the window forward clears it |
 | `hung-app` | A click on an app that stops answering never stalls the dock; a click on another app still acts |
 | `store-app` | Calculator (Settings where it is not installed): click, minimise, restore |
+| `drag-reorder-restart` | Drag a pin to a new place; after a restart the order is kept |
+| `drag-unpinned-between-pins` | Drag a running app that is not pinned between two pins; it stays there, and leaves when it closes |
+| `drag-esc` | Esc during a drag puts the app back; nothing moves or is saved |
+| `drag-outside` | Releasing off the dock puts the app back; nothing moves or is saved |
+| `drag-windows-churn` | The dragged app's windows open and close during the drag; the drop still lands |
+| `drag-magnify` | A drag with magnify on lands where the slot showed |
+| `click-wobble` | A press that wobbles a few pixels is still a click |
