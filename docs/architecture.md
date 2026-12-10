@@ -369,6 +369,26 @@ UI asks.
   most recent window; if one of its windows is already in front, step to
   the next; if its only window is in front, minimise it. Shift or middle
   click starts another copy.
+- **Starting**: an app started from the dock is marked starting
+  (`kaleo_core::apps::Starting`) until it has a window more than when it
+  was started, or for 10 s. The slot pulses (opacity only; a steady dim
+  with reduced motion) and reads "starting", and plain clicks on it are
+  ignored meanwhile, so a slow app is not started again and again. Shift or
+  middle click still starts another copy. A one-shot timer ends the state
+  at 10 s; nothing polls.
+- **Attention**: a flashing window marks its app until the window comes
+  to the front. The slot uses the Figma Attention state's soft accent glow
+  and tinted well, with a wider dot, never an outline: a crisp accent line
+  is the keyboard focus ring.
+- **Keyboard and screen readers**: Win+Alt+D focuses the dock
+  (`kaleo_core::win::hotkey`, `RegisterHotKey` on its own thread; where
+  Windows keeps Win+Alt+D for its clock, Ctrl+Win+Alt+D, and the log says
+  which). Focus lands on the app in front, else the first app; Tab and the
+  arrow keys move, Enter opens, the menu key or Shift+F10 opens the menu.
+  The dock is a landmark named "Kaleo Dock" holding a list named "Apps";
+  each app is a button in a list item, named for its app, window count and
+  state ("Telegram, 1 window, wants attention"). WebView2 hands this to UI
+  Automation, so Narrator reads it.
 - **Menu**: recent files where Windows keeps them for the app
   (`IApplicationDocumentLists`), the app, pin or unpin, close the window(s).
 - **Not in v1**: taskbar badges and progress. Windows has no public API
@@ -451,8 +471,14 @@ The rules in `taskbar-guard`:
    journal carries the user's original forward: a dock that starts meanwhile
    reads the original from it, never the live value, which may be ours or
    one Windows changed. A failed restore keeps the journal for the next try.
-5. A corrupt journal restores to a pinned, visible taskbar.
-6. Restorers skip if a Kaleo Dock instance is running (it owns
+5. After an unexpected end (End task, a crash: any exit code but 0) with
+   the user's auto-hide on, the watchdog also shows the taskbar for 3 s,
+   by moving its window to where Explorer shows it on hover, then back.
+   Otherwise the restored taskbar is back but hidden, and the screen's edge
+   looks empty. The setting is not touched, and if the pointer is on the
+   taskbar when the 3 s end, Explorer hides it as usual.
+6. A corrupt journal restores to a pinned, visible taskbar.
+7. Restorers skip if a Kaleo Dock instance is running (it owns
    `Local\KaleoDock.Instance`), so a late watchdog can't undo a new instance.
    They hold the lock while they restore, so a new instance can't start
    halfway through one.
