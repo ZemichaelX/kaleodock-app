@@ -143,6 +143,7 @@ fn create(app: &AppHandle) {
     .skip_taskbar(true)
     .focused(false)
     .visible(false)
+    .theme(Some(crate::tone::window_theme()))
     .data_directory(crate::dock::webview_data_dir())
     .additional_browser_args(&crate::dock::browser_args())
     .build();

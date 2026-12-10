@@ -24,6 +24,8 @@ mod menu;
 mod preview;
 #[cfg(windows)]
 mod shortcut;
+#[cfg(windows)]
+mod tone;
 
 use std::process::ExitCode;
 

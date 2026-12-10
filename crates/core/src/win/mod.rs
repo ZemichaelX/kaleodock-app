@@ -15,6 +15,7 @@ pub mod start;
 pub mod startup;
 pub mod theme;
 pub mod thumbnail;
+pub mod wallpaper;
 pub mod watch;
 pub mod watchdog;
 pub mod wheel;

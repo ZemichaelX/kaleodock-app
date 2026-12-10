@@ -158,6 +158,10 @@ const rgba = (h) => {
   return `[${n.join(", ")}]`;
 };
 
+const clearFill = Object.fromEntries(
+  ["light", "dark"].map((mode) => [mode, source.glass.clear[mode].fillVar.split(" ").find(isHex)]),
+);
+
 const rs = `// ${banner}
 //! Dock metrics from the design tokens, in device-independent pixels.
 
@@ -182,6 +186,13 @@ pub const SHADOW_BLUR: f64 = ${drop.clear.blur.toFixed(1)};
 /// Shadow colour as RGBA, light and dark.
 pub const SHADOW_LIGHT: [u8; 4] = ${rgba(drop.light)};
 pub const SHADOW_DARK: [u8; 4] = ${rgba(drop.dark)};
+
+/// Primary ink of each tone, and the Clear glass fill under it, as RGBA.
+/// The core picks the dock's tone from these and the wallpaper behind it.
+pub const INK_LIGHT: [u8; 4] = ${rgba(source.color.ink.primary.light)};
+pub const INK_DARK: [u8; 4] = ${rgba(source.color.ink.primary.dark)};
+pub const GLASS_CLEAR_LIGHT: [u8; 4] = ${rgba(clearFill.light)};
+pub const GLASS_CLEAR_DARK: [u8; 4] = ${rgba(clearFill.dark)};
 `;
 
 const outputs = {

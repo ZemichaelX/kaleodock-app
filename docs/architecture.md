@@ -295,6 +295,37 @@ What the numbers decided:
   on to. Its one-off render runs just after the dock appears, so it doesn't
   delay start-up.
 
+## Tone (Auto)
+
+The dock's ink follows the wallpaper behind it (`docs/decisions.md`: Auto
+follows the Scene and the wallpaper tone). `kaleo_core::tone` is pure and
+unit-tested; `kaleo_core::win::wallpaper` and the app's `tone` module feed it.
+
+1. `IDesktopWallpaper` gives the picture set for the dock's monitor, its fit
+   (Center, Tile, Stretch, Fit, Fill, Span) and the background colour.
+2. WIC reads the picture through a scaler, at most 256 px on its longer side;
+   the full-size picture is never held. It is read again only when the file,
+   its modified time, the fit or the colour changes.
+3. `tone::coverage` works out which part of the picture lies under the
+   dock's glass for that fit, and how much of the glass is over the plain
+   background colour instead (Center, Fit, Tile). Those pixels are averaged
+   in linear light.
+4. `tone::pick` lays each tone's Clear glass fill over that colour, as the
+   web view blends it, and measures the contrast of each tone's ink there.
+   The tone whose ink wins by 1.25 times or more is used. A mid-tone picture,
+   where neither ink clearly wins, and a wallpaper that can't be read, follow
+   Windows' app theme.
+5. The tone goes to every web view as its `prefers-color-scheme`
+   (`WebviewWindow::set_theme`, which WebView2 applies as its preferred colour
+   scheme), so the CSS is unchanged, and to the native shadow.
+
+A thread does the reading. It sleeps on a channel and is woken when the dock
+is placed somewhere new (start, a display or monitor change, a new size) and
+on `WM_SETTINGCHANGE`. A burst of requests is read once. Scenes will add
+their own request when they land. The design job checks a light wallpaper
+with Windows in dark mode (Light ink), a dark wallpaper set while the dock
+runs (Dark ink, no restart) and a mid-grey one (Windows decides).
+
 ## Event flow
 
 Nothing polls. Every reaction starts from a Windows event:
@@ -310,7 +341,7 @@ Nothing polls. Every reaction starts from a Windows event:
 | `WM_DISPLAYCHANGE`, `WM_DPICHANGED` | dock window subclass | Re-claims the band at the new size and scale |
 | `PBT_APMRESUMEAUTOMATIC` | dock window subclass | Re-asserts the hide and the band after sleep |
 | `WM_ENDSESSION` | dock window subclass | Restores the taskbar before sign-out or shutdown |
-| `WM_SETTINGCHANGE`, `WM_SYSCOLORCHANGE` | dock window subclass | Redraws the shadow if light/dark changed; hides it in high contrast |
+| `WM_SETTINGCHANGE`, `WM_SYSCOLORCHANGE` | dock window subclass | The tone looks at the wallpaper again (a new wallpaper, a slideshow step and a new app theme all arrive this way); the shadow is redrawn if its look changed and hidden in high contrast |
 | A file in the data folder changes | settings thread, blocked in `WaitForSingleObject` | Re-reads `settings.json`, applies dock changes live |
 | Named event `Local\KaleoDock.Quit` | app, blocked on a thread | Clean exit (`kaleo-dock.exe --quit`, the installer) |
 | Named event `Local\KaleoDock.Show` | the same thread | A second launch: the dock pulses and sets `Local\KaleoDock.Shown` so that copy exits at once. Once Settings exists (step 7), a second launch opens it instead |

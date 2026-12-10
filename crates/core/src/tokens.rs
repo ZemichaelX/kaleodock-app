@@ -22,3 +22,10 @@ pub const SHADOW_BLUR: f64 = 32.0;
 /// Shadow colour as RGBA, light and dark.
 pub const SHADOW_LIGHT: [u8; 4] = [22, 24, 27, 31];
 pub const SHADOW_DARK: [u8; 4] = [0, 0, 0, 71];
+
+/// Primary ink of each tone, and the Clear glass fill under it, as RGBA.
+/// The core picks the dock's tone from these and the wallpaper behind it.
+pub const INK_LIGHT: [u8; 4] = [22, 24, 27, 255];
+pub const INK_DARK: [u8; 4] = [244, 241, 234, 255];
+pub const GLASS_CLEAR_LIGHT: [u8; 4] = [251, 250, 247, 26];
+pub const GLASS_CLEAR_DARK: [u8; 4] = [14, 16, 20, 51];

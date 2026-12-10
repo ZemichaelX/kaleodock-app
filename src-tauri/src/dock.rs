@@ -169,6 +169,11 @@ pub fn geometry() -> Option<Geometry> {
     geometry
 }
 
+/// The tone changed (on the main thread): the shadow follows it.
+pub fn tone_changed() {
+    with_dock(DockController::redraw_shadow);
+}
+
 /// The pointer arrived on the dock (`true`) or left it (`false`).
 pub fn set_hover<R: Runtime>(app: &AppHandle<R>, on: bool) {
     let _ = app.run_on_main_thread(move || with_dock(|dock| dock.set_hover(on)));
@@ -202,6 +207,7 @@ pub fn start(
         .skip_taskbar(true)
         .focused(false)
         .visible(false)
+        .theme(Some(crate::tone::window_theme()))
         .data_directory(webview_data_dir())
         .additional_browser_args(&browser_args())
         .build()?;
@@ -395,14 +401,11 @@ impl DockController {
                 let _ = lock(&self.taskbar).restore();
             }
             ShellEvent::SettingsChanged => {
-                // Light/dark or high contrast may have changed. Redraws the
-                // shadow only if its look actually changed.
-                if self.moving.is_none()
-                    && let Some(placed) = self.placed
-                {
-                    self.draw_shadow(&placed);
-                    self.show_shadow();
-                }
+                // The wallpaper, the app theme or high contrast may have
+                // changed: the tone looks again, and the shadow is redrawn
+                // only if its look actually changed.
+                crate::tone::settings_changed();
+                self.redraw_shadow();
             }
             ShellEvent::Shown => self.draw_deferred_shadow(),
         }
@@ -483,6 +486,7 @@ impl DockController {
             "dock placed"
         );
         self.placed = Some(placed);
+        crate::tone::placed(placed.monitor, placed.glass);
         self.draw_shadow(&placed);
         self.show_shadow();
         self.publish(&placed, window, 0);
@@ -650,6 +654,16 @@ impl DockController {
         );
     }
 
+    /// Draws the shadow again for a new tone or system setting.
+    fn redraw_shadow(&mut self) {
+        if self.moving.is_none()
+            && let Some(placed) = self.placed
+        {
+            self.draw_shadow(&placed);
+            self.show_shadow();
+        }
+    }
+
     /// Redraws the shadow bitmap if its look changed, else just moves it.
     fn draw_shadow(&mut self, placed: &Placed) {
         if self.shadow_deferred {
@@ -663,7 +677,7 @@ impl DockController {
             glass.width(),
             glass.height(),
             placed.scale,
-            theme::apps_use_dark(),
+            crate::tone::current().is_dark(),
         );
         match shadow.update(spec, glass) {
             Ok(Some(redraw)) => info!(

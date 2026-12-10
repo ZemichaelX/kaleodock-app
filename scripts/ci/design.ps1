@@ -128,14 +128,23 @@ function Write-Shots {
 
 # A busy wallpaper: a soft gradient with bright and dark shapes, so glass,
 # glow and ink are seen over detail, not over a flat colour.
-function New-Wallpaper([string]$Tone) {
-    $path = Join-Path $work "wallpaper-$Tone.bmp"
+# The plain ones (a soft gradient, or one flat mid-grey) are for the tone
+# check, where the picture alone must decide.
+function New-Wallpaper([string]$Tone, [switch]$Plain) {
+    $kind = if ($Plain) { "plain-$Tone" } else { $Tone }
+    $path = Join-Path $work "wallpaper-$kind.bmp"
     $bitmap = New-Object Drawing.Bitmap 1920, 1080
     $g = [Drawing.Graphics]::FromImage($bitmap)
-    $from, $to = if ($Tone -eq 'light') { '#EDE6DA', '#B9D3E8' } else { '#141820', '#3A2C4A' }
+    $from, $to = switch ($Tone) { 'light' { '#EDE6DA', '#B9D3E8' } 'dark' { '#141820', '#3A2C4A' } default { '#767676', '#767676' } }
     $rect = New-Object Drawing.Rectangle 0, 0, 1920, 1080
     $brush = New-Object Drawing.Drawing2D.LinearGradientBrush($rect, [Drawing.ColorTranslator]::FromHtml($from), [Drawing.ColorTranslator]::FromHtml($to), 30.0)
     $g.FillRectangle($brush, $rect)
+    if ($Plain) {
+        $g.Dispose()
+        $bitmap.Save($path, [Drawing.Imaging.ImageFormat]::Bmp)
+        $bitmap.Dispose()
+        return $path
+    }
     $random = New-Object Random 7
     $colours = if ($Tone -eq 'light') { '#F2B134', '#E5604B', '#5FA8D3', '#F7F5F0', '#2E4057', '#8BC34A' } else { '#F2B134', '#E5604B', '#5FA8D3', '#0B0D11', '#C9D6DF', '#7E57C2' }
     for ($i = 0; $i -lt 90; $i++) {
@@ -151,13 +160,58 @@ function New-Wallpaper([string]$Tone) {
     return $path
 }
 
-function Set-Tone([string]$Tone) {
+function Set-AppTheme([string]$Tone) {
     $light = if ($Tone -eq 'light') { 1 } else { 0 }
     $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
     Set-ItemProperty -Path $key -Name AppsUseLightTheme -Value $light -Type DWord
     Set-ItemProperty -Path $key -Name SystemUsesLightTheme -Value $light -Type DWord
-    # SPI_SETDESKWALLPAPER, saved and broadcast.
-    [void][KaleoCi.Design]::SystemParametersInfoW(0x0014, 0, (New-Wallpaper $Tone), 3)
+}
+
+# SPI_SETDESKWALLPAPER, saved and broadcast to every window, as Settings does.
+function Set-Wallpaper([string]$Path) {
+    [void][KaleoCi.Design]::SystemParametersInfoW(0x0014, 0, $Path, 3)
+}
+
+function Set-Tone([string]$Tone) {
+    Set-AppTheme $Tone
+    Set-Wallpaper (New-Wallpaper $Tone)
+}
+
+# Auto tone: the wallpaper behind the dock picks the ink, whatever Windows'
+# app theme says, and a new wallpaper is picked up while the dock runs.
+# Where the picture is mid-grey, Windows' app theme decides.
+function Test-WallpaperTone {
+    Set-DisplayScale 100
+    $script:prefix = '100-tone'
+    Write-Host '== Auto tone follows the wallpaper'
+    Set-AppTheme 'dark'
+    Set-Wallpaper (New-Wallpaper 'light' -Plain)
+    $at = Get-LogLength
+    $run = Start-Dock $dock
+    try {
+        $steps = @(
+            @{ Theme = 'dark'; Wallpaper = $null; Expect = 'tone=Light reason=Wallpaper'; Shot = 'i-light-wallpaper-windows-dark' }
+            @{ Theme = 'dark'; Wallpaper = (New-Wallpaper 'dark' -Plain); Expect = 'tone=Dark reason=Wallpaper'; Shot = 'j-dark-wallpaper-while-running' }
+            @{ Theme = 'light'; Wallpaper = (New-Wallpaper 'grey' -Plain); Expect = 'tone=Light reason=MidToneFollowsWindows'; Shot = 'k-grey-wallpaper-windows-light' }
+        )
+        foreach ($step in $steps) {
+            Set-AppTheme $step.Theme
+            if ($step.Wallpaper) { Set-Wallpaper $step.Wallpaper }
+            $found = $false
+            try {
+                Wait-Until -TimeoutMs 8000 -What $step.Expect -Condition { (Read-LogSince $at) -match "tone: picked $($step.Expect)" } | Out-Null
+                $found = $true
+            } catch {
+                (Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'tone:' } | Select-Object -Last 6 | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+            }
+            Assert $found "the dock picks $($step.Expect) ($($step.Shot))"
+            $at = Get-LogLength
+            Start-Sleep -Milliseconds 600
+            Save-Dock $step.Shot
+        }
+    } finally {
+        Stop-Dock $dock $run.Process
+    }
 }
 
 # --- Test apps: one window, and one that flashes on request ----------------
@@ -310,6 +364,7 @@ try {
             }
         }
     }
+    Test-WallpaperTone
 } finally {
     Set-DisplayScale 100
     [void](Set-DisplayResolution $original.Width $original.Height)
