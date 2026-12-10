@@ -40,8 +40,7 @@ function AppSlot({ app, icon, core, preview }: SlotProps) {
     void core.openAppMenu(app.key);
   };
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey))
-      openMenu(event);
+    if (event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey)) openMenu(event);
   };
   return (
     <li data-slot>
@@ -59,9 +58,7 @@ function AppSlot({ app, icon, core, preview }: SlotProps) {
         onPointerLeave={preview.leave}
         onClick={(event) => {
           preview.dismiss();
-          void (event.shiftKey
-            ? core.launchApp(app.key)
-            : core.clickApp(app.key));
+          void (event.shiftKey ? core.launchApp(app.key) : core.clickApp(app.key));
         }}
         onAuxClick={(event) => {
           if (event.button !== 1) return;
@@ -80,9 +77,7 @@ function AppSlot({ app, icon, core, preview }: SlotProps) {
           {icon ? (
             <img className="app-icon" src={icon} alt="" draggable={false} />
           ) : (
-            <span className="app-icon app-icon-blank">
-              {app.name.slice(0, 1)}
-            </span>
+            <span className="app-icon app-icon-blank">{app.name.slice(0, 1)}</span>
           )}
         </span>
         <span className="app-dot" />
@@ -100,13 +95,7 @@ const START_SQUARES = [
 ] as const;
 
 /** The Start button, first in the dock: opens the Start menu. */
-function StartSlot({
-  core,
-  preview,
-}: {
-  core: DockCore;
-  preview: PreviewTrigger;
-}) {
+function StartSlot({ core, preview }: { core: DockCore; preview: PreviewTrigger }) {
   return (
     <li data-slot>
       <button
@@ -123,11 +112,7 @@ function StartSlot({
       >
         <span className="app-art" data-art>
           <span className="app-well" />
-          <svg
-            className="app-icon start-icon"
-            viewBox="0 0 24 24"
-            aria-hidden="true"
-          >
+          <svg className="app-icon start-icon" viewBox="0 0 24 24" aria-hidden="true">
             <defs>
               <linearGradient id="start-mark" x1="0" y1="0" x2="1" y2="1">
                 <stop offset="0" stopColor="#4DC2FF" />
@@ -135,14 +120,7 @@ function StartSlot({
               </linearGradient>
             </defs>
             {START_SQUARES.map(([x, y]) => (
-              <rect
-                key={`${String(x)}-${String(y)}`}
-                x={x}
-                y={y}
-                width="9.5"
-                height="9.5"
-                rx="1.5"
-              />
+              <rect key={`${String(x)}-${String(y)}`} x={x} y={y} width="9.5" height="9.5" rx="1.5" />
             ))}
           </svg>
         </span>
@@ -155,26 +133,15 @@ function StartSlot({
 function moveFocus(event: KeyboardEvent<HTMLUListElement>, vertical: boolean) {
   const back = vertical ? "ArrowUp" : "ArrowLeft";
   const ahead = vertical ? "ArrowDown" : "ArrowRight";
-  if (
-    event.key !== back &&
-    event.key !== ahead &&
-    event.key !== "Home" &&
-    event.key !== "End"
-  )
-    return;
-  const buttons = [
-    ...event.currentTarget.querySelectorAll<HTMLButtonElement>("button.app"),
-  ];
+  if (event.key !== back && event.key !== ahead && event.key !== "Home" && event.key !== "End") return;
+  const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>("button.app")];
   const at = buttons.findIndex((button) => button === document.activeElement);
   const next =
     event.key === "Home"
       ? 0
       : event.key === "End"
         ? buttons.length - 1
-        : Math.min(
-            buttons.length - 1,
-            Math.max(0, at + (event.key === ahead ? 1 : -1)),
-          );
+        : Math.min(buttons.length - 1, Math.max(0, at + (event.key === ahead ? 1 : -1)));
   buttons[next]?.focus();
   event.preventDefault();
   event.stopPropagation();
@@ -206,12 +173,9 @@ export function Apps({ core, edge }: AppsProps) {
       .onFocusApps(() => {
         const element = list.current;
         if (!element) return;
-        const buttons =
-          element.querySelectorAll<HTMLButtonElement>("button.app");
+        const buttons = element.querySelectorAll<HTMLButtonElement>("button.app");
         const target =
-          element.querySelector<HTMLButtonElement>("button.app[data-active]") ??
-          buttons[1] ??
-          buttons[0];
+          element.querySelector<HTMLButtonElement>("button.app[data-active]") ?? buttons[1] ?? buttons[0];
         target?.focus({ focusVisible: true });
       })
       .then((unlisten) => {
@@ -267,13 +231,7 @@ export function Apps({ core, edge }: AppsProps) {
     >
       <StartSlot core={core} preview={preview} />
       {apps.map((app) => (
-        <AppSlot
-          key={app.key}
-          app={app}
-          icon={icons.get(app.key)}
-          core={core}
-          preview={preview}
-        />
+        <AppSlot key={app.key} app={app} icon={icons.get(app.key)} core={core} preview={preview} />
       ))}
     </ul>
   );

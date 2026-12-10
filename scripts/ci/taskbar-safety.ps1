@@ -327,12 +327,53 @@ Record 'Quit, then start again within 100 ms: the new copy runs and keeps the ta
     Assert-Restored
 }
 
+# Samples where the primary taskbar is for $Ms: on screen means visible and
+# inside its monitor, not slid off the edge by auto-hide. Returns when it
+# first came on screen, its longest stretch on screen, and whether it is on
+# screen at the end.
+function Watch-TaskbarOnScreen([int]$Ms) {
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $first = $null
+    $since = $null
+    $longest = 0
+    $on = $false
+    $spans = @()
+    while ($clock.ElapsedMilliseconds -lt $Ms) {
+        $tray = [KaleoCi.Native]::FindWindowW('Shell_TrayWnd', [NullString]::Value)
+        $on = $false
+        if ($tray -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($tray)) {
+            $r = Get-WindowRect $tray
+            $m = Get-MonitorRect $tray
+            $on = $r.Left -ge $m.Left -and $r.Top -ge $m.Top -and $r.Right -le $m.Right -and $r.Bottom -le $m.Bottom
+        }
+        $now = $clock.ElapsedMilliseconds
+        if ($on -and $null -eq $since) {
+            $since = $now
+            if ($null -eq $first) { $first = $now }
+        } elseif (-not $on -and $null -ne $since) {
+            $spans += "$since-$now ms"
+            $longest = [Math]::Max($longest, $now - $since)
+            $since = $null
+        }
+        Start-Sleep -Milliseconds 50
+    }
+    if ($null -ne $since) {
+        $spans += "$since ms-end"
+        $longest = [Math]::Max($longest, $clock.ElapsedMilliseconds - $since)
+    }
+    $summary = if ($spans.Count -gt 0) { $spans -join ', ' } else { 'never' }
+    return [pscustomobject]@{ First = $first; Longest = $longest; OnAtEnd = $on; Summary = $summary }
+}
+
 # A user who has auto-hide on must keep it, however the dock ends, and not
 # just for a moment. The owner's PC: a menu Quit put it back, Windows turned
 # it off again within half a minute, and the next start took "off" for the
 # user's setting. Each way of ending gets two full rounds with a wait after
 # each, and every start must see the user's "on".
-function Test-AutoHideKept([string]$How, [scriptblock]$End) {
+#
+# After an unexpected end (End task, a crash) the watchdog also shows the
+# auto-hidden taskbar for about 3 s, so the user sees it is back.
+function Test-AutoHideKept([string]$How, [scriptblock]$End, [bool]$ExpectPeek = $false) {
     Set-UserAutoHide $true
     try {
         foreach ($round in 1, 2) {
@@ -340,7 +381,15 @@ function Test-AutoHideKept([string]$How, [scriptblock]$End) {
             $run = Start-Dock $dock
             Assert-Hidden
             Assert ((Read-LogSince $offset) -match 'original_autohide=true') "round ${round}: the dock should start with the user's auto-hide on as the original"
+            [void][KaleoCi.Native]::SetCursorPos(0, 0)
             & $End $run
+            $peek = Watch-TaskbarOnScreen 7000
+            Write-Host "Round ${round}, ${How}: taskbar on screen $($peek.Summary)"
+            if ($ExpectPeek) {
+                Assert ($null -ne $peek.First -and $peek.First -le 2500) "round ${round}: the taskbar should come on screen within 2.5 s of ${How} (on screen $($peek.Summary))"
+                Assert ($peek.Longest -ge 2000 -and $peek.Longest -le 4500) "round ${round}: the taskbar should stay on screen about 3 s (on screen $($peek.Summary))"
+                Assert (-not $peek.OnAtEnd) "round ${round}: auto-hide should take the taskbar away again (on screen $($peek.Summary))"
+            }
             Assert-Restored -ExpectAutoHide $true
             Start-Sleep -Seconds 5
             $live = Get-TaskbarAutoHide
@@ -377,7 +426,7 @@ Record 'Auto-hide on is kept: the watchdog restores after a crash, twice' {
     Test-AutoHideKept 'a crash' {
         param($run)
         Stop-Process -Id $run.Process.Id -Force
-    }
+    } -ExpectPeek $true
 }
 
 Record 'Auto-hide on is kept: End task, twice' {
@@ -387,7 +436,7 @@ Record 'Auto-hide on is kept: End task, twice' {
         & taskkill.exe /PID $run.Process.Id | Out-Null
         Start-Sleep -Seconds 1
         if (-not $run.Process.HasExited) { & taskkill.exe /F /PID $run.Process.Id | Out-Null }
-    }
+    } -ExpectPeek $true
 }
 
 Record 'Auto-hide on is kept: the sign-in safety net restores, twice' {

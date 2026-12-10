@@ -30,12 +30,8 @@ function fakeCore() {
     ready: vi.fn(() => Promise.resolve()),
     settled: vi.fn(() => Promise.resolve()),
     openMenu: vi.fn(() => Promise.resolve()),
-    setActive: vi.fn<(active: boolean) => Promise<void>>(() =>
-      Promise.resolve(),
-    ),
-    reportHoverFrame: vi.fn<(latencyUs: number) => Promise<void>>(() =>
-      Promise.resolve(),
-    ),
+    setActive: vi.fn<(active: boolean) => Promise<void>>(() => Promise.resolve()),
+    reportHoverFrame: vi.fn<(latencyUs: number) => Promise<void>>(() => Promise.resolve()),
     onPulse: vi.fn((next: () => void) => {
       pulseListener = next;
       return Promise.resolve(stopPulse);
@@ -49,9 +45,7 @@ function fakeCore() {
     launchApp: vi.fn(() => Promise.resolve()),
     openAppMenu: vi.fn(() => Promise.resolve()),
     openStart: vi.fn(() => Promise.resolve()),
-    showPreview: vi.fn<(key: string, anchor: PxRect) => Promise<void>>(() =>
-      Promise.resolve(),
-    ),
+    showPreview: vi.fn<(key: string, anchor: PxRect) => Promise<void>>(() => Promise.resolve()),
     hidePreview: vi.fn(() => Promise.resolve()),
   } satisfies DockCore;
   return {
@@ -191,10 +185,7 @@ describe("Dock", () => {
         emit(off);
       });
       expect(animate).toHaveBeenCalledTimes(1);
-      expect(animate.mock.calls[0]?.[0]).toEqual([
-        { transform: "translateY(12px)" },
-        { transform: "none" },
-      ]);
+      expect(animate.mock.calls[0]?.[0]).toEqual([{ transform: "translateY(12px)" }, { transform: "none" }]);
       // While moving, anchored to the screen-edge side at the new 20 px gap.
       expect(glass.style.bottom).toBe("20px");
 
@@ -215,17 +206,15 @@ describe("Dock", () => {
 
     it("jumps straight there with reduced motion", async () => {
       const animate = vi.spyOn(Element.prototype, "animate");
-      const media = vi
-        .spyOn(window, "matchMedia")
-        .mockImplementation(
-          (query) =>
-            ({
-              matches: true,
-              media: query,
-              addEventListener: vi.fn(),
-              removeEventListener: vi.fn(),
-            }) as unknown as MediaQueryList,
-        );
+      const media = vi.spyOn(window, "matchMedia").mockImplementation(
+        (query) =>
+          ({
+            matches: true,
+            media: query,
+            addEventListener: vi.fn(),
+            removeEventListener: vi.fn(),
+          }) as unknown as MediaQueryList,
+      );
       const { core, emit } = await mounted();
       act(() => {
         emit(off);
@@ -264,25 +253,17 @@ describe("Dock", () => {
       });
       const targets = animate.mock.contexts;
       expect(targets).toEqual([band, glow]);
-      const [bandFrames, glowFrames] = animate.mock.calls.map(
-        (call) => call[0],
-      );
+      const [bandFrames, glowFrames] = animate.mock.calls.map((call) => call[0]);
       expect(bandFrames).toEqual([
         { transform: "scale(1)" },
         { transform: "scale(0.97)", offset: 0.35 },
         { transform: "scale(1)" },
       ]);
-      expect(glowFrames).toEqual([
-        { opacity: 0 },
-        { opacity: 0.35, offset: 0.3 },
-        { opacity: 0 },
-      ]);
+      expect(glowFrames).toEqual([{ opacity: 0 }, { opacity: 0.35, offset: 0.3 }, { opacity: 0 }]);
       for (const frames of [bandFrames, glowFrames]) {
         for (const frame of frames as Keyframe[]) {
           const animated = Object.keys(frame).filter((key) => key !== "offset");
-          expect(
-            animated.every((key) => key === "transform" || key === "opacity"),
-          ).toBe(true);
+          expect(animated.every((key) => key === "transform" || key === "opacity")).toBe(true);
         }
       }
       animate.mockRestore();
@@ -290,17 +271,15 @@ describe("Dock", () => {
 
     it("only glows with reduced motion", async () => {
       const animate = vi.spyOn(Element.prototype, "animate");
-      const media = vi
-        .spyOn(window, "matchMedia")
-        .mockImplementation(
-          (query) =>
-            ({
-              matches: true,
-              media: query,
-              addEventListener: vi.fn(),
-              removeEventListener: vi.fn(),
-            }) as unknown as MediaQueryList,
-        );
+      const media = vi.spyOn(window, "matchMedia").mockImplementation(
+        (query) =>
+          ({
+            matches: true,
+            media: query,
+            addEventListener: vi.fn(),
+            removeEventListener: vi.fn(),
+          }) as unknown as MediaQueryList,
+      );
       const { pulse, glow } = await mountedForPulse();
       animate.mockClear();
       act(() => {

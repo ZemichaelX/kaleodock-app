@@ -55,8 +55,5 @@ export function step(spring: Spring, target: number, dt: number): Spring {
 }
 
 export function atRest(spring: Spring, target: number): boolean {
-  return (
-    Math.abs(spring.value - target) < restScale &&
-    Math.abs(spring.velocity) < restSpeed
-  );
+  return Math.abs(spring.value - target) < restScale && Math.abs(spring.velocity) < restSpeed;
 }

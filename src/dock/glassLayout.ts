@@ -28,11 +28,7 @@ const innerSide: Record<DockPlacement["edge"], Side> = {
  * never makes the glass jump. `holdEdge` is the UI's part of that: the glass
  * is moving, or the pointer is on the dock and the window grows next.
  */
-export function glassStyle(
-  placement: DockPlacement,
-  ratio: number,
-  holdEdge: boolean,
-): CSSProperties {
+export function glassStyle(placement: DockPlacement, ratio: number, holdEdge: boolean): CSSProperties {
   const px = (physical: number) => `${String(physical / ratio)}px`;
   const horizontal = placement.edge === "bottom" || placement.edge === "top";
   const style: CSSProperties = horizontal

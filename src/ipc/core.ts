@@ -1,23 +1,9 @@
 // The only module that talks to the Rust core. Components get a `DockCore`
 // so tests can pass a fake one.
 import { commands, events } from "./bindings";
-import type {
-  AppIcon,
-  PxRect,
-  DockAppInfo,
-  DockPlacement,
-  PreviewTile,
-  WindowPreview,
-} from "./bindings";
+import type { AppIcon, PxRect, DockAppInfo, DockPlacement, PreviewTile, WindowPreview } from "./bindings";
 
-export type {
-  AppIcon,
-  PxRect,
-  DockAppInfo,
-  DockPlacement,
-  PreviewTile,
-  WindowPreview,
-};
+export type { AppIcon, PxRect, DockAppInfo, DockPlacement, PreviewTile, WindowPreview };
 
 /** Where app icons come from: every Kaleo window that shows apps. */
 export interface IconSource {
@@ -27,9 +13,7 @@ export interface IconSource {
 
 export interface DockCore extends IconSource {
   getPlacement: () => Promise<DockPlacement>;
-  onPlacement: (
-    listener: (placement: DockPlacement) => void,
-  ) => Promise<() => void>;
+  onPlacement: (listener: (placement: DockPlacement) => void) => Promise<() => void>;
   ready: () => Promise<void>;
   settled: () => Promise<void>;
   openMenu: () => Promise<void>;
@@ -57,9 +41,7 @@ export interface DockCore extends IconSource {
 /** What the window previews ask of the core. */
 export interface PreviewCore extends IconSource {
   getPreview: () => Promise<WindowPreview | null>;
-  onPreview: (
-    listener: (preview: WindowPreview | null) => void,
-  ) => Promise<() => void>;
+  onPreview: (listener: (preview: WindowPreview | null) => void) => Promise<() => void>;
   /** Layout `seq` is painted: the core shows the window and thumbnails. */
   previewDrawn: (seq: number) => Promise<void>;
   scrollPreview: (first: number) => Promise<void>;

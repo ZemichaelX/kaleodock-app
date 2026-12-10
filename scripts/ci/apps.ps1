@@ -2,10 +2,11 @@
 # does: open Notepad and find it in the dock, click it to minimise and bring
 # it back, rest the pointer on it for the window previews, right-click for
 # its menu, pin it, close it, start it from the pin, unpin it; open the
-# dock's own menu; then previews of 1, 3 and 8 windows over a bright and a
-# dark window, scrolled with the wheel when they don't all fit. Menus must
-# open fully above the dock. Clicks and
-# moves are real mouse input. Reads the dock through UI Automation (the
+# dock's own menu; take focus to the dock with its shortcut; flash a window
+# for attention; start a slow app from its pin and click it again while it
+# starts; then previews of 1, 3 and 9 windows over a bright and a dark
+# window, scrolled with the wheel when they don't all fit. Menus must open
+# fully above the dock. Clicks and moves are real mouse input. Reads the dock through UI Automation (the
 # names screen readers hear), so it checks those too, and reads menus from
 # the menu itself. Screenshots go to $OutDir and into the log as KALEO_SHOT
 # lines.
@@ -21,6 +22,10 @@ Add-Type -AssemblyName UIAutomationTypes
 Add-Type -Namespace KaleoCi -Name Apps -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool IsIconic(System.IntPtr hwnd);
 [DllImport("user32.dll")] public static extern System.IntPtr GetForegroundWindow();
+[DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, System.UIntPtr extra);
+[StructLayout(LayoutKind.Sequential)]
+public struct FLASHWINFO { public uint cbSize; public System.IntPtr hwnd; public uint dwFlags; public uint uCount; public uint dwTimeout; }
+[DllImport("user32.dll")] public static extern bool FlashWindowEx(ref FLASHWINFO info);
 '@
 
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
@@ -155,6 +160,43 @@ function Close-Menu {
         -not [KaleoCi.Native]::IsWindowVisible($script:menuWindow)
     } | Out-Null
     Move-Pointer 0 0
+}
+
+# Presses keys together, then lets go in reverse, as fingers do.
+function Send-Keys([byte[]]$Keys) {
+    # The Windows key is an extended key (KEYEVENTF_EXTENDEDKEY); the others
+    # are the left-hand ones. KEYEVENTF_KEYUP is 2.
+    $extended = { param($key) if ($key -eq 0x5B) { 1 } else { 0 } }
+    foreach ($key in $Keys) { [KaleoCi.Apps]::keybd_event($key, 0, (& $extended $key), [UIntPtr]::Zero); Start-Sleep -Milliseconds 30 }
+    [array]::Reverse($Keys)
+    foreach ($key in $Keys) { [KaleoCi.Apps]::keybd_event($key, 0, ((& $extended $key) -bor 2), [UIntPtr]::Zero); Start-Sleep -Milliseconds 30 }
+}
+
+# The UI Automation path from an element up to its window: what a screen
+# reader sees around it.
+function Get-UiaAncestry($Element) {
+    $walker = [Windows.Automation.TreeWalker]::ControlViewWalker
+    $chain = @()
+    $at = $walker.GetParent($Element)
+    while ($null -ne $at -and $chain.Count -lt 4) {
+        $chain += [pscustomobject]@{ Type = $at.Current.ControlType.ProgrammaticName; Name = $at.Current.Name }
+        $at = $walker.GetParent($at)
+    }
+    return $chain
+}
+
+# A dock app is a button in a list item of the list named "Apps".
+function Test-AppInNamedList($Element) {
+    $chain = @(Get-UiaAncestry $Element)
+    Write-Host "  uia: $($Element.Current.ControlType.ProgrammaticName) '$($Element.Current.Name)' < $(($chain | ForEach-Object { "$($_.Type) '$($_.Name)'" }) -join ' < ')"
+    return $Element.Current.ControlType -eq [Windows.Automation.ControlType]::Button -and
+        $chain.Count -ge 2 -and $chain[0].Type -eq 'ControlType.ListItem' -and
+        $chain[1].Type -eq 'ControlType.List' -and $chain[1].Name -eq 'Apps'
+}
+
+function Save-Dock([string]$Name) {
+    $dockRect = Get-WindowRect (Get-DockHwnd)
+    Save-Region $dockRect.Left ($dockRect.Top - 8) $dockRect.Right $dockRect.Bottom $Name
 }
 
 function Get-Settings { Get-Content (Join-Path $script:DataDir 'settings.json') -Raw | ConvertFrom-Json }
@@ -335,11 +377,130 @@ try {
     catch { Assert $false "$_" }
     Close-Menu
 
-    # Previews with 1, 3 and 8 windows, over a bright and a dark window.
+    # The dock shortcut: focus goes to the app in front, which UI Automation
+    # (so Narrator) reads as its name, window count and state, a button in
+    # a list item of the list "Apps".
+    $shortcutLog = @((Read-LogSince $logStart) -split "`n" | Where-Object { $_ -match 'shortcut: (focuses the dock|taken)|refused every dock shortcut' })
+    $shortcutLog | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+    $registered = $shortcutLog | Where-Object { $_ -match 'focuses the dock' } | Select-Object -First 1
+    Assert ($null -ne $registered) 'the dock has a shortcut'
+    Set-NotepadWindows 1
+    $button = Wait-AppButton '^Notepad, 1 window' 'Notepad with 1 window'
+    if ($button -and $button.Current.Name -notmatch 'in front') { Click-Button $button }
+    $button = Wait-AppButton '^Notepad, 1 window, in front' 'Notepad in front'
+    $npHwnd = (Get-NotepadWindows)[0].MainWindowHandle
+    # VK_LWIN, VK_MENU (Alt), VK_CONTROL, D
+    $keys = if ($registered -match 'Ctrl\+Win\+Alt\+D') { [byte[]](0x11, 0x5B, 0x12, 0x44) } else { [byte[]](0x5B, 0x12, 0x44) }
+    Write-Host "  pressing $(if ($keys.Count -eq 4) { 'Ctrl+Win+Alt+D' } else { 'Win+Alt+D' })"
+    $focusLog = Get-LogLength
+    Send-Keys $keys
+    $script:focused = $null
+    try {
+        Wait-Until -TimeoutMs 3000 -What 'focus in the dock' -Condition {
+            $script:focused = [Windows.Automation.AutomationElement]::FocusedElement
+            $null -ne $script:focused -and $script:focused.Current.NativeWindowHandle -eq 0 -and $script:focused.Current.Name -match '^Notepad, '
+        } | Out-Null
+    } catch {}
+    (Read-LogSince $focusLog) -split "`n" | Where-Object { $_ -match 'shortcut' } | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+    $name = if ($script:focused) { $script:focused.Current.Name } else { '(nothing)' }
+    Assert ($name -match '^Notepad, 1 window') "the shortcut takes focus to the app in front (focused: $name)"
+    if ($script:focused) {
+        Assert (Test-AppInNamedList $script:focused) 'the focused app is a button in a list item of the list "Apps"'
+    }
+    Assert ([KaleoCi.Apps]::GetForegroundWindow() -eq (Get-DockHwnd)) 'the shortcut brings the dock to the front'
+    Save-Dock '7-shortcut-focus'
+
+    # Attention: Notepad flashes while the dock has the focus. The slot
+    # glows (never the focus ring's look) and reads "wants attention".
+    $flash = New-Object KaleoCi.Apps+FLASHWINFO
+    $flash.cbSize = [Runtime.InteropServices.Marshal]::SizeOf([type][KaleoCi.Apps+FLASHWINFO])
+    $flash.hwnd = $npHwnd
+    $flash.dwFlags = 0x0E # FLASHW_TRAY | FLASHW_TIMERNOFG: until it comes to the front
+    [void][KaleoCi.Apps]::FlashWindowEx([ref]$flash)
+    $button = Wait-AppButton '^Notepad, 1 window.*wants attention' 'Notepad wants attention' 5000
+    Assert ($null -ne $button) "a flashing window reads as wanting attention ($(if ($button) { $button.Current.Name }))"
+    Move-Pointer 0 0
+    Start-Sleep -Milliseconds 400
+    Save-Dock '8-attention'
+    if ($button) {
+        Click-Button $button
+        Start-Sleep -Milliseconds 400
+        if ([KaleoCi.Apps]::IsIconic($npHwnd)) { Click-Button (Wait-AppButton '^Notepad' 'Notepad') }
+        $cleared = $false
+        try {
+            Wait-Until -TimeoutMs 5000 -What 'attention cleared' -Condition {
+                $b = Find-AppButton '^Notepad'
+                $null -ne $b -and $b.Current.Name -notmatch 'wants attention'
+            } | Out-Null
+            $cleared = $true
+        } catch {}
+        Assert $cleared 'opening the app clears its attention'
+    }
+    Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force
+
+    # Launching: an app slow to show a window, started from its pin, reads
+    # "starting" and pulses; more plain clicks while it starts open nothing.
+    $slowDir = Join-Path ([IO.Path]::GetTempPath()) 'kaleo-slow'
+    New-Item -ItemType Directory -Force -Path $slowDir | Out-Null
+    $slowSource = Join-Path $slowDir 'SlowStart.cs'
+    $slowExe = Join-Path $slowDir 'SlowStart.exe'
+    Set-Content -Path $slowSource -Value @"
+using System.Reflection;
+using System.Threading;
+using System.Windows.Forms;
+[assembly: AssemblyTitle("Slow Start")]
+[assembly: AssemblyProduct("Slow Start")]
+static class SlowStart {
+    [System.STAThread]
+    static void Main() {
+        Thread.Sleep(6000);
+        Application.Run(new Form { Text = "Slow Start", Width = 480, Height = 320 });
+    }
+}
+"@
+    $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+    & $csc /nologo /target:winexe "/out:$slowExe" /r:System.Windows.Forms.dll $slowSource | Out-Host
+    Assert (Test-Path $slowExe) 'built a test app that takes 6 s to show its window'
+    $slowWindows = { @(Get-Process SlowStart -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero }) }
+    Start-Process $slowExe | Out-Null
+    $button = Wait-AppButton '^Slow ?Start, 1 window' 'Slow Start in the dock' 15000
+    Assert ($null -ne $button) "the slow app shows in the dock ($(if ($button) { $button.Current.Name }))"
+    if ($button) {
+        [void](Open-AppMenu $button)
+        Invoke-MenuItem 'Pin to dock'
+        Get-Process SlowStart -ErrorAction SilentlyContinue | Stop-Process -Force
+        $button = Wait-AppButton '^Slow ?Start, not running$' 'pinned Slow Start, not running'
+    }
+    if ($button) {
+        Click-Button $button
+        $button = Wait-AppButton '^Slow ?Start, starting$' 'Slow Start starting' 3000
+        Assert ($null -ne $button) 'a pinned app started from the dock reads "starting" until its window shows'
+        Start-Sleep -Milliseconds 300
+        Save-Dock '9-launching'
+        if ($button) {
+            Click-Button $button
+            Click-Button $button
+        }
+        $shown = $false
+        try { Wait-Until -TimeoutMs 15000 -What 'Slow Start window' -Condition { (& $slowWindows).Count -gt 0 } | Out-Null; $shown = $true } catch {}
+        Assert $shown 'the slow app shows its window'
+        Start-Sleep -Seconds 2
+        $copies = @(Get-Process SlowStart -ErrorAction SilentlyContinue).Count
+        Assert ($copies -eq 1) "clicks while it starts open no more copies ($copies running)"
+        $button = Wait-AppButton '^Slow ?Start, 1 window' 'Slow Start running'
+        Assert ($null -ne $button -and $button.Current.Name -notmatch 'starting') "its first window ends the starting state ($(if ($button) { $button.Current.Name }))"
+        if ($button) {
+            [void](Open-AppMenu $button)
+            Invoke-MenuItem 'Unpin from dock'
+        }
+    }
+    Get-Process SlowStart -ErrorAction SilentlyContinue | Stop-Process -Force
+
+    # Previews with 1, 3 and 9 windows, over a bright and a dark window.
     $areaLeft = (Get-MonitorRect (Get-DockHwnd)).Left
     $areaRight = (Get-MonitorRect (Get-DockHwnd)).Right
     $sideMargin = [int][math]::Round(12 * $scale)
-    foreach ($count in 1, 3, 8) {
+    foreach ($count in 1, 3, 9) {
         Set-NotepadWindows $count
         $label = if ($count -eq 1) { '^Notepad, 1 window' } else { "^Notepad, $count windows" }
         foreach ($backdrop in @(@{ Name = 'light'; Color = '#FFFFFF' }, @{ Name = 'dark'; Color = '#000000' })) {
@@ -359,7 +520,7 @@ try {
                 $name = "6-previews-$count-$($backdrop.Name)"
                 Save-Region ([Math]::Max($areaLeft, $card.Left - 24)) ($card.Top - 24) ([Math]::Min($areaRight, $card.Right + 24)) $dockRect.Bottom $name
                 Assert ($card.Left -ge $areaLeft + $sideMargin - 1 -and $card.Right -le $areaRight - $sideMargin + 1) "the card stays $sideMargin px inside the screen ($($card.Left)-$($card.Right) of $areaLeft-$areaRight)"
-                if ($count -eq 8) {
+                if ($count -eq 9) {
                     $tile = New-Object Windows.Automation.PropertyCondition($Uia::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
                     $before = @($Uia::FromHandle((Get-PreviewHwnd)).FindAll($Tree::Descendants, $tile) | ForEach-Object { $_.Current.Name } | Where-Object { $_ -match '^Show ' })
                     Write-Host "  in view: $($before -join ' | ')"
@@ -372,10 +533,10 @@ try {
                     (Read-LogSince $wheelLog) -split "`n" | Where-Object { $_ -match 'previews: scroll' } | ForEach-Object { Write-Host "  log | $($_.Trim())" }
                     $after = @($Uia::FromHandle((Get-PreviewHwnd)).FindAll($Tree::Descendants, $tile) | ForEach-Object { $_.Current.Name } | Where-Object { $_ -match '^Show ' })
                     Write-Host "  in view after a wheel notch: $($after -join ' | ')"
-                    if ($before.Count -lt 8) {
+                    if ($before.Count -lt 9) {
                         Assert ($before.Count -eq $after.Count -and ($after -join '|') -ne ($before -join '|')) 'the wheel scrolls the previews by a whole tile'
                     } else {
-                        Note 'all 8 tiles fit on this screen; no scrolling to check'
+                        Note 'all 9 tiles fit on this screen; no scrolling to check'
                     }
                     Save-Region ([Math]::Max($areaLeft, $card.Left - 24)) ($card.Top - 24) ([Math]::Min($areaRight, $card.Right + 24)) $dockRect.Bottom "$name-scrolled"
                 }

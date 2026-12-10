@@ -258,7 +258,8 @@ describe("Previews", () => {
       );
     // While the button shows, the title row stops short of it.
     const rowRight = px("\\.preview:focus-within \\.preview-head", "right");
-    const button = px("\\.preview-close", "right") + px("\\.preview-close", "width");
+    const button =
+      px("\\.preview-close", "right") + px("\\.preview-close", "width");
     expect(rowRight - button).toBe(8);
   });
 

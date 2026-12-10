@@ -7,10 +7,7 @@ export interface Apps {
   icons: ReadonlyMap<string, string>;
 }
 
-function withIcons(
-  current: ReadonlyMap<string, string>,
-  added: AppIcon[],
-): ReadonlyMap<string, string> {
+function withIcons(current: ReadonlyMap<string, string>, added: AppIcon[]): ReadonlyMap<string, string> {
   const next = new Map(current);
   for (const icon of added) next.set(icon.key, icon.url);
   return next;
@@ -54,13 +51,7 @@ export function useIcons(core: IconSource): ReadonlyMap<string, string> {
       () => {
         void core.getAppIcons().then((current) => {
           // Icons only ever arrive, so merge: what came by event wins.
-          if (active)
-            setIcons((known) =>
-              withIcons(
-                new Map(current.map((icon) => [icon.key, icon.url])),
-                toList(known),
-              ),
-            );
+          if (active) setIcons((known) => withIcons(new Map(current.map((icon) => [icon.key, icon.url])), toList(known)));
         });
       },
     );
