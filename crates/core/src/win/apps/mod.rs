@@ -590,6 +590,15 @@ fn refresh(state: &mut State) {
         .map(|window| open_window(state, window))
         .collect();
     windows.dedup_by_key(|window| window.id);
+    // A minimised window is not in front. Windows says so itself when the
+    // window in front is minimised, but not when the dock had the keyboard
+    // (its shortcut) and the window shown in front was minimised from it.
+    if windows
+        .iter()
+        .any(|window| Some(window.id) == state.foreground && window.minimized)
+    {
+        state.foreground = None;
+    }
     state
         .attention
         .retain(|attention| windows.iter().any(|window| window.id == *attention));
