@@ -153,6 +153,23 @@ pub fn showing() -> bool {
     on
 }
 
+/// Transparency effects went off with a menu open: nothing shows through
+/// it now, so it takes the dock's tone, as a menu opened now would. Main
+/// thread.
+pub fn retone(look: GlassLook) {
+    with_menus(|menus| {
+        if let Some(open) = menus.open.as_mut() {
+            open.look = look;
+        }
+    });
+    if let Some(mut view) = current()
+        && view.look != look
+    {
+        view.look = look;
+        set_shown(Some(view));
+    }
+}
+
 /// What the menu's UI shows now.
 pub fn current() -> Option<MenuView> {
     SHOWN.lock().ok().and_then(|shown| shown.clone())
