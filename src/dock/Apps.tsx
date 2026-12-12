@@ -311,7 +311,8 @@ export function Apps({ core, edge }: AppsProps) {
         // A menu takes the pointer until it closes: icons settle first, so
         // none is left magnified next to it.
         onContextMenuCapture={magnify.onPointerLeave}
-        onPointerLeave={() => {
+        onPointerLeave={(event) => {
+          drag.onPointerLeave(event);
           magnify.onPointerLeave();
           preview.dismiss();
         }}

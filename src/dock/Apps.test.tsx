@@ -666,6 +666,34 @@ describe("Apps drag to reorder", () => {
     }
   });
 
+  it("starts the drag when a press leaves the apps in one jump, before any move inside them", async () => {
+    vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
+    try {
+      const { core } = await renderApps();
+      const list = screen.getByRole("list", { name: "Apps" });
+      fireEvent.pointerDown(button("A"), pointer(75));
+      fireEvent.pointerLeave(list, pointer(75, -15));
+      expect(core.dragStarted).toHaveBeenCalledTimes(1);
+      act(() => {
+        vi.advanceTimersToNextFrame();
+      });
+      expect(core.dragOutside).toHaveBeenLastCalledWith("a");
+      fireEvent.pointerUp(list, pointer(75, -35, 0));
+      expect(core.dragApp).toHaveBeenLastCalledWith("a", { kind: "outside" });
+      expect(order()).toEqual(["A", "B", "C"]);
+
+      // Leaving with no button down, or after a release, is no drag.
+      fireEvent.pointerDown(button("B"), pointer(125));
+      fireEvent.pointerUp(button("B"), pointer(125, 30, 0));
+      fireEvent.pointerLeave(list, pointer(125, -15));
+      fireEvent.pointerDown(button("C"), pointer(175));
+      fireEvent.pointerLeave(list, pointer(175, -15, 0));
+      expect(core.dragStarted).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("moves the focused app with Alt+Shift+arrows, keeps its focus and says where it went", async () => {
     const { core } = await renderApps();
     button("B").focus();

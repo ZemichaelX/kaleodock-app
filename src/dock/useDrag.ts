@@ -42,6 +42,8 @@ export interface Drag {
   onPointerDown: (event: PointerEvent<HTMLUListElement>) => void;
   onPointerMove: (event: PointerEvent<HTMLUListElement>) => void;
   onPointerUp: (event: PointerEvent<HTMLUListElement>) => void;
+  /** The pointer left the apps with the button still down: a drag. */
+  onPointerLeave: (event: PointerEvent<HTMLUListElement>) => void;
   onLostPointerCapture: () => void;
   onClickCapture: (event: MouseEvent<HTMLUListElement>) => void;
   /** Alt+Shift+arrow: moves the focused app. True if the key was taken. */
@@ -263,6 +265,20 @@ export function useDrag({ core, list: listRef, vertical, apps, move, setDrag, ca
     [finish, listRef, vertical],
   );
 
+  // A press that leaves the apps before a move inside them passed the
+  // threshold (a quick flick, or one big jump of the pointer) is a drag
+  // too, as on the taskbar: it has left its slot. The capture then keeps
+  // the pointer's moves coming here.
+  const onPointerLeave = useCallback(
+    (event: PointerEvent<HTMLUListElement>) => {
+      const from = press.current;
+      if (dragging.current || from?.pointerId !== event.pointerId || (event.buttons & 1) === 0) return;
+      press.current = null;
+      begin(event, from);
+    },
+    [begin],
+  );
+
   const onLostPointerCapture = useCallback(() => {
     finish({ kind: "lost" });
   }, [finish]);
@@ -351,6 +367,7 @@ export function useDrag({ core, list: listRef, vertical, apps, move, setDrag, ca
     onPointerDown,
     onPointerMove,
     onPointerUp,
+    onPointerLeave,
     onLostPointerCapture,
     onClickCapture,
     onKeyDown,
