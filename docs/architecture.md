@@ -316,6 +316,47 @@ Against the budgets:
   at the Low memory target; 4.8 ms median when warm. Every hover reached a
   frame.
 
+### Memory on a PC in use (step 3)
+
+The tables above are at idle, after the dock's web views dropped to the Low
+memory target. On the owner's Windows 11 PC the same build showed about
+130 MB in Task Manager: on a PC in use Windows hands the trimmed pages back
+as soon as anything touches them, and a real GPU gives WebView2's GPU
+process far more than this VM's software renderer does. So, from step 3:
+
+- **The budget check is the owner's PC**, with `scripts/memory.ps1` (it
+  ships beside the installer). It restarts the dock, reads Task Manager's
+  memory at 45 s and 10 min by process, and prints one line starting
+  `KALEO-MEMORY v1` to paste into the PR. CI runs it too, shortened, in
+  Windows PowerShell 5.1.
+- **CI catches growth at Normal.** The perf job also measures with the trim
+  off ("Kept at Normal", after use) and fails above
+  `scripts/ci/memory-baseline.json`. That reading tracks what pages,
+  renderers and surfaces cost, which the trimmed one hides.
+
+What step 3 cut, at Normal on CI:
+
+- **The popups share one web view** (menus, previews, tooltip, the dragged
+  app). Each web view at Normal costs about 10 to 14 MB here even with the
+  shared renderer ("dock + 1 web view" against "dock + 3 web views", shared
+  renderer, Normal, above), more with a real GPU. Two fewer.
+- **WebView2 options**, each measured alone against "dock, memory kept
+  Normal" (84.7 MB, 9 processes; run of commit e2cca38):
+
+| Option | Memory | Processes | Ships |
+|---|---|---|---|
+| Network service in the browser process (`NetworkServiceInProcess2`) | 81.2 MB (-3.5) | 8 | Yes |
+| V8 lite mode (`--js-flags=--lite-mode`) | 82.9 MB (-1.8) | 9 | No: slows the script that draws the hover |
+| GPU in the browser process (`--in-process-gpu`) | 84.3 MB (-0.4) | 8 | No: moves the memory, and a GPU crash would take every web view with it |
+| No background networking | 84.6 MB | 9 | No: no change |
+| No component updates | 85.3 MB | 9 | No: no change |
+| No crash reporter | 87.7 MB | 9 | No: no change (the handler stays) |
+| No spare renderer, no back-forward cache | 85.7 MB | 9 | No: no change |
+| All of the above | 75.4 MB | 7 | |
+
+The bench build keeps the switches (`off=`, `on=`, `switch=` in
+`KALEO_BENCH`) to measure the next one.
+
 What the numbers decided:
 - **Low memory target when idle, Normal on hover.** Keeping WebView2 at
   Normal costs about 50 MB of private working set for nothing while the dock
