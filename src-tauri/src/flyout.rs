@@ -23,12 +23,11 @@
 //! sized to it, placed, clipped to its shapes and revealed. If the answer
 //! never comes nothing is shown.
 //!
-//! Just before the reveal, with the window still veiled, what is behind
-//! the place it goes is read once (`tone::look_behind`): its tone, and
-//! glass/guard on a mixed patch. If that differs from the look it was laid
-//! out in, the UI lays it out again in the new look first. A dragged tile
-//! keeps the look read where it first showed: read again while it is on
-//! screen, it would read itself.
+//! As each opens, before the UI lays it out, what is behind the room it
+//! is placed in is read once (`tone::look_behind`): its tone, and
+//! glass/guard on a mixed patch. The room holds what is shown, so the look
+//! is never redrawn. A dragged tile keeps the look read where it first
+//! showed: read again while it is on screen, it would read itself.
 //!
 //! Everything here runs on the main thread, where the window lives.
 
@@ -83,8 +82,6 @@ struct Shown {
     anchor: Anchor,
     /// Its size in physical pixels, once laid out and revealed.
     size: Option<(i32, i32)>,
-    /// What is behind it was read, once, where it goes.
-    looked: bool,
 }
 
 struct Flyout {
@@ -96,8 +93,7 @@ struct Flyout {
     /// Windows blurs what is behind the window (the tooltip), or not (the
     /// dragged tile).
     blurred: bool,
-    /// The look of the last thing shown, which the next starts with: the
-    /// next tooltip is mostly over the same.
+    /// The look of what is shown, read from behind it as it opened.
     look: GlassLook,
     shadow: SurfaceShadow,
 }
@@ -320,7 +316,7 @@ impl Flyout {
             name,
             windows: u32::try_from(windows).unwrap_or(u32::MAX),
         };
-        self.open(key, Anchor::Beside(center), content, room);
+        self.open(key, Anchor::Beside(center), content, room, dock.scale);
         debug!(seq = self.seq, "tooltip: asked for");
     }
 
@@ -371,7 +367,7 @@ impl Flyout {
             name: app.name,
             icon,
         };
-        self.open(key, Anchor::Pointer, content, room);
+        self.open(key, Anchor::Pointer, content, room, dock.scale);
         info!("drag: off the dock, the icon follows the pointer");
     }
 
@@ -385,9 +381,19 @@ impl Flyout {
         }
     }
 
-    /// Puts `content` on screen at `room`, clipped to one clear pixel, and
-    /// tells the UI to lay it out.
-    fn open(&mut self, key: String, anchor: Anchor, content: FlyoutContent, room: Rect) {
+    /// Reads what is behind `room` for the look, then puts `content` on
+    /// screen there, clipped to one clear pixel, and tells the UI to lay it
+    /// out. `room` holds what is shown, centred the same way, so the look
+    /// is read before the first layout and never redrawn.
+    fn open(
+        &mut self,
+        key: String,
+        anchor: Anchor,
+        content: FlyoutContent,
+        room: Rect,
+        scale: f64,
+    ) {
+        self.look_behind(anchor, room, scale);
         self.seq = self.seq.wrapping_add(1);
         set_shown(Some(FlyoutView {
             seq: self.seq,
@@ -400,7 +406,6 @@ impl Flyout {
             key,
             anchor,
             size: None,
-            looked: false,
         });
         popup::veil(self.hwnd);
         self.blur(anchor != Anchor::Pointer);
@@ -430,52 +435,29 @@ impl Flyout {
         };
     }
 
-    /// Reads what is behind `rect`, once a show, while the window is still
-    /// veiled. A look other than the one drawn is drawn again first (with a
-    /// new `seq`): `true`, and the reveal waits for it. Windows' blur behind
-    /// the window covers its whole rectangle, veil or not, so a blurred
-    /// window is off the screen while it is read, or it would read itself.
-    fn look_again(&mut self, rect: Rect, scale: f64) -> bool {
-        let Some(shown) = self.shown.as_mut() else {
-            return false;
-        };
-        shown.looked = true;
-        let what = if shown.anchor == Anchor::Pointer {
+    /// The look for what opens at `room`, read with the window off the
+    /// screen: what it shows now, and Windows' blur behind it (which covers
+    /// its whole rectangle, veil or not), would be read as what is behind.
+    fn look_behind(&mut self, anchor: Anchor, room: Rect, scale: f64) {
+        if self.shown.is_some() {
+            self.shadow.hide();
+            popup::hide(self.hwnd);
+            popup::settle();
+        }
+        let what = if anchor == Anchor::Pointer {
             "dragged icon"
         } else {
             "tooltip"
         };
-        if self.blurred {
-            popup::hide(self.hwnd);
-            popup::settle();
-        }
-        let look = crate::tone::look_behind(rect, scale, what);
-        if self.blurred {
-            popup::show(self.hwnd);
-        }
-        if look == self.look {
-            return false;
-        }
-        let Some(mut view) = current() else {
-            return false;
-        };
-        self.look = look;
-        self.seq = self.seq.wrapping_add(1);
-        shown.seq = self.seq;
-        view.seq = self.seq;
-        view.look = look;
-        set_shown(Some(view));
-        self.wait_for_drawn();
-        debug!(seq = self.seq, "flyout: drawn again for what is behind it");
-        true
+        self.look = crate::tone::look_behind(room, scale, what);
     }
 
     fn reveal(&mut self, seq: u32, size_dip: (f64, f64)) {
-        let Some((anchor, looked)) = self
+        let Some(anchor) = self
             .shown
             .as_ref()
             .filter(|shown| shown.seq == seq && shown.size.is_none())
-            .map(|shown| (shown.anchor, shown.looked))
+            .map(|shown| shown.anchor)
         else {
             return;
         };
@@ -499,9 +481,6 @@ impl Flyout {
             Anchor::Pointer => ghost_at(popup::pointer(), size, dock.scale),
         };
         popup::stop_soon(self.hwnd, GIVE_UP_TIMER);
-        if !looked && self.look_again(rect, dock.scale) {
-            return;
-        }
         if let Err(err) = popup::place(self.hwnd, rect) {
             warn!(%err, "flyout: could not place the window");
             return;
