@@ -1057,7 +1057,7 @@ $scenarios['drag-magnify'] = @{
             $env:KALEO_LOG = 'debug'
             $script:run = Start-Dock $dock
             Remove-Item Env:\KALEO_LOG -ErrorAction SilentlyContinue
-            Wait-Until -TimeoutMs 10000 -What 'menus ready after a restart' -Condition { (Read-LogSince $since) -match 'menus ready' } | Out-Null
+            Wait-Until -TimeoutMs 10000 -What 'every window made after a restart' -Condition { (Read-LogSince $since) -match 'tooltips ready' } | Out-Null
             foreach ($name in 'ProbeA', 'ProbeB', 'ProbeTwo', 'ProbeFlash') { [void](Wait-Button "^$name, ") }
         }
         # Magnify must now be on, or no run can say anything.
@@ -1194,7 +1194,7 @@ $logStart = Get-LogLength
 $env:KALEO_LOG = 'debug'
 $run = Start-Dock $dock
 Remove-Item Env:\KALEO_LOG -ErrorAction SilentlyContinue
-Wait-Until -TimeoutMs 10000 -What 'menus ready' -Condition { (Read-LogSince $logStart) -match 'menus ready' } | Out-Null
+Wait-Until -TimeoutMs 10000 -What 'every window made' -Condition { (Read-LogSince $logStart) -match 'tooltips ready' } | Out-Null
 $registered = ((Read-LogSince $logStart) -split "`n" | Where-Object { $_ -match 'shortcut: focuses the dock' } | Select-Object -First 1)
 $script:shortcut = if ($registered -match 'Ctrl\+Win\+Alt\+D') { [byte[]](0x11, 0x5B, 0x12, 0x44) } else { [byte[]](0x5B, 0x12, 0x44) }
 Write-Host "dock shortcut: $(if ($script:shortcut.Count -eq 4) { 'Ctrl+Win+Alt+D' } else { 'Win+Alt+D' })"
