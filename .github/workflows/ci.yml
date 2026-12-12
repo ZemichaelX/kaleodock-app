@@ -105,10 +105,15 @@ jobs:
             "| kaleo-watchdog.exe | $([math]::Round((Get-Item target/release/kaleo-watchdog.exe).Length / 1KB, 0)) KB |"
           )
           "### Sizes`n`n| File | Size |`n|---|---|`n$($rows -join "`n")`n" | Out-File -Append $env:GITHUB_STEP_SUMMARY
+      - name: The memory check goes with the installer
+        shell: pwsh
+        run: Copy-Item scripts/memory.ps1 target/release/bundle/nsis/memory.ps1
       - uses: actions/upload-artifact@v4
         with:
           name: kaleo-dock-installer
-          path: target/release/bundle/nsis/*.exe
+          path: |
+            target/release/bundle/nsis/*.exe
+            target/release/bundle/nsis/memory.ps1
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
@@ -117,9 +122,13 @@ jobs:
           if-no-files-found: error
 
   safety:
-    name: Taskbar safety tests (real Windows desktop)
+    name: Taskbar safety tests (real Windows desktop${{ matrix.alongside && format(', alongside {0}', matrix.alongside) || '' }})
     needs: windows
     runs-on: windows-2025
+    strategy:
+      fail-fast: false
+      matrix:
+        alongside: ["", "TranslucentTB"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -134,14 +143,17 @@ jobs:
         shell: pwsh
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
-          ./scripts/ci/taskbar-safety.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build)
+          ./scripts/ci/taskbar-safety.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -Alongside '${{ matrix.alongside }}'
+        env:
+          # Reads TranslucentTB's latest release without the API's anonymous limit.
+          GH_TOKEN: ${{ github.token }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: safety
+          name: safety${{ matrix.alongside }}
           path: |
-            ${{ runner.temp }}/safety.json
-            ${{ runner.temp }}/bands.json
+            ${{ runner.temp }}/safety${{ matrix.alongside }}.json
+            ${{ runner.temp }}/bands${{ matrix.alongside }}.json
       - name: Logs
         if: always()
         shell: pwsh
@@ -254,6 +266,16 @@ jobs:
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           ./scripts/ci/measure.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build)
+      - name: The owner's memory check (memory.ps1, shortened, in Windows PowerShell 5.1)
+        shell: pwsh
+        run: |
+          $out = powershell.exe -NoProfile -ExecutionPolicy Bypass -File installer/memory.ps1 -StartAfter 20 -EndAfter 60 2>&1 | Out-String
+          Write-Host $out
+          $line = ($out -split "`r?`n") | Where-Object { $_ -like 'KALEO-MEMORY v1 |*' } | Select-Object -First 1
+          if (-not $line) { throw 'memory.ps1 printed no KALEO-MEMORY line' }
+          "### memory.ps1 on this VM (20 s and 1 min)`n`n``$line```n" | Out-File -Append $env:GITHUB_STEP_SUMMARY
+          $dock = Get-Process kaleo-dock -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($dock) { Start-Process -FilePath $dock.Path -ArgumentList '--quit' -Wait }
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -375,7 +375,7 @@ Nothing polls. Every reaction starts from a Windows event:
 | `ABN_POSCHANGED` | dock window subclass | Re-claims the band. An unchanged band or window is not sent again (the shell answers every `ABM_SETPOS` with this notification), and a fight with another AppBar is rate-limited |
 | `ABN_FULLSCREENAPP` | dock window subclass | Dock steps behind the full-screen app, returns after |
 | `TaskbarCreated` (Explorer restarted) | dock window subclass | Re-registers the AppBar, hides the new taskbar, re-hooks it. A dock that started before Explorer (early at sign-in) does its first hide here |
-| `EVENT_OBJECT_SHOW` on the taskbar | WinEvent hook (out of context) | Hides it again; stops if Windows fights back more than 10 times in 5 s |
+| `EVENT_OBJECT_SHOW` on the taskbar | WinEvent hook (out of context) | Hides it again. Shown more than 10 times in 5 s (another taskbar tool fighting us), it is left visible for 30 s, then hidden again, so neither spins nor gives up for good (`kaleo_core::taskbar::ShowRate`) |
 | `WM_DISPLAYCHANGE`, `WM_DPICHANGED` | dock window subclass | Re-claims the band at the new size and scale |
 | `PBT_APMRESUMEAUTOMATIC` | dock window subclass | Re-asserts the hide and the band after sleep |
 | `WM_ENDSESSION` | dock window subclass | Restores the taskbar before sign-out or shutdown |
@@ -649,3 +649,21 @@ previews, menu, pin, close) driven with real mouse input and read through UI
 Automation, the dock behaviour matrix (every scenario in
 `docs/dock-behaviour.md` 20 times, no failure allowed), design shots at 100%
 and 125% over light and dark wallpapers, and the measurements above.
+
+## Other taskbar tools
+
+Kaleo Dock hides the Windows taskbar with Windows' own calls (auto-hide
+and `ShowWindow`), and keeps it hidden with an `EVENT_OBJECT_SHOW` hook. It
+never touches another tool's settings or windows. Tools that restyle the
+taskbar rather than hide it run alongside it.
+
+- **TranslucentTB** (the owner uses it): it restyles the taskbar from
+  inside Explorer. CI fetches its latest release and runs every taskbar
+  safety test a second time with it running (job "Taskbar safety tests,
+  alongside TranslucentTB"): quit, End task, the process tree killed, a
+  killed watchdog, both killed, a panic, an Explorer restart, auto-hide
+  kept, the reserved band at every scale, uninstall. Two more tests: with
+  the dock running the taskbar stays hidden for 20 s (no stretch on screen
+  over 0.5 s, and the dock never has to pause its re-hide), and it stays
+  hidden while TranslucentTB quits and starts again.
+
