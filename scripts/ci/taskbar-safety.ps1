@@ -21,7 +21,7 @@ function Record([string]$Name, [scriptblock]$Body) {
         $results.Add([pscustomobject]@{ Test = $Name; Result = 'pass'; Detail = '' })
         # Its own ending (an Explorer restart can end it) is its business,
         # not a failure of ours: noted, and it is started again below.
-        if ($Alongside -eq 'TranslucentTB' -and (Get-TranslucentTB).Count -eq 0) { Write-Host "::warning::TranslucentTB ended during '$Name'" }
+        if ($Alongside -eq 'TranslucentTB' -and -not $script:TtbStopped -and (Get-TranslucentTB).Count -eq 0) { Write-Host "::warning::TranslucentTB ended during '$Name'" }
         Write-Host "PASS $Name"
     } catch {
         $results.Add([pscustomobject]@{ Test = $Name; Result = 'FAIL'; Detail = "$_" })
@@ -35,6 +35,7 @@ function Record([string]$Name, [scriptblock]$Body) {
         if (Test-Path $script:Watchdog) {
             Start-Process -FilePath $script:Watchdog -ArgumentList '--restore' -Wait -NoNewWindow
         }
+        $script:TtbStopped = $false
         # The next test runs alongside it again, whatever this one did, with
         # no dialog of its own open (a flashing one keeps an auto-hidden
         # taskbar on screen).
@@ -269,7 +270,7 @@ Record 'Started while Explorer is down: the taskbar is hidden once it starts' {
     # A second Explorer kill within 30 s makes TranslucentTB stop with a
     # dialog ("Windows Explorer restarted twice"), which then flashes on the
     # taskbar. It sits this one out and starts again after it.
-    if ($Alongside -eq 'TranslucentTB') { Stop-TranslucentTB }
+    if ($Alongside -eq 'TranslucentTB') { Stop-TranslucentTB; $script:TtbStopped = $true }
     $winlogon = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'
     $autoRestart = (Get-ItemProperty $winlogon -Name AutoRestartShell -ErrorAction SilentlyContinue).AutoRestartShell
     Set-ItemProperty $winlogon -Name AutoRestartShell -Value 0 -Type DWord
