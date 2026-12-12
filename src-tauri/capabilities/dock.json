@@ -6,11 +6,27 @@
   "permissions": [
     "core:event:allow-listen",
     "core:event:allow-unlisten",
+    "allow-click-app",
+    "allow-dock-pressed",
     "allow-dock-ready",
     "allow-dock-settled",
+    "allow-drag-app",
+    "allow-drag-outside",
+    "allow-drag-started",
+    "allow-get-app-icons",
+    "allow-get-apps",
     "allow-get-dock-placement",
+    "allow-get-drag-threshold",
+    "allow-hide-preview",
+    "allow-hide-tooltip",
+    "allow-open-app-menu",
     "allow-open-dock-menu",
+    "allow-open-start",
     "allow-report-hover-frame",
-    "allow-set-dock-active"
+    "allow-report-motion",
+    "allow-return-keyboard",
+    "allow-set-dock-active",
+    "allow-show-preview",
+    "allow-show-tooltip"
   ]
 }

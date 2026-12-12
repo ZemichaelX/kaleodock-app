@@ -1,0 +1,326 @@
+# Dock behaviour: the Windows 11 taskbar is the spec
+
+Updated 2026-12-10. The apps part of the dock does what the Windows 11
+taskbar does, for every input and every app state, unless
+`docs/decisions.md` says otherwise. Where the dock differs, this file says
+so and why ("Differs"). The automated matrix in `scripts/ci/matrix.ps1`
+runs the rows marked with a scenario id, 20 times each, on a real Windows
+desktop.
+
+## Words used here
+
+- **Window**: a window the taskbar would show a button for: visible, not
+  cloaked, and either unowned and not a tool window, or marked as an app
+  window. Dialogs and other owned windows count as their owner.
+- **App**: the windows that share an App User Model ID (AUMID), or, with
+  none, a program path, plus a pin if there is one.
+- **In front**: the foreground window, taken to its root owner, is one of
+  the app's windows and is not minimised. A minimised window can stay the
+  foreground window when nothing else is left to activate; it is not in
+  front.
+- **Last used**: of an app's windows, the one most recently in front.
+
+## How the dock knows
+
+- One window tracker owns the facts: the windows, their app, title,
+  minimised state, attention, which window is in front and the order they
+  were last used. It is fed by Windows events, each applied the moment it
+  arrives: foreground, minimise start and end, show, hide, create,
+  destroy, cloak, uncloak, title change and flash. It reads only the window
+  an event names; the full window list is read once at start and again
+  after Explorer restarts or the PC wakes.
+- The dock's look is drawn from the tracker. Changes reach the dock in one
+  message per burst of events, never more than one frame apart.
+- **Every click decides from Windows as it is at that moment**: the
+  foreground window and each window's minimised state are read again when
+  the click lands. The tracker is corrected if it disagrees, and the
+  disagreement is logged.
+- What the dock has just asked Windows to do counts. A minimise or restore
+  the dock asked for, which the app has not carried out yet, is treated as
+  done for the next click (for up to 1 s), so two quick clicks always
+  minimise then restore, never minimise twice.
+- **The dock never takes activation from a mouse click**, as the taskbar
+  never does (`WS_EX_NOACTIVATE`, and `MA_NOACTIVATE` for every click). So
+  a click never changes what is in front by itself, and when the dock
+  minimises the app in front, Windows hands the front to the next app,
+  never to the dock. The dock only takes the keyboard when asked to: its
+  shortcut, or a menu opened from the keyboard.
+- Every click is logged with what was in front, what the dock decided and
+  what Windows did ("apps: click" in the log).
+
+## Start button
+
+| Input | Start closed | Start open |
+|---|---|---|
+| Click | Opens Start | Closes Start |
+| Enter or Space (keyboard) | Opens Start | Closes Start |
+| Right-click | The dock's own menu | The dock's own menu |
+
+- Start opens and closes the way the Windows key does, wherever Windows
+  puts it. Because a click on the dock no longer takes activation, the
+  click itself never closes Start before it is handled: each click reads
+  whether Start is open and presses the Windows key once. Scenario
+  `start-toggle`.
+- Differs: the taskbar's Start button right-click opens the Quick Link
+  menu (Win+X). The dock's empty glass and Start button open the dock's own
+  menu; Win+X still works.
+
+## App buttons: inputs
+
+| Input | Not running | Running, not in front | In front |
+|---|---|---|---|
+| Click, one window | Starts the app | Brings it to the front, restoring it if minimised | Minimises it |
+| Click, several windows | (n/a) | Shows the window previews | Shows the window previews |
+| Ctrl+click | Starts the app | Brings the last used window to the front | Brings the next of its windows to the front, in the order they opened, wrapping round |
+| Shift+click | Starts the app | Starts another copy | Starts another copy |
+| Ctrl+Shift+click | Starts it as administrator | Starts another copy as administrator | Same |
+| Middle click | Starts the app | Starts another copy | Starts another copy |
+| Right-click | App menu | App menu | App menu |
+| Shift+right-click | App menu | Window menu | Window menu |
+| Wheel | Nothing | Nothing | Nothing |
+| Hover | Tooltip (its name) after 400 ms | Window previews after 400 ms | Window previews after 400 ms |
+| Drag | Moves the app along the dock | Same | Same |
+
+Notes, row by row:
+
+- **Click, one window**: scenarios `click-toggle`, `fast-clicks`,
+  `click-during-animation`. A click on a minimised window restores it and
+  brings it to the front. Fast clicks (under 300 ms apart) each act on the
+  state the click before left: an even number leaves the app in front, an
+  odd number leaves it minimised.
+- **Click, several windows**: the taskbar's default (buttons combined)
+  shows the thumbnails, and the dock shows its window previews at once,
+  without the hover delay. A second click on the same app while they are
+  open closes them. Clicking a preview brings that window to the front.
+  Scenario `several-windows`.
+- **Starting**: after a click starts an app, plain clicks are ignored
+  until its first new window shows or 10 s pass, so a slow app (Slack,
+  Teams) is never started twice. Shift+click and middle click still start
+  another copy. Scenario `launch-once`.
+- **A window that closes as the click lands**: if the app showed windows
+  when it was clicked and has none by the time the click is handled, the
+  click does nothing; it never starts the app by surprise. Scenario
+  `windows-churn`.
+- **Ctrl+Shift+click**: Windows asks for consent (UAC) for the app, as the
+  taskbar does. Kaleo Dock itself never runs as administrator.
+- **Wheel**: the taskbar does nothing with the wheel on a button. Over open
+  window previews, the wheel moves through the windows when there are more
+  than fit.
+- **Hover**: the tooltip is the taskbar's (see Tooltip below). The
+  previews follow the pointer from app to app at once once they are open,
+  and close 250 ms after the pointer leaves both the app and the previews.
+- **Drag**: as the taskbar. A press that moves further than Windows' drag
+  threshold (`SM_CXDRAG`, 4 px at 100%) picks the app up; less than that
+  stays a click, so a click that wobbles never becomes a drag. The icon
+  lifts 12 px off the dock in a 48 px glass tile (Figma "Lifted",
+  682:56979) and follows the pointer; the other apps slide apart over
+  180 ms to show where it will land; releasing on the dock puts it there
+  and it settles into the gap. Off the dock (Figma "Lifted outside",
+  682:56984) the dock settles, the app's old place stays open, and its
+  tile, faded to 55% as one layer (glass, rim and icon together), follows
+  the pointer anywhere on the screen with "Let go to cancel" under it;
+  letting go there puts it back. Nothing paints outside the tile's rounded
+  shape and the label: the dragged tile has no backdrop blur, because
+  Windows blurs a window's whole box, not its rounded shapes. Any app moves, pinned
+  or running, and a running app that is not pinned can sit between pins.
+  Pinned order is saved at once. An app that is not pinned keeps its place
+  while it runs and leaves when it closes; pinning it keeps it where it
+  is. Esc, or releasing off the dock, puts it back with nothing changed.
+  Start stays first, and Search with it once the dock has Search; apps
+  never go before them or past the widgets and the tray. Each drag
+  is logged (`apps: drag`, with the app, from, to and the result).
+  Scenarios `drag-reorder-restart`, `drag-unpinned-between-pins`,
+  `drag-esc`, `drag-outside`, `drag-windows-churn`, `drag-magnify`,
+  `click-wobble`. Differs: the taskbar switches to an app's window when a
+  file is held over its button; the dock does not.
+- **Win+1 to Win+9**: Windows keeps these for its own taskbar buttons even
+  while the taskbar is hidden, so the dock can't take them. Differs.
+
+## App buttons: states
+
+| State | What the dock shows | What a click does |
+|---|---|---|
+| Not running (pinned) | Icon only | Starts it |
+| Starting | Icon breathes (opacity), at most 10 s | Ignored (see Starting) |
+| Running | A dot under the icon | Brings it to the front |
+| In front | A soft well behind the icon and a 14 px pill under it | Minimises it (one window) |
+| Minimised | A dot | Restores it and brings it to the front |
+| Several windows | A dot | Shows the window previews |
+| Wants attention (flashing) | Accent glow, tinted well, wider accent dot, slow pulse | Brings the flashing window to the front; the glow stops |
+| Not responding (hung) | As running | Asks Windows; never waits for the app |
+| Elevated (runs as administrator) | As running | Brings it to the front; minimise and close may be refused by Windows |
+| Store (UWP) app | As running | As running |
+| Closing | The slot closes once the last window is gone | Acts on what is left |
+
+- **In front, while the dock has the keyboard** (after its shortcut, or
+  with a menu open): the app that was in front keeps its well and pill,
+  because it is where the keyboard goes back to, the same as the taskbar
+  after Win+T. Enter on it brings it back to the front; it does not
+  minimise it, because it is not in front.
+- **Wants attention**: set when a window flashes (`FlashWindowEx`) while
+  it is not in front. Cleared when any of the app's flashing windows comes
+  to the front, or the window closes. Scenario `attention`.
+- **Not responding**: Windows replaces a hung window with a "ghost" window
+  that says "(Not Responding)". The ghost counts as the hung window; it
+  never gets its own slot. Every call the dock makes to another app's
+  window is asynchronous, so a hung app can never stall the dock. While
+  the hung app has the front, a click on another app acts as it would on
+  the taskbar; where Windows itself ignores clicks then (the matrix checks
+  with a click on a plain window), the dock acts as soon as the hang ends.
+  Scenario `hung-app`.
+- **Elevated**: Windows does not let a program without administrator
+  rights minimise or close an administrator's window. The dock asks, and
+  if Windows refuses, the log says so; nothing in the dock breaks.
+- **Store (UWP) apps** live in a frame window (`ApplicationFrameWindow`)
+  whose app is found from the window inside it. Minimised Store apps can
+  be suspended; their slot stays. Scenario `store-app` (Calculator, or Settings where Calculator is not installed).
+- **Closing**: the slot of an app that is not pinned closes when its last
+  window is destroyed. A pinned app's slot stays and loses its dot.
+
+## Keyboard
+
+- The shortcut (Win+Alt+D, or Ctrl+Win+Alt+D where Windows keeps
+  Win+Alt+D) brings the dock to the front and puts keyboard focus on the
+  app in front, else the first app after Start. The focus ring shows at
+  once. Scenario `shortcut-then-mouse`.
+- Left and Right (Up and Down on a side dock) move between apps; Home and
+  End go to the first and last. Enter or Space clicks the app (so a
+  running app comes to the front and the keyboard goes with it). Shift+Enter
+  starts another copy. Shift+F10 or the Menu key opens the app menu. Esc
+  gives the keyboard back to the window that was in front.
+- Alt+Shift+Left and Alt+Shift+Right (Up and Down on a side dock) move the
+  focused app one place, as a drag would, and keep the focus on it.
+  Narrator says its new place ("Notepad, moved to position 3 of 7").
+- After the shortcut, mouse clicks behave exactly as without it: the next
+  click decides from what is in front at that moment (the dock).
+
+## App menu (right-click)
+
+Figma "App menu" (464:27614) and "Taskbar - app menu at 1440" (466:28666).
+
+- Contents, top to bottom: **Recent** (the app's recent files, where
+  Windows keeps them for it, up to 8), a divider, **New window** (or the
+  app's name when it is not running: starts it), **Pin to dock** or
+  **Unpin from dock**, a divider, **Close window** (one window, with the
+  Alt + F4 hint) or **Close all N windows**. A part with nothing in it is
+  left out with its divider.
+- Shift+right-click on a running app opens the **window menu** instead:
+  one window gets Restore, Minimise, Maximise and Close (Alt + F4); several
+  get Restore all windows, Minimise all windows and Close all N windows.
+- Placement: centred over its icon, 12 px off the glass on the screen side
+  (the flyout gap every part above the dock shares), slid along the dock
+  just enough to stay 8 px inside the screen. It never covers the dock.
+- Look: Clear glass card, 256 px wide, 8 px padding, 16 px corners; rows
+  32 px high with a 16 px icon, 12 px gap and 12 px side padding; the
+  hovered or focused row gets the soft well; dividers are 1 px lines with
+  4 px above and below; "Recent" is a caption.
+- It opens with the pointer or the keyboard. From the keyboard, focus is
+  on its first row. Up and Down move, Home and End jump, Enter chooses,
+  Esc closes.
+- It takes the keyboard while open, as the taskbar's menu does, and gives
+  it back to the window that was in front when it closes without a choice.
+  A choice acts on the windows as they are when it is chosen (a window
+  that closed while the menu was open is skipped).
+- It closes on a choice, Esc, a click anywhere else, a right-click on the
+  same app, the dock's shortcut, or when the app it belongs to stops
+  running and is not pinned. A right-click on another app opens that
+  app's menu instead. Scenario `menu-while-windows-change`.
+- The dock's own menu (right-click on the empty glass or on Start): Copy
+  diagnostics, Quit Kaleo Dock. Same card and rules.
+
+## Window previews
+
+Figma "Window previews" (464:27495).
+
+- Hover a running app for 400 ms, or click an app with several windows.
+- Placement: centred over the app, 12 px off the glass (the flyout gap),
+  and 12 px inside the work area's sides.
+- One tile per window, in the order they opened, with its title and a
+  live thumbnail; a minimised window shows its icon. The close button
+  shows on the hovered tile. Click a tile: that window comes to the front.
+  Middle-click a tile: that window closes.
+- More than fit on the screen: the wheel moves by whole tiles.
+- The previews close when a menu opens, when the app is clicked, or 250 ms
+  after the pointer leaves both the app and the previews.
+
+## Tooltip
+
+Figma "Dock tooltip" (682:56978), rules 683:69688.
+
+- Shows the app's name after the pointer rests on it for 400 ms, as on the
+  Windows 11 taskbar; on Start, "Start" (Search gets "Search" when it
+  comes). With 2 or more windows the count follows the name
+  ("Telegram 2 windows", the count in the secondary ink).
+- It shows wherever resting does not open previews: on an app that is not
+  running, and on a running app after a click, while the pointer stays.
+- Goes as soon as the pointer leaves the app or presses. Never shown while
+  window previews or a menu are open: previews or a menu opening take it
+  away, and a drag starting does too.
+- Placement: 12 px off the glass (the flyout gap) on the side away from
+  the screen edge, centred on the icon, slid along the dock to stay 8 px
+  inside the screen.
+- Look: the shared glass (see Glass below) as a label, 32 px tall, 7 px by
+  12 px padding, 10 px corners; Funnel Sans Medium 12/16.
+
+## Glass
+
+Figma "Glass" (389:20361). Every surface (the dock, window previews,
+menus, tooltip, the dragged tile and its label) uses one style,
+`src/styles/glass.css`:
+
+- Fill: Clear glass, Light `#FBFAF7` at 10%, Dark `#0E1014` at 20%, over
+  Windows' blur of what is behind (none behind the dock, which shows the
+  wallpaper, or behind the dragged tile). With Windows' transparency
+  effects off the fill is drawn solid.
+- Rim: 1 px inside, a gradient from top to bottom. Dark 22% at the top,
+  10% on the sides from 45% down, 3% at the bottom; Light 55% all round.
+  Prism (when a Scene uses it) keeps the top and tints the sides with the
+  Scene accent at 30%, the bottom at 6%.
+- Highlight (inner, 0 1 0.5) and shade (inner, 0 -2 8).
+- Drop shadow 0 12 32, 12% light, 28% dark: drawn by a native layered
+  window under the dock and under each popup, so it can fall outside the
+  popup's window; the "Let go to cancel" label draws it in CSS.
+- Legibility: with this tint, ink keeps 4.5:1 over windows of the glass's
+  own tone as far as mid-grey (Light glass down to `#737373`, Dark glass up
+  to `#777777`), not over a window of the opposite tone. So each popup (a
+  menu, the previews, the tooltip, the dragged tile and its label) picks
+  its own tone from what is behind it, the way the dock does from the
+  wallpaper: just before it shows, the screen where it goes is read in
+  16 px cells (Windows' blur mixes about that much into one), and the tone
+  that keeps its ink at 4.5:1 over every cell wins, the dock's rule first.
+  Where neither does (light and dark both behind it), the fill is
+  glass/guard: the Clear base at 62% Light, 55% Dark (`--kd-glass-guard`,
+  the same rule as the site and Figma). The pixels are averaged and
+  dropped at once; nothing is kept. Previews and the dragged tile keep the
+  look read when they first show (read again while on screen, they would
+  read themselves).
+
+## The matrix
+
+Each scenario runs 20 times in a row on the CI runner's desktop, with
+small test apps the script builds (one window, two windows, a window that
+flashes, a window that stops answering, a window that opens and closes on
+a timer). Any failure fails the job. A flaky pass is a failure: the fix is
+to find the race, never to wait longer.
+
+| Id | What it checks |
+|---|---|
+| `click-toggle` | Click: in front, minimised, in front again. Minimising hands the front to the next app, never the dock |
+| `fast-clicks` | 2 to 5 clicks under 300 ms apart: the end state follows the count |
+| `click-during-animation` | A click while the window is still animating its minimise or restore |
+| `next-app` | Minimise app A from the dock; Windows brings app B forward; the first click on B minimises B |
+| `several-windows` | Click opens the previews; Ctrl+click cycles through the windows |
+| `windows-churn` | Windows open and close while the app is being clicked |
+| `shortcut-then-mouse` | The shortcut, the focus ring at once, Esc, then a mouse click |
+| `menu-while-windows-change` | A menu stays usable and closes cleanly while its app's windows come and go |
+| `start-toggle` | Click opens Start, the next click closes it |
+| `attention` | A flash shows attention; bringing the window forward clears it |
+| `hung-app` | A click on an app that stops answering never stalls the dock; a click on another app still acts |
+| `store-app` | Calculator (Settings where it is not installed): click, minimise, restore |
+| `drag-reorder-restart` | Drag a pin to a new place; after a restart the order is kept |
+| `drag-unpinned-between-pins` | Drag a running app that is not pinned between two pins; it stays there, and leaves when it closes |
+| `drag-esc` | Esc during a drag puts the app back; nothing moves or is saved |
+| `drag-outside` | Releasing off the dock puts the app back; nothing moves or is saved |
+| `drag-windows-churn` | The dragged app's windows open and close during the drag; the drop still lands |
+| `drag-magnify` | A drag with magnify on lands where the slot showed |
+| `click-wobble` | A press that wobbles a few pixels is still a click |

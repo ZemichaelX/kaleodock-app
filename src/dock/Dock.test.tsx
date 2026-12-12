@@ -1,9 +1,17 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { DockCore, DockPlacement } from "../ipc/core";
+import type { PxRect, DockCore, DockPlacement } from "../ipc/core";
 import { Dock } from "./Dock";
 
-const placed: DockPlacement = { edge: "bottom", size: "m", reserve: true, glassPx: 62, gapPx: 8, movePx: 0 };
+const placed: DockPlacement = {
+  edge: "bottom",
+  size: "m",
+  reserve: true,
+  glassPx: 62,
+  gapPx: 8,
+  grownPx: 0,
+  movePx: 0,
+};
 
 function fakeCore() {
   let listener: ((placement: DockPlacement) => void) | undefined;
@@ -21,13 +29,33 @@ function fakeCore() {
     }),
     ready: vi.fn(() => Promise.resolve()),
     settled: vi.fn(() => Promise.resolve()),
-    openMenu: vi.fn(() => Promise.resolve()),
+    openMenu: vi.fn<(keyboard: boolean) => Promise<void>>(() => Promise.resolve()),
     setActive: vi.fn<(active: boolean) => Promise<void>>(() => Promise.resolve()),
     reportHoverFrame: vi.fn<(latencyUs: number) => Promise<void>>(() => Promise.resolve()),
+    reportMotion: vi.fn(() => Promise.resolve()),
     onPulse: vi.fn((next: () => void) => {
       pulseListener = next;
       return Promise.resolve(stopPulse);
     }),
+    onFocusApps: vi.fn(() => Promise.resolve(() => undefined)),
+    getApps: vi.fn(() => Promise.resolve([])),
+    onApps: vi.fn(() => Promise.resolve(() => undefined)),
+    getAppIcons: vi.fn(() => Promise.resolve([])),
+    onAppIcons: vi.fn(() => Promise.resolve(() => undefined)),
+    dockPressed: vi.fn(() => Promise.resolve()),
+    returnKeyboard: vi.fn(() => Promise.resolve()),
+    clickApp: vi.fn(() => Promise.resolve()),
+    openAppMenu: vi.fn(() => Promise.resolve()),
+    openStart: vi.fn(() => Promise.resolve()),
+    showPreview: vi.fn<(key: string, anchor: PxRect) => Promise<void>>(() => Promise.resolve()),
+    hidePreview: vi.fn(() => Promise.resolve()),
+    showTooltip: vi.fn<(key: string, anchor: PxRect) => Promise<void>>(() => Promise.resolve()),
+    hideTooltip: vi.fn(() => Promise.resolve()),
+    getDragThreshold: vi.fn(() => Promise.resolve(4)),
+    dragStarted: vi.fn(() => Promise.resolve()),
+    dragApp: vi.fn(() => Promise.resolve()),
+    dragOutside: vi.fn(() => Promise.resolve()),
+    onDragEscape: vi.fn(() => Promise.resolve(() => undefined)),
   } satisfies DockCore;
   return {
     core,
@@ -39,16 +67,30 @@ function fakeCore() {
 
 describe("Dock", () => {
   beforeEach(() => {
-    vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
+    vi.useFakeTimers({
+      toFake: ["requestAnimationFrame", "cancelAnimationFrame"],
+    });
   });
   afterEach(() => {
     vi.useRealTimers();
   });
 
-  it("is a named landmark for screen readers and keyboard users", () => {
+  it("is a named landmark whose apps, not the landmark, take focus", () => {
     render(<Dock core={fakeCore().core} />);
     const dock = screen.getByRole("navigation", { name: "Kaleo Dock" });
-    expect(dock.tabIndex).toBe(0);
+    // A focusable landmark is the first Tab stop, and a screen reader then
+    // reads only "Kaleo Dock". The Start button and apps are the stops.
+    expect(dock.hasAttribute("tabindex")).toBe(false);
+    expect(screen.getByRole("button", { name: "Start" }).tabIndex).toBe(0);
+  });
+
+  it("opens the dock menu from the Start button by keyboard", () => {
+    const { core } = fakeCore();
+    render(<Dock core={core} />);
+    const start = screen.getByRole("button", { name: "Start" });
+    fireEvent.keyDown(start, { key: "ContextMenu" });
+    fireEvent.keyDown(start, { key: "F10", shiftKey: true });
+    expect(core.openMenu).toHaveBeenCalledTimes(2);
   });
 
   it("tells the core once the first frame is painted", () => {
@@ -62,7 +104,7 @@ describe("Dock", () => {
     expect(core.ready).toHaveBeenCalledTimes(1);
   });
 
-  it("opens the native menu on right-click, the Menu key and Shift+F10", () => {
+  it("opens the dock menu on right-click, the Menu key and Shift+F10", () => {
     const { core } = fakeCore();
     render(<Dock core={core} />);
     const dock = screen.getByRole("navigation");
@@ -70,7 +112,17 @@ describe("Dock", () => {
     fireEvent.keyDown(dock, { key: "ContextMenu" });
     fireEvent.keyDown(dock, { key: "F10", shiftKey: true });
     fireEvent.keyDown(dock, { key: "F10" });
-    expect(core.openMenu).toHaveBeenCalledTimes(3);
+    expect(core.openMenu.mock.calls).toEqual([[false], [true], [true]]);
+  });
+
+  it("closes an open menu on a left or middle press, not on the right-click that opens one", () => {
+    const { core } = fakeCore();
+    render(<Dock core={core} />);
+    const dock = screen.getByRole("navigation");
+    fireEvent.pointerDown(dock, { button: 0 });
+    fireEvent.pointerDown(dock, { button: 1 });
+    fireEvent.pointerDown(dock, { button: 2 });
+    expect(core.dockPressed).toHaveBeenCalledTimes(2);
   });
 
   it("tells the core when the pointer is on the dock, so memory can go back to normal", () => {
@@ -125,7 +177,12 @@ describe("Dock", () => {
   });
 
   describe("when Keep windows clear of the dock is turned off", () => {
-    const off: DockPlacement = { ...placed, reserve: false, gapPx: 20, movePx: -12 };
+    const off: DockPlacement = {
+      ...placed,
+      reserve: false,
+      gapPx: 20,
+      movePx: -12,
+    };
 
     async function mounted() {
       const fake = fakeCore();
@@ -166,9 +223,15 @@ describe("Dock", () => {
 
     it("jumps straight there with reduced motion", async () => {
       const animate = vi.spyOn(Element.prototype, "animate");
-      const media = vi
-        .spyOn(window, "matchMedia")
-        .mockImplementation((query) => ({ matches: true, media: query }) as MediaQueryList);
+      const media = vi.spyOn(window, "matchMedia").mockImplementation(
+        (query) =>
+          ({
+            matches: true,
+            media: query,
+            addEventListener: vi.fn(),
+            removeEventListener: vi.fn(),
+          }) as unknown as MediaQueryList,
+      );
       const { core, emit } = await mounted();
       act(() => {
         emit(off);
@@ -225,9 +288,15 @@ describe("Dock", () => {
 
     it("only glows with reduced motion", async () => {
       const animate = vi.spyOn(Element.prototype, "animate");
-      const media = vi
-        .spyOn(window, "matchMedia")
-        .mockImplementation((query) => ({ matches: true, media: query }) as MediaQueryList);
+      const media = vi.spyOn(window, "matchMedia").mockImplementation(
+        (query) =>
+          ({
+            matches: true,
+            media: query,
+            addEventListener: vi.fn(),
+            removeEventListener: vi.fn(),
+          }) as unknown as MediaQueryList,
+      );
       const { pulse, glow } = await mountedForPulse();
       animate.mockClear();
       act(() => {

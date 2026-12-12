@@ -23,6 +23,7 @@ use windows::core::{HSTRING, PCWSTR, w};
 use crate::guard::{GuardError, LogonRecovery, TaskbarShell};
 
 pub mod instance;
+pub mod peek;
 pub use instance::app_is_running;
 
 /// The primary taskbar, if Explorer is running.
@@ -298,9 +299,9 @@ pub mod process {
 
     use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 
-    use windows::Win32::Foundation::{FILETIME, HANDLE, WAIT_OBJECT_0};
+    use windows::Win32::Foundation::{FILETIME, HANDLE, STILL_ACTIVE, WAIT_OBJECT_0};
     use windows::Win32::System::Threading::{
-        GetCurrentProcess, GetProcessTimes, INFINITE, OpenProcess,
+        GetCurrentProcess, GetExitCodeProcess, GetProcessTimes, INFINITE, OpenProcess,
         PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, WaitForSingleObject,
     };
 
@@ -379,6 +380,17 @@ pub mod process {
 
         fn raw(&self) -> HANDLE {
             HANDLE(self.handle.as_raw_handle())
+        }
+
+        /// The exit code of a process that has ended, or `None` while it
+        /// runs or if Windows won't say.
+        #[must_use]
+        pub fn exit_code(&self) -> Option<u32> {
+            let mut code = 0u32;
+            // SAFETY: the handle is open with query rights and `code`
+            // outlives the call.
+            unsafe { GetExitCodeProcess(self.raw(), &raw mut code) }.ok()?;
+            (code != STILL_ACTIVE.0.cast_unsigned()).then_some(code)
         }
 
         /// Blocks until the process ends. Returns false if the wait failed.

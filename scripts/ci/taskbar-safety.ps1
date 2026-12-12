@@ -124,6 +124,61 @@ Record 'Clean quit restores the taskbar and the work area' {
 }
 
 
+Record 'The dock shadow never takes a click' {
+    $run = Start-Dock $dock
+    $notepad = $null
+    try {
+        Assert-Hidden
+        Wait-Until -TimeoutMs 2000 -What 'the shadow window showing' -Condition {
+            [KaleoCi.Native]::IsWindowVisible((Get-ShadowWindow))
+        } | Out-Null
+        $shadow = Get-ShadowWindow
+        $exStyle = [KaleoCi.Native]::GetWindowLongW($shadow, -20) # GWL_EXSTYLE
+        foreach ($style in @(@{ Bit = 0x20; Name = 'TRANSPARENT' }, @{ Bit = 0x80000; Name = 'LAYERED' }, @{ Bit = 0x8000000; Name = 'NOACTIVATE' })) {
+            Assert (($exStyle -band $style.Bit) -ne 0) "the shadow window should have WS_EX_$($style.Name) (styles 0x$('{0:X}' -f $exStyle))"
+        }
+        $s = Get-WindowRect $shadow
+        $d = Get-DockWindowRect
+        Write-Host "Shadow $($s.Left),$($s.Top)-$($s.Right),$($s.Bottom); dock window $($d.Left),$($d.Top)-$($d.Right),$($d.Bottom)"
+        # A window under the whole shadow, the way an app's bottom strip
+        # sits above the dock.
+        $notepad = Start-Process notepad -PassThru
+        Wait-Until -TimeoutMs 10000 -What 'Notepad' -Condition {
+            $notepad.Refresh(); $notepad.MainWindowHandle -ne [IntPtr]::Zero
+        } | Out-Null
+        [void][KaleoCi.Native]::MoveWindow($notepad.MainWindowHandle, $s.Left - 40, $s.Top - 300, $s.Right - $s.Left + 80, $s.Bottom - $s.Top + 300, $true)
+        Start-Sleep -Milliseconds 500
+        # Every 8 px of the shadow outside the dock window: a click there
+        # reaches Notepad, never the shadow.
+        $checked = 0
+        for ($y = $s.Top + 1; $y -lt $s.Bottom; $y += 8) {
+            for ($x = $s.Left + 1; $x -lt $s.Right; $x += 8) {
+                if ($x -ge $d.Left -and $x -lt $d.Right -and $y -ge $d.Top -and $y -lt $d.Bottom) { continue }
+                $hit = Get-WindowAtPoint $x $y
+                Assert ($hit -ne $shadow) "a click at $x,$y hit the shadow window"
+                $checked++
+            }
+        }
+        Write-Host "Shadow area: $checked points, none hit the shadow"
+        Assert ($checked -gt 100) "too few shadow points checked ($checked)"
+        # A real click in the strip just above the dock brings Notepad forward.
+        Send-Click 2 2
+        Start-Sleep -Milliseconds 300
+        $x = [int](($d.Left + $d.Right) / 2)
+        $y = [int](($s.Top + $d.Top) / 2)
+        Send-Click $x $y
+        Wait-Until -TimeoutMs 3000 -What 'Notepad in front after a click through the shadow' -Condition {
+            [KaleoCi.Native]::GetForegroundWindow() -eq $notepad.MainWindowHandle
+        } | Out-Null
+        Write-Host "A click at $x,$y, $($d.Top - $y) px above the dock, reached Notepad"
+    } finally {
+        if ($notepad) { Stop-Process -Id $notepad.Id -Force -ErrorAction SilentlyContinue }
+        Stop-Dock $dock $run.Process
+    }
+    Assert-Restored
+}
+
+
 Record 'Killing the app (End task) restores the taskbar via the watchdog' {
     $run = Start-Dock $dock
     Assert-Hidden
@@ -272,12 +327,53 @@ Record 'Quit, then start again within 100 ms: the new copy runs and keeps the ta
     Assert-Restored
 }
 
+# Samples where the primary taskbar is for $Ms: on screen means visible and
+# inside its monitor, not slid off the edge by auto-hide. Returns when it
+# first came on screen, its longest stretch on screen, and whether it is on
+# screen at the end.
+function Watch-TaskbarOnScreen([int]$Ms) {
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $first = $null
+    $since = $null
+    $longest = 0
+    $on = $false
+    $spans = @()
+    while ($clock.ElapsedMilliseconds -lt $Ms) {
+        $tray = [KaleoCi.Native]::FindWindowW('Shell_TrayWnd', [NullString]::Value)
+        $on = $false
+        if ($tray -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($tray)) {
+            $r = Get-WindowRect $tray
+            $m = Get-MonitorRect $tray
+            $on = $r.Left -ge $m.Left -and $r.Top -ge $m.Top -and $r.Right -le $m.Right -and $r.Bottom -le $m.Bottom
+        }
+        $now = $clock.ElapsedMilliseconds
+        if ($on -and $null -eq $since) {
+            $since = $now
+            if ($null -eq $first) { $first = $now }
+        } elseif (-not $on -and $null -ne $since) {
+            $spans += "$since-$now ms"
+            $longest = [Math]::Max($longest, $now - $since)
+            $since = $null
+        }
+        Start-Sleep -Milliseconds 50
+    }
+    if ($null -ne $since) {
+        $spans += "$since ms-end"
+        $longest = [Math]::Max($longest, $clock.ElapsedMilliseconds - $since)
+    }
+    $summary = if ($spans.Count -gt 0) { $spans -join ', ' } else { 'never' }
+    return [pscustomobject]@{ First = $first; Longest = $longest; OnAtEnd = $on; Summary = $summary }
+}
+
 # A user who has auto-hide on must keep it, however the dock ends, and not
 # just for a moment. The owner's PC: a menu Quit put it back, Windows turned
 # it off again within half a minute, and the next start took "off" for the
 # user's setting. Each way of ending gets two full rounds with a wait after
 # each, and every start must see the user's "on".
-function Test-AutoHideKept([string]$How, [scriptblock]$End) {
+#
+# After an unexpected end (End task, a crash) the watchdog also shows the
+# auto-hidden taskbar for about 3 s, so the user sees it is back.
+function Test-AutoHideKept([string]$How, [scriptblock]$End, [bool]$ExpectPeek = $false) {
     Set-UserAutoHide $true
     try {
         foreach ($round in 1, 2) {
@@ -285,7 +381,15 @@ function Test-AutoHideKept([string]$How, [scriptblock]$End) {
             $run = Start-Dock $dock
             Assert-Hidden
             Assert ((Read-LogSince $offset) -match 'original_autohide=true') "round ${round}: the dock should start with the user's auto-hide on as the original"
+            [void][KaleoCi.Native]::SetCursorPos(0, 0)
             & $End $run
+            $peek = Watch-TaskbarOnScreen 7000
+            Write-Host "Round ${round}, ${How}: taskbar on screen $($peek.Summary)"
+            if ($ExpectPeek) {
+                Assert ($null -ne $peek.First -and $peek.First -le 2500) "round ${round}: the taskbar should come on screen within 2.5 s of ${How} (on screen $($peek.Summary))"
+                Assert ($peek.Longest -ge 2000 -and $peek.Longest -le 4500) "round ${round}: the taskbar should stay on screen about 3 s (on screen $($peek.Summary))"
+                Assert (-not $peek.OnAtEnd) "round ${round}: auto-hide should take the taskbar away again (on screen $($peek.Summary))"
+            }
             Assert-Restored -ExpectAutoHide $true
             Start-Sleep -Seconds 5
             $live = Get-TaskbarAutoHide
@@ -294,9 +398,9 @@ function Test-AutoHideKept([string]$How, [scriptblock]$End) {
             Assert $live "round ${round}: auto-hide should still be on 5 s after ${How}"
             Assert ($saved -ne $false) "round ${round}: auto-hide should still be saved on 5 s after ${How}"
         }
+    } finally {
         $watchdogLog = Join-Path $script:DataDir 'logs\watchdog.log'
         if (Test-Path $watchdogLog) { Get-Content $watchdogLog -Tail 6 | ForEach-Object { Write-Host "  watchdog: $_" } }
-    } finally {
         Set-UserAutoHide $false
     }
 }
@@ -304,8 +408,16 @@ function Test-AutoHideKept([string]$How, [scriptblock]$End) {
 Record 'Auto-hide on is kept: menu Quit, twice' {
     Test-AutoHideKept 'a menu Quit' {
         param($run)
-        Invoke-DockMenuQuit
-        Wait-Until -What 'the dock quitting from its menu' -Condition { $run.Process.HasExited } | Out-Null
+        # The menu stays open past the moment the previews window is made
+        # (a second after the dock shows): that once hung the dock.
+        Invoke-DockMenuQuit -HoldMs 1500
+        try {
+            Wait-Until -What 'the dock quitting from its menu' -Condition { $run.Process.HasExited } | Out-Null
+        } catch {
+            Write-Host "  menu: $($script:menuItems -join ' | ')"
+            (Read-LogSince $offset) -split "`n" | Select-Object -Last 8 | ForEach-Object { Write-Host "  log: $($_.Trim())" }
+            throw
+        }
         Assert ((Read-LogSince $offset) -match 'quit from the menu') 'the dock should have quit through its menu'
     }
 }
@@ -314,7 +426,7 @@ Record 'Auto-hide on is kept: the watchdog restores after a crash, twice' {
     Test-AutoHideKept 'a crash' {
         param($run)
         Stop-Process -Id $run.Process.Id -Force
-    }
+    } -ExpectPeek $true
 }
 
 Record 'Auto-hide on is kept: End task, twice' {
@@ -324,7 +436,7 @@ Record 'Auto-hide on is kept: End task, twice' {
         & taskkill.exe /PID $run.Process.Id | Out-Null
         Start-Sleep -Seconds 1
         if (-not $run.Process.HasExited) { & taskkill.exe /F /PID $run.Process.Id | Out-Null }
-    }
+    } -ExpectPeek $true
 }
 
 Record 'Auto-hide on is kept: the sign-in safety net restores, twice' {

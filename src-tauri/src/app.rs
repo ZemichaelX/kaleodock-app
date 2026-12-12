@@ -12,13 +12,14 @@ use std::time::Duration;
 use kaleo_core::settings::{DockSettings, LoadOutcome, SettingsStore};
 use kaleo_core::taskbar::TaskbarService;
 use kaleo_core::win::instance::{self, InstanceLock, Launch, Signals};
+use kaleo_core::win::{startup, watchdog};
 use taskbar_guard::windows::{RunOnceRecovery, WindowsShell};
 use taskbar_guard::{JournalStore, TaskbarGuard, WATCHDOG_EXE, paths};
 use tauri::webview::PageLoadEvent;
 use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tracing::{error, info, warn};
 
-use crate::{dock, ipc, logging, menu};
+use crate::{dock, ipc, logging};
 
 /// How long a new copy waits for one that is still exiting, or for a
 /// running one to answer.
@@ -118,6 +119,16 @@ pub fn run() -> ExitCode {
         }
     };
     info!(version = env!("CARGO_PKG_VERSION"), ?log_path, "starting");
+    startup::mark("instance_checked");
+    // The watchdog launches in the background while the dock window and
+    // WebView2 are created; the taskbar is still only hidden once it runs.
+    let watchdog = match watchdog::start(watchdog_exe()) {
+        Ok(starting) => Some(starting),
+        Err(err) => {
+            warn!(%err, "could not start the watchdog thread");
+            None
+        }
+    };
 
     let (settings, outcome) = SettingsStore::in_dir(&paths::data_dir()).load();
     match &outcome {
@@ -128,12 +139,19 @@ pub fn run() -> ExitCode {
         }
         other => warn!(outcome = ?other, "settings"),
     }
+    // Apps are found while the dock window is created, so the first frame
+    // can show them.
+    let scale = kaleo_core::win::monitor::primary_monitor().map_or(1.0, |(_, scale)| scale);
+    crate::apps::start(
+        &settings.apps,
+        kaleo_core::apps::icon_px(settings.dock.size.height(), scale),
+    );
     let taskbar: SharedTaskbar = Arc::new(Mutex::new(TaskbarService::new(
         new_guard(),
         settings.taskbar.mode,
     )));
 
-    match build_and_run(&taskbar, settings.dock, instance, signals) {
+    match build_and_run(&taskbar, settings.dock, watchdog, instance, signals) {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
             error!(%err, "Kaleo Dock could not start");
@@ -193,6 +211,7 @@ fn warm_up() -> ExitCode {
 fn build_and_run(
     taskbar: &SharedTaskbar,
     dock_settings: DockSettings,
+    watchdog: Option<watchdog::Starting>,
     instance: InstanceLock,
     signals: Option<Signals>,
 ) -> tauri::Result<()> {
@@ -204,7 +223,6 @@ fn build_and_run(
         .invoke_handler(ipc.invoke_handler())
         .manage(ipc::PlacementState::default())
         .manage(crate::memory::MemoryState::default())
-        .on_menu_event(|app, event| menu::on_event(app, &event))
         .on_window_event(|window, event| {
             // Alt+F4 on the dock must not close it: quit is in its menu.
             if let WindowEvent::CloseRequested { api, .. } = event
@@ -214,8 +232,16 @@ fn build_and_run(
             }
         })
         .setup(move |app| {
+            startup::mark("tauri_setup");
             ipc.mount_events(app);
-            dock::start(app.handle(), setup_taskbar, dock_settings, watchdog_exe())?;
+            crate::apps::attach(app.handle());
+            crate::preview::attach(app.handle());
+            crate::menu::attach(app.handle());
+            crate::flyout::attach(app.handle());
+            crate::tone::start(app.handle());
+            dock::start(app.handle(), setup_taskbar, dock_settings, watchdog)?;
+            startup::mark("setup_done");
+            crate::shortcut::start(app.handle());
             if let Some(signals) = signals {
                 listen(app.handle().clone(), signals);
             }

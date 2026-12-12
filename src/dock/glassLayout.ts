@@ -22,17 +22,19 @@ const innerSide: Record<DockPlacement["edge"], Side> = {
  * on exact pixels, so its top meets the reserved band at every scale.
  *
  * The glass is anchored to the side of the window that stays put when the
- * window next changes size: the screen-edge side while space is reserved or
- * the glass is moving, the inner side otherwise. A resize then never makes
- * the glass jump.
+ * window next changes size: the screen-edge side while space is reserved,
+ * the glass is moving, or the window has grown (or is about to grow) inward
+ * to make room for magnified icons; the inner side otherwise. A resize then
+ * never makes the glass jump. `holdEdge` is the UI's part of that: the glass
+ * is moving, or the pointer is on the dock and the window grows next.
  */
-export function glassStyle(placement: DockPlacement, ratio: number, moving: boolean): CSSProperties {
+export function glassStyle(placement: DockPlacement, ratio: number, holdEdge: boolean): CSSProperties {
   const px = (physical: number) => `${String(physical / ratio)}px`;
   const horizontal = placement.edge === "bottom" || placement.edge === "top";
   const style: CSSProperties = horizontal
     ? { left: 0, right: 0, height: px(placement.glassPx) }
     : { top: 0, bottom: 0, width: px(placement.glassPx) };
-  if (placement.reserve || moving) {
+  if (placement.reserve || holdEdge || placement.grownPx > 0) {
     style[outerSide[placement.edge]] = px(placement.gapPx);
   } else {
     style[innerSide[placement.edge]] = 0;

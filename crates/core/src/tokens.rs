@@ -11,6 +11,9 @@ pub const DOCK_HEIGHT_L: f64 = 76.0;
 pub const DOCK_EDGE_GAP: f64 = 20.0;
 /// Gap while "Keep windows clear of the dock" is on; reserved with the dock.
 pub const DOCK_EDGE_GAP_RESERVED: f64 = 8.0;
+/// Between the glass and anything that opens beside the dock (menus,
+/// window previews, the tooltip).
+pub const DOCK_FLYOUT_GAP: f64 = 12.0;
 /// Space between the dock's ends and the screen sides.
 pub const DOCK_INSET: f64 = 32.0;
 /// Corner radius of the dock glass.
@@ -22,3 +25,13 @@ pub const SHADOW_BLUR: f64 = 32.0;
 /// Shadow colour as RGBA, light and dark.
 pub const SHADOW_LIGHT: [u8; 4] = [22, 24, 27, 31];
 pub const SHADOW_DARK: [u8; 4] = [0, 0, 0, 71];
+
+/// Primary ink of each tone, and the Clear glass fill under it, as RGBA.
+/// The core picks the dock's tone from these and the wallpaper behind it.
+pub const INK_LIGHT: [u8; 4] = [22, 24, 27, 255];
+pub const INK_DARK: [u8; 4] = [244, 241, 234, 255];
+pub const GLASS_CLEAR_LIGHT: [u8; 4] = [251, 250, 247, 26];
+pub const GLASS_CLEAR_DARK: [u8; 4] = [14, 16, 20, 51];
+/// glass/guard: the fill a popup takes over a mixed patch, as RGBA.
+pub const GLASS_GUARD_LIGHT: [u8; 4] = [251, 250, 247, 158];
+pub const GLASS_GUARD_DARK: [u8; 4] = [14, 16, 20, 140];

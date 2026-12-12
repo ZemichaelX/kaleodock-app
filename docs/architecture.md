@@ -1,7 +1,6 @@
 # Kaleo Dock architecture
 
-Kept current with every PR. Last updated: step 1 (dock window and safe
-taskbar hide/restore).
+Kept current with every PR. Last updated: step 2 (apps in the dock).
 
 ## The shape of it
 
@@ -10,18 +9,21 @@ flowchart LR
   subgraph app["kaleo-dock.exe (one process)"]
     direction TB
     shell["App shell (src-tauri)\nwindows, IPC, wiring"]
-    core["kaleo-core services\ntaskbar · appbar · settings · diagnostics"]
+    core["kaleo-core services\ntaskbar · appbar · apps · settings · diagnostics"]
     guard["taskbar-guard\nhide/restore, journal"]
     shell --> core --> guard
   end
   subgraph wv["WebView2 (shared profile)"]
     ui["Dock UI\nReact, thin view"]
+    pv["Window previews\n(made after start-up)"]
   end
   wd["kaleo-watchdog.exe\n(detached)"]
   explorer["Explorer\ntaskbar, AppBars"]
   disk[("%LOCALAPPDATA%\\KaleoDock\njournal · settings · logs · WebView2")]
 
   ui <-- "typed IPC\ncommands up, events down" --> shell
+  pv <-- "typed IPC" --> shell
+  core -- "DWM thumbnails" --> pv
   core -- "SHAppBarMessage, ShowWindowAsync" --> explorer
   explorer -- "ABN_*, TaskbarCreated,\nWinEvent show" --> core
   wd -- "waits on process handle" --> app
@@ -52,8 +54,58 @@ WebView2 profile; heavy surfaces stay native.** See "Measurements" for why.
 - **Dock shadow**: a native layered window (`WS_EX_LAYERED |
   WS_EX_TRANSPARENT | WS_EX_NOACTIVATE`), no web view, directly below the
   dock in the z-order. See "Dock shadow".
-- **Menus** (right-click): native Win32 menus through Tauri's menu API. No web
-  view.
+- **Menus** (right-click): a third transparent WebView2 window
+  (`src-tauri/src/menu.rs`, label `menu`), made 1.2 s after the dock is on
+  screen (or at the first right-click, if that comes sooner) and drawn to
+  the Figma App menu (464:27614) by `src/menu/Menu.tsx`. The core sizes and
+  places it (`kaleo_core::menu`): centred over the icon it belongs to, 8 DIP
+  beside the glass, slid along the dock just enough to stay on the screen,
+  never over the dock. It is shown clipped to one pixel, the UI paints the
+  menu and answers `menu_drawn`, and only then is the card revealed, so a
+  stale menu never flashes. It takes the keyboard while open, as the
+  taskbar's menus do, and closes on a choice, Esc, losing the keyboard, a
+  press on the dock or a second right-click on its app. Closing without a
+  choice gives the keyboard back to the window that was in front. It
+  shares the dock's renderer process and drops to Low memory with it.
+- **Window previews** (step 2): a second transparent WebView2 window, made a
+  second after the dock is on screen and kept hidden until used, so start-up
+  never waits for it. It draws the glass card, titles and close buttons; the
+  thumbnails are DWM thumbnails (`DwmRegisterThumbnail`) that Windows draws
+  live into it at rectangles the core lays out (`kaleo_core::preview`). It is
+  a tool window with `WS_EX_NOACTIVATE`: never focused, never in Alt+Tab. It
+  follows the dock's memory level. A layout shows in two steps so the
+  thumbnails never sit on bare glass: the window shows (still empty), the
+  core sends the layout, the UI paints and answers `preview_drawn`, and only
+  then do the thumbnails go on (or after 200 ms at most). The window has to
+  show first because a hidden web view does not paint. Hiding clears the
+  card before the window goes, so the next show starts from empty glass.
+  Windows blurs what is behind it (a per-window blur through
+  `SetWindowCompositionAttribute`, which stays on while the window is
+  inactive; Windows 11's system backdrops switch off then, and this window
+  is never active), and it is clipped to the card's rounded corners with a
+  window region. It wears the shared glass (`src/styles/glass.css`), its
+  shadow drawn by a layered window of its own (`SurfaceShadow`, as the
+  menus and tooltip have), and with Windows' transparency effects off the
+  fill is drawn solid. With more windows than fit in the work area, tiles
+  shrink to 120 DIP thumbnails and then the card scrolls by whole tiles;
+  only tiles wholly in view get a thumbnail. The wheel scrolls it through a
+  low-level mouse hook that exists only while the card is on screen: an
+  inactive web view does not reliably get wheel turns, and the hook takes
+  the turns over the card so the window behind doesn't scroll too. Every
+  other mouse event passes straight on. The hook only records the turn: the
+  card is laid out from a zero-delay timer, because Windows can call the
+  hook from inside the dock's own window moves.
+- **Tooltip and dragged app** (`src-tauri/src/flyout.rs`, label `flyout`,
+  `src/flyout/Flyout.tsx`): a fourth transparent WebView2 window, made with
+  the menus' and hidden until used. As a tooltip it is blurred behind,
+  clipped to its rounded label and has a shadow window under it. As an app
+  dragged off the dock it has no blur and no clip: Windows blurs a window's
+  whole box, which showed as a grey box round the faded tile, so the
+  transparent pixels around the tile simply show what is behind. Hovering
+  wakes only the dock's web view to Normal memory; this window, the menus'
+  and the previews' wake after the dock's first hover frame
+  (`memory::hover_drawn`), so the shared renderer is not busy with them
+  while it draws that frame.
 - **Island, toast** (steps 5): decided from the numbers below. Every web view
   in the same profile shares one browser and one GPU process; what each extra
   surface costs is a renderer process, unless renderers are shared.
@@ -63,9 +115,13 @@ WebView2 profile; heavy surfaces stay native.** See "Measurements" for why.
 The dock window never covers transparent space over another app: a WebView2
 window takes clicks on its transparent pixels too, so any margin around the
 glass would swallow clicks meant for the app behind it (a maximised
-browser's scrollbar arrow, for example). Hover magnification (step 2) grows
-icons beyond the glass; that will use a temporary window resize while
-hovering, for the same reason.
+browser's scrollbar arrow, for example). Hover magnification grows icons
+beyond the glass, so while the pointer is on the dock the window grows
+16 DIP (on the M dock, scaled with the size) away from the screen edge, and
+shrinks 320 ms after the pointer leaves, once the icons are back. The glass
+stays anchored to the screen-edge side while the window is grown or about
+to grow (`grownPx` in the placement), so it never moves. The shell's
+"position changed" echo of these resizes is not counted as a fight.
 
 ## Reserved space
 
@@ -135,6 +191,11 @@ tint to the same key), and only moved otherwise. Hidden behind full-screen
 apps, during the gap animation and in high contrast (where the web view drops
 its shadows too).
 
+It never takes a click: it is layered and `WS_EX_TRANSPARENT` (clicks go to
+the window under it), never activated, and answers every hit test with
+`HTTRANSPARENT`. The safety tests hit-test every 8 px of it with an app
+underneath and click through it just above the dock.
+
 Its cost is measured in CI with and without it; see "Measurements".
 
 ## Measurements
@@ -149,13 +210,27 @@ Each run starts the dock, waits 15 s, then samples 30 s; by then the dock has
 been idle for over 10 s and WebView2 is at its Low memory target, as it would
 be for a user doing something else. Numbers below are from run 48144520402
 (commit d0ab10a); start-up varies by about 0.3 s between runs on these VMs.
+Every step on the way to the first frame logs `startup mark step=..
+at_ms=..` (`kaleo_core::win::startup::mark`): the instance check, Tauri's
+setup, the dock window, the page starting and loaded, the watchdog launched,
+running and ready, the apps listed and named, the window shown and the UI
+painted. The job prints them side by side for every run, and for any start
+over 1 s names the step where it fell behind ("Starts over 1 s" in the job
+summary).
 
 How to read the memory columns:
+- **Private working set**: what Task Manager's Memory column shows, the
+  memory a user sees the app use. The 150 MB budget is held to this, summed
+  over every Kaleo process (the app, the watchdog and every WebView2
+  process). The perf job reads it at idle after start-up and again 10
+  minutes after start, after the dock has been used (tooltips, previews, a
+  menu), and fails over 150 MB ("Memory as Task Manager shows it" in the
+  job summary).
 - **Private bytes** (commit): memory the processes have reserved for
-  themselves. The strictest number, and the one the 150 MB budget is held to.
+  themselves, which Windows can page out. Reported beside it, not held to
+  the budget.
 - **Working set**: pages in RAM right now, shared ones (system DLLs) counted
   in each process.
-- **Private working set**: what Task Manager's Memory column shows.
 
 ### Start-up and idle cost of what ships
 
@@ -218,8 +293,8 @@ How to read the memory columns:
 
 Against the budgets:
 - **Idle CPU, under 1%:** 0.08 to 0.16% for all 8 processes together.
-- **RAM, under 150 MB in total:** 94 to 99 MB of private bytes, WebView2
-  included; about 8 MB in Task Manager's terms.
+- **RAM, under 150 MB in total:** about 8 MB in Task Manager's terms
+  (private working set), WebView2 included; 94 to 99 MB of private bytes.
 - **Start-up, under 1 s:** 0.6 to 0.97 s from process start to the dock on
   screen, the first start after installing included. The installer creates
   the WebView2 profile in a hidden window (`kaleo-dock --warm-up`, 3.5 s, part
@@ -246,6 +321,37 @@ What the numbers decided:
   on to. Its one-off render runs just after the dock appears, so it doesn't
   delay start-up.
 
+## Tone (Auto)
+
+The dock's ink follows the wallpaper behind it (`docs/decisions.md`: Auto
+follows the Scene and the wallpaper tone). `kaleo_core::tone` is pure and
+unit-tested; `kaleo_core::win::wallpaper` and the app's `tone` module feed it.
+
+1. `IDesktopWallpaper` gives the picture set for the dock's monitor, its fit
+   (Center, Tile, Stretch, Fit, Fill, Span) and the background colour.
+2. WIC reads the picture through a scaler, at most 256 px on its longer side;
+   the full-size picture is never held. It is read again only when the file,
+   its modified time, the fit or the colour changes.
+3. `tone::coverage` works out which part of the picture lies under the
+   dock's glass for that fit, and how much of the glass is over the plain
+   background colour instead (Center, Fit, Tile). Those pixels are averaged
+   in linear light.
+4. `tone::pick` lays each tone's Clear glass fill over that colour, as the
+   web view blends it, and measures the contrast of each tone's ink there.
+   The tone whose ink wins by 1.25 times or more is used. A mid-tone picture,
+   where neither ink clearly wins, and a wallpaper that can't be read, follow
+   Windows' app theme.
+5. The tone goes to every web view as its `prefers-color-scheme`
+   (`WebviewWindow::set_theme`, which WebView2 applies as its preferred colour
+   scheme), so the CSS is unchanged, and to the native shadow.
+
+A thread does the reading. It sleeps on a channel and is woken when the dock
+is placed somewhere new (start, a display or monitor change, a new size) and
+on `WM_SETTINGCHANGE`. A burst of requests is read once. Scenes will add
+their own request when they land. The design job checks a light wallpaper
+with Windows in dark mode (Light ink), a dark wallpaper set while the dock
+runs (Dark ink, no restart) and a mid-grey one (Windows decides).
+
 ## Event flow
 
 Nothing polls. Every reaction starts from a Windows event:
@@ -261,7 +367,7 @@ Nothing polls. Every reaction starts from a Windows event:
 | `WM_DISPLAYCHANGE`, `WM_DPICHANGED` | dock window subclass | Re-claims the band at the new size and scale |
 | `PBT_APMRESUMEAUTOMATIC` | dock window subclass | Re-asserts the hide and the band after sleep |
 | `WM_ENDSESSION` | dock window subclass | Restores the taskbar before sign-out or shutdown |
-| `WM_SETTINGCHANGE`, `WM_SYSCOLORCHANGE` | dock window subclass | Redraws the shadow if light/dark changed; hides it in high contrast |
+| `WM_SETTINGCHANGE`, `WM_SYSCOLORCHANGE` | dock window subclass | The tone looks at the wallpaper again (a new wallpaper, a slideshow step and a new app theme all arrive this way); the shadow is redrawn if its look changed and hidden in high contrast |
 | A file in the data folder changes | settings thread, blocked in `WaitForSingleObject` | Re-reads `settings.json`, applies dock changes live |
 | Named event `Local\KaleoDock.Quit` | app, blocked on a thread | Clean exit (`kaleo-dock.exe --quit`, the installer) |
 | Named event `Local\KaleoDock.Show` | the same thread | A second launch: the dock pulses and sets `Local\KaleoDock.Shown` so that copy exits at once. Once Settings exists (step 7), a second launch opens it instead |
@@ -271,11 +377,140 @@ handled on their own turn, so handlers never run inside another window
 message.
 
 Core to UI: the core owns each domain's state and pushes changes as typed
-events (step 1: `DockPlacementChanged`). The UI asks once on start
-(`getDockPlacement`) and then listens. `DockPlacement` carries the edge,
-the size, the setting and the glass's depth and gap in physical pixels.
+events (`DockPlacementChanged`, `AppsChanged`, `AppIconsAdded`,
+`PreviewChanged`). The UI listens first, then asks once (`getDockPlacement`,
+`getApps`, `getAppIcons`, `getPreview`), and an event wins over an answer
+still on its way. `DockPlacement` carries the edge, the size, the setting,
+the glass's depth and gap and the hover room in physical pixels.
 `DockPulse` asks for the second-launch pulse (a 360 ms dip and glow,
 transform and opacity only; with reduced motion, the glow alone).
+
+## Apps
+
+The apps service (`kaleo_core::win::apps`) runs on its own thread with a
+COM apartment and a hidden message window. It starts with the watchdog,
+before the dock window exists, so its first list is usually ready when the
+UI asks.
+
+- **Which windows**: the taskbar's rule. Visible, not cloaked (other
+  virtual desktops, suspended Store apps), not a tool window unless it asks
+  for a taskbar button, not owned, with a title, and not ours.
+- **Grouping**: like the taskbar, by AppUserModelID when the window or its
+  process has one (Store apps, Chrome profiles, Office), else by program
+  path. UWP frames (`ApplicationFrameWindow`) are attributed to the app
+  inside. File Explorer's windows carry no AppUserModelID; they get
+  Explorer's (`Microsoft.Windows.Explorer`), so they join its pin. A window
+  without an AppUserModelID joins a pin with the same program, or with the
+  same program file one folder down: apps that update themselves (Figma,
+  Discord, Slack) pin a launcher whose window runs from `app-<version>\`.
+- **Names and icons**: from `shell:AppsFolder`, the same list Start uses,
+  matched by AppUserModelID or program path; icons from the shell at the
+  size the dock draws them (`icon_px`: 28 DIP x magnification x scale), as
+  PNGs, sent to the UI once each and again only when the size changes.
+- **Start button**: first in the dock. A click is one Windows-key press
+  through `SendInput` (`kaleo_core::win::start`), so Start opens exactly as
+  with the key, wherever Windows puts it. Start closes when it loses the
+  foreground, which a click on the dock does as the button goes down, so by
+  the time the click arrives Start may already be closed. The apps service
+  watches Start's window (shown, hidden, cloaked) with its window events:
+  a click presses the key while Start is open (to close it) or when it has
+  been closed for 500 ms or more (to open it), and does nothing when the
+  click itself just closed it.
+- **Pins**: in `settings.json` (`apps.pinned`). The first start with this
+  version copies the taskbar's pins in, in the taskbar's order, Store apps
+  included. They come from Explorer's own list (the `Favorites` value under
+  `HKCU\...\Explorer\Taskband`), read and never written. Its format is
+  undocumented: `kaleo_core::taskband` takes it apart defensively (each
+  entry is checked to be a well-formed ID list, anything else is skipped)
+  and the shell turns each ID list into an item. A packaged app's entry
+  also carries its AppUserModelID as text, so one that doesn't open as an
+  item is still found by that ID, in its place. Packaged apps (Store and
+  MSIX) start by AppUserModelID through `shell:AppsFolder`. If the list
+  can't be read, the pinned shortcuts folder is used instead (desktop apps
+  only). Settings version 4 copies the pins in once more, adding only the
+  ones missing, because earlier test builds missed packaged apps.
+- **Order**: one list of every app on the dock, in dock order
+  (`kaleo_core::apps::Arranger`, pure logic, unit tested). A new pin goes
+  after the pin before it in settings; a newly running app that is not
+  pinned goes last; an app that leaves the dock leaves the list. A drag or
+  Alt+Shift+arrow moves an app in it (`Command::Drag`), and the pins are
+  then saved in the order they show. The dock draws the move at once and
+  the next app list confirms it.
+- **Drag**: the UI does the gesture (`src/dock/useDrag.ts`, geometry in
+  `drag.ts`): it waits for Windows' drag threshold (`get_drag_threshold`,
+  physical px), captures the pointer and moves the slots through the
+  magnify engine's springs, so drag and magnify never fight over one
+  transform. The dock window never takes the keyboard from a click, so
+  while a drag runs (`drag_started`) the core holds Esc as a hotkey on the
+  dock window and lets it go at the drop or the first Esc
+  (`ShellEvent::DragEscape`, event `drag-escape`). The drop, cancel or
+  keyboard move goes to the core as `drag_app`, which logs it.
+- **Window state**: one tracker (`kaleo_core::tracker`, pure logic, unit
+  tested) holds the windows, their app, title, minimised state, attention,
+  the window in front and the order they were last used. The events below
+  feed it, each applied the moment it arrives and reading only the window
+  it names; the full window list is read once at start and again after
+  Explorer restarts or the PC wakes. The dock's look is drawn from it.
+- **Click**: decided from Windows as it is when the click lands. The
+  service reads the foreground window and each of the app's windows again
+  (`IsWindow`, `IsIconic`), corrects the tracker where it differs (and logs
+  that), then decides (`tracker::decide`) as `docs/dock-behaviour.md`
+  says: start, bring forward, minimise, show the previews (several
+  windows) or, with Ctrl, the next window. A minimise or restore the dock
+  asked for and Windows has not carried out yet counts as done for up to
+  1 s, so quick clicks act on the state the click before left. Each click
+  is logged at info ("apps: click": app, what was in front, the decision,
+  the result).
+- **No activation**: the dock window is `WS_EX_NOACTIVATE` and answers
+  `WM_MOUSEACTIVATE` with `MA_NOACTIVATE`, as the taskbar does, so a click
+  never makes it the active window. When it minimises the app in front,
+  Windows hands the front to the next app, never to the dock. It takes the
+  keyboard only for its shortcut and for a menu opened from the keyboard.
+- **Starting**: an app started from the dock is marked starting
+  (`kaleo_core::apps::Starting`) until it has a window more than when it
+  was started, or for 10 s. The slot pulses (opacity only; a steady dim
+  with reduced motion) and reads "starting", and plain clicks on it are
+  ignored meanwhile, so a slow app is not started again and again. Shift or
+  middle click still starts another copy. A one-shot timer ends the state
+  at 10 s; nothing polls.
+- **Attention**: a flashing window marks its app until the window comes
+  to the front. The slot uses the Figma Attention state's soft accent glow
+  and tinted well, with a wider dot, never an outline: a crisp accent line
+  is the keyboard focus ring.
+- **Keyboard and screen readers**: Win+Alt+D focuses the dock
+  (`kaleo_core::win::hotkey`, `RegisterHotKey` on its own thread; where
+  Windows keeps Win+Alt+D for its clock, Ctrl+Win+Alt+D, and the log says
+  which). Focus lands on the app in front, else the first app; Tab and the
+  arrow keys move, Enter opens, the menu key or Shift+F10 opens the menu.
+  The dock is a landmark named "Kaleo Dock" holding a list named "Apps";
+  each app is a button in a list item, named for its app, window count and
+  state ("Telegram, 1 window, wants attention"). WebView2 hands this to UI
+  Automation, so Narrator reads it.
+- **Menu**: recent files where Windows keeps them for the app
+  (`IApplicationDocumentLists`), the app, pin or unpin, close the window(s).
+  Shift+right-click on a running app opens the window menu instead
+  (restore, minimise, maximise, close).
+- **Not in v1**: taskbar badges and progress. Windows has no public API
+  for them (`ITaskbarList3` is read only by Explorer; reading it means
+  hooking Explorer, which we never do). The attention state (a window
+  flashing) is built. After v1 a short read-only test checks whether UI
+  Automation on the hidden taskbar can read badge counts, with no hooks or
+  injection; they come back only if that is reliable.
+
+Events it follows (no polling):
+
+| Windows event | What happens |
+|---|---|
+| Shell hook: window created, destroyed, activated, flashed, redrawn (title), replaced | The tracker, for that window |
+| WinEvent: foreground, minimise start and end, show, hide, destroy, cloak, uncloak | The tracker, for that window |
+| Explorer restarted (`TaskbarCreated`), the PC woke | The tracker, from the full window list |
+| Settings file changed (pins) | Re-arrange |
+| Dock size or display scale changed | Icons made again at the new size |
+
+The tracker changes at once; what the dock shows is sent in one
+`AppsChanged` per burst (15 ms after the first change), and only when
+something the dock shows changed. A hung app's "ghost" window counts as the
+hung window and never gets a slot of its own.
 
 ## One copy at a time
 
@@ -337,8 +572,14 @@ The rules in `taskbar-guard`:
    journal carries the user's original forward: a dock that starts meanwhile
    reads the original from it, never the live value, which may be ours or
    one Windows changed. A failed restore keeps the journal for the next try.
-5. A corrupt journal restores to a pinned, visible taskbar.
-6. Restorers skip if a Kaleo Dock instance is running (it owns
+5. After an unexpected end (End task, a crash: any exit code but 0) with
+   the user's auto-hide on, the watchdog also shows the taskbar for 3 s,
+   by moving its window to where Explorer shows it on hover, then back.
+   Otherwise the restored taskbar is back but hidden, and the screen's edge
+   looks empty. The setting is not touched, and if the pointer is on the
+   taskbar when the 3 s end, Explorer hides it as usual.
+6. A corrupt journal restores to a pinned, visible taskbar.
+7. Restorers skip if a Kaleo Dock instance is running (it owns
    `Local\KaleoDock.Instance`), so a late watchdog can't undo a new instance.
    They hold the lock while they restore, so a new instance can't start
    halfway through one.
@@ -354,8 +595,11 @@ global auto-hide setting); per-screen docks come later.
   payloads. `src/ipc/bindings.ts` is generated (`pnpm ipc`) and a test fails
   if it is stale.
 - Each command must be listed in `src-tauri/build.rs` and granted per window in
-  `src-tauri/capabilities/`. The dock window can call its six commands and
-  listen to events; nothing else.
+  `src-tauri/capabilities/`. The dock window can call its own commands
+  (placement, menu, apps, Start, show and hide previews, drag); the previews window only
+  its own (focus or close a window, scroll, say a layout is painted, hover);
+  the menu window only its own (read the menu, say it is painted, choose).
+  All can listen to events; nothing else.
 - Strict CSP, no remote content, `freezePrototype`, no global Tauri object.
 
 ## Design tokens
@@ -376,7 +620,7 @@ settings; the uninstaller's "Also remove my settings" checkbox (or
 
 | File | Written how |
 |---|---|
-| `settings.json` | Version 2 (v1 gained the `dock` section: size and "Keep windows clear of the dock"). Migrated on load, atomic write (temp file, flush, rename). A damaged file is kept as `settings.corrupt-<time>.json` and defaults are used. A file from a newer version is never overwritten. |
+| `settings.json` | Version 3 (v1 gained the `dock` section: size and "Keep windows clear of the dock"; v3 the `apps` section: pinned apps, and whether the taskbar's pins were copied in). Migrated on load, atomic write (temp file, flush, rename). A damaged file is kept as `settings.corrupt-<time>.json` and defaults are used. A file from a newer version is never overwritten. |
 | `taskbar-journal.json` | Atomic write; exists only while the taskbar is hidden |
 | `logs\kaleo.log`, `logs\watchdog.log` | Rotating, 1 MB x 4 and 128 KB x 2. Local only. "Copy diagnostics" in the dock menu copies the last 200 lines, versions and settings, with the user's profile path masked |
 | `WebView2\` | The shared WebView2 profile |
@@ -388,4 +632,8 @@ Linux: rustfmt, clippy `-D warnings` with pedantic, no `unwrap`/`expect`/
 `cargo test`, `cargo deny`, generated files current, `tsc` strict, ESLint
 strict type-checked, Vitest.
 Windows: clippy and tests for the Windows code, NSIS installer, the taskbar
-safety tests on a real desktop, and the measurements above.
+safety tests on a real desktop, the installer pages, the apps (open, click,
+previews, menu, pin, close) driven with real mouse input and read through UI
+Automation, the dock behaviour matrix (every scenario in
+`docs/dock-behaviour.md` 20 times, no failure allowed), design shots at 100%
+and 125% over light and dark wallpapers, and the measurements above.

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-preview-drawn"
+description = "Enables the preview_drawn command without any pre-configured scope."
+commands.allow = ["preview_drawn"]
+
+[[permission]]
+identifier = "deny-preview-drawn"
+description = "Denies the preview_drawn command without any pre-configured scope."
+commands.deny = ["preview_drawn"]

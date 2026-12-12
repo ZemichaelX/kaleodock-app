@@ -54,6 +54,12 @@ for (const [material, recipe] of Object.entries(source.glass)) {
   }
 }
 
+// The Clear glass's base colour, opaque: the glass drawn solid when
+// Windows' transparency effects are off.
+for (const [mode, target] of [["light", light], ["dark", dark]]) {
+  target.set("--kd-glass-base", hex(source.glass.clear[mode].fill, `glass.clear.${mode}.fill`));
+}
+
 // Scene accents (Light tone, as the Figma swatches resolve them).
 for (const [scene, accent] of Object.entries(source.color.accent)) {
   if (scene.startsWith("_")) continue;
@@ -61,6 +67,29 @@ for (const [scene, accent] of Object.entries(source.color.accent)) {
     if (accent[part]) shared.set(`--kd-accent-${scene}-${part}`, hex(accent[part], `accent.${scene}`));
   }
 }
+
+// The active accent. Scenes (step 6) will switch it; until then it is
+// Focus, the only Scene whose mark, glow and soft are resolved in Figma.
+const focus = source.color.accent.focus;
+light.set("--kd-accent-mark", hex(focus.mark.light, "accent.focus.mark.light"));
+dark.set("--kd-accent-mark", hex(focus.mark.dark, "accent.focus.mark.dark"));
+shared.set("--kd-accent-glow", hex(focus.glow, "accent.focus.glow"));
+shared.set("--kd-accent-soft", hex(focus.soft, "accent.focus.soft"));
+// The Scene accent a Prism surface's rim is tinted with (Glass/Rim Prism).
+shared.set("--kd-accent-scene", "var(--kd-accent-focus-base)");
+const rim = source.glass.rim;
+const percent = (value, where) => {
+  if (typeof value !== "number" || value <= 0 || value > 1) throw new Error(`${where}: not an opacity: ${value}`);
+  return `${Math.round(value * 100)}%`;
+};
+shared.set(
+  "--kd-rim-prism-side",
+  `color-mix(in srgb, var(--kd-accent-scene) ${percent(rim.prismSideOpacity, "glass.rim.prismSideOpacity")}, transparent)`,
+);
+shared.set(
+  "--kd-rim-prism-bottom",
+  `color-mix(in srgb, var(--kd-accent-scene) ${percent(rim.prismBottomOpacity, "glass.rim.prismBottomOpacity")}, transparent)`,
+);
 
 // Shadows.
 const drop = source.shadow.drop;
@@ -72,8 +101,13 @@ for (const [mode, target] of [["light", light], ["dark", dark]]) {
 
 // Type ramp.
 const families = source.type.family;
+// Funnel Sans and Funnel Display ship with the app (@fontsource-variable,
+// imported in base.css), which names them "<family> Variable". The plain
+// name follows for a PC that has the font installed.
 const stack = (family) =>
-  family === families.code ? `"${family}", ui-monospace, monospace` : `"${family}", system-ui, sans-serif`;
+  family === families.code
+    ? `"${family}", ui-monospace, monospace`
+    : `"${family} Variable", "${family}", system-ui, sans-serif`;
 for (const [style, t] of Object.entries(source.type.ramp)) {
   const p = `--kd-type-${kebab(style)}`;
   shared.set(`${p}-family`, stack(t.family));
@@ -102,6 +136,7 @@ for (const [k, v] of Object.entries({
   inset: nav.inset,
   "edge-gap": nav.edgeGap,
   "edge-gap-reserved": nav.edgeGapReserved,
+  "flyout-gap": nav.flyoutGap,
   radius: nav.radius,
   "pad-left": nav.paddingLeft,
   "pad-right": nav.paddingRight,
@@ -119,12 +154,16 @@ for (const [k, v] of Object.entries(sizes)) shared.set(`--kd-dock-height-${k}`, 
 const block = (selector, map) =>
   `${selector} {\n${[...map].map(([k, v]) => `  ${k}: ${v};`).join("\n")}\n}\n`;
 
+// A popup carries its own tone (data-tone), picked from what is behind it,
+// whatever the page's prefers-color-scheme (the dock's tone) says.
 const css = `/* ${banner} */
 ${block(":root", new Map([...shared, ...light]))}
 @media (prefers-color-scheme: dark) {
 ${block(":root", dark).replace(/^/gm, "  ").trimEnd()}
 }
-`;
+
+${block('[data-tone="light"]', light)}
+${block('[data-tone="dark"]', dark)}`;
 
 const ts = `// ${banner}
 export const tokens = {
@@ -150,6 +189,10 @@ const rgba = (h) => {
   return `[${n.join(", ")}]`;
 };
 
+const clearFill = Object.fromEntries(
+  ["light", "dark"].map((mode) => [mode, source.glass.clear[mode].fillVar.split(" ").find(isHex)]),
+);
+
 const rs = `// ${banner}
 //! Dock metrics from the design tokens, in device-independent pixels.
 
@@ -163,6 +206,9 @@ pub const DOCK_HEIGHT_L: f64 = ${sizes.l.toFixed(1)};
 pub const DOCK_EDGE_GAP: f64 = ${nav.edgeGap.toFixed(1)};
 /// Gap while "Keep windows clear of the dock" is on; reserved with the dock.
 pub const DOCK_EDGE_GAP_RESERVED: f64 = ${nav.edgeGapReserved.toFixed(1)};
+/// Between the glass and anything that opens beside the dock (menus,
+/// window previews, the tooltip).
+pub const DOCK_FLYOUT_GAP: f64 = ${nav.flyoutGap.toFixed(1)};
 /// Space between the dock's ends and the screen sides.
 pub const DOCK_INSET: f64 = ${nav.inset.toFixed(1)};
 /// Corner radius of the dock glass.
@@ -174,6 +220,16 @@ pub const SHADOW_BLUR: f64 = ${drop.clear.blur.toFixed(1)};
 /// Shadow colour as RGBA, light and dark.
 pub const SHADOW_LIGHT: [u8; 4] = ${rgba(drop.light)};
 pub const SHADOW_DARK: [u8; 4] = ${rgba(drop.dark)};
+
+/// Primary ink of each tone, and the Clear glass fill under it, as RGBA.
+/// The core picks the dock's tone from these and the wallpaper behind it.
+pub const INK_LIGHT: [u8; 4] = ${rgba(source.color.ink.primary.light)};
+pub const INK_DARK: [u8; 4] = ${rgba(source.color.ink.primary.dark)};
+pub const GLASS_CLEAR_LIGHT: [u8; 4] = ${rgba(clearFill.light)};
+pub const GLASS_CLEAR_DARK: [u8; 4] = ${rgba(clearFill.dark)};
+/// glass/guard: the fill a popup takes over a mixed patch, as RGBA.
+pub const GLASS_GUARD_LIGHT: [u8; 4] = ${rgba(source.glass.guard.light)};
+pub const GLASS_GUARD_DARK: [u8; 4] = ${rgba(source.glass.guard.dark)};
 `;
 
 const outputs = {

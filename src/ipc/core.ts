@@ -1,20 +1,125 @@
 // The only module that talks to the Rust core. Components get a `DockCore`
 // so tests can pass a fake one.
 import { commands, events } from "./bindings";
-import type { DockPlacement } from "./bindings";
+import type {
+  AppClick,
+  AppDragEnd,
+  AppIcon,
+  PxRect,
+  DockAppInfo,
+  DockPlacement,
+  FlyoutView,
+  GlassLook,
+  MenuIcon,
+  MenuItem,
+  MenuSection,
+  MenuView,
+  PreviewTile,
+  WindowPreview,
+} from "./bindings";
 
-export type { DockPlacement };
+export type {
+  AppClick,
+  AppDragEnd,
+  AppIcon,
+  PxRect,
+  DockAppInfo,
+  DockPlacement,
+  FlyoutView,
+  GlassLook,
+  MenuIcon,
+  MenuItem,
+  MenuSection,
+  MenuView,
+  PreviewTile,
+  WindowPreview,
+};
 
-export interface DockCore {
+/** Where app icons come from: every Kaleo window that shows apps. */
+export interface IconSource {
+  getAppIcons: () => Promise<AppIcon[]>;
+  onAppIcons: (listener: (icons: AppIcon[]) => void) => Promise<() => void>;
+}
+
+export interface DockCore extends IconSource {
   getPlacement: () => Promise<DockPlacement>;
   onPlacement: (listener: (placement: DockPlacement) => void) => Promise<() => void>;
   ready: () => Promise<void>;
   settled: () => Promise<void>;
-  openMenu: () => Promise<void>;
+  /** The dock's own menu (right-click on the glass, or the keyboard). */
+  openMenu: (keyboard: boolean) => Promise<void>;
+  /** A press on the dock that is not a right-click: an open menu closes. */
+  dockPressed: () => Promise<void>;
+  /** Esc: the keyboard goes back to the window that had it. */
+  returnKeyboard: () => Promise<void>;
   setActive: (active: boolean) => Promise<void>;
   reportHoverFrame: (latencyUs: number) => Promise<void>;
+  /** Whether the dock follows reduced motion; logged by the core. */
+  reportMotion: (reduced: boolean) => Promise<void>;
   /** The dock was launched again while running. */
   onPulse: (listener: () => void) => Promise<() => void>;
+  /** The dock shortcut was pressed: focus goes to the apps. */
+  onFocusApps: (listener: () => void) => Promise<() => void>;
+  getApps: () => Promise<DockAppInfo[]>;
+  onApps: (listener: (apps: DockAppInfo[]) => void) => Promise<() => void>;
+  /** A click: the core decides from Windows as it is when it lands. */
+  clickApp: (key: string, click: AppClick) => Promise<void>;
+  /** The app menu beside its slot; `windowMenu` with Shift held. */
+  openAppMenu: (key: string, anchor: PxRect, keyboard: boolean, windowMenu: boolean) => Promise<void>;
+  /** The Start button: opens the Start menu, as the Windows key does. */
+  openStart: () => Promise<void>;
+  /** Show the previews of an app's windows next to its slot (physical px). */
+  showPreview: (key: string, anchor: PxRect) => Promise<void>;
+  /** Close the previews soon, unless the pointer arrives on them. */
+  hidePreview: () => Promise<void>;
+  /** The app's tooltip beside its slot (physical px); not while a menu or previews show. */
+  showTooltip: (key: string, anchor: PxRect) => Promise<void>;
+  /** The pointer left or pressed: the tooltip goes. */
+  hideTooltip: () => Promise<void>;
+  /** How far a press may move, in physical px each way, and stay a click. */
+  getDragThreshold: () => Promise<number>;
+  /** A drag of an app began: Esc cancels it until `dragApp`. */
+  dragStarted: () => Promise<void>;
+  /** A drag ended: the core moves the app and saves the pins, or logs why not. */
+  dragApp: (key: string, end: AppDragEnd) => Promise<void>;
+  /**
+   * The dragged app is off the dock: the core shows it by the pointer
+   * (`key`), or takes it away (`null`, back on the dock).
+   */
+  dragOutside: (key: string | null) => Promise<void>;
+  /** Esc was pressed during the drag. */
+  onDragEscape: (listener: () => void) => Promise<() => void>;
+}
+
+/** What a menu's card asks of the core. */
+export interface MenuCore {
+  getMenu: () => Promise<MenuView | null>;
+  onMenu: (listener: (menu: MenuView | null) => void) => Promise<() => void>;
+  /** Menu `seq` is painted: the core reveals the card. */
+  menuDrawn: (seq: number) => Promise<void>;
+  /** A row chosen, or `null` (Esc). */
+  choose: (seq: number, id: number | null) => Promise<void>;
+}
+
+/** What the tooltip asks of the core. */
+export interface FlyoutCore {
+  getFlyout: () => Promise<FlyoutView | null>;
+  onFlyout: (listener: (view: FlyoutView | null) => void) => Promise<() => void>;
+  /** Tooltip `seq` is laid out at this size (CSS px): the core sizes, places and shows it. */
+  flyoutDrawn: (seq: number, width: number, height: number) => Promise<void>;
+}
+
+/** What the window previews ask of the core. */
+export interface PreviewCore extends IconSource {
+  getPreview: () => Promise<WindowPreview | null>;
+  onPreview: (listener: (preview: WindowPreview | null) => void) => Promise<() => void>;
+  /** Layout `seq` is painted: the core shows the window and thumbnails. */
+  previewDrawn: (seq: number) => Promise<void>;
+  scrollPreview: (first: number) => Promise<void>;
+  setPreviewHovered: (on: boolean) => Promise<void>;
+  focusWindow: (id: string) => Promise<void>;
+  closeWindow: (id: string) => Promise<void>;
+  hidePreview: () => Promise<void>;
 }
 
 export const tauriCore: DockCore = {
@@ -25,11 +130,78 @@ export const tauriCore: DockCore = {
     }),
   ready: () => commands.dockReady(),
   settled: () => commands.dockSettled(),
-  openMenu: () => commands.openDockMenu(),
+  openMenu: (keyboard) => commands.openDockMenu(keyboard),
+  dockPressed: () => commands.dockPressed(),
+  returnKeyboard: () => commands.returnKeyboard(),
   setActive: (active) => commands.setDockActive(active),
   reportHoverFrame: (latencyUs) => commands.reportHoverFrame(latencyUs),
+  reportMotion: (reduced) => commands.reportMotion(reduced),
   onPulse: (listener) =>
     events.dockPulse.listen(() => {
       listener();
     }),
+  onFocusApps: (listener) =>
+    events.focusApps.listen(() => {
+      listener();
+    }),
+  getApps: () => commands.getApps(),
+  onApps: (listener) =>
+    events.appsChanged.listen((event) => {
+      listener(event.payload);
+    }),
+  getAppIcons: () => commands.getAppIcons(),
+  onAppIcons: (listener) =>
+    events.appIconsAdded.listen((event) => {
+      listener(event.payload);
+    }),
+  clickApp: (key, click) => commands.clickApp(key, click),
+  openAppMenu: (key, anchor, keyboard, windowMenu) => commands.openAppMenu(key, anchor, keyboard, windowMenu),
+  openStart: () => commands.openStart(),
+  showPreview: (key, anchor) => commands.showPreview(key, anchor),
+  hidePreview: () => commands.hidePreview(),
+  showTooltip: (key, anchor) => commands.showTooltip(key, anchor),
+  hideTooltip: () => commands.hideTooltip(),
+  getDragThreshold: () => commands.getDragThreshold(),
+  dragStarted: () => commands.dragStarted(),
+  dragApp: (key, end) => commands.dragApp(key, end),
+  dragOutside: (key) => commands.dragOutside(key),
+  onDragEscape: (listener) =>
+    events.dragEscape.listen(() => {
+      listener();
+    }),
+};
+
+export const tauriPreviewCore: PreviewCore = {
+  getAppIcons: () => commands.getAppIcons(),
+  onAppIcons: tauriCore.onAppIcons,
+  getPreview: () => commands.getPreview(),
+  onPreview: (listener) =>
+    events.previewChanged.listen((event) => {
+      listener(event.payload);
+    }),
+  previewDrawn: (seq) => commands.previewDrawn(seq),
+  scrollPreview: (first) => commands.scrollPreview(first),
+  setPreviewHovered: (on) => commands.setPreviewHovered(on),
+  focusWindow: (id) => commands.focusWindow(id),
+  closeWindow: (id) => commands.closeWindow(id),
+  hidePreview: () => commands.hidePreview(),
+};
+
+export const tauriMenuCore: MenuCore = {
+  getMenu: () => commands.getMenu(),
+  onMenu: (listener) =>
+    events.menuChanged.listen((event) => {
+      listener(event.payload);
+    }),
+  menuDrawn: (seq) => commands.menuDrawn(seq),
+  choose: (seq, id) => commands.menuChoose(seq, id),
+};
+
+export const tauriFlyoutCore: FlyoutCore = {
+  getFlyout: () => commands.getFlyout(),
+  onFlyout: (listener) =>
+    events.flyoutChanged.listen((event) => {
+      listener(event.payload);
+    }),
+  flyoutDrawn: (seq, width, height) => commands.flyoutDrawn(seq, width, height),
 };

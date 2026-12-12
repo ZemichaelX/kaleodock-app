@@ -80,6 +80,20 @@ impl Rect {
             bottom: self.bottom.max(other.bottom),
         }
     }
+    /// `self` made `by` pixels deeper on the side away from `edge`: room
+    /// for app icons to grow toward the screen while the pointer is on the
+    /// dock.
+    #[must_use]
+    pub fn grown_inward(&self, edge: Edge, by: i32) -> Rect {
+        let mut rect = *self;
+        match edge {
+            Edge::Bottom => rect.top -= by,
+            Edge::Top => rect.bottom += by,
+            Edge::Left => rect.right += by,
+            Edge::Right => rect.left -= by,
+        }
+        rect
+    }
     /// Distance from `self`'s side on `edge` to `inner`'s side on `edge`.
     #[must_use]
     pub fn outer_offset(&self, inner: &Rect, edge: Edge) -> i32 {
@@ -223,6 +237,37 @@ pub fn fit_band(adjusted: Rect, edge: Edge, thickness_px: i32) -> Rect {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn hover_room_grows_away_from_the_screen_edge_only() {
+        let window = Rect {
+            left: 0,
+            top: 1000,
+            right: 1920,
+            bottom: 1080,
+        };
+        let glass = Rect {
+            top: 1010,
+            bottom: 1072,
+            ..window
+        };
+        for edge in [Edge::Bottom, Edge::Top, Edge::Left, Edge::Right] {
+            let grown = window.grown_inward(edge, 20);
+            // The screen-edge side stays put, so the glass doesn't move.
+            assert_eq!(
+                grown.outer_offset(&glass, edge),
+                window.outer_offset(&glass, edge)
+            );
+            assert_eq!(
+                grown.width() * grown.height() - window.width() * window.height(),
+                20 * if matches!(edge, Edge::Bottom | Edge::Top) {
+                    1920
+                } else {
+                    80
+                }
+            );
+        }
+    }
+
     use super::*;
 
     const SCREEN: Rect = Rect {

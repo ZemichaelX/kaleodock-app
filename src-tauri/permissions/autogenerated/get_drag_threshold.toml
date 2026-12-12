@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-get-drag-threshold"
+description = "Enables the get_drag_threshold command without any pre-configured scope."
+commands.allow = ["get_drag_threshold"]
+
+[[permission]]
+identifier = "deny-get-drag-threshold"
+description = "Denies the get_drag_threshold command without any pre-configured scope."
+commands.deny = ["get_drag_threshold"]

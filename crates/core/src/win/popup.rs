@@ -1,0 +1,289 @@
+//! A borderless helper window that floats over everything without ever
+//! taking focus or showing in Alt+Tab: the window previews and the menus.
+
+use std::ffi::c_void;
+
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
+use windows::Win32::Graphics::Dwm::{
+    DWM_BB_BLURREGION, DWM_BB_ENABLE, DWM_BLURBEHIND, DwmEnableBlurBehindWindow, DwmFlush,
+};
+use windows::Win32::Graphics::Gdi::{
+    CreateRectRgn, CreateRoundRectRgn, DeleteObject, SetWindowRgn,
+};
+use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
+use windows::Win32::UI::Input::KeyboardAndMouse::{INPUT, INPUT_MOUSE, SendInput};
+use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GWL_EXSTYLE, GetCursorPos, GetWindowLongPtrW, HWND_TOPMOST, KillTimer, SW_HIDE,
+    SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SetForegroundWindow, SetTimer, SetWindowLongPtrW,
+    SetWindowPos, ShowWindow, TIMERPROC, WA_INACTIVE, WM_ACTIVATE, WM_NCDESTROY, WS_EX_APPWINDOW,
+    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+};
+
+use windows::core::{BOOL, s, w};
+
+use crate::appbar::Rect;
+
+/// Runs `run` from this thread's message loop as soon as the message being
+/// handled now is done: a zero-delay timer on `hwnd` (ours), whose
+/// callback must call [`stop_soon`]. For work that can't happen inside a
+/// callback Windows makes from the middle of other work, such as a
+/// low-level hook, where the app's state may still be in use.
+pub fn run_soon(hwnd: HWND, id: usize, run: TIMERPROC) {
+    // SAFETY: a timer on our own window; `run` is called by the message
+    // loop's DispatchMessage, never from inside this call.
+    unsafe { SetTimer(Some(hwnd), id, 0, run) };
+}
+
+/// Ends a [`run_soon`] timer, from its callback.
+pub fn stop_soon(hwnd: HWND, id: usize) {
+    // SAFETY: our own timer on our own window.
+    let _ = unsafe { KillTimer(Some(hwnd), id) };
+}
+
+/// Makes `hwnd` (ours) a tool window that clicks don't activate.
+pub fn make_popup(hwnd: HWND) {
+    // SAFETY: reading the extended style of our own window.
+    let style = unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) };
+    let add = isize::try_from(WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0).unwrap_or_default();
+    let remove = isize::try_from(WS_EX_APPWINDOW.0).unwrap_or_default();
+    // SAFETY: writing the extended style of our own window.
+    unsafe { SetWindowLongPtrW(hwnd, GWL_EXSTYLE, (style | add) & !remove) };
+}
+
+/// Moves and sizes `hwnd` to `rect` (physical pixels), above other windows.
+///
+/// # Errors
+/// Windows refused the move (the window is gone).
+pub fn place(hwnd: HWND, rect: Rect) -> windows::core::Result<()> {
+    // SAFETY: plain values; Windows checks the handle.
+    unsafe {
+        SetWindowPos(
+            hwnd,
+            Some(HWND_TOPMOST),
+            rect.left,
+            rect.top,
+            rect.width(),
+            rect.height(),
+            SWP_NOACTIVATE,
+        )
+    }
+}
+
+/// Shows `hwnd` without taking focus from the app in front.
+pub fn show(hwnd: HWND) {
+    // SAFETY: plain values; Windows checks the handle.
+    let _ = unsafe { ShowWindow(hwnd, SW_SHOWNOACTIVATE) };
+}
+
+pub fn hide(hwnd: HWND) {
+    // SAFETY: plain values; Windows checks the handle.
+    let _ = unsafe { ShowWindow(hwnd, SW_HIDE) };
+}
+
+/// Waits for the desktop to be composed once more, so a window just hidden
+/// is off the screen before what is behind it is read. At most a frame.
+pub fn settle() {
+    // SAFETY: no arguments; it only waits.
+    let _ = unsafe { DwmFlush() };
+}
+
+/// Where the pointer is, in physical pixels.
+#[must_use]
+pub fn pointer() -> (i32, i32) {
+    let mut point = POINT::default();
+    // SAFETY: `point` is a valid out-pointer.
+    let _ = unsafe { GetCursorPos(&raw mut point) };
+    (point.x, point.y)
+}
+
+/// Gives `hwnd` the keyboard. Windows only lets the process that had the
+/// last input do this; a click on the dock goes to the web view's process,
+/// so an empty input event from us comes first (the same way `PowerToys`
+/// Run does it). Returns whether Windows agreed.
+pub fn take_foreground(hwnd: HWND) -> bool {
+    let input = INPUT {
+        r#type: INPUT_MOUSE,
+        ..Default::default()
+    };
+    // SAFETY: one valid INPUT of the size passed.
+    unsafe {
+        SendInput(
+            &[input],
+            i32::try_from(std::mem::size_of::<INPUT>()).unwrap_or(0),
+        )
+    };
+    // SAFETY: plain call on a window handle; a stale handle just fails.
+    unsafe { SetForegroundWindow(hwnd) }.as_bool()
+}
+
+/// Called on `hwnd`'s thread when it loses the keyboard.
+pub type OnDeactivate = fn(HWND);
+
+const DEACTIVATE_SUBCLASS: usize = 0x4B44_4D4E; // "KDMN"
+
+/// Calls `on_deactivate` whenever `hwnd` (ours) stops being the active
+/// window, for as long as the window lives.
+pub fn watch_deactivate(hwnd: HWND, on_deactivate: OnDeactivate) -> bool {
+    // SAFETY: a function pointer lives for the program; the subclass is
+    // removed with the window.
+    unsafe {
+        SetWindowSubclass(
+            hwnd,
+            Some(deactivate_proc),
+            DEACTIVATE_SUBCLASS,
+            on_deactivate as usize,
+        )
+    }
+    .as_bool()
+}
+
+unsafe extern "system" fn deactivate_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+    _id: usize,
+    data: usize,
+) -> LRESULT {
+    // SAFETY: the original procedure sees every message first.
+    let result = unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) };
+    if msg == WM_NCDESTROY {
+        // SAFETY: last message: unhook.
+        let _ = unsafe { RemoveWindowSubclass(hwnd, Some(deactivate_proc), DEACTIVATE_SUBCLASS) };
+    } else if msg == WM_ACTIVATE && (wparam.0 & 0xFFFF) == WA_INACTIVE as usize {
+        // SAFETY: `data` is the `OnDeactivate` given to `watch_deactivate`.
+        let on_deactivate = unsafe { std::mem::transmute::<usize, OnDeactivate>(data) };
+        on_deactivate(hwnd);
+    }
+    result
+}
+
+/// Clips `hwnd` (ours) to a rounded rectangle of `width` x `height` with
+/// corners of `radius`, all in physical pixels: the blur behind it and its
+/// content stop at the card's rounded edge. Call it again after a resize.
+pub fn round(hwnd: HWND, width: i32, height: i32, radius: i32) {
+    let diameter = 2 * radius.max(0);
+    // SAFETY: plain values; the region is handed to the window below.
+    let region = unsafe { CreateRoundRectRgn(0, 0, width + 1, height + 1, diameter, diameter) };
+    set_region(hwnd, region);
+}
+
+/// Takes the clip off `hwnd` (ours): the whole window shows, and what its
+/// web view leaves transparent stays see-through. For a window without the
+/// blur, whose content draws its own rounded shapes.
+pub fn unclip(hwnd: HWND) {
+    // SAFETY: no region means the whole window; Windows checks the handle.
+    let _ = unsafe { SetWindowRgn(hwnd, None, true) };
+}
+
+/// Clips `hwnd` (ours) to its top-left pixel, which the card's rounded
+/// corner leaves clear: the window is on screen, so its web view paints,
+/// but nothing of it shows.
+pub fn veil(hwnd: HWND) {
+    // SAFETY: plain values; the region is handed to the window below.
+    let region = unsafe { CreateRectRgn(0, 0, 1, 1) };
+    set_region(hwnd, region);
+}
+
+fn set_region(hwnd: HWND, region: windows::Win32::Graphics::Gdi::HRGN) {
+    if region.is_invalid() {
+        return;
+    }
+    // SAFETY: on success the window owns `region` and frees it; Windows
+    // checks the handle.
+    if unsafe { SetWindowRgn(hwnd, Some(region), true) } == 0 {
+        // SAFETY: not taken by the window, so still ours to free.
+        let _ = unsafe { DeleteObject(region.into()) };
+    }
+}
+
+/// `WINDOWCOMPOSITIONATTRIBDATA` and `ACCENT_POLICY` from user32: not in
+/// the Windows SDK headers, stable since Windows 10 and used the same way
+/// by many shell tools.
+#[repr(C)]
+struct CompositionData {
+    attribute: u32,
+    data: *mut c_void,
+    size: usize,
+}
+
+#[repr(C)]
+struct AccentPolicy {
+    state: u32,
+    flags: u32,
+    gradient: u32,
+    animation: u32,
+}
+
+const WCA_ACCENT_POLICY: u32 = 19;
+const ACCENT_DISABLED: u32 = 0;
+const ACCENT_ENABLE_BLURBEHIND: u32 = 3;
+
+type SetWindowCompositionAttribute = unsafe extern "system" fn(HWND, *mut CompositionData) -> BOOL;
+
+/// Blurs what is behind `hwnd` (ours, transparent), as the shell does for
+/// its own flyouts. Unlike Windows 11's system backdrops it stays on while
+/// the window is inactive, which a window that never takes focus always
+/// is. Lasts as long as the window; nothing is changed in Windows.
+/// Returns `false` where Windows doesn't offer it.
+pub fn blur_behind(hwnd: HWND) -> bool {
+    set_accent(hwnd, ACCENT_ENABLE_BLURBEHIND)
+}
+
+/// Turns [`blur_behind`] off again for `hwnd` (ours, transparent), and
+/// puts back what makes the window see-through where its web view draws
+/// nothing (an empty blur region, as the window was made with). For a
+/// surface that fades as a whole, which a blur behind the window can't.
+/// Returns `false` where Windows refused either step.
+pub fn no_blur(hwnd: HWND) -> bool {
+    let accent = set_accent(hwnd, ACCENT_DISABLED);
+    // SAFETY: plain values; the empty region is ours and freed below.
+    let region = unsafe { CreateRectRgn(0, 0, -1, -1) };
+    let behind = DWM_BLURBEHIND {
+        dwFlags: DWM_BB_ENABLE | DWM_BB_BLURREGION,
+        fEnable: true.into(),
+        hRgnBlur: region,
+        fTransitionOnMaximized: false.into(),
+    };
+    // SAFETY: `behind` outlives the call; Windows checks the handle and
+    // copies the region.
+    let transparent = unsafe { DwmEnableBlurBehindWindow(hwnd, &raw const behind) }.is_ok();
+    if !region.is_invalid() {
+        // SAFETY: ours, copied by Windows above.
+        let _ = unsafe { DeleteObject(region.into()) };
+    }
+    accent && transparent
+}
+
+fn set_accent(hwnd: HWND, state: u32) -> bool {
+    // SAFETY: user32 is loaded in every GUI process; no reference is kept.
+    let Ok(user32) = (unsafe { GetModuleHandleW(w!("user32.dll")) }) else {
+        return false;
+    };
+    // SAFETY: a valid module and a NUL-terminated name.
+    let Some(found) = (unsafe { GetProcAddress(user32, s!("SetWindowCompositionAttribute")) })
+    else {
+        return false;
+    };
+    // SAFETY: user32's export has this signature (BOOL (HWND,
+    // WINDOWCOMPOSITIONATTRIBDATA*)) on every Windows version that has it.
+    let set: SetWindowCompositionAttribute = unsafe {
+        std::mem::transmute::<unsafe extern "system" fn() -> isize, SetWindowCompositionAttribute>(
+            found,
+        )
+    };
+    let mut policy = AccentPolicy {
+        state,
+        flags: 0,
+        gradient: 0,
+        animation: 0,
+    };
+    let mut data = CompositionData {
+        attribute: WCA_ACCENT_POLICY,
+        data: std::ptr::from_mut(&mut policy).cast(),
+        size: std::mem::size_of::<AccentPolicy>(),
+    };
+    // SAFETY: `data` and the policy it points to outlive the call.
+    unsafe { set(hwnd, &raw mut data) }.as_bool()
+}

@@ -16,6 +16,7 @@ mod guard;
 pub mod journal;
 pub mod logfile;
 pub mod paths;
+pub mod peek;
 #[cfg(windows)]
 pub mod windows;
 

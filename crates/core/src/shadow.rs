@@ -25,13 +25,21 @@ pub struct ShadowSpec {
 }
 
 impl ShadowSpec {
-    /// The Clear glass shadow for a glass of `width` x `height` px.
+    /// The Clear glass shadow for the dock's glass of `width` x `height` px.
     #[must_use]
     pub fn clear(width: i32, height: i32, scale: f64, dark: bool) -> Self {
+        Self::glass(width, height, DOCK_RADIUS, scale, dark)
+    }
+
+    /// The shared glass shadow (Figma Glass recipe 389:20361: 0, 12, blur
+    /// 32) for any glass surface of `width` x `height` px whose corners are
+    /// `radius_dip` round.
+    #[must_use]
+    pub fn glass(width: i32, height: i32, radius_dip: f64, scale: f64, dark: bool) -> Self {
         Self {
             width,
             height,
-            radius: DOCK_RADIUS * scale,
+            radius: radius_dip * scale,
             blur: SHADOW_BLUR * scale,
             offset_y: to_px(SHADOW_OFFSET_Y, scale),
             color: if dark { SHADOW_DARK } else { SHADOW_LIGHT },
@@ -222,6 +230,28 @@ mod tests {
         assert_eq!((bitmap.width, bitmap.height), (464, 62 + 20 + 44));
         assert_eq!((bitmap.glass_x, bitmap.glass_y), (32, 20));
         assert_eq!(bitmap.pixels.len(), 464 * 126 * 4);
+    }
+
+    #[test]
+    fn every_glass_surface_shares_the_shadow_with_its_own_corners() {
+        let tooltip = ShadowSpec::glass(62, 40, 10.0, 1.25, true);
+        assert!((tooltip.radius - 12.5).abs() < f64::EPSILON);
+        assert!((tooltip.blur - SHADOW_BLUR * 1.25).abs() < f64::EPSILON);
+        assert_eq!(tooltip.offset_y, 15);
+        assert_eq!(tooltip.color, SHADOW_DARK);
+        let dock = ShadowSpec::clear(62, 40, 1.25, true);
+        assert_eq!(
+            (dock.blur, dock.offset_y, dock.color),
+            (tooltip.blur, 15, SHADOW_DARK)
+        );
+        // Nothing under the label, its rounded corner included.
+        let bitmap = render(&tooltip);
+        let (x, y) = (bitmap.glass_x, bitmap.glass_y);
+        for (dx, dy) in [(31, 20), (5, 5), (55, 33)] {
+            assert_eq!(alpha(&bitmap, x + dx, y + dy), 0, "({dx}, {dy})");
+        }
+        // The corner outside the 12.5 px round is shadow.
+        assert!(alpha(&bitmap, x, y + 39) > 0);
     }
 
     #[test]

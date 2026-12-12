@@ -11,16 +11,19 @@ public struct APPBARDATA {
 }
 [DllImport("shell32.dll")] public static extern System.UIntPtr SHAppBarMessage(uint msg, ref APPBARDATA data);
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern System.IntPtr FindWindowW(string cls, string name);
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern System.IntPtr FindWindowExW(System.IntPtr parent, System.IntPtr after, string cls, string name);
 [DllImport("user32.dll")] public static extern bool SystemParametersInfoW(uint action, uint param, ref RECT rect, uint flags);
 [DllImport("user32.dll")] public static extern int GetSystemMetrics(int index);
 [DllImport("user32.dll")] public static extern bool IsWindowVisible(System.IntPtr hwnd);
 [DllImport("user32.dll")] public static extern bool GetWindowRect(System.IntPtr hwnd, out RECT rect);
+[DllImport("user32.dll")] public static extern int GetWindowRgnBox(System.IntPtr hwnd, out RECT box);
 [DllImport("user32.dll")] public static extern uint GetDpiForSystem();
 [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
 [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint dx, uint dy, uint data, System.UIntPtr extra);
 [DllImport("user32.dll")] public static extern uint GetDpiForWindow(System.IntPtr hwnd);
 [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(System.IntPtr value);
 [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW")] public static extern bool SpiInt(uint action, int param, ref int value, uint flags);
+[DllImport("user32.dll", EntryPoint = "SystemParametersInfoW")] public static extern bool SpiSet(uint action, uint param, System.IntPtr value, uint flags);
 [DllImport("user32.dll")] public static extern bool ShowWindow(System.IntPtr hwnd, int cmd);
 [DllImport("user32.dll")] public static extern System.IntPtr WindowFromPoint(POINT point);
 [DllImport("user32.dll")] public static extern System.IntPtr GetAncestor(System.IntPtr hwnd, uint flags);
@@ -30,6 +33,12 @@ public struct APPBARDATA {
 [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(System.IntPtr hwnd, int attr, out RECT rect, int size);
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern bool EnumDisplaySettingsW(string device, int mode, ref DEVMODE dm);
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int ChangeDisplaySettingsW(ref DEVMODE dm, int flags);
+[DllImport("user32.dll")] public static extern System.IntPtr SendMessageW(System.IntPtr hwnd, uint msg, System.IntPtr w, System.IntPtr l);
+[DllImport("user32.dll")] public static extern int GetMenuItemCount(System.IntPtr menu);
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetMenuStringW(System.IntPtr menu, uint item, System.Text.StringBuilder text, int max, uint flags);
+[DllImport("user32.dll")] public static extern bool MoveWindow(System.IntPtr hwnd, int x, int y, int width, int height, bool repaint);
+[DllImport("user32.dll")] public static extern System.IntPtr GetForegroundWindow();
+[DllImport("user32.dll")] public static extern bool GetMenuItemRect(System.IntPtr hwnd, System.IntPtr menu, uint item, [Out] int[] rect);
 [StructLayout(LayoutKind.Sequential)]
 public struct POINT { public int X, Y; }
 [StructLayout(LayoutKind.Sequential)]
@@ -181,6 +190,19 @@ function Set-DisplayScale([int]$Percent) {
 
 function Get-ShadowWindow { [KaleoCi.Native]::FindWindowW('KaleoDockShadow', [NullString]::Value) }
 
+# The popups' shadow windows (menus, previews, tooltip: one each). True if a
+# visible one holds the popup's whole rectangle, its shadow drawn round it.
+function Test-GlassShadowUnder([IntPtr]$Popup) {
+    $p = Get-WindowRect $Popup
+    $hwnd = [IntPtr]::Zero
+    while (($hwnd = [KaleoCi.Native]::FindWindowExW([IntPtr]::Zero, $hwnd, 'KaleoGlassShadow', [NullString]::Value)) -ne [IntPtr]::Zero) {
+        if (-not [KaleoCi.Native]::IsWindowVisible($hwnd)) { continue }
+        $s = Get-WindowRect $hwnd
+        if ($s.Left -lt $p.Left -and $s.Top -lt $p.Top -and $s.Right -gt $p.Right -and $s.Bottom -gt $p.Bottom) { return $true }
+    }
+    return $false
+}
+
 function Test-RunOnceArmed {
     $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce'
     $value = Get-ItemProperty -Path $key -Name 'KaleoDockTaskbarRestore' -ErrorAction SilentlyContinue
@@ -195,18 +217,175 @@ function Send-Click([int]$X, [int]$Y, [bool]$Right = $false) {
     [KaleoCi.Native]::mouse_event($up, 0, 0, 0, [UIntPtr]::Zero)
 }
 
+# Moves the pointer the way a mouse does: to a point beside the target, then
+# a real relative move onto it, so the page or menu under it sees the
+# pointer arrive (SetCursorPos alone sends no mouse input).
+# Windows' "Animation effects" (Settings, Accessibility, Visual effects).
+# GitHub's runners have them off, which the dock follows as reduced motion
+# (no magnify); a real PC has them on.
+function Get-AnimationEffects {
+    $on = 0
+    [void][KaleoCi.Native]::SpiInt(0x1042, 0, [ref]$on, 0) # SPI_GETCLIENTAREAANIMATION
+    return $on -ne 0
+}
+
+function Set-AnimationEffects([bool]$On) {
+    [void][KaleoCi.Native]::SpiSet(0x1043, 0, [IntPtr]([int]$On), 2) # SPIF_SENDCHANGE, not saved
+}
+
+function Move-Pointer([int]$X, [int]$Y) {
+    [void][KaleoCi.Native]::SetCursorPos($X, $Y - 3)
+    Start-Sleep -Milliseconds 50
+    [KaleoCi.Native]::mouse_event(0x0001, 0, 3, 0, [UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 50
+    [KaleoCi.Native]::mouse_event(0x0001, 0, 0, 0, [UIntPtr]::Zero)
+}
+
+# Moves the pointer to an exact point with real input. Absolute moves, as a
+# pen or remote desktop sends them, so pointer speed never bends the path.
+function Send-PointerTo([int]$X, [int]$Y) {
+    $w = [KaleoCi.Native]::GetSystemMetrics(0)
+    $h = [KaleoCi.Native]::GetSystemMetrics(1)
+    $nx = [uint32][math]::Round($X * 65535.0 / ($w - 1))
+    $ny = [uint32][math]::Round($Y * 65535.0 / ($h - 1))
+    [KaleoCi.Native]::mouse_event(0x8001, $nx, $ny, 0, [UIntPtr]::Zero) # MOVE | ABSOLUTE
+}
+
+# The dock's menus are a web view window of their own ("Kaleo Dock menu",
+# src-tauri/src/menu.rs): rows are menu items to UI Automation, named by
+# their label. Right-clicks at a point and waits for the menu to be on
+# screen and drawn (a click on its middle reaches it: while it is being
+# drawn it is clipped to one pixel). Returns the rows' names;
+# $script:menuRows holds them for Invoke-MenuItem.
+Add-Type -AssemblyName UIAutomationClient
+Add-Type -AssemblyName UIAutomationTypes
+
+function Get-MenuWindow { [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock menu') }
+
+function Test-MenuShown {
+    $hwnd = Get-MenuWindow
+    if ($hwnd -eq [IntPtr]::Zero -or -not [KaleoCi.Native]::IsWindowVisible($hwnd)) { return $false }
+    $r = Get-WindowRect $hwnd
+    return (Get-WindowAtPoint ([int](($r.Left + $r.Right) / 2)) ([int](($r.Top + $r.Bottom) / 2))) -eq $hwnd
+}
+
+function Get-MenuRows {
+    $hwnd = Get-MenuWindow
+    if ($hwnd -eq [IntPtr]::Zero) { return @() }
+    $item = New-Object Windows.Automation.PropertyCondition(
+        [Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::MenuItem)
+    return @([Windows.Automation.AutomationElement]::FromHandle($hwnd).FindAll([Windows.Automation.TreeScope]::Descendants, $item))
+}
+
+function Wait-Menu {
+    Wait-Until -TimeoutMs 5000 -What 'a menu' -Condition {
+        if (-not (Test-MenuShown)) { return $false }
+        $script:menuRows = @(Get-MenuRows)
+        $script:menuRows.Count -gt 0
+    } | Out-Null
+    $script:menuWindow = Get-MenuWindow
+    $script:menuItems = @($script:menuRows | ForEach-Object { $_.Current.Name })
+    return $script:menuItems
+}
+
+function Open-ContextMenu([int]$X, [int]$Y) {
+    Send-Click $X $Y $true
+    return Wait-Menu
+}
+
+# Clicks a row of the open menu by name, with the mouse, where the menu
+# shows it: the pointer moves onto the row first, as a hand does. Waits for
+# the menu to close.
+function Invoke-MenuItem([string]$Name) {
+    $row = $script:menuRows | Where-Object { $_.Current.Name -eq $Name } | Select-Object -First 1
+    if ($null -eq $row) { throw "no menu item '$Name' (menu: $($script:menuItems -join ' | '))" }
+    # UI Automation can give a just-made menu window's rows where the window
+    # was before it moved into place. Click a row only once UI Automation
+    # puts it inside the menu window as Windows places it.
+    $win = Get-WindowRect $script:menuWindow
+    $first = $row.Current.BoundingRectangle
+    $script:menuRow = $row
+    try {
+        Wait-Until -TimeoutMs 2000 -What "menu item '$Name' inside the menu" -Condition {
+            $script:menuRow = Get-MenuRows | Where-Object { $_.Current.Name -eq $Name } | Select-Object -First 1
+            if ($null -eq $script:menuRow) { return $false }
+            $b = $script:menuRow.Current.BoundingRectangle
+            -not $b.IsEmpty -and $b.Left -ge $win.Left - 1 -and $b.Right -le $win.Right + 1 -and $b.Top -ge $win.Top - 1 -and $b.Bottom -le $win.Bottom + 1
+        } | Out-Null
+    } catch {
+        throw "menu item '$Name' is at $($first) by UI Automation, outside the menu window ($($win.Left),$($win.Top),$($win.Right),$($win.Bottom))"
+    }
+    $r = $script:menuRow.Current.BoundingRectangle
+    if ($r -ne $first) { Write-Host "  note: menu item '$Name' was at $first by UI Automation at first, then at $r (menu window $($win.Left),$($win.Top),$($win.Right),$($win.Bottom))" }
+    $x = [int]($r.X + $r.Width / 2)
+    $y = [int]($r.Y + $r.Height / 2)
+    Move-Pointer $x $y
+    Start-Sleep -Milliseconds 150
+    Send-Click $x $y
+    Wait-Until -TimeoutMs 3000 -What "the menu closes after '$Name'" -Condition {
+        -not [KaleoCi.Native]::IsWindowVisible($script:menuWindow)
+    } | Out-Null
+    Move-Pointer 0 0
+}
+
+# The flyout gap (design/tokens.json dock.navWidth.flyoutGap): everything
+# above the dock sits this far from the glass. In physical pixels at $Scale.
+function Get-FlyoutGap([double]$Scale) { [int][math]::Round(12 * $Scale) }
+
+# The window for the tooltip and for an app dragged off the dock.
+function Get-FlyoutHwnd { [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock tooltip') }
+
+# It is on screen and revealed, not behind the one clear pixel it waits
+# behind while the UI lays it out: the tooltip clipped to its rounded shape
+# (a complex region as big as the window), the dragged icon with no region
+# at all (it has no blur, so its clear pixels show what is behind).
+function Test-FlyoutShown {
+    $hwnd = Get-FlyoutHwnd
+    if ($hwnd -eq [IntPtr]::Zero -or -not [KaleoCi.Native]::IsWindowVisible($hwnd)) { return $false }
+    $p = Get-WindowRect $hwnd
+    $box = New-Object KaleoCi.Native+RECT
+    $kind = [KaleoCi.Native]::GetWindowRgnBox($hwnd, [ref]$box)
+    if ($kind -eq 0) { return $true }
+    return $kind -eq 3 -and ($box.Right - $box.Left) -eq ($p.Right - $p.Left) -and ($box.Bottom - $box.Top) -eq ($p.Bottom - $p.Top)
+}
+
+# The open menu must sit fully beside the dock's glass, exactly $GapPx away
+# (a pixel either way for rounding), and be the window a click on it
+# reaches (above the dock, never under it). $GlassTop is the dock window's
+# top while the pointer is away from it.
+function Assert-MenuClearOfDock([int]$GlassTop, [int]$GapPx, [string]$What) {
+    $menu = Get-WindowRect $script:menuWindow
+    $dockRect = Get-DockWindowRect
+    Write-Host "  $What menu: $($menu.Left),$($menu.Top)-$($menu.Right),$($menu.Bottom); glass top $GlassTop; dock window $($dockRect.Top)-$($dockRect.Bottom)"
+    if ([math]::Abs($menu.Bottom - ($GlassTop - $GapPx)) -gt 1) {
+        throw "the $What menu should end $GapPx px above the glass (at $($GlassTop - $GapPx)), not at $($menu.Bottom)"
+    }
+    $hit = Get-WindowAtPoint ([int](($menu.Left + $menu.Right) / 2)) ($menu.Bottom - 4)
+    if ($hit -ne $script:menuWindow) { throw "the $What menu should be on top at its bottom edge" }
+}
+
 # Quits the dock the way a user does: right-click it, click "Quit Kaleo
-# Dock", the last item of its menu.
-function Invoke-DockMenuQuit {
+# Dock" in its menu. -HoldMs leaves the menu open that long first.
+function Invoke-DockMenuQuit([int]$HoldMs = 0) {
     $dockRect = Get-DockWindowRect
     if ($null -eq $dockRect) { throw 'no dock window to right-click' }
-    Send-Click ([int](($dockRect.Left + $dockRect.Right) / 2)) ([int](($dockRect.Top + $dockRect.Bottom) / 2)) $true
-    Wait-Until -TimeoutMs 5000 -What 'the dock menu' -Condition {
-        $script:MenuWindow = [KaleoCi.Native]::FindWindowW('#32768', [NullString]::Value)
-        $script:MenuWindow -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($script:MenuWindow)
+    [void](Open-ContextMenu ([int](($dockRect.Left + $dockRect.Right) / 2)) ([int](($dockRect.Top + $dockRect.Bottom) / 2)))
+    if ($HoldMs -gt 0) { Start-Sleep -Milliseconds $HoldMs }
+    Invoke-MenuItem 'Quit Kaleo Dock'
+}
+
+# A bright or a dark window behind the dock and its popups, in a process of
+# its own (backdrop.ps1); with -SplitX, $Color left of that x and $Right
+# from it on. Returns the process; stop it when done.
+function Start-Backdrop([string]$Color, [int]$SplitX = -1, [string]$Right = '') {
+    $shell = (Get-Process -Id $PID).Path
+    $arguments = @('-NoProfile', '-File', (Join-Path $PSScriptRoot 'backdrop.ps1'), '-Color', $Color)
+    if ($SplitX -ge 0) { $arguments += @('-SplitX', "$SplitX", '-Right', $Right) }
+    $process = Start-Process -FilePath $shell -PassThru -WindowStyle Hidden -ArgumentList $arguments
+    Wait-Until -TimeoutMs 15000 -What "backdrop $Color" -Condition {
+        $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo CI backdrop')
+        $hwnd -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($hwnd)
     } | Out-Null
-    Start-Sleep -Milliseconds 300
-    $menu = Get-WindowRect $script:MenuWindow
-    $scale = Get-DisplayScale
-    Send-Click ([int](($menu.Left + $menu.Right) / 2)) ($menu.Bottom - [int](14 * $scale))
+    Start-Sleep -Milliseconds 500
+    return $process
 }

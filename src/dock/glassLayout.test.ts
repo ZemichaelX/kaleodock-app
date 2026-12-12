@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { DockPlacement } from "../ipc/core";
 import { glassStyle, moveFrom } from "./glassLayout";
 
-const base: DockPlacement = { edge: "bottom", size: "m", reserve: true, glassPx: 62, gapPx: 8, movePx: 0 };
+const base: DockPlacement = { edge: "bottom", size: "m", reserve: true, glassPx: 62, gapPx: 8, grownPx: 0, movePx: 0 };
 
 describe("glassStyle", () => {
   it("sits on the reserved gap, from the screen-edge side, while keeping windows clear", () => {
@@ -21,6 +21,12 @@ describe("glassStyle", () => {
     const floating = { ...base, reserve: false, gapPx: 0 };
     expect(glassStyle(floating, 1, false)).toMatchObject({ top: 0 });
     expect(glassStyle({ ...floating, gapPx: 20 }, 1, true)).toMatchObject({ bottom: "20px" });
+  });
+
+  it("stays on the edge side while the window has room for magnified icons", () => {
+    const floating = { ...base, reserve: false, gapPx: 0 };
+    expect(glassStyle({ ...floating, grownPx: 16 }, 1, false)).toMatchObject({ bottom: "0px" });
+    expect(glassStyle(floating, 1, true)).toMatchObject({ bottom: "0px" });
   });
 
   it("works on every edge", () => {

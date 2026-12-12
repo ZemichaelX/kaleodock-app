@@ -3,12 +3,20 @@
 //! frees it.
 
 pub mod appbar;
+pub mod apps;
+pub mod hotkey;
 pub mod instance;
 pub mod monitor;
+pub mod popup;
 pub mod rehide;
+pub mod screen;
 pub mod shadow;
 pub mod shell_window;
+pub mod start;
 pub mod startup;
 pub mod theme;
+pub mod thumbnail;
+pub mod wallpaper;
 pub mod watch;
 pub mod watchdog;
+pub mod wheel;

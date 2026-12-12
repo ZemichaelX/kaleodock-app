@@ -3,7 +3,8 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 // Product rule: the UI never uses pure white.
-const pureWhite = /#fff(f{3})?\b|#ffffff[0-9a-f]{2}\b|\bwhite\b|rgba?\(\s*255\s*,\s*255\s*,\s*255/i;
+// (The CSS property `white-space` is not a colour.)
+const pureWhite = /#fff(f{3})?\b|#ffffff[0-9a-f]{2}\b|\bwhite\b(?!-space)|rgba?\(\s*255\s*,\s*255\s*,\s*255/i;
 
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {

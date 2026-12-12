@@ -19,8 +19,10 @@ Updated 2026-12-08. Don't invent other facts; ask the owner.
 - Uninstall: always restores the taskbar. Keeps settings by default; the uninstaller has an "Also remove my settings" checkbox.
 - First start after install: a one-time slower start is acceptable, but keep it as short as possible and measure it on a real PC.
 - Fonts: Funnel Display + Funnel Sans; JetBrains Mono for code text only. Never #FFFFFF.
-- Price: $6.99 launch price for 14 days after launch, then $9.99. One-time, lifetime, all future updates. Sold through Paddle (merchant of record).
-- Trial: 7 days in the app. Refund: 14 days.
+- Price: "$6.99 launch price. Goes up to $9.99 later." No dates. One-time, lifetime, all future updates. Sold through Paddle (merchant of record).
+- No free trial. Refund: 14 days.
+- Before activation: with no valid key, the app's first start shows only an "Enter your license key" window. It does not hide the taskbar or take over anything until it is activated.
+- Distribution at launch: our own NSIS installer, unsigned for now.
 - License: 3 PCs per key. Keys look like KD-XXXX-XXXX-XXXX-XXXX. Activation, deactivation and validation through the site API (see docs/app-kickoff.md item 14). The check sends only the key and an anonymous device ID. Activation tokens are Ed25519-signed, valid 30 days offline; the app re-validates at least daily when online.
 - Privacy: no account, no telemetry. Only the license check and widgets the user turns on go online.
 - Support: support@kaleodock.com.

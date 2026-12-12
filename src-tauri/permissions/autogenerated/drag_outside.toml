@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-drag-outside"
+description = "Enables the drag_outside command without any pre-configured scope."
+commands.allow = ["drag_outside"]
+
+[[permission]]
+identifier = "deny-drag-outside"
+description = "Denies the drag_outside command without any pre-configured scope."
+commands.deny = ["drag_outside"]

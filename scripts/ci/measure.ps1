@@ -36,7 +36,9 @@ function Get-Role($p) {
     return 'webview2 browser'
 }
 
-function Measure-Run([string]$Label, [string]$Exe, [string]$Bench = '') {
+function Measure-Run([string]$Label, [string]$Exe, [string]$Bench = '', [int]$OpenWindows = 0) {
+    # Apps running while measuring: the dock follows their windows.
+    $opened = @(for ($i = 0; $i -lt $OpenWindows; $i++) { Start-Process notepad -PassThru })
     $logStart = Get-LogLength
     $run = Start-Dock $Exe $Bench
     Start-Sleep -Seconds $SettleSeconds
@@ -69,9 +71,14 @@ function Measure-Run([string]$Label, [string]$Exe, [string]$Bench = '') {
     $dwm = Get-Process dwm -ErrorAction SilentlyContinue | Select-Object -First 1
     $dwmMB = if ($dwm) { [math]::Round(($perf[[int]$dwm.Id].WorkingSetPrivate ?? 0) / 1MB, 1) } else { $null }
     $log = Read-LogSince $logStart
-    # Where the start-up time went (UI painted, watchdog up, window shown).
-    $log -split "`n" | Where-Object { $_ -match 'starting version|startup step|watchdog running|dock_visible_ms' } |
+    # Where the start-up time went: every step logs "startup mark step=..
+    # at_ms=..", in ms since the process was created.
+    $log -split "`n" | Where-Object { $_ -match 'starting version|startup mark|waited for the previous|dock_visible_ms|apps: ready|window previews ready' } |
         ForEach-Object { Write-Host "  $Label | $($_.Trim())" }
+    $steps = [ordered]@{}
+    foreach ($m in [regex]::Matches($log, 'startup mark step="?(\w+)"? at_ms=(\d+)')) {
+        if (-not $steps.Contains($m.Groups[1].Value)) { $steps[$m.Groups[1].Value] = [int]$m.Groups[2].Value }
+    }
     $shadowUs = if ($log -match 'shadow_render_us=(\d+) shadow_bytes=(\d+)') { [int]$Matches[1] } else { $null }
     $shadowKB = if ($shadowUs) { [math]::Round([int]$Matches[2] / 1KB) } else { $null }
     $cores = [Environment]::ProcessorCount
@@ -89,9 +96,11 @@ function Measure-Run([string]$Label, [string]$Exe, [string]$Bench = '') {
         DwmPrivateMB = $dwmMB
         ShadowRenderMs = if ($shadowUs) { [math]::Round($shadowUs / 1000, 1) } else { $null }
         ShadowBitmapKB = $shadowKB
+        Steps = $steps
         Breakdown = $rows
     }
     Stop-Dock $Exe $run.Process
+    $opened | Stop-Process -Force -ErrorAction SilentlyContinue
     Start-Sleep -Seconds 2
     Write-Host "KALEO_MEASURE $($result | ConvertTo-Json -Compress -Depth 4)"
     return $result
@@ -108,16 +117,82 @@ if (Test-Path $script:LogFile) {
 # The installer warms the WebView2 profile (kaleo-dock --warm-up), so the
 # first start below is the one a user gets right after installing.
 
+# Memory as a user sees it: Task Manager's Memory column (the private
+# working set) summed over every Kaleo process, WebView2's included, with
+# commit (private bytes) beside it. Read at idle after start-up, then the
+# dock is used (the pointer rests on each app, so tooltips and previews
+# show, and a menu opens and closes) and left alone until 10 minutes after
+# it started, and read again. The budget is 150 MB.
+$MemoryBudgetMB = 150
+function Get-MemoryRows([int]$RootId) {
+    $perf = @{}
+    Get-CimInstance Win32_PerfFormattedData_PerfProc_Process | ForEach-Object { $perf[[int]$_.IDProcess] = $_ }
+    foreach ($p in Get-DockProcessTree $RootId) {
+        $proc = Get-Process -Id $p.ProcessId -ErrorAction SilentlyContinue
+        if (-not $proc) { continue }
+        [pscustomobject]@{
+            Role = Get-Role $p
+            Pid = $p.ProcessId
+            PrivateWsMB = [math]::Round(($perf[[int]$p.ProcessId].WorkingSetPrivate ?? 0) / 1MB, 1)
+            CommitMB = [math]::Round($proc.PrivateMemorySize64 / 1MB, 1)
+        }
+    }
+}
+function Get-MemorySample([string]$When, [int]$RootId, [double]$AtSeconds) {
+    $rows = @(Get-MemoryRows $RootId)
+    $sample = [pscustomobject]@{
+        When = $When
+        AtSeconds = [math]::Round($AtSeconds)
+        Processes = $rows.Count
+        PrivateWsMB = [math]::Round(($rows | Measure-Object PrivateWsMB -Sum).Sum, 1)
+        CommitMB = [math]::Round(($rows | Measure-Object CommitMB -Sum).Sum, 1)
+        Breakdown = $rows
+    }
+    Write-Host "KALEO_MEMORY $($sample | ConvertTo-Json -Compress -Depth 3)"
+    return $sample
+}
+function Measure-Memory([string]$Exe) {
+    $opened = @(1..2 | ForEach-Object { Start-Process notepad -PassThru })
+    $run = Start-Dock $Exe
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    try {
+        Start-Sleep -Seconds 45
+        $samples = @(Get-MemorySample 'Idle after start-up' $run.Process.Id $clock.Elapsed.TotalSeconds)
+        # Used: the pointer rests on each slot along the dock, then a menu.
+        $win = Get-DockWindowRect
+        $y = $win.Bottom - [int](($win.Bottom - $win.Top) / 4)
+        for ($x = $win.Left + 40; $x -lt $win.Right - 20; $x += 48) {
+            Move-Pointer $x $y
+            Start-Sleep -Milliseconds 1200
+        }
+        $mid = [int](($win.Left + $win.Right) / 2)
+        Send-Click $mid $y $true
+        Start-Sleep -Seconds 1
+        Send-Click $mid $y $true
+        [void][KaleoCi.Native]::SetCursorPos(0, 0)
+        $left = 600 - $clock.Elapsed.TotalSeconds
+        if ($left -gt 0) { Start-Sleep -Seconds ([int][math]::Ceiling($left)) }
+        $samples += Get-MemorySample '10 minutes after start, used then idle' $run.Process.Id $clock.Elapsed.TotalSeconds
+        return $samples
+    } finally {
+        Stop-Dock $Exe $run.Process
+        $opened | Stop-Process -Force -ErrorAction SilentlyContinue
+        Start-Sleep -Seconds 2
+    }
+}
+
 $bench = Join-Path $BenchDir 'kaleo-dock-bench.exe'
 $all = @(
     Measure-Run 'Installed, first start (profile warmed by the installer)' $dock
     Measure-Run 'Installed, second start' $dock
     Measure-Run 'Installed, third start' $dock
+    Measure-Run 'Installed, 3 Notepad windows open' $dock '' 3
     # For comparison: what the first start costs without the warm-up.
     Remove-Item -Recurse -Force (Join-Path $script:DataDir 'WebView2') -ErrorAction SilentlyContinue
     Measure-Run 'Installed, cold WebView2 profile (no warm-up)' $dock
     Measure-Run 'Bench: dock, shipped settings' $bench 'renderer-limit'
     Measure-Run 'Bench: dock without the shadow window' $bench 'renderer-limit,no-shadow'
+    Measure-Run 'Bench: dock without the apps service' $bench 'renderer-limit,no-apps'
     Measure-Run 'Bench: dock, memory kept Normal (no idle trim)' $bench 'memory-normal,renderer-limit'
     Measure-Run 'Bench: dock + 1 web view, own renderers, Normal' $bench 'webviews=1,memory-normal'
     Measure-Run 'Bench: dock + 3 web views, own renderers, Normal' $bench 'webviews=3,memory-normal'
@@ -127,6 +202,7 @@ $all = @(
     Measure-Run 'Bench: dock + 3 web views, shipped settings' $bench 'webviews=3,renderer-limit'
     Measure-Run 'Bench: dock + native layered window, Normal' $bench 'native,memory-normal,renderer-limit'
 )
+$memory = Measure-Memory $dock
 
 # Hover: park the pointer off the dock, wait, move it onto the probe slot
 # (SetCursorPos makes Windows send the mouse move), and read the first-frame
@@ -174,7 +250,8 @@ function Measure-Hover([string]$Label, [string]$Scenario, [int]$IdleSeconds, [in
         Bench = $Scenario
         Samples = $ms
         Missed = $missed
-        MedianMs = if ($ms.Count) { $ms[[int][math]::Floor(($ms.Count - 1) / 2)] } else { $null }
+        # The middle sample, or the mean of the middle two.
+        MedianMs = if ($ms.Count) { [math]::Round(($ms[[int][math]::Floor(($ms.Count - 1) / 2)] + $ms[[int][math]::Floor($ms.Count / 2)]) / 2, 2) } else { $null }
         MaxMs = if ($ms.Count) { $ms[-1] } else { $null }
         FromLow = @($samples | Where-Object FromLow).Count
         LevelSwitchUs = @($samples | Where-Object { $_.PSObject.Properties['LevelUs'] } | ForEach-Object LevelUs)
@@ -183,12 +260,45 @@ function Measure-Hover([string]$Label, [string]$Scenario, [int]$IdleSeconds, [in
     return $result
 }
 
+# The shipped case and the same without the tooltip's window take 12
+# samples each, so their medians can be compared (the tooltip must not add
+# to the first hover).
 $hover = @(
-    Measure-Hover 'After 15 s idle, shipped (Low when idle)' 'hover-probe,renderer-limit' 15
+    Measure-Hover 'After 15 s idle, shipped (Low when idle)' 'hover-probe,renderer-limit' 15 12
+    Measure-Hover 'After 15 s idle, shipped, without the tooltip window' 'hover-probe,renderer-limit,no-flyout' 15 12
     Measure-Hover 'After 15 s idle, memory kept Normal' 'hover-probe,renderer-limit,memory-normal' 15
     Measure-Hover 'After 15 s idle, memory kept Normal, no shadow window' 'hover-probe,renderer-limit,memory-normal,no-shadow' 15
     Measure-Hover 'Warm: 1 s after the pointer left' 'hover-probe,renderer-limit' 1
 )
+
+# Start-up steps side by side. For each step, the typical time is its
+# median over every run; a run over 1 s is then explained by the step where
+# its lateness grew the most against the step before it (steps in the order
+# that run reached them, so work that runs in parallel is not blamed for a
+# wait it did not cause).
+$stepNames = @($all | ForEach-Object { $_.Steps.Keys } | Select-Object -Unique |
+    Sort-Object { $n = $_; $at = @($all | ForEach-Object { $_.Steps[$n] } | Where-Object { $null -ne $_ } | Sort-Object); $at[[int][math]::Floor(($at.Count - 1) / 2)] })
+$typical = @{}
+foreach ($n in $stepNames) {
+    $at = @($all | ForEach-Object { $_.Steps[$n] } | Where-Object { $null -ne $_ } | Sort-Object)
+    $typical[$n] = ($at[[int][math]::Floor(($at.Count - 1) / 2)] + $at[[int][math]::Floor($at.Count / 2)]) / 2
+}
+$slowStarts = foreach ($r in $all | Where-Object { $_.StartupAppMs -gt 1000 }) {
+    $order = @($r.Steps.GetEnumerator() | Sort-Object Value)
+    $worst = $null
+    $before = 0
+    foreach ($s in $order) {
+        $late = $s.Value - $typical[$s.Key]
+        $grew = $late - $before
+        if (-not $worst -or $grew -gt $worst.Grew) { $worst = [pscustomobject]@{ Step = $s.Key; At = $s.Value; Typical = $typical[$s.Key]; Grew = $grew } }
+        $before = [math]::Max($before, $late)
+    }
+    if ($worst) {
+        $line = "$($r.Label): $($r.StartupAppMs) ms. Slowest step: $($worst.Step) at $($worst.At) ms, typically $($worst.Typical) ms ($([math]::Round($worst.Grew)) ms later than the steps before it)."
+        Write-Host "SLOW START $line"
+        $line
+    }
+}
 
 $cpu = (Get-CimInstance Win32_Processor | Select-Object -First 1).Name
 $lines = $all | ForEach-Object {
@@ -205,6 +315,40 @@ DWM = the compositor's private working set, which holds the shadow window's surf
 | Run | Startup app ms | Startup wall ms | Processes | RAM private MB | Working set MB | Commit MB | Idle CPU % | DWM private MB | Shadow drawn in ms |
 |---|---|---|---|---|---|---|---|---|---|
 $($lines -join "`n")
+"@
+$stepLines = $all | ForEach-Object {
+    $r = $_
+    "| $($r.Label) | $(($stepNames | ForEach-Object { $r.Steps[$_] }) -join ' | ') |"
+}
+$summary += @"
+
+
+### Start-up steps: ms since the process was created
+
+Each column is one step the app logs on its way to the first frame, in the order they usually come. Some run in parallel (the watchdog with the web view), so a later column can be smaller.
+
+| Run | $($stepNames -join ' | ') |
+|---|$(($stepNames | ForEach-Object { '---|' }) -join '')
+$($stepLines -join "`n")
+| Typical (median) | $(($stepNames | ForEach-Object { $typical[$_] }) -join ' | ') |
+"@
+if ($slowStarts) {
+    $summary += "`n`nStarts over 1 s:`n`n$(($slowStarts | ForEach-Object { "- $_" }) -join "`n")`n"
+}
+$memoryLines = $memory | ForEach-Object {
+    $roles = ($_.Breakdown | Group-Object Role | ForEach-Object { "$($_.Name) $([math]::Round(($_.Group | Measure-Object PrivateWsMB -Sum).Sum, 1))" }) -join ', '
+    "| $($_.When) | $($_.AtSeconds) | $($_.Processes) | $($_.PrivateWsMB) | $($_.CommitMB) | $roles |"
+}
+$summary += @"
+
+
+### Memory as Task Manager shows it (budget $MemoryBudgetMB MB)
+
+Memory = Task Manager's Memory column (private working set), summed over every Kaleo process: the app, the watchdog and every WebView2 process. Commit = private bytes those processes have reserved, which Windows can page out; shown beside it, not held to the budget. Two Notepad windows are open; between the two readings the pointer rests on each slot (tooltips, previews) and a menu opens and closes.
+
+| When | s after start | Processes | Memory MB | Commit MB | Memory MB by process |
+|---|---|---|---|---|---|
+$($memoryLines -join "`n")
 "@
 $hoverLines = $hover | ForEach-Object {
     "| $($_.Label) | $($_.MedianMs) | $($_.MaxMs) | $($_.FromLow) of $($_.Samples.Count) | $($_.Missed) | $($_.Samples -join ', ') | $($_.LevelSwitchUs -join ', ') |"
@@ -223,9 +367,12 @@ $($hoverLines -join "`n")
 $summary | Out-File -Append -FilePath $env:GITHUB_STEP_SUMMARY
 $all | ConvertTo-Json -Depth 5 | Out-File (Join-Path $env:RUNNER_TEMP 'measurements.json')
 $hover | ConvertTo-Json -Depth 4 | Out-File (Join-Path $env:RUNNER_TEMP 'hover.json')
+$memory | ConvertTo-Json -Depth 4 | Out-File (Join-Path $env:RUNNER_TEMP 'memory.json')
 Write-Host $summary
 
 # Every hover must reach a frame; the numbers above are written first so a
 # miss still leaves them to read.
 $missedCases = @($hover | Where-Object { $_.Missed -gt 0 } | ForEach-Object Label)
 if ($missedCases.Count) { throw "Hovers with no frame within 10 s: $($missedCases -join '; ')" }
+$over = @($memory | Where-Object { $_.PrivateWsMB -ge $MemoryBudgetMB })
+if ($over.Count) { throw "Memory over $MemoryBudgetMB MB: $(($over | ForEach-Object { "$($_.When) $($_.PrivateWsMB) MB" }) -join '; ')" }
