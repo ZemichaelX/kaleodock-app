@@ -90,14 +90,14 @@ export function Flyout({ core }: FlyoutProps) {
   if (content.kind === "ghost") {
     return (
       <div ref={rootRef} className="flyout flyout-ghost" data-solid={view.solid || undefined}>
-        <div className="ghost-tile" aria-hidden="true">
+        <div className="ghost-tile kd-glass" aria-hidden="true">
           {content.icon ? (
             <img className="ghost-icon" src={content.icon} alt="" draggable={false} />
           ) : (
             <span className="ghost-icon ghost-icon-blank">{content.name.slice(0, 1)}</span>
           )}
         </div>
-        <div className="tooltip" role="tooltip" aria-label={`${content.name}: ${CANCEL_LABEL}`}>
+        <div className="tooltip kd-glass kd-glass-drop" role="tooltip" aria-label={`${content.name}: ${CANCEL_LABEL}`}>
           <span className="tooltip-name">{CANCEL_LABEL}</span>
         </div>
       </div>
@@ -106,7 +106,7 @@ export function Flyout({ core }: FlyoutProps) {
   const count = windowCount(content.windows);
   return (
     <div ref={rootRef} className="flyout" data-solid={view.solid || undefined}>
-      <div className="tooltip" role="tooltip" aria-label={count ? `${content.name}, ${count}` : content.name}>
+      <div className="tooltip kd-glass" role="tooltip" aria-label={count ? `${content.name}, ${count}` : content.name}>
         <span className="tooltip-name">{content.name}</span>
         {count && <span className="tooltip-count">{count}</span>}
       </div>

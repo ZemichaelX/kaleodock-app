@@ -1,47 +1,21 @@
-/* A menu of the dock (Figma "App menu" 464:27614): a Clear glass card,
-   256 px wide, 8 px padding, radius 16. Rows are 32 px tall with a 16 px
-   icon, the label and an optional hint; the heading sits over the first
-   part; a 1 px divider with 4 px either side splits the parts. Sizes
-   match crates/core/src/menu.rs, which sizes the window to the card.
-
-   As with the previews, the core blurs what is behind the window and
-   rounds it to the card, and the drop shadow is left out: it would fall
-   outside the window. The tint is the previews' tint, so labels keep a
-   contrast of 4.5:1 or more over anything behind the card. */
+/* A menu of the dock (Figma "App menu" 464:27614): a card of the shared
+   glass (styles/glass.css), 256 px wide, 8 px padding, radius 16. Rows
+   are 32 px tall with a 16 px icon, the label and an optional hint; the
+   heading sits over the first part; a 1 px divider with 4 px either side
+   splits the parts. Sizes match crates/core/src/menu.rs, which sizes the
+   window to the card. The core blurs what is behind the window, rounds it
+   to the card and puts the shared drop shadow under it. */
 .menu {
-  --menu-fill: #fbfaf7a0;
-
   position: absolute;
   inset: 0;
-  box-sizing: border-box;
   padding: 8px;
-  overflow: hidden;
+  /* Clipped at the glass's outer edge, so its rim stays (styles/glass.css). */
+  overflow: clip;
+  overflow-clip-margin: 1px;
   border-radius: 16px;
-  background: var(--menu-fill);
-  border: 1px solid var(--kd-rim-edge);
-  box-shadow:
-    inset 0 1px 0.5px var(--kd-rim-highlight),
-    inset 0 -2px 8px var(--kd-rim-shade);
   color: var(--kd-ink-primary);
   outline: none;
   animation: menu-in 120ms var(--kd-ease-standard);
-}
-
-@media (prefers-color-scheme: dark) {
-  .menu {
-    --menu-fill: #0e1014ad;
-  }
-}
-
-/* Transparency effects off in Windows: the same tint, solid. */
-.menu[data-solid] {
-  --menu-fill: #fbfaf7;
-}
-
-@media (prefers-color-scheme: dark) {
-  .menu[data-solid] {
-    --menu-fill: #0e1014;
-  }
 }
 
 @keyframes menu-in {
@@ -158,12 +132,6 @@
 }
 
 @media (forced-colors: active) {
-  .menu {
-    background: Canvas;
-    border-color: CanvasText;
-    box-shadow: none;
-  }
-
   .menu-icon {
     background: ButtonText;
   }

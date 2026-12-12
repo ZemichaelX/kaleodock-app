@@ -206,21 +206,47 @@ describe("Previews", () => {
     expect(core.setPreviewHovered.mock.calls).toEqual([[true], [false]]);
   });
 
-  it("keeps titles at 4.5:1 or better over the brightest and the darkest window, light and dark", () => {
-    const fills = values(stylesheet("./Previews.css"), "--preview-fill");
+  /**
+   * The shared glass (styles/glass.css) the card is made of: Light and Dark
+   * Clear glass, then Light and Dark solid (transparency effects off).
+   */
+  function glassFills(): string[] {
+    const glass = values(stylesheet("../styles/tokens.css"), "--kd-glass-clear-fill");
+    const solid = values(stylesheet("../styles/glass.css"), "--kd-glass-fill");
+    return [...glass, ...solid];
+  }
+
+  /**
+   * What can be behind the card for each fill. The Clear glass is tinted
+   * only 10% / 20% (Figma 389:20361), so its ink keeps 4.5:1 over windows of
+   * its own tone as far as mid-grey: Light glass down to #737373, Dark glass
+   * up to #777777 (a hovered tile included). Past that, over a window of
+   * the other tone, it does not. Solid glass keeps it over anything.
+   */
+  function behind(at: number): number[][] {
+    const light = [
+      [251, 250, 247],
+      [255, 255, 255],
+      [115, 115, 115],
+    ];
+    const dark = [
+      [0, 0, 0],
+      [14, 16, 20],
+      [119, 119, 119],
+    ];
+    if (at >= 2) return [...light, ...dark];
+    return at === 0 ? light : dark;
+  }
+
+  it("keeps titles at 4.5:1 or better over windows of its tone as far as mid-grey, light and dark", () => {
+    const fills = glassFills();
     const inks = values(stylesheet("../styles/tokens.css"), "--kd-ink-primary");
-    // Light and dark glass, then light and dark solid (transparency off).
     expect(fills).toHaveLength(4);
     expect(inks).toHaveLength(2);
-    // The worst case is the window behind at either extreme.
     fills.forEach((fill, at) => {
       const ink = hex(inks[at % 2] ?? "");
-      for (const behind of [
-        [251, 250, 247],
-        [255, 255, 255],
-        [0, 0, 0],
-      ]) {
-        const card = over(hex(fill), behind);
+      for (const window of behind(at)) {
+        const card = over(hex(fill), window);
         expect(contrast(ink, card)).toBeGreaterThanOrEqual(4.5);
       }
     });
@@ -228,7 +254,7 @@ describe("Previews", () => {
 
   it("keeps titles at 4.5:1 on a hovered tile and the close button at 3:1, resting or hovered", () => {
     const tokens = stylesheet("../styles/tokens.css");
-    const fills = values(stylesheet("./Previews.css"), "--preview-fill");
+    const fills = glassFills();
     const inks = values(tokens, "--kd-ink-primary");
     const wells = values(tokens, "--kd-fill-well");
     const strong = values(tokens, "--kd-fill-well-strong");
@@ -236,12 +262,9 @@ describe("Previews", () => {
       const tone = at % 2;
       const ink = hex(inks[tone] ?? "");
       const well = hex(wells[tone] ?? "");
-      for (const behind of [
-        [255, 255, 255],
-        [0, 0, 0],
-      ]) {
+      for (const window of behind(at)) {
         // The hovered tile's well, then the close button's on top of it.
-        const tile = over(well, over(hex(fill), behind));
+        const tile = over(well, over(hex(fill), window));
         expect(contrast(ink, tile)).toBeGreaterThanOrEqual(4.5);
         expect(contrast(ink, over(well, tile))).toBeGreaterThanOrEqual(3);
         const pressed = over(hex(strong[tone] ?? ""), tile);

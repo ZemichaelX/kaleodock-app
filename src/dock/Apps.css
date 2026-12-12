@@ -43,20 +43,13 @@
 }
 
 /* Lifted (Figma "Dock app" Lifted 682:56979 / 682:56989): the dragged icon
-   rides 12 px off the dock in a 48 px Clear glass tile with 14 px corners,
-   the icon at 32 px, unmagnified, without its dot. */
-.app-art::before {
-  content: "";
+   rides 12 px off the dock in a 48 px tile of the shared glass
+   (styles/glass.css) with 14 px corners, the icon at 32 px, unmagnified,
+   without its dot. */
+.app-tile {
   position: absolute;
   inset: calc(-2px * var(--app-unit));
-  box-sizing: border-box;
-  border: 1px solid var(--kd-rim-edge);
   border-radius: calc(14px * var(--app-unit));
-  background: var(--kd-glass-clear-fill);
-  box-shadow:
-    var(--kd-shadow-clear),
-    inset 0 -2px 8px var(--kd-rim-shade),
-    inset 0 1px 0.5px var(--kd-rim-highlight);
   opacity: 0;
   transform: scale(0.9167); /* 44 / 48: the slot's own size until lifted */
   transition:
@@ -80,7 +73,7 @@
   transform: translateX(calc(-12px * var(--app-unit)));
 }
 
-.apps > li[data-dragging] .app-art::before {
+.apps > li[data-dragging] .app-tile {
   opacity: 1;
   transform: none;
 }
@@ -179,7 +172,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .apps > li,
-  .app-art::before {
+  .app-tile {
     transition: none;
   }
 

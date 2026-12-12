@@ -660,6 +660,7 @@ fn set_dock_active<R: Runtime>(app: AppHandle<R>, active: bool) {
 #[specta::specta]
 #[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
 fn report_hover_frame<R: Runtime>(app: AppHandle<R>, latency_us: u32) {
+    crate::memory::hover_drawn(&app);
     let from_low = crate::memory::entered_from_low(&app);
     let ms = f64::from(latency_us) / 1000.0;
     if from_low {

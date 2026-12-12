@@ -12,7 +12,7 @@ use std::time::Duration;
 use kaleo_core::settings::{DockSettings, LoadOutcome, SettingsStore};
 use kaleo_core::taskbar::TaskbarService;
 use kaleo_core::win::instance::{self, InstanceLock, Launch, Signals};
-use kaleo_core::win::watchdog;
+use kaleo_core::win::{startup, watchdog};
 use taskbar_guard::windows::{RunOnceRecovery, WindowsShell};
 use taskbar_guard::{JournalStore, TaskbarGuard, WATCHDOG_EXE, paths};
 use tauri::webview::PageLoadEvent;
@@ -119,6 +119,7 @@ pub fn run() -> ExitCode {
         }
     };
     info!(version = env!("CARGO_PKG_VERSION"), ?log_path, "starting");
+    startup::mark("instance_checked");
     // The watchdog launches in the background while the dock window and
     // WebView2 are created; the taskbar is still only hidden once it runs.
     let watchdog = match watchdog::start(watchdog_exe()) {
@@ -231,6 +232,7 @@ fn build_and_run(
             }
         })
         .setup(move |app| {
+            startup::mark("tauri_setup");
             ipc.mount_events(app);
             crate::apps::attach(app.handle());
             crate::preview::attach(app.handle());
@@ -238,6 +240,7 @@ fn build_and_run(
             crate::flyout::attach(app.handle());
             crate::tone::start(app.handle());
             dock::start(app.handle(), setup_taskbar, dock_settings, watchdog)?;
+            startup::mark("setup_done");
             crate::shortcut::start(app.handle());
             if let Some(signals) = signals {
                 listen(app.handle().clone(), signals);

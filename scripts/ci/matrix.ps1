@@ -683,16 +683,6 @@ $scenarios['store-app'] = @{
 
 # --- Dragging --------------------------------------------------------------
 
-# Moves the pointer to an exact point with real input. Absolute moves, as a
-# pen or remote desktop sends them, so pointer speed never bends the path.
-function Send-PointerTo([int]$X, [int]$Y) {
-    $w = [KaleoCi.Native]::GetSystemMetrics(0)
-    $h = [KaleoCi.Native]::GetSystemMetrics(1)
-    $nx = [uint32][math]::Round($X * 65535.0 / ($w - 1))
-    $ny = [uint32][math]::Round($Y * 65535.0 / ($h - 1))
-    [KaleoCi.Native]::mouse_event(0x8001, $nx, $ny, 0, [UIntPtr]::Zero) # MOVE | ABSOLUTE
-}
-
 $script:leftHeld = $false
 function Press-Left { [KaleoCi.Native]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero); $script:leftHeld = $true }
 function Release-Left { [KaleoCi.Native]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero); $script:leftHeld = $false }

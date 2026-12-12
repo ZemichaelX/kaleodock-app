@@ -71,9 +71,14 @@ function Measure-Run([string]$Label, [string]$Exe, [string]$Bench = '', [int]$Op
     $dwm = Get-Process dwm -ErrorAction SilentlyContinue | Select-Object -First 1
     $dwmMB = if ($dwm) { [math]::Round(($perf[[int]$dwm.Id].WorkingSetPrivate ?? 0) / 1MB, 1) } else { $null }
     $log = Read-LogSince $logStart
-    # Where the start-up time went (UI painted, watchdog up, window shown).
-    $log -split "`n" | Where-Object { $_ -match 'starting version|dock window created|startup step|watchdog running|watchdog launched|watchdog ready|waited for the previous|dock_visible_ms|apps: ready|window previews ready' } |
+    # Where the start-up time went: every step logs "startup mark step=..
+    # at_ms=..", in ms since the process was created.
+    $log -split "`n" | Where-Object { $_ -match 'starting version|startup mark|waited for the previous|dock_visible_ms|apps: ready|window previews ready' } |
         ForEach-Object { Write-Host "  $Label | $($_.Trim())" }
+    $steps = [ordered]@{}
+    foreach ($m in [regex]::Matches($log, 'startup mark step="?(\w+)"? at_ms=(\d+)')) {
+        if (-not $steps.Contains($m.Groups[1].Value)) { $steps[$m.Groups[1].Value] = [int]$m.Groups[2].Value }
+    }
     $shadowUs = if ($log -match 'shadow_render_us=(\d+) shadow_bytes=(\d+)') { [int]$Matches[1] } else { $null }
     $shadowKB = if ($shadowUs) { [math]::Round([int]$Matches[2] / 1KB) } else { $null }
     $cores = [Environment]::ProcessorCount
@@ -91,6 +96,7 @@ function Measure-Run([string]$Label, [string]$Exe, [string]$Bench = '', [int]$Op
         DwmPrivateMB = $dwmMB
         ShadowRenderMs = if ($shadowUs) { [math]::Round($shadowUs / 1000, 1) } else { $null }
         ShadowBitmapKB = $shadowKB
+        Steps = $steps
         Breakdown = $rows
     }
     Stop-Dock $Exe $run.Process
@@ -179,7 +185,8 @@ function Measure-Hover([string]$Label, [string]$Scenario, [int]$IdleSeconds, [in
         Bench = $Scenario
         Samples = $ms
         Missed = $missed
-        MedianMs = if ($ms.Count) { $ms[[int][math]::Floor(($ms.Count - 1) / 2)] } else { $null }
+        # The middle sample, or the mean of the middle two.
+        MedianMs = if ($ms.Count) { [math]::Round(($ms[[int][math]::Floor(($ms.Count - 1) / 2)] + $ms[[int][math]::Floor($ms.Count / 2)]) / 2, 2) } else { $null }
         MaxMs = if ($ms.Count) { $ms[-1] } else { $null }
         FromLow = @($samples | Where-Object FromLow).Count
         LevelSwitchUs = @($samples | Where-Object { $_.PSObject.Properties['LevelUs'] } | ForEach-Object LevelUs)
@@ -188,12 +195,45 @@ function Measure-Hover([string]$Label, [string]$Scenario, [int]$IdleSeconds, [in
     return $result
 }
 
+# The shipped case and the same without the tooltip's window take 12
+# samples each, so their medians can be compared (the tooltip must not add
+# to the first hover).
 $hover = @(
-    Measure-Hover 'After 15 s idle, shipped (Low when idle)' 'hover-probe,renderer-limit' 15
+    Measure-Hover 'After 15 s idle, shipped (Low when idle)' 'hover-probe,renderer-limit' 15 12
+    Measure-Hover 'After 15 s idle, shipped, without the tooltip window' 'hover-probe,renderer-limit,no-flyout' 15 12
     Measure-Hover 'After 15 s idle, memory kept Normal' 'hover-probe,renderer-limit,memory-normal' 15
     Measure-Hover 'After 15 s idle, memory kept Normal, no shadow window' 'hover-probe,renderer-limit,memory-normal,no-shadow' 15
     Measure-Hover 'Warm: 1 s after the pointer left' 'hover-probe,renderer-limit' 1
 )
+
+# Start-up steps side by side. For each step, the typical time is its
+# median over every run; a run over 1 s is then explained by the step where
+# its lateness grew the most against the step before it (steps in the order
+# that run reached them, so work that runs in parallel is not blamed for a
+# wait it did not cause).
+$stepNames = @($all | ForEach-Object { $_.Steps.Keys } | Select-Object -Unique |
+    Sort-Object { $n = $_; $at = @($all | ForEach-Object { $_.Steps[$n] } | Where-Object { $null -ne $_ } | Sort-Object); $at[[int][math]::Floor(($at.Count - 1) / 2)] })
+$typical = @{}
+foreach ($n in $stepNames) {
+    $at = @($all | ForEach-Object { $_.Steps[$n] } | Where-Object { $null -ne $_ } | Sort-Object)
+    $typical[$n] = ($at[[int][math]::Floor(($at.Count - 1) / 2)] + $at[[int][math]::Floor($at.Count / 2)]) / 2
+}
+$slowStarts = foreach ($r in $all | Where-Object { $_.StartupAppMs -gt 1000 }) {
+    $order = @($r.Steps.GetEnumerator() | Sort-Object Value)
+    $worst = $null
+    $before = 0
+    foreach ($s in $order) {
+        $late = $s.Value - $typical[$s.Key]
+        $grew = $late - $before
+        if (-not $worst -or $grew -gt $worst.Grew) { $worst = [pscustomobject]@{ Step = $s.Key; At = $s.Value; Typical = $typical[$s.Key]; Grew = $grew } }
+        $before = [math]::Max($before, $late)
+    }
+    if ($worst) {
+        $line = "$($r.Label): $($r.StartupAppMs) ms. Slowest step: $($worst.Step) at $($worst.At) ms, typically $($worst.Typical) ms ($([math]::Round($worst.Grew)) ms later than the steps before it)."
+        Write-Host "SLOW START $line"
+        $line
+    }
+}
 
 $cpu = (Get-CimInstance Win32_Processor | Select-Object -First 1).Name
 $lines = $all | ForEach-Object {
@@ -211,6 +251,25 @@ DWM = the compositor's private working set, which holds the shadow window's surf
 |---|---|---|---|---|---|---|---|---|---|
 $($lines -join "`n")
 "@
+$stepLines = $all | ForEach-Object {
+    $r = $_
+    "| $($r.Label) | $(($stepNames | ForEach-Object { $r.Steps[$_] }) -join ' | ') |"
+}
+$summary += @"
+
+
+### Start-up steps: ms since the process was created
+
+Each column is one step the app logs on its way to the first frame, in the order they usually come. Some run in parallel (the watchdog with the web view), so a later column can be smaller.
+
+| Run | $($stepNames -join ' | ') |
+|---|$(($stepNames | ForEach-Object { '---|' }) -join '')
+$($stepLines -join "`n")
+| Typical (median) | $(($stepNames | ForEach-Object { $typical[$_] }) -join ' | ') |
+"@
+if ($slowStarts) {
+    $summary += "`n`nStarts over 1 s:`n`n$(($slowStarts | ForEach-Object { "- $_" }) -join "`n")`n"
+}
 $hoverLines = $hover | ForEach-Object {
     "| $($_.Label) | $($_.MedianMs) | $($_.MaxMs) | $($_.FromLow) of $($_.Samples.Count) | $($_.Missed) | $($_.Samples -join ', ') | $($_.LevelSwitchUs -join ', ') |"
 }

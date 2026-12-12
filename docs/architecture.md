@@ -83,9 +83,10 @@ WebView2 profile; heavy surfaces stay native.** See "Measurements" for why.
   `SetWindowCompositionAttribute`, which stays on while the window is
   inactive; Windows 11's system backdrops switch off then, and this window
   is never active), and it is clipped to the card's rounded corners with a
-  window region. The card's tint alone keeps titles at 4.5:1 over any
-  window behind it, and with Windows' transparency effects off the same
-  tint is drawn solid. With more windows than fit in the work area, tiles
+  window region. It wears the shared glass (`src/styles/glass.css`), its
+  shadow drawn by a layered window of its own (`SurfaceShadow`, as the
+  menus and tooltip have), and with Windows' transparency effects off the
+  fill is drawn solid. With more windows than fit in the work area, tiles
   shrink to 120 DIP thumbnails and then the card scrolls by whole tiles;
   only tiles wholly in view get a thumbnail. The wheel scrolls it through a
   low-level mouse hook that exists only while the card is on screen: an
@@ -94,6 +95,17 @@ WebView2 profile; heavy surfaces stay native.** See "Measurements" for why.
   other mouse event passes straight on. The hook only records the turn: the
   card is laid out from a zero-delay timer, because Windows can call the
   hook from inside the dock's own window moves.
+- **Tooltip and dragged app** (`src-tauri/src/flyout.rs`, label `flyout`,
+  `src/flyout/Flyout.tsx`): a fourth transparent WebView2 window, made with
+  the menus' and hidden until used. As a tooltip it is blurred behind,
+  clipped to its rounded label and has a shadow window under it. As an app
+  dragged off the dock it has no blur and no clip: Windows blurs a window's
+  whole box, which showed as a grey box round the faded tile, so the
+  transparent pixels around the tile simply show what is behind. Hovering
+  wakes only the dock's web view to Normal memory; this window, the menus'
+  and the previews' wake after the dock's first hover frame
+  (`memory::hover_drawn`), so the shared renderer is not busy with them
+  while it draws that frame.
 - **Island, toast** (steps 5): decided from the numbers below. Every web view
   in the same profile shares one browser and one GPU process; what each extra
   surface costs is a renderer process, unless renderers are shared.
@@ -198,6 +210,13 @@ Each run starts the dock, waits 15 s, then samples 30 s; by then the dock has
 been idle for over 10 s and WebView2 is at its Low memory target, as it would
 be for a user doing something else. Numbers below are from run 48144520402
 (commit d0ab10a); start-up varies by about 0.3 s between runs on these VMs.
+Every step on the way to the first frame logs `startup mark step=..
+at_ms=..` (`kaleo_core::win::startup::mark`): the instance check, Tauri's
+setup, the dock window, the page starting and loaded, the watchdog launched,
+running and ready, the apps listed and named, the window shown and the UI
+painted. The job prints them side by side for every run, and for any start
+over 1 s names the step where it fell behind ("Starts over 1 s" in the job
+summary).
 
 How to read the memory columns:
 - **Private bytes** (commit): memory the processes have reserved for

@@ -2,11 +2,14 @@
 # at 100% and 125% display scale, over a busy light wallpaper (Windows in
 # light mode) and a busy dark one (dark mode). Parts: the dock at rest, an
 # app in front, magnify, window previews, attention, the focus ring right
-# after the shortcut, the app menu, the window menu and the dock's menu.
+# after the shortcut, the app menu, the window menu, the dock's menu, the
+# tooltips (an app, an app with windows, Start) and an app dragged off the
+# dock.
 # Each shot goes into the log as KALEO_SHOT lines, named
 # <scale>-<tone>-<part>. Also checks what a screenshot can: menus and
-# previews are fully on screen and clear of the dock, and the focus ring
-# is drawn straight after the shortcut.
+# previews are fully on screen and clear of the dock, every popup has the
+# shared glass shadow, the dragged icon paints nothing outside its tile, and
+# the focus ring is drawn straight after the shortcut.
 param(
     [Parameter(Mandatory)] [string]$Installer,
     [Parameter(Mandatory)] [string]$OutDir
@@ -134,8 +137,80 @@ function Save-Popup([IntPtr]$Hwnd, [string]$Name) {
     $size = "$($p.Right - $p.Left) x $($p.Bottom - $p.Top)"
     $clip = "$($box.Right - $box.Left) x $($box.Bottom - $box.Top)"
     Assert ($kind -eq 3 -and $clip -eq $size) "$script:prefix $Name clipped to its rounded card (region kind $kind, $clip; window $size)"
+    # The shared shadow, drawn by a window of its own round the glass.
+    Assert (Test-GlassShadowUnder $Hwnd) "$script:prefix $Name has the shared glass shadow round it"
     $d = Get-WindowRect (Get-DockHwnd)
     Save-Region ($p.Left - 32) ($p.Top - 24) ($p.Right + 32) $d.Bottom "$script:prefix-$Name"
+}
+
+function Get-ScreenBitmap([int]$Left, [int]$Top, [int]$Width, [int]$Height) {
+    $bitmap = New-Object Drawing.Bitmap $Width, $Height
+    $graphics = [Drawing.Graphics]::FromImage($bitmap)
+    $graphics.CopyFromScreen($Left, $Top, 0, 0, $bitmap.Size)
+    $graphics.Dispose()
+    return $bitmap
+}
+
+function Get-ColourDistance([Drawing.Color]$A, [Drawing.Color]$B) {
+    [math]::Max([math]::Abs($A.R - $B.R), [math]::Max([math]::Abs($A.G - $B.G), [math]::Abs($A.B - $B.B)))
+}
+
+# Figma 682:56984: an app dragged off the dock is its rounded glass tile at
+# 55%, "Let go to cancel" under it, and nothing else. Shot while held, then
+# the same place once it has gone: outside the tile's rounded shape, above
+# the label, the screen must be what was there anyway (no box, no blur);
+# the icon itself must show.
+function Test-Ghost([string]$App, [double]$Scale) {
+    $c = Get-Centre (Wait-Button "^$App, ")
+    $up = [int](200 * $Scale)
+    Move-Pointer $c.X $c.Y
+    Send-PointerTo $c.X $c.Y
+    Start-Sleep -Milliseconds 100
+    [KaleoCi.Native]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
+    $held = $true
+    try {
+        for ($i = 1; $i -le 10; $i++) {
+            Send-PointerTo $c.X ($c.Y - [int]($up * $i / 10))
+            Start-Sleep -Milliseconds 16
+        }
+        Wait-Until -TimeoutMs 2000 -What 'the dragged icon by the pointer' -Condition { Test-FlyoutShown } | Out-Null
+        Start-Sleep -Milliseconds 400
+        $g = Get-WindowRect (Get-FlyoutHwnd)
+        $d = Get-WindowRect (Get-DockHwnd)
+        Save-Region ($g.Left - 32) ($g.Top - 24) ($g.Right + 32) $d.Bottom "$script:prefix-k-dragged-off"
+        $w = $g.Right - $g.Left
+        $h = $g.Bottom - $g.Top
+        $with = Get-ScreenBitmap $g.Left $g.Top $w $h
+        # Let go off the dock, in the screen's corner: a cancel, and the
+        # window hides. Then the background alone, same place.
+        Send-PointerTo 0 0
+        Start-Sleep -Milliseconds 50
+        [KaleoCi.Native]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
+        $held = $false
+        Wait-Until -TimeoutMs 2000 -What 'the dragged icon gone' -Condition { -not [KaleoCi.Native]::IsWindowVisible((Get-FlyoutHwnd)) } | Out-Null
+        Start-Sleep -Milliseconds 300
+        $without = Get-ScreenBitmap $g.Left $g.Top $w $h
+        $tile = [int][math]::Round(48 * $Scale)
+        $tileLeft = [int](($w - $tile) / 2)
+        $inset = [int][math]::Round(2 * $Scale)
+        $points = @(
+            @{ What = 'the window corner'; X = 1; Y = 1 },
+            @{ What = 'beside the tile'; X = [math]::Max(1, $tileLeft - [int](12 * $Scale)); Y = [int]($tile / 2) },
+            @{ What = "the tile's top-left, outside its rounded corner"; X = $tileLeft + $inset; Y = $inset },
+            @{ What = "the tile's top-right, outside its rounded corner"; X = $tileLeft + $tile - 1 - $inset; Y = $inset }
+        )
+        foreach ($p in $points) {
+            $diff = Get-ColourDistance $with.GetPixel($p.X, $p.Y) $without.GetPixel($p.X, $p.Y)
+            Assert ($diff -le 6) "$script:prefix dragged-off: nothing painted at $($p.What) ($($p.X),$($p.Y) differs by $diff)"
+        }
+        $mid = [int]($tile / 2)
+        $diff = Get-ColourDistance $with.GetPixel($tileLeft + $mid, $mid) $without.GetPixel($tileLeft + $mid, $mid)
+        Assert ($diff -gt 6) "$script:prefix dragged-off: the icon shows in its tile (differs by $diff)"
+        $with.Dispose()
+        $without.Dispose()
+    } finally {
+        if ($held) { [KaleoCi.Native]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero) }
+    }
 }
 
 function Write-Shots {
@@ -420,6 +495,18 @@ try {
                 Save-Popup (Get-FlyoutHwnd) 'j-tooltip-windows'
                 Assert-Tooltip 'tooltip with windows' $glassTop ($percent / 100) $tipAt '^Notepad, 2 windows$'
                 Move-Pointer 0 0
+                Start-Sleep -Milliseconds 400
+                # Start has a tooltip too, its name.
+                $c = Get-Centre (Wait-Button '^Start$')
+                $tipAt = Get-LogLength
+                Move-Pointer $c.X $c.Y
+                Wait-Until -TimeoutMs 4000 -What 'the Start tooltip' -Condition { Test-FlyoutShown } | Out-Null
+                Start-Sleep -Milliseconds 300
+                Save-Popup (Get-FlyoutHwnd) 'l-tooltip-start'
+                Assert-Tooltip 'Start tooltip' $glassTop ($percent / 100) $tipAt '^Start$'
+                Move-Pointer 0 0
+                Start-Sleep -Milliseconds 400
+                Test-Ghost 'Mail' ($percent / 100)
                 Start-Sleep -Milliseconds 400
             } catch {
                 Assert $false "$script:prefix`: $($_.Exception.Message)"

@@ -3,14 +3,19 @@
 //! screen and kept hidden until used:
 //!
 //! - The tooltip (Figma "Dock tooltip" 682:56978, rules 683:69688): an
-//!   app's name, and its window count with 2 or more, beside its icon. The
-//!   dock asks for it after the pointer rests on an app for 400 ms and no
-//!   previews open; it goes as soon as the pointer leaves or presses, and is
-//!   never shown while a menu or previews are open.
+//!   app's name, and its window count with 2 or more, beside its icon, or
+//!   "Start" by the Start button. The dock asks for it after the pointer
+//!   rests for 400 ms and no previews open; it goes as soon as the pointer
+//!   leaves or presses, and is never shown while a menu or previews are
+//!   open. Like the menus it is glass with Windows' blur behind it, clipped
+//!   to its rounded shape, with the shared shadow in a window under it.
 //! - An app dragged off the dock (Figma "Lifted outside" 682:56984, rules
 //!   683:69708): its tile, faded, follows the pointer with "Let go to
 //!   cancel" under it, until the pointer is back on the dock or the drag
-//!   ends (`docs/dock-behaviour.md`).
+//!   ends (`docs/dock-behaviour.md`). The tile fades as one layer, which a
+//!   blur behind the window can't, so for it the window has no blur and no
+//!   clip: what the page leaves transparent stays see-through, and nothing
+//!   but the tile and its label is drawn.
 //!
 //! Their width follows their text, so each is shown in two steps: the
 //! window is put on screen clipped to one clear pixel, the UI lays it out
@@ -25,8 +30,9 @@ use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 use kaleo_core::appbar::{Rect, to_px};
-use kaleo_core::flyout::{TOOLTIP_RADIUS_DIP, ghost_at, ghost_parts, place};
+use kaleo_core::flyout::{TOOLTIP_RADIUS_DIP, ghost_at, place};
 use kaleo_core::win::popup;
+use kaleo_core::win::shadow::SurfaceShadow;
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
 use tauri_specta::Event;
 use tracing::{debug, info, warn};
@@ -42,9 +48,11 @@ const DRAWN_WITHIN: Duration = Duration::from_millis(150);
 const FIRST_DRAWN_WITHIN: Duration = Duration::from_secs(1);
 /// Room for the UI to lay out on one line before it is measured, in DIP:
 /// the tooltip's widest (`.tooltip`'s max-width) and height, and the
-/// dragged tile with its label.
+/// dragged tile with its label and the room for the label's shadow.
 const ROOM_DIP: (f64, f64) = (320.0, 32.0);
-const GHOST_ROOM_DIP: (f64, f64) = (160.0, 90.0);
+const GHOST_ROOM_DIP: (f64, f64) = (384.0, 134.0);
+/// The key the dock asks the Start button's tooltip for.
+pub const START_KEY: &str = "start";
 /// Timer id on the window ("KDFT").
 const GIVE_UP_TIMER: usize = 0x4B44_4654;
 
@@ -76,6 +84,10 @@ struct Flyout {
     shown: Option<Shown>,
     /// The UI has laid something out: its page is loaded.
     painted: bool,
+    /// Windows blurs what is behind the window (the tooltip), or not (the
+    /// dragged tile).
+    blurred: bool,
+    shadow: SurfaceShadow,
 }
 
 thread_local! {
@@ -139,8 +151,9 @@ pub fn create(app: &AppHandle) {
         }
     };
     popup::make_popup(hwnd);
-    if !popup::blur_behind(hwnd) {
-        warn!("no blur behind the tooltip; its tint keeps the name legible");
+    let blurred = popup::blur_behind(hwnd);
+    if !blurred {
+        warn!("no blur behind the tooltip");
     }
     crate::memory::match_level(app, &window);
     FLYOUT.with(|cell| {
@@ -150,6 +163,8 @@ pub fn create(app: &AppHandle) {
                 seq: 0,
                 shown: None,
                 painted: false,
+                blurred,
+                shadow: SurfaceShadow::default(),
             });
         }
     });
@@ -223,7 +238,7 @@ pub fn apps_changed(keys: Vec<String>) {
         if flyout
             .shown
             .as_ref()
-            .is_some_and(|shown| !keys.contains(&shown.key))
+            .is_some_and(|shown| shown.key != START_KEY && !keys.contains(&shown.key))
         {
             debug!("flyout: its app is gone");
             flyout.hide();
@@ -258,12 +273,17 @@ impl Flyout {
         {
             return;
         }
-        let app = APPS
-            .lock()
-            .ok()
-            .and_then(|apps| apps.iter().find(|app| app.key == key).cloned());
-        let Some(app) = app else {
-            return;
+        let (name, windows) = if key == START_KEY {
+            ("Start".to_owned(), 0)
+        } else {
+            let app = APPS
+                .lock()
+                .ok()
+                .and_then(|apps| apps.iter().find(|app| app.key == key).cloned());
+            let Some(app) = app else {
+                return;
+            };
+            (app.name, app.windows.len())
         };
         let Some(dock) = crate::dock::geometry() else {
             return;
@@ -281,8 +301,8 @@ impl Flyout {
             dock.scale,
         );
         let content = FlyoutContent::Tooltip {
-            name: app.name,
-            windows: u32::try_from(app.windows.len()).unwrap_or(u32::MAX),
+            name,
+            windows: u32::try_from(windows).unwrap_or(u32::MAX),
         };
         self.open(key, Anchor::Beside(center), content, room);
         debug!(seq = self.seq, "tooltip: asked for");
@@ -365,6 +385,7 @@ impl Flyout {
             size: None,
         });
         popup::veil(self.hwnd);
+        self.blur(anchor != Anchor::Pointer);
         if let Err(err) = popup::place(self.hwnd, room) {
             warn!(%err, "flyout: could not place the window");
         }
@@ -427,6 +448,13 @@ impl Flyout {
                     height,
                     to_px(TOOLTIP_RADIUS_DIP, dock.scale),
                 );
+                self.shadow.show(
+                    self.hwnd,
+                    rect,
+                    TOOLTIP_RADIUS_DIP,
+                    dock.scale,
+                    crate::tone::current().is_dark(),
+                );
                 debug!(
                     seq,
                     ?rect,
@@ -436,7 +464,7 @@ impl Flyout {
                 );
             }
             Anchor::Pointer => {
-                popup::round_parts(self.hwnd, &ghost_parts((width, height), dock.scale));
+                popup::unclip(self.hwnd);
                 debug!(seq, ?rect, "drag: the dragged icon shown by the pointer");
             }
         }
@@ -448,9 +476,27 @@ impl Flyout {
             return;
         }
         popup::stop_soon(self.hwnd, GIVE_UP_TIMER);
+        self.shadow.hide();
         popup::veil(self.hwnd);
         popup::hide(self.hwnd);
         set_shown(None);
         debug!("flyout: hidden");
+    }
+
+    /// Windows' blur behind the window on (the tooltip) or off (the
+    /// dragged tile), changed only when it differs. The window is veiled.
+    fn blur(&mut self, on: bool) {
+        if self.blurred == on {
+            return;
+        }
+        let done = if on {
+            popup::blur_behind(self.hwnd)
+        } else {
+            popup::no_blur(self.hwnd)
+        };
+        if !done {
+            warn!(on, "flyout: Windows refused to change the blur");
+        }
+        self.blurred = on;
     }
 }

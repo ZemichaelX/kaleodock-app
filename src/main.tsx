@@ -7,6 +7,7 @@ import { Menu } from "./menu/Menu";
 import { Previews } from "./preview/Previews";
 import "./styles/tokens.css";
 import "./styles/base.css";
+import "./styles/glass.css";
 
 // No browser menus anywhere: right-click is ours.
 document.addEventListener("contextmenu", (event) => {

@@ -33,10 +33,14 @@ export function restingSlotPx(button: Element): PxRect {
 export const PREVIEW_DWELL_MS = 400;
 /** How long it rests before the app's name shows, as on the Windows 11 taskbar. */
 export const TOOLTIP_DWELL_MS = 400;
+/** The key the core shows the Start button's tooltip for ("Start"). */
+export const START_TOOLTIP_KEY = "start";
 
 export interface PreviewTrigger {
   /** The pointer arrived on an app's slot. */
   enter: (app: DockAppInfo, slot: Element) => void;
+  /** The pointer arrived on the Start button: its tooltip after a rest. */
+  enterStart: (slot: Element) => void;
   /** The pointer left the slot (the core waits a moment before closing previews). */
   leave: () => void;
   /** A menu, a drag, or the pointer off the dock: no previews or tooltip now. */
@@ -58,20 +62,30 @@ export interface PreviewTrigger {
  * previews are open, moving to another running app switches at once. The
  * tooltip goes as soon as the pointer leaves or presses; the core never
  * shows it while a menu or previews are open.
+ *
+ * One timer serves both rests, so arriving on a slot costs what it did
+ * before there was a tooltip: one timer set, and no message to the core
+ * unless one was asked for. Nothing about the tooltip runs until the rest
+ * is over.
  */
 export function usePreviewTrigger(core: DockCore): PreviewTrigger {
   const timer = useRef<number | undefined>(undefined);
-  const tipTimer = useRef<number | undefined>(undefined);
   const open = useRef(false);
   const tipAsked = useRef(false);
   useEffect(
     () => () => {
       window.clearTimeout(timer.current);
-      window.clearTimeout(tipTimer.current);
     },
     [],
   );
   return useMemo(() => {
+    const rest = (ms: number, then: () => void) => {
+      window.clearTimeout(timer.current);
+      timer.current = window.setTimeout(() => {
+        timer.current = undefined;
+        then();
+      }, ms);
+    };
     const cancel = () => {
       window.clearTimeout(timer.current);
       timer.current = undefined;
@@ -80,20 +94,17 @@ export function usePreviewTrigger(core: DockCore): PreviewTrigger {
       open.current = true;
       void core.showPreview(key, slotPx(slot));
     };
+    const tipLater = (key: string, slot: Element) => {
+      rest(TOOLTIP_DWELL_MS, () => {
+        tipAsked.current = true;
+        void core.showTooltip(key, slotPx(slot));
+      });
+    };
     // Only sent when a tooltip was asked for: most pointer moves have none.
     const hideTip = () => {
-      window.clearTimeout(tipTimer.current);
-      tipTimer.current = undefined;
       if (!tipAsked.current) return;
       tipAsked.current = false;
       void core.hideTooltip();
-    };
-    const tipLater = (key: string, slot: Element) => {
-      tipTimer.current = window.setTimeout(() => {
-        tipTimer.current = undefined;
-        tipAsked.current = true;
-        void core.showTooltip(key, slotPx(slot));
-      }, TOOLTIP_DWELL_MS);
     };
     // Always tells the core: a click may have opened previews (an app
     // with several windows) that this never saw; the core ignores it when
@@ -115,10 +126,16 @@ export function usePreviewTrigger(core: DockCore): PreviewTrigger {
         } else if (open.current) {
           show(app.key, slot);
         } else {
-          timer.current = window.setTimeout(() => {
+          rest(PREVIEW_DWELL_MS, () => {
             show(app.key, slot);
-          }, PREVIEW_DWELL_MS);
+          });
         }
+      },
+      enterStart: (slot) => {
+        cancel();
+        hideTip();
+        void core.hidePreview();
+        tipLater(START_TOOLTIP_KEY, slot);
       },
       // The core closes them soon, unless the pointer reaches them or
       // another app first; moving to another app keeps switching at once.
@@ -128,7 +145,10 @@ export function usePreviewTrigger(core: DockCore): PreviewTrigger {
         void core.hidePreview();
       },
       dismiss,
-      pressed: hideTip,
+      pressed: () => {
+        cancel();
+        hideTip();
+      },
       clicked: (app, slot) => {
         cancel();
         hideTip();

@@ -91,6 +91,7 @@ function AppSlot({ app, icon, entering, core, preview }: SlotProps) {
         onKeyDown={onKeyDown}
       >
         <span className="app-art" data-art>
+          <span className="app-tile kd-glass kd-glass-drop" />
           <span className="app-well" />
           {icon ? (
             <img className="app-icon" src={icon} alt="" draggable={false} />
@@ -112,7 +113,7 @@ const START_SQUARES = [
   [12.5, 12.5],
 ] as const;
 
-/** The Start button, first in the dock: opens the Start menu. */
+/** The Start button, first in the dock: opens the Start menu; "Start" after a rest. */
 function StartSlot({ core, preview }: { core: DockCore; preview: PreviewTrigger }) {
   return (
     <li data-slot="start">
@@ -120,9 +121,10 @@ function StartSlot({ core, preview }: { core: DockCore; preview: PreviewTrigger 
         type="button"
         className="app app-start"
         aria-label="Start"
-        onPointerEnter={() => {
-          preview.leave();
+        onPointerEnter={(event) => {
+          preview.enterStart(event.currentTarget);
         }}
+        onPointerLeave={preview.leave}
         onClick={() => {
           preview.dismiss();
           void core.openStart();

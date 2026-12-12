@@ -9,6 +9,11 @@
 //! Whether that is fast enough is measured, not assumed: the UI reports how
 //! long each hover took to reach its first frame, and the log says whether
 //! the dock was at Low when the pointer arrived (see docs/architecture.md).
+//!
+//! Only the dock's web view wakes when the pointer arrives. The others
+//! (previews, menus, the tooltip) share its renderer, so waking them then
+//! would put their pages' return on the dock's first frame; they wake once
+//! that frame is on screen, well before the 400 ms rest that can open one.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
@@ -23,8 +28,10 @@ pub struct MemoryState {
     /// Bumped on every change, so a pending "go Low" timer can tell it is
     /// stale.
     generation: AtomicU64,
-    /// The web views are at Low right now.
+    /// The dock's web view is at Low right now.
     low: AtomicBool,
+    /// The other web views are at Low right now.
+    others_low: AtomicBool,
     /// The pointer's latest arrival found the web views at Low.
     entered_from_low: AtomicBool,
 }
@@ -44,8 +51,8 @@ pub fn set_active<R: Runtime>(app: &AppHandle<R>, active: bool) {
     if active {
         let was_low = state.low.swap(false, Ordering::SeqCst);
         state.entered_from_low.store(was_low, Ordering::SeqCst);
-        if was_low {
-            apply(app, false);
+        if was_low && let Some(dock) = app.get_webview_window(crate::DOCK_LABEL) {
+            set_target(&dock, false);
         }
         return;
     }
@@ -53,23 +60,42 @@ pub fn set_active<R: Runtime>(app: &AppHandle<R>, active: bool) {
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(IDLE_AFTER).await;
         if app.state::<MemoryState>().generation.load(Ordering::SeqCst) == generation {
-            apply(&app, true);
+            go_low(&app);
         }
     });
 }
 
-/// Puts a web view made later (the previews) on the dock's current level.
+/// The dock's first frame of a hover is on screen: the other web views
+/// come back to Normal now, if the dock is still in use.
+pub fn hover_drawn<R: Runtime>(app: &AppHandle<R>) {
+    let state = app.state::<MemoryState>();
+    if state.low.load(Ordering::SeqCst) || !state.others_low.swap(false, Ordering::SeqCst) {
+        return;
+    }
+    for (label, window) in app.webview_windows() {
+        if label != crate::DOCK_LABEL {
+            set_target(&window, false);
+        }
+    }
+}
+
+/// Puts a web view made later (the previews) on the others' current level.
 pub fn match_level<R: Runtime>(app: &AppHandle<R>, window: &tauri::WebviewWindow<R>) {
     set_target(
         window,
-        app.state::<MemoryState>().low.load(Ordering::SeqCst),
+        app.state::<MemoryState>().others_low.load(Ordering::SeqCst),
     );
 }
 
-fn apply<R: Runtime>(app: &AppHandle<R>, low: bool) {
+/// The dock sat idle: every web view to Low.
+fn go_low<R: Runtime>(app: &AppHandle<R>) {
     #[cfg(feature = "bench")]
-    let low = low && !crate::bench::keep_memory_normal();
-    app.state::<MemoryState>().low.store(low, Ordering::SeqCst);
+    let low = !crate::bench::keep_memory_normal();
+    #[cfg(not(feature = "bench"))]
+    let low = true;
+    let state = app.state::<MemoryState>();
+    state.low.store(low, Ordering::SeqCst);
+    state.others_low.store(low, Ordering::SeqCst);
     for window in app.webview_windows().values() {
         set_target(window, low);
     }

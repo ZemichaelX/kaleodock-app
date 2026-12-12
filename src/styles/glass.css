@@ -1,0 +1,83 @@
+/* The one glass every Kaleo surface is made of: the dock, the lifted tile,
+   window previews, menus, the tooltip and an app dragged off the dock.
+   Figma "Glass" recipe (389:20361), Clear material:
+
+   - Fill glass/clear: Light #FBFAF7 at 10%, Dark #0E1014 at 20%.
+   - Rim: paint style Glass/Rim, 1 px inside, top to bottom rim/top at 0%,
+     rim/side at 45%, rim/bottom at 100% (Light 55/55/55%, Dark 22/10/3%).
+     Prism surfaces will swap the side and bottom stops for
+     --kd-rim-prism-side and --kd-rim-prism-bottom (the Scene accent at 30%
+     and 6%); no surface is Prism yet.
+   - Highlight: inner shadow 0 1 blur 0.5, rim/highlight.
+   - Inner shadow: 0 -2 blur 8, rim/shade.
+   - Drop shadow: 0 12 blur 32, shadow/drop. A surface with a window of its
+     own (the dock, previews, menus, the tooltip) gets it from a native
+     shadow window under it, so nothing paints outside its rounded shape;
+     a surface drawn inside another window adds `kd-glass-drop`.
+   - The glass effect's frost is Windows' blur behind the window, where the
+     surface has a window of its own (previews, menus, the tooltip).
+
+   The rim is drawn on `::before` and masked to the 1 px ring, so the fill
+   underneath stays the recipe's fill: Figma's web hint (a border-box
+   gradient under a padding-box fill) only holds for an opaque fill. The
+   border stays, transparent, so layouts keep their 1 px. A glass element
+   must be positioned (absolute or relative) and set its own radius; one
+   that clips its content uses `overflow: clip` with
+   `overflow-clip-margin: 1px`, so the clip keeps the rim. */
+.kd-glass {
+  --kd-glass-fill: var(--kd-glass-clear-fill);
+
+  box-sizing: border-box;
+  border: 1px solid transparent;
+  background: var(--kd-glass-fill);
+  box-shadow:
+    inset 0 1px 0.5px var(--kd-rim-highlight),
+    inset 0 -2px 8px var(--kd-rim-shade);
+}
+
+.kd-glass::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  box-sizing: border-box;
+  padding: 1px;
+  border-radius: inherit;
+  background: linear-gradient(180deg, var(--kd-rim-top), var(--kd-rim-side) 45%, var(--kd-rim-bottom));
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+  pointer-events: none;
+}
+
+.kd-glass-drop {
+  box-shadow:
+    var(--kd-shadow-clear),
+    inset 0 1px 0.5px var(--kd-rim-highlight),
+    inset 0 -2px 8px var(--kd-rim-shade);
+}
+
+/* Transparency effects off in Windows: the same glass, solid. */
+.kd-glass[data-solid],
+[data-solid] .kd-glass {
+  --kd-glass-fill: #fbfaf7;
+}
+
+@media (prefers-color-scheme: dark) {
+  .kd-glass[data-solid],
+  [data-solid] .kd-glass {
+    --kd-glass-fill: #0e1014;
+  }
+}
+
+/* Windows high contrast: system colours, no glass. */
+@media (forced-colors: active) {
+  .kd-glass {
+    border-color: CanvasText;
+    background: Canvas;
+    box-shadow: none;
+  }
+
+  .kd-glass::before {
+    display: none;
+  }
+}

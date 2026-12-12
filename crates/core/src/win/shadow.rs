@@ -1,5 +1,6 @@
-//! The dock's shadow window: a layered, click-through window that never
-//! takes focus and has no web view. It shows one bitmap from
+//! The shared glass shadow's window, under the dock and under each popup
+//! (menus, window previews, the tooltip): a layered, click-through window
+//! that never takes focus and has no web view. It shows one bitmap from
 //! [`crate::shadow::render`], handed to the compositor with
 //! `UpdateLayeredWindow`. Our copy of the pixels is freed right after: the
 //! compositor keeps its own, so at idle the window costs no CPU and almost
@@ -20,7 +21,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     ULW_ALPHA, UpdateLayeredWindow, WM_NCHITTEST, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
     WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
-use windows::core::w;
+use windows::core::{PCWSTR, w};
 
 use crate::appbar::Rect;
 use crate::shadow::{ShadowBitmap, ShadowSpec, render};
@@ -56,13 +57,23 @@ unsafe extern "system" fn shadow_proc(
 }
 
 impl ShadowWindow {
+    /// The dock's shadow.
     pub fn create() -> windows::core::Result<Self> {
+        Self::create_as(w!("KaleoDockShadow"), w!("Kaleo Dock shadow"))
+    }
+
+    /// A popup's shadow ([`SurfaceShadow`]).
+    fn create_for_popup() -> windows::core::Result<Self> {
+        Self::create_as(w!("KaleoGlassShadow"), w!("Kaleo Dock popup shadow"))
+    }
+
+    fn create_as(class_name: PCWSTR, title: PCWSTR) -> windows::core::Result<Self> {
         // SAFETY: no arguments; the module handle of our own exe.
         let instance = unsafe { GetModuleHandleW(None) }?;
         let class = WNDCLASSW {
             lpfnWndProc: Some(shadow_proc),
             hInstance: instance.into(),
-            lpszClassName: w!("KaleoDockShadow"),
+            lpszClassName: class_name,
             ..Default::default()
         };
         // SAFETY: `class` is valid for the call. A second registration
@@ -77,8 +88,8 @@ impl ShadowWindow {
                     | WS_EX_NOACTIVATE
                     | WS_EX_TOOLWINDOW
                     | WS_EX_TOPMOST,
-                w!("KaleoDockShadow"),
-                w!("Kaleo Dock shadow"),
+                class_name,
+                title,
                 WS_POPUP,
                 0,
                 0,
@@ -182,6 +193,55 @@ impl ShadowWindow {
     pub fn hide(&self) {
         // SAFETY: our live window. The return value is the old visibility.
         let _ = unsafe { ShowWindow(self.hwnd, SW_HIDE) };
+    }
+}
+
+/// The shared glass shadow under a popup surface: made the first time the
+/// surface shows, drawn again only when its size, corners or tone change,
+/// and hidden with the surface.
+#[derive(Default)]
+pub struct SurfaceShadow {
+    window: Option<ShadowWindow>,
+    /// The window could not be made: the popup shows without a shadow.
+    failed: bool,
+}
+
+impl SurfaceShadow {
+    /// Puts the shadow under `owner` (ours, on screen), around its glass
+    /// at `glass` (screen pixels) with corners of `radius_dip`.
+    pub fn show(&mut self, owner: HWND, glass: Rect, radius_dip: f64, scale: f64, dark: bool) {
+        if self.window.is_none() && !self.failed {
+            match ShadowWindow::create_for_popup() {
+                Ok(window) => self.window = Some(window),
+                Err(err) => {
+                    self.failed = true;
+                    tracing::warn!(%err, "no popup shadow window; popups show without it");
+                }
+            }
+        }
+        let Some(window) = &mut self.window else {
+            return;
+        };
+        let spec = ShadowSpec::glass(glass.width(), glass.height(), radius_dip, scale, dark);
+        match window.update(spec, glass) {
+            Ok(Some(redraw)) => tracing::debug!(
+                render_us = redraw.render_us,
+                bytes = redraw.bytes,
+                "popup shadow drawn"
+            ),
+            Ok(None) => {}
+            Err(err) => {
+                tracing::warn!(%err, "popup shadow not drawn");
+                return;
+            }
+        }
+        window.show_below(owner);
+    }
+
+    pub fn hide(&self) {
+        if let Some(window) = &self.window {
+            window.hide();
+        }
     }
 }
 

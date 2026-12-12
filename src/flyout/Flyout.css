@@ -15,32 +15,24 @@
   justify-content: center;
 }
 
-/* The dock's tooltip (Figma "Dock tooltip" 682:56978): a Clear glass label,
-   32 px tall, 7 px by 12 px padding inside a 1 px rim, radius 10. The name
-   is Funnel Sans Medium 12/16; the window count follows it 6 px on in the
-   secondary ink.
-
-   As with the menus, the core blurs what is behind the window and clips it
-   to the label, and the drop shadow is left out: it would fall outside the
-   window. The tint is the menus' tint, so the name keeps a contrast of
-   4.5:1 or more over anything behind it. */
+/* The dock's tooltip (Figma "Dock tooltip" 682:56978): a label of the
+   shared glass (styles/glass.css), 32 px tall, 7 px by 12 px padding
+   inside the 1 px rim, radius 10. The name is Funnel Sans Medium 12/16; the
+   window count follows it 6 px on in the secondary ink. On its own, the
+   core blurs what is behind the window, clips it to the label and puts the
+   shared drop shadow under it. */
 .tooltip {
-  --tooltip-fill: #fbfaf7a0;
-
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  box-sizing: border-box;
   max-width: 320px;
   height: 32px;
   padding: 7px 12px;
-  overflow: hidden;
-  border: 1px solid var(--kd-rim-edge);
+  /* Clipped at the glass's outer edge, so its rim stays. */
+  overflow: clip;
+  overflow-clip-margin: 1px;
   border-radius: 10px;
-  background: var(--tooltip-fill);
-  box-shadow:
-    inset 0 1px 0.5px var(--kd-rim-highlight),
-    inset 0 -2px 8px var(--kd-rim-shade);
   color: var(--kd-ink-primary);
   font-family: var(--kd-type-text-label-family);
   font-size: var(--kd-type-text-label-size);
@@ -48,23 +40,6 @@
   line-height: var(--kd-type-text-label-line);
   letter-spacing: var(--kd-type-text-label-tracking);
   white-space: nowrap;
-}
-
-@media (prefers-color-scheme: dark) {
-  .tooltip {
-    --tooltip-fill: #0e1014ad;
-  }
-}
-
-/* Transparency effects off in Windows: the same tint, solid. */
-.flyout[data-solid] .tooltip {
-  --tooltip-fill: #fbfaf7;
-}
-
-@media (prefers-color-scheme: dark) {
-  .flyout[data-solid] .tooltip {
-    --tooltip-fill: #0e1014;
-  }
 }
 
 .tooltip-name {
@@ -79,32 +54,25 @@
 }
 
 /* An app dragged off the dock (Figma "Lifted outside" 682:56984): the
-   lifted tile, 48 px with 14 px corners and the icon at 32 px, faded to
-   55% while letting go here would cancel. Its label is a tooltip at full
-   strength, 10 px under it. */
+   lifted tile, 48 px of the shared glass with 14 px corners and the icon
+   at 32 px, faded to 55% as one layer (fill, rim and icon together) while
+   letting go here would cancel. "Let go to cancel" sits 10 px under it in
+   a label like the tooltip. Here the window is neither blurred nor
+   clipped: Windows can't fade a blur, so nothing is drawn but the tile and
+   the label, each in its rounded shape, and the label's drop shadow is
+   drawn here, in the room the padding leaves for it (the core's
+   GHOST_ROOM_DIP and ghost_at hold the tile under the pointer). */
+.flyout-ghost {
+  padding: 0 32px 44px;
+}
+
 .ghost-tile {
   position: relative;
   flex: none;
-  box-sizing: border-box;
   width: 48px;
   height: 48px;
-  border: 1px solid var(--kd-rim-edge);
   border-radius: 14px;
-  background: var(--kd-glass-clear-fill);
-  box-shadow:
-    inset 0 -2px 8px var(--kd-rim-shade),
-    inset 0 1px 0.5px var(--kd-rim-highlight);
   opacity: 0.55;
-}
-
-.flyout[data-solid] .ghost-tile {
-  background: #fbfaf7;
-}
-
-@media (prefers-color-scheme: dark) {
-  .flyout[data-solid] .ghost-tile {
-    background: #0e1014;
-  }
 }
 
 .ghost-icon {
@@ -126,20 +94,7 @@
 }
 
 @media (forced-colors: active) {
-  .tooltip {
-    background: Canvas;
-    border-color: CanvasText;
-    box-shadow: none;
-    color: CanvasText;
-  }
-
   .tooltip-count {
     color: CanvasText;
-  }
-
-  .ghost-tile {
-    background: Canvas;
-    border-color: CanvasText;
-    box-shadow: none;
   }
 }

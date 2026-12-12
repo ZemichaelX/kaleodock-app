@@ -1,50 +1,23 @@
-/* Window previews (Figma "Window previews" 464:27495): one Clear glass
-   card, sized by the core to the window, with a tile per window: a title
-   row (app icon, title, and the close button on the hovered tile) above
-   the thumbnail. The card's drop shadow is left out: it would fall over
-   the dock, and the card's window would then block the dock's pointer.
-   DWM draws each live thumbnail over the box the core leaves for it, so
-   nothing here may sit in those boxes except a minimised window's icon.
-   Sizes match crates/core/src/preview.rs.
-
-   The core blurs what is behind the window and rounds it to the card.
-   The tint is the Clear glass's, made strong enough that titles keep a
-   contrast of 4.5:1 or more over anything behind the card, the brightest
-   and the darkest window included, with or without the blur
-   (Previews.test.tsx checks it). */
+/* Window previews (Figma "Window previews" 464:27495): one card of the
+   shared glass (styles/glass.css), sized by the core to the window, with a
+   tile per window: a title row (app icon, title, and the close button on
+   the hovered tile) above the thumbnail. DWM draws each live thumbnail
+   over the box the core leaves for it, so nothing here may sit in those
+   boxes except a minimised window's icon. Sizes match
+   crates/core/src/preview.rs. The core blurs what is behind the window,
+   rounds it to the card and puts the shared drop shadow under it, in a
+   click-through window of its own. */
 .previews {
-  --preview-fill: #fbfaf7a0;
   --preview-fade: 40px;
 
   position: absolute;
   inset: 0;
-  overflow: hidden;
-  box-sizing: border-box;
+  /* Clipped at the glass's outer edge, so its rim stays (styles/glass.css). */
+  overflow: clip;
+  overflow-clip-margin: 1px;
   border-radius: var(--kd-radius-dock-tile);
-  background: var(--preview-fill);
-  border: 1px solid var(--kd-rim-edge);
-  box-shadow:
-    inset 0 1px 0.5px var(--kd-rim-highlight),
-    inset 0 -2px 8px var(--kd-rim-shade);
   color: var(--kd-ink-primary);
   animation: previews-in 120ms var(--kd-ease-standard);
-}
-
-@media (prefers-color-scheme: dark) {
-  .previews {
-    --preview-fill: #0e1014ad;
-  }
-}
-
-/* Transparency effects off in Windows: the same tint, solid. */
-.previews[data-solid] {
-  --preview-fill: #fbfaf7;
-}
-
-@media (prefers-color-scheme: dark) {
-  .previews[data-solid] {
-    --preview-fill: #0e1014;
-  }
 }
 
 /* The tiles. With more than fit, the card scrolls by whole tiles and a
@@ -219,12 +192,6 @@
 }
 
 @media (forced-colors: active) {
-  .previews {
-    background: Canvas;
-    border-color: CanvasText;
-    box-shadow: none;
-  }
-
   .preview-close {
     opacity: 1;
   }

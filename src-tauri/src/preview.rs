@@ -24,6 +24,7 @@ use kaleo_core::appbar::Rect;
 use kaleo_core::preview::{PreviewLayout, layout, scrolled, wheel_tiles};
 use kaleo_core::win::apps::hwnd_of;
 use kaleo_core::win::popup;
+use kaleo_core::win::shadow::SurfaceShadow;
 use kaleo_core::win::thumbnail::Thumbnail;
 use kaleo_core::win::wheel::WheelHook;
 use tauri::{AppHandle, WebviewUrl, WebviewWindowBuilder};
@@ -74,6 +75,7 @@ struct Previews {
     /// earlier departure does nothing.
     token: u64,
     seq: u32,
+    shadow: SurfaceShadow,
 }
 
 /// A window's size in pixels, or `None` when it is minimised.
@@ -121,6 +123,10 @@ pub fn create_later() {
             let _ = app.run_on_main_thread(move || {
                 create(&handle);
                 crate::menu::create(&handle);
+                #[cfg(feature = "bench")]
+                if crate::bench::no_flyout() {
+                    return;
+                }
                 crate::flyout::create(&handle);
             });
         });
@@ -164,7 +170,7 @@ fn create(app: &AppHandle) {
     };
     popup::make_popup(hwnd);
     if !popup::blur_behind(hwnd) {
-        warn!("no blur behind the window previews; the card's tint keeps titles legible");
+        warn!("no blur behind the window previews");
     }
     crate::memory::match_level(app, &window);
     PREVIEWS.with(|cell| {
@@ -183,6 +189,7 @@ fn create(app: &AppHandle) {
                 hovered: false,
                 token: 0,
                 seq: 0,
+                shadow: SurfaceShadow::default(),
             });
         }
     });
@@ -400,6 +407,22 @@ impl Previews {
         (shown, sources)
     }
 
+    /// Moves the window to `card` and clips it to the card's corners.
+    fn place_card(&mut self, card: Rect, scale: f64) -> bool {
+        if let Err(err) = popup::place(self.hwnd, card) {
+            warn!(%err, "could not place the previews");
+            return false;
+        }
+        popup::round(
+            self.hwnd,
+            card.width(),
+            card.height(),
+            kaleo_core::appbar::to_px(CARD_RADIUS, scale),
+        );
+        self.card = Some(card);
+        true
+    }
+
     /// Puts the card on screen. The tooltip goes first: never both.
     fn appear(&mut self) {
         crate::flyout::hide_now();
@@ -445,21 +468,20 @@ impl Previews {
             self.hide();
             return;
         };
-        if let Err(err) = popup::place(self.hwnd, card) {
-            warn!(%err, "could not place the previews");
+        if !self.place_card(card, dock.scale) {
             return;
         }
-        popup::round(
-            self.hwnd,
-            card.width(),
-            card.height(),
-            kaleo_core::appbar::to_px(CARD_RADIUS, dock.scale),
-        );
-        self.card = Some(card);
         if !self.visible {
             debug!(windows = app.windows.len(), "previews: shown");
             self.appear();
         }
+        self.shadow.show(
+            self.hwnd,
+            card,
+            CARD_RADIUS,
+            dock.scale,
+            crate::tone::current().is_dark(),
+        );
         if self.wheel.is_none() {
             self.wheel = WheelHook::install(on_wheel);
             if self.wheel.is_none() {
@@ -583,6 +605,7 @@ impl Previews {
             let _ = PreviewChanged(None).emit_to(app, LABEL);
         }
         if self.visible {
+            self.shadow.hide();
             popup::hide(self.hwnd);
             self.visible = false;
         }

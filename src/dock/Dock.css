@@ -14,14 +14,9 @@
   display: flex;
   align-items: center;
   padding: var(--kd-dock-pad-y) var(--kd-dock-pad-right) var(--kd-dock-pad-y) var(--kd-dock-pad-left);
+  /* The shared glass (styles/glass.css); its drop shadow is the native
+     shadow window under the dock. */
   border-radius: var(--kd-dock-radius);
-  /* Glass Clear: tint, 1 px rim inside, top highlight, bottom shade. The
-     drop shadow (--kd-shadow-clear) is drawn by the native shadow window. */
-  background: var(--kd-glass-clear-fill);
-  border: 1px solid var(--kd-rim-edge);
-  box-shadow:
-    inset 0 1px 0.5px var(--kd-rim-highlight),
-    inset 0 -2px 8px var(--kd-rim-shade);
 }
 
 /* Lights up for a moment when the dock is launched again (usePulse). */
@@ -49,12 +44,6 @@
 }
 
 @media (forced-colors: active) {
-  .dock {
-    background: Canvas;
-    border-color: CanvasText;
-    box-shadow: none;
-  }
-
   .dock-glow {
     display: none;
   }

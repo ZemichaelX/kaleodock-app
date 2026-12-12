@@ -91,7 +91,7 @@ export function Menu({ core }: MenuProps) {
   return (
     <div
       ref={card}
-      className="menu"
+      className="menu kd-glass"
       role="menu"
       tabIndex={-1}
       data-solid={menu.solid || undefined}

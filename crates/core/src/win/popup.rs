@@ -4,8 +4,11 @@
 use std::ffi::c_void;
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
+use windows::Win32::Graphics::Dwm::{
+    DWM_BB_BLURREGION, DWM_BB_ENABLE, DWM_BLURBEHIND, DwmEnableBlurBehindWindow,
+};
 use windows::Win32::Graphics::Gdi::{
-    CombineRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject, RGN_OR, SetWindowRgn,
+    CreateRectRgn, CreateRoundRectRgn, DeleteObject, SetWindowRgn,
 };
 use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use windows::Win32::UI::Input::KeyboardAndMouse::{INPUT, INPUT_MOUSE, SendInput};
@@ -159,38 +162,12 @@ pub fn round(hwnd: HWND, width: i32, height: i32, radius: i32) {
     set_region(hwnd, region);
 }
 
-/// Clips `hwnd` (ours) to several rounded rectangles (physical pixels from
-/// its top left, each with its corner radius): a window that draws more
-/// than one shape, such as a dragged tile and its label.
-pub fn round_parts(hwnd: HWND, parts: &[(Rect, i32)]) {
-    // SAFETY: plain values; the region is handed to the window below.
-    let region = unsafe { CreateRectRgn(0, 0, 0, 0) };
-    if region.is_invalid() {
-        return;
-    }
-    for (part, radius) in parts {
-        let diameter = 2 * (*radius).max(0);
-        // SAFETY: plain values; freed below.
-        let shape = unsafe {
-            CreateRoundRectRgn(
-                part.left,
-                part.top,
-                part.right + 1,
-                part.bottom + 1,
-                diameter,
-                diameter,
-            )
-        };
-        if shape.is_invalid() {
-            continue;
-        }
-        // SAFETY: both regions are ours and valid; the result goes into
-        // `region`.
-        let _ = unsafe { CombineRgn(Some(region), Some(region), Some(shape), RGN_OR) };
-        // SAFETY: ours, combined into `region` and no longer needed.
-        let _ = unsafe { DeleteObject(shape.into()) };
-    }
-    set_region(hwnd, region);
+/// Takes the clip off `hwnd` (ours): the whole window shows, and what its
+/// web view leaves transparent stays see-through. For a window without the
+/// blur, whose content draws its own rounded shapes.
+pub fn unclip(hwnd: HWND) {
+    // SAFETY: no region means the whole window; Windows checks the handle.
+    let _ = unsafe { SetWindowRgn(hwnd, None, true) };
 }
 
 /// Clips `hwnd` (ours) to its top-left pixel, which the card's rounded
@@ -233,6 +210,7 @@ struct AccentPolicy {
 }
 
 const WCA_ACCENT_POLICY: u32 = 19;
+const ACCENT_DISABLED: u32 = 0;
 const ACCENT_ENABLE_BLURBEHIND: u32 = 3;
 
 type SetWindowCompositionAttribute = unsafe extern "system" fn(HWND, *mut CompositionData) -> BOOL;
@@ -243,6 +221,35 @@ type SetWindowCompositionAttribute = unsafe extern "system" fn(HWND, *mut Compos
 /// is. Lasts as long as the window; nothing is changed in Windows.
 /// Returns `false` where Windows doesn't offer it.
 pub fn blur_behind(hwnd: HWND) -> bool {
+    set_accent(hwnd, ACCENT_ENABLE_BLURBEHIND)
+}
+
+/// Turns [`blur_behind`] off again for `hwnd` (ours, transparent), and
+/// puts back what makes the window see-through where its web view draws
+/// nothing (an empty blur region, as the window was made with). For a
+/// surface that fades as a whole, which a blur behind the window can't.
+/// Returns `false` where Windows refused either step.
+pub fn no_blur(hwnd: HWND) -> bool {
+    let accent = set_accent(hwnd, ACCENT_DISABLED);
+    // SAFETY: plain values; the empty region is ours and freed below.
+    let region = unsafe { CreateRectRgn(0, 0, -1, -1) };
+    let behind = DWM_BLURBEHIND {
+        dwFlags: DWM_BB_ENABLE | DWM_BB_BLURREGION,
+        fEnable: true.into(),
+        hRgnBlur: region,
+        fTransitionOnMaximized: false.into(),
+    };
+    // SAFETY: `behind` outlives the call; Windows checks the handle and
+    // copies the region.
+    let transparent = unsafe { DwmEnableBlurBehindWindow(hwnd, &raw const behind) }.is_ok();
+    if !region.is_invalid() {
+        // SAFETY: ours, copied by Windows above.
+        let _ = unsafe { DeleteObject(region.into()) };
+    }
+    accent && transparent
+}
+
+fn set_accent(hwnd: HWND, state: u32) -> bool {
     // SAFETY: user32 is loaded in every GUI process; no reference is kept.
     let Ok(user32) = (unsafe { GetModuleHandleW(w!("user32.dll")) }) else {
         return false;
@@ -260,7 +267,7 @@ pub fn blur_behind(hwnd: HWND) -> bool {
         )
     };
     let mut policy = AccentPolicy {
-        state: ACCENT_ENABLE_BLURBEHIND,
+        state,
         flags: 0,
         gradient: 0,
         animation: 0,

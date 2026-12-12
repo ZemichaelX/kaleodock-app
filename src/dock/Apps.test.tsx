@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppClick, AppDragEnd, AppIcon, PxRect, DockAppInfo, DockCore, DockPlacement } from "../ipc/core";
 import { Apps, ENTER_WAIT_MS, appLabel } from "./Apps";
 import { SLIDE_MS } from "./magnify";
-import { PREVIEW_DWELL_MS, TOOLTIP_DWELL_MS } from "./usePreviewTrigger";
+import { PREVIEW_DWELL_MS, START_TOOLTIP_KEY, TOOLTIP_DWELL_MS } from "./usePreviewTrigger";
 import { readFileSync } from "node:fs";
 
 const notepad: DockAppInfo = {
@@ -485,6 +485,44 @@ describe("Apps tooltip", () => {
       vi.advanceTimersByTime(TOOLTIP_DWELL_MS);
       expect(core.showTooltip).toHaveBeenCalledWith(running.key, expect.anything());
       expect(core.showPreview).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("shows Start's tooltip after a rest on the Start button", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const { core } = fakeCore([notepad]);
+      render(<Apps core={core} edge="bottom" />);
+      await settle();
+      const start = screen.getByRole("button", { name: "Start" });
+      fireEvent.pointerEnter(start);
+      vi.advanceTimersByTime(TOOLTIP_DWELL_MS - 1);
+      expect(core.showTooltip).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      expect(core.showTooltip).toHaveBeenCalledWith(START_TOOLTIP_KEY, expect.anything());
+      fireEvent.pointerLeave(start);
+      expect(core.hideTooltip).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("arriving on an app sets one timer and sends nothing about the tooltip", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const { core } = fakeCore([notepad, running]);
+      render(<Apps core={core} edge="bottom" />);
+      await settle();
+      const setTimeout = vi.spyOn(window, "setTimeout");
+      fireEvent.pointerEnter(screen.getByRole("button", { name: "Notepad, not running" }));
+      fireEvent.pointerEnter(screen.getByRole("button", { name: "Telegram, 1 window" }));
+      // One rest timer each, nothing else; and no tooltip message on the way.
+      expect(setTimeout).toHaveBeenCalledTimes(2);
+      expect(core.showTooltip).not.toHaveBeenCalled();
+      expect(core.hideTooltip).not.toHaveBeenCalled();
+      setTimeout.mockRestore();
     } finally {
       vi.useRealTimers();
     }

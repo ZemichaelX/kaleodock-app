@@ -10,6 +10,10 @@ mod ipc;
 mod logging;
 mod memory;
 
+/// The dock window's label, here so the parts that also build on Linux
+/// (the memory levels) can name it.
+const DOCK_LABEL: &str = "dock";
+
 #[cfg(windows)]
 mod app;
 #[cfg(windows)]
@@ -82,7 +86,11 @@ fn startup_step(step: StartupStep) {
         return;
     }
     // Each step's own time shows which one a slow start waited for.
-    tracing::info!(?step, at_ms = startup_age_ms(), "startup step");
+    #[cfg(windows)]
+    kaleo_core::win::startup::mark(match step {
+        StartupStep::Painted => "painted",
+        StartupStep::Shown => "shown",
+    });
     if before | bit == 3 {
         if let Some(ms) = startup_age_ms() {
             tracing::info!(dock_visible_ms = ms, "startup");

@@ -102,7 +102,7 @@ export function Previews({ core }: PreviewsProps) {
   };
   return (
     <section
-      className="previews"
+      className="previews kd-glass"
       aria-label={`${preview.name} windows`}
       data-axis={alongX(preview.tiles) ? "x" : "y"}
       data-more-before={more.before || undefined}

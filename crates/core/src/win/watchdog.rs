@@ -81,6 +81,7 @@ pub fn start(exe: PathBuf) -> std::io::Result<Starting> {
             .name("watchdog-start".into())
             .spawn(move || {
                 let launched = spawn(&exe);
+                super::startup::mark("watchdog_launched");
                 info!(
                     at_ms = super::startup::process_age_ms(),
                     ok = launched.is_ok(),
@@ -105,6 +106,7 @@ impl Starting {
         let first = self.first.join().unwrap_or(Err(WatchdogError::Thread));
         let mut watcher = match first {
             Ok(watcher) => {
+                super::startup::mark("watchdog_running");
                 info!(
                     begun_at_ms = self.begun_at_ms,
                     at_ms = super::startup::process_age_ms(),

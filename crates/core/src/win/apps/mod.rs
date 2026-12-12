@@ -328,10 +328,12 @@ fn run(
         }
         reconcile(state);
         publish(state);
+        super::startup::mark("apps_listed");
         // Names and icons from Start for apps that aren't pinned. Built after
         // the first list so the dock fills in at once.
         let started = std::time::Instant::now();
         state.index = AppIndex::build();
+        super::startup::mark("apps_named");
         info!(
             ms = started.elapsed().as_millis(),
             shell_hook = hooked,

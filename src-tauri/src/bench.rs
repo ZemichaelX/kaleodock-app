@@ -52,6 +52,8 @@ pub struct Scenario {
     pub no_shadow: bool,
     /// No apps service, so CI can measure what finding apps costs start-up.
     pub no_apps: bool,
+    /// No tooltip window, so CI can measure what it costs hover.
+    pub no_flyout: bool,
 }
 
 pub fn parse(spec: &str) -> Scenario {
@@ -66,6 +68,7 @@ pub fn parse(spec: &str) -> Scenario {
             None if part == "hover-probe" => scenario.hover_probe = true,
             None if part == "no-shadow" => scenario.no_shadow = true,
             None if part == "no-apps" => scenario.no_apps = true,
+            None if part == "no-flyout" => scenario.no_flyout = true,
             _ => {}
         }
     }
@@ -90,6 +93,10 @@ pub fn keep_memory_normal() -> bool {
 
 pub fn no_shadow() -> bool {
     scenario().no_shadow
+}
+
+pub fn no_flyout() -> bool {
+    scenario().no_flyout
 }
 
 pub fn no_apps() -> bool {
@@ -280,7 +287,9 @@ mod tests {
     fn parses_scenarios() {
         assert_eq!(parse(""), Scenario::default());
         assert_eq!(
-            parse("webviews=3, memory-normal,renderer-limit,native,hover-probe,no-shadow,no-apps"),
+            parse(
+                "webviews=3, memory-normal,renderer-limit,native,hover-probe,no-shadow,no-apps,no-flyout"
+            ),
             Scenario {
                 extra_webviews: 3,
                 memory_normal: true,
@@ -290,6 +299,7 @@ mod tests {
                 hover_probe: true,
                 no_shadow: true,
                 no_apps: true,
+                no_flyout: true,
             }
         );
         assert_eq!(parse("webviews=x").extra_webviews, 0);

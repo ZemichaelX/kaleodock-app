@@ -61,7 +61,7 @@ export function Dock({ core, probe = false }: DockProps) {
     >
       <nav
         ref={glass}
-        className="dock"
+        className="dock kd-glass"
         aria-label="Kaleo Dock"
         style={glassStyle(placement, window.devicePixelRatio, moving || hovering)}
         onContextMenu={(event) => {

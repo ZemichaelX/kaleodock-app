@@ -11,6 +11,7 @@ public struct APPBARDATA {
 }
 [DllImport("shell32.dll")] public static extern System.UIntPtr SHAppBarMessage(uint msg, ref APPBARDATA data);
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern System.IntPtr FindWindowW(string cls, string name);
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern System.IntPtr FindWindowExW(System.IntPtr parent, System.IntPtr after, string cls, string name);
 [DllImport("user32.dll")] public static extern bool SystemParametersInfoW(uint action, uint param, ref RECT rect, uint flags);
 [DllImport("user32.dll")] public static extern int GetSystemMetrics(int index);
 [DllImport("user32.dll")] public static extern bool IsWindowVisible(System.IntPtr hwnd);
@@ -189,6 +190,19 @@ function Set-DisplayScale([int]$Percent) {
 
 function Get-ShadowWindow { [KaleoCi.Native]::FindWindowW('KaleoDockShadow', [NullString]::Value) }
 
+# The popups' shadow windows (menus, previews, tooltip: one each). True if a
+# visible one holds the popup's whole rectangle, its shadow drawn round it.
+function Test-GlassShadowUnder([IntPtr]$Popup) {
+    $p = Get-WindowRect $Popup
+    $hwnd = [IntPtr]::Zero
+    while (($hwnd = [KaleoCi.Native]::FindWindowExW([IntPtr]::Zero, $hwnd, 'KaleoGlassShadow', [NullString]::Value)) -ne [IntPtr]::Zero) {
+        if (-not [KaleoCi.Native]::IsWindowVisible($hwnd)) { continue }
+        $s = Get-WindowRect $hwnd
+        if ($s.Left -lt $p.Left -and $s.Top -lt $p.Top -and $s.Right -gt $p.Right -and $s.Bottom -gt $p.Bottom) { return $true }
+    }
+    return $false
+}
+
 function Test-RunOnceArmed {
     $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce'
     $value = Get-ItemProperty -Path $key -Name 'KaleoDockTaskbarRestore' -ErrorAction SilentlyContinue
@@ -225,6 +239,16 @@ function Move-Pointer([int]$X, [int]$Y) {
     [KaleoCi.Native]::mouse_event(0x0001, 0, 3, 0, [UIntPtr]::Zero)
     Start-Sleep -Milliseconds 50
     [KaleoCi.Native]::mouse_event(0x0001, 0, 0, 0, [UIntPtr]::Zero)
+}
+
+# Moves the pointer to an exact point with real input. Absolute moves, as a
+# pen or remote desktop sends them, so pointer speed never bends the path.
+function Send-PointerTo([int]$X, [int]$Y) {
+    $w = [KaleoCi.Native]::GetSystemMetrics(0)
+    $h = [KaleoCi.Native]::GetSystemMetrics(1)
+    $nx = [uint32][math]::Round($X * 65535.0 / ($w - 1))
+    $ny = [uint32][math]::Round($Y * 65535.0 / ($h - 1))
+    [KaleoCi.Native]::mouse_event(0x8001, $nx, $ny, 0, [UIntPtr]::Zero) # MOVE | ABSOLUTE
 }
 
 # The dock's menus are a web view window of their own ("Kaleo Dock menu",
@@ -311,15 +335,17 @@ function Get-FlyoutGap([double]$Scale) { [int][math]::Round(12 * $Scale) }
 # The window for the tooltip and for an app dragged off the dock.
 function Get-FlyoutHwnd { [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock tooltip') }
 
-# It is on screen and revealed: clipped to its rounded shapes (a complex
-# region as big as the window), not to the one clear pixel it waits behind
-# while the UI lays it out.
+# It is on screen and revealed, not behind the one clear pixel it waits
+# behind while the UI lays it out: the tooltip clipped to its rounded shape
+# (a complex region as big as the window), the dragged icon with no region
+# at all (it has no blur, so its clear pixels show what is behind).
 function Test-FlyoutShown {
     $hwnd = Get-FlyoutHwnd
     if ($hwnd -eq [IntPtr]::Zero -or -not [KaleoCi.Native]::IsWindowVisible($hwnd)) { return $false }
     $p = Get-WindowRect $hwnd
     $box = New-Object KaleoCi.Native+RECT
     $kind = [KaleoCi.Native]::GetWindowRgnBox($hwnd, [ref]$box)
+    if ($kind -eq 0) { return $true }
     return $kind -eq 3 -and ($box.Right - $box.Left) -eq ($p.Right - $p.Left) -and ($box.Bottom - $box.Top) -eq ($p.Bottom - $p.Top)
 }
 

@@ -25,6 +25,7 @@ use kaleo_core::appbar::Rect;
 use kaleo_core::flyout::place;
 use kaleo_core::menu::{Part, RADIUS_DIP, WIDTH_DIP, height_dip};
 use kaleo_core::win::popup;
+use kaleo_core::win::shadow::SurfaceShadow;
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
 use tauri_specta::Event;
 use tracing::{debug, info, warn};
@@ -64,6 +65,7 @@ struct Open {
     owner: Owner,
     rect: Rect,
     radius: i32,
+    scale: f64,
     keyboard: bool,
     chosen: Option<Chosen>,
     revealed: bool,
@@ -75,6 +77,7 @@ struct Menus {
     open: Option<Open>,
     /// The UI has painted a menu: its page is loaded.
     painted: bool,
+    shadow: SurfaceShadow,
 }
 
 thread_local! {
@@ -151,7 +154,7 @@ pub fn create(app: &AppHandle) {
     };
     popup::make_popup(hwnd);
     if !popup::blur_behind(hwnd) {
-        warn!("no blur behind the menus; the card's tint keeps them legible");
+        warn!("no blur behind the menus");
     }
     if !popup::watch_deactivate(hwnd, on_deactivate) {
         warn!("menus can't tell when they lose the keyboard");
@@ -164,6 +167,7 @@ pub fn create(app: &AppHandle) {
                 seq: 0,
                 open: None,
                 painted: false,
+                shadow: SurfaceShadow::default(),
             });
         }
     });
@@ -400,6 +404,7 @@ impl Menus {
             owner,
             rect,
             radius,
+            scale: dock.scale,
             keyboard,
             chosen: Some(chosen),
             revealed: false,
@@ -443,6 +448,13 @@ impl Menus {
             open.rect.height(),
             open.radius,
         );
+        self.shadow.show(
+            self.hwnd,
+            open.rect,
+            RADIUS_DIP,
+            open.scale,
+            crate::tone::current().is_dark(),
+        );
         let active = popup::take_foreground(self.hwnd);
         if !active {
             warn!("menus: Windows kept the keyboard elsewhere");
@@ -461,6 +473,7 @@ impl Menus {
     /// Takes the menu off the screen without giving the keyboard back.
     fn hide(&mut self) -> Option<Open> {
         let open = self.open.take()?;
+        self.shadow.hide();
         popup::veil(self.hwnd);
         popup::hide(self.hwnd);
         set_shown(None);

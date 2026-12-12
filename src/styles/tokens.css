@@ -30,6 +30,9 @@
   --kd-accent-create-on: #2A0B17;
   --kd-accent-glow: #7FD8C68C;
   --kd-accent-soft: #1F7A6B33;
+  --kd-accent-scene: var(--kd-accent-focus-base);
+  --kd-rim-prism-side: color-mix(in srgb, var(--kd-accent-scene) 30%, transparent);
+  --kd-rim-prism-bottom: color-mix(in srgb, var(--kd-accent-scene) 6%, transparent);
   --kd-type-display-hero-family: "Funnel Display Variable", "Funnel Display", system-ui, sans-serif;
   --kd-type-display-hero-size: 64px;
   --kd-type-display-hero-line: 60px;
@@ -169,6 +172,9 @@
   --level-low: #E29624;
   --level-critical: #CE412B;
   --kd-rim-edge: #FBFAF78C;
+  --kd-rim-top: #FBFAF78C;
+  --kd-rim-side: #FBFAF78C;
+  --kd-rim-bottom: #FBFAF78C;
   --kd-rim-highlight: #FBFAF7BF;
   --kd-rim-shade: #16181B14;
   --kd-shadow-drop: #16181B1F;
@@ -189,6 +195,9 @@
     --kd-state-up: #8BE8B8;
     --kd-state-down: #FFAD9E;
     --kd-rim-edge: #FBFAF738;
+    --kd-rim-top: #FBFAF738;
+    --kd-rim-side: #FBFAF71A;
+    --kd-rim-bottom: #FBFAF708;
     --kd-rim-highlight: #FBFAF74D;
     --kd-rim-shade: #00000047;
     --kd-shadow-drop: #00000047;

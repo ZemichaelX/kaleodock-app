@@ -69,6 +69,21 @@ light.set("--kd-accent-mark", hex(focus.mark.light, "accent.focus.mark.light"));
 dark.set("--kd-accent-mark", hex(focus.mark.dark, "accent.focus.mark.dark"));
 shared.set("--kd-accent-glow", hex(focus.glow, "accent.focus.glow"));
 shared.set("--kd-accent-soft", hex(focus.soft, "accent.focus.soft"));
+// The Scene accent a Prism surface's rim is tinted with (Glass/Rim Prism).
+shared.set("--kd-accent-scene", "var(--kd-accent-focus-base)");
+const rim = source.glass.rim;
+const percent = (value, where) => {
+  if (typeof value !== "number" || value <= 0 || value > 1) throw new Error(`${where}: not an opacity: ${value}`);
+  return `${Math.round(value * 100)}%`;
+};
+shared.set(
+  "--kd-rim-prism-side",
+  `color-mix(in srgb, var(--kd-accent-scene) ${percent(rim.prismSideOpacity, "glass.rim.prismSideOpacity")}, transparent)`,
+);
+shared.set(
+  "--kd-rim-prism-bottom",
+  `color-mix(in srgb, var(--kd-accent-scene) ${percent(rim.prismBottomOpacity, "glass.rim.prismBottomOpacity")}, transparent)`,
+);
 
 // Shadows.
 const drop = source.shadow.drop;

@@ -19,7 +19,8 @@ use kaleo_core::win::monitor::primary_monitor;
 use kaleo_core::win::rehide::RehideHook;
 use kaleo_core::win::shadow::ShadowWindow;
 use kaleo_core::win::shell_window::{self, APPBAR_CALLBACK, ShellEvent};
-use kaleo_core::win::{theme, watch, watchdog};
+use kaleo_core::win::{startup, theme, watch, watchdog};
+use tauri::webview::PageLoadEvent;
 use tauri::{AppHandle, Runtime, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use tracing::{debug, info, warn};
 use windows::Win32::Foundation::HWND;
@@ -27,7 +28,7 @@ use windows::Win32::Foundation::HWND;
 use crate::app::{SharedTaskbar, lock};
 use crate::ipc::{DockPlacement, publish_placement};
 
-pub const LABEL: &str = "dock";
+pub const LABEL: &str = crate::DOCK_LABEL;
 
 /// Two AppBars that keep moving each other could loop forever. Past this
 /// many placements in one window we stop reacting to the shell's "position
@@ -215,11 +216,14 @@ pub fn start(
         .theme(Some(crate::tone::window_theme()))
         .data_directory(webview_data_dir())
         .additional_browser_args(&browser_args())
+        .on_page_load(|_, payload| {
+            startup::mark(match payload.event() {
+                PageLoadEvent::Started => "page_started",
+                PageLoadEvent::Finished => "page_loaded",
+            });
+        })
         .build()?;
-    info!(
-        at_ms = kaleo_core::win::startup::process_age_ms(),
-        "dock window created"
-    );
+    startup::mark("dock_window_created");
     let hwnd = window.hwnd()?;
     DOCK.set(Some(DockController {
         app: app.clone(),
@@ -332,6 +336,7 @@ fn depth(rect: Rect, edge: Edge) -> i32 {
 
 impl DockController {
     fn on_watchdog_ready(&mut self, running: bool) {
+        startup::mark("watchdog_ready");
         info!(
             startup_age_ms = kaleo_core::win::startup::process_age_ms(),
             running, "watchdog ready"

@@ -117,8 +117,11 @@ Notes, row by row:
   180 ms to show where it will land; releasing on the dock puts it there
   and it settles into the gap. Off the dock (Figma "Lifted outside",
   682:56984) the dock settles, the app's old place stays open, and its
-  tile, faded to 55%, follows the pointer anywhere on the screen with
-  "Let go to cancel" under it; letting go there puts it back. Any app moves, pinned
+  tile, faded to 55% as one layer (glass, rim and icon together), follows
+  the pointer anywhere on the screen with "Let go to cancel" under it;
+  letting go there puts it back. Nothing paints outside the tile's rounded
+  shape and the label: the dragged tile has no backdrop blur, because
+  Windows blurs a window's whole box, not its rounded shapes. Any app moves, pinned
   or running, and a running app that is not pinned can sit between pins.
   Pinned order is saved at once. An app that is not pinned keeps its place
   while it runs and leaves when it closes; pinning it keeps it where it
@@ -245,7 +248,8 @@ Figma "Window previews" (464:27495).
 Figma "Dock tooltip" (682:56978), rules 683:69688.
 
 - Shows the app's name after the pointer rests on it for 400 ms, as on the
-  Windows 11 taskbar. With 2 or more windows the count follows the name
+  Windows 11 taskbar; on Start, "Start" (Search gets "Search" when it
+  comes). With 2 or more windows the count follows the name
   ("Telegram 2 windows", the count in the secondary ink).
 - It shows wherever resting does not open previews: on an app that is not
   running, and on a running app after a click, while the pointer stays.
@@ -255,11 +259,30 @@ Figma "Dock tooltip" (682:56978), rules 683:69688.
 - Placement: 12 px off the glass (the flyout gap) on the side away from
   the screen edge, centred on the icon, slid along the dock to stay 8 px
   inside the screen.
-- Look: Clear glass label, 32 px tall, 7 px by 12 px padding, 10 px
-  corners; Funnel Sans Medium 12/16. As with the menus the tint is a
-  little stronger than Figma's Clear glass so the name stays legible over
-  anything, and the drop shadow is left out (it would fall outside the
-  window).
+- Look: the shared glass (see Glass below) as a label, 32 px tall, 7 px by
+  12 px padding, 10 px corners; Funnel Sans Medium 12/16.
+
+## Glass
+
+Figma "Glass" (389:20361). Every surface (the dock, window previews,
+menus, tooltip, the dragged tile and its label) uses one style,
+`src/styles/glass.css`:
+
+- Fill: Clear glass, Light `#FBFAF7` at 10%, Dark `#0E1014` at 20%, over
+  Windows' blur of what is behind (none behind the dock, which shows the
+  wallpaper, or behind the dragged tile). With Windows' transparency
+  effects off the fill is drawn solid.
+- Rim: 1 px inside, a gradient from top to bottom. Dark 22% at the top,
+  10% on the sides from 45% down, 3% at the bottom; Light 55% all round.
+  Prism (when a Scene uses it) keeps the top and tints the sides with the
+  Scene accent at 30%, the bottom at 6%.
+- Highlight (inner, 0 1 0.5) and shade (inner, 0 -2 8).
+- Drop shadow 0 12 32, 12% light, 28% dark: drawn by a native layered
+  window under the dock and under each popup, so it can fall outside the
+  popup's window; the "Let go to cancel" label draws it in CSS.
+- Legibility: with this tint, ink keeps 4.5:1 over windows of the glass's
+  own tone as far as mid-grey (Light glass down to `#737373`, Dark glass up
+  to `#777777`), not over a window of the opposite tone.
 
 ## The matrix
 
