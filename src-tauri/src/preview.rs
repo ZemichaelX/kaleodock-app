@@ -532,7 +532,6 @@ impl Previews {
                 .collect(),
             first: u32::try_from(first).unwrap_or(0),
             visible: u32::try_from(visible).unwrap_or(0),
-            solid: !kaleo_core::win::theme::transparency_on(),
             look: self.look,
         };
         debug!(seq = self.seq, first, visible, "previews: laid out");

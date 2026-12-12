@@ -15,7 +15,8 @@
      shadow window under it, so nothing paints outside its rounded shape;
      a surface drawn inside another window adds `kd-glass-drop`.
    - The glass effect's frost is Windows' blur behind the window, where the
-     surface has a window of its own (previews, menus, the tooltip).
+     surface has a window of its own (previews, menus, the tooltip), and
+     only while Windows' transparency effects are on.
 
    The rim is drawn on `::before` and masked to the 1 px ring, so the fill
    underneath stays the recipe's fill: Figma's web hint (a border-box
@@ -64,10 +65,13 @@
   --kd-glass-fill: var(--kd-glass-guard);
 }
 
-/* Transparency effects off in Windows: the same glass, solid. */
-.kd-glass[data-solid],
+/* Windows' transparency effects off: every surface solid, surface/cover
+   (Figma 811:102608 Light, 811:102613 Dark), with its rim, highlight,
+   shade and shadow as before. The core sets `data-solid` on each page's
+   root and changes it live when the setting changes (src/styles/solid.ts).
+   Last, so it wins over glass/guard. */
 [data-solid] .kd-glass {
-  --kd-glass-fill: var(--kd-glass-base);
+  --kd-glass-fill: var(--kd-surface-cover);
 }
 
 /* Windows high contrast: system colours, no glass. */

@@ -1,6 +1,7 @@
 // The only module that talks to the Rust core. Components get a `DockCore`
 // so tests can pass a fake one.
 import { commands, events } from "./bindings";
+import type { SolidSource } from "../styles/solid";
 import type {
   AppClick,
   AppDragEnd,
@@ -168,6 +169,15 @@ export const tauriCore: DockCore = {
   onDragEscape: (listener) =>
     events.dragEscape.listen(() => {
       listener();
+    }),
+};
+
+/** Windows' transparency effects, for every page. */
+export const tauriSolid: SolidSource = {
+  getSolid: () => commands.getSolid(),
+  onSolid: (listener) =>
+    events.solidChanged.listen((event) => {
+      listener(event.payload);
     }),
 };
 

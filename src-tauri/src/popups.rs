@@ -48,8 +48,11 @@ impl Role {
 struct Host {
     hwnd: HWND,
     owner: Option<Role>,
-    /// Windows blurs what is behind the window (menus, previews, the
-    /// tooltip) or not (the dragged tile).
+    /// The popup showing wants Windows' blur behind it (menus, previews,
+    /// the tooltip) or not (the dragged tile).
+    wanted: bool,
+    /// Windows blurs what is behind the window: wanted, and only while
+    /// transparency effects are on (solid surfaces cover it anyway).
     blurred: bool,
 }
 
@@ -93,8 +96,8 @@ pub fn create(app: &AppHandle) -> Option<HWND> {
         }
     };
     popup::make_popup(hwnd);
-    let blurred = crate::dock::popup_blur(hwnd);
-    if !blurred {
+    let blurred = !crate::solid::is_solid() && crate::dock::popup_blur(hwnd);
+    if !blurred && !crate::solid::is_solid() {
         warn!("no blur behind the popups");
     }
     if !popup::watch_deactivate(hwnd, crate::menu::on_deactivate) {
@@ -104,6 +107,7 @@ pub fn create(app: &AppHandle) -> Option<HWND> {
     HOST.set(Some(Host {
         hwnd,
         owner: None,
+        wanted: true,
         blurred,
     }));
     info!("popups ready");
@@ -153,9 +157,28 @@ pub fn release(role: Role) {
     }
 }
 
-/// Windows' blur behind the window on or off, changed only when it
-/// differs. Call with the window veiled or hidden.
-pub fn blur(on: bool) {
+/// Windows' blur behind the window on or off for the popup about to
+/// show, changed only when it differs. Never while transparency effects
+/// are off. Call with the window veiled or hidden.
+pub fn blur(wanted: bool) {
+    let Some(mut host) = HOST.get() else {
+        return;
+    };
+    host.wanted = wanted;
+    HOST.set(Some(host));
+    apply_blur(wanted && !crate::solid::is_solid());
+}
+
+/// Transparency effects were switched: the blur follows at once, even
+/// under a popup that is showing (its page turns solid or back to glass in
+/// the same moment).
+pub fn effects_changed() {
+    if let Some(host) = HOST.get() {
+        apply_blur(host.wanted && !crate::solid::is_solid());
+    }
+}
+
+fn apply_blur(on: bool) {
     let Some(mut host) = HOST.get() else {
         return;
     };

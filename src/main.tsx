@@ -2,9 +2,10 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { Dock } from "./dock/Dock";
 import { Flyout } from "./flyout/Flyout";
-import { tauriCore, tauriFlyoutCore, tauriMenuCore, tauriPreviewCore } from "./ipc/core";
+import { tauriCore, tauriFlyoutCore, tauriMenuCore, tauriPreviewCore, tauriSolid } from "./ipc/core";
 import { Menu } from "./menu/Menu";
 import { Previews } from "./preview/Previews";
+import { followSolid } from "./styles/solid";
 import "./styles/tokens.css";
 import "./styles/base.css";
 import "./styles/glass.css";
@@ -35,7 +36,14 @@ function surface() {
   return <Dock core={tauriCore} probe={probe} />;
 }
 
-const root = document.getElementById("root");
-if (root) {
-  createRoot(root).render(<StrictMode>{surface()}</StrictMode>);
+function render() {
+  const root = document.getElementById("root");
+  if (root) {
+    createRoot(root).render(<StrictMode>{surface()}</StrictMode>);
+  }
 }
+
+// Solid or glass is known before the first frame (one call to the core,
+// about a millisecond), so a page never shows the wrong one first. If the
+// core can't say, the page starts as glass and still follows changes.
+void followSolid(tauriSolid).catch(() => undefined).then(render);

@@ -93,7 +93,6 @@ export function Flyout({ core }: FlyoutProps) {
       <div
         ref={rootRef}
         className="flyout flyout-ghost"
-        data-solid={view.solid || undefined}
         {...lookAttributes(view.look)}
       >
         <div className="ghost-tile kd-glass" aria-hidden="true">
@@ -111,7 +110,7 @@ export function Flyout({ core }: FlyoutProps) {
   }
   const count = windowCount(content.windows);
   return (
-    <div ref={rootRef} className="flyout" data-solid={view.solid || undefined} {...lookAttributes(view.look)}>
+    <div ref={rootRef} className="flyout" {...lookAttributes(view.look)}>
       <div className="tooltip kd-glass" role="tooltip" aria-label={count ? `${content.name}, ${count}` : content.name}>
         <span className="tooltip-name">{content.name}</span>
         {count && <span className="tooltip-count">{count}</span>}

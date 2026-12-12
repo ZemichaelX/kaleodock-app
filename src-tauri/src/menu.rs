@@ -365,7 +365,6 @@ impl Menus {
             seq: self.seq,
             sections,
             keyboard,
-            solid: !kaleo_core::win::theme::transparency_on(),
             look,
         };
         set_shown(Some(view));

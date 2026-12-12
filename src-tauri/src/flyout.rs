@@ -360,7 +360,6 @@ impl Flyout {
         set_shown(Some(FlyoutView {
             seq: self.seq,
             content,
-            solid: !kaleo_core::win::theme::transparency_on(),
             look: self.look,
         }));
         self.shown = Some(Shown {
