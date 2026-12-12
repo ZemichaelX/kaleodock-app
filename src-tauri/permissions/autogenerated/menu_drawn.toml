@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-menu-drawn"
+description = "Enables the menu_drawn command without any pre-configured scope."
+commands.allow = ["menu_drawn"]
+
+[[permission]]
+identifier = "deny-menu-drawn"
+description = "Denies the menu_drawn command without any pre-configured scope."
+commands.deny = ["menu_drawn"]

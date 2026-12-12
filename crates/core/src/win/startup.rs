@@ -12,3 +12,11 @@ pub fn process_age_ms() -> Option<u64> {
     // FILETIME counts 100 ns ticks.
     Some(now.saturating_sub(created) / 10_000)
 }
+
+/// Logs one step of the start-up path with its time since the process was
+/// created. Every step uses this one line shape (`startup mark step=..
+/// at_ms=..`) so the perf job can lay the steps of each start side by side
+/// and name the one a slow start waited for.
+pub fn mark(step: &'static str) {
+    tracing::info!(step, at_ms = process_age_ms(), "startup mark");
+}

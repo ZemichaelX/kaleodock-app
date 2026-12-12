@@ -9,14 +9,29 @@ mod diagnostics;
 mod ipc;
 mod logging;
 mod memory;
-mod menu;
+
+/// The dock window's label, here so the parts that also build on Linux
+/// (the memory levels) can name it.
+const DOCK_LABEL: &str = "dock";
 
 #[cfg(windows)]
 mod app;
+#[cfg(windows)]
+mod apps;
 #[cfg(all(windows, feature = "bench"))]
 mod bench;
 #[cfg(windows)]
 mod dock;
+#[cfg(windows)]
+mod flyout;
+#[cfg(windows)]
+mod menu;
+#[cfg(windows)]
+mod preview;
+#[cfg(windows)]
+mod shortcut;
+#[cfg(windows)]
+mod tone;
 
 use std::process::ExitCode;
 
@@ -71,12 +86,21 @@ fn startup_step(step: StartupStep) {
         return;
     }
     // Each step's own time shows which one a slow start waited for.
-    tracing::info!(?step, at_ms = startup_age_ms(), "startup step");
+    #[cfg(windows)]
+    kaleo_core::win::startup::mark(match step {
+        StartupStep::Painted => "painted",
+        StartupStep::Shown => "shown",
+    });
     if before | bit == 3 {
         if let Some(ms) = startup_age_ms() {
             tracing::info!(dock_visible_ms = ms, "startup");
         } else {
             tracing::info!("startup: dock visible");
+        }
+        #[cfg(windows)]
+        {
+            // The previews' window, then the menus' (preview.rs).
+            preview::create_later();
         }
     }
 }

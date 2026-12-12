@@ -1,0 +1,103 @@
+/* What the core shows in the flyout window, laid out from its top left and
+   measured whole (Flyout.tsx). Border-box, so the width it is pinned to
+   once measured includes its padding (the dragged tile's room for the
+   label's shadow) and is the window's width. */
+.flyout {
+  box-sizing: border-box;
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.flyout > .tooltip {
+  align-self: stretch;
+  justify-content: center;
+}
+
+/* The dock's tooltip (Figma "Dock tooltip" 682:56978): a label of the
+   shared glass (styles/glass.css), 32 px tall, 7 px by 12 px padding
+   inside the 1 px rim, radius 10. The name is Funnel Sans Medium 12/16; the
+   window count follows it 6 px on in the secondary ink. On its own, the
+   core blurs what is behind the window, clips it to the label and puts the
+   shared drop shadow under it. */
+.tooltip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 320px;
+  height: 32px;
+  padding: 7px 12px;
+  /* Clipped at the glass's outer edge, so its rim stays. */
+  overflow: clip;
+  overflow-clip-margin: 1px;
+  border-radius: 10px;
+  color: var(--kd-ink-primary);
+  font-family: var(--kd-type-text-label-family);
+  font-size: var(--kd-type-text-label-size);
+  font-weight: var(--kd-type-text-label-weight);
+  line-height: var(--kd-type-text-label-line);
+  letter-spacing: var(--kd-type-text-label-tracking);
+  white-space: nowrap;
+}
+
+.tooltip-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tooltip-count {
+  flex: none;
+  color: var(--kd-ink-secondary);
+}
+
+/* An app dragged off the dock (Figma "Lifted outside" 682:56984): the
+   lifted tile, 48 px of the shared glass with 14 px corners and the icon
+   at 32 px, faded to 55% as one layer (fill, rim and icon together) while
+   letting go here would cancel. "Let go to cancel" sits 10 px under it in
+   a label like the tooltip. Here the window is neither blurred nor
+   clipped: Windows can't fade a blur, so nothing is drawn but the tile and
+   the label, each in its rounded shape, and the label's drop shadow is
+   drawn here, in the room the padding leaves for it (the core's
+   GHOST_ROOM_DIP and ghost_at hold the tile under the pointer). */
+.flyout-ghost {
+  padding: 0 32px 44px;
+}
+
+.ghost-tile {
+  position: relative;
+  flex: none;
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  opacity: 0.55;
+}
+
+.ghost-icon {
+  position: absolute;
+  top: 7px;
+  left: 7px;
+  width: 32px;
+  height: 32px;
+}
+
+.ghost-icon-blank {
+  display: grid;
+  place-items: center;
+  border-radius: 9px;
+  background: var(--kd-fill-well);
+  color: var(--kd-ink-primary);
+  font-size: 15px;
+  font-weight: 500;
+}
+
+@media (forced-colors: active) {
+  .tooltip-count {
+    color: CanvasText;
+  }
+}

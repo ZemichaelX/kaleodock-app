@@ -10,11 +10,18 @@
 //! - [`diagnostics`]: the text behind "Copy diagnostics".
 
 pub mod appbar;
+pub mod apps;
 pub mod diagnostics;
+pub mod flyout;
+pub mod menu;
+pub mod preview;
 pub mod settings;
 pub mod shadow;
+pub mod taskband;
 pub mod taskbar;
 pub mod tokens;
+pub mod tone;
+pub mod tracker;
 #[cfg(windows)]
 pub mod win;
 

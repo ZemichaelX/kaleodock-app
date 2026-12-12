@@ -1,0 +1,202 @@
+/* Window previews (Figma "Window previews" 464:27495): one card of the
+   shared glass (styles/glass.css), sized by the core to the window, with a
+   tile per window: a title row (app icon, title, and the close button on
+   the hovered tile) above the thumbnail. DWM draws each live thumbnail
+   over the box the core leaves for it, so nothing here may sit in those
+   boxes except a minimised window's icon. Sizes match
+   crates/core/src/preview.rs. The core blurs what is behind the window,
+   rounds it to the card and puts the shared drop shadow under it, in a
+   click-through window of its own. */
+.previews {
+  --preview-fade: 40px;
+
+  position: absolute;
+  inset: 0;
+  /* Clipped at the glass's outer edge, so its rim stays (styles/glass.css). */
+  overflow: clip;
+  overflow-clip-margin: 1px;
+  border-radius: var(--kd-radius-dock-tile);
+  color: var(--kd-ink-primary);
+  animation: previews-in 120ms var(--kd-ease-standard);
+}
+
+/* The tiles. With more than fit, the card scrolls by whole tiles and a
+   side with more shows a sliver of the next tile, fading out toward the
+   card's edge. The fade spans the card's padding and the sliver (16 + 24
+   px), never a thumbnail; the glass and rim stay as they are. */
+.preview-strip {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+}
+
+.previews[data-more-before] .preview-strip,
+.previews[data-more-after] .preview-strip {
+  mask-image: linear-gradient(
+    var(--fade-direction, to right),
+    transparent 0,
+    #000 var(--fade-start, 0px),
+    #000 calc(100% - var(--fade-end, 0px)),
+    transparent 100%
+  );
+}
+
+.previews[data-axis="y"] {
+  --fade-direction: to bottom;
+}
+
+.previews[data-more-before] {
+  --fade-start: var(--preview-fade);
+}
+
+.previews[data-more-after] {
+  --fade-end: var(--preview-fade);
+}
+
+@keyframes previews-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.preview {
+  position: absolute;
+}
+
+.preview[data-off] .preview-pick {
+  cursor: pointer;
+}
+
+/* The whole tile is the button that brings the window forward; the
+   hovered tile gets the well. */
+.preview-pick {
+  position: absolute;
+  inset: 0;
+  display: block;
+  padding: 0;
+  border: 0;
+  border-radius: var(--kd-radius-inner);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: default;
+  transition: background-color 120ms var(--kd-ease-standard);
+}
+
+.preview:hover .preview-pick {
+  background: var(--kd-fill-well);
+}
+
+.preview-pick:focus-visible {
+  outline: 2px solid var(--kd-accent-focus-base);
+  outline-offset: 1px;
+}
+
+/* 20 px tall, 8 px in from the tile's edges, the same on every tile. */
+.preview-head {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  right: 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 20px;
+}
+
+/* Room for the close button while it shows. */
+.preview:hover .preview-head,
+.preview:focus-within .preview-head {
+  right: 36px;
+}
+
+.preview-app {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+.preview-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--kd-type-text-label-family);
+  font-size: var(--kd-type-text-label-size);
+  font-weight: var(--kd-type-text-label-weight);
+  line-height: var(--kd-type-text-label-line);
+  letter-spacing: var(--kd-type-text-label-tracking);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.preview-minimized {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  border-radius: var(--kd-radius-inner-s);
+  background: var(--kd-fill-well);
+  pointer-events: none;
+}
+
+.preview-minimized img {
+  width: 32px;
+  height: 32px;
+}
+
+.preview-close {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--kd-radius-control);
+  background: var(--kd-fill-well);
+  cursor: default;
+  opacity: 0;
+  transition:
+    opacity 120ms var(--kd-ease-standard),
+    background-color 120ms var(--kd-ease-standard);
+}
+
+.preview:hover .preview-close,
+.preview:focus-within .preview-close {
+  opacity: 1;
+}
+
+.preview-close:hover {
+  background: var(--kd-fill-well-strong);
+}
+
+.preview-close:focus-visible {
+  outline: 2px solid var(--kd-accent-focus-base);
+}
+
+/* Fluent Dismiss 16, in the ink colour of the light or dark tone. */
+.preview-close-icon {
+  width: 16px;
+  height: 16px;
+  background: var(--kd-ink-primary);
+  mask: url("./icon-dismiss-16.svg") center / 16px 16px no-repeat;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .previews {
+    animation: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .preview-close {
+    opacity: 1;
+  }
+
+  .preview-close-icon {
+    background: ButtonText;
+  }
+}

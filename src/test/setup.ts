@@ -1,13 +1,18 @@
 import { cleanup } from "@testing-library/react";
 import { afterEach, vi } from "vitest";
 
-// jsdom has neither media queries nor the Web Animations API. Tests that
-// care replace these stand-ins.
+// jsdom has no media queries, Web Animations API or ResizeObserver. Tests
+// that care replace these stand-ins.
 Object.defineProperty(window, "matchMedia", {
   configurable: true,
   writable: true,
-  value: (query: string) => ({ matches: false, media: query }),
+  value: (query: string) => ({ matches: false, media: query, addEventListener: vi.fn(), removeEventListener: vi.fn() }),
 });
+globalThis.ResizeObserver = class {
+  observe = vi.fn();
+  unobserve = vi.fn();
+  disconnect = vi.fn();
+};
 Element.prototype.animate = vi.fn(() => ({ onfinish: null, cancel: vi.fn() }) as unknown as Animation);
 
 afterEach(() => {

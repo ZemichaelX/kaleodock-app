@@ -9,9 +9,10 @@ use std::sync::Mutex;
 use kaleo_core::appbar::{DockSize, Edge};
 use serde::{Deserialize, Serialize};
 use specta::Type;
-use tauri::{AppHandle, Manager, Runtime, State, WebviewWindow};
+use tauri::{AppHandle, Manager, Runtime, State};
 use tauri_specta::{Builder, Event, collect_commands, collect_events};
 
+#[cfg(windows)]
 use crate::menu;
 
 /// Screen edge, as the UI sees it.
@@ -68,6 +69,10 @@ pub struct DockPlacement {
     pub glass_px: u32,
     /// Distance from the window's screen-edge side to the glass.
     pub gap_px: u32,
+    /// Room added on the window's inner side while the pointer is on the
+    /// dock, for magnified icons. Non-zero: keep the glass anchored to the
+    /// screen-edge side.
+    pub grown_px: u32,
     /// Non-zero while the glass moves: how far it moved toward the screen
     /// edge (negative: away from it). The UI animates it there with a
     /// transform, then calls `dockSettled`.
@@ -82,6 +87,7 @@ impl Default for DockPlacement {
             reserve: true,
             glass_px: 62,
             gap_px: 8,
+            grown_px: 0,
             move_px: 0,
         }
     }
@@ -97,11 +103,540 @@ pub struct DockPlacementChanged(pub DockPlacement);
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, Type, Event)]
 pub struct DockPulse;
 
+/// The dock shortcut was pressed and the dock is in front: the UI puts
+/// keyboard focus on the app in front, else the first app.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, Type, Event)]
+pub struct FocusApps;
+
 /// Asks the UI for a pulse.
 pub fn pulse<R: Runtime>(app: &AppHandle<R>) {
     if let Err(err) = DockPulse.emit(app) {
         tracing::warn!(%err, "could not pulse the dock");
     }
+}
+
+/// One window of an app in the dock.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct DockWindowInfo {
+    /// The window's handle, as text (it can be larger than a JS number).
+    pub id: String,
+    pub title: String,
+    pub minimized: bool,
+}
+
+/// One app in the dock: pinned, running or both.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+#[allow(clippy::struct_excessive_bools)] // Independent states the slot shows at once.
+pub struct DockAppInfo {
+    /// Stable for the app (its AUMID or program path); icons are keyed by it.
+    pub key: String,
+    pub name: String,
+    pub pinned: bool,
+    /// One of its windows is in front.
+    pub active: bool,
+    /// A window flashed for attention and hasn't been looked at since.
+    pub attention: bool,
+    /// Started from the dock and no new window of its yet (at most 10 s):
+    /// plain clicks don't start it again meanwhile.
+    pub starting: bool,
+    /// Open windows, oldest first. Empty: not running.
+    pub windows: Vec<DockWindowInfo>,
+}
+
+/// An app's icon, as a `data:image/png` URL.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct AppIcon {
+    pub key: String,
+    pub url: String,
+}
+
+/// The dock's apps changed: the whole list, in dock order.
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+pub struct AppsChanged(pub Vec<DockAppInfo>);
+
+/// Icons for apps the UI hasn't had icons for (or all of them again, at a
+/// new size).
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+pub struct AppIconsAdded(pub Vec<AppIcon>);
+
+/// The core's copy of the apps and their icons, for a UI that (re)loads.
+/// Written by the apps service, which starts before the UI exists.
+pub static APPS: Mutex<Vec<DockAppInfo>> = Mutex::new(Vec::new());
+pub static ICONS: Mutex<Vec<AppIcon>> = Mutex::new(Vec::new());
+
+#[tauri::command]
+#[specta::specta]
+fn get_apps() -> Vec<DockAppInfo> {
+    APPS.lock().map(|apps| apps.clone()).unwrap_or_default()
+}
+
+#[tauri::command]
+#[specta::specta]
+fn get_app_icons() -> Vec<AppIcon> {
+    ICONS.lock().map(|icons| icons.clone()).unwrap_or_default()
+}
+
+/// A click on an app (`docs/dock-behaviour.md`): the core reads Windows
+/// as it is when the click lands and does what the taskbar would.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+#[allow(clippy::struct_excessive_bools)] // Independent keys.
+pub struct AppClick {
+    pub ctrl: bool,
+    pub shift: bool,
+    /// The middle button.
+    pub middle: bool,
+    /// The app showed open windows when it was clicked.
+    pub seen_running: bool,
+    /// The app's slot, for the previews of an app with several windows.
+    pub anchor: PxRect,
+}
+
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn click_app(key: String, click: AppClick) {
+    #[cfg(windows)]
+    crate::apps::click(
+        key,
+        kaleo_core::win::apps::ClickInput {
+            ctrl: click.ctrl,
+            shift: click.shift,
+            middle: click.middle,
+            seen_running: click.seen_running,
+        },
+        click.anchor,
+    );
+    #[cfg(not(windows))]
+    let _ = (key, click);
+}
+
+/// How a drag of an app ended. `to` is the app's new place, counted from
+/// the first app after Start.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum AppDragEnd {
+    /// Dropped on the dock.
+    Dropped { to: u32 },
+    /// Alt+Shift+arrow.
+    Keyboard { to: u32 },
+    /// Esc during the drag.
+    Escape,
+    /// Released off the dock.
+    Outside,
+    /// The drag ended another way (the pointer was taken away).
+    Lost,
+}
+
+/// Esc was pressed during a drag: the UI cancels it (and then reports it
+/// with `dragApp`, as `escape`).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, Type, Event)]
+pub struct DragEscape;
+
+/// Tells the dock that Esc cancelled the drag.
+pub fn drag_escape<R: Runtime>(app: &AppHandle<R>) {
+    if let Err(err) = DragEscape.emit(app) {
+        tracing::warn!(%err, "could not cancel the drag");
+    }
+}
+
+/// How far a press may move, in physical pixels each way, and still be a
+/// click: Windows' drag threshold.
+#[tauri::command]
+#[specta::specta]
+fn get_drag_threshold() -> u32 {
+    #[cfg(windows)]
+    {
+        kaleo_core::win::shell_window::drag_threshold()
+    }
+    #[cfg(not(windows))]
+    {
+        4
+    }
+}
+
+/// A press on an app moved past the drag threshold: a drag began. Esc
+/// cancels it until `dragApp` says it ended.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn drag_started<R: Runtime>(app: AppHandle<R>) {
+    #[cfg(windows)]
+    {
+        crate::flyout::hide_tooltip();
+        crate::dock::dragging(&app, true);
+    }
+    #[cfg(not(windows))]
+    let _ = app;
+}
+
+/// A drag of an app ended (`docs/dock-behaviour.md`): the core moves it and
+/// saves the pins' order, or logs why nothing moved.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn drag_app<R: Runtime>(app: AppHandle<R>, key: String, end: AppDragEnd) {
+    #[cfg(windows)]
+    {
+        use kaleo_core::win::apps::DragEnd;
+        crate::dock::dragging(&app, false);
+        crate::flyout::drag_ended();
+        let place = |to: u32| usize::try_from(to).unwrap_or(usize::MAX);
+        let end = match end {
+            AppDragEnd::Dropped { to } => DragEnd::Dropped(place(to)),
+            AppDragEnd::Keyboard { to } => DragEnd::Keyboard(place(to)),
+            AppDragEnd::Escape => DragEnd::Escape,
+            AppDragEnd::Outside => DragEnd::Outside,
+            AppDragEnd::Lost => DragEnd::Lost,
+        };
+        crate::apps::drag(key, end);
+    }
+    #[cfg(not(windows))]
+    let _ = (app, key, end);
+}
+
+/// What the flyout window shows.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum FlyoutContent {
+    /// An app's name and how many windows it has (the UI adds the count
+    /// from 2).
+    Tooltip { name: String, windows: u32 },
+    /// An app dragged off the dock: its icon (a data URL, when Windows gave
+    /// one) in a faded tile, with "Let go to cancel" under it.
+    Ghost { name: String, icon: Option<String> },
+}
+
+/// How a popup draws its glass: the tone picked from what is behind it,
+/// and whether that patch is mixed enough to need the guard fill (the
+/// Clear base at 62% Light or 55% Dark) to keep its ink at 4.5:1.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct GlassLook {
+    pub dark: bool,
+    pub guard: bool,
+}
+
+/// `seq` changes with everything shown; the UI answers `flyout_drawn` with
+/// its size once it has laid it out.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct FlyoutView {
+    pub seq: u32,
+    pub content: FlyoutContent,
+    /// Windows' transparency effects are off: drawn solid.
+    pub solid: bool,
+    pub look: GlassLook,
+}
+
+/// The flyout changed, or went (`None`).
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+pub struct FlyoutChanged(pub Option<FlyoutView>);
+
+/// The pointer rested 400 ms on an app and no previews opened: its tooltip
+/// shows beside `anchor`, its slot in the dock window. Not while a menu or
+/// previews are open.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn show_tooltip(key: String, anchor: PxRect) {
+    #[cfg(windows)]
+    crate::flyout::show_tooltip(key, anchor);
+    #[cfg(not(windows))]
+    let _ = (key, anchor);
+}
+
+/// The pointer left the app, or pressed: the tooltip goes.
+#[tauri::command]
+#[specta::specta]
+fn hide_tooltip() {
+    #[cfg(windows)]
+    crate::flyout::hide_tooltip();
+}
+
+/// An app being dragged is off the dock (the pointer moved there): its
+/// tile follows the pointer. `None`: back on the dock.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn drag_outside(key: Option<String>) {
+    #[cfg(windows)]
+    crate::flyout::drag_outside(key);
+    #[cfg(not(windows))]
+    let _ = key;
+}
+
+/// The flyout's UI laid `seq` out at `width` x `height` (DIP).
+#[tauri::command]
+#[specta::specta]
+fn flyout_drawn(seq: u32, width: f64, height: f64) {
+    #[cfg(windows)]
+    crate::flyout::drawn(seq, width, height);
+    #[cfg(not(windows))]
+    let _ = (seq, width, height);
+}
+
+/// The tooltip on screen now, for a UI that (re)loads.
+#[tauri::command]
+#[specta::specta]
+fn get_flyout() -> Option<FlyoutView> {
+    #[cfg(windows)]
+    return crate::flyout::current();
+    #[cfg(not(windows))]
+    None
+}
+
+/// Esc in the dock: the keyboard goes back to the window that had it
+/// before the dock's shortcut.
+#[tauri::command]
+#[specta::specta]
+fn return_keyboard() {
+    #[cfg(windows)]
+    crate::apps::return_keyboard();
+}
+
+/// Opens an app's menu beside its slot (`anchor`), from a right-click or
+/// the keyboard. `windowMenu` (Shift held) opens the window menu instead.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn open_app_menu(key: String, anchor: PxRect, keyboard: bool, window_menu: bool) {
+    #[cfg(windows)]
+    off_ipc_callback(move || crate::apps::open_menu(&key, anchor, keyboard, window_menu));
+    #[cfg(not(windows))]
+    let _ = (key, anchor, keyboard, window_menu);
+}
+
+/// A 16 px icon in a menu row (Figma's Fluent icons).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum MenuIcon {
+    None,
+    Document,
+    Desktop,
+    Pin,
+    Dismiss,
+}
+
+/// One row of a menu.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct MenuItem {
+    pub id: u32,
+    pub label: String,
+    pub icon: MenuIcon,
+    /// A key hint at the row's end ("Alt + F4").
+    pub hint: Option<String>,
+}
+
+/// A part of a menu; parts are separated by dividers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct MenuSection {
+    pub heading: Option<String>,
+    pub items: Vec<MenuItem>,
+}
+
+/// The menu on screen. `seq` changes with every menu; the UI answers
+/// `menu_drawn(seq)` once it has painted it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct MenuView {
+    pub seq: u32,
+    pub sections: Vec<MenuSection>,
+    /// Opened from the keyboard: focus starts on the first row.
+    pub keyboard: bool,
+    /// Windows' transparency effects are off: the card is drawn solid.
+    pub solid: bool,
+    pub look: GlassLook,
+}
+
+/// A menu opened, or closed (`None`).
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+pub struct MenuChanged(pub Option<MenuView>);
+
+#[tauri::command]
+#[specta::specta]
+fn get_menu() -> Option<MenuView> {
+    #[cfg(windows)]
+    return menu::current();
+    #[cfg(not(windows))]
+    None
+}
+
+/// The menu's UI painted menu `seq`.
+#[tauri::command]
+#[specta::specta]
+fn menu_drawn(seq: u32) {
+    #[cfg(windows)]
+    menu::drawn(seq);
+    #[cfg(not(windows))]
+    let _ = seq;
+}
+
+/// The menu's answer: the row chosen, or `null` (Esc).
+#[tauri::command]
+#[specta::specta]
+fn menu_choose(seq: u32, id: Option<u32>) {
+    #[cfg(windows)]
+    menu::choose(seq, id);
+    #[cfg(not(windows))]
+    let _ = (seq, id);
+}
+
+/// A press on the dock (not a right-click): an open menu closes.
+#[tauri::command]
+#[specta::specta]
+fn dock_pressed() {
+    #[cfg(windows)]
+    menu::dock_pressed();
+}
+
+/// The Start button: opens the Start menu, as the Windows key does, and
+/// closes it when it is open.
+#[tauri::command]
+#[specta::specta]
+fn open_start() {
+    #[cfg(windows)]
+    crate::apps::open_start();
+}
+
+/// A rectangle in physical pixels from the top left of the window it
+/// belongs to (the UI divides by `devicePixelRatio`, as for the placement).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct PxRect {
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
+}
+
+/// One window in the previews: its tile, and where DWM draws its live
+/// thumbnail (the UI leaves that part clear; for a minimised window it
+/// shows the app's icon there instead).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PreviewTile {
+    pub id: String,
+    pub title: String,
+    pub minimized: bool,
+    pub frame: PxRect,
+    pub thumb: PxRect,
+    /// Wholly in view: its thumbnail is drawn. A tile scrolled off (or
+    /// peeking in at a side) shows the app's icon in its place.
+    pub shown: bool,
+}
+
+/// The previews of one app's windows. `seq` changes with every layout; the
+/// UI answers `preview_drawn(seq)` once it has painted it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct WindowPreview {
+    pub seq: u32,
+    pub key: String,
+    pub name: String,
+    pub tiles: Vec<PreviewTile>,
+    /// With more windows than fit: the first tile in view, and how many
+    /// are. The card scrolls by whole tiles.
+    pub first: u32,
+    pub visible: u32,
+    /// Windows' transparency effects are off: the card is drawn solid, as
+    /// Windows draws its own surfaces then.
+    pub solid: bool,
+    pub look: GlassLook,
+}
+
+/// The previews changed, or closed (`None`).
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+pub struct PreviewChanged(pub Option<WindowPreview>);
+
+/// The pointer rested on an app with open windows: show their previews
+/// next to `anchor`, the app's slot in the dock window.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn show_preview(key: String, anchor: PxRect) {
+    #[cfg(windows)]
+    crate::preview::show(key, anchor);
+    #[cfg(not(windows))]
+    let _ = (key, anchor);
+}
+
+/// The pointer left the app (or the previews): close them soon, unless it
+/// arrives on them or on another app first.
+#[tauri::command]
+#[specta::specta]
+fn hide_preview() {
+    tracing::debug!("previews: the dock's pointer left an app or clicked");
+    #[cfg(windows)]
+    crate::preview::hide_soon();
+}
+
+/// The previews' UI painted layout `seq`: time to show the window and
+/// its thumbnails.
+#[tauri::command]
+#[specta::specta]
+fn preview_drawn(seq: u32) {
+    #[cfg(windows)]
+    crate::preview::drawn(seq);
+    #[cfg(not(windows))]
+    let _ = seq;
+}
+
+/// The pointer is on the previews (`true`) or left them.
+#[tauri::command]
+#[specta::specta]
+fn set_preview_hovered(on: bool) {
+    #[cfg(windows)]
+    crate::preview::set_hovered(on);
+    #[cfg(not(windows))]
+    let _ = on;
+}
+
+/// Scrolls the previews so tile `first` is the first in view (kept in
+/// range).
+#[tauri::command]
+#[specta::specta]
+fn scroll_preview(first: u32) {
+    #[cfg(windows)]
+    crate::preview::scroll(first);
+    #[cfg(not(windows))]
+    let _ = first;
+}
+
+/// The previews on screen now, for a previews UI that (re)loads.
+#[tauri::command]
+#[specta::specta]
+fn get_preview() -> Option<WindowPreview> {
+    #[cfg(windows)]
+    return crate::preview::current();
+    #[cfg(not(windows))]
+    None
+}
+
+/// Brings one window forward (a click on its preview).
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn focus_window(id: String) {
+    #[cfg(windows)]
+    crate::preview::focus(&id);
+    #[cfg(not(windows))]
+    let _ = id;
+}
+
+/// Asks one window to close, as its close button would.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn close_window(id: String) {
+    #[cfg(windows)]
+    crate::apps::close_window(&id);
+    #[cfg(not(windows))]
+    let _ = id;
 }
 
 /// The core's copy of the placement: the single source of truth.
@@ -126,6 +661,8 @@ pub fn publish_placement<R: Runtime>(app: &AppHandle<R>, placement: DockPlacemen
 #[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
 fn set_dock_active<R: Runtime>(app: AppHandle<R>, active: bool) {
     crate::memory::set_active(&app, active);
+    #[cfg(windows)]
+    crate::dock::set_hover(&app, active);
 }
 
 /// The pointer arrived and the dock drew its first frame `latency_us`
@@ -136,12 +673,29 @@ fn set_dock_active<R: Runtime>(app: AppHandle<R>, active: bool) {
 #[specta::specta]
 #[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
 fn report_hover_frame<R: Runtime>(app: AppHandle<R>, latency_us: u32) {
+    crate::memory::hover_drawn(&app);
     let from_low = crate::memory::entered_from_low(&app);
     let ms = f64::from(latency_us) / 1000.0;
     if from_low {
         tracing::info!(hover_first_frame_ms = ms, from_low, "hover");
     } else {
         tracing::debug!(hover_first_frame_ms = ms, from_low, "hover");
+    }
+}
+
+/// Whether the dock follows reduced motion (Windows' animation effects
+/// off): then it does not magnify and slides jump. Sent at start and on
+/// change, and logged, so a dock that does not magnify can be explained.
+#[tauri::command]
+#[specta::specta]
+fn report_motion(reduced: bool) {
+    if reduced {
+        tracing::info!(
+            reduced,
+            "motion: Windows' animation effects are off, so the dock does not magnify"
+        );
+    } else {
+        tracing::info!(reduced, "motion: animation effects are on");
     }
 }
 
@@ -178,25 +732,73 @@ fn get_dock_placement(state: State<'_, PlacementState>) -> DockPlacement {
         .map_or_else(|_| DockPlacement::default(), |placement| *placement)
 }
 
-/// Opens the dock's right-click menu (a native menu, no extra web view).
+/// Opens the dock's own menu, at the pointer or from the keyboard.
 #[tauri::command]
 #[specta::specta]
 #[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
-fn open_dock_menu<R: Runtime>(window: WebviewWindow<R>) {
-    menu::popup(&window);
+fn open_dock_menu(app: AppHandle, keyboard: bool) {
+    #[cfg(windows)]
+    menu::open_dock_menu(&app, keyboard);
+    #[cfg(not(windows))]
+    let _ = (app, keyboard);
+}
+
+/// Runs work that waits on the apps service off the IPC callback, which
+/// runs on the main thread: the service may be waiting on the main thread
+/// itself.
+#[cfg(windows)]
+fn off_ipc_callback(work: impl FnOnce() + Send + 'static) {
+    drop(tauri::async_runtime::spawn_blocking(work));
 }
 
 pub fn builder() -> Builder<tauri::Wry> {
     Builder::<tauri::Wry>::new()
         .commands(collect_commands![
+            click_app,
+            close_window,
+            dock_pressed,
             dock_ready::<tauri::Wry>,
             dock_settled::<tauri::Wry>,
+            drag_app::<tauri::Wry>,
+            drag_outside,
+            drag_started::<tauri::Wry>,
+            flyout_drawn,
+            get_app_icons,
+            get_apps,
+            focus_window,
             get_dock_placement,
-            open_dock_menu::<tauri::Wry>,
+            get_drag_threshold,
+            get_flyout,
+            get_menu,
+            get_preview,
+            hide_preview,
+            hide_tooltip,
+            menu_choose,
+            menu_drawn,
+            open_app_menu,
+            open_dock_menu,
+            open_start,
+            preview_drawn,
+            return_keyboard,
+            scroll_preview,
             report_hover_frame::<tauri::Wry>,
+            report_motion,
             set_dock_active::<tauri::Wry>,
+            set_preview_hovered,
+            show_preview,
+            show_tooltip,
         ])
-        .events(collect_events![DockPlacementChanged, DockPulse])
+        .events(collect_events![
+            AppIconsAdded,
+            AppsChanged,
+            DockPlacementChanged,
+            DockPulse,
+            DragEscape,
+            FlyoutChanged,
+            FocusApps,
+            MenuChanged,
+            PreviewChanged
+        ])
 }
 
 #[cfg(test)]
@@ -230,6 +832,33 @@ mod tests {
             committed.replace("\r\n", "\n") == fresh.replace("\r\n", "\n"),
             "src/ipc/bindings.ts is out of date: run `pnpm ipc`"
         );
+        Ok(())
+    }
+
+    /// Tauri grants only the capabilities `tauri.conf.json` lists, so a
+    /// file in `capabilities/` that is left out grants nothing: its window
+    /// can't even listen for events.
+    #[test]
+    fn every_capability_file_is_granted() -> Result<(), Box<dyn std::error::Error>> {
+        let config: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string("tauri.conf.json")?)?;
+        let listed: Vec<&str> = config["app"]["security"]["capabilities"]
+            .as_array()
+            .ok_or("tauri.conf.json lists no capabilities")?
+            .iter()
+            .filter_map(serde_json::Value::as_str)
+            .collect();
+        for entry in std::fs::read_dir("capabilities")? {
+            let file: serde_json::Value =
+                serde_json::from_str(&std::fs::read_to_string(entry?.path())?)?;
+            let identifier = file["identifier"]
+                .as_str()
+                .ok_or("a capability file has no identifier")?;
+            assert!(
+                listed.contains(&identifier),
+                "capability `{identifier}` is not listed in tauri.conf.json, so it grants nothing"
+            );
+        }
         Ok(())
     }
 }

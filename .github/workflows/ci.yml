@@ -168,6 +168,73 @@ jobs:
           name: installer-pages
           path: ${{ runner.temp }}/installer-pages/
 
+  apps:
+    name: Apps in the dock (real Windows desktop)
+    needs: windows
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-installer
+          path: installer
+      - name: Open, click, preview, pin and close apps
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/apps.ps1 -Installer $installer -OutDir "$env:RUNNER_TEMP/apps"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: apps
+          path: ${{ runner.temp }}/apps/
+      - name: Logs
+        if: always()
+        shell: pwsh
+        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 80 }
+
+  matrix:
+    name: Dock behaviour matrix (each scenario 20 times)
+    needs: windows
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-installer
+          path: installer
+      - name: Run the scenarios in docs/dock-behaviour.md
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/matrix.ps1 -Installer $installer
+      - name: Logs
+        if: always()
+        shell: pwsh
+        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 120 }
+
+  design:
+    name: Design shots (100% and 125%, light and dark)
+    needs: windows
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-installer
+          path: installer
+      - name: Shoot every dock part
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/design.ps1 -Installer $installer -OutDir "$env:RUNNER_TEMP/design"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: design
+          path: ${{ runner.temp }}/design/
+
   measure:
     name: Performance (startup, idle CPU, RAM, first hover)
     needs: windows
@@ -194,6 +261,7 @@ jobs:
           path: |
             ${{ runner.temp }}/measurements.json
             ${{ runner.temp }}/hover.json
+            ${{ runner.temp }}/memory.json
       - name: Logs
         if: always()
         shell: pwsh

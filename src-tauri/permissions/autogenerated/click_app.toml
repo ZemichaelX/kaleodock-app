@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-click-app"
+description = "Enables the click_app command without any pre-configured scope."
+commands.allow = ["click_app"]
+
+[[permission]]
+identifier = "deny-click-app"
+description = "Denies the click_app command without any pre-configured scope."
+commands.deny = ["click_app"]

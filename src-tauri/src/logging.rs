@@ -48,6 +48,16 @@ const LEVEL: tracing::Level = tracing::Level::DEBUG;
 #[cfg(not(feature = "bench"))]
 const LEVEL: tracing::Level = tracing::Level::INFO;
 
+/// `KALEO_LOG=debug` in the environment adds the debug lines to any build,
+/// for a closer look at a problem (CI's apps job sets it).
+fn level() -> tracing::Level {
+    if std::env::var_os("KALEO_LOG").is_some_and(|value| value.eq_ignore_ascii_case("debug")) {
+        tracing::Level::DEBUG
+    } else {
+        LEVEL
+    }
+}
+
 /// Starts logging and returns the live log path, or `None` if the log file
 /// can't be opened (the app runs without logs rather than not at all).
 pub fn init() -> Option<PathBuf> {
@@ -58,7 +68,7 @@ pub fn init() -> Option<PathBuf> {
         .with_writer(SharedLog(Arc::new(Mutex::new(file))))
         .with_ansi(false)
         .with_target(false)
-        .with_max_level(LEVEL)
+        .with_max_level(level())
         .finish();
     tracing::subscriber::set_global_default(subscriber).ok()?;
     Some(path)

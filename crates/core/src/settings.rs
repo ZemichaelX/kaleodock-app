@@ -12,10 +12,11 @@ use serde_json::Value;
 use taskbar_guard::{HideMode, atomic};
 
 use crate::appbar::DockSize;
+use crate::apps::AppsSettings;
 
 /// Current settings format. Bump it and add a step to [`migrate`] when the
 /// shape changes.
-pub const SETTINGS_VERSION: u32 = 2;
+pub const SETTINGS_VERSION: u32 = 4;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -23,6 +24,7 @@ pub struct Settings {
     pub version: u32,
     pub taskbar: TaskbarSettings,
     pub dock: DockSettings,
+    pub apps: AppsSettings,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -60,6 +62,7 @@ impl Default for Settings {
                 mode: HideMode::Full,
             },
             dock: DockSettings::default(),
+            apps: AppsSettings::default(),
         }
     }
 }
@@ -113,6 +116,22 @@ pub fn migrate(mut doc: Value) -> Result<(Settings, u32), SettingsError> {
         let dock = serde_json::to_value(DockSettings::default())
             .map_err(|err| SettingsError::Invalid(err.to_string()))?;
         obj.entry("dock").or_insert(dock);
+    }
+    if from < 3 {
+        // v3 added the apps section: no pins yet, and the Windows
+        // taskbar's pins are copied in on the next start.
+        let apps = serde_json::to_value(AppsSettings::default())
+            .map_err(|err| SettingsError::Invalid(err.to_string()))?;
+        obj.entry("apps").or_insert(apps);
+    }
+    if from < 4 {
+        // v4 reads packaged apps (Store and MSIX) from the taskbar's pins,
+        // which earlier test builds missed: the taskbar's pins are copied
+        // in again on the next start. Pins already in the dock stay as
+        // they are; only the missing ones are added after them.
+        if let Some(apps) = obj.get_mut("apps").and_then(Value::as_object_mut) {
+            apps.insert("importedTaskbarPins".into(), Value::Bool(false));
+        }
     }
     obj.insert("version".into(), Value::from(SETTINGS_VERSION));
     let settings =
@@ -258,6 +277,38 @@ mod tests {
         assert!(settings.dock.reserve_space);
         // The upgraded file is written back, so the next start just loads it.
         assert_eq!(store.load(), (settings, LoadOutcome::Loaded));
+        Ok(())
+    }
+
+    #[test]
+    fn version_2_gains_the_apps_section_and_imports_pins_next() -> TestResult {
+        let (_dir, store) = store()?;
+        std::fs::write(
+            store.path(),
+            br#"{"version":2,"taskbar":{"mode":"full"},"dock":{"size":"l","reserveSpace":false}}"#,
+        )?;
+        let (settings, outcome) = store.load();
+        assert_eq!(outcome, LoadOutcome::Migrated { from: 2 });
+        assert_eq!(settings.dock.size, DockSize::L);
+        assert!(settings.apps.pinned.is_empty());
+        assert!(!settings.apps.imported_taskbar_pins);
+        assert_eq!(store.load(), (settings, LoadOutcome::Loaded));
+        Ok(())
+    }
+
+    #[test]
+    fn version_3_keeps_its_pins_and_reads_the_taskbar_pins_again() -> TestResult {
+        let (_dir, store) = store()?;
+        std::fs::write(
+            store.path(),
+            br#"{"version":3,"taskbar":{"mode":"full"},"dock":{"size":"m","reserveSpace":true},
+                "apps":{"pinned":[{"name":"Notepad","identity":{"exe":"C:\\notepad.exe"},
+                "launch":{"kind":"exe","path":"C:\\notepad.exe"}}],"importedTaskbarPins":true}}"#,
+        )?;
+        let (settings, outcome) = store.load();
+        assert_eq!(outcome, LoadOutcome::Migrated { from: 3 });
+        assert_eq!(settings.apps.pinned.len(), 1);
+        assert!(!settings.apps.imported_taskbar_pins);
         Ok(())
     }
 

@@ -1,0 +1,336 @@
+/* Apps in the dock (Figma "Dock app" 464:27671). Sizes are the M dock's,
+   scaled with the dock size (--app-k) and, when there are too many apps for
+   the glass, shrunk to fit (--app-fit). Hover magnification and the moves
+   that make room for it are transforms set by useMagnify. */
+.dock-band {
+  --app-k: 1;
+}
+
+.dock-band[data-size="s"] {
+  --app-k: 0.7742; /* 48 / 62 */
+}
+
+.dock-band[data-size="l"] {
+  --app-k: 1.2258; /* 76 / 62 */
+}
+
+.apps {
+  --app-unit: calc(var(--app-k) * var(--app-fit, 1));
+  --app-size: calc(var(--kd-dock-slot-size) * var(--app-unit));
+  /* The slots' offset parent, so magnify measures them from here. */
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: calc(var(--kd-dock-slot-gap) * var(--app-unit));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dock-band[data-edge="left"] .apps,
+.dock-band[data-edge="right"] .apps {
+  flex-direction: column;
+}
+
+.apps > li {
+  display: flex;
+  transition: opacity 160ms var(--kd-ease-standard);
+}
+
+/* The app being dragged rides over its neighbours as they slide apart. */
+.apps > li[data-dragging] {
+  z-index: 1;
+}
+
+/* Lifted (Figma "Dock app" Lifted 682:56979 / 682:56989): the dragged icon
+   rides 12 px off the dock in a 48 px tile of the shared glass
+   (styles/glass.css) with 14 px corners, the icon at 32 px, unmagnified,
+   without its dot. */
+.app-tile {
+  position: absolute;
+  inset: calc(-2px * var(--app-unit));
+  border-radius: calc(14px * var(--app-unit));
+  opacity: 0;
+  transform: scale(0.9167); /* 44 / 48: the slot's own size until lifted */
+  transition:
+    opacity 180ms var(--kd-ease-standard),
+    transform 180ms var(--kd-ease-standard);
+}
+
+.apps > li[data-dragging] .app-art {
+  transform: translateY(calc(-12px * var(--app-unit)));
+}
+
+.dock-band[data-edge="top"] .apps > li[data-dragging] .app-art {
+  transform: translateY(calc(12px * var(--app-unit)));
+}
+
+.dock-band[data-edge="left"] .apps > li[data-dragging] .app-art {
+  transform: translateX(calc(12px * var(--app-unit)));
+}
+
+.dock-band[data-edge="right"] .apps > li[data-dragging] .app-art {
+  transform: translateX(calc(-12px * var(--app-unit)));
+}
+
+.apps > li[data-dragging] .app-tile {
+  opacity: 1;
+  transform: none;
+}
+
+.apps > li[data-dragging] .app-well,
+.apps > li[data-dragging] .app-dot {
+  opacity: 0;
+}
+
+.apps > li[data-dragging] .app-icon {
+  transform: scale(1.1429); /* 32 / 28 */
+}
+
+/* Off the dock: the icon goes to the pointer (the core's flyout window)
+   and its place here stays open, empty. */
+.apps > li[data-away] {
+  opacity: 0;
+}
+
+/* Read by Narrator after a keyboard move; never seen. */
+.apps-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* A new app: its slot holds its place in the dock while the glass grows,
+   then the icon fades in (Apps.tsx). */
+.apps > li[data-entering] {
+  opacity: 0;
+  transition: none;
+}
+
+.app {
+  position: relative;
+  width: var(--app-size);
+  height: var(--app-size);
+  padding: 0;
+  border: 0;
+  border-radius: calc(var(--kd-radius-inner) * var(--app-unit));
+  background: none;
+  color: var(--kd-ink-primary);
+  font: inherit;
+  cursor: default;
+}
+
+/* The keyboard focus ring. [data-keys] is set by the dock shortcut, so
+   the ring shows on the first focused app at once, not only after the
+   first key press inside the page. */
+.app:focus-visible,
+.apps[data-keys] .app:focus {
+  outline: 2px solid var(--kd-accent-focus-base);
+  outline-offset: 1px;
+}
+
+/* The icon and what sits on it; magnified as one, growing away from the
+   screen edge so it never runs off the glass's outer side. */
+.app-art {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  transform-origin: 50% 100%;
+}
+
+.dock-band[data-edge="top"] .app-art {
+  transform-origin: 50% 0;
+}
+
+.dock-band[data-edge="left"] .app-art {
+  transform-origin: 0 50%;
+}
+
+.dock-band[data-edge="right"] .app-art {
+  transform-origin: 100% 50%;
+}
+
+/* The well behind the icon: the app in front, keyboard focus and, with
+   reduced motion, hover (a 120 ms fade instead of magnifying). */
+.app-well {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--kd-fill-well-strong);
+  opacity: 0;
+  transition: opacity 120ms var(--kd-ease-standard);
+}
+
+/* In front (Figma 638:86674, 638:86679): a soft well behind the icon. */
+.app[data-active] .app-well {
+  background: var(--kd-fill-well);
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .apps > li,
+  .app-tile {
+    transition: none;
+  }
+
+  .app:hover .app-well {
+    opacity: 1;
+  }
+}
+
+.app-icon {
+  position: absolute;
+  top: calc(8px * var(--app-unit));
+  left: calc(8px * var(--app-unit));
+  width: calc(28px * var(--app-unit));
+  height: calc(28px * var(--app-unit));
+  transition: transform 120ms var(--kd-ease-standard);
+}
+
+.app:active .app-icon {
+  transform: scale(0.92);
+}
+
+/* The Start mark: 26 px at 9 px in the 44 px slot, as in Figma. */
+.start-icon {
+  top: calc(9px * var(--app-unit));
+  left: calc(9px * var(--app-unit));
+  width: calc(26px * var(--app-unit));
+  height: calc(26px * var(--app-unit));
+  fill: url("#start-mark");
+}
+
+/* No icon from Windows (yet): the app's first letter on a well. */
+.app-icon-blank {
+  display: grid;
+  place-items: center;
+  border-radius: calc(8px * var(--app-unit));
+  background: var(--kd-fill-well);
+  font-size: calc(13px * var(--app-unit));
+  font-weight: 500;
+}
+
+/* Running: a 4 px dot 3 px outside the slot, on the screen-edge side. */
+.app-dot {
+  position: absolute;
+  left: 50%;
+  top: calc(100% + 3px * var(--app-unit));
+  width: calc(4px * var(--app-unit));
+  height: calc(4px * var(--app-unit));
+  margin-left: calc(-2px * var(--app-unit));
+  border-radius: calc(2px * var(--app-unit));
+  background: var(--kd-ink-primary);
+  opacity: 0;
+  transition: opacity 120ms var(--kd-ease-standard);
+}
+
+.dock-band[data-edge="top"] .app-dot {
+  top: auto;
+  bottom: calc(100% + 3px * var(--app-unit));
+}
+
+.dock-band[data-edge="left"] .app-dot,
+.dock-band[data-edge="right"] .app-dot {
+  top: 50%;
+  margin-top: calc(-2px * var(--app-unit));
+  margin-left: 0;
+}
+
+.dock-band[data-edge="left"] .app-dot {
+  left: auto;
+  right: calc(100% + 3px * var(--app-unit));
+}
+
+.dock-band[data-edge="right"] .app-dot {
+  left: calc(100% + 3px * var(--app-unit));
+}
+
+.app[data-running] .app-dot {
+  opacity: 1;
+}
+
+/* In front: the dot becomes a 14 px pill, along the dock. */
+.app[data-active] .app-dot {
+  width: calc(14px * var(--app-unit));
+  margin-left: calc(-7px * var(--app-unit));
+}
+
+.dock-band[data-edge="left"] .app[data-active] .app-dot,
+.dock-band[data-edge="right"] .app[data-active] .app-dot {
+  width: calc(4px * var(--app-unit));
+  height: calc(14px * var(--app-unit));
+  margin-top: calc(-7px * var(--app-unit));
+  margin-left: 0;
+}
+
+/* Attention (Figma 464:27642, 464:27667): a soft accent glow, the tinted
+   well and a halo, a wider accent dot, and a slow pulse (opacity only)
+   until the window is looked at. No rim: a crisp accent line is the
+   keyboard focus ring's look, and the two must never be mistaken. The
+   glow and tint are 1.5x Figma's (35% to 53%, 18% to 27%, 5 px to 8 px)
+   so they read on busy wallpapers (owner's call, 2026-12-10). */
+.app[data-attention] .app-art {
+  box-shadow: 0 0 calc(8px * var(--app-unit)) color-mix(in srgb, var(--kd-accent-mark) 53%, transparent);
+}
+
+.app[data-attention] .app-well {
+  background: color-mix(in srgb, var(--kd-accent-mark) 27%, transparent);
+  opacity: 1;
+  animation: app-attention 2s var(--kd-ease-standard) infinite;
+}
+
+.app[data-attention] .app-dot {
+  width: calc(6px * var(--app-unit));
+  margin-left: calc(-3px * var(--app-unit));
+  background: var(--kd-accent-mark);
+}
+
+@keyframes app-attention {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app[data-attention] .app-well {
+    animation: none;
+  }
+}
+
+/* Starting: started from the dock and no window yet. The icon breathes
+   (opacity only) until the first window shows or 10 s pass; with reduced
+   motion it stays dimmed instead. */
+.app[data-starting] .app-icon {
+  animation: app-starting 1.2s var(--kd-ease-standard) infinite;
+}
+
+@keyframes app-starting {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app[data-starting] .app-icon {
+    animation: none;
+    opacity: 0.6;
+  }
+}
+
+@media (forced-colors: active) {
+  .app-dot {
+    background: CanvasText;
+  }
+
+  .app[data-active] .app-well,
+  .app[data-attention] .app-well {
+    background: Highlight;
+  }
+
+  .start-icon {
+    fill: ButtonText;
+  }
+}

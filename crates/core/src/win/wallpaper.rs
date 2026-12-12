@@ -1,0 +1,283 @@
+//! What Windows shows as the wallpaper on a monitor, read small enough to
+//! average. The caller's thread must have COM initialised.
+
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
+use windows::Win32::Foundation::{GENERIC_READ, RECT};
+use windows::Win32::Graphics::Imaging::{
+    CLSID_WICImagingFactory, GUID_WICPixelFormat32bppBGRA, IWICImagingFactory,
+    WICBitmapDitherTypeNone, WICBitmapInterpolationModeFant, WICBitmapPaletteTypeCustom,
+    WICDecodeMetadataCacheOnDemand,
+};
+use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance, CoTaskMemFree};
+use windows::Win32::UI::Shell::{
+    DWPOS_CENTER, DWPOS_FIT, DWPOS_SPAN, DWPOS_STRETCH, DWPOS_TILE, DesktopWallpaper,
+    IDesktopWallpaper,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetSystemMetrics, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
+};
+use windows::core::{HSTRING, PCWSTR, PWSTR};
+
+use tracing::debug;
+
+use super::monitor::from_win;
+use crate::appbar::Rect;
+use crate::tone::{Fit, Linear, Placement, average, coverage, with_background};
+
+/// The longer side of the picture as read. The dock's strip is a few
+/// percent of the screen's height, so this still gives it several rows.
+const READ_SIDE: u32 = 256;
+
+/// What Windows shows on one monitor.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Shown {
+    /// The picture's file, if there is a picture.
+    pub path: Option<PathBuf>,
+    /// When the file was last written, so a picture replaced under the same
+    /// name (Spotlight, a slideshow's cache) is read again.
+    pub modified: Option<SystemTime>,
+    pub fit: Fit,
+    /// The colour around and behind the picture, as RGB.
+    pub background: [u8; 3],
+}
+
+/// The wallpaper on the monitor with bounds `monitor` (physical pixels).
+pub fn shown_on(monitor: Rect) -> windows::core::Result<Shown> {
+    // SAFETY: creating the shell's documented wallpaper object; COM is
+    // initialised on this thread by the caller.
+    let wallpaper: IDesktopWallpaper =
+        unsafe { CoCreateInstance(&DesktopWallpaper, None, CLSCTX_ALL) }?;
+    let id = monitor_id(&wallpaper, monitor);
+    let path = id.as_ref().and_then(|id| {
+        // SAFETY: `id` is a NUL-terminated device path that outlives the call.
+        let file = unsafe { wallpaper.GetWallpaper(&HSTRING::from(id.as_str())) }.ok()?;
+        take_string(file)
+    });
+    let path = path.filter(|p| !p.is_empty()).map(PathBuf::from);
+    // SAFETY: a plain getter on a live object.
+    let position = unsafe { wallpaper.GetPosition() }?;
+    // SAFETY: as above.
+    let colour = unsafe { wallpaper.GetBackgroundColor() }.map_or(0, |c| c.0);
+    let fit = match position {
+        DWPOS_CENTER => Fit::Center,
+        DWPOS_TILE => Fit::Tile,
+        DWPOS_STRETCH => Fit::Stretch,
+        DWPOS_FIT => Fit::Fit,
+        DWPOS_SPAN => Fit::Span,
+        // Fill, and any fit a later Windows adds.
+        _ => Fit::Fill,
+    };
+    let modified = path
+        .as_deref()
+        .and_then(|p| std::fs::metadata(p).ok())
+        .and_then(|m| m.modified().ok());
+    // COLORREF is 0x00BBGGRR.
+    let [red, green, blue, _] = colour.to_le_bytes();
+    Ok(Shown {
+        path,
+        modified,
+        fit,
+        background: [red, green, blue],
+    })
+}
+
+/// The shell's id for the monitor with these bounds: the exact match, else
+/// the first one holding its centre.
+fn monitor_id(wallpaper: &IDesktopWallpaper, monitor: Rect) -> Option<String> {
+    // SAFETY: a plain getter on a live object.
+    let count = unsafe { wallpaper.GetMonitorDevicePathCount() }.ok()?;
+    let centre = (
+        i32::midpoint(monitor.left, monitor.right),
+        i32::midpoint(monitor.top, monitor.bottom),
+    );
+    let mut holding = None;
+    for index in 0..count {
+        // SAFETY: an index below the count the object gave.
+        let Some(id) = unsafe { wallpaper.GetMonitorDevicePathAt(index) }
+            .ok()
+            .and_then(take_string)
+        else {
+            continue;
+        };
+        // SAFETY: `id` is a NUL-terminated device path that outlives the call.
+        let Ok(rect) = (unsafe { wallpaper.GetMonitorRECT(&HSTRING::from(id.as_str())) }) else {
+            continue;
+        };
+        let rect = from_win(rect);
+        if rect == monitor {
+            return Some(id);
+        }
+        let holds = (rect.left..rect.right).contains(&centre.0)
+            && (rect.top..rect.bottom).contains(&centre.1);
+        if holds && holding.is_none() {
+            holding = Some(id);
+        }
+    }
+    holding
+}
+
+/// Copies a string the shell allocated, and frees it.
+fn take_string(text: PWSTR) -> Option<String> {
+    if text.is_null() {
+        return None;
+    }
+    // SAFETY: the shell returned a valid NUL-terminated string.
+    let copy = unsafe { text.to_string() }.ok();
+    // SAFETY: the string was allocated with CoTaskMemAlloc and is freed once.
+    unsafe { CoTaskMemFree(Some(text.0.cast_const().cast())) };
+    copy
+}
+
+/// The bounding box of all monitors, where a spanned picture is drawn.
+#[must_use]
+pub fn desktop() -> Rect {
+    // SAFETY: GetSystemMetrics takes a value and has no other effect.
+    let left = unsafe { GetSystemMetrics(SM_XVIRTUALSCREEN) };
+    // SAFETY: as above.
+    let top = unsafe { GetSystemMetrics(SM_YVIRTUALSCREEN) };
+    // SAFETY: as above.
+    let width = unsafe { GetSystemMetrics(SM_CXVIRTUALSCREEN) };
+    // SAFETY: as above.
+    let height = unsafe { GetSystemMetrics(SM_CYVIRTUALSCREEN) };
+    from_win(RECT {
+        left,
+        top,
+        right: left + width,
+        bottom: top + height,
+    })
+}
+
+/// A picture read small: top-down BGRA pixels, and the full size of the
+/// file's picture (which the fit works from).
+#[derive(Clone, Debug)]
+pub struct Picture {
+    pub bgra: Vec<u8>,
+    pub width: u32,
+    pub height: u32,
+    pub full_width: u32,
+    pub full_height: u32,
+}
+
+/// Reads the picture in `path`, shrunk so its longer side is at most
+/// `READ_SIDE`. WIC decodes it through the scaler, so the full-size picture
+/// is never held as a whole.
+pub fn read(path: &Path) -> windows::core::Result<Picture> {
+    // SAFETY: creating the documented WIC factory; COM is initialised.
+    let factory: IWICImagingFactory =
+        unsafe { CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_ALL) }?;
+    let name = HSTRING::from(path.as_os_str());
+    // SAFETY: `name` is a NUL-terminated path that outlives the call.
+    let decoder = unsafe {
+        factory.CreateDecoderFromFilename(
+            PCWSTR(name.as_ptr()),
+            None,
+            GENERIC_READ,
+            WICDecodeMetadataCacheOnDemand,
+        )
+    }?;
+    // SAFETY: frame 0 exists in any picture WIC could open.
+    let frame = unsafe { decoder.GetFrame(0) }?;
+    let (mut full_width, mut full_height) = (0, 0);
+    // SAFETY: both pointers are valid for writes of a u32.
+    unsafe { frame.GetSize(&raw mut full_width, &raw mut full_height) }?;
+    let (width, height) = shrunk(full_width, full_height);
+    // SAFETY: a fresh scaler and converter from the same factory, fed the
+    // live frame; the sizes are at least 1.
+    let scaler = unsafe { factory.CreateBitmapScaler() }?;
+    // SAFETY: as above.
+    unsafe { scaler.Initialize(&frame, width, height, WICBitmapInterpolationModeFant) }?;
+    // SAFETY: as above.
+    let converter = unsafe { factory.CreateFormatConverter() }?;
+    let format = GUID_WICPixelFormat32bppBGRA;
+    // SAFETY: as above; `format` outlives the call, and no palette is
+    // needed for a BGRA target.
+    unsafe {
+        converter.Initialize(
+            &scaler,
+            &raw const format,
+            WICBitmapDitherTypeNone,
+            None,
+            0.0,
+            WICBitmapPaletteTypeCustom,
+        )
+    }?;
+    let stride = width * 4;
+    let mut bgra = vec![0; usize::try_from(stride * height).unwrap_or_default()];
+    // SAFETY: the buffer holds exactly `height` rows of `stride` bytes.
+    unsafe { converter.CopyPixels(std::ptr::null(), stride, &mut bgra) }?;
+    Ok(Picture {
+        bgra,
+        width,
+        height,
+        full_width,
+        full_height,
+    })
+}
+
+/// The read size: the longer side at most `READ_SIDE`, each side at least 1.
+fn shrunk(width: u32, height: u32) -> (u32, u32) {
+    let long = width.max(height).max(1);
+    if long <= READ_SIDE {
+        return (width.max(1), height.max(1));
+    }
+    let side = |s: u32| {
+        u32::try_from(u64::from(s) * u64::from(READ_SIDE) / u64::from(long))
+            .unwrap_or(1)
+            .max(1)
+    };
+    (side(width), side(height))
+}
+
+/// Keeps the last picture read, so a new dock area or a settings broadcast
+/// that changed nothing costs no decode.
+#[derive(Default)]
+pub struct Sampler {
+    last: Option<(Shown, Option<Picture>)>,
+}
+
+impl Sampler {
+    /// The colour behind `area` on `monitor` (both physical pixels), in
+    /// linear light. None when the wallpaper can't be read.
+    pub fn behind(&mut self, monitor: Rect, area: Rect) -> Option<Linear> {
+        let shown = shown_on(monitor)
+            .inspect_err(|err| debug!(%err, "tone: the wallpaper setting could not be read"))
+            .ok()?;
+        if self.last.as_ref().is_none_or(|(last, _)| *last != shown) {
+            let picture = match &shown.path {
+                None => None,
+                Some(path) => match read(path) {
+                    Ok(picture) => Some(picture),
+                    Err(err) => {
+                        debug!(%err, path = %path.display(), "tone: the wallpaper picture could not be read");
+                        self.last = None;
+                        return None;
+                    }
+                },
+            };
+            debug!(fit = ?shown.fit, picture = shown.path.is_some(), "tone: wallpaper read");
+            self.last = Some((shown, picture));
+        }
+        let (shown, picture) = self.last.as_ref()?;
+        let Some(picture) = picture else {
+            return Some(with_background(None, shown.background, 1.0));
+        };
+        let placement = Placement {
+            width: picture.full_width,
+            height: picture.full_height,
+            fit: shown.fit,
+            monitor,
+            desktop: desktop(),
+        };
+        let covered = coverage(&placement, area);
+        let colour = covered
+            .picture
+            .and_then(|part| average(&picture.bgra, picture.width, picture.height, part));
+        Some(with_background(
+            colour,
+            shown.background,
+            covered.background,
+        ))
+    }
+}

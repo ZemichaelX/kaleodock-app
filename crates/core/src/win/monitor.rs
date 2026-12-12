@@ -2,7 +2,8 @@
 
 use windows::Win32::Foundation::{HWND, POINT, RECT};
 use windows::Win32::Graphics::Gdi::{
-    GetMonitorInfoW, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint,
+    GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY, MONITORINFO,
+    MonitorFromPoint, MonitorFromRect,
 };
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI};
 
@@ -52,6 +53,25 @@ pub fn primary_monitor() -> Option<(Rect, f64)> {
         _ => 1.0,
     };
     Some((from_win(info.rcMonitor), scale))
+}
+
+/// The work area (the screen less the taskbar and docks that keep windows
+/// clear) of the monitor `rect` is on, in physical pixels.
+#[must_use]
+pub fn work_area(rect: Rect) -> Option<Rect> {
+    let win = to_win(rect);
+    // SAFETY: `win` outlives the call; with DEFAULTTONEAREST a monitor is
+    // always returned.
+    let monitor = unsafe { MonitorFromRect(&raw const win, MONITOR_DEFAULTTONEAREST) };
+    let mut info = MONITORINFO {
+        cbSize: u32::try_from(size_of::<MONITORINFO>()).ok()?,
+        ..Default::default()
+    };
+    // SAFETY: `info` is initialised with its size and outlives the call.
+    if !unsafe { GetMonitorInfoW(monitor, &raw mut info) }.as_bool() {
+        return None;
+    }
+    Some(from_win(info.rcWork))
 }
 
 /// Scale factor of the monitor a window is on (1.0 = 96 DPI).

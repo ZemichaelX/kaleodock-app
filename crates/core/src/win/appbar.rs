@@ -11,7 +11,7 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     HWND_BOTTOM, HWND_TOPMOST, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-    SetWindowPos, ShowWindow,
+    SWP_NOZORDER, SetWindowPos, ShowWindow,
 };
 
 use super::monitor::{from_win, to_win};
@@ -122,6 +122,24 @@ impl AppBar {
                 rect.width(),
                 rect.height(),
                 SWP_NOACTIVATE,
+            )
+        }
+        .map_err(AppBarError::Move)
+    }
+
+    /// Moves and sizes the dock window to `rect` where it is in the
+    /// z-order, so a menu opened over it stays on top.
+    pub fn resize_window(&self, rect: Rect) -> Result<(), AppBarError> {
+        // SAFETY: `self.hwnd` is our live dock window; values only otherwise.
+        unsafe {
+            SetWindowPos(
+                self.hwnd,
+                None,
+                rect.left,
+                rect.top,
+                rect.width(),
+                rect.height(),
+                SWP_NOACTIVATE | SWP_NOZORDER,
             )
         }
         .map_err(AppBarError::Move)

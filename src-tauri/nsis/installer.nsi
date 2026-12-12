@@ -11,6 +11,8 @@
 ;   5. Finish page: our own text, Run ticked, desktop shortcut unticked.
 ;   6. Side and header images at the exact pixel size of each display scale,
 ;      picked when the installer starts, so Windows never stretches them up.
+;   7. The Installing page and the uninstaller's pages are off-white too,
+;      like Welcome and Finish (Windows draws inner pages grey otherwise).
 ; Built and checked by CI, see .github/workflows/ci.yml.
 
 Target {{installer_target}}
@@ -277,6 +279,134 @@ Function un.KaleoGuiInit
   Pop $0
 FunctionEnd
 
+; Kaleo Dock: inner pages (Installing, and the uninstaller's) take the page
+; colour like Welcome and Finish do. The page itself and its labels and
+; checkboxes are coloured; fields, buttons and the progress bar keep their
+; own look.
+!macro KALEO_PAGE_COLOURS
+  Push $0
+  Push $1
+  Push $2
+  FindWindow $0 "#32770" "" $HWNDPARENT
+  SetCtlColors $0 "${MUI_TEXTCOLOR}" "${MUI_BGCOLOR}"
+  FindWindow $1 "" "" $0
+  ${DoWhile} $1 <> 0
+    System::Call "user32::GetClassNameW(p r1, w .r2, i 64)"
+    ${If} $2 == "Static"
+      SetCtlColors $1 "${MUI_TEXTCOLOR}" "${MUI_BGCOLOR}"
+    ${ElseIf} $2 == "Button"
+      ; BS_CHECKBOX, BS_AUTOCHECKBOX, BS_RADIOBUTTON, BS_GROUPBOX, BS_AUTORADIOBUTTON
+      System::Call "user32::GetWindowLongW(p r1, i -16) i .r2"
+      IntOp $2 $2 & 0xF
+      ${If} $2 = 2
+      ${OrIf} $2 = 3
+      ${OrIf} $2 = 4
+      ${OrIf} $2 = 7
+      ${OrIf} $2 = 9
+        SetCtlColors $1 "${MUI_TEXTCOLOR}" "${MUI_BGCOLOR}"
+      ${EndIf}
+    ${EndIf}
+    FindWindow $1 "" "" $0 $1
+  ${Loop}
+  Pop $2
+  Pop $1
+  Pop $0
+!macroend
+
+;Kaleo Dock: the page fills the window between the header and the line
+;above the buttons, as Welcome and Finish do, so no grey frame shows round
+;it. Its controls keep their place on screen.
+!macro KALEO_PAGE_FILL
+  Push $0
+  Push $1
+  Push $2
+  Push $3
+  Push $4
+  Push $5
+  Push $6
+  Push $7
+  Push $8
+  Push $9
+  Push $R0
+  Push $R1
+  Push $R2
+  FindWindow $0 "#32770" "" $HWNDPARENT
+  System::Call "*(i, i, i, i) p .r1"
+  ; The page now: left $2, top $3, bottom $4 in the window's client area
+  System::Call "user32::GetWindowRect(p r0, p r1)"
+  System::Call "user32::MapWindowPoints(p 0, p $HWNDPARENT, p r1, i 2)"
+  System::Call "*$1(i .r2, i .r3, i, i .r4)"
+  ; The client area: width $5, height $6
+  System::Call "user32::GetClientRect(p $HWNDPARENT, p r1)"
+  System::Call "*$1(i, i, i .r5, i .r6)"
+  ; Room: from the lowest edge of what is above the page ($7) to the
+  ; highest edge of what is below it ($8). Shown controls are those with
+  ; WS_VISIBLE: on an uninstaller's first page the window itself is not on
+  ; screen yet, so IsWindowVisible would call every control hidden.
+  StrCpy $7 0
+  StrCpy $8 $6
+  FindWindow $9 "" "" $HWNDPARENT
+  ${DoWhile} $9 <> 0
+    System::Call "user32::GetWindowLongW(p r9, i -16) i .R0"
+    IntOp $R0 $R0 & 0x10000000
+    ${If} $9 <> $0
+    ${AndIf} $R0 <> 0
+      System::Call "user32::GetWindowRect(p r9, p r1)"
+      System::Call "user32::MapWindowPoints(p 0, p $HWNDPARENT, p r1, i 2)"
+      System::Call "*$1(i, i .R1, i, i .R2)"
+      ${If} $R2 <= $3
+      ${AndIf} $R2 > $7
+        StrCpy $7 $R2
+      ${EndIf}
+      ${If} $R1 >= $4
+      ${AndIf} $R1 < $8
+        StrCpy $8 $R1
+      ${EndIf}
+    ${EndIf}
+    FindWindow $9 "" "" $HWNDPARENT $9
+  ${Loop}
+  ; SWP_NOZORDER | SWP_NOACTIVATE
+  IntOp $R1 $8 - $7
+  System::Call "user32::SetWindowPos(p r0, p 0, i 0, i r7, i r5, i R1, i 0x14)"
+  ; The page moved left by $2 and up by $3 - $7: move its controls back
+  IntOp $3 $3 - $7
+  FindWindow $9 "" "" $0
+  ${DoWhile} $9 <> 0
+    System::Call "user32::GetWindowRect(p r9, p r1)"
+    System::Call "user32::MapWindowPoints(p 0, p r0, p r1, i 1)"
+    System::Call "*$1(i .R1, i .R2)"
+    IntOp $R1 $R1 + $2
+    IntOp $R2 $R2 + $3
+    ; SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE
+    System::Call "user32::SetWindowPos(p r9, p 0, i R1, i R2, i 0, i 0, i 0x15)"
+    FindWindow $9 "" "" $0 $9
+  ${Loop}
+  System::Free $1
+  Pop $R2
+  Pop $R1
+  Pop $R0
+  Pop $9
+  Pop $8
+  Pop $7
+  Pop $6
+  Pop $5
+  Pop $4
+  Pop $3
+  Pop $2
+  Pop $1
+  Pop $0
+!macroend
+
+Function KaleoPageColours
+  !insertmacro KALEO_PAGE_FILL
+  !insertmacro KALEO_PAGE_COLOURS
+FunctionEnd
+
+Function un.KaleoPageColours
+  !insertmacro KALEO_PAGE_FILL
+  !insertmacro KALEO_PAGE_COLOURS
+FunctionEnd
+
 ; Installer pages, must be ordered as they appear
 ; 1. Welcome Page
 ; Kaleo Dock: our title and text, and the button says what it does
@@ -318,6 +448,9 @@ FunctionEnd
 !insertmacro MUI_PAGE_STARTMENU Application $AppStartMenuFolder
 
 ; 7. Installation page
+; Kaleo Dock: our page colour, and in the details list too
+!define MUI_PAGE_CUSTOMFUNCTION_SHOW KaleoPageColours
+!define MUI_INSTFILESPAGE_COLORS "${MUI_TEXTCOLOR} ${MUI_BGCOLOR}"
 !insertmacro MUI_PAGE_INSTFILES
 
 ; 8. Finish page
@@ -351,12 +484,20 @@ FunctionEnd
 ; Uninstaller Pages
 ; 1. Confirm uninstall page
 !include "pages\uninstall-confirm.nsh"
-!define MUI_PAGE_CUSTOMFUNCTION_SHOW un.ConfirmShow
+; Kaleo Dock: our page colour once the page has added its checkbox
+!define MUI_PAGE_CUSTOMFUNCTION_SHOW un.KaleoConfirmShow
 !define MUI_PAGE_CUSTOMFUNCTION_LEAVE un.ConfirmLeave
 !define MUI_PAGE_CUSTOMFUNCTION_PRE un.SkipIfPassive
 !insertmacro MUI_UNPAGE_CONFIRM
 
+Function un.KaleoConfirmShow
+  Call un.ConfirmShow
+  Call un.KaleoPageColours
+FunctionEnd
+
 ; 2. Uninstalling Page
+; Kaleo Dock: our page colour (the details list colours are set above)
+!define MUI_PAGE_CUSTOMFUNCTION_SHOW un.KaleoPageColours
 !insertmacro MUI_UNPAGE_INSTFILES
 
 ;Languages

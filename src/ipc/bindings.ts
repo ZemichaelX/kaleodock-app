@@ -8,6 +8,11 @@ import * as __TAURI_EVENT from "@tauri-apps/api/event";
 
 /** Commands */
 export const commands = {
+	clickApp: (key: string, click: AppClick, options?: InvokeOptions) => __TAURI_INVOKE<void>("click_app", { key, click }, options),
+	/**  Asks one window to close, as its close button would. */
+	closeWindow: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("close_window", { id }, options),
+	/**  A press on the dock (not a right-click): an open menu closes. */
+	dockPressed: (options?: InvokeOptions) => __TAURI_INVOKE<void>("dock_pressed", undefined, options),
 	/**
 	 *  The UI painted its first frame. Once the core has also shown the window,
 	 *  the dock is on screen: that moment is logged as the start-up time CI reads.
@@ -18,9 +23,76 @@ export const commands = {
 	 *  anchored to the side of the window that stays put.
 	 */
 	dockSettled: (options?: InvokeOptions) => __TAURI_INVOKE<void>("dock_settled", undefined, options),
+	/**
+	 *  A drag of an app ended (`docs/dock-behaviour.md`): the core moves it and
+	 *  saves the pins' order, or logs why nothing moved.
+	 */
+	dragApp: (key: string, end: AppDragEnd, options?: InvokeOptions) => __TAURI_INVOKE<void>("drag_app", { key, end }, options),
+	/**
+	 *  An app being dragged is off the dock (the pointer moved there): its
+	 *  tile follows the pointer. `None`: back on the dock.
+	 */
+	dragOutside: (key: string | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("drag_outside", { key }, options),
+	/**
+	 *  A press on an app moved past the drag threshold: a drag began. Esc
+	 *  cancels it until `dragApp` says it ended.
+	 */
+	dragStarted: (options?: InvokeOptions) => __TAURI_INVOKE<void>("drag_started", undefined, options),
+	/**  The flyout's UI laid `seq` out at `width` x `height` (DIP). */
+	flyoutDrawn: (seq: number, width: number | null, height: number | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("flyout_drawn", { seq, width, height }, options),
+	getAppIcons: (options?: InvokeOptions) => __TAURI_INVOKE<AppIcon[]>("get_app_icons", undefined, options),
+	getApps: (options?: InvokeOptions) => __TAURI_INVOKE<DockAppInfo[]>("get_apps", undefined, options),
+	/**  Brings one window forward (a click on its preview). */
+	focusWindow: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("focus_window", { id }, options),
 	getDockPlacement: (options?: InvokeOptions) => __TAURI_INVOKE<DockPlacement>("get_dock_placement", undefined, options),
-	/**  Opens the dock's right-click menu (a native menu, no extra web view). */
-	openDockMenu: (options?: InvokeOptions) => __TAURI_INVOKE<void>("open_dock_menu", undefined, options),
+	/**
+	 *  How far a press may move, in physical pixels each way, and still be a
+	 *  click: Windows' drag threshold.
+	 */
+	getDragThreshold: (options?: InvokeOptions) => __TAURI_INVOKE<number>("get_drag_threshold", undefined, options),
+	/**  The tooltip on screen now, for a UI that (re)loads. */
+	getFlyout: (options?: InvokeOptions) => __TAURI_INVOKE<FlyoutView_Serialize | null>("get_flyout", undefined, options),
+	getMenu: (options?: InvokeOptions) => __TAURI_INVOKE<MenuView_Serialize | null>("get_menu", undefined, options),
+	/**  The previews on screen now, for a previews UI that (re)loads. */
+	getPreview: (options?: InvokeOptions) => __TAURI_INVOKE<WindowPreview | null>("get_preview", undefined, options),
+	/**
+	 *  The pointer left the app (or the previews): close them soon, unless it
+	 *  arrives on them or on another app first.
+	 */
+	hidePreview: (options?: InvokeOptions) => __TAURI_INVOKE<void>("hide_preview", undefined, options),
+	/**  The pointer left the app, or pressed: the tooltip goes. */
+	hideTooltip: (options?: InvokeOptions) => __TAURI_INVOKE<void>("hide_tooltip", undefined, options),
+	/**  The menu's answer: the row chosen, or `null` (Esc). */
+	menuChoose: (seq: number, id: number | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("menu_choose", { seq, id }, options),
+	/**  The menu's UI painted menu `seq`. */
+	menuDrawn: (seq: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("menu_drawn", { seq }, options),
+	/**
+	 *  Opens an app's menu beside its slot (`anchor`), from a right-click or
+	 *  the keyboard. `windowMenu` (Shift held) opens the window menu instead.
+	 */
+	openAppMenu: (key: string, anchor: PxRect, keyboard: boolean, windowMenu: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_app_menu", { key, anchor, keyboard, windowMenu }, options),
+	/**  Opens the dock's own menu, at the pointer or from the keyboard. */
+	openDockMenu: (keyboard: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_dock_menu", { keyboard }, options),
+	/**
+	 *  The Start button: opens the Start menu, as the Windows key does, and
+	 *  closes it when it is open.
+	 */
+	openStart: (options?: InvokeOptions) => __TAURI_INVOKE<void>("open_start", undefined, options),
+	/**
+	 *  The previews' UI painted layout `seq`: time to show the window and
+	 *  its thumbnails.
+	 */
+	previewDrawn: (seq: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("preview_drawn", { seq }, options),
+	/**
+	 *  Esc in the dock: the keyboard goes back to the window that had it
+	 *  before the dock's shortcut.
+	 */
+	returnKeyboard: (options?: InvokeOptions) => __TAURI_INVOKE<void>("return_keyboard", undefined, options),
+	/**
+	 *  Scrolls the previews so tile `first` is the first in view (kept in
+	 *  range).
+	 */
+	scrollPreview: (first: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("scroll_preview", { first }, options),
 	/**
 	 *  The pointer arrived and the dock drew its first frame `latency_us`
 	 *  microseconds after the input event. Logged locally (never sent
@@ -28,17 +100,108 @@ export const commands = {
 	 *  first hover feel slow.
 	 */
 	reportHoverFrame: (latencyUs: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("report_hover_frame", { latencyUs }, options),
+	/**
+	 *  Whether the dock follows reduced motion (Windows' animation effects
+	 *  off): then it does not magnify and slides jump. Sent at start and on
+	 *  change, and logged, so a dock that does not magnify can be explained.
+	 */
+	reportMotion: (reduced: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("report_motion", { reduced }, options),
 	/**  The pointer entered (`true`) or left (`false`) the dock. */
 	setDockActive: (active: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_dock_active", { active }, options),
+	/**  The pointer is on the previews (`true`) or left them. */
+	setPreviewHovered: (on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_preview_hovered", { on }, options),
+	/**
+	 *  The pointer rested on an app with open windows: show their previews
+	 *  next to `anchor`, the app's slot in the dock window.
+	 */
+	showPreview: (key: string, anchor: PxRect, options?: InvokeOptions) => __TAURI_INVOKE<void>("show_preview", { key, anchor }, options),
+	/**
+	 *  The pointer rested 400 ms on an app and no previews opened: its tooltip
+	 *  shows beside `anchor`, its slot in the dock window. Not while a menu or
+	 *  previews are open.
+	 */
+	showTooltip: (key: string, anchor: PxRect, options?: InvokeOptions) => __TAURI_INVOKE<void>("show_tooltip", { key, anchor }, options),
 };
 
 /** Events */
 export const events = {
+	appIconsAdded: makeEvent<AppIconsAdded, AppIconsAdded>("app-icons-added"),
+	appsChanged: makeEvent<AppsChanged, AppsChanged>("apps-changed"),
 	dockPlacementChanged: makeEvent<DockPlacementChanged, DockPlacementChanged>("dock-placement-changed"),
 	dockPulse: makeEvent<DockPulse, DockPulse>("dock-pulse"),
+	dragEscape: makeEvent<DragEscape, DragEscape>("drag-escape"),
+	flyoutChanged: makeEvent<FlyoutChanged_Serialize, FlyoutChanged_Deserialize>("flyout-changed"),
+	focusApps: makeEvent<FocusApps, FocusApps>("focus-apps"),
+	menuChanged: makeEvent<MenuChanged_Serialize, MenuChanged_Deserialize>("menu-changed"),
+	previewChanged: makeEvent<PreviewChanged_Serialize, PreviewChanged_Deserialize>("preview-changed"),
 };
 
 /* Types */
+/**
+ *  A click on an app (`docs/dock-behaviour.md`): the core reads Windows
+ *  as it is when the click lands and does what the taskbar would.
+ */
+export type AppClick = {
+	ctrl: boolean,
+	shift: boolean,
+	/**  The middle button. */
+	middle: boolean,
+	/**  The app showed open windows when it was clicked. */
+	seenRunning: boolean,
+	/**  The app's slot, for the previews of an app with several windows. */
+	anchor: PxRect,
+};
+
+/**
+ *  How a drag of an app ended. `to` is the app's new place, counted from
+ *  the first app after Start.
+ */
+export type AppDragEnd = 
+/**  Dropped on the dock. */
+{ kind: "dropped"; to: number } | 
+/**  Alt+Shift+arrow. */
+{ kind: "keyboard"; to: number } | 
+/**  Esc during the drag. */
+{ kind: "escape" } | 
+/**  Released off the dock. */
+{ kind: "outside" } | 
+/**  The drag ended another way (the pointer was taken away). */
+{ kind: "lost" };
+
+/**  An app's icon, as a `data:image/png` URL. */
+export type AppIcon = {
+	key: string,
+	url: string,
+};
+
+/**
+ *  Icons for apps the UI hasn't had icons for (or all of them again, at a
+ *  new size).
+ */
+export type AppIconsAdded = AppIcon[];
+
+/**  The dock's apps changed: the whole list, in dock order. */
+export type AppsChanged = DockAppInfo[];
+
+/**  One app in the dock: pinned, running or both. */
+export type DockAppInfo = {
+	/**  Stable for the app (its AUMID or program path); icons are keyed by it. */
+	key: string,
+	name: string,
+	pinned: boolean,
+	/**  One of its windows is in front. */
+	active: boolean,
+	/**  A window flashed for attention and hasn't been looked at since. */
+	attention: boolean,
+	/**
+	 *  Started from the dock and no new window of its yet (at most 10 s):
+	 *  plain clicks don't start it again meanwhile.
+	 */
+	starting: boolean,
+	/**  Open windows, oldest first. Empty: not running. */
+	windows: DockWindowInfo[],
+};
+
 /**  Screen edge, as the UI sees it. */
 export type DockEdge = "bottom" | "top" | "left" | "right";
 
@@ -56,6 +219,12 @@ export type DockPlacement = {
 	glassPx: number,
 	/**  Distance from the window's screen-edge side to the glass. */
 	gapPx: number,
+	/**
+	 *  Room added on the window's inner side while the pointer is on the
+	 *  dock, for magnified icons. Non-zero: keep the glass anchored to the
+	 *  screen-edge side.
+	 */
+	grownPx: number,
 	/**
 	 *  Non-zero while the glass moves: how far it moved toward the screen
 	 *  edge (negative: away from it). The UI animates it there with a
@@ -76,6 +245,247 @@ export type DockPulse = null;
 
 /**  Dock size, as the UI sees it. */
 export type DockSizeName = "s" | "m" | "l";
+
+/**  One window of an app in the dock. */
+export type DockWindowInfo = {
+	/**  The window's handle, as text (it can be larger than a JS number). */
+	id: string,
+	title: string,
+	minimized: boolean,
+};
+
+/**
+ *  Esc was pressed during a drag: the UI cancels it (and then reports it
+ *  with `dragApp`, as `escape`).
+ */
+export type DragEscape = null;
+
+/**  The flyout changed, or went (`None`). */
+export type FlyoutChanged = FlyoutChanged_Serialize | FlyoutChanged_Deserialize;
+
+/**  The flyout changed, or went (`None`). */
+export type FlyoutChanged_Deserialize = FlyoutView_Deserialize | null;
+
+/**  The flyout changed, or went (`None`). */
+export type FlyoutChanged_Serialize = FlyoutView_Serialize | null;
+
+/**  What the flyout window shows. */
+export type FlyoutContent = FlyoutContent_Serialize | FlyoutContent_Deserialize;
+
+/**  What the flyout window shows. */
+export type FlyoutContent_Deserialize = 
+/**
+ *  An app's name and how many windows it has (the UI adds the count
+ *  from 2).
+ */
+{ kind: "tooltip"; name: string; windows: number } | 
+/**
+ *  An app dragged off the dock: its icon (a data URL, when Windows gave
+ *  one) in a faded tile, with "Let go to cancel" under it.
+ */
+{ kind: "ghost"; name: string; icon?: string | null };
+
+/**  What the flyout window shows. */
+export type FlyoutContent_Serialize = 
+/**
+ *  An app's name and how many windows it has (the UI adds the count
+ *  from 2).
+ */
+{ kind: "tooltip"; name: string; windows: number } | 
+/**
+ *  An app dragged off the dock: its icon (a data URL, when Windows gave
+ *  one) in a faded tile, with "Let go to cancel" under it.
+ */
+{ kind: "ghost"; name: string; icon: string | null };
+
+/**
+ *  `seq` changes with everything shown; the UI answers `flyout_drawn` with
+ *  its size once it has laid it out.
+ */
+export type FlyoutView = FlyoutView_Serialize | FlyoutView_Deserialize;
+
+/**
+ *  `seq` changes with everything shown; the UI answers `flyout_drawn` with
+ *  its size once it has laid it out.
+ */
+export type FlyoutView_Deserialize = {
+	seq: number,
+	content: FlyoutContent_Deserialize,
+	/**  Windows' transparency effects are off: drawn solid. */
+	solid: boolean,
+	look: GlassLook,
+};
+
+/**
+ *  `seq` changes with everything shown; the UI answers `flyout_drawn` with
+ *  its size once it has laid it out.
+ */
+export type FlyoutView_Serialize = {
+	seq: number,
+	content: FlyoutContent_Serialize,
+	/**  Windows' transparency effects are off: drawn solid. */
+	solid: boolean,
+	look: GlassLook,
+};
+
+/**
+ *  The dock shortcut was pressed and the dock is in front: the UI puts
+ *  keyboard focus on the app in front, else the first app.
+ */
+export type FocusApps = null;
+
+/**
+ *  How a popup draws its glass: the tone picked from what is behind it,
+ *  and whether that patch is mixed enough to need the guard fill (the
+ *  Clear base at 62% Light or 55% Dark) to keep its ink at 4.5:1.
+ */
+export type GlassLook = {
+	dark: boolean,
+	guard: boolean,
+};
+
+/**  A menu opened, or closed (`None`). */
+export type MenuChanged = MenuChanged_Serialize | MenuChanged_Deserialize;
+
+/**  A menu opened, or closed (`None`). */
+export type MenuChanged_Deserialize = MenuView_Deserialize | null;
+
+/**  A menu opened, or closed (`None`). */
+export type MenuChanged_Serialize = MenuView_Serialize | null;
+
+/**  A 16 px icon in a menu row (Figma's Fluent icons). */
+export type MenuIcon = "none" | "document" | "desktop" | "pin" | "dismiss";
+
+/**  One row of a menu. */
+export type MenuItem = MenuItem_Serialize | MenuItem_Deserialize;
+
+/**  One row of a menu. */
+export type MenuItem_Deserialize = {
+	id: number,
+	label: string,
+	icon: MenuIcon,
+	/**  A key hint at the row's end ("Alt + F4"). */
+	hint?: string | null,
+};
+
+/**  One row of a menu. */
+export type MenuItem_Serialize = {
+	id: number,
+	label: string,
+	icon: MenuIcon,
+	/**  A key hint at the row's end ("Alt + F4"). */
+	hint: string | null,
+};
+
+/**  A part of a menu; parts are separated by dividers. */
+export type MenuSection = MenuSection_Serialize | MenuSection_Deserialize;
+
+/**  A part of a menu; parts are separated by dividers. */
+export type MenuSection_Deserialize = {
+	heading?: string | null,
+	items: MenuItem_Deserialize[],
+};
+
+/**  A part of a menu; parts are separated by dividers. */
+export type MenuSection_Serialize = {
+	heading: string | null,
+	items: MenuItem_Serialize[],
+};
+
+/**
+ *  The menu on screen. `seq` changes with every menu; the UI answers
+ *  `menu_drawn(seq)` once it has painted it.
+ */
+export type MenuView = MenuView_Serialize | MenuView_Deserialize;
+
+/**
+ *  The menu on screen. `seq` changes with every menu; the UI answers
+ *  `menu_drawn(seq)` once it has painted it.
+ */
+export type MenuView_Deserialize = {
+	seq: number,
+	sections: MenuSection_Deserialize[],
+	/**  Opened from the keyboard: focus starts on the first row. */
+	keyboard: boolean,
+	/**  Windows' transparency effects are off: the card is drawn solid. */
+	solid: boolean,
+	look: GlassLook,
+};
+
+/**
+ *  The menu on screen. `seq` changes with every menu; the UI answers
+ *  `menu_drawn(seq)` once it has painted it.
+ */
+export type MenuView_Serialize = {
+	seq: number,
+	sections: MenuSection_Serialize[],
+	/**  Opened from the keyboard: focus starts on the first row. */
+	keyboard: boolean,
+	/**  Windows' transparency effects are off: the card is drawn solid. */
+	solid: boolean,
+	look: GlassLook,
+};
+
+/**  The previews changed, or closed (`None`). */
+export type PreviewChanged = PreviewChanged_Serialize | PreviewChanged_Deserialize;
+
+/**  The previews changed, or closed (`None`). */
+export type PreviewChanged_Deserialize = WindowPreview | null;
+
+/**  The previews changed, or closed (`None`). */
+export type PreviewChanged_Serialize = WindowPreview | null;
+
+/**
+ *  One window in the previews: its tile, and where DWM draws its live
+ *  thumbnail (the UI leaves that part clear; for a minimised window it
+ *  shows the app's icon there instead).
+ */
+export type PreviewTile = {
+	id: string,
+	title: string,
+	minimized: boolean,
+	frame: PxRect,
+	thumb: PxRect,
+	/**
+	 *  Wholly in view: its thumbnail is drawn. A tile scrolled off (or
+	 *  peeking in at a side) shows the app's icon in its place.
+	 */
+	shown: boolean,
+};
+
+/**
+ *  A rectangle in physical pixels from the top left of the window it
+ *  belongs to (the UI divides by `devicePixelRatio`, as for the placement).
+ */
+export type PxRect = {
+	x: number,
+	y: number,
+	width: number,
+	height: number,
+};
+
+/**
+ *  The previews of one app's windows. `seq` changes with every layout; the
+ *  UI answers `preview_drawn(seq)` once it has painted it.
+ */
+export type WindowPreview = {
+	seq: number,
+	key: string,
+	name: string,
+	tiles: PreviewTile[],
+	/**
+	 *  With more windows than fit: the first tile in view, and how many
+	 *  are. The card scrolls by whole tiles.
+	 */
+	first: number,
+	visible: number,
+	/**
+	 *  Windows' transparency effects are off: the card is drawn solid, as
+	 *  Windows draws its own surfaces then.
+	 */
+	solid: boolean,
+	look: GlassLook,
+};
 
 /* Tauri Specta runtime */
 type EventEmit<T> = [T] extends [null] ? () => Promise<void> : (payload: T) => Promise<void>;
