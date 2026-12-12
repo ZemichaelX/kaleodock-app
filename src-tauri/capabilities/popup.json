@@ -15,6 +15,7 @@
     "allow-get-flyout",
     "allow-get-menu",
     "allow-get-preview",
+    "allow-get-solid",
     "allow-hide-preview",
     "allow-menu-choose",
     "allow-menu-drawn",

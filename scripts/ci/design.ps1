@@ -680,6 +680,25 @@ function Test-TransparencyOff {
             Move-Pointer 0 0
             Stop-Dock $dock $run.Process
         }
+
+        # Started with the setting already off: solid from the first frame,
+        # with no switch to hear.
+        Set-Transparency $false
+        $at = Get-LogLength
+        $run = Start-Dock $dock
+        try {
+            Wait-Until -TimeoutMs 10000 -What 'menus and tooltips ready' -Condition { (Read-LogSince $at) -match 'tooltips ready' } | Out-Null
+            Assert ((Read-LogSince $at) -match 'transparency effects: off, surfaces solid') "$script:prefix the dock starts solid with transparency effects off"
+            Move-Pointer 0 0
+            Start-Sleep -Milliseconds 600
+            Assert-Solid 'dock' $dockTone 'started with them off'
+            Save-Dock 'g-started-off'
+        } catch {
+            Assert $false "$script:prefix started off: $($_.Exception.Message)"
+        } finally {
+            Set-Transparency $true
+            Stop-Dock $dock $run.Process
+        }
     }
 }
 
