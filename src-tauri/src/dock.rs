@@ -57,6 +57,12 @@ const MOVE_TIMEOUT: Duration = Duration::from_millis(1500);
 /// this list.
 const DISABLED_FEATURES: &[&str] = &["msWebOOUI", "msPdfOOUI", "msSmartScreenProtection"];
 
+/// Chromium features we turn on in every web view: the network service runs
+/// in the browser process, not a process of its own. Measured on CI at
+/// Normal memory: one process and about 3.5 MB fewer. Our pages load only
+/// local files.
+const ENABLED_FEATURES: &[&str] = &["NetworkServiceInProcess2"];
+
 /// Every Kaleo surface shares one renderer process. Measured on CI, a second
 /// web view costs about 4 MB this way instead of about 19 MB. The trade-off:
 /// a renderer crash takes every surface down at once, so they are reloaded
@@ -89,11 +95,15 @@ pub fn browser_args() -> String {
         .iter()
         .map(|&feature| feature.to_owned())
         .chain(extra.off);
-    let mut args = format!("--disable-features={}", off.collect::<Vec<_>>().join(","));
-    if !extra.on.is_empty() {
-        args.push_str(" --enable-features=");
-        args.push_str(&extra.on.join(","));
-    }
+    let on = ENABLED_FEATURES
+        .iter()
+        .map(|&feature| feature.to_owned())
+        .chain(extra.on);
+    let mut args = format!(
+        "--disable-features={} --enable-features={}",
+        off.collect::<Vec<_>>().join(","),
+        on.collect::<Vec<_>>().join(",")
+    );
     let shared = shared.then(|| SHARED_RENDERER.to_owned());
     for switch in extra.switches.into_iter().chain(shared) {
         args.push(' ');

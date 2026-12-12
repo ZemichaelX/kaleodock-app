@@ -204,16 +204,6 @@ $all = @(
     Measure-Run 'Bench: dock + 1 web view, shipped settings' $bench 'webviews=1,renderer-limit'
     Measure-Run 'Bench: dock + 3 web views, shipped settings' $bench 'webviews=3,renderer-limit'
     Measure-Run 'Bench: dock + native layered window, Normal' $bench 'native,memory-normal,renderer-limit'
-    # WebView2 options, one at a time, against "memory kept Normal" above
-    # (the trim off, so the difference shows).
-    Measure-Run 'Bench Normal: no background networking' $bench 'memory-normal,renderer-limit,switch=--disable-background-networking'
-    Measure-Run 'Bench Normal: no component updates' $bench 'memory-normal,renderer-limit,switch=--disable-component-update'
-    Measure-Run 'Bench Normal: no crash reporter' $bench 'memory-normal,renderer-limit,switch=--disable-crash-reporter'
-    Measure-Run 'Bench Normal: GPU in the browser process' $bench 'memory-normal,renderer-limit,switch=--in-process-gpu'
-    Measure-Run 'Bench Normal: network service in the browser process' $bench 'memory-normal,renderer-limit,on=NetworkServiceInProcess+NetworkServiceInProcess2'
-    Measure-Run 'Bench Normal: V8 lite mode' $bench 'memory-normal,renderer-limit,switch=--js-flags=--lite-mode'
-    Measure-Run 'Bench Normal: no spare renderer, no back-forward cache' $bench 'memory-normal,renderer-limit,off=SpareRendererForSitePerProcess+BackForwardCache'
-    Measure-Run 'Bench Normal: all of the above' $bench 'memory-normal,renderer-limit,switch=--disable-background-networking+--disable-component-update+--disable-crash-reporter+--in-process-gpu+--js-flags=--lite-mode,on=NetworkServiceInProcess+NetworkServiceInProcess2,off=SpareRendererForSitePerProcess+BackForwardCache'
 )
 $memory = @(Measure-Memory $dock)
 # The idle trim (Low after 10 s) holds on this VM but not always on a PC in
