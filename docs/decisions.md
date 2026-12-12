@@ -6,7 +6,8 @@ Updated 2026-12-08. Don't invent other facts; ask the owner.
 - Platform: Windows 10/11, x64 first.
 - Concept: a dock that replaces the taskbar, a live Island at the top, and Scenes.
 - Scenes: seven. Focus (Alt+1), Game (Alt+2), Stream (Alt+3), Chill (Alt+4), Night (Alt+5), Code (Alt+6), Create (Alt+7); Alt+0 back to Desktop.
-- Island v1 states only: now playing, timer/pomodoro (incl. Timer done), charging, app launched, Do Not Disturb. Notifications never use the Island: a toast from the dock's right end and a list from the tray bell.
+- Island v1 states: now playing, timer/pomodoro (incl. Timer done), charging, app launched, Do Not Disturb, next event (iCal). Build spec: docs/island-2.md. Notifications never use the Island.
+- Reading Windows notifications needs package identity, and v1 launches unsigned. So the notification toast and list, and the Island's sign-in code state, wait for signing and come as a free update.
 - Dock: edge bottom (default), top, left, right; nav-width or compact pill; size S, M, L (heights 48, 62, 76 px at 100%, final). Tray tiles: Battery (liquid, slosh on drag; Ring and Dots styles), Wi-Fi, Sound, Clock. Taskbar parts: tray overflow, privacy dots, language, toast, notification list, window previews, app right-click menu, badges/progress/attention, show desktop, calendar flyout, full-screen auto-hide. Multi-monitor later: in v1 the dock is on the primary screen only, and other screens keep their Windows taskbars.
 - Control Center: Wi-Fi, Bluetooth, airplane mode, volume and output switch, mic mute, brightness, Do Not Disturb; night light and battery saver best effort.
 - Smart moments, one switch each: Focus when a meeting starts, pause music on a call, AI limit warning, renewal reminder, quiet hours.
@@ -20,8 +21,7 @@ Updated 2026-12-08. Don't invent other facts; ask the owner.
 - First start after install: a one-time slower start is acceptable, but keep it as short as possible and measure it on a real PC.
 - Fonts: Funnel Display + Funnel Sans; JetBrains Mono for code text only. Never #FFFFFF.
 - Price: "$6.99 launch price. Goes up to $9.99 later." No dates. One-time, lifetime, all future updates. Sold through Paddle (merchant of record).
-- No free trial. Refund: 14 days.
-- Before activation: with no valid key, the app's first start shows only an "Enter your license key" window. It does not hide the taskbar or take over anything until it is activated.
+- Trial: 7 days, free, every feature, no card. It is tied to an anonymous device ID, nothing else. When it ends, the app restores the Windows taskbar and shows only the "Enter your license key" window until a key is activated. Refund: 14 days.
 - Distribution at launch: our own NSIS installer, unsigned for now.
 - License: 3 PCs per key. Keys look like KD-XXXX-XXXX-XXXX-XXXX. Activation, deactivation and validation through the site API (see docs/app-kickoff.md item 14). The check sends only the key and an anonymous device ID. Activation tokens are Ed25519-signed, valid 30 days offline; the app re-validates at least daily when online.
 - Privacy: no account, no telemetry. Only the license check and widgets the user turns on go online.
