@@ -56,17 +56,18 @@
     inset 0 -2px 8px var(--kd-rim-shade);
 }
 
+/* A popup over a mixed patch (light and dark both behind it), where the
+   Clear glass can't hold its ink at 4.5:1: glass/guard, Light 62%, Dark
+   55%. The core decides (kaleo_core::tone::pick_patch). */
+.kd-glass[data-guard],
+[data-guard] .kd-glass {
+  --kd-glass-fill: var(--kd-glass-guard);
+}
+
 /* Transparency effects off in Windows: the same glass, solid. */
 .kd-glass[data-solid],
 [data-solid] .kd-glass {
-  --kd-glass-fill: #fbfaf7;
-}
-
-@media (prefers-color-scheme: dark) {
-  .kd-glass[data-solid],
-  [data-solid] .kd-glass {
-    --kd-glass-fill: #0e1014;
-  }
+  --kd-glass-fill: var(--kd-glass-base);
 }
 
 /* Windows high contrast: system colours, no glass. */

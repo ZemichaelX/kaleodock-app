@@ -178,7 +178,9 @@
   --kd-rim-highlight: #FBFAF7BF;
   --kd-rim-shade: #16181B14;
   --kd-shadow-drop: #16181B1F;
+  --kd-glass-guard: #FBFAF79E;
   --kd-glass-clear-fill: #FBFAF71A;
+  --kd-glass-base: #FBFAF7;
   --kd-accent-mark: #1F7A6B;
   --kd-shadow-clear: 0px 12px 32px #16181B1F;
 }
@@ -201,8 +203,64 @@
     --kd-rim-highlight: #FBFAF74D;
     --kd-rim-shade: #00000047;
     --kd-shadow-drop: #00000047;
+    --kd-glass-guard: #0E10148C;
     --kd-glass-clear-fill: #0E101433;
+    --kd-glass-base: #0E1014;
     --kd-accent-mark: #7FD8C6;
     --kd-shadow-clear: 0px 12px 32px #00000047;
   }
+}
+
+[data-tone="light"] {
+  --kd-ink-primary: #16181B;
+  --kd-ink-secondary: #2A2E33;
+  --kd-ink-tertiary: #4A4F56;
+  --kd-page-raised: #F8F6F1;
+  --kd-fill-well: #FBFAF76B;
+  --kd-fill-well-strong: #16181B1A;
+  --kd-fill-track: #16181B1F;
+  --kd-chip-base: #FBFAF7B8;
+  --kd-line-divider: #16181B1A;
+  --kd-state-up: #0F6340;
+  --kd-state-down: #9A2B18;
+  --kd-state-warn: #6A4208;
+  --level-charge: #1F7A6B;
+  --level-low: #E29624;
+  --level-critical: #CE412B;
+  --kd-rim-edge: #FBFAF78C;
+  --kd-rim-top: #FBFAF78C;
+  --kd-rim-side: #FBFAF78C;
+  --kd-rim-bottom: #FBFAF78C;
+  --kd-rim-highlight: #FBFAF7BF;
+  --kd-rim-shade: #16181B14;
+  --kd-shadow-drop: #16181B1F;
+  --kd-glass-guard: #FBFAF79E;
+  --kd-glass-clear-fill: #FBFAF71A;
+  --kd-glass-base: #FBFAF7;
+  --kd-accent-mark: #1F7A6B;
+  --kd-shadow-clear: 0px 12px 32px #16181B1F;
+}
+
+[data-tone="dark"] {
+  --kd-ink-primary: #F4F1EA;
+  --kd-ink-secondary: #E2DED6;
+  --kd-ink-tertiary: #B5B1A9;
+  --kd-fill-well: #F4F1EA14;
+  --kd-fill-well-strong: #F4F1EA24;
+  --kd-fill-track: #F4F1EA2E;
+  --kd-line-divider: #F4F1EA1F;
+  --kd-state-up: #8BE8B8;
+  --kd-state-down: #FFAD9E;
+  --kd-rim-edge: #FBFAF738;
+  --kd-rim-top: #FBFAF738;
+  --kd-rim-side: #FBFAF71A;
+  --kd-rim-bottom: #FBFAF708;
+  --kd-rim-highlight: #FBFAF74D;
+  --kd-rim-shade: #00000047;
+  --kd-shadow-drop: #00000047;
+  --kd-glass-guard: #0E10148C;
+  --kd-glass-clear-fill: #0E101433;
+  --kd-glass-base: #0E1014;
+  --kd-accent-mark: #7FD8C6;
+  --kd-shadow-clear: 0px 12px 32px #00000047;
 }

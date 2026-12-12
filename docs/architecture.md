@@ -219,11 +219,18 @@ over 1 s names the step where it fell behind ("Starts over 1 s" in the job
 summary).
 
 How to read the memory columns:
+- **Private working set**: what Task Manager's Memory column shows, the
+  memory a user sees the app use. The 150 MB budget is held to this, summed
+  over every Kaleo process (the app, the watchdog and every WebView2
+  process). The perf job reads it at idle after start-up and again 10
+  minutes after start, after the dock has been used (tooltips, previews, a
+  menu), and fails over 150 MB ("Memory as Task Manager shows it" in the
+  job summary).
 - **Private bytes** (commit): memory the processes have reserved for
-  themselves. The strictest number, and the one the 150 MB budget is held to.
+  themselves, which Windows can page out. Reported beside it, not held to
+  the budget.
 - **Working set**: pages in RAM right now, shared ones (system DLLs) counted
   in each process.
-- **Private working set**: what Task Manager's Memory column shows.
 
 ### Start-up and idle cost of what ships
 
@@ -286,8 +293,8 @@ How to read the memory columns:
 
 Against the budgets:
 - **Idle CPU, under 1%:** 0.08 to 0.16% for all 8 processes together.
-- **RAM, under 150 MB in total:** 94 to 99 MB of private bytes, WebView2
-  included; about 8 MB in Task Manager's terms.
+- **RAM, under 150 MB in total:** about 8 MB in Task Manager's terms
+  (private working set), WebView2 included; 94 to 99 MB of private bytes.
 - **Start-up, under 1 s:** 0.6 to 0.97 s from process start to the dock on
   screen, the first start after installing included. The installer creates
   the WebView2 profile in a hidden window (`kaleo-dock --warm-up`, 3.5 s, part

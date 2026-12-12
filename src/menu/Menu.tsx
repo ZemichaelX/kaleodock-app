@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
+import { lookAttributes } from "../design/look";
 import type { MenuCore, MenuView } from "../ipc/core";
 import "./Menu.css";
 
@@ -95,6 +96,7 @@ export function Menu({ core }: MenuProps) {
       role="menu"
       tabIndex={-1}
       data-solid={menu.solid || undefined}
+      {...lookAttributes(menu.look)}
       onKeyDown={(event) => {
         if (event.key === "Escape") {
           event.preventDefault();

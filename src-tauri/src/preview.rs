@@ -32,7 +32,9 @@ use tauri_specta::Event;
 use tracing::{debug, info, warn};
 use windows::Win32::Foundation::HWND;
 
-use crate::ipc::{APPS, DockWindowInfo, PreviewChanged, PreviewTile, PxRect, WindowPreview};
+use crate::ipc::{
+    APPS, DockWindowInfo, GlassLook, PreviewChanged, PreviewTile, PxRect, WindowPreview,
+};
 
 pub const LABEL: &str = "preview";
 /// After the dock is on screen, so start-up never waits for this.
@@ -75,6 +77,9 @@ struct Previews {
     /// earlier departure does nothing.
     token: u64,
     seq: u32,
+    /// Read from what is behind the card as it appears, and kept while it
+    /// is on screen: read again then, it would read the card.
+    look: GlassLook,
     shadow: SurfaceShadow,
 }
 
@@ -169,7 +174,7 @@ fn create(app: &AppHandle) {
         }
     };
     popup::make_popup(hwnd);
-    if !popup::blur_behind(hwnd) {
+    if !crate::dock::popup_blur(hwnd) {
         warn!("no blur behind the window previews");
     }
     crate::memory::match_level(app, &window);
@@ -189,6 +194,7 @@ fn create(app: &AppHandle) {
                 hovered: false,
                 token: 0,
                 seq: 0,
+                look: GlassLook::default(),
                 shadow: SurfaceShadow::default(),
             });
         }
@@ -423,6 +429,16 @@ impl Previews {
         true
     }
 
+    /// Picks the card's look from what is behind `card`, before it
+    /// appears. The tooltip goes first, off the screen that is read.
+    fn look_behind(&mut self, card: Rect, scale: f64) {
+        if crate::flyout::current().is_some() {
+            crate::flyout::hide_now();
+            popup::settle();
+        }
+        self.look = crate::tone::look_behind(card, scale, "previews");
+    }
+
     /// Puts the card on screen. The tooltip goes first: never both.
     fn appear(&mut self) {
         crate::flyout::hide_now();
@@ -468,6 +484,9 @@ impl Previews {
             self.hide();
             return;
         };
+        if !self.visible {
+            self.look_behind(card, dock.scale);
+        }
         if !self.place_card(card, dock.scale) {
             return;
         }
@@ -475,13 +494,8 @@ impl Previews {
             debug!(windows = app.windows.len(), "previews: shown");
             self.appear();
         }
-        self.shadow.show(
-            self.hwnd,
-            card,
-            CARD_RADIUS,
-            dock.scale,
-            crate::tone::current().is_dark(),
-        );
+        self.shadow
+            .show(self.hwnd, card, CARD_RADIUS, dock.scale, self.look.dark);
         if self.wheel.is_none() {
             self.wheel = WheelHook::install(on_wheel);
             if self.wheel.is_none() {
@@ -523,6 +537,7 @@ impl Previews {
             first: u32::try_from(first).unwrap_or(0),
             visible: u32::try_from(visible).unwrap_or(0),
             solid: !kaleo_core::win::theme::transparency_on(),
+            look: self.look,
         };
         debug!(seq = self.seq, first, visible, "previews: laid out");
         set_shown(Some(&preview));

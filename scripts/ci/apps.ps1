@@ -119,20 +119,6 @@ function Open-AppMenu($Element) {
     return Open-ContextMenu $c.X $c.Y
 }
 
-# A bright or a dark window behind the dock and its previews, in a process
-# of its own. Returns the process; stop it when done.
-function Start-Backdrop([string]$Color) {
-    $shell = (Get-Process -Id $PID).Path
-    $process = Start-Process -FilePath $shell -PassThru -WindowStyle Hidden -ArgumentList @(
-        '-NoProfile', '-File', (Join-Path $PSScriptRoot 'backdrop.ps1'), '-Color', $Color)
-    Wait-Until -TimeoutMs 15000 -What "backdrop $Color" -Condition {
-        $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo CI backdrop')
-        $hwnd -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($hwnd)
-    } | Out-Null
-    Start-Sleep -Milliseconds 500
-    return $process
-}
-
 # Opens Notepad windows until there are $Count.
 # Each window opens its own file, so each tile has its own title and a
 # scroll shows as a different set of titles in view.

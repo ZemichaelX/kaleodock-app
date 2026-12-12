@@ -31,7 +31,7 @@ use tauri_specta::Event;
 use tracing::{debug, info, warn};
 use windows::Win32::Foundation::HWND;
 
-use crate::ipc::{MenuChanged, MenuIcon, MenuItem, MenuSection, MenuView, PxRect};
+use crate::ipc::{GlassLook, MenuChanged, MenuIcon, MenuItem, MenuSection, MenuView, PxRect};
 
 pub const LABEL: &str = "menu";
 /// The longest the card waits for the UI to paint a menu.
@@ -66,6 +66,7 @@ struct Open {
     rect: Rect,
     radius: i32,
     scale: f64,
+    look: GlassLook,
     keyboard: bool,
     chosen: Option<Chosen>,
     revealed: bool,
@@ -153,7 +154,7 @@ pub fn create(app: &AppHandle) {
         }
     };
     popup::make_popup(hwnd);
-    if !popup::blur_behind(hwnd) {
+    if !crate::dock::popup_blur(hwnd) {
         warn!("no blur behind the menus");
     }
     if !popup::watch_deactivate(hwnd, on_deactivate) {
@@ -342,6 +343,10 @@ impl Menus {
         keyboard: bool,
         chosen: Chosen,
     ) {
+        // Something of ours on screen goes first; what is behind the menu
+        // is read once the desktop is drawn without it.
+        let covered =
+            self.open.is_some() || crate::preview::showing() || crate::flyout::current().is_some();
         if let Some(open) = &self.open {
             if open.owner == owner && !keyboard {
                 debug!("menus: closed by a second right-click");
@@ -387,6 +392,10 @@ impl Menus {
             dock.scale,
         );
         let radius = kaleo_core::appbar::to_px(RADIUS_DIP, dock.scale);
+        if covered {
+            popup::settle();
+        }
+        let look = crate::tone::look_behind(rect, dock.scale, "menu");
         self.seq = self.seq.wrapping_add(1);
         let sections: Vec<MenuSection> = sections
             .into_iter()
@@ -397,6 +406,7 @@ impl Menus {
             sections,
             keyboard,
             solid: !kaleo_core::win::theme::transparency_on(),
+            look,
         };
         set_shown(Some(view));
         self.open = Some(Open {
@@ -405,6 +415,7 @@ impl Menus {
             rect,
             radius,
             scale: dock.scale,
+            look,
             keyboard,
             chosen: Some(chosen),
             revealed: false,
@@ -448,13 +459,8 @@ impl Menus {
             open.rect.height(),
             open.radius,
         );
-        self.shadow.show(
-            self.hwnd,
-            open.rect,
-            RADIUS_DIP,
-            open.scale,
-            crate::tone::current().is_dark(),
-        );
+        self.shadow
+            .show(self.hwnd, open.rect, RADIUS_DIP, open.scale, open.look.dark);
         let active = popup::take_foreground(self.hwnd);
         if !active {
             warn!("menus: Windows kept the keyboard elsewhere");

@@ -6,6 +6,7 @@ import type {
   PxRect,
   WindowPreview,
 } from "../ipc/core";
+import { lookAttributes } from "../design/look";
 import { useIcons } from "../dock/useApps";
 import "./Previews.css";
 
@@ -108,6 +109,7 @@ export function Previews({ core }: PreviewsProps) {
       data-more-before={more.before || undefined}
       data-more-after={more.after || undefined}
       data-solid={preview.solid || undefined}
+      {...lookAttributes(preview.look)}
       onPointerEnter={() => void core.setPreviewHovered(true)}
       onPointerLeave={() => void core.setPreviewHovered(false)}
       onKeyDown={onKeyDown}

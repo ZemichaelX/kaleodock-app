@@ -77,6 +77,18 @@ pub fn webview_data_dir() -> PathBuf {
     taskbar_guard::paths::data_dir().join("WebView2")
 }
 
+/// Windows' blur behind a popup's window (`hwnd`, ours), or none with
+/// `KALEO_BLUR=off`: for screenshots on a PC without a graphics card,
+/// where Windows draws the blur black (CI). Over one flat colour a blur
+/// changes nothing, so a popup shot there over a flat window is what a PC
+/// shows. Returns `false` where Windows refused.
+pub fn popup_blur(hwnd: HWND) -> bool {
+    if std::env::var_os("KALEO_BLUR").is_some_and(|value| value.eq_ignore_ascii_case("off")) {
+        return kaleo_core::win::popup::no_blur(hwnd);
+    }
+    kaleo_core::win::popup::blur_behind(hwnd)
+}
+
 /// Where everything is, in physical pixels, once placed.
 #[derive(Debug, Clone, Copy)]
 struct Placed {

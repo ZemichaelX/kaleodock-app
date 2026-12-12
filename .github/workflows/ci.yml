@@ -261,6 +261,7 @@ jobs:
           path: |
             ${{ runner.temp }}/measurements.json
             ${{ runner.temp }}/hover.json
+            ${{ runner.temp }}/memory.json
       - name: Logs
         if: always()
         shell: pwsh

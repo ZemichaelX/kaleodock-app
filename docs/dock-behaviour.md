@@ -282,7 +282,18 @@ menus, tooltip, the dragged tile and its label) uses one style,
   popup's window; the "Let go to cancel" label draws it in CSS.
 - Legibility: with this tint, ink keeps 4.5:1 over windows of the glass's
   own tone as far as mid-grey (Light glass down to `#737373`, Dark glass up
-  to `#777777`), not over a window of the opposite tone.
+  to `#777777`), not over a window of the opposite tone. So each popup (a
+  menu, the previews, the tooltip, the dragged tile and its label) picks
+  its own tone from what is behind it, the way the dock does from the
+  wallpaper: just before it shows, the screen where it goes is read in
+  16 px cells (Windows' blur mixes about that much into one), and the tone
+  that keeps its ink at 4.5:1 over every cell wins, the dock's rule first.
+  Where neither does (light and dark both behind it), the fill is
+  glass/guard: the Clear base at 62% Light, 55% Dark (`--kd-glass-guard`,
+  the same rule as the site and Figma). The pixels are averaged and
+  dropped at once; nothing is kept. Previews and the dragged tile keep the
+  look read when they first show (read again while on screen, they would
+  read themselves).
 
 ## The matrix
 

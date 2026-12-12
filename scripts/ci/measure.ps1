@@ -117,6 +117,70 @@ if (Test-Path $script:LogFile) {
 # The installer warms the WebView2 profile (kaleo-dock --warm-up), so the
 # first start below is the one a user gets right after installing.
 
+# Memory as a user sees it: Task Manager's Memory column (the private
+# working set) summed over every Kaleo process, WebView2's included, with
+# commit (private bytes) beside it. Read at idle after start-up, then the
+# dock is used (the pointer rests on each app, so tooltips and previews
+# show, and a menu opens and closes) and left alone until 10 minutes after
+# it started, and read again. The budget is 150 MB.
+$MemoryBudgetMB = 150
+function Get-MemoryRows([int]$RootId) {
+    $perf = @{}
+    Get-CimInstance Win32_PerfFormattedData_PerfProc_Process | ForEach-Object { $perf[[int]$_.IDProcess] = $_ }
+    foreach ($p in Get-DockProcessTree $RootId) {
+        $proc = Get-Process -Id $p.ProcessId -ErrorAction SilentlyContinue
+        if (-not $proc) { continue }
+        [pscustomobject]@{
+            Role = Get-Role $p
+            Pid = $p.ProcessId
+            PrivateWsMB = [math]::Round(($perf[[int]$p.ProcessId].WorkingSetPrivate ?? 0) / 1MB, 1)
+            CommitMB = [math]::Round($proc.PrivateMemorySize64 / 1MB, 1)
+        }
+    }
+}
+function Get-MemorySample([string]$When, [int]$RootId, [double]$AtSeconds) {
+    $rows = @(Get-MemoryRows $RootId)
+    $sample = [pscustomobject]@{
+        When = $When
+        AtSeconds = [math]::Round($AtSeconds)
+        Processes = $rows.Count
+        PrivateWsMB = [math]::Round(($rows | Measure-Object PrivateWsMB -Sum).Sum, 1)
+        CommitMB = [math]::Round(($rows | Measure-Object CommitMB -Sum).Sum, 1)
+        Breakdown = $rows
+    }
+    Write-Host "KALEO_MEMORY $($sample | ConvertTo-Json -Compress -Depth 3)"
+    return $sample
+}
+function Measure-Memory([string]$Exe) {
+    $opened = @(1..2 | ForEach-Object { Start-Process notepad -PassThru })
+    $run = Start-Dock $Exe
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    try {
+        Start-Sleep -Seconds 45
+        $samples = @(Get-MemorySample 'Idle after start-up' $run.Process.Id $clock.Elapsed.TotalSeconds)
+        # Used: the pointer rests on each slot along the dock, then a menu.
+        $win = Get-DockWindowRect
+        $y = $win.Bottom - [int](($win.Bottom - $win.Top) / 4)
+        for ($x = $win.Left + 40; $x -lt $win.Right - 20; $x += 48) {
+            Move-Pointer $x $y
+            Start-Sleep -Milliseconds 1200
+        }
+        $mid = [int](($win.Left + $win.Right) / 2)
+        Send-Click $mid $y $true
+        Start-Sleep -Seconds 1
+        Send-Click $mid $y $true
+        [void][KaleoCi.Native]::SetCursorPos(0, 0)
+        $left = 600 - $clock.Elapsed.TotalSeconds
+        if ($left -gt 0) { Start-Sleep -Seconds ([int][math]::Ceiling($left)) }
+        $samples += Get-MemorySample '10 minutes after start, used then idle' $run.Process.Id $clock.Elapsed.TotalSeconds
+        return $samples
+    } finally {
+        Stop-Dock $Exe $run.Process
+        $opened | Stop-Process -Force -ErrorAction SilentlyContinue
+        Start-Sleep -Seconds 2
+    }
+}
+
 $bench = Join-Path $BenchDir 'kaleo-dock-bench.exe'
 $all = @(
     Measure-Run 'Installed, first start (profile warmed by the installer)' $dock
@@ -138,6 +202,7 @@ $all = @(
     Measure-Run 'Bench: dock + 3 web views, shipped settings' $bench 'webviews=3,renderer-limit'
     Measure-Run 'Bench: dock + native layered window, Normal' $bench 'native,memory-normal,renderer-limit'
 )
+$memory = Measure-Memory $dock
 
 # Hover: park the pointer off the dock, wait, move it onto the probe slot
 # (SetCursorPos makes Windows send the mouse move), and read the first-frame
@@ -270,6 +335,21 @@ $($stepLines -join "`n")
 if ($slowStarts) {
     $summary += "`n`nStarts over 1 s:`n`n$(($slowStarts | ForEach-Object { "- $_" }) -join "`n")`n"
 }
+$memoryLines = $memory | ForEach-Object {
+    $roles = ($_.Breakdown | Group-Object Role | ForEach-Object { "$($_.Name) $([math]::Round(($_.Group | Measure-Object PrivateWsMB -Sum).Sum, 1))" }) -join ', '
+    "| $($_.When) | $($_.AtSeconds) | $($_.Processes) | $($_.PrivateWsMB) | $($_.CommitMB) | $roles |"
+}
+$summary += @"
+
+
+### Memory as Task Manager shows it (budget $MemoryBudgetMB MB)
+
+Memory = Task Manager's Memory column (private working set), summed over every Kaleo process: the app, the watchdog and every WebView2 process. Commit = private bytes those processes have reserved, which Windows can page out; shown beside it, not held to the budget. Two Notepad windows are open; between the two readings the pointer rests on each slot (tooltips, previews) and a menu opens and closes.
+
+| When | s after start | Processes | Memory MB | Commit MB | Memory MB by process |
+|---|---|---|---|---|---|
+$($memoryLines -join "`n")
+"@
 $hoverLines = $hover | ForEach-Object {
     "| $($_.Label) | $($_.MedianMs) | $($_.MaxMs) | $($_.FromLow) of $($_.Samples.Count) | $($_.Missed) | $($_.Samples -join ', ') | $($_.LevelSwitchUs -join ', ') |"
 }
@@ -287,9 +367,12 @@ $($hoverLines -join "`n")
 $summary | Out-File -Append -FilePath $env:GITHUB_STEP_SUMMARY
 $all | ConvertTo-Json -Depth 5 | Out-File (Join-Path $env:RUNNER_TEMP 'measurements.json')
 $hover | ConvertTo-Json -Depth 4 | Out-File (Join-Path $env:RUNNER_TEMP 'hover.json')
+$memory | ConvertTo-Json -Depth 4 | Out-File (Join-Path $env:RUNNER_TEMP 'memory.json')
 Write-Host $summary
 
 # Every hover must reach a frame; the numbers above are written first so a
 # miss still leaves them to read.
 $missedCases = @($hover | Where-Object { $_.Missed -gt 0 } | ForEach-Object Label)
 if ($missedCases.Count) { throw "Hovers with no frame within 10 s: $($missedCases -join '; ')" }
+$over = @($memory | Where-Object { $_.PrivateWsMB -ge $MemoryBudgetMB })
+if ($over.Count) { throw "Memory over $MemoryBudgetMB MB: $(($over | ForEach-Object { "$($_.When) $($_.PrivateWsMB) MB" }) -join '; ')" }

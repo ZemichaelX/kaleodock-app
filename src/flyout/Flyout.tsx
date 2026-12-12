@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { lookAttributes } from "../design/look";
 import type { FlyoutCore, FlyoutView } from "../ipc/core";
 import "./Flyout.css";
 
@@ -89,7 +90,12 @@ export function Flyout({ core }: FlyoutProps) {
   const { content } = view;
   if (content.kind === "ghost") {
     return (
-      <div ref={rootRef} className="flyout flyout-ghost" data-solid={view.solid || undefined}>
+      <div
+        ref={rootRef}
+        className="flyout flyout-ghost"
+        data-solid={view.solid || undefined}
+        {...lookAttributes(view.look)}
+      >
         <div className="ghost-tile kd-glass" aria-hidden="true">
           {content.icon ? (
             <img className="ghost-icon" src={content.icon} alt="" draggable={false} />
@@ -105,7 +111,7 @@ export function Flyout({ core }: FlyoutProps) {
   }
   const count = windowCount(content.windows);
   return (
-    <div ref={rootRef} className="flyout" data-solid={view.solid || undefined}>
+    <div ref={rootRef} className="flyout" data-solid={view.solid || undefined} {...lookAttributes(view.look)}>
       <div className="tooltip kd-glass" role="tooltip" aria-label={count ? `${content.name}, ${count}` : content.name}>
         <span className="tooltip-name">{content.name}</span>
         {count && <span className="tooltip-count">{count}</span>}

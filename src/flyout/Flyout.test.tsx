@@ -58,6 +58,7 @@ describe("Flyout", () => {
       seq: 3,
       content: { kind: "tooltip", name: "Notepad", windows: 1 },
       solid: false,
+      look: { dark: false, guard: false },
     });
     expect(screen.getByRole("tooltip").textContent).toBe("Notepad");
     expect(container.querySelector(".tooltip-count")).toBeNull();
@@ -76,6 +77,7 @@ describe("Flyout", () => {
       seq: 4,
       content: { kind: "tooltip", name: "Telegram", windows: 2 },
       solid: false,
+      look: { dark: false, guard: false },
     });
     expect(container.querySelector(".tooltip-name")?.textContent).toBe("Telegram");
     expect(container.querySelector(".tooltip-count")?.textContent).toBe("2 windows");
@@ -87,6 +89,7 @@ describe("Flyout", () => {
       seq: 5,
       content: { kind: "tooltip", name: "Paint", windows: 0 },
       solid: true,
+      look: { dark: false, guard: false },
     });
     expect(container.querySelector<HTMLElement>(".flyout")?.dataset.solid).toBe("true");
     act(() => {
@@ -100,6 +103,7 @@ describe("Flyout", () => {
       seq: 9,
       content: { kind: "ghost", name: "Telegram", icon: "data:image/png;base64,AA==" },
       solid: false,
+      look: { dark: false, guard: false },
     });
     expect(container.querySelector(".ghost-tile img")?.getAttribute("src")).toBe("data:image/png;base64,AA==");
     expect(screen.getByRole("tooltip").textContent).toBe(CANCEL_LABEL);
@@ -111,11 +115,24 @@ describe("Flyout", () => {
     expect(core.flyoutDrawn).toHaveBeenCalledWith(9, 105, 32);
   });
 
+  it("draws a dragged tile's label in the tone read from behind it, with guard on a mixed patch", async () => {
+    const { container } = await mounted({
+      seq: 11,
+      content: { kind: "ghost", name: "Paint", icon: null },
+      solid: false,
+      look: { dark: true, guard: true },
+    });
+    const root = container.querySelector<HTMLElement>(".flyout");
+    expect(root?.dataset.tone).toBe("dark");
+    expect(root?.dataset.guard).toBe("true");
+  });
+
   it("an app with no icon yet shows its first letter in the tile", async () => {
     const { container } = await mounted({
       seq: 10,
       content: { kind: "ghost", name: "Paint", icon: null },
       solid: false,
+      look: { dark: false, guard: false },
     });
     expect(container.querySelector(".ghost-icon-blank")?.textContent).toBe("P");
   });

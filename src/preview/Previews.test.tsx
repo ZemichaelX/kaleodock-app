@@ -29,6 +29,7 @@ const preview: WindowPreview = {
   first: 0,
   visible: 2,
   solid: false,
+  look: { dark: false, guard: false },
 };
 
 /** Nine windows, three in view from the second: a sliver of the first and fifth. */
@@ -50,6 +51,7 @@ const many: WindowPreview = {
   first: 1,
   visible: 3,
   solid: false,
+  look: { dark: false, guard: false },
 };
 
 function fakeCore() {
@@ -206,22 +208,32 @@ describe("Previews", () => {
     expect(core.setPreviewHovered.mock.calls).toEqual([[true], [false]]);
   });
 
+  /** A token's Light and Dark values (`:root`, then the dark media query). */
+  function pair(name: string): string[] {
+    return values(stylesheet("../styles/tokens.css"), name).slice(0, 2);
+  }
+
   /**
    * The shared glass (styles/glass.css) the card is made of: Light and Dark
-   * Clear glass, then Light and Dark solid (transparency effects off).
+   * Clear glass, then glass/guard (a mixed patch behind the card), then
+   * solid (transparency effects off).
    */
   function glassFills(): string[] {
-    const glass = values(stylesheet("../styles/tokens.css"), "--kd-glass-clear-fill");
-    const solid = values(stylesheet("../styles/glass.css"), "--kd-glass-fill");
-    return [...glass, ...solid];
+    return [
+      ...pair("--kd-glass-clear-fill"),
+      ...pair("--kd-glass-guard"),
+      ...pair("--kd-glass-base"),
+    ];
   }
 
   /**
    * What can be behind the card for each fill. The Clear glass is tinted
    * only 10% / 20% (Figma 389:20361), so its ink keeps 4.5:1 over windows of
    * its own tone as far as mid-grey: Light glass down to #737373, Dark glass
-   * up to #777777 (a hovered tile included). Past that, over a window of
-   * the other tone, it does not. Solid glass keeps it over anything.
+   * up to #777777 (a hovered tile included). Past that the core picks the
+   * other tone, or glass/guard where both are behind the card
+   * (kaleo_core::tone::pick_patch): Light guard keeps it over anything,
+   * Dark guard over dark windows. Solid glass keeps it over anything.
    */
   function behind(at: number): number[][] {
     const light = [
@@ -234,14 +246,15 @@ describe("Previews", () => {
       [14, 16, 20],
       [119, 119, 119],
     ];
+    if (at === 3) return dark;
     if (at >= 2) return [...light, ...dark];
     return at === 0 ? light : dark;
   }
 
   it("keeps titles at 4.5:1 or better over windows of its tone as far as mid-grey, light and dark", () => {
     const fills = glassFills();
-    const inks = values(stylesheet("../styles/tokens.css"), "--kd-ink-primary");
-    expect(fills).toHaveLength(4);
+    const inks = pair("--kd-ink-primary");
+    expect(fills).toHaveLength(6);
     expect(inks).toHaveLength(2);
     fills.forEach((fill, at) => {
       const ink = hex(inks[at % 2] ?? "");
@@ -253,11 +266,10 @@ describe("Previews", () => {
   });
 
   it("keeps titles at 4.5:1 on a hovered tile and the close button at 3:1, resting or hovered", () => {
-    const tokens = stylesheet("../styles/tokens.css");
     const fills = glassFills();
-    const inks = values(tokens, "--kd-ink-primary");
-    const wells = values(tokens, "--kd-fill-well");
-    const strong = values(tokens, "--kd-fill-well-strong");
+    const inks = pair("--kd-ink-primary");
+    const wells = pair("--kd-fill-well");
+    const strong = pair("--kd-fill-well-strong");
     fills.forEach((fill, at) => {
       const tone = at % 2;
       const ink = hex(inks[tone] ?? "");
@@ -325,6 +337,36 @@ describe("Previews", () => {
     expect(
       screen.getByRole("region", { name: "Notepad windows" }).dataset.solid,
     ).toBe("true");
+  });
+
+  it("takes the tone the core read from what is behind it, and guard on a mixed patch", async () => {
+    const { emit } = await mounted();
+    const card = () => screen.getByRole("region", { name: "Notepad windows" });
+    expect(card().dataset.tone).toBe("light");
+    expect(card().dataset.guard).toBeUndefined();
+    act(() => {
+      emit({ ...preview, seq: 6, look: { dark: true, guard: true } });
+    });
+    expect(card().dataset.tone).toBe("dark");
+    expect(card().dataset.guard).toBe("true");
+  });
+
+  it("gives each look its own tokens: a popup's tone wins over the dock's", () => {
+    const tokens = stylesheet("../styles/tokens.css");
+    const block = (tone: string) =>
+      new RegExp(`\\[data-tone="${tone}"\\]\\s*\\{([^}]*)\\}`).exec(tokens)?.[1] ?? "";
+    // Each tone block carries the same values as that tone's default.
+    for (const [at, tone] of ["light", "dark"].entries()) {
+      for (const name of ["--kd-ink-primary", "--kd-glass-clear-fill", "--kd-glass-guard", "--kd-glass-base"]) {
+        expect(values(block(tone), name)).toEqual([pair(name)[at]]);
+      }
+    }
+    // Guard and solid swap the fill, solid last so it wins.
+    const glass = stylesheet("../styles/glass.css");
+    const guard = glass.indexOf("--kd-glass-fill: var(--kd-glass-guard)");
+    const solid = glass.indexOf("--kd-glass-fill: var(--kd-glass-base)");
+    expect(guard).toBeGreaterThan(0);
+    expect(solid).toBeGreaterThan(guard);
   });
 
   it("empties when the core closes it", async () => {

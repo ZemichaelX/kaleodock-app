@@ -9,6 +9,7 @@ pub mod instance;
 pub mod monitor;
 pub mod popup;
 pub mod rehide;
+pub mod screen;
 pub mod shadow;
 pub mod shell_window;
 pub mod start;

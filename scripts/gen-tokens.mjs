@@ -54,6 +54,12 @@ for (const [material, recipe] of Object.entries(source.glass)) {
   }
 }
 
+// The Clear glass's base colour, opaque: the glass drawn solid when
+// Windows' transparency effects are off.
+for (const [mode, target] of [["light", light], ["dark", dark]]) {
+  target.set("--kd-glass-base", hex(source.glass.clear[mode].fill, `glass.clear.${mode}.fill`));
+}
+
 // Scene accents (Light tone, as the Figma swatches resolve them).
 for (const [scene, accent] of Object.entries(source.color.accent)) {
   if (scene.startsWith("_")) continue;
@@ -148,12 +154,16 @@ for (const [k, v] of Object.entries(sizes)) shared.set(`--kd-dock-height-${k}`, 
 const block = (selector, map) =>
   `${selector} {\n${[...map].map(([k, v]) => `  ${k}: ${v};`).join("\n")}\n}\n`;
 
+// A popup carries its own tone (data-tone), picked from what is behind it,
+// whatever the page's prefers-color-scheme (the dock's tone) says.
 const css = `/* ${banner} */
 ${block(":root", new Map([...shared, ...light]))}
 @media (prefers-color-scheme: dark) {
 ${block(":root", dark).replace(/^/gm, "  ").trimEnd()}
 }
-`;
+
+${block('[data-tone="light"]', light)}
+${block('[data-tone="dark"]', dark)}`;
 
 const ts = `// ${banner}
 export const tokens = {
@@ -217,6 +227,9 @@ pub const INK_LIGHT: [u8; 4] = ${rgba(source.color.ink.primary.light)};
 pub const INK_DARK: [u8; 4] = ${rgba(source.color.ink.primary.dark)};
 pub const GLASS_CLEAR_LIGHT: [u8; 4] = ${rgba(clearFill.light)};
 pub const GLASS_CLEAR_DARK: [u8; 4] = ${rgba(clearFill.dark)};
+/// glass/guard: the fill a popup takes over a mixed patch, as RGBA.
+pub const GLASS_GUARD_LIGHT: [u8; 4] = ${rgba(source.glass.guard.light)};
+pub const GLASS_GUARD_DARK: [u8; 4] = ${rgba(source.glass.guard.dark)};
 `;
 
 const outputs = {

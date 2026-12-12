@@ -32,3 +32,6 @@ pub const INK_LIGHT: [u8; 4] = [22, 24, 27, 255];
 pub const INK_DARK: [u8; 4] = [244, 241, 234, 255];
 pub const GLASS_CLEAR_LIGHT: [u8; 4] = [251, 250, 247, 26];
 pub const GLASS_CLEAR_DARK: [u8; 4] = [14, 16, 20, 51];
+/// glass/guard: the fill a popup takes over a mixed patch, as RGBA.
+pub const GLASS_GUARD_LIGHT: [u8; 4] = [251, 250, 247, 158];
+pub const GLASS_GUARD_DARK: [u8; 4] = [14, 16, 20, 140];

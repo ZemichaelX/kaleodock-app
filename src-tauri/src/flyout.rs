@@ -23,6 +23,13 @@
 //! sized to it, placed, clipped to its shapes and revealed. If the answer
 //! never comes nothing is shown.
 //!
+//! Just before the reveal, with the window still veiled, what is behind
+//! the place it goes is read once (`tone::look_behind`): its tone, and
+//! glass/guard on a mixed patch. If that differs from the look it was laid
+//! out in, the UI lays it out again in the new look first. A dragged tile
+//! keeps the look read where it first showed: read again while it is on
+//! screen, it would read itself.
+//!
 //! Everything here runs on the main thread, where the window lives.
 
 use std::cell::RefCell;
@@ -38,7 +45,7 @@ use tauri_specta::Event;
 use tracing::{debug, info, warn};
 use windows::Win32::Foundation::HWND;
 
-use crate::ipc::{APPS, FlyoutChanged, FlyoutContent, FlyoutView, ICONS, PxRect};
+use crate::ipc::{APPS, FlyoutChanged, FlyoutContent, FlyoutView, GlassLook, ICONS, PxRect};
 
 pub const LABEL: &str = "flyout";
 /// The longest the window waits for the UI to lay something out.
@@ -76,6 +83,8 @@ struct Shown {
     anchor: Anchor,
     /// Its size in physical pixels, once laid out and revealed.
     size: Option<(i32, i32)>,
+    /// What is behind it was read, once, where it goes.
+    looked: bool,
 }
 
 struct Flyout {
@@ -87,6 +96,9 @@ struct Flyout {
     /// Windows blurs what is behind the window (the tooltip), or not (the
     /// dragged tile).
     blurred: bool,
+    /// The look of the last thing shown, which the next starts with: the
+    /// next tooltip is mostly over the same.
+    look: GlassLook,
     shadow: SurfaceShadow,
 }
 
@@ -151,7 +163,7 @@ pub fn create(app: &AppHandle) {
         }
     };
     popup::make_popup(hwnd);
-    let blurred = popup::blur_behind(hwnd);
+    let blurred = crate::dock::popup_blur(hwnd);
     if !blurred {
         warn!("no blur behind the tooltip");
     }
@@ -164,6 +176,10 @@ pub fn create(app: &AppHandle) {
                 shown: None,
                 painted: false,
                 blurred,
+                look: GlassLook {
+                    dark: crate::tone::current().is_dark(),
+                    guard: false,
+                },
                 shadow: SurfaceShadow::default(),
             });
         }
@@ -377,12 +393,14 @@ impl Flyout {
             seq: self.seq,
             content,
             solid: !kaleo_core::win::theme::transparency_on(),
+            look: self.look,
         }));
         self.shown = Some(Shown {
             seq: self.seq,
             key,
             anchor,
             size: None,
+            looked: false,
         });
         popup::veil(self.hwnd);
         self.blur(anchor != Anchor::Pointer);
@@ -390,6 +408,11 @@ impl Flyout {
             warn!(%err, "flyout: could not place the window");
         }
         popup::show(self.hwnd);
+        self.wait_for_drawn();
+    }
+
+    /// Hides what is shown if the UI doesn't lay it out in time.
+    fn wait_for_drawn(&self) {
         let within = if self.painted {
             DRAWN_WITHIN
         } else {
@@ -407,11 +430,43 @@ impl Flyout {
         };
     }
 
+    /// Reads what is behind `rect`, once a show, while the window is still
+    /// veiled. A look other than the one drawn is drawn again first (with a
+    /// new `seq`): `true`, and the reveal waits for it.
+    fn look_again(&mut self, rect: Rect, scale: f64) -> bool {
+        let Some(shown) = self.shown.as_mut() else {
+            return false;
+        };
+        shown.looked = true;
+        let what = if shown.anchor == Anchor::Pointer {
+            "dragged icon"
+        } else {
+            "tooltip"
+        };
+        let look = crate::tone::look_behind(rect, scale, what);
+        if look == self.look {
+            return false;
+        }
+        let Some(mut view) = current() else {
+            return false;
+        };
+        self.look = look;
+        self.seq = self.seq.wrapping_add(1);
+        shown.seq = self.seq;
+        view.seq = self.seq;
+        view.look = look;
+        set_shown(Some(view));
+        self.wait_for_drawn();
+        debug!(seq = self.seq, "flyout: drawn again for what is behind it");
+        true
+    }
+
     fn reveal(&mut self, seq: u32, size_dip: (f64, f64)) {
-        let Some(shown) = self
+        let Some((anchor, looked)) = self
             .shown
-            .as_mut()
+            .as_ref()
             .filter(|shown| shown.seq == seq && shown.size.is_none())
+            .map(|shown| (shown.anchor, shown.looked))
         else {
             return;
         };
@@ -423,7 +478,7 @@ impl Flyout {
             return;
         };
         let size = (to_px(size_dip.0, dock.scale), to_px(size_dip.1, dock.scale));
-        let rect = match shown.anchor {
+        let rect = match anchor {
             Anchor::Beside(center) => place(
                 dock.edge,
                 dock.glass,
@@ -435,12 +490,15 @@ impl Flyout {
             Anchor::Pointer => ghost_at(popup::pointer(), size, dock.scale),
         };
         popup::stop_soon(self.hwnd, GIVE_UP_TIMER);
+        if !looked && self.look_again(rect, dock.scale) {
+            return;
+        }
         if let Err(err) = popup::place(self.hwnd, rect) {
             warn!(%err, "flyout: could not place the window");
             return;
         }
         let (width, height) = (rect.width(), rect.height());
-        match shown.anchor {
+        match anchor {
             Anchor::Beside(center) => {
                 popup::round(
                     self.hwnd,
@@ -453,7 +511,7 @@ impl Flyout {
                     rect,
                     TOOLTIP_RADIUS_DIP,
                     dock.scale,
-                    crate::tone::current().is_dark(),
+                    self.look.dark,
                 );
                 debug!(
                     seq,
@@ -468,7 +526,9 @@ impl Flyout {
                 debug!(seq, ?rect, "drag: the dragged icon shown by the pointer");
             }
         }
-        shown.size = Some((width, height));
+        if let Some(shown) = self.shown.as_mut() {
+            shown.size = Some((width, height));
+        }
     }
 
     fn hide(&mut self) {
@@ -490,7 +550,7 @@ impl Flyout {
             return;
         }
         let done = if on {
-            popup::blur_behind(self.hwnd)
+            crate::dock::popup_blur(self.hwnd)
         } else {
             popup::no_blur(self.hwnd)
         };

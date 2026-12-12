@@ -373,3 +373,19 @@ function Invoke-DockMenuQuit([int]$HoldMs = 0) {
     if ($HoldMs -gt 0) { Start-Sleep -Milliseconds $HoldMs }
     Invoke-MenuItem 'Quit Kaleo Dock'
 }
+
+# A bright or a dark window behind the dock and its popups, in a process of
+# its own (backdrop.ps1); with -SplitX, $Color left of that x and $Right
+# from it on. Returns the process; stop it when done.
+function Start-Backdrop([string]$Color, [int]$SplitX = -1, [string]$Right = '') {
+    $shell = (Get-Process -Id $PID).Path
+    $arguments = @('-NoProfile', '-File', (Join-Path $PSScriptRoot 'backdrop.ps1'), '-Color', $Color)
+    if ($SplitX -ge 0) { $arguments += @('-SplitX', "$SplitX", '-Right', $Right) }
+    $process = Start-Process -FilePath $shell -PassThru -WindowStyle Hidden -ArgumentList $arguments
+    Wait-Until -TimeoutMs 15000 -What "backdrop $Color" -Condition {
+        $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo CI backdrop')
+        $hwnd -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($hwnd)
+    } | Out-Null
+    Start-Sleep -Milliseconds 500
+    return $process
+}

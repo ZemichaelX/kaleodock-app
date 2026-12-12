@@ -5,7 +5,7 @@ use std::ffi::c_void;
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::Graphics::Dwm::{
-    DWM_BB_BLURREGION, DWM_BB_ENABLE, DWM_BLURBEHIND, DwmEnableBlurBehindWindow,
+    DWM_BB_BLURREGION, DWM_BB_ENABLE, DWM_BLURBEHIND, DwmEnableBlurBehindWindow, DwmFlush,
 };
 use windows::Win32::Graphics::Gdi::{
     CreateRectRgn, CreateRoundRectRgn, DeleteObject, SetWindowRgn,
@@ -79,6 +79,13 @@ pub fn show(hwnd: HWND) {
 pub fn hide(hwnd: HWND) {
     // SAFETY: plain values; Windows checks the handle.
     let _ = unsafe { ShowWindow(hwnd, SW_HIDE) };
+}
+
+/// Waits for the desktop to be composed once more, so a window just hidden
+/// is off the screen before what is behind it is read. At most a frame.
+pub fn settle() {
+    // SAFETY: no arguments; it only waits.
+    let _ = unsafe { DwmFlush() };
 }
 
 /// Where the pointer is, in physical pixels.

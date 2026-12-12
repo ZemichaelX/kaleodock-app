@@ -4,7 +4,8 @@
 # app in front, magnify, window previews, attention, the focus ring right
 # after the shortcut, the app menu, the window menu, the dock's menu, the
 # tooltips (an app, an app with windows, Start) and an app dragged off the
-# dock.
+# dock. Then the popups' own tone: a menu over a white window, a black one
+# and one half of each, and an app dragged off the dock over black.
 # Each shot goes into the log as KALEO_SHOT lines, named
 # <scale>-<tone>-<part>. Also checks what a screenshot can: menus and
 # previews are fully on screen and clear of the dock, every popup has the
@@ -343,6 +344,156 @@ static class App {
     & $csc /nologo /target:winexe "/out:$(Join-Path $work "$name.exe")" /r:System.Windows.Forms.dll $source | Out-Host
 }
 
+# --- Popup tone ------------------------------------------------------------
+
+# WCAG contrast of two opaque colours.
+function Get-Luminance([Drawing.Color]$C) {
+    $l = foreach ($v in $C.R, $C.G, $C.B) {
+        $s = $v / 255
+        if ($s -le 0.04045) { $s / 12.92 } else { [math]::Pow(($s + 0.055) / 1.055, 2.4) }
+    }
+    0.2126 * $l[0] + 0.7152 * $l[1] + 0.0722 * $l[2]
+}
+function Get-Contrast([Drawing.Color]$A, [Drawing.Color]$B) {
+    $x = Get-Luminance $A
+    $y = Get-Luminance $B
+    ([math]::Max($x, $y) + 0.05) / ([math]::Min($x, $y) + 0.05)
+}
+
+# The ink each tone draws text in, from the tokens the app is built with.
+$tokens = Get-Content (Join-Path $PSScriptRoot '../../src/styles/tokens.css') -Raw
+$inks = [regex]::Matches($tokens, '--kd-ink-primary:\s*(#[0-9A-Fa-f]{6})') | Select-Object -First 2 | ForEach-Object { [Drawing.ColorTranslator]::FromHtml($_.Groups[1].Value) }
+$script:ink = @{ Light = $inks[0]; Dark = $inks[1] }
+
+# The look the core logged for the popup `$What` since `$Since`.
+function Get-PopupLook([long]$Since, [string]$What) {
+    $line = (Read-LogSince $Since) -split "`n" | Where-Object { $_ -match 'popup tone: picked' -and $_ -match "what=`"?$What" } | Select-Object -Last 1
+    Write-Host "  log | $("$line".Trim())"
+    if ("$line" -notmatch 'tone=(\w+) guard=(\w+) worst=([\d.]+)') { return $null }
+    @{ Tone = $Matches[1]; Guard = $Matches[2] -eq 'true'; Worst = [double]$Matches[3] }
+}
+
+# The ink of `$Tone` over the glass at each point (screen pixels), as drawn:
+# a 3 x 3 average, clear of text and the rim.
+function Assert-InkContrast([string]$Tone, [object[]]$Points, [string]$What) {
+    foreach ($p in $Points) {
+        $bitmap = Get-ScreenBitmap ($p.X - 1) ($p.Y - 1) 3 3
+        $r = 0; $g = 0; $b = 0
+        for ($x = 0; $x -lt 3; $x++) { for ($y = 0; $y -lt 3; $y++) { $c = $bitmap.GetPixel($x, $y); $r += $c.R; $g += $c.G; $b += $c.B } }
+        $bitmap.Dispose()
+        $glass = [Drawing.Color]::FromArgb([int]($r / 9), [int]($g / 9), [int]($b / 9))
+        $ratio = [math]::Round((Get-Contrast $script:ink[$Tone] $glass), 2)
+        Assert ($ratio -ge 4.5) "$script:prefix $What`: $Tone ink at $ratio`:1 over the glass at $($p.X),$($p.Y) (#$($glass.R.ToString('X2'))$($glass.G.ToString('X2'))$($glass.B.ToString('X2')))"
+    }
+}
+
+# Stopped and gone, so the next backdrop's window is the one found.
+function Stop-Backdrop($Process) {
+    $Process | Stop-Process -Force -ErrorAction SilentlyContinue
+    [void]$Process.WaitForExit(5000)
+}
+
+# A popup picks its tone from what is behind it, as the dock does from the
+# wallpaper, and takes glass/guard where both light and dark are behind
+# it: Mail's menu over a white window (Light), one white left of the
+# menu's centre and black right of it (guard) and a black one (Dark), and
+# Mail dragged off the dock over black (its label Dark). The core logs the
+# least contrast its ink has over what it read; the shots are measured
+# too. Windows' blur is off for these (KALEO_BLUR): on this runner it draws
+# black, and over one flat colour it changes nothing.
+function Test-PopupTone {
+    Set-DisplayScale 100
+    $script:prefix = '100-popup'
+    Write-Host '== Popups pick their tone from what is behind them'
+    $env:KALEO_BLUR = 'off'
+    $at = Get-LogLength
+    $run = Start-Dock $dock
+    $mail = $null
+    $backdrop = $null
+    try {
+        Wait-Until -TimeoutMs 10000 -What 'menus and tooltips ready' -Condition { (Read-LogSince $at) -match 'tooltips ready' } | Out-Null
+        $mail = Start-Process (Join-Path $work 'Mail.exe') -ArgumentList "`"$work`"" -PassThru
+        $c = Get-Centre (Wait-Button '^Mail, 1 window')
+        $steps = @(
+            @{ Kind = 'white'; Tone = 'Light'; Guard = $false; Shot = 'a-menu-over-white' }
+            @{ Kind = 'split'; Tone = $null; Guard = $true; Shot = 'b-menu-over-white-and-black' }
+            @{ Kind = 'black'; Tone = 'Dark'; Guard = $false; Shot = 'c-menu-over-black' }
+        )
+        foreach ($step in $steps) {
+            $backdrop = switch ($step.Kind) {
+                'white' { Start-Backdrop '#FFFFFF' }
+                'black' { Start-Backdrop '#000000' }
+                'split' { Start-Backdrop '#FFFFFF' $c.X '#000000' }
+            }
+            Set-Front ([KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo CI backdrop'))
+            Move-Pointer 0 0
+            Start-Sleep -Milliseconds 300
+            $since = Get-LogLength
+            [void](Open-ContextMenu $c.X $c.Y)
+            Start-Sleep -Milliseconds 300
+            $look = Get-PopupLook $since 'menu'
+            Assert ($null -ne $look) "$script:prefix $($step.Shot): the menu logged its look"
+            if ($look) {
+                if ($step.Tone) { Assert ($look.Tone -eq $step.Tone) "$script:prefix $($step.Shot): the menu is $($look.Tone) (wanted $($step.Tone))" }
+                Assert ($look.Guard -eq $step.Guard) "$script:prefix $($step.Shot): glass/guard $($look.Guard) (wanted $($step.Guard))"
+                Assert ($look.Worst -ge 4.5) "$script:prefix $($step.Shot): its ink keeps $($look.Worst):1 over what is behind it"
+                $m = Get-WindowRect (Get-MenuWindow)
+                $y = [int](($m.Top + $m.Bottom) / 2)
+                Assert-InkContrast $look.Tone @(@{ X = $m.Left + 5; Y = $y }, @{ X = $m.Right - 6; Y = $y }) $step.Shot
+            }
+            Save-Popup (Get-MenuWindow) $step.Shot
+            Send-Keys ([byte[]](0x1B))
+            Start-Sleep -Milliseconds 400
+            if ($step.Kind -ne 'black') {
+                Stop-Backdrop $backdrop
+                $backdrop = $null
+            }
+        }
+        # Over the black window still up: Mail dragged off the dock.
+        Move-Pointer $c.X $c.Y
+        Send-PointerTo $c.X $c.Y
+        Start-Sleep -Milliseconds 100
+        $since = Get-LogLength
+        [KaleoCi.Native]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
+        try {
+            for ($i = 1; $i -le 10; $i++) {
+                Send-PointerTo $c.X ($c.Y - 20 * $i)
+                Start-Sleep -Milliseconds 16
+            }
+            Wait-Until -TimeoutMs 2000 -What 'the dragged icon by the pointer' -Condition { Test-FlyoutShown } | Out-Null
+            Start-Sleep -Milliseconds 400
+            $look = Get-PopupLook $since 'dragged icon'
+            Assert ($null -ne $look -and $look.Tone -eq 'Dark' -and $look.Worst -ge 4.5) "$script:prefix the dragged icon's label is Dark over black, its ink at $($look.Worst):1"
+            $label = [Windows.Automation.AutomationElement]::FromHandle((Get-FlyoutHwnd)).FindFirst(
+                [Windows.Automation.TreeScope]::Descendants,
+                (New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::ToolTip)))
+            if ($label -and $look) {
+                $box = $label.Current.BoundingRectangle
+                $y = [int]($box.Top + $box.Height / 2)
+                Assert-InkContrast $look.Tone @(@{ X = [int]$box.Left + 5; Y = $y }, @{ X = [int]$box.Right - 6; Y = $y }) 'dragged icon label'
+            } else {
+                Assert $false "$script:prefix the dragged icon's label found"
+            }
+            $g = Get-WindowRect (Get-FlyoutHwnd)
+            Save-Region ($g.Left - 32) ($g.Top - 24) ($g.Right + 32) ($g.Bottom + 24) "$script:prefix-d-dragged-off-over-black"
+            Send-PointerTo 0 0
+            Start-Sleep -Milliseconds 50
+        } finally {
+            [KaleoCi.Native]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
+        }
+        Start-Sleep -Milliseconds 400
+    } catch {
+        Assert $false "$script:prefix`: $($_.Exception.Message)"
+        (Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'popup tone|menus:|flyout:' } | Select-Object -Last 15 | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+    } finally {
+        if ($backdrop) { Stop-Backdrop $backdrop }
+        if ($mail) { $mail | Stop-Process -Force -ErrorAction SilentlyContinue }
+        Remove-Item Env:\KALEO_BLUR -ErrorAction SilentlyContinue
+        Move-Pointer 0 0
+        Stop-Dock $dock $run.Process
+    }
+}
+
 # --- Shots -----------------------------------------------------------------
 
 Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
@@ -521,6 +672,15 @@ try {
         }
     }
     Test-WallpaperTone
+    Test-PopupTone
+    # Every popup shown over the busy wallpapers kept its ink at 4.5:1 over
+    # what it read behind it.
+    $looks = (Read-LogSince $logStart) -split "`n" | Where-Object { $_ -match 'popup tone: picked' }
+    Write-Host "Popup looks picked: $(@($looks).Count)"
+    foreach ($line in $looks) {
+        if ($line -match 'worst=([\d.]+)') { Assert ([double]$Matches[1] -ge 4.5) "a popup's ink at $($Matches[1]):1 ($($line.Trim()))" }
+    }
+    Assert (@($looks).Count -gt 0) 'popups logged their looks'
 } finally {
     Remove-Item Env:\KALEO_LOG -ErrorAction SilentlyContinue
     Set-AnimationEffects $animationWas

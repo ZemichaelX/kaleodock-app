@@ -313,6 +313,7 @@ export type FlyoutView_Deserialize = {
 	content: FlyoutContent_Deserialize,
 	/**  Windows' transparency effects are off: drawn solid. */
 	solid: boolean,
+	look: GlassLook,
 };
 
 /**
@@ -324,6 +325,7 @@ export type FlyoutView_Serialize = {
 	content: FlyoutContent_Serialize,
 	/**  Windows' transparency effects are off: drawn solid. */
 	solid: boolean,
+	look: GlassLook,
 };
 
 /**
@@ -331,6 +333,16 @@ export type FlyoutView_Serialize = {
  *  keyboard focus on the app in front, else the first app.
  */
 export type FocusApps = null;
+
+/**
+ *  How a popup draws its glass: the tone picked from what is behind it,
+ *  and whether that patch is mixed enough to need the guard fill (the
+ *  Clear base at 62% Light or 55% Dark) to keep its ink at 4.5:1.
+ */
+export type GlassLook = {
+	dark: boolean,
+	guard: boolean,
+};
 
 /**  A menu opened, or closed (`None`). */
 export type MenuChanged = MenuChanged_Serialize | MenuChanged_Deserialize;
@@ -397,6 +409,7 @@ export type MenuView_Deserialize = {
 	keyboard: boolean,
 	/**  Windows' transparency effects are off: the card is drawn solid. */
 	solid: boolean,
+	look: GlassLook,
 };
 
 /**
@@ -410,6 +423,7 @@ export type MenuView_Serialize = {
 	keyboard: boolean,
 	/**  Windows' transparency effects are off: the card is drawn solid. */
 	solid: boolean,
+	look: GlassLook,
 };
 
 /**  The previews changed, or closed (`None`). */
@@ -470,6 +484,7 @@ export type WindowPreview = {
 	 *  Windows draws its own surfaces then.
 	 */
 	solid: boolean,
+	look: GlassLook,
 };
 
 /* Tauri Specta runtime */

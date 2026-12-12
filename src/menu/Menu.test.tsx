@@ -9,6 +9,7 @@ const appMenu: MenuView = {
   seq: 7,
   keyboard: false,
   solid: false,
+  look: { dark: false, guard: false },
   sections: [
     {
       heading: "Recent",
@@ -137,6 +138,18 @@ describe("Menu", () => {
     if (!row) throw new Error("no row");
     fireEvent.pointerMove(row);
     expect(document.activeElement).toBe(row);
+  });
+
+  it("takes the tone the core read from what is behind it, and guard on a mixed patch", async () => {
+    const { emit } = await mounted();
+    const card = screen.getByRole("menu");
+    expect(card.dataset.tone).toBe("light");
+    expect(card.dataset.guard).toBeUndefined();
+    act(() => {
+      emit({ ...appMenu, seq: 8, look: { dark: true, guard: true } });
+    });
+    expect(screen.getByRole("menu").dataset.tone).toBe("dark");
+    expect(screen.getByRole("menu").dataset.guard).toBe("true");
   });
 
   it("closes when the core says so", async () => {

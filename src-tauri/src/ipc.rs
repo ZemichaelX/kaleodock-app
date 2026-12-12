@@ -310,6 +310,16 @@ pub enum FlyoutContent {
     Ghost { name: String, icon: Option<String> },
 }
 
+/// How a popup draws its glass: the tone picked from what is behind it,
+/// and whether that patch is mixed enough to need the guard fill (the
+/// Clear base at 62% Light or 55% Dark) to keep its ink at 4.5:1.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct GlassLook {
+    pub dark: bool,
+    pub guard: bool,
+}
+
 /// `seq` changes with everything shown; the UI answers `flyout_drawn` with
 /// its size once it has laid it out.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -319,6 +329,7 @@ pub struct FlyoutView {
     pub content: FlyoutContent,
     /// Windows' transparency effects are off: drawn solid.
     pub solid: bool,
+    pub look: GlassLook,
 }
 
 /// The flyout changed, or went (`None`).
@@ -440,6 +451,7 @@ pub struct MenuView {
     pub keyboard: bool,
     /// Windows' transparency effects are off: the card is drawn solid.
     pub solid: bool,
+    pub look: GlassLook,
 }
 
 /// A menu opened, or closed (`None`).
@@ -534,6 +546,7 @@ pub struct WindowPreview {
     /// Windows' transparency effects are off: the card is drawn solid, as
     /// Windows draws its own surfaces then.
     pub solid: bool,
+    pub look: GlassLook,
 }
 
 /// The previews changed, or closed (`None`).

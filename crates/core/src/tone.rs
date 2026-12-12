@@ -7,9 +7,16 @@
 //! for each way Windows fits a picture, averages it, and picks the ink with
 //! the clearly better contrast. When the wallpaper can't be read, or neither
 //! ink is clearly better (a mid-grey picture), Windows' app theme decides.
+//!
+//! A popup (a menu, the previews, the tooltip, the label under a dragged
+//! app) picks its own tone from the screen behind it the same way
+//! (`pick_patch`), cell by cell, and takes glass/guard where Clear glass
+//! can't hold its ink at 4.5:1 over every cell (a mixed patch).
 
 use crate::appbar::Rect;
-use crate::tokens::{GLASS_CLEAR_DARK, GLASS_CLEAR_LIGHT, INK_DARK, INK_LIGHT};
+use crate::tokens::{
+    GLASS_CLEAR_DARK, GLASS_CLEAR_LIGHT, GLASS_GUARD_DARK, GLASS_GUARD_LIGHT, INK_DARK, INK_LIGHT,
+};
 
 /// The dock's tone. Its web views see it as `prefers-color-scheme`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -256,6 +263,100 @@ pub fn pick(behind: Option<Linear>, apps_dark: bool) -> (Tone, Reason, [f64; 2])
     }
 }
 
+/// The least contrast text may have over a popup's glass (WCAG AA).
+pub const TEXT_CONTRAST: f64 = 4.5;
+
+/// A popup's look: its tone, whether it needs glass/guard, and the least
+/// contrast its ink has over any cell behind it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Look {
+    pub tone: Tone,
+    pub guard: bool,
+    pub worst: f64,
+}
+
+/// The look for a popup over `cells` (what is behind it, averaged over
+/// cells about the size of Windows' blur). The tone the dock's rule picks
+/// for their average comes first, with Clear glass, then the other tone;
+/// where neither holds the ink at `TEXT_CONTRAST` over every cell, the
+/// patch is mixed and glass/guard is used, first tone first. If nothing
+/// holds (it always does: Light guard keeps 6:1 over black), the guarded
+/// look with the most contrast. Nothing read: guarded, Windows' theme.
+#[must_use]
+pub fn pick_patch(cells: &[Linear], apps_dark: bool) -> Look {
+    if cells.is_empty() {
+        let tone = Tone::from_dark(apps_dark);
+        return Look {
+            tone,
+            guard: true,
+            worst: worst(cells, tone, true),
+        };
+    }
+    let count = f64::from(u32::try_from(cells.len()).unwrap_or(u32::MAX));
+    let mean = Linear([0, 1, 2].map(|i| cells.iter().map(|c| c.0[i]).sum::<f64>() / count));
+    let (first, _, _) = pick(Some(mean), apps_dark);
+    let other = Tone::from_dark(!first.is_dark());
+    let looks =
+        [(first, false), (other, false), (first, true), (other, true)].map(|(tone, guard)| Look {
+            tone,
+            guard,
+            worst: worst(cells, tone, guard),
+        });
+    if let Some(look) = looks.iter().find(|look| look.worst >= TEXT_CONTRAST) {
+        return *look;
+    }
+    if looks[2].worst >= looks[3].worst {
+        looks[2]
+    } else {
+        looks[3]
+    }
+}
+
+/// The least contrast `tone`'s ink has over its glass on any of `cells`.
+fn worst(cells: &[Linear], tone: Tone, guard: bool) -> f64 {
+    let (ink, fill) = match (tone, guard) {
+        (Tone::Light, false) => (INK_LIGHT, GLASS_CLEAR_LIGHT),
+        (Tone::Light, true) => (INK_LIGHT, GLASS_GUARD_LIGHT),
+        (Tone::Dark, false) => (INK_DARK, GLASS_CLEAR_DARK),
+        (Tone::Dark, true) => (INK_DARK, GLASS_GUARD_DARK),
+    };
+    let least = cells
+        .iter()
+        .map(|cell| contrast(ink, &glass_over(fill, *cell)))
+        .fold(f64::INFINITY, f64::min);
+    if least.is_finite() {
+        round2(least)
+    } else {
+        0.0
+    }
+}
+
+/// A top-down BGRA picture averaged over square cells of `cell` pixels
+/// (the last row and column of cells may be smaller), in linear light.
+#[must_use]
+pub fn cells(bgra: &[u8], width: u32, height: u32, cell: u32) -> Vec<Linear> {
+    if width == 0 || height == 0 || cell == 0 {
+        return Vec::new();
+    }
+    let (w, h) = (f64::from(width), f64::from(height));
+    let mut out = Vec::new();
+    let step = usize::try_from(cell).unwrap_or(usize::MAX);
+    for top in (0..height).step_by(step) {
+        for left in (0..width).step_by(step) {
+            let part = Part {
+                left: f64::from(left) / w,
+                top: f64::from(top) / h,
+                right: f64::from((left + cell).min(width)) / w,
+                bottom: f64::from((top + cell).min(height)) / h,
+            };
+            if let Some(colour) = average(bgra, width, height, part) {
+                out.push(colour);
+            }
+        }
+    }
+    out
+}
+
 fn round2(value: f64) -> f64 {
     (value * 100.0).round() / 100.0
 }
@@ -459,5 +560,64 @@ mod tests {
         let mixed = with_background(Some(avg), [0, 0, 0], 0.5);
         assert!(close(mixed.0[1], to_linear(230) / 2.0));
         Ok(())
+    }
+
+    fn grey(value: u8) -> Linear {
+        Linear([to_linear(value); 3])
+    }
+
+    #[test]
+    fn a_popup_over_white_is_light_and_over_black_dark_both_on_clear_glass() {
+        let white = pick_patch(&[grey(250); 12], true);
+        assert_eq!((white.tone, white.guard), (Tone::Light, false));
+        assert!(white.worst >= TEXT_CONTRAST, "{white:?}");
+        let black = pick_patch(&[grey(0); 12], false);
+        assert_eq!((black.tone, black.guard), (Tone::Dark, false));
+        assert!(black.worst >= TEXT_CONTRAST, "{black:?}");
+    }
+
+    #[test]
+    fn a_mixed_patch_takes_guard_and_holds_its_ink() {
+        // Half a white document, half a black terminal.
+        let mixed: Vec<Linear> = (0..12).map(|i| grey(if i < 6 { 250 } else { 0 })).collect();
+        for apps_dark in [false, true] {
+            let look = pick_patch(&mixed, apps_dark);
+            assert!(look.guard, "{look:?}");
+            assert!(look.worst >= TEXT_CONTRAST, "{look:?}");
+        }
+    }
+
+    #[test]
+    fn every_pair_of_greys_behind_a_popup_keeps_its_ink_at_4_5() {
+        for a in (0..=255_u8).step_by(15) {
+            for b in (0..=255_u8).step_by(15) {
+                let look = pick_patch(&[grey(a), grey(b)], a > 128);
+                assert!(look.worst >= TEXT_CONTRAST, "{a} and {b}: {look:?}");
+                // Clear glass whenever it holds; guard only on a mixed patch.
+                let clear_holds = [Tone::Light, Tone::Dark]
+                    .into_iter()
+                    .any(|tone| worst(&[grey(a), grey(b)], tone, false) >= TEXT_CONTRAST);
+                assert_eq!(look.guard, !clear_holds, "{a} and {b}: {look:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn nothing_read_is_guarded_in_windows_theme() {
+        let look = pick_patch(&[], true);
+        assert_eq!((look.tone, look.guard), (Tone::Dark, true));
+    }
+
+    #[test]
+    fn cells_average_each_square_and_the_ragged_edges() {
+        // 3 x 2 pixels, cells of 2: a 2 x 2 cell and a 1 x 2 cell.
+        let (w, b) = ([250, 250, 250, 255], [0, 0, 0, 255]);
+        let row = [w, w, b].concat();
+        let picture = [row.clone(), row].concat();
+        let found = cells(&picture, 3, 2, 2);
+        assert_eq!(found.len(), 2);
+        assert!((found[0].0[0] - to_linear(250)).abs() < 1e-9);
+        assert!(found[1].0[0].abs() < 1e-9);
+        assert!(cells(&picture, 0, 2, 2).is_empty());
     }
 }

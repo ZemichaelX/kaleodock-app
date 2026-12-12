@@ -5,19 +5,33 @@
 //! placed somewhere new (start, a monitor or display change, a new size) and
 //! when Windows broadcasts a settings change, which is how a new wallpaper,
 //! a slideshow step or a new app theme arrives. No polling. The picked tone
-//! goes to every web view as its `prefers-color-scheme`, so the dock, the
-//! previews and the menus draw the same ink, and to the native shadow.
+//! goes to every web view as its `prefers-color-scheme` and to the native
+//! shadow.
+//!
+//! A popup (a menu, the previews, the tooltip, a dragged app's tile) is
+//! over windows rather than the wallpaper, so it picks its own look just
+//! before it shows: `look_behind` reads the screen where it will be, cell
+//! by cell, and `kaleo_core::tone::pick_patch` chooses its tone and, on a
+//! mixed patch, glass/guard. Its UI sets it on its root (`data-tone`,
+//! `data-guard`), over the default above.
 
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Mutex, OnceLock};
+use std::time::Instant;
 
-use kaleo_core::appbar::Rect;
-use kaleo_core::tone::{Tone, pick};
-use kaleo_core::win::{theme, wallpaper::Sampler};
+use kaleo_core::appbar::{Rect, to_px};
+use kaleo_core::tone::{Tone, pick, pick_patch};
+use kaleo_core::win::{screen, theme, wallpaper::Sampler};
 use tauri::{AppHandle, Manager, Theme};
 use tracing::{debug, info, warn};
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
+
+use crate::ipc::GlassLook;
+
+/// The cells a popup's backdrop is averaged over, in DIP: about the reach
+/// of Windows' blur behind it, so a cell is what the glass mixes into one.
+const CELL_DIP: f64 = 16.0;
 
 /// What the thread should look at: the dock's monitor and its glass.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -144,4 +158,36 @@ pub fn current() -> Tone {
 /// The theme a window made later (the previews, a menu) starts with.
 pub fn window_theme() -> Theme {
     theme_for(current())
+}
+
+/// The look for a popup about to show at `rect` (physical pixels): read
+/// from the screen there, which must not hold the popup itself (it is
+/// hidden or veiled). With transparency effects off the popup is solid and
+/// takes the dock's tone; if the screen can't be read, Windows' app theme
+/// with guard. `what` names the popup in the log.
+pub fn look_behind(rect: Rect, scale: f64, what: &'static str) -> GlassLook {
+    if !theme::transparency_on() {
+        return GlassLook {
+            dark: current().is_dark(),
+            guard: false,
+        };
+    }
+    let started = Instant::now();
+    let cell = u32::try_from(to_px(CELL_DIP, scale)).unwrap_or(16).max(1);
+    let cells = screen::cells_in(rect, cell);
+    let look = pick_patch(&cells, theme::apps_use_dark());
+    let read_us = u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX);
+    debug!(
+        what,
+        tone = ?look.tone,
+        guard = look.guard,
+        worst = look.worst,
+        cells = cells.len(),
+        read_us,
+        "popup tone: picked"
+    );
+    GlassLook {
+        dark: look.tone.is_dark(),
+        guard: look.guard,
+    }
 }
