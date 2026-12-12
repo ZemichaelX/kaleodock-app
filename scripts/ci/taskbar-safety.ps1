@@ -35,7 +35,13 @@ function Record([string]$Name, [scriptblock]$Body) {
         if (Test-Path $script:Watchdog) {
             Start-Process -FilePath $script:Watchdog -ArgumentList '--restore' -Wait -NoNewWindow
         }
-        # The next test runs alongside it again, whatever this one did.
+        # The next test runs alongside it again, whatever this one did, with
+        # no dialog of its own open (a flashing one keeps an auto-hidden
+        # taskbar on screen).
+        if ($Alongside -eq 'TranslucentTB') {
+            $closed = Close-TranslucentTBDialogs
+            if ($closed) { Write-Host "::warning::TranslucentTB showed: $closed" }
+        }
         if ($Alongside -eq 'TranslucentTB' -and (Get-TranslucentTB).Count -eq 0) {
             try { Start-TranslucentTB $ttb } catch { Write-Host "::warning::TranslucentTB did not start again: $_" }
         }
@@ -260,6 +266,10 @@ Record 'Explorer restart: the dock hides the new taskbar again' {
 # Windows restarts a killed Explorer by itself; on this CI machine only,
 # that is switched off for the test so the dock really starts without one.
 Record 'Started while Explorer is down: the taskbar is hidden once it starts' {
+    # A second Explorer kill within 30 s makes TranslucentTB stop with a
+    # dialog ("Windows Explorer restarted twice"), which then flashes on the
+    # taskbar. It sits this one out and starts again after it.
+    if ($Alongside -eq 'TranslucentTB') { Stop-TranslucentTB }
     $winlogon = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'
     $autoRestart = (Get-ItemProperty $winlogon -Name AutoRestartShell -ErrorAction SilentlyContinue).AutoRestartShell
     Set-ItemProperty $winlogon -Name AutoRestartShell -Value 0 -Type DWord

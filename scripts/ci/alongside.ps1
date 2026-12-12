@@ -61,7 +61,38 @@ function Install-TranslucentTB {
     return [pscustomobject]@{ Kind = 'package'; Exe = "shell:AppsFolder\$($package.PackageFamilyName)!TranslucentTB" }
 }
 
-# Starts it and waits until it has run for 5 s without ending.
+# TranslucentTB's own windows (its welcome, its message boxes) with a
+# button named one of $Buttons.
+function Find-TranslucentTBButtons([string[]]$Buttons) {
+    $ids = @(Get-TranslucentTB | ForEach-Object Id)
+    if (-not $ids) { return @() }
+    $uia = [Windows.Automation.AutomationElement]
+    $found = foreach ($window in $uia::RootElement.FindAll([Windows.Automation.TreeScope]::Children, [Windows.Automation.Condition]::TrueCondition)) {
+        if ($ids -notcontains $window.Current.ProcessId) { continue }
+        $isButton = New-Object Windows.Automation.PropertyCondition($uia::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
+        foreach ($button in $window.FindAll([Windows.Automation.TreeScope]::Descendants, $isButton)) {
+            if ($Buttons -contains $button.Current.Name) {
+                [pscustomobject]@{ Window = $window.Current.Name; Button = $button }
+            }
+        }
+    }
+    return @($found)
+}
+
+# Presses OK (or Continue) on any dialog TranslucentTB has open, as a user
+# would. Returns what was closed, for the log.
+function Close-TranslucentTBDialogs {
+    $closed = foreach ($hit in Find-TranslucentTBButtons @('OK', 'Continue')) {
+        try {
+            $hit.Button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+            "'$($hit.Window)' ($($hit.Button.Current.Name))"
+        } catch { "'$($hit.Window)' (could not press $($hit.Button.Current.Name): $_)" }
+    }
+    return ($closed -join '; ')
+}
+
+# Starts it, accepts its first-run welcome ("Continue", after which it
+# styles the taskbar), and waits until it has run for 5 s without ending.
 function Start-TranslucentTB($Install) {
     if ($Install.Kind -eq 'portable') {
         Start-Process -FilePath $Install.Exe -WorkingDirectory (Split-Path $Install.Exe) | Out-Null
@@ -69,6 +100,14 @@ function Start-TranslucentTB($Install) {
         Start-Process explorer.exe $Install.Exe | Out-Null
     }
     Wait-Until -TimeoutMs 20000 -What 'TranslucentTB running' -Condition { (Get-TranslucentTB).Count -gt 0 } | Out-Null
+    if (-not $script:TtbWelcomed) {
+        Wait-Until -TimeoutMs 20000 -What "TranslucentTB's welcome" -Condition { (Find-TranslucentTBButtons @('Continue')).Count -gt 0 } | Out-Null
+        $hit = (Find-TranslucentTBButtons @('Continue'))[0]
+        $hit.Button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+        Wait-Until -TimeoutMs 10000 -What "TranslucentTB's welcome closed" -Condition { (Find-TranslucentTBButtons @('Continue')).Count -eq 0 } | Out-Null
+        Write-Host "TranslucentTB: welcome accepted ('$($hit.Window)')"
+        $script:TtbWelcomed = $true
+    }
     Start-Sleep -Seconds 5
     if ((Get-TranslucentTB).Count -eq 0) { throw 'TranslucentTB started, then ended within 5 s' }
 }

@@ -254,26 +254,37 @@ pub fn hide_now() {
 pub fn hide_soon() {
     on_main(|previews| {
         // Nothing shown or on its way: nothing to close.
-        if previews.shown.is_none() {
-            return;
-        }
-        previews.token += 1;
-        let token = previews.token;
-        let spawned = std::thread::Builder::new()
-            .name("preview-hide".into())
-            .spawn(move || {
-                std::thread::sleep(HIDE_AFTER);
-                on_main(move |previews| {
-                    if previews.token == token && !previews.hovered {
-                        debug!("previews: closed, the pointer left");
-                        previews.hide();
-                    }
-                });
-            });
-        if spawned.is_err() {
-            previews.hide();
+        if previews.shown.is_some() {
+            previews.close_later();
         }
     });
+}
+
+/// After [`HIDE_AFTER`], unless something changed: on the card, the
+/// previews stay and the check comes again (until the card's own hover
+/// arrives and ends it); elsewhere they close. `false`: no thread for the
+/// wait, so the caller closes them now.
+fn check_later(token: u64) -> bool {
+    std::thread::Builder::new()
+        .name("preview-hide".into())
+        .spawn(move || {
+            std::thread::sleep(HIDE_AFTER);
+            on_main(move |previews| {
+                if previews.token != token || previews.hovered {
+                    return;
+                }
+                // The card's "pointer on me" comes from the web view and can
+                // arrive after this; Windows knows where the pointer is now.
+                let (x, y) = popup::pointer();
+                if previews.on_card(x, y) && check_later(token) {
+                    debug!("previews: kept, the pointer is on the card");
+                    return;
+                }
+                debug!("previews: closed, the pointer left");
+                previews.hide();
+            });
+        })
+        .is_ok()
 }
 
 pub fn set_hovered(on: bool) {
@@ -554,13 +565,26 @@ impl Previews {
 
     /// Clears the card first, while the web view can still paint, so the
     /// next show starts from empty glass rather than the last app's card.
+    /// Starts the close: see [`check_later`].
+    fn close_later(&mut self) {
+        self.token += 1;
+        if !check_later(self.token) {
+            self.hide();
+        }
+    }
+
+    /// The screen point `x`, `y` (physical pixels) is on the card.
+    fn on_card(&self, x: i32, y: i32) -> bool {
+        self.visible
+            && self.card.is_some_and(|card| {
+                x >= card.left && x < card.right && y >= card.top && y < card.bottom
+            })
+    }
+
     /// A wheel turn: over the card it scrolls by whole tiles and is taken,
     /// so the window behind the card doesn't scroll too.
     fn wheel(&mut self, x: i32, y: i32, delta: i32, horizontal: bool) -> bool {
-        let over = self.card.is_some_and(|card| {
-            x >= card.left && x < card.right && y >= card.top && y < card.bottom
-        });
-        if !over {
+        if !self.on_card(x, y) {
             return false;
         }
         let (by, carry) = wheel_tiles(self.wheel_carry, delta, horizontal);

@@ -597,6 +597,7 @@ static class NameProbe {
                     $before = @($Uia::FromHandle((Get-PreviewHwnd)).FindAll($Tree::Descendants, $tile) | ForEach-Object { $_.Current.Name } | Where-Object { $_ -match '^Show ' })
                     Write-Host "  in view: $($before -join ' | ')"
                     # Onto the card, then one notch of the wheel: one tile on.
+                    $cardLog = Get-LogLength
                     Move-Pointer ([int](($card.Left + $card.Right) / 2)) ([int](($card.Top + $card.Bottom) / 2))
                     Start-Sleep -Milliseconds 200
                     $wheelLog = Get-LogLength
@@ -606,7 +607,13 @@ static class NameProbe {
                     $after = @($Uia::FromHandle((Get-PreviewHwnd)).FindAll($Tree::Descendants, $tile) | ForEach-Object { $_.Current.Name } | Where-Object { $_ -match '^Show ' })
                     Write-Host "  in view after a wheel notch: $($after -join ' | ')"
                     if ($before.Count -lt 9) {
-                        Assert ($before.Count -eq $after.Count -and ($after -join '|') -ne ($before -join '|')) 'the wheel scrolls the previews by a whole tile'
+                        $scrolled = $before.Count -eq $after.Count -and ($after -join '|') -ne ($before -join '|')
+                        if (-not $scrolled) {
+                            # What happened from the pointer reaching the card on.
+                            Write-Host "  previews shown now: $(Test-PreviewsShown)"
+                            (Read-LogSince $cardLog) -split "`n" | Where-Object { $_.Trim() } | ForEach-Object { Write-Host "  log since the card | $($_.Trim())" }
+                        }
+                        Assert $scrolled 'the wheel scrolls the previews by a whole tile'
                     } else {
                         Note 'all 9 tiles fit on this screen; no scrolling to check'
                     }
