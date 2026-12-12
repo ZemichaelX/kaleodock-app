@@ -1,6 +1,6 @@
 # Kaleo Dock architecture
 
-Kept current with every PR. Last updated: step 2 (apps in the dock).
+Kept current with every PR. Last updated: step 3 (memory room, app names, TranslucentTB).
 
 ## The shape of it
 
@@ -15,7 +15,7 @@ flowchart LR
   end
   subgraph wv["WebView2 (shared profile)"]
     ui["Dock UI\nReact, thin view"]
-    pv["Window previews\n(made after start-up)"]
+    pv["Popups: menus, previews, tooltip\n(one window, made after start-up)"]
   end
   wd["kaleo-watchdog.exe\n(detached)"]
   explorer["Explorer\ntaskbar, AppBars"]
@@ -45,8 +45,9 @@ Three crates of Rust and one thin UI:
 
 ## Window model
 
-**Decision for v1: one WebView2 window per visible surface, all sharing one
-WebView2 profile; heavy surfaces stay native.** See "Measurements" for why.
+**Decision for v1: as few WebView2 windows as the surfaces allow, all
+sharing one WebView2 profile; heavy surfaces stay native.** Surfaces that
+are never on screen together share a window. See "Measurements" for why.
 
 - **Dock**: one transparent, always-on-top WebView2 window, registered as an
   AppBar. It covers the glass bar and, while the gap to the screen edge is
@@ -54,9 +55,21 @@ WebView2 profile; heavy surfaces stay native.** See "Measurements" for why.
 - **Dock shadow**: a native layered window (`WS_EX_LAYERED |
   WS_EX_TRANSPARENT | WS_EX_NOACTIVATE`), no web view, directly below the
   dock in the z-order. See "Dock shadow".
-- **Menus** (right-click): a third transparent WebView2 window
-  (`src-tauri/src/menu.rs`, label `menu`), made 1.2 s after the dock is on
-  screen (or at the first right-click, if that comes sooner) and drawn to
+- **Popups** (step 3): the menus, the window previews, the tooltip and an
+  app dragged off the dock share one transparent WebView2 window
+  (`src-tauri/src/popups.rs`, label `popup`, page `index.html?view=popup`).
+  They are never on screen together, so each takes the window in turn
+  (`popups::claim`): whatever held it is hidden first, a menu always gets
+  it, and previews and tooltips wait while a menu is open, as the
+  taskbar's do. Each keeps its own logic and its own UI component; the
+  ones that don't hold the window draw nothing. The window takes the name
+  of what holds it ("Kaleo Dock menu", "Kaleo Dock previews", "Kaleo Dock
+  tooltip"), which Narrator reads and CI finds it by. Until step 2 these
+  were three web views; one saves the page, renderer share and GPU
+  surfaces of the other two (see "Measurements").
+- **Menus** (right-click): in the popups' window, made 1.2 s after the
+  dock is on screen (or at the first right-click, if that comes sooner)
+  (`src-tauri/src/menu.rs`) and drawn to
   the Figma App menu (464:27614) by `src/menu/Menu.tsx`. The core sizes and
   places it (`kaleo_core::menu`): centred over the icon it belongs to, 8 DIP
   beside the glass, slid along the dock just enough to stay on the screen,
@@ -67,9 +80,8 @@ WebView2 profile; heavy surfaces stay native.** See "Measurements" for why.
   press on the dock or a second right-click on its app. Closing without a
   choice gives the keyboard back to the window that was in front. It
   shares the dock's renderer process and drops to Low memory with it.
-- **Window previews** (step 2): a second transparent WebView2 window, made a
-  second after the dock is on screen and kept hidden until used, so start-up
-  never waits for it. It draws the glass card, titles and close buttons; the
+- **Window previews** (step 2, `src-tauri/src/preview.rs`): in the popups'
+  window, kept hidden until used, so start-up never waits for it. It draws the glass card, titles and close buttons; the
   thumbnails are DWM thumbnails (`DwmRegisterThumbnail`) that Windows draws
   live into it at rectangles the core lays out (`kaleo_core::preview`). It is
   a tool window with `WS_EX_NOACTIVATE`: never focused, never in Alt+Tab. It
@@ -95,15 +107,15 @@ WebView2 profile; heavy surfaces stay native.** See "Measurements" for why.
   other mouse event passes straight on. The hook only records the turn: the
   card is laid out from a zero-delay timer, because Windows can call the
   hook from inside the dock's own window moves.
-- **Tooltip and dragged app** (`src-tauri/src/flyout.rs`, label `flyout`,
-  `src/flyout/Flyout.tsx`): a fourth transparent WebView2 window, made with
-  the menus' and hidden until used. As a tooltip it is blurred behind,
+- **Tooltip and dragged app** (`src-tauri/src/flyout.rs`,
+  `src/flyout/Flyout.tsx`): in the popups' window. As a tooltip it is
+  blurred behind,
   clipped to its rounded label and has a shadow window under it. As an app
   dragged off the dock it has no blur and no clip: Windows blurs a window's
   whole box, which showed as a grey box round the faded tile, so the
   transparent pixels around the tile simply show what is behind. Hovering
-  wakes only the dock's web view to Normal memory; this window, the menus'
-  and the previews' wake after the dock's first hover frame
+  wakes only the dock's web view to Normal memory; the popups' window
+  wakes after the dock's first hover frame
   (`memory::hover_drawn`), so the shared renderer is not busy with them
   while it draws that frame.
 - **Island, toast** (steps 5): decided from the numbers below. Every web view
@@ -304,6 +316,53 @@ Against the budgets:
   at the Low memory target; 4.8 ms median when warm. Every hover reached a
   frame.
 
+### Memory on a PC in use (step 3)
+
+The tables above are at idle, after the dock's web views dropped to the Low
+memory target. On the owner's Windows 11 PC the same build showed about
+130 MB in Task Manager: on a PC in use Windows hands the trimmed pages back
+as soon as anything touches them, and a real GPU gives WebView2's GPU
+process far more than this VM's software renderer does. So, from step 3:
+
+- **The budget check is the owner's PC**, with `scripts/memory.ps1` (it
+  ships beside the installer). It restarts the dock, reads Task Manager's
+  memory at 45 s and 10 min by process, and prints one line starting
+  `KALEO-MEMORY v1` to paste into the PR. CI runs it too, shortened, in
+  Windows PowerShell 5.1.
+- **CI catches growth at Normal.** The perf job also measures with the trim
+  off ("Kept at Normal", after use) and fails above
+  `scripts/ci/memory-baseline.json`. That reading tracks what pages,
+  renderers and surfaces cost, which the trimmed one hides.
+
+What step 3 cut, at Normal on CI:
+
+- **The popups share one web view** (menus, previews, tooltip, the dragged
+  app). Each web view at Normal costs about 10 to 14 MB here even with the
+  shared renderer ("dock + 1 web view" against "dock + 3 web views", shared
+  renderer, Normal, above), more with a real GPU. Two fewer.
+- **WebView2 options**, each measured alone against "dock, memory kept
+  Normal" (84.7 MB, 9 processes; run of commit e2cca38):
+
+| Option | Memory | Processes | Ships |
+|---|---|---|---|
+| Network service in the browser process (`NetworkServiceInProcess2`) | 81.2 MB (-3.5) | 8 | Yes |
+| V8 lite mode (`--js-flags=--lite-mode`) | 82.9 MB (-1.8) | 9 | No: slows the script that draws the hover |
+| GPU in the browser process (`--in-process-gpu`) | 84.3 MB (-0.4) | 8 | No: moves the memory, and a GPU crash would take every web view with it |
+| No background networking | 84.6 MB | 9 | No: no change |
+| No component updates | 85.3 MB | 9 | No: no change |
+| No crash reporter | 87.7 MB | 9 | No: no change (the handler stays) |
+| No spare renderer, no back-forward cache | 85.7 MB | 9 | No: no change |
+| All of the above | 75.4 MB | 7 | |
+
+The bench build keeps the switches (`off=`, `on=`, `switch=` in
+`KALEO_BENCH`) to measure the next one.
+
+With both in: "dock, memory kept Normal" 76.4 to 76.8 MB in 8 processes
+(from 84.7 MB in 9, and 105 to 109 MB in 10 at the end of step 2). The gated
+reading, kept at Normal and used, came out at 67, 71.5 and 73.4 MB over
+three runs (commits 6df75f3 and eee3fdf), so the baseline is the middle one,
+71.5 MB, with 8 MB of room for run to run noise.
+
 What the numbers decided:
 - **Low memory target when idle, Normal on hover.** Keeping WebView2 at
   Normal costs about 50 MB of private working set for nothing while the dock
@@ -363,7 +422,7 @@ Nothing polls. Every reaction starts from a Windows event:
 | `ABN_POSCHANGED` | dock window subclass | Re-claims the band. An unchanged band or window is not sent again (the shell answers every `ABM_SETPOS` with this notification), and a fight with another AppBar is rate-limited |
 | `ABN_FULLSCREENAPP` | dock window subclass | Dock steps behind the full-screen app, returns after |
 | `TaskbarCreated` (Explorer restarted) | dock window subclass | Re-registers the AppBar, hides the new taskbar, re-hooks it. A dock that started before Explorer (early at sign-in) does its first hide here |
-| `EVENT_OBJECT_SHOW` on the taskbar | WinEvent hook (out of context) | Hides it again; stops if Windows fights back more than 10 times in 5 s |
+| `EVENT_OBJECT_SHOW` on the taskbar | WinEvent hook (out of context) | Hides it again. Shown more than 10 times in 5 s (another taskbar tool fighting us), it is left visible for 30 s, then hidden again, so neither spins nor gives up for good (`kaleo_core::taskbar::ShowRate`) |
 | `WM_DISPLAYCHANGE`, `WM_DPICHANGED` | dock window subclass | Re-claims the band at the new size and scale |
 | `PBT_APMRESUMEAUTOMATIC` | dock window subclass | Re-asserts the hide and the band after sleep |
 | `WM_ENDSESSION` | dock window subclass | Restores the taskbar before sign-out or shutdown |
@@ -637,3 +696,21 @@ previews, menu, pin, close) driven with real mouse input and read through UI
 Automation, the dock behaviour matrix (every scenario in
 `docs/dock-behaviour.md` 20 times, no failure allowed), design shots at 100%
 and 125% over light and dark wallpapers, and the measurements above.
+
+## Other taskbar tools
+
+Kaleo Dock hides the Windows taskbar with Windows' own calls (auto-hide
+and `ShowWindow`), and keeps it hidden with an `EVENT_OBJECT_SHOW` hook. It
+never touches another tool's settings or windows. Tools that restyle the
+taskbar rather than hide it run alongside it.
+
+- **TranslucentTB** (the owner uses it): it restyles the taskbar from
+  inside Explorer. CI fetches its latest release and runs every taskbar
+  safety test a second time with it running (job "Taskbar safety tests,
+  alongside TranslucentTB"): quit, End task, the process tree killed, a
+  killed watchdog, both killed, a panic, an Explorer restart, auto-hide
+  kept, the reserved band at every scale, uninstall. Two more tests: with
+  the dock running the taskbar stays hidden for 20 s (no stretch on screen
+  over 0.5 s, and the dock never has to pause its re-hide), and it stays
+  hidden while TranslucentTB quits and starts again.
+

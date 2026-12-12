@@ -1,6 +1,7 @@
-//! The dock's menus (Figma "App menu" 464:27614): a Clear glass card in a
-//! web view of its own (label "menu"), made a second after the dock is on
-//! screen and kept hidden until used.
+//! The dock's menus (Figma "App menu" 464:27614): a Clear glass card in the
+//! popups' shared web view (`popups`), made a second after the dock is on
+//! screen and kept hidden until used. A menu always gets that window:
+//! previews or a tooltip on screen go first.
 //!
 //! A menu opens centred over the icon it belongs to, beside the dock, and
 //! takes the keyboard while it is open, as the taskbar's menus do. It
@@ -26,14 +27,14 @@ use kaleo_core::flyout::place;
 use kaleo_core::menu::{Part, RADIUS_DIP, WIDTH_DIP, height_dip};
 use kaleo_core::win::popup;
 use kaleo_core::win::shadow::SurfaceShadow;
-use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager};
 use tauri_specta::Event;
 use tracing::{debug, info, warn};
 use windows::Win32::Foundation::HWND;
 
 use crate::ipc::{GlassLook, MenuChanged, MenuIcon, MenuItem, MenuSection, MenuView, PxRect};
+use crate::popups::{self, Role};
 
-pub const LABEL: &str = "menu";
 /// The longest the card waits for the UI to paint a menu.
 const DRAWN_WITHIN: Duration = Duration::from_millis(150);
 /// The same before the UI has painted its first menu: the page may still
@@ -116,51 +117,9 @@ struct Asked {
     chosen: Chosen,
 }
 
-/// Makes the menu window (hidden), right after the previews' window and in
-/// the same main-thread task (`preview::create_later`), a second after the
-/// dock is on screen, so start-up never waits for it. Then shows a menu
+/// Takes the shared popup window for the menus (hidden), then shows a menu
 /// asked for meanwhile. Main thread.
-pub fn create(app: &AppHandle) {
-    if app.get_webview_window(LABEL).is_some() {
-        return;
-    }
-    let built =
-        WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("index.html?view=menu".into()))
-            .title("Kaleo Dock menu")
-            .decorations(false)
-            .transparent(true)
-            .shadow(false)
-            .resizable(false)
-            .always_on_top(true)
-            .skip_taskbar(true)
-            .focused(false)
-            .visible(false)
-            .theme(Some(crate::tone::window_theme()))
-            .data_directory(crate::dock::webview_data_dir())
-            .additional_browser_args(&crate::dock::browser_args())
-            .build();
-    let window = match built {
-        Ok(window) => window,
-        Err(err) => {
-            warn!(%err, "menus not available");
-            return;
-        }
-    };
-    let hwnd = match window.hwnd() {
-        Ok(hwnd) => hwnd,
-        Err(err) => {
-            warn!(%err, "menus not available");
-            return;
-        }
-    };
-    popup::make_popup(hwnd);
-    if !crate::dock::popup_blur(hwnd) {
-        warn!("no blur behind the menus");
-    }
-    if !popup::watch_deactivate(hwnd, on_deactivate) {
-        warn!("menus can't tell when they lose the keyboard");
-    }
-    crate::memory::match_level(app, &window);
+pub fn init(hwnd: HWND) {
     MENUS.with(|cell| {
         if let Ok(mut menus) = cell.try_borrow_mut() {
             *menus = Some(Menus {
@@ -204,7 +163,7 @@ fn set_shown(view: Option<MenuView>) {
         shown.clone_from(&view);
     }
     if let Some(app) = APP.get()
-        && let Err(err) = MenuChanged(view).emit_to(app, LABEL)
+        && let Err(err) = MenuChanged(view).emit_to(app, popups::LABEL)
     {
         warn!(%err, "the menu's UI was not told");
     }
@@ -303,8 +262,9 @@ pub fn apps_changed(keys: Vec<String>) {
     });
 }
 
-/// The menu's window lost the keyboard: something else was clicked.
-fn on_deactivate(hwnd: HWND) {
+/// The popups' window lost the keyboard: something else was clicked. Only
+/// a menu takes the keyboard, so only an open menu closes.
+pub fn on_deactivate(hwnd: HWND) {
     // Closed from the message loop, not from inside the activation change.
     popup::run_soon(hwnd, CLOSE_TIMER, Some(close_soon));
 }
@@ -345,8 +305,7 @@ impl Menus {
     ) {
         // Something of ours on screen goes first; what is behind the menu
         // is read once the desktop is drawn without it.
-        let covered =
-            self.open.is_some() || crate::preview::showing() || crate::flyout::current().is_some();
+        let mut covered = self.open.is_some();
         if let Some(open) = &self.open {
             if open.owner == owner && !keyboard {
                 debug!("menus: closed by a second right-click");
@@ -357,9 +316,10 @@ impl Menus {
             // keyboard back.
             self.hide();
         }
-        crate::preview::hide_now();
-        crate::flyout::hide_now();
+        // The previews or the tooltip in the window go.
+        covered |= popups::claim(Role::Menu).unwrap_or(false);
         let Some(dock) = crate::dock::geometry() else {
+            popups::release(Role::Menu);
             return;
         };
         let center = match anchor {
@@ -421,6 +381,7 @@ impl Menus {
             revealed: false,
         });
         popup::veil(self.hwnd);
+        popups::blur(true);
         if let Err(err) = popup::place(self.hwnd, rect) {
             warn!(%err, "menus: could not place the menu");
         }
@@ -466,7 +427,7 @@ impl Menus {
             warn!("menus: Windows kept the keyboard elsewhere");
         }
         if let Some(app) = APP.get()
-            && let Some(window) = app.get_webview_window(LABEL)
+            && let Some(window) = app.get_webview_window(popups::LABEL)
         {
             let webview: &tauri::Webview = window.as_ref();
             if let Err(err) = webview.set_focus() {
@@ -482,6 +443,7 @@ impl Menus {
         self.shadow.hide();
         popup::veil(self.hwnd);
         popup::hide(self.hwnd);
+        popups::release(Role::Menu);
         set_shown(None);
         Some(open)
     }

@@ -151,13 +151,15 @@ function Get-MemorySample([string]$When, [int]$RootId, [double]$AtSeconds) {
     Write-Host "KALEO_MEMORY $($sample | ConvertTo-Json -Compress -Depth 3)"
     return $sample
 }
-function Measure-Memory([string]$Exe) {
+# $Prefix names the run in the table; $EndSeconds is when the second
+# reading is taken (after start).
+function Measure-Memory([string]$Exe, [string]$Bench = '', [string]$Prefix = '', [int]$EndSeconds = 600) {
     $opened = @(1..2 | ForEach-Object { Start-Process notepad -PassThru })
-    $run = Start-Dock $Exe
+    $run = Start-Dock $Exe $Bench
     $clock = [Diagnostics.Stopwatch]::StartNew()
     try {
         Start-Sleep -Seconds 45
-        $samples = @(Get-MemorySample 'Idle after start-up' $run.Process.Id $clock.Elapsed.TotalSeconds)
+        $samples = @(Get-MemorySample "$($Prefix)Idle after start-up" $run.Process.Id $clock.Elapsed.TotalSeconds)
         # Used: the pointer rests on each slot along the dock, then a menu.
         $win = Get-DockWindowRect
         $y = $win.Bottom - [int](($win.Bottom - $win.Top) / 4)
@@ -170,9 +172,10 @@ function Measure-Memory([string]$Exe) {
         Start-Sleep -Seconds 1
         Send-Click $mid $y $true
         [void][KaleoCi.Native]::SetCursorPos(0, 0)
-        $left = 600 - $clock.Elapsed.TotalSeconds
+        $left = $EndSeconds - $clock.Elapsed.TotalSeconds
         if ($left -gt 0) { Start-Sleep -Seconds ([int][math]::Ceiling($left)) }
-        $samples += Get-MemorySample '10 minutes after start, used then idle' $run.Process.Id $clock.Elapsed.TotalSeconds
+        $after = if ($EndSeconds % 60) { "$EndSeconds s" } else { "$($EndSeconds / 60) minutes" }
+        $samples += Get-MemorySample "$($Prefix)$after after start, used then idle" $run.Process.Id $clock.Elapsed.TotalSeconds
         return $samples
     } finally {
         Stop-Dock $Exe $run.Process
@@ -202,7 +205,13 @@ $all = @(
     Measure-Run 'Bench: dock + 3 web views, shipped settings' $bench 'webviews=3,renderer-limit'
     Measure-Run 'Bench: dock + native layered window, Normal' $bench 'native,memory-normal,renderer-limit'
 )
-$memory = Measure-Memory $dock
+$memory = @(Measure-Memory $dock)
+# The idle trim (Low after 10 s) holds on this VM but not always on a PC in
+# use, where Windows hands the pages back. Kept at Normal, the reading is
+# the one that tracks what the popups, pages and renderers cost, so it is
+# the one held against the baseline (memory-baseline.json).
+$normal = @(Measure-Memory $bench 'memory-normal,renderer-limit' 'Kept at Normal: ' 120)
+$memory += $normal
 
 # Hover: park the pointer off the dock, wait, move it onto the probe slot
 # (SetCursorPos makes Windows send the mouse move), and read the first-frame
@@ -260,12 +269,12 @@ function Measure-Hover([string]$Label, [string]$Scenario, [int]$IdleSeconds, [in
     return $result
 }
 
-# The shipped case and the same without the tooltip's window take 12
+# The shipped case and the same without tooltips take 12
 # samples each, so their medians can be compared (the tooltip must not add
 # to the first hover).
 $hover = @(
     Measure-Hover 'After 15 s idle, shipped (Low when idle)' 'hover-probe,renderer-limit' 15 12
-    Measure-Hover 'After 15 s idle, shipped, without the tooltip window' 'hover-probe,renderer-limit,no-flyout' 15 12
+    Measure-Hover 'After 15 s idle, shipped, without tooltips' 'hover-probe,renderer-limit,no-flyout' 15 12
     Measure-Hover 'After 15 s idle, memory kept Normal' 'hover-probe,renderer-limit,memory-normal' 15
     Measure-Hover 'After 15 s idle, memory kept Normal, no shadow window' 'hover-probe,renderer-limit,memory-normal,no-shadow' 15
     Measure-Hover 'Warm: 1 s after the pointer left' 'hover-probe,renderer-limit' 1
@@ -302,7 +311,8 @@ $slowStarts = foreach ($r in $all | Where-Object { $_.StartupAppMs -gt 1000 }) {
 
 $cpu = (Get-CimInstance Win32_Processor | Select-Object -First 1).Name
 $lines = $all | ForEach-Object {
-    "| $($_.Label) | $($_.StartupAppMs) | $($_.StartupWallMs) | $($_.Processes) | $($_.PrivateWsMB) | $($_.WorkingSetMB) | $($_.CommitMB) | $($_.CpuPercent) | $($_.DwmPrivateMB) | $($_.ShadowRenderMs) |"
+    $roles = ($_.Breakdown | Group-Object Role | ForEach-Object { "$($_.Name -replace '^webview2 ', '') $([math]::Round(($_.Group | Measure-Object PrivateWsMB -Sum).Sum, 1))" }) -join ', '
+    "| $($_.Label) | $($_.StartupAppMs) | $($_.StartupWallMs) | $($_.Processes) | $($_.PrivateWsMB) | $($_.WorkingSetMB) | $($_.CommitMB) | $($_.CpuPercent) | $($_.DwmPrivateMB) | $($_.ShadowRenderMs) | $roles |"
 }
 $summary = @"
 ### Measurements ($cpu, $([Environment]::ProcessorCount) logical CPUs, no GPU, GitHub Actions VM)
@@ -312,8 +322,8 @@ RAM = private working set (what Task Manager shows) summed over every process, W
 CPU = average over $SampleSeconds s of idle after $SettleSeconds s settling, as a share of all CPUs.
 DWM = the compositor's private working set, which holds the shadow window's surface (compare the two "shipped" and "without the shadow window" rows).
 
-| Run | Startup app ms | Startup wall ms | Processes | RAM private MB | Working set MB | Commit MB | Idle CPU % | DWM private MB | Shadow drawn in ms |
-|---|---|---|---|---|---|---|---|---|---|
+| Run | Startup app ms | Startup wall ms | Processes | RAM private MB | Working set MB | Commit MB | Idle CPU % | DWM private MB | Shadow drawn in ms | RAM private MB by process |
+|---|---|---|---|---|---|---|---|---|---|---|
 $($lines -join "`n")
 "@
 $stepLines = $all | ForEach-Object {
@@ -344,7 +354,7 @@ $summary += @"
 
 ### Memory as Task Manager shows it (budget $MemoryBudgetMB MB)
 
-Memory = Task Manager's Memory column (private working set), summed over every Kaleo process: the app, the watchdog and every WebView2 process. Commit = private bytes those processes have reserved, which Windows can page out; shown beside it, not held to the budget. Two Notepad windows are open; between the two readings the pointer rests on each slot (tooltips, previews) and a menu opens and closes.
+Memory = Task Manager's Memory column (private working set), summed over every Kaleo process: the app, the watchdog and every WebView2 process. Commit = private bytes those processes have reserved, which Windows can page out; shown beside it, not held to the budget. Two Notepad windows are open; between the two readings the pointer rests on each slot (tooltips, previews) and a menu opens and closes. "Kept at Normal" is the same with the idle trim off (bench build), read 2 minutes after start: on a PC in use the trim doesn't always hold, so this is the reading held against scripts/ci/memory-baseline.json to catch growth.
 
 | When | s after start | Processes | Memory MB | Commit MB | Memory MB by process |
 |---|---|---|---|---|---|
@@ -376,3 +386,10 @@ $missedCases = @($hover | Where-Object { $_.Missed -gt 0 } | ForEach-Object Labe
 if ($missedCases.Count) { throw "Hovers with no frame within 10 s: $($missedCases -join '; ')" }
 $over = @($memory | Where-Object { $_.PrivateWsMB -ge $MemoryBudgetMB })
 if ($over.Count) { throw "Memory over $MemoryBudgetMB MB: $(($over | ForEach-Object { "$($_.When) $($_.PrivateWsMB) MB" }) -join '; ')" }
+# A regression: kept at Normal and used, more than the baseline allows.
+$baseline = Get-Content (Join-Path $PSScriptRoot 'memory-baseline.json') -Raw | ConvertFrom-Json
+$used = $normal[-1].PrivateWsMB
+Write-Host "Kept at Normal, used: $used MB (baseline $($baseline.normalUsedMB) MB, allowed up to $($baseline.normalUsedMB + $baseline.toleranceMB) MB)"
+if ($used -gt $baseline.normalUsedMB + $baseline.toleranceMB) {
+    throw "Memory kept at Normal grew to $used MB, over the baseline $($baseline.normalUsedMB) MB + $($baseline.toleranceMB) MB (scripts/ci/memory-baseline.json). Find what grew in the table by process; raise the baseline only for a reason written in the PR."
+}

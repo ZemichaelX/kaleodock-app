@@ -547,6 +547,27 @@ static class SlowStart {
     }
     Get-Process SlowStart -ErrorAction SilentlyContinue | Stop-Process -Force
 
+    # A program the Start menu doesn't list (a portable app): the dock names
+    # it as Windows does, by its description, not its file name.
+    $probeSource = Join-Path $slowDir 'NameProbe.cs'
+    $probeExe = Join-Path $slowDir 'kaleoprobe3.exe'
+    Set-Content -Path $probeSource -Value @"
+using System.Reflection;
+using System.Windows.Forms;
+[assembly: AssemblyTitle("Kaleo Name Probe")]
+static class NameProbe {
+    [System.STAThread]
+    static void Main() { Application.Run(new Form { Text = "Probe window", Width = 480, Height = 320 }); }
+}
+"@
+    & $csc /nologo /target:winexe "/out:$probeExe" /r:System.Windows.Forms.dll $probeSource | Out-Host
+    Assert (Test-Path $probeExe) 'built a portable test app: file kaleoprobe3.exe, description "Kaleo Name Probe"'
+    Start-Process $probeExe | Out-Null
+    $button = Wait-AppButton '^Kaleo Name Probe, 1 window' 'the portable app in the dock, by its description' 15000
+    Assert ($null -ne $button) "a portable app is named by its description ($(if ($button) { $button.Current.Name } else { (Get-AppButtons | ForEach-Object { $_.Current.Name }) -join ' | ' }))"
+    Assert ($null -eq (Find-AppButton '^kaleoprobe3')) 'never by its file name'
+    Get-Process kaleoprobe3 -ErrorAction SilentlyContinue | Stop-Process -Force
+
     # Previews with 1, 3 and 9 windows, over a bright and a dark window.
     $areaLeft = (Get-MonitorRect (Get-DockHwnd)).Left
     $areaRight = (Get-MonitorRect (Get-DockHwnd)).Right
@@ -576,6 +597,7 @@ static class SlowStart {
                     $before = @($Uia::FromHandle((Get-PreviewHwnd)).FindAll($Tree::Descendants, $tile) | ForEach-Object { $_.Current.Name } | Where-Object { $_ -match '^Show ' })
                     Write-Host "  in view: $($before -join ' | ')"
                     # Onto the card, then one notch of the wheel: one tile on.
+                    $cardLog = Get-LogLength
                     Move-Pointer ([int](($card.Left + $card.Right) / 2)) ([int](($card.Top + $card.Bottom) / 2))
                     Start-Sleep -Milliseconds 200
                     $wheelLog = Get-LogLength
@@ -585,7 +607,13 @@ static class SlowStart {
                     $after = @($Uia::FromHandle((Get-PreviewHwnd)).FindAll($Tree::Descendants, $tile) | ForEach-Object { $_.Current.Name } | Where-Object { $_ -match '^Show ' })
                     Write-Host "  in view after a wheel notch: $($after -join ' | ')"
                     if ($before.Count -lt 9) {
-                        Assert ($before.Count -eq $after.Count -and ($after -join '|') -ne ($before -join '|')) 'the wheel scrolls the previews by a whole tile'
+                        $scrolled = $before.Count -eq $after.Count -and ($after -join '|') -ne ($before -join '|')
+                        if (-not $scrolled) {
+                            # What happened from the pointer reaching the card on.
+                            Write-Host "  previews shown now: $(Test-PreviewsShown)"
+                            (Read-LogSince $cardLog) -split "`n" | Where-Object { $_.Trim() } | ForEach-Object { Write-Host "  log since the card | $($_.Trim())" }
+                        }
+                        Assert $scrolled 'the wheel scrolls the previews by a whole tile'
                     } else {
                         Note 'all 9 tiles fit on this screen; no scrolling to check'
                     }

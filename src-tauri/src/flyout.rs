@@ -1,5 +1,5 @@
-//! What the dock shows beside or above it without taking focus, in a web
-//! view of its own (label "flyout"), made a second after the dock is on
+//! What the dock shows beside or above it without taking focus, in the
+//! popups' shared web view (`popups`), made a second after the dock is on
 //! screen and kept hidden until used:
 //!
 //! - The tooltip (Figma "Dock tooltip" 682:56978, rules 683:69688): an
@@ -39,14 +39,14 @@ use kaleo_core::appbar::{Rect, to_px};
 use kaleo_core::flyout::{TOOLTIP_RADIUS_DIP, ghost_at, place};
 use kaleo_core::win::popup;
 use kaleo_core::win::shadow::SurfaceShadow;
-use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::AppHandle;
 use tauri_specta::Event;
 use tracing::{debug, info, warn};
 use windows::Win32::Foundation::HWND;
 
 use crate::ipc::{APPS, FlyoutChanged, FlyoutContent, FlyoutView, GlassLook, ICONS, PxRect};
+use crate::popups::{self, Role};
 
-pub const LABEL: &str = "flyout";
 /// The longest the window waits for the UI to lay something out.
 const DRAWN_WITHIN: Duration = Duration::from_millis(150);
 /// The same before the UI has laid out its first: the page may still be
@@ -90,9 +90,6 @@ struct Flyout {
     shown: Option<Shown>,
     /// The UI has laid something out: its page is loaded.
     painted: bool,
-    /// Windows blurs what is behind the window (the tooltip), or not (the
-    /// dragged tile).
-    blurred: bool,
     /// The look of what is shown, read from behind it as it opened.
     look: GlassLook,
     shadow: SurfaceShadow,
@@ -123,47 +120,9 @@ pub fn attach(app: &AppHandle) {
     let _ = APP.set(app.clone());
 }
 
-/// Makes the tooltip's window (hidden), right after the menus' and in the
-/// same main-thread task (`preview::create_later`). Main thread.
-pub fn create(app: &AppHandle) {
-    if app.get_webview_window(LABEL).is_some() {
-        return;
-    }
-    let built =
-        WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("index.html?view=flyout".into()))
-            .title("Kaleo Dock tooltip")
-            .decorations(false)
-            .transparent(true)
-            .shadow(false)
-            .resizable(false)
-            .always_on_top(true)
-            .skip_taskbar(true)
-            .focused(false)
-            .visible(false)
-            .theme(Some(crate::tone::window_theme()))
-            .data_directory(crate::dock::webview_data_dir())
-            .additional_browser_args(&crate::dock::browser_args())
-            .build();
-    let window = match built {
-        Ok(window) => window,
-        Err(err) => {
-            warn!(%err, "tooltips not available");
-            return;
-        }
-    };
-    let hwnd = match window.hwnd() {
-        Ok(hwnd) => hwnd,
-        Err(err) => {
-            warn!(%err, "tooltips not available");
-            return;
-        }
-    };
-    popup::make_popup(hwnd);
-    let blurred = crate::dock::popup_blur(hwnd);
-    if !blurred {
-        warn!("no blur behind the tooltip");
-    }
-    crate::memory::match_level(app, &window);
+/// Takes the shared popup window for the tooltip and the dragged icon
+/// (hidden). Main thread.
+pub fn init(hwnd: HWND) {
     FLYOUT.with(|cell| {
         if let Ok(mut flyout) = cell.try_borrow_mut() {
             *flyout = Some(Flyout {
@@ -171,7 +130,6 @@ pub fn create(app: &AppHandle) {
                 seq: 0,
                 shown: None,
                 painted: false,
-                blurred,
                 look: GlassLook {
                     dark: crate::tone::current().is_dark(),
                     guard: false,
@@ -193,7 +151,7 @@ fn set_shown(view: Option<FlyoutView>) {
         shown.clone_from(&view);
     }
     if let Some(app) = APP.get()
-        && let Err(err) = FlyoutChanged(view).emit_to(app, LABEL)
+        && let Err(err) = FlyoutChanged(view).emit_to(app, popups::LABEL)
     {
         warn!(%err, "the flyout's UI was not told");
     }
@@ -393,7 +351,11 @@ impl Flyout {
         room: Rect,
         scale: f64,
     ) {
-        self.look_behind(anchor, room, scale);
+        // The window first: previews in it go (never an open menu).
+        let Some(covered) = popups::claim(Role::Flyout) else {
+            return;
+        };
+        self.look_behind(anchor, room, scale, covered);
         self.seq = self.seq.wrapping_add(1);
         set_shown(Some(FlyoutView {
             seq: self.seq,
@@ -408,7 +370,8 @@ impl Flyout {
             size: None,
         });
         popup::veil(self.hwnd);
-        self.blur(anchor != Anchor::Pointer);
+        // Blur behind the tooltip; none behind the dragged tile.
+        popups::blur(anchor != Anchor::Pointer);
         if let Err(err) = popup::place(self.hwnd, room) {
             warn!(%err, "flyout: could not place the window");
         }
@@ -438,10 +401,13 @@ impl Flyout {
     /// The look for what opens at `room`, read with the window off the
     /// screen: what it shows now, and Windows' blur behind it (which covers
     /// its whole rectangle, veil or not), would be read as what is behind.
-    fn look_behind(&mut self, anchor: Anchor, room: Rect, scale: f64) {
+    /// `covered`: other popups just left the window.
+    fn look_behind(&mut self, anchor: Anchor, room: Rect, scale: f64, covered: bool) {
         if self.shown.is_some() {
             self.shadow.hide();
             popup::hide(self.hwnd);
+        }
+        if self.shown.is_some() || covered {
             popup::settle();
         }
         let what = if anchor == Anchor::Pointer {
@@ -527,24 +493,8 @@ impl Flyout {
         self.shadow.hide();
         popup::veil(self.hwnd);
         popup::hide(self.hwnd);
+        popups::release(Role::Flyout);
         set_shown(None);
         debug!("flyout: hidden");
-    }
-
-    /// Windows' blur behind the window on (the tooltip) or off (the
-    /// dragged tile), changed only when it differs. The window is veiled.
-    fn blur(&mut self, on: bool) {
-        if self.blurred == on {
-            return;
-        }
-        let done = if on {
-            crate::dock::popup_blur(self.hwnd)
-        } else {
-            popup::no_blur(self.hwnd)
-        };
-        if !done {
-            warn!(on, "flyout: Windows refused to change the blur");
-        }
-        self.blurred = on;
     }
 }
