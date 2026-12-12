@@ -341,6 +341,23 @@ pub fn showing() -> bool {
     on
 }
 
+/// Transparency effects went off with the previews open: they take the
+/// dock's tone, as previews opened now would. Main thread.
+pub fn retone(look: GlassLook) {
+    with_previews(|previews| {
+        previews.look = look;
+        if let Some(preview) = previews.preview.as_mut()
+            && preview.look != look
+        {
+            preview.look = look;
+            set_shown(Some(preview));
+            if let Some(app) = APP.get() {
+                let _ = PreviewChanged(Some(preview.clone())).emit_to(app, popups::LABEL);
+            }
+        }
+    });
+}
+
 /// What the previews show now (for a UI that reloads).
 pub fn current() -> Option<WindowPreview> {
     SHOWN.lock().ok().and_then(|shown| shown.clone())

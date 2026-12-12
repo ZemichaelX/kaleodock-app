@@ -428,7 +428,8 @@ it, which the solid fill would cover anyway.
   `data-solid` on its root (`src/styles/solid.ts`) and `glass.css` swaps the
   fill. A page asks `getSolid` once before its first frame (a call of about
   a millisecond), so it never shows the wrong one first. What is on screen,
-  a menu included, changes in place: no restart, nothing reopens.
+  a menu included, changes in place: no restart, nothing reopens. A popup
+  open through the switch to solid takes the dock's tone too.
 - The tone rule is untouched. While solid, nothing shows through a popup,
   so it takes the dock's tone instead of reading the screen, and never
   needs glass/guard. Switched back on, the next popup reads the screen
