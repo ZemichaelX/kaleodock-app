@@ -357,6 +357,11 @@ What step 3 cut, at Normal on CI:
 The bench build keeps the switches (`off=`, `on=`, `switch=` in
 `KALEO_BENCH`) to measure the next one.
 
+With both in (run of commit 6df75f3): "dock, memory kept Normal" 76.4 MB in
+8 processes (from 84.7 MB in 9), and the gated reading, kept at Normal and
+used, 67 MB (from 72.6 MB). That is the baseline, with 8 MB of room for run
+to run noise.
+
 What the numbers decided:
 - **Low memory target when idle, Normal on hover.** Keeping WebView2 at
   Normal costs about 50 MB of private working set for nothing while the dock
