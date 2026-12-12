@@ -27,7 +27,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::w;
 
-use crate::dock::{browser_args, webview_data_dir};
+use crate::dock::{BrowserExtras, browser_args, webview_data_dir};
 
 /// What one bench run turns on. Independent switches, so plain bools.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -52,7 +52,7 @@ pub struct Scenario {
     pub no_shadow: bool,
     /// No apps service, so CI can measure what finding apps costs start-up.
     pub no_apps: bool,
-    /// No tooltip window, so CI can measure what it costs hover.
+    /// No tooltips, so CI can measure what they cost hover.
     pub no_flyout: bool,
 }
 
@@ -78,6 +78,35 @@ pub fn parse(spec: &str) -> Scenario {
 fn scenario() -> Scenario {
     std::env::var("KALEO_BENCH")
         .map(|spec| parse(&spec))
+        .unwrap_or_default()
+}
+
+/// WebView2 options a bench run adds, to measure each one: `off=A+B`
+/// (Chromium features to disable), `on=A+B` (features to enable) and
+/// `switch=--a+--b=1` (command line switches).
+pub fn parse_extras(spec: &str) -> BrowserExtras {
+    let mut extras = BrowserExtras::default();
+    for part in spec.split(',').map(str::trim) {
+        let (list, values) = match part.split_once('=') {
+            Some(("off", values)) => (&mut extras.off, values),
+            Some(("on", values)) => (&mut extras.on, values),
+            Some(("switch", values)) => (&mut extras.switches, values),
+            _ => continue,
+        };
+        list.extend(
+            values
+                .split('+')
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(str::to_owned),
+        );
+    }
+    extras
+}
+
+pub fn browser_extras() -> BrowserExtras {
+    std::env::var("KALEO_BENCH")
+        .map(|spec| parse_extras(&spec))
         .unwrap_or_default()
 }
 
@@ -303,5 +332,18 @@ mod tests {
             }
         );
         assert_eq!(parse("webviews=x").extra_webviews, 0);
+    }
+
+    #[test]
+    fn parses_browser_options() {
+        assert_eq!(parse_extras("memory-normal"), BrowserExtras::default());
+        assert_eq!(
+            parse_extras("memory-normal,off=A+B,on=C,switch=--js-flags=--lite-mode+--x"),
+            BrowserExtras {
+                off: vec!["A".into(), "B".into()],
+                on: vec!["C".into()],
+                switches: vec!["--js-flags=--lite-mode".into(), "--x".into()],
+            }
+        );
     }
 }

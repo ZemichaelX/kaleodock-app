@@ -204,6 +204,16 @@ $all = @(
     Measure-Run 'Bench: dock + 1 web view, shipped settings' $bench 'webviews=1,renderer-limit'
     Measure-Run 'Bench: dock + 3 web views, shipped settings' $bench 'webviews=3,renderer-limit'
     Measure-Run 'Bench: dock + native layered window, Normal' $bench 'native,memory-normal,renderer-limit'
+    # WebView2 options, one at a time, against "memory kept Normal" above
+    # (the trim off, so the difference shows).
+    Measure-Run 'Bench Normal: no background networking' $bench 'memory-normal,renderer-limit,switch=--disable-background-networking'
+    Measure-Run 'Bench Normal: no component updates' $bench 'memory-normal,renderer-limit,switch=--disable-component-update'
+    Measure-Run 'Bench Normal: no crash reporter' $bench 'memory-normal,renderer-limit,switch=--disable-crash-reporter'
+    Measure-Run 'Bench Normal: GPU in the browser process' $bench 'memory-normal,renderer-limit,switch=--in-process-gpu'
+    Measure-Run 'Bench Normal: network service in the browser process' $bench 'memory-normal,renderer-limit,on=NetworkServiceInProcess+NetworkServiceInProcess2'
+    Measure-Run 'Bench Normal: V8 lite mode' $bench 'memory-normal,renderer-limit,switch=--js-flags=--lite-mode'
+    Measure-Run 'Bench Normal: no spare renderer, no back-forward cache' $bench 'memory-normal,renderer-limit,off=SpareRendererForSitePerProcess+BackForwardCache'
+    Measure-Run 'Bench Normal: all of the above' $bench 'memory-normal,renderer-limit,switch=--disable-background-networking+--disable-component-update+--disable-crash-reporter+--in-process-gpu+--js-flags=--lite-mode,on=NetworkServiceInProcess+NetworkServiceInProcess2,off=SpareRendererForSitePerProcess+BackForwardCache'
 )
 $memory = @(Measure-Memory $dock)
 # The idle trim (Low after 10 s) holds on this VM but not always on a PC in
@@ -269,12 +279,12 @@ function Measure-Hover([string]$Label, [string]$Scenario, [int]$IdleSeconds, [in
     return $result
 }
 
-# The shipped case and the same without the tooltip's window take 12
+# The shipped case and the same without tooltips take 12
 # samples each, so their medians can be compared (the tooltip must not add
 # to the first hover).
 $hover = @(
     Measure-Hover 'After 15 s idle, shipped (Low when idle)' 'hover-probe,renderer-limit' 15 12
-    Measure-Hover 'After 15 s idle, shipped, without the tooltip window' 'hover-probe,renderer-limit,no-flyout' 15 12
+    Measure-Hover 'After 15 s idle, shipped, without tooltips' 'hover-probe,renderer-limit,no-flyout' 15 12
     Measure-Hover 'After 15 s idle, memory kept Normal' 'hover-probe,renderer-limit,memory-normal' 15
     Measure-Hover 'After 15 s idle, memory kept Normal, no shadow window' 'hover-probe,renderer-limit,memory-normal,no-shadow' 15
     Measure-Hover 'Warm: 1 s after the pointer left' 'hover-probe,renderer-limit' 1
@@ -311,7 +321,8 @@ $slowStarts = foreach ($r in $all | Where-Object { $_.StartupAppMs -gt 1000 }) {
 
 $cpu = (Get-CimInstance Win32_Processor | Select-Object -First 1).Name
 $lines = $all | ForEach-Object {
-    "| $($_.Label) | $($_.StartupAppMs) | $($_.StartupWallMs) | $($_.Processes) | $($_.PrivateWsMB) | $($_.WorkingSetMB) | $($_.CommitMB) | $($_.CpuPercent) | $($_.DwmPrivateMB) | $($_.ShadowRenderMs) |"
+    $roles = ($_.Breakdown | Group-Object Role | ForEach-Object { "$($_.Name -replace '^webview2 ', '') $([math]::Round(($_.Group | Measure-Object PrivateWsMB -Sum).Sum, 1))" }) -join ', '
+    "| $($_.Label) | $($_.StartupAppMs) | $($_.StartupWallMs) | $($_.Processes) | $($_.PrivateWsMB) | $($_.WorkingSetMB) | $($_.CommitMB) | $($_.CpuPercent) | $($_.DwmPrivateMB) | $($_.ShadowRenderMs) | $roles |"
 }
 $summary = @"
 ### Measurements ($cpu, $([Environment]::ProcessorCount) logical CPUs, no GPU, GitHub Actions VM)
@@ -321,8 +332,8 @@ RAM = private working set (what Task Manager shows) summed over every process, W
 CPU = average over $SampleSeconds s of idle after $SettleSeconds s settling, as a share of all CPUs.
 DWM = the compositor's private working set, which holds the shadow window's surface (compare the two "shipped" and "without the shadow window" rows).
 
-| Run | Startup app ms | Startup wall ms | Processes | RAM private MB | Working set MB | Commit MB | Idle CPU % | DWM private MB | Shadow drawn in ms |
-|---|---|---|---|---|---|---|---|---|---|
+| Run | Startup app ms | Startup wall ms | Processes | RAM private MB | Working set MB | Commit MB | Idle CPU % | DWM private MB | Shadow drawn in ms | RAM private MB by process |
+|---|---|---|---|---|---|---|---|---|---|---|
 $($lines -join "`n")
 "@
 $stepLines = $all | ForEach-Object {

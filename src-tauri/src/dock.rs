@@ -51,7 +51,11 @@ const PLACEMENT_WINDOW: Duration = Duration::from_secs(10);
 const MOVE_TIMEOUT: Duration = Duration::from_millis(1500);
 
 /// Tauri's default WebView2 switches, which we keep.
-const BASE_BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection";
+/// Chromium features we turn off in every web view: Edge's out-of-process
+/// UI and PDF viewer, and `SmartScreen` (we load only our own pages).
+/// Chromium reads only the last `--disable-features`, so every one goes in
+/// this list.
+const DISABLED_FEATURES: &[&str] = &["msWebOOUI", "msPdfOOUI", "msSmartScreenProtection"];
 
 /// Every Kaleo surface shares one renderer process. Measured on CI, a second
 /// web view costs about 4 MB this way instead of about 19 MB. The trade-off:
@@ -59,16 +63,43 @@ const BASE_BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartS
 /// together.
 const SHARED_RENDERER: &str = "--renderer-process-limit=1";
 
+/// WebView2 options on top of the shipped ones (the bench build measures
+/// each).
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct BrowserExtras {
+    /// Chromium features to disable, merged into the one list.
+    pub off: Vec<String>,
+    /// Chromium features to enable.
+    pub on: Vec<String>,
+    /// Command line switches.
+    pub switches: Vec<String>,
+}
+
+/// The WebView2 command line, the same for every web view (they share one
+/// browser process, which takes one set of options).
 pub fn browser_args() -> String {
     #[cfg(feature = "bench")]
-    let shared = crate::bench::renderer_limit();
+    let (extra, shared) = (
+        crate::bench::browser_extras(),
+        crate::bench::renderer_limit(),
+    );
     #[cfg(not(feature = "bench"))]
-    let shared = true;
-    if shared {
-        format!("{BASE_BROWSER_ARGS} {SHARED_RENDERER}")
-    } else {
-        BASE_BROWSER_ARGS.to_owned()
+    let (extra, shared) = (BrowserExtras::default(), true);
+    let off = DISABLED_FEATURES
+        .iter()
+        .map(|&feature| feature.to_owned())
+        .chain(extra.off);
+    let mut args = format!("--disable-features={}", off.collect::<Vec<_>>().join(","));
+    if !extra.on.is_empty() {
+        args.push_str(" --enable-features=");
+        args.push_str(&extra.on.join(","));
     }
+    let shared = shared.then(|| SHARED_RENDERER.to_owned());
+    for switch in extra.switches.into_iter().chain(shared) {
+        args.push(' ');
+        args.push_str(&switch);
+    }
+    args
 }
 
 /// Every Kaleo web view shares one WebView2 profile in our data folder, so
