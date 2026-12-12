@@ -432,7 +432,9 @@ impl Flyout {
 
     /// Reads what is behind `rect`, once a show, while the window is still
     /// veiled. A look other than the one drawn is drawn again first (with a
-    /// new `seq`): `true`, and the reveal waits for it.
+    /// new `seq`): `true`, and the reveal waits for it. Windows' blur behind
+    /// the window covers its whole rectangle, veil or not, so a blurred
+    /// window is off the screen while it is read, or it would read itself.
     fn look_again(&mut self, rect: Rect, scale: f64) -> bool {
         let Some(shown) = self.shown.as_mut() else {
             return false;
@@ -443,7 +445,14 @@ impl Flyout {
         } else {
             "tooltip"
         };
+        if self.blurred {
+            popup::hide(self.hwnd);
+            popup::settle();
+        }
         let look = crate::tone::look_behind(rect, scale, what);
+        if self.blurred {
+            popup::show(self.hwnd);
+        }
         if look == self.look {
             return false;
         }

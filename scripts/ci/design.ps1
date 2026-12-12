@@ -400,7 +400,8 @@ function Stop-Backdrop($Process) {
 # Mail dragged off the dock over black (its label Dark). The core logs the
 # least contrast its ink has over what it read; the shots are measured
 # too. Windows' blur is off for these (KALEO_BLUR): on this runner it draws
-# black, and over one flat colour it changes nothing.
+# black, and over one flat colour it changes nothing. Then, with the blur
+# on, Start's tooltip over a white window must still read white.
 function Test-PopupTone {
     Set-DisplayScale 100
     $script:prefix = '100-popup'
@@ -481,6 +482,31 @@ function Test-PopupTone {
         } finally {
             [KaleoCi.Native]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
         }
+        Start-Sleep -Milliseconds 400
+        Stop-Backdrop $backdrop
+        $backdrop = $null
+
+        # Windows' blur on again: the tooltip waits for its layout in a
+        # window whose blur covers its whole rectangle (black here), so it
+        # must read what is behind with its window off the screen. Over a
+        # white window it is Light. Start's (an app's would give way to its
+        # previews).
+        Stop-Dock $dock $run.Process
+        Remove-Item Env:\KALEO_BLUR -ErrorAction SilentlyContinue
+        $at = Get-LogLength
+        $run = Start-Dock $dock
+        Wait-Until -TimeoutMs 10000 -What 'menus and tooltips ready' -Condition { (Read-LogSince $at) -match 'tooltips ready' } | Out-Null
+        $c = Get-Centre (Wait-Button '^Start$')
+        $backdrop = Start-Backdrop '#FFFFFF'
+        Set-Front ([KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo CI backdrop'))
+        Move-Pointer 0 0
+        Start-Sleep -Milliseconds 300
+        $since = Get-LogLength
+        Move-Pointer $c.X $c.Y
+        Wait-Until -TimeoutMs 4000 -What 'the tooltip' -Condition { Test-FlyoutShown } | Out-Null
+        $look = Get-PopupLook $since 'tooltip'
+        Assert ($null -ne $look -and $look.Tone -eq 'Light' -and -not $look.Guard -and $look.Worst -ge 4.5) "$script:prefix the tooltip over a white window, with Windows' blur on, is Light on Clear glass, its ink at $($look.Worst):1"
+        Move-Pointer 0 0
         Start-Sleep -Milliseconds 400
     } catch {
         Assert $false "$script:prefix`: $($_.Exception.Message)"
