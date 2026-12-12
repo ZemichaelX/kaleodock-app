@@ -180,7 +180,10 @@ static class Probe {
             }
             if (Mode == "hang" && File.Exists(trigger + ".hang")) {
                 File.Delete(trigger + ".hang");
-                Thread.Sleep(12000);
+                // Hung (no messages pumped) until the test takes the hold
+                // away, so its checks never race a fixed hang; 30 s at most.
+                var hung = System.Diagnostics.Stopwatch.StartNew();
+                while (File.Exists(trigger + ".hold") && hung.ElapsedMilliseconds < 30000) Thread.Sleep(50);
             }
             if (Mode == "churn" && ++tick % 4 == 0) {
                 if (extra == null) { extra = Window(Name + " extra", left + 40, 120, true); extra.Show(); }
@@ -390,7 +393,7 @@ function Start-Probe([string]$Name) {
 
 function Stop-Probes {
     foreach ($name in $probes.Keys) { Get-Process $name -ErrorAction SilentlyContinue | Stop-Process -Force }
-    Get-ChildItem $work -Include '*.flash', '*.hang' -Recurse -ErrorAction SilentlyContinue | Remove-Item -Force
+    Get-ChildItem $work -Include '*.flash', '*.hang', '*.hold' -Recurse -ErrorAction SilentlyContinue | Remove-Item -Force
     Wait-Until -TimeoutMs 8000 -What 'test apps gone from the dock' -Condition {
         $null -eq (Get-DockButtons | Where-Object { $_.Current.Name -match '^Probe' } | Select-Object -First 1)
     } | Out-Null
@@ -609,50 +612,59 @@ $scenarios['hung-app'] = @{
         param($n)
         $h = Get-Window 'ProbeHang 1'
         $a = Get-Window 'ProbeA 1'
+        $hold = Join-Path $work 'ProbeHang.hold'
+        Remove-Item $hold -Force -ErrorAction SilentlyContinue
         Wait-HangOver $h
         Set-Front $a
-        # ProbeHang stops answering for 12 s; Windows calls it not
-        # responding after 5, which leaves about 7 s for the checks.
+        # ProbeHang stops answering until the hold is taken away, so the
+        # checks below are never cut short; Windows calls it not
+        # responding after 5 s.
+        New-Item -ItemType File -Force -Path $hold | Out-Null
         New-Item -ItemType File -Force -Path (Join-Path $work 'ProbeHang.hang') | Out-Null
-        Wait-Until -TimeoutMs 9000 -What 'Windows sees ProbeHang as not responding' -Condition { [KaleoCi.Matrix]::IsHungAppWindow($h) } | Out-Null
-        Click-App 'ProbeHang'
-        for ($i = 0; $i -lt 5; $i++) {
-            Expect (Test-DockAnswers) 'the dock answers while the app it clicked is hung'
-            Start-Sleep -Milliseconds 200
-        }
-        $hangButtons = @(Get-DockButtons | Where-Object { $_.Current.Name -match '^ProbeHang' })
-        Expect ($hangButtons.Count -eq 1) "the hung app keeps one slot, its ghost none ($(($hangButtons | ForEach-Object { $_.Current.Name }) -join ' | '))"
-        # The control: a click on ProbeA's own title bar, with the hung app
-        # in front. Whether Windows acts on it says what the dock can do.
-        $r = Get-WindowRect $a
-        Click-At ([pscustomobject]@{ X = [int](($r.Left + $r.Right) / 2); Y = $r.Top + 12 })
-        $windowsActs = $true
-        try { Wait-Stable { Test-InFront $a } 'control' 2000 100 } catch { $windowsActs = $false }
-        Expect ([KaleoCi.Matrix]::IsHungAppWindow($h)) 'set up: ProbeHang still hung for the dock click'
-        # The dock, still during the hang: ProbeA in front minimises, else
-        # comes to the front.
-        $wasFront = Test-InFront $a
-        $atA = Get-RestCentre '^ProbeA, '
-        Click-At $atA
         try {
-            Wait-Stable { if ($wasFront) { Test-Iconic $a } else { Test-InFront $a } } 'a click on another app acts while one is hung' 2500 100
-            $script:hungNote['acted'] = $script:hungNote['acted'] + 1
-        } catch {
-            if ($windowsActs) {
-                $point = New-Object KaleoCi.Native+POINT
-                $point.X = $atA.X; $point.Y = $atA.Y
-                $under = [KaleoCi.Native]::GetAncestor([KaleoCi.Native]::WindowFromPoint($point), 2) # GA_ROOT
-                Write-Host "    in front: $(Describe (Get-Front)); under ProbeA's icon: $(Describe $under)"
-                throw
+            Wait-Until -TimeoutMs 9000 -What 'Windows sees ProbeHang as not responding' -Condition { [KaleoCi.Matrix]::IsHungAppWindow($h) } | Out-Null
+            Click-App 'ProbeHang'
+            for ($i = 0; $i -lt 5; $i++) {
+                Expect (Test-DockAnswers) 'the dock answers while the app it clicked is hung'
+                Start-Sleep -Milliseconds 200
             }
-            # Windows itself ignored a click on a window while the hung app
-            # had the front, so no shell button could act either. Once the
-            # hang ends the dock must act at once.
-            $script:hungNote['windows-ignored'] = $script:hungNote['windows-ignored'] + 1
-            Wait-HangOver $h
-            Set-Front $a
-            Click-App 'ProbeA'
-            Wait-Stable { Test-Iconic $a } 'a click acts as soon as the hang ends' 2500 100
+            $hangButtons = @(Get-DockButtons | Where-Object { $_.Current.Name -match '^ProbeHang' })
+            Expect ($hangButtons.Count -eq 1) "the hung app keeps one slot, its ghost none ($(($hangButtons | ForEach-Object { $_.Current.Name }) -join ' | '))"
+            # The control: a click on ProbeA's own title bar, with the hung app
+            # in front. Whether Windows acts on it says what the dock can do.
+            $r = Get-WindowRect $a
+            Click-At ([pscustomobject]@{ X = [int](($r.Left + $r.Right) / 2); Y = $r.Top + 12 })
+            $windowsActs = $true
+            try { Wait-Stable { Test-InFront $a } 'control' 2000 100 } catch { $windowsActs = $false }
+            Expect ([KaleoCi.Matrix]::IsHungAppWindow($h)) 'set up: ProbeHang still hung for the dock click'
+            # The dock, still during the hang: ProbeA in front minimises, else
+            # comes to the front.
+            $wasFront = Test-InFront $a
+            $atA = Get-RestCentre '^ProbeA, '
+            Click-At $atA
+            try {
+                Wait-Stable { if ($wasFront) { Test-Iconic $a } else { Test-InFront $a } } 'a click on another app acts while one is hung' 2500 100
+                $script:hungNote['acted'] = $script:hungNote['acted'] + 1
+            } catch {
+                if ($windowsActs) {
+                    $point = New-Object KaleoCi.Native+POINT
+                    $point.X = $atA.X; $point.Y = $atA.Y
+                    $under = [KaleoCi.Native]::GetAncestor([KaleoCi.Native]::WindowFromPoint($point), 2) # GA_ROOT
+                    Write-Host "    in front: $(Describe (Get-Front)); under ProbeA's icon: $(Describe $under)"
+                    throw
+                }
+                # Windows itself ignored a click on a window while the hung app
+                # had the front, so no shell button could act either. Once the
+                # hang ends the dock must act at once.
+                $script:hungNote['windows-ignored'] = $script:hungNote['windows-ignored'] + 1
+                Remove-Item $hold -Force -ErrorAction SilentlyContinue
+                Wait-HangOver $h
+                Set-Front $a
+                Click-App 'ProbeA'
+                Wait-Stable { Test-Iconic $a } 'a click acts as soon as the hang ends' 2500 100
+            }
+        } finally {
+            Remove-Item $hold -Force -ErrorAction SilentlyContinue
         }
         Move-Pointer 0 0
     }
@@ -1095,10 +1107,21 @@ $scenarios['drag-magnify'] = @{
         $name, $neighbour = $order[0], $order[1]
         $want = Move-InList $order $name $order[2] 1
         $pitch = Get-Pitch
-        $rest = Get-Band
+        # The last run's drop may still be settling (an icon drawn twice
+        # reads a few slots wide): the rest picture is the one where each
+        # icon is drawn once, no wider than a slot.
+        try {
+            Wait-Until -TimeoutMs 3000 -What 'the dock at rest' -Condition {
+                $script:rest = Get-Band
+                $d = Find-Drawn $script:rest $name
+                $b = Find-Drawn $script:rest $neighbour
+                $d.Width -gt 0 -and $d.Width -le $pitch -and $b.Width -gt 0 -and $b.Width -le $pitch
+            } | Out-Null
+        } catch {}
+        $rest = $script:rest
         $restDragged = Find-Drawn $rest $name
         $restNeighbour = Find-Drawn $rest $neighbour
-        Expect ($restNeighbour.Width -gt 0 -and $restDragged.Width -gt 0) "$name and $neighbour are drawn in their colours at rest"
+        Expect ($restNeighbour.Width -gt 0 -and $restDragged.Width -gt 0 -and $restNeighbour.Width -le $pitch -and $restDragged.Width -le $pitch) "$name and $neighbour are drawn once each at rest ($($restDragged.Width) and $($restNeighbour.Width) px, a slot is $pitch px)"
         # Magnify is on: the icon under a resting pointer grows.
         $over = Get-RestCentre "^$neighbour, "
         Move-Pointer $over.X $over.Y
