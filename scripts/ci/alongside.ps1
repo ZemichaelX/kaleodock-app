@@ -71,12 +71,35 @@ function Find-TranslucentTBButtons([string[]]$Buttons) {
         if ($ids -notcontains $window.Current.ProcessId) { continue }
         $isButton = New-Object Windows.Automation.PropertyCondition($uia::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
         foreach ($button in $window.FindAll([Windows.Automation.TreeScope]::Descendants, $isButton)) {
-            if ($Buttons -contains $button.Current.Name) {
-                [pscustomobject]@{ Window = $window.Current.Name; Button = $button }
+            # A XAML button may leave its name to the text inside it.
+            $label = $button.Current.Name
+            if (-not $label) {
+                $text = $button.FindFirst([Windows.Automation.TreeScope]::Descendants,
+                    (New-Object Windows.Automation.PropertyCondition($uia::ControlTypeProperty, [Windows.Automation.ControlType]::Text)))
+                if ($text) { $label = $text.Current.Name }
+            }
+            if ($Buttons -contains $label) {
+                [pscustomobject]@{ Window = $window.Current.Name; Button = $button; Label = $label }
             }
         }
     }
     return @($found)
+}
+
+# What UI Automation sees of TranslucentTB's windows, for the log.
+function Write-TranslucentTBWindows {
+    $ids = @(Get-TranslucentTB | ForEach-Object Id)
+    Write-Host "TranslucentTB processes: $($ids -join ', ')"
+    $uia = [Windows.Automation.AutomationElement]
+    foreach ($window in $uia::RootElement.FindAll([Windows.Automation.TreeScope]::Children, [Windows.Automation.Condition]::TrueCondition)) {
+        $c = $window.Current
+        Write-Host "  top-level: '$($c.Name)' class=$($c.ClassName) pid=$($c.ProcessId) hwnd=$($c.NativeWindowHandle)"
+        if ($ids -notcontains $c.ProcessId) { continue }
+        $all = @($window.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition))
+        foreach ($e in $all | Select-Object -First 40) {
+            Write-Host "    $($e.Current.ControlType.ProgrammaticName) '$($e.Current.Name)' class=$($e.Current.ClassName)"
+        }
+    }
 }
 
 # Presses OK (or Continue) on any dialog TranslucentTB has open, as a user
@@ -85,8 +108,8 @@ function Close-TranslucentTBDialogs {
     $closed = foreach ($hit in Find-TranslucentTBButtons @('OK', 'Continue')) {
         try {
             $hit.Button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
-            "'$($hit.Window)' ($($hit.Button.Current.Name))"
-        } catch { "'$($hit.Window)' (could not press $($hit.Button.Current.Name): $_)" }
+            "'$($hit.Window)' ($($hit.Label))"
+        } catch { "'$($hit.Window)' (could not press $($hit.Label): $_)" }
     }
     return ($closed -join '; ')
 }
@@ -101,12 +124,21 @@ function Start-TranslucentTB($Install) {
     }
     Wait-Until -TimeoutMs 20000 -What 'TranslucentTB running' -Condition { (Get-TranslucentTB).Count -gt 0 } | Out-Null
     if (-not $script:TtbWelcomed) {
-        Wait-Until -TimeoutMs 20000 -What "TranslucentTB's welcome" -Condition { (Find-TranslucentTBButtons @('Continue')).Count -gt 0 } | Out-Null
-        $hit = (Find-TranslucentTBButtons @('Continue'))[0]
-        $hit.Button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
-        Wait-Until -TimeoutMs 10000 -What "TranslucentTB's welcome closed" -Condition { (Find-TranslucentTBButtons @('Continue')).Count -eq 0 } | Out-Null
-        Write-Host "TranslucentTB: welcome accepted ('$($hit.Window)')"
         $script:TtbWelcomed = $true
+        try {
+            Wait-Until -TimeoutMs 20000 -What "TranslucentTB's welcome" -Condition { (Find-TranslucentTBButtons @('Continue')).Count -gt 0 } | Out-Null
+            $hit = (Find-TranslucentTBButtons @('Continue'))[0]
+            $hit.Button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+            Wait-Until -TimeoutMs 10000 -What "TranslucentTB's welcome closed" -Condition { (Find-TranslucentTBButtons @('Continue')).Count -eq 0 } | Out-Null
+            Write-Host "TranslucentTB: welcome accepted ('$($hit.Window)')"
+            $script:TtbStyling = $true
+        } catch {
+            # The tests still run with it running; it just doesn't style the
+            # taskbar until its welcome is accepted. Say so, and show why.
+            Write-Host "::warning::TranslucentTB's welcome was not accepted ($_); it runs but does not style the taskbar"
+            Write-TranslucentTBWindows
+            Write-ScreenShot 'translucenttb-welcome-not-found'
+        }
     }
     Start-Sleep -Seconds 5
     if ((Get-TranslucentTB).Count -eq 0) { throw 'TranslucentTB started, then ended within 5 s' }

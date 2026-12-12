@@ -663,7 +663,9 @@ Record 'Uninstall with "Also remove my settings" removes everything' {
 
 $results | Format-Table -AutoSize | Out-String | Write-Host
 $table = ($results | ForEach-Object { "| $($_.Test) | $($_.Result) | $($_.Detail) |" }) -join "`n"
-$heading = if ($Alongside) { "Taskbar safety alongside $Alongside" } else { 'Taskbar safety' }
+$heading = if ($Alongside -and $script:TtbStyling) { "Taskbar safety alongside $Alongside (styling the taskbar)" }
+elseif ($Alongside) { "Taskbar safety alongside $Alongside (running, welcome not accepted: not styling the taskbar)" }
+else { 'Taskbar safety' }
 "### $heading`n`n| Test | Result | Detail |`n|---|---|---|`n$table`n" | Out-File -Append -FilePath $env:GITHUB_STEP_SUMMARY
 $results | ConvertTo-Json | Out-File (Join-Path $env:RUNNER_TEMP "safety$Alongside.json")
 if ($results | Where-Object Result -ne 'pass') { exit 1 }
