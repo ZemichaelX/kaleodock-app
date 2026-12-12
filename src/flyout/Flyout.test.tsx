@@ -128,6 +128,11 @@ describe("Flyout", () => {
     expect(css).toMatch(/\.flyout \{[^}]*gap: 10px;/s);
   });
 
+  it("pins its measured width as the whole box, padding included, so the window holds all of it", () => {
+    const css = readFileSync("src/flyout/Flyout.css", "utf8");
+    expect(css).toMatch(/\.flyout \{[^}]*box-sizing: border-box;/s);
+  });
+
   it("matches Figma's label: 32 px tall, 7 x 12 padding, radius 10, a 6 px gap", () => {
     const css = readFileSync("src/flyout/Flyout.css", "utf8");
     expect(css).toMatch(/height: 32px;/);

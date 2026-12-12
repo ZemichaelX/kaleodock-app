@@ -1,6 +1,9 @@
 /* What the core shows in the flyout window, laid out from its top left and
-   measured whole (Flyout.tsx). */
+   measured whole (Flyout.tsx). Border-box, so the width it is pinned to
+   once measured includes its padding (the dragged tile's room for the
+   label's shadow) and is the window's width. */
 .flyout {
+  box-sizing: border-box;
   position: absolute;
   top: 0;
   left: 0;

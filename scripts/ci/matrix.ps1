@@ -803,13 +803,16 @@ function Set-Pinned([string]$Name, [bool]$On) {
     } | Out-Null
 }
 
+# Started again, as far as start-up goes: the tooltip's window is the last
+# one it makes (after the previews' and the menus'), each in turn on the
+# dock's main thread.
 function Restart-Dock {
     Stop-Dock $dock $script:run.Process
     $since = Get-LogLength
     $env:KALEO_LOG = 'debug'
     $script:run = Start-Dock $dock
     Remove-Item Env:\KALEO_LOG -ErrorAction SilentlyContinue
-    Wait-Until -TimeoutMs 10000 -What 'menus ready after a restart' -Condition { (Read-LogSince $since) -match 'menus ready' } | Out-Null
+    Wait-Until -TimeoutMs 10000 -What 'every window made after a restart' -Condition { (Read-LogSince $since) -match 'tooltips ready' } | Out-Null
 }
 
 $scenarios['drag-reorder-restart'] = @{
@@ -1231,6 +1234,7 @@ try {
             }
         }
         $passes = 0
+        $logFrom = Get-LogLength
         for ($n = 1; $n -le $Runs; $n++) {
             $at = Get-LogLength
             try {
@@ -1238,12 +1242,15 @@ try {
                 $passes++
             } catch {
                 Write-Host "  FAIL run $n of $id`: $($_.Exception.Message)"
-                (Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'apps: |menus: |previews|dock pointer|dock placed|tone: |drag|Start|WARN|ERROR' } |
-                    Select-Object -Last 30 | ForEach-Object { Write-Host "    log | $($_.Trim())" }
+                # Everything the dock logged in this run and the one before
+                # (which may have restarted it), so a stall names its step.
+                (Read-LogSince $logFrom) -split "`n" | Where-Object { $_.Trim() } |
+                    Select-Object -Last 80 | ForEach-Object { Write-Host "    log | $($_.Trim())" }
                 Reset-Pointer
                 Close-Start
                 Close-PreviewsAndMenus
             }
+            $logFrom = $at
         }
         if ($scenario.Cleanup) { & $scenario.Cleanup }
         if ($id -eq 'store-app') { Get-Process $storeApp.Processes -ErrorAction SilentlyContinue | Stop-Process -Force }
