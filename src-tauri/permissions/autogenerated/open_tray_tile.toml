@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-open-tray-tile"
+description = "Enables the open_tray_tile command without any pre-configured scope."
+commands.allow = ["open_tray_tile"]
+
+[[permission]]
+identifier = "deny-open-tray-tile"
+description = "Denies the open_tray_tile command without any pre-configured scope."
+commands.deny = ["open_tray_tile"]
