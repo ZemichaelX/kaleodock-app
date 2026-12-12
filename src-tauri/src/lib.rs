@@ -27,6 +27,8 @@ mod flyout;
 #[cfg(windows)]
 mod menu;
 #[cfg(windows)]
+mod popups;
+#[cfg(windows)]
 mod preview;
 #[cfg(windows)]
 mod shortcut;

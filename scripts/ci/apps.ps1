@@ -547,6 +547,27 @@ static class SlowStart {
     }
     Get-Process SlowStart -ErrorAction SilentlyContinue | Stop-Process -Force
 
+    # A program the Start menu doesn't list (a portable app): the dock names
+    # it as Windows does, by its description, not its file name.
+    $probeSource = Join-Path $slowDir 'NameProbe.cs'
+    $probeExe = Join-Path $slowDir 'kaleoprobe3.exe'
+    Set-Content -Path $probeSource -Value @"
+using System.Reflection;
+using System.Windows.Forms;
+[assembly: AssemblyTitle("Kaleo Name Probe")]
+static class NameProbe {
+    [System.STAThread]
+    static void Main() { Application.Run(new Form { Text = "Probe window", Width = 480, Height = 320 }); }
+}
+"@
+    & $csc /nologo /target:winexe "/out:$probeExe" /r:System.Windows.Forms.dll $probeSource | Out-Host
+    Assert (Test-Path $probeExe) 'built a portable test app: file kaleoprobe3.exe, description "Kaleo Name Probe"'
+    Start-Process $probeExe | Out-Null
+    $button = Wait-AppButton '^Kaleo Name Probe, 1 window' 'the portable app in the dock, by its description' 15000
+    Assert ($null -ne $button) "a portable app is named by its description ($(if ($button) { $button.Current.Name } else { (Get-AppButtons | ForEach-Object { $_.Current.Name }) -join ' | ' }))"
+    Assert ($null -eq (Find-AppButton '^kaleoprobe3')) 'never by its file name'
+    Get-Process kaleoprobe3 -ErrorAction SilentlyContinue | Stop-Process -Force
+
     # Previews with 1, 3 and 9 windows, over a bright and a dark window.
     $areaLeft = (Get-MonitorRect (Get-DockHwnd)).Left
     $areaRight = (Get-MonitorRect (Get-DockHwnd)).Right

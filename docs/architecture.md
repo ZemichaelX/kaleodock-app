@@ -1,6 +1,6 @@
 # Kaleo Dock architecture
 
-Kept current with every PR. Last updated: step 2 (apps in the dock).
+Kept current with every PR. Last updated: step 3 (memory room, app names, TranslucentTB).
 
 ## The shape of it
 
@@ -15,7 +15,7 @@ flowchart LR
   end
   subgraph wv["WebView2 (shared profile)"]
     ui["Dock UI\nReact, thin view"]
-    pv["Window previews\n(made after start-up)"]
+    pv["Popups: menus, previews, tooltip\n(one window, made after start-up)"]
   end
   wd["kaleo-watchdog.exe\n(detached)"]
   explorer["Explorer\ntaskbar, AppBars"]
@@ -45,8 +45,9 @@ Three crates of Rust and one thin UI:
 
 ## Window model
 
-**Decision for v1: one WebView2 window per visible surface, all sharing one
-WebView2 profile; heavy surfaces stay native.** See "Measurements" for why.
+**Decision for v1: as few WebView2 windows as the surfaces allow, all
+sharing one WebView2 profile; heavy surfaces stay native.** Surfaces that
+are never on screen together share a window. See "Measurements" for why.
 
 - **Dock**: one transparent, always-on-top WebView2 window, registered as an
   AppBar. It covers the glass bar and, while the gap to the screen edge is
@@ -54,9 +55,21 @@ WebView2 profile; heavy surfaces stay native.** See "Measurements" for why.
 - **Dock shadow**: a native layered window (`WS_EX_LAYERED |
   WS_EX_TRANSPARENT | WS_EX_NOACTIVATE`), no web view, directly below the
   dock in the z-order. See "Dock shadow".
-- **Menus** (right-click): a third transparent WebView2 window
-  (`src-tauri/src/menu.rs`, label `menu`), made 1.2 s after the dock is on
-  screen (or at the first right-click, if that comes sooner) and drawn to
+- **Popups** (step 3): the menus, the window previews, the tooltip and an
+  app dragged off the dock share one transparent WebView2 window
+  (`src-tauri/src/popups.rs`, label `popup`, page `index.html?view=popup`).
+  They are never on screen together, so each takes the window in turn
+  (`popups::claim`): whatever held it is hidden first, a menu always gets
+  it, and previews and tooltips wait while a menu is open, as the
+  taskbar's do. Each keeps its own logic and its own UI component; the
+  ones that don't hold the window draw nothing. The window takes the name
+  of what holds it ("Kaleo Dock menu", "Kaleo Dock previews", "Kaleo Dock
+  tooltip"), which Narrator reads and CI finds it by. Until step 2 these
+  were three web views; one saves the page, renderer share and GPU
+  surfaces of the other two (see "Measurements").
+- **Menus** (right-click): in the popups' window, made 1.2 s after the
+  dock is on screen (or at the first right-click, if that comes sooner)
+  (`src-tauri/src/menu.rs`) and drawn to
   the Figma App menu (464:27614) by `src/menu/Menu.tsx`. The core sizes and
   places it (`kaleo_core::menu`): centred over the icon it belongs to, 8 DIP
   beside the glass, slid along the dock just enough to stay on the screen,
@@ -67,9 +80,8 @@ WebView2 profile; heavy surfaces stay native.** See "Measurements" for why.
   press on the dock or a second right-click on its app. Closing without a
   choice gives the keyboard back to the window that was in front. It
   shares the dock's renderer process and drops to Low memory with it.
-- **Window previews** (step 2): a second transparent WebView2 window, made a
-  second after the dock is on screen and kept hidden until used, so start-up
-  never waits for it. It draws the glass card, titles and close buttons; the
+- **Window previews** (step 2, `src-tauri/src/preview.rs`): in the popups'
+  window, kept hidden until used, so start-up never waits for it. It draws the glass card, titles and close buttons; the
   thumbnails are DWM thumbnails (`DwmRegisterThumbnail`) that Windows draws
   live into it at rectangles the core lays out (`kaleo_core::preview`). It is
   a tool window with `WS_EX_NOACTIVATE`: never focused, never in Alt+Tab. It
@@ -95,15 +107,15 @@ WebView2 profile; heavy surfaces stay native.** See "Measurements" for why.
   other mouse event passes straight on. The hook only records the turn: the
   card is laid out from a zero-delay timer, because Windows can call the
   hook from inside the dock's own window moves.
-- **Tooltip and dragged app** (`src-tauri/src/flyout.rs`, label `flyout`,
-  `src/flyout/Flyout.tsx`): a fourth transparent WebView2 window, made with
-  the menus' and hidden until used. As a tooltip it is blurred behind,
+- **Tooltip and dragged app** (`src-tauri/src/flyout.rs`,
+  `src/flyout/Flyout.tsx`): in the popups' window. As a tooltip it is
+  blurred behind,
   clipped to its rounded label and has a shadow window under it. As an app
   dragged off the dock it has no blur and no clip: Windows blurs a window's
   whole box, which showed as a grey box round the faded tile, so the
   transparent pixels around the tile simply show what is behind. Hovering
-  wakes only the dock's web view to Normal memory; this window, the menus'
-  and the previews' wake after the dock's first hover frame
+  wakes only the dock's web view to Normal memory; the popups' window
+  wakes after the dock's first hover frame
   (`memory::hover_drawn`), so the shared renderer is not busy with them
   while it draws that frame.
 - **Island, toast** (steps 5): decided from the numbers below. Every web view

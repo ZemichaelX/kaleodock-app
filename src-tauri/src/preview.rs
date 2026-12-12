@@ -1,9 +1,9 @@
 //! Window previews: rest the pointer on an app with open windows and a glass
 //! card shows each window's title and a live thumbnail.
 //!
-//! The card is a second web view (label "preview"), made a second after
-//! the dock is on screen so it never delays start-up, and kept hidden until
-//! used. The thumbnails are not pictures: DWM draws the windows live into
+//! The card is drawn in the popups' shared web view (`popups`), made a
+//! second after the dock is on screen so it never delays start-up, and
+//! kept hidden until used. Previews don't open while a menu is open. The thumbnails are not pictures: DWM draws the windows live into
 //! the card at rectangles the core works out (`kaleo_core::preview`). The
 //! UI draws the glass, titles and buttons around them.
 //!
@@ -27,7 +27,7 @@ use kaleo_core::win::popup;
 use kaleo_core::win::shadow::SurfaceShadow;
 use kaleo_core::win::thumbnail::Thumbnail;
 use kaleo_core::win::wheel::WheelHook;
-use tauri::{AppHandle, WebviewUrl, WebviewWindowBuilder};
+use tauri::AppHandle;
 use tauri_specta::Event;
 use tracing::{debug, info, warn};
 use windows::Win32::Foundation::HWND;
@@ -35,8 +35,8 @@ use windows::Win32::Foundation::HWND;
 use crate::ipc::{
     APPS, DockWindowInfo, GlassLook, PreviewChanged, PreviewTile, PxRect, WindowPreview,
 };
+use crate::popups::{self, Role};
 
-pub const LABEL: &str = "preview";
 /// After the dock is on screen, so start-up never waits for this.
 const CREATE_AFTER: Duration = Duration::from_secs(1);
 /// Leaving an app closes its previews this much later, so the pointer can
@@ -111,7 +111,8 @@ pub fn attach(app: &AppHandle) {
     let _ = APP.set(app.clone());
 }
 
-/// Makes the previews window a moment from now (hidden).
+/// Makes the popups' window a moment from now (hidden), for the previews,
+/// the menus and the tooltip.
 pub fn create_later() {
     let Some(app) = APP.get().cloned() else {
         return;
@@ -121,18 +122,20 @@ pub fn create_later() {
         .spawn(move || {
             std::thread::sleep(CREATE_AFTER);
             let handle = app.clone();
-            // One main-thread task makes the previews' window, then the
-            // menus', then the tooltip's. Never two at once: making a web view waits for it
-            // while running other main-thread tasks, and one made inside
-            // another hangs the dock.
+            // One main-thread task makes the window: making a web view
+            // waits for it while running other main-thread tasks, and one
+            // made inside another hangs the dock.
             let _ = app.run_on_main_thread(move || {
-                create(&handle);
-                crate::menu::create(&handle);
+                let Some(hwnd) = popups::create(&handle) else {
+                    return;
+                };
+                init(hwnd);
+                crate::menu::init(hwnd);
                 #[cfg(feature = "bench")]
                 if crate::bench::no_flyout() {
                     return;
                 }
-                crate::flyout::create(&handle);
+                crate::flyout::init(hwnd);
             });
         });
     if let Err(err) = spawned {
@@ -140,44 +143,8 @@ pub fn create_later() {
     }
 }
 
-fn create(app: &AppHandle) {
-    let built = WebviewWindowBuilder::new(
-        app,
-        LABEL,
-        WebviewUrl::App("index.html?view=preview".into()),
-    )
-    .title("Kaleo Dock previews")
-    .decorations(false)
-    .transparent(true)
-    .shadow(false)
-    .resizable(false)
-    .always_on_top(true)
-    .skip_taskbar(true)
-    .focused(false)
-    .visible(false)
-    .theme(Some(crate::tone::window_theme()))
-    .data_directory(crate::dock::webview_data_dir())
-    .additional_browser_args(&crate::dock::browser_args())
-    .build();
-    let window = match built {
-        Ok(window) => window,
-        Err(err) => {
-            warn!(%err, "window previews not available");
-            return;
-        }
-    };
-    let hwnd = match window.hwnd() {
-        Ok(hwnd) => hwnd,
-        Err(err) => {
-            warn!(%err, "window previews not available");
-            return;
-        }
-    };
-    popup::make_popup(hwnd);
-    if !crate::dock::popup_blur(hwnd) {
-        warn!("no blur behind the window previews");
-    }
-    crate::memory::match_level(app, &window);
+/// Takes the shared popup window for the previews (hidden).
+fn init(hwnd: HWND) {
     PREVIEWS.with(|cell| {
         if let Ok(mut previews) = cell.try_borrow_mut() {
             *previews = Some(Previews {
@@ -429,21 +396,38 @@ impl Previews {
         true
     }
 
-    /// Picks the card's look from what is behind `card`, before it
-    /// appears. The tooltip goes first, off the screen that is read.
-    fn look_behind(&mut self, card: Rect, scale: f64) {
-        if crate::flyout::current().is_some() {
-            crate::flyout::hide_now();
+    /// Puts the card on screen.
+    fn appear(&mut self) {
+        popup::show(self.hwnd);
+        self.visible = true;
+    }
+
+    /// The window first: whatever was in it goes (the tooltip, never an
+    /// open menu), before the thumbnails are drawn into it. `Some(true)`:
+    /// something went. `None`: a menu is open, the previews are closed.
+    fn take_window(&mut self) -> Option<bool> {
+        if self.visible {
+            return Some(false);
+        }
+        let Some(covered) = popups::claim(Role::Previews) else {
+            self.hide();
+            return None;
+        };
+        popups::blur(true);
+        Some(covered)
+    }
+
+    /// What is behind the card, read as it first shows: once the desktop is
+    /// drawn without what went (`covered`). While the card is on screen the
+    /// look is kept: read again, it would read the card.
+    fn read_look(&mut self, card: Rect, scale: f64, covered: bool) {
+        if self.visible {
+            return;
+        }
+        if covered {
             popup::settle();
         }
         self.look = crate::tone::look_behind(card, scale, "previews");
-    }
-
-    /// Puts the card on screen. The tooltip goes first: never both.
-    fn appear(&mut self) {
-        crate::flyout::hide_now();
-        popup::show(self.hwnd);
-        self.visible = true;
     }
 
     fn lay_out(&mut self) {
@@ -460,6 +444,9 @@ impl Previews {
             return;
         };
         let Some(dock) = crate::dock::geometry() else {
+            return;
+        };
+        let Some(covered) = self.take_window() else {
             return;
         };
 
@@ -484,9 +471,7 @@ impl Previews {
             self.hide();
             return;
         };
-        if !self.visible {
-            self.look_behind(card, dock.scale);
-        }
+        self.read_look(card, dock.scale, covered);
         if !self.place_card(card, dock.scale) {
             return;
         }
@@ -544,7 +529,7 @@ impl Previews {
         self.preview = Some(preview.clone());
         self.revealed = None;
         if let Some(app) = APP.get() {
-            let _ = PreviewChanged(Some(preview)).emit_to(app, LABEL);
+            let _ = PreviewChanged(Some(preview)).emit_to(app, popups::LABEL);
         }
         reveal_later(self.seq);
     }
@@ -617,12 +602,13 @@ impl Previews {
         if self.preview.take().is_some()
             && let Some(app) = APP.get()
         {
-            let _ = PreviewChanged(None).emit_to(app, LABEL);
+            let _ = PreviewChanged(None).emit_to(app, popups::LABEL);
         }
         if self.visible {
             self.shadow.hide();
             popup::hide(self.hwnd);
             self.visible = false;
         }
+        popups::release(Role::Previews);
     }
 }
