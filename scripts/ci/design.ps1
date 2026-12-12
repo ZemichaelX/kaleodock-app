@@ -510,7 +510,10 @@ function Test-PopupTone {
         Start-Sleep -Milliseconds 400
     } catch {
         Assert $false "$script:prefix`: $($_.Exception.Message)"
-        (Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'popup tone|menus:|flyout:|drag|tooltip' } | Select-Object -Last 30 | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+        # Everything the dock logged in this run, and what is on screen.
+        (Read-LogSince $at) -split "`n" | Where-Object { $_.Trim() } | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+        $previews = Get-PreviewHwnd
+        Write-Host "  previews visible: $($previews -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($previews)); menu shown: $(Test-MenuShown); flyout shown: $(Test-FlyoutShown); in front: $(Get-FrontDescription)"
     } finally {
         if ($backdrop) { Stop-Backdrop $backdrop }
         if ($mail) { $mail | Stop-Process -Force -ErrorAction SilentlyContinue }
