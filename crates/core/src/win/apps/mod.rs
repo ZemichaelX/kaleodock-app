@@ -16,7 +16,7 @@
 //! logged with what was in front, the decision and Windows' answer.
 
 mod names;
-mod shell;
+pub mod shell;
 mod windows;
 
 use std::cell::RefCell;

@@ -2,7 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { Dock } from "./dock/Dock";
 import { Flyout } from "./flyout/Flyout";
-import { tauriCore, tauriFlyoutCore, tauriMenuCore, tauriPreviewCore, tauriSolid } from "./ipc/core";
+import { tauriCore, tauriFlyoutCore, tauriMenuCore, tauriPreviewCore, tauriSolid, tauriTray } from "./ipc/core";
 import { Menu } from "./menu/Menu";
 import { Previews } from "./preview/Previews";
 import { followSolid } from "./styles/solid";
@@ -33,7 +33,7 @@ function surface() {
       </>
     );
   }
-  return <Dock core={tauriCore} probe={probe} />;
+  return <Dock core={tauriCore} tray={tauriTray} probe={probe} />;
 }
 
 function render() {

@@ -308,6 +308,23 @@ impl Drop for NativeSurface {
     }
 }
 
+/// Tray tiles to show instead of what this PC has, so CI (no battery, no
+/// Wi-Fi) can take the tiles' shots: `KALEO_TRAY_SAMPLE` holds a
+/// `TrayView` as JSON. The seconds option still follows the settings.
+pub fn tray_sample() -> Option<crate::ipc::TrayView> {
+    let json = std::env::var("KALEO_TRAY_SAMPLE").ok()?;
+    match serde_json::from_str(&json) {
+        Ok(view) => {
+            info!("tray: showing the sample from KALEO_TRAY_SAMPLE");
+            Some(view)
+        }
+        Err(err) => {
+            warn!(%err, "tray: KALEO_TRAY_SAMPLE is not a tray");
+            None
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

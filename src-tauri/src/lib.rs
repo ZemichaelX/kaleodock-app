@@ -36,6 +36,8 @@ mod shortcut;
 mod solid;
 #[cfg(windows)]
 mod tone;
+#[cfg(windows)]
+mod tray;
 
 use std::process::ExitCode;
 

@@ -236,11 +236,15 @@ jobs:
         with:
           name: kaleo-dock-installer
           path: installer
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-bench
+          path: bench-build
       - name: Shoot every dock part
         shell: pwsh
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
-          ./scripts/ci/design.ps1 -Installer $installer -OutDir "$env:RUNNER_TEMP/design"
+          ./scripts/ci/design.ps1 -Installer $installer -OutDir "$env:RUNNER_TEMP/design" -BenchDir (Resolve-Path bench-build)
       - uses: actions/upload-artifact@v4
         if: always()
         with:

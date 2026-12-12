@@ -16,6 +16,8 @@ import type {
   MenuSection,
   MenuView,
   PreviewTile,
+  TrayTile,
+  TrayView_Serialize as TrayView,
   WindowPreview,
 } from "./bindings";
 
@@ -33,6 +35,8 @@ export type {
   MenuSection,
   MenuView,
   PreviewTile,
+  TrayTile,
+  TrayView,
   WindowPreview,
 };
 
@@ -90,6 +94,20 @@ export interface DockCore extends IconSource {
   dragOutside: (key: string | null) => Promise<void>;
   /** Esc was pressed during the drag. */
   onDragEscape: (listener: () => void) => Promise<() => void>;
+}
+
+/** What the tray tiles ask of the core. */
+export interface TrayCore {
+  getTray: () => Promise<TrayView | null>;
+  onTray: (listener: (tray: TrayView) => void) => Promise<() => void>;
+  /** The sound tile's slider or wheel, 0 to 100. */
+  setVolume: (percent: number) => Promise<void>;
+  /** The sound tile's speaker. */
+  setMuted: (muted: boolean) => Promise<void>;
+  /** A click on a tile: Windows' own panel for it, until the Control Center comes. */
+  openTile: (tile: TrayTile) => Promise<void>;
+  /** The clock's menu beside it (physical px), with "Show seconds". */
+  openClockMenu: (anchor: PxRect, keyboard: boolean) => Promise<void>;
 }
 
 /** What a menu's card asks of the core. */
@@ -214,4 +232,16 @@ export const tauriFlyoutCore: FlyoutCore = {
       listener(event.payload);
     }),
   flyoutDrawn: (seq, width, height) => commands.flyoutDrawn(seq, width, height),
+};
+
+export const tauriTray: TrayCore = {
+  getTray: () => commands.getTray(),
+  onTray: (listener) =>
+    events.trayChanged.listen((event) => {
+      listener(event.payload);
+    }),
+  setVolume: (percent) => commands.setVolume(percent),
+  setMuted: (muted) => commands.setMuted(muted),
+  openTile: (tile) => commands.openTrayTile(tile),
+  openClockMenu: (anchor, keyboard) => commands.openClockMenu(anchor, keyboard),
 };

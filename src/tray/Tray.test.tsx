@@ -1,0 +1,178 @@
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { readFileSync } from "node:fs";
+import { describe, expect, it, vi } from "vitest";
+import type { PxRect, TrayCore, TrayTile, TrayView } from "../ipc/core";
+import { Tray, batteryLabel, batteryLevel, wifiLabel } from "./Tray";
+
+/** The hero desk in Figma: 82% on battery, home Wi-Fi, speakers at 64%. */
+const desk: TrayView = {
+  battery: { percent: 82, charging: false, plugged: false },
+  wifi: { state: "connected", name: "Home", strong: true },
+  sound: { volume: 64, muted: false, headphones: false },
+  clock: { locale: "en-GB", hour12: false, seconds: false },
+};
+
+function fakeCore(initial: TrayView | null = desk) {
+  let listener: ((next: TrayView) => void) | undefined;
+  const core = {
+    getTray: vi.fn(() => Promise.resolve(initial)),
+    onTray: vi.fn((next: (tray: TrayView) => void) => {
+      listener = next;
+      return Promise.resolve(() => {
+        listener = undefined;
+      });
+    }),
+    setVolume: vi.fn<(percent: number) => Promise<void>>(() => Promise.resolve()),
+    setMuted: vi.fn<(muted: boolean) => Promise<void>>(() => Promise.resolve()),
+    openTile: vi.fn<(tile: TrayTile) => Promise<void>>(() => Promise.resolve()),
+    openClockMenu: vi.fn<(anchor: PxRect, keyboard: boolean) => Promise<void>>(() => Promise.resolve()),
+  } satisfies TrayCore;
+  return { core, emit: (next: TrayView) => listener?.(next) };
+}
+
+async function mounted(initial: TrayView | null = desk) {
+  const fake = fakeCore(initial);
+  const view = render(<Tray core={fake.core} />);
+  await act(async () => {
+    await Promise.resolve();
+  });
+  return { ...fake, ...view };
+}
+
+describe("Tray", () => {
+  it("shows each tile the PC has, then the clock", async () => {
+    await mounted();
+    const group = screen.getByRole("group", { name: "System" });
+    const labels = [...group.querySelectorAll("button.tile, .tile-sound")].map(
+      (tile) => tile.getAttribute("aria-label") ?? tile.className,
+    );
+    expect(labels[0]).toBe("Battery 82%");
+    expect(labels[1]).toBe("Wi-Fi, connected to Home");
+    expect(labels[2]).toContain("tile-sound");
+    expect(screen.getByText("Home")).toBeTruthy();
+    expect(screen.getByText("82%")).toBeTruthy();
+  });
+
+  it("leaves out what the PC doesn't have; the clock never goes", async () => {
+    await mounted({ ...desk, battery: null, wifi: null, sound: null });
+    expect(screen.queryByLabelText(/Battery/)).toBeNull();
+    expect(screen.queryByLabelText(/Wi-Fi/)).toBeNull();
+    expect(screen.queryByRole("slider")).toBeNull();
+    expect(document.querySelector(".tile-clock")).toBeTruthy();
+  });
+
+  it("draws nothing until the core has read the tray", async () => {
+    const { container } = await mounted(null);
+    expect(container.innerHTML).toBe("");
+  });
+
+  it("follows the core's changes", async () => {
+    const { emit } = await mounted();
+    act(() => {
+      emit({ ...desk, battery: { percent: 21, charging: true, plugged: true } });
+    });
+    const battery = screen.getByLabelText("Battery 21%, charging");
+    expect(battery.dataset.level).toBe("low");
+    expect(battery.dataset.moving).toBe("");
+    expect(battery.querySelector(".glyph-bolt")).toBeTruthy();
+  });
+
+  it("keeps the liquid still when plugged in at 100%", async () => {
+    await mounted({ ...desk, battery: { percent: 100, charging: false, plugged: true } });
+    const battery = screen.getByLabelText("Battery 100%, plugged in");
+    expect(battery.dataset.moving).toBeUndefined();
+  });
+
+  it("opens Windows' panel for a tile until the Control Center comes", async () => {
+    const { core } = await mounted();
+    fireEvent.click(screen.getByLabelText("Battery 82%"));
+    fireEvent.click(screen.getByLabelText("Wi-Fi, connected to Home"));
+    expect(core.openTile.mock.calls).toEqual([["battery"], ["wifi"]]);
+  });
+
+  it("sets the volume by wheel and keys, in 2% steps", async () => {
+    const { core } = await mounted();
+    const slider = screen.getByRole("slider", { name: "Speakers volume" });
+    expect(slider.getAttribute("aria-valuenow")).toBe("64");
+    fireEvent.wheel(slider, { deltaY: -100 });
+    fireEvent.wheel(slider, { deltaY: 100 });
+    fireEvent.keyDown(slider, { key: "ArrowRight" });
+    fireEvent.keyDown(slider, { key: "End" });
+    expect(core.setVolume.mock.calls).toEqual([[66], [62], [66], [100]]);
+  });
+
+  it("mutes and unmutes from the speaker", async () => {
+    const { core, emit } = await mounted();
+    fireEvent.click(screen.getByRole("button", { name: "Mute speakers" }));
+    expect(core.setMuted).toHaveBeenCalledWith(true);
+    act(() => {
+      emit({ ...desk, sound: { volume: 64, muted: true, headphones: true } });
+    });
+    expect(screen.getByRole("button", { name: "Unmute headphones" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("slider").getAttribute("aria-valuetext")).toBe("64%, muted");
+  });
+
+  it("opens the clock's menu on a right-click or the menu key", async () => {
+    const { core } = await mounted();
+    const clock = document.querySelector(".tile-clock");
+    if (!clock) throw new Error("no clock");
+    fireEvent.contextMenu(clock);
+    fireEvent.keyDown(clock, { key: "ContextMenu" });
+    expect(core.openClockMenu.mock.calls.map((call) => call[1])).toEqual([false, true]);
+  });
+
+  it("ticks on the minute, or on the second with seconds on", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 11, 5, 21, 27, 8, 500));
+    try {
+      const { emit } = await mounted();
+      const time = () => document.querySelector(".clock-time")?.textContent;
+      expect(time()).toBe("21:27");
+      act(() => {
+        emit({ ...desk, clock: { ...desk.clock, seconds: true } });
+      });
+      expect(time()).toBe("21:27:08");
+      act(() => {
+        vi.advanceTimersByTime(600);
+      });
+      expect(time()).toBe("21:27:09");
+      expect(document.querySelector(".clock-day")?.textContent).toBe("Sat 5 Dec");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("tile words", () => {
+  it("colours the battery at Figma's thresholds", () => {
+    expect(batteryLevel(100)).toBe("charge");
+    expect(batteryLevel(23)).toBe("charge");
+    expect(batteryLevel(22)).toBe("low");
+    expect(batteryLevel(9)).toBe("low");
+    expect(batteryLevel(8)).toBe("critical");
+  });
+
+  it("names every state for Narrator", () => {
+    expect(batteryLabel({ percent: 64, charging: true, plugged: true })).toBe("Battery 64%, charging");
+    expect(wifiLabel({ state: "off" })).toBe("Wi-Fi off");
+    expect(wifiLabel({ state: "connecting" })).toBe("Wi-Fi, connecting");
+    expect(wifiLabel({ state: "connected", name: "", strong: false })).toBe("Wi-Fi, connected");
+  });
+});
+
+describe("Tray.css", () => {
+  const css = readFileSync("src/tray/Tray.css", "utf8");
+
+  it("animates only transform", () => {
+    const keyframes = css.match(/@keyframes[^{]+\{[\s\S]*?\n\}/g) ?? [];
+    expect(keyframes.length).toBeGreaterThan(0);
+    for (const block of keyframes) {
+      const properties = [...block.matchAll(/^\s+([a-z-]+):/gm)].map((match) => match[1]);
+      expect(properties.every((property) => property === "transform" || property === "opacity")).toBe(true);
+    }
+  });
+
+  it("goes solid with transparency effects off", () => {
+    expect(css).toMatch(/\[data-solid\] \.tile \{\s+background: var\(--kd-surface-cover\);/);
+  });
+});

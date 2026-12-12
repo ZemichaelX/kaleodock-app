@@ -16,7 +16,7 @@ use crate::apps::AppsSettings;
 
 /// Current settings format. Bump it and add a step to [`migrate`] when the
 /// shape changes.
-pub const SETTINGS_VERSION: u32 = 4;
+pub const SETTINGS_VERSION: u32 = 5;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -43,6 +43,9 @@ pub struct DockSettings {
     /// edge and maximised windows run under it. Sizes S, M and L are final
     /// (48, 62 and 76 DIP, approved 2026-12-08).
     pub reserve_space: bool,
+    /// "Show seconds on the clock" (Figma 827:43706): the clock tile reads
+    /// 21:27:08 and is a little wider. Off by default, as on Windows.
+    pub clock_seconds: bool,
 }
 
 impl Default for DockSettings {
@@ -50,6 +53,7 @@ impl Default for DockSettings {
         Self {
             size: DockSize::M,
             reserve_space: true,
+            clock_seconds: false,
         }
     }
 }
@@ -131,6 +135,12 @@ pub fn migrate(mut doc: Value) -> Result<(Settings, u32), SettingsError> {
         // they are; only the missing ones are added after them.
         if let Some(apps) = obj.get_mut("apps").and_then(Value::as_object_mut) {
             apps.insert("importedTaskbarPins".into(), Value::Bool(false));
+        }
+    }
+    if from < 5 {
+        // v5 added the clock's seconds option, off.
+        if let Some(dock) = obj.get_mut("dock").and_then(Value::as_object_mut) {
+            dock.entry("clockSeconds").or_insert(Value::Bool(false));
         }
     }
     obj.insert("version".into(), Value::from(SETTINGS_VERSION));
@@ -253,6 +263,7 @@ mod tests {
         settings.dock = DockSettings {
             size: DockSize::L,
             reserve_space: false,
+            clock_seconds: true,
         };
         store.save(&settings)?;
         assert_eq!(store.load(), (settings, LoadOutcome::Loaded));
@@ -309,6 +320,23 @@ mod tests {
         assert_eq!(outcome, LoadOutcome::Migrated { from: 3 });
         assert_eq!(settings.apps.pinned.len(), 1);
         assert!(!settings.apps.imported_taskbar_pins);
+        Ok(())
+    }
+
+    #[test]
+    fn version_4_gets_the_clock_without_seconds() -> TestResult {
+        let (_dir, store) = store()?;
+        std::fs::write(
+            store.path(),
+            br#"{"version":4,"taskbar":{"mode":"full"},"dock":{"size":"s","reserveSpace":false},
+                "apps":{"pinned":[],"importedTaskbarPins":true}}"#,
+        )?;
+        let (settings, outcome) = store.load();
+        assert_eq!(outcome, LoadOutcome::Migrated { from: 4 });
+        assert_eq!(settings.dock.size, DockSize::S);
+        assert!(!settings.dock.reserve_space);
+        assert!(!settings.dock.clock_seconds);
+        assert!(settings.apps.imported_taskbar_pins);
         Ok(())
     }
 

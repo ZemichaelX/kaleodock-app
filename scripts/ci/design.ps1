@@ -8,7 +8,9 @@
 # and one half of each, and an app dragged off the dock over black. Then
 # Windows' transparency effects switched off and on again while the dock
 # runs, with a menu open, over both wallpapers: every surface solid, then
-# glass again, with no restart.
+# glass again, with no restart. Then the tray tiles (bench build, sample
+# states, as CI has no battery or Wi-Fi), solid too, and the clock's
+# seconds switched on and off from its menu.
 # Each shot goes into the log as KALEO_SHOT lines, named
 # <scale>-<tone>-<part>. Also checks what a screenshot can: menus and
 # previews are fully on screen and clear of the dock, every popup has the
@@ -16,7 +18,8 @@
 # the focus ring is drawn straight after the shortcut.
 param(
     [Parameter(Mandatory)] [string]$Installer,
-    [Parameter(Mandatory)] [string]$OutDir
+    [Parameter(Mandatory)] [string]$OutDir,
+    [string]$BenchDir = ''
 )
 . $PSScriptRoot/Kaleo.ps1
 . $PSScriptRoot/Win32.ps1
@@ -680,6 +683,113 @@ function Test-TransparencyOff {
     }
 }
 
+# --- Tray tiles --------------------------------------------------------------
+
+function New-TraySample([int]$Battery, [bool]$Charging, [bool]$Plugged, [hashtable]$Wifi, [int]$Volume, [bool]$Muted, [bool]$Headphones, [string]$Locale, [bool]$Hour12) {
+    @{
+        battery = @{ percent = $Battery; charging = $Charging; plugged = $Plugged }
+        wifi = $Wifi
+        sound = @{ volume = $Volume; muted = $Muted; headphones = $Headphones }
+        clock = @{ locale = $Locale; hour12 = $Hour12; seconds = $false }
+    } | ConvertTo-Json -Compress -Depth 4
+}
+
+# The right-hand end of the dock, where the tiles are.
+function Save-Tray([string]$Name, [double]$Scale) {
+    $d = Get-WindowRect (Get-DockHwnd)
+    Save-Region ($d.Right - [int](560 * $Scale)) ($d.Top - 24) ($d.Right + 16) $d.Bottom "$script:prefix-$Name"
+}
+
+function Get-ClockSecondsSaved {
+    $settings = Get-Content (Join-Path $script:DataDir 'settings.json') -Raw | ConvertFrom-Json
+    return [bool]$settings.dock.clockSeconds
+}
+
+# The tiles in each state Figma draws (425:22901), from the bench build's
+# KALEO_TRAY_SAMPLE, over both wallpapers; then solid with transparency
+# effects off; then the clock's menu turns seconds on and off, live and
+# saved.
+function Test-TrayTiles {
+    if (-not $BenchDir) { Write-Host '== Tray tiles: no bench build given, skipped'; return }
+    $bench = Join-Path $BenchDir 'kaleo-dock-bench.exe'
+    $samples = @(
+        @{ Shot = 'a-tiles'; Scales = @(100, 125); Name = '^Battery 82%$'; Json = (New-TraySample 82 $false $false @{ state = 'connected'; name = 'Home'; strong = $true } 64 $false $false 'en-GB' $false) }
+        @{ Shot = 'b-charging-weak-headphones-12h'; Scales = @(100); Name = '^Battery 15%, charging$'; Json = (New-TraySample 15 $true $true @{ state = 'connected'; name = 'Office 5G'; strong = $false } 30 $false $true 'en-US' $true) }
+        @{ Shot = 'c-low-wifi-off-muted'; Scales = @(100); Name = '^Battery 6%$'; Json = (New-TraySample 6 $false $false @{ state = 'off' } 40 $true $false 'en-GB' $false) }
+        @{ Shot = 'd-full-connecting-silent'; Scales = @(100); Name = '^Battery 100%, plugged in$'; Json = (New-TraySample 100 $false $true @{ state = 'connecting' } 0 $false $false 'de-DE' $false) }
+    )
+    foreach ($tone in 'light', 'dark') {
+        Set-Tone $tone
+        foreach ($sample in $samples) {
+            foreach ($percent in $sample.Scales) {
+                Set-DisplayScale $percent
+                $scale = $percent / 100
+                $script:prefix = "$percent-$tone-tray"
+                Write-Host "== Tray tiles $($sample.Shot) at $percent%, $tone"
+                $env:KALEO_TRAY_SAMPLE = $sample.Json
+                $at = Get-LogLength
+                $run = Start-Dock $bench 'renderer-limit'
+                Remove-Item Env:\KALEO_TRAY_SAMPLE -ErrorAction SilentlyContinue
+                try {
+                    Wait-Until -TimeoutMs 10000 -What 'tray ready' -Condition { (Read-LogSince $at) -match 'tray: showing the sample' } | Out-Null
+                    [void](Wait-Button $sample.Name 5000)
+                    Assert ($null -ne $script:found) "$script:prefix $($sample.Shot): the battery tile reads $($sample.Name)"
+                    Move-Pointer 0 0
+                    Start-Sleep -Milliseconds 600
+                    Save-Tray $sample.Shot $scale
+                    if ($sample.Shot -ne 'a-tiles' -or $percent -ne 100) { continue }
+
+                    # Solid, with transparency effects off.
+                    $since = Get-LogLength
+                    Set-Transparency $false
+                    Wait-Until -TimeoutMs 5000 -What 'transparency effects off' -Condition { (Read-LogSince $since) -match 'transparency effects changed: off' } | Out-Null
+                    Start-Sleep -Milliseconds 400
+                    Save-Tray 'e-solid' $scale
+                    Set-Transparency $true
+                    Wait-Until -TimeoutMs 5000 -What 'transparency effects on' -Condition { (Read-LogSince $since) -match 'transparency effects changed: on' } | Out-Null
+                    Start-Sleep -Milliseconds 400
+
+                    # Seconds on from the clock's menu: live, and saved.
+                    $clock = Wait-Button '^\d{1,2}:\d{2}, '
+                    Assert ($null -ne $clock) "$script:prefix the clock reads hours and minutes"
+                    $c = Get-Centre $clock
+                    $items = Open-ContextMenu $c.X $c.Y
+                    Assert (($items -contains 'Show seconds') -and ($items -contains 'Date and time settings')) "$script:prefix the clock's menu offers Show seconds and Date and time settings ($($items -join ' | '))"
+                    Start-Sleep -Milliseconds 300
+                    Save-Popup (Get-MenuWindow) 'f-clock-menu'
+                    $since = Get-LogLength
+                    Invoke-MenuItem 'Show seconds'
+                    [void](Wait-Button '^\d{1,2}:\d{2}:\d{2}, ' 3000)
+                    Assert ($null -ne $script:found) "$script:prefix the clock shows seconds straight after Show seconds"
+                    Wait-Until -TimeoutMs 5000 -What 'seconds saved' -Condition { (Read-LogSince $since) -match 'clock: seconds saved' } | Out-Null
+                    Assert (Get-ClockSecondsSaved) "$script:prefix Show seconds is saved in settings.json"
+                    Move-Pointer 0 0
+                    Start-Sleep -Milliseconds 400
+                    Save-Tray 'g-seconds' $scale
+                    # Off again.
+                    $c = Get-Centre (Wait-Button '^\d{1,2}:\d{2}:\d{2}, ')
+                    $items = Open-ContextMenu $c.X $c.Y
+                    Assert ($items -contains 'Hide seconds') "$script:prefix with seconds on, the menu offers Hide seconds ($($items -join ' | '))"
+                    Invoke-MenuItem 'Hide seconds'
+                    [void](Wait-Button '^\d{1,2}:\d{2}, ' 3000)
+                    Assert ($null -ne $script:found) "$script:prefix the clock drops the seconds straight after Hide seconds"
+                    Wait-Until -TimeoutMs 5000 -What 'seconds saved off' -Condition { -not (Get-ClockSecondsSaved) } | Out-Null
+                    Assert (-not (Get-ClockSecondsSaved)) "$script:prefix Hide seconds is saved in settings.json"
+                } catch {
+                    Assert $false "$script:prefix $($sample.Shot): $($_.Exception.Message)"
+                    Get-DockButtons | ForEach-Object { Write-Host "  button: $($_.Current.Name)" }
+                    (Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'tray|clock' } | Select-Object -Last 10 | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+                } finally {
+                    Set-Transparency $true
+                    Move-Pointer 0 0
+                    Stop-Dock $bench $run.Process
+                }
+            }
+        }
+    }
+    Set-DisplayScale 100
+}
+
 # --- Shots -----------------------------------------------------------------
 
 Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
@@ -860,6 +970,7 @@ try {
     Test-WallpaperTone
     Test-PopupTone
     Test-TransparencyOff
+    Test-TrayTiles
     # Every popup shown over the busy wallpapers kept its ink at 4.5:1 over
     # what it read behind it.
     $looks = (Read-LogSince $logStart) -split "`n" | Where-Object { $_ -match 'popup tone: picked' }

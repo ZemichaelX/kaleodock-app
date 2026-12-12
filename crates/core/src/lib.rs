@@ -22,6 +22,7 @@ pub mod taskbar;
 pub mod tokens;
 pub mod tone;
 pub mod tracker;
+pub mod tray;
 #[cfg(windows)]
 pub mod win;
 

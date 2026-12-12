@@ -439,6 +439,40 @@ over the light and the dark wallpaper, with a menu open through the
 switch. It measures each surface's fill against `surface/cover`, checks the
 dock is glass again afterwards, and shoots every state.
 
+## Tray tiles
+
+The battery, Wi-Fi, sound and clock tiles at the dock's end (Figma 425:22901,
+hover and press 431:24357). One thread (`src-tauri/src/tray.rs`) owns the
+readers and sleeps on a channel; Windows' own notifications wake it, it
+re-reads only the part that changed and sends `TrayChanged` only when the
+view differs. Nothing polls.
+
+| Tile | Read with | Woken by |
+|---|---|---|
+| Battery | `GetSystemPowerStatus` | `PowerSettingRegisterNotification` (callback) for the percentage left and the power source |
+| Wi-Fi | WLAN API for the radio and the adapter's state; WinRT `NetworkInformation` for the connected network's name and signal bars (no location permission needed) | `WlanRegisterNotification` (ACM and MSM, scan results ignored) and `NetworkStatusChanged` |
+| Sound | Core Audio: the default playback device, its volume, mute and form factor (headphones or speakers) | `IMMNotificationClient` (device added, removed, new default) and `IAudioEndpointVolumeCallback` |
+| Clock | The user's locale and short time pattern (12 or 24 hours) | `WM_SETTINGCHANGE`; the page ticks on a timer set to the next minute (or second, with seconds on) |
+
+- A part the PC doesn't have is left out: no battery on a desktop, no WLAN
+  service on a PC without Wi-Fi, no playback device.
+- The volume slider and the mute button go back through the same thread
+  (`setVolume`, `setMuted`), and Windows' own volume notification updates
+  every view, so the flyout, keys and the tile never disagree.
+- A click opens Windows' own panel for now (battery saver, the network
+  list, sound settings, the notification centre) until the Control Center
+  lands. Right-click on the clock: Show seconds or Hide seconds, and Date
+  and time settings.
+- "Show seconds" is `dock.clockSeconds` in settings.json: saved from the
+  menu, applied live, also when the file is edited by hand.
+- The log has state changes (charging, Wi-Fi off or connected, headphones,
+  clock format), never a network's name.
+- Short of room (more apps than fit), battery, Wi-Fi and sound become bare
+  glyphs and the clock keeps its time; on a side edge they stack, and the
+  seconds go on a line of their own.
+- The bench build takes `KALEO_TRAY_SAMPLE`, a tray as JSON, so the design
+  job can shoot every state on a runner with no battery or Wi-Fi.
+
 ## Event flow
 
 Nothing polls. Every reaction starts from a Windows event:
@@ -454,7 +488,10 @@ Nothing polls. Every reaction starts from a Windows event:
 | `WM_DISPLAYCHANGE`, `WM_DPICHANGED` | dock window subclass | Re-claims the band at the new size and scale |
 | `PBT_APMRESUMEAUTOMATIC` | dock window subclass | Re-asserts the hide and the band after sleep |
 | `WM_ENDSESSION` | dock window subclass | Restores the taskbar before sign-out or shutdown |
-| `WM_SETTINGCHANGE`, `WM_SYSCOLORCHANGE` | dock window subclass | Transparency effects are read again; if they changed, every surface turns solid or back to glass. The tone looks at the wallpaper again (a new wallpaper, a slideshow step and a new app theme all arrive this way); the shadow is redrawn if its look changed and hidden in high contrast |
+| `WM_SETTINGCHANGE`, `WM_SYSCOLORCHANGE` | dock window subclass | Transparency effects and the clock's format are read again; if they changed, every surface turns solid or back to glass. The tone looks at the wallpaper again (a new wallpaper, a slideshow step and a new app theme all arrive this way); the shadow is redrawn if its look changed and hidden in high contrast |
+| Battery level or power source changes | power callback, to the tray thread | The battery tile is read again |
+| WLAN notification, `NetworkStatusChanged` | the tray thread | The Wi-Fi tile is read again |
+| Default playback device changes, volume or mute changes | Core Audio callbacks, to the tray thread | The sound tile is read again |
 | A file in the data folder changes | settings thread, blocked in `WaitForSingleObject` | Re-reads `settings.json`, applies dock changes live |
 | Named event `Local\KaleoDock.Quit` | app, blocked on a thread | Clean exit (`kaleo-dock.exe --quit`, the installer) |
 | Named event `Local\KaleoDock.Show` | the same thread | A second launch: the dock pulses and sets `Local\KaleoDock.Shown` so that copy exits at once. Once Settings exists (step 7), a second launch opens it instead |
@@ -465,8 +502,8 @@ message.
 
 Core to UI: the core owns each domain's state and pushes changes as typed
 events (`DockPlacementChanged`, `AppsChanged`, `AppIconsAdded`,
-`PreviewChanged`, `SolidChanged`). The UI listens first, then asks once
-(`getDockPlacement`, `getApps`, `getAppIcons`, `getPreview`, `getSolid`), and an event wins over an answer
+`PreviewChanged`, `SolidChanged`, `TrayChanged`). The UI listens first, then asks once
+(`getDockPlacement`, `getApps`, `getAppIcons`, `getPreview`, `getSolid`, `getTray`), and an event wins over an answer
 still on its way. `DockPlacement` carries the edge, the size, the setting,
 the glass's depth and gap and the hover room in physical pixels.
 `DockPulse` asks for the second-launch pulse (a 360 ms dip and glow,
@@ -707,7 +744,7 @@ settings; the uninstaller's "Also remove my settings" checkbox (or
 
 | File | Written how |
 |---|---|
-| `settings.json` | Version 3 (v1 gained the `dock` section: size and "Keep windows clear of the dock"; v3 the `apps` section: pinned apps, and whether the taskbar's pins were copied in). Migrated on load, atomic write (temp file, flush, rename). A damaged file is kept as `settings.corrupt-<time>.json` and defaults are used. A file from a newer version is never overwritten. |
+| `settings.json` | Version 5 (v2 gained the `dock` section: size and "Keep windows clear of the dock"; v3 the `apps` section: pinned apps, and whether the taskbar's pins were copied in; v4 copies packaged pins in again; v5 the clock's `clockSeconds`). Migrated on load, atomic write (temp file, flush, rename). A damaged file is kept as `settings.corrupt-<time>.json` and defaults are used. A file from a newer version is never overwritten. |
 | `taskbar-journal.json` | Atomic write; exists only while the taskbar is hidden |
 | `logs\kaleo.log`, `logs\watchdog.log` | Rotating, 1 MB x 4 and 128 KB x 2. Local only. "Copy diagnostics" in the dock menu copies the last 200 lines, versions and settings, with the user's profile path masked |
 | `WebView2\` | The shared WebView2 profile |

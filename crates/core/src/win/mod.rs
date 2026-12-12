@@ -4,10 +4,13 @@
 
 pub mod appbar;
 pub mod apps;
+pub mod audio;
+pub mod clock;
 pub mod hotkey;
 pub mod instance;
 pub mod monitor;
 pub mod popup;
+pub mod power;
 pub mod rehide;
 pub mod screen;
 pub mod shadow;
@@ -20,3 +23,4 @@ pub mod wallpaper;
 pub mod watch;
 pub mod watchdog;
 pub mod wheel;
+pub mod wifi;

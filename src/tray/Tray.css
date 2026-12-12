@@ -1,0 +1,372 @@
+/* The tray tiles (Figma "Dock system tiles" 425:22901): pills 40 tall with
+   20 px corners, a 1 px rim/edge border and the Clear glass fill, 12 px side
+   insets and 8 px gaps. Sizes are the M dock's and scale with the dock size
+   (--app-k, Apps.css); `zoom` scales layout as well as drawing, so the
+   dock's fit sees their real width. Glyphs are Figma's own SVGs, one file
+   per tone; the accent and level colours are tokens, so they follow the
+   Scene. */
+.tray {
+  zoom: var(--app-k, 1);
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  margin-inline-start: auto;
+  padding-inline-start: var(--kd-dock-group-gap);
+}
+
+.dock-band[data-edge="left"] .tray,
+.dock-band[data-edge="right"] .tray {
+  flex-direction: column;
+  margin-inline-start: 0;
+  margin-block-start: auto;
+  padding-inline-start: 0;
+  padding-block-start: var(--kd-dock-group-gap);
+}
+
+.tile {
+  position: relative;
+  box-sizing: border-box;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  margin: 0;
+  padding: 0 12px;
+  overflow: hidden;
+  border: 1px solid var(--kd-rim-edge);
+  border-radius: 20px;
+  background: var(--kd-glass-clear-fill);
+  color: var(--kd-ink-primary);
+  font-family: var(--kd-type-text-title-family);
+  font-size: var(--kd-type-text-title-size);
+  font-weight: var(--kd-type-text-title-weight);
+  line-height: var(--kd-type-text-title-line);
+  letter-spacing: var(--kd-type-text-title-tracking);
+  white-space: nowrap;
+  cursor: default;
+}
+
+/* Transparency effects off: the tiles are solid too (Figma 811:102608). */
+[data-solid] .tile {
+  background: var(--kd-surface-cover);
+}
+
+button.tile,
+.tile button {
+  font: inherit;
+  color: inherit;
+}
+
+.tile:focus-visible,
+.tile button:focus-visible,
+.sound-slider:focus-visible {
+  outline: 2px solid var(--kd-accent-mark);
+  outline-offset: 2px;
+}
+
+.tile-glyph {
+  display: block;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  background: center / 20px 20px no-repeat;
+}
+
+.tile-text {
+  color: var(--kd-ink-primary);
+}
+
+.tile-wifi[data-state="off"] .tile-text,
+.tile-wifi[data-state="disconnected"] .tile-text {
+  color: var(--kd-ink-secondary);
+}
+
+/* Battery (Figma "Dock tile/Battery" 424:22780): liquid whose height is
+   the charge, in level/charge above 22%, level/low to 8%, level/critical
+   below. The number sits on a frosted lens. Charging: the bolt, and the
+   surface drifts sideways (a transform, 32 px every 6 s). Plugged in at
+   100%: still. */
+.tile-battery {
+  justify-content: center;
+  width: 100px;
+  padding: 0;
+  --battery-colour: var(--level-charge);
+}
+
+.tile-battery[data-level="low"] {
+  --battery-colour: var(--level-low);
+}
+
+.tile-battery[data-level="critical"] {
+  --battery-colour: var(--level-critical);
+}
+
+.battery-liquid {
+  position: absolute;
+  bottom: -3px;
+  left: -1px;
+  right: -1px;
+  height: calc(4px + var(--battery-level, 1) * 40px);
+  overflow: hidden;
+  opacity: 0.42;
+  pointer-events: none;
+}
+
+/* Twice the tile's width, so a drift of one wave length (100 px of the
+   pattern) loops without a seam. The wave is Figma's liquid shape as a
+   mask over the level colour, with its light from the top. */
+.battery-wave {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 200px;
+  background:
+    linear-gradient(to bottom, #fbfaf766, #fbfaf700 70%),
+    var(--battery-colour);
+  mask:
+    url("./icons/liquid.svg") 0 0 / 100px 37px repeat-x,
+    linear-gradient(to bottom, transparent 4px, #000 4px);
+}
+
+.tile-battery[data-moving] .battery-wave {
+  animation: battery-drift 18.75s linear infinite;
+}
+
+@keyframes battery-drift {
+  to {
+    transform: translateX(-100px);
+  }
+}
+
+.battery-lens {
+  position: relative;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: 56px;
+  height: 22px;
+  border: 1px solid var(--kd-rim-edge);
+  border-radius: 11px;
+  background: var(--kd-glass-frost-fill);
+  box-shadow: 0 1px 3px #0000001a;
+  backdrop-filter: blur(3px);
+}
+
+[data-solid] .battery-lens {
+  background: var(--kd-surface-cover);
+  backdrop-filter: none;
+}
+
+.battery-lens .tile-glyph {
+  width: 12px;
+  height: 12px;
+  background-size: 12px 12px;
+}
+
+/* Icon layout: the battery glyph in the level colour, or the bolt while
+   charging. */
+.glyph-battery {
+  display: none;
+  background: var(--battery-colour);
+  mask: url("./icons/battery.svg") center / 20px 20px no-repeat;
+}
+
+.tile-battery[data-level="charge"] .glyph-battery {
+  background: var(--kd-ink-primary);
+}
+
+.glyph-battery[data-charging] {
+  background: var(--kd-ink-primary);
+  mask-image: url("./icons/bolt.svg");
+}
+
+/* Sound (Figma "Dock tile/Sound" 425:22871): the output glyph (a press
+   mutes), then the volume slider: a 4 px track, the accent fill and a 12 px
+   knob. Muted: struck speaker, the fill in ink/tertiary. */
+.sound-mute {
+  display: flex;
+  margin: 0 0 0 -4px;
+  padding: 4px;
+  border: 0;
+  border-radius: 14px;
+  background: none;
+}
+
+.sound-slider {
+  position: relative;
+  display: block;
+  flex: none;
+  width: 56px;
+  height: 16px;
+  touch-action: none;
+}
+
+.sound-slider::before,
+.sound-fill {
+  content: "";
+  position: absolute;
+  top: 6px;
+  left: 0;
+  height: 4px;
+  border-radius: 2px;
+}
+
+.sound-slider::before {
+  right: 0;
+  background: var(--kd-fill-track);
+}
+
+.sound-fill {
+  width: calc(var(--volume, 0) * 100%);
+  background: var(--kd-accent-mark);
+}
+
+.sound-knob {
+  position: absolute;
+  top: 2px;
+  left: calc(var(--volume, 0) * (100% - 12px));
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #fbfaf7;
+  box-shadow:
+    0 1px 3px #00000038,
+    inset 0 -1px 1px #00000014;
+}
+
+.tile-sound[data-muted] .sound-fill {
+  background: var(--kd-ink-tertiary);
+}
+
+.tile-sound[data-muted] .sound-knob {
+  opacity: 0.6;
+}
+
+/* Clock (Figma "Dock tile/Clock" 425:22900): the time in Display 17/22,
+   the day in Text/Label, on one baseline; tabular figures so the tile
+   never changes width as the time does. */
+.tile-clock {
+  align-items: baseline;
+  padding-top: 9px;
+}
+
+.clock-time {
+  font-family: var(--kd-type-display-s-family);
+  font-size: 17px;
+  font-weight: 400;
+  line-height: 22px;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+}
+
+.clock-day {
+  color: var(--kd-ink-secondary);
+  font-family: var(--kd-type-text-label-family);
+  font-size: var(--kd-type-text-label-size);
+  font-weight: var(--kd-type-text-label-weight);
+  line-height: var(--kd-type-text-label-line);
+  letter-spacing: var(--kd-type-text-label-tracking);
+}
+
+/* Icon layout (the dock is short of room, or on a side edge): battery,
+   Wi-Fi and sound are bare 40 px glyphs with a page/raised backing on
+   hover; the clock keeps its time and drops the day. */
+.tray[data-layout="icon"] .tile:not(.tile-clock),
+.dock-band[data-edge="left"] .tile:not(.tile-clock),
+.dock-band[data-edge="right"] .tile:not(.tile-clock) {
+  justify-content: center;
+  width: 40px;
+  padding: 0;
+  border-color: transparent;
+  background: none;
+}
+
+.tray[data-layout="icon"] .tile:not(.tile-clock):hover,
+.dock-band[data-edge="left"] .tile:not(.tile-clock):hover,
+.dock-band[data-edge="right"] .tile:not(.tile-clock):hover {
+  background: var(--kd-page-raised);
+}
+
+.tray[data-layout="icon"] :is(.battery-liquid, .battery-lens, .tile-text, .sound-slider),
+.dock-band:is([data-edge="left"], [data-edge="right"]) :is(.battery-liquid, .battery-lens, .tile-text, .sound-slider) {
+  display: none;
+}
+
+.tray[data-layout="icon"] .glyph-battery,
+.dock-band:is([data-edge="left"], [data-edge="right"]) .glyph-battery {
+  display: block;
+}
+
+.tray[data-layout="icon"] .sound-mute,
+.dock-band:is([data-edge="left"], [data-edge="right"]) .sound-mute {
+  margin: 0;
+}
+
+.dock-band:is([data-edge="left"], [data-edge="right"]) .tile-clock {
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: auto;
+  padding: 6px 0;
+}
+
+.dock-band:is([data-edge="left"], [data-edge="right"]) .clock-day {
+  display: none;
+}
+
+.dock-band:is([data-edge="left"], [data-edge="right"]) .clock-time {
+  font-size: 13px;
+  line-height: 16px;
+  text-align: center;
+}
+
+/* Seconds get a line of their own under the time. */
+.dock-band:is([data-edge="left"], [data-edge="right"]) .clock-seconds {
+  display: block;
+}
+
+/* Figma's glyphs, one file per tone. */
+.glyph-wifi-strong { background-image: url("./icons/wifi-strong.svg"); }
+.glyph-wifi-weak { background-image: url("./icons/wifi-weak.svg"); }
+.glyph-wifi-connecting { background-image: url("./icons/wifi-connecting.svg"); }
+.glyph-wifi-off { background-image: url("./icons/wifi-off.svg"); }
+.glyph-speaker { background-image: url("./icons/speaker.svg"); }
+.glyph-headphones { background-image: url("./icons/headphones.svg"); }
+.glyph-muted { background-image: url("./icons/muted.svg"); }
+.glyph-bolt { background-image: url("./icons/bolt.svg"); }
+
+@media (prefers-color-scheme: dark) {
+  .glyph-wifi-strong { background-image: url("./icons/wifi-strong-dark.svg"); }
+  .glyph-wifi-weak { background-image: url("./icons/wifi-weak-dark.svg"); }
+  .glyph-wifi-connecting { background-image: url("./icons/wifi-connecting-dark.svg"); }
+  .glyph-wifi-off { background-image: url("./icons/wifi-off-dark.svg"); }
+  .glyph-speaker { background-image: url("./icons/speaker-dark.svg"); }
+  .glyph-headphones { background-image: url("./icons/headphones-dark.svg"); }
+  .glyph-muted { background-image: url("./icons/muted-dark.svg"); }
+  .glyph-bolt { background-image: url("./icons/bolt-dark.svg"); }
+
+  .battery-lens {
+    box-shadow: 0 1px 3px #00000040;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tile-battery[data-moving] .battery-wave {
+    animation: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .tile {
+    border-color: CanvasText;
+  }
+
+  .tile-glyph,
+  .battery-liquid {
+    forced-color-adjust: none;
+  }
+}

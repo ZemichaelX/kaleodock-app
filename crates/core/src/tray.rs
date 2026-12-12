@@ -1,0 +1,310 @@
+//! The tray tiles' state (Figma "Dock system tiles" 425:22901): battery,
+//! Wi-Fi, sound and the clock's format. Windows readers fill it in
+//! (`win::power`, `win::audio`, `win::wifi`, `win::clock`); the rules that
+//! turn raw readings into what a tile shows live here, so they are tested
+//! on any OS.
+
+use std::sync::Arc;
+
+use serde::{Deserialize, Serialize};
+
+/// Called from whatever thread Windows reports a change on: the tray
+/// service re-reads that part on its own thread.
+pub type Wake = Arc<dyn Fn() + Send + Sync>;
+
+/// The battery, when the PC has one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Battery {
+    /// 0 to 100.
+    pub percent: u8,
+    /// Plugged in and filling: the bolt shows and the liquid moves.
+    pub charging: bool,
+    /// Plugged in. At 100% and not charging the liquid stays flat.
+    pub plugged: bool,
+}
+
+impl Battery {
+    /// From `SYSTEM_POWER_STATUS`: `ac` is `ACLineStatus`, `flag` is
+    /// `BatteryFlag`, `percent` is `BatteryLifePercent`. `None` when there
+    /// is no battery (flag 128) or Windows doesn't know (flag 255).
+    #[must_use]
+    pub fn from_status(ac: u8, flag: u8, percent: u8) -> Option<Self> {
+        const CHARGING: u8 = 8;
+        const NO_BATTERY: u8 = 128;
+        const UNKNOWN: u8 = 255;
+        if flag == UNKNOWN || flag & NO_BATTERY != 0 || percent > 100 {
+            return None;
+        }
+        let plugged = ac == 1;
+        Some(Self {
+            percent,
+            charging: plugged && flag & CHARGING != 0,
+            plugged,
+        })
+    }
+}
+
+/// How strong the Wi-Fi signal is: two glyphs in the design.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Signal {
+    Strong,
+    Weak,
+}
+
+impl Signal {
+    /// From Windows' signal bars (0 to 5): three bars and up is strong.
+    #[must_use]
+    pub fn from_bars(bars: u8) -> Self {
+        if bars >= 3 { Self::Strong } else { Self::Weak }
+    }
+}
+
+/// The Wi-Fi adapter, when the PC has one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "camelCase")]
+pub enum Wifi {
+    /// The radio is off (or airplane mode).
+    Off,
+    /// On, not connected and not trying.
+    Disconnected,
+    /// Joining a network.
+    Connecting,
+    /// Connected to `name`.
+    Connected { name: String, signal: Signal },
+}
+
+/// What the WLAN service says about the adapter, before it becomes a
+/// [`Wifi`] state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Adapter {
+    /// The radio is switched off (in software or by a hardware switch).
+    RadioOff,
+    /// `WLAN_INTERFACE_STATE`, as Windows reports it.
+    State(i32),
+}
+
+impl Wifi {
+    /// The tile's state. `network` is the connected Wi-Fi profile's name and
+    /// signal bars, when Windows has one.
+    #[must_use]
+    pub fn from_adapter(adapter: Adapter, network: Option<(String, u8)>) -> Self {
+        const CONNECTED: i32 = 1;
+        const ASSOCIATING: i32 = 5;
+        const AUTHENTICATING: i32 = 7;
+        match adapter {
+            Adapter::RadioOff => Self::Off,
+            Adapter::State(CONNECTED) => {
+                let (name, bars) = network.unwrap_or_else(|| (String::new(), 3));
+                Self::Connected {
+                    name,
+                    signal: Signal::from_bars(bars),
+                }
+            }
+            // Discovering (6) also comes with the background scans of an
+            // adapter that is not joining anything: not shown as joining.
+            Adapter::State(ASSOCIATING | AUTHENTICATING) => Self::Connecting,
+            Adapter::State(_) => Self::Disconnected,
+        }
+    }
+}
+
+/// Where the sound goes: the tile's glyph.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Output {
+    Speakers,
+    Headphones,
+}
+
+impl Output {
+    /// From the endpoint's `PKEY_AudioEndpoint_FormFactor`: headphones (3)
+    /// and headsets (5) are headphones, everything else speakers.
+    #[must_use]
+    pub fn from_form_factor(form: u32) -> Self {
+        if matches!(form, 3 | 5) {
+            Self::Headphones
+        } else {
+            Self::Speakers
+        }
+    }
+}
+
+/// The default playback device, when there is one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Sound {
+    /// 0 to 100, as Windows' volume flyout shows it.
+    pub volume: u8,
+    pub muted: bool,
+    pub output: Output,
+}
+
+/// Windows' master volume scalar (0.0 to 1.0) as the percent its flyout
+/// shows.
+#[must_use]
+pub fn volume_percent(scalar: f32) -> u8 {
+    let clamped = if scalar.is_finite() {
+        scalar.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    // In range 0..=100 after the clamp, so the cast is exact.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let percent = (clamped * 100.0).round() as u8;
+    percent
+}
+
+/// A percent the UI asked for, as Windows' scalar.
+#[must_use]
+pub fn volume_scalar(percent: u8) -> f32 {
+    f32::from(percent.min(100)) / 100.0
+}
+
+/// How the clock reads: the user's regional format, as Windows has it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClockFormat {
+    /// BCP 47 tag of the user's regional format ("en-GB").
+    pub locale: String,
+    /// 12-hour time with AM/PM, from Windows' short time format.
+    pub hour12: bool,
+}
+
+impl Default for ClockFormat {
+    fn default() -> Self {
+        Self {
+            locale: "en-GB".into(),
+            hour12: false,
+        }
+    }
+}
+
+/// A Windows time format string ("HH:mm", "h:mm tt") uses a 12-hour
+/// clock: it has `h` outside quoted text.
+#[must_use]
+pub fn is_12_hour(pattern: &str) -> bool {
+    let mut quoted = false;
+    for ch in pattern.chars() {
+        match ch {
+            '\'' => quoted = !quoted,
+            'h' if !quoted => return true,
+            _ => {}
+        }
+    }
+    false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn battery_from_power_status() {
+        assert_eq!(
+            Battery::from_status(0, 1, 82),
+            Some(Battery {
+                percent: 82,
+                charging: false,
+                plugged: false
+            })
+        );
+        assert_eq!(
+            Battery::from_status(1, 8, 64),
+            Some(Battery {
+                percent: 64,
+                charging: true,
+                plugged: true
+            })
+        );
+        // Plugged in at 100%: not charging, so the liquid stays flat.
+        assert_eq!(
+            Battery::from_status(1, 1, 100),
+            Some(Battery {
+                percent: 100,
+                charging: false,
+                plugged: true
+            })
+        );
+        // A desktop PC: no battery tile.
+        assert_eq!(Battery::from_status(1, 128, 255), None);
+        assert_eq!(Battery::from_status(255, 255, 255), None);
+    }
+
+    #[test]
+    fn signal_from_bars() {
+        assert_eq!(Signal::from_bars(5), Signal::Strong);
+        assert_eq!(Signal::from_bars(3), Signal::Strong);
+        assert_eq!(Signal::from_bars(2), Signal::Weak);
+        assert_eq!(Signal::from_bars(0), Signal::Weak);
+    }
+
+    #[test]
+    fn wifi_from_adapter() {
+        let home = Some(("Home".to_owned(), 4));
+        assert_eq!(
+            Wifi::from_adapter(Adapter::RadioOff, home.clone()),
+            Wifi::Off
+        );
+        assert_eq!(
+            Wifi::from_adapter(Adapter::State(1), home),
+            Wifi::Connected {
+                name: "Home".into(),
+                signal: Signal::Strong
+            }
+        );
+        assert_eq!(
+            Wifi::from_adapter(Adapter::State(1), Some(("Cafe".into(), 1))),
+            Wifi::Connected {
+                name: "Cafe".into(),
+                signal: Signal::Weak
+            }
+        );
+        assert_eq!(
+            Wifi::from_adapter(Adapter::State(5), None),
+            Wifi::Connecting
+        );
+        assert_eq!(
+            Wifi::from_adapter(Adapter::State(7), None),
+            Wifi::Connecting
+        );
+        assert_eq!(
+            Wifi::from_adapter(Adapter::State(6), None),
+            Wifi::Disconnected
+        );
+        assert_eq!(
+            Wifi::from_adapter(Adapter::State(4), None),
+            Wifi::Disconnected
+        );
+    }
+
+    #[test]
+    fn headphones_and_headsets_are_headphones() {
+        assert_eq!(Output::from_form_factor(3), Output::Headphones);
+        assert_eq!(Output::from_form_factor(5), Output::Headphones);
+        assert_eq!(Output::from_form_factor(1), Output::Speakers);
+        assert_eq!(Output::from_form_factor(0), Output::Speakers);
+    }
+
+    #[test]
+    fn volume_round_trips() {
+        assert_eq!(volume_percent(0.64), 64);
+        assert_eq!(volume_percent(1.2), 100);
+        assert_eq!(volume_percent(-0.1), 0);
+        assert_eq!(volume_percent(f32::NAN), 0);
+        for percent in 0..=100 {
+            assert_eq!(volume_percent(volume_scalar(percent)), percent);
+        }
+        assert!((volume_scalar(200) - 1.0).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn twelve_hour_patterns() {
+        assert!(!is_12_hour("HH:mm"));
+        assert!(!is_12_hour("H:mm"));
+        assert!(is_12_hour("h:mm tt"));
+        assert!(is_12_hour("tt hh:mm"));
+        assert!(!is_12_hour("HH'h'mm"));
+    }
+}

@@ -60,6 +60,8 @@ export const commands = {
 	 *  A page asks once, as it starts, then follows `SolidChanged`.
 	 */
 	getSolid: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("get_solid", undefined, options),
+	/**  The tray now, for a UI that (re)loads; then it follows `TrayChanged`. */
+	getTray: (options?: InvokeOptions) => __TAURI_INVOKE<TrayView_Serialize | null>("get_tray", undefined, options),
 	/**
 	 *  The pointer left the app (or the previews): close them soon, unless it
 	 *  arrives on them or on another app first.
@@ -76,6 +78,11 @@ export const commands = {
 	 *  the keyboard. `windowMenu` (Shift held) opens the window menu instead.
 	 */
 	openAppMenu: (key: string, anchor: PxRect, keyboard: boolean, windowMenu: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_app_menu", { key, anchor, keyboard, windowMenu }, options),
+	/**
+	 *  A right-click on the clock (or the menu key on it): its menu beside
+	 *  the tile (`anchor`, in the dock window), with "Show seconds".
+	 */
+	openClockMenu: (anchor: PxRect, keyboard: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_clock_menu", { anchor, keyboard }, options),
 	/**  Opens the dock's own menu, at the pointer or from the keyboard. */
 	openDockMenu: (keyboard: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_dock_menu", { keyboard }, options),
 	/**
@@ -83,6 +90,11 @@ export const commands = {
 	 *  closes it when it is open.
 	 */
 	openStart: (options?: InvokeOptions) => __TAURI_INVOKE<void>("open_start", undefined, options),
+	/**
+	 *  A click on a tile (or Enter on it): until the Control Center comes, it
+	 *  opens Windows' own panel for it.
+	 */
+	openTrayTile: (tile: TrayTile, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_tray_tile", { tile }, options),
 	/**
 	 *  The previews' UI painted layout `seq`: time to show the window and
 	 *  its thumbnails.
@@ -113,8 +125,12 @@ export const commands = {
 	reportMotion: (reduced: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("report_motion", { reduced }, options),
 	/**  The pointer entered (`true`) or left (`false`) the dock. */
 	setDockActive: (active: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_dock_active", { active }, options),
+	/**  The sound tile's speaker: mute or unmute. */
+	setMuted: (muted: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_muted", { muted }, options),
 	/**  The pointer is on the previews (`true`) or left them. */
 	setPreviewHovered: (on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_preview_hovered", { on }, options),
+	/**  The sound tile's slider or wheel: the volume, 0 to 100. */
+	setVolume: (percent: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_volume", { percent }, options),
 	/**
 	 *  The pointer rested on an app with open windows: show their previews
 	 *  next to `anchor`, the app's slot in the dock window.
@@ -140,6 +156,7 @@ export const events = {
 	menuChanged: makeEvent<MenuChanged_Serialize, MenuChanged_Deserialize>("menu-changed"),
 	previewChanged: makeEvent<PreviewChanged_Serialize, PreviewChanged_Deserialize>("preview-changed"),
 	solidChanged: makeEvent<SolidChanged, SolidChanged>("solid-changed"),
+	trayChanged: makeEvent<TrayChanged_Serialize, TrayChanged_Deserialize>("tray-changed"),
 };
 
 /* Types */
@@ -188,6 +205,25 @@ export type AppIconsAdded = AppIcon[];
 
 /**  The dock's apps changed: the whole list, in dock order. */
 export type AppsChanged = DockAppInfo[];
+
+/**  The battery tile (Figma "Dock tile/Battery" 424:22780). */
+export type BatteryView = {
+	/**  0 to 100. */
+	percent: number,
+	/**  The bolt shows and the liquid moves. */
+	charging: boolean,
+	/**  Plugged in; at 100% and not charging the liquid stays flat. */
+	plugged: boolean,
+};
+
+/**  How the clock tile (Figma "Dock tile/Clock" 425:22900) writes the time. */
+export type ClockView = {
+	/**  The user's regional format, for `Intl` ("en-GB"). */
+	locale: string,
+	hour12: boolean,
+	/**  "Show seconds on the clock". */
+	seconds: boolean,
+};
 
 /**  One app in the dock: pinned, running or both. */
 export type DockAppInfo = {
@@ -469,6 +505,59 @@ export type PxRect = {
  *  changes at once.
  */
 export type SolidChanged = boolean;
+
+/**  The sound tile (Figma "Dock tile/Sound" 425:22871). */
+export type SoundView = {
+	/**  0 to 100. */
+	volume: number,
+	muted: boolean,
+	headphones: boolean,
+};
+
+/**  Something a tile shows changed: the whole tray again. */
+export type TrayChanged = TrayChanged_Serialize | TrayChanged_Deserialize;
+
+/**  Something a tile shows changed: the whole tray again. */
+export type TrayChanged_Deserialize = TrayView_Deserialize;
+
+/**  Something a tile shows changed: the whole tray again. */
+export type TrayChanged_Serialize = TrayView_Serialize;
+
+/**  A tray tile. */
+export type TrayTile = "battery" | "wifi" | "sound" | "clock";
+
+/**
+ *  The tray tiles. A tile the PC has nothing for (no battery, no Wi-Fi
+ *  adapter, no playback device) is `null` and not shown.
+ */
+export type TrayView = TrayView_Serialize | TrayView_Deserialize;
+
+/**
+ *  The tray tiles. A tile the PC has nothing for (no battery, no Wi-Fi
+ *  adapter, no playback device) is `null` and not shown.
+ */
+export type TrayView_Deserialize = {
+	battery?: BatteryView | null,
+	wifi?: WifiView | null,
+	sound?: SoundView | null,
+	clock: ClockView,
+};
+
+/**
+ *  The tray tiles. A tile the PC has nothing for (no battery, no Wi-Fi
+ *  adapter, no playback device) is `null` and not shown.
+ */
+export type TrayView_Serialize = {
+	battery: BatteryView | null,
+	wifi: WifiView | null,
+	sound: SoundView | null,
+	clock: ClockView,
+};
+
+/**  The Wi-Fi tile (Figma "Dock tile/Wi-Fi" 425:22690). */
+export type WifiView = { state: "off" } | { state: "disconnected" } | { state: "connecting" } | 
+/**  `name` is empty when Windows gave none. */
+{ state: "connected"; name: string; strong: boolean };
 
 /**
  *  The previews of one app's windows. `seq` changes with every layout; the

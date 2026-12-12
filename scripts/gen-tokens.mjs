@@ -46,7 +46,7 @@ collectThemed(source.glass, "glass");
 for (const [material, recipe] of Object.entries(source.glass)) {
   if (material.startsWith("_") || !recipe || !recipe.light || !recipe.dark) continue;
   for (const [mode, target] of [["light", light], ["dark", dark]]) {
-    const fillVar = recipe[mode].fillVar;
+    const fillVar = recipe[mode].fillVar ?? recipe[mode].fill;
     if (typeof fillVar === "string") {
       const fill = fillVar.split(" ").find(isHex);
       if (fill) target.set(`--kd-glass-${material}-fill`, hex(fill, `glass.${material}.${mode}`));

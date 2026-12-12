@@ -467,9 +467,11 @@ impl DockController {
                 // The wallpaper, the app theme, transparency effects or high
                 // contrast may have changed: the surfaces turn solid or back
                 // to glass if transparency effects did, the tone looks again,
-                // and the shadow is redrawn only if its look actually changed.
+                // the clock reads the regional format again, and the shadow
+                // is redrawn only if its look actually changed.
                 crate::solid::settings_changed(&self.app);
                 crate::tone::settings_changed();
+                crate::tray::settings_changed();
                 self.redraw_shadow();
             }
             ShellEvent::Shown => self.draw_deferred_shadow(),
@@ -569,6 +571,11 @@ impl DockController {
     /// that move is animated by the UI with a transform. Everything else
     /// just places the dock again.
     fn apply_settings(&mut self, settings: DockSettings) {
+        if settings.clock_seconds != self.settings.clock_seconds {
+            info!(seconds = settings.clock_seconds, "clock seconds changed");
+            crate::tray::set_seconds(settings.clock_seconds);
+            self.settings.clock_seconds = settings.clock_seconds;
+        }
         if settings == self.settings {
             return;
         }

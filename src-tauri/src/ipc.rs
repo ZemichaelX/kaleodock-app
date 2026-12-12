@@ -272,6 +272,135 @@ fn get_solid() -> bool {
     }
 }
 
+/// The battery tile (Figma "Dock tile/Battery" 424:22780).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct BatteryView {
+    /// 0 to 100.
+    pub percent: u8,
+    /// The bolt shows and the liquid moves.
+    pub charging: bool,
+    /// Plugged in; at 100% and not charging the liquid stays flat.
+    pub plugged: bool,
+}
+
+/// The Wi-Fi tile (Figma "Dock tile/Wi-Fi" 425:22690).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(tag = "state", rename_all = "camelCase")]
+pub enum WifiView {
+    Off,
+    Disconnected,
+    Connecting,
+    /// `name` is empty when Windows gave none.
+    Connected {
+        name: String,
+        strong: bool,
+    },
+}
+
+/// The sound tile (Figma "Dock tile/Sound" 425:22871).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SoundView {
+    /// 0 to 100.
+    pub volume: u8,
+    pub muted: bool,
+    pub headphones: bool,
+}
+
+/// How the clock tile (Figma "Dock tile/Clock" 425:22900) writes the time.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ClockView {
+    /// The user's regional format, for `Intl` ("en-GB").
+    pub locale: String,
+    pub hour12: bool,
+    /// "Show seconds on the clock".
+    pub seconds: bool,
+}
+
+/// The tray tiles. A tile the PC has nothing for (no battery, no Wi-Fi
+/// adapter, no playback device) is `null` and not shown.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct TrayView {
+    pub battery: Option<BatteryView>,
+    pub wifi: Option<WifiView>,
+    pub sound: Option<SoundView>,
+    pub clock: ClockView,
+}
+
+/// Something a tile shows changed: the whole tray again.
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+pub struct TrayChanged(pub TrayView);
+
+/// The tray now, for a UI that (re)loads; then it follows `TrayChanged`.
+#[tauri::command]
+#[specta::specta]
+fn get_tray() -> Option<TrayView> {
+    #[cfg(windows)]
+    {
+        crate::tray::current()
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
+
+/// The sound tile's slider or wheel: the volume, 0 to 100.
+#[tauri::command]
+#[specta::specta]
+fn set_volume(percent: u8) {
+    #[cfg(windows)]
+    crate::tray::set_volume(percent);
+    #[cfg(not(windows))]
+    let _ = percent;
+}
+
+/// The sound tile's speaker: mute or unmute.
+#[tauri::command]
+#[specta::specta]
+fn set_muted(muted: bool) {
+    #[cfg(windows)]
+    crate::tray::set_muted(muted);
+    #[cfg(not(windows))]
+    let _ = muted;
+}
+
+/// A tray tile.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum TrayTile {
+    Battery,
+    Wifi,
+    Sound,
+    Clock,
+}
+
+/// A click on a tile (or Enter on it): until the Control Center comes, it
+/// opens Windows' own panel for it.
+#[tauri::command]
+#[specta::specta]
+fn open_tray_tile(tile: TrayTile) {
+    #[cfg(windows)]
+    off_ipc_callback(move || crate::tray::open(tile));
+    #[cfg(not(windows))]
+    let _ = tile;
+}
+
+/// A right-click on the clock (or the menu key on it): its menu beside
+/// the tile (`anchor`, in the dock window), with "Show seconds".
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn open_clock_menu(app: AppHandle, anchor: PxRect, keyboard: bool) {
+    #[cfg(windows)]
+    menu::open_clock_menu(&app, anchor, keyboard);
+    #[cfg(not(windows))]
+    let _ = (app, anchor, keyboard);
+}
+
 /// How far a press may move, in physical pixels each way, and still be a
 /// click: Windows' drag threshold.
 #[tauri::command]
@@ -794,20 +923,25 @@ pub fn builder() -> Builder<tauri::Wry> {
             get_menu,
             get_preview,
             get_solid,
+            get_tray,
             hide_preview,
             hide_tooltip,
             menu_choose,
             menu_drawn,
             open_app_menu,
+            open_clock_menu,
             open_dock_menu,
             open_start,
+            open_tray_tile,
             preview_drawn,
             return_keyboard,
             scroll_preview,
             report_hover_frame::<tauri::Wry>,
             report_motion,
             set_dock_active::<tauri::Wry>,
+            set_muted,
             set_preview_hovered,
+            set_volume,
             show_preview,
             show_tooltip,
         ])
@@ -821,7 +955,8 @@ pub fn builder() -> Builder<tauri::Wry> {
             FocusApps,
             MenuChanged,
             PreviewChanged,
-            SolidChanged
+            SolidChanged,
+            TrayChanged
         ])
 }
 

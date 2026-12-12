@@ -1,0 +1,301 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { KeyboardEvent, MouseEvent, PointerEvent, WheelEvent } from "react";
+import type { PxRect, TrayCore, TrayView } from "../ipc/core";
+import { clockFormatter, untilNextTick } from "./clock";
+import "./Tray.css";
+
+type Battery = NonNullable<TrayView["battery"]>;
+type Wifi = NonNullable<TrayView["wifi"]>;
+type Sound = NonNullable<TrayView["sound"]>;
+
+/** Wheel steps on the sound tile, as on Windows' own volume. */
+const WHEEL_STEP = 2;
+
+/** The tray from the core, and the latest one only. */
+export function useTray(core: TrayCore): TrayView | null {
+  const [tray, setTray] = useState<TrayView | null>(null);
+  useEffect(() => {
+    let active = true;
+    const seen = { event: false };
+    let stop: (() => void) | undefined;
+    void core
+      .onTray((next) => {
+        seen.event = true;
+        if (active) setTray(next);
+      })
+      .then((unlisten) => {
+        if (active) stop = unlisten;
+        else unlisten();
+      });
+    void core.getTray().then((current) => {
+      if (active && !seen.event) setTray(current);
+    });
+    return () => {
+      active = false;
+      stop?.();
+    };
+  }, [core]);
+  return tray;
+}
+
+/** The battery's colour: Figma's thresholds, 22% and 8%. */
+export function batteryLevel(percent: number): "charge" | "low" | "critical" {
+  if (percent <= 8) return "critical";
+  if (percent <= 22) return "low";
+  return "charge";
+}
+
+export function batteryLabel(battery: Battery): string {
+  const state = battery.charging ? ", charging" : battery.plugged ? ", plugged in" : "";
+  return `Battery ${String(battery.percent)}%${state}`;
+}
+
+export function wifiLabel(wifi: Wifi): string {
+  switch (wifi.state) {
+    case "off":
+      return "Wi-Fi off";
+    case "disconnected":
+      return "Wi-Fi, not connected";
+    case "connecting":
+      return "Wi-Fi, connecting";
+    case "connected":
+      return wifi.name ? `Wi-Fi, connected to ${wifi.name}` : "Wi-Fi, connected";
+  }
+}
+
+/** The tile's words (Figma 425:22690): the network's name, or the state. */
+function wifiText(wifi: Wifi): string {
+  switch (wifi.state) {
+    case "off":
+      return "Off";
+    case "disconnected":
+      return "Not connected";
+    case "connecting":
+      return "Connecting";
+    case "connected":
+      return wifi.name || "Connected";
+  }
+}
+
+function wifiGlyph(wifi: Wifi): string {
+  switch (wifi.state) {
+    case "off":
+    case "disconnected":
+      return "wifi-off";
+    case "connecting":
+      return "wifi-connecting";
+    case "connected":
+      return wifi.strong ? "wifi-strong" : "wifi-weak";
+  }
+}
+
+/** A tile's rectangle in the dock window, in physical pixels. */
+function anchorOf(element: Element): PxRect {
+  const rect = element.getBoundingClientRect();
+  const scale = window.devicePixelRatio;
+  return {
+    x: Math.round(rect.left * scale),
+    y: Math.round(rect.top * scale),
+    width: Math.round(rect.width * scale),
+    height: Math.round(rect.height * scale),
+  };
+}
+
+function BatteryTile({ battery, core }: { battery: Battery; core: TrayCore }) {
+  const moving = battery.charging && battery.percent < 100;
+  return (
+    <button
+      type="button"
+      className="tile tile-battery"
+      data-level={batteryLevel(battery.percent)}
+      data-moving={moving ? "" : undefined}
+      aria-label={batteryLabel(battery)}
+      style={{ "--battery-level": String(battery.percent / 100) } as React.CSSProperties}
+      onClick={() => void core.openTile("battery")}
+    >
+      <span className="battery-liquid" aria-hidden="true">
+        <span className="battery-wave" />
+      </span>
+      <span className="battery-lens" aria-hidden="true">
+        {battery.charging && <span className="tile-glyph glyph-bolt" />}
+        <span>{battery.percent}%</span>
+      </span>
+      <span className="tile-glyph glyph-battery" aria-hidden="true" data-charging={battery.charging ? "" : undefined} />
+    </button>
+  );
+}
+
+function WifiTile({ wifi, core }: { wifi: Wifi; core: TrayCore }) {
+  return (
+    <button
+      type="button"
+      className="tile tile-wifi"
+      data-state={wifi.state}
+      aria-label={wifiLabel(wifi)}
+      onClick={() => void core.openTile("wifi")}
+    >
+      <span className={`tile-glyph glyph-${wifiGlyph(wifi)}`} aria-hidden="true" />
+      <span className="tile-text">{wifiText(wifi)}</span>
+    </button>
+  );
+}
+
+function SoundTile({ sound, core }: { sound: Sound; core: TrayCore }) {
+  // While the knob is held, the tile shows where it is, not the last value
+  // Windows reported, so the knob never jumps back under the pointer.
+  const [held, setHeld] = useState<number | null>(null);
+  const volume = held ?? sound.volume;
+  const track = useRef<HTMLSpanElement>(null);
+
+  const fromPointer = (event: PointerEvent) => {
+    const element = track.current;
+    if (!element) return volume;
+    const rect = element.getBoundingClientRect();
+    const at = rect.width > 0 ? (event.clientX - rect.left) / rect.width : 0;
+    return Math.round(Math.min(1, Math.max(0, at)) * 100);
+  };
+
+  const set = (percent: number) => {
+    const next = Math.min(100, Math.max(0, Math.round(percent)));
+    void core.setVolume(next);
+    return next;
+  };
+
+  const onKeyDown = (event: KeyboardEvent) => {
+    const steps: Record<string, number> = {
+      ArrowRight: WHEEL_STEP,
+      ArrowUp: WHEEL_STEP,
+      ArrowLeft: -WHEEL_STEP,
+      ArrowDown: -WHEEL_STEP,
+      PageUp: 10,
+      PageDown: -10,
+    };
+    if (event.key === "Home") set(0);
+    else if (event.key === "End") set(100);
+    else if (event.key in steps) set(volume + (steps[event.key] ?? 0));
+    else return;
+    event.preventDefault();
+  };
+
+  const onWheel = (event: WheelEvent) => {
+    if (event.deltaY === 0) return;
+    set(volume + (event.deltaY < 0 ? WHEEL_STEP : -WHEEL_STEP));
+  };
+
+  const output = sound.headphones ? "headphones" : "speaker";
+  const name = sound.headphones ? "Headphones" : "Speakers";
+  return (
+    <div className="tile tile-sound" data-muted={sound.muted ? "" : undefined} onWheel={onWheel}>
+      <button
+        type="button"
+        className="sound-mute"
+        aria-label={sound.muted ? `Unmute ${name.toLowerCase()}` : `Mute ${name.toLowerCase()}`}
+        aria-pressed={sound.muted}
+        onClick={() => void core.setMuted(!sound.muted)}
+      >
+        <span className={`tile-glyph glyph-${sound.muted ? "muted" : output}`} aria-hidden="true" />
+      </button>
+      <span
+        ref={track}
+        className="sound-slider"
+        role="slider"
+        tabIndex={0}
+        aria-label={`${name} volume`}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={volume}
+        aria-valuetext={sound.muted ? `${String(volume)}%, muted` : `${String(volume)}%`}
+        style={{ "--volume": String(volume / 100) } as React.CSSProperties}
+        onKeyDown={onKeyDown}
+        onPointerDown={(event) => {
+          if (event.button !== 0) return;
+          event.currentTarget.setPointerCapture(event.pointerId);
+          setHeld(set(fromPointer(event)));
+        }}
+        onPointerMove={(event) => {
+          if (held === null) return;
+          const next = fromPointer(event);
+          if (next !== held) setHeld(set(next));
+        }}
+        onPointerUp={() => {
+          setHeld(null);
+        }}
+        onLostPointerCapture={() => {
+          setHeld(null);
+        }}
+      >
+        <span className="sound-fill" />
+        <span className="sound-knob" />
+      </span>
+    </div>
+  );
+}
+
+function ClockTile({ clock, core }: { clock: TrayView["clock"]; core: TrayCore }) {
+  const format = useMemo(() => clockFormatter(clock), [clock]);
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    let timer = 0;
+    const tick = () => {
+      const date = new Date();
+      setNow(date);
+      timer = window.setTimeout(tick, untilNextTick(date, clock.seconds));
+    };
+    tick();
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [clock.seconds]);
+  const text = format(now);
+  const openMenu = (event: MouseEvent | KeyboardEvent, keyboard: boolean) => {
+    event.preventDefault();
+    event.stopPropagation();
+    void core.openClockMenu(anchorOf(event.currentTarget), keyboard);
+  };
+  return (
+    <button
+      type="button"
+      className="tile tile-clock"
+      data-seconds={clock.seconds ? "" : undefined}
+      aria-label={`${text.time}, ${text.day}`}
+      onClick={() => void core.openTile("clock")}
+      onContextMenu={(event) => {
+        openMenu(event, false);
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey)) openMenu(event, true);
+      }}
+    >
+      <time className="clock-time" dateTime={now.toISOString()}>
+        {text.head}
+        {text.seconds && <span className="clock-seconds">{text.seconds}</span>}
+        {text.tail}
+      </time>
+      <span className="clock-day">{text.day}</span>
+    </button>
+  );
+}
+
+interface TrayProps {
+  core: TrayCore;
+}
+
+/**
+ * The tray tiles at the dock's end (Figma "Dock system tiles" 425:22901):
+ * battery, Wi-Fi and sound, each only when the PC has one, then the clock,
+ * which never drops. In the same Clear glass as the dock. When the apps
+ * need the room, the dock sets `data-layout="icon"` on this group and the
+ * first three collapse to their glyphs (Figma 392:21287).
+ */
+export function Tray({ core }: TrayProps) {
+  const tray = useTray(core);
+  if (!tray) return null;
+  return (
+    <div className="tray" role="group" aria-label="System">
+      {tray.battery && <BatteryTile battery={tray.battery} core={core} />}
+      {tray.wifi && <WifiTile wifi={tray.wifi} core={core} />}
+      {tray.sound && <SoundTile sound={tray.sound} core={core} />}
+      <ClockTile clock={tray.clock} core={core} />
+    </div>
+  );
+}
