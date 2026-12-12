@@ -924,8 +924,8 @@ try {
                 Save-Popup (Get-MenuWindow) 'g-window-menu'
                 Send-Keys ([byte[]](0x1B))
                 Start-Sleep -Milliseconds 400
-                $d = Get-WindowRect (Get-DockHwnd)
-                [void](Open-ContextMenu ($d.Right - [int](20 * $percent / 100)) ([int](($d.Top + $d.Bottom) / 2)))
+                $at = Get-DockEmptyPoint
+                [void](Open-ContextMenu $at.X $at.Y)
                 Start-Sleep -Milliseconds 300
                 Save-Popup (Get-MenuWindow) 'h-dock-menu'
                 Send-Keys ([byte[]](0x1B))

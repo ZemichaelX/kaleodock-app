@@ -411,9 +411,10 @@ try {
     } catch {}
     Assert $gone 'Close window closes it, and an unpinned app leaves the dock'
 
-    # The dock's own menu, from the empty glass at its far end.
+    # The dock's own menu, from the empty glass before the tray tiles.
     $dockRect = Get-WindowRect (Get-DockHwnd)
-    $items = Open-ContextMenu ($dockRect.Right - 40) ([int](($glassTop + $dockRect.Bottom) / 2))
+    $at = Get-DockEmptyPoint
+    $items = Open-ContextMenu $at.X $at.Y
     Write-Host "  dock menu: $($items -join ' | ')"
     Assert (($items -contains 'Copy diagnostics') -and ($items -contains 'Quit Kaleo Dock')) 'the dock menu offers Copy diagnostics and Quit'
     $menuRect = Get-WindowRect $script:menuWindow

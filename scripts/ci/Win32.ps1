@@ -368,10 +368,33 @@ function Assert-MenuClearOfDock([int]$GlassTop, [int]$GapPx, [string]$What) {
 
 # Quits the dock the way a user does: right-click it, click "Quit Kaleo
 # Dock" in its menu. -HoldMs leaves the menu open that long first.
+# A point on the dock's glass with nothing under it, where a right-click
+# opens the dock's own menu: halfway between the last app and the tray
+# tiles (the System group), or without tiles, 40 px in from the far end.
+function Get-DockEmptyPoint {
+    $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock')
+    if ($hwnd -eq [IntPtr]::Zero) { throw 'no dock window to right-click' }
+    $dockRect = Get-WindowRect $hwnd
+    $root = [Windows.Automation.AutomationElement]::FromHandle($hwnd)
+    $named = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::NameProperty, 'System')
+    $tray = $root.FindFirst([Windows.Automation.TreeScope]::Descendants, $named)
+    if ($null -eq $tray) {
+        return [pscustomobject]@{ X = $dockRect.Right - 40; Y = [int](($dockRect.Top + $dockRect.Bottom) / 2) }
+    }
+    $t = $tray.Current.BoundingRectangle
+    $button = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
+    $lastApp = @($root.FindAll([Windows.Automation.TreeScope]::Descendants, $button) |
+            ForEach-Object { $_.Current.BoundingRectangle } |
+            Where-Object { $_.Right -le $t.Left } |
+            ForEach-Object { $_.Right } |
+            Sort-Object -Descending)[0]
+    if ($null -eq $lastApp) { $lastApp = $dockRect.Left }
+    return [pscustomobject]@{ X = [int](($lastApp + $t.Left) / 2); Y = [int]($t.Top + $t.Height / 2) }
+}
+
 function Invoke-DockMenuQuit([int]$HoldMs = 0) {
-    $dockRect = Get-DockWindowRect
-    if ($null -eq $dockRect) { throw 'no dock window to right-click' }
-    [void](Open-ContextMenu ([int](($dockRect.Left + $dockRect.Right) / 2)) ([int](($dockRect.Top + $dockRect.Bottom) / 2)))
+    $at = Get-DockEmptyPoint
+    [void](Open-ContextMenu $at.X $at.Y)
     if ($HoldMs -gt 0) { Start-Sleep -Milliseconds $HoldMs }
     Invoke-MenuItem 'Quit Kaleo Dock'
 }
