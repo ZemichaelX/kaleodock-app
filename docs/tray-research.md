@@ -1,0 +1,89 @@
+# Other apps' tray icons: mirroring research
+
+Question from the owner (PR 6): with the taskbar hidden, can the dock show
+other apps' tray icons (Discord, OneDrive, Steam) by mirroring the ones
+Explorer keeps hosting behind the hidden taskbar, and forward left, right
+and double clicks, without taking over the tray window?
+
+Method: a CI probe on a real Windows 11 24H2 shell (GitHub's
+windows-2025 runner: Explorer 10.0.26100, the XAML taskbar). A small test
+app adds a modern icon (`NOTIFYICON_VERSION_4`) and a legacy one, logs
+every message Windows sends it, and changes its tooltip, icon and balloon
+on command. The script hides the taskbar the way the dock does (auto-hide
+on, then `SW_HIDE`) and tries every route. Branch
+`claude/sharp-tesla-o2ndiz`: `scripts/ci/tray-probe.ps1`,
+`scripts/ci/TrayProbe.cs`, `scripts/ci/TrayNotifyProbe.cs`. The ARM
+runner was dropped: its shell sits at first sign-in and has no tray.
+
+## What works
+
+| Need | Route | Result |
+|---|---|---|
+| List the icons | UI Automation, buttons with AutomationId `NotifyItemIcon` | Works visible. **Hidden: a search from `Shell_TrayWnd` finds nothing, but a search from its XAML bridge child window (`DesktopWindowContentBridge`) finds every one.** |
+| Tooltip text | The button's Name | Live: Name-changed events arrive within a frame, taskbar hidden or not. |
+| New and removed icons | UIA structure-changed events | Arrive while hidden. |
+| Left click | UIA `Invoke` | The app gets `WM_LBUTTONDOWN`, `WM_LBUTTONUP`, `NIN_SELECT` and may take the foreground (its window came to the front every time). Hidden too. Modern and legacy icons. |
+| Right click | UIA `SetFocus`, then Shift+F10 (or the menu key) | The app gets `WM_RBUTTONDOWN`, `WM_RBUTTONUP`, `WM_CONTEXTMENU` and its own menu opens with the foreground. Hidden too. Both kinds. |
+| Explorer restart | `TaskbarCreated` | Apps re-add their icons; a new search from the new bridge window finds them. |
+| Balloons | Nothing to mirror | On Windows 11 a balloon becomes a Windows notification. It arrived (the notification count went up) the same with the taskbar hidden. |
+
+## What breaks
+
+1. **Icon pictures.** There is no live source for another app's tray icon
+   while Explorer hosts it:
+   - UI Automation gives no pixels;
+   - `PrintWindow` on the hidden taskbar is all black (also when shown collapsed);
+   - the shell's record in `HKCU\Control Panel\NotifyIconSettings` holds a PNG (`IconSnapshot`) of the first icon it saw, and it did not change after an icon change or an Explorer restart;
+   - the shell's own tray data interface (`ITrayNotify`, which Windows' old tray settings used) registers on 24H2 but never calls back.
+
+   So a mirrored icon would be a still picture: the snapshot, or the app's own program icon. Discord's unread badge, OneDrive's syncing, paused or error states, and any other icon that changes would not show. We do know when an icon changed (the event arrives), just not what it looks like.
+2. **Windows' "Hidden icons".** Only icons promoted to the taskbar are in
+   the tree. A new app's icon starts in Windows' overflow, which exists
+   only while its flyout is open, and the flyout is a window on screen.
+   Reaching them would mean either opening that flyout or setting
+   `IsPromoted` for every icon. The second is a change to Windows' settings
+   that outlives the app, which our rules forbid. So the user would have to
+   turn each icon on in Windows' Settings > Taskbar > Other system tray
+   icons before it shows in the dock.
+3. **Double click** arrives as two single clicks: two `Invoke`s give two
+   `NIN_SELECT`s, never `WM_LBUTTONDBLCLK`. Apps that act only on the
+   double click (some older ones) won't respond.
+4. **Menu position.** With Shift+F10, Windows passes the app the icon's
+   spot on the hidden taskbar (bottom right corner). Apps that place
+   their menu there (the probe did) open it in that corner, not above
+   our tile. Apps that use the pointer's position are fine, because the
+   pointer is on our tile.
+5. **Keyboard focus** moves into Explorer's hidden tray for the right
+   click; we must hand it back when the menu closes.
+6. **Hover popups.** Apps that draw their own popup on hover (`NIN_POPUPOPEN`) never get it: we can't hover a hidden button.
+
+## Risk to the taskbar rule
+
+Low for the routes above. Nothing changes the taskbar's visibility,
+auto-hide or any setting:
+- it only reads UI Automation and calls `Invoke` and `SetFocus`;
+- no registry writes;
+- no showing the bar, not even collapsed, which also found nothing.
+
+The real risks are elsewhere:
+- **Hangs.** A UI Automation call into a hung Explorer blocks. It must run on its own thread with timeouts, so the dock and its watchdog never wait on it.
+- **Cost.** A UI Automation client loads UIAutomationCore and keeps event handlers in Explorer. Memory and idle CPU need measuring against the 5 MB step limit before it ships.
+
+## The alternative
+
+Taking over the tray means running our own `Shell_TrayWnd` that receives
+`Shell_NotifyIcon` calls first, the way RetroBar and Cairo do. It fixes
+breaks 1 to 4 and 6: live icons, every icon, real double clicks, menus
+where we want them. But it changes who owns the notification area while
+we run. Any exit path that leaves our window behind breaks every app's
+tray icon until Explorer restarts, so it needs the same watchdog care as
+the taskbar itself. The owner asked not to do this first.
+
+## Recommendation
+
+Mirroring is workable for clicks and tooltips, but the icons would be
+still pictures, and only for icons the user has turned on in Windows.
+For apps people mostly open from the tray (Steam, OneDrive's window,
+Discord), that may be enough. For apps whose icon carries status (OneDrive
+sync, Discord unread, VPNs), it is not. That trade-off is a product
+decision, so it goes to the owner before anything is built.
