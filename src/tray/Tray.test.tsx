@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { PxRect, TrayCore, TrayTile, TrayView } from "../ipc/core";
+import type { PanelView, PxRect, TrayCore, TrayTile, TrayView } from "../ipc/core";
 import { Tray, batteryLabel, batteryLevel, wifiLabel } from "./Tray";
 import { withShown } from "./useTileOrder";
 
@@ -16,6 +16,7 @@ const desk: TrayView = {
 
 function fakeCore(initial: TrayView | null = desk) {
   let listener: ((next: TrayView) => void) | undefined;
+  let panelListener: ((next: PanelView | null) => void) | undefined;
   const core = {
     getTray: vi.fn(() => Promise.resolve(initial)),
     onTray: vi.fn((next: (tray: TrayView) => void) => {
@@ -26,13 +27,24 @@ function fakeCore(initial: TrayView | null = desk) {
     }),
     setVolume: vi.fn<(percent: number) => Promise<void>>(() => Promise.resolve()),
     setMuted: vi.fn<(muted: boolean) => Promise<void>>(() => Promise.resolve()),
-    openTile: vi.fn<(tile: TrayTile) => Promise<void>>(() => Promise.resolve()),
+    openTile: vi.fn<(tile: TrayTile, anchor: PxRect, keyboard: boolean) => Promise<void>>(() => Promise.resolve()),
+    getPanel: vi.fn(() => Promise.resolve<PanelView | null>(null)),
+    onPanel: vi.fn((next: (panel: PanelView | null) => void) => {
+      panelListener = next;
+      return Promise.resolve(() => {
+        panelListener = undefined;
+      });
+    }),
     openClockMenu: vi.fn<(anchor: PxRect, keyboard: boolean) => Promise<void>>(() => Promise.resolve()),
     showTooltip: vi.fn<(tile: TrayTile, anchor: PxRect) => Promise<void>>(() => Promise.resolve()),
     hideTooltip: vi.fn<() => Promise<void>>(() => Promise.resolve()),
     setTrayOrder: vi.fn<(order: TrayTile[]) => Promise<void>>(() => Promise.resolve()),
   } satisfies TrayCore;
-  return { core, emit: (next: TrayView) => listener?.(next) };
+  return {
+    core,
+    emit: (next: TrayView) => listener?.(next),
+    emitPanel: (next: PanelView | null) => panelListener?.(next),
+  };
 }
 
 async function mounted(initial: TrayView | null = desk) {
@@ -88,11 +100,52 @@ describe("Tray", () => {
     expect(battery.dataset.moving).toBeUndefined();
   });
 
-  it("opens Windows' panel for a tile until the Control Center comes", async () => {
+  it("opens the Control Center over the tile, with the keyboard when Enter made the click", async () => {
     const { core } = await mounted();
-    fireEvent.click(screen.getByLabelText("Battery 82%"));
-    fireEvent.click(screen.getByLabelText("Wi-Fi, connected to Home"));
-    expect(core.openTile.mock.calls).toEqual([["battery"], ["wifi"]]);
+    fireEvent.click(screen.getByLabelText("Battery 82%"), { detail: 1 });
+    fireEvent.click(screen.getByLabelText("Wi-Fi, connected to Home"), { detail: 0 });
+    expect(core.openTile.mock.calls.map(([tile, , keyboard]) => [tile, keyboard])).toEqual([
+      ["battery", false],
+      ["wifi", true],
+    ]);
+    const anchor = core.openTile.mock.calls[0]?.[1];
+    expect(anchor && Object.keys(anchor).sort()).toEqual(["height", "width", "x", "y"]);
+  });
+
+  it("opens it from the sound tile's own padding and Enter on the volume, not from mute", async () => {
+    const { core } = await mounted();
+    const tile = document.querySelector<HTMLElement>(".tile-sound");
+    if (!tile) throw new Error("no sound tile");
+    fireEvent.click(screen.getByRole("button", { name: "Mute speakers" }));
+    expect(core.openTile).not.toHaveBeenCalled();
+    fireEvent.click(tile, { detail: 1 });
+    fireEvent.keyDown(screen.getByRole("slider", { name: "Speakers volume" }), { key: "Enter" });
+    expect(core.openTile.mock.calls.map(([name, , keyboard]) => [name, keyboard])).toEqual([
+      ["sound", false],
+      ["sound", true],
+    ]);
+  });
+
+  it("shows Panel = Open on the tile whose panel is on screen", async () => {
+    const { emitPanel } = await mounted();
+    const wifi = screen.getByLabelText("Wi-Fi, connected to Home");
+    expect(wifi.dataset.panel).toBeUndefined();
+    act(() => {
+      emitPanel({
+        seq: 1,
+        kind: "control",
+        tile: "wifi",
+        keyboard: false,
+        look: { dark: false, guard: false },
+      });
+    });
+    expect(wifi.dataset.panel).toBe("open");
+    expect(wifi.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByLabelText("Battery 82%").dataset.panel).toBeUndefined();
+    act(() => {
+      emitPanel(null);
+    });
+    expect(wifi.dataset.panel).toBeUndefined();
   });
 
   it("sets the volume by wheel and keys, in 2% steps", async () => {

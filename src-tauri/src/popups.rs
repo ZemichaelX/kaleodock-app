@@ -1,15 +1,16 @@
-//! One web view for every popup: the menus, the window previews, the
-//! tooltip and an app dragged off the dock (label "popup"). They are never
+//! One web view for every popup: the menus, the tray's panels, the window
+//! previews, the tooltip and an app dragged off the dock (label "popup"). They are never
 //! on screen together, so one window serves them all, each in turn. One web
 //! view instead of three saves what each costs while it waits: its page,
 //! its share of the renderer and its surfaces in the GPU process.
 //!
 //! Each popup keeps its own logic (`menu`, `preview`, `flyout`) and takes
 //! the window before it shows ([`claim`]): whatever had it goes first. A
-//! menu always gets it. Previews and tooltips wait while a menu is open, as
-//! the taskbar's do. The window takes the name of what holds it ("Kaleo
-//! Dock menu", "Kaleo Dock previews", "Kaleo Dock tooltip"), which is what
-//! Narrator reads.
+//! menu always gets it, and a panel takes it from anything but a menu.
+//! Previews and tooltips wait while a menu or a panel is open, as the
+//! taskbar's do. The window takes the name of what holds it ("Kaleo Dock
+//! menu", "Kaleo Dock Control Center", "Kaleo Dock previews", "Kaleo Dock
+//! tooltip"), which is what Narrator reads.
 //!
 //! Made a second after the dock is on screen (`preview::create_later`) and
 //! kept hidden until used. Everything here runs on the main thread.
@@ -29,6 +30,8 @@ pub const LABEL: &str = "popup";
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Role {
     Menu,
+    /// The Control Center.
+    Panel,
     Previews,
     /// The tooltip, or an app dragged off the dock.
     Flyout,
@@ -38,6 +41,7 @@ impl Role {
     const fn title(self) -> &'static str {
         match self {
             Self::Menu => "Kaleo Dock menu",
+            Self::Panel => "Kaleo Dock Control Center",
             Self::Previews => "Kaleo Dock previews",
             Self::Flyout => "Kaleo Dock tooltip",
         }
@@ -100,8 +104,8 @@ pub fn create(app: &AppHandle) -> Option<HWND> {
     if !blurred && !crate::solid::is_solid() {
         warn!("no blur behind the popups");
     }
-    if !popup::watch_deactivate(hwnd, crate::menu::on_deactivate) {
-        warn!("menus can't tell when they lose the keyboard");
+    if !popup::watch_deactivate(hwnd, on_deactivate) {
+        warn!("menus and panels can't tell when they lose the keyboard");
     }
     crate::memory::match_level(app, &window);
     HOST.set(Some(Host {
@@ -114,16 +118,28 @@ pub fn create(app: &AppHandle) -> Option<HWND> {
     Some(hwnd)
 }
 
+/// The window lost the keyboard: an open menu or panel closes (only they
+/// take it).
+fn on_deactivate(hwnd: HWND) {
+    crate::menu::on_deactivate(hwnd);
+    crate::panel::on_deactivate(hwnd);
+}
+
 /// `role` takes the window. Whatever held it goes first: `Some(true)`
 /// means something of ours was on screen, so a caller about to read what
 /// is behind waits a frame (`popup::settle`). `None`: refused, a menu is
-/// open (only a menu takes the window from a menu).
+/// open (only a menu takes the window from a menu), or a panel is and
+/// `role` is previews or a tooltip.
 pub fn claim(role: Role) -> Option<bool> {
     let host = HOST.get()?;
     let covered = match host.owner {
         Some(owner) if owner == role => false,
         Some(Role::Menu) if role != Role::Menu => {
             debug!(?role, "popups: not while a menu is open");
+            return None;
+        }
+        Some(Role::Panel) if matches!(role, Role::Previews | Role::Flyout) => {
+            debug!(?role, "popups: not while a panel is open");
             return None;
         }
         Some(owner) => {
@@ -200,6 +216,7 @@ fn apply_blur(on: bool) {
 fn hide_now(role: Role) {
     match role {
         Role::Menu => crate::menu::close_now(),
+        Role::Panel => crate::panel::hide_now(),
         Role::Previews => crate::preview::hide_now(),
         Role::Flyout => crate::flyout::hide_now(),
     }

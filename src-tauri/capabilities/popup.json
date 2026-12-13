@@ -1,26 +1,38 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "popup",
-  "description": "The popups' shared window (menus, window previews, the tooltip and the dragged icon): listen to core events, read what shows, say when it is painted, what was chosen, bring a window forward or close it, scroll. Nothing else.",
+  "description": "The popups' shared window (menus, the Control Center, window previews, the tooltip and the dragged icon): listen to core events, read what shows, say when it is painted, what was chosen, bring a window forward or close it, scroll, and the Control Center's switches and sliders. Nothing else.",
   "windows": [
     "popup"
   ],
   "permissions": [
     "core:event:allow-listen",
     "core:event:allow-unlisten",
+    "allow-close-panel",
     "allow-close-window",
     "allow-flyout-drawn",
     "allow-focus-window",
     "allow-get-app-icons",
+    "allow-get-control",
     "allow-get-flyout",
     "allow-get-menu",
+    "allow-get-panel",
     "allow-get-preview",
     "allow-get-solid",
+    "allow-get-tray",
     "allow-hide-preview",
     "allow-menu-choose",
     "allow-menu-drawn",
+    "allow-open-settings-tile",
+    "allow-panel-drawn",
     "allow-preview-drawn",
     "allow-scroll-preview",
-    "allow-set-preview-hovered"
+    "allow-set-brightness",
+    "allow-set-mic-muted",
+    "allow-set-muted",
+    "allow-set-output",
+    "allow-set-preview-hovered",
+    "allow-set-radio",
+    "allow-set-volume"
   ]
 }

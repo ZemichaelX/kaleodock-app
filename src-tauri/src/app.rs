@@ -237,6 +237,7 @@ fn build_and_run(
             crate::apps::attach(app.handle());
             crate::preview::attach(app.handle());
             crate::menu::attach(app.handle());
+            crate::panel::attach(app.handle());
             crate::flyout::attach(app.handle());
             crate::solid::start();
             crate::tone::start(app.handle());

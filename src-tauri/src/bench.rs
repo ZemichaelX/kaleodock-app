@@ -335,6 +335,23 @@ pub fn tray_sample() -> Option<crate::ipc::TrayView> {
     }
 }
 
+/// A Control Center to show in place of this PC's, for CI's screenshots
+/// (`KALEO_CONTROL_SAMPLE`, a `ControlView` as JSON): a runner has no
+/// radios, battery or microphone.
+pub fn control_sample() -> Option<crate::ipc::ControlView> {
+    let json = std::env::var("KALEO_CONTROL_SAMPLE").ok()?;
+    match serde_json::from_str(&json) {
+        Ok(view) => {
+            info!("control: showing the sample from KALEO_CONTROL_SAMPLE");
+            Some(view)
+        }
+        Err(err) => {
+            warn!(%err, "control: KALEO_CONTROL_SAMPLE is not a Control Center");
+            None
+        }
+    }
+}
+
 /// The sample tray's tooltips, with a fixed time so the shots never move:
 /// 21:27 now, about 5h 10m left, full in 1h 43m, Balanced; the speakers
 /// are Realtek's, the headphones Figma's Aura Buds Pro.

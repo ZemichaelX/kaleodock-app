@@ -3,6 +3,7 @@ fn main() {
     // be granted to a window in capabilities/.
     let manifest = tauri_build::AppManifest::new().commands(&[
         "click_app",
+        "close_panel",
         "close_window",
         "dock_pressed",
         "dock_ready",
@@ -19,6 +20,7 @@ fn main() {
         "get_drag_threshold",
         "get_flyout",
         "get_menu",
+        "get_panel",
         "get_preview",
         "get_solid",
         "get_tray",
@@ -32,6 +34,7 @@ fn main() {
         "open_settings_tile",
         "open_start",
         "open_tray_tile",
+        "panel_drawn",
         "preview_drawn",
         "report_hover_frame",
         "report_motion",
@@ -39,6 +42,7 @@ fn main() {
         "scroll_preview",
         "set_brightness",
         "set_dock_active",
+        "set_mic_muted",
         "set_muted",
         "set_output",
         "set_preview_hovered",
@@ -48,7 +52,6 @@ fn main() {
         "show_preview",
         "show_tile_tooltip",
         "show_tooltip",
-        "watch_control",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(manifest)).unwrap_or_else(
         |err| {

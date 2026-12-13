@@ -43,6 +43,7 @@ pub fn start(app: &AppHandle) {
 /// The dock is in front: keyboard focus goes into its page, then to an app.
 fn focus_dock(app: &AppHandle) {
     crate::menu::close_now();
+    crate::panel::close_now();
     let Some(window) = app.get_webview_window(dock::LABEL) else {
         return;
     };

@@ -1,8 +1,17 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { Panel } from "./control/ControlCenter";
 import { Dock } from "./dock/Dock";
 import { Flyout } from "./flyout/Flyout";
-import { tauriCore, tauriFlyoutCore, tauriMenuCore, tauriPreviewCore, tauriSolid, tauriTray } from "./ipc/core";
+import {
+  tauriControlCore,
+  tauriCore,
+  tauriFlyoutCore,
+  tauriMenuCore,
+  tauriPreviewCore,
+  tauriSolid,
+  tauriTray,
+} from "./ipc/core";
 import { Menu } from "./menu/Menu";
 import { Previews } from "./preview/Previews";
 import { followSolid } from "./styles/solid";
@@ -19,7 +28,7 @@ const query = new URLSearchParams(window.location.search);
 // The measurement build loads index.html?probe to time hover (see Dock).
 const probe = query.has("probe");
 // The popups' window, made after start-up (src-tauri/src/popups.rs): the
-// previews, the menus and the tooltip take it in turn, and each draws
+// previews, the menus, the tooltip and the Control Center take it in turn, and each draws
 // nothing while another holds it.
 const popups = query.get("view") === "popup";
 
@@ -30,6 +39,7 @@ function surface() {
         <Previews core={tauriPreviewCore} />
         <Menu core={tauriMenuCore} />
         <Flyout core={tauriFlyoutCore} />
+        <Panel core={tauriControlCore} />
       </>
     );
   }

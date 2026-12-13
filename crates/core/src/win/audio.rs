@@ -4,7 +4,8 @@
 //! the default device changes; nothing polls.
 //!
 //! For the Control Center it also lists the playback devices and makes one
-//! the default ([`policy_config`](super::policy_config)).
+//! the default ([`policy_config`](super::policy_config)), and reads and
+//! sets the default microphone's mute ([`Microphone`]).
 //!
 //! Create, read and drop on one thread, the tray service's (COM, MTA). The
 //! callbacks run on Windows' threads and only call their [`Wake`].
@@ -13,7 +14,7 @@ use windows::Win32::Foundation::PROPERTYKEY;
 use windows::Win32::Media::Audio::Endpoints::{IAudioEndpointVolume, IAudioEndpointVolumeCallback};
 use windows::Win32::Media::Audio::{
     DEVICE_STATE_ACTIVE, IMMDevice, IMMDeviceEnumerator, IMMNotificationClient, MMDeviceEnumerator,
-    PKEY_AudioEndpoint_FormFactor, eConsole, eMultimedia, eRender,
+    PKEY_AudioEndpoint_FormFactor, eCapture, eConsole, eMultimedia, eRender,
 };
 use windows::Win32::System::Com::StructuredStorage::{
     PropVariantToStringAlloc, PropVariantToUInt32,
@@ -52,7 +53,7 @@ mod callbacks {
     use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolumeCallback_Impl;
     use windows::Win32::Media::Audio::{
         AUDIO_VOLUME_NOTIFICATION_DATA, DEVICE_STATE, EDataFlow, ERole, IMMNotificationClient_Impl,
-        eConsole, eRender,
+        eCapture, eConsole, eRender,
     };
     use windows::Win32::Media::Audio::{
         Endpoints::IAudioEndpointVolumeCallback, IMMNotificationClient,
@@ -83,7 +84,7 @@ mod callbacks {
         }
 
         fn OnDefaultDeviceChanged(&self, flow: EDataFlow, role: ERole, _id: &PCWSTR) -> Result<()> {
-            if flow == eRender && role == eConsole {
+            if (flow == eRender || flow == eCapture) && role == eConsole {
                 (self.wake)();
             }
             Ok(())
@@ -224,6 +225,57 @@ impl Audio {
         // SAFETY: plain setter; a null event context is allowed.
         if let Err(err) = unsafe { endpoint.volume.SetMute(muted, std::ptr::null()) } {
             tracing::warn!(%err, "sound: mute not set");
+        }
+    }
+}
+
+/// The default microphone's mute, for the Control Center's mic button.
+/// Windows calls back when it changes, from any app or the keyboard.
+pub struct Microphone {
+    volume: IAudioEndpointVolume,
+    watch: IAudioEndpointVolumeCallback,
+}
+
+impl Drop for Microphone {
+    fn drop(&mut self) {
+        // SAFETY: registered on this endpoint in `open`; after this Windows
+        // calls it no more.
+        let _ = unsafe { self.volume.UnregisterControlChangeNotify(&self.watch) };
+    }
+}
+
+impl Microphone {
+    /// The default microphone, or `None` when there is none. `changed`
+    /// runs when its mute changes.
+    pub fn open(changed: Wake) -> Option<Self> {
+        // SAFETY: plain COM creation on a thread that initialised COM.
+        let enumerator: IMMDeviceEnumerator =
+            unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }.ok()?;
+        // SAFETY: plain call; fails with E_NOTFOUND when there is no device.
+        let device: IMMDevice =
+            unsafe { enumerator.GetDefaultAudioEndpoint(eCapture, eConsole) }.ok()?;
+        // SAFETY: plain activation of a documented interface.
+        let volume: IAudioEndpointVolume = unsafe { device.Activate(CLSCTX_ALL, None) }.ok()?;
+        let watch: IAudioEndpointVolumeCallback = VolumeWatch { wake: changed }.into();
+        // SAFETY: `watch` lives in the Microphone, which unregisters it on drop.
+        if let Err(err) = unsafe { volume.RegisterControlChangeNotify(&watch) } {
+            tracing::warn!(%err, "microphone: no mute notifications");
+        }
+        Some(Self { volume, watch })
+    }
+
+    #[must_use]
+    pub fn muted(&self) -> Option<bool> {
+        // SAFETY: plain getter on a live endpoint.
+        unsafe { self.volume.GetMute() }
+            .ok()
+            .map(windows::core::BOOL::as_bool)
+    }
+
+    pub fn set_muted(&self, muted: bool) {
+        // SAFETY: plain setter; a null event context is allowed.
+        if let Err(err) = unsafe { self.volume.SetMute(muted, std::ptr::null()) } {
+            tracing::warn!(%err, "microphone: mute not set");
         }
     }
 }

@@ -11,7 +11,10 @@ export const commands = {
 	clickApp: (key: string, click: AppClick, options?: InvokeOptions) => __TAURI_INVOKE<void>("click_app", { key, click }, options),
 	/**  Asks one window to close, as its close button would. */
 	closeWindow: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("close_window", { id }, options),
-	/**  A press on the dock (not a right-click): an open menu closes. */
+	/**
+	 *  A press on the dock (not a right-click): an open menu closes, and an
+	 *  open panel unless the press is on its own tile.
+	 */
 	dockPressed: (options?: InvokeOptions) => __TAURI_INVOKE<void>("dock_pressed", undefined, options),
 	/**
 	 *  The UI painted its first frame. Once the core has also shown the window,
@@ -94,10 +97,12 @@ export const commands = {
 	 */
 	openStart: (options?: InvokeOptions) => __TAURI_INVOKE<void>("open_start", undefined, options),
 	/**
-	 *  A click on a tile (or Enter on it): until the Control Center comes, it
-	 *  opens Windows' own panel for it.
+	 *  A click on a tile (or Enter on it): Wi-Fi, sound and battery open the
+	 *  Control Center above the tile (`anchor`, in the dock window), or close
+	 *  it if it is open from that tile. The clock opens Windows' calendar
+	 *  until its own flyout comes.
 	 */
-	openTrayTile: (tile: TrayTile, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_tray_tile", { tile }, options),
+	openTrayTile: (tile: TrayTile, anchor: PxRect, keyboard: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_tray_tile", { tile, anchor, keyboard }, options),
 	/**
 	 *  The previews' UI painted layout `seq`: time to show the window and
 	 *  its thumbnails.
@@ -137,6 +142,8 @@ export const commands = {
 	 *  its sound settings open instead.
 	 */
 	setOutput: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_output", { id }, options),
+	/**  The Control Center's microphone button. */
+	setMicMuted: (muted: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_mic_muted", { muted }, options),
 	/**  The pointer is on the previews (`true`) or left them. */
 	setPreviewHovered: (on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_preview_hovered", { on }, options),
 	/**
@@ -169,11 +176,15 @@ export const commands = {
 	 *  previews are open.
 	 */
 	showTooltip: (key: string, anchor: PxRect, options?: InvokeOptions) => __TAURI_INVOKE<void>("show_tooltip", { key, anchor }, options),
+	/**  The panel open now, for a page that (re)loads. */
+	getPanel: (options?: InvokeOptions) => __TAURI_INVOKE<PanelView | null>("get_panel", undefined, options),
 	/**
-	 *  The Control Center opened (`true`) or closed: its readers start or stop.
-	 *  Nothing is read while it is closed.
+	 *  The UI laid panel `seq` out at `width` x `height` DIP: it is sized,
+	 *  placed and shown.
 	 */
-	watchControl: (on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("watch_control", { on }, options),
+	panelDrawn: (seq: number, width: number | null, height: number | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("panel_drawn", { seq, width, height }, options),
+	/**  Esc in panel `seq`: it closes. */
+	closePanel: (seq: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("close_panel", { seq }, options),
 };
 
 /** Events */
@@ -187,6 +198,7 @@ export const events = {
 	flyoutChanged: makeEvent<FlyoutChanged_Serialize, FlyoutChanged_Deserialize>("flyout-changed"),
 	focusApps: makeEvent<FocusApps, FocusApps>("focus-apps"),
 	menuChanged: makeEvent<MenuChanged_Serialize, MenuChanged_Deserialize>("menu-changed"),
+	panelChanged: makeEvent<PanelChanged_Serialize, PanelChanged_Deserialize>("panel-changed"),
 	previewChanged: makeEvent<PreviewChanged_Serialize, PreviewChanged_Deserialize>("preview-changed"),
 	solidChanged: makeEvent<SolidChanged, SolidChanged>("solid-changed"),
 	trayChanged: makeEvent<TrayChanged_Serialize, TrayChanged_Deserialize>("tray-changed"),
@@ -292,6 +304,12 @@ export type ControlView_Deserialize = {
 	/**  The built-in screen, 0 to 100. */
 	brightness?: number | null,
 	batterySaver: boolean,
+	/**  On battery: Windows' estimate of the minutes left, once it has one. */
+	minutesLeft?: number | null,
+	/**  Charging: Windows' estimate of the minutes to full, once it has one. */
+	minutesToFull?: number | null,
+	/**  The default microphone's mute; `null` with no microphone. */
+	micMuted?: boolean | null,
 	outputs: OutputView[],
 };
 
@@ -305,6 +323,12 @@ export type ControlView_Serialize = {
 	/**  The built-in screen, 0 to 100. */
 	brightness: number | null,
 	batterySaver: boolean,
+	/**  On battery: Windows' estimate of the minutes left, once it has one. */
+	minutesLeft: number | null,
+	/**  Charging: Windows' estimate of the minutes to full, once it has one. */
+	minutesToFull: number | null,
+	/**  The default microphone's mute; `null` with no microphone. */
+	micMuted: boolean | null,
 	outputs: OutputView[],
 };
 
@@ -563,6 +587,32 @@ export type OutputView = {
 	default: boolean,
 };
 
+/**  A panel opened (`PanelView`) or closed (`null`), to every window. */
+export type PanelChanged = PanelChanged_Serialize | PanelChanged_Deserialize;
+
+/**  A panel opened (`PanelView`) or closed (`null`), to every window. */
+export type PanelChanged_Deserialize = PanelView | null;
+
+/**  A panel opened (`PanelView`) or closed (`null`), to every window. */
+export type PanelChanged_Serialize = PanelView | null;
+
+/**  Which panel is open. */
+export type PanelKind = 
+/**  The Control Center (Figma 882:43423). */
+"control";
+
+/**  A tray panel on screen (`panel`). */
+export type PanelView = {
+	/**  Echo it in `panelDrawn` and `closePanel`. */
+	seq: number,
+	kind: PanelKind,
+	/**  The tile that opened it: it shows Panel = Open. */
+	tile: TrayTile,
+	/**  Opened from the keyboard: its first control takes the focus. */
+	keyboard: boolean,
+	look: GlassLook,
+};
+
 /**  The previews changed, or closed (`None`). */
 export type PreviewChanged = PreviewChanged_Serialize | PreviewChanged_Deserialize;
 
@@ -613,7 +663,13 @@ export type RadioView = "on" | "off" |
  *  A Control Center tile Windows lets no app switch: it opens Windows' own
  *  page for it.
  */
-export type SettingsTile = "airplaneMode" | "doNotDisturb" | "nightLight" | "batterySaver";
+export type SettingsTile = "airplaneMode" | "doNotDisturb" | "nightLight" | "batterySaver" | 
+/**  The gear: Windows Settings. */
+"settings" | 
+/**  The wired connection, in place of Wi-Fi while it is in use. */
+"ethernet" | 
+/**  Wi-Fi's networks, behind the tile's chevron. */
+"wifi";
 
 /**
  *  Windows' transparency effects were switched: `true` when they are off

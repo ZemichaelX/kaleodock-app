@@ -423,6 +423,12 @@ pub struct ControlView {
     /// The built-in screen, 0 to 100.
     pub brightness: Option<u8>,
     pub battery_saver: bool,
+    /// On battery: Windows' estimate of the minutes left, once it has one.
+    pub minutes_left: Option<u32>,
+    /// Charging: Windows' estimate of the minutes to full, once it has one.
+    pub minutes_to_full: Option<u32>,
+    /// The default microphone's mute; `null` with no microphone.
+    pub mic_muted: Option<bool>,
     pub outputs: Vec<OutputView>,
 }
 
@@ -430,17 +436,6 @@ pub struct ControlView {
 /// once it stops watching.
 #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
 pub struct ControlChanged(pub Option<ControlView>);
-
-/// The Control Center opened (`true`) or closed: its readers start or stop.
-/// Nothing is read while it is closed.
-#[tauri::command]
-#[specta::specta]
-fn watch_control(on: bool) {
-    #[cfg(windows)]
-    crate::tray::watch_control(on);
-    #[cfg(not(windows))]
-    let _ = on;
-}
 
 /// The Control Center now, for a page that (re)loads while it watches.
 #[tauri::command]
@@ -497,6 +492,16 @@ fn set_output(id: String) {
     let _ = id;
 }
 
+/// The Control Center's microphone button.
+#[tauri::command]
+#[specta::specta]
+fn set_mic_muted(muted: bool) {
+    #[cfg(windows)]
+    crate::tray::set_mic_muted(muted);
+    #[cfg(not(windows))]
+    let _ = muted;
+}
+
 /// A Control Center tile Windows lets no app switch: it opens Windows' own
 /// page for it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -506,6 +511,12 @@ pub enum SettingsTile {
     DoNotDisturb,
     NightLight,
     BatterySaver,
+    /// The gear: Windows Settings.
+    Settings,
+    /// The wired connection, in place of Wi-Fi while it is in use.
+    Ethernet,
+    /// Wi-Fi's networks, behind the tile's chevron.
+    Wifi,
 }
 
 #[tauri::command]
@@ -519,6 +530,9 @@ fn open_settings_tile(tile: SettingsTile) {
             SettingsTile::DoNotDisturb => SettingsPage::DoNotDisturb,
             SettingsTile::NightLight => SettingsPage::NightLight,
             SettingsTile::BatterySaver => SettingsPage::BatterySaver,
+            SettingsTile::Settings => SettingsPage::Home,
+            SettingsTile::Ethernet => SettingsPage::Ethernet,
+            SettingsTile::Wifi => SettingsPage::Wifi,
         };
         crate::tray::open_page(page);
     }
@@ -573,15 +587,82 @@ fn set_tray_order(order: Vec<TrayTile>) {
     let _ = order;
 }
 
-/// A click on a tile (or Enter on it): until the Control Center comes, it
-/// opens Windows' own panel for it.
+/// Which panel is open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum PanelKind {
+    /// The Control Center (Figma 882:43423).
+    Control,
+}
+
+/// A tray panel on screen (`panel`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PanelView {
+    /// Echo it in `panelDrawn` and `closePanel`.
+    pub seq: u32,
+    pub kind: PanelKind,
+    /// The tile that opened it: it shows Panel = Open.
+    pub tile: TrayTile,
+    /// Opened from the keyboard: its first control takes the focus.
+    pub keyboard: bool,
+    pub look: GlassLook,
+}
+
+/// A panel opened (`PanelView`) or closed (`null`), to every window.
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+pub struct PanelChanged(pub Option<PanelView>);
+
+/// A click on a tile (or Enter on it): Wi-Fi, sound and battery open the
+/// Control Center above the tile (`anchor`, in the dock window), or close
+/// it if it is open from that tile. The clock opens Windows' calendar
+/// until its own flyout comes.
 #[tauri::command]
 #[specta::specta]
-fn open_tray_tile(tile: TrayTile) {
+fn open_tray_tile(tile: TrayTile, anchor: PxRect, keyboard: bool) {
     #[cfg(windows)]
-    off_ipc_callback(move || crate::tray::open(tile));
+    if tile == TrayTile::Clock {
+        off_ipc_callback(crate::tray::open_calendar);
+    } else {
+        crate::panel::toggle(tile, anchor, keyboard);
+    }
     #[cfg(not(windows))]
-    let _ = tile;
+    let _ = (tile, anchor, keyboard);
+}
+
+/// The panel open now, for a page that (re)loads.
+#[tauri::command]
+#[specta::specta]
+fn get_panel() -> Option<PanelView> {
+    #[cfg(windows)]
+    {
+        crate::panel::current()
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
+
+/// The UI laid panel `seq` out at `width` x `height` DIP: it is sized,
+/// placed and shown.
+#[tauri::command]
+#[specta::specta]
+fn panel_drawn(seq: u32, width: f64, height: f64) {
+    #[cfg(windows)]
+    crate::panel::drawn(seq, width, height);
+    #[cfg(not(windows))]
+    let _ = (seq, width, height);
+}
+
+/// Esc in panel `seq`: it closes.
+#[tauri::command]
+#[specta::specta]
+fn close_panel(seq: u32) {
+    #[cfg(windows)]
+    crate::panel::close(seq);
+    #[cfg(not(windows))]
+    let _ = seq;
 }
 
 /// A right-click on the clock (or the menu key on it): its menu beside
@@ -851,12 +932,16 @@ fn menu_choose(seq: u32, id: Option<u32>) {
     let _ = (seq, id);
 }
 
-/// A press on the dock (not a right-click): an open menu closes.
+/// A press on the dock (not a right-click): an open menu closes, and an
+/// open panel unless the press is on its own tile.
 #[tauri::command]
 #[specta::specta]
 fn dock_pressed() {
     #[cfg(windows)]
-    menu::dock_pressed();
+    {
+        menu::dock_pressed();
+        crate::panel::dock_pressed();
+    }
 }
 
 /// The Start button: opens the Start menu, as the Windows key does, and
@@ -1154,6 +1239,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             set_dock_active::<tauri::Wry>,
             set_muted,
             set_output,
+            set_mic_muted,
             set_preview_hovered,
             set_radio,
             set_tray_order,
@@ -1161,12 +1247,15 @@ pub fn builder() -> Builder<tauri::Wry> {
             show_preview,
             show_tile_tooltip,
             show_tooltip,
-            watch_control,
+            get_panel,
+            panel_drawn,
+            close_panel,
         ])
         .events(collect_events![
             AppIconsAdded,
             AppsChanged,
             ControlChanged,
+            PanelChanged,
             DockPlacementChanged,
             DockPulse,
             DragEscape,

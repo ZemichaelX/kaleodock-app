@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-get-panel"
+description = "Enables the get_panel command without any pre-configured scope."
+commands.allow = ["get_panel"]
+
+[[permission]]
+identifier = "deny-get-panel"
+description = "Denies the get_panel command without any pre-configured scope."
+commands.deny = ["get_panel"]

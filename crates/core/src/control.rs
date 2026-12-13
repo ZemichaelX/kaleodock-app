@@ -133,6 +133,10 @@ pub enum SettingsPage {
     Bluetooth,
     Wifi,
     Display,
+    /// Windows Settings' home: the Control Center's gear.
+    Home,
+    /// The wired connection's page: the Control Center's Ethernet tile.
+    Ethernet,
 }
 
 impl SettingsPage {
@@ -148,6 +152,8 @@ impl SettingsPage {
             Self::Bluetooth => "ms-settings:bluetooth",
             Self::Wifi => "ms-settings:network-wifi",
             Self::Display => "ms-settings:display",
+            Self::Home => "ms-settings:",
+            Self::Ethernet => "ms-settings:network-ethernet",
         }
     }
 }
@@ -192,7 +198,8 @@ mod tests {
     #[test]
     fn every_page_is_a_settings_uri() {
         use SettingsPage::{
-            AirplaneMode, BatterySaver, Bluetooth, Display, DoNotDisturb, NightLight, Sound, Wifi,
+            AirplaneMode, BatterySaver, Bluetooth, Display, DoNotDisturb, Ethernet, Home,
+            NightLight, Sound, Wifi,
         };
         for page in [
             AirplaneMode,
@@ -203,6 +210,8 @@ mod tests {
             Bluetooth,
             Wifi,
             Display,
+            Home,
+            Ethernet,
         ] {
             assert!(page.uri().starts_with("ms-settings:"), "{page:?}");
         }

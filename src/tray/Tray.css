@@ -400,3 +400,79 @@ button.tile,
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+/* Panel = Open (Figma 895:49578 and the other tiles' Open variants): the
+   tile whose panel is on screen is solid accent/tile, with no rim, and
+   everything on it in accent/on-tile. The glyphs turn from one file per
+   tone into a mask over that ink; Wi-Fi shows its full arcs, as Figma
+   does. Last, so it wins over the icon layout's bare tiles. */
+.tray .tile[data-panel="open"],
+.tray[data-layout="icon"] .tile[data-panel="open"],
+.dock-band .tray .tile[data-panel="open"] {
+  border-color: transparent;
+  background: var(--kd-accent-tile);
+  color: var(--kd-accent-on-tile);
+}
+
+.tile[data-panel="open"] .tile-text {
+  color: inherit;
+}
+
+.tile[data-panel="open"] .tile-glyph:not(.glyph-battery) {
+  background: currentColor;
+  mask: var(--open-glyph) center / 20px 20px no-repeat;
+}
+
+.tile[data-panel="open"] .glyph-wifi-strong,
+.tile[data-panel="open"] .glyph-wifi-weak,
+.tile[data-panel="open"] .glyph-wifi-connecting {
+  --open-glyph: url("./icons/wifi-strong.svg");
+}
+
+.tile[data-panel="open"] .glyph-wifi-off {
+  --open-glyph: url("./icons/wifi-off.svg");
+}
+
+.tile[data-panel="open"] .glyph-speaker {
+  --open-glyph: url("./icons/speaker.svg");
+}
+
+.tile[data-panel="open"] .glyph-headphones {
+  --open-glyph: url("./icons/headphones.svg");
+}
+
+.tile[data-panel="open"] .glyph-muted {
+  --open-glyph: url("./icons/muted.svg");
+}
+
+.tile[data-panel="open"] .glyph-bolt {
+  --open-glyph: url("./icons/bolt.svg");
+}
+
+.tile[data-panel="open"] .glyph-battery[data-charging] {
+  background: currentColor;
+}
+
+.tile[data-panel="open"] .glyph-wired::before {
+  color: inherit;
+}
+
+/* The volume on the open tile: the track and fill in accent/on-tile. */
+.tile-sound[data-panel="open"] .sound-slider::before {
+  background: color-mix(in srgb, var(--kd-accent-on-tile) 35%, transparent);
+}
+
+.tile-sound[data-panel="open"] .sound-fill {
+  background: var(--kd-accent-on-tile);
+}
+
+.tile-sound[data-panel="open"] .sound-knob {
+  background: var(--kd-accent-on-tile);
+}
+
+@media (forced-colors: active) {
+  .tray .tile[data-panel="open"] {
+    background: Highlight;
+    color: HighlightText;
+  }
+}

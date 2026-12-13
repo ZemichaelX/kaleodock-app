@@ -6,7 +6,11 @@ import type {
   AppClick,
   AppDragEnd,
   AppIcon,
+  ControlView_Serialize as ControlView,
+  PanelView,
   PxRect,
+  RadioTile,
+  SettingsTile,
   DockAppInfo,
   DockPlacement,
   FlyoutView,
@@ -25,7 +29,11 @@ export type {
   AppClick,
   AppDragEnd,
   AppIcon,
+  ControlView,
+  PanelView,
   PxRect,
+  RadioTile,
+  SettingsTile,
   DockAppInfo,
   DockPlacement,
   FlyoutView,
@@ -104,8 +112,15 @@ export interface TrayCore {
   setVolume: (percent: number) => Promise<void>;
   /** The sound tile's speaker. */
   setMuted: (muted: boolean) => Promise<void>;
-  /** A click on a tile: Windows' own panel for it, until the Control Center comes. */
-  openTile: (tile: TrayTile) => Promise<void>;
+  /**
+   * A click on a tile (or Enter on it): Wi-Fi, sound and battery open the
+   * Control Center above it (`anchor`, physical px), or close it if it is
+   * open from that tile.
+   */
+  openTile: (tile: TrayTile, anchor: PxRect, keyboard: boolean) => Promise<void>;
+  /** The panel open now, and every change: its tile shows Panel = Open. */
+  getPanel: () => Promise<PanelView | null>;
+  onPanel: (listener: (panel: PanelView | null) => void) => Promise<() => void>;
   /** The clock's menu beside it (physical px), with "Show seconds". */
   openClockMenu: (anchor: PxRect, keyboard: boolean) => Promise<void>;
   /** The battery or sound tile's two-line tooltip beside it (physical px). */
@@ -113,6 +128,29 @@ export interface TrayCore {
   hideTooltip: () => Promise<void>;
   /** The tiles in a new order (all four, as saved): shown and saved. */
   setTrayOrder: (order: TrayTile[]) => Promise<void>;
+}
+
+/** What the Control Center asks of the core. */
+export interface ControlCore {
+  getPanel: () => Promise<PanelView | null>;
+  onPanel: (listener: (panel: PanelView | null) => void) => Promise<() => void>;
+  getTray: () => Promise<TrayView | null>;
+  onTray: (listener: (tray: TrayView) => void) => Promise<() => void>;
+  getControl: () => Promise<ControlView | null>;
+  onControl: (listener: (control: ControlView | null) => void) => Promise<() => void>;
+  /** Panel `seq` is laid out at this size (CSS px): the core sizes, places and shows it. */
+  panelDrawn: (seq: number, width: number, height: number) => Promise<void>;
+  /** Esc: the panel closes. */
+  closePanel: (seq: number) => Promise<void>;
+  setRadio: (radio: RadioTile, on: boolean) => Promise<void>;
+  setVolume: (percent: number) => Promise<void>;
+  setMuted: (muted: boolean) => Promise<void>;
+  setMicMuted: (muted: boolean) => Promise<void>;
+  setBrightness: (percent: number) => Promise<void>;
+  /** A playback device's id, from `ControlView.outputs`. */
+  setOutput: (id: string) => Promise<void>;
+  /** A tile Windows lets no app switch: its page in Windows Settings. */
+  openSettings: (tile: SettingsTile) => Promise<void>;
 }
 
 /** What a menu's card asks of the core. */
@@ -247,9 +285,35 @@ export const tauriTray: TrayCore = {
     }),
   setVolume: (percent) => commands.setVolume(percent),
   setMuted: (muted) => commands.setMuted(muted),
-  openTile: (tile) => commands.openTrayTile(tile),
+  openTile: (tile, anchor, keyboard) => commands.openTrayTile(tile, anchor, keyboard),
+  getPanel: () => commands.getPanel(),
+  onPanel: (listener) =>
+    events.panelChanged.listen((event) => {
+      listener(event.payload);
+    }),
   openClockMenu: (anchor, keyboard) => commands.openClockMenu(anchor, keyboard),
   showTooltip: (tile, anchor) => commands.showTileTooltip(tile, anchor),
   hideTooltip: () => commands.hideTooltip(),
   setTrayOrder: (order) => commands.setTrayOrder(order),
+};
+
+export const tauriControlCore: ControlCore = {
+  getPanel: tauriTray.getPanel,
+  onPanel: tauriTray.onPanel,
+  getTray: tauriTray.getTray,
+  onTray: tauriTray.onTray,
+  getControl: () => commands.getControl(),
+  onControl: (listener) =>
+    events.controlChanged.listen((event) => {
+      listener(event.payload);
+    }),
+  panelDrawn: (seq, width, height) => commands.panelDrawn(seq, width, height),
+  closePanel: (seq) => commands.closePanel(seq),
+  setRadio: (radio, on) => commands.setRadio(radio, on),
+  setVolume: tauriTray.setVolume,
+  setMuted: tauriTray.setMuted,
+  setMicMuted: (muted) => commands.setMicMuted(muted),
+  setBrightness: (percent) => commands.setBrightness(percent),
+  setOutput: (id) => commands.setOutput(id),
+  openSettings: (tile) => commands.openSettingsTile(tile),
 };

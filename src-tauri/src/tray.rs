@@ -22,7 +22,7 @@ use kaleo_core::control::{OutputDevice, OutputSwitch, RadioKind, RadioState, Set
 use kaleo_core::notes::{self, BatteryTime};
 use kaleo_core::settings::{DockSettings, LoadOutcome, SettingsStore, TrayOrder};
 use kaleo_core::tray::{Battery, ClockFormat, Link, Output, Signal, Sound, Wake, Wifi, network};
-use kaleo_core::win::audio::Audio;
+use kaleo_core::win::audio::{Audio, Microphone};
 use kaleo_core::win::brightness::Brightness;
 use kaleo_core::win::network::{self as networks, NetworkWatch};
 use kaleo_core::win::power::{self, PowerWatch};
@@ -61,6 +61,9 @@ enum Message {
     SetRadio(RadioKind, bool),
     SetBrightness(u8),
     SetOutput(String),
+    /// The default microphone's mute changed.
+    Mic,
+    SetMicMuted(bool),
     /// The pointer rested on a tile: its tooltip's lines are read now.
     Tooltip(TrayTile, PxRect),
 }
@@ -148,6 +151,10 @@ pub fn set_output(id: String) {
     send(Message::SetOutput(id));
 }
 
+pub fn set_mic_muted(muted: bool) {
+    send(Message::SetMicMuted(muted));
+}
+
 /// The battery or sound tile's tooltip, read on the tray thread (it owns
 /// the audio objects) and shown by the flyout.
 pub fn tooltip(tile: TrayTile, anchor: PxRect) {
@@ -165,18 +172,12 @@ pub fn open_page(page: SettingsPage) {
     });
 }
 
-/// A click on a tile: Windows' own panel for it, until the Control Center
+/// A click on the clock: Windows' calendar, until the clock's own flyout
 /// comes. Blocks while the shell starts it: call it off the IPC callback.
-pub fn open(tile: TrayTile) {
-    let target = match tile {
-        TrayTile::Battery => "ms-settings:batterysaver",
-        TrayTile::Wifi => "ms-availablenetworks:",
-        TrayTile::Sound => "ms-settings:sound",
-        TrayTile::Clock => "ms-actioncenter:",
-    };
-    info!(?tile, target, "tray: opened Windows' panel");
-    if let Err(err) = shell::open(target, None, false) {
-        warn!(%err, ?tile, "tray: Windows' panel did not open");
+pub fn open_calendar() {
+    info!("tray: opened Windows' calendar");
+    if let Err(err) = shell::open("ms-actioncenter:", None, false) {
+        warn!(%err, "tray: Windows' calendar did not open");
     }
 }
 
@@ -248,6 +249,7 @@ fn wake(sender: &Sender<Message>, message: Message) -> Wake {
 /// The Control Center's readers, while it watches.
 struct Control {
     radios: Option<Radios>,
+    mic: Option<Microphone>,
     brightness: Option<Brightness>,
     _brightness_watch: Option<PowerWatch>,
     _saver_watch: PowerWatch,
@@ -264,6 +266,7 @@ impl Control {
             .map(|_| PowerWatch::brightness(wake(wakes, Message::Brightness)));
         Self {
             radios,
+            mic: Microphone::open(wake(wakes, Message::Mic)),
             brightness,
             _brightness_watch: brightness_watch,
             _saver_watch: PowerWatch::battery_saver(wake(wakes, Message::BatterySaver)),
@@ -282,6 +285,13 @@ impl Control {
             bluetooth: radio(RadioKind::Bluetooth),
             brightness: self.brightness.as_ref().and_then(Brightness::percent),
             battery_saver: power::battery_saver(),
+            minutes_left: power::battery()
+                .filter(|battery| !battery.plugged)
+                .and(power::minutes_left()),
+            minutes_to_full: power::battery()
+                .filter(|battery| battery.charging)
+                .and(power::minutes_to_full()),
+            mic_muted: self.mic.as_ref().and_then(Microphone::muted),
             outputs: audio
                 .map(Audio::outputs)
                 .unwrap_or_default()
@@ -370,6 +380,9 @@ fn show_note(
 struct ControlCenter {
     readers: Option<Control>,
     shown: Option<ControlView>,
+    /// The bench build's sample, shown in place of this PC's.
+    #[cfg(feature = "bench")]
+    sample: Option<ControlView>,
 }
 
 impl ControlCenter {
@@ -410,9 +423,28 @@ impl ControlCenter {
                 switch_output(audio, id);
                 true
             }
-            Message::Radios | Message::Brightness | Message::BatterySaver | Message::Devices => {
+            Message::SetMicMuted(muted) => {
+                if let Some(mic) = self
+                    .readers
+                    .as_ref()
+                    .and_then(|readers| readers.mic.as_ref())
+                {
+                    mic.set_muted(*muted);
+                }
+                false
+            }
+            Message::Devices => {
+                // The default microphone may be another one now.
+                if let Some(readers) = &mut self.readers {
+                    readers.mic = Microphone::open(wake(wakes, Message::Mic));
+                }
                 self.readers.is_some()
             }
+            Message::Radios
+            | Message::Brightness
+            | Message::BatterySaver
+            | Message::Mic
+            | Message::Power => self.readers.is_some(),
             _ => false,
         }
     }
@@ -420,6 +452,11 @@ impl ControlCenter {
     /// Reads it all again and tells the Control Center if it changed.
     fn read(&mut self, app: &AppHandle, audio: Option<&Audio>) {
         let fresh = self.readers.as_ref().map(|readers| readers.view(audio));
+        #[cfg(feature = "bench")]
+        let fresh = match (fresh, &self.sample) {
+            (Some(_), Some(sample)) => Some(sample.clone()),
+            (fresh, _) => fresh,
+        };
         if fresh != self.shown {
             self.shown = fresh;
             publish_control(app, self.shown.as_ref());
@@ -477,7 +514,13 @@ fn run(
         "tray: ready"
     );
     publish(app, &view);
+    #[cfg(not(feature = "bench"))]
     let mut control = ControlCenter::default();
+    #[cfg(feature = "bench")]
+    let mut control = ControlCenter {
+        sample: crate::bench::control_sample(),
+        ..ControlCenter::default()
+    };
     #[cfg(feature = "bench")]
     let sampled = sample.as_ref();
     #[cfg(not(feature = "bench"))]

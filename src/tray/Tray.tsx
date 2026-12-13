@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, MouseEvent, PointerEvent, WheelEvent } from "react";
 import type { PxRect, TrayCore, TrayTile, TrayView } from "../ipc/core";
+import { useCoreValue } from "../ipc/useCoreValue";
 import { TOOLTIP_DWELL_MS } from "../dock/usePreviewTrigger";
 import { clockFormatter, untilNextTick } from "./clock";
 import { useTileOrder } from "./useTileOrder";
@@ -123,6 +124,20 @@ function anchorOf(element: Element): PxRect {
 }
 
 /**
+ * Opens (or, open, closes) the Control Center above the tile. A click the
+ * keyboard made (Enter or Space: no pointer, so `detail` is 0) gives the
+ * panel the keyboard focus.
+ */
+function openPanel(core: TrayCore, tile: TrayTile, event: MouseEvent<HTMLElement>) {
+  void core.openTile(tile, anchorOf(event.currentTarget), event.detail === 0);
+}
+
+/** `data-panel="open"` on the tile whose panel is on screen (Figma Panel = Open). */
+function panelState(open: boolean) {
+  return open ? "open" : undefined;
+}
+
+/**
  * Resting on the battery or sound tile shows its two lines above it (Figma
  * 431:24357), as long as on an app; leaving it, pressing or the wheel
  * hides them.
@@ -155,7 +170,17 @@ function useTileTooltip(core: TrayCore, tile: "battery" | "sound") {
   return { hide, hover: { onPointerEnter: rest, onPointerLeave: hide, onPointerDownCapture: hide } };
 }
 
-function BatteryTile({ battery, core, slot }: { battery: Battery; core: TrayCore; slot: SlotProps }) {
+function BatteryTile({
+  battery,
+  core,
+  slot,
+  open,
+}: {
+  battery: Battery;
+  core: TrayCore;
+  slot: SlotProps;
+  open: boolean;
+}) {
   const moving = battery.charging && battery.percent < 100;
   const { hover } = useTileTooltip(core, "battery");
   return (
@@ -165,10 +190,14 @@ function BatteryTile({ battery, core, slot }: { battery: Battery; core: TrayCore
       {...slot}
       className="tile tile-battery"
       data-level={batteryLevel(battery.percent)}
+      data-panel={panelState(open)}
+      aria-expanded={open}
       data-moving={moving ? "" : undefined}
       aria-label={batteryLabel(battery)}
       style={{ ...slot.style, "--battery-level": String(battery.percent / 100) } as React.CSSProperties}
-      onClick={() => void core.openTile("battery")}
+      onClick={(event) => {
+        openPanel(core, "battery", event);
+      }}
     >
       <span className="battery-liquid" aria-hidden="true">
         <span className="battery-wave" />
@@ -182,15 +211,19 @@ function BatteryTile({ battery, core, slot }: { battery: Battery; core: TrayCore
   );
 }
 
-function WifiTile({ wifi, core, slot }: { wifi: Wifi; core: TrayCore; slot: SlotProps }) {
+function WifiTile({ wifi, core, slot, open }: { wifi: Wifi; core: TrayCore; slot: SlotProps; open: boolean }) {
   return (
     <button
       type="button"
       {...slot}
       className="tile tile-wifi"
       data-state={wifi.state}
+      data-panel={panelState(open)}
+      aria-expanded={open}
       aria-label={wifiLabel(wifi)}
-      onClick={() => void core.openTile("wifi")}
+      onClick={(event) => {
+        openPanel(core, "wifi", event);
+      }}
     >
       <span className={`tile-glyph glyph-${wifiGlyph(wifi)}`} aria-hidden="true" />
       <span className="tile-text">{wifiText(wifi)}</span>
@@ -198,7 +231,7 @@ function WifiTile({ wifi, core, slot }: { wifi: Wifi; core: TrayCore; slot: Slot
   );
 }
 
-function SoundTile({ sound, core, slot }: { sound: Sound; core: TrayCore; slot: SlotProps }) {
+function SoundTile({ sound, core, slot, open }: { sound: Sound; core: TrayCore; slot: SlotProps; open: boolean }) {
   // While the knob is held, the tile shows where it is, not the last value
   // Windows reported, so the knob never jumps back under the pointer.
   const [held, setHeld] = useState<number | null>(null);
@@ -231,7 +264,10 @@ function SoundTile({ sound, core, slot }: { sound: Sound; core: TrayCore; slot: 
     if (event.key === "Home") set(0);
     else if (event.key === "End") set(100);
     else if (event.key in steps) set(volume + (steps[event.key] ?? 0));
-    else return;
+    else if (event.key === "Enter") {
+      // Enter on the volume opens the Control Center, with the keyboard.
+      void core.openTile("sound", anchorOf(event.currentTarget.parentElement ?? event.currentTarget), true);
+    } else return;
     event.preventDefault();
   };
 
@@ -249,7 +285,12 @@ function SoundTile({ sound, core, slot }: { sound: Sound; core: TrayCore; slot: 
       {...slot}
       className="tile tile-sound"
       data-muted={sound.muted ? "" : undefined}
+      data-panel={panelState(open)}
       onWheel={onWheel}
+      onClick={(event) => {
+        // The tile's own padding, not the mute or the slider: the panel.
+        if (event.target === event.currentTarget) openPanel(core, "sound", event);
+      }}
       {...tooltip.hover}
     >
       <button
@@ -325,7 +366,9 @@ function ClockTile({ clock, core, slot }: { clock: TrayView["clock"]; core: Tray
       className="tile tile-clock"
       data-seconds={clock.seconds ? "" : undefined}
       aria-label={`${text.time}, ${text.day}`}
-      onClick={() => void core.openTile("clock")}
+      onClick={(event) => {
+        openPanel(core, "clock", event);
+      }}
       onContextMenu={(event) => {
         openMenu(event, false);
       }}
@@ -359,6 +402,7 @@ const NO_ORDER: readonly TrayTile[] = ["battery", "wifi", "sound", "clock"];
  */
 export function Tray({ core }: TrayProps) {
   const tray = useTray(core);
+  const panel = useCoreValue(core.getPanel, core.onPanel);
   const group = useRef<HTMLDivElement>(null);
   const has = (tile: TrayTile) => tile === "clock" || (tray !== null && tray[tile] !== null);
   const order = useTileOrder(
@@ -369,15 +413,16 @@ export function Tray({ core }: TrayProps) {
     () => void core.hideTooltip(),
   );
   if (!tray) return null;
+  const open = (key: TrayTile) => panel?.tile === key;
   const tile = (key: TrayTile) => {
     const slot = order.slot(key);
     switch (key) {
       case "battery":
-        return tray.battery && <BatteryTile key={key} battery={tray.battery} core={core} slot={slot} />;
+        return tray.battery && <BatteryTile key={key} battery={tray.battery} core={core} slot={slot} open={open(key)} />;
       case "wifi":
-        return tray.wifi && <WifiTile key={key} wifi={tray.wifi} core={core} slot={slot} />;
+        return tray.wifi && <WifiTile key={key} wifi={tray.wifi} core={core} slot={slot} open={open(key)} />;
       case "sound":
-        return tray.sound && <SoundTile key={key} sound={tray.sound} core={core} slot={slot} />;
+        return tray.sound && <SoundTile key={key} sound={tray.sound} core={core} slot={slot} open={open(key)} />;
       case "clock":
         return <ClockTile key={key} clock={tray.clock} core={core} slot={slot} />;
     }

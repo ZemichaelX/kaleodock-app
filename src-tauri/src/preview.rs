@@ -131,6 +131,7 @@ pub fn create_later() {
                 };
                 init(hwnd);
                 crate::menu::init(hwnd);
+                crate::panel::init(hwnd);
                 #[cfg(feature = "bench")]
                 if crate::bench::no_flyout() {
                     return;
