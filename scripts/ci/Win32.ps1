@@ -335,6 +335,8 @@ function Invoke-MenuItem([string]$Name) {
 function Get-FlyoutGap([double]$Scale) { [int][math]::Round(12 * $Scale) }
 
 # The popups' window while the tooltip or an app dragged off the dock holds it.
+function Get-PanelHwnd { [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock Control Center') }
+
 function Get-FlyoutHwnd { [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock tooltip') }
 
 # It is on screen and revealed, not behind the one clear pixel it waits

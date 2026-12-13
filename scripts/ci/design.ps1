@@ -893,6 +893,110 @@ function Test-TrayTiles {
     Set-DisplayScale 100
 }
 
+# --- Control Center ----------------------------------------------------------
+
+function New-ControlSample([string]$Wifi, [string]$Bluetooth, [object]$Brightness, [bool]$Saver, [object]$MicMuted) {
+    @{
+        wifi = $Wifi
+        bluetooth = $Bluetooth
+        brightness = $Brightness
+        batterySaver = $Saver
+        minutesLeft = 310
+        minutesToFull = $null
+        micMuted = $MicMuted
+        outputs = @(
+            @{ id = 'speakers'; name = 'Realtek Speakers'; headphones = $false; default = $true }
+            @{ id = 'buds'; name = 'Aura Buds Pro'; headphones = $true; default = $false }
+        )
+    } | ConvertTo-Json -Compress -Depth 4
+}
+
+# The Control Center (Figma 882:43423) from the bench build's samples: a
+# click on a tile opens it above that tile, the tile shows Panel = Open, a
+# second click on the tile closes it, and so does Esc. Shot in both tones
+# and at 125%, then solid with transparency effects off.
+function Test-ControlCenter {
+    if (-not $BenchDir) { Write-Host '== Control Center: no bench build given, skipped'; return }
+    $bench = Join-Path $BenchDir 'kaleo-dock-bench.exe'
+    $cases = @(
+        @{ Shot = 'a-wifi-on'; Tone = 'light'; Scale = 100; Tile = '^Wi-Fi, '; Tray = (New-TraySample 82 $false $false @{ state = 'connected'; name = 'Home'; strong = $true } 64 $false $false 'en-GB' $false); Control = (New-ControlSample 'on' 'on' 90 $false $false) }
+        @{ Shot = 'a-wifi-on'; Tone = 'dark'; Scale = 100; Tile = '^Wi-Fi, '; Tray = (New-TraySample 82 $false $false @{ state = 'connected'; name = 'Home'; strong = $true } 64 $false $false 'en-GB' $false); Control = (New-ControlSample 'on' 'on' 90 $false $false) }
+        @{ Shot = 'a-wifi-on'; Tone = 'light'; Scale = 125; Tile = '^Wi-Fi, '; Tray = (New-TraySample 82 $false $false @{ state = 'connected'; name = 'Home'; strong = $true } 64 $false $false 'en-GB' $false); Control = (New-ControlSample 'on' 'on' 90 $false $false) }
+        @{ Shot = 'b-mixed-from-battery'; Tone = 'light'; Scale = 100; Tile = '^Battery '; Tray = (New-TraySample 18 $true $true @{ state = 'off' } 40 $true $false 'en-GB' $false); Control = (New-ControlSample 'off' 'off' 40 $true $true) }
+        @{ Shot = 'c-ethernet-desktop'; Tone = 'dark'; Scale = 100; Tile = '^Ethernet, '; Tray = ((@{ battery = $null; wifi = @{ state = 'wired'; link = 'internet' }; sound = @{ volume = 64; muted = $false; headphones = $false }; clock = @{ locale = 'en-GB'; hour12 = $false; seconds = $false } }) | ConvertTo-Json -Compress -Depth 4); Control = (New-ControlSample $null $null $null $false $null) }
+    )
+    foreach ($case in $cases) {
+        Set-Tone $case.Tone
+        Set-DisplayScale $case.Scale
+        $script:prefix = "$($case.Scale)-$($case.Tone)-control"
+        Write-Host "== Control Center $($case.Shot) at $($case.Scale)%, $($case.Tone)"
+        $env:KALEO_TRAY_SAMPLE = $case.Tray
+        $env:KALEO_CONTROL_SAMPLE = $case.Control
+        $at = Get-LogLength
+        $run = Start-Dock $bench 'renderer-limit'
+        Remove-Item Env:\KALEO_TRAY_SAMPLE, Env:\KALEO_CONTROL_SAMPLE -ErrorAction SilentlyContinue
+        try {
+            Wait-Until -TimeoutMs 10000 -What 'tray ready' -Condition { (Read-LogSince $at) -match 'tray: showing the sample' } | Out-Null
+            $tile = Wait-Button $case.Tile 5000
+            Assert ($null -ne $tile) "$script:prefix $($case.Shot): a tile reads $($case.Tile)"
+            $c = Get-Centre $tile
+            $since = Get-LogLength
+            Send-Click $c.X $c.Y
+            Wait-Until -TimeoutMs 5000 -What 'the Control Center' -Condition { (Read-LogSince $since) -match 'panels: revealed' } | Out-Null
+            $hwnd = Get-PanelHwnd
+            Assert ($hwnd -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($hwnd)) "$script:prefix $($case.Shot): the Control Center is on screen"
+            Assert ((Read-LogSince $at) -match 'control: showing the sample') "$script:prefix $($case.Shot): the panel reads the sample"
+            $p = Get-WindowRect $hwnd
+            $d = Get-WindowRect (Get-DockHwnd)
+            $gap = Get-FlyoutGap ($case.Scale / 100)
+            Assert ([math]::Abs($p.Bottom - ($d.Top - $gap)) -le 1) "$script:prefix $($case.Shot): the panel ends the flyout gap above the dock ($($p.Bottom), dock top $($d.Top), gap $gap)"
+            Assert ([math]::Abs((($p.Right - $p.Left) / ($case.Scale / 100)) - 360) -le 2) "$script:prefix $($case.Shot): the panel is 360 wide ($($p.Right - $p.Left) px)"
+            Move-Pointer 0 0
+            Start-Sleep -Milliseconds 400
+            Save-Popup $hwnd $case.Shot
+            Save-Tray "$($case.Shot)-tile-open" ($case.Scale / 100)
+
+            # The same tile again closes it.
+            $since = Get-LogLength
+            Send-Click $c.X $c.Y
+            Wait-Until -TimeoutMs 3000 -What 'closed by its tile' -Condition { (Read-LogSince $since) -match 'panels: closed' } | Out-Null
+            Assert (-not [KaleoCi.Native]::IsWindowVisible((Get-PanelHwnd))) "$script:prefix $($case.Shot): a second click on the tile closes it"
+            if ($case.Shot -ne 'a-wifi-on' -or $case.Scale -ne 100) { continue }
+
+            # Open again, then Esc closes it.
+            $since = Get-LogLength
+            Send-Click $c.X $c.Y
+            Wait-Until -TimeoutMs 5000 -What 'open again' -Condition { (Read-LogSince $since) -match 'panels: revealed' } | Out-Null
+            $since = Get-LogLength
+            Send-Keys ([byte[]](0x1B))
+            Wait-Until -TimeoutMs 3000 -What 'closed by Esc' -Condition { (Read-LogSince $since) -match 'panels: closed' } | Out-Null
+
+            # Solid, with transparency effects off.
+            if ($case.Tone -eq 'light') {
+                $since = Get-LogLength
+                Set-Transparency $false
+                Wait-Until -TimeoutMs 5000 -What 'transparency effects off' -Condition { (Read-LogSince $since) -match 'transparency effects changed: off' } | Out-Null
+                $since = Get-LogLength
+                Send-Click $c.X $c.Y
+                Wait-Until -TimeoutMs 5000 -What 'open solid' -Condition { (Read-LogSince $since) -match 'panels: revealed' } | Out-Null
+                Move-Pointer 0 0
+                Start-Sleep -Milliseconds 400
+                Save-Popup (Get-PanelHwnd) 'd-solid'
+                Send-Keys ([byte[]](0x1B))
+                Set-Transparency $true
+            }
+        } catch {
+            Assert $false "$script:prefix $($case.Shot): $($_.Exception.Message)"
+            (Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'panel|control|tray' } | Select-Object -Last 12 | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+        } finally {
+            Set-Transparency $true
+            Move-Pointer 0 0
+            Stop-Dock $bench $run.Process
+        }
+    }
+    Set-DisplayScale 100
+}
+
 # --- Shots -----------------------------------------------------------------
 
 Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
@@ -1074,6 +1178,7 @@ try {
     Test-PopupTone
     Test-TransparencyOff
     Test-TrayTiles
+    Test-ControlCenter
     # Every popup shown over the busy wallpapers kept its ink at 4.5:1 over
     # what it read behind it.
     $looks = (Read-LogSince $logStart) -split "`n" | Where-Object { $_ -match 'popup tone: picked' }
