@@ -53,11 +53,11 @@ const MOVE_TIMEOUT: Duration = Duration::from_millis(1500);
 /// Tauri's default WebView2 switches, which we keep.
 /// Chromium features we turn off in every web view: Edge's out-of-process
 /// UI and PDF viewer, `SmartScreen` (we load only our own pages), and
-/// native occlusion tracking. While the popups' window is hidden or veiled
-/// (a 1 px region) Chromium counts it as covered and stops presenting
-/// frames; a new region alone doesn't make it look again, so a popup could
-/// come up black (CI caught the first tooltip after start, light tone).
-/// Our pages draw nothing while idle, so there is nothing to throttle.
+/// native occlusion tracking. The popups' window waits cloaked while its
+/// page lays out (`popup::veil`), and Chromium counts a cloaked window as
+/// covered: it would stop presenting frames, and the popup's first frame
+/// would come late. Our pages draw nothing while idle, so there is nothing
+/// to throttle.
 /// Chromium reads only the last `--disable-features`, so every one goes in
 /// this list.
 const DISABLED_FEATURES: &[&str] = &[

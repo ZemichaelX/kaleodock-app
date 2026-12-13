@@ -5,7 +5,8 @@ use std::ffi::c_void;
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::Graphics::Dwm::{
-    DWM_BB_BLURREGION, DWM_BB_ENABLE, DWM_BLURBEHIND, DwmEnableBlurBehindWindow, DwmFlush,
+    DWM_BB_BLURREGION, DWM_BB_ENABLE, DWM_BLURBEHIND, DWMWA_CLOAK, DwmEnableBlurBehindWindow,
+    DwmFlush, DwmSetWindowAttribute,
 };
 use windows::Win32::Graphics::Gdi::{
     CreateRectRgn, CreateRoundRectRgn, DeleteObject, SetWindowRgn,
@@ -76,9 +77,12 @@ pub fn show(hwnd: HWND) {
     let _ = unsafe { ShowWindow(hwnd, SW_SHOWNOACTIVATE) };
 }
 
+/// Hides `hwnd` (ours). A [`veil`] it had goes with it, so whatever shows
+/// the window next starts from a plain hidden window.
 pub fn hide(hwnd: HWND) {
     // SAFETY: plain values; Windows checks the handle.
     let _ = unsafe { ShowWindow(hwnd, SW_HIDE) };
+    cloak(hwnd, false);
 }
 
 /// Waits for the desktop to be composed once more, so a window just hidden
@@ -177,13 +181,42 @@ pub fn unclip(hwnd: HWND) {
     let _ = unsafe { SetWindowRgn(hwnd, None, true) };
 }
 
-/// Clips `hwnd` (ours) to its top-left pixel, which the card's rounded
-/// corner leaves clear: the window is on screen, so its web view paints,
-/// but nothing of it shows.
+/// Keeps `hwnd` (ours) out of sight while it is on screen, so its web view
+/// paints but nothing of it shows: Windows doesn't compose it (cloaked),
+/// and it is clipped to its top-left pixel, which the card's rounded corner
+/// leaves clear, so it takes no clicks either. [`unveil`] shows it, once it
+/// has its final size and clip.
 pub fn veil(hwnd: HWND) {
+    cloak(hwnd, true);
     // SAFETY: plain values; the region is handed to the window below.
     let region = unsafe { CreateRectRgn(0, 0, 1, 1) };
     set_region(hwnd, region);
+}
+
+/// Shows what [`veil`] kept out of sight. Call it after the window's final
+/// size and clip are set: Windows then composes the window, and the blur
+/// behind it, with that shape from its first frame. Widening the clip of a
+/// window Windows is already composing could leave the blur at the one
+/// pixel, so the card showed its fill over black.
+pub fn unveil(hwnd: HWND) {
+    cloak(hwnd, false);
+}
+
+fn cloak(hwnd: HWND, on: bool) {
+    let value = BOOL::from(on);
+    // SAFETY: `value` outlives the call and is the BOOL this attribute
+    // takes; Windows checks the handle.
+    let result = unsafe {
+        DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_CLOAK,
+            std::ptr::from_ref(&value).cast(),
+            u32::try_from(std::mem::size_of::<BOOL>()).unwrap_or(4),
+        )
+    };
+    if let Err(err) = result {
+        tracing::warn!(%err, on, "popup: Windows refused to cloak the window");
+    }
 }
 
 fn set_region(hwnd: HWND, region: windows::Win32::Graphics::Gdi::HRGN) {

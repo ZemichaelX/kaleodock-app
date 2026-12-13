@@ -31,6 +31,7 @@ public struct APPBARDATA {
 [DllImport("user32.dll")] public static extern bool GetMonitorInfoW(System.IntPtr monitor, ref MONITORINFO info);
 [DllImport("user32.dll")] public static extern int GetWindowLongW(System.IntPtr hwnd, int index);
 [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(System.IntPtr hwnd, int attr, out RECT rect, int size);
+[DllImport("dwmapi.dll", EntryPoint = "DwmGetWindowAttribute")] public static extern int DwmGetWindowInt(System.IntPtr hwnd, int attr, out int value, int size);
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern bool EnumDisplaySettingsW(string device, int mode, ref DEVMODE dm);
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int ChangeDisplaySettingsW(ref DEVMODE dm, int flags);
 [DllImport("user32.dll")] public static extern System.IntPtr SendMessageW(System.IntPtr hwnd, uint msg, System.IntPtr w, System.IntPtr l);
@@ -257,7 +258,7 @@ function Send-PointerTo([int]$X, [int]$Y) {
 # that popup takes it until another does. A menu's rows are menu items to
 # UI Automation, named by their label. Right-clicks at a point and waits for the menu to be on
 # screen and drawn (a click on its middle reaches it: while it is being
-# drawn it is clipped to one pixel). Returns the rows' names;
+# drawn it is cloaked and clipped to one pixel). Returns the rows' names;
 # $script:menuRows holds them for Invoke-MenuItem.
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
@@ -266,7 +267,7 @@ function Get-MenuWindow { [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Ka
 
 function Test-MenuShown {
     $hwnd = Get-MenuWindow
-    if ($hwnd -eq [IntPtr]::Zero -or -not [KaleoCi.Native]::IsWindowVisible($hwnd)) { return $false }
+    if ($hwnd -eq [IntPtr]::Zero -or -not [KaleoCi.Native]::IsWindowVisible($hwnd) -or (Test-Cloaked $hwnd)) { return $false }
     $r = Get-WindowRect $hwnd
     return (Get-WindowAtPoint ([int](($r.Left + $r.Right) / 2)) ([int](($r.Top + $r.Bottom) / 2))) -eq $hwnd
 }
@@ -334,16 +335,24 @@ function Invoke-MenuItem([string]$Name) {
 # above the dock sits this far from the glass. In physical pixels at $Scale.
 function Get-FlyoutGap([double]$Scale) { [int][math]::Round(12 * $Scale) }
 
+# Windows isn't composing `$Hwnd` (DWMWA_CLOAKED, 14): a popup waits like
+# this, veiled, while its page lays out.
+function Test-Cloaked([IntPtr]$Hwnd) {
+    $cloaked = 0
+    $hr = [KaleoCi.Native]::DwmGetWindowInt($Hwnd, 14, [ref]$cloaked, 4)
+    return $hr -eq 0 -and $cloaked -ne 0
+}
+
 # The popups' window while the tooltip or an app dragged off the dock holds it.
 function Get-FlyoutHwnd { [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock tooltip') }
 
-# It is on screen and revealed, not behind the one clear pixel it waits
-# behind while the UI lays it out: the tooltip clipped to its rounded shape
+# It is on screen and revealed, not veiled (cloaked, behind one clear
+# pixel) while the UI lays it out: the tooltip clipped to its rounded shape
 # (a complex region as big as the window), the dragged icon with no region
 # at all (it has no blur, so its clear pixels show what is behind).
 function Test-FlyoutShown {
     $hwnd = Get-FlyoutHwnd
-    if ($hwnd -eq [IntPtr]::Zero -or -not [KaleoCi.Native]::IsWindowVisible($hwnd)) { return $false }
+    if ($hwnd -eq [IntPtr]::Zero -or -not [KaleoCi.Native]::IsWindowVisible($hwnd) -or (Test-Cloaked $hwnd)) { return $false }
     $p = Get-WindowRect $hwnd
     $box = New-Object KaleoCi.Native+RECT
     $kind = [KaleoCi.Native]::GetWindowRgnBox($hwnd, [ref]$box)

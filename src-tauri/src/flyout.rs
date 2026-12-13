@@ -18,9 +18,9 @@
 //!   but the tile and its label is drawn.
 //!
 //! Their width follows their text, so each is shown in two steps: the
-//! window is put on screen clipped to one clear pixel, the UI lays it out
-//! and answers `flyout_drawn` with its size, and only then is the window
-//! sized to it, placed, clipped to its shapes and revealed. If the answer
+//! window is put on screen veiled (cloaked), the UI lays it out and
+//! answers `flyout_drawn` with its size, and only then is the window sized
+//! to it, placed, clipped to its shapes and revealed. If the answer
 //! never comes nothing is shown.
 //!
 //! As each opens, before the UI lays it out, what is behind the room it
@@ -384,9 +384,9 @@ impl Flyout {
     }
 
     /// Reads what is behind `room` for the look, then puts `content` on
-    /// screen there, clipped to one clear pixel, and tells the UI to lay it
-    /// out. `room` holds what is shown, centred the same way, so the look
-    /// is read before the first layout and never redrawn.
+    /// screen there, veiled, and tells the UI to lay it out. `room` holds
+    /// what is shown, centred the same way, so the look is read before the
+    /// first layout and never redrawn.
     fn open(
         &mut self,
         key: String,
@@ -523,6 +523,7 @@ impl Flyout {
                 debug!(seq, ?rect, "drag: the dragged icon shown by the pointer");
             }
         }
+        popup::unveil(self.hwnd);
         if let Some(shown) = self.shown.as_mut() {
             shown.size = Some((width, height));
         }

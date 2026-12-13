@@ -147,24 +147,43 @@ function Save-Popup([IntPtr]$Hwnd, [string]$Name) {
     Assert ($kind -eq 3 -and $clip -eq $size) "$script:prefix $Name clipped to its rounded card (region kind $kind, $clip; window $size)"
     # The shared shadow, drawn by a window of its own round the glass.
     Assert (Test-GlassShadowUnder $Hwnd) "$script:prefix $Name has the shared glass shadow round it"
-    # Drawn: glass (light or dark, blurred or solid) is never black. A
-    # popup the web view hasn't drawn into yet shows black.
-    $inset = 6
-    $w = $p.Right - $p.Left - 2 * $inset; $h = $p.Bottom - $p.Top - 2 * $inset
-    if ($w -gt 0 -and $h -gt 0) {
-        $card = Get-ScreenBitmap ($p.Left + $inset) ($p.Top + $inset) $w $h
-        $black = 0; $all = 0
-        for ($y = 0; $y -lt $h; $y += 3) {
-            for ($x = 0; $x -lt $w; $x += 3) {
-                $c = $card.GetPixel($x, $y); $all++
-                if ([math]::Max($c.R, [math]::Max($c.G, $c.B)) -lt 16) { $black++ }
-            }
-        }
-        $card.Dispose()
-        Assert ($black * 5 -lt $all * 2) "$script:prefix $Name is drawn ($black of $all samples black)"
-    }
+    Assert (-not (Test-Cloaked $Hwnd)) "$script:prefix $Name is uncloaked"
+    Assert-CardDrawn $p $Name
     $d = Get-WindowRect (Get-DockHwnd)
     Save-Region ($p.Left - 32) ($p.Top - 24) ($p.Right + 32) $d.Bottom "$script:prefix-$Name"
+}
+
+# The card shows its glass over what is behind it. The fill is
+# translucent, so over a backdrop that isn't dark the card can't be much
+# darker than that backdrop: a card Windows composed without its blur shows
+# the fill over black (CI saw #191818 light, #07080A dark). Compared with
+# the backdrop just above and beside the window (the shadow falls mostly
+# below), as medians of the brightest channel. Over a dark backdrop black is
+# what correct glass looks like, so there is nothing to tell apart.
+function Assert-CardDrawn($Rect, [string]$Name) {
+    # With transparency effects off the fill is opaque: nothing is behind.
+    if ($script:prefix -like '*-solid') { return }
+    $inset = 6
+    $w = $Rect.Right - $Rect.Left - 2 * $inset; $h = $Rect.Bottom - $Rect.Top - 2 * $inset
+    if ($w -le 0 -or $h -le 0) { return }
+    $card = Get-ScreenBitmap ($Rect.Left + $inset) ($Rect.Top + $inset) $w $h
+    $inside = for ($y = 0; $y -lt $h; $y += 3) { for ($x = 0; $x -lt $w; $x += 3) { $c = $card.GetPixel($x, $y); [math]::Max($c.R, [math]::Max($c.G, $c.B)) } }
+    $card.Dispose()
+    $ring = Get-ScreenBitmap ($Rect.Left - 8) ($Rect.Top - 8) ($Rect.Right - $Rect.Left + 16) ($Rect.Bottom - $Rect.Top + 8)
+    $rw = $ring.Width; $rh = $ring.Height
+    $around = @(
+        for ($x = 8; $x -lt $rw - 8; $x += 3) { for ($y = 1; $y -lt 5; $y += 2) { $ring.GetPixel($x, $y) } }
+        for ($y = 12; $y -lt $rh - 4; $y += 3) { foreach ($x in 1, 3, ($rw - 4), ($rw - 2)) { $ring.GetPixel($x, $y) } }
+    ) | ForEach-Object { [math]::Max($_.R, [math]::Max($_.G, $_.B)) }
+    $ring.Dispose()
+    $cardMid = ($inside | Sort-Object)[[int]($inside.Count / 2)]
+    $aroundMid = ($around | Sort-Object)[[int]($around.Count / 2)]
+    $detail = "card $cardMid, around it $aroundMid"
+    if ($aroundMid -lt 48) {
+        Write-Host "  $script:prefix $Name drawn: not judged over a dark backdrop ($detail)"
+        return
+    }
+    Assert ($cardMid * 10 -ge $aroundMid * 3) "$script:prefix $Name is drawn, not black ($detail)"
 }
 
 function Get-ScreenBitmap([int]$Left, [int]$Top, [int]$Width, [int]$Height) {
