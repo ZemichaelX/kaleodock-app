@@ -369,27 +369,25 @@ function Assert-MenuClearOfDock([int]$GlassTop, [int]$GapPx, [string]$What) {
 # Quits the dock the way a user does: right-click it, click "Quit Kaleo
 # Dock" in its menu. -HoldMs leaves the menu open that long first.
 # A point on the dock's glass with nothing under it, where a right-click
-# opens the dock's own menu: halfway between the last app and the tray
-# tiles (the System group), or without tiles, 40 px in from the far end.
+# opens the dock's own menu: halfway between the last app and the tray tiles
+# (the System group). Just after a start the tiles may not be drawn yet, and
+# the far end is the clock once they are: then 24 px past the last app,
+# which stays empty either way.
 function Get-DockEmptyPoint {
     $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock')
     if ($hwnd -eq [IntPtr]::Zero) { throw 'no dock window to right-click' }
-    $dockRect = Get-WindowRect $hwnd
     $root = [Windows.Automation.AutomationElement]::FromHandle($hwnd)
     $named = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::NameProperty, 'System')
     $tray = $root.FindFirst([Windows.Automation.TreeScope]::Descendants, $named)
-    if ($null -eq $tray) {
-        return [pscustomobject]@{ X = $dockRect.Right - 40; Y = [int](($dockRect.Top + $dockRect.Bottom) / 2) }
-    }
-    $t = $tray.Current.BoundingRectangle
+    $trayLeft = if ($null -ne $tray) { $tray.Current.BoundingRectangle.Left } else { [double]::MaxValue }
     $button = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
-    $lastApp = @($root.FindAll([Windows.Automation.TreeScope]::Descendants, $button) |
+    $apps = @($root.FindAll([Windows.Automation.TreeScope]::Descendants, $button) |
             ForEach-Object { $_.Current.BoundingRectangle } |
-            Where-Object { $_.Right -le $t.Left } |
-            ForEach-Object { $_.Right } |
-            Sort-Object -Descending)[0]
-    if ($null -eq $lastApp) { $lastApp = $dockRect.Left }
-    return [pscustomobject]@{ X = [int](($lastApp + $t.Left) / 2); Y = [int]($t.Top + $t.Height / 2) }
+            Where-Object { $_.Right -le $trayLeft })
+    if ($apps.Count -eq 0) { throw 'no app buttons in the dock to find its empty glass by' }
+    $last = ($apps | Sort-Object -Property Right -Descending)[0]
+    $x = if ($null -ne $tray) { ($last.Right + $trayLeft) / 2 } else { $last.Right + 24 }
+    return [pscustomobject]@{ X = [int]$x; Y = [int]($last.Top + $last.Height / 2) }
 }
 
 function Invoke-DockMenuQuit([int]$HoldMs = 0) {
