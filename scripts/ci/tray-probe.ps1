@@ -28,17 +28,18 @@ public delegate bool EnumProc(System.IntPtr hwnd, System.IntPtr param);
 [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(System.IntPtr hwnd, out uint pid);
 '@
 
-$uiaRefs = @([Windows.Automation.AutomationElement].Assembly.Location, [Windows.Automation.AutomationProperty].Assembly.Location,
-    [Collections.Concurrent.ConcurrentQueue[string]].Assembly.Location)
+$uiaRefs = @([Windows.Automation.AutomationElement].Assembly.Location, [Windows.Automation.AutomationProperty].Assembly.Location)
 Add-Type -ReferencedAssemblies $uiaRefs -TypeDefinition @'
 using System;
-using System.Collections.Concurrent;
+using System.Text;
 using System.Windows.Automation;
 // UI Automation events arrive on other threads, where a PowerShell script
 // block cannot run: queue them here and read the queue from the script.
 public static class KaleoTrayEvents
 {
-    public static readonly ConcurrentQueue<string> Seen = new ConcurrentQueue<string>();
+    static readonly StringBuilder seen = new StringBuilder();
+    static void Add(string line) { lock (seen) { seen.Append(line).Append('\n'); } }
+    public static string Drain() { lock (seen) { var all = seen.ToString(); seen.Clear(); return all; } }
     static string Describe(object sender)
     {
         var e = sender as AutomationElement;
@@ -48,10 +49,10 @@ public static class KaleoTrayEvents
     public static void Watch(AutomationElement root)
     {
         Automation.AddAutomationPropertyChangedEventHandler(root, TreeScope.Subtree,
-            (s, e) => Seen.Enqueue("property " + e.Property.ProgrammaticName + " -> " + e.NewValue + " on " + Describe(s)),
+            (s, e) => Add("property " + e.Property.ProgrammaticName + " -> " + e.NewValue + " on " + Describe(s)),
             AutomationElement.NameProperty, AutomationElement.BoundingRectangleProperty, AutomationElement.IsOffscreenProperty);
         Automation.AddStructureChangedEventHandler(root, TreeScope.Subtree,
-            (s, e) => Seen.Enqueue("structure " + e.StructureChangeType + " on " + Describe(s)));
+            (s, e) => Add("structure " + e.StructureChangeType + " on " + Describe(s)));
     }
     public static void Stop() { Automation.RemoveAllEventHandlers(); }
 }
@@ -198,9 +199,7 @@ function Try-Action([string]$Name, [scriptblock]$Action, [int]$WaitMs = 900, [st
         Start-Sleep -Milliseconds 300
     }
     if ($got -match 'window shown') { Send-Probe 'hidewin 0' }
-    $events = @()
-    $e = $null
-    while ([KaleoTrayEvents]::Seen.TryDequeue([ref]$e)) { $events += $e }
+    $events = @([KaleoTrayEvents]::Drain() -split "`n" | Where-Object { $_ })
     foreach ($line in ($events | Select-Object -First 12)) { Write-Host "  uia event: $line" }
     if ($events.Count -gt 12) { Write-Host "  uia events: $($events.Count) in all" }
 }
