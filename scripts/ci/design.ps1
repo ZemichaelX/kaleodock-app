@@ -726,8 +726,8 @@ function Get-ClockSecondsSaved {
 
 # The tiles in each state Figma draws (425:22901), from the bench build's
 # KALEO_TRAY_SAMPLE, over both wallpapers; then solid with transparency
-# effects off; then the clock's menu turns seconds on and off, live and
-# saved.
+# effects off; the battery's and the sound's tooltips; then the clock's
+# menu turns seconds on and off, live and saved.
 function Test-TrayTiles {
     if (-not $BenchDir) { Write-Host '== Tray tiles: no bench build given, skipped'; return }
     $bench = Join-Path $BenchDir 'kaleo-dock-bench.exe'
@@ -759,6 +759,19 @@ function Test-TrayTiles {
                     Start-Sleep -Milliseconds 600
                     Save-Tray $sample.Shot $scale
                     if ($sample.Shot -ne 'a-tiles' -or $percent -ne 100) { continue }
+
+                    # The battery's and the sound's two-line tooltips after
+                    # a rest (the bench build's fixed times and names).
+                    foreach ($tile in @(@{ Shot = 'h-note-battery'; Name = '^Battery 82%$' }, @{ Shot = 'i-note-sound'; Name = '^Mute speakers$' })) {
+                        $c = Get-Centre (Wait-Button $tile.Name)
+                        Move-Pointer $c.X $c.Y
+                        Wait-Until -TimeoutMs 4000 -What "the $($tile.Shot) tooltip" -Condition { Test-FlyoutShown } | Out-Null
+                        Start-Sleep -Milliseconds 300
+                        Save-Popup (Get-FlyoutHwnd) $tile.Shot
+                        Move-Pointer 0 0
+                        Start-Sleep -Milliseconds 150
+                        Assert (-not (Test-FlyoutShown)) "$script:prefix the $($tile.Shot) tooltip goes when the pointer leaves"
+                    }
 
                     # Solid, with transparency effects off.
                     $since = Get-LogLength

@@ -24,11 +24,23 @@ use windows::core::{GUID, HSTRING, PCWSTR, PWSTR, Result};
 use crate::control::{OutputDevice, OutputSwitch};
 use crate::tray::{Output, Sound, Wake, volume_percent, volume_scalar};
 
-/// `PKEY_Device_FriendlyName`: the name Windows shows for a device. Spelled
-/// out here rather than pulling in the whole function discovery bindings.
+/// `PKEY_Device_FriendlyName`: the name Windows shows for a device
+/// ("Speakers (Realtek(R) Audio)"). These keys are spelled out here rather
+/// than pulling in the whole function discovery bindings.
 const PKEY_DEVICE_FRIENDLY_NAME: PROPERTYKEY = PROPERTYKEY {
     fmtid: GUID::from_u128(0xa45c_254e_df1c_4efd_8020_67d1_46a8_50e0),
     pid: 14,
+};
+/// `PKEY_Device_DeviceDesc`: the endpoint's own name ("Speakers").
+const PKEY_DEVICE_DESC: PROPERTYKEY = PROPERTYKEY {
+    fmtid: GUID::from_u128(0xa45c_254e_df1c_4efd_8020_67d1_46a8_50e0),
+    pid: 2,
+};
+/// `PKEY_DeviceInterface_FriendlyName`: the adapter's or product's name
+/// ("Realtek(R) Audio", a headset's model).
+const PKEY_INTERFACE_FRIENDLY_NAME: PROPERTYKEY = PROPERTYKEY {
+    fmtid: GUID::from_u128(0x026e_516e_b814_414b_83cd_856d_6fef_4822),
+    pid: 2,
 };
 
 /// The two COM callbacks. `#[implement]` generates code that trips two
@@ -237,7 +249,7 @@ impl Audio {
                 let id = id(&device)?;
                 Some(OutputDevice {
                     default: default.as_deref() == Some(id.as_str()),
-                    name: name(&device).unwrap_or_default(),
+                    name: text(&device, &PKEY_DEVICE_FRIENDLY_NAME).unwrap_or_default(),
                     output: output(&device),
                     id,
                 })
@@ -265,6 +277,17 @@ impl Audio {
             tracing::warn!("sound: Windows kept the old playback device, opening its settings");
             OutputSwitch::OpenSettings
         }
+    }
+
+    /// The default device's own name and its adapter's or product's name,
+    /// for the sound tile's tooltip.
+    pub fn names(&self) -> Option<(String, String)> {
+        // SAFETY: plain call; fails with E_NOTFOUND when there is no device.
+        let device = unsafe { self.enumerator.GetDefaultAudioEndpoint(eRender, eConsole) }.ok()?;
+        Some((
+            text(&device, &PKEY_DEVICE_DESC).unwrap_or_default(),
+            text(&device, &PKEY_INTERFACE_FRIENDLY_NAME).unwrap_or_default(),
+        ))
     }
 
     fn default_id(&self) -> Option<String> {
@@ -312,12 +335,12 @@ fn id(device: &IMMDevice) -> Option<String> {
     id
 }
 
-/// The device's name, as Windows shows it.
-fn name(device: &IMMDevice) -> Option<String> {
+/// One of the device's names.
+fn text(device: &IMMDevice, key: &PROPERTYKEY) -> Option<String> {
     // SAFETY: plain call on a live device.
     let store = unsafe { device.OpenPropertyStore(STGM_READ) }.ok()?;
     // SAFETY: a valid key; the value is ours and cleared on drop.
-    let value = unsafe { store.GetValue(&PKEY_DEVICE_FRIENDLY_NAME) }.ok()?;
+    let value = unsafe { store.GetValue(key) }.ok()?;
     // SAFETY: `value` is a valid PROPVARIANT; the string is ours to free.
     let raw = unsafe { PropVariantToStringAlloc(&raw const value) }.ok()?;
     // SAFETY: `raw` is a valid NUL-terminated string from Windows.

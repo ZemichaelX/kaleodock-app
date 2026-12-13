@@ -15,6 +15,7 @@ pub mod control;
 pub mod diagnostics;
 pub mod flyout;
 pub mod menu;
+pub mod notes;
 pub mod preview;
 pub mod settings;
 pub mod shadow;

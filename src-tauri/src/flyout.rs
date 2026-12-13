@@ -57,6 +57,11 @@ const FIRST_DRAWN_WITHIN: Duration = Duration::from_secs(1);
 /// dragged tile with its label and the room for the label's shadow.
 const ROOM_DIP: (f64, f64) = (320.0, 32.0);
 const GHOST_ROOM_DIP: (f64, f64) = (384.0, 134.0);
+/// A tray tile's two-line tooltip (Figma 431:24357), at its widest and
+/// tallest.
+const NOTE_ROOM_DIP: (f64, f64) = (320.0, 52.0);
+/// Tray tiles' keys start with this, so the apps changing never hides them.
+const TILE_PREFIX: &str = "tile:";
 /// The key the dock asks the Start button's tooltip for.
 pub const START_KEY: &str = "start";
 /// Timer id on the window ("KDFT").
@@ -175,6 +180,21 @@ pub fn show_tooltip(key: String, anchor: PxRect) {
     on_main(move |flyout| flyout.show_tooltip(key, anchor));
 }
 
+/// The pointer rested on a tray tile (`which`, named for the log and the
+/// key): its two lines show beside `anchor`, the tile in the dock window.
+/// Any thread.
+pub fn show_note(which: &str, title: String, detail: String, anchor: PxRect) {
+    let key = format!("{TILE_PREFIX}{which}");
+    on_main(move |flyout| {
+        flyout.show_label(
+            key,
+            FlyoutContent::Note { title, detail },
+            anchor,
+            NOTE_ROOM_DIP,
+        );
+    });
+}
+
 /// The pointer left the app, or pressed: the tooltip goes.
 pub fn hide_tooltip() {
     on_main(|flyout| {
@@ -217,11 +237,11 @@ pub fn drawn(seq: u32, width: f64, height: f64) {
 /// The apps changed: what shows for an app goes once the app is gone.
 pub fn apps_changed(keys: Vec<String>) {
     on_main(move |flyout| {
-        if flyout
-            .shown
-            .as_ref()
-            .is_some_and(|shown| shown.key != START_KEY && !keys.contains(&shown.key))
-        {
+        if flyout.shown.as_ref().is_some_and(|shown| {
+            shown.key != START_KEY
+                && !shown.key.starts_with(TILE_PREFIX)
+                && !keys.contains(&shown.key)
+        }) {
             debug!("flyout: its app is gone");
             flyout.hide();
         }
@@ -244,17 +264,6 @@ unsafe extern "system" fn give_up(hwnd: HWND, _msg: u32, id: usize, _time: u32) 
 
 impl Flyout {
     fn show_tooltip(&mut self, key: String, anchor: PxRect) {
-        if crate::menu::showing() || crate::preview::showing() {
-            debug!("tooltip: not while a menu or previews are open");
-            return;
-        }
-        if self
-            .shown
-            .as_ref()
-            .is_some_and(|shown| shown.anchor == Anchor::Pointer)
-        {
-            return;
-        }
         let (name, windows) = if key == START_KEY {
             ("Start".to_owned(), 0)
         } else {
@@ -267,6 +276,33 @@ impl Flyout {
             };
             (app.name, app.windows.len())
         };
+        let content = FlyoutContent::Tooltip {
+            name,
+            windows: u32::try_from(windows).unwrap_or(u32::MAX),
+        };
+        self.show_label(key, content, anchor, ROOM_DIP);
+    }
+
+    /// A tooltip beside `anchor` (in the dock window), in `room` DIP at
+    /// most. Not while a menu, previews or a dragged app show.
+    fn show_label(
+        &mut self,
+        key: String,
+        content: FlyoutContent,
+        anchor: PxRect,
+        room: (f64, f64),
+    ) {
+        if crate::menu::showing() || crate::preview::showing() {
+            debug!("tooltip: not while a menu or previews are open");
+            return;
+        }
+        if self
+            .shown
+            .as_ref()
+            .is_some_and(|shown| shown.anchor == Anchor::Pointer)
+        {
+            return;
+        }
         let Some(dock) = crate::dock::geometry() else {
             return;
         };
@@ -279,13 +315,9 @@ impl Flyout {
             dock.glass,
             dock.monitor,
             center,
-            ROOM_DIP,
+            room,
             dock.scale,
         );
-        let content = FlyoutContent::Tooltip {
-            name,
-            windows: u32::try_from(windows).unwrap_or(u32::MAX),
-        };
         self.open(key, Anchor::Beside(center), content, room, dock.scale);
         debug!(seq = self.seq, "tooltip: asked for");
     }

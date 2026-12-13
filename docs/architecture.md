@@ -463,6 +463,12 @@ view differs. Nothing polls.
   cable, even with Wi-Fi connected too, or when Wi-Fi isn't connected and
   a cable reaches the local network ("No internet"). A PC without Wi-Fi
   always shows the wired glyph ("Not connected" without a cable).
+- Two-line tooltips (Figma 431:24357) after the dock's usual rest: the
+  battery's percentage and power mode over the time left or to full
+  (Windows' own estimate; the power mode from `PowerGetEffectiveOverlayScheme`),
+  and the sound's device and interface name over the volume. The tray
+  thread writes the text when asked (`showTileTooltip`), so it never goes
+  stale, and the popups' window shows it as a `note`.
 - The volume slider and the mute button go back through the same thread
   (`setVolume`, `setMuted`), and Windows' own volume notification updates
   every view, so the flyout, keys and the tile never disagree.

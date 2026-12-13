@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, MouseEvent, PointerEvent, WheelEvent } from "react";
 import type { PxRect, TrayCore, TrayView } from "../ipc/core";
+import { TOOLTIP_DWELL_MS } from "../dock/usePreviewTrigger";
 import { clockFormatter, untilNextTick } from "./clock";
 import "./Tray.css";
 
@@ -119,11 +120,46 @@ function anchorOf(element: Element): PxRect {
   };
 }
 
+/**
+ * Resting on the battery or sound tile shows its two lines above it (Figma
+ * 431:24357), as long as on an app; leaving it, pressing or the wheel
+ * hides them.
+ */
+function useTileTooltip(core: TrayCore, tile: "battery" | "sound") {
+  const timer = useRef(0);
+  const shown = useRef(false);
+  const hide = () => {
+    window.clearTimeout(timer.current);
+    if (shown.current) {
+      shown.current = false;
+      void core.hideTooltip();
+    }
+  };
+  useEffect(
+    () => () => {
+      window.clearTimeout(timer.current);
+      if (shown.current) void core.hideTooltip();
+    },
+    [core],
+  );
+  const rest = (event: PointerEvent<HTMLElement>) => {
+    const element = event.currentTarget;
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => {
+      shown.current = true;
+      void core.showTooltip(tile, anchorOf(element));
+    }, TOOLTIP_DWELL_MS);
+  };
+  return { hide, hover: { onPointerEnter: rest, onPointerLeave: hide, onPointerDownCapture: hide } };
+}
+
 function BatteryTile({ battery, core }: { battery: Battery; core: TrayCore }) {
   const moving = battery.charging && battery.percent < 100;
+  const { hover } = useTileTooltip(core, "battery");
   return (
     <button
       type="button"
+      {...hover}
       className="tile tile-battery"
       data-level={batteryLevel(battery.percent)}
       data-moving={moving ? "" : undefined}
@@ -195,15 +231,22 @@ function SoundTile({ sound, core }: { sound: Sound; core: TrayCore }) {
     event.preventDefault();
   };
 
+  const tooltip = useTileTooltip(core, "sound");
   const onWheel = (event: WheelEvent) => {
     if (event.deltaY === 0) return;
+    tooltip.hide();
     set(volume + (event.deltaY < 0 ? WHEEL_STEP : -WHEEL_STEP));
   };
 
   const output = sound.headphones ? "headphones" : "speaker";
   const name = sound.headphones ? "Headphones" : "Speakers";
   return (
-    <div className="tile tile-sound" data-muted={sound.muted ? "" : undefined} onWheel={onWheel}>
+    <div
+      className="tile tile-sound"
+      data-muted={sound.muted ? "" : undefined}
+      onWheel={onWheel}
+      {...tooltip.hover}
+    >
       <button
         type="button"
         className="sound-mute"

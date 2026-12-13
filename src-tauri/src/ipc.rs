@@ -613,6 +613,9 @@ pub enum FlyoutContent {
     /// An app's name and how many windows it has (the UI adds the count
     /// from 2).
     Tooltip { name: String, windows: u32 },
+    /// A tray tile's two lines (Figma 431:24357): "About 5h 10m left" over
+    /// "82%, Balanced".
+    Note { title: String, detail: String },
     /// An app dragged off the dock: its icon (a data URL, when Windows gave
     /// one) in a faded tile, with "Let go to cancel" under it.
     Ghost { name: String, icon: Option<String> },
@@ -653,6 +656,18 @@ fn show_tooltip(key: String, anchor: PxRect) {
     crate::flyout::show_tooltip(key, anchor);
     #[cfg(not(windows))]
     let _ = (key, anchor);
+}
+
+/// The pointer rested 400 ms on the battery or sound tile: its two lines
+/// show beside `anchor`, the tile in the dock window. The other tiles have
+/// none (their hover is the Control Center's).
+#[tauri::command]
+#[specta::specta]
+fn show_tile_tooltip(tile: TrayTile, anchor: PxRect) {
+    #[cfg(windows)]
+    crate::tray::tooltip(tile, anchor);
+    #[cfg(not(windows))]
+    let _ = (tile, anchor);
 }
 
 /// The pointer left the app, or pressed: the tooltip goes.
@@ -1098,6 +1113,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             set_radio,
             set_volume,
             show_preview,
+            show_tile_tooltip,
             show_tooltip,
             watch_control,
         ])

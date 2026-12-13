@@ -45,6 +45,7 @@ fn main() {
         "set_radio",
         "set_volume",
         "show_preview",
+        "show_tile_tooltip",
         "show_tooltip",
         "watch_control",
     ]);

@@ -3,6 +3,7 @@
 //! settings change ("intl").
 
 use windows::Win32::Globalization::{GetLocaleInfoEx, GetUserDefaultLocaleName, LOCALE_SSHORTTIME};
+use windows::Win32::System::SystemInformation::GetLocalTime;
 use windows::core::PCWSTR;
 
 use crate::tray::{ClockFormat, is_12_hour};
@@ -25,6 +26,13 @@ pub fn format() -> ClockFormat {
         unsafe { GetLocaleInfoEx(PCWSTR(name.as_ptr()), LOCALE_SSHORTTIME, Some(&mut pattern)) };
     let hour12 = text(&pattern, written).is_some_and(|pattern| is_12_hour(&pattern));
     ClockFormat { locale, hour12 }
+}
+
+/// Minutes since midnight now, local time.
+pub fn minutes_now() -> u32 {
+    // SAFETY: no arguments; returns the time by value.
+    let now = unsafe { GetLocalTime() };
+    u32::from(now.wHour) * 60 + u32::from(now.wMinute)
 }
 
 /// The text a Windows call wrote, `written` counting its NUL.

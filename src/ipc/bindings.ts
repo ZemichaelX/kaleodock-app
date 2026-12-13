@@ -152,6 +152,12 @@ export const commands = {
 	 */
 	showPreview: (key: string, anchor: PxRect, options?: InvokeOptions) => __TAURI_INVOKE<void>("show_preview", { key, anchor }, options),
 	/**
+	 *  The pointer rested 400 ms on the battery or sound tile: its two lines
+	 *  show beside `anchor`, the tile in the dock window. The other tiles have
+	 *  none (their hover is the Control Center's).
+	 */
+	showTileTooltip: (tile: TrayTile, anchor: PxRect, options?: InvokeOptions) => __TAURI_INVOKE<void>("show_tile_tooltip", { tile, anchor }, options),
+	/**
 	 *  The pointer rested 400 ms on an app and no previews opened: its tooltip
 	 *  shows beside `anchor`, its slot in the dock window. Not while a menu or
 	 *  previews are open.
@@ -393,6 +399,11 @@ export type FlyoutContent_Deserialize =
  */
 { kind: "tooltip"; name: string; windows: number } | 
 /**
+ *  A tray tile's two lines (Figma 431:24357): "About 5h 10m left" over
+ *  "82%, Balanced".
+ */
+{ kind: "note"; title: string; detail: string } | 
+/**
  *  An app dragged off the dock: its icon (a data URL, when Windows gave
  *  one) in a faded tile, with "Let go to cancel" under it.
  */
@@ -405,6 +416,11 @@ export type FlyoutContent_Serialize =
  *  from 2).
  */
 { kind: "tooltip"; name: string; windows: number } | 
+/**
+ *  A tray tile's two lines (Figma 431:24357): "About 5h 10m left" over
+ *  "82%, Balanced".
+ */
+{ kind: "note"; title: string; detail: string } | 
 /**
  *  An app dragged off the dock: its icon (a data URL, when Windows gave
  *  one) in a faded tile, with "Let go to cancel" under it.

@@ -38,6 +38,7 @@
     "allow-set-radio",
     "allow-set-volume",
     "allow-show-preview",
+    "allow-show-tile-tooltip",
     "allow-show-tooltip",
     "allow-watch-control"
   ]

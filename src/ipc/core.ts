@@ -108,6 +108,9 @@ export interface TrayCore {
   openTile: (tile: TrayTile) => Promise<void>;
   /** The clock's menu beside it (physical px), with "Show seconds". */
   openClockMenu: (anchor: PxRect, keyboard: boolean) => Promise<void>;
+  /** The battery or sound tile's two-line tooltip beside it (physical px). */
+  showTooltip: (tile: TrayTile, anchor: PxRect) => Promise<void>;
+  hideTooltip: () => Promise<void>;
 }
 
 /** What a menu's card asks of the core. */
@@ -244,4 +247,6 @@ export const tauriTray: TrayCore = {
   setMuted: (muted) => commands.setMuted(muted),
   openTile: (tile) => commands.openTrayTile(tile),
   openClockMenu: (anchor, keyboard) => commands.openClockMenu(anchor, keyboard),
+  showTooltip: (tile, anchor) => commands.showTileTooltip(tile, anchor),
+  hideTooltip: () => commands.hideTooltip(),
 };

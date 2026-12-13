@@ -18,7 +18,10 @@ use windows::Win32::System::SystemServices::{
 use windows::Win32::UI::WindowsAndMessaging::DEVICE_NOTIFY_CALLBACK;
 use windows::core::GUID;
 
+use crate::notes::PowerMode;
 use crate::tray::{Battery, Wake};
+
+windows::core::link!("powrprof.dll" "system" fn PowerGetEffectiveOverlayScheme(effectiveoverlaypolicyguid: *mut GUID) -> u32);
 
 /// The battery now. `None` on a PC without one.
 pub fn battery() -> Option<Battery> {
@@ -30,6 +33,50 @@ pub fn battery() -> Option<Battery> {
         status.BatteryFlag,
         status.BatteryLifePercent,
     )
+}
+
+/// Minutes left on battery, when Windows has an estimate (not while
+/// plugged in, nor straight after unplugging).
+pub fn minutes_left() -> Option<u32> {
+    let mut status = SYSTEM_POWER_STATUS::default();
+    // SAFETY: `status` is a valid SYSTEM_POWER_STATUS for the call to fill.
+    unsafe { GetSystemPowerStatus(&raw mut status) }.ok()?;
+    // u32::MAX: unknown.
+    (status.BatteryLifeTime != u32::MAX).then_some(status.BatteryLifeTime / 60)
+}
+
+/// Minutes until the battery is full at the rate it charges now, from
+/// Windows' battery report (`Windows.Devices.Power`).
+pub fn minutes_to_full() -> Option<u32> {
+    let report = windows::Devices::Power::Battery::AggregateBattery()
+        .ok()?
+        .GetReport()
+        .ok()?;
+    let rate = report.ChargeRateInMilliwatts().ok()?.Value().ok()?;
+    let full = report
+        .FullChargeCapacityInMilliwattHours()
+        .ok()?
+        .Value()
+        .ok()?;
+    let now = report
+        .RemainingCapacityInMilliwattHours()
+        .ok()?
+        .Value()
+        .ok()?;
+    let missing = u32::try_from(full.checked_sub(now)?).ok()?;
+    let rate = u32::try_from(rate).ok().filter(|rate| *rate > 0)?;
+    Some(missing.saturating_mul(60) / rate)
+}
+
+/// Windows' power mode (Settings, Power) now.
+pub fn mode() -> Option<PowerMode> {
+    let mut overlay = GUID::zeroed();
+    // SAFETY: `overlay` is a valid GUID for the call to fill.
+    let result = unsafe { PowerGetEffectiveOverlayScheme(&raw mut overlay) };
+    if result != ERROR_SUCCESS.0 {
+        return None;
+    }
+    PowerMode::from_overlay(overlay.to_u128())
 }
 
 /// Battery saver (energy saver on Windows 11 24H2) is on now.

@@ -19,6 +19,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use kaleo_core::control::{OutputDevice, OutputSwitch, RadioKind, RadioState, SettingsPage};
+use kaleo_core::notes::{self, BatteryTime};
 use kaleo_core::settings::{LoadOutcome, SettingsStore};
 use kaleo_core::tray::{Battery, ClockFormat, Link, Output, Signal, Sound, Wake, Wifi, network};
 use kaleo_core::win::audio::Audio;
@@ -34,7 +35,7 @@ use tracing::{debug, info, warn};
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 
 use crate::ipc::{
-    BatteryView, ClockView, ControlChanged, ControlView, OutputView, RadioTile, RadioView,
+    BatteryView, ClockView, ControlChanged, ControlView, OutputView, PxRect, RadioTile, RadioView,
     SoundView, TrayChanged, TrayTile, TrayView, WifiView, WiredLink,
 };
 
@@ -58,6 +59,8 @@ enum Message {
     SetRadio(RadioKind, bool),
     SetBrightness(u8),
     SetOutput(String),
+    /// The pointer rested on a tile: its tooltip's lines are read now.
+    Tooltip(TrayTile, PxRect),
 }
 
 static SENDER: OnceLock<Mutex<Sender<Message>>> = OnceLock::new();
@@ -136,6 +139,12 @@ pub fn set_brightness(percent: u8) {
 
 pub fn set_output(id: String) {
     send(Message::SetOutput(id));
+}
+
+/// The battery or sound tile's tooltip, read on the tray thread (it owns
+/// the audio objects) and shown by the flyout.
+pub fn tooltip(tile: TrayTile, anchor: PxRect) {
+    send(Message::Tooltip(tile, anchor));
 }
 
 /// Windows' own page for a setting no app may switch, or for one that just
@@ -283,6 +292,52 @@ impl Control {
     }
 }
 
+/// The battery or sound tile's two lines, read now and shown beside it.
+/// With the bench build's sample tray, the sample's (`bench::tray_note`).
+fn show_note(
+    tile: TrayTile,
+    anchor: PxRect,
+    audio: Option<&Audio>,
+    hour12: bool,
+    sampled: Option<&TrayView>,
+) {
+    #[cfg(feature = "bench")]
+    if let Some(sample) = sampled {
+        if let Some((title, detail)) = crate::bench::tray_note(sample, tile) {
+            crate::flyout::show_note("sample", title, detail, anchor);
+        }
+        return;
+    }
+    #[cfg(not(feature = "bench"))]
+    let _ = sampled;
+    let lines = match tile {
+        TrayTile::Battery => power::battery().map(|battery| {
+            let estimates = BatteryTime {
+                left: power::minutes_left(),
+                to_full: if battery.charging {
+                    power::minutes_to_full()
+                } else {
+                    None
+                },
+                now: clock::minutes_now(),
+                hour12,
+                mode: power::mode(),
+                saver: power::battery_saver(),
+            };
+            (notes::battery(battery, estimates), "battery")
+        }),
+        TrayTile::Sound => audio.and_then(|audio| {
+            let sound = audio.sound()?;
+            let (device, interface) = audio.names().unwrap_or_default();
+            Some((notes::sound(sound, &device, &interface), "sound"))
+        }),
+        TrayTile::Wifi | TrayTile::Clock => None,
+    };
+    if let Some(((title, detail), name)) = lines {
+        crate::flyout::show_note(name, title, detail, anchor);
+    }
+}
+
 /// The Control Center's side of the thread: its readers while it watches
 /// and what it was last told.
 #[derive(Default)]
@@ -389,6 +444,10 @@ fn run(app: &AppHandle, wakes: &Sender<Message>, messages: &Receiver<Message>, s
     );
     publish(app, &view);
     let mut control = ControlCenter::default();
+    #[cfg(feature = "bench")]
+    let sampled = sample.as_ref();
+    #[cfg(not(feature = "bench"))]
+    let sampled: Option<&TrayView> = None;
 
     while let Ok(first) = messages.recv() {
         // A burst (a slider drag, a dozen WLAN notifications): each part is
@@ -415,6 +474,9 @@ fn run(app: &AppHandle, wakes: &Sender<Message>, messages: &Receiver<Message>, s
                     }
                 }
                 Message::Seconds(on) => next.clock.seconds = *on,
+                Message::Tooltip(tile, anchor) => {
+                    show_note(*tile, *anchor, audio.as_ref(), view.clock.hour12, sampled);
+                }
                 _ => {}
             }
             control_read |= control.handle(message, wakes, audio.as_ref());

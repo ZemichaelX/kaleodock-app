@@ -21,6 +21,7 @@ png = { version = "0.18.1", default-features = false }
 # through `windows`.
 windows-core = "0.62.2"
 windows = { workspace = true, features = [
+  "Devices_Power",
   "Devices_Radios",
   "Foundation",
   "Networking_Connectivity",

@@ -26,6 +26,8 @@ function fakeCore(initial: TrayView | null = desk) {
     setMuted: vi.fn<(muted: boolean) => Promise<void>>(() => Promise.resolve()),
     openTile: vi.fn<(tile: TrayTile) => Promise<void>>(() => Promise.resolve()),
     openClockMenu: vi.fn<(anchor: PxRect, keyboard: boolean) => Promise<void>>(() => Promise.resolve()),
+    showTooltip: vi.fn<(tile: TrayTile, anchor: PxRect) => Promise<void>>(() => Promise.resolve()),
+    hideTooltip: vi.fn<() => Promise<void>>(() => Promise.resolve()),
   } satisfies TrayCore;
   return { core, emit: (next: TrayView) => listener?.(next) };
 }
@@ -160,6 +162,43 @@ describe("tile words", () => {
     expect(wifiLabel({ state: "wired", link: "internet" })).toBe("Ethernet, connected");
     expect(wifiLabel({ state: "wired", link: "local" })).toBe("Ethernet, no internet");
     expect(wifiLabel({ state: "wired", link: "none" })).toBe("Ethernet, not connected");
+  });
+
+  it("shows the battery's and the sound's tooltips after a rest, and hides them", async () => {
+    vi.useFakeTimers();
+    try {
+      const { core, container } = await mounted();
+      const battery = container.querySelector(".tile-battery");
+      const sound = container.querySelector(".tile-sound");
+      if (!battery || !sound) throw new Error("tiles expected");
+      fireEvent.pointerEnter(battery);
+      act(() => {
+        vi.advanceTimersByTime(399);
+      });
+      expect(core.showTooltip).not.toHaveBeenCalled();
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(core.showTooltip.mock.calls[0]?.[0]).toBe("battery");
+      fireEvent.pointerLeave(battery);
+      expect(core.hideTooltip).toHaveBeenCalledTimes(1);
+      fireEvent.pointerEnter(sound);
+      fireEvent.pointerDown(sound);
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      // Pressed before the rest: no tooltip.
+      expect(core.showTooltip).toHaveBeenCalledTimes(1);
+      // The Wi-Fi and clock tiles have none here.
+      const wifi = container.querySelector(".tile-wifi");
+      if (wifi) fireEvent.pointerEnter(wifi);
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      expect(core.showTooltip).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("shows a wired connection with Windows' glyph and its reach", async () => {

@@ -325,6 +325,52 @@ pub fn tray_sample() -> Option<crate::ipc::TrayView> {
     }
 }
 
+/// The sample tray's tooltips, with a fixed time so the shots never move:
+/// 21:27 now, about 5h 10m left, full in 1h 43m, Balanced; the speakers
+/// are Realtek's, the headphones Figma's Aura Buds Pro.
+pub fn tray_note(
+    sample: &crate::ipc::TrayView,
+    tile: crate::ipc::TrayTile,
+) -> Option<(String, String)> {
+    use crate::ipc::TrayTile;
+    use kaleo_core::notes::{self, BatteryTime, PowerMode};
+    use kaleo_core::tray::{Battery, Output, Sound};
+    match tile {
+        TrayTile::Battery => sample.battery.map(|battery| {
+            let battery = Battery {
+                percent: battery.percent,
+                charging: battery.charging,
+                plugged: battery.plugged,
+            };
+            let estimates = BatteryTime {
+                left: Some(310),
+                to_full: Some(103),
+                now: 21 * 60 + 27,
+                hour12: sample.clock.hour12,
+                mode: Some(PowerMode::Balanced),
+                saver: false,
+            };
+            notes::battery(battery, estimates)
+        }),
+        TrayTile::Sound => sample.sound.map(|sound| {
+            let sound = Sound {
+                volume: sound.volume,
+                muted: sound.muted,
+                output: if sound.headphones {
+                    Output::Headphones
+                } else {
+                    Output::Speakers
+                },
+            };
+            match sound.output {
+                Output::Headphones => notes::sound(sound, "Headphones", "Aura Buds Pro"),
+                Output::Speakers => notes::sound(sound, "Speakers", "Realtek(R) Audio"),
+            }
+        }),
+        TrayTile::Wifi | TrayTile::Clock => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
