@@ -14,6 +14,8 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing, System.Windows.Forms, UIAutomationClient, UIAutomationTypes
 
 Add-Type -Namespace KaleoProbe -Name Native -MemberDefinition @'
+[StructLayout(LayoutKind.Sequential)]
+public struct PT { public int X, Y; }
 public delegate bool EnumProc(System.IntPtr hwnd, System.IntPtr param);
 [DllImport("user32.dll")] public static extern bool EnumChildWindows(System.IntPtr parent, EnumProc proc, System.IntPtr param);
 [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc proc, System.IntPtr param);
@@ -21,7 +23,7 @@ public delegate bool EnumProc(System.IntPtr hwnd, System.IntPtr param);
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowTextW(System.IntPtr hwnd, System.Text.StringBuilder text, int max);
 [DllImport("user32.dll")] public static extern System.IntPtr GetParent(System.IntPtr hwnd);
 [DllImport("user32.dll")] public static extern bool PostMessageW(System.IntPtr hwnd, uint msg, System.IntPtr w, System.IntPtr l);
-[DllImport("user32.dll")] public static extern bool ScreenToClient(System.IntPtr hwnd, ref KaleoCi.Native.POINT p);
+[DllImport("user32.dll")] public static extern bool ScreenToClient(System.IntPtr hwnd, ref PT p);
 [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, System.UIntPtr extra);
 [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(System.IntPtr hwnd, out uint pid);
 '@
@@ -280,7 +282,7 @@ function Send-PostedClick($Button, [bool]$Right, [bool]$Double = $false) {
     $site = Get-ChildWindows $hwnd | Where-Object { (Get-ClassName $_) -like '*InputSite*' } | Select-Object -First 1
     if ($null -ne $site) { $hwnd = $site }
     $r = $Button.Current.BoundingRectangle
-    $p = New-Object KaleoCi.Native+POINT
+    $p = New-Object KaleoProbe.Native+PT
     $p.X = [int]($r.Left + $r.Width / 2); $p.Y = [int]($r.Top + $r.Height / 2)
     [void][KaleoProbe.Native]::ScreenToClient($hwnd, [ref]$p)
     $lp = [IntPtr](($p.Y -shl 16) -bor ($p.X -band 0xFFFF))
