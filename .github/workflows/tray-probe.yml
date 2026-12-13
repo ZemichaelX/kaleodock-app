@@ -1,0 +1,27 @@
+name: Tray probe
+
+# Research for step 5: can the dock mirror other apps' tray icons from
+# Explorer's hidden notification area? Runs scripts/ci/tray-probe.ps1 on the
+# Windows images we have, without building the app.
+on:
+  push:
+    branches: ["claude/sharp-tesla-o2ndiz"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    name: Tray probe (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-11-arm]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Mirror the hidden taskbar's tray icons
+        shell: pwsh
+        run: scripts/ci/tray-probe.ps1
