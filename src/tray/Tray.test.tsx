@@ -332,6 +332,6 @@ describe("Tray.css", () => {
   });
 
   it("goes solid with transparency effects off", () => {
-    expect(css).toMatch(/\[data-solid\] \.tile \{\s+background: var\(--kd-surface-cover\);/);
+    expect(css).toMatch(/\[data-surface="solid"\] \.tile \{\s+background: var\(--kd-surface-cover\);/);
   });
 });

@@ -416,8 +416,9 @@ runs (Dark ink, no restart) and a mid-grey one (Windows decides).
 When Windows' "Transparency effects" (Settings > Personalization > Colors)
 is off, every surface is drawn solid: the dock, its tiles, the menus, the
 previews, the tooltip and an app dragged off the dock all take
-`surface/cover` (Light #F8F6F1, Dark #181A1F; Figma 811:102608 and
-811:102613) in place of the Clear glass fill, and keep their rim,
+`surface/cover` in Figma's Surface mode Solid, which is page/raised (Light
+#F8F6F1, Dark #181A1F; Figma 811:102608 and 811:102613), in place of the
+Clear glass fill, and keep their rim,
 highlight, shade and shadow. The popups' window drops Windows' blur behind
 it, which the solid fill would cover anyway.
 
@@ -425,8 +426,8 @@ it, which the solid fill would cover anyway.
   `WM_SETTINGCHANGE`, which Settings broadcasts when the switch moves. No
   thread, no timer: at idle it costs nothing, and one byte of state.
 - A change goes to every page at once as `SolidChanged`; each page sets
-  `data-solid` on its root (`src/styles/solid.ts`) and `glass.css` swaps the
-  fill. A page asks `getSolid` once before its first frame (a call of about
+  `data-surface="solid"` on its root (`src/styles/solid.ts`) and
+  `glass.css` swaps the fill. A page asks `getSolid` once before its first frame (a call of about
   a millisecond), so it never shows the wrong one first. What is on screen,
   a menu included, changes in place: no restart, nothing reopens. A popup
   open through the switch to solid takes the dock's tone too.
@@ -775,12 +776,32 @@ global auto-hide setting); per-screen docks come later.
 
 ## Design tokens
 
-`design/tokens.json` was pulled from the Figma Foundations page (file
-`z9CWaJptH31WsgsGn3m8hi`). `pnpm tokens` generates `src/styles/tokens.css`
-(CSS variables, Light and Dark), `src/design/tokens.ts` and
-`crates/core/src/tokens.rs` (dock heights, both gaps, inset, radius and the
-shadow, for the AppBar, the window and the shadow bitmap). The generator
-refuses `#FFFFFF`; a test scans the UI for it too.
+Two sources, one generator (`pnpm tokens`, `scripts/gen-tokens.mjs`):
+
+- `design/tokens.json` is the Figma export (file `z9CWaJptH31WsgsGn3m8hi`,
+  handed over in `design-handoff/tokens/`), copied byte for byte: every
+  collection, mode, text style and effect style. Replace the file with a new
+  export; never edit it.
+- `design/app-tokens.json` holds only what Figma has no variable for: the
+  dock's geometry (heights, gaps, inset, radius) and motion.
+
+A CSS name in both is an error, so a value lives in one place and the app
+can't drift from Figma. The generator writes `src/styles/tokens.css`,
+`src/design/tokens.ts` and `crates/core/src/tokens.rs` (dock geometry, the
+tone inks and fills, and the Clear/Surface shadow, for the AppBar, the
+window and the shadow bitmap). CI regenerates them and fails if they differ.
+The generator refuses `#FFFFFF`; a test scans the UI for it too.
+
+Modes are attributes, as in Figma: `data-scene`, `data-tone`,
+`data-surface` (Glass, Guard, Solid) and `data-context` (App, Site). The
+defaults (Desktop, Light or Dark as Windows says, Glass, App) sit on
+`:root`, so an attribute on the root element wins. An alias into a
+primitive is written out; an alias into another collection stays a `var()`.
+Because a `var()` in a custom property resolves where it is declared,
+Surface and Context, which alias Tone, are declared again on every element
+with its own `data-tone`. The Scene goes on the root element only: the app
+sets `data-scene="focus"` there today, which keeps the teal it had before
+Scenes, until the Scenes step switches it.
 
 ## Files on disk
 

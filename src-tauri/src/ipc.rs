@@ -245,7 +245,7 @@ pub fn drag_escape<R: Runtime>(app: &AppHandle<R>) {
 
 /// Windows' transparency effects were switched: `true` when they are off
 /// and every surface is drawn solid (surface/cover), `false` back to glass.
-/// Each page sets it on its root (`data-solid`), so whatever is on screen
+/// Each page sets it on its root (`data-surface="solid"`), so whatever is on screen
 /// changes at once.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, Type, Event)]
 pub struct SolidChanged(pub bool);

@@ -66,7 +66,7 @@
 }
 
 .menu-row:focus-visible {
-  outline: 2px solid var(--kd-accent-focus-base);
+  outline: 2px solid var(--kd-accent-base);
   outline-offset: -2px;
 }
 
