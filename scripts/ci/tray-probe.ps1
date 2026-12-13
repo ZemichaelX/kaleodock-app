@@ -31,6 +31,7 @@ public delegate bool EnumProc(System.IntPtr hwnd, System.IntPtr param);
 $uiaRefs = @([Windows.Automation.AutomationElement].Assembly.Location, [Windows.Automation.AutomationProperty].Assembly.Location)
 Add-Type -ReferencedAssemblies $uiaRefs -TypeDefinition @'
 using System;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Windows.Automation;
 // UI Automation events arrive on other threads, where a PowerShell script
@@ -38,8 +39,12 @@ using System.Windows.Automation;
 public static class KaleoTrayEvents
 {
     static readonly StringBuilder seen = new StringBuilder();
-    static void Add(string line) { lock (seen) { seen.Append(line).Append('\n'); } }
-    public static string Drain() { lock (seen) { var all = seen.ToString(); seen.Clear(); return all; } }
+    // Synchronized, not lock: lock needs System.Threading.Monitor, which
+    // this compile's references don't carry.
+    [MethodImpl(MethodImplOptions.Synchronized)]
+    static void Add(string line) { seen.Append(line).Append('\n'); }
+    [MethodImpl(MethodImplOptions.Synchronized)]
+    public static string Drain() { var all = seen.ToString(); seen.Clear(); return all; }
     static string Describe(object sender)
     {
         var e = sender as AutomationElement;
