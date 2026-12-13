@@ -28,7 +28,8 @@ public delegate bool EnumProc(System.IntPtr hwnd, System.IntPtr param);
 [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(System.IntPtr hwnd, out uint pid);
 '@
 
-$uiaRefs = @([Windows.Automation.AutomationElement].Assembly.Location, [Windows.Automation.AutomationProperty].Assembly.Location)
+$uiaRefs = @([Windows.Automation.AutomationElement].Assembly.Location, [Windows.Automation.AutomationProperty].Assembly.Location,
+    [Collections.Concurrent.ConcurrentQueue[string]].Assembly.Location)
 Add-Type -ReferencedAssemblies $uiaRefs -TypeDefinition @'
 using System;
 using System.Collections.Concurrent;
