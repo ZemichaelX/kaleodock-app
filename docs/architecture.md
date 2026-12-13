@@ -452,11 +452,17 @@ view differs. Nothing polls.
 |---|---|---|
 | Battery | `GetSystemPowerStatus` | `PowerSettingRegisterNotification` (callback) for the percentage left and the power source |
 | Wi-Fi | WLAN API for the radio and the adapter's state; WinRT `NetworkInformation` for the connected network's name and signal bars (no location permission needed) | `WlanRegisterNotification` (ACM and MSM, scan results ignored) and `NetworkStatusChanged` |
+| Wired | WinRT `NetworkInformation`: the internet connection profile's adapter type (Ethernet) and how far it reaches | `NetworkStatusChanged` |
 | Sound | Core Audio: the default playback device, its volume, mute and form factor (headphones or speakers) | `IMMNotificationClient` (device added, removed, new default) and `IAudioEndpointVolumeCallback` |
 | Clock | The user's locale and short time pattern (12 or 24 hours) | `WM_SETTINGCHANGE`; the page ticks on a timer set to the next minute (or second, with seconds on) |
 
-- A part the PC doesn't have is left out: no battery on a desktop, no WLAN
-  service on a PC without Wi-Fi, no playback device.
+- A part the PC doesn't have is left out: no battery on a desktop, no
+  playback device.
+- The network tile shows Wi-Fi or wired, as Windows does: Windows' own
+  Ethernet glyph (from its icon font) when the internet goes over the
+  cable, even with Wi-Fi connected too, or when Wi-Fi isn't connected and
+  a cable reaches the local network ("No internet"). A PC without Wi-Fi
+  always shows the wired glyph ("Not connected" without a cable).
 - The volume slider and the mute button go back through the same thread
   (`setVolume`, `setMuted`), and Windows' own volume notification updates
   every view, so the flyout, keys and the tile never disagree.

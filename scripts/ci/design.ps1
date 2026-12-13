@@ -736,6 +736,8 @@ function Test-TrayTiles {
         @{ Shot = 'b-charging-weak-headphones-12h'; Scales = @(100); Name = '^Battery 15%, charging$'; Json = (New-TraySample 15 $true $true @{ state = 'connected'; name = 'Office 5G'; strong = $false } 30 $false $true 'en-US' $true) }
         @{ Shot = 'c-low-wifi-off-muted'; Scales = @(100); Name = '^Battery 6%$'; Json = (New-TraySample 6 $false $false @{ state = 'off' } 40 $true $false 'en-GB' $false) }
         @{ Shot = 'd-full-connecting-silent'; Scales = @(100); Name = '^Battery 100%, plugged in$'; Json = (New-TraySample 100 $false $true @{ state = 'connecting' } 0 $false $false 'de-DE' $false) }
+        @{ Shot = 'd2-wired'; Scales = @(100, 125); Name = '^Battery 54%$'; Json = (New-TraySample 54 $false $false @{ state = 'wired'; link = 'internet' } 64 $false $false 'en-GB' $false) }
+        @{ Shot = 'd3-wired-no-internet'; Scales = @(100); Name = '^Battery 53%$'; Json = (New-TraySample 53 $false $false @{ state = 'wired'; link = 'local' } 64 $false $false 'en-GB' $false) }
     )
     foreach ($tone in 'light', 'dark') {
         Set-Tone $tone

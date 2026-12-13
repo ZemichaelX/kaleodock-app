@@ -284,10 +284,14 @@ pub struct BatteryView {
     pub plugged: bool,
 }
 
-/// The Wi-Fi tile (Figma "Dock tile/Wi-Fi" 425:22690).
+/// The network tile (Figma "Dock tile/Wi-Fi" 425:22690): Wi-Fi, or wired
+/// when that is the connection in use, as Windows shows it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(tag = "state", rename_all = "camelCase")]
 pub enum WifiView {
+    Wired {
+        link: WiredLink,
+    },
     Off,
     Disconnected,
     Connecting,
@@ -296,6 +300,17 @@ pub enum WifiView {
         name: String,
         strong: bool,
     },
+}
+
+/// How far a wired connection reaches.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum WiredLink {
+    Internet,
+    /// The local network only: "No internet".
+    Local,
+    /// No cable: "Not connected".
+    None,
 }
 
 /// The sound tile (Figma "Dock tile/Sound" 425:22871).
@@ -319,8 +334,8 @@ pub struct ClockView {
     pub seconds: bool,
 }
 
-/// The tray tiles. A tile the PC has nothing for (no battery, no Wi-Fi
-/// adapter, no playback device) is `null` and not shown.
+/// The tray tiles. A tile the PC has nothing for (no battery, no playback
+/// device) is `null` and not shown.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct TrayView {

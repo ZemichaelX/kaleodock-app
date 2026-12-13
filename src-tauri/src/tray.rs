@@ -20,9 +20,10 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use kaleo_core::control::{OutputDevice, OutputSwitch, RadioKind, RadioState, SettingsPage};
 use kaleo_core::settings::{LoadOutcome, SettingsStore};
-use kaleo_core::tray::{Battery, ClockFormat, Output, Signal, Sound, Wake, Wifi};
+use kaleo_core::tray::{Battery, ClockFormat, Link, Output, Signal, Sound, Wake, Wifi, network};
 use kaleo_core::win::audio::Audio;
 use kaleo_core::win::brightness::Brightness;
+use kaleo_core::win::network::{self as networks, NetworkWatch};
 use kaleo_core::win::power::{self, PowerWatch};
 use kaleo_core::win::radios::Radios;
 use kaleo_core::win::wifi::WifiWatch;
@@ -34,7 +35,7 @@ use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 
 use crate::ipc::{
     BatteryView, ClockView, ControlChanged, ControlView, OutputView, RadioTile, RadioView,
-    SoundView, TrayChanged, TrayTile, TrayView, WifiView,
+    SoundView, TrayChanged, TrayTile, TrayView, WifiView, WiredLink,
 };
 
 /// What woke the thread.
@@ -361,12 +362,13 @@ fn run(app: &AppHandle, wakes: &Sender<Message>, messages: &Receiver<Message>, s
     let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
     let _power = PowerWatch::new(wake(wakes, Message::Power));
     let wifi = WifiWatch::new(wake(wakes, Message::Wifi));
+    let _network = NetworkWatch::new(wake(wakes, Message::Wifi));
     let mut audio = Audio::new(wake(wakes, Message::Devices), wake(wakes, Message::Volume))
         .inspect_err(|err| warn!(%err, "tray: no sound service, so no sound tile"))
         .ok();
     let mut view = TrayView {
         battery: power::battery().map(battery_view),
-        wifi: wifi.as_ref().and_then(WifiWatch::wifi).map(wifi_view),
+        wifi: Some(network_view(wifi.as_ref())),
         sound: audio.as_ref().and_then(Audio::sound).map(sound_view),
         clock: clock_view(clock::format(), seconds),
     };
@@ -425,7 +427,7 @@ fn run(app: &AppHandle, wakes: &Sender<Message>, messages: &Receiver<Message>, s
             next.battery = power::battery().map(battery_view);
         }
         if has(&[Message::Wifi]) {
-            next.wifi = wifi.as_ref().and_then(WifiWatch::wifi).map(wifi_view);
+            next.wifi = Some(network_view(wifi.as_ref()));
         }
         if has(&[Message::Volume, Message::Devices])
             || batch
@@ -462,6 +464,10 @@ fn log_change(before: &TrayView, after: &TrayView) {
     }
     let wifi = |view: &TrayView| {
         view.wifi.as_ref().map(|wifi| match wifi {
+            WifiView::Wired {
+                link: WiredLink::Internet,
+            } => "wired",
+            WifiView::Wired { .. } => "wired, no internet",
             WifiView::Off => "off",
             WifiView::Disconnected => "disconnected",
             WifiView::Connecting => "connecting",
@@ -527,8 +533,20 @@ fn battery_view(battery: Battery) -> BatteryView {
     }
 }
 
+/// The network tile: Wi-Fi or wired, as Windows shows it.
+fn network_view(wifi: Option<&WifiWatch>) -> WifiView {
+    wifi_view(network(wifi.and_then(WifiWatch::wifi), networks::wired()))
+}
+
 fn wifi_view(wifi: Wifi) -> WifiView {
     match wifi {
+        Wifi::Wired { link } => WifiView::Wired {
+            link: match link {
+                Link::Internet => WiredLink::Internet,
+                Link::Local => WiredLink::Local,
+                Link::None => WiredLink::None,
+            },
+        },
         Wifi::Off => WifiView::Off,
         Wifi::Disconnected => WifiView::Disconnected,
         Wifi::Connecting => WifiView::Connecting,

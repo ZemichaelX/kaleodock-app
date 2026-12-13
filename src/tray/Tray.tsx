@@ -50,8 +50,22 @@ export function batteryLabel(battery: Battery): string {
   return `Battery ${String(battery.percent)}%${state}`;
 }
 
+/** What a wired connection reaches, in words. */
+function wiredText(link: "internet" | "local" | "none"): string {
+  switch (link) {
+    case "internet":
+      return "Ethernet";
+    case "local":
+      return "No internet";
+    case "none":
+      return "Not connected";
+  }
+}
+
 export function wifiLabel(wifi: Wifi): string {
   switch (wifi.state) {
+    case "wired":
+      return wifi.link === "internet" ? "Ethernet, connected" : `Ethernet, ${wiredText(wifi.link).toLowerCase()}`;
     case "off":
       return "Wi-Fi off";
     case "disconnected":
@@ -66,6 +80,8 @@ export function wifiLabel(wifi: Wifi): string {
 /** The tile's words (Figma 425:22690): the network's name, or the state. */
 function wifiText(wifi: Wifi): string {
   switch (wifi.state) {
+    case "wired":
+      return wiredText(wifi.link);
     case "off":
       return "Off";
     case "disconnected":
@@ -79,6 +95,8 @@ function wifiText(wifi: Wifi): string {
 
 function wifiGlyph(wifi: Wifi): string {
   switch (wifi.state) {
+    case "wired":
+      return "wired";
     case "off":
     case "disconnected":
       return "wifi-off";

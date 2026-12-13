@@ -329,6 +329,16 @@ button.tile,
   display: block;
 }
 
+/* Wired: Windows' own Ethernet glyph from its icon font (Segoe Fluent
+   Icons, or Segoe MDL2 Assets on Windows 10), in the tile's ink. */
+.glyph-wired::before {
+  content: "\E839";
+  display: block;
+  font: 16px/20px "Segoe Fluent Icons", "Segoe MDL2 Assets";
+  text-align: center;
+  color: var(--kd-ink-primary);
+}
+
 /* Figma's glyphs, one file per tone. */
 .glyph-wifi-strong { background-image: url("./icons/wifi-strong.svg"); }
 .glyph-wifi-weak { background-image: url("./icons/wifi-weak.svg"); }

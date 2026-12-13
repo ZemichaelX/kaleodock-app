@@ -61,10 +61,13 @@ impl Signal {
     }
 }
 
-/// The Wi-Fi adapter, when the PC has one.
+/// The network tile: the Wi-Fi adapter, or the wired connection when that
+/// is the one in use, as Windows shows it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "state", rename_all = "camelCase")]
 pub enum Wifi {
+    /// Wired (Ethernet): Windows' wired glyph and how far it reaches.
+    Wired { link: Link },
     /// The radio is off (or airplane mode).
     Off,
     /// On, not connected and not trying.
@@ -73,6 +76,48 @@ pub enum Wifi {
     Connecting,
     /// Connected to `name`.
     Connected { name: String, signal: Signal },
+}
+
+/// How far a wired connection reaches.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Link {
+    /// The internet.
+    Internet,
+    /// The local network only: "No internet".
+    Local,
+    /// No cable, or nothing at the other end: "Not connected".
+    None,
+}
+
+/// A wired connection Windows has, from its network list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Wired {
+    /// Reaches the internet (not just the local network).
+    pub internet: bool,
+    /// Windows' connection to the internet goes this way.
+    pub preferred: bool,
+}
+
+/// What the network tile shows. Like Windows: the wired glyph when the
+/// internet goes over the cable (also with Wi-Fi connected too), the Wi-Fi
+/// states otherwise, and on a PC without Wi-Fi the wired glyph whatever
+/// the cable does. `wifi` is `None` on a PC without a Wi-Fi adapter.
+#[must_use]
+pub fn network(wifi: Option<Wifi>, wired: Option<Wired>) -> Wifi {
+    let link = |wired: Wired| Wifi::Wired {
+        link: if wired.internet {
+            Link::Internet
+        } else {
+            Link::Local
+        },
+    };
+    let connected = matches!(wifi, Some(Wifi::Connected { .. }));
+    match (wifi, wired) {
+        (_, Some(wired)) if wired.preferred || !connected => link(wired),
+        (Some(wifi), _) => wifi,
+        (None, _) => Wifi::Wired { link: Link::None },
+    }
 }
 
 /// What the WLAN service says about the adapter, before it becomes a
@@ -277,6 +322,38 @@ mod tests {
             Wifi::from_adapter(Adapter::State(4), None),
             Wifi::Disconnected
         );
+    }
+
+    #[test]
+    fn network_tile_follows_windows() {
+        let home = || Wifi::Connected {
+            name: "Home".into(),
+            signal: Signal::Strong,
+        };
+        let cable = |internet, preferred| {
+            Some(Wired {
+                internet,
+                preferred,
+            })
+        };
+        let wired = |link| Wifi::Wired { link };
+        // The internet over the cable wins, even with Wi-Fi connected.
+        assert_eq!(
+            network(Some(home()), cable(true, true)),
+            wired(Link::Internet)
+        );
+        // Wi-Fi carries the internet; the cable only reaches a local network.
+        assert_eq!(network(Some(home()), cable(false, false)), home());
+        // Wi-Fi off, a cable with the local network only: "No internet".
+        assert_eq!(
+            network(Some(Wifi::Off), cable(false, false)),
+            wired(Link::Local)
+        );
+        // No cable: the Wi-Fi state.
+        assert_eq!(network(Some(Wifi::Disconnected), None), Wifi::Disconnected);
+        // A desktop without Wi-Fi.
+        assert_eq!(network(None, cable(true, true)), wired(Link::Internet));
+        assert_eq!(network(None, None), wired(Link::None));
     }
 
     #[test]

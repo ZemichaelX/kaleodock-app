@@ -10,6 +10,7 @@ pub mod clock;
 pub mod hotkey;
 pub mod instance;
 pub mod monitor;
+pub mod network;
 pub mod policy_config;
 pub mod popup;
 pub mod power;

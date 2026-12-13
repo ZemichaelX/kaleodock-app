@@ -157,6 +157,17 @@ describe("tile words", () => {
     expect(wifiLabel({ state: "off" })).toBe("Wi-Fi off");
     expect(wifiLabel({ state: "connecting" })).toBe("Wi-Fi, connecting");
     expect(wifiLabel({ state: "connected", name: "", strong: false })).toBe("Wi-Fi, connected");
+    expect(wifiLabel({ state: "wired", link: "internet" })).toBe("Ethernet, connected");
+    expect(wifiLabel({ state: "wired", link: "local" })).toBe("Ethernet, no internet");
+    expect(wifiLabel({ state: "wired", link: "none" })).toBe("Ethernet, not connected");
+  });
+
+  it("shows a wired connection with Windows' glyph and its reach", async () => {
+    const { container } = await mounted({ ...desk, wifi: { state: "wired", link: "local" } });
+    const tile = container.querySelector(".tile-wifi");
+    expect(tile?.getAttribute("data-state")).toBe("wired");
+    expect(tile?.querySelector(".glyph-wired")).not.toBeNull();
+    expect(tile?.textContent).toBe("No internet");
   });
 });
 

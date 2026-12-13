@@ -622,14 +622,14 @@ export type TrayChanged_Serialize = TrayView_Serialize;
 export type TrayTile = "battery" | "wifi" | "sound" | "clock";
 
 /**
- *  The tray tiles. A tile the PC has nothing for (no battery, no Wi-Fi
- *  adapter, no playback device) is `null` and not shown.
+ *  The tray tiles. A tile the PC has nothing for (no battery, no playback
+ *  device) is `null` and not shown.
  */
 export type TrayView = TrayView_Serialize | TrayView_Deserialize;
 
 /**
- *  The tray tiles. A tile the PC has nothing for (no battery, no Wi-Fi
- *  adapter, no playback device) is `null` and not shown.
+ *  The tray tiles. A tile the PC has nothing for (no battery, no playback
+ *  device) is `null` and not shown.
  */
 export type TrayView_Deserialize = {
 	battery?: BatteryView | null,
@@ -639,8 +639,8 @@ export type TrayView_Deserialize = {
 };
 
 /**
- *  The tray tiles. A tile the PC has nothing for (no battery, no Wi-Fi
- *  adapter, no playback device) is `null` and not shown.
+ *  The tray tiles. A tile the PC has nothing for (no battery, no playback
+ *  device) is `null` and not shown.
  */
 export type TrayView_Serialize = {
 	battery: BatteryView | null,
@@ -649,8 +649,11 @@ export type TrayView_Serialize = {
 	clock: ClockView,
 };
 
-/**  The Wi-Fi tile (Figma "Dock tile/Wi-Fi" 425:22690). */
-export type WifiView = { state: "off" } | { state: "disconnected" } | { state: "connecting" } | 
+/**
+ *  The network tile (Figma "Dock tile/Wi-Fi" 425:22690): Wi-Fi, or wired
+ *  when that is the connection in use, as Windows shows it.
+ */
+export type WifiView = { state: "wired"; link: WiredLink } | { state: "off" } | { state: "disconnected" } | { state: "connecting" } | 
 /**  `name` is empty when Windows gave none. */
 { state: "connected"; name: string; strong: boolean };
 
@@ -671,6 +674,13 @@ export type WindowPreview = {
 	visible: number,
 	look: GlassLook,
 };
+
+/**  How far a wired connection reaches. */
+export type WiredLink = "internet" | 
+/**  The local network only: "No internet". */
+"local" | 
+/**  No cable: "Not connected". */
+"none";
 
 /* Tauri Specta runtime */
 type EventEmit<T> = [T] extends [null] ? () => Promise<void> : (payload: T) => Promise<void>;
