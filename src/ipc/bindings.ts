@@ -42,6 +42,8 @@ export const commands = {
 	flyoutDrawn: (seq: number, width: number | null, height: number | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("flyout_drawn", { seq, width, height }, options),
 	getAppIcons: (options?: InvokeOptions) => __TAURI_INVOKE<AppIcon[]>("get_app_icons", undefined, options),
 	getApps: (options?: InvokeOptions) => __TAURI_INVOKE<DockAppInfo[]>("get_apps", undefined, options),
+	/**  The Control Center now, for a page that (re)loads while it watches. */
+	getControl: (options?: InvokeOptions) => __TAURI_INVOKE<ControlView_Serialize | null>("get_control", undefined, options),
 	/**  Brings one window forward (a click on its preview). */
 	focusWindow: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("focus_window", { id }, options),
 	getDockPlacement: (options?: InvokeOptions) => __TAURI_INVOKE<DockPlacement>("get_dock_placement", undefined, options),
@@ -85,6 +87,7 @@ export const commands = {
 	openClockMenu: (anchor: PxRect, keyboard: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_clock_menu", { anchor, keyboard }, options),
 	/**  Opens the dock's own menu, at the pointer or from the keyboard. */
 	openDockMenu: (keyboard: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_dock_menu", { keyboard }, options),
+	openSettingsTile: (tile: SettingsTile, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_settings_tile", { tile }, options),
 	/**
 	 *  The Start button: opens the Start menu, as the Windows key does, and
 	 *  closes it when it is open.
@@ -123,12 +126,24 @@ export const commands = {
 	 *  change, and logged, so a dock that does not magnify can be explained.
 	 */
 	reportMotion: (reduced: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("report_motion", { reduced }, options),
+	/**  The brightness slider: 0 to 100, snapped to what the screen supports. */
+	setBrightness: (percent: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_brightness", { percent }, options),
 	/**  The pointer entered (`true`) or left (`false`) the dock. */
 	setDockActive: (active: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_dock_active", { active }, options),
 	/**  The sound tile's speaker: mute or unmute. */
 	setMuted: (muted: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_muted", { muted }, options),
+	/**
+	 *  A playback device picked from the list. When Windows doesn't take it,
+	 *  its sound settings open instead.
+	 */
+	setOutput: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_output", { id }, options),
 	/**  The pointer is on the previews (`true`) or left them. */
 	setPreviewHovered: (on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_preview_hovered", { on }, options),
+	/**
+	 *  The Wi-Fi or Bluetooth tile: switch it. When Windows refuses, its page
+	 *  for that radio opens instead.
+	 */
+	setRadio: (radio: RadioTile, on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_radio", { radio, on }, options),
 	/**  The sound tile's slider or wheel: the volume, 0 to 100. */
 	setVolume: (percent: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_volume", { percent }, options),
 	/**
@@ -142,12 +157,18 @@ export const commands = {
 	 *  previews are open.
 	 */
 	showTooltip: (key: string, anchor: PxRect, options?: InvokeOptions) => __TAURI_INVOKE<void>("show_tooltip", { key, anchor }, options),
+	/**
+	 *  The Control Center opened (`true`) or closed: its readers start or stop.
+	 *  Nothing is read while it is closed.
+	 */
+	watchControl: (on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("watch_control", { on }, options),
 };
 
 /** Events */
 export const events = {
 	appIconsAdded: makeEvent<AppIconsAdded, AppIconsAdded>("app-icons-added"),
 	appsChanged: makeEvent<AppsChanged, AppsChanged>("apps-changed"),
+	controlChanged: makeEvent<ControlChanged_Serialize, ControlChanged_Deserialize>("control-changed"),
 	dockPlacementChanged: makeEvent<DockPlacementChanged, DockPlacementChanged>("dock-placement-changed"),
 	dockPulse: makeEvent<DockPulse, DockPulse>("dock-pulse"),
 	dragEscape: makeEvent<DragEscape, DragEscape>("drag-escape"),
@@ -223,6 +244,56 @@ export type ClockView = {
 	hour12: boolean,
 	/**  "Show seconds on the clock". */
 	seconds: boolean,
+};
+
+/**
+ *  Something the Control Center shows changed: all of it again. `null`
+ *  once it stops watching.
+ */
+export type ControlChanged = ControlChanged_Serialize | ControlChanged_Deserialize;
+
+/**
+ *  Something the Control Center shows changed: all of it again. `null`
+ *  once it stops watching.
+ */
+export type ControlChanged_Deserialize = ControlView_Deserialize | null;
+
+/**
+ *  Something the Control Center shows changed: all of it again. `null`
+ *  once it stops watching.
+ */
+export type ControlChanged_Serialize = ControlView_Serialize | null;
+
+/**
+ *  What the Control Center shows besides the tray (volume is in
+ *  `TrayView`). A part the PC has nothing for is `null` and not shown.
+ */
+export type ControlView = ControlView_Serialize | ControlView_Deserialize;
+
+/**
+ *  What the Control Center shows besides the tray (volume is in
+ *  `TrayView`). A part the PC has nothing for is `null` and not shown.
+ */
+export type ControlView_Deserialize = {
+	wifi?: RadioView | null,
+	bluetooth?: RadioView | null,
+	/**  The built-in screen, 0 to 100. */
+	brightness?: number | null,
+	batterySaver: boolean,
+	outputs: OutputView[],
+};
+
+/**
+ *  What the Control Center shows besides the tray (volume is in
+ *  `TrayView`). A part the PC has nothing for is `null` and not shown.
+ */
+export type ControlView_Serialize = {
+	wifi: RadioView | null,
+	bluetooth: RadioView | null,
+	/**  The built-in screen, 0 to 100. */
+	brightness: number | null,
+	batterySaver: boolean,
+	outputs: OutputView[],
 };
 
 /**  One app in the dock: pinned, running or both. */
@@ -460,6 +531,16 @@ export type MenuView_Serialize = {
 	look: GlassLook,
 };
 
+/**  A playback device in the Control Center's list. */
+export type OutputView = {
+	/**  Windows' endpoint id: send it back to `setOutput`. */
+	id: string,
+	name: string,
+	headphones: boolean,
+	/**  Windows' default playback device now. */
+	default: boolean,
+};
+
 /**  The previews changed, or closed (`None`). */
 export type PreviewChanged = PreviewChanged_Serialize | PreviewChanged_Deserialize;
 
@@ -497,6 +578,20 @@ export type PxRect = {
 	width: number,
 	height: number,
 };
+
+/**  A radio in the Control Center. */
+export type RadioTile = "wifi" | "bluetooth";
+
+/**  A radio tile in the Control Center. */
+export type RadioView = "on" | "off" | 
+/**  Off by a hardware switch or airplane mode: the tile can't turn it on. */
+"disabled";
+
+/**
+ *  A Control Center tile Windows lets no app switch: it opens Windows' own
+ *  page for it.
+ */
+export type SettingsTile = "airplaneMode" | "doNotDisturb" | "nightLight" | "batterySaver";
 
 /**
  *  Windows' transparency effects were switched: `true` when they are off

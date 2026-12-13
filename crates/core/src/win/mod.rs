@@ -5,12 +5,15 @@
 pub mod appbar;
 pub mod apps;
 pub mod audio;
+pub mod brightness;
 pub mod clock;
 pub mod hotkey;
 pub mod instance;
 pub mod monitor;
+pub mod policy_config;
 pub mod popup;
 pub mod power;
+pub mod radios;
 pub mod rehide;
 pub mod screen;
 pub mod shadow;

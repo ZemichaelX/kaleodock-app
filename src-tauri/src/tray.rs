@@ -9,14 +9,22 @@
 //!
 //! Setting the volume or mute goes through the same thread, which owns the
 //! audio objects (COM, MTA).
+//!
+//! The Control Center's readers (radios, brightness, battery saver, the
+//! playback devices) live on the same thread too, but only while the
+//! Control Center watches (`watch_control`): closed, none is loaded and
+//! none wakes the thread.
 
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, OnceLock};
 
+use kaleo_core::control::{OutputDevice, OutputSwitch, RadioKind, RadioState, SettingsPage};
 use kaleo_core::settings::{LoadOutcome, SettingsStore};
 use kaleo_core::tray::{Battery, ClockFormat, Output, Signal, Sound, Wake, Wifi};
 use kaleo_core::win::audio::Audio;
+use kaleo_core::win::brightness::Brightness;
 use kaleo_core::win::power::{self, PowerWatch};
+use kaleo_core::win::radios::Radios;
 use kaleo_core::win::wifi::WifiWatch;
 use kaleo_core::win::{apps::shell, clock};
 use tauri::AppHandle;
@@ -24,10 +32,13 @@ use tauri_specta::Event;
 use tracing::{debug, info, warn};
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 
-use crate::ipc::{BatteryView, ClockView, SoundView, TrayChanged, TrayTile, TrayView, WifiView};
+use crate::ipc::{
+    BatteryView, ClockView, ControlChanged, ControlView, OutputView, RadioTile, RadioView,
+    SoundView, TrayChanged, TrayTile, TrayView, WifiView,
+};
 
 /// What woke the thread.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 enum Message {
     Power,
     Wifi,
@@ -38,11 +49,21 @@ enum Message {
     Seconds(bool),
     SetVolume(u8),
     SetMuted(bool),
+    /// The Control Center opened or closed.
+    WatchControl(bool),
+    Radios,
+    Brightness,
+    BatterySaver,
+    SetRadio(RadioKind, bool),
+    SetBrightness(u8),
+    SetOutput(String),
 }
 
 static SENDER: OnceLock<Mutex<Sender<Message>>> = OnceLock::new();
 /// What the tiles show now, for `get_tray`.
 static CURRENT: Mutex<Option<TrayView>> = Mutex::new(None);
+/// What the Control Center shows now, while it watches, for `get_control`.
+static CONTROL: Mutex<Option<ControlView>> = Mutex::new(None);
 
 /// Starts the thread; it reads everything once and tells the dock.
 pub fn start(app: &AppHandle, seconds: bool) {
@@ -89,6 +110,42 @@ pub fn set_muted(muted: bool) {
 /// What the tiles show now. `None` until the thread has read it once.
 pub fn current() -> Option<TrayView> {
     CURRENT.lock().ok().and_then(|current| current.clone())
+}
+
+pub fn watch_control(on: bool) {
+    send(Message::WatchControl(on));
+}
+
+/// What the Control Center shows now. `None` while it doesn't watch.
+pub fn control() -> Option<ControlView> {
+    CONTROL.lock().ok().and_then(|control| control.clone())
+}
+
+pub fn set_radio(radio: RadioTile, on: bool) {
+    let kind = match radio {
+        RadioTile::Wifi => RadioKind::Wifi,
+        RadioTile::Bluetooth => RadioKind::Bluetooth,
+    };
+    send(Message::SetRadio(kind, on));
+}
+
+pub fn set_brightness(percent: u8) {
+    send(Message::SetBrightness(percent.min(100)));
+}
+
+pub fn set_output(id: String) {
+    send(Message::SetOutput(id));
+}
+
+/// Windows' own page for a setting no app may switch, or for one that just
+/// refused. Off the calling thread: the shell can take a moment.
+pub fn open_page(page: SettingsPage) {
+    std::thread::spawn(move || {
+        info!(?page, "control: opened Windows' page");
+        if let Err(err) = shell::open(page.uri(), None, false) {
+            warn!(%err, ?page, "control: Windows' page did not open");
+        }
+    });
 }
 
 /// A click on a tile: Windows' own panel for it, until the Control Center
@@ -147,9 +204,155 @@ fn wake(sender: &Sender<Message>, message: Message) -> Wake {
     let sender = Mutex::new(sender.clone());
     Arc::new(move || {
         if let Ok(sender) = sender.lock() {
-            let _ = sender.send(message);
+            let _ = sender.send(message.clone());
         }
     })
+}
+
+/// The Control Center's readers, while it watches.
+struct Control {
+    radios: Option<Radios>,
+    brightness: Option<Brightness>,
+    _brightness_watch: Option<PowerWatch>,
+    _saver_watch: PowerWatch,
+}
+
+impl Control {
+    fn start(wakes: &Sender<Message>) -> Self {
+        let radios = Radios::new(&wake(wakes, Message::Radios))
+            .inspect_err(|err| warn!(%err, "control: no radios service, so no radio tiles"))
+            .ok();
+        let brightness = Brightness::open();
+        let brightness_watch = brightness
+            .as_ref()
+            .map(|_| PowerWatch::brightness(wake(wakes, Message::Brightness)));
+        Self {
+            radios,
+            brightness,
+            _brightness_watch: brightness_watch,
+            _saver_watch: PowerWatch::battery_saver(wake(wakes, Message::BatterySaver)),
+        }
+    }
+
+    fn view(&self, audio: Option<&Audio>) -> ControlView {
+        let radio = |kind| {
+            self.radios
+                .as_ref()
+                .and_then(|radios| radios.state(kind))
+                .map(radio_view)
+        };
+        ControlView {
+            wifi: radio(RadioKind::Wifi),
+            bluetooth: radio(RadioKind::Bluetooth),
+            brightness: self.brightness.as_ref().and_then(Brightness::percent),
+            battery_saver: power::battery_saver(),
+            outputs: audio
+                .map(Audio::outputs)
+                .unwrap_or_default()
+                .into_iter()
+                .map(output_view)
+                .collect(),
+        }
+    }
+
+    /// Switches a radio; Windows' page for it when that can't be done.
+    fn set_radio(&self, kind: RadioKind, on: bool) {
+        let done = self
+            .radios
+            .as_ref()
+            .is_some_and(|radios| radios.set(kind, on));
+        info!(?kind, on, done, "control: radio switched");
+        if !done {
+            open_page(match kind {
+                RadioKind::Wifi => SettingsPage::Wifi,
+                RadioKind::Bluetooth => SettingsPage::Bluetooth,
+            });
+        }
+    }
+
+    /// Sets the brightness; Windows' display page when the driver refuses.
+    fn set_brightness(&self, percent: u8) {
+        let done = self
+            .brightness
+            .as_ref()
+            .is_some_and(|brightness| brightness.set(percent));
+        if !done {
+            open_page(SettingsPage::Display);
+        }
+    }
+}
+
+/// The Control Center's side of the thread: its readers while it watches
+/// and what it was last told.
+#[derive(Default)]
+struct ControlCenter {
+    readers: Option<Control>,
+    shown: Option<ControlView>,
+}
+
+impl ControlCenter {
+    /// Acts on a message; true when what it shows should be read again.
+    fn handle(
+        &mut self,
+        message: &Message,
+        wakes: &Sender<Message>,
+        audio: Option<&Audio>,
+    ) -> bool {
+        match message {
+            Message::WatchControl(true) => {
+                if self.readers.is_none() {
+                    self.readers = Some(Control::start(wakes));
+                    info!("control: watching");
+                }
+                true
+            }
+            Message::WatchControl(false) => {
+                if self.readers.take().is_some() {
+                    info!("control: stopped watching");
+                }
+                true
+            }
+            Message::SetRadio(kind, on) => {
+                if let Some(readers) = &self.readers {
+                    readers.set_radio(*kind, *on);
+                }
+                false
+            }
+            Message::SetBrightness(percent) => {
+                if let Some(readers) = &self.readers {
+                    readers.set_brightness(*percent);
+                }
+                false
+            }
+            Message::SetOutput(id) => {
+                switch_output(audio, id);
+                true
+            }
+            Message::Radios | Message::Brightness | Message::BatterySaver | Message::Devices => {
+                self.readers.is_some()
+            }
+            _ => false,
+        }
+    }
+
+    /// Reads it all again and tells the Control Center if it changed.
+    fn read(&mut self, app: &AppHandle, audio: Option<&Audio>) {
+        let fresh = self.readers.as_ref().map(|readers| readers.view(audio));
+        if fresh != self.shown {
+            self.shown = fresh;
+            publish_control(app, self.shown.as_ref());
+        }
+    }
+}
+
+/// Makes a playback device the default; Windows' sound settings when that
+/// doesn't take.
+fn switch_output(audio: Option<&Audio>, id: &str) {
+    let switched = audio.map_or(OutputSwitch::OpenSettings, |audio| audio.set_output(id));
+    info!(?switched, "control: playback device chosen");
+    if switched == OutputSwitch::OpenSettings {
+        open_page(SettingsPage::Sound);
+    }
 }
 
 fn run(app: &AppHandle, wakes: &Sender<Message>, messages: &Receiver<Message>, seconds: bool) {
@@ -183,6 +386,7 @@ fn run(app: &AppHandle, wakes: &Sender<Message>, messages: &Receiver<Message>, s
         "tray: ready"
     );
     publish(app, &view);
+    let mut control = ControlCenter::default();
 
     while let Ok(first) = messages.recv() {
         // A burst (a slider drag, a dozen WLAN notifications): each part is
@@ -190,16 +394,17 @@ fn run(app: &AppHandle, wakes: &Sender<Message>, messages: &Receiver<Message>, s
         let mut batch = vec![first];
         batch.extend(messages.try_iter());
         let mut next = view.clone();
+        let mut control_read = false;
         for message in &batch {
-            match *message {
+            match message {
                 Message::SetVolume(percent) => {
                     if let Some(audio) = &audio {
-                        audio.set_volume(percent);
+                        audio.set_volume(*percent);
                     }
                 }
                 Message::SetMuted(muted) => {
                     if let Some(audio) = &audio {
-                        audio.set_muted(muted);
+                        audio.set_muted(*muted);
                     }
                 }
                 Message::Devices => {
@@ -207,9 +412,13 @@ fn run(app: &AppHandle, wakes: &Sender<Message>, messages: &Receiver<Message>, s
                         audio.refresh();
                     }
                 }
-                Message::Seconds(on) => next.clock.seconds = on,
-                Message::Power | Message::Wifi | Message::Volume | Message::Settings => {}
+                Message::Seconds(on) => next.clock.seconds = *on,
+                _ => {}
             }
+            control_read |= control.handle(message, wakes, audio.as_ref());
+        }
+        if control_read {
+            control.read(app, audio.as_ref());
         }
         let has = |wanted: &[Message]| batch.iter().any(|message| wanted.contains(message));
         if has(&[Message::Power]) {
@@ -281,6 +490,32 @@ fn publish(app: &AppHandle, view: &TrayView) {
     }
     if let Err(err) = TrayChanged(view.clone()).emit(app) {
         warn!(%err, "tray: the dock was not told");
+    }
+}
+
+fn publish_control(app: &AppHandle, view: Option<&ControlView>) {
+    if let Ok(mut current) = CONTROL.lock() {
+        current.clone_from(&view.cloned());
+    }
+    if let Err(err) = ControlChanged(view.cloned()).emit(app) {
+        warn!(%err, "control: the Control Center was not told");
+    }
+}
+
+fn radio_view(state: RadioState) -> RadioView {
+    match state {
+        RadioState::On => RadioView::On,
+        RadioState::Off => RadioView::Off,
+        RadioState::Disabled => RadioView::Disabled,
+    }
+}
+
+fn output_view(device: OutputDevice) -> OutputView {
+    OutputView {
+        id: device.id,
+        name: device.name,
+        headphones: device.output == Output::Headphones,
+        default: device.default,
     }
 }
 

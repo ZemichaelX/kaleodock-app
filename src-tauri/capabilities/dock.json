@@ -15,6 +15,7 @@
     "allow-drag-started",
     "allow-get-app-icons",
     "allow-get-apps",
+    "allow-get-control",
     "allow-get-dock-placement",
     "allow-get-drag-threshold",
     "allow-get-solid",
@@ -24,15 +25,20 @@
     "allow-open-app-menu",
     "allow-open-clock-menu",
     "allow-open-dock-menu",
+    "allow-open-settings-tile",
     "allow-open-start",
     "allow-open-tray-tile",
     "allow-report-hover-frame",
     "allow-report-motion",
     "allow-return-keyboard",
+    "allow-set-brightness",
     "allow-set-dock-active",
     "allow-set-muted",
+    "allow-set-output",
+    "allow-set-radio",
     "allow-set-volume",
     "allow-show-preview",
-    "allow-show-tooltip"
+    "allow-show-tooltip",
+    "allow-watch-control"
   ]
 }

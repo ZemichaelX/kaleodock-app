@@ -368,6 +368,141 @@ fn set_muted(muted: bool) {
     let _ = muted;
 }
 
+/// A radio tile in the Control Center.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum RadioView {
+    On,
+    Off,
+    /// Off by a hardware switch or airplane mode: the tile can't turn it on.
+    Disabled,
+}
+
+/// A playback device in the Control Center's list.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct OutputView {
+    /// Windows' endpoint id: send it back to `setOutput`.
+    pub id: String,
+    pub name: String,
+    pub headphones: bool,
+    /// Windows' default playback device now.
+    pub default: bool,
+}
+
+/// What the Control Center shows besides the tray (volume is in
+/// `TrayView`). A part the PC has nothing for is `null` and not shown.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ControlView {
+    pub wifi: Option<RadioView>,
+    pub bluetooth: Option<RadioView>,
+    /// The built-in screen, 0 to 100.
+    pub brightness: Option<u8>,
+    pub battery_saver: bool,
+    pub outputs: Vec<OutputView>,
+}
+
+/// Something the Control Center shows changed: all of it again. `null`
+/// once it stops watching.
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+pub struct ControlChanged(pub Option<ControlView>);
+
+/// The Control Center opened (`true`) or closed: its readers start or stop.
+/// Nothing is read while it is closed.
+#[tauri::command]
+#[specta::specta]
+fn watch_control(on: bool) {
+    #[cfg(windows)]
+    crate::tray::watch_control(on);
+    #[cfg(not(windows))]
+    let _ = on;
+}
+
+/// The Control Center now, for a page that (re)loads while it watches.
+#[tauri::command]
+#[specta::specta]
+fn get_control() -> Option<ControlView> {
+    #[cfg(windows)]
+    {
+        crate::tray::control()
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
+
+/// A radio in the Control Center.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum RadioTile {
+    Wifi,
+    Bluetooth,
+}
+
+/// The Wi-Fi or Bluetooth tile: switch it. When Windows refuses, its page
+/// for that radio opens instead.
+#[tauri::command]
+#[specta::specta]
+fn set_radio(radio: RadioTile, on: bool) {
+    #[cfg(windows)]
+    crate::tray::set_radio(radio, on);
+    #[cfg(not(windows))]
+    let _ = (radio, on);
+}
+
+/// The brightness slider: 0 to 100, snapped to what the screen supports.
+#[tauri::command]
+#[specta::specta]
+fn set_brightness(percent: u8) {
+    #[cfg(windows)]
+    crate::tray::set_brightness(percent);
+    #[cfg(not(windows))]
+    let _ = percent;
+}
+
+/// A playback device picked from the list. When Windows doesn't take it,
+/// its sound settings open instead.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn set_output(id: String) {
+    #[cfg(windows)]
+    crate::tray::set_output(id);
+    #[cfg(not(windows))]
+    let _ = id;
+}
+
+/// A Control Center tile Windows lets no app switch: it opens Windows' own
+/// page for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum SettingsTile {
+    AirplaneMode,
+    DoNotDisturb,
+    NightLight,
+    BatterySaver,
+}
+
+#[tauri::command]
+#[specta::specta]
+fn open_settings_tile(tile: SettingsTile) {
+    #[cfg(windows)]
+    {
+        use kaleo_core::control::SettingsPage;
+        let page = match tile {
+            SettingsTile::AirplaneMode => SettingsPage::AirplaneMode,
+            SettingsTile::DoNotDisturb => SettingsPage::DoNotDisturb,
+            SettingsTile::NightLight => SettingsPage::NightLight,
+            SettingsTile::BatterySaver => SettingsPage::BatterySaver,
+        };
+        crate::tray::open_page(page);
+    }
+    #[cfg(not(windows))]
+    let _ = tile;
+}
+
 /// A tray tile.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -916,6 +1051,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             flyout_drawn,
             get_app_icons,
             get_apps,
+            get_control,
             focus_window,
             get_dock_placement,
             get_drag_threshold,
@@ -931,6 +1067,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             open_app_menu,
             open_clock_menu,
             open_dock_menu,
+            open_settings_tile,
             open_start,
             open_tray_tile,
             preview_drawn,
@@ -938,16 +1075,21 @@ pub fn builder() -> Builder<tauri::Wry> {
             scroll_preview,
             report_hover_frame::<tauri::Wry>,
             report_motion,
+            set_brightness,
             set_dock_active::<tauri::Wry>,
             set_muted,
+            set_output,
             set_preview_hovered,
+            set_radio,
             set_volume,
             show_preview,
             show_tooltip,
+            watch_control,
         ])
         .events(collect_events![
             AppIconsAdded,
             AppsChanged,
+            ControlChanged,
             DockPlacementChanged,
             DockPulse,
             DragEscape,

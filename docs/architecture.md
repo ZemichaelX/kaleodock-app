@@ -474,6 +474,33 @@ view differs. Nothing polls.
 - The bench build takes `KALEO_TRAY_SAMPLE`, a tray as JSON, so the design
   job can shoot every state on a runner with no battery or Wi-Fi.
 
+## Control Center (plumbing)
+
+The Control Center's state and actions, ready for its UI. Its readers live
+on the tray thread but only while the Control Center watches
+(`watchControl(true)` on open, `false` on close): a PC that never opens it
+loads none of them, and closed, none of them wakes the thread.
+`ControlChanged` carries the whole view, or `null` once it stops watching;
+`getControl` gives it to a page that reloads.
+
+| Part | Read and set with | Woken by | When it can't |
+|---|---|---|---|
+| Wi-Fi and Bluetooth | WinRT `Windows.Devices.Radios` (the API Windows' own quick settings use; no admin) | `Radio.StateChanged` | Off by a hardware switch or airplane mode shows as `disabled`; a refused switch (Privacy, "Let apps control device radios" off) opens Windows' page for that radio |
+| Brightness | The display driver's brightness controls on `\\.\LCD`, snapped to the levels the screen supports | `GUID_VIDEO_CURRENT_MONITOR_BRIGHTNESS` power notification | No built-in screen: no slider. A refused set opens Windows' display page. External monitors are not covered |
+| Battery saver | `GetSystemPowerStatus` | `GUID_POWER_SAVING_STATUS` power notification | Windows has no public way for an app to switch it: the tile opens Windows' page |
+| Playback devices | Core Audio: every active playback device, its name and form factor, which is the default | The tray's own `IMMNotificationClient` | Switching uses Windows' undocumented `IPolicyConfig` (apps and media roles, like the Sound panel's "Set Default"; the default for calls is left alone). If it fails or the default didn't change, Windows' sound settings open |
+| Airplane mode, Do not disturb, night light | Not read | | Each tile opens Windows' own page (`openSettingsTile`) |
+| Volume | `TrayView.sound`, as for the tile | | |
+
+- Every refused action ends on Windows' page for it, never on a tile that
+  silently does nothing.
+- The log has what was switched and whether it worked, never a device's
+  or a network's name.
+- `crates/core/tests/control_windows.rs` runs the readers on the CI
+  machines and checks that `IPolicyConfig` is still there (a made-up
+  device is refused by the call, not because the class or the interface
+  is gone).
+
 ## Event flow
 
 Nothing polls. Every reaction starts from a Windows event:
@@ -503,8 +530,8 @@ message.
 
 Core to UI: the core owns each domain's state and pushes changes as typed
 events (`DockPlacementChanged`, `AppsChanged`, `AppIconsAdded`,
-`PreviewChanged`, `SolidChanged`, `TrayChanged`). The UI listens first, then asks once
-(`getDockPlacement`, `getApps`, `getAppIcons`, `getPreview`, `getSolid`, `getTray`), and an event wins over an answer
+`PreviewChanged`, `SolidChanged`, `TrayChanged`, `ControlChanged`). The UI listens first, then asks once
+(`getDockPlacement`, `getApps`, `getAppIcons`, `getPreview`, `getSolid`, `getTray`, `getControl`), and an event wins over an answer
 still on its way. `DockPlacement` carries the edge, the size, the setting,
 the glass's depth and gap and the hover room in physical pixels.
 `DockPulse` asks for the second-launch pulse (a 360 ms dip and glow,

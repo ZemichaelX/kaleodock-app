@@ -3,19 +3,33 @@
 //! volume or mute changes (from any app, the keyboard or our tile) and when
 //! the default device changes; nothing polls.
 //!
+//! For the Control Center it also lists the playback devices and makes one
+//! the default ([`policy_config`](super::policy_config)).
+//!
 //! Create, read and drop on one thread, the tray service's (COM, MTA). The
 //! callbacks run on Windows' threads and only call their [`Wake`].
 
+use windows::Win32::Foundation::PROPERTYKEY;
 use windows::Win32::Media::Audio::Endpoints::{IAudioEndpointVolume, IAudioEndpointVolumeCallback};
 use windows::Win32::Media::Audio::{
-    IMMDevice, IMMDeviceEnumerator, IMMNotificationClient, MMDeviceEnumerator,
-    PKEY_AudioEndpoint_FormFactor, eConsole, eRender,
+    DEVICE_STATE_ACTIVE, IMMDevice, IMMDeviceEnumerator, IMMNotificationClient, MMDeviceEnumerator,
+    PKEY_AudioEndpoint_FormFactor, eConsole, eMultimedia, eRender,
 };
-use windows::Win32::System::Com::StructuredStorage::PropVariantToUInt32;
-use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance, STGM_READ};
-use windows::core::Result;
+use windows::Win32::System::Com::StructuredStorage::{
+    PropVariantToStringAlloc, PropVariantToUInt32,
+};
+use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance, CoTaskMemFree, STGM_READ};
+use windows::core::{GUID, HSTRING, PCWSTR, PWSTR, Result};
 
+use crate::control::{OutputDevice, OutputSwitch};
 use crate::tray::{Output, Sound, Wake, volume_percent, volume_scalar};
+
+/// `PKEY_Device_FriendlyName`: the name Windows shows for a device. Spelled
+/// out here rather than pulling in the whole function discovery bindings.
+const PKEY_DEVICE_FRIENDLY_NAME: PROPERTYKEY = PROPERTYKEY {
+    fmtid: GUID::from_u128(0xa45c_254e_df1c_4efd_8020_67d1_46a8_50e0),
+    pid: 14,
+};
 
 /// The two COM callbacks. `#[implement]` generates code that trips two
 /// pedantic lints (`inline(always)` and `as` pointer casts); they are
@@ -202,6 +216,64 @@ impl Audio {
     }
 }
 
+impl Audio {
+    /// The playback devices plugged in now, in Windows' order, with which
+    /// one is the default.
+    pub fn outputs(&self) -> Vec<OutputDevice> {
+        let default = self.default_id();
+        // SAFETY: plain call; the collection is ours.
+        let Ok(devices) = (unsafe {
+            self.enumerator
+                .EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE)
+        }) else {
+            return Vec::new();
+        };
+        // SAFETY: plain getter on a live collection.
+        let count = unsafe { devices.GetCount() }.unwrap_or(0);
+        (0..count)
+            .filter_map(|index| {
+                // SAFETY: `index` is below the count just read.
+                let device = unsafe { devices.Item(index) }.ok()?;
+                let id = id(&device)?;
+                Some(OutputDevice {
+                    default: default.as_deref() == Some(id.as_str()),
+                    name: name(&device).unwrap_or_default(),
+                    output: output(&device),
+                    id,
+                })
+            })
+            .collect()
+    }
+
+    /// Makes the device with Windows' endpoint `id` the default for apps
+    /// and media, as the Sound panel's "Set Default" does; the separate
+    /// default for calls is left as the user set it.
+    pub fn set_output(&self, id: &str) -> OutputSwitch {
+        if self.default_id().as_deref() == Some(id) {
+            return OutputSwitch::Unchanged;
+        }
+        let wide = HSTRING::from(id);
+        if let Err(err) =
+            super::policy_config::set_default(PCWSTR(wide.as_ptr()), &[eConsole, eMultimedia])
+        {
+            tracing::warn!(%err, "sound: playback device not switched, opening Windows' settings");
+            return OutputSwitch::OpenSettings;
+        }
+        if self.default_id().as_deref() == Some(id) {
+            OutputSwitch::Switched
+        } else {
+            tracing::warn!("sound: Windows kept the old playback device, opening its settings");
+            OutputSwitch::OpenSettings
+        }
+    }
+
+    fn default_id(&self) -> Option<String> {
+        // SAFETY: plain call; fails with E_NOTFOUND when there is no device.
+        let device = unsafe { self.enumerator.GetDefaultAudioEndpoint(eRender, eConsole) }.ok()?;
+        id(&device)
+    }
+}
+
 impl Drop for Audio {
     fn drop(&mut self) {
         self.endpoint = None;
@@ -227,4 +299,30 @@ fn output(device: &IMMDevice) -> Output {
     // SAFETY: `value` is a valid PROPVARIANT owned by us.
     let form = unsafe { PropVariantToUInt32(&raw const value) }.unwrap_or(0);
     Output::from_form_factor(form)
+}
+
+/// Windows' endpoint id for a device.
+fn id(device: &IMMDevice) -> Option<String> {
+    // SAFETY: plain call; the string is ours to free.
+    let raw: PWSTR = unsafe { device.GetId() }.ok()?;
+    // SAFETY: `raw` is a valid NUL-terminated string from Windows.
+    let id = unsafe { raw.to_string() }.ok();
+    // SAFETY: allocated by COM for us, freed once.
+    unsafe { CoTaskMemFree(Some(raw.0.cast_const().cast())) };
+    id
+}
+
+/// The device's name, as Windows shows it.
+fn name(device: &IMMDevice) -> Option<String> {
+    // SAFETY: plain call on a live device.
+    let store = unsafe { device.OpenPropertyStore(STGM_READ) }.ok()?;
+    // SAFETY: a valid key; the value is ours and cleared on drop.
+    let value = unsafe { store.GetValue(&PKEY_DEVICE_FRIENDLY_NAME) }.ok()?;
+    // SAFETY: `value` is a valid PROPVARIANT; the string is ours to free.
+    let raw = unsafe { PropVariantToStringAlloc(&raw const value) }.ok()?;
+    // SAFETY: `raw` is a valid NUL-terminated string from Windows.
+    let name = unsafe { raw.to_string() }.ok();
+    // SAFETY: allocated by COM for us, freed once.
+    unsafe { CoTaskMemFree(Some(raw.0.cast_const().cast())) };
+    name
 }

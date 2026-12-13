@@ -14,6 +14,7 @@ fn main() {
         "focus_window",
         "get_app_icons",
         "get_apps",
+        "get_control",
         "get_dock_placement",
         "get_drag_threshold",
         "get_flyout",
@@ -28,6 +29,7 @@ fn main() {
         "open_app_menu",
         "open_clock_menu",
         "open_dock_menu",
+        "open_settings_tile",
         "open_start",
         "open_tray_tile",
         "preview_drawn",
@@ -35,12 +37,16 @@ fn main() {
         "report_motion",
         "return_keyboard",
         "scroll_preview",
+        "set_brightness",
         "set_dock_active",
         "set_muted",
+        "set_output",
         "set_preview_hovered",
+        "set_radio",
         "set_volume",
         "show_preview",
         "show_tooltip",
+        "watch_control",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(manifest)).unwrap_or_else(
         |err| {

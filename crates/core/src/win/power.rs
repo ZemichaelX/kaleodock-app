@@ -1,6 +1,8 @@
-//! The battery: read on demand, and a wake-up when Windows says it changed
-//! (the charge moved a percent, the charger went in or out). No polling:
-//! Windows calls back on its own thread and the caller re-reads.
+//! The battery and battery saver: read on demand, and a wake-up when
+//! Windows says a power setting changed (the charge moved a percent, the
+//! charger went in or out, battery saver or the screen's brightness
+//! changed). No polling: Windows calls back on its own thread and the
+//! caller re-reads.
 
 use std::ffi::c_void;
 
@@ -10,9 +12,11 @@ use windows::Win32::System::Power::{
     PowerSettingRegisterNotification, PowerSettingUnregisterNotification, SYSTEM_POWER_STATUS,
 };
 use windows::Win32::System::SystemServices::{
-    GUID_ACDC_POWER_SOURCE, GUID_BATTERY_PERCENTAGE_REMAINING,
+    GUID_ACDC_POWER_SOURCE, GUID_BATTERY_PERCENTAGE_REMAINING, GUID_POWER_SAVING_STATUS,
+    GUID_VIDEO_CURRENT_MONITOR_BRIGHTNESS,
 };
 use windows::Win32::UI::WindowsAndMessaging::DEVICE_NOTIFY_CALLBACK;
+use windows::core::GUID;
 
 use crate::tray::{Battery, Wake};
 
@@ -28,7 +32,17 @@ pub fn battery() -> Option<Battery> {
     )
 }
 
-/// Calls `wake` whenever the charge or the power source changes, until
+/// Battery saver (energy saver on Windows 11 24H2) is on now.
+pub fn battery_saver() -> bool {
+    let mut status = SYSTEM_POWER_STATUS::default();
+    // SAFETY: `status` is a valid SYSTEM_POWER_STATUS for the call to fill.
+    if unsafe { GetSystemPowerStatus(&raw mut status) }.is_err() {
+        return false;
+    }
+    status.SystemStatusFlag == 1
+}
+
+/// Calls `wake` whenever one of its power settings changes, until
 /// dropped. Windows also calls once straight after registering.
 pub struct PowerWatch {
     handles: Vec<HPOWERNOTIFY>,
@@ -42,20 +56,40 @@ pub struct PowerWatch {
 unsafe impl Send for PowerWatch {}
 
 impl PowerWatch {
+    /// The charge or the power source: the battery tile.
     pub fn new(wake: Wake) -> Self {
+        Self::watch(
+            &[GUID_BATTERY_PERCENTAGE_REMAINING, GUID_ACDC_POWER_SOURCE],
+            wake,
+            "battery",
+        )
+    }
+
+    /// Battery saver: the Control Center's tile.
+    pub fn battery_saver(wake: Wake) -> Self {
+        Self::watch(&[GUID_POWER_SAVING_STATUS], wake, "battery saver")
+    }
+
+    /// The built-in screen's brightness, however it changed (keys,
+    /// Windows' slider, adaptive brightness): the Control Center's slider.
+    pub fn brightness(wake: Wake) -> Self {
+        Self::watch(&[GUID_VIDEO_CURRENT_MONITOR_BRIGHTNESS], wake, "brightness")
+    }
+
+    fn watch(guids: &[GUID], wake: Wake, what: &'static str) -> Self {
         let wake = Box::new(wake);
         let params = Box::new(DEVICE_NOTIFY_SUBSCRIBE_PARAMETERS {
             Callback: Some(changed),
             Context: std::ptr::from_ref::<Wake>(&wake).cast_mut().cast(),
         });
         let mut handles = Vec::new();
-        for guid in [GUID_BATTERY_PERCENTAGE_REMAINING, GUID_ACDC_POWER_SOURCE] {
+        for guid in guids {
             let mut handle: *mut c_void = std::ptr::null_mut();
             // SAFETY: `params` and the wake it points to live in boxes that
             // outlive the registration (dropped after unregistering).
             let result = unsafe {
                 PowerSettingRegisterNotification(
-                    &raw const guid,
+                    std::ptr::from_ref(guid),
                     DEVICE_NOTIFY_CALLBACK,
                     HANDLE(std::ptr::from_ref(&*params).cast_mut().cast()),
                     &raw mut handle,
@@ -64,7 +98,7 @@ impl PowerWatch {
             if result == ERROR_SUCCESS {
                 handles.push(HPOWERNOTIFY(handle as isize));
             } else {
-                tracing::warn!(?result, ?guid, "battery: no change notifications");
+                tracing::warn!(?result, ?guid, what, "power: no change notifications");
             }
         }
         Self {
