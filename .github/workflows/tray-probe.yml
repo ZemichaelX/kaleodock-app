@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025, windows-11-arm]
+        os: [windows-2025]
     steps:
       - uses: actions/checkout@v4
       - name: Mirror the hidden taskbar's tray icons

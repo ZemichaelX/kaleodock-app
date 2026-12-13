@@ -26,6 +26,7 @@ public delegate bool EnumProc(System.IntPtr hwnd, System.IntPtr param);
 [DllImport("user32.dll")] public static extern bool ScreenToClient(System.IntPtr hwnd, ref PT p);
 [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, System.UIntPtr extra);
 [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(System.IntPtr hwnd, out uint pid);
+[DllImport("user32.dll")] public static extern bool PrintWindow(System.IntPtr hwnd, System.IntPtr hdc, uint flags);
 '@
 
 $uiaRefs = @([Windows.Automation.AutomationElement].Assembly.Location, [Windows.Automation.AutomationProperty].Assembly.Location)
@@ -45,6 +46,15 @@ public static class KaleoTrayEvents
     static void Add(string line) { seen.Append(line).Append('\n'); }
     [MethodImpl(MethodImplOptions.Synchronized)]
     public static string Drain() { var all = seen.ToString(); seen.Clear(); return all; }
+    // The last tray icon a UI Automation event came from: alive even when
+    // a fresh search under the hidden taskbar finds nothing.
+    public static AutomationElement LastIcon;
+    static void Keep(object sender)
+    {
+        var e = sender as AutomationElement;
+        try { if (e != null && e.Current.AutomationId == "NotifyItemIcon") LastIcon = e; }
+        catch (ElementNotAvailableException) { }
+    }
     static string Describe(object sender)
     {
         var e = sender as AutomationElement;
@@ -54,7 +64,7 @@ public static class KaleoTrayEvents
     public static void Watch(AutomationElement root)
     {
         Automation.AddAutomationPropertyChangedEventHandler(root, TreeScope.Subtree,
-            (s, e) => Add("property " + e.Property.ProgrammaticName + " -> " + e.NewValue + " on " + Describe(s)),
+            (s, e) => { Keep(s); Add("property " + e.Property.ProgrammaticName + " -> " + e.NewValue + " on " + Describe(s)); },
             AutomationElement.NameProperty, AutomationElement.BoundingRectangleProperty, AutomationElement.IsOffscreenProperty);
         Automation.AddStructureChangedEventHandler(root, TreeScope.Subtree,
             (s, e) => Add("structure " + e.StructureChangeType + " on " + Describe(s)));
@@ -302,6 +312,36 @@ function Send-PostedClick($Button, [bool]$Right, [bool]$Double = $false) {
     }
 }
 
+# What PrintWindow draws for the taskbar, and how much of it isn't black.
+function Save-PrintWindow([string]$Name) {
+    $tb = Get-Taskbar
+    $r = $Uia::FromHandle($tb).Current.BoundingRectangle
+    $w = [Math]::Max(1, [int]$r.Width); $h = [Math]::Max(1, [int]$r.Height)
+    $bitmap = New-Object Drawing.Bitmap $w, $h
+    $g = [Drawing.Graphics]::FromImage($bitmap)
+    $hdc = $g.GetHdc()
+    $ok = [KaleoProbe.Native]::PrintWindow($tb, $hdc, 2)
+    $g.ReleaseHdc($hdc); $g.Dispose()
+    $lit = 0; $total = 0
+    for ($y = 0; $y -lt $h; $y += 4) { for ($x = 0; $x -lt $w; $x += 4) { $total++; $c = $bitmap.GetPixel($x, $y); if ($c.R + $c.G + $c.B -gt 30) { $lit++ } } }
+    $bitmap.Save((Join-Path $OutDir "$Name.png"), [Drawing.Imaging.ImageFormat]::Png)
+    $bitmap.Dispose()
+    Write-Host "  PrintWindow ($Name): ok=$ok ${w}x$h, $lit of $total samples not black"
+}
+
+# NotifyItemIcon buttons found from the XAML bridge window itself.
+function Show-BridgeButtons([string]$When) {
+    $cond = New-Object Windows.Automation.PropertyCondition($Uia::AutomationIdProperty, 'NotifyItemIcon')
+    foreach ($hwnd in Get-ChildWindows (Get-Taskbar)) {
+        $class = Get-ClassName $hwnd
+        if ($class -notlike '*DesktopWindowContentBridge*' -and $class -notlike '*InputSite*') { continue }
+        try {
+            $found = @($Uia::FromHandle($hwnd).FindAll([Windows.Automation.TreeScope]::Descendants, $cond))
+            Write-Host "  from $hwnd '$class' ($When): $($found.Count) NotifyItemIcon"
+        } catch { Write-Host "  from $hwnd '$class' ($When): threw $($_.Exception.Message)" }
+    }
+}
+
 function Invoke-Button($Button) {
     $Button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
 }
@@ -389,6 +429,10 @@ try {
     Test-Forwarding 'visible' 'Kaleo probe modern'
     Try-Action 'visible, balloon on the modern icon' { Send-Probe 'balloon 1 Probe balloon|Shown with the taskbar visible' } -WaitMs 2500 -Shot 'c-balloon-visible'
 
+    Save-PrintWindow 'g-printwindow-visible'
+    $cached = @{ modern = (Get-ProbeButton 'Kaleo probe modern'); legacy = (Get-ProbeButton 'Kaleo probe legacy') }
+    Write-Host "  cached while visible: modern=$($null -ne $cached.modern) legacy=$($null -ne $cached.legacy)"
+
     Section 'Hide the taskbar like the dock (auto-hide on, then SW_HIDE)'
     Set-TaskbarAutoHide $true
     Start-Sleep -Milliseconds 600
@@ -403,11 +447,49 @@ try {
     Test-Forwarding 'hidden' 'Kaleo probe modern'
     Test-Forwarding 'hidden' 'Kaleo probe legacy'
 
+    Section 'Other routes with the taskbar hidden'
+    Show-BridgeButtons 'hidden'
+    Save-PrintWindow 'h-printwindow-hidden'
+    foreach ($which in 'modern', 'legacy') {
+        $e = $cached[$which]
+        if ($null -eq $e) { Write-Host "  no cached $which button"; continue }
+        try { Write-Host "  cached $which now: $(Format-Element $e)" } catch { Write-Host "  cached $which now: gone ($($_.Exception.Message))" }
+        Try-Action "hidden, cached $which, UIA Invoke" { Invoke-Button $cached[$which] }
+        Try-Action "hidden, cached $which, UIA focus, Shift+F10" { $cached[$which].SetFocus(); Send-Keys @(0x10, 0x79) } -Shot "right-cached-hidden-$which"
+        Try-Action "hidden, cached $which, UIA focus, menu key" { $cached[$which].SetFocus(); Send-Keys @(0x5D) }
+    }
+
+    Section 'Shown again but collapsed (auto-hide still on, SW_SHOWNA): what a click needs for a moment'
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    [void][KaleoCi.Native]::ShowWindow($taskbar, 8)
+    $count = 0
+    while ($clock.ElapsedMilliseconds -lt 3000) {
+        $count = @(Get-TrayButtons).Count
+        if ($count -gt 0) { break }
+        Start-Sleep -Milliseconds 20
+    }
+    Write-Host "  NotifyItemIcon buttons after SW_SHOWNA: $count in $($clock.ElapsedMilliseconds) ms; visible=$([KaleoCi.Native]::IsWindowVisible($taskbar))"
+    Save-Screen 'i-collapsed'
+    Show-TrayButtons 'collapsed'
+    Save-PrintWindow 'j-printwindow-collapsed'
+    Try-Action 'collapsed, modern, UIA Invoke' { Invoke-Button (Get-ProbeButton 'Kaleo probe modern') } -Shot 'k-after-collapsed-invoke'
+    Try-Action 'collapsed, modern, UIA focus, Shift+F10' { (Get-ProbeButton 'Kaleo probe modern').SetFocus(); Send-Keys @(0x10, 0x79) } -Shot 'l-collapsed-shiftf10'
+    Try-Action 'collapsed, legacy, UIA Invoke' { Invoke-Button (Get-ProbeButton 'Kaleo probe legacy') }
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    [void][KaleoCi.Native]::ShowWindow($taskbar, 0)
+    Write-Host "  hidden again in $($clock.ElapsedMilliseconds) ms; visible=$([KaleoCi.Native]::IsWindowVisible($taskbar))"
+    Start-Sleep -Milliseconds 500
+
     Section 'Updates with the taskbar hidden'
     Try-Action 'hidden, tooltip change' { Send-Probe 'tip 1 Kaleo probe modern, 3 unread' }
     Show-TrayButtons 'after the tooltip change'
     Try-Action 'hidden, icon change' { Send-Probe 'icon 1 #C42B1C' } -WaitMs 1500
     Show-ProbeSettings 'after the icon change'
+    $last = [KaleoTrayEvents]::LastIcon
+    if ($null -ne $last) {
+        try { Write-Host "  the icon change's event element: $(Format-Element $last)" } catch { Write-Host "  the icon change's event element: gone" }
+        Try-Action 'hidden, the event element, UIA Invoke' { Invoke-Button ([KaleoTrayEvents]::LastIcon) }
+    } else { Write-Host '  no event came from a tray icon' }
     Save-Snapshots 'changed'
     Try-Action 'hidden, a new icon' { Send-Probe 'add 3' } -WaitMs 1500
     Show-TrayButtons 'after a new icon'
