@@ -168,6 +168,19 @@ function Get-TrayButtons {
     @($root.FindAll([Windows.Automation.TreeScope]::Descendants, $cond))
 }
 
+# Lines the ITrayNotify reader wrote since the last call.
+$script:notifyAt = 0
+function Show-Notify([string]$When) {
+    $file = Join-Path $work 'notify.log'
+    if (-not (Test-Path $file)) { Write-Host "  tray data ($When): no log"; return }
+    $stream = [IO.File]::Open($file, 'Open', 'Read', 'ReadWrite')
+    try { $all = @((New-Object IO.StreamReader $stream).ReadToEnd() -split "`r?`n" | Where-Object { $_ }) } finally { $stream.Dispose() }
+    $new = @($all | Select-Object -Skip $script:notifyAt)
+    $script:notifyAt = $all.Count
+    Write-Host "  tray data ($When): $($new.Count) new lines"
+    foreach ($line in ($new | Select-Object -First 30)) { Write-Host "    $line" }
+}
+
 function Get-ProbeButton([string]$Tip) {
     Get-TrayButtons | Where-Object { $_.Current.Name -like "$Tip*" } | Select-Object -First 1
 }
@@ -378,6 +391,7 @@ $taskbar = Get-Taskbar
 $savedAutoHide = Get-TaskbarAutoHide
 $promoted = @{}
 $probe = $null
+$notify = $null
 try {
     Section 'System'
     $cv = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
@@ -397,6 +411,16 @@ try {
     Read-Log | ForEach-Object { Write-Host "  app: $_" }
     Start-Sleep -Milliseconds 1500
 
+    Section "The shell's own tray data (ITrayNotify)"
+    $notifyExe = Join-Path $work 'KaleoTrayNotify.exe'
+    & $csc /nologo /target:winexe "/out:$notifyExe" /r:System.Drawing.dll (Join-Path $PSScriptRoot 'TrayNotifyProbe.cs') | Out-Host
+    if (Test-Path $notifyExe) {
+        $notify = Start-Process -FilePath $notifyExe -ArgumentList "`"$work`" `"$OutDir`"" -PassThru
+        Start-Sleep -Milliseconds 2500
+        Show-Notify 'on register'
+        if ($notify.HasExited) { Write-Host "  reader exited with $($notify.ExitCode)" }
+    } else { Write-Host '  the reader did not compile' }
+
     Section 'Taskbar visible: windows, UI Automation tree, shell data'
     Save-Screen 'a-visible'
     Show-WindowTree $taskbar
@@ -414,6 +438,7 @@ try {
     }
     Start-Sleep -Milliseconds 2000
     Show-TrayButtons 'after IsPromoted=1'
+    Show-Notify 'after IsPromoted=1'
     Save-Screen 'b-promoted'
 
     [KaleoTrayEvents]::Watch($Uia::FromHandle($taskbar))
@@ -483,8 +508,10 @@ try {
     Section 'Updates with the taskbar hidden'
     Try-Action 'hidden, tooltip change' { Send-Probe 'tip 1 Kaleo probe modern, 3 unread' }
     Show-TrayButtons 'after the tooltip change'
+    Show-Notify 'after the tooltip change, hidden'
     Try-Action 'hidden, icon change' { Send-Probe 'icon 1 #C42B1C' } -WaitMs 1500
     Show-ProbeSettings 'after the icon change'
+    Show-Notify 'after the icon change, hidden'
     $last = [KaleoTrayEvents]::LastIcon
     if ($null -ne $last) {
         try { Write-Host "  the icon change's event element: $(Format-Element $last)" } catch { Write-Host "  the icon change's event element: gone" }
@@ -494,6 +521,7 @@ try {
     Try-Action 'hidden, a new icon' { Send-Probe 'add 3' } -WaitMs 1500
     Show-TrayButtons 'after a new icon'
     Show-ProbeSettings 'after a new icon'
+    Show-Notify 'after a new icon, hidden'
     Try-Action 'hidden, balloon on the modern icon' { Send-Probe 'balloon 1 Probe balloon|Shown with the taskbar hidden' } -WaitMs 2500 -Shot 'e-balloon-hidden'
 
     Section 'Hidden icons flyout with the taskbar hidden'
@@ -524,6 +552,8 @@ try {
     Read-Log | Select-Object -Last 6 | ForEach-Object { Write-Host "  app: $_" }
     Show-TrayButtons 'after Explorer restart'
     Show-ProbeSettings 'after Explorer restart'
+    Show-Notify 'after Explorer restart'
+    if ($null -ne $notify) { Write-Host "  reader still running: $(-not $notify.HasExited)" }
 }
 finally {
     Section 'Restore'
@@ -538,6 +568,11 @@ finally {
     if ($null -ne $probe -and -not $probe.HasExited) {
         Set-Content -Path (Join-Path $work 'cmd.txt') -Value 'quit 0'
         if (-not $probe.WaitForExit(3000)) { Stop-Process -Id $probe.Id -Force }
+    }
+    if ($null -ne $notify -and -not $notify.HasExited) {
+        New-Item -ItemType File -Force -Path (Join-Path $work 'notify-quit') | Out-Null
+        if (-not $notify.WaitForExit(3000)) { Stop-Process -Id $notify.Id -Force }
+        Show-Notify 'on quit'
     }
     Write-Host "  taskbar visible=$(Test-TaskbarVisible) autohide=$(Get-TaskbarAutoHide)"
     Write-Shots
