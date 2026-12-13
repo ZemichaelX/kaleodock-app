@@ -1,8 +1,9 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { readFileSync } from "node:fs";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { PxRect, TrayCore, TrayTile, TrayView } from "../ipc/core";
 import { Tray, batteryLabel, batteryLevel, wifiLabel } from "./Tray";
+import { withShown } from "./useTileOrder";
 
 /** The hero desk in Figma: 82% on battery, home Wi-Fi, speakers at 64%. */
 const desk: TrayView = {
@@ -10,6 +11,7 @@ const desk: TrayView = {
   wifi: { state: "connected", name: "Home", strong: true },
   sound: { volume: 64, muted: false, headphones: false },
   clock: { locale: "en-GB", hour12: false, seconds: false },
+  order: ["battery", "wifi", "sound", "clock"],
 };
 
 function fakeCore(initial: TrayView | null = desk) {
@@ -28,6 +30,7 @@ function fakeCore(initial: TrayView | null = desk) {
     openClockMenu: vi.fn<(anchor: PxRect, keyboard: boolean) => Promise<void>>(() => Promise.resolve()),
     showTooltip: vi.fn<(tile: TrayTile, anchor: PxRect) => Promise<void>>(() => Promise.resolve()),
     hideTooltip: vi.fn<() => Promise<void>>(() => Promise.resolve()),
+    setTrayOrder: vi.fn<(order: TrayTile[]) => Promise<void>>(() => Promise.resolve()),
   } satisfies TrayCore;
   return { core, emit: (next: TrayView) => listener?.(next) };
 }
@@ -207,6 +210,112 @@ describe("tile words", () => {
     expect(tile?.getAttribute("data-state")).toBe("wired");
     expect(tile?.querySelector(".glyph-wired")).not.toBeNull();
     expect(tile?.textContent).toBe("No internet");
+  });
+});
+
+describe("Tray tile order", () => {
+  const tiles = (container: HTMLElement) =>
+    Array.from(container.querySelectorAll<HTMLElement>("[data-tile]"), (tile) => tile.dataset.tile);
+
+  /** jsdom has no layout: the tiles side by side with 8 px gaps. */
+  function layOut(container: HTMLElement) {
+    let left = 0;
+    for (const tile of container.querySelectorAll<HTMLElement>("[data-tile]")) {
+      const width = { battery: 80, wifi: 100, sound: 120, clock: 90 }[tile.dataset.tile ?? "clock"] ?? 90;
+      const at = left;
+      tile.getBoundingClientRect = () => new DOMRect(at, 0, width, 40);
+      left += width + 8;
+    }
+  }
+
+  const pointer = (x: number, buttons = 1) => ({ pointerId: 1, button: 0, buttons, clientX: x, clientY: 20 });
+
+  beforeEach(() => {
+    Element.prototype.setPointerCapture = vi.fn();
+    Element.prototype.releasePointerCapture = vi.fn();
+  });
+
+  it("keeps a tile the PC lacks in its place, so it comes back there", () => {
+    expect(withShown(["battery", "wifi", "sound", "clock"], ["battery", "clock", "wifi"])).toEqual([
+      "battery",
+      "clock",
+      "sound",
+      "wifi",
+    ]);
+    expect(withShown(["clock", "battery", "wifi", "sound"], ["wifi", "clock", "sound"])).toEqual([
+      "wifi",
+      "battery",
+      "clock",
+      "sound",
+    ]);
+  });
+
+  it("draws the tiles in the saved order", async () => {
+    const { container } = await mounted({ ...desk, order: ["clock", "sound", "battery", "wifi"] });
+    expect(tiles(container)).toEqual(["clock", "sound", "battery", "wifi"]);
+  });
+
+  it("moves the focused tile one place with Alt+Shift and an arrow, saves it and says where", async () => {
+    const { core, container } = await mounted();
+    const battery = screen.getByRole("button", { name: "Battery 82%" });
+    battery.focus();
+    fireEvent.keyDown(battery, { key: "ArrowRight", altKey: true, shiftKey: true });
+    expect(tiles(container)).toEqual(["wifi", "battery", "sound", "clock"]);
+    expect(core.setTrayOrder).toHaveBeenCalledWith(["wifi", "battery", "sound", "clock"]);
+    expect(document.activeElement).toBe(battery);
+    expect(screen.getByRole("status").textContent).toBe("Battery, moved to position 2 of 4");
+    // On the volume slider the keys move the tile, not the volume.
+    const slider = screen.getByRole("slider");
+    slider.focus();
+    fireEvent.keyDown(slider, { key: "ArrowLeft", altKey: true, shiftKey: true });
+    expect(core.setVolume).not.toHaveBeenCalled();
+    expect(core.setTrayOrder).toHaveBeenLastCalledWith(["wifi", "sound", "battery", "clock"]);
+  });
+
+  it("skips a tile the PC lacks when moving, and keeps its place", async () => {
+    const { core } = await mounted({ ...desk, sound: null });
+    const clock = screen.getByRole("button", { name: /\d:\d\d/ });
+    clock.focus();
+    fireEvent.keyDown(clock, { key: "ArrowLeft", altKey: true, shiftKey: true });
+    expect(core.setTrayOrder).toHaveBeenCalledWith(["battery", "clock", "sound", "wifi"]);
+    expect(screen.getByRole("status").textContent).toBe("Clock, moved to position 2 of 3");
+  });
+
+  it("drags a tile along the tray, slides the others, drops it there and is not also a click", async () => {
+    const { core, container } = await mounted();
+    layOut(container);
+    const battery = screen.getByRole("button", { name: "Battery 82%" });
+    fireEvent.pointerDown(battery, pointer(40));
+    fireEvent.pointerMove(battery, pointer(42));
+    expect(container.querySelector(".tray")?.hasAttribute("data-dragging")).toBe(false);
+    fireEvent.pointerMove(battery, pointer(46));
+    expect(core.hideTooltip).toHaveBeenCalled();
+    fireEvent.pointerMove(battery, pointer(300));
+    expect(battery.hasAttribute("data-dragging")).toBe(true);
+    expect(battery.style.transform).toBe("translateX(260px)");
+    // Wi-Fi and sound slide back by the battery's width and a gap.
+    const wifi = container.querySelector<HTMLElement>('[data-tile="wifi"]');
+    expect(wifi?.style.transform).toBe("translateX(-88px)");
+    expect(container.querySelector<HTMLElement>('[data-tile="clock"]')?.style.transform).toBe("translateX(0px)");
+    fireEvent.pointerUp(battery, pointer(300, 0));
+    fireEvent.click(battery);
+    expect(core.openTile).not.toHaveBeenCalled();
+    expect(core.setTrayOrder).toHaveBeenCalledWith(["wifi", "sound", "battery", "clock"]);
+    expect(tiles(container)).toEqual(["wifi", "sound", "battery", "clock"]);
+    expect(battery.hasAttribute("data-dragging")).toBe(false);
+    // The saved order coming back changes nothing.
+    expect(screen.getByRole("status").textContent).toBe("Battery, moved to position 3 of 4");
+  });
+
+  it("leaves the volume slider's drag alone", async () => {
+    const { core, container } = await mounted();
+    layOut(container);
+    const slider = screen.getByRole("slider");
+    fireEvent.pointerDown(slider, pointer(250));
+    fireEvent.pointerMove(slider, pointer(270));
+    expect(container.querySelector(".tray")?.hasAttribute("data-dragging")).toBe(false);
+    fireEvent.pointerUp(slider, pointer(270, 0));
+    expect(core.setTrayOrder).not.toHaveBeenCalled();
   });
 });
 

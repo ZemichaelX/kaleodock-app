@@ -380,3 +380,23 @@ button.tile,
     forced-color-adjust: none;
   }
 }
+
+/* Reordering (drag or Alt+Shift and an arrow): the dragged tile rides over
+   its neighbours, which slide to open its new place. Transforms only; the
+   slide is on only while a tile is dragged, so a drop lands at once. */
+.tray [data-dragging] {
+  z-index: 1;
+}
+
+.tray[data-dragging] .tile:not([data-dragging]) {
+  transition: transform 180ms var(--kd-ease-standard);
+}
+
+.tray-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

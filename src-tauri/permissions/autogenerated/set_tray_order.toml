@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-tray-order"
+description = "Enables the set_tray_order command without any pre-configured scope."
+commands.allow = ["set_tray_order"]
+
+[[permission]]
+identifier = "deny-set-tray-order"
+description = "Denies the set_tray_order command without any pre-configured scope."
+commands.deny = ["set_tray_order"]

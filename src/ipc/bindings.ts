@@ -144,6 +144,12 @@ export const commands = {
 	 *  for that radio opens instead.
 	 */
 	setRadio: (radio: RadioTile, on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_radio", { radio, on }, options),
+	/**
+	 *  The tiles dragged (or moved with Alt+Shift and an arrow) into a new
+	 *  order: shown at once and saved. Each tile counts once; any left out
+	 *  keep their default place.
+	 */
+	setTrayOrder: (order: TrayTile[], options?: InvokeOptions) => __TAURI_INVOKE<void>("set_tray_order", { order }, options),
 	/**  The sound tile's slider or wheel: the volume, 0 to 100. */
 	setVolume: (percent: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_volume", { percent }, options),
 	/**
@@ -652,6 +658,11 @@ export type TrayView_Deserialize = {
 	wifi?: WifiView | null,
 	sound?: SoundView | null,
 	clock: ClockView,
+	/**
+	 *  All four tiles in the user's order; one that is `null` above is
+	 *  skipped where it stands.
+	 */
+	order: TrayTile[],
 };
 
 /**
@@ -663,6 +674,11 @@ export type TrayView_Serialize = {
 	wifi: WifiView | null,
 	sound: SoundView | null,
 	clock: ClockView,
+	/**
+	 *  All four tiles in the user's order; one that is `null` above is
+	 *  skipped where it stands.
+	 */
+	order: TrayTile[],
 };
 
 /**

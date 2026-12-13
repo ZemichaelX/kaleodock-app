@@ -43,6 +43,7 @@ fn main() {
         "set_output",
         "set_preview_hovered",
         "set_radio",
+        "set_tray_order",
         "set_volume",
         "show_preview",
         "show_tile_tooltip",

@@ -240,7 +240,7 @@ fn build_and_run(
             crate::flyout::attach(app.handle());
             crate::solid::start();
             crate::tone::start(app.handle());
-            crate::tray::start(app.handle(), dock_settings.clock_seconds);
+            crate::tray::start(app.handle(), dock_settings);
             dock::start(app.handle(), setup_taskbar, dock_settings, watchdog)?;
             startup::mark("setup_done");
             crate::shortcut::start(app.handle());

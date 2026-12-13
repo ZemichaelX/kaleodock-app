@@ -36,6 +36,7 @@
     "allow-set-muted",
     "allow-set-output",
     "allow-set-radio",
+    "allow-set-tray-order",
     "allow-set-volume",
     "allow-show-preview",
     "allow-show-tile-tooltip",

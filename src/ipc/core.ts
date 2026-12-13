@@ -111,6 +111,8 @@ export interface TrayCore {
   /** The battery or sound tile's two-line tooltip beside it (physical px). */
   showTooltip: (tile: TrayTile, anchor: PxRect) => Promise<void>;
   hideTooltip: () => Promise<void>;
+  /** The tiles in a new order (all four, as saved): shown and saved. */
+  setTrayOrder: (order: TrayTile[]) => Promise<void>;
 }
 
 /** What a menu's card asks of the core. */
@@ -249,4 +251,5 @@ export const tauriTray: TrayCore = {
   openClockMenu: (anchor, keyboard) => commands.openClockMenu(anchor, keyboard),
   showTooltip: (tile, anchor) => commands.showTileTooltip(tile, anchor),
   hideTooltip: () => commands.hideTooltip(),
+  setTrayOrder: (order) => commands.setTrayOrder(order),
 };

@@ -147,6 +147,22 @@ function Save-Popup([IntPtr]$Hwnd, [string]$Name) {
     Assert ($kind -eq 3 -and $clip -eq $size) "$script:prefix $Name clipped to its rounded card (region kind $kind, $clip; window $size)"
     # The shared shadow, drawn by a window of its own round the glass.
     Assert (Test-GlassShadowUnder $Hwnd) "$script:prefix $Name has the shared glass shadow round it"
+    # Drawn: glass (light or dark, blurred or solid) is never black. A
+    # popup the web view hasn't drawn into yet shows black.
+    $inset = 6
+    $w = $p.Right - $p.Left - 2 * $inset; $h = $p.Bottom - $p.Top - 2 * $inset
+    if ($w -gt 0 -and $h -gt 0) {
+        $card = Get-ScreenBitmap ($p.Left + $inset) ($p.Top + $inset) $w $h
+        $black = 0; $all = 0
+        for ($y = 0; $y -lt $h; $y += 3) {
+            for ($x = 0; $x -lt $w; $x += 3) {
+                $c = $card.GetPixel($x, $y); $all++
+                if ([math]::Max($c.R, [math]::Max($c.G, $c.B)) -lt 16) { $black++ }
+            }
+        }
+        $card.Dispose()
+        Assert ($black * 5 -lt $all * 2) "$script:prefix $Name is drawn ($black of $all samples black)"
+    }
     $d = Get-WindowRect (Get-DockHwnd)
     Save-Region ($p.Left - 32) ($p.Top - 24) ($p.Right + 32) $d.Bottom "$script:prefix-$Name"
 }
@@ -809,6 +825,33 @@ function Test-TrayTiles {
                     Assert ($null -ne $script:found) "$script:prefix the clock drops the seconds straight after Hide seconds"
                     Wait-Until -TimeoutMs 5000 -What 'seconds saved off' -Condition { -not (Get-ClockSecondsSaved) } | Out-Null
                     Assert (-not (Get-ClockSecondsSaved)) "$script:prefix Hide seconds is saved in settings.json"
+
+                    # Reorder from the keyboard: the battery one place on,
+                    # shown at once and saved; then back.
+                    $registered = (Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'shortcut: focuses the dock' } | Select-Object -First 1
+                    $shortcut = if ($registered -match 'Ctrl\+Win\+Alt\+D') { [byte[]](0x11, 0x5B, 0x12, 0x44) } else { [byte[]](0x5B, 0x12, 0x44) }
+                    Send-Keys $shortcut
+                    Wait-Until -TimeoutMs 3000 -What 'focus in the dock' -Condition { $null -ne [Windows.Automation.AutomationElement]::FocusedElement } | Out-Null
+                    $battery = Wait-Button '^Battery 82%$'
+                    $battery.SetFocus()
+                    Start-Sleep -Milliseconds 150
+                    $since = Get-LogLength
+                    Send-Keys ([byte[]](0x12, 0x10, 0x27))
+                    Wait-Until -TimeoutMs 5000 -What 'order saved' -Condition { (Read-LogSince $since) -match 'tray: order saved' } | Out-Null
+                    $saved = (Get-Content (Join-Path $script:DataDir 'settings.json') -Raw | ConvertFrom-Json).dock.trayOrder -join ','
+                    Assert ($saved -eq 'wifi,battery,sound,clock') "$script:prefix Alt+Shift+Right moves the battery one place on, saved ($saved)"
+                    $b = (Wait-Button '^Battery 82%$').Current.BoundingRectangle
+                    $w = (Wait-Button '^Wi-Fi, ').Current.BoundingRectangle
+                    Assert ($b.Left -gt $w.Left) "$script:prefix the battery tile is drawn after Wi-Fi ($($b.Left) > $($w.Left))"
+                    Move-Pointer 0 0
+                    Start-Sleep -Milliseconds 400
+                    Save-Tray 'j-battery-moved' $scale
+                    $since = Get-LogLength
+                    Send-Keys ([byte[]](0x12, 0x10, 0x25))
+                    Wait-Until -TimeoutMs 5000 -What 'order saved back' -Condition { (Read-LogSince $since) -match 'tray: order saved' } | Out-Null
+                    $saved = (Get-Content (Join-Path $script:DataDir 'settings.json') -Raw | ConvertFrom-Json).dock.trayOrder -join ','
+                    Assert ($saved -eq 'battery,wifi,sound,clock') "$script:prefix Alt+Shift+Left puts it back, saved ($saved)"
+                    Send-Keys ([byte[]](0x1B))
                 } catch {
                     Assert $false "$script:prefix $($sample.Shot): $($_.Exception.Message)"
                     Get-DockButtons | ForEach-Object { Write-Host "  button: $($_.Current.Name)" }

@@ -343,6 +343,14 @@ pub struct TrayView {
     pub wifi: Option<WifiView>,
     pub sound: Option<SoundView>,
     pub clock: ClockView,
+    /// All four tiles in the user's order; one that is `null` above is
+    /// skipped where it stands.
+    pub order: Vec<TrayTile>,
+}
+
+/// The order as the page gets it.
+pub fn order_view(order: kaleo_core::settings::TrayOrder) -> Vec<TrayTile> {
+    order.tiles().into_iter().map(TrayTile::from).collect()
 }
 
 /// Something a tile shows changed: the whole tray again.
@@ -526,6 +534,43 @@ pub enum TrayTile {
     Wifi,
     Sound,
     Clock,
+}
+
+impl From<kaleo_core::settings::TrayTile> for TrayTile {
+    fn from(tile: kaleo_core::settings::TrayTile) -> Self {
+        use kaleo_core::settings::TrayTile as Saved;
+        match tile {
+            Saved::Battery => Self::Battery,
+            Saved::Wifi => Self::Wifi,
+            Saved::Sound => Self::Sound,
+            Saved::Clock => Self::Clock,
+        }
+    }
+}
+
+impl From<TrayTile> for kaleo_core::settings::TrayTile {
+    fn from(tile: TrayTile) -> Self {
+        match tile {
+            TrayTile::Battery => Self::Battery,
+            TrayTile::Wifi => Self::Wifi,
+            TrayTile::Sound => Self::Sound,
+            TrayTile::Clock => Self::Clock,
+        }
+    }
+}
+
+/// The tiles dragged (or moved with Alt+Shift and an arrow) into a new
+/// order: shown at once and saved. Each tile counts once; any left out
+/// keep their default place.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)]
+fn set_tray_order(order: Vec<TrayTile>) {
+    let order = kaleo_core::settings::TrayOrder::new(order.into_iter().map(Into::into));
+    #[cfg(windows)]
+    crate::tray::save_order(order);
+    #[cfg(not(windows))]
+    let _ = order;
 }
 
 /// A click on a tile (or Enter on it): until the Control Center comes, it
@@ -1111,6 +1156,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             set_output,
             set_preview_hovered,
             set_radio,
+            set_tray_order,
             set_volume,
             show_preview,
             show_tile_tooltip,

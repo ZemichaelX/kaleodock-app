@@ -16,7 +16,7 @@ use crate::apps::AppsSettings;
 
 /// Current settings format. Bump it and add a step to [`migrate`] when the
 /// shape changes.
-pub const SETTINGS_VERSION: u32 = 5;
+pub const SETTINGS_VERSION: u32 = 6;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -46,6 +46,85 @@ pub struct DockSettings {
     /// "Show seconds on the clock" (Figma 827:43706): the clock tile reads
     /// 21:27:08 and is a little wider. Off by default, as on Windows.
     pub clock_seconds: bool,
+    /// The tray tiles' order, as the user dragged them.
+    pub tray_order: TrayOrder,
+}
+
+/// One of our tray tiles.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TrayTile {
+    Battery,
+    Wifi,
+    Sound,
+    Clock,
+}
+
+impl TrayTile {
+    fn named(name: &str) -> Option<Self> {
+        match name {
+            "battery" => Some(Self::Battery),
+            "wifi" => Some(Self::Wifi),
+            "sound" => Some(Self::Sound),
+            "clock" => Some(Self::Clock),
+            _ => None,
+        }
+    }
+}
+
+/// The four tray tiles, each once. Read from a list leniently: a name we
+/// don't know (a hand edit) is skipped and a tile left out goes back in its
+/// default place, so the file never counts as broken for this.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "Vec<String>", into = "Vec<TrayTile>")]
+pub struct TrayOrder([TrayTile; 4]);
+
+impl TrayOrder {
+    /// As Windows has them: battery, network, sound, then the clock.
+    pub const DEFAULT: Self = Self([
+        TrayTile::Battery,
+        TrayTile::Wifi,
+        TrayTile::Sound,
+        TrayTile::Clock,
+    ]);
+
+    /// `tiles` in their order, each kept once; any left out follow in
+    /// their default order.
+    #[must_use]
+    pub fn new(tiles: impl IntoIterator<Item = TrayTile>) -> Self {
+        let mut order = Self::DEFAULT.0;
+        let mut placed = 0;
+        for tile in tiles.into_iter().chain(Self::DEFAULT.0) {
+            if placed < order.len() && !order[..placed].contains(&tile) {
+                order[placed] = tile;
+                placed += 1;
+            }
+        }
+        Self(order)
+    }
+
+    #[must_use]
+    pub const fn tiles(self) -> [TrayTile; 4] {
+        self.0
+    }
+}
+
+impl Default for TrayOrder {
+    fn default() -> Self {
+        Self::DEFAULT
+    }
+}
+
+impl From<Vec<String>> for TrayOrder {
+    fn from(names: Vec<String>) -> Self {
+        Self::new(names.iter().filter_map(|name| TrayTile::named(name)))
+    }
+}
+
+impl From<TrayOrder> for Vec<TrayTile> {
+    fn from(order: TrayOrder) -> Self {
+        order.0.to_vec()
+    }
 }
 
 impl Default for DockSettings {
@@ -54,6 +133,7 @@ impl Default for DockSettings {
             size: DockSize::M,
             reserve_space: true,
             clock_seconds: false,
+            tray_order: TrayOrder::DEFAULT,
         }
     }
 }
@@ -141,6 +221,14 @@ pub fn migrate(mut doc: Value) -> Result<(Settings, u32), SettingsError> {
         // v5 added the clock's seconds option, off.
         if let Some(dock) = obj.get_mut("dock").and_then(Value::as_object_mut) {
             dock.entry("clockSeconds").or_insert(Value::Bool(false));
+        }
+    }
+    if from < 6 {
+        // v6 lets the tray tiles be reordered: Windows' order to start.
+        let order = serde_json::to_value(TrayOrder::DEFAULT)
+            .map_err(|err| SettingsError::Invalid(err.to_string()))?;
+        if let Some(dock) = obj.get_mut("dock").and_then(Value::as_object_mut) {
+            dock.entry("trayOrder").or_insert(order);
         }
     }
     obj.insert("version".into(), Value::from(SETTINGS_VERSION));
@@ -264,6 +352,7 @@ mod tests {
             size: DockSize::L,
             reserve_space: false,
             clock_seconds: true,
+            tray_order: TrayOrder::new([TrayTile::Clock, TrayTile::Sound]),
         };
         store.save(&settings)?;
         assert_eq!(store.load(), (settings, LoadOutcome::Loaded));
@@ -271,6 +360,14 @@ mod tests {
         assert!(text.contains(r#""mode": "autoHide""#));
         assert!(text.contains(r#""size": "l""#));
         assert!(text.contains(r#""reserveSpace": false"#));
+        assert!(text.contains(
+            r#""trayOrder": [
+      "clock",
+      "sound",
+      "battery",
+      "wifi"
+    ]"#
+        ));
         Ok(())
     }
 
@@ -337,6 +434,45 @@ mod tests {
         assert!(!settings.dock.reserve_space);
         assert!(!settings.dock.clock_seconds);
         assert!(settings.apps.imported_taskbar_pins);
+        Ok(())
+    }
+
+    #[test]
+    fn version_5_gets_the_tiles_in_windows_order() -> TestResult {
+        let (_dir, store) = store()?;
+        std::fs::write(
+            store.path(),
+            br#"{"version":5,"taskbar":{"mode":"full"},"dock":{"size":"m","reserveSpace":true,
+                "clockSeconds":true},"apps":{"pinned":[],"importedTaskbarPins":true}}"#,
+        )?;
+        let (settings, outcome) = store.load();
+        assert_eq!(outcome, LoadOutcome::Migrated { from: 5 });
+        assert!(settings.dock.clock_seconds);
+        assert_eq!(settings.dock.tray_order, TrayOrder::DEFAULT);
+        assert_eq!(store.load(), (settings, LoadOutcome::Loaded));
+        Ok(())
+    }
+
+    #[test]
+    fn a_hand_edited_tile_order_is_mended_not_rejected() -> TestResult {
+        let (_dir, store) = store()?;
+        std::fs::write(
+            store.path(),
+            br#"{"version":6,"taskbar":{"mode":"full"},"dock":{"size":"m","reserveSpace":true,
+                "clockSeconds":false,"trayOrder":["sound","bluetooth","sound","clock"]},
+                "apps":{"pinned":[],"importedTaskbarPins":true}}"#,
+        )?;
+        let (settings, outcome) = store.load();
+        assert_eq!(outcome, LoadOutcome::Loaded);
+        assert_eq!(
+            settings.dock.tray_order.tiles(),
+            [
+                TrayTile::Sound,
+                TrayTile::Clock,
+                TrayTile::Battery,
+                TrayTile::Wifi
+            ]
+        );
         Ok(())
     }
 

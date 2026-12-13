@@ -52,10 +52,20 @@ const MOVE_TIMEOUT: Duration = Duration::from_millis(1500);
 
 /// Tauri's default WebView2 switches, which we keep.
 /// Chromium features we turn off in every web view: Edge's out-of-process
-/// UI and PDF viewer, and `SmartScreen` (we load only our own pages).
+/// UI and PDF viewer, `SmartScreen` (we load only our own pages), and
+/// native occlusion tracking. While the popups' window is hidden or veiled
+/// (a 1 px region) Chromium counts it as covered and stops presenting
+/// frames; a new region alone doesn't make it look again, so a popup could
+/// come up black (CI caught the first tooltip after start, light tone).
+/// Our pages draw nothing while idle, so there is nothing to throttle.
 /// Chromium reads only the last `--disable-features`, so every one goes in
 /// this list.
-const DISABLED_FEATURES: &[&str] = &["msWebOOUI", "msPdfOOUI", "msSmartScreenProtection"];
+const DISABLED_FEATURES: &[&str] = &[
+    "msWebOOUI",
+    "msPdfOOUI",
+    "msSmartScreenProtection",
+    "CalculateNativeWinOcclusion",
+];
 
 /// Chromium features we turn on in every web view: the network service runs
 /// in the browser process, not a process of its own. Measured on CI at
@@ -575,6 +585,11 @@ impl DockController {
             info!(seconds = settings.clock_seconds, "clock seconds changed");
             crate::tray::set_seconds(settings.clock_seconds);
             self.settings.clock_seconds = settings.clock_seconds;
+        }
+        if settings.tray_order != self.settings.tray_order {
+            info!(order = ?settings.tray_order.tiles(), "tray order changed");
+            crate::tray::set_order(settings.tray_order);
+            self.settings.tray_order = settings.tray_order;
         }
         if settings == self.settings {
             return;

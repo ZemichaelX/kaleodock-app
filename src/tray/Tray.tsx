@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, MouseEvent, PointerEvent, WheelEvent } from "react";
-import type { PxRect, TrayCore, TrayView } from "../ipc/core";
+import type { PxRect, TrayCore, TrayTile, TrayView } from "../ipc/core";
 import { TOOLTIP_DWELL_MS } from "../dock/usePreviewTrigger";
 import { clockFormatter, untilNextTick } from "./clock";
+import { useTileOrder } from "./useTileOrder";
+import type { SlotProps } from "./useTileOrder";
 import "./Tray.css";
 
 type Battery = NonNullable<TrayView["battery"]>;
@@ -153,18 +155,19 @@ function useTileTooltip(core: TrayCore, tile: "battery" | "sound") {
   return { hide, hover: { onPointerEnter: rest, onPointerLeave: hide, onPointerDownCapture: hide } };
 }
 
-function BatteryTile({ battery, core }: { battery: Battery; core: TrayCore }) {
+function BatteryTile({ battery, core, slot }: { battery: Battery; core: TrayCore; slot: SlotProps }) {
   const moving = battery.charging && battery.percent < 100;
   const { hover } = useTileTooltip(core, "battery");
   return (
     <button
       type="button"
       {...hover}
+      {...slot}
       className="tile tile-battery"
       data-level={batteryLevel(battery.percent)}
       data-moving={moving ? "" : undefined}
       aria-label={batteryLabel(battery)}
-      style={{ "--battery-level": String(battery.percent / 100) } as React.CSSProperties}
+      style={{ ...slot.style, "--battery-level": String(battery.percent / 100) } as React.CSSProperties}
       onClick={() => void core.openTile("battery")}
     >
       <span className="battery-liquid" aria-hidden="true">
@@ -179,10 +182,11 @@ function BatteryTile({ battery, core }: { battery: Battery; core: TrayCore }) {
   );
 }
 
-function WifiTile({ wifi, core }: { wifi: Wifi; core: TrayCore }) {
+function WifiTile({ wifi, core, slot }: { wifi: Wifi; core: TrayCore; slot: SlotProps }) {
   return (
     <button
       type="button"
+      {...slot}
       className="tile tile-wifi"
       data-state={wifi.state}
       aria-label={wifiLabel(wifi)}
@@ -194,7 +198,7 @@ function WifiTile({ wifi, core }: { wifi: Wifi; core: TrayCore }) {
   );
 }
 
-function SoundTile({ sound, core }: { sound: Sound; core: TrayCore }) {
+function SoundTile({ sound, core, slot }: { sound: Sound; core: TrayCore; slot: SlotProps }) {
   // While the knob is held, the tile shows where it is, not the last value
   // Windows reported, so the knob never jumps back under the pointer.
   const [held, setHeld] = useState<number | null>(null);
@@ -242,6 +246,7 @@ function SoundTile({ sound, core }: { sound: Sound; core: TrayCore }) {
   const name = sound.headphones ? "Headphones" : "Speakers";
   return (
     <div
+      {...slot}
       className="tile tile-sound"
       data-muted={sound.muted ? "" : undefined}
       onWheel={onWheel}
@@ -292,7 +297,7 @@ function SoundTile({ sound, core }: { sound: Sound; core: TrayCore }) {
   );
 }
 
-function ClockTile({ clock, core }: { clock: TrayView["clock"]; core: TrayCore }) {
+function ClockTile({ clock, core, slot }: { clock: TrayView["clock"]; core: TrayCore; slot: SlotProps }) {
   const format = useMemo(() => clockFormatter(clock), [clock]);
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
@@ -316,6 +321,7 @@ function ClockTile({ clock, core }: { clock: TrayView["clock"]; core: TrayCore }
   return (
     <button
       type="button"
+      {...slot}
       className="tile tile-clock"
       data-seconds={clock.seconds ? "" : undefined}
       aria-label={`${text.time}, ${text.day}`}
@@ -341,22 +347,54 @@ interface TrayProps {
   core: TrayCore;
 }
 
+const NO_ORDER: readonly TrayTile[] = ["battery", "wifi", "sound", "clock"];
+
 /**
  * The tray tiles at the dock's end (Figma "Dock system tiles" 425:22901):
- * battery, Wi-Fi and sound, each only when the PC has one, then the clock,
- * which never drops. In the same Clear glass as the dock. When the apps
- * need the room, the dock sets `data-layout="icon"` on this group and the
- * first three collapse to their glyphs (Figma 392:21287).
+ * battery, Wi-Fi and sound, each only when the PC has one, and the clock,
+ * which never drops, in the order the user dragged them (Windows' order
+ * to start). In the same Clear glass as the dock. When the apps need the
+ * room, the dock sets `data-layout="icon"` on this group and battery,
+ * Wi-Fi and sound collapse to their glyphs (Figma 392:21287).
  */
 export function Tray({ core }: TrayProps) {
   const tray = useTray(core);
+  const group = useRef<HTMLDivElement>(null);
+  const has = (tile: TrayTile) => tile === "clock" || (tray !== null && tray[tile] !== null);
+  const order = useTileOrder(
+    group,
+    tray?.order ?? NO_ORDER,
+    has,
+    (next) => void core.setTrayOrder(next),
+    () => void core.hideTooltip(),
+  );
   if (!tray) return null;
+  const tile = (key: TrayTile) => {
+    const slot = order.slot(key);
+    switch (key) {
+      case "battery":
+        return tray.battery && <BatteryTile key={key} battery={tray.battery} core={core} slot={slot} />;
+      case "wifi":
+        return tray.wifi && <WifiTile key={key} wifi={tray.wifi} core={core} slot={slot} />;
+      case "sound":
+        return tray.sound && <SoundTile key={key} sound={tray.sound} core={core} slot={slot} />;
+      case "clock":
+        return <ClockTile key={key} clock={tray.clock} core={core} slot={slot} />;
+    }
+  };
   return (
-    <div className="tray" role="group" aria-label="System">
-      {tray.battery && <BatteryTile battery={tray.battery} core={core} />}
-      {tray.wifi && <WifiTile wifi={tray.wifi} core={core} />}
-      {tray.sound && <SoundTile sound={tray.sound} core={core} />}
-      <ClockTile clock={tray.clock} core={core} />
+    <div
+      ref={group}
+      className="tray"
+      role="group"
+      aria-label="System"
+      data-dragging={order.dragging ? "" : undefined}
+      {...order.handlers}
+    >
+      {order.shown.map(tile)}
+      <span className="tray-status" role="status" aria-live="polite">
+        {order.announcement}
+      </span>
     </div>
   );
 }

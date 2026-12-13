@@ -476,6 +476,13 @@ view differs. Nothing polls.
   list, sound settings, the notification centre) until the Control Center
   lands. Right-click on the clock: Show seconds or Hide seconds, and Date
   and time settings.
+- The tiles can be reordered: dragged along the tray (the others slide
+  to open its place; the volume slider keeps its own drag), or moved one
+  place with Alt+Shift and an arrow while one has the focus, as apps are.
+  Narrator says where it went. The order is `dock.trayOrder` in
+  settings.json, all four tiles, Windows' order to start. A tile the PC
+  lacks keeps its place in the list, so it comes back there; a hand edit
+  with a name we don't know or a tile left out is mended, not rejected.
 - "Show seconds" is `dock.clockSeconds` in settings.json: saved from the
   menu, applied live, also when the file is edited by hand.
 - The log has state changes (charging, Wi-Fi off or connected, headphones,
@@ -784,7 +791,7 @@ settings; the uninstaller's "Also remove my settings" checkbox (or
 
 | File | Written how |
 |---|---|
-| `settings.json` | Version 5 (v2 gained the `dock` section: size and "Keep windows clear of the dock"; v3 the `apps` section: pinned apps, and whether the taskbar's pins were copied in; v4 copies packaged pins in again; v5 the clock's `clockSeconds`). Migrated on load, atomic write (temp file, flush, rename). A damaged file is kept as `settings.corrupt-<time>.json` and defaults are used. A file from a newer version is never overwritten. |
+| `settings.json` | Version 6 (v2 gained the `dock` section: size and "Keep windows clear of the dock"; v3 the `apps` section: pinned apps, and whether the taskbar's pins were copied in; v4 copies packaged pins in again; v5 the clock's `clockSeconds`; v6 the tray tiles' `trayOrder`). Migrated on load, atomic write (temp file, flush, rename). A damaged file is kept as `settings.corrupt-<time>.json` and defaults are used. A file from a newer version is never overwritten. |
 | `taskbar-journal.json` | Atomic write; exists only while the taskbar is hidden |
 | `logs\kaleo.log`, `logs\watchdog.log` | Rotating, 1 MB x 4 and 128 KB x 2. Local only. "Copy diagnostics" in the dock menu copies the last 200 lines, versions and settings, with the user's profile path masked |
 | `WebView2\` | The shared WebView2 profile |

@@ -20,7 +20,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use kaleo_core::control::{OutputDevice, OutputSwitch, RadioKind, RadioState, SettingsPage};
 use kaleo_core::notes::{self, BatteryTime};
-use kaleo_core::settings::{LoadOutcome, SettingsStore};
+use kaleo_core::settings::{DockSettings, LoadOutcome, SettingsStore, TrayOrder};
 use kaleo_core::tray::{Battery, ClockFormat, Link, Output, Signal, Sound, Wake, Wifi, network};
 use kaleo_core::win::audio::Audio;
 use kaleo_core::win::brightness::Brightness;
@@ -36,7 +36,7 @@ use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 
 use crate::ipc::{
     BatteryView, ClockView, ControlChanged, ControlView, OutputView, PxRect, RadioTile, RadioView,
-    SoundView, TrayChanged, TrayTile, TrayView, WifiView, WiredLink,
+    SoundView, TrayChanged, TrayTile, TrayView, WifiView, WiredLink, order_view,
 };
 
 /// What woke the thread.
@@ -49,6 +49,8 @@ enum Message {
     /// Windows broadcast a settings change: the clock's format may differ.
     Settings,
     Seconds(bool),
+    /// The tiles' order changed (dragged, or settings.json edited).
+    Order(TrayOrder),
     SetVolume(u8),
     SetMuted(bool),
     /// The Control Center opened or closed.
@@ -70,13 +72,13 @@ static CURRENT: Mutex<Option<TrayView>> = Mutex::new(None);
 static CONTROL: Mutex<Option<ControlView>> = Mutex::new(None);
 
 /// Starts the thread; it reads everything once and tells the dock.
-pub fn start(app: &AppHandle, seconds: bool) {
+pub fn start(app: &AppHandle, saved: DockSettings) {
     let (sender, messages) = channel();
     let wakes = sender.clone();
     let app = app.clone();
     let spawned = std::thread::Builder::new()
         .name("tray".into())
-        .spawn(move || run(&app, &wakes, &messages, seconds));
+        .spawn(move || run(&app, &wakes, &messages, saved));
     match spawned {
         Ok(_) => {
             let _ = SENDER.set(Mutex::new(sender));
@@ -101,6 +103,11 @@ pub fn settings_changed() {
 /// "Show seconds on the clock" changed.
 pub fn set_seconds(seconds: bool) {
     send(Message::Seconds(seconds));
+}
+
+/// The tiles' order changed.
+pub fn set_order(order: TrayOrder) {
+    send(Message::Order(order));
 }
 
 pub fn set_volume(percent: u8) {
@@ -178,10 +185,26 @@ pub fn open(tile: TrayTile) {
 /// Dock is never overwritten.
 pub fn save_seconds(seconds: bool) {
     set_seconds(seconds);
-    std::thread::spawn(move || write_seconds(seconds));
+    std::thread::spawn(move || {
+        if write_dock(|dock| dock.clock_seconds = seconds) {
+            info!(seconds, "clock: seconds saved");
+        }
+    });
 }
 
-fn write_seconds(seconds: bool) {
+/// The tiles dragged into a new order: shown at once and saved.
+pub fn save_order(order: TrayOrder) {
+    set_order(order);
+    std::thread::spawn(move || {
+        if write_dock(|dock| dock.tray_order = order) {
+            info!(order = ?order.tiles(), "tray: order saved");
+        }
+    });
+}
+
+/// Changes the dock's section of settings.json, keeping everything else
+/// in it. A file from a newer Kaleo Dock is never overwritten.
+fn write_dock(change: impl FnOnce(&mut DockSettings)) -> bool {
     let store = SettingsStore::in_dir(&taskbar_guard::paths::data_dir());
     let (mut settings, outcome) = match store.read() {
         Ok(settings) => (settings, LoadOutcome::Loaded),
@@ -190,14 +213,17 @@ fn write_seconds(seconds: bool) {
     if let LoadOutcome::NewerVersionKept { version } = outcome {
         warn!(
             version,
-            "clock: seconds not saved, the settings file is from a newer Kaleo Dock"
+            "tray: not saved, the settings file is from a newer Kaleo Dock"
         );
-        return;
+        return false;
     }
-    settings.dock.clock_seconds = seconds;
+    change(&mut settings.dock);
     match store.save(&settings) {
-        Ok(()) => info!(seconds, "clock: seconds saved"),
-        Err(err) => warn!(%err, "clock: seconds not saved"),
+        Ok(()) => true,
+        Err(err) => {
+            warn!(%err, "tray: not saved");
+            false
+        }
     }
 }
 
@@ -411,7 +437,13 @@ fn switch_output(audio: Option<&Audio>, id: &str) {
     }
 }
 
-fn run(app: &AppHandle, wakes: &Sender<Message>, messages: &Receiver<Message>, seconds: bool) {
+fn run(
+    app: &AppHandle,
+    wakes: &Sender<Message>,
+    messages: &Receiver<Message>,
+    saved: DockSettings,
+) {
+    let seconds = saved.clock_seconds;
     // SAFETY: this thread's first COM call; it stays initialised for the
     // thread's life. The audio objects live and die on this thread.
     let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
@@ -426,6 +458,7 @@ fn run(app: &AppHandle, wakes: &Sender<Message>, messages: &Receiver<Message>, s
         wifi: Some(network_view(wifi.as_ref())),
         sound: audio.as_ref().and_then(Audio::sound).map(sound_view),
         clock: clock_view(clock::format(), seconds),
+        order: order_view(saved.tray_order),
     };
     #[cfg(feature = "bench")]
     let sample = crate::bench::tray_sample();
@@ -433,6 +466,7 @@ fn run(app: &AppHandle, wakes: &Sender<Message>, messages: &Receiver<Message>, s
     if let Some(sample) = &sample {
         view.clone_from(sample);
         view.clock.seconds = seconds;
+        view.order = order_view(saved.tray_order);
     }
     info!(
         battery = view.battery.is_some(),
@@ -474,6 +508,7 @@ fn run(app: &AppHandle, wakes: &Sender<Message>, messages: &Receiver<Message>, s
                     }
                 }
                 Message::Seconds(on) => next.clock.seconds = *on,
+                Message::Order(order) => next.order = order_view(*order),
                 Message::Tooltip(tile, anchor) => {
                     show_note(*tile, *anchor, audio.as_ref(), view.clock.hour12, sampled);
                 }
@@ -484,29 +519,13 @@ fn run(app: &AppHandle, wakes: &Sender<Message>, messages: &Receiver<Message>, s
         if control_read {
             control.read(app, audio.as_ref());
         }
-        let has = |wanted: &[Message]| batch.iter().any(|message| wanted.contains(message));
-        if has(&[Message::Power]) {
-            next.battery = power::battery().map(battery_view);
-        }
-        if has(&[Message::Wifi]) {
-            next.wifi = Some(network_view(wifi.as_ref()));
-        }
-        if has(&[Message::Volume, Message::Devices])
-            || batch
-                .iter()
-                .any(|message| matches!(message, Message::SetVolume(_) | Message::SetMuted(_)))
-        {
-            next.sound = audio.as_ref().and_then(Audio::sound).map(sound_view);
-        }
-        if has(&[Message::Settings]) {
-            let format = clock::format();
-            next.clock = clock_view(format, next.clock.seconds);
-        }
+        reread(&mut next, &batch, wifi.as_ref(), audio.as_ref());
         #[cfg(feature = "bench")]
         if let Some(sample) = &sample {
-            let seconds = next.clock.seconds;
+            let (seconds, order) = (next.clock.seconds, next.order.clone());
             next.clone_from(sample);
             next.clock.seconds = seconds;
+            next.order = order;
         }
         if next == view {
             continue;
@@ -515,6 +534,27 @@ fn run(app: &AppHandle, wakes: &Sender<Message>, messages: &Receiver<Message>, s
         log_change(&view, &next);
         view = next;
         publish(app, &view);
+    }
+}
+
+/// Reads again each part a message in `batch` says changed.
+fn reread(next: &mut TrayView, batch: &[Message], wifi: Option<&WifiWatch>, audio: Option<&Audio>) {
+    let has = |wanted: &[Message]| batch.iter().any(|message| wanted.contains(message));
+    if has(&[Message::Power]) {
+        next.battery = power::battery().map(battery_view);
+    }
+    if has(&[Message::Wifi]) {
+        next.wifi = Some(network_view(wifi));
+    }
+    if has(&[Message::Volume, Message::Devices])
+        || batch
+            .iter()
+            .any(|message| matches!(message, Message::SetVolume(_) | Message::SetMuted(_)))
+    {
+        next.sound = audio.and_then(Audio::sound).map(sound_view);
+    }
+    if has(&[Message::Settings]) {
+        next.clock = clock_view(clock::format(), next.clock.seconds);
     }
 }
 
@@ -542,6 +582,9 @@ fn log_change(before: &TrayView, after: &TrayView) {
     let output = |view: &TrayView| view.sound.map(|sound| sound.headphones);
     if output(before) != output(after) {
         info!(headphones = ?output(after), "tray: playback device changed");
+    }
+    if before.order != after.order {
+        info!(order = ?after.order, "tray: tiles reordered");
     }
     if before.clock != after.clock {
         info!(

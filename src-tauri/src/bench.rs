@@ -313,7 +313,17 @@ impl Drop for NativeSurface {
 /// `TrayView` as JSON. The seconds option still follows the settings.
 pub fn tray_sample() -> Option<crate::ipc::TrayView> {
     let json = std::env::var("KALEO_TRAY_SAMPLE").ok()?;
-    match serde_json::from_str(&json) {
+    // A sample may leave the order out (the tray thread puts the saved one
+    // in anyway).
+    let sample = serde_json::from_str::<serde_json::Value>(&json).map(|mut sample| {
+        if let Some(fields) = sample.as_object_mut() {
+            fields
+                .entry("order")
+                .or_insert_with(|| serde_json::json!(["battery", "wifi", "sound", "clock"]));
+        }
+        sample
+    });
+    match sample.and_then(serde_json::from_value) {
         Ok(view) => {
             info!("tray: showing the sample from KALEO_TRAY_SAMPLE");
             Some(view)
