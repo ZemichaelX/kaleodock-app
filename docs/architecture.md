@@ -73,11 +73,9 @@ are never on screen together share a window. See "Measurements" for why.
   the Figma App menu (464:27614) by `src/menu/Menu.tsx`. The core sizes and
   places it (`kaleo_core::menu`): centred over the icon it belongs to, 8 DIP
   beside the glass, slid along the dock just enough to stay on the screen,
-  never over the dock. It is shown veiled (cloaked, and clipped to one
-  pixel so it takes no clicks), the UI paints the menu and answers
-  `menu_drawn`, and only then is the card clipped to its shape and
-  unveiled, so a stale menu never flashes and Windows composes the blur
-  with the card's shape from its first frame. It takes the keyboard while open, as the
+  never over the dock. It is shown clipped to one pixel, the UI paints the
+  menu and answers `menu_drawn`, and only then is the card revealed, so a
+  stale menu never flashes. It takes the keyboard while open, as the
   taskbar's menus do, and closes on a choice, Esc, losing the keyboard, a
   press on the dock or a second right-click on its app. Closing without a
   choice gives the keyboard back to the window that was in front. It

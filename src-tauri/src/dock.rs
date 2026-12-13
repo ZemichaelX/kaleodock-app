@@ -52,20 +52,10 @@ const MOVE_TIMEOUT: Duration = Duration::from_millis(1500);
 
 /// Tauri's default WebView2 switches, which we keep.
 /// Chromium features we turn off in every web view: Edge's out-of-process
-/// UI and PDF viewer, `SmartScreen` (we load only our own pages), and
-/// native occlusion tracking. The popups' window waits cloaked while its
-/// page lays out (`popup::veil`), and Chromium counts a cloaked window as
-/// covered: it would stop presenting frames, and the popup's first frame
-/// would come late. Our pages draw nothing while idle, so there is nothing
-/// to throttle.
+/// UI and PDF viewer, and `SmartScreen` (we load only our own pages).
 /// Chromium reads only the last `--disable-features`, so every one goes in
 /// this list.
-const DISABLED_FEATURES: &[&str] = &[
-    "msWebOOUI",
-    "msPdfOOUI",
-    "msSmartScreenProtection",
-    "CalculateNativeWinOcclusion",
-];
+const DISABLED_FEATURES: &[&str] = &["msWebOOUI", "msPdfOOUI", "msSmartScreenProtection"];
 
 /// Chromium features we turn on in every web view: the network service runs
 /// in the browser process, not a process of its own. Measured on CI at

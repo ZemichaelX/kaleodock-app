@@ -12,10 +12,9 @@
 //! else to the window that had it (`docs/dock-behaviour.md`).
 //!
 //! It is shown in two steps so a stale frame never flashes: the window is
-//! put on screen veiled (cloaked, so nothing of it shows), the UI paints
-//! the menu and answers `menu_drawn`, and only then is the card clipped to
-//! its shape and revealed. If the answer never comes the card is revealed
-//! anyway a moment later.
+//! put on screen clipped to one clear pixel, the UI paints the menu and
+//! answers `menu_drawn`, and only then is the card revealed. If the answer
+//! never comes the card is revealed anyway a moment later.
 //!
 //! Everything here runs on the main thread, where the window lives.
 
@@ -442,7 +441,6 @@ impl Menus {
         );
         self.shadow
             .show(self.hwnd, open.rect, RADIUS_DIP, open.scale, open.look.dark);
-        popup::unveil(self.hwnd);
         let active = popup::take_foreground(self.hwnd);
         if !active {
             warn!("menus: Windows kept the keyboard elsewhere");

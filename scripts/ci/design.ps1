@@ -147,21 +147,26 @@ function Save-Popup([IntPtr]$Hwnd, [string]$Name) {
     Assert ($kind -eq 3 -and $clip -eq $size) "$script:prefix $Name clipped to its rounded card (region kind $kind, $clip; window $size)"
     # The shared shadow, drawn by a window of its own round the glass.
     Assert (Test-GlassShadowUnder $Hwnd) "$script:prefix $Name has the shared glass shadow round it"
-    Assert (-not (Test-Cloaked $Hwnd)) "$script:prefix $Name is uncloaked"
     Assert-CardDrawn $p $Name
     $d = Get-WindowRect (Get-DockHwnd)
     Save-Region ($p.Left - 32) ($p.Top - 24) ($p.Right + 32) $d.Bottom "$script:prefix-$Name"
 }
 
+# Whether this machine draws Windows' blur behind a window at all
+# (blur-check.ps1). Where it draws it black, every popup card is its fill
+# over black, so a black card can't be told from a fault.
+$script:blurCheck = "$(& (Get-Process -Id $PID).Path -NoProfile -File (Join-Path $PSScriptRoot 'blur-check.ps1'))".Trim()
+Write-Host "blur behind a plain window on this machine: $script:blurCheck"
+
 # The card shows its glass over what is behind it. The fill is
 # translucent, so over a backdrop that isn't dark the card can't be much
-# darker than that backdrop: a card Windows composed without its blur shows
-# the fill over black (CI saw #191818 light, #07080A dark). Compared with
-# the backdrop just above and beside the window (the shadow falls mostly
-# below), as medians of the brightest channel. Over a dark backdrop black is
-# what correct glass looks like, so there is nothing to tell apart.
+# darker than that backdrop: a card drawn without its blur shows the fill
+# over black. Compared with the backdrop just above and beside the window
+# (the shadow falls mostly below), as medians of the brightest channel.
+# Not judged with transparency effects off (the fill is opaque), over a
+# dark backdrop (black is then what correct glass looks like), or where
+# this machine draws the blur black.
 function Assert-CardDrawn($Rect, [string]$Name) {
-    # With transparency effects off the fill is opaque: nothing is behind.
     if ($script:prefix -like '*-solid') { return }
     $inset = 6
     $w = $Rect.Right - $Rect.Left - 2 * $inset; $h = $Rect.Bottom - $Rect.Top - 2 * $inset
@@ -179,11 +184,13 @@ function Assert-CardDrawn($Rect, [string]$Name) {
     $cardMid = ($inside | Sort-Object)[[int]($inside.Count / 2)]
     $aroundMid = ($around | Sort-Object)[[int]($around.Count / 2)]
     $detail = "card $cardMid, around it $aroundMid"
-    if ($aroundMid -lt 48) {
+    if ($script:blurCheck -notlike 'blur*') {
+        Write-Host "  $script:prefix $Name drawn: not judged, this machine draws the blur black ($detail)"
+    } elseif ($aroundMid -lt 48) {
         Write-Host "  $script:prefix $Name drawn: not judged over a dark backdrop ($detail)"
-        return
+    } else {
+        Assert ($cardMid * 10 -ge $aroundMid * 3) "$script:prefix $Name is drawn, not black ($detail)"
     }
-    Assert ($cardMid * 10 -ge $aroundMid * 3) "$script:prefix $Name is drawn, not black ($detail)"
 }
 
 function Get-ScreenBitmap([int]$Left, [int]$Top, [int]$Width, [int]$Height) {
