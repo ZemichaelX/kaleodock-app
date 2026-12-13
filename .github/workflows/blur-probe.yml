@@ -1,0 +1,22 @@
+name: Blur probe
+
+# Research for PR 6: does Windows' blur behind a plain window show black or
+# a flat grey on the CI runner, as the app's popups do? No app build.
+on:
+  push:
+    branches: ["claude/sharp-tesla-o2ndiz"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    name: Blur probe (windows-2025)
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Show a blurred window 90 times over red
+        shell: pwsh
+        run: scripts/ci/blur-probe.ps1
