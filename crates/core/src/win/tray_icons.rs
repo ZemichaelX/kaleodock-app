@@ -104,6 +104,9 @@ mod structure {
             if relevant {
                 self.heard.fetch_add(1, Ordering::Relaxed);
                 (self.wake)();
+            } else {
+                // What the filter drops, for the log (debug only).
+                tracing::debug!(change = change.0, "tray icons: structure event ignored");
             }
             Ok(())
         }

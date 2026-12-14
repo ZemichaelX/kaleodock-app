@@ -266,6 +266,7 @@ try {
     (Read-LogSince $restartLog) -split "`n" | Where-Object { $_ -match 'tray icons:|Explorer restarted' } | Select-Object -First 40 | ForEach-Object { Write-Host "  log | $($_.Trim())" }
 
     # The app ends: its icon goes.
+    $stopLog = Get-LogLength
     Set-Content -Path "$appLog.stop" -Value ''
     Wait-Until -What 'the test app ended' -Condition { $script:testApp.HasExited } | Out-Null
     $gone = $true
@@ -274,7 +275,10 @@ try {
             $null -eq (Find-MirrorButton $Renamed) -and $null -eq (Find-MirrorButton $Tip)
         } | Out-Null
     } catch { $gone = $false }
-    if (-not $gone) { Write-Host "  the dock shows: $(Get-MirrorNames)" }
+    if (-not $gone) {
+        Write-Host "  the dock shows: $(Get-MirrorNames)"
+        (Read-LogSince $stopLog) -split "`n" | Where-Object { $_ -match 'tray icons' } | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+    }
     Assert $gone 'the icon goes when its app ends'
 } catch {
     Write-Host "  FAIL $($_.Exception.Message)"
