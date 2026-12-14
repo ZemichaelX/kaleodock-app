@@ -4,7 +4,7 @@ import { ClockFlyout } from "../clock/ClockFlyout";
 import { lookAttributes } from "../design/look";
 import { SystemGlyph } from "../design/SystemGlyph";
 import type { GlyphName } from "../design/glyphs";
-import { batteryGlyph, networkGlyph, soundGlyph } from "../design/systemGlyph";
+import { batteryGlyph, networkGlyph, soundGlyph } from "../design/glyphState";
 import type { ControlCore, ControlView, PanelView, SettingsTile, TrayView } from "../ipc/core";
 import { useCoreValue } from "../ipc/useCoreValue";
 import { batteryLine, networkTile, outputLabels } from "./text";

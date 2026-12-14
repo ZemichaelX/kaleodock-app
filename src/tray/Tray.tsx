@@ -3,7 +3,7 @@ import type { KeyboardEvent, MouseEvent, PointerEvent, WheelEvent } from "react"
 import type { PxRect, TrayCore, TrayTile, TrayView } from "../ipc/core";
 import { useCoreValue } from "../ipc/useCoreValue";
 import { SystemGlyph } from "../design/SystemGlyph";
-import { batteryGlyph, networkGlyph, soundGlyph } from "../design/systemGlyph";
+import { batteryGlyph, networkGlyph, soundGlyph } from "../design/glyphState";
 import { TOOLTIP_DWELL_MS } from "../dock/usePreviewTrigger";
 import { clockFormatter } from "./clock";
 import { useNow } from "./useNow";
