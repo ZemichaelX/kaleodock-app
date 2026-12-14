@@ -10,6 +10,7 @@ param(
 )
 . "$PSScriptRoot\Kaleo.ps1"
 . "$PSScriptRoot\Win32.ps1"
+Add-Type -Path (Join-Path $PSScriptRoot 'Wakes.cs')
 
 function Get-DockProcessTree([int]$RootId) {
     $all = Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId, Name, CommandLine
@@ -48,9 +49,12 @@ function Measure-Run([string]$Label, [string]$Exe, [string]$Bench = '', [int]$Op
         $proc = Get-Process -Id $p.ProcessId -ErrorAction SilentlyContinue
         if ($proc) { $cpu0[[int]$p.ProcessId] = $proc.TotalProcessorTime.TotalMilliseconds }
     }
+    $pids = [int[]]@($tree | ForEach-Object { [int]$_.ProcessId })
+    $threads0 = [KaleoCi.Wakes]::Take($pids)
     $sw = [Diagnostics.Stopwatch]::StartNew()
     Start-Sleep -Seconds $SampleSeconds
     $elapsed = $sw.Elapsed.TotalMilliseconds
+    $threads = [KaleoCi.Wakes]::Since($threads0, $pids)
     $perf = @{}
     Get-CimInstance Win32_PerfFormattedData_PerfProc_Process | ForEach-Object { $perf[[int]$_.IDProcess] = $_ }
     $rows = foreach ($p in $tree) {
@@ -64,8 +68,19 @@ function Measure-Run([string]$Label, [string]$Exe, [string]$Bench = '', [int]$Op
             WorkingSetMB = [math]::Round($proc.WorkingSet64 / 1MB, 1)
             CommitMB = [math]::Round($proc.PrivateMemorySize64 / 1MB, 1)
             CpuMs = [math]::Round($cpuMs, 1)
+            WakesPerSecond = [math]::Round((($threads | Where-Object Pid -eq $p.ProcessId | Measure-Object Wakes -Sum).Sum ?? 0) / ($elapsed / 1000), 1)
+            MegaCycles = [math]::Round((($threads | Where-Object Pid -eq $p.ProcessId | Measure-Object MegaCycles -Sum).Sum ?? 0), 1)
         }
     }
+    # What woke: the threads that woke most, named as their code names
+    # them, with the process they belong to.
+    $roleOf = @{}
+    foreach ($p in $tree) { $roleOf[[int]$p.ProcessId] = (Get-Role $p) -replace '^webview2 ', '' }
+    $busiest = @($threads | Where-Object Wakes -gt 0 | Select-Object -First 8 | ForEach-Object {
+        $name = if ($_.Name) { $_.Name } else { "thread $($_.Tid)" }
+        "$($roleOf[$_.Pid]) $name $([math]::Round($_.Wakes / ($elapsed / 1000), 1))/s $([math]::Round($_.MegaCycles, 1))M"
+    })
+    Write-Host "  $Label | woke most: $($busiest -join '; ')"
     # The compositor holds layered-window surfaces (the shadow), so its
     # memory is shown too.
     $dwm = Get-Process dwm -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -93,6 +108,9 @@ function Measure-Run([string]$Label, [string]$Exe, [string]$Bench = '', [int]$Op
         WorkingSetMB = [math]::Round(($rows | Measure-Object WorkingSetMB -Sum).Sum, 1)
         CommitMB = [math]::Round(($rows | Measure-Object CommitMB -Sum).Sum, 1)
         CpuPercent = [math]::Round(100 * $cpuTotal / ($elapsed * $cores), 3)
+        WakesPerSecond = [math]::Round(($rows | Measure-Object WakesPerSecond -Sum).Sum, 1)
+        MegaCycles = [math]::Round(($rows | Measure-Object MegaCycles -Sum).Sum, 1)
+        Busiest = $busiest
         DwmPrivateMB = $dwmMB
         ShadowRenderMs = if ($shadowUs) { [math]::Round($shadowUs / 1000, 1) } else { $null }
         ShadowBitmapKB = $shadowKB
@@ -313,7 +331,7 @@ $slowStarts = foreach ($r in $all | Where-Object { $_.StartupAppMs -gt 1000 }) {
 $cpu = (Get-CimInstance Win32_Processor | Select-Object -First 1).Name
 $lines = $all | ForEach-Object {
     $roles = ($_.Breakdown | Group-Object Role | ForEach-Object { "$($_.Name -replace '^webview2 ', '') $([math]::Round(($_.Group | Measure-Object PrivateWsMB -Sum).Sum, 1))" }) -join ', '
-    "| $($_.Label) | $($_.StartupAppMs) | $($_.StartupWallMs) | $($_.Processes) | $($_.PrivateWsMB) | $($_.WorkingSetMB) | $($_.CommitMB) | $($_.CpuPercent) | $($_.DwmPrivateMB) | $($_.ShadowRenderMs) | $roles |"
+    "| $($_.Label) | $($_.StartupAppMs) | $($_.StartupWallMs) | $($_.Processes) | $($_.PrivateWsMB) | $($_.WorkingSetMB) | $($_.CommitMB) | $($_.CpuPercent) | $($_.WakesPerSecond) | $($_.MegaCycles) | $($_.DwmPrivateMB) | $($_.ShadowRenderMs) | $roles |"
 }
 $summary = @"
 ### Measurements ($cpu, $([Environment]::ProcessorCount) logical CPUs, no GPU, GitHub Actions VM)
@@ -321,12 +339,25 @@ $summary = @"
 Startup = process start to first painted dock frame (app clock) and launch to log line (wall clock).
 RAM = private working set (what Task Manager shows) summed over every process, WebView2 included. Commit = private bytes the processes have reserved.
 CPU = average over $SampleSeconds s of idle after $SettleSeconds s settling, as a share of all CPUs.
+Wakes = context switches of every thread of every process over the same $SampleSeconds s, a second; cycles = the CPU cycles they used. Both are exact, where Windows charges CPU time in 15.6 ms ticks, so a row's Idle CPU % moves in steps of $([math]::Round(1.56 / ($SampleSeconds * [Environment]::ProcessorCount), 3)).
 DWM = the compositor's private working set, which holds the shadow window's surface (compare the two "shipped" and "without the shadow window" rows).
 Mirrored tray icons: compare "shipped settings" with "without mirrored tray icons" for what the UI Automation client costs.
 
-| Run | Startup app ms | Startup wall ms | Processes | RAM private MB | Working set MB | Commit MB | Idle CPU % | DWM private MB | Shadow drawn in ms | RAM private MB by process |
-|---|---|---|---|---|---|---|---|---|---|---|
+| Run | Startup app ms | Startup wall ms | Processes | RAM private MB | Working set MB | Commit MB | Idle CPU % | Wakes a second | CPU cycles (millions) | DWM private MB | Shadow drawn in ms | RAM private MB by process |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
 $($lines -join "`n")
+"@
+$wakeLines = $all | ForEach-Object { "| $($_.Label) | $($_.WakesPerSecond) | $($_.Busiest -join '; ') |" }
+$summary += @"
+
+
+### What woke at idle
+
+The threads that woke most over the idle sample: process, thread name, wakes a second, and millions of CPU cycles. Thread names are the ones the code gives them (Kaleo's own, Chromium's in WebView2).
+
+| Run | Wakes a second | Threads that woke most |
+|---|---|---|
+$($wakeLines -join "`n")
 "@
 $stepLines = $all | ForEach-Object {
     $r = $_

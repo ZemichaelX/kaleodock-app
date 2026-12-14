@@ -5,13 +5,16 @@
 # after the shortcut, the app menu, the window menu, the dock's menu, the
 # tooltips (an app, an app with windows, Start) and an app dragged off the
 # dock, and 20 crossings of the dock's edge (light, both scales) watched
-# frame by frame: nothing may move or dim. Then the popups' own tone: a menu over a white window, a black one
-# and one half of each, and an app dragged off the dock over black. Then
+# frame by frame: nothing may move or dim. Then the popups' own tone: a
+# menu over a white window, a black one and one half of each, and an app
+# dragged off the dock over black. Then
 # Windows' transparency effects switched off and on again while the dock
 # runs, with a menu open, over both wallpapers: every surface solid, then
 # glass again, with no restart. Then the tray tiles (bench build, sample
 # states, as CI has no battery or Wi-Fi), solid too, and the clock's
-# seconds switched on and off from its menu.
+# seconds switched on and off from its menu; Control Center; and the
+# Hidden icons flyout holding a test app's tray icon, at both scales over
+# both wallpapers.
 # Each shot goes into the log as KALEO_SHOT lines, named
 # <scale>-<tone>-<part>. Also checks what a screenshot can: menus and
 # previews are fully on screen and clear of the dock, every popup has the
@@ -1121,6 +1124,109 @@ function Test-ControlCenter {
     Set-DisplayScale 100
 }
 
+# --- Hidden icons ----------------------------------------------------------
+
+# The Hidden icons flyout (462:27334, 834:40816) with a real icon in it:
+# tray-test-app.ps1 adds one, which is turned on in Windows the way a
+# person does in Settings (IsPromoted on its record, put back after) and
+# put in Kaleo's own hidden list in settings.json, by program, before the
+# dock starts. The chevron then opens the flyout, over both wallpapers at
+# 100% and 125%.
+function Test-HiddenIcons {
+    $tip = 'Kaleo test icon'
+    $appLog = Join-Path $work 'tray-test-app.log'
+    $settingsKey = 'HKCU:\Control Panel\NotifyIconSettings'
+    Remove-Item "$appLog*" -ErrorAction SilentlyContinue
+    $pwsh = (Get-Process -Id $PID).Path
+    $appScript = Join-Path $PSScriptRoot 'tray-test-app.ps1'
+    $testApp = Start-Process -FilePath $pwsh -PassThru -WindowStyle Hidden `
+        -ArgumentList "-NoProfile -STA -File `"$appScript`" -Log `"$appLog`" -Tip `"$tip`""
+    $promoted = @{}
+    try {
+        Wait-Until -What 'the test app added its icon' -Condition { (Test-Path $appLog) -and (@(Get-Content $appLog) -contains 'ready') } | Out-Null
+        $records = @()
+        Wait-Until -What "Windows' record of the test icon" -Condition {
+            $script:records = @(Get-ChildItem $settingsKey -ErrorAction SilentlyContinue | Where-Object { (Get-ItemProperty $_.PSPath).InitialTooltip -eq $tip })
+            $script:records.Count -gt 0
+        } | Out-Null
+        $records = $script:records
+        $keys = [Collections.Generic.List[string]]::new()
+        foreach ($record in $records) {
+            $item = Get-ItemProperty $record.PSPath
+            $promoted[$record.PSPath] = $item.IsPromoted
+            Set-ItemProperty $record.PSPath -Name IsPromoted -Value 1 -Type DWord
+            if ($item.ExecutablePath) { $keys.Add($item.ExecutablePath.ToLowerInvariant()) }
+        }
+        # The dock keys an icon by its program as Windows records it, or by
+        # its first tooltip where there is none (kaleo_core::tray_places).
+        $keys.Add("tooltip:$tip")
+        $file = Join-Path $script:DataDir 'settings.json'
+        $settings = Get-Content $file -Raw | ConvertFrom-Json
+        $settings | Add-Member -NotePropertyName trayIcons -NotePropertyValue ([pscustomobject]@{ shown = @(); hidden = @($keys) }) -Force
+        Set-Content -Path $file -Value ($settings | ConvertTo-Json -Depth 8) -Encoding utf8NoBOM
+        foreach ($tone in 'light', 'dark') {
+            Set-Tone $tone
+            foreach ($percent in 100, 125) {
+                Set-DisplayScale $percent
+                $script:prefix = "$percent-$tone-hidden"
+                Write-Host "== Hidden icons at $percent%, $tone"
+                $at = Get-LogLength
+                $run = Start-Dock $dock
+                try {
+                    $dpi = [int]($percent * 96 / 100)
+                    Wait-Until -TimeoutMs 15000 -What "display scale $percent%" -Condition { [KaleoCi.Native]::GetDpiForWindow((Get-DockHwnd)) -eq $dpi } | Out-Null
+                    Wait-Until -TimeoutMs 10000 -What 'panels ready' -Condition { (Read-LogSince $at) -match 'panels ready' } | Out-Null
+                    $chevron = Wait-Button '^Show hidden icons$'
+                    Assert ($null -ne $chevron) "$script:prefix the chevron shows, named Show hidden icons"
+                    Assert ($null -eq (Get-DockButtons | Where-Object { $_.Current.Name -ceq $tip })) "$script:prefix the test icon is not in the dock"
+                    Move-Pointer 0 0
+                    Start-Sleep -Milliseconds 300
+                    Save-Tray 'a-chevron' ($percent / 100)
+                    $c = Get-Centre $chevron
+                    $since = Get-LogLength
+                    Send-Click $c.X $c.Y
+                    $hidden = [IntPtr]::Zero
+                    Wait-Until -TimeoutMs 5000 -What 'the flyout' -Condition {
+                        $script:hiddenHwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock hidden icons')
+                        ((Read-LogSince $since) -match 'panels: opened') -and (Test-PanelShown $script:hiddenHwnd)
+                    } | Out-Null
+                    $hidden = $script:hiddenHwnd
+                    $icon = $null
+                    Wait-Until -TimeoutMs 5000 -What 'the test icon in the flyout' -Condition {
+                        $name = New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, $tip)
+                        $script:hiddenIcon = $Uia::FromHandle($hidden).FindFirst($Tree::Descendants, $name)
+                        $null -ne $script:hiddenIcon
+                    } | Out-Null
+                    $icon = $script:hiddenIcon
+                    Assert ($null -ne $icon) "$script:prefix the flyout holds the test icon, named by its tooltip"
+                    Move-Pointer 0 0
+                    Start-Sleep -Milliseconds 400
+                    Save-Popup $hidden 'b-flyout'
+                    Save-Tray 'c-chevron-open' ($percent / 100)
+                    $since = Get-LogLength
+                    Send-Keys ([byte[]](0x1B))
+                    Wait-Until -TimeoutMs 3000 -What 'closed by Esc' -Condition { (Read-LogSince $since) -match 'panels: closed' } | Out-Null
+                } catch {
+                    Assert $false "$script:prefix $($_.Exception.Message)"
+                    Get-DockButtons | ForEach-Object { Write-Host "  button: $($_.Current.Name)" }
+                    (Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'tray icons|panel|WARN' } | Select-Object -Last 12 | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+                } finally {
+                    Move-Pointer 0 0
+                    Stop-Dock $dock $run.Process
+                }
+            }
+        }
+    } finally {
+        Set-Content -Path "$appLog.stop" -Value ''
+        if (-not $testApp.WaitForExit(5000)) { $testApp | Stop-Process -Force }
+        foreach ($path in $promoted.Keys) {
+            if ($null -eq $promoted[$path]) { Remove-ItemProperty $path -Name IsPromoted -ErrorAction SilentlyContinue }
+            else { Set-ItemProperty $path -Name IsPromoted -Value $promoted[$path] -Type DWord }
+        }
+        Set-DisplayScale 100
+    }
+}
+
 # --- Shots -----------------------------------------------------------------
 
 Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
@@ -1304,6 +1410,7 @@ try {
     Test-TransparencyOff
     Test-TrayTiles
     Test-ControlCenter
+    Test-HiddenIcons
     # Every popup shown over the busy wallpapers kept its ink at 4.5:1 over
     # what it read behind it.
     $looks = (Read-LogSince $logStart) -split "`n" | Where-Object { $_ -match 'popup tone: picked' }
