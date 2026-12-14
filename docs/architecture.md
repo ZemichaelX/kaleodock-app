@@ -812,7 +812,7 @@ settings; the uninstaller's "Also remove my settings" checkbox (or
 
 | File | Written how |
 |---|---|
-| `settings.json` | Version 6 (v2 gained the `dock` section: size and "Keep windows clear of the dock"; v3 the `apps` section: pinned apps, and whether the taskbar's pins were copied in; v4 copies packaged pins in again; v5 the clock's `clockSeconds`; v6 the tray tiles' `trayOrder`). Migrated on load, atomic write (temp file, flush, rename). A damaged file is kept as `settings.corrupt-<time>.json` and defaults are used. A file from a newer version is never overwritten. |
+| `settings.json` | Version 7 (v2 gained the `dock` section: size and "Keep windows clear of the dock"; v3 the `apps` section: pinned apps, and whether the taskbar's pins were copied in; v4 copies packaged pins in again; v5 the clock's `clockSeconds`; v6 the tray tiles' `trayOrder`; v7 `trayIcons`: which of other apps' tray icons show in the dock and which in Hidden icons, by program). Migrated on load, atomic write (temp file, flush, rename). A damaged file is kept as `settings.corrupt-<time>.json` and defaults are used. A file from a newer version is never overwritten. |
 | `taskbar-journal.json` | Atomic write; exists only while the taskbar is hidden |
 | `logs\kaleo.log`, `logs\watchdog.log` | Rotating, 1 MB x 4 and 128 KB x 2. Local only. "Copy diagnostics" in the dock menu copies the last 200 lines, versions and settings, with the user's profile path masked |
 | `WebView2\` | The shared WebView2 profile |

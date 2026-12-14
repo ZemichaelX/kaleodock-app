@@ -1,8 +1,13 @@
 //! The tray's panels: a big Clear glass panel in the popups' shared web
 //! view (`popups`). The Wi-Fi, sound and battery tiles open the Control
-//! Center (Figma 882:43423); the clock opens its flyout (Figma 882:43448).
-//! The tile that opened it shows Panel = Open (solid accent/tile) for as
-//! long as it is open.
+//! Center (Figma 882:43423); the clock opens its flyout (Figma 882:43448);
+//! the chevron before other apps' icons opens Hidden icons (Figma
+//! 462:27334). What opened it shows Panel = Open (solid accent/tile) for
+//! as long as it is open.
+//!
+//! Hidden icons can also open in the middle of a drag (the pointer rests
+//! on the chevron with an icon): then it doesn't take the keyboard, which
+//! would end the drag, until the icon is dropped (`focus_hidden`).
 //!
 //! A panel opens centred over its tile, the flyout gap (12 px) off the
 //! dock, and takes the keyboard. It closes on a second click on its tile,
@@ -35,17 +40,20 @@ use tauri_specta::Event;
 use tracing::{debug, info, warn};
 use windows::Win32::Foundation::HWND;
 
-use crate::ipc::{PanelChanged, PanelKind, PanelView, PxRect, TrayTile};
+use crate::ipc::{GlassLook, PanelChanged, PanelKind, PanelView, PxRect, TrayTile};
 use crate::popups::{self, Role};
 
 /// The Control Center's width (Figma 882:43423), in DIP.
 pub const CONTROL_WIDTH_DIP: f64 = 360.0;
 /// The clock's flyout's width (Figma 882:43448), in DIP.
 pub const CLOCK_WIDTH_DIP: f64 = 320.0;
+/// Hidden icons' width (Figma 462:27334), in DIP.
+pub const HIDDEN_WIDTH_DIP: f64 = 216.0;
 /// Each panel's height before the UI has measured one, in DIP: about its
 /// main view.
 const FIRST_CONTROL_HEIGHT_DIP: f64 = 340.0;
 const FIRST_CLOCK_HEIGHT_DIP: f64 = 400.0;
+const FIRST_HIDDEN_HEIGHT_DIP: f64 = 150.0;
 /// A big panel's corner radius (Figma 882:43423), in DIP.
 pub const RADIUS_DIP: f64 = 20.0;
 /// The longest the panel waits for the UI to lay it out, then shows anyway.
@@ -64,10 +72,18 @@ static APP: OnceLock<AppHandle> = OnceLock::new();
 /// A copy of what is open, for `current` to read from any thread.
 static SHOWN: Mutex<Option<PanelView>> = Mutex::new(None);
 
+/// What opens a panel: one of our tiles, or the chevron before other apps'
+/// icons.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Opener {
+    Tile(TrayTile),
+    Overflow,
+}
+
 struct Open {
     seq: u32,
     kind: PanelKind,
-    tile: TrayTile,
+    tile: Opener,
     /// The tile, on the screen, in physical pixels: a press on it is the
     /// click that closes the panel, not a press elsewhere.
     tile_rect: Rect,
@@ -75,8 +91,10 @@ struct Open {
     rect: Rect,
     size_dip: (f64, f64),
     scale: f64,
-    dark: bool,
+    look: GlassLook,
     keyboard: bool,
+    /// It takes the keyboard when revealed; not while an icon is dragged.
+    focus: bool,
     revealed: bool,
 }
 
@@ -84,12 +102,12 @@ struct Panels {
     hwnd: HWND,
     seq: u32,
     open: Option<Open>,
-    /// The heights the UI last measured (Control Center, clock), so the
-    /// next panel of that kind opens close to it.
-    last_height_dip: (f64, f64),
+    /// The heights the UI last measured (Control Center, clock, Hidden
+    /// icons), so the next panel of that kind opens close to it.
+    last_height_dip: [f64; 3],
     /// The tile whose panel closed when it lost the keyboard, and when:
     /// its tile's click, landing just after, must not open it again.
-    lost_keyboard: Option<(TrayTile, Instant)>,
+    lost_keyboard: Option<(Opener, Instant)>,
     painted: bool,
     shadow: SurfaceShadow,
 }
@@ -127,7 +145,11 @@ pub fn init(hwnd: HWND) {
                 hwnd,
                 seq: 0,
                 open: None,
-                last_height_dip: (FIRST_CONTROL_HEIGHT_DIP, FIRST_CLOCK_HEIGHT_DIP),
+                last_height_dip: [
+                    FIRST_CONTROL_HEIGHT_DIP,
+                    FIRST_CLOCK_HEIGHT_DIP,
+                    FIRST_HIDDEN_HEIGHT_DIP,
+                ],
                 lost_keyboard: None,
                 painted: false,
                 shadow: SurfaceShadow::default(),
@@ -160,9 +182,10 @@ fn set_shown(view: Option<PanelView>) {
     }
 }
 
-/// A click on a tray tile (or Enter on it): its panel opens, or closes if
-/// it is the one open. `anchor` is the tile in the dock window.
-pub fn toggle(tile: TrayTile, anchor: PxRect, keyboard: bool) {
+/// A click on a tray tile or the chevron (or Enter on it): its panel
+/// opens, or closes if it is the one open. `anchor` is the tile in the dock
+/// window. `focus`: it takes the keyboard (not in the middle of a drag).
+pub fn toggle(tile: Opener, anchor: PxRect, keyboard: bool, focus: bool) {
     if !ready() {
         // The popups' window comes a moment after the dock: a click
         // before then does nothing, as on a menu.
@@ -184,8 +207,55 @@ pub fn toggle(tile: TrayTile, anchor: PxRect, keyboard: bool) {
             debug!(?tile, "panels: closed by its tile, as it lost the keyboard");
             return;
         }
-        panels.open(tile, anchor, keyboard);
+        panels.open(tile, anchor, keyboard, focus);
     });
+}
+
+/// Hidden icons opened in a drag takes the keyboard once the icon is
+/// dropped, so a click elsewhere closes it again. Main thread.
+pub fn focus_hidden() {
+    with_panels(|panels| {
+        let Some(open) = panels
+            .open
+            .as_mut()
+            .filter(|open| open.kind == PanelKind::Hidden && !open.focus)
+        else {
+            return;
+        };
+        open.focus = true;
+        if open.revealed {
+            take_keyboard(panels.hwnd);
+        }
+    });
+}
+
+/// Hidden icons on the screen, in physical pixels, if it is open. Main
+/// thread.
+pub fn hidden_rect() -> Option<Rect> {
+    let mut rect = None;
+    with_panels(|panels| {
+        rect = panels
+            .open
+            .as_ref()
+            .filter(|open| open.kind == PanelKind::Hidden && open.revealed)
+            .map(|open| open.rect);
+    });
+    rect
+}
+
+/// Hands the panel the keyboard: its window to the front, then its page.
+fn take_keyboard(hwnd: HWND) {
+    if !popup::take_foreground(hwnd) {
+        warn!("panels: Windows kept the keyboard elsewhere");
+    }
+    if let Some(app) = APP.get()
+        && let Some(window) = app.get_webview_window(popups::LABEL)
+    {
+        let webview: &tauri::Webview = window.as_ref();
+        if let Err(err) = webview.set_focus() {
+            warn!(%err, "panels: the panel could not take the keyboard");
+        }
+    }
 }
 
 /// The UI laid panel `seq` out at `width` x `height` DIP.
@@ -206,13 +276,16 @@ pub fn close(seq: u32) {
 }
 
 /// A press on the dock: the panel closes, unless the press is on its own
-/// tile, whose click closes it. Main thread (an IPC command).
-pub fn dock_pressed() {
+/// tile, whose click closes it, or Hidden icons is open and the press is
+/// on an app's icon (`on_icon`), which may be dragged into it. Main thread
+/// (an IPC command).
+pub fn dock_pressed(on_icon: bool) {
     with_panels(|panels| {
         let (x, y) = popup::pointer();
         let on_tile = panels.open.as_ref().is_some_and(|open| {
             let tile = open.tile_rect;
-            x >= tile.left && x < tile.right && y >= tile.top && y < tile.bottom
+            (x >= tile.left && x < tile.right && y >= tile.top && y < tile.bottom)
+                || (on_icon && open.kind == PanelKind::Hidden)
         });
         if panels.open.is_some() && !on_tile {
             debug!("panels: closed by a press on the dock");
@@ -271,13 +344,13 @@ unsafe extern "system" fn reveal_late(hwnd: HWND, _msg: u32, id: usize, _time: u
     });
 }
 
-/// The panel a tile opens: the clock its flyout, the others the Control
-/// Center.
-fn kind_of(tile: TrayTile) -> PanelKind {
-    if tile == TrayTile::Clock {
-        PanelKind::Clock
-    } else {
-        PanelKind::Control
+/// The panel a tile opens: the clock its flyout, the chevron Hidden icons,
+/// the others the Control Center.
+fn kind_of(tile: Opener) -> PanelKind {
+    match tile {
+        Opener::Tile(TrayTile::Clock) => PanelKind::Clock,
+        Opener::Tile(_) => PanelKind::Control,
+        Opener::Overflow => PanelKind::Hidden,
     }
 }
 
@@ -285,18 +358,29 @@ fn width_dip(kind: PanelKind) -> f64 {
     match kind {
         PanelKind::Control => CONTROL_WIDTH_DIP,
         PanelKind::Clock => CLOCK_WIDTH_DIP,
+        PanelKind::Hidden => HIDDEN_WIDTH_DIP,
+    }
+}
+
+fn window_name(kind: PanelKind) -> &'static str {
+    match kind {
+        PanelKind::Control => "Kaleo Dock Control Center",
+        PanelKind::Clock => "Kaleo Dock clock",
+        PanelKind::Hidden => "Kaleo Dock hidden icons",
     }
 }
 
 impl Panels {
     fn last_height(&mut self, kind: PanelKind) -> &mut f64 {
+        let [control, clock, hidden] = &mut self.last_height_dip;
         match kind {
-            PanelKind::Control => &mut self.last_height_dip.0,
-            PanelKind::Clock => &mut self.last_height_dip.1,
+            PanelKind::Control => control,
+            PanelKind::Clock => clock,
+            PanelKind::Hidden => hidden,
         }
     }
 
-    fn open(&mut self, tile: TrayTile, anchor: PxRect, keyboard: bool) {
+    fn open(&mut self, tile: Opener, anchor: PxRect, keyboard: bool, focus: bool) {
         let hid = self.hide().is_some();
         let Some(claimed) = popups::claim(Role::Panel) else {
             debug!("panels: a menu has the window");
@@ -319,13 +403,7 @@ impl Panels {
             i32::midpoint(tile_rect.top, tile_rect.bottom),
         );
         let kind = kind_of(tile);
-        popups::rename(
-            Role::Panel,
-            match kind {
-                PanelKind::Control => "Kaleo Dock Control Center",
-                PanelKind::Clock => "Kaleo Dock clock",
-            },
-        );
+        popups::rename(Role::Panel, window_name(kind));
         let size_dip = (width_dip(kind), *self.last_height(kind));
         let rect = place(
             dock.edge,
@@ -346,7 +424,10 @@ impl Panels {
         set_shown(Some(PanelView {
             seq: self.seq,
             kind,
-            tile,
+            tile: match tile {
+                Opener::Tile(tile) => Some(tile),
+                Opener::Overflow => None,
+            },
             keyboard,
             look,
         }));
@@ -359,8 +440,9 @@ impl Panels {
             rect,
             size_dip,
             scale: dock.scale,
-            dark: look.dark,
+            look,
             keyboard,
+            focus,
             revealed: false,
         });
         popup::veil(self.hwnd);
@@ -384,7 +466,14 @@ impl Panels {
                 Some(reveal_late),
             )
         };
-        info!(seq = self.seq, ?kind, ?tile, keyboard, "panels: opened");
+        info!(
+            seq = self.seq,
+            ?kind,
+            ?tile,
+            keyboard,
+            focus,
+            "panels: opened"
+        );
     }
 
     /// The UI's size for `seq`: placed to it, then revealed (first time)
@@ -428,7 +517,7 @@ impl Panels {
                     to_px(RADIUS_DIP, open.scale),
                 );
                 self.shadow
-                    .show(self.hwnd, open.rect, RADIUS_DIP, open.scale, open.dark);
+                    .show(self.hwnd, open.rect, RADIUS_DIP, open.scale, open.look.dark);
                 debug!(seq, ?size_dip, "panels: resized");
             }
         }
@@ -452,17 +541,9 @@ impl Panels {
             to_px(RADIUS_DIP, open.scale),
         );
         self.shadow
-            .show(self.hwnd, open.rect, RADIUS_DIP, open.scale, open.dark);
-        if !popup::take_foreground(self.hwnd) {
-            warn!("panels: Windows kept the keyboard elsewhere");
-        }
-        if let Some(app) = APP.get()
-            && let Some(window) = app.get_webview_window(popups::LABEL)
-        {
-            let webview: &tauri::Webview = window.as_ref();
-            if let Err(err) = webview.set_focus() {
-                warn!(%err, "panels: the panel could not take the keyboard");
-            }
+            .show(self.hwnd, open.rect, RADIUS_DIP, open.scale, open.look.dark);
+        if open.focus {
+            take_keyboard(self.hwnd);
         }
         debug!(seq, "panels: revealed");
     }

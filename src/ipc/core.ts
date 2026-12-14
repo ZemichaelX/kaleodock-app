@@ -2,6 +2,7 @@
 // so tests can pass a fake one.
 import { commands, events } from "./bindings";
 import type { SolidSource } from "../styles/solid";
+import type { IconDragCore } from "../tray/useIconDrag";
 import type {
   AppClick,
   AppDragEnd,
@@ -15,6 +16,9 @@ import type {
   DockPlacement,
   FlyoutView,
   GlassLook,
+  IconDragOver,
+  IconSlot,
+  IconWindow,
   MenuIcon,
   MenuItem,
   MenuSection,
@@ -39,6 +43,9 @@ export type {
   DockPlacement,
   FlyoutView,
   GlassLook,
+  IconDragOver,
+  IconSlot,
+  IconWindow,
   MirroredIcon,
   MenuIcon,
   MenuItem,
@@ -63,8 +70,11 @@ export interface DockCore extends IconSource {
   settled: () => Promise<void>;
   /** The dock's own menu (right-click on the glass, or the keyboard). */
   openMenu: (keyboard: boolean) => Promise<void>;
-  /** A press on the dock that is not a right-click: an open menu closes. */
-  dockPressed: () => Promise<void>;
+  /**
+   * A press on the dock that is not a right-click: an open menu closes.
+   * `onIcon`: on another app's icon, which may be dragged into Hidden icons.
+   */
+  dockPressed: (onIcon: boolean) => Promise<void>;
   /** Esc: the keyboard goes back to the window that had it. */
   returnKeyboard: () => Promise<void>;
   setActive: (active: boolean) => Promise<void>;
@@ -106,8 +116,19 @@ export interface DockCore extends IconSource {
   onDragEscape: (listener: () => void) => Promise<() => void>;
 }
 
+/** Other apps' mirrored icons, in the dock and in Hidden icons. */
+export interface IconCore extends IconDragCore {
+  /** All of them, those in the dock first, and every change. */
+  getTrayIcons: () => Promise<MirroredIcon[] | null>;
+  onTrayIcons: (listener: (icons: MirroredIcon[] | null) => void) => Promise<() => void>;
+  /** A click on a mirrored icon, to its app; `menu` for the right button. */
+  clickTrayIcon: (id: number, menu: boolean) => Promise<void>;
+  /** Moved from the keyboard: to `slot`, saved. */
+  placeTrayIcon: (id: number, slot: IconSlot) => Promise<void>;
+}
+
 /** What the tray tiles ask of the core. */
-export interface TrayCore {
+export interface TrayCore extends IconCore {
   getTray: () => Promise<TrayView | null>;
   onTray: (listener: (tray: TrayView) => void) => Promise<() => void>;
   /** The sound tile's slider or wheel, 0 to 100. */
@@ -130,17 +151,18 @@ export interface TrayCore {
   hideTooltip: () => Promise<void>;
   /** The tiles in a new order (all four, as saved): shown and saved. */
   setTrayOrder: (order: TrayTile[]) => Promise<void>;
-  /** Other apps' mirrored icons, and every change. */
-  getTrayIcons: () => Promise<MirroredIcon[] | null>;
-  onTrayIcons: (listener: (icons: MirroredIcon[] | null) => void) => Promise<() => void>;
-  /** A click on a mirrored icon, to its app; `menu` for the right button. */
-  clickTrayIcon: (id: number, menu: boolean) => Promise<void>;
   /** A mirrored icon's tooltip beside it (physical px). */
   showIconTooltip: (id: number, anchor: PxRect) => Promise<void>;
+  /**
+   * The chevron before the icons: Hidden icons opens above it, or closes.
+   * `dragging`: an icon rests on it mid-drag, so it opens without taking
+   * the keyboard.
+   */
+  openHiddenIcons: (anchor: PxRect, keyboard: boolean, dragging: boolean) => Promise<void>;
 }
 
-/** What the Control Center asks of the core. */
-export interface ControlCore {
+/** What the Control Center, the clock's flyout and Hidden icons ask of the core. */
+export interface ControlCore extends IconCore {
   getPanel: () => Promise<PanelView | null>;
   onPanel: (listener: (panel: PanelView | null) => void) => Promise<() => void>;
   getTray: () => Promise<TrayView | null>;
@@ -202,7 +224,7 @@ export const tauriCore: DockCore = {
   ready: () => commands.dockReady(),
   settled: () => commands.dockSettled(),
   openMenu: (keyboard) => commands.openDockMenu(keyboard),
-  dockPressed: () => commands.dockPressed(),
+  dockPressed: (onIcon) => commands.dockPressed(onIcon),
   returnKeyboard: () => commands.returnKeyboard(),
   setActive: (active) => commands.setDockActive(active),
   reportHoverFrame: (latencyUs) => commands.reportHoverFrame(latencyUs),
@@ -310,10 +332,27 @@ export const tauriTray: TrayCore = {
       listener(event.payload);
     }),
   clickTrayIcon: (id, menu) => commands.clickTrayIcon(id, menu),
+  placeTrayIcon: (id, slot) => commands.placeTrayIcon(id, slot),
+  dragTrayIcon: (id, from, x, y) => commands.dragTrayIcon(id, from, x, y),
+  iconDropSlot: (slot) => commands.iconDropSlot(slot),
+  endTrayIconDrag: (id, from, x, y, own) => commands.endTrayIconDrag(id, from, x, y, own),
+  onIconDragged: (listener) =>
+    events.iconDragged.listen((event) => {
+      listener(event.payload);
+    }),
   showIconTooltip: (id, anchor) => commands.showIconTooltip(id, anchor),
+  openHiddenIcons: (anchor, keyboard, dragging) => commands.openHiddenIcons(anchor, keyboard, dragging),
 };
 
 export const tauriControlCore: ControlCore = {
+  getTrayIcons: tauriTray.getTrayIcons,
+  onTrayIcons: tauriTray.onTrayIcons,
+  clickTrayIcon: tauriTray.clickTrayIcon,
+  placeTrayIcon: tauriTray.placeTrayIcon,
+  dragTrayIcon: tauriTray.dragTrayIcon,
+  iconDropSlot: tauriTray.iconDropSlot,
+  endTrayIconDrag: tauriTray.endTrayIconDrag,
+  onIconDragged: tauriTray.onIconDragged,
   getPanel: tauriTray.getPanel,
   onPanel: tauriTray.onPanel,
   getTray: tauriTray.getTray,

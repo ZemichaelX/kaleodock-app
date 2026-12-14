@@ -25,6 +25,8 @@ mod dock;
 #[cfg(windows)]
 mod flyout;
 #[cfg(windows)]
+mod icon_drag;
+#[cfg(windows)]
 mod menu;
 #[cfg(windows)]
 mod panel;

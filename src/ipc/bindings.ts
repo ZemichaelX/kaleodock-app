@@ -18,9 +18,10 @@ export const commands = {
 	closeWindow: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("close_window", { id }, options),
 	/**
 	 *  A press on the dock (not a right-click): an open menu closes, and an
-	 *  open panel unless the press is on its own tile.
+	 *  open panel unless the press is on its own tile, or on an app's icon
+	 *  (`on_icon`) while Hidden icons is open.
 	 */
-	dockPressed: (options?: InvokeOptions) => __TAURI_INVOKE<void>("dock_pressed", undefined, options),
+	dockPressed: (onIcon: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("dock_pressed", { onIcon }, options),
 	/**
 	 *  The UI painted its first frame. Once the core has also shown the window,
 	 *  the dock is on screen: that moment is logged as the start-up time CI reads.
@@ -188,7 +189,7 @@ export const commands = {
 	 */
 	showTooltip: (key: string, anchor: PxRect, options?: InvokeOptions) => __TAURI_INVOKE<void>("show_tooltip", { key, anchor }, options),
 	/**  The panel open now, for a page that (re)loads. */
-	getPanel: (options?: InvokeOptions) => __TAURI_INVOKE<PanelView | null>("get_panel", undefined, options),
+	getPanel: (options?: InvokeOptions) => __TAURI_INVOKE<PanelView_Serialize | null>("get_panel", undefined, options),
 	/**
 	 *  The UI laid panel `seq` out at `width` x `height` DIP: it is sized,
 	 *  placed and shown.
@@ -196,6 +197,32 @@ export const commands = {
 	panelDrawn: (seq: number, width: number | null, height: number | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("panel_drawn", { seq, width, height }, options),
 	/**  Esc in panel `seq`: it closes. */
 	closePanel: (seq: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("close_panel", { seq }, options),
+	/**  A mirrored icon moved from the keyboard: to `slot`, saved. */
+	placeTrayIcon: (id: number, slot: IconSlot, options?: InvokeOptions) => __TAURI_INVOKE<void>("place_tray_icon", { id, slot }, options),
+	/**
+	 *  A mirrored icon dragged from `from`, the pointer at `x`, `y` physical
+	 *  pixels in that window. Says which window the pointer is over, if
+	 *  either.
+	 */
+	dragTrayIcon: (id: number, from: IconWindow, x: number, y: number, options?: InvokeOptions) => __TAURI_INVOKE<IconWindow | null>("drag_tray_icon", { id, from, x, y }, options),
+	/**
+	 *  The window under a dragged icon from the other window shows it would
+	 *  land at `slot` (`null`: nowhere).
+	 */
+	iconDropSlot: (slot: IconSlot | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("icon_drop_slot", { slot }, options),
+	/**
+	 *  A drag of a mirrored icon ended with the pointer at `x`, `y` in `from`.
+	 *  `own`: where it lands if that is over `from` itself; over the other
+	 *  window it lands where that window showed it. Elsewhere nothing moves.
+	 */
+	endTrayIconDrag: (id: number, from: IconWindow, x: number, y: number, own: IconSlot | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("end_tray_icon_drag", { id, from, x, y, own }, options),
+	/**
+	 *  A click on the chevron before other apps' icons (or Enter on it): Hidden
+	 *  icons opens above it (`anchor`, in the dock window), or closes. In a
+	 *  drag (`dragging`: an icon rested on it) it opens without taking the
+	 *  keyboard until the icon is dropped.
+	 */
+	openHiddenIcons: (anchor: PxRect, keyboard: boolean, dragging: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_hidden_icons", { anchor, keyboard, dragging }, options),
 };
 
 /** Events */
@@ -208,6 +235,7 @@ export const events = {
 	dragEscape: makeEvent<DragEscape, DragEscape>("drag-escape"),
 	flyoutChanged: makeEvent<FlyoutChanged_Serialize, FlyoutChanged_Deserialize>("flyout-changed"),
 	focusApps: makeEvent<FocusApps, FocusApps>("focus-apps"),
+	iconDragged: makeEvent<IconDragged_Serialize, IconDragged_Deserialize>("icon-dragged"),
 	menuChanged: makeEvent<MenuChanged_Serialize, MenuChanged_Deserialize>("menu-changed"),
 	panelChanged: makeEvent<PanelChanged_Serialize, PanelChanged_Deserialize>("panel-changed"),
 	previewChanged: makeEvent<PreviewChanged_Serialize, PreviewChanged_Deserialize>("preview-changed"),
@@ -511,6 +539,48 @@ export type GlassLook = {
 	guard: boolean,
 };
 
+/**
+ *  An icon dragged from one window is over the other (`window`), at `x`,
+ *  `y` physical pixels in it. That window draws the icon and a place for
+ *  it, and says which place with `iconDropSlot`.
+ */
+export type IconDragOver = {
+	id: number,
+	window: IconWindow,
+	x: number,
+	y: number,
+};
+
+/**
+ *  An icon dragged from the other window came over this one, moved, or
+ *  left (`null`).
+ */
+export type IconDragged = IconDragged_Serialize | IconDragged_Deserialize;
+
+/**
+ *  An icon dragged from the other window came over this one, moved, or
+ *  left (`null`).
+ */
+export type IconDragged_Deserialize = IconDragOver | null;
+
+/**
+ *  An icon dragged from the other window came over this one, moved, or
+ *  left (`null`).
+ */
+export type IconDragged_Serialize = IconDragOver | null;
+
+/**
+ *  A place for a mirrored icon: in Hidden icons (`hidden`) or the dock, at
+ *  `index` among the icons there (past the end: the last place).
+ */
+export type IconSlot = {
+	hidden: boolean,
+	index: number,
+};
+
+/**  Where a mirrored icon can be dragged: the dock, or Hidden icons. */
+export type IconWindow = "dock" | "hidden";
+
 /**  A menu opened, or closed (`None`). */
 export type MenuChanged = MenuChanged_Serialize | MenuChanged_Deserialize;
 
@@ -603,6 +673,8 @@ export type MirroredIcon_Deserialize = {
 	 *  the program's icon. `null`: the dock draws a neutral glyph.
 	 */
 	picture?: string | null,
+	/**  In Hidden icons (Figma 462:27334), not in the dock. */
+	hidden: boolean,
 };
 
 /**  Another app's icon from Windows' notification area, mirrored. */
@@ -616,6 +688,8 @@ export type MirroredIcon_Serialize = {
 	 *  the program's icon. `null`: the dock draws a neutral glyph.
 	 */
 	picture: string | null,
+	/**  In Hidden icons (Figma 462:27334), not in the dock. */
+	hidden: boolean,
 };
 
 /**  A playback device in the Control Center's list. */
@@ -632,25 +706,48 @@ export type OutputView = {
 export type PanelChanged = PanelChanged_Serialize | PanelChanged_Deserialize;
 
 /**  A panel opened (`PanelView`) or closed (`null`), to every window. */
-export type PanelChanged_Deserialize = PanelView | null;
+export type PanelChanged_Deserialize = PanelView_Deserialize | null;
 
 /**  A panel opened (`PanelView`) or closed (`null`), to every window. */
-export type PanelChanged_Serialize = PanelView | null;
+export type PanelChanged_Serialize = PanelView_Serialize | null;
 
 /**  Which panel is open. */
 export type PanelKind = 
 /**  The Control Center (Figma 882:43423). */
 "control" | 
 /**  The clock's flyout (Figma 882:43448). */
-"clock";
+"clock" | 
+/**  Other apps' icons kept out of the dock (Figma 462:27334). */
+"hidden";
 
 /**  A tray panel on screen (`panel`). */
-export type PanelView = {
+export type PanelView = PanelView_Serialize | PanelView_Deserialize;
+
+/**  A tray panel on screen (`panel`). */
+export type PanelView_Deserialize = {
 	/**  Echo it in `panelDrawn` and `closePanel`. */
 	seq: number,
 	kind: PanelKind,
-	/**  The tile that opened it: it shows Panel = Open. */
-	tile: TrayTile,
+	/**
+	 *  The tile that opened it: it shows Panel = Open. `null`: the chevron
+	 *  before other apps' icons (Hidden icons).
+	 */
+	tile?: TrayTile | null,
+	/**  Opened from the keyboard: its first control takes the focus. */
+	keyboard: boolean,
+	look: GlassLook,
+};
+
+/**  A tray panel on screen (`panel`). */
+export type PanelView_Serialize = {
+	/**  Echo it in `panelDrawn` and `closePanel`. */
+	seq: number,
+	kind: PanelKind,
+	/**
+	 *  The tile that opened it: it shows Panel = Open. `null`: the chevron
+	 *  before other apps' icons (Hidden icons).
+	 */
+	tile: TrayTile | null,
 	/**  Opened from the keyboard: its first control takes the focus. */
 	keyboard: boolean,
 	look: GlassLook,
@@ -742,13 +839,22 @@ export type TrayChanged_Deserialize = TrayView_Deserialize;
 /**  Something a tile shows changed: the whole tray again. */
 export type TrayChanged_Serialize = TrayView_Serialize;
 
-/**  Other apps' icons changed: the whole list again, in Explorer's order. */
+/**
+ *  Other apps' icons changed: the whole list again, those in the dock in
+ *  their order and then those in Hidden icons in theirs.
+ */
 export type TrayIconsChanged = TrayIconsChanged_Serialize | TrayIconsChanged_Deserialize;
 
-/**  Other apps' icons changed: the whole list again, in Explorer's order. */
+/**
+ *  Other apps' icons changed: the whole list again, those in the dock in
+ *  their order and then those in Hidden icons in theirs.
+ */
 export type TrayIconsChanged_Deserialize = MirroredIcon_Deserialize[];
 
-/**  Other apps' icons changed: the whole list again, in Explorer's order. */
+/**
+ *  Other apps' icons changed: the whole list again, those in the dock in
+ *  their order and then those in Hidden icons in theirs.
+ */
 export type TrayIconsChanged_Serialize = MirroredIcon_Serialize[];
 
 /**  A tray tile. */

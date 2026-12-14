@@ -42,7 +42,7 @@ function fakeCore() {
     onApps: vi.fn(() => Promise.resolve(() => undefined)),
     getAppIcons: vi.fn(() => Promise.resolve([])),
     onAppIcons: vi.fn(() => Promise.resolve(() => undefined)),
-    dockPressed: vi.fn(() => Promise.resolve()),
+    dockPressed: vi.fn<(onIcon: boolean) => Promise<void>>(() => Promise.resolve()),
     returnKeyboard: vi.fn(() => Promise.resolve()),
     clickApp: vi.fn(() => Promise.resolve()),
     openAppMenu: vi.fn(() => Promise.resolve()),

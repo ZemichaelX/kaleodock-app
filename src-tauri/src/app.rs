@@ -151,7 +151,14 @@ pub fn run() -> ExitCode {
         settings.taskbar.mode,
     )));
 
-    match build_and_run(&taskbar, settings.dock, watchdog, instance, signals) {
+    match build_and_run(
+        &taskbar,
+        settings.dock,
+        settings.tray_icons,
+        watchdog,
+        instance,
+        signals,
+    ) {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
             error!(%err, "Kaleo Dock could not start");
@@ -211,6 +218,7 @@ fn warm_up() -> ExitCode {
 fn build_and_run(
     taskbar: &SharedTaskbar,
     dock_settings: DockSettings,
+    tray_icons: kaleo_core::tray_places::TrayPlaces,
     watchdog: Option<watchdog::Starting>,
     instance: InstanceLock,
     signals: Option<Signals>,
@@ -238,11 +246,12 @@ fn build_and_run(
             crate::preview::attach(app.handle());
             crate::menu::attach(app.handle());
             crate::panel::attach(app.handle());
+            crate::icon_drag::attach(app.handle());
             crate::flyout::attach(app.handle());
             crate::solid::start();
             crate::tone::start(app.handle());
             crate::tray::start(app.handle(), dock_settings);
-            crate::tray_icons::start(app.handle());
+            crate::tray_icons::start(app.handle(), tray_icons);
             dock::start(app.handle(), setup_taskbar, dock_settings, watchdog)?;
             startup::mark("setup_done");
             crate::shortcut::start(app.handle());

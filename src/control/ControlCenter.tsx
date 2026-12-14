@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { CSSProperties, KeyboardEvent, PointerEvent, ReactNode } from "react";
 import { ClockFlyout } from "../clock/ClockFlyout";
+import { HiddenIcons } from "../tray/HiddenIcons";
 import { lookAttributes } from "../design/look";
 import { SystemGlyph } from "../design/SystemGlyph";
 import type { GlyphName } from "../design/glyphs";
@@ -373,9 +374,15 @@ function useReportSize(core: ControlCore, panel: PanelView | null) {
   return root;
 }
 
+const PANELS = {
+  control: { className: "cc kd-glass", label: "Control Center" },
+  clock: { className: "cc cc-clock kd-glass", label: "Clock and calendar" },
+  hidden: { className: "cc cc-hidden kd-glass", label: "Hidden icons" },
+} as const;
+
 /**
- * The tray's panel in the popups' window, the Control Center or the
- * clock's flyout: Clear glass with surface/cover on top (Figma
+ * The tray's panel in the popups' window, the Control Center, the clock's
+ * flyout or Hidden icons: Clear glass with surface/cover on top (Figma
  * Clear/Panel), Guard over a mixed patch and Solid with transparency
  * effects off. The core places it the flyout gap above its
  * tile once the page says how big it is, and closes it on Esc or a click
@@ -409,16 +416,12 @@ export function Panel({ core }: PanelProps) {
     };
   }, [panel, close]);
   if (!panel || !tray) return null;
-  const clock = panel.kind === "clock";
+  const { className, label } = PANELS[panel.kind];
   return (
-    <section
-      ref={root}
-      className={clock ? "cc cc-clock kd-glass" : "cc kd-glass"}
-      role="dialog"
-      aria-label={clock ? "Clock and calendar" : "Control Center"}
-      {...lookAttributes(panel.look)}
-    >
-      {clock ? <ClockFlyout clock={tray.clock} /> : <ControlCenter core={core} tray={tray} control={control} />}
+    <section ref={root} className={className} role="dialog" aria-label={label} {...lookAttributes(panel.look)}>
+      {panel.kind === "clock" && <ClockFlyout clock={tray.clock} />}
+      {panel.kind === "control" && <ControlCenter core={core} tray={tray} control={control} />}
+      {panel.kind === "hidden" && <HiddenIcons core={core} />}
     </section>
   );
 }

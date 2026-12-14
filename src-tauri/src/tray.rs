@@ -20,7 +20,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use kaleo_core::control::{OutputDevice, OutputSwitch, RadioKind, RadioState, SettingsPage};
 use kaleo_core::notes::{self, BatteryTime};
-use kaleo_core::settings::{DockSettings, LoadOutcome, SettingsStore, TrayOrder};
+use kaleo_core::settings::{DockSettings, LoadOutcome, Settings, SettingsStore, TrayOrder};
 use kaleo_core::tray::{Battery, ClockFormat, Link, Output, Sound, Wake, Wifi, network};
 use kaleo_core::win::audio::{Audio, Microphone};
 use kaleo_core::win::brightness::Brightness;
@@ -197,6 +197,12 @@ pub fn save_order(order: TrayOrder) {
 /// Changes the dock's section of settings.json, keeping everything else
 /// in it. A file from a newer Kaleo Dock is never overwritten.
 fn write_dock(change: impl FnOnce(&mut DockSettings)) -> bool {
+    write_settings(|settings| change(&mut settings.dock))
+}
+
+/// Changes settings.json, keeping everything else in it. A file from a
+/// newer Kaleo Dock is never overwritten.
+pub fn write_settings(change: impl FnOnce(&mut Settings)) -> bool {
     let store = SettingsStore::in_dir(&taskbar_guard::paths::data_dir());
     let (mut settings, outcome) = match store.read() {
         Ok(settings) => (settings, LoadOutcome::Loaded),
@@ -209,7 +215,7 @@ fn write_dock(change: impl FnOnce(&mut DockSettings)) -> bool {
         );
         return false;
     }
-    change(&mut settings.dock);
+    change(&mut settings);
     match store.save(&settings) {
         Ok(()) => true,
         Err(err) => {

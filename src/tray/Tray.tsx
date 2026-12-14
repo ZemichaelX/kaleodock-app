@@ -426,7 +426,7 @@ export function Tray({ core }: TrayProps) {
       data-dragging={order.dragging ? "" : undefined}
       {...order.handlers}
     >
-      <MirroredIcons core={core} />
+      <MirroredIcons core={core} hiddenOpen={panel?.kind === "hidden"} />
       {order.shown.map(tile)}
       <span className="tray-status" role="status" aria-live="polite">
         {order.announcement}

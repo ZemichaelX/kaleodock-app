@@ -16,8 +16,12 @@
 //! ever waits on this thread, so a hung Explorer can't stall the dock or
 //! its watchdog.
 //!
+//! Which icons show in the dock and which in Hidden icons is Kaleo's own
+//! list (`trayIcons` in settings.json, `kaleo_core::tray_places`): each
+//! icon is known by its program, so it keeps its place across restarts.
+//!
 //! The log says how many icons there are, never their tooltips, which can
-//! hold message counts or account names.
+//! hold message counts or account names, nor their programs.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
@@ -26,6 +30,7 @@ use std::time::{Duration, Instant};
 
 use kaleo_core::tray::Wake;
 use kaleo_core::tray_pictures::{Record, pair, tooltip};
+use kaleo_core::tray_places::{self, List, TrayPlaces};
 use kaleo_core::win::tray_icons::{TrayIcon, TrayIcons, program_icon, records};
 use tauri::AppHandle;
 use tauri_specta::Event;
@@ -88,21 +93,61 @@ enum Message {
 static SENDER: OnceLock<Mutex<Sender<Message>>> = OnceLock::new();
 /// The windows whose closing may take an icon away (see [`AFTER_CLOSE`]).
 static WATCHED: Mutex<Option<HashSet<isize>>> = Mutex::new(None);
-/// What the dock shows now, for `get_tray_icons`.
-static CURRENT: Mutex<Vec<MirroredIcon>> = Mutex::new(Vec::new());
+/// The icons there are and where the user keeps them.
+static LIVE: Mutex<Live> = Mutex::new(Live {
+    icons: Vec::new(),
+    keys: Vec::new(),
+    places: TrayPlaces {
+        shown: Vec::new(),
+        hidden: Vec::new(),
+    },
+});
+static APP: OnceLock<AppHandle> = OnceLock::new();
 
-/// Starts the thread; it reads the icons once and tells the dock.
-pub fn start(app: &AppHandle) {
+/// The icons in Explorer's order, each with its key, and the saved places.
+struct Live {
+    icons: Vec<MirroredIcon>,
+    keys: Vec<String>,
+    places: TrayPlaces,
+}
+
+impl Live {
+    /// The icons as the dock shows them: those in the dock in their
+    /// order, then those in Hidden icons in theirs.
+    fn view(&self) -> Vec<MirroredIcon> {
+        let keys: Vec<&str> = self.keys.iter().map(String::as_str).collect();
+        let arranged = tray_places::arrange(&keys, &self.places);
+        let take = |at: &usize, hidden: bool| {
+            self.icons.get(*at).map(|icon| MirroredIcon {
+                hidden,
+                ..icon.clone()
+            })
+        };
+        arranged
+            .shown
+            .iter()
+            .filter_map(|at| take(at, false))
+            .chain(arranged.hidden.iter().filter_map(|at| take(at, true)))
+            .collect()
+    }
+}
+
+/// Starts the thread; it reads the icons once and tells the dock. `places`
+/// is where the user keeps them, as saved.
+pub fn start(app: &AppHandle, places: TrayPlaces) {
+    let _ = APP.set(app.clone());
+    if let Ok(mut live) = LIVE.lock() {
+        live.places = places;
+    }
     #[cfg(feature = "bench")]
     if crate::bench::no_tray_icons() {
         return;
     }
     let (sender, messages) = channel();
     let wakes = sender.clone();
-    let app = app.clone();
     let spawned = std::thread::Builder::new()
         .name("tray-icons".into())
-        .spawn(move || run(&app, &wakes, &messages));
+        .spawn(move || run(&wakes, &messages));
     match spawned {
         Ok(_) => {
             let _ = SENDER.set(Mutex::new(sender));
@@ -143,13 +188,82 @@ pub fn click(id: u32, menu: bool) {
 
 /// The icons now, for a page that (re)loads.
 pub fn current() -> Vec<MirroredIcon> {
-    CURRENT
-        .lock()
-        .map(|icons| icons.clone())
-        .unwrap_or_default()
+    LIVE.lock().map(|live| live.view()).unwrap_or_default()
 }
 
-fn run(app: &AppHandle, wakes: &Sender<Message>, messages: &Receiver<Message>) {
+/// settings.json edited by hand: the icons go where it says.
+pub fn set_places(places: TrayPlaces) {
+    let Ok(mut live) = LIVE.lock() else {
+        return;
+    };
+    if live.places == places {
+        return;
+    }
+    live.places = places;
+    let view = live.view();
+    drop(live);
+    tell(&view);
+}
+
+/// Icon `id` dragged (or moved from the keyboard) to `index` in the dock
+/// or in Hidden icons: shown at once and saved.
+pub fn place(id: u32, list: List, index: usize) {
+    let Ok(mut live) = LIVE.lock() else {
+        return;
+    };
+    let Some(at) = live.icons.iter().position(|icon| icon.id == id) else {
+        debug!("tray icons: moved an icon that has gone");
+        return;
+    };
+    let view = live.view();
+    let key_of = |icon: &MirroredIcon| {
+        live.icons
+            .iter()
+            .position(|known| known.id == icon.id)
+            .and_then(|at| live.keys.get(at))
+            .map(String::as_str)
+    };
+    let shown: Vec<&str> = view
+        .iter()
+        .filter(|icon| !icon.hidden)
+        .filter_map(key_of)
+        .collect();
+    let hidden: Vec<&str> = view
+        .iter()
+        .filter(|icon| icon.hidden)
+        .filter_map(key_of)
+        .collect();
+    let Some(key) = live.keys.get(at) else {
+        return;
+    };
+    let places = tray_places::moved(&live.places, &shown, &hidden, key, list, index);
+    if places == live.places {
+        return;
+    }
+    live.places = places.clone();
+    let view = live.view();
+    drop(live);
+    info!(
+        hidden = matches!(list, List::Hidden),
+        index, "tray icons: moved"
+    );
+    tell(&view);
+    std::thread::spawn(move || {
+        if crate::tray::write_settings(|settings| settings.tray_icons = places) {
+            debug!("tray icons: places saved");
+        }
+    });
+}
+
+fn tell(view: &[MirroredIcon]) {
+    if let Some(app) = APP.get()
+        && let Err(err) = TrayIconsChanged(view.to_vec()).emit(app)
+    {
+        warn!(%err, "tray icons: the dock was not told");
+    }
+}
+
+fn run(wakes: &Sender<Message>, messages: &Receiver<Message>) {
     // SAFETY: this thread's first COM call; it stays initialised for the
     // thread's life, and the client lives and dies on this thread.
     let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
@@ -171,7 +285,7 @@ fn run(app: &AppHandle, wakes: &Sender<Message>, messages: &Receiver<Message>) {
     let mut pictures = Pictures::default();
     let mut plan = Plan::default();
     plan.bind(&mut client, Bind::Fresh(0), Instant::now());
-    refresh(app, &mut client, &mut pictures, &mut plan);
+    refresh(&mut client, &mut pictures, &mut plan);
 
     loop {
         let first = match plan.next() {
@@ -215,7 +329,7 @@ fn run(app: &AppHandle, wakes: &Sender<Message>, messages: &Receiver<Message>) {
         }
         read |= plan.reads_due(now);
         if read {
-            refresh(app, &mut client, &mut pictures, &mut plan);
+            refresh(&mut client, &mut pictures, &mut plan);
         }
         for message in batch {
             match message {
@@ -334,7 +448,7 @@ fn report(what: &str, outcome: windows::core::Result<bool>) {
     }
 }
 
-fn refresh(app: &AppHandle, client: &mut TrayIcons, pictures: &mut Pictures, plan: &mut Plan) {
+fn refresh(client: &mut TrayIcons, pictures: &mut Pictures, plan: &mut Plan) {
     let heard = client.heard();
     let icons = match client.read() {
         Ok(Some(icons)) => icons,
@@ -353,20 +467,23 @@ fn refresh(app: &AppHandle, client: &mut TrayIcons, pictures: &mut Pictures, pla
     };
     plan.recheck(Instant::now());
     watch_windows(!icons.is_empty());
-    let view = pictures.view(&icons);
+    let (found, keys) = pictures.view(&icons);
+    let Ok(mut live) = LIVE.lock() else {
+        return;
+    };
+    live.icons = found;
+    live.keys = keys;
+    let view = live.view();
+    drop(live);
     info!(
         icons = view.len(),
+        hidden = view.iter().filter(|icon| icon.hidden).count(),
         pictures = view.iter().filter(|icon| icon.picture.is_some()).count(),
         structure = heard.structure,
         names = heard.names,
         "tray icons: changed"
     );
-    if let Ok(mut current) = CURRENT.lock() {
-        current.clone_from(&view);
-    }
-    if let Err(err) = TrayIconsChanged(view).emit(app) {
-        warn!(%err, "tray icons: the dock was not told");
-    }
+    tell(&view);
 }
 
 /// Watches the top-level windows there are now (see [`AFTER_CLOSE`]), or
@@ -386,21 +503,24 @@ fn watch_windows(any_icons: bool) {
 /// Explorer keeps the icon; one without is looked for again on the next
 /// change (its app may have registered with Windows since). Also the name
 /// each icon had when the dock first saw it, which Windows puts before
-/// the tooltip once it changes ([`tooltip`]).
+/// the tooltip once it changes ([`tooltip`]), and its program, from the
+/// record Windows keeps for it (looked for again until found).
 #[derive(Default)]
 struct Pictures {
     by_icon: HashMap<u32, String>,
     first_names: HashMap<u32, String>,
+    program_of: HashMap<u32, String>,
     /// Program icons already drawn, by path.
     programs: HashMap<String, Option<String>>,
 }
 
 impl Pictures {
-    fn view(&mut self, icons: &[TrayIcon]) -> Vec<MirroredIcon> {
-        self.by_icon
-            .retain(|id, _| icons.iter().any(|icon| icon.id == *id));
-        self.first_names
-            .retain(|id, _| icons.iter().any(|icon| icon.id == *id));
+    /// The icons in Explorer's order, and each one's key.
+    fn view(&mut self, icons: &[TrayIcon]) -> (Vec<MirroredIcon>, Vec<String>) {
+        let there = |id: &u32| icons.iter().any(|icon| icon.id == *id);
+        self.by_icon.retain(|id, _| there(id));
+        self.first_names.retain(|id, _| there(id));
+        self.program_of.retain(|id, _| there(id));
         for icon in icons {
             self.first_names
                 .entry(icon.id)
@@ -408,7 +528,9 @@ impl Pictures {
         }
         let missing: Vec<&TrayIcon> = icons
             .iter()
-            .filter(|icon| !self.by_icon.contains_key(&icon.id))
+            .filter(|icon| {
+                !self.by_icon.contains_key(&icon.id) || !self.program_of.contains_key(&icon.id)
+            })
             .collect();
         if !missing.is_empty() {
             let found = records();
@@ -417,6 +539,14 @@ impl Pictures {
             let names: Vec<&str> = missing.iter().map(|icon| icon.name.as_str()).collect();
             for (icon, index) in missing.iter().zip(pair(&names, &records)) {
                 let Some(index) = index else { continue };
+                if !records[index].executable.is_empty() {
+                    self.program_of
+                        .entry(icon.id)
+                        .or_insert_with(|| records[index].executable.clone());
+                }
+                if self.by_icon.contains_key(&icon.id) {
+                    continue;
+                }
                 let picture = snapshots[index]
                     .as_deref()
                     .map(data_url)
@@ -426,17 +556,27 @@ impl Pictures {
                 }
             }
         }
-        icons
+        let first = |icon: &TrayIcon| self.first_names.get(&icon.id).map_or("", String::as_str);
+        let named: Vec<(Option<&str>, &str)> = icons
             .iter()
             .map(|icon| {
-                let first = self.first_names.get(&icon.id).map_or("", String::as_str);
-                MirroredIcon {
-                    id: icon.id,
-                    name: tooltip(&icon.name, first).to_owned(),
-                    picture: self.by_icon.get(&icon.id).cloned(),
-                }
+                (
+                    self.program_of.get(&icon.id).map(String::as_str),
+                    first(icon),
+                )
             })
-            .collect()
+            .collect();
+        let keys = tray_places::keys(&named);
+        let view = icons
+            .iter()
+            .map(|icon| MirroredIcon {
+                id: icon.id,
+                name: tooltip(&icon.name, first(icon)).to_owned(),
+                picture: self.by_icon.get(&icon.id).cloned(),
+                hidden: false,
+            })
+            .collect();
+        (view, keys)
     }
 
     fn program(&mut self, executable: &str) -> Option<String> {

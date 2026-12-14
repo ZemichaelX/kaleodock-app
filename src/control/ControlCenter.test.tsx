@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ControlCore, ControlView, PanelView, TrayView } from "../ipc/core";
 import { ControlCenter, Panel } from "./ControlCenter";
+import { fakeIconCore } from "../test/fakeIcons";
 
 /** Figma 882:43124: Wi-Fi on at Home, Bluetooth off, speakers at 64%. */
 const tray: TrayView = {
@@ -34,6 +35,7 @@ const panel: PanelView = { seq: 7, kind: "control", tile: "wifi", keyboard: fals
 function fakeCore(start: { panel?: PanelView | null; control?: ControlView | null } = {}) {
   const resolved = () => Promise.resolve();
   const core = {
+    ...fakeIconCore().core,
     getPanel: vi.fn(() => Promise.resolve(start.panel === undefined ? panel : start.panel)),
     onPanel: vi.fn(() => Promise.resolve(() => undefined)),
     getTray: vi.fn(() => Promise.resolve<TrayView | null>(tray)),

@@ -356,6 +356,7 @@ fn watch_settings(app: AppHandle) -> std::io::Result<()> {
             let watched = watch::watch(&dir, || match store.read() {
                 Ok(settings) => {
                     crate::apps::set_pins(settings.apps.pinned);
+                    crate::tray_icons::set_places(settings.tray_icons);
                     let _ = app.run_on_main_thread(move || {
                         with_dock(|dock| dock.apply_settings(settings.dock));
                     });

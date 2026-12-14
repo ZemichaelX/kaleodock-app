@@ -115,6 +115,79 @@ button.tile,
   object-fit: contain;
 }
 
+/* The chevron before the icons (Figma "Tray overflow", 834:41003): a
+   40 px round tile with Icon/Chevron up/20, which opens Hidden icons.
+   Open, it is solid accent/tile (Panel = Open) and the chevron turns
+   down. With an icon dragged over it, it shows the hover. */
+.overflow {
+  display: grid;
+  flex: none;
+  place-items: center;
+  box-sizing: border-box;
+  width: 40px;
+  height: 40px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 20px;
+  background: none;
+  color: var(--kd-ink-primary);
+  cursor: default;
+}
+
+.overflow:hover,
+.overflow[data-drop] {
+  background: var(--kd-page-raised);
+}
+
+.overflow:focus-visible {
+  outline: 2px solid var(--kd-accent-mark);
+  outline-offset: 2px;
+}
+
+.overflow[data-panel="open"] {
+  background: var(--kd-accent-tile);
+  color: var(--kd-accent-on-tile);
+}
+
+.overflow-glyph {
+  width: 20px;
+  height: 20px;
+  background: currentColor;
+  mask: url("./icons/chevron-up-20.svg") center / 20px 20px no-repeat;
+}
+
+.overflow[data-panel="open"] .overflow-glyph {
+  rotate: 180deg;
+}
+
+/* The dock on the top edge: Hidden icons opens below, so the chevron
+   points down when closed and up when open. */
+.dock-band[data-edge="top"] .overflow-glyph {
+  rotate: 180deg;
+}
+
+.dock-band[data-edge="top"] .overflow[data-panel="open"] .overflow-glyph {
+  rotate: none;
+}
+
+/* On a side edge it opens beside the dock: the chevron points to it. */
+.dock-band[data-edge="left"] .overflow-glyph {
+  rotate: 90deg;
+}
+
+.dock-band[data-edge="left"] .overflow[data-panel="open"] .overflow-glyph {
+  rotate: -90deg;
+}
+
+.dock-band[data-edge="right"] .overflow-glyph {
+  rotate: -90deg;
+}
+
+.dock-band[data-edge="right"] .overflow[data-panel="open"] .overflow-glyph {
+  rotate: 90deg;
+}
+
 /* No picture from Windows: the tooltip's first letter in a well, as an
    app without an icon. */
 .mirror-blank {

@@ -26,6 +26,7 @@ pub mod tone;
 pub mod tracker;
 pub mod tray;
 pub mod tray_pictures;
+pub mod tray_places;
 #[cfg(windows)]
 pub mod win;
 

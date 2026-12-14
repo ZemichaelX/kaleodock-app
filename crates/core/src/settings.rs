@@ -13,10 +13,11 @@ use taskbar_guard::{HideMode, atomic};
 
 use crate::appbar::DockSize;
 use crate::apps::AppsSettings;
+use crate::tray_places::TrayPlaces;
 
 /// Current settings format. Bump it and add a step to [`migrate`] when the
 /// shape changes.
-pub const SETTINGS_VERSION: u32 = 6;
+pub const SETTINGS_VERSION: u32 = 7;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -25,6 +26,9 @@ pub struct Settings {
     pub taskbar: TaskbarSettings,
     pub dock: DockSettings,
     pub apps: AppsSettings,
+    /// Other apps' tray icons: which show in the dock and which in Hidden
+    /// icons, in the user's order.
+    pub tray_icons: TrayPlaces,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -147,6 +151,7 @@ impl Default for Settings {
             },
             dock: DockSettings::default(),
             apps: AppsSettings::default(),
+            tray_icons: TrayPlaces::default(),
         }
     }
 }
@@ -230,6 +235,13 @@ pub fn migrate(mut doc: Value) -> Result<(Settings, u32), SettingsError> {
         if let Some(dock) = obj.get_mut("dock").and_then(Value::as_object_mut) {
             dock.entry("trayOrder").or_insert(order);
         }
+    }
+    if from < 7 {
+        // v7 keeps other apps' tray icons in the dock or in Hidden icons:
+        // all in the dock to start.
+        let places = serde_json::to_value(TrayPlaces::default())
+            .map_err(|err| SettingsError::Invalid(err.to_string()))?;
+        obj.entry("trayIcons").or_insert(places);
     }
     obj.insert("version".into(), Value::from(SETTINGS_VERSION));
     let settings =
@@ -454,13 +466,31 @@ mod tests {
     }
 
     #[test]
-    fn a_hand_edited_tile_order_is_mended_not_rejected() -> TestResult {
+    fn version_6_keeps_every_tray_icon_in_the_dock() -> TestResult {
         let (_dir, store) = store()?;
         std::fs::write(
             store.path(),
             br#"{"version":6,"taskbar":{"mode":"full"},"dock":{"size":"m","reserveSpace":true,
-                "clockSeconds":false,"trayOrder":["sound","bluetooth","sound","clock"]},
+                "clockSeconds":true,"trayOrder":["clock","sound","battery","wifi"]},
                 "apps":{"pinned":[],"importedTaskbarPins":true}}"#,
+        )?;
+        let (settings, outcome) = store.load();
+        assert_eq!(outcome, LoadOutcome::Migrated { from: 6 });
+        assert_eq!(settings.tray_icons, TrayPlaces::default());
+        assert!(settings.dock.clock_seconds);
+        let text = std::fs::read_to_string(store.path())?;
+        assert!(text.contains(r#""trayIcons": {"#));
+        Ok(())
+    }
+
+    #[test]
+    fn a_hand_edited_tile_order_is_mended_not_rejected() -> TestResult {
+        let (_dir, store) = store()?;
+        std::fs::write(
+            store.path(),
+            br#"{"version":7,"taskbar":{"mode":"full"},"dock":{"size":"m","reserveSpace":true,
+                "clockSeconds":false,"trayOrder":["sound","bluetooth","sound","clock"]},
+                "apps":{"pinned":[],"importedTaskbarPins":true},"trayIcons":{}}"#,
         )?;
         let (settings, outcome) = store.load();
         assert_eq!(outcome, LoadOutcome::Loaded);
@@ -522,11 +552,11 @@ mod tests {
     #[test]
     fn newer_file_is_never_overwritten() -> TestResult {
         let (_dir, store) = store()?;
-        let newer = br#"{"version":7,"taskbar":{"mode":"full"},"future":true}"#;
+        let newer = br#"{"version":99,"taskbar":{"mode":"full"},"future":true}"#;
         std::fs::write(store.path(), newer)?;
         let (settings, outcome) = store.load();
         assert_eq!(settings, Settings::default());
-        assert_eq!(outcome, LoadOutcome::NewerVersionKept { version: 7 });
+        assert_eq!(outcome, LoadOutcome::NewerVersionKept { version: 99 });
         assert_eq!(std::fs::read(store.path())?, newer);
         Ok(())
     }

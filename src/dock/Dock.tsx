@@ -74,7 +74,10 @@ export function Dock({ core, tray, probe = false }: DockProps) {
         // A press anywhere on the dock closes an open menu, as on the
         // taskbar; a right-click opens one instead.
         onPointerDown={(event) => {
-          if (event.button !== 2) void core.dockPressed();
+          if (event.button !== 2) {
+            const onIcon = event.target instanceof Element && event.target.closest("[data-icon-id]") !== null;
+            void core.dockPressed(onIcon);
+          }
         }}
       >
         <span ref={glow} className="dock-glow" aria-hidden="true" />

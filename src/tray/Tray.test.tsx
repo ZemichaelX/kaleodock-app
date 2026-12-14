@@ -5,6 +5,7 @@ import type { MirroredIcon, PanelView, PxRect, TrayCore, TrayTile, TrayView } fr
 import { Tray, batteryLabel, batteryLevel, wifiLabel } from "./Tray";
 import { withShown } from "./useTileOrder";
 import { TOOLTIP_DWELL_MS } from "../dock/usePreviewTrigger";
+import { fakeIconCore } from "../test/fakeIcons";
 
 /** The hero desk in Figma: 82% on battery, home Wi-Fi, speakers at 64%. */
 const desk: TrayView = {
@@ -16,10 +17,11 @@ const desk: TrayView = {
 };
 
 function fakeCore(initial: TrayView | null = desk, icons: MirroredIcon[] | null = []) {
-  let iconsListener: ((next: MirroredIcon[] | null) => void) | undefined;
+  const iconFake = fakeIconCore(icons);
   let listener: ((next: TrayView) => void) | undefined;
   let panelListener: ((next: PanelView | null) => void) | undefined;
   const core = {
+    ...iconFake.core,
     getTray: vi.fn(() => Promise.resolve(initial)),
     onTray: vi.fn((next: (tray: TrayView) => void) => {
       listener = next;
@@ -41,21 +43,15 @@ function fakeCore(initial: TrayView | null = desk, icons: MirroredIcon[] | null 
     showTooltip: vi.fn<(tile: TrayTile, anchor: PxRect) => Promise<void>>(() => Promise.resolve()),
     hideTooltip: vi.fn<() => Promise<void>>(() => Promise.resolve()),
     setTrayOrder: vi.fn<(order: TrayTile[]) => Promise<void>>(() => Promise.resolve()),
-    getTrayIcons: vi.fn(() => Promise.resolve<MirroredIcon[] | null>(icons)),
-    onTrayIcons: vi.fn((next: (icons: MirroredIcon[] | null) => void) => {
-      iconsListener = next;
-      return Promise.resolve(() => {
-        iconsListener = undefined;
-      });
-    }),
-    clickTrayIcon: vi.fn<(id: number, menu: boolean) => Promise<void>>(() => Promise.resolve()),
     showIconTooltip: vi.fn<(id: number, anchor: PxRect) => Promise<void>>(() => Promise.resolve()),
+    openHiddenIcons: vi.fn<TrayCore["openHiddenIcons"]>(() => Promise.resolve()),
   } satisfies TrayCore;
   return {
     core,
     emit: (next: TrayView) => listener?.(next),
     emitPanel: (next: PanelView | null) => panelListener?.(next),
-    emitIcons: (next: MirroredIcon[] | null) => iconsListener?.(next),
+    emitIcons: iconFake.emitIcons,
+    emitDrag: iconFake.emitDrag,
   };
 }
 
@@ -407,13 +403,13 @@ describe("Tray.css", () => {
 });
 
 describe("Other apps' icons", () => {
-  const steam: MirroredIcon = { id: 3, name: "Steam\nOnline", picture: "data:image/png;base64,AAAA" };
-  const blank: MirroredIcon = { id: 4, name: "Backup", picture: null };
+  const steam: MirroredIcon = { id: 3, name: "Steam\nOnline", picture: "data:image/png;base64,AAAA", hidden: false };
+  const blank: MirroredIcon = { id: 4, name: "Backup", picture: null, hidden: false };
 
   it("come before the tiles, named by their tooltips", async () => {
     await mounted(desk, [steam, blank]);
     const group = screen.getByRole("group", { name: "Other apps' icons" });
-    const buttons = [...group.querySelectorAll("button")];
+    const buttons = [...group.querySelectorAll("button[data-icon-id]")];
     expect(buttons.map((button) => button.getAttribute("aria-label"))).toEqual(["Steam, Online", "Backup"]);
     expect(group.nextElementSibling?.getAttribute("aria-label")).toBe("Battery 82%");
     expect(buttons[0]?.querySelector("img")?.getAttribute("src")).toBe(steam.picture);
@@ -480,6 +476,60 @@ describe("Other apps' icons", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("come after the chevron, which opens Hidden icons and shows it open", async () => {
+    const hidden: MirroredIcon = { ...blank, hidden: true };
+    const { core, emitPanel } = await mounted(desk, [steam, hidden]);
+    const group = screen.getByRole("group", { name: "Other apps' icons" });
+    const chevron = screen.getByRole("button", { name: "Hidden icons" });
+    expect(group.firstElementChild).toBe(chevron);
+    expect(screen.queryByRole("button", { name: "Backup" })).toBeNull();
+    fireEvent.click(chevron, { detail: 1 });
+    expect(core.openHiddenIcons).toHaveBeenLastCalledWith(expect.any(Object), false, false);
+    act(() => {
+      emitPanel({ seq: 2, kind: "hidden", tile: null, keyboard: false, look: { dark: false, guard: false } });
+    });
+    expect(chevron.getAttribute("data-panel")).toBe("open");
+    expect(chevron.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByRole("button", { name: "Battery 82%" }).getAttribute("data-panel")).toBeNull();
+  });
+
+  it("move one place with Alt+Shift and an arrow, and back past the first into Hidden icons", async () => {
+    const { core } = await mounted(desk, [steam, blank]);
+    fireEvent.keyDown(screen.getByRole("button", { name: "Steam, Online" }), {
+      key: "ArrowRight",
+      altKey: true,
+      shiftKey: true,
+    });
+    expect(core.placeTrayIcon).toHaveBeenLastCalledWith(3, { hidden: false, index: 1 });
+    expect(core.setTrayOrder).not.toHaveBeenCalled();
+    fireEvent.keyDown(screen.getByRole("button", { name: "Steam, Online" }), {
+      key: "ArrowLeft",
+      altKey: true,
+      shiftKey: true,
+    });
+    expect(core.placeTrayIcon).toHaveBeenLastCalledWith(3, { hidden: true, index: 0 });
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Hidden icons");
+  });
+
+  it("make room for an icon dragged in from Hidden icons and say where", async () => {
+    const { core, emitDrag } = await mounted(desk, [steam, { ...blank, hidden: true }]);
+    act(() => {
+      emitDrag({ id: 4, window: "dock", x: 5000, y: 0 });
+    });
+    const group = screen.getByRole("group", { name: "Other apps' icons" });
+    expect(group.querySelectorAll(".mirror-place")).toHaveLength(1);
+    expect(core.iconDropSlot).toHaveBeenLastCalledWith({ hidden: false, index: 1 });
+    act(() => {
+      emitDrag(null);
+    });
+    expect(group.querySelectorAll(".mirror-place")).toHaveLength(0);
+  });
+
+  it("tell the core a press on an icon, so Hidden icons stays open for a drag", () => {
+    const dock = readFileSync("src/dock/Dock.tsx", "utf8");
+    expect(dock).toContain('closest("[data-icon-id]")');
   });
 
   it("sit in the tray's spacing as bare 20 px pictures in 40 px tiles", () => {

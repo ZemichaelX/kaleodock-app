@@ -383,9 +383,12 @@ pub struct MirroredIcon {
     /// A still picture (a `data:image/png` URL): the one Windows kept, or
     /// the program's icon. `null`: the dock draws a neutral glyph.
     pub picture: Option<String>,
+    /// In Hidden icons (Figma 462:27334), not in the dock.
+    pub hidden: bool,
 }
 
-/// Other apps' icons changed: the whole list again, in Explorer's order.
+/// Other apps' icons changed: the whole list again, those in the dock in
+/// their order and then those in Hidden icons in theirs.
 #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
 pub struct TrayIconsChanged(pub Vec<MirroredIcon>);
 
@@ -412,6 +415,103 @@ fn click_tray_icon(id: u32, menu: bool) {
     crate::tray_icons::click(id, menu);
     #[cfg(not(windows))]
     let _ = (id, menu);
+}
+
+/// Where a mirrored icon can be dragged: the dock, or Hidden icons.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum IconWindow {
+    Dock,
+    Hidden,
+}
+
+/// A place for a mirrored icon: in Hidden icons (`hidden`) or the dock, at
+/// `index` among the icons there (past the end: the last place).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct IconSlot {
+    pub hidden: bool,
+    pub index: u32,
+}
+
+/// An icon dragged from one window is over the other (`window`), at `x`,
+/// `y` physical pixels in it. That window draws the icon and a place for
+/// it, and says which place with `iconDropSlot`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct IconDragOver {
+    pub id: u32,
+    pub window: IconWindow,
+    pub x: i32,
+    pub y: i32,
+}
+
+/// An icon dragged from the other window came over this one, moved, or
+/// left (`null`).
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+pub struct IconDragged(pub Option<IconDragOver>);
+
+/// A mirrored icon moved from the keyboard: to `slot`, saved.
+#[tauri::command]
+#[specta::specta]
+fn place_tray_icon(id: u32, slot: IconSlot) {
+    #[cfg(windows)]
+    crate::icon_drag::place(id, slot);
+    #[cfg(not(windows))]
+    let _ = (id, slot);
+}
+
+/// A mirrored icon dragged from `from`, the pointer at `x`, `y` physical
+/// pixels in that window. Says which window the pointer is over, if
+/// either.
+#[tauri::command]
+#[specta::specta]
+fn drag_tray_icon(id: u32, from: IconWindow, x: i32, y: i32) -> Option<IconWindow> {
+    #[cfg(windows)]
+    {
+        crate::icon_drag::moved(id, from, x, y)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (id, from, x, y);
+        None
+    }
+}
+
+/// The window under a dragged icon from the other window shows it would
+/// land at `slot` (`null`: nowhere).
+#[tauri::command]
+#[specta::specta]
+fn icon_drop_slot(slot: Option<IconSlot>) {
+    #[cfg(windows)]
+    crate::icon_drag::slot(slot);
+    #[cfg(not(windows))]
+    let _ = slot;
+}
+
+/// A drag of a mirrored icon ended with the pointer at `x`, `y` in `from`.
+/// `own`: where it lands if that is over `from` itself; over the other
+/// window it lands where that window showed it. Elsewhere nothing moves.
+#[tauri::command]
+#[specta::specta]
+fn end_tray_icon_drag(id: u32, from: IconWindow, x: i32, y: i32, own: Option<IconSlot>) {
+    #[cfg(windows)]
+    crate::icon_drag::ended(id, from, x, y, own);
+    #[cfg(not(windows))]
+    let _ = (id, from, x, y, own);
+}
+
+/// A click on the chevron before other apps' icons (or Enter on it): Hidden
+/// icons opens above it (`anchor`, in the dock window), or closes. In a
+/// drag (`dragging`: an icon rested on it) it opens without taking the
+/// keyboard until the icon is dropped.
+#[tauri::command]
+#[specta::specta]
+fn open_hidden_icons(anchor: PxRect, keyboard: bool, dragging: bool) {
+    #[cfg(windows)]
+    crate::panel::toggle(crate::panel::Opener::Overflow, anchor, keyboard, !dragging);
+    #[cfg(not(windows))]
+    let _ = (anchor, keyboard, dragging);
 }
 
 /// The pointer rested on a mirrored icon: its tooltip beside `anchor`, the
@@ -655,6 +755,8 @@ pub enum PanelKind {
     Control,
     /// The clock's flyout (Figma 882:43448).
     Clock,
+    /// Other apps' icons kept out of the dock (Figma 462:27334).
+    Hidden,
 }
 
 /// A tray panel on screen (`panel`).
@@ -664,8 +766,9 @@ pub struct PanelView {
     /// Echo it in `panelDrawn` and `closePanel`.
     pub seq: u32,
     pub kind: PanelKind,
-    /// The tile that opened it: it shows Panel = Open.
-    pub tile: TrayTile,
+    /// The tile that opened it: it shows Panel = Open. `null`: the chevron
+    /// before other apps' icons (Hidden icons).
+    pub tile: Option<TrayTile>,
     /// Opened from the keyboard: its first control takes the focus.
     pub keyboard: bool,
     pub look: GlassLook,
@@ -682,7 +785,7 @@ pub struct PanelChanged(pub Option<PanelView>);
 #[specta::specta]
 fn open_tray_tile(tile: TrayTile, anchor: PxRect, keyboard: bool) {
     #[cfg(windows)]
-    crate::panel::toggle(tile, anchor, keyboard);
+    crate::panel::toggle(crate::panel::Opener::Tile(tile), anchor, keyboard, true);
     #[cfg(not(windows))]
     let _ = (tile, anchor, keyboard);
 }
@@ -990,15 +1093,18 @@ fn menu_choose(seq: u32, id: Option<u32>) {
 }
 
 /// A press on the dock (not a right-click): an open menu closes, and an
-/// open panel unless the press is on its own tile.
+/// open panel unless the press is on its own tile, or on an app's icon
+/// (`on_icon`) while Hidden icons is open.
 #[tauri::command]
 #[specta::specta]
-fn dock_pressed() {
+fn dock_pressed(on_icon: bool) {
     #[cfg(windows)]
     {
         menu::dock_pressed();
-        crate::panel::dock_pressed();
+        crate::panel::dock_pressed(on_icon);
     }
+    #[cfg(not(windows))]
+    let _ = on_icon;
 }
 
 /// The Start button: opens the Start menu, as the Windows key does, and
@@ -1310,6 +1416,11 @@ pub fn builder() -> Builder<tauri::Wry> {
             get_panel,
             panel_drawn,
             close_panel,
+            place_tray_icon,
+            drag_tray_icon,
+            icon_drop_slot,
+            end_tray_icon_drag,
+            open_hidden_icons,
         ])
         .events(collect_events![
             AppIconsAdded,
@@ -1320,6 +1431,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             DockPulse,
             DragEscape,
             FlyoutChanged,
+            IconDragged,
             FocusApps,
             MenuChanged,
             PreviewChanged,

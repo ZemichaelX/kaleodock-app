@@ -218,14 +218,15 @@ export function useTileOrder(
     const back = down ? "ArrowUp" : "ArrowLeft";
     const ahead = down ? "ArrowDown" : "ArrowRight";
     if (event.key !== back && event.key !== ahead) return;
-    event.preventDefault();
-    event.stopPropagation();
     const focused = document.activeElement;
     const tile =
       focused instanceof HTMLElement
         ? (focused.closest<HTMLElement>("[data-tile]")?.dataset.tile as TrayTile | undefined)
         : undefined;
+    // Another app's icon moves on its own (MirroredIcons).
     if (!tile) return;
+    event.preventDefault();
+    event.stopPropagation();
     const from = shown.indexOf(tile);
     const to = Math.min(shown.length - 1, Math.max(0, from + (event.key === ahead ? 1 : -1)));
     if (to !== from) {

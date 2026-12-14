@@ -1,0 +1,87 @@
+/* Hidden icons (Figma 462:27334): the tray's panel at 216 px, 16 px
+   padding and 12 px between its rows: the title and count, the icons in
+   rows of three 40 px wells 8 px apart (radius 8, fill/well, 20 px
+   pictures), and a caption. The glass, rim and shadow are the panel's
+   (ControlCenter.css, styles/glass.css). */
+.cc-hidden {
+  width: 216px;
+}
+
+.hidden-icons {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.hidden-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.hidden-title {
+  font-family: var(--kd-type-text-title-family);
+  font-size: var(--kd-type-text-title-size);
+  font-weight: var(--kd-type-text-title-weight);
+  line-height: var(--kd-type-text-title-line);
+  letter-spacing: var(--kd-type-text-title-tracking);
+}
+
+.hidden-count {
+  margin-left: auto;
+  color: var(--kd-ink-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.hidden-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 40px);
+  gap: 8px;
+}
+
+.hidden-icon {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border-radius: 8px;
+  background: var(--kd-fill-well);
+}
+
+.cc .hidden-icon:hover {
+  background: var(--kd-fill-well-strong);
+}
+
+.hidden-picture {
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+}
+
+.hidden-caption {
+  margin: 0;
+  color: var(--kd-ink-secondary);
+  font-family: var(--kd-type-text-caption-family);
+  font-size: var(--kd-type-text-caption-size);
+  font-weight: var(--kd-type-text-caption-weight);
+  line-height: var(--kd-type-text-caption-line);
+  letter-spacing: var(--kd-type-text-caption-tracking);
+  overflow-wrap: anywhere;
+}
+
+.hidden-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (forced-colors: active) {
+  .hidden-icon {
+    border: 1px solid CanvasText;
+  }
+}

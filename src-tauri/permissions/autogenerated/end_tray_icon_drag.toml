@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-end-tray-icon-drag"
+description = "Enables the end_tray_icon_drag command without any pre-configured scope."
+commands.allow = ["end_tray_icon_drag"]
+
+[[permission]]
+identifier = "deny-end-tray-icon-drag"
+description = "Denies the end_tray_icon_drag command without any pre-configured scope."
+commands.deny = ["end_tray_icon_drag"]
