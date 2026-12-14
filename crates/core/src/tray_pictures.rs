@@ -101,8 +101,7 @@ fn first_line(text: &str) -> &str {
 /// An icon's name as text to show: without the invisible characters
 /// Windows may put in it (zero-width spaces and joiners, direction marks,
 /// embeddings and isolates, byte order marks), and with no-break spaces as
-/// plain ones. CI: after Explorer restarted, an icon's name read as its
-/// tooltip but did not equal it.
+/// plain ones, so a tooltip reads and compares as the text it shows.
 pub fn plain(name: &str) -> String {
     name.chars()
         .filter(|c| {

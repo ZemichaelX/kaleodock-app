@@ -70,9 +70,7 @@ function Get-MirrorNames {
 }
 
 # A mirrored icon by its exact name, from the group's own list of
-# buttons. After Explorer restarts and the dock rebuilds the buttons, a
-# search of the whole dock by name (Find-DockButton) missed a button this
-# list holds, so the checks after the restart use this.
+# buttons: only other apps' icons, never a tile or app of the same name.
 function Find-MirrorButton([string]$Name) {
     $hwnd = Get-DockHwnd
     if ($hwnd -eq [IntPtr]::Zero) { return $null }
