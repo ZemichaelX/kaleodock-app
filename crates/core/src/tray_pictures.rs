@@ -98,6 +98,33 @@ fn first_line(text: &str) -> &str {
     text.lines().next().unwrap_or_default().trim()
 }
 
+/// An icon's name as text to show: without the invisible characters
+/// Windows may put in it (zero-width spaces and joiners, direction marks,
+/// embeddings and isolates, byte order marks), and with no-break spaces as
+/// plain ones. CI: after Explorer restarted, an icon's name read as its
+/// tooltip but did not equal it.
+pub fn plain(name: &str) -> String {
+    name.chars()
+        .filter(|c| {
+            !matches!(
+                c,
+                '\u{200B}'..='\u{200F}'
+                    | '\u{202A}'..='\u{202E}'
+                    | '\u{2060}'..='\u{2064}'
+                    | '\u{2066}'..='\u{2069}'
+                    | '\u{FEFF}'
+            )
+        })
+        .map(|c| {
+            if matches!(c, '\u{00A0}' | '\u{202F}') {
+                ' '
+            } else {
+                c
+            }
+        })
+        .collect()
+}
+
 /// The tooltip in the name Windows gives an icon. Once an icon's tooltip
 /// changes, Windows 11 names it by the tooltip the icon had when it came,
 /// a space, then the new one (CI: `Kaleo test icon Kaleo test icon
@@ -265,6 +292,16 @@ mod tests {
         // Short words that repeat are not a start.
         assert_eq!(tooltip("Go Go Go", ""), "Go Go Go");
         assert_eq!(tooltip("", ""), "");
+    }
+
+    #[test]
+    fn plain_names_lose_invisible_characters() {
+        assert_eq!(
+            plain("\u{2068}Kaleo test icon\u{00A0}renamed\u{2069}\u{200E}"),
+            "Kaleo test icon renamed"
+        );
+        assert_eq!(plain("Steam\nOnline"), "Steam\nOnline");
+        assert_eq!(plain("Café 50%"), "Café 50%");
     }
 
     #[test]

@@ -242,7 +242,7 @@ try {
         $back = Find-MirrorButton ('^' + [regex]::Escape($Tip))
     } catch { Write-Host "  ($($_.Exception.Message))" }
     if ($back) {
-        Assert ($back.Current.Name -eq $Renamed) "after the restart it has the tooltip its app gave it last ('$($back.Current.Name)')"
+        Assert ($back.Current.Name -eq $Renamed) "after the restart it has the tooltip its app gave it last ($(Get-MirrorNames))"
     }
     if (-not $back) { Write-Host "  the dock shows: $(Get-MirrorNames)" }
     Assert ($null -ne $back) 'the icon comes back after Explorer restarts'

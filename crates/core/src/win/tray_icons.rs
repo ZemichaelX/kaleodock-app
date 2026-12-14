@@ -41,7 +41,7 @@ use windows::core::{BSTR, Error, GUID, HSTRING, Interface, PCWSTR, PWSTR, Param,
 
 use super::apps::shell::{icon_png, take_string};
 use crate::tray::Wake;
-use crate::tray_pictures::{Record, known_folder};
+use crate::tray_pictures::{Record, known_folder, plain};
 
 /// Windows' limit on each call into Explorer, in milliseconds.
 const CALL_LIMIT_MS: u32 = 2000;
@@ -426,7 +426,7 @@ impl TrayIcons {
             };
             // SAFETY: plain getter; an icon that went away just fails.
             let name = unsafe { element.CurrentName() }
-                .map(|name| name.to_string())
+                .map(|name| plain(&name.to_string()))
                 .unwrap_or_default();
             let id = self.id_of(&element);
             icons.push(Known { id, element, name });
