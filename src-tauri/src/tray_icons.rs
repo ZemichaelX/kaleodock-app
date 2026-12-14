@@ -22,7 +22,7 @@ use kaleo_core::tray_pictures::{Record, pair};
 use kaleo_core::win::tray_icons::{TrayIcon, TrayIcons, program_icon, records};
 use tauri::AppHandle;
 use tauri_specta::Event;
-use tracing::{info, warn};
+use tracing::{debug, info, warn};
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 
 use crate::ipc::{MirroredIcon, TrayIconsChanged};
@@ -171,7 +171,10 @@ fn report(what: &str, outcome: windows::core::Result<bool>) {
 fn refresh(app: &AppHandle, client: &mut TrayIcons, pictures: &mut Pictures) {
     let icons = match client.read() {
         Ok(Some(icons)) => icons,
-        Ok(None) => return,
+        Ok(None) => {
+            debug!("tray icons: woke, nothing changed");
+            return;
+        }
         Err(err) => {
             warn!(%err, "tray icons: Explorer did not answer");
             return;

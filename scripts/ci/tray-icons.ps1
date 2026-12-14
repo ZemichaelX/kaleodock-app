@@ -81,9 +81,9 @@ function Write-Shots {
 }
 
 # The tray end of the dock: the last 480 px of its window.
-function Save-TrayEnd([string]$Name) {
+function Save-TrayEnd([string]$Name, [int]$Above = 8) {
     $r = Get-WindowRect (Get-DockHwnd)
-    Save-Region ([Math]::Max($r.Left, $r.Right - 480)) ($r.Top - 8) $r.Right $r.Bottom $Name
+    Save-Region ([Math]::Max($r.Left, $r.Right - 480)) ($r.Top - $Above) $r.Right $r.Bottom $Name
 }
 
 # Windows' record of the test icon, once Windows has seen it.
@@ -127,7 +127,10 @@ try {
     }
     Write-Host "  turned on $($promoted.Count) record(s) of the test icon in Windows"
 
+    # Debug lines: each time Windows wakes the tray icons thread.
+    $env:KALEO_LOG = 'debug'
     $run = Start-Dock $dock
+    Remove-Item Env:\KALEO_LOG -ErrorAction SilentlyContinue
     $icon = Wait-DockButton $Tip 'the test icon in the dock'
     Assert ($null -ne $icon) 'the dock mirrors the test icon, named by its tooltip'
     $log = Read-LogSince $logStart
@@ -148,7 +151,7 @@ try {
         Assert $tooltip 'resting on it shows its tooltip'
         if ($tooltip) {
             Start-Sleep -Milliseconds 300
-            Save-TrayEnd 'm-mirrored-tooltip'
+            Save-TrayEnd 'm-mirrored-tooltip' 80
         }
 
         # A left click reaches the app as a click on its icon.
@@ -169,8 +172,11 @@ try {
     }
 
     # Live tooltips: Windows' name event, not a reread on a timer.
+    $renameLog = Get-LogLength
     Set-Content -Path "$appLog.rename" -Value $Renamed
     $renamed = Wait-DockButton $Renamed 'the renamed icon'
+    Write-Host "  test app heard: $((Get-AppLog) -join ', ')"
+    (Read-LogSince $renameLog) -split "`n" | Where-Object { $_ -match 'tray icons' } | ForEach-Object { Write-Host "  log | $($_.Trim())" }
     Assert ($null -ne $renamed) 'a new tooltip shows in the dock'
 
     # The dock's memory with the icon on it.
@@ -182,12 +188,18 @@ try {
 
     # Explorer restarts: the dock finds its notification area again, and the
     # app's icon (re-added by the app) comes back.
+    # Windows starts a new Explorer by itself, often within a second, so
+    # this waits for the old processes to end, not for none to be left.
     $restartLog = Get-LogLength
-    Get-Process explorer | Stop-Process -Force
-    Wait-Until -What 'Explorer gone' -Condition { -not (Get-Process explorer -ErrorAction SilentlyContinue) } | Out-Null
-    Start-Sleep -Seconds 2
+    $old = @(Get-Process explorer -ErrorAction SilentlyContinue | ForEach-Object Id)
+    $old | ForEach-Object { Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue }
+    Wait-Until -What 'the old Explorer gone' -Condition {
+        @($old | Where-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue }).Count -eq 0
+    } | Out-Null
+    Start-Sleep -Seconds 3
     if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer.exe }
-    $back = Wait-DockButton $Renamed 'the icon after Explorer restarted' 30000
+    $name = if ($renamed) { $Renamed } else { $Tip }
+    $back = Wait-DockButton $name 'the icon after Explorer restarted' 30000
     Assert ($null -ne $back) 'the icon comes back after Explorer restarts'
     (Read-LogSince $restartLog) -split "`n" | Where-Object { $_ -match 'tray icons:|Explorer restarted' } | ForEach-Object { Write-Host "  log | $($_.Trim())" }
 
@@ -195,7 +207,11 @@ try {
     Set-Content -Path "$appLog.stop" -Value ''
     Wait-Until -What 'the test app ended' -Condition { $script:testApp.HasExited } | Out-Null
     $gone = $true
-    try { Wait-Until -TimeoutMs 10000 -What 'the icon gone' -Condition { $null -eq (Find-DockButton $Renamed) } | Out-Null } catch { $gone = $false }
+    try {
+        Wait-Until -TimeoutMs 10000 -What 'the icon gone' -Condition {
+            $null -eq (Find-DockButton $Renamed) -and $null -eq (Find-DockButton $Tip)
+        } | Out-Null
+    } catch { $gone = $false }
     Assert $gone 'the icon goes when its app ends'
 } catch {
     Write-Host "  FAIL $($_.Exception.Message)"
