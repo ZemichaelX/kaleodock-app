@@ -20,6 +20,8 @@
     "allow-get-panel",
     "allow-get-solid",
     "allow-get-tray",
+    "allow-get-tray-icons",
+    "allow-click-tray-icon",
     "allow-hide-preview",
     "allow-hide-tooltip",
     "allow-open-app-menu",
@@ -34,6 +36,7 @@
     "allow-set-muted",
     "allow-set-tray-order",
     "allow-set-volume",
+    "allow-show-icon-tooltip",
     "allow-show-preview",
     "allow-show-tile-tooltip",
     "allow-show-tooltip"

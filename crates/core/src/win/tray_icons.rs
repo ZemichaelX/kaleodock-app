@@ -1,0 +1,456 @@
+//! Other apps' tray icons, mirrored from the notification area Explorer
+//! keeps behind the hidden taskbar (docs/tray-research.md, the owner's
+//! option b). A UI Automation client reads the icons Explorer shows on the
+//! taskbar (the ones the user turned on in Windows' Settings > Taskbar >
+//! Other system tray icons): their tooltips, and when they come, go or
+//! change. A click is UI Automation's Invoke; a right click puts the
+//! focus on the icon and presses Shift+F10, which the app takes as its
+//! context menu. Nothing about the taskbar changes: no showing it, no
+//! settings, no registry.
+//!
+//! UI Automation calls into Explorer, which can hang, so every call here
+//! has Windows' own two-second limits (`SetConnectionTimeout`,
+//! `SetTransactionTimeout`) and the whole client lives on a thread of its
+//! own (src-tauri/src/tray_icons.rs): the dock and its watchdog never wait
+//! on it. Windows' events arrive on its threads and only wake that thread.
+
+use windows::Win32::Foundation::{ERROR_SUCCESS, HWND};
+use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
+use windows::Win32::System::Registry::{
+    HKEY, HKEY_CURRENT_USER, KEY_READ, REG_ROUTINE_FLAGS, RRF_RT_REG_BINARY, RRF_RT_REG_DWORD,
+    RRF_RT_REG_SZ, RegCloseKey, RegEnumKeyExW, RegGetValueW, RegOpenKeyExW,
+};
+use windows::Win32::System::Variant::VARIANT;
+use windows::Win32::UI::Accessibility::{
+    CUIAutomation8, IUIAutomation, IUIAutomation2, IUIAutomationCondition, IUIAutomationElement,
+    IUIAutomationInvokePattern, IUIAutomationPropertyChangedEventHandler,
+    IUIAutomationStructureChangedEventHandler, TreeScope_Descendants, TreeScope_Subtree,
+    UIA_AutomationIdPropertyId, UIA_InvokePatternId, UIA_NamePropertyId,
+};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput,
+    VIRTUAL_KEY, VK_F10, VK_SHIFT,
+};
+use windows::Win32::UI::Shell::{KF_FLAG_DEFAULT, SHGetKnownFolderPath};
+use windows::Win32::UI::WindowsAndMessaging::{FindWindowExW, FindWindowW};
+use windows::core::{BSTR, GUID, HSTRING, Interface, PCWSTR, PWSTR, Param, Result, w};
+
+use super::apps::shell::{icon_png, take_string};
+use crate::tray::Wake;
+use crate::tray_pictures::{Record, known_folder};
+
+/// Windows' limit on each call into Explorer, in milliseconds.
+const CALL_LIMIT_MS: u32 = 2000;
+
+/// The callbacks. `#[implement]` generates code that trips two pedantic
+/// lints (`inline(always)` and `as` pointer casts); they are allowed for
+/// the generated code only.
+#[allow(clippy::inline_always, clippy::ref_as_ptr)]
+mod callbacks {
+    use windows::Win32::System::Com::SAFEARRAY;
+    use windows::Win32::System::Variant::VARIANT;
+    use windows::Win32::UI::Accessibility::{
+        IUIAutomationElement, IUIAutomationPropertyChangedEventHandler,
+        IUIAutomationPropertyChangedEventHandler_Impl, IUIAutomationStructureChangedEventHandler,
+        IUIAutomationStructureChangedEventHandler_Impl, StructureChangeType, UIA_PROPERTY_ID,
+    };
+    use windows::core::{Ref, Result};
+    use windows_core::implement;
+
+    use crate::tray::Wake;
+
+    /// An icon came or went.
+    #[implement(IUIAutomationStructureChangedEventHandler)]
+    pub(super) struct Structure {
+        pub(super) wake: Wake,
+    }
+
+    impl IUIAutomationStructureChangedEventHandler_Impl for Structure_Impl {
+        fn HandleStructureChangedEvent(
+            &self,
+            _sender: Ref<IUIAutomationElement>,
+            _change: StructureChangeType,
+            _id: *const SAFEARRAY,
+        ) -> Result<()> {
+            (self.wake)();
+            Ok(())
+        }
+    }
+
+    /// An icon's tooltip changed.
+    #[implement(IUIAutomationPropertyChangedEventHandler)]
+    pub(super) struct Property {
+        pub(super) wake: Wake,
+    }
+
+    impl IUIAutomationPropertyChangedEventHandler_Impl for Property_Impl {
+        fn HandlePropertyChangedEvent(
+            &self,
+            _sender: Ref<IUIAutomationElement>,
+            _property: UIA_PROPERTY_ID,
+            _value: &VARIANT,
+        ) -> Result<()> {
+            (self.wake)();
+            Ok(())
+        }
+    }
+}
+
+/// An icon as the dock shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrayIcon {
+    /// Ours, kept while Explorer keeps the icon (across tooltip changes).
+    pub id: u32,
+    /// Its tooltip, which is all an icon says about itself.
+    pub name: String,
+}
+
+struct Known {
+    id: u32,
+    element: IUIAutomationElement,
+    name: String,
+}
+
+/// The client. Create, use and drop it on one thread, which has COM
+/// initialised (multithreaded).
+pub struct TrayIcons {
+    automation: IUIAutomation,
+    condition: IUIAutomationCondition,
+    root: Option<IUIAutomationElement>,
+    icons: Vec<Known>,
+    next_id: u32,
+    structure: IUIAutomationStructureChangedEventHandler,
+    property: IUIAutomationPropertyChangedEventHandler,
+}
+
+impl TrayIcons {
+    /// `wake` runs, on one of Windows' threads, when an icon comes, goes
+    /// or changes its tooltip: call [`TrayIcons::read`] then.
+    pub fn new(wake: Wake) -> Result<Self> {
+        // SAFETY: plain COM creation on a thread that initialised COM.
+        let automation: IUIAutomation =
+            unsafe { CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER) }?;
+        if let Ok(limits) = automation.cast::<IUIAutomation2>() {
+            // SAFETY: plain setters on our own client.
+            let _ = unsafe { limits.SetConnectionTimeout(CALL_LIMIT_MS) };
+            // SAFETY: as above.
+            let _ = unsafe { limits.SetTransactionTimeout(CALL_LIMIT_MS) };
+        }
+        let id = VARIANT::from(BSTR::from("NotifyItemIcon"));
+        // SAFETY: a valid property id and VARIANT.
+        let condition =
+            unsafe { automation.CreatePropertyCondition(UIA_AutomationIdPropertyId, &id) }?;
+        Ok(Self {
+            automation,
+            condition,
+            root: None,
+            icons: Vec::new(),
+            next_id: 1,
+            structure: callbacks::Structure { wake: wake.clone() }.into(),
+            property: callbacks::Property { wake }.into(),
+        })
+    }
+
+    /// Finds Explorer's notification area and watches it: at the start and
+    /// after Explorer restarts (`TaskbarCreated`). Hidden, its icons are
+    /// reachable only from the taskbar's XAML bridge window, not from the
+    /// taskbar's own.
+    pub fn bind(&mut self) -> Result<()> {
+        self.unbind();
+        // SAFETY: plain window lookups by class.
+        let taskbar = unsafe { FindWindowW(w!("Shell_TrayWnd"), None) }?;
+        // SAFETY: as above, under the taskbar.
+        let bridge = unsafe {
+            FindWindowExW(
+                Some(taskbar),
+                None,
+                w!("Windows.UI.Composition.DesktopWindowContentBridge"),
+                None,
+            )
+        }
+        .unwrap_or(taskbar);
+        let root = self.element(bridge)?;
+        // SAFETY: our handlers stay alive in `self` until `unbind`.
+        unsafe {
+            self.automation.AddStructureChangedEventHandler(
+                &root,
+                TreeScope_Subtree,
+                None,
+                &self.structure,
+            )
+        }?;
+        // SAFETY: as above.
+        unsafe {
+            self.automation.AddPropertyChangedEventHandlerNativeArray(
+                &root,
+                TreeScope_Subtree,
+                None,
+                &self.property,
+                &[UIA_NamePropertyId],
+            )
+        }?;
+        self.root = Some(root);
+        Ok(())
+    }
+
+    fn element(&self, hwnd: HWND) -> Result<IUIAutomationElement> {
+        // SAFETY: a window handle; a stale one just fails.
+        unsafe { self.automation.ElementFromHandle(hwnd) }
+    }
+
+    fn unbind(&mut self) {
+        if self.root.take().is_some() {
+            // SAFETY: removes only our own handlers.
+            let _ = unsafe { self.automation.RemoveAllEventHandlers() };
+        }
+    }
+
+    /// The icons now, in Explorer's order, or `None` if nothing changed
+    /// since the last read. An icon keeps its id while Explorer keeps it.
+    pub fn read(&mut self) -> Result<Option<Vec<TrayIcon>>> {
+        let Some(root) = &self.root else {
+            return Ok(None);
+        };
+        // SAFETY: a search under our root with our condition.
+        let found = unsafe { root.FindAll(TreeScope_Descendants, &self.condition) }?;
+        // SAFETY: plain getter.
+        let count = unsafe { found.Length() }?;
+        let mut icons = Vec::new();
+        for at in 0..count {
+            // SAFETY: `at` is below the array's length.
+            let Ok(element) = (unsafe { found.GetElement(at) }) else {
+                continue;
+            };
+            // SAFETY: plain getter; an icon that went away just fails.
+            let name = unsafe { element.CurrentName() }
+                .map(|name| name.to_string())
+                .unwrap_or_default();
+            let id = self.id_of(&element);
+            icons.push(Known { id, element, name });
+        }
+        let changed = icons.len() != self.icons.len()
+            || icons
+                .iter()
+                .zip(&self.icons)
+                .any(|(new, old)| new.id != old.id || new.name != old.name);
+        self.icons = icons;
+        Ok(changed.then(|| {
+            self.icons
+                .iter()
+                .map(|icon| TrayIcon {
+                    id: icon.id,
+                    name: icon.name.clone(),
+                })
+                .collect()
+        }))
+    }
+
+    /// The id an icon had, or a new one.
+    fn id_of(&mut self, element: &IUIAutomationElement) -> u32 {
+        for known in &self.icons {
+            // SAFETY: compares two elements of this client.
+            if unsafe { self.automation.CompareElements(&known.element, element) }
+                .is_ok_and(windows::core::BOOL::as_bool)
+            {
+                return known.id;
+            }
+        }
+        let id = self.next_id;
+        self.next_id = self.next_id.wrapping_add(1).max(1);
+        id
+    }
+
+    fn icon(&self, id: u32) -> Option<&IUIAutomationElement> {
+        self.icons
+            .iter()
+            .find(|icon| icon.id == id)
+            .map(|icon| &icon.element)
+    }
+
+    /// A left click: the app gets the click and may come to the front.
+    pub fn click(&self, id: u32) -> Result<bool> {
+        let Some(element) = self.icon(id) else {
+            return Ok(false);
+        };
+        // SAFETY: the Invoke pattern of an element of this client.
+        let invoke: IUIAutomationInvokePattern =
+            unsafe { element.GetCurrentPatternAs(UIA_InvokePatternId) }?;
+        // SAFETY: plain call.
+        unsafe { invoke.Invoke() }?;
+        Ok(true)
+    }
+
+    /// A right click: the focus on the icon, then Shift+F10, which the app
+    /// gets as its context menu, and opens it with the foreground.
+    pub fn open_menu(&self, id: u32) -> Result<bool> {
+        let Some(element) = self.icon(id) else {
+            return Ok(false);
+        };
+        // SAFETY: plain call on an element of this client.
+        unsafe { element.SetFocus() }?;
+        Ok(send_keys(&[VK_SHIFT, VK_F10]))
+    }
+}
+
+impl Drop for TrayIcons {
+    fn drop(&mut self) {
+        self.unbind();
+    }
+}
+
+/// Presses `keys` in order, then lets them go in reverse.
+fn send_keys(keys: &[VIRTUAL_KEY]) -> bool {
+    let key = |vk: VIRTUAL_KEY, flags: KEYBD_EVENT_FLAGS| INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: vk,
+                dwFlags: flags,
+                ..Default::default()
+            },
+        },
+    };
+    let inputs: Vec<INPUT> = keys
+        .iter()
+        .map(|&vk| key(vk, KEYBD_EVENT_FLAGS(0)))
+        .chain(keys.iter().rev().map(|&vk| key(vk, KEYEVENTF_KEYUP)))
+        .collect();
+    // SAFETY: valid INPUTs of the size passed.
+    let sent = unsafe {
+        SendInput(
+            &inputs,
+            i32::try_from(std::mem::size_of::<INPUT>()).unwrap_or(0),
+        )
+    };
+    usize::try_from(sent).is_ok_and(|sent| sent == inputs.len())
+}
+
+/// Windows' records of the tray icons it has seen, each with the still
+/// picture it kept, if any. Read only.
+pub fn records() -> Vec<(Record, Option<Vec<u8>>)> {
+    let Some(key) = Key::open(HKEY_CURRENT_USER, w!("Control Panel\\NotifyIconSettings")) else {
+        return Vec::new();
+    };
+    let mut records = Vec::new();
+    for index in 0.. {
+        let mut name = [0u16; 128];
+        let mut length = u32::try_from(name.len()).unwrap_or(0);
+        // SAFETY: `name` holds `length` characters and outlives the call.
+        let status = unsafe {
+            RegEnumKeyExW(
+                key.0,
+                index,
+                Some(PWSTR(name.as_mut_ptr())),
+                &raw mut length,
+                None,
+                None,
+                None,
+                None,
+            )
+        };
+        if status != ERROR_SUCCESS {
+            break;
+        }
+        let Some(entry) = usize::try_from(length)
+            .ok()
+            .and_then(|length| name.get(..length))
+            .and_then(|name| Key::open(key.0, &HSTRING::from_wide(name)))
+        else {
+            continue;
+        };
+        let record = Record {
+            executable: entry.string(w!("ExecutablePath")).unwrap_or_default(),
+            tooltip: entry.string(w!("InitialTooltip")).unwrap_or_default(),
+            promoted: entry.dword(w!("IsPromoted")) == Some(1),
+        };
+        records.push((record, entry.binary(w!("IconSnapshot"))));
+    }
+    records
+}
+
+/// The program's own icon, `px` square, when Windows kept no picture.
+pub fn program_icon(executable: &str, px: u32) -> Option<Vec<u8>> {
+    let path = match known_folder(executable) {
+        Some((id, rest)) => {
+            let id = GUID::try_from(id).ok()?;
+            // SAFETY: plain call; the string is freed by `take_string`.
+            let folder =
+                unsafe { SHGetKnownFolderPath(&raw const id, KF_FLAG_DEFAULT, None) }.ok()?;
+            let folder = take_string(folder)?;
+            format!("{folder}\\{rest}")
+        }
+        None => executable.to_owned(),
+    };
+    icon_png(&[path], px)
+}
+
+/// An open registry key, closed when dropped.
+struct Key(HKEY);
+
+impl Key {
+    fn open(parent: HKEY, path: impl Param<PCWSTR>) -> Option<Self> {
+        let mut key = HKEY::default();
+        // SAFETY: `key` outlives the call; read access only.
+        let status = unsafe { RegOpenKeyExW(parent, path, None, KEY_READ, &raw mut key) };
+        (status == ERROR_SUCCESS).then_some(Self(key))
+    }
+
+    /// A value's bytes, of the kinds `flags` allows.
+    fn value(&self, name: PCWSTR, flags: REG_ROUTINE_FLAGS) -> Option<Vec<u8>> {
+        let mut size = 0u32;
+        // SAFETY: asks for the size only; `size` outlives the call.
+        let status =
+            unsafe { RegGetValueW(self.0, None, name, flags, None, None, Some(&raw mut size)) };
+        if status != ERROR_SUCCESS || size == 0 || size > MAX_VALUE {
+            return None;
+        }
+        let mut bytes = vec![0u8; usize::try_from(size).ok()?];
+        // SAFETY: `bytes` holds `size` bytes and outlives the call.
+        let status = unsafe {
+            RegGetValueW(
+                self.0,
+                None,
+                name,
+                flags,
+                None,
+                Some(bytes.as_mut_ptr().cast()),
+                Some(&raw mut size),
+            )
+        };
+        if status != ERROR_SUCCESS {
+            return None;
+        }
+        bytes.truncate(usize::try_from(size).ok()?);
+        Some(bytes)
+    }
+
+    fn string(&self, name: PCWSTR) -> Option<String> {
+        let bytes = self.value(name, RRF_RT_REG_SZ)?;
+        let wide: Vec<u16> = bytes
+            .chunks_exact(2)
+            .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+            .take_while(|&unit| unit != 0)
+            .collect();
+        Some(String::from_utf16_lossy(&wide))
+    }
+
+    fn dword(&self, name: PCWSTR) -> Option<u32> {
+        let bytes = self.value(name, RRF_RT_REG_DWORD)?;
+        Some(u32::from_le_bytes(bytes.get(..4)?.try_into().ok()?))
+    }
+
+    fn binary(&self, name: PCWSTR) -> Option<Vec<u8>> {
+        self.value(name, RRF_RT_REG_BINARY)
+    }
+}
+
+impl Drop for Key {
+    fn drop(&mut self) {
+        // SAFETY: opened by `Key::open` and closed once here.
+        let _ = unsafe { RegCloseKey(self.0) };
+    }
+}
+
+/// The most a value may hold before we stop reading it (pictures are a
+/// few kilobytes).
+const MAX_VALUE: u32 = 256 * 1024;

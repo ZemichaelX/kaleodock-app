@@ -195,6 +195,33 @@ pub fn show_note(which: &str, title: String, detail: String, anchor: PxRect) {
     });
 }
 
+/// The pointer rested on another app's mirrored tray icon: its tooltip
+/// beside `anchor`, the icon in the dock window. A tooltip of two or more
+/// lines ("Steam" over "Online") shows as a tile's two lines. Any thread.
+pub fn show_icon_tooltip(id: u32, tooltip: &str, anchor: PxRect) {
+    let key = format!("{TILE_PREFIX}icon-{id}");
+    let mut lines = tooltip
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty());
+    let Some(title) = lines.next().map(str::to_owned) else {
+        return;
+    };
+    let detail = lines.collect::<Vec<_>>().join(", ");
+    on_main(move |flyout| {
+        if detail.is_empty() {
+            let content = FlyoutContent::Tooltip {
+                name: title,
+                windows: 0,
+            };
+            flyout.show_label(key, content, anchor, ROOM_DIP);
+        } else {
+            let content = FlyoutContent::Note { title, detail };
+            flyout.show_label(key, content, anchor, NOTE_ROOM_DIP);
+        }
+    });
+}
+
 /// The pointer left the app, or pressed: the tooltip goes.
 pub fn hide_tooltip() {
     on_main(|flyout| {

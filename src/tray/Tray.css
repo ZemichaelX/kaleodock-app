@@ -71,6 +71,59 @@ button.tile,
   height: 20px;
 }
 
+/* Other apps' mirrored icons (Figma 833:39939): bare 20 px pictures in
+   40 px tiles, before ours, in the tray's spacing; the same hover as a
+   collapsed tile. */
+.mirrors {
+  display: flex;
+  flex-direction: inherit;
+  align-items: center;
+  gap: inherit;
+}
+
+.mirror {
+  display: grid;
+  flex: none;
+  place-items: center;
+  box-sizing: border-box;
+  width: 40px;
+  height: 40px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 20px;
+  background: none;
+  color: var(--kd-ink-primary);
+  font-family: var(--kd-type-text-label-family);
+  font-size: var(--kd-type-text-label-size);
+  font-weight: var(--kd-type-text-label-weight);
+  cursor: default;
+}
+
+.mirror:hover {
+  background: var(--kd-page-raised);
+}
+
+.mirror:focus-visible {
+  outline: 2px solid var(--kd-accent-mark);
+  outline-offset: 2px;
+}
+
+.mirror-picture {
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+}
+
+/* No picture from Windows: the tooltip's first letter in a well, as an
+   app without an icon. */
+.mirror-blank {
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  background: var(--kd-fill-well);
+}
+
 .tile-text {
   color: var(--kd-ink-primary);
 }

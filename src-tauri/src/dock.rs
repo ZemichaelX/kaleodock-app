@@ -452,6 +452,7 @@ impl DockController {
                 let _ = lock(&self.taskbar).shell_started();
                 self.watch_taskbar();
                 self.place();
+                crate::tray_icons::rebind();
             }
             ShellEvent::Resumed => {
                 lock(&self.taskbar).reassert();

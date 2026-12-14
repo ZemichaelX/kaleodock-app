@@ -242,6 +242,7 @@ fn build_and_run(
             crate::solid::start();
             crate::tone::start(app.handle());
             crate::tray::start(app.handle(), dock_settings);
+            crate::tray_icons::start(app.handle());
             dock::start(app.handle(), setup_taskbar, dock_settings, watchdog)?;
             startup::mark("setup_done");
             crate::shortcut::start(app.handle());

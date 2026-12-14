@@ -9,6 +9,11 @@ import * as __TAURI_EVENT from "@tauri-apps/api/event";
 /** Commands */
 export const commands = {
 	clickApp: (key: string, click: AppClick, options?: InvokeOptions) => __TAURI_INVOKE<void>("click_app", { key, click }, options),
+	/**
+	 *  A click on a mirrored icon, forwarded to its app: `menu` for the right
+	 *  button (or Shift+F10 on it).
+	 */
+	clickTrayIcon: (id: number, menu: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("click_tray_icon", { id, menu }, options),
 	/**  Asks one window to close, as its close button would. */
 	closeWindow: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("close_window", { id }, options),
 	/**
@@ -67,6 +72,8 @@ export const commands = {
 	getSolid: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("get_solid", undefined, options),
 	/**  The tray now, for a UI that (re)loads; then it follows `TrayChanged`. */
 	getTray: (options?: InvokeOptions) => __TAURI_INVOKE<TrayView_Serialize | null>("get_tray", undefined, options),
+	/**  Other apps' icons now, for a UI that (re)loads. */
+	getTrayIcons: (options?: InvokeOptions) => __TAURI_INVOKE<MirroredIcon_Serialize[]>("get_tray_icons", undefined, options),
 	/**
 	 *  The pointer left the app (or the previews): close them soon, unless it
 	 *  arrives on them or on another app first.
@@ -159,6 +166,11 @@ export const commands = {
 	/**  The sound tile's slider or wheel: the volume, 0 to 100. */
 	setVolume: (percent: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_volume", { percent }, options),
 	/**
+	 *  The pointer rested on a mirrored icon: its tooltip beside `anchor`, the
+	 *  icon in the dock window.
+	 */
+	showIconTooltip: (id: number, anchor: PxRect, options?: InvokeOptions) => __TAURI_INVOKE<void>("show_icon_tooltip", { id, anchor }, options),
+	/**
 	 *  The pointer rested on an app with open windows: show their previews
 	 *  next to `anchor`, the app's slot in the dock window.
 	 */
@@ -201,6 +213,7 @@ export const events = {
 	previewChanged: makeEvent<PreviewChanged_Serialize, PreviewChanged_Deserialize>("preview-changed"),
 	solidChanged: makeEvent<SolidChanged, SolidChanged>("solid-changed"),
 	trayChanged: makeEvent<TrayChanged_Serialize, TrayChanged_Deserialize>("tray-changed"),
+	trayIconsChanged: makeEvent<TrayIconsChanged_Serialize, TrayIconsChanged_Deserialize>("tray-icons-changed"),
 };
 
 /* Types */
@@ -576,6 +589,35 @@ export type MenuView_Serialize = {
 	look: GlassLook,
 };
 
+/**  Another app's icon from Windows' notification area, mirrored. */
+export type MirroredIcon = MirroredIcon_Serialize | MirroredIcon_Deserialize;
+
+/**  Another app's icon from Windows' notification area, mirrored. */
+export type MirroredIcon_Deserialize = {
+	/**  Ours, kept while Explorer keeps the icon. */
+	id: number,
+	/**  Its tooltip, which is also its name for Narrator. */
+	name: string,
+	/**
+	 *  A still picture (a `data:image/png` URL): the one Windows kept, or
+	 *  the program's icon. `null`: the dock draws a neutral glyph.
+	 */
+	picture?: string | null,
+};
+
+/**  Another app's icon from Windows' notification area, mirrored. */
+export type MirroredIcon_Serialize = {
+	/**  Ours, kept while Explorer keeps the icon. */
+	id: number,
+	/**  Its tooltip, which is also its name for Narrator. */
+	name: string,
+	/**
+	 *  A still picture (a `data:image/png` URL): the one Windows kept, or
+	 *  the program's icon. `null`: the dock draws a neutral glyph.
+	 */
+	picture: string | null,
+};
+
 /**  A playback device in the Control Center's list. */
 export type OutputView = {
 	/**  Windows' endpoint id: send it back to `setOutput`. */
@@ -699,6 +741,15 @@ export type TrayChanged_Deserialize = TrayView_Deserialize;
 
 /**  Something a tile shows changed: the whole tray again. */
 export type TrayChanged_Serialize = TrayView_Serialize;
+
+/**  Other apps' icons changed: the whole list again, in Explorer's order. */
+export type TrayIconsChanged = TrayIconsChanged_Serialize | TrayIconsChanged_Deserialize;
+
+/**  Other apps' icons changed: the whole list again, in Explorer's order. */
+export type TrayIconsChanged_Deserialize = MirroredIcon_Deserialize[];
+
+/**  Other apps' icons changed: the whole list again, in Explorer's order. */
+export type TrayIconsChanged_Serialize = MirroredIcon_Serialize[];
 
 /**  A tray tile. */
 export type TrayTile = "battery" | "wifi" | "sound" | "clock";

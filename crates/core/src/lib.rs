@@ -25,6 +25,7 @@ pub mod tokens;
 pub mod tone;
 pub mod tracker;
 pub mod tray;
+pub mod tray_pictures;
 #[cfg(windows)]
 pub mod win;
 

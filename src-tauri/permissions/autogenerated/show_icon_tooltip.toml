@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-show-icon-tooltip"
+description = "Enables the show_icon_tooltip command without any pre-configured scope."
+commands.allow = ["show_icon_tooltip"]
+
+[[permission]]
+identifier = "deny-show-icon-tooltip"
+description = "Denies the show_icon_tooltip command without any pre-configured scope."
+commands.deny = ["show_icon_tooltip"]

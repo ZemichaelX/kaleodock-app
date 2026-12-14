@@ -6,6 +6,7 @@ import { SystemGlyph } from "../design/SystemGlyph";
 import { batteryGlyph, networkGlyph, soundGlyph } from "../design/glyphState";
 import { TOOLTIP_DWELL_MS } from "../dock/usePreviewTrigger";
 import { clockFormatter } from "./clock";
+import { MirroredIcons } from "./MirroredIcons";
 import { useNow } from "./useNow";
 import { useTileOrder } from "./useTileOrder";
 import type { SlotProps } from "./useTileOrder";
@@ -425,6 +426,7 @@ export function Tray({ core }: TrayProps) {
       data-dragging={order.dragging ? "" : undefined}
       {...order.handlers}
     >
+      <MirroredIcons core={core} />
       {order.shown.map(tile)}
       <span className="tray-status" role="status" aria-live="polite">
         {order.announcement}

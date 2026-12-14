@@ -372,6 +372,64 @@ fn get_tray() -> Option<TrayView> {
     }
 }
 
+/// Another app's icon from Windows' notification area, mirrored.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct MirroredIcon {
+    /// Ours, kept while Explorer keeps the icon.
+    pub id: u32,
+    /// Its tooltip, which is also its name for Narrator.
+    pub name: String,
+    /// A still picture (a `data:image/png` URL): the one Windows kept, or
+    /// the program's icon. `null`: the dock draws a neutral glyph.
+    pub picture: Option<String>,
+}
+
+/// Other apps' icons changed: the whole list again, in Explorer's order.
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+pub struct TrayIconsChanged(pub Vec<MirroredIcon>);
+
+/// Other apps' icons now, for a UI that (re)loads.
+#[tauri::command]
+#[specta::specta]
+fn get_tray_icons() -> Vec<MirroredIcon> {
+    #[cfg(windows)]
+    {
+        crate::tray_icons::current()
+    }
+    #[cfg(not(windows))]
+    {
+        Vec::new()
+    }
+}
+
+/// A click on a mirrored icon, forwarded to its app: `menu` for the right
+/// button (or Shift+F10 on it).
+#[tauri::command]
+#[specta::specta]
+fn click_tray_icon(id: u32, menu: bool) {
+    #[cfg(windows)]
+    crate::tray_icons::click(id, menu);
+    #[cfg(not(windows))]
+    let _ = (id, menu);
+}
+
+/// The pointer rested on a mirrored icon: its tooltip beside `anchor`, the
+/// icon in the dock window.
+#[tauri::command]
+#[specta::specta]
+fn show_icon_tooltip(id: u32, anchor: PxRect) {
+    #[cfg(windows)]
+    if let Some(icon) = crate::tray_icons::current()
+        .into_iter()
+        .find(|icon| icon.id == id)
+    {
+        crate::flyout::show_icon_tooltip(id, &icon.name, anchor);
+    }
+    #[cfg(not(windows))]
+    let _ = (id, anchor);
+}
+
 /// The sound tile's slider or wheel: the volume, 0 to 100.
 #[tauri::command]
 #[specta::specta]
@@ -1200,6 +1258,7 @@ pub fn builder() -> Builder<tauri::Wry> {
     Builder::<tauri::Wry>::new()
         .commands(collect_commands![
             click_app,
+            click_tray_icon,
             close_window,
             dock_pressed,
             dock_ready::<tauri::Wry>,
@@ -1219,6 +1278,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             get_preview,
             get_solid,
             get_tray,
+            get_tray_icons,
             hide_preview,
             hide_tooltip,
             menu_choose,
@@ -1243,6 +1303,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             set_radio,
             set_tray_order,
             set_volume,
+            show_icon_tooltip,
             show_preview,
             show_tile_tooltip,
             show_tooltip,
@@ -1263,7 +1324,8 @@ pub fn builder() -> Builder<tauri::Wry> {
             MenuChanged,
             PreviewChanged,
             SolidChanged,
-            TrayChanged
+            TrayChanged,
+            TrayIconsChanged
         ])
 }
 

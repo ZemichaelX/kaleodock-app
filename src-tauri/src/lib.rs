@@ -40,6 +40,8 @@ mod solid;
 mod tone;
 #[cfg(windows)]
 mod tray;
+#[cfg(windows)]
+mod tray_icons;
 
 use std::process::ExitCode;
 

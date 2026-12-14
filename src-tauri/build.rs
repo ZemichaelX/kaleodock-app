@@ -4,6 +4,7 @@ fn main() {
     let manifest = tauri_build::AppManifest::new().commands(&[
         "click_app",
         "close_panel",
+        "click_tray_icon",
         "close_window",
         "dock_pressed",
         "dock_ready",
@@ -24,6 +25,7 @@ fn main() {
         "get_preview",
         "get_solid",
         "get_tray",
+        "get_tray_icons",
         "hide_preview",
         "hide_tooltip",
         "menu_choose",
@@ -49,6 +51,7 @@ fn main() {
         "set_radio",
         "set_tray_order",
         "set_volume",
+        "show_icon_tooltip",
         "show_preview",
         "show_tile_tooltip",
         "show_tooltip",

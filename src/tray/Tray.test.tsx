@@ -1,9 +1,10 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { PanelView, PxRect, TrayCore, TrayTile, TrayView } from "../ipc/core";
+import type { MirroredIcon, PanelView, PxRect, TrayCore, TrayTile, TrayView } from "../ipc/core";
 import { Tray, batteryLabel, batteryLevel, wifiLabel } from "./Tray";
 import { withShown } from "./useTileOrder";
+import { TOOLTIP_DWELL_MS } from "../dock/usePreviewTrigger";
 
 /** The hero desk in Figma: 82% on battery, home Wi-Fi, speakers at 64%. */
 const desk: TrayView = {
@@ -14,7 +15,8 @@ const desk: TrayView = {
   order: ["battery", "wifi", "sound", "clock"],
 };
 
-function fakeCore(initial: TrayView | null = desk) {
+function fakeCore(initial: TrayView | null = desk, icons: MirroredIcon[] | null = []) {
+  let iconsListener: ((next: MirroredIcon[] | null) => void) | undefined;
   let listener: ((next: TrayView) => void) | undefined;
   let panelListener: ((next: PanelView | null) => void) | undefined;
   const core = {
@@ -39,16 +41,26 @@ function fakeCore(initial: TrayView | null = desk) {
     showTooltip: vi.fn<(tile: TrayTile, anchor: PxRect) => Promise<void>>(() => Promise.resolve()),
     hideTooltip: vi.fn<() => Promise<void>>(() => Promise.resolve()),
     setTrayOrder: vi.fn<(order: TrayTile[]) => Promise<void>>(() => Promise.resolve()),
+    getTrayIcons: vi.fn(() => Promise.resolve<MirroredIcon[] | null>(icons)),
+    onTrayIcons: vi.fn((next: (icons: MirroredIcon[] | null) => void) => {
+      iconsListener = next;
+      return Promise.resolve(() => {
+        iconsListener = undefined;
+      });
+    }),
+    clickTrayIcon: vi.fn<(id: number, menu: boolean) => Promise<void>>(() => Promise.resolve()),
+    showIconTooltip: vi.fn<(id: number, anchor: PxRect) => Promise<void>>(() => Promise.resolve()),
   } satisfies TrayCore;
   return {
     core,
     emit: (next: TrayView) => listener?.(next),
     emitPanel: (next: PanelView | null) => panelListener?.(next),
+    emitIcons: (next: MirroredIcon[] | null) => iconsListener?.(next),
   };
 }
 
-async function mounted(initial: TrayView | null = desk) {
-  const fake = fakeCore(initial);
+async function mounted(initial: TrayView | null = desk, icons: MirroredIcon[] | null = []) {
+  const fake = fakeCore(initial, icons);
   const view = render(<Tray core={fake.core} />);
   await act(async () => {
     await Promise.resolve();
@@ -391,5 +403,67 @@ describe("Tray.css", () => {
 
   it("goes solid with transparency effects off", () => {
     expect(css).toMatch(/\[data-surface="solid"\] \.tile \{\s+background: var\(--kd-surface-cover\);/);
+  });
+});
+
+describe("Other apps' icons", () => {
+  const steam: MirroredIcon = { id: 3, name: "Steam\nOnline", picture: "data:image/png;base64,AAAA" };
+  const blank: MirroredIcon = { id: 4, name: "Backup", picture: null };
+
+  it("come before the tiles, named by their tooltips", async () => {
+    await mounted(desk, [steam, blank]);
+    const group = screen.getByRole("group", { name: "Other apps' icons" });
+    const buttons = [...group.querySelectorAll("button")];
+    expect(buttons.map((button) => button.getAttribute("aria-label"))).toEqual(["Steam, Online", "Backup"]);
+    expect(group.nextElementSibling?.getAttribute("aria-label")).toBe("Battery 82%");
+    expect(buttons[0]?.querySelector("img")?.getAttribute("src")).toBe(steam.picture);
+    expect(buttons[1]?.textContent).toBe("B");
+  });
+
+  it("are not there when Windows shows none", async () => {
+    await mounted(desk, []);
+    expect(screen.queryByRole("group", { name: "Other apps' icons" })).toBeNull();
+  });
+
+  it("forward a click, and the right button opens the app's menu", async () => {
+    const { core } = await mounted(desk, [steam]);
+    const icon = screen.getByRole("button", { name: "Steam, Online" });
+    fireEvent.click(icon);
+    expect(core.clickTrayIcon).toHaveBeenLastCalledWith(3, false);
+    fireEvent.contextMenu(icon);
+    expect(core.clickTrayIcon).toHaveBeenLastCalledWith(3, true);
+  });
+
+  it("follow Windows as icons come and go", async () => {
+    const { emitIcons } = await mounted(desk, [steam]);
+    act(() => {
+      emitIcons([blank]);
+    });
+    expect(screen.queryByRole("button", { name: "Steam, Online" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Backup" })).toBeTruthy();
+  });
+
+  it("show the tooltip after the same rest as an app", async () => {
+    vi.useFakeTimers();
+    try {
+      const { core } = await mounted(desk, [steam]);
+      const icon = screen.getByRole("button", { name: "Steam, Online" });
+      fireEvent.pointerEnter(icon);
+      act(() => {
+        vi.advanceTimersByTime(TOOLTIP_DWELL_MS);
+      });
+      expect(core.showIconTooltip).toHaveBeenCalledWith(3, expect.any(Object));
+      fireEvent.pointerLeave(icon);
+      expect(core.hideTooltip).toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("sit in the tray's spacing as bare 20 px pictures in 40 px tiles", () => {
+    const css = readFileSync("src/tray/Tray.css", "utf8");
+    expect(css).toMatch(/\.mirrors \{[^}]*gap: inherit;/);
+    expect(css).toMatch(/\.mirror \{[^}]*width: 40px;[^}]*height: 40px;/);
+    expect(css).toMatch(/\.mirror-picture \{[^}]*width: 20px;[^}]*height: 20px;/);
   });
 });

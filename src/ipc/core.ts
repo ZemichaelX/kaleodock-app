@@ -19,6 +19,7 @@ import type {
   MenuItem,
   MenuSection,
   MenuView,
+  MirroredIcon_Serialize as MirroredIcon,
   PreviewTile,
   TrayTile,
   TrayView_Serialize as TrayView,
@@ -38,6 +39,7 @@ export type {
   DockPlacement,
   FlyoutView,
   GlassLook,
+  MirroredIcon,
   MenuIcon,
   MenuItem,
   MenuSection,
@@ -128,6 +130,13 @@ export interface TrayCore {
   hideTooltip: () => Promise<void>;
   /** The tiles in a new order (all four, as saved): shown and saved. */
   setTrayOrder: (order: TrayTile[]) => Promise<void>;
+  /** Other apps' mirrored icons, and every change. */
+  getTrayIcons: () => Promise<MirroredIcon[] | null>;
+  onTrayIcons: (listener: (icons: MirroredIcon[] | null) => void) => Promise<() => void>;
+  /** A click on a mirrored icon, to its app; `menu` for the right button. */
+  clickTrayIcon: (id: number, menu: boolean) => Promise<void>;
+  /** A mirrored icon's tooltip beside it (physical px). */
+  showIconTooltip: (id: number, anchor: PxRect) => Promise<void>;
 }
 
 /** What the Control Center asks of the core. */
@@ -295,6 +304,13 @@ export const tauriTray: TrayCore = {
   showTooltip: (tile, anchor) => commands.showTileTooltip(tile, anchor),
   hideTooltip: () => commands.hideTooltip(),
   setTrayOrder: (order) => commands.setTrayOrder(order),
+  getTrayIcons: () => commands.getTrayIcons(),
+  onTrayIcons: (listener) =>
+    events.trayIconsChanged.listen((event) => {
+      listener(event.payload);
+    }),
+  clickTrayIcon: (id, menu) => commands.clickTrayIcon(id, menu),
+  showIconTooltip: (id, anchor) => commands.showIconTooltip(id, anchor),
 };
 
 export const tauriControlCore: ControlCore = {

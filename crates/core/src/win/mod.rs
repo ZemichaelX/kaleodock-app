@@ -23,6 +23,7 @@ pub mod start;
 pub mod startup;
 pub mod theme;
 pub mod thumbnail;
+pub mod tray_icons;
 pub mod wallpaper;
 pub mod watch;
 pub mod watchdog;

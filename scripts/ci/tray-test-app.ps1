@@ -1,0 +1,32 @@
+# A test app with a tray icon, for scripts/ci/tray-icons.ps1. It logs each
+# click Windows forwards to its icon ("click Left", "click Right") to $Log.
+# A file "$Log.rename" holding a tooltip renames the icon; "$Log.stop" ends
+# it. Run it with -STA: the icon needs a message loop.
+param(
+    [Parameter(Mandatory)] [string]$Log,
+    [Parameter(Mandatory)] [string]$Tip
+)
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+$icon = New-Object Windows.Forms.NotifyIcon
+$icon.Icon = [Drawing.SystemIcons]::Information
+$icon.Text = $Tip
+$icon.add_MouseClick({ param($source, $click) Add-Content -Path $Log -Value "click $($click.Button)" })
+$icon.Visible = $true
+Add-Content -Path $Log -Value 'ready'
+$timer = New-Object Windows.Forms.Timer
+$timer.Interval = 250
+$timer.add_Tick({
+    if (Test-Path "$Log.rename") {
+        $icon.Text = (Get-Content "$Log.rename" -Raw).Trim()
+        Remove-Item "$Log.rename"
+        Add-Content -Path $Log -Value 'renamed'
+    }
+    if (Test-Path "$Log.stop") {
+        $timer.Stop()
+        $icon.Visible = $false
+        $icon.Dispose()
+        [Windows.Forms.Application]::Exit()
+    }
+})
+$timer.Start()
+[Windows.Forms.Application]::Run()

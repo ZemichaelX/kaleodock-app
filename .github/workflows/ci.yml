@@ -196,6 +196,12 @@ jobs:
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           ./scripts/ci/apps.ps1 -Installer $installer -OutDir "$env:RUNNER_TEMP/apps"
+      - name: Other apps' tray icons, mirrored
+        if: always()
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/tray-icons.ps1 -Installer $installer -OutDir "$env:RUNNER_TEMP/apps/tray-icons"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

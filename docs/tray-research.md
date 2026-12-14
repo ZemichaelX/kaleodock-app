@@ -87,3 +87,41 @@ For apps people mostly open from the tray (Steam, OneDrive's window,
 Discord), that may be enough. For apps whose icon carries status (OneDrive
 sync, Discord unread, VPNs), it is not. That trade-off is a product
 decision, so it goes to the owner before anything is built.
+
+## What was built (the owner's option b)
+
+The owner picked mirroring now, and our own tray host for live icons later
+as a step of its own with full exit-path tests.
+
+- `kaleo_core::win::tray_icons`: the UI Automation client. Windows' own
+  two-second limits on every call (`SetConnectionTimeout`,
+  `SetTransactionTimeout`). Structure and name events only wake its thread.
+- `src-tauri/src/tray_icons.rs`: that thread. It waits 120 ms for the rest
+  of a burst, reads once, and tells the dock only when the list changed.
+  Clicks go through it too; nothing else waits on it. `TaskbarCreated`
+  makes it find the notification area again. The log holds counts, never
+  tooltips.
+- Pictures (`kaleo_core::tray_pictures`): Windows' record of the icon in
+  `HKCU\Control Panel\NotifyIconSettings`, read only, matched by tooltip,
+  then first line, then the program's name. Its saved picture, else the
+  program's own icon, else the tooltip's first letter in a well. Never
+  another app's picture.
+- The dock shows them as bare 20 px pictures in 40 px tiles before ours
+  (Figma 833:39939). A click is Invoke, the right button (or Shift+F10)
+  opens the app's menu, and resting shows the tooltip after the same 400 ms
+  as an app.
+- CI (`scripts/ci/tray-icons.ps1`, in the apps job): a test app's icon,
+  turned on in Windows as a person would, must show with a picture, take
+  a left and a right click, follow a tooltip change, come back after
+  Explorer restarts, go when its app ends, and the taskbar must be back on
+  quit.
+
+Not yet: the "Show hidden icons" chevron and its flyout (Figma 462:27334,
+834:40816), which hold icons the user hides in the dock, and dragging
+icons between the two. Those come with the tray host step or before it, as
+the owner prefers.
+
+### Copy for Settings (the owner's wording, for the Settings step)
+
+> Icons Windows keeps in its own overflow show here once you turn them on
+> in Windows Settings > Taskbar > Other system tray icons.
