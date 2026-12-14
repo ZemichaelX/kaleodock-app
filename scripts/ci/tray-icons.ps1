@@ -377,7 +377,13 @@ try {
         Save-HiddenShot 'm-hidden-open'
         $caption = Get-CaptionShare
         Assert ($caption -lt 0.3) "no window caption over the flyout once it has the keyboard ($([math]::Round($caption * 100))% of its top padding looks like one)"
-        Assert (Set-HiddenOpen $false) 'a click on the chevron closes the flyout'
+        $closeLog = Get-LogLength
+        $closed = Set-HiddenOpen $false
+        Assert $closed 'a click on the chevron closes the flyout'
+        if (-not $closed) {
+            Write-Host "  the flyout shown: $(Test-HiddenShown); the chevron found: $($null -ne (Find-Chevron))"
+            (Read-LogSince $closeLog) -split "`n" | Where-Object { $_ -match 'panels|icon drag|popups|dock placed|hover' } | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+        }
         Save-TrayEnd 'm-hidden-closed'
     }
 

@@ -193,6 +193,7 @@ pub fn toggle(tile: Opener, anchor: PxRect, keyboard: bool, focus: bool) {
         return;
     }
     on_main(move |panels| {
+        debug!(?tile, open = panels.open.is_some(), "panels: tile clicked");
         if panels.open.as_ref().is_some_and(|open| open.tile == tile) {
             debug!(?tile, "panels: closed by its tile");
             panels.close();
@@ -287,6 +288,9 @@ pub fn dock_pressed(on_icon: bool) {
             (x >= tile.left && x < tile.right && y >= tile.top && y < tile.bottom)
                 || (on_icon && open.kind == PanelKind::Hidden)
         });
+        if panels.open.is_some() {
+            debug!(on_tile, "panels: a press on the dock");
+        }
         if panels.open.is_some() && !on_tile {
             debug!("panels: closed by a press on the dock");
             panels.close();

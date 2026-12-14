@@ -183,6 +183,9 @@ function Save-Frame([byte[]]$Bytes, [int]$Width, [int]$Height, [string]$Name) {
 # the dock at rest: the share of the dock's middle (its room and its band)
 # that changed, and the brightness of the apps' icons.
 function Test-EdgeCrossings([double]$Scale) {
+    try { Watch-EdgeCrossings $Scale } catch { Assert $false "$script:prefix edge crossings: $($_.Exception.Message)" }
+}
+function Watch-EdgeCrossings([double]$Scale) {
     $band = Get-DockWindowRect
     $frame = Get-DockWindowFrame
     $room = $band.Top - $frame.Top
@@ -194,7 +197,7 @@ function Test-EdgeCrossings([double]$Scale) {
     # icons are watched, far beyond the reach of the magnify, so any change
     # there is the dock itself moving or dimming. Their full height is
     # watched, room included.
-    $clock = Wait-Button '^\d{1,2}:\d{2}, '
+    $clock = Wait-Button '^\d{1,2}:\d{2}\b'
     $first = @(Get-DockButtons | Where-Object { $_.Current.Name -match '^(Start|File Explorer|Microsoft Edge|Terminal)' })
     Assert (($null -ne $clock) -and ($first.Count -ge 4)) "$script:prefix the crossing check finds the clock and the first four icons ($(($first | ForEach-Object { $_.Current.Name }) -join " | "))"
     if (($null -eq $clock) -or ($first.Count -lt 4)) { return }
