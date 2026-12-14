@@ -337,6 +337,18 @@ function Get-FlyoutGap([double]$Scale) { [int][math]::Round(12 * $Scale) }
 # The popups' window while the tooltip or an app dragged off the dock holds it.
 function Get-PanelHwnd { [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock Control Center') }
 
+# The Control Center is on screen and revealed: visible, clipped to its
+# rounded card (a complex region as big as the window), not the one clear
+# pixel it waits behind while the page lays it out.
+function Test-PanelShown {
+    $hwnd = Get-PanelHwnd
+    if ($hwnd -eq [IntPtr]::Zero -or -not [KaleoCi.Native]::IsWindowVisible($hwnd)) { return $false }
+    $p = Get-WindowRect $hwnd
+    $box = New-Object KaleoCi.Native+RECT
+    $kind = [KaleoCi.Native]::GetWindowRgnBox($hwnd, [ref]$box)
+    return $kind -eq 3 -and ($box.Right - $box.Left) -eq ($p.Right - $p.Left) -and ($box.Bottom - $box.Top) -eq ($p.Bottom - $p.Top)
+}
+
 function Get-FlyoutHwnd { [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock tooltip') }
 
 # It is on screen and revealed, not behind the one clear pixel it waits

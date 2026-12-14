@@ -122,6 +122,11 @@ pub fn init(hwnd: HWND) {
     info!("panels ready");
 }
 
+/// The popups' window is made and the panels have it. Main thread.
+fn ready() -> bool {
+    PANELS.with(|cell| cell.try_borrow().is_ok_and(|panels| panels.is_some()))
+}
+
 /// What is open now, for a page that (re)loads.
 pub fn current() -> Option<PanelView> {
     SHOWN.lock().ok().and_then(|shown| shown.clone())
@@ -143,6 +148,12 @@ fn set_shown(view: Option<PanelView>) {
 /// A click on a tray tile (or Enter on it): its panel opens, or closes if
 /// it is the one open. `anchor` is the tile in the dock window.
 pub fn toggle(tile: TrayTile, anchor: PxRect, keyboard: bool) {
+    if !ready() {
+        // The popups' window comes a moment after the dock: a click
+        // before then does nothing, as on a menu.
+        debug!(?tile, "panels: not ready yet");
+        return;
+    }
     on_main(move |panels| {
         if panels.open.as_ref().is_some_and(|open| open.tile == tile) {
             debug!(?tile, "panels: closed by its tile");
@@ -232,9 +243,14 @@ unsafe extern "system" fn reveal_late(hwnd: HWND, _msg: u32, id: usize, _time: u
 
 impl Panels {
     fn open(&mut self, tile: TrayTile, anchor: PxRect, keyboard: bool) {
-        let mut covered = self.hide().is_some();
-        covered |= popups::claim(Role::Panel).unwrap_or(false);
+        let hid = self.hide().is_some();
+        let Some(claimed) = popups::claim(Role::Panel) else {
+            debug!("panels: a menu has the window");
+            return;
+        };
+        let covered = hid || claimed;
         let Some(dock) = crate::dock::geometry() else {
+            debug!("panels: the dock is not placed");
             popups::release(Role::Panel);
             return;
         };

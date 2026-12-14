@@ -583,8 +583,10 @@ function Set-Transparency([bool]$On) {
     [void][KaleoCi.Design]::SendMessageTimeoutW([IntPtr]0xFFFF, 0x001A, [UIntPtr]::Zero, 'ImmersiveColorSet', 2, 5000, [ref]$result)
 }
 
-# surface/cover, Light and Dark, from the tokens the app is built with.
-$covers = [regex]::Matches($tokens, '--kd-surface-cover:\s*(#[0-9A-Fa-f]{6})') | Select-Object -First 2 | ForEach-Object { [Drawing.ColorTranslator]::FromHtml($_.Groups[1].Value) }
+# surface/cover, Light and Dark, from the tokens the app is built with:
+# with transparency effects off (Surface mode Solid) it is page/raised in
+# the surface's tone, so the Light and Dark page/raised.
+$covers = [regex]::Matches($tokens, '--kd-page-raised:\s*(#[0-9A-Fa-f]{6})') | Select-Object -First 2 | ForEach-Object { [Drawing.ColorTranslator]::FromHtml($_.Groups[1].Value) }
 $script:cover = @{ Light = $covers[0]; Dark = $covers[1] }
 
 # A 3 x 3 average of the screen at (x, y).
@@ -895,7 +897,7 @@ function Test-TrayTiles {
 
 # --- Control Center ----------------------------------------------------------
 
-function New-ControlSample([string]$Wifi, [string]$Bluetooth, [object]$Brightness, [bool]$Saver, [object]$MicMuted) {
+function New-ControlSample([object]$Wifi, [object]$Bluetooth, [object]$Brightness, [bool]$Saver, [object]$MicMuted) {
     @{
         wifi = $Wifi
         bluetooth = $Bluetooth
@@ -937,12 +939,14 @@ function Test-ControlCenter {
         Remove-Item Env:\KALEO_TRAY_SAMPLE, Env:\KALEO_CONTROL_SAMPLE -ErrorAction SilentlyContinue
         try {
             Wait-Until -TimeoutMs 10000 -What 'tray ready' -Condition { (Read-LogSince $at) -match 'tray: showing the sample' } | Out-Null
+            # The popups' window is made a moment after the dock shows.
+            Wait-Until -TimeoutMs 10000 -What 'panels ready' -Condition { (Read-LogSince $at) -match 'panels ready' } | Out-Null
             $tile = Wait-Button $case.Tile 5000
             Assert ($null -ne $tile) "$script:prefix $($case.Shot): a tile reads $($case.Tile)"
             $c = Get-Centre $tile
             $since = Get-LogLength
             Send-Click $c.X $c.Y
-            Wait-Until -TimeoutMs 5000 -What 'the Control Center' -Condition { (Read-LogSince $since) -match 'panels: revealed' } | Out-Null
+            Wait-Until -TimeoutMs 5000 -What 'the Control Center' -Condition { ((Read-LogSince $since) -match 'panels: opened') -and (Test-PanelShown) } | Out-Null
             $hwnd = Get-PanelHwnd
             Assert ($hwnd -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($hwnd)) "$script:prefix $($case.Shot): the Control Center is on screen"
             Assert ((Read-LogSince $at) -match 'control: showing the sample') "$script:prefix $($case.Shot): the panel reads the sample"
@@ -966,7 +970,7 @@ function Test-ControlCenter {
             # Open again, then Esc closes it.
             $since = Get-LogLength
             Send-Click $c.X $c.Y
-            Wait-Until -TimeoutMs 5000 -What 'open again' -Condition { (Read-LogSince $since) -match 'panels: revealed' } | Out-Null
+            Wait-Until -TimeoutMs 5000 -What 'open again' -Condition { ((Read-LogSince $since) -match 'panels: opened') -and (Test-PanelShown) } | Out-Null
             $since = Get-LogLength
             Send-Keys ([byte[]](0x1B))
             Wait-Until -TimeoutMs 3000 -What 'closed by Esc' -Condition { (Read-LogSince $since) -match 'panels: closed' } | Out-Null
@@ -978,7 +982,7 @@ function Test-ControlCenter {
                 Wait-Until -TimeoutMs 5000 -What 'transparency effects off' -Condition { (Read-LogSince $since) -match 'transparency effects changed: off' } | Out-Null
                 $since = Get-LogLength
                 Send-Click $c.X $c.Y
-                Wait-Until -TimeoutMs 5000 -What 'open solid' -Condition { (Read-LogSince $since) -match 'panels: revealed' } | Out-Null
+                Wait-Until -TimeoutMs 5000 -What 'open solid' -Condition { ((Read-LogSince $since) -match 'panels: opened') -and (Test-PanelShown) } | Out-Null
                 Move-Pointer 0 0
                 Start-Sleep -Milliseconds 400
                 Save-Popup (Get-PanelHwnd) 'd-solid'
