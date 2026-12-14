@@ -40,10 +40,19 @@ pub fn attach(app: &AppHandle) {
 }
 
 /// The window on the screen, in physical pixels: the dock's window, or the
-/// open Hidden icons.
+/// open Hidden icons. Its top-left is its page's origin.
 fn rect_of(window: IconWindow) -> Option<Rect> {
     match window {
         IconWindow::Dock => crate::dock::geometry().map(|dock| dock.window),
+        IconWindow::Hidden => crate::panel::hidden_rect(),
+    }
+}
+
+/// The part of the window that takes the pointer now: for the dock, its
+/// room for magnified icons only while the pointer is on it.
+fn reach_of(window: IconWindow) -> Option<Rect> {
+    match window {
+        IconWindow::Dock => crate::dock::geometry().map(|dock| dock.reach),
         IconWindow::Hidden => crate::panel::hidden_rect(),
     }
 }
@@ -57,7 +66,7 @@ fn contains(rect: Rect, (x, y): (i32, i32)) -> bool {
 fn under(point: (i32, i32)) -> Option<IconWindow> {
     [IconWindow::Hidden, IconWindow::Dock]
         .into_iter()
-        .find(|window| rect_of(*window).is_some_and(|rect| contains(rect, point)))
+        .find(|window| reach_of(*window).is_some_and(|rect| contains(rect, point)))
 }
 
 /// `x`, `y` in `from` as a point on the screen.

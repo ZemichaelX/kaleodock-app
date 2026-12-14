@@ -409,9 +409,9 @@ export type DockPlacement = {
 	/**  Distance from the window's screen-edge side to the glass. */
 	gapPx: number,
 	/**
-	 *  Room added on the window's inner side while the pointer is on the
-	 *  dock, for magnified icons. Non-zero: keep the glass anchored to the
-	 *  screen-edge side.
+	 *  Room on the window's inner side for magnified icons, clear and
+	 *  clipped away while the pointer is off the dock. Non-zero: keep the
+	 *  glass anchored to the screen-edge side.
 	 */
 	grownPx: number,
 	/**

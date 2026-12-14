@@ -69,9 +69,9 @@ pub struct DockPlacement {
     pub glass_px: u32,
     /// Distance from the window's screen-edge side to the glass.
     pub gap_px: u32,
-    /// Room added on the window's inner side while the pointer is on the
-    /// dock, for magnified icons. Non-zero: keep the glass anchored to the
-    /// screen-edge side.
+    /// Room on the window's inner side for magnified icons, clear and
+    /// clipped away while the pointer is off the dock. Non-zero: keep the
+    /// glass anchored to the screen-edge side.
     pub grown_px: u32,
     /// Non-zero while the glass moves: how far it moved toward the screen
     /// edge (negative: away from it). The UI animates it there with a

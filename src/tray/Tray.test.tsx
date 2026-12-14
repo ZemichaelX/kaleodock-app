@@ -482,7 +482,7 @@ describe("Other apps' icons", () => {
     const hidden: MirroredIcon = { ...blank, hidden: true };
     const { core, emitPanel } = await mounted(desk, [steam, hidden]);
     const group = screen.getByRole("group", { name: "Other apps' icons" });
-    const chevron = screen.getByRole("button", { name: "Hidden icons" });
+    const chevron = screen.getByRole("button", { name: "Show hidden icons" });
     expect(group.firstElementChild).toBe(chevron);
     expect(screen.queryByRole("button", { name: "Backup" })).toBeNull();
     fireEvent.click(chevron, { detail: 1 });
@@ -510,7 +510,7 @@ describe("Other apps' icons", () => {
       shiftKey: true,
     });
     expect(core.placeTrayIcon).toHaveBeenLastCalledWith(3, { hidden: true, index: 0 });
-    expect(document.activeElement?.getAttribute("aria-label")).toBe("Hidden icons");
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Show hidden icons");
   });
 
   it("make room for an icon dragged in from Hidden icons and say where", async () => {

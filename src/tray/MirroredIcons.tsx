@@ -232,7 +232,7 @@ export function MirroredIcons({ core, hiddenOpen }: { core: TrayCore; hiddenOpen
         ref={chevron}
         type="button"
         className="overflow"
-        aria-label="Hidden icons"
+        aria-label="Show hidden icons"
         aria-expanded={hiddenOpen}
         data-panel={hiddenOpen ? "open" : undefined}
         data-drop={drag.slot?.hidden ? "" : undefined}

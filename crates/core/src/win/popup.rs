@@ -186,6 +186,22 @@ pub fn unclip(hwnd: HWND) {
     let _ = unsafe { SetWindowRgn(hwnd, None, true) };
 }
 
+/// Clips `hwnd` (ours) to `rect`, in the window's own physical pixels, or
+/// takes the clip off (`None`): outside it the window neither shows nor
+/// takes the pointer, which goes to whatever is below. The window keeps its
+/// size, place and drawing: nothing is drawn again, since what the clip
+/// hides or shows is already drawn.
+pub fn clip(hwnd: HWND, rect: Option<Rect>) {
+    let Some(rect) = rect else {
+        // SAFETY: no region means the whole window; Windows checks the handle.
+        let _ = unsafe { SetWindowRgn(hwnd, None, false) };
+        return;
+    };
+    // SAFETY: plain values; the region is handed to the window below.
+    let region = unsafe { CreateRectRgn(rect.left, rect.top, rect.right, rect.bottom) };
+    give_region(hwnd, region, false);
+}
+
 /// Clips `hwnd` (ours) to its top-left pixel, which the card's rounded
 /// corner leaves clear: the window is on screen, so its web view paints,
 /// but nothing of it shows.
@@ -196,12 +212,17 @@ pub fn veil(hwnd: HWND) {
 }
 
 fn set_region(hwnd: HWND, region: windows::Win32::Graphics::Gdi::HRGN) {
+    give_region(hwnd, region, true);
+}
+
+/// Hands `region` to `hwnd`, drawing the window again if `redraw`.
+fn give_region(hwnd: HWND, region: windows::Win32::Graphics::Gdi::HRGN, redraw: bool) {
     if region.is_invalid() {
         return;
     }
     // SAFETY: on success the window owns `region` and frees it; Windows
     // checks the handle.
-    if unsafe { SetWindowRgn(hwnd, Some(region), true) } == 0 {
+    if unsafe { SetWindowRgn(hwnd, Some(region), redraw) } == 0 {
         // SAFETY: not taken by the window, so still ours to free.
         let _ = unsafe { DeleteObject(region.into()) };
     }

@@ -116,7 +116,7 @@ function Write-Shots {
 
 # The tray end of the dock: the last 480 px of its window.
 function Save-TrayEnd([string]$Name, [int]$Above = 8) {
-    $r = Get-WindowRect (Get-DockHwnd)
+    $r = Get-DockWindowRect
     Save-Region ([Math]::Max($r.Left, $r.Right - 480)) ($r.Top - $Above) $r.Right $r.Bottom $Name
 }
 
@@ -141,7 +141,7 @@ function Find-HiddenButton([string]$Name) {
 }
 
 # The chevron before the mirrored icons that opens the flyout.
-function Find-Chevron { Find-DockButton 'Hidden icons' }
+function Find-Chevron { Find-DockButton 'Show hidden icons' }
 
 # Opens or closes the flyout with a click on the chevron.
 function Set-HiddenOpen([bool]$Open) {
@@ -215,7 +215,7 @@ function Get-CaptionShare {
 
 # The flyout and the tray end of the dock under it, in one shot.
 function Save-HiddenShot([string]$Name) {
-    $d = Get-WindowRect (Get-DockHwnd)
+    $d = Get-DockWindowRect
     $left = [Math]::Max($d.Left, $d.Right - 480)
     $top = $d.Top - 8
     if (Test-HiddenShown) {

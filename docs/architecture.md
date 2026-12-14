@@ -124,16 +124,20 @@ are never on screen together share a window. See "Measurements" for why.
 - **Settings** (step 7): a web view created on open and destroyed on close, so
   it costs nothing while closed.
 
-The dock window never covers transparent space over another app: a WebView2
-window takes clicks on its transparent pixels too, so any margin around the
-glass would swallow clicks meant for the app behind it (a maximised
-browser's scrollbar arrow, for example). Hover magnification grows icons
-beyond the glass, so while the pointer is on the dock the window grows
-16 DIP (on the M dock, scaled with the size) away from the screen edge, and
-shrinks 320 ms after the pointer leaves, once the icons are back. The glass
-stays anchored to the screen-edge side while the window is grown or about
-to grow (`grownPx` in the placement), so it never moves. The shell's
-"position changed" echo of these resizes is not counted as a fight.
+The dock window never takes clicks over another app: a WebView2 window
+takes clicks on its transparent pixels too, so any margin around the glass
+would swallow clicks meant for the app behind it (a maximised browser's
+scrollbar arrow, for example). Hover magnification grows icons beyond the
+glass, so the window always has 16 DIP (on the M dock, scaled with the
+size) of room on its inner side, and the glass is anchored to the
+screen-edge side (`grownPx` in the placement). While the pointer is off the
+dock the window is clipped to the glass's band (its region), so the room
+neither shows nor takes the pointer. The pointer arriving takes the clip
+off; it comes back 320 ms after the pointer leaves, once the icons are
+back. Only the clip changes: the window was once resized for hover
+instead, and Windows showed one frame of the old picture in the new
+rectangle at every crossing (the dock a room's height too high, icons
+dimmed). CI watches frames across 40 crossings for that (`design.ps1`).
 
 ## Reserved space
 

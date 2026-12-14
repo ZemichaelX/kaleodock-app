@@ -119,14 +119,31 @@ function Get-WorkArea {
     }
 }
 
-# The dock window's rectangle in physical pixels, or $null if it isn't open.
+# The part of the dock window on screen, in physical pixels, or $null if
+# it isn't open. The window always keeps room above the glass for
+# magnified icons, clipped away (its region) while the pointer is off the
+# dock: then this is the glass's band, and its top is the glass's top.
+# With the pointer on the dock it is the whole window.
 function Get-DockWindowRect {
     $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock')
     if ($hwnd -eq [IntPtr]::Zero) { return $null }
     $rect = New-Object KaleoCi.Native+RECT
     [void][KaleoCi.Native]::GetWindowRect($hwnd, [ref]$rect)
+    $box = New-Object KaleoCi.Native+RECT
+    # SIMPLEREGION (2) or COMPLEXREGION (3): a clip is set.
+    if ([KaleoCi.Native]::GetWindowRgnBox($hwnd, [ref]$box) -ge 2) {
+        $clipped = New-Object KaleoCi.Native+RECT
+        $clipped.Left = $rect.Left + $box.Left
+        $clipped.Top = $rect.Top + $box.Top
+        $clipped.Right = $rect.Left + $box.Right
+        $clipped.Bottom = $rect.Top + $box.Bottom
+        return $clipped
+    }
     return $rect
 }
+
+# The whole dock window, its room for magnified icons included.
+function Get-DockWindowFrame { Get-WindowRect ([KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock')) }
 
 function Get-DisplayScale { [KaleoCi.Native]::GetDpiForSystem() / 96.0 }
 

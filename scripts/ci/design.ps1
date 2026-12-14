@@ -4,7 +4,8 @@
 # app in front, magnify, window previews, attention, the focus ring right
 # after the shortcut, the app menu, the window menu, the dock's menu, the
 # tooltips (an app, an app with windows, Start) and an app dragged off the
-# dock. Then the popups' own tone: a menu over a white window, a black one
+# dock, and 20 crossings of the dock's edge (light, both scales) watched
+# frame by frame: nothing may move or dim. Then the popups' own tone: a menu over a white window, a black one
 # and one half of each, and an app dragged off the dock over black. Then
 # Windows' transparency effects switched off and on again while the dock
 # runs, with a menu open, over both wallpapers: every surface solid, then
@@ -35,6 +36,8 @@ public struct Box { public int Left, Top, Right, Bottom; }
 [DllImport("user32.dll")] public static extern int GetWindowRgnBox(System.IntPtr hwnd, out Box box);
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern System.IntPtr SendMessageTimeoutW(System.IntPtr hwnd, uint msg, System.UIntPtr w, string l, uint flags, uint timeout, out System.UIntPtr result);
 '@
+
+Add-Type -Path (Join-Path $PSScriptRoot 'Frames.cs')
 
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $work = Join-Path ([IO.Path]::GetTempPath()) 'kaleo-design'
@@ -131,7 +134,7 @@ function Save-Region([int]$Left, [int]$Top, [int]$Right, [int]$Bottom, [string]$
 
 # The dock and $Above px over it, $Side px either side of $X (or all of it).
 function Save-Dock([string]$Name, [int]$Above = 24, [int]$X = -1, [int]$Side = 0) {
-    $d = Get-WindowRect (Get-DockHwnd)
+    $d = Get-DockWindowRect
     $left, $right = if ($X -ge 0) { ($X - $Side), ($X + $Side) } else { ($d.Left - 16), ($d.Right + 16) }
     Save-Region $left ($d.Top - $Above) $right $d.Bottom "$script:prefix-$Name"
 }
@@ -148,8 +151,72 @@ function Save-Popup([IntPtr]$Hwnd, [string]$Name) {
     # The shared shadow, drawn by a window of its own round the glass.
     Assert (Test-GlassShadowUnder $Hwnd) "$script:prefix $Name has the shared glass shadow round it"
     Assert-CardDrawn $p $Name
-    $d = Get-WindowRect (Get-DockHwnd)
+    $d = Get-DockWindowRect
     Save-Region ($p.Left - 32) ($p.Top - 24) ($p.Right + 32) $d.Bottom "$script:prefix-$Name"
+}
+
+# One grabbed frame (KaleoCi.Frames: 4 bytes a pixel, B G R unused, top
+# row first) as a shot.
+function Save-Frame([byte[]]$Bytes, [int]$Width, [int]$Height, [string]$Name) {
+    $format = [Drawing.Imaging.PixelFormat]::Format32bppRgb
+    $bitmap = New-Object Drawing.Bitmap $Width, $Height, $format
+    $data = $bitmap.LockBits((New-Object Drawing.Rectangle 0, 0, $Width, $Height), [Drawing.Imaging.ImageLockMode]::WriteOnly, $format)
+    for ($row = 0; $row -lt $Height; $row++) {
+        [Runtime.InteropServices.Marshal]::Copy($Bytes, $row * $Width * 4, [IntPtr]($data.Scan0.ToInt64() + $row * $data.Stride), $Width * 4)
+    }
+    $bitmap.UnlockBits($data)
+    $bitmap.Save((Join-Path $OutDir "$script:prefix-$Name.png"), [Drawing.Imaging.ImageFormat]::Png)
+    $bitmap.Dispose()
+    Write-Host "  shot $script:prefix-$Name ($Width x $Height)"
+}
+
+# The pointer crossing the dock's edge must change nothing on screen but
+# what hover itself draws: the owner's recording showed one frame at every
+# crossing with the whole dock a room's height too high, wallpaper under
+# it and every icon dimmed (the window was resized for hover). 20 crossings,
+# in and out over the middle of the glass, clear of every icon; every
+# fifth starts after 11 s away, so the dock wakes from its idle memory
+# level. Every frame the screen composes is grabbed and scored against
+# the dock at rest: the share of the dock's middle (its room and its band)
+# that changed, and the brightness of the apps' icons.
+function Test-EdgeCrossings([double]$Scale) {
+    $band = Get-DockWindowRect
+    $frame = Get-DockWindowFrame
+    $room = $band.Top - $frame.Top
+    Assert ($room -gt 0) "$script:prefix at rest the dock's room for magnified icons is clipped away ($room px above the glass)"
+    if ($room -le 0) { return }
+    $width = $frame.Right - $frame.Left
+    $height = $frame.Bottom - $frame.Top
+    # The pointer crosses at the clock, which doesn't magnify; the first
+    # icons are watched, far beyond the reach of the magnify, so any change
+    # there is the dock itself moving or dimming. Their full height is
+    # watched, room included.
+    $clock = Wait-Button '^\d{1,2}:\d{2}, '
+    $first = @(Get-DockButtons | Where-Object { $_.Current.Name -match '^(Start|File Explorer|Microsoft Edge|Terminal)' })
+    Assert (($null -ne $clock) -and ($first.Count -ge 4)) "$script:prefix the crossing check finds the clock and the first four icons ($(($first | ForEach-Object { $_.Current.Name }) -join " | "))"
+    if (($null -eq $clock) -or ($first.Count -lt 4)) { return }
+    $left = ($first | ForEach-Object { $_.Current.BoundingRectangle.Left } | Measure-Object -Minimum).Minimum
+    $right = ($first | ForEach-Object { $_.Current.BoundingRectangle.Right } | Measure-Object -Maximum).Maximum
+    $watched = [int[]]@(([int]$left - $frame.Left), 0, ([int]$right - $frame.Left), $height)
+    $boxes = [Collections.Generic.List[int]]::new()
+    foreach ($button in $first) {
+        $c = Get-Centre $button
+        $x = $c.X - $frame.Left
+        $y = $c.Y - $frame.Top
+        $boxes.AddRange([int[]]@(($x - 3), ($y - 3), ($x + 3), ($y + 3)))
+    }
+    $across = (Get-Centre $clock).X
+    $in = [int](($band.Top + $band.Bottom) / 2)
+    $out = $frame.Top - [int](48 * $Scale)
+    $result = [KaleoCi.Frames]::Watch($frame.Left, $frame.Top, $width, $height, $watched, $boxes.ToArray(), $across, $in, $across, $out, 20, 400, 5, 11000, $room)
+    $perSecond = [math]::Round($result.Grabs / ($result.Milliseconds / 1000), 0)
+    Write-Host "  $script:prefix crossings: $($result.Crossings) ($($result.FromIdle) from idle), $($result.Grabs) frames grabbed ($perSecond a second), worst moved $([math]::Round($result.WorstMoved * 100, 2))% of the first four icons' columns, worst dimmed $([math]::Round($result.WorstDimmed * 100, 2))% (frame $($result.WorstGrab)); the dock $room px higher would read $([math]::Round($result.ShiftSeen * 100, 1))% moved"
+    Save-Frame $result.Rest $width $height 'm-crossing-rest'
+    Save-Frame $result.Worst $width $height 'm-crossing-worst'
+    Assert ($result.ShiftSeen -ge 0.05) "$script:prefix the crossing check would see the dock $room px higher ($([math]::Round($result.ShiftSeen * 100, 1))% of the first icons' columns change)"
+    Assert ($perSecond -ge 60) "$script:prefix the crossing check grabs at least 60 frames a second ($perSecond)"
+    Assert ($result.WorstMoved -le 0.005) "$script:prefix no frame across 20 crossings moves the dock (worst: $([math]::Round($result.WorstMoved * 100, 2))% of the first icons' columns changed)"
+    Assert ($result.WorstDimmed -le 0.05) "$script:prefix no frame across 20 crossings dims the icons (worst: $([math]::Round($result.WorstDimmed * 100, 2))% darker)"
 }
 
 # Whether this machine draws Windows' blur behind a window at all
@@ -226,7 +293,7 @@ function Test-Ghost([string]$App, [double]$Scale) {
         Wait-Until -TimeoutMs 2000 -What 'the dragged icon by the pointer' -Condition { Test-FlyoutShown } | Out-Null
         Start-Sleep -Milliseconds 400
         $g = Get-WindowRect (Get-FlyoutHwnd)
-        $d = Get-WindowRect (Get-DockHwnd)
+        $d = Get-DockWindowRect
         Save-Region ($g.Left - 32) ($g.Top - 24) ($g.Right + 32) $d.Bottom "$script:prefix-k-dragged-off"
         $w = $g.Right - $g.Left
         $h = $g.Bottom - $g.Top
@@ -759,7 +826,7 @@ function New-TraySample([int]$Battery, [bool]$Charging, [bool]$Plugged, [hashtab
 
 # The right-hand end of the dock, where the tiles are.
 function Save-Tray([string]$Name, [double]$Scale) {
-    $d = Get-WindowRect (Get-DockHwnd)
+    $d = Get-DockWindowRect
     Save-Region ($d.Right - [int](560 * $Scale)) ($d.Top - 24) ($d.Right + 16) $d.Bottom "$script:prefix-$Name"
 }
 
@@ -991,10 +1058,10 @@ function Test-ControlCenter {
             Assert ($null -ne $tile) "$script:prefix $($case.Shot): a tile reads $($case.Tile)"
             $c = Get-Centre $tile
             # The glass's top, with the pointer away: on the dock, the
-            # window grows by room for magnified icons.
+            # window's room for magnified icons shows too.
             Move-Pointer 0 0
             Start-Sleep -Milliseconds 300
-            $glassTop = (Get-WindowRect (Get-DockHwnd)).Top
+            $glassTop = (Get-DockWindowRect).Top
             $since = Get-LogLength
             Send-Click $c.X $c.Y
             Wait-Until -TimeoutMs 5000 -What 'the panel' -Condition { ((Read-LogSince $since) -match 'panels: opened') -and (Test-PanelShown) } | Out-Null
@@ -1102,8 +1169,9 @@ try {
                 Start-Sleep -Milliseconds 600
                 Save-Dock 'a-rest-mail-in-front'
                 # The glass's top, with the pointer away (on the dock, the
-                # window grows by room for magnified icons).
-                $glassTop = (Get-WindowRect (Get-DockHwnd)).Top
+                # window's room for magnified icons shows too).
+                $glassTop = (Get-DockWindowRect).Top
+                if ($tone -eq 'light') { Test-EdgeCrossings ($percent / 100) }
 
                 # Magnify: the pointer on Mail, the spring settled, before
                 # the previews' 400 ms.

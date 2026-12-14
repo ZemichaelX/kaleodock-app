@@ -206,7 +206,7 @@ unsafe extern "system" fn relayout(hwnd: HWND, _msg: u32, id: usize, _time: u32)
 fn on_move(x: i32, y: i32) {
     with_previews(|previews| {
         let on_dock = crate::dock::geometry().is_some_and(|dock| {
-            let w = dock.window;
+            let w = dock.reach;
             x >= w.left && x < w.right && y >= w.top && y < w.bottom
         });
         let away = !on_dock && !previews.on_card(x, y);
