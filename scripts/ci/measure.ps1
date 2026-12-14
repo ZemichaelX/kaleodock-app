@@ -6,7 +6,10 @@ param(
     [Parameter(Mandatory)] [string]$Installer,
     [Parameter(Mandatory)] [string]$BenchDir,
     [int]$SettleSeconds = 15,
-    [int]$SampleSeconds = 30
+    [int]$SampleSeconds = 30,
+    # An earlier build, measured in turn with this one on the same runner.
+    [string]$BaselineInstaller = '',
+    [string]$BaselineName = 'earlier build'
 )
 . "$PSScriptRoot\Kaleo.ps1"
 . "$PSScriptRoot\Win32.ps1"
@@ -299,6 +302,24 @@ $hover = @(
     Measure-Hover 'Warm: 1 s after the pointer left' 'hover-probe,renderer-limit' 1
 )
 
+# Idle, this build against an earlier one on this same runner, in turn:
+# each installed over the other, from no settings, then started once.
+# Runners differ more than builds do, so only a comparison made here says
+# whether a build costs more at idle.
+$ab = @()
+if ($BaselineInstaller) {
+    $settingsFile = Join-Path $script:DataDir 'settings.json'
+    for ($round = 1; $round -le 3; $round++) {
+        foreach ($build in @(@{ Name = $BaselineName; Installer = $BaselineInstaller }, @{ Name = 'this build'; Installer = $Installer })) {
+            Remove-Item $settingsFile -ErrorAction SilentlyContinue
+            Start-Process -FilePath $build.Installer -ArgumentList '/S' -Wait
+            $row = Measure-Run "$($build.Name), round $round" (Find-InstalledDock)
+            $row | Add-Member -NotePropertyName Build -NotePropertyValue $build.Name
+            $ab += $row
+        }
+    }
+}
+
 # Start-up steps side by side. For each step, the typical time is its
 # median over every run; a run over 1 s is then explained by the step where
 # its lateness grew the most against the step before it (steps in the order
@@ -407,6 +428,27 @@ Input event timestamp to two animation frames after the hover style applied. "Fr
 |---|---|---|---|---|---|---|
 $($hoverLines -join "`n")
 "@
+if ($ab.Count) {
+    $median = { param($values) $sorted = @($values | Sort-Object); $sorted[[int][math]::Floor(($sorted.Count - 1) / 2)] }
+    $abLines = $ab | ForEach-Object { "| $($_.Label) | $($_.CpuPercent) | $($_.WakesPerSecond) | $($_.MegaCycles) | $(($_.Breakdown | Where-Object Role -like 'kaleo-dock*' | Select-Object -First 1).MegaCycles) | $($_.Busiest[0..2] -join '; ') |" }
+    $medianLines = $ab | Group-Object Build | ForEach-Object {
+        $rows = $_.Group
+        "| Median, $($_.Name) | $(& $median ($rows.CpuPercent)) | $(& $median ($rows.WakesPerSecond)) | $(& $median ($rows.MegaCycles)) | $(& $median ($rows | ForEach-Object { ($_.Breakdown | Where-Object Role -like 'kaleo-dock*' | Select-Object -First 1).MegaCycles })) | |"
+    }
+    $summary += @"
+
+
+### Idle: this build against $BaselineName, on this runner
+
+Installed in turn over each other, from no settings, then started; idle sampled as above. Cycles are millions over the $SampleSeconds s, every process; "Kaleo's own" is the dock process alone, the rest is WebView2.
+
+| Run | Idle CPU % | Wakes a second | CPU cycles (millions) | Kaleo's own cycles | Threads that woke most |
+|---|---|---|---|---|---|
+$($abLines -join "`n")
+$($medianLines -join "`n")
+"@
+    Write-Host "KALEO_AB $($ab | Select-Object Label, Build, CpuPercent, WakesPerSecond, MegaCycles | ConvertTo-Json -Compress)"
+}
 $summary | Out-File -Append -FilePath $env:GITHUB_STEP_SUMMARY
 $all | ConvertTo-Json -Depth 5 | Out-File (Join-Path $env:RUNNER_TEMP 'measurements.json')
 $hover | ConvertTo-Json -Depth 4 | Out-File (Join-Path $env:RUNNER_TEMP 'hover.json')

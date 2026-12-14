@@ -73,6 +73,8 @@ namespace KaleoCi
         {
             public int Grabs, Crossings, FromIdle, WorstGrab;
             public double Milliseconds;
+            /// <summary>Time spent grabbing, the waits away from the dock left out.</summary>
+            public double WatchedMilliseconds;
             /// <summary>Largest share of the watched pixels that changed from rest, 0 to 1.</summary>
             public double WorstMoved;
             /// <summary>Largest drop in the icons' brightness from rest, 0 to 1.</summary>
@@ -178,6 +180,7 @@ namespace KaleoCi
                             result.WorstGrab = result.Grabs;
                         }
                     }
+                    result.WatchedMilliseconds += span.Elapsed.TotalMilliseconds;
                 };
                 Action<int, int, int, int> glide = (x0, y0, x1, y1) =>
                 {

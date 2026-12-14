@@ -262,6 +262,10 @@ jobs:
     name: Performance (startup, idle CPU, RAM, first hover)
     needs: windows
     runs-on: windows-2025
+    permissions:
+      contents: read
+      # The earlier build's installer, from another run's artifacts.
+      actions: read
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -272,11 +276,21 @@ jobs:
         with:
           name: kaleo-dock-bench
           path: bench-build
+      # The build before Hidden icons (e74b22b, run 49280494514), measured
+      # on this same runner beside this one: idle CPU differs more between
+      # runners than between builds.
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-installer
+          path: baseline
+          run-id: 49280494514
+          github-token: ${{ github.token }}
       - name: Measure
         shell: pwsh
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
-          ./scripts/ci/measure.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build)
+          $baseline = (Get-ChildItem baseline/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/measure.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -BaselineInstaller $baseline -BaselineName e74b22b
       - name: The owner's memory check (memory.ps1, shortened, in Windows PowerShell 5.1)
         shell: pwsh
         run: |

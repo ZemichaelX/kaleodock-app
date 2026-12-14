@@ -201,22 +201,25 @@ function Watch-EdgeCrossings([double]$Scale) {
     $first = @(Get-DockButtons | Where-Object { $_.Current.Name -match '^(Start|File Explorer|Microsoft Edge|Terminal)' })
     Assert (($null -ne $clock) -and ($first.Count -ge 4)) "$script:prefix the crossing check finds the clock and the first four icons ($(($first | ForEach-Object { $_.Current.Name }) -join " | "))"
     if (($null -eq $clock) -or ($first.Count -lt 4)) { return }
-    $left = ($first | ForEach-Object { $_.Current.BoundingRectangle.Left } | Measure-Object -Minimum).Minimum
-    $right = ($first | ForEach-Object { $_.Current.BoundingRectangle.Right } | Measure-Object -Maximum).Maximum
-    $watched = [int[]]@(([int]$left - $frame.Left), 0, ([int]$right - $frame.Left), $height)
+    # Only their columns are grabbed: a smaller grab is a faster one, so
+    # fewer frames go unseen.
+    $left = [int]($first | ForEach-Object { $_.Current.BoundingRectangle.Left } | Measure-Object -Minimum).Minimum
+    $right = [int]($first | ForEach-Object { $_.Current.BoundingRectangle.Right } | Measure-Object -Maximum).Maximum
+    $width = $right - $left
+    $watched = [int[]]@(0, 0, $width, $height)
     $boxes = [Collections.Generic.List[int]]::new()
     foreach ($button in $first) {
         $c = Get-Centre $button
-        $x = $c.X - $frame.Left
+        $x = $c.X - $left
         $y = $c.Y - $frame.Top
         $boxes.AddRange([int[]]@(($x - 3), ($y - 3), ($x + 3), ($y + 3)))
     }
     $across = (Get-Centre $clock).X
     $in = [int](($band.Top + $band.Bottom) / 2)
     $out = $frame.Top - [int](48 * $Scale)
-    $result = [KaleoCi.Frames]::Watch($frame.Left, $frame.Top, $width, $height, $watched, $boxes.ToArray(), $across, $in, $across, $out, 20, 400, 5, 11000, $room)
-    $perSecond = [math]::Round($result.Grabs / ($result.Milliseconds / 1000), 0)
-    Write-Host "  $script:prefix crossings: $($result.Crossings) ($($result.FromIdle) from idle), $($result.Grabs) frames grabbed ($perSecond a second), worst moved $([math]::Round($result.WorstMoved * 100, 2))% of the first four icons' columns, worst dimmed $([math]::Round($result.WorstDimmed * 100, 2))% (frame $($result.WorstGrab)); the dock $room px higher would read $([math]::Round($result.ShiftSeen * 100, 1))% moved"
+    $result = [KaleoCi.Frames]::Watch($left, $frame.Top, $width, $height, $watched, $boxes.ToArray(), $across, $in, $across, $out, 20, 400, 5, 11000, $room)
+    $perSecond = [math]::Round($result.Grabs / ($result.WatchedMilliseconds / 1000), 0)
+    Write-Host "  $script:prefix crossings: $($result.Crossings) ($($result.FromIdle) from idle), $($result.Grabs) frames grabbed ($perSecond a second), worst moved $([math]::Round($result.WorstMoved * 100, 2))% of the first four icons' columns ($width x $height px), worst dimmed $([math]::Round($result.WorstDimmed * 100, 2))% (frame $($result.WorstGrab)); the dock $room px higher would read $([math]::Round($result.ShiftSeen * 100, 1))% moved"
     Save-Frame $result.Rest $width $height 'm-crossing-rest'
     Save-Frame $result.Worst $width $height 'm-crossing-worst'
     Assert ($result.ShiftSeen -ge 0.05) "$script:prefix the crossing check would see the dock $room px higher ($([math]::Round($result.ShiftSeen * 100, 1))% of the first icons' columns change)"
