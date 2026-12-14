@@ -119,6 +119,9 @@ pub struct TrayIcons {
     root: Option<IUIAutomationElement>,
     icons: Vec<Known>,
     next_id: u32,
+    /// The icons were dropped (Explorer restarted): the next read reports
+    /// the list even if it looks the same, empty included.
+    stale: bool,
     structure: IUIAutomationStructureChangedEventHandler,
     property: IUIAutomationPropertyChangedEventHandler,
 }
@@ -146,6 +149,7 @@ impl TrayIcons {
             root: None,
             icons: Vec::new(),
             next_id: 1,
+            stale: false,
             structure: callbacks::Structure { wake: wake.clone() }.into(),
             property: callbacks::Property { wake }.into(),
         })
@@ -157,6 +161,11 @@ impl TrayIcons {
     /// taskbar's own.
     pub fn bind(&mut self) -> Result<()> {
         self.unbind();
+        // The old Explorer's icons are gone with it.
+        if !self.icons.is_empty() {
+            self.icons.clear();
+            self.stale = true;
+        }
         // SAFETY: plain window lookups by class.
         let taskbar = unsafe { FindWindowW(w!("Shell_TrayWnd"), None) }?;
         // SAFETY: as above, under the taskbar.
@@ -209,7 +218,7 @@ impl TrayIcons {
     /// since the last read. An icon keeps its id while Explorer keeps it.
     pub fn read(&mut self) -> Result<Option<Vec<TrayIcon>>> {
         let Some(root) = &self.root else {
-            return Ok(None);
+            return Ok(std::mem::take(&mut self.stale).then(Vec::new));
         };
         // SAFETY: a search under our root with our condition.
         let found = unsafe { root.FindAll(TreeScope_Descendants, &self.condition) }?;
@@ -228,7 +237,8 @@ impl TrayIcons {
             let id = self.id_of(&element);
             icons.push(Known { id, element, name });
         }
-        let changed = icons.len() != self.icons.len()
+        let changed = std::mem::take(&mut self.stale)
+            || icons.len() != self.icons.len()
             || icons
                 .iter()
                 .zip(&self.icons)
