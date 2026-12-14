@@ -405,22 +405,24 @@ function Assert-MenuClearOfDock([int]$GlassTop, [int]$GapPx, [string]$What) {
 # Dock" in its menu. -HoldMs leaves the menu open that long first.
 # A point on the dock's glass with nothing under it, where a right-click
 # opens the dock's own menu: halfway between the last app and the tray tiles
-# (the System group). Just after a start the tiles may not be drawn yet, and
-# the far end is the clock once they are: then 24 px past the last app,
-# which stays empty either way.
+# (the System group).
 function Get-DockEmptyPoint {
     $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock')
     if ($hwnd -eq [IntPtr]::Zero) { throw 'no dock window to right-click' }
     $root = [Windows.Automation.AutomationElement]::FromHandle($hwnd)
     $named = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::NameProperty, 'System')
-    $tray = $root.FindFirst([Windows.Automation.TreeScope]::Descendants, $named)
-    $trayLeft = if ($null -ne $tray) { $tray.Current.BoundingRectangle.Left } else { [double]::MaxValue }
     $button = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
     # Right after a start the window shows before its page has drawn the
-    # buttons, so wait for them.
+    # buttons and the tray tiles, so wait for both. The tiles are looked up
+    # each time: found late, they would otherwise count as apps, and the
+    # point past the "last app" (the clock) would be off the glass.
     $script:dockApps = @()
+    $script:dockTray = $null
     try {
-        Wait-Until -TimeoutMs 10000 -What 'app buttons in the dock' -Condition {
+        Wait-Until -TimeoutMs 10000 -What 'app buttons and the tray tiles in the dock' -Condition {
+            $script:dockTray = $root.FindFirst([Windows.Automation.TreeScope]::Descendants, $named)
+            if ($null -eq $script:dockTray) { return $false }
+            $trayLeft = $script:dockTray.Current.BoundingRectangle.Left
             $script:dockApps = @($root.FindAll([Windows.Automation.TreeScope]::Descendants, $button) |
                     ForEach-Object { $_.Current.BoundingRectangle } |
                     Where-Object { $_.Right -le $trayLeft })
@@ -428,9 +430,9 @@ function Get-DockEmptyPoint {
         } | Out-Null
     } catch { }
     $apps = $script:dockApps
-    if ($apps.Count -eq 0) { throw 'no app buttons in the dock to find its empty glass by' }
+    if ($null -eq $script:dockTray -or $apps.Count -eq 0) { throw "no app buttons and tray tiles in the dock to find its empty glass by ($($apps.Count) apps, tray $($null -ne $script:dockTray))" }
     $last = ($apps | Sort-Object -Property Right -Descending)[0]
-    $x = if ($null -ne $tray) { ($last.Right + $trayLeft) / 2 } else { $last.Right + 24 }
+    $x = ($last.Right + $script:dockTray.Current.BoundingRectangle.Left) / 2
     return [pscustomobject]@{ X = [int]$x; Y = [int]($last.Top + $last.Height / 2) }
 }
 
