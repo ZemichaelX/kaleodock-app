@@ -4,11 +4,13 @@
 //! and sleeps on a channel. Windows' events (an icon came, went or changed
 //! its tooltip) only post to it; the thread waits a moment for the rest of
 //! a burst, reads the icons once and tells the dock if the list changed.
-//! It also reads at a few set moments, never on a repeating timer: once
-//! shortly after each change (an icon can come back as a new element with
-//! no event of its own), and a few times in the seconds after Explorer
-//! restarts, while apps add their icons again. When Explorer is still
-//! starting, finding its notification area is retried a few times.
+//! It also works at a few set moments, never on a repeating timer: it
+//! reads once shortly after each change, and in the 20 s after it starts
+//! watching an Explorer it watches it again a few times. A new Explorer's
+//! notification area sends no events to a watch set up while it starts
+//! (CI: an icon whose app ended stayed), and apps add their icons back over
+//! those seconds. When Explorer is still starting, finding its
+//! notification area is retried a few times.
 //! Clicks from the dock go through the same thread. Every call into
 //! Explorer has Windows' two-second limit, and nothing else in the app
 //! ever waits on this thread, so a hung Explorer can't stall the dock or
@@ -23,7 +25,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use kaleo_core::tray::Wake;
-use kaleo_core::tray_pictures::{Record, pair};
+use kaleo_core::tray_pictures::{Record, pair, tooltip};
 use kaleo_core::win::tray_icons::{TrayIcon, TrayIcons, program_icon, records};
 use tauri::AppHandle;
 use tauri_specta::Event;
@@ -38,12 +40,12 @@ const SETTLE: Duration = Duration::from_millis(120);
 /// After a change, one more read this much later.
 const RECHECK: Duration = Duration::from_millis(600);
 
-/// After binding to a new Explorer, reads at these moments, while apps add
-/// their icons again.
-const AFTER_BIND: [Duration; 3] = [
-    Duration::from_secs(1),
-    Duration::from_secs(3),
-    Duration::from_secs(8),
+/// After binding to an Explorer, binds again (and reads) at these moments.
+const REBIND_AFTER: [Duration; 4] = [
+    Duration::from_secs(2),
+    Duration::from_secs(5),
+    Duration::from_secs(10),
+    Duration::from_secs(20),
 ];
 
 /// Waits between tries to find a starting Explorer's notification area
@@ -147,7 +149,7 @@ fn run(app: &AppHandle, wakes: &Sender<Message>, messages: &Receiver<Message>) {
     };
     let mut pictures = Pictures::default();
     let mut plan = Plan::default();
-    plan.bind(&mut client, 0, Instant::now());
+    plan.bind(&mut client, Bind::Fresh(0), Instant::now());
     refresh(app, &mut client, &mut pictures, &mut plan);
 
     loop {
@@ -182,9 +184,9 @@ fn run(app: &AppHandle, wakes: &Sender<Message>, messages: &Receiver<Message>) {
             .iter()
             .any(|message| matches!(message, Message::Changed | Message::Rebind));
         if batch.contains(&Message::Rebind) {
-            plan.bind(&mut client, 0, now);
-        } else if let Some(attempt) = plan.bind_due(now) {
-            plan.bind(&mut client, attempt, now);
+            plan.bind(&mut client, Bind::Fresh(0), now);
+        } else if let Some(bind) = plan.bind_due(now) {
+            plan.bind(&mut client, bind, now);
             read = true;
         }
         read |= plan.reads_due(now);
@@ -201,11 +203,19 @@ fn run(app: &AppHandle, wakes: &Sender<Message>, messages: &Receiver<Message>) {
     }
 }
 
-/// The thread's set moments: the next try to bind, and the next reads.
+/// A bind the thread plans.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Bind {
+    /// A new Explorer (or the first), at this try.
+    Fresh(usize),
+    /// The same Explorer again, the nth time after a fresh bind.
+    Again(usize),
+}
+
+/// The thread's set moments: the next bind, and the next reads.
 #[derive(Default)]
 struct Plan {
-    /// When to try binding again, and which try that is.
-    bind: Option<(Instant, usize)>,
+    bind: Option<(Instant, Bind)>,
     reads: Vec<Instant>,
 }
 
@@ -218,34 +228,58 @@ impl Plan {
             .min()
     }
 
-    /// Finds Explorer's notification area; if it isn't there yet, plans
-    /// the next try.
-    fn bind(&mut self, client: &mut TrayIcons, attempt: usize, now: Instant) {
+    /// Finds Explorer's notification area and plans what comes next: the
+    /// next try if it isn't there yet, else the next watch again.
+    fn bind(&mut self, client: &mut TrayIcons, bind: Bind, now: Instant) {
         self.bind = None;
-        match client.bind() {
-            Ok(()) => {
+        let fresh = matches!(bind, Bind::Fresh(_));
+        match (client.bind(fresh), bind) {
+            (Ok(()), Bind::Fresh(attempt)) => {
                 info!(attempt, "tray icons: watching Explorer's notification area");
-                self.reads
-                    .extend(AFTER_BIND.iter().map(|after| now + *after));
+                self.plan(REBIND_AFTER.first(), now, Bind::Again(0));
             }
-            Err(err) => {
+            (Ok(()), Bind::Again(nth)) => {
+                debug!(
+                    nth,
+                    "tray icons: watching Explorer's notification area again"
+                );
+                let next = nth + 1;
+                let wait = REBIND_AFTER
+                    .get(next)
+                    .zip(REBIND_AFTER.get(nth))
+                    .map(|(at, done)| at.saturating_sub(*done));
+                self.plan(wait.as_ref(), now, Bind::Again(next));
+            }
+            (Err(err), Bind::Fresh(attempt)) => {
                 if let Some(wait) = BIND_RETRIES.get(attempt) {
                     debug!(%err, attempt, "tray icons: Explorer's notification area not there yet");
-                    self.bind = Some((now + *wait, attempt + 1));
+                    self.bind = Some((now + *wait, Bind::Fresh(attempt + 1)));
                 } else {
                     // `TaskbarCreated` brings a rebind.
                     warn!(%err, "tray icons: Explorer's notification area not found");
                 }
             }
+            // The watch it had is gone too: start over as for a new
+            // Explorer, which this may well be.
+            (Err(err), Bind::Again(_)) => {
+                debug!(%err, "tray icons: Explorer's notification area gone");
+                self.bind = BIND_RETRIES
+                    .first()
+                    .map(|wait| (now + *wait, Bind::Fresh(1)));
+            }
         }
     }
 
-    /// The try that is due, if one is.
-    fn bind_due(&mut self, now: Instant) -> Option<usize> {
-        let (at, attempt) = self.bind?;
+    fn plan(&mut self, wait: Option<&Duration>, now: Instant, bind: Bind) {
+        self.bind = wait.map(|wait| (now + *wait, bind));
+    }
+
+    /// The bind that is due, if one is.
+    fn bind_due(&mut self, now: Instant) -> Option<Bind> {
+        let (at, bind) = self.bind?;
         (at <= now).then(|| {
             self.bind = None;
-            attempt
+            bind
         })
     }
 
@@ -308,10 +342,13 @@ fn refresh(app: &AppHandle, client: &mut TrayIcons, pictures: &mut Pictures, pla
 
 /// The pictures found so far, by icon id. An icon keeps its picture while
 /// Explorer keeps the icon; one without is looked for again on the next
-/// change (its app may have registered with Windows since).
+/// change (its app may have registered with Windows since). Also the name
+/// each icon had when the dock first saw it, which Windows puts before
+/// the tooltip once it changes ([`tooltip`]).
 #[derive(Default)]
 struct Pictures {
     by_icon: HashMap<u32, String>,
+    first_names: HashMap<u32, String>,
     /// Program icons already drawn, by path.
     programs: HashMap<String, Option<String>>,
 }
@@ -320,6 +357,13 @@ impl Pictures {
     fn view(&mut self, icons: &[TrayIcon]) -> Vec<MirroredIcon> {
         self.by_icon
             .retain(|id, _| icons.iter().any(|icon| icon.id == *id));
+        self.first_names
+            .retain(|id, _| icons.iter().any(|icon| icon.id == *id));
+        for icon in icons {
+            self.first_names
+                .entry(icon.id)
+                .or_insert_with(|| icon.name.clone());
+        }
         let missing: Vec<&TrayIcon> = icons
             .iter()
             .filter(|icon| !self.by_icon.contains_key(&icon.id))
@@ -342,10 +386,13 @@ impl Pictures {
         }
         icons
             .iter()
-            .map(|icon| MirroredIcon {
-                id: icon.id,
-                name: icon.name.clone(),
-                picture: self.by_icon.get(&icon.id).cloned(),
+            .map(|icon| {
+                let first = self.first_names.get(&icon.id).map_or("", String::as_str);
+                MirroredIcon {
+                    id: icon.id,
+                    name: tooltip(&icon.name, first).to_owned(),
+                    picture: self.by_icon.get(&icon.id).cloned(),
+                }
             })
             .collect()
     }

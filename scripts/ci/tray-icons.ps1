@@ -142,6 +142,8 @@ try {
     # Debug lines: each time Windows wakes the tray icons thread.
     $env:KALEO_LOG = 'debug'
     $run = Start-Dock $dock
+    # Holding the handle keeps the exit code readable after the dock ends.
+    $null = $run.Process.Handle
     Remove-Item Env:\KALEO_LOG -ErrorAction SilentlyContinue
     $icon = Wait-DockButton $Tip 'the test icon in the dock'
     Assert ($null -ne $icon) 'the dock mirrors the test icon, named by its tooltip'
@@ -211,15 +213,23 @@ try {
     } | Out-Null
     Start-Sleep -Seconds 3
     if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer.exe }
-    $name = if ($renamed) { $Renamed } else { $Tip }
-    $back = Wait-DockButton $name 'the icon after Explorer restarted' 30000
+    # Either tooltip: a missed rename above should not fail this as well.
+    $back = $null
+    try {
+        Wait-Until -TimeoutMs 30000 -What 'the icon after Explorer restarted' -Condition {
+            $script:back = Find-DockButton $Renamed
+            if ($null -eq $script:back) { $script:back = Find-DockButton $Tip }
+            $null -ne $script:back
+        } | Out-Null
+        $back = $script:back
+    } catch { Write-Host "  ($($_.Exception.Message))" }
     if (-not $back) { Write-Host "  the dock shows: $(Get-MirrorNames)" }
     Assert ($null -ne $back) 'the icon comes back after Explorer restarts'
 
-    # Nothing changes now: the thread sleeps. Its planned reads after the
-    # restart end 8 s after it binds; then 10 s with no change should
+    # Nothing changes now: the thread sleeps. Its planned work after the
+    # restart ends 20 s after it binds; then 10 s with no change should
     # wake it at most once or twice (another icon on the runner updating).
-    Start-Sleep -Seconds 10
+    Start-Sleep -Seconds 21
     $quiet = Get-LogLength
     Start-Sleep -Seconds 10
     $wakes = @((Read-LogSince $quiet) -split "`n" | Where-Object { $_ -match 'tray icons: (woke|changed)' })
@@ -252,6 +262,9 @@ try {
         Stop-Dock $dock $run.Process
         Start-Sleep -Seconds 2
         Assert (Test-TaskbarVisible) 'taskbar is back after quitting'
+        # 0xc0000374 here was a heap the tooltip events had corrupted.
+        $code = '0x{0:x8}' -f $run.Process.ExitCode
+        Assert ($run.Process.ExitCode -eq 0) "the dock ran to the end and quit cleanly (exit code $code)"
     }
     (Read-LogSince $logStart) -split "`n" | Where-Object { $_ -match 'WARN|ERROR' } | ForEach-Object { Write-Host "  log | $($_.Trim())" }
     Write-Shots

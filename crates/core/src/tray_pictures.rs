@@ -27,7 +27,12 @@ pub fn pair(names: &[&str], records: &[Record]) -> Vec<Option<usize>> {
     let mut paired = vec![None; names.len()];
     // Best evidence first, across every icon, so a weak match for one icon
     // never takes the record another icon matches exactly.
-    for strength in [Match::Exact, Match::FirstLine, Match::Program] {
+    for strength in [
+        Match::Exact,
+        Match::Prefixed,
+        Match::FirstLine,
+        Match::Program,
+    ] {
         for (at, name) in names.iter().enumerate() {
             if paired[at].is_some() {
                 continue;
@@ -53,6 +58,9 @@ pub fn pair(names: &[&str], records: &[Record]) -> Vec<Option<usize>> {
 enum Match {
     /// The same tooltip.
     Exact,
+    /// The record's tooltip, a space, then more: how Windows names an icon
+    /// whose tooltip changed (see [`tooltip`]).
+    Prefixed,
     /// The same first line (apps add a status line: "Steam" then "Online").
     FirstLine,
     /// The program's name appears in the tooltip (`OneDrive - Personal`).
@@ -66,6 +74,16 @@ fn matches(name: &str, record: &Record, strength: Match) -> bool {
     }
     match strength {
         Match::Exact => name.eq_ignore_ascii_case(record.tooltip.trim()),
+        Match::Prefixed => {
+            let first = record.tooltip.trim();
+            !first.is_empty()
+                && name
+                    .get(..first.len())
+                    .is_some_and(|start| start.eq_ignore_ascii_case(first))
+                && name
+                    .get(first.len()..)
+                    .is_some_and(|rest| rest.starts_with(' '))
+        }
         Match::FirstLine => {
             let first = first_line(&record.tooltip);
             !first.is_empty() && first.eq_ignore_ascii_case(first_line(name))
@@ -78,6 +96,34 @@ fn matches(name: &str, record: &Record, strength: Match) -> bool {
 
 fn first_line(text: &str) -> &str {
     text.lines().next().unwrap_or_default().trim()
+}
+
+/// The tooltip in the name Windows gives an icon. Once an icon's tooltip
+/// changes, Windows 11 names it by the tooltip the icon had when it came,
+/// a space, then the new one (CI: `Kaleo test icon Kaleo test icon
+/// renamed`). `first` is the name the dock first saw the icon with, which
+/// is that start when the dock was there before the change. Without it,
+/// a new tooltip that repeats the start (`Discord Discord - 3 unread`)
+/// gives it away. Otherwise the name stays whole.
+pub fn tooltip<'a>(name: &'a str, first: &str) -> &'a str {
+    let first = first.trim();
+    if !first.is_empty()
+        && name != first
+        && let Some(rest) = name
+            .strip_prefix(first)
+            .and_then(|rest| rest.strip_prefix(' '))
+            .filter(|rest| !rest.trim().is_empty())
+    {
+        return rest;
+    }
+    for (at, _) in name.match_indices(' ') {
+        let start = name.get(..at).unwrap_or_default();
+        let rest = name.get(at + 1..).unwrap_or_default();
+        if start.chars().count() >= 3 && rest.starts_with(start) {
+            return rest;
+        }
+    }
+    name
 }
 
 /// `steam` for `...\Steam\steam.exe`.
@@ -174,6 +220,51 @@ mod tests {
     fn short_program_names_never_match_inside_words() {
         let records = [record(r"C:\Apps\go.exe", "", true)];
         assert_eq!(pair(&["Google Drive"], &records), vec![None]);
+    }
+
+    #[test]
+    fn a_name_windows_prefixed_pairs_with_the_first_tooltip() {
+        let records = [record(r"C:\Apps\x.exe", "Kaleo test icon", true)];
+        assert_eq!(
+            pair(&["Kaleo test icon Backup done"], &records),
+            vec![Some(0)]
+        );
+        // Only at a word's end.
+        assert_eq!(pair(&["Kaleo test iconic"], &records), vec![None]);
+    }
+
+    #[test]
+    fn the_tooltip_drops_the_start_windows_adds() {
+        // The start the dock saw first.
+        assert_eq!(
+            tooltip("Kaleo test icon Backup done", "Kaleo test icon"),
+            "Backup done"
+        );
+        // A new tooltip that repeats the start, seen first by the dock.
+        assert_eq!(
+            tooltip(
+                "Kaleo test icon Kaleo test icon renamed",
+                "Kaleo test icon Kaleo test icon renamed"
+            ),
+            "Kaleo test icon renamed"
+        );
+        assert_eq!(
+            tooltip("Discord Discord - 3 unread", ""),
+            "Discord - 3 unread"
+        );
+        // A name that never changed stays whole.
+        assert_eq!(tooltip("Steam", "Steam"), "Steam");
+        assert_eq!(
+            tooltip(
+                "OneDrive - Personal\nUp to date",
+                "OneDrive - Personal\nUp to date"
+            ),
+            "OneDrive - Personal\nUp to date"
+        );
+        assert_eq!(tooltip("Speakers: 50%", ""), "Speakers: 50%");
+        // Short words that repeat are not a start.
+        assert_eq!(tooltip("Go Go Go", ""), "Go Go Go");
+        assert_eq!(tooltip("", ""), "");
     }
 
     #[test]

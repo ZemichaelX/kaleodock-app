@@ -99,16 +99,26 @@ as a step of its own with full exit-path tests.
   and only events from the icons: each event brings its sender's
   `AutomationId` with it (a cache request), so the filter asks Explorer
   nothing. Name changes from the clock or other parts of the taskbar, and
-  children added anywhere but the icons, are dropped there.
+  children added anywhere but the icons, are dropped there. The name
+  handler is a COM object written by hand: the windows crate's generated
+  one frees the event's value, which Windows frees again, and that double
+  free corrupted the dock's heap in CI (exit code 0xc0000374).
 - `src-tauri/src/tray_icons.rs`: that thread. It waits 120 ms for the rest
   of a burst, reads once, and tells the dock only when the list changed.
   Clicks go through it too; nothing else waits on it. `TaskbarCreated`
   makes it find the notification area again; a new Explorer makes the
   bridge window a moment after the taskbar, so it tries again over 31 s
-  rather than watch the wrong window. It also reads at set moments, never
-  on a repeating timer: 600 ms after each change, and 1, 3 and 8 s after
-  binding to a new Explorer, while apps add their icons back. The log
-  holds counts (icons, pictures, events heard), never tooltips.
+  rather than watch the wrong window. A watch set up while Explorer starts
+  got no events at all in CI (an icon whose app ended stayed), so it
+  watches again 2, 5, 10 and 20 s after it starts watching, reading each
+  time, never on a repeating timer; it also reads once 600 ms after each
+  change. The log holds counts (icons, pictures, events heard), never
+  tooltips.
+- Names: once an icon's tooltip changes, Windows 11 names it by the
+  tooltip it came with, a space, then the new one (`Kaleo test icon Kaleo
+  test icon renamed`). The dock drops that start: the name it first saw
+  the icon with, or a start the new tooltip repeats. After Explorer
+  restarts, the name is the tooltip alone again.
 - Pictures (`kaleo_core::tray_pictures`): Windows' record of the icon in
   `HKCU\Control Panel\NotifyIconSettings`, read only, matched by tooltip,
   then first line, then the program's name. Its saved picture, else the
@@ -122,8 +132,8 @@ as a step of its own with full exit-path tests.
   turned on in Windows as a person would, must show with a picture, take
   a left and a right click, follow a tooltip change, come back after
   Explorer restarts, go when its app ends, and the taskbar must be back on
-  quit. After the restart, 10 s with nothing changing may wake the thread
-  at most twice.
+  quit, with the dock's exit code 0. After the restart, 10 s with nothing
+  changing may wake the thread at most twice.
 
 Not yet: the "Show hidden icons" chevron and its flyout (Figma 462:27334,
 834:40816), which hold icons the user hides in the dock, and dragging

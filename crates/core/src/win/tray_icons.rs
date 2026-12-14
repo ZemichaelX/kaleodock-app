@@ -49,37 +49,34 @@ const CALL_LIMIT_MS: u32 = 2000;
 /// The icons' `AutomationId` on Windows 11's taskbar.
 const ICON_ID: &str = "NotifyItemIcon";
 
-/// The callbacks. `#[implement]` generates code that trips two pedantic
-/// lints (`inline(always)` and `as` pointer casts); they are allowed for
-/// the generated code only.
+/// Whether Windows' event came from a tray icon. The sender carries its
+/// `AutomationId` (the handlers' cache request), so this asks Explorer
+/// nothing.
+fn from_icon(sender: Option<&IUIAutomationElement>) -> bool {
+    sender.is_some_and(|sender| {
+        // SAFETY: reads the value cached with the event.
+        unsafe { sender.CachedAutomationId() }.is_ok_and(|id| id == ICON_ID)
+    })
+}
+
+/// The structure callback. `#[implement]` generates code that trips two
+/// pedantic lints (`inline(always)` and `as` pointer casts); they are
+/// allowed for the generated code only.
 #[allow(clippy::inline_always, clippy::ref_as_ptr)]
-mod callbacks {
+mod structure {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicU32, Ordering};
 
     use windows::Win32::System::Com::SAFEARRAY;
-    use windows::Win32::System::Variant::VARIANT;
     use windows::Win32::UI::Accessibility::{
-        IUIAutomationElement, IUIAutomationPropertyChangedEventHandler,
-        IUIAutomationPropertyChangedEventHandler_Impl, IUIAutomationStructureChangedEventHandler,
+        IUIAutomationElement, IUIAutomationStructureChangedEventHandler,
         IUIAutomationStructureChangedEventHandler_Impl, StructureChangeType,
-        StructureChangeType_ChildAdded, StructureChangeType_ChildrenReordered, UIA_PROPERTY_ID,
+        StructureChangeType_ChildAdded, StructureChangeType_ChildrenReordered,
     };
     use windows::core::{Ref, Result};
     use windows_core::implement;
 
-    use super::ICON_ID;
     use crate::tray::Wake;
-
-    /// Whether Windows' event came from a tray icon. The sender carries its
-    /// `AutomationId` (the handlers' cache request), so this asks Explorer
-    /// nothing.
-    fn from_icon(sender: &Ref<IUIAutomationElement>) -> bool {
-        sender.as_ref().is_some_and(|sender| {
-            // SAFETY: reads the value cached with the event.
-            unsafe { sender.CachedAutomationId() }.is_ok_and(|id| id == ICON_ID)
-        })
-    }
 
     /// Something under the taskbar came, went or moved. An icon that
     /// comes is the sender of its own `ChildAdded`; one that goes is
@@ -100,7 +97,7 @@ mod callbacks {
             _id: *const SAFEARRAY,
         ) -> Result<()> {
             let relevant = if change == StructureChangeType_ChildAdded {
-                from_icon(&sender)
+                super::from_icon(sender.as_ref())
             } else {
                 change != StructureChangeType_ChildrenReordered
             };
@@ -111,28 +108,148 @@ mod callbacks {
             Ok(())
         }
     }
+}
 
-    /// A tooltip changed: only the icons' names, not the clock's or any
-    /// other part of the taskbar's.
-    #[implement(IUIAutomationPropertyChangedEventHandler)]
-    pub(super) struct Property {
-        pub(super) wake: Wake,
-        pub(super) heard: Arc<AtomicU32>,
+/// The tooltip callback, a COM object written out by hand. The windows
+/// crate's generated version (`#[implement]`) takes the event's new value,
+/// a `VARIANT`, by value and clears it on return; Windows then frees the
+/// same string again. That double free corrupted the heap (CI: the dock
+/// ended with 0xc0000374). Here the value is `ManuallyDrop`: it stays
+/// Windows' to free.
+mod names {
+    use std::ffi::c_void;
+    use std::mem::ManuallyDrop;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicU32, Ordering, fence};
+
+    use windows::Win32::Foundation::{E_NOINTERFACE, E_POINTER, S_OK};
+    use windows::Win32::System::Com::IAgileObject;
+    use windows::Win32::System::Variant::VARIANT;
+    use windows::Win32::UI::Accessibility::{
+        IUIAutomationElement, IUIAutomationPropertyChangedEventHandler, UIA_PROPERTY_ID,
+    };
+    use windows::core::{GUID, HRESULT, IUnknown, Interface};
+
+    use crate::tray::Wake;
+
+    /// `IUIAutomationPropertyChangedEventHandler`'s layout: `IUnknown`'s
+    /// three, then the handler.
+    #[repr(C)]
+    struct Vtbl {
+        query_interface:
+            unsafe extern "system" fn(*mut c_void, *const GUID, *mut *mut c_void) -> HRESULT,
+        add_ref: unsafe extern "system" fn(*mut c_void) -> u32,
+        release: unsafe extern "system" fn(*mut c_void) -> u32,
+        handle: unsafe extern "system" fn(
+            *mut c_void,
+            *mut c_void,
+            UIA_PROPERTY_ID,
+            ManuallyDrop<VARIANT>,
+        ) -> HRESULT,
     }
 
-    impl IUIAutomationPropertyChangedEventHandler_Impl for Property_Impl {
-        fn HandlePropertyChangedEvent(
-            &self,
-            sender: Ref<IUIAutomationElement>,
-            _property: UIA_PROPERTY_ID,
-            _value: &VARIANT,
-        ) -> Result<()> {
-            if from_icon(&sender) {
-                self.heard.fetch_add(1, Ordering::Relaxed);
-                (self.wake)();
-            }
-            Ok(())
+    static VTBL: Vtbl = Vtbl {
+        query_interface,
+        add_ref,
+        release,
+        handle,
+    };
+
+    /// The object: its vtable first, as COM expects.
+    #[repr(C)]
+    struct Handler {
+        vtbl: &'static Vtbl,
+        refs: AtomicU32,
+        wake: Wake,
+        heard: Arc<AtomicU32>,
+    }
+
+    /// A new handler, with its one reference.
+    pub(super) fn new(
+        wake: Wake,
+        heard: Arc<AtomicU32>,
+    ) -> IUIAutomationPropertyChangedEventHandler {
+        let raw = Box::into_raw(Box::new(Handler {
+            vtbl: &VTBL,
+            refs: AtomicU32::new(1),
+            wake,
+            heard,
+        }));
+        // SAFETY: `raw` is a live object laid out as this interface (its
+        // vtable first), and its one reference passes to the result.
+        unsafe { IUIAutomationPropertyChangedEventHandler::from_raw(raw.cast()) }
+    }
+
+    /// # Safety
+    /// `this` is a live `Handler`.
+    unsafe fn handler<'a>(this: *mut c_void) -> &'a Handler {
+        // SAFETY: the caller's promise.
+        unsafe { &*this.cast::<Handler>() }
+    }
+
+    unsafe extern "system" fn query_interface(
+        this: *mut c_void,
+        iid: *const GUID,
+        out: *mut *mut c_void,
+    ) -> HRESULT {
+        if iid.is_null() || out.is_null() {
+            return E_POINTER;
         }
+        // SAFETY: COM passes a valid IID.
+        let iid = unsafe { *iid };
+        // Agile: the handler is plain atomics and a thread-safe callback,
+        // fine on whichever thread Windows calls it.
+        let known = iid == IUnknown::IID
+            || iid == IUIAutomationPropertyChangedEventHandler::IID
+            || iid == IAgileObject::IID;
+        if !known {
+            // SAFETY: `out` is the caller's valid pointer.
+            unsafe { out.write(std::ptr::null_mut()) };
+            return E_NOINTERFACE;
+        }
+        // SAFETY: COM calls this on a live object.
+        unsafe { add_ref(this) };
+        // SAFETY: `out` is the caller's valid pointer.
+        unsafe { out.write(this) };
+        S_OK
+    }
+
+    unsafe extern "system" fn add_ref(this: *mut c_void) -> u32 {
+        // SAFETY: COM calls this on a live object.
+        let handler = unsafe { handler(this) };
+        handler.refs.fetch_add(1, Ordering::Relaxed).wrapping_add(1)
+    }
+
+    unsafe extern "system" fn release(this: *mut c_void) -> u32 {
+        // SAFETY: COM calls this on a live object, once per reference.
+        let handler = unsafe { handler(this) };
+        let left = handler.refs.fetch_sub(1, Ordering::Release).wrapping_sub(1);
+        if left == 0 {
+            fence(Ordering::Acquire);
+            // SAFETY: the last reference went; the object came from
+            // `Box::into_raw` in `new` and nothing else frees it.
+            drop(unsafe { Box::from_raw(this.cast::<Handler>()) });
+        }
+        left
+    }
+
+    /// A tooltip changed: only the icons' names, not the clock's or any
+    /// other part of the taskbar's. `_value` is Windows' and is left alone.
+    unsafe extern "system" fn handle(
+        this: *mut c_void,
+        sender: *mut c_void,
+        _property: UIA_PROPERTY_ID,
+        _value: ManuallyDrop<VARIANT>,
+    ) -> HRESULT {
+        // SAFETY: COM calls this on a live object.
+        let handler = unsafe { handler(this) };
+        // SAFETY: Windows lends the sender for the call.
+        let sender = unsafe { IUIAutomationElement::from_raw_borrowed(&sender) };
+        if super::from_icon(sender) {
+            handler.heard.fetch_add(1, Ordering::Relaxed);
+            (handler.wake)();
+        }
+        S_OK
     }
 }
 
@@ -210,16 +327,12 @@ impl TrayIcons {
             next_id: 1,
             stale: false,
             cache,
-            structure: callbacks::Structure {
+            structure: structure::Structure {
                 wake: wake.clone(),
                 heard: structure_heard.clone(),
             }
             .into(),
-            property: callbacks::Property {
-                wake,
-                heard: property_heard.clone(),
-            }
-            .into(),
+            property: names::new(wake, property_heard.clone()),
             structure_heard,
             property_heard,
         })
@@ -238,10 +351,12 @@ impl TrayIcons {
     /// reachable only from the taskbar's XAML bridge window, not from the
     /// taskbar's own, so this fails until that window exists (a new
     /// Explorer makes it a moment after the taskbar): try again later.
-    pub fn bind(&mut self) -> Result<()> {
+    /// `fresh` is a new Explorer, whose icons are all new; otherwise the
+    /// same Explorer is watched again and its icons keep their ids.
+    pub fn bind(&mut self, fresh: bool) -> Result<()> {
         self.unbind();
         // The old Explorer's icons are gone with it.
-        if !self.icons.is_empty() {
+        if fresh && !self.icons.is_empty() {
             self.icons.clear();
             self.stale = true;
         }
