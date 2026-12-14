@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { REGULAR_16, REGULAR_20, TRAY_20 } from "./glyphs";
-import { batteryGlyph, networkGlyph, soundGlyph } from "./systemGlyph";
+import { batteryGlyph, networkGlyph, soundGlyph } from "./glyphState";
 
 const battery = (percent: number, charging = false) => ({ percent, charging, plugged: charging });
 
