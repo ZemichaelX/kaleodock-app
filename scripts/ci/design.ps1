@@ -223,7 +223,12 @@ function Watch-EdgeCrossings([double]$Scale) {
     Save-Frame $result.Rest $width $height 'm-crossing-rest'
     Save-Frame $result.Worst $width $height 'm-crossing-worst'
     Assert ($result.ShiftSeen -ge 0.05) "$script:prefix the crossing check would see the dock $room px higher ($([math]::Round($result.ShiftSeen * 100, 1))% of the first icons' columns change)"
-    Assert ($perSecond -ge 60) "$script:prefix the crossing check grabs at least 60 frames a second ($perSecond)"
+    # Each grab lands on a 60 Hz frame with odds of about rate/60. A jump
+    # shown for one frame at each of the 2 x 20 edge crossings goes wholly
+    # unseen only if every one of those 40 frames is missed.
+    $seen = [math]::Min(1.0, $perSecond / 60.0)
+    $missed = [math]::Pow(1.0 - $seen, 2 * $result.Crossings)
+    Assert (($result.Crossings -ge 20) -and ($missed -lt 1e-6)) "$script:prefix the crossing check would catch a one-frame jump at every crossing ($perSecond grabs a second, $($result.Crossings) crossings in and out; missed with odds $($missed.ToString('0.0e0')))"
     Assert ($result.WorstMoved -le 0.005) "$script:prefix no frame across 20 crossings moves the dock (worst: $([math]::Round($result.WorstMoved * 100, 2))% of the first icons' columns changed)"
     Assert ($result.WorstDimmed -le 0.05) "$script:prefix no frame across 20 crossings dims the icons (worst: $([math]::Round($result.WorstDimmed * 100, 2))% darker)"
 }
@@ -971,12 +976,19 @@ function Test-TrayTiles {
                     # The shortcut moves the keyboard to the apps on the
                     # page's own turn; the battery takes it only after.
                     Wait-Until -TimeoutMs 3000 -What 'the shortcut focusing the dock' -Condition { (Read-LogSince $press) -match 'shortcut: dock focused' } | Out-Null
+                    # The page's own turn lands on an app; only then may the
+                    # battery take the keyboard, or the page takes it back.
+                    Wait-Until -TimeoutMs 3000 -What 'the page focusing an app' -Condition {
+                        $focused = [Windows.Automation.AutomationElement]::FocusedElement
+                        $null -ne $focused -and $focused.Current.NativeWindowHandle -eq 0 -and $focused.Current.Name -match ', (not running|\d+ windows?)'
+                    } | Out-Null
                     $battery = Wait-Button '^Battery 82%$'
                     Wait-Until -TimeoutMs 3000 -What 'the battery tile focused' -Condition {
                         $battery.SetFocus()
                         Start-Sleep -Milliseconds 200
                         [Windows.Automation.AutomationElement]::FocusedElement.Current.Name -match '^Battery'
                     } | Out-Null
+                    Assert ([KaleoCi.Design]::GetForegroundWindow() -eq (Get-DockHwnd)) "$script:prefix the dock holds the front before the keys (in front: $(Get-FrontDescription))"
                     $since = Get-LogLength
                     Send-Keys ([byte[]](0x12, 0x10, 0x27))
                     Wait-Until -TimeoutMs 5000 -What 'order saved' -Condition { (Read-LogSince $since) -match 'tray: order saved' } | Out-Null
@@ -999,7 +1011,8 @@ function Test-TrayTiles {
                     Get-DockButtons | ForEach-Object { Write-Host "  button: $($_.Current.Name)" }
                     (Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'tray|clock|shortcut|WARN' } | Select-Object -Last 12 | ForEach-Object { Write-Host "  log | $($_.Trim())" }
                     $focused = [Windows.Automation.AutomationElement]::FocusedElement
-                    if ($focused) { Write-Host "  focused: $($focused.Current.Name)" }
+                    if ($focused) { Write-Host "  focused: $($focused.Current.Name) (window $($focused.Current.NativeWindowHandle))" }
+                    Write-Host "  in front: $(Get-FrontDescription); the dock is $(Get-DockHwnd)"
                 } finally {
                     Set-Transparency $true
                     Move-Pointer 0 0

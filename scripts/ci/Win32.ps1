@@ -416,9 +416,18 @@ function Get-DockEmptyPoint {
     $tray = $root.FindFirst([Windows.Automation.TreeScope]::Descendants, $named)
     $trayLeft = if ($null -ne $tray) { $tray.Current.BoundingRectangle.Left } else { [double]::MaxValue }
     $button = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
-    $apps = @($root.FindAll([Windows.Automation.TreeScope]::Descendants, $button) |
-            ForEach-Object { $_.Current.BoundingRectangle } |
-            Where-Object { $_.Right -le $trayLeft })
+    # Right after a start the window shows before its page has drawn the
+    # buttons, so wait for them.
+    $script:dockApps = @()
+    try {
+        Wait-Until -TimeoutMs 10000 -What 'app buttons in the dock' -Condition {
+            $script:dockApps = @($root.FindAll([Windows.Automation.TreeScope]::Descendants, $button) |
+                    ForEach-Object { $_.Current.BoundingRectangle } |
+                    Where-Object { $_.Right -le $trayLeft })
+            $script:dockApps.Count -gt 0
+        } | Out-Null
+    } catch { }
+    $apps = $script:dockApps
     if ($apps.Count -eq 0) { throw 'no app buttons in the dock to find its empty glass by' }
     $last = ($apps | Sort-Object -Property Right -Descending)[0]
     $x = if ($null -ne $tray) { ($last.Right + $trayLeft) / 2 } else { $last.Right + 24 }
