@@ -982,6 +982,11 @@ function Test-ControlCenter {
             $tile = Wait-Button $case.Tile 5000
             Assert ($null -ne $tile) "$script:prefix $($case.Shot): a tile reads $($case.Tile)"
             $c = Get-Centre $tile
+            # The glass's top, with the pointer away: on the dock, the
+            # window grows by room for magnified icons.
+            Move-Pointer 0 0
+            Start-Sleep -Milliseconds 300
+            $glassTop = (Get-WindowRect (Get-DockHwnd)).Top
             $since = Get-LogLength
             Send-Click $c.X $c.Y
             Wait-Until -TimeoutMs 5000 -What 'the panel' -Condition { ((Read-LogSince $since) -match 'panels: opened') -and (Test-PanelShown) } | Out-Null
@@ -991,9 +996,8 @@ function Test-ControlCenter {
                 Assert ((Read-LogSince $at) -match 'control: showing the sample') "$script:prefix $($case.Shot): the panel reads the sample"
             }
             $p = Get-WindowRect $hwnd
-            $d = Get-WindowRect (Get-DockHwnd)
             $gap = Get-FlyoutGap ($case.Scale / 100)
-            Assert ([math]::Abs($p.Bottom - ($d.Top - $gap)) -le 1) "$script:prefix $($case.Shot): the panel ends the flyout gap above the dock ($($p.Bottom), dock top $($d.Top), gap $gap)"
+            Assert ([math]::Abs($p.Bottom - ($glassTop - $gap)) -le 1) "$script:prefix $($case.Shot): the panel ends the flyout gap above the dock ($($p.Bottom), glass top $glassTop, gap $gap)"
             Assert ([math]::Abs((($p.Right - $p.Left) / ($case.Scale / 100)) - $width) -le 2) "$script:prefix $($case.Shot): the panel is $width wide ($($p.Right - $p.Left) px)"
             Assert ([KaleoCi.Native]::FindWindowW([NullString]::Value, $title) -eq $hwnd) "$script:prefix $($case.Shot): the window is named $title"
             Move-Pointer 0 0

@@ -24,7 +24,7 @@
 
 use std::cell::RefCell;
 use std::sync::{Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use kaleo_core::appbar::{Rect, to_px};
 use kaleo_core::flyout::place;
@@ -52,6 +52,10 @@ pub const RADIUS_DIP: f64 = 20.0;
 const DRAWN_WITHIN: Duration = Duration::from_millis(150);
 /// The same before the UI has laid out its first panel.
 const FIRST_DRAWN_WITHIN: Duration = Duration::from_secs(1);
+/// How long after the panel lost the keyboard a click on its own tile is
+/// still the click that closed it: the press took the keyboard, the click
+/// comes with the release. Windows' double-click time is about this.
+const CLOSING_CLICK: Duration = Duration::from_millis(500);
 /// Timer ids on the popups' window ("KDPC", "KDPR").
 const CLOSE_TIMER: usize = 0x4B44_5043;
 const REVEAL_TIMER: usize = 0x4B44_5052;
@@ -83,6 +87,9 @@ struct Panels {
     /// The heights the UI last measured (Control Center, clock), so the
     /// next panel of that kind opens close to it.
     last_height_dip: (f64, f64),
+    /// The tile whose panel closed when it lost the keyboard, and when:
+    /// its tile's click, landing just after, must not open it again.
+    lost_keyboard: Option<(TrayTile, Instant)>,
     painted: bool,
     shadow: SurfaceShadow,
 }
@@ -121,6 +128,7 @@ pub fn init(hwnd: HWND) {
                 seq: 0,
                 open: None,
                 last_height_dip: (FIRST_CONTROL_HEIGHT_DIP, FIRST_CLOCK_HEIGHT_DIP),
+                lost_keyboard: None,
                 painted: false,
                 shadow: SurfaceShadow::default(),
             });
@@ -165,6 +173,15 @@ pub fn toggle(tile: TrayTile, anchor: PxRect, keyboard: bool) {
         if panels.open.as_ref().is_some_and(|open| open.tile == tile) {
             debug!(?tile, "panels: closed by its tile");
             panels.close();
+            return;
+        }
+        // A press on the tile takes the keyboard from its panel, which
+        // closes it, before the click arrives: that click closed it.
+        let lost = panels.lost_keyboard.take();
+        if panels.open.is_none()
+            && lost.is_some_and(|(lost, at)| lost == tile && at.elapsed() < CLOSING_CLICK)
+        {
+            debug!(?tile, "panels: closed by its tile, as it lost the keyboard");
             return;
         }
         panels.open(tile, anchor, keyboard);
@@ -226,8 +243,14 @@ pub fn on_deactivate(hwnd: HWND) {
 unsafe extern "system" fn close_soon(hwnd: HWND, _msg: u32, id: usize, _time: u32) {
     popup::stop_soon(hwnd, id);
     with_panels(|panels| {
-        if panels.open.as_ref().is_some_and(|open| open.revealed) {
+        if let Some(tile) = panels
+            .open
+            .as_ref()
+            .filter(|open| open.revealed)
+            .map(|open| open.tile)
+        {
             debug!("panels: lost the keyboard");
+            panels.lost_keyboard = Some((tile, Instant::now()));
             panels.close();
         }
     });
