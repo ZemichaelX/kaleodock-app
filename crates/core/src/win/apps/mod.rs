@@ -453,15 +453,26 @@ fn install_hooks() {
     }
 }
 
-/// Who else wants to know when another program's window closes.
-static WINDOW_CLOSED: std::sync::OnceLock<crate::tray::Wake> = std::sync::OnceLock::new();
+/// Called with a window's handle (as a number) when it closes.
+pub type WindowClosed = std::sync::Arc<dyn Fn(isize) + Send + Sync>;
 
-/// `wake` runs, on the apps thread, each time a window of another program
-/// closes. The mirrored tray icons use it: Windows raises no event when an
-/// icon goes while the taskbar is hidden, but the app's windows close with
-/// it. Set once; later calls are ignored.
-pub fn on_window_closed(wake: crate::tray::Wake) {
-    let _ = WINDOW_CLOSED.set(wake);
+/// Who else wants to know when another program's window closes.
+static WINDOW_CLOSED: std::sync::OnceLock<WindowClosed> = std::sync::OnceLock::new();
+
+/// `closed` runs, on the apps thread, each time a window of another
+/// program closes, with its handle. The mirrored tray icons use it:
+/// Windows raises no event when an icon goes while the taskbar is hidden,
+/// but the app's windows close with it. Set once; later calls are ignored.
+pub fn on_window_closed(closed: WindowClosed) {
+    let _ = WINDOW_CLOSED.set(closed);
+}
+
+/// The handles (as numbers) of every top-level window there is now.
+pub fn top_level_windows() -> Vec<isize> {
+    windows::top_level_windows()
+        .into_iter()
+        .map(|hwnd| hwnd.0 as isize)
+        .collect()
 }
 
 unsafe extern "system" fn on_event(
@@ -477,9 +488,9 @@ unsafe extern "system" fn on_event(
         return;
     }
     if event == EVENT_OBJECT_DESTROY
-        && let Some(wake) = WINDOW_CLOSED.get()
+        && let Some(closed) = WINDOW_CLOSED.get()
     {
-        wake();
+        closed(hwnd.0 as isize);
     }
     with_state(|state| {
         let changed = match event {

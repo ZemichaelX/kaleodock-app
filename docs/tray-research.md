@@ -117,9 +117,11 @@ as a step of its own with full exit-path tests.
 - Icons that go: Windows raises no event at all when an icon goes while
   the taskbar is hidden (CI: nothing reached the dock, not even an event
   the filter drops). An app that ends closes its windows, which the dock
-  already hears for its own list, so each time another program's window
-  closes the thread reads once 500 ms later, one read for a whole burst.
-  Nothing happens while no window closes.
+  already hears for its own list. The thread notes the top-level windows
+  there are when the icons change; when one of those closes it reads once
+  500 ms later, one read for a whole burst. Tooltips, menus and popups
+  that come and go later aren't noted (CI: closing them woke the thread 3
+  times in 10 idle seconds). Nothing happens while no window closes.
 - Names: once an icon's tooltip changes, Windows 11 names it by the
   tooltip it came with, a space, then the new one (`Kaleo test icon Kaleo
   test icon renamed`). The dock drops that start: the name it first saw

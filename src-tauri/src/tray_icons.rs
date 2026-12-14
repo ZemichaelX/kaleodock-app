@@ -19,7 +19,7 @@
 //! The log says how many icons there are, never their tooltips, which can
 //! hold message counts or account names.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -37,10 +37,13 @@ use crate::ipc::{MirroredIcon, TrayIconsChanged};
 /// How long the thread waits for the rest of a burst of events.
 const SETTLE: Duration = Duration::from_millis(120);
 
-/// After another program's window closes, a read this much later (one
-/// for a whole burst of windows). Windows raises no event when a tray icon
-/// goes while the taskbar is hidden (CI), and an app that ends closes its
-/// windows; by then it has usually taken its icon away.
+/// After a watched window closes, a read this much later (one for a
+/// whole burst). Windows raises no event when a tray icon goes while the
+/// taskbar is hidden (CI), and an app that ends closes its windows; by
+/// then it has usually taken its icon away. The windows watched are the
+/// top-level ones there were when the icons last changed: an app's own,
+/// which hold its icon, but not the tooltips, menus and popups that come
+/// and go after (CI: those woke the thread 3 times in 10 idle seconds).
 const AFTER_CLOSE: Duration = Duration::from_millis(500);
 
 /// After a change, one more read this much later.
@@ -83,6 +86,8 @@ enum Message {
 }
 
 static SENDER: OnceLock<Mutex<Sender<Message>>> = OnceLock::new();
+/// The windows whose closing may take an icon away (see [`AFTER_CLOSE`]).
+static WATCHED: Mutex<Option<HashSet<isize>>> = Mutex::new(None);
 /// What the dock shows now, for `get_tray_icons`.
 static CURRENT: Mutex<Vec<MirroredIcon>> = Mutex::new(Vec::new());
 
@@ -101,7 +106,14 @@ pub fn start(app: &AppHandle) {
     match spawned {
         Ok(_) => {
             let _ = SENDER.set(Mutex::new(sender));
-            kaleo_core::win::apps::on_window_closed(Arc::new(|| send(Message::WindowClosed)));
+            kaleo_core::win::apps::on_window_closed(Arc::new(|hwnd| {
+                let watched = WATCHED
+                    .lock()
+                    .is_ok_and(|mut watched| watched.as_mut().is_some_and(|set| set.remove(&hwnd)));
+                if watched {
+                    send(Message::WindowClosed);
+                }
+            }));
         }
         Err(err) => warn!(%err, "tray icons: no thread, so no other apps' icons"),
     }
@@ -340,6 +352,7 @@ fn refresh(app: &AppHandle, client: &mut TrayIcons, pictures: &mut Pictures, pla
         }
     };
     plan.recheck(Instant::now());
+    watch_windows(!icons.is_empty());
     let view = pictures.view(&icons);
     info!(
         icons = view.len(),
@@ -353,6 +366,19 @@ fn refresh(app: &AppHandle, client: &mut TrayIcons, pictures: &mut Pictures, pla
     }
     if let Err(err) = TrayIconsChanged(view).emit(app) {
         warn!(%err, "tray icons: the dock was not told");
+    }
+}
+
+/// Watches the top-level windows there are now (see [`AFTER_CLOSE`]), or
+/// none when no icon is mirrored.
+fn watch_windows(any_icons: bool) {
+    let windows = any_icons.then(|| {
+        kaleo_core::win::apps::top_level_windows()
+            .into_iter()
+            .collect::<HashSet<_>>()
+    });
+    if let Ok(mut watched) = WATCHED.lock() {
+        *watched = windows;
     }
 }
 
