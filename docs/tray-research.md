@@ -95,12 +95,20 @@ as a step of its own with full exit-path tests.
 
 - `kaleo_core::win::tray_icons`: the UI Automation client. Windows' own
   two-second limits on every call (`SetConnectionTimeout`,
-  `SetTransactionTimeout`). Structure and name events only wake its thread.
+  `SetTransactionTimeout`). Structure and name events only wake its thread,
+  and only events from the icons: each event brings its sender's
+  `AutomationId` with it (a cache request), so the filter asks Explorer
+  nothing. Name changes from the clock or other parts of the taskbar, and
+  children added anywhere but the icons, are dropped there.
 - `src-tauri/src/tray_icons.rs`: that thread. It waits 120 ms for the rest
   of a burst, reads once, and tells the dock only when the list changed.
   Clicks go through it too; nothing else waits on it. `TaskbarCreated`
-  makes it find the notification area again. The log holds counts, never
-  tooltips.
+  makes it find the notification area again; a new Explorer makes the
+  bridge window a moment after the taskbar, so it tries again over 31 s
+  rather than watch the wrong window. It also reads at set moments, never
+  on a repeating timer: 600 ms after each change, and 1, 3 and 8 s after
+  binding to a new Explorer, while apps add their icons back. The log
+  holds counts (icons, pictures, events heard), never tooltips.
 - Pictures (`kaleo_core::tray_pictures`): Windows' record of the icon in
   `HKCU\Control Panel\NotifyIconSettings`, read only, matched by tooltip,
   then first line, then the program's name. Its saved picture, else the
@@ -114,7 +122,8 @@ as a step of its own with full exit-path tests.
   turned on in Windows as a person would, must show with a picture, take
   a left and a right click, follow a tooltip change, come back after
   Explorer restarts, go when its app ends, and the taskbar must be back on
-  quit.
+  quit. After the restart, 10 s with nothing changing may wake the thread
+  at most twice.
 
 Not yet: the "Show hidden icons" chevron and its flyout (Figma 462:27334,
 834:40816), which hold icons the user hides in the dock, and dragging

@@ -4,6 +4,11 @@
 //! and sleeps on a channel. Windows' events (an icon came, went or changed
 //! its tooltip) only post to it; the thread waits a moment for the rest of
 //! a burst, reads the icons once and tells the dock if the list changed.
+//! It also reads at a few set moments, never on a repeating timer: once
+//! shortly after each change (an icon can come back as a new element with
+//! no event of its own), and a few times in the seconds after Explorer
+//! restarts, while apps add their icons again. When Explorer is still
+//! starting, finding its notification area is retried a few times.
 //! Clicks from the dock go through the same thread. Every call into
 //! Explorer has Windows' two-second limit, and nothing else in the app
 //! ever waits on this thread, so a hung Explorer can't stall the dock or
@@ -15,7 +20,7 @@
 use std::collections::HashMap;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use kaleo_core::tray::Wake;
 use kaleo_core::tray_pictures::{Record, pair};
@@ -29,6 +34,29 @@ use crate::ipc::{MirroredIcon, TrayIconsChanged};
 
 /// How long the thread waits for the rest of a burst of events.
 const SETTLE: Duration = Duration::from_millis(120);
+
+/// After a change, one more read this much later.
+const RECHECK: Duration = Duration::from_millis(600);
+
+/// After binding to a new Explorer, reads at these moments, while apps add
+/// their icons again.
+const AFTER_BIND: [Duration; 3] = [
+    Duration::from_secs(1),
+    Duration::from_secs(3),
+    Duration::from_secs(8),
+];
+
+/// Waits between tries to find a starting Explorer's notification area
+/// (31 s in all); after the last, the next `TaskbarCreated` tries again.
+const BIND_RETRIES: [Duration; 7] = [
+    Duration::from_millis(250),
+    Duration::from_millis(500),
+    Duration::from_secs(1),
+    Duration::from_secs(2),
+    Duration::from_secs(4),
+    Duration::from_secs(8),
+    Duration::from_secs(16),
+];
 
 /// The program icon's size when Windows kept no picture: sharp at 20 px up
 /// to 150%.
@@ -118,12 +146,27 @@ fn run(app: &AppHandle, wakes: &Sender<Message>, messages: &Receiver<Message>) {
         }
     };
     let mut pictures = Pictures::default();
-    bind(&mut client);
-    refresh(app, &mut client, &mut pictures);
+    let mut plan = Plan::default();
+    plan.bind(&mut client, 0, Instant::now());
+    refresh(app, &mut client, &mut pictures, &mut plan);
 
-    while let Ok(first) = messages.recv() {
-        let mut batch = vec![first];
-        if matches!(first, Message::Changed | Message::Rebind) {
+    loop {
+        let first = match plan.next() {
+            None => match messages.recv() {
+                Ok(message) => Some(message),
+                Err(_) => return,
+            },
+            Some(at) => match messages.recv_timeout(at.saturating_duration_since(Instant::now())) {
+                Ok(message) => Some(message),
+                Err(RecvTimeoutError::Timeout) => None,
+                Err(RecvTimeoutError::Disconnected) => return,
+            },
+        };
+        let mut batch: Vec<Message> = first.into_iter().collect();
+        if batch
+            .iter()
+            .any(|message| matches!(message, Message::Changed | Message::Rebind))
+        {
             // The rest of the burst: an icon that comes usually brings a
             // structure event and a few name events.
             loop {
@@ -134,14 +177,19 @@ fn run(app: &AppHandle, wakes: &Sender<Message>, messages: &Receiver<Message>) {
                 }
             }
         }
-        if batch.contains(&Message::Rebind) {
-            bind(&mut client);
-        }
-        if batch
+        let now = Instant::now();
+        let mut read = batch
             .iter()
-            .any(|message| matches!(message, Message::Changed | Message::Rebind))
-        {
-            refresh(app, &mut client, &mut pictures);
+            .any(|message| matches!(message, Message::Changed | Message::Rebind));
+        if batch.contains(&Message::Rebind) {
+            plan.bind(&mut client, 0, now);
+        } else if let Some(attempt) = plan.bind_due(now) {
+            plan.bind(&mut client, attempt, now);
+            read = true;
+        }
+        read |= plan.reads_due(now);
+        if read {
+            refresh(app, &mut client, &mut pictures, &mut plan);
         }
         for message in batch {
             match message {
@@ -153,10 +201,66 @@ fn run(app: &AppHandle, wakes: &Sender<Message>, messages: &Receiver<Message>) {
     }
 }
 
-fn bind(client: &mut TrayIcons) {
-    if let Err(err) = client.bind() {
-        // Explorer isn't there (yet): `TaskbarCreated` brings a rebind.
-        warn!(%err, "tray icons: Explorer's notification area not found");
+/// The thread's set moments: the next try to bind, and the next reads.
+#[derive(Default)]
+struct Plan {
+    /// When to try binding again, and which try that is.
+    bind: Option<(Instant, usize)>,
+    reads: Vec<Instant>,
+}
+
+impl Plan {
+    fn next(&self) -> Option<Instant> {
+        self.bind
+            .map(|(at, _)| at)
+            .into_iter()
+            .chain(self.reads.iter().copied())
+            .min()
+    }
+
+    /// Finds Explorer's notification area; if it isn't there yet, plans
+    /// the next try.
+    fn bind(&mut self, client: &mut TrayIcons, attempt: usize, now: Instant) {
+        self.bind = None;
+        match client.bind() {
+            Ok(()) => {
+                info!(attempt, "tray icons: watching Explorer's notification area");
+                self.reads
+                    .extend(AFTER_BIND.iter().map(|after| now + *after));
+            }
+            Err(err) => {
+                if let Some(wait) = BIND_RETRIES.get(attempt) {
+                    debug!(%err, attempt, "tray icons: Explorer's notification area not there yet");
+                    self.bind = Some((now + *wait, attempt + 1));
+                } else {
+                    // `TaskbarCreated` brings a rebind.
+                    warn!(%err, "tray icons: Explorer's notification area not found");
+                }
+            }
+        }
+    }
+
+    /// The try that is due, if one is.
+    fn bind_due(&mut self, now: Instant) -> Option<usize> {
+        let (at, attempt) = self.bind?;
+        (at <= now).then(|| {
+            self.bind = None;
+            attempt
+        })
+    }
+
+    /// Whether a planned read is due; drops the ones that are.
+    fn reads_due(&mut self, now: Instant) -> bool {
+        let before = self.reads.len();
+        self.reads.retain(|at| *at > now);
+        self.reads.len() != before
+    }
+
+    fn recheck(&mut self, now: Instant) {
+        let at = now + RECHECK;
+        if !self.reads.iter().any(|planned| *planned <= at) {
+            self.reads.push(at);
+        }
     }
 }
 
@@ -168,11 +272,16 @@ fn report(what: &str, outcome: windows::core::Result<bool>) {
     }
 }
 
-fn refresh(app: &AppHandle, client: &mut TrayIcons, pictures: &mut Pictures) {
+fn refresh(app: &AppHandle, client: &mut TrayIcons, pictures: &mut Pictures, plan: &mut Plan) {
+    let heard = client.heard();
     let icons = match client.read() {
         Ok(Some(icons)) => icons,
         Ok(None) => {
-            debug!("tray icons: woke, nothing changed");
+            debug!(
+                structure = heard.structure,
+                names = heard.names,
+                "tray icons: woke, nothing changed"
+            );
             return;
         }
         Err(err) => {
@@ -180,10 +289,13 @@ fn refresh(app: &AppHandle, client: &mut TrayIcons, pictures: &mut Pictures) {
             return;
         }
     };
+    plan.recheck(Instant::now());
     let view = pictures.view(&icons);
     info!(
         icons = view.len(),
         pictures = view.iter().filter(|icon| icon.picture.is_some()).count(),
+        structure = heard.structure,
+        names = heard.names,
         "tray icons: changed"
     );
     if let Ok(mut current) = CURRENT.lock() {

@@ -14,7 +14,10 @@
 //! own (src-tauri/src/tray_icons.rs): the dock and its watchdog never wait
 //! on it. Windows' events arrive on its threads and only wake that thread.
 
-use windows::Win32::Foundation::{ERROR_SUCCESS, HWND};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
+
+use windows::Win32::Foundation::{ERROR_NOT_FOUND, ERROR_SUCCESS, HWND};
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 use windows::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, KEY_READ, REG_ROUTINE_FLAGS, RRF_RT_REG_BINARY, RRF_RT_REG_DWORD,
@@ -22,10 +25,11 @@ use windows::Win32::System::Registry::{
 };
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
-    CUIAutomation8, IUIAutomation, IUIAutomation2, IUIAutomationCondition, IUIAutomationElement,
-    IUIAutomationInvokePattern, IUIAutomationPropertyChangedEventHandler,
-    IUIAutomationStructureChangedEventHandler, TreeScope_Descendants, TreeScope_Subtree,
-    UIA_AutomationIdPropertyId, UIA_InvokePatternId, UIA_NamePropertyId,
+    CUIAutomation8, IUIAutomation, IUIAutomation2, IUIAutomationCacheRequest,
+    IUIAutomationCondition, IUIAutomationElement, IUIAutomationInvokePattern,
+    IUIAutomationPropertyChangedEventHandler, IUIAutomationStructureChangedEventHandler,
+    TreeScope_Descendants, TreeScope_Subtree, UIA_AutomationIdPropertyId, UIA_InvokePatternId,
+    UIA_NamePropertyId,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput,
@@ -33,7 +37,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::Shell::{KF_FLAG_DEFAULT, SHGetKnownFolderPath};
 use windows::Win32::UI::WindowsAndMessaging::{FindWindowExW, FindWindowW};
-use windows::core::{BSTR, GUID, HSTRING, Interface, PCWSTR, PWSTR, Param, Result, w};
+use windows::core::{BSTR, Error, GUID, HSTRING, Interface, PCWSTR, PWSTR, Param, Result, w};
 
 use super::apps::shell::{icon_png, take_string};
 use crate::tray::Wake;
@@ -42,55 +46,91 @@ use crate::tray_pictures::{Record, known_folder};
 /// Windows' limit on each call into Explorer, in milliseconds.
 const CALL_LIMIT_MS: u32 = 2000;
 
+/// The icons' `AutomationId` on Windows 11's taskbar.
+const ICON_ID: &str = "NotifyItemIcon";
+
 /// The callbacks. `#[implement]` generates code that trips two pedantic
 /// lints (`inline(always)` and `as` pointer casts); they are allowed for
 /// the generated code only.
 #[allow(clippy::inline_always, clippy::ref_as_ptr)]
 mod callbacks {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicU32, Ordering};
+
     use windows::Win32::System::Com::SAFEARRAY;
     use windows::Win32::System::Variant::VARIANT;
     use windows::Win32::UI::Accessibility::{
         IUIAutomationElement, IUIAutomationPropertyChangedEventHandler,
         IUIAutomationPropertyChangedEventHandler_Impl, IUIAutomationStructureChangedEventHandler,
-        IUIAutomationStructureChangedEventHandler_Impl, StructureChangeType, UIA_PROPERTY_ID,
+        IUIAutomationStructureChangedEventHandler_Impl, StructureChangeType,
+        StructureChangeType_ChildAdded, StructureChangeType_ChildrenReordered, UIA_PROPERTY_ID,
     };
     use windows::core::{Ref, Result};
     use windows_core::implement;
 
+    use super::ICON_ID;
     use crate::tray::Wake;
 
-    /// An icon came or went.
+    /// Whether Windows' event came from a tray icon. The sender carries its
+    /// `AutomationId` (the handlers' cache request), so this asks Explorer
+    /// nothing.
+    fn from_icon(sender: &Ref<IUIAutomationElement>) -> bool {
+        sender.as_ref().is_some_and(|sender| {
+            // SAFETY: reads the value cached with the event.
+            unsafe { sender.CachedAutomationId() }.is_ok_and(|id| id == ICON_ID)
+        })
+    }
+
+    /// Something under the taskbar came, went or moved. An icon that
+    /// comes is the sender of its own `ChildAdded`; one that goes is
+    /// reported by its container, which can't be told apart from other
+    /// containers, so those always wake. Other parts of the taskbar adding
+    /// children (its own buttons, the clock) don't.
     #[implement(IUIAutomationStructureChangedEventHandler)]
     pub(super) struct Structure {
         pub(super) wake: Wake,
+        pub(super) heard: Arc<AtomicU32>,
     }
 
     impl IUIAutomationStructureChangedEventHandler_Impl for Structure_Impl {
         fn HandleStructureChangedEvent(
             &self,
-            _sender: Ref<IUIAutomationElement>,
-            _change: StructureChangeType,
+            sender: Ref<IUIAutomationElement>,
+            change: StructureChangeType,
             _id: *const SAFEARRAY,
         ) -> Result<()> {
-            (self.wake)();
+            let relevant = if change == StructureChangeType_ChildAdded {
+                from_icon(&sender)
+            } else {
+                change != StructureChangeType_ChildrenReordered
+            };
+            if relevant {
+                self.heard.fetch_add(1, Ordering::Relaxed);
+                (self.wake)();
+            }
             Ok(())
         }
     }
 
-    /// An icon's tooltip changed.
+    /// A tooltip changed: only the icons' names, not the clock's or any
+    /// other part of the taskbar's.
     #[implement(IUIAutomationPropertyChangedEventHandler)]
     pub(super) struct Property {
         pub(super) wake: Wake,
+        pub(super) heard: Arc<AtomicU32>,
     }
 
     impl IUIAutomationPropertyChangedEventHandler_Impl for Property_Impl {
         fn HandlePropertyChangedEvent(
             &self,
-            _sender: Ref<IUIAutomationElement>,
+            sender: Ref<IUIAutomationElement>,
             _property: UIA_PROPERTY_ID,
             _value: &VARIANT,
         ) -> Result<()> {
-            (self.wake)();
+            if from_icon(&sender) {
+                self.heard.fetch_add(1, Ordering::Relaxed);
+                (self.wake)();
+            }
             Ok(())
         }
     }
@@ -122,8 +162,21 @@ pub struct TrayIcons {
     /// The icons were dropped (Explorer restarted): the next read reports
     /// the list even if it looks the same, empty included.
     stale: bool,
+    /// The events' senders come with their `AutomationId`.
+    cache: IUIAutomationCacheRequest,
     structure: IUIAutomationStructureChangedEventHandler,
     property: IUIAutomationPropertyChangedEventHandler,
+    structure_heard: Arc<AtomicU32>,
+    property_heard: Arc<AtomicU32>,
+}
+
+/// How many events woke the thread since the last [`TrayIcons::heard`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Heard {
+    /// Icons that came or went (or might have).
+    pub structure: u32,
+    /// Tooltips that changed.
+    pub names: u32,
 }
 
 impl TrayIcons {
@@ -139,10 +192,16 @@ impl TrayIcons {
             // SAFETY: as above.
             let _ = unsafe { limits.SetTransactionTimeout(CALL_LIMIT_MS) };
         }
-        let id = VARIANT::from(BSTR::from("NotifyItemIcon"));
+        let id = VARIANT::from(BSTR::from(ICON_ID));
         // SAFETY: a valid property id and VARIANT.
         let condition =
             unsafe { automation.CreatePropertyCondition(UIA_AutomationIdPropertyId, &id) }?;
+        // SAFETY: plain factory call.
+        let cache = unsafe { automation.CreateCacheRequest() }?;
+        // SAFETY: a valid property id.
+        unsafe { cache.AddProperty(UIA_AutomationIdPropertyId) }?;
+        let structure_heard = Arc::new(AtomicU32::new(0));
+        let property_heard = Arc::new(AtomicU32::new(0));
         Ok(Self {
             automation,
             condition,
@@ -150,15 +209,35 @@ impl TrayIcons {
             icons: Vec::new(),
             next_id: 1,
             stale: false,
-            structure: callbacks::Structure { wake: wake.clone() }.into(),
-            property: callbacks::Property { wake }.into(),
+            cache,
+            structure: callbacks::Structure {
+                wake: wake.clone(),
+                heard: structure_heard.clone(),
+            }
+            .into(),
+            property: callbacks::Property {
+                wake,
+                heard: property_heard.clone(),
+            }
+            .into(),
+            structure_heard,
+            property_heard,
         })
+    }
+
+    /// The events that woke the thread since the last call, for the log.
+    pub fn heard(&self) -> Heard {
+        Heard {
+            structure: self.structure_heard.swap(0, Ordering::Relaxed),
+            names: self.property_heard.swap(0, Ordering::Relaxed),
+        }
     }
 
     /// Finds Explorer's notification area and watches it: at the start and
     /// after Explorer restarts (`TaskbarCreated`). Hidden, its icons are
     /// reachable only from the taskbar's XAML bridge window, not from the
-    /// taskbar's own.
+    /// taskbar's own, so this fails until that window exists (a new
+    /// Explorer makes it a moment after the taskbar): try again later.
     pub fn bind(&mut self) -> Result<()> {
         self.unbind();
         // The old Explorer's icons are gone with it.
@@ -177,14 +256,14 @@ impl TrayIcons {
                 None,
             )
         }
-        .unwrap_or(taskbar);
+        .map_err(|_| Error::from(ERROR_NOT_FOUND.to_hresult()))?;
         let root = self.element(bridge)?;
         // SAFETY: our handlers stay alive in `self` until `unbind`.
         unsafe {
             self.automation.AddStructureChangedEventHandler(
                 &root,
                 TreeScope_Subtree,
-                None,
+                &self.cache,
                 &self.structure,
             )
         }?;
@@ -193,7 +272,7 @@ impl TrayIcons {
             self.automation.AddPropertyChangedEventHandlerNativeArray(
                 &root,
                 TreeScope_Subtree,
-                None,
+                &self.cache,
                 &self.property,
                 &[UIA_NamePropertyId],
             )

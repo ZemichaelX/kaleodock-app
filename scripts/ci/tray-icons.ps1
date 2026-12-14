@@ -51,6 +51,18 @@ function Wait-DockButton([string]$Name, [string]$What, [int]$TimeoutMs = 15000) 
     return $script:button
 }
 
+# The names of the dock's mirrored icons, to say what it shows when a
+# check misses (the test icon's tooltips only, nothing of the user's).
+function Get-MirrorNames {
+    $hwnd = Get-DockHwnd
+    if ($hwnd -eq [IntPtr]::Zero) { return 'no dock' }
+    $condition = New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, "Other apps' icons")
+    $group = $Uia::FromHandle($hwnd).FindFirst($Tree::Descendants, $condition)
+    if ($null -eq $group) { return 'none' }
+    $buttons = $group.FindAll($Tree::Children, [Windows.Automation.Condition]::TrueCondition)
+    return (@($buttons | ForEach-Object { "'$($_.Current.Name)'" }) -join ', ')
+}
+
 function Get-Centre($Element) {
     $r = $Element.Current.BoundingRectangle
     return [pscustomobject]@{ X = [int]($r.X + $r.Width / 2); Y = [int]($r.Y + $r.Height / 2) }
@@ -177,6 +189,7 @@ try {
     $renamed = Wait-DockButton $Renamed 'the renamed icon'
     Write-Host "  test app heard: $((Get-AppLog) -join ', ')"
     (Read-LogSince $renameLog) -split "`n" | Where-Object { $_ -match 'tray icons' } | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+    if (-not $renamed) { Write-Host "  the dock shows: $(Get-MirrorNames)" }
     Assert ($null -ne $renamed) 'a new tooltip shows in the dock'
 
     # The dock's memory with the icon on it.
@@ -200,8 +213,19 @@ try {
     if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer.exe }
     $name = if ($renamed) { $Renamed } else { $Tip }
     $back = Wait-DockButton $name 'the icon after Explorer restarted' 30000
+    if (-not $back) { Write-Host "  the dock shows: $(Get-MirrorNames)" }
     Assert ($null -ne $back) 'the icon comes back after Explorer restarts'
-    (Read-LogSince $restartLog) -split "`n" | Where-Object { $_ -match 'tray icons:|Explorer restarted' } | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+
+    # Nothing changes now: the thread sleeps. Its planned reads after the
+    # restart end 8 s after it binds; then 10 s with no change should
+    # wake it at most once or twice (another icon on the runner updating).
+    Start-Sleep -Seconds 10
+    $quiet = Get-LogLength
+    Start-Sleep -Seconds 10
+    $wakes = @((Read-LogSince $quiet) -split "`n" | Where-Object { $_ -match 'tray icons: (woke|changed)' })
+    $wakes | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+    Assert ($wakes.Count -le 2) "the tray icons thread sleeps while nothing changes ($($wakes.Count) wake(s) in 10 s)"
+    (Read-LogSince $restartLog) -split "`n" | Where-Object { $_ -match 'tray icons:|Explorer restarted' } | Select-Object -First 40 | ForEach-Object { Write-Host "  log | $($_.Trim())" }
 
     # The app ends: its icon goes.
     Set-Content -Path "$appLog.stop" -Value ''
@@ -212,6 +236,7 @@ try {
             $null -eq (Find-DockButton $Renamed) -and $null -eq (Find-DockButton $Tip)
         } | Out-Null
     } catch { $gone = $false }
+    if (-not $gone) { Write-Host "  the dock shows: $(Get-MirrorNames)" }
     Assert $gone 'the icon goes when its app ends'
 } catch {
     Write-Host "  FAIL $($_.Exception.Message)"

@@ -434,6 +434,28 @@ describe("Other apps' icons", () => {
     expect(core.clickTrayIcon).toHaveBeenLastCalledWith(3, true);
   });
 
+  it("open only the app's menu, never the dock's as well, by mouse or keyboard", async () => {
+    const { core } = await mounted(desk, [steam]);
+    const icon = screen.getByRole("button", { name: "Steam, Online" });
+    const dock = vi.fn();
+    document.body.addEventListener("contextmenu", dock);
+    document.body.addEventListener("keydown", dock);
+    try {
+      fireEvent.contextMenu(icon);
+      fireEvent.keyDown(icon, { key: "ContextMenu" });
+      fireEvent.keyDown(icon, { key: "F10", shiftKey: true });
+    } finally {
+      document.body.removeEventListener("contextmenu", dock);
+      document.body.removeEventListener("keydown", dock);
+    }
+    expect(dock).not.toHaveBeenCalled();
+    expect(core.clickTrayIcon.mock.calls).toEqual([
+      [3, true],
+      [3, true],
+      [3, true],
+    ]);
+  });
+
   it("follow Windows as icons come and go", async () => {
     const { emitIcons } = await mounted(desk, [steam]);
     act(() => {

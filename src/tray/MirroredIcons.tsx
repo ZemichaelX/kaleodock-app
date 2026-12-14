@@ -50,6 +50,13 @@ function Icon({ icon, core }: { icon: MirroredIcon; core: TrayCore }) {
       void core.showIconTooltip(icon.id, anchorOf(element));
     }, TOOLTIP_DWELL_MS);
   };
+  // The app's own menu, never the dock's as well.
+  const openMenu = (event: { preventDefault(): void; stopPropagation(): void }) => {
+    event.preventDefault();
+    event.stopPropagation();
+    hide();
+    void core.clickTrayIcon(icon.id, true);
+  };
   const label = iconLabel(icon.name);
   return (
     <button
@@ -62,11 +69,9 @@ function Icon({ icon, core }: { icon: MirroredIcon; core: TrayCore }) {
       onClick={() => {
         void core.clickTrayIcon(icon.id, false);
       }}
-      onContextMenu={(event) => {
-        // The right button, the menu key or Shift+F10: the app's own menu.
-        event.preventDefault();
-        hide();
-        void core.clickTrayIcon(icon.id, true);
+      onContextMenu={openMenu}
+      onKeyDown={(event) => {
+        if (event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey)) openMenu(event);
       }}
     >
       {icon.picture ? (
