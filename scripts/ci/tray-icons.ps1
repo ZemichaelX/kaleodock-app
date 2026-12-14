@@ -362,7 +362,11 @@ try {
             $hidden = Find-HiddenButton $name
         } catch { Write-Host "  ($($_.Exception.Message))" }
         Assert ($null -ne $hidden) 'a drag from the dock into the flyout hides the icon there'
-        Assert ($null -eq (Find-MirrorButton $name)) 'and the dock no longer shows it'
+        # The flyout draws the drop at once; the dock waits for the core's
+        # new list.
+        $off = $true
+        try { Wait-Until -TimeoutMs 5000 -What 'the icon gone from the dock' -Condition { $null -eq (Find-MirrorButton $name) } | Out-Null } catch { $off = $false }
+        Assert $off 'and the dock no longer shows it'
         $saved = $true
         try { Wait-Until -TimeoutMs 5000 -What 'the hidden icon saved' -Condition { Test-TestIconSaved } | Out-Null } catch { $saved = $false }
         Assert $saved "settings.json keeps it in Kaleo's own hidden list, by program"
