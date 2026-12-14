@@ -21,7 +21,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use kaleo_core::control::{OutputDevice, OutputSwitch, RadioKind, RadioState, SettingsPage};
 use kaleo_core::notes::{self, BatteryTime};
 use kaleo_core::settings::{DockSettings, LoadOutcome, SettingsStore, TrayOrder};
-use kaleo_core::tray::{Battery, ClockFormat, Link, Output, Signal, Sound, Wake, Wifi, network};
+use kaleo_core::tray::{Battery, ClockFormat, Link, Output, Sound, Wake, Wifi, network};
 use kaleo_core::win::audio::{Audio, Microphone};
 use kaleo_core::win::brightness::Brightness;
 use kaleo_core::win::network::{self as networks, NetworkWatch};
@@ -700,7 +700,7 @@ fn wifi_view(wifi: Wifi) -> WifiView {
         Wifi::Connecting => WifiView::Connecting,
         Wifi::Connected { name, signal } => WifiView::Connected {
             name,
-            strong: signal == Signal::Strong,
+            bars: signal.bars(),
         },
     }
 }

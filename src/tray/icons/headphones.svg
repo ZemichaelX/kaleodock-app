@@ -1,7 +1,0 @@
-<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="20" height="20" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg">
-<g id="Output">
-<path id="Band" d="M3.125 12.1875V10.3125C3.125 6.5155 6.203 3.4375 10 3.4375C13.797 3.4375 16.875 6.5155 16.875 10.3125V12.1875" stroke-width="1.875" stroke-linecap="round" stroke-linejoin="round" stroke="#16181B"/>
-<path id="Left" d="M4.375 10.9375H5.9375C6.62787 10.9375 7.1875 11.4971 7.1875 12.1875V15.9375C7.1875 16.6279 6.62787 17.1875 5.9375 17.1875H4.375C3.68463 17.1875 3.125 16.6279 3.125 15.9375V12.1875C3.125 11.4971 3.68463 10.9375 4.375 10.9375Z" stroke-width="1.875" stroke-linecap="round" stroke-linejoin="round" stroke="#16181B"/>
-<path id="Right" d="M14.0625 10.9375H15.625C16.3154 10.9375 16.875 11.4971 16.875 12.1875V15.9375C16.875 16.6279 16.3154 17.1875 15.625 17.1875H14.0625C13.3721 17.1875 12.8125 16.6279 12.8125 15.9375V12.1875C12.8125 11.4971 13.3721 10.9375 14.0625 10.9375Z" stroke-width="1.875" stroke-linecap="round" stroke-linejoin="round" stroke="#16181B"/>
-</g>
-</svg>

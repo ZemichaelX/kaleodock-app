@@ -8,7 +8,7 @@ import { withShown } from "./useTileOrder";
 /** The hero desk in Figma: 82% on battery, home Wi-Fi, speakers at 64%. */
 const desk: TrayView = {
   battery: { percent: 82, charging: false, plugged: false },
-  wifi: { state: "connected", name: "Home", strong: true },
+  wifi: { state: "connected", name: "Home", bars: 4 },
   sound: { volume: 64, muted: false, headphones: false },
   clock: { locale: "en-GB", hour12: false, seconds: false },
   order: ["battery", "wifi", "sound", "clock"],
@@ -91,7 +91,8 @@ describe("Tray", () => {
     const battery = screen.getByLabelText("Battery 21%, charging");
     expect(battery.dataset.level).toBe("low");
     expect(battery.dataset.moving).toBe("");
-    expect(battery.querySelector(".glyph-bolt")).toBeTruthy();
+    expect(battery.querySelector(".battery-lens [data-glyph=\"bolt-default\"]")).toBeTruthy();
+    expect(battery.querySelector(".glyph-battery")?.getAttribute("data-glyph")).toBe("battery-charging-20");
   });
 
   it("keeps the liquid still when plugged in at 100%", async () => {
@@ -214,7 +215,7 @@ describe("tile words", () => {
     expect(batteryLabel({ percent: 64, charging: true, plugged: true })).toBe("Battery 64%, charging");
     expect(wifiLabel({ state: "off" })).toBe("Wi-Fi off");
     expect(wifiLabel({ state: "connecting" })).toBe("Wi-Fi, connecting");
-    expect(wifiLabel({ state: "connected", name: "", strong: false })).toBe("Wi-Fi, connected");
+    expect(wifiLabel({ state: "connected", name: "", bars: 2 })).toBe("Wi-Fi, connected");
     expect(wifiLabel({ state: "wired", link: "internet" })).toBe("Ethernet, connected");
     expect(wifiLabel({ state: "wired", link: "local" })).toBe("Ethernet, no internet");
     expect(wifiLabel({ state: "wired", link: "none" })).toBe("Ethernet, not connected");
@@ -257,11 +258,11 @@ describe("tile words", () => {
     }
   });
 
-  it("shows a wired connection with Windows' glyph and its reach", async () => {
+  it("shows a wired connection with the Ethernet glyph and its reach", async () => {
     const { container } = await mounted({ ...desk, wifi: { state: "wired", link: "local" } });
     const tile = container.querySelector(".tile-wifi");
     expect(tile?.getAttribute("data-state")).toBe("wired");
-    expect(tile?.querySelector(".glyph-wired")).not.toBeNull();
+    expect(tile?.querySelector("[data-glyph=\"ethernet-connected\"]")).not.toBeNull();
     expect(tile?.textContent).toBe("No internet");
   });
 });

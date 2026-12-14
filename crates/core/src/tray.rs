@@ -45,19 +45,30 @@ impl Battery {
     }
 }
 
-/// How strong the Wi-Fi signal is: two glyphs in the design.
+/// How strong the Wi-Fi signal is: the bars the tray glyph fills, 1 to 4
+/// (the system glyphs' Wi-Fi 1 to 4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Signal {
-    Strong,
-    Weak,
-}
+pub struct Signal(u8);
 
 impl Signal {
-    /// From Windows' signal bars (0 to 5): three bars and up is strong.
+    /// From Windows' signal bars (0 to 5), as a share of the signal: 4 bars
+    /// from 75%, 3 from 50%, 2 from 25%, 1 below (a connected network
+    /// always shows one).
     #[must_use]
     pub fn from_bars(bars: u8) -> Self {
-        if bars >= 3 { Self::Strong } else { Self::Weak }
+        let percent = u16::from(bars.min(5)) * 20;
+        Self(match percent {
+            75.. => 4,
+            50..75 => 3,
+            25..50 => 2,
+            _ => 1,
+        })
+    }
+
+    /// The glyph's bars, 1 to 4.
+    #[must_use]
+    pub const fn bars(self) -> u8 {
+        self.0
     }
 }
 
@@ -279,10 +290,14 @@ mod tests {
 
     #[test]
     fn signal_from_bars() {
-        assert_eq!(Signal::from_bars(5), Signal::Strong);
-        assert_eq!(Signal::from_bars(3), Signal::Strong);
-        assert_eq!(Signal::from_bars(2), Signal::Weak);
-        assert_eq!(Signal::from_bars(0), Signal::Weak);
+        let bars = |windows| Signal::from_bars(windows).bars();
+        assert_eq!(bars(5), 4);
+        assert_eq!(bars(4), 4);
+        assert_eq!(bars(3), 3);
+        assert_eq!(bars(2), 2);
+        assert_eq!(bars(1), 1);
+        assert_eq!(bars(0), 1);
+        assert_eq!(bars(9), 4);
     }
 
     #[test]
@@ -296,14 +311,14 @@ mod tests {
             Wifi::from_adapter(Adapter::State(1), home),
             Wifi::Connected {
                 name: "Home".into(),
-                signal: Signal::Strong
+                signal: Signal::from_bars(4)
             }
         );
         assert_eq!(
             Wifi::from_adapter(Adapter::State(1), Some(("Cafe".into(), 1))),
             Wifi::Connected {
                 name: "Cafe".into(),
-                signal: Signal::Weak
+                signal: Signal::from_bars(1)
             }
         );
         assert_eq!(
@@ -328,7 +343,7 @@ mod tests {
     fn network_tile_follows_windows() {
         let home = || Wifi::Connected {
             name: "Home".into(),
-            signal: Signal::Strong,
+            signal: Signal::from_bars(4),
         };
         let cable = |internet, preferred| {
             Some(Wired {

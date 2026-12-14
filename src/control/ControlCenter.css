@@ -69,65 +69,17 @@
   height: 20px;
 }
 
-[data-glyph="airplane"] {
-  --cc-glyph: url("./icons/airplane-20.svg");
-}
-[data-glyph="battery"] {
-  --cc-glyph: url("./icons/battery-20.svg");
-}
-[data-glyph="battery-saver"] {
-  --cc-glyph: url("./icons/battery-saver-20.svg");
-}
-[data-glyph="battery-warning"] {
-  --cc-glyph: url("./icons/battery-warning-20.svg");
-}
-[data-glyph="bluetooth"] {
-  --cc-glyph: url("./icons/bluetooth-20.svg");
-}
-[data-glyph="brightness"] {
+.cc-glyph[data-glyph="brightness"] {
   --cc-glyph: url("./icons/brightness-16.svg");
 }
-[data-glyph="chevron-right"] {
+.cc-glyph[data-glyph="chevron-right"] {
   --cc-glyph: url("./icons/chevron-right-20.svg");
 }
-[data-glyph="headphones"] {
-  --cc-glyph: url("./icons/headphones-16.svg");
-}
-[data-glyph="mic"] {
-  --cc-glyph: url("./icons/mic-16.svg");
-}
-[data-glyph="mic-off"] {
-  --cc-glyph: url("./icons/mic-off-16.svg");
-}
-[data-glyph="moon"] {
-  --cc-glyph: url("./icons/moon-20.svg");
-}
-[data-glyph="open"] {
+.cc-glyph[data-glyph="open"] {
   --cc-glyph: url("./icons/open-16.svg");
 }
-[data-glyph="plug"] {
-  --cc-glyph: url("./icons/plug-connected-20.svg");
-}
-[data-glyph="settings"] {
+.cc-glyph[data-glyph="settings"] {
   --cc-glyph: url("./icons/settings-20.svg");
-}
-.cc-glyph-16[data-glyph="speaker"] {
-  --cc-glyph: url("./icons/speaker-16.svg");
-}
-.cc-glyph-20[data-glyph="speaker"] {
-  --cc-glyph: url("./icons/speaker-20.svg");
-}
-[data-glyph="sunny-low"] {
-  --cc-glyph: url("./icons/sunny-low-20.svg");
-}
-[data-glyph="volume-off"] {
-  --cc-glyph: url("./icons/volume-off-16.svg");
-}
-[data-glyph="wifi"] {
-  --cc-glyph: url("./icons/wifi-20.svg");
-}
-[data-glyph="wifi-off"] {
-  --cc-glyph: url("./icons/wifi-off-20.svg");
 }
 
 /* Tiles: 160 by 52, radius 12, 12 px in on the left and 10 on the right,

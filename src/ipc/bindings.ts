@@ -668,7 +668,10 @@ export type SettingsTile = "airplaneMode" | "doNotDisturb" | "nightLight" | "bat
 "settings" | 
 /**  The wired connection, in place of Wi-Fi while it is in use. */
 "ethernet" | 
-/**  Wi-Fi's networks, behind the tile's chevron. */
+/**
+ *  Wi-Fi's networks, behind the tile's chevron: Windows' own network
+ *  flyout.
+ */
 "wifi";
 
 /**
@@ -743,7 +746,9 @@ export type TrayView_Serialize = {
  */
 export type WifiView = { state: "wired"; link: WiredLink } | { state: "off" } | { state: "disconnected" } | { state: "connecting" } | 
 /**  `name` is empty when Windows gave none. */
-{ state: "connected"; name: string; strong: boolean };
+{ state: "connected"; name: string; 
+/**  The tray glyph's bars, 1 to 4. */
+bars: number };
 
 /**
  *  The previews of one app's windows. `seq` changes with every layout; the

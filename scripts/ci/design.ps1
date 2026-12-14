@@ -776,8 +776,8 @@ function Test-TrayTiles {
     if (-not $BenchDir) { Write-Host '== Tray tiles: no bench build given, skipped'; return }
     $bench = Join-Path $BenchDir 'kaleo-dock-bench.exe'
     $samples = @(
-        @{ Shot = 'a-tiles'; Scales = @(100, 125); Name = '^Battery 82%$'; Json = (New-TraySample 82 $false $false @{ state = 'connected'; name = 'Home'; strong = $true } 64 $false $false 'en-GB' $false) }
-        @{ Shot = 'b-charging-weak-headphones-12h'; Scales = @(100); Name = '^Battery 15%, charging$'; Json = (New-TraySample 15 $true $true @{ state = 'connected'; name = 'Office 5G'; strong = $false } 30 $false $true 'en-US' $true) }
+        @{ Shot = 'a-tiles'; Scales = @(100, 125); Name = '^Battery 82%$'; Json = (New-TraySample 82 $false $false @{ state = 'connected'; name = 'Home'; bars = 4 } 64 $false $false 'en-GB' $false) }
+        @{ Shot = 'b-charging-weak-headphones-12h'; Scales = @(100); Name = '^Battery 15%, charging$'; Json = (New-TraySample 15 $true $true @{ state = 'connected'; name = 'Office 5G'; bars = 2 } 30 $false $true 'en-US' $true) }
         @{ Shot = 'c-low-wifi-off-muted'; Scales = @(100); Name = '^Battery 6%$'; Json = (New-TraySample 6 $false $false @{ state = 'off' } 40 $true $false 'en-GB' $false) }
         @{ Shot = 'd-full-connecting-silent'; Scales = @(100); Name = '^Battery 100%, plugged in$'; Json = (New-TraySample 100 $false $true @{ state = 'connecting' } 0 $false $false 'de-DE' $false) }
         @{ Shot = 'd2-wired'; Scales = @(100, 125); Name = '^Battery 54%$'; Json = (New-TraySample 54 $false $false @{ state = 'wired'; link = 'internet' } 64 $false $false 'en-GB' $false) }
@@ -921,9 +921,9 @@ function Test-ControlCenter {
     if (-not $BenchDir) { Write-Host '== Control Center: no bench build given, skipped'; return }
     $bench = Join-Path $BenchDir 'kaleo-dock-bench.exe'
     $cases = @(
-        @{ Shot = 'a-wifi-on'; Tone = 'light'; Scale = 100; Tile = '^Wi-Fi, '; Tray = (New-TraySample 82 $false $false @{ state = 'connected'; name = 'Home'; strong = $true } 64 $false $false 'en-GB' $false); Control = (New-ControlSample 'on' 'on' 90 $false $false) }
-        @{ Shot = 'a-wifi-on'; Tone = 'dark'; Scale = 100; Tile = '^Wi-Fi, '; Tray = (New-TraySample 82 $false $false @{ state = 'connected'; name = 'Home'; strong = $true } 64 $false $false 'en-GB' $false); Control = (New-ControlSample 'on' 'on' 90 $false $false) }
-        @{ Shot = 'a-wifi-on'; Tone = 'light'; Scale = 125; Tile = '^Wi-Fi, '; Tray = (New-TraySample 82 $false $false @{ state = 'connected'; name = 'Home'; strong = $true } 64 $false $false 'en-GB' $false); Control = (New-ControlSample 'on' 'on' 90 $false $false) }
+        @{ Shot = 'a-wifi-on'; Tone = 'light'; Scale = 100; Tile = '^Wi-Fi, '; Tray = (New-TraySample 82 $false $false @{ state = 'connected'; name = 'Home'; bars = 4 } 64 $false $false 'en-GB' $false); Control = (New-ControlSample 'on' 'on' 90 $false $false) }
+        @{ Shot = 'a-wifi-on'; Tone = 'dark'; Scale = 100; Tile = '^Wi-Fi, '; Tray = (New-TraySample 82 $false $false @{ state = 'connected'; name = 'Home'; bars = 4 } 64 $false $false 'en-GB' $false); Control = (New-ControlSample 'on' 'on' 90 $false $false) }
+        @{ Shot = 'a-wifi-on'; Tone = 'light'; Scale = 125; Tile = '^Wi-Fi, '; Tray = (New-TraySample 82 $false $false @{ state = 'connected'; name = 'Home'; bars = 4 } 64 $false $false 'en-GB' $false); Control = (New-ControlSample 'on' 'on' 90 $false $false) }
         @{ Shot = 'b-mixed-from-battery'; Tone = 'light'; Scale = 100; Tile = '^Battery '; Tray = (New-TraySample 18 $true $true @{ state = 'off' } 40 $true $false 'en-GB' $false); Control = (New-ControlSample 'off' 'off' 40 $true $true) }
         @{ Shot = 'c-ethernet-desktop'; Tone = 'dark'; Scale = 100; Tile = '^Ethernet, '; Tray = ((@{ battery = $null; wifi = @{ state = 'wired'; link = 'internet' }; sound = @{ volume = 64; muted = $false; headphones = $false }; clock = @{ locale = 'en-GB'; hour12 = $false; seconds = $false } }) | ConvertTo-Json -Compress -Depth 4); Control = (New-ControlSample $null $null $null $false $null) }
     )

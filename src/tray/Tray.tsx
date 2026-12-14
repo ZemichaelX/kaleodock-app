@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, MouseEvent, PointerEvent, WheelEvent } from "react";
 import type { PxRect, TrayCore, TrayTile, TrayView } from "../ipc/core";
 import { useCoreValue } from "../ipc/useCoreValue";
+import { SystemGlyph } from "../design/SystemGlyph";
+import { batteryGlyph, networkGlyph, soundGlyph } from "../design/systemGlyph";
 import { TOOLTIP_DWELL_MS } from "../dock/usePreviewTrigger";
 import { clockFormatter, untilNextTick } from "./clock";
 import { useTileOrder } from "./useTileOrder";
@@ -97,19 +99,6 @@ function wifiText(wifi: Wifi): string {
   }
 }
 
-function wifiGlyph(wifi: Wifi): string {
-  switch (wifi.state) {
-    case "wired":
-      return "wired";
-    case "off":
-    case "disconnected":
-      return "wifi-off";
-    case "connecting":
-      return "wifi-connecting";
-    case "connected":
-      return wifi.strong ? "wifi-strong" : "wifi-weak";
-  }
-}
 
 /** A tile's rectangle in the dock window, in physical pixels. */
 function anchorOf(element: Element): PxRect {
@@ -203,10 +192,10 @@ function BatteryTile({
         <span className="battery-wave" />
       </span>
       <span className="battery-lens" aria-hidden="true">
-        {battery.charging && <span className="tile-glyph glyph-bolt" />}
+        {battery.charging && <SystemGlyph tray name="bolt-default" className="tile-glyph" />}
         <span>{battery.percent}%</span>
       </span>
-      <span className="tile-glyph glyph-battery" aria-hidden="true" data-charging={battery.charging ? "" : undefined} />
+      <SystemGlyph tray name={batteryGlyph(battery)} className="tile-glyph glyph-battery" />
     </button>
   );
 }
@@ -225,7 +214,7 @@ function WifiTile({ wifi, core, slot, open }: { wifi: Wifi; core: TrayCore; slot
         openPanel(core, "wifi", event);
       }}
     >
-      <span className={`tile-glyph glyph-${wifiGlyph(wifi)}`} aria-hidden="true" />
+      <SystemGlyph tray name={networkGlyph(wifi)} className="tile-glyph" />
       <span className="tile-text">{wifiText(wifi)}</span>
     </button>
   );
@@ -278,7 +267,6 @@ function SoundTile({ sound, core, slot, open }: { sound: Sound; core: TrayCore; 
     set(volume + (event.deltaY < 0 ? WHEEL_STEP : -WHEEL_STEP));
   };
 
-  const output = sound.headphones ? "headphones" : "speaker";
   const name = sound.headphones ? "Headphones" : "Speakers";
   return (
     <div
@@ -300,7 +288,7 @@ function SoundTile({ sound, core, slot, open }: { sound: Sound; core: TrayCore; 
         aria-pressed={sound.muted}
         onClick={() => void core.setMuted(!sound.muted)}
       >
-        <span className={`tile-glyph glyph-${sound.muted ? "muted" : output}`} aria-hidden="true" />
+        <SystemGlyph tray name={soundGlyph(sound)} className="tile-glyph" />
       </button>
       <span
         ref={track}

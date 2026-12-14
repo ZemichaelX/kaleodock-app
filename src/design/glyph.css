@@ -1,0 +1,32 @@
+/* The system glyphs' layers (design/system-glyphs/README.md): ink in the
+   element's colour, dim at 35% of it, warn and crit in the state tokens
+   unless the surface says otherwise. In forced colours, every layer takes
+   the system colour the element was given. */
+.kd-glyph {
+  display: block;
+  flex: none;
+}
+
+.kd-glyph [data-layer="ink"] {
+  fill: currentColor;
+}
+
+.kd-glyph [data-layer="dim"] {
+  fill: currentColor;
+  fill-opacity: 0.35;
+}
+
+.kd-glyph [data-layer="warn"] {
+  fill: var(--glyph-warn, var(--kd-state-warn));
+}
+
+.kd-glyph [data-layer="crit"] {
+  fill: var(--glyph-crit, var(--kd-state-down));
+}
+
+@media (forced-colors: active) {
+  .kd-glyph [data-layer] {
+    fill: currentColor;
+    fill-opacity: 1;
+  }
+}

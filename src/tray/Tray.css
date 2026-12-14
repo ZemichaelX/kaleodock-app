@@ -67,11 +67,8 @@ button.tile,
 }
 
 .tile-glyph {
-  display: block;
-  flex: none;
   width: 20px;
   height: 20px;
-  background: center / 20px 20px no-repeat;
 }
 
 .tile-text {
@@ -93,6 +90,8 @@ button.tile,
   width: 100px;
   padding: 0;
   --battery-colour: var(--level-charge);
+  --glyph-warn: var(--level-low);
+  --glyph-crit: var(--level-critical);
 }
 
 .tile-battery[data-level="low"] {
@@ -163,24 +162,12 @@ button.tile,
 .battery-lens .tile-glyph {
   width: 12px;
   height: 12px;
-  background-size: 12px 12px;
 }
 
-/* Icon layout: the battery glyph in the level colour, or the bolt while
-   charging. */
+/* Icon layout: the system battery glyph, its low and critical drawings in
+   the dock's level colours. */
 .glyph-battery {
   display: none;
-  background: var(--battery-colour);
-  mask: url("./icons/battery.svg") center / 20px 20px no-repeat;
-}
-
-.tile-battery[data-level="charge"] .glyph-battery {
-  background: var(--kd-ink-primary);
-}
-
-.glyph-battery[data-charging] {
-  background: var(--kd-ink-primary);
-  mask-image: url("./icons/bolt.svg");
 }
 
 /* Sound (Figma "Dock tile/Sound" 425:22871): the output glyph (a press
@@ -329,36 +316,7 @@ button.tile,
   display: block;
 }
 
-/* Wired: Windows' own Ethernet glyph from its icon font (Segoe Fluent
-   Icons, or Segoe MDL2 Assets on Windows 10), in the tile's ink. */
-.glyph-wired::before {
-  content: "\E839";
-  display: block;
-  font: 16px/20px "Segoe Fluent Icons", "Segoe MDL2 Assets";
-  text-align: center;
-  color: var(--kd-ink-primary);
-}
-
-/* Figma's glyphs, one file per tone. */
-.glyph-wifi-strong { background-image: url("./icons/wifi-strong.svg"); }
-.glyph-wifi-weak { background-image: url("./icons/wifi-weak.svg"); }
-.glyph-wifi-connecting { background-image: url("./icons/wifi-connecting.svg"); }
-.glyph-wifi-off { background-image: url("./icons/wifi-off.svg"); }
-.glyph-speaker { background-image: url("./icons/speaker.svg"); }
-.glyph-headphones { background-image: url("./icons/headphones.svg"); }
-.glyph-muted { background-image: url("./icons/muted.svg"); }
-.glyph-bolt { background-image: url("./icons/bolt.svg"); }
-
 @media (prefers-color-scheme: dark) {
-  .glyph-wifi-strong { background-image: url("./icons/wifi-strong-dark.svg"); }
-  .glyph-wifi-weak { background-image: url("./icons/wifi-weak-dark.svg"); }
-  .glyph-wifi-connecting { background-image: url("./icons/wifi-connecting-dark.svg"); }
-  .glyph-wifi-off { background-image: url("./icons/wifi-off-dark.svg"); }
-  .glyph-speaker { background-image: url("./icons/speaker-dark.svg"); }
-  .glyph-headphones { background-image: url("./icons/headphones-dark.svg"); }
-  .glyph-muted { background-image: url("./icons/muted-dark.svg"); }
-  .glyph-bolt { background-image: url("./icons/bolt-dark.svg"); }
-
   .battery-lens {
     box-shadow: 0 1px 3px #00000040;
   }
@@ -375,7 +333,6 @@ button.tile,
     border-color: CanvasText;
   }
 
-  .tile-glyph,
   .battery-liquid {
     forced-color-adjust: none;
   }
@@ -403,9 +360,8 @@ button.tile,
 
 /* Panel = Open (Figma 895:49578 and the other tiles' Open variants): the
    tile whose panel is on screen is solid accent/tile, with no rim, and
-   everything on it in accent/on-tile. The glyphs turn from one file per
-   tone into a mask over that ink; Wi-Fi shows its full arcs, as Figma
-   does. Last, so it wins over the icon layout's bare tiles. */
+   everything on it in accent/on-tile, the glyphs included (their ink
+   follows the tile's colour). Last, so it wins over the icon layout's bare tiles. */
 .tray .tile[data-panel="open"],
 .tray[data-layout="icon"] .tile[data-panel="open"],
 .dock-band .tray .tile[data-panel="open"] {
@@ -415,45 +371,6 @@ button.tile,
 }
 
 .tile[data-panel="open"] .tile-text {
-  color: inherit;
-}
-
-.tile[data-panel="open"] .tile-glyph:not(.glyph-battery) {
-  background: currentColor;
-  mask: var(--open-glyph) center / 20px 20px no-repeat;
-}
-
-.tile[data-panel="open"] .glyph-wifi-strong,
-.tile[data-panel="open"] .glyph-wifi-weak,
-.tile[data-panel="open"] .glyph-wifi-connecting {
-  --open-glyph: url("./icons/wifi-strong.svg");
-}
-
-.tile[data-panel="open"] .glyph-wifi-off {
-  --open-glyph: url("./icons/wifi-off.svg");
-}
-
-.tile[data-panel="open"] .glyph-speaker {
-  --open-glyph: url("./icons/speaker.svg");
-}
-
-.tile[data-panel="open"] .glyph-headphones {
-  --open-glyph: url("./icons/headphones.svg");
-}
-
-.tile[data-panel="open"] .glyph-muted {
-  --open-glyph: url("./icons/muted.svg");
-}
-
-.tile[data-panel="open"] .glyph-bolt {
-  --open-glyph: url("./icons/bolt.svg");
-}
-
-.tile[data-panel="open"] .glyph-battery[data-charging] {
-  background: currentColor;
-}
-
-.tile[data-panel="open"] .glyph-wired::before {
   color: inherit;
 }
 

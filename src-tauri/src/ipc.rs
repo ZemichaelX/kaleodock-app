@@ -298,7 +298,8 @@ pub enum WifiView {
     /// `name` is empty when Windows gave none.
     Connected {
         name: String,
-        strong: bool,
+        /// The tray glyph's bars, 1 to 4.
+        bars: u8,
     },
 }
 
@@ -515,7 +516,8 @@ pub enum SettingsTile {
     Settings,
     /// The wired connection, in place of Wi-Fi while it is in use.
     Ethernet,
-    /// Wi-Fi's networks, behind the tile's chevron.
+    /// Wi-Fi's networks, behind the tile's chevron: Windows' own network
+    /// flyout.
     Wifi,
 }
 
@@ -532,7 +534,7 @@ fn open_settings_tile(tile: SettingsTile) {
             SettingsTile::BatterySaver => SettingsPage::BatterySaver,
             SettingsTile::Settings => SettingsPage::Home,
             SettingsTile::Ethernet => SettingsPage::Ethernet,
-            SettingsTile::Wifi => SettingsPage::Wifi,
+            SettingsTile::Wifi => SettingsPage::Networks,
         };
         crate::tray::open_page(page);
     }

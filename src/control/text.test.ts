@@ -49,7 +49,7 @@ describe("networkTile", () => {
   });
 
   it("shows Wi-Fi's network, or why there is none", () => {
-    expect(networkTile({ state: "connected", name: "Home", strong: true }, "on")).toEqual({
+    expect(networkTile({ state: "connected", name: "Home", bars: 4 }, "on")).toEqual({
       kind: "wifi",
       on: true,
       detail: "Home",
@@ -60,7 +60,7 @@ describe("networkTile", () => {
   });
 
   it("falls back on the tray while the radio isn't read yet", () => {
-    expect(networkTile({ state: "connected", name: "Home", strong: true }, null).kind).toBe("wifi");
+    expect(networkTile({ state: "connected", name: "Home", bars: 4 }, null).kind).toBe("wifi");
     expect(networkTile({ state: "off" }, null)).toEqual({ kind: "wifi", on: false, detail: "Off" });
   });
 });
