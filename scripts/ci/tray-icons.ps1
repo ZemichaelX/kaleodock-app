@@ -60,7 +60,26 @@ function Get-MirrorNames {
     $group = $Uia::FromHandle($hwnd).FindFirst($Tree::Descendants, $condition)
     if ($null -eq $group) { return 'none' }
     $buttons = $group.FindAll($Tree::Children, [Windows.Automation.Condition]::TrueCondition)
-    return (@($buttons | ForEach-Object { "'$($_.Current.Name)'" }) -join ', ')
+    # Characters outside plain ASCII as \uXXXX, so hidden ones show.
+    return (@($buttons | ForEach-Object {
+        $shown = -join ($_.Current.Name.ToCharArray() | ForEach-Object {
+            if ([int]$_ -lt 0x20 -or [int]$_ -gt 0x7e) { '\u{0:x4}' -f [int]$_ } else { [string]$_ }
+        })
+        "'$shown'"
+    }) -join ', ')
+}
+
+# A mirrored icon whose name matches $Pattern, or $null.
+function Find-MirrorButton([string]$Pattern) {
+    $hwnd = Get-DockHwnd
+    if ($hwnd -eq [IntPtr]::Zero) { return $null }
+    $condition = New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, "Other apps' icons")
+    $group = $Uia::FromHandle($hwnd).FindFirst($Tree::Descendants, $condition)
+    if ($null -eq $group) { return $null }
+    foreach ($button in $group.FindAll($Tree::Children, [Windows.Automation.Condition]::TrueCondition)) {
+        if ($button.Current.Name -match $Pattern) { return $button }
+    }
+    return $null
 }
 
 function Get-Centre($Element) {
@@ -213,16 +232,18 @@ try {
     } | Out-Null
     Start-Sleep -Seconds 3
     if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer.exe }
-    # Either tooltip: a missed rename above should not fail this as well.
+    # Either tooltip (a missed rename above should not fail this as well),
+    # matched by its start: the check is that the icon is back.
     $back = $null
     try {
         Wait-Until -TimeoutMs 30000 -What 'the icon after Explorer restarted' -Condition {
-            $script:back = Find-DockButton $Renamed
-            if ($null -eq $script:back) { $script:back = Find-DockButton $Tip }
-            $null -ne $script:back
+            $null -ne (Find-MirrorButton ('^' + [regex]::Escape($Tip)))
         } | Out-Null
-        $back = $script:back
+        $back = Find-MirrorButton ('^' + [regex]::Escape($Tip))
     } catch { Write-Host "  ($($_.Exception.Message))" }
+    if ($back) {
+        Assert ($back.Current.Name -eq $Renamed) "after the restart it has the tooltip its app gave it last ('$($back.Current.Name)')"
+    }
     if (-not $back) { Write-Host "  the dock shows: $(Get-MirrorNames)" }
     Assert ($null -ne $back) 'the icon comes back after Explorer restarts'
 
