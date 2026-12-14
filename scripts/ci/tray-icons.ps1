@@ -210,11 +210,13 @@ try {
     # Live tooltips: Windows' name event, not a reread on a timer.
     $renameLog = Get-LogLength
     Set-Content -Path "$appLog.rename" -Value $Renamed
-    $renamed = Wait-DockButton $Renamed 'the renamed icon'
+    # Not $renamed: PowerShell's names ignore case, and that would replace
+    # the tooltip $Renamed with the button.
+    $renamedButton = Wait-DockButton $Renamed 'the renamed icon'
     Write-Host "  test app heard: $((Get-AppLog) -join ', ')"
     (Read-LogSince $renameLog) -split "`n" | Where-Object { $_ -match 'tray icons' } | ForEach-Object { Write-Host "  log | $($_.Trim())" }
-    if (-not $renamed) { Write-Host "  the dock shows: $(Get-MirrorNames)" }
-    Assert ($null -ne $renamed) 'a new tooltip shows in the dock'
+    if (-not $renamedButton) { Write-Host "  the dock shows: $(Get-MirrorNames)" }
+    Assert ($null -ne $renamedButton) 'a new tooltip shows in the dock'
 
     # The dock's memory with the icon on it.
     $dockProcess = Get-Process -Id $run.Process.Id -ErrorAction SilentlyContinue
@@ -243,7 +245,7 @@ try {
             (Read-LogSince $restartLog) -match "(?s)tray icons: watching Explorer's notification area attempt.*tray icons: changed icons=[1-9]"
         } | Out-Null
     } catch { Write-Host "  ($($_.Exception.Message))" }
-    $name = if ($renamed) { $Renamed } else { $Tip }
+    $name = if ($renamedButton) { $Renamed } else { $Tip }
     $back = $null
     try {
         Wait-Until -TimeoutMs 30000 -What 'the icon after Explorer restarted, with its last tooltip' -Condition {
