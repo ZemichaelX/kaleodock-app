@@ -97,10 +97,20 @@ function Get-TestRecords {
 function Start-TestApp {
     Remove-Item "$appLog*" -ErrorAction SilentlyContinue
     $pwsh = (Get-Process -Id $PID).Path
-    $script:testApp = Start-Process -FilePath $pwsh -PassThru -WindowStyle Hidden -ArgumentList @(
-        '-NoProfile', '-STA', '-File', (Join-Path $PSScriptRoot 'tray-test-app.ps1'), '-Log', $appLog, '-Tip', $Tip
-    )
-    Wait-Until -What 'the test app added its icon' -Condition { (Get-AppLog) -contains 'ready' } | Out-Null
+    # Start-Process joins the arguments with spaces and quotes none, so each
+    # one with a space (the tooltip) is quoted here.
+    $appScript = Join-Path $PSScriptRoot 'tray-test-app.ps1'
+    $arguments = "-NoProfile -STA -File `"$appScript`" -Log `"$appLog`" -Tip `"$Tip`""
+    $script:testApp = Start-Process -FilePath $pwsh -PassThru -WindowStyle Hidden -ArgumentList $arguments `
+        -RedirectStandardError "$appLog.err" -RedirectStandardOutput "$appLog.out"
+    try {
+        Wait-Until -What 'the test app added its icon' -Condition { (Get-AppLog) -contains 'ready' } | Out-Null
+    } catch {
+        foreach ($file in "$appLog.err", "$appLog.out") {
+            if (Test-Path $file) { Get-Content $file | ForEach-Object { Write-Host "  test app | $_" } }
+        }
+        throw
+    }
 }
 
 $promoted = @{}
