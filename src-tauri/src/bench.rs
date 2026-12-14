@@ -54,6 +54,9 @@ pub struct Scenario {
     pub no_apps: bool,
     /// No tooltips, so CI can measure what they cost hover.
     pub no_flyout: bool,
+    /// No mirrored tray icons, so CI can measure what the UI Automation
+    /// client costs.
+    pub no_tray_icons: bool,
 }
 
 pub fn parse(spec: &str) -> Scenario {
@@ -69,6 +72,7 @@ pub fn parse(spec: &str) -> Scenario {
             None if part == "no-shadow" => scenario.no_shadow = true,
             None if part == "no-apps" => scenario.no_apps = true,
             None if part == "no-flyout" => scenario.no_flyout = true,
+            None if part == "no-tray-icons" => scenario.no_tray_icons = true,
             _ => {}
         }
     }
@@ -130,6 +134,10 @@ pub fn no_flyout() -> bool {
 
 pub fn no_apps() -> bool {
     scenario().no_apps
+}
+
+pub fn no_tray_icons() -> bool {
+    scenario().no_tray_icons
 }
 
 /// The dock page, with the hover probe when asked.
@@ -407,7 +415,7 @@ mod tests {
         assert_eq!(parse(""), Scenario::default());
         assert_eq!(
             parse(
-                "webviews=3, memory-normal,renderer-limit,native,hover-probe,no-shadow,no-apps,no-flyout"
+                "webviews=3, memory-normal,renderer-limit,native,hover-probe,no-shadow,no-apps,no-flyout,no-tray-icons"
             ),
             Scenario {
                 extra_webviews: 3,
@@ -419,6 +427,7 @@ mod tests {
                 no_shadow: true,
                 no_apps: true,
                 no_flyout: true,
+                no_tray_icons: true,
             }
         );
         assert_eq!(parse("webviews=x").extra_webviews, 0);

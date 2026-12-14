@@ -196,6 +196,7 @@ $all = @(
     Measure-Run 'Bench: dock, shipped settings' $bench 'renderer-limit'
     Measure-Run 'Bench: dock without the shadow window' $bench 'renderer-limit,no-shadow'
     Measure-Run 'Bench: dock without the apps service' $bench 'renderer-limit,no-apps'
+    Measure-Run 'Bench: dock without mirrored tray icons' $bench 'renderer-limit,no-tray-icons'
     Measure-Run 'Bench: dock, memory kept Normal (no idle trim)' $bench 'memory-normal,renderer-limit'
     Measure-Run 'Bench: dock + 1 web view, own renderers, Normal' $bench 'webviews=1,memory-normal'
     Measure-Run 'Bench: dock + 3 web views, own renderers, Normal' $bench 'webviews=3,memory-normal'
@@ -321,6 +322,7 @@ Startup = process start to first painted dock frame (app clock) and launch to lo
 RAM = private working set (what Task Manager shows) summed over every process, WebView2 included. Commit = private bytes the processes have reserved.
 CPU = average over $SampleSeconds s of idle after $SettleSeconds s settling, as a share of all CPUs.
 DWM = the compositor's private working set, which holds the shadow window's surface (compare the two "shipped" and "without the shadow window" rows).
+Mirrored tray icons: compare "shipped settings" with "without mirrored tray icons" for what the UI Automation client costs.
 
 | Run | Startup app ms | Startup wall ms | Processes | RAM private MB | Working set MB | Commit MB | Idle CPU % | DWM private MB | Shadow drawn in ms | RAM private MB by process |
 |---|---|---|---|---|---|---|---|---|---|---|

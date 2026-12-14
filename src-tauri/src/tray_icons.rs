@@ -50,6 +50,10 @@ static CURRENT: Mutex<Vec<MirroredIcon>> = Mutex::new(Vec::new());
 
 /// Starts the thread; it reads the icons once and tells the dock.
 pub fn start(app: &AppHandle) {
+    #[cfg(feature = "bench")]
+    if crate::bench::no_tray_icons() {
+        return;
+    }
     let (sender, messages) = channel();
     let wakes = sender.clone();
     let app = app.clone();
