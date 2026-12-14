@@ -1,22 +1,37 @@
-# Wallpapers: what ships and what downloads (proposal)
+# Wallpapers: what ships and what downloads
 
-Status: a proposal for the owner. Nothing is built yet; it lands with the
-Scenes step.
+Status: decided by the owner on PR 6. Nothing is built yet; it lands with
+the Scenes step, once the owner attaches the 76-wallpaper pack.
 
 ## What the installer carries
 
 - Four petals (the default desktop) and each Scene's 01: eight
   wallpapers.
-- AVIF only, at the pack's largest size. WebView2 and Windows 11 both
-  draw AVIF; the JPEGs exist for Windows 10 builds without the AV1 codec,
-  so they download only on those PCs (see below).
 - The pack's `manifest.json`, trimmed to what the app needs: each
-  wallpaper's id, Scene, tone, size in bytes and SHA-256 of each file.
-  It is part of the build, so a downloaded file is checked against a hash
-  the installer brought, never one the server sends.
+  wallpaper's id, Scene, tone, file name, size in bytes and SHA-256. It is
+  part of the build, so a downloaded file is checked against a hash the
+  installer brought, never one the server sends.
 
-Eight AVIFs at the pack's sizes should add about 6 to 10 MB to the
-installer. The exact figure goes in the Scenes PR once the pack is here.
+The added installer size goes in the Scenes PR once the pack is here.
+
+## Where the rest come from
+
+GitHub Releases on the public repo **ZemichaelX/kaleodock-releases**, in
+one release of their own, separate from the installer's releases:
+
+- Tag `wallpapers-v1`. Its assets are the pack's files, named
+  `<id>.<ext>`, so a URL is
+  `https://github.com/ZemichaelX/kaleodock-releases/releases/download/wallpapers-v1/<id>.<ext>`.
+- Assets in a release are never replaced. A changed wallpaper gets a new
+  id; a new pack is a new release (`wallpapers-v2`) and an app update
+  that brings its hashes.
+- GitHub answers with a redirect to its file host
+  (`release-assets.githubusercontent.com` today, `objects.githubusercontent.com`
+  on older links). The app follows redirects only to those hosts, over
+  HTTPS.
+- A busy day can meet GitHub's rate limits. The app then keeps the
+  Scene's 01, says the wallpaper could not download, and tries again only
+  when the user picks it again.
 
 ## What downloads, and when
 
@@ -25,45 +40,22 @@ installer. The exact figure goes in the Scenes PR once the pack is here.
   thumbnail strip filling in as they land.
 - A picked wallpaper that is not on disk yet downloads at once, with a
   progress ring on its thumbnail. Until it lands the Scene keeps its 01.
-- Files go to `%LOCALAPPDATA%\Kaleo Dock\wallpapers\<id>.<ext>`. Uninstall
-  removes the folder.
-- No download in the background, on a metered connection or on battery
-  saver unless the user picks a wallpaper.
-- A file whose SHA-256 doesn't match is deleted and not shown.
-
-## Where they are hosted
-
-Recommended: **Cloudflare R2 behind `assets.kaleodock.com`**, a public
-bucket with a custom domain.
-
-- No egress fees, so a popular week costs nothing extra. Storage for
-  330 MB is a few cents a month.
-- Paths are immutable and versioned:
-  `https://assets.kaleodock.com/wallpapers/v1/<id>.avif`. A changed
-  wallpaper gets a new id, so files can be cached for a year
-  (`Cache-Control: public, max-age=31536000, immutable`).
-- It is on kaleodock.com, so the app's network allowlist stays one domain
-  plus its subdomain, which is easy to explain in the privacy page.
-
-Alternative: **GitHub Releases on a public `kaleodock-assets` repo.** Free
-and simple, but downloads redirect through `objects.githubusercontent.com`
-(a second domain to allow and explain), GitHub can rate-limit busy release
-assets, and a public repo puts the whole pack one click from anyone. I'd
-only pick it if a Cloudflare account is not wanted.
+- Files go to `%LOCALAPPDATA%\Kaleo Dock\wallpapers\<id>.<ext>`.
+  Uninstall removes the folder.
+- Nothing downloads in the background, on a metered connection or with
+  battery saver on, unless the user picks a wallpaper.
+- A file whose size or SHA-256 doesn't match is deleted and not shown.
 
 ## Privacy
 
 Downloads are plain HTTPS GETs with no cookies, no device ID, no license
-key and no query string. The server learns only an IP address and which
-wallpaper file was fetched, as with any web request. This is a new kind
-of online access next to the license check and widgets, so the privacy
-page and docs/decisions.md need a line for it once approved: "Wallpapers
-beyond the defaults download from kaleodock.com the first time you pick
-them."
+key and no query string. GitHub learns an IP address and which file was
+fetched, as with any web request. The owner adds the line to the site's
+privacy page.
 
-## For the owner to decide
+## Still open
 
-1. R2 on `assets.kaleodock.com`, or GitHub Releases.
-2. The privacy line above.
-3. Whether Windows 10 PCs without the AV1 codec get the JPEGs, or are
-   asked to install the free AV1 extension from the Store.
+The file format, once the pack is here: Windows draws the desktop
+wallpaper itself, and it reads JPEG on every Windows 10 and 11 PC but
+AVIF only with the AV1 extension. The Scenes PR will propose JPEG or AVIF
+for the installer's eight and for the downloads, with the measured sizes.

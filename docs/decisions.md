@@ -14,6 +14,7 @@ Updated 2026-12-08. Don't invent other facts; ask the owner.
 - Calendar: read-only iCal link (Google, Outlook, iCloud), kept on the PC.
 - Widgets: 224 designed (121 at launch on the site, 103 coming soon). The app's v1 set is in docs/app-kickoff.md; the rest arrive as free updates. Sizes S, M, L. Spacing: docs/widget-layout-rules.md. Sample data on the site uses the fictional "Fieldnote".
 - Wallpapers: original only, launch library plus "use my own" (folder, rotation). Live wallpapers later; they pause on maximised windows, games and battery.
+- Wallpaper delivery: the installer carries Four petals and each Scene's 01. The rest download from one release of their own on the public GitHub repo ZemichaelX/kaleodock-releases, checked against hashes the installer brings (docs/wallpapers.md).
 - Glass: default "Clear"; options Prism, Frost, Solid. Never "Liquid Glass" or "iOS". Clear is clear refraction with no blur. Frost may use the Windows Acrylic backdrop (blur), if it measures well (step 2).
 - Light/dark: by default follows the active Scene and wallpaper tone. Setting: Auto (default), Light, Dark, Match Windows.
 - "Keep windows clear of the dock" (on by default): the gap under the dock is 8 px and Windows reserves dock + gap, so maximised windows end at the dock's top. Off: the dock floats 20 px up and reserves nothing.
@@ -24,6 +25,6 @@ Updated 2026-12-08. Don't invent other facts; ask the owner.
 - Trial: 7 days, free, every feature, no card. It is tied to an anonymous device ID, nothing else. When it ends, the app restores the Windows taskbar and shows only the "Enter your license key" window until a key is activated. Refund: 14 days.
 - Distribution at launch: our own NSIS installer, unsigned for now.
 - License: 3 PCs per key. Keys look like KD-XXXX-XXXX-XXXX-XXXX. Activation, deactivation and validation through the site API (see docs/app-kickoff.md item 14). The check sends only the key and an anonymous device ID. Activation tokens are Ed25519-signed, valid 30 days offline; the app re-validates at least daily when online.
-- Privacy: no account, no telemetry. Only the license check and widgets the user turns on go online.
+- Privacy: no account, no telemetry. Only the license check, the widgets the user turns on and wallpapers beyond the installer's eight (downloaded the first time they are wanted) go online.
 - Support: support@kaleodock.com.
 - Test machine: the owner's Windows 11 PC.
