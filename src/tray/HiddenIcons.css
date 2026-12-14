@@ -3,7 +3,7 @@
    rows of three 40 px wells 8 px apart (radius 8, fill/well, 20 px
    pictures), and a caption. The glass, rim and shadow are the panel's
    (ControlCenter.css, styles/glass.css). */
-.cc-hidden {
+.cc.cc-hidden {
   width: 216px;
 }
 

@@ -187,6 +187,32 @@ function Send-Release {
     [KaleoCi.Native]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
 }
 
+# Windows' caption over the flyout: once the flyout took the keyboard,
+# Windows drew a classic title bar across its top on CI's basic display.
+# The flyout's top padding (16 DIP above the title) is plain glass; a
+# caption there is a light grey-blue band. Returns how much of a strip
+# in that padding looks like one (0 to 1).
+function Get-CaptionShare {
+    $r = Get-WindowRect (Get-HiddenHwnd)
+    $inset = [int](24 * (Get-DisplayScale))
+    $w = ($r.Right - $r.Left) - 2 * $inset
+    $h = [int](8 * (Get-DisplayScale))
+    if ($w -le 0) { return 0 }
+    $bitmap = New-Object Drawing.Bitmap $w, $h
+    $graphics = [Drawing.Graphics]::FromImage($bitmap)
+    $graphics.CopyFromScreen($r.Left + $inset, $r.Top + [int](4 * (Get-DisplayScale)), 0, 0, $bitmap.Size)
+    $graphics.Dispose()
+    $like = 0
+    for ($x = 0; $x -lt $w; $x += 2) {
+        for ($y = 0; $y -lt $h; $y += 2) {
+            $c = $bitmap.GetPixel($x, $y)
+            if ($c.R -gt 110 -and $c.G -gt 110 -and $c.B -gt 130 -and ($c.B - $c.R) -gt 15) { $like++ }
+        }
+    }
+    $bitmap.Dispose()
+    return $like / ([math]::Ceiling($w / 2) * [math]::Ceiling($h / 2))
+}
+
 # The flyout and the tray end of the dock under it, in one shot.
 function Save-HiddenShot([string]$Name) {
     $d = Get-WindowRect (Get-DockHwnd)
@@ -345,6 +371,8 @@ try {
         Assert (@($hideLines | Where-Object { $_ -match 'icon drag: dropped.*from=Dock.*over=Some\(Hidden\).*hidden=true' }).Count -eq 1) 'the core routed the drop from the dock to the flyout'
         Start-Sleep -Milliseconds 300
         Save-HiddenShot 'm-hidden-open'
+        $caption = Get-CaptionShare
+        Assert ($caption -lt 0.3) "no window caption over the flyout once it has the keyboard ($([math]::Round($caption * 100))% of its top padding looks like one)"
         Assert (Set-HiddenOpen $false) 'a click on the chevron closes the flyout'
         Save-TrayEnd 'm-hidden-closed'
     }
@@ -416,7 +444,11 @@ try {
         } catch { Write-Host "  ($($_.Exception.Message))" }
         if (-not $out) { Write-Host "  the dock shows: $(Get-MirrorNames)" }
         Assert ($null -ne $out) 'a drag from the flyout onto the dock shows the icon on the dock again'
-        Assert ($null -eq (Find-HiddenButton $name)) 'and the flyout no longer holds it'
+        # The dock draws the drop at once; the flyout waits for the core's
+        # new list.
+        $cleared = $true
+        try { Wait-Until -TimeoutMs 5000 -What 'the icon gone from the flyout' -Condition { $null -eq (Find-HiddenButton $name) } | Out-Null } catch { $cleared = $false }
+        Assert $cleared 'and the flyout no longer holds it'
         $unsaved = $true
         try { Wait-Until -TimeoutMs 5000 -What 'the icon off the saved hidden list' -Condition { -not (Test-TestIconSaved) } | Out-Null } catch { $unsaved = $false }
         Assert $unsaved "settings.json takes it off Kaleo's hidden list"

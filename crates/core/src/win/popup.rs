@@ -16,8 +16,8 @@ use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindow
 use windows::Win32::UI::WindowsAndMessaging::{
     GWL_EXSTYLE, GetCursorPos, GetWindowLongPtrW, HWND_TOPMOST, KillTimer, SW_HIDE,
     SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SetForegroundWindow, SetTimer, SetWindowLongPtrW,
-    SetWindowPos, ShowWindow, TIMERPROC, WA_INACTIVE, WM_ACTIVATE, WM_NCDESTROY, WS_EX_APPWINDOW,
-    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    SetWindowPos, ShowWindow, TIMERPROC, WA_INACTIVE, WM_ACTIVATE, WM_NCACTIVATE, WM_NCDESTROY,
+    WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
 };
 
 use windows::core::{BOOL, s, w};
@@ -123,7 +123,10 @@ pub type OnDeactivate = fn(HWND);
 const DEACTIVATE_SUBCLASS: usize = 0x4B44_4D4E; // "KDMN"
 
 /// Calls `on_deactivate` whenever `hwnd` (ours) stops being the active
-/// window, for as long as the window lives.
+/// window, for as long as the window lives. Also keeps Windows from
+/// painting a caption on it when it turns active or inactive: the window
+/// has no frame, but where visual styles are off for it (CI's basic
+/// display) Windows still drew its title bar over the content.
 pub fn watch_deactivate(hwnd: HWND, on_deactivate: OnDeactivate) -> bool {
     // SAFETY: a function pointer lives for the program; the subclass is
     // removed with the window.
@@ -146,6 +149,12 @@ unsafe extern "system" fn deactivate_proc(
     _id: usize,
     data: usize,
 ) -> LRESULT {
+    // -1: the state changes, but the frame we don't have isn't repainted.
+    let lparam = if msg == WM_NCACTIVATE {
+        LPARAM(-1)
+    } else {
+        lparam
+    };
     // SAFETY: the original procedure sees every message first.
     let result = unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) };
     if msg == WM_NCDESTROY {

@@ -890,11 +890,17 @@ function Test-TrayTiles {
                     # shown at once and saved; then back.
                     $registered = (Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'shortcut: focuses the dock' } | Select-Object -First 1
                     $shortcut = if ($registered -match 'Ctrl\+Win\+Alt\+D') { [byte[]](0x11, 0x5B, 0x12, 0x44) } else { [byte[]](0x5B, 0x12, 0x44) }
+                    $press = Get-LogLength
                     Send-Keys $shortcut
-                    Wait-Until -TimeoutMs 3000 -What 'focus in the dock' -Condition { $null -ne [Windows.Automation.AutomationElement]::FocusedElement } | Out-Null
+                    # The shortcut moves the keyboard to the apps on the
+                    # page's own turn; the battery takes it only after.
+                    Wait-Until -TimeoutMs 3000 -What 'the shortcut focusing the dock' -Condition { (Read-LogSince $press) -match 'shortcut: dock focused' } | Out-Null
                     $battery = Wait-Button '^Battery 82%$'
-                    $battery.SetFocus()
-                    Start-Sleep -Milliseconds 150
+                    Wait-Until -TimeoutMs 3000 -What 'the battery tile focused' -Condition {
+                        $battery.SetFocus()
+                        Start-Sleep -Milliseconds 200
+                        [Windows.Automation.AutomationElement]::FocusedElement.Current.Name -match '^Battery'
+                    } | Out-Null
                     $since = Get-LogLength
                     Send-Keys ([byte[]](0x12, 0x10, 0x27))
                     Wait-Until -TimeoutMs 5000 -What 'order saved' -Condition { (Read-LogSince $since) -match 'tray: order saved' } | Out-Null
@@ -915,7 +921,9 @@ function Test-TrayTiles {
                 } catch {
                     Assert $false "$script:prefix $($sample.Shot): $($_.Exception.Message)"
                     Get-DockButtons | ForEach-Object { Write-Host "  button: $($_.Current.Name)" }
-                    (Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'tray|clock' } | Select-Object -Last 10 | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+                    (Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'tray|clock|shortcut|WARN' } | Select-Object -Last 12 | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+                    $focused = [Windows.Automation.AutomationElement]::FocusedElement
+                    if ($focused) { Write-Host "  focused: $($focused.Current.Name)" }
                 } finally {
                     Set-Transparency $true
                     Move-Pointer 0 0
