@@ -4,8 +4,10 @@
 # > Other system tray icons (IsPromoted on the icon's record, put back
 # after), then checks that the dock shows it with a picture and its
 # tooltip as its name, forwards a left and a right click to the app,
-# follows a tooltip change, finds the icon again after Explorer restarts,
-# drops it when the app ends, and puts the taskbar back on quit. Logs the
+# follows a tooltip change, hides it in Kaleo's own Hidden icons flyout
+# with a real drag (onto the chevron, then into the flyout), finds it
+# there again after Explorer restarts, drags it back onto the dock, drops
+# it when the app ends, and puts the taskbar back on quit. Logs the
 # dock's memory with the icon showing. Screenshots go to $OutDir and into
 # the log as KALEO_SHOT lines.
 param(
@@ -118,6 +120,86 @@ function Save-TrayEnd([string]$Name, [int]$Above = 8) {
     Save-Region ([Math]::Max($r.Left, $r.Right - 480)) ($r.Top - $Above) $r.Right $r.Bottom $Name
 }
 
+# The Hidden icons flyout: the popups' window while it holds the flyout.
+function Get-HiddenHwnd { [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock hidden icons') }
+function Test-HiddenShown { Test-PanelShown (Get-HiddenHwnd) }
+
+# An icon in the flyout by its exact name, from the "Hidden icons" group's
+# own buttons (not its title, which has the same name).
+function Find-HiddenButton([string]$Name) {
+    $hwnd = Get-HiddenHwnd
+    if ($hwnd -eq [IntPtr]::Zero) { return $null }
+    $condition = New-Object Windows.Automation.AndCondition(
+        (New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, 'Hidden icons')),
+        (New-Object Windows.Automation.PropertyCondition($Uia::ControlTypeProperty, [Windows.Automation.ControlType]::Group)))
+    $group = $Uia::FromHandle($hwnd).FindFirst($Tree::Descendants, $condition)
+    if ($null -eq $group) { return $null }
+    foreach ($button in $group.FindAll($Tree::Children, [Windows.Automation.Condition]::TrueCondition)) {
+        if ($button.Current.Name -ceq $Name) { return $button }
+    }
+    return $null
+}
+
+# The chevron before the mirrored icons that opens the flyout.
+function Find-Chevron { Find-DockButton 'Hidden icons' }
+
+# Opens or closes the flyout with a click on the chevron.
+function Set-HiddenOpen([bool]$Open) {
+    if ((Test-HiddenShown) -eq $Open) { return $true }
+    $chevron = Find-Chevron
+    if ($null -eq $chevron) { return $false }
+    $c = Get-Centre $chevron
+    Send-Click $c.X $c.Y
+    try {
+        Wait-Until -TimeoutMs 5000 -What "the flyout $(if ($Open) { 'open' } else { 'closed' })" -Condition { (Test-HiddenShown) -eq $Open } | Out-Null
+        return $true
+    } catch { return $false }
+}
+
+# Kaleo's own list of hidden icons in settings.json, by program.
+function Get-SavedHidden {
+    $file = Join-Path $script:DataDir 'settings.json'
+    if (-not (Test-Path $file)) { return @() }
+    return @((Get-Content $file -Raw | ConvertFrom-Json).trayIcons.hidden)
+}
+function Test-TestIconSaved { @(Get-SavedHidden | Where-Object { $_ -match 'pwsh\.exe$|^tooltip:Kaleo test' }).Count -eq 1 }
+
+# A real drag with the left button: press at $From, then absolute moves in
+# steps to each point in $Path, as design.ps1 drags apps. The button stays
+# down; Send-Release lets go.
+function Send-Press($From) {
+    Move-Pointer $From.X $From.Y
+    Send-PointerTo $From.X $From.Y
+    Start-Sleep -Milliseconds 100
+    [KaleoCi.Native]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
+    $script:pointer = $From
+}
+function Send-DragTo($To, [int]$Steps = 12) {
+    $from = $script:pointer
+    for ($i = 1; $i -le $Steps; $i++) {
+        Send-PointerTo ([int]($from.X + ($To.X - $from.X) * $i / $Steps)) ([int]($from.Y + ($To.Y - $from.Y) * $i / $Steps))
+        Start-Sleep -Milliseconds 16
+    }
+    $script:pointer = $To
+}
+function Send-Release {
+    Start-Sleep -Milliseconds 50
+    [KaleoCi.Native]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
+}
+
+# The flyout and the tray end of the dock under it, in one shot.
+function Save-HiddenShot([string]$Name) {
+    $d = Get-WindowRect (Get-DockHwnd)
+    $left = [Math]::Max($d.Left, $d.Right - 480)
+    $top = $d.Top - 8
+    if (Test-HiddenShown) {
+        $h = Get-WindowRect (Get-HiddenHwnd)
+        $left = [Math]::Min($left, $h.Left - 16)
+        $top = $h.Top - 16
+    }
+    Save-Region $left $top $d.Right $d.Bottom $Name
+}
+
 # Windows' record of the test icon, once Windows has seen it.
 function Get-TestRecords {
     @(Get-ChildItem $settingsKey -ErrorAction SilentlyContinue | Where-Object {
@@ -223,6 +305,50 @@ try {
         Write-Host "  memory: kaleo-dock.exe private bytes with one mirrored icon: $mb MB"
     }
 
+    # Hidden icons, Kaleo's own list: drag the icon from the dock onto the
+    # chevron, rest there until the flyout opens, carry it in and let go.
+    $name = if ($renamedButton) { $Renamed } else { $Tip }
+    $hidLog = Get-LogLength
+    $hidden = $null
+    $mirror = Find-MirrorButton $name
+    $chevron = Find-Chevron
+    Assert ($null -ne $chevron) 'the chevron for hidden icons is on the dock'
+    if ($mirror -and $chevron) {
+        $held = $false
+        try {
+            Send-Press (Get-Centre $mirror)
+            $held = $true
+            Send-DragTo (Get-Centre $chevron)
+            $opened = $true
+            try { Wait-Until -TimeoutMs 3000 -What 'the flyout opened by resting on the chevron' -Condition { Test-HiddenShown } | Out-Null } catch { $opened = $false }
+            Assert $opened 'resting on the chevron mid-drag opens Hidden icons'
+            if ($opened) {
+                $h = Get-WindowRect (Get-HiddenHwnd)
+                Send-DragTo ([pscustomobject]@{ X = [int](($h.Left + $h.Right) / 2); Y = [int](($h.Top + $h.Bottom) / 2) })
+                Start-Sleep -Milliseconds 400
+                Save-HiddenShot 'm-hidden-drag-in'
+            }
+        } finally {
+            if ($held) { Send-Release }
+        }
+        try {
+            Wait-Until -TimeoutMs 5000 -What 'the icon in Hidden icons' -Condition { $null -ne (Find-HiddenButton $name) } | Out-Null
+            $hidden = Find-HiddenButton $name
+        } catch { Write-Host "  ($($_.Exception.Message))" }
+        Assert ($null -ne $hidden) 'a drag from the dock into the flyout hides the icon there'
+        Assert ($null -eq (Find-MirrorButton $name)) 'and the dock no longer shows it'
+        $saved = $true
+        try { Wait-Until -TimeoutMs 5000 -What 'the hidden icon saved' -Condition { Test-TestIconSaved } | Out-Null } catch { $saved = $false }
+        Assert $saved "settings.json keeps it in Kaleo's own hidden list, by program"
+        $hideLines = @((Read-LogSince $hidLog) -split "`n" | Where-Object { $_ -match 'icon drag:|tray icons: moved' })
+        $hideLines | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+        Assert (@($hideLines | Where-Object { $_ -match 'icon drag: dropped.*from=Dock.*over=Some\(Hidden\).*hidden=true' }).Count -eq 1) 'the core routed the drop from the dock to the flyout'
+        Start-Sleep -Milliseconds 300
+        Save-HiddenShot 'm-hidden-open'
+        Assert (Set-HiddenOpen $false) 'a click on the chevron closes the flyout'
+        Save-TrayEnd 'm-hidden-closed'
+    }
+
     # Explorer restarts: the dock finds its notification area again, and the
     # app's icon (re-added by the app) comes back.
     # Windows starts a new Explorer by itself, often within a second, so
@@ -243,16 +369,63 @@ try {
             (Read-LogSince $restartLog) -match "(?s)tray icons: watching Explorer's notification area attempt.*tray icons: changed icons=[1-9]"
         } | Out-Null
     } catch { Write-Host "  ($($_.Exception.Message))" }
-    $name = if ($renamedButton) { $Renamed } else { $Tip }
+    # Hidden before the restart, so it comes back in the flyout; were the
+    # drag in to have failed, it comes back on the dock.
     $back = $null
-    try {
-        Wait-Until -TimeoutMs 30000 -What 'the icon after Explorer restarted, with its last tooltip' -Condition {
-            $null -ne (Find-MirrorButton $name)
-        } | Out-Null
-        $back = Find-MirrorButton $name
-    } catch { Write-Host "  ($($_.Exception.Message))" }
-    if (-not $back) { Write-Host "  the dock shows: $(Get-MirrorNames)" }
-    Assert ($null -ne $back) 'the icon comes back after Explorer restarts, with the tooltip its app gave it last'
+    if ($hidden) {
+        Assert (Set-HiddenOpen $true) 'a click on the chevron opens Hidden icons'
+        try {
+            Wait-Until -TimeoutMs 30000 -What 'the icon after Explorer restarted, hidden, with its last tooltip' -Condition {
+                $null -ne (Find-HiddenButton $name)
+            } | Out-Null
+            $back = Find-HiddenButton $name
+        } catch { Write-Host "  ($($_.Exception.Message))" }
+        if (-not $back) { Write-Host "  the dock shows: $(Get-MirrorNames)" }
+        Assert ($null -ne $back) 'the icon comes back after Explorer restarts, still hidden, with the tooltip its app gave it last'
+        Assert ($null -eq (Find-MirrorButton $name)) 'and still off the dock'
+    } else {
+        try {
+            Wait-Until -TimeoutMs 30000 -What 'the icon after Explorer restarted, with its last tooltip' -Condition {
+                $null -ne (Find-MirrorButton $name)
+            } | Out-Null
+            $back = Find-MirrorButton $name
+        } catch { Write-Host "  ($($_.Exception.Message))" }
+        if (-not $back) { Write-Host "  the dock shows: $(Get-MirrorNames)" }
+        Assert ($null -ne $back) 'the icon comes back after Explorer restarts, with the tooltip its app gave it last'
+    }
+
+    # Out again: drag it from the flyout onto the dock, beside the chevron.
+    if ($hidden -and $back) {
+        $outLog = Get-LogLength
+        $chevron = Find-Chevron
+        $c = Get-Centre $chevron
+        $held = $false
+        try {
+            Send-Press (Get-Centre $back)
+            $held = $true
+            Send-DragTo ([pscustomobject]@{ X = $c.X + [int]($chevron.Current.BoundingRectangle.Width); Y = $c.Y })
+            Start-Sleep -Milliseconds 400
+            Save-HiddenShot 'm-hidden-drag-out'
+        } finally {
+            if ($held) { Send-Release }
+        }
+        $out = $null
+        try {
+            Wait-Until -TimeoutMs 5000 -What 'the icon back on the dock' -Condition { $null -ne (Find-MirrorButton $name) } | Out-Null
+            $out = Find-MirrorButton $name
+        } catch { Write-Host "  ($($_.Exception.Message))" }
+        if (-not $out) { Write-Host "  the dock shows: $(Get-MirrorNames)" }
+        Assert ($null -ne $out) 'a drag from the flyout onto the dock shows the icon on the dock again'
+        Assert ($null -eq (Find-HiddenButton $name)) 'and the flyout no longer holds it'
+        $unsaved = $true
+        try { Wait-Until -TimeoutMs 5000 -What 'the icon off the saved hidden list' -Condition { -not (Test-TestIconSaved) } | Out-Null } catch { $unsaved = $false }
+        Assert $unsaved "settings.json takes it off Kaleo's hidden list"
+        $outLines = @((Read-LogSince $outLog) -split "`n" | Where-Object { $_ -match 'icon drag:|tray icons: moved' })
+        $outLines | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+        Assert (@($outLines | Where-Object { $_ -match 'icon drag: dropped.*from=Hidden.*over=Some\(Dock\).*hidden=false' }).Count -eq 1) 'the core routed the drop from the flyout to the dock'
+        Save-HiddenShot 'm-hidden-empty'
+        [void](Set-HiddenOpen $false)
+    }
 
     # Nothing changes now: the thread sleeps. Its planned work after the
     # restart ends 20 s after it binds; then 10 s with no change should

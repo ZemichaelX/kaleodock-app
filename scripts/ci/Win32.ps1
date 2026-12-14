@@ -341,11 +341,11 @@ function Get-PanelHwnd {
     return $h
 }
 
-# The Control Center is on screen and revealed: visible, clipped to its
-# rounded card (a complex region as big as the window), not the one clear
-# pixel it waits behind while the page lays it out.
-function Test-PanelShown {
-    $hwnd = Get-PanelHwnd
+# The Control Center (or the panel in $Hwnd) is on screen and revealed:
+# visible, clipped to its rounded card (a complex region as big as the
+# window), not the one clear pixel it waits behind while the page lays it
+# out.
+function Test-PanelShown([IntPtr]$Hwnd = (Get-PanelHwnd)) {
     if ($hwnd -eq [IntPtr]::Zero -or -not [KaleoCi.Native]::IsWindowVisible($hwnd)) { return $false }
     $p = Get-WindowRect $hwnd
     $box = New-Object KaleoCi.Native+RECT
