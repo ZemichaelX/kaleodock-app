@@ -18,10 +18,11 @@ export const commands = {
 	closeWindow: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("close_window", { id }, options),
 	/**
 	 *  A press on the dock (not a right-click): an open menu closes, and an
-	 *  open panel unless the press is on its own tile, or on an app's icon
-	 *  (`on_icon`) while Hidden icons is open.
+	 *  open panel unless the press is on what opened it (`opener`, a tile or
+	 *  the chevron, whose click closes it), or on an app's icon (`on_icon`)
+	 *  while Hidden icons is open.
 	 */
-	dockPressed: (onIcon: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("dock_pressed", { onIcon }, options),
+	dockPressed: (onIcon: boolean, opener: PanelOpener | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("dock_pressed", { onIcon, opener }, options),
 	/**
 	 *  The UI painted its first frame. Once the core has also shown the window,
 	 *  the dock is on screen: that moment is logged as the start-up time CI reads.
@@ -719,6 +720,12 @@ export type PanelKind =
 "clock" | 
 /**  Other apps' icons kept out of the dock (Figma 462:27334). */
 "hidden";
+
+/**
+ *  What in the dock opens a panel: one of our tiles or the chevron before
+ *  other apps' icons.
+ */
+export type PanelOpener = "battery" | "wifi" | "sound" | "clock" | "overflow";
 
 /**  A tray panel on screen (`panel`). */
 export type PanelView = PanelView_Serialize | PanelView_Deserialize;

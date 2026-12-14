@@ -5,6 +5,7 @@ import { Tray } from "../tray/Tray";
 import { Apps } from "./Apps";
 import { timeFirstFrame } from "./firstFrame";
 import { glassStyle } from "./glassLayout";
+import { openerOf } from "./opener";
 import { useGlassMove } from "./useGlassMove";
 import { useFirstPaint } from "./useFirstPaint";
 import { usePlacement } from "./usePlacement";
@@ -75,8 +76,9 @@ export function Dock({ core, tray, probe = false }: DockProps) {
         // taskbar; a right-click opens one instead.
         onPointerDown={(event) => {
           if (event.button !== 2) {
-            const onIcon = event.target instanceof Element && event.target.closest("[data-icon-id]") !== null;
-            void core.dockPressed(onIcon);
+            const target = event.target instanceof Element ? event.target : null;
+            const onIcon = target?.closest("[data-icon-id]") != null;
+            void core.dockPressed(onIcon, openerOf(target));
           }
         }}
       >

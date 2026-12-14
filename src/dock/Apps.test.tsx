@@ -60,7 +60,7 @@ function fakeCore(initial: DockAppInfo[], icons: AppIcon[] = []) {
         iconsListener = undefined;
       });
     }),
-    dockPressed: vi.fn<(onIcon: boolean) => Promise<void>>(() => Promise.resolve()),
+    dockPressed: vi.fn<DockCore["dockPressed"]>(() => Promise.resolve()),
     returnKeyboard: vi.fn(() => Promise.resolve()),
     clickApp: vi.fn<(key: string, click: AppClick) => Promise<void>>(() => Promise.resolve()),
     openAppMenu: vi.fn<(key: string, anchor: PxRect, keyboard: boolean, windowMenu: boolean) => Promise<void>>(() =>

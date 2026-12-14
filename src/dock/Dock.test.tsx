@@ -42,7 +42,7 @@ function fakeCore() {
     onApps: vi.fn(() => Promise.resolve(() => undefined)),
     getAppIcons: vi.fn(() => Promise.resolve([])),
     onAppIcons: vi.fn(() => Promise.resolve(() => undefined)),
-    dockPressed: vi.fn<(onIcon: boolean) => Promise<void>>(() => Promise.resolve()),
+    dockPressed: vi.fn<DockCore["dockPressed"]>(() => Promise.resolve()),
     returnKeyboard: vi.fn(() => Promise.resolve()),
     clickApp: vi.fn(() => Promise.resolve()),
     openAppMenu: vi.fn(() => Promise.resolve()),
@@ -122,7 +122,10 @@ describe("Dock", () => {
     fireEvent.pointerDown(dock, { button: 0 });
     fireEvent.pointerDown(dock, { button: 1 });
     fireEvent.pointerDown(dock, { button: 2 });
-    expect(core.dockPressed).toHaveBeenCalledTimes(2);
+    expect(core.dockPressed.mock.calls).toEqual([
+      [false, null],
+      [false, null],
+    ]);
   });
 
   it("tells the core when the pointer is on the dock, so memory can go back to normal", () => {

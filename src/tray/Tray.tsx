@@ -182,6 +182,7 @@ function BatteryTile({
       className="tile tile-battery"
       data-level={batteryLevel(battery.percent)}
       data-panel={panelState(open)}
+      data-opener="battery"
       aria-expanded={open}
       data-moving={moving ? "" : undefined}
       aria-label={batteryLabel(battery)}
@@ -210,6 +211,7 @@ function WifiTile({ wifi, core, slot, open }: { wifi: Wifi; core: TrayCore; slot
       className="tile tile-wifi"
       data-state={wifi.state}
       data-panel={panelState(open)}
+      data-opener="wifi"
       aria-expanded={open}
       aria-label={wifiLabel(wifi)}
       onClick={(event) => {
@@ -276,6 +278,7 @@ function SoundTile({ sound, core, slot, open }: { sound: Sound; core: TrayCore; 
       className="tile tile-sound"
       data-muted={sound.muted ? "" : undefined}
       data-panel={panelState(open)}
+      data-opener="sound"
       onWheel={onWheel}
       onClick={(event) => {
         // The tile's own padding, not the mute or the slider: the panel.
@@ -354,6 +357,7 @@ function ClockTile({
       className="tile tile-clock"
       data-seconds={clock.seconds ? "" : undefined}
       data-panel={panelState(open)}
+      data-opener="clock"
       aria-expanded={open}
       aria-label={`${text.time}, ${text.day}`}
       onClick={(event) => {

@@ -1093,18 +1093,31 @@ fn menu_choose(seq: u32, id: Option<u32>) {
 }
 
 /// A press on the dock (not a right-click): an open menu closes, and an
-/// open panel unless the press is on its own tile, or on an app's icon
-/// (`on_icon`) while Hidden icons is open.
+/// open panel unless the press is on what opened it (`opener`, a tile or
+/// the chevron, whose click closes it), or on an app's icon (`on_icon`)
+/// while Hidden icons is open.
 #[tauri::command]
 #[specta::specta]
-fn dock_pressed(on_icon: bool) {
+fn dock_pressed(on_icon: bool, opener: Option<PanelOpener>) {
     #[cfg(windows)]
     {
         menu::dock_pressed();
-        crate::panel::dock_pressed(on_icon);
+        crate::panel::dock_pressed(on_icon, opener.map(crate::panel::Opener::from));
     }
     #[cfg(not(windows))]
-    let _ = on_icon;
+    let _ = (on_icon, opener);
+}
+
+/// What in the dock opens a panel: one of our tiles or the chevron before
+/// other apps' icons.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum PanelOpener {
+    Battery,
+    Wifi,
+    Sound,
+    Clock,
+    Overflow,
 }
 
 /// The Start button: opens the Start menu, as the Windows key does, and

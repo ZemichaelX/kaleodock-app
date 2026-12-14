@@ -8,6 +8,7 @@ import type {
   AppDragEnd,
   AppIcon,
   ControlView_Serialize as ControlView,
+  PanelOpener,
   PanelView,
   PxRect,
   RadioTile,
@@ -35,6 +36,7 @@ export type {
   AppDragEnd,
   AppIcon,
   ControlView,
+  PanelOpener,
   PanelView,
   PxRect,
   RadioTile,
@@ -74,7 +76,11 @@ export interface DockCore extends IconSource {
    * A press on the dock that is not a right-click: an open menu closes.
    * `onIcon`: on another app's icon, which may be dragged into Hidden icons.
    */
-  dockPressed: (onIcon: boolean) => Promise<void>;
+  /**
+   * A press on the dock: `onIcon` when on another app's icon, `opener`
+   * when on a tile or the chevron, which opens a panel.
+   */
+  dockPressed: (onIcon: boolean, opener: PanelOpener | null) => Promise<void>;
   /** Esc: the keyboard goes back to the window that had it. */
   returnKeyboard: () => Promise<void>;
   setActive: (active: boolean) => Promise<void>;
@@ -224,7 +230,7 @@ export const tauriCore: DockCore = {
   ready: () => commands.dockReady(),
   settled: () => commands.dockSettled(),
   openMenu: (keyboard) => commands.openDockMenu(keyboard),
-  dockPressed: (onIcon) => commands.dockPressed(onIcon),
+  dockPressed: (onIcon, opener) => commands.dockPressed(onIcon, opener),
   returnKeyboard: () => commands.returnKeyboard(),
   setActive: (active) => commands.setDockActive(active),
   reportHoverFrame: (latencyUs) => commands.reportHoverFrame(latencyUs),

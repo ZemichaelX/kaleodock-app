@@ -235,6 +235,7 @@ export function MirroredIcons({ core, hiddenOpen }: { core: TrayCore; hiddenOpen
         aria-label="Show hidden icons"
         aria-expanded={hiddenOpen}
         data-panel={hiddenOpen ? "open" : undefined}
+        data-opener="overflow"
         data-drop={drag.slot?.hidden ? "" : undefined}
         onClick={(event: MouseEvent<HTMLButtonElement>) => {
           void core.openHiddenIcons(anchorOf(event.currentTarget), event.detail === 0, false);

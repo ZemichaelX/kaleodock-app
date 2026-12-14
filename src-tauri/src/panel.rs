@@ -80,13 +80,23 @@ pub enum Opener {
     Overflow,
 }
 
+impl From<crate::ipc::PanelOpener> for Opener {
+    fn from(opener: crate::ipc::PanelOpener) -> Self {
+        use crate::ipc::PanelOpener as Pressed;
+        match opener {
+            Pressed::Battery => Self::Tile(TrayTile::Battery),
+            Pressed::Wifi => Self::Tile(TrayTile::Wifi),
+            Pressed::Sound => Self::Tile(TrayTile::Sound),
+            Pressed::Clock => Self::Tile(TrayTile::Clock),
+            Pressed::Overflow => Self::Overflow,
+        }
+    }
+}
+
 struct Open {
     seq: u32,
     kind: PanelKind,
     tile: Opener,
-    /// The tile, on the screen, in physical pixels: a press on it is the
-    /// click that closes the panel, not a press elsewhere.
-    tile_rect: Rect,
     center: (i32, i32),
     rect: Rect,
     size_dip: (f64, f64),
@@ -276,22 +286,20 @@ pub fn close(seq: u32) {
     });
 }
 
-/// A press on the dock: the panel closes, unless the press is on its own
-/// tile, whose click closes it, or Hidden icons is open and the press is
-/// on an app's icon (`on_icon`), which may be dragged into it. Main thread
-/// (an IPC command).
-pub fn dock_pressed(on_icon: bool) {
+/// A press on the dock: the panel closes, unless the press is on what
+/// opened it (`opener`), whose click closes it, or Hidden icons is open and
+/// the press is on an app's icon (`on_icon`), which may be dragged into it.
+/// The page names what was pressed, so a tile or chevron that moved since
+/// the panel opened (an icon dropped into Hidden icons shifts the chevron)
+/// is still known. Main thread (an IPC command).
+pub fn dock_pressed(on_icon: bool, opener: Option<Opener>) {
     with_panels(|panels| {
-        let (x, y) = popup::pointer();
-        let on_tile = panels.open.as_ref().is_some_and(|open| {
-            let tile = open.tile_rect;
-            (x >= tile.left && x < tile.right && y >= tile.top && y < tile.bottom)
-                || (on_icon && open.kind == PanelKind::Hidden)
-        });
-        if panels.open.is_some() {
-            debug!(on_tile, "panels: a press on the dock");
-        }
-        if panels.open.is_some() && !on_tile {
+        let Some(open) = panels.open.as_ref() else {
+            return;
+        };
+        let own = opener == Some(open.tile) || (on_icon && open.kind == PanelKind::Hidden);
+        debug!(own, "panels: a press on the dock");
+        if !own {
             debug!("panels: closed by a press on the dock");
             panels.close();
         }
@@ -439,7 +447,6 @@ impl Panels {
             seq: self.seq,
             kind,
             tile,
-            tile_rect,
             center,
             rect,
             size_dip,
