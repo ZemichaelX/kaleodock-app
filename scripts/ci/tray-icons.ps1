@@ -69,6 +69,22 @@ function Get-MirrorNames {
     }) -join ', ')
 }
 
+# A mirrored icon by its exact name, from the group's own list of
+# buttons. After Explorer restarts and the dock rebuilds the buttons, a
+# search of the whole dock by name (Find-DockButton) missed a button this
+# list holds, so the checks after the restart use this.
+function Find-MirrorButton([string]$Name) {
+    $hwnd = Get-DockHwnd
+    if ($hwnd -eq [IntPtr]::Zero) { return $null }
+    $condition = New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, "Other apps' icons")
+    $group = $Uia::FromHandle($hwnd).FindFirst($Tree::Descendants, $condition)
+    if ($null -eq $group) { return $null }
+    foreach ($button in $group.FindAll($Tree::Children, [Windows.Automation.Condition]::TrueCondition)) {
+        if ($button.Current.Name -ceq $Name) { return $button }
+    }
+    return $null
+}
+
 function Get-Centre($Element) {
     $r = $Element.Current.BoundingRectangle
     return [pscustomobject]@{ X = [int]($r.X + $r.Width / 2); Y = [int]($r.Y + $r.Height / 2) }
@@ -228,7 +244,13 @@ try {
         } | Out-Null
     } catch { Write-Host "  ($($_.Exception.Message))" }
     $name = if ($renamed) { $Renamed } else { $Tip }
-    $back = Wait-DockButton $name 'the icon after Explorer restarted, with its last tooltip' 30000
+    $back = $null
+    try {
+        Wait-Until -TimeoutMs 30000 -What 'the icon after Explorer restarted, with its last tooltip' -Condition {
+            $null -ne (Find-MirrorButton $name)
+        } | Out-Null
+        $back = Find-MirrorButton $name
+    } catch { Write-Host "  ($($_.Exception.Message))" }
     if (-not $back) { Write-Host "  the dock shows: $(Get-MirrorNames)" }
     Assert ($null -ne $back) 'the icon comes back after Explorer restarts, with the tooltip its app gave it last'
 
@@ -249,7 +271,7 @@ try {
     $gone = $true
     try {
         Wait-Until -TimeoutMs 10000 -What 'the icon gone' -Condition {
-            $null -eq (Find-DockButton $Renamed) -and $null -eq (Find-DockButton $Tip)
+            $null -eq (Find-MirrorButton $Renamed) -and $null -eq (Find-MirrorButton $Tip)
         } | Out-Null
     } catch { $gone = $false }
     if (-not $gone) { Write-Host "  the dock shows: $(Get-MirrorNames)" }
