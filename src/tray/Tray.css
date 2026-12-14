@@ -345,6 +345,46 @@ button.tile,
   z-index: 1;
 }
 
+/* Lifted, as an app is (Figma "Dock app" Lifted 682:56979): the dragged
+   tile rides 12 px off the dock with the shared glass's drop shadow
+   (styles/glass.css), so a drag looks the same everywhere on the dock.
+   The lift is `translate`, apart from the drag's own transform; the shadow
+   comes and goes with it, unanimated. */
+.tray .tile {
+  transition: translate 180ms var(--kd-ease-standard);
+}
+
+.tray .tile[data-dragging] {
+  translate: 0 -12px;
+  box-shadow:
+    var(--kd-shadow-clear),
+    inset 0 1px 0.5px var(--kd-rim-highlight),
+    inset 0 -2px 8px var(--kd-rim-shade);
+}
+
+.dock-band[data-edge="top"] .tray .tile[data-dragging] {
+  translate: 0 12px;
+}
+
+.dock-band[data-edge="left"] .tray .tile[data-dragging] {
+  translate: 12px 0;
+}
+
+.dock-band[data-edge="right"] .tray .tile[data-dragging] {
+  translate: -12px 0;
+}
+
+/* A bare glyph (icon layout) lifts in its glass tile too. */
+.tray[data-layout="icon"] .tile[data-dragging],
+.dock-band:is([data-edge="left"], [data-edge="right"]) .tray .tile[data-dragging] {
+  border-color: var(--kd-rim-edge);
+  background: var(--kd-glass-clear);
+}
+
+[data-surface="solid"] .tray .tile[data-dragging] {
+  background: var(--kd-surface-cover);
+}
+
 .tray[data-dragging] .tile:not([data-dragging]) {
   transition: transform 180ms var(--kd-ease-standard);
 }

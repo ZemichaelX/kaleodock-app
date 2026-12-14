@@ -385,6 +385,10 @@ describe("Tray.css", () => {
     }
   });
 
+  it("lifts a dragged tile 12 px off the dock with the glass's drop shadow, as apps do", () => {
+    expect(css).toMatch(/\.tray \.tile\[data-dragging\] \{\s+translate: 0 -12px;\s+box-shadow:\s+var\(--kd-shadow-clear\)/);
+  });
+
   it("goes solid with transparency effects off", () => {
     expect(css).toMatch(/\[data-surface="solid"\] \.tile \{\s+background: var\(--kd-surface-cover\);/);
   });

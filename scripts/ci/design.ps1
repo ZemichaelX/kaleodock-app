@@ -817,6 +817,38 @@ function Test-TrayTiles {
                         Assert (-not (Test-FlyoutShown)) "$script:prefix the $($tile.Shot) tooltip goes when the pointer leaves"
                     }
 
+                    # Lifted: the battery tile held and dragged along the
+                    # tray rides 12 px off the dock with the glass's drop
+                    # shadow, as an app does (Figma 682:56979). Brought back
+                    # to its place before the release, so nothing moves.
+                    $c = Get-Centre (Wait-Button '^Battery 82%$')
+                    Move-Pointer $c.X $c.Y
+                    Send-PointerTo $c.X $c.Y
+                    Start-Sleep -Milliseconds 100
+                    $since = Get-LogLength
+                    [KaleoCi.Native]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
+                    try {
+                        for ($i = 1; $i -le 6; $i++) {
+                            Send-PointerTo ($c.X + [int](6 * $i * $scale)) $c.Y
+                            Start-Sleep -Milliseconds 16
+                        }
+                        Start-Sleep -Milliseconds 350
+                        $lifted = (Wait-Button '^Battery 82%$').Current.BoundingRectangle
+                        Save-Tray 'k-lifted' $scale
+                        for ($i = 5; $i -ge 0; $i--) {
+                            Send-PointerTo ($c.X + [int](6 * $i * $scale)) $c.Y
+                            Start-Sleep -Milliseconds 16
+                        }
+                    } finally {
+                        [KaleoCi.Native]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
+                    }
+                    $rise = [int][math]::Round($c.Y - ($lifted.Top + $lifted.Height / 2))
+                    Assert ([math]::Abs($rise - [int][math]::Round(12 * $scale)) -le 2) "$script:prefix a held tile rides 12 px off the dock (rose $rise px)"
+                    Start-Sleep -Milliseconds 400
+                    Assert (-not ((Read-LogSince $since) -match 'tray: order saved')) "$script:prefix a tile brought back to its place keeps the order"
+                    Assert (-not (Test-PanelShown)) "$script:prefix a drag opens no panel"
+                    Move-Pointer 0 0
+
                     # Solid, with transparency effects off.
                     $since = Get-LogLength
                     Set-Transparency $false
