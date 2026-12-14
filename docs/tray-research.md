@@ -136,17 +136,33 @@ as a step of its own with full exit-path tests.
   (Figma 833:39939). A click is Invoke, the right button (or Shift+F10)
   opens the app's menu, and resting shows the tooltip after the same 400 ms
   as an app.
+- Hidden icons (Figma 462:27334, 834:40816): Kaleo's own list, never
+  Windows' settings. `trayIcons` in settings.json (v7) keeps which icons
+  show in the dock and which sit in the flyout, in order, by program (the
+  executable in Windows' record, lower-cased; the first tooltip when there
+  is none; `#2` for a second icon of one program). New icons show in the
+  dock after the known ones. The chevron (Figma "Tray overflow") sits
+  before the mirrored icons and opens the flyout, 216 px wide, three
+  40 px wells a row.
+- Dragging between them: the page the drag starts in keeps the pointer
+  and sends its screen position to the core, which hit-tests the flyout
+  first, then the dock, and tells the other window, which draws the
+  dashed place and the picture under the pointer and says which place.
+  On release the core places the icon there; let go outside both and
+  nothing moves. Resting 400 ms on the chevron mid-drag opens the flyout
+  without taking the keyboard, so the drag goes on; it takes the keyboard
+  after the drop. Alt+Shift+arrows move an icon one place, round the ring
+  dock to flyout.
+- After an app's tray menu closes, the keyboard is not handed back to the
+  dock (left out of v1, the owner's call).
 - CI (`scripts/ci/tray-icons.ps1`, in the apps job): a test app's icon,
   turned on in Windows as a person would, must show with a picture, take
-  a left and a right click, follow a tooltip change, come back after
-  Explorer restarts, go when its app ends, and the taskbar must be back on
-  quit, with the dock's exit code 0. After the restart, 10 s with nothing
-  changing may wake the thread at most twice.
-
-Not yet: the "Show hidden icons" chevron and its flyout (Figma 462:27334,
-834:40816), which hold icons the user hides in the dock, and dragging
-icons between the two. Those come with the tray host step or before it, as
-the owner prefers.
+  a left and a right click, follow a tooltip change, hide with a real
+  drag (onto the chevron, rest, into the flyout) and be saved in
+  settings.json, come back after Explorer restarts still in the flyout,
+  show again on the dock with a drag out, go when its app ends, and the
+  taskbar must be back on quit, with the dock's exit code 0. After the
+  restart, 10 s with nothing changing may wake the thread at most twice.
 
 ### Copy for Settings (the owner's wording, for the Settings step)
 

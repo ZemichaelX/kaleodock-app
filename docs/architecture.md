@@ -521,6 +521,26 @@ loads none of them, and closed, none of them wakes the thread.
   device is refused by the call, not because the class or the interface
   is gone).
 
+## Other apps' tray icons and Hidden icons
+
+Mirrored from Explorer's notification area by a UI Automation thread
+(`src-tauri/src/tray_icons.rs`; the full account is in
+docs/tray-research.md). Which icons show in the dock and which in the
+Hidden icons flyout is Kaleo's own list (`kaleo_core::tray_places`,
+`trayIcons` in settings.json), never Windows' settings.
+
+- `TrayIconsChanged` carries every icon in order, the dock's first, each
+  with `hidden`; the dock draws the shown ones after the chevron, the
+  flyout (a panel in the popups' window, `PanelKind::Hidden`) the rest.
+- A drag between the two windows goes through the core
+  (`src-tauri/src/icon_drag.rs`): the source page keeps the pointer and
+  sends screen positions (`dragTrayIcon`); the core hit-tests the flyout,
+  then the dock, and sends `IconDragged` to the other page, which draws
+  the place and answers with `iconDropSlot`. `endTrayIconDrag` places the
+  icon (`placeTrayIcon`), saved on a short-lived thread.
+- The flyout opened mid-drag (resting on the chevron) leaves the keyboard
+  where it is, so the drag isn't broken, and takes it after the drop.
+
 ## Event flow
 
 Nothing polls. Every reaction starts from a Windows event:
