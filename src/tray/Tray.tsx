@@ -5,7 +5,8 @@ import { useCoreValue } from "../ipc/useCoreValue";
 import { SystemGlyph } from "../design/SystemGlyph";
 import { batteryGlyph, networkGlyph, soundGlyph } from "../design/systemGlyph";
 import { TOOLTIP_DWELL_MS } from "../dock/usePreviewTrigger";
-import { clockFormatter, untilNextTick } from "./clock";
+import { clockFormatter } from "./clock";
+import { useNow } from "./useNow";
 import { useTileOrder } from "./useTileOrder";
 import type { SlotProps } from "./useTileOrder";
 import "./Tray.css";
@@ -326,21 +327,19 @@ function SoundTile({ sound, core, slot, open }: { sound: Sound; core: TrayCore; 
   );
 }
 
-function ClockTile({ clock, core, slot }: { clock: TrayView["clock"]; core: TrayCore; slot: SlotProps }) {
+function ClockTile({
+  clock,
+  core,
+  slot,
+  open,
+}: {
+  clock: TrayView["clock"];
+  core: TrayCore;
+  slot: SlotProps;
+  open: boolean;
+}) {
   const format = useMemo(() => clockFormatter(clock), [clock]);
-  const [now, setNow] = useState(() => new Date());
-  useEffect(() => {
-    let timer = 0;
-    const tick = () => {
-      const date = new Date();
-      setNow(date);
-      timer = window.setTimeout(tick, untilNextTick(date, clock.seconds));
-    };
-    tick();
-    return () => {
-      window.clearTimeout(timer);
-    };
-  }, [clock.seconds]);
+  const now = useNow(clock.seconds);
   const text = format(now);
   const openMenu = (event: MouseEvent | KeyboardEvent, keyboard: boolean) => {
     event.preventDefault();
@@ -353,6 +352,8 @@ function ClockTile({ clock, core, slot }: { clock: TrayView["clock"]; core: Tray
       {...slot}
       className="tile tile-clock"
       data-seconds={clock.seconds ? "" : undefined}
+      data-panel={panelState(open)}
+      aria-expanded={open}
       aria-label={`${text.time}, ${text.day}`}
       onClick={(event) => {
         openPanel(core, "clock", event);
@@ -412,7 +413,7 @@ export function Tray({ core }: TrayProps) {
       case "sound":
         return tray.sound && <SoundTile key={key} sound={tray.sound} core={core} slot={slot} open={open(key)} />;
       case "clock":
-        return <ClockTile key={key} clock={tray.clock} core={core} slot={slot} />;
+        return <ClockTile key={key} clock={tray.clock} core={core} slot={slot} open={open(key)} />;
     }
   };
   return (

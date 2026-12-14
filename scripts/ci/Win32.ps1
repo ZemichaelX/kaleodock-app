@@ -334,8 +334,12 @@ function Invoke-MenuItem([string]$Name) {
 # above the dock sits this far from the glass. In physical pixels at $Scale.
 function Get-FlyoutGap([double]$Scale) { [int][math]::Round(12 * $Scale) }
 
-# The popups' window while the tooltip or an app dragged off the dock holds it.
-function Get-PanelHwnd { [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock Control Center') }
+# The popups' window while a panel holds it: the Control Center or the clock.
+function Get-PanelHwnd {
+    $h = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock Control Center')
+    if ($h -eq [IntPtr]::Zero) { $h = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock clock') }
+    return $h
+}
 
 # The Control Center is on screen and revealed: visible, clipped to its
 # rounded card (a complex region as big as the window), not the one clear

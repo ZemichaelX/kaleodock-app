@@ -204,6 +204,17 @@ describe("Panel", () => {
     expect(core.closePanel).toHaveBeenCalledWith(7);
   });
 
+  it("shows the clock's flyout when the clock opened it, and Esc closes it", async () => {
+    const core = fakeCore({ panel: { ...panel, kind: "clock", tile: "clock", keyboard: true } });
+    await mounted(core);
+    const dialog = screen.getByRole("dialog", { name: "Clock and calendar" });
+    expect(dialog.classList.contains("cc-clock")).toBe(true);
+    expect(screen.queryByText("Battery saver")).toBeNull();
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Previous month");
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    expect(core.closePanel).toHaveBeenCalledWith(7);
+  });
+
   it("gives the first tile the focus when opened from the keyboard", async () => {
     await mounted(fakeCore({ panel: { ...panel, keyboard: true } }));
     expect(document.activeElement?.textContent).toContain("Wi-Fi");

@@ -948,7 +948,8 @@ function New-ControlSample([object]$Wifi, [object]$Bluetooth, [object]$Brightnes
 # The Control Center (Figma 882:43423) from the bench build's samples: a
 # click on a tile opens it above that tile, the tile shows Panel = Open, a
 # second click on the tile closes it, and so does Esc. Shot in both tones
-# and at 125%, then solid with transparency effects off.
+# and at 125%, then solid with transparency effects off. The clock's
+# flyout (Figma 882:43448) opens the same way from the clock, 320 wide.
 function Test-ControlCenter {
     if (-not $BenchDir) { Write-Host '== Control Center: no bench build given, skipped'; return }
     $bench = Join-Path $BenchDir 'kaleo-dock-bench.exe'
@@ -958,8 +959,13 @@ function Test-ControlCenter {
         @{ Shot = 'a-wifi-on'; Tone = 'light'; Scale = 125; Tile = '^Wi-Fi, '; Tray = (New-TraySample 82 $false $false @{ state = 'connected'; name = 'Home'; bars = 4 } 64 $false $false 'en-GB' $false); Control = (New-ControlSample 'on' 'on' 90 $false $false) }
         @{ Shot = 'b-mixed-from-battery'; Tone = 'light'; Scale = 100; Tile = '^Battery '; Tray = (New-TraySample 18 $true $true @{ state = 'off' } 40 $true $false 'en-GB' $false); Control = (New-ControlSample 'off' 'off' 40 $true $true) }
         @{ Shot = 'c-ethernet-desktop'; Tone = 'dark'; Scale = 100; Tile = '^Ethernet, '; Tray = ((@{ battery = $null; wifi = @{ state = 'wired'; link = 'internet' }; sound = @{ volume = 64; muted = $false; headphones = $false }; clock = @{ locale = 'en-GB'; hour12 = $false; seconds = $false } }) | ConvertTo-Json -Compress -Depth 4); Control = (New-ControlSample $null $null $null $false $null) }
+        @{ Shot = 'e-clock'; Tone = 'light'; Scale = 100; Width = 320; Title = 'Kaleo Dock clock'; Tile = '^\d{1,2}:\d{2}, '; Tray = (New-TraySample 82 $false $false @{ state = 'connected'; name = 'Home'; bars = 4 } 64 $false $false 'en-GB' $false); Control = (New-ControlSample 'on' 'on' 90 $false $false) }
+        @{ Shot = 'e-clock'; Tone = 'dark'; Scale = 100; Width = 320; Title = 'Kaleo Dock clock'; Tile = '^\d{1,2}:\d{2}, '; Tray = (New-TraySample 82 $false $false @{ state = 'connected'; name = 'Home'; bars = 4 } 64 $false $false 'en-GB' $false); Control = (New-ControlSample 'on' 'on' 90 $false $false) }
+        @{ Shot = 'e-clock'; Tone = 'light'; Scale = 125; Width = 320; Title = 'Kaleo Dock clock'; Tile = '^\d{1,2}:\d{2}, '; Tray = (New-TraySample 82 $false $false @{ state = 'connected'; name = 'Home'; bars = 4 } 64 $false $false 'en-GB' $false); Control = (New-ControlSample 'on' 'on' 90 $false $false) }
     )
     foreach ($case in $cases) {
+        $width = if ($case.Width) { $case.Width } else { 360 }
+        $title = if ($case.Title) { $case.Title } else { 'Kaleo Dock Control Center' }
         Set-Tone $case.Tone
         Set-DisplayScale $case.Scale
         $script:prefix = "$($case.Scale)-$($case.Tone)-control"
@@ -978,15 +984,18 @@ function Test-ControlCenter {
             $c = Get-Centre $tile
             $since = Get-LogLength
             Send-Click $c.X $c.Y
-            Wait-Until -TimeoutMs 5000 -What 'the Control Center' -Condition { ((Read-LogSince $since) -match 'panels: opened') -and (Test-PanelShown) } | Out-Null
+            Wait-Until -TimeoutMs 5000 -What 'the panel' -Condition { ((Read-LogSince $since) -match 'panels: opened') -and (Test-PanelShown) } | Out-Null
             $hwnd = Get-PanelHwnd
-            Assert ($hwnd -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($hwnd)) "$script:prefix $($case.Shot): the Control Center is on screen"
-            Assert ((Read-LogSince $at) -match 'control: showing the sample') "$script:prefix $($case.Shot): the panel reads the sample"
+            Assert ($hwnd -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($hwnd)) "$script:prefix $($case.Shot): the panel is on screen"
+            if (-not $case.Title) {
+                Assert ((Read-LogSince $at) -match 'control: showing the sample') "$script:prefix $($case.Shot): the panel reads the sample"
+            }
             $p = Get-WindowRect $hwnd
             $d = Get-WindowRect (Get-DockHwnd)
             $gap = Get-FlyoutGap ($case.Scale / 100)
             Assert ([math]::Abs($p.Bottom - ($d.Top - $gap)) -le 1) "$script:prefix $($case.Shot): the panel ends the flyout gap above the dock ($($p.Bottom), dock top $($d.Top), gap $gap)"
-            Assert ([math]::Abs((($p.Right - $p.Left) / ($case.Scale / 100)) - 360) -le 2) "$script:prefix $($case.Shot): the panel is 360 wide ($($p.Right - $p.Left) px)"
+            Assert ([math]::Abs((($p.Right - $p.Left) / ($case.Scale / 100)) - $width) -le 2) "$script:prefix $($case.Shot): the panel is $width wide ($($p.Right - $p.Left) px)"
+            Assert ([KaleoCi.Native]::FindWindowW([NullString]::Value, $title) -eq $hwnd) "$script:prefix $($case.Shot): the window is named $title"
             Move-Pointer 0 0
             Start-Sleep -Milliseconds 400
             Save-Popup $hwnd $case.Shot

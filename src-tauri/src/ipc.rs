@@ -595,6 +595,8 @@ fn set_tray_order(order: Vec<TrayTile>) {
 pub enum PanelKind {
     /// The Control Center (Figma 882:43423).
     Control,
+    /// The clock's flyout (Figma 882:43448).
+    Clock,
 }
 
 /// A tray panel on screen (`panel`).
@@ -616,18 +618,13 @@ pub struct PanelView {
 pub struct PanelChanged(pub Option<PanelView>);
 
 /// A click on a tile (or Enter on it): Wi-Fi, sound and battery open the
-/// Control Center above the tile (`anchor`, in the dock window), or close
-/// it if it is open from that tile. The clock opens Windows' calendar
-/// until its own flyout comes.
+/// Control Center above the tile (`anchor`, in the dock window), the clock
+/// its flyout; either closes if it is open from that tile.
 #[tauri::command]
 #[specta::specta]
 fn open_tray_tile(tile: TrayTile, anchor: PxRect, keyboard: bool) {
     #[cfg(windows)]
-    if tile == TrayTile::Clock {
-        off_ipc_callback(crate::tray::open_calendar);
-    } else {
-        crate::panel::toggle(tile, anchor, keyboard);
-    }
+    crate::panel::toggle(tile, anchor, keyboard);
     #[cfg(not(windows))]
     let _ = (tile, anchor, keyboard);
 }

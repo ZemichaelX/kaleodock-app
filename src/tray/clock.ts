@@ -25,9 +25,14 @@ function validLocale(locale: string): string[] {
   }
 }
 
+/** Windows' regional format for Intl, with en-GB after it for a name Intl can't read. */
+export function localesOf(locale: string): string[] {
+  return [...validLocale(locale), "en-GB"];
+}
+
 /** Formats the clock reads with: made once per format, not per tick. */
 export function clockFormatter(view: ClockView): (date: Date) => ClockText {
-  const locales = [...validLocale(view.locale), "en-GB"];
+  const locales = localesOf(view.locale);
   const time = new Intl.DateTimeFormat(locales, {
     hour: view.hour12 ? "numeric" : "2-digit",
     minute: "2-digit",

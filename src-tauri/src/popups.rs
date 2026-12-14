@@ -9,8 +9,8 @@
 //! menu always gets it, and a panel takes it from anything but a menu.
 //! Previews and tooltips wait while a menu or a panel is open, as the
 //! taskbar's do. The window takes the name of what holds it ("Kaleo Dock
-//! menu", "Kaleo Dock Control Center", "Kaleo Dock previews", "Kaleo Dock
-//! tooltip"), which is what Narrator reads.
+//! menu", "Kaleo Dock Control Center" or "Kaleo Dock clock", "Kaleo Dock
+//! previews", "Kaleo Dock tooltip"), which is what Narrator reads.
 //!
 //! Made a second after the dock is on screen (`preview::create_later`) and
 //! kept hidden until used. Everything here runs on the main thread.
@@ -160,6 +160,20 @@ pub fn claim(role: Role) -> Option<bool> {
         HOST.set(Some(host));
     }
     Some(covered)
+}
+
+/// Names the window for what `role` shows now, where one role shows more
+/// than one thing (a panel: the Control Center or the clock). Does nothing
+/// if another role holds it.
+pub fn rename(role: Role, title: &str) {
+    if let Some(host) = HOST.get()
+        && host.owner == Some(role)
+    {
+        // SAFETY: our own window; the title outlives the call.
+        if let Err(err) = unsafe { SetWindowTextW(host.hwnd, &HSTRING::from(title)) } {
+            warn!(%err, "popups: could not name the window");
+        }
+    }
 }
 
 /// `role` is off the screen: the window is free. Does nothing if another

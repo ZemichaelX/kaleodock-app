@@ -172,15 +172,6 @@ pub fn open_page(page: SettingsPage) {
     });
 }
 
-/// A click on the clock: Windows' calendar, until the clock's own flyout
-/// comes. Blocks while the shell starts it: call it off the IPC callback.
-pub fn open_calendar() {
-    info!("tray: opened Windows' calendar");
-    if let Err(err) = shell::open("ms-actioncenter:", None, false) {
-        warn!(%err, "tray: Windows' calendar did not open");
-    }
-}
-
 /// "Show seconds" from the clock's menu: saved to settings.json, keeping
 /// everything else in it, and shown at once. A file from a newer Kaleo
 /// Dock is never overwritten.

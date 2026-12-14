@@ -98,9 +98,8 @@ export const commands = {
 	openStart: (options?: InvokeOptions) => __TAURI_INVOKE<void>("open_start", undefined, options),
 	/**
 	 *  A click on a tile (or Enter on it): Wi-Fi, sound and battery open the
-	 *  Control Center above the tile (`anchor`, in the dock window), or close
-	 *  it if it is open from that tile. The clock opens Windows' calendar
-	 *  until its own flyout comes.
+	 *  Control Center above the tile (`anchor`, in the dock window), the clock
+	 *  its flyout; either closes if it is open from that tile.
 	 */
 	openTrayTile: (tile: TrayTile, anchor: PxRect, keyboard: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_tray_tile", { tile, anchor, keyboard }, options),
 	/**
@@ -599,7 +598,9 @@ export type PanelChanged_Serialize = PanelView | null;
 /**  Which panel is open. */
 export type PanelKind = 
 /**  The Control Center (Figma 882:43423). */
-"control";
+"control" | 
+/**  The clock's flyout (Figma 882:43448). */
+"clock";
 
 /**  A tray panel on screen (`panel`). */
 export type PanelView = {

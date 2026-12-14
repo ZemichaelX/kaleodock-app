@@ -1,7 +1,8 @@
-//! The tray's panels (Figma "Control Center" 882:43423): a big Clear glass
-//! panel in the popups' shared web view (`popups`). The Wi-Fi, sound and
-//! battery tiles open the Control Center. The tile that opened it shows
-//! Panel = Open (solid accent/tile) for as long as it is open.
+//! The tray's panels: a big Clear glass panel in the popups' shared web
+//! view (`popups`). The Wi-Fi, sound and battery tiles open the Control
+//! Center (Figma 882:43423); the clock opens its flyout (Figma 882:43448).
+//! The tile that opened it shows Panel = Open (solid accent/tile) for as
+//! long as it is open.
 //!
 //! A panel opens centred over its tile, the flyout gap (12 px) off the
 //! dock, and takes the keyboard. It closes on a second click on its tile,
@@ -15,7 +16,7 @@
 //! and sized to that, still clipped to one clear pixel, and only then
 //! revealed. A later size (the list opened) moves and resizes it in place.
 //!
-//! While it is open the tray thread reads the Control Center's radios,
+//! While the Control Center is open the tray thread reads its radios,
 //! brightness, microphone and devices (`tray::watch_control`); closed,
 //! nothing is read.
 //!
@@ -39,8 +40,12 @@ use crate::popups::{self, Role};
 
 /// The Control Center's width (Figma 882:43423), in DIP.
 pub const CONTROL_WIDTH_DIP: f64 = 360.0;
-/// Its height before the UI has measured one, in DIP: about the main view.
-const FIRST_HEIGHT_DIP: f64 = 340.0;
+/// The clock's flyout's width (Figma 882:43448), in DIP.
+pub const CLOCK_WIDTH_DIP: f64 = 320.0;
+/// Each panel's height before the UI has measured one, in DIP: about its
+/// main view.
+const FIRST_CONTROL_HEIGHT_DIP: f64 = 340.0;
+const FIRST_CLOCK_HEIGHT_DIP: f64 = 400.0;
 /// A big panel's corner radius (Figma 882:43423), in DIP.
 pub const RADIUS_DIP: f64 = 20.0;
 /// The longest the panel waits for the UI to lay it out, then shows anyway.
@@ -57,6 +62,7 @@ static SHOWN: Mutex<Option<PanelView>> = Mutex::new(None);
 
 struct Open {
     seq: u32,
+    kind: PanelKind,
     tile: TrayTile,
     /// The tile, on the screen, in physical pixels: a press on it is the
     /// click that closes the panel, not a press elsewhere.
@@ -74,8 +80,9 @@ struct Panels {
     hwnd: HWND,
     seq: u32,
     open: Option<Open>,
-    /// The height the UI last measured, so the next panel opens close to it.
-    last_height_dip: f64,
+    /// The heights the UI last measured (Control Center, clock), so the
+    /// next panel of that kind opens close to it.
+    last_height_dip: (f64, f64),
     painted: bool,
     shadow: SurfaceShadow,
 }
@@ -113,7 +120,7 @@ pub fn init(hwnd: HWND) {
                 hwnd,
                 seq: 0,
                 open: None,
-                last_height_dip: FIRST_HEIGHT_DIP,
+                last_height_dip: (FIRST_CONTROL_HEIGHT_DIP, FIRST_CLOCK_HEIGHT_DIP),
                 painted: false,
                 shadow: SurfaceShadow::default(),
             });
@@ -241,7 +248,31 @@ unsafe extern "system" fn reveal_late(hwnd: HWND, _msg: u32, id: usize, _time: u
     });
 }
 
+/// The panel a tile opens: the clock its flyout, the others the Control
+/// Center.
+fn kind_of(tile: TrayTile) -> PanelKind {
+    if tile == TrayTile::Clock {
+        PanelKind::Clock
+    } else {
+        PanelKind::Control
+    }
+}
+
+fn width_dip(kind: PanelKind) -> f64 {
+    match kind {
+        PanelKind::Control => CONTROL_WIDTH_DIP,
+        PanelKind::Clock => CLOCK_WIDTH_DIP,
+    }
+}
+
 impl Panels {
+    fn last_height(&mut self, kind: PanelKind) -> &mut f64 {
+        match kind {
+            PanelKind::Control => &mut self.last_height_dip.0,
+            PanelKind::Clock => &mut self.last_height_dip.1,
+        }
+    }
+
     fn open(&mut self, tile: TrayTile, anchor: PxRect, keyboard: bool) {
         let hid = self.hide().is_some();
         let Some(claimed) = popups::claim(Role::Panel) else {
@@ -264,7 +295,15 @@ impl Panels {
             i32::midpoint(tile_rect.left, tile_rect.right),
             i32::midpoint(tile_rect.top, tile_rect.bottom),
         );
-        let size_dip = (CONTROL_WIDTH_DIP, self.last_height_dip);
+        let kind = kind_of(tile);
+        popups::rename(
+            Role::Panel,
+            match kind {
+                PanelKind::Control => "Kaleo Dock Control Center",
+                PanelKind::Clock => "Kaleo Dock clock",
+            },
+        );
+        let size_dip = (width_dip(kind), *self.last_height(kind));
         let rect = place(
             dock.edge,
             dock.glass,
@@ -278,16 +317,19 @@ impl Panels {
         }
         let look = crate::tone::look_behind(rect, dock.scale, "panel");
         self.seq = self.seq.wrapping_add(1);
-        crate::tray::watch_control(true);
+        if kind == PanelKind::Control {
+            crate::tray::watch_control(true);
+        }
         set_shown(Some(PanelView {
             seq: self.seq,
-            kind: PanelKind::Control,
+            kind,
             tile,
             keyboard,
             look,
         }));
         self.open = Some(Open {
             seq: self.seq,
+            kind,
             tile,
             tile_rect,
             center,
@@ -319,7 +361,7 @@ impl Panels {
                 Some(reveal_late),
             )
         };
-        info!(seq = self.seq, ?tile, keyboard, "panels: opened");
+        info!(seq = self.seq, ?kind, ?tile, keyboard, "panels: opened");
     }
 
     /// The UI's size for `seq`: placed to it, then revealed (first time)
@@ -328,12 +370,20 @@ impl Panels {
         let Some(dock) = crate::dock::geometry() else {
             return;
         };
-        let Some(open) = self.open.as_mut().filter(|open| open.seq == seq) else {
+        let Some(kind) = self
+            .open
+            .as_ref()
+            .filter(|open| open.seq == seq)
+            .map(|open| open.kind)
+        else {
             return;
         };
         if size_dip.1.is_finite() && size_dip.1 > 0.0 {
-            self.last_height_dip = size_dip.1;
+            *self.last_height(kind) = size_dip.1;
         }
+        let Some(open) = self.open.as_mut() else {
+            return;
+        };
         if size_dip != open.size_dip {
             open.size_dip = size_dip;
             open.rect = place(
@@ -402,7 +452,9 @@ impl Panels {
         popup::veil(self.hwnd);
         popup::hide(self.hwnd);
         popups::release(Role::Panel);
-        crate::tray::watch_control(false);
+        if open.kind == PanelKind::Control {
+            crate::tray::watch_control(false);
+        }
         set_shown(None);
         Some(open)
     }

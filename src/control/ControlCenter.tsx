@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { CSSProperties, KeyboardEvent, PointerEvent, ReactNode } from "react";
+import { ClockFlyout } from "../clock/ClockFlyout";
 import { lookAttributes } from "../design/look";
 import { SystemGlyph } from "../design/SystemGlyph";
 import type { GlyphName } from "../design/glyphs";
@@ -373,9 +374,10 @@ function useReportSize(core: ControlCore, panel: PanelView | null) {
 }
 
 /**
- * The tray's panel in the popups' window: Clear glass with surface/cover
- * on top (Figma Clear/Panel), Guard over a mixed patch and Solid with
- * transparency effects off. The core places it the flyout gap above its
+ * The tray's panel in the popups' window, the Control Center or the
+ * clock's flyout: Clear glass with surface/cover on top (Figma
+ * Clear/Panel), Guard over a mixed patch and Solid with transparency
+ * effects off. The core places it the flyout gap above its
  * tile once the page says how big it is, and closes it on Esc or a click
  * elsewhere.
  */
@@ -392,12 +394,13 @@ export function Panel({ core }: PanelProps) {
     if (panel?.keyboard) root.current?.querySelector<HTMLElement>("button")?.focus();
   }, [panel, root]);
   if (!panel || !tray) return null;
+  const clock = panel.kind === "clock";
   return (
     <section
       ref={root}
-      className="cc kd-glass"
+      className={clock ? "cc cc-clock kd-glass" : "cc kd-glass"}
       role="dialog"
-      aria-label="Control Center"
+      aria-label={clock ? "Clock and calendar" : "Control Center"}
       {...lookAttributes(panel.look)}
       onKeyDown={(event) => {
         if (event.key === "Escape") {
@@ -406,7 +409,7 @@ export function Panel({ core }: PanelProps) {
         }
       }}
     >
-      <ControlCenter core={core} tray={tray} control={control} />
+      {clock ? <ClockFlyout clock={tray.clock} /> : <ControlCenter core={core} tray={tray} control={control} />}
     </section>
   );
 }
