@@ -453,6 +453,17 @@ fn install_hooks() {
     }
 }
 
+/// Who else wants to know when another program's window closes.
+static WINDOW_CLOSED: std::sync::OnceLock<crate::tray::Wake> = std::sync::OnceLock::new();
+
+/// `wake` runs, on the apps thread, each time a window of another program
+/// closes. The mirrored tray icons use it: Windows raises no event when an
+/// icon goes while the taskbar is hidden, but the app's windows close with
+/// it. Set once; later calls are ignored.
+pub fn on_window_closed(wake: crate::tray::Wake) {
+    let _ = WINDOW_CLOSED.set(wake);
+}
+
 unsafe extern "system" fn on_event(
     _hook: HWINEVENTHOOK,
     event: u32,
@@ -464,6 +475,11 @@ unsafe extern "system" fn on_event(
 ) {
     if object != OBJID_WINDOW.0 || child != CHILDID_SELF.cast_signed() || hwnd.is_invalid() {
         return;
+    }
+    if event == EVENT_OBJECT_DESTROY
+        && let Some(wake) = WINDOW_CLOSED.get()
+    {
+        wake();
     }
     with_state(|state| {
         let changed = match event {

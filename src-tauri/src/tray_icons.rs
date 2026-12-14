@@ -37,6 +37,12 @@ use crate::ipc::{MirroredIcon, TrayIconsChanged};
 /// How long the thread waits for the rest of a burst of events.
 const SETTLE: Duration = Duration::from_millis(120);
 
+/// After another program's window closes, a read this much later (one
+/// for a whole burst of windows). Windows raises no event when a tray icon
+/// goes while the taskbar is hidden (CI), and an app that ends closes its
+/// windows; by then it has usually taken its icon away.
+const AFTER_CLOSE: Duration = Duration::from_millis(500);
+
 /// After a change, one more read this much later.
 const RECHECK: Duration = Duration::from_millis(600);
 
@@ -70,6 +76,8 @@ enum Message {
     Changed,
     /// Explorer restarted: find its notification area again.
     Rebind,
+    /// Another program's window closed: an icon may have gone with it.
+    WindowClosed,
     Click(u32),
     Menu(u32),
 }
@@ -93,6 +101,7 @@ pub fn start(app: &AppHandle) {
     match spawned {
         Ok(_) => {
             let _ = SENDER.set(Mutex::new(sender));
+            kaleo_core::win::apps::on_window_closed(Arc::new(|| send(Message::WindowClosed)));
         }
         Err(err) => warn!(%err, "tray icons: no thread, so no other apps' icons"),
     }
@@ -189,6 +198,9 @@ fn run(app: &AppHandle, wakes: &Sender<Message>, messages: &Receiver<Message>) {
             plan.bind(&mut client, bind, now);
             read = true;
         }
+        if batch.contains(&Message::WindowClosed) {
+            plan.read_at(now + AFTER_CLOSE);
+        }
         read |= plan.reads_due(now);
         if read {
             refresh(app, &mut client, &mut pictures, &mut plan);
@@ -197,7 +209,7 @@ fn run(app: &AppHandle, wakes: &Sender<Message>, messages: &Receiver<Message>) {
             match message {
                 Message::Click(id) => report("click", client.click(id)),
                 Message::Menu(id) => report("menu", client.open_menu(id)),
-                Message::Changed | Message::Rebind => {}
+                Message::Changed | Message::Rebind | Message::WindowClosed => {}
             }
         }
     }
@@ -291,7 +303,11 @@ impl Plan {
     }
 
     fn recheck(&mut self, now: Instant) {
-        let at = now + RECHECK;
+        self.read_at(now + RECHECK);
+    }
+
+    /// A read by `at`, unless one is planned already by then.
+    fn read_at(&mut self, at: Instant) {
         if !self.reads.iter().any(|planned| *planned <= at) {
             self.reads.push(at);
         }

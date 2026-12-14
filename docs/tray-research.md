@@ -114,6 +114,12 @@ as a step of its own with full exit-path tests.
   time, never on a repeating timer; it also reads once 600 ms after each
   change. The log holds counts (icons, pictures, events heard), never
   tooltips.
+- Icons that go: Windows raises no event at all when an icon goes while
+  the taskbar is hidden (CI: nothing reached the dock, not even an event
+  the filter drops). An app that ends closes its windows, which the dock
+  already hears for its own list, so each time another program's window
+  closes the thread reads once 500 ms later, one read for a whole burst.
+  Nothing happens while no window closes.
 - Names: once an icon's tooltip changes, Windows 11 names it by the
   tooltip it came with, a space, then the new one (`Kaleo test icon Kaleo
   test icon renamed`). The dock drops that start: the name it first saw
