@@ -393,6 +393,21 @@ export function Panel({ core }: PanelProps) {
     // Opened from the keyboard: the first tile takes the focus.
     if (panel?.keyboard) root.current?.querySelector<HTMLElement>("button")?.focus();
   }, [panel, root]);
+  useEffect(() => {
+    // Esc closes it wherever the focus is in the window: opened with the
+    // mouse, nothing inside the panel has the focus yet.
+    if (!panel) return;
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        close();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [panel, close]);
   if (!panel || !tray) return null;
   const clock = panel.kind === "clock";
   return (
@@ -402,12 +417,6 @@ export function Panel({ core }: PanelProps) {
       role="dialog"
       aria-label={clock ? "Clock and calendar" : "Control Center"}
       {...lookAttributes(panel.look)}
-      onKeyDown={(event) => {
-        if (event.key === "Escape") {
-          event.preventDefault();
-          close();
-        }
-      }}
     >
       {clock ? <ClockFlyout clock={tray.clock} /> : <ControlCenter core={core} tray={tray} control={control} />}
     </section>

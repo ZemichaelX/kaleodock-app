@@ -204,6 +204,14 @@ describe("Panel", () => {
     expect(core.closePanel).toHaveBeenCalledWith(7);
   });
 
+  it("closes on Esc when opened with the mouse, with nothing inside focused", async () => {
+    const core = fakeCore({ panel: { ...panel, keyboard: false } });
+    await mounted(core);
+    expect(screen.getByRole("dialog", { name: "Control Center" }).contains(document.activeElement)).toBe(false);
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(core.closePanel).toHaveBeenCalledWith(7);
+  });
+
   it("shows the clock's flyout when the clock opened it, and Esc closes it", async () => {
     const core = fakeCore({ panel: { ...panel, kind: "clock", tile: "clock", keyboard: true } });
     await mounted(core);
