@@ -661,6 +661,10 @@ impl DockController {
     /// while the pointer is on the dock or the glass is moving, else the
     /// glass's band.
     fn reach(&self, placed: &Placed) -> Rect {
+        #[cfg(all(windows, feature = "bench"))]
+        if crate::bench::no_clip() {
+            return self.window_for(placed);
+        }
         if self.hover.on || self.moving.is_some() {
             self.window_for(placed)
         } else {

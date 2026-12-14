@@ -291,12 +291,14 @@ function Measure-Hover([string]$Label, [string]$Scenario, [int]$IdleSeconds, [in
     return $result
 }
 
-# The shipped case and the same without tooltips take 12
-# samples each, so their medians can be compared (the tooltip must not add
-# to the first hover).
+# The shipped case, the same without tooltips and the same with the window
+# never clipped to its glass take 12 samples each, so their medians can be
+# compared (neither the tooltip nor taking the clip off may add to the
+# first hover).
 $hover = @(
     Measure-Hover 'After 15 s idle, shipped (Low when idle)' 'hover-probe,renderer-limit' 15 12
     Measure-Hover 'After 15 s idle, shipped, without tooltips' 'hover-probe,renderer-limit,no-flyout' 15 12
+    Measure-Hover 'After 15 s idle, shipped, never clipped' 'hover-probe,renderer-limit,no-clip' 15 12
     Measure-Hover 'After 15 s idle, memory kept Normal' 'hover-probe,renderer-limit,memory-normal' 15
     Measure-Hover 'After 15 s idle, memory kept Normal, no shadow window' 'hover-probe,renderer-limit,memory-normal,no-shadow' 15
     Measure-Hover 'Warm: 1 s after the pointer left' 'hover-probe,renderer-limit' 1
