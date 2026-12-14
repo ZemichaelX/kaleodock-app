@@ -69,19 +69,6 @@ function Get-MirrorNames {
     }) -join ', ')
 }
 
-# A mirrored icon whose name matches $Pattern, or $null.
-function Find-MirrorButton([string]$Pattern) {
-    $hwnd = Get-DockHwnd
-    if ($hwnd -eq [IntPtr]::Zero) { return $null }
-    $condition = New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, "Other apps' icons")
-    $group = $Uia::FromHandle($hwnd).FindFirst($Tree::Descendants, $condition)
-    if ($null -eq $group) { return $null }
-    foreach ($button in $group.FindAll($Tree::Children, [Windows.Automation.Condition]::TrueCondition)) {
-        if ($button.Current.Name -match $Pattern) { return $button }
-    }
-    return $null
-}
-
 function Get-Centre($Element) {
     $r = $Element.Current.BoundingRectangle
     return [pscustomobject]@{ X = [int]($r.X + $r.Width / 2); Y = [int]($r.Y + $r.Height / 2) }
@@ -232,20 +219,18 @@ try {
     } | Out-Null
     Start-Sleep -Seconds 3
     if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer.exe }
-    # Either tooltip (a missed rename above should not fail this as well),
-    # matched by its start: the check is that the icon is back.
-    $back = $null
+    # The old Explorer's button (same name) can still be on the dock for a
+    # moment, so look only once the dock has read icons from the new
+    # Explorer, and afresh each time.
     try {
-        Wait-Until -TimeoutMs 30000 -What 'the icon after Explorer restarted' -Condition {
-            $null -ne (Find-MirrorButton ('^' + [regex]::Escape($Tip)))
+        Wait-Until -TimeoutMs 30000 -What "the dock reading the new Explorer's icons" -Condition {
+            (Read-LogSince $restartLog) -match "(?s)tray icons: watching Explorer's notification area attempt.*tray icons: changed icons=[1-9]"
         } | Out-Null
-        $back = Find-MirrorButton ('^' + [regex]::Escape($Tip))
     } catch { Write-Host "  ($($_.Exception.Message))" }
-    if ($back) {
-        Assert ($back.Current.Name -eq $Renamed) "after the restart it has the tooltip its app gave it last ($(Get-MirrorNames))"
-    }
+    $name = if ($renamed) { $Renamed } else { $Tip }
+    $back = Wait-DockButton $name 'the icon after Explorer restarted, with its last tooltip' 30000
     if (-not $back) { Write-Host "  the dock shows: $(Get-MirrorNames)" }
-    Assert ($null -ne $back) 'the icon comes back after Explorer restarts'
+    Assert ($null -ne $back) 'the icon comes back after Explorer restarts, with the tooltip its app gave it last'
 
     # Nothing changes now: the thread sleeps. Its planned work after the
     # restart ends 20 s after it binds; then 10 s with no change should
