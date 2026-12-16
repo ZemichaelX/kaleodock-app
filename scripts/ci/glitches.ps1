@@ -50,17 +50,17 @@ $Tree = [Windows.Automation.TreeScope]
 function Get-DockHwnd { [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock') }
 function Get-DockButton([string]$Pattern, [int]$TimeoutMs = 10000) {
     $any = New-Object Windows.Automation.PropertyCondition($Uia::IsControlElementProperty, $true)
-    $script:found = $null
+    $script:element = $null
     Wait-Until -TimeoutMs $TimeoutMs -What "dock button $Pattern" -Condition {
-        $script:found = @($Uia::FromHandle((Get-DockHwnd)).FindAll($Tree::Descendants, $any)) |
+        $script:element = @($Uia::FromHandle((Get-DockHwnd)).FindAll($Tree::Descendants, $any)) |
             Where-Object { $_.Current.Name -match $Pattern } | Select-Object -First 1
-        $null -ne $script:found
+        $null -ne $script:element
     } | Out-Null
-    $r = $script:found.Current.BoundingRectangle
+    $r = $script:element.Current.BoundingRectangle
     return [pscustomobject]@{
         X = [int]($r.X + $r.Width / 2); Y = [int]($r.Y + $r.Height / 2)
         Left = [int]$r.X; Top = [int]$r.Y; Width = [int]$r.Width; Height = [int]$r.Height
-        Name = $script:found.Current.Name
+        Name = $script:element.Current.Name
     }
 }
 
