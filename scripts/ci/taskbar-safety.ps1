@@ -561,6 +561,7 @@ if ($Alongside -eq 'TranslucentTB') {
 # at the glass the page draws, not at the top of the room the window keeps
 # above it for magnified icons.
 $bands = [System.Collections.Generic.List[object]]::new()
+$glassMisses = [System.Collections.Generic.List[string]]::new()
 Record 'Maximised windows end at the dock top: S, M, L at 100, 125, 150 and 175%' {
     $original = Get-DisplayResolution
     $resolution = Set-DisplayResolution 1920 1080
@@ -594,22 +595,35 @@ Record 'Maximised windows end at the dock top: S, M, L at 100, 125, 150 and 175%
                         Wait-Until -TimeoutMs 8000 -What "$size reserve=$reserve at $percent%" -Condition {
                             $win = Get-DockWindowRect
                             $max = Get-FrameBounds $notepad.MainWindowHandle
-                            # The page lays the glass out after the core
-                            # moves the window: waited for too.
-                            $glass = Get-DockGlassRect
-                            $script:seen = [pscustomobject]@{ Win = $win; Max = $max; Work = (Get-WorkArea).Bottom; Glass = $glass }
-                            $win.Top -eq $wantTop -and $win.Bottom -eq $wantBottom -and $max.Bottom -eq $wantWork -and $script:seen.Work -eq $wantWork -and
-                            ($null -ne $glass) -and ([math]::Abs($glass.Top - $wantTop) -le 1)
+                            $script:seen = [pscustomobject]@{ Win = $win; Max = $max; Work = (Get-WorkArea).Bottom }
+                            $win.Top -eq $wantTop -and $win.Bottom -eq $wantBottom -and $max.Bottom -eq $wantWork -and $script:seen.Work -eq $wantWork
                         } | Out-Null
                     } catch { $ok = $false }
                     $seen = $script:seen
+                    # The page lays the glass out after the core moves the
+                    # window: waited for too, then read off the screen as
+                    # well (UI Automation reports the box the page laid
+                    # out; the pixels show where it is drawn).
+                    $script:glass = $null
+                    try {
+                        Wait-Until -TimeoutMs 4000 -What "the glass at $wantTop" -Condition {
+                            $script:glass = Get-DockGlassRect
+                            ($null -ne $script:glass) -and ([math]::Abs($script:glass.Top - $wantTop) -le 1)
+                        } | Out-Null
+                    } catch { }
+                    $seen | Add-Member -NotePropertyName Glass -NotePropertyValue $script:glass
+                    $column = Get-ScreenColumn ([int](($seen.Win.Left + $seen.Win.Right) / 2)) ($wantTop - 3) ($wantTop + 4)
+                    Write-Host "  $size reserve=$reserve at $percent%: glass laid out from $(if ($script:glass) { $script:glass.Top } else { 'not found' }) (want $wantTop); screen at the middle, rows $($wantTop - 3) to $($wantTop + 4): $column"
+                    if (($null -eq $script:glass) -or ([math]::Abs($script:glass.Top - $wantTop) -gt 1)) {
+                        $glassMisses.Add("$size reserve=$reserve at $percent%: glass from $(if ($script:glass) { $script:glass.Top } else { 'not found' }), want $wantTop")
+                    }
                     $bands.Add([pscustomobject]@{
                         Scale = "$percent%"; Size = $size.ToUpper(); Keep = $reserve
                         Reserved = $screen.Bottom - $seen.Work; DockTop = $seen.Win.Top; GlassTop = $seen.Glass.Top; WindowTop = (Get-DockWindowFrame).Top; MaximisedBottom = $seen.Max.Bottom
                         Gap = $gap; Ok = $ok
                     })
                     $glassTop = if ($null -ne $seen.Glass) { $seen.Glass.Top } else { 'not found' }
-                    Assert $ok "$size reserve=$reserve at $percent%: dock $($seen.Win.Top)-$($seen.Win.Bottom) (want $wantTop-$wantBottom), glass the page draws from $glassTop, maximised bottom $($seen.Max.Bottom), work area $($seen.Work) (want $wantWork)"
+                    Assert $ok "$size reserve=$reserve at $percent%: dock $($seen.Win.Top)-$($seen.Win.Bottom) (want $wantTop-$wantBottom), maximised bottom $($seen.Max.Bottom), work area $($seen.Work) (want $wantWork)"
                     Assert ($seen.Win.Left -eq (PxAt $dockInset $scale)) "dock window should start at the inset ($($seen.Win.Left))"
                     if ($reserve) {
                         Assert ($seen.Max.Bottom -eq $seen.Win.Top) "maximised window bottom $($seen.Max.Bottom) must equal the dock top $($seen.Win.Top)"
@@ -623,7 +637,7 @@ Record 'Maximised windows end at the dock top: S, M, L at 100, 125, 150 and 175%
                     $frame = Get-DockWindowFrame
                     Assert ($frame.Top -lt $wantTop) "the dock's window keeps room above the glass ($($wantTop - $frame.Top) px)"
                     if ($reserve) {
-                        Assert (($null -ne $glass) -and ([math]::Abs($seen.Max.Bottom - $glass.Top) -le 1) -and ($seen.Work -gt $frame.Top)) "a maximised window ends at the glass ($($seen.Max.Bottom), glass $glassTop), not at the room above it ($($frame.Top))"
+                        Assert ($seen.Work -gt $frame.Top) "a maximised window ends at the glass ($($seen.Max.Bottom)), not at the room above it ($($frame.Top))"
                     }
                     # Clicks just outside the glass reach the app, through the shadow.
                     $x = $seen.Win.Left + 4
@@ -645,6 +659,8 @@ Record 'Maximised windows end at the dock top: S, M, L at 100, 125, 150 and 175%
         Remove-Item (Join-Path $script:DataDir 'settings.json') -Force -ErrorAction SilentlyContinue
     }
     Assert-Restored
+    # Every case first, so one run shows them all.
+    Assert ($glassMisses.Count -eq 0) "the glass the page lays out starts at the dock top in every case ($($glassMisses -join '; '))"
 }
 $bands | Format-Table -AutoSize | Out-String | Write-Host
 $bandRows = ($bands | ForEach-Object { "| $($_.Scale) | $($_.Size) | $($_.Keep) | $($_.Reserved) | $($_.Gap) | $($_.DockTop) | $($_.GlassTop) | $($_.WindowTop) | $($_.MaximisedBottom) | $(if ($_.Ok) { 'yes' } else { 'NO' }) |" }) -join "`n"

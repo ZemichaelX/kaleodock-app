@@ -165,6 +165,22 @@ function Get-DockGlassRect {
 
 function Get-DisplayScale { [KaleoCi.Native]::GetDpiForSystem() / 96.0 }
 
+# The screen's pixels down one column, rows $Top to $Bottom, as "#RRGGBB"
+# words: where something is drawn, as opposed to where it is laid out.
+function Get-ScreenColumn([int]$X, [int]$Top, [int]$Bottom) {
+    Add-Type -AssemblyName System.Drawing
+    $height = $Bottom - $Top + 1
+    $bitmap = New-Object Drawing.Bitmap 1, $height
+    $graphics = [Drawing.Graphics]::FromImage($bitmap)
+    try {
+        $graphics.CopyFromScreen($X, $Top, 0, 0, (New-Object Drawing.Size 1, $height))
+        return (0..($height - 1) | ForEach-Object { $c = $bitmap.GetPixel(0, $_); '#{0:X2}{1:X2}{2:X2}' -f $c.R, $c.G, $c.B }) -join ' '
+    } finally {
+        $graphics.Dispose()
+        $bitmap.Dispose()
+    }
+}
+
 function Get-WindowRect([IntPtr]$Hwnd) {
     $rect = New-Object KaleoCi.Native+RECT
     [void][KaleoCi.Native]::GetWindowRect($Hwnd, [ref]$rect)
