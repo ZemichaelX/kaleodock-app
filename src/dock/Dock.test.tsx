@@ -11,6 +11,8 @@ const placed: DockPlacement = {
   gapPx: 8,
   grownPx: 0,
   movePx: 0,
+  windowWidthPx: 0,
+  windowHeightPx: 0,
 };
 
 function fakeCore() {

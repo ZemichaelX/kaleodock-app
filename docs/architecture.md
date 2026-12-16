@@ -170,6 +170,16 @@ every scale (a unit test checks this from 100% to 350% on every edge). The
 UI lays the glass out from the core's physical pixel values for the same
 reason. The Windows 11 taskbar reserves 48 at 100%.
 
+WebView2 rounds the page up to whole CSS pixels: when the window's physical
+size over the scale is not a whole number (86 px at 125% is 68.8 CSS px), the
+page is 69 CSS px and its bottom 0.2 CSS px lie past the window's edge. A glass
+anchored to the page's bottom would then sit up to 2 physical px low, and
+the row between a maximised window and the glass would show the desktop. So
+the core also sends the window's physical size, and the UI measures the far
+sides (bottom and right) from the window, not the page (`overreach` in
+`glassLayout.ts`). The CI safety suite reads the screen row at the band's
+inner edge and checks that it is drawn glass, not the bare desktop.
+
 | Dock size | Height (DIP) | 100% | 125% | 150% | 175% | Share of a 1080 p screen at 100% |
 |---|---|---|---|---|---|---|
 | S | 48 | 56 | 70 | 84 | 98 | 5.2% |

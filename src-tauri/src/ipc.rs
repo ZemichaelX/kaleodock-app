@@ -77,6 +77,12 @@ pub struct DockPlacement {
     /// edge (negative: away from it). The UI animates it there with a
     /// transform, then calls `dockSettled`.
     pub move_px: i32,
+    /// The dock window's size. WebView2 rounds its page up to whole CSS
+    /// pixels, so the page can be up to 2 CSS px bigger than the window:
+    /// the UI measures the difference against these and keeps the glass
+    /// inside the window.
+    pub window_width_px: u32,
+    pub window_height_px: u32,
 }
 
 impl Default for DockPlacement {
@@ -89,6 +95,8 @@ impl Default for DockPlacement {
             gap_px: 8,
             grown_px: 0,
             move_px: 0,
+            window_width_px: 0,
+            window_height_px: 0,
         }
     }
 }

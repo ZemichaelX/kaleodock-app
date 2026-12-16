@@ -767,6 +767,8 @@ impl DockController {
                     0
                 },
                 move_px: travel,
+                window_width_px: px(window.width()),
+                window_height_px: px(window.height()),
             },
         );
     }

@@ -11,6 +11,7 @@ import { useFirstPaint } from "./useFirstPaint";
 import { usePlacement } from "./usePlacement";
 import { usePulse } from "./usePulse";
 import { useRaised } from "./useRaised";
+import { useViewport } from "./useViewport";
 import "./Dock.css";
 
 interface DockProps {
@@ -31,6 +32,7 @@ export function Dock({ core, tray, probe = false }: DockProps) {
   const glow = useRef<HTMLSpanElement>(null);
   usePulse(core, band, glow);
   const onRaised = useRaised(core, glass);
+  const page = useViewport();
   const [hovering, setHovering] = useState(false);
   const cancelTiming = useRef<(() => void) | undefined>(undefined);
   useEffect(() => () => cancelTiming.current?.(), []);
@@ -70,7 +72,7 @@ export function Dock({ core, tray, probe = false }: DockProps) {
         id="dock-glass"
         className="dock kd-glass"
         aria-label="Kaleo Dock"
-        style={glassStyle(placement, window.devicePixelRatio, moving || hovering)}
+        style={glassStyle(placement, window.devicePixelRatio, moving || hovering, page)}
         onContextMenu={(event) => {
           openMenu(event, false);
         }}

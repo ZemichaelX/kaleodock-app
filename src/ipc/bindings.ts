@@ -430,6 +430,14 @@ export type DockPlacement = {
 	 *  transform, then calls `dockSettled`.
 	 */
 	movePx: number,
+	/**
+	 *  The dock window's size. WebView2 rounds its page up to whole CSS
+	 *  pixels, so the page can be up to 2 CSS px bigger than the window:
+	 *  the UI measures the difference against these and keeps the glass
+	 *  inside the window.
+	 */
+	windowWidthPx: number,
+	windowHeightPx: number,
 };
 
 /**  Sent whenever the placement changes (display change, Explorer restart). */

@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import type { DockCore, DockPlacement } from "../ipc/core";
 
+// The window's size is unknown until the core says: 0 makes the glass
+// anchor to the page's own sides (see glassLayout's `overreach`).
 const initial: DockPlacement = {
   edge: "bottom",
   size: "m",
@@ -9,6 +11,8 @@ const initial: DockPlacement = {
   gapPx: 8,
   grownPx: 0,
   movePx: 0,
+  windowWidthPx: 0,
+  windowHeightPx: 0,
 };
 
 /** The dock's placement, kept in sync with the core's single copy. */
