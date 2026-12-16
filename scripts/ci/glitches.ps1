@@ -180,7 +180,7 @@ $script:captionPeak = [Collections.Generic.Dictionary[string, double]]::new()
 function Test-DockFrames([string]$Scenario, $Rec, $Shots, $Rest) {
     $box = @(($script:frame.Left - 8), ($script:frame.Top - 24), ($script:frame.Right + 8), ($script:frame.Bottom))
     $dock = (Get-DockHwnd).ToInt64()
-    $peak = 0.0
+    $peak = 0.0; $best = -1
     for ($i = 0; $i -lt $Shots.Count; $i++) {
         $s = $Shots[$i]
         if ([KaleoCi.Probe]::IsResizeCursor($s.Cursor)) {
@@ -195,9 +195,13 @@ function Test-DockFrames([string]$Scenario, $Rec, $Shots, $Rest) {
             }
         }
         $look = Get-DockLook $Rec $s
-        $peak = [Math]::Max($peak, $look.Score)
+        if ($look.Score -gt $peak) { $peak = $look.Score; $best = $i }
         $red = $look.Red - $Rest.Red
-        if ($look.Score -ge 0.8 -or $red -gt 12) {
+        # A caption drawn into the dock's surface shows faintly, blended
+        # with what is behind, so it matches the reference less than fully.
+        # Frames with no caption stay under 0.15 (this build, every
+        # scenario); 787ee74's hover frames reach 0.57.
+        if ($look.Score -ge 0.4 -or $red -gt 12) {
             Found 'caption' $Scenario "the $($look.What) matches $($look.Score.ToString('0.00')), $red red pixels; region $($s.RegionKinds[0]) $($s.Regions[0].Left),$($s.Regions[0].Top)-$($s.Regions[0].Right),$($s.Regions[0].Bottom)" $Rec $Shots $i $box
         }
     }
@@ -205,6 +209,10 @@ function Test-DockFrames([string]$Scenario, $Rec, $Shots, $Rest) {
     $key = $Scenario -replace ' \(.*$', ''
     [void]$script:captionPeak.TryGetValue($key, [ref]$was)
     $script:captionPeak[$key] = [Math]::Max($was, $peak)
+    # The closest frame to a caption in each scenario, for the record.
+    if ($best -ge 0 -and $peak -gt $was -and $peak -ge 0.3) {
+        Write-Crop $Rec $Shots[$best] $box[0] $box[1] $box[2] $box[3] "closest-caption-$($key -replace '\W+', '-')"
+    }
 }
 
 # Records the dock's area while $Act runs, then judges every frame.
@@ -445,6 +453,8 @@ try {
     Remove-Item (Join-Path $script:DataDir 'settings.json') -ErrorAction SilentlyContinue
     $backdrop = Start-Backdrop '#D8D4CC'
     function Start-Watched {
+    # A new start is a new popups' window.
+    $script:popup = [IntPtr]::Zero
     $env:KALEO_TRAY_SAMPLE = (@{
             battery = @{ percent = 18; charging = $true; plugged = $true }
             wifi = @{ state = 'connected'; name = 'Home'; bars = 4 }
@@ -777,7 +787,7 @@ Note ''
 Note "### $Name, verdict"
 Note ''
 Note "Frames grabbed at a median $($median.ToString('0')) a second (lowest $(if ($rates.Count) { $rates[0].ToString('0') } else { 0 }))."
-Note "Best caption match per scenario (0 to 1, flagged from 0.8): $(($script:captionPeak.GetEnumerator() | ForEach-Object { "$($_.Key) $($_.Value.ToString('0.00'))" }) -join '; ')."
+Note "Best caption match per scenario (0 to 1, flagged from 0.4): $(($script:captionPeak.GetEnumerator() | ForEach-Object { "$($_.Key) $($_.Value.ToString('0.00'))" }) -join '; ')."
 Note ''
 Note '| Glitch | Frames | Where |'
 Note '|---|---|---|'
