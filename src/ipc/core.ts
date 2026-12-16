@@ -84,6 +84,12 @@ export interface DockCore extends IconSource {
   /** Esc: the keyboard goes back to the window that had it. */
   returnKeyboard: () => Promise<void>;
   setActive: (active: boolean) => Promise<void>;
+  /**
+   * What the dock draws beyond its glass: a drag's lift (`lifted`) and the
+   * magnified icons (physical px, from the window's top left). The window
+   * takes the pointer on the glass and these only.
+   */
+  setRaised: (lifted: boolean, icons: PxRect[]) => Promise<void>;
   reportHoverFrame: (latencyUs: number) => Promise<void>;
   /** Whether the dock follows reduced motion; logged by the core. */
   reportMotion: (reduced: boolean) => Promise<void>;
@@ -233,6 +239,7 @@ export const tauriCore: DockCore = {
   dockPressed: (onIcon, opener) => commands.dockPressed(onIcon, opener),
   returnKeyboard: () => commands.returnKeyboard(),
   setActive: (active) => commands.setDockActive(active),
+  setRaised: (lifted, icons) => commands.setDockRaised(lifted, icons),
   reportHoverFrame: (latencyUs) => commands.reportHoverFrame(latencyUs),
   reportMotion: (reduced) => commands.reportMotion(reduced),
   onPulse: (listener) =>

@@ -130,14 +130,28 @@ would swallow clicks meant for the app behind it (a maximised browser's
 scrollbar arrow, for example). Hover magnification grows icons beyond the
 glass, so the window always has 16 DIP (on the M dock, scaled with the
 size) of room on its inner side, and the glass is anchored to the
-screen-edge side (`grownPx` in the placement). While the pointer is off the
-dock the window is clipped to the glass's band (its region), so the room
-neither shows nor takes the pointer. The pointer arriving takes the clip
-off; it comes back 320 ms after the pointer leaves, once the icons are
-back. Only the clip changes: the window was once resized for hover
-instead, and Windows showed one frame of the old picture in the new
-rectangle at every crossing (the dock a room's height too high, icons
-dimmed). CI watches frames across 40 crossings for that (`design.ps1`).
+screen-edge side (`grownPx` in the placement). The window is clipped (its
+region) to the glass's band plus a box for each icon magnify has grown
+past the glass, which the page reports every frame they move
+(`src/dock/raised.ts`, `set_dock_raised`; a box is counted at the bigger of
+its spring and its target, so it is ahead of the icon as it grows). So the
+clear room above the icons neither shows nor takes the pointer, magnified
+or not: a click there reaches the window behind at once, as on the
+taskbar. During a drag (something lifted into the room) and while the
+dock moves the whole window is unclipped; a drag's lift clips again 250 ms
+after it lands. The same shape answers "is the pointer on the dock" for
+the previews and the icon drag (`dock::takes_pointer`). Only the clip
+changes: the window was once resized for hover instead, and Windows
+showed one frame of the old picture in the new rectangle at every
+crossing (the dock a room's height too high, icons
+dimmed). CI watches frames across 40 crossings for that, and clicks just
+above a magnified icon, which must reach the window behind (`design.ps1`).
+
+Anything that measures the dock (auto-hide's "a window is in the way",
+fullscreen detection, the Island's position, popups' anchors) uses the
+glass (`Geometry.glass`, `placed.glass`), never the window: the window is
+taller than the glass by the room, and the reservation is the glass and
+its gap only.
 
 ## Reserved space
 

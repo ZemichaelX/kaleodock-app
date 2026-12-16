@@ -48,17 +48,13 @@ fn rect_of(window: IconWindow) -> Option<Rect> {
     }
 }
 
-/// The part of the window that takes the pointer now: for the dock, its
-/// room for magnified icons only while the pointer is on it.
-fn reach_of(window: IconWindow) -> Option<Rect> {
+/// Whether `window` takes the pointer at the screen point `point`: for the
+/// dock, its glass and magnified icons, not the clear room above them.
+fn takes(window: IconWindow, (x, y): (i32, i32)) -> bool {
     match window {
-        IconWindow::Dock => crate::dock::geometry().map(|dock| dock.reach),
-        IconWindow::Hidden => crate::panel::hidden_rect(),
+        IconWindow::Dock => crate::dock::takes_pointer(x, y),
+        IconWindow::Hidden => crate::panel::hidden_rect().is_some_and(|rect| rect.contains(x, y)),
     }
-}
-
-fn contains(rect: Rect, (x, y): (i32, i32)) -> bool {
-    x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom
 }
 
 /// The window under a point on the screen. Hidden icons first: it sits
@@ -66,7 +62,7 @@ fn contains(rect: Rect, (x, y): (i32, i32)) -> bool {
 fn under(point: (i32, i32)) -> Option<IconWindow> {
     [IconWindow::Hidden, IconWindow::Dock]
         .into_iter()
-        .find(|window| reach_of(*window).is_some_and(|rect| contains(rect, point)))
+        .find(|window| takes(*window, point))
 }
 
 /// `x`, `y` in `from` as a point on the screen.

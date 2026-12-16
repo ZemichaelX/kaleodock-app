@@ -8,7 +8,7 @@ use windows::Win32::Graphics::Dwm::{
     DWM_BB_BLURREGION, DWM_BB_ENABLE, DWM_BLURBEHIND, DwmEnableBlurBehindWindow, DwmFlush,
 };
 use windows::Win32::Graphics::Gdi::{
-    CreateRectRgn, CreateRoundRectRgn, DeleteObject, SetWindowRgn,
+    CombineRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject, RGN_OR, SetWindowRgn,
 };
 use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use windows::Win32::UI::Input::KeyboardAndMouse::{INPUT, INPUT_MOUSE, SendInput};
@@ -199,6 +199,33 @@ pub fn clip(hwnd: HWND, rect: Option<Rect>) {
     };
     // SAFETY: plain values; the region is handed to the window below.
     let region = unsafe { CreateRectRgn(rect.left, rect.top, rect.right, rect.bottom) };
+    give_region(hwnd, region, false);
+}
+
+/// Clips `hwnd` (ours) to the union of `parts`, in the window's own
+/// physical pixels, as `clip` does for one rectangle. With no parts the
+/// clip comes off.
+pub fn clip_parts(hwnd: HWND, parts: &[Rect]) {
+    let Some((first, rest)) = parts.split_first() else {
+        clip(hwnd, None);
+        return;
+    };
+    // SAFETY: plain values; the region is handed to the window below.
+    let region = unsafe { CreateRectRgn(first.left, first.top, first.right, first.bottom) };
+    if region.is_invalid() {
+        return;
+    }
+    for part in rest {
+        // SAFETY: plain values; this region is freed below.
+        let piece = unsafe { CreateRectRgn(part.left, part.top, part.right, part.bottom) };
+        if piece.is_invalid() {
+            continue;
+        }
+        // SAFETY: both regions are live and ours; `region` takes the union.
+        let _ = unsafe { CombineRgn(Some(region), Some(region), Some(piece), RGN_OR) };
+        // SAFETY: `piece` is ours and no longer used.
+        let _ = unsafe { DeleteObject(piece.into()) };
+    }
     give_region(hwnd, region, false);
 }
 

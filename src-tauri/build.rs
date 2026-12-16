@@ -49,6 +49,7 @@ fn main() {
         "scroll_preview",
         "set_brightness",
         "set_dock_active",
+        "set_dock_raised",
         "set_mic_muted",
         "set_muted",
         "set_output",

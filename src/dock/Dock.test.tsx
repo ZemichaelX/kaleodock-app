@@ -31,6 +31,7 @@ function fakeCore() {
     settled: vi.fn(() => Promise.resolve()),
     openMenu: vi.fn<(keyboard: boolean) => Promise<void>>(() => Promise.resolve()),
     setActive: vi.fn<(active: boolean) => Promise<void>>(() => Promise.resolve()),
+    setRaised: vi.fn<(lifted: boolean, icons: PxRect[]) => Promise<void>>(() => Promise.resolve()),
     reportHoverFrame: vi.fn<(latencyUs: number) => Promise<void>>(() => Promise.resolve()),
     reportMotion: vi.fn(() => Promise.resolve()),
     onPulse: vi.fn((next: () => void) => {
@@ -136,6 +137,32 @@ describe("Dock", () => {
     fireEvent.pointerEnter(band);
     fireEvent.pointerLeave(band);
     expect(core.setActive.mock.calls).toEqual([[true], [false]]);
+  });
+
+  it("tells the core while a drag lifts something above the glass, until it has landed", async () => {
+    vi.useFakeTimers();
+    try {
+      const { core } = fakeCore();
+      render(<Dock core={core} />);
+      const dock = screen.getByRole("navigation");
+      const tile = document.createElement("span");
+      dock.append(tile);
+      tile.dataset.dragging = "";
+      await act(() => Promise.resolve());
+      expect(core.setRaised.mock.calls).toEqual([[true, []]]);
+      delete tile.dataset.dragging;
+      await act(() => Promise.resolve());
+      expect(core.setRaised).toHaveBeenCalledTimes(1);
+      act(() => {
+        vi.advanceTimersByTime(250);
+      });
+      expect(core.setRaised.mock.calls).toEqual([
+        [true, []],
+        [false, []],
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("reports how long a hover took to reach its first frame, once per arrival", () => {

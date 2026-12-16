@@ -5,7 +5,8 @@
 # after the shortcut, the app menu, the window menu, the dock's menu, the
 # tooltips (an app, an app with windows, Start) and an app dragged off the
 # dock, and 20 crossings of the dock's edge (light, both scales) watched
-# frame by frame: nothing may move or dim. Then the popups' own tone: a
+# frame by frame: nothing may move or dim; and clicks just above a
+# magnified icon, which must reach the window behind. Then the popups' own tone: a
 # menu over a white window, a black one and one half of each, and an app
 # dragged off the dock over black. Then
 # Windows' transparency effects switched off and on again while the dock
@@ -231,6 +232,80 @@ function Watch-EdgeCrossings([double]$Scale) {
     Assert (($result.Crossings -ge 20) -and ($missed -lt 1e-6)) "$script:prefix the crossing check would catch a one-frame jump at every crossing ($perSecond grabs a second, $($result.Crossings) crossings in and out; missed with odds $($missed.ToString('0.0e0')))"
     Assert ($result.WorstMoved -le 0.005) "$script:prefix no frame across 20 crossings moves the dock (worst: $([math]::Round($result.WorstMoved * 100, 2))% of the first icons' columns changed)"
     Assert ($result.WorstDimmed -le 0.05) "$script:prefix no frame across 20 crossings dims the icons (worst: $([math]::Round($result.WorstDimmed * 100, 2))% darker)"
+}
+
+# The clear room above the dock takes no clicks, an icon magnified or not:
+# the window takes the pointer on the glass and the magnified icons only
+# (dock.rs, Clip), as the taskbar never takes clicks above itself. The
+# pointer rests on File Explorer until the window's shape reaches the
+# magnified icon's top, then jumps straight up and clicks at once: a
+# window behind the dock gets the click. Twice: in the room between the
+# window's top and that icon (inside the dock's window, so the check
+# bites), and 10 px above the icon as drawn, which at 100% is just past
+# the window's top (the room is 16 px; the icon reaches 6 px into it).
+function Test-ClickAbove([double]$Scale) {
+    try { Watch-ClickAbove $Scale } catch { Assert $false "$script:prefix clicks above the magnified icons: $($_.Exception.Message)" }
+}
+function Watch-ClickAbove([double]$Scale) {
+    $hwnd = Get-DockHwnd
+    $log = Join-Path $work "clicks-$script:prefix.txt"
+    Remove-Item $log -Force -ErrorAction SilentlyContinue
+    Move-Pointer 0 0
+    $backdrop = Start-Backdrop '#D8D4CC' -ClickLog $log
+    try {
+        Start-Sleep -Milliseconds 600
+        $frame = Get-DockWindowFrame
+        $band = Get-DockWindowRect
+        $icon = Wait-Button '^File Explorer'
+        # At rest: magnify grows the icon to 1.35 from its bottom
+        # (magnify.ts, Apps.css).
+        $box = $icon.Current.BoundingRectangle
+        $c = Get-Centre $icon
+        $drawnTop = [int][math]::Floor($box.Bottom - 1.35 * $box.Height)
+        $slack = [int][math]::Ceiling(4 * $Scale)
+        foreach ($where in 'room', 'above') {
+            Move-Pointer $c.X $c.Y
+            $script:reach = $null
+            try {
+                Wait-Until -TimeoutMs 2000 -What "the window's shape up to the magnified icon" -Condition {
+                    $script:reach = Get-DockWindowRect
+                    $script:reach.Top -le $drawnTop
+                } | Out-Null
+            } catch { }
+            $top = $script:reach.Top
+            Assert (($top -le $drawnTop) -and ($top -ge $drawnTop - $slack)) "$script:prefix File Explorer magnified: the dock takes the pointer up to its top and no further (shape from $top, icon drawn from $drawnTop, glass $($band.Top), window $($frame.Top))"
+            if ($where -eq 'room') {
+                $y = [int][math]::Floor(($frame.Top + $top) / 2)
+                $what = "in the room above it ($y, window from $($frame.Top))"
+                Assert (($y -ge $frame.Top) -and ($y -lt $top)) "$script:prefix the click $what is inside the dock's window, above the magnified icon"
+            } else {
+                $y = $drawnTop - [int][math]::Round(10 * $Scale)
+                $what = "10 px above it ($y)"
+            }
+            $under = Get-WindowAtPoint $c.X $y
+            Assert ($under -ne $hwnd) "$script:prefix while File Explorer is magnified, the point $what belongs to the window behind, not the dock"
+            $before = @(Get-Content $log -ErrorAction SilentlyContinue).Count
+            Send-PointerTo $c.X $y
+            [KaleoCi.Native]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero) # LEFTDOWN
+            [KaleoCi.Native]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero) # LEFTUP
+            $script:clicks = @()
+            try {
+                Wait-Until -TimeoutMs 3000 -What 'the click in the window behind' -Condition {
+                    $script:clicks = @(Get-Content $log -ErrorAction SilentlyContinue)
+                    $script:clicks.Count -gt $before
+                } | Out-Null
+            } catch { }
+            $new = @($script:clicks | Select-Object -Skip $before)
+            $hit = @($new | Where-Object {
+                    $p = $_ -split ','
+                    ($p.Count -eq 2) -and ([math]::Abs([int]$p[0] - $c.X) -le 1) -and ([math]::Abs([int]$p[1] - $y) -le 1)
+                })
+            Assert ($hit.Count -eq 1) "$script:prefix a click $what, straight off the magnified icon, reaches the window behind the dock (it got: $($new -join '; '))"
+        }
+    } finally {
+        Stop-Backdrop $backdrop
+        Move-Pointer 0 0
+    }
 }
 
 # Whether this machine draws Windows' blur behind a window at all
@@ -1296,7 +1371,14 @@ try {
                 # The glass's top, with the pointer away (on the dock, the
                 # window's room for magnified icons shows too).
                 $glassTop = (Get-DockWindowRect).Top
-                if ($tone -eq 'light') { Test-EdgeCrossings ($percent / 100) }
+                if ($tone -eq 'light') {
+                    Test-EdgeCrossings ($percent / 100)
+                    Test-ClickAbove ($percent / 100)
+                    # The clicks took the front: Mail goes back in front.
+                    Set-Front $mailProcess.MainWindowHandle
+                    Wait-Button '^Mail, 1 window, in front' | Out-Null
+                    Start-Sleep -Milliseconds 300
+                }
 
                 # Magnify: the pointer on Mail, the spring settled, before
                 # the previews' 400 ms.

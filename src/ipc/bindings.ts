@@ -143,6 +143,15 @@ export const commands = {
 	setBrightness: (percent: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_brightness", { percent }, options),
 	/**  The pointer entered (`true`) or left (`false`) the dock. */
 	setDockActive: (active: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_dock_active", { active }, options),
+	/**
+	 *  What the dock draws beyond its glass, into the room for magnified
+	 *  icons: the window shows and takes the pointer only there and on the
+	 *  glass, so a click in the clear room above the icons reaches the window
+	 *  behind. `lifted`: a drag lifts something into the room, and the whole
+	 *  window takes the pointer until it lands. `icons`: the magnified icons,
+	 *  in physical pixels from the window's top left.
+	 */
+	setDockRaised: (lifted: boolean, icons: PxRect[], options?: InvokeOptions) => __TAURI_INVOKE<void>("set_dock_raised", { lifted, icons }, options),
 	/**  The sound tile's speaker: mute or unmute. */
 	setMuted: (muted: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_muted", { muted }, options),
 	/**

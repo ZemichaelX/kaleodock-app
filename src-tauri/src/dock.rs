@@ -35,12 +35,9 @@ pub const LABEL: &str = crate::DOCK_LABEL;
 /// changed" until the window passes, so a fight can't burn CPU.
 const MAX_PLACEMENTS: u32 = 30;
 /// Room for magnified icons beyond the glass, in DIPs on the M dock
-/// (scaled with the dock size). The window always has it; it takes the
-/// pointer only while the pointer is on the dock.
+/// (scaled with the dock size). The window always has it; of it, only what
+/// the page draws there (magnified icons) shows and takes the pointer.
 const HOVER_ROOM_DIP: f64 = 16.0;
-/// The room keeps the pointer this long after it leaves, so the icons
-/// shrink back before the room stops drawing.
-const HOVER_ROOM_LINGER: Duration = Duration::from_millis(320);
 const PLACEMENT_WINDOW: Duration = Duration::from_secs(10);
 
 /// If the UI never says its gap animation ended (a hung web view), the dock
@@ -144,12 +141,10 @@ pub struct Geometry {
     pub edge: Edge,
     pub scale: f64,
     pub monitor: Rect,
-    /// The dock window right now (the web view's origin).
+    /// The dock window right now (the web view's origin). It includes the
+    /// room for magnified icons, which is mostly clear: measure the dock by
+    /// `glass`, and ask `takes_pointer` what is under the pointer.
     pub window: Rect,
-    /// The part of the window that takes the pointer now: all of it while
-    /// the pointer is on the dock, else the glass's band without the room
-    /// for magnified icons.
-    pub reach: Rect,
     /// The glass itself: what a menu, the previews or the tooltip opened
     /// from the dock sit a flyout gap from.
     pub glass: Rect,
@@ -177,22 +172,38 @@ struct DockController {
     fullscreen: bool,
     placements: u32,
     placement_window_start: Instant,
-    hover: Hover,
+    raised: Raised,
+    /// The clip last given to the window, so an unchanged shape isn't set
+    /// again.
+    clipped: Option<Clip>,
 }
 
 /// Esc is held for a drag in progress (main thread only).
 static ESCAPE_HELD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// While the pointer is on the dock, the room for magnified icons takes
-/// the pointer and shows; otherwise the window is clipped to the glass's
-/// band. The window itself never changes for hover: a resize let Windows
-/// show one frame of the old picture in the new place (the dock a room's
-/// height too high).
+/// The parts of the dock window that show and take the pointer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Clip {
+    /// All of it.
+    Whole,
+    /// These, in the window's own pixels.
+    Parts(Vec<Rect>),
+}
+
+/// What the page draws beyond the glass, into the room for magnified
+/// icons. The window is clipped to the glass's band and these, so the rest
+/// of the room never takes the pointer: a click just above the icons
+/// reaches the window behind, as on the taskbar. The window itself never
+/// changes for hover: a resize let Windows show one frame of the old
+/// picture in the new place (the dock a room's height too high).
 #[derive(Debug, Default)]
-struct Hover {
-    on: bool,
-    /// Bumped on every arrival or departure, so a stale "leave" is ignored.
-    token: u64,
+struct Raised {
+    /// A drag lifts what it carries into the room: all of the window takes
+    /// the pointer, which the drag holds anyway.
+    lifted: bool,
+    /// The magnified icons, in the window's own physical pixels, a little
+    /// ahead of how they are drawn (where they are growing to).
+    icons: Vec<Rect>,
 }
 
 thread_local! {
@@ -221,7 +232,6 @@ pub fn geometry() -> Option<Geometry> {
             scale: placed.scale,
             monitor: placed.monitor,
             window: dock.window_for(&placed),
-            reach: dock.reach(&placed),
             glass: placed.glass,
         });
     });
@@ -238,9 +248,35 @@ pub fn tone_changed() {
     with_dock(DockController::redraw_shadow);
 }
 
-/// The pointer arrived on the dock (`true`) or left it (`false`).
-pub fn set_hover<R: Runtime>(app: &AppHandle<R>, on: bool) {
-    let _ = app.run_on_main_thread(move || with_dock(|dock| dock.set_hover(on)));
+/// The page drew something beyond the glass: magnified `icons` (in the
+/// window's physical pixels), or a lifted drag.
+pub fn set_raised<R: Runtime>(app: &AppHandle<R>, lifted: bool, icons: Vec<Rect>) {
+    let _ = app.run_on_main_thread(move || {
+        with_dock(|dock| {
+            dock.raised = Raised { lifted, icons };
+            dock.apply_reach();
+        });
+    });
+}
+
+/// Whether the dock window takes the pointer at the screen point `x`, `y`
+/// (physical pixels): on the glass's band or a magnified icon, not the clear
+/// room above them. Main thread only.
+pub fn takes_pointer(x: i32, y: i32) -> bool {
+    let mut takes = false;
+    with_dock(|dock| {
+        let Some(placed) = dock.placed else {
+            return;
+        };
+        let window = dock.window_for(&placed);
+        takes = match dock.hit(&placed) {
+            Clip::Whole => window.contains(x, y),
+            Clip::Parts(parts) => parts
+                .iter()
+                .any(|part| part.offset(window.left, window.top).contains(x, y)),
+        };
+    });
+    takes
 }
 
 /// The UI finished animating the glass to its new place.
@@ -301,7 +337,8 @@ pub fn start(
         fullscreen: false,
         placements: 0,
         placement_window_start: Instant::now(),
-        hover: Hover::default(),
+        raised: Raised::default(),
+        clipped: None,
     }));
     shell_window::attach(
         hwnd,
@@ -563,6 +600,8 @@ impl DockController {
             "dock placed"
         );
         self.placed = Some(placed);
+        // The window was moved: give it its clip again, whatever it had.
+        self.clipped = None;
         self.apply_reach();
         crate::tone::placed(placed.monitor, placed.glass);
         self.draw_shadow(&placed);
@@ -612,6 +651,7 @@ impl DockController {
         self.move_count += 1;
         let token = self.move_count;
         self.moving = Some((token, to));
+        self.clipped = None;
         self.apply_reach();
         let travel =
             span.outer_offset(&from.glass, self.edge) - span.outer_offset(&to.glass, self.edge);
@@ -639,6 +679,8 @@ impl DockController {
         let window = self.window_for(&placed);
         self.move_window(window);
         self.placed = Some(placed);
+        // The window was moved: give it its clip again, whatever it had.
+        self.clipped = None;
         self.apply_reach();
         self.draw_shadow(&placed);
         self.show_shadow();
@@ -657,67 +699,42 @@ impl DockController {
         placed.window.grown_inward(self.edge, room)
     }
 
-    /// The part of `placed`'s window that takes the pointer now: all of it
-    /// while the pointer is on the dock or the glass is moving, else the
-    /// glass's band.
-    fn reach(&self, placed: &Placed) -> Rect {
+    /// The parts of `placed`'s window that show and take the pointer now,
+    /// in the window's own pixels: the glass's band and the magnified
+    /// icons; all of it while the glass travels (the window spans both
+    /// places) or a drag lifts something into the room.
+    fn hit(&self, placed: &Placed) -> Clip {
         #[cfg(all(windows, feature = "bench"))]
         if crate::bench::no_clip() {
-            return self.window_for(placed);
+            return Clip::Whole;
         }
-        if self.hover.on || self.moving.is_some() {
-            self.window_for(placed)
-        } else {
-            placed.window
+        if self.moving.is_some() || self.raised.lifted {
+            return Clip::Whole;
         }
+        Clip::Parts(kaleo_core::appbar::hit_parts(
+            self.window_for(placed),
+            placed.window,
+            &self.raised.icons,
+        ))
     }
 
-    fn set_hover(&mut self, on: bool) {
-        self.hover.token += 1;
-        if on {
-            if !self.hover.on {
-                self.hover.on = true;
-                self.apply_reach();
-            }
-            return;
-        }
-        let token = self.hover.token;
-        let app = self.app.clone();
-        tauri::async_runtime::spawn(async move {
-            tokio::time::sleep(HOVER_ROOM_LINGER).await;
-            let _ = app.run_on_main_thread(move || {
-                with_dock(|dock| {
-                    if dock.hover.token == token && dock.hover.on {
-                        dock.hover.on = false;
-                        dock.apply_reach();
-                    }
-                });
-            });
-        });
-    }
-
-    /// Clips the window to the part that takes the pointer now. Only the
-    /// clip changes: the window keeps its size and place, so the glass and
-    /// the icons never move, and the room is clear when it's clipped away.
-    fn apply_reach(&self) {
+    /// Clips the window to the parts that show and take the pointer now.
+    /// Only the clip changes: the window keeps its size and place, so the
+    /// glass and the icons never move, and the clear room above them lets
+    /// the pointer through.
+    fn apply_reach(&mut self) {
         let Some(placed) = self.placed else {
             return;
         };
-        let window = self.window_for(&placed);
-        let reach = self.reach(&placed);
-        if reach == window {
-            kaleo_core::win::popup::clip(self.hwnd, None);
-        } else {
-            kaleo_core::win::popup::clip(
-                self.hwnd,
-                Some(Rect {
-                    left: reach.left - window.left,
-                    top: reach.top - window.top,
-                    right: reach.right - window.left,
-                    bottom: reach.bottom - window.top,
-                }),
-            );
+        let hit = self.hit(&placed);
+        if self.clipped.as_ref() == Some(&hit) {
+            return;
         }
+        match &hit {
+            Clip::Whole => kaleo_core::win::popup::clip(self.hwnd, None),
+            Clip::Parts(parts) => kaleo_core::win::popup::clip_parts(self.hwnd, parts),
+        }
+        self.clipped = Some(hit);
     }
 
     fn move_window(&self, rect: Rect) {

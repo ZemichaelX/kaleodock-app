@@ -40,6 +40,7 @@
     "allow-report-motion",
     "allow-return-keyboard",
     "allow-set-dock-active",
+    "allow-set-dock-raised",
     "allow-set-muted",
     "allow-set-tray-order",
     "allow-set-volume",

@@ -205,10 +205,7 @@ unsafe extern "system" fn relayout(hwnd: HWND, _msg: u32, id: usize, _time: u32)
 /// out counts, so a pointer moving about elsewhere starts nothing more.
 fn on_move(x: i32, y: i32) {
     with_previews(|previews| {
-        let on_dock = crate::dock::geometry().is_some_and(|dock| {
-            let w = dock.reach;
-            x >= w.left && x < w.right && y >= w.top && y < w.bottom
-        });
+        let on_dock = crate::dock::takes_pointer(x, y);
         let away = !on_dock && !previews.on_card(x, y);
         if away && !previews.away && previews.shown.is_some() {
             debug!("previews: the pointer left the dock and the card");

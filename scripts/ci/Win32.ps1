@@ -121,9 +121,10 @@ function Get-WorkArea {
 
 # The part of the dock window on screen, in physical pixels, or $null if
 # it isn't open. The window always keeps room above the glass for
-# magnified icons, clipped away (its region) while the pointer is off the
-# dock: then this is the glass's band, and its top is the glass's top.
-# With the pointer on the dock it is the whole window.
+# magnified icons, clipped away (its region) but for the icons magnified
+# now: with none magnified this is the glass's band, and its top is the
+# glass's top. With icons magnified its top is the tallest one's; during
+# a drag, or while the dock moves, it is the whole window.
 function Get-DockWindowRect {
     $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock')
     if ($hwnd -eq [IntPtr]::Zero) { return $null }
@@ -144,6 +145,23 @@ function Get-DockWindowRect {
 
 # The whole dock window, its room for magnified icons included.
 function Get-DockWindowFrame { Get-WindowRect ([KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock')) }
+
+# The dock's glass as its page lays it out (the nav with id "dock-glass",
+# which UI Automation names by that id), in physical pixels rounded to
+# whole ones, or $null if it isn't found.
+function Get-DockGlassRect {
+    $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock')
+    if ($hwnd -eq [IntPtr]::Zero) { return $null }
+    $root = [Windows.Automation.AutomationElement]::FromHandle($hwnd)
+    $id = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::AutomationIdProperty, 'dock-glass')
+    $glass = $root.FindFirst([Windows.Automation.TreeScope]::Descendants, $id)
+    if ($null -eq $glass) { return $null }
+    $r = $glass.Current.BoundingRectangle
+    return [pscustomobject]@{
+        Left = [int][math]::Round($r.Left); Top = [int][math]::Round($r.Top)
+        Right = [int][math]::Round($r.Right); Bottom = [int][math]::Round($r.Bottom)
+    }
+}
 
 function Get-DisplayScale { [KaleoCi.Native]::GetDpiForSystem() / 96.0 }
 
@@ -445,11 +463,13 @@ function Invoke-DockMenuQuit([int]$HoldMs = 0) {
 
 # A bright or a dark window behind the dock and its popups, in a process of
 # its own (backdrop.ps1); with -SplitX, $Color left of that x and $Right
-# from it on. Returns the process; stop it when done.
-function Start-Backdrop([string]$Color, [int]$SplitX = -1, [string]$Right = '') {
+# from it on; with -ClickLog, the presses it gets go to that file. Returns
+# the process; stop it when done.
+function Start-Backdrop([string]$Color, [int]$SplitX = -1, [string]$Right = '', [string]$ClickLog = '') {
     $shell = (Get-Process -Id $PID).Path
     $arguments = @('-NoProfile', '-File', (Join-Path $PSScriptRoot 'backdrop.ps1'), '-Color', $Color)
     if ($SplitX -ge 0) { $arguments += @('-SplitX', "$SplitX", '-Right', $Right) }
+    if ($ClickLog) { $arguments += @('-ClickLog', "`"$ClickLog`"") }
     $process = Start-Process -FilePath $shell -PassThru -WindowStyle Hidden -ArgumentList $arguments
     Wait-Until -TimeoutMs 15000 -What "backdrop $Color" -Condition {
         $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo CI backdrop')

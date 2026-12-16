@@ -1,8 +1,9 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, MouseEvent } from "react";
 import type { DockAppInfo, DockCore, DockPlacement } from "../ipc/core";
 import { useApps } from "./useApps";
 import { useDrag } from "./useDrag";
+import type { Box } from "./raised";
 import { useMagnify } from "./useMagnify";
 import { restingSlotPx, slotPx, usePreviewTrigger } from "./usePreviewTrigger";
 import type { PreviewTrigger } from "./usePreviewTrigger";
@@ -170,6 +171,8 @@ function moveFocus(event: KeyboardEvent<HTMLUListElement>, vertical: boolean) {
 interface AppsProps {
   core: DockCore;
   edge: DockPlacement["edge"];
+  /** Told where the magnified icons are, every frame they move. */
+  onRaised?: (boxes: readonly Box[]) => void;
 }
 
 /**
@@ -177,7 +180,7 @@ interface AppsProps {
  * and running, as on the taskbar): icons, open-app dots, the app in front.
  * Any app can be dragged to a new place.
  */
-export function Apps({ core, edge }: AppsProps) {
+export function Apps({ core, edge, onRaised }: AppsProps) {
   const { apps, icons, move } = useApps(core);
   const list = useRef<HTMLUListElement>(null);
   const vertical = edge === "left" || edge === "right";
@@ -185,7 +188,8 @@ export function Apps({ core, edge }: AppsProps) {
   useEffect(() => {
     void core.reportMotion(reduced);
   }, [core, reduced]);
-  const magnify = useMagnify(list, vertical, !reduced);
+  const raise = useMemo(() => (onRaised ? { edge, report: onRaised } : null), [edge, onRaised]);
+  const magnify = useMagnify(list, vertical, !reduced, raise);
   const { refresh, setDrag, carry } = magnify;
   const preview = usePreviewTrigger(core);
   const drag = useDrag({ core, list, vertical, apps, move, setDrag, carry, onStart: preview.dismiss });

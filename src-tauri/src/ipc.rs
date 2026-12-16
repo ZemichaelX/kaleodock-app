@@ -1283,8 +1283,34 @@ pub fn publish_placement<R: Runtime>(app: &AppHandle<R>, placement: DockPlacemen
 #[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
 fn set_dock_active<R: Runtime>(app: AppHandle<R>, active: bool) {
     crate::memory::set_active(&app, active);
+}
+
+/// What the dock draws beyond its glass, into the room for magnified
+/// icons: the window shows and takes the pointer only there and on the
+/// glass, so a click in the clear room above the icons reaches the window
+/// behind. `lifted`: a drag lifts something into the room, and the whole
+/// window takes the pointer until it lands. `icons`: the magnified icons,
+/// in physical pixels from the window's top left.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn set_dock_raised<R: Runtime>(app: AppHandle<R>, lifted: bool, icons: Vec<PxRect>) {
     #[cfg(windows)]
-    crate::dock::set_hover(&app, active);
+    crate::dock::set_raised(
+        &app,
+        lifted,
+        icons
+            .into_iter()
+            .map(|icon| kaleo_core::appbar::Rect {
+                left: icon.x,
+                top: icon.y,
+                right: icon.x.saturating_add(icon.width),
+                bottom: icon.y.saturating_add(icon.height),
+            })
+            .collect(),
+    );
+    #[cfg(not(windows))]
+    let _ = (app, lifted, icons);
 }
 
 /// The pointer arrived and the dock drew its first frame `latency_us`
@@ -1415,6 +1441,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             report_motion,
             set_brightness,
             set_dock_active::<tauri::Wry>,
+            set_dock_raised::<tauri::Wry>,
             set_muted,
             set_output,
             set_mic_muted,

@@ -10,6 +10,7 @@ import { useGlassMove } from "./useGlassMove";
 import { useFirstPaint } from "./useFirstPaint";
 import { usePlacement } from "./usePlacement";
 import { usePulse } from "./usePulse";
+import { useRaised } from "./useRaised";
 import "./Dock.css";
 
 interface DockProps {
@@ -29,6 +30,7 @@ export function Dock({ core, tray, probe = false }: DockProps) {
   const band = useRef<HTMLDivElement>(null);
   const glow = useRef<HTMLSpanElement>(null);
   usePulse(core, band, glow);
+  const onRaised = useRaised(core, glass);
   const [hovering, setHovering] = useState(false);
   const cancelTiming = useRef<(() => void) | undefined>(undefined);
   useEffect(() => () => cancelTiming.current?.(), []);
@@ -65,6 +67,7 @@ export function Dock({ core, tray, probe = false }: DockProps) {
     >
       <nav
         ref={glass}
+        id="dock-glass"
         className="dock kd-glass"
         aria-label="Kaleo Dock"
         style={glassStyle(placement, window.devicePixelRatio, moving || hovering)}
@@ -84,7 +87,7 @@ export function Dock({ core, tray, probe = false }: DockProps) {
       >
         <span ref={glow} className="dock-glow" aria-hidden="true" />
         {probe && <span className="dock-probe" aria-hidden="true" />}
-        <Apps core={core} edge={placement.edge} />
+        <Apps core={core} edge={placement.edge} onRaised={onRaised} />
         {tray && <Tray core={tray} />}
       </nav>
     </div>
