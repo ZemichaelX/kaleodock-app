@@ -18,7 +18,7 @@
 use std::cell::Cell;
 
 use kaleo_core::win::popup;
-use tauri::{AppHandle, WebviewUrl, WebviewWindowBuilder};
+use tauri::AppHandle;
 use tracing::{debug, info, warn};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::WindowsAndMessaging::SetWindowTextW;
@@ -70,36 +70,19 @@ pub fn create(app: &AppHandle) -> Option<HWND> {
     if let Some(host) = HOST.get() {
         return Some(host.hwnd);
     }
-    let built =
-        WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("index.html?view=popup".into()))
-            .title("Kaleo Dock popup")
-            .decorations(false)
-            .transparent(true)
-            .shadow(false)
-            .resizable(false)
-            .always_on_top(true)
-            .skip_taskbar(true)
-            .focused(false)
-            .visible(false)
-            .theme(Some(crate::tone::window_theme()))
-            .data_directory(crate::dock::webview_data_dir())
-            .additional_browser_args(&crate::dock::browser_args())
-            .build();
-    let window = match built {
-        Ok(window) => window,
+    let built = crate::surfaces::build(crate::surfaces::builder(
+        app,
+        LABEL,
+        "index.html?view=popup",
+        "Kaleo Dock popup",
+    ));
+    let (window, hwnd) = match built {
+        Ok(built) => built,
         Err(err) => {
             warn!(%err, "popups not available");
             return None;
         }
     };
-    let hwnd = match window.hwnd() {
-        Ok(hwnd) => hwnd,
-        Err(err) => {
-            warn!(%err, "popups not available");
-            return None;
-        }
-    };
-    popup::make_popup(hwnd);
     let blurred = !crate::solid::is_solid() && crate::dock::popup_blur(hwnd);
     if !blurred && !crate::solid::is_solid() {
         warn!("no blur behind the popups");

@@ -16,7 +16,7 @@ use kaleo_core::win::{startup, watchdog};
 use taskbar_guard::windows::{RunOnceRecovery, WindowsShell};
 use taskbar_guard::{JournalStore, TaskbarGuard, WATCHDOG_EXE, paths};
 use tauri::webview::PageLoadEvent;
-use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri::{Manager, RunEvent, WindowEvent};
 use tracing::{error, info, warn};
 
 use crate::{dock, ipc, logging};
@@ -184,22 +184,18 @@ fn warm_up() -> ExitCode {
     let started = std::time::Instant::now();
     let app = tauri::Builder::default()
         .setup(move |app| {
-            WebviewWindowBuilder::new(app, "warm-up", WebviewUrl::App("index.html".into()))
-                .visible(false)
-                .skip_taskbar(true)
-                .focused(false)
-                .data_directory(dock::webview_data_dir())
-                .additional_browser_args(&dock::browser_args())
-                .on_page_load(move |window, payload| {
-                    if payload.event() == PageLoadEvent::Finished {
-                        info!(
-                            ms = started.elapsed().as_millis(),
-                            "WebView2 profile warmed"
-                        );
-                        window.app_handle().exit(0);
-                    }
-                })
-                .build()?;
+            crate::surfaces::build(
+                crate::surfaces::builder(app, "warm-up", "index.html", "Kaleo Dock warm-up")
+                    .on_page_load(move |window, payload| {
+                        if payload.event() == PageLoadEvent::Finished {
+                            info!(
+                                ms = started.elapsed().as_millis(),
+                                "WebView2 profile warmed"
+                            );
+                            window.app_handle().exit(0);
+                        }
+                    }),
+            )?;
             Ok(())
         })
         .build(tauri::generate_context!());

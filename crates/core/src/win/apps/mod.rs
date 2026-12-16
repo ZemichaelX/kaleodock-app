@@ -410,7 +410,7 @@ fn create_window() -> Option<HWND> {
     unsafe { RegisterClassW(&raw const class) };
     // SAFETY: a hidden popup of our class. It must be top-level (not
     // message-only) to receive shell hook messages.
-    unsafe {
+    let hwnd = unsafe {
         CreateWindowExW(
             WS_EX_TOOLWINDOW,
             w!("KaleoDockApps"),
@@ -426,7 +426,10 @@ fn create_window() -> Option<HWND> {
             None,
         )
     }
-    .ok()
+    .ok()?;
+    // Never shown, but frameless like every window of ours.
+    super::frameless::adopt(hwnd).ok()?;
+    Some(hwnd)
 }
 
 fn install_hooks() {

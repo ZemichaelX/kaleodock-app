@@ -407,7 +407,8 @@ export function Tray({ core }: TrayProps) {
     () => void core.hideTooltip(),
   );
   if (!tray) return null;
-  const open = (key: TrayTile) => panel?.tile === key;
+  // Open from the click until its panel starts to fade out.
+  const open = (key: TrayTile) => panel?.tile === key && panel.stage !== "leave";
   const tile = (key: TrayTile) => {
     const slot = order.slot(key);
     switch (key) {
@@ -430,7 +431,7 @@ export function Tray({ core }: TrayProps) {
       data-dragging={order.dragging ? "" : undefined}
       {...order.handlers}
     >
-      <MirroredIcons core={core} hiddenOpen={panel?.kind === "hidden"} />
+      <MirroredIcons core={core} hiddenOpen={panel?.kind === "hidden" && panel.stage !== "leave"} />
       {order.shown.map(tile)}
       <span className="tray-status" role="status" aria-live="polite">
         {order.announcement}

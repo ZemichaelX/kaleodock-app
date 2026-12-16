@@ -21,6 +21,15 @@
 //! and sized to that, still clipped to one clear pixel, and only then
 //! revealed. A later size (the list opened) moves and resizes it in place.
 //!
+//! Nothing of a panel shows before the page has drawn that panel's own
+//! content (docs/windows.md, Panels). The page draws it invisible
+//! (`Prepare`), the window is sized and clipped to it, then the page fades
+//! it in on the compositor (`Show`) while its shadow fades in with it.
+//! Closing fades it out (`Leave`) and the window goes when the page says
+//! the fade is done (`left`), or after `LEAVE_WITHIN`. A panel opened while
+//! another shows waits for the other to fade out: the page never swaps
+//! what a visible panel shows.
+//!
 //! While the Control Center is open the tray thread reads its radios,
 //! brightness, microphone and devices (`tray::watch_control`); closed,
 //! nothing is read.
@@ -40,7 +49,7 @@ use tauri_specta::Event;
 use tracing::{debug, info, warn};
 use windows::Win32::Foundation::HWND;
 
-use crate::ipc::{GlassLook, PanelChanged, PanelKind, PanelView, PxRect, TrayTile};
+use crate::ipc::{GlassLook, PanelChanged, PanelKind, PanelStage, PanelView, PxRect, TrayTile};
 use crate::popups::{self, Role};
 
 /// The Control Center's width (Figma 882:43423), in DIP.
@@ -56,17 +65,29 @@ const FIRST_CLOCK_HEIGHT_DIP: f64 = 400.0;
 const FIRST_HIDDEN_HEIGHT_DIP: f64 = 150.0;
 /// A big panel's corner radius (Figma 882:43423), in DIP.
 pub const RADIUS_DIP: f64 = 20.0;
-/// The longest the panel waits for the UI to lay it out, then shows anyway.
-const DRAWN_WITHIN: Duration = Duration::from_millis(150);
+/// The longest the panel waits for the UI to draw it. Past it, the page
+/// is told to show what it has of this panel (never another panel's).
+const DRAWN_WITHIN: Duration = Duration::from_millis(400);
 /// The same before the UI has laid out its first panel.
 const FIRST_DRAWN_WITHIN: Duration = Duration::from_secs(1);
+/// The page's fade in and out (ControlCenter.css `--panel-in` and
+/// `--panel-out`: the Island's new and old content times); the shadow
+/// fades with it.
+const FADE_IN: Duration = Duration::from_millis(260);
+const FADE_OUT: Duration = Duration::from_millis(120);
+/// The longest a closing panel waits for the page's fade to end.
+const LEAVE_WITHIN: Duration = Duration::from_millis(300);
+/// How often the shadow's fade steps: about a frame.
+const FADE_STEP_MS: u32 = 16;
 /// How long after the panel lost the keyboard a click on its own tile is
 /// still the click that closed it: the press took the keyboard, the click
 /// comes with the release. Windows' double-click time is about this.
 const CLOSING_CLICK: Duration = Duration::from_millis(500);
-/// Timer ids on the popups' window ("KDPC", "KDPR").
+/// Timer ids on the popups' window ("KDPC", "KDPR", "KDPL", "KDPF").
 const CLOSE_TIMER: usize = 0x4B44_5043;
 const REVEAL_TIMER: usize = 0x4B44_5052;
+const LEAVE_TIMER: usize = 0x4B44_504C;
+const FADE_TIMER: usize = 0x4B44_5046;
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
 /// A copy of what is open, for `current` to read from any thread.
@@ -106,6 +127,43 @@ struct Open {
     /// It takes the keyboard when revealed; not while an icon is dragged.
     focus: bool,
     revealed: bool,
+    stage: PanelStage,
+}
+
+/// A click that opens a panel, kept while the one on screen fades out.
+#[derive(Clone, Copy)]
+struct Request {
+    tile: Opener,
+    anchor: PxRect,
+    keyboard: bool,
+    focus: bool,
+}
+
+/// The shadow's fade: from `from` to `to` alpha over `length`.
+#[derive(Clone, Copy)]
+struct Fade {
+    started: Instant,
+    length: Duration,
+    from: u8,
+    to: u8,
+}
+
+impl Fade {
+    /// The alpha now, eased out (fast, then settling), and whether it is
+    /// done.
+    fn now(&self) -> (u8, bool) {
+        let t = if self.length.is_zero() {
+            1.0
+        } else {
+            (self.started.elapsed().as_secs_f64() / self.length.as_secs_f64()).min(1.0)
+        };
+        let eased = 1.0 - (1.0 - t).powi(3);
+        let alpha = f64::from(self.from) + (f64::from(self.to) - f64::from(self.from)) * eased;
+        // In 0..=255 by construction.
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let alpha = alpha.round().clamp(0.0, 255.0) as u8;
+        (alpha, t >= 1.0)
+    }
 }
 
 struct Panels {
@@ -120,6 +178,9 @@ struct Panels {
     lost_keyboard: Option<(Opener, Instant)>,
     painted: bool,
     shadow: SurfaceShadow,
+    fade: Option<Fade>,
+    /// The panel to open once the one on screen has faded out.
+    next: Option<Request>,
 }
 
 thread_local! {
@@ -163,6 +224,8 @@ pub fn init(hwnd: HWND) {
                 lost_keyboard: None,
                 painted: false,
                 shadow: SurfaceShadow::default(),
+                fade: None,
+                next: None,
             });
         }
     });
@@ -204,21 +267,36 @@ pub fn toggle(tile: Opener, anchor: PxRect, keyboard: bool, focus: bool) {
     }
     on_main(move |panels| {
         debug!(?tile, open = panels.open.is_some(), "panels: tile clicked");
-        if panels.open.as_ref().is_some_and(|open| open.tile == tile) {
-            debug!(?tile, "panels: closed by its tile");
-            panels.close();
-            return;
+        let request = Request {
+            tile,
+            anchor,
+            keyboard,
+            focus,
+        };
+        let shown = panels.open.as_ref().map(|open| (open.tile, open.stage));
+        match shown {
+            Some((_, PanelStage::Leave)) => {
+                // It is fading out: what the click opens comes after,
+                // unless the click is on the tile of the closing panel.
+                panels.next = (Some(tile) != shown.map(|(tile, _)| tile)).then_some(request);
+            }
+            Some((open, _)) if open == tile => {
+                debug!(?tile, "panels: closed by its tile");
+                panels.close();
+            }
+            Some(_) => panels.switch(request),
+            None => {
+                // A press on the tile takes the keyboard from its panel,
+                // which closes it, before the click arrives: that click
+                // closed it.
+                let lost = panels.lost_keyboard.take();
+                if lost.is_some_and(|(lost, at)| lost == tile && at.elapsed() < CLOSING_CLICK) {
+                    debug!(?tile, "panels: closed by its tile, as it lost the keyboard");
+                    return;
+                }
+                panels.open(request);
+            }
         }
-        // A press on the tile takes the keyboard from its panel, which
-        // closes it, before the click arrives: that click closed it.
-        let lost = panels.lost_keyboard.take();
-        if panels.open.is_none()
-            && lost.is_some_and(|(lost, at)| lost == tile && at.elapsed() < CLOSING_CLICK)
-        {
-            debug!(?tile, "panels: closed by its tile, as it lost the keyboard");
-            return;
-        }
-        panels.open(tile, anchor, keyboard, focus);
     });
 }
 
@@ -234,7 +312,7 @@ pub fn focus_hidden() {
             return;
         };
         open.focus = true;
-        if open.revealed {
+        if open.stage == PanelStage::Show {
             take_keyboard(panels.hwnd);
         }
     });
@@ -277,6 +355,19 @@ pub fn drawn(seq: u32, width: f64, height: f64) {
     });
 }
 
+/// The page faded panel `seq` out: its window goes.
+pub fn left(seq: u32) {
+    on_main(move |panels| {
+        if panels
+            .open
+            .as_ref()
+            .is_some_and(|open| open.seq == seq && open.stage == PanelStage::Leave)
+        {
+            panels.gone();
+        }
+    });
+}
+
 /// Esc in the panel, or a choice that closes it.
 pub fn close(seq: u32) {
     on_main(move |panels| {
@@ -294,7 +385,11 @@ pub fn close(seq: u32) {
 /// is still known. Main thread (an IPC command).
 pub fn dock_pressed(on_icon: bool, opener: Option<Opener>) {
     with_panels(|panels| {
-        let Some(open) = panels.open.as_ref() else {
+        let Some(open) = panels
+            .open
+            .as_ref()
+            .filter(|open| open.stage != PanelStage::Leave)
+        else {
             return;
         };
         let own = opener == Some(open.tile) || (on_icon && open.kind == PanelKind::Hidden);
@@ -331,7 +426,7 @@ unsafe extern "system" fn close_soon(hwnd: HWND, _msg: u32, id: usize, _time: u3
         if let Some(tile) = panels
             .open
             .as_ref()
-            .filter(|open| open.revealed)
+            .filter(|open| open.stage == PanelStage::Show)
             .map(|open| open.tile)
         {
             debug!("panels: lost the keyboard");
@@ -350,8 +445,44 @@ unsafe extern "system" fn reveal_late(hwnd: HWND, _msg: u32, id: usize, _time: u
             .filter(|open| !open.revealed)
             .map(|open| open.seq)
         {
-            debug!("panels: revealed before the UI answered");
+            warn!("panels: the UI did not draw the panel in time; shown as it is");
             panels.reveal(seq);
+        }
+    });
+}
+
+unsafe extern "system" fn leave_late(hwnd: HWND, _msg: u32, id: usize, _time: u32) {
+    popup::stop_soon(hwnd, id);
+    with_panels(|panels| {
+        if panels
+            .open
+            .as_ref()
+            .is_some_and(|open| open.stage == PanelStage::Leave)
+        {
+            debug!("panels: gone before the UI said its fade ended");
+            panels.gone();
+        }
+    });
+}
+
+unsafe extern "system" fn fade_step(hwnd: HWND, _msg: u32, id: usize, _time: u32) {
+    with_panels(|panels| {
+        let Some(fade) = panels.fade else {
+            popup::stop_soon(hwnd, id);
+            return;
+        };
+        let (alpha, done) = fade.now();
+        panels.shadow.set_alpha(alpha);
+        if done {
+            panels.fade = None;
+            popup::stop_soon(hwnd, id);
+            let shown = panels
+                .open
+                .as_ref()
+                .is_some_and(|open| open.stage == PanelStage::Show);
+            if fade.to == u8::MAX && shown {
+                popups::blur(true);
+            }
         }
     });
 }
@@ -392,7 +523,13 @@ impl Panels {
         }
     }
 
-    fn open(&mut self, tile: Opener, anchor: PxRect, keyboard: bool, focus: bool) {
+    fn open(&mut self, request: Request) {
+        let Request {
+            tile,
+            anchor,
+            keyboard,
+            focus,
+        } = request;
         let hid = self.hide().is_some();
         let Some(claimed) = popups::claim(Role::Panel) else {
             debug!("panels: a menu has the window");
@@ -433,16 +570,6 @@ impl Panels {
         if kind == PanelKind::Control {
             crate::tray::watch_control(true);
         }
-        set_shown(Some(PanelView {
-            seq: self.seq,
-            kind,
-            tile: match tile {
-                Opener::Tile(tile) => Some(tile),
-                Opener::Overflow => None,
-            },
-            keyboard,
-            look,
-        }));
         self.open = Some(Open {
             seq: self.seq,
             kind,
@@ -455,9 +582,15 @@ impl Panels {
             keyboard,
             focus,
             revealed: false,
+            stage: PanelStage::Prepare,
         });
+        // The window is clipped to one clear pixel before the page is told
+        // what to draw: whatever it drew before can't be seen.
         popup::veil(self.hwnd);
-        popups::blur(true);
+        self.publish();
+        // Windows' blur behind can't fade: it comes on once the panel has
+        // faded in, and goes as it starts to fade out.
+        popups::blur(false);
         if let Err(err) = popup::place(self.hwnd, rect) {
             warn!(%err, "panels: could not place the panel");
         }
@@ -467,7 +600,7 @@ impl Panels {
         } else {
             FIRST_DRAWN_WITHIN
         };
-        let wait = u32::try_from(within.as_millis()).unwrap_or(150);
+        let wait = u32::try_from(within.as_millis()).unwrap_or(400);
         // SAFETY: a timer on our own window; `reveal_late` stops it.
         unsafe {
             windows::Win32::UI::WindowsAndMessaging::SetTimer(
@@ -487,6 +620,34 @@ impl Panels {
         );
     }
 
+    /// Tells every window what is open now, at which stage.
+    fn publish(&self) {
+        set_shown(self.open.as_ref().map(|open| PanelView {
+            seq: open.seq,
+            kind: open.kind,
+            tile: match open.tile {
+                Opener::Tile(tile) => Some(tile),
+                Opener::Overflow => None,
+            },
+            keyboard: open.keyboard,
+            look: open.look,
+            stage: open.stage,
+        }));
+    }
+
+    /// Another tile was clicked while a panel shows: it fades out, and the
+    /// new one opens once it has gone. One still being drawn goes at once:
+    /// nothing of it was seen.
+    fn switch(&mut self, request: Request) {
+        if self.open.as_ref().is_some_and(|open| open.revealed) {
+            debug!("panels: switching");
+            self.next = Some(request);
+            self.leave();
+        } else {
+            self.open(request);
+        }
+    }
+
     /// The UI's size for `seq`: placed to it, then revealed (first time)
     /// or moved in place (it changed while open).
     fn sized(&mut self, seq: u32, size_dip: (f64, f64)) {
@@ -496,7 +657,7 @@ impl Panels {
         let Some(kind) = self
             .open
             .as_ref()
-            .filter(|open| open.seq == seq)
+            .filter(|open| open.seq == seq && open.stage != PanelStage::Leave)
             .map(|open| open.kind)
         else {
             return;
@@ -535,6 +696,8 @@ impl Panels {
         self.reveal(seq);
     }
 
+    /// The page drew panel `seq` (still invisible): the window is clipped
+    /// to it, and the page and the shadow fade it in.
     fn reveal(&mut self, seq: u32) {
         let Some(open) = self
             .open
@@ -544,6 +707,7 @@ impl Panels {
             return;
         };
         open.revealed = true;
+        open.stage = PanelStage::Show;
         popup::stop_soon(self.hwnd, REVEAL_TIMER);
         popup::round(
             self.hwnd,
@@ -551,18 +715,80 @@ impl Panels {
             open.rect.height(),
             to_px(RADIUS_DIP, open.scale),
         );
+        let (rect, scale, dark, focus) = (open.rect, open.scale, open.look.dark, open.focus);
         self.shadow
-            .show(self.hwnd, open.rect, RADIUS_DIP, open.scale, open.look.dark);
-        if open.focus {
+            .show_faded(self.hwnd, rect, RADIUS_DIP, scale, dark, 0);
+        self.fade_shadow(FADE_IN, 255);
+        self.publish();
+        if focus {
             take_keyboard(self.hwnd);
         }
         debug!(seq, "panels: revealed");
     }
 
-    /// Takes the panel off the screen without giving the keyboard back.
+    /// Fades the shadow from where it is to `to` over `length`, a step a
+    /// frame.
+    fn fade_shadow(&mut self, length: Duration, to: u8) {
+        let from = self.fade.map_or(255 - to, |fade| fade.now().0);
+        self.fade = Some(Fade {
+            started: Instant::now(),
+            length,
+            from,
+            to,
+        });
+        // SAFETY: a timer on our own window; `fade_step` stops it.
+        unsafe {
+            windows::Win32::UI::WindowsAndMessaging::SetTimer(
+                Some(self.hwnd),
+                FADE_TIMER,
+                FADE_STEP_MS,
+                Some(fade_step),
+            )
+        };
+    }
+
+    /// The panel on screen fades out; `gone` takes the window away once
+    /// the page says the fade ended, or after `LEAVE_WITHIN`.
+    fn leave(&mut self) {
+        let Some(open) = self.open.as_mut() else {
+            return;
+        };
+        open.stage = PanelStage::Leave;
+        popup::stop_soon(self.hwnd, CLOSE_TIMER);
+        popups::blur(false);
+        self.fade_shadow(FADE_OUT, 0);
+        self.publish();
+        let wait = u32::try_from(LEAVE_WITHIN.as_millis()).unwrap_or(300);
+        // SAFETY: a timer on our own window; `leave_late` stops it.
+        unsafe {
+            windows::Win32::UI::WindowsAndMessaging::SetTimer(
+                Some(self.hwnd),
+                LEAVE_TIMER,
+                wait,
+                Some(leave_late),
+            )
+        };
+    }
+
+    /// The faded-out panel's window goes; a panel clicked meanwhile opens.
+    fn gone(&mut self) {
+        let next = self.next.take();
+        self.hide();
+        if let Some(next) = next {
+            self.open(next);
+        }
+    }
+
+    /// Takes the panel off the screen at once, without giving the keyboard
+    /// back: for what takes the window from it (a menu), and for the end
+    /// of a fade out.
     fn hide(&mut self) -> Option<Open> {
         let open = self.open.take()?;
+        self.next = None;
         popup::stop_soon(self.hwnd, REVEAL_TIMER);
+        popup::stop_soon(self.hwnd, LEAVE_TIMER);
+        popup::stop_soon(self.hwnd, FADE_TIMER);
+        self.fade = None;
         self.shadow.hide();
         popup::veil(self.hwnd);
         popup::hide(self.hwnd);
@@ -574,12 +800,25 @@ impl Panels {
         Some(open)
     }
 
+    /// Closes the panel: it fades out if it was seen, and the keyboard goes
+    /// back at once, to the dock if it was opened from the keyboard, else
+    /// to the window that had it.
     fn close(&mut self) {
-        let Some(open) = self.hide() else {
+        let Some(open) = self.open.as_ref() else {
             return;
         };
-        info!(keyboard = open.keyboard, "panels: closed");
-        if open.keyboard {
+        let keyboard = open.keyboard;
+        if open.revealed {
+            if open.stage == PanelStage::Leave {
+                return;
+            }
+            self.next = None;
+            self.leave();
+        } else {
+            self.hide();
+        }
+        info!(keyboard, "panels: closed");
+        if keyboard {
             crate::shortcut::refocus_dock();
         } else {
             crate::apps::return_keyboard();

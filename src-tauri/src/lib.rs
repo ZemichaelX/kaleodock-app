@@ -39,6 +39,8 @@ mod shortcut;
 #[cfg(windows)]
 mod solid;
 #[cfg(windows)]
+mod surfaces;
+#[cfg(windows)]
 mod tone;
 #[cfg(windows)]
 mod tray;

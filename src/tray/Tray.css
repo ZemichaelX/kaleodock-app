@@ -397,9 +397,12 @@ button.tile,
   background: none;
 }
 
-.tray[data-layout="icon"] .tile:not(.tile-clock):hover,
-.dock-band[data-edge="left"] .tile:not(.tile-clock):hover,
-.dock-band[data-edge="right"] .tile:not(.tile-clock):hover {
+/* Never on an open tile: its accent/tile backing stays while the pointer is
+   on it, or its glyph (accent/on-tile) would sit on page/raised, dark on
+   dark in the dark tone (the owner's glyphless tile). */
+.tray[data-layout="icon"] .tile:not(.tile-clock, [data-panel="open"]):hover,
+.dock-band[data-edge="left"] .tile:not(.tile-clock, [data-panel="open"]):hover,
+.dock-band[data-edge="right"] .tile:not(.tile-clock, [data-panel="open"]):hover {
   background: var(--kd-page-raised);
 }
 

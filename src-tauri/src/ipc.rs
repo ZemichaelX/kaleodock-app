@@ -780,6 +780,23 @@ pub struct PanelView {
     /// Opened from the keyboard: its first control takes the focus.
     pub keyboard: bool,
     pub look: GlassLook,
+    /// Where it is in its opening or closing (docs/windows.md, Panels).
+    pub stage: PanelStage,
+}
+
+/// A panel's way on and off the screen. Its window shows nothing of it
+/// until the page has drawn this panel's own content (`prepare`), then the
+/// page fades it in (`show`) and, when it closes, out (`leave`); the
+/// window goes once the page says the fade is done (`panelLeft`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum PanelStage {
+    /// Draw it, invisible, and say how big it is (`panelDrawn`).
+    Prepare,
+    /// The window is sized and clipped to it: fade it in.
+    Show,
+    /// It is closing: fade it out, then say so (`panelLeft`).
+    Leave,
 }
 
 /// A panel opened (`PanelView`) or closed (`null`), to every window.
@@ -821,6 +838,16 @@ fn panel_drawn(seq: u32, width: f64, height: f64) {
     crate::panel::drawn(seq, width, height);
     #[cfg(not(windows))]
     let _ = (seq, width, height);
+}
+
+/// Panel `seq` faded out (`leave`): its window goes.
+#[tauri::command]
+#[specta::specta]
+fn panel_left(seq: u32) {
+    #[cfg(windows)]
+    crate::panel::left(seq);
+    #[cfg(not(windows))]
+    let _ = seq;
 }
 
 /// Esc in panel `seq`: it closes.
@@ -1463,6 +1490,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             show_tooltip,
             get_panel,
             panel_drawn,
+            panel_left,
             close_panel,
             place_tray_icon,
             drag_tray_icon,

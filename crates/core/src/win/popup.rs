@@ -14,10 +14,9 @@ use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use windows::Win32::UI::Input::KeyboardAndMouse::{INPUT, INPUT_MOUSE, SendInput};
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GWL_EXSTYLE, GetCursorPos, GetWindowLongPtrW, HWND_TOPMOST, KillTimer, SW_HIDE,
-    SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SetForegroundWindow, SetTimer, SetWindowLongPtrW,
-    SetWindowPos, ShowWindow, TIMERPROC, WA_INACTIVE, WM_ACTIVATE, WM_NCACTIVATE, WM_NCDESTROY,
-    WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    GetCursorPos, HWND_TOPMOST, KillTimer, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE,
+    SetForegroundWindow, SetTimer, SetWindowPos, ShowWindow, TIMERPROC, WA_INACTIVE, WM_ACTIVATE,
+    WM_NCDESTROY,
 };
 
 use windows::core::{BOOL, s, w};
@@ -39,16 +38,6 @@ pub fn run_soon(hwnd: HWND, id: usize, run: TIMERPROC) {
 pub fn stop_soon(hwnd: HWND, id: usize) {
     // SAFETY: our own timer on our own window.
     let _ = unsafe { KillTimer(Some(hwnd), id) };
-}
-
-/// Makes `hwnd` (ours) a tool window that clicks don't activate.
-pub fn make_popup(hwnd: HWND) {
-    // SAFETY: reading the extended style of our own window.
-    let style = unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) };
-    let add = isize::try_from(WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0).unwrap_or_default();
-    let remove = isize::try_from(WS_EX_APPWINDOW.0).unwrap_or_default();
-    // SAFETY: writing the extended style of our own window.
-    unsafe { SetWindowLongPtrW(hwnd, GWL_EXSTYLE, (style | add) & !remove) };
 }
 
 /// Moves and sizes `hwnd` to `rect` (physical pixels), above other windows.
@@ -123,10 +112,7 @@ pub type OnDeactivate = fn(HWND);
 const DEACTIVATE_SUBCLASS: usize = 0x4B44_4D4E; // "KDMN"
 
 /// Calls `on_deactivate` whenever `hwnd` (ours) stops being the active
-/// window, for as long as the window lives. Also keeps Windows from
-/// painting a caption on it when it turns active or inactive: the window
-/// has no frame, but where visual styles are off for it (CI's basic
-/// display) Windows still drew its title bar over the content.
+/// window, for as long as the window lives.
 pub fn watch_deactivate(hwnd: HWND, on_deactivate: OnDeactivate) -> bool {
     // SAFETY: a function pointer lives for the program; the subclass is
     // removed with the window.
@@ -149,12 +135,6 @@ unsafe extern "system" fn deactivate_proc(
     _id: usize,
     data: usize,
 ) -> LRESULT {
-    // -1: the state changes, but the frame we don't have isn't repainted.
-    let lparam = if msg == WM_NCACTIVATE {
-        LPARAM(-1)
-    } else {
-        lparam
-    };
     // SAFETY: the original procedure sees every message first.
     let result = unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) };
     if msg == WM_NCDESTROY {

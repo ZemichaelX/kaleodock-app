@@ -30,6 +30,7 @@
     "allow-menu-drawn",
     "allow-open-settings-tile",
     "allow-panel-drawn",
+    "allow-panel-left",
     "allow-place-tray-icon",
     "allow-preview-drawn",
     "allow-scroll-preview",

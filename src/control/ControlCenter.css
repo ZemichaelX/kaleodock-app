@@ -22,13 +22,40 @@
   font-weight: var(--kd-type-text-label-weight);
   line-height: var(--kd-type-text-label-line);
   letter-spacing: var(--kd-type-text-label-tracking);
-  animation: cc-in 120ms var(--kd-ease-standard);
+  /* Its way on and off the screen (docs/windows.md, Panels), on the
+     compositor: drawn invisible, then in with the Island's new content
+     timing and out with its old content timing. The core fades the
+     shadow over the same times (panel.rs FADE_IN, FADE_OUT). */
+  --panel-in: var(--kd-dur-island-new-content-in);
+  --panel-out: var(--kd-dur-island-old-content-out);
+  --panel-rise: 8px;
+  opacity: 0;
+  transform: translateY(var(--panel-rise)) scale(0.98);
+  transform-origin: 50% 100%;
 }
 
-@keyframes cc-in {
-  from {
+.cc[data-stage="show"] {
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity var(--panel-in) var(--kd-ease-standard),
+    transform var(--panel-in) var(--kd-ease-standard);
+}
+
+/* A panel first drawn already shown (its page was late) still fades in. */
+@starting-style {
+  .cc[data-stage="show"] {
     opacity: 0;
+    transform: translateY(var(--panel-rise)) scale(0.98);
   }
+}
+
+.cc[data-stage="leave"] {
+  opacity: 0;
+  transform: translateY(calc(var(--panel-rise) / 2)) scale(0.99);
+  transition:
+    opacity var(--panel-out) var(--kd-ease-exit),
+    transform var(--panel-out) var(--kd-ease-exit);
 }
 
 .cc button {
@@ -351,10 +378,23 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .cc,
   .cc-tile {
     animation: none;
     transition: none;
+  }
+
+  /* Still a fade, never a pop; no movement. */
+  .cc,
+  .cc[data-stage] {
+    transform: none;
+  }
+
+  .cc[data-stage="show"] {
+    transition: opacity var(--panel-in) linear;
+  }
+
+  .cc[data-stage="leave"] {
+    transition: opacity var(--panel-out) linear;
   }
 }
 

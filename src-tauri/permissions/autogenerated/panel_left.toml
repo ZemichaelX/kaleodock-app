@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-panel-left"
+description = "Enables the panel_left command without any pre-configured scope."
+commands.allow = ["panel_left"]
+
+[[permission]]
+identifier = "deny-panel-left"
+description = "Denies the panel_left command without any pre-configured scope."
+commands.deny = ["panel_left"]

@@ -7,6 +7,7 @@ pub mod apps;
 pub mod audio;
 pub mod brightness;
 pub mod clock;
+pub mod frameless;
 pub mod hotkey;
 pub mod instance;
 pub mod monitor;

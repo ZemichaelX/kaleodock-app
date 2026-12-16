@@ -447,15 +447,17 @@ impl ControlCenter {
     }
 
     /// Reads it all again and tells the Control Center if it changed.
+    /// While it is closed nothing is read and the last reading stays: the
+    /// next open is drawn with it at once (docs/windows.md, Panels) and
+    /// corrected in place when the fresh one comes.
     fn read(&mut self, app: &AppHandle, audio: Option<&Audio>) {
-        let fresh = self.readers.as_ref().map(|readers| readers.view(audio));
-        #[cfg(feature = "bench")]
-        let fresh = match (fresh, &self.sample) {
-            (Some(_), Some(sample)) => Some(sample.clone()),
-            (fresh, _) => fresh,
+        let Some(fresh) = self.readers.as_ref().map(|readers| readers.view(audio)) else {
+            return;
         };
-        if fresh != self.shown {
-            self.shown = fresh;
+        #[cfg(feature = "bench")]
+        let fresh = self.sample.clone().unwrap_or(fresh);
+        if self.shown.as_ref() != Some(&fresh) {
+            self.shown = Some(fresh);
             publish_control(app, self.shown.as_ref());
         }
     }

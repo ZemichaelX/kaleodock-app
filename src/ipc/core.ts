@@ -185,6 +185,8 @@ export interface ControlCore extends IconCore {
   panelDrawn: (seq: number, width: number, height: number) => Promise<void>;
   /** Esc: the panel closes. */
   closePanel: (seq: number) => Promise<void>;
+  /** Panel `seq` has faded out (stage `leave`): its window can go. */
+  panelLeft: (seq: number) => Promise<void>;
   setRadio: (radio: RadioTile, on: boolean) => Promise<void>;
   setVolume: (percent: number) => Promise<void>;
   setMuted: (muted: boolean) => Promise<void>;
@@ -377,6 +379,7 @@ export const tauriControlCore: ControlCore = {
     }),
   panelDrawn: (seq, width, height) => commands.panelDrawn(seq, width, height),
   closePanel: (seq) => commands.closePanel(seq),
+  panelLeft: (seq) => commands.panelLeft(seq),
   setRadio: (radio, on) => commands.setRadio(radio, on),
   setVolume: tauriTray.setVolume,
   setMuted: tauriTray.setMuted,

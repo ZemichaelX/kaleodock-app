@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { CSSProperties, KeyboardEvent, PointerEvent, ReactNode } from "react";
+import type { CSSProperties, KeyboardEvent, PointerEvent, ReactNode, RefObject } from "react";
 import { ClockFlyout } from "../clock/ClockFlyout";
 import { HiddenIcons } from "../tray/HiddenIcons";
 import { lookAttributes } from "../design/look";
@@ -341,25 +341,30 @@ interface PanelProps {
   core: ControlCore;
 }
 
-/** The panel's size, in CSS px, reported whenever it changes. */
-function useReportSize(core: ControlCore, panel: PanelView | null) {
+/**
+ * The panel's size, in CSS px, reported once this panel's own content is
+ * drawn (`ready`) and again whenever it changes. Reported a frame after
+ * layout, when what was measured is what is painted.
+ */
+function useReportSize(core: ControlCore, seq: number | undefined, ready: boolean) {
   const root = useRef<HTMLElement>(null);
-  const seq = panel?.seq;
   useEffect(() => {
     const element = root.current;
-    if (seq === undefined || !element) return;
+    if (seq === undefined || !ready || !element) return;
     let reported = "";
     let frame = 0;
     const report = () => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
-        const box = element.getBoundingClientRect();
-        const width = Math.ceil(box.width);
-        const height = Math.ceil(box.height);
-        const size = `${String(width)}x${String(height)}`;
-        if (size === reported || height === 0) return;
-        reported = size;
-        void core.panelDrawn(seq, width, height);
+        frame = requestAnimationFrame(() => {
+          const box = element.getBoundingClientRect();
+          const width = Math.ceil(box.width);
+          const height = Math.ceil(box.height);
+          const size = `${String(width)}x${String(height)}`;
+          if (size === reported || height === 0) return;
+          reported = size;
+          void core.panelDrawn(seq, width, height);
+        });
       });
     };
     const observer = new ResizeObserver(report);
@@ -370,8 +375,78 @@ function useReportSize(core: ControlCore, panel: PanelView | null) {
       observer.disconnect();
       cancelAnimationFrame(frame);
     };
-  }, [core, seq]);
+  }, [core, seq, ready]);
   return root;
+}
+
+/**
+ * The longest the Control Center waits for its first reading (radios,
+ * brightness, time to full) before it is drawn without it. The core waits
+ * a little longer for the page (panel.rs `DRAWN_WITHIN`).
+ */
+export const CONTROL_WITHIN_MS = 300;
+/** Past a closing panel's fade: in case its transition never ends. */
+const LEAVE_MARGIN_MS = 200;
+
+/**
+ * Whether panel `seq` can be drawn: the Control Center once its reading is
+ * in (or `CONTROL_WITHIN_MS` passed without it), the others at once.
+ */
+function useContentReady(panel: PanelView | null, control: ControlView | null): boolean {
+  const [waited, setWaited] = useState<number | null>(null);
+  const seq = panel?.seq;
+  const needs = panel?.kind === "control" && control === null;
+  useEffect(() => {
+    if (seq === undefined || !needs) return;
+    const timer = setTimeout(() => {
+      setWaited(seq);
+    }, CONTROL_WITHIN_MS);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [seq, needs]);
+  return panel !== null && (!needs || waited === panel.seq);
+}
+
+/**
+ * The Control Center's reading for panel `seq`: if there was none when it
+ * was drawn, none for as long as it is open. The rows a reading adds stay
+ * out until the next open, so a panel never grows once it is seen; values
+ * in rows already there change in place.
+ */
+function useSettledControl(seq: number | undefined, ready: boolean, control: ControlView | null) {
+  const [drawnWithout, setDrawnWithout] = useState<number | null>(null);
+  if (seq !== undefined && ready && control === null && drawnWithout !== seq) {
+    // Noted while rendering, before anything of it is painted.
+    setDrawnWithout(seq);
+  }
+  return seq !== undefined && drawnWithout === seq ? null : control;
+}
+
+/** Tells the core when a closing panel has faded out. */
+function useLeave(core: ControlCore, panel: PanelView | null, root: RefObject<HTMLElement | null>) {
+  const seq = panel?.seq;
+  const leaving = panel?.stage === "leave";
+  useEffect(() => {
+    const element = root.current;
+    if (seq === undefined || !leaving) return;
+    let done = false;
+    const left = () => {
+      if (done) return;
+      done = true;
+      void core.panelLeft(seq);
+    };
+    const onEnd = (event: TransitionEvent) => {
+      if (event.target === element && event.propertyName === "opacity") left();
+    };
+    element?.addEventListener("transitionend", onEnd);
+    const out = element ? parseFloat(getComputedStyle(element).getPropertyValue("--panel-out")) : NaN;
+    const timer = setTimeout(left, (Number.isFinite(out) ? out : 0) + LEAVE_MARGIN_MS);
+    return () => {
+      element?.removeEventListener("transitionend", onEnd);
+      clearTimeout(timer);
+    };
+  }, [core, seq, leaving, root]);
 }
 
 const PANELS = {
@@ -391,15 +466,20 @@ const PANELS = {
 export function Panel({ core }: PanelProps) {
   const panel = useCoreValue(core.getPanel, core.onPanel);
   const tray = useCoreValue(core.getTray, core.onTray);
-  const control = useCoreValue(core.getControl, core.onControl);
-  const root = useReportSize(core, panel);
+  const reading = useCoreValue(core.getControl, core.onControl);
+  const ready = useContentReady(panel, reading) && tray !== null;
+  const control = useSettledControl(panel?.seq, ready, reading);
+  const root = useReportSize(core, panel?.seq, ready);
+  useLeave(core, panel, root);
   const close = useCallback(() => {
     if (panel) void core.closePanel(panel.seq);
   }, [core, panel]);
+  const shown = panel?.stage === "show";
+  const keyboard = panel?.keyboard ?? false;
   useEffect(() => {
-    // Opened from the keyboard: the first tile takes the focus.
-    if (panel?.keyboard) root.current?.querySelector<HTMLElement>("button")?.focus();
-  }, [panel, root]);
+    // Opened from the keyboard: the first tile takes the focus once seen.
+    if (shown && keyboard) root.current?.querySelector<HTMLElement>("button")?.focus();
+  }, [shown, keyboard, root]);
   useEffect(() => {
     // Esc closes it wherever the focus is in the window: opened with the
     // mouse, nothing inside the panel has the focus yet.
@@ -415,10 +495,21 @@ export function Panel({ core }: PanelProps) {
       window.removeEventListener("keydown", onKey);
     };
   }, [panel, close]);
-  if (!panel || !tray) return null;
+  // Nothing of a panel is drawn before its own content can be; the core
+  // keeps the window clipped away meanwhile. A new panel is a new element:
+  // nothing of the last one carries over.
+  if (!panel || !tray || !ready) return null;
   const { className, label } = PANELS[panel.kind];
   return (
-    <section ref={root} className={className} role="dialog" aria-label={label} {...lookAttributes(panel.look)}>
+    <section
+      key={panel.seq}
+      ref={root}
+      className={className}
+      role="dialog"
+      aria-label={label}
+      data-stage={panel.stage}
+      {...lookAttributes(panel.look)}
+    >
       {panel.kind === "clock" && <ClockFlyout clock={tray.clock} />}
       {panel.kind === "control" && <ControlCenter core={core} tray={tray} control={control} />}
       {panel.kind === "hidden" && <HiddenIcons core={core} />}

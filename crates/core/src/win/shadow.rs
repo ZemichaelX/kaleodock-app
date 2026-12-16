@@ -101,6 +101,7 @@ impl ShadowWindow {
                 None,
             )
         }?;
+        super::frameless::adopt(hwnd)?;
         Ok(Self { hwnd, drawn: None })
     }
 
@@ -174,6 +175,32 @@ impl ShadowWindow {
         }
     }
 
+    /// Fades the whole shadow to `alpha` (255: as drawn), on the
+    /// compositor: the pixels it already has are not sent again.
+    pub fn set_alpha(&self, alpha: u8) {
+        let blend = BLENDFUNCTION {
+            BlendOp: u8::try_from(AC_SRC_OVER).unwrap_or_default(),
+            SourceConstantAlpha: alpha,
+            AlphaFormat: u8::try_from(AC_SRC_ALPHA).unwrap_or(1),
+            ..Default::default()
+        };
+        // SAFETY: `blend` outlives the call; with no source DC, position or
+        // size, Windows only changes how the bitmap it has is blended.
+        let _ = unsafe {
+            UpdateLayeredWindow(
+                self.hwnd,
+                None,
+                None,
+                None,
+                None,
+                None,
+                COLORREF(0),
+                Some(&raw const blend),
+                ULW_ALPHA,
+            )
+        };
+    }
+
     /// Shows the shadow directly below the dock window in the z-order.
     pub fn show_below(&self, dock: HWND) {
         // SAFETY: both windows are ours and alive; z-order and visibility only.
@@ -210,6 +237,20 @@ impl SurfaceShadow {
     /// Puts the shadow under `owner` (ours, on screen), around its glass
     /// at `glass` (screen pixels) with corners of `radius_dip`.
     pub fn show(&mut self, owner: HWND, glass: Rect, radius_dip: f64, scale: f64, dark: bool) {
+        self.show_faded(owner, glass, radius_dip, scale, dark, 255);
+    }
+
+    /// As [`Self::show`], at `alpha` from its first frame (0: not seen
+    /// yet, for a surface that fades in; see [`Self::set_alpha`]).
+    pub fn show_faded(
+        &mut self,
+        owner: HWND,
+        glass: Rect,
+        radius_dip: f64,
+        scale: f64,
+        dark: bool,
+        alpha: u8,
+    ) {
         if self.window.is_none() && !self.failed {
             match ShadowWindow::create_for_popup() {
                 Ok(window) => self.window = Some(window),
@@ -235,7 +276,15 @@ impl SurfaceShadow {
                 return;
             }
         }
+        window.set_alpha(alpha);
         window.show_below(owner);
+    }
+
+    /// Fades the shown shadow to `alpha`.
+    pub fn set_alpha(&self, alpha: u8) {
+        if let Some(window) = &self.window {
+            window.set_alpha(alpha);
+        }
     }
 
     pub fn hide(&self) {

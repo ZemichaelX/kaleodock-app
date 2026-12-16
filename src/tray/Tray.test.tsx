@@ -146,11 +146,17 @@ describe("Tray", () => {
         tile: "wifi",
         keyboard: false,
         look: { dark: false, guard: false },
+        stage: "show",
       });
     });
     expect(wifi.dataset.panel).toBe("open");
     expect(wifi.getAttribute("aria-expanded")).toBe("true");
     expect(screen.getByLabelText("Battery 82%").dataset.panel).toBeUndefined();
+    act(() => {
+      emitPanel({ seq: 1, kind: "control", tile: "wifi", keyboard: false, look: { dark: false, guard: false }, stage: "leave" });
+    });
+    // Closed as soon as its panel starts to fade out.
+    expect(wifi.dataset.panel).toBeUndefined();
     act(() => {
       emitPanel(null);
     });
@@ -488,7 +494,7 @@ describe("Other apps' icons", () => {
     fireEvent.click(chevron, { detail: 1 });
     expect(core.openHiddenIcons).toHaveBeenLastCalledWith(expect.any(Object), false, false);
     act(() => {
-      emitPanel({ seq: 2, kind: "hidden", tile: null, keyboard: false, look: { dark: false, guard: false } });
+      emitPanel({ seq: 2, kind: "hidden", tile: null, keyboard: false, look: { dark: false, guard: false }, stage: "show" });
     });
     expect(chevron.getAttribute("data-panel")).toBe("open");
     expect(chevron.getAttribute("aria-expanded")).toBe("true");

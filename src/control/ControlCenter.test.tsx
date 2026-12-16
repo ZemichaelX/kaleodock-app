@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ControlCore, ControlView, PanelView, TrayView } from "../ipc/core";
-import { ControlCenter, Panel } from "./ControlCenter";
+import { CONTROL_WITHIN_MS, ControlCenter, Panel } from "./ControlCenter";
 import { fakeIconCore } from "../test/fakeIcons";
 
 /** Figma 882:43124: Wi-Fi on at Home, Bluetooth off, speakers at 64%. */
@@ -30,7 +30,14 @@ const control: ControlView = {
 /** The Wi-Fi tile itself, not its networks button. */
 const WIFI = /^Wi-Fi(?! networks)/;
 
-const panel: PanelView = { seq: 7, kind: "control", tile: "wifi", keyboard: false, look: { dark: false, guard: false } };
+const panel: PanelView = {
+  seq: 7,
+  kind: "control",
+  tile: "wifi",
+  keyboard: false,
+  look: { dark: false, guard: false },
+  stage: "show",
+};
 
 function fakeCore(start: { panel?: PanelView | null; control?: ControlView | null } = {}) {
   const resolved = () => Promise.resolve();
@@ -44,6 +51,7 @@ function fakeCore(start: { panel?: PanelView | null; control?: ControlView | nul
     onControl: vi.fn(() => Promise.resolve(() => undefined)),
     panelDrawn: vi.fn<ControlCore["panelDrawn"]>(resolved),
     closePanel: vi.fn<ControlCore["closePanel"]>(resolved),
+    panelLeft: vi.fn<ControlCore["panelLeft"]>(resolved),
     setRadio: vi.fn<ControlCore["setRadio"]>(resolved),
     setVolume: vi.fn<ControlCore["setVolume"]>(resolved),
     setMuted: vi.fn<ControlCore["setMuted"]>(resolved),
@@ -237,10 +245,117 @@ describe("Panel", () => {
       .spyOn(HTMLElement.prototype, "getBoundingClientRect")
       .mockImplementation(() => ({ ...size, x: 0, y: 0, top: 0, left: 0, right: size.width, bottom: size.height, toJSON: () => size }));
     await mounted(core);
-    await act(async () => {
-      await new Promise((done) => requestAnimationFrame(done));
-    });
+    await frames(2);
     expect(core.panelDrawn.mock.calls).toEqual([[7, 360, 412]]);
     rect.mockRestore();
   });
+
+  it("draws nothing of the Control Center until its reading is in, then draws it whole", async () => {
+    let send: (control: ControlView | null) => void = () => undefined;
+    const core = {
+      ...fakeCore({ panel: { ...panel, stage: "prepare" }, control: null }),
+      onControl: vi.fn((listener: (control: ControlView | null) => void) => {
+        send = listener;
+        return Promise.resolve(() => undefined);
+      }),
+    };
+    const size = { width: 360, height: 412 };
+    const rect = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockImplementation(() => ({ ...size, x: 0, y: 0, top: 0, left: 0, right: size.width, bottom: size.height, toJSON: () => size }));
+    await mounted(core);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await frames(2);
+    expect(core.panelDrawn).not.toHaveBeenCalled();
+    act(() => {
+      send(control);
+    });
+    const dialog = screen.getByRole("dialog", { name: "Control Center" });
+    expect(dialog.dataset.stage).toBe("prepare");
+    expect(screen.getByRole("slider", { name: "Brightness" })).toBeDefined();
+    await frames(2);
+    expect(core.panelDrawn.mock.calls).toEqual([[7, 360, 412]]);
+    rect.mockRestore();
+  });
+
+  it("is drawn without a reading that is late, and stays without it while open", async () => {
+    vi.useFakeTimers();
+    try {
+      let send: (control: ControlView | null) => void = () => undefined;
+      const core = {
+        ...fakeCore({ panel: { ...panel, stage: "prepare" }, control: null }),
+        onControl: vi.fn((listener: (control: ControlView | null) => void) => {
+          send = listener;
+          return Promise.resolve(() => undefined);
+        }),
+      };
+      render(<Panel core={core} />);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(screen.queryByRole("dialog")).toBeNull();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(CONTROL_WITHIN_MS);
+      });
+      expect(screen.getByRole("dialog", { name: "Control Center" })).toBeDefined();
+      act(() => {
+        send(control);
+      });
+      // No brightness row grows the panel after it was drawn.
+      expect(screen.queryByRole("slider", { name: "Brightness" })).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("fades by the core's stage and says when it has faded out", async () => {
+    let send: (view: PanelView | null) => void = () => undefined;
+    const core = {
+      ...fakeCore(),
+      onPanel: vi.fn((listener: (view: PanelView | null) => void) => {
+        send = listener;
+        return Promise.resolve(() => undefined);
+      }),
+    };
+    await mounted(core);
+    const dialog = screen.getByRole("dialog", { name: "Control Center" });
+    expect(dialog.dataset.stage).toBe("show");
+    act(() => {
+      send({ ...panel, stage: "leave" });
+    });
+    expect(dialog.dataset.stage).toBe("leave");
+    const end = new Event("transitionend", { bubbles: true });
+    Object.assign(end, { propertyName: "opacity" });
+    act(() => {
+      dialog.dispatchEvent(end);
+    });
+    expect(core.panelLeft).toHaveBeenCalledWith(7);
+  });
+
+  it("starts each panel afresh: nothing of the last one is kept", async () => {
+    let send: (view: PanelView | null) => void = () => undefined;
+    const core = {
+      ...fakeCore({ panel: { ...panel, kind: "clock", tile: "clock" } }),
+      onPanel: vi.fn((listener: (view: PanelView | null) => void) => {
+        send = listener;
+        return Promise.resolve(() => undefined);
+      }),
+    };
+    await mounted(core);
+    const clock = screen.getByRole("dialog", { name: "Clock and calendar" });
+    act(() => {
+      send({ ...panel, seq: 8, stage: "prepare" });
+    });
+    const next = screen.getByRole("dialog", { name: "Control Center" });
+    expect(next).not.toBe(clock);
+    expect(next.dataset.stage).toBe("prepare");
+  });
 });
+
+async function frames(count: number) {
+  for (let i = 0; i < count; i++) {
+    await act(async () => {
+      await new Promise((done) => requestAnimationFrame(done));
+    });
+  }
+}

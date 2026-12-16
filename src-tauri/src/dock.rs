@@ -21,7 +21,7 @@ use kaleo_core::win::shadow::ShadowWindow;
 use kaleo_core::win::shell_window::{self, APPBAR_CALLBACK, ShellEvent};
 use kaleo_core::win::{startup, theme, watch, watchdog};
 use tauri::webview::PageLoadEvent;
-use tauri::{AppHandle, Runtime, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{AppHandle, Runtime, WebviewWindow};
 use tracing::{debug, info, warn};
 use windows::Win32::Foundation::HWND;
 
@@ -297,28 +297,15 @@ pub fn start(
     let page = crate::bench::dock_page();
     #[cfg(not(feature = "bench"))]
     let page = "index.html";
-    let window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App(page.into()))
-        .title("Kaleo Dock")
-        .decorations(false)
-        .transparent(true)
-        .shadow(false)
-        .resizable(false)
-        .always_on_top(true)
-        .skip_taskbar(true)
-        .focused(false)
-        .visible(false)
-        .theme(Some(crate::tone::window_theme()))
-        .data_directory(webview_data_dir())
-        .additional_browser_args(&browser_args())
-        .on_page_load(|_, payload| {
+    let (window, hwnd) = crate::surfaces::build(
+        crate::surfaces::builder(app, LABEL, page, "Kaleo Dock").on_page_load(|_, payload| {
             startup::mark(match payload.event() {
                 PageLoadEvent::Started => "page_started",
                 PageLoadEvent::Finished => "page_loaded",
             });
-        })
-        .build()?;
+        }),
+    )?;
     startup::mark("dock_window_created");
-    let hwnd = window.hwnd()?;
     DOCK.set(Some(DockController {
         app: app.clone(),
         window,

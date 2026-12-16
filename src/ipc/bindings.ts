@@ -205,6 +205,8 @@ export const commands = {
 	 *  placed and shown.
 	 */
 	panelDrawn: (seq: number, width: number | null, height: number | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("panel_drawn", { seq, width, height }, options),
+	/**  Panel `seq` faded out (`leave`): its window goes. */
+	panelLeft: (seq: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("panel_left", { seq }, options),
 	/**  Esc in panel `seq`: it closes. */
 	closePanel: (seq: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("close_panel", { seq }, options),
 	/**  A mirrored icon moved from the keyboard: to `slot`, saved. */
@@ -744,6 +746,20 @@ export type PanelKind =
  */
 export type PanelOpener = "battery" | "wifi" | "sound" | "clock" | "overflow";
 
+/**
+ *  A panel's way on and off the screen. Its window shows nothing of it
+ *  until the page has drawn this panel's own content (`prepare`), then the
+ *  page fades it in (`show`) and, when it closes, out (`leave`); the
+ *  window goes once the page says the fade is done (`panelLeft`).
+ */
+export type PanelStage = 
+/**  Draw it, invisible, and say how big it is (`panelDrawn`). */
+"prepare" | 
+/**  The window is sized and clipped to it: fade it in. */
+"show" | 
+/**  It is closing: fade it out, then say so (`panelLeft`). */
+"leave";
+
 /**  A tray panel on screen (`panel`). */
 export type PanelView = PanelView_Serialize | PanelView_Deserialize;
 
@@ -760,6 +776,8 @@ export type PanelView_Deserialize = {
 	/**  Opened from the keyboard: its first control takes the focus. */
 	keyboard: boolean,
 	look: GlassLook,
+	/**  Where it is in its opening or closing (docs/windows.md, Panels). */
+	stage: PanelStage,
 };
 
 /**  A tray panel on screen (`panel`). */
@@ -775,6 +793,8 @@ export type PanelView_Serialize = {
 	/**  Opened from the keyboard: its first control takes the focus. */
 	keyboard: boolean,
 	look: GlassLook,
+	/**  Where it is in its opening or closing (docs/windows.md, Panels). */
+	stage: PanelStage,
 };
 
 /**  The previews changed, or closed (`None`). */

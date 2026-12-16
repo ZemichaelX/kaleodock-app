@@ -11,7 +11,7 @@
 
 use std::cell::RefCell;
 
-use tauri::{AppHandle, WebviewUrl, WebviewWindowBuilder};
+use tauri::AppHandle;
 use tracing::{info, warn};
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, SIZE, WPARAM};
 use windows::Win32::Graphics::Gdi::{
@@ -27,7 +27,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::w;
 
-use crate::dock::{BrowserExtras, browser_args, webview_data_dir};
+use crate::dock::BrowserExtras;
 
 /// What one bench run turns on. Independent switches, so plain bools.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -164,24 +164,17 @@ pub fn start(app: &AppHandle) {
     let scenario = scenario();
     info!(?scenario, "bench scenario");
     for index in 0..scenario.extra_webviews {
-        let built = WebviewWindowBuilder::new(
-            app,
-            format!("bench-{index}"),
-            WebviewUrl::App("bench.html".into()),
-        )
-        .title("Kaleo bench surface")
-        .decorations(false)
-        .transparent(true)
-        .shadow(false)
-        .resizable(false)
-        .always_on_top(true)
-        .skip_taskbar(true)
-        .focused(false)
-        .inner_size(f64::from(ISLAND_W), f64::from(ISLAND_H))
-        .position(f64::from(400 + index * 20), 8.0)
-        .data_directory(webview_data_dir())
-        .additional_browser_args(&browser_args())
-        .build();
+        let built = crate::surfaces::build(
+            crate::surfaces::builder(
+                app,
+                format!("bench-{index}"),
+                "bench.html",
+                "Kaleo bench surface",
+            )
+            .inner_size(f64::from(ISLAND_W), f64::from(ISLAND_H))
+            .position(f64::from(400 + index * 20), 8.0)
+            .visible(true),
+        );
         if let Err(err) = built {
             warn!(%err, "bench web view failed");
         }
@@ -252,6 +245,7 @@ impl NativeSurface {
                 None,
             )
             .ok()?;
+            kaleo_core::win::frameless::adopt(hwnd).ok()?;
             let dc = CreateCompatibleDC(None);
             let info = BITMAPINFO {
                 bmiHeader: BITMAPINFOHEADER {

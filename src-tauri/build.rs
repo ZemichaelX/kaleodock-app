@@ -41,6 +41,7 @@ fn main() {
         "open_start",
         "open_tray_tile",
         "panel_drawn",
+        "panel_left",
         "place_tray_icon",
         "preview_drawn",
         "report_hover_frame",
