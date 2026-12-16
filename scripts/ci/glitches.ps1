@@ -8,6 +8,7 @@
 #   minimise   a window over the dock minimised and restored, from its dock
 #              icon and by Windows;
 #   toast      a notification arriving;
+#   tone       the dock's tone flipping (the wallpaper turns dark and back);
 #   panels     every panel opened and closed 10 times, and straight from one
 #              panel to another.
 # A frame fails when it shows a caption or a frame Windows drew on the dock
@@ -433,6 +434,37 @@ try {
     } catch { Stopped 'toast' $_ }
 
     try {
+        # 4b. The dock's tone flipping: the wallpaper (what the tone reads)
+        # turns dark and back, with the pointer away from the dock and on it.
+        Note ''
+        Note "### $Name, tone"
+        Add-Type -Namespace KaleoCi -Name Paper -MemberDefinition '[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern bool SystemParametersInfoW(uint action, uint param, string value, uint flags);'
+        $paperWas = (Get-ItemProperty 'HKCU:\Control Panel\Desktop' -Name WallPaper -ErrorAction SilentlyContinue).WallPaper
+        $flips = @(@{ Colour = '#15171C'; Hover = $false }, @{ Colour = '#ECE8E0'; Hover = $true }, @{ Colour = '#15171C'; Hover = $true }, @{ Colour = '#ECE8E0'; Hover = $false })
+        foreach ($flip in $flips) {
+            $paper = Join-Path $OutDir "paper-$($flip.Colour.TrimStart('#')).bmp"
+            $bitmap = New-Object Drawing.Bitmap 64, 64
+            $g = [Drawing.Graphics]::FromImage($bitmap)
+            $g.Clear([Drawing.ColorTranslator]::FromHtml($flip.Colour))
+            $g.Dispose()
+            $bitmap.Save($paper, [Drawing.Imaging.ImageFormat]::Bmp)
+            $bitmap.Dispose()
+            if ($flip.Hover) { Send-PointerTo $icon.X $icon.Y } else { Move-Pointer 5 5 }
+            Start-Sleep -Milliseconds 500
+            $since = Get-LogLength
+            [void](Watch-Dock "tone to $($flip.Colour)$(if ($flip.Hover) { ', pointer on the dock' })" {
+                    [void][KaleoCi.Paper]::SystemParametersInfoW(0x14, 0, $paper, 3) # SPI_SETDESKWALLPAPER, saved and broadcast
+                    Start-Sleep -Milliseconds 2000
+                })
+            $line = if ((Read-LogSince $since) -match 'tone: (picked|unchanged)[^\r\n]*') { $Matches[0] } else { 'no tone line' }
+            Note "  - wallpaper $($flip.Colour): $line"
+        }
+        if ($paperWas) { [void][KaleoCi.Paper]::SystemParametersInfoW(0x14, 0, $paperWas, 3) }
+        Move-Pointer 5 5
+        Start-Sleep -Milliseconds 800
+    } catch { Stopped 'tone' $_ }
+
+    try {
         # 5. Panels. First each one's settled look (opened, given 1.5 s).
         Note ''
         Note "### $Name, panels"
@@ -496,7 +528,7 @@ Note '| Glitch | Frames | Where |'
 Note '|---|---|---|'
 $groups = [ordered]@{
     '1. frame or resize cursor on hover' = { $_.Scenario -like 'hover*' }
-    '2. caption on switching, minimising or a toast' = { $_.Kind -eq 'caption or frame' -and $_.Scenario -notlike 'hover*' }
+    '2. caption on switching, minimising, a toast or a tone flip' = { $_.Kind -eq 'caption or frame' -and $_.Scenario -notlike 'hover*' }
     '3. panel content, pop or late change' = { $_.Kind -like 'panel*' }
     '4. open tile with no glyph' = { $_.Kind -eq 'tile glyph' }
     'other' = { $_.Kind -eq 'watcher stopped' -or ($_.Kind -eq 'resize cursor' -and $_.Scenario -notlike 'hover*') }
