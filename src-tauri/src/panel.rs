@@ -274,6 +274,10 @@ pub fn toggle(tile: Opener, anchor: PxRect, keyboard: bool, focus: bool) {
             focus,
         };
         let shown = panels.open.as_ref().map(|open| (open.tile, open.stage));
+        // A press on the tile takes the keyboard from its panel, which
+        // closes it, before the click arrives: that click closed it. Only
+        // the next click is that click, whatever stage the panel is in.
+        let lost = panels.lost_keyboard.take();
         match shown {
             Some((_, PanelStage::Leave)) => {
                 // It is fading out: what the click opens comes after,
@@ -286,10 +290,6 @@ pub fn toggle(tile: Opener, anchor: PxRect, keyboard: bool, focus: bool) {
             }
             Some(_) => panels.switch(request),
             None => {
-                // A press on the tile takes the keyboard from its panel,
-                // which closes it, before the click arrives: that click
-                // closed it.
-                let lost = panels.lost_keyboard.take();
                 if lost.is_some_and(|(lost, at)| lost == tile && at.elapsed() < CLOSING_CLICK) {
                     debug!(?tile, "panels: closed by its tile, as it lost the keyboard");
                     return;

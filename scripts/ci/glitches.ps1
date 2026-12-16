@@ -223,6 +223,25 @@ function Watch-Dock([string]$Scenario, [scriptblock]$Act, [int]$AfterMs = 400) {
     } finally { $rec.Dispose() }
 }
 
+# One slow crossing of the top edge at $X, down to the glass and back: what
+# shows anything a moment before left painted in the dock's surface.
+function Watch-Crossing([string]$Scenario, [int]$X) {
+    Send-PointerTo $X ($script:frame.Top - [int](60 * $script:scale))
+    Start-Sleep -Milliseconds 300
+    [void](Watch-Dock $Scenario {
+            $step = [Math]::Max(1, [int](2 * $script:scale))
+            for ($y = $script:frame.Top - [int](30 * $script:scale); $y -le $script:band.Top + [int](12 * $script:scale); $y += $step) {
+                Send-PointerTo $X $y
+                [Threading.Thread]::Sleep(6)
+            }
+            Start-Sleep -Milliseconds 200
+            for ($y = $script:band.Top + [int](12 * $script:scale); $y -ge $script:frame.Top - [int](30 * $script:scale); $y -= $step) {
+                Send-PointerTo $X $y
+                [Threading.Thread]::Sleep(6)
+            }
+        })
+}
+
 # --- Panels --------------------------------------------------------------
 
 $block = 8
@@ -315,7 +334,7 @@ function Watch-Panel([string]$Scenario, $From, $To, [scriptblock]$Act, [int]$Ms 
             }
             if ($To -and $target -gt 0.9 -and -not $glyphless) {
                 $ink = Get-Ink $rec $shots[$i] $To.Tile
-                if ($ink -lt [Math]::Max(0.02, 0.35 * $To.ClosedInk)) {
+                if ($ink -lt 0.04) {
                     $glyphless = $true
                     $t = $To.Tile
                     Found 'tile glyph' $Scenario "the open $($To.Label) tile has ink $($ink.ToString('0.000')), closed $($To.ClosedInk.ToString('0.000'))" $rec $shots $i @(($t.Left - $t.Width), ($t.Top - $t.Height), ($t.Left + 2 * $t.Width), ($t.Top + 2 * $t.Height))
@@ -347,7 +366,10 @@ function Watch-Tile([string]$Scenario, $Tile, [double]$ClosedInk) {
             if (-not $shots[$i].Shown[1]) { continue }
             $ink = Get-Ink $rec $shots[$i] $Tile
             $inks.Add($ink.ToString('0.00'))
-            if (-not $flagged -and $ink -lt [Math]::Max(0.02, 0.35 * $ClosedInk)) {
+            # Ink is the share of the tile's middle that stands apart from its
+            # own fill: a glyph in any colour on any fill counts, a glyph the
+            # colour of its fill doesn't.
+            if (-not $flagged -and $ink -lt 0.04) {
                 $flagged = $true
                 Found 'tile glyph' $Scenario "the open tile has ink $($ink.ToString('0.000')), closed $($ClosedInk.ToString('0.000')), the pointer on it" $rec $shots $i @($x, $y, ($x + 3 * $Tile.Width), ($y + 3 * $Tile.Height))
             }
@@ -359,8 +381,14 @@ function Watch-Tile([string]$Scenario, $Tile, [double]$ClosedInk) {
     } finally { $rec.Dispose() }
 }
 
-function Write-Settings([string]$Size) {
-    $json = @{ version = 2; taskbar = @{ mode = 'full' }; dock = @{ size = $Size; reserveSpace = $true } } | ConvertTo-Json -Depth 4
+function Write-Settings([string]$Size, [string[]]$Pins = @()) {
+    $pinned = @($Pins | ForEach-Object {
+            @{ name = [IO.Path]::GetFileNameWithoutExtension($_); identity = @{ exe = $_ }; launch = @{ kind = 'exe'; path = $_ } }
+        })
+    $json = @{
+        version = 4; taskbar = @{ mode = 'full' }; dock = @{ size = $Size; reserveSpace = $true }
+        apps = @{ pinned = $pinned; importedTaskbarPins = $true }
+    } | ConvertTo-Json -Depth 6
     New-Item -ItemType Directory -Force -Path $script:DataDir | Out-Null
     Set-Content -Path (Join-Path $script:DataDir 'settings.json') -Value $json -Encoding utf8NoBOM
 }
@@ -416,6 +444,7 @@ try {
     Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
     Remove-Item (Join-Path $script:DataDir 'settings.json') -ErrorAction SilentlyContinue
     $backdrop = Start-Backdrop '#D8D4CC'
+    function Start-Watched {
     $env:KALEO_TRAY_SAMPLE = (@{
             battery = @{ percent = 18; charging = $true; plugged = $true }
             wifi = @{ state = 'connected'; name = 'Home'; bars = 4 }
@@ -434,6 +463,9 @@ try {
     Wait-Until -TimeoutMs 15000 -What 'panels ready' -Condition { (Read-LogSince $at) -match 'panels ready' } | Out-Null
     Move-Pointer 5 5
     Start-Sleep -Milliseconds 800
+    return $run
+    }
+    $run = Start-Watched
 
     $script:screenW = [KaleoCi.Native]::GetSystemMetrics(0)
     $script:screenH = [KaleoCi.Native]::GetSystemMetrics(1)
@@ -542,6 +574,8 @@ try {
                     }
                     Start-Sleep -Milliseconds 500
                 } 300)
+            # The owner's next move: the pointer back across the dock's top.
+            Watch-Crossing 'switching, then a crossing' $hold.X
         }
 
         # 3. Minimising and restoring the window over the dock, from its dock
@@ -557,6 +591,7 @@ try {
                     if ($byDock) { Send-Click $buttons[1].X $buttons[1].Y } else { [void][KaleoCi.Keys]::ShowWindow($hwnds[1], 9) }
                     Start-Sleep -Milliseconds 500
                 })
+            Watch-Crossing 'minimise, then a crossing' $hold.X
         }
         $apps | Stop-Process -Force -ErrorAction SilentlyContinue
         $apps = @()
@@ -604,6 +639,22 @@ try {
                 })
             $line = if ((Read-LogSince $since) -match 'tone: (picked|unchanged)[^\r\n]*') { $Matches[0] } else { 'no tone line' }
             Note "  - wallpaper $($flip.Colour): $line"
+            Watch-Crossing 'tone, then a crossing' $icon.X
+        }
+        # What Windows sends a window whose active state changes (and what
+        # the window library sends the dock itself when it sets the tone),
+        # with the pointer away; then the pointer comes across the top.
+        $dockHwnd = Get-DockHwnd
+        for ($n = 0; $n -lt 4; $n++) {
+            Move-Pointer 5 5
+            Start-Sleep -Milliseconds 300
+            [void](Watch-Dock 'activation message at rest' {
+                    [void][KaleoCi.Probe]::NcActivate($dockHwnd, $true)
+                    Start-Sleep -Milliseconds 300
+                    [void][KaleoCi.Probe]::NcActivate($dockHwnd, $false)
+                    Start-Sleep -Milliseconds 300
+                })
+            Watch-Crossing 'activation message, then a crossing' @($icon.X, $empty)[$n % 2]
         }
         Move-Pointer 5 5
         Start-Sleep -Milliseconds 800
@@ -681,12 +732,17 @@ try {
         Note ''
         Note "### $Name, tiles in the dark tone, glyphs only"
         Set-Paper '#15171C'
-        Write-Settings 'l'
-        $apps = @((Start-Process notepad.exe -PassThru), (Start-Process charmap.exe -PassThru), (Start-Process notepad.exe -PassThru))
-        Start-Sleep -Milliseconds 2500
-        Move-Pointer 5 5
-        Start-Sleep -Milliseconds 600
+        # Settings are read at start: quit, write a large dock with more
+        # pinned apps than fit beside the full tiles, start again.
+        Stop-Dock (Join-Path $BenchDir 'kaleo-dock-bench.exe') $run.Process
+        $pins = @('cmd', 'notepad', 'charmap', 'mspaint', 'write', 'calc', 'mstsc', 'msinfo32', 'taskmgr', 'osk', 'magnify', 'dxdiag', 'perfmon', 'resmon', 'winver', 'cleanmgr', 'control', 'sndvol') |
+            ForEach-Object { Join-Path $env:SystemRoot "System32\$_.exe" } | Where-Object { Test-Path $_ }
+        Write-Settings 'l' $pins
+        $run = Start-Watched
+        Start-Sleep -Milliseconds 1500
         $script:frame = Get-DockWindowFrame
+        $script:band = Get-DockWindowRect
+        Note "- $($pins.Count) apps pinned, size L"
         $dark = Get-Tiles
         $script:panelRec = New-Recorder 0 0 $screenW $screenH 1
         $rest = $panelRec.Take()
@@ -721,6 +777,7 @@ Note ''
 Note "### $Name, verdict"
 Note ''
 Note "Frames grabbed at a median $($median.ToString('0')) a second (lowest $(if ($rates.Count) { $rates[0].ToString('0') } else { 0 }))."
+Note "Best caption match per scenario (0 to 1, flagged from 0.8): $(($script:captionPeak.GetEnumerator() | ForEach-Object { "$($_.Key) $($_.Value.ToString('0.00'))" }) -join '; ')."
 Note ''
 Note '| Glitch | Frames | Where |'
 Note '|---|---|---|'
