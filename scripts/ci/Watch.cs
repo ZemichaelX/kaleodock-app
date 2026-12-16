@@ -223,6 +223,7 @@ namespace KaleoCi
         {
             var t = new double[w * h];
             for (int y = 0; y < h; y++) Array.Copy(c.Lum, (cy + y) * c.Width + cx, t, y * w, w);
+            DoubleCenter(t, w, h);
             double best = 0;
             for (int dy = -3; dy <= 3; dy++)
             {
@@ -230,10 +231,33 @@ namespace KaleoCi
                 {
                     int fx = left + cx + dx, fy = top + cy + dy;
                     if (fx < 0 || fy < 0 || fx + w > width || fy + h > height) continue;
-                    best = Math.Max(best, Correlate(t, Luminance(f, width, fx, fy, w, h)));
+                    var patch = Luminance(f, width, fx, fy, w, h);
+                    DoubleCenter(patch, w, h);
+                    best = Math.Max(best, Correlate(t, patch));
                 }
             }
             return best;
+        }
+
+        // Takes each row's mean, then each column's, out of a patch: what is
+        // left is shape (a caption's text, its close button's cross), not
+        // bands (a glass rim, a window's edge) or a caption's gradient.
+        static void DoubleCenter(double[] a, int w, int h)
+        {
+            for (int y = 0; y < h; y++)
+            {
+                double m = 0;
+                for (int x = 0; x < w; x++) m += a[y * w + x];
+                m /= w;
+                for (int x = 0; x < w; x++) a[y * w + x] -= m;
+            }
+            for (int x = 0; x < w; x++)
+            {
+                double m = 0;
+                for (int y = 0; y < h; y++) m += a[y * w + x];
+                m /= h;
+                for (int y = 0; y < h; y++) a[y * w + x] -= m;
+            }
         }
 
         static double Correlate(double[] a, double[] b)
