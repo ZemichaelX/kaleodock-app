@@ -346,6 +346,14 @@ interface PanelProps {
  * drawn (`ready`) and again whenever it changes. Reported a frame after
  * layout, when what was measured is what is painted.
  */
+/** The scale an element is drawn at by its own transform (1 with none). */
+function drawnScale(element: HTMLElement): { x: number; y: number } {
+  const transform = getComputedStyle(element).transform;
+  if (!transform || transform === "none" || typeof DOMMatrixReadOnly !== "function") return { x: 1, y: 1 };
+  const matrix = new DOMMatrixReadOnly(transform);
+  return { x: Math.hypot(matrix.a, matrix.b) || 1, y: Math.hypot(matrix.c, matrix.d) || 1 };
+}
+
 function useReportSize(core: ControlCore, seq: number | undefined, ready: boolean) {
   const root = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -357,9 +365,12 @@ function useReportSize(core: ControlCore, seq: number | undefined, ready: boolea
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
         frame = requestAnimationFrame(() => {
+          // Its laid-out size: the box on screen, without the short rise
+          // and scale it opens with.
           const box = element.getBoundingClientRect();
-          const width = Math.ceil(box.width);
-          const height = Math.ceil(box.height);
+          const scale = drawnScale(element);
+          const width = Math.ceil(box.width / scale.x);
+          const height = Math.ceil(box.height / scale.y);
           const size = `${String(width)}x${String(height)}`;
           if (size === reported || height === 0) return;
           reported = size;

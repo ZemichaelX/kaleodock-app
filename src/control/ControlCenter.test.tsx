@@ -250,6 +250,38 @@ describe("Panel", () => {
     rect.mockRestore();
   });
 
+  it("reports its laid-out size, not the smaller box it opens from", async () => {
+    const core = fakeCore({ panel: { ...panel, stage: "prepare" } });
+    // Opening, it is drawn at 98% of its size (ControlCenter.css).
+    const drawn = { width: 360 * 0.98, height: 412 * 0.98 };
+    const rect = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockImplementation(() => ({ ...drawn, x: 0, y: 0, top: 0, left: 0, right: drawn.width, bottom: drawn.height, toJSON: () => drawn }));
+    const opening = { transform: "matrix(0.98, 0, 0, 0.98, 0, 8)", getPropertyValue: () => "" };
+    const style = vi.spyOn(window, "getComputedStyle").mockImplementation(() => opening as unknown as CSSStyleDeclaration);
+    vi.stubGlobal(
+      "DOMMatrixReadOnly",
+      class {
+        a: number;
+        b: number;
+        c: number;
+        d: number;
+        constructor(text: string) {
+          [this.a, this.b, this.c, this.d] = (text.match(/[-\d.]+/g) ?? []).map(Number) as [number, number, number, number];
+        }
+      },
+    );
+    try {
+      await mounted(core);
+      await frames(2);
+      expect(core.panelDrawn.mock.calls).toEqual([[7, 360, 412]]);
+    } finally {
+      vi.unstubAllGlobals();
+      style.mockRestore();
+      rect.mockRestore();
+    }
+  });
+
   it("draws nothing of the Control Center until its reading is in, then draws it whole", async () => {
     let send: (control: ControlView | null) => void = () => undefined;
     const core = {

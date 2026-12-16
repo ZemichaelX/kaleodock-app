@@ -1167,7 +1167,8 @@ function Test-ControlCenter {
             # The same tile again closes it.
             $since = Get-LogLength
             Send-Click $c.X $c.Y
-            Wait-Until -TimeoutMs 3000 -What 'closed by its tile' -Condition { (Read-LogSince $since) -match 'panels: closed' } | Out-Null
+            # It fades out, then the window goes.
+            Wait-Until -TimeoutMs 3000 -What 'closed by its tile' -Condition { ((Read-LogSince $since) -match 'panels: closed') -and -not [KaleoCi.Native]::IsWindowVisible((Get-PanelHwnd)) } | Out-Null
             Assert (-not [KaleoCi.Native]::IsWindowVisible((Get-PanelHwnd))) "$script:prefix $($case.Shot): a second click on the tile closes it"
             if ($case.Shot -ne 'a-wifi-on' -or $case.Scale -ne 100) { continue }
 
@@ -1177,7 +1178,7 @@ function Test-ControlCenter {
             Wait-Until -TimeoutMs 5000 -What 'open again' -Condition { ((Read-LogSince $since) -match 'panels: opened') -and (Test-PanelShown) } | Out-Null
             $since = Get-LogLength
             Send-Keys ([byte[]](0x1B))
-            Wait-Until -TimeoutMs 3000 -What 'closed by Esc' -Condition { (Read-LogSince $since) -match 'panels: closed' } | Out-Null
+            Wait-Until -TimeoutMs 3000 -What 'closed by Esc' -Condition { ((Read-LogSince $since) -match 'panels: closed') -and -not [KaleoCi.Native]::IsWindowVisible((Get-PanelHwnd)) } | Out-Null
 
             # Solid, with transparency effects off.
             if ($case.Tone -eq 'light') {
@@ -1286,7 +1287,7 @@ function Test-HiddenIcons {
                     Save-Tray 'c-chevron-open' ($percent / 100)
                     $since = Get-LogLength
                     Send-Keys ([byte[]](0x1B))
-                    Wait-Until -TimeoutMs 3000 -What 'closed by Esc' -Condition { (Read-LogSince $since) -match 'panels: closed' } | Out-Null
+                    Wait-Until -TimeoutMs 3000 -What 'closed by Esc' -Condition { ((Read-LogSince $since) -match 'panels: closed') -and -not [KaleoCi.Native]::IsWindowVisible($hidden) } | Out-Null
                 } catch {
                     Assert $false "$script:prefix $($_.Exception.Message)"
                     Get-DockButtons | ForEach-Object { Write-Host "  button: $($_.Current.Name)" }
