@@ -622,6 +622,7 @@ Record 'Maximised windows end at the dock top: S, M, L at 100, 125, 150 and 175%
                     $column = Get-ScreenColumn $mid ($wantTop - 3) ($wantTop + 4)
                     $bareColumn = (($wantTop - 3)..($wantTop + 4) | ForEach-Object { Format-Colour $bare.GetPixel($mid, $_ - 880) }) -join ' '
                     Write-Host "  $size reserve=$reserve at $percent%: glass laid out from $(if ($script:glass) { $script:glass.Top } else { 'not found' }) (want $wantTop); screen at x $mid, rows $($wantTop - 3) to $($wantTop + 4): $column; with no dock: $bareColumn"
+                    Write-Host "    windows: $(Get-WindowLayers $dockHwnd)"
                     # Kept clear, nothing but the dock is on the band's
                     # top row: if the glass is drawn there, that row is not
                     # the bare desktop. A glass drawn a pixel low leaves the
@@ -630,7 +631,9 @@ Record 'Maximised windows end at the dock top: S, M, L at 100, 125, 150 and 175%
                         $drawn = Get-ScreenPixel $mid $wantTop
                         $under = $bare.GetPixel($mid, $wantTop - 880)
                         $apart = Get-ColourDistance $drawn $under
-                        if ($apart -lt 8) {
+                        # A drawn rim row is 40 or more from the bare desktop;
+                        # a row the glass only grazes is under 10.
+                        if ($apart -lt 20) {
                             $glassMisses.Add("$size at $percent%: row $wantTop is the bare desktop ($(Format-Colour $drawn), with no dock $(Format-Colour $under))")
                         }
                     }

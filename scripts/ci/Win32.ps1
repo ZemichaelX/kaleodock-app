@@ -165,6 +165,42 @@ function Get-DockGlassRect {
 
 function Get-DisplayScale { [KaleoCi.Native]::GetDpiForSystem() / 96.0 }
 
+Add-Type -Namespace KaleoCi -Name Layers -MemberDefinition @'
+[StructLayout(LayoutKind.Sequential)]
+public struct RECT { public int Left, Top, Right, Bottom; }
+[StructLayout(LayoutKind.Sequential)]
+public struct POINT { public int X, Y; }
+[DllImport("user32.dll")] public static extern bool GetClientRect(System.IntPtr hwnd, out RECT rect);
+[DllImport("user32.dll")] public static extern bool ClientToScreen(System.IntPtr hwnd, ref POINT point);
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassNameW(System.IntPtr hwnd, System.Text.StringBuilder name, int max);
+'@
+
+# Where a window's own pixels are: its rectangle, its client area (origin
+# and size) and, inside it, every child window's rectangle with its class
+# (WebView2's host and renderer windows). One line, for the log.
+function Get-WindowLayers([IntPtr]$Hwnd) {
+    $parts = [Collections.Generic.List[string]]::new()
+    $describe = {
+        param([IntPtr]$H, [int]$Depth)
+        $rect = Get-WindowRect $H
+        $client = New-Object KaleoCi.Layers+RECT
+        [void][KaleoCi.Layers]::GetClientRect($H, [ref]$client)
+        $origin = New-Object KaleoCi.Layers+POINT
+        [void][KaleoCi.Layers]::ClientToScreen($H, [ref]$origin)
+        $name = New-Object Text.StringBuilder 128
+        [void][KaleoCi.Layers]::GetClassNameW($H, $name, 128)
+        $parts.Add("$('>' * $Depth)$name $($rect.Left),$($rect.Top)-$($rect.Right),$($rect.Bottom) client at $($origin.X),$($origin.Y) $($client.Right)x$($client.Bottom)")
+        $child = [IntPtr]::Zero
+        while ($true) {
+            $child = [KaleoCi.Native]::FindWindowExW($H, $child, [NullString]::Value, [NullString]::Value)
+            if ($child -eq [IntPtr]::Zero) { break }
+            & $describe $child ($Depth + 1)
+        }
+    }
+    & $describe $Hwnd 0
+    return $parts -join ' | '
+}
+
 # A copy of the screen's pixels in a rectangle (physical pixels). Dispose
 # of it when done.
 function Get-ScreenBitmap([int]$Left, [int]$Top, [int]$Width, [int]$Height) {
