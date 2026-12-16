@@ -594,17 +594,22 @@ Record 'Maximised windows end at the dock top: S, M, L at 100, 125, 150 and 175%
                         Wait-Until -TimeoutMs 8000 -What "$size reserve=$reserve at $percent%" -Condition {
                             $win = Get-DockWindowRect
                             $max = Get-FrameBounds $notepad.MainWindowHandle
-                            $script:seen = [pscustomobject]@{ Win = $win; Max = $max; Work = (Get-WorkArea).Bottom }
-                            $win.Top -eq $wantTop -and $win.Bottom -eq $wantBottom -and $max.Bottom -eq $wantWork -and $script:seen.Work -eq $wantWork
+                            # The page lays the glass out after the core
+                            # moves the window: waited for too.
+                            $glass = Get-DockGlassRect
+                            $script:seen = [pscustomobject]@{ Win = $win; Max = $max; Work = (Get-WorkArea).Bottom; Glass = $glass }
+                            $win.Top -eq $wantTop -and $win.Bottom -eq $wantBottom -and $max.Bottom -eq $wantWork -and $script:seen.Work -eq $wantWork -and
+                            ($null -ne $glass) -and ([math]::Abs($glass.Top - $wantTop) -le 1)
                         } | Out-Null
                     } catch { $ok = $false }
                     $seen = $script:seen
                     $bands.Add([pscustomobject]@{
                         Scale = "$percent%"; Size = $size.ToUpper(); Keep = $reserve
-                        Reserved = $screen.Bottom - $seen.Work; DockTop = $seen.Win.Top; MaximisedBottom = $seen.Max.Bottom
+                        Reserved = $screen.Bottom - $seen.Work; DockTop = $seen.Win.Top; GlassTop = $seen.Glass.Top; WindowTop = (Get-DockWindowFrame).Top; MaximisedBottom = $seen.Max.Bottom
                         Gap = $gap; Ok = $ok
                     })
-                    Assert $ok "$size reserve=$reserve at $percent%: dock $($seen.Win.Top)-$($seen.Win.Bottom) (want $wantTop-$wantBottom), maximised bottom $($seen.Max.Bottom), work area $($seen.Work) (want $wantWork)"
+                    $glassTop = if ($null -ne $seen.Glass) { $seen.Glass.Top } else { 'not found' }
+                    Assert $ok "$size reserve=$reserve at $percent%: dock $($seen.Win.Top)-$($seen.Win.Bottom) (want $wantTop-$wantBottom), glass the page draws from $glassTop, maximised bottom $($seen.Max.Bottom), work area $($seen.Work) (want $wantWork)"
                     Assert ($seen.Win.Left -eq (PxAt $dockInset $scale)) "dock window should start at the inset ($($seen.Win.Left))"
                     if ($reserve) {
                         Assert ($seen.Max.Bottom -eq $seen.Win.Top) "maximised window bottom $($seen.Max.Bottom) must equal the dock top $($seen.Win.Top)"
@@ -614,10 +619,8 @@ Record 'Maximised windows end at the dock top: S, M, L at 100, 125, 150 and 175%
                     # reservation is the glass and its gap only, so a
                     # maximised window ends at the glass as the page draws
                     # it, never at the room's top.
-                    $glass = Get-DockGlassRect
+                    $glass = $seen.Glass
                     $frame = Get-DockWindowFrame
-                    $glassTop = if ($null -ne $glass) { $glass.Top } else { 'not found' }
-                    Assert (($null -ne $glass) -and ([math]::Abs($glass.Top - $wantTop) -le 1)) "the glass the page draws starts at the dock top (glass $glassTop, want $wantTop)"
                     Assert ($frame.Top -lt $wantTop) "the dock's window keeps room above the glass ($($wantTop - $frame.Top) px)"
                     if ($reserve) {
                         Assert (($null -ne $glass) -and ([math]::Abs($seen.Max.Bottom - $glass.Top) -le 1) -and ($seen.Work -gt $frame.Top)) "a maximised window ends at the glass ($($seen.Max.Bottom), glass $glassTop), not at the room above it ($($frame.Top))"
@@ -644,8 +647,8 @@ Record 'Maximised windows end at the dock top: S, M, L at 100, 125, 150 and 175%
     Assert-Restored
 }
 $bands | Format-Table -AutoSize | Out-String | Write-Host
-$bandRows = ($bands | ForEach-Object { "| $($_.Scale) | $($_.Size) | $($_.Keep) | $($_.Reserved) | $($_.Gap) | $($_.DockTop) | $($_.MaximisedBottom) | $(if ($_.Ok) { 'yes' } else { 'NO' }) |" }) -join "`n"
-"### Reserved band and dock position (1920 x 1080)`n`n| Scale | Size | Keep windows clear | Reserved px | Gap px | Dock top | Maximised window bottom | As expected |`n|---|---|---|---|---|---|---|---|`n$bandRows`n" | Out-File -Append -FilePath $env:GITHUB_STEP_SUMMARY
+$bandRows = ($bands | ForEach-Object { "| $($_.Scale) | $($_.Size) | $($_.Keep) | $($_.Reserved) | $($_.Gap) | $($_.DockTop) | $($_.GlassTop) | $($_.WindowTop) | $($_.MaximisedBottom) | $(if ($_.Ok) { 'yes' } else { 'NO' }) |" }) -join "`n"
+"### Reserved band and dock position (1920 x 1080)`n`n| Scale | Size | Keep windows clear | Reserved px | Gap px | Dock top | Glass top (page) | Window top (room) | Maximised window bottom | As expected |`n|---|---|---|---|---|---|---|---|---|---|`n$bandRows`n" | Out-File -Append -FilePath $env:GITHUB_STEP_SUMMARY
 $bands | ConvertTo-Json | Out-File (Join-Path $env:RUNNER_TEMP "bands$Alongside.json")
 
 function Test-UninstallWhileRunning([string]$Arguments) {
