@@ -349,18 +349,6 @@ function Assert-CardDrawn($Rect, [string]$Name) {
     }
 }
 
-function Get-ScreenBitmap([int]$Left, [int]$Top, [int]$Width, [int]$Height) {
-    $bitmap = New-Object Drawing.Bitmap $Width, $Height
-    $graphics = [Drawing.Graphics]::FromImage($bitmap)
-    $graphics.CopyFromScreen($Left, $Top, 0, 0, $bitmap.Size)
-    $graphics.Dispose()
-    return $bitmap
-}
-
-function Get-ColourDistance([Drawing.Color]$A, [Drawing.Color]$B) {
-    [math]::Max([math]::Abs($A.R - $B.R), [math]::Max([math]::Abs($A.G - $B.G), [math]::Abs($A.B - $B.B)))
-}
-
 # Figma 682:56984: an app dragged off the dock is its rounded glass tile at
 # 55%, "Let go to cancel" under it, and nothing else. Shot while held, then
 # the same place once it has gone: outside the tile's rounded shape, above
@@ -754,7 +742,6 @@ function Get-ScreenColour([int]$X, [int]$Y) {
     return [Drawing.Color]::FromArgb([int]($r / 9), [int]($g / 9), [int]($b / 9))
 }
 
-function Format-Colour([Drawing.Color]$C) { '#{0:X2}{1:X2}{2:X2}' -f $C.R, $C.G, $C.B }
 
 # Where each surface shows its fill and nothing else: in its padding, at
 # half its height, clear of the rim (the dock: left of Start).

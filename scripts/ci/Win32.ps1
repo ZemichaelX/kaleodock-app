@@ -165,20 +165,35 @@ function Get-DockGlassRect {
 
 function Get-DisplayScale { [KaleoCi.Native]::GetDpiForSystem() / 96.0 }
 
+# A copy of the screen's pixels in a rectangle (physical pixels). Dispose
+# of it when done.
+function Get-ScreenBitmap([int]$Left, [int]$Top, [int]$Width, [int]$Height) {
+    Add-Type -AssemblyName System.Drawing
+    $bitmap = New-Object Drawing.Bitmap $Width, $Height
+    $graphics = [Drawing.Graphics]::FromImage($bitmap)
+    try { $graphics.CopyFromScreen($Left, $Top, 0, 0, (New-Object Drawing.Size $Width, $Height)) } finally { $graphics.Dispose() }
+    return $bitmap
+}
+
+function Format-Colour($Colour) { '#{0:X2}{1:X2}{2:X2}' -f $Colour.R, $Colour.G, $Colour.B }
+
+function Get-ScreenPixel([int]$X, [int]$Y) {
+    $bitmap = Get-ScreenBitmap $X $Y 1 1
+    try { return $bitmap.GetPixel(0, 0) } finally { $bitmap.Dispose() }
+}
+
+# The largest difference in any one channel.
+function Get-ColourDistance($A, $B) {
+    [math]::Max([math]::Abs([int]$A.R - $B.R), [math]::Max([math]::Abs([int]$A.G - $B.G), [math]::Abs([int]$A.B - $B.B)))
+}
+
 # The screen's pixels down one column, rows $Top to $Bottom, as "#RRGGBB"
 # words: where something is drawn, as opposed to where it is laid out.
 function Get-ScreenColumn([int]$X, [int]$Top, [int]$Bottom) {
-    Add-Type -AssemblyName System.Drawing
-    $height = $Bottom - $Top + 1
-    $bitmap = New-Object Drawing.Bitmap 1, $height
-    $graphics = [Drawing.Graphics]::FromImage($bitmap)
+    $bitmap = Get-ScreenBitmap $X $Top 1 ($Bottom - $Top + 1)
     try {
-        $graphics.CopyFromScreen($X, $Top, 0, 0, (New-Object Drawing.Size 1, $height))
-        return (0..($height - 1) | ForEach-Object { $c = $bitmap.GetPixel(0, $_); '#{0:X2}{1:X2}{2:X2}' -f $c.R, $c.G, $c.B }) -join ' '
-    } finally {
-        $graphics.Dispose()
-        $bitmap.Dispose()
-    }
+        return (0..($Bottom - $Top) | ForEach-Object { Format-Colour $bitmap.GetPixel(0, $_) }) -join ' '
+    } finally { $bitmap.Dispose() }
 }
 
 function Get-WindowRect([IntPtr]$Hwnd) {

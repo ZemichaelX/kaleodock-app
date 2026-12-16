@@ -566,6 +566,12 @@ Record 'Maximised windows end at the dock top: S, M, L at 100, 125, 150 and 175%
     $original = Get-DisplayResolution
     $resolution = Set-DisplayResolution 1920 1080
     Write-Host "Resolution $($original.Width)x$($original.Height) -> 1920x1080: result $resolution"
+    # The desktop with no dock and no window over it, where the dock will
+    # be (above the taskbar's rows): what shows through wherever the dock
+    # draws nothing. The wallpaper is laid out in physical pixels, the same
+    # at every display scale.
+    Start-Sleep -Milliseconds 500
+    $bare = Get-ScreenBitmap 0 880 1920 152
     Write-DockSettings 'm' $true
     $run = Start-Dock $dock
     $dockHwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock')
@@ -612,10 +618,21 @@ Record 'Maximised windows end at the dock top: S, M, L at 100, 125, 150 and 175%
                         } | Out-Null
                     } catch { }
                     $seen | Add-Member -NotePropertyName Glass -NotePropertyValue $script:glass
-                    $column = Get-ScreenColumn ([int](($seen.Win.Left + $seen.Win.Right) / 2)) ($wantTop - 3) ($wantTop + 4)
-                    Write-Host "  $size reserve=$reserve at $percent%: glass laid out from $(if ($script:glass) { $script:glass.Top } else { 'not found' }) (want $wantTop); screen at the middle, rows $($wantTop - 3) to $($wantTop + 4): $column"
-                    if (($null -eq $script:glass) -or ([math]::Abs($script:glass.Top - $wantTop) -gt 1)) {
-                        $glassMisses.Add("$size reserve=$reserve at $percent%: glass from $(if ($script:glass) { $script:glass.Top } else { 'not found' }), want $wantTop")
+                    $mid = [int](($seen.Win.Left + $seen.Win.Right) / 2)
+                    $column = Get-ScreenColumn $mid ($wantTop - 3) ($wantTop + 4)
+                    $bareColumn = (($wantTop - 3)..($wantTop + 4) | ForEach-Object { Format-Colour $bare.GetPixel($mid, $_ - 880) }) -join ' '
+                    Write-Host "  $size reserve=$reserve at $percent%: glass laid out from $(if ($script:glass) { $script:glass.Top } else { 'not found' }) (want $wantTop); screen at x $mid, rows $($wantTop - 3) to $($wantTop + 4): $column; with no dock: $bareColumn"
+                    # Kept clear, nothing but the dock is on the band's
+                    # top row: if the glass is drawn there, that row is not
+                    # the bare desktop. A glass drawn a pixel low leaves the
+                    # desktop showing between it and a maximised window.
+                    if ($reserve) {
+                        $drawn = Get-ScreenPixel $mid $wantTop
+                        $under = $bare.GetPixel($mid, $wantTop - 880)
+                        $apart = Get-ColourDistance $drawn $under
+                        if ($apart -lt 8) {
+                            $glassMisses.Add("$size at $percent%: row $wantTop is the bare desktop ($(Format-Colour $drawn), with no dock $(Format-Colour $under))")
+                        }
                     }
                     $bands.Add([pscustomobject]@{
                         Scale = "$percent%"; Size = $size.ToUpper(); Keep = $reserve
@@ -659,8 +676,9 @@ Record 'Maximised windows end at the dock top: S, M, L at 100, 125, 150 and 175%
         Remove-Item (Join-Path $script:DataDir 'settings.json') -Force -ErrorAction SilentlyContinue
     }
     Assert-Restored
+    $bare.Dispose()
     # Every case first, so one run shows them all.
-    Assert ($glassMisses.Count -eq 0) "the glass the page lays out starts at the dock top in every case ($($glassMisses -join '; '))"
+    Assert ($glassMisses.Count -eq 0) "the glass is drawn from the dock top, against the maximised window, in every case ($($glassMisses -join '; '))"
 }
 $bands | Format-Table -AutoSize | Out-String | Write-Host
 $bandRows = ($bands | ForEach-Object { "| $($_.Scale) | $($_.Size) | $($_.Keep) | $($_.Reserved) | $($_.Gap) | $($_.DockTop) | $($_.GlassTop) | $($_.WindowTop) | $($_.MaximisedBottom) | $(if ($_.Ok) { 'yes' } else { 'NO' }) |" }) -join "`n"
