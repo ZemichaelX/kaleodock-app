@@ -1,0 +1,287 @@
+# The app's windows
+
+Every top-level window Kaleo Dock creates, what Windows actually has for it,
+and why the owner's four glitches happened. Read before adding a window or
+touching how one is created, shown, clipped or activated.
+
+The tables are read back from Windows on GitHub's Windows Server 2025
+runner by `scripts/ci/windows.ps1` (job `window-probe`): `GetWindowLongPtr`
+for the styles, `GetWindowRgn`, `DwmGetWindowAttribute` and a real
+`WM_NCHITTEST` sent along the dock's top edge. Nothing here is quoted from
+the code. The glitches were recorded by `scripts/ci/glitches.ps1` (job
+`glitch-watch`), which grabs every composed frame while it repeats what
+the owner did.
+
+## The rule
+
+Every window of ours is made by one path:
+
+- web view windows (dock, popups, warm-up, bench): `src-tauri/src/surfaces.rs`
+  builds them, and `build` hands each one to `frameless::adopt`;
+- native windows (both shadows, the apps listener): `frameless::adopt`
+  right after `CreateWindowExW`.
+
+`crates/core/src/win/frameless.rs` gives a window this shape and keeps it
+for its whole life:
+
+| | What it is | Why |
+| --- | --- | --- |
+| Style | `WS_POPUP`. Never `WS_CAPTION` (`WS_BORDER` + `WS_DLGFRAME`), `WS_THICKFRAME`, `WS_SYSMENU`, `WS_MINIMIZEBOX`, `WS_MAXIMIZEBOX`, scroll bars | With none of them Windows has no caption, frame or button to draw, by any path |
+| Ex style | `WS_EX_TOOLWINDOW` + `WS_EX_NOACTIVATE`. Never `WS_EX_WINDOWEDGE`, `CLIENTEDGE`, `STATICEDGE`, `DLGMODALFRAME`, `APPWINDOW` | Out of Alt+Tab and the taskbar; a click never activates it |
+| `WM_NCCALCSIZE` | 0: the whole window is client area | Nothing outside the content |
+| `WM_NCPAINT`, `0xAE`, `0xAF` | 0, never reach `DefWindowProc` | No frame or caption painted |
+| `WM_NCACTIVATE` | default with `lParam = -1` | State recorded, nothing repainted |
+| `WM_NCHITTEST` | default, then any caption, button, border or sizing code becomes `HTCLIENT` | Never a resize arrow, never a tracked caption button |
+| `WM_SETCURSOR` | a frame code (should one arrive) gets the arrow | Same |
+| `WM_MOUSEACTIVATE` | `MA_NOACTIVATE` | A click leaves the keyboard where it was |
+| `WM_SYSCOMMAND` | size, move, minimise, maximise and the system menu refused | Nothing to size or move |
+| `WM_STYLECHANGING` | the new style is corrected before it lands | The window library rewrites styles when one of its flags changes; it can't bring the frame back |
+| DWM | non-client rendering off, `ALLOW_NCPAINT` 0, transitions off, corners not rounded, no border colour | The compositor draws no frame, border or show animation either; the content draws its own corners |
+
+Keyboard: a menu or a panel that needs typing asks for it
+(`popup::take_foreground`: an empty input event, then
+`SetForegroundWindow`). The dock's shortcut does the same. A click never
+gives it.
+
+## Inventory
+
+Process `kaleo-dock.exe` unless named. "Activation": whether Windows can
+make it the active window, and who does.
+
+### Before: 787ee74 and a8139d3 (both the same here)
+
+| Window | Class | Style, read back | Ex style, read back | DWM, read back | `WM_NCHITTEST` | `WM_NCCALCSIZE` | `WM_NCACTIVATE` | `WM_ACTIVATE` | Activation | Owner | Z band |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Dock "Kaleo Dock" | `Tauri Window` | `0x14CB0000` VISIBLE CLIPSIBLINGS **CAPTION** (BORDER+DLGFRAME) **SYSMENU MINIMIZEBOX MAXIMIZEBOX**; an overlapped window, not `WS_POPUP`; no THICKFRAME | `0x08000198` TOPMOST ACCEPTFILES TOOLWINDOW **WINDOWEDGE** NOACTIVATE | region at rest (`0,16-960,86`, glass and lift room) with **non-client rendering off**; hovering, 787ee74 dropped the region (rendering back on), a8139d3 kept a complex one (off); corners default, no backdrop, immersive dark 1 | the window library, then `DefWindowProc`: `HTCLIENT` at every point probed (not resizable) | the window library: 0 (frame has no area) | the window library records focus, then `DefWindowProc` (**paints the caption** where non-client rendering is off). Also called directly, past every subclass, by the window library's `set_theme` (TRUE then FALSE) | subclass notes it | Not by a click (`MA_NOACTIVATE` in a subclass); the dock's shortcut | none | topmost; its shadow right below it |
+| Popup, one window for every popup | `Tauri Window` | `0x14CB0000`, same as the dock | `0x08000198`, same | rounded or clipped region whenever shown (**rendering off**); corners default, no backdrop, dark 1 | as the dock: `HTCLIENT` | 0 | subclass passed `-1` for messages; the direct `set_theme` calls still reached `DefWindowProc` | inactive: closes a menu or panel | Not by a click (`WS_EX_NOACTIVATE`); menus and panels take the keyboard on purpose | none | topmost; its shadow right below it |
+| Dock shadow | `KaleoDockShadow` | `0x94000000` POPUP VISIBLE CLIPSIBLINGS | `0x080800A8` TOPMOST TRANSPARENT TOOLWINDOW LAYERED NOACTIVATE | rendering off (layered) | `DefWindowProc`; transparent to the pointer | default (no frame) | default (no frame) | none | Never | none | topmost, directly below the dock |
+| Popup shadow | `KaleoGlassShadow` | as the dock shadow | as the dock shadow | as above | as above | default | default | none | Never | none | topmost, directly below the popup |
+| Apps listener | `KaleoDockApps` | `0x84000000` POPUP CLIPSIBLINGS, never shown | `0x00000080` TOOLWINDOW | none | default | default | default | none | Never shown | none | none (hidden) |
+| Event target | `Tao Thread Event Target` | `0x94000000` POPUP VISIBLE, 16x16 | `0x080800A0` TRANSPARENT TOOLWINDOW LAYERED NOACTIVATE | none | default | default | default | none | Never | none | normal, fully transparent; the window library's message window |
+| Warm-up (installer only, `--warm-up`) | `Tauri Window` | as the dock | as the dock | as the dock | as the dock | 0 | as the dock | none | Never shown | none | never shown |
+
+Not ours to style, listed so nothing is missed:
+
+- WebView2's processes (browser, GPU, renderers, crash handler): hidden
+  `Chrome_WidgetWin_0` message windows, one hidden
+  `Chrome_WidgetWin_0` with a full frame at `104,104` that is never shown,
+  and Windows' `Default IME` and `MSCTFIME UI` windows. Each web view's
+  content is a child window (`Chrome_RenderWidgetHostHWND`) inside one of
+  ours, so our shape covers it.
+- The watchdog (`kaleo-dock-watchdog.exe`) is its own process and creates
+  no window.
+
+Read back from run 49759396857, job `window-probe`.
+
+### After: this branch
+
+| Window | Class | Style, read back | Ex style, read back | DWM, read back | `WM_NCHITTEST` | `WM_NCCALCSIZE` | `WM_NCACTIVATE` | `WM_ACTIVATE` | Activation | Owner | Z band |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Dock "Kaleo Dock" | `Tauri Window` | `0x94000000` POPUP VISIBLE CLIPSIBLINGS | `0x08000098` TOPMOST ACCEPTFILES TOOLWINDOW NOACTIVATE | region (glass, and magnified icons while hovered); non-client rendering off; corners not rounded (1); no backdrop; dark 1 | `frameless`: any frame code becomes `HTCLIENT`; read back `HTCLIENT` everywhere | 0 | default with `-1`: nothing painted. The window library's direct `set_theme` calls reach `DefWindowProc`, which has no caption to paint | subclass notes it | Not by a click (`MA_NOACTIVATE`); the dock's shortcut | none | topmost; its shadow right below it |
+| Popup, one window for every popup | `Tauri Window` | `0x94000000`, same | `0x08000098`, same | rounded region when shown; as the dock | as the dock | 0 | as the dock | inactive: closes a menu or panel | Not by a click; menus and panels take the keyboard on purpose | none | topmost; its shadow right below it |
+| Dock shadow, popup shadow | `KaleoDockShadow`, `KaleoGlassShadow` | `0x94000000` POPUP VISIBLE CLIPSIBLINGS | `0x080800A8` TOPMOST TRANSPARENT TOOLWINDOW LAYERED NOACTIVATE | corners not rounded (1); otherwise as before | `frameless`, and transparent to the pointer | 0 | `-1` | none | Never | none | topmost, right below their window |
+| Apps listener | `KaleoDockApps` | `0x84000000` POPUP CLIPSIBLINGS, never shown | `0x08000080` TOOLWINDOW NOACTIVATE | corners not rounded (1) | `frameless` | 0 | `-1` | none | Never shown | none | none (hidden) |
+| Event target | `Tao Thread Event Target` | unchanged: the window library's own message window, already a pop-up with no frame | unchanged | none | default | default | default | none | Never | none | normal, fully transparent |
+| Warm-up (installer only) | `Tauri Window` | as the dock (made by `surfaces.rs`) | as the dock | as the dock | as the dock | 0 | `-1` | none | Never shown | none | never shown |
+
+Read back from run 49767635073, job `window-probe` (11c311b): at rest,
+hovering File Explorer and with the battery's panel open. Every window of
+ours now reads `WS_POPUP` with no frame style, and `TOOLWINDOW` +
+`NOACTIVATE` with no edge. The WebView2 windows and the watchdog are as
+before.
+
+## The four glitches
+
+The reviewer's reading was that the dock and panels were normal
+captioned, resizable, activatable windows with the frame only hidden. The
+table says:
+
+- **Captioned: yes.** Both are overlapped windows with `WS_CAPTION`,
+  `WS_SYSMENU` and both boxes, plus `WS_EX_WINDOWEDGE`. The window library
+  keeps these on an undecorated window and only gives the frame no area
+  (`WM_NCCALCSIZE` answers 0).
+- **Resizable: no.** No `WS_THICKFRAME`, and a real `WM_NCHITTEST` got
+  `HTCLIENT` at every point along the top edge, both builds.
+- **Activatable by a click: no.** `WS_EX_NOACTIVATE` and `MA_NOACTIVATE`.
+  Menus and panels do take the keyboard on purpose.
+- **Frame only hidden: yes, and that is the cause.** Windows paints a
+  caption and frame from a window's styles and its window rectangle, not
+  from the non-client size. While the compositor renders a window's
+  non-client area that paint goes nowhere. But **a window with a region
+  has non-client rendering turned off** (read back above: off whenever a
+  region is set), and then `DefWindowProc` paints the frame itself, in the
+  look the theme gives it: a frame, a small caption with the title and a
+  close button. It paints into the window's own surface, over
+  our pixels. The dock always has a region (it is how its clear room lets
+  clicks through) and so does every shown popup (rounded corners).
+
+What makes `DefWindowProc` paint it: `WM_NCACTIVATE` (an activation
+change, or the window library's `set_theme` calling it directly with
+TRUE then FALSE), `WM_SETTEXT` (the popup was renamed for each role:
+"Kaleo Dock tooltip", "Kaleo Dock Control Center", ...), and `WM_NCPAINT`
+after a region or frame change. What it paints stays in the surface until
+that part is drawn again. Our web view draws through the compositor on a
+child window, and where its page is clear (the dock's room, a popup's
+margin), the parent's surface shows through, caption and all.
+
+Below, each glitch as the owner recorded it on 787ee74, what the watcher
+saw on the same build on GitHub's runner, and the cause.
+
+### 1. A resize arrow at the dock's top edge, and a grey frame for one frame
+
+- **The grey frame** is the caption above (its light grey band) and the
+  frame user32 paints with it. On 787ee74 the hover state removed the dock's
+  region for as long as the pointer was on it (read back: region none
+  while hovering, non-client rendering back on). Each region change sends
+  the window a non-client paint, so the frame was painted while the region
+  was off, and the next region change showed what had been painted, for a
+  frame, until the page drew over it. The watcher caught it in the hover
+  crossings: [the caption over the glass](screenshots/windows/787ee74-caption-over-glass.png),
+  and, in run 49795213515 on 806a0f1, on the first crossing after each of five starts
+  ([frame](screenshots/windows/787ee74-caption-after-start.png), match
+  0.51 against the caption Windows draws on the runner). This build's best
+  match anywhere in that run is 0.11.
+- **The red button** is that caption's close button, drawn for an active
+  caption when `DefWindowProc` receives `WM_NCACTIVATE` TRUE: the window
+  library sends exactly that, directly, each time the dock's tone is set
+  (`set_theme`). With visual styles on, as on the owner's PC, the active
+  close button is red; the runner draws without them, so the watcher's
+  reference shows the same caption with a plain ×
+  ([reference, active](screenshots/windows/reference-caption-active.png)).
+- **The resize arrow is not the dock's.** A real `WM_NCHITTEST` along the
+  top edge got `HTCLIENT` at every point on both builds, the dock has no
+  sizing frame, and the watcher saw only the arrow there in every crossing.
+  The clear room above the glass lets the pointer through (the previous
+  round, on purpose), so above the glass the cursor is the window behind
+  it. A window snapped or sized to the work area ends at the glass top,
+  and its own bottom edge gives the resize arrow there, as it does above
+  Windows' taskbar. The watcher crosses such an edge (Notepad's bottom at
+  the glass top): Notepad's own `size-ns` cursor, 8 or 9 times on each build,
+  and never a resize cursor over the dock.
+
+### 2. A "Kaleo Dock" title bar with an X, just above the dock, for over a second
+
+The same caption, seen whole. Windows painted it into the dock's own
+surface at the window's top, the clear room above the glass: [title](screenshots/windows/787ee74-caption-title.png),
+[close button](screenshots/windows/787ee74-caption-close.png). What
+painted it: `WM_NCACTIVATE` (the window library's `set_theme`, and any
+activation change that reaches the dock), `WM_SETTEXT` (each popup role
+renamed the popup window, which repaints its caption), and the non-client
+paint after a region change. It stays because nothing repaints that part
+of the surface: the page draws on a child window and is clear there. When
+the dock next changes its region (the pointer arriving, an app window
+moving over it) it shows, and it is gone only when that part is painted
+again.
+
+On the runner (run 49795213515 on 806a0f1), 787ee74 shows the caption whole, across the glass
+top with the pointer away, after the tone flipped to light
+([frame](screenshots/windows/787ee74-caption-tone-flip.png)) and after the
+activation message reached the dock at rest
+([frame](screenshots/windows/787ee74-caption-activation.png)): 152 frames,
+matching up to 0.79. On the owner's PC it came while switching apps and
+minimising; on the runner those never painted it (no frame above 0.14 in
+any run), so for that path the owner's recording stays the check. The
+cause is the same either way, and the fix removes it at the root: this
+build has no caption to paint, and the same actions give 0 frames, best
+match 0.11.
+
+### 3. The battery panel: the wrong content for a frame, no animation, a late value
+
+See Panels below. On the runner, 787ee74's panels go from hidden to fully
+shown, and back, between two frames on every close and on many opens:
+73 frames in run 49795213515 on 806a0f1. This build fades over 4 to 5 grabbed frames and none is
+flagged.
+
+### 4. The battery tile a plain dark disc while its panel is open
+
+See Tray tiles below: the hover fill won over the open fill in the
+glyph-only layout, and the open glyph is dark. On the runner, in the dark
+tone with the tray down to its glyphs (17 pinned apps, size L) and the
+pointer left on the tile, 787ee74's open battery and Wi-Fi tiles have no
+ink at all against their fill (0.000 in every frame, 5 opens each). This
+build: 0.18 and 0.22, the glyph showing.
+
+### Fixed once
+
+Every one of these needs a window with a caption or a frame to paint.
+None of ours has one now (After, above), and `frameless` keeps it that
+way: a style change can't add one back, the messages that paint one end
+in the subclass, and the compositor is told to draw no frame or border.
+A window made any other way fails review: `surfaces.rs` is the only
+place a web view window is built, and every `CreateWindowExW` of ours is
+followed by `frameless::adopt`.
+
+## Panels
+
+All panels and popups share one web view (`popups.rs`); the Control
+Center's battery, sound and network panels are one page. Before, a panel
+was shown clipped to one clear pixel, the page was told what to show, and
+the window was un-clipped as soon as the page said it had laid out
+(`panel_drawn`) or after 150 ms. Three faults followed:
+
+- the page reported its size from an effect, before its new frame reached
+  the screen, so the un-clip could show the previous panel's last frame
+  (Speakers and a brightness slider) for a frame;
+- the un-clip is a region change: hidden to fully shown between two
+  frames, nothing to animate;
+- the Control Center's reading (brightness, time to full) started when it
+  opened, so the first frame had defaults (brightness 0) and "Charging"
+  became "About 21 min to full" a moment later.
+
+Now (`panel.rs`, `ControlCenter.tsx`):
+
+1. **Prepare.** The window is placed, clipped and transparent. The page
+   gets the panel with a new `seq` and stage `prepare`. It renders nothing
+   for that `seq` until its content is ready: for the Control Center that
+   means its reading has arrived (the tray keeps the last one, so a reopen
+   has it at once) or 300 ms passed, and then values that are still
+   unknown are left out rather than filled in later. A new `seq` is a new
+   element, so nothing from the last panel can be on screen.
+2. **Show.** After two animation frames the page reports its size; the
+   window is un-clipped while the page is still at opacity 0, and the
+   stage becomes `show`. The page fades in and rises 8 px over the
+   Island's new-content time (260 ms, `--kd-ease-standard`); the shadow
+   fades with it. Values that change while open change in place, in a
+   panel of fixed layout.
+3. **Leave.** Closing sets stage `leave`: the page fades out over the
+   Island's old-content time (120 ms, `--kd-ease-exit`) and says when it
+   is done (`panel_left`); only then is the window hidden. A panel opened
+   meanwhile waits for that.
+
+Windows' blur behind a window cannot fade: it is on or off. It is turned
+on when the fade-in completes and off when leaving starts, so the glass
+fades in clear and the blur settles under it. CI runs with the blur off
+(the runner draws it black).
+
+## Tray tiles
+
+A tile whose panel is open shows `accent/on-tile` on `accent/tile` (Figma
+996:62241, "Measured", 5.6:1), whatever else applies. Before, in the icon
+layout and on side edges, the hover rule came later in `Tray.css` with the
+same weight, so with the pointer still on the tile it had just clicked,
+the open glyph sat on the hover fill. In the dark tone that is a dark
+glyph on a dark fill: the plain dark disc. Hover now skips an open tile,
+and `src/tray/openTile.test.ts` fails if any hover selector forgets to.
+
+Figma's open tile has no ring; the reviewer's note mentions "raised fill
+plus the accent ring". The app follows Figma until the owner says
+otherwise.
+
+## Checking it
+
+- `window-probe` prints the inventory for the last recorded build and this
+  one: at rest, hovering, and with a panel open.
+- `glitch-watch` runs the owner's actions on 787ee74, where it must find
+  glitches 1, 3 and 4 (and finds 2 through the tone flip and the
+  activation message; a warning says so if the runner ever stops painting
+  it), and on this build, where it must find none. See the header of
+  `scripts/ci/glitches.ps1` for what it judges.
+- The runner grabs these areas at a median of 20 frames a second (lowest
+  19), with each window's state read per frame. A caption that lasts a
+  single 60 Hz frame could fall between two grabs; the ones the runner
+  produces last 64 ms or more. A pop is judged as hidden to shown with
+  nothing between, which the 260 ms fade can't give at 20 a second.
+- A caption is matched by its shapes: each row's and column's mean is
+  taken out of the reference and the frame first, so bands such as the
+  glass's rim don't count (0.14 at most) and the faint caption on 787ee74
+  does (0.43 to 0.79). Frames at 0.3 or more fail.
