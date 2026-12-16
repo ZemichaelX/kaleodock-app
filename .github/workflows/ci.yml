@@ -258,6 +258,55 @@ jobs:
           name: design
           path: ${{ runner.temp }}/design/
 
+  window-probe:
+    name: Window inventory and recordings (787ee74 and this build)
+    needs: windows
+    runs-on: windows-2025
+    permissions:
+      contents: read
+      # The earlier build's installer, from another run's artifacts.
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-installer
+          path: installer
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-bench
+          path: bench-build
+      # The build the owner recorded (787ee74, run 49346026005).
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-installer
+          path: recorded/installer
+          run-id: 49346026005
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-bench
+          path: recorded/bench-build
+          run-id: 49346026005
+          github-token: ${{ github.token }}
+      - name: Read back every window, record what the owner did
+        shell: pwsh
+        run: |
+          $out = "$env:RUNNER_TEMP/windows"
+          $old = (Get-ChildItem recorded/installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/windows.ps1 -Installer $old -BenchDir (Resolve-Path recorded/bench-build) -Name '787ee74' -OutDir $out
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/windows.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -Name 'this build' -OutDir $out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows
+          path: ${{ runner.temp }}/windows/
+      - name: Logs
+        if: always()
+        shell: pwsh
+        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 120 }
+
   measure:
     name: Performance (startup, idle CPU, RAM, first hover)
     needs: windows
