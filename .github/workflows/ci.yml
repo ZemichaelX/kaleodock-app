@@ -307,6 +307,60 @@ jobs:
         shell: pwsh
         run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 120 }
 
+  glitch-watch:
+    name: Glitch watcher (catches the owner's four on 787ee74, none on this build)
+    needs: windows
+    runs-on: windows-2025
+    permissions:
+      contents: read
+      # The earlier build's installer, from another run's artifacts.
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-installer
+          path: installer
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-bench
+          path: bench-build
+      # The build the owner recorded (787ee74, run 49346026005).
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-installer
+          path: recorded/installer
+          run-id: 49346026005
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-bench
+          path: recorded/bench-build
+          run-id: 49346026005
+          github-token: ${{ github.token }}
+      - name: The watcher sees all four glitches on 787ee74
+        shell: pwsh
+        run: |
+          $old = (Get-ChildItem recorded/installer/*.exe | Select-Object -First 1).FullName
+          pwsh -NoProfile -File ./scripts/ci/glitches.ps1 -Installer $old -BenchDir (Resolve-Path recorded/bench-build) -Name '787ee74' -OutDir "$env:RUNNER_TEMP/glitches" -Expect caught
+          exit $LASTEXITCODE
+      - name: This build shows none of them
+        if: always()
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          pwsh -NoProfile -File ./scripts/ci/glitches.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -Name 'this build' -OutDir "$env:RUNNER_TEMP/glitches" -Expect clean
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: glitches
+          path: ${{ runner.temp }}/glitches/
+      - name: Logs
+        if: always()
+        shell: pwsh
+        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 200 }
+
   measure:
     name: Performance (startup, idle CPU, RAM, first hover)
     needs: windows
