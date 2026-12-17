@@ -1,0 +1,3154 @@
+{
+  "name": "Kaleo Dock - Fluent to Kitset mapping",
+  "round": 40,
+  "date": "2026-12-17",
+  "source": {
+    "figma_file": "z9CWaJptH31WsgsGn3m8hi",
+    "kitset_section": "980:2887",
+    "kitset_library": "l22S10rZlGrcU3TljN8u59"
+  },
+  "rules": {
+    "default_style": "line",
+    "solid": "Only where Fluent was filled: media controls (play, pause, previous, next, stop, record) in the Island, Now playing and the Control Center.",
+    "twotone": "Live levels only (Wi-Fi strength, volume). The full outline is always drawn; the part not reached is the light layer at opacity 0.5. A full level switches to line.",
+    "battery": "Battery stays line at every level; the bar width is the charge.",
+    "duotone": "Not used.",
+    "sizes": {
+      "16": {
+        "stroke": 1.25
+      },
+      "20": {
+        "stroke": 1.5
+      },
+      "24": {
+        "stroke": 1.5
+      }
+    },
+    "dots": "Dots are round-cap strokes drawn at 2x the line stroke (2.5 at 16, 3 at 20 and 24).",
+    "small_sizes": "Below 16 (12, 13, 14) use the 16 file and keep the stroke at 1.25 on screen: set stroke-width to 1.25*16/size in the file (12: 1.667, 13: 1.538, 14: 1.429) and double it for dots. At 18 use the 20 file and keep 1.5 on screen (stroke-width 1.667). Dense glyphs (list, calendar, grid) crowd below 14; draw them at 16 where the layout allows.",
+    "colour": "All paths use currentColor. Set color to icon/color (var(--kd-icon-color), follows ink/primary). Open tiles use page/raised with an accent/tile ring, so the glyph stays in icon/color there too. Twotone level icons (Wi-Fi, volume) are always ink, never accent. Keep existing state tokens (state/up, state/down, state/warn, accent/*) where the design uses them."
+  },
+  "fluent": {
+    "Add": {
+      "kitset": "add",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-add-line-16.svg",
+        "20": "svg/kitset-add-line-20.svg",
+        "24": "svg/kitset-add-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Airplane": {
+      "kitset": "plane",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-plane-line-16.svg",
+        "20": "svg/kitset-plane-line-20.svg",
+        "24": "svg/kitset-plane-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Alert": {
+      "kitset": "bell",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-bell-line-16.svg",
+        "20": "svg/kitset-bell-line-20.svg",
+        "24": "svg/kitset-bell-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Alert off": {
+      "kitset": "bell-off",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-bell-off-line-16.svg",
+        "20": "svg/kitset-bell-off-line-20.svg",
+        "24": "svg/kitset-bell-off-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Apps": {
+      "kitset": "apps",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-apps-line-16.svg",
+        "20": "svg/kitset-apps-line-20.svg",
+        "24": "svg/kitset-apps-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Arrow bidirectional left right": {
+      "kitset": "arrow-left-right",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-arrow-left-right-line-16.svg",
+        "20": "svg/kitset-arrow-left-right-line-20.svg",
+        "24": "svg/kitset-arrow-left-right-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Arrow clockwise": {
+      "kitset": "refresh",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-refresh-line-16.svg",
+        "20": "svg/kitset-refresh-line-20.svg",
+        "24": "svg/kitset-refresh-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Arrow counterclockwise": {
+      "kitset": "rotate-left",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-rotate-left-line-16.svg",
+        "20": "svg/kitset-rotate-left-line-20.svg",
+        "24": "svg/kitset-rotate-left-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Arrow down": {
+      "kitset": "arrow-down",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-arrow-down-line-16.svg",
+        "20": "svg/kitset-arrow-down-line-20.svg",
+        "24": "svg/kitset-arrow-down-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Arrow download": {
+      "kitset": "download",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-download-line-16.svg",
+        "20": "svg/kitset-download-line-20.svg",
+        "24": "svg/kitset-download-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Arrow left": {
+      "kitset": "arrow-left",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-arrow-left-line-16.svg",
+        "20": "svg/kitset-arrow-left-line-20.svg",
+        "24": "svg/kitset-arrow-left-line-24.svg"
+      },
+      "placeholder": false,
+      "site_name": "ArrowLeft",
+      "site_sizes": {
+        "14": {
+          "file": "16",
+          "stroke_width_in_file": 1.429,
+          "stroke_on_screen": 1.25
+        },
+        "16": {
+          "file": "16"
+        },
+        "20": {
+          "file": "20"
+        }
+      },
+      "round": 40
+    },
+    "Arrow repeat all": {
+      "kitset": "repeat",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-repeat-line-16.svg",
+        "20": "svg/kitset-repeat-line-20.svg",
+        "24": "svg/kitset-repeat-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Arrow right": {
+      "kitset": "arrow-right",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-arrow-right-line-16.svg",
+        "20": "svg/kitset-arrow-right-line-20.svg",
+        "24": "svg/kitset-arrow-right-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Arrow shuffle": {
+      "kitset": "shuffle",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-shuffle-line-16.svg",
+        "20": "svg/kitset-shuffle-line-20.svg",
+        "24": "svg/kitset-shuffle-line-24.svg"
+      },
+      "placeholder": false,
+      "site_name": "ArrowShuffle",
+      "site_sizes": {
+        "16": {
+          "file": "16"
+        }
+      },
+      "round": 40
+    },
+    "Arrow sort": {
+      "kitset": "arrow-up-down",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-arrow-up-down-line-16.svg",
+        "20": "svg/kitset-arrow-up-down-line-20.svg",
+        "24": "svg/kitset-arrow-up-down-line-24.svg"
+      },
+      "placeholder": false,
+      "site_name": "ArrowSort",
+      "site_sizes": {
+        "20": {
+          "file": "20"
+        }
+      },
+      "round": 40
+    },
+    "Arrow sort down lines": {
+      "kitset": "sort-descending",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-sort-descending-line-16.svg",
+        "20": "svg/kitset-sort-descending-line-20.svg",
+        "24": "svg/kitset-sort-descending-line-24.svg"
+      },
+      "placeholder": false,
+      "site_name": "ArrowSortDownLines",
+      "site_sizes": {
+        "16": {
+          "file": "16"
+        }
+      },
+      "round": 40
+    },
+    "Arrow swap": {
+      "kitset": "exchange",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-exchange-line-16.svg",
+        "20": "svg/kitset-exchange-line-20.svg",
+        "24": "svg/kitset-exchange-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Arrow sync": {
+      "kitset": "sync",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-sync-line-16.svg",
+        "20": "svg/kitset-sync-line-20.svg",
+        "24": "svg/kitset-sync-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Arrow sync circle": {
+      "kitset": "sync",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-sync-line-16.svg",
+        "20": "svg/kitset-sync-line-20.svg",
+        "24": "svg/kitset-sync-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Arrow trending": {
+      "kitset": "trend-up",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-trend-up-line-16.svg",
+        "20": "svg/kitset-trend-up-line-20.svg",
+        "24": "svg/kitset-trend-up-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Arrow up": {
+      "kitset": "arrow-up",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-arrow-up-line-16.svg",
+        "20": "svg/kitset-arrow-up-line-20.svg",
+        "24": "svg/kitset-arrow-up-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Arrow upload": {
+      "kitset": "upload",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-upload-line-16.svg",
+        "20": "svg/kitset-upload-line-20.svg",
+        "24": "svg/kitset-upload-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Battery 10": {
+      "kitset": "battery-full",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-battery-full-line-16.svg",
+        "20": "svg/kitset-battery-full-line-20.svg",
+        "24": "svg/kitset-battery-full-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Battery 7": {
+      "kitset": "battery-high",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-battery-high-line-16.svg",
+        "20": "svg/kitset-battery-high-line-20.svg",
+        "24": "svg/kitset-battery-high-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Battery saver": {
+      "kitset": "battery-saver",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-battery-saver-line-16.svg",
+        "20": "svg/kitset-battery-saver-line-20.svg",
+        "24": "svg/kitset-battery-saver-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Bed": {
+      "kitset": "bed",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-bed-line-16.svg",
+        "20": "svg/kitset-bed-line-20.svg",
+        "24": "svg/kitset-bed-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Bluetooth": {
+      "kitset": "bluetooth",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-bluetooth-line-16.svg",
+        "20": "svg/kitset-bluetooth-line-20.svg",
+        "24": "svg/kitset-bluetooth-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Board filled": {
+      "kitset": "kanban",
+      "style": "solid",
+      "files": {
+        "16": "svg/kitset-kanban-solid-16.svg",
+        "20": "svg/kitset-kanban-solid-20.svg",
+        "24": "svg/kitset-kanban-solid-24.svg"
+      },
+      "placeholder": false,
+      "site_name": "Board filled",
+      "site_sizes": {
+        "24": {
+          "file": "24"
+        }
+      },
+      "round": 40,
+      "note": "App icon placeholder."
+    },
+    "Board split": {
+      "kitset": "layout-columns",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-layout-columns-line-16.svg",
+        "20": "svg/kitset-layout-columns-line-20.svg",
+        "24": "svg/kitset-layout-columns-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Book open": {
+      "kitset": "book-open",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-book-open-line-16.svg",
+        "20": "svg/kitset-book-open-line-20.svg",
+        "24": "svg/kitset-book-open-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Bookmark": {
+      "kitset": "bookmark",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-bookmark-line-16.svg",
+        "20": "svg/kitset-bookmark-line-20.svg",
+        "24": "svg/kitset-bookmark-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Box": {
+      "kitset": "package",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-package-line-16.svg",
+        "20": "svg/kitset-package-line-20.svg",
+        "24": "svg/kitset-package-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Braces": {
+      "kitset": "braces",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-braces-line-16.svg",
+        "20": "svg/kitset-braces-line-20.svg",
+        "24": "svg/kitset-braces-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Branch": {
+      "kitset": "branch",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-branch-line-16.svg",
+        "20": "svg/kitset-branch-line-20.svg",
+        "24": "svg/kitset-branch-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Branch request": {
+      "kitset": "pull-request",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-pull-request-line-16.svg",
+        "20": "svg/kitset-pull-request-line-20.svg",
+        "24": "svg/kitset-pull-request-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Brightness high": {
+      "kitset": "sun",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-sun-line-16.svg",
+        "20": "svg/kitset-sun-line-20.svg",
+        "24": "svg/kitset-sun-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Brightness low": {
+      "kitset": "sun-low",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-sun-low-line-16.svg",
+        "20": "svg/kitset-sun-low-line-20.svg",
+        "24": "svg/kitset-sun-low-line-24.svg"
+      },
+      "placeholder": false,
+      "site_name": "BrightnessLow",
+      "site_sizes": {
+        "16": {
+          "file": "16"
+        }
+      },
+      "round": 40
+    },
+    "Bug": {
+      "kitset": "bug",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-bug-line-16.svg",
+        "20": "svg/kitset-bug-line-20.svg",
+        "24": "svg/kitset-bug-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Calculator": {
+      "kitset": "calculator",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-calculator-line-16.svg",
+        "20": "svg/kitset-calculator-line-20.svg",
+        "24": "svg/kitset-calculator-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Calendar": {
+      "kitset": "calendar",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-calendar-line-16.svg",
+        "20": "svg/kitset-calendar-line-20.svg",
+        "24": "svg/kitset-calendar-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Calendar clock": {
+      "kitset": "calendar-clock",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-calendar-clock-line-16.svg",
+        "20": "svg/kitset-calendar-clock-line-20.svg",
+        "24": "svg/kitset-calendar-clock-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Calendar ltr": {
+      "kitset": "calendar",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-calendar-line-16.svg",
+        "20": "svg/kitset-calendar-line-20.svg",
+        "24": "svg/kitset-calendar-line-24.svg"
+      },
+      "placeholder": false,
+      "site_name": "CalendarLtr",
+      "site_sizes": {
+        "12": {
+          "file": "16",
+          "stroke_width_in_file": 1.667,
+          "stroke_on_screen": 1.25
+        },
+        "16": {
+          "file": "16"
+        }
+      },
+      "round": 40,
+      "note": "Same glyph as Calendar."
+    },
+    "Calendar star": {
+      "kitset": "calendar-today",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-calendar-today-line-16.svg",
+        "20": "svg/kitset-calendar-today-line-20.svg",
+        "24": "svg/kitset-calendar-today-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Calendar today": {
+      "kitset": "calendar-today",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-calendar-today-line-16.svg",
+        "20": "svg/kitset-calendar-today-line-20.svg",
+        "24": "svg/kitset-calendar-today-line-24.svg"
+      },
+      "placeholder": false,
+      "site_name": "CalendarToday",
+      "site_sizes": {
+        "16": {
+          "file": "16"
+        }
+      },
+      "round": 40
+    },
+    "Calendar week numbers": {
+      "kitset": "calendar-week",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-calendar-week-line-16.svg",
+        "20": "svg/kitset-calendar-week-line-20.svg",
+        "24": "svg/kitset-calendar-week-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Camera": {
+      "kitset": "camera",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-camera-line-16.svg",
+        "20": "svg/kitset-camera-line-20.svg",
+        "24": "svg/kitset-camera-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Camera off": {
+      "kitset": "camera-off",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-camera-off-line-16.svg",
+        "20": "svg/kitset-camera-off-line-20.svg",
+        "24": "svg/kitset-camera-off-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Cart": {
+      "kitset": "cart",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-cart-line-16.svg",
+        "20": "svg/kitset-cart-line-20.svg",
+        "24": "svg/kitset-cart-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Cellular data 1": {
+      "kitset": "signal",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-signal-line-16.svg",
+        "20": "svg/kitset-signal-line-20.svg",
+        "24": "svg/kitset-signal-line-24.svg"
+      },
+      "placeholder": false,
+      "site_name": "CellularData1",
+      "site_sizes": {
+        "13": {
+          "file": "16",
+          "stroke_width_in_file": 1.538,
+          "stroke_on_screen": 1.25
+        }
+      },
+      "round": 40
+    },
+    "Chat filled": {
+      "kitset": "chat",
+      "style": "solid",
+      "files": {
+        "16": "svg/kitset-chat-solid-16.svg",
+        "20": "svg/kitset-chat-solid-20.svg",
+        "24": "svg/kitset-chat-solid-24.svg"
+      },
+      "placeholder": false,
+      "site_name": "Chat filled",
+      "site_sizes": {
+        "24": {
+          "file": "24"
+        }
+      },
+      "round": 40,
+      "note": "App icon placeholder."
+    },
+    "Chat multiple": {
+      "kitset": "chats",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-chats-line-16.svg",
+        "20": "svg/kitset-chats-line-20.svg",
+        "24": "svg/kitset-chats-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Checkbox checked": {
+      "kitset": "checkbox",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-checkbox-line-16.svg",
+        "20": "svg/kitset-checkbox-line-20.svg",
+        "24": "svg/kitset-checkbox-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Checkbox unchecked": {
+      "kitset": "checkbox-blank",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-checkbox-blank-line-16.svg",
+        "20": "svg/kitset-checkbox-blank-line-20.svg",
+        "24": "svg/kitset-checkbox-blank-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Checkmark": {
+      "kitset": "check",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-check-line-16.svg",
+        "20": "svg/kitset-check-line-20.svg",
+        "24": "svg/kitset-check-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Checkmark circle": {
+      "kitset": "check-circle",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-check-circle-line-16.svg",
+        "20": "svg/kitset-check-circle-line-20.svg",
+        "24": "svg/kitset-check-circle-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Chevron down": {
+      "kitset": "chevron-down",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-chevron-down-line-16.svg",
+        "20": "svg/kitset-chevron-down-line-20.svg",
+        "24": "svg/kitset-chevron-down-line-24.svg"
+      },
+      "placeholder": false,
+      "site_name": "ChevronDown",
+      "site_sizes": {
+        "12": {
+          "file": "16",
+          "stroke_width_in_file": 1.667,
+          "stroke_on_screen": 1.25
+        },
+        "16": {
+          "file": "16"
+        }
+      },
+      "round": 40
+    },
+    "Chevron left": {
+      "kitset": "chevron-left",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-chevron-left-line-16.svg",
+        "20": "svg/kitset-chevron-left-line-20.svg",
+        "24": "svg/kitset-chevron-left-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Chevron right": {
+      "kitset": "chevron-right",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-chevron-right-line-16.svg",
+        "20": "svg/kitset-chevron-right-line-20.svg",
+        "24": "svg/kitset-chevron-right-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Chevron up": {
+      "kitset": "chevron-up",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-chevron-up-line-16.svg",
+        "20": "svg/kitset-chevron-up-line-20.svg",
+        "24": "svg/kitset-chevron-up-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Circle": {
+      "kitset": "circle",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-circle-line-16.svg",
+        "20": "svg/kitset-circle-line-20.svg",
+        "24": "svg/kitset-circle-line-24.svg"
+      },
+      "placeholder": false,
+      "site_name": "Circle",
+      "site_sizes": {
+        "16": {
+          "file": "16"
+        }
+      },
+      "round": 40
+    },
+    "Circle half fill": {
+      "kitset": "contrast",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-contrast-line-16.svg",
+        "20": "svg/kitset-contrast-line-20.svg",
+        "24": "svg/kitset-contrast-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Clipboard paste": {
+      "kitset": "clipboard",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-clipboard-line-16.svg",
+        "20": "svg/kitset-clipboard-line-20.svg",
+        "24": "svg/kitset-clipboard-line-24.svg"
+      },
+      "placeholder": false,
+      "site_name": "ClipboardPaste",
+      "site_sizes": {
+        "20": {
+          "file": "20"
+        }
+      },
+      "round": 40,
+      "note": "Kitset tags clipboard as paste."
+    },
+    "Clipboard text": {
+      "kitset": "clipboard-list",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-clipboard-list-line-16.svg",
+        "20": "svg/kitset-clipboard-list-line-20.svg",
+        "24": "svg/kitset-clipboard-list-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Clipboard text ltr": {
+      "kitset": "clipboard-list",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-clipboard-list-line-16.svg",
+        "20": "svg/kitset-clipboard-list-line-20.svg",
+        "24": "svg/kitset-clipboard-list-line-24.svg"
+      },
+      "placeholder": false,
+      "site_name": "ClipboardTextLtr",
+      "site_sizes": {
+        "16": {
+          "file": "16"
+        }
+      },
+      "round": 40
+    },
+    "Clock": {
+      "kitset": "clock",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-clock-line-16.svg",
+        "20": "svg/kitset-clock-line-20.svg",
+        "24": "svg/kitset-clock-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Clock alarm": {
+      "kitset": "alarm",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-alarm-line-16.svg",
+        "20": "svg/kitset-alarm-line-20.svg",
+        "24": "svg/kitset-alarm-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Cloud off": {
+      "kitset": "cloud-off",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-cloud-off-line-16.svg",
+        "20": "svg/kitset-cloud-off-line-20.svg",
+        "24": "svg/kitset-cloud-off-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Code": {
+      "kitset": "code",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-code-line-16.svg",
+        "20": "svg/kitset-code-line-20.svg",
+        "24": "svg/kitset-code-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Code text": {
+      "kitset": "terminal",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-terminal-line-16.svg",
+        "20": "svg/kitset-terminal-line-20.svg",
+        "24": "svg/kitset-terminal-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Color": {
+      "kitset": "palette",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-palette-line-16.svg",
+        "20": "svg/kitset-palette-line-20.svg",
+        "24": "svg/kitset-palette-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Comment": {
+      "kitset": "comment",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-comment-line-16.svg",
+        "20": "svg/kitset-comment-line-20.svg",
+        "24": "svg/kitset-comment-line-24.svg"
+      },
+      "placeholder": false,
+      "site_name": "Comment",
+      "site_sizes": {
+        "16": {
+          "file": "16"
+        }
+      },
+      "round": 40
+    },
+    "Copy": {
+      "kitset": "copy",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-copy-line-16.svg",
+        "20": "svg/kitset-copy-line-20.svg",
+        "24": "svg/kitset-copy-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Currency dollar euro": {
+      "kitset": "currency-exchange",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-currency-exchange-line-16.svg",
+        "20": "svg/kitset-currency-exchange-line-20.svg",
+        "24": "svg/kitset-currency-exchange-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Cursor": {
+      "kitset": "cursor",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-cursor-line-16.svg",
+        "20": "svg/kitset-cursor-line-20.svg",
+        "24": "svg/kitset-cursor-line-24.svg"
+      },
+      "placeholder": false,
+      "site_name": "Cursor",
+      "site_sizes": {
+        "16": {
+          "file": "16"
+        }
+      },
+      "round": 40
+    },
+    "Cut": {
+      "kitset": "scissors",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-scissors-line-16.svg",
+        "20": "svg/kitset-scissors-line-20.svg",
+        "24": "svg/kitset-scissors-line-24.svg"
+      },
+      "placeholder": false,
+      "site_name": "Cut",
+      "site_sizes": {
+        "20": {
+          "file": "20"
+        }
+      },
+      "round": 40
+    },
+    "Data bar vertical": {
+      "kitset": "chart-bar",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-chart-bar-line-16.svg",
+        "20": "svg/kitset-chart-bar-line-20.svg",
+        "24": "svg/kitset-chart-bar-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Data histogram": {
+      "kitset": "chart-bar",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-chart-bar-line-16.svg",
+        "20": "svg/kitset-chart-bar-line-20.svg",
+        "24": "svg/kitset-chart-bar-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Data line": {
+      "kitset": "chart-line",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-chart-line-line-16.svg",
+        "20": "svg/kitset-chart-line-line-20.svg",
+        "24": "svg/kitset-chart-line-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Data pie": {
+      "kitset": "chart-pie",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-chart-pie-line-16.svg",
+        "20": "svg/kitset-chart-pie-line-20.svg",
+        "24": "svg/kitset-chart-pie-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Delete": {
+      "kitset": "trash",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-trash-line-16.svg",
+        "20": "svg/kitset-trash-line-20.svg",
+        "24": "svg/kitset-trash-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Design ideas filled": {
+      "kitset": "magic-wand",
+      "style": "solid",
+      "files": {
+        "16": "svg/kitset-magic-wand-solid-16.svg",
+        "20": "svg/kitset-magic-wand-solid-20.svg",
+        "24": "svg/kitset-magic-wand-solid-24.svg"
+      },
+      "placeholder": false,
+      "site_name": "DesignIdeas filled",
+      "site_sizes": {
+        "24": {
+          "file": "24"
+        }
+      },
+      "round": 40,
+      "note": "App icon placeholder."
+    },
+    "Desktop": {
+      "kitset": "monitor",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-monitor-line-16.svg",
+        "20": "svg/kitset-monitor-line-20.svg",
+        "24": "svg/kitset-monitor-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Developer board": {
+      "kitset": "cpu",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-cpu-line-16.svg",
+        "20": "svg/kitset-cpu-line-20.svg",
+        "24": "svg/kitset-cpu-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Dismiss": {
+      "kitset": "close",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-close-line-16.svg",
+        "20": "svg/kitset-close-line-20.svg",
+        "24": "svg/kitset-close-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Dismiss circle": {
+      "kitset": "close-circle",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-close-circle-line-16.svg",
+        "20": "svg/kitset-close-circle-line-20.svg",
+        "24": "svg/kitset-close-circle-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Document": {
+      "kitset": "file",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-file-line-16.svg",
+        "20": "svg/kitset-file-line-20.svg",
+        "24": "svg/kitset-file-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Document dismiss": {
+      "kitset": "file-remove",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-file-remove-line-16.svg",
+        "20": "svg/kitset-file-remove-line-20.svg",
+        "24": "svg/kitset-file-remove-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Document multiple": {
+      "kitset": "files",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-files-line-16.svg",
+        "20": "svg/kitset-files-line-20.svg",
+        "24": "svg/kitset-files-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Document pdf": {
+      "kitset": "file-pdf",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-file-text-line-16.svg",
+        "20": "svg/kitset-file-pdf-line-20.svg",
+        "24": "svg/kitset-file-pdf-line-24.svg"
+      },
+      "placeholder": false,
+      "note": "file-pdf is for 20 px and up (its PDF letters blur at 16). At 16 use file-text. The File shelf rows are 16 px, so they show file-text for now."
+    },
+    "Document text": {
+      "kitset": "file-text",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-file-text-line-16.svg",
+        "20": "svg/kitset-file-text-line-20.svg",
+        "24": "svg/kitset-file-text-line-24.svg"
+      },
+      "placeholder": false,
+      "site_name": "DocumentText",
+      "site_sizes": {
+        "16": {
+          "file": "16"
+        },
+        "20": {
+          "file": "20"
+        }
+      },
+      "round": 40
+    },
+    "Door": {
+      "kitset": "door",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-door-line-16.svg",
+        "20": "svg/kitset-door-line-20.svg",
+        "24": "svg/kitset-door-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Drink coffee": {
+      "kitset": "coffee",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-coffee-line-16.svg",
+        "20": "svg/kitset-coffee-line-20.svg",
+        "24": "svg/kitset-coffee-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Drop": {
+      "kitset": "drop",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-drop-line-16.svg",
+        "20": "svg/kitset-drop-line-20.svg",
+        "24": "svg/kitset-drop-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Edit": {
+      "kitset": "edit",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-edit-line-16.svg",
+        "20": "svg/kitset-edit-line-20.svg",
+        "24": "svg/kitset-edit-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Emoji": {
+      "kitset": "face-smile",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-face-smile-line-16.svg",
+        "20": "svg/kitset-face-smile-line-20.svg",
+        "24": "svg/kitset-face-smile-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Error circle": {
+      "kitset": "alert-circle",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-alert-circle-line-16.svg",
+        "20": "svg/kitset-alert-circle-line-20.svg",
+        "24": "svg/kitset-alert-circle-line-24.svg"
+      },
+      "placeholder": false,
+      "site_name": "ErrorCircle",
+      "site_sizes": {
+        "13": {
+          "file": "16",
+          "stroke_width_in_file": 1.538,
+          "stroke_on_screen": 1.25
+        }
+      },
+      "round": 40
+    },
+    "Eye": {
+      "kitset": "eye",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-eye-line-16.svg",
+        "20": "svg/kitset-eye-line-20.svg",
+        "24": "svg/kitset-eye-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Eye off": {
+      "kitset": "eye-off",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-eye-off-line-16.svg",
+        "20": "svg/kitset-eye-off-line-20.svg",
+        "24": "svg/kitset-eye-off-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Eyedropper": {
+      "kitset": "eyedropper",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-eyedropper-line-16.svg",
+        "20": "svg/kitset-eyedropper-line-20.svg",
+        "24": "svg/kitset-eyedropper-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Filter": {
+      "kitset": "filter",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-filter-line-16.svg",
+        "20": "svg/kitset-filter-line-20.svg",
+        "24": "svg/kitset-filter-line-24.svg"
+      },
+      "placeholder": false,
+      "site_name": "Filter",
+      "site_sizes": {
+        "12": {
+          "file": "16",
+          "stroke_width_in_file": 1.667,
+          "stroke_on_screen": 1.25
+        }
+      },
+      "round": 40
+    },
+    "Fire": {
+      "kitset": "fire",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-fire-line-16.svg",
+        "20": "svg/kitset-fire-line-20.svg",
+        "24": "svg/kitset-fire-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Flag": {
+      "kitset": "flag",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-flag-line-16.svg",
+        "20": "svg/kitset-flag-line-20.svg",
+        "24": "svg/kitset-flag-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Flash": {
+      "kitset": "lightning",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-lightning-line-16.svg",
+        "20": "svg/kitset-lightning-line-20.svg",
+        "24": "svg/kitset-lightning-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Folder": {
+      "kitset": "folder",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-folder-line-16.svg",
+        "20": "svg/kitset-folder-line-20.svg",
+        "24": "svg/kitset-folder-line-24.svg"
+      },
+      "placeholder": false,
+      "site_name": "Folder",
+      "site_sizes": {
+        "16": {
+          "file": "16"
+        },
+        "24": {
+          "file": "24"
+        }
+      },
+      "round": 40
+    },
+    "Folder open": {
+      "kitset": "folder-open",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-folder-open-line-16.svg",
+        "20": "svg/kitset-folder-open-line-20.svg",
+        "24": "svg/kitset-folder-open-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Folder zip": {
+      "kitset": "file-zip",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-file-zip-line-16.svg",
+        "20": "svg/kitset-file-zip-line-20.svg",
+        "24": "svg/kitset-file-zip-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Fps 120": {
+      "kitset": "gauge",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-gauge-line-16.svg",
+        "20": "svg/kitset-gauge-line-20.svg",
+        "24": "svg/kitset-gauge-line-24.svg"
+      },
+      "placeholder": true,
+      "intended": "fps",
+      "where": "Site, PR #26",
+      "site_name": "FPS 120",
+      "site_sizes": {
+        "20": {
+          "file": "20"
+        }
+      },
+      "round": 40,
+      "note": "Stand-in until fps is drawn in the Kitset library."
+    },
+    "Frame": {
+      "kitset": "frame",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-frame-line-16.svg",
+        "20": "svg/kitset-frame-line-20.svg",
+        "24": "svg/kitset-frame-line-24.svg"
+      },
+      "placeholder": false,
+      "site_name": "Frame",
+      "site_sizes": {
+        "16": {
+          "file": "16"
+        }
+      },
+      "round": 40
+    },
+    "Games": {
+      "kitset": "gamepad",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-gamepad-line-16.svg",
+        "20": "svg/kitset-gamepad-line-20.svg",
+        "24": "svg/kitset-gamepad-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Gauge": {
+      "kitset": "gauge",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-gauge-line-16.svg",
+        "20": "svg/kitset-gauge-line-20.svg",
+        "24": "svg/kitset-gauge-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Globe": {
+      "kitset": "globe",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-globe-line-16.svg",
+        "20": "svg/kitset-globe-line-20.svg",
+        "24": "svg/kitset-globe-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Globe clock": {
+      "kitset": "globe-clock",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-globe-clock-line-16.svg",
+        "20": "svg/kitset-globe-clock-line-20.svg",
+        "24": "svg/kitset-globe-clock-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Grid": {
+      "kitset": "grid",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-grid-line-16.svg",
+        "20": "svg/kitset-grid-line-20.svg",
+        "24": "svg/kitset-grid-line-24.svg"
+      },
+      "placeholder": false,
+      "site_name": "Grid",
+      "site_sizes": {
+        "14": {
+          "file": "16",
+          "stroke_width_in_file": 1.429,
+          "stroke_on_screen": 1.25
+        },
+        "20": {
+          "file": "20"
+        },
+        "24": {
+          "file": "24"
+        }
+      },
+      "round": 40
+    },
+    "Hard drive": {
+      "kitset": "hard-drive",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-hard-drive-line-16.svg",
+        "20": "svg/kitset-hard-drive-line-20.svg",
+        "24": "svg/kitset-hard-drive-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Headphones": {
+      "kitset": "headphones",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-headphones-line-16.svg",
+        "20": "svg/kitset-headphones-line-20.svg",
+        "24": "svg/kitset-headphones-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Heart filled": {
+      "kitset": "heart",
+      "style": "solid",
+      "files": {
+        "16": "svg/kitset-heart-solid-16.svg",
+        "20": "svg/kitset-heart-solid-20.svg",
+        "24": "svg/kitset-heart-solid-24.svg"
+      },
+      "placeholder": false,
+      "site_name": "Heart filled",
+      "site_sizes": {
+        "14": {
+          "file": "16",
+          "stroke_width_in_file": 1.429,
+          "stroke_on_screen": 1.25
+        }
+      },
+      "round": 40
+    },
+    "History": {
+      "kitset": "history",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-history-line-16.svg",
+        "20": "svg/kitset-history-line-20.svg",
+        "24": "svg/kitset-history-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Home": {
+      "kitset": "home",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-home-line-16.svg",
+        "20": "svg/kitset-home-line-20.svg",
+        "24": "svg/kitset-home-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Hourglass": {
+      "kitset": "hourglass",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-hourglass-line-16.svg",
+        "20": "svg/kitset-hourglass-line-20.svg",
+        "24": "svg/kitset-hourglass-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Image": {
+      "kitset": "image",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-image-line-16.svg",
+        "20": "svg/kitset-image-line-20.svg",
+        "24": "svg/kitset-image-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Image multiple": {
+      "kitset": "images",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-images-line-16.svg",
+        "20": "svg/kitset-images-line-20.svg",
+        "24": "svg/kitset-images-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Info": {
+      "kitset": "info",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-info-line-16.svg",
+        "20": "svg/kitset-info-line-20.svg",
+        "24": "svg/kitset-info-line-24.svg"
+      },
+      "placeholder": false,
+      "site_name": "Info",
+      "site_sizes": {
+        "16": {
+          "file": "16"
+        }
+      },
+      "round": 40
+    },
+    "Key": {
+      "kitset": "key",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-key-line-16.svg",
+        "20": "svg/kitset-key-line-20.svg",
+        "24": "svg/kitset-key-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Keyboard": {
+      "kitset": "keyboard",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-keyboard-line-16.svg",
+        "20": "svg/kitset-keyboard-line-20.svg",
+        "24": "svg/kitset-keyboard-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Laptop": {
+      "kitset": "laptop",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-laptop-line-16.svg",
+        "20": "svg/kitset-laptop-line-20.svg",
+        "24": "svg/kitset-laptop-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Leaf one": {
+      "kitset": "leaf",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-leaf-line-16.svg",
+        "20": "svg/kitset-leaf-line-20.svg",
+        "24": "svg/kitset-leaf-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Leaf two": {
+      "kitset": "leaf",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-leaf-line-16.svg",
+        "20": "svg/kitset-leaf-line-20.svg",
+        "24": "svg/kitset-leaf-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Lightbulb": {
+      "kitset": "bulb",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-bulb-line-16.svg",
+        "20": "svg/kitset-bulb-line-20.svg",
+        "24": "svg/kitset-bulb-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Link": {
+      "kitset": "link",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-link-line-16.svg",
+        "20": "svg/kitset-link-line-20.svg",
+        "24": "svg/kitset-link-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "List bar": {
+      "kitset": "list",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-list-line-16.svg",
+        "20": "svg/kitset-list-line-20.svg",
+        "24": "svg/kitset-list-line-24.svg"
+      },
+      "placeholder": false,
+      "site_name": "ListBar",
+      "site_sizes": {
+        "12": {
+          "file": "16",
+          "stroke_width_in_file": 1.667,
+          "stroke_on_screen": 1.25
+        },
+        "14": {
+          "file": "16",
+          "stroke_width_in_file": 1.429,
+          "stroke_on_screen": 1.25
+        }
+      },
+      "round": 40
+    },
+    "Live": {
+      "kitset": "broadcast",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-broadcast-line-16.svg",
+        "20": "svg/kitset-broadcast-line-20.svg",
+        "24": "svg/kitset-broadcast-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Local language": {
+      "kitset": "translate",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-translate-line-16.svg",
+        "20": "svg/kitset-translate-line-20.svg",
+        "24": "svg/kitset-translate-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Location": {
+      "kitset": "map-pin",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-map-pin-line-16.svg",
+        "20": "svg/kitset-map-pin-line-20.svg",
+        "24": "svg/kitset-map-pin-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Lock closed": {
+      "kitset": "lock",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-lock-line-16.svg",
+        "20": "svg/kitset-lock-line-20.svg",
+        "24": "svg/kitset-lock-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Lock open": {
+      "kitset": "lock-open",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-lock-open-line-16.svg",
+        "20": "svg/kitset-lock-open-line-20.svg",
+        "24": "svg/kitset-lock-open-line-24.svg"
+      },
+      "placeholder": false,
+      "site_name": "LockOpen",
+      "site_sizes": {
+        "12": {
+          "file": "16",
+          "stroke_width_in_file": 1.667,
+          "stroke_on_screen": 1.25
+        }
+      },
+      "round": 40
+    },
+    "Luggage": {
+      "kitset": "suitcase",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-suitcase-line-16.svg",
+        "20": "svg/kitset-suitcase-line-20.svg",
+        "24": "svg/kitset-suitcase-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Mail": {
+      "kitset": "mail",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-mail-line-16.svg",
+        "20": "svg/kitset-mail-line-20.svg",
+        "24": "svg/kitset-mail-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Maximize": {
+      "kitset": "checkbox-blank",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-checkbox-blank-line-16.svg",
+        "20": "svg/kitset-checkbox-blank-line-20.svg",
+        "24": "svg/kitset-checkbox-blank-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Mic": {
+      "kitset": "microphone",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-microphone-line-16.svg",
+        "20": "svg/kitset-microphone-line-20.svg",
+        "24": "svg/kitset-microphone-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Mic off": {
+      "kitset": "microphone-off",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-microphone-off-line-16.svg",
+        "20": "svg/kitset-microphone-off-line-20.svg",
+        "24": "svg/kitset-microphone-off-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Money": {
+      "kitset": "cash",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-cash-line-16.svg",
+        "20": "svg/kitset-cash-line-20.svg",
+        "24": "svg/kitset-cash-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "More horizontal": {
+      "kitset": "more-horizontal",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-more-horizontal-line-16.svg",
+        "20": "svg/kitset-more-horizontal-line-20.svg",
+        "24": "svg/kitset-more-horizontal-line-24.svg"
+      },
+      "placeholder": false,
+      "site_name": "MoreHorizontal",
+      "site_sizes": {
+        "14": {
+          "file": "16",
+          "stroke_width_in_file": 1.429,
+          "stroke_on_screen": 1.25
+        },
+        "16": {
+          "file": "16"
+        },
+        "20": {
+          "file": "20"
+        }
+      },
+      "round": 40
+    },
+    "Music note 2 filled": {
+      "kitset": "music",
+      "style": "solid",
+      "files": {
+        "16": "svg/kitset-music-solid-16.svg",
+        "20": "svg/kitset-music-solid-20.svg",
+        "24": "svg/kitset-music-solid-24.svg"
+      },
+      "placeholder": false,
+      "site_name": "MusicNote2 filled",
+      "site_sizes": {
+        "24": {
+          "file": "24"
+        }
+      },
+      "round": 40,
+      "note": "App icon placeholder."
+    },
+    "Navigation": {
+      "kitset": "location-arrow",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-location-arrow-line-16.svg",
+        "20": "svg/kitset-location-arrow-line-20.svg",
+        "24": "svg/kitset-location-arrow-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "News": {
+      "kitset": "news",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-news-line-16.svg",
+        "20": "svg/kitset-news-line-20.svg",
+        "24": "svg/kitset-news-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Next": {
+      "kitset": "next",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-next-line-16.svg",
+        "20": "svg/kitset-next-line-20.svg",
+        "24": "svg/kitset-next-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Next filled": {
+      "kitset": "next",
+      "style": "solid",
+      "files": {
+        "16": "svg/kitset-next-solid-16.svg",
+        "20": "svg/kitset-next-solid-20.svg",
+        "24": "svg/kitset-next-solid-24.svg"
+      },
+      "placeholder": false
+    },
+    "Note": {
+      "kitset": "note",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-note-line-16.svg",
+        "20": "svg/kitset-note-line-20.svg",
+        "24": "svg/kitset-note-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Note pin": {
+      "kitset": "note",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-note-line-16.svg",
+        "20": "svg/kitset-note-line-20.svg",
+        "24": "svg/kitset-note-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Notebook filled": {
+      "kitset": "notebook",
+      "style": "solid",
+      "files": {
+        "16": "svg/kitset-notebook-solid-16.svg",
+        "20": "svg/kitset-notebook-solid-20.svg",
+        "24": "svg/kitset-notebook-solid-24.svg"
+      },
+      "placeholder": false,
+      "site_name": "Notebook filled",
+      "site_sizes": {
+        "24": {
+          "file": "24"
+        }
+      },
+      "round": 40,
+      "note": "App icon placeholder."
+    },
+    "Open": {
+      "kitset": "external-link",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-external-link-line-16.svg",
+        "20": "svg/kitset-external-link-line-20.svg",
+        "24": "svg/kitset-external-link-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Options": {
+      "kitset": "sliders",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-sliders-line-16.svg",
+        "20": "svg/kitset-sliders-line-20.svg",
+        "24": "svg/kitset-sliders-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Pause": {
+      "kitset": "pause",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-pause-line-16.svg",
+        "20": "svg/kitset-pause-line-20.svg",
+        "24": "svg/kitset-pause-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Pause filled": {
+      "kitset": "pause",
+      "style": "solid",
+      "files": {
+        "16": "svg/kitset-pause-solid-16.svg",
+        "20": "svg/kitset-pause-solid-20.svg",
+        "24": "svg/kitset-pause-solid-24.svg"
+      },
+      "placeholder": false
+    },
+    "Pen": {
+      "kitset": "edit",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-edit-line-16.svg",
+        "20": "svg/kitset-edit-line-20.svg",
+        "24": "svg/kitset-edit-line-24.svg"
+      },
+      "placeholder": false,
+      "site_name": "Pen",
+      "site_sizes": {
+        "16": {
+          "file": "16"
+        }
+      },
+      "round": 40,
+      "note": "Kitset has no ballpoint pen; edit (pencil) is the writing tool."
+    },
+    "People": {
+      "kitset": "users",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-users-line-16.svg",
+        "20": "svg/kitset-users-line-20.svg",
+        "24": "svg/kitset-users-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Person standing": {
+      "kitset": "person-standing",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-person-standing-line-16.svg",
+        "20": "svg/kitset-person-standing-line-20.svg",
+        "24": "svg/kitset-person-standing-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Person walking": {
+      "kitset": "walk",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-walk-line-16.svg",
+        "20": "svg/kitset-walk-line-20.svg",
+        "24": "svg/kitset-walk-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Phone laptop": {
+      "kitset": "devices",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-devices-line-16.svg",
+        "20": "svg/kitset-devices-line-20.svg",
+        "24": "svg/kitset-devices-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Pin": {
+      "kitset": "pin",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-pin-line-16.svg",
+        "20": "svg/kitset-pin-line-20.svg",
+        "24": "svg/kitset-pin-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Pin off": {
+      "kitset": "pin",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-pin-line-16.svg",
+        "20": "svg/kitset-pin-line-20.svg",
+        "24": "svg/kitset-pin-line-24.svg"
+      },
+      "placeholder": true,
+      "intended": "pin-off",
+      "where": "Site, PR #26",
+      "site_name": "PinOff",
+      "site_sizes": {
+        "16": {
+          "file": "16"
+        }
+      },
+      "round": 40,
+      "note": "Stand-in until pin-off is drawn in the Kitset library."
+    },
+    "Play": {
+      "kitset": "play",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-play-line-16.svg",
+        "20": "svg/kitset-play-line-20.svg",
+        "24": "svg/kitset-play-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Play filled": {
+      "kitset": "play",
+      "style": "solid",
+      "files": {
+        "16": "svg/kitset-play-solid-16.svg",
+        "20": "svg/kitset-play-solid-20.svg",
+        "24": "svg/kitset-play-solid-24.svg"
+      },
+      "placeholder": false
+    },
+    "Plug connected": {
+      "kitset": "plug-connect",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-plug-connect-line-16.svg",
+        "20": "svg/kitset-plug-connect-line-20.svg",
+        "24": "svg/kitset-plug-connect-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Previous filled": {
+      "kitset": "previous",
+      "style": "solid",
+      "files": {
+        "16": "svg/kitset-previous-solid-16.svg",
+        "20": "svg/kitset-previous-solid-20.svg",
+        "24": "svg/kitset-previous-solid-24.svg"
+      },
+      "placeholder": false
+    },
+    "Puzzle piece": {
+      "kitset": "puzzle",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-puzzle-line-16.svg",
+        "20": "svg/kitset-puzzle-line-20.svg",
+        "24": "svg/kitset-puzzle-line-24.svg"
+      },
+      "placeholder": false,
+      "site_name": "PuzzlePiece",
+      "site_sizes": {
+        "20": {
+          "file": "20"
+        }
+      },
+      "round": 40
+    },
+    "Question circle": {
+      "kitset": "help",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-help-line-16.svg",
+        "20": "svg/kitset-help-line-20.svg",
+        "24": "svg/kitset-help-line-24.svg"
+      },
+      "placeholder": false,
+      "site_name": "QuestionCircle",
+      "site_sizes": {
+        "18": {
+          "file": "20",
+          "stroke_width_in_file": 1.667,
+          "stroke_on_screen": 1.5
+        }
+      },
+      "round": 40
+    },
+    "Ram": {
+      "kitset": "memory",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-memory-line-16.svg",
+        "20": "svg/kitset-memory-line-20.svg",
+        "24": "svg/kitset-memory-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Re order dots vertical": {
+      "kitset": "grip-vertical",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-grip-vertical-line-16.svg",
+        "20": "svg/kitset-grip-vertical-line-20.svg",
+        "24": "svg/kitset-grip-vertical-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Receipt": {
+      "kitset": "receipt",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-receipt-line-16.svg",
+        "20": "svg/kitset-receipt-line-20.svg",
+        "24": "svg/kitset-receipt-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Record": {
+      "kitset": "record",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-record-line-16.svg",
+        "20": "svg/kitset-record-line-20.svg",
+        "24": "svg/kitset-record-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Record filled": {
+      "kitset": "record",
+      "style": "solid",
+      "files": {
+        "16": "svg/kitset-record-solid-16.svg",
+        "20": "svg/kitset-record-solid-20.svg",
+        "24": "svg/kitset-record-solid-24.svg"
+      },
+      "placeholder": false
+    },
+    "Rename": {
+      "kitset": "text-cursor",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-text-cursor-line-16.svg",
+        "20": "svg/kitset-text-cursor-line-20.svg",
+        "24": "svg/kitset-text-cursor-line-24.svg"
+      },
+      "placeholder": false,
+      "site_name": "Rename",
+      "site_sizes": {
+        "20": {
+          "file": "20"
+        }
+      },
+      "round": 40,
+      "note": "I-beam text cursor."
+    },
+    "Rocket": {
+      "kitset": "rocket",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-rocket-line-16.svg",
+        "20": "svg/kitset-rocket-line-20.svg",
+        "24": "svg/kitset-rocket-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Rss": {
+      "kitset": "rss",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-rss-line-16.svg",
+        "20": "svg/kitset-rss-line-20.svg",
+        "24": "svg/kitset-rss-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Savings": {
+      "kitset": "piggy-bank",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-piggy-bank-line-16.svg",
+        "20": "svg/kitset-piggy-bank-line-20.svg",
+        "24": "svg/kitset-piggy-bank-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Scan dash": {
+      "kitset": "scan",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-scan-line-16.svg",
+        "20": "svg/kitset-scan-line-20.svg",
+        "24": "svg/kitset-scan-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Screenshot": {
+      "kitset": "scan",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-scan-line-16.svg",
+        "20": "svg/kitset-scan-line-20.svg",
+        "24": "svg/kitset-scan-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Search": {
+      "kitset": "search",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-search-line-16.svg",
+        "20": "svg/kitset-search-line-20.svg",
+        "24": "svg/kitset-search-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Server": {
+      "kitset": "server",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-server-line-16.svg",
+        "20": "svg/kitset-server-line-20.svg",
+        "24": "svg/kitset-server-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Settings": {
+      "kitset": "settings",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-settings-line-16.svg",
+        "20": "svg/kitset-settings-line-20.svg",
+        "24": "svg/kitset-settings-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Shapes": {
+      "kitset": "shapes",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-shapes-line-16.svg",
+        "20": "svg/kitset-shapes-line-20.svg",
+        "24": "svg/kitset-shapes-line-24.svg"
+      },
+      "placeholder": false,
+      "site_name": "Shapes",
+      "site_sizes": {
+        "16": {
+          "file": "16"
+        }
+      },
+      "round": 40
+    },
+    "Share": {
+      "kitset": "share",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-share-line-16.svg",
+        "20": "svg/kitset-share-line-20.svg",
+        "24": "svg/kitset-share-line-24.svg"
+      },
+      "placeholder": false,
+      "site_name": "Share",
+      "site_sizes": {
+        "16": {
+          "file": "16"
+        },
+        "20": {
+          "file": "20"
+        }
+      },
+      "round": 40
+    },
+    "Shield checkmark": {
+      "kitset": "shield-check",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-shield-check-line-16.svg",
+        "20": "svg/kitset-shield-check-line-20.svg",
+        "24": "svg/kitset-shield-check-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Shield task": {
+      "kitset": "shield-check",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-shield-check-line-16.svg",
+        "20": "svg/kitset-shield-check-line-20.svg",
+        "24": "svg/kitset-shield-check-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Sparkle": {
+      "kitset": "sparkle",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-sparkle-line-16.svg",
+        "20": "svg/kitset-sparkle-line-20.svg",
+        "24": "svg/kitset-sparkle-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Speaker 2": {
+      "kitset": "volume-high",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-volume-high-line-16.svg",
+        "20": "svg/kitset-volume-high-line-20.svg",
+        "24": "svg/kitset-volume-high-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Speaker mute": {
+      "kitset": "volume-off",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-volume-off-line-16.svg",
+        "20": "svg/kitset-volume-off-line-20.svg",
+        "24": "svg/kitset-volume-off-line-24.svg"
+      },
+      "placeholder": false,
+      "site_name": "SpeakerMute",
+      "site_sizes": {
+        "14": {
+          "file": "16",
+          "stroke_width_in_file": 1.429,
+          "stroke_on_screen": 1.25
+        }
+      },
+      "round": 40
+    },
+    "Split vertical": {
+      "kitset": "sidebar-left",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-sidebar-left-line-16.svg",
+        "20": "svg/kitset-sidebar-left-line-20.svg",
+        "24": "svg/kitset-sidebar-left-line-24.svg"
+      },
+      "placeholder": false,
+      "site_name": "SplitVertical",
+      "site_sizes": {
+        "14": {
+          "file": "16",
+          "stroke_width_in_file": 1.429,
+          "stroke_on_screen": 1.25
+        }
+      },
+      "round": 40,
+      "note": "Kitset has no two equal panes; sidebar-left is the closest."
+    },
+    "Sport soccer": {
+      "kitset": "football",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-football-line-16.svg",
+        "20": "svg/kitset-football-line-20.svg",
+        "24": "svg/kitset-football-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Square": {
+      "kitset": "checkbox-blank",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-checkbox-blank-line-16.svg",
+        "20": "svg/kitset-checkbox-blank-line-20.svg",
+        "24": "svg/kitset-checkbox-blank-line-24.svg"
+      },
+      "placeholder": false,
+      "site_name": "Square",
+      "site_sizes": {
+        "16": {
+          "file": "16"
+        }
+      },
+      "round": 40,
+      "note": "Rounded square, same as Maximize."
+    },
+    "Star": {
+      "kitset": "star",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-star-line-16.svg",
+        "20": "svg/kitset-star-line-20.svg",
+        "24": "svg/kitset-star-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Stop filled": {
+      "kitset": "stop",
+      "style": "solid",
+      "files": {
+        "16": "svg/kitset-stop-solid-16.svg",
+        "20": "svg/kitset-stop-solid-20.svg",
+        "24": "svg/kitset-stop-solid-24.svg"
+      },
+      "placeholder": false
+    },
+    "Subtract": {
+      "kitset": "minus",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-minus-line-16.svg",
+        "20": "svg/kitset-minus-line-20.svg",
+        "24": "svg/kitset-minus-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Table": {
+      "kitset": "table",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-table-line-16.svg",
+        "20": "svg/kitset-table-line-20.svg",
+        "24": "svg/kitset-table-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Target arrow": {
+      "kitset": "target",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-target-line-16.svg",
+        "20": "svg/kitset-target-line-20.svg",
+        "24": "svg/kitset-target-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Task list square ltr": {
+      "kitset": "list-check",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-list-check-line-16.svg",
+        "20": "svg/kitset-list-check-line-20.svg",
+        "24": "svg/kitset-list-check-line-24.svg"
+      },
+      "placeholder": false,
+      "site_name": "TaskListSquareLtr",
+      "site_sizes": {
+        "16": {
+          "file": "16"
+        }
+      },
+      "round": 40
+    },
+    "Temperature": {
+      "kitset": "temperature",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-temperature-line-16.svg",
+        "20": "svg/kitset-temperature-line-20.svg",
+        "24": "svg/kitset-temperature-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Temperature degree celsius": {
+      "kitset": "temperature",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-temperature-line-16.svg",
+        "20": "svg/kitset-temperature-line-20.svg",
+        "24": "svg/kitset-temperature-line-24.svg"
+      },
+      "placeholder": true,
+      "intended": "temperature-celsius",
+      "where": "Site, PR #26",
+      "site_name": "TemperatureDegreeCelsius",
+      "site_sizes": {
+        "16": {
+          "file": "16"
+        }
+      },
+      "round": 40,
+      "note": "Stand-in until temperature-celsius is drawn in the Kitset library."
+    },
+    "Text T": {
+      "kitset": "text",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-text-line-16.svg",
+        "20": "svg/kitset-text-line-20.svg",
+        "24": "svg/kitset-text-line-24.svg"
+      },
+      "placeholder": false,
+      "site_name": "TextT",
+      "site_sizes": {
+        "16": {
+          "file": "16"
+        }
+      },
+      "round": 40
+    },
+    "Text asterisk": {
+      "kitset": "asterisk",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-asterisk-line-16.svg",
+        "20": "svg/kitset-asterisk-line-20.svg",
+        "24": "svg/kitset-asterisk-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Text font": {
+      "kitset": "font",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-font-line-16.svg",
+        "20": "svg/kitset-font-line-20.svg",
+        "24": "svg/kitset-font-line-24.svg"
+      },
+      "placeholder": false,
+      "site_name": "TextFont",
+      "site_sizes": {
+        "16": {
+          "file": "16"
+        }
+      },
+      "round": 40
+    },
+    "Text quote": {
+      "kitset": "quote",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-quote-line-16.svg",
+        "20": "svg/kitset-quote-line-20.svg",
+        "24": "svg/kitset-quote-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Text word count": {
+      "kitset": "word-count",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-word-count-line-16.svg",
+        "20": "svg/kitset-word-count-line-20.svg",
+        "24": "svg/kitset-word-count-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Timer": {
+      "kitset": "timer",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-timer-line-16.svg",
+        "20": "svg/kitset-timer-line-20.svg",
+        "24": "svg/kitset-timer-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Toggle multiple": {
+      "kitset": "toggle",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-toggle-line-16.svg",
+        "20": "svg/kitset-toggle-line-20.svg",
+        "24": "svg/kitset-toggle-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Top speed": {
+      "kitset": "gauge",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-gauge-line-16.svg",
+        "20": "svg/kitset-gauge-line-20.svg",
+        "24": "svg/kitset-gauge-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Tray item add": {
+      "kitset": "tray-add",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-tray-add-line-16.svg",
+        "20": "svg/kitset-tray-add-line-20.svg",
+        "24": "svg/kitset-tray-add-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Trophy": {
+      "kitset": "trophy",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-trophy-line-16.svg",
+        "20": "svg/kitset-trophy-line-20.svg",
+        "24": "svg/kitset-trophy-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Vehicle bus": {
+      "kitset": "bus",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-bus-line-16.svg",
+        "20": "svg/kitset-bus-line-20.svg",
+        "24": "svg/kitset-bus-line-24.svg"
+      },
+      "placeholder": false,
+      "site_name": "VehicleBus",
+      "site_sizes": {
+        "16": {
+          "file": "16"
+        }
+      },
+      "round": 40
+    },
+    "Vehicle subway": {
+      "kitset": "train",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-train-line-16.svg",
+        "20": "svg/kitset-train-line-20.svg",
+        "24": "svg/kitset-train-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Video": {
+      "kitset": "video",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-video-line-16.svg",
+        "20": "svg/kitset-video-line-20.svg",
+        "24": "svg/kitset-video-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Video clip": {
+      "kitset": "video",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-video-line-16.svg",
+        "20": "svg/kitset-video-line-20.svg",
+        "24": "svg/kitset-video-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Video person": {
+      "kitset": "video",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-video-line-16.svg",
+        "20": "svg/kitset-video-line-20.svg",
+        "24": "svg/kitset-video-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Warning": {
+      "kitset": "alert-triangle",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-alert-triangle-line-16.svg",
+        "20": "svg/kitset-alert-triangle-line-20.svg",
+        "24": "svg/kitset-alert-triangle-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Water": {
+      "kitset": "water",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-water-line-16.svg",
+        "20": "svg/kitset-water-line-20.svg",
+        "24": "svg/kitset-water-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Weather cloudy": {
+      "kitset": "cloud",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-cloud-line-16.svg",
+        "20": "svg/kitset-cloud-line-20.svg",
+        "24": "svg/kitset-cloud-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Weather drizzle": {
+      "kitset": "cloud-drizzle",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-cloud-drizzle-line-16.svg",
+        "20": "svg/kitset-cloud-drizzle-line-20.svg",
+        "24": "svg/kitset-cloud-drizzle-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Weather fog": {
+      "kitset": "cloud-fog",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-cloud-fog-line-16.svg",
+        "20": "svg/kitset-cloud-fog-line-20.svg",
+        "24": "svg/kitset-cloud-fog-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Weather moon": {
+      "kitset": "moon",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-moon-line-16.svg",
+        "20": "svg/kitset-moon-line-20.svg",
+        "24": "svg/kitset-moon-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Weather partly cloudy day": {
+      "kitset": "cloud-sun",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-cloud-sun-line-16.svg",
+        "20": "svg/kitset-cloud-sun-line-20.svg",
+        "24": "svg/kitset-cloud-sun-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Weather partly cloudy night": {
+      "kitset": "cloud-moon",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-cloud-moon-line-16.svg",
+        "20": "svg/kitset-cloud-moon-line-20.svg",
+        "24": "svg/kitset-cloud-moon-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Weather rain": {
+      "kitset": "cloud-rain",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-cloud-rain-line-16.svg",
+        "20": "svg/kitset-cloud-rain-line-20.svg",
+        "24": "svg/kitset-cloud-rain-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Weather rain showers day": {
+      "kitset": "cloud-sun-rain",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-cloud-sun-rain-line-16.svg",
+        "20": "svg/kitset-cloud-sun-rain-line-20.svg",
+        "24": "svg/kitset-cloud-sun-rain-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Weather snow": {
+      "kitset": "cloud-snow",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-cloud-snow-line-16.svg",
+        "20": "svg/kitset-cloud-snow-line-20.svg",
+        "24": "svg/kitset-cloud-snow-line-24.svg"
+      },
+      "placeholder": false,
+      "site_name": "WeatherSnow",
+      "site_sizes": {
+        "20": {
+          "file": "20"
+        }
+      },
+      "round": 40
+    },
+    "Weather squalls": {
+      "kitset": "wind",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-wind-line-16.svg",
+        "20": "svg/kitset-wind-line-20.svg",
+        "24": "svg/kitset-wind-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Weather sunny": {
+      "kitset": "sun",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-sun-line-16.svg",
+        "20": "svg/kitset-sun-line-20.svg",
+        "24": "svg/kitset-sun-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Weather sunny high": {
+      "kitset": "sunrise",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-sunrise-line-16.svg",
+        "20": "svg/kitset-sunrise-line-20.svg",
+        "24": "svg/kitset-sunrise-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Weather sunny low": {
+      "kitset": "sun-low",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-sun-low-line-16.svg",
+        "20": "svg/kitset-sun-low-line-20.svg",
+        "24": "svg/kitset-sun-low-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Weather thunderstorm": {
+      "kitset": "cloud-lightning",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-cloud-lightning-line-16.svg",
+        "20": "svg/kitset-cloud-lightning-line-20.svg",
+        "24": "svg/kitset-cloud-lightning-line-24.svg"
+      },
+      "placeholder": false,
+      "site_name": "WeatherThunderstorm",
+      "site_sizes": {
+        "20": {
+          "file": "20"
+        }
+      },
+      "round": 40
+    },
+    "Wifi 1": {
+      "kitset": "wifi",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-wifi-line-16.svg",
+        "20": "svg/kitset-wifi-line-20.svg",
+        "24": "svg/kitset-wifi-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Window console": {
+      "kitset": "terminal",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-terminal-line-16.svg",
+        "20": "svg/kitset-terminal-line-20.svg",
+        "24": "svg/kitset-terminal-line-24.svg"
+      },
+      "placeholder": false,
+      "site_name": "WindowConsole",
+      "site_sizes": {
+        "20": {
+          "file": "20"
+        }
+      },
+      "round": 40
+    },
+    "Window wrench": {
+      "kitset": "restore-point",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-restore-point-line-16.svg",
+        "20": "svg/kitset-restore-point-line-20.svg",
+        "24": "svg/kitset-restore-point-line-24.svg"
+      },
+      "placeholder": false
+    },
+    "Xbox controller": {
+      "kitset": "gamepad",
+      "style": "line",
+      "files": {
+        "16": "svg/kitset-gamepad-line-16.svg",
+        "20": "svg/kitset-gamepad-line-20.svg",
+        "24": "svg/kitset-gamepad-line-24.svg"
+      },
+      "placeholder": false
+    }
+  },
+  "tray_states": {
+    "wifi": {
+      "Full (4 bars)": {
+        "kitset": "wifi",
+        "style": "line",
+        "files": {
+          "16": "svg/kitset-wifi-line-16.svg",
+          "20": "svg/kitset-wifi-line-20.svg",
+          "24": "svg/kitset-wifi-line-24.svg"
+        }
+      },
+      "3 bars": {
+        "kitset": "wifi-3",
+        "style": "twotone",
+        "files": {
+          "16": "svg/kitset-wifi-3-twotone-16.svg",
+          "20": "svg/kitset-wifi-3-twotone-20.svg",
+          "24": "svg/kitset-wifi-3-twotone-24.svg"
+        }
+      },
+      "2 bars": {
+        "kitset": "wifi-2",
+        "style": "twotone",
+        "files": {
+          "16": "svg/kitset-wifi-2-twotone-16.svg",
+          "20": "svg/kitset-wifi-2-twotone-20.svg",
+          "24": "svg/kitset-wifi-2-twotone-24.svg"
+        }
+      },
+      "1 bar": {
+        "kitset": "wifi-1",
+        "style": "twotone",
+        "files": {
+          "16": "svg/kitset-wifi-1-twotone-16.svg",
+          "20": "svg/kitset-wifi-1-twotone-20.svg",
+          "24": "svg/kitset-wifi-1-twotone-24.svg"
+        }
+      },
+      "No internet": {
+        "kitset": "wifi-no-internet",
+        "style": "twotone",
+        "files": {
+          "16": "svg/kitset-wifi-no-internet-twotone-16.svg",
+          "20": "svg/kitset-wifi-no-internet-twotone-20.svg",
+          "24": "svg/kitset-wifi-no-internet-twotone-24.svg"
+        }
+      },
+      "Off": {
+        "kitset": "wifi-off",
+        "style": "line",
+        "files": {
+          "16": "svg/kitset-wifi-off-line-16.svg",
+          "20": "svg/kitset-wifi-off-line-20.svg",
+          "24": "svg/kitset-wifi-off-line-24.svg"
+        }
+      },
+      "Ethernet": {
+        "kitset": "router",
+        "style": "line",
+        "files": {
+          "16": "svg/kitset-router-line-16.svg",
+          "20": "svg/kitset-router-line-20.svg",
+          "24": "svg/kitset-router-line-24.svg"
+        }
+      },
+      "Airplane mode": {
+        "kitset": "plane",
+        "style": "line",
+        "files": {
+          "16": "svg/kitset-plane-line-16.svg",
+          "20": "svg/kitset-plane-line-20.svg",
+          "24": "svg/kitset-plane-line-24.svg"
+        }
+      }
+    },
+    "battery": {
+      "100 to 90": {
+        "kitset": "battery-full",
+        "style": "line",
+        "files": {
+          "16": "svg/kitset-battery-full-line-16.svg",
+          "20": "svg/kitset-battery-full-line-20.svg",
+          "24": "svg/kitset-battery-full-line-24.svg"
+        }
+      },
+      "80 to 60": {
+        "kitset": "battery-high",
+        "style": "line",
+        "files": {
+          "16": "svg/kitset-battery-high-line-16.svg",
+          "20": "svg/kitset-battery-high-line-20.svg",
+          "24": "svg/kitset-battery-high-line-24.svg"
+        }
+      },
+      "50 to 40": {
+        "kitset": "battery-half",
+        "style": "line",
+        "files": {
+          "16": "svg/kitset-battery-half-line-16.svg",
+          "20": "svg/kitset-battery-half-line-20.svg",
+          "24": "svg/kitset-battery-half-line-24.svg"
+        }
+      },
+      "30": {
+        "kitset": "battery-quarter",
+        "style": "line",
+        "files": {
+          "16": "svg/kitset-battery-quarter-line-16.svg",
+          "20": "svg/kitset-battery-quarter-line-20.svg",
+          "24": "svg/kitset-battery-quarter-line-24.svg"
+        }
+      },
+      "20 (low)": {
+        "kitset": "battery-low",
+        "style": "line",
+        "files": {
+          "16": "svg/kitset-battery-low-line-16.svg",
+          "20": "svg/kitset-battery-low-line-20.svg",
+          "24": "svg/kitset-battery-low-line-24.svg"
+        },
+        "note": "Colour state/warn"
+      },
+      "10 (critical)": {
+        "kitset": "battery-low",
+        "style": "line",
+        "files": {
+          "16": "svg/kitset-battery-low-line-16.svg",
+          "20": "svg/kitset-battery-low-line-20.svg",
+          "24": "svg/kitset-battery-low-line-24.svg"
+        },
+        "note": "Colour state/down"
+      },
+      "0": {
+        "kitset": "battery",
+        "style": "line",
+        "files": {
+          "16": "svg/kitset-battery-line-16.svg",
+          "20": "svg/kitset-battery-line-20.svg",
+          "24": "svg/kitset-battery-line-24.svg"
+        }
+      },
+      "Charging": {
+        "kitset": "battery-charging",
+        "style": "line",
+        "files": {
+          "16": "svg/kitset-battery-charging-line-16.svg",
+          "20": "svg/kitset-battery-charging-line-20.svg",
+          "24": "svg/kitset-battery-charging-line-24.svg"
+        }
+      },
+      "Saver": {
+        "kitset": "battery-saver",
+        "style": "line",
+        "files": {
+          "16": "svg/kitset-battery-saver-line-16.svg",
+          "20": "svg/kitset-battery-saver-line-20.svg",
+          "24": "svg/kitset-battery-saver-line-24.svg"
+        }
+      }
+    },
+    "volume": {
+      "High (above 66%)": {
+        "kitset": "volume-high",
+        "style": "line",
+        "files": {
+          "16": "svg/kitset-volume-high-line-16.svg",
+          "20": "svg/kitset-volume-high-line-20.svg",
+          "24": "svg/kitset-volume-high-line-24.svg"
+        }
+      },
+      "Medium (34 to 66%)": {
+        "kitset": "volume-medium",
+        "style": "twotone",
+        "files": {
+          "16": "svg/kitset-volume-medium-twotone-16.svg",
+          "20": "svg/kitset-volume-medium-twotone-20.svg",
+          "24": "svg/kitset-volume-medium-twotone-24.svg"
+        }
+      },
+      "Low (1 to 33%)": {
+        "kitset": "volume-low",
+        "style": "twotone",
+        "files": {
+          "16": "svg/kitset-volume-low-twotone-16.svg",
+          "20": "svg/kitset-volume-low-twotone-20.svg",
+          "24": "svg/kitset-volume-low-twotone-24.svg"
+        }
+      },
+      "Zero (0%, not muted)": {
+        "kitset": "volume-none",
+        "style": "twotone",
+        "files": {
+          "16": "svg/kitset-volume-none-twotone-16.svg",
+          "20": "svg/kitset-volume-none-twotone-20.svg",
+          "24": "svg/kitset-volume-none-twotone-24.svg"
+        }
+      },
+      "Muted": {
+        "kitset": "volume-off",
+        "style": "line",
+        "files": {
+          "16": "svg/kitset-volume-off-line-16.svg",
+          "20": "svg/kitset-volume-off-line-20.svg",
+          "24": "svg/kitset-volume-off-line-24.svg"
+        }
+      },
+      "Headphones": {
+        "kitset": "headphones",
+        "style": "line",
+        "files": {
+          "16": "svg/kitset-headphones-line-16.svg",
+          "20": "svg/kitset-headphones-line-20.svg",
+          "24": "svg/kitset-headphones-line-24.svg"
+        }
+      }
+    },
+    "bluetooth": {
+      "On": {
+        "kitset": "bluetooth",
+        "style": "line",
+        "files": {
+          "16": "svg/kitset-bluetooth-line-16.svg",
+          "20": "svg/kitset-bluetooth-line-20.svg",
+          "24": "svg/kitset-bluetooth-line-24.svg"
+        }
+      },
+      "Off": {
+        "kitset": "bluetooth-off",
+        "style": "line",
+        "files": {
+          "16": "svg/kitset-bluetooth-off-line-16.svg",
+          "20": "svg/kitset-bluetooth-off-line-20.svg",
+          "24": "svg/kitset-bluetooth-off-line-24.svg"
+        }
+      }
+    },
+    "notifications": {
+      "Bell": {
+        "kitset": "bell",
+        "style": "line",
+        "files": {
+          "16": "svg/kitset-bell-line-16.svg",
+          "20": "svg/kitset-bell-line-20.svg",
+          "24": "svg/kitset-bell-line-24.svg"
+        }
+      },
+      "Waiting (badge)": {
+        "kitset": "bell-dot",
+        "style": "line",
+        "files": {
+          "16": "svg/kitset-bell-dot-line-16.svg",
+          "20": "svg/kitset-bell-dot-line-20.svg",
+          "24": "svg/kitset-bell-dot-line-24.svg"
+        }
+      },
+      "Do not disturb": {
+        "kitset": "bell-off",
+        "style": "line",
+        "files": {
+          "16": "svg/kitset-bell-off-line-16.svg",
+          "20": "svg/kitset-bell-off-line-20.svg",
+          "24": "svg/kitset-bell-off-line-24.svg"
+        }
+      }
+    },
+    "privacy": {
+      "Mic in use": {
+        "kitset": "microphone",
+        "style": "line",
+        "files": {
+          "16": "svg/kitset-microphone-line-16.svg",
+          "20": "svg/kitset-microphone-line-20.svg",
+          "24": "svg/kitset-microphone-line-24.svg"
+        }
+      },
+      "Mic muted": {
+        "kitset": "microphone-off",
+        "style": "line",
+        "files": {
+          "16": "svg/kitset-microphone-off-line-16.svg",
+          "20": "svg/kitset-microphone-off-line-20.svg",
+          "24": "svg/kitset-microphone-off-line-24.svg"
+        }
+      },
+      "Camera in use": {
+        "kitset": "camera",
+        "style": "line",
+        "files": {
+          "16": "svg/kitset-camera-line-16.svg",
+          "20": "svg/kitset-camera-line-20.svg",
+          "24": "svg/kitset-camera-line-24.svg"
+        }
+      }
+    },
+    "other": {
+      "Night light": {
+        "kitset": "moon-star",
+        "style": "line",
+        "files": {
+          "16": "svg/kitset-moon-star-line-16.svg",
+          "20": "svg/kitset-moon-star-line-20.svg",
+          "24": "svg/kitset-moon-star-line-24.svg"
+        }
+      },
+      "Overflow": {
+        "kitset": "chevron-up",
+        "style": "line",
+        "files": {
+          "16": "svg/kitset-chevron-up-line-16.svg",
+          "20": "svg/kitset-chevron-up-line-20.svg",
+          "24": "svg/kitset-chevron-up-line-24.svg"
+        }
+      },
+      "Bolt": {
+        "kitset": "lightning",
+        "style": "line",
+        "files": {
+          "16": "svg/kitset-lightning-line-16.svg",
+          "20": "svg/kitset-lightning-line-20.svg",
+          "24": "svg/kitset-lightning-line-24.svg"
+        }
+      }
+    }
+  },
+  "placeholders": [
+    {
+      "intended": "fps",
+      "where": "Site, PR #26",
+      "fluent": "Fps 120",
+      "stand_in": "gauge"
+    },
+    {
+      "intended": "pin-off",
+      "where": "Site, PR #26",
+      "fluent": "Pin off",
+      "stand_in": "pin"
+    },
+    {
+      "intended": "temperature-celsius",
+      "where": "Site, PR #26",
+      "fluent": "Temperature degree celsius",
+      "stand_in": "temperature"
+    }
+  ]
+}
