@@ -27,7 +27,7 @@ How the answers were reached:
 |---|---|---|---|
 | Windows Do Not Disturb | **Yes, best effort.** Switch and read both work from a standard user on build 26100. | Undocumented COM object (the one Windows' own toggle uses). No documented route: the documented one, `FocusSessionManager`, is a Limited Access Feature and refused us. | Ship it, guarded: check at start-up, put the user's setting back on every exit, fall back to Kaleo-only quiet if the route is missing. |
 | Night light | **No** for Windows' Night light. **Yes** for a Kaleo-owned warm tint. | Night light: no API at all, only an undocumented stored blob. Tint: documented Magnification API; it ends when our process ends, even on a kill. | Night Scene uses our own warm tint (and a link to Windows' Night light settings). Don't call it Night light. |
-| Reading Windows notifications | **No** without admin rights or a trusted signing certificate. | Needs package identity. An unsigned identity package is refused for a standard user; a self-signed one needs a machine-wide certificate (admin). | Ship v1 without mirroring; the bell opens Windows' own notification centre. Add mirroring in the first signed release. |
+| Reading Windows notifications | **Partly.** Reading the list works without package identity, once the user has turned on Windows' notification access switch. Live updates need identity, and identity needs admin or a trusted signing certificate. | Documented API (`UserNotificationListener`), used unpackaged: this use is not documented. | v1: the bell list reads Windows' notifications when it opens. Live mirroring (our own toast for other apps' notifications) waits for the first signed release. |
 
 ## 1. Do Not Disturb (Windows 11) and Focus assist (Windows 10)
 
@@ -78,7 +78,8 @@ Tested on build 26100:
   "Do not disturb is on. You'll only see banners for priority notifications
   and alarms" for PriorityOnly, "...you'll only see banners for alarms" for
   AlarmsOnly, and nothing, with its button off, after Unrestricted.
-  Screenshots: `docs/screenshots/research/dnd-*.png`.
+  Screenshots: `docs/screenshots/research/dnd-*.png` (the last one is the
+  standard-user token's switch).
 - The setting is saved by Windows in the user's CloudStore
   (`HKCU\...\CloudStore\Store\DefaultAccount\Current\default$windows.data.donotdisturb.quiethourssettings`),
   whose blob changed with each switch. So **a switch outlives our app** unless
@@ -145,7 +146,8 @@ owner decides the wording for Windows 10.
 color transformation matrix to apply a color effect to the entire desktop"
 (https://learn.microsoft.com/windows/win32/api/magnification/nf-magnification-magsetfullscreencoloreffect).
 
-Tested on the runner, from the standard-user token:
+Tested on the runner, from the standard-user token
+(`docs/screenshots/research/tint-before-on-after-kill.png`):
 - An off-white card (247, 245, 240) read (247, 208, 144) with the tint on:
   exactly the matrix asked for (green 85%, blue 60%).
 - **The process was killed mid-effect** (the way a crash ends it). The card
@@ -183,79 +185,105 @@ the tint (strength, fade) is a design question for the owner.
 
 ## 3. Reading Windows notifications (UserNotificationListener)
 
-### What it needs
+### What Microsoft documents
 
-- The `userNotificationListener` capability in an app manifest, and the
-  user's consent through `RequestAccessAsync` (a Windows prompt) or Settings
+- The app declares the `userNotificationListener` capability in its package
+  manifest, and the user allows it through `RequestAccessAsync` (a Windows
+  prompt) or Settings. "The user can revoke access at any time via Windows
+  Settings", so the app checks `GetAccessStatus` first
   (https://learn.microsoft.com/windows/apps/develop/notifications/app-notifications/notification-listener).
-- Declaring a capability needs **package identity**. For an app with its own
+- A manifest capability needs **package identity**. For an app with its own
   installer, that means an identity package ("packaging with external
   location"): a small MSIX holding only a manifest, registered against our
-  install folder
+  install folder. It "must be signed with a certificate that is trusted on
+  the target computer", and per-user registration needs no admin once it is
   (https://learn.microsoft.com/windows/apps/desktop/modernize/grant-identity-to-nonpackaged-apps).
-- That page: "the identity package must be signed with a certificate that is
-  trusted on the target computer", and per-user registration
-  (`Add-AppxPackage -ExternalLocation`) needs no admin once it is.
+- Nothing documents the API for an app without identity.
 
 ### Can our unsigned install get identity without admin? No.
 
-Two unsigned routes, both tested:
-
-**Unsigned package (special publisher OID).** Microsoft: "As of Windows 11,
-you can install your app via PowerShell without needing to sign your
-package ... Don't use this feature to distribute your app widely", and "an
-unsigned package containing executable content must be installed for all
-users. Since that can affect more than just the current user, it requires
+**Unsigned package (special publisher OID).** "As of Windows 11, you can
+install your app via PowerShell without needing to sign your package ...
+Don't use this feature to distribute your app widely", and "an unsigned
+package containing executable content must be installed for all users.
+Since that can affect more than just the current user, it requires
 administrator privilege"
 (https://learn.microsoft.com/windows/msix/package/unsigned-package).
-- As admin: registered, and the app got identity.
-- As a **standard user**: refused, with Developer Mode on and off:
-  `0x80073D19 ... an unsigned package cannot include Executable activations`.
-- Also: an exe whose own manifest names the unsigned publisher won't start
-  ("The msix publisher must be valid according to MSIX packaging rules"), so
-  even an admin install gives identity only when the app is started through
-  its package (by AUMID), not from its own exe.
-- Windows 11 only, and Microsoft says not to distribute this way.
+- As admin: registered, and the app had identity when started by its AUMID.
+- As a **standard user** (a separate account, and a standard token of the
+  runner's user): refused, with Developer Mode on and off: `0x80073D19` /
+  `0x80073D2B`, "an unsigned package cannot include Executable activations".
+- An exe whose own manifest names the unsigned publisher won't start ("The
+  msix publisher must be valid according to MSIX packaging rules"), so even
+  an admin install gives identity only when the app is started through its
+  package, never from its own exe.
 
-**Self-signed certificate.** Microsoft's tip says a self-signed certificate
-imported into `Cert:\CurrentUser\TrustedPeople` is enough.
-- Tested as a standard user: refused before and **after** trusting the
-  certificate for that user (`0x800B0109`, root not trusted).
-- With the certificate in `LocalMachine\TrustedPeople` (needs admin) the same
-  standard user registered it.
-- Adding our own certificate to the machine's trust store is a permanent,
-  security-sensitive change to Windows. Breaks two rules.
+**Self-signed certificate.** Microsoft's troubleshooting table suggests a
+self-signed certificate imported into `Cert:\CurrentUser\TrustedPeople` is
+enough. Tested as a standard user: refused before and **after** trusting the
+certificate for that user (`0x800B0109`, root not trusted). With the
+certificate in `LocalMachine\TrustedPeople`, which needs admin, the same user
+registered it. Adding our own certificate to the machine's trust store is a
+permanent, security-sensitive change to Windows: it breaks two rules.
 
-With identity (admin-registered, started by AUMID), `GetCurrentPackageFullName`
-returned our package and the listener answered `Denied` until consent was
-given. RESULT-CONSENT
+### What works without identity (tested, undocumented)
+
+The listener answers an unpackaged app too. Tested from a standard-user token
+on build 26100, probe started as a plain exe:
+- With the user's notification access switch off (the runner's default:
+  `HKCU\...\CapabilityAccessManager\ConsentStore\userNotificationListener`
+  `Value=Deny`), `GetAccessStatus` is `Denied` and reading fails.
+- With it on (`Value=Allow`, what the Settings switch writes),
+  `GetAccessStatus` is `Allowed` and `GetNotificationsAsync` returned every
+  notification in Windows' list, with app name and text, including one posted
+  while the probe was running (2, then 3).
+- The **change event fails** without identity (`NotificationChanged`:
+  `0x80070490`). With no event, keeping a live mirror would mean polling,
+  which our idle budget rules out. Reading the list when the user opens the
+  bell costs nothing at idle.
+- Kaleo can't ask for access itself: the prompt belongs to packaged apps
+  (untested without identity), and writing the switch ourselves would change
+  the user's privacy choice. Kaleo can only explain and open the page
+  (`ms-settings:privacy-notifications`).
+- The default of that switch on Windows 11 Home and Pro is unknown: it was
+  Deny on the runner (Windows Server), and no source states the client
+  default. The owner's PC answers this in a minute: Settings > Privacy &
+  security > Notifications.
+- With identity (admin-registered package) and consent, reading worked the
+  same way. Whether the change event then works is **untested**: on both
+  runners that tried it, Windows' notification platform was down ("The
+  notification platform is unavailable"), on the same image where the
+  earlier runs read notifications fine.
 
 ### Options
 
-| Option | Admin | Permanent change | Cost and time | Notes |
+| Option | Admin | Permanent change | Cost | What the user gets |
 |---|---|---|---|---|
-| Wait for code signing (SSL.com IV, see code-signing.md) | No | No: per-user package, removed by our uninstaller | Already planned: about $310 to $370 a year | The documented path. The installer registers the signed identity package for the user; the uninstaller removes it. Also unlocks the Focus session request and other identity features. |
+| Read on demand, unpackaged (v1) | No | No | None | The bell list shows Windows' notifications when opened, if the user's switch is on. No live toast for other apps (Windows shows its own). Rests on undocumented behaviour of a documented API. |
+| Code signing (SSL.com IV, see code-signing.md), then a signed identity package | No | No: per-user package, removed by our uninstaller | Already planned: about $310 to $370 a year | The documented path: the consent prompt, and very likely the change event for live mirroring (to test). Also lets us apply for Limited Access Features such as Focus sessions. |
 | MSIX through the Store | No | No | Free signing | Ruled out for now in msix-research.md: an MSIX uninstall runs none of our code, so the taskbar may not come back. |
-| Unsigned package, installed by an elevated step | Yes | Package for all users | None | Breaks "no admin". Windows 11 only. Not recommended. |
-| Self-signed certificate in the machine store | Yes | Adds a trusted certificate | None | Breaks two rules. Not recommended. |
-| Ship v1 without mirroring | No | No | None | The bell opens Windows' own notification centre, the way the Wi-Fi chevron opens Windows' network flyout. Kaleo's own notifications still use the dock toast and bell list. |
+| Unsigned package from an install step run as admin | Yes | Package for all users | None | Breaks "no admin". Windows 11 only, and Microsoft says not to distribute this way. |
+| Self-signed certificate in the machine store | Yes | Adds a trusted certificate | None | Breaks two rules. |
 
-**Recommendation.** Ship v1 without notification mirroring. The tray bell
-shows Kaleo's own notifications and opens Windows' notification centre for
-the rest. Add mirroring in the first signed release, when the installer can
-register a signed identity package per user without admin. This changes a
-promise ("a list from the tray bell" in decisions.md), so it is the owner's
-call.
+**Recommendation.** v1 reads Windows' notifications into the bell list when
+it opens, beside Kaleo's own, and shows a short line with a button to the
+Settings page when access is off. Kaleo's own toast from the dock stays for
+Kaleo's notifications; other apps' toasts stay Windows' own until the signed
+release, where we test the change event and add live mirroring. The promise
+"a list from the tray bell" can stay; a promise of live toasts for other
+apps would have to wait. The owner decides the wording.
 
 ## What the owner can check on a real PC
 
 Not needed for the decisions above, but they would turn "untested" into
 "tested":
-1. Windows 11 PC: Do Not Disturb on and off from a probe build, watching the
+1. Settings > Privacy & security > Notifications: is notification access on
+   by default? (It decides how many users get the bell list without a step.)
+2. Windows 11: Do Not Disturb on and off from a probe build, watching the
    bell next to the clock.
-2. Windows 10 (VM is fine): the same, with Focus assist.
-3. Night light: whether the warm tint stacks with Windows' Night light when
-   both are on, and whether it looks right under HDR.
+3. Windows 10 (a VM is fine): the same, with Focus assist.
+4. Night light: whether the warm tint stacks with Windows' Night light, and
+   how it looks under HDR.
 
 ## Sources
 
@@ -268,4 +296,4 @@ Not needed for the decisions above, but they would turn "untested" into
 - QUERY_USER_NOTIFICATION_STATE: https://learn.microsoft.com/windows/win32/api/shellapi/ne-shellapi-query_user_notification_state
 - MagSetFullscreenColorEffect: https://learn.microsoft.com/windows/win32/api/magnification/nf-magnification-magsetfullscreencoloreffect
 - SetDeviceGammaRamp: https://learn.microsoft.com/windows/win32/api/wingdi/nf-wingdi-setdevicegammaramp
-- Prototype: `scripts/ci/features-probe.ps1`, `scripts/ci/FeatureProbe/Program.cs`, workflow "Features probe", runs RUNS
+- Prototype: `scripts/ci/features-probe.ps1`, `scripts/ci/FeatureProbe/Program.cs`, workflow "Features probe" on branch `claude/sharp-tesla-o2ndiz`. Runs: 50102275441 (Do Not Disturb screenshots), 50106501679 and 50107684676 (identity, standard user, certificates, consent), 50108667419 (standard-user token at Medium integrity: Do Not Disturb, tint, listener without identity), 50109696882 (notification platform down on both attempts).
