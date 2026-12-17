@@ -1,9 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- features-probe.ps1 rewrites the msix element before each build. -->
+<!-- No msix element: an msix element with the unsigned OID publisher stops
+     the exe from starting ("The msix publisher must be valid according to
+     MSIX packaging rules"), so the probe gets identity by AUMID instead. -->
 <assembly manifestVersion="1.0" xmlns="urn:schemas-microsoft-com:asm.v1">
   <assemblyIdentity version="1.0.0.0" name="KaleoDock.FeatureProbe"/>
-  <msix xmlns="urn:schemas-microsoft-com:msix.v1"
-        publisher="CN=Kaleo Dock Probe, OID.2.25.311729368913984317654407730594956997722=1"
-        packageName="KaleoDock.IdentityProbe"
-        applicationId="Probe" />
 </assembly>

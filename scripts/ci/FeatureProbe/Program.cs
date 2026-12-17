@@ -5,6 +5,7 @@
 // wrong guess at an undocumented interface ends only that process.
 using System;
 using System.Runtime.InteropServices;
+using System.IO;
 using System.Text;
 using System.Threading;
 using Microsoft.Win32;
@@ -13,7 +14,14 @@ internal static class Program
 {
     private static int Main(string[] args)
     {
-        string cmd = args.Length > 0 ? args[0] : "";
+        // Started by AUMID with no arguments (explorer shell:AppsFolder):
+        // write the identity report next to the probe's output folder.
+        if (args.Length == 0)
+        {
+            string file = System.IO.Path.GetFullPath(System.IO.Path.Combine(AppContext.BaseDirectory, @"..\..\out\identity-noargs.txt"));
+            return Identity.ToFile(file);
+        }
+        string cmd = args[0];
         try
         {
             switch (cmd)
@@ -27,8 +35,10 @@ internal static class Program
                 case "mag-get": return Mag.Get();
                 case "gamma": return Gamma.Try();
                 case "identity": Identity.Report(); return 0;
+                case "identity-file": return Identity.ToFile(args[1]);
+                case "activate": return Activation.Start(args[1], args.Length > 2 ? string.Join(" ", args, 2, args.Length - 2) : "");
                 default:
-                    Console.WriteLine("usage: state | dnd-set <profile> | focus-start | focus-stop | night-read | mag-hold <s> | mag-get | gamma | identity");
+                    Console.WriteLine("usage: state | dnd-set <profile> | focus-start | focus-stop | night-read | mag-hold <s> | mag-get | gamma | identity | identity-file <path> | activate <aumid> [args]");
                     return 2;
             }
         }
@@ -262,9 +272,39 @@ internal static class Gamma
     }
 }
 
+// Documented COM: start a packaged app by its AUMID, the way the shell does.
+[ComImport, Guid("2e941141-7f97-4756-ba1d-9decde894a3d"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+internal interface IApplicationActivationManager
+{
+    [PreserveSig] int ActivateApplication([MarshalAs(UnmanagedType.LPWStr)] string aumid, [MarshalAs(UnmanagedType.LPWStr)] string arguments, int options, out uint processId);
+}
+
+internal static class Activation
+{
+    public static int Start(string aumid, string arguments)
+    {
+        Type t = Type.GetTypeFromCLSID(new Guid("45BA127D-10A8-46EA-8AB7-56EA9078943C"), true);
+        var m = (IApplicationActivationManager)Activator.CreateInstance(t);
+        int hr = m.ActivateApplication(aumid, arguments, 0, out uint pid);
+        Console.WriteLine($"activate: aumid={aumid} hr=0x{hr:X8} pid={pid}");
+        return hr == 0 ? 0 : 1;
+    }
+}
+
 // Package identity and the notification listener.
 internal static class Identity
 {
+    public static int ToFile(string path)
+    {
+        var w = new System.IO.StringWriter();
+        TextWriter old = Console.Out;
+        Console.SetOut(w);
+        Report();
+        Console.SetOut(old);
+        System.IO.File.WriteAllText(path, w.ToString());
+        return 0;
+    }
+
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
     private static extern int GetCurrentPackageFullName(ref int length, StringBuilder name);
 
