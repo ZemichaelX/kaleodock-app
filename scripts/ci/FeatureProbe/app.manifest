@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- features-probe.ps1 rewrites the msix element before each build. -->
+<assembly manifestVersion="1.0" xmlns="urn:schemas-microsoft-com:asm.v1">
+  <assemblyIdentity version="1.0.0.0" name="KaleoDock.FeatureProbe"/>
+  <msix xmlns="urn:schemas-microsoft-com:msix.v1"
+        publisher="CN=Kaleo Dock Probe, OID.2.25.311729368913984317654407730594956997722=1"
+        packageName="KaleoDock.IdentityProbe"
+        applicationId="Probe" />
+</assembly>

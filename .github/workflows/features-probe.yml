@@ -1,0 +1,29 @@
+name: Features probe
+
+# Research for docs/research-system-features.md: Do Not Disturb, night light
+# and package identity from a user-level app. No app build.
+on:
+  push:
+    branches: ["claude/sharp-tesla-o2ndiz"]
+    paths:
+      - "scripts/ci/FeatureProbe/**"
+      - "scripts/ci/features-probe.ps1"
+      - ".github/workflows/features-probe.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    name: Features probe (windows-2025)
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - name: Try each route and report
+        shell: powershell
+        run: scripts/ci/features-probe.ps1
