@@ -70,10 +70,16 @@ $variants = @(
     @{ Name = 'unsigned'; Publisher = "CN=Kaleo Dock Probe, $oid" },
     @{ Name = 'signed'; Publisher = 'CN=Kaleo Dock Probe' }
 )
-foreach ($v in $variants) {
-    $manifest = Get-Content "$proj\app.manifest" -Raw
-    $manifest = $manifest -replace 'publisher="[^"]*"', "publisher=`"$($v.Publisher)`""
-    Set-Content "$proj\app.manifest" $manifest -Encoding UTF8
+$template = Get-Content "$proj\app.manifest" -Raw
+# 'plain' has no msix element: it runs the Do Not Disturb and night light
+# tries, so those don't depend on the identity manifest loading.
+foreach ($v in @(@{ Name = 'plain'; Publisher = '' }) + $variants) {
+    if ($v.Publisher) {
+        $manifest = $template -replace 'publisher="[^"]*"', "publisher=`"$($v.Publisher)`""
+    } else {
+        $manifest = $template -replace '(?s)\s*<msix .*?/>', ''
+    }
+    [IO.File]::WriteAllText("$proj\app.manifest", $manifest, (New-Object Text.UTF8Encoding $false))
     $dest = "$Root\$($v.Name)\app"
     Remove-Item "$proj\bin", "$proj\obj" -Recurse -Force -ErrorAction SilentlyContinue
     dotnet publish $proj -c Release -o $dest --nologo -v q | Out-Host
@@ -82,8 +88,11 @@ foreach ($v in $variants) {
     $logo.Save("$dest\Assets\logo.png", [System.Drawing.Imaging.ImageFormat]::Png)
     $logo.Dispose()
 }
-$probe = "$Root\unsigned\app\FeatureProbe.exe"
+$probe = "$Root\plain\app\FeatureProbe.exe"
 if (-not (Test-Path $probe)) { Write-Host '::error::probe did not build'; exit 1 }
+$idProbe = "$Root\unsigned\app\FeatureProbe.exe"
+Write-Host 'identity manifest (unsigned build):'
+[IO.File]::ReadAllText("$proj\app.manifest") -split "`r?`n" | ForEach-Object { Write-Host "  $_" }
 
 # ---------------------------------------------------------------- DND
 Section '1. Do Not Disturb: state before'
@@ -146,9 +155,11 @@ Run-Exe $probe 'mag-get'
 Stop-Process -Id $card.Id -Force -ErrorAction SilentlyContinue
 
 # ---------------------------------------------------------------- Identity
-$kits = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.*\x64" -Directory | Sort-Object Name | Select-Object -Last 1
-$makeappx = Join-Path $kits.FullName 'makeappx.exe'
-$signtool = Join-Path $kits.FullName 'signtool.exe'
+$kits = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.*" -Directory |
+    Where-Object { Test-Path (Join-Path $_.FullName 'x64\makeappx.exe') } |
+    Sort-Object { [version]$_.Name } | Select-Object -Last 1
+$makeappx = Join-Path $kits.FullName 'x64\makeappx.exe'
+$signtool = Join-Path $kits.FullName 'x64\signtool.exe'
 Write-Host "sdk tools: $($kits.FullName)"
 
 foreach ($v in $variants) {
@@ -189,15 +200,17 @@ foreach ($v in $variants) {
     & $makeappx pack /o /d $dir /nv /p "$Root\pkg\$($v.Name).msix" | Select-Object -Last 2 | Out-Host
 }
 
-Section '3. Identity: plain install (no package)'
+Section '3. Identity: no package registered'
 Run-Exe $probe 'identity'
+Run-Exe $idProbe 'identity'
+Run-Exe "$Root\signed\app\FeatureProbe.exe" 'identity'
 
 Section '3. Identity: unsigned package, external location, as admin'
 try {
     Add-AppxPackage -Path "$Root\pkg\unsigned.msix" -ExternalLocation "$Root\unsigned\app" -AllowUnsigned -ErrorAction Stop
     Write-Host '  register: ok'
-    Get-AppxPackage KaleoDock.IdentityProbe | ForEach-Object { Write-Host "  registered: $($_.PackageFullName) signature=$($_.SignatureKind) external=$($_.IsDevelopmentMode)" }
-    Run-Exe $probe 'identity'
+    Get-AppxPackage KaleoDock.IdentityProbe | ForEach-Object { Write-Host "  registered: $($_.PackageFullName) signature=$($_.SignatureKind) dev=$($_.IsDevelopmentMode)" }
+    Run-Exe $idProbe 'identity'
     Get-AppxPackage KaleoDock.IdentityProbe | Remove-AppxPackage
     Write-Host '  removed'
 } catch {
@@ -257,12 +270,16 @@ Set-Content "$Root\user-steps.ps1" $userScript -Encoding UTF8
 $cred = New-Object System.Management.Automation.PSCredential $user, (ConvertTo-SecureString $pw -AsPlainText -Force)
 try {
     $up = Start-Process powershell.exe -Credential $cred -LoadUserProfile -PassThru -WorkingDirectory $Root `
-        -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "$Root\user-steps.ps1", $Root, $signtool -ErrorAction Stop
+        -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$Root\user-steps.ps1`"", "`"$Root`"", "`"$signtool`"" -ErrorAction Stop
     if (-not $up.WaitForExit(240000)) { Write-Host '  standard user run timed out'; $up.Kill() }
 } catch {
     Write-Host "  could not start as the standard user: $($_.Exception.Message)"
 }
 if (Test-Path "$Root\out\user.log") { Get-Content "$Root\out\user.log" | ForEach-Object { Write-Host "  $_" } } else { Write-Host '  no log from the standard user' }
+
+Section 'Event log: side-by-side errors (last 15 minutes)'
+Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'SideBySide'; StartTime = (Get-Date).AddMinutes(-15) } -MaxEvents 4 -ErrorAction SilentlyContinue |
+    ForEach-Object { Write-Host "  $($_.Id): $($_.Message -replace '\s+', ' ')" }
 
 Section 'Event log: AppxDeployment errors (last 10 minutes)'
 Get-WinEvent -FilterHashtable @{ LogName = 'Microsoft-Windows-AppXDeploymentServer/Operational'; Level = 2; StartTime = (Get-Date).AddMinutes(-10) } -MaxEvents 12 -ErrorAction SilentlyContinue |
