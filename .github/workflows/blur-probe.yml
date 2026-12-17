@@ -5,6 +5,9 @@ name: Blur probe
 on:
   push:
     branches: ["claude/sharp-tesla-o2ndiz"]
+    paths:
+      - "scripts/ci/blur-probe.ps1"
+      - ".github/workflows/blur-probe.yml"
   workflow_dispatch:
 
 permissions:

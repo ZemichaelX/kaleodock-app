@@ -243,6 +243,37 @@ try {
     Start-Sleep -Seconds 4
     Show-Report 'by-aumid' "$Root\out\identity-args.txt"
     Show-Report 'by-shell' "$Root\out\identity-noargs.txt"
+    # The listener's consent, as Windows stores it. A user gives it through
+    # RequestAccessAsync's prompt or Settings > Privacy > Notifications; the
+    # probe writes the same values to see whether the API then works for a
+    # package registered this way.
+    $consent = 'Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\userNotificationListener'
+    foreach ($hive in 'HKLM', 'HKCU') {
+        $k = Get-ItemProperty "${hive}:\$consent" -ErrorAction SilentlyContinue
+        Write-Host "  consent ${hive}: Value=$($k.Value)"
+    }
+    $hklmBefore = (Get-ItemProperty "HKLM:\$consent" -ErrorAction SilentlyContinue).Value
+    $hkcuBefore = (Get-ItemProperty "HKCU:\$consent" -ErrorAction SilentlyContinue).Value
+    New-Item -Force "HKCU:\$consent\$($pkg.PackageFamilyName)" | Out-Null
+    Set-ItemProperty "HKCU:\$consent\$($pkg.PackageFamilyName)" Value 'Allow'
+    Set-ItemProperty "HKCU:\$consent" Value 'Allow'
+    Set-ItemProperty "HKLM:\$consent" Value 'Allow'
+    [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null
+    $xml = [Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent([Windows.UI.Notifications.ToastTemplateType]::ToastText02)
+    $xml.GetElementsByTagName('text')[0].AppendChild($xml.CreateTextNode('Kaleo probe')) | Out-Null
+    $xml.GetElementsByTagName('text')[1].AppendChild($xml.CreateTextNode('A test notification')) | Out-Null
+    [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe').Show([Windows.UI.Notifications.ToastNotification]::new($xml))
+    Start-Sleep -Seconds 2
+    Remove-Item "$Root\out\identity-args.txt" -ErrorAction SilentlyContinue
+    Run-Exe $probe "activate $aumid identity-file $Root\out\identity-args.txt"
+    Start-Sleep -Seconds 4
+    Show-Report 'consent-allowed by-aumid' "$Root\out\identity-args.txt"
+    Write-Host '  the same, started without identity:'
+    Run-Exe $probe 'identity'
+    Remove-Item "HKCU:\$consent\$($pkg.PackageFamilyName)" -Recurse -Force
+    if ($null -eq $hkcuBefore) { Remove-ItemProperty "HKCU:\$consent" Value -ErrorAction SilentlyContinue } else { Set-ItemProperty "HKCU:\$consent" Value $hkcuBefore }
+    if ($null -eq $hklmBefore) { Remove-ItemProperty "HKLM:\$consent" Value -ErrorAction SilentlyContinue } else { Set-ItemProperty "HKLM:\$consent" Value $hklmBefore }
+    Write-Host '  consent values put back'
     Write-Host '  started directly from the external location:'
     Run-Exe "$Root\unsigned\app\FeatureProbe.exe" 'identity'
     $pkg | Remove-AppxPackage

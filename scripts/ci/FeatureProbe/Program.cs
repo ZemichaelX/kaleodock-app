@@ -383,7 +383,19 @@ internal static class Identity
         try
         {
             var l = Windows.UI.Notifications.Management.UserNotificationListener.Current;
-            Console.WriteLine($"listener-access: {l.GetAccessStatus()}");
+            var status = l.GetAccessStatus();
+            Console.WriteLine($"listener-access: {status}");
+            if (status == Windows.UI.Notifications.Management.UserNotificationListenerAccessStatus.Allowed)
+            {
+                var list = l.GetNotificationsAsync(Windows.UI.Notifications.NotificationKinds.Toast).AsTask().GetAwaiter().GetResult();
+                Console.WriteLine($"listener-notifications: {list.Count}");
+                foreach (var n in list)
+                {
+                    var binding = n.Notification.Visual.GetBinding(Windows.UI.Notifications.KnownNotificationBindings.ToastGeneric);
+                    string text = binding == null ? "" : string.Join(" / ", System.Linq.Enumerable.Select(binding.GetTextElements(), t => t.Text));
+                    Console.WriteLine($"listener-notification: app={n.AppInfo.DisplayInfo.DisplayName} text={text}");
+                }
+            }
         }
         catch (Exception e)
         {
