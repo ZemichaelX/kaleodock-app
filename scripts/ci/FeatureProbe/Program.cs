@@ -36,6 +36,7 @@ internal static class Program
                 case "gamma": return Gamma.Try();
                 case "identity": Identity.Report(); return 0;
                 case "token": Token.Report(); return 0;
+                case "listen": return Listen.Run(int.Parse(args[1]));
                 case "identity-file": return Identity.ToFile(args[1]);
                 case "medium": return Medium.Run(string.Join(" ", args, 1, args.Length - 1));
                 case "activate": return Activation.Start(args[1], args.Length > 2 ? string.Join(" ", args, 2, args.Length - 2) : "");
@@ -354,6 +355,36 @@ internal static class Medium
     {
         Console.WriteLine($"medium: {what} failed, error {Marshal.GetLastWin32Error()}");
         return 1;
+    }
+}
+
+// The notification listener's change event, without package identity.
+internal static class Listen
+{
+    public static int Run(int seconds)
+    {
+        var l = Windows.UI.Notifications.Management.UserNotificationListener.Current;
+        Console.WriteLine($"listen-access: {l.GetAccessStatus()}");
+        int events = 0;
+        try
+        {
+            l.NotificationChanged += (sender, e) =>
+            {
+                Interlocked.Increment(ref events);
+                Console.WriteLine($"listen-event: {e.ChangeKind} id={e.UserNotificationId}");
+            };
+            Console.WriteLine("listen-subscribed: yes");
+        }
+        catch (Exception e)
+        {
+            Console.WriteLine($"listen-subscribed: error 0x{e.HResult:X8} {e.Message}");
+        }
+        var kinds = Windows.UI.Notifications.NotificationKinds.Toast;
+        Console.WriteLine($"listen-count-start: {l.GetNotificationsAsync(kinds).AsTask().GetAwaiter().GetResult().Count}");
+        Console.Out.Flush();
+        Thread.Sleep(seconds * 1000);
+        Console.WriteLine($"listen-count-end: {l.GetNotificationsAsync(kinds).AsTask().GetAwaiter().GetResult().Count} events={events}");
+        return 0;
     }
 }
 

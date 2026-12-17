@@ -74,6 +74,18 @@ function Pixel([int]$X, [int]$Y) {
 
 $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 
+function Post-Toast([string]$Text) {
+    try {
+        [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null
+        [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] | Out-Null
+        $xml = New-Object Windows.Data.Xml.Dom.XmlDocument
+        $xml.LoadXml("<toast><visual><binding template=`"ToastGeneric`"><text>Kaleo probe</text><text>$Text</text></binding></visual></toast>")
+        $toast = New-Object Windows.UI.Notifications.ToastNotification $xml
+        [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe').Show($toast)
+        Write-Host "  test notification posted: $Text"
+    } catch { Write-Host "  test notification: failed $($_.Exception.Message)" }
+}
+
 # Windows' notification centre (Win+N) shows its own Do Not Disturb button.
 function Shot-NotificationCentre([string]$Name) {
     [KaleoProbe.Keys]::keybd_event(0x5B, 0, 0, [UIntPtr]::Zero)
@@ -261,15 +273,7 @@ try {
         Set-ItemProperty "HKCU:\$consent\$($pkg.PackageFamilyName)" Value 'Allow'
         Set-ItemProperty "HKCU:\$consent" Value 'Allow'
         Set-ItemProperty "HKLM:\$consent" Value 'Allow'
-        try {
-            [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null
-            [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] | Out-Null
-            $xml = New-Object Windows.Data.Xml.Dom.XmlDocument
-            $xml.LoadXml('<toast><visual><binding template="ToastGeneric"><text>Kaleo probe</text><text>A test notification</text></binding></visual></toast>')
-            $toast = New-Object Windows.UI.Notifications.ToastNotification $xml
-            [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe').Show($toast)
-            Write-Host '  test notification posted'
-        } catch { Write-Host "  test notification: failed $($_.Exception.Message)" }
+        Post-Toast 'A test notification'
         Start-Sleep -Seconds 2
         Remove-Item "$Root\out\identity-args.txt" -ErrorAction SilentlyContinue
         Run-Exe $probe "activate $aumid identity-file $Root\out\identity-args.txt"
@@ -288,6 +292,29 @@ try {
     $pkg | Remove-AppxPackage
     Write-Host '  removed'
 } catch { Write-Host "  register: failed $($_.Exception.Message)" }
+
+Section '3. Listener without package identity, standard-user token'
+$consent = 'Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\userNotificationListener'
+$hkcuBefore = (Get-ItemProperty "HKCU:\$consent" -ErrorAction SilentlyContinue).Value
+Write-Host "  consent HKCU before: Value=$hkcuBefore"
+foreach ($value in 'Deny', 'Allow') {
+    # What Settings > Privacy & security > Notifications writes for this user.
+    Set-ItemProperty "HKCU:\$consent" Value $value
+    Write-Host "  consent HKCU now: Value=$value"
+    $file = "$Root\out\listen-$value.txt"
+    $listener = Start-Process $probe -PassThru -WindowStyle Hidden -ArgumentList 'medium', 'cmd', '/c', "$probe listen 12 > $file 2>&1"
+    Start-Sleep -Seconds 4
+    Post-Toast "Posted while listening ($value)"
+    $listener.WaitForExit(30000) | Out-Null
+    Show-Report "listener ($value)" $file
+}
+Write-Host '  consent keys Windows keeps for this user:'
+Get-ChildItem "HKCU:\$consent" -Recurse -ErrorAction SilentlyContinue | ForEach-Object {
+    $props = Get-ItemProperty $_.PSPath
+    Write-Host "    $($_.PSChildName) Value=$($props.Value) LastUsedTimeStart=$($props.LastUsedTimeStart)"
+}
+if ($null -eq $hkcuBefore) { Remove-ItemProperty "HKCU:\$consent" Value -ErrorAction SilentlyContinue } else { Set-ItemProperty "HKCU:\$consent" Value $hkcuBefore }
+Write-Host '  consent value put back'
 
 $reg = "powershell -NoProfile -Command `$ProgressPreference='SilentlyContinue'; Add-AppxPackage -Path $Root\pkg\unsigned.msix -ExternalLocation $Root\unsigned\app -AllowUnsigned; if (`$?) { 'register: ok' }"
 Section '3. Identity: unsigned package registered from a standard-user token (same user), developer mode on'
