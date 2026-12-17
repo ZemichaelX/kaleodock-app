@@ -21,6 +21,31 @@ How the answers were reached:
   (night light needs one), and anything the user clicks. Those are marked
   "untested".
 
+## Owner's decisions (2026-12-17)
+
+1. **Do Not Disturb:** use the undocumented quiet-hours route, best effort.
+   - Record the user's own setting when Kaleo starts.
+   - Restore that exact value on every exit: quit, crash, kill and
+     uninstall, with the watchdog covering crash and kill, same as the
+     taskbar rule.
+   - Check the route at start-up. If it's missing, fall back to Kaleo-only
+     quiet plus a link to Windows' settings (`ms-settings:notifications`).
+2. **Night light:** Kaleo's own warm tint through the Magnification API.
+   - Called "Warm screen" in all UI, never "Night light".
+   - Shown with a link to Windows' Night light settings
+     (`ms-settings:nightlight`).
+3. **Notifications in v1:**
+   - The bell reads Windows' notifications when it opens, and only with the
+     user's notification access on. Kaleo never changes that switch.
+   - If access is off, the bell shows one short line and a button to the
+     Settings page (`ms-settings:privacy-notifications`).
+   - Kaleo's own toasts always work.
+   - Live mirroring of other apps' notifications waits for the signed
+     release.
+
+This document and these decisions land with the PR of the step that builds
+the features, not as a separate PR.
+
 ## The short answer
 
 | Feature | Possible for us today? | Route | Recommendation |
