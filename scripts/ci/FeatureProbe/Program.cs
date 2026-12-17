@@ -21,6 +21,14 @@ internal static class Program
             string file = System.IO.Path.GetFullPath(System.IO.Path.Combine(AppContext.BaseDirectory, @"..\..\out\identity-noargs.txt"));
             return Identity.ToFile(file);
         }
+        // "tofile <path> <command...>": for runs started by AUMID, where
+        // nothing reads the console.
+        if (args[0] == "tofile" && args.Length > 2)
+        {
+            var w = new StreamWriter(args[1]) { AutoFlush = true };
+            Console.SetOut(w);
+            args = args[2..];
+        }
         string cmd = args[0];
         try
         {

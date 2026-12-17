@@ -279,6 +279,13 @@ try {
         Run-Exe $probe "activate $aumid identity-file $Root\out\identity-args.txt"
         Start-Sleep -Seconds 5
         Show-Report 'consent-allowed by-aumid' "$Root\out\identity-args.txt"
+        Write-Host '  change event with identity:'
+        Remove-Item "$Root\out\listen-identity.txt" -ErrorAction SilentlyContinue
+        Run-Exe $probe "activate $aumid tofile $Root\out\listen-identity.txt listen 12"
+        Start-Sleep -Seconds 4
+        Post-Toast 'Posted while listening with identity'
+        Start-Sleep -Seconds 12
+        Show-Report 'listener (identity)' "$Root\out\listen-identity.txt"
         Write-Host '  the same, started without identity:'
         Run-Exe $probe 'identity'
     } finally {
