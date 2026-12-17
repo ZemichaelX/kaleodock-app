@@ -11,6 +11,7 @@
 param([string]$Root = 'C:\kdprobe')
 
 $ErrorActionPreference = 'Continue'
+$ProgressPreference = 'SilentlyContinue'
 Add-Type -AssemblyName System.Drawing, System.Windows.Forms
 Add-Type -Namespace KaleoProbe -Name Keys -MemberDefinition @'
 [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, System.UIntPtr extra);
@@ -102,7 +103,8 @@ if (-not (Test-Path $probe)) { Write-Host '::error::probe did not build'; exit 1
 icacls $Root /grant "*S-1-5-32-545:(OI)(CI)M" /T /Q | Out-Null
 
 Section 'Standard token check (Administrators deny-only, Medium label)'
-Run-Medium 'whoami /groups | findstr /i /c:S-1-5-32-544 /c:S-1-16-'
+Run-Exe $probe 'token'
+Run-Medium "$probe token"
 
 # ---------------------------------------------------------------- DND
 Section '1. Do Not Disturb: state before'
@@ -254,25 +256,32 @@ try {
     }
     $hklmBefore = (Get-ItemProperty "HKLM:\$consent" -ErrorAction SilentlyContinue).Value
     $hkcuBefore = (Get-ItemProperty "HKCU:\$consent" -ErrorAction SilentlyContinue).Value
-    New-Item -Force "HKCU:\$consent\$($pkg.PackageFamilyName)" | Out-Null
-    Set-ItemProperty "HKCU:\$consent\$($pkg.PackageFamilyName)" Value 'Allow'
-    Set-ItemProperty "HKCU:\$consent" Value 'Allow'
-    Set-ItemProperty "HKLM:\$consent" Value 'Allow'
-    [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null
-    $xml = [Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent([Windows.UI.Notifications.ToastTemplateType]::ToastText02)
-    $xml.GetElementsByTagName('text')[0].AppendChild($xml.CreateTextNode('Kaleo probe')) | Out-Null
-    $xml.GetElementsByTagName('text')[1].AppendChild($xml.CreateTextNode('A test notification')) | Out-Null
-    [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe').Show([Windows.UI.Notifications.ToastNotification]::new($xml))
-    Start-Sleep -Seconds 2
-    Remove-Item "$Root\out\identity-args.txt" -ErrorAction SilentlyContinue
-    Run-Exe $probe "activate $aumid identity-file $Root\out\identity-args.txt"
-    Start-Sleep -Seconds 4
-    Show-Report 'consent-allowed by-aumid' "$Root\out\identity-args.txt"
-    Write-Host '  the same, started without identity:'
-    Run-Exe $probe 'identity'
-    Remove-Item "HKCU:\$consent\$($pkg.PackageFamilyName)" -Recurse -Force
-    if ($null -eq $hkcuBefore) { Remove-ItemProperty "HKCU:\$consent" Value -ErrorAction SilentlyContinue } else { Set-ItemProperty "HKCU:\$consent" Value $hkcuBefore }
-    if ($null -eq $hklmBefore) { Remove-ItemProperty "HKLM:\$consent" Value -ErrorAction SilentlyContinue } else { Set-ItemProperty "HKLM:\$consent" Value $hklmBefore }
+    try {
+        New-Item -Force "HKCU:\$consent\$($pkg.PackageFamilyName)" | Out-Null
+        Set-ItemProperty "HKCU:\$consent\$($pkg.PackageFamilyName)" Value 'Allow'
+        Set-ItemProperty "HKCU:\$consent" Value 'Allow'
+        Set-ItemProperty "HKLM:\$consent" Value 'Allow'
+        try {
+            [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null
+            [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] | Out-Null
+            $xml = New-Object Windows.Data.Xml.Dom.XmlDocument
+            $xml.LoadXml('<toast><visual><binding template="ToastGeneric"><text>Kaleo probe</text><text>A test notification</text></binding></visual></toast>')
+            $toast = New-Object Windows.UI.Notifications.ToastNotification $xml
+            [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe').Show($toast)
+            Write-Host '  test notification posted'
+        } catch { Write-Host "  test notification: failed $($_.Exception.Message)" }
+        Start-Sleep -Seconds 2
+        Remove-Item "$Root\out\identity-args.txt" -ErrorAction SilentlyContinue
+        Run-Exe $probe "activate $aumid identity-file $Root\out\identity-args.txt"
+        Start-Sleep -Seconds 5
+        Show-Report 'consent-allowed by-aumid' "$Root\out\identity-args.txt"
+        Write-Host '  the same, started without identity:'
+        Run-Exe $probe 'identity'
+    } finally {
+        Remove-Item "HKCU:\$consent\$($pkg.PackageFamilyName)" -Recurse -Force -ErrorAction SilentlyContinue
+        if ($null -eq $hkcuBefore) { Remove-ItemProperty "HKCU:\$consent" Value -ErrorAction SilentlyContinue } else { Set-ItemProperty "HKCU:\$consent" Value $hkcuBefore }
+        if ($null -eq $hklmBefore) { Remove-ItemProperty "HKLM:\$consent" Value -ErrorAction SilentlyContinue } else { Set-ItemProperty "HKLM:\$consent" Value $hklmBefore }
+    }
     Write-Host '  consent values put back'
     Write-Host '  started directly from the external location:'
     Run-Exe "$Root\unsigned\app\FeatureProbe.exe" 'identity'
@@ -280,7 +289,7 @@ try {
     Write-Host '  removed'
 } catch { Write-Host "  register: failed $($_.Exception.Message)" }
 
-$reg = "powershell -NoProfile -Command Add-AppxPackage -Path $Root\pkg\unsigned.msix -ExternalLocation $Root\unsigned\app -AllowUnsigned; if (`$?) { 'register: ok' }"
+$reg = "powershell -NoProfile -Command `$ProgressPreference='SilentlyContinue'; Add-AppxPackage -Path $Root\pkg\unsigned.msix -ExternalLocation $Root\unsigned\app -AllowUnsigned; if (`$?) { 'register: ok' }"
 Section '3. Identity: unsigned package registered from a standard-user token (same user), developer mode on'
 Run-Medium $reg 120
 $pkg = Get-AppxPackage KaleoDock.IdentityProbe

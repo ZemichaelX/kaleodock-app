@@ -35,6 +35,7 @@ internal static class Program
                 case "mag-get": return Mag.Get();
                 case "gamma": return Gamma.Try();
                 case "identity": Identity.Report(); return 0;
+                case "token": Token.Report(); return 0;
                 case "identity-file": return Identity.ToFile(args[1]);
                 case "medium": return Medium.Run(string.Join(" ", args, 1, args.Length - 1));
                 case "activate": return Activation.Start(args[1], args.Length > 2 ? string.Join(" ", args, 2, args.Length - 2) : "");
@@ -353,6 +354,35 @@ internal static class Medium
     {
         Console.WriteLine($"medium: {what} failed, error {Marshal.GetLastWin32Error()}");
         return 1;
+    }
+}
+
+// Who this process runs as: admin or not, and its integrity level.
+internal static class Token
+{
+    [DllImport("advapi32.dll", SetLastError = true)] private static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
+    [DllImport("kernel32.dll")] private static extern IntPtr GetCurrentProcess();
+    [DllImport("advapi32.dll", SetLastError = true)] private static extern bool GetTokenInformation(IntPtr token, int cls, IntPtr info, int length, out int returned);
+    [DllImport("advapi32.dll")] private static extern IntPtr GetSidSubAuthority(IntPtr sid, uint index);
+    [DllImport("advapi32.dll")] private static extern IntPtr GetSidSubAuthorityCount(IntPtr sid);
+
+    public static void Report()
+    {
+        var id = System.Security.Principal.WindowsIdentity.GetCurrent();
+        bool admin = new System.Security.Principal.WindowsPrincipal(id).IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);
+        uint level = 0;
+        if (OpenProcessToken(GetCurrentProcess(), 0x0008, out IntPtr token))
+        {
+            IntPtr buf = Marshal.AllocHGlobal(256);
+            if (GetTokenInformation(token, 25, buf, 256, out _))
+            {
+                IntPtr sid = Marshal.ReadIntPtr(buf);
+                int count = Marshal.ReadByte(GetSidSubAuthorityCount(sid));
+                level = (uint)Marshal.ReadInt32(GetSidSubAuthority(sid, (uint)(count - 1)));
+            }
+        }
+        string name = level switch { 0x1000 => "Low", 0x2000 => "Medium", 0x2100 => "Medium Plus", 0x3000 => "High", 0x4000 => "System", _ => "?" };
+        Console.WriteLine($"token: user={id.Name} admin={admin} integrity=0x{level:X} {name}");
     }
 }
 
