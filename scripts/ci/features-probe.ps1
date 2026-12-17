@@ -4,9 +4,9 @@
 #  3. Can an unsigned install give the app package identity (for the
 #     notification listener) without admin rights?
 # Runs in Windows PowerShell 5.1 (the Appx cmdlets). The runner's account is
-# an administrator, so the switches are also tried with a non-admin token of
-# the same user (runas /trustlevel:0x20000, admin group deny-only), and
-# package registration as a separate standard user. Every switch is put back
+# an administrator with UAC off, so each try is repeated with a standard-user
+# token of the same user (see Run-Medium), and package registration also as a
+# separate standard user. Every switch is put back
 # before the script ends. Screenshots are printed as PNG64 lines.
 param([string]$Root = 'C:\kdprobe')
 
@@ -32,21 +32,17 @@ function Run-Exe([string]$Exe, [string]$Arguments, [int]$TimeoutSec = 60) {
     Write-Host "  [$Arguments] exit=$($p.ExitCode)"
 }
 
-# Same user, non-admin token: runas /trustlevel:0x20000 (Basic user). runas
-# returns at once, so the command writes its output and a marker to a file.
-# Command lines here never contain double quotes.
-$script:basicN = 0
-function Run-Basic([string]$CommandLine, [int]$TimeoutSec = 60) {
-    $script:basicN++
-    $file = "$Root\out\basic-$($script:basicN).txt"
+# Same user, standard-user token: the probe's "medium" command starts a
+# command line with a restricted copy of this token (Administrators
+# deny-only, no admin privileges, medium integrity), as a normal app runs.
+# Output goes to a file. Command lines here never contain double quotes.
+$script:mediumN = 0
+function Run-Medium([string]$CommandLine, [int]$TimeoutSec = 120) {
+    $script:mediumN++
+    $file = "$Root\out\medium-$($script:mediumN).txt"
     Remove-Item $file -ErrorAction SilentlyContinue
-    & runas.exe /trustlevel:0x20000 "cmd /v:on /c $CommandLine > $file 2>&1 & echo [exit=!errorlevel!] >> $file" | Out-Host
-    $deadline = (Get-Date).AddSeconds($TimeoutSec)
-    while ((Get-Date) -lt $deadline) {
-        if ((Test-Path $file) -and ((Get-Content $file -Raw) -match '\[exit=')) { break }
-        Start-Sleep -Milliseconds 300
-    }
-    if (Test-Path $file) { Get-Content $file | ForEach-Object { if ($_) { Write-Host "  (non-admin) $_" } } } else { Write-Host '  (non-admin) no output' }
+    Run-Exe $probe "medium cmd /v:on /c $CommandLine > $file 2>&1 & echo [exit=!errorlevel!] >> $file" $TimeoutSec | Out-Null
+    if (Test-Path $file) { Get-Content $file | ForEach-Object { if ($_) { Write-Host "  (standard token) $_" } } } else { Write-Host '  (standard token) no output' }
 }
 
 function Shot([string]$Name, [int]$X, [int]$Y, [int]$W, [int]$H) {
@@ -105,8 +101,8 @@ $probe = "$plain\FeatureProbe.exe"
 if (-not (Test-Path $probe)) { Write-Host '::error::probe did not build'; exit 1 }
 icacls $Root /grant "*S-1-5-32-545:(OI)(CI)M" /T /Q | Out-Null
 
-Section 'Non-admin token check (admin group must show Deny only)'
-Run-Basic 'whoami /groups /fo list | findstr /i /c:S-1-5-32-544 /c:Attributes /c:S-1-16-'
+Section 'Standard token check (Administrators deny-only, Medium label)'
+Run-Medium 'whoami /groups | findstr /i /c:S-1-5-32-544 /c:S-1-16-'
 
 # ---------------------------------------------------------------- DND
 Section '1. Do Not Disturb: state before'
@@ -126,28 +122,28 @@ Start-Sleep -Seconds 2
 Run-Exe $probe 'state'
 Shot-NotificationCentre 'dnd-2-restored'
 
-Section '1. Do Not Disturb: the same switch from a non-admin token'
-Run-Basic "$probe dnd-set Microsoft.QuietHoursProfile.PriorityOnly"
+Section '1. Do Not Disturb: the same switch from a standard-user token'
+Run-Medium "$probe dnd-set Microsoft.QuietHoursProfile.PriorityOnly"
 Start-Sleep -Seconds 2
-Run-Basic "$probe state"
-Shot-NotificationCentre 'dnd-3-nonadmin-priority'
-Run-Basic "$probe dnd-set Microsoft.QuietHoursProfile.Unrestricted"
+Run-Medium "$probe state"
+Shot-NotificationCentre 'dnd-3-standard-priority'
+Run-Medium "$probe dnd-set Microsoft.QuietHoursProfile.Unrestricted"
 Start-Sleep -Seconds 2
 Run-Exe $probe 'state'
 
 Section '1. Focus session (documented FocusSessionManager)'
 Run-Exe $probe 'focus-start'
-Run-Basic "$probe focus-start"
+Run-Medium "$probe focus-start"
 
 # ---------------------------------------------------------------- Night light
 Section '2. Night light: stored state'
 Run-Exe $probe 'night-read'
 
-Section '2. SetDeviceGammaRamp (admin, then non-admin)'
+Section '2. SetDeviceGammaRamp (admin, then standard token)'
 Run-Exe $probe 'gamma'
-Run-Basic "$probe gamma"
+Run-Medium "$probe gamma"
 
-Section '2. Magnifier colour effect from a non-admin token, then the process is killed'
+Section '2. Magnifier colour effect from a standard-user token, then the process is killed'
 $card = Start-Process powershell.exe -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', @'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 $f = New-Object Windows.Forms.Form
@@ -159,10 +155,10 @@ $f.BackColor = [Drawing.Color]::FromArgb(247, 245, 240)
 Start-Sleep -Seconds 3
 $cx = [int]($screen.Width / 2); $cy = [int]($screen.Height / 2)
 Write-Host "pixel-before: $(Pixel $cx $cy)"
-& runas.exe /trustlevel:0x20000 "$probe mag-hold 60" | Out-Host
+$holder = Start-Process $probe -ArgumentList 'medium', $probe, 'mag-hold', '60' -PassThru -WindowStyle Hidden
 Start-Sleep -Seconds 4
 Write-Host "pixel-with-effect: $(Pixel $cx $cy)"
-Shot 'mag-1-on-nonadmin' ($cx - 300) ($cy - 160) 600 320
+Shot 'mag-1-on-standard' ($cx - 300) ($cy - 160) 600 320
 Get-Process FeatureProbe -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "  killing pid $($_.Id)"; Stop-Process -Id $_.Id -Force }
 Start-Sleep -Seconds 2
 Write-Host "pixel-after-kill: $(Pixel $cx $cy)"
@@ -254,13 +250,13 @@ try {
 } catch { Write-Host "  register: failed $($_.Exception.Message)" }
 
 $reg = "powershell -NoProfile -Command Add-AppxPackage -Path $Root\pkg\unsigned.msix -ExternalLocation $Root\unsigned\app -AllowUnsigned; if (`$?) { 'register: ok' }"
-Section '3. Identity: unsigned package registered from a non-admin token (same user), developer mode on'
-Run-Basic $reg 120
+Section '3. Identity: unsigned package registered from a standard-user token (same user), developer mode on'
+Run-Medium $reg 120
 $pkg = Get-AppxPackage KaleoDock.IdentityProbe
 if ($pkg) {
-    Run-Basic "$probe activate $($pkg.PackageFamilyName)!Probe identity-file $Root\out\identity-nonadmin.txt"
+    Run-Medium "$probe activate $($pkg.PackageFamilyName)!Probe identity-file $Root\out\identity-standard.txt"
     Start-Sleep -Seconds 4
-    Show-Report 'non-admin by-aumid' "$Root\out\identity-nonadmin.txt"
+    Show-Report 'standard by-aumid' "$Root\out\identity-standard.txt"
     $pkg | Remove-AppxPackage
 }
 
@@ -325,8 +321,8 @@ Set-ItemProperty $unlock AllowDevelopmentWithoutDevLicense 0 -Type DWord
 Section '3. Identity: developer mode off'
 Write-Host "  developer-mode now: $((Get-ItemProperty $unlock).AllowDevelopmentWithoutDevLicense)"
 Run-User 'unsigned'
-Write-Host '  non-admin token, same user:'
-Run-Basic $reg 120
+Write-Host '  standard-user token, same user:'
+Run-Medium $reg 120
 Get-AppxPackage KaleoDock.IdentityProbe | Remove-AppxPackage
 try {
     Add-AppxPackage -Path "$Root\pkg\unsigned.msix" -ExternalLocation "$Root\unsigned\app" -AllowUnsigned -ErrorAction Stop

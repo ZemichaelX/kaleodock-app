@@ -36,6 +36,7 @@ internal static class Program
                 case "gamma": return Gamma.Try();
                 case "identity": Identity.Report(); return 0;
                 case "identity-file": return Identity.ToFile(args[1]);
+                case "medium": return Medium.Run(string.Join(" ", args, 1, args.Length - 1));
                 case "activate": return Activation.Start(args[1], args.Length > 2 ? string.Join(" ", args, 2, args.Length - 2) : "");
                 default:
                     Console.WriteLine("usage: state | dnd-set <profile> | focus-start | focus-stop | night-read | mag-hold <s> | mag-get | gamma | identity | identity-file <path> | activate <aumid> [args]");
@@ -288,6 +289,70 @@ internal static class Activation
         int hr = m.ActivateApplication(aumid, arguments, 0, out uint pid);
         Console.WriteLine($"activate: aumid={aumid} hr=0x{hr:X8} pid={pid}");
         return hr == 0 ? 0 : 1;
+    }
+}
+
+// Runs a command line the way a standard user would: a restricted copy of
+// this process's token with the Administrators group deny-only, no admin
+// privileges, and medium integrity. The runner's own account is an admin
+// with UAC off, so nothing else on it runs like a normal user's app.
+internal static class Medium
+{
+    private const uint TokenDuplicate = 0x0002, TokenQuery = 0x0008, TokenAssignPrimary = 0x0001, TokenAdjustDefault = 0x0080;
+    private const uint DisableMaxPrivilege = 0x1, LuaToken = 0x4;
+    private const int TokenIntegrityLevel = 25;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct SidAndAttributes { public IntPtr Sid; public uint Attributes; }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct StartupInfo
+    {
+        public int cb; public string lpReserved; public string lpDesktop; public string lpTitle;
+        public int dwX, dwY, dwXSize, dwYSize, dwXCountChars, dwYCountChars, dwFillAttribute, dwFlags;
+        public short wShowWindow, cbReserved2; public IntPtr lpReserved2, hStdInput, hStdOutput, hStdError;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ProcessInformation { public IntPtr hProcess, hThread; public int dwProcessId, dwThreadId; }
+
+    [DllImport("advapi32.dll", SetLastError = true)] private static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
+    [DllImport("kernel32.dll")] private static extern IntPtr GetCurrentProcess();
+    [DllImport("advapi32.dll", SetLastError = true)] private static extern bool CreateRestrictedToken(IntPtr token, uint flags, uint disableCount, SidAndAttributes[] disable, uint deleteCount, IntPtr delete, uint restrictCount, IntPtr restrict, out IntPtr newToken);
+    [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)] private static extern bool ConvertStringSidToSidW(string sid, out IntPtr psid);
+    [DllImport("advapi32.dll", SetLastError = true)] private static extern bool SetTokenInformation(IntPtr token, int cls, IntPtr info, int length);
+    [DllImport("advapi32.dll")] private static extern int GetLengthSid(IntPtr sid);
+    [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)] private static extern bool CreateProcessAsUserW(IntPtr token, string app, StringBuilder cmd, IntPtr pa, IntPtr ta, bool inherit, uint flags, IntPtr env, string dir, ref StartupInfo si, out ProcessInformation pi);
+    [DllImport("kernel32.dll")] private static extern uint WaitForSingleObject(IntPtr h, uint ms);
+    [DllImport("kernel32.dll")] private static extern bool GetExitCodeProcess(IntPtr h, out uint code);
+
+    public static int Run(string commandLine)
+    {
+        if (!OpenProcessToken(GetCurrentProcess(), TokenDuplicate | TokenQuery | TokenAssignPrimary | TokenAdjustDefault, out IntPtr token))
+            return Fail("OpenProcessToken");
+        ConvertStringSidToSidW("S-1-5-32-544", out IntPtr admins);
+        var disable = new[] { new SidAndAttributes { Sid = admins, Attributes = 0 } };
+        if (!CreateRestrictedToken(token, DisableMaxPrivilege | LuaToken, 1, disable, 0, IntPtr.Zero, 0, IntPtr.Zero, out IntPtr restricted))
+            return Fail("CreateRestrictedToken");
+        ConvertStringSidToSidW("S-1-16-8192", out IntPtr medium);
+        // TOKEN_MANDATORY_LABEL: SID_AND_ATTRIBUTES with SE_GROUP_INTEGRITY.
+        int size = Marshal.SizeOf<SidAndAttributes>() + GetLengthSid(medium);
+        IntPtr label = Marshal.AllocHGlobal(size);
+        Marshal.StructureToPtr(new SidAndAttributes { Sid = medium, Attributes = 0x20 }, label, false);
+        if (!SetTokenInformation(restricted, TokenIntegrityLevel, label, size))
+            return Fail("SetTokenInformation");
+        var si = new StartupInfo { cb = Marshal.SizeOf<StartupInfo>(), lpDesktop = @"winsta0\default" };
+        if (!CreateProcessAsUserW(restricted, null, new StringBuilder(commandLine), IntPtr.Zero, IntPtr.Zero, false, 0, IntPtr.Zero, null, ref si, out ProcessInformation pi))
+            return Fail("CreateProcessAsUser");
+        WaitForSingleObject(pi.hProcess, 0xFFFFFFFF);
+        GetExitCodeProcess(pi.hProcess, out uint code);
+        return (int)code;
+    }
+
+    private static int Fail(string what)
+    {
+        Console.WriteLine($"medium: {what} failed, error {Marshal.GetLastWin32Error()}");
+        return 1;
     }
 }
 
