@@ -86,7 +86,22 @@ function Start-QuietDock {
     Write-Host "  Windows answered this script in $($timer.ElapsedMilliseconds) ms ($profileNow)"
     $at = Get-LogLength
     $run = Start-Dock $dock
-    Wait-Until -TimeoutMs 30000 -What 'quiet ready' -Condition { (Read-LogSince $at) -match 'quiet: ready' } | Out-Null
+    try {
+        Wait-Until -TimeoutMs 30000 -What 'quiet ready' -Condition { (Read-LogSince $at) -match 'quiet: ready' } | Out-Null
+    } catch {
+        # Is it Windows' server stalling for any new process, or the dock?
+        # The same call from a brand-new process, and the dock's answer if
+        # it comes within two more minutes.
+        $probe = Join-Path $env:RUNNER_TEMP 'quiet-probe.ps1'
+        "Add-Type -Path '$PSScriptRoot/Quiet.cs'; `$t = [Diagnostics.Stopwatch]::StartNew(); `$p = [KaleoCi.Quiet]::Get(); Write-Output `"`$(`$t.ElapsedMilliseconds) ms (`$p)`"" | Set-Content $probe
+        $fresh = Start-Job { param($Path) pwsh -NoProfile -File $Path } -ArgumentList $probe
+        $answer = Wait-Job $fresh -Timeout 120 | Receive-Job
+        Write-Host "  a new process asked Windows meanwhile: $(if ($answer) { $answer } else { 'no answer in 120 s' })"
+        Remove-Job $fresh -Force -ErrorAction SilentlyContinue
+        $line = ((Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'quiet: ready' } | Select-Object -First 1)
+        Write-Host "  the dock by then: $(if ($line) { "$line".Trim() } else { 'still waiting' })"
+        throw
+    }
     Wait-Until -TimeoutMs 10000 -What 'panels ready' -Condition { (Read-LogSince $at) -match 'panels ready' } | Out-Null
     $line = ((Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'quiet: ready' } | Select-Object -First 1)
     Write-Host "  log | $("$line".Trim())"
@@ -169,6 +184,14 @@ $installDir = Split-Path $dock
 $script:Watchdog = Join-Path $installDir 'kaleo-watchdog.exe'
 Assert (Test-Path $script:Watchdog) 'watchdog is installed next to the app'
 $runnerProfile = [KaleoCi.Quiet]::Get()
+# How Windows registers the quiet-hours object: in or out of process, and
+# which COM apartment it needs.
+$clsid = 'Registry::HKEY_CLASSES_ROOT\CLSID\{f53321fa-34f8-4b7f-b9a3-361877cb94cf}'
+foreach ($sub in '', '\InprocServer32', '\LocalServer32') {
+    $key = Get-Item "$clsid$sub" -ErrorAction SilentlyContinue
+    if ($key) { Write-Host "  class$sub`: $(($key.GetValueNames() | ForEach-Object { "$(if ($_) { $_ } else { '(default)' })=$($key.GetValue($_))" }) -join '; ')" }
+    else { Write-Host "  class$sub`: none" }
+}
 Write-Host "The runner's own profile: $runnerProfile"
 
 Record 'Do Not Disturb: Quit puts the user''s "off" back' {
