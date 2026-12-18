@@ -191,6 +191,11 @@ jobs:
         with:
           name: kaleo-dock-installer
           path: installer
+      - name: Where the quiet-hours stall comes from (report only)
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/quiet-stall.ps1 -Installer $installer
       - name: Switch them in the Control Center, then end the dock every way
         shell: pwsh
         run: |
