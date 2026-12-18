@@ -68,7 +68,8 @@ enum Message {
     SetMicMuted(bool),
     /// The pointer rested on a tile: its tooltip's lines are read now.
     Tooltip(TrayTile, PxRect),
-    /// Windows' Do Not Disturb changed (in Windows or by us).
+    /// The quiet thread has news: Windows' Do Not Disturb changed (in
+    /// Windows or by us), or it has checked the route.
     Quiet,
     SetQuiet(bool),
     SetWarm(bool),
@@ -476,7 +477,7 @@ fn run(
     let mut audio = Audio::new(wake(wakes, Message::Devices), wake(wakes, Message::Volume))
         .inspect_err(|err| warn!(%err, "tray: no sound service, so no sound tile"))
         .ok();
-    let mut quiet = Quiet::start(wake(wakes, Message::Quiet));
+    let quiet = Quiet::start(wake(wakes, Message::Quiet));
     let mut warm = Warm::default();
     let mut view = TrayView {
         battery: power::battery().map(battery_view),
@@ -545,7 +546,7 @@ fn run(
                 Message::Tooltip(tile, anchor) => {
                     show_note(*tile, *anchor, audio.as_ref(), view.clock.hour12, sampled);
                 }
-                _ => switch_own(message, &mut quiet, &mut warm),
+                _ => switch_own(message, &quiet, &mut warm),
             }
             control_read |= control.handle(message, wakes, audio.as_ref());
         }
@@ -572,15 +573,13 @@ fn run(
     }
 }
 
-/// Do Not Disturb and Warm screen: what Kaleo switches itself.
-fn switch_own(message: &Message, quiet: &mut Quiet, warm: &mut Warm) {
+/// Do Not Disturb and Warm screen: what Kaleo switches itself. Do Not
+/// Disturb's own messages only ask its thread; `Message::Quiet` is that
+/// thread's answer, read with `Quiet::view`.
+fn switch_own(message: &Message, quiet: &Quiet, warm: &mut Warm) {
     match message {
-        Message::Quiet | Message::WatchControl(true) => quiet.reread(),
-        Message::SetQuiet(on) => {
-            if !quiet.set(*on) {
-                open_page(SettingsPage::DoNotDisturb);
-            }
-        }
+        Message::WatchControl(true) => quiet.read(),
+        Message::SetQuiet(on) => quiet.set(*on),
         Message::SetWarm(on) => {
             warm.set(*on);
         }

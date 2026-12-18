@@ -50,8 +50,10 @@ function Get-QuietJournal { if (Test-Path (Join-Path $script:DataDir 'quiet-jour
 
 function Get-Buttons([IntPtr]$Hwnd) {
     if ($Hwnd -eq [IntPtr]::Zero) { return @() }
-    $button = New-Object Windows.Automation.PropertyCondition($Uia::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
-    return @($Uia::FromHandle($Hwnd).FindAll($Tree::Descendants, $button) | Where-Object { $_.Current.Name -ne '' })
+    # Any control, not only buttons: the clock and some tiles are other
+    # roles to UI Automation.
+    $any = New-Object Windows.Automation.PropertyCondition($Uia::IsControlElementProperty, $true)
+    return @($Uia::FromHandle($Hwnd).FindAll($Tree::Descendants, $any) | Where-Object { $_.Current.Name -ne '' })
 }
 
 function Wait-Button([IntPtr]$Hwnd, [string]$Pattern) {
@@ -119,7 +121,7 @@ function Test-PutBack([string]$How, [string]$UserProfile, [string]$KaleoSets, [s
     [KaleoCi.Quiet]::Set($UserProfile)
     Assert ([KaleoCi.Quiet]::Get() -eq $UserProfile) "the user's profile should read back as $UserProfile"
     $run = Start-QuietDock
-    $clock = Wait-Button (Get-DockHwnd) '^\d{1,2}:\d{2}, '
+    $clock = Wait-Button (Get-DockHwnd) '^\d{1,2}:\d{2}\b'
     $quietNow = $UserProfile -ne $Off
     Assert (($clock.Current.Name -match 'Do not disturb is on') -eq $quietNow) "the clock should say Do not disturb is $quietNow ($($clock.Current.Name))"
     Open-ControlCenter
@@ -128,7 +130,7 @@ function Test-PutBack([string]$How, [string]$UserProfile, [string]$KaleoSets, [s
     Wait-Until -TimeoutMs 5000 -What "Windows' profile $KaleoSets" -Condition { [KaleoCi.Quiet]::Get() -eq $KaleoSets } | Out-Null
     Assert ((Get-QuietJournal) -eq 'present') "the user's setting should be in the journal before ${How}"
     Wait-Until -TimeoutMs 5000 -What 'the clock follows' -Condition {
-        $name = (Wait-Button (Get-DockHwnd) '^\d{1,2}:\d{2}, ').Current.Name
+        $name = (Wait-Button (Get-DockHwnd) '^\d{1,2}:\d{2}\b').Current.Name
         ($name -match 'Do not disturb is on') -ne $quietNow
     } | Out-Null
     Save-Screen "dnd-$($How -replace '\W+', '-')-switched"
@@ -223,11 +225,11 @@ Record 'Do Not Disturb: a change the user makes in Windows afterwards is kept' {
     [KaleoCi.Quiet]::Set($Alarms)
     [KaleoCi.Quiet]::Set($Off)
     Wait-Until -TimeoutMs 5000 -What 'the clock sees Windows'' own switch' -Condition {
-        (Wait-Button (Get-DockHwnd) '^\d{1,2}:\d{2}, ').Current.Name -notmatch 'Do not disturb is on'
+        (Wait-Button (Get-DockHwnd) '^\d{1,2}:\d{2}\b').Current.Name -notmatch 'Do not disturb is on'
     } | Out-Null
     [KaleoCi.Quiet]::Set($Alarms)
     Wait-Until -TimeoutMs 5000 -What 'the clock sees it on again' -Condition {
-        (Wait-Button (Get-DockHwnd) '^\d{1,2}:\d{2}, ').Current.Name -match 'Do not disturb is on'
+        (Wait-Button (Get-DockHwnd) '^\d{1,2}:\d{2}\b').Current.Name -match 'Do not disturb is on'
     } | Out-Null
     Stop-Dock $dock $run.Process
     Start-Sleep -Seconds 2

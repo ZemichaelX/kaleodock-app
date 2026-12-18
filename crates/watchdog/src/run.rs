@@ -3,6 +3,7 @@
 use std::io::Write;
 use std::os::windows::process::CommandExt;
 use std::process::{ExitCode, Stdio};
+use std::sync::mpsc;
 use std::time::Duration;
 
 use serde::Serialize;
@@ -100,6 +101,10 @@ enum Ending {
 /// unexpectedly, so the user sees it is back.
 const PEEK_FOR: Duration = Duration::from_secs(3);
 
+/// How long putting Do Not Disturb back may take before the watchdog gives
+/// up and leaves it to the next start.
+const QUIET_WAIT: Duration = Duration::from_secs(5);
+
 fn watch(pid: u32, created: u64) -> ExitCode {
     let Some(app) = WatchedProcess::open(pid, created) else {
         // The app is already gone. Restore anyway: that is our whole job.
@@ -180,18 +185,32 @@ fn restore_quiet_unless_running(reason: &str) {
         // Can't tell: putting the user's setting back is the safe side.
         Err(_) => None,
     };
-    // SAFETY: COM for this thread, before the quiet-hours object is made;
-    // a second initialisation on the same thread is harmless.
-    let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
-    let quiet = QuietGuard::new(ShellQuietHours, QuietStore::in_dir(&paths::data_dir()));
-    let restored = quiet.restore();
+    // On a thread of its own, so an undocumented call that stalls can't
+    // keep the watchdog (and the instance lock) forever.
+    let (done, finished) = mpsc::channel();
+    let spawned = std::thread::Builder::new()
+        .name("quiet".to_owned())
+        .spawn(move || {
+            // SAFETY: this new thread's first COM call, before the quiet-hours
+            // object is made.
+            let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+            let quiet = QuietGuard::new(ShellQuietHours, QuietStore::in_dir(&paths::data_dir()));
+            let _ = done.send(quiet.restore());
+        });
+    let restored = match spawned {
+        Ok(_) => finished.recv_timeout(QUIET_WAIT).ok(),
+        Err(_) => None,
+    };
     drop(held);
     match restored {
-        Ok(QuietRestore::Nothing) => {}
-        Ok(done) => log(&format!("{reason}; Do Not Disturb: {done:?}")),
+        Some(Ok(QuietRestore::Nothing)) => {}
+        Some(Ok(done)) => log(&format!("{reason}; Do Not Disturb: {done:?}")),
         // The journal stays: the next start or the sign-in safety net tries
         // again.
-        Err(err) => log(&format!("{reason}; Do Not Disturb restore failed: {err}")),
+        Some(Err(err)) => log(&format!("{reason}; Do Not Disturb restore failed: {err}")),
+        None => log(&format!(
+            "{reason}; Do Not Disturb restore did not finish; the next start tries again"
+        )),
     }
 }
 
