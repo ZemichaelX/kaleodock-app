@@ -197,17 +197,21 @@ fn restore_quiet_unless_running(reason: &str) {
             let quiet = QuietGuard::new(ShellQuietHours, QuietStore::in_dir(&paths::data_dir()));
             let _ = done.send(quiet.restore());
         });
+    let begun = std::time::Instant::now();
     let restored = match spawned {
         Ok(_) => finished.recv_timeout(QUIET_WAIT).ok(),
         Err(_) => None,
     };
+    let ms = begun.elapsed().as_millis();
     drop(held);
     match restored {
         Some(Ok(QuietRestore::Nothing)) => {}
-        Some(Ok(done)) => log(&format!("{reason}; Do Not Disturb: {done:?}")),
+        Some(Ok(done)) => log(&format!("{reason}; Do Not Disturb: {done:?} in {ms} ms")),
         // The journal stays: the next start or the sign-in safety net tries
         // again.
-        Some(Err(err)) => log(&format!("{reason}; Do Not Disturb restore failed: {err}")),
+        Some(Err(err)) => log(&format!(
+            "{reason}; Do Not Disturb restore failed in {ms} ms: {err}"
+        )),
         None => log(&format!(
             "{reason}; Do Not Disturb restore did not finish; the next start tries again"
         )),

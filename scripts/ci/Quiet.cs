@@ -13,17 +13,30 @@ namespace KaleoCi {
         static IQuietHoursSettings Make() {
             return (IQuietHoursSettings)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("f53321fa-34f8-4b7f-b9a3-361877cb94cf"), true));
         }
+        // Each object is let go at once: the checks poll for seconds, and
+        // objects left for the garbage collector would pile up in the
+        // shell's quiet-hours server.
         public static string Get() {
-            IntPtr p;
-            int hr = Make().get_UserSelectedProfile(out p);
-            if (hr != 0) { throw new COMException("get_UserSelectedProfile", hr); }
-            string profile = Marshal.PtrToStringUni(p);
-            Marshal.FreeCoTaskMem(p);
-            return profile;
+            var quiet = Make();
+            try {
+                IntPtr p;
+                int hr = quiet.get_UserSelectedProfile(out p);
+                if (hr != 0) { throw new COMException("get_UserSelectedProfile", hr); }
+                string profile = Marshal.PtrToStringUni(p);
+                Marshal.FreeCoTaskMem(p);
+                return profile;
+            } finally {
+                Marshal.FinalReleaseComObject(quiet);
+            }
         }
         public static void Set(string profile) {
-            int hr = Make().put_UserSelectedProfile(profile);
-            if (hr != 0) { throw new COMException("put_UserSelectedProfile", hr); }
+            var quiet = Make();
+            try {
+                int hr = quiet.put_UserSelectedProfile(profile);
+                if (hr != 0) { throw new COMException("put_UserSelectedProfile", hr); }
+            } finally {
+                Marshal.FinalReleaseComObject(quiet);
+            }
         }
     }
 }

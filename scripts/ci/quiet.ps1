@@ -79,9 +79,14 @@ function Get-DockHwnd { [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kale
 # Starts the dock and waits until Do Not Disturb is read and the panels can
 # open.
 function Start-QuietDock {
+    # How long Windows' quiet-hours object takes to answer this script, to
+    # tell a slow Windows from a slow dock.
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    $profileNow = [KaleoCi.Quiet]::Get()
+    Write-Host "  Windows answered this script in $($timer.ElapsedMilliseconds) ms ($profileNow)"
     $at = Get-LogLength
     $run = Start-Dock $dock
-    Wait-Until -TimeoutMs 10000 -What 'quiet ready' -Condition { (Read-LogSince $at) -match 'quiet: ready' } | Out-Null
+    Wait-Until -TimeoutMs 30000 -What 'quiet ready' -Condition { (Read-LogSince $at) -match 'quiet: ready' } | Out-Null
     Wait-Until -TimeoutMs 10000 -What 'panels ready' -Condition { (Read-LogSince $at) -match 'panels ready' } | Out-Null
     $line = ((Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'quiet: ready' } | Select-Object -First 1)
     Write-Host "  log | $("$line".Trim())"
@@ -141,6 +146,8 @@ function Test-PutBack([string]$How, [string]$UserProfile, [string]$KaleoSets, [s
             ([KaleoCi.Quiet]::Get() -eq $UserProfile) -and ((Get-QuietJournal) -eq 'missing')
         } | Out-Null
     } catch {
+        $log = Join-Path $script:DataDir 'logs\watchdog.log'
+        if (Test-Path $log) { Get-Content $log -Tail 3 | ForEach-Object { Write-Host "  watchdog: $_" } }
         throw "after ${How} Windows has $([KaleoCi.Quiet]::Get()), journal $(Get-QuietJournal); the user had $UserProfile"
     }
     $log = Join-Path $script:DataDir 'logs\watchdog.log'

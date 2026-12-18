@@ -120,6 +120,7 @@ fn work(
     // thread's life.
     let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
     log_restore("start-up", guard().restore());
+    let restore_ms = u64::try_from(begun.elapsed().as_millis()).unwrap_or(u64::MAX);
     let read = guard().is_on();
     if let Err(err) = &read {
         warn!(%err, "quiet: Windows' Do Not Disturb can't be switched here; Kaleo-only quiet");
@@ -133,7 +134,7 @@ fn work(
         state.on
     };
     let ms = u64::try_from(begun.elapsed().as_millis()).unwrap_or(u64::MAX);
-    info!(windows, on, ms, "quiet: ready");
+    info!(windows, on, ms, restore_ms, "quiet: ready");
     changed();
     if !windows {
         return;
