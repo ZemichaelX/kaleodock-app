@@ -450,12 +450,26 @@ function Set-Paper([string]$Colour) {
     [void][KaleoCi.Paper]::SystemParametersInfoW(0x14, 0, $paper, 3) # SPI_SETDESKWALLPAPER
 }
 
+# A dock button's box once it holds still: the tray lays out (and a tile
+# can still be easing in) after its name is there, and a box read
+# mid-way is smaller and off to one side.
+function Get-SteadyButton([string]$Pattern, [int]$TimeoutMs = 10000) {
+    $last = Get-DockButton $Pattern $TimeoutMs
+    for ($i = 0; $i -lt 20; $i++) {
+        Start-Sleep -Milliseconds 150
+        $now = Get-DockButton $Pattern $TimeoutMs
+        if ($now.Left -eq $last.Left -and $now.Top -eq $last.Top -and $now.Width -eq $last.Width -and $now.Height -eq $last.Height) { return $now }
+        $last = $now
+    }
+    return $last
+}
+
 # The tray's tiles: where to click, and the box whose ink is the glyph.
 function Get-Tiles {
     $tiles = [ordered]@{
-        battery = Get-DockButton '^Battery '
-        wifi = Get-DockButton '^Wi-Fi'
-        clock = Get-DockButton '^\d{1,2}:\d{2}, '
+        battery = Get-SteadyButton '^Battery '
+        wifi = Get-SteadyButton '^Wi-Fi'
+        clock = Get-SteadyButton '^\d{1,2}:\d{2}, '
     }
     # The sound tile opens from its own padding, right of the slider. Its
     # box is the whole tile (40 px high, 12 px padding and a 1 px border
@@ -464,8 +478,8 @@ function Get-Tiles {
     # its glyph's ink is the mute button's.
     # Down to its glyph it has no slider.
     try {
-        $mute = Get-DockButton '^(Mute|Unmute) ' 3000
-        $slider = Get-DockButton '^(Speakers|Headphones) volume$' 3000
+        $mute = Get-SteadyButton '^(Mute|Unmute) ' 3000
+        $slider = Get-SteadyButton '^(Speakers|Headphones) volume$' 3000
         $s = $script:scale
         $left = $mute.Left - [int](9 * $s)
         $right = $slider.Left + $slider.Width + [int](13 * $s)
@@ -476,6 +490,10 @@ function Get-Tiles {
             Glyph = $mute
         }
     } catch { Write-Host "no sound tile with a slider: $($_.Exception.Message)" }
+    foreach ($key in $tiles.Keys) {
+        $t = $tiles[$key]
+        Write-Host "tile $key at $($t.Left),$($t.Top) $($t.Width)x$($t.Height)"
+    }
     return $tiles
 }
 
