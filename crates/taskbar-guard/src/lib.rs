@@ -26,7 +26,7 @@ pub use guard::{
     Verify,
 };
 pub use journal::{Journal, JournalRead, JournalStore};
-pub use quiet::{QuietGuard, QuietRestore, QuietStore};
+pub use quiet::{QuietAnswer, QuietCall, QuietGuard, QuietRestore, QuietStore};
 
 /// Name of the mutex the running app owns. Restorers check it so they never
 /// undo the hide of a live instance. See [`windows::instance`].

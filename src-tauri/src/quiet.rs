@@ -7,42 +7,80 @@
 //! sign-in safety net and the uninstaller through `kaleo-watchdog --restore`,
 //! and the next start for anything they all missed.
 //!
+//! The dock never talks to Windows' setting itself. Each call runs in a
+//! short-lived `kaleo-watchdog --quiet-*` helper that always ends normally:
+//! Windows serves the setting from a shell process that can stop answering
+//! everyone for minutes after a caller is killed, and the dock is the
+//! process a user ends with End task. (On the CI runner one killed dock
+//! left every new caller waiting about two minutes, for about twelve.)
+//!
 //! The route is undocumented, so it is checked at start-up. Where it is
 //! missing the tile switches Kaleo-only quiet instead, says so, and links to
 //! Windows' own setting. Windows' object can also fail to answer for a
-//! while (its server failing to start); each Control Center open then tries
-//! again.
+//! while; each Control Center open then tries again.
 //!
-//! Every call to Windows' setting runs on a thread of its own ("quiet"),
-//! never on the tray thread: the route is undocumented, and if it ever stalls
-//! the tiles and the Control Center must not stall with it. The tray thread
-//! sends it requests and reads the state it leaves; until it answers the tile
-//! shows Kaleo-only quiet. A small thread sleeps on Windows' saved setting and
-//! asks for a read when it changes, so a switch made in Windows shows at once
-//! without polling.
+//! The helpers run from a thread of their own ("quiet"), never the tray
+//! thread, so a slow answer never stalls the tiles or the Control Center.
+//! The tray thread sends it requests and reads the state it leaves; until it
+//! answers the tile shows Kaleo-only quiet. A small thread sleeps on Windows'
+//! saved setting and asks for a read when it changes, so a switch made in
+//! Windows shows at once without polling.
 
+use std::process::{Command, Stdio};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use kaleo_core::control::SettingsPage;
 use kaleo_core::tray::Wake;
-use taskbar_guard::quiet::{QuietError, QuietHours};
-use taskbar_guard::windows::quiet::{QuietKey, ShellQuietHours};
-use taskbar_guard::{QuietGuard, QuietRestore, QuietStore, paths};
+use taskbar_guard::quiet::is_quiet;
+use taskbar_guard::windows::quiet::QuietKey;
+use taskbar_guard::{QuietAnswer, QuietCall};
 use tracing::{info, warn};
 use windows::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0};
-use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 use windows::Win32::System::Threading::{CreateEventW, INFINITE, WaitForSingleObject};
 
 use crate::ipc::QuietView;
 
 /// How long quit waits for the user's setting to be put back. Past it the
-/// dock exits anyway and the watchdog, which runs on every exit, finishes.
+/// dock exits anyway; the helper carries on and the watchdog, which runs on
+/// every exit, checks again.
 const RESTORE_WAIT: Duration = Duration::from_secs(2);
 
-fn guard() -> QuietGuard<ShellQuietHours> {
-    QuietGuard::new(ShellQuietHours, QuietStore::in_dir(&paths::data_dir()))
+/// How long the quiet thread waits for a helper. Longer than Windows' own
+/// limit for an unanswered call (two minutes), so a helper is never given
+/// up on while Windows may still answer it.
+const CALL_WAIT: Duration = Duration::from_secs(150);
+
+/// Runs one call in a helper and waits up to `wait` for its answer. A helper
+/// that takes longer is left to finish on its own, never killed: killing a
+/// caller mid-call is what makes Windows' server stall.
+fn ask_windows(call: QuietCall, wait: Duration) -> Result<QuietAnswer, String> {
+    let child = Command::new(crate::app::watchdog_exe())
+        .args(call.args())
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|err| format!("no helper: {err}"))?;
+    let (done, answered) = channel();
+    std::thread::Builder::new()
+        .name("quiet-helper".into())
+        .spawn(move || {
+            let _ = done.send(child.wait_with_output());
+        })
+        .map_err(|err| format!("no thread to wait on the helper: {err}"))?;
+    let output = answered
+        .recv_timeout(wait)
+        .map_err(|_| format!("no answer in {} s", wait.as_secs()))?
+        .map_err(|err| format!("the helper failed: {err}"))?;
+    let text = String::from_utf8_lossy(&output.stdout);
+    serde_json::from_str(text.trim()).map_err(|err| {
+        format!(
+            "the helper ended {} without an answer: {err}",
+            output.status
+        )
+    })
 }
 
 enum Request {
@@ -117,13 +155,10 @@ fn work(
     changed: &Wake,
 ) {
     let begun = Instant::now();
-    // SAFETY: this thread's first COM call; it stays initialised for the
-    // thread's life.
-    let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
-    let (windows, restore_ms) = reach(state, "start-up");
+    let windows = reach(state, "start-up");
     let on = state.lock().unwrap_or_else(PoisonError::into_inner).on;
     let ms = u64::try_from(begun.elapsed().as_millis()).unwrap_or(u64::MAX);
-    info!(windows, on, ms, restore_ms, "quiet: ready");
+    info!(windows, on, ms, "quiet: ready");
     changed();
     let mut reached = windows;
     let mut watching = reached && watch(watcher);
@@ -131,7 +166,7 @@ fn work(
         if !reached {
             // Windows' object didn't answer before (its server can fail to
             // start): each Control Center open tries again.
-            reached = reach(state, "a later try").0;
+            reached = reach(state, "a later try");
             if reached {
                 info!("quiet: Windows' Do Not Disturb reached");
                 watching = watch(watcher);
@@ -139,21 +174,31 @@ fn work(
             }
             continue;
         }
-        if let Request::Set(on) = request {
-            match guard().set(on) {
-                Ok(()) => info!(on, "quiet: Do Not Disturb switched"),
-                Err(err) => {
-                    warn!(on, %err, "quiet: Do Not Disturb not switched");
-                    crate::tray::open_page(SettingsPage::DoNotDisturb);
+        let call = match request {
+            Request::Read => QuietCall::Read,
+            Request::Set(on) => QuietCall::Set(on),
+        };
+        match ask_windows(call, CALL_WAIT) {
+            Ok(answer) => {
+                if let Request::Set(on) = request {
+                    match &answer.set_error {
+                        None => info!(on, "quiet: Do Not Disturb switched"),
+                        Some(err) => {
+                            warn!(on, %err, "quiet: Do Not Disturb not switched");
+                            crate::tray::open_page(SettingsPage::DoNotDisturb);
+                        }
+                    }
+                }
+                match (&answer.profile, &answer.read_error) {
+                    (Some(profile), _) => {
+                        state.lock().unwrap_or_else(PoisonError::into_inner).on = is_quiet(profile);
+                    }
+                    (None, err) => {
+                        warn!(?err, "quiet: could not read Windows' Do Not Disturb");
+                    }
                 }
             }
-        }
-        match ShellQuietHours.profile() {
-            Ok(profile) => {
-                state.lock().unwrap_or_else(PoisonError::into_inner).on =
-                    taskbar_guard::quiet::is_quiet(&profile);
-            }
-            Err(err) => warn!(%err, "quiet: could not read Windows' Do Not Disturb"),
+            Err(err) => warn!(%err, "quiet: Windows' Do Not Disturb didn't answer"),
         }
         watching = watching || watch(watcher);
         changed();
@@ -161,21 +206,27 @@ fn work(
 }
 
 /// Puts back a setting an earlier run left changed, then reads Windows'
-/// own, into `state`. Returns whether Windows answered, and how long the
-/// put-back took in ms.
-fn reach(state: &Mutex<QuietView>, why: &'static str) -> (bool, u64) {
-    let begun = Instant::now();
-    log_restore(why, guard().restore());
-    let restore_ms = u64::try_from(begun.elapsed().as_millis()).unwrap_or(u64::MAX);
-    let read = guard().is_on();
-    if let Err(err) = &read {
-        warn!(why, %err, "quiet: Windows' Do Not Disturb didn't answer; Kaleo-only quiet for now");
-    }
+/// own, into `state`. Returns whether Windows answered.
+fn reach(state: &Mutex<QuietView>, why: &'static str) -> bool {
+    let answer = ask_windows(QuietCall::Check, CALL_WAIT);
+    let profile = match &answer {
+        Ok(answer) => {
+            log_restore(why, answer);
+            if let Some(err) = &answer.read_error {
+                warn!(why, %err, "quiet: Windows' Do Not Disturb didn't answer; Kaleo-only quiet for now");
+            }
+            answer.profile.as_deref()
+        }
+        Err(err) => {
+            warn!(why, %err, "quiet: Windows' Do Not Disturb didn't answer; Kaleo-only quiet for now");
+            None
+        }
+    };
     let mut state = state.lock().unwrap_or_else(PoisonError::into_inner);
-    state.windows = read.is_ok();
+    state.windows = profile.is_some();
     // Kaleo-only quiet switched meanwhile stays.
-    state.on = read.unwrap_or(state.on);
-    (state.windows, restore_ms)
+    state.on = profile.map_or(state.on, is_quiet);
+    state.windows
 }
 
 /// Starts the watcher once Windows has a saved setting to watch; false
@@ -225,42 +276,28 @@ fn watch_key(key: &QuietKey, watcher: &Sender<Request>) {
 
 /// Puts the user's own Do Not Disturb setting back if Kaleo changed it. For
 /// quit and the panic hook, after the taskbar is back. Waits at most
-/// `RESTORE_WAIT`: the watchdog finishes whatever this could not.
+/// `RESTORE_WAIT`: the helper keeps going after the dock has gone, and the
+/// watchdog checks again.
 pub fn restore(why: &'static str) {
-    let (done, finished) = channel();
-    let spawned = std::thread::Builder::new()
-        .name("quiet-restore".into())
-        .spawn(move || {
-            // SAFETY: this new thread's first COM call, before the
-            // quiet-hours object is made.
-            let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
-            log_restore(why, guard().restore());
-            let _ = done.send(());
-        });
-    match spawned {
-        Ok(_) => {
-            if finished.recv_timeout(RESTORE_WAIT).is_err() {
-                warn!(
-                    why,
-                    "quiet: putting Do Not Disturb back is slow; the watchdog finishes it"
-                );
-            }
-        }
-        Err(err) => {
-            warn!(why, %err, "quiet: no thread to put Do Not Disturb back; the watchdog does");
-        }
+    match ask_windows(QuietCall::Restore, RESTORE_WAIT) {
+        Ok(answer) => log_restore(why, &answer),
+        Err(err) => warn!(
+            why,
+            %err,
+            "quiet: putting Do Not Disturb back is slow; the helper and the watchdog finish it"
+        ),
     }
 }
 
-fn log_restore(why: &str, restored: Result<QuietRestore, QuietError>) {
-    match restored {
-        Ok(QuietRestore::Nothing) => {}
-        Ok(done) => info!(
+fn log_restore(why: &str, answer: &QuietAnswer) {
+    if let Some(done) = &answer.restored {
+        info!(
             why,
-            ?done,
-            "quiet: the user's Do Not Disturb setting is back"
-        ),
+            done, "quiet: the user's Do Not Disturb setting is back"
+        );
+    }
+    if let Some(err) = &answer.restore_error {
         // The journal stays for the watchdog or the next start.
-        Err(err) => warn!(why, %err, "quiet: could not put Do Not Disturb back"),
+        warn!(why, %err, "quiet: could not put Do Not Disturb back");
     }
 }

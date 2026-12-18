@@ -261,6 +261,99 @@ impl<Q: QuietHours> QuietGuard<Q> {
     }
 }
 
+/// One call to Windows' quiet-hours setting, made in a short-lived helper
+/// process (`kaleo-watchdog --quiet-*`) rather than in the dock.
+///
+/// Windows serves the setting from a shell process. When a process that has
+/// talked to it is killed (End task, a crash), that server can stop
+/// answering new callers for minutes. The dock is the process most likely to
+/// be killed, so it never talks to the setting itself; the helper always
+/// ends normally.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum QuietCall {
+    /// Puts back a setting an earlier run left changed, then reads.
+    Check,
+    /// Reads the profile.
+    Read,
+    /// Switches Do Not Disturb, then reads.
+    Set(bool),
+    /// Puts back the user's setting if Kaleo changed it.
+    Restore,
+}
+
+impl QuietCall {
+    /// The helper's command line for this call.
+    #[must_use]
+    pub fn args(self) -> &'static [&'static str] {
+        match self {
+            Self::Check => &["--quiet-check"],
+            Self::Read => &["--quiet-read"],
+            Self::Set(true) => &["--quiet-set", "on"],
+            Self::Set(false) => &["--quiet-set", "off"],
+            Self::Restore => &["--quiet-restore"],
+        }
+    }
+
+    /// The call a command line names, if any.
+    #[must_use]
+    pub fn from_args(args: &[&str]) -> Option<Self> {
+        match args {
+            ["--quiet-check"] => Some(Self::Check),
+            ["--quiet-read"] => Some(Self::Read),
+            ["--quiet-set", "on"] => Some(Self::Set(true)),
+            ["--quiet-set", "off"] => Some(Self::Set(false)),
+            ["--quiet-restore"] => Some(Self::Restore),
+            _ => None,
+        }
+    }
+}
+
+/// What a [`QuietCall`] found, printed by the helper as one line of JSON.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QuietAnswer {
+    /// What putting back did, when it did something.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub restored: Option<String>,
+    /// Why putting back failed. The journal stays for the next try.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub restore_error: Option<String>,
+    /// Why a switch failed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub set_error: Option<String>,
+    /// Windows' profile after the call; none when it didn't answer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<String>,
+    /// Why the profile couldn't be read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub read_error: Option<String>,
+}
+
+impl QuietAnswer {
+    /// Makes the call.
+    pub fn of<Q: QuietHours>(guard: &QuietGuard<Q>, call: QuietCall) -> Self {
+        let mut answer = Self::default();
+        if matches!(call, QuietCall::Check | QuietCall::Restore) {
+            match guard.restore() {
+                Ok(QuietRestore::Nothing) => {}
+                Ok(done) => answer.restored = Some(format!("{done:?}")),
+                Err(err) => answer.restore_error = Some(err.to_string()),
+            }
+        }
+        if let QuietCall::Set(on) = call
+            && let Err(err) = guard.set(on)
+        {
+            answer.set_error = Some(err.to_string());
+        }
+        if call != QuietCall::Restore {
+            match guard.hours.profile() {
+                Ok(profile) => answer.profile = Some(profile),
+                Err(err) => answer.read_error = Some(err.to_string()),
+            }
+        }
+        answer
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::cell::{Cell, RefCell};
@@ -484,6 +577,81 @@ mod tests {
         );
         assert_eq!(hours.now(), ALARMS_ONLY);
         assert_eq!(journal.read(), QuietRead::Missing);
+        Ok(())
+    }
+
+    #[test]
+    fn a_call_round_trips_its_command_line() {
+        for call in [
+            QuietCall::Check,
+            QuietCall::Read,
+            QuietCall::Set(true),
+            QuietCall::Set(false),
+            QuietCall::Restore,
+        ] {
+            assert_eq!(QuietCall::from_args(call.args()), Some(call));
+        }
+        assert_eq!(QuietCall::from_args(&["--quiet-set", "maybe"]), None);
+        assert_eq!(QuietCall::from_args(&["--quiet-read", "extra"]), None);
+    }
+
+    #[test]
+    fn a_check_puts_back_then_reads() -> TestResult {
+        let (_dir, journal) = store()?;
+        journal.write(&QuietJournal::new(UNRESTRICTED, PRIORITY_ONLY))?;
+        let guard = QuietGuard::new(FakeHours::new(PRIORITY_ONLY), journal.clone());
+        let answer = QuietAnswer::of(&guard, QuietCall::Check);
+        assert_eq!(answer.profile.as_deref(), Some(UNRESTRICTED));
+        assert!(answer.restored.is_some());
+        assert_eq!(journal.read(), QuietRead::Missing);
+        Ok(())
+    }
+
+    #[test]
+    fn a_read_never_puts_back() -> TestResult {
+        let (_dir, journal) = store()?;
+        journal.write(&QuietJournal::new(UNRESTRICTED, PRIORITY_ONLY))?;
+        let guard = QuietGuard::new(FakeHours::new(PRIORITY_ONLY), journal.clone());
+        let answer = QuietAnswer::of(&guard, QuietCall::Read);
+        assert_eq!(answer.profile.as_deref(), Some(PRIORITY_ONLY));
+        assert_eq!(answer.restored, None);
+        assert!(matches!(journal.read(), QuietRead::Valid(_)));
+        Ok(())
+    }
+
+    #[test]
+    fn a_set_switches_and_reads_back() -> TestResult {
+        let (_dir, journal) = store()?;
+        let guard = QuietGuard::new(FakeHours::new(UNRESTRICTED), journal);
+        let answer = QuietAnswer::of(&guard, QuietCall::Set(true));
+        assert_eq!(answer.profile.as_deref(), Some(PRIORITY_ONLY));
+        assert_eq!(answer.set_error, None);
+        Ok(())
+    }
+
+    #[test]
+    fn a_missing_route_says_why_and_survives_the_trip() -> TestResult {
+        let (_dir, journal) = store()?;
+        let hours = FakeHours::new(UNRESTRICTED);
+        hours.broken.set(true);
+        let guard = QuietGuard::new(hours, journal);
+        let answer = QuietAnswer::of(&guard, QuietCall::Set(true));
+        assert!(answer.set_error.is_some());
+        assert_eq!(answer.profile, None);
+        assert!(answer.read_error.is_some());
+        let line = serde_json::to_string(&answer)?;
+        assert_eq!(serde_json::from_str::<QuietAnswer>(&line)?, answer);
+        Ok(())
+    }
+
+    #[test]
+    fn a_restore_does_not_read() -> TestResult {
+        let (_dir, journal) = store()?;
+        let guard = QuietGuard::new(FakeHours::new(UNRESTRICTED), journal);
+        assert_eq!(
+            QuietAnswer::of(&guard, QuietCall::Restore),
+            QuietAnswer::default()
+        );
         Ok(())
     }
 }

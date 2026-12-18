@@ -56,6 +56,14 @@ the features, not as a separate PR.
   sign-in (RunOnce), on uninstall and at the next start. If the user switched
   it in Windows after Kaleo did, their choice stays. "On" is Windows' own
   priority-only profile, or the user's own quiet profile if they had one.
+- The dock never calls the shell object itself. Each read or switch runs in
+  a short-lived `kaleo-watchdog --quiet-check | --quiet-read | --quiet-set
+  on|off | --quiet-restore` helper that prints one line of JSON and always
+  ends normally. Reason: the object is served out of process by the shell,
+  and on the CI runner, after a dock that had used it was killed, every new
+  caller waited about two minutes for an answer, for about twelve minutes.
+  A user's End task on the dock is exactly that kill; a helper that is never
+  killed mid-call leaves the server nothing to wait for.
 - The user's setting is recorded right before Kaleo's first switch rather
   than at start: the value is the same unless the user changed it in Windows
   in between, and then the later value is theirs.

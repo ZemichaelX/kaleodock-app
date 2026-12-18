@@ -30,7 +30,7 @@ const WARM_UP_LIMIT: Duration = Duration::from_secs(30);
 pub type Taskbar = TaskbarService<WindowsShell, RunOnceRecovery>;
 pub type SharedTaskbar = Arc<Mutex<Taskbar>>;
 
-fn watchdog_exe() -> PathBuf {
+pub fn watchdog_exe() -> PathBuf {
     std::env::current_exe()
         .ok()
         .and_then(|exe| exe.parent().map(|dir| dir.join(WATCHDOG_EXE)))

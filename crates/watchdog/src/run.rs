@@ -15,8 +15,8 @@ use taskbar_guard::windows::process::WatchedProcess;
 use taskbar_guard::windows::quiet::ShellQuietHours;
 use taskbar_guard::windows::{RunOnceRecovery, WindowsShell, app_is_running, instance};
 use taskbar_guard::{
-    GuardError, JournalRead, JournalStore, QuietGuard, QuietRestore, QuietStore, TaskbarGuard,
-    TaskbarShell, Verify, paths,
+    GuardError, JournalRead, JournalStore, QuietAnswer, QuietCall, QuietGuard, QuietRestore,
+    QuietStore, TaskbarGuard, TaskbarShell, Verify, paths,
 };
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 use windows::Win32::System::Threading::{
@@ -34,7 +34,27 @@ pub fn execute(command: Command) -> ExitCode {
         Command::Watch { pid, created } => watch(pid, created),
         Command::Restore => restore_unless_running("restore requested", Ending::Expected),
         Command::Status => print_status(),
+        Command::Quiet(call) => quiet_call(call),
     }
+}
+
+/// One call to Windows' Do Not Disturb for the app, answered on stdout as
+/// one line of JSON. This process always ends normally, so Windows' server
+/// never sees a caller vanish mid-conversation (the app can be killed; this
+/// short-lived helper is not).
+fn quiet_call(call: QuietCall) -> ExitCode {
+    // SAFETY: this process's first COM call, before the quiet-hours object
+    // is made.
+    let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+    let quiet = QuietGuard::new(ShellQuietHours, QuietStore::in_dir(&paths::data_dir()));
+    let answer = QuietAnswer::of(&quiet, call);
+    let Ok(line) = serde_json::to_string(&answer) else {
+        return ExitCode::FAILURE;
+    };
+    // The app may have stopped waiting (it quit): the call is done anyway,
+    // so a closed pipe is fine.
+    let _ = writeln!(std::io::stdout(), "{line}");
+    ExitCode::SUCCESS
 }
 
 fn log(message: &str) {
