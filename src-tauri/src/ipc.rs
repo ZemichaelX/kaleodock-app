@@ -1052,7 +1052,7 @@ fn open_app_menu(key: String, anchor: PxRect, keyboard: bool, window_menu: bool)
     let _ = (key, anchor, keyboard, window_menu);
 }
 
-/// A 16 px icon in a menu row (Figma's Fluent icons).
+/// A 16 px icon in a menu row (Kitset, design/kitset).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub enum MenuIcon {
@@ -1060,6 +1060,7 @@ pub enum MenuIcon {
     Document,
     Desktop,
     Pin,
+    PinOff,
     Dismiss,
 }
 

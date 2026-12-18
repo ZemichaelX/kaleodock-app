@@ -83,23 +83,6 @@
   background: var(--kd-fill-well);
 }
 
-/* Figma's Chevron up (Fluent, 16), turned to point back and on, in the
-   current ink. */
-.cf-chevron {
-  width: 16px;
-  height: 16px;
-  background: currentColor;
-  mask: url("../control/icons/chevron-up-16.svg") center / contain no-repeat;
-}
-
-.cf-chevron-back {
-  transform: rotate(-90deg);
-}
-
-.cf-chevron-on {
-  transform: rotate(90deg);
-}
-
 /* Seven equal columns; the weekdays' row, then 4 px between weeks. Each
    day is a 28 px round 4 px down, with 10 px under it where the event dot
    (4 px, 2 px below) will go. */

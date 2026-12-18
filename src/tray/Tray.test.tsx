@@ -99,8 +99,8 @@ describe("Tray", () => {
     const battery = screen.getByLabelText("Battery 21%, charging");
     expect(battery.dataset.level).toBe("low");
     expect(battery.dataset.moving).toBe("");
-    expect(battery.querySelector(".battery-lens [data-glyph=\"bolt-default\"]")).toBeTruthy();
-    expect(battery.querySelector(".glyph-battery")?.getAttribute("data-glyph")).toBe("battery-charging-20");
+    expect(battery.querySelector(".battery-lens [data-icon=\"lightning\"]")).toBeTruthy();
+    expect(battery.querySelector(".glyph-battery")?.getAttribute("data-icon")).toBe("battery-charging");
   });
 
   it("keeps the liquid still when plugged in at 100%", async () => {
@@ -272,11 +272,11 @@ describe("tile words", () => {
     }
   });
 
-  it("shows a wired connection with the Ethernet glyph and its reach", async () => {
+  it("shows a wired connection with the router icon and its reach", async () => {
     const { container } = await mounted({ ...desk, wifi: { state: "wired", link: "local" } });
     const tile = container.querySelector(".tile-wifi");
     expect(tile?.getAttribute("data-state")).toBe("wired");
-    expect(tile?.querySelector("[data-glyph=\"ethernet-connected\"]")).not.toBeNull();
+    expect(tile?.querySelector("[data-icon=\"router\"]")).not.toBeNull();
     expect(tile?.textContent).toBe("No internet");
   });
 });

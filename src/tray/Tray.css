@@ -153,8 +153,6 @@ button.tile,
 .overflow-glyph {
   width: 20px;
   height: 20px;
-  background: currentColor;
-  mask: url("./icons/chevron-up-20.svg") center / 20px 20px no-repeat;
 }
 
 .overflow[data-panel="open"] .overflow-glyph {
@@ -216,8 +214,8 @@ button.tile,
   width: 100px;
   padding: 0;
   --battery-colour: var(--level-charge);
-  --glyph-warn: var(--level-low);
-  --glyph-crit: var(--level-critical);
+  --icon-warn: var(--level-low);
+  --icon-down: var(--level-critical);
 }
 
 .tile-battery[data-level="low"] {
@@ -285,13 +283,8 @@ button.tile,
   backdrop-filter: none;
 }
 
-.battery-lens .tile-glyph {
-  width: 12px;
-  height: 12px;
-}
-
-/* Icon layout: the system battery glyph, its low and critical drawings in
-   the dock's level colours. */
+/* Icon layout: the Kitset battery, low and critical in the dock's level
+   colours. */
 .glyph-battery {
   display: none;
 }

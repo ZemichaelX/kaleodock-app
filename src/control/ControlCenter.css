@@ -4,8 +4,8 @@
    brightness, a divider and the battery with the gear. The core sizes the
    window to the panel (src-tauri/src/panel.rs), blurs what is behind it,
    rounds it to the panel and puts the shared drop shadow under it.
-   Glyphs are Figma's SVGs used as masks, so they take the ink of where they
-   sit: on a tile that is on, accent/on-tile. */
+   Icons are Kitset (design/kitset) in currentColor, so they take the ink
+   of where they sit: on a tile that is on, accent/on-tile. */
 .cc {
   position: absolute;
   top: 0;
@@ -78,35 +78,6 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
-}
-
-.cc-glyph {
-  flex: none;
-  background: currentColor;
-  mask: var(--cc-glyph) center / contain no-repeat;
-}
-
-.cc-glyph-16 {
-  width: 16px;
-  height: 16px;
-}
-
-.cc-glyph-20 {
-  width: 20px;
-  height: 20px;
-}
-
-.cc-glyph[data-glyph="brightness"] {
-  --cc-glyph: url("./icons/brightness-16.svg");
-}
-.cc-glyph[data-glyph="chevron-right"] {
-  --cc-glyph: url("./icons/chevron-right-20.svg");
-}
-.cc-glyph[data-glyph="open"] {
-  --cc-glyph: url("./icons/open-16.svg");
-}
-.cc-glyph[data-glyph="settings"] {
-  --cc-glyph: url("./icons/settings-20.svg");
 }
 
 /* Tiles: 160 by 52, radius 12, 12 px in on the left and 10 on the right,
@@ -399,10 +370,6 @@
 }
 
 @media (forced-colors: active) {
-  .cc-glyph {
-    background: CanvasText;
-  }
-
   .cc-tile[data-on],
   .cc-output[data-on],
   .cc-slider-fill {

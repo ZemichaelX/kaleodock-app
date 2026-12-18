@@ -108,24 +108,24 @@ describe("ControlCenter", () => {
     ]);
   });
 
-  it("draws the system glyphs in their live states", () => {
+  it("draws the Kitset icons in their live states", () => {
     shown({ tray: { ...tray, wifi: { state: "connected", name: "Cafe", bars: 2 } } });
     const glyph = (name: string | RegExp) =>
-      screen.getAllByRole("button", { name })[0]?.querySelector("[data-glyph]")?.getAttribute("data-glyph");
-    expect(glyph(WIFI)).toBe("wi-fi-2");
+      screen.getAllByRole("button", { name })[0]?.querySelector("[data-icon]")?.getAttribute("data-icon");
+    expect(glyph(WIFI)).toBe("wifi-2");
     expect(glyph(/Bluetooth/)).toBe("bluetooth-off");
     expect(glyph(/Do not disturb/)).toBe("bell-off");
-    expect(glyph(/Airplane mode/)).toBe("airplane-mode-default");
-    expect(glyph(/Night light/)).toBe("night-light-default");
-    expect(glyph("Mute")).toBe("speaker-2");
-    expect(glyph("Mute the microphone")).toBe("mic-on");
-    expect(document.querySelector(".cc-footer [data-glyph]")?.getAttribute("data-glyph")).toBe("battery-80");
+    expect(glyph(/Airplane mode/)).toBe("plane");
+    expect(glyph(/Warm screen/)).toBe("sunset");
+    expect(glyph("Mute")).toBe("volume-medium");
+    expect(glyph("Mute the microphone")).toBe("microphone");
+    expect(document.querySelector(".cc-footer [data-icon]")?.getAttribute("data-icon")).toBe("battery-high");
   });
 
   it("draws Wi-Fi off when its radio is off", () => {
     shown({ tray: { ...tray, wifi: { state: "off" } }, control: { ...control, wifi: "off" } });
-    expect(screen.getByRole("button", { name: WIFI }).querySelector("[data-glyph]")?.getAttribute("data-glyph")).toBe(
-      "wi-fi-off",
+    expect(screen.getByRole("button", { name: WIFI }).querySelector("[data-icon]")?.getAttribute("data-icon")).toBe(
+      "wifi-off",
     );
   });
 

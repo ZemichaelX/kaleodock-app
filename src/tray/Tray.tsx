@@ -2,8 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, MouseEvent, PointerEvent, WheelEvent } from "react";
 import type { PxRect, TrayCore, TrayTile, TrayView } from "../ipc/core";
 import { useCoreValue } from "../ipc/useCoreValue";
-import { SystemGlyph } from "../design/SystemGlyph";
-import { batteryGlyph, networkGlyph, soundGlyph } from "../design/glyphState";
+import { Icon } from "../design/Icon";
+import { batteryIcon, networkIcon, soundIcon } from "../design/iconState";
 import { TOOLTIP_DWELL_MS } from "../dock/usePreviewTrigger";
 import { clockFormatter } from "./clock";
 import { MirroredIcons } from "./MirroredIcons";
@@ -195,10 +195,10 @@ function BatteryTile({
         <span className="battery-wave" />
       </span>
       <span className="battery-lens" aria-hidden="true">
-        {battery.charging && <SystemGlyph tray name="bolt-default" className="tile-glyph" />}
+        {battery.charging && <Icon name="lightning" size={12} className="lens-glyph" />}
         <span>{battery.percent}%</span>
       </span>
-      <SystemGlyph tray name={batteryGlyph(battery)} className="tile-glyph glyph-battery" />
+      <Icon {...batteryIcon(battery)} className="tile-glyph glyph-battery" />
     </button>
   );
 }
@@ -218,7 +218,7 @@ function WifiTile({ wifi, core, slot, open }: { wifi: Wifi; core: TrayCore; slot
         openPanel(core, "wifi", event);
       }}
     >
-      <SystemGlyph tray name={networkGlyph(wifi)} className="tile-glyph" />
+      <Icon name={networkIcon(wifi)} className="tile-glyph" />
       <span className="tile-text">{wifiText(wifi)}</span>
     </button>
   );
@@ -293,7 +293,7 @@ function SoundTile({ sound, core, slot, open }: { sound: Sound; core: TrayCore; 
         aria-pressed={sound.muted}
         onClick={() => void core.setMuted(!sound.muted)}
       >
-        <SystemGlyph tray name={soundGlyph(sound)} className="tile-glyph" />
+        <Icon name={soundIcon(sound)} className="tile-glyph" />
       </button>
       <span
         ref={track}

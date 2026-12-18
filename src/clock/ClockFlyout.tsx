@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import type { KeyboardEvent } from "react";
+import { Icon } from "../design/Icon";
 import type { TrayView } from "../ipc/core";
 import { clockFormatter, localesOf } from "../tray/clock";
 import { useNow } from "../tray/useNow";
@@ -70,7 +71,7 @@ export function ClockFlyout({ clock }: ClockFlyoutProps) {
             setOffset(offset - 1);
           }}
         >
-          <span className="cf-chevron cf-chevron-back" aria-hidden="true" />
+          <Icon name="chevron-left" size={16} />
         </button>
         <button
           type="button"
@@ -80,7 +81,7 @@ export function ClockFlyout({ clock }: ClockFlyoutProps) {
             setOffset(offset + 1);
           }}
         >
-          <span className="cf-chevron cf-chevron-on" aria-hidden="true" />
+          <Icon name="chevron-right" size={16} />
         </button>
       </div>
       <table className="cf-grid" aria-label={month}>

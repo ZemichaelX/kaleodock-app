@@ -611,7 +611,7 @@ export type MenuChanged_Deserialize = MenuView_Deserialize | null;
 export type MenuChanged_Serialize = MenuView_Serialize | null;
 
 /**  A 16 px icon in a menu row (Figma's Fluent icons). */
-export type MenuIcon = "none" | "document" | "desktop" | "pin" | "dismiss";
+export type MenuIcon = "none" | "document" | "desktop" | "pin" | "pinOff" | "dismiss";
 
 /**  One row of a menu. */
 export type MenuItem = MenuItem_Serialize | MenuItem_Deserialize;

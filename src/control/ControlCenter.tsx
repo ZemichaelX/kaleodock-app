@@ -3,9 +3,9 @@ import type { CSSProperties, KeyboardEvent, PointerEvent, ReactNode, RefObject }
 import { ClockFlyout } from "../clock/ClockFlyout";
 import { HiddenIcons } from "../tray/HiddenIcons";
 import { lookAttributes } from "../design/look";
-import { SystemGlyph } from "../design/SystemGlyph";
-import type { GlyphName } from "../design/glyphs";
-import { batteryGlyph, networkGlyph, soundGlyph } from "../design/glyphState";
+import { Icon } from "../design/Icon";
+import type { IconName } from "../design/icons";
+import { batteryIcon, networkIcon, soundIcon } from "../design/iconState";
 import type { ControlCore, ControlView, PanelView, SettingsTile, TrayView } from "../ipc/core";
 import { useCoreValue } from "../ipc/useCoreValue";
 import { batteryLine, networkTile, outputLabels } from "./text";
@@ -14,15 +14,6 @@ import "./ControlCenter.css";
 /** Slider steps for the arrow keys and Page Up and Down, as Windows' own. */
 const STEP = 2;
 const PAGE = 10;
-
-/**
- * A Figma Fluent glyph for the controls the system glyphs do not cover
- * (open, chevron, settings, brightness), in the current ink (a mask over
- * `currentColor`).
- */
-function Glyph({ name, size }: { name: "open" | "chevron-right" | "settings" | "brightness"; size: 16 | 20 }) {
-  return <span className={`cc-glyph cc-glyph-${String(size)}`} data-glyph={name} aria-hidden="true" />;
-}
 
 /** A 52 px tile with a glyph, its name and its state (Figma 882:43034). */
 function Tile({
@@ -35,7 +26,7 @@ function Tile({
   onClick,
   children,
 }: {
-  glyph: GlyphName;
+  glyph: IconName;
   name: string;
   detail: string | null;
   on?: boolean;
@@ -47,12 +38,12 @@ function Tile({
 }) {
   const body = (
     <>
-      <SystemGlyph name={glyph} className="cc-glyph-20" />
+      <Icon name={glyph} />
       <span className="cc-tile-text">
         <span className="cc-tile-name">{name}</span>
         {detail && <span className="cc-tile-detail">{detail}</span>}
       </span>
-      {opens && <Glyph name="open" size={16} />}
+      {opens && <Icon name="external-link" size={16} />}
     </>
   );
   if (children) {
@@ -192,16 +183,16 @@ export function ControlCenter({ core, tray, control }: ControlCenterProps) {
   const wifi = tray.wifi;
   // Wi-Fi's own bars while it is in use; the full drawing while it is on
   // with nothing to measure.
-  const wifiGlyph: GlyphName = !(network.kind === "wifi" && network.on)
-    ? "wi-fi-off"
+  const wifiGlyph: IconName = !(network.kind === "wifi" && network.on)
+    ? "wifi-off"
     : wifi && wifi.state !== "wired" && wifi.state !== "off"
-      ? networkGlyph(wifi)
-      : "wi-fi-4";
+      ? networkIcon(wifi)
+      : "wifi";
   return (
     <div className="cc-main">
       <div className="cc-tiles">
         {network.kind === "ethernet" ? (
-          <Tile glyph="ethernet-connected" name="Ethernet" detail={network.detail} opens onClick={settings("ethernet")} />
+          <Tile glyph="router" name="Ethernet" detail={network.detail} opens onClick={settings("ethernet")} />
         ) : (
           <Tile
             glyph={wifiGlyph}
@@ -217,13 +208,13 @@ export function ControlCenter({ core, tray, control }: ControlCenterProps) {
               aria-label="Wi-Fi networks"
               onClick={settings("wifi")}
             >
-              <Glyph name="chevron-right" size={20} />
+              <Icon name="chevron-right" />
             </button>
           </Tile>
         )}
         {control?.bluetooth && (
           <Tile
-            glyph={control.bluetooth === "on" ? "bluetooth-on" : "bluetooth-off"}
+            glyph={control.bluetooth === "on" ? "bluetooth" : "bluetooth-off"}
             name="Bluetooth"
             detail={control.bluetooth === "on" ? "On" : "Off"}
             on={control.bluetooth === "on"}
@@ -239,9 +230,9 @@ export function ControlCenter({ core, tray, control }: ControlCenterProps) {
             onClick={settings("batterySaver")}
           />
         )}
-        <Tile glyph="airplane-mode-default" name="Airplane mode" detail={null} opens onClick={settings("airplaneMode")} />
+        <Tile glyph="plane" name="Airplane mode" detail={null} opens onClick={settings("airplaneMode")} />
         <Tile glyph="bell-off" name="Do not disturb" detail={null} opens onClick={settings("doNotDisturb")} />
-        <Tile glyph="night-light-default" name="Night light" detail={null} opens onClick={settings("nightLight")} />
+        <Tile glyph="sunset" name="Night light" detail={null} opens onClick={settings("nightLight")} />
       </div>
       <div className="cc-rows">
         {sound && (
@@ -253,7 +244,7 @@ export function ControlCenter({ core, tray, control }: ControlCenterProps) {
               aria-pressed={sound.muted}
               onClick={() => void core.setMuted(!sound.muted)}
             >
-              <SystemGlyph name={soundGlyph(sound)} className="cc-glyph-20" />
+              <Icon name={soundIcon(sound)} />
             </button>
             <Slider
               value={sound.volume}
@@ -282,11 +273,7 @@ export function ControlCenter({ core, tray, control }: ControlCenterProps) {
                       if (!output.default) void core.setOutput(output.id);
                     }}
                   >
-                    <SystemGlyph
-                      name={output.headphones ? "headphones-default" : "speaker-2"}
-                      size={16}
-                      className="cc-glyph-16"
-                    />
+                    <Icon name={output.headphones ? "headphones" : "volume-high"} size={16} />
                     <span className="cc-output-name">{labels[at]}</span>
                   </button>
                 ))}
@@ -300,7 +287,7 @@ export function ControlCenter({ core, tray, control }: ControlCenterProps) {
                 aria-pressed={control.micMuted}
                 onClick={() => void core.setMicMuted(!control.micMuted)}
               >
-                <SystemGlyph name={control.micMuted ? "mic-off" : "mic-on"} size={16} className="cc-glyph-16" />
+                <Icon name={control.micMuted ? "microphone-off" : "microphone"} size={16} />
               </button>
             )}
           </div>
@@ -308,7 +295,7 @@ export function ControlCenter({ core, tray, control }: ControlCenterProps) {
         {control?.brightness != null && (
           <div className="cc-row">
             <span className="cc-button cc-button-bare" aria-hidden="true">
-              <Glyph name="brightness" size={16} />
+              <Icon name="sun" size={16} />
             </span>
             <Slider
               value={control.brightness}
@@ -324,13 +311,13 @@ export function ControlCenter({ core, tray, control }: ControlCenterProps) {
       <div className="cc-row cc-footer">
         {battery && (
           <>
-            <SystemGlyph name={batteryGlyph(battery, control?.batterySaver ?? false)} className="cc-glyph-20" />
+            <Icon {...batteryIcon(battery, control?.batterySaver ?? false)} />
             <span className="cc-charge">{`${String(battery.percent)}%`}</span>
             <span className="cc-battery-line">{batteryLine(battery, control)}</span>
           </>
         )}
         <button type="button" className="cc-button cc-settings" aria-label="Settings" onClick={settings("settings")}>
-          <Glyph name="settings" size={20} />
+          <Icon name="settings" />
         </button>
       </div>
     </div>

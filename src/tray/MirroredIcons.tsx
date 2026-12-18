@@ -3,6 +3,7 @@ import type { KeyboardEvent, MouseEvent, PointerEvent } from "react";
 import { createPortal } from "react-dom";
 import type { IconSlot, MirroredIcon, PxRect, TrayCore } from "../ipc/core";
 import { useCoreValue } from "../ipc/useCoreValue";
+import { Icon as KitsetIcon } from "../design/Icon";
 import { TOOLTIP_DWELL_MS } from "../dock/usePreviewTrigger";
 import { cells, lineIndex, placedLabel, shortName, step } from "./iconPlaces";
 import { useIconDrag } from "./useIconDrag";
@@ -241,7 +242,7 @@ export function MirroredIcons({ core, hiddenOpen }: { core: TrayCore; hiddenOpen
           void core.openHiddenIcons(anchorOf(event.currentTarget), event.detail === 0, false);
         }}
       >
-        <span className="overflow-glyph" aria-hidden="true" />
+        <KitsetIcon name="chevron-up" className="overflow-glyph" />
       </button>
       {drawn.map((cell) =>
         cell.kind === "icon" ? (

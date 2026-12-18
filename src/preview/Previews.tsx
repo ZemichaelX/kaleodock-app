@@ -6,6 +6,7 @@ import type {
   PxRect,
   WindowPreview,
 } from "../ipc/core";
+import { Icon } from "../design/Icon";
 import { lookAttributes } from "../design/look";
 import { useIcons } from "../dock/useApps";
 import "./Previews.css";
@@ -210,7 +211,7 @@ export function Previews({ core }: PreviewsProps) {
                   void core.closeWindow(tile.id);
                 }}
               >
-                <span className="preview-close-icon" aria-hidden="true" />
+                <Icon name="close" size={16} className="preview-close-icon" />
               </button>
             </div>
           );

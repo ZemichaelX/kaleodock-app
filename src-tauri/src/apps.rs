@@ -316,7 +316,7 @@ fn app_sections(menu: &AppMenu) -> Vec<MenuSection> {
     };
     let mut middle = vec![item(LAUNCH, start, MenuIcon::Desktop, None)];
     if menu.pinned {
-        middle.push(item(UNPIN, "Unpin from dock", MenuIcon::Pin, None));
+        middle.push(item(UNPIN, "Unpin from dock", MenuIcon::PinOff, None));
     } else if menu.can_pin {
         middle.push(item(PIN, "Pin to dock", MenuIcon::Pin, None));
     }
