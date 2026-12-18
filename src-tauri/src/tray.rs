@@ -20,7 +20,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use kaleo_core::control::{OutputDevice, OutputSwitch, RadioKind, RadioState, SettingsPage};
 use kaleo_core::notes::{self, BatteryTime};
-use kaleo_core::settings::{DockSettings, LoadOutcome, Settings, SettingsStore, TrayOrder};
+use kaleo_core::settings::{DockSettings, TrayOrder};
 use kaleo_core::tray::{Battery, ClockFormat, Link, Output, Sound, Wake, Wifi, network};
 use kaleo_core::win::audio::{Audio, Microphone};
 use kaleo_core::win::brightness::Brightness;
@@ -172,57 +172,21 @@ pub fn open_page(page: SettingsPage) {
     });
 }
 
-/// "Show seconds" from the clock's menu: saved to settings.json, keeping
-/// everything else in it, and shown at once. A file from a newer Kaleo
-/// Dock is never overwritten.
+/// "Show seconds" from the clock's menu: shown at once and saved to
+/// settings.json, keeping everything else in it.
 pub fn save_seconds(seconds: bool) {
     set_seconds(seconds);
-    std::thread::spawn(move || {
-        if write_dock(|dock| dock.clock_seconds = seconds) {
-            info!(seconds, "clock: seconds saved");
-        }
+    crate::settings_write::change("clock seconds", move |settings| {
+        settings.dock.clock_seconds = seconds;
     });
 }
 
 /// The tiles dragged into a new order: shown at once and saved.
 pub fn save_order(order: TrayOrder) {
     set_order(order);
-    std::thread::spawn(move || {
-        if write_dock(|dock| dock.tray_order = order) {
-            info!(order = ?order.tiles(), "tray: order saved");
-        }
+    crate::settings_write::change("tray order", move |settings| {
+        settings.dock.tray_order = order;
     });
-}
-
-/// Changes the dock's section of settings.json, keeping everything else
-/// in it. A file from a newer Kaleo Dock is never overwritten.
-fn write_dock(change: impl FnOnce(&mut DockSettings)) -> bool {
-    write_settings(|settings| change(&mut settings.dock))
-}
-
-/// Changes settings.json, keeping everything else in it. A file from a
-/// newer Kaleo Dock is never overwritten.
-pub fn write_settings(change: impl FnOnce(&mut Settings)) -> bool {
-    let store = SettingsStore::in_dir(&taskbar_guard::paths::data_dir());
-    let (mut settings, outcome) = match store.read() {
-        Ok(settings) => (settings, LoadOutcome::Loaded),
-        Err(_) => store.load(),
-    };
-    if let LoadOutcome::NewerVersionKept { version } = outcome {
-        warn!(
-            version,
-            "tray: not saved, the settings file is from a newer Kaleo Dock"
-        );
-        return false;
-    }
-    change(&mut settings);
-    match store.save(&settings) {
-        Ok(()) => true,
-        Err(err) => {
-            warn!(%err, "tray: not saved");
-            false
-        }
-    }
 }
 
 /// Windows' date and time settings, from the clock's menu.

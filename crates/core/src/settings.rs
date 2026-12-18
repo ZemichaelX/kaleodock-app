@@ -6,6 +6,8 @@
 
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, mpsc};
+use std::thread::JoinHandle;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -326,6 +328,101 @@ impl SettingsStore {
     }
 }
 
+/// One change to settings.json, with what it is for the log.
+type Change = (&'static str, Box<dyn FnOnce(&mut Settings) + Send>);
+
+/// Writes settings.json for every part of the app that changes it (pins,
+/// the tray order, the clock's seconds, other apps' tray icons): one change
+/// at a time on one thread, in the order they were asked for, each to the
+/// file as it is when its turn comes.
+///
+/// Each part used to read, change and save the file on a thread of its
+/// own. Two at once could each read the file before the other saved, and
+/// the last to save put back what the first had changed; a move of the
+/// tray tiles undone that way came back through the settings watcher as
+/// the tiles swapping by themselves.
+pub struct SettingsWriter {
+    queue: Mutex<Option<mpsc::Sender<Change>>>,
+    thread: Mutex<Option<JoinHandle<()>>>,
+}
+
+impl SettingsWriter {
+    /// A writer for `store`, its thread started.
+    ///
+    /// # Errors
+    /// When the thread can't be started.
+    pub fn new(store: SettingsStore) -> io::Result<Self> {
+        let (queue, changes) = mpsc::channel::<Change>();
+        let thread = std::thread::Builder::new()
+            .name("settings-writer".into())
+            .spawn(move || {
+                for (what, change) in changes {
+                    match apply(&store, change) {
+                        Ok(()) => tracing::info!(what, "settings: saved"),
+                        Err(err) => tracing::warn!(what, %err, "settings: not saved"),
+                    }
+                }
+            })?;
+        Ok(Self {
+            queue: Mutex::new(Some(queue)),
+            thread: Mutex::new(Some(thread)),
+        })
+    }
+
+    /// Queues `change`; `what` names it in the log. After [`Self::finish`]
+    /// it is dropped, with a warning.
+    pub fn change(&self, what: &'static str, change: impl FnOnce(&mut Settings) + Send + 'static) {
+        let queue = self.queue.lock().ok();
+        let sent = queue
+            .as_ref()
+            .and_then(|queue| queue.as_ref())
+            .is_some_and(|queue| queue.send((what, Box::new(change))).is_ok());
+        if !sent {
+            tracing::warn!(what, "settings: not saved, the writer has stopped");
+        }
+    }
+
+    /// Writes what is queued and stops the thread.
+    pub fn finish(&self) {
+        if let Ok(mut queue) = self.queue.lock() {
+            queue.take();
+        }
+        let thread = self.thread.lock().ok().and_then(|mut thread| thread.take());
+        if let Some(thread) = thread
+            && thread.join().is_err()
+        {
+            tracing::warn!("settings: the writer stopped early");
+        }
+    }
+}
+
+/// Why a change was not written.
+#[derive(Debug, thiserror::Error)]
+pub enum WriteError {
+    #[error("the settings file is from a newer Kaleo Dock (version {0}), so it is kept as it is")]
+    NewerVersion(u32),
+    #[error(transparent)]
+    Settings(#[from] SettingsError),
+}
+
+/// Reads the file as it is now, changes it and saves it. A file from a
+/// newer Kaleo Dock is never overwritten.
+fn apply(
+    store: &SettingsStore,
+    change: Box<dyn FnOnce(&mut Settings) + Send>,
+) -> Result<(), WriteError> {
+    let (mut settings, outcome) = match store.read() {
+        Ok(settings) => (settings, LoadOutcome::Loaded),
+        Err(_) => store.load(),
+    };
+    if let LoadOutcome::NewerVersionKept { version } = outcome {
+        return Err(WriteError::NewerVersion(version));
+    }
+    change(&mut settings);
+    store.save(&settings)?;
+    Ok(())
+}
+
 fn unix_seconds() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -342,6 +439,77 @@ mod tests {
         let dir = tempfile::tempdir()?;
         let store = SettingsStore::in_dir(dir.path());
         Ok((dir, store))
+    }
+
+    #[test]
+    fn writer_applies_changes_in_order() -> TestResult {
+        let (_dir, store) = store()?;
+        let path = store.path().to_owned();
+        let writer = SettingsWriter::new(store)?;
+        let orders = [
+            TrayOrder::new([TrayTile::Wifi, TrayTile::Battery]),
+            TrayOrder::new([TrayTile::Battery, TrayTile::Wifi]),
+        ];
+        for n in 0..41 {
+            let order = orders[n % 2];
+            writer.change("tray order", move |settings| {
+                settings.dock.tray_order = order;
+            });
+        }
+        writer.finish();
+        let saved = SettingsStore { path }.read()?;
+        assert_eq!(saved.dock.tray_order, orders[0]);
+        Ok(())
+    }
+
+    #[test]
+    fn writer_keeps_every_part_when_parts_change_at_once() -> TestResult {
+        let (_dir, store) = store()?;
+        let path = store.path().to_owned();
+        let writer = std::sync::Arc::new(SettingsWriter::new(store)?);
+        let order = TrayOrder::new([TrayTile::Clock, TrayTile::Sound]);
+        let parts: Vec<_> = (0..3)
+            .map(|part| {
+                let writer = std::sync::Arc::clone(&writer);
+                std::thread::spawn(move || {
+                    for _ in 0..30 {
+                        match part {
+                            0 => writer.change("tray order", move |settings| {
+                                settings.dock.tray_order = order;
+                            }),
+                            1 => writer
+                                .change("seconds", |settings| settings.dock.clock_seconds = true),
+                            _ => writer.change("size", |settings| settings.dock.size = DockSize::L),
+                        }
+                    }
+                })
+            })
+            .collect();
+        for part in parts {
+            part.join().map_err(|_| "a part panicked")?;
+        }
+        writer.finish();
+        let saved = SettingsStore { path }.read()?;
+        assert_eq!(saved.dock.tray_order, order);
+        assert!(saved.dock.clock_seconds);
+        assert_eq!(saved.dock.size, DockSize::L);
+        Ok(())
+    }
+
+    #[test]
+    fn writer_never_overwrites_a_newer_file() -> TestResult {
+        let (_dir, store) = store()?;
+        let path = store.path().to_owned();
+        let newer = format!(r#"{{"version": {}}}"#, SETTINGS_VERSION + 1);
+        std::fs::write(&path, &newer)?;
+        let writer = SettingsWriter::new(store)?;
+        writer.change("seconds", |settings| settings.dock.clock_seconds = true);
+        writer.finish();
+        assert_eq!(std::fs::read_to_string(&path)?, newer);
+        writer.change("after the end", |settings| {
+            settings.dock.clock_seconds = false;
+        });
+        Ok(())
     }
 
     #[test]

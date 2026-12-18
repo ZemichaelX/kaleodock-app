@@ -9,13 +9,12 @@ use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 use kaleo_core::apps::{AppsSettings, PinnedApp};
-use kaleo_core::settings::{LoadOutcome, SettingsStore};
 use kaleo_core::win::apps::{
     AppMenu, AppView, AppsService, ClickInput, Command, Listener, WindowAction,
 };
 use tauri::AppHandle;
 use tauri_specta::Event;
-use tracing::{info, warn};
+use tracing::warn;
 
 use crate::ipc::{
     APPS, AppIcon, AppIconsAdded, AppsChanged, DockAppInfo, DockWindowInfo, ICONS, MenuIcon,
@@ -187,27 +186,12 @@ fn info(view: AppView) -> DockAppInfo {
     }
 }
 
-/// Saves pinned apps, keeping everything else in the file. A file from a
-/// newer Kaleo Dock is never overwritten.
+/// Saves pinned apps, keeping everything else in the file.
 fn save_pins(pins: Vec<PinnedApp>) {
-    let store = SettingsStore::in_dir(&taskbar_guard::paths::data_dir());
-    let (mut settings, outcome) = match store.read() {
-        Ok(settings) => (settings, LoadOutcome::Loaded),
-        Err(_) => store.load(),
-    };
-    if let LoadOutcome::NewerVersionKept { version } = outcome {
-        warn!(
-            version,
-            "pins not saved: the settings file is from a newer Kaleo Dock"
-        );
-        return;
-    }
-    settings.apps.pinned = pins;
-    settings.apps.imported_taskbar_pins = true;
-    match store.save(&settings) {
-        Ok(()) => info!(count = settings.apps.pinned.len(), "pinned apps saved"),
-        Err(err) => warn!(%err, "could not save the pinned apps"),
-    }
+    crate::settings_write::change("pinned apps", move |settings| {
+        settings.apps.pinned = pins;
+        settings.apps.imported_taskbar_pins = true;
+    });
 }
 
 /// Opens an app's menu (Figma "App menu"): recent files (where Windows

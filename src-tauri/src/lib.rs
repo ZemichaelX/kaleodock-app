@@ -35,6 +35,8 @@ mod popups;
 #[cfg(windows)]
 mod preview;
 #[cfg(windows)]
+mod settings_write;
+#[cfg(windows)]
 mod shortcut;
 #[cfg(windows)]
 mod solid;

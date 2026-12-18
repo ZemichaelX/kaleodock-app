@@ -271,6 +271,7 @@ fn build_and_run(
             // new copy never sees our band or has its hide undone by us.
             dock::stop(handle);
             let _ = lock(&exit_taskbar).restore();
+            crate::settings_write::finish();
             drop(instance.take());
             info!("stopped; a new copy can start");
         }

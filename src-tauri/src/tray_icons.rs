@@ -248,10 +248,8 @@ pub fn place(id: u32, list: List, index: usize) {
         index, "tray icons: moved"
     );
     tell(&view);
-    std::thread::spawn(move || {
-        if crate::tray::write_settings(|settings| settings.tray_icons = places) {
-            debug!("tray icons: places saved");
-        }
+    crate::settings_write::change("tray icon places", move |settings| {
+        settings.tray_icons = places;
     });
 }
 
