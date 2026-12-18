@@ -192,6 +192,7 @@ jobs:
           name: kaleo-dock-installer
           path: installer
       - name: Where the quiet-hours stall comes from (report only)
+        continue-on-error: true
         shell: pwsh
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName

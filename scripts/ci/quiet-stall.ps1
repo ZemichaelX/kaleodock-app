@@ -24,7 +24,7 @@
 # while the dock is still running but shutting down: the put-back at the
 # end of its exit. The dock now puts it back before the exit begins, with
 # everything still answering; the watchdog does it after the dock is gone.
-param(param([Parameter(Mandatory)] [string]$Installer)
+param([Parameter(Mandatory)] [string]$Installer)
 . "$PSScriptRoot\Kaleo.ps1"
 Add-Type -Path (Join-Path $PSScriptRoot 'Quiet.cs')
 
