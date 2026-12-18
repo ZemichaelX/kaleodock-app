@@ -11,8 +11,12 @@
 #
 # Run 1 found: killing the dock or Notepad changes nothing; any profile
 # switch slows the next new process for a moment (0.8 s, 3.4 s), never
-# for minutes. This run tries the parts of the "Quit" case, which comes
-# right before the first slow start.
+# for minutes.
+#
+# Run 2 found it: only "the dock seeing a switch, then quitting" stalled
+# (109 s). The watchdog's put-back hit its 5 s limit and the watchdog
+# ended with the call unfinished. Both put-backs now run in helpers that
+# are never cut off; this run checks the stall is gone.
 # A slow answer marks the step; the script then times how long the stall
 # lasts before going on. Reports only: it never fails the job.
 param([Parameter(Mandatory)] [string]$Installer)

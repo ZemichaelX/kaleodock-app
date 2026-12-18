@@ -3,7 +3,6 @@
 use std::io::Write;
 use std::os::windows::process::CommandExt;
 use std::process::{ExitCode, Stdio};
-use std::sync::mpsc;
 use std::time::Duration;
 
 use serde::Serialize;
@@ -15,8 +14,8 @@ use taskbar_guard::windows::process::WatchedProcess;
 use taskbar_guard::windows::quiet::ShellQuietHours;
 use taskbar_guard::windows::{RunOnceRecovery, WindowsShell, app_is_running, instance};
 use taskbar_guard::{
-    GuardError, JournalRead, JournalStore, QuietAnswer, QuietCall, QuietGuard, QuietRestore,
-    QuietStore, TaskbarGuard, TaskbarShell, Verify, paths,
+    GuardError, JournalRead, JournalStore, QuietAnswer, QuietCall, QuietGuard, QuietStore,
+    TaskbarGuard, TaskbarShell, Verify, paths,
 };
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 use windows::Win32::System::Threading::{
@@ -198,6 +197,12 @@ fn restore_unless_running(reason: &str, ending: Ending) -> ExitCode {
 /// unless a dock is running again (it owns the journal then). Runs after the
 /// taskbar is back and its peek has started: the taskbar matters most and
 /// never waits on this.
+///
+/// The call runs in a helper (this program, `--quiet-restore`) rather than
+/// on a thread here. The watchdog waits at most `QUIET_WAIT` and then ends;
+/// a thread would be cut off mid-call when it does, and a caller that goes
+/// away mid-call makes Windows' server keep every new caller waiting for
+/// minutes (seen in CI after quit). The helper always finishes its call.
 fn restore_quiet_unless_running(reason: &str) {
     let held = match instance::try_claim() {
         Ok(Some(lock)) => Some(lock),
@@ -205,35 +210,29 @@ fn restore_quiet_unless_running(reason: &str) {
         // Can't tell: putting the user's setting back is the safe side.
         Err(_) => None,
     };
-    // On a thread of its own, so an undocumented call that stalls can't
-    // keep the watchdog (and the instance lock) forever.
-    let (done, finished) = mpsc::channel();
-    let spawned = std::thread::Builder::new()
-        .name("quiet".to_owned())
-        .spawn(move || {
-            // SAFETY: this new thread's first COM call, before the quiet-hours
-            // object is made.
-            let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
-            let quiet = QuietGuard::new(ShellQuietHours, QuietStore::in_dir(&paths::data_dir()));
-            let _ = done.send(quiet.restore());
-        });
     let begun = std::time::Instant::now();
-    let restored = match spawned {
-        Ok(_) => finished.recv_timeout(QUIET_WAIT).ok(),
-        Err(_) => None,
-    };
+    let answer = std::env::current_exe()
+        .map_err(|err| err.to_string())
+        .and_then(|exe| QuietAnswer::ask(&exe, QuietCall::Restore, QUIET_WAIT));
     let ms = begun.elapsed().as_millis();
     drop(held);
-    match restored {
-        Some(Ok(QuietRestore::Nothing)) => {}
-        Some(Ok(done)) => log(&format!("{reason}; Do Not Disturb: {done:?} in {ms} ms")),
+    match answer {
+        Ok(QuietAnswer {
+            restored: Some(done),
+            ..
+        }) => log(&format!("{reason}; Do Not Disturb: {done} in {ms} ms")),
         // The journal stays: the next start or the sign-in safety net tries
         // again.
-        Some(Err(err)) => log(&format!(
+        Ok(QuietAnswer {
+            restore_error: Some(err),
+            ..
+        }) => log(&format!(
             "{reason}; Do Not Disturb restore failed in {ms} ms: {err}"
         )),
-        None => log(&format!(
-            "{reason}; Do Not Disturb restore did not finish; the next start tries again"
+        Ok(_) => {}
+        Err(err) => log(&format!(
+            "{reason}; Do Not Disturb restore still running in a helper after {ms} ms ({err}); \
+             it finishes on its own, and the next start checks again"
         )),
     }
 }

@@ -26,7 +26,6 @@
 //! saved setting and asks for a read when it changes, so a switch made in
 //! Windows shows at once without polling.
 
-use std::process::{Command, Stdio};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -52,35 +51,9 @@ const RESTORE_WAIT: Duration = Duration::from_secs(2);
 /// up on while Windows may still answer it.
 const CALL_WAIT: Duration = Duration::from_secs(150);
 
-/// Runs one call in a helper and waits up to `wait` for its answer. A helper
-/// that takes longer is left to finish on its own, never killed: killing a
-/// caller mid-call is what makes Windows' server stall.
+/// Runs one call in a helper; see `QuietAnswer::ask`.
 fn ask_windows(call: QuietCall, wait: Duration) -> Result<QuietAnswer, String> {
-    let child = Command::new(crate::app::watchdog_exe())
-        .args(call.args())
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|err| format!("no helper: {err}"))?;
-    let (done, answered) = channel();
-    std::thread::Builder::new()
-        .name("quiet-helper".into())
-        .spawn(move || {
-            let _ = done.send(child.wait_with_output());
-        })
-        .map_err(|err| format!("no thread to wait on the helper: {err}"))?;
-    let output = answered
-        .recv_timeout(wait)
-        .map_err(|_| format!("no answer in {} s", wait.as_secs()))?
-        .map_err(|err| format!("the helper failed: {err}"))?;
-    let text = String::from_utf8_lossy(&output.stdout);
-    serde_json::from_str(text.trim()).map_err(|err| {
-        format!(
-            "the helper ended {} without an answer: {err}",
-            output.status
-        )
-    })
+    QuietAnswer::ask(&crate::app::watchdog_exe(), call, wait)
 }
 
 enum Request {

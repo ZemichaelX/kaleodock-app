@@ -16,6 +16,9 @@
 
 use std::io;
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::mpsc;
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
@@ -329,6 +332,38 @@ pub struct QuietAnswer {
 }
 
 impl QuietAnswer {
+    /// Runs `call` in a helper (`exe`, the watchdog) and waits up to `wait`
+    /// for its answer. A helper that takes longer is left to finish on its
+    /// own, never stopped: a caller that goes away mid-call is what makes
+    /// Windows' server keep new callers waiting for minutes.
+    pub fn ask(exe: &Path, call: QuietCall, wait: Duration) -> Result<Self, String> {
+        let child = Command::new(exe)
+            .args(call.args())
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|err| format!("no helper: {err}"))?;
+        let (done, answered) = mpsc::channel();
+        std::thread::Builder::new()
+            .name("quiet-helper".into())
+            .spawn(move || {
+                let _ = done.send(child.wait_with_output());
+            })
+            .map_err(|err| format!("no thread to wait on the helper: {err}"))?;
+        let output = answered
+            .recv_timeout(wait)
+            .map_err(|_| format!("no answer in {} s", wait.as_secs()))?
+            .map_err(|err| format!("the helper failed: {err}"))?;
+        let text = String::from_utf8_lossy(&output.stdout);
+        serde_json::from_str(text.trim()).map_err(|err| {
+            format!(
+                "the helper ended ({}) without an answer: {err}",
+                output.status
+            )
+        })
+    }
+
     /// Makes the call.
     pub fn of<Q: QuietHours>(guard: &QuietGuard<Q>, call: QuietCall) -> Self {
         let mut answer = Self::default();
@@ -653,5 +688,12 @@ mod tests {
             QuietAnswer::default()
         );
         Ok(())
+    }
+
+    #[test]
+    fn a_missing_helper_is_an_error_not_a_wait() {
+        let missing = Path::new("no-such-kaleo-helper-anywhere");
+        let asked = QuietAnswer::ask(missing, QuietCall::Read, Duration::from_secs(5));
+        assert!(asked.is_err_and(|err| err.starts_with("no helper")));
     }
 }
