@@ -5,7 +5,14 @@
 # (older) process is answered at once.
 #
 # Each step below is followed by a call from a brand-new process (the
-# watchdog's `--quiet-read` helper), at once and again 10 and 30 s later.
+# watchdog's `--quiet-read` helper), at once and again 10, 30 and 60 s
+# later, with the CPU time Windows' notification service (WpnUserService,
+# the object's server) used meanwhile.
+#
+# Run 1 found: killing the dock or Notepad changes nothing; any profile
+# switch slows the next new process for a moment (0.8 s, 3.4 s), never
+# for minutes. This run tries the parts of the "Quit" case, which comes
+# right before the first slow start.
 # A slow answer marks the step; the script then times how long the stall
 # lasts before going on. Reports only: it never fails the job.
 param([Parameter(Mandatory)] [string]$Installer)
@@ -26,6 +33,24 @@ $appId = Get-Item 'Registry::HKEY_CLASSES_ROOT\AppID\{AB7BDC53-0BB5-44F5-9E25-C4
 if ($appId) { Write-Host "AppID: $(($appId.GetValueNames() | ForEach-Object { "$(if ($_) { $_ } else { '(default)' })=$($appId.GetValue($_))" }) -join '; ')" }
 else { Write-Host 'AppID: none under HKCR' }
 
+function Get-WpnCpu {
+    $svc = Get-CimInstance Win32_Service -Filter "Name LIKE 'WpnUserService%' AND State = 'Running'" | Select-Object -First 1
+    if (-not $svc) { return $null }
+    $proc = Get-Process -Id $svc.ProcessId -ErrorAction SilentlyContinue
+    if (-not $proc) { return $null }
+    return $proc.TotalProcessorTime.TotalMilliseconds
+}
+
+function Invoke-Helper([string]$Arguments) {
+    $info = [Diagnostics.ProcessStartInfo]::new($helper, $Arguments)
+    $info.RedirectStandardOutput = $true
+    $info.UseShellExecute = $false
+    $proc = [Diagnostics.Process]::Start($info)
+    $out = $proc.StandardOutput.ReadToEnd()
+    $proc.WaitForExit()
+    return $out.Trim()
+}
+
 function Measure-Fresh {
     $info = [Diagnostics.ProcessStartInfo]::new($helper, '--quiet-read')
     $info.RedirectStandardOutput = $true
@@ -40,11 +65,14 @@ function Measure-Fresh {
 $report = [Collections.Generic.List[string]]::new()
 function Probe([string]$After) {
     $slow = $false
-    foreach ($wait in 0, 10, 30) {
-        if ($wait) { Start-Sleep -Seconds $(if ($wait -eq 10) { 10 } else { 20 }) }
+    $waited = 0
+    foreach ($wait in 0, 10, 30, 60) {
+        if ($wait) { Start-Sleep -Seconds ($wait - $waited); $waited = $wait }
+        $cpu = Get-WpnCpu
         $call = Measure-Fresh
         $timer = [Diagnostics.Stopwatch]::StartNew(); $null = [KaleoCi.Quiet]::Get(); $hostMs = $timer.ElapsedMilliseconds
-        $line = "after ${After}, +${wait} s: a new process $($call.Ms) ms, this script $hostMs ms ($($call.Answer))"
+        $used = if ($null -ne $cpu -and $null -ne (Get-WpnCpu)) { "$([int]((Get-WpnCpu) - $cpu)) ms" } else { 'unknown' }
+        $line = "after ${After}, +${wait} s: a new process $($call.Ms) ms (WpnUserService CPU meanwhile $used), this script $hostMs ms ($($call.Answer))"
         Write-Host "  $line"
         $report.Add($line)
         if ($call.Ms -gt $SlowMs) { $slow = $true; break }
@@ -69,26 +97,34 @@ Probe 'nothing (baseline)'
 [KaleoCi.Quiet]::Set($Priority); Start-Sleep -Seconds 1; [KaleoCi.Quiet]::Set($Off)
 Probe 'this script switching priority-only and back'
 
-[KaleoCi.Quiet]::Set($Alarms); Start-Sleep -Seconds 1; [KaleoCi.Quiet]::Set($Off)
-Probe 'this script switching alarms-only and back'
+$null = Invoke-Helper '--quiet-set on'
+Start-Sleep -Seconds 1
+$null = Invoke-Helper '--quiet-restore'
+Probe "the helper switching on, then putting back"
 
+# As in the Quit case: the script polls Windows' setting while it waits.
+$null = Invoke-Helper '--quiet-set on'
+for ($i = 0; $i -lt 40; $i++) { $null = [KaleoCi.Quiet]::Get(); Start-Sleep -Milliseconds 50 }
+$null = Invoke-Helper '--quiet-restore'
+for ($i = 0; $i -lt 40; $i++) { $null = [KaleoCi.Quiet]::Get(); Start-Sleep -Milliseconds 50 }
+Probe 'the helper switching and putting back while this script polls'
+
+# On quit, the dock's own put-back and the watchdog's can overlap.
+$null = Invoke-Helper '--quiet-set on'
+$both = 1, 2 | ForEach-Object { Start-Process -FilePath $helper -ArgumentList '--quiet-restore' -PassThru }
+$both | Wait-Process -Timeout 150 -ErrorAction SilentlyContinue
+Probe 'two put-backs at once'
+
+# The Quit case without the clicks: the dock runs and sees the switch
+# (its watcher reads it), then quits and puts it back.
 $run = Start-Dock $dock
+Start-Sleep -Seconds 3
+$null = Invoke-Helper '--quiet-set on'
 Start-Sleep -Seconds 3
 Stop-Dock $dock $run.Process
 Start-Sleep -Seconds 6
-Probe 'the dock started and quit'
+Probe 'the dock seeing a switch, then quitting and putting it back'
 
-$run = Start-Dock $dock
-Start-Sleep -Seconds 3
-Stop-Process -Id $run.Process.Id -Force
-Start-Sleep -Seconds 6
-Probe 'the dock started and killed'
-
-$run = Start-Process -FilePath "$env:WINDIR\System32\notepad.exe" -PassThru
-Start-Sleep -Seconds 3
-Stop-Process -Id $run.Id -Force
-Start-Sleep -Seconds 6
-Probe 'Notepad started and killed'
 Write-Host '::endgroup::'
 
 [KaleoCi.Quiet]::Set($Off)
