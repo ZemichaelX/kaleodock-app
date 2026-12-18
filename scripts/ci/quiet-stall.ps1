@@ -71,6 +71,16 @@ function Measure-Fresh {
     return [pscustomobject]@{ Ms = $timer.ElapsedMilliseconds; Answer = $out.Trim() }
 }
 
+# The watchdog processes running now, with their arguments and age: a
+# helper still running long after its call shows which call is stuck.
+function Get-Helpers {
+    $now = Get-Date
+    @(Get-CimInstance Win32_Process -Filter "Name = 'kaleo-watchdog.exe'" -ErrorAction SilentlyContinue | ForEach-Object {
+        $args_ = ("$($_.CommandLine)" -split 'kaleo-watchdog.exe"?\s*', 2)[-1]
+        "[$args_, $([int]($now - $_.CreationDate).TotalMilliseconds) ms, pid $($_.ProcessId), parent $($_.ParentProcessId)]"
+    }) -join ' '
+}
+
 $report = [Collections.Generic.List[string]]::new()
 function Probe([string]$After) {
     $slow = $false
@@ -78,6 +88,8 @@ function Probe([string]$After) {
     foreach ($wait in 0, 10, 30, 60) {
         if ($wait) { Start-Sleep -Seconds ($wait - $waited); $waited = $wait }
         $cpu = Get-WpnCpu
+        $running = Get-Helpers
+        if ($running) { Write-Host "  running before the call: $running"; $report.Add("after ${After}, +${wait} s, running: $running") }
         $call = Measure-Fresh
         $timer = [Diagnostics.Stopwatch]::StartNew(); $null = [KaleoCi.Quiet]::Get(); $hostMs = $timer.ElapsedMilliseconds
         $used = if ($null -ne $cpu -and $null -ne (Get-WpnCpu)) { "$([int]((Get-WpnCpu) - $cpu)) ms" } else { 'unknown' }
@@ -103,36 +115,35 @@ function Probe([string]$After) {
 Write-Host "::group::Where the quiet-hours stall comes from"
 Probe 'nothing (baseline)'
 
-[KaleoCi.Quiet]::Set($Priority); Start-Sleep -Seconds 1; [KaleoCi.Quiet]::Set($Off)
-Probe 'this script switching priority-only and back'
+# The dock's watcher starts a read the moment Windows saves a switch. The
+# same race without the dock: reads started 0 to 400 ms into a switch.
+function Invoke-Racing([string]$Switch) {
+    $setter = Start-Process -FilePath $helper -ArgumentList $Switch -PassThru
+    $readers = foreach ($delay in 0, 50, 100, 200, 400) {
+        Start-Sleep -Milliseconds $delay
+        Start-Process -FilePath $helper -ArgumentList '--quiet-read' -PassThru
+    }
+    @($setter) + @($readers) | Wait-Process -Timeout 150 -ErrorAction SilentlyContinue
+}
+Invoke-Racing '--quiet-set on'
+Invoke-Racing '--quiet-restore'
+Probe 'reads racing a switch, no dock'
 
-$null = Invoke-Helper '--quiet-set on'
-Start-Sleep -Seconds 1
-$null = Invoke-Helper '--quiet-restore'
-Probe "the helper switching on, then putting back"
-
-# As in the Quit case: the script polls Windows' setting while it waits.
-$null = Invoke-Helper '--quiet-set on'
-for ($i = 0; $i -lt 40; $i++) { $null = [KaleoCi.Quiet]::Get(); Start-Sleep -Milliseconds 50 }
-$null = Invoke-Helper '--quiet-restore'
-for ($i = 0; $i -lt 40; $i++) { $null = [KaleoCi.Quiet]::Get(); Start-Sleep -Milliseconds 50 }
-Probe 'the helper switching and putting back while this script polls'
-
-# On quit, the dock's own put-back and the watchdog's can overlap.
-$null = Invoke-Helper '--quiet-set on'
-$both = 1, 2 | ForEach-Object { Start-Process -FilePath $helper -ArgumentList '--quiet-restore' -PassThru }
-$both | Wait-Process -Timeout 150 -ErrorAction SilentlyContinue
-Probe 'two put-backs at once'
-
-# The Quit case without the clicks: the dock runs and sees the switch
-# (its watcher reads it), then quits and puts it back.
+# The step that stalls: the dock runs and sees a switch, then quits. Its
+# own log for the step and the helpers still running show what waits.
+$at = Get-LogLength
 $run = Start-Dock $dock
 Start-Sleep -Seconds 3
 $null = Invoke-Helper '--quiet-set on'
 Start-Sleep -Seconds 3
+Write-Host "  before quit, running: $(Get-Helpers)"
 Stop-Dock $dock $run.Process
+Write-Host "  just after quit, running: $(Get-Helpers)"
 Start-Sleep -Seconds 6
 Probe 'the dock seeing a switch, then quitting and putting it back'
+(Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'quiet|stopped|quit' } | ForEach-Object { Write-Host "  dock log | $("$_".Trim())" }
+$wlog = Join-Path $env:LOCALAPPDATA 'KaleoDock\logs\watchdog.log'
+if (Test-Path $wlog) { Get-Content $wlog -Tail 4 | ForEach-Object { Write-Host "  watchdog log | $_" } }
 
 Write-Host '::endgroup::'
 

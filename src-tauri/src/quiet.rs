@@ -61,7 +61,11 @@ const CALL_WAIT: Duration = Duration::from_secs(150);
 
 /// Runs one call in a helper; see `QuietAnswer::ask`.
 fn ask_windows(call: QuietCall, wait: Duration) -> Result<QuietAnswer, String> {
-    QuietAnswer::ask(&crate::app::watchdog_exe(), call, wait)
+    let begun = Instant::now();
+    let answer = QuietAnswer::ask(&crate::app::watchdog_exe(), call, wait);
+    let ms = u64::try_from(begun.elapsed().as_millis()).unwrap_or(u64::MAX);
+    info!(?call, ms, answered = answer.is_ok(), "quiet: helper");
+    answer
 }
 
 enum Request {
