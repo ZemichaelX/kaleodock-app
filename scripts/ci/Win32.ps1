@@ -251,9 +251,11 @@ function Send-PointerTo([int]$X, [int]$Y) {
     [KaleoCi.Native]::mouse_event(0x8001, $nx, $ny, 0, [UIntPtr]::Zero) # MOVE | ABSOLUTE
 }
 
-# The dock's menus are a web view window of their own ("Kaleo Dock menu",
-# src-tauri/src/menu.rs): rows are menu items to UI Automation, named by
-# their label. Right-clicks at a point and waits for the menu to be on
+# The menus, the previews and the tooltip share one web view window
+# (src-tauri/src/popups.rs), named after what holds it: "Kaleo Dock menu",
+# "Kaleo Dock previews" or "Kaleo Dock tooltip". A name finds it from when
+# that popup takes it until another does. A menu's rows are menu items to
+# UI Automation, named by their label. Right-clicks at a point and waits for the menu to be on
 # screen and drawn (a click on its middle reaches it: while it is being
 # drawn it is clipped to one pixel). Returns the rows' names;
 # $script:menuRows holds them for Invoke-MenuItem.
@@ -332,7 +334,7 @@ function Invoke-MenuItem([string]$Name) {
 # above the dock sits this far from the glass. In physical pixels at $Scale.
 function Get-FlyoutGap([double]$Scale) { [int][math]::Round(12 * $Scale) }
 
-# The window for the tooltip and for an app dragged off the dock.
+# The popups' window while the tooltip or an app dragged off the dock holds it.
 function Get-FlyoutHwnd { [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock tooltip') }
 
 # It is on screen and revealed, not behind the one clear pixel it waits

@@ -1,12 +1,17 @@
 # Taskbar safety tests on a real Windows desktop (GitHub's Windows runner).
 # Every way Kaleo Dock can end must give the taskbar back. Exits non-zero on
 # the first failure.
+#
+# -Alongside TranslucentTB runs every test with TranslucentTB running too
+# (scripts/ci/alongside.ps1), plus the tests of the two together.
 param(
     [Parameter(Mandatory)] [string]$Installer,
-    [Parameter(Mandatory)] [string]$BenchDir
+    [Parameter(Mandatory)] [string]$BenchDir,
+    [ValidateSet('', 'TranslucentTB')] [string]$Alongside = ''
 )
 . "$PSScriptRoot\Kaleo.ps1"
 . "$PSScriptRoot\Win32.ps1"
+. "$PSScriptRoot\alongside.ps1"
 
 $results = [System.Collections.Generic.List[object]]::new()
 function Record([string]$Name, [scriptblock]$Body) {
@@ -14,6 +19,9 @@ function Record([string]$Name, [scriptblock]$Body) {
     try {
         & $Body
         $results.Add([pscustomobject]@{ Test = $Name; Result = 'pass'; Detail = '' })
+        # Its own ending (an Explorer restart can end it) is its business,
+        # not a failure of ours: noted, and it is started again below.
+        if ($Alongside -eq 'TranslucentTB' -and -not $script:TtbStopped -and (Get-TranslucentTB).Count -eq 0) { Write-Host "::warning::TranslucentTB ended during '$Name'" }
         Write-Host "PASS $Name"
     } catch {
         $results.Add([pscustomobject]@{ Test = $Name; Result = 'FAIL'; Detail = "$_" })
@@ -26,6 +34,17 @@ function Record([string]$Name, [scriptblock]$Body) {
         Start-Sleep -Milliseconds 500
         if (Test-Path $script:Watchdog) {
             Start-Process -FilePath $script:Watchdog -ArgumentList '--restore' -Wait -NoNewWindow
+        }
+        $script:TtbStopped = $false
+        # The next test runs alongside it again, whatever this one did, with
+        # no dialog of its own open (a flashing one keeps an auto-hidden
+        # taskbar on screen).
+        if ($Alongside -eq 'TranslucentTB') {
+            $closed = Close-TranslucentTBDialogs
+            if ($closed) { Write-Host "::warning::TranslucentTB showed: $closed" }
+        }
+        if ($Alongside -eq 'TranslucentTB' -and (Get-TranslucentTB).Count -eq 0) {
+            try { Start-TranslucentTB $ttb } catch { Write-Host "::warning::TranslucentTB did not start again: $_" }
         }
         Write-Host '::endgroup::'
     }
@@ -75,6 +94,12 @@ if (-not $initial.shellRunning) {
     exit 1
 }
 Set-TaskbarAutoHide $false
+if ($Alongside -eq 'TranslucentTB') {
+    $ttb = Install-TranslucentTB
+    Start-TranslucentTB $ttb
+    Write-ScreenShot 'translucenttb-started'
+    Write-Host "TranslucentTB running, taskbar: $(Get-TaskbarStatus $script:Watchdog | ConvertTo-Json -Compress)"
+}
 $fullWorkArea = Get-WorkArea
 
 # Dock heights (DIPs) from design/tokens.json. The gap is 8 while windows
@@ -242,6 +267,10 @@ Record 'Explorer restart: the dock hides the new taskbar again' {
 # Windows restarts a killed Explorer by itself; on this CI machine only,
 # that is switched off for the test so the dock really starts without one.
 Record 'Started while Explorer is down: the taskbar is hidden once it starts' {
+    # A second Explorer kill within 30 s makes TranslucentTB stop with a
+    # dialog ("Windows Explorer restarted twice"), which then flashes on the
+    # taskbar. It sits this one out and starts again after it.
+    if ($Alongside -eq 'TranslucentTB') { Stop-TranslucentTB; $script:TtbStopped = $true }
     $winlogon = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'
     $autoRestart = (Get-ItemProperty $winlogon -Name AutoRestartShell -ErrorAction SilentlyContinue).AutoRestartShell
     Set-ItemProperty $winlogon -Name AutoRestartShell -Value 0 -Type DWord
@@ -489,6 +518,42 @@ Record 'A corrupted settings file is set aside, the dock still starts' {
     Assert-Restored
 }
 
+# With another taskbar tool running: the taskbar stays hidden, apart from
+# blinks the re-hide catches at once, and the dock never pauses its re-hide
+# (it does after 10 re-shows in 5 s, for 30 s).
+if ($Alongside -eq 'TranslucentTB') {
+    function Assert-StaysHidden([int]$Ms, [long]$Since) {
+        $seen = Watch-TaskbarOnScreen $Ms
+        Write-Host "Taskbar on screen over $Ms ms: $($seen.Summary)"
+        Assert (-not $seen.OnAtEnd) "the taskbar should be hidden at the end ($($seen.Summary))"
+        Assert ($seen.Longest -le 500) "the taskbar showed for $($seen.Longest) ms at once ($($seen.Summary))"
+        Assert ((Read-LogSince $Since) -notmatch 'keeps coming back') 'the dock should never have to pause its re-hide'
+    }
+
+    Record 'Alongside TranslucentTB: the taskbar stays hidden, quit restores it' {
+        $since = Get-LogLength
+        $run = Start-Dock $dock
+        Assert-Hidden
+        Assert-StaysHidden 20000 $since
+        Write-ScreenShot 'translucenttb-with-dock'
+        Stop-Dock $dock $run.Process
+        Assert-Restored
+        Write-ScreenShot 'translucenttb-after-quit'
+    }
+
+    Record 'Alongside TranslucentTB: it restarts while the dock runs' {
+        $since = Get-LogLength
+        $run = Start-Dock $dock
+        Assert-Hidden
+        Stop-TranslucentTB
+        Assert-StaysHidden 5000 $since
+        Start-TranslucentTB $ttb
+        Assert-StaysHidden 10000 $since
+        Stop-Process -Id $run.Process.Id -Force
+        Assert-Restored
+    }
+}
+
 # Every scale the owner asked for, every size, the setting on and off. The
 # dock runs throughout: scale changes reach it live (WM_DPICHANGED) and the
 # settings reach it live too (it watches settings.json). A real maximised
@@ -566,7 +631,7 @@ Record 'Maximised windows end at the dock top: S, M, L at 100, 125, 150 and 175%
 $bands | Format-Table -AutoSize | Out-String | Write-Host
 $bandRows = ($bands | ForEach-Object { "| $($_.Scale) | $($_.Size) | $($_.Keep) | $($_.Reserved) | $($_.Gap) | $($_.DockTop) | $($_.MaximisedBottom) | $(if ($_.Ok) { 'yes' } else { 'NO' }) |" }) -join "`n"
 "### Reserved band and dock position (1920 x 1080)`n`n| Scale | Size | Keep windows clear | Reserved px | Gap px | Dock top | Maximised window bottom | As expected |`n|---|---|---|---|---|---|---|---|`n$bandRows`n" | Out-File -Append -FilePath $env:GITHUB_STEP_SUMMARY
-$bands | ConvertTo-Json | Out-File (Join-Path $env:RUNNER_TEMP 'bands.json')
+$bands | ConvertTo-Json | Out-File (Join-Path $env:RUNNER_TEMP "bands$Alongside.json")
 
 function Test-UninstallWhileRunning([string]$Arguments) {
     $run = Start-Dock $dock
@@ -599,6 +664,9 @@ Record 'Uninstall with "Also remove my settings" removes everything' {
 
 $results | Format-Table -AutoSize | Out-String | Write-Host
 $table = ($results | ForEach-Object { "| $($_.Test) | $($_.Result) | $($_.Detail) |" }) -join "`n"
-"### Taskbar safety`n`n| Test | Result | Detail |`n|---|---|---|`n$table`n" | Out-File -Append -FilePath $env:GITHUB_STEP_SUMMARY
-$results | ConvertTo-Json | Out-File (Join-Path $env:RUNNER_TEMP 'safety.json')
+$heading = if ($Alongside -and $script:TtbStyling) { "Taskbar safety alongside $Alongside (styling the taskbar)" }
+elseif ($Alongside) { "Taskbar safety alongside $Alongside (running, welcome not accepted: not styling the taskbar)" }
+else { 'Taskbar safety' }
+"### $heading`n`n| Test | Result | Detail |`n|---|---|---|`n$table`n" | Out-File -Append -FilePath $env:GITHUB_STEP_SUMMARY
+$results | ConvertTo-Json | Out-File (Join-Path $env:RUNNER_TEMP "safety$Alongside.json")
 if ($results | Where-Object Result -ne 'pass') { exit 1 }

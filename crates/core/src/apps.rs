@@ -375,6 +375,40 @@ impl Starting {
     }
 }
 
+/// The first name worth showing: trimmed, not empty. For an app's name,
+/// tried in Windows' order.
+#[must_use]
+pub fn first_name<'a>(candidates: impl IntoIterator<Item = Option<&'a str>>) -> Option<String> {
+    candidates
+        .into_iter()
+        .flatten()
+        .map(str::trim)
+        .find(|name| !name.is_empty())
+        .map(str::to_owned)
+}
+
+/// Where a program's description may be in its version block, in order:
+/// each (language, code page) pair the program lists, then US English in
+/// Unicode and in Windows-1252, which most programs without a list use.
+#[must_use]
+pub fn description_keys(translations: &[u16]) -> Vec<String> {
+    let mut pairs: Vec<(u16, u16)> = translations
+        .chunks_exact(2)
+        .map(|pair| (pair[0], pair[1]))
+        .collect();
+    for fallback in [(0x0409, 0x04B0), (0x0409, 0x04E4)] {
+        if !pairs.contains(&fallback) {
+            pairs.push(fallback);
+        }
+    }
+    pairs
+        .into_iter()
+        .map(|(language, code_page)| {
+            format!("\\StringFileInfo\\{language:04x}{code_page:04x}\\FileDescription")
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -689,5 +723,32 @@ mod tests {
         assert!(json.contains(r#""kind":"appsFolder""#));
         assert_eq!(serde_json::from_str::<AppsSettings>(&json)?, settings);
         Ok(())
+    }
+
+    #[test]
+    fn an_app_takes_the_first_name_windows_has() {
+        assert_eq!(
+            first_name([None, Some("  "), Some(" Psiphon 3 "), Some("psiphon3")]),
+            Some("Psiphon 3".to_owned())
+        );
+        assert_eq!(
+            first_name([Some("App"), Some("Other")]),
+            Some("App".to_owned())
+        );
+        assert_eq!(first_name([None, Some("")]), None);
+    }
+
+    #[test]
+    fn a_description_is_looked_up_in_the_programs_languages_then_us_english() {
+        assert_eq!(
+            description_keys(&[0x0407, 0x04B0]),
+            [
+                "\\StringFileInfo\\040704b0\\FileDescription",
+                "\\StringFileInfo\\040904b0\\FileDescription",
+                "\\StringFileInfo\\040904e4\\FileDescription",
+            ]
+        );
+        // Listed already: not tried twice. A stray odd word is ignored.
+        assert_eq!(description_keys(&[0x0409, 0x04E4, 7]).len(), 2);
     }
 }

@@ -24,14 +24,14 @@ Ship v1 of the Kaleo Dock Windows app, stable before feature-rich. People pay $6
 4. Tray: Wi-Fi, Sound, Battery (liquid tile), Clock tiles; hidden tray icons in an overflow chevron; mic/camera/location in-use dots; input language. Click opens the Control Center (Wi-Fi, Bluetooth, airplane mode, volume and output, mic mute, brightness, Do Not Disturb; night light and battery saver best effort).
 5. Search: inline in the dock (apps, files, settings, web), keyboard first.
 6. Widgets, v1 set (quality over count, the rest as free updates): clock, calendar (read-only iCal link), now playing with controls (GlobalSystemMediaTransportControls), volume, battery, CPU, RAM, network, weather (Open-Meteo, no key), focus/pomodoro, timer, stopwatch, to-dos, notes, clipboard history, screen time (local), keep awake, downloads, screenshots, recycle bin, Claude Code usage (local files). Desktop placement and dock pinning, S/M/L, drag to add and reorder.
-7. Island: top-centre pill, only the 5 v1 states: now playing, timer/pomodoro (incl. Timer done), charging, app launched, Do Not Disturb. Notifications never use the Island.
-8. Notifications: a Kaleo toast from the dock's right end and a notification list from the tray bell, fed by the Windows notification listener (user grants access). Explain to the user how to turn off Windows' own banners if they want only ours.
+7. Island 2.0 (docs/island-2.md): now playing, timer/pomodoro (incl. Timer done), charging, app launched, Do Not Disturb, next event (iCal). Notifications never use the Island.
+8. Notifications (after signing, a free update): a Kaleo toast from the dock's right end and a notification list from the tray bell, fed by the Windows notification listener, which needs package identity. The Island's sign-in code state comes with it.
 9. Scenes: Focus, Game, Stream, Chill, Night, Code, Create (seven). Each stores wallpaper, dock layout, widget set, accent, glass style and Do Not Disturb. Hotkeys Alt+1 to Alt+7, Alt+0 back to Desktop (configurable). Auto-switch to Game on a fullscreen game.
 10. Smart moments (one switch each): Focus when a calendar meeting starts, pause music on a call, quiet hours. (AI limit warning and renewal reminder can follow.)
 11. Fullscreen: dock and Island step aside on fullscreen apps and games.
 12. Wallpapers: the launch library plus "use my own" (folder, rotation). Live wallpapers later.
 13. Settings window: general (start with Windows, edge, size, pill), apps, widgets, scenes, styles, hotkeys, notifications, smart moments, license, about.
-14. License: no free trial. With no valid key, the app's first start shows only an "Enter your license key" window: the taskbar stays, and the app hides nothing and takes over nothing until the key is activated. Activation calls the site API (POST https://kaleodock.com/api/license/activate, /deactivate, /validate with JSON {"key","deviceId"}, nothing else). Max 3 devices per key. The app stores the Ed25519-signed activation token (base64url(payload).base64url(signature), payload {v, lic, dev, env, max, iat, exp}), checks it offline with the public key (the owner supplies it), requires env "live", and re-validates online at least daily when connected. A "revoked" or "invalid_key" answer turns the license off; network errors don't. Errors: 400 invalid_request, 404 invalid_key / not_activated, 403 revoked, 409 device_limit, 429 rate_limited, 503 unavailable.
+14. License and trial: a 7-day free trial with every feature, no card, tied only to an anonymous device ID. When it ends, the app restores the Windows taskbar and shows only an "Enter your license key" window until a key is activated. Settings > License has "Release this PC" (deactivate). Activation calls the site API (POST https://kaleodock.com/api/license/activate, /deactivate, /validate with JSON {"key","deviceId"}, nothing else). Max 3 devices per key. The app stores the Ed25519-signed activation token (base64url(payload).base64url(signature), payload {v, lic, dev, env, max, iat, exp}), checks it offline with the public key (the owner supplies it), requires env "live", and re-validates online at least daily when connected. A "revoked" or "invalid_key" answer turns the license off; network errors don't. Errors: 400 invalid_request, 404 invalid_key / not_activated, 403 revoked, 409 device_limit, 429 rate_limited, 503 unavailable.
 15. Updates: Tauri updater with signed artifacts on GitHub Releases.
 16. Installer: NSIS via the Tauri bundler, built by GitHub Actions on every PR so the owner can test without a dev setup. At launch this is how the app ships: our own NSIS installer, unsigned for now.
 
@@ -50,12 +50,19 @@ Research and recommend; the owner decides.
 - Test on the owner's Windows 11 PC; keep Windows 10 working.
 - Every PR has a short "how to test" list: what to click, what should happen, what might break.
 
-## Build order (one branch and one PR per step; stop after step 1 for the owner to test)
+## Build order (one branch and one PR per step; the owner tests each on his PC before merging)
 1. Skeleton: Tauri app, dock window as an AppBar on the bottom edge, taskbar hide/restore with watchdog and panic restore, GitHub Actions building the installer.
 2. Apps in the dock (pinned + open windows, right-click, previews).
-3. Tray tiles + Control Center.
-4. Widgets core (clock, now playing, battery, CPU/RAM, weather, focus).
-5. Island + notifications.
-6. Scenes, hotkeys, fullscreen detection, smart moments.
-7. Search, settings, styles, wallpapers.
-8. License (the "Enter your license key" window first, no trial), updater, launch installer (NSIS, unsigned for now).
+3. Memory room (105 MB or less on the owner's PC), app display names, TranslucentTB alongside.
+4. Windows "Transparency effects" off: every surface solid page/raised.
+5. Tray tiles and Control Center, tray drag to and from the overflow, clock seconds option.
+6. Scenes: Alt+1 to Alt+7 and Alt+0, wallpapers, fullscreen detection, switch by app or by time.
+7. Widgets core (clock, now playing, battery, CPU/RAM, weather, focus), Display/Dock numerals.
+8. Island 2.0 part 1, plus next event.
+9. Trial, license, "Release this PC", updater, Settings > License.
+10. Auto-hide.
+11. Shortcut takeover.
+12. Windows habits 1: clicks, jump lists, End task.
+13. Windows habits 2: preview close button, Peek. Thumbnail toolbar buttons only if Windows offers a supported way; never patch Explorer.
+14. Start search and Alt+Tab (opt-in).
+Settings pages grow with each step. Every step reports memory as Task Manager shows it on the owner's PC (scripts/memory.ps1), at start and after 10 minutes, under 150 MB.

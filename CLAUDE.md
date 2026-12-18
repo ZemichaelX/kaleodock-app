@@ -1,6 +1,6 @@
 # Kaleo Dock app - instructions for Claude
 
-This repo is the Kaleo Dock Windows app: a paid Windows 10/11 app ($6.99 launch price, going up to $9.99 later; one-time, lifetime, no free trial, 3 PCs) that replaces the taskbar with a dock, a morphing Island and seven Scenes (Focus, Game, Stream, Chill, Night, Code, Create).
+This repo is the Kaleo Dock Windows app: a paid Windows 10/11 app ($6.99 launch price, going up to $9.99 later; one-time, lifetime, 7-day free trial, 3 PCs) that replaces the taskbar with a dock, a morphing Island and seven Scenes (Focus, Game, Stream, Chill, Night, Code, Create).
 
 ## Read before you start
 - docs/app-kickoff.md - scope, stack, build order and quality bar. This is the plan.

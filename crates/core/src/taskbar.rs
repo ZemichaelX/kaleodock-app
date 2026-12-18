@@ -2,6 +2,8 @@
 //! it comes back. The hide and restore mechanics live in `taskbar-guard`,
 //! shared with the watchdog.
 
+use std::time::{Duration, Instant};
+
 use taskbar_guard::{
     GuardError, HideMode, HideReport, LogonRecovery, RestoreReport, TaskbarGuard, TaskbarShell,
 };
@@ -121,6 +123,52 @@ impl<S: TaskbarShell, R: LogonRecovery> TaskbarService<S, R> {
             self.state = TaskbarState::Visible;
         }
         result
+    }
+}
+
+/// What to do when Windows shows the hidden taskbar again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reshown {
+    /// Hide it again.
+    Hide,
+    /// It came back too often: something is fighting us (another taskbar
+    /// tool, a shell bug). Leave it for [`ShowRate::PAUSE`], then hide it
+    /// again, rather than spin or give up for good.
+    Pause,
+}
+
+/// How often the taskbar has come back lately.
+#[derive(Debug, Clone, Copy)]
+pub struct ShowRate {
+    window_start: Instant,
+    count: u32,
+}
+
+impl ShowRate {
+    /// More shows than this within [`Self::WINDOW`] is a fight.
+    pub const MAX: u32 = 10;
+    pub const WINDOW: Duration = Duration::from_secs(5);
+    pub const PAUSE: Duration = Duration::from_secs(30);
+
+    pub const fn new(now: Instant) -> Self {
+        Self {
+            window_start: now,
+            count: 0,
+        }
+    }
+
+    /// The taskbar was shown at `now`.
+    pub fn shown(&mut self, now: Instant) -> Reshown {
+        if now.duration_since(self.window_start) > Self::WINDOW {
+            *self = Self::new(now);
+        }
+        self.count += 1;
+        if self.count > Self::MAX {
+            *self = Self::new(now);
+            Reshown::Pause
+        } else {
+            Reshown::Hide
+        }
     }
 }
 
@@ -262,5 +310,28 @@ mod tests {
         assert!(shell.visible.get());
         assert!(!shell.autohide.get());
         Ok(())
+    }
+
+    #[test]
+    fn the_taskbar_is_hidden_again_until_it_comes_back_too_often() {
+        let start = Instant::now();
+        let mut rate = ShowRate::new(start);
+        for _ in 0..ShowRate::MAX {
+            assert_eq!(rate.shown(start), Reshown::Hide);
+        }
+        assert_eq!(rate.shown(start), Reshown::Pause);
+        // After the pause the count starts again.
+        let later = start + ShowRate::PAUSE;
+        assert_eq!(rate.shown(later), Reshown::Hide);
+    }
+
+    #[test]
+    fn shows_spread_over_time_never_pause() {
+        let start = Instant::now();
+        let mut rate = ShowRate::new(start);
+        for i in 0..100u32 {
+            let at = start + Duration::from_secs(u64::from(i)) * 6;
+            assert_eq!(rate.shown(at), Reshown::Hide);
+        }
     }
 }

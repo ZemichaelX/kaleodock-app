@@ -15,6 +15,7 @@
 //! the rules being the taskbar's (`docs/dock-behaviour.md`). Each click is
 //! logged with what was in front, the decision and Windows' answer.
 
+mod names;
 mod shell;
 mod windows;
 
@@ -43,6 +44,7 @@ use ::windows::Win32::UI::WindowsAndMessaging::{
 use ::windows::core::w;
 use tracing::{debug, info, warn};
 
+use self::names::Names;
 use self::shell::AppIndex;
 pub use self::shell::RecentFile;
 use self::windows::ProcessCache;
@@ -243,6 +245,8 @@ struct State {
     arranger: Arranger,
     cache: ProcessCache,
     index: AppIndex,
+    /// Names for apps the Start menu doesn't list.
+    names: Names,
     /// The one record of the windows the dock shows.
     tracker: Tracker,
     /// Each tracked window's process, so a process's cached identity is
@@ -308,6 +312,7 @@ fn run(
         arranger: Arranger::default(),
         cache: ProcessCache::default(),
         index: AppIndex::default(),
+        names: Names::default(),
         tracker: Tracker::default(),
         pids: HashMap::new(),
         apps: Vec::new(),
@@ -333,6 +338,7 @@ fn run(
         // the first list so the dock fills in at once.
         let started = std::time::Instant::now();
         state.index = AppIndex::build();
+        state.names.clear();
         super::startup::mark("apps_named");
         info!(
             ms = started.elapsed().as_millis(),
@@ -693,11 +699,11 @@ fn front_now(own_pid: u32) -> Front {
 
 /// Sends the dock its apps, if they changed.
 fn publish(state: &mut State) {
-    let windows: Vec<OpenWindow> = state
-        .tracker
+    let (tracker, index, names) = (&state.tracker, &state.index, &mut state.names);
+    let windows: Vec<OpenWindow> = tracker
         .windows()
         .iter()
-        .map(|window| open_window(state, window))
+        .map(|window| open_window(index, names, window))
         .collect();
     state.apps = state
         .arranger
@@ -730,22 +736,31 @@ fn publish(state: &mut State) {
     send_icons(state);
 }
 
-fn open_window(state: &State, window: &crate::tracker::Tracked) -> OpenWindow {
-    let entry = state.index.find(&window.identity);
-    let app_name = entry.map_or_else(
-        || {
-            window
-                .identity
-                .exe
-                .as_deref()
-                .and_then(std::path::Path::file_stem)
-                .map_or_else(
-                    || window.title.clone(),
-                    |stem| stem.to_string_lossy().into_owned(),
-                )
-        },
-        |entry| entry.name.clone(),
-    );
+/// A window as the dock lists it. Its app is named as Windows names it:
+/// the Start menu's name, else the one the app gave its windows or its
+/// program's description, else the program's file name.
+fn open_window(
+    index: &AppIndex,
+    names: &mut Names,
+    window: &crate::tracker::Tracked,
+) -> OpenWindow {
+    let entry = index.find(&window.identity);
+    let app_name = match entry {
+        Some(entry) => entry.name.clone(),
+        None => index
+            .is_built()
+            .then(|| names.unlisted(hwnd_of(window.id), &window.identity))
+            .flatten()
+            .or_else(|| {
+                window
+                    .identity
+                    .exe
+                    .as_deref()
+                    .and_then(std::path::Path::file_stem)
+                    .map(|stem| stem.to_string_lossy().into_owned())
+            })
+            .unwrap_or_else(|| window.title.clone()),
+    };
     let launch = entry
         .map(|entry| Launch::AppsFolder {
             aumid: entry.app_id.clone(),

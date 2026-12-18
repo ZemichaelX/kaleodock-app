@@ -48,6 +48,12 @@ pub struct IndexEntry {
 }
 
 impl AppIndex {
+    /// Whether the Start menu's list has been read (it is read after the
+    /// first list of windows, so the dock fills in at once).
+    pub fn is_built(&self) -> bool {
+        !self.by_aumid.is_empty() || !self.by_exe.is_empty()
+    }
+
     pub fn build() -> Self {
         let mut index = Self::default();
         let Ok(folder) = parse_item::<IShellItem>("shell:AppsFolder") else {

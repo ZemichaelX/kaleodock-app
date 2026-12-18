@@ -1,0 +1,150 @@
+# Other taskbar tools the safety tests run alongside. Dot-source after
+# Kaleo.ps1 and Win32.ps1.
+#
+# TranslucentTB (github.com/TranslucentTB/TranslucentTB) restyles the
+# Windows taskbar; the owner uses it. It is fetched from its latest GitHub
+# release on the runner, started, and left running for every test. Its
+# settings are never touched.
+
+$script:TtbDir = Join-Path $env:RUNNER_TEMP 'translucenttb'
+
+function Write-ScreenShot([string]$Name) {
+    Add-Type -AssemblyName System.Drawing
+    Add-Type -AssemblyName System.Windows.Forms
+    $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+    $full = New-Object Drawing.Bitmap $b.Width, $b.Height
+    $g = [Drawing.Graphics]::FromImage($full)
+    $g.CopyFromScreen($b.Left, $b.Top, 0, 0, $full.Size)
+    $g.Dispose()
+    # Half size keeps the log short; enough to read a dialog.
+    $half = New-Object Drawing.Bitmap $full, ([int]($b.Width / 2)), ([int]($b.Height / 2))
+    $full.Dispose()
+    $stream = New-Object IO.MemoryStream
+    $half.Save($stream, [Drawing.Imaging.ImageFormat]::Png)
+    $half.Dispose()
+    $png = [Convert]::ToBase64String($stream.ToArray())
+    $size = 12000
+    $count = [Math]::Ceiling($png.Length / $size)
+    for ($i = 0; $i -lt $count; $i++) {
+        Write-Host "KALEO_SHOT $Name $($i + 1)/$count $($png.Substring($i * $size, [Math]::Min($size, $png.Length - $i * $size)))"
+    }
+}
+
+function Get-TranslucentTB { @(Get-Process -Name 'TranslucentTB' -ErrorAction SilentlyContinue) }
+
+# Downloads the latest release once: the portable build if there is one,
+# else the package. Returns how to start it.
+function Install-TranslucentTB {
+    $headers = @{ 'User-Agent' = 'kaleo-dock-ci' }
+    if ($env:GH_TOKEN) { $headers.Authorization = "Bearer $env:GH_TOKEN" }
+    $release = Invoke-RestMethod -Headers $headers 'https://api.github.com/repos/TranslucentTB/TranslucentTB/releases/latest'
+    Write-Host "TranslucentTB $($release.tag_name), assets: $(($release.assets | ForEach-Object name) -join ', ')"
+    New-Item -ItemType Directory -Force $script:TtbDir | Out-Null
+    $portable = $release.assets | Where-Object { $_.name -match 'portable' -and $_.name -match 'x64' -and $_.name -match '\.zip$' } | Select-Object -First 1
+    if ($portable) {
+        $zip = Join-Path $script:TtbDir $portable.name
+        Invoke-WebRequest -Headers @{ 'User-Agent' = 'kaleo-dock-ci' } -Uri $portable.browser_download_url -OutFile $zip
+        Expand-Archive -Path $zip -DestinationPath (Join-Path $script:TtbDir 'portable') -Force
+        $exe = Get-ChildItem (Join-Path $script:TtbDir 'portable') -Recurse -Filter 'TranslucentTB.exe' | Select-Object -First 1
+        if (-not $exe) { throw "no TranslucentTB.exe in $($portable.name)" }
+        Write-Host "TranslucentTB portable: $($exe.FullName)"
+        return [pscustomobject]@{ Kind = 'portable'; Exe = $exe.FullName }
+    }
+    $bundle = $release.assets | Where-Object { $_.name -match '\.(msixbundle|appxbundle)$' } | Select-Object -First 1
+    if (-not $bundle) { throw 'TranslucentTB: no portable build and no package in the latest release' }
+    $path = Join-Path $script:TtbDir $bundle.name
+    Invoke-WebRequest -Headers @{ 'User-Agent' = 'kaleo-dock-ci' } -Uri $bundle.browser_download_url -OutFile $path
+    Add-AppxPackage -Path $path
+    $package = Get-AppxPackage -Name '*TranslucentTB*' | Select-Object -First 1
+    if (-not $package) { throw 'TranslucentTB: the package did not install' }
+    Write-Host "TranslucentTB package: $($package.PackageFullName)"
+    return [pscustomobject]@{ Kind = 'package'; Exe = "shell:AppsFolder\$($package.PackageFamilyName)!TranslucentTB" }
+}
+
+# TranslucentTB's own windows (its welcome, its message boxes) with a
+# button named one of $Buttons.
+function Find-TranslucentTBButtons([string[]]$Buttons) {
+    $ids = @(Get-TranslucentTB | ForEach-Object Id)
+    if (-not $ids) { return @() }
+    $uia = [Windows.Automation.AutomationElement]
+    $found = foreach ($window in $uia::RootElement.FindAll([Windows.Automation.TreeScope]::Children, [Windows.Automation.Condition]::TrueCondition)) {
+        if ($ids -notcontains $window.Current.ProcessId) { continue }
+        $isButton = New-Object Windows.Automation.PropertyCondition($uia::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
+        foreach ($button in $window.FindAll([Windows.Automation.TreeScope]::Descendants, $isButton)) {
+            # A XAML button may leave its name to the text inside it.
+            $label = $button.Current.Name
+            if (-not $label) {
+                $text = $button.FindFirst([Windows.Automation.TreeScope]::Descendants,
+                    (New-Object Windows.Automation.PropertyCondition($uia::ControlTypeProperty, [Windows.Automation.ControlType]::Text)))
+                if ($text) { $label = $text.Current.Name }
+            }
+            if ($Buttons -contains $label) {
+                [pscustomobject]@{ Window = $window.Current.Name; Button = $button; Label = $label }
+            }
+        }
+    }
+    return @($found)
+}
+
+# What UI Automation sees of TranslucentTB's windows, for the log.
+function Write-TranslucentTBWindows {
+    $ids = @(Get-TranslucentTB | ForEach-Object Id)
+    Write-Host "TranslucentTB processes: $($ids -join ', ')"
+    $uia = [Windows.Automation.AutomationElement]
+    foreach ($window in $uia::RootElement.FindAll([Windows.Automation.TreeScope]::Children, [Windows.Automation.Condition]::TrueCondition)) {
+        $c = $window.Current
+        Write-Host "  top-level: '$($c.Name)' class=$($c.ClassName) pid=$($c.ProcessId) hwnd=$($c.NativeWindowHandle)"
+        if ($ids -notcontains $c.ProcessId) { continue }
+        $all = @($window.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition))
+        foreach ($e in $all | Select-Object -First 40) {
+            Write-Host "    $($e.Current.ControlType.ProgrammaticName) '$($e.Current.Name)' class=$($e.Current.ClassName)"
+        }
+    }
+}
+
+# Presses OK (or Continue) on any dialog TranslucentTB has open, as a user
+# would. Returns what was closed, for the log.
+function Close-TranslucentTBDialogs {
+    $closed = foreach ($hit in Find-TranslucentTBButtons @('OK', 'Continue')) {
+        try {
+            $hit.Button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+            "'$($hit.Window)' ($($hit.Label))"
+        } catch { "'$($hit.Window)' (could not press $($hit.Label): $_)" }
+    }
+    return ($closed -join '; ')
+}
+
+# Starts it, accepts its first-run welcome ("Continue", after which it
+# styles the taskbar), and waits until it has run for 5 s without ending.
+function Start-TranslucentTB($Install) {
+    if ($Install.Kind -eq 'portable') {
+        Start-Process -FilePath $Install.Exe -WorkingDirectory (Split-Path $Install.Exe) | Out-Null
+    } else {
+        Start-Process explorer.exe $Install.Exe | Out-Null
+    }
+    Wait-Until -TimeoutMs 20000 -What 'TranslucentTB running' -Condition { (Get-TranslucentTB).Count -gt 0 } | Out-Null
+    if (-not $script:TtbWelcomed) {
+        $script:TtbWelcomed = $true
+        try {
+            Wait-Until -TimeoutMs 20000 -What "TranslucentTB's welcome" -Condition { (Find-TranslucentTBButtons @('Continue')).Count -gt 0 } | Out-Null
+            $hit = (Find-TranslucentTBButtons @('Continue'))[0]
+            $hit.Button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+            Wait-Until -TimeoutMs 10000 -What "TranslucentTB's welcome closed" -Condition { (Find-TranslucentTBButtons @('Continue')).Count -eq 0 } | Out-Null
+            Write-Host "TranslucentTB: welcome accepted ('$($hit.Window)')"
+            $script:TtbStyling = $true
+        } catch {
+            # The tests still run with it running; it just doesn't style the
+            # taskbar until its welcome is accepted. Say so, and show why.
+            Write-Host "::warning::TranslucentTB's welcome was not accepted ($_); it runs but does not style the taskbar"
+            Write-TranslucentTBWindows
+            Write-ScreenShot 'translucenttb-welcome-not-found'
+        }
+    }
+    Start-Sleep -Seconds 5
+    if ((Get-TranslucentTB).Count -eq 0) { throw 'TranslucentTB started, then ended within 5 s' }
+}
+
+function Stop-TranslucentTB {
+    Get-TranslucentTB | Stop-Process -Force
+    Wait-Until -TimeoutMs 10000 -What 'TranslucentTB ended' -Condition { (Get-TranslucentTB).Count -eq 0 } | Out-Null
+}

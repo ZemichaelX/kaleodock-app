@@ -1,32 +1,33 @@
 //! Keeps the primary taskbar hidden. Windows shows it again on some events
 //! (Start menu, resume, display changes); a WinEvent hook tells us the moment
-//! it does, so there is no polling.
+//! it does, so there is no polling. If it keeps coming back (another
+//! taskbar tool fighting us), it is left visible for 30 s, then hidden
+//! again.
 
 use std::cell::Cell;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
 use windows::Win32::UI::WindowsAndMessaging::{
-    EVENT_OBJECT_SHOW, GetWindowThreadProcessId, OBJID_WINDOW, SW_HIDE, ShowWindowAsync,
-    WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS,
+    EVENT_OBJECT_SHOW, GetWindowThreadProcessId, IsWindowVisible, KillTimer, OBJID_WINDOW, SW_HIDE,
+    SetTimer, ShowWindowAsync, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS,
 };
 
-/// If Windows shows the taskbar more often than this, something is fighting
-/// us (another taskbar tool, a shell bug). We stop instead of spinning.
-const MAX_REHIDES_PER_WINDOW: u32 = 10;
-const RATE_WINDOW: Duration = Duration::from_secs(5);
+use crate::taskbar::{Reshown, ShowRate};
 
 #[derive(Clone, Copy)]
 struct Target {
     taskbar: HWND,
-    window_start: Instant,
-    count: u32,
+    rate: ShowRate,
+    /// Paused after a fight: the timer that ends the pause.
+    pause: Option<usize>,
 }
 
 thread_local! {
     // The hook callback has no user-data pointer, so its state lives here.
-    // Out-of-context hooks call back on the thread that installed them.
+    // Out-of-context hooks and thread timers call back on the thread that
+    // installed them.
     static TARGET: Cell<Option<Target>> = const { Cell::new(None) };
 }
 
@@ -46,10 +47,11 @@ impl RehideHook {
         if explorer_pid == 0 {
             return None;
         }
+        end_pause();
         TARGET.set(Some(Target {
             taskbar,
-            window_start: Instant::now(),
-            count: 0,
+            rate: ShowRate::new(Instant::now()),
+            pause: None,
         }));
         // SAFETY: `on_show` matches WINEVENTPROC and lives for the program;
         // out-of-context hooks need no DLL.
@@ -74,9 +76,21 @@ impl RehideHook {
 
 impl Drop for RehideHook {
     fn drop(&mut self) {
+        end_pause();
         TARGET.set(None);
         // SAFETY: `self.hook` came from SetWinEventHook and is removed once.
         let _ = unsafe { UnhookWinEvent(self.hook) };
+    }
+}
+
+/// Stops a pause's timer, if one runs.
+fn end_pause() {
+    if let Some(mut target) = TARGET.get()
+        && let Some(timer) = target.pause.take()
+    {
+        // SAFETY: a thread timer we set; killing it twice is harmless.
+        let _ = unsafe { KillTimer(None, timer) };
+        TARGET.set(Some(target));
     }
 }
 
@@ -95,20 +109,47 @@ unsafe extern "system" fn on_show(
     let Some(mut target) = TARGET.get() else {
         return;
     };
-    if target.taskbar != hwnd {
+    if target.taskbar != hwnd || target.pause.is_some() {
         return;
     }
-    if target.window_start.elapsed() > RATE_WINDOW {
-        target.window_start = Instant::now();
-        target.count = 0;
-    }
-    target.count += 1;
-    if target.count > MAX_REHIDES_PER_WINDOW {
-        tracing::warn!("the taskbar keeps coming back; leaving it visible");
-        TARGET.set(None);
-        return;
+    if target.rate.shown(Instant::now()) == Reshown::Pause {
+        let ms = u32::try_from(ShowRate::PAUSE.as_millis()).unwrap_or(u32::MAX);
+        // SAFETY: a thread timer (no window); `resume` matches TIMERPROC
+        // and lives for the program.
+        let timer = unsafe { SetTimer(None, 0, ms, Some(resume)) };
+        tracing::warn!(
+            pause_s = ShowRate::PAUSE.as_secs(),
+            "the taskbar keeps coming back (another taskbar tool?); leaving it visible for a while"
+        );
+        // Without a timer the pause would never end: keep hiding instead.
+        if timer != 0 {
+            target.pause = Some(timer);
+            TARGET.set(Some(target));
+            return;
+        }
     }
     TARGET.set(Some(target));
     // SAFETY: posts a hide to the taskbar window; any handle is accepted.
     let _ = unsafe { ShowWindowAsync(hwnd, SW_HIDE) };
+}
+
+/// The pause is over: hide the taskbar again if it is showing.
+unsafe extern "system" fn resume(_hwnd: HWND, _msg: u32, timer: usize, _time: u32) {
+    // SAFETY: the thread timer that called us; one-shot.
+    let _ = unsafe { KillTimer(None, timer) };
+    let Some(mut target) = TARGET.get() else {
+        return;
+    };
+    if target.pause != Some(timer) {
+        return;
+    }
+    target.pause = None;
+    target.rate = ShowRate::new(Instant::now());
+    TARGET.set(Some(target));
+    // SAFETY: reads a flag of any window handle.
+    if unsafe { IsWindowVisible(target.taskbar) }.as_bool() {
+        tracing::info!("hiding the taskbar again after the pause");
+        // SAFETY: posts a hide to the taskbar window; any handle is accepted.
+        let _ = unsafe { ShowWindowAsync(target.taskbar, SW_HIDE) };
+    }
 }
