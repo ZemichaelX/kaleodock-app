@@ -23,8 +23,9 @@
 # screen for a window of the old shape, or the red close button), a resize
 # cursor over the dock's glass, panel content that is another panel's or
 # not the panel's own once shown, a panel going from hidden to shown (or
-# back) in one frame, a panel changing after it was shown, or an open tray
-# tile with no glyph. Frames that fail are saved as PNGs and printed into
+# back) in one frame, a panel changing after it was shown, an open tray
+# tile with no glyph, or an open tile not in the open look (Figma Panel =
+# Open: the 2 px accent ring, the glyph in ink). Frames that fail are saved as PNGs and printed into
 # the log (PNG64 lines) beside the frame before them. Frames are grabbed
 # from the band the dock and its panels use, as fast as the runner allows.
 # -Expect clean: fail on any glitch. -Expect caught: fail unless glitches 1,
@@ -276,6 +277,10 @@ function Join-Box($A, $B) {
     return @([Math]::Min($A[0], $B[0]), [Math]::Min($A[1], $B[1]), [Math]::Max($A[2], $B[2]), [Math]::Max($A[3], $B[3]))
 }
 
+function Get-OpenLook($Rec, $Shot, $Tile) {
+    [KaleoCi.Watch]::OpenLook($Shot.Pixels, $Rec.Width, $Tile.Left - $Rec.X, $Tile.Top - $Rec.Y, $Tile.Width, $Tile.Height)
+}
+
 function Get-Ink($Rec, $Shot, $Tile) {
     [KaleoCi.Watch]::Ink($Shot.Pixels, $Rec.Width, $Tile.Left - $Rec.X, $Tile.Top - $Rec.Y, $Tile.Width, $Tile.Height)
 }
@@ -355,6 +360,16 @@ function Watch-Panel([string]$Scenario, $From, $To, [scriptblock]$Act, [int]$Ms 
             }
             $prev = $c
         }
+        # The tile whose panel is shown, in its last frame: the accent ring
+        # of the open look (Figma Panel = Open) on all three sides sampled.
+        if ($To -and $shownAt -ge 0 -and $shots.Count) {
+            $last = $shots.Count - 1
+            $look = Get-OpenLook $rec $shots[$last] $To.Tile
+            if ($look[0] -lt 3) {
+                $t = $To.Tile
+                Found 'tile look' $Scenario "the open $($To.Label) tile has $($look[0]) of 3 ring samples" $rec $shots $last @(($t.Left - $t.Width), ($t.Top - $t.Height), ($t.Left + 2 * $t.Width), ($t.Top + 2 * $t.Height))
+            }
+        }
         if (-not $script:traced.Contains($Scenario)) {
             [void]$script:traced.Add($Scenario)
             Note "  - $Scenario, $($shots.Count) frames at $($rec.Rate().ToString('0')) fps: $($trace -join ' | ')"
@@ -374,6 +389,7 @@ function Watch-Tile([string]$Scenario, $Tile, [double]$ClosedInk) {
         $shots = $rec.Finish()
         $script:rates.Add($rec.Rate())
         $inks = [Collections.Generic.List[string]]::new()
+        $looks = [Collections.Generic.List[string]]::new()
         $flagged = $false
         for ($i = 0; $i -lt $shots.Count; $i++) {
             if (-not $shots[$i].Shown[1]) { continue }
@@ -386,10 +402,22 @@ function Watch-Tile([string]$Scenario, $Tile, [double]$ClosedInk) {
                 $flagged = $true
                 Found 'tile glyph' $Scenario "the open tile has ink $($ink.ToString('0.000')), closed $($ClosedInk.ToString('0.000')), the pointer on it" $rec $shots $i @($x, $y, ($x + 3 * $Tile.Width), ($y + 3 * $Tile.Height))
             }
+            # Once its panel is on screen, the open look (Figma Panel = Open):
+            # the accent ring on all three sides sampled, and the glyph in ink
+            # (on a glyph-only tile, where the glyph is all there is).
+            if (-not $flagged -and $i -ge $shots.Count - 10) {
+                $look = Get-OpenLook $rec $shots[$i] $Tile
+                $looks.Add("ring $($look[0]) sat $($look[1].ToString('0.00'))")
+                $glyphOnly = $Tile.Width -le 1.3 * $Tile.Height
+                if ($look[0] -lt 3 -or ($glyphOnly -and $look[1] -gt 0.3)) {
+                    $flagged = $true
+                    Found 'tile look' $Scenario "the open tile has $($look[0]) of 3 ring samples and glyph saturation $($look[1].ToString('0.00')), the pointer on it" $rec $shots $i @($x, $y, ($x + 3 * $Tile.Width), ($y + 3 * $Tile.Height))
+                }
+            }
         }
         if (-not $script:traced.Contains($Scenario)) {
             [void]$script:traced.Add($Scenario)
-            Note "  - $Scenario, ink while open (closed $($ClosedInk.ToString('0.00'))): $($inks -join ' ')"
+            Note "  - $Scenario, ink while open (closed $($ClosedInk.ToString('0.00'))): $($inks -join ' '); look at the end: $($looks -join ', ')"
         }
     } finally { $rec.Dispose() }
 }
@@ -808,6 +836,7 @@ $groups = [ordered]@{
     '2. caption on switching, minimising, a toast or a tone flip' = { $_.Kind -eq 'caption' -and $_.Scenario -notlike 'hover*' }
     '3. panel content, pop or late change' = { $_.Kind -like 'panel*' }
     '4. open tile with no glyph' = { $_.Kind -eq 'tile glyph' }
+    'open tile not in the open look (ring, ink glyph)' = { $_.Kind -eq 'tile look' }
     'other' = { $_.Kind -eq 'watcher stopped' -or ($_.Kind -eq 'resize cursor' -and $_.Scenario -notlike 'hover*') }
 }
 $seen = @{}
@@ -830,7 +859,8 @@ if ($Expect -eq 'caught') {
     # those frames is still judged; none seen is said, not passed over.
     $two = '2. caption on switching, minimising, a toast or a tone flip'
     if ($seen[$two] -eq 0) { Write-Host "::warning::$Name`: the runner did not bring the caption back on switching or minimising" }
-    $missed = @($groups.Keys | Where-Object { $_ -ne 'other' -and $_ -ne $two -and $seen[$_] -eq 0 })
+    $look = 'open tile not in the open look (ring, ink glyph)'
+    $missed = @($groups.Keys | Where-Object { $_ -ne 'other' -and $_ -ne $two -and $_ -ne $look -and $seen[$_] -eq 0 })
     if ($missed.Count -or $seen['other']) {
         Write-Host "::error::the watcher did not see on $Name`: $($missed -join '; ')$(if ($seen['other']) { ' (and it stopped early)' })"
         exit 1

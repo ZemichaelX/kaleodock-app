@@ -5,7 +5,7 @@ import { useCoreValue } from "../ipc/useCoreValue";
 import { Icon } from "../design/Icon";
 import { batteryIcon, networkIcon, soundIcon } from "../design/iconState";
 import { TOOLTIP_DWELL_MS } from "../dock/usePreviewTrigger";
-import { clockFormatter } from "./clock";
+import { clockFormatter, shortTimeFormatter } from "./clock";
 import { MirroredIcons } from "./MirroredIcons";
 import { useNow } from "./useNow";
 import { useTileOrder } from "./useTileOrder";
@@ -331,20 +331,64 @@ function SoundTile({ sound, core, slot, open }: { sound: Sound; core: TrayCore; 
   );
 }
 
-function ClockTile({
+/**
+ * What the clock tile adds beside the date (Figma 425:22900, Status): the
+ * next event when one starts within 15 minutes, else the Do Not Disturb
+ * moon, else a dot for notifications waiting. One at a time, in that order.
+ */
+export type ClockStatus =
+  | { kind: "none" }
+  | { kind: "quiet" }
+  | { kind: "notifications" }
+  | { kind: "nextEvent"; at: Date };
+
+/** The Do Not Disturb moon (Figma 977:59624), in ink/secondary. */
+function Moon() {
+  return (
+    <svg className="clock-moon" width="7.34" height="8.01" viewBox="0 0 7.34473 8.01465" aria-hidden="true">
+      <path d="M3.72949 0C3.29961 0.63908 3.0498 1.40919 3.0498 2.2373C3.04991 4.45316 4.84568 6.24984 7.06152 6.25C7.15669 6.25 7.25121 6.24382 7.34473 6.2373C6.62442 7.30926 5.40124 8.01458 4.0127 8.01465C1.79676 8.01465 0.00017162 6.21883 0 4.00293C0 1.88203 1.64551 0.145211 3.72949 0Z" />
+    </svg>
+  );
+}
+
+/** How Narrator reads the status after the time and day. */
+function statusLabel(status: ClockStatus, eventTime: string | null): string {
+  switch (status.kind) {
+    case "none":
+      return "";
+    case "quiet":
+      return ", Do not disturb is on";
+    case "notifications":
+      return ", new notifications";
+    case "nextEvent":
+      return `, next event at ${eventTime ?? ""}`;
+  }
+}
+
+/**
+ * The clock tile (Figma "Dock tile/Clock" A3b, 425:22900): the time in
+ * Display/S, a hairline, then the day over the date in Text/Caps. Bare at
+ * rest, the well on hover, raised with the accent ring while its flyout is
+ * open. Its status sits by the date (ClockStatus).
+ */
+export function ClockTile({
   clock,
+  status,
   core,
   slot,
   open,
 }: {
   clock: TrayView["clock"];
+  status: ClockStatus;
   core: TrayCore;
   slot: SlotProps;
   open: boolean;
 }) {
   const format = useMemo(() => clockFormatter(clock), [clock]);
+  const eventFormat = useMemo(() => shortTimeFormatter(clock), [clock]);
   const now = useNow(clock.seconds);
   const text = format(now);
+  const eventTime = status.kind === "nextEvent" ? eventFormat(status.at) : null;
   const openMenu = (event: MouseEvent | KeyboardEvent, keyboard: boolean) => {
     event.preventDefault();
     event.stopPropagation();
@@ -356,10 +400,11 @@ function ClockTile({
       {...slot}
       className="tile tile-clock"
       data-seconds={clock.seconds ? "" : undefined}
+      data-status={status.kind}
       data-panel={panelState(open)}
       data-opener="clock"
       aria-expanded={open}
-      aria-label={`${text.time}, ${text.day}`}
+      aria-label={`${text.time}, ${text.day}${statusLabel(status, eventTime)}`}
       onClick={(event) => {
         openPanel(core, "clock", event);
       }}
@@ -375,7 +420,29 @@ function ClockTile({
         {text.seconds && <span className="clock-seconds">{text.seconds}</span>}
         {text.tail}
       </time>
-      <span className="clock-day">{text.day}</span>
+      <span className="clock-divider" aria-hidden="true" />
+      <span className="clock-date" aria-hidden="true">
+        {eventTime === null ? (
+          <>
+            <span className="clock-day">
+              {text.weekday}
+              {status.kind === "notifications" && <span className="clock-dot" />}
+            </span>
+            <span className="clock-line">
+              {text.date}
+              {status.kind === "quiet" && <Moon />}
+            </span>
+          </>
+        ) : (
+          <>
+            <span className="clock-day">{`${text.weekday} ${text.date}`}</span>
+            <span className="clock-line clock-event">
+              <span className="clock-dot" />
+              {eventTime}
+            </span>
+          </>
+        )}
+      </span>
     </button>
   );
 }
@@ -385,6 +452,7 @@ interface TrayProps {
 }
 
 const NO_ORDER: readonly TrayTile[] = ["battery", "wifi", "sound", "clock"];
+const NO_STATUS: ClockStatus = { kind: "none" };
 
 /**
  * The tray tiles at the dock's end (Figma "Dock system tiles" 425:22901):
@@ -419,7 +487,9 @@ export function Tray({ core }: TrayProps) {
       case "sound":
         return tray.sound && <SoundTile key={key} sound={tray.sound} core={core} slot={slot} open={open(key)} />;
       case "clock":
-        return <ClockTile key={key} clock={tray.clock} core={core} slot={slot} open={open(key)} />;
+        return (
+          <ClockTile key={key} clock={tray.clock} status={NO_STATUS} core={core} slot={slot} open={open(key)} />
+        );
     }
   };
   return (

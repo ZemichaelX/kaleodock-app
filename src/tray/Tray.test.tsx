@@ -2,7 +2,8 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { MirroredIcon, PanelView, PxRect, TrayCore, TrayTile, TrayView } from "../ipc/core";
-import { Tray, batteryLabel, batteryLevel, wifiLabel } from "./Tray";
+import { ClockTile, Tray, batteryLabel, batteryLevel, wifiLabel } from "./Tray";
+import type { ClockStatus } from "./Tray";
 import { withShown } from "./useTileOrder";
 import { TOOLTIP_DWELL_MS } from "../dock/usePreviewTrigger";
 import { fakeIconCore } from "../test/fakeIcons";
@@ -209,7 +210,8 @@ describe("Tray", () => {
         vi.advanceTimersByTime(600);
       });
       expect(time()).toBe("21:27:09");
-      expect(document.querySelector(".clock-day")?.textContent).toBe("Sat 5 Dec");
+      expect(document.querySelector(".clock-day")?.textContent).toBe("Sat");
+      expect(document.querySelector(".clock-line")?.textContent).toBe("5 Dec");
     } finally {
       vi.useRealTimers();
     }
@@ -543,5 +545,66 @@ describe("Other apps' icons", () => {
     expect(css).toMatch(/\.mirrors \{[^}]*gap: inherit;/);
     expect(css).toMatch(/\.mirror \{[^}]*width: 40px;[^}]*height: 40px;/);
     expect(css).toMatch(/\.mirror-picture \{[^}]*width: 20px;[^}]*height: 20px;/);
+  });
+});
+
+describe("clock tile A3b (Figma 425:22900)", () => {
+  const slot = { style: {}, "data-tile": "clock" } as unknown as Parameters<typeof ClockTile>[0]["slot"];
+  const drawn = (status: ClockStatus, open = false) => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 11, 5, 21, 27, 8));
+    try {
+      const view = render(
+        <ClockTile clock={desk.clock} status={status} core={fakeCore().core} slot={slot} open={open} />,
+      );
+      return view.container.querySelector<HTMLButtonElement>(".tile-clock");
+    } finally {
+      vi.useRealTimers();
+    }
+  };
+
+  it("draws the time, a hairline, the day over the date", () => {
+    const tile = drawn({ kind: "none" });
+    expect(tile?.querySelector(".clock-time")?.textContent).toBe("21:27");
+    expect(tile?.querySelector(".clock-divider")).not.toBeNull();
+    expect(tile?.querySelector(".clock-day")?.textContent).toBe("Sat");
+    expect(tile?.querySelector(".clock-line")?.textContent).toBe("5 Dec");
+    expect(tile?.getAttribute("aria-label")).toBe("21:27, Sat 5 Dec");
+  });
+
+  it("puts the moon after the date while Do Not Disturb is on", () => {
+    const tile = drawn({ kind: "quiet" });
+    expect(tile?.querySelector(".clock-line .clock-moon")).not.toBeNull();
+    expect(tile?.getAttribute("aria-label")).toBe("21:27, Sat 5 Dec, Do not disturb is on");
+  });
+
+  it("puts a dot after the day for notifications waiting", () => {
+    const tile = drawn({ kind: "notifications" });
+    expect(tile?.querySelector(".clock-day .clock-dot")).not.toBeNull();
+    expect(tile?.querySelector(".clock-moon")).toBeNull();
+  });
+
+  it("gives the next event the second line, the date joining the day", () => {
+    const tile = drawn({ kind: "nextEvent", at: new Date(2026, 11, 5, 21, 40) });
+    expect(tile?.querySelector(".clock-day")?.textContent).toBe("Sat 5 Dec");
+    expect(tile?.querySelector(".clock-event")?.textContent).toBe("21:40");
+    expect(tile?.getAttribute("aria-label")).toBe("21:27, Sat 5 Dec, next event at 21:40");
+  });
+
+  it("is marked open while its flyout is on screen", () => {
+    expect(drawn({ kind: "none" }, true)?.getAttribute("data-panel")).toBe("open");
+  });
+});
+
+describe("open tiles (Figma Panel = Open)", () => {
+  const css = readFileSync("src/tray/Tray.css", "utf8");
+
+  it("are page/raised with a 2 px accent/tile ring and keep their ink", () => {
+    const rule = /\.dock-band \.tray \.tile\[data-panel="open"\] \{([^}]*)\}/.exec(css)?.[1] ?? "";
+    expect(rule).toContain("background: var(--kd-page-raised)");
+    expect(rule).toContain("border-color: var(--kd-accent-tile)");
+    expect(rule).toContain("box-shadow: inset 0 0 0 1px var(--kd-accent-tile)");
+    expect(rule).toContain("color: var(--kd-ink-primary)");
+    expect(css).not.toContain("accent-on-tile");
   });
 });

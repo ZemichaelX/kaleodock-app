@@ -14,6 +14,10 @@ export interface ClockText {
   tail: string;
   /** "Sat 5 Dec", in the user's regional format. */
   day: string;
+  /** The day line on its own: "Sat". */
+  weekday: string;
+  /** The date line on its own: "5 Dec" ("Dec 5" in en-US). */
+  date: string;
 }
 
 /** The locale as Intl takes it, or none when Windows gave a name it can't parse. */
@@ -40,6 +44,8 @@ export function clockFormatter(view: ClockView): (date: Date) => ClockText {
     hour12: view.hour12,
   });
   const day = new Intl.DateTimeFormat(locales, { weekday: "short", day: "numeric", month: "short" });
+  const weekday = new Intl.DateTimeFormat(locales, { weekday: "short" });
+  const dayMonth = new Intl.DateTimeFormat(locales, { day: "numeric", month: "short" });
   return (date) => {
     const parts = time.formatToParts(date);
     const at = parts.findIndex((part) => part.type === "second");
@@ -56,6 +62,8 @@ export function clockFormatter(view: ClockView): (date: Date) => ClockText {
       seconds: join(cut, end),
       tail: join(end),
       day: day.format(date),
+      weekday: weekday.format(date),
+      date: dayMonth.format(date),
     };
   };
 }
@@ -71,4 +79,14 @@ export function untilNextTick(now: Date, seconds: boolean): number {
   if (seconds) return 1000 - msIntoSecond + late;
   const msIntoMinute = now.getSeconds() * 1000 + msIntoSecond;
   return 60_000 - msIntoMinute + late;
+}
+
+/** A time of day without seconds in the user's format ("21:40", "9:40 PM"), for the next event. */
+export function shortTimeFormatter(view: ClockView): (date: Date) => string {
+  const format = new Intl.DateTimeFormat(localesOf(view.locale), {
+    hour: view.hour12 ? "numeric" : "2-digit",
+    minute: "2-digit",
+    hour12: view.hour12,
+  });
+  return (date) => format.format(date);
 }
