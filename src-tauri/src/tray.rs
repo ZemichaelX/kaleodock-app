@@ -190,7 +190,7 @@ pub fn open_page(page: SettingsPage) {
 /// settings.json, keeping everything else in it.
 pub fn save_seconds(seconds: bool) {
     set_seconds(seconds);
-    crate::settings_write::change("clock seconds", move |settings| {
+    crate::settings_write::change("clock: seconds", move |settings| {
         settings.dock.clock_seconds = seconds;
     });
 }
@@ -198,7 +198,7 @@ pub fn save_seconds(seconds: bool) {
 /// The tiles dragged into a new order: shown at once and saved.
 pub fn save_order(order: TrayOrder) {
     set_order(order);
-    crate::settings_write::change("tray order", move |settings| {
+    crate::settings_write::change("tray: order", move |settings| {
         settings.dock.tray_order = order;
     });
 }

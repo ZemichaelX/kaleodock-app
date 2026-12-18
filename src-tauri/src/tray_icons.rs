@@ -248,7 +248,7 @@ pub fn place(id: u32, list: List, index: usize) {
         index, "tray icons: moved"
     );
     tell(&view);
-    crate::settings_write::change("tray icon places", move |settings| {
+    crate::settings_write::change("tray icons: places", move |settings| {
         settings.tray_icons = places;
     });
 }

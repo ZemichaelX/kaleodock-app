@@ -281,8 +281,11 @@ function Get-OpenLook($Rec, $Shot, $Tile) {
     [KaleoCi.Watch]::OpenLook($Shot.Pixels, $Rec.Width, $Tile.Left - $Rec.X, $Tile.Top - $Rec.Y, $Tile.Width, $Tile.Height)
 }
 
+# The glyph's ink: in the tile's own box, or the glyph's where the tile
+# has more than its glyph (the sound tile's slider).
 function Get-Ink($Rec, $Shot, $Tile) {
-    [KaleoCi.Watch]::Ink($Shot.Pixels, $Rec.Width, $Tile.Left - $Rec.X, $Tile.Top - $Rec.Y, $Tile.Width, $Tile.Height)
+    $g = if ($Tile.Glyph) { $Tile.Glyph } else { $Tile }
+    [KaleoCi.Watch]::Ink($Shot.Pixels, $Rec.Width, $g.Left - $Rec.X, $g.Top - $Rec.Y, $g.Width, $g.Height)
 }
 
 # Records the panels' area while $Act runs and judges it against the
@@ -454,14 +457,23 @@ function Get-Tiles {
         wifi = Get-DockButton '^Wi-Fi'
         clock = Get-DockButton '^\d{1,2}:\d{2}, '
     }
-    # The sound tile opens from its own padding, right of the slider; its
-    # glyph is the mute button's. Down to its glyph it has no slider.
+    # The sound tile opens from its own padding, right of the slider. Its
+    # box is the whole tile (40 px high, 12 px padding and a 1 px border
+    # round the mute button, which overhangs the padding by 4 px, and the
+    # slider), so the open look's ring check finds the tile's own edge;
+    # its glyph's ink is the mute button's.
+    # Down to its glyph it has no slider.
     try {
         $mute = Get-DockButton '^(Mute|Unmute) ' 3000
         $slider = Get-DockButton '^(Speakers|Headphones) volume$' 3000
+        $s = $script:scale
+        $left = $mute.Left - [int](9 * $s)
+        $right = $slider.Left + $slider.Width + [int](13 * $s)
+        $top = $slider.Y - [int](20 * $s)
         $tiles['sound'] = [pscustomobject]@{
-            X = $slider.Left + $slider.Width + [int](4 * $script:scale); Y = $slider.Y
-            Left = $mute.Left; Top = $mute.Top; Width = $mute.Width; Height = $mute.Height; Name = 'sound'
+            X = $slider.Left + $slider.Width + [int](4 * $s); Y = $slider.Y
+            Left = $left; Top = $top; Width = $right - $left; Height = [int](40 * $s); Name = 'sound'
+            Glyph = $mute
         }
     } catch { Write-Host "no sound tile with a slider: $($_.Exception.Message)" }
     return $tiles

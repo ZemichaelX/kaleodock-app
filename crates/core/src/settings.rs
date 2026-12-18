@@ -358,8 +358,8 @@ impl SettingsWriter {
             .spawn(move || {
                 for (what, change) in changes {
                     match apply(&store, change) {
-                        Ok(()) => tracing::info!(what, "settings: saved"),
-                        Err(err) => tracing::warn!(what, %err, "settings: not saved"),
+                        Ok(()) => tracing::info!("{what} saved"),
+                        Err(err) => tracing::warn!(%err, "{what} not saved"),
                     }
                 }
             })?;
@@ -369,7 +369,8 @@ impl SettingsWriter {
         })
     }
 
-    /// Queues `change`; `what` names it in the log. After [`Self::finish`]
+    /// Queues `change`; `what` names it in the log ("tray: order" logs
+    /// "tray: order saved"). After [`Self::finish`]
     /// it is dropped, with a warning.
     pub fn change(&self, what: &'static str, change: impl FnOnce(&mut Settings) + Send + 'static) {
         let queue = self.queue.lock().ok();

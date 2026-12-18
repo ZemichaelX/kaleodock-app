@@ -181,6 +181,31 @@ jobs:
           name: installer-pages
           path: ${{ runner.temp }}/installer-pages/
 
+  quiet:
+    name: Do Not Disturb and Warm screen (put back on every exit)
+    needs: windows
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-installer
+          path: installer
+      - name: Switch them in the Control Center, then end the dock every way
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/quiet.ps1 -Installer $installer -OutDir "$env:RUNNER_TEMP/quiet"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: quiet
+          path: ${{ runner.temp }}/quiet/
+      - name: Logs
+        if: always()
+        shell: pwsh
+        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 120 }
+
   apps:
     name: Apps in the dock (real Windows desktop)
     needs: windows

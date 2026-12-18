@@ -138,17 +138,20 @@ fn restore_unless_running(reason: &str, ending: Ending) -> ExitCode {
             Err(_) => None,
         };
         let result = guard().restore();
-        if attempt == 1 {
-            restore_quiet(reason);
-        }
         drop(held);
         match result {
             Ok(report) => {
                 log(&format!("{reason}; restored ({report:?})"));
                 return match report.autohide_restored_to {
-                    None => ExitCode::SUCCESS,
-                    Some(true) if ending == Ending::Unexpected => verify_with_peek(),
-                    Some(_) => verify_restore(),
+                    None => {
+                        restore_quiet_unless_running(reason);
+                        ExitCode::SUCCESS
+                    }
+                    Some(true) if ending == Ending::Unexpected => verify_with_peek(reason),
+                    Some(_) => {
+                        restore_quiet_unless_running(reason);
+                        verify_restore()
+                    }
                 };
             }
             Err(GuardError::ShellUnavailable) if attempt < RESTORE_ATTEMPTS => {
@@ -157,21 +160,33 @@ fn restore_unless_running(reason: &str, ending: Ending) -> ExitCode {
             Err(err) => {
                 // The sign-in safety net stays armed and retries next time.
                 log(&format!("{reason}; restore failed: {err}"));
+                restore_quiet_unless_running(reason);
                 return ExitCode::FAILURE;
             }
         }
     }
+    restore_quiet_unless_running(reason);
     ExitCode::FAILURE
 }
 
-/// Puts the user's Do Not Disturb setting back if the dock changed it. Runs
-/// after the taskbar (which matters most), under the same instance lock.
-fn restore_quiet(reason: &str) {
+/// Puts the user's Do Not Disturb setting back if the dock changed it,
+/// unless a dock is running again (it owns the journal then). Runs after the
+/// taskbar is back and its peek has started: the taskbar matters most and
+/// never waits on this.
+fn restore_quiet_unless_running(reason: &str) {
+    let held = match instance::try_claim() {
+        Ok(Some(lock)) => Some(lock),
+        Ok(None) => return,
+        // Can't tell: putting the user's setting back is the safe side.
+        Err(_) => None,
+    };
     // SAFETY: COM for this thread, before the quiet-hours object is made;
     // a second initialisation on the same thread is harmless.
     let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
     let quiet = QuietGuard::new(ShellQuietHours, QuietStore::in_dir(&paths::data_dir()));
-    match quiet.restore() {
+    let restored = quiet.restore();
+    drop(held);
+    match restored {
         Ok(QuietRestore::Nothing) => {}
         Ok(done) => log(&format!("{reason}; Do Not Disturb: {done:?}")),
         // The journal stays: the next start or the sign-in safety net tries
@@ -183,10 +198,11 @@ fn restore_quiet(reason: &str) {
 /// After an unexpected end the restored taskbar is back but auto-hidden,
 /// and the screen's edge looks empty. Shows it for a moment while the
 /// restore is verified; the auto-hide setting itself is left alone.
-fn verify_with_peek() -> ExitCode {
+fn verify_with_peek(reason: &str) -> ExitCode {
     let peek = std::thread::Builder::new()
         .name("peek".to_owned())
         .spawn(|| peek_primary(PEEK_FOR));
+    restore_quiet_unless_running(reason);
     let verified = verify_restore();
     match peek.map(std::thread::JoinHandle::join) {
         Ok(Ok(Peek::Shown)) => log("showed the auto-hidden taskbar for 3 s"),

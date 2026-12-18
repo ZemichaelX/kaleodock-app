@@ -42,6 +42,7 @@ public struct Box { public int Left, Top, Right, Bottom; }
 '@
 
 Add-Type -Path (Join-Path $PSScriptRoot 'Frames.cs')
+Add-Type -Path (Join-Path $PSScriptRoot 'Quiet.cs')
 
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $work = Join-Path ([IO.Path]::GetTempPath()) 'kaleo-design'
@@ -925,7 +926,11 @@ function Test-TrayTiles {
         @{ Shot = 'd-full-connecting-silent'; Scales = @(100); Name = '^Battery 100%, plugged in$'; Json = (New-TraySample 100 $false $true @{ state = 'connecting' } 0 $false $false 'de-DE' $false) }
         @{ Shot = 'd2-wired'; Scales = @(100, 125); Name = '^Battery 54%$'; Json = (New-TraySample 54 $false $false @{ state = 'wired'; link = 'internet' } 64 $false $false 'en-GB' $false) }
         @{ Shot = 'd3-wired-no-internet'; Scales = @(100); Name = '^Battery 53%$'; Json = (New-TraySample 53 $false $false @{ state = 'wired'; link = 'local' } 64 $false $false 'en-GB' $false) }
+        # Windows' own Do Not Disturb on (the runner's, switched as Windows'
+        # button does): the clock's moon after the date (Figma 977:59624).
+        @{ Shot = 'f-clock-do-not-disturb'; Scales = @(100, 125); Name = '^Battery 82%$'; Quiet = $true; Json = (New-TraySample 82 $false $false @{ state = 'connected'; name = 'Home'; bars = 4 } 64 $false $false 'en-GB' $false) }
     )
+    $runnerQuiet = [KaleoCi.Quiet]::Get()
     foreach ($tone in 'light', 'dark') {
         Set-Tone $tone
         foreach ($sample in $samples) {
@@ -935,6 +940,7 @@ function Test-TrayTiles {
                 $script:prefix = "$percent-$tone-tray"
                 Write-Host "== Tray tiles $($sample.Shot) at $percent%, $tone"
                 $env:KALEO_TRAY_SAMPLE = $sample.Json
+                [KaleoCi.Quiet]::Set($(if ($sample.Quiet) { 'Microsoft.QuietHoursProfile.PriorityOnly' } else { $runnerQuiet }))
                 $at = Get-LogLength
                 $run = Start-Dock $bench 'renderer-limit'
                 Remove-Item Env:\KALEO_TRAY_SAMPLE -ErrorAction SilentlyContinue
@@ -942,6 +948,10 @@ function Test-TrayTiles {
                     Wait-Until -TimeoutMs 10000 -What 'tray ready' -Condition { (Read-LogSince $at) -match 'tray: showing the sample' } | Out-Null
                     [void](Wait-Button $sample.Name 5000)
                     Assert ($null -ne $script:found) "$script:prefix $($sample.Shot): the battery tile reads $($sample.Name)"
+                    if ($sample.Quiet) {
+                        [void](Wait-Button 'Do not disturb is on$' 5000)
+                        Assert ($null -ne $script:found) "$script:prefix $($sample.Shot): the clock says Do not disturb is on"
+                    }
                     Move-Pointer 0 0
                     Start-Sleep -Milliseconds 600
                     Save-Tray $sample.Shot $scale
@@ -1083,6 +1093,7 @@ function Test-TrayTiles {
             }
         }
     }
+    [KaleoCi.Quiet]::Set($runnerQuiet)
     Set-DisplayScale 100
 }
 
