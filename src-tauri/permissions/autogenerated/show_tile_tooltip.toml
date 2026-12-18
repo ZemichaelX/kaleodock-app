@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-show-tile-tooltip"
+description = "Enables the show_tile_tooltip command without any pre-configured scope."
+commands.allow = ["show_tile_tooltip"]
+
+[[permission]]
+identifier = "deny-show-tile-tooltip"
+description = "Denies the show_tile_tooltip command without any pre-configured scope."
+commands.deny = ["show_tile_tooltip"]

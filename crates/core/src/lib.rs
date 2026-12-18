@@ -11,9 +11,11 @@
 
 pub mod appbar;
 pub mod apps;
+pub mod control;
 pub mod diagnostics;
 pub mod flyout;
 pub mod menu;
+pub mod notes;
 pub mod preview;
 pub mod settings;
 pub mod shadow;
@@ -22,6 +24,9 @@ pub mod taskbar;
 pub mod tokens;
 pub mod tone;
 pub mod tracker;
+pub mod tray;
+pub mod tray_pictures;
+pub mod tray_places;
 #[cfg(windows)]
 pub mod win;
 

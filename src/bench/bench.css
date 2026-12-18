@@ -1,7 +1,7 @@
 .bench-surface {
   height: 100%;
   border-radius: var(--kd-radius-pill);
-  background: var(--kd-glass-clear-fill);
+  background: var(--kd-glass-clear);
   border: 1px solid var(--kd-rim-edge);
   box-sizing: border-box;
 }

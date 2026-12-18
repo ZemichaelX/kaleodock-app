@@ -2,6 +2,19 @@ import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import type { PointerEvent, RefObject } from "react";
 import { atRest, shifts, slideTo, step, still, targetScale } from "./magnify";
 import type { Slide, Spring } from "./magnify";
+import { grownBox, RAISED_FROM } from "./raised";
+import type { Box } from "./raised";
+import type { DockPlacement } from "../ipc/core";
+
+/**
+ * Where the magnified icons are told: each frame gets the boxes they
+ * cover (CSS px, from the window's top left), empty once none is.
+ * `edge`: the screen edge the dock is on, which they grow away from.
+ */
+export interface Raise {
+  edge: DockPlacement["edge"];
+  report: (boxes: readonly Box[]) => void;
+}
 
 /**
  * A drag in progress: the dragged slot sits `offset` px from its rest
@@ -73,10 +86,50 @@ function slide(motion: Motion, keys: ReadonlySet<string>, dt: number, animate: b
 }
 
 /**
+ * The boxes the magnified slots cover. A slot counts at the bigger of its
+ * spring and its target, so a growing icon's box is ahead of it, never
+ * behind (the core clips the window to these and the glass).
+ */
+function raisedBoxes(
+  list: HTMLElement,
+  slots: readonly HTMLElement[],
+  scales: readonly number[],
+  targets: readonly number[],
+  shiftOf: (at: number) => number,
+  dragged: (at: number) => boolean,
+  raise: Raise,
+): Box[] {
+  const boxes: Box[] = [];
+  let origin: { x: number; y: number } | null = null;
+  const vertical = raise.edge === "left" || raise.edge === "right";
+  for (const [at, slot] of slots.entries()) {
+    const scale = Math.max(scales[at] ?? 1, targets[at] ?? 1);
+    if (scale < RAISED_FROM || dragged(at)) continue;
+    if (!origin) {
+      const rect = list.getBoundingClientRect();
+      origin = { x: rect.left + list.clientLeft, y: rect.top + list.clientTop };
+    }
+    const shift = shiftOf(at);
+    const left = origin.x + slot.offsetLeft + (vertical ? 0 : shift);
+    const top = origin.y + slot.offsetTop + (vertical ? shift : 0);
+    const rest = { left, top, right: left + slot.offsetWidth, bottom: top + slot.offsetHeight };
+    boxes.push(grownBox(rest, scale, raise.edge));
+  }
+  return boxes;
+}
+
+/**
  * One frame: steps every slot's spring toward its target and writes the
  * transforms. Returns whether anything is still moving.
  */
-function advance(motion: Motion, list: HTMLElement, vertical: boolean, now: number, animate: boolean): boolean {
+function advance(
+  motion: Motion,
+  list: HTMLElement,
+  vertical: boolean,
+  now: number,
+  animate: boolean,
+  raise: Raise | null,
+): boolean {
   const slots = [...list.querySelectorAll<HTMLElement>("[data-slot]")];
   const dt = motion.last ? Math.min((now - motion.last) / 1000, 0.05) : 1 / 60;
   motion.last = now;
@@ -88,6 +141,7 @@ function advance(motion: Motion, list: HTMLElement, vertical: boolean, now: numb
   const pitch = first && second ? start(second) - start(first) : size;
   let moving = false;
   const scales: number[] = [];
+  const targets: number[] = [];
   const keys = new Set<string>();
   // An app dragged off the dock leaves the dock at rest, unmagnified.
   const pointer = motion.drag?.away ? null : motion.pointer;
@@ -104,6 +158,7 @@ function advance(motion: Motion, list: HTMLElement, vertical: boolean, now: numb
     const next = settled ? { value: target, velocity: 0 } : spring;
     motion.springs.set(key, next);
     scales.push(next.value);
+    targets.push(target);
   }
   for (const key of motion.springs.keys()) {
     if (!keys.has(key)) motion.springs.delete(key);
@@ -111,18 +166,24 @@ function advance(motion: Motion, list: HTMLElement, vertical: boolean, now: numb
   if (slide(motion, keys, dt, animate)) moving = true;
   const moved = shifts(scales, size);
   const drag = motion.drag;
+  const isDragged = (at: number) => drag !== null && drag.key === slots[at]?.dataset.slot;
+  // The dragged slot follows the pointer exactly; the others add their
+  // slide to magnify's shift.
+  const shiftOf = (at: number) =>
+    drag !== null && isDragged(at)
+      ? drag.offset
+      : (moved[at] ?? 0) + (motion.slides.get(slots[at]?.dataset.slot ?? "")?.value ?? 0);
+  // Measured before this frame's transforms are written: layout only.
+  if (raise) raise.report(raisedBoxes(list, slots, scales, targets, shiftOf, isDragged, raise));
   for (const [at, slot] of slots.entries()) {
-    const key = slot.dataset.slot ?? "";
-    const dragged = drag?.key === key;
-    // The dragged slot follows the pointer exactly; the others add their
-    // slide to magnify's shift.
-    const shift = dragged ? drag.offset : (moved[at] ?? 0) + (motion.slides.get(key)?.value ?? 0);
+    const dragged = isDragged(at);
+    const shift = shiftOf(at);
     const scale = scales[at] ?? 1;
     // The dragged icon is lifted in its glass tile (Apps.css), unmagnified;
     // off the dock it hides, and its place stays open.
     if (dragged) slot.dataset.dragging = "";
     else delete slot.dataset.dragging;
-    if (dragged && drag.away) slot.dataset.away = "";
+    if (dragged && drag?.away) slot.dataset.away = "";
     else delete slot.dataset.away;
     slot.style.transform = shift === 0 ? "" : `translate${vertical ? "Y" : "X"}(${String(shift)}px)`;
     const art = slot.querySelector<HTMLElement>("[data-art]");
@@ -136,9 +197,15 @@ function advance(motion: Motion, list: HTMLElement, vertical: boolean, now: numb
  * while something moves, writing transforms straight to the elements (no
  * React render per frame), and stops when every slot is at rest.
  * `vertical`: the dock is on the left or right edge. The list must be the
- * slots' offset parent (positioned).
+ * slots' offset parent (positioned). `raise`, when given, is told where
+ * the magnified icons are on every frame.
  */
-export function useMagnify(list: RefObject<HTMLElement | null>, vertical: boolean, enabled: boolean): Magnify {
+export function useMagnify(
+  list: RefObject<HTMLElement | null>,
+  vertical: boolean,
+  enabled: boolean,
+  raise: Raise | null = null,
+): Magnify {
   const motion = useRef<Motion>({
     pointer: null,
     springs: new Map(),
@@ -155,9 +222,9 @@ export function useMagnify(list: RefObject<HTMLElement | null>, vertical: boolea
     const state = motion.current;
     loop.current = (now) => {
       const element = list.current;
-      return element !== null && advance(state, element, vertical, now, enabled);
+      return element !== null && advance(state, element, vertical, now, enabled, raise);
     };
-  }, [list, vertical, enabled]);
+  }, [list, vertical, enabled, raise]);
 
   useEffect(() => {
     const state = motion.current;

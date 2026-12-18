@@ -1,0 +1,412 @@
+/* The Control Center (Figma 882:43423): a panel of the shared glass
+   (styles/glass.css), 360 px wide, 16 px padding, radius 20. Six tiles in
+   rows of two, then volume, the playback devices and the microphone,
+   brightness, a divider and the battery with the gear. The core sizes the
+   window to the panel (src-tauri/src/panel.rs), blurs what is behind it,
+   rounds it to the panel and puts the shared drop shadow under it.
+   Glyphs are Figma's SVGs used as masks, so they take the ink of where they
+   sit: on a tile that is on, accent/on-tile. */
+.cc {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 360px;
+  /* 16 px in from the outer edge: 15 inside the glass's 1 px rim. */
+  padding: 15px;
+  overflow: clip;
+  overflow-clip-margin: 1px;
+  border-radius: 20px;
+  color: var(--kd-ink-primary);
+  font-family: var(--kd-type-text-label-family);
+  font-size: var(--kd-type-text-label-size);
+  font-weight: var(--kd-type-text-label-weight);
+  line-height: var(--kd-type-text-label-line);
+  letter-spacing: var(--kd-type-text-label-tracking);
+  /* Its way on and off the screen (docs/windows.md, Panels), on the
+     compositor: drawn invisible, then in with the Island's new content
+     timing and out with its old content timing. The core fades the
+     shadow over the same times (panel.rs FADE_IN, FADE_OUT). */
+  --panel-in: var(--kd-dur-island-new-content-in);
+  --panel-out: var(--kd-dur-island-old-content-out);
+  --panel-rise: 8px;
+  opacity: 0;
+  transform: translateY(var(--panel-rise)) scale(0.98);
+  transform-origin: 50% 100%;
+}
+
+.cc[data-stage="show"] {
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity var(--panel-in) var(--kd-ease-standard),
+    transform var(--panel-in) var(--kd-ease-standard);
+}
+
+/* A panel first drawn already shown (its page was late) still fades in. */
+@starting-style {
+  .cc[data-stage="show"] {
+    opacity: 0;
+    transform: translateY(var(--panel-rise)) scale(0.98);
+  }
+}
+
+.cc[data-stage="leave"] {
+  opacity: 0;
+  transform: translateY(calc(var(--panel-rise) / 2)) scale(0.99);
+  transition:
+    opacity var(--panel-out) var(--kd-ease-exit),
+    transform var(--panel-out) var(--kd-ease-exit);
+}
+
+.cc button {
+  margin: 0;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  cursor: default;
+  outline: none;
+}
+
+.cc button:focus-visible,
+.cc-slider:focus-visible {
+  outline: 2px solid var(--kd-accent-base);
+  outline-offset: 2px;
+}
+
+.cc-main {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.cc-glyph {
+  flex: none;
+  background: currentColor;
+  mask: var(--cc-glyph) center / contain no-repeat;
+}
+
+.cc-glyph-16 {
+  width: 16px;
+  height: 16px;
+}
+
+.cc-glyph-20 {
+  width: 20px;
+  height: 20px;
+}
+
+.cc-glyph[data-glyph="brightness"] {
+  --cc-glyph: url("./icons/brightness-16.svg");
+}
+.cc-glyph[data-glyph="chevron-right"] {
+  --cc-glyph: url("./icons/chevron-right-20.svg");
+}
+.cc-glyph[data-glyph="open"] {
+  --cc-glyph: url("./icons/open-16.svg");
+}
+.cc-glyph[data-glyph="settings"] {
+  --cc-glyph: url("./icons/settings-20.svg");
+}
+
+/* Tiles: 160 by 52, radius 12, 12 px in on the left and 10 on the right,
+   10 px between glyph and text. Off is fill/well with the ink; on is
+   accent/tile (the Scene's) with accent/on-tile. */
+.cc-tiles {
+  display: grid;
+  grid-template-columns: repeat(2, 160px);
+  gap: 8px;
+}
+
+.cc-tile {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  height: 52px;
+  padding: 0 10px 0 12px;
+  border-radius: 12px;
+  background: var(--kd-fill-well);
+  color: var(--kd-ink-primary);
+  text-align: left;
+  transition:
+    background-color 120ms var(--kd-ease-standard),
+    color 120ms var(--kd-ease-standard);
+}
+
+.cc-tile[data-on] {
+  background: var(--kd-accent-tile);
+  color: var(--kd-accent-on-tile);
+}
+
+.cc-tile-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.cc-tile-name,
+.cc-tile-detail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cc-tile-detail {
+  color: var(--kd-ink-secondary);
+  font-family: var(--kd-type-text-caption-family);
+  font-size: var(--kd-type-text-caption-size);
+  font-weight: var(--kd-type-text-caption-weight);
+  line-height: var(--kd-type-text-caption-line);
+  letter-spacing: var(--kd-type-text-caption-tracking);
+}
+
+.cc-tile[data-on] .cc-tile-detail {
+  color: inherit;
+}
+
+/* Wi-Fi: the tile, a 1 by 28 divider and a 32 px chevron for the networks. */
+.cc-tile-split {
+  padding-right: 4px;
+}
+
+.cc-tile-main {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border-radius: 12px 0 0 12px;
+  background: none;
+  text-align: left;
+}
+
+.cc-tile-divider {
+  flex: none;
+  width: 1px;
+  height: 28px;
+  margin-left: 10px;
+  background: var(--kd-line-divider);
+}
+
+.cc-tile[data-on] .cc-tile-divider {
+  background: var(--kd-accent-on-tile);
+}
+
+.cc-tile-more {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 44px;
+  padding: 0;
+  border-radius: 0 8px 8px 0;
+  background: none;
+}
+
+/* Rows: 32 tall, 8 px apart inside, 12 between rows. */
+.cc-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.cc-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+}
+
+.cc-button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: 8px;
+  background: var(--kd-fill-well);
+}
+
+.cc-button-bare {
+  background: none;
+}
+
+.cc-value {
+  flex: none;
+  width: 36px;
+  color: var(--kd-ink-secondary);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Slider (Figma 882:43088): a 4 px track of fill/track, the part up to the
+   value in accent/tile (ink/tertiary while muted), an 18 px knob of
+   control/knob at 72% with a 1 px line/divider ring. The 32 px box is what
+   the pointer hits. */
+.cc-slider {
+  --level: 0.5;
+
+  position: relative;
+  flex: 1;
+  height: 32px;
+  touch-action: none;
+}
+
+.cc-slider::before,
+.cc-slider-fill {
+  content: "";
+  position: absolute;
+  top: 14px;
+  left: 0;
+  height: 4px;
+  border-radius: 2px;
+}
+
+.cc-slider::before {
+  right: 0;
+  background: var(--kd-fill-track);
+}
+
+.cc-slider-fill {
+  width: 100%;
+  background: var(--kd-accent-tile);
+  transform: scaleX(var(--level));
+  transform-origin: left;
+}
+
+.cc-slider[data-muted] .cc-slider-fill {
+  background: var(--kd-ink-tertiary);
+}
+
+/* The knob rides a rail as wide as the track, moved by its own width. */
+.cc-slider-rail {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  transform: translateX(calc(var(--level) * 100%));
+}
+
+.cc-slider-knob {
+  position: absolute;
+  top: 7px;
+  left: -9px;
+  box-sizing: border-box;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--kd-control-knob) 72%, transparent);
+  box-shadow:
+    0 0 0 1px var(--kd-line-divider),
+    0 1px 3px color-mix(in srgb, var(--kd-ink-primary) 18%, transparent);
+}
+
+/* Playback devices: a segmented control, 1 px line/divider border, radius
+   10, 3 px inside, 2 px between; the device in use is accent/tile. */
+.cc-outputs {
+  box-sizing: border-box;
+  display: flex;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+  height: 32px;
+  padding: 3px;
+  border: 1px solid var(--kd-line-divider);
+  border-radius: 10px;
+}
+
+.cc-output {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 0 8px;
+  border-radius: 8px;
+  background: none;
+  color: var(--kd-ink-primary);
+}
+
+.cc-output[data-on] {
+  background: var(--kd-accent-tile);
+  color: var(--kd-accent-on-tile);
+}
+
+.cc-output-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cc-mic {
+  margin-left: auto;
+}
+
+.cc-divider {
+  height: 1px;
+  background: var(--kd-line-divider);
+}
+
+/* Battery: glyph, charge in Text/Title, the line, and the gear at the end. */
+.cc-charge {
+  flex: none;
+  font-family: var(--kd-type-text-title-family);
+  font-size: var(--kd-type-text-title-size);
+  font-weight: var(--kd-type-text-title-weight);
+  line-height: var(--kd-type-text-title-line);
+  letter-spacing: var(--kd-type-text-title-tracking);
+  font-variant-numeric: tabular-nums;
+}
+
+.cc-battery-line {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cc-settings {
+  margin-left: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cc-tile {
+    animation: none;
+    transition: none;
+  }
+
+  /* Still a fade, never a pop; no movement. */
+  .cc,
+  .cc[data-stage] {
+    transform: none;
+  }
+
+  .cc[data-stage="show"] {
+    transition: opacity var(--panel-in) linear;
+  }
+
+  .cc[data-stage="leave"] {
+    transition: opacity var(--panel-out) linear;
+  }
+}
+
+@media (forced-colors: active) {
+  .cc-glyph {
+    background: CanvasText;
+  }
+
+  .cc-tile[data-on],
+  .cc-output[data-on],
+  .cc-slider-fill {
+    background: Highlight;
+    color: HighlightText;
+  }
+}

@@ -1,0 +1,547 @@
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { readFileSync } from "node:fs";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { MirroredIcon, PanelView, PxRect, TrayCore, TrayTile, TrayView } from "../ipc/core";
+import { Tray, batteryLabel, batteryLevel, wifiLabel } from "./Tray";
+import { withShown } from "./useTileOrder";
+import { TOOLTIP_DWELL_MS } from "../dock/usePreviewTrigger";
+import { fakeIconCore } from "../test/fakeIcons";
+
+/** The hero desk in Figma: 82% on battery, home Wi-Fi, speakers at 64%. */
+const desk: TrayView = {
+  battery: { percent: 82, charging: false, plugged: false },
+  wifi: { state: "connected", name: "Home", bars: 4 },
+  sound: { volume: 64, muted: false, headphones: false },
+  clock: { locale: "en-GB", hour12: false, seconds: false },
+  order: ["battery", "wifi", "sound", "clock"],
+};
+
+function fakeCore(initial: TrayView | null = desk, icons: MirroredIcon[] | null = []) {
+  const iconFake = fakeIconCore(icons);
+  let listener: ((next: TrayView) => void) | undefined;
+  let panelListener: ((next: PanelView | null) => void) | undefined;
+  const core = {
+    ...iconFake.core,
+    getTray: vi.fn(() => Promise.resolve(initial)),
+    onTray: vi.fn((next: (tray: TrayView) => void) => {
+      listener = next;
+      return Promise.resolve(() => {
+        listener = undefined;
+      });
+    }),
+    setVolume: vi.fn<(percent: number) => Promise<void>>(() => Promise.resolve()),
+    setMuted: vi.fn<(muted: boolean) => Promise<void>>(() => Promise.resolve()),
+    openTile: vi.fn<(tile: TrayTile, anchor: PxRect, keyboard: boolean) => Promise<void>>(() => Promise.resolve()),
+    getPanel: vi.fn(() => Promise.resolve<PanelView | null>(null)),
+    onPanel: vi.fn((next: (panel: PanelView | null) => void) => {
+      panelListener = next;
+      return Promise.resolve(() => {
+        panelListener = undefined;
+      });
+    }),
+    openClockMenu: vi.fn<(anchor: PxRect, keyboard: boolean) => Promise<void>>(() => Promise.resolve()),
+    showTooltip: vi.fn<(tile: TrayTile, anchor: PxRect) => Promise<void>>(() => Promise.resolve()),
+    hideTooltip: vi.fn<() => Promise<void>>(() => Promise.resolve()),
+    setTrayOrder: vi.fn<(order: TrayTile[]) => Promise<void>>(() => Promise.resolve()),
+    showIconTooltip: vi.fn<(id: number, anchor: PxRect) => Promise<void>>(() => Promise.resolve()),
+    openHiddenIcons: vi.fn<TrayCore["openHiddenIcons"]>(() => Promise.resolve()),
+  } satisfies TrayCore;
+  return {
+    core,
+    emit: (next: TrayView) => listener?.(next),
+    emitPanel: (next: PanelView | null) => panelListener?.(next),
+    emitIcons: iconFake.emitIcons,
+    emitDrag: iconFake.emitDrag,
+  };
+}
+
+async function mounted(initial: TrayView | null = desk, icons: MirroredIcon[] | null = []) {
+  const fake = fakeCore(initial, icons);
+  const view = render(<Tray core={fake.core} />);
+  await act(async () => {
+    await Promise.resolve();
+  });
+  return { ...fake, ...view };
+}
+
+describe("Tray", () => {
+  it("shows each tile the PC has, then the clock", async () => {
+    await mounted();
+    const group = screen.getByRole("group", { name: "System" });
+    const labels = [...group.querySelectorAll("button.tile, .tile-sound")].map(
+      (tile) => tile.getAttribute("aria-label") ?? tile.className,
+    );
+    expect(labels[0]).toBe("Battery 82%");
+    expect(labels[1]).toBe("Wi-Fi, connected to Home");
+    expect(labels[2]).toContain("tile-sound");
+    expect(screen.getByText("Home")).toBeTruthy();
+    expect(screen.getByText("82%")).toBeTruthy();
+  });
+
+  it("leaves out what the PC doesn't have; the clock never goes", async () => {
+    await mounted({ ...desk, battery: null, wifi: null, sound: null });
+    expect(screen.queryByLabelText(/Battery/)).toBeNull();
+    expect(screen.queryByLabelText(/Wi-Fi/)).toBeNull();
+    expect(screen.queryByRole("slider")).toBeNull();
+    expect(document.querySelector(".tile-clock")).toBeTruthy();
+  });
+
+  it("draws nothing until the core has read the tray", async () => {
+    const { container } = await mounted(null);
+    expect(container.innerHTML).toBe("");
+  });
+
+  it("follows the core's changes", async () => {
+    const { emit } = await mounted();
+    act(() => {
+      emit({ ...desk, battery: { percent: 21, charging: true, plugged: true } });
+    });
+    const battery = screen.getByLabelText("Battery 21%, charging");
+    expect(battery.dataset.level).toBe("low");
+    expect(battery.dataset.moving).toBe("");
+    expect(battery.querySelector(".battery-lens [data-glyph=\"bolt-default\"]")).toBeTruthy();
+    expect(battery.querySelector(".glyph-battery")?.getAttribute("data-glyph")).toBe("battery-charging-20");
+  });
+
+  it("keeps the liquid still when plugged in at 100%", async () => {
+    await mounted({ ...desk, battery: { percent: 100, charging: false, plugged: true } });
+    const battery = screen.getByLabelText("Battery 100%, plugged in");
+    expect(battery.dataset.moving).toBeUndefined();
+  });
+
+  it("opens the Control Center over the tile, with the keyboard when Enter made the click", async () => {
+    const { core } = await mounted();
+    fireEvent.click(screen.getByLabelText("Battery 82%"), { detail: 1 });
+    fireEvent.click(screen.getByLabelText("Wi-Fi, connected to Home"), { detail: 0 });
+    expect(core.openTile.mock.calls.map(([tile, , keyboard]) => [tile, keyboard])).toEqual([
+      ["battery", false],
+      ["wifi", true],
+    ]);
+    const anchor = core.openTile.mock.calls[0]?.[1];
+    expect(anchor && Object.keys(anchor).sort()).toEqual(["height", "width", "x", "y"]);
+  });
+
+  it("opens it from the sound tile's own padding and Enter on the volume, not from mute", async () => {
+    const { core } = await mounted();
+    const tile = document.querySelector<HTMLElement>(".tile-sound");
+    if (!tile) throw new Error("no sound tile");
+    fireEvent.click(screen.getByRole("button", { name: "Mute speakers" }));
+    expect(core.openTile).not.toHaveBeenCalled();
+    fireEvent.click(tile, { detail: 1 });
+    fireEvent.keyDown(screen.getByRole("slider", { name: "Speakers volume" }), { key: "Enter" });
+    expect(core.openTile.mock.calls.map(([name, , keyboard]) => [name, keyboard])).toEqual([
+      ["sound", false],
+      ["sound", true],
+    ]);
+  });
+
+  it("shows Panel = Open on the tile whose panel is on screen", async () => {
+    const { emitPanel } = await mounted();
+    const wifi = screen.getByLabelText("Wi-Fi, connected to Home");
+    expect(wifi.dataset.panel).toBeUndefined();
+    act(() => {
+      emitPanel({
+        seq: 1,
+        kind: "control",
+        tile: "wifi",
+        keyboard: false,
+        look: { dark: false, guard: false },
+        stage: "show",
+      });
+    });
+    expect(wifi.dataset.panel).toBe("open");
+    expect(wifi.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByLabelText("Battery 82%").dataset.panel).toBeUndefined();
+    act(() => {
+      emitPanel({ seq: 1, kind: "control", tile: "wifi", keyboard: false, look: { dark: false, guard: false }, stage: "leave" });
+    });
+    // Closed as soon as its panel starts to fade out.
+    expect(wifi.dataset.panel).toBeUndefined();
+    act(() => {
+      emitPanel(null);
+    });
+    expect(wifi.dataset.panel).toBeUndefined();
+  });
+
+  it("sets the volume by wheel and keys, in 2% steps", async () => {
+    const { core } = await mounted();
+    const slider = screen.getByRole("slider", { name: "Speakers volume" });
+    expect(slider.getAttribute("aria-valuenow")).toBe("64");
+    fireEvent.wheel(slider, { deltaY: -100 });
+    fireEvent.wheel(slider, { deltaY: 100 });
+    fireEvent.keyDown(slider, { key: "ArrowRight" });
+    fireEvent.keyDown(slider, { key: "End" });
+    expect(core.setVolume.mock.calls).toEqual([[66], [62], [66], [100]]);
+  });
+
+  it("mutes and unmutes from the speaker", async () => {
+    const { core, emit } = await mounted();
+    fireEvent.click(screen.getByRole("button", { name: "Mute speakers" }));
+    expect(core.setMuted).toHaveBeenCalledWith(true);
+    act(() => {
+      emit({ ...desk, sound: { volume: 64, muted: true, headphones: true } });
+    });
+    expect(screen.getByRole("button", { name: "Unmute headphones" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("slider").getAttribute("aria-valuetext")).toBe("64%, muted");
+  });
+
+  it("opens the clock's menu on a right-click or the menu key", async () => {
+    const { core } = await mounted();
+    const clock = document.querySelector(".tile-clock");
+    if (!clock) throw new Error("no clock");
+    fireEvent.contextMenu(clock);
+    fireEvent.keyDown(clock, { key: "ContextMenu" });
+    expect(core.openClockMenu.mock.calls.map((call) => call[1])).toEqual([false, true]);
+  });
+
+  it("ticks on the minute, or on the second with seconds on", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 11, 5, 21, 27, 8, 500));
+    try {
+      const { emit } = await mounted();
+      const time = () => document.querySelector(".clock-time")?.textContent;
+      expect(time()).toBe("21:27");
+      act(() => {
+        emit({ ...desk, clock: { ...desk.clock, seconds: true } });
+      });
+      expect(time()).toBe("21:27:08");
+      act(() => {
+        vi.advanceTimersByTime(600);
+      });
+      expect(time()).toBe("21:27:09");
+      expect(document.querySelector(".clock-day")?.textContent).toBe("Sat 5 Dec");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("tile words", () => {
+  it("colours the battery at Figma's thresholds", () => {
+    expect(batteryLevel(100)).toBe("charge");
+    expect(batteryLevel(23)).toBe("charge");
+    expect(batteryLevel(22)).toBe("low");
+    expect(batteryLevel(9)).toBe("low");
+    expect(batteryLevel(8)).toBe("critical");
+  });
+
+  it("names every state for Narrator", () => {
+    expect(batteryLabel({ percent: 64, charging: true, plugged: true })).toBe("Battery 64%, charging");
+    expect(wifiLabel({ state: "off" })).toBe("Wi-Fi off");
+    expect(wifiLabel({ state: "connecting" })).toBe("Wi-Fi, connecting");
+    expect(wifiLabel({ state: "connected", name: "", bars: 2 })).toBe("Wi-Fi, connected");
+    expect(wifiLabel({ state: "wired", link: "internet" })).toBe("Ethernet, connected");
+    expect(wifiLabel({ state: "wired", link: "local" })).toBe("Ethernet, no internet");
+    expect(wifiLabel({ state: "wired", link: "none" })).toBe("Ethernet, not connected");
+  });
+
+  it("shows the battery's and the sound's tooltips after a rest, and hides them", async () => {
+    vi.useFakeTimers();
+    try {
+      const { core, container } = await mounted();
+      const battery = container.querySelector(".tile-battery");
+      const sound = container.querySelector(".tile-sound");
+      if (!battery || !sound) throw new Error("tiles expected");
+      fireEvent.pointerEnter(battery);
+      act(() => {
+        vi.advanceTimersByTime(399);
+      });
+      expect(core.showTooltip).not.toHaveBeenCalled();
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(core.showTooltip.mock.calls[0]?.[0]).toBe("battery");
+      fireEvent.pointerLeave(battery);
+      expect(core.hideTooltip).toHaveBeenCalledTimes(1);
+      fireEvent.pointerEnter(sound);
+      fireEvent.pointerDown(sound);
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      // Pressed before the rest: no tooltip.
+      expect(core.showTooltip).toHaveBeenCalledTimes(1);
+      // The Wi-Fi and clock tiles have none here.
+      const wifi = container.querySelector(".tile-wifi");
+      if (wifi) fireEvent.pointerEnter(wifi);
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      expect(core.showTooltip).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("shows a wired connection with the Ethernet glyph and its reach", async () => {
+    const { container } = await mounted({ ...desk, wifi: { state: "wired", link: "local" } });
+    const tile = container.querySelector(".tile-wifi");
+    expect(tile?.getAttribute("data-state")).toBe("wired");
+    expect(tile?.querySelector("[data-glyph=\"ethernet-connected\"]")).not.toBeNull();
+    expect(tile?.textContent).toBe("No internet");
+  });
+});
+
+describe("Tray tile order", () => {
+  const tiles = (container: HTMLElement) =>
+    Array.from(container.querySelectorAll<HTMLElement>("[data-tile]"), (tile) => tile.dataset.tile);
+
+  /** jsdom has no layout: the tiles side by side with 8 px gaps. */
+  function layOut(container: HTMLElement) {
+    let left = 0;
+    for (const tile of container.querySelectorAll<HTMLElement>("[data-tile]")) {
+      const width = { battery: 80, wifi: 100, sound: 120, clock: 90 }[tile.dataset.tile ?? "clock"] ?? 90;
+      const at = left;
+      tile.getBoundingClientRect = () => new DOMRect(at, 0, width, 40);
+      left += width + 8;
+    }
+  }
+
+  const pointer = (x: number, buttons = 1) => ({ pointerId: 1, button: 0, buttons, clientX: x, clientY: 20 });
+
+  beforeEach(() => {
+    Element.prototype.setPointerCapture = vi.fn();
+    Element.prototype.releasePointerCapture = vi.fn();
+  });
+
+  it("keeps a tile the PC lacks in its place, so it comes back there", () => {
+    expect(withShown(["battery", "wifi", "sound", "clock"], ["battery", "clock", "wifi"])).toEqual([
+      "battery",
+      "clock",
+      "sound",
+      "wifi",
+    ]);
+    expect(withShown(["clock", "battery", "wifi", "sound"], ["wifi", "clock", "sound"])).toEqual([
+      "wifi",
+      "battery",
+      "clock",
+      "sound",
+    ]);
+  });
+
+  it("draws the tiles in the saved order", async () => {
+    const { container } = await mounted({ ...desk, order: ["clock", "sound", "battery", "wifi"] });
+    expect(tiles(container)).toEqual(["clock", "sound", "battery", "wifi"]);
+  });
+
+  it("moves the focused tile one place with Alt+Shift and an arrow, saves it and says where", async () => {
+    const { core, container } = await mounted();
+    const battery = screen.getByRole("button", { name: "Battery 82%" });
+    battery.focus();
+    fireEvent.keyDown(battery, { key: "ArrowRight", altKey: true, shiftKey: true });
+    expect(tiles(container)).toEqual(["wifi", "battery", "sound", "clock"]);
+    expect(core.setTrayOrder).toHaveBeenCalledWith(["wifi", "battery", "sound", "clock"]);
+    expect(document.activeElement).toBe(battery);
+    expect(screen.getByRole("status").textContent).toBe("Battery, moved to position 2 of 4");
+    // On the volume slider the keys move the tile, not the volume.
+    const slider = screen.getByRole("slider");
+    slider.focus();
+    fireEvent.keyDown(slider, { key: "ArrowLeft", altKey: true, shiftKey: true });
+    expect(core.setVolume).not.toHaveBeenCalled();
+    expect(core.setTrayOrder).toHaveBeenLastCalledWith(["wifi", "sound", "battery", "clock"]);
+  });
+
+  it("skips a tile the PC lacks when moving, and keeps its place", async () => {
+    const { core } = await mounted({ ...desk, sound: null });
+    const clock = screen.getByRole("button", { name: /\d:\d\d/ });
+    clock.focus();
+    fireEvent.keyDown(clock, { key: "ArrowLeft", altKey: true, shiftKey: true });
+    expect(core.setTrayOrder).toHaveBeenCalledWith(["battery", "clock", "sound", "wifi"]);
+    expect(screen.getByRole("status").textContent).toBe("Clock, moved to position 2 of 3");
+  });
+
+  it("drags a tile along the tray, slides the others, drops it there and is not also a click", async () => {
+    const { core, container } = await mounted();
+    layOut(container);
+    const battery = screen.getByRole("button", { name: "Battery 82%" });
+    fireEvent.pointerDown(battery, pointer(40));
+    fireEvent.pointerMove(battery, pointer(42));
+    expect(container.querySelector(".tray")?.hasAttribute("data-dragging")).toBe(false);
+    fireEvent.pointerMove(battery, pointer(46));
+    expect(core.hideTooltip).toHaveBeenCalled();
+    fireEvent.pointerMove(battery, pointer(300));
+    expect(battery.hasAttribute("data-dragging")).toBe(true);
+    expect(battery.style.transform).toBe("translateX(260px)");
+    // Wi-Fi and sound slide back by the battery's width and a gap.
+    const wifi = container.querySelector<HTMLElement>('[data-tile="wifi"]');
+    expect(wifi?.style.transform).toBe("translateX(-88px)");
+    expect(container.querySelector<HTMLElement>('[data-tile="clock"]')?.style.transform).toBe("translateX(0px)");
+    fireEvent.pointerUp(battery, pointer(300, 0));
+    fireEvent.click(battery);
+    expect(core.openTile).not.toHaveBeenCalled();
+    expect(core.setTrayOrder).toHaveBeenCalledWith(["wifi", "sound", "battery", "clock"]);
+    expect(tiles(container)).toEqual(["wifi", "sound", "battery", "clock"]);
+    expect(battery.hasAttribute("data-dragging")).toBe(false);
+    // The saved order coming back changes nothing.
+    expect(screen.getByRole("status").textContent).toBe("Battery, moved to position 3 of 4");
+  });
+
+  it("leaves the volume slider's drag alone", async () => {
+    const { core, container } = await mounted();
+    layOut(container);
+    const slider = screen.getByRole("slider");
+    fireEvent.pointerDown(slider, pointer(250));
+    fireEvent.pointerMove(slider, pointer(270));
+    expect(container.querySelector(".tray")?.hasAttribute("data-dragging")).toBe(false);
+    fireEvent.pointerUp(slider, pointer(270, 0));
+    expect(core.setTrayOrder).not.toHaveBeenCalled();
+  });
+});
+
+describe("Tray.css", () => {
+  const css = readFileSync("src/tray/Tray.css", "utf8");
+
+  it("animates only transform", () => {
+    const keyframes = css.match(/@keyframes[^{]+\{[\s\S]*?\n\}/g) ?? [];
+    expect(keyframes.length).toBeGreaterThan(0);
+    for (const block of keyframes) {
+      const properties = [...block.matchAll(/^\s+([a-z-]+):/gm)].map((match) => match[1]);
+      expect(properties.every((property) => property === "transform" || property === "opacity")).toBe(true);
+    }
+  });
+
+  it("lifts a dragged tile 12 px off the dock with the glass's drop shadow, as apps do", () => {
+    expect(css).toMatch(/\.tray \.tile\[data-dragging\] \{\s+translate: 0 -12px;\s+box-shadow:\s+var\(--kd-shadow-clear\)/);
+  });
+
+  it("goes solid with transparency effects off", () => {
+    expect(css).toMatch(/\[data-surface="solid"\] \.tile \{\s+background: var\(--kd-surface-cover\);/);
+  });
+});
+
+describe("Other apps' icons", () => {
+  const steam: MirroredIcon = { id: 3, name: "Steam\nOnline", picture: "data:image/png;base64,AAAA", hidden: false };
+  const blank: MirroredIcon = { id: 4, name: "Backup", picture: null, hidden: false };
+
+  it("come before the tiles, named by their tooltips", async () => {
+    await mounted(desk, [steam, blank]);
+    const group = screen.getByRole("group", { name: "Other apps' icons" });
+    const buttons = [...group.querySelectorAll("button[data-icon-id]")];
+    expect(buttons.map((button) => button.getAttribute("aria-label"))).toEqual(["Steam, Online", "Backup"]);
+    expect(group.nextElementSibling?.getAttribute("aria-label")).toBe("Battery 82%");
+    expect(buttons[0]?.querySelector("img")?.getAttribute("src")).toBe(steam.picture);
+    expect(buttons[1]?.textContent).toBe("B");
+  });
+
+  it("are not there when Windows shows none", async () => {
+    await mounted(desk, []);
+    expect(screen.queryByRole("group", { name: "Other apps' icons" })).toBeNull();
+  });
+
+  it("forward a click, and the right button opens the app's menu", async () => {
+    const { core } = await mounted(desk, [steam]);
+    const icon = screen.getByRole("button", { name: "Steam, Online" });
+    fireEvent.click(icon);
+    expect(core.clickTrayIcon).toHaveBeenLastCalledWith(3, false);
+    fireEvent.contextMenu(icon);
+    expect(core.clickTrayIcon).toHaveBeenLastCalledWith(3, true);
+  });
+
+  it("open only the app's menu, never the dock's as well, by mouse or keyboard", async () => {
+    const { core } = await mounted(desk, [steam]);
+    const icon = screen.getByRole("button", { name: "Steam, Online" });
+    const dock = vi.fn();
+    document.body.addEventListener("contextmenu", dock);
+    document.body.addEventListener("keydown", dock);
+    try {
+      fireEvent.contextMenu(icon);
+      fireEvent.keyDown(icon, { key: "ContextMenu" });
+      fireEvent.keyDown(icon, { key: "F10", shiftKey: true });
+    } finally {
+      document.body.removeEventListener("contextmenu", dock);
+      document.body.removeEventListener("keydown", dock);
+    }
+    expect(dock).not.toHaveBeenCalled();
+    expect(core.clickTrayIcon.mock.calls).toEqual([
+      [3, true],
+      [3, true],
+      [3, true],
+    ]);
+  });
+
+  it("follow Windows as icons come and go", async () => {
+    const { emitIcons } = await mounted(desk, [steam]);
+    act(() => {
+      emitIcons([blank]);
+    });
+    expect(screen.queryByRole("button", { name: "Steam, Online" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Backup" })).toBeTruthy();
+  });
+
+  it("show the tooltip after the same rest as an app", async () => {
+    vi.useFakeTimers();
+    try {
+      const { core } = await mounted(desk, [steam]);
+      const icon = screen.getByRole("button", { name: "Steam, Online" });
+      fireEvent.pointerEnter(icon);
+      act(() => {
+        vi.advanceTimersByTime(TOOLTIP_DWELL_MS);
+      });
+      expect(core.showIconTooltip).toHaveBeenCalledWith(3, expect.any(Object));
+      fireEvent.pointerLeave(icon);
+      expect(core.hideTooltip).toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("come after the chevron, which opens Hidden icons and shows it open", async () => {
+    const hidden: MirroredIcon = { ...blank, hidden: true };
+    const { core, emitPanel } = await mounted(desk, [steam, hidden]);
+    const group = screen.getByRole("group", { name: "Other apps' icons" });
+    const chevron = screen.getByRole("button", { name: "Show hidden icons" });
+    expect(group.firstElementChild).toBe(chevron);
+    expect(screen.queryByRole("button", { name: "Backup" })).toBeNull();
+    fireEvent.click(chevron, { detail: 1 });
+    expect(core.openHiddenIcons).toHaveBeenLastCalledWith(expect.any(Object), false, false);
+    act(() => {
+      emitPanel({ seq: 2, kind: "hidden", tile: null, keyboard: false, look: { dark: false, guard: false }, stage: "show" });
+    });
+    expect(chevron.getAttribute("data-panel")).toBe("open");
+    expect(chevron.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByRole("button", { name: "Battery 82%" }).getAttribute("data-panel")).toBeNull();
+  });
+
+  it("move one place with Alt+Shift and an arrow, and back past the first into Hidden icons", async () => {
+    const { core } = await mounted(desk, [steam, blank]);
+    fireEvent.keyDown(screen.getByRole("button", { name: "Steam, Online" }), {
+      key: "ArrowRight",
+      altKey: true,
+      shiftKey: true,
+    });
+    expect(core.placeTrayIcon).toHaveBeenLastCalledWith(3, { hidden: false, index: 1 });
+    expect(core.setTrayOrder).not.toHaveBeenCalled();
+    fireEvent.keyDown(screen.getByRole("button", { name: "Steam, Online" }), {
+      key: "ArrowLeft",
+      altKey: true,
+      shiftKey: true,
+    });
+    expect(core.placeTrayIcon).toHaveBeenLastCalledWith(3, { hidden: true, index: 0 });
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Show hidden icons");
+  });
+
+  it("make room for an icon dragged in from Hidden icons and say where", async () => {
+    const { core, emitDrag } = await mounted(desk, [steam, { ...blank, hidden: true }]);
+    act(() => {
+      emitDrag({ id: 4, window: "dock", x: 5000, y: 0 });
+    });
+    const group = screen.getByRole("group", { name: "Other apps' icons" });
+    expect(group.querySelectorAll(".mirror-place")).toHaveLength(1);
+    expect(core.iconDropSlot).toHaveBeenLastCalledWith({ hidden: false, index: 1 });
+    act(() => {
+      emitDrag(null);
+    });
+    expect(group.querySelectorAll(".mirror-place")).toHaveLength(0);
+  });
+
+  it("tell the core a press on an icon, so Hidden icons stays open for a drag", () => {
+    const dock = readFileSync("src/dock/Dock.tsx", "utf8");
+    expect(dock).toContain('closest("[data-icon-id]")');
+  });
+
+  it("sit in the tray's spacing as bare 20 px pictures in 40 px tiles", () => {
+    const css = readFileSync("src/tray/Tray.css", "utf8");
+    expect(css).toMatch(/\.mirrors \{[^}]*gap: inherit;/);
+    expect(css).toMatch(/\.mirror \{[^}]*width: 40px;[^}]*height: 40px;/);
+    expect(css).toMatch(/\.mirror-picture \{[^}]*width: 20px;[^}]*height: 20px;/);
+  });
+});

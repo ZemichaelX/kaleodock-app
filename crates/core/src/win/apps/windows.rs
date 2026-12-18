@@ -81,6 +81,19 @@ pub fn taskbar_windows(cache: &mut ProcessCache, own_pid: u32) -> Vec<Found> {
     found
 }
 
+/// Every top-level window there is now, of every program.
+pub fn top_level_windows() -> Vec<HWND> {
+    let mut handles: Vec<HWND> = Vec::new();
+    // SAFETY: `collect` matches WNDENUMPROC and `handles` outlives the call.
+    let _ = unsafe {
+        EnumWindows(
+            Some(collect),
+            LPARAM(std::ptr::from_mut(&mut handles) as isize),
+        )
+    };
+    handles
+}
+
 /// One window, if the taskbar would show it, with its process id.
 pub fn read(hwnd: HWND, cache: &mut ProcessCache, own_pid: u32) -> Option<(u32, Found)> {
     if !is_taskbar_window(hwnd) {
@@ -175,7 +188,7 @@ pub fn is_hung(hwnd: HWND) -> bool {
 }
 
 unsafe extern "system" fn collect(hwnd: HWND, lparam: LPARAM) -> BOOL {
-    // SAFETY: `lparam` is the `Vec<HWND>` passed by `taskbar_windows`,
+    // SAFETY: `lparam` is the `Vec<HWND>` passed by our enumerations,
     // alive and not otherwise borrowed during the enumeration.
     let handles = unsafe { &mut *(lparam.0 as *mut Vec<HWND>) };
     handles.push(hwnd);

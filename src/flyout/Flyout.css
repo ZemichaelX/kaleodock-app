@@ -56,6 +56,26 @@
   color: var(--kd-ink-secondary);
 }
 
+/* A tray tile's two lines (Figma 431:24357): the tooltip's padding, 48 px
+   tall, radius 12, the second line 2 px under the first in the caption
+   type and the secondary ink. */
+.tooltip-note {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  height: 48px;
+  border-radius: 12px;
+}
+
+.tooltip-detail {
+  color: var(--kd-ink-secondary);
+  font-family: var(--kd-type-text-caption-family);
+  font-size: var(--kd-type-text-caption-size);
+  font-weight: var(--kd-type-text-caption-weight);
+  line-height: var(--kd-type-text-caption-line);
+  letter-spacing: var(--kd-type-text-caption-tracking);
+}
+
 /* An app dragged off the dock (Figma "Lifted outside" 682:56984): the
    lifted tile, 48 px of the shared glass with 14 px corners and the icon
    at 32 px, faded to 55% as one layer (fill, rim and icon together) while

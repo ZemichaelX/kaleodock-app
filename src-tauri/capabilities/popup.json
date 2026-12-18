@@ -1,26 +1,45 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "popup",
-  "description": "The popups' shared window (menus, window previews, the tooltip and the dragged icon): listen to core events, read what shows, say when it is painted, what was chosen, bring a window forward or close it, scroll. Nothing else.",
+  "description": "The popups' shared window (menus, the Control Center, Hidden icons, window previews, the tooltip and the dragged icon): listen to core events, read what shows, say when it is painted, what was chosen, bring a window forward or close it, scroll, the Control Center's switches and sliders, and clicking, dragging and placing other apps' icons. Nothing else.",
   "windows": [
     "popup"
   ],
   "permissions": [
     "core:event:allow-listen",
     "core:event:allow-unlisten",
+    "allow-click-tray-icon",
+    "allow-close-panel",
     "allow-close-window",
+    "allow-drag-tray-icon",
+    "allow-end-tray-icon-drag",
     "allow-flyout-drawn",
     "allow-focus-window",
     "allow-get-app-icons",
+    "allow-get-control",
     "allow-get-flyout",
     "allow-get-menu",
+    "allow-get-panel",
     "allow-get-preview",
     "allow-get-solid",
+    "allow-get-tray",
+    "allow-get-tray-icons",
     "allow-hide-preview",
+    "allow-icon-drop-slot",
     "allow-menu-choose",
     "allow-menu-drawn",
+    "allow-open-settings-tile",
+    "allow-panel-drawn",
+    "allow-panel-left",
+    "allow-place-tray-icon",
     "allow-preview-drawn",
     "allow-scroll-preview",
-    "allow-set-preview-hovered"
+    "allow-set-brightness",
+    "allow-set-mic-muted",
+    "allow-set-muted",
+    "allow-set-output",
+    "allow-set-preview-hovered",
+    "allow-set-radio",
+    "allow-set-volume"
   ]
 }

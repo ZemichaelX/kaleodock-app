@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-panel-drawn"
+description = "Enables the panel_drawn command without any pre-configured scope."
+commands.allow = ["panel_drawn"]
+
+[[permission]]
+identifier = "deny-panel-drawn"
+description = "Denies the panel_drawn command without any pre-configured scope."
+commands.deny = ["panel_drawn"]

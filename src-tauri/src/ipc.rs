@@ -69,14 +69,20 @@ pub struct DockPlacement {
     pub glass_px: u32,
     /// Distance from the window's screen-edge side to the glass.
     pub gap_px: u32,
-    /// Room added on the window's inner side while the pointer is on the
-    /// dock, for magnified icons. Non-zero: keep the glass anchored to the
-    /// screen-edge side.
+    /// Room on the window's inner side for magnified icons, clear and
+    /// clipped away while the pointer is off the dock. Non-zero: keep the
+    /// glass anchored to the screen-edge side.
     pub grown_px: u32,
     /// Non-zero while the glass moves: how far it moved toward the screen
     /// edge (negative: away from it). The UI animates it there with a
     /// transform, then calls `dockSettled`.
     pub move_px: i32,
+    /// The dock window's size. WebView2 rounds its page up to whole CSS
+    /// pixels, so the page can be up to 2 CSS px bigger than the window:
+    /// the UI measures the difference against these and keeps the glass
+    /// inside the window.
+    pub window_width_px: u32,
+    pub window_height_px: u32,
 }
 
 impl Default for DockPlacement {
@@ -89,6 +95,8 @@ impl Default for DockPlacement {
             gap_px: 8,
             grown_px: 0,
             move_px: 0,
+            window_width_px: 0,
+            window_height_px: 0,
         }
     }
 }
@@ -245,7 +253,7 @@ pub fn drag_escape<R: Runtime>(app: &AppHandle<R>) {
 
 /// Windows' transparency effects were switched: `true` when they are off
 /// and every surface is drawn solid (surface/cover), `false` back to glass.
-/// Each page sets it on its root (`data-solid`), so whatever is on screen
+/// Each page sets it on its root (`data-surface="solid"`), so whatever is on screen
 /// changes at once.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, Type, Event)]
 pub struct SolidChanged(pub bool);
@@ -270,6 +278,598 @@ fn get_solid() -> bool {
     {
         false
     }
+}
+
+/// The battery tile (Figma "Dock tile/Battery" 424:22780).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct BatteryView {
+    /// 0 to 100.
+    pub percent: u8,
+    /// The bolt shows and the liquid moves.
+    pub charging: bool,
+    /// Plugged in; at 100% and not charging the liquid stays flat.
+    pub plugged: bool,
+}
+
+/// The network tile (Figma "Dock tile/Wi-Fi" 425:22690): Wi-Fi, or wired
+/// when that is the connection in use, as Windows shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(tag = "state", rename_all = "camelCase")]
+pub enum WifiView {
+    Wired {
+        link: WiredLink,
+    },
+    Off,
+    Disconnected,
+    Connecting,
+    /// `name` is empty when Windows gave none.
+    Connected {
+        name: String,
+        /// The tray glyph's bars, 1 to 4.
+        bars: u8,
+    },
+}
+
+/// How far a wired connection reaches.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum WiredLink {
+    Internet,
+    /// The local network only: "No internet".
+    Local,
+    /// No cable: "Not connected".
+    None,
+}
+
+/// The sound tile (Figma "Dock tile/Sound" 425:22871).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SoundView {
+    /// 0 to 100.
+    pub volume: u8,
+    pub muted: bool,
+    pub headphones: bool,
+}
+
+/// How the clock tile (Figma "Dock tile/Clock" 425:22900) writes the time.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ClockView {
+    /// The user's regional format, for `Intl` ("en-GB").
+    pub locale: String,
+    pub hour12: bool,
+    /// "Show seconds on the clock".
+    pub seconds: bool,
+}
+
+/// The tray tiles. A tile the PC has nothing for (no battery, no playback
+/// device) is `null` and not shown.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct TrayView {
+    pub battery: Option<BatteryView>,
+    pub wifi: Option<WifiView>,
+    pub sound: Option<SoundView>,
+    pub clock: ClockView,
+    /// All four tiles in the user's order; one that is `null` above is
+    /// skipped where it stands.
+    pub order: Vec<TrayTile>,
+}
+
+/// The order as the page gets it.
+pub fn order_view(order: kaleo_core::settings::TrayOrder) -> Vec<TrayTile> {
+    order.tiles().into_iter().map(TrayTile::from).collect()
+}
+
+/// Something a tile shows changed: the whole tray again.
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+pub struct TrayChanged(pub TrayView);
+
+/// The tray now, for a UI that (re)loads; then it follows `TrayChanged`.
+#[tauri::command]
+#[specta::specta]
+fn get_tray() -> Option<TrayView> {
+    #[cfg(windows)]
+    {
+        crate::tray::current()
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
+
+/// Another app's icon from Windows' notification area, mirrored.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct MirroredIcon {
+    /// Ours, kept while Explorer keeps the icon.
+    pub id: u32,
+    /// Its tooltip, which is also its name for Narrator.
+    pub name: String,
+    /// A still picture (a `data:image/png` URL): the one Windows kept, or
+    /// the program's icon. `null`: the dock draws a neutral glyph.
+    pub picture: Option<String>,
+    /// In Hidden icons (Figma 462:27334), not in the dock.
+    pub hidden: bool,
+}
+
+/// Other apps' icons changed: the whole list again, those in the dock in
+/// their order and then those in Hidden icons in theirs.
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+pub struct TrayIconsChanged(pub Vec<MirroredIcon>);
+
+/// Other apps' icons now, for a UI that (re)loads.
+#[tauri::command]
+#[specta::specta]
+fn get_tray_icons() -> Vec<MirroredIcon> {
+    #[cfg(windows)]
+    {
+        crate::tray_icons::current()
+    }
+    #[cfg(not(windows))]
+    {
+        Vec::new()
+    }
+}
+
+/// A click on a mirrored icon, forwarded to its app: `menu` for the right
+/// button (or Shift+F10 on it).
+#[tauri::command]
+#[specta::specta]
+fn click_tray_icon(id: u32, menu: bool) {
+    #[cfg(windows)]
+    crate::tray_icons::click(id, menu);
+    #[cfg(not(windows))]
+    let _ = (id, menu);
+}
+
+/// Where a mirrored icon can be dragged: the dock, or Hidden icons.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum IconWindow {
+    Dock,
+    Hidden,
+}
+
+/// A place for a mirrored icon: in Hidden icons (`hidden`) or the dock, at
+/// `index` among the icons there (past the end: the last place).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct IconSlot {
+    pub hidden: bool,
+    pub index: u32,
+}
+
+/// An icon dragged from one window is over the other (`window`), at `x`,
+/// `y` physical pixels in it. That window draws the icon and a place for
+/// it, and says which place with `iconDropSlot`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct IconDragOver {
+    pub id: u32,
+    pub window: IconWindow,
+    pub x: i32,
+    pub y: i32,
+}
+
+/// An icon dragged from the other window came over this one, moved, or
+/// left (`null`).
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+pub struct IconDragged(pub Option<IconDragOver>);
+
+/// A mirrored icon moved from the keyboard: to `slot`, saved.
+#[tauri::command]
+#[specta::specta]
+fn place_tray_icon(id: u32, slot: IconSlot) {
+    #[cfg(windows)]
+    crate::icon_drag::place(id, slot);
+    #[cfg(not(windows))]
+    let _ = (id, slot);
+}
+
+/// A mirrored icon dragged from `from`, the pointer at `x`, `y` physical
+/// pixels in that window. Says which window the pointer is over, if
+/// either.
+#[tauri::command]
+#[specta::specta]
+fn drag_tray_icon(id: u32, from: IconWindow, x: i32, y: i32) -> Option<IconWindow> {
+    #[cfg(windows)]
+    {
+        crate::icon_drag::moved(id, from, x, y)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (id, from, x, y);
+        None
+    }
+}
+
+/// The window under a dragged icon from the other window shows it would
+/// land at `slot` (`null`: nowhere).
+#[tauri::command]
+#[specta::specta]
+fn icon_drop_slot(slot: Option<IconSlot>) {
+    #[cfg(windows)]
+    crate::icon_drag::slot(slot);
+    #[cfg(not(windows))]
+    let _ = slot;
+}
+
+/// A drag of a mirrored icon ended with the pointer at `x`, `y` in `from`.
+/// `own`: where it lands if that is over `from` itself; over the other
+/// window it lands where that window showed it. Elsewhere nothing moves.
+#[tauri::command]
+#[specta::specta]
+fn end_tray_icon_drag(id: u32, from: IconWindow, x: i32, y: i32, own: Option<IconSlot>) {
+    #[cfg(windows)]
+    crate::icon_drag::ended(id, from, x, y, own);
+    #[cfg(not(windows))]
+    let _ = (id, from, x, y, own);
+}
+
+/// A click on the chevron before other apps' icons (or Enter on it): Hidden
+/// icons opens above it (`anchor`, in the dock window), or closes. In a
+/// drag (`dragging`: an icon rested on it) it opens without taking the
+/// keyboard until the icon is dropped.
+#[tauri::command]
+#[specta::specta]
+fn open_hidden_icons(anchor: PxRect, keyboard: bool, dragging: bool) {
+    #[cfg(windows)]
+    crate::panel::toggle(crate::panel::Opener::Overflow, anchor, keyboard, !dragging);
+    #[cfg(not(windows))]
+    let _ = (anchor, keyboard, dragging);
+}
+
+/// The pointer rested on a mirrored icon: its tooltip beside `anchor`, the
+/// icon in the dock window.
+#[tauri::command]
+#[specta::specta]
+fn show_icon_tooltip(id: u32, anchor: PxRect) {
+    #[cfg(windows)]
+    if let Some(icon) = crate::tray_icons::current()
+        .into_iter()
+        .find(|icon| icon.id == id)
+    {
+        crate::flyout::show_icon_tooltip(id, &icon.name, anchor);
+    }
+    #[cfg(not(windows))]
+    let _ = (id, anchor);
+}
+
+/// The sound tile's slider or wheel: the volume, 0 to 100.
+#[tauri::command]
+#[specta::specta]
+fn set_volume(percent: u8) {
+    #[cfg(windows)]
+    crate::tray::set_volume(percent);
+    #[cfg(not(windows))]
+    let _ = percent;
+}
+
+/// The sound tile's speaker: mute or unmute.
+#[tauri::command]
+#[specta::specta]
+fn set_muted(muted: bool) {
+    #[cfg(windows)]
+    crate::tray::set_muted(muted);
+    #[cfg(not(windows))]
+    let _ = muted;
+}
+
+/// A radio tile in the Control Center.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum RadioView {
+    On,
+    Off,
+    /// Off by a hardware switch or airplane mode: the tile can't turn it on.
+    Disabled,
+}
+
+/// A playback device in the Control Center's list.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct OutputView {
+    /// Windows' endpoint id: send it back to `setOutput`.
+    pub id: String,
+    pub name: String,
+    pub headphones: bool,
+    /// Windows' default playback device now.
+    pub default: bool,
+}
+
+/// What the Control Center shows besides the tray (volume is in
+/// `TrayView`). A part the PC has nothing for is `null` and not shown.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ControlView {
+    pub wifi: Option<RadioView>,
+    pub bluetooth: Option<RadioView>,
+    /// The built-in screen, 0 to 100.
+    pub brightness: Option<u8>,
+    pub battery_saver: bool,
+    /// On battery: Windows' estimate of the minutes left, once it has one.
+    pub minutes_left: Option<u32>,
+    /// Charging: Windows' estimate of the minutes to full, once it has one.
+    pub minutes_to_full: Option<u32>,
+    /// The default microphone's mute; `null` with no microphone.
+    pub mic_muted: Option<bool>,
+    pub outputs: Vec<OutputView>,
+}
+
+/// Something the Control Center shows changed: all of it again. `null`
+/// once it stops watching.
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+pub struct ControlChanged(pub Option<ControlView>);
+
+/// The Control Center now, for a page that (re)loads while it watches.
+#[tauri::command]
+#[specta::specta]
+fn get_control() -> Option<ControlView> {
+    #[cfg(windows)]
+    {
+        crate::tray::control()
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
+
+/// A radio in the Control Center.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum RadioTile {
+    Wifi,
+    Bluetooth,
+}
+
+/// The Wi-Fi or Bluetooth tile: switch it. When Windows refuses, its page
+/// for that radio opens instead.
+#[tauri::command]
+#[specta::specta]
+fn set_radio(radio: RadioTile, on: bool) {
+    #[cfg(windows)]
+    crate::tray::set_radio(radio, on);
+    #[cfg(not(windows))]
+    let _ = (radio, on);
+}
+
+/// The brightness slider: 0 to 100, snapped to what the screen supports.
+#[tauri::command]
+#[specta::specta]
+fn set_brightness(percent: u8) {
+    #[cfg(windows)]
+    crate::tray::set_brightness(percent);
+    #[cfg(not(windows))]
+    let _ = percent;
+}
+
+/// A playback device picked from the list. When Windows doesn't take it,
+/// its sound settings open instead.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn set_output(id: String) {
+    #[cfg(windows)]
+    crate::tray::set_output(id);
+    #[cfg(not(windows))]
+    let _ = id;
+}
+
+/// The Control Center's microphone button.
+#[tauri::command]
+#[specta::specta]
+fn set_mic_muted(muted: bool) {
+    #[cfg(windows)]
+    crate::tray::set_mic_muted(muted);
+    #[cfg(not(windows))]
+    let _ = muted;
+}
+
+/// A Control Center tile Windows lets no app switch: it opens Windows' own
+/// page for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum SettingsTile {
+    AirplaneMode,
+    DoNotDisturb,
+    NightLight,
+    BatterySaver,
+    /// The gear: Windows Settings.
+    Settings,
+    /// The wired connection, in place of Wi-Fi while it is in use.
+    Ethernet,
+    /// Wi-Fi's networks, behind the tile's chevron: Windows' own network
+    /// flyout.
+    Wifi,
+}
+
+#[tauri::command]
+#[specta::specta]
+fn open_settings_tile(tile: SettingsTile) {
+    #[cfg(windows)]
+    {
+        use kaleo_core::control::SettingsPage;
+        let page = match tile {
+            SettingsTile::AirplaneMode => SettingsPage::AirplaneMode,
+            SettingsTile::DoNotDisturb => SettingsPage::DoNotDisturb,
+            SettingsTile::NightLight => SettingsPage::NightLight,
+            SettingsTile::BatterySaver => SettingsPage::BatterySaver,
+            SettingsTile::Settings => SettingsPage::Home,
+            SettingsTile::Ethernet => SettingsPage::Ethernet,
+            SettingsTile::Wifi => SettingsPage::Networks,
+        };
+        crate::tray::open_page(page);
+    }
+    #[cfg(not(windows))]
+    let _ = tile;
+}
+
+/// A tray tile.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum TrayTile {
+    Battery,
+    Wifi,
+    Sound,
+    Clock,
+}
+
+impl From<kaleo_core::settings::TrayTile> for TrayTile {
+    fn from(tile: kaleo_core::settings::TrayTile) -> Self {
+        use kaleo_core::settings::TrayTile as Saved;
+        match tile {
+            Saved::Battery => Self::Battery,
+            Saved::Wifi => Self::Wifi,
+            Saved::Sound => Self::Sound,
+            Saved::Clock => Self::Clock,
+        }
+    }
+}
+
+impl From<TrayTile> for kaleo_core::settings::TrayTile {
+    fn from(tile: TrayTile) -> Self {
+        match tile {
+            TrayTile::Battery => Self::Battery,
+            TrayTile::Wifi => Self::Wifi,
+            TrayTile::Sound => Self::Sound,
+            TrayTile::Clock => Self::Clock,
+        }
+    }
+}
+
+/// The tiles dragged (or moved with Alt+Shift and an arrow) into a new
+/// order: shown at once and saved. Each tile counts once; any left out
+/// keep their default place.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)]
+fn set_tray_order(order: Vec<TrayTile>) {
+    let order = kaleo_core::settings::TrayOrder::new(order.into_iter().map(Into::into));
+    #[cfg(windows)]
+    crate::tray::save_order(order);
+    #[cfg(not(windows))]
+    let _ = order;
+}
+
+/// Which panel is open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum PanelKind {
+    /// The Control Center (Figma 882:43423).
+    Control,
+    /// The clock's flyout (Figma 882:43448).
+    Clock,
+    /// Other apps' icons kept out of the dock (Figma 462:27334).
+    Hidden,
+}
+
+/// A tray panel on screen (`panel`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PanelView {
+    /// Echo it in `panelDrawn` and `closePanel`.
+    pub seq: u32,
+    pub kind: PanelKind,
+    /// The tile that opened it: it shows Panel = Open. `null`: the chevron
+    /// before other apps' icons (Hidden icons).
+    pub tile: Option<TrayTile>,
+    /// Opened from the keyboard: its first control takes the focus.
+    pub keyboard: bool,
+    pub look: GlassLook,
+    /// Where it is in its opening or closing (docs/windows.md, Panels).
+    pub stage: PanelStage,
+}
+
+/// A panel's way on and off the screen. Its window shows nothing of it
+/// until the page has drawn this panel's own content (`prepare`), then the
+/// page fades it in (`show`) and, when it closes, out (`leave`); the
+/// window goes once the page says the fade is done (`panelLeft`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum PanelStage {
+    /// Draw it, invisible, and say how big it is (`panelDrawn`).
+    Prepare,
+    /// The window is sized and clipped to it: fade it in.
+    Show,
+    /// It is closing: fade it out, then say so (`panelLeft`).
+    Leave,
+}
+
+/// A panel opened (`PanelView`) or closed (`null`), to every window.
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+pub struct PanelChanged(pub Option<PanelView>);
+
+/// A click on a tile (or Enter on it): Wi-Fi, sound and battery open the
+/// Control Center above the tile (`anchor`, in the dock window), the clock
+/// its flyout; either closes if it is open from that tile.
+#[tauri::command]
+#[specta::specta]
+fn open_tray_tile(tile: TrayTile, anchor: PxRect, keyboard: bool) {
+    #[cfg(windows)]
+    crate::panel::toggle(crate::panel::Opener::Tile(tile), anchor, keyboard, true);
+    #[cfg(not(windows))]
+    let _ = (tile, anchor, keyboard);
+}
+
+/// The panel open now, for a page that (re)loads.
+#[tauri::command]
+#[specta::specta]
+fn get_panel() -> Option<PanelView> {
+    #[cfg(windows)]
+    {
+        crate::panel::current()
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
+
+/// The UI laid panel `seq` out at `width` x `height` DIP: it is sized,
+/// placed and shown.
+#[tauri::command]
+#[specta::specta]
+fn panel_drawn(seq: u32, width: f64, height: f64) {
+    #[cfg(windows)]
+    crate::panel::drawn(seq, width, height);
+    #[cfg(not(windows))]
+    let _ = (seq, width, height);
+}
+
+/// Panel `seq` faded out (`leave`): its window goes.
+#[tauri::command]
+#[specta::specta]
+fn panel_left(seq: u32) {
+    #[cfg(windows)]
+    crate::panel::left(seq);
+    #[cfg(not(windows))]
+    let _ = seq;
+}
+
+/// Esc in panel `seq`: it closes.
+#[tauri::command]
+#[specta::specta]
+fn close_panel(seq: u32) {
+    #[cfg(windows)]
+    crate::panel::close(seq);
+    #[cfg(not(windows))]
+    let _ = seq;
+}
+
+/// A right-click on the clock (or the menu key on it): its menu beside
+/// the tile (`anchor`, in the dock window), with "Show seconds".
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn open_clock_menu(app: AppHandle, anchor: PxRect, keyboard: bool) {
+    #[cfg(windows)]
+    menu::open_clock_menu(&app, anchor, keyboard);
+    #[cfg(not(windows))]
+    let _ = (app, anchor, keyboard);
 }
 
 /// How far a press may move, in physical pixels each way, and still be a
@@ -334,6 +934,9 @@ pub enum FlyoutContent {
     /// An app's name and how many windows it has (the UI adds the count
     /// from 2).
     Tooltip { name: String, windows: u32 },
+    /// A tray tile's two lines (Figma 431:24357): "About 5h 10m left" over
+    /// "82%, Balanced".
+    Note { title: String, detail: String },
     /// An app dragged off the dock: its icon (a data URL, when Windows gave
     /// one) in a faded tile, with "Let go to cancel" under it.
     Ghost { name: String, icon: Option<String> },
@@ -374,6 +977,18 @@ fn show_tooltip(key: String, anchor: PxRect) {
     crate::flyout::show_tooltip(key, anchor);
     #[cfg(not(windows))]
     let _ = (key, anchor);
+}
+
+/// The pointer rested 400 ms on the battery or sound tile: its two lines
+/// show beside `anchor`, the tile in the dock window. The other tiles have
+/// none (their hover is the Control Center's).
+#[tauri::command]
+#[specta::specta]
+fn show_tile_tooltip(tile: TrayTile, anchor: PxRect) {
+    #[cfg(windows)]
+    crate::tray::tooltip(tile, anchor);
+    #[cfg(not(windows))]
+    let _ = (tile, anchor);
 }
 
 /// The pointer left the app, or pressed: the tooltip goes.
@@ -512,12 +1127,32 @@ fn menu_choose(seq: u32, id: Option<u32>) {
     let _ = (seq, id);
 }
 
-/// A press on the dock (not a right-click): an open menu closes.
+/// A press on the dock (not a right-click): an open menu closes, and an
+/// open panel unless the press is on what opened it (`opener`, a tile or
+/// the chevron, whose click closes it), or on an app's icon (`on_icon`)
+/// while Hidden icons is open.
 #[tauri::command]
 #[specta::specta]
-fn dock_pressed() {
+fn dock_pressed(on_icon: bool, opener: Option<PanelOpener>) {
     #[cfg(windows)]
-    menu::dock_pressed();
+    {
+        menu::dock_pressed();
+        crate::panel::dock_pressed(on_icon, opener.map(crate::panel::Opener::from));
+    }
+    #[cfg(not(windows))]
+    let _ = (on_icon, opener);
+}
+
+/// What in the dock opens a panel: one of our tiles or the chevron before
+/// other apps' icons.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum PanelOpener {
+    Battery,
+    Wifi,
+    Sound,
+    Clock,
+    Overflow,
 }
 
 /// The Start button: opens the Start menu, as the Windows key does, and
@@ -683,8 +1318,34 @@ pub fn publish_placement<R: Runtime>(app: &AppHandle<R>, placement: DockPlacemen
 #[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
 fn set_dock_active<R: Runtime>(app: AppHandle<R>, active: bool) {
     crate::memory::set_active(&app, active);
+}
+
+/// What the dock draws beyond its glass, into the room for magnified
+/// icons: the window shows and takes the pointer only there and on the
+/// glass, so a click in the clear room above the icons reaches the window
+/// behind. `lifted`: a drag lifts something into the room, and the whole
+/// window takes the pointer until it lands. `icons`: the magnified icons,
+/// in physical pixels from the window's top left.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn set_dock_raised<R: Runtime>(app: AppHandle<R>, lifted: bool, icons: Vec<PxRect>) {
     #[cfg(windows)]
-    crate::dock::set_hover(&app, active);
+    crate::dock::set_raised(
+        &app,
+        lifted,
+        icons
+            .into_iter()
+            .map(|icon| kaleo_core::appbar::Rect {
+                left: icon.x,
+                top: icon.y,
+                right: icon.x.saturating_add(icon.width),
+                bottom: icon.y.saturating_add(icon.height),
+            })
+            .collect(),
+    );
+    #[cfg(not(windows))]
+    let _ = (app, lifted, icons);
 }
 
 /// The pointer arrived and the dock drew its first frame `latency_us`
@@ -777,6 +1438,7 @@ pub fn builder() -> Builder<tauri::Wry> {
     Builder::<tauri::Wry>::new()
         .commands(collect_commands![
             click_app,
+            click_tray_icon,
             close_window,
             dock_pressed,
             dock_ready::<tauri::Wry>,
@@ -787,6 +1449,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             flyout_drawn,
             get_app_icons,
             get_apps,
+            get_control,
             focus_window,
             get_dock_placement,
             get_drag_threshold,
@@ -794,34 +1457,63 @@ pub fn builder() -> Builder<tauri::Wry> {
             get_menu,
             get_preview,
             get_solid,
+            get_tray,
+            get_tray_icons,
             hide_preview,
             hide_tooltip,
             menu_choose,
             menu_drawn,
             open_app_menu,
+            open_clock_menu,
             open_dock_menu,
+            open_settings_tile,
             open_start,
+            open_tray_tile,
             preview_drawn,
             return_keyboard,
             scroll_preview,
             report_hover_frame::<tauri::Wry>,
             report_motion,
+            set_brightness,
             set_dock_active::<tauri::Wry>,
+            set_dock_raised::<tauri::Wry>,
+            set_muted,
+            set_output,
+            set_mic_muted,
             set_preview_hovered,
+            set_radio,
+            set_tray_order,
+            set_volume,
+            show_icon_tooltip,
             show_preview,
+            show_tile_tooltip,
             show_tooltip,
+            get_panel,
+            panel_drawn,
+            panel_left,
+            close_panel,
+            place_tray_icon,
+            drag_tray_icon,
+            icon_drop_slot,
+            end_tray_icon_drag,
+            open_hidden_icons,
         ])
         .events(collect_events![
             AppIconsAdded,
             AppsChanged,
+            ControlChanged,
+            PanelChanged,
             DockPlacementChanged,
             DockPulse,
             DragEscape,
             FlyoutChanged,
+            IconDragged,
             FocusApps,
             MenuChanged,
             PreviewChanged,
-            SolidChanged
+            SolidChanged,
+            TrayChanged,
+            TrayIconsChanged
         ])
 }
 

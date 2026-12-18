@@ -1,0 +1,521 @@
+# Other apps' tray icons, mirrored in the dock (docs/tray-research.md,
+# option b), on a real Windows desktop. A test app adds a tray icon; the
+# script turns it on in Windows the way a person does in Settings > Taskbar
+# > Other system tray icons (IsPromoted on the icon's record, put back
+# after), then checks that the dock shows it with a picture and its
+# tooltip as its name, forwards a left and a right click to the app,
+# follows a tooltip change, hides it in Kaleo's own Hidden icons flyout
+# with a real drag (onto the chevron, then into the flyout), finds it
+# there again after Explorer restarts, drags it back onto the dock, drops
+# it when the app ends, and puts the taskbar back on quit. Logs the
+# dock's memory with the icon showing. Screenshots go to $OutDir and into
+# the log as KALEO_SHOT lines.
+param(
+    [Parameter(Mandatory)] [string]$Installer,
+    [Parameter(Mandatory)] [string]$OutDir
+)
+. $PSScriptRoot/Kaleo.ps1
+. $PSScriptRoot/Win32.ps1
+Add-Type -AssemblyName System.Drawing
+Add-Type -AssemblyName UIAutomationClient
+Add-Type -AssemblyName UIAutomationTypes
+
+New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
+$script:failures = 0
+function Assert([bool]$Condition, [string]$What) {
+    if ($Condition) { Write-Host "  ok   $What" } else { Write-Host "  FAIL $What"; $script:failures++ }
+}
+
+$Uia = [Windows.Automation.AutomationElement]
+$Tree = [Windows.Automation.TreeScope]
+$Tip = 'Kaleo test icon'
+$Renamed = 'Kaleo test icon renamed'
+$appLog = Join-Path $OutDir 'tray-test-app.log'
+$settingsKey = 'HKCU:\Control Panel\NotifyIconSettings'
+
+function Get-DockHwnd { [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock') }
+
+function Find-DockButton([string]$Name) {
+    $hwnd = Get-DockHwnd
+    if ($hwnd -eq [IntPtr]::Zero) { return $null }
+    $condition = New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, $Name)
+    return $Uia::FromHandle($hwnd).FindFirst($Tree::Descendants, $condition)
+}
+
+function Wait-DockButton([string]$Name, [string]$What, [int]$TimeoutMs = 15000) {
+    $script:button = $null
+    try {
+        Wait-Until -TimeoutMs $TimeoutMs -What $What -Condition {
+            $script:button = Find-DockButton $Name
+            $null -ne $script:button
+        } | Out-Null
+    } catch { Write-Host "  ($($_.Exception.Message))" }
+    return $script:button
+}
+
+# The names of the dock's mirrored icons, to say what it shows when a
+# check misses (the test icon's tooltips only, nothing of the user's).
+function Get-MirrorNames {
+    $hwnd = Get-DockHwnd
+    if ($hwnd -eq [IntPtr]::Zero) { return 'no dock' }
+    $condition = New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, "Other apps' icons")
+    $group = $Uia::FromHandle($hwnd).FindFirst($Tree::Descendants, $condition)
+    if ($null -eq $group) { return 'none' }
+    $buttons = $group.FindAll($Tree::Children, [Windows.Automation.Condition]::TrueCondition)
+    # Characters outside plain ASCII as \uXXXX, so hidden ones show.
+    return (@($buttons | ForEach-Object {
+        $shown = -join ($_.Current.Name.ToCharArray() | ForEach-Object {
+            if ([int]$_ -lt 0x20 -or [int]$_ -gt 0x7e) { '\u{0:x4}' -f [int]$_ } else { [string]$_ }
+        })
+        "'$shown'"
+    }) -join ', ')
+}
+
+# A mirrored icon by its exact name, from the group's own list of
+# buttons: only other apps' icons, never a tile or app of the same name.
+function Find-MirrorButton([string]$Name) {
+    $hwnd = Get-DockHwnd
+    if ($hwnd -eq [IntPtr]::Zero) { return $null }
+    $condition = New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, "Other apps' icons")
+    $group = $Uia::FromHandle($hwnd).FindFirst($Tree::Descendants, $condition)
+    if ($null -eq $group) { return $null }
+    foreach ($button in $group.FindAll($Tree::Children, [Windows.Automation.Condition]::TrueCondition)) {
+        if ($button.Current.Name -ceq $Name) { return $button }
+    }
+    return $null
+}
+
+function Get-Centre($Element) {
+    $r = $Element.Current.BoundingRectangle
+    return [pscustomobject]@{ X = [int]($r.X + $r.Width / 2); Y = [int]($r.Y + $r.Height / 2) }
+}
+
+function Get-AppLog { if (Test-Path $appLog) { @(Get-Content $appLog) } else { @() } }
+
+function Save-Region([int]$Left, [int]$Top, [int]$Right, [int]$Bottom, [string]$Name) {
+    $bitmap = New-Object Drawing.Bitmap ($Right - $Left), ($Bottom - $Top)
+    $graphics = [Drawing.Graphics]::FromImage($bitmap)
+    $graphics.CopyFromScreen($Left, $Top, 0, 0, $bitmap.Size)
+    $graphics.Dispose()
+    $bitmap.Save((Join-Path $OutDir "$Name.png"), [Drawing.Imaging.ImageFormat]::Png)
+    $bitmap.Dispose()
+    Write-Host "  shot $Name ($($Right - $Left) x $($Bottom - $Top))"
+}
+
+function Write-Shots {
+    Get-ChildItem $OutDir -Filter '*.png' | Sort-Object Name | ForEach-Object {
+        $data = [Convert]::ToBase64String([IO.File]::ReadAllBytes($_.FullName))
+        $size = 12000
+        $count = [Math]::Ceiling($data.Length / $size)
+        for ($i = 0; $i -lt $count; $i++) {
+            $chunk = $data.Substring($i * $size, [Math]::Min($size, $data.Length - $i * $size))
+            Write-Host "KALEO_SHOT $($_.BaseName) $($i + 1)/$count $chunk"
+        }
+    }
+}
+
+# The tray end of the dock: the last 480 px of its window.
+function Save-TrayEnd([string]$Name, [int]$Above = 8) {
+    $r = Get-DockWindowRect
+    Save-Region ([Math]::Max($r.Left, $r.Right - 480)) ($r.Top - $Above) $r.Right $r.Bottom $Name
+}
+
+# The Hidden icons flyout: the popups' window while it holds the flyout.
+function Get-HiddenHwnd { [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock hidden icons') }
+function Test-HiddenShown { Test-PanelShown (Get-HiddenHwnd) }
+
+# An icon in the flyout by its exact name, from the "Hidden icons" group's
+# own buttons (not its title, which has the same name).
+function Find-HiddenButton([string]$Name) {
+    $hwnd = Get-HiddenHwnd
+    if ($hwnd -eq [IntPtr]::Zero) { return $null }
+    $condition = New-Object Windows.Automation.AndCondition(
+        (New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, 'Hidden icons')),
+        (New-Object Windows.Automation.PropertyCondition($Uia::ControlTypeProperty, [Windows.Automation.ControlType]::Group)))
+    $group = $Uia::FromHandle($hwnd).FindFirst($Tree::Descendants, $condition)
+    if ($null -eq $group) { return $null }
+    foreach ($button in $group.FindAll($Tree::Children, [Windows.Automation.Condition]::TrueCondition)) {
+        if ($button.Current.Name -ceq $Name) { return $button }
+    }
+    return $null
+}
+
+# The chevron before the mirrored icons that opens the flyout.
+function Find-Chevron { Find-DockButton 'Show hidden icons' }
+
+# Opens or closes the flyout with a click on the chevron.
+function Set-HiddenOpen([bool]$Open) {
+    if ((Test-HiddenShown) -eq $Open) { return $true }
+    $chevron = Find-Chevron
+    if ($null -eq $chevron) { return $false }
+    $c = Get-Centre $chevron
+    Send-Click $c.X $c.Y
+    try {
+        Wait-Until -TimeoutMs 5000 -What "the flyout $(if ($Open) { 'open' } else { 'closed' })" -Condition { (Test-HiddenShown) -eq $Open } | Out-Null
+        return $true
+    } catch { return $false }
+}
+
+# Kaleo's own list of hidden icons in settings.json, by program.
+function Get-SavedHidden {
+    $file = Join-Path $script:DataDir 'settings.json'
+    if (-not (Test-Path $file)) { return @() }
+    return @((Get-Content $file -Raw | ConvertFrom-Json).trayIcons.hidden)
+}
+function Test-TestIconSaved { @(Get-SavedHidden | Where-Object { $_ -match 'pwsh\.exe$|^tooltip:Kaleo test' }).Count -eq 1 }
+
+# A real drag with the left button: press at $From, then absolute moves in
+# steps to each point in $Path, as design.ps1 drags apps. The button stays
+# down; Send-Release lets go.
+function Send-Press($From) {
+    Move-Pointer $From.X $From.Y
+    Send-PointerTo $From.X $From.Y
+    Start-Sleep -Milliseconds 100
+    [KaleoCi.Native]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
+    $script:pointer = $From
+}
+function Send-DragTo($To, [int]$Steps = 12) {
+    $from = $script:pointer
+    for ($i = 1; $i -le $Steps; $i++) {
+        Send-PointerTo ([int]($from.X + ($To.X - $from.X) * $i / $Steps)) ([int]($from.Y + ($To.Y - $from.Y) * $i / $Steps))
+        Start-Sleep -Milliseconds 16
+    }
+    $script:pointer = $To
+}
+function Send-Release {
+    Start-Sleep -Milliseconds 50
+    [KaleoCi.Native]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
+}
+
+# Windows' caption over the flyout: once the flyout took the keyboard,
+# Windows drew a classic title bar across its top on CI's basic display.
+# The flyout's top padding (16 DIP above the title) is plain glass; a
+# caption there is a light grey-blue band. Returns how much of a strip
+# in that padding looks like one (0 to 1).
+function Get-CaptionShare {
+    $r = Get-WindowRect (Get-HiddenHwnd)
+    $inset = [int](24 * (Get-DisplayScale))
+    $w = ($r.Right - $r.Left) - 2 * $inset
+    $h = [int](8 * (Get-DisplayScale))
+    if ($w -le 0) { return 0 }
+    $bitmap = New-Object Drawing.Bitmap $w, $h
+    $graphics = [Drawing.Graphics]::FromImage($bitmap)
+    $graphics.CopyFromScreen($r.Left + $inset, $r.Top + [int](4 * (Get-DisplayScale)), 0, 0, $bitmap.Size)
+    $graphics.Dispose()
+    $like = 0
+    for ($x = 0; $x -lt $w; $x += 2) {
+        for ($y = 0; $y -lt $h; $y += 2) {
+            $c = $bitmap.GetPixel($x, $y)
+            if ($c.R -gt 110 -and $c.G -gt 110 -and $c.B -gt 130 -and ($c.B - $c.R) -gt 15) { $like++ }
+        }
+    }
+    $bitmap.Dispose()
+    return $like / ([math]::Ceiling($w / 2) * [math]::Ceiling($h / 2))
+}
+
+# The flyout and the tray end of the dock under it, in one shot.
+function Save-HiddenShot([string]$Name) {
+    $d = Get-DockWindowRect
+    $left = [Math]::Max($d.Left, $d.Right - 480)
+    $top = $d.Top - 8
+    if (Test-HiddenShown) {
+        $h = Get-WindowRect (Get-HiddenHwnd)
+        $left = [Math]::Min($left, $h.Left - 16)
+        $top = $h.Top - 16
+    }
+    Save-Region $left $top $d.Right $d.Bottom $Name
+}
+
+# Windows' record of the test icon, once Windows has seen it.
+function Get-TestRecords {
+    @(Get-ChildItem $settingsKey -ErrorAction SilentlyContinue | Where-Object {
+        $p = Get-ItemProperty $_.PSPath
+        $p.InitialTooltip -eq $Tip -or ($p.ExecutablePath -match 'pwsh\.exe$' -and $p.InitialTooltip -match '^Kaleo test')
+    })
+}
+
+function Start-TestApp {
+    Remove-Item "$appLog*" -ErrorAction SilentlyContinue
+    $pwsh = (Get-Process -Id $PID).Path
+    # Start-Process joins the arguments with spaces and quotes none, so each
+    # one with a space (the tooltip) is quoted here.
+    $appScript = Join-Path $PSScriptRoot 'tray-test-app.ps1'
+    $arguments = "-NoProfile -STA -File `"$appScript`" -Log `"$appLog`" -Tip `"$Tip`""
+    $script:testApp = Start-Process -FilePath $pwsh -PassThru -WindowStyle Hidden -ArgumentList $arguments `
+        -RedirectStandardError "$appLog.err" -RedirectStandardOutput "$appLog.out"
+    try {
+        Wait-Until -What 'the test app added its icon' -Condition { (Get-AppLog) -contains 'ready' } | Out-Null
+    } catch {
+        foreach ($file in "$appLog.err", "$appLog.out") {
+            if (Test-Path $file) { Get-Content $file | ForEach-Object { Write-Host "  test app | $_" } }
+        }
+        throw
+    }
+}
+
+$promoted = @{}
+Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+$dock = Find-InstalledDock
+$logStart = Get-LogLength
+$run = $null
+try {
+    Start-TestApp
+    Wait-Until -What "Windows' record of the test icon" -Condition { (Get-TestRecords).Count -gt 0 } | Out-Null
+    foreach ($record in Get-TestRecords) {
+        $promoted[$record.PSPath] = (Get-ItemProperty $record.PSPath).IsPromoted
+        Set-ItemProperty $record.PSPath -Name IsPromoted -Value 1 -Type DWord
+    }
+    Write-Host "  turned on $($promoted.Count) record(s) of the test icon in Windows"
+
+    # Debug lines: each time Windows wakes the tray icons thread.
+    $env:KALEO_LOG = 'debug'
+    $run = Start-Dock $dock
+    # Holding the handle keeps the exit code readable after the dock ends.
+    $null = $run.Process.Handle
+    Remove-Item Env:\KALEO_LOG -ErrorAction SilentlyContinue
+    $icon = Wait-DockButton $Tip 'the test icon in the dock'
+    Assert ($null -ne $icon) 'the dock mirrors the test icon, named by its tooltip'
+    $log = Read-LogSince $logStart
+    $log -split "`n" | Where-Object { $_ -match 'tray icons:' } | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+    Assert ($log -match 'tray icons: changed[^\n]*pictures=[1-9]|pictures=[1-9][^\n]*tray icons: changed') 'the icon has a picture'
+    Assert ($log -notmatch [regex]::Escape($Tip)) 'the log never holds a tooltip'
+
+    if ($icon) {
+        $c = Get-Centre $icon
+        Move-Pointer 0 0
+        Start-Sleep -Milliseconds 400
+        Save-TrayEnd 'm-mirrored'
+
+        # The tooltip, after the same rest as an app.
+        Move-Pointer $c.X $c.Y
+        $tooltip = $true
+        try { Wait-Until -TimeoutMs 3000 -What 'the icon tooltip' -Condition { Test-FlyoutShown } | Out-Null } catch { $tooltip = $false }
+        Assert $tooltip 'resting on it shows its tooltip'
+        if ($tooltip) {
+            Start-Sleep -Milliseconds 300
+            Save-TrayEnd 'm-mirrored-tooltip' 80
+        }
+
+        # A left click reaches the app as a click on its icon.
+        Send-Click $c.X $c.Y
+        $left = $true
+        try { Wait-Until -TimeoutMs 5000 -What 'the left click in the app' -Condition { (Get-AppLog) -contains 'click Left' } | Out-Null } catch { $left = $false }
+        Assert $left 'a click on it reaches the app'
+        Move-Pointer 0 0
+
+        # A right click reaches it as the right button (its menu).
+        Send-Click $c.X $c.Y $true
+        $right = $true
+        try { Wait-Until -TimeoutMs 5000 -What 'the right click in the app' -Condition { (Get-AppLog) -contains 'click Right' } | Out-Null } catch { $right = $false }
+        Assert $right 'a right click on it reaches the app'
+        Move-Pointer 0 0
+        Write-Host "  test app heard: $((Get-AppLog) -join ', ')"
+        Assert (-not (Test-TaskbarVisible)) 'the taskbar stayed hidden through the clicks'
+    }
+
+    # Live tooltips: Windows' name event, not a reread on a timer.
+    $renameLog = Get-LogLength
+    Set-Content -Path "$appLog.rename" -Value $Renamed
+    # Not $renamed: PowerShell's names ignore case, and that would replace
+    # the tooltip $Renamed with the button.
+    $renamedButton = Wait-DockButton $Renamed 'the renamed icon'
+    Write-Host "  test app heard: $((Get-AppLog) -join ', ')"
+    (Read-LogSince $renameLog) -split "`n" | Where-Object { $_ -match 'tray icons' } | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+    if (-not $renamedButton) { Write-Host "  the dock shows: $(Get-MirrorNames)" }
+    Assert ($null -ne $renamedButton) 'a new tooltip shows in the dock'
+
+    # The dock's memory with the icon on it.
+    $dockProcess = Get-Process -Id $run.Process.Id -ErrorAction SilentlyContinue
+    if ($dockProcess) {
+        $mb = [math]::Round($dockProcess.PrivateMemorySize64 / 1MB, 1)
+        Write-Host "  memory: kaleo-dock.exe private bytes with one mirrored icon: $mb MB"
+    }
+
+    # Hidden icons, Kaleo's own list: drag the icon from the dock onto the
+    # chevron, rest there until the flyout opens, carry it in and let go.
+    $name = if ($renamedButton) { $Renamed } else { $Tip }
+    $hidLog = Get-LogLength
+    $hidden = $null
+    $mirror = Find-MirrorButton $name
+    $chevron = Find-Chevron
+    Assert ($null -ne $chevron) 'the chevron for hidden icons is on the dock'
+    if ($mirror -and $chevron) {
+        $held = $false
+        try {
+            Send-Press (Get-Centre $mirror)
+            $held = $true
+            Send-DragTo (Get-Centre $chevron)
+            $opened = $true
+            try { Wait-Until -TimeoutMs 3000 -What 'the flyout opened by resting on the chevron' -Condition { Test-HiddenShown } | Out-Null } catch { $opened = $false }
+            Assert $opened 'resting on the chevron mid-drag opens Hidden icons'
+            if ($opened) {
+                $h = Get-WindowRect (Get-HiddenHwnd)
+                Send-DragTo ([pscustomobject]@{ X = [int](($h.Left + $h.Right) / 2); Y = [int](($h.Top + $h.Bottom) / 2) })
+                Start-Sleep -Milliseconds 400
+                Save-HiddenShot 'm-hidden-drag-in'
+            }
+        } finally {
+            if ($held) { Send-Release }
+        }
+        try {
+            Wait-Until -TimeoutMs 5000 -What 'the icon in Hidden icons' -Condition { $null -ne (Find-HiddenButton $name) } | Out-Null
+            $hidden = Find-HiddenButton $name
+        } catch { Write-Host "  ($($_.Exception.Message))" }
+        Assert ($null -ne $hidden) 'a drag from the dock into the flyout hides the icon there'
+        # The flyout draws the drop at once; the dock waits for the core's
+        # new list.
+        $off = $true
+        try { Wait-Until -TimeoutMs 5000 -What 'the icon gone from the dock' -Condition { $null -eq (Find-MirrorButton $name) } | Out-Null } catch { $off = $false }
+        Assert $off 'and the dock no longer shows it'
+        $saved = $true
+        try { Wait-Until -TimeoutMs 5000 -What 'the hidden icon saved' -Condition { Test-TestIconSaved } | Out-Null } catch { $saved = $false }
+        Assert $saved "settings.json keeps it in Kaleo's own hidden list, by program"
+        $hideLines = @((Read-LogSince $hidLog) -split "`n" | Where-Object { $_ -match 'icon drag:|tray icons: moved' })
+        $hideLines | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+        Assert (@($hideLines | Where-Object { $_ -match 'icon drag: dropped.*from=Dock.*over=Some\(Hidden\).*hidden=true' }).Count -eq 1) 'the core routed the drop from the dock to the flyout'
+        Start-Sleep -Milliseconds 300
+        Save-HiddenShot 'm-hidden-open'
+        $caption = Get-CaptionShare
+        Assert ($caption -lt 0.3) "no window caption over the flyout once it has the keyboard ($([math]::Round($caption * 100))% of its top padding looks like one)"
+        $closeLog = Get-LogLength
+        $closed = Set-HiddenOpen $false
+        Assert $closed 'a click on the chevron closes the flyout'
+        if (-not $closed) {
+            Write-Host "  the flyout shown: $(Test-HiddenShown); the chevron found: $($null -ne (Find-Chevron))"
+            (Read-LogSince $closeLog) -split "`n" | Where-Object { $_ -match 'panels|icon drag|popups|dock placed|hover' } | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+        }
+        Save-TrayEnd 'm-hidden-closed'
+    }
+
+    # Explorer restarts: the dock finds its notification area again, and the
+    # app's icon (re-added by the app) comes back.
+    # Windows starts a new Explorer by itself, often within a second, so
+    # this waits for the old processes to end, not for none to be left.
+    $restartLog = Get-LogLength
+    $old = @(Get-Process explorer -ErrorAction SilentlyContinue | ForEach-Object Id)
+    $old | ForEach-Object { Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue }
+    Wait-Until -What 'the old Explorer gone' -Condition {
+        @($old | Where-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue }).Count -eq 0
+    } | Out-Null
+    Start-Sleep -Seconds 3
+    if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer.exe }
+    # The old Explorer's button (same name) can still be on the dock for a
+    # moment, so look only once the dock has read icons from the new
+    # Explorer, and afresh each time.
+    try {
+        Wait-Until -TimeoutMs 30000 -What "the dock reading the new Explorer's icons" -Condition {
+            (Read-LogSince $restartLog) -match "(?s)tray icons: watching Explorer's notification area attempt.*tray icons: changed icons=[1-9]"
+        } | Out-Null
+    } catch { Write-Host "  ($($_.Exception.Message))" }
+    # Hidden before the restart, so it comes back in the flyout; were the
+    # drag in to have failed, it comes back on the dock.
+    $back = $null
+    if ($hidden) {
+        Assert (Set-HiddenOpen $true) 'a click on the chevron opens Hidden icons'
+        try {
+            Wait-Until -TimeoutMs 30000 -What 'the icon after Explorer restarted, hidden, with its last tooltip' -Condition {
+                $null -ne (Find-HiddenButton $name)
+            } | Out-Null
+            $back = Find-HiddenButton $name
+        } catch { Write-Host "  ($($_.Exception.Message))" }
+        if (-not $back) { Write-Host "  the dock shows: $(Get-MirrorNames)" }
+        Assert ($null -ne $back) 'the icon comes back after Explorer restarts, still hidden, with the tooltip its app gave it last'
+        Assert ($null -eq (Find-MirrorButton $name)) 'and still off the dock'
+    } else {
+        try {
+            Wait-Until -TimeoutMs 30000 -What 'the icon after Explorer restarted, with its last tooltip' -Condition {
+                $null -ne (Find-MirrorButton $name)
+            } | Out-Null
+            $back = Find-MirrorButton $name
+        } catch { Write-Host "  ($($_.Exception.Message))" }
+        if (-not $back) { Write-Host "  the dock shows: $(Get-MirrorNames)" }
+        Assert ($null -ne $back) 'the icon comes back after Explorer restarts, with the tooltip its app gave it last'
+    }
+
+    # Out again: drag it from the flyout onto the dock, beside the chevron.
+    if ($hidden -and $back) {
+        $outLog = Get-LogLength
+        $chevron = Find-Chevron
+        $c = Get-Centre $chevron
+        $held = $false
+        try {
+            Send-Press (Get-Centre $back)
+            $held = $true
+            Send-DragTo ([pscustomobject]@{ X = $c.X + [int]($chevron.Current.BoundingRectangle.Width); Y = $c.Y })
+            Start-Sleep -Milliseconds 400
+            Save-HiddenShot 'm-hidden-drag-out'
+        } finally {
+            if ($held) { Send-Release }
+        }
+        $out = $null
+        try {
+            Wait-Until -TimeoutMs 5000 -What 'the icon back on the dock' -Condition { $null -ne (Find-MirrorButton $name) } | Out-Null
+            $out = Find-MirrorButton $name
+        } catch { Write-Host "  ($($_.Exception.Message))" }
+        if (-not $out) { Write-Host "  the dock shows: $(Get-MirrorNames)" }
+        Assert ($null -ne $out) 'a drag from the flyout onto the dock shows the icon on the dock again'
+        # The dock draws the drop at once; the flyout waits for the core's
+        # new list.
+        $cleared = $true
+        try { Wait-Until -TimeoutMs 5000 -What 'the icon gone from the flyout' -Condition { $null -eq (Find-HiddenButton $name) } | Out-Null } catch { $cleared = $false }
+        Assert $cleared 'and the flyout no longer holds it'
+        $unsaved = $true
+        try { Wait-Until -TimeoutMs 5000 -What 'the icon off the saved hidden list' -Condition { -not (Test-TestIconSaved) } | Out-Null } catch { $unsaved = $false }
+        Assert $unsaved "settings.json takes it off Kaleo's hidden list"
+        $outLines = @((Read-LogSince $outLog) -split "`n" | Where-Object { $_ -match 'icon drag:|tray icons: moved' })
+        $outLines | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+        Assert (@($outLines | Where-Object { $_ -match 'icon drag: dropped.*from=Hidden.*over=Some\(Dock\).*hidden=false' }).Count -eq 1) 'the core routed the drop from the flyout to the dock'
+        Save-HiddenShot 'm-hidden-empty'
+        [void](Set-HiddenOpen $false)
+    }
+
+    # Nothing changes now: the thread sleeps. Its planned work after the
+    # restart ends 20 s after it binds; then 10 s with no change should
+    # wake it at most once or twice (another icon on the runner updating).
+    Start-Sleep -Seconds 21
+    $quiet = Get-LogLength
+    Start-Sleep -Seconds 10
+    $wakes = @((Read-LogSince $quiet) -split "`n" | Where-Object { $_ -match 'tray icons: (woke|changed)' })
+    $wakes | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+    Assert ($wakes.Count -le 2) "the tray icons thread sleeps while nothing changes ($($wakes.Count) wake(s) in 10 s)"
+    (Read-LogSince $restartLog) -split "`n" | Where-Object { $_ -match 'tray icons:|Explorer restarted' } | Select-Object -First 40 | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+
+    # The app ends: its icon goes.
+    $stopLog = Get-LogLength
+    Set-Content -Path "$appLog.stop" -Value ''
+    Wait-Until -What 'the test app ended' -Condition { $script:testApp.HasExited } | Out-Null
+    $gone = $true
+    try {
+        Wait-Until -TimeoutMs 10000 -What 'the icon gone' -Condition {
+            $null -eq (Find-MirrorButton $Renamed) -and $null -eq (Find-MirrorButton $Tip)
+        } | Out-Null
+    } catch { $gone = $false }
+    if (-not $gone) {
+        Write-Host "  the dock shows: $(Get-MirrorNames)"
+        (Read-LogSince $stopLog) -split "`n" | Where-Object { $_ -match 'tray icons' } | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+    }
+    Assert $gone 'the icon goes when its app ends'
+} catch {
+    Write-Host "  FAIL $($_.Exception.Message)"
+    $script:failures++
+} finally {
+    if ($script:testApp -and -not $script:testApp.HasExited) { $script:testApp | Stop-Process -Force }
+    foreach ($path in $promoted.Keys) {
+        if ($null -eq $promoted[$path]) { Remove-ItemProperty $path -Name IsPromoted -ErrorAction SilentlyContinue }
+        else { Set-ItemProperty $path -Name IsPromoted -Value $promoted[$path] -Type DWord }
+    }
+    [void][KaleoCi.Native]::SetCursorPos(0, 0)
+    if ($run) {
+        Stop-Dock $dock $run.Process
+        Start-Sleep -Seconds 2
+        Assert (Test-TaskbarVisible) 'taskbar is back after quitting'
+        # 0xc0000374 here was a heap the tooltip events had corrupted.
+        $code = '0x{0:x8}' -f $run.Process.ExitCode
+        Assert ($run.Process.ExitCode -eq 0) "the dock ran to the end and quit cleanly (exit code $code)"
+    }
+    (Read-LogSince $logStart) -split "`n" | Where-Object { $_ -match 'WARN|ERROR' } | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+    Write-Shots
+}
+
+if ($script:failures -gt 0) { throw "$script:failures tray icon check(s) failed" }
+Write-Host 'All tray icon checks passed.'

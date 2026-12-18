@@ -45,6 +45,8 @@ const CLOSE_TIMER: usize = 0x4B44_4D43;
 const REVEAL_TIMER: usize = 0x4B44_4D52;
 const COPY_DIAGNOSTICS: u32 = 1;
 const QUIT: u32 = 2;
+const CLOCK_SECONDS: u32 = 3;
+const DATE_AND_TIME: u32 = 4;
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
 /// A copy of the menu on screen, for `current` to read from any thread.
@@ -59,6 +61,7 @@ pub type Chosen = Box<dyn FnOnce(Option<u32>) + Send>;
 pub enum Owner {
     App(String),
     Dock,
+    Clock,
 }
 
 struct Open {
@@ -511,6 +514,48 @@ pub fn open_dock_menu(app: &AppHandle, keyboard: bool) {
                 info!("quit from the menu");
                 crate::quit(&handle);
             }
+            _ => {}
+        }),
+    );
+}
+
+/// The clock's menu (right-click on the clock tile, or the menu key on
+/// it): "Show seconds" (or "Hide seconds") and Windows' date and time
+/// settings. Until the Settings window comes, this and settings.json are
+/// where the seconds option lives.
+pub fn open_clock_menu(app: &AppHandle, anchor: PxRect, keyboard: bool) {
+    let seconds = crate::tray::current().is_some_and(|tray| tray.clock.seconds);
+    let sections = vec![MenuSection {
+        heading: None,
+        items: vec![
+            MenuItem {
+                id: CLOCK_SECONDS,
+                label: if seconds {
+                    "Hide seconds"
+                } else {
+                    "Show seconds"
+                }
+                .into(),
+                icon: MenuIcon::None,
+                hint: None,
+            },
+            MenuItem {
+                id: DATE_AND_TIME,
+                label: "Date and time settings".into(),
+                icon: MenuIcon::None,
+                hint: None,
+            },
+        ],
+    }];
+    let _ = app;
+    open(
+        Owner::Clock,
+        sections,
+        Anchor::Slot(anchor),
+        keyboard,
+        Box::new(move |chosen| match chosen {
+            Some(CLOCK_SECONDS) => crate::tray::save_seconds(!seconds),
+            Some(DATE_AND_TIME) => crate::tray::open_date_and_time(),
             _ => {}
         }),
     );

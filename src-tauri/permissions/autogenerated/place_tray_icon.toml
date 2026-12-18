@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-place-tray-icon"
+description = "Enables the place_tray_icon command without any pre-configured scope."
+commands.allow = ["place_tray_icon"]
+
+[[permission]]
+identifier = "deny-place-tray-icon"
+description = "Denies the place_tray_icon command without any pre-configured scope."
+commands.deny = ["place_tray_icon"]

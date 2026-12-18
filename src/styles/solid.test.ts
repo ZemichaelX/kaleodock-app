@@ -22,22 +22,22 @@ describe("followSolid", () => {
     const root = document.createElement("div");
     const { source, emit } = fakeSource(true);
     await followSolid(source, root);
-    expect(root.hasAttribute("data-solid")).toBe(true);
+    expect(root.getAttribute("data-surface")).toBe("solid");
     emit(false);
-    expect(root.hasAttribute("data-solid")).toBe(false);
+    expect(root.hasAttribute("data-surface")).toBe(false);
     emit(true);
-    expect(root.hasAttribute("data-solid")).toBe(true);
+    expect(root.getAttribute("data-surface")).toBe("solid");
   });
 
   it("leaves the glass alone with transparency effects on", async () => {
     const root = document.createElement("div");
     await followSolid(fakeSource(false).source, root);
-    expect(root.hasAttribute("data-solid")).toBe(false);
+    expect(root.hasAttribute("data-surface")).toBe(false);
   });
 
   it("keeps a switch heard while its first answer was on its way", async () => {
     const root = document.createElement("div");
     await followSolid(fakeSource(false, true).source, root);
-    expect(root.hasAttribute("data-solid")).toBe(true);
+    expect(root.getAttribute("data-surface")).toBe("solid");
   });
 });

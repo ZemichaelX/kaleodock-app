@@ -11,7 +11,7 @@
 
 use std::cell::RefCell;
 
-use tauri::{AppHandle, WebviewUrl, WebviewWindowBuilder};
+use tauri::AppHandle;
 use tracing::{info, warn};
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, SIZE, WPARAM};
 use windows::Win32::Graphics::Gdi::{
@@ -27,7 +27,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::w;
 
-use crate::dock::{BrowserExtras, browser_args, webview_data_dir};
+use crate::dock::BrowserExtras;
 
 /// What one bench run turns on. Independent switches, so plain bools.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -54,6 +54,12 @@ pub struct Scenario {
     pub no_apps: bool,
     /// No tooltips, so CI can measure what they cost hover.
     pub no_flyout: bool,
+    /// No mirrored tray icons, so CI can measure what the UI Automation
+    /// client costs.
+    pub no_tray_icons: bool,
+    /// The dock window never clipped to its glass, so CI can measure what
+    /// taking the clip off at hover costs.
+    pub no_clip: bool,
 }
 
 pub fn parse(spec: &str) -> Scenario {
@@ -69,6 +75,8 @@ pub fn parse(spec: &str) -> Scenario {
             None if part == "no-shadow" => scenario.no_shadow = true,
             None if part == "no-apps" => scenario.no_apps = true,
             None if part == "no-flyout" => scenario.no_flyout = true,
+            None if part == "no-tray-icons" => scenario.no_tray_icons = true,
+            None if part == "no-clip" => scenario.no_clip = true,
             _ => {}
         }
     }
@@ -132,6 +140,14 @@ pub fn no_apps() -> bool {
     scenario().no_apps
 }
 
+pub fn no_tray_icons() -> bool {
+    scenario().no_tray_icons
+}
+
+pub fn no_clip() -> bool {
+    scenario().no_clip
+}
+
 /// The dock page, with the hover probe when asked.
 pub fn dock_page() -> &'static str {
     if scenario().hover_probe {
@@ -148,24 +164,17 @@ pub fn start(app: &AppHandle) {
     let scenario = scenario();
     info!(?scenario, "bench scenario");
     for index in 0..scenario.extra_webviews {
-        let built = WebviewWindowBuilder::new(
-            app,
-            format!("bench-{index}"),
-            WebviewUrl::App("bench.html".into()),
-        )
-        .title("Kaleo bench surface")
-        .decorations(false)
-        .transparent(true)
-        .shadow(false)
-        .resizable(false)
-        .always_on_top(true)
-        .skip_taskbar(true)
-        .focused(false)
-        .inner_size(f64::from(ISLAND_W), f64::from(ISLAND_H))
-        .position(f64::from(400 + index * 20), 8.0)
-        .data_directory(webview_data_dir())
-        .additional_browser_args(&browser_args())
-        .build();
+        let built = crate::surfaces::build(
+            crate::surfaces::builder(
+                app,
+                format!("bench-{index}"),
+                "bench.html",
+                "Kaleo bench surface",
+            )
+            .inner_size(f64::from(ISLAND_W), f64::from(ISLAND_H))
+            .position(f64::from(400 + index * 20), 8.0)
+            .visible(true),
+        );
         if let Err(err) = built {
             warn!(%err, "bench web view failed");
         }
@@ -236,6 +245,7 @@ impl NativeSurface {
                 None,
             )
             .ok()?;
+            kaleo_core::win::frameless::adopt(hwnd).ok()?;
             let dc = CreateCompatibleDC(None);
             let info = BITMAPINFO {
                 bmiHeader: BITMAPINFOHEADER {
@@ -308,6 +318,96 @@ impl Drop for NativeSurface {
     }
 }
 
+/// Tray tiles to show instead of what this PC has, so CI (no battery, no
+/// Wi-Fi) can take the tiles' shots: `KALEO_TRAY_SAMPLE` holds a
+/// `TrayView` as JSON. The seconds option still follows the settings.
+pub fn tray_sample() -> Option<crate::ipc::TrayView> {
+    let json = std::env::var("KALEO_TRAY_SAMPLE").ok()?;
+    // A sample may leave the order out (the tray thread puts the saved one
+    // in anyway).
+    let sample = serde_json::from_str::<serde_json::Value>(&json).map(|mut sample| {
+        if let Some(fields) = sample.as_object_mut() {
+            fields
+                .entry("order")
+                .or_insert_with(|| serde_json::json!(["battery", "wifi", "sound", "clock"]));
+        }
+        sample
+    });
+    match sample.and_then(serde_json::from_value) {
+        Ok(view) => {
+            info!("tray: showing the sample from KALEO_TRAY_SAMPLE");
+            Some(view)
+        }
+        Err(err) => {
+            warn!(%err, "tray: KALEO_TRAY_SAMPLE is not a tray");
+            None
+        }
+    }
+}
+
+/// A Control Center to show in place of this PC's, for CI's screenshots
+/// (`KALEO_CONTROL_SAMPLE`, a `ControlView` as JSON): a runner has no
+/// radios, battery or microphone.
+pub fn control_sample() -> Option<crate::ipc::ControlView> {
+    let json = std::env::var("KALEO_CONTROL_SAMPLE").ok()?;
+    match serde_json::from_str(&json) {
+        Ok(view) => {
+            info!("control: showing the sample from KALEO_CONTROL_SAMPLE");
+            Some(view)
+        }
+        Err(err) => {
+            warn!(%err, "control: KALEO_CONTROL_SAMPLE is not a Control Center");
+            None
+        }
+    }
+}
+
+/// The sample tray's tooltips, with a fixed time so the shots never move:
+/// 21:27 now, about 5h 10m left, full in 1h 43m, Balanced; the speakers
+/// are Realtek's, the headphones Figma's Aura Buds Pro.
+pub fn tray_note(
+    sample: &crate::ipc::TrayView,
+    tile: crate::ipc::TrayTile,
+) -> Option<(String, String)> {
+    use crate::ipc::TrayTile;
+    use kaleo_core::notes::{self, BatteryTime, PowerMode};
+    use kaleo_core::tray::{Battery, Output, Sound};
+    match tile {
+        TrayTile::Battery => sample.battery.map(|battery| {
+            let battery = Battery {
+                percent: battery.percent,
+                charging: battery.charging,
+                plugged: battery.plugged,
+            };
+            let estimates = BatteryTime {
+                left: Some(310),
+                to_full: Some(103),
+                now: 21 * 60 + 27,
+                hour12: sample.clock.hour12,
+                mode: Some(PowerMode::Balanced),
+                saver: false,
+            };
+            notes::battery(battery, estimates)
+        }),
+        TrayTile::Sound => sample.sound.map(|sound| {
+            let sound = Sound {
+                volume: sound.volume,
+                muted: sound.muted,
+                output: if sound.headphones {
+                    Output::Headphones
+                } else {
+                    Output::Speakers
+                },
+            };
+            match sound.output {
+                Output::Headphones => notes::sound(sound, "Headphones", "Aura Buds Pro"),
+                Output::Speakers => notes::sound(sound, "Speakers", "Realtek(R) Audio"),
+            }
+        }),
+        TrayTile::Wifi | TrayTile::Clock => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -317,7 +417,7 @@ mod tests {
         assert_eq!(parse(""), Scenario::default());
         assert_eq!(
             parse(
-                "webviews=3, memory-normal,renderer-limit,native,hover-probe,no-shadow,no-apps,no-flyout"
+                "webviews=3, memory-normal,renderer-limit,native,hover-probe,no-shadow,no-apps,no-flyout,no-tray-icons,no-clip"
             ),
             Scenario {
                 extra_webviews: 3,
@@ -329,6 +429,8 @@ mod tests {
                 no_shadow: true,
                 no_apps: true,
                 no_flyout: true,
+                no_tray_icons: true,
+                no_clip: true,
             }
         );
         assert_eq!(parse("webviews=x").extra_webviews, 0);

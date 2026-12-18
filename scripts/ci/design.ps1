@@ -4,11 +4,18 @@
 # app in front, magnify, window previews, attention, the focus ring right
 # after the shortcut, the app menu, the window menu, the dock's menu, the
 # tooltips (an app, an app with windows, Start) and an app dragged off the
-# dock. Then the popups' own tone: a menu over a white window, a black one
-# and one half of each, and an app dragged off the dock over black. Then
+# dock, and 20 crossings of the dock's edge (light, both scales) watched
+# frame by frame: nothing may move or dim; and clicks just above a
+# magnified icon, which must reach the window behind. Then the popups' own tone: a
+# menu over a white window, a black one and one half of each, and an app
+# dragged off the dock over black. Then
 # Windows' transparency effects switched off and on again while the dock
 # runs, with a menu open, over both wallpapers: every surface solid, then
-# glass again, with no restart.
+# glass again, with no restart. Then the tray tiles (bench build, sample
+# states, as CI has no battery or Wi-Fi), solid too, and the clock's
+# seconds switched on and off from its menu; Control Center; and the
+# Hidden icons flyout holding a test app's tray icon, at both scales over
+# both wallpapers.
 # Each shot goes into the log as KALEO_SHOT lines, named
 # <scale>-<tone>-<part>. Also checks what a screenshot can: menus and
 # previews are fully on screen and clear of the dock, every popup has the
@@ -16,7 +23,8 @@
 # the focus ring is drawn straight after the shortcut.
 param(
     [Parameter(Mandatory)] [string]$Installer,
-    [Parameter(Mandatory)] [string]$OutDir
+    [Parameter(Mandatory)] [string]$OutDir,
+    [string]$BenchDir = ''
 )
 . $PSScriptRoot/Kaleo.ps1
 . $PSScriptRoot/Win32.ps1
@@ -32,6 +40,8 @@ public struct Box { public int Left, Top, Right, Bottom; }
 [DllImport("user32.dll")] public static extern int GetWindowRgnBox(System.IntPtr hwnd, out Box box);
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern System.IntPtr SendMessageTimeoutW(System.IntPtr hwnd, uint msg, System.UIntPtr w, string l, uint flags, uint timeout, out System.UIntPtr result);
 '@
+
+Add-Type -Path (Join-Path $PSScriptRoot 'Frames.cs')
 
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $work = Join-Path ([IO.Path]::GetTempPath()) 'kaleo-design'
@@ -128,7 +138,7 @@ function Save-Region([int]$Left, [int]$Top, [int]$Right, [int]$Bottom, [string]$
 
 # The dock and $Above px over it, $Side px either side of $X (or all of it).
 function Save-Dock([string]$Name, [int]$Above = 24, [int]$X = -1, [int]$Side = 0) {
-    $d = Get-WindowRect (Get-DockHwnd)
+    $d = Get-DockWindowRect
     $left, $right = if ($X -ge 0) { ($X - $Side), ($X + $Side) } else { ($d.Left - 16), ($d.Right + 16) }
     Save-Region $left ($d.Top - $Above) $right $d.Bottom "$script:prefix-$Name"
 }
@@ -144,20 +154,199 @@ function Save-Popup([IntPtr]$Hwnd, [string]$Name) {
     Assert ($kind -eq 3 -and $clip -eq $size) "$script:prefix $Name clipped to its rounded card (region kind $kind, $clip; window $size)"
     # The shared shadow, drawn by a window of its own round the glass.
     Assert (Test-GlassShadowUnder $Hwnd) "$script:prefix $Name has the shared glass shadow round it"
-    $d = Get-WindowRect (Get-DockHwnd)
+    Assert-CardDrawn $p $Name
+    $d = Get-DockWindowRect
     Save-Region ($p.Left - 32) ($p.Top - 24) ($p.Right + 32) $d.Bottom "$script:prefix-$Name"
 }
 
-function Get-ScreenBitmap([int]$Left, [int]$Top, [int]$Width, [int]$Height) {
-    $bitmap = New-Object Drawing.Bitmap $Width, $Height
-    $graphics = [Drawing.Graphics]::FromImage($bitmap)
-    $graphics.CopyFromScreen($Left, $Top, 0, 0, $bitmap.Size)
-    $graphics.Dispose()
-    return $bitmap
+# One grabbed frame (KaleoCi.Frames: 4 bytes a pixel, B G R unused, top
+# row first) as a shot.
+function Save-Frame([byte[]]$Bytes, [int]$Width, [int]$Height, [string]$Name) {
+    $format = [Drawing.Imaging.PixelFormat]::Format32bppRgb
+    $bitmap = New-Object Drawing.Bitmap $Width, $Height, $format
+    $data = $bitmap.LockBits((New-Object Drawing.Rectangle 0, 0, $Width, $Height), [Drawing.Imaging.ImageLockMode]::WriteOnly, $format)
+    for ($row = 0; $row -lt $Height; $row++) {
+        [Runtime.InteropServices.Marshal]::Copy($Bytes, $row * $Width * 4, [IntPtr]($data.Scan0.ToInt64() + $row * $data.Stride), $Width * 4)
+    }
+    $bitmap.UnlockBits($data)
+    $bitmap.Save((Join-Path $OutDir "$script:prefix-$Name.png"), [Drawing.Imaging.ImageFormat]::Png)
+    $bitmap.Dispose()
+    Write-Host "  shot $script:prefix-$Name ($Width x $Height)"
 }
 
-function Get-ColourDistance([Drawing.Color]$A, [Drawing.Color]$B) {
-    [math]::Max([math]::Abs($A.R - $B.R), [math]::Max([math]::Abs($A.G - $B.G), [math]::Abs($A.B - $B.B)))
+# The pointer crossing the dock's edge must change nothing on screen but
+# what hover itself draws: the owner's recording showed one frame at every
+# crossing with the whole dock a room's height too high, wallpaper under
+# it and every icon dimmed (the window was resized for hover). 20 crossings,
+# in and out over the middle of the glass, clear of every icon; every
+# fifth starts after 11 s away, so the dock wakes from its idle memory
+# level. Every frame the screen composes is grabbed and scored against
+# the dock at rest: the share of the dock's middle (its room and its band)
+# that changed, and the brightness of the apps' icons.
+function Test-EdgeCrossings([double]$Scale) {
+    try { Watch-EdgeCrossings $Scale } catch { Assert $false "$script:prefix edge crossings: $($_.Exception.Message)" }
+}
+function Watch-EdgeCrossings([double]$Scale) {
+    $band = Get-DockWindowRect
+    $frame = Get-DockWindowFrame
+    $room = $band.Top - $frame.Top
+    Assert ($room -gt 0) "$script:prefix at rest the dock's room for magnified icons is clipped away ($room px above the glass)"
+    if ($room -le 0) { return }
+    $width = $frame.Right - $frame.Left
+    $height = $frame.Bottom - $frame.Top
+    # The pointer crosses at the clock, which doesn't magnify; the first
+    # icons are watched, far beyond the reach of the magnify, so any change
+    # there is the dock itself moving or dimming. Their full height is
+    # watched, room included.
+    $clock = Wait-Button '^\d{1,2}:\d{2}\b'
+    $first = @(Get-DockButtons | Where-Object { $_.Current.Name -match '^(Start|File Explorer|Microsoft Edge|Terminal)' })
+    Assert (($null -ne $clock) -and ($first.Count -ge 4)) "$script:prefix the crossing check finds the clock and the first four icons ($(($first | ForEach-Object { $_.Current.Name }) -join " | "))"
+    if (($null -eq $clock) -or ($first.Count -lt 4)) { return }
+    # Only their columns are grabbed: a smaller grab is a faster one, so
+    # fewer frames go unseen.
+    $left = [int]($first | ForEach-Object { $_.Current.BoundingRectangle.Left } | Measure-Object -Minimum).Minimum
+    $right = [int]($first | ForEach-Object { $_.Current.BoundingRectangle.Right } | Measure-Object -Maximum).Maximum
+    $width = $right - $left
+    $watched = [int[]]@(0, 0, $width, $height)
+    $boxes = [Collections.Generic.List[int]]::new()
+    foreach ($button in $first) {
+        $c = Get-Centre $button
+        $x = $c.X - $left
+        $y = $c.Y - $frame.Top
+        $boxes.AddRange([int[]]@(($x - 3), ($y - 3), ($x + 3), ($y + 3)))
+    }
+    $across = (Get-Centre $clock).X
+    $in = [int](($band.Top + $band.Bottom) / 2)
+    $out = $frame.Top - [int](48 * $Scale)
+    $result = [KaleoCi.Frames]::Watch($left, $frame.Top, $width, $height, $watched, $boxes.ToArray(), $across, $in, $across, $out, 20, 400, 5, 11000, $room)
+    $perSecond = [math]::Round($result.Grabs / ($result.WatchedMilliseconds / 1000), 0)
+    Write-Host "  $script:prefix crossings: $($result.Crossings) ($($result.FromIdle) from idle), $($result.Grabs) frames grabbed ($perSecond a second), worst moved $([math]::Round($result.WorstMoved * 100, 2))% of the first four icons' columns ($width x $height px), worst dimmed $([math]::Round($result.WorstDimmed * 100, 2))% (frame $($result.WorstGrab)); the dock $room px higher would read $([math]::Round($result.ShiftSeen * 100, 1))% moved"
+    Save-Frame $result.Rest $width $height 'm-crossing-rest'
+    Save-Frame $result.Worst $width $height 'm-crossing-worst'
+    Assert ($result.ShiftSeen -ge 0.05) "$script:prefix the crossing check would see the dock $room px higher ($([math]::Round($result.ShiftSeen * 100, 1))% of the first icons' columns change)"
+    # Each grab lands on a 60 Hz frame with odds of about rate/60. A jump
+    # shown for one frame at each of the 2 x 20 edge crossings goes wholly
+    # unseen only if every one of those 40 frames is missed.
+    $seen = [math]::Min(1.0, $perSecond / 60.0)
+    $missed = [math]::Pow(1.0 - $seen, 2 * $result.Crossings)
+    Assert (($result.Crossings -ge 20) -and ($missed -lt 1e-6)) "$script:prefix the crossing check would catch a one-frame jump at every crossing ($perSecond grabs a second, $($result.Crossings) crossings in and out; missed with odds $($missed.ToString('0.0e0')))"
+    Assert ($result.WorstMoved -le 0.005) "$script:prefix no frame across 20 crossings moves the dock (worst: $([math]::Round($result.WorstMoved * 100, 2))% of the first icons' columns changed)"
+    Assert ($result.WorstDimmed -le 0.05) "$script:prefix no frame across 20 crossings dims the icons (worst: $([math]::Round($result.WorstDimmed * 100, 2))% darker)"
+}
+
+# The clear room above the dock takes no clicks, an icon magnified or not:
+# the window takes the pointer on the glass and the magnified icons only
+# (dock.rs, Clip), as the taskbar never takes clicks above itself. The
+# pointer rests on File Explorer until the window's shape reaches the
+# magnified icon's top, then jumps straight up and clicks at once: a
+# window behind the dock gets the click. Twice: in the room between the
+# window's top and that icon (inside the dock's window, so the check
+# bites), and 10 px above the icon as drawn, which at 100% is just past
+# the window's top (the room is 16 px; the icon reaches 6 px into it).
+function Test-ClickAbove([double]$Scale) {
+    try { Watch-ClickAbove $Scale } catch { Assert $false "$script:prefix clicks above the magnified icons: $($_.Exception.Message)" }
+}
+function Watch-ClickAbove([double]$Scale) {
+    $hwnd = Get-DockHwnd
+    $log = Join-Path $work "clicks-$script:prefix.txt"
+    Remove-Item $log -Force -ErrorAction SilentlyContinue
+    Move-Pointer 0 0
+    $backdrop = Start-Backdrop '#D8D4CC' -ClickLog $log
+    try {
+        Start-Sleep -Milliseconds 600
+        $frame = Get-DockWindowFrame
+        $band = Get-DockWindowRect
+        $icon = Wait-Button '^File Explorer'
+        # At rest: magnify grows the icon to 1.35 from its bottom
+        # (magnify.ts, Apps.css).
+        $box = $icon.Current.BoundingRectangle
+        $c = Get-Centre $icon
+        $drawnTop = [int][math]::Floor($box.Bottom - 1.35 * $box.Height)
+        $slack = [int][math]::Ceiling(4 * $Scale)
+        foreach ($where in 'room', 'above') {
+            Move-Pointer $c.X $c.Y
+            $script:reach = $null
+            try {
+                Wait-Until -TimeoutMs 2000 -What "the window's shape up to the magnified icon" -Condition {
+                    $script:reach = Get-DockWindowRect
+                    $script:reach.Top -le $drawnTop
+                } | Out-Null
+            } catch { }
+            $top = $script:reach.Top
+            Assert (($top -le $drawnTop) -and ($top -ge $drawnTop - $slack)) "$script:prefix File Explorer magnified: the dock takes the pointer up to its top and no further (shape from $top, icon drawn from $drawnTop, glass $($band.Top), window $($frame.Top))"
+            if ($where -eq 'room') {
+                $y = [int][math]::Floor(($frame.Top + $top) / 2)
+                $what = "in the room above it ($y, window from $($frame.Top))"
+                Assert (($y -ge $frame.Top) -and ($y -lt $top)) "$script:prefix the click $what is inside the dock's window, above the magnified icon"
+            } else {
+                $y = $drawnTop - [int][math]::Round(10 * $Scale)
+                $what = "10 px above it ($y)"
+            }
+            $under = Get-WindowAtPoint $c.X $y
+            Assert ($under -ne $hwnd) "$script:prefix while File Explorer is magnified, the point $what belongs to the window behind, not the dock"
+            $before = @(Get-Content $log -ErrorAction SilentlyContinue).Count
+            Send-PointerTo $c.X $y
+            [KaleoCi.Native]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero) # LEFTDOWN
+            [KaleoCi.Native]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero) # LEFTUP
+            $script:clicks = @()
+            try {
+                Wait-Until -TimeoutMs 3000 -What 'the click in the window behind' -Condition {
+                    $script:clicks = @(Get-Content $log -ErrorAction SilentlyContinue)
+                    $script:clicks.Count -gt $before
+                } | Out-Null
+            } catch { }
+            $new = @($script:clicks | Select-Object -Skip $before)
+            $hit = @($new | Where-Object {
+                    $p = $_ -split ','
+                    ($p.Count -eq 2) -and ([math]::Abs([int]$p[0] - $c.X) -le 1) -and ([math]::Abs([int]$p[1] - $y) -le 1)
+                })
+            Assert ($hit.Count -eq 1) "$script:prefix a click $what, straight off the magnified icon, reaches the window behind the dock (it got: $($new -join '; '))"
+        }
+    } finally {
+        Stop-Backdrop $backdrop
+        Move-Pointer 0 0
+    }
+}
+
+# Whether this machine draws Windows' blur behind a window at all
+# (blur-check.ps1). Where it draws it black, every popup card is its fill
+# over black, so a black card can't be told from a fault.
+$script:blurCheck = "$(& (Get-Process -Id $PID).Path -NoProfile -File (Join-Path $PSScriptRoot 'blur-check.ps1'))".Trim()
+Write-Host "blur behind a plain window on this machine: $script:blurCheck"
+
+# The card shows its glass over what is behind it. The fill is
+# translucent, so over a backdrop that isn't dark the card can't be much
+# darker than that backdrop: a card drawn without its blur shows the fill
+# over black. Compared with the backdrop just above and beside the window
+# (the shadow falls mostly below), as medians of the brightest channel.
+# Not judged with transparency effects off (the fill is opaque), over a
+# dark backdrop (black is then what correct glass looks like), or where
+# this machine draws the blur black.
+function Assert-CardDrawn($Rect, [string]$Name) {
+    if ($script:prefix -like '*-solid') { return }
+    $inset = 6
+    $w = $Rect.Right - $Rect.Left - 2 * $inset; $h = $Rect.Bottom - $Rect.Top - 2 * $inset
+    if ($w -le 0 -or $h -le 0) { return }
+    $card = Get-ScreenBitmap ($Rect.Left + $inset) ($Rect.Top + $inset) $w $h
+    $inside = for ($y = 0; $y -lt $h; $y += 3) { for ($x = 0; $x -lt $w; $x += 3) { $c = $card.GetPixel($x, $y); [math]::Max($c.R, [math]::Max($c.G, $c.B)) } }
+    $card.Dispose()
+    $ring = Get-ScreenBitmap ($Rect.Left - 8) ($Rect.Top - 8) ($Rect.Right - $Rect.Left + 16) ($Rect.Bottom - $Rect.Top + 8)
+    $rw = $ring.Width; $rh = $ring.Height
+    $around = @(
+        for ($x = 8; $x -lt $rw - 8; $x += 3) { for ($y = 1; $y -lt 5; $y += 2) { $ring.GetPixel($x, $y) } }
+        for ($y = 12; $y -lt $rh - 4; $y += 3) { foreach ($x in 1, 3, ($rw - 4), ($rw - 2)) { $ring.GetPixel($x, $y) } }
+    ) | ForEach-Object { [math]::Max($_.R, [math]::Max($_.G, $_.B)) }
+    $ring.Dispose()
+    $cardMid = ($inside | Sort-Object)[[int]($inside.Count / 2)]
+    $aroundMid = ($around | Sort-Object)[[int]($around.Count / 2)]
+    $detail = "card $cardMid, around it $aroundMid"
+    if ($script:blurCheck -notlike 'blur*') {
+        Write-Host "  $script:prefix $Name drawn: not judged, this machine draws the blur black ($detail)"
+    } elseif ($aroundMid -lt 48) {
+        Write-Host "  $script:prefix $Name drawn: not judged over a dark backdrop ($detail)"
+    } else {
+        Assert ($cardMid * 10 -ge $aroundMid * 3) "$script:prefix $Name is drawn, not black ($detail)"
+    }
 }
 
 # Figma 682:56984: an app dragged off the dock is its rounded glass tile at
@@ -181,7 +370,7 @@ function Test-Ghost([string]$App, [double]$Scale) {
         Wait-Until -TimeoutMs 2000 -What 'the dragged icon by the pointer' -Condition { Test-FlyoutShown } | Out-Null
         Start-Sleep -Milliseconds 400
         $g = Get-WindowRect (Get-FlyoutHwnd)
-        $d = Get-WindowRect (Get-DockHwnd)
+        $d = Get-DockWindowRect
         Save-Region ($g.Left - 32) ($g.Top - 24) ($g.Right + 32) $d.Bottom "$script:prefix-k-dragged-off"
         $w = $g.Right - $g.Left
         $h = $g.Bottom - $g.Top
@@ -538,8 +727,10 @@ function Set-Transparency([bool]$On) {
     [void][KaleoCi.Design]::SendMessageTimeoutW([IntPtr]0xFFFF, 0x001A, [UIntPtr]::Zero, 'ImmersiveColorSet', 2, 5000, [ref]$result)
 }
 
-# surface/cover, Light and Dark, from the tokens the app is built with.
-$covers = [regex]::Matches($tokens, '--kd-surface-cover:\s*(#[0-9A-Fa-f]{6})') | Select-Object -First 2 | ForEach-Object { [Drawing.ColorTranslator]::FromHtml($_.Groups[1].Value) }
+# surface/cover, Light and Dark, from the tokens the app is built with:
+# with transparency effects off (Surface mode Solid) it is page/raised in
+# the surface's tone, so the Light and Dark page/raised.
+$covers = [regex]::Matches($tokens, '--kd-page-raised:\s*(#[0-9A-Fa-f]{6})') | Select-Object -First 2 | ForEach-Object { [Drawing.ColorTranslator]::FromHtml($_.Groups[1].Value) }
 $script:cover = @{ Light = $covers[0]; Dark = $covers[1] }
 
 # A 3 x 3 average of the screen at (x, y).
@@ -551,7 +742,6 @@ function Get-ScreenColour([int]$X, [int]$Y) {
     return [Drawing.Color]::FromArgb([int]($r / 9), [int]($g / 9), [int]($b / 9))
 }
 
-function Format-Colour([Drawing.Color]$C) { '#{0:X2}{1:X2}{2:X2}' -f $C.R, $C.G, $C.B }
 
 # Where each surface shows its fill and nothing else: in its padding, at
 # half its height, clear of the rim (the dock: left of Start).
@@ -699,6 +889,426 @@ function Test-TransparencyOff {
     }
 }
 
+# --- Tray tiles --------------------------------------------------------------
+
+function New-TraySample([int]$Battery, [bool]$Charging, [bool]$Plugged, [hashtable]$Wifi, [int]$Volume, [bool]$Muted, [bool]$Headphones, [string]$Locale, [bool]$Hour12) {
+    @{
+        battery = @{ percent = $Battery; charging = $Charging; plugged = $Plugged }
+        wifi = $Wifi
+        sound = @{ volume = $Volume; muted = $Muted; headphones = $Headphones }
+        clock = @{ locale = $Locale; hour12 = $Hour12; seconds = $false }
+    } | ConvertTo-Json -Compress -Depth 4
+}
+
+# The right-hand end of the dock, where the tiles are.
+function Save-Tray([string]$Name, [double]$Scale) {
+    $d = Get-DockWindowRect
+    Save-Region ($d.Right - [int](560 * $Scale)) ($d.Top - 24) ($d.Right + 16) $d.Bottom "$script:prefix-$Name"
+}
+
+function Get-ClockSecondsSaved {
+    $settings = Get-Content (Join-Path $script:DataDir 'settings.json') -Raw | ConvertFrom-Json
+    return [bool]$settings.dock.clockSeconds
+}
+
+# The tiles in each state Figma draws (425:22901), from the bench build's
+# KALEO_TRAY_SAMPLE, over both wallpapers; then solid with transparency
+# effects off; the battery's and the sound's tooltips; then the clock's
+# menu turns seconds on and off, live and saved.
+function Test-TrayTiles {
+    if (-not $BenchDir) { Write-Host '== Tray tiles: no bench build given, skipped'; return }
+    $bench = Join-Path $BenchDir 'kaleo-dock-bench.exe'
+    $samples = @(
+        @{ Shot = 'a-tiles'; Scales = @(100, 125); Name = '^Battery 82%$'; Json = (New-TraySample 82 $false $false @{ state = 'connected'; name = 'Home'; bars = 4 } 64 $false $false 'en-GB' $false) }
+        @{ Shot = 'b-charging-weak-headphones-12h'; Scales = @(100); Name = '^Battery 15%, charging$'; Json = (New-TraySample 15 $true $true @{ state = 'connected'; name = 'Office 5G'; bars = 2 } 30 $false $true 'en-US' $true) }
+        @{ Shot = 'c-low-wifi-off-muted'; Scales = @(100); Name = '^Battery 6%$'; Json = (New-TraySample 6 $false $false @{ state = 'off' } 40 $true $false 'en-GB' $false) }
+        @{ Shot = 'd-full-connecting-silent'; Scales = @(100); Name = '^Battery 100%, plugged in$'; Json = (New-TraySample 100 $false $true @{ state = 'connecting' } 0 $false $false 'de-DE' $false) }
+        @{ Shot = 'd2-wired'; Scales = @(100, 125); Name = '^Battery 54%$'; Json = (New-TraySample 54 $false $false @{ state = 'wired'; link = 'internet' } 64 $false $false 'en-GB' $false) }
+        @{ Shot = 'd3-wired-no-internet'; Scales = @(100); Name = '^Battery 53%$'; Json = (New-TraySample 53 $false $false @{ state = 'wired'; link = 'local' } 64 $false $false 'en-GB' $false) }
+    )
+    foreach ($tone in 'light', 'dark') {
+        Set-Tone $tone
+        foreach ($sample in $samples) {
+            foreach ($percent in $sample.Scales) {
+                Set-DisplayScale $percent
+                $scale = $percent / 100
+                $script:prefix = "$percent-$tone-tray"
+                Write-Host "== Tray tiles $($sample.Shot) at $percent%, $tone"
+                $env:KALEO_TRAY_SAMPLE = $sample.Json
+                $at = Get-LogLength
+                $run = Start-Dock $bench 'renderer-limit'
+                Remove-Item Env:\KALEO_TRAY_SAMPLE -ErrorAction SilentlyContinue
+                try {
+                    Wait-Until -TimeoutMs 10000 -What 'tray ready' -Condition { (Read-LogSince $at) -match 'tray: showing the sample' } | Out-Null
+                    [void](Wait-Button $sample.Name 5000)
+                    Assert ($null -ne $script:found) "$script:prefix $($sample.Shot): the battery tile reads $($sample.Name)"
+                    Move-Pointer 0 0
+                    Start-Sleep -Milliseconds 600
+                    Save-Tray $sample.Shot $scale
+                    if ($sample.Shot -ne 'a-tiles' -or $percent -ne 100) { continue }
+
+                    # The battery's and the sound's two-line tooltips after
+                    # a rest (the bench build's fixed times and names).
+                    foreach ($tile in @(@{ Shot = 'h-note-battery'; Name = '^Battery 82%$' }, @{ Shot = 'i-note-sound'; Name = '^Mute speakers$' })) {
+                        $c = Get-Centre (Wait-Button $tile.Name)
+                        Move-Pointer $c.X $c.Y
+                        Wait-Until -TimeoutMs 4000 -What "the $($tile.Shot) tooltip" -Condition { Test-FlyoutShown } | Out-Null
+                        Start-Sleep -Milliseconds 300
+                        Save-Popup (Get-FlyoutHwnd) $tile.Shot
+                        Move-Pointer 0 0
+                        Start-Sleep -Milliseconds 150
+                        Assert (-not (Test-FlyoutShown)) "$script:prefix the $($tile.Shot) tooltip goes when the pointer leaves"
+                    }
+
+                    # Lifted: the battery tile held and dragged along the
+                    # tray rides 12 px off the dock with the glass's drop
+                    # shadow, as an app does (Figma 682:56979). Brought back
+                    # to its place before the release, so nothing moves.
+                    $c = Get-Centre (Wait-Button '^Battery 82%$')
+                    Move-Pointer $c.X $c.Y
+                    Send-PointerTo $c.X $c.Y
+                    Start-Sleep -Milliseconds 100
+                    $since = Get-LogLength
+                    [KaleoCi.Native]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
+                    try {
+                        for ($i = 1; $i -le 6; $i++) {
+                            Send-PointerTo ($c.X + [int](6 * $i * $scale)) $c.Y
+                            Start-Sleep -Milliseconds 16
+                        }
+                        Start-Sleep -Milliseconds 350
+                        $lifted = (Wait-Button '^Battery 82%$').Current.BoundingRectangle
+                        Save-Tray 'k-lifted' $scale
+                        for ($i = 5; $i -ge 0; $i--) {
+                            Send-PointerTo ($c.X + [int](6 * $i * $scale)) $c.Y
+                            Start-Sleep -Milliseconds 16
+                        }
+                    } finally {
+                        [KaleoCi.Native]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
+                    }
+                    $rise = [int][math]::Round($c.Y - ($lifted.Top + $lifted.Height / 2))
+                    Assert ([math]::Abs($rise - [int][math]::Round(12 * $scale)) -le 2) "$script:prefix a held tile rides 12 px off the dock (rose $rise px)"
+                    Start-Sleep -Milliseconds 400
+                    Assert (-not ((Read-LogSince $since) -match 'tray: order saved')) "$script:prefix a tile brought back to its place keeps the order"
+                    Assert (-not (Test-PanelShown)) "$script:prefix a drag opens no panel"
+                    Move-Pointer 0 0
+
+                    # Solid, with transparency effects off.
+                    $since = Get-LogLength
+                    Set-Transparency $false
+                    Wait-Until -TimeoutMs 5000 -What 'transparency effects off' -Condition { (Read-LogSince $since) -match 'transparency effects changed: off' } | Out-Null
+                    Start-Sleep -Milliseconds 400
+                    Save-Tray 'e-solid' $scale
+                    Set-Transparency $true
+                    Wait-Until -TimeoutMs 5000 -What 'transparency effects on' -Condition { (Read-LogSince $since) -match 'transparency effects changed: on' } | Out-Null
+                    Start-Sleep -Milliseconds 400
+
+                    # Seconds on from the clock's menu: live, and saved.
+                    $clock = Wait-Button '^\d{1,2}:\d{2}, '
+                    Assert ($null -ne $clock) "$script:prefix the clock reads hours and minutes"
+                    $c = Get-Centre $clock
+                    $items = Open-ContextMenu $c.X $c.Y
+                    Assert (($items -contains 'Show seconds') -and ($items -contains 'Date and time settings')) "$script:prefix the clock's menu offers Show seconds and Date and time settings ($($items -join ' | '))"
+                    Start-Sleep -Milliseconds 300
+                    Save-Popup (Get-MenuWindow) 'f-clock-menu'
+                    $since = Get-LogLength
+                    Invoke-MenuItem 'Show seconds'
+                    [void](Wait-Button '^\d{1,2}:\d{2}:\d{2}, ' 3000)
+                    Assert ($null -ne $script:found) "$script:prefix the clock shows seconds straight after Show seconds"
+                    Wait-Until -TimeoutMs 5000 -What 'seconds saved' -Condition { (Read-LogSince $since) -match 'clock: seconds saved' } | Out-Null
+                    Assert (Get-ClockSecondsSaved) "$script:prefix Show seconds is saved in settings.json"
+                    Move-Pointer 0 0
+                    Start-Sleep -Milliseconds 400
+                    Save-Tray 'g-seconds' $scale
+                    # Off again.
+                    $c = Get-Centre (Wait-Button '^\d{1,2}:\d{2}:\d{2}, ')
+                    $items = Open-ContextMenu $c.X $c.Y
+                    Assert ($items -contains 'Hide seconds') "$script:prefix with seconds on, the menu offers Hide seconds ($($items -join ' | '))"
+                    Invoke-MenuItem 'Hide seconds'
+                    [void](Wait-Button '^\d{1,2}:\d{2}, ' 3000)
+                    Assert ($null -ne $script:found) "$script:prefix the clock drops the seconds straight after Hide seconds"
+                    Wait-Until -TimeoutMs 5000 -What 'seconds saved off' -Condition { -not (Get-ClockSecondsSaved) } | Out-Null
+                    Assert (-not (Get-ClockSecondsSaved)) "$script:prefix Hide seconds is saved in settings.json"
+
+                    # Reorder from the keyboard: the battery one place on,
+                    # shown at once and saved; then back.
+                    $registered = (Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'shortcut: focuses the dock' } | Select-Object -First 1
+                    $shortcut = if ($registered -match 'Ctrl\+Win\+Alt\+D') { [byte[]](0x11, 0x5B, 0x12, 0x44) } else { [byte[]](0x5B, 0x12, 0x44) }
+                    $press = Get-LogLength
+                    Send-Keys $shortcut
+                    # The shortcut moves the keyboard to the apps on the
+                    # page's own turn; the battery takes it only after.
+                    Wait-Until -TimeoutMs 3000 -What 'the shortcut focusing the dock' -Condition { (Read-LogSince $press) -match 'shortcut: dock focused' } | Out-Null
+                    # The page's own turn lands on an app; only then may the
+                    # battery take the keyboard, or the page takes it back.
+                    Wait-Until -TimeoutMs 3000 -What 'the page focusing an app' -Condition {
+                        $focused = [Windows.Automation.AutomationElement]::FocusedElement
+                        $null -ne $focused -and $focused.Current.NativeWindowHandle -eq 0 -and $focused.Current.Name -match ', (not running|\d+ windows?)'
+                    } | Out-Null
+                    $battery = Wait-Button '^Battery 82%$'
+                    Wait-Until -TimeoutMs 3000 -What 'the battery tile focused' -Condition {
+                        $battery.SetFocus()
+                        Start-Sleep -Milliseconds 200
+                        [Windows.Automation.AutomationElement]::FocusedElement.Current.Name -match '^Battery'
+                    } | Out-Null
+                    Assert ([KaleoCi.Design]::GetForegroundWindow() -eq (Get-DockHwnd)) "$script:prefix the dock holds the front before the keys (in front: $(Get-FrontDescription))"
+                    $since = Get-LogLength
+                    Send-Keys ([byte[]](0x12, 0x10, 0x27))
+                    Wait-Until -TimeoutMs 5000 -What 'order saved' -Condition { (Read-LogSince $since) -match 'tray: order saved' } | Out-Null
+                    $saved = (Get-Content (Join-Path $script:DataDir 'settings.json') -Raw | ConvertFrom-Json).dock.trayOrder -join ','
+                    Assert ($saved -eq 'wifi,battery,sound,clock') "$script:prefix Alt+Shift+Right moves the battery one place on, saved ($saved)"
+                    $b = (Wait-Button '^Battery 82%$').Current.BoundingRectangle
+                    $w = (Wait-Button '^Wi-Fi, ').Current.BoundingRectangle
+                    Assert ($b.Left -gt $w.Left) "$script:prefix the battery tile is drawn after Wi-Fi ($($b.Left) > $($w.Left))"
+                    Move-Pointer 0 0
+                    Start-Sleep -Milliseconds 400
+                    Save-Tray 'j-battery-moved' $scale
+                    $since = Get-LogLength
+                    Send-Keys ([byte[]](0x12, 0x10, 0x25))
+                    Wait-Until -TimeoutMs 5000 -What 'order saved back' -Condition { (Read-LogSince $since) -match 'tray: order saved' } | Out-Null
+                    $saved = (Get-Content (Join-Path $script:DataDir 'settings.json') -Raw | ConvertFrom-Json).dock.trayOrder -join ','
+                    Assert ($saved -eq 'battery,wifi,sound,clock') "$script:prefix Alt+Shift+Left puts it back, saved ($saved)"
+                    Send-Keys ([byte[]](0x1B))
+                } catch {
+                    Assert $false "$script:prefix $($sample.Shot): $($_.Exception.Message)"
+                    Get-DockButtons | ForEach-Object { Write-Host "  button: $($_.Current.Name)" }
+                    (Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'tray|clock|shortcut|WARN' } | Select-Object -Last 12 | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+                    $focused = [Windows.Automation.AutomationElement]::FocusedElement
+                    if ($focused) { Write-Host "  focused: $($focused.Current.Name) (window $($focused.Current.NativeWindowHandle))" }
+                    Write-Host "  in front: $(Get-FrontDescription); the dock is $(Get-DockHwnd)"
+                } finally {
+                    Set-Transparency $true
+                    Move-Pointer 0 0
+                    Stop-Dock $bench $run.Process
+                }
+            }
+        }
+    }
+    Set-DisplayScale 100
+}
+
+# --- Control Center ----------------------------------------------------------
+
+function New-ControlSample([object]$Wifi, [object]$Bluetooth, [object]$Brightness, [bool]$Saver, [object]$MicMuted) {
+    @{
+        wifi = $Wifi
+        bluetooth = $Bluetooth
+        brightness = $Brightness
+        batterySaver = $Saver
+        minutesLeft = 310
+        minutesToFull = $null
+        micMuted = $MicMuted
+        outputs = @(
+            @{ id = 'speakers'; name = 'Realtek Speakers'; headphones = $false; default = $true }
+            @{ id = 'buds'; name = 'Aura Buds Pro'; headphones = $true; default = $false }
+        )
+    } | ConvertTo-Json -Compress -Depth 4
+}
+
+# The Control Center (Figma 882:43423) from the bench build's samples: a
+# click on a tile opens it above that tile, the tile shows Panel = Open, a
+# second click on the tile closes it, and so does Esc. Shot in both tones
+# and at 125%, then solid with transparency effects off. The clock's
+# flyout (Figma 882:43448) opens the same way from the clock, 320 wide.
+function Test-ControlCenter {
+    if (-not $BenchDir) { Write-Host '== Control Center: no bench build given, skipped'; return }
+    $bench = Join-Path $BenchDir 'kaleo-dock-bench.exe'
+    $cases = @(
+        @{ Shot = 'a-wifi-on'; Tone = 'light'; Scale = 100; Tile = '^Wi-Fi, '; Tray = (New-TraySample 82 $false $false @{ state = 'connected'; name = 'Home'; bars = 4 } 64 $false $false 'en-GB' $false); Control = (New-ControlSample 'on' 'on' 90 $false $false) }
+        @{ Shot = 'a-wifi-on'; Tone = 'dark'; Scale = 100; Tile = '^Wi-Fi, '; Tray = (New-TraySample 82 $false $false @{ state = 'connected'; name = 'Home'; bars = 4 } 64 $false $false 'en-GB' $false); Control = (New-ControlSample 'on' 'on' 90 $false $false) }
+        @{ Shot = 'a-wifi-on'; Tone = 'light'; Scale = 125; Tile = '^Wi-Fi, '; Tray = (New-TraySample 82 $false $false @{ state = 'connected'; name = 'Home'; bars = 4 } 64 $false $false 'en-GB' $false); Control = (New-ControlSample 'on' 'on' 90 $false $false) }
+        @{ Shot = 'b-mixed-from-battery'; Tone = 'light'; Scale = 100; Tile = '^Battery '; Tray = (New-TraySample 18 $true $true @{ state = 'off' } 40 $true $false 'en-GB' $false); Control = (New-ControlSample 'off' 'off' 40 $true $true) }
+        @{ Shot = 'c-ethernet-desktop'; Tone = 'dark'; Scale = 100; Tile = '^Ethernet, '; Tray = ((@{ battery = $null; wifi = @{ state = 'wired'; link = 'internet' }; sound = @{ volume = 64; muted = $false; headphones = $false }; clock = @{ locale = 'en-GB'; hour12 = $false; seconds = $false } }) | ConvertTo-Json -Compress -Depth 4); Control = (New-ControlSample $null $null $null $false $null) }
+        @{ Shot = 'e-clock'; Tone = 'light'; Scale = 100; Width = 320; Title = 'Kaleo Dock clock'; Tile = '^\d{1,2}:\d{2}, '; Tray = (New-TraySample 82 $false $false @{ state = 'connected'; name = 'Home'; bars = 4 } 64 $false $false 'en-GB' $false); Control = (New-ControlSample 'on' 'on' 90 $false $false) }
+        @{ Shot = 'e-clock'; Tone = 'dark'; Scale = 100; Width = 320; Title = 'Kaleo Dock clock'; Tile = '^\d{1,2}:\d{2}, '; Tray = (New-TraySample 82 $false $false @{ state = 'connected'; name = 'Home'; bars = 4 } 64 $false $false 'en-GB' $false); Control = (New-ControlSample 'on' 'on' 90 $false $false) }
+        @{ Shot = 'e-clock'; Tone = 'light'; Scale = 125; Width = 320; Title = 'Kaleo Dock clock'; Tile = '^\d{1,2}:\d{2}, '; Tray = (New-TraySample 82 $false $false @{ state = 'connected'; name = 'Home'; bars = 4 } 64 $false $false 'en-GB' $false); Control = (New-ControlSample 'on' 'on' 90 $false $false) }
+    )
+    foreach ($case in $cases) {
+        $width = if ($case.Width) { $case.Width } else { 360 }
+        $title = if ($case.Title) { $case.Title } else { 'Kaleo Dock Control Center' }
+        Set-Tone $case.Tone
+        Set-DisplayScale $case.Scale
+        $script:prefix = "$($case.Scale)-$($case.Tone)-control"
+        Write-Host "== Control Center $($case.Shot) at $($case.Scale)%, $($case.Tone)"
+        $env:KALEO_TRAY_SAMPLE = $case.Tray
+        $env:KALEO_CONTROL_SAMPLE = $case.Control
+        $at = Get-LogLength
+        $run = Start-Dock $bench 'renderer-limit'
+        Remove-Item Env:\KALEO_TRAY_SAMPLE, Env:\KALEO_CONTROL_SAMPLE -ErrorAction SilentlyContinue
+        try {
+            Wait-Until -TimeoutMs 10000 -What 'tray ready' -Condition { (Read-LogSince $at) -match 'tray: showing the sample' } | Out-Null
+            # The popups' window is made a moment after the dock shows.
+            Wait-Until -TimeoutMs 10000 -What 'panels ready' -Condition { (Read-LogSince $at) -match 'panels ready' } | Out-Null
+            $tile = Wait-Button $case.Tile 5000
+            Assert ($null -ne $tile) "$script:prefix $($case.Shot): a tile reads $($case.Tile)"
+            $c = Get-Centre $tile
+            # The glass's top, with the pointer away: on the dock, the
+            # window's room for magnified icons shows too.
+            Move-Pointer 0 0
+            Start-Sleep -Milliseconds 300
+            $glassTop = (Get-DockWindowRect).Top
+            $since = Get-LogLength
+            Send-Click $c.X $c.Y
+            Wait-Until -TimeoutMs 5000 -What 'the panel' -Condition { ((Read-LogSince $since) -match 'panels: opened') -and (Test-PanelShown) } | Out-Null
+            $hwnd = Get-PanelHwnd
+            Assert ($hwnd -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($hwnd)) "$script:prefix $($case.Shot): the panel is on screen"
+            if (-not $case.Title) {
+                Assert ((Read-LogSince $at) -match 'control: showing the sample') "$script:prefix $($case.Shot): the panel reads the sample"
+            }
+            $p = Get-WindowRect $hwnd
+            $gap = Get-FlyoutGap ($case.Scale / 100)
+            Assert ([math]::Abs($p.Bottom - ($glassTop - $gap)) -le 1) "$script:prefix $($case.Shot): the panel ends the flyout gap above the dock ($($p.Bottom), glass top $glassTop, gap $gap)"
+            Assert ([math]::Abs((($p.Right - $p.Left) / ($case.Scale / 100)) - $width) -le 2) "$script:prefix $($case.Shot): the panel is $width wide ($($p.Right - $p.Left) px)"
+            Assert ([KaleoCi.Native]::FindWindowW([NullString]::Value, $title) -eq $hwnd) "$script:prefix $($case.Shot): the window is named $title"
+            Move-Pointer 0 0
+            Start-Sleep -Milliseconds 400
+            Save-Popup $hwnd $case.Shot
+            Save-Tray "$($case.Shot)-tile-open" ($case.Scale / 100)
+
+            # The same tile again closes it.
+            $since = Get-LogLength
+            Send-Click $c.X $c.Y
+            # It fades out, then the window goes.
+            Wait-Until -TimeoutMs 3000 -What 'closed by its tile' -Condition { ((Read-LogSince $since) -match 'panels: closed') -and -not [KaleoCi.Native]::IsWindowVisible((Get-PanelHwnd)) } | Out-Null
+            Assert (-not [KaleoCi.Native]::IsWindowVisible((Get-PanelHwnd))) "$script:prefix $($case.Shot): a second click on the tile closes it"
+            if ($case.Shot -ne 'a-wifi-on' -or $case.Scale -ne 100) { continue }
+
+            # Open again, then Esc closes it.
+            $since = Get-LogLength
+            Send-Click $c.X $c.Y
+            Wait-Until -TimeoutMs 5000 -What 'open again' -Condition { ((Read-LogSince $since) -match 'panels: opened') -and (Test-PanelShown) } | Out-Null
+            $since = Get-LogLength
+            Send-Keys ([byte[]](0x1B))
+            Wait-Until -TimeoutMs 3000 -What 'closed by Esc' -Condition { ((Read-LogSince $since) -match 'panels: closed') -and -not [KaleoCi.Native]::IsWindowVisible((Get-PanelHwnd)) } | Out-Null
+
+            # Solid, with transparency effects off.
+            if ($case.Tone -eq 'light') {
+                $since = Get-LogLength
+                Set-Transparency $false
+                Wait-Until -TimeoutMs 5000 -What 'transparency effects off' -Condition { (Read-LogSince $since) -match 'transparency effects changed: off' } | Out-Null
+                $since = Get-LogLength
+                Send-Click $c.X $c.Y
+                Wait-Until -TimeoutMs 5000 -What 'open solid' -Condition { ((Read-LogSince $since) -match 'panels: opened') -and (Test-PanelShown) } | Out-Null
+                Move-Pointer 0 0
+                Start-Sleep -Milliseconds 400
+                Save-Popup (Get-PanelHwnd) 'd-solid'
+                Send-Keys ([byte[]](0x1B))
+                Set-Transparency $true
+            }
+        } catch {
+            Assert $false "$script:prefix $($case.Shot): $($_.Exception.Message)"
+            (Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'panel|control|tray' } | Select-Object -Last 12 | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+        } finally {
+            Set-Transparency $true
+            Move-Pointer 0 0
+            Stop-Dock $bench $run.Process
+        }
+    }
+    Set-DisplayScale 100
+}
+
+# --- Hidden icons ----------------------------------------------------------
+
+# The Hidden icons flyout (462:27334, 834:40816) with a real icon in it:
+# tray-test-app.ps1 adds one, which is turned on in Windows the way a
+# person does in Settings (IsPromoted on its record, put back after) and
+# put in Kaleo's own hidden list in settings.json, by program, before the
+# dock starts. The chevron then opens the flyout, over both wallpapers at
+# 100% and 125%.
+function Test-HiddenIcons {
+    $tip = 'Kaleo test icon'
+    $appLog = Join-Path $work 'tray-test-app.log'
+    $settingsKey = 'HKCU:\Control Panel\NotifyIconSettings'
+    Remove-Item "$appLog*" -ErrorAction SilentlyContinue
+    $pwsh = (Get-Process -Id $PID).Path
+    $appScript = Join-Path $PSScriptRoot 'tray-test-app.ps1'
+    $testApp = Start-Process -FilePath $pwsh -PassThru -WindowStyle Hidden `
+        -ArgumentList "-NoProfile -STA -File `"$appScript`" -Log `"$appLog`" -Tip `"$tip`""
+    $promoted = @{}
+    try {
+        Wait-Until -What 'the test app added its icon' -Condition { (Test-Path $appLog) -and (@(Get-Content $appLog) -contains 'ready') } | Out-Null
+        $records = @()
+        Wait-Until -What "Windows' record of the test icon" -Condition {
+            $script:records = @(Get-ChildItem $settingsKey -ErrorAction SilentlyContinue | Where-Object { (Get-ItemProperty $_.PSPath).InitialTooltip -eq $tip })
+            $script:records.Count -gt 0
+        } | Out-Null
+        $records = $script:records
+        $keys = [Collections.Generic.List[string]]::new()
+        foreach ($record in $records) {
+            $item = Get-ItemProperty $record.PSPath
+            $promoted[$record.PSPath] = $item.IsPromoted
+            Set-ItemProperty $record.PSPath -Name IsPromoted -Value 1 -Type DWord
+            if ($item.ExecutablePath) { $keys.Add($item.ExecutablePath.ToLowerInvariant()) }
+        }
+        # The dock keys an icon by its program as Windows records it, or by
+        # its first tooltip where there is none (kaleo_core::tray_places).
+        $keys.Add("tooltip:$tip")
+        $file = Join-Path $script:DataDir 'settings.json'
+        $settings = Get-Content $file -Raw | ConvertFrom-Json
+        $settings | Add-Member -NotePropertyName trayIcons -NotePropertyValue ([pscustomobject]@{ shown = @(); hidden = @($keys) }) -Force
+        Set-Content -Path $file -Value ($settings | ConvertTo-Json -Depth 8) -Encoding utf8NoBOM
+        foreach ($tone in 'light', 'dark') {
+            Set-Tone $tone
+            foreach ($percent in 100, 125) {
+                Set-DisplayScale $percent
+                $script:prefix = "$percent-$tone-hidden"
+                Write-Host "== Hidden icons at $percent%, $tone"
+                $at = Get-LogLength
+                $run = Start-Dock $dock
+                try {
+                    $dpi = [int]($percent * 96 / 100)
+                    Wait-Until -TimeoutMs 15000 -What "display scale $percent%" -Condition { [KaleoCi.Native]::GetDpiForWindow((Get-DockHwnd)) -eq $dpi } | Out-Null
+                    Wait-Until -TimeoutMs 10000 -What 'panels ready' -Condition { (Read-LogSince $at) -match 'panels ready' } | Out-Null
+                    $chevron = Wait-Button '^Show hidden icons$'
+                    Assert ($null -ne $chevron) "$script:prefix the chevron shows, named Show hidden icons"
+                    Assert ($null -eq (Get-DockButtons | Where-Object { $_.Current.Name -ceq $tip })) "$script:prefix the test icon is not in the dock"
+                    Move-Pointer 0 0
+                    Start-Sleep -Milliseconds 300
+                    Save-Tray 'a-chevron' ($percent / 100)
+                    $c = Get-Centre $chevron
+                    $since = Get-LogLength
+                    Send-Click $c.X $c.Y
+                    $hidden = [IntPtr]::Zero
+                    Wait-Until -TimeoutMs 5000 -What 'the flyout' -Condition {
+                        $script:hiddenHwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock hidden icons')
+                        ((Read-LogSince $since) -match 'panels: opened') -and (Test-PanelShown $script:hiddenHwnd)
+                    } | Out-Null
+                    $hidden = $script:hiddenHwnd
+                    $icon = $null
+                    Wait-Until -TimeoutMs 5000 -What 'the test icon in the flyout' -Condition {
+                        $name = New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, $tip)
+                        $script:hiddenIcon = $Uia::FromHandle($hidden).FindFirst($Tree::Descendants, $name)
+                        $null -ne $script:hiddenIcon
+                    } | Out-Null
+                    $icon = $script:hiddenIcon
+                    Assert ($null -ne $icon) "$script:prefix the flyout holds the test icon, named by its tooltip"
+                    Move-Pointer 0 0
+                    Start-Sleep -Milliseconds 400
+                    Save-Popup $hidden 'b-flyout'
+                    Save-Tray 'c-chevron-open' ($percent / 100)
+                    $since = Get-LogLength
+                    Send-Keys ([byte[]](0x1B))
+                    Wait-Until -TimeoutMs 3000 -What 'closed by Esc' -Condition { ((Read-LogSince $since) -match 'panels: closed') -and -not [KaleoCi.Native]::IsWindowVisible($hidden) } | Out-Null
+                } catch {
+                    Assert $false "$script:prefix $($_.Exception.Message)"
+                    Get-DockButtons | ForEach-Object { Write-Host "  button: $($_.Current.Name)" }
+                    (Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'tray icons|panel|WARN' } | Select-Object -Last 12 | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+                } finally {
+                    Move-Pointer 0 0
+                    Stop-Dock $dock $run.Process
+                }
+            }
+        }
+    } finally {
+        Set-Content -Path "$appLog.stop" -Value ''
+        if (-not $testApp.WaitForExit(5000)) { $testApp | Stop-Process -Force }
+        foreach ($path in $promoted.Keys) {
+            if ($null -eq $promoted[$path]) { Remove-ItemProperty $path -Name IsPromoted -ErrorAction SilentlyContinue }
+            else { Set-ItemProperty $path -Name IsPromoted -Value $promoted[$path] -Type DWord }
+        }
+        Set-DisplayScale 100
+    }
+}
+
 # --- Shots -----------------------------------------------------------------
 
 Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
@@ -747,8 +1357,16 @@ try {
                 Start-Sleep -Milliseconds 600
                 Save-Dock 'a-rest-mail-in-front'
                 # The glass's top, with the pointer away (on the dock, the
-                # window grows by room for magnified icons).
-                $glassTop = (Get-WindowRect (Get-DockHwnd)).Top
+                # window's room for magnified icons shows too).
+                $glassTop = (Get-DockWindowRect).Top
+                if ($tone -eq 'light') {
+                    Test-EdgeCrossings ($percent / 100)
+                    Test-ClickAbove ($percent / 100)
+                    # The clicks took the front: Mail goes back in front.
+                    Set-Front $mailProcess.MainWindowHandle
+                    Wait-Button '^Mail, 1 window, in front' | Out-Null
+                    Start-Sleep -Milliseconds 300
+                }
 
                 # Magnify: the pointer on Mail, the spring settled, before
                 # the previews' 400 ms.
@@ -814,8 +1432,8 @@ try {
                 Save-Popup (Get-MenuWindow) 'g-window-menu'
                 Send-Keys ([byte[]](0x1B))
                 Start-Sleep -Milliseconds 400
-                $d = Get-WindowRect (Get-DockHwnd)
-                [void](Open-ContextMenu ($d.Right - [int](20 * $percent / 100)) ([int](($d.Top + $d.Bottom) / 2)))
+                $at = Get-DockEmptyPoint
+                [void](Open-ContextMenu $at.X $at.Y)
                 Start-Sleep -Milliseconds 300
                 Save-Popup (Get-MenuWindow) 'h-dock-menu'
                 Send-Keys ([byte[]](0x1B))
@@ -879,6 +1497,9 @@ try {
     Test-WallpaperTone
     Test-PopupTone
     Test-TransparencyOff
+    Test-TrayTiles
+    Test-ControlCenter
+    Test-HiddenIcons
     # Every popup shown over the busy wallpapers kept its ink at 4.5:1 over
     # what it read behind it.
     $looks = (Read-LogSince $logStart) -split "`n" | Where-Object { $_ -match 'popup tone: picked' }

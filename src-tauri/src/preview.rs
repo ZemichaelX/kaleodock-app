@@ -73,6 +73,8 @@ struct Previews {
     /// The layout whose thumbnails are on.
     revealed: Option<u32>,
     hovered: bool,
+    /// The pointer was last seen off the dock and off the card.
+    away: bool,
     /// Bumped by everything that shows or hides, so a late "hide" from an
     /// earlier departure does nothing.
     token: u64,
@@ -131,6 +133,7 @@ pub fn create_later() {
                 };
                 init(hwnd);
                 crate::menu::init(hwnd);
+                crate::panel::init(hwnd);
                 #[cfg(feature = "bench")]
                 if crate::bench::no_flyout() {
                     return;
@@ -159,6 +162,7 @@ fn init(hwnd: HWND) {
                 wheel_carry: 0,
                 revealed: None,
                 hovered: false,
+                away: false,
                 token: 0,
                 seq: 0,
                 look: GlassLook::default(),
@@ -192,6 +196,23 @@ const RELAYOUT_TIMER: usize = 0x4B44_5052;
 unsafe extern "system" fn relayout(hwnd: HWND, _msg: u32, id: usize, _time: u32) {
     popup::stop_soon(hwnd, id);
     with_previews(Previews::lay_out);
+}
+
+/// The pointer moved (the wheel hook, main thread). Off the dock and off
+/// the card, the previews start to close, as when the dock's page says the
+/// pointer left an app: the page can miss that when the pointer leaves the
+/// dock in one jump (a fast flick, or right after a drag). Only the step
+/// out counts, so a pointer moving about elsewhere starts nothing more.
+fn on_move(x: i32, y: i32) {
+    with_previews(|previews| {
+        let on_dock = crate::dock::takes_pointer(x, y);
+        let away = !on_dock && !previews.on_card(x, y);
+        if away && !previews.away && previews.shown.is_some() {
+            debug!("previews: the pointer left the dock and the card");
+            previews.close_later();
+        }
+        previews.away = away;
+    });
 }
 
 /// The wheel hook's callback, on the main thread.
@@ -510,7 +531,7 @@ impl Previews {
         self.shadow
             .show(self.hwnd, card, CARD_RADIUS, dock.scale, self.look.dark);
         if self.wheel.is_none() {
-            self.wheel = WheelHook::install(on_wheel);
+            self.wheel = WheelHook::install(on_wheel, Some(on_move));
             if self.wheel.is_none() {
                 warn!("the wheel can't scroll the previews");
             }
@@ -633,6 +654,7 @@ impl Previews {
         self.shown = None;
         self.first = 0;
         self.hovered = false;
+        self.away = false;
         self.card = None;
         self.wheel = None;
         self.wheel_carry = 0;

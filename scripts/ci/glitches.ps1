@@ -1,0 +1,838 @@
+# The glitch watcher (docs/windows.md): records the screen frame by frame
+# (Watch.cs, once per composed frame) while it repeats what the owner did,
+# and judges every frame:
+#   hover      a crossing of the dock's top edge right after each of five
+#              starts, then 20 crossings, slow and fast, at icons, empty
+#              glass, tray tiles and both ends, and 4 over a window's edge;
+#   switching  20 switches between two apps (their dock icons, a click on
+#              the other window, Alt+Tab), the pointer on the dock or not,
+#              each followed by a crossing;
+#   minimise   a window over the dock minimised and restored, from its dock
+#              icon and by Windows, each followed by a crossing;
+#   toast      a notification arriving;
+#   tone       the dock's tone flipping (the wallpaper turns dark and back),
+#              and the activation message sent to the dock at rest, each
+#              followed by a crossing;
+#   panels     every panel opened and closed 10 times, the pointer leaving
+#              the tile and staying on it, and straight from one panel to
+#              another;
+#   tiles      in the dark tone with the tray down to its glyphs (as on the
+#              owner's PC), each tile opened with the pointer left on it.
+# A frame fails when it shows a caption Windows drew on the dock (its title
+# or its close button, matched against the caption Windows draws on this
+# screen for a window of the old shape, or the red close button), a resize
+# cursor over the dock's glass, panel content that is another panel's or
+# not the panel's own once shown, a panel going from hidden to shown (or
+# back) in one frame, a panel changing after it was shown, or an open tray
+# tile with no glyph. Frames that fail are saved as PNGs and printed into
+# the log (PNG64 lines) beside the frame before them. Frames are grabbed
+# from the band the dock and its panels use, as fast as the runner allows.
+# -Expect clean: fail on any glitch. -Expect caught: fail unless glitches 1,
+# 3 and 4 are seen (run on the build the owner recorded, to show the
+# watcher sees them); glitch 2 is judged the same way, and a warning says so
+# when the runner doesn't produce it (see the verdict).
+param(
+    [Parameter(Mandatory)] [string]$Installer,
+    [Parameter(Mandatory)] [string]$BenchDir,
+    [Parameter(Mandatory)] [string]$Name,
+    [Parameter(Mandatory)] [string]$OutDir,
+    [Parameter(Mandatory)] [ValidateSet('clean', 'caught')] [string]$Expect
+)
+$ErrorActionPreference = 'Stop'
+. $PSScriptRoot/Kaleo.ps1
+. $PSScriptRoot/Win32.ps1
+Add-Type -AssemblyName System.Drawing
+Add-Type -Path (Join-Path $PSScriptRoot 'Frames.cs'), (Join-Path $PSScriptRoot 'Probe.cs'), (Join-Path $PSScriptRoot 'Watch.cs')
+Add-Type -Namespace KaleoCi -Name Keys -MemberDefinition @'
+[DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, System.UIntPtr extra);
+[DllImport("user32.dll")] public static extern bool ShowWindow(System.IntPtr hwnd, int cmd);
+[DllImport("user32.dll")] public static extern bool MoveWindow(System.IntPtr hwnd, int x, int y, int w, int h, bool repaint);
+[DllImport("user32.dll")] public static extern System.IntPtr GetForegroundWindow();
+'@
+
+$OutDir = Join-Path $OutDir ($Name -replace '\W+', '-')
+New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
+$summary = [Collections.Generic.List[string]]::new()
+function Note([string]$Line) { Write-Host $Line; $summary.Add($Line) }
+
+$Uia = [Windows.Automation.AutomationElement]
+$Tree = [Windows.Automation.TreeScope]
+function Get-DockHwnd { [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock') }
+function Get-DockButton([string]$Pattern, [int]$TimeoutMs = 10000) {
+    $any = New-Object Windows.Automation.PropertyCondition($Uia::IsControlElementProperty, $true)
+    $script:element = $null
+    Wait-Until -TimeoutMs $TimeoutMs -What "dock button $Pattern" -Condition {
+        $script:element = @($Uia::FromHandle((Get-DockHwnd)).FindAll($Tree::Descendants, $any)) |
+            Where-Object { $_.Current.Name -match $Pattern } | Select-Object -First 1
+        $null -ne $script:element
+    } | Out-Null
+    $r = $script:element.Current.BoundingRectangle
+    return [pscustomobject]@{
+        X = [int]($r.X + $r.Width / 2); Y = [int]($r.Y + $r.Height / 2)
+        Left = [int]$r.X; Top = [int]$r.Y; Width = [int]$r.Width; Height = [int]$r.Height
+        Name = $script:element.Current.Name
+    }
+}
+
+# A frame (B, G, R, unused a pixel) as a PNG in the output folder and,
+# base64 in lines of 3000, in the log: the artifact holds them too, but the
+# log is what can always be read.
+$script:pngs = 0
+function Write-Png([byte[]]$Bytes, [int]$Width, [int]$Height, [string]$File) {
+    if ($script:pngs -ge 60) { return }
+    $script:pngs++
+    $format = [Drawing.Imaging.PixelFormat]::Format32bppRgb
+    $bitmap = New-Object Drawing.Bitmap $Width, $Height, $format
+    $data = $bitmap.LockBits((New-Object Drawing.Rectangle 0, 0, $Width, $Height), [Drawing.Imaging.ImageLockMode]::WriteOnly, $format)
+    for ($row = 0; $row -lt $Height; $row++) {
+        [Runtime.InteropServices.Marshal]::Copy($Bytes, $row * $Width * 4, [IntPtr]($data.Scan0.ToInt64() + $row * $data.Stride), $Width * 4)
+    }
+    $bitmap.UnlockBits($data)
+    $path = Join-Path $OutDir "$File.png"
+    $bitmap.Save($path, [Drawing.Imaging.ImageFormat]::Png)
+    $bitmap.Dispose()
+    $text = [Convert]::ToBase64String([IO.File]::ReadAllBytes($path))
+    $parts = [math]::Ceiling($text.Length / 3000)
+    for ($i = 0; $i -lt $parts; $i++) {
+        Write-Host "PNG64 $($Name -replace '\W+', '-')-$File $($i + 1)/$parts $($text.Substring($i * 3000, [math]::Min(3000, $text.Length - $i * 3000)))"
+    }
+}
+
+# A box of a recording's frame (screen coordinates), clamped to it, as a PNG.
+function Write-Crop($Rec, $Shot, [int]$Left, [int]$Top, [int]$Right, [int]$Bottom, [string]$File) {
+    $l = [Math]::Max(0, $Left - $Rec.X); $t = [Math]::Max(0, $Top - $Rec.Y)
+    $r = [Math]::Min($Rec.Width, $Right - $Rec.X); $b = [Math]::Min($Rec.Height, $Bottom - $Rec.Y)
+    if ($r -le $l -or $b -le $t) { return }
+    Write-Png ([KaleoCi.Watch]::Crop($Shot.Pixels, $Rec.Width, $l, $t, $r - $l, $b - $t)) ($r - $l) ($b - $t) $File
+}
+
+$found = [Collections.Generic.List[object]]::new()
+$shown = @{}
+# One glitch in one frame: noted, and the first two of each kind in each
+# scenario saved with the frame before.
+function Found([string]$Kind, [string]$Scenario, [string]$What, $Rec, $Shots, [int]$I, [int[]]$Box) {
+    $found.Add([pscustomobject]@{ Kind = $Kind; Scenario = $Scenario; What = $What })
+    $key = "$Kind|$Scenario"
+    $n = if ($shown.ContainsKey($key)) { $shown[$key] } else { 0 }
+    $shown[$key] = $n + 1
+    if ($n -ge 2) { return }
+    $at = [math]::Round($Shots[$I].At)
+    Note "  - $Kind in $Scenario at $at ms ($($Rec.Rate().ToString('0')) fps): $What"
+    $file = "$($Scenario -replace '\W+', '-')-$($Kind -replace '\W+', '-')-$n"
+    if ($I -gt 0) { Write-Crop $Rec $Shots[$I - 1] $Box[0] $Box[1] $Box[2] $Box[3] "$file-before" }
+    Write-Crop $Rec $Shots[$I] $Box[0] $Box[1] $Box[2] $Box[3] $file
+}
+
+function New-Recorder([int]$X, [int]$Y, [int]$Width, [int]$Height, [int]$Max = 400) {
+    $watched = [IntPtr[]]@((Get-DockHwnd), (Get-PanelWindow))
+    return New-Object KaleoCi.Watch+Recorder $X, $Y, $Width, $Height, $watched, $Max
+}
+
+# The popups' window, whatever holds it now: the app's Tauri window that
+# isn't the dock (it takes the name of what holds it).
+function Get-PanelWindow {
+    if ($script:popup -and $script:popup -ne [IntPtr]::Zero) { return $script:popup }
+    $h = [IntPtr]::Zero
+    while ($true) {
+        $h = [KaleoCi.Native]::FindWindowExW([IntPtr]::Zero, $h, 'Tauri Window', [NullString]::Value)
+        if ($h -eq [IntPtr]::Zero) { break }
+        if ([KaleoCi.Probe]::TitleOf($h).StartsWith('Kaleo Dock ')) { $script:popup = $h; return $h }
+    }
+    return [IntPtr]::Zero
+}
+
+function Stopped([string]$Scenario, $Err) {
+    Note "  - the $Scenario scenario stopped: $($Err.Exception.Message) at line $($Err.InvocationInfo.ScriptLineNumber)"
+    $found.Add([pscustomobject]@{ Kind = 'watcher stopped'; Scenario = $Scenario; What = $Err.Exception.Message })
+}
+
+# --- Captions on the dock ---------------------------------------------------
+
+# The best caption match in a frame (title or close button, inactive or
+# active caption) and the red pixels at the dock window's top.
+function Get-DockLook($Rec, $Shot) {
+    $r = $Shot.Rects[0]
+    $first = if ($Shot.RegionKinds[0] -ge 2) { $Shot.Regions[0].Top } else { 0 }
+    $best = 0.0; $what = ''
+    foreach ($c in $script:captions) {
+        $score = [KaleoCi.Watch]::CaptionScore($Shot.Pixels, $Rec.Width, $Rec.Height, $r.Left - $Rec.X, $r.Top - $Rec.Y, $first, $c)
+        foreach ($k in 0, 1) {
+            if ($score[$k] -gt $best) {
+                $best = $score[$k]
+                $what = "$(@('close button', 'title')[$k]) of the $(if ($c.Active) { 'active' } else { 'inactive' }) caption"
+            }
+        }
+    }
+    $depth = if ($script:captions.Count) { $script:captions[0].Top } else { [int](24 * $script:scale) }
+    [pscustomobject]@{
+        Score = $best; What = $what
+        Red = [KaleoCi.Watch]::Red($Shot.Pixels, $Rec.Width, $r.Left - $Rec.X, $r.Top - $Rec.Y, $r.Right - $Rec.X, $r.Top - $Rec.Y + $depth)
+    }
+}
+
+# Whether the pointer is on what the dock draws and takes: inside its
+# window and its region (the glass and magnified icons).
+function Test-OnDock($Shot) {
+    $r = $Shot.Rects[0]
+    if ($Shot.X -lt $r.Left -or $Shot.X -ge $r.Right -or $Shot.Y -lt $r.Top -or $Shot.Y -ge $r.Bottom) { return $false }
+    if ($Shot.RegionKinds[0] -lt 2) { return $true }
+    $g = $Shot.Regions[0]
+    return ($Shot.Y - $r.Top) -ge $g.Top -and ($Shot.Y - $r.Top) -lt $g.Bottom -and ($Shot.X - $r.Left) -ge $g.Left -and ($Shot.X - $r.Left) -lt $g.Right
+}
+
+$script:edgeCursors = [Collections.Generic.Dictionary[string, int]]::new()
+$script:captionPeak = [Collections.Generic.Dictionary[string, double]]::new()
+function Test-DockFrames([string]$Scenario, $Rec, $Shots, $Rest) {
+    $box = @(($script:frame.Left - 8), ($script:frame.Top - 24), ($script:frame.Right + 8), ($script:frame.Bottom))
+    $dock = (Get-DockHwnd).ToInt64()
+    $peak = 0.0; $best = -1
+    for ($i = 0; $i -lt $Shots.Count; $i++) {
+        $s = $Shots[$i]
+        if ([KaleoCi.Probe]::IsResizeCursor($s.Cursor)) {
+            if ((Test-OnDock $s) -or $s.Under -eq $dock) {
+                Found 'resize cursor' $Scenario "$($s.Cursor) at $($s.X),$($s.Y), over the dock" $Rec $Shots $i $box
+            } else {
+                # Another window's own edge, under the dock's clear room.
+                $key = "$($s.Cursor) over $([KaleoCi.Probe]::ClassOf([IntPtr]$s.Under)) '$([KaleoCi.Probe]::TitleOf([IntPtr]$s.Under))'"
+                $seen = 0
+                [void]$script:edgeCursors.TryGetValue($key, [ref]$seen)
+                $script:edgeCursors[$key] = $seen + 1
+            }
+        }
+        $look = Get-DockLook $Rec $s
+        if ($look.Score -gt $peak) { $peak = $look.Score; $best = $i }
+        $red = $look.Red - $Rest.Red
+        # A caption drawn into the dock's surface shows faintly, blended
+        # with what is behind, so it matches the reference less than fully:
+        # 787ee74's, seen on the runner, matches 0.43. The glass's rim over
+        # a light backdrop, the closest thing to it without one, 0.14.
+        if ($look.Score -ge 0.3 -or $red -gt 12) {
+            Found 'caption' $Scenario "the $($look.What) matches $($look.Score.ToString('0.00')), $red red pixels; region $($s.RegionKinds[0]) $($s.Regions[0].Left),$($s.Regions[0].Top)-$($s.Regions[0].Right),$($s.Regions[0].Bottom)" $Rec $Shots $i $box
+        }
+    }
+    $was = 0.0
+    $key = $Scenario -replace ' \(.*$', ''
+    [void]$script:captionPeak.TryGetValue($key, [ref]$was)
+    $script:captionPeak[$key] = [Math]::Max($was, $peak)
+    # The closest frame to a caption in each scenario, for the record.
+    if ($best -ge 0 -and $peak -gt $was -and $peak -ge 0.3) {
+        Write-Crop $Rec $Shots[$best] $box[0] $box[1] $box[2] $box[3] "closest-caption-$($key -replace '\W+', '-')"
+    }
+}
+
+# Records the dock's area while $Act runs, then judges every frame.
+function Watch-Dock([string]$Scenario, [scriptblock]$Act, [int]$AfterMs = 400) {
+    $top = [Math]::Max(0, $script:frame.Top - [int](24 * $script:scale))
+    $rec = New-Recorder 0 $top $script:screenW ($script:screenH - $top) 600
+    try {
+        $rest = Get-DockLook $rec $rec.Take()
+        $rec.Start()
+        & $Act
+        Start-Sleep -Milliseconds $AfterMs
+        $shots = $rec.Finish()
+        $script:rates.Add($rec.Rate())
+        Test-DockFrames $Scenario $rec $shots $rest
+        return $shots.Count
+    } finally { $rec.Dispose() }
+}
+
+# One slow crossing of the top edge at $X, down to the glass and back: what
+# shows anything a moment before left painted in the dock's surface.
+function Watch-Crossing([string]$Scenario, [int]$X) {
+    Send-PointerTo $X ($script:frame.Top - [int](60 * $script:scale))
+    Start-Sleep -Milliseconds 300
+    [void](Watch-Dock $Scenario {
+            $step = [Math]::Max(1, [int](2 * $script:scale))
+            for ($y = $script:frame.Top - [int](30 * $script:scale); $y -le $script:band.Top + [int](12 * $script:scale); $y += $step) {
+                Send-PointerTo $X $y
+                [Threading.Thread]::Sleep(6)
+            }
+            Start-Sleep -Milliseconds 200
+            for ($y = $script:band.Top + [int](12 * $script:scale); $y -ge $script:frame.Top - [int](30 * $script:scale); $y -= $step) {
+                Send-PointerTo $X $y
+                [Threading.Thread]::Sleep(6)
+            }
+        })
+}
+
+# --- Panels --------------------------------------------------------------
+
+$block = 8
+# The panel area of a frame, in blocks, for Explain.
+function Get-Blocks($Rec, $Shot, $Box) {
+    [KaleoCi.Watch]::Blocks($Shot.Pixels, $Rec.Width, $Box[0] - $Rec.X, $Box[1] - $Rec.Y, $Box[2] - $Box[0], $Box[3] - $Box[1], $block)
+}
+
+# Where a panel is on screen (its window's region box), from a frame.
+function Get-PanelBox($Shot) {
+    $r = $Shot.Rects[1]; $g = $Shot.Regions[1]
+    if (-not $Shot.Shown[1] -or $Shot.RegionKinds[1] -lt 2) { return $null }
+    return @(($r.Left + $g.Left), ($r.Top + $g.Top), ($r.Left + $g.Right), ($r.Top + $g.Bottom))
+}
+
+function Join-Box($A, $B) {
+    if (-not $A) { return $B }
+    if (-not $B) { return $A }
+    return @([Math]::Min($A[0], $B[0]), [Math]::Min($A[1], $B[1]), [Math]::Max($A[2], $B[2]), [Math]::Max($A[3], $B[3]))
+}
+
+function Get-Ink($Rec, $Shot, $Tile) {
+    [KaleoCi.Watch]::Ink($Shot.Pixels, $Rec.Width, $Tile.Left - $Rec.X, $Tile.Top - $Rec.Y, $Tile.Width, $Tile.Height)
+}
+
+# Records the panels' area while $Act runs and judges it against the
+# panels' settled looks: $From is the panel shown before (or $null), $To
+# the one that should be shown after (or $null when it closes).
+#   pop      a panel going from hidden to shown, or back, between two frames;
+#   content  another panel's look fits a frame better than $From's and
+#            $To's (stale content), or $To, once all but shown, isn't its
+#            own settled look;
+#   changed  $To changing after it was shown as settled;
+#   glyph    the open tile's glyph gone while $To is shown.
+function Watch-Panel([string]$Scenario, $From, $To, [scriptblock]$Act, [int]$Ms = 900) {
+    $a = $script:panelArea
+    $rec = New-Recorder $a[0] $a[1] ($a[2] - $a[0]) ($a[3] - $a[1]) 200
+    try {
+        $rec.Start()
+        & $Act
+        Start-Sleep -Milliseconds $Ms
+        $shots = $rec.Finish()
+        $script:rates.Add($rec.Rate())
+        $box = Join-Box $(if ($From) { $From.Box }) $(if ($To) { $To.Box })
+        # Whole blocks only.
+        $box = @($box[0], $box[1], ($box[0] + [int][Math]::Floor(($box[2] - $box[0]) / $block) * $block), ($box[1] + [int][Math]::Floor(($box[3] - $box[1]) / $block) * $block))
+        $looks = @()
+        if ($From) { $looks += , (Get-Blocks $script:panelRec $From.Shot $box) }
+        if ($To) { $looks += , (Get-Blocks $script:panelRec $To.Shot $box) }
+        $each = [ordered]@{}
+        foreach ($key in $script:panels.Keys) { $each[$key] = Get-Blocks $script:panelRec $script:panels[$key].Shot $box }
+        $mine = @(@($From, $To) | Where-Object { $_ } | ForEach-Object { $_.Label })
+        $empty = Get-Blocks $script:panelRec $script:emptyShot $box
+        $crop = @(($box[0] - 8), ($box[1] - 8), ($box[2] + 8), ($script:frame.Bottom))
+        $prev = $null
+        $shownAt = -1
+        $trace = [Collections.Generic.List[string]]::new()
+        $glyphless = $false
+        for ($i = 0; $i -lt $shots.Count; $i++) {
+            $blocks = Get-Blocks $rec $shots[$i] $box
+            $fit = [KaleoCi.Watch]::Explain($blocks, $empty, [double[][]]$looks)
+            $left = $fit[$fit.Length - 1]
+            $c = $fit[0..($fit.Length - 2)]
+            $trace.Add((($c | ForEach-Object { $_.ToString('0.00') }) -join '/') + " r" + $left.ToString('0.00'))
+            # Which single panel fits this frame best, of those it shows.
+            $bestKey = $null; $bestLeft = 9.0; $mineLeft = 9.0
+            foreach ($key in $each.Keys) {
+                $one = [KaleoCi.Watch]::Explain($blocks, $empty, [double[][]]@(, $each[$key]))
+                if ($one[0] -lt 0.3) { continue }
+                if ($one[1] -lt $bestLeft) { $bestLeft = $one[1]; $bestKey = $key }
+                if ($mine -contains $key) { $mineLeft = [Math]::Min($mineLeft, $one[1]) }
+            }
+            if ($bestKey -and -not ($mine -contains $bestKey) -and $bestLeft + 0.05 -lt $mineLeft) {
+                Found 'panel content' $Scenario "the $bestKey panel fits this frame (left over $($bestLeft.ToString('0.00')), the expected $($mineLeft.ToString('0.00')); looks $($trace[$i]))" $rec $shots $i $crop
+            }
+            $target = if ($To) { $c[$c.Count - 1] } else { -1 }
+            if ($To -and $target -gt 0.9 -and $left -gt 0.25) {
+                Found 'panel content' $Scenario "the $($To.Label) panel, all but shown, isn't its own look (looks $($trace[$i]))" $rec $shots $i $crop
+            }
+            if ($prev) {
+                for ($k = 0; $k -lt $c.Count; $k++) {
+                    if ([Math]::Abs($c[$k] - $prev[$k]) -gt 0.85) {
+                        Found 'panel pop' $Scenario "panel $k went from $($prev[$k].ToString('0.00')) to $($c[$k].ToString('0.00')) shown in one frame" $rec $shots $i $crop
+                    }
+                }
+            }
+            if ($To -and $shownAt -lt 0 -and $target -gt 0.95 -and $left -lt 0.12) { $shownAt = $i }
+            elseif ($shownAt -ge 0 -and $left -gt 0.2) {
+                Found 'panel changed' $Scenario "the panel changed after it was shown (looks $($trace[$i]))" $rec $shots $i $crop
+            }
+            if ($To -and $target -gt 0.9 -and -not $glyphless) {
+                $ink = Get-Ink $rec $shots[$i] $To.Tile
+                if ($ink -lt 0.04) {
+                    $glyphless = $true
+                    $t = $To.Tile
+                    Found 'tile glyph' $Scenario "the open $($To.Label) tile has ink $($ink.ToString('0.000')), closed $($To.ClosedInk.ToString('0.000'))" $rec $shots $i @(($t.Left - $t.Width), ($t.Top - $t.Height), ($t.Left + 2 * $t.Width), ($t.Top + 2 * $t.Height))
+                }
+            }
+            $prev = $c
+        }
+        if (-not $script:traced.Contains($Scenario)) {
+            [void]$script:traced.Add($Scenario)
+            Note "  - $Scenario, $($shots.Count) frames at $($rec.Rate().ToString('0')) fps: $($trace -join ' | ')"
+        }
+    } finally { $rec.Dispose() }
+}
+
+# Records a tile while it is clicked and the pointer stays on it, and
+# judges its glyph in every frame once its panel is shown.
+function Watch-Tile([string]$Scenario, $Tile, [double]$ClosedInk) {
+    $x = $Tile.Left - $Tile.Width; $y = $Tile.Top - $Tile.Height
+    $rec = New-Recorder $x $y (3 * $Tile.Width) (3 * $Tile.Height) 120
+    try {
+        $rec.Start()
+        Send-Click $Tile.X $Tile.Y
+        Start-Sleep -Milliseconds 900
+        $shots = $rec.Finish()
+        $script:rates.Add($rec.Rate())
+        $inks = [Collections.Generic.List[string]]::new()
+        $flagged = $false
+        for ($i = 0; $i -lt $shots.Count; $i++) {
+            if (-not $shots[$i].Shown[1]) { continue }
+            $ink = Get-Ink $rec $shots[$i] $Tile
+            $inks.Add($ink.ToString('0.00'))
+            # Ink is the share of the tile's middle that stands apart from its
+            # own fill: a glyph in any colour on any fill counts, a glyph the
+            # colour of its fill doesn't.
+            if (-not $flagged -and $ink -lt 0.04) {
+                $flagged = $true
+                Found 'tile glyph' $Scenario "the open tile has ink $($ink.ToString('0.000')), closed $($ClosedInk.ToString('0.000')), the pointer on it" $rec $shots $i @($x, $y, ($x + 3 * $Tile.Width), ($y + 3 * $Tile.Height))
+            }
+        }
+        if (-not $script:traced.Contains($Scenario)) {
+            [void]$script:traced.Add($Scenario)
+            Note "  - $Scenario, ink while open (closed $($ClosedInk.ToString('0.00'))): $($inks -join ' ')"
+        }
+    } finally { $rec.Dispose() }
+}
+
+function Write-Settings([string]$Size, [string[]]$Pins = @()) {
+    $pinned = @($Pins | ForEach-Object {
+            @{ name = [IO.Path]::GetFileNameWithoutExtension($_); identity = @{ exe = $_ }; launch = @{ kind = 'exe'; path = $_ } }
+        })
+    $json = @{
+        version = 4; taskbar = @{ mode = 'full' }; dock = @{ size = $Size; reserveSpace = $true }
+        apps = @{ pinned = $pinned; importedTaskbarPins = $true }
+    } | ConvertTo-Json -Depth 6
+    New-Item -ItemType Directory -Force -Path $script:DataDir | Out-Null
+    Set-Content -Path (Join-Path $script:DataDir 'settings.json') -Value $json -Encoding utf8NoBOM
+}
+
+# A wallpaper of one colour (what the dock's tone reads), saved and broadcast.
+Add-Type -Namespace KaleoCi -Name Paper -MemberDefinition '[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern bool SystemParametersInfoW(uint action, uint param, string value, uint flags);'
+function Set-Paper([string]$Colour) {
+    $paper = Join-Path $OutDir "paper-$($Colour.TrimStart('#')).bmp"
+    $bitmap = New-Object Drawing.Bitmap 64, 64
+    $g = [Drawing.Graphics]::FromImage($bitmap)
+    $g.Clear([Drawing.ColorTranslator]::FromHtml($Colour))
+    $g.Dispose()
+    $bitmap.Save($paper, [Drawing.Imaging.ImageFormat]::Bmp)
+    $bitmap.Dispose()
+    [void][KaleoCi.Paper]::SystemParametersInfoW(0x14, 0, $paper, 3) # SPI_SETDESKWALLPAPER
+}
+
+# The tray's tiles: where to click, and the box whose ink is the glyph.
+function Get-Tiles {
+    $tiles = [ordered]@{
+        battery = Get-DockButton '^Battery '
+        wifi = Get-DockButton '^Wi-Fi'
+        clock = Get-DockButton '^\d{1,2}:\d{2}, '
+    }
+    # The sound tile opens from its own padding, right of the slider; its
+    # glyph is the mute button's. Down to its glyph it has no slider.
+    try {
+        $mute = Get-DockButton '^(Mute|Unmute) ' 3000
+        $slider = Get-DockButton '^(Speakers|Headphones) volume$' 3000
+        $tiles['sound'] = [pscustomobject]@{
+            X = $slider.Left + $slider.Width + [int](4 * $script:scale); Y = $slider.Y
+            Left = $mute.Left; Top = $mute.Top; Width = $mute.Width; Height = $mute.Height; Name = 'sound'
+        }
+    } catch { Write-Host "no sound tile with a slider: $($_.Exception.Message)" }
+    return $tiles
+}
+
+function Send-Keys([byte[]]$Down) {
+    foreach ($k in $Down) { [KaleoCi.Keys]::keybd_event($k, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 30 }
+    [array]::Reverse($Down)
+    foreach ($k in $Down) { [KaleoCi.Keys]::keybd_event($k, 0, 2, [UIntPtr]::Zero); Start-Sleep -Milliseconds 30 }
+}
+
+$paperWas = (Get-ItemProperty 'HKCU:\Control Panel\Desktop' -Name WallPaper -ErrorAction SilentlyContinue).WallPaper
+$animationWas = Get-AnimationEffects
+Set-AnimationEffects $true
+$backdrop = $null
+$apps = @()
+$script:rates = [Collections.Generic.List[double]]::new()
+$script:traced = [Collections.Generic.HashSet[string]]::new()
+try {
+    Note "## $Name"
+    Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+    Remove-Item (Join-Path $script:DataDir 'settings.json') -ErrorAction SilentlyContinue
+    $backdrop = Start-Backdrop '#D8D4CC'
+    function Start-Watched {
+    # A new start is a new popups' window.
+    $script:popup = [IntPtr]::Zero
+    $env:KALEO_TRAY_SAMPLE = (@{
+            battery = @{ percent = 18; charging = $true; plugged = $true }
+            wifi = @{ state = 'connected'; name = 'Home'; bars = 4 }
+            sound = @{ volume = 64; muted = $false; headphones = $false }
+            clock = @{ locale = 'en-GB'; hour12 = $false; seconds = $false }
+        } | ConvertTo-Json -Compress -Depth 4)
+    $env:KALEO_CONTROL_SAMPLE = (@{
+            wifi = 'on'; bluetooth = 'on'; brightness = 70; batterySaver = $false; minutesLeft = $null; minutesToFull = 21; micMuted = $false
+            outputs = @(@{ id = 'speakers'; name = 'Realtek Speakers'; headphones = $false; default = $true })
+        } | ConvertTo-Json -Compress -Depth 4)
+    $env:KALEO_BLUR = 'off'
+    $env:KALEO_LOG = 'debug'
+    $at = Get-LogLength
+    $run = Start-Dock (Join-Path $BenchDir 'kaleo-dock-bench.exe') 'renderer-limit'
+    Remove-Item Env:\KALEO_TRAY_SAMPLE, Env:\KALEO_CONTROL_SAMPLE, Env:\KALEO_BLUR, Env:\KALEO_LOG -ErrorAction SilentlyContinue
+    Wait-Until -TimeoutMs 15000 -What 'panels ready' -Condition { (Read-LogSince $at) -match 'panels ready' } | Out-Null
+    Move-Pointer 5 5
+    Start-Sleep -Milliseconds 800
+    return $run
+    }
+    $run = Start-Watched
+
+    $script:screenW = [KaleoCi.Native]::GetSystemMetrics(0)
+    $script:screenH = [KaleoCi.Native]::GetSystemMetrics(1)
+    $script:scale = Get-DisplayScale
+    $scale = $script:scale
+    $script:frame = Get-DockWindowFrame
+    $script:band = Get-DockWindowRect
+    $icon = Get-DockButton '^File Explorer'
+    $tiles = Get-Tiles
+    $empty = [int](($icon.X + $tiles.battery.X) / 2)
+    Note "Screen $($screenW)x$($screenH) at $([int]($scale * 100))%; dock window $($frame.Left),$($frame.Top)-$($frame.Right),$($frame.Bottom); glass from $($band.Top)"
+
+    # What Windows draws as the caption of a window of the old shape, this
+    # size, this title, on this screen: what the watcher looks for. Painted
+    # on a throwaway window above the dock, away from everything watched.
+    $script:captions = @([KaleoCi.Watch]::PaintCaptions($frame.Left, [int](40 * $scale), $frame.Right - $frame.Left, $frame.Bottom - $frame.Top, 'Kaleo Dock'))
+    if (-not $script:captions.Count) { throw 'Windows did not paint a reference caption' }
+    foreach ($c in $script:captions) {
+        Write-Png $c.Pixels $c.Width $c.Top "reference-caption-$(if ($c.Active) { 'active' } else { 'inactive' })"
+    }
+    Note "Reference caption: $($script:captions[0].Top) px tall over a $($script:captions[0].Width) px window, inactive and active (PNGs reference-caption-*)"
+
+    try {
+        # 1. Hover: 20 crossings of the top edge.
+        Note ''
+        Note "### $Name, hover"
+        # Right after a start: what Windows painted while the window was set
+        # up is still in its surface, until the page draws over it.
+        for ($n = 0; $n -lt 5; $n++) {
+            Stop-Dock (Join-Path $BenchDir 'kaleo-dock-bench.exe') $run.Process
+            $run = Start-Watched
+            Watch-Crossing 'hover, right after a start' @($icon.X, $empty)[$n % 2]
+        }
+        $xs = @($icon.X, $empty, $tiles.battery.X, $tiles.clock.X, ($frame.Left + 4), ($frame.Right - 5), $tiles.wifi.X)
+        for ($n = 0; $n -lt 20; $n++) {
+            $x = $xs[$n % $xs.Count]
+            $fast = ($n % 2) -eq 1
+            Send-PointerTo $x ($frame.Top - [int](60 * $scale))
+            Start-Sleep -Milliseconds 300
+            [void](Watch-Dock "hover $(if ($fast) { 'fast' } else { 'slow' })" {
+                    $stepPx = if ($fast) { [int](8 * $scale) } else { 1 }
+                    for ($y = $frame.Top - [int](30 * $scale); $y -le $band.Top + [int](12 * $scale); $y += $stepPx) {
+                        Send-PointerTo $x $y
+                        if (-not $fast) { [Threading.Thread]::Sleep(6) }
+                    }
+                    Start-Sleep -Milliseconds 200
+                    for ($y = $band.Top + [int](12 * $scale); $y -ge $frame.Top - [int](30 * $scale); $y -= $stepPx) {
+                        Send-PointerTo $x $y
+                        if (-not $fast) { [Threading.Thread]::Sleep(6) }
+                    }
+                })
+        }
+        # A window's bottom edge where a snapped window's is, at the glass
+        # top: the pointer crossing there sees that window's own resize
+        # cursor above the glass (as above Windows' taskbar), never one on
+        # the dock.
+        $edge = Start-Process notepad.exe -PassThru
+        Wait-Until -TimeoutMs 10000 -What 'Notepad window' -Condition { $edge.Refresh(); $edge.MainWindowHandle -ne [IntPtr]::Zero } | Out-Null
+        [void][KaleoCi.Keys]::MoveWindow($edge.MainWindowHandle, $icon.X - [int](150 * $scale), $band.Top - [int](300 * $scale), [int](400 * $scale), [int](300 * $scale), $true)
+        Start-Sleep -Milliseconds 600
+        for ($n = 0; $n -lt 4; $n++) {
+            Send-PointerTo $icon.X ($band.Top - [int](40 * $scale))
+            Start-Sleep -Milliseconds 300
+            [void](Watch-Dock 'hover, a window edge at the glass' {
+                    for ($y = $band.Top - [int](12 * $scale); $y -le $band.Top + [int](12 * $scale); $y++) {
+                        Send-PointerTo $icon.X $y
+                        [Threading.Thread]::Sleep(12)
+                    }
+                    for ($y = $band.Top + [int](12 * $scale); $y -ge $band.Top - [int](12 * $scale); $y--) {
+                        Send-PointerTo $icon.X $y
+                        [Threading.Thread]::Sleep(12)
+                    }
+                })
+        }
+        $edge | Stop-Process -Force -ErrorAction SilentlyContinue
+        if ($script:edgeCursors.Count) {
+            Note "  - resize cursors under the dock's clear room (other windows' own edges, not the dock): $(($script:edgeCursors.GetEnumerator() | ForEach-Object { "$($_.Key) x$($_.Value)" }) -join '; ')"
+        }
+        Move-Pointer 5 5
+        Start-Sleep -Milliseconds 600
+    } catch { Stopped 'hover' $_ }
+
+    try {
+        # 2. Switching between two apps: Notepad well clear of the dock,
+        # Character Map over its room and glass.
+        Note ''
+        Note "### $Name, switching apps"
+        $apps = @((Start-Process notepad.exe -PassThru), (Start-Process charmap.exe -PassThru))
+        $hwnds = @()
+        foreach ($p in $apps) {
+            Wait-Until -TimeoutMs 10000 -What "$($p.ProcessName) window" -Condition { $p.Refresh(); $p.MainWindowHandle -ne [IntPtr]::Zero } | Out-Null
+            $hwnds += $p.MainWindowHandle
+        }
+        [void][KaleoCi.Keys]::MoveWindow($hwnds[0], [int](60 * $scale), [int](40 * $scale), [int](420 * $scale), [int](300 * $scale), $true)
+        $cm = Get-WindowRect $hwnds[1]
+        [void][KaleoCi.Keys]::MoveWindow($hwnds[1], [int](300 * $scale), ($band.Top - ($cm.Bottom - $cm.Top) + [int](30 * $scale)), ($cm.Right - $cm.Left), ($cm.Bottom - $cm.Top), $true)
+        Start-Sleep -Milliseconds 800
+        $buttons = @((Get-DockButton '^Notepad'), (Get-DockButton '^Character Map'))
+        $hold = Get-DockButton '^File Explorer'
+        for ($n = 0; $n -lt 20; $n++) {
+            $front = [KaleoCi.Keys]::GetForegroundWindow()
+            $other = if ($front -eq $hwnds[0]) { 1 } else { 0 }
+            $how = @('dock icon', 'window click', 'Alt+Tab', 'dock icon, pointer stays')[$n % 4]
+            [void](Watch-Dock "switching ($how)" {
+                    switch ($how) {
+                        'window click' {
+                            $w = Get-WindowRect $hwnds[$other]
+                            Send-Click ([int](($w.Left + $w.Right) / 2)) ($w.Top + [int](12 * $scale))
+                            Send-PointerTo $hold.X $hold.Y
+                        }
+                        'Alt+Tab' { Send-PointerTo $hold.X $hold.Y; Send-Keys ([byte[]]@(0x12, 0x09)) }
+                        default { Send-Click $buttons[$other].X $buttons[$other].Y }
+                    }
+                    Start-Sleep -Milliseconds 500
+                } 300)
+            # The owner's next move: the pointer back across the dock's top.
+            Watch-Crossing 'switching, then a crossing' $hold.X
+        }
+
+        # 3. Minimising and restoring the window over the dock, from its dock
+        # icon (the taskbar's way) and by Windows.
+        Note ''
+        Note "### $Name, minimise and restore"
+        for ($n = 0; $n -lt 6; $n++) {
+            if ([KaleoCi.Keys]::GetForegroundWindow() -ne $hwnds[1]) { Send-Click $buttons[1].X $buttons[1].Y; Start-Sleep -Milliseconds 600 }
+            $byDock = ($n % 2) -eq 0
+            [void](Watch-Dock "minimise ($(if ($byDock) { 'dock icon' } else { 'Windows' }))" {
+                    if ($byDock) { Send-Click $buttons[1].X $buttons[1].Y } else { [void][KaleoCi.Keys]::ShowWindow($hwnds[1], 6) }
+                    Start-Sleep -Milliseconds 700
+                    if ($byDock) { Send-Click $buttons[1].X $buttons[1].Y } else { [void][KaleoCi.Keys]::ShowWindow($hwnds[1], 9) }
+                    Start-Sleep -Milliseconds 500
+                })
+            Watch-Crossing 'minimise, then a crossing' $hold.X
+        }
+        $apps | Stop-Process -Force -ErrorAction SilentlyContinue
+        $apps = @()
+        Move-Pointer 5 5
+        Start-Sleep -Milliseconds 800
+    } catch { Stopped 'switching' $_ }
+
+    try {
+        # 4. A notification arriving (Windows PowerShell has the WinRT types).
+        Note ''
+        Note "### $Name, toast"
+        $toast = @'
+    [void][Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]
+    $xml = [Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent([Windows.UI.Notifications.ToastTemplateType]::ToastText02)
+    $text = $xml.GetElementsByTagName('text')
+    [void]$text.Item(0).AppendChild($xml.CreateTextNode('Kaleo CI'))
+    [void]$text.Item(1).AppendChild($xml.CreateTextNode('A notification over the dock'))
+    $toast = [Windows.UI.Notifications.ToastNotification]::new($xml)
+    [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe').Show($toast)
+'@
+        foreach ($pointerOnDock in @($false, $true)) {
+            if ($pointerOnDock) { Send-PointerTo $icon.X $icon.Y; Start-Sleep -Milliseconds 500 }
+            [void](Watch-Dock "toast$(if ($pointerOnDock) { ', pointer on the dock' })" {
+                    Start-Process powershell.exe -ArgumentList @('-NoProfile', '-Command', $toast) -WindowStyle Hidden -Wait
+                    Start-Sleep -Milliseconds 1500
+                })
+        }
+        Move-Pointer 5 5
+        Start-Sleep -Milliseconds 800
+    } catch { Stopped 'toast' $_ }
+
+    try {
+        # 4b. The dock's tone flipping: the wallpaper (what the tone reads)
+        # turns dark and back, with the pointer away from the dock and on it.
+        Note ''
+        Note "### $Name, tone"
+        $flips = @(@{ Colour = '#15171C'; Hover = $false }, @{ Colour = '#ECE8E0'; Hover = $true }, @{ Colour = '#15171C'; Hover = $true }, @{ Colour = '#ECE8E0'; Hover = $false })
+        foreach ($flip in $flips) {
+            if ($flip.Hover) { Send-PointerTo $icon.X $icon.Y } else { Move-Pointer 5 5 }
+            Start-Sleep -Milliseconds 500
+            $since = Get-LogLength
+            [void](Watch-Dock "tone to $($flip.Colour)$(if ($flip.Hover) { ', pointer on the dock' })" {
+                    Set-Paper $flip.Colour
+                    Start-Sleep -Milliseconds 2000
+                })
+            $line = if ((Read-LogSince $since) -match 'tone: (picked|unchanged)[^\r\n]*') { $Matches[0] } else { 'no tone line' }
+            Note "  - wallpaper $($flip.Colour): $line"
+            Watch-Crossing 'tone, then a crossing' $icon.X
+        }
+        # What Windows sends a window whose active state changes (and what
+        # the window library sends the dock itself when it sets the tone),
+        # with the pointer away; then the pointer comes across the top.
+        $dockHwnd = Get-DockHwnd
+        for ($n = 0; $n -lt 4; $n++) {
+            Move-Pointer 5 5
+            Start-Sleep -Milliseconds 300
+            [void](Watch-Dock 'activation message at rest' {
+                    [void][KaleoCi.Probe]::NcActivate($dockHwnd, $true)
+                    Start-Sleep -Milliseconds 300
+                    [void][KaleoCi.Probe]::NcActivate($dockHwnd, $false)
+                    Start-Sleep -Milliseconds 300
+                })
+            Watch-Crossing 'activation message, then a crossing' @($icon.X, $empty)[$n % 2]
+        }
+        Move-Pointer 5 5
+        Start-Sleep -Milliseconds 800
+    } catch { Stopped 'tone' $_ }
+
+    try {
+        # 5. Panels. First each one's settled look (opened, given 1.5 s).
+        Note ''
+        Note "### $Name, panels"
+        $script:panelRec = New-Recorder 0 0 $screenW $screenH 1
+        $script:emptyShot = $panelRec.Take()
+        $script:panels = [ordered]@{}
+        $area = $null
+        foreach ($key in $tiles.Keys) {
+            $tile = $tiles[$key]
+            $closedInk = Get-Ink $panelRec $emptyShot $tile
+            Send-Click $tile.X $tile.Y
+            Move-Pointer 5 5
+            Start-Sleep -Milliseconds 1500
+            $shot = $panelRec.Take()
+            $box = Get-PanelBox $shot
+            if (-not $box) {
+                Note "- the $key panel did not open from a click at $($tile.X),$($tile.Y); left out"
+                continue
+            }
+            $panels[$key] = [pscustomobject]@{ Label = $key; Tile = $tile; Shot = $shot; Box = $box; ClosedInk = $closedInk }
+            $area = Join-Box $area @(($box[0] - 8), ($box[1] - 8), ($box[2] + 8), $box[3])
+            $area = Join-Box $area @(($tile.Left - $tile.Width), ($tile.Top - $tile.Height), ($tile.Left + 2 * $tile.Width), ($tile.Top + 2 * $tile.Height))
+            Note "- $key panel at $($box -join ','); tile ink closed $($closedInk.ToString('0.000')), open $((Get-Ink $panelRec $shot $tile).ToString('0.000'))"
+            Write-Crop $panelRec $shot ($box[0] - 8) ($box[1] - 8) ($box[2] + 8) $frame.Bottom "settled-$key"
+            Send-Click $tile.X $tile.Y
+            Move-Pointer 5 5
+            Start-Sleep -Milliseconds 900
+        }
+        if (-not $area) { throw 'no panel opened' }
+        $script:panelArea = @([Math]::Max(0, $area[0]), [Math]::Max(0, $area[1]), [Math]::Min($screenW, $area[2]), [Math]::Min($screenH, [Math]::Max($area[3], $frame.Bottom)))
+        Note "- recorded area $($panelArea -join ',')"
+        for ($rep = 0; $rep -lt 10; $rep++) {
+            foreach ($key in $panels.Keys) {
+                $p = $panels[$key]
+                Watch-Panel "open $key" $null $p { Send-Click $p.Tile.X $p.Tile.Y; Move-Pointer 5 5 }
+                Watch-Panel "close $key" $p $null { Send-Click $p.Tile.X $p.Tile.Y; Move-Pointer 5 5 } 700
+            }
+        }
+        # The pointer stays on the tile, as a person's does after a click.
+        for ($rep = 0; $rep -lt 3; $rep++) {
+            foreach ($key in $panels.Keys) {
+                $p = $panels[$key]
+                Watch-Panel "open $key, pointer stays" $null $p { Send-Click $p.Tile.X $p.Tile.Y }
+                Watch-Panel "close $key, pointer stays" $p $null { Send-Click $p.Tile.X $p.Tile.Y } 700
+                Move-Pointer 5 5
+                Start-Sleep -Milliseconds 300
+            }
+        }
+        $keys = @($panels.Keys)
+        for ($i = 0; $i -lt $keys.Count; $i++) {
+            foreach ($j in 1, 2) {
+                $from = $panels[$keys[$i]]; $to = $panels[$keys[($i + $j) % $keys.Count]]
+                if ($from.Label -eq $to.Label) { continue }
+                Send-Click $from.Tile.X $from.Tile.Y
+                Move-Pointer 5 5
+                Start-Sleep -Milliseconds 1200
+                Watch-Panel "switch $($from.Label) to $($to.Label)" $from $to { Send-Click $to.Tile.X $to.Tile.Y; Move-Pointer 5 5 } 1100
+                Send-Click $to.Tile.X $to.Tile.Y
+                Move-Pointer 5 5
+                Start-Sleep -Milliseconds 900
+            }
+        }
+    } catch { Stopped 'panels' $_ }
+
+    try {
+        # 6. The owner's tray: dark tone, the tiles down to their glyphs
+        # (a large dock and more apps than fit), each tile opened with the
+        # pointer left on it.
+        Note ''
+        Note "### $Name, tiles in the dark tone, glyphs only"
+        Set-Paper '#15171C'
+        # Settings are read at start: quit, write a large dock with more
+        # pinned apps than fit beside the full tiles, start again.
+        Stop-Dock (Join-Path $BenchDir 'kaleo-dock-bench.exe') $run.Process
+        $pins = @('cmd', 'notepad', 'charmap', 'mspaint', 'write', 'calc', 'mstsc', 'msinfo32', 'taskmgr', 'osk', 'magnify', 'dxdiag', 'perfmon', 'resmon', 'winver', 'cleanmgr', 'control', 'sndvol') |
+            ForEach-Object { Join-Path $env:SystemRoot "System32\$_.exe" } | Where-Object { Test-Path $_ }
+        Write-Settings 'l' $pins
+        $run = Start-Watched
+        Start-Sleep -Milliseconds 1500
+        $script:frame = Get-DockWindowFrame
+        $script:band = Get-DockWindowRect
+        Note "- $($pins.Count) apps pinned, size L"
+        $dark = Get-Tiles
+        $script:panelRec = New-Recorder 0 0 $screenW $screenH 1
+        $rest = $panelRec.Take()
+        foreach ($key in 'battery', 'wifi') {
+            $t = $dark[$key]
+            Note "- $key tile $($t.Width)x$($t.Height) ($(if ($t.Width -le 1.3 * $t.Height) { 'glyph only' } else { 'full tile' }))"
+            $closedInk = Get-Ink $panelRec $rest $t
+            for ($rep = 0; $rep -lt 5; $rep++) {
+                Watch-Tile "open $key, dark, pointer stays" $t $closedInk
+                Send-Click $t.X $t.Y
+                Move-Pointer 5 5
+                Start-Sleep -Milliseconds 700
+            }
+        }
+    } catch { Stopped 'tiles' $_ }
+} catch {
+    Note "watcher stopped: $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)"
+    $found.Add([pscustomobject]@{ Kind = 'watcher stopped'; Scenario = 'setup'; What = $_.Exception.Message })
+} finally {
+    $apps | Stop-Process -Force -ErrorAction SilentlyContinue
+    $dockExe = Get-Process kaleo-dock-bench -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($dockExe) { Start-Process -FilePath $dockExe.Path -ArgumentList '--quit' -Wait }
+    if ($backdrop) { $backdrop | Stop-Process -Force -ErrorAction SilentlyContinue }
+    if ($paperWas) { [void][KaleoCi.Paper]::SystemParametersInfoW(0x14, 0, $paperWas, 3) }
+    Set-AnimationEffects $animationWas
+}
+
+# The verdict, by the owner's four glitches.
+$rates = @($script:rates | Sort-Object)
+$median = if ($rates.Count) { $rates[[int]($rates.Count / 2)] } else { 0 }
+Note ''
+Note "### $Name, verdict"
+Note ''
+Note "Frames grabbed at a median $($median.ToString('0')) a second (lowest $(if ($rates.Count) { $rates[0].ToString('0') } else { 0 }))."
+Note "Best caption match per scenario (0 to 1, flagged from 0.3): $(($script:captionPeak.GetEnumerator() | ForEach-Object { "$($_.Key) $($_.Value.ToString('0.00'))" }) -join '; ')."
+Note ''
+Note '| Glitch | Frames | Where |'
+Note '|---|---|---|'
+$groups = [ordered]@{
+    '1. frame or resize cursor on hover' = { $_.Scenario -like 'hover*' }
+    '2. caption on switching, minimising, a toast or a tone flip' = { $_.Kind -eq 'caption' -and $_.Scenario -notlike 'hover*' }
+    '3. panel content, pop or late change' = { $_.Kind -like 'panel*' }
+    '4. open tile with no glyph' = { $_.Kind -eq 'tile glyph' }
+    'other' = { $_.Kind -eq 'watcher stopped' -or ($_.Kind -eq 'resize cursor' -and $_.Scenario -notlike 'hover*') }
+}
+$seen = @{}
+foreach ($g in $groups.Keys) {
+    $hits = @($found | Where-Object $groups[$g])
+    $seen[$g] = $hits.Count
+    $where = ($hits | Group-Object Scenario | ForEach-Object { "$($_.Name) x$($_.Count)" }) -join ', '
+    Note "| $g | $($hits.Count) | $where |"
+}
+$summary -join "`n" | Out-File -Append $env:GITHUB_STEP_SUMMARY
+$summary -join "`n" | Out-File (Join-Path $OutDir 'report.md')
+if ($Expect -eq 'clean' -and $found.Count) {
+    Write-Host "::error::$Name shows $($found.Count) glitch frames"
+    exit 1
+}
+if ($Expect -eq 'caught') {
+    # GitHub's runner paints 787ee74's caption only before the first
+    # crossing after a start (group 1); switching and minimising there have
+    # never brought it back, as they did on the owner's PC. Every one of
+    # those frames is still judged; none seen is said, not passed over.
+    $two = '2. caption on switching, minimising, a toast or a tone flip'
+    if ($seen[$two] -eq 0) { Write-Host "::warning::$Name`: the runner did not bring the caption back on switching or minimising" }
+    $missed = @($groups.Keys | Where-Object { $_ -ne 'other' -and $_ -ne $two -and $seen[$_] -eq 0 })
+    if ($missed.Count -or $seen['other']) {
+        Write-Host "::error::the watcher did not see on $Name`: $($missed -join '; ')$(if ($seen['other']) { ' (and it stopped early)' })"
+        exit 1
+    }
+}

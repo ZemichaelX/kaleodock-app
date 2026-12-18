@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-open-clock-menu"
+description = "Enables the open_clock_menu command without any pre-configured scope."
+commands.allow = ["open_clock_menu"]
+
+[[permission]]
+identifier = "deny-open-clock-menu"
+description = "Denies the open_clock_menu command without any pre-configured scope."
+commands.deny = ["open_clock_menu"]

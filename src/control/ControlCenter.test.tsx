@@ -1,0 +1,393 @@
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { ControlCore, ControlView, PanelView, TrayView } from "../ipc/core";
+import { CONTROL_WITHIN_MS, ControlCenter, Panel } from "./ControlCenter";
+import { fakeIconCore } from "../test/fakeIcons";
+
+/** Figma 882:43124: Wi-Fi on at Home, Bluetooth off, speakers at 64%. */
+const tray: TrayView = {
+  battery: { percent: 82, charging: false, plugged: false },
+  wifi: { state: "connected", name: "Home", bars: 4 },
+  sound: { volume: 64, muted: false, headphones: false },
+  clock: { locale: "en-GB", hour12: false, seconds: false },
+  order: ["battery", "wifi", "sound", "clock"],
+};
+
+const control: ControlView = {
+  wifi: "on",
+  bluetooth: "off",
+  brightness: 70,
+  batterySaver: false,
+  minutesLeft: 310,
+  minutesToFull: null,
+  micMuted: false,
+  outputs: [
+    { id: "speakers", name: "Realtek Speakers", headphones: false, default: true },
+    { id: "headset", name: "WH-1000XM5", headphones: true, default: false },
+  ],
+};
+
+/** The Wi-Fi tile itself, not its networks button. */
+const WIFI = /^Wi-Fi(?! networks)/;
+
+const panel: PanelView = {
+  seq: 7,
+  kind: "control",
+  tile: "wifi",
+  keyboard: false,
+  look: { dark: false, guard: false },
+  stage: "show",
+};
+
+function fakeCore(start: { panel?: PanelView | null; control?: ControlView | null } = {}) {
+  const resolved = () => Promise.resolve();
+  const core = {
+    ...fakeIconCore().core,
+    getPanel: vi.fn(() => Promise.resolve(start.panel === undefined ? panel : start.panel)),
+    onPanel: vi.fn(() => Promise.resolve(() => undefined)),
+    getTray: vi.fn(() => Promise.resolve<TrayView | null>(tray)),
+    onTray: vi.fn(() => Promise.resolve(() => undefined)),
+    getControl: vi.fn(() => Promise.resolve(start.control === undefined ? control : start.control)),
+    onControl: vi.fn(() => Promise.resolve(() => undefined)),
+    panelDrawn: vi.fn<ControlCore["panelDrawn"]>(resolved),
+    closePanel: vi.fn<ControlCore["closePanel"]>(resolved),
+    panelLeft: vi.fn<ControlCore["panelLeft"]>(resolved),
+    setRadio: vi.fn<ControlCore["setRadio"]>(resolved),
+    setVolume: vi.fn<ControlCore["setVolume"]>(resolved),
+    setMuted: vi.fn<ControlCore["setMuted"]>(resolved),
+    setMicMuted: vi.fn<ControlCore["setMicMuted"]>(resolved),
+    setBrightness: vi.fn<ControlCore["setBrightness"]>(resolved),
+    setOutput: vi.fn<ControlCore["setOutput"]>(resolved),
+    openSettings: vi.fn<ControlCore["openSettings"]>(resolved),
+  } satisfies ControlCore;
+  return core;
+}
+
+function shown(view: { tray?: TrayView; control?: ControlView | null } = {}) {
+  const core = fakeCore();
+  render(<ControlCenter core={core} tray={view.tray ?? tray} control={view.control === undefined ? control : view.control} />);
+  return core;
+}
+
+describe("ControlCenter", () => {
+  it("shows the six tiles, sound, brightness and the battery", () => {
+    shown();
+    expect(screen.getByRole("button", { name: WIFI }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByText("Home")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Bluetooth/ }).getAttribute("aria-pressed")).toBe("false");
+    for (const name of ["Battery saver", "Airplane mode", "Do not disturb", "Night light"]) {
+      expect(screen.getByText(name)).toBeTruthy();
+    }
+    expect(screen.getByRole("slider", { name: "Volume" }).getAttribute("aria-valuenow")).toBe("64");
+    expect(screen.getByRole("slider", { name: "Brightness" }).getAttribute("aria-valuenow")).toBe("70");
+    expect(screen.getByText("82%")).toBeTruthy();
+    expect(screen.getByText("About 5 h 10 min left")).toBeTruthy();
+  });
+
+  it("switches the radios and opens Settings for what apps can't switch", () => {
+    const core = shown();
+    fireEvent.click(screen.getByRole("button", { name: WIFI }));
+    fireEvent.click(screen.getByRole("button", { name: /Bluetooth/ }));
+    expect(core.setRadio.mock.calls).toEqual([
+      ["wifi", false],
+      ["bluetooth", true],
+    ]);
+    fireEvent.click(screen.getByText("Airplane mode"));
+    fireEvent.click(screen.getByText("Do not disturb"));
+    fireEvent.click(screen.getByText("Night light"));
+    fireEvent.click(screen.getByText("Battery saver"));
+    fireEvent.click(screen.getByRole("button", { name: "Wi-Fi networks" }));
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    expect(core.openSettings.mock.calls.flat()).toEqual([
+      "airplaneMode",
+      "doNotDisturb",
+      "nightLight",
+      "batterySaver",
+      "wifi",
+      "settings",
+    ]);
+  });
+
+  it("draws the system glyphs in their live states", () => {
+    shown({ tray: { ...tray, wifi: { state: "connected", name: "Cafe", bars: 2 } } });
+    const glyph = (name: string | RegExp) =>
+      screen.getAllByRole("button", { name })[0]?.querySelector("[data-glyph]")?.getAttribute("data-glyph");
+    expect(glyph(WIFI)).toBe("wi-fi-2");
+    expect(glyph(/Bluetooth/)).toBe("bluetooth-off");
+    expect(glyph(/Do not disturb/)).toBe("bell-off");
+    expect(glyph(/Airplane mode/)).toBe("airplane-mode-default");
+    expect(glyph(/Night light/)).toBe("night-light-default");
+    expect(glyph("Mute")).toBe("speaker-2");
+    expect(glyph("Mute the microphone")).toBe("mic-on");
+    expect(document.querySelector(".cc-footer [data-glyph]")?.getAttribute("data-glyph")).toBe("battery-80");
+  });
+
+  it("draws Wi-Fi off when its radio is off", () => {
+    shown({ tray: { ...tray, wifi: { state: "off" } }, control: { ...control, wifi: "off" } });
+    expect(screen.getByRole("button", { name: WIFI }).querySelector("[data-glyph]")?.getAttribute("data-glyph")).toBe(
+      "wi-fi-off",
+    );
+  });
+
+  it("shows Ethernet in place of Wi-Fi on a wire", () => {
+    const core = shown({ tray: { ...tray, wifi: { state: "wired", link: "internet" } } });
+    expect(screen.queryByText("Wi-Fi")).toBeNull();
+    fireEvent.click(screen.getByText("Ethernet"));
+    expect(core.openSettings).toHaveBeenCalledWith("ethernet");
+  });
+
+  it("mutes, picks the playback device and mutes the microphone", () => {
+    const core = shown();
+    fireEvent.click(screen.getByRole("button", { name: "Mute" }));
+    expect(core.setMuted).toHaveBeenCalledWith(true);
+    const devices = screen.getByRole("radiogroup", { name: "Play sound on" });
+    expect([...devices.querySelectorAll("[role=radio]")].map((device) => device.textContent)).toEqual([
+      "Speakers",
+      "Headphones",
+    ]);
+    fireEvent.click(screen.getByRole("radio", { name: "Speakers" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Headphones" }));
+    expect(core.setOutput.mock.calls).toEqual([["headset"]]);
+    fireEvent.click(screen.getByRole("button", { name: "Mute the microphone" }));
+    expect(core.setMicMuted).toHaveBeenCalledWith(true);
+  });
+
+  it("moves the sliders by key, in 2% steps", () => {
+    const core = shown();
+    fireEvent.keyDown(screen.getByRole("slider", { name: "Volume" }), { key: "ArrowRight" });
+    fireEvent.keyDown(screen.getByRole("slider", { name: "Brightness" }), { key: "PageDown" });
+    fireEvent.keyDown(screen.getByRole("slider", { name: "Brightness" }), { key: "End" });
+    expect(core.setVolume.mock.calls).toEqual([[66]]);
+    expect(core.setBrightness.mock.calls).toEqual([[60], [100]]);
+  });
+
+  it("says muted beside the volume", () => {
+    shown({ tray: { ...tray, sound: { volume: 64, muted: true, headphones: false } } });
+    expect(screen.getByText("Muted")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Unmute" }).getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("leaves out what the PC has none of", () => {
+    shown({
+      tray: { ...tray, battery: null, sound: null },
+      control: { ...control, bluetooth: null, brightness: null, micMuted: null, outputs: [] },
+    });
+    expect(screen.queryByText("Bluetooth")).toBeNull();
+    expect(screen.queryByText("Battery saver")).toBeNull();
+    expect(screen.queryByRole("slider")).toBeNull();
+    expect(screen.queryByRole("radiogroup")).toBeNull();
+    expect(screen.getByRole("button", { name: "Settings" })).toBeTruthy();
+  });
+
+  it("shows the tray's Wi-Fi until the radios are read", () => {
+    shown({ control: null });
+    expect(screen.getByText("Home")).toBeTruthy();
+    expect(screen.getByText("Working out the time left")).toBeTruthy();
+  });
+});
+
+describe("Panel", () => {
+  beforeEach(() => {
+    Object.defineProperty(document, "fonts", { configurable: true, value: { ready: Promise.resolve() } });
+  });
+
+  async function mounted(core: ControlCore) {
+    render(<Panel core={core} />);
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+  }
+
+  it("draws nothing while no panel is open", async () => {
+    await mounted(fakeCore({ panel: null }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("is a dialog in the tone the core picked, and Esc closes it", async () => {
+    const core = fakeCore({ panel: { ...panel, look: { dark: true, guard: true } } });
+    await mounted(core);
+    const dialog = screen.getByRole("dialog", { name: "Control Center" });
+    expect(dialog.dataset.tone).toBe("dark");
+    expect(dialog.dataset.guard).toBe("true");
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    expect(core.closePanel).toHaveBeenCalledWith(7);
+  });
+
+  it("closes on Esc when opened with the mouse, with nothing inside focused", async () => {
+    const core = fakeCore({ panel: { ...panel, keyboard: false } });
+    await mounted(core);
+    expect(screen.getByRole("dialog", { name: "Control Center" }).contains(document.activeElement)).toBe(false);
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(core.closePanel).toHaveBeenCalledWith(7);
+  });
+
+  it("shows the clock's flyout when the clock opened it, and Esc closes it", async () => {
+    const core = fakeCore({ panel: { ...panel, kind: "clock", tile: "clock", keyboard: true } });
+    await mounted(core);
+    const dialog = screen.getByRole("dialog", { name: "Clock and calendar" });
+    expect(dialog.classList.contains("cc-clock")).toBe(true);
+    expect(screen.queryByText("Battery saver")).toBeNull();
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Previous month");
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    expect(core.closePanel).toHaveBeenCalledWith(7);
+  });
+
+  it("gives the first tile the focus when opened from the keyboard", async () => {
+    await mounted(fakeCore({ panel: { ...panel, keyboard: true } }));
+    expect(document.activeElement?.textContent).toContain("Wi-Fi");
+  });
+
+  it("tells the core its size once laid out, and again when it changes", async () => {
+    const core = fakeCore();
+    const size = { width: 360, height: 412 };
+    const rect = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockImplementation(() => ({ ...size, x: 0, y: 0, top: 0, left: 0, right: size.width, bottom: size.height, toJSON: () => size }));
+    await mounted(core);
+    await frames(2);
+    expect(core.panelDrawn.mock.calls).toEqual([[7, 360, 412]]);
+    rect.mockRestore();
+  });
+
+  it("reports its laid-out size, not the smaller box it opens from", async () => {
+    const core = fakeCore({ panel: { ...panel, stage: "prepare" } });
+    // Opening, it is drawn at 98% of its size (ControlCenter.css).
+    const drawn = { width: 360 * 0.98, height: 412 * 0.98 };
+    const rect = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockImplementation(() => ({ ...drawn, x: 0, y: 0, top: 0, left: 0, right: drawn.width, bottom: drawn.height, toJSON: () => drawn }));
+    const opening = { transform: "matrix(0.98, 0, 0, 0.98, 0, 8)", getPropertyValue: () => "" };
+    const style = vi.spyOn(window, "getComputedStyle").mockImplementation(() => opening as unknown as CSSStyleDeclaration);
+    vi.stubGlobal(
+      "DOMMatrixReadOnly",
+      class {
+        a: number;
+        b: number;
+        c: number;
+        d: number;
+        constructor(text: string) {
+          [this.a, this.b, this.c, this.d] = (text.match(/[-\d.]+/g) ?? []).map(Number) as [number, number, number, number];
+        }
+      },
+    );
+    try {
+      await mounted(core);
+      await frames(2);
+      expect(core.panelDrawn.mock.calls).toEqual([[7, 360, 412]]);
+    } finally {
+      vi.unstubAllGlobals();
+      style.mockRestore();
+      rect.mockRestore();
+    }
+  });
+
+  it("draws nothing of the Control Center until its reading is in, then draws it whole", async () => {
+    let send: (control: ControlView | null) => void = () => undefined;
+    const core = {
+      ...fakeCore({ panel: { ...panel, stage: "prepare" }, control: null }),
+      onControl: vi.fn((listener: (control: ControlView | null) => void) => {
+        send = listener;
+        return Promise.resolve(() => undefined);
+      }),
+    };
+    const size = { width: 360, height: 412 };
+    const rect = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockImplementation(() => ({ ...size, x: 0, y: 0, top: 0, left: 0, right: size.width, bottom: size.height, toJSON: () => size }));
+    await mounted(core);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await frames(2);
+    expect(core.panelDrawn).not.toHaveBeenCalled();
+    act(() => {
+      send(control);
+    });
+    const dialog = screen.getByRole("dialog", { name: "Control Center" });
+    expect(dialog.dataset.stage).toBe("prepare");
+    expect(screen.getByRole("slider", { name: "Brightness" })).toBeDefined();
+    await frames(2);
+    expect(core.panelDrawn.mock.calls).toEqual([[7, 360, 412]]);
+    rect.mockRestore();
+  });
+
+  it("is drawn without a reading that is late, and stays without it while open", async () => {
+    vi.useFakeTimers();
+    try {
+      let send: (control: ControlView | null) => void = () => undefined;
+      const core = {
+        ...fakeCore({ panel: { ...panel, stage: "prepare" }, control: null }),
+        onControl: vi.fn((listener: (control: ControlView | null) => void) => {
+          send = listener;
+          return Promise.resolve(() => undefined);
+        }),
+      };
+      render(<Panel core={core} />);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(screen.queryByRole("dialog")).toBeNull();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(CONTROL_WITHIN_MS);
+      });
+      expect(screen.getByRole("dialog", { name: "Control Center" })).toBeDefined();
+      act(() => {
+        send(control);
+      });
+      // No brightness row grows the panel after it was drawn.
+      expect(screen.queryByRole("slider", { name: "Brightness" })).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("fades by the core's stage and says when it has faded out", async () => {
+    let send: (view: PanelView | null) => void = () => undefined;
+    const core = {
+      ...fakeCore(),
+      onPanel: vi.fn((listener: (view: PanelView | null) => void) => {
+        send = listener;
+        return Promise.resolve(() => undefined);
+      }),
+    };
+    await mounted(core);
+    const dialog = screen.getByRole("dialog", { name: "Control Center" });
+    expect(dialog.dataset.stage).toBe("show");
+    act(() => {
+      send({ ...panel, stage: "leave" });
+    });
+    expect(dialog.dataset.stage).toBe("leave");
+    const end = new Event("transitionend", { bubbles: true });
+    Object.assign(end, { propertyName: "opacity" });
+    act(() => {
+      dialog.dispatchEvent(end);
+    });
+    expect(core.panelLeft).toHaveBeenCalledWith(7);
+  });
+
+  it("starts each panel afresh: nothing of the last one is kept", async () => {
+    let send: (view: PanelView | null) => void = () => undefined;
+    const core = {
+      ...fakeCore({ panel: { ...panel, kind: "clock", tile: "clock" } }),
+      onPanel: vi.fn((listener: (view: PanelView | null) => void) => {
+        send = listener;
+        return Promise.resolve(() => undefined);
+      }),
+    };
+    await mounted(core);
+    const clock = screen.getByRole("dialog", { name: "Clock and calendar" });
+    act(() => {
+      send({ ...panel, seq: 8, stage: "prepare" });
+    });
+    const next = screen.getByRole("dialog", { name: "Control Center" });
+    expect(next).not.toBe(clock);
+    expect(next.dataset.stage).toBe("prepare");
+  });
+});
+
+async function frames(count: number) {
+  for (let i = 0; i < count; i++) {
+    await act(async () => {
+      await new Promise((done) => requestAnimationFrame(done));
+    });
+  }
+}

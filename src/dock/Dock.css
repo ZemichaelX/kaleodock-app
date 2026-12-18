@@ -19,6 +19,12 @@
   border-radius: var(--kd-dock-radius);
 }
 
+/* On a side edge the dock's groups (apps, then the tray) stack down the
+   screen. */
+.dock-band:is([data-edge="left"], [data-edge="right"]) .dock {
+  flex-direction: column;
+}
+
 /* Lights up for a moment when the dock is launched again (usePulse). */
 .dock-glow {
   position: absolute;

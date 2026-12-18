@@ -80,6 +80,31 @@ impl Rect {
             bottom: self.bottom.max(other.bottom),
         }
     }
+    /// The part `self` and `other` share, if any.
+    #[must_use]
+    pub fn intersection(&self, other: &Rect) -> Option<Rect> {
+        let rect = Rect {
+            left: self.left.max(other.left),
+            top: self.top.max(other.top),
+            right: self.right.min(other.right),
+            bottom: self.bottom.min(other.bottom),
+        };
+        (rect.left < rect.right && rect.top < rect.bottom).then_some(rect)
+    }
+    /// `self` moved by `dx`, `dy`.
+    #[must_use]
+    pub fn offset(&self, dx: i32, dy: i32) -> Rect {
+        Rect {
+            left: self.left + dx,
+            top: self.top + dy,
+            right: self.right + dx,
+            bottom: self.bottom + dy,
+        }
+    }
+    #[must_use]
+    pub fn contains(&self, x: i32, y: i32) -> bool {
+        x >= self.left && x < self.right && y >= self.top && y < self.bottom
+    }
     /// `self` made `by` pixels deeper on the side away from `edge`: room
     /// for app icons to grow toward the screen while the pointer is on the
     /// dock.
@@ -233,6 +258,26 @@ pub fn fit_band(adjusted: Rect, edge: Edge, thickness_px: i32) -> Rect {
         Edge::Right => band.left = adjusted.right - thickness_px,
     }
     band
+}
+
+/// The parts of the dock window that show and take the pointer, in the
+/// window's own pixels: the glass's `band`, and each box the page draws
+/// beyond it (`raised`: magnified icons, already in the window's pixels),
+/// cut to the window. Everywhere else, the room for magnified icons
+/// included, the pointer and its clicks go to the window behind.
+#[must_use]
+pub fn hit_parts(window: Rect, band: Rect, raised: &[Rect]) -> Vec<Rect> {
+    let whole = Rect {
+        left: 0,
+        top: 0,
+        right: window.width(),
+        bottom: window.height(),
+    };
+    let band = band.offset(-window.left, -window.top);
+    std::iter::once(band)
+        .chain(raised.iter().copied())
+        .filter_map(|part| part.intersection(&whole))
+        .collect()
 }
 
 #[cfg(test)]
@@ -498,5 +543,115 @@ mod tests {
         assert!((DockSize::default().height() - 62.0).abs() < f64::EPSILON);
         assert!(Edge::Bottom.is_horizontal());
         assert!(!Edge::Left.is_horizontal());
+    }
+
+    #[test]
+    fn hit_parts_are_the_band_and_the_raised_boxes_in_the_window() {
+        // A 960 x 86 window whose bottom 70 px are the band, 16 px of room
+        // above it.
+        let window = Rect {
+            left: 32,
+            top: 994,
+            right: 992,
+            bottom: 1080,
+        };
+        let band = Rect {
+            left: 32,
+            top: 1010,
+            right: 992,
+            bottom: 1080,
+        };
+        assert_eq!(
+            hit_parts(window, band, &[]),
+            vec![Rect {
+                left: 0,
+                top: 16,
+                right: 960,
+                bottom: 86
+            }]
+        );
+        // One magnified icon reaching 7 px into the room, one past the
+        // window's top (cut to it), one empty (dropped).
+        let icon = Rect {
+            left: 100,
+            top: 9,
+            right: 162,
+            bottom: 70,
+        };
+        let tall = Rect {
+            left: 200,
+            top: -5,
+            right: 262,
+            bottom: 70,
+        };
+        let empty = Rect {
+            left: 300,
+            top: 40,
+            right: 300,
+            bottom: 70,
+        };
+        assert_eq!(
+            hit_parts(window, band, &[icon, tall, empty]),
+            vec![
+                Rect {
+                    left: 0,
+                    top: 16,
+                    right: 960,
+                    bottom: 86
+                },
+                icon,
+                Rect {
+                    left: 200,
+                    top: 0,
+                    right: 262,
+                    bottom: 70
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn rects_meet_move_and_hold_points() {
+        let a = Rect {
+            left: 0,
+            top: 0,
+            right: 10,
+            bottom: 10,
+        };
+        let b = Rect {
+            left: 5,
+            top: 5,
+            right: 20,
+            bottom: 20,
+        };
+        assert_eq!(
+            a.intersection(&b),
+            Some(Rect {
+                left: 5,
+                top: 5,
+                right: 10,
+                bottom: 10
+            })
+        );
+        assert_eq!(
+            a.intersection(&Rect {
+                left: 10,
+                top: 0,
+                right: 20,
+                bottom: 10
+            }),
+            None
+        );
+        assert_eq!(
+            a.offset(3, -2),
+            Rect {
+                left: 3,
+                top: -2,
+                right: 13,
+                bottom: 8
+            }
+        );
+        assert!(a.contains(0, 9));
+        assert!(!a.contains(10, 5));
     }
 }

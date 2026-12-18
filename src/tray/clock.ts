@@ -1,0 +1,74 @@
+import type { TrayView } from "../ipc/core";
+
+type ClockView = TrayView["clock"];
+
+/** The clock tile's two lines (Figma "Dock tile/Clock" 425:22900). */
+export interface ClockText {
+  /** "21:27", "21:27:08" with seconds, "9:27 PM" in a 12-hour format. */
+  time: string;
+  /** `time` cut around the seconds and the separator before them ("21:27",
+   * ":08", ""; "9:27", ":08", " PM"), so a narrow tile can put the seconds
+   * on a line of their own. Without seconds, all of it is in `head`. */
+  head: string;
+  seconds: string;
+  tail: string;
+  /** "Sat 5 Dec", in the user's regional format. */
+  day: string;
+}
+
+/** The locale as Intl takes it, or none when Windows gave a name it can't parse. */
+function validLocale(locale: string): string[] {
+  try {
+    return Intl.getCanonicalLocales(locale);
+  } catch {
+    return [];
+  }
+}
+
+/** Windows' regional format for Intl, with en-GB after it for a name Intl can't read. */
+export function localesOf(locale: string): string[] {
+  return [...validLocale(locale), "en-GB"];
+}
+
+/** Formats the clock reads with: made once per format, not per tick. */
+export function clockFormatter(view: ClockView): (date: Date) => ClockText {
+  const locales = localesOf(view.locale);
+  const time = new Intl.DateTimeFormat(locales, {
+    hour: view.hour12 ? "numeric" : "2-digit",
+    minute: "2-digit",
+    second: view.seconds ? "2-digit" : undefined,
+    hour12: view.hour12,
+  });
+  const day = new Intl.DateTimeFormat(locales, { weekday: "short", day: "numeric", month: "short" });
+  return (date) => {
+    const parts = time.formatToParts(date);
+    const at = parts.findIndex((part) => part.type === "second");
+    const join = (from: number, to?: number) =>
+      parts
+        .slice(from, to)
+        .map((part) => part.value)
+        .join("");
+    const cut = at > 0 ? at - 1 : parts.length;
+    const end = at > 0 ? at + 1 : parts.length;
+    return {
+      time: join(0),
+      head: join(0, cut),
+      seconds: join(cut, end),
+      tail: join(end),
+      day: day.format(date),
+    };
+  };
+}
+
+/**
+ * How long until the clock next changes: the next whole second with
+ * seconds on, else the next whole minute, plus a few milliseconds so the
+ * tick lands after the boundary rather than just before it.
+ */
+export function untilNextTick(now: Date, seconds: boolean): number {
+  const late = 15;
+  const msIntoSecond = now.getMilliseconds();
+  if (seconds) return 1000 - msIntoSecond + late;
+  const msIntoMinute = now.getSeconds() * 1000 + msIntoSecond;
+  return 60_000 - msIntoMinute + late;
+}

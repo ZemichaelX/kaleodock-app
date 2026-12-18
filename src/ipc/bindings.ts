@@ -9,10 +9,20 @@ import * as __TAURI_EVENT from "@tauri-apps/api/event";
 /** Commands */
 export const commands = {
 	clickApp: (key: string, click: AppClick, options?: InvokeOptions) => __TAURI_INVOKE<void>("click_app", { key, click }, options),
+	/**
+	 *  A click on a mirrored icon, forwarded to its app: `menu` for the right
+	 *  button (or Shift+F10 on it).
+	 */
+	clickTrayIcon: (id: number, menu: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("click_tray_icon", { id, menu }, options),
 	/**  Asks one window to close, as its close button would. */
 	closeWindow: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("close_window", { id }, options),
-	/**  A press on the dock (not a right-click): an open menu closes. */
-	dockPressed: (options?: InvokeOptions) => __TAURI_INVOKE<void>("dock_pressed", undefined, options),
+	/**
+	 *  A press on the dock (not a right-click): an open menu closes, and an
+	 *  open panel unless the press is on what opened it (`opener`, a tile or
+	 *  the chevron, whose click closes it), or on an app's icon (`on_icon`)
+	 *  while Hidden icons is open.
+	 */
+	dockPressed: (onIcon: boolean, opener: PanelOpener | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("dock_pressed", { onIcon, opener }, options),
 	/**
 	 *  The UI painted its first frame. Once the core has also shown the window,
 	 *  the dock is on screen: that moment is logged as the start-up time CI reads.
@@ -42,6 +52,8 @@ export const commands = {
 	flyoutDrawn: (seq: number, width: number | null, height: number | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("flyout_drawn", { seq, width, height }, options),
 	getAppIcons: (options?: InvokeOptions) => __TAURI_INVOKE<AppIcon[]>("get_app_icons", undefined, options),
 	getApps: (options?: InvokeOptions) => __TAURI_INVOKE<DockAppInfo[]>("get_apps", undefined, options),
+	/**  The Control Center now, for a page that (re)loads while it watches. */
+	getControl: (options?: InvokeOptions) => __TAURI_INVOKE<ControlView_Serialize | null>("get_control", undefined, options),
 	/**  Brings one window forward (a click on its preview). */
 	focusWindow: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("focus_window", { id }, options),
 	getDockPlacement: (options?: InvokeOptions) => __TAURI_INVOKE<DockPlacement>("get_dock_placement", undefined, options),
@@ -60,6 +72,10 @@ export const commands = {
 	 *  A page asks once, as it starts, then follows `SolidChanged`.
 	 */
 	getSolid: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("get_solid", undefined, options),
+	/**  The tray now, for a UI that (re)loads; then it follows `TrayChanged`. */
+	getTray: (options?: InvokeOptions) => __TAURI_INVOKE<TrayView_Serialize | null>("get_tray", undefined, options),
+	/**  Other apps' icons now, for a UI that (re)loads. */
+	getTrayIcons: (options?: InvokeOptions) => __TAURI_INVOKE<MirroredIcon_Serialize[]>("get_tray_icons", undefined, options),
 	/**
 	 *  The pointer left the app (or the previews): close them soon, unless it
 	 *  arrives on them or on another app first.
@@ -76,13 +92,25 @@ export const commands = {
 	 *  the keyboard. `windowMenu` (Shift held) opens the window menu instead.
 	 */
 	openAppMenu: (key: string, anchor: PxRect, keyboard: boolean, windowMenu: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_app_menu", { key, anchor, keyboard, windowMenu }, options),
+	/**
+	 *  A right-click on the clock (or the menu key on it): its menu beside
+	 *  the tile (`anchor`, in the dock window), with "Show seconds".
+	 */
+	openClockMenu: (anchor: PxRect, keyboard: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_clock_menu", { anchor, keyboard }, options),
 	/**  Opens the dock's own menu, at the pointer or from the keyboard. */
 	openDockMenu: (keyboard: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_dock_menu", { keyboard }, options),
+	openSettingsTile: (tile: SettingsTile, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_settings_tile", { tile }, options),
 	/**
 	 *  The Start button: opens the Start menu, as the Windows key does, and
 	 *  closes it when it is open.
 	 */
 	openStart: (options?: InvokeOptions) => __TAURI_INVOKE<void>("open_start", undefined, options),
+	/**
+	 *  A click on a tile (or Enter on it): Wi-Fi, sound and battery open the
+	 *  Control Center above the tile (`anchor`, in the dock window), the clock
+	 *  its flyout; either closes if it is open from that tile.
+	 */
+	openTrayTile: (tile: TrayTile, anchor: PxRect, keyboard: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_tray_tile", { tile, anchor, keyboard }, options),
 	/**
 	 *  The previews' UI painted layout `seq`: time to show the window and
 	 *  its thumbnails.
@@ -111,35 +139,121 @@ export const commands = {
 	 *  change, and logged, so a dock that does not magnify can be explained.
 	 */
 	reportMotion: (reduced: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("report_motion", { reduced }, options),
+	/**  The brightness slider: 0 to 100, snapped to what the screen supports. */
+	setBrightness: (percent: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_brightness", { percent }, options),
 	/**  The pointer entered (`true`) or left (`false`) the dock. */
 	setDockActive: (active: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_dock_active", { active }, options),
+	/**
+	 *  What the dock draws beyond its glass, into the room for magnified
+	 *  icons: the window shows and takes the pointer only there and on the
+	 *  glass, so a click in the clear room above the icons reaches the window
+	 *  behind. `lifted`: a drag lifts something into the room, and the whole
+	 *  window takes the pointer until it lands. `icons`: the magnified icons,
+	 *  in physical pixels from the window's top left.
+	 */
+	setDockRaised: (lifted: boolean, icons: PxRect[], options?: InvokeOptions) => __TAURI_INVOKE<void>("set_dock_raised", { lifted, icons }, options),
+	/**  The sound tile's speaker: mute or unmute. */
+	setMuted: (muted: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_muted", { muted }, options),
+	/**
+	 *  A playback device picked from the list. When Windows doesn't take it,
+	 *  its sound settings open instead.
+	 */
+	setOutput: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_output", { id }, options),
+	/**  The Control Center's microphone button. */
+	setMicMuted: (muted: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_mic_muted", { muted }, options),
 	/**  The pointer is on the previews (`true`) or left them. */
 	setPreviewHovered: (on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_preview_hovered", { on }, options),
+	/**
+	 *  The Wi-Fi or Bluetooth tile: switch it. When Windows refuses, its page
+	 *  for that radio opens instead.
+	 */
+	setRadio: (radio: RadioTile, on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_radio", { radio, on }, options),
+	/**
+	 *  The tiles dragged (or moved with Alt+Shift and an arrow) into a new
+	 *  order: shown at once and saved. Each tile counts once; any left out
+	 *  keep their default place.
+	 */
+	setTrayOrder: (order: TrayTile[], options?: InvokeOptions) => __TAURI_INVOKE<void>("set_tray_order", { order }, options),
+	/**  The sound tile's slider or wheel: the volume, 0 to 100. */
+	setVolume: (percent: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_volume", { percent }, options),
+	/**
+	 *  The pointer rested on a mirrored icon: its tooltip beside `anchor`, the
+	 *  icon in the dock window.
+	 */
+	showIconTooltip: (id: number, anchor: PxRect, options?: InvokeOptions) => __TAURI_INVOKE<void>("show_icon_tooltip", { id, anchor }, options),
 	/**
 	 *  The pointer rested on an app with open windows: show their previews
 	 *  next to `anchor`, the app's slot in the dock window.
 	 */
 	showPreview: (key: string, anchor: PxRect, options?: InvokeOptions) => __TAURI_INVOKE<void>("show_preview", { key, anchor }, options),
 	/**
+	 *  The pointer rested 400 ms on the battery or sound tile: its two lines
+	 *  show beside `anchor`, the tile in the dock window. The other tiles have
+	 *  none (their hover is the Control Center's).
+	 */
+	showTileTooltip: (tile: TrayTile, anchor: PxRect, options?: InvokeOptions) => __TAURI_INVOKE<void>("show_tile_tooltip", { tile, anchor }, options),
+	/**
 	 *  The pointer rested 400 ms on an app and no previews opened: its tooltip
 	 *  shows beside `anchor`, its slot in the dock window. Not while a menu or
 	 *  previews are open.
 	 */
 	showTooltip: (key: string, anchor: PxRect, options?: InvokeOptions) => __TAURI_INVOKE<void>("show_tooltip", { key, anchor }, options),
+	/**  The panel open now, for a page that (re)loads. */
+	getPanel: (options?: InvokeOptions) => __TAURI_INVOKE<PanelView_Serialize | null>("get_panel", undefined, options),
+	/**
+	 *  The UI laid panel `seq` out at `width` x `height` DIP: it is sized,
+	 *  placed and shown.
+	 */
+	panelDrawn: (seq: number, width: number | null, height: number | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("panel_drawn", { seq, width, height }, options),
+	/**  Panel `seq` faded out (`leave`): its window goes. */
+	panelLeft: (seq: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("panel_left", { seq }, options),
+	/**  Esc in panel `seq`: it closes. */
+	closePanel: (seq: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("close_panel", { seq }, options),
+	/**  A mirrored icon moved from the keyboard: to `slot`, saved. */
+	placeTrayIcon: (id: number, slot: IconSlot, options?: InvokeOptions) => __TAURI_INVOKE<void>("place_tray_icon", { id, slot }, options),
+	/**
+	 *  A mirrored icon dragged from `from`, the pointer at `x`, `y` physical
+	 *  pixels in that window. Says which window the pointer is over, if
+	 *  either.
+	 */
+	dragTrayIcon: (id: number, from: IconWindow, x: number, y: number, options?: InvokeOptions) => __TAURI_INVOKE<IconWindow | null>("drag_tray_icon", { id, from, x, y }, options),
+	/**
+	 *  The window under a dragged icon from the other window shows it would
+	 *  land at `slot` (`null`: nowhere).
+	 */
+	iconDropSlot: (slot: IconSlot | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("icon_drop_slot", { slot }, options),
+	/**
+	 *  A drag of a mirrored icon ended with the pointer at `x`, `y` in `from`.
+	 *  `own`: where it lands if that is over `from` itself; over the other
+	 *  window it lands where that window showed it. Elsewhere nothing moves.
+	 */
+	endTrayIconDrag: (id: number, from: IconWindow, x: number, y: number, own: IconSlot | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("end_tray_icon_drag", { id, from, x, y, own }, options),
+	/**
+	 *  A click on the chevron before other apps' icons (or Enter on it): Hidden
+	 *  icons opens above it (`anchor`, in the dock window), or closes. In a
+	 *  drag (`dragging`: an icon rested on it) it opens without taking the
+	 *  keyboard until the icon is dropped.
+	 */
+	openHiddenIcons: (anchor: PxRect, keyboard: boolean, dragging: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_hidden_icons", { anchor, keyboard, dragging }, options),
 };
 
 /** Events */
 export const events = {
 	appIconsAdded: makeEvent<AppIconsAdded, AppIconsAdded>("app-icons-added"),
 	appsChanged: makeEvent<AppsChanged, AppsChanged>("apps-changed"),
+	controlChanged: makeEvent<ControlChanged_Serialize, ControlChanged_Deserialize>("control-changed"),
 	dockPlacementChanged: makeEvent<DockPlacementChanged, DockPlacementChanged>("dock-placement-changed"),
 	dockPulse: makeEvent<DockPulse, DockPulse>("dock-pulse"),
 	dragEscape: makeEvent<DragEscape, DragEscape>("drag-escape"),
 	flyoutChanged: makeEvent<FlyoutChanged_Serialize, FlyoutChanged_Deserialize>("flyout-changed"),
 	focusApps: makeEvent<FocusApps, FocusApps>("focus-apps"),
+	iconDragged: makeEvent<IconDragged_Serialize, IconDragged_Deserialize>("icon-dragged"),
 	menuChanged: makeEvent<MenuChanged_Serialize, MenuChanged_Deserialize>("menu-changed"),
+	panelChanged: makeEvent<PanelChanged_Serialize, PanelChanged_Deserialize>("panel-changed"),
 	previewChanged: makeEvent<PreviewChanged_Serialize, PreviewChanged_Deserialize>("preview-changed"),
 	solidChanged: makeEvent<SolidChanged, SolidChanged>("solid-changed"),
+	trayChanged: makeEvent<TrayChanged_Serialize, TrayChanged_Deserialize>("tray-changed"),
+	trayIconsChanged: makeEvent<TrayIconsChanged_Serialize, TrayIconsChanged_Deserialize>("tray-icons-changed"),
 };
 
 /* Types */
@@ -189,6 +303,87 @@ export type AppIconsAdded = AppIcon[];
 /**  The dock's apps changed: the whole list, in dock order. */
 export type AppsChanged = DockAppInfo[];
 
+/**  The battery tile (Figma "Dock tile/Battery" 424:22780). */
+export type BatteryView = {
+	/**  0 to 100. */
+	percent: number,
+	/**  The bolt shows and the liquid moves. */
+	charging: boolean,
+	/**  Plugged in; at 100% and not charging the liquid stays flat. */
+	plugged: boolean,
+};
+
+/**  How the clock tile (Figma "Dock tile/Clock" 425:22900) writes the time. */
+export type ClockView = {
+	/**  The user's regional format, for `Intl` ("en-GB"). */
+	locale: string,
+	hour12: boolean,
+	/**  "Show seconds on the clock". */
+	seconds: boolean,
+};
+
+/**
+ *  Something the Control Center shows changed: all of it again. `null`
+ *  once it stops watching.
+ */
+export type ControlChanged = ControlChanged_Serialize | ControlChanged_Deserialize;
+
+/**
+ *  Something the Control Center shows changed: all of it again. `null`
+ *  once it stops watching.
+ */
+export type ControlChanged_Deserialize = ControlView_Deserialize | null;
+
+/**
+ *  Something the Control Center shows changed: all of it again. `null`
+ *  once it stops watching.
+ */
+export type ControlChanged_Serialize = ControlView_Serialize | null;
+
+/**
+ *  What the Control Center shows besides the tray (volume is in
+ *  `TrayView`). A part the PC has nothing for is `null` and not shown.
+ */
+export type ControlView = ControlView_Serialize | ControlView_Deserialize;
+
+/**
+ *  What the Control Center shows besides the tray (volume is in
+ *  `TrayView`). A part the PC has nothing for is `null` and not shown.
+ */
+export type ControlView_Deserialize = {
+	wifi?: RadioView | null,
+	bluetooth?: RadioView | null,
+	/**  The built-in screen, 0 to 100. */
+	brightness?: number | null,
+	batterySaver: boolean,
+	/**  On battery: Windows' estimate of the minutes left, once it has one. */
+	minutesLeft?: number | null,
+	/**  Charging: Windows' estimate of the minutes to full, once it has one. */
+	minutesToFull?: number | null,
+	/**  The default microphone's mute; `null` with no microphone. */
+	micMuted?: boolean | null,
+	outputs: OutputView[],
+};
+
+/**
+ *  What the Control Center shows besides the tray (volume is in
+ *  `TrayView`). A part the PC has nothing for is `null` and not shown.
+ */
+export type ControlView_Serialize = {
+	wifi: RadioView | null,
+	bluetooth: RadioView | null,
+	/**  The built-in screen, 0 to 100. */
+	brightness: number | null,
+	batterySaver: boolean,
+	/**  On battery: Windows' estimate of the minutes left, once it has one. */
+	minutesLeft: number | null,
+	/**  Charging: Windows' estimate of the minutes to full, once it has one. */
+	minutesToFull: number | null,
+	/**  The default microphone's mute; `null` with no microphone. */
+	micMuted: boolean | null,
+	outputs: OutputView[],
+};
+
 /**  One app in the dock: pinned, running or both. */
 export type DockAppInfo = {
 	/**  Stable for the app (its AUMID or program path); icons are keyed by it. */
@@ -226,9 +421,9 @@ export type DockPlacement = {
 	/**  Distance from the window's screen-edge side to the glass. */
 	gapPx: number,
 	/**
-	 *  Room added on the window's inner side while the pointer is on the
-	 *  dock, for magnified icons. Non-zero: keep the glass anchored to the
-	 *  screen-edge side.
+	 *  Room on the window's inner side for magnified icons, clear and
+	 *  clipped away while the pointer is off the dock. Non-zero: keep the
+	 *  glass anchored to the screen-edge side.
 	 */
 	grownPx: number,
 	/**
@@ -237,6 +432,14 @@ export type DockPlacement = {
 	 *  transform, then calls `dockSettled`.
 	 */
 	movePx: number,
+	/**
+	 *  The dock window's size. WebView2 rounds its page up to whole CSS
+	 *  pixels, so the page can be up to 2 CSS px bigger than the window:
+	 *  the UI measures the difference against these and keeps the glass
+	 *  inside the window.
+	 */
+	windowWidthPx: number,
+	windowHeightPx: number,
 };
 
 /**  Sent whenever the placement changes (display change, Explorer restart). */
@@ -286,6 +489,11 @@ export type FlyoutContent_Deserialize =
  */
 { kind: "tooltip"; name: string; windows: number } | 
 /**
+ *  A tray tile's two lines (Figma 431:24357): "About 5h 10m left" over
+ *  "82%, Balanced".
+ */
+{ kind: "note"; title: string; detail: string } | 
+/**
  *  An app dragged off the dock: its icon (a data URL, when Windows gave
  *  one) in a faded tile, with "Let go to cancel" under it.
  */
@@ -298,6 +506,11 @@ export type FlyoutContent_Serialize =
  *  from 2).
  */
 { kind: "tooltip"; name: string; windows: number } | 
+/**
+ *  A tray tile's two lines (Figma 431:24357): "About 5h 10m left" over
+ *  "82%, Balanced".
+ */
+{ kind: "note"; title: string; detail: string } | 
 /**
  *  An app dragged off the dock: its icon (a data URL, when Windows gave
  *  one) in a faded tile, with "Let go to cancel" under it.
@@ -345,6 +558,48 @@ export type GlassLook = {
 	dark: boolean,
 	guard: boolean,
 };
+
+/**
+ *  An icon dragged from one window is over the other (`window`), at `x`,
+ *  `y` physical pixels in it. That window draws the icon and a place for
+ *  it, and says which place with `iconDropSlot`.
+ */
+export type IconDragOver = {
+	id: number,
+	window: IconWindow,
+	x: number,
+	y: number,
+};
+
+/**
+ *  An icon dragged from the other window came over this one, moved, or
+ *  left (`null`).
+ */
+export type IconDragged = IconDragged_Serialize | IconDragged_Deserialize;
+
+/**
+ *  An icon dragged from the other window came over this one, moved, or
+ *  left (`null`).
+ */
+export type IconDragged_Deserialize = IconDragOver | null;
+
+/**
+ *  An icon dragged from the other window came over this one, moved, or
+ *  left (`null`).
+ */
+export type IconDragged_Serialize = IconDragOver | null;
+
+/**
+ *  A place for a mirrored icon: in Hidden icons (`hidden`) or the dock, at
+ *  `index` among the icons there (past the end: the last place).
+ */
+export type IconSlot = {
+	hidden: boolean,
+	index: number,
+};
+
+/**  Where a mirrored icon can be dragged: the dock, or Hidden icons. */
+export type IconWindow = "dock" | "hidden";
 
 /**  A menu opened, or closed (`None`). */
 export type MenuChanged = MenuChanged_Serialize | MenuChanged_Deserialize;
@@ -424,6 +679,124 @@ export type MenuView_Serialize = {
 	look: GlassLook,
 };
 
+/**  Another app's icon from Windows' notification area, mirrored. */
+export type MirroredIcon = MirroredIcon_Serialize | MirroredIcon_Deserialize;
+
+/**  Another app's icon from Windows' notification area, mirrored. */
+export type MirroredIcon_Deserialize = {
+	/**  Ours, kept while Explorer keeps the icon. */
+	id: number,
+	/**  Its tooltip, which is also its name for Narrator. */
+	name: string,
+	/**
+	 *  A still picture (a `data:image/png` URL): the one Windows kept, or
+	 *  the program's icon. `null`: the dock draws a neutral glyph.
+	 */
+	picture?: string | null,
+	/**  In Hidden icons (Figma 462:27334), not in the dock. */
+	hidden: boolean,
+};
+
+/**  Another app's icon from Windows' notification area, mirrored. */
+export type MirroredIcon_Serialize = {
+	/**  Ours, kept while Explorer keeps the icon. */
+	id: number,
+	/**  Its tooltip, which is also its name for Narrator. */
+	name: string,
+	/**
+	 *  A still picture (a `data:image/png` URL): the one Windows kept, or
+	 *  the program's icon. `null`: the dock draws a neutral glyph.
+	 */
+	picture: string | null,
+	/**  In Hidden icons (Figma 462:27334), not in the dock. */
+	hidden: boolean,
+};
+
+/**  A playback device in the Control Center's list. */
+export type OutputView = {
+	/**  Windows' endpoint id: send it back to `setOutput`. */
+	id: string,
+	name: string,
+	headphones: boolean,
+	/**  Windows' default playback device now. */
+	default: boolean,
+};
+
+/**  A panel opened (`PanelView`) or closed (`null`), to every window. */
+export type PanelChanged = PanelChanged_Serialize | PanelChanged_Deserialize;
+
+/**  A panel opened (`PanelView`) or closed (`null`), to every window. */
+export type PanelChanged_Deserialize = PanelView_Deserialize | null;
+
+/**  A panel opened (`PanelView`) or closed (`null`), to every window. */
+export type PanelChanged_Serialize = PanelView_Serialize | null;
+
+/**  Which panel is open. */
+export type PanelKind = 
+/**  The Control Center (Figma 882:43423). */
+"control" | 
+/**  The clock's flyout (Figma 882:43448). */
+"clock" | 
+/**  Other apps' icons kept out of the dock (Figma 462:27334). */
+"hidden";
+
+/**
+ *  What in the dock opens a panel: one of our tiles or the chevron before
+ *  other apps' icons.
+ */
+export type PanelOpener = "battery" | "wifi" | "sound" | "clock" | "overflow";
+
+/**
+ *  A panel's way on and off the screen. Its window shows nothing of it
+ *  until the page has drawn this panel's own content (`prepare`), then the
+ *  page fades it in (`show`) and, when it closes, out (`leave`); the
+ *  window goes once the page says the fade is done (`panelLeft`).
+ */
+export type PanelStage = 
+/**  Draw it, invisible, and say how big it is (`panelDrawn`). */
+"prepare" | 
+/**  The window is sized and clipped to it: fade it in. */
+"show" | 
+/**  It is closing: fade it out, then say so (`panelLeft`). */
+"leave";
+
+/**  A tray panel on screen (`panel`). */
+export type PanelView = PanelView_Serialize | PanelView_Deserialize;
+
+/**  A tray panel on screen (`panel`). */
+export type PanelView_Deserialize = {
+	/**  Echo it in `panelDrawn` and `closePanel`. */
+	seq: number,
+	kind: PanelKind,
+	/**
+	 *  The tile that opened it: it shows Panel = Open. `null`: the chevron
+	 *  before other apps' icons (Hidden icons).
+	 */
+	tile?: TrayTile | null,
+	/**  Opened from the keyboard: its first control takes the focus. */
+	keyboard: boolean,
+	look: GlassLook,
+	/**  Where it is in its opening or closing (docs/windows.md, Panels). */
+	stage: PanelStage,
+};
+
+/**  A tray panel on screen (`panel`). */
+export type PanelView_Serialize = {
+	/**  Echo it in `panelDrawn` and `closePanel`. */
+	seq: number,
+	kind: PanelKind,
+	/**
+	 *  The tile that opened it: it shows Panel = Open. `null`: the chevron
+	 *  before other apps' icons (Hidden icons).
+	 */
+	tile: TrayTile | null,
+	/**  Opened from the keyboard: its first control takes the focus. */
+	keyboard: boolean,
+	look: GlassLook,
+	/**  Where it is in its opening or closing (docs/windows.md, Panels). */
+	stage: PanelStage,
+};
+
 /**  The previews changed, or closed (`None`). */
 export type PreviewChanged = PreviewChanged_Serialize | PreviewChanged_Deserialize;
 
@@ -462,13 +835,122 @@ export type PxRect = {
 	height: number,
 };
 
+/**  A radio in the Control Center. */
+export type RadioTile = "wifi" | "bluetooth";
+
+/**  A radio tile in the Control Center. */
+export type RadioView = "on" | "off" | 
+/**  Off by a hardware switch or airplane mode: the tile can't turn it on. */
+"disabled";
+
+/**
+ *  A Control Center tile Windows lets no app switch: it opens Windows' own
+ *  page for it.
+ */
+export type SettingsTile = "airplaneMode" | "doNotDisturb" | "nightLight" | "batterySaver" | 
+/**  The gear: Windows Settings. */
+"settings" | 
+/**  The wired connection, in place of Wi-Fi while it is in use. */
+"ethernet" | 
+/**
+ *  Wi-Fi's networks, behind the tile's chevron: Windows' own network
+ *  flyout.
+ */
+"wifi";
+
 /**
  *  Windows' transparency effects were switched: `true` when they are off
  *  and every surface is drawn solid (surface/cover), `false` back to glass.
- *  Each page sets it on its root (`data-solid`), so whatever is on screen
+ *  Each page sets it on its root (`data-surface="solid"`), so whatever is on screen
  *  changes at once.
  */
 export type SolidChanged = boolean;
+
+/**  The sound tile (Figma "Dock tile/Sound" 425:22871). */
+export type SoundView = {
+	/**  0 to 100. */
+	volume: number,
+	muted: boolean,
+	headphones: boolean,
+};
+
+/**  Something a tile shows changed: the whole tray again. */
+export type TrayChanged = TrayChanged_Serialize | TrayChanged_Deserialize;
+
+/**  Something a tile shows changed: the whole tray again. */
+export type TrayChanged_Deserialize = TrayView_Deserialize;
+
+/**  Something a tile shows changed: the whole tray again. */
+export type TrayChanged_Serialize = TrayView_Serialize;
+
+/**
+ *  Other apps' icons changed: the whole list again, those in the dock in
+ *  their order and then those in Hidden icons in theirs.
+ */
+export type TrayIconsChanged = TrayIconsChanged_Serialize | TrayIconsChanged_Deserialize;
+
+/**
+ *  Other apps' icons changed: the whole list again, those in the dock in
+ *  their order and then those in Hidden icons in theirs.
+ */
+export type TrayIconsChanged_Deserialize = MirroredIcon_Deserialize[];
+
+/**
+ *  Other apps' icons changed: the whole list again, those in the dock in
+ *  their order and then those in Hidden icons in theirs.
+ */
+export type TrayIconsChanged_Serialize = MirroredIcon_Serialize[];
+
+/**  A tray tile. */
+export type TrayTile = "battery" | "wifi" | "sound" | "clock";
+
+/**
+ *  The tray tiles. A tile the PC has nothing for (no battery, no playback
+ *  device) is `null` and not shown.
+ */
+export type TrayView = TrayView_Serialize | TrayView_Deserialize;
+
+/**
+ *  The tray tiles. A tile the PC has nothing for (no battery, no playback
+ *  device) is `null` and not shown.
+ */
+export type TrayView_Deserialize = {
+	battery?: BatteryView | null,
+	wifi?: WifiView | null,
+	sound?: SoundView | null,
+	clock: ClockView,
+	/**
+	 *  All four tiles in the user's order; one that is `null` above is
+	 *  skipped where it stands.
+	 */
+	order: TrayTile[],
+};
+
+/**
+ *  The tray tiles. A tile the PC has nothing for (no battery, no playback
+ *  device) is `null` and not shown.
+ */
+export type TrayView_Serialize = {
+	battery: BatteryView | null,
+	wifi: WifiView | null,
+	sound: SoundView | null,
+	clock: ClockView,
+	/**
+	 *  All four tiles in the user's order; one that is `null` above is
+	 *  skipped where it stands.
+	 */
+	order: TrayTile[],
+};
+
+/**
+ *  The network tile (Figma "Dock tile/Wi-Fi" 425:22690): Wi-Fi, or wired
+ *  when that is the connection in use, as Windows shows it.
+ */
+export type WifiView = { state: "wired"; link: WiredLink } | { state: "off" } | { state: "disconnected" } | { state: "connecting" } | 
+/**  `name` is empty when Windows gave none. */
+{ state: "connected"; name: string; 
+/**  The tray glyph's bars, 1 to 4. */
+bars: number };
 
 /**
  *  The previews of one app's windows. `seq` changes with every layout; the
@@ -487,6 +969,13 @@ export type WindowPreview = {
 	visible: number,
 	look: GlassLook,
 };
+
+/**  How far a wired connection reaches. */
+export type WiredLink = "internet" | 
+/**  The local network only: "No internet". */
+"local" | 
+/**  No cable: "Not connected". */
+"none";
 
 /* Tauri Specta runtime */
 type EventEmit<T> = [T] extends [null] ? () => Promise<void> : (payload: T) => Promise<void>;

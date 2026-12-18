@@ -1008,8 +1008,8 @@ $scenarios['drag-windows-churn'] = @{
 }
 
 # Where the dock draws a test app's icon along the dock, from the screen:
-# the centre and width of its colour in the dock's window (which grows to
-# hold magnified icons while the pointer is on it; previews open outside it).
+# the centre and width of its colour in the dock's window (whose room for
+# magnified icons shows while the pointer is on it; previews open outside it).
 function Get-Band([switch]$Keep) {
     $dock = Get-DockWindowRect
     $bitmap = New-Object Drawing.Bitmap ($dock.Right - $dock.Left), ($dock.Bottom - $dock.Top)

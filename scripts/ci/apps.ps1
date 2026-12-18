@@ -182,7 +182,7 @@ function Test-AppInNamedList($Element) {
 }
 
 function Save-Dock([string]$Name) {
-    $dockRect = Get-WindowRect (Get-DockHwnd)
+    $dockRect = Get-DockWindowRect
     Save-Region $dockRect.Left ($dockRect.Top - 8) $dockRect.Right $dockRect.Bottom $Name
 }
 
@@ -214,11 +214,11 @@ $routing = (Get-ItemProperty 'HKCU:\Control Panel\Desktop' -Name MouseWheelRouti
 $transparency = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' -Name EnableTransparency -ErrorAction SilentlyContinue).EnableTransparency
 Write-Host "  windows: MouseWheelRouting=$routing EnableTransparency=$transparency"
 Write-Host "  dock at start: $((Get-AppButtons | ForEach-Object { $_.Current.Name }) -join ' | ')"
-# The glass's top: the dock window's top while the pointer is away from it
-# (on the dock, the window grows by room for magnified icons).
+# The glass's top: the top of the dock window's shown part while the
+# pointer is away from it (on the dock, its room for magnified icons shows too).
 Move-Pointer 0 0
 Start-Sleep -Milliseconds 600
-$glassTop = (Get-WindowRect (Get-DockHwnd)).Top
+$glassTop = (Get-DockWindowRect).Top
 $scale = Get-DisplayScale
 $menuGap = Get-FlyoutGap $scale
 $sideGap = [int][math]::Round(8 * $scale)
@@ -239,7 +239,7 @@ try {
     $button = Wait-AppButton '^Notepad, 1 window, in front$' 'Notepad in front'
     Assert ($null -ne $button) 'the dock marks the app in front'
     if (-not $button) { throw 'Notepad never came to the front' }
-    $dockRect = Get-WindowRect (Get-DockHwnd)
+    $dockRect = Get-DockWindowRect
     Save-Region $dockRect.Left ($dockRect.Top - 8) $dockRect.Right $dockRect.Bottom '1-dock-with-notepad'
 
     # Click: the one window in front minimises; click again brings it back.
@@ -298,7 +298,7 @@ try {
     if ($shown) {
         Start-Sleep -Milliseconds 400
         $preview = Get-WindowRect (Get-PreviewHwnd)
-        $dockRect = Get-WindowRect (Get-DockHwnd)
+        $dockRect = Get-DockWindowRect
         # They sit the flyout gap off the glass, inside the dock window's
         # room for magnified icons but clear of the magnified icon itself
         # (44 px x 1.35, from 8 px inside the glass).
@@ -333,7 +333,7 @@ try {
     $items = Open-AppMenu $button
     Write-Host "  menu: $($items -join ' | ')"
     $menuRect = Get-WindowRect $script:menuWindow
-    $dockRect = Get-WindowRect (Get-DockHwnd)
+    $dockRect = Get-DockWindowRect
     Save-Region ([Math]::Max(0, $menuRect.Left - 48)) ($menuRect.Top - 8) ($menuRect.Right + 48) $dockRect.Bottom '3-app-menu'
     try { Assert-MenuClearOfDock $glassTop $menuGap 'app'; Assert $true "the app menu opens fully above the dock, $menuGap px away, on top" }
     catch { Assert $false "$_" }
@@ -361,7 +361,7 @@ try {
     try { Wait-Until -TimeoutMs 10000 -What 'Notepad started from its pin' -Condition { (Get-NotepadWindows).Count -gt 0 } | Out-Null; $started = $true } catch {}
     Assert $started 'clicking a pinned app starts it'
     $button = Wait-AppButton '^Notepad, 1 window' 'Notepad running again'
-    $dockRect = Get-WindowRect (Get-DockHwnd)
+    $dockRect = Get-DockWindowRect
     Save-Region $dockRect.Left ($dockRect.Top - 8) $dockRect.Right $dockRect.Bottom '4-dock-pinned-running'
 
     # Middle click starts another copy, as Shift+click does.
@@ -411,9 +411,10 @@ try {
     } catch {}
     Assert $gone 'Close window closes it, and an unpinned app leaves the dock'
 
-    # The dock's own menu, from the empty glass at its far end.
-    $dockRect = Get-WindowRect (Get-DockHwnd)
-    $items = Open-ContextMenu ($dockRect.Right - 40) ([int](($glassTop + $dockRect.Bottom) / 2))
+    # The dock's own menu, from the empty glass before the tray tiles.
+    $dockRect = Get-DockWindowRect
+    $at = Get-DockEmptyPoint
+    $items = Open-ContextMenu $at.X $at.Y
     Write-Host "  dock menu: $($items -join ' | ')"
     Assert (($items -contains 'Copy diagnostics') -and ($items -contains 'Quit Kaleo Dock')) 'the dock menu offers Copy diagnostics and Quit'
     $menuRect = Get-WindowRect $script:menuWindow
@@ -588,7 +589,7 @@ static class NameProbe {
                 if (-not $shown) { continue }
                 Start-Sleep -Milliseconds 700
                 $card = Get-WindowRect (Get-PreviewHwnd)
-                $dockRect = Get-WindowRect (Get-DockHwnd)
+                $dockRect = Get-DockWindowRect
                 $name = "6-previews-$count-$($backdrop.Name)"
                 Save-Region ([Math]::Max($areaLeft, $card.Left - 24)) ($card.Top - 24) ([Math]::Min($areaRight, $card.Right + 24)) $dockRect.Bottom $name
                 Assert ($card.Left -ge $areaLeft + $sideMargin - 1 -and $card.Right -le $areaRight - $sideMargin + 1) "the card stays $sideMargin px inside the screen ($($card.Left)-$($card.Right) of $areaLeft-$areaRight)"

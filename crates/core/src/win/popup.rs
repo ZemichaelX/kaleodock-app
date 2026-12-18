@@ -8,16 +8,15 @@ use windows::Win32::Graphics::Dwm::{
     DWM_BB_BLURREGION, DWM_BB_ENABLE, DWM_BLURBEHIND, DwmEnableBlurBehindWindow, DwmFlush,
 };
 use windows::Win32::Graphics::Gdi::{
-    CreateRectRgn, CreateRoundRectRgn, DeleteObject, SetWindowRgn,
+    CombineRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject, RGN_OR, SetWindowRgn,
 };
 use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use windows::Win32::UI::Input::KeyboardAndMouse::{INPUT, INPUT_MOUSE, SendInput};
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GWL_EXSTYLE, GetCursorPos, GetWindowLongPtrW, HWND_TOPMOST, KillTimer, SW_HIDE,
-    SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SetForegroundWindow, SetTimer, SetWindowLongPtrW,
-    SetWindowPos, ShowWindow, TIMERPROC, WA_INACTIVE, WM_ACTIVATE, WM_NCDESTROY, WS_EX_APPWINDOW,
-    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    GetCursorPos, HWND_TOPMOST, KillTimer, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE,
+    SetForegroundWindow, SetTimer, SetWindowPos, ShowWindow, TIMERPROC, WA_INACTIVE, WM_ACTIVATE,
+    WM_NCDESTROY,
 };
 
 use windows::core::{BOOL, s, w};
@@ -39,16 +38,6 @@ pub fn run_soon(hwnd: HWND, id: usize, run: TIMERPROC) {
 pub fn stop_soon(hwnd: HWND, id: usize) {
     // SAFETY: our own timer on our own window.
     let _ = unsafe { KillTimer(Some(hwnd), id) };
-}
-
-/// Makes `hwnd` (ours) a tool window that clicks don't activate.
-pub fn make_popup(hwnd: HWND) {
-    // SAFETY: reading the extended style of our own window.
-    let style = unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) };
-    let add = isize::try_from(WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0).unwrap_or_default();
-    let remove = isize::try_from(WS_EX_APPWINDOW.0).unwrap_or_default();
-    // SAFETY: writing the extended style of our own window.
-    unsafe { SetWindowLongPtrW(hwnd, GWL_EXSTYLE, (style | add) & !remove) };
 }
 
 /// Moves and sizes `hwnd` to `rect` (physical pixels), above other windows.
@@ -177,6 +166,49 @@ pub fn unclip(hwnd: HWND) {
     let _ = unsafe { SetWindowRgn(hwnd, None, true) };
 }
 
+/// Clips `hwnd` (ours) to `rect`, in the window's own physical pixels, or
+/// takes the clip off (`None`): outside it the window neither shows nor
+/// takes the pointer, which goes to whatever is below. The window keeps its
+/// size, place and drawing: nothing is drawn again, since what the clip
+/// hides or shows is already drawn.
+pub fn clip(hwnd: HWND, rect: Option<Rect>) {
+    let Some(rect) = rect else {
+        // SAFETY: no region means the whole window; Windows checks the handle.
+        let _ = unsafe { SetWindowRgn(hwnd, None, false) };
+        return;
+    };
+    // SAFETY: plain values; the region is handed to the window below.
+    let region = unsafe { CreateRectRgn(rect.left, rect.top, rect.right, rect.bottom) };
+    give_region(hwnd, region, false);
+}
+
+/// Clips `hwnd` (ours) to the union of `parts`, in the window's own
+/// physical pixels, as `clip` does for one rectangle. With no parts the
+/// clip comes off.
+pub fn clip_parts(hwnd: HWND, parts: &[Rect]) {
+    let Some((first, rest)) = parts.split_first() else {
+        clip(hwnd, None);
+        return;
+    };
+    // SAFETY: plain values; the region is handed to the window below.
+    let region = unsafe { CreateRectRgn(first.left, first.top, first.right, first.bottom) };
+    if region.is_invalid() {
+        return;
+    }
+    for part in rest {
+        // SAFETY: plain values; this region is freed below.
+        let piece = unsafe { CreateRectRgn(part.left, part.top, part.right, part.bottom) };
+        if piece.is_invalid() {
+            continue;
+        }
+        // SAFETY: both regions are live and ours; `region` takes the union.
+        let _ = unsafe { CombineRgn(Some(region), Some(region), Some(piece), RGN_OR) };
+        // SAFETY: `piece` is ours and no longer used.
+        let _ = unsafe { DeleteObject(piece.into()) };
+    }
+    give_region(hwnd, region, false);
+}
+
 /// Clips `hwnd` (ours) to its top-left pixel, which the card's rounded
 /// corner leaves clear: the window is on screen, so its web view paints,
 /// but nothing of it shows.
@@ -187,12 +219,17 @@ pub fn veil(hwnd: HWND) {
 }
 
 fn set_region(hwnd: HWND, region: windows::Win32::Graphics::Gdi::HRGN) {
+    give_region(hwnd, region, true);
+}
+
+/// Hands `region` to `hwnd`, drawing the window again if `redraw`.
+fn give_region(hwnd: HWND, region: windows::Win32::Graphics::Gdi::HRGN, redraw: bool) {
     if region.is_invalid() {
         return;
     }
     // SAFETY: on success the window owns `region` and frees it; Windows
     // checks the handle.
-    if unsafe { SetWindowRgn(hwnd, Some(region), true) } == 0 {
+    if unsafe { SetWindowRgn(hwnd, Some(region), redraw) } == 0 {
         // SAFETY: not taken by the window, so still ours to free.
         let _ = unsafe { DeleteObject(region.into()) };
     }

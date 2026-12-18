@@ -25,7 +25,11 @@ mod dock;
 #[cfg(windows)]
 mod flyout;
 #[cfg(windows)]
+mod icon_drag;
+#[cfg(windows)]
 mod menu;
+#[cfg(windows)]
+mod panel;
 #[cfg(windows)]
 mod popups;
 #[cfg(windows)]
@@ -35,7 +39,13 @@ mod shortcut;
 #[cfg(windows)]
 mod solid;
 #[cfg(windows)]
+mod surfaces;
+#[cfg(windows)]
 mod tone;
+#[cfg(windows)]
+mod tray;
+#[cfg(windows)]
+mod tray_icons;
 
 use std::process::ExitCode;
 

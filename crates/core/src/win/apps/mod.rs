@@ -16,7 +16,7 @@
 //! logged with what was in front, the decision and Windows' answer.
 
 mod names;
-mod shell;
+pub mod shell;
 mod windows;
 
 use std::cell::RefCell;
@@ -410,7 +410,7 @@ fn create_window() -> Option<HWND> {
     unsafe { RegisterClassW(&raw const class) };
     // SAFETY: a hidden popup of our class. It must be top-level (not
     // message-only) to receive shell hook messages.
-    unsafe {
+    let hwnd = unsafe {
         CreateWindowExW(
             WS_EX_TOOLWINDOW,
             w!("KaleoDockApps"),
@@ -426,7 +426,10 @@ fn create_window() -> Option<HWND> {
             None,
         )
     }
-    .ok()
+    .ok()?;
+    // Never shown, but frameless like every window of ours.
+    super::frameless::adopt(hwnd).ok()?;
+    Some(hwnd)
 }
 
 fn install_hooks() {
@@ -453,6 +456,28 @@ fn install_hooks() {
     }
 }
 
+/// Called with a window's handle (as a number) when it closes.
+pub type WindowClosed = std::sync::Arc<dyn Fn(isize) + Send + Sync>;
+
+/// Who else wants to know when another program's window closes.
+static WINDOW_CLOSED: std::sync::OnceLock<WindowClosed> = std::sync::OnceLock::new();
+
+/// `closed` runs, on the apps thread, each time a window of another
+/// program closes, with its handle. The mirrored tray icons use it:
+/// Windows raises no event when an icon goes while the taskbar is hidden,
+/// but the app's windows close with it. Set once; later calls are ignored.
+pub fn on_window_closed(closed: WindowClosed) {
+    let _ = WINDOW_CLOSED.set(closed);
+}
+
+/// The handles (as numbers) of every top-level window there is now.
+pub fn top_level_windows() -> Vec<isize> {
+    windows::top_level_windows()
+        .into_iter()
+        .map(|hwnd| hwnd.0 as isize)
+        .collect()
+}
+
 unsafe extern "system" fn on_event(
     _hook: HWINEVENTHOOK,
     event: u32,
@@ -464,6 +489,11 @@ unsafe extern "system" fn on_event(
 ) {
     if object != OBJID_WINDOW.0 || child != CHILDID_SELF.cast_signed() || hwnd.is_invalid() {
         return;
+    }
+    if event == EVENT_OBJECT_DESTROY
+        && let Some(closed) = WINDOW_CLOSED.get()
+    {
+        closed(hwnd.0 as isize);
     }
     with_state(|state| {
         let changed = match event {

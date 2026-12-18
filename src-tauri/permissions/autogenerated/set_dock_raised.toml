@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-dock-raised"
+description = "Enables the set_dock_raised command without any pre-configured scope."
+commands.allow = ["set_dock_raised"]
+
+[[permission]]
+identifier = "deny-set-dock-raised"
+description = "Denies the set_dock_raised command without any pre-configured scope."
+commands.deny = ["set_dock_raised"]

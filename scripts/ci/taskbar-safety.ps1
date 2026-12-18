@@ -557,12 +557,21 @@ if ($Alongside -eq 'TranslucentTB') {
 # Every scale the owner asked for, every size, the setting on and off. The
 # dock runs throughout: scale changes reach it live (WM_DPICHANGED) and the
 # settings reach it live too (it watches settings.json). A real maximised
-# window must end exactly at the dock's top whenever windows are kept clear.
+# window must end exactly at the dock's top whenever windows are kept clear:
+# at the glass the page draws, not at the top of the room the window keeps
+# above it for magnified icons.
 $bands = [System.Collections.Generic.List[object]]::new()
+$glassMisses = [System.Collections.Generic.List[string]]::new()
 Record 'Maximised windows end at the dock top: S, M, L at 100, 125, 150 and 175%' {
     $original = Get-DisplayResolution
     $resolution = Set-DisplayResolution 1920 1080
     Write-Host "Resolution $($original.Width)x$($original.Height) -> 1920x1080: result $resolution"
+    # The desktop with no dock and no window over it, where the dock will
+    # be (above the taskbar's rows): what shows through wherever the dock
+    # draws nothing. The wallpaper is laid out in physical pixels, the same
+    # at every display scale.
+    Start-Sleep -Milliseconds 500
+    $bare = Get-ScreenBitmap 0 880 1920 152
     Write-DockSettings 'm' $true
     $run = Start-Dock $dock
     $dockHwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock')
@@ -597,15 +606,58 @@ Record 'Maximised windows end at the dock top: S, M, L at 100, 125, 150 and 175%
                         } | Out-Null
                     } catch { $ok = $false }
                     $seen = $script:seen
+                    # The page lays the glass out after the core moves the
+                    # window: waited for too, then read off the screen as
+                    # well (UI Automation reports the box the page laid
+                    # out; the pixels show where it is drawn).
+                    $script:glass = $null
+                    try {
+                        Wait-Until -TimeoutMs 4000 -What "the glass at $wantTop" -Condition {
+                            $script:glass = Get-DockGlassRect
+                            ($null -ne $script:glass) -and ([math]::Abs($script:glass.Top - $wantTop) -le 1)
+                        } | Out-Null
+                    } catch { }
+                    $seen | Add-Member -NotePropertyName Glass -NotePropertyValue $script:glass
+                    $mid = [int](($seen.Win.Left + $seen.Win.Right) / 2)
+                    $column = Get-ScreenColumn $mid ($wantTop - 3) ($wantTop + 4)
+                    $bareColumn = (($wantTop - 3)..($wantTop + 4) | ForEach-Object { Format-Colour $bare.GetPixel($mid, $_ - 880) }) -join ' '
+                    Write-Host "  $size reserve=$reserve at $percent%: glass laid out from $(if ($script:glass) { $script:glass.Top } else { 'not found' }) (want $wantTop); screen at x $mid, rows $($wantTop - 3) to $($wantTop + 4): $column; with no dock: $bareColumn"
+                    Write-Host "    windows: $(Get-WindowLayers $dockHwnd)"
+                    # Kept clear, nothing but the dock is on the band's
+                    # top row: if the glass is drawn there, that row is not
+                    # the bare desktop. A glass drawn a pixel low leaves the
+                    # desktop showing between it and a maximised window.
+                    if ($reserve) {
+                        $drawn = Get-ScreenPixel $mid $wantTop
+                        $under = $bare.GetPixel($mid, $wantTop - 880)
+                        $apart = Get-ColourDistance $drawn $under
+                        # A drawn rim row is 40 or more from the bare desktop;
+                        # a row the glass only grazes is under 10.
+                        if ($apart -lt 20) {
+                            $glassMisses.Add("$size at $percent%: row $wantTop is the bare desktop ($(Format-Colour $drawn), with no dock $(Format-Colour $under))")
+                        }
+                    }
                     $bands.Add([pscustomobject]@{
                         Scale = "$percent%"; Size = $size.ToUpper(); Keep = $reserve
-                        Reserved = $screen.Bottom - $seen.Work; DockTop = $seen.Win.Top; MaximisedBottom = $seen.Max.Bottom
+                        Reserved = $screen.Bottom - $seen.Work; DockTop = $seen.Win.Top; GlassTop = $seen.Glass.Top; WindowTop = (Get-DockWindowFrame).Top; MaximisedBottom = $seen.Max.Bottom
                         Gap = $gap; Ok = $ok
                     })
+                    $glassTop = if ($null -ne $seen.Glass) { $seen.Glass.Top } else { 'not found' }
                     Assert $ok "$size reserve=$reserve at $percent%: dock $($seen.Win.Top)-$($seen.Win.Bottom) (want $wantTop-$wantBottom), maximised bottom $($seen.Max.Bottom), work area $($seen.Work) (want $wantWork)"
                     Assert ($seen.Win.Left -eq (PxAt $dockInset $scale)) "dock window should start at the inset ($($seen.Win.Left))"
                     if ($reserve) {
                         Assert ($seen.Max.Bottom -eq $seen.Win.Top) "maximised window bottom $($seen.Max.Bottom) must equal the dock top $($seen.Win.Top)"
+                    }
+                    # The window is taller than what it reserves: it keeps
+                    # room above the glass for magnified icons. The
+                    # reservation is the glass and its gap only, so a
+                    # maximised window ends at the glass as the page draws
+                    # it, never at the room's top.
+                    $glass = $seen.Glass
+                    $frame = Get-DockWindowFrame
+                    Assert ($frame.Top -lt $wantTop) "the dock's window keeps room above the glass ($($wantTop - $frame.Top) px)"
+                    if ($reserve) {
+                        Assert ($seen.Work -gt $frame.Top) "a maximised window ends at the glass ($($seen.Max.Bottom)), not at the room above it ($($frame.Top))"
                     }
                     # Clicks just outside the glass reach the app, through the shadow.
                     $x = $seen.Win.Left + 4
@@ -627,10 +679,13 @@ Record 'Maximised windows end at the dock top: S, M, L at 100, 125, 150 and 175%
         Remove-Item (Join-Path $script:DataDir 'settings.json') -Force -ErrorAction SilentlyContinue
     }
     Assert-Restored
+    $bare.Dispose()
+    # Every case first, so one run shows them all.
+    Assert ($glassMisses.Count -eq 0) "the glass is drawn from the dock top, against the maximised window, in every case ($($glassMisses -join '; '))"
 }
 $bands | Format-Table -AutoSize | Out-String | Write-Host
-$bandRows = ($bands | ForEach-Object { "| $($_.Scale) | $($_.Size) | $($_.Keep) | $($_.Reserved) | $($_.Gap) | $($_.DockTop) | $($_.MaximisedBottom) | $(if ($_.Ok) { 'yes' } else { 'NO' }) |" }) -join "`n"
-"### Reserved band and dock position (1920 x 1080)`n`n| Scale | Size | Keep windows clear | Reserved px | Gap px | Dock top | Maximised window bottom | As expected |`n|---|---|---|---|---|---|---|---|`n$bandRows`n" | Out-File -Append -FilePath $env:GITHUB_STEP_SUMMARY
+$bandRows = ($bands | ForEach-Object { "| $($_.Scale) | $($_.Size) | $($_.Keep) | $($_.Reserved) | $($_.Gap) | $($_.DockTop) | $($_.GlassTop) | $($_.WindowTop) | $($_.MaximisedBottom) | $(if ($_.Ok) { 'yes' } else { 'NO' }) |" }) -join "`n"
+"### Reserved band and dock position (1920 x 1080)`n`n| Scale | Size | Keep windows clear | Reserved px | Gap px | Dock top | Glass top (page) | Window top (room) | Maximised window bottom | As expected |`n|---|---|---|---|---|---|---|---|---|---|`n$bandRows`n" | Out-File -Append -FilePath $env:GITHUB_STEP_SUMMARY
 $bands | ConvertTo-Json | Out-File (Join-Path $env:RUNNER_TEMP "bands$Alongside.json")
 
 function Test-UninstallWhileRunning([string]$Arguments) {

@@ -218,10 +218,16 @@ describe("Previews", () => {
    */
   function glassFills(): string[] {
     return [
-      ...pair("--kd-glass-clear-fill"),
+      ...pair("--kd-glass-clear"),
       ...pair("--kd-glass-guard"),
-      ...pair("--kd-surface-cover"),
+      ...pair(solidCover()),
     ];
+  }
+
+  /** The Tone variable Figma's Surface mode Solid aliases surface/cover to. */
+  function solidCover(): string {
+    const solid = /\[data-surface="solid"\][^{]*\{([^}]*)\}/.exec(stylesheet("../styles/tokens.css"))?.[1] ?? "";
+    return /--kd-surface-cover:\s*var\((--kd-[\w-]+)\)/.exec(solid)?.[1] ?? "";
   }
 
   /**
@@ -343,10 +349,14 @@ describe("Previews", () => {
       new RegExp(`\\[data-tone="${tone}"\\]\\s*\\{([^}]*)\\}`).exec(tokens)?.[1] ?? "";
     // Each tone block carries the same values as that tone's default.
     for (const [at, tone] of ["light", "dark"].entries()) {
-      for (const name of ["--kd-ink-primary", "--kd-glass-clear-fill", "--kd-glass-guard", "--kd-surface-cover"]) {
+      for (const name of ["--kd-ink-primary", "--kd-glass-clear", "--kd-glass-guard", solidCover()]) {
         expect(values(block(tone), name)).toEqual([pair(name)[at]]);
       }
     }
+    // The solid cover is an alias into Tone, declared again on each element
+    // with its own tone, so a dark popup on a light page is solid dark.
+    expect(solidCover()).toBe("--kd-page-raised");
+    expect(tokens).toContain('[data-surface="solid"], [data-surface="solid"] [data-tone] {');
     // Guard and solid swap the fill, solid last so it wins.
     const glass = stylesheet("../styles/glass.css");
     const guard = glass.indexOf("--kd-glass-fill: var(--kd-glass-guard)");

@@ -1,0 +1,60 @@
+/* Other apps' icons while one is dragged (Figma 834:40816), in the dock
+   and in Hidden icons alike. */
+
+/* The place a dragged icon would take: a dashed 40 px outline in
+   ink/tertiary (radius 12 in the dock, 8 in Hidden icons). */
+.mirror-place,
+.hidden-place {
+  flex: none;
+  box-sizing: border-box;
+  width: 40px;
+  height: 40px;
+  border: 1px dashed var(--kd-ink-tertiary);
+  border-radius: 12px;
+}
+
+.hidden-place {
+  border-radius: 8px;
+}
+
+/* The icon under the pointer (Figma "Tray drag ghost" 831:38176): a
+   40 px Solid tile, page/raised, radius 12, with Material/Solid's rim and
+   drop shadow. It follows the pointer by its centre, never takes it. */
+.icon-ghost {
+  position: fixed;
+  z-index: 10;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: var(--kd-page-raised);
+  box-shadow:
+    0 10px 24px var(--kd-shadow-drop),
+    inset 0 1px 0.5px var(--kd-rim-highlight),
+    inset 0 -1px 1px var(--kd-rim-shade);
+  color: var(--kd-ink-primary);
+  font-family: var(--kd-type-text-label-family);
+  font-size: var(--kd-type-text-label-size);
+  font-weight: var(--kd-type-text-label-weight);
+  pointer-events: none;
+  translate: -50% -50%;
+}
+
+.icon-ghost-picture {
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+}
+
+@media (forced-colors: active) {
+  .icon-ghost {
+    border: 1px solid CanvasText;
+  }
+
+  .mirror-place,
+  .hidden-place {
+    border-color: CanvasText;
+  }
+}

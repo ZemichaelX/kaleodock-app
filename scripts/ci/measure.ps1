@@ -6,10 +6,14 @@ param(
     [Parameter(Mandatory)] [string]$Installer,
     [Parameter(Mandatory)] [string]$BenchDir,
     [int]$SettleSeconds = 15,
-    [int]$SampleSeconds = 30
+    [int]$SampleSeconds = 30,
+    # An earlier build, measured in turn with this one on the same runner.
+    [string]$BaselineInstaller = '',
+    [string]$BaselineName = 'earlier build'
 )
 . "$PSScriptRoot\Kaleo.ps1"
 . "$PSScriptRoot\Win32.ps1"
+Add-Type -Path (Join-Path $PSScriptRoot 'Wakes.cs')
 
 function Get-DockProcessTree([int]$RootId) {
     $all = Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId, Name, CommandLine
@@ -48,9 +52,12 @@ function Measure-Run([string]$Label, [string]$Exe, [string]$Bench = '', [int]$Op
         $proc = Get-Process -Id $p.ProcessId -ErrorAction SilentlyContinue
         if ($proc) { $cpu0[[int]$p.ProcessId] = $proc.TotalProcessorTime.TotalMilliseconds }
     }
+    $pids = [int[]]@($tree | ForEach-Object { [int]$_.ProcessId })
+    $threads0 = [KaleoCi.Wakes]::Take($pids)
     $sw = [Diagnostics.Stopwatch]::StartNew()
     Start-Sleep -Seconds $SampleSeconds
     $elapsed = $sw.Elapsed.TotalMilliseconds
+    $threads = [KaleoCi.Wakes]::Since($threads0, $pids)
     $perf = @{}
     Get-CimInstance Win32_PerfFormattedData_PerfProc_Process | ForEach-Object { $perf[[int]$_.IDProcess] = $_ }
     $rows = foreach ($p in $tree) {
@@ -64,8 +71,19 @@ function Measure-Run([string]$Label, [string]$Exe, [string]$Bench = '', [int]$Op
             WorkingSetMB = [math]::Round($proc.WorkingSet64 / 1MB, 1)
             CommitMB = [math]::Round($proc.PrivateMemorySize64 / 1MB, 1)
             CpuMs = [math]::Round($cpuMs, 1)
+            WakesPerSecond = [math]::Round((($threads | Where-Object Pid -eq $p.ProcessId | Measure-Object Wakes -Sum).Sum ?? 0) / ($elapsed / 1000), 1)
+            MegaCycles = [math]::Round((($threads | Where-Object Pid -eq $p.ProcessId | Measure-Object MegaCycles -Sum).Sum ?? 0), 1)
         }
     }
+    # What woke: the threads that woke most, named as their code names
+    # them, with the process they belong to.
+    $roleOf = @{}
+    foreach ($p in $tree) { $roleOf[[int]$p.ProcessId] = (Get-Role $p) -replace '^webview2 ', '' }
+    $busiest = @($threads | Where-Object Wakes -gt 0 | Select-Object -First 8 | ForEach-Object {
+        $name = if ($_.Name) { $_.Name } else { "thread $($_.Tid)" }
+        "$($roleOf[$_.Pid]) $name $([math]::Round($_.Wakes / ($elapsed / 1000), 1))/s $([math]::Round($_.MegaCycles, 1))M"
+    })
+    Write-Host "  $Label | woke most: $($busiest -join '; ')"
     # The compositor holds layered-window surfaces (the shadow), so its
     # memory is shown too.
     $dwm = Get-Process dwm -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -93,6 +111,9 @@ function Measure-Run([string]$Label, [string]$Exe, [string]$Bench = '', [int]$Op
         WorkingSetMB = [math]::Round(($rows | Measure-Object WorkingSetMB -Sum).Sum, 1)
         CommitMB = [math]::Round(($rows | Measure-Object CommitMB -Sum).Sum, 1)
         CpuPercent = [math]::Round(100 * $cpuTotal / ($elapsed * $cores), 3)
+        WakesPerSecond = [math]::Round(($rows | Measure-Object WakesPerSecond -Sum).Sum, 1)
+        MegaCycles = [math]::Round(($rows | Measure-Object MegaCycles -Sum).Sum, 1)
+        Busiest = $busiest
         DwmPrivateMB = $dwmMB
         ShadowRenderMs = if ($shadowUs) { [math]::Round($shadowUs / 1000, 1) } else { $null }
         ShadowBitmapKB = $shadowKB
@@ -196,6 +217,7 @@ $all = @(
     Measure-Run 'Bench: dock, shipped settings' $bench 'renderer-limit'
     Measure-Run 'Bench: dock without the shadow window' $bench 'renderer-limit,no-shadow'
     Measure-Run 'Bench: dock without the apps service' $bench 'renderer-limit,no-apps'
+    Measure-Run 'Bench: dock without mirrored tray icons' $bench 'renderer-limit,no-tray-icons'
     Measure-Run 'Bench: dock, memory kept Normal (no idle trim)' $bench 'memory-normal,renderer-limit'
     Measure-Run 'Bench: dock + 1 web view, own renderers, Normal' $bench 'webviews=1,memory-normal'
     Measure-Run 'Bench: dock + 3 web views, own renderers, Normal' $bench 'webviews=3,memory-normal'
@@ -269,16 +291,36 @@ function Measure-Hover([string]$Label, [string]$Scenario, [int]$IdleSeconds, [in
     return $result
 }
 
-# The shipped case and the same without tooltips take 12
-# samples each, so their medians can be compared (the tooltip must not add
-# to the first hover).
+# The shipped case, the same without tooltips and the same with the window
+# never clipped to its glass take 12 samples each, so their medians can be
+# compared (neither the tooltip nor taking the clip off may add to the
+# first hover).
 $hover = @(
     Measure-Hover 'After 15 s idle, shipped (Low when idle)' 'hover-probe,renderer-limit' 15 12
     Measure-Hover 'After 15 s idle, shipped, without tooltips' 'hover-probe,renderer-limit,no-flyout' 15 12
+    Measure-Hover 'After 15 s idle, shipped, never clipped' 'hover-probe,renderer-limit,no-clip' 15 12
     Measure-Hover 'After 15 s idle, memory kept Normal' 'hover-probe,renderer-limit,memory-normal' 15
     Measure-Hover 'After 15 s idle, memory kept Normal, no shadow window' 'hover-probe,renderer-limit,memory-normal,no-shadow' 15
     Measure-Hover 'Warm: 1 s after the pointer left' 'hover-probe,renderer-limit' 1
 )
+
+# Idle, this build against an earlier one on this same runner, in turn:
+# each installed over the other, from no settings, then started once.
+# Runners differ more than builds do, so only a comparison made here says
+# whether a build costs more at idle.
+$ab = @()
+if ($BaselineInstaller) {
+    $settingsFile = Join-Path $script:DataDir 'settings.json'
+    for ($round = 1; $round -le 3; $round++) {
+        foreach ($build in @(@{ Name = $BaselineName; Installer = $BaselineInstaller }, @{ Name = 'this build'; Installer = $Installer })) {
+            Remove-Item $settingsFile -ErrorAction SilentlyContinue
+            Start-Process -FilePath $build.Installer -ArgumentList '/S' -Wait
+            $row = Measure-Run "$($build.Name), round $round" (Find-InstalledDock)
+            $row | Add-Member -NotePropertyName Build -NotePropertyValue $build.Name
+            $ab += $row
+        }
+    }
+}
 
 # Start-up steps side by side. For each step, the typical time is its
 # median over every run; a run over 1 s is then explained by the step where
@@ -312,7 +354,7 @@ $slowStarts = foreach ($r in $all | Where-Object { $_.StartupAppMs -gt 1000 }) {
 $cpu = (Get-CimInstance Win32_Processor | Select-Object -First 1).Name
 $lines = $all | ForEach-Object {
     $roles = ($_.Breakdown | Group-Object Role | ForEach-Object { "$($_.Name -replace '^webview2 ', '') $([math]::Round(($_.Group | Measure-Object PrivateWsMB -Sum).Sum, 1))" }) -join ', '
-    "| $($_.Label) | $($_.StartupAppMs) | $($_.StartupWallMs) | $($_.Processes) | $($_.PrivateWsMB) | $($_.WorkingSetMB) | $($_.CommitMB) | $($_.CpuPercent) | $($_.DwmPrivateMB) | $($_.ShadowRenderMs) | $roles |"
+    "| $($_.Label) | $($_.StartupAppMs) | $($_.StartupWallMs) | $($_.Processes) | $($_.PrivateWsMB) | $($_.WorkingSetMB) | $($_.CommitMB) | $($_.CpuPercent) | $($_.WakesPerSecond) | $($_.MegaCycles) | $($_.DwmPrivateMB) | $($_.ShadowRenderMs) | $roles |"
 }
 $summary = @"
 ### Measurements ($cpu, $([Environment]::ProcessorCount) logical CPUs, no GPU, GitHub Actions VM)
@@ -320,11 +362,25 @@ $summary = @"
 Startup = process start to first painted dock frame (app clock) and launch to log line (wall clock).
 RAM = private working set (what Task Manager shows) summed over every process, WebView2 included. Commit = private bytes the processes have reserved.
 CPU = average over $SampleSeconds s of idle after $SettleSeconds s settling, as a share of all CPUs.
+Wakes = context switches of every thread of every process over the same $SampleSeconds s, a second; cycles = the CPU cycles they used. Both are exact, where Windows charges CPU time in 15.6 ms ticks, so a row's Idle CPU % moves in steps of $([math]::Round(1.56 / ($SampleSeconds * [Environment]::ProcessorCount), 3)).
 DWM = the compositor's private working set, which holds the shadow window's surface (compare the two "shipped" and "without the shadow window" rows).
+Mirrored tray icons: compare "shipped settings" with "without mirrored tray icons" for what the UI Automation client costs.
 
-| Run | Startup app ms | Startup wall ms | Processes | RAM private MB | Working set MB | Commit MB | Idle CPU % | DWM private MB | Shadow drawn in ms | RAM private MB by process |
-|---|---|---|---|---|---|---|---|---|---|---|
+| Run | Startup app ms | Startup wall ms | Processes | RAM private MB | Working set MB | Commit MB | Idle CPU % | Wakes a second | CPU cycles (millions) | DWM private MB | Shadow drawn in ms | RAM private MB by process |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
 $($lines -join "`n")
+"@
+$wakeLines = $all | ForEach-Object { "| $($_.Label) | $($_.WakesPerSecond) | $($_.Busiest -join '; ') |" }
+$summary += @"
+
+
+### What woke at idle
+
+The threads that woke most over the idle sample: process, thread name, wakes a second, and millions of CPU cycles. Thread names are the ones the code gives them (Kaleo's own, Chromium's in WebView2).
+
+| Run | Wakes a second | Threads that woke most |
+|---|---|---|
+$($wakeLines -join "`n")
 "@
 $stepLines = $all | ForEach-Object {
     $r = $_
@@ -374,6 +430,27 @@ Input event timestamp to two animation frames after the hover style applied. "Fr
 |---|---|---|---|---|---|---|
 $($hoverLines -join "`n")
 "@
+if ($ab.Count) {
+    $median = { param($values) $sorted = @($values | Sort-Object); $sorted[[int][math]::Floor(($sorted.Count - 1) / 2)] }
+    $abLines = $ab | ForEach-Object { "| $($_.Label) | $($_.CpuPercent) | $($_.WakesPerSecond) | $($_.MegaCycles) | $(($_.Breakdown | Where-Object Role -like 'kaleo-dock*' | Select-Object -First 1).MegaCycles) | $($_.Busiest[0..2] -join '; ') |" }
+    $medianLines = $ab | Group-Object Build | ForEach-Object {
+        $rows = $_.Group
+        "| Median, $($_.Name) | $(& $median ($rows.CpuPercent)) | $(& $median ($rows.WakesPerSecond)) | $(& $median ($rows.MegaCycles)) | $(& $median ($rows | ForEach-Object { ($_.Breakdown | Where-Object Role -like 'kaleo-dock*' | Select-Object -First 1).MegaCycles })) | |"
+    }
+    $summary += @"
+
+
+### Idle: this build against $BaselineName, on this runner
+
+Installed in turn over each other, from no settings, then started; idle sampled as above. Cycles are millions over the $SampleSeconds s, every process; "Kaleo's own" is the dock process alone, the rest is WebView2.
+
+| Run | Idle CPU % | Wakes a second | CPU cycles (millions) | Kaleo's own cycles | Threads that woke most |
+|---|---|---|---|---|---|
+$($abLines -join "`n")
+$($medianLines -join "`n")
+"@
+    Write-Host "KALEO_AB $($ab | Select-Object Label, Build, CpuPercent, WakesPerSecond, MegaCycles | ConvertTo-Json -Compress)"
+}
 $summary | Out-File -Append -FilePath $env:GITHUB_STEP_SUMMARY
 $all | ConvertTo-Json -Depth 5 | Out-File (Join-Path $env:RUNNER_TEMP 'measurements.json')
 $hover | ConvertTo-Json -Depth 4 | Out-File (Join-Path $env:RUNNER_TEMP 'hover.json')

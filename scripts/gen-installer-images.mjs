@@ -5,7 +5,7 @@
 // never stretches them. Writes 24-bit BMPs, which is what NSIS reads, and
 // images.nsh, which picks the right ones when the installer starts.
 //
-// Sources: the Fan mark is the scene fan from design/brand/kaleo-app-icon.svg
+// Sources: the Fan mark is the scene fan from design/brand/app-icon/source/kaleo-app-icon.svg
 // without its dark tile; the backdrop is the "Four petals" desktop wallpaper
 // (Figma, Wallpapers page, "Desktop - 01 - Four petals"): its full-size image
 // fill, design/brand/four-petals-1920x1080.png, so even the 300% images take
@@ -23,7 +23,7 @@ const paper = '#F7F5F0';
 const ink = '#16181B';
 
 // The fan: the icon's five scene bars around their pivot, for a light ground.
-const icon = await readFile(join(root, 'design/brand/kaleo-app-icon.svg'), 'utf8');
+const icon = await readFile(join(root, 'design/brand/app-icon/source/kaleo-app-icon.svg'), 'utf8');
 const fanDefs = icon.match(/<g transform="translate\(9 9\) scale\(\.82\)"><defs>([\s\S]*?)<\/defs>/)?.[1];
 const fanBars = icon.match(/<g style="isolation:isolate">([\s\S]*?)<\/g><circle/)?.[1];
 if (!fanDefs || !fanBars) throw new Error('The Fan mark was not found in kaleo-app-icon.svg');

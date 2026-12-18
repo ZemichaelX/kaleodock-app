@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-icon-drop-slot"
+description = "Enables the icon_drop_slot command without any pre-configured scope."
+commands.allow = ["icon_drop_slot"]
+
+[[permission]]
+identifier = "deny-icon-drop-slot"
+description = "Denies the icon_drop_slot command without any pre-configured scope."
+commands.deny = ["icon_drop_slot"]

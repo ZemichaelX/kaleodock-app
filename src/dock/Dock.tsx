@@ -1,23 +1,29 @@
 import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent, MouseEvent, PointerEvent } from "react";
-import type { DockCore } from "../ipc/core";
+import type { DockCore, TrayCore } from "../ipc/core";
+import { Tray } from "../tray/Tray";
 import { Apps } from "./Apps";
 import { timeFirstFrame } from "./firstFrame";
 import { glassStyle } from "./glassLayout";
+import { openerOf } from "./opener";
 import { useGlassMove } from "./useGlassMove";
 import { useFirstPaint } from "./useFirstPaint";
 import { usePlacement } from "./usePlacement";
 import { usePulse } from "./usePulse";
+import { useRaised } from "./useRaised";
+import { useViewport } from "./useViewport";
 import "./Dock.css";
 
 interface DockProps {
   core: DockCore;
+  /** The tray tiles at the dock's end; left out, the dock shows only apps. */
+  tray?: TrayCore;
   /** Measurement build only: a slot that magnifies on hover, to time it. */
   probe?: boolean;
 }
 
-/** The dock bar: the glass and the apps on it. */
-export function Dock({ core, probe = false }: DockProps) {
+/** The dock bar: the glass, the apps on it and the tray tiles at its end. */
+export function Dock({ core, tray, probe = false }: DockProps) {
   const placement = usePlacement(core);
   useFirstPaint(core.ready);
   const glass = useRef<HTMLElement>(null);
@@ -25,6 +31,8 @@ export function Dock({ core, probe = false }: DockProps) {
   const band = useRef<HTMLDivElement>(null);
   const glow = useRef<HTMLSpanElement>(null);
   usePulse(core, band, glow);
+  const onRaised = useRaised(core, glass);
+  const page = useViewport();
   const [hovering, setHovering] = useState(false);
   const cancelTiming = useRef<(() => void) | undefined>(undefined);
   useEffect(() => () => cancelTiming.current?.(), []);
@@ -61,9 +69,10 @@ export function Dock({ core, probe = false }: DockProps) {
     >
       <nav
         ref={glass}
+        id="dock-glass"
         className="dock kd-glass"
         aria-label="Kaleo Dock"
-        style={glassStyle(placement, window.devicePixelRatio, moving || hovering)}
+        style={glassStyle(placement, window.devicePixelRatio, moving || hovering, page)}
         onContextMenu={(event) => {
           openMenu(event, false);
         }}
@@ -71,12 +80,17 @@ export function Dock({ core, probe = false }: DockProps) {
         // A press anywhere on the dock closes an open menu, as on the
         // taskbar; a right-click opens one instead.
         onPointerDown={(event) => {
-          if (event.button !== 2) void core.dockPressed();
+          if (event.button !== 2) {
+            const target = event.target instanceof Element ? event.target : null;
+            const onIcon = target?.closest("[data-icon-id]") != null;
+            void core.dockPressed(onIcon, openerOf(target));
+          }
         }}
       >
         <span ref={glow} className="dock-glow" aria-hidden="true" />
         {probe && <span className="dock-probe" aria-hidden="true" />}
-        <Apps core={core} edge={placement.edge} />
+        <Apps core={core} edge={placement.edge} onRaised={onRaised} />
+        {tray && <Tray core={tray} />}
       </nav>
     </div>
   );

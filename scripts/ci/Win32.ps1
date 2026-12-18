@@ -119,16 +119,118 @@ function Get-WorkArea {
     }
 }
 
-# The dock window's rectangle in physical pixels, or $null if it isn't open.
+# The part of the dock window on screen, in physical pixels, or $null if
+# it isn't open. The window always keeps room above the glass for
+# magnified icons, clipped away (its region) but for the icons magnified
+# now: with none magnified this is the glass's band, and its top is the
+# glass's top. With icons magnified its top is the tallest one's; during
+# a drag, or while the dock moves, it is the whole window.
 function Get-DockWindowRect {
     $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock')
     if ($hwnd -eq [IntPtr]::Zero) { return $null }
     $rect = New-Object KaleoCi.Native+RECT
     [void][KaleoCi.Native]::GetWindowRect($hwnd, [ref]$rect)
+    $box = New-Object KaleoCi.Native+RECT
+    # SIMPLEREGION (2) or COMPLEXREGION (3): a clip is set.
+    if ([KaleoCi.Native]::GetWindowRgnBox($hwnd, [ref]$box) -ge 2) {
+        $clipped = New-Object KaleoCi.Native+RECT
+        $clipped.Left = $rect.Left + $box.Left
+        $clipped.Top = $rect.Top + $box.Top
+        $clipped.Right = $rect.Left + $box.Right
+        $clipped.Bottom = $rect.Top + $box.Bottom
+        return $clipped
+    }
     return $rect
 }
 
+# The whole dock window, its room for magnified icons included.
+function Get-DockWindowFrame { Get-WindowRect ([KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock')) }
+
+# The dock's glass as its page lays it out (the nav with id "dock-glass",
+# which UI Automation names by that id), in physical pixels rounded to
+# whole ones, or $null if it isn't found.
+function Get-DockGlassRect {
+    $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock')
+    if ($hwnd -eq [IntPtr]::Zero) { return $null }
+    $root = [Windows.Automation.AutomationElement]::FromHandle($hwnd)
+    $id = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::AutomationIdProperty, 'dock-glass')
+    $glass = $root.FindFirst([Windows.Automation.TreeScope]::Descendants, $id)
+    if ($null -eq $glass) { return $null }
+    $r = $glass.Current.BoundingRectangle
+    return [pscustomobject]@{
+        Left = [int][math]::Round($r.Left); Top = [int][math]::Round($r.Top)
+        Right = [int][math]::Round($r.Right); Bottom = [int][math]::Round($r.Bottom)
+    }
+}
+
 function Get-DisplayScale { [KaleoCi.Native]::GetDpiForSystem() / 96.0 }
+
+Add-Type -Namespace KaleoCi -Name Layers -MemberDefinition @'
+[StructLayout(LayoutKind.Sequential)]
+public struct RECT { public int Left, Top, Right, Bottom; }
+[StructLayout(LayoutKind.Sequential)]
+public struct POINT { public int X, Y; }
+[DllImport("user32.dll")] public static extern bool GetClientRect(System.IntPtr hwnd, out RECT rect);
+[DllImport("user32.dll")] public static extern bool ClientToScreen(System.IntPtr hwnd, ref POINT point);
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassNameW(System.IntPtr hwnd, System.Text.StringBuilder name, int max);
+'@
+
+# Where a window's own pixels are: its rectangle, its client area (origin
+# and size) and, inside it, every child window's rectangle with its class
+# (WebView2's host and renderer windows). One line, for the log.
+function Get-WindowLayers([IntPtr]$Hwnd) {
+    $parts = [Collections.Generic.List[string]]::new()
+    $describe = {
+        param([IntPtr]$H, [int]$Depth)
+        $rect = Get-WindowRect $H
+        $client = New-Object KaleoCi.Layers+RECT
+        [void][KaleoCi.Layers]::GetClientRect($H, [ref]$client)
+        $origin = New-Object KaleoCi.Layers+POINT
+        [void][KaleoCi.Layers]::ClientToScreen($H, [ref]$origin)
+        $name = New-Object Text.StringBuilder 128
+        [void][KaleoCi.Layers]::GetClassNameW($H, $name, 128)
+        $parts.Add("$('>' * $Depth)$name $($rect.Left),$($rect.Top)-$($rect.Right),$($rect.Bottom) client at $($origin.X),$($origin.Y) $($client.Right)x$($client.Bottom)")
+        $child = [IntPtr]::Zero
+        while ($true) {
+            $child = [KaleoCi.Native]::FindWindowExW($H, $child, [NullString]::Value, [NullString]::Value)
+            if ($child -eq [IntPtr]::Zero) { break }
+            & $describe $child ($Depth + 1)
+        }
+    }
+    & $describe $Hwnd 0
+    return $parts -join ' | '
+}
+
+# A copy of the screen's pixels in a rectangle (physical pixels). Dispose
+# of it when done.
+function Get-ScreenBitmap([int]$Left, [int]$Top, [int]$Width, [int]$Height) {
+    Add-Type -AssemblyName System.Drawing
+    $bitmap = New-Object Drawing.Bitmap $Width, $Height
+    $graphics = [Drawing.Graphics]::FromImage($bitmap)
+    try { $graphics.CopyFromScreen($Left, $Top, 0, 0, (New-Object Drawing.Size $Width, $Height)) } finally { $graphics.Dispose() }
+    return $bitmap
+}
+
+function Format-Colour($Colour) { '#{0:X2}{1:X2}{2:X2}' -f $Colour.R, $Colour.G, $Colour.B }
+
+function Get-ScreenPixel([int]$X, [int]$Y) {
+    $bitmap = Get-ScreenBitmap $X $Y 1 1
+    try { return $bitmap.GetPixel(0, 0) } finally { $bitmap.Dispose() }
+}
+
+# The largest difference in any one channel.
+function Get-ColourDistance($A, $B) {
+    [math]::Max([math]::Abs([int]$A.R - $B.R), [math]::Max([math]::Abs([int]$A.G - $B.G), [math]::Abs([int]$A.B - $B.B)))
+}
+
+# The screen's pixels down one column, rows $Top to $Bottom, as "#RRGGBB"
+# words: where something is drawn, as opposed to where it is laid out.
+function Get-ScreenColumn([int]$X, [int]$Top, [int]$Bottom) {
+    $bitmap = Get-ScreenBitmap $X $Top 1 ($Bottom - $Top + 1)
+    try {
+        return (0..($Bottom - $Top) | ForEach-Object { Format-Colour $bitmap.GetPixel(0, $_) }) -join ' '
+    } finally { $bitmap.Dispose() }
+}
 
 function Get-WindowRect([IntPtr]$Hwnd) {
     $rect = New-Object KaleoCi.Native+RECT
@@ -334,7 +436,25 @@ function Invoke-MenuItem([string]$Name) {
 # above the dock sits this far from the glass. In physical pixels at $Scale.
 function Get-FlyoutGap([double]$Scale) { [int][math]::Round(12 * $Scale) }
 
-# The popups' window while the tooltip or an app dragged off the dock holds it.
+# The popups' window while a panel holds it: the Control Center or the clock.
+function Get-PanelHwnd {
+    $h = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock Control Center')
+    if ($h -eq [IntPtr]::Zero) { $h = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock clock') }
+    return $h
+}
+
+# The Control Center (or the panel in $Hwnd) is on screen and revealed:
+# visible, clipped to its rounded card (a complex region as big as the
+# window), not the one clear pixel it waits behind while the page lays it
+# out.
+function Test-PanelShown([IntPtr]$Hwnd = (Get-PanelHwnd)) {
+    if ($hwnd -eq [IntPtr]::Zero -or -not [KaleoCi.Native]::IsWindowVisible($hwnd)) { return $false }
+    $p = Get-WindowRect $hwnd
+    $box = New-Object KaleoCi.Native+RECT
+    $kind = [KaleoCi.Native]::GetWindowRgnBox($hwnd, [ref]$box)
+    return $kind -eq 3 -and ($box.Right - $box.Left) -eq ($p.Right - $p.Left) -and ($box.Bottom - $box.Top) -eq ($p.Bottom - $p.Top)
+}
+
 function Get-FlyoutHwnd { [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock tooltip') }
 
 # It is on screen and revealed, not behind the one clear pixel it waits
@@ -368,21 +488,55 @@ function Assert-MenuClearOfDock([int]$GlassTop, [int]$GapPx, [string]$What) {
 
 # Quits the dock the way a user does: right-click it, click "Quit Kaleo
 # Dock" in its menu. -HoldMs leaves the menu open that long first.
+# A point on the dock's glass with nothing under it, where a right-click
+# opens the dock's own menu: halfway between the last app and the tray tiles
+# (the System group).
+function Get-DockEmptyPoint {
+    $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock')
+    if ($hwnd -eq [IntPtr]::Zero) { throw 'no dock window to right-click' }
+    $root = [Windows.Automation.AutomationElement]::FromHandle($hwnd)
+    $named = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::NameProperty, 'System')
+    $button = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
+    # Right after a start the window shows before its page has drawn the
+    # buttons and the tray tiles, so wait for both. The tiles are looked up
+    # each time: found late, they would otherwise count as apps, and the
+    # point past the "last app" (the clock) would be off the glass.
+    $script:dockApps = @()
+    $script:dockTray = $null
+    try {
+        Wait-Until -TimeoutMs 10000 -What 'app buttons and the tray tiles in the dock' -Condition {
+            $script:dockTray = $root.FindFirst([Windows.Automation.TreeScope]::Descendants, $named)
+            if ($null -eq $script:dockTray) { return $false }
+            $trayLeft = $script:dockTray.Current.BoundingRectangle.Left
+            $script:dockApps = @($root.FindAll([Windows.Automation.TreeScope]::Descendants, $button) |
+                    ForEach-Object { $_.Current.BoundingRectangle } |
+                    Where-Object { $_.Right -le $trayLeft })
+            $script:dockApps.Count -gt 0
+        } | Out-Null
+    } catch { }
+    $apps = $script:dockApps
+    if ($null -eq $script:dockTray -or $apps.Count -eq 0) { throw "no app buttons and tray tiles in the dock to find its empty glass by ($($apps.Count) apps, tray $($null -ne $script:dockTray))" }
+    $last = ($apps | Sort-Object -Property Right -Descending)[0]
+    $x = ($last.Right + $script:dockTray.Current.BoundingRectangle.Left) / 2
+    return [pscustomobject]@{ X = [int]$x; Y = [int]($last.Top + $last.Height / 2) }
+}
+
 function Invoke-DockMenuQuit([int]$HoldMs = 0) {
-    $dockRect = Get-DockWindowRect
-    if ($null -eq $dockRect) { throw 'no dock window to right-click' }
-    [void](Open-ContextMenu ([int](($dockRect.Left + $dockRect.Right) / 2)) ([int](($dockRect.Top + $dockRect.Bottom) / 2)))
+    $at = Get-DockEmptyPoint
+    [void](Open-ContextMenu $at.X $at.Y)
     if ($HoldMs -gt 0) { Start-Sleep -Milliseconds $HoldMs }
     Invoke-MenuItem 'Quit Kaleo Dock'
 }
 
 # A bright or a dark window behind the dock and its popups, in a process of
 # its own (backdrop.ps1); with -SplitX, $Color left of that x and $Right
-# from it on. Returns the process; stop it when done.
-function Start-Backdrop([string]$Color, [int]$SplitX = -1, [string]$Right = '') {
+# from it on; with -ClickLog, the presses it gets go to that file. Returns
+# the process; stop it when done.
+function Start-Backdrop([string]$Color, [int]$SplitX = -1, [string]$Right = '', [string]$ClickLog = '') {
     $shell = (Get-Process -Id $PID).Path
     $arguments = @('-NoProfile', '-File', (Join-Path $PSScriptRoot 'backdrop.ps1'), '-Color', $Color)
     if ($SplitX -ge 0) { $arguments += @('-SplitX', "$SplitX", '-Right', $Right) }
+    if ($ClickLog) { $arguments += @('-ClickLog', "`"$ClickLog`"") }
     $process = Start-Process -FilePath $shell -PassThru -WindowStyle Hidden -ArgumentList $arguments
     Wait-Until -TimeoutMs 15000 -What "backdrop $Color" -Condition {
         $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo CI backdrop')

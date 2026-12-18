@@ -2,20 +2,32 @@
 // so tests can pass a fake one.
 import { commands, events } from "./bindings";
 import type { SolidSource } from "../styles/solid";
+import type { IconDragCore } from "../tray/useIconDrag";
 import type {
   AppClick,
   AppDragEnd,
   AppIcon,
+  ControlView_Serialize as ControlView,
+  PanelOpener,
+  PanelView,
   PxRect,
+  RadioTile,
+  SettingsTile,
   DockAppInfo,
   DockPlacement,
   FlyoutView,
   GlassLook,
+  IconDragOver,
+  IconSlot,
+  IconWindow,
   MenuIcon,
   MenuItem,
   MenuSection,
   MenuView,
+  MirroredIcon_Serialize as MirroredIcon,
   PreviewTile,
+  TrayTile,
+  TrayView_Serialize as TrayView,
   WindowPreview,
 } from "./bindings";
 
@@ -23,16 +35,27 @@ export type {
   AppClick,
   AppDragEnd,
   AppIcon,
+  ControlView,
+  PanelOpener,
+  PanelView,
   PxRect,
+  RadioTile,
+  SettingsTile,
   DockAppInfo,
   DockPlacement,
   FlyoutView,
   GlassLook,
+  IconDragOver,
+  IconSlot,
+  IconWindow,
+  MirroredIcon,
   MenuIcon,
   MenuItem,
   MenuSection,
   MenuView,
   PreviewTile,
+  TrayTile,
+  TrayView,
   WindowPreview,
 };
 
@@ -49,11 +72,24 @@ export interface DockCore extends IconSource {
   settled: () => Promise<void>;
   /** The dock's own menu (right-click on the glass, or the keyboard). */
   openMenu: (keyboard: boolean) => Promise<void>;
-  /** A press on the dock that is not a right-click: an open menu closes. */
-  dockPressed: () => Promise<void>;
+  /**
+   * A press on the dock that is not a right-click: an open menu closes.
+   * `onIcon`: on another app's icon, which may be dragged into Hidden icons.
+   */
+  /**
+   * A press on the dock: `onIcon` when on another app's icon, `opener`
+   * when on a tile or the chevron, which opens a panel.
+   */
+  dockPressed: (onIcon: boolean, opener: PanelOpener | null) => Promise<void>;
   /** Esc: the keyboard goes back to the window that had it. */
   returnKeyboard: () => Promise<void>;
   setActive: (active: boolean) => Promise<void>;
+  /**
+   * What the dock draws beyond its glass: a drag's lift (`lifted`) and the
+   * magnified icons (physical px, from the window's top left). The window
+   * takes the pointer on the glass and these only.
+   */
+  setRaised: (lifted: boolean, icons: PxRect[]) => Promise<void>;
   reportHoverFrame: (latencyUs: number) => Promise<void>;
   /** Whether the dock follows reduced motion; logged by the core. */
   reportMotion: (reduced: boolean) => Promise<void>;
@@ -90,6 +126,76 @@ export interface DockCore extends IconSource {
   dragOutside: (key: string | null) => Promise<void>;
   /** Esc was pressed during the drag. */
   onDragEscape: (listener: () => void) => Promise<() => void>;
+}
+
+/** Other apps' mirrored icons, in the dock and in Hidden icons. */
+export interface IconCore extends IconDragCore {
+  /** All of them, those in the dock first, and every change. */
+  getTrayIcons: () => Promise<MirroredIcon[] | null>;
+  onTrayIcons: (listener: (icons: MirroredIcon[] | null) => void) => Promise<() => void>;
+  /** A click on a mirrored icon, to its app; `menu` for the right button. */
+  clickTrayIcon: (id: number, menu: boolean) => Promise<void>;
+  /** Moved from the keyboard: to `slot`, saved. */
+  placeTrayIcon: (id: number, slot: IconSlot) => Promise<void>;
+}
+
+/** What the tray tiles ask of the core. */
+export interface TrayCore extends IconCore {
+  getTray: () => Promise<TrayView | null>;
+  onTray: (listener: (tray: TrayView) => void) => Promise<() => void>;
+  /** The sound tile's slider or wheel, 0 to 100. */
+  setVolume: (percent: number) => Promise<void>;
+  /** The sound tile's speaker. */
+  setMuted: (muted: boolean) => Promise<void>;
+  /**
+   * A click on a tile (or Enter on it): Wi-Fi, sound and battery open the
+   * Control Center above it (`anchor`, physical px), or close it if it is
+   * open from that tile.
+   */
+  openTile: (tile: TrayTile, anchor: PxRect, keyboard: boolean) => Promise<void>;
+  /** The panel open now, and every change: its tile shows Panel = Open. */
+  getPanel: () => Promise<PanelView | null>;
+  onPanel: (listener: (panel: PanelView | null) => void) => Promise<() => void>;
+  /** The clock's menu beside it (physical px), with "Show seconds". */
+  openClockMenu: (anchor: PxRect, keyboard: boolean) => Promise<void>;
+  /** The battery or sound tile's two-line tooltip beside it (physical px). */
+  showTooltip: (tile: TrayTile, anchor: PxRect) => Promise<void>;
+  hideTooltip: () => Promise<void>;
+  /** The tiles in a new order (all four, as saved): shown and saved. */
+  setTrayOrder: (order: TrayTile[]) => Promise<void>;
+  /** A mirrored icon's tooltip beside it (physical px). */
+  showIconTooltip: (id: number, anchor: PxRect) => Promise<void>;
+  /**
+   * The chevron before the icons: Hidden icons opens above it, or closes.
+   * `dragging`: an icon rests on it mid-drag, so it opens without taking
+   * the keyboard.
+   */
+  openHiddenIcons: (anchor: PxRect, keyboard: boolean, dragging: boolean) => Promise<void>;
+}
+
+/** What the Control Center, the clock's flyout and Hidden icons ask of the core. */
+export interface ControlCore extends IconCore {
+  getPanel: () => Promise<PanelView | null>;
+  onPanel: (listener: (panel: PanelView | null) => void) => Promise<() => void>;
+  getTray: () => Promise<TrayView | null>;
+  onTray: (listener: (tray: TrayView) => void) => Promise<() => void>;
+  getControl: () => Promise<ControlView | null>;
+  onControl: (listener: (control: ControlView | null) => void) => Promise<() => void>;
+  /** Panel `seq` is laid out at this size (CSS px): the core sizes, places and shows it. */
+  panelDrawn: (seq: number, width: number, height: number) => Promise<void>;
+  /** Esc: the panel closes. */
+  closePanel: (seq: number) => Promise<void>;
+  /** Panel `seq` has faded out (stage `leave`): its window can go. */
+  panelLeft: (seq: number) => Promise<void>;
+  setRadio: (radio: RadioTile, on: boolean) => Promise<void>;
+  setVolume: (percent: number) => Promise<void>;
+  setMuted: (muted: boolean) => Promise<void>;
+  setMicMuted: (muted: boolean) => Promise<void>;
+  setBrightness: (percent: number) => Promise<void>;
+  /** A playback device's id, from `ControlView.outputs`. */
+  setOutput: (id: string) => Promise<void>;
+  /** A tile Windows lets no app switch: its page in Windows Settings. */
+  openSettings: (tile: SettingsTile) => Promise<void>;
 }
 
 /** What a menu's card asks of the core. */
@@ -132,9 +238,10 @@ export const tauriCore: DockCore = {
   ready: () => commands.dockReady(),
   settled: () => commands.dockSettled(),
   openMenu: (keyboard) => commands.openDockMenu(keyboard),
-  dockPressed: () => commands.dockPressed(),
+  dockPressed: (onIcon, opener) => commands.dockPressed(onIcon, opener),
   returnKeyboard: () => commands.returnKeyboard(),
   setActive: (active) => commands.setDockActive(active),
+  setRaised: (lifted, icons) => commands.setDockRaised(lifted, icons),
   reportHoverFrame: (latencyUs) => commands.reportHoverFrame(latencyUs),
   reportMotion: (reduced) => commands.reportMotion(reduced),
   onPulse: (listener) =>
@@ -214,4 +321,70 @@ export const tauriFlyoutCore: FlyoutCore = {
       listener(event.payload);
     }),
   flyoutDrawn: (seq, width, height) => commands.flyoutDrawn(seq, width, height),
+};
+
+export const tauriTray: TrayCore = {
+  getTray: () => commands.getTray(),
+  onTray: (listener) =>
+    events.trayChanged.listen((event) => {
+      listener(event.payload);
+    }),
+  setVolume: (percent) => commands.setVolume(percent),
+  setMuted: (muted) => commands.setMuted(muted),
+  openTile: (tile, anchor, keyboard) => commands.openTrayTile(tile, anchor, keyboard),
+  getPanel: () => commands.getPanel(),
+  onPanel: (listener) =>
+    events.panelChanged.listen((event) => {
+      listener(event.payload);
+    }),
+  openClockMenu: (anchor, keyboard) => commands.openClockMenu(anchor, keyboard),
+  showTooltip: (tile, anchor) => commands.showTileTooltip(tile, anchor),
+  hideTooltip: () => commands.hideTooltip(),
+  setTrayOrder: (order) => commands.setTrayOrder(order),
+  getTrayIcons: () => commands.getTrayIcons(),
+  onTrayIcons: (listener) =>
+    events.trayIconsChanged.listen((event) => {
+      listener(event.payload);
+    }),
+  clickTrayIcon: (id, menu) => commands.clickTrayIcon(id, menu),
+  placeTrayIcon: (id, slot) => commands.placeTrayIcon(id, slot),
+  dragTrayIcon: (id, from, x, y) => commands.dragTrayIcon(id, from, x, y),
+  iconDropSlot: (slot) => commands.iconDropSlot(slot),
+  endTrayIconDrag: (id, from, x, y, own) => commands.endTrayIconDrag(id, from, x, y, own),
+  onIconDragged: (listener) =>
+    events.iconDragged.listen((event) => {
+      listener(event.payload);
+    }),
+  showIconTooltip: (id, anchor) => commands.showIconTooltip(id, anchor),
+  openHiddenIcons: (anchor, keyboard, dragging) => commands.openHiddenIcons(anchor, keyboard, dragging),
+};
+
+export const tauriControlCore: ControlCore = {
+  getTrayIcons: tauriTray.getTrayIcons,
+  onTrayIcons: tauriTray.onTrayIcons,
+  clickTrayIcon: tauriTray.clickTrayIcon,
+  placeTrayIcon: tauriTray.placeTrayIcon,
+  dragTrayIcon: tauriTray.dragTrayIcon,
+  iconDropSlot: tauriTray.iconDropSlot,
+  endTrayIconDrag: tauriTray.endTrayIconDrag,
+  onIconDragged: tauriTray.onIconDragged,
+  getPanel: tauriTray.getPanel,
+  onPanel: tauriTray.onPanel,
+  getTray: tauriTray.getTray,
+  onTray: tauriTray.onTray,
+  getControl: () => commands.getControl(),
+  onControl: (listener) =>
+    events.controlChanged.listen((event) => {
+      listener(event.payload);
+    }),
+  panelDrawn: (seq, width, height) => commands.panelDrawn(seq, width, height),
+  closePanel: (seq) => commands.closePanel(seq),
+  panelLeft: (seq) => commands.panelLeft(seq),
+  setRadio: (radio, on) => commands.setRadio(radio, on),
+  setVolume: tauriTray.setVolume,
+  setMuted: tauriTray.setMuted,
+  setMicMuted: (muted) => commands.setMicMuted(muted),
+  setBrightness: (percent) => commands.setBrightness(percent),
+  setOutput: (id) => commands.setOutput(id),
+  openSettings: (tile) => commands.openSettingsTile(tile),
 };

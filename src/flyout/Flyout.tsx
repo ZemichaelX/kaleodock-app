@@ -108,6 +108,16 @@ export function Flyout({ core }: FlyoutProps) {
       </div>
     );
   }
+  if (content.kind === "note") {
+    return (
+      <div ref={rootRef} className="flyout" {...lookAttributes(view.look)}>
+        <div className="tooltip tooltip-note kd-glass" role="tooltip" aria-label={`${content.title}, ${content.detail}`}>
+          <span className="tooltip-name">{content.title}</span>
+          <span className="tooltip-detail">{content.detail}</span>
+        </div>
+      </div>
+    );
+  }
   const count = windowCount(content.windows);
   return (
     <div ref={rootRef} className="flyout" {...lookAttributes(view.look)}>

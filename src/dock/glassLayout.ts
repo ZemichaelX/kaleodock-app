@@ -16,28 +16,64 @@ const innerSide: Record<DockPlacement["edge"], Side> = {
   right: "left",
 };
 
+/** The page's size in CSS pixels (`innerWidth`, `innerHeight`). */
+export interface Viewport {
+  width: number;
+  height: number;
+}
+
+/**
+ * How far the page reaches past the window's far side, in CSS px, given
+ * the window's physical size: WebView2 rounds the page up to whole CSS
+ * pixels, so at 125% a 108 px window holds an 87 px page (108.75 px),
+ * and anything anchored to the page's bottom or right sits that much
+ * outside the window. Always 0 to 2 px; anything else means the window
+ * has just been resized and its new size isn't known yet, and counts
+ * as 0 for that frame.
+ */
+export function overreach(page: number, windowPx: number, ratio: number): number {
+  const extra = page - windowPx / ratio;
+  return extra > 0 && extra < 2 ? extra : 0;
+}
+
 /**
  * Where the glass sits inside the dock window. The core sizes the window in
  * physical pixels; dividing by the device pixel ratio here keeps the glass
- * on exact pixels, so its top meets the reserved band at every scale.
+ * on exact pixels, so its top meets the reserved band at every scale. The
+ * far sides (bottom, right) are measured from the window's, not the
+ * page's (see `overreach`).
  *
  * The glass is anchored to the side of the window that stays put when the
  * window next changes size: the screen-edge side while space is reserved,
- * the glass is moving, or the window has grown (or is about to grow) inward
- * to make room for magnified icons; the inner side otherwise. A resize then
+ * the glass is moving, or the window has room inward for magnified icons
+ * (it always does once placed); the inner side otherwise. A resize then
  * never makes the glass jump. `holdEdge` is the UI's part of that: the glass
- * is moving, or the pointer is on the dock and the window grows next.
+ * is moving, or the pointer is on the dock.
  */
-export function glassStyle(placement: DockPlacement, ratio: number, holdEdge: boolean): CSSProperties {
-  const px = (physical: number) => `${String(physical / ratio)}px`;
+export function glassStyle(
+  placement: DockPlacement,
+  ratio: number,
+  holdEdge: boolean,
+  page: Viewport = { width: 0, height: 0 },
+): CSSProperties {
+  const css = (value: number) => `${String(value)}px`;
+  const px = (physical: number) => css(physical / ratio);
+  const beyond: Record<Side, number> = {
+    top: 0,
+    left: 0,
+    right: overreach(page.width, placement.windowWidthPx, ratio),
+    bottom: overreach(page.height, placement.windowHeightPx, ratio),
+  };
   const horizontal = placement.edge === "bottom" || placement.edge === "top";
   const style: CSSProperties = horizontal
-    ? { left: 0, right: 0, height: px(placement.glassPx) }
-    : { top: 0, bottom: 0, width: px(placement.glassPx) };
+    ? { left: 0, right: css(beyond.right), height: px(placement.glassPx) }
+    : { top: 0, bottom: css(beyond.bottom), width: px(placement.glassPx) };
   if (placement.reserve || holdEdge || placement.grownPx > 0) {
-    style[outerSide[placement.edge]] = px(placement.gapPx);
+    const side = outerSide[placement.edge];
+    style[side] = css(placement.gapPx / ratio + beyond[side]);
   } else {
-    style[innerSide[placement.edge]] = 0;
+    const side = innerSide[placement.edge];
+    style[side] = css(beyond[side]);
   }
   return style;
 }

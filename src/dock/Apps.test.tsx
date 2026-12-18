@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppClick, AppDragEnd, AppIcon, PxRect, DockAppInfo, DockCore, DockPlacement } from "../ipc/core";
 import { Apps, ENTER_WAIT_MS, appLabel } from "./Apps";
 import { SLIDE_MS } from "./magnify";
+import type { Box } from "./raised";
 import { PREVIEW_DWELL_MS, START_TOOLTIP_KEY, TOOLTIP_DWELL_MS } from "./usePreviewTrigger";
 import { readFileSync } from "node:fs";
 
@@ -29,6 +30,8 @@ function fakeCore(initial: DockAppInfo[], icons: AppIcon[] = []) {
     gapPx: 8,
     grownPx: 0,
     movePx: 0,
+    windowWidthPx: 0,
+    windowHeightPx: 0,
   };
   const core = {
     getPlacement: vi.fn(() => Promise.resolve(placement)),
@@ -37,6 +40,7 @@ function fakeCore(initial: DockAppInfo[], icons: AppIcon[] = []) {
     settled: vi.fn(() => Promise.resolve()),
     openMenu: vi.fn(() => Promise.resolve()),
     setActive: vi.fn(() => Promise.resolve()),
+    setRaised: vi.fn(() => Promise.resolve()),
     reportHoverFrame: vi.fn(() => Promise.resolve()),
     reportMotion: vi.fn(() => Promise.resolve()),
     onPulse: vi.fn(() => Promise.resolve(() => undefined)),
@@ -60,7 +64,7 @@ function fakeCore(initial: DockAppInfo[], icons: AppIcon[] = []) {
         iconsListener = undefined;
       });
     }),
-    dockPressed: vi.fn(() => Promise.resolve()),
+    dockPressed: vi.fn<DockCore["dockPressed"]>(() => Promise.resolve()),
     returnKeyboard: vi.fn(() => Promise.resolve()),
     clickApp: vi.fn<(key: string, click: AppClick) => Promise<void>>(() => Promise.resolve()),
     openAppMenu: vi.fn<(key: string, anchor: PxRect, keyboard: boolean, windowMenu: boolean) => Promise<void>>(() =>
@@ -661,6 +665,42 @@ describe("Apps drag to reorder", () => {
       fireEvent.pointerUp(button("A"), pointer(140, -40, 0));
       expect(core.dragApp).toHaveBeenLastCalledWith("a", { kind: "outside" });
       expect(order()).toEqual(["A", "B", "C"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("tells where the magnified icons reach while they grow, and nothing once they are back", async () => {
+    vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
+    try {
+      const fake = fakeCore(apps);
+      const onRaised = vi.fn<(boxes: readonly Box[]) => void>();
+      const view = render(<Apps core={fake.core} edge="bottom" onRaised={onRaised} />);
+      await settle();
+      layOut(view.container);
+      for (const slot of view.container.querySelectorAll<HTMLElement>("li[data-slot]")) {
+        Object.defineProperty(slot, "offsetTop", { value: 5, configurable: true });
+        Object.defineProperty(slot, "offsetHeight", { value: 50, configurable: true });
+      }
+      const list = screen.getByRole("list", { name: "Apps" });
+      fireEvent.pointerMove(list, { clientX: 75, clientY: 30 });
+      act(() => {
+        vi.advanceTimersToNextFrame();
+      });
+      // On A (50..100): its box is already at its full target, growing up
+      // from the slot's bottom, ahead of the spring that draws it.
+      const first = onRaised.mock.lastCall?.[0] ?? [];
+      const onA = first.find((box) => box.left < 75 && box.right > 75);
+      expect(onA?.bottom).toBe(55);
+      expect(onA && onA.bottom - onA.top).toBeGreaterThan(50 * 1.3);
+      act(() => {
+        vi.advanceTimersByTime(2000);
+      });
+      fireEvent.pointerLeave(list);
+      act(() => {
+        vi.advanceTimersByTime(2000);
+      });
+      expect(onRaised).toHaveBeenLastCalledWith([]);
     } finally {
       vi.useRealTimers();
     }

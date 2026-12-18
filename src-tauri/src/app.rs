@@ -16,7 +16,7 @@ use kaleo_core::win::{startup, watchdog};
 use taskbar_guard::windows::{RunOnceRecovery, WindowsShell};
 use taskbar_guard::{JournalStore, TaskbarGuard, WATCHDOG_EXE, paths};
 use tauri::webview::PageLoadEvent;
-use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri::{Manager, RunEvent, WindowEvent};
 use tracing::{error, info, warn};
 
 use crate::{dock, ipc, logging};
@@ -151,7 +151,14 @@ pub fn run() -> ExitCode {
         settings.taskbar.mode,
     )));
 
-    match build_and_run(&taskbar, settings.dock, watchdog, instance, signals) {
+    match build_and_run(
+        &taskbar,
+        settings.dock,
+        settings.tray_icons,
+        watchdog,
+        instance,
+        signals,
+    ) {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
             error!(%err, "Kaleo Dock could not start");
@@ -177,22 +184,18 @@ fn warm_up() -> ExitCode {
     let started = std::time::Instant::now();
     let app = tauri::Builder::default()
         .setup(move |app| {
-            WebviewWindowBuilder::new(app, "warm-up", WebviewUrl::App("index.html".into()))
-                .visible(false)
-                .skip_taskbar(true)
-                .focused(false)
-                .data_directory(dock::webview_data_dir())
-                .additional_browser_args(&dock::browser_args())
-                .on_page_load(move |window, payload| {
-                    if payload.event() == PageLoadEvent::Finished {
-                        info!(
-                            ms = started.elapsed().as_millis(),
-                            "WebView2 profile warmed"
-                        );
-                        window.app_handle().exit(0);
-                    }
-                })
-                .build()?;
+            crate::surfaces::build(
+                crate::surfaces::builder(app, "warm-up", "index.html", "Kaleo Dock warm-up")
+                    .on_page_load(move |window, payload| {
+                        if payload.event() == PageLoadEvent::Finished {
+                            info!(
+                                ms = started.elapsed().as_millis(),
+                                "WebView2 profile warmed"
+                            );
+                            window.app_handle().exit(0);
+                        }
+                    }),
+            )?;
             Ok(())
         })
         .build(tauri::generate_context!());
@@ -211,6 +214,7 @@ fn warm_up() -> ExitCode {
 fn build_and_run(
     taskbar: &SharedTaskbar,
     dock_settings: DockSettings,
+    tray_icons: kaleo_core::tray_places::TrayPlaces,
     watchdog: Option<watchdog::Starting>,
     instance: InstanceLock,
     signals: Option<Signals>,
@@ -237,9 +241,13 @@ fn build_and_run(
             crate::apps::attach(app.handle());
             crate::preview::attach(app.handle());
             crate::menu::attach(app.handle());
+            crate::panel::attach(app.handle());
+            crate::icon_drag::attach(app.handle());
             crate::flyout::attach(app.handle());
             crate::solid::start();
             crate::tone::start(app.handle());
+            crate::tray::start(app.handle(), dock_settings);
+            crate::tray_icons::start(app.handle(), tray_icons);
             dock::start(app.handle(), setup_taskbar, dock_settings, watchdog)?;
             startup::mark("setup_done");
             crate::shortcut::start(app.handle());

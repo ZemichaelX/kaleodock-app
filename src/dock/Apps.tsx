@@ -1,8 +1,9 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, MouseEvent } from "react";
 import type { DockAppInfo, DockCore, DockPlacement } from "../ipc/core";
 import { useApps } from "./useApps";
 import { useDrag } from "./useDrag";
+import type { Box } from "./raised";
 import { useMagnify } from "./useMagnify";
 import { restingSlotPx, slotPx, usePreviewTrigger } from "./usePreviewTrigger";
 import type { PreviewTrigger } from "./usePreviewTrigger";
@@ -170,6 +171,8 @@ function moveFocus(event: KeyboardEvent<HTMLUListElement>, vertical: boolean) {
 interface AppsProps {
   core: DockCore;
   edge: DockPlacement["edge"];
+  /** Told where the magnified icons are, every frame they move. */
+  onRaised?: (boxes: readonly Box[]) => void;
 }
 
 /**
@@ -177,7 +180,7 @@ interface AppsProps {
  * and running, as on the taskbar): icons, open-app dots, the app in front.
  * Any app can be dragged to a new place.
  */
-export function Apps({ core, edge }: AppsProps) {
+export function Apps({ core, edge, onRaised }: AppsProps) {
   const { apps, icons, move } = useApps(core);
   const list = useRef<HTMLUListElement>(null);
   const vertical = edge === "left" || edge === "right";
@@ -185,7 +188,8 @@ export function Apps({ core, edge }: AppsProps) {
   useEffect(() => {
     void core.reportMotion(reduced);
   }, [core, reduced]);
-  const magnify = useMagnify(list, vertical, !reduced);
+  const raise = useMemo(() => (onRaised ? { edge, report: onRaised } : null), [edge, onRaised]);
+  const magnify = useMagnify(list, vertical, !reduced, raise);
   const { refresh, setDrag, carry } = magnify;
   const preview = usePreviewTrigger(core);
   const drag = useDrag({ core, list, vertical, apps, move, setDrag, carry, onStart: preview.dismiss });
@@ -265,11 +269,17 @@ export function Apps({ core, edge }: AppsProps) {
     };
   }, [core]);
 
-  // Many apps on a small screen: slots shrink to fit the glass.
+  // Many apps on a small screen: first the tray's battery, Wi-Fi and sound
+  // go to icon only (Figma 392:21287, "they open up to the full tiles
+  // whenever there is room"), then the slots shrink to fit what is left.
   useLayoutEffect(() => {
     const element = list.current;
     const glass = element?.parentElement;
     if (!element || !glass) return;
+    const along = (box: Element) => {
+      const rect = box.getBoundingClientRect();
+      return vertical ? rect.height : rect.width;
+    };
     const fit = () => {
       element.style.setProperty("--app-fit", "1");
       const room = vertical ? glass.clientHeight : glass.clientWidth;
@@ -284,14 +294,36 @@ export function Apps({ core, edge }: AppsProps) {
       for (const slot of element.querySelectorAll<HTMLElement>("li[data-entering]")) {
         need -= (vertical ? slot.offsetHeight : slot.offsetWidth) + gap;
       }
-      const fitTo = need > 0 ? Math.min(1, (room - padding) / need) : 1;
+      let free = room - padding;
+      const tray = glass.querySelector<HTMLElement>(":scope > .tray");
+      if (tray) {
+        delete tray.dataset.layout;
+        if (!vertical && need + along(tray) > free) tray.dataset.layout = "icon";
+        free -= along(tray);
+      }
+      const fitTo = need > 0 ? Math.min(1, free / need) : 1;
       element.style.setProperty("--app-fit", String(Math.max(0.5, fitTo)));
     };
     fit();
     const observer = new ResizeObserver(fit);
     observer.observe(glass);
+    // The tray arrives once the core has read it, and changes width with
+    // the clock's seconds or a network's name.
+    let watched: Element | null = null;
+    const watchTray = () => {
+      const tray = glass.querySelector(":scope > .tray");
+      if (tray === watched) return;
+      if (watched) observer.unobserve(watched);
+      if (tray) observer.observe(tray);
+      watched = tray;
+      fit();
+    };
+    watchTray();
+    const children = new MutationObserver(watchTray);
+    children.observe(glass, { childList: true });
     return () => {
       observer.disconnect();
+      children.disconnect();
     };
   }, [apps.length, entering, vertical]);
 

@@ -82,6 +82,19 @@ describe("Flyout", () => {
     expect(screen.getByRole("tooltip").getAttribute("aria-label")).toBe("Telegram, 2 windows");
   });
 
+  it("shows a tile's two-line note, the detail in the secondary ink", async () => {
+    const { container } = await mounted({
+      seq: 6,
+      content: { kind: "note", title: "82%, Balanced", detail: "About 5h 10m left" },
+      look: { dark: false, guard: false },
+    });
+    expect(container.querySelector(".tooltip-note .tooltip-name")?.textContent).toBe("82%, Balanced");
+    expect(container.querySelector(".tooltip-note .tooltip-detail")?.textContent).toBe(
+      "About 5h 10m left",
+    );
+    expect(screen.getByRole("tooltip")).toBeTruthy();
+  });
+
   it("goes with None", async () => {
     const { emit } = await mounted({
       seq: 5,

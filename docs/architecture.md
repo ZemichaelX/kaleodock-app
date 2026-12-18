@@ -124,16 +124,34 @@ are never on screen together share a window. See "Measurements" for why.
 - **Settings** (step 7): a web view created on open and destroyed on close, so
   it costs nothing while closed.
 
-The dock window never covers transparent space over another app: a WebView2
-window takes clicks on its transparent pixels too, so any margin around the
-glass would swallow clicks meant for the app behind it (a maximised
-browser's scrollbar arrow, for example). Hover magnification grows icons
-beyond the glass, so while the pointer is on the dock the window grows
-16 DIP (on the M dock, scaled with the size) away from the screen edge, and
-shrinks 320 ms after the pointer leaves, once the icons are back. The glass
-stays anchored to the screen-edge side while the window is grown or about
-to grow (`grownPx` in the placement), so it never moves. The shell's
-"position changed" echo of these resizes is not counted as a fight.
+The dock window never takes clicks over another app: a WebView2 window
+takes clicks on its transparent pixels too, so any margin around the glass
+would swallow clicks meant for the app behind it (a maximised browser's
+scrollbar arrow, for example). Hover magnification grows icons beyond the
+glass, so the window always has 16 DIP (on the M dock, scaled with the
+size) of room on its inner side, and the glass is anchored to the
+screen-edge side (`grownPx` in the placement). The window is clipped (its
+region) to the glass's band plus a box for each icon magnify has grown
+past the glass, which the page reports every frame they move
+(`src/dock/raised.ts`, `set_dock_raised`; a box is counted at the bigger of
+its spring and its target, so it is ahead of the icon as it grows). So the
+clear room above the icons neither shows nor takes the pointer, magnified
+or not: a click there reaches the window behind at once, as on the
+taskbar. During a drag (something lifted into the room) and while the
+dock moves the whole window is unclipped; a drag's lift clips again 250 ms
+after it lands. The same shape answers "is the pointer on the dock" for
+the previews and the icon drag (`dock::takes_pointer`). Only the clip
+changes: the window was once resized for hover instead, and Windows
+showed one frame of the old picture in the new rectangle at every
+crossing (the dock a room's height too high, icons
+dimmed). CI watches frames across 40 crossings for that, and clicks just
+above a magnified icon, which must reach the window behind (`design.ps1`).
+
+Anything that measures the dock (auto-hide's "a window is in the way",
+fullscreen detection, the Island's position, popups' anchors) uses the
+glass (`Geometry.glass`, `placed.glass`), never the window: the window is
+taller than the glass by the room, and the reservation is the glass and
+its gap only.
 
 ## Reserved space
 
@@ -151,6 +169,16 @@ scale and then added, so the band's inner edge is exactly the glass's top at
 every scale (a unit test checks this from 100% to 350% on every edge). The
 UI lays the glass out from the core's physical pixel values for the same
 reason. The Windows 11 taskbar reserves 48 at 100%.
+
+WebView2 rounds the page up to whole CSS pixels: when the window's physical
+size over the scale is not a whole number (86 px at 125% is 68.8 CSS px), the
+page is 69 CSS px and its bottom 0.2 CSS px lie past the window's edge. A glass
+anchored to the page's bottom would then sit up to 2 physical px low, and
+the row between a maximised window and the glass would show the desktop. So
+the core also sends the window's physical size, and the UI measures the far
+sides (bottom and right) from the window, not the page (`overreach` in
+`glassLayout.ts`). The CI safety suite reads the screen row at the band's
+inner edge and checks that it is drawn glass, not the bare desktop.
 
 | Dock size | Height (DIP) | 100% | 125% | 150% | 175% | Share of a 1080 p screen at 100% |
 |---|---|---|---|---|---|---|
@@ -416,8 +444,9 @@ runs (Dark ink, no restart) and a mid-grey one (Windows decides).
 When Windows' "Transparency effects" (Settings > Personalization > Colors)
 is off, every surface is drawn solid: the dock, its tiles, the menus, the
 previews, the tooltip and an app dragged off the dock all take
-`surface/cover` (Light #F8F6F1, Dark #181A1F; Figma 811:102608 and
-811:102613) in place of the Clear glass fill, and keep their rim,
+`surface/cover` in Figma's Surface mode Solid, which is page/raised (Light
+#F8F6F1, Dark #181A1F; Figma 811:102608 and 811:102613), in place of the
+Clear glass fill, and keep their rim,
 highlight, shade and shadow. The popups' window drops Windows' blur behind
 it, which the solid fill would cover anyway.
 
@@ -425,8 +454,8 @@ it, which the solid fill would cover anyway.
   `WM_SETTINGCHANGE`, which Settings broadcasts when the switch moves. No
   thread, no timer: at idle it costs nothing, and one byte of state.
 - A change goes to every page at once as `SolidChanged`; each page sets
-  `data-solid` on its root (`src/styles/solid.ts`) and `glass.css` swaps the
-  fill. A page asks `getSolid` once before its first frame (a call of about
+  `data-surface="solid"` on its root (`src/styles/solid.ts`) and
+  `glass.css` swaps the fill. A page asks `getSolid` once before its first frame (a call of about
   a millisecond), so it never shows the wrong one first. What is on screen,
   a menu included, changes in place: no restart, nothing reopens. A popup
   open through the switch to solid takes the dock's tone too.
@@ -439,6 +468,106 @@ The design job switches the setting off and on again while the dock runs,
 over the light and the dark wallpaper, with a menu open through the
 switch. It measures each surface's fill against `surface/cover`, checks the
 dock is glass again afterwards, and shoots every state.
+
+## Tray tiles
+
+The battery, Wi-Fi, sound and clock tiles at the dock's end (Figma 425:22901,
+hover and press 431:24357). One thread (`src-tauri/src/tray.rs`) owns the
+readers and sleeps on a channel; Windows' own notifications wake it, it
+re-reads only the part that changed and sends `TrayChanged` only when the
+view differs. Nothing polls.
+
+| Tile | Read with | Woken by |
+|---|---|---|
+| Battery | `GetSystemPowerStatus` | `PowerSettingRegisterNotification` (callback) for the percentage left and the power source |
+| Wi-Fi | WLAN API for the radio and the adapter's state; WinRT `NetworkInformation` for the connected network's name and signal bars (no location permission needed) | `WlanRegisterNotification` (ACM and MSM, scan results ignored) and `NetworkStatusChanged` |
+| Wired | WinRT `NetworkInformation`: the internet connection profile's adapter type (Ethernet) and how far it reaches | `NetworkStatusChanged` |
+| Sound | Core Audio: the default playback device, its volume, mute and form factor (headphones or speakers) | `IMMNotificationClient` (device added, removed, new default) and `IAudioEndpointVolumeCallback` |
+| Clock | The user's locale and short time pattern (12 or 24 hours) | `WM_SETTINGCHANGE`; the page ticks on a timer set to the next minute (or second, with seconds on) |
+
+- A part the PC doesn't have is left out: no battery on a desktop, no
+  playback device.
+- The network tile shows Wi-Fi or wired, as Windows does: Windows' own
+  Ethernet glyph (from its icon font) when the internet goes over the
+  cable, even with Wi-Fi connected too, or when Wi-Fi isn't connected and
+  a cable reaches the local network ("No internet"). A PC without Wi-Fi
+  always shows the wired glyph ("Not connected" without a cable).
+- Two-line tooltips (Figma 431:24357) after the dock's usual rest: the
+  battery's percentage and power mode over the time left or to full
+  (Windows' own estimate; the power mode from `PowerGetEffectiveOverlayScheme`),
+  and the sound's device and interface name over the volume. The tray
+  thread writes the text when asked (`showTileTooltip`), so it never goes
+  stale, and the popups' window shows it as a `note`.
+- The volume slider and the mute button go back through the same thread
+  (`setVolume`, `setMuted`), and Windows' own volume notification updates
+  every view, so the flyout, keys and the tile never disagree.
+- A click opens Windows' own panel for now (battery saver, the network
+  list, sound settings, the notification centre) until the Control Center
+  lands. Right-click on the clock: Show seconds or Hide seconds, and Date
+  and time settings.
+- The tiles can be reordered: dragged along the tray (the others slide
+  to open its place; the volume slider keeps its own drag), or moved one
+  place with Alt+Shift and an arrow while one has the focus, as apps are.
+  Narrator says where it went. The order is `dock.trayOrder` in
+  settings.json, all four tiles, Windows' order to start. A tile the PC
+  lacks keeps its place in the list, so it comes back there; a hand edit
+  with a name we don't know or a tile left out is mended, not rejected.
+- "Show seconds" is `dock.clockSeconds` in settings.json: saved from the
+  menu, applied live, also when the file is edited by hand.
+- The log has state changes (charging, Wi-Fi off or connected, headphones,
+  clock format), never a network's name.
+- Short of room (more apps than fit), battery, Wi-Fi and sound become bare
+  glyphs and the clock keeps its time; on a side edge they stack, and the
+  seconds go on a line of their own.
+- The bench build takes `KALEO_TRAY_SAMPLE`, a tray as JSON, so the design
+  job can shoot every state on a runner with no battery or Wi-Fi.
+
+## Control Center (plumbing)
+
+The Control Center's state and actions, ready for its UI. Its readers live
+on the tray thread but only while the Control Center watches
+(`watchControl(true)` on open, `false` on close): a PC that never opens it
+loads none of them, and closed, none of them wakes the thread.
+`ControlChanged` carries the whole view, or `null` once it stops watching;
+`getControl` gives it to a page that reloads.
+
+| Part | Read and set with | Woken by | When it can't |
+|---|---|---|---|
+| Wi-Fi and Bluetooth | WinRT `Windows.Devices.Radios` (the API Windows' own quick settings use; no admin) | `Radio.StateChanged` | Off by a hardware switch or airplane mode shows as `disabled`; a refused switch (Privacy, "Let apps control device radios" off) opens Windows' page for that radio |
+| Brightness | The display driver's brightness controls on `\\.\LCD`, snapped to the levels the screen supports | `GUID_VIDEO_CURRENT_MONITOR_BRIGHTNESS` power notification | No built-in screen: no slider. A refused set opens Windows' display page. External monitors are not covered |
+| Battery saver | `GetSystemPowerStatus` | `GUID_POWER_SAVING_STATUS` power notification | Windows has no public way for an app to switch it: the tile opens Windows' page |
+| Playback devices | Core Audio: every active playback device, its name and form factor, which is the default | The tray's own `IMMNotificationClient` | Switching uses Windows' undocumented `IPolicyConfig` (apps and media roles, like the Sound panel's "Set Default"; the default for calls is left alone). If it fails or the default didn't change, Windows' sound settings open |
+| Airplane mode, Do not disturb, night light | Not read | | Each tile opens Windows' own page (`openSettingsTile`) |
+| Volume | `TrayView.sound`, as for the tile | | |
+
+- Every refused action ends on Windows' page for it, never on a tile that
+  silently does nothing.
+- The log has what was switched and whether it worked, never a device's
+  or a network's name.
+- `crates/core/tests/control_windows.rs` runs the readers on the CI
+  machines and checks that `IPolicyConfig` is still there (a made-up
+  device is refused by the call, not because the class or the interface
+  is gone).
+
+## Other apps' tray icons and Hidden icons
+
+Mirrored from Explorer's notification area by a UI Automation thread
+(`src-tauri/src/tray_icons.rs`; the full account is in
+docs/tray-research.md). Which icons show in the dock and which in the
+Hidden icons flyout is Kaleo's own list (`kaleo_core::tray_places`,
+`trayIcons` in settings.json), never Windows' settings.
+
+- `TrayIconsChanged` carries every icon in order, the dock's first, each
+  with `hidden`; the dock draws the shown ones after the chevron, the
+  flyout (a panel in the popups' window, `PanelKind::Hidden`) the rest.
+- A drag between the two windows goes through the core
+  (`src-tauri/src/icon_drag.rs`): the source page keeps the pointer and
+  sends screen positions (`dragTrayIcon`); the core hit-tests the flyout,
+  then the dock, and sends `IconDragged` to the other page, which draws
+  the place and answers with `iconDropSlot`. `endTrayIconDrag` places the
+  icon (`placeTrayIcon`), saved on a short-lived thread.
+- The flyout opened mid-drag (resting on the chevron) leaves the keyboard
+  where it is, so the drag isn't broken, and takes it after the drop.
 
 ## Event flow
 
@@ -455,7 +584,10 @@ Nothing polls. Every reaction starts from a Windows event:
 | `WM_DISPLAYCHANGE`, `WM_DPICHANGED` | dock window subclass | Re-claims the band at the new size and scale |
 | `PBT_APMRESUMEAUTOMATIC` | dock window subclass | Re-asserts the hide and the band after sleep |
 | `WM_ENDSESSION` | dock window subclass | Restores the taskbar before sign-out or shutdown |
-| `WM_SETTINGCHANGE`, `WM_SYSCOLORCHANGE` | dock window subclass | Transparency effects are read again; if they changed, every surface turns solid or back to glass. The tone looks at the wallpaper again (a new wallpaper, a slideshow step and a new app theme all arrive this way); the shadow is redrawn if its look changed and hidden in high contrast |
+| `WM_SETTINGCHANGE`, `WM_SYSCOLORCHANGE` | dock window subclass | Transparency effects and the clock's format are read again; if they changed, every surface turns solid or back to glass. The tone looks at the wallpaper again (a new wallpaper, a slideshow step and a new app theme all arrive this way); the shadow is redrawn if its look changed and hidden in high contrast |
+| Battery level or power source changes | power callback, to the tray thread | The battery tile is read again |
+| WLAN notification, `NetworkStatusChanged` | the tray thread | The Wi-Fi tile is read again |
+| Default playback device changes, volume or mute changes | Core Audio callbacks, to the tray thread | The sound tile is read again |
 | A file in the data folder changes | settings thread, blocked in `WaitForSingleObject` | Re-reads `settings.json`, applies dock changes live |
 | Named event `Local\KaleoDock.Quit` | app, blocked on a thread | Clean exit (`kaleo-dock.exe --quit`, the installer) |
 | Named event `Local\KaleoDock.Show` | the same thread | A second launch: the dock pulses and sets `Local\KaleoDock.Shown` so that copy exits at once. Once Settings exists (step 7), a second launch opens it instead |
@@ -466,8 +598,8 @@ message.
 
 Core to UI: the core owns each domain's state and pushes changes as typed
 events (`DockPlacementChanged`, `AppsChanged`, `AppIconsAdded`,
-`PreviewChanged`, `SolidChanged`). The UI listens first, then asks once
-(`getDockPlacement`, `getApps`, `getAppIcons`, `getPreview`, `getSolid`), and an event wins over an answer
+`PreviewChanged`, `SolidChanged`, `TrayChanged`, `ControlChanged`). The UI listens first, then asks once
+(`getDockPlacement`, `getApps`, `getAppIcons`, `getPreview`, `getSolid`, `getTray`, `getControl`), and an event wins over an answer
 still on its way. `DockPlacement` carries the edge, the size, the setting,
 the glass's depth and gap and the hover room in physical pixels.
 `DockPulse` asks for the second-launch pulse (a 360 ms dip and glow,
@@ -692,12 +824,32 @@ global auto-hide setting); per-screen docks come later.
 
 ## Design tokens
 
-`design/tokens.json` was pulled from the Figma Foundations page (file
-`z9CWaJptH31WsgsGn3m8hi`). `pnpm tokens` generates `src/styles/tokens.css`
-(CSS variables, Light and Dark), `src/design/tokens.ts` and
-`crates/core/src/tokens.rs` (dock heights, both gaps, inset, radius and the
-shadow, for the AppBar, the window and the shadow bitmap). The generator
-refuses `#FFFFFF`; a test scans the UI for it too.
+Two sources, one generator (`pnpm tokens`, `scripts/gen-tokens.mjs`):
+
+- `design/tokens.json` is the Figma export (file `z9CWaJptH31WsgsGn3m8hi`,
+  handed over in `design-handoff/tokens/`), copied byte for byte: every
+  collection, mode, text style and effect style. Replace the file with a new
+  export; never edit it.
+- `design/app-tokens.json` holds only what Figma has no variable for: the
+  dock's geometry (heights, gaps, inset, radius) and motion.
+
+A CSS name in both is an error, so a value lives in one place and the app
+can't drift from Figma. The generator writes `src/styles/tokens.css`,
+`src/design/tokens.ts` and `crates/core/src/tokens.rs` (dock geometry, the
+tone inks and fills, and the Clear/Surface shadow, for the AppBar, the
+window and the shadow bitmap). CI regenerates them and fails if they differ.
+The generator refuses `#FFFFFF`; a test scans the UI for it too.
+
+Modes are attributes, as in Figma: `data-scene`, `data-tone`,
+`data-surface` (Glass, Guard, Solid) and `data-context` (App, Site). The
+defaults (Desktop, Light or Dark as Windows says, Glass, App) sit on
+`:root`, so an attribute on the root element wins. An alias into a
+primitive is written out; an alias into another collection stays a `var()`.
+Because a `var()` in a custom property resolves where it is declared,
+Surface and Context, which alias Tone, are declared again on every element
+with its own `data-tone`. The Scene goes on the root element only: the app
+sets `data-scene="focus"` there today, which keeps the teal it had before
+Scenes, until the Scenes step switches it.
 
 ## Files on disk
 
@@ -708,7 +860,7 @@ settings; the uninstaller's "Also remove my settings" checkbox (or
 
 | File | Written how |
 |---|---|
-| `settings.json` | Version 3 (v1 gained the `dock` section: size and "Keep windows clear of the dock"; v3 the `apps` section: pinned apps, and whether the taskbar's pins were copied in). Migrated on load, atomic write (temp file, flush, rename). A damaged file is kept as `settings.corrupt-<time>.json` and defaults are used. A file from a newer version is never overwritten. |
+| `settings.json` | Version 7 (v2 gained the `dock` section: size and "Keep windows clear of the dock"; v3 the `apps` section: pinned apps, and whether the taskbar's pins were copied in; v4 copies packaged pins in again; v5 the clock's `clockSeconds`; v6 the tray tiles' `trayOrder`; v7 `trayIcons`: which of other apps' tray icons show in the dock and which in Hidden icons, by program). Migrated on load, atomic write (temp file, flush, rename). A damaged file is kept as `settings.corrupt-<time>.json` and defaults are used. A file from a newer version is never overwritten. |
 | `taskbar-journal.json` | Atomic write; exists only while the taskbar is hidden |
 | `logs\kaleo.log`, `logs\watchdog.log` | Rotating, 1 MB x 4 and 128 KB x 2. Local only. "Copy diagnostics" in the dock menu copies the last 200 lines, versions and settings, with the user's profile path masked |
 | `WebView2\` | The shared WebView2 profile |

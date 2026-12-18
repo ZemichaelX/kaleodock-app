@@ -137,7 +137,7 @@ fn item_string(
 }
 
 /// Reads and frees a string the shell allocated.
-fn take_string(text: PWSTR) -> Option<String> {
+pub(crate) fn take_string(text: PWSTR) -> Option<String> {
     // SAFETY: `text` is a NUL-terminated string from the shell.
     let string = unsafe { text.to_string() }.ok();
     // SAFETY: allocated with CoTaskMemAlloc by the shell, freed once here.

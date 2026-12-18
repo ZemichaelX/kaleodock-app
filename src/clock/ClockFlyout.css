@@ -1,0 +1,152 @@
+/* The clock's flyout (Figma 882:43448): the Control Center's panel
+   (ControlCenter.css `.cc`, the shared glass) at 320 px, its parts 14 px
+   apart. The time in Display/M, the date in Text/Label; the month in
+   Text/Title over its week in Text/Caption, with two 28 px round arrows;
+   then the month, seven equal columns of 28 px rounds, today in
+   accent/mark. */
+.cc.cc-clock {
+  width: 320px;
+}
+
+.cf-main {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.cf-now {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  white-space: nowrap;
+}
+
+.cf-time {
+  font-family: var(--kd-type-display-m-family);
+  font-size: var(--kd-type-display-m-size);
+  font-weight: var(--kd-type-display-m-weight);
+  line-height: var(--kd-type-display-m-line);
+  letter-spacing: var(--kd-type-display-m-tracking);
+  font-variant-numeric: tabular-nums;
+  text-box: trim-both cap alphabetic;
+}
+
+.cf-date,
+.cf-week {
+  color: var(--kd-ink-secondary);
+}
+
+.cf-divider {
+  height: 1px;
+  background: var(--kd-line-divider);
+}
+
+.cf-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cf-month {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.cf-month-name {
+  font-family: var(--kd-type-text-title-family);
+  font-size: var(--kd-type-text-title-size);
+  font-weight: var(--kd-type-text-title-weight);
+  line-height: var(--kd-type-text-title-line);
+  letter-spacing: var(--kd-type-text-title-tracking);
+}
+
+.cf-week,
+.cf-grid th {
+  font-family: var(--kd-type-text-caption-family);
+  font-size: var(--kd-type-text-caption-size);
+  font-weight: var(--kd-type-text-caption-weight);
+  line-height: var(--kd-type-text-caption-line);
+  letter-spacing: var(--kd-type-text-caption-tracking);
+}
+
+.cf-step {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 14px;
+  background: var(--kd-fill-well);
+}
+
+/* Figma's Chevron up (Fluent, 16), turned to point back and on, in the
+   current ink. */
+.cf-chevron {
+  width: 16px;
+  height: 16px;
+  background: currentColor;
+  mask: url("../control/icons/chevron-up-16.svg") center / contain no-repeat;
+}
+
+.cf-chevron-back {
+  transform: rotate(-90deg);
+}
+
+.cf-chevron-on {
+  transform: rotate(90deg);
+}
+
+/* Seven equal columns; the weekdays' row, then 4 px between weeks. Each
+   day is a 28 px round 4 px down, with 10 px under it where the event dot
+   (4 px, 2 px below) will go. */
+.cf-grid {
+  width: 100%;
+  margin: -4px 0;
+  border-collapse: separate;
+  border-spacing: 0 4px;
+  table-layout: fixed;
+  text-align: center;
+}
+
+.cf-grid th {
+  padding: 0;
+  color: var(--kd-ink-secondary);
+}
+
+.cf-grid td {
+  padding: 4px 0 10px;
+}
+
+.cf-day {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 14px;
+  vertical-align: top;
+  font-variant-numeric: tabular-nums;
+}
+
+.cf-grid td[data-outside] .cf-day {
+  color: var(--kd-ink-tertiary);
+}
+
+.cf-grid td[aria-current="date"] .cf-day {
+  background: var(--kd-accent-mark);
+  color: var(--kd-page-raised);
+}
+
+@media (forced-colors: active) {
+  .cf-chevron {
+    background: ButtonText;
+  }
+
+  .cf-grid td[aria-current="date"] .cf-day {
+    background: Highlight;
+    color: HighlightText;
+  }
+}
