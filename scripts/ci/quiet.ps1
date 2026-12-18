@@ -90,7 +90,14 @@ function Start-QuietDock {
     Wait-Until -TimeoutMs 10000 -What 'panels ready' -Condition { (Read-LogSince $at) -match 'panels ready' } | Out-Null
     $line = ((Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'quiet: ready' } | Select-Object -First 1)
     Write-Host "  log | $("$line".Trim())"
-    Assert ($line -match 'windows=true') "the dock should reach Windows' own Do Not Disturb here ($line)"
+    if ($line -notmatch 'windows=true') {
+        # Windows' object didn't answer at start-up (its server can fail to
+        # start here): the dock tries again when the Control Center opens.
+        Open-ControlCenter
+        Wait-Until -TimeoutMs 30000 -What 'quiet reached later' -Condition { (Read-LogSince $at) -match "quiet: Windows' Do Not Disturb reached" } | Out-Null
+        Write-Host '  log | reached on the Control Center open'
+        Close-Panel
+    }
     return $run
 }
 

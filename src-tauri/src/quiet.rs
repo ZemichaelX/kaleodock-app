@@ -9,7 +9,9 @@
 //!
 //! The route is undocumented, so it is checked at start-up. Where it is
 //! missing the tile switches Kaleo-only quiet instead, says so, and links to
-//! Windows' own setting.
+//! Windows' own setting. Windows' object can also fail to answer for a
+//! while (its server failing to start); each Control Center open then tries
+//! again.
 //!
 //! Every call to Windows' setting runs on a thread of its own ("quiet"),
 //! never on the tray thread: the route is undocumented, and if it ever stalls
@@ -83,11 +85,10 @@ impl Quiet {
         *self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Asks for Windows' setting again (the Control Center opened).
+    /// Asks for Windows' setting again (the Control Center opened), or, if
+    /// Windows didn't answer yet, tries to reach it again.
     pub fn read(&self) {
-        if self.view().windows {
-            self.ask(Request::Read);
-        }
+        self.ask(Request::Read);
     }
 
     /// The tile: switches Windows' Do Not Disturb on the quiet thread, or
@@ -119,28 +120,25 @@ fn work(
     // SAFETY: this thread's first COM call; it stays initialised for the
     // thread's life.
     let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
-    log_restore("start-up", guard().restore());
-    let restore_ms = u64::try_from(begun.elapsed().as_millis()).unwrap_or(u64::MAX);
-    let read = guard().is_on();
-    if let Err(err) = &read {
-        warn!(%err, "quiet: Windows' Do Not Disturb can't be switched here; Kaleo-only quiet");
-    }
-    let windows = read.is_ok();
-    let on = {
-        let mut state = state.lock().unwrap_or_else(PoisonError::into_inner);
-        state.windows = windows;
-        // Kaleo-only quiet switched while this thread was starting stays.
-        state.on = read.unwrap_or(state.on);
-        state.on
-    };
+    let (windows, restore_ms) = reach(state, "start-up");
+    let on = state.lock().unwrap_or_else(PoisonError::into_inner).on;
     let ms = u64::try_from(begun.elapsed().as_millis()).unwrap_or(u64::MAX);
     info!(windows, on, ms, restore_ms, "quiet: ready");
     changed();
-    if !windows {
-        return;
-    }
-    let mut watching = watch(watcher);
+    let mut reached = windows;
+    let mut watching = reached && watch(watcher);
     while let Ok(request) = requests.recv() {
+        if !reached {
+            // Windows' object didn't answer before (its server can fail to
+            // start): each Control Center open tries again.
+            reached = reach(state, "a later try").0;
+            if reached {
+                info!("quiet: Windows' Do Not Disturb reached");
+                watching = watch(watcher);
+                changed();
+            }
+            continue;
+        }
         if let Request::Set(on) = request {
             match guard().set(on) {
                 Ok(()) => info!(on, "quiet: Do Not Disturb switched"),
@@ -160,6 +158,24 @@ fn work(
         watching = watching || watch(watcher);
         changed();
     }
+}
+
+/// Puts back a setting an earlier run left changed, then reads Windows'
+/// own, into `state`. Returns whether Windows answered, and how long the
+/// put-back took in ms.
+fn reach(state: &Mutex<QuietView>, why: &'static str) -> (bool, u64) {
+    let begun = Instant::now();
+    log_restore(why, guard().restore());
+    let restore_ms = u64::try_from(begun.elapsed().as_millis()).unwrap_or(u64::MAX);
+    let read = guard().is_on();
+    if let Err(err) = &read {
+        warn!(why, %err, "quiet: Windows' Do Not Disturb didn't answer; Kaleo-only quiet for now");
+    }
+    let mut state = state.lock().unwrap_or_else(PoisonError::into_inner);
+    state.windows = read.is_ok();
+    // Kaleo-only quiet switched meanwhile stays.
+    state.on = read.unwrap_or(state.on);
+    (state.windows, restore_ms)
 }
 
 /// Starts the watcher once Windows has a saved setting to watch; false

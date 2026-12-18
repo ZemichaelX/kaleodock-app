@@ -949,6 +949,9 @@ function Test-TrayTiles {
                     [void](Wait-Button $sample.Name 5000)
                     Assert ($null -ne $script:found) "$script:prefix $($sample.Shot): the battery tile reads $($sample.Name)"
                     if ($sample.Quiet) {
+                        # Windows' quiet-hours object takes seconds to answer a
+                        # new process on this runner.
+                        Wait-Until -TimeoutMs 30000 -What 'quiet ready' -Condition { (Read-LogSince $at) -match 'quiet: ready' } | Out-Null
                         [void](Wait-Button 'Do not disturb is on$' 5000)
                         Assert ($null -ne $script:found) "$script:prefix $($sample.Shot): the clock says Do not disturb is on"
                     }

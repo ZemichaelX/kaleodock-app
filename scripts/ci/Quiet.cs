@@ -10,8 +10,18 @@ namespace KaleoCi {
         [PreserveSig] int put_UserSelectedProfile([MarshalAs(UnmanagedType.LPWStr)] string profile);
     }
     public static class Quiet {
+        // The object's server can fail to start on this runner (Windows
+        // Server): CO_E_SERVER_EXEC_FAILURE. A few tries, a second apart.
         static IQuietHoursSettings Make() {
-            return (IQuietHoursSettings)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("f53321fa-34f8-4b7f-b9a3-361877cb94cf"), true));
+            var type = Type.GetTypeFromCLSID(new Guid("f53321fa-34f8-4b7f-b9a3-361877cb94cf"), true);
+            for (int attempt = 1; ; attempt++) {
+                try {
+                    return (IQuietHoursSettings)Activator.CreateInstance(type);
+                } catch (COMException e) when (e.HResult == unchecked((int)0x80080005) && attempt < 4) {
+                    Console.WriteLine("  (Windows' quiet-hours server didn't start, try " + attempt + ")");
+                    System.Threading.Thread.Sleep(1000);
+                }
+            }
         }
         // Each object is let go at once: the checks poll for seconds, and
         // objects left for the garbage collector would pile up in the
