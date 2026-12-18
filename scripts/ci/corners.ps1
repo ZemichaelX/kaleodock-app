@@ -181,6 +181,15 @@ $apps = @(
 )
 Start-Sleep -Seconds 2
 
+# 150% and 175% need room: Windows offers a scale only while the screen
+# stays at least 1024 x 720 points, and the runner's own screen allows 125%
+# at most.
+$original = Get-DisplayResolution
+$resized = Set-DisplayResolution 1920 1080
+$now = Get-DisplayResolution
+Note "Screen $($now.Width) x $($now.Height) (was $($original.Width) x $($original.Height), change result $resized)"
+$script:unapplied = 0
+
 $looks = @(
     @{ Look = 'Light'; Backdrop = '#ECE8E0'; Theme = 'light'; Glass = $true }
     @{ Look = 'Dark'; Backdrop = '#3A3F4A'; Theme = 'dark'; Glass = $true }
@@ -191,7 +200,9 @@ try {
         Set-DisplayScale $percent
         Start-Sleep -Seconds 2
         $script:scale = $percent / 100
+        $skip = $false
         foreach ($look in $looks) {
+            if ($skip) { continue }
             Note "### $Name, $percent%, $($look.Look)"
             Set-AppTheme $look.Theme
             Set-Transparency $look.Glass
@@ -200,6 +211,17 @@ try {
             $run = Start-Dock $dock
             try {
                 Wait-Until -TimeoutMs 15000 -What 'popups ready' -Condition { (Read-LogSince $at) -match 'panels ready' } | Out-Null
+                # The scale the dock really has, which Windows may have
+                # refused to change.
+                $dpi = [KaleoCi.Native]::GetDpiForWindow((Get-DockHwnd))
+                if ([math]::Round($dpi * 100 / 96) -ne $percent) {
+                    Note "  - $percent% not applied: the dock is at $([math]::Round($dpi * 100 / 96))%, so nothing at this scale is judged"
+                    $script:unapplied++
+                    $skip = $true
+                    continue
+                }
+                $glass = @((Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'backdrop:' })
+                if ($glass.Count -gt 0 -and $percent -eq 100 -and $look.Glass) { Note "  $($glass[0].Trim())" }
                 Move-Pointer 5 5
                 Start-Sleep -Milliseconds 800
                 $tag = "$percent $($look.Look)"
@@ -238,6 +260,7 @@ try {
 } finally {
     Set-Transparency $true
     Set-DisplayScale 100
+    [void](Set-DisplayResolution $original.Width $original.Height)
     $apps | Stop-Process -Force -ErrorAction SilentlyContinue
 }
 
@@ -245,6 +268,7 @@ $verdict = "$Name`: $($script:off) of $($script:judged) popups with a corner off
 Note "### $verdict"
 "## Popup corners, $Name`n`n$($summary -join "`n")`n" | Out-File -Append -FilePath $env:GITHUB_STEP_SUMMARY
 if ($script:judged -eq 0) { Write-Host '::error::no popup was judged'; exit 1 }
+if ($script:unapplied -gt 0) { Write-Host "::error::$Name`: $($script:unapplied) display scale(s) did not apply, so not every scale was judged"; exit 1 }
 if ($Expect -eq 'clean' -and $script:off -gt 0) { Write-Host "::error::$verdict"; exit 1 }
 if ($Expect -eq 'caught' -and $script:off -eq 0) { Write-Host "::error::$Name`: the check saw no corner off on the build it must catch"; exit 1 }
 exit 0

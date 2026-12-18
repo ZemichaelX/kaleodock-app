@@ -1750,6 +1750,7 @@ dependencies = [
  "tracing",
  "windows",
  "windows-core",
+ "windows-numerics",
 ]
 
 [[package]]

@@ -149,13 +149,16 @@ unsafe extern "system" fn deactivate_proc(
 }
 
 /// Clips `hwnd` (ours) to a rounded rectangle of `width` x `height` with
-/// corners of `radius`, all in physical pixels: the blur behind it and its
-/// content stop at the card's rounded edge. Call it again after a resize.
+/// corners of `radius`, all in physical pixels: the glass behind it
+/// ([`blur_behind`]) and its content stop at the card's rounded edge. Call
+/// it again after a resize.
 pub fn round(hwnd: HWND, width: i32, height: i32, radius: i32) {
     let diameter = 2 * radius.max(0);
     // SAFETY: plain values; the region is handed to the window below.
     let region = unsafe { CreateRoundRectRgn(0, 0, width + 1, height + 1, diameter, diameter) };
     set_region(hwnd, region);
+    // Windows' glass ignores the region: it gets the same shape itself.
+    super::backdrop::shape(hwnd, Some((width, height, radius)));
 }
 
 /// Takes the clip off `hwnd` (ours): the whole window shows, and what its
@@ -164,6 +167,7 @@ pub fn round(hwnd: HWND, width: i32, height: i32, radius: i32) {
 pub fn unclip(hwnd: HWND) {
     // SAFETY: no region means the whole window; Windows checks the handle.
     let _ = unsafe { SetWindowRgn(hwnd, None, true) };
+    super::backdrop::shape(hwnd, None);
 }
 
 /// Clips `hwnd` (ours) to `rect`, in the window's own physical pixels, or
@@ -216,6 +220,7 @@ pub fn veil(hwnd: HWND) {
     // SAFETY: plain values; the region is handed to the window below.
     let region = unsafe { CreateRectRgn(0, 0, 1, 1) };
     set_region(hwnd, region);
+    super::backdrop::shape(hwnd, None);
 }
 
 fn set_region(hwnd: HWND, region: windows::Win32::Graphics::Gdi::HRGN) {
@@ -260,11 +265,20 @@ const ACCENT_ENABLE_BLURBEHIND: u32 = 3;
 type SetWindowCompositionAttribute = unsafe extern "system" fn(HWND, *mut CompositionData) -> BOOL;
 
 /// Blurs what is behind `hwnd` (ours, transparent), as the shell does for
-/// its own flyouts. Unlike Windows 11's system backdrops it stays on while
-/// the window is inactive, which a window that never takes focus always
-/// is. Lasts as long as the window; nothing is changed in Windows.
-/// Returns `false` where Windows doesn't offer it.
+/// its own flyouts, inside the shape [`round`] gives it; [`veil`] and
+/// [`unclip`] hide it. Unlike Windows 11's system backdrops it stays on
+/// while the window is inactive, which a window that never takes focus
+/// always is. Lasts as long as the window; nothing is changed in Windows.
+///
+/// The rounded glass of [`super::backdrop`] where Windows offers it.
+/// Elsewhere (Windows 10) the older accent blur, which follows the
+/// window's region there. Returns `false` where Windows offers neither.
 pub fn blur_behind(hwnd: HWND) -> bool {
+    if super::backdrop::on(hwnd) {
+        // The accent blur ignores the region on Windows 11: never both.
+        set_accent(hwnd, ACCENT_DISABLED);
+        return true;
+    }
     set_accent(hwnd, ACCENT_ENABLE_BLURBEHIND)
 }
 
@@ -274,6 +288,7 @@ pub fn blur_behind(hwnd: HWND) -> bool {
 /// surface that fades as a whole, which a blur behind the window can't.
 /// Returns `false` where Windows refused either step.
 pub fn no_blur(hwnd: HWND) -> bool {
+    super::backdrop::off(hwnd);
     let accent = set_accent(hwnd, ACCENT_DISABLED);
     // SAFETY: plain values; the empty region is ours and freed below.
     let region = unsafe { CreateRectRgn(0, 0, -1, -1) };

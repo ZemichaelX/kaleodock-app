@@ -91,11 +91,15 @@ are never on screen together share a window. See "Measurements" for why.
   then do the thumbnails go on (or after 200 ms at most). The window has to
   show first because a hidden web view does not paint. Hiding clears the
   card before the window goes, so the next show starts from empty glass.
-  Windows blurs what is behind it (a per-window blur through
-  `SetWindowCompositionAttribute`, which stays on while the window is
-  inactive; Windows 11's system backdrops switch off then, and this window
-  is never active), and it is clipped to the card's rounded corners with a
-  window region. It wears the shared glass (`src/styles/glass.css`), its
+  Windows blurs what is behind it, clipped to the card's rounded corners
+  (`kaleo_core::win::backdrop`): a composition visual under the web view,
+  painted with the host backdrop brush and clipped by a rounded rectangle,
+  the same shape as the window region that clips the content. Windows 11's
+  system backdrops switch off while a window is inactive, and this window
+  is never active, so they don't fit. The older per-window blur
+  (`SetWindowCompositionAttribute`) ignores the window region on Windows 11
+  and filled the card's square corners; it is kept only where the host
+  backdrop isn't offered (Windows 10), where it follows the region. It wears the shared glass (`src/styles/glass.css`), its
   shadow drawn by a layered window of its own (`SurfaceShadow`, as the
   menus and tooltip have), and with Windows' transparency effects off it
   is drawn solid with no blur (see "Transparency effects off"). With more windows than fit in the work area, tiles

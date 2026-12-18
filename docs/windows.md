@@ -251,7 +251,9 @@ Now (`panel.rs`, `ControlCenter.tsx`):
 Windows' blur behind a window cannot fade: it is on or off. It is turned
 on when the fade-in completes and off when leaving starts, so the glass
 fades in clear and the blur settles under it. CI runs with the blur off
-(the runner draws it black).
+(the runner draws it black), except the corner check (`corners.ps1`),
+which keeps it on: black outside a card's rounded corners there is the
+blur not clipped to the card.
 
 ## Tray tiles
 
