@@ -141,6 +141,18 @@ pub fn init(hwnd: HWND) {
     info!("tooltips ready");
 }
 
+/// Transparency effects went off with the tooltip or a dragged icon
+/// showing: it takes the dock's tone, as one shown now would. Main thread.
+pub fn retone(look: GlassLook) {
+    with_flyout(|flyout| flyout.look = look);
+    if let Some(mut view) = current()
+        && view.look != look
+    {
+        view.look = look;
+        set_shown(Some(view));
+    }
+}
+
 /// What the flyout's UI shows now.
 pub fn current() -> Option<FlyoutView> {
     SHOWN.lock().ok().and_then(|shown| shown.clone())
@@ -360,7 +372,6 @@ impl Flyout {
         set_shown(Some(FlyoutView {
             seq: self.seq,
             content,
-            solid: !kaleo_core::win::theme::transparency_on(),
             look: self.look,
         }));
         self.shown = Some(Shown {

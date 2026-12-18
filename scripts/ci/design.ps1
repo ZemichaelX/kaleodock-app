@@ -5,7 +5,10 @@
 # after the shortcut, the app menu, the window menu, the dock's menu, the
 # tooltips (an app, an app with windows, Start) and an app dragged off the
 # dock. Then the popups' own tone: a menu over a white window, a black one
-# and one half of each, and an app dragged off the dock over black.
+# and one half of each, and an app dragged off the dock over black. Then
+# Windows' transparency effects switched off and on again while the dock
+# runs, with a menu open, over both wallpapers: every surface solid, then
+# glass again, with no restart.
 # Each shot goes into the log as KALEO_SHOT lines, named
 # <scale>-<tone>-<part>. Also checks what a screenshot can: menus and
 # previews are fully on screen and clear of the dock, every popup has the
@@ -27,6 +30,7 @@ Add-Type -Namespace KaleoCi -Name Design -MemberDefinition @'
 [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(System.IntPtr hwnd, out uint pid);
 public struct Box { public int Left, Top, Right, Bottom; }
 [DllImport("user32.dll")] public static extern int GetWindowRgnBox(System.IntPtr hwnd, out Box box);
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern System.IntPtr SendMessageTimeoutW(System.IntPtr hwnd, uint msg, System.UIntPtr w, string l, uint flags, uint timeout, out System.UIntPtr result);
 '@
 
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
@@ -523,6 +527,178 @@ function Test-PopupTone {
     }
 }
 
+# --- Transparency effects off ----------------------------------------------
+
+# Windows' "Transparency effects" switch, as Settings does it: the value,
+# then WM_SETTINGCHANGE "ImmersiveColorSet" to every window.
+function Set-Transparency([bool]$On) {
+    $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
+    Set-ItemProperty -Path $key -Name EnableTransparency -Value ([int]$On) -Type DWord
+    $result = [UIntPtr]::Zero
+    [void][KaleoCi.Design]::SendMessageTimeoutW([IntPtr]0xFFFF, 0x001A, [UIntPtr]::Zero, 'ImmersiveColorSet', 2, 5000, [ref]$result)
+}
+
+# surface/cover, Light and Dark, from the tokens the app is built with.
+$covers = [regex]::Matches($tokens, '--kd-surface-cover:\s*(#[0-9A-Fa-f]{6})') | Select-Object -First 2 | ForEach-Object { [Drawing.ColorTranslator]::FromHtml($_.Groups[1].Value) }
+$script:cover = @{ Light = $covers[0]; Dark = $covers[1] }
+
+# A 3 x 3 average of the screen at (x, y).
+function Get-ScreenColour([int]$X, [int]$Y) {
+    $bitmap = Get-ScreenBitmap ($X - 1) ($Y - 1) 3 3
+    $r = 0; $g = 0; $b = 0
+    for ($i = 0; $i -lt 3; $i++) { for ($j = 0; $j -lt 3; $j++) { $p = $bitmap.GetPixel($i, $j); $r += $p.R; $g += $p.G; $b += $p.B } }
+    $bitmap.Dispose()
+    return [Drawing.Color]::FromArgb([int]($r / 9), [int]($g / 9), [int]($b / 9))
+}
+
+function Format-Colour([Drawing.Color]$C) { '#{0:X2}{1:X2}{2:X2}' -f $C.R, $C.G, $C.B }
+
+# Where each surface shows its fill and nothing else: in its padding, at
+# half its height, clear of the rim (the dock: left of Start).
+function Get-FillPoint([string]$Surface) {
+    switch ($Surface) {
+        'dock' {
+            $start = (Wait-Button '^Start$').Current.BoundingRectangle
+            return @{ X = [int]$start.Left - 5; Y = [int](($start.Top + $start.Bottom) / 2) }
+        }
+        default {
+            $hwnd = switch ($Surface) { 'menu' { Get-MenuWindow } 'previews' { Get-PreviewHwnd } 'tooltip' { Get-FlyoutHwnd } }
+            $r = Get-WindowRect $hwnd
+            return @{ X = $r.Left + 5; Y = [int](($r.Top + $r.Bottom) / 2) }
+        }
+    }
+}
+
+# The surface's fill is surface/cover in $Tone (solid), to a few levels.
+function Assert-Solid([string]$Surface, [string]$Tone, [string]$What) {
+    $p = Get-FillPoint $Surface
+    $seen = Get-ScreenColour $p.X $p.Y
+    $diff = Get-ColourDistance $seen $script:cover[$Tone]
+    Assert ($diff -le 4) "$script:prefix $What`: the $Surface is solid $Tone surface/cover $(Format-Colour $script:cover[$Tone]) (drawn $(Format-Colour $seen), off by $diff)"
+}
+
+# The dock's tone, as the core last logged it.
+function Get-DockTone([long]$Since) {
+    $line = (Read-LogSince $Since) -split "`n" | Where-Object { $_ -match 'tone: picked tone=(Light|Dark)' } | Select-Object -Last 1
+    if ($line -match 'tone=(Light|Dark)') { return $Matches[1] }
+    return $null
+}
+
+# Transparency effects switched off and back on while the dock runs:
+# every surface (the dock, a menu that stays open through the switch, the
+# previews, the tooltip, an app dragged off the dock) turns solid
+# surface/cover, live, and then glass again, as it was. Over the busy light
+# wallpaper (Light) and the dark one (Dark), at 100%. The popups take the
+# dock's tone while solid (nothing shows through to pick another).
+function Test-TransparencyOff {
+    Set-DisplayScale 100
+    foreach ($tone in 'light', 'dark') {
+        $script:prefix = "100-$tone-solid"
+        Write-Host "== Transparency effects off and on again, over a $tone wallpaper"
+        Set-Tone $tone
+        Set-Transparency $true
+        $at = Get-LogLength
+        $run = Start-Dock $dock
+        $apps = @()
+        try {
+            Wait-Until -TimeoutMs 10000 -What 'menus and tooltips ready' -Condition { (Read-LogSince $at) -match 'tooltips ready' } | Out-Null
+            Assert ((Read-LogSince $at) -match 'transparency effects: on, surfaces glass') "$script:prefix the dock starts as glass with transparency effects on"
+            $apps = @(
+                Start-Process (Join-Path $work 'Mail.exe') -ArgumentList "`"$work`"" -PassThru
+                Start-Process notepad -PassThru
+                Start-Process notepad -PassThru
+            )
+            [void](Wait-Button '^Notepad, 2 windows')
+            $mail = Get-Centre (Wait-Button '^Mail, 1 window')
+            Move-Pointer 0 0
+            Start-Sleep -Milliseconds 600
+            $dockTone = Get-DockTone $at
+            Assert ($null -ne $dockTone) "$script:prefix the dock logged its tone"
+            if (-not $dockTone) { $dockTone = if ($tone -eq 'light') { 'Light' } else { 'Dark' } }
+            $p = Get-FillPoint 'dock'
+            $glass = Get-ScreenColour $p.X $p.Y
+            Write-Host "  dock fill as glass: $(Format-Colour $glass) at $($p.X),$($p.Y); tone $dockTone"
+            Save-Dock 'a-glass'
+
+            # Off, with the app menu open: the menu stays and turns solid too.
+            [void](Open-ContextMenu $mail.X $mail.Y)
+            Start-Sleep -Milliseconds 300
+            $since = Get-LogLength
+            Set-Transparency $false
+            Wait-Until -TimeoutMs 5000 -What 'transparency effects off' -Condition { (Read-LogSince $since) -match 'transparency effects changed: off, surfaces solid' } | Out-Null
+            Start-Sleep -Milliseconds 400
+            Assert ([KaleoCi.Native]::IsWindowVisible((Get-MenuWindow))) "$script:prefix the menu stays open through the switch"
+            Assert-Solid 'dock' $dockTone 'switched off'
+            Assert-Solid 'menu' $dockTone 'switched off with the menu open'
+            Save-Popup (Get-MenuWindow) 'b-menu-switched-off'
+            Send-Keys ([byte[]](0x1B))
+            Start-Sleep -Milliseconds 400
+            Save-Dock 'c-dock'
+
+            # Previews, the tooltip and a dragged app, opened while solid.
+            $c = Get-Centre (Wait-Button '^Notepad, 2 windows')
+            Move-Pointer $c.X $c.Y
+            Wait-Until -TimeoutMs 4000 -What 'previews' -Condition {
+                $h = Get-PreviewHwnd
+                $h -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($h)
+            } | Out-Null
+            Start-Sleep -Milliseconds 500
+            Assert-Solid 'previews' $dockTone 'opened while off'
+            Save-Popup (Get-PreviewHwnd) 'd-previews'
+            Move-Pointer 0 0
+            Start-Sleep -Milliseconds 700
+            $c = Get-Centre (Wait-Button '^Start$')
+            Move-Pointer $c.X $c.Y
+            Wait-Until -TimeoutMs 4000 -What 'the Start tooltip' -Condition { Test-FlyoutShown } | Out-Null
+            Start-Sleep -Milliseconds 300
+            Assert-Solid 'tooltip' $dockTone 'opened while off'
+            Save-Popup (Get-FlyoutHwnd) 'e-tooltip-start'
+            Move-Pointer 0 0
+            Start-Sleep -Milliseconds 400
+            Test-Ghost 'Mail' 1
+            Start-Sleep -Milliseconds 400
+
+            # On again: glass, as it was before the switch.
+            $since = Get-LogLength
+            Set-Transparency $true
+            Wait-Until -TimeoutMs 5000 -What 'transparency effects on' -Condition { (Read-LogSince $since) -match 'transparency effects changed: on, surfaces glass' } | Out-Null
+            Start-Sleep -Milliseconds 400
+            $p = Get-FillPoint 'dock'
+            $again = Get-ScreenColour $p.X $p.Y
+            $diff = Get-ColourDistance $again $glass
+            Assert ($diff -le 4) "$script:prefix switched on again: the dock is glass as before ($(Format-Colour $again), was $(Format-Colour $glass), off by $diff)"
+            Save-Dock 'f-glass-again'
+        } catch {
+            Assert $false "$script:prefix`: $($_.Exception.Message)"
+            (Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'transparency|tone:' } | Select-Object -Last 10 | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+        } finally {
+            Set-Transparency $true
+            $apps | Stop-Process -Force -ErrorAction SilentlyContinue
+            Move-Pointer 0 0
+            Stop-Dock $dock $run.Process
+        }
+
+        # Started with the setting already off: solid from the first frame,
+        # with no switch to hear.
+        Set-Transparency $false
+        $at = Get-LogLength
+        $run = Start-Dock $dock
+        try {
+            Wait-Until -TimeoutMs 10000 -What 'menus and tooltips ready' -Condition { (Read-LogSince $at) -match 'tooltips ready' } | Out-Null
+            Assert ((Read-LogSince $at) -match 'transparency effects: off, surfaces solid') "$script:prefix the dock starts solid with transparency effects off"
+            Move-Pointer 0 0
+            Start-Sleep -Milliseconds 600
+            Assert-Solid 'dock' $dockTone 'started with them off'
+            Save-Dock 'g-started-off'
+        } catch {
+            Assert $false "$script:prefix started off: $($_.Exception.Message)"
+        } finally {
+            Set-Transparency $true
+            Stop-Dock $dock $run.Process
+        }
+    }
+}
+
 # --- Shots -----------------------------------------------------------------
 
 Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
@@ -702,6 +878,7 @@ try {
     }
     Test-WallpaperTone
     Test-PopupTone
+    Test-TransparencyOff
     # Every popup shown over the busy wallpapers kept its ink at 4.5:1 over
     # what it read behind it.
     $looks = (Read-LogSince $logStart) -split "`n" | Where-Object { $_ -match 'popup tone: picked' }

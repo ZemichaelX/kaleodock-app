@@ -19,6 +19,7 @@ fn main() {
         "get_flyout",
         "get_menu",
         "get_preview",
+        "get_solid",
         "hide_preview",
         "hide_tooltip",
         "menu_choose",

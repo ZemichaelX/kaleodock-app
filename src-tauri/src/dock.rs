@@ -464,9 +464,11 @@ impl DockController {
                 let _ = lock(&self.taskbar).restore();
             }
             ShellEvent::SettingsChanged => {
-                // The wallpaper, the app theme or high contrast may have
-                // changed: the tone looks again, and the shadow is redrawn
-                // only if its look actually changed.
+                // The wallpaper, the app theme, transparency effects or high
+                // contrast may have changed: the surfaces turn solid or back
+                // to glass if transparency effects did, the tone looks again,
+                // and the shadow is redrawn only if its look actually changed.
+                crate::solid::settings_changed(&self.app);
                 crate::tone::settings_changed();
                 self.redraw_shadow();
             }

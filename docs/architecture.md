@@ -97,8 +97,8 @@ are never on screen together share a window. See "Measurements" for why.
   is never active), and it is clipped to the card's rounded corners with a
   window region. It wears the shared glass (`src/styles/glass.css`), its
   shadow drawn by a layered window of its own (`SurfaceShadow`, as the
-  menus and tooltip have), and with Windows' transparency effects off the
-  fill is drawn solid. With more windows than fit in the work area, tiles
+  menus and tooltip have), and with Windows' transparency effects off it
+  is drawn solid with no blur (see "Transparency effects off"). With more windows than fit in the work area, tiles
   shrink to 120 DIP thumbnails and then the card scrolls by whole tiles;
   only tiles wholly in view get a thumbnail. The wheel scrolls it through a
   low-level mouse hook that exists only while the card is on screen: an
@@ -411,6 +411,35 @@ their own request when they land. The design job checks a light wallpaper
 with Windows in dark mode (Light ink), a dark wallpaper set while the dock
 runs (Dark ink, no restart) and a mid-grey one (Windows decides).
 
+## Transparency effects off
+
+When Windows' "Transparency effects" (Settings > Personalization > Colors)
+is off, every surface is drawn solid: the dock, its tiles, the menus, the
+previews, the tooltip and an app dragged off the dock all take
+`surface/cover` (Light #F8F6F1, Dark #181A1F; Figma 811:102608 and
+811:102613) in place of the Clear glass fill, and keep their rim,
+highlight, shade and shadow. The popups' window drops Windows' blur behind
+it, which the solid fill would cover anyway.
+
+- The setting is read once at start (`solid::start`), then again only on
+  `WM_SETTINGCHANGE`, which Settings broadcasts when the switch moves. No
+  thread, no timer: at idle it costs nothing, and one byte of state.
+- A change goes to every page at once as `SolidChanged`; each page sets
+  `data-solid` on its root (`src/styles/solid.ts`) and `glass.css` swaps the
+  fill. A page asks `getSolid` once before its first frame (a call of about
+  a millisecond), so it never shows the wrong one first. What is on screen,
+  a menu included, changes in place: no restart, nothing reopens. A popup
+  open through the switch to solid takes the dock's tone too.
+- The tone rule is untouched. While solid, nothing shows through a popup,
+  so it takes the dock's tone instead of reading the screen, and never
+  needs glass/guard. Switched back on, the next popup reads the screen
+  again and the guard logic applies as before.
+
+The design job switches the setting off and on again while the dock runs,
+over the light and the dark wallpaper, with a menu open through the
+switch. It measures each surface's fill against `surface/cover`, checks the
+dock is glass again afterwards, and shoots every state.
+
 ## Event flow
 
 Nothing polls. Every reaction starts from a Windows event:
@@ -426,7 +455,7 @@ Nothing polls. Every reaction starts from a Windows event:
 | `WM_DISPLAYCHANGE`, `WM_DPICHANGED` | dock window subclass | Re-claims the band at the new size and scale |
 | `PBT_APMRESUMEAUTOMATIC` | dock window subclass | Re-asserts the hide and the band after sleep |
 | `WM_ENDSESSION` | dock window subclass | Restores the taskbar before sign-out or shutdown |
-| `WM_SETTINGCHANGE`, `WM_SYSCOLORCHANGE` | dock window subclass | The tone looks at the wallpaper again (a new wallpaper, a slideshow step and a new app theme all arrive this way); the shadow is redrawn if its look changed and hidden in high contrast |
+| `WM_SETTINGCHANGE`, `WM_SYSCOLORCHANGE` | dock window subclass | Transparency effects are read again; if they changed, every surface turns solid or back to glass. The tone looks at the wallpaper again (a new wallpaper, a slideshow step and a new app theme all arrive this way); the shadow is redrawn if its look changed and hidden in high contrast |
 | A file in the data folder changes | settings thread, blocked in `WaitForSingleObject` | Re-reads `settings.json`, applies dock changes live |
 | Named event `Local\KaleoDock.Quit` | app, blocked on a thread | Clean exit (`kaleo-dock.exe --quit`, the installer) |
 | Named event `Local\KaleoDock.Show` | the same thread | A second launch: the dock pulses and sets `Local\KaleoDock.Shown` so that copy exits at once. Once Settings exists (step 7), a second launch opens it instead |
@@ -437,8 +466,8 @@ message.
 
 Core to UI: the core owns each domain's state and pushes changes as typed
 events (`DockPlacementChanged`, `AppsChanged`, `AppIconsAdded`,
-`PreviewChanged`). The UI listens first, then asks once (`getDockPlacement`,
-`getApps`, `getAppIcons`, `getPreview`), and an event wins over an answer
+`PreviewChanged`, `SolidChanged`). The UI listens first, then asks once
+(`getDockPlacement`, `getApps`, `getAppIcons`, `getPreview`, `getSolid`), and an event wins over an answer
 still on its way. `DockPlacement` carries the edge, the size, the setting,
 the glass's depth and gap and the hover room in physical pixels.
 `DockPulse` asks for the second-launch pulse (a 360 ms dip and glow,

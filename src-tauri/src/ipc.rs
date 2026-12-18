@@ -243,6 +243,35 @@ pub fn drag_escape<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
+/// Windows' transparency effects were switched: `true` when they are off
+/// and every surface is drawn solid (surface/cover), `false` back to glass.
+/// Each page sets it on its root (`data-solid`), so whatever is on screen
+/// changes at once.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, Type, Event)]
+pub struct SolidChanged(pub bool);
+
+/// Tells every page that the surfaces turn solid or back to glass.
+pub fn solid_changed<R: Runtime>(app: &AppHandle<R>, solid: bool) {
+    if let Err(err) = SolidChanged(solid).emit(app) {
+        tracing::warn!(%err, "could not tell the pages about transparency effects");
+    }
+}
+
+/// Windows' transparency effects are off: every surface is drawn solid.
+/// A page asks once, as it starts, then follows `SolidChanged`.
+#[tauri::command]
+#[specta::specta]
+fn get_solid() -> bool {
+    #[cfg(windows)]
+    {
+        crate::solid::is_solid()
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
 /// How far a press may move, in physical pixels each way, and still be a
 /// click: Windows' drag threshold.
 #[tauri::command]
@@ -327,8 +356,6 @@ pub struct GlassLook {
 pub struct FlyoutView {
     pub seq: u32,
     pub content: FlyoutContent,
-    /// Windows' transparency effects are off: drawn solid.
-    pub solid: bool,
     pub look: GlassLook,
 }
 
@@ -449,8 +476,6 @@ pub struct MenuView {
     pub sections: Vec<MenuSection>,
     /// Opened from the keyboard: focus starts on the first row.
     pub keyboard: bool,
-    /// Windows' transparency effects are off: the card is drawn solid.
-    pub solid: bool,
     pub look: GlassLook,
 }
 
@@ -543,9 +568,6 @@ pub struct WindowPreview {
     /// are. The card scrolls by whole tiles.
     pub first: u32,
     pub visible: u32,
-    /// Windows' transparency effects are off: the card is drawn solid, as
-    /// Windows draws its own surfaces then.
-    pub solid: bool,
     pub look: GlassLook,
 }
 
@@ -771,6 +793,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             get_flyout,
             get_menu,
             get_preview,
+            get_solid,
             hide_preview,
             hide_tooltip,
             menu_choose,
@@ -797,7 +820,8 @@ pub fn builder() -> Builder<tauri::Wry> {
             FlyoutChanged,
             FocusApps,
             MenuChanged,
-            PreviewChanged
+            PreviewChanged,
+            SolidChanged
         ])
 }
 

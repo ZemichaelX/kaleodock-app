@@ -54,12 +54,6 @@ for (const [material, recipe] of Object.entries(source.glass)) {
   }
 }
 
-// The Clear glass's base colour, opaque: the glass drawn solid when
-// Windows' transparency effects are off.
-for (const [mode, target] of [["light", light], ["dark", dark]]) {
-  target.set("--kd-glass-base", hex(source.glass.clear[mode].fill, `glass.clear.${mode}.fill`));
-}
-
 // Scene accents (Light tone, as the Figma swatches resolve them).
 for (const [scene, accent] of Object.entries(source.color.accent)) {
   if (scene.startsWith("_")) continue;

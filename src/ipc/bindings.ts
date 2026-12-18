@@ -56,6 +56,11 @@ export const commands = {
 	/**  The previews on screen now, for a previews UI that (re)loads. */
 	getPreview: (options?: InvokeOptions) => __TAURI_INVOKE<WindowPreview | null>("get_preview", undefined, options),
 	/**
+	 *  Windows' transparency effects are off: every surface is drawn solid.
+	 *  A page asks once, as it starts, then follows `SolidChanged`.
+	 */
+	getSolid: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("get_solid", undefined, options),
+	/**
 	 *  The pointer left the app (or the previews): close them soon, unless it
 	 *  arrives on them or on another app first.
 	 */
@@ -134,6 +139,7 @@ export const events = {
 	focusApps: makeEvent<FocusApps, FocusApps>("focus-apps"),
 	menuChanged: makeEvent<MenuChanged_Serialize, MenuChanged_Deserialize>("menu-changed"),
 	previewChanged: makeEvent<PreviewChanged_Serialize, PreviewChanged_Deserialize>("preview-changed"),
+	solidChanged: makeEvent<SolidChanged, SolidChanged>("solid-changed"),
 };
 
 /* Types */
@@ -311,8 +317,6 @@ export type FlyoutView = FlyoutView_Serialize | FlyoutView_Deserialize;
 export type FlyoutView_Deserialize = {
 	seq: number,
 	content: FlyoutContent_Deserialize,
-	/**  Windows' transparency effects are off: drawn solid. */
-	solid: boolean,
 	look: GlassLook,
 };
 
@@ -323,8 +327,6 @@ export type FlyoutView_Deserialize = {
 export type FlyoutView_Serialize = {
 	seq: number,
 	content: FlyoutContent_Serialize,
-	/**  Windows' transparency effects are off: drawn solid. */
-	solid: boolean,
 	look: GlassLook,
 };
 
@@ -407,8 +409,6 @@ export type MenuView_Deserialize = {
 	sections: MenuSection_Deserialize[],
 	/**  Opened from the keyboard: focus starts on the first row. */
 	keyboard: boolean,
-	/**  Windows' transparency effects are off: the card is drawn solid. */
-	solid: boolean,
 	look: GlassLook,
 };
 
@@ -421,8 +421,6 @@ export type MenuView_Serialize = {
 	sections: MenuSection_Serialize[],
 	/**  Opened from the keyboard: focus starts on the first row. */
 	keyboard: boolean,
-	/**  Windows' transparency effects are off: the card is drawn solid. */
-	solid: boolean,
 	look: GlassLook,
 };
 
@@ -465,6 +463,14 @@ export type PxRect = {
 };
 
 /**
+ *  Windows' transparency effects were switched: `true` when they are off
+ *  and every surface is drawn solid (surface/cover), `false` back to glass.
+ *  Each page sets it on its root (`data-solid`), so whatever is on screen
+ *  changes at once.
+ */
+export type SolidChanged = boolean;
+
+/**
  *  The previews of one app's windows. `seq` changes with every layout; the
  *  UI answers `preview_drawn(seq)` once it has painted it.
  */
@@ -479,11 +485,6 @@ export type WindowPreview = {
 	 */
 	first: number,
 	visible: number,
-	/**
-	 *  Windows' transparency effects are off: the card is drawn solid, as
-	 *  Windows draws its own surfaces then.
-	 */
-	solid: boolean,
 	look: GlassLook,
 };
 

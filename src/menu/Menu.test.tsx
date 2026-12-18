@@ -8,7 +8,6 @@ import { readFileSync } from "node:fs";
 const appMenu: MenuView = {
   seq: 7,
   keyboard: false,
-  solid: false,
   look: { dark: false, guard: false },
   sections: [
     {

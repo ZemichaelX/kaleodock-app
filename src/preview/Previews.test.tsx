@@ -28,7 +28,6 @@ const preview: WindowPreview = {
   ],
   first: 0,
   visible: 2,
-  solid: false,
   look: { dark: false, guard: false },
 };
 
@@ -50,7 +49,6 @@ const many: WindowPreview = {
   }),
   first: 1,
   visible: 3,
-  solid: false,
   look: { dark: false, guard: false },
 };
 
@@ -222,7 +220,7 @@ describe("Previews", () => {
     return [
       ...pair("--kd-glass-clear-fill"),
       ...pair("--kd-glass-guard"),
-      ...pair("--kd-glass-base"),
+      ...pair("--kd-surface-cover"),
     ];
   }
 
@@ -327,18 +325,6 @@ describe("Previews", () => {
     expect(core.scrollPreview).not.toHaveBeenCalled();
   });
 
-  it("draws the card solid when Windows' transparency effects are off", async () => {
-    const { emit } = await mounted();
-    const card = screen.getByRole("region", { name: "Notepad windows" });
-    expect(card.dataset.solid).toBeUndefined();
-    act(() => {
-      emit({ ...preview, seq: 5, solid: true });
-    });
-    expect(
-      screen.getByRole("region", { name: "Notepad windows" }).dataset.solid,
-    ).toBe("true");
-  });
-
   it("takes the tone the core read from what is behind it, and guard on a mixed patch", async () => {
     const { emit } = await mounted();
     const card = () => screen.getByRole("region", { name: "Notepad windows" });
@@ -357,14 +343,14 @@ describe("Previews", () => {
       new RegExp(`\\[data-tone="${tone}"\\]\\s*\\{([^}]*)\\}`).exec(tokens)?.[1] ?? "";
     // Each tone block carries the same values as that tone's default.
     for (const [at, tone] of ["light", "dark"].entries()) {
-      for (const name of ["--kd-ink-primary", "--kd-glass-clear-fill", "--kd-glass-guard", "--kd-glass-base"]) {
+      for (const name of ["--kd-ink-primary", "--kd-glass-clear-fill", "--kd-glass-guard", "--kd-surface-cover"]) {
         expect(values(block(tone), name)).toEqual([pair(name)[at]]);
       }
     }
     // Guard and solid swap the fill, solid last so it wins.
     const glass = stylesheet("../styles/glass.css");
     const guard = glass.indexOf("--kd-glass-fill: var(--kd-glass-guard)");
-    const solid = glass.indexOf("--kd-glass-fill: var(--kd-glass-base)");
+    const solid = glass.indexOf("--kd-glass-fill: var(--kd-surface-cover)");
     expect(guard).toBeGreaterThan(0);
     expect(solid).toBeGreaterThan(guard);
   });

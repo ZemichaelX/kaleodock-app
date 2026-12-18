@@ -95,7 +95,6 @@ export function Menu({ core }: MenuProps) {
       className="menu kd-glass"
       role="menu"
       tabIndex={-1}
-      data-solid={menu.solid || undefined}
       {...lookAttributes(menu.look)}
       onKeyDown={(event) => {
         if (event.key === "Escape") {

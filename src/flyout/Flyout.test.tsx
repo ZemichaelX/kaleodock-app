@@ -57,7 +57,6 @@ describe("Flyout", () => {
     const { core, container } = await mounted({
       seq: 3,
       content: { kind: "tooltip", name: "Notepad", windows: 1 },
-      solid: false,
       look: { dark: false, guard: false },
     });
     expect(screen.getByRole("tooltip").textContent).toBe("Notepad");
@@ -76,7 +75,6 @@ describe("Flyout", () => {
     const { container } = await mounted({
       seq: 4,
       content: { kind: "tooltip", name: "Telegram", windows: 2 },
-      solid: false,
       look: { dark: false, guard: false },
     });
     expect(container.querySelector(".tooltip-name")?.textContent).toBe("Telegram");
@@ -84,14 +82,13 @@ describe("Flyout", () => {
     expect(screen.getByRole("tooltip").getAttribute("aria-label")).toBe("Telegram, 2 windows");
   });
 
-  it("draws solid when Windows' transparency effects are off, and goes with None", async () => {
-    const { emit, container } = await mounted({
+  it("goes with None", async () => {
+    const { emit } = await mounted({
       seq: 5,
       content: { kind: "tooltip", name: "Paint", windows: 0 },
-      solid: true,
       look: { dark: false, guard: false },
     });
-    expect(container.querySelector<HTMLElement>(".flyout")?.dataset.solid).toBe("true");
+    expect(screen.getByRole("tooltip")).toBeTruthy();
     act(() => {
       emit(null);
     });
@@ -102,7 +99,6 @@ describe("Flyout", () => {
     const { core, container } = await mounted({
       seq: 9,
       content: { kind: "ghost", name: "Telegram", icon: "data:image/png;base64,AA==" },
-      solid: false,
       look: { dark: false, guard: false },
     });
     expect(container.querySelector(".ghost-tile img")?.getAttribute("src")).toBe("data:image/png;base64,AA==");
@@ -119,7 +115,6 @@ describe("Flyout", () => {
     const { container } = await mounted({
       seq: 11,
       content: { kind: "ghost", name: "Paint", icon: null },
-      solid: false,
       look: { dark: true, guard: true },
     });
     const root = container.querySelector<HTMLElement>(".flyout");
@@ -131,7 +126,6 @@ describe("Flyout", () => {
     const { container } = await mounted({
       seq: 10,
       content: { kind: "ghost", name: "Paint", icon: null },
-      solid: false,
       look: { dark: false, guard: false },
     });
     expect(container.querySelector(".ghost-icon-blank")?.textContent).toBe("P");
