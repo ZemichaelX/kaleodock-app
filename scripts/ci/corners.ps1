@@ -115,7 +115,9 @@ function Write-Corner([byte[]]$Grab, [int]$Width, [int]$Left, [int]$Top, [int]$S
 
 $script:off = 0
 $script:judged = 0
-# Opens a popup, reads its window and grabs it; closes it and grabs the
+# Opens a popup, reads its window and grabs it (the grabs aren't named
+# $open and $closed: PowerShell names ignore case, so those are the
+# script blocks); closes it and grabs the
 # same box again; judges the corners.
 function Test-Corners([string]$Case, [string]$Title, [double]$RadiusDip, [scriptblock]$Open, [scriptblock]$Close) {
     $hwnd = [IntPtr]::Zero
@@ -131,11 +133,11 @@ function Test-Corners([string]$Case, [string]$Title, [double]$RadiusDip, [script
         Start-Sleep -Milliseconds 900
         $box = Get-WindowRect $hwnd
         $w = $box.Right - $box.Left; $h = $box.Bottom - $box.Top
-        $open = Get-Grab $box.Left $box.Top $w $h
+        $shotOpen = Get-Grab $box.Left $box.Top $w $h
         & $Close
         Wait-Until -TimeoutMs 4000 -What "$Case closed" -Condition { -not [KaleoCi.Native]::IsWindowVisible($hwnd) -or -not (Test-Revealed $hwnd) } | Out-Null
         Start-Sleep -Milliseconds 700
-        $closed = Get-Grab $box.Left $box.Top $w $h
+        $shotClosed = Get-Grab $box.Left $box.Top $w $h
     } catch {
         Note "  - $Case`: not judged ($($_.Exception.Message))"
         try { & $Close } catch { Write-Host "  (closing: $($_.Exception.Message))" }
@@ -143,7 +145,7 @@ function Test-Corners([string]$Case, [string]$Title, [double]$RadiusDip, [script
     }
     $radius = [int][math]::Round($RadiusDip * $script:scale)
     $detail = ''
-    $bad = [KaleoCi.Corners]::Judge($open, $closed, $w, $h, $radius, $script:scale, [ref]$detail)
+    $bad = [KaleoCi.Corners]::Judge($shotOpen, $shotClosed, $w, $h, $radius, $script:scale, [ref]$detail)
     $script:judged++
     $offCorners = @($bad | Where-Object { $_ -gt 2 }).Count
     if ($offCorners -gt 0) {
@@ -151,10 +153,10 @@ function Test-Corners([string]$Case, [string]$Title, [double]$RadiusDip, [script
         Note "  - $Case`: $offCorners of 4 corners off ($w x $h, radius $radius): $detail"
         $size = [Math]::Min([Math]::Min($w, $h), $radius + 8)
         $file = "$($Case -replace '\W+', '-')"
-        Write-Corner $open $w 0 0 $size "$file-top-left-open"
-        Write-Corner $closed $w 0 0 $size "$file-top-left-closed"
-        Write-Corner $open $w 0 ($h - $size) $size "$file-bottom-left-open"
-        Write-Corner $closed $w 0 ($h - $size) $size "$file-bottom-left-closed"
+        Write-Corner $shotOpen $w 0 0 $size "$file-top-left-open"
+        Write-Corner $shotClosed $w 0 0 $size "$file-top-left-closed"
+        Write-Corner $shotOpen $w 0 ($h - $size) $size "$file-bottom-left-open"
+        Write-Corner $shotClosed $w 0 ($h - $size) $size "$file-bottom-left-closed"
     } else {
         Write-Host "  ok $Case ($w x $h, radius $radius): $detail"
     }
