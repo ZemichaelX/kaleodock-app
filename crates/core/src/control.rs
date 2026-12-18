@@ -127,7 +127,6 @@ pub enum OutputSwitch {
 pub enum SettingsPage {
     AirplaneMode,
     DoNotDisturb,
-    NightLight,
     BatterySaver,
     Sound,
     Bluetooth,
@@ -150,7 +149,6 @@ impl SettingsPage {
         match self {
             Self::AirplaneMode => "ms-settings:network-airplanemode",
             Self::DoNotDisturb => "ms-settings:notifications",
-            Self::NightLight => "ms-settings:nightlight",
             Self::BatterySaver => "ms-settings:batterysaver",
             Self::Sound => "ms-settings:sound",
             Self::Bluetooth => "ms-settings:bluetooth",
@@ -204,12 +202,11 @@ mod tests {
     fn every_page_is_a_settings_uri_but_the_network_flyout() {
         use SettingsPage::{
             AirplaneMode, BatterySaver, Bluetooth, Display, DoNotDisturb, Ethernet, Home, Networks,
-            NightLight, Sound, Wifi,
+            Sound, Wifi,
         };
         for page in [
             AirplaneMode,
             DoNotDisturb,
-            NightLight,
             BatterySaver,
             Sound,
             Bluetooth,

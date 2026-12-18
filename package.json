@@ -10,7 +10,7 @@
     "tauri": "tauri",
     "tokens": "node scripts/gen-tokens.mjs",
     "icons": "node scripts/gen-icons.mjs",
-    "icons": "node scripts/gen-icons.mjs",
+    "kitset": "node scripts/gen-kitset.mjs",
     "installer-images": "node scripts/gen-installer-images.mjs",
     "nsis-template": "node scripts/check-nsis-template.mjs",
     "ipc": "cargo test -p kaleo-dock --lib -- --ignored write_ipc_bindings",

@@ -38,6 +38,8 @@ use crate::ipc::{
     BatteryView, ClockView, ControlChanged, ControlView, OutputView, PxRect, RadioTile, RadioView,
     SoundView, TrayChanged, TrayTile, TrayView, WifiView, WiredLink, order_view,
 };
+use crate::quiet::Quiet;
+use crate::warm::Warm;
 
 /// What woke the thread.
 #[derive(Debug, Clone, PartialEq)]
@@ -66,6 +68,10 @@ enum Message {
     SetMicMuted(bool),
     /// The pointer rested on a tile: its tooltip's lines are read now.
     Tooltip(TrayTile, PxRect),
+    /// Windows' Do Not Disturb changed (in Windows or by us).
+    Quiet,
+    SetQuiet(bool),
+    SetWarm(bool),
 }
 
 static SENDER: OnceLock<Mutex<Sender<Message>>> = OnceLock::new();
@@ -151,6 +157,14 @@ pub fn set_output(id: String) {
     send(Message::SetOutput(id));
 }
 
+pub fn set_quiet(on: bool) {
+    send(Message::SetQuiet(on));
+}
+
+pub fn set_warm_screen(on: bool) {
+    send(Message::SetWarm(on));
+}
+
 pub fn set_mic_muted(muted: bool) {
     send(Message::SetMicMuted(muted));
 }
@@ -234,7 +248,7 @@ impl Control {
         }
     }
 
-    fn view(&self, audio: Option<&Audio>) -> ControlView {
+    fn view(&self, audio: Option<&Audio>, warm: &Warm) -> ControlView {
         let radio = |kind| {
             self.radios
                 .as_ref()
@@ -259,6 +273,7 @@ impl Control {
                 .into_iter()
                 .map(output_view)
                 .collect(),
+            warm_screen: warm.is_on(),
         }
     }
 
@@ -401,6 +416,7 @@ impl ControlCenter {
                 }
                 self.readers.is_some()
             }
+            Message::SetWarm(_) => true,
             Message::Radios
             | Message::Brightness
             | Message::BatterySaver
@@ -414,12 +430,19 @@ impl ControlCenter {
     /// While it is closed nothing is read and the last reading stays: the
     /// next open is drawn with it at once (docs/windows.md, Panels) and
     /// corrected in place when the fresh one comes.
-    fn read(&mut self, app: &AppHandle, audio: Option<&Audio>) {
-        let Some(fresh) = self.readers.as_ref().map(|readers| readers.view(audio)) else {
+    fn read(&mut self, app: &AppHandle, audio: Option<&Audio>, warm: &Warm) {
+        let Some(fresh) = self
+            .readers
+            .as_ref()
+            .map(|readers| readers.view(audio, warm))
+        else {
             return;
         };
         #[cfg(feature = "bench")]
-        let fresh = self.sample.clone().unwrap_or(fresh);
+        let fresh = self.sample.clone().map_or(fresh, |sample| ControlView {
+            warm_screen: warm.is_on(),
+            ..sample
+        });
         if self.shown.as_ref() != Some(&fresh) {
             self.shown = Some(fresh);
             publish_control(app, self.shown.as_ref());
@@ -453,11 +476,14 @@ fn run(
     let mut audio = Audio::new(wake(wakes, Message::Devices), wake(wakes, Message::Volume))
         .inspect_err(|err| warn!(%err, "tray: no sound service, so no sound tile"))
         .ok();
+    let mut quiet = Quiet::start(wake(wakes, Message::Quiet));
+    let mut warm = Warm::default();
     let mut view = TrayView {
         battery: power::battery().map(battery_view),
         wifi: Some(network_view(wifi.as_ref())),
         sound: audio.as_ref().and_then(Audio::sound).map(sound_view),
         clock: clock_view(clock::format(), seconds),
+        quiet: quiet.view(),
         order: order_view(saved.tray_order),
     };
     #[cfg(feature = "bench")]
@@ -466,6 +492,7 @@ fn run(
     if let Some(sample) = &sample {
         view.clone_from(sample);
         view.clock.seconds = seconds;
+        view.quiet = quiet.view();
         view.order = order_view(saved.tray_order);
     }
     info!(
@@ -518,19 +545,21 @@ fn run(
                 Message::Tooltip(tile, anchor) => {
                     show_note(*tile, *anchor, audio.as_ref(), view.clock.hour12, sampled);
                 }
-                _ => {}
+                _ => switch_own(message, &mut quiet, &mut warm),
             }
             control_read |= control.handle(message, wakes, audio.as_ref());
         }
         if control_read {
-            control.read(app, audio.as_ref());
+            control.read(app, audio.as_ref(), &warm);
         }
+        next.quiet = quiet.view();
         reread(&mut next, &batch, wifi.as_ref(), audio.as_ref());
         #[cfg(feature = "bench")]
         if let Some(sample) = &sample {
-            let (seconds, order) = (next.clock.seconds, next.order.clone());
+            let (seconds, quiet, order) = (next.clock.seconds, next.quiet, next.order.clone());
             next.clone_from(sample);
             next.clock.seconds = seconds;
+            next.quiet = quiet;
             next.order = order;
         }
         if next == view {
@@ -540,6 +569,22 @@ fn run(
         log_change(&view, &next);
         view = next;
         publish(app, &view);
+    }
+}
+
+/// Do Not Disturb and Warm screen: what Kaleo switches itself.
+fn switch_own(message: &Message, quiet: &mut Quiet, warm: &mut Warm) {
+    match message {
+        Message::Quiet | Message::WatchControl(true) => quiet.reread(),
+        Message::SetQuiet(on) => {
+            if !quiet.set(*on) {
+                open_page(SettingsPage::DoNotDisturb);
+            }
+        }
+        Message::SetWarm(on) => {
+            warm.set(*on);
+        }
+        _ => {}
     }
 }
 
@@ -591,6 +636,13 @@ fn log_change(before: &TrayView, after: &TrayView) {
     }
     if before.order != after.order {
         info!(order = ?after.order, "tray: tiles reordered");
+    }
+    if before.quiet != after.quiet {
+        info!(
+            on = after.quiet.on,
+            windows = after.quiet.windows,
+            "tray: Do Not Disturb changed"
+        );
     }
     if before.clock != after.clock {
         info!(

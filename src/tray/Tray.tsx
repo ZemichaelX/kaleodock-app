@@ -453,6 +453,16 @@ interface TrayProps {
 
 const NO_ORDER: readonly TrayTile[] = ["battery", "wifi", "sound", "clock"];
 const NO_STATUS: ClockStatus = { kind: "none" };
+const QUIET: ClockStatus = { kind: "quiet" };
+
+/**
+ * What the clock shows beside the date. Only Do Not Disturb has a source in
+ * this build; the next event (iCal) and new notifications come with their
+ * widgets and the bell.
+ */
+export function clockStatus(tray: TrayView): ClockStatus {
+  return tray.quiet.on ? QUIET : NO_STATUS;
+}
 
 /**
  * The tray tiles at the dock's end (Figma "Dock system tiles" 425:22901):
@@ -488,7 +498,7 @@ export function Tray({ core }: TrayProps) {
         return tray.sound && <SoundTile key={key} sound={tray.sound} core={core} slot={slot} open={open(key)} />;
       case "clock":
         return (
-          <ClockTile key={key} clock={tray.clock} status={NO_STATUS} core={core} slot={slot} open={open(key)} />
+          <ClockTile key={key} clock={tray.clock} status={clockStatus(tray)} core={core} slot={slot} open={open(key)} />
         );
     }
   };

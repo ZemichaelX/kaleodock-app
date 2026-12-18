@@ -52,6 +52,8 @@ fn main() {
         "set_dock_active",
         "set_dock_raised",
         "set_mic_muted",
+        "set_quiet",
+        "set_warm_screen",
         "set_muted",
         "set_output",
         "set_preview_hovered",

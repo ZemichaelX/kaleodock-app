@@ -35,6 +35,8 @@ mod popups;
 #[cfg(windows)]
 mod preview;
 #[cfg(windows)]
+mod quiet;
+#[cfg(windows)]
 mod settings_write;
 #[cfg(windows)]
 mod shortcut;
@@ -48,6 +50,8 @@ mod tone;
 mod tray;
 #[cfg(windows)]
 mod tray_icons;
+#[cfg(windows)]
+mod warm;
 
 use std::process::ExitCode;
 

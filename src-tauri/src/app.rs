@@ -1,8 +1,8 @@
 //! Start-up, shutdown and the safety nets around them.
 //!
 //! Order matters here. The watchdog is running before the taskbar is
-//! touched; the panic hook restores the taskbar before it logs; every exit
-//! path ends in `TaskbarService::restore`.
+//! touched; the panic hook restores the taskbar (and Do Not Disturb) before
+//! it logs; every exit path ends in `TaskbarService::restore`.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -50,6 +50,7 @@ fn new_guard() -> TaskbarGuard<WindowsShell, RunOnceRecovery> {
 fn install_panic_hook() {
     std::panic::set_hook(Box::new(|info| {
         let restored = new_guard().restore();
+        crate::quiet::restore("panic");
         error!(%info, ?restored, "panic; taskbar restored");
     }));
 }
@@ -271,6 +272,7 @@ fn build_and_run(
             // new copy never sees our band or has its hide undone by us.
             dock::stop(handle);
             let _ = lock(&exit_taskbar).restore();
+            crate::quiet::restore("quit");
             crate::settings_write::finish();
             drop(instance.take());
             info!("stopped; a new copy can start");

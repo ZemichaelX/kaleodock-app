@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { MirroredIcon, PanelView, PxRect, TrayCore, TrayTile, TrayView } from "../ipc/core";
-import { ClockTile, Tray, batteryLabel, batteryLevel, wifiLabel } from "./Tray";
+import { ClockTile, Tray, batteryLabel, batteryLevel, clockStatus, wifiLabel } from "./Tray";
 import type { ClockStatus } from "./Tray";
 import { withShown } from "./useTileOrder";
 import { TOOLTIP_DWELL_MS } from "../dock/usePreviewTrigger";
@@ -14,6 +14,7 @@ const desk: TrayView = {
   wifi: { state: "connected", name: "Home", bars: 4 },
   sound: { volume: 64, muted: false, headphones: false },
   clock: { locale: "en-GB", hour12: false, seconds: false },
+  quiet: { on: false, windows: true },
   order: ["battery", "wifi", "sound", "clock"],
 };
 
@@ -593,6 +594,12 @@ describe("clock tile A3b (Figma 425:22900)", () => {
 
   it("is marked open while its flyout is on screen", () => {
     expect(drawn({ kind: "none" }, true)?.getAttribute("data-panel")).toBe("open");
+  });
+
+  it("takes the moon from Do Not Disturb, Windows' own or Kaleo-only", () => {
+    expect(clockStatus(desk)).toEqual({ kind: "none" });
+    expect(clockStatus({ ...desk, quiet: { on: true, windows: true } })).toEqual({ kind: "quiet" });
+    expect(clockStatus({ ...desk, quiet: { on: true, windows: false } })).toEqual({ kind: "quiet" });
   });
 });
 

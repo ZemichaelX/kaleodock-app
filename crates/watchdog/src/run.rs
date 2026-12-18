@@ -8,12 +8,16 @@ use std::time::Duration;
 use serde::Serialize;
 use taskbar_guard::logfile::RotatingFile;
 use taskbar_guard::peek::shown_at;
+use taskbar_guard::quiet::{QuietHours, QuietRead};
 use taskbar_guard::windows::peek::{Peek, peek_primary, primary_bounds};
 use taskbar_guard::windows::process::WatchedProcess;
+use taskbar_guard::windows::quiet::ShellQuietHours;
 use taskbar_guard::windows::{RunOnceRecovery, WindowsShell, app_is_running, instance};
 use taskbar_guard::{
-    GuardError, JournalRead, JournalStore, TaskbarGuard, TaskbarShell, Verify, paths,
+    GuardError, JournalRead, JournalStore, QuietGuard, QuietRestore, QuietStore, TaskbarGuard,
+    TaskbarShell, Verify, paths,
 };
+use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 use windows::Win32::System::Threading::{
     CREATE_BREAKAWAY_FROM_JOB, CREATE_NEW_PROCESS_GROUP, DETACHED_PROCESS,
 };
@@ -134,6 +138,9 @@ fn restore_unless_running(reason: &str, ending: Ending) -> ExitCode {
             Err(_) => None,
         };
         let result = guard().restore();
+        if attempt == 1 {
+            restore_quiet(reason);
+        }
         drop(held);
         match result {
             Ok(report) => {
@@ -155,6 +162,22 @@ fn restore_unless_running(reason: &str, ending: Ending) -> ExitCode {
         }
     }
     ExitCode::FAILURE
+}
+
+/// Puts the user's Do Not Disturb setting back if the dock changed it. Runs
+/// after the taskbar (which matters most), under the same instance lock.
+fn restore_quiet(reason: &str) {
+    // SAFETY: COM for this thread, before the quiet-hours object is made;
+    // a second initialisation on the same thread is harmless.
+    let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+    let quiet = QuietGuard::new(ShellQuietHours, QuietStore::in_dir(&paths::data_dir()));
+    match quiet.restore() {
+        Ok(QuietRestore::Nothing) => {}
+        Ok(done) => log(&format!("{reason}; Do Not Disturb: {done:?}")),
+        // The journal stays: the next start or the sign-in safety net tries
+        // again.
+        Err(err) => log(&format!("{reason}; Do Not Disturb restore failed: {err}")),
+    }
 }
 
 /// After an unexpected end the restored taskbar is back but auto-hidden,
@@ -259,6 +282,10 @@ struct Status {
     taskbar_on_screen: Option<bool>,
     journal: &'static str,
     app_running: bool,
+    /// Windows' quiet-hours profile (Do Not Disturb), if it can be read.
+    quiet_profile: Option<String>,
+    /// The Do Not Disturb journal: "missing", "present" or "corrupt".
+    quiet_journal: &'static str,
 }
 
 fn print_status() -> ExitCode {
@@ -268,6 +295,13 @@ fn print_status() -> ExitCode {
         JournalRead::Valid(_) => "present",
         JournalRead::Corrupt => "corrupt",
     };
+    let quiet_journal = match QuietStore::in_dir(&paths::data_dir()).read() {
+        QuietRead::Missing => "missing",
+        QuietRead::Valid(_) => "present",
+        QuietRead::Corrupt => "corrupt",
+    };
+    // SAFETY: COM for this thread, before the quiet-hours object is made.
+    let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
     let bounds = primary_bounds();
     let status = Status {
         shell_running: taskbar_guard::windows::primary_taskbar().is_some(),
@@ -277,6 +311,8 @@ fn print_status() -> ExitCode {
         taskbar_on_screen: bounds.map(|(rect, monitor)| shown_at(rect, monitor).is_none()),
         journal,
         app_running: app_is_running(),
+        quiet_profile: ShellQuietHours.profile().ok(),
+        quiet_journal,
     };
     match serde_json::to_string(&status) {
         Ok(json) => {

@@ -44,10 +44,10 @@ jobs:
         run: |
           mkdir -p src-tauri/binaries
           touch src-tauri/binaries/kaleo-watchdog-x86_64-unknown-linux-gnu
-      - name: Generated files are current (tokens, icons, IPC bindings)
+      - name: Generated files are current (tokens, Kitset icons, IPC bindings)
         run: |
           pnpm tokens
-          pnpm icons
+          pnpm kitset
           pnpm build
           pnpm ipc
           git diff --exit-code

@@ -15,6 +15,8 @@ import "./ControlCenter.css";
 const STEP = 2;
 const PAGE = 10;
 
+const onOff = (on: boolean) => (on ? "On" : "Off");
+
 /** A 52 px tile with a glyph, its name and its state (Figma 882:43034). */
 function Tile({
   glyph,
@@ -181,6 +183,7 @@ export function ControlCenter({ core, tray, control }: ControlCenterProps) {
   const labels = outputLabels(outputs);
   const battery = tray.battery;
   const wifi = tray.wifi;
+  const warm = control?.warmScreen ?? false;
   // Wi-Fi's own bars while it is in use; the full drawing while it is on
   // with nothing to measure.
   const wifiGlyph: IconName = !(network.kind === "wifi" && network.on)
@@ -216,7 +219,7 @@ export function ControlCenter({ core, tray, control }: ControlCenterProps) {
           <Tile
             glyph={control.bluetooth === "on" ? "bluetooth" : "bluetooth-off"}
             name="Bluetooth"
-            detail={control.bluetooth === "on" ? "On" : "Off"}
+            detail={onOff(control.bluetooth === "on")}
             on={control.bluetooth === "on"}
             onClick={() => void core.setRadio("bluetooth", control.bluetooth !== "on")}
           />
@@ -225,14 +228,48 @@ export function ControlCenter({ core, tray, control }: ControlCenterProps) {
           <Tile
             glyph="battery-saver"
             name="Battery saver"
-            detail={control?.batterySaver ? "On" : "Off"}
+            detail={onOff(control?.batterySaver ?? false)}
             on={control?.batterySaver ?? false}
             onClick={settings("batterySaver")}
           />
         )}
         <Tile glyph="plane" name="Airplane mode" detail={null} opens onClick={settings("airplaneMode")} />
-        <Tile glyph="bell-off" name="Do not disturb" detail={null} opens onClick={settings("doNotDisturb")} />
-        <Tile glyph="sunset" name="Night light" detail={null} opens onClick={settings("nightLight")} />
+        {tray.quiet.windows ? (
+          <Tile
+            glyph="bell-off"
+            name="Do not disturb"
+            detail={onOff(tray.quiet.on)}
+            on={tray.quiet.on}
+            onClick={() => void core.setQuiet(!tray.quiet.on)}
+          />
+        ) : (
+          // Windows' own switch can't be reached on this PC: Kaleo keeps
+          // its own alerts quiet, and Windows' setting is one click away.
+          <Tile
+            glyph="bell-off"
+            name="Kaleo quiet"
+            detail={onOff(tray.quiet.on)}
+            on={tray.quiet.on}
+            onClick={() => void core.setQuiet(!tray.quiet.on)}
+          >
+            <span className="cc-tile-divider" aria-hidden="true" />
+            <button
+              type="button"
+              className="cc-tile-more"
+              aria-label="Windows Do not disturb settings"
+              onClick={settings("doNotDisturb")}
+            >
+              <Icon name="external-link" size={16} />
+            </button>
+          </Tile>
+        )}
+        <Tile
+          glyph="sunset"
+          name="Warm screen"
+          detail={onOff(warm)}
+          on={warm}
+          onClick={() => void core.setWarmScreen(!warm)}
+        />
       </div>
       <div className="cc-rows">
         {sound && (
