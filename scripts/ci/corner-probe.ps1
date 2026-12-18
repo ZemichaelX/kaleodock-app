@@ -41,7 +41,9 @@ public static class CornerProbe {
   static void Attribute(IntPtr h, int attribute, int value) { DwmSetWindowAttribute(h, attribute, ref value, 4); }
   // flags: 1 caption styles (as tao made them) else WS_POPUP; 2 NC
   // rendering disabled; 4 NC paint off; 8 no rounding; 16 no border colour;
-  // 32 transitions off; 64 region before the blur instead of after.
+  // 32 transitions off; 64 region before the blur instead of after; 128
+  // shown behind a one-pixel region (the app's veil), rounded later by
+  // Round, on screen.
   public static IntPtr Make(int x, int y, int w, int h, int flags) {
     if (!registered) {
       var c = new WNDCLASS { lpfnWndProc = noFrame, lpszClassName = "KaleoCornerProbe", hbrBackground = GetStockObject(4) };
@@ -65,8 +67,24 @@ public static class CornerProbe {
     var d = new COMPDATA { attribute = 19, data = p, size = (IntPtr)Marshal.SizeOf(a) };
     SetWindowCompositionAttribute(hwnd, ref d);
     Marshal.FreeHGlobal(p);
-    if ((flags & 64) == 0) SetWindowRgn(hwnd, CreateRoundRectRgn(0, 0, w + 1, h + 1, 40, 40), true);
+    if ((flags & 128) != 0) SetWindowRgn(hwnd, CreateRectRgn(0, 0, 1, 1), true);
+    else if ((flags & 64) == 0) SetWindowRgn(hwnd, CreateRoundRectRgn(0, 0, w + 1, h + 1, 40, 40), true);
     return hwnd;
+  }
+  static void Accent(IntPtr hwnd, int state) {
+    var a = new ACCENT { state = state };
+    var p = Marshal.AllocHGlobal(Marshal.SizeOf(a));
+    Marshal.StructureToPtr(a, p, false);
+    var d = new COMPDATA { attribute = 19, data = p, size = (IntPtr)Marshal.SizeOf(a) };
+    SetWindowCompositionAttribute(hwnd, ref d);
+    Marshal.FreeHGlobal(p);
+  }
+  // The veiled window, on screen, takes its rounded region; then, by
+  // `after`: 0 nothing, 1 the blur set again, 2 the blur off and on again.
+  public static void Round(IntPtr hwnd, int w, int h, int after) {
+    SetWindowRgn(hwnd, CreateRoundRectRgn(0, 0, w + 1, h + 1, 40, 40), true);
+    if (after == 1) Accent(hwnd, 3);
+    if (after == 2) { Accent(hwnd, 0); Accent(hwnd, 3); }
   }
 }
 '@
@@ -97,21 +115,27 @@ Wait-Pumped 300
 
 $all = 2 + 4 + 8 + 16 + 32
 $variants = [ordered]@{
-    'before (caption styles, no attributes)' = 1
-    'frameless (popup style, every attribute)' = $all
-    'popup style, no attributes' = 0
-    'popup style, NC rendering disabled only' = 2
-    'popup style, NC paint off only' = 4
-    'popup style, no rounding only' = 8
-    'popup style, no border colour only' = 16
-    'popup style, transitions off only' = 32
-    'frameless without NC rendering disabled' = $all - 2
-    'frameless, region before the blur' = $all + 64
+    'before (caption styles, no attributes)' = @(1, -1)
+    'frameless (popup style, every attribute)' = @($all, -1)
+    'popup style, no attributes' = @(0, -1)
+    'popup style, NC rendering disabled only' = @(2, -1)
+    'popup style, no rounding only' = @(8, -1)
+    'frameless, region before the blur' = @(($all + 64), -1)
+    'frameless, rounded on screen after the veil' = @(($all + 128), 0)
+    'frameless, rounded on screen, blur set again' = @(($all + 128), 1)
+    'frameless, rounded on screen, blur off and on' = @(($all + 128), 2)
+    'before, rounded on screen after the veil' = @((1 + 128), 0)
+    'popup style, rounded on screen after the veil' = @(128, 0)
 }
 $lines = @()
 foreach ($variant in $variants.GetEnumerator()) {
-    $hwnd = [CornerProbe]::Make(200, 175, 200, 150, $variant.Value)
+    $flags, $after = $variant.Value
+    $hwnd = [CornerProbe]::Make(200, 175, 200, 150, $flags)
     [void][CornerProbe]::ShowWindow($hwnd, 4)
+    Wait-Pumped 400
+    if ($after -ge 0) {
+        [CornerProbe]::Round($hwnd, 200, 150, $after)
+    }
     Wait-Pumped 700
     $corner = Read-Pixel 201 176
     $other = Read-Pixel 398 323
