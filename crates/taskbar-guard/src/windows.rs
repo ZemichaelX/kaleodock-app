@@ -299,13 +299,8 @@ pub mod process {
     //! kernel until the process ends.
 
     use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
-    use std::time::Instant;
 
     use windows::Win32::Foundation::{FILETIME, HANDLE, STILL_ACTIVE, WAIT_OBJECT_0};
-    use windows::Win32::System::Diagnostics::ToolHelp::{
-        CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
-        TH32CS_SNAPPROCESS,
-    };
     use windows::Win32::System::Threading::{
         GetCurrentProcess, GetExitCodeProcess, GetProcessTimes, INFINITE, OpenProcess,
         PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, WaitForSingleObject,
@@ -406,57 +401,5 @@ pub mod process {
             let result = unsafe { WaitForSingleObject(self.raw(), INFINITE) };
             result == WAIT_OBJECT_0
         }
-
-        /// Waits until the process ends, at most until `deadline`. Returns
-        /// whether it ended.
-        #[must_use]
-        pub fn wait_until(&self, deadline: Instant) -> bool {
-            let left = deadline.saturating_duration_since(Instant::now());
-            let ms = u32::try_from(left.as_millis()).unwrap_or(u32::MAX - 1);
-            // SAFETY: the handle is open with SYNCHRONIZE access.
-            let result = unsafe { WaitForSingleObject(self.raw(), ms) };
-            result == WAIT_OBJECT_0
-        }
-    }
-
-    /// The running processes that `parent` (created at `created`) started
-    /// from a file named `exe`, such as the dock's web view processes.
-    /// Children created before the parent are a reused process id's, and
-    /// are left out.
-    #[must_use]
-    pub fn children_named(parent: u32, created: u64, exe: &str) -> Vec<WatchedProcess> {
-        // SAFETY: no pointer arguments; on success we own the snapshot
-        // handle and wrap it right away.
-        let Ok(raw) = (unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) }) else {
-            return Vec::new();
-        };
-        // SAFETY: `raw` is a fresh, open handle that nothing else owns.
-        let snapshot = unsafe { OwnedHandle::from_raw_handle(raw.0) };
-        let snapshot = HANDLE(snapshot.as_raw_handle());
-        let mut entry = PROCESSENTRY32W {
-            dwSize: u32::try_from(std::mem::size_of::<PROCESSENTRY32W>()).unwrap_or(0),
-            ..Default::default()
-        };
-        let mut found = Vec::new();
-        // SAFETY: `snapshot` is open and `entry` is a valid, sized buffer.
-        let mut more = unsafe { Process32FirstW(snapshot, &raw mut entry) }.is_ok();
-        while more {
-            let len = entry
-                .szExeFile
-                .iter()
-                .position(|&c| c == 0)
-                .unwrap_or(entry.szExeFile.len());
-            let name = String::from_utf16_lossy(&entry.szExeFile[..len]);
-            if entry.th32ParentProcessID == parent
-                && name.eq_ignore_ascii_case(exe)
-                && let Some(child) = WatchedProcess::open_fresh(entry.th32ProcessID)
-                && creation_time(child.raw()).is_some_and(|born| born >= created)
-            {
-                found.push(child);
-            }
-            // SAFETY: as for Process32FirstW.
-            more = unsafe { Process32NextW(snapshot, &raw mut entry) }.is_ok();
-        }
-        found
     }
 }

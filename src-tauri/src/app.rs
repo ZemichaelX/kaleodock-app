@@ -265,20 +265,16 @@ fn build_and_run(
     // main thread that owns it.
     let mut instance = Some(instance);
     app.run(move |handle, event| match event {
-        RunEvent::ExitRequested { .. } => {
-            crate::begin_exit();
-            // Before the web views close: Windows' notification service
-            // tells them about the change, and told while they shut down it
-            // stalls for minutes (quiet.rs).
-            crate::quiet::restore("quit");
-        }
+        RunEvent::ExitRequested { .. } => crate::begin_exit(),
         RunEvent::Exit => {
             crate::begin_exit();
             // The taskbar and the reserved band are handed back first, so a
             // new copy never sees our band or has its hide undone by us.
             dock::stop(handle);
             let _ = lock(&exit_taskbar).restore();
-            crate::quiet::restore("quit");
+            // Do Not Disturb was put back before the exit began (`quit`);
+            // any other ending leaves it to the watchdog, after the dock
+            // is gone, never while it shuts down (quiet.rs).
             crate::settings_write::finish();
             drop(instance.take());
             info!("stopped; a new copy can start");

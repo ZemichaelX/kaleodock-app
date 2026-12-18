@@ -17,16 +17,14 @@
 # (109 s). The watchdog's put-back hit its 5 s limit and the watchdog
 # ended with the call unfinished.
 #
-# Run 3: helpers that are never cut off did not help. What both stalls
-# share is a change made while the dock's web views (WebView2) shut down:
-# the dock put it back at the very end of its exit, the watchdog right
-# after a kill. Windows' notification service tells listeners about every
-# change. The dock now puts it back at the exit request, before the web
-# views close, and the watchdog waits for them; the last step here makes a
-# change during a quit on purpose, to confirm the cause.
-# A slow answer marks the step; the script then times how long the stall
-# lasts before going on. Reports only: it never fails the job.
-param([Parameter(Mandatory)] [string]$Installer)
+# Run 3: helpers that are never cut off did not help.
+#
+# Run 4: a switch while the dock's web views shut down (5 still up) is fine,
+# so WebView2 is not it either. What every stall shares is a change made
+# while the dock is still running but shutting down: the put-back at the
+# end of its exit. The dock now puts it back before the exit begins, with
+# everything still answering; the watchdog does it after the dock is gone.
+param(param([Parameter(Mandatory)] [string]$Installer)
 . "$PSScriptRoot\Kaleo.ps1"
 Add-Type -Path (Join-Path $PSScriptRoot 'Quiet.cs')
 
@@ -136,19 +134,7 @@ Stop-Dock $dock $run.Process
 Start-Sleep -Seconds 6
 Probe 'the dock seeing a switch, then quitting and putting it back'
 
-# The cause on purpose: a switch while the dock's web views shut down.
-$run = Start-Dock $dock
-Start-Sleep -Seconds 3
-Start-Process -FilePath $dock -ArgumentList '--quit'
-Wait-Until -TimeoutMs 15000 -What 'dock exit' -Condition { $run.Process.HasExited } | Out-Null
-Write-Host "  web view processes still up at the switch: $((Get-DockWebViews).Count)"
-$null = Invoke-Helper '--quiet-set on'
-Wait-WebViewsGone
-$null = Invoke-Helper '--quiet-set off'
-Probe 'a switch made while the dock''s web views shut down'
-
 Write-Host '::endgroup::'
-
 
 [KaleoCi.Quiet]::Set($Off)
 $text = ($report | ForEach-Object { "- $_" }) -join "`n"

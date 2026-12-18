@@ -82,8 +82,25 @@ fn exiting() -> bool {
 }
 
 /// Every quit goes through here.
+///
+/// Do Not Disturb is put back first, while the dock is still whole and
+/// answering, on a thread of its own so the window thread keeps answering
+/// meanwhile; only then does the exit begin (quiet.rs says why).
 fn quit<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     begin_exit();
+    #[cfg(windows)]
+    {
+        let handle = app.clone();
+        let spawned = std::thread::Builder::new()
+            .name("quit".into())
+            .spawn(move || {
+                quiet::restore("quit");
+                handle.exit(0);
+            });
+        if spawned.is_ok() {
+            return;
+        }
+    }
     app.exit(0);
 }
 

@@ -59,15 +59,18 @@ the features, not as a separate PR.
 - No long-lived Kaleo process calls the shell object itself. Each read,
   switch and put-back runs in a short-lived `kaleo-watchdog --quiet-check |
   --quiet-read | --quiet-set on|off | --quiet-restore` helper that prints
-  one line of JSON and always finishes its call. The dock and the watchdog
-  wait for it with a time limit (2 s on quit, 5 s in the watchdog) and, past
-  it, end without stopping the helper. Reason: the object is served by
-  Windows' notification service (`WpnUserService`), and a caller that goes
-  away mid-call makes it keep every new caller waiting about 90 s, for
-  about twelve minutes. CI found this when the watchdog's put-back, then a
-  thread with a 5 s limit, timed out on quit and the watchdog ended with
-  the call unfinished (scripts/ci/quiet-stall.ps1 has the probe). Killing
-  the dock or another app, or switching the profile, does not cause it.
+  one line of JSON and always finishes its call; the dock and the watchdog
+  wait for it with a time limit and never stop it.
+- The setting is never changed while the dock shuts down. The object is
+  served by Windows' notification service (`WpnUserService`). In CI a
+  change made while the dock was still running but already exiting kept
+  that service, and every new caller, waiting about 90 s, for minutes.
+  Probes (scripts/ci/quiet-stall.ps1) cleared everything else: killing the
+  dock or another app, switching profiles, two put-backs at once, calls
+  cut off mid-way, and a change while the dock's web views shut down. So
+  quit puts the setting back before the exit begins, with the dock whole
+  and answering, and every other ending leaves it to the watchdog once the
+  dock has gone.
 - The user's setting is recorded right before Kaleo's first switch rather
   than at start: the value is the same unless the user changed it in Windows
   in between, and then the later value is theirs.

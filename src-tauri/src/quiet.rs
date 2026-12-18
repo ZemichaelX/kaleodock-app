@@ -14,12 +14,12 @@
 //! process a user ends with End task. (On the CI runner one killed dock
 //! left every new caller waiting about two minutes, for about twelve.)
 //!
-//! Windows' notification service, which serves the setting, tells listeners
-//! (the dock's web views among them) about every change. A change made while
-//! a listener is shutting down leaves it waiting on that listener for
-//! minutes, and every new caller with it. So quit puts the setting back at
-//! the exit request, before the web views close, and the watchdog waits for
-//! them to end before it does.
+//! The setting is never changed while the dock shuts down. A change then,
+//! with the dock still running but no longer answering, kept Windows'
+//! notification service (and every new caller) waiting for minutes in CI.
+//! So quit puts it back before the exit begins, with the dock whole and
+//! answering (`crate::quit`); any other ending leaves it to the watchdog,
+//! once the dock is gone.
 //!
 //! The route is undocumented, so it is checked at start-up. Where it is
 //! missing the tile switches Kaleo-only quiet instead, says so, and links to
@@ -260,9 +260,7 @@ fn watch_key(key: &QuietKey, watcher: &Sender<Request>) {
 /// `RESTORE_WAIT`: the helper keeps going after the dock has gone, and the
 /// watchdog checks again.
 pub fn restore(why: &'static str) {
-    // Once: on quit at the exit request, while the web views are still up,
-    // and only then. A second put-back at the very end would land while
-    // they shut down, which is what stalls Windows' notification service.
+    // Once: quit and a panic can both ask.
     static ONCE: AtomicBool = AtomicBool::new(false);
     if ONCE.swap(true, Ordering::SeqCst) {
         return;

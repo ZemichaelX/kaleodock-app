@@ -54,20 +54,6 @@ function Start-Dock([string]$Exe, [string]$Bench = '') {
 function Stop-Dock([string]$Exe, $Process) {
     Start-Process -FilePath $Exe -ArgumentList '--quit' -Wait -NoNewWindow
     Wait-Until -TimeoutMs 15000 -What 'dock exit' -Condition { $Process.HasExited } | Out-Null
-    Wait-WebViewsGone
-}
-
-# The dock's web view processes (WebView2) outlive it for a moment. Windows'
-# notification service tells them about every Do Not Disturb change, and a
-# change made while they shut down stalls it for minutes for every new
-# caller, so the scripts wait for them before switching Do Not Disturb.
-function Get-DockWebViews {
-    @(Get-CimInstance Win32_Process -Filter "Name = 'msedgewebview2.exe'" -ErrorAction SilentlyContinue |
-        Where-Object { $_.CommandLine -match 'kaleo' })
-}
-function Wait-WebViewsGone([int]$TimeoutMs = 15000) {
-    $timer = [Diagnostics.Stopwatch]::StartNew()
-    while ((Get-DockWebViews).Count -gt 0 -and $timer.ElapsedMilliseconds -lt $TimeoutMs) { Start-Sleep -Milliseconds 100 }
 }
 
 function Get-WatchdogProcesses { @(Get-Process -Name 'kaleo-watchdog' -ErrorAction SilentlyContinue) }
