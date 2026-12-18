@@ -10,7 +10,7 @@ use taskbar_guard::logfile::RotatingFile;
 use taskbar_guard::peek::shown_at;
 use taskbar_guard::quiet::{QuietHours, QuietRead};
 use taskbar_guard::windows::peek::{Peek, peek_primary, primary_bounds};
-use taskbar_guard::windows::process::WatchedProcess;
+use taskbar_guard::windows::process::{WatchedProcess, children_named};
 use taskbar_guard::windows::quiet::ShellQuietHours;
 use taskbar_guard::windows::{RunOnceRecovery, WindowsShell, app_is_running, instance};
 use taskbar_guard::{
@@ -31,7 +31,7 @@ pub fn execute(command: Command) -> ExitCode {
     match command {
         Command::Spawn { pid, created } => spawn_watcher(pid, created),
         Command::Watch { pid, created } => watch(pid, created),
-        Command::Restore => restore_unless_running("restore requested", Ending::Expected),
+        Command::Restore => restore_unless_running("restore requested", Ending::Expected, &[]),
         Command::Status => print_status(),
         Command::Quiet(call) => quiet_call(call),
     }
@@ -120,6 +120,12 @@ enum Ending {
 /// unexpectedly, so the user sees it is back.
 const PEEK_FOR: Duration = Duration::from_secs(3);
 
+/// The dock's web view processes (WebView2).
+const WEB_VIEW_EXE: &str = "msedgewebview2.exe";
+
+/// How long Do Not Disturb waits for them to end after the dock has.
+const WEB_VIEW_WAIT: Duration = Duration::from_secs(10);
+
 /// How long putting Do Not Disturb back may take before the watchdog gives
 /// up and leaves it to the next start.
 const QUIET_WAIT: Duration = Duration::from_secs(5);
@@ -127,13 +133,16 @@ const QUIET_WAIT: Duration = Duration::from_secs(5);
 fn watch(pid: u32, created: u64) -> ExitCode {
     let Some(app) = WatchedProcess::open(pid, created) else {
         // The app is already gone. Restore anyway: that is our whole job.
-        return restore_unless_running("app ended before the watch began", Ending::Unexpected);
+        return restore_unless_running("app ended before the watch began", Ending::Unexpected, &[]);
     };
     if !app.wait_for_exit() {
         log("waiting on the app failed, restoring to be safe");
     }
     let code = app.exit_code();
     drop(app);
+    // Its web view processes outlive it for a moment; see
+    // `restore_quiet_unless_running`.
+    let web_views = children_named(pid, created, WEB_VIEW_EXE);
     let ending = if code == Some(0) {
         Ending::Expected
     } else {
@@ -143,14 +152,14 @@ fn watch(pid: u32, created: u64) -> ExitCode {
         Some(code) => format!("app ended (exit code {code:#x})"),
         None => "app ended (exit code unknown)".to_owned(),
     };
-    restore_unless_running(&reason, ending)
+    restore_unless_running(&reason, ending, &web_views)
 }
 
 /// Restores the taskbar unless a Kaleo Dock instance is running: a new
 /// instance owns the taskbar state and restoring would undo its hide. Each
 /// attempt holds the instance lock, so a copy that starts meanwhile waits
 /// for the restore to finish instead of having its hide undone.
-fn restore_unless_running(reason: &str, ending: Ending) -> ExitCode {
+fn restore_unless_running(reason: &str, ending: Ending, web_views: &[WatchedProcess]) -> ExitCode {
     for attempt in 1..=RESTORE_ATTEMPTS {
         let held = match instance::try_claim() {
             Ok(Some(lock)) => Some(lock),
@@ -168,12 +177,14 @@ fn restore_unless_running(reason: &str, ending: Ending) -> ExitCode {
                 log(&format!("{reason}; restored ({report:?})"));
                 return match report.autohide_restored_to {
                     None => {
-                        restore_quiet_unless_running(reason);
+                        restore_quiet_unless_running(reason, web_views);
                         ExitCode::SUCCESS
                     }
-                    Some(true) if ending == Ending::Unexpected => verify_with_peek(reason),
+                    Some(true) if ending == Ending::Unexpected => {
+                        verify_with_peek(reason, web_views)
+                    }
                     Some(_) => {
-                        restore_quiet_unless_running(reason);
+                        restore_quiet_unless_running(reason, web_views);
                         verify_restore()
                     }
                 };
@@ -184,12 +195,12 @@ fn restore_unless_running(reason: &str, ending: Ending) -> ExitCode {
             Err(err) => {
                 // The sign-in safety net stays armed and retries next time.
                 log(&format!("{reason}; restore failed: {err}"));
-                restore_quiet_unless_running(reason);
+                restore_quiet_unless_running(reason, web_views);
                 return ExitCode::FAILURE;
             }
         }
     }
-    restore_quiet_unless_running(reason);
+    restore_quiet_unless_running(reason, web_views);
     ExitCode::FAILURE
 }
 
@@ -203,7 +214,23 @@ fn restore_unless_running(reason: &str, ending: Ending) -> ExitCode {
 /// a thread would be cut off mid-call when it does, and a caller that goes
 /// away mid-call makes Windows' server keep every new caller waiting for
 /// minutes (seen in CI after quit). The helper always finishes its call.
-fn restore_quiet_unless_running(reason: &str) {
+///
+/// It first waits, up to `WEB_VIEW_WAIT`, for the dock's web view processes
+/// to end. Windows' notification service tells listeners such as the web
+/// view about every Do Not Disturb change; told while one is shutting down,
+/// it waits on it for minutes and keeps every new caller waiting meanwhile.
+fn restore_quiet_unless_running(reason: &str, web_views: &[WatchedProcess]) {
+    let deadline = std::time::Instant::now() + WEB_VIEW_WAIT;
+    let lingering = web_views
+        .iter()
+        .filter(|web_view| !web_view.wait_until(deadline))
+        .count();
+    if lingering > 0 {
+        log(&format!(
+            "{reason}; {lingering} web view process(es) still running after {} s",
+            WEB_VIEW_WAIT.as_secs()
+        ));
+    }
     let held = match instance::try_claim() {
         Ok(Some(lock)) => Some(lock),
         Ok(None) => return,
@@ -240,11 +267,11 @@ fn restore_quiet_unless_running(reason: &str) {
 /// After an unexpected end the restored taskbar is back but auto-hidden,
 /// and the screen's edge looks empty. Shows it for a moment while the
 /// restore is verified; the auto-hide setting itself is left alone.
-fn verify_with_peek(reason: &str) -> ExitCode {
+fn verify_with_peek(reason: &str, web_views: &[WatchedProcess]) -> ExitCode {
     let peek = std::thread::Builder::new()
         .name("peek".to_owned())
         .spawn(|| peek_primary(PEEK_FOR));
-    restore_quiet_unless_running(reason);
+    restore_quiet_unless_running(reason, web_views);
     let verified = verify_restore();
     match peek.map(std::thread::JoinHandle::join) {
         Ok(Ok(Peek::Shown)) => log("showed the auto-hidden taskbar for 3 s"),

@@ -37,6 +37,7 @@ function Record([string]$Name, [scriptblock]$Body) {
     } finally {
         Get-Process kaleo-dock -ErrorAction SilentlyContinue | Stop-Process -Force
         Start-Sleep -Milliseconds 500
+        Wait-WebViewsGone
         if (Test-Path $script:Watchdog) { Start-Process -FilePath $script:Watchdog -ArgumentList '--restore' -Wait -NoNewWindow }
         Write-Host '::endgroup::'
     }
@@ -240,6 +241,9 @@ Record 'Do Not Disturb: when the watchdog dies too, the next start puts it back'
     Get-WatchdogProcesses | Stop-Process -Force
     Stop-Process -Id $run.Process.Id -Force
     Start-Sleep -Seconds 2
+    # A power loss leaves no web view behind either.
+    Get-DockWebViews | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    Wait-WebViewsGone
     Assert ([KaleoCi.Quiet]::Get() -eq $Priority) 'nothing should have restored yet'
     Assert ((Get-QuietJournal) -eq 'present') 'the journal should still hold the user''s setting'
     $at = Get-LogLength

@@ -14,6 +14,13 @@
 //! process a user ends with End task. (On the CI runner one killed dock
 //! left every new caller waiting about two minutes, for about twelve.)
 //!
+//! Windows' notification service, which serves the setting, tells listeners
+//! (the dock's web views among them) about every change. A change made while
+//! a listener is shutting down leaves it waiting on that listener for
+//! minutes, and every new caller with it. So quit puts the setting back at
+//! the exit request, before the web views close, and the watchdog waits for
+//! them to end before it does.
+//!
 //! The route is undocumented, so it is checked at start-up. Where it is
 //! missing the tile switches Kaleo-only quiet instead, says so, and links to
 //! Windows' own setting. Windows' object can also fail to answer for a
@@ -26,6 +33,7 @@
 //! saved setting and asks for a read when it changes, so a switch made in
 //! Windows shows at once without polling.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -252,6 +260,13 @@ fn watch_key(key: &QuietKey, watcher: &Sender<Request>) {
 /// `RESTORE_WAIT`: the helper keeps going after the dock has gone, and the
 /// watchdog checks again.
 pub fn restore(why: &'static str) {
+    // Once: on quit at the exit request, while the web views are still up,
+    // and only then. A second put-back at the very end would land while
+    // they shut down, which is what stalls Windows' notification service.
+    static ONCE: AtomicBool = AtomicBool::new(false);
+    if ONCE.swap(true, Ordering::SeqCst) {
+        return;
+    }
     match ask_windows(QuietCall::Restore, RESTORE_WAIT) {
         Ok(answer) => log_restore(why, &answer),
         Err(err) => warn!(

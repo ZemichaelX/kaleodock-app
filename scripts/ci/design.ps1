@@ -940,6 +940,7 @@ function Test-TrayTiles {
                 $script:prefix = "$percent-$tone-tray"
                 Write-Host "== Tray tiles $($sample.Shot) at $percent%, $tone"
                 $env:KALEO_TRAY_SAMPLE = $sample.Json
+                Wait-WebViewsGone
                 [KaleoCi.Quiet]::Set($(if ($sample.Quiet) { 'Microsoft.QuietHoursProfile.PriorityOnly' } else { $runnerQuiet }))
                 $at = Get-LogLength
                 $run = Start-Dock $bench 'renderer-limit'

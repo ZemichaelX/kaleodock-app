@@ -265,7 +265,13 @@ fn build_and_run(
     // main thread that owns it.
     let mut instance = Some(instance);
     app.run(move |handle, event| match event {
-        RunEvent::ExitRequested { .. } => crate::begin_exit(),
+        RunEvent::ExitRequested { .. } => {
+            crate::begin_exit();
+            // Before the web views close: Windows' notification service
+            // tells them about the change, and told while they shut down it
+            // stalls for minutes (quiet.rs).
+            crate::quiet::restore("quit");
+        }
         RunEvent::Exit => {
             crate::begin_exit();
             // The taskbar and the reserved band are handed back first, so a
