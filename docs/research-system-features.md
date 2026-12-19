@@ -61,17 +61,22 @@ the features, not as a separate PR.
   --quiet-read | --quiet-set on|off | --quiet-restore` helper that prints
   one line of JSON and always finishes its call; the dock and the watchdog
   wait for it with a time limit and never stop it.
-- Nothing calls the object while Windows is still saving a change. The
-  object is served by Windows' notification service (`WpnUserService`). A
-  call that arrives while it is saving a switch waits until the next change
-  or about two minutes, and every new caller waits behind it. In CI the
-  dock's change watcher started a read the instant Windows saved each
-  switch: the first took 4.5 s, and the one started by the put-back on quit
-  left every new caller waiting about 90 s, for minutes. The watcher now
-  lets each change settle for a second before it reads. The probes
-  (scripts/ci/quiet-stall.ps1) ruled out the rest: killing the dock or
-  another app, switching profiles, two put-backs at once, calls cut off
-  mid-way, and the dock's web views shutting down.
+- A process that changes the setting holds the object for 5 s after the
+  change. The object is served by Windows' notification service
+  (`WpnUserService`). In CI, every time a process changed the setting and
+  let go of the object at once, Windows stopped starting the object for new
+  processes: they waited about two minutes (`CO_E_SERVER_EXEC_FAILURE`) or
+  until the next change, and Windows' own Do Not Disturb button would wait
+  with them. Processes that had used the object before kept getting
+  answers, and when other processes held the object during a change,
+  nothing stalled. Windows' own button lives in the long-lived shell, so it
+  never lets go this way. The helper that made a change prints its answer
+  at once, holds the object 5 s, then ends; the uninstaller's last restore
+  waits for such a helper before it stops the watchdog. The probe
+  (scripts/ci/quiet-stall.ps1) checks both ways on every CI run and ruled
+  out the rest: killing the dock or another app, switching profiles, two
+  put-backs at once, calls cut off mid-way, and the dock's web views
+  shutting down.
 - Quit puts the setting back before the exit begins, while the dock is
   whole; every other ending leaves it to the watchdog once the dock has
   gone.

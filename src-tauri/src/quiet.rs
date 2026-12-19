@@ -8,17 +8,13 @@
 //! and the next start for anything they all missed.
 //!
 //! The dock never talks to Windows' setting itself. Each call runs in a
-//! short-lived `kaleo-watchdog --quiet-*` helper that always ends normally:
-//! Windows serves the setting from a shell process that can stop answering
-//! everyone for minutes after a caller is killed, and the dock is the
-//! process a user ends with End task. (On the CI runner one killed dock
-//! left every new caller waiting about two minutes, for about twelve.)
-//!
-//! Nothing calls Windows' setting while Windows is still saving a change.
-//! A call that arrives then waits until the next change or about two
-//! minutes, and every new caller waits behind it: in CI one such read left
-//! the Do Not Disturb tile without Windows' setting for minutes. The watcher
-//! below lets each change settle for a second before it reads.
+//! short-lived `kaleo-watchdog --quiet-*` helper that always finishes:
+//! Windows' notification service can stop starting the object for every
+//! new caller, for about two minutes, after a caller goes away during or
+//! just after a change, and the dock is the process a user ends with End
+//! task. A helper that changed the setting answers at once, then keeps its
+//! object a few more seconds before it ends (the watchdog's `quiet_call`
+//! says why).
 //!
 //! Quit puts the setting back before the exit begins, while the dock is
 //! whole (`crate::quit`); any other ending leaves it to the watchdog, once
@@ -234,17 +230,9 @@ fn watch(watcher: &Sender<Request>) -> bool {
     spawned.is_ok()
 }
 
-/// How long the watcher lets a change settle before it asks for a read.
-/// Windows saves the setting while it is still applying the change; a call
-/// that reaches it then waits until the next change or about two minutes,
-/// and every new caller waits behind it (seen in CI: the read the watcher
-/// started at once took 4.5 s, and the one after the put-back on quit was
-/// still waiting minutes later).
-const SETTLE: Duration = Duration::from_secs(1);
-
-/// Sleeps until Windows' saved setting changes, lets it settle, then asks
-/// the quiet thread to read it. Runs for the life of the process; it never
-/// polls.
+/// Sleeps until Windows' saved setting changes, then asks the quiet thread
+/// to read it, unless the dock is exiting. Runs for the life of the
+/// process; it never polls.
 fn watch_key(key: &QuietKey, watcher: &Sender<Request>) {
     // SAFETY: an unnamed auto-reset event, closed below.
     let event = match unsafe { CreateEventW(None, false, false, None) } {
@@ -254,22 +242,18 @@ fn watch_key(key: &QuietKey, watcher: &Sender<Request>) {
             return;
         }
     };
-    let mut armed = key.notify(event);
-    while armed.is_ok() {
+    loop {
+        if let Err(err) = key.notify(event) {
+            warn!(%err, "quiet: Windows stopped reporting changes");
+            break;
+        }
         // SAFETY: a live event handle owned by this thread.
         if unsafe { WaitForSingleObject(event, INFINITE) } != WAIT_OBJECT_0 {
             break;
         }
-        std::thread::sleep(SETTLE);
-        // Watched again before the read, so a change from here on wakes
-        // the next round, and the read sees any change before it.
-        armed = key.notify(event);
         if crate::exiting() || watcher.send(Request::Read).is_err() {
             break;
         }
-    }
-    if let Err(err) = armed {
-        warn!(%err, "quiet: Windows stopped reporting changes");
     }
     // SAFETY: the event was created above and is closed once.
     let _ = unsafe { CloseHandle(event) };

@@ -14,7 +14,7 @@
 //! so the app checks it at start-up and falls back to Kaleo-only quiet when
 //! it is missing.
 
-use std::io;
+use std::io::{self, BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
@@ -181,10 +181,10 @@ impl<Q: QuietHours> QuietGuard<Q> {
     /// Turns Do Not Disturb on (Windows' own priority-only profile) or off.
     /// The user's setting is journaled before the first change; once the
     /// user's own profile is back, the journal goes.
-    pub fn set(&self, on: bool) -> Result<(), QuietError> {
+    pub fn set(&self, on: bool) -> Result<bool, QuietError> {
         let current = self.hours.profile()?;
         if is_quiet(&current) == on {
-            return Ok(());
+            return Ok(false);
         }
         let original = match self.journal.read() {
             // Still what Kaleo set: the journal's original is the user's.
@@ -222,7 +222,7 @@ impl<Q: QuietHours> QuietGuard<Q> {
         if back_to_original {
             self.journal.remove().map_err(QuietError::Journal)?;
         }
-        Ok(())
+        Ok(true)
     }
 
     /// Puts the user's own profile back if Kaleo changed it. Idempotent. On
@@ -329,39 +329,46 @@ pub struct QuietAnswer {
     /// Why the profile couldn't be read.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub read_error: Option<String>,
+    /// The call changed Windows' setting.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub changed: bool,
 }
 
 impl QuietAnswer {
     /// Runs `call` in a helper (`exe`, the watchdog) and waits up to `wait`
-    /// for its answer. A helper that takes longer is left to finish on its
-    /// own, never stopped: a caller that goes away mid-call is what makes
-    /// Windows' server keep new callers waiting for minutes.
+    /// for its answer line. A helper that takes longer is left to finish on
+    /// its own, never stopped: a caller that goes away during a change is
+    /// what makes Windows' server keep new callers waiting for minutes.
     pub fn ask(exe: &Path, call: QuietCall, wait: Duration) -> Result<Self, String> {
-        let child = Command::new(exe)
+        let mut child = Command::new(exe)
             .args(call.args())
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()
             .map_err(|err| format!("no helper: {err}"))?;
+        let stdout = child
+            .stdout
+            .take()
+            .ok_or_else(|| "no pipe from the helper".to_owned())?;
         let (done, answered) = mpsc::channel();
         std::thread::Builder::new()
             .name("quiet-helper".into())
             .spawn(move || {
-                let _ = done.send(child.wait_with_output());
+                let mut line = String::new();
+                let read = BufReader::new(stdout).read_line(&mut line);
+                let _ = done.send(read.map(|_| line));
+                // After a change the helper stays a few seconds more (see
+                // the watchdog's `quiet_call`); the answer doesn't wait.
+                let _ = child.wait();
             })
             .map_err(|err| format!("no thread to wait on the helper: {err}"))?;
-        let output = answered
+        let line = answered
             .recv_timeout(wait)
             .map_err(|_| format!("no answer in {} s", wait.as_secs()))?
             .map_err(|err| format!("the helper failed: {err}"))?;
-        let text = String::from_utf8_lossy(&output.stdout);
-        serde_json::from_str(text.trim()).map_err(|err| {
-            format!(
-                "the helper ended ({}) without an answer: {err}",
-                output.status
-            )
-        })
+        serde_json::from_str(line.trim())
+            .map_err(|err| format!("the helper ended without an answer: {err}"))
     }
 
     /// Makes the call.
@@ -370,14 +377,21 @@ impl QuietAnswer {
         if matches!(call, QuietCall::Check | QuietCall::Restore) {
             match guard.restore() {
                 Ok(QuietRestore::Nothing) => {}
-                Ok(done) => answer.restored = Some(format!("{done:?}")),
+                Ok(done) => {
+                    answer.changed = matches!(
+                        done,
+                        QuietRestore::Restored { .. } | QuietRestore::Corrupt { turned_off: true }
+                    );
+                    answer.restored = Some(format!("{done:?}"));
+                }
                 Err(err) => answer.restore_error = Some(err.to_string()),
             }
         }
-        if let QuietCall::Set(on) = call
-            && let Err(err) = guard.set(on)
-        {
-            answer.set_error = Some(err.to_string());
+        if let QuietCall::Set(on) = call {
+            match guard.set(on) {
+                Ok(changed) => answer.changed |= changed,
+                Err(err) => answer.set_error = Some(err.to_string()),
+            }
         }
         if call != QuietCall::Restore {
             match guard.hours.profile() {
@@ -638,6 +652,7 @@ mod tests {
         let answer = QuietAnswer::of(&guard, QuietCall::Check);
         assert_eq!(answer.profile.as_deref(), Some(UNRESTRICTED));
         assert!(answer.restored.is_some());
+        assert!(answer.changed);
         assert_eq!(journal.read(), QuietRead::Missing);
         Ok(())
     }
@@ -650,6 +665,7 @@ mod tests {
         let answer = QuietAnswer::of(&guard, QuietCall::Read);
         assert_eq!(answer.profile.as_deref(), Some(PRIORITY_ONLY));
         assert_eq!(answer.restored, None);
+        assert!(!answer.changed);
         assert!(matches!(journal.read(), QuietRead::Valid(_)));
         Ok(())
     }
@@ -661,6 +677,20 @@ mod tests {
         let answer = QuietAnswer::of(&guard, QuietCall::Set(true));
         assert_eq!(answer.profile.as_deref(), Some(PRIORITY_ONLY));
         assert_eq!(answer.set_error, None);
+        assert!(answer.changed);
+        let line = serde_json::to_string(&answer)?;
+        assert_eq!(serde_json::from_str::<QuietAnswer>(&line)?, answer);
+        Ok(())
+    }
+
+    #[test]
+    fn a_set_to_what_it_already_is_changes_nothing() -> TestResult {
+        let (_dir, journal) = store()?;
+        let guard = QuietGuard::new(FakeHours::new(PRIORITY_ONLY), journal);
+        let answer = QuietAnswer::of(&guard, QuietCall::Set(true));
+        assert_eq!(answer.set_error, None);
+        assert!(!answer.changed);
+        assert!(!serde_json::to_string(&answer)?.contains("changed"));
         Ok(())
     }
 

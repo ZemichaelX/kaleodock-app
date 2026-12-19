@@ -23,11 +23,22 @@
 # so WebView2 is not it either. Run 5: putting it back before the exit
 # begins did not help.
 #
-# Run 6 found it, from the helpers still running: the dock's watcher starts
-# a read the instant Windows saves a switch. That read waited 4.5 s; the one
-# started by the put-back on quit was still waiting after the dock had gone,
-# and new callers queue behind it. The watcher now lets a change settle for
-# a second; this step checks the dock that sees a switch and quits.
+# Run 6: the dock's watcher read the instant Windows saved a switch. That
+# read waited 4.5 s, and the one started by the put-back on quit was still
+# waiting after the dock had gone. Run 7: letting each change settle for a
+# second before reading did not help; a read a second after the dock's own
+# switch still waited 119 s.
+#
+# Run 7's logs point at something else. Each stall came right after a
+# process changed the setting and let go of the object at once: this CI's
+# own switches, the helpers' switches and, before them, the dock's put-back
+# just before it exited. Windows then failed to start the object for new
+# processes (CO_E_SERVER_EXEC_FAILURE after about two minutes, or the next
+# change); a process that had made one before still got answers. Where
+# other processes held the object during the change (reads racing a
+# switch), nothing stalled. The helpers and this CI's switches now hold the
+# object 5 s after a change; the two steps after the race test check the
+# cause directly, with a new process that switches and exits.
 param([Parameter(Mandatory)] [string]$Installer)
 . "$PSScriptRoot\Kaleo.ps1"
 Add-Type -Path (Join-Path $PSScriptRoot 'Quiet.cs')
@@ -104,7 +115,7 @@ function Probe([string]$After) {
     }
     if (-not $slow) { return }
     $since = [Diagnostics.Stopwatch]::StartNew()
-    while ($since.Elapsed.TotalMinutes -lt 16) {
+    while ($since.Elapsed.TotalMinutes -lt 5) {
         Start-Sleep -Seconds 20
         $call = Measure-Fresh
         if ($call.Ms -le 1000) {
@@ -113,7 +124,7 @@ function Probe([string]$After) {
             return
         }
     }
-    $report.Add("after ${After}: still slow 16 min later")
+    $report.Add("after ${After}: still slow 5 min later")
 }
 
 Write-Host "::group::Where the quiet-hours stall comes from"
@@ -132,6 +143,15 @@ function Invoke-Racing([string]$Switch) {
 Invoke-Racing '--quiet-set on'
 Invoke-Racing '--quiet-restore'
 Probe 'reads racing a switch, no dock'
+
+function Invoke-FreshSet([string]$Method, [string]$Profile) {
+    $cs = Join-Path $PSScriptRoot 'Quiet.cs'
+    Start-Process -FilePath pwsh -Wait -NoNewWindow -ArgumentList '-NoProfile', '-Command', "Add-Type -Path '$cs'; [KaleoCi.Quiet]::$Method('$Profile')"
+}
+Invoke-FreshSet 'Set' $Priority
+Probe 'a new process switching, holding the object 5 s, then exiting'
+Invoke-FreshSet 'SetAndDrop' $Off
+Probe 'a new process switching, letting go at once, then exiting'
 
 # The step that stalls: the dock runs and sees a switch, then quits. Its
 # own log for the step and the helpers still running show what waits.

@@ -39,11 +39,19 @@ namespace KaleoCi {
                 Marshal.FinalReleaseComObject(quiet);
             }
         }
-        public static void Set(string profile) {
+        // Like Windows' own button, which lives in the long-lived shell: the
+        // object is held for a few seconds after the change. A caller that
+        // lets go at once can leave Windows unable to start the object for
+        // new processes for about two minutes (the watchdog's quiet_call).
+        public static void Set(string profile) { Set(profile, 5000); }
+        // The probe's "let go at once" case (quiet-stall.ps1).
+        public static void SetAndDrop(string profile) { Set(profile, 0); }
+        static void Set(string profile, int holdMs) {
             var quiet = Make();
             try {
                 int hr = quiet.put_UserSelectedProfile(profile);
                 if (hr != 0) { throw new COMException("put_UserSelectedProfile", hr); }
+                if (holdMs > 0) { System.Threading.Thread.Sleep(holdMs); }
             } finally {
                 Marshal.FinalReleaseComObject(quiet);
             }
