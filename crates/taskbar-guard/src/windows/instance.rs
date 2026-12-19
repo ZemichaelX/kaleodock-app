@@ -51,6 +51,12 @@ pub fn claim(patience: Duration, others: &[HANDLE]) -> windows::core::Result<Cla
     claim_named(crate::INSTANCE_MUTEX_NAME, patience, others)
 }
 
+/// Waits up to `patience` for the Do Not Disturb helpers' turn
+/// ([`crate::QUIET_TURN_MUTEX_NAME`]).
+pub fn claim_quiet_turn(patience: Duration) -> windows::core::Result<Claim> {
+    claim_named(crate::QUIET_TURN_MUTEX_NAME, patience, &[])
+}
+
 /// [`claim`] with zero patience: the lock, or `None` if a copy is running.
 pub fn try_claim() -> windows::core::Result<Option<InstanceLock>> {
     Ok(match claim(Duration::ZERO, &[])? {

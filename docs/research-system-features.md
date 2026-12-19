@@ -61,23 +61,42 @@ the features, not as a separate PR.
   --quiet-read | --quiet-set on|off | --quiet-restore` helper that prints
   one line of JSON and always finishes its call; the dock and the watchdog
   wait for it with a time limit and never stop it.
-- Open issue, seen only on the CI runner (Windows Server 2025) so far:
-  after some switches, Windows' notification service (`WpnUserService`,
-  which serves the object) stops answering new processes for about two
-  minutes, or until the next change. Processes that used the object before
-  keep getting answers. The dock never blocks on it: the tile shows the last
-  known state and catches up when Windows answers, and putting the user's
-  setting back still happens on every exit (the quiet job checks each
-  exit). What triggers it is not known yet. The probe
-  (scripts/ci/quiet-stall.ps1) ruled out: killing the dock or another app,
-  switching profiles, two put-backs at once, calls cut off mid-way, the
-  dock's web views shutting down, reading while Windows saves a change, and
-  a process letting go of the object straight after a switch. It also
-  happened in CI runs where nothing had switched the setting since the
-  previous answer.
-- Quit puts the setting back before the exit begins, while the dock is
-  whole; every other ending leaves it to the watchdog once the dock has
-  gone.
+- Why a helper: the object is undocumented and served by another process,
+  and a call can wait minutes (seen on the CI runner, below). A call that
+  never returns then costs one helper process, never a dock thread, so the
+  dock cannot freeze on it. Nothing else depends on the helper: no waits,
+  holds or pauses are built around it.
+- While Windows has not answered, the tile shows a pending look ("Waiting
+  for Windows"), claims neither on nor off and takes no clicks. It shows
+  the state Windows confirms once the answer comes.
+- Helpers whose call may change the setting take turns (a named mutex,
+  `Local\KaleoDock.QuietTurn`), so a put-back can never run before a
+  switch that is still waiting. A switch that only reaches Windows after
+  the dock has gone is dropped and the user's setting is put back instead.
+- Quit puts the setting back on its own thread before the exit begins and
+  waits at most 2 seconds for it; if Windows is slower, the helper keeps
+  going and finishes the put-back on its own. Every other ending leaves it
+  to the watchdog once the dock has gone. The uninstaller waits up to 150
+  seconds for the put-back, and returns at once when there is nothing to
+  put back.
+- Proven in CI with a fake helper delay of 120 seconds (the "stall" case in
+  `scripts/ci/quiet.ps1`): the dock stays responsive, the tile shows
+  pending and then the right state, quit returns at once, the user's
+  setting is put back once the delay ends, and the uninstaller finishes in
+  bounded time.
+- Known runner stall, seen only on the CI runner (Windows Server 2025) so
+  far, cause unknown: after some calls, Windows' notification service
+  (`WpnUserService`, which serves the object) stops answering new
+  processes for about two minutes (`CO_E_SERVER_EXEC_FAILURE`, or a call
+  that returns after about 120 seconds), or until the next change.
+  Processes that used the object before keep getting answers. It also
+  happened where nothing had switched the setting since the previous
+  answer. Ruled out by probes on the runner: killing the dock or another
+  app, switching profiles, two put-backs at once, calls cut off mid-way,
+  the dock's web views shutting down, reading while Windows saves a
+  change, letting go of the object right after a switch, and holding it
+  for 5 seconds. Not yet known: whether it happens on a home PC. The
+  owner's log answers that (each helper call is logged with its time).
 - The user's setting is recorded right before Kaleo's first switch rather
   than at start: the value is the same unless the user changed it in Windows
   in between, and then the later value is theirs.

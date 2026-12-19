@@ -10,7 +10,7 @@ const tray: TrayView = {
   wifi: { state: "connected", name: "Home", bars: 4 },
   sound: { volume: 64, muted: false, headphones: false },
   clock: { locale: "en-GB", hour12: false, seconds: false },
-  quiet: { on: false, windows: true },
+  quiet: { on: false, windows: true, pending: false },
   order: ["battery", "wifi", "sound", "clock"],
 };
 
@@ -120,7 +120,7 @@ describe("ControlCenter", () => {
   });
 
   it("shows both on and switches them off", () => {
-    const core = shown({ tray: { ...tray, quiet: { on: true, windows: true } }, control: { ...control, warmScreen: true } });
+    const core = shown({ tray: { ...tray, quiet: { on: true, windows: true, pending: false } }, control: { ...control, warmScreen: true } });
     const dnd = screen.getByRole("button", { name: /Do not disturb/ });
     const warm = screen.getByRole("button", { name: /Warm screen/ });
     expect(dnd.getAttribute("aria-pressed")).toBe("true");
@@ -131,8 +131,23 @@ describe("ControlCenter", () => {
     expect(core.setWarmScreen).toHaveBeenCalledWith(false);
   });
 
+  it("waits for Windows without claiming a state, and takes no clicks meanwhile", () => {
+    // At start-up and after a switch, until Windows answers: last known on.
+    const core = shown({ tray: { ...tray, quiet: { on: true, windows: false, pending: true } } });
+    const dnd = screen.getByRole("button", { name: /Do not disturb/ });
+    expect(dnd.getAttribute("aria-busy")).toBe("true");
+    expect(dnd.getAttribute("aria-disabled")).toBe("true");
+    expect(dnd.getAttribute("aria-pressed")).toBeNull();
+    expect(dnd.hasAttribute("data-on")).toBe(false);
+    expect(dnd.textContent).toContain("Waiting for Windows");
+    expect(dnd.textContent).not.toMatch(/\b(On|Off)\b/);
+    expect(screen.queryByText("Kaleo quiet")).toBeNull();
+    fireEvent.click(dnd);
+    expect(core.setQuiet).not.toHaveBeenCalled();
+  });
+
   it("falls back to Kaleo-only quiet with a link to Windows' setting", () => {
-    const core = shown({ tray: { ...tray, quiet: { on: false, windows: false } } });
+    const core = shown({ tray: { ...tray, quiet: { on: false, windows: false, pending: false } } });
     expect(screen.queryByText("Do not disturb")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Kaleo quiet/ }));
     expect(core.setQuiet).toHaveBeenCalledWith(true);

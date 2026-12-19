@@ -39,16 +39,11 @@ namespace KaleoCi {
                 Marshal.FinalReleaseComObject(quiet);
             }
         }
-        public static void Set(string profile) { Set(profile, 0); }
-        // The probe's "hold the object 5 s after the switch" case
-        // (quiet-stall.ps1).
-        public static void SetAndHold(string profile) { Set(profile, 5000); }
-        static void Set(string profile, int holdMs) {
+        public static void Set(string profile) {
             var quiet = Make();
             try {
                 int hr = quiet.put_UserSelectedProfile(profile);
                 if (hr != 0) { throw new COMException("put_UserSelectedProfile", hr); }
-                if (holdMs > 0) { System.Threading.Thread.Sleep(holdMs); }
             } finally {
                 Marshal.FinalReleaseComObject(quiet);
             }

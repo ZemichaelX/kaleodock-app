@@ -334,8 +334,8 @@ pub struct QuietAnswer {
 impl QuietAnswer {
     /// Runs `call` in a helper (`exe`, the watchdog) and waits up to `wait`
     /// for its answer. A helper that takes longer is left to finish on its
-    /// own, never stopped: a caller that goes away mid-call is what makes
-    /// Windows' server keep new callers waiting for minutes.
+    /// own and is never stopped: a switch it is still making must land, or
+    /// be put back, so the user's setting is never left half done.
     pub fn ask(exe: &Path, call: QuietCall, wait: Duration) -> Result<Self, String> {
         let child = Command::new(exe)
             .args(call.args())

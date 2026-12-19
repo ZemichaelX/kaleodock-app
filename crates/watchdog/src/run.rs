@@ -31,22 +31,51 @@ pub fn execute(command: Command) -> ExitCode {
     match command {
         Command::Spawn { pid, created } => spawn_watcher(pid, created),
         Command::Watch { pid, created } => watch(pid, created),
-        Command::Restore => restore_unless_running("restore requested", Ending::Expected),
+        Command::Restore => {
+            restore_unless_running("restore requested", Ending::Expected, QUIET_WAIT_REQUESTED)
+        }
         Command::Status => print_status(),
         Command::Quiet(call) => quiet_call(call),
     }
 }
 
 /// One call to Windows' Do Not Disturb for the app, answered on stdout as
-/// one line of JSON. This process always ends normally, so Windows' server
-/// never sees a caller vanish mid-conversation (the app can be killed; this
-/// short-lived helper is not).
+/// one line of JSON. Windows' object is undocumented and can take minutes
+/// to answer; in this process a call that never returns costs nothing but
+/// the process (the app's quiet.rs).
+///
+/// Calls that may change the setting take turns for the whole call. A
+/// switch the app asked for and a put-back started when it quit can both be
+/// waiting on Windows; when Windows answers again they run one after the
+/// other, and a switch whose turn comes after the app has gone is dropped,
+/// with the user's setting put back instead. So a late switch never
+/// overrides the put-back.
 fn quiet_call(call: QuietCall) -> ExitCode {
     // SAFETY: this process's first COM call, before the quiet-hours object
     // is made.
     let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
-    let quiet = QuietGuard::new(ShellQuietHours, QuietStore::in_dir(&paths::data_dir()));
-    let answer = QuietAnswer::of(&quiet, call);
+    // Held until this process ends. If it can't be had, the call goes ahead
+    // all the same: an unanswered switch must not block a put-back forever.
+    let _turn = (call != QuietCall::Read).then(|| instance::claim_quiet_turn(QUIET_TURN_WAIT));
+    let store = QuietStore::in_dir(&paths::data_dir());
+    // A put-back with nothing to put back never reaches Windows.
+    if call != QuietCall::Restore || store.read() != QuietRead::Missing {
+        ci_stall();
+        if matches!(call, QuietCall::Set(_)) {
+            // A slow Windows makes this first call wait. Whether the switch
+            // still stands is decided once it has answered, not before.
+            let _ = ShellQuietHours.profile();
+        }
+    }
+    let dropped = matches!(call, QuietCall::Set(_)) && !app_is_running();
+    let quiet = QuietGuard::new(ShellQuietHours, store);
+    let answer = if dropped {
+        let mut answer = QuietAnswer::of(&quiet, QuietCall::Restore);
+        answer.set_error = Some("Kaleo Dock has ended; the switch was dropped".to_owned());
+        answer
+    } else {
+        QuietAnswer::of(&quiet, call)
+    };
     let Ok(line) = serde_json::to_string(&answer) else {
         return ExitCode::FAILURE;
     };
@@ -54,6 +83,30 @@ fn quiet_call(call: QuietCall) -> ExitCode {
     // so a closed pipe is fine.
     let _ = writeln!(std::io::stdout(), "{line}");
     ExitCode::SUCCESS
+}
+
+/// How long a call that may change the setting waits for its turn.
+const QUIET_TURN_WAIT: Duration = Duration::from_mins(10);
+
+/// CI's "Windows stalls" case (scripts/ci/quiet.ps1): while the file named
+/// by `KALEO_CI_QUIET_STALL` holds a time (Unix ms) still to come, every
+/// call waits for it before it reaches Windows, as calls do while Windows'
+/// own service doesn't answer. Unset everywhere else.
+fn ci_stall() {
+    let Some(path) = std::env::var_os("KALEO_CI_QUIET_STALL") else {
+        return;
+    };
+    let until = std::fs::read_to_string(path)
+        .ok()
+        .and_then(|text| text.trim().parse::<u128>().ok());
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_millis());
+    if let Some(left) = until.and_then(|until| until.checked_sub(now)) {
+        std::thread::sleep(Duration::from_millis(
+            u64::try_from(left).unwrap_or(u64::MAX),
+        ));
+    }
 }
 
 fn log(message: &str) {
@@ -120,14 +173,25 @@ enum Ending {
 /// unexpectedly, so the user sees it is back.
 const PEEK_FOR: Duration = Duration::from_secs(3);
 
-/// How long putting Do Not Disturb back may take before the watchdog gives
-/// up and leaves it to the next start.
+/// How long putting Do Not Disturb back may take, after the app ended,
+/// before the watchdog ends and leaves the helper to finish on its own.
 const QUIET_WAIT: Duration = Duration::from_secs(5);
+
+/// The same for `--restore`. The uninstaller stops every watchdog process
+/// once it returns, a helper waiting on Windows included, so it waits
+/// longer than Windows' own two-minute limit for an unanswered call: the
+/// user's setting is back before Kaleo's files go. Without a journal the
+/// helper answers at once.
+const QUIET_WAIT_REQUESTED: Duration = Duration::from_secs(150);
 
 fn watch(pid: u32, created: u64) -> ExitCode {
     let Some(app) = WatchedProcess::open(pid, created) else {
         // The app is already gone. Restore anyway: that is our whole job.
-        return restore_unless_running("app ended before the watch began", Ending::Unexpected);
+        return restore_unless_running(
+            "app ended before the watch began",
+            Ending::Unexpected,
+            QUIET_WAIT,
+        );
     };
     if !app.wait_for_exit() {
         log("waiting on the app failed, restoring to be safe");
@@ -143,14 +207,14 @@ fn watch(pid: u32, created: u64) -> ExitCode {
         Some(code) => format!("app ended (exit code {code:#x})"),
         None => "app ended (exit code unknown)".to_owned(),
     };
-    restore_unless_running(&reason, ending)
+    restore_unless_running(&reason, ending, QUIET_WAIT)
 }
 
 /// Restores the taskbar unless a Kaleo Dock instance is running: a new
 /// instance owns the taskbar state and restoring would undo its hide. Each
 /// attempt holds the instance lock, so a copy that starts meanwhile waits
 /// for the restore to finish instead of having its hide undone.
-fn restore_unless_running(reason: &str, ending: Ending) -> ExitCode {
+fn restore_unless_running(reason: &str, ending: Ending, quiet_wait: Duration) -> ExitCode {
     for attempt in 1..=RESTORE_ATTEMPTS {
         let held = match instance::try_claim() {
             Ok(Some(lock)) => Some(lock),
@@ -168,12 +232,14 @@ fn restore_unless_running(reason: &str, ending: Ending) -> ExitCode {
                 log(&format!("{reason}; restored ({report:?})"));
                 return match report.autohide_restored_to {
                     None => {
-                        restore_quiet_unless_running(reason);
+                        restore_quiet_unless_running(reason, quiet_wait);
                         ExitCode::SUCCESS
                     }
-                    Some(true) if ending == Ending::Unexpected => verify_with_peek(reason),
+                    Some(true) if ending == Ending::Unexpected => {
+                        verify_with_peek(reason, quiet_wait)
+                    }
                     Some(_) => {
-                        restore_quiet_unless_running(reason);
+                        restore_quiet_unless_running(reason, quiet_wait);
                         verify_restore()
                     }
                 };
@@ -184,12 +250,12 @@ fn restore_unless_running(reason: &str, ending: Ending) -> ExitCode {
             Err(err) => {
                 // The sign-in safety net stays armed and retries next time.
                 log(&format!("{reason}; restore failed: {err}"));
-                restore_quiet_unless_running(reason);
+                restore_quiet_unless_running(reason, quiet_wait);
                 return ExitCode::FAILURE;
             }
         }
     }
-    restore_quiet_unless_running(reason);
+    restore_quiet_unless_running(reason, quiet_wait);
     ExitCode::FAILURE
 }
 
@@ -198,12 +264,10 @@ fn restore_unless_running(reason: &str, ending: Ending) -> ExitCode {
 /// taskbar is back and its peek has started: the taskbar matters most and
 /// never waits on this.
 ///
-/// The call runs in a helper (this program, `--quiet-restore`) rather than
-/// on a thread here. The watchdog waits at most `QUIET_WAIT` and then ends;
-/// a thread would be cut off mid-call when it does, and a caller that goes
-/// away mid-call makes Windows' server keep every new caller waiting for
-/// minutes (seen in CI after quit). The helper always finishes its call.
-fn restore_quiet_unless_running(reason: &str) {
+/// The call runs in a helper (this program, `--quiet-restore`), waited for
+/// at most `wait`: a helper Windows hasn't answered yet finishes on its own
+/// after the watchdog has ended.
+fn restore_quiet_unless_running(reason: &str, wait: Duration) {
     let held = match instance::try_claim() {
         Ok(Some(lock)) => Some(lock),
         Ok(None) => return,
@@ -213,7 +277,7 @@ fn restore_quiet_unless_running(reason: &str) {
     let begun = std::time::Instant::now();
     let answer = std::env::current_exe()
         .map_err(|err| err.to_string())
-        .and_then(|exe| QuietAnswer::ask(&exe, QuietCall::Restore, QUIET_WAIT));
+        .and_then(|exe| QuietAnswer::ask(&exe, QuietCall::Restore, wait));
     let ms = begun.elapsed().as_millis();
     drop(held);
     match answer {
@@ -240,11 +304,11 @@ fn restore_quiet_unless_running(reason: &str) {
 /// After an unexpected end the restored taskbar is back but auto-hidden,
 /// and the screen's edge looks empty. Shows it for a moment while the
 /// restore is verified; the auto-hide setting itself is left alone.
-fn verify_with_peek(reason: &str) -> ExitCode {
+fn verify_with_peek(reason: &str, quiet_wait: Duration) -> ExitCode {
     let peek = std::thread::Builder::new()
         .name("peek".to_owned())
         .spawn(|| peek_primary(PEEK_FOR));
-    restore_quiet_unless_running(reason);
+    restore_quiet_unless_running(reason, quiet_wait);
     let verified = verify_restore();
     match peek.map(std::thread::JoinHandle::join) {
         Ok(Ok(Peek::Shown)) => log("showed the auto-hidden taskbar for 3 s"),

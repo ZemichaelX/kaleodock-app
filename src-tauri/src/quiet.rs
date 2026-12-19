@@ -7,18 +7,20 @@
 //! sign-in safety net and the uninstaller through `kaleo-watchdog --restore`,
 //! and the next start for anything they all missed.
 //!
-//! The dock never talks to Windows' setting itself. Each call runs in a
-//! short-lived `kaleo-watchdog --quiet-*` helper that always finishes its
-//! call, and the dock waits for it with a time limit, never blocking the
-//! tray. On the CI runner, Windows' notification service sometimes stops
-//! answering new callers for about two minutes after a switch
-//! (docs/research-system-features.md, "As built"); the dock is the process
-//! a user ends with End task, so it never holds a call that could be cut
-//! off.
+//! The dock never calls Windows' object itself. It is undocumented and
+//! served by another process, and a call to it can wait for minutes (seen
+//! on the CI runner; docs/research-system-features.md, "As built"). Each
+//! call runs in a short-lived `kaleo-watchdog --quiet-*` helper, and the
+//! dock waits for its answer with a time limit, so a call that never
+//! returns costs a helper, not a dock thread: the dock keeps answering,
+//! can make the next call and can always quit. Meanwhile the tile shows it
+//! is waiting (`QuietView::pending`), never a state Windows didn't confirm.
 //!
-//! Quit puts the setting back before the exit begins, while the dock is
-//! whole (`crate::quit`); any other ending leaves it to the watchdog, once
-//! the dock is gone.
+//! Quit puts the setting back before the exit begins, on a thread of its
+//! own, waiting at most `RESTORE_WAIT` (`crate::quit`); any other ending
+//! leaves it to the watchdog, once the dock is gone. A helper that doesn't
+//! answer in time keeps going on its own, and the watchdog and the next
+//! start check again.
 //!
 //! The route is undocumented, so it is checked at start-up. Where it is
 //! missing the tile switches Kaleo-only quiet instead, says so, and links to
@@ -27,10 +29,9 @@
 //!
 //! The helpers run from a thread of their own ("quiet"), never the tray
 //! thread, so a slow answer never stalls the tiles or the Control Center.
-//! The tray thread sends it requests and reads the state it leaves; until it
-//! answers the tile shows Kaleo-only quiet. A small thread sleeps on Windows'
-//! saved setting and asks for a read when it changes, so a switch made in
-//! Windows shows at once without polling.
+//! The tray thread sends it requests and reads the state it leaves. A small
+//! thread sleeps on Windows' saved setting and asks for a read when it
+//! changes, so a switch made in Windows shows at once without polling.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -87,7 +88,10 @@ impl Quiet {
     /// watches Windows' setting. `changed` wakes the tray thread whenever
     /// the state moves. A switch Windows refuses opens its own page.
     pub fn start(changed: Wake) -> Self {
-        let state = Arc::new(Mutex::new(QuietView::default()));
+        let state = Arc::new(Mutex::new(QuietView {
+            pending: true,
+            ..QuietView::default()
+        }));
         let (sender, requests) = channel();
         let shared = Arc::clone(&state);
         let watcher = sender.clone();
@@ -115,12 +119,21 @@ impl Quiet {
 
     /// The tile: switches Windows' Do Not Disturb on the quiet thread, or
     /// Kaleo-only quiet here.
+    /// While Windows hasn't answered the last call, the click is dropped:
+    /// the tile shows it is waiting.
     pub fn set(&self, on: bool) {
-        if self.view().windows {
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        if state.pending {
+            info!(on, "quiet: still waiting for Windows; the click is dropped");
+            return;
+        }
+        if state.windows {
+            state.pending = true;
+            drop(state);
             self.ask(Request::Set(on));
             return;
         }
-        self.state.lock().unwrap_or_else(PoisonError::into_inner).on = on;
+        state.on = on;
         info!(on, "quiet: Kaleo-only quiet switched");
     }
 
@@ -162,7 +175,12 @@ fn work(
             Request::Read => QuietCall::Read,
             Request::Set(on) => QuietCall::Set(on),
         };
-        match ask_windows(call, CALL_WAIT) {
+        let answer = ask_windows(call, CALL_WAIT);
+        if let Request::Set(_) = request {
+            // Answered or given up on: the tile shows Windows' state again.
+            state.lock().unwrap_or_else(PoisonError::into_inner).pending = false;
+        }
+        match answer {
             Ok(answer) => {
                 if let Request::Set(on) = request {
                     match &answer.set_error {
@@ -208,8 +226,9 @@ fn reach(state: &Mutex<QuietView>, why: &'static str) -> bool {
     };
     let mut state = state.lock().unwrap_or_else(PoisonError::into_inner);
     state.windows = profile.is_some();
-    // Kaleo-only quiet switched meanwhile stays.
+    // No answer: Kaleo-only quiet keeps its own state.
     state.on = profile.map_or(state.on, is_quiet);
+    state.pending = false;
     state.windows
 }
 
@@ -289,5 +308,57 @@ fn log_restore(why: &str, answer: &QuietAnswer) {
     if let Some(err) = &answer.restore_error {
         // The journal stays for the watchdog or the next start.
         warn!(why, %err, "quiet: could not put Do Not Disturb back");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn quiet(view: QuietView) -> (Quiet, Receiver<Request>) {
+        let (sender, requests) = channel();
+        let quiet = Quiet {
+            state: Arc::new(Mutex::new(view)),
+            requests: Some(sender),
+        };
+        (quiet, requests)
+    }
+
+    #[test]
+    fn a_click_while_waiting_for_windows_is_dropped() {
+        let waiting = QuietView {
+            on: false,
+            windows: false,
+            pending: true,
+        };
+        let (quiet, requests) = quiet(waiting);
+        quiet.set(true);
+        assert_eq!(quiet.view(), waiting);
+        assert!(requests.try_recv().is_err());
+    }
+
+    #[test]
+    fn a_switch_waits_for_windows_and_shows_it() {
+        let (quiet, requests) = quiet(QuietView {
+            on: false,
+            windows: true,
+            pending: false,
+        });
+        quiet.set(true);
+        let view = quiet.view();
+        assert!(view.pending);
+        assert!(!view.on, "nothing Windows hasn't confirmed");
+        assert!(matches!(requests.try_recv(), Ok(Request::Set(true))));
+        quiet.set(false);
+        assert!(requests.try_recv().is_err(), "one switch at a time");
+    }
+
+    #[test]
+    fn kaleo_only_quiet_switches_at_once() {
+        let (quiet, requests) = quiet(QuietView::default());
+        quiet.set(true);
+        assert!(quiet.view().on);
+        assert!(!quiet.view().pending);
+        assert!(requests.try_recv().is_err());
     }
 }

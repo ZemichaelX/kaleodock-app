@@ -849,12 +849,19 @@ export type PxRect = {
 
 /**  Do Not Disturb, for the clock tile's moon and the Control Center tile. */
 export type QuietView = {
+	/**  The last state Windows confirmed (or Kaleo-only quiet's own). */
 	on: boolean,
 	/**
 	 *  Windows' own Do Not Disturb. `false`: Windows' route is missing on
 	 *  this PC, and the tile switches Kaleo-only quiet.
 	 */
 	windows: boolean,
+	/**
+	 *  Waiting for Windows: at start-up until its first answer, and after
+	 *  a switch until Windows confirms it. The tile shows neither on nor
+	 *  off meanwhile and takes no clicks.
+	 */
+	pending: boolean,
 };
 
 /**  A radio in the Control Center. */

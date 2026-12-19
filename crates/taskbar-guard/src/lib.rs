@@ -32,6 +32,11 @@ pub use quiet::{QuietAnswer, QuietCall, QuietGuard, QuietRestore, QuietStore};
 /// undo the hide of a live instance. See [`windows::instance`].
 pub const INSTANCE_MUTEX_NAME: &str = "Local\\KaleoDock.Instance";
 
+/// Held by each Do Not Disturb helper call that may change Windows'
+/// setting (a switch, a put-back) for the whole call, so such calls run one
+/// after another, never interleaved.
+pub const QUIET_TURN_MUTEX_NAME: &str = "Local\\KaleoDock.QuietTurn";
+
 /// Name of the event that asks the running app to quit cleanly.
 pub const QUIT_EVENT_NAME: &str = "Local\\KaleoDock.Quit";
 

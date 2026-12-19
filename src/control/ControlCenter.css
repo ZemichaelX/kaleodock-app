@@ -139,6 +139,22 @@
   color: inherit;
 }
 
+/* Waiting for Windows (Do Not Disturb): neither on nor off. The glyph and
+   the words breathe in opacity until Windows answers. */
+.cc-tile[data-pending] > * {
+  animation: cc-tile-waiting 1.6s var(--kd-ease-standard) infinite alternate;
+}
+
+@keyframes cc-tile-waiting {
+  from {
+    opacity: 0.9;
+  }
+
+  to {
+    opacity: 0.45;
+  }
+}
+
 /* Wi-Fi: the tile, a 1 by 28 divider and a 32 px chevron for the networks. */
 .cc-tile-split {
   padding-right: 4px;
@@ -352,6 +368,11 @@
   .cc-tile {
     animation: none;
     transition: none;
+  }
+
+  .cc-tile[data-pending] > * {
+    animation: none;
+    opacity: 0.6;
   }
 
   /* Still a fade, never a pop; no movement. */

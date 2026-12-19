@@ -8,9 +8,13 @@
     Pop $0
     Sleep 1500
   ; Make sure it is gone, then restore again (idempotent) and stop the
-  ; watchdog so its file can be replaced or removed.
+  ; watchdog so its file can be replaced or removed. The restore returns
+  ; once the user's Do Not Disturb is back, or after 150 s if Windows
+  ; doesn't answer (kaleo-watchdog's QUIET_WAIT_REQUESTED). With nothing to
+  ; put back and no switch still waiting on Windows, it returns at once.
   nsExec::Exec 'taskkill /F /IM kaleo-dock.exe'
   Pop $0
+  DetailPrint "$(kaleoPuttingBack)"
   IfFileExists "$INSTDIR\kaleo-watchdog.exe" 0 +3
     nsExec::Exec '"$INSTDIR\kaleo-watchdog.exe" --restore'
     Pop $0

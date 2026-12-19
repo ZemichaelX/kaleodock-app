@@ -542,7 +542,7 @@ loads none of them, and closed, none of them wakes the thread.
 | Battery saver | `GetSystemPowerStatus` | `GUID_POWER_SAVING_STATUS` power notification | Windows has no public way for an app to switch it: the tile opens Windows' page |
 | Playback devices | Core Audio: every active playback device, its name and form factor, which is the default | The tray's own `IMMNotificationClient` | Switching uses Windows' undocumented `IPolicyConfig` (apps and media roles, like the Sound panel's "Set Default"; the default for calls is left alone). If it fails or the default didn't change, Windows' sound settings open |
 | Airplane mode | Not read | | The tile opens Windows' own page (`openSettingsTile`) |
-| Do Not Disturb | Windows' quiet-hours profile, read and switched in a short-lived `kaleo-watchdog --quiet-*` helper (never cut off mid-call) from the "quiet" thread (`src-tauri/src/quiet.rs`), journaled and put back on every exit | A watcher on Windows' saved setting (`RegNotifyChangeKeyValue`), and each Control Center open | Kaleo-only quiet, and a refused switch opens Windows' notifications page |
+| Do Not Disturb | Windows' quiet-hours profile, read and switched in a short-lived `kaleo-watchdog --quiet-*` helper (an undocumented object served by another process must never be able to freeze the dock) from the "quiet" thread (`src-tauri/src/quiet.rs`), journaled and put back on every exit | A watcher on Windows' saved setting (`RegNotifyChangeKeyValue`), and each Control Center open | Kaleo-only quiet, and a refused switch opens Windows' notifications page |
 | Warm screen | Kaleo's own tint (`MagSetFullscreenColorEffect`, `src-tauri/src/warm.rs`), never "Night light" | | |
 | Volume | `TrayView.sound`, as for the tile | | |
 

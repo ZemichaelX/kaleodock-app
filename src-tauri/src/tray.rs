@@ -640,6 +640,7 @@ fn log_change(before: &TrayView, after: &TrayView) {
         info!(
             on = after.quiet.on,
             windows = after.quiet.windows,
+            pending = after.quiet.pending,
             "tray: Do Not Disturb changed"
         );
     }

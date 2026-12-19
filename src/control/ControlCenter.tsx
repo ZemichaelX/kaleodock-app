@@ -23,6 +23,7 @@ function Tile({
   name,
   detail,
   on,
+  pending,
   opens,
   label,
   onClick,
@@ -32,18 +33,26 @@ function Tile({
   name: string;
   detail: string | null;
   on?: boolean;
+  /**
+   * Waiting for Windows to confirm: neither on nor off, and no clicks,
+   * until it answers.
+   */
+  pending?: boolean;
   /** Opens a page of Windows Settings: the Open glyph at its end. */
   opens?: boolean;
   label?: string;
   onClick: () => void;
   children?: ReactNode;
 }) {
+  const waiting = pending ?? false;
   const body = (
     <>
       <Icon name={glyph} />
       <span className="cc-tile-text">
         <span className="cc-tile-name">{name}</span>
-        {detail && <span className="cc-tile-detail">{detail}</span>}
+        {(waiting || detail !== null) && (
+          <span className="cc-tile-detail">{waiting ? "Waiting for Windows" : detail}</span>
+        )}
       </span>
       {opens && <Icon name="external-link" size={16} />}
     </>
@@ -63,10 +72,13 @@ function Tile({
     <button
       type="button"
       className="cc-tile"
-      data-on={on ? "" : undefined}
-      aria-pressed={opens ? undefined : on}
+      data-on={on && !waiting ? "" : undefined}
+      data-pending={waiting ? "" : undefined}
+      aria-pressed={opens || waiting ? undefined : on}
+      aria-busy={waiting || undefined}
+      aria-disabled={waiting || undefined}
       aria-label={label}
-      onClick={onClick}
+      onClick={waiting ? undefined : onClick}
     >
       {body}
     </button>
@@ -234,12 +246,13 @@ export function ControlCenter({ core, tray, control }: ControlCenterProps) {
           />
         )}
         <Tile glyph="plane" name="Airplane mode" detail={null} opens onClick={settings("airplaneMode")} />
-        {tray.quiet.windows ? (
+        {tray.quiet.windows || tray.quiet.pending ? (
           <Tile
             glyph="bell-off"
             name="Do not disturb"
             detail={onOff(tray.quiet.on)}
             on={tray.quiet.on}
+            pending={tray.quiet.pending}
             onClick={() => void core.setQuiet(!tray.quiet.on)}
           />
         ) : (

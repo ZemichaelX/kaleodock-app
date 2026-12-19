@@ -347,10 +347,15 @@ pub struct ClockView {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct QuietView {
+    /// The last state Windows confirmed (or Kaleo-only quiet's own).
     pub on: bool,
     /// Windows' own Do Not Disturb. `false`: Windows' route is missing on
     /// this PC, and the tile switches Kaleo-only quiet.
     pub windows: bool,
+    /// Waiting for Windows: at start-up until its first answer, and after
+    /// a switch until Windows confirms it. The tile shows neither on nor
+    /// off meanwhile and takes no clicks.
+    pub pending: bool,
 }
 
 /// The tray tiles. A tile the PC has nothing for (no battery, no playback

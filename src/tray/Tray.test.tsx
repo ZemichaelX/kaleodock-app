@@ -14,7 +14,7 @@ const desk: TrayView = {
   wifi: { state: "connected", name: "Home", bars: 4 },
   sound: { volume: 64, muted: false, headphones: false },
   clock: { locale: "en-GB", hour12: false, seconds: false },
-  quiet: { on: false, windows: true },
+  quiet: { on: false, windows: true, pending: false },
   order: ["battery", "wifi", "sound", "clock"],
 };
 
@@ -598,8 +598,8 @@ describe("clock tile A3b (Figma 425:22900)", () => {
 
   it("takes the moon from Do Not Disturb, Windows' own or Kaleo-only", () => {
     expect(clockStatus(desk)).toEqual({ kind: "none" });
-    expect(clockStatus({ ...desk, quiet: { on: true, windows: true } })).toEqual({ kind: "quiet" });
-    expect(clockStatus({ ...desk, quiet: { on: true, windows: false } })).toEqual({ kind: "quiet" });
+    expect(clockStatus({ ...desk, quiet: { on: true, windows: true, pending: false } })).toEqual({ kind: "quiet" });
+    expect(clockStatus({ ...desk, quiet: { on: true, windows: false, pending: false } })).toEqual({ kind: "quiet" });
   });
 });
 

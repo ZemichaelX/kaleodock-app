@@ -191,12 +191,6 @@ jobs:
         with:
           name: kaleo-dock-installer
           path: installer
-      - name: Where the quiet-hours stall comes from (report only)
-        continue-on-error: true
-        shell: pwsh
-        run: |
-          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
-          ./scripts/ci/quiet-stall.ps1 -Installer $installer
       - name: Switch them in the Control Center, then end the dock every way
         shell: pwsh
         run: |
@@ -259,6 +253,30 @@ jobs:
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           ./scripts/ci/matrix.ps1 -Installer $installer
+      - name: Logs
+        if: always()
+        shell: pwsh
+        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 120 }
+
+  drag-soak:
+    # One drag-magnify run in 20 drew the held icon 19 px behind the pointer:
+    # the dock stopped drawing and logging for over 3 s mid-drag. 200 runs
+    # catch it again, and a miss now names the stalled thread and its stack.
+    name: Drag magnify, 200 runs
+    needs: windows
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-installer
+          path: installer
+      - name: Drag magnify 200 times
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/matrix.ps1 -Installer $installer -Only drag-magnify -Runs 200
       - name: Logs
         if: always()
         shell: pwsh
