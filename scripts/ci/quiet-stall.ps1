@@ -29,16 +29,11 @@
 # second before reading did not help; a read a second after the dock's own
 # switch still waited 119 s.
 #
-# Run 7's logs point at something else. Each stall came right after a
-# process changed the setting and let go of the object at once: this CI's
-# own switches, the helpers' switches and, before them, the dock's put-back
-# just before it exited. Windows then failed to start the object for new
-# processes (CO_E_SERVER_EXEC_FAILURE after about two minutes, or the next
-# change); a process that had made one before still got answers. Where
-# other processes held the object during the change (reads racing a
-# switch), nothing stalled. The helpers and this CI's switches now hold the
-# object 5 s after a change; the two steps after the race test check the
-# cause directly, with a new process that switches and exits.
+# Run 8 tested a theory directly: that a process switching and letting go
+# of the object at once is the trigger. It is not: a new process switching
+# and exiting at once stalled nothing, and holding the object 5 s made no
+# difference here, while helpers that held it made quit's put-back slower.
+# Both steps stay, as checks on every run.
 param([Parameter(Mandatory)] [string]$Installer)
 . "$PSScriptRoot\Kaleo.ps1"
 Add-Type -Path (Join-Path $PSScriptRoot 'Quiet.cs')
@@ -148,9 +143,9 @@ function Invoke-FreshSet([string]$Method, [string]$Profile) {
     $cs = Join-Path $PSScriptRoot 'Quiet.cs'
     Start-Process -FilePath pwsh -Wait -NoNewWindow -ArgumentList '-NoProfile', '-Command', "Add-Type -Path '$cs'; [KaleoCi.Quiet]::$Method('$Profile')"
 }
-Invoke-FreshSet 'Set' $Priority
+Invoke-FreshSet 'SetAndHold' $Priority
 Probe 'a new process switching, holding the object 5 s, then exiting'
-Invoke-FreshSet 'SetAndDrop' $Off
+Invoke-FreshSet 'Set' $Off
 Probe 'a new process switching, letting go at once, then exiting'
 
 # The step that stalls: the dock runs and sees a switch, then quits. Its

@@ -8,13 +8,13 @@
 //! and the next start for anything they all missed.
 //!
 //! The dock never talks to Windows' setting itself. Each call runs in a
-//! short-lived `kaleo-watchdog --quiet-*` helper that always finishes:
-//! Windows' notification service can stop starting the object for every
-//! new caller, for about two minutes, after a caller goes away during or
-//! just after a change, and the dock is the process a user ends with End
-//! task. A helper that changed the setting answers at once, then keeps its
-//! object a few more seconds before it ends (the watchdog's `quiet_call`
-//! says why).
+//! short-lived `kaleo-watchdog --quiet-*` helper that always finishes its
+//! call, and the dock waits for it with a time limit, never blocking the
+//! tray. On the CI runner, Windows' notification service sometimes stops
+//! answering new callers for about two minutes after a switch
+//! (docs/research-system-features.md, "As built"); the dock is the process
+//! a user ends with End task, so it never holds a call that could be cut
+//! off.
 //!
 //! Quit puts the setting back before the exit begins, while the dock is
 //! whole (`crate::quit`); any other ending leaves it to the watchdog, once

@@ -11,19 +11,16 @@ use taskbar_guard::peek::shown_at;
 use taskbar_guard::quiet::{QuietHours, QuietRead};
 use taskbar_guard::windows::peek::{Peek, peek_primary, primary_bounds};
 use taskbar_guard::windows::process::WatchedProcess;
-use taskbar_guard::windows::quiet::{QuietHold, ShellQuietHours};
+use taskbar_guard::windows::quiet::ShellQuietHours;
 use taskbar_guard::windows::{RunOnceRecovery, WindowsShell, app_is_running, instance};
 use taskbar_guard::{
     GuardError, JournalRead, JournalStore, QuietAnswer, QuietCall, QuietGuard, QuietStore,
     TaskbarGuard, TaskbarShell, Verify, paths,
 };
-use windows::Win32::Foundation::{CloseHandle, HANDLE, WAIT_ABANDONED, WAIT_OBJECT_0};
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 use windows::Win32::System::Threading::{
-    CREATE_BREAKAWAY_FROM_JOB, CREATE_NEW_PROCESS_GROUP, CreateMutexW, DETACHED_PROCESS,
-    ReleaseMutex, WaitForSingleObject,
+    CREATE_BREAKAWAY_FROM_JOB, CREATE_NEW_PROCESS_GROUP, DETACHED_PROCESS,
 };
-use windows::core::w;
 
 use crate::{Command, RESTORE_ATTEMPTS, RESTORE_RETRY_DELAY_MS, Settle, SettleStep};
 
@@ -34,96 +31,29 @@ pub fn execute(command: Command) -> ExitCode {
     match command {
         Command::Spawn { pid, created } => spawn_watcher(pid, created),
         Command::Watch { pid, created } => watch(pid, created),
-        Command::Restore => {
-            let code = restore_unless_running("restore requested", Ending::Expected);
-            // The installer stops every watchdog process next; a helper
-            // still holding the quiet-hours object after a change finishes
-            // first.
-            drop(Settling::wait(QUIET_LINGER * 3));
-            code
-        }
+        Command::Restore => restore_unless_running("restore requested", Ending::Expected),
         Command::Status => print_status(),
         Command::Quiet(call) => quiet_call(call),
     }
 }
 
 /// One call to Windows' Do Not Disturb for the app, answered on stdout as
-/// one line of JSON. This process always finishes its call: it is never
-/// stopped, whoever asked.
-///
-/// It holds one quiet-hours object through the call and, when the call
-/// changed the setting, for `QUIET_LINGER` after answering. In CI, every
-/// time a process changed the setting and let go of the object at once,
-/// Windows' notification service stopped starting the object for new
-/// processes: they waited about two minutes (`CO_E_SERVER_EXEC_FAILURE`) or
-/// until the next change, and Windows' own Do Not Disturb button with them.
-/// A process that held an object across the change never caused it, and
-/// Windows' own button lives in the long-lived shell
-/// (scripts/ci/quiet-stall.ps1 checks both on every run).
+/// one line of JSON. This process always ends normally, so Windows' server
+/// never sees a caller vanish mid-conversation (the app can be killed; this
+/// short-lived helper is not).
 fn quiet_call(call: QuietCall) -> ExitCode {
     // SAFETY: this process's first COM call, before the quiet-hours object
     // is made.
     let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
-    let hold = QuietHold::new().ok();
     let quiet = QuietGuard::new(ShellQuietHours, QuietStore::in_dir(&paths::data_dir()));
     let answer = QuietAnswer::of(&quiet, call);
-    // Taken before answering, so `--restore` can't miss it.
-    let settling = answer.changed.then(|| Settling::wait(Duration::ZERO));
     let Ok(line) = serde_json::to_string(&answer) else {
         return ExitCode::FAILURE;
     };
     // The app may have stopped waiting (it quit): the call is done anyway,
     // so a closed pipe is fine.
-    let mut out = std::io::stdout();
-    let _ = writeln!(out, "{line}");
-    let _ = out.flush();
-    if answer.changed {
-        // Another helper is still settling its own change: take turns.
-        let settling = settling.flatten().or_else(|| Settling::wait(QUIET_LINGER));
-        std::thread::sleep(QUIET_LINGER);
-        drop(settling);
-    }
-    drop(hold);
+    let _ = writeln!(std::io::stdout(), "{line}");
     ExitCode::SUCCESS
-}
-
-/// How long a helper that changed Do Not Disturb keeps its object after
-/// answering. The longest a read waited on Windows applying a change in CI
-/// was 4.5 s.
-const QUIET_LINGER: Duration = Duration::from_secs(5);
-
-/// Held by a helper while it lets a change settle, so `--restore` (the
-/// installer's last step before it stops every watchdog process) can wait
-/// for it.
-struct Settling(HANDLE);
-
-impl Settling {
-    /// Takes the session's settling lock, waiting up to `wait`.
-    fn wait(wait: Duration) -> Option<Self> {
-        let name = w!("Local\\KaleoDockQuietSettling");
-        // SAFETY: a named mutex, not owned yet; the handle is closed below
-        // or by `Drop`.
-        let mutex = unsafe { CreateMutexW(None, false, name) }.ok()?;
-        let ms = u32::try_from(wait.as_millis()).unwrap_or(u32::MAX);
-        // SAFETY: waits on the handle made above.
-        let got = unsafe { WaitForSingleObject(mutex, ms) };
-        if got == WAIT_OBJECT_0 || got == WAIT_ABANDONED {
-            Some(Self(mutex))
-        } else {
-            // SAFETY: closed once; not owned, so nothing to release.
-            let _ = unsafe { CloseHandle(mutex) };
-            None
-        }
-    }
-}
-
-impl Drop for Settling {
-    fn drop(&mut self) {
-        // SAFETY: this thread owns the mutex (`wait` took it).
-        let _ = unsafe { ReleaseMutex(self.0) };
-        // SAFETY: closed once, here.
-        let _ = unsafe { CloseHandle(self.0) };
-    }
 }
 
 fn log(message: &str) {
@@ -271,9 +201,8 @@ fn restore_unless_running(reason: &str, ending: Ending) -> ExitCode {
 /// The call runs in a helper (this program, `--quiet-restore`) rather than
 /// on a thread here. The watchdog waits at most `QUIET_WAIT` and then ends;
 /// a thread would be cut off mid-call when it does, and a caller that goes
-/// away during a change makes Windows' server keep every new caller waiting
-/// for minutes (seen in CI after quit). The helper always finishes its call
-/// and lets its change settle (`quiet_call`).
+/// away mid-call makes Windows' server keep every new caller waiting for
+/// minutes (seen in CI after quit). The helper always finishes its call.
 fn restore_quiet_unless_running(reason: &str) {
     let held = match instance::try_claim() {
         Ok(Some(lock)) => Some(lock),

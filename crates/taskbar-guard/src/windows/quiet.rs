@@ -47,32 +47,6 @@ fn settings() -> Result<IQuietHoursSettings, QuietError> {
         .map_err(|err| unavailable(&err))
 }
 
-/// One of Windows' quiet-hours objects, held and never called. A process
-/// that changes the setting holds one through the change and for a few
-/// seconds after it, as Windows' own button does from the long-lived shell
-/// (the watchdog's `quiet_call` says why).
-pub struct QuietHold {
-    _settings: IQuietHoursSettings,
-}
-
-impl QuietHold {
-    /// Makes the object. Call on a thread that initialised COM.
-    ///
-    /// # Errors
-    /// When Windows' server doesn't answer or the class is gone.
-    pub fn new() -> Result<Self, QuietError> {
-        settings().map(|settings| Self {
-            _settings: settings,
-        })
-    }
-}
-
-impl std::fmt::Debug for QuietHold {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("QuietHold")
-    }
-}
-
 /// Windows' quiet-hours setting through the shell's own object.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ShellQuietHours;

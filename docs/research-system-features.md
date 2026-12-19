@@ -61,22 +61,20 @@ the features, not as a separate PR.
   --quiet-read | --quiet-set on|off | --quiet-restore` helper that prints
   one line of JSON and always finishes its call; the dock and the watchdog
   wait for it with a time limit and never stop it.
-- A process that changes the setting holds the object for 5 s after the
-  change. The object is served by Windows' notification service
-  (`WpnUserService`). In CI, every time a process changed the setting and
-  let go of the object at once, Windows stopped starting the object for new
-  processes: they waited about two minutes (`CO_E_SERVER_EXEC_FAILURE`) or
-  until the next change, and Windows' own Do Not Disturb button would wait
-  with them. Processes that had used the object before kept getting
-  answers, and when other processes held the object during a change,
-  nothing stalled. Windows' own button lives in the long-lived shell, so it
-  never lets go this way. The helper that made a change prints its answer
-  at once, holds the object 5 s, then ends; the uninstaller's last restore
-  waits for such a helper before it stops the watchdog. The probe
-  (scripts/ci/quiet-stall.ps1) checks both ways on every CI run and ruled
-  out the rest: killing the dock or another app, switching profiles, two
-  put-backs at once, calls cut off mid-way, and the dock's web views
-  shutting down.
+- Open issue, seen only on the CI runner (Windows Server 2025) so far:
+  after some switches, Windows' notification service (`WpnUserService`,
+  which serves the object) stops answering new processes for about two
+  minutes, or until the next change. Processes that used the object before
+  keep getting answers. The dock never blocks on it: the tile shows the last
+  known state and catches up when Windows answers, and putting the user's
+  setting back still happens on every exit (the quiet job checks each
+  exit). What triggers it is not known yet. The probe
+  (scripts/ci/quiet-stall.ps1) ruled out: killing the dock or another app,
+  switching profiles, two put-backs at once, calls cut off mid-way, the
+  dock's web views shutting down, reading while Windows saves a change, and
+  a process letting go of the object straight after a switch. It also
+  happened in CI runs where nothing had switched the setting since the
+  previous answer.
 - Quit puts the setting back before the exit begins, while the dock is
   whole; every other ending leaves it to the watchdog once the dock has
   gone.
