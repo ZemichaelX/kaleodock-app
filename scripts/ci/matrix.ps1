@@ -1137,9 +1137,21 @@ $scenarios['drag-magnify'] = @{
             # A fresh WebView2 reads the setting: wait until the dock's
             # browser processes are gone before it starts again.
             Stop-Dock $dock $script:run.Process
-            Wait-Until -TimeoutMs 15000 -What "the dock's WebView2 processes gone" -Condition {
-                @(Get-CimInstance Win32_Process -Filter "Name = 'msedgewebview2.exe'" | Where-Object CommandLine -match 'KaleoDock').Count -eq 0
-            } | Out-Null
+            $exitCode = try { '{0:x}' -f $script:run.Process.ExitCode } catch { 'unknown' }
+            $browsers = { @(Get-CimInstance Win32_Process -Filter "Name = 'msedgewebview2.exe'" | Where-Object CommandLine -match 'KaleoDock') }
+            $gone = [Diagnostics.Stopwatch]::StartNew()
+            while ((& $browsers).Count -and $gone.ElapsedMilliseconds -lt 15000) { Start-Sleep -Milliseconds 100 }
+            $left = & $browsers
+            if ($left.Count) {
+                # Which ones stayed, and whether they go at all.
+                $names = ($left | ForEach-Object {
+                        $type = if ($_.CommandLine -match '--type=(\S+)') { $Matches[1] } else { 'browser' }
+                        "$($_.ProcessId) $type (parent $($_.ParentProcessId), started $($_.CreationDate.ToString('HH:mm:ss.fff')))"
+                    }) -join '; '
+                while ((& $browsers).Count -and $gone.ElapsedMilliseconds -lt 120000) { Start-Sleep -Milliseconds 250 }
+                $after = if ((& $browsers).Count) { 'still there after 120 s' } else { "gone after $($gone.ElapsedMilliseconds) ms" }
+                throw "the dock's WebView2 processes outlived it (the dock ended with 0x$exitCode): $names; $after"
+            }
             $since = Get-LogLength
             $env:KALEO_LOG = 'debug'
             $script:run = Start-Dock $dock
