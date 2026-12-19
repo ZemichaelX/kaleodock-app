@@ -32,7 +32,14 @@ pub fn execute(command: Command) -> ExitCode {
         Command::Spawn { pid, created } => spawn_watcher(pid, created),
         Command::Watch { pid, created } => watch(pid, created),
         Command::Restore => {
-            restore_unless_running("restore requested", Ending::Expected, QUIET_WAIT_REQUESTED)
+            // The uninstaller asks right after killing the dock, which may
+            // not have fully ended yet.
+            restore_unless_running(
+                "restore requested",
+                Ending::Expected,
+                ENDING_APP_WAIT,
+                QUIET_WAIT_REQUESTED,
+            )
         }
         Command::Status => print_status(),
         Command::Quiet(call) => quiet_call(call),
@@ -184,12 +191,20 @@ const QUIET_WAIT: Duration = Duration::from_secs(5);
 /// helper answers at once.
 const QUIET_WAIT_REQUESTED: Duration = Duration::from_secs(150);
 
+/// How long `--restore` waits for a dock that is ending to let go of its
+/// lock. The uninstaller kills the dock just before it asks, and a killed
+/// process keeps the lock until it has fully ended; without the wait the
+/// restore would find it "running", do nothing, and the uninstaller would
+/// then stop the helper still putting Do Not Disturb back.
+const ENDING_APP_WAIT: Duration = Duration::from_secs(10);
+
 fn watch(pid: u32, created: u64) -> ExitCode {
     let Some(app) = WatchedProcess::open(pid, created) else {
         // The app is already gone. Restore anyway: that is our whole job.
         return restore_unless_running(
             "app ended before the watch began",
             Ending::Unexpected,
+            Duration::ZERO,
             QUIET_WAIT,
         );
     };
@@ -207,16 +222,26 @@ fn watch(pid: u32, created: u64) -> ExitCode {
         Some(code) => format!("app ended (exit code {code:#x})"),
         None => "app ended (exit code unknown)".to_owned(),
     };
-    restore_unless_running(&reason, ending, QUIET_WAIT)
+    restore_unless_running(&reason, ending, Duration::ZERO, QUIET_WAIT)
 }
 
 /// Restores the taskbar unless a Kaleo Dock instance is running: a new
 /// instance owns the taskbar state and restoring would undo its hide. Each
 /// attempt holds the instance lock, so a copy that starts meanwhile waits
 /// for the restore to finish instead of having its hide undone.
-fn restore_unless_running(reason: &str, ending: Ending, quiet_wait: Duration) -> ExitCode {
+fn restore_unless_running(
+    reason: &str,
+    ending: Ending,
+    app_wait: Duration,
+    quiet_wait: Duration,
+) -> ExitCode {
     for attempt in 1..=RESTORE_ATTEMPTS {
-        let held = match instance::try_claim() {
+        let patience = if attempt == 1 {
+            app_wait
+        } else {
+            Duration::ZERO
+        };
+        let held = match instance::claim_within(patience) {
             Ok(Some(lock)) => Some(lock),
             Ok(None) => {
                 log(&format!("{reason}; an instance is running, nothing to do"));

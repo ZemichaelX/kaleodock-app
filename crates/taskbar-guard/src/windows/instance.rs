@@ -59,7 +59,14 @@ pub fn claim_quiet_turn(patience: Duration) -> windows::core::Result<Claim> {
 
 /// [`claim`] with zero patience: the lock, or `None` if a copy is running.
 pub fn try_claim() -> windows::core::Result<Option<InstanceLock>> {
-    Ok(match claim(Duration::ZERO, &[])? {
+    claim_within(Duration::ZERO)
+}
+
+/// The lock, waiting up to `patience` for a copy that is ending (a killed
+/// process lets go of it only once it has fully ended), or `None` if a copy
+/// is still running after that.
+pub fn claim_within(patience: Duration) -> windows::core::Result<Option<InstanceLock>> {
+    Ok(match claim(patience, &[])? {
         Claim::Owned(lock) => Some(lock),
         Claim::Signalled(_) | Claim::TimedOut => None,
     })
