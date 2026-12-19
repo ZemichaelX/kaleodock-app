@@ -54,6 +54,10 @@ function Start-Dock([string]$Exe, [string]$Bench = '') {
 function Stop-Dock([string]$Exe, $Process) {
     Start-Process -FilePath $Exe -ArgumentList '--quit' -Wait -NoNewWindow
     Wait-Until -TimeoutMs 15000 -What 'dock exit' -Condition { $Process.HasExited } | Out-Null
+    # A Quit ends with 0. Anything else is an exception during the exit
+    # (once 0xe0464645 from dcomp.dll), which the watchdog takes for a crash.
+    $code = try { $Process.ExitCode } catch { $null }
+    if ($null -ne $code -and $code -ne 0) { throw ('Quit ended the dock with 0x{0:x8}, not 0' -f $code) }
 }
 
 function Get-WatchdogProcesses { @(Get-Process -Name 'kaleo-watchdog' -ErrorAction SilentlyContinue) }

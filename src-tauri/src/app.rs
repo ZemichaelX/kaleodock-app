@@ -277,6 +277,10 @@ fn build_and_run(
             crate::settings_write::finish();
             drop(instance.take());
             info!("stopped; a new copy can start");
+            // The popups' glass goes now, on this thread while it still
+            // runs; left to the process's own end, Windows failed fast in
+            // dcomp.dll and the Quit read as a crash (`backdrop::release`).
+            kaleo_core::win::backdrop::release();
         }
         _ => {}
     });
