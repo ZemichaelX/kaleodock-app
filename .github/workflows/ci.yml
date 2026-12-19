@@ -206,6 +206,39 @@ jobs:
         shell: pwsh
         run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 120 }
 
+  quiet-stall:
+    # Windows' service can take minutes to answer. Each case makes it wait
+    # 120 s on cue, on a fresh runner so the runner's own stall can't get in
+    # the way of the setup before it.
+    name: Do Not Disturb while Windows stalls (${{ matrix.stall }})
+    needs: windows
+    runs-on: windows-2025
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        stall: [start, quit, uninstall]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-installer
+          path: installer
+      - name: Windows answers nothing for 120 s
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/quiet.ps1 -Installer $installer -OutDir "$env:RUNNER_TEMP/quiet" -Stall ${{ matrix.stall }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: quiet-stall-${{ matrix.stall }}
+          path: ${{ runner.temp }}/quiet/
+      - name: Logs
+        if: always()
+        shell: pwsh
+        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 120 }
+
   apps:
     name: Apps in the dock (real Windows desktop)
     needs: windows

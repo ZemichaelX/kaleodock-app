@@ -7,7 +7,10 @@
 # object Windows' own button uses. Exits non-zero on any failure.
 param(
     [Parameter(Mandatory)] [string]$Installer,
-    [Parameter(Mandatory)] [string]$OutDir
+    [Parameter(Mandatory)] [string]$OutDir,
+    # One "Windows stalls" case, each on a fresh runner (see below); none
+    # runs the exit cases and Warm screen.
+    [ValidateSet('', 'start', 'quit', 'uninstall')] [string]$Stall = ''
 )
 . "$PSScriptRoot\Kaleo.ps1"
 . "$PSScriptRoot\Win32.ps1"
@@ -171,91 +174,95 @@ Assert (Test-Path $script:Watchdog) 'watchdog is installed next to the app'
 $runnerProfile = [KaleoCi.Quiet]::Get()
 Write-Host "The runner's own profile: $runnerProfile"
 
-Record 'Do Not Disturb: Quit puts the user''s "off" back' {
-    Test-PutBack 'Quit' $Off $Priority { param($run) Stop-Dock $dock $run.Process }
-}
-
-Record 'Do Not Disturb: a crash puts the user''s alarms-only back (watchdog)' {
-    Test-PutBack 'a crash' $Alarms $Off { param($run) Stop-Process -Id $run.Process.Id -Force }
-}
-
-Record 'Do Not Disturb: End task puts the user''s "off" back (watchdog)' {
-    Test-PutBack 'End task' $Off $Priority {
-        param($run)
-        & taskkill.exe /PID $run.Process.Id | Out-Null
-        Start-Sleep -Seconds 1
-        if (-not $run.Process.HasExited) { & taskkill.exe /F /PID $run.Process.Id | Out-Null }
+if (-not $Stall) {
+    Record 'Do Not Disturb: Quit puts the user''s "off" back' {
+        Test-PutBack 'Quit' $Off $Priority { param($run) Stop-Dock $dock $run.Process }
     }
-}
 
-Record 'Do Not Disturb: the menu''s Quit puts the user''s priority-only back' {
-    # On is the user's own: the tile turns it off, and the exit puts it on.
-    Test-PutBack 'the menu Quit' $Priority $Off {
-        param($run)
-        Invoke-DockMenuQuit
-        Wait-Until -What 'the dock quitting' -Condition { $run.Process.HasExited } | Out-Null
+    Record 'Do Not Disturb: a crash puts the user''s alarms-only back (watchdog)' {
+        Test-PutBack 'a crash' $Alarms $Off { param($run) Stop-Process -Id $run.Process.Id -Force }
     }
-}
 
-Record 'Do Not Disturb: uninstall while running puts it back' {
-    Test-PutBack 'uninstall' $Off $Priority {
-        param($run)
-        Start-Process -FilePath (Join-Path $installDir 'uninstall.exe') -ArgumentList '/S' -Wait
-        Wait-Until -TimeoutMs 30000 -What 'app gone' -Condition { $run.Process.HasExited } | Out-Null
+    Record 'Do Not Disturb: End task puts the user''s "off" back (watchdog)' {
+        Test-PutBack 'End task' $Off $Priority {
+            param($run)
+            & taskkill.exe /PID $run.Process.Id | Out-Null
+            Start-Sleep -Seconds 1
+            if (-not $run.Process.HasExited) { & taskkill.exe /F /PID $run.Process.Id | Out-Null }
+        }
     }
-    Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
-    Assert ((Find-InstalledDock) -eq $dock) 'reinstalled in the same place'
-}
 
-Record 'Do Not Disturb: when the watchdog dies too, the next start puts it back' {
-    [KaleoCi.Quiet]::Set($Off)
-    $run = Start-QuietDock
-    Open-ControlCenter
-    Click-Element (Wait-Button (Get-PanelHwnd) '^Do not disturb')
-    Wait-Until -TimeoutMs 5000 -What 'priority-only' -Condition { [KaleoCi.Quiet]::Get() -eq $Priority } | Out-Null
-    # Power loss: the watchdog first, then the dock, so nothing restores.
-    Get-WatchdogProcesses | Stop-Process -Force
-    Stop-Process -Id $run.Process.Id -Force
-    Start-Sleep -Seconds 2
-    Assert ([KaleoCi.Quiet]::Get() -eq $Priority) 'nothing should have restored yet'
-    Assert ((Get-QuietJournal) -eq 'present') 'the journal should still hold the user''s setting'
-    $at = Get-LogLength
-    $run = Start-QuietDock
-    Assert ([KaleoCi.Quiet]::Get() -eq $Off) "the next start should put the user's off back (has $([KaleoCi.Quiet]::Get()))"
-    Assert ((Get-QuietJournal) -eq 'missing') 'the journal should be gone'
-    Assert ((Read-LogSince $at) -match 'quiet: the user''s Do Not Disturb setting is back') 'the start should log the restore'
-    Stop-Dock $dock $run.Process
-}
+    Record 'Do Not Disturb: the menu''s Quit puts the user''s priority-only back' {
+        # On is the user's own: the tile turns it off, and the exit puts it on.
+        Test-PutBack 'the menu Quit' $Priority $Off {
+            param($run)
+            Invoke-DockMenuQuit
+            Wait-Until -What 'the dock quitting' -Condition { $run.Process.HasExited } | Out-Null
+        }
+    }
 
-Record 'Do Not Disturb: a change the user makes in Windows afterwards is kept' {
-    [KaleoCi.Quiet]::Set($Off)
-    $run = Start-QuietDock
-    Open-ControlCenter
-    Click-Element (Wait-Button (Get-PanelHwnd) '^Do not disturb')
-    Wait-Until -TimeoutMs 5000 -What 'priority-only' -Condition { [KaleoCi.Quiet]::Get() -eq $Priority } | Out-Null
-    Close-Panel
-    # The user picks alarms-only in Windows; the clock keeps up without a
-    # click on the dock (the watcher on Windows' saved setting).
-    [KaleoCi.Quiet]::Set($Alarms)
-    [KaleoCi.Quiet]::Set($Off)
-    Wait-Until -TimeoutMs 5000 -What 'the clock sees Windows'' own switch' -Condition {
-        (Wait-Button (Get-DockHwnd) '^\d{1,2}:\d{2}\b').Current.Name -notmatch 'Do not disturb is on'
-    } | Out-Null
-    [KaleoCi.Quiet]::Set($Alarms)
-    Wait-Until -TimeoutMs 5000 -What 'the clock sees it on again' -Condition {
-        (Wait-Button (Get-DockHwnd) '^\d{1,2}:\d{2}\b').Current.Name -match 'Do not disturb is on'
-    } | Out-Null
-    Stop-Dock $dock $run.Process
-    Start-Sleep -Seconds 2
-    Assert ([KaleoCi.Quiet]::Get() -eq $Alarms) "the user's later alarms-only should stay (has $([KaleoCi.Quiet]::Get()))"
-    Assert ((Get-QuietJournal) -eq 'missing') 'the journal should be gone'
+    Record 'Do Not Disturb: uninstall while running puts it back' {
+        Test-PutBack 'uninstall' $Off $Priority {
+            param($run)
+            Start-Process -FilePath (Join-Path $installDir 'uninstall.exe') -ArgumentList '/S' -Wait
+            Wait-Until -TimeoutMs 30000 -What 'app gone' -Condition { $run.Process.HasExited } | Out-Null
+        }
+        Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+        Assert ((Find-InstalledDock) -eq $dock) 'reinstalled in the same place'
+    }
+
+    Record 'Do Not Disturb: when the watchdog dies too, the next start puts it back' {
+        [KaleoCi.Quiet]::Set($Off)
+        $run = Start-QuietDock
+        Open-ControlCenter
+        Click-Element (Wait-Button (Get-PanelHwnd) '^Do not disturb')
+        Wait-Until -TimeoutMs 5000 -What 'priority-only' -Condition { [KaleoCi.Quiet]::Get() -eq $Priority } | Out-Null
+        # Power loss: the watchdog first, then the dock, so nothing restores.
+        Get-WatchdogProcesses | Stop-Process -Force
+        Stop-Process -Id $run.Process.Id -Force
+        Start-Sleep -Seconds 2
+        Assert ([KaleoCi.Quiet]::Get() -eq $Priority) 'nothing should have restored yet'
+        Assert ((Get-QuietJournal) -eq 'present') 'the journal should still hold the user''s setting'
+        $at = Get-LogLength
+        $run = Start-QuietDock
+        Assert ([KaleoCi.Quiet]::Get() -eq $Off) "the next start should put the user's off back (has $([KaleoCi.Quiet]::Get()))"
+        Assert ((Get-QuietJournal) -eq 'missing') 'the journal should be gone'
+        Assert ((Read-LogSince $at) -match 'quiet: the user''s Do Not Disturb setting is back') 'the start should log the restore'
+        Stop-Dock $dock $run.Process
+    }
+
+    Record 'Do Not Disturb: a change the user makes in Windows afterwards is kept' {
+        [KaleoCi.Quiet]::Set($Off)
+        $run = Start-QuietDock
+        Open-ControlCenter
+        Click-Element (Wait-Button (Get-PanelHwnd) '^Do not disturb')
+        Wait-Until -TimeoutMs 5000 -What 'priority-only' -Condition { [KaleoCi.Quiet]::Get() -eq $Priority } | Out-Null
+        Close-Panel
+        # The user picks alarms-only in Windows; the clock keeps up without a
+        # click on the dock (the watcher on Windows' saved setting).
+        [KaleoCi.Quiet]::Set($Alarms)
+        [KaleoCi.Quiet]::Set($Off)
+        Wait-Until -TimeoutMs 5000 -What 'the clock sees Windows'' own switch' -Condition {
+            (Wait-Button (Get-DockHwnd) '^\d{1,2}:\d{2}\b').Current.Name -notmatch 'Do not disturb is on'
+        } | Out-Null
+        [KaleoCi.Quiet]::Set($Alarms)
+        Wait-Until -TimeoutMs 5000 -What 'the clock sees it on again' -Condition {
+            (Wait-Button (Get-DockHwnd) '^\d{1,2}:\d{2}\b').Current.Name -match 'Do not disturb is on'
+        } | Out-Null
+        Stop-Dock $dock $run.Process
+        Start-Sleep -Seconds 2
+        Assert ([KaleoCi.Quiet]::Get() -eq $Alarms) "the user's later alarms-only should stay (has $([KaleoCi.Quiet]::Get()))"
+        Assert ((Get-QuietJournal) -eq 'missing') 'the journal should be gone'
+    }
 }
 
 # Windows' service can take minutes to answer (seen on the CI runner). A
 # fake helper delay makes that happen on cue: while the file named by
 # KALEO_CI_QUIET_STALL holds a time still to come, every helper call that
 # reaches Windows waits for it first. The dock, its watchdog, their helpers
-# and the uninstaller all inherit the variable from here.
+# and the uninstaller all inherit the variable from here. Each case runs on
+# a fresh runner: the runner's own stall (docs/research-system-features.md)
+# must not get in the way of the setup before the fake one.
 Add-Type -Namespace KaleoCi -Name Hang -MemberDefinition @'
 [DllImport("user32.dll")] public static extern System.IntPtr SendMessageTimeoutW(System.IntPtr hwnd, uint msg, System.IntPtr w, System.IntPtr l, uint flags, uint timeout, out System.IntPtr result);
 '@
@@ -267,8 +274,10 @@ function Start-QuietStall([int]$Seconds) {
     Write-Host "  Windows 'stalls' for $Seconds s from now"
     return $until
 }
-Set-Content -Path $script:StallFile -Value 0 -NoNewline
-$env:KALEO_CI_QUIET_STALL = $script:StallFile
+if ($Stall) {
+    Set-Content -Path $script:StallFile -Value 0 -NoNewline
+    $env:KALEO_CI_QUIET_STALL = $script:StallFile
+}
 
 # The dock's window answers within a second (not hung), and UI Automation
 # reads the clock through the web view within 3 s.
@@ -339,103 +348,110 @@ function Watch-Stall([long]$Until, [string]$Expect) {
     Write-Host "  tile states: $($states -join ', '); slowest window answer $script:slowestWindow ms, slowest UI Automation read $script:slowestUia ms"
 }
 
-Record 'Do Not Disturb: a 120 s stall at start-up never blocks the dock' {
-    [KaleoCi.Quiet]::Set($Priority)
-    $until = Start-QuietStall 120
-    $at = Get-LogLength
-    $run = Start-Dock $dock
-    Write-Host "  dock visible in $($run.WallMs) ms"
-    Wait-Until -TimeoutMs 10000 -What 'panels ready' -Condition { (Read-LogSince $at) -match 'panels ready' } | Out-Null
-    Assert ((Read-LogSince $at) -notmatch 'quiet: ready') 'the start-up call should still be waiting on Windows'
-    Open-ControlCenter
-    Assert ((Get-QuietTileState) -eq 'waiting') "the tile should wait for Windows (says $(Get-QuietTileState))"
-    Save-Screen 'dnd-waiting-for-windows'
-    # A click while waiting does nothing.
-    Click-Element (Wait-Button (Get-PanelHwnd) '^Do not disturb')
-    Start-Sleep -Milliseconds 500
-    Close-Panel
-    Assert ([KaleoCi.Quiet]::Get() -eq $Priority) 'a click while waiting must not switch Windows'
-    # Warm screen works meanwhile: its own thread, nothing to do with Windows'
-    # Do Not Disturb.
-    Open-ControlCenter
-    $warm = Wait-Button (Get-PanelHwnd) '^Warm screen'
-    Click-Element $warm
-    Wait-Until -TimeoutMs 3000 -What 'Warm screen on' -Condition { (Read-LogSince $at) -match 'warm screen: switched on=true done=true' } | Out-Null
-    Click-Element (Wait-Button (Get-PanelHwnd) '^Warm screen')
-    Wait-Until -TimeoutMs 3000 -What 'Warm screen off' -Condition { (Read-LogSince $at) -match 'warm screen: switched on=false done=true' } | Out-Null
-    Close-Panel
-    Watch-Stall $until 'on'
-    $line = ((Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'quiet: ready' } | Select-Object -First 1)
-    Write-Host "  log | $("$line".Trim())"
-    Assert ($line -match 'windows=true') 'Windows should be reached once the stall ends'
-    Stop-Dock $dock $run.Process
-}
-
-Record 'Do Not Disturb: a switch during a 120 s stall, then quit, puts the user''s setting back' {
-    [KaleoCi.Quiet]::Set($Off)
-    $run = Start-QuietDock
-    Open-ControlCenter
-    Click-Element (Wait-Button (Get-PanelHwnd) '^Do not disturb')
-    Wait-Until -TimeoutMs 5000 -What 'priority-only' -Condition { [KaleoCi.Quiet]::Get() -eq $Priority } | Out-Null
-    Wait-Until -TimeoutMs 5000 -What 'the tile on' -Condition { (Get-QuietTileState) -eq 'on' } | Out-Null
-    $until = Start-QuietStall 120
-    Click-Element (Wait-Button (Get-PanelHwnd) '^Do not disturb')
-    Wait-Until -TimeoutMs 3000 -What 'the tile waiting' -Condition { (Get-QuietTileState) -eq 'waiting' } | Out-Null
-    Save-Screen 'dnd-switch-waiting-for-windows'
-    # A second click while waiting does nothing.
-    Click-Element (Wait-Button (Get-PanelHwnd) '^Do not disturb')
-    Start-Sleep -Seconds 2
-    Assert ((Get-QuietTileState) -eq 'waiting') "the tile should still wait (says $(Get-QuietTileState))"
-    Assert ([KaleoCi.Quiet]::Get() -eq $Priority) 'Windows has not answered, so nothing should have switched'
-    Close-Panel
-    Test-Responsive 'with a switch waiting'
-    $timer = [Diagnostics.Stopwatch]::StartNew()
-    Stop-Dock $dock $run.Process
-    $quitMs = $timer.ElapsedMilliseconds
-    Write-Host "  quit took $quitMs ms"
-    Assert ($quitMs -lt 6000) "quit took $quitMs ms with Windows stalled"
-    if ((Get-UnixMs) -lt $until - 5000) {
-        Assert ([KaleoCi.Quiet]::Get() -eq $Priority) 'nothing reaches Windows during the stall'
-        Assert ((Get-QuietJournal) -eq 'present') 'the journal should hold the user''s setting during the stall'
+if ($Stall -eq 'start') {
+    Record 'Do Not Disturb: a 120 s stall at start-up never blocks the dock' {
+        [KaleoCi.Quiet]::Set($Priority)
+        $until = Start-QuietStall 120
+        $at = Get-LogLength
+        $run = Start-Dock $dock
+        Write-Host "  dock visible in $($run.WallMs) ms"
+        Wait-Until -TimeoutMs 10000 -What 'panels ready' -Condition { (Read-LogSince $at) -match 'panels ready' } | Out-Null
+        Assert ((Read-LogSince $at) -notmatch 'quiet: ready') 'the start-up call should still be waiting on Windows'
+        Open-ControlCenter
+        Assert ((Get-QuietTileState) -eq 'waiting') "the tile should wait for Windows (says $(Get-QuietTileState))"
+        Save-Screen 'dnd-waiting-for-windows'
+        # A click while waiting does nothing.
+        Click-Element (Wait-Button (Get-PanelHwnd) '^Do not disturb')
+        Start-Sleep -Milliseconds 500
+        Close-Panel
+        Assert ([KaleoCi.Quiet]::Get() -eq $Priority) 'a click while waiting must not switch Windows'
+        # Warm screen works meanwhile: its own thread, nothing to do with Windows'
+        # Do Not Disturb.
+        Open-ControlCenter
+        $warm = Wait-Button (Get-PanelHwnd) '^Warm screen'
+        Click-Element $warm
+        Wait-Until -TimeoutMs 3000 -What 'Warm screen on' -Condition { (Read-LogSince $at) -match 'warm screen: switched on=true done=true' } | Out-Null
+        Click-Element (Wait-Button (Get-PanelHwnd) '^Warm screen')
+        Wait-Until -TimeoutMs 3000 -What 'Warm screen off' -Condition { (Read-LogSince $at) -match 'warm screen: switched on=false done=true' } | Out-Null
+        Close-Panel
+        Watch-Stall $until 'on'
+        $line = ((Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'quiet: ready' } | Select-Object -First 1)
+        Write-Host "  log | $("$line".Trim())"
+        Assert ($line -match 'windows=true') 'Windows should be reached once the stall ends'
+        Stop-Dock $dock $run.Process
     }
-    $timer.Restart()
-    Wait-Until -TimeoutMs ([int]($until - (Get-UnixMs)) + 30000) -What "the user's off back after the stall" -Condition {
-        ([KaleoCi.Quiet]::Get() -eq $Off) -and ((Get-QuietJournal) -eq 'missing')
-    } | Out-Null
-    Write-Host "  the user's off was back $([int]((Get-UnixMs) - $until)) ms after the stall ended"
-    # Nothing switches it again later (the late switch was dropped).
-    Start-Sleep -Seconds 5
-    Assert ([KaleoCi.Quiet]::Get() -eq $Off) "the user's off should stay (has $([KaleoCi.Quiet]::Get()))"
-    $log = Join-Path $script:DataDir 'logs\watchdog.log'
-    if (Test-Path $log) { Get-Content $log -Tail 4 | ForEach-Object { Write-Host "  watchdog: $_" } }
 }
 
-Record 'Do Not Disturb: uninstall during a 120 s stall finishes in bounded time and puts it back' {
-    [KaleoCi.Quiet]::Set($Off)
-    $run = Start-QuietDock
-    Open-ControlCenter
-    Click-Element (Wait-Button (Get-PanelHwnd) '^Do not disturb')
-    Wait-Until -TimeoutMs 5000 -What 'priority-only' -Condition { [KaleoCi.Quiet]::Get() -eq $Priority } | Out-Null
-    Close-Panel
-    $until = Start-QuietStall 120
-    $timer = [Diagnostics.Stopwatch]::StartNew()
-    Start-Process -FilePath (Join-Path $installDir 'uninstall.exe') -ArgumentList '/S' -Wait
-    # The uninstaller runs from a copy of itself (Au_.exe): it is done once
-    # that copy has ended and the app's files are gone.
-    Wait-Until -TimeoutMs 200000 -What 'the uninstaller done' -Condition {
-        -not (Test-Path $dock) -and @(Get-Process -Name 'Au_*' -ErrorAction SilentlyContinue).Count -eq 0
-    } | Out-Null
-    $uninstallMs = $timer.ElapsedMilliseconds
-    Write-Host "  uninstall took $([int]($uninstallMs / 1000)) s ($([int](($until - (Get-UnixMs)) / 1000)) s of the stall left)"
-    Assert ($uninstallMs -lt 180000) "uninstall took $uninstallMs ms"
-    Assert ($run.Process.HasExited) 'the dock should be gone'
-    Assert ([KaleoCi.Quiet]::Get() -eq $Off) "the user's off should be back once uninstall finishes (has $([KaleoCi.Quiet]::Get()))"
-    Assert ((Get-QuietJournal) -eq 'missing') 'the journal should be gone'
-    Set-Content -Path $script:StallFile -Value 0 -NoNewline
-    Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
-    Assert ((Find-InstalledDock) -eq $dock) 'reinstalled in the same place'
+if ($Stall -eq 'quit') {
+    Record 'Do Not Disturb: a switch during a 120 s stall, then quit, puts the user''s setting back' {
+        [KaleoCi.Quiet]::Set($Off)
+        $run = Start-QuietDock
+        Open-ControlCenter
+        Click-Element (Wait-Button (Get-PanelHwnd) '^Do not disturb')
+        Wait-Until -TimeoutMs 5000 -What 'priority-only' -Condition { [KaleoCi.Quiet]::Get() -eq $Priority } | Out-Null
+        Wait-Until -TimeoutMs 5000 -What 'the tile on' -Condition { (Get-QuietTileState) -eq 'on' } | Out-Null
+        $until = Start-QuietStall 120
+        Click-Element (Wait-Button (Get-PanelHwnd) '^Do not disturb')
+        Wait-Until -TimeoutMs 3000 -What 'the tile waiting' -Condition { (Get-QuietTileState) -eq 'waiting' } | Out-Null
+        Save-Screen 'dnd-switch-waiting-for-windows'
+        # A second click while waiting does nothing.
+        Click-Element (Wait-Button (Get-PanelHwnd) '^Do not disturb')
+        Start-Sleep -Seconds 2
+        Assert ((Get-QuietTileState) -eq 'waiting') "the tile should still wait (says $(Get-QuietTileState))"
+        Assert ([KaleoCi.Quiet]::Get() -eq $Priority) 'Windows has not answered, so nothing should have switched'
+        Close-Panel
+        Test-Responsive 'with a switch waiting'
+        $timer = [Diagnostics.Stopwatch]::StartNew()
+        Stop-Dock $dock $run.Process
+        $quitMs = $timer.ElapsedMilliseconds
+        Write-Host "  quit took $quitMs ms"
+        Assert ($quitMs -lt 6000) "quit took $quitMs ms with Windows stalled"
+        if ((Get-UnixMs) -lt $until - 5000) {
+            Assert ([KaleoCi.Quiet]::Get() -eq $Priority) 'nothing reaches Windows during the stall'
+            Assert ((Get-QuietJournal) -eq 'present') 'the journal should hold the user''s setting during the stall'
+        }
+        $timer.Restart()
+        Wait-Until -TimeoutMs ([int]($until - (Get-UnixMs)) + 30000) -What "the user's off back after the stall" -Condition {
+            ([KaleoCi.Quiet]::Get() -eq $Off) -and ((Get-QuietJournal) -eq 'missing')
+        } | Out-Null
+        Write-Host "  the user's off was back $([int]((Get-UnixMs) - $until)) ms after the stall ended"
+        # Nothing switches it again later (the late switch was dropped).
+        Start-Sleep -Seconds 5
+        Assert ([KaleoCi.Quiet]::Get() -eq $Off) "the user's off should stay (has $([KaleoCi.Quiet]::Get()))"
+        $log = Join-Path $script:DataDir 'logs\watchdog.log'
+        if (Test-Path $log) { Get-Content $log -Tail 4 | ForEach-Object { Write-Host "  watchdog: $_" } }
+    }
 }
-Remove-Item Env:\KALEO_CI_QUIET_STALL
+
+if ($Stall -eq 'uninstall') {
+    Record 'Do Not Disturb: uninstall during a 120 s stall finishes in bounded time and puts it back' {
+        [KaleoCi.Quiet]::Set($Off)
+        $run = Start-QuietDock
+        Open-ControlCenter
+        Click-Element (Wait-Button (Get-PanelHwnd) '^Do not disturb')
+        Wait-Until -TimeoutMs 5000 -What 'priority-only' -Condition { [KaleoCi.Quiet]::Get() -eq $Priority } | Out-Null
+        Close-Panel
+        $until = Start-QuietStall 120
+        $timer = [Diagnostics.Stopwatch]::StartNew()
+        Start-Process -FilePath (Join-Path $installDir 'uninstall.exe') -ArgumentList '/S' -Wait
+        # The uninstaller runs from a copy of itself (Au_.exe): it is done once
+        # that copy has ended and the app's files are gone.
+        Wait-Until -TimeoutMs 200000 -What 'the uninstaller done' -Condition {
+            -not (Test-Path $dock) -and @(Get-Process -Name 'Au_*' -ErrorAction SilentlyContinue).Count -eq 0
+        } | Out-Null
+        $uninstallMs = $timer.ElapsedMilliseconds
+        Write-Host "  uninstall took $([int]($uninstallMs / 1000)) s ($([int](($until - (Get-UnixMs)) / 1000)) s of the stall left)"
+        Assert ($uninstallMs -lt 180000) "uninstall took $uninstallMs ms"
+        Assert ($run.Process.HasExited) 'the dock should be gone'
+        Assert ([KaleoCi.Quiet]::Get() -eq $Off) "the user's off should be back once uninstall finishes (has $([KaleoCi.Quiet]::Get()))"
+        Assert ((Get-QuietJournal) -eq 'missing') 'the journal should be gone'
+        Set-Content -Path $script:StallFile -Value 0 -NoNewline
+        Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+        Assert ((Find-InstalledDock) -eq $dock) 'reinstalled in the same place'
+    }
+}
+
+Remove-Item Env:\KALEO_CI_QUIET_STALL -ErrorAction SilentlyContinue
 
 # Warm screen. An off-white card fills the screen; the tint makes it warm,
 # and any ending of the dock takes the tint with it.
@@ -449,24 +465,26 @@ function Test-Warm($Pixel) {
 }
 function Test-Plain($Pixel) { (Get-ColourDistance $Pixel $card) -le 6 }
 
-foreach ($ending in 'Quit', 'a crash') {
-    Record "Warm screen: on, then gone after $ending" {
-        $backdrop = Start-Backdrop '#F7F5F0'
-        try {
-            $run = Start-QuietDock
-            Assert (Test-Plain (Get-Probe)) "the card should read $(Format-Colour $card) before ($(Format-Colour (Get-Probe)))"
-            Open-ControlCenter
-            $tile = Wait-Button (Get-PanelHwnd) '^Warm screen'
-            Click-Element $tile
-            Close-Panel
-            Wait-Until -TimeoutMs 3000 -What 'the warm tint' -Condition { Test-Warm (Get-Probe) } | Out-Null
-            Write-Host "  warm: $(Format-Colour (Get-Probe))"
-            Save-Screen "warm-on-$($ending -replace '\W+', '-')"
-            if ($ending -eq 'Quit') { Stop-Dock $dock $run.Process } else { Stop-Process -Id $run.Process.Id -Force }
-            Wait-Until -TimeoutMs 3000 -What 'the tint gone' -Condition { Test-Plain (Get-Probe) } | Out-Null
-            Write-Host "  after ${ending}: $(Format-Colour (Get-Probe))"
-        } finally {
-            Stop-Process -Id $backdrop.Id -Force -ErrorAction SilentlyContinue
+if (-not $Stall) {
+    foreach ($ending in 'Quit', 'a crash') {
+        Record "Warm screen: on, then gone after $ending" {
+            $backdrop = Start-Backdrop '#F7F5F0'
+            try {
+                $run = Start-QuietDock
+                Assert (Test-Plain (Get-Probe)) "the card should read $(Format-Colour $card) before ($(Format-Colour (Get-Probe)))"
+                Open-ControlCenter
+                $tile = Wait-Button (Get-PanelHwnd) '^Warm screen'
+                Click-Element $tile
+                Close-Panel
+                Wait-Until -TimeoutMs 3000 -What 'the warm tint' -Condition { Test-Warm (Get-Probe) } | Out-Null
+                Write-Host "  warm: $(Format-Colour (Get-Probe))"
+                Save-Screen "warm-on-$($ending -replace '\W+', '-')"
+                if ($ending -eq 'Quit') { Stop-Dock $dock $run.Process } else { Stop-Process -Id $run.Process.Id -Force }
+                Wait-Until -TimeoutMs 3000 -What 'the tint gone' -Condition { Test-Plain (Get-Probe) } | Out-Null
+                Write-Host "  after ${ending}: $(Format-Colour (Get-Probe))"
+            } finally {
+                Stop-Process -Id $backdrop.Id -Force -ErrorAction SilentlyContinue
+            }
         }
     }
 }
@@ -474,6 +492,6 @@ foreach ($ending in 'Quit', 'a crash') {
 [KaleoCi.Quiet]::Set($runnerProfile)
 $results | Format-Table -AutoSize | Out-String | Write-Host
 $table = ($results | ForEach-Object { "| $($_.Test) | $($_.Result) | $($_.Detail) |" }) -join "`n"
-"### Do Not Disturb and Warm screen`n`n| Test | Result | Detail |`n|---|---|---|`n$table`n" | Out-File -Append -FilePath $env:GITHUB_STEP_SUMMARY
+"### Do Not Disturb $(if ($Stall) { "while Windows stalls ($Stall)" } else { 'and Warm screen' })`n`n| Test | Result | Detail |`n|---|---|---|`n$table`n" | Out-File -Append -FilePath $env:GITHUB_STEP_SUMMARY
 $results | ConvertTo-Json | Out-File (Join-Path $OutDir 'quiet.json')
 if ($results | Where-Object Result -ne 'pass') { exit 1 }

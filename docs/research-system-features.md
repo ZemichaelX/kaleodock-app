@@ -79,8 +79,8 @@ the features, not as a separate PR.
   to the watchdog once the dock has gone. The uninstaller waits up to 150
   seconds for the put-back, and returns at once when there is nothing to
   put back.
-- Proven in CI with a fake helper delay of 120 seconds (the "stall" case in
-  `scripts/ci/quiet.ps1`): the dock stays responsive, the tile shows
+- Proven in CI with a fake helper delay of 120 seconds (`quiet.ps1 -Stall
+  start|quit|uninstall`, each on a fresh runner): the dock stays responsive, the tile shows
   pending and then the right state, quit returns at once, the user's
   setting is put back once the delay ends, and the uninstaller finishes in
   bounded time.
@@ -89,7 +89,8 @@ the features, not as a separate PR.
   (`WpnUserService`, which serves the object) stops answering new
   processes for about two minutes (`CO_E_SERVER_EXEC_FAILURE`, or a call
   that returns after about 120 seconds), or until the next change.
-  Processes that used the object before keep getting answers. It also
+  Processes that used the object before usually keep getting answers, but
+  not always (in one run the CI script itself waited 87 s). It also
   happened where nothing had switched the setting since the previous
   answer. Ruled out by probes on the runner: killing the dock or another
   app, switching profiles, two put-backs at once, calls cut off mid-way,
