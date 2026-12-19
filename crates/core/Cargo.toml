@@ -20,11 +20,17 @@ png = { version = "0.18.1", default-features = false }
 # COM callbacks for the sound tile (`#[implement]`). Already in the tree
 # through `windows`.
 windows-core = "0.62.2"
+# Vector2 for the popups' rounded glass (`win::backdrop`). Already in the
+# tree through `windows`.
+windows-numerics = "0.3.1"
 windows = { workspace = true, features = [
   "Devices_Power",
   "Devices_Radios",
   "Foundation",
   "Networking_Connectivity",
+  "System",
+  "UI_Composition",
+  "UI_Composition_Desktop",
   "Win32_Devices_Display",
   "Win32_Foundation",
   "Win32_Globalization",
@@ -41,6 +47,8 @@ windows = { workspace = true, features = [
   "Win32_System_Com",
   "Win32_System_Com_StructuredStorage",
   "Win32_System_Variant",
+  "Win32_System_WinRT",
+  "Win32_System_WinRT_Composition",
   "Win32_System_IO",
   "Win32_System_LibraryLoader",
   "Win32_System_Ole",

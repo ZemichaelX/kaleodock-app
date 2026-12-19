@@ -361,6 +361,54 @@ jobs:
         shell: pwsh
         run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 200 }
 
+  corners:
+    name: Glitch watcher, popup corners (catches them on 444f364, none on this build)
+    needs: windows
+    runs-on: windows-2025
+    permissions:
+      contents: read
+      # The merged build's installer, from main's run.
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-installer
+          path: installer
+      # The build the owner saw square corners on (444f364, run 50303259002).
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-installer
+          path: merged/installer
+          run-id: 50303259002
+          github-token: ${{ github.token }}
+      - name: Which window setting lets the blur fill the corners (probe)
+        shell: pwsh
+        run: ./scripts/ci/corner-probe.ps1
+      - name: The watcher sees the square corners on 444f364
+        if: always()
+        shell: pwsh
+        run: |
+          $old = (Get-ChildItem merged/installer/*.exe | Select-Object -First 1).FullName
+          pwsh -NoProfile -File ./scripts/ci/corners.ps1 -Installer $old -Name '444f364' -OutDir "$env:RUNNER_TEMP/corners" -Expect caught
+          exit $LASTEXITCODE
+      - name: This build shows none
+        if: always()
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          pwsh -NoProfile -File ./scripts/ci/corners.ps1 -Installer $installer -Name 'this build' -OutDir "$env:RUNNER_TEMP/corners" -Expect clean
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: corners
+          path: ${{ runner.temp }}/corners/
+      - name: Logs
+        if: always()
+        shell: pwsh
+        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 120 }
+
   measure:
     name: Performance (startup, idle CPU, RAM, first hover)
     needs: windows

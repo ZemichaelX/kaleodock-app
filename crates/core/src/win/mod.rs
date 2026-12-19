@@ -5,6 +5,7 @@
 pub mod appbar;
 pub mod apps;
 pub mod audio;
+pub mod backdrop;
 pub mod brightness;
 pub mod clock;
 pub mod frameless;
