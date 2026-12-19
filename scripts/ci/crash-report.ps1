@@ -1,5 +1,5 @@
-# CI only: catches kaleo-dock.exe ending with an exception (on a Quit that
-# logged "stopped", it has ended with 0xe0464645) and says where.
+# CI only: catches kaleo-dock.exe (and the bench build, kaleo-dock-bench.exe)
+# ending with an exception, and says where.
 #   -Arm     Windows Error Reporting writes a small dump for each one.
 #   -Report  prints Windows' Application Error events for it and, for each
 #            dump, the faulting module and stack (cdb, if the runner has it).
@@ -8,15 +8,18 @@ param([switch]$Arm, [switch]$Report)
 $ErrorActionPreference = 'Stop'
 
 $dumps = Join-Path $env:RUNNER_TEMP 'kaleo-dumps'
-$key = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\kaleo-dock.exe'
+$base = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps'
 
 if ($Arm) {
     New-Item -ItemType Directory -Force -Path $dumps | Out-Null
-    New-Item -Force -Path $key | Out-Null
-    Set-ItemProperty -Path $key -Name DumpFolder -Value $dumps -Type ExpandString
-    Set-ItemProperty -Path $key -Name DumpType -Value 1 -Type DWord
-    Set-ItemProperty -Path $key -Name DumpCount -Value 5 -Type DWord
-    Write-Host "crash dumps for kaleo-dock.exe go to $dumps"
+    foreach ($exe in 'kaleo-dock.exe', 'kaleo-dock-bench.exe') {
+        $key = Join-Path $base $exe
+        New-Item -Force -Path $key | Out-Null
+        Set-ItemProperty -Path $key -Name DumpFolder -Value $dumps -Type ExpandString
+        Set-ItemProperty -Path $key -Name DumpType -Value 1 -Type DWord
+        Set-ItemProperty -Path $key -Name DumpCount -Value 5 -Type DWord
+    }
+    Write-Host "crash dumps for kaleo-dock.exe and kaleo-dock-bench.exe go to $dumps"
 }
 
 if ($Report) {

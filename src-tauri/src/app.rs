@@ -281,6 +281,8 @@ fn build_and_run(
             // runs; left to the process's own end, Windows failed fast in
             // dcomp.dll and the Quit read as a crash (`backdrop::release`).
             kaleo_core::win::backdrop::release();
+            #[cfg(feature = "bench")]
+            crate::bench::release();
         }
         _ => {}
     });

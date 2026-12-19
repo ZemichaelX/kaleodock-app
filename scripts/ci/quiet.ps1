@@ -421,6 +421,35 @@ if ($Stall -eq 'quit') {
         $log = Join-Path $script:DataDir 'logs\watchdog.log'
         if (Test-Path $log) { Get-Content $log -Tail 4 | ForEach-Object { Write-Host "  watchdog: $_" } }
     }
+    # Started again straight after that Quit, Windows still stalled: the
+    # dock starts at once (the put-back waiting on Windows used to keep the
+    # instance lock, and a copy started within 5 s gave up as "already
+    # running"), its tile waits, and the user's setting is still back once
+    # Windows answers.
+    Record 'Do Not Disturb: starting again right after a quit during a 120 s stall starts at once' {
+        [KaleoCi.Quiet]::Set($Off)
+        $run = Start-QuietDock
+        Open-ControlCenter
+        Click-Element (Wait-Button (Get-PanelHwnd) '^Do not disturb')
+        Wait-Until -TimeoutMs 5000 -What 'priority-only' -Condition { [KaleoCi.Quiet]::Get() -eq $Priority } | Out-Null
+        Wait-Until -TimeoutMs 5000 -What 'the tile on' -Condition { (Get-QuietTileState) -eq 'on' } | Out-Null
+        Close-Panel
+        $until = Start-QuietStall 120
+        Stop-Dock $dock $run.Process
+        $at = Get-LogLength
+        $run = Start-Dock $dock
+        Write-Host "  started again: dock visible in $($run.WallMs) ms"
+        Assert ($run.WallMs -lt 5000) "starting again took $($run.WallMs) ms"
+        Assert ((Read-LogSince $at) -notmatch 'already running') 'the new copy must not take the put-back for a running dock'
+        Watch-Stall $until 'off'
+        Wait-Until -TimeoutMs 30000 -What "the user's off back, the journal gone" -Condition {
+            ([KaleoCi.Quiet]::Get() -eq $Off) -and ((Get-QuietJournal) -eq 'missing')
+        } | Out-Null
+        Stop-Dock $dock $run.Process
+        Assert ([KaleoCi.Quiet]::Get() -eq $Off) "the user's off should stay after the second quit (has $([KaleoCi.Quiet]::Get()))"
+        $log = Join-Path $script:DataDir 'logs\watchdog.log'
+        if (Test-Path $log) { Get-Content $log -Tail 6 | ForEach-Object { Write-Host "  watchdog: $_" } }
+    }
 }
 
 if ($Stall -eq 'uninstall') {

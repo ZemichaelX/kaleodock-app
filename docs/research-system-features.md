@@ -58,7 +58,8 @@ the features, not as a separate PR.
   priority-only profile, or the user's own quiet profile if they had one.
 - No long-lived Kaleo process calls the shell object itself. Each read,
   switch and put-back runs in a short-lived `kaleo-watchdog --quiet-check |
-  --quiet-read | --quiet-set on|off | --quiet-restore` helper that prints
+  --quiet-read | --quiet-set on|off | --quiet-restore` helper (the watchdog
+  uses `--quiet-restore-after-end`) that prints
   one line of JSON and always finishes its call; the dock and the watchdog
   wait for it with a time limit and never stop it.
 - Why a helper: the object is undocumented and served by another process,
@@ -73,6 +74,13 @@ the features, not as a separate PR.
   `Local\KaleoDock.QuietTurn`), so a put-back can never run before a
   switch that is still waiting. A switch that only reaches Windows after
   the dock has gone is dropped and the user's setting is put back instead.
+- The watchdog's put-back after the dock ended holds no lock while it waits
+  on Windows, so a dock the user starts again meanwhile starts at once. The
+  helper checks again once its turn comes and, if a dock is running, leaves
+  the setting to that dock's start-up check, which is queued behind it.
+  (Holding the dock's instance lock here made a dock started within 5 s of
+  a quit during a stall exit as "already running": found by the design job,
+  now a CI case in the quit stall.)
 - Quit puts the setting back on its own thread before the exit begins and
   waits at most 2 seconds for it; if Windows is slower, the helper keeps
   going and finishes the put-back on its own. Every other ending leaves it

@@ -67,8 +67,19 @@ fn quiet_call(call: QuietCall) -> ExitCode {
     let _turn = (call != QuietCall::Read).then(|| instance::claim_quiet_turn(QUIET_TURN_WAIT));
     let turn_ms = begun.elapsed().as_millis();
     let store = QuietStore::in_dir(&paths::data_dir());
+    // The ended dock's put-back, now its turn has come: a dock that started
+    // meanwhile owns the setting, and its own start-up check (queued behind
+    // this turn) puts back what the ended one left.
+    if call == QuietCall::RestoreAfterEnd && app_is_running() {
+        log("Do Not Disturb helper: a dock started meanwhile; its start-up check puts it back");
+        let Ok(line) = serde_json::to_string(&QuietAnswer::default()) else {
+            return ExitCode::FAILURE;
+        };
+        let _ = writeln!(std::io::stdout(), "{line}");
+        return ExitCode::SUCCESS;
+    }
     // A put-back with nothing to put back never reaches Windows.
-    if call != QuietCall::Restore || store.read() != QuietRead::Missing {
+    if !call.is_restore() || store.read() != QuietRead::Missing {
         ci_stall();
         if matches!(call, QuietCall::Set(_)) {
             // A slow Windows makes this first call wait. Whether the switch
@@ -301,22 +312,23 @@ fn restore_unless_running(
 /// taskbar is back and its peek has started: the taskbar matters most and
 /// never waits on this.
 ///
-/// The call runs in a helper (this program, `--quiet-restore`), waited for
-/// at most `wait`: a helper Windows hasn't answered yet finishes on its own
-/// after the watchdog has ended.
+/// The call runs in a helper (this program, `--quiet-restore-after-end`),
+/// waited for at most `wait`: a helper Windows hasn't answered yet finishes
+/// on its own after the watchdog has ended.
+///
+/// The instance lock is not held while the helper runs: Windows can take
+/// minutes to answer, and a dock the user starts meanwhile must start. The
+/// helper checks again once its turn has come and leaves the setting to a
+/// dock that started (`quiet_call`).
 fn restore_quiet_unless_running(reason: &str, wait: Duration) {
-    let held = match instance::try_claim() {
-        Ok(Some(lock)) => Some(lock),
-        Ok(None) => return,
-        // Can't tell: putting the user's setting back is the safe side.
-        Err(_) => None,
-    };
+    if app_is_running() {
+        return;
+    }
     let begun = std::time::Instant::now();
     let answer = std::env::current_exe()
         .map_err(|err| err.to_string())
-        .and_then(|exe| QuietAnswer::ask(&exe, QuietCall::Restore, wait));
+        .and_then(|exe| QuietAnswer::ask(&exe, QuietCall::RestoreAfterEnd, wait));
     let ms = begun.elapsed().as_millis();
-    drop(held);
     match answer {
         Ok(QuietAnswer {
             restored: Some(done),

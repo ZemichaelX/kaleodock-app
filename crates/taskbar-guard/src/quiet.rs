@@ -282,6 +282,10 @@ pub enum QuietCall {
     Set(bool),
     /// Puts back the user's setting if Kaleo changed it.
     Restore,
+    /// [`QuietCall::Restore`] for a dock that has ended (the watchdog's):
+    /// skipped if a dock has started since, as that one owns the setting
+    /// and its start-up check puts back what the ended one left.
+    RestoreAfterEnd,
 }
 
 impl QuietCall {
@@ -294,7 +298,14 @@ impl QuietCall {
             Self::Set(true) => &["--quiet-set", "on"],
             Self::Set(false) => &["--quiet-set", "off"],
             Self::Restore => &["--quiet-restore"],
+            Self::RestoreAfterEnd => &["--quiet-restore-after-end"],
         }
+    }
+
+    /// Whether the call is a put-back (it never reads the profile after).
+    #[must_use]
+    pub fn is_restore(self) -> bool {
+        matches!(self, Self::Restore | Self::RestoreAfterEnd)
     }
 
     /// The call a command line names, if any.
@@ -306,6 +317,7 @@ impl QuietCall {
             ["--quiet-set", "on"] => Some(Self::Set(true)),
             ["--quiet-set", "off"] => Some(Self::Set(false)),
             ["--quiet-restore"] => Some(Self::Restore),
+            ["--quiet-restore-after-end"] => Some(Self::RestoreAfterEnd),
             _ => None,
         }
     }
@@ -367,7 +379,7 @@ impl QuietAnswer {
     /// Makes the call.
     pub fn of<Q: QuietHours>(guard: &QuietGuard<Q>, call: QuietCall) -> Self {
         let mut answer = Self::default();
-        if matches!(call, QuietCall::Check | QuietCall::Restore) {
+        if call == QuietCall::Check || call.is_restore() {
             match guard.restore() {
                 Ok(QuietRestore::Nothing) => {}
                 Ok(done) => answer.restored = Some(format!("{done:?}")),
@@ -379,7 +391,7 @@ impl QuietAnswer {
         {
             answer.set_error = Some(err.to_string());
         }
-        if call != QuietCall::Restore {
+        if !call.is_restore() {
             match guard.hours.profile() {
                 Ok(profile) => answer.profile = Some(profile),
                 Err(err) => answer.read_error = Some(err.to_string()),
@@ -623,6 +635,7 @@ mod tests {
             QuietCall::Set(true),
             QuietCall::Set(false),
             QuietCall::Restore,
+            QuietCall::RestoreAfterEnd,
         ] {
             assert_eq!(QuietCall::from_args(call.args()), Some(call));
         }

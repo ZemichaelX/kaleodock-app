@@ -197,6 +197,14 @@ thread_local! {
     static NATIVE: RefCell<Option<NativeSurface>> = const { RefCell::new(None) };
 }
 
+/// Drops the native surface at the app's exit, on the main thread while it
+/// still runs. Left to the process's own end, the thread-local went in a TLS
+/// callback after GDI had shut down, and the bench build ended with an
+/// access violation in GDI32 (same cause as `backdrop::release`).
+pub fn release() {
+    drop(NATIVE.take());
+}
+
 /// A layered popup window painted once from a 32-bit bitmap: the cheapest
 /// possible always-on-top surface, as a baseline against a web view.
 struct NativeSurface {
