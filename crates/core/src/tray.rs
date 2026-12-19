@@ -46,7 +46,7 @@ impl Battery {
 }
 
 /// How strong the Wi-Fi signal is: the bars the tray glyph fills, 1 to 4
-/// (the system glyphs' Wi-Fi 1 to 4).
+/// (the Kitset Wi-Fi icons' 1 to 4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Signal(u8);
 

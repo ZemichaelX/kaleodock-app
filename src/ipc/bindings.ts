@@ -161,6 +161,14 @@ export const commands = {
 	setOutput: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_output", { id }, options),
 	/**  The Control Center's microphone button. */
 	setMicMuted: (muted: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_mic_muted", { muted }, options),
+	/**
+	 *  The Do Not Disturb tile: Windows' own setting, put back on every exit,
+	 *  or Kaleo-only quiet where Windows' route is missing. When Windows
+	 *  refuses, its notifications page opens instead.
+	 */
+	setQuiet: (on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_quiet", { on }, options),
+	/**  The Warm screen tile: Kaleo's own warm tint, never Windows' Night light. */
+	setWarmScreen: (on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_warm_screen", { on }, options),
 	/**  The pointer is on the previews (`true`) or left them. */
 	setPreviewHovered: (on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_preview_hovered", { on }, options),
 	/**
@@ -363,6 +371,8 @@ export type ControlView_Deserialize = {
 	/**  The default microphone's mute; `null` with no microphone. */
 	micMuted?: boolean | null,
 	outputs: OutputView[],
+	/**  Kaleo's own warm tint is on. */
+	warmScreen?: boolean,
 };
 
 /**
@@ -382,6 +392,8 @@ export type ControlView_Serialize = {
 	/**  The default microphone's mute; `null` with no microphone. */
 	micMuted: boolean | null,
 	outputs: OutputView[],
+	/**  Kaleo's own warm tint is on. */
+	warmScreen: boolean,
 };
 
 /**  One app in the dock: pinned, running or both. */
@@ -610,8 +622,8 @@ export type MenuChanged_Deserialize = MenuView_Deserialize | null;
 /**  A menu opened, or closed (`None`). */
 export type MenuChanged_Serialize = MenuView_Serialize | null;
 
-/**  A 16 px icon in a menu row (Figma's Fluent icons). */
-export type MenuIcon = "none" | "document" | "desktop" | "pin" | "dismiss";
+/**  A 16 px icon in a menu row (Kitset, design/kitset). */
+export type MenuIcon = "none" | "document" | "desktop" | "pin" | "pinOff" | "dismiss";
 
 /**  One row of a menu. */
 export type MenuItem = MenuItem_Serialize | MenuItem_Deserialize;
@@ -835,6 +847,23 @@ export type PxRect = {
 	height: number,
 };
 
+/**  Do Not Disturb, for the clock tile's moon and the Control Center tile. */
+export type QuietView = {
+	/**  The last state Windows confirmed (or Kaleo-only quiet's own). */
+	on: boolean,
+	/**
+	 *  Windows' own Do Not Disturb. `false`: Windows' route is missing on
+	 *  this PC, and the tile switches Kaleo-only quiet.
+	 */
+	windows: boolean,
+	/**
+	 *  Waiting for Windows: at start-up until its first answer, and after
+	 *  a switch until Windows confirms it. The tile shows neither on nor
+	 *  off meanwhile and takes no clicks.
+	 */
+	pending: boolean,
+};
+
 /**  A radio in the Control Center. */
 export type RadioTile = "wifi" | "bluetooth";
 
@@ -847,7 +876,12 @@ export type RadioView = "on" | "off" |
  *  A Control Center tile Windows lets no app switch: it opens Windows' own
  *  page for it.
  */
-export type SettingsTile = "airplaneMode" | "doNotDisturb" | "nightLight" | "batterySaver" | 
+export type SettingsTile = "airplaneMode" | 
+/**
+ *  Windows' notifications page, where its own Do Not Disturb is: the
+ *  Kaleo-only quiet tile's link.
+ */
+"doNotDisturb" | "batterySaver" | 
 /**  The gear: Windows Settings. */
 "settings" | 
 /**  The wired connection, in place of Wi-Fi while it is in use. */
@@ -919,6 +953,7 @@ export type TrayView_Deserialize = {
 	wifi?: WifiView | null,
 	sound?: SoundView | null,
 	clock: ClockView,
+	quiet?: QuietView,
 	/**
 	 *  All four tiles in the user's order; one that is `null` above is
 	 *  skipped where it stands.
@@ -935,6 +970,7 @@ export type TrayView_Serialize = {
 	wifi: WifiView | null,
 	sound: SoundView | null,
 	clock: ClockView,
+	quiet: QuietView,
 	/**
 	 *  All four tiles in the user's order; one that is `null` above is
 	 *  skipped where it stands.

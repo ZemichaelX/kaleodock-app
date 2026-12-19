@@ -42,23 +42,57 @@ using System.Runtime.InteropServices;
 using System.Text;
 namespace KaleoCi {
 // Which of the dock's windows answer: its own, and each web view window
-// inside it (WebView2's, in the browser process), 300 ms each.
+// inside it (WebView2's, in the browser process), 300 ms each, and what
+// the thread behind each one is doing.
 public static class Answers {
     delegate bool EnumProc(IntPtr hwnd, IntPtr data);
+    [StructLayout(LayoutKind.Sequential)] struct POINT { public int X, Y; }
     [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr parent, EnumProc proc, IntPtr data);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassNameW(IntPtr hwnd, StringBuilder name, int max);
     [DllImport("user32.dll")] static extern IntPtr SendMessageTimeoutW(IntPtr hwnd, uint msg, IntPtr w, IntPtr l, uint flags, uint timeout, out IntPtr result);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+    [DllImport("user32.dll")] static extern bool GetCursorPos(out POINT point);
+    static string Thread(IntPtr hwnd) {
+        uint pid;
+        uint tid = GetWindowThreadProcessId(hwnd, out pid);
+        try {
+            foreach (ProcessThread thread in Process.GetProcessById((int)pid).Threads) {
+                if (thread.Id != tid) continue;
+                string state = thread.ThreadState == ThreadState.Wait ? "waiting on " + thread.WaitReason : thread.ThreadState.ToString();
+                return " (process " + pid + " thread " + tid + ": " + state + ", " + (long)thread.TotalProcessorTime.TotalMilliseconds + " ms CPU)";
+            }
+        } catch (Exception) {}
+        return " (process " + pid + " thread " + tid + ")";
+    }
     static string One(IntPtr hwnd) {
         var name = new StringBuilder(64);
         GetClassNameW(hwnd, name, 64);
         IntPtr result;
         bool answered = SendMessageTimeoutW(hwnd, 0, IntPtr.Zero, IntPtr.Zero, 2, 300, out result) != IntPtr.Zero;
-        return name + "=" + (answered ? "answers" : "SILENT");
+        return name + "=" + (answered ? "answers" : "SILENT") + Thread(hwnd);
     }
     public static string Describe(IntPtr top) {
         var lines = new StringBuilder(One(top));
         EnumChildWindows(top, (hwnd, data) => { lines.Append("; ").Append(One(hwnd)); return true; }, IntPtr.Zero);
         return lines.ToString();
+    }
+    // The threads behind the dock's windows, once each: { process, thread }.
+    public static List<uint[]> Threads(IntPtr top) {
+        var seen = new List<uint[]>();
+        Action<IntPtr> add = hwnd => {
+            uint pid;
+            uint tid = GetWindowThreadProcessId(hwnd, out pid);
+            if (!seen.Exists(known => known[1] == tid)) seen.Add(new[] { pid, tid });
+        };
+        add(top);
+        EnumChildWindows(top, (hwnd, data) => { add(hwnd); return true; }, IntPtr.Zero);
+        return seen;
+    }
+    // Where the pointer really is, on the screen.
+    public static int[] Pointer() {
+        POINT point;
+        GetCursorPos(out point);
+        return new[] { point.X, point.Y };
     }
 }
 public static class StartMenu {
@@ -1048,6 +1082,47 @@ function Find-Drawn($Band, [string]$Name) {
     return [pscustomobject]@{ Centre = $Band.Left + ($x[0] + $x[1]) / 2; Width = $x[1] - $x[0] + 1 }
 }
 
+# The call stacks of the threads behind the dock's windows (its own and
+# its web view's), when the Windows debugger is on the runner. It looks
+# without stopping the dock (-pvr) and gets a minute per thread.
+function Get-DockStacks([IntPtr]$Dock) {
+    $cdb = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\Debuggers\x64\cdb.exe'
+    if (-not (Test-Path $cdb)) { return 'no debugger on this runner' }
+    $stacks = foreach ($thread in [KaleoCi.Answers]::Threads($Dock)) {
+        $out = Join-Path $env:TEMP "kaleo-stack-$($thread[1]).txt"
+        $debugger = Start-Process -FilePath $cdb -NoNewWindow -PassThru -RedirectStandardOutput $out -ArgumentList '-pvr', '-p', $thread[0], '-y', 'srv*https://msdl.microsoft.com/download/symbols', '-c', "`"~~[0n$($thread[1])]s; kcn 25; qd`""
+        if (-not $debugger.WaitForExit(60000)) { $debugger.Kill() }
+        $frames = @(Get-Content $out -ErrorAction SilentlyContinue | Where-Object { $_ -match '^[0-9a-f]{2} ' } | ForEach-Object { ($_ -replace '^[0-9a-f]{2} ', '').Trim() })
+        "thread $($thread[1]): $($frames -join ' < ')"
+    }
+    return $stacks -join ' | '
+}
+
+# A held drag drawn behind the pointer: where the pointer really is, which
+# of the dock's windows answer and what their threads are doing, their
+# stacks, then how long until the dock draws the icon under the pointer.
+# The run fails either way; this says whether the dock stopped (and in
+# which thread, on which call) or drew the drag wrong.
+function Get-DragStall([string]$Name, [int]$Pitch) {
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $real = [KaleoCi.Answers]::Pointer()
+    $dock = Get-DockHwnd
+    if ($dock -eq [IntPtr]::Zero) { return "the pointer is really at $($real[0]),$($real[1]); the dock's window is gone" }
+    $windows = [KaleoCi.Answers]::Describe($dock)
+    $stacks = Get-DockStacks $dock
+    $caught = 'not within 15 s more'
+    $until = $clock.ElapsedMilliseconds + 15000
+    while ($clock.ElapsedMilliseconds -lt $until) {
+        $x = [KaleoCi.Answers]::Pointer()[0]
+        if ((Test-DockAnswers) -and [math]::Abs((Find-Drawn (Get-Band) $Name).Centre - $x) -le $Pitch / 4) {
+            $caught = "$($clock.ElapsedMilliseconds) ms after the check gave up"
+            break
+        }
+        Start-Sleep -Milliseconds 100
+    }
+    return "the pointer is really at $($real[0]),$($real[1]); the dock's windows: $windows; stacks: $stacks; the icon was drawn under the pointer $caught"
+}
+
 # Windows' animation effects (SPI_GETCLIENTAREAANIMATION): off, the dock
 # follows reduced motion and does not magnify.
 $scenarios['drag-magnify'] = @{
@@ -1062,9 +1137,21 @@ $scenarios['drag-magnify'] = @{
             # A fresh WebView2 reads the setting: wait until the dock's
             # browser processes are gone before it starts again.
             Stop-Dock $dock $script:run.Process
-            Wait-Until -TimeoutMs 15000 -What "the dock's WebView2 processes gone" -Condition {
-                @(Get-CimInstance Win32_Process -Filter "Name = 'msedgewebview2.exe'" | Where-Object CommandLine -match 'KaleoDock').Count -eq 0
-            } | Out-Null
+            $exitCode = try { '{0:x}' -f $script:run.Process.ExitCode } catch { 'unknown' }
+            $browsers = { @(Get-CimInstance Win32_Process -Filter "Name = 'msedgewebview2.exe'" | Where-Object CommandLine -match 'KaleoDock') }
+            $gone = [Diagnostics.Stopwatch]::StartNew()
+            while ((& $browsers).Count -and $gone.ElapsedMilliseconds -lt 15000) { Start-Sleep -Milliseconds 100 }
+            $left = & $browsers
+            if ($left.Count) {
+                # Which ones stayed, and whether they go at all.
+                $names = ($left | ForEach-Object {
+                        $type = if ($_.CommandLine -match '--type=(\S+)') { $Matches[1] } else { 'browser' }
+                        "$($_.ProcessId) $type (parent $($_.ParentProcessId), started $($_.CreationDate.ToString('HH:mm:ss.fff')))"
+                    }) -join '; '
+                while ((& $browsers).Count -and $gone.ElapsedMilliseconds -lt 120000) { Start-Sleep -Milliseconds 250 }
+                $after = if ((& $browsers).Count) { 'still there after 120 s' } else { "gone after $($gone.ElapsedMilliseconds) ms" }
+                throw "the dock's WebView2 processes outlived it (the dock ended with 0x$exitCode): $names; $after"
+            }
             $since = Get-LogLength
             $env:KALEO_LOG = 'debug'
             $script:run = Start-Dock $dock
@@ -1148,7 +1235,8 @@ $scenarios['drag-magnify'] = @{
                     [math]::Abs($script:dragged.Centre - $at.X) -le $pitch / 4 -and ($script:slid.Centre - $restNeighbour.Centre) -le -$pitch / 2
                 } | Out-Null
             } catch {
-                throw "while held: $name drawn at $($script:dragged.Centre) (pointer at $($at.X), at rest $($restDragged.Centre)); $neighbour drawn at $($script:slid.Centre) (at rest $($restNeighbour.Centre)); a slot is $pitch px"
+                $what = "while held: $name drawn at $($script:dragged.Centre) (pointer sent to $($at.X), at rest $($restDragged.Centre)); $neighbour drawn at $($script:slid.Centre) (at rest $($restNeighbour.Centre)); a slot is $pitch px"
+                throw "$what; $(Get-DragStall $name $pitch)"
             }
         } finally {
             Release-Left

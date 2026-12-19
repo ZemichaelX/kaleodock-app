@@ -1,8 +1,8 @@
 //! Start-up, shutdown and the safety nets around them.
 //!
 //! Order matters here. The watchdog is running before the taskbar is
-//! touched; the panic hook restores the taskbar before it logs; every exit
-//! path ends in `TaskbarService::restore`.
+//! touched; the panic hook restores the taskbar (and Do Not Disturb) before
+//! it logs; every exit path ends in `TaskbarService::restore`.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -30,7 +30,7 @@ const WARM_UP_LIMIT: Duration = Duration::from_secs(30);
 pub type Taskbar = TaskbarService<WindowsShell, RunOnceRecovery>;
 pub type SharedTaskbar = Arc<Mutex<Taskbar>>;
 
-fn watchdog_exe() -> PathBuf {
+pub fn watchdog_exe() -> PathBuf {
     std::env::current_exe()
         .ok()
         .and_then(|exe| exe.parent().map(|dir| dir.join(WATCHDOG_EXE)))
@@ -50,6 +50,7 @@ fn new_guard() -> TaskbarGuard<WindowsShell, RunOnceRecovery> {
 fn install_panic_hook() {
     std::panic::set_hook(Box::new(|info| {
         let restored = new_guard().restore();
+        crate::quiet::restore("panic");
         error!(%info, ?restored, "panic; taskbar restored");
     }));
 }
@@ -271,8 +272,17 @@ fn build_and_run(
             // new copy never sees our band or has its hide undone by us.
             dock::stop(handle);
             let _ = lock(&exit_taskbar).restore();
+            // Do Not Disturb was put back before the exit began (`quit`);
+            // any other ending leaves it to the watchdog.
+            crate::settings_write::finish();
             drop(instance.take());
             info!("stopped; a new copy can start");
+            // The popups' glass goes now, on this thread while it still
+            // runs; left to the process's own end, Windows failed fast in
+            // dcomp.dll and the Quit read as a crash (`backdrop::release`).
+            kaleo_core::win::backdrop::release();
+            #[cfg(feature = "bench")]
+            crate::bench::release();
         }
         _ => {}
     });

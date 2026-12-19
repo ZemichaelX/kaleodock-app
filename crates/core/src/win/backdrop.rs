@@ -13,8 +13,14 @@
 //! Needs `DWMWA_USE_HOSTBACKDROPBRUSH` (Windows 11). Where Windows refuses
 //! it, [`on`] returns `false` and the caller keeps the accent blur. Main
 //! thread only: the visuals belong to the thread that owns the windows.
+//!
+//! [`release`] must run before the process ends. Left to the thread's own
+//! clean-up, the window targets were released inside `ExitProcess`, after
+//! Windows had taken down the messaging they need, and Windows ended the
+//! dock with a fail-fast (0xe0464645 in dcomp.dll, seen on CI): a Quit
+//! that looked like a crash to the watchdog.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 
 use tracing::{info, warn};
@@ -42,13 +48,28 @@ struct Glass {
 /// What every window's glass shares on this thread.
 struct Shared {
     /// The queue composition commits on, when the thread had none.
-    _queue: Option<DispatcherQueueController>,
+    queue: Option<DispatcherQueueController>,
     compositor: Compositor,
 }
 
 thread_local! {
     static SHARED: RefCell<Option<Shared>> = const { RefCell::new(None) };
     static GLASS: RefCell<HashMap<isize, Glass>> = RefCell::new(HashMap::new());
+    /// Set by [`release`]: no glass is made after it.
+    static RELEASED: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Lets go of every window's glass, then the compositor, then its queue,
+/// while the thread can still do it cleanly. Call it once the windows will
+/// not be shown again, before the process ends; [`on`] makes no more glass
+/// after it.
+pub fn release() {
+    RELEASED.set(true);
+    drop(GLASS.take());
+    if let Some(shared) = SHARED.take() {
+        drop(shared.compositor);
+        drop(shared.queue);
+    }
 }
 
 fn key(hwnd: HWND) -> isize {
@@ -65,6 +86,9 @@ pub fn on(hwnd: HWND) -> bool {
     });
     if let Some(shown) = shown {
         return shown;
+    }
+    if RELEASED.get() {
+        return false;
     }
     match make(hwnd) {
         Ok(glass) => {
@@ -169,7 +193,7 @@ fn compositor() -> windows::core::Result<Compositor> {
     let compositor = Compositor::new()?;
     SHARED.with_borrow_mut(|shared| {
         *shared = Some(Shared {
-            _queue: queue,
+            queue,
             compositor: compositor.clone(),
         });
     });

@@ -44,10 +44,10 @@ jobs:
         run: |
           mkdir -p src-tauri/binaries
           touch src-tauri/binaries/kaleo-watchdog-x86_64-unknown-linux-gnu
-      - name: Generated files are current (tokens, glyphs, IPC bindings)
+      - name: Generated files are current (tokens, Kitset icons, IPC bindings)
         run: |
           pnpm tokens
-          pnpm glyphs
+          pnpm kitset
           pnpm build
           pnpm ipc
           git diff --exit-code
@@ -181,6 +181,64 @@ jobs:
           name: installer-pages
           path: ${{ runner.temp }}/installer-pages/
 
+  quiet:
+    name: Do Not Disturb and Warm screen (put back on every exit)
+    needs: windows
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-installer
+          path: installer
+      - name: Switch them in the Control Center, then end the dock every way
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/quiet.ps1 -Installer $installer -OutDir "$env:RUNNER_TEMP/quiet"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: quiet
+          path: ${{ runner.temp }}/quiet/
+      - name: Logs
+        if: always()
+        shell: pwsh
+        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 120 }
+
+  quiet-stall:
+    # Windows' service can take minutes to answer. Each case makes it wait
+    # 120 s on cue, on a fresh runner so the runner's own stall can't get in
+    # the way of the setup before it.
+    name: Do Not Disturb while Windows stalls (${{ matrix.stall }})
+    needs: windows
+    runs-on: windows-2025
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        stall: [start, quit, uninstall]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-installer
+          path: installer
+      - name: Windows answers nothing for 120 s
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/quiet.ps1 -Installer $installer -OutDir "$env:RUNNER_TEMP/quiet" -Stall ${{ matrix.stall }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: quiet-stall-${{ matrix.stall }}
+          path: ${{ runner.temp }}/quiet/
+      - name: Logs
+        if: always()
+        shell: pwsh
+        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 120 }
+
   apps:
     name: Apps in the dock (real Windows desktop)
     needs: windows
@@ -223,11 +281,49 @@ jobs:
         with:
           name: kaleo-dock-installer
           path: installer
+      - name: Crash dumps for the dock (CI only)
+        shell: pwsh
+        run: ./scripts/ci/crash-report.ps1 -Arm
       - name: Run the scenarios in docs/dock-behaviour.md
         shell: pwsh
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           ./scripts/ci/matrix.ps1 -Installer $installer
+      - name: Did the dock end with an exception
+        if: always()
+        shell: pwsh
+        run: ./scripts/ci/crash-report.ps1 -Report
+      - name: Logs
+        if: always()
+        shell: pwsh
+        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 120 }
+
+  drag-soak:
+    # One drag-magnify run in 20 drew the held icon 19 px behind the pointer:
+    # the dock stopped drawing and logging for over 3 s mid-drag. 200 runs
+    # catch it again, and a miss now names the stalled thread and its stack.
+    name: Drag magnify, 200 runs
+    needs: windows
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-installer
+          path: installer
+      - name: Crash dumps for the dock (CI only)
+        shell: pwsh
+        run: ./scripts/ci/crash-report.ps1 -Arm
+      - name: Drag magnify 200 times
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/matrix.ps1 -Installer $installer -Only drag-magnify -Runs 200
+      - name: Did the dock end with an exception
+        if: always()
+        shell: pwsh
+        run: ./scripts/ci/crash-report.ps1 -Report
       - name: Logs
         if: always()
         shell: pwsh
@@ -436,6 +532,9 @@ jobs:
           path: baseline
           run-id: 49280494514
           github-token: ${{ github.token }}
+      - name: Crash dumps for the dock (CI only)
+        shell: pwsh
+        run: ./scripts/ci/crash-report.ps1 -Arm
       - name: Measure
         shell: pwsh
         run: |
@@ -452,6 +551,10 @@ jobs:
           "### memory.ps1 on this VM (20 s and 1 min)`n`n``$line```n" | Out-File -Append $env:GITHUB_STEP_SUMMARY
           $dock = Get-Process kaleo-dock -ErrorAction SilentlyContinue | Select-Object -First 1
           if ($dock) { Start-Process -FilePath $dock.Path -ArgumentList '--quit' -Wait }
+      - name: Did the dock end with an exception
+        if: always()
+        shell: pwsh
+        run: ./scripts/ci/crash-report.ps1 -Report
       - uses: actions/upload-artifact@v4
         if: always()
         with:

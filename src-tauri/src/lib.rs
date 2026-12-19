@@ -35,6 +35,10 @@ mod popups;
 #[cfg(windows)]
 mod preview;
 #[cfg(windows)]
+mod quiet;
+#[cfg(windows)]
+mod settings_write;
+#[cfg(windows)]
 mod shortcut;
 #[cfg(windows)]
 mod solid;
@@ -46,6 +50,8 @@ mod tone;
 mod tray;
 #[cfg(windows)]
 mod tray_icons;
+#[cfg(windows)]
+mod warm;
 
 use std::process::ExitCode;
 
@@ -76,8 +82,26 @@ fn exiting() -> bool {
 }
 
 /// Every quit goes through here.
+///
+/// Do Not Disturb is put back first, on a thread of its own that waits at
+/// most 2 s for Windows, so the window keeps answering meanwhile and a slow
+/// Windows can't hold up the exit; the helper finishes the put-back on its
+/// own if Windows takes longer. Then the exit begins.
 fn quit<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     begin_exit();
+    #[cfg(windows)]
+    {
+        let handle = app.clone();
+        let spawned = std::thread::Builder::new()
+            .name("quit".into())
+            .spawn(move || {
+                quiet::restore("quit");
+                handle.exit(0);
+            });
+        if spawned.is_ok() {
+            return;
+        }
+    }
     app.exit(0);
 }
 

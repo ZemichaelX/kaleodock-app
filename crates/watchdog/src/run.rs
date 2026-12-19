@@ -8,12 +8,16 @@ use std::time::Duration;
 use serde::Serialize;
 use taskbar_guard::logfile::RotatingFile;
 use taskbar_guard::peek::shown_at;
+use taskbar_guard::quiet::{QuietHours, QuietRead};
 use taskbar_guard::windows::peek::{Peek, peek_primary, primary_bounds};
 use taskbar_guard::windows::process::WatchedProcess;
+use taskbar_guard::windows::quiet::ShellQuietHours;
 use taskbar_guard::windows::{RunOnceRecovery, WindowsShell, app_is_running, instance};
 use taskbar_guard::{
-    GuardError, JournalRead, JournalStore, TaskbarGuard, TaskbarShell, Verify, paths,
+    GuardError, JournalRead, JournalStore, QuietAnswer, QuietCall, QuietGuard, QuietStore,
+    TaskbarGuard, TaskbarShell, Verify, paths,
 };
+use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 use windows::Win32::System::Threading::{
     CREATE_BREAKAWAY_FROM_JOB, CREATE_NEW_PROCESS_GROUP, DETACHED_PROCESS,
 };
@@ -27,8 +31,111 @@ pub fn execute(command: Command) -> ExitCode {
     match command {
         Command::Spawn { pid, created } => spawn_watcher(pid, created),
         Command::Watch { pid, created } => watch(pid, created),
-        Command::Restore => restore_unless_running("restore requested", Ending::Expected),
+        Command::Restore => {
+            // The uninstaller asks right after killing the dock, which may
+            // not have fully ended yet.
+            restore_unless_running(
+                "restore requested",
+                Ending::Expected,
+                ENDING_APP_WAIT,
+                QUIET_WAIT_REQUESTED,
+            )
+        }
         Command::Status => print_status(),
+        Command::Quiet(call) => quiet_call(call),
+    }
+}
+
+/// One call to Windows' Do Not Disturb for the app, answered on stdout as
+/// one line of JSON. Windows' object is undocumented and can take minutes
+/// to answer; in this process a call that never returns costs nothing but
+/// the process (the app's quiet.rs).
+///
+/// Calls that may change the setting take turns for the whole call. A
+/// switch the app asked for and a put-back started when it quit can both be
+/// waiting on Windows; when Windows answers again they run one after the
+/// other, and a switch whose turn comes after the app has gone is dropped,
+/// with the user's setting put back instead. So a late switch never
+/// overrides the put-back.
+fn quiet_call(call: QuietCall) -> ExitCode {
+    // SAFETY: this process's first COM call, before the quiet-hours object
+    // is made.
+    let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+    let begun = std::time::Instant::now();
+    // Held until this process ends. If it can't be had, the call goes ahead
+    // all the same: an unanswered switch must not block a put-back forever.
+    let _turn = (call != QuietCall::Read).then(|| instance::claim_quiet_turn(QUIET_TURN_WAIT));
+    let turn_ms = begun.elapsed().as_millis();
+    let store = QuietStore::in_dir(&paths::data_dir());
+    // The ended dock's put-back, now its turn has come: a dock that started
+    // meanwhile owns the setting, and its own start-up check (queued behind
+    // this turn) puts back what the ended one left.
+    if call == QuietCall::RestoreAfterEnd && app_is_running() {
+        log("Do Not Disturb helper: a dock started meanwhile; its start-up check puts it back");
+        let Ok(line) = serde_json::to_string(&QuietAnswer::default()) else {
+            return ExitCode::FAILURE;
+        };
+        let _ = writeln!(std::io::stdout(), "{line}");
+        return ExitCode::SUCCESS;
+    }
+    // A put-back with nothing to put back never reaches Windows.
+    if !call.is_restore() || store.read() != QuietRead::Missing {
+        ci_stall();
+        if matches!(call, QuietCall::Set(_)) {
+            // A slow Windows makes this first call wait. Whether the switch
+            // still stands is decided once it has answered, not before.
+            let _ = ShellQuietHours.profile();
+        }
+    }
+    let dropped = matches!(call, QuietCall::Set(_)) && !app_is_running();
+    let quiet = QuietGuard::new(ShellQuietHours, store);
+    let answer = if dropped {
+        let mut answer = QuietAnswer::of(&quiet, QuietCall::Restore);
+        answer.set_error = Some("Kaleo Dock has ended; the switch was dropped".to_owned());
+        answer
+    } else {
+        QuietAnswer::of(&quiet, call)
+    };
+    // A slow call says where the time went, even once the dock has gone.
+    let windows_ms = begun.elapsed().as_millis().saturating_sub(turn_ms);
+    if turn_ms + windows_ms >= SLOW_CALL_MS {
+        log(&format!(
+            "Do Not Disturb helper {call:?}: {turn_ms} ms waiting for its turn, then {windows_ms} ms for Windows"
+        ));
+    }
+    let Ok(line) = serde_json::to_string(&answer) else {
+        return ExitCode::FAILURE;
+    };
+    // The app may have stopped waiting (it quit): the call is done anyway,
+    // so a closed pipe is fine.
+    let _ = writeln!(std::io::stdout(), "{line}");
+    ExitCode::SUCCESS
+}
+
+/// A helper call that takes this long (ms) is logged in watchdog.log.
+const SLOW_CALL_MS: u128 = 1000;
+
+/// How long a call that may change the setting waits for its turn.
+const QUIET_TURN_WAIT: Duration = Duration::from_mins(10);
+
+/// CI's "Windows stalls" case (scripts/ci/quiet.ps1): while the file named
+/// by `KALEO_CI_QUIET_STALL` holds a time (Unix ms) still to come, every
+/// call waits for it before it reaches Windows, as calls do while Windows'
+/// own service doesn't answer. Unset everywhere else.
+fn ci_stall() {
+    let Some(path) = std::env::var_os("KALEO_CI_QUIET_STALL") else {
+        return;
+    };
+    let until = std::fs::read_to_string(path)
+        .ok()
+        .and_then(|text| text.trim().parse::<u128>().ok());
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_millis());
+    if let Some(left) = until.and_then(|until| until.checked_sub(now)) {
+        std::thread::sleep(Duration::from_millis(
+            u64::try_from(left).unwrap_or(u64::MAX),
+        ));
     }
 }
 
@@ -96,10 +203,33 @@ enum Ending {
 /// unexpectedly, so the user sees it is back.
 const PEEK_FOR: Duration = Duration::from_secs(3);
 
+/// How long putting Do Not Disturb back may take, after the app ended,
+/// before the watchdog ends and leaves the helper to finish on its own.
+const QUIET_WAIT: Duration = Duration::from_secs(5);
+
+/// The same for `--restore`. The uninstaller stops every watchdog process
+/// once it returns, a helper waiting on Windows included, so it waits
+/// longer than Windows' own two-minute limit for an unanswered call: the
+/// user's setting is back before Kaleo's files go. Without a journal the
+/// helper answers at once.
+const QUIET_WAIT_REQUESTED: Duration = Duration::from_secs(150);
+
+/// How long `--restore` waits for a dock that is ending to let go of its
+/// lock. The uninstaller kills the dock just before it asks, and a killed
+/// process keeps the lock until it has fully ended; without the wait the
+/// restore would find it "running", do nothing, and the uninstaller would
+/// then stop the helper still putting Do Not Disturb back.
+const ENDING_APP_WAIT: Duration = Duration::from_secs(10);
+
 fn watch(pid: u32, created: u64) -> ExitCode {
     let Some(app) = WatchedProcess::open(pid, created) else {
         // The app is already gone. Restore anyway: that is our whole job.
-        return restore_unless_running("app ended before the watch began", Ending::Unexpected);
+        return restore_unless_running(
+            "app ended before the watch began",
+            Ending::Unexpected,
+            Duration::ZERO,
+            QUIET_WAIT,
+        );
     };
     if !app.wait_for_exit() {
         log("waiting on the app failed, restoring to be safe");
@@ -115,16 +245,26 @@ fn watch(pid: u32, created: u64) -> ExitCode {
         Some(code) => format!("app ended (exit code {code:#x})"),
         None => "app ended (exit code unknown)".to_owned(),
     };
-    restore_unless_running(&reason, ending)
+    restore_unless_running(&reason, ending, Duration::ZERO, QUIET_WAIT)
 }
 
 /// Restores the taskbar unless a Kaleo Dock instance is running: a new
 /// instance owns the taskbar state and restoring would undo its hide. Each
 /// attempt holds the instance lock, so a copy that starts meanwhile waits
 /// for the restore to finish instead of having its hide undone.
-fn restore_unless_running(reason: &str, ending: Ending) -> ExitCode {
+fn restore_unless_running(
+    reason: &str,
+    ending: Ending,
+    app_wait: Duration,
+    quiet_wait: Duration,
+) -> ExitCode {
     for attempt in 1..=RESTORE_ATTEMPTS {
-        let held = match instance::try_claim() {
+        let patience = if attempt == 1 {
+            app_wait
+        } else {
+            Duration::ZERO
+        };
+        let held = match instance::claim_within(patience) {
             Ok(Some(lock)) => Some(lock),
             Ok(None) => {
                 log(&format!("{reason}; an instance is running, nothing to do"));
@@ -139,9 +279,17 @@ fn restore_unless_running(reason: &str, ending: Ending) -> ExitCode {
             Ok(report) => {
                 log(&format!("{reason}; restored ({report:?})"));
                 return match report.autohide_restored_to {
-                    None => ExitCode::SUCCESS,
-                    Some(true) if ending == Ending::Unexpected => verify_with_peek(),
-                    Some(_) => verify_restore(),
+                    None => {
+                        restore_quiet_unless_running(reason, quiet_wait);
+                        ExitCode::SUCCESS
+                    }
+                    Some(true) if ending == Ending::Unexpected => {
+                        verify_with_peek(reason, quiet_wait)
+                    }
+                    Some(_) => {
+                        restore_quiet_unless_running(reason, quiet_wait);
+                        verify_restore()
+                    }
                 };
             }
             Err(GuardError::ShellUnavailable) if attempt < RESTORE_ATTEMPTS => {
@@ -150,20 +298,66 @@ fn restore_unless_running(reason: &str, ending: Ending) -> ExitCode {
             Err(err) => {
                 // The sign-in safety net stays armed and retries next time.
                 log(&format!("{reason}; restore failed: {err}"));
+                restore_quiet_unless_running(reason, quiet_wait);
                 return ExitCode::FAILURE;
             }
         }
     }
+    restore_quiet_unless_running(reason, quiet_wait);
     ExitCode::FAILURE
+}
+
+/// Puts the user's Do Not Disturb setting back if the dock changed it,
+/// unless a dock is running again (it owns the journal then). Runs after the
+/// taskbar is back and its peek has started: the taskbar matters most and
+/// never waits on this.
+///
+/// The call runs in a helper (this program, `--quiet-restore-after-end`),
+/// waited for at most `wait`: a helper Windows hasn't answered yet finishes
+/// on its own after the watchdog has ended.
+///
+/// The instance lock is not held while the helper runs: Windows can take
+/// minutes to answer, and a dock the user starts meanwhile must start. The
+/// helper checks again once its turn has come and leaves the setting to a
+/// dock that started (`quiet_call`).
+fn restore_quiet_unless_running(reason: &str, wait: Duration) {
+    if app_is_running() {
+        return;
+    }
+    let begun = std::time::Instant::now();
+    let answer = std::env::current_exe()
+        .map_err(|err| err.to_string())
+        .and_then(|exe| QuietAnswer::ask(&exe, QuietCall::RestoreAfterEnd, wait));
+    let ms = begun.elapsed().as_millis();
+    match answer {
+        Ok(QuietAnswer {
+            restored: Some(done),
+            ..
+        }) => log(&format!("{reason}; Do Not Disturb: {done} in {ms} ms")),
+        // The journal stays: the next start or the sign-in safety net tries
+        // again.
+        Ok(QuietAnswer {
+            restore_error: Some(err),
+            ..
+        }) => log(&format!(
+            "{reason}; Do Not Disturb restore failed in {ms} ms: {err}"
+        )),
+        Ok(_) => {}
+        Err(err) => log(&format!(
+            "{reason}; Do Not Disturb restore still running in a helper after {ms} ms ({err}); \
+             it finishes on its own, and the next start checks again"
+        )),
+    }
 }
 
 /// After an unexpected end the restored taskbar is back but auto-hidden,
 /// and the screen's edge looks empty. Shows it for a moment while the
 /// restore is verified; the auto-hide setting itself is left alone.
-fn verify_with_peek() -> ExitCode {
+fn verify_with_peek(reason: &str, quiet_wait: Duration) -> ExitCode {
     let peek = std::thread::Builder::new()
         .name("peek".to_owned())
         .spawn(|| peek_primary(PEEK_FOR));
+    restore_quiet_unless_running(reason, quiet_wait);
     let verified = verify_restore();
     match peek.map(std::thread::JoinHandle::join) {
         Ok(Ok(Peek::Shown)) => log("showed the auto-hidden taskbar for 3 s"),
@@ -259,6 +453,10 @@ struct Status {
     taskbar_on_screen: Option<bool>,
     journal: &'static str,
     app_running: bool,
+    /// Windows' quiet-hours profile (Do Not Disturb), if it can be read.
+    quiet_profile: Option<String>,
+    /// The Do Not Disturb journal: "missing", "present" or "corrupt".
+    quiet_journal: &'static str,
 }
 
 fn print_status() -> ExitCode {
@@ -268,6 +466,13 @@ fn print_status() -> ExitCode {
         JournalRead::Valid(_) => "present",
         JournalRead::Corrupt => "corrupt",
     };
+    let quiet_journal = match QuietStore::in_dir(&paths::data_dir()).read() {
+        QuietRead::Missing => "missing",
+        QuietRead::Valid(_) => "present",
+        QuietRead::Corrupt => "corrupt",
+    };
+    // SAFETY: COM for this thread, before the quiet-hours object is made.
+    let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
     let bounds = primary_bounds();
     let status = Status {
         shell_running: taskbar_guard::windows::primary_taskbar().is_some(),
@@ -277,6 +482,8 @@ fn print_status() -> ExitCode {
         taskbar_on_screen: bounds.map(|(rect, monitor)| shown_at(rect, monitor).is_none()),
         journal,
         app_running: app_is_running(),
+        quiet_profile: ShellQuietHours.profile().ok(),
+        quiet_journal,
     };
     match serde_json::to_string(&status) {
         Ok(json) => {

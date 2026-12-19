@@ -1,8 +1,19 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
+import { Icon } from "../design/Icon";
+import type { IconName } from "../design/icons";
 import { lookAttributes } from "../design/look";
-import type { MenuCore, MenuView } from "../ipc/core";
+import type { MenuCore, MenuIcon, MenuView } from "../ipc/core";
 import "./Menu.css";
+
+/** Each menu icon's Kitset drawing (mapping.json: Document, Desktop, Pin, Pin off, Dismiss). */
+const MENU_ICONS: Record<Exclude<MenuIcon, "none">, IconName> = {
+  document: "file",
+  desktop: "monitor",
+  pin: "pin",
+  pinOff: "pin-off",
+  dismiss: "close",
+};
 
 /** The menu from the core, and the latest one only. */
 function useMenu(core: MenuCore): MenuView | null {
@@ -125,7 +136,11 @@ export function Menu({ core }: MenuProps) {
                 if (document.activeElement !== event.currentTarget) event.currentTarget.focus();
               }}
             >
-              <span className="menu-icon" data-icon={item.icon} aria-hidden="true" />
+              {item.icon === "none" ? (
+                <span className="menu-icon" aria-hidden="true" />
+              ) : (
+                <Icon name={MENU_ICONS[item.icon]} size={16} className="menu-icon" />
+              )}
               <span className="menu-label">{item.label}</span>
               {item.hint && <span className="menu-hint">{item.hint}</span>}
             </button>

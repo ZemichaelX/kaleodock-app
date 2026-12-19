@@ -10,6 +10,7 @@ const tray: TrayView = {
   wifi: { state: "connected", name: "Home", bars: 4 },
   sound: { volume: 64, muted: false, headphones: false },
   clock: { locale: "en-GB", hour12: false, seconds: false },
+  quiet: { on: false, windows: true, pending: false },
   order: ["battery", "wifi", "sound", "clock"],
 };
 
@@ -25,6 +26,7 @@ const control: ControlView = {
     { id: "speakers", name: "Realtek Speakers", headphones: false, default: true },
     { id: "headset", name: "WH-1000XM5", headphones: true, default: false },
   ],
+  warmScreen: false,
 };
 
 /** The Wi-Fi tile itself, not its networks button. */
@@ -56,6 +58,8 @@ function fakeCore(start: { panel?: PanelView | null; control?: ControlView | nul
     setVolume: vi.fn<ControlCore["setVolume"]>(resolved),
     setMuted: vi.fn<ControlCore["setMuted"]>(resolved),
     setMicMuted: vi.fn<ControlCore["setMicMuted"]>(resolved),
+    setQuiet: vi.fn<ControlCore["setQuiet"]>(resolved),
+    setWarmScreen: vi.fn<ControlCore["setWarmScreen"]>(resolved),
     setBrightness: vi.fn<ControlCore["setBrightness"]>(resolved),
     setOutput: vi.fn<ControlCore["setOutput"]>(resolved),
     openSettings: vi.fn<ControlCore["openSettings"]>(resolved),
@@ -75,7 +79,7 @@ describe("ControlCenter", () => {
     expect(screen.getByRole("button", { name: WIFI }).getAttribute("aria-pressed")).toBe("true");
     expect(screen.getByText("Home")).toBeTruthy();
     expect(screen.getByRole("button", { name: /Bluetooth/ }).getAttribute("aria-pressed")).toBe("false");
-    for (const name of ["Battery saver", "Airplane mode", "Do not disturb", "Night light"]) {
+    for (const name of ["Battery saver", "Airplane mode", "Do not disturb", "Warm screen"]) {
       expect(screen.getByText(name)).toBeTruthy();
     }
     expect(screen.getByRole("slider", { name: "Volume" }).getAttribute("aria-valuenow")).toBe("64");
@@ -93,39 +97,88 @@ describe("ControlCenter", () => {
       ["bluetooth", true],
     ]);
     fireEvent.click(screen.getByText("Airplane mode"));
-    fireEvent.click(screen.getByText("Do not disturb"));
-    fireEvent.click(screen.getByText("Night light"));
     fireEvent.click(screen.getByText("Battery saver"));
     fireEvent.click(screen.getByRole("button", { name: "Wi-Fi networks" }));
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
-    expect(core.openSettings.mock.calls.flat()).toEqual([
-      "airplaneMode",
-      "doNotDisturb",
-      "nightLight",
-      "batterySaver",
-      "wifi",
-      "settings",
-    ]);
+    expect(core.openSettings.mock.calls.flat()).toEqual(["airplaneMode", "batterySaver", "wifi", "settings"]);
   });
 
-  it("draws the system glyphs in their live states", () => {
+  it("switches Do Not Disturb and Warm screen in place", () => {
+    const core = shown();
+    const dnd = screen.getByRole("button", { name: /Do not disturb/ });
+    const warm = screen.getByRole("button", { name: /Warm screen/ });
+    expect(dnd.getAttribute("aria-pressed")).toBe("false");
+    expect(warm.getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(dnd);
+    fireEvent.click(warm);
+    expect(core.setQuiet).toHaveBeenCalledWith(true);
+    expect(core.setWarmScreen).toHaveBeenCalledWith(true);
+    expect(core.openSettings).not.toHaveBeenCalled();
+    // Neither opens Windows: no Open glyph on either.
+    expect(dnd.querySelector('[data-icon="external-link"]')).toBeNull();
+    expect(warm.querySelector('[data-icon="external-link"]')).toBeNull();
+  });
+
+  it("shows both on and switches them off", () => {
+    const core = shown({ tray: { ...tray, quiet: { on: true, windows: true, pending: false } }, control: { ...control, warmScreen: true } });
+    const dnd = screen.getByRole("button", { name: /Do not disturb/ });
+    const warm = screen.getByRole("button", { name: /Warm screen/ });
+    expect(dnd.getAttribute("aria-pressed")).toBe("true");
+    expect(warm.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(dnd);
+    fireEvent.click(warm);
+    expect(core.setQuiet).toHaveBeenCalledWith(false);
+    expect(core.setWarmScreen).toHaveBeenCalledWith(false);
+  });
+
+  it("waits for Windows without claiming a state, and takes no clicks meanwhile", () => {
+    // At start-up and after a switch, until Windows answers: last known on.
+    const core = shown({ tray: { ...tray, quiet: { on: true, windows: false, pending: true } } });
+    const dnd = screen.getByRole("button", { name: /Do not disturb/ });
+    expect(dnd.getAttribute("aria-busy")).toBe("true");
+    expect(dnd.getAttribute("aria-disabled")).toBe("true");
+    expect(dnd.getAttribute("aria-pressed")).toBeNull();
+    expect(dnd.hasAttribute("data-on")).toBe(false);
+    expect(dnd.textContent).toContain("Waiting for Windows");
+    expect(dnd.textContent).not.toMatch(/\b(On|Off)\b/);
+    expect(screen.queryByText("Kaleo quiet")).toBeNull();
+    fireEvent.click(dnd);
+    expect(core.setQuiet).not.toHaveBeenCalled();
+  });
+
+  it("falls back to Kaleo-only quiet with a link to Windows' setting", () => {
+    const core = shown({ tray: { ...tray, quiet: { on: false, windows: false, pending: false } } });
+    expect(screen.queryByText("Do not disturb")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Kaleo quiet/ }));
+    expect(core.setQuiet).toHaveBeenCalledWith(true);
+    fireEvent.click(screen.getByRole("button", { name: "Windows Do not disturb settings" }));
+    expect(core.openSettings).toHaveBeenCalledWith("doNotDisturb");
+  });
+
+  it("never says Night light", () => {
+    shown();
+    expect(document.body.textContent).not.toMatch(/night light/i);
+    expect(document.body.innerHTML).not.toMatch(/night light/i);
+  });
+
+  it("draws the Kitset icons in their live states", () => {
     shown({ tray: { ...tray, wifi: { state: "connected", name: "Cafe", bars: 2 } } });
     const glyph = (name: string | RegExp) =>
-      screen.getAllByRole("button", { name })[0]?.querySelector("[data-glyph]")?.getAttribute("data-glyph");
-    expect(glyph(WIFI)).toBe("wi-fi-2");
+      screen.getAllByRole("button", { name })[0]?.querySelector("[data-icon]")?.getAttribute("data-icon");
+    expect(glyph(WIFI)).toBe("wifi-2");
     expect(glyph(/Bluetooth/)).toBe("bluetooth-off");
     expect(glyph(/Do not disturb/)).toBe("bell-off");
-    expect(glyph(/Airplane mode/)).toBe("airplane-mode-default");
-    expect(glyph(/Night light/)).toBe("night-light-default");
-    expect(glyph("Mute")).toBe("speaker-2");
-    expect(glyph("Mute the microphone")).toBe("mic-on");
-    expect(document.querySelector(".cc-footer [data-glyph]")?.getAttribute("data-glyph")).toBe("battery-80");
+    expect(glyph(/Airplane mode/)).toBe("plane");
+    expect(glyph(/Warm screen/)).toBe("sunset");
+    expect(glyph("Mute")).toBe("volume-medium");
+    expect(glyph("Mute the microphone")).toBe("microphone");
+    expect(document.querySelector(".cc-footer [data-icon]")?.getAttribute("data-icon")).toBe("battery-high");
   });
 
   it("draws Wi-Fi off when its radio is off", () => {
     shown({ tray: { ...tray, wifi: { state: "off" } }, control: { ...control, wifi: "off" } });
-    expect(screen.getByRole("button", { name: WIFI }).querySelector("[data-glyph]")?.getAttribute("data-glyph")).toBe(
-      "wi-fi-off",
+    expect(screen.getByRole("button", { name: WIFI }).querySelector("[data-icon]")?.getAttribute("data-icon")).toBe(
+      "wifi-off",
     );
   });
 

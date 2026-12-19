@@ -419,6 +419,67 @@ namespace KaleoCi
             return (double)ink / total;
         }
 
+        static double Saturation(int r, int g, int b)
+        {
+            int max = Math.Max(r, Math.Max(g, b)), min = Math.Min(r, Math.Min(g, b));
+            return max == 0 ? 0 : (double)(max - min) / max;
+        }
+
+        /// <summary>
+        /// The open tile's look (Figma Panel = Open): a 2 px accent ring just
+        /// inside its edge, on page/raised, with the glyph in ink. Returns
+        /// how many of the ring's three samples (left and right at mid
+        /// height, top at mid width, 1 px in) are a chromatic colour that
+        /// stands apart from the tile's fill, then the mean saturation of
+        /// the glyph's pixels (ink is near 0, an accent glyph is not).
+        /// </summary>
+        public static double[] OpenLook(byte[] f, int width, int left, int top, int w, int h)
+        {
+            int x0 = left + w / 5, x1 = left + w - w / 5, y0 = top + h / 5, y1 = top + h - h / 5;
+            var counts = new Dictionary<int, int>();
+            for (int y = y0; y < y1; y++)
+            {
+                for (int x = x0; x < x1; x++)
+                {
+                    int i = (y * width + x) * 4;
+                    int key = (f[i + 2] >> 4) << 8 | (f[i + 1] >> 4) << 4 | (f[i] >> 4);
+                    int seen;
+                    counts.TryGetValue(key, out seen);
+                    counts[key] = seen + 1;
+                }
+            }
+            int common = 0, most = -1;
+            foreach (var pair in counts) { if (pair.Value > most) { most = pair.Value; common = pair.Key; } }
+            int cr = ((common >> 8) & 15) * 16 + 8, cg = ((common >> 4) & 15) * 16 + 8, cb = (common & 15) * 16 + 8;
+            // The ring sits inside the edge, 2 px at 100%. A box UI
+            // Automation reports can be a pixel or two off the drawn edge
+            // (fractional layout), so each of the three points walks 6 px
+            // in from the edge and counts if the ring shows on any of them.
+            int ring = 0;
+            foreach (var at in new[] { new[] { left, top + h / 2, 1, 0 }, new[] { left + w - 1, top + h / 2, -1, 0 }, new[] { left + w / 2, top, 0, 1 } })
+            {
+                for (int step = 0; step < 6; step++)
+                {
+                    int x = at[0] + at[2] * step, y = at[1] + at[3] * step;
+                    int i = (y * width + x) * 4;
+                    int r = f[i + 2], g = f[i + 1], b = f[i];
+                    if (Math.Abs(r - cr) + Math.Abs(g - cg) + Math.Abs(b - cb) > 60 && Saturation(r, g, b) > 0.2) { ring++; break; }
+                }
+            }
+            double sat = 0;
+            int ink = 0;
+            for (int y = y0; y < y1; y++)
+            {
+                for (int x = x0; x < x1; x++)
+                {
+                    int i = (y * width + x) * 4;
+                    int r = f[i + 2], g = f[i + 1], b = f[i];
+                    if (Math.Abs(r - cr) + Math.Abs(g - cg) + Math.Abs(b - cb) > 90) { sat += Saturation(r, g, b); ink++; }
+                }
+            }
+            return new[] { ring, ink > 0 ? sat / ink : 0 };
+        }
+
         /// <summary>A rectangle of a frame as its own frame (for a PNG in the log).</summary>
         public static byte[] Crop(byte[] f, int width, int left, int top, int w, int h)
         {

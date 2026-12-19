@@ -1,0 +1,100 @@
+{
+  "$description": "Dock clock tile (Dock tile/Clock, Figma 425:22900). Values from Foundations; colour tokens resolve per Tone (Light/Dark) and Scene. Hex shown is the Focus scene.",
+  "typography": {
+    "time": {
+      "style": "Display/S",
+      "fontFamily": "Funnel Display",
+      "fontWeight": 600,
+      "fontSize": "18px",
+      "lineHeight": "22px",
+      "letterSpacing": "-0.01em",
+      "textTransform": "none",
+      "fontVariantNumeric": "tabular-nums",
+      "leadingTrim": "cap-height (text box is 12px tall)",
+      "color": "ink/primary",
+      "css": "var(--kd-ink-primary)"
+    },
+    "caps": {
+      "style": "Text/Caps",
+      "fontFamily": "Funnel Sans",
+      "fontWeight": 600,
+      "fontSize": "11px",
+      "lineHeight": "14px",
+      "letterSpacing": "0.06em",
+      "textTransform": "uppercase",
+      "use": "Day and date lines. Day (SAT) in ink/secondary, date (5 DEC) in ink/primary.",
+      "dayColor": "var(--kd-ink-secondary)",
+      "dateColor": "var(--kd-ink-primary)",
+      "dateLineOffset": "The date line sits 11px below the day line (day box at y -2.79, date box at y 8.21, each 14px tall, inside a 20px block)."
+    }
+  },
+  "layout": {
+    "height": "40px",
+    "radius": "20px",
+    "direction": "row",
+    "alignItems": "center",
+    "gap": "8px",
+    "padding": {
+      "closed": "0 11.13px 0 11.29px",
+      "hover": "0 11.13px 0 11.29px",
+      "open": "0 9.13px 0 9.29px"
+    },
+    "widths": {
+      "full": "118.42px",
+      "full_seconds": "144.42px",
+      "compact": "68.62px"
+    },
+    "divider": {
+      "width": "1px",
+      "height": "12px",
+      "color": "ink/primary",
+      "opacity": 0.22
+    }
+  },
+  "states": {
+    "closed": {
+      "background": "none"
+    },
+    "hover": {
+      "background": "fill/well",
+      "backgroundOpacity": 0.42,
+      "css": "color-mix(in srgb, var(--kd-fill-well) 42%, transparent)",
+      "note": "Paint opacity 0.42 on top of the token, so the effective alpha is 0.42 x the token alpha."
+    },
+    "open": {
+      "background": "page/raised",
+      "css_background": "var(--kd-page-raised)",
+      "ring": {
+        "color": "accent/tile",
+        "css": "var(--kd-accent-tile)",
+        "width": "2px",
+        "align": "inside",
+        "css_impl": "box-shadow: inset 0 0 0 2px var(--kd-accent-tile)",
+        "note": "Padding drops by 2px when open so the content does not move."
+      }
+    }
+  },
+  "tokenValues": {
+    "ink/primary": {
+      "light": "#16181b",
+      "dark": "#f4f1ea"
+    },
+    "ink/secondary": {
+      "light": "#2a2e33",
+      "dark": "#e2ded6"
+    },
+    "page/raised": {
+      "light": "#f8f6f1",
+      "dark": "#181a1f"
+    },
+    "fill/well": {
+      "light": "rgba(251,250,247,0.42)",
+      "dark": "rgba(244,241,234,0.08)"
+    },
+    "accent/tile": {
+      "light": "#1b6a5d",
+      "dark": "#7fd8c6",
+      "note": "Scene-dependent; Focus shown."
+    }
+  }
+}

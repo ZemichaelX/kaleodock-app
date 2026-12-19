@@ -191,6 +191,10 @@ export interface ControlCore extends IconCore {
   setVolume: (percent: number) => Promise<void>;
   setMuted: (muted: boolean) => Promise<void>;
   setMicMuted: (muted: boolean) => Promise<void>;
+  /** Windows' Do Not Disturb (or Kaleo-only quiet where it can't be switched). */
+  setQuiet: (on: boolean) => Promise<void>;
+  /** Kaleo's own warm tint over the screen. */
+  setWarmScreen: (on: boolean) => Promise<void>;
   setBrightness: (percent: number) => Promise<void>;
   /** A playback device's id, from `ControlView.outputs`. */
   setOutput: (id: string) => Promise<void>;
@@ -384,6 +388,8 @@ export const tauriControlCore: ControlCore = {
   setVolume: tauriTray.setVolume,
   setMuted: tauriTray.setMuted,
   setMicMuted: (muted) => commands.setMicMuted(muted),
+  setQuiet: (on) => commands.setQuiet(on),
+  setWarmScreen: (on) => commands.setWarmScreen(on),
   setBrightness: (percent) => commands.setBrightness(percent),
   setOutput: (id) => commands.setOutput(id),
   openSettings: (tile) => commands.openSettingsTile(tile),
