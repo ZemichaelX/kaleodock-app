@@ -441,6 +441,7 @@ if ($Stall -eq 'quit') {
         Write-Host "  started again: dock visible in $($run.WallMs) ms"
         Assert ($run.WallMs -lt 5000) "starting again took $($run.WallMs) ms"
         Assert ((Read-LogSince $at) -notmatch 'already running') 'the new copy must not take the put-back for a running dock'
+        Wait-Until -TimeoutMs 10000 -What 'panels ready' -Condition { (Read-LogSince $at) -match 'panels ready' } | Out-Null
         Watch-Stall $until 'off'
         Wait-Until -TimeoutMs 30000 -What "the user's off back, the journal gone" -Condition {
             ([KaleoCi.Quiet]::Get() -eq $Off) -and ((Get-QuietJournal) -eq 'missing')
