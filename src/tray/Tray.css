@@ -116,9 +116,10 @@ button.tile,
 }
 
 /* The chevron before the icons (Figma "Tray overflow", 834:41003): a
-   40 px round tile with Icon/Chevron up/20, which opens Hidden icons.
-   Open, it is solid accent/tile (Panel = Open) and the chevron turns
-   down. With an icon dragged over it, it shows the hover. */
+   40 px round tile with the Kitset chevron-up at 20, which opens Hidden
+   icons. Open, it is page/raised with a 2 px accent/tile ring (Panel =
+   Open, 462:27203) and the chevron turns down. With an icon dragged over
+   it, it shows the hover. */
 .overflow {
   display: grid;
   flex: none;
@@ -146,15 +147,13 @@ button.tile,
 }
 
 .overflow[data-panel="open"] {
-  background: var(--kd-accent-tile);
-  color: var(--kd-accent-on-tile);
+  background: var(--kd-page-raised);
+  box-shadow: inset 0 0 0 2px var(--kd-accent-tile);
 }
 
 .overflow-glyph {
   width: 20px;
   height: 20px;
-  background: currentColor;
-  mask: url("./icons/chevron-up-20.svg") center / 20px 20px no-repeat;
 }
 
 .overflow[data-panel="open"] .overflow-glyph {
@@ -216,8 +215,8 @@ button.tile,
   width: 100px;
   padding: 0;
   --battery-colour: var(--level-charge);
-  --glyph-warn: var(--level-low);
-  --glyph-crit: var(--level-critical);
+  --icon-warn: var(--level-low);
+  --icon-down: var(--level-critical);
 }
 
 .tile-battery[data-level="low"] {
@@ -285,13 +284,8 @@ button.tile,
   backdrop-filter: none;
 }
 
-.battery-lens .tile-glyph {
-  width: 12px;
-  height: 12px;
-}
-
-/* Icon layout: the system battery glyph, its low and critical drawings in
-   the dock's level colours. */
+/* Icon layout: the Kitset battery, low and critical in the dock's level
+   colours. */
 .glyph-battery {
   display: none;
 }
@@ -358,30 +352,98 @@ button.tile,
   opacity: 0.6;
 }
 
-/* Clock (Figma "Dock tile/Clock" 425:22900): the time in Display 17/22,
-   the day in Text/Label, on one baseline; tabular figures so the tile
-   never changes width as the time does. */
-.tile-clock {
-  align-items: baseline;
-  padding-top: 9px;
+/* Clock A3b (Figma "Dock tile/Clock" 425:22900, design/kitset/
+   clock-tile.tokens.json): the time in Display/S 18/22 with tabular
+   figures, cap-trimmed; a 1 by 12 hairline in ink/primary at 22%; the day
+   (ink/secondary) over the date (ink/primary) in Text/Caps, the date line
+   11 px under the day line. Bare at rest, fill/well at 42% on hover,
+   page/raised with the 2 px accent/tile ring while its flyout is open.
+   No border, so the tile is the spec's 118.42 px in every state. */
+.tray .tile-clock {
+  gap: 8px;
+  padding: 0 11.13px 0 11.29px;
+  border: 0;
+  background: none;
+}
+
+.tray .tile-clock:not([data-panel="open"]):hover {
+  background: color-mix(in srgb, var(--kd-fill-well) 42%, transparent);
+}
+
+/* The spec drops the padding by 2 px when open for a ring that takes
+   room; this ring is an inset shadow, which takes none, so the padding
+   stays and the tile keeps its 118.42 px and its content stays put. */
+.tray .tile-clock[data-panel="open"] {
+  box-shadow: inset 0 0 0 2px var(--kd-accent-tile);
 }
 
 .clock-time {
+  color: var(--kd-ink-primary);
   font-family: var(--kd-type-display-s-family);
-  font-size: 17px;
-  font-weight: 400;
+  font-size: 18px;
+  font-weight: 600;
   line-height: 22px;
   letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+  text-box: trim-both cap alphabetic;
+}
+
+.clock-divider {
+  flex: none;
+  width: 1px;
+  height: 12px;
+  background: var(--kd-ink-primary);
+  opacity: 0.22;
+}
+
+.clock-date {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  height: 20px;
+  font-family: var(--kd-type-text-label-family);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 14px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
   font-variant-numeric: tabular-nums;
 }
 
 .clock-day {
+  margin-top: -2.79px;
   color: var(--kd-ink-secondary);
-  font-family: var(--kd-type-text-label-family);
-  font-size: var(--kd-type-text-label-size);
-  font-weight: var(--kd-type-text-label-weight);
-  line-height: var(--kd-type-text-label-line);
-  letter-spacing: var(--kd-type-text-label-tracking);
+}
+
+.clock-line {
+  margin-top: -3px;
+  color: var(--kd-ink-primary);
+}
+
+/* Notifications: a 5 px dot in ink/primary 3 px after the day. */
+.clock-dot {
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  margin: 3.58px 0 0 3px;
+  border-radius: 50%;
+  background: var(--kd-ink-primary);
+  vertical-align: top;
+}
+
+/* Do Not Disturb: the moon 3.5 px after the date, in ink/secondary. */
+.clock-moon {
+  display: inline-block;
+  margin: 3.08px 0 0 3.5px;
+  fill: var(--kd-ink-secondary);
+  vertical-align: top;
+}
+
+/* Next event within 15 minutes: the day and date share the top line; its
+   time takes the second, after a 5 px dot in the Scene accent. */
+.clock-event .clock-dot {
+  margin: 4.79px 2.5px 0 0.5px;
+  background: var(--kd-accent-tile);
 }
 
 /* Icon layout (the dock is short of room, or on a side edge): battery,
@@ -397,9 +459,7 @@ button.tile,
   background: none;
 }
 
-/* Never on an open tile: its accent/tile backing stays while the pointer is
-   on it, or its glyph (accent/on-tile) would sit on page/raised, dark on
-   dark in the dark tone (the owner's glyphless tile). */
+/* An open tile keeps its ring while the pointer is on it. */
 .tray[data-layout="icon"] .tile:not(.tile-clock, [data-panel="open"]):hover,
 .dock-band[data-edge="left"] .tile:not(.tile-clock, [data-panel="open"]):hover,
 .dock-band[data-edge="right"] .tile:not(.tile-clock, [data-panel="open"]):hover {
@@ -430,7 +490,9 @@ button.tile,
   padding: 6px 0;
 }
 
-.dock-band:is([data-edge="left"], [data-edge="right"]) .clock-day {
+/* Compact (Figma Layout=Compact): the time alone. */
+.tray[data-layout="icon"] :is(.clock-divider, .clock-date),
+.dock-band:is([data-edge="left"], [data-edge="right"]) :is(.clock-divider, .clock-date) {
   display: none;
 }
 
@@ -527,38 +589,27 @@ button.tile,
   white-space: nowrap;
 }
 
-/* Panel = Open (Figma 895:49578 and the other tiles' Open variants): the
-   tile whose panel is on screen is solid accent/tile, with no rim, and
-   everything on it in accent/on-tile, the glyphs included (their ink
-   follows the tile's colour). Last, so it wins over the icon layout's bare tiles. */
+/* Panel = Open (Figma 424:22780, 425:22690, 425:22871, 425:22900 and the
+   chevron 462:27203): the tile whose panel is on screen is page/raised
+   with a 2 px accent/tile ring inside its edge, and everything on it keeps
+   its own colours, the icons in ink (design/kitset README). The ring is the
+   1 px border plus a 1 px inset shadow, so the tile never changes size and
+   nothing beside it moves. Last, so it wins over the icon layout's bare
+   tiles. */
 .tray .tile[data-panel="open"],
 .tray[data-layout="icon"] .tile[data-panel="open"],
 .dock-band .tray .tile[data-panel="open"] {
-  border-color: transparent;
-  background: var(--kd-accent-tile);
-  color: var(--kd-accent-on-tile);
+  border-color: var(--kd-accent-tile);
+  background: var(--kd-page-raised);
+  box-shadow: inset 0 0 0 1px var(--kd-accent-tile);
+  color: var(--kd-ink-primary);
 }
 
-.tile[data-panel="open"] :is(.tile-text, .clock-day) {
-  color: inherit;
-}
-
-/* The volume on the open tile: the track and fill in accent/on-tile. */
-.tile-sound[data-panel="open"] .sound-slider::before {
-  background: color-mix(in srgb, var(--kd-accent-on-tile) 35%, transparent);
-}
-
-.tile-sound[data-panel="open"] .sound-fill {
-  background: var(--kd-accent-on-tile);
-}
-
-.tile-sound[data-panel="open"] .sound-knob {
-  background: var(--kd-accent-on-tile);
-}
-
+/* Forced colours drop shadows: the ring is an outline there. */
 @media (forced-colors: active) {
-  .tray .tile[data-panel="open"] {
-    background: Highlight;
-    color: HighlightText;
+  .tray .tile[data-panel="open"],
+  .overflow[data-panel="open"] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
   }
 }

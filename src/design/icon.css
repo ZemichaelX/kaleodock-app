@@ -1,0 +1,23 @@
+/* Kitset icons (design/kitset/README.md): every mark in currentColor, the
+   colour being icon/color (ink/primary) unless the element sets its own.
+   Battery low and critical take the state colours, or `--icon-warn` and
+   `--icon-down` where a surface sets its own. In forced colours they take
+   the system colour the element was given. */
+.kd-icon {
+  display: block;
+  flex: none;
+}
+
+.kd-icon[data-tone="warn"] {
+  color: var(--icon-warn, var(--kd-state-warn));
+}
+
+.kd-icon[data-tone="down"] {
+  color: var(--icon-down, var(--kd-state-down));
+}
+
+@media (forced-colors: active) {
+  .kd-icon[data-tone] {
+    color: currentColor;
+  }
+}

@@ -8,12 +8,16 @@ use std::time::Duration;
 use serde::Serialize;
 use taskbar_guard::logfile::RotatingFile;
 use taskbar_guard::peek::shown_at;
+use taskbar_guard::quiet::{QuietHours, QuietRead};
 use taskbar_guard::windows::peek::{Peek, peek_primary, primary_bounds};
 use taskbar_guard::windows::process::WatchedProcess;
+use taskbar_guard::windows::quiet::ShellQuietHours;
 use taskbar_guard::windows::{RunOnceRecovery, WindowsShell, app_is_running, instance};
 use taskbar_guard::{
-    GuardError, JournalRead, JournalStore, TaskbarGuard, TaskbarShell, Verify, paths,
+    GuardError, JournalRead, JournalStore, QuietAnswer, QuietCall, QuietGuard, QuietStore,
+    TaskbarGuard, TaskbarShell, Verify, paths,
 };
+use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 use windows::Win32::System::Threading::{
     CREATE_BREAKAWAY_FROM_JOB, CREATE_NEW_PROCESS_GROUP, DETACHED_PROCESS,
 };
@@ -29,7 +33,27 @@ pub fn execute(command: Command) -> ExitCode {
         Command::Watch { pid, created } => watch(pid, created),
         Command::Restore => restore_unless_running("restore requested", Ending::Expected),
         Command::Status => print_status(),
+        Command::Quiet(call) => quiet_call(call),
     }
+}
+
+/// One call to Windows' Do Not Disturb for the app, answered on stdout as
+/// one line of JSON. This process always ends normally, so Windows' server
+/// never sees a caller vanish mid-conversation (the app can be killed; this
+/// short-lived helper is not).
+fn quiet_call(call: QuietCall) -> ExitCode {
+    // SAFETY: this process's first COM call, before the quiet-hours object
+    // is made.
+    let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+    let quiet = QuietGuard::new(ShellQuietHours, QuietStore::in_dir(&paths::data_dir()));
+    let answer = QuietAnswer::of(&quiet, call);
+    let Ok(line) = serde_json::to_string(&answer) else {
+        return ExitCode::FAILURE;
+    };
+    // The app may have stopped waiting (it quit): the call is done anyway,
+    // so a closed pipe is fine.
+    let _ = writeln!(std::io::stdout(), "{line}");
+    ExitCode::SUCCESS
 }
 
 fn log(message: &str) {
@@ -96,6 +120,10 @@ enum Ending {
 /// unexpectedly, so the user sees it is back.
 const PEEK_FOR: Duration = Duration::from_secs(3);
 
+/// How long putting Do Not Disturb back may take before the watchdog gives
+/// up and leaves it to the next start.
+const QUIET_WAIT: Duration = Duration::from_secs(5);
+
 fn watch(pid: u32, created: u64) -> ExitCode {
     let Some(app) = WatchedProcess::open(pid, created) else {
         // The app is already gone. Restore anyway: that is our whole job.
@@ -139,9 +167,15 @@ fn restore_unless_running(reason: &str, ending: Ending) -> ExitCode {
             Ok(report) => {
                 log(&format!("{reason}; restored ({report:?})"));
                 return match report.autohide_restored_to {
-                    None => ExitCode::SUCCESS,
-                    Some(true) if ending == Ending::Unexpected => verify_with_peek(),
-                    Some(_) => verify_restore(),
+                    None => {
+                        restore_quiet_unless_running(reason);
+                        ExitCode::SUCCESS
+                    }
+                    Some(true) if ending == Ending::Unexpected => verify_with_peek(reason),
+                    Some(_) => {
+                        restore_quiet_unless_running(reason);
+                        verify_restore()
+                    }
                 };
             }
             Err(GuardError::ShellUnavailable) if attempt < RESTORE_ATTEMPTS => {
@@ -150,20 +184,67 @@ fn restore_unless_running(reason: &str, ending: Ending) -> ExitCode {
             Err(err) => {
                 // The sign-in safety net stays armed and retries next time.
                 log(&format!("{reason}; restore failed: {err}"));
+                restore_quiet_unless_running(reason);
                 return ExitCode::FAILURE;
             }
         }
     }
+    restore_quiet_unless_running(reason);
     ExitCode::FAILURE
+}
+
+/// Puts the user's Do Not Disturb setting back if the dock changed it,
+/// unless a dock is running again (it owns the journal then). Runs after the
+/// taskbar is back and its peek has started: the taskbar matters most and
+/// never waits on this.
+///
+/// The call runs in a helper (this program, `--quiet-restore`) rather than
+/// on a thread here. The watchdog waits at most `QUIET_WAIT` and then ends;
+/// a thread would be cut off mid-call when it does, and a caller that goes
+/// away mid-call makes Windows' server keep every new caller waiting for
+/// minutes (seen in CI after quit). The helper always finishes its call.
+fn restore_quiet_unless_running(reason: &str) {
+    let held = match instance::try_claim() {
+        Ok(Some(lock)) => Some(lock),
+        Ok(None) => return,
+        // Can't tell: putting the user's setting back is the safe side.
+        Err(_) => None,
+    };
+    let begun = std::time::Instant::now();
+    let answer = std::env::current_exe()
+        .map_err(|err| err.to_string())
+        .and_then(|exe| QuietAnswer::ask(&exe, QuietCall::Restore, QUIET_WAIT));
+    let ms = begun.elapsed().as_millis();
+    drop(held);
+    match answer {
+        Ok(QuietAnswer {
+            restored: Some(done),
+            ..
+        }) => log(&format!("{reason}; Do Not Disturb: {done} in {ms} ms")),
+        // The journal stays: the next start or the sign-in safety net tries
+        // again.
+        Ok(QuietAnswer {
+            restore_error: Some(err),
+            ..
+        }) => log(&format!(
+            "{reason}; Do Not Disturb restore failed in {ms} ms: {err}"
+        )),
+        Ok(_) => {}
+        Err(err) => log(&format!(
+            "{reason}; Do Not Disturb restore still running in a helper after {ms} ms ({err}); \
+             it finishes on its own, and the next start checks again"
+        )),
+    }
 }
 
 /// After an unexpected end the restored taskbar is back but auto-hidden,
 /// and the screen's edge looks empty. Shows it for a moment while the
 /// restore is verified; the auto-hide setting itself is left alone.
-fn verify_with_peek() -> ExitCode {
+fn verify_with_peek(reason: &str) -> ExitCode {
     let peek = std::thread::Builder::new()
         .name("peek".to_owned())
         .spawn(|| peek_primary(PEEK_FOR));
+    restore_quiet_unless_running(reason);
     let verified = verify_restore();
     match peek.map(std::thread::JoinHandle::join) {
         Ok(Ok(Peek::Shown)) => log("showed the auto-hidden taskbar for 3 s"),
@@ -259,6 +340,10 @@ struct Status {
     taskbar_on_screen: Option<bool>,
     journal: &'static str,
     app_running: bool,
+    /// Windows' quiet-hours profile (Do Not Disturb), if it can be read.
+    quiet_profile: Option<String>,
+    /// The Do Not Disturb journal: "missing", "present" or "corrupt".
+    quiet_journal: &'static str,
 }
 
 fn print_status() -> ExitCode {
@@ -268,6 +353,13 @@ fn print_status() -> ExitCode {
         JournalRead::Valid(_) => "present",
         JournalRead::Corrupt => "corrupt",
     };
+    let quiet_journal = match QuietStore::in_dir(&paths::data_dir()).read() {
+        QuietRead::Missing => "missing",
+        QuietRead::Valid(_) => "present",
+        QuietRead::Corrupt => "corrupt",
+    };
+    // SAFETY: COM for this thread, before the quiet-hours object is made.
+    let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
     let bounds = primary_bounds();
     let status = Status {
         shell_running: taskbar_guard::windows::primary_taskbar().is_some(),
@@ -277,6 +369,8 @@ fn print_status() -> ExitCode {
         taskbar_on_screen: bounds.map(|(rect, monitor)| shown_at(rect, monitor).is_none()),
         journal,
         app_running: app_is_running(),
+        quiet_profile: ShellQuietHours.profile().ok(),
+        quiet_journal,
     };
     match serde_json::to_string(&status) {
         Ok(json) => {

@@ -17,6 +17,7 @@ pub mod journal;
 pub mod logfile;
 pub mod paths;
 pub mod peek;
+pub mod quiet;
 #[cfg(windows)]
 pub mod windows;
 
@@ -25,6 +26,7 @@ pub use guard::{
     Verify,
 };
 pub use journal::{Journal, JournalRead, JournalStore};
+pub use quiet::{QuietAnswer, QuietCall, QuietGuard, QuietRestore, QuietStore};
 
 /// Name of the mutex the running app owns. Restorers check it so they never
 /// undo the hide of a live instance. See [`windows::instance`].

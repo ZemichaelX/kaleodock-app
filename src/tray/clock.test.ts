@@ -1,12 +1,22 @@
 import { describe, expect, it } from "vitest";
-import { clockFormatter, untilNextTick } from "./clock";
+import { clockFormatter, shortTimeFormatter, untilNextTick } from "./clock";
 
 const at = new Date(2026, 11, 5, 21, 27, 8, 250);
 
 describe("clockFormatter", () => {
   it("reads like Figma's tile in a 24-hour format", () => {
     const format = clockFormatter({ locale: "en-GB", hour12: false, seconds: false });
-    expect(format(at)).toMatchObject({ time: "21:27", day: "Sat 5 Dec" });
+    expect(format(at)).toMatchObject({ time: "21:27", day: "Sat 5 Dec", weekday: "Sat", date: "5 Dec" });
+  });
+
+  it("orders the date line as the region does", () => {
+    const format = clockFormatter({ locale: "en-US", hour12: true, seconds: false });
+    expect(format(at)).toMatchObject({ weekday: "Sat", date: "Dec 5" });
+  });
+
+  it("gives the next event's time without seconds", () => {
+    expect(shortTimeFormatter({ locale: "en-GB", hour12: false, seconds: true })(at)).toBe("21:27");
+    expect(shortTimeFormatter({ locale: "en-US", hour12: true, seconds: true })(at)).toMatch(/^9:27\sPM$/);
   });
 
   it("adds the seconds when they are on", () => {

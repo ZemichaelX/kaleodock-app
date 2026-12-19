@@ -81,7 +81,7 @@ describe("Menu", () => {
       "Unpin from dock",
       "Close windowAlt + F4",
     ]);
-    expect(container.querySelector(".menu-row .menu-icon")?.getAttribute("data-icon")).toBe("document");
+    expect(container.querySelector(".menu-row .menu-icon")?.getAttribute("data-icon")).toBe("file");
     // Named by the label alone; the hint is its shortcut.
     const close = screen.getByRole("menuitem", { name: "Close window" });
     expect(close.getAttribute("aria-keyshortcuts")).toBe("Alt+F4");

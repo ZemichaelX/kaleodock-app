@@ -11,6 +11,7 @@ const control: ControlView = {
   minutesToFull: 45,
   micMuted: false,
   outputs: [],
+  warmScreen: false,
 };
 
 describe("duration", () => {

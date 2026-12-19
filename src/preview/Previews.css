@@ -177,12 +177,9 @@
   outline: 2px solid var(--kd-accent-base);
 }
 
-/* Fluent Dismiss 16, in the ink colour of the light or dark tone. */
+/* Kitset close at 16, in the ink colour of the light or dark tone. */
 .preview-close-icon {
-  width: 16px;
-  height: 16px;
-  background: var(--kd-ink-primary);
-  mask: url("./icon-dismiss-16.svg") center / 16px 16px no-repeat;
+  color: var(--kd-ink-primary);
 }
 
 @media (prefers-reduced-motion: reduce) {

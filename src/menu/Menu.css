@@ -74,28 +74,7 @@
   flex: none;
   width: 16px;
   height: 16px;
-  background: var(--kd-ink-primary);
-  mask: var(--menu-icon) center / 16px 16px no-repeat;
-}
-
-.menu-icon[data-icon="none"] {
-  background: none;
-}
-
-.menu-icon[data-icon="document"] {
-  --menu-icon: url("./icon-document-16.svg");
-}
-
-.menu-icon[data-icon="desktop"] {
-  --menu-icon: url("./icon-desktop-16.svg");
-}
-
-.menu-icon[data-icon="pin"] {
-  --menu-icon: url("./icon-pin-16.svg");
-}
-
-.menu-icon[data-icon="dismiss"] {
-  --menu-icon: url("./icon-dismiss-16.svg");
+  color: var(--kd-ink-primary);
 }
 
 .menu-label {

@@ -44,10 +44,10 @@ jobs:
         run: |
           mkdir -p src-tauri/binaries
           touch src-tauri/binaries/kaleo-watchdog-x86_64-unknown-linux-gnu
-      - name: Generated files are current (tokens, glyphs, IPC bindings)
+      - name: Generated files are current (tokens, Kitset icons, IPC bindings)
         run: |
           pnpm tokens
-          pnpm glyphs
+          pnpm kitset
           pnpm build
           pnpm ipc
           git diff --exit-code
@@ -180,6 +180,37 @@ jobs:
         with:
           name: installer-pages
           path: ${{ runner.temp }}/installer-pages/
+
+  quiet:
+    name: Do Not Disturb and Warm screen (put back on every exit)
+    needs: windows
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-installer
+          path: installer
+      - name: Where the quiet-hours stall comes from (report only)
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/quiet-stall.ps1 -Installer $installer
+      - name: Switch them in the Control Center, then end the dock every way
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/quiet.ps1 -Installer $installer -OutDir "$env:RUNNER_TEMP/quiet"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: quiet
+          path: ${{ runner.temp }}/quiet/
+      - name: Logs
+        if: always()
+        shell: pwsh
+        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 120 }
 
   apps:
     name: Apps in the dock (real Windows desktop)

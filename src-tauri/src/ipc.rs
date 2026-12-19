@@ -343,6 +343,16 @@ pub struct ClockView {
     pub seconds: bool,
 }
 
+/// Do Not Disturb, for the clock tile's moon and the Control Center tile.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct QuietView {
+    pub on: bool,
+    /// Windows' own Do Not Disturb. `false`: Windows' route is missing on
+    /// this PC, and the tile switches Kaleo-only quiet.
+    pub windows: bool,
+}
+
 /// The tray tiles. A tile the PC has nothing for (no battery, no playback
 /// device) is `null` and not shown.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -352,6 +362,8 @@ pub struct TrayView {
     pub wifi: Option<WifiView>,
     pub sound: Option<SoundView>,
     pub clock: ClockView,
+    #[serde(default)]
+    pub quiet: QuietView,
     /// All four tiles in the user's order; one that is `null` above is
     /// skipped where it stands.
     pub order: Vec<TrayTile>,
@@ -597,6 +609,9 @@ pub struct ControlView {
     /// The default microphone's mute; `null` with no microphone.
     pub mic_muted: Option<bool>,
     pub outputs: Vec<OutputView>,
+    /// Kaleo's own warm tint is on.
+    #[serde(default)]
+    pub warm_screen: bool,
 }
 
 /// Something the Control Center shows changed: all of it again. `null`
@@ -637,6 +652,28 @@ fn set_radio(radio: RadioTile, on: bool) {
     let _ = (radio, on);
 }
 
+/// The Do Not Disturb tile: Windows' own setting, put back on every exit,
+/// or Kaleo-only quiet where Windows' route is missing. When Windows
+/// refuses, its notifications page opens instead.
+#[tauri::command]
+#[specta::specta]
+fn set_quiet(on: bool) {
+    #[cfg(windows)]
+    crate::tray::set_quiet(on);
+    #[cfg(not(windows))]
+    let _ = on;
+}
+
+/// The Warm screen tile: Kaleo's own warm tint, never Windows' Night light.
+#[tauri::command]
+#[specta::specta]
+fn set_warm_screen(on: bool) {
+    #[cfg(windows)]
+    crate::tray::set_warm_screen(on);
+    #[cfg(not(windows))]
+    let _ = on;
+}
+
 /// The brightness slider: 0 to 100, snapped to what the screen supports.
 #[tauri::command]
 #[specta::specta]
@@ -675,8 +712,9 @@ fn set_mic_muted(muted: bool) {
 #[serde(rename_all = "camelCase")]
 pub enum SettingsTile {
     AirplaneMode,
+    /// Windows' notifications page, where its own Do Not Disturb is: the
+    /// Kaleo-only quiet tile's link.
     DoNotDisturb,
-    NightLight,
     BatterySaver,
     /// The gear: Windows Settings.
     Settings,
@@ -696,7 +734,6 @@ fn open_settings_tile(tile: SettingsTile) {
         let page = match tile {
             SettingsTile::AirplaneMode => SettingsPage::AirplaneMode,
             SettingsTile::DoNotDisturb => SettingsPage::DoNotDisturb,
-            SettingsTile::NightLight => SettingsPage::NightLight,
             SettingsTile::BatterySaver => SettingsPage::BatterySaver,
             SettingsTile::Settings => SettingsPage::Home,
             SettingsTile::Ethernet => SettingsPage::Ethernet,
@@ -1052,7 +1089,7 @@ fn open_app_menu(key: String, anchor: PxRect, keyboard: bool, window_menu: bool)
     let _ = (key, anchor, keyboard, window_menu);
 }
 
-/// A 16 px icon in a menu row (Figma's Fluent icons).
+/// A 16 px icon in a menu row (Kitset, design/kitset).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub enum MenuIcon {
@@ -1060,6 +1097,7 @@ pub enum MenuIcon {
     Document,
     Desktop,
     Pin,
+    PinOff,
     Dismiss,
 }
 
@@ -1480,6 +1518,8 @@ pub fn builder() -> Builder<tauri::Wry> {
             set_muted,
             set_output,
             set_mic_muted,
+            set_quiet,
+            set_warm_screen,
             set_preview_hovered,
             set_radio,
             set_tray_order,

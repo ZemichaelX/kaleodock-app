@@ -3,6 +3,8 @@
 //! End task, panic). It also serves the uninstaller and the sign-in safety
 //! net through `--restore`.
 
+pub use taskbar_guard::QuietCall;
+
 /// What the watchdog was asked to do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Command {
@@ -19,6 +21,10 @@ pub enum Command {
     /// Print the taskbar state as JSON. Used by the CI safety tests and
     /// "Copy diagnostics".
     Status,
+    /// Internal, run by the app: one call to Windows' Do Not Disturb, with
+    /// its answer printed as JSON. The app never makes these calls itself
+    /// (see `taskbar_guard::QuietCall`).
+    Quiet(QuietCall),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -40,7 +46,12 @@ pub fn parse(args: &[String]) -> Result<Command, UsageError> {
             let (pid, created) = parse_target(&args[1], &args[2])?;
             Ok(Command::Watch { pid, created })
         }
-        _ => Err(UsageError(USAGE.to_owned())),
+        _ => {
+            let words: Vec<&str> = args.iter().map(String::as_str).collect();
+            QuietCall::from_args(&words)
+                .map(Command::Quiet)
+                .ok_or_else(|| UsageError(USAGE.to_owned()))
+        }
     }
 }
 
@@ -139,6 +150,14 @@ mod tests {
                 created: 133
             })
         );
+        assert_eq!(
+            parse(&args(&["--quiet-set", "on"])),
+            Ok(Command::Quiet(QuietCall::Set(true)))
+        );
+        assert_eq!(
+            parse(&args(&["--quiet-check"])),
+            Ok(Command::Quiet(QuietCall::Check))
+        );
     }
 
     #[test]
@@ -148,6 +167,7 @@ mod tests {
         assert!(parse(&args(&["--watch", "-1", "5"])).is_err());
         assert!(parse(&args(&["--watch", "1"])).is_err());
         assert!(parse(&args(&["--nope"])).is_err());
+        assert!(parse(&args(&["--quiet-set"])).is_err());
     }
 
     #[test]

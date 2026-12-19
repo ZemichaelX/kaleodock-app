@@ -36,6 +36,8 @@
     "allow-scroll-preview",
     "allow-set-brightness",
     "allow-set-mic-muted",
+    "allow-set-quiet",
+    "allow-set-warm-screen",
     "allow-set-muted",
     "allow-set-output",
     "allow-set-preview-hovered",
