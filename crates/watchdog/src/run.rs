@@ -61,9 +61,11 @@ fn quiet_call(call: QuietCall) -> ExitCode {
     // SAFETY: this process's first COM call, before the quiet-hours object
     // is made.
     let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+    let begun = std::time::Instant::now();
     // Held until this process ends. If it can't be had, the call goes ahead
     // all the same: an unanswered switch must not block a put-back forever.
     let _turn = (call != QuietCall::Read).then(|| instance::claim_quiet_turn(QUIET_TURN_WAIT));
+    let turn_ms = begun.elapsed().as_millis();
     let store = QuietStore::in_dir(&paths::data_dir());
     // A put-back with nothing to put back never reaches Windows.
     if call != QuietCall::Restore || store.read() != QuietRead::Missing {
@@ -83,6 +85,13 @@ fn quiet_call(call: QuietCall) -> ExitCode {
     } else {
         QuietAnswer::of(&quiet, call)
     };
+    // A slow call says where the time went, even once the dock has gone.
+    let windows_ms = begun.elapsed().as_millis().saturating_sub(turn_ms);
+    if turn_ms + windows_ms >= SLOW_CALL_MS {
+        log(&format!(
+            "Do Not Disturb helper {call:?}: {turn_ms} ms waiting for its turn, then {windows_ms} ms for Windows"
+        ));
+    }
     let Ok(line) = serde_json::to_string(&answer) else {
         return ExitCode::FAILURE;
     };
@@ -91,6 +100,9 @@ fn quiet_call(call: QuietCall) -> ExitCode {
     let _ = writeln!(std::io::stdout(), "{line}");
     ExitCode::SUCCESS
 }
+
+/// A helper call that takes this long (ms) is logged in watchdog.log.
+const SLOW_CALL_MS: u128 = 1000;
 
 /// How long a call that may change the setting waits for its turn.
 const QUIET_TURN_WAIT: Duration = Duration::from_mins(10);

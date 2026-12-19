@@ -490,6 +490,12 @@ if (-not $Stall) {
 }
 
 [KaleoCi.Quiet]::Set($runnerProfile)
+# Every slow helper call, split into its wait for a turn and its wait for
+# Windows (watchdog.log keeps them even when the dock was ended mid-call).
+$helperLog = Join-Path $script:DataDir 'logs\watchdog.log'
+if (Test-Path $helperLog) {
+    Select-String -Path $helperLog -Pattern 'Do Not Disturb helper' | ForEach-Object { Write-Host "  slow helper: $($_.Line)" }
+}
 $results | Format-Table -AutoSize | Out-String | Write-Host
 $table = ($results | ForEach-Object { "| $($_.Test) | $($_.Result) | $($_.Detail) |" }) -join "`n"
 "### Do Not Disturb $(if ($Stall) { "while Windows stalls ($Stall)" } else { 'and Warm screen' })`n`n| Test | Result | Detail |`n|---|---|---|`n$table`n" | Out-File -Append -FilePath $env:GITHUB_STEP_SUMMARY
