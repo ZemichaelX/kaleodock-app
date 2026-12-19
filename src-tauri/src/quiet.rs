@@ -14,12 +14,15 @@
 //! process a user ends with End task. (On the CI runner one killed dock
 //! left every new caller waiting about two minutes, for about twelve.)
 //!
-//! The setting is never changed while the dock shuts down. A change then,
-//! with the dock still running but no longer answering, kept Windows'
-//! notification service (and every new caller) waiting for minutes in CI.
-//! So quit puts it back before the exit begins, with the dock whole and
-//! answering (`crate::quit`); any other ending leaves it to the watchdog,
-//! once the dock is gone.
+//! Nothing calls Windows' setting while Windows is still saving a change.
+//! A call that arrives then waits until the next change or about two
+//! minutes, and every new caller waits behind it: in CI one such read left
+//! the Do Not Disturb tile without Windows' setting for minutes. The watcher
+//! below lets each change settle for a second before it reads.
+//!
+//! Quit puts the setting back before the exit begins, while the dock is
+//! whole (`crate::quit`); any other ending leaves it to the watchdog, once
+//! the dock is gone.
 //!
 //! The route is undocumented, so it is checked at start-up. Where it is
 //! missing the tile switches Kaleo-only quiet instead, says so, and links to
@@ -231,8 +234,17 @@ fn watch(watcher: &Sender<Request>) -> bool {
     spawned.is_ok()
 }
 
-/// Sleeps until Windows' saved setting changes, then asks the quiet thread
-/// to read it. Runs for the life of the process; it never polls.
+/// How long the watcher lets a change settle before it asks for a read.
+/// Windows saves the setting while it is still applying the change; a call
+/// that reaches it then waits until the next change or about two minutes,
+/// and every new caller waits behind it (seen in CI: the read the watcher
+/// started at once took 4.5 s, and the one after the put-back on quit was
+/// still waiting minutes later).
+const SETTLE: Duration = Duration::from_secs(1);
+
+/// Sleeps until Windows' saved setting changes, lets it settle, then asks
+/// the quiet thread to read it. Runs for the life of the process; it never
+/// polls.
 fn watch_key(key: &QuietKey, watcher: &Sender<Request>) {
     // SAFETY: an unnamed auto-reset event, closed below.
     let event = match unsafe { CreateEventW(None, false, false, None) } {
@@ -242,18 +254,22 @@ fn watch_key(key: &QuietKey, watcher: &Sender<Request>) {
             return;
         }
     };
-    loop {
-        if let Err(err) = key.notify(event) {
-            warn!(%err, "quiet: Windows stopped reporting changes");
-            break;
-        }
+    let mut armed = key.notify(event);
+    while armed.is_ok() {
         // SAFETY: a live event handle owned by this thread.
         if unsafe { WaitForSingleObject(event, INFINITE) } != WAIT_OBJECT_0 {
             break;
         }
-        if watcher.send(Request::Read).is_err() {
+        std::thread::sleep(SETTLE);
+        // Watched again before the read, so a change from here on wakes
+        // the next round, and the read sees any change before it.
+        armed = key.notify(event);
+        if crate::exiting() || watcher.send(Request::Read).is_err() {
             break;
         }
+    }
+    if let Err(err) = armed {
+        warn!(%err, "quiet: Windows stopped reporting changes");
     }
     // SAFETY: the event was created above and is closed once.
     let _ = unsafe { CloseHandle(event) };

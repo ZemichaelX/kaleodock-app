@@ -20,10 +20,14 @@
 # Run 3: helpers that are never cut off did not help.
 #
 # Run 4: a switch while the dock's web views shut down (5 still up) is fine,
-# so WebView2 is not it either. What every stall shares is a change made
-# while the dock is still running but shutting down: the put-back at the
-# end of its exit. The dock now puts it back before the exit begins, with
-# everything still answering; the watchdog does it after the dock is gone.
+# so WebView2 is not it either. Run 5: putting it back before the exit
+# begins did not help.
+#
+# Run 6 found it, from the helpers still running: the dock's watcher starts
+# a read the instant Windows saves a switch. That read waited 4.5 s; the one
+# started by the put-back on quit was still waiting after the dock had gone,
+# and new callers queue behind it. The watcher now lets a change settle for
+# a second; this step checks the dock that sees a switch and quits.
 param([Parameter(Mandatory)] [string]$Installer)
 . "$PSScriptRoot\Kaleo.ps1"
 Add-Type -Path (Join-Path $PSScriptRoot 'Quiet.cs')

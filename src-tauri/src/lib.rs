@@ -83,9 +83,9 @@ fn exiting() -> bool {
 
 /// Every quit goes through here.
 ///
-/// Do Not Disturb is put back first, while the dock is still whole and
-/// answering, on a thread of its own so the window thread keeps answering
-/// meanwhile; only then does the exit begin (quiet.rs says why).
+/// Do Not Disturb is put back first, while the dock is still whole, on a
+/// thread of its own so the window thread keeps answering meanwhile; only
+/// then does the exit begin.
 fn quit<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     begin_exit();
     #[cfg(windows)]

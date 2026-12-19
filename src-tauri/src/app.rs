@@ -273,8 +273,7 @@ fn build_and_run(
             dock::stop(handle);
             let _ = lock(&exit_taskbar).restore();
             // Do Not Disturb was put back before the exit began (`quit`);
-            // any other ending leaves it to the watchdog, after the dock
-            // is gone, never while it shuts down (quiet.rs).
+            // any other ending leaves it to the watchdog.
             crate::settings_write::finish();
             drop(instance.take());
             info!("stopped; a new copy can start");

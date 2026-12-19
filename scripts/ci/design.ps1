@@ -941,6 +941,8 @@ function Test-TrayTiles {
                 Write-Host "== Tray tiles $($sample.Shot) at $percent%, $tone"
                 $env:KALEO_TRAY_SAMPLE = $sample.Json
                 [KaleoCi.Quiet]::Set($(if ($sample.Quiet) { 'Microsoft.QuietHoursProfile.PriorityOnly' } else { $runnerQuiet }))
+                # Settle before a new process asks (quiet.rs, SETTLE).
+                Start-Sleep -Seconds 1
                 $at = Get-LogLength
                 $run = Start-Dock $bench 'renderer-limit'
                 Remove-Item Env:\KALEO_TRAY_SAMPLE -ErrorAction SilentlyContinue

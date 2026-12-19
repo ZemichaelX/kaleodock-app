@@ -79,6 +79,9 @@ function Get-DockHwnd { [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kale
 # Starts the dock and waits until Do Not Disturb is read and the panels can
 # open.
 function Start-QuietDock {
+    # Windows needs a moment after a switch before a new process asks it
+    # (quiet.rs, SETTLE); a user starting the dock that fast is rare.
+    Start-Sleep -Seconds 1
     # How long Windows' quiet-hours object takes to answer this script, to
     # tell a slow Windows from a slow dock.
     $timer = [Diagnostics.Stopwatch]::StartNew()

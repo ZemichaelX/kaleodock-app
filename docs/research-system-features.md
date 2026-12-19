@@ -61,16 +61,20 @@ the features, not as a separate PR.
   --quiet-read | --quiet-set on|off | --quiet-restore` helper that prints
   one line of JSON and always finishes its call; the dock and the watchdog
   wait for it with a time limit and never stop it.
-- The setting is never changed while the dock shuts down. The object is
-  served by Windows' notification service (`WpnUserService`). In CI a
-  change made while the dock was still running but already exiting kept
-  that service, and every new caller, waiting about 90 s, for minutes.
-  Probes (scripts/ci/quiet-stall.ps1) cleared everything else: killing the
-  dock or another app, switching profiles, two put-backs at once, calls
-  cut off mid-way, and a change while the dock's web views shut down. So
-  quit puts the setting back before the exit begins, with the dock whole
-  and answering, and every other ending leaves it to the watchdog once the
-  dock has gone.
+- Nothing calls the object while Windows is still saving a change. The
+  object is served by Windows' notification service (`WpnUserService`). A
+  call that arrives while it is saving a switch waits until the next change
+  or about two minutes, and every new caller waits behind it. In CI the
+  dock's change watcher started a read the instant Windows saved each
+  switch: the first took 4.5 s, and the one started by the put-back on quit
+  left every new caller waiting about 90 s, for minutes. The watcher now
+  lets each change settle for a second before it reads. The probes
+  (scripts/ci/quiet-stall.ps1) ruled out the rest: killing the dock or
+  another app, switching profiles, two put-backs at once, calls cut off
+  mid-way, and the dock's web views shutting down.
+- Quit puts the setting back before the exit begins, while the dock is
+  whole; every other ending leaves it to the watchdog once the dock has
+  gone.
 - The user's setting is recorded right before Kaleo's first switch rather
   than at start: the value is the same unless the user changed it in Windows
   in between, and then the later value is theirs.
