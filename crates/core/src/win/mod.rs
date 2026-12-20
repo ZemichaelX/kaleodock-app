@@ -9,6 +9,7 @@ pub mod backdrop;
 pub mod brightness;
 pub mod clock;
 pub mod frameless;
+pub mod hang;
 pub mod hotkey;
 pub mod instance;
 pub mod monitor;

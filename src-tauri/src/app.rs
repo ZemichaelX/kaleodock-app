@@ -121,6 +121,12 @@ pub fn run() -> ExitCode {
     };
     info!(version = env!("CARGO_PKG_VERSION"), ?log_path, "starting");
     startup::mark("instance_checked");
+    // This thread runs the UI. From here on, any time it stops taking
+    // messages for over 250 ms, the log gets how long and where it was.
+    let stall_file = paths::logs_dir().join("ui-stalls.log");
+    if let Err(err) = kaleo_core::win::hang::start(watchdog_exe(), Some(stall_file)) {
+        warn!(%err, "ui: hang detector unavailable");
+    }
     // The watchdog launches in the background while the dock window and
     // WebView2 are created; the taskbar is still only hidden once it runs.
     let watchdog = match watchdog::start(watchdog_exe()) {

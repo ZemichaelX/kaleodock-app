@@ -25,6 +25,9 @@ pub enum Command {
     /// its answer printed as JSON. The app never makes these calls itself
     /// (see `taskbar_guard::QuietCall`).
     Quiet(QuietCall),
+    /// Internal, run by the app's hang detector: print the call stack of
+    /// one of the app's threads (`pid`, `tid`), one frame per line.
+    Stack { pid: u32, tid: u32 },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -45,6 +48,11 @@ pub fn parse(args: &[String]) -> Result<Command, UsageError> {
         (Some("--watch"), 3) => {
             let (pid, created) = parse_target(&args[1], &args[2])?;
             Ok(Command::Watch { pid, created })
+        }
+        (Some("--stack"), 3) => {
+            let (pid, tid) = parse_target(&args[1], &args[2])?;
+            let tid = u32::try_from(tid).map_err(|_| UsageError(format!("bad thread id {tid}")))?;
+            Ok(Command::Stack { pid, tid })
         }
         _ => {
             let words: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -123,6 +131,8 @@ impl Settle {
 
 #[cfg(windows)]
 pub mod run;
+#[cfg(windows)]
+mod stack;
 
 #[cfg(test)]
 mod tests {
@@ -158,6 +168,10 @@ mod tests {
             parse(&args(&["--quiet-check"])),
             Ok(Command::Quiet(QuietCall::Check))
         );
+        assert_eq!(
+            parse(&args(&["--stack", "42", "7"])),
+            Ok(Command::Stack { pid: 42, tid: 7 })
+        );
     }
 
     #[test]
@@ -168,6 +182,8 @@ mod tests {
         assert!(parse(&args(&["--watch", "1"])).is_err());
         assert!(parse(&args(&["--nope"])).is_err());
         assert!(parse(&args(&["--quiet-set"])).is_err());
+        assert!(parse(&args(&["--stack", "42"])).is_err());
+        assert!(parse(&args(&["--stack", "42", "4294967296"])).is_err());
     }
 
     #[test]

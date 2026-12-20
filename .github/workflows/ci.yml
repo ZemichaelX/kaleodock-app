@@ -18,6 +18,9 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
+  # Where the dock's hang detector finds the symbols of the build under test
+  # (the kaleo-dock-symbols artifact), so its stacks name our functions.
+  _NT_SYMBOL_PATH: ${{ github.workspace }}\symbols\app;${{ github.workspace }}\symbols\bench
 
 jobs:
   checks:
@@ -94,8 +97,16 @@ jobs:
           New-Item -ItemType Directory -Force bench-build | Out-Null
           Copy-Item target/release/kaleo-dock.exe bench-build/kaleo-dock-bench.exe
           Copy-Item target/release/kaleo-watchdog.exe bench-build/kaleo-watchdog.exe
+          New-Item -ItemType Directory -Force symbols/bench | Out-Null
+          Copy-Item target/release/*.pdb symbols/bench/
       - name: Installer (NSIS, per-user, no admin)
         run: pnpm tauri build
+      - name: Symbols (not shipped; the test jobs' stall stacks use them)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force symbols/app | Out-Null
+          Copy-Item target/release/*.pdb symbols/app/
+          if (-not (Test-Path symbols/app/kaleo_dock.pdb)) { throw 'no kaleo_dock.pdb' }
       - name: Sizes
         shell: pwsh
         run: |
@@ -121,6 +132,11 @@ jobs:
           name: kaleo-dock-bench
           path: bench-build/
           if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kaleo-dock-symbols
+          path: symbols/
+          if-no-files-found: error
 
   safety:
     name: Taskbar safety tests (real Windows desktop${{ matrix.alongside && format(', alongside {0}', matrix.alongside) || '' }})
@@ -132,6 +148,10 @@ jobs:
         alongside: ["", "TranslucentTB"]
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-symbols
+          path: symbols
       - uses: actions/download-artifact@v4
         with:
           name: kaleo-dock-installer
@@ -159,6 +179,10 @@ jobs:
         if: always()
         shell: pwsh
         run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 80 }
+      - name: UI stalls (fails on any over 1 s)
+        if: always()
+        shell: pwsh
+        run: ./scripts/ci/ui-stalls.ps1
 
   installer-pages:
     name: Installer pages (checks and screenshots)
@@ -166,6 +190,10 @@ jobs:
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-symbols
+          path: symbols
       - uses: actions/download-artifact@v4
         with:
           name: kaleo-dock-installer
@@ -180,6 +208,10 @@ jobs:
         with:
           name: installer-pages
           path: ${{ runner.temp }}/installer-pages/
+      - name: UI stalls (fails on any over 1 s)
+        if: always()
+        shell: pwsh
+        run: ./scripts/ci/ui-stalls.ps1
 
   quiet:
     name: Do Not Disturb and Warm screen (put back on every exit)
@@ -187,6 +219,10 @@ jobs:
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-symbols
+          path: symbols
       - uses: actions/download-artifact@v4
         with:
           name: kaleo-dock-installer
@@ -205,6 +241,10 @@ jobs:
         if: always()
         shell: pwsh
         run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 120 }
+      - name: UI stalls (fails on any over 1 s)
+        if: always()
+        shell: pwsh
+        run: ./scripts/ci/ui-stalls.ps1
 
   quiet-stall:
     # Windows' service can take minutes to answer. Each case makes it wait
@@ -220,6 +260,10 @@ jobs:
         stall: [start, quit, uninstall]
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-symbols
+          path: symbols
       - uses: actions/download-artifact@v4
         with:
           name: kaleo-dock-installer
@@ -238,6 +282,10 @@ jobs:
         if: always()
         shell: pwsh
         run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 120 }
+      - name: UI stalls (fails on any over 1 s)
+        if: always()
+        shell: pwsh
+        run: ./scripts/ci/ui-stalls.ps1
 
   apps:
     name: Apps in the dock (real Windows desktop)
@@ -245,6 +293,10 @@ jobs:
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-symbols
+          path: symbols
       - uses: actions/download-artifact@v4
         with:
           name: kaleo-dock-installer
@@ -269,6 +321,10 @@ jobs:
         if: always()
         shell: pwsh
         run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 80 }
+      - name: UI stalls (fails on any over 1 s)
+        if: always()
+        shell: pwsh
+        run: ./scripts/ci/ui-stalls.ps1
 
   matrix:
     name: Dock behaviour matrix (each scenario 20 times)
@@ -277,6 +333,10 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-symbols
+          path: symbols
       - uses: actions/download-artifact@v4
         with:
           name: kaleo-dock-installer
@@ -297,6 +357,10 @@ jobs:
         if: always()
         shell: pwsh
         run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 120 }
+      - name: UI stalls (fails on any over 1 s)
+        if: always()
+        shell: pwsh
+        run: ./scripts/ci/ui-stalls.ps1
 
   drag-soak:
     # One drag-magnify run in 20 drew the held icon 19 px behind the pointer:
@@ -308,6 +372,10 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-symbols
+          path: symbols
       - uses: actions/download-artifact@v4
         with:
           name: kaleo-dock-installer
@@ -328,6 +396,10 @@ jobs:
         if: always()
         shell: pwsh
         run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 120 }
+      - name: UI stalls (fails on any over 1 s)
+        if: always()
+        shell: pwsh
+        run: ./scripts/ci/ui-stalls.ps1
 
   design:
     name: Design shots (100% and 125%, light and dark)
@@ -335,6 +407,10 @@ jobs:
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-symbols
+          path: symbols
       - uses: actions/download-artifact@v4
         with:
           name: kaleo-dock-installer
@@ -353,6 +429,10 @@ jobs:
         with:
           name: design
           path: ${{ runner.temp }}/design/
+      - name: UI stalls (fails on any over 1 s)
+        if: always()
+        shell: pwsh
+        run: ./scripts/ci/ui-stalls.ps1
 
   window-probe:
     name: Window inventory and recordings (787ee74 and this build)
@@ -364,6 +444,10 @@ jobs:
       actions: read
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-symbols
+          path: symbols
       - uses: actions/download-artifact@v4
         with:
           name: kaleo-dock-installer
@@ -402,6 +486,10 @@ jobs:
         if: always()
         shell: pwsh
         run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 120 }
+      - name: UI stalls (fails on any over 1 s)
+        if: always()
+        shell: pwsh
+        run: ./scripts/ci/ui-stalls.ps1
 
   glitch-watch:
     name: Glitch watcher (catches the owner's four on 787ee74, none on this build)
@@ -413,6 +501,10 @@ jobs:
       actions: read
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-symbols
+          path: symbols
       - uses: actions/download-artifact@v4
         with:
           name: kaleo-dock-installer
@@ -456,6 +548,10 @@ jobs:
         if: always()
         shell: pwsh
         run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 200 }
+      - name: UI stalls (fails on any over 1 s)
+        if: always()
+        shell: pwsh
+        run: ./scripts/ci/ui-stalls.ps1
 
   corners:
     name: Glitch watcher, popup corners (catches them on 444f364, none on this build)
@@ -467,6 +563,10 @@ jobs:
       actions: read
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-symbols
+          path: symbols
       - uses: actions/download-artifact@v4
         with:
           name: kaleo-dock-installer
@@ -504,6 +604,10 @@ jobs:
         if: always()
         shell: pwsh
         run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 120 }
+      - name: UI stalls (fails on any over 1 s)
+        if: always()
+        shell: pwsh
+        run: ./scripts/ci/ui-stalls.ps1
 
   measure:
     name: Performance (startup, idle CPU, RAM, first hover)
@@ -515,6 +619,10 @@ jobs:
       actions: read
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-symbols
+          path: symbols
       - uses: actions/download-artifact@v4
         with:
           name: kaleo-dock-installer
@@ -567,3 +675,7 @@ jobs:
         if: always()
         shell: pwsh
         run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 60 }
+      - name: UI stalls (fails on any over 1 s)
+        if: always()
+        shell: pwsh
+        run: ./scripts/ci/ui-stalls.ps1

@@ -43,6 +43,7 @@ pub fn execute(command: Command) -> ExitCode {
         }
         Command::Status => print_status(),
         Command::Quiet(call) => quiet_call(call),
+        Command::Stack { pid, tid } => crate::stack::print(pid, tid),
     }
 }
 

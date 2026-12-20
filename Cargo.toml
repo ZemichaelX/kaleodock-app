@@ -48,7 +48,11 @@ panic = "abort"
 codegen-units = 1
 lto = true
 opt-level = "s"
-strip = true
+# Function names and lines, not stripped: on Windows these go only into the
+# symbol file (.pdb) the linker writes beside the exe, which is not shipped.
+# CI keeps it, so the hang detector's stacks name the dock's own functions.
+debug = "line-tables-only"
+strip = "none"
 
 [profile.dev]
 panic = "abort"

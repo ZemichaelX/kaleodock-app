@@ -14,6 +14,7 @@ pub mod apps;
 pub mod control;
 pub mod diagnostics;
 pub mod flyout;
+pub mod hang;
 pub mod menu;
 pub mod notes;
 pub mod preview;

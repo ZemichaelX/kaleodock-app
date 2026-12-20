@@ -75,6 +75,9 @@ static EXITING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::n
 
 fn begin_exit() {
     EXITING.store(true, std::sync::atomic::Ordering::SeqCst);
+    // A UI thread busy shutting down is not a hang.
+    #[cfg(windows)]
+    kaleo_core::win::hang::stop();
 }
 
 fn exiting() -> bool {
