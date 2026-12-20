@@ -61,6 +61,10 @@ struct Shared {
     /// When the UI thread last took a message other than a ping (µs since
     /// `epoch`).
     took: AtomicU64,
+    /// When the UI thread last answered a ping (µs since `epoch`): a stall
+    /// ends there, not when the monitor gets round to it (taking a stack
+    /// can take a second).
+    answered_at: AtomicU64,
     /// The monitor waits on `wake`: the hook sets it after a message.
     asleep: AtomicBool,
     stopped: AtomicBool,
@@ -129,6 +133,7 @@ pub fn start(watchdog: PathBuf, stall_file: Option<PathBuf>) -> windows::core::R
         ping,
         epoch: Instant::now(),
         took: AtomicU64::new(0),
+        answered_at: AtomicU64::new(0),
         asleep: AtomicBool::new(false),
         stopped: AtomicBool::new(false),
         wake: Event::new()?,
@@ -171,6 +176,7 @@ unsafe extern "system" fn on_message(code: i32, wparam: WPARAM, lparam: LPARAM) 
             if message.message == shared.ping && message.hwnd.0.is_null() {
                 // Answered; no one else needs to see it.
                 message.message = WM_NULL;
+                shared.answered_at.store(shared.now_us(), Ordering::SeqCst);
                 shared.answered.set();
             } else {
                 shared.took.store(shared.now_us(), Ordering::SeqCst);
@@ -263,7 +269,11 @@ fn ping(shared: &Shared, took: u64) -> bool {
     if shared.stopped.load(Ordering::SeqCst) {
         return false;
     }
-    let ms = shared.now_us().saturating_sub(took) / 1000;
+    let ms = shared
+        .answered_at
+        .load(Ordering::SeqCst)
+        .saturating_sub(took)
+        / 1000;
     log(shared, &stall.report(StallReport::Answered(ms)));
     true
 }
