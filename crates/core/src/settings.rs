@@ -357,9 +357,15 @@ impl SettingsWriter {
             .name("settings-writer".into())
             .spawn(move || {
                 for (what, change) in changes {
-                    match apply(&store, change) {
-                        Ok(()) => tracing::info!("{what} saved"),
-                        Err(err) => tracing::warn!(%err, "{what} not saved"),
+                    let started = std::time::Instant::now();
+                    let result = apply(&store, change);
+                    // The disk's flush is most of it; a slow one is worth
+                    // seeing in the log.
+                    let ms = started.elapsed().as_millis();
+                    match result {
+                        Ok(()) if ms >= 1000 => tracing::warn!(ms, "{what} saved, slowly"),
+                        Ok(()) => tracing::info!(ms, "{what} saved"),
+                        Err(err) => tracing::warn!(%err, ms, "{what} not saved"),
                     }
                 }
             })?;
