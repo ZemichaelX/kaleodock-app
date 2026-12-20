@@ -420,6 +420,8 @@ jobs:
           - { mode: probe-previews, minutes: 20, every: 2 }
           - { mode: probe-menu, minutes: 20, every: 2 }
           - { mode: probe-memory-level, minutes: 20, every: 2 }
+          - { mode: probe-uia, minutes: 20, every: 2 }
+          - { mode: probe-uia-collected, minutes: 20, every: 2 }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4

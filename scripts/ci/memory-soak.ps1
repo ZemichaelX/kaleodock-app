@@ -5,7 +5,8 @@
 #   -Mode idle    the dock is left alone, with two Notepad windows open.
 #   -Mode active  about every 30 s: the Control Center opens and closes,
 #                 Notepad's previews open and close, the dock's menu opens
-#                 and closes, and the pointer sweeps the icons.
+#                 and closes, and the pointer sweeps the icons. UI
+#                 Automation finds where once, at the start.
 #
 # Each reading is taken after 15 s without input, so the dock is in the
 # same idle state each time. Fails if, over the last 20 minutes, the
@@ -14,11 +15,13 @@
 # the process that grew most either way.
 #
 #   -Mode probe-*  one action back to back (the Control Center, the previews,
-#                  the menu, or the memory level going Low and back), to find
-#                  which one makes memory grow. Reported, not judged.
+#                  the menu, the memory level going Low and back, or a UI
+#                  Automation client reading the whole dock, with or without
+#                  letting go of what it read), to find which one makes
+#                  memory grow. Reported, not judged.
 param(
     [Parameter(Mandatory)] [string]$Installer,
-    [Parameter(Mandatory)] [ValidateSet('idle', 'active', 'probe-control-center', 'probe-previews', 'probe-menu', 'probe-memory-level')] [string]$Mode,
+    [Parameter(Mandatory)] [ValidateSet('idle', 'active', 'probe-control-center', 'probe-previews', 'probe-menu', 'probe-memory-level', 'probe-uia', 'probe-uia-collected')] [string]$Mode,
     [int]$Minutes = 60,
     [int]$EveryMinutes = 5,
     [int]$JudgeMinutes = 20,
@@ -62,23 +65,54 @@ function Click-Control([string]$Pattern, [switch]$Right) {
 
 # One round of use, in parts. Each part that doesn't happen is counted,
 # not fatal: the soak is about memory, the other jobs about behaviour.
+#
+# The rounds drive the dock as a hand does, with the pointer and plain
+# window checks. UI Automation finds the points once, before the soak
+# (Find-Points): an automation client that asks every round keeps the web
+# view's accessibility objects alive in the browser process until .NET
+# collects them, which reads as the dock growing. probe-uia measures that
+# on its own.
 $script:done = 0
 $script:missed = [ordered]@{ 'Control Center' = 0; previews = 0; menu = 0 }
+$script:points = $null
+function Get-Center($Rect) {
+    return [pscustomobject]@{ X = [int]($Rect.X + $Rect.Width / 2); Y = [int]($Rect.Y + $Rect.Height / 2) }
+}
+function Find-Points {
+    $network = Find-Control '^(Ethernet|Wi-Fi)'
+    $notepad = Find-Control '^Notepad, \d+ windows'
+    if ($null -eq $network -or $null -eq $notepad) { throw "the dock has no network tile or no Notepad with 2 windows to use" }
+    $script:points = [pscustomobject]@{
+        Network = Get-Center $network.Current.BoundingRectangle
+        Notepad = Get-Center $notepad.Current.BoundingRectangle
+        Empty = Get-DockEmptyPoint
+    }
+    Write-Host "Points: network $($script:points.Network.X),$($script:points.Network.Y); Notepad $($script:points.Notepad.X),$($script:points.Notepad.Y); empty glass $($script:points.Empty.X),$($script:points.Empty.Y)"
+}
+function Click-At($At) {
+    Move-Pointer $At.X $At.Y
+    Start-Sleep -Milliseconds 200
+    Send-Click $At.X $At.Y
+    Start-Sleep -Milliseconds 150
+}
 function Use-ControlCenter {
     try {
-        Click-Control '^(Ethernet|Wi-Fi)'
+        Click-At $script:points.Network
         Wait-Until -TimeoutMs 5000 -What 'the Control Center' -Condition { Test-PanelShown } | Out-Null
         Start-Sleep -Milliseconds 800
-        Click-Control '^(Ethernet|Wi-Fi)'
+        Click-At $script:points.Network
         Wait-Until -TimeoutMs 3000 -What 'the Control Center closes' -Condition { -not (Test-PanelShown) } | Out-Null
     } catch { $script:missed['Control Center']++ }
 }
+# The previews open as the pointer rests on an app with several windows
+# and close as it leaves. (A click while they show closes them, as on the
+# taskbar.)
 function Use-Previews {
     try {
-        Click-Control '^Notepad, \d+ windows'
+        Move-Pointer $script:points.Notepad.X $script:points.Notepad.Y
         Wait-Until -TimeoutMs 4000 -What 'the previews' -Condition { Test-PreviewsShown } | Out-Null
         Start-Sleep -Milliseconds 800
-        Click-Control '^Notepad, \d+ windows'
+        Move-Pointer 0 0
         Wait-Until -TimeoutMs 3000 -What 'the previews close' -Condition { -not (Test-PreviewsShown) } | Out-Null
     } catch {
         $script:missed['previews']++
@@ -87,8 +121,8 @@ function Use-Previews {
 }
 function Use-Menu {
     try {
-        $at = Get-DockEmptyPoint
-        [void](Open-ContextMenu $at.X $at.Y)
+        Send-Click $script:points.Empty.X $script:points.Empty.Y $true
+        Wait-Until -TimeoutMs 5000 -What 'the menu' -Condition { Test-MenuShown } | Out-Null
         Start-Sleep -Milliseconds 500
         Send-Click 2 2
         Wait-Until -TimeoutMs 3000 -What 'the menu closes' -Condition { -not (Test-MenuShown) } | Out-Null
@@ -103,15 +137,30 @@ function Use-Sweep {
     }
     Move-Pointer 0 0
 }
+# What a screen reader does: read the whole dock. -Collect then lets .NET
+# release what it read, as a client that lets go of its elements does.
+function Use-Automation([switch]$Collect) {
+    $hwnd = Get-DockHwnd
+    $any = New-Object Windows.Automation.PropertyCondition($Uia::IsControlElementProperty, $true)
+    $names = @($Uia::FromHandle($hwnd).FindAll($Tree::Descendants, $any) | ForEach-Object { $_.Current.Name })
+    if ($names.Count -eq 0) { throw 'UI Automation read nothing in the dock' }
+    if ($Collect) {
+        [GC]::Collect()
+        [GC]::WaitForPendingFinalizers()
+        [GC]::Collect()
+    }
+}
 function Use-Dock {
     switch ($Mode) {
         'active' { Use-ControlCenter; Use-Previews; Use-Menu; Use-Sweep }
         'probe-control-center' { Use-ControlCenter; Move-Pointer 0 0 }
-        'probe-previews' { Use-Previews; Move-Pointer 0 0 }
+        'probe-previews' { Use-Previews }
         'probe-menu' { Use-Menu; Move-Pointer 0 0 }
         # The web views go to Normal as the pointer arrives and back to Low
         # 10 s after it leaves.
         'probe-memory-level' { Use-Sweep; Start-Sleep -Seconds 12 }
+        'probe-uia' { Use-Automation }
+        'probe-uia-collected' { Use-Automation -Collect }
     }
     $script:done++
 }
@@ -149,14 +198,15 @@ $opened = @(1..2 | ForEach-Object {
     })
 Start-Sleep -Seconds 2
 
-# The previews probe also logs why a click did or didn't open them.
-if ($Mode -eq 'probe-previews') { $env:KALEO_LOG = 'debug' }
 $run = Start-Dock $dock
-Remove-Item Env:\KALEO_LOG -ErrorAction SilentlyContinue
 $clock = [Diagnostics.Stopwatch]::StartNew()
 $samples = [System.Collections.Generic.List[object]]::new()
 try {
-    Start-Sleep -Seconds 30
+    if ($Mode -ne 'idle' -and $Mode -notlike 'probe-uia*') {
+        Wait-Until -TimeoutMs 15000 -What 'the dock drawn' -Condition { $null -ne (Find-Control '^Notepad, \d+ windows') } | Out-Null
+        Find-Points
+    }
+    Start-Sleep -Seconds ([int][math]::Max(1, 30 - $clock.Elapsed.TotalSeconds))
     $samples.Add((Get-MemorySample "$Mode, 0 min" $run.Process.Id $clock.Elapsed.TotalSeconds))
     for ($minute = $EveryMinutes; $minute -le $Minutes; $minute += $EveryMinutes) {
         $readAt = $minute * 60 + 30
