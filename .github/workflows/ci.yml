@@ -401,6 +401,46 @@ jobs:
         shell: pwsh
         run: ./scripts/ci/ui-stalls.ps1
 
+  memory-soak:
+    # 13.6 MB at start was 32.9 MB at 10 minutes: an hour shows whether it
+    # levels off, left alone and in use.
+    name: Memory over an hour (${{ matrix.mode }})
+    needs: windows
+    runs-on: windows-2025
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [idle, active]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-symbols
+          path: symbols
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-installer
+          path: installer
+      - name: Read the memory every 5 minutes for 60 minutes
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/memory-soak.ps1 -Installer $installer -Mode ${{ matrix.mode }} -OutDir "$env:RUNNER_TEMP/memory-soak"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: memory-soak-${{ matrix.mode }}
+          path: ${{ runner.temp }}/memory-soak/
+      - name: Logs
+        if: always()
+        shell: pwsh
+        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 60 }
+      - name: UI stalls (fails on any over 1 s)
+        if: always()
+        shell: pwsh
+        run: ./scripts/ci/ui-stalls.ps1
+
   design:
     name: Design shots (100% and 125%, light and dark)
     needs: windows
