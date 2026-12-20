@@ -4,7 +4,9 @@
 //! queue. A monitor thread sleeps until the UI thread takes one, then posts
 //! a ping, which the UI thread answers the next time it takes a message. If
 //! the ping isn't answered within [`STALL_MS`] of the message the thread is
-//! busy with, the thread is stuck: the monitor has the watchdog program take
+//! busy with (and within `ANSWER_GRACE_MS` of the ping: a thread that
+//! finished its last message long ago answers at once), the thread is
+//! stuck: the monitor has the watchdog program take
 //! the thread's stack (`kaleo-watchdog --stack`), at 250 ms and again at 2 s
 //! if it is still stuck, and once the thread answers, logs how long it
 //! didn't, with the stacks. A thread still stuck after 5 s is logged then
@@ -48,6 +50,11 @@ const SECOND_STACK_MS: u64 = 2000;
 const STILL_STUCK_MS: u64 = 5000;
 /// While the UI is busy, how often it is pinged.
 const RECHECK: Duration = Duration::from_millis(250);
+/// A thread waiting for messages takes a ping at once; one that hasn't
+/// within this is busy. A ping sent long after the thread's last message
+/// is given this long even if that message is already `STALL_MS` old: the
+/// thread may have finished it long ago and be waiting.
+const ANSWER_GRACE_MS: u64 = 50;
 /// The most a stack may take.
 const STACK_WAIT: Duration = Duration::from_secs(10);
 /// The stall file past this size moves to `.old.log` and starts again.
@@ -65,6 +72,9 @@ struct Shared {
     /// ends there, not when the monitor gets round to it (taking a stack
     /// can take a second).
     answered_at: AtomicU64,
+    /// `took` as the ping was answered: the message the thread was busy
+    /// with, if it took none after the ping was sent.
+    answered_after: AtomicU64,
     /// The monitor waits on `wake`: the hook sets it after a message.
     asleep: AtomicBool,
     stopped: AtomicBool,
@@ -134,6 +144,7 @@ pub fn start(watchdog: PathBuf, stall_file: Option<PathBuf>) -> windows::core::R
         epoch: Instant::now(),
         took: AtomicU64::new(0),
         answered_at: AtomicU64::new(0),
+        answered_after: AtomicU64::new(0),
         asleep: AtomicBool::new(false),
         stopped: AtomicBool::new(false),
         wake: Event::new()?,
@@ -176,6 +187,9 @@ unsafe extern "system" fn on_message(code: i32, wparam: WPARAM, lparam: LPARAM) 
             if message.message == shared.ping && message.hwnd.0.is_null() {
                 // Answered; no one else needs to see it.
                 message.message = WM_NULL;
+                shared
+                    .answered_after
+                    .store(shared.took.load(Ordering::SeqCst), Ordering::SeqCst);
                 shared.answered_at.store(shared.now_us(), Ordering::SeqCst);
                 shared.answered.set();
             } else {
@@ -226,8 +240,9 @@ fn ping(shared: &Shared, took: u64) -> bool {
         // The UI thread has gone (or its queue is full); nothing to watch.
         return false;
     }
-    let busy = shared.now_us().saturating_sub(took) / 1000;
-    let budget = Duration::from_millis(STALL_MS.saturating_sub(busy));
+    let posted = shared.now_us();
+    let busy = posted.saturating_sub(took) / 1000;
+    let budget = Duration::from_millis(STALL_MS.saturating_sub(busy).max(ANSWER_GRACE_MS));
     if shared.answered.wait(Some(budget)) {
         return true;
     }
@@ -269,12 +284,21 @@ fn ping(shared: &Shared, took: u64) -> bool {
     if shared.stopped.load(Ordering::SeqCst) {
         return false;
     }
+    // Busy since the message taken at `took` if it took no other before
+    // answering; else the stall is what the ping waited.
+    let start = if shared.answered_after.load(Ordering::SeqCst) == took {
+        took
+    } else {
+        posted
+    };
     let ms = shared
         .answered_at
         .load(Ordering::SeqCst)
-        .saturating_sub(took)
+        .saturating_sub(start)
         / 1000;
-    log(shared, &stall.report(StallReport::Answered(ms)));
+    if ms >= STALL_MS {
+        log(shared, &stall.report(StallReport::Answered(ms)));
+    }
     true
 }
 

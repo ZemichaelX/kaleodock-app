@@ -60,7 +60,24 @@ pub struct Scenario {
     /// The dock window never clipped to its glass, so CI can measure what
     /// taking the clip off at hover costs.
     pub no_clip: bool,
+    /// Fault injection: the UI thread freezes for each of [`FREEZES`], so
+    /// CI can check the hang detector reports each one, its length and its
+    /// stack.
+    pub freeze: bool,
 }
+
+/// After how long, and for how long, the UI thread freezes with `freeze`:
+/// both over the detector's 250 ms and under CI's 1 s gate.
+pub const FREEZES: [(std::time::Duration, std::time::Duration); 2] = [
+    (
+        std::time::Duration::from_secs(6),
+        std::time::Duration::from_millis(350),
+    ),
+    (
+        std::time::Duration::from_secs(4),
+        std::time::Duration::from_millis(800),
+    ),
+];
 
 pub fn parse(spec: &str) -> Scenario {
     let mut scenario = Scenario::default();
@@ -77,6 +94,7 @@ pub fn parse(spec: &str) -> Scenario {
             None if part == "no-flyout" => scenario.no_flyout = true,
             None if part == "no-tray-icons" => scenario.no_tray_icons = true,
             None if part == "no-clip" => scenario.no_clip = true,
+            None if part == "freeze" => scenario.freeze = true,
             _ => {}
         }
     }
@@ -182,6 +200,22 @@ pub fn start(app: &AppHandle) {
     if scenario.native_window {
         NATIVE.set(NativeSurface::create());
     }
+    if scenario.freeze {
+        let app = app.clone();
+        let started = std::thread::Builder::new()
+            .name("bench-freeze".into())
+            .spawn(move || {
+                for (after, length) in FREEZES {
+                    std::thread::sleep(after);
+                    if let Err(err) = app.run_on_main_thread(move || freeze_ui(length)) {
+                        warn!(%err, "bench: could not freeze the UI thread");
+                    }
+                }
+            });
+        if let Err(err) = started {
+            warn!(%err, "bench: no freeze thread");
+        }
+    }
     if scenario.panic {
         std::thread::spawn(|| {
             std::thread::sleep(std::time::Duration::from_secs(3));
@@ -191,6 +225,13 @@ pub fn start(app: &AppHandle) {
             }
         });
     }
+}
+
+/// The freeze itself, kept a function of its own so it names the stack.
+#[inline(never)]
+fn freeze_ui(length: std::time::Duration) {
+    info!(ms = length.as_millis(), "bench: the UI thread freezes");
+    std::thread::sleep(length);
 }
 
 thread_local! {
@@ -425,7 +466,7 @@ mod tests {
         assert_eq!(parse(""), Scenario::default());
         assert_eq!(
             parse(
-                "webviews=3, memory-normal,renderer-limit,native,hover-probe,no-shadow,no-apps,no-flyout,no-tray-icons,no-clip"
+                "webviews=3, memory-normal,renderer-limit,native,hover-probe,no-shadow,no-apps,no-flyout,no-tray-icons,no-clip,freeze"
             ),
             Scenario {
                 extra_webviews: 3,
@@ -439,6 +480,7 @@ mod tests {
                 no_flyout: true,
                 no_tray_icons: true,
                 no_clip: true,
+                freeze: true,
             }
         );
         assert_eq!(parse("webviews=x").extra_webviews, 0);

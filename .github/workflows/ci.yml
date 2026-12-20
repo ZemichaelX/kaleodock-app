@@ -699,6 +699,9 @@ jobs:
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           $baseline = (Get-ChildItem baseline/*.exe | Select-Object -First 1).FullName
           ./scripts/ci/measure.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -BaselineInstaller $baseline -BaselineName e74b22b
+      - name: The hang detector catches a freeze (bench build)
+        shell: pwsh
+        run: ./scripts/ci/hang-selftest.ps1 -BenchDir (Resolve-Path bench-build)
       - name: The owner's memory check (memory.ps1, shortened, in Windows PowerShell 5.1)
         shell: pwsh
         run: |
