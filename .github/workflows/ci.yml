@@ -404,14 +404,22 @@ jobs:
   memory-soak:
     # 13.6 MB at start was 32.9 MB at 10 minutes: an hour shows whether it
     # levels off, left alone and in use.
-    name: Memory over an hour (${{ matrix.mode }})
+    # The probes repeat one action for 20 minutes to find which one makes
+    # memory grow.
+    name: Memory (${{ matrix.mode }}, ${{ matrix.minutes }} min)
     needs: windows
     runs-on: windows-2025
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        mode: [idle, active]
+        include:
+          - { mode: idle, minutes: 60, every: 5 }
+          - { mode: active, minutes: 60, every: 5 }
+          - { mode: probe-control-center, minutes: 20, every: 2 }
+          - { mode: probe-previews, minutes: 20, every: 2 }
+          - { mode: probe-menu, minutes: 20, every: 2 }
+          - { mode: probe-memory-level, minutes: 20, every: 2 }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -422,11 +430,11 @@ jobs:
         with:
           name: kaleo-dock-installer
           path: installer
-      - name: Read the memory every 5 minutes for 60 minutes
+      - name: Read the memory as it runs
         shell: pwsh
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
-          ./scripts/ci/memory-soak.ps1 -Installer $installer -Mode ${{ matrix.mode }} -OutDir "$env:RUNNER_TEMP/memory-soak"
+          ./scripts/ci/memory-soak.ps1 -Installer $installer -Mode ${{ matrix.mode }} -Minutes ${{ matrix.minutes }} -EveryMinutes ${{ matrix.every }} -OutDir "$env:RUNNER_TEMP/memory-soak"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

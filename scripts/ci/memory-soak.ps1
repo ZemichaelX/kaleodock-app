@@ -12,9 +12,13 @@
 # memory still rises: a least-squares slope above 0.1 MB a minute (2 MB in
 # 20 minutes), in the private working set or in committed memory. Names
 # the process that grew most either way.
+#
+#   -Mode probe-*  one action back to back (the Control Center, the previews,
+#                  the menu, or the memory level going Low and back), to find
+#                  which one makes memory grow. Reported, not judged.
 param(
     [Parameter(Mandatory)] [string]$Installer,
-    [Parameter(Mandatory)] [ValidateSet('idle', 'active')] [string]$Mode,
+    [Parameter(Mandatory)] [ValidateSet('idle', 'active', 'probe-control-center', 'probe-previews', 'probe-menu', 'probe-memory-level')] [string]$Mode,
     [int]$Minutes = 60,
     [int]$EveryMinutes = 5,
     [int]$JudgeMinutes = 20,
@@ -56,11 +60,11 @@ function Click-Control([string]$Pattern, [switch]$Right) {
     Start-Sleep -Milliseconds 150
 }
 
-# One round of use. Each part that doesn't happen is counted, not fatal:
-# the soak is about memory, the other jobs about behaviour.
+# One round of use, in parts. Each part that doesn't happen is counted,
+# not fatal: the soak is about memory, the other jobs about behaviour.
 $script:done = 0
 $script:missed = [ordered]@{ 'Control Center' = 0; previews = 0; menu = 0 }
-function Use-Dock {
+function Use-ControlCenter {
     try {
         Click-Control '^(Ethernet|Wi-Fi)'
         Wait-Until -TimeoutMs 5000 -What 'the Control Center' -Condition { Test-PanelShown } | Out-Null
@@ -68,13 +72,20 @@ function Use-Dock {
         Click-Control '^(Ethernet|Wi-Fi)'
         Wait-Until -TimeoutMs 3000 -What 'the Control Center closes' -Condition { -not (Test-PanelShown) } | Out-Null
     } catch { $script:missed['Control Center']++ }
+}
+function Use-Previews {
     try {
         Click-Control '^Notepad, \d+ windows'
         Wait-Until -TimeoutMs 4000 -What 'the previews' -Condition { Test-PreviewsShown } | Out-Null
         Start-Sleep -Milliseconds 800
         Click-Control '^Notepad, \d+ windows'
         Wait-Until -TimeoutMs 3000 -What 'the previews close' -Condition { -not (Test-PreviewsShown) } | Out-Null
-    } catch { $script:missed['previews']++ }
+    } catch {
+        $script:missed['previews']++
+        if ($script:missed['previews'] -le 3) { Write-Host "  previews missed: $($_.Exception.Message)" }
+    }
+}
+function Use-Menu {
     try {
         $at = Get-DockEmptyPoint
         [void](Open-ContextMenu $at.X $at.Y)
@@ -82,6 +93,8 @@ function Use-Dock {
         Send-Click 2 2
         Wait-Until -TimeoutMs 3000 -What 'the menu closes' -Condition { -not (Test-MenuShown) } | Out-Null
     } catch { $script:missed['menu']++ }
+}
+function Use-Sweep {
     $win = Get-DockWindowRect
     $y = $win.Bottom - [int](($win.Bottom - $win.Top) / 4)
     for ($x = $win.Left + 40; $x -lt $win.Right - 20; $x += 48) {
@@ -89,6 +102,17 @@ function Use-Dock {
         Start-Sleep -Milliseconds 120
     }
     Move-Pointer 0 0
+}
+function Use-Dock {
+    switch ($Mode) {
+        'active' { Use-ControlCenter; Use-Previews; Use-Menu; Use-Sweep }
+        'probe-control-center' { Use-ControlCenter; Move-Pointer 0 0 }
+        'probe-previews' { Use-Previews; Move-Pointer 0 0 }
+        'probe-menu' { Use-Menu; Move-Pointer 0 0 }
+        # The web views go to Normal as the pointer arrives and back to Low
+        # 10 s after it leaves.
+        'probe-memory-level' { Use-Sweep; Start-Sleep -Seconds 12 }
+    }
     $script:done++
 }
 
@@ -125,7 +149,10 @@ $opened = @(1..2 | ForEach-Object {
     })
 Start-Sleep -Seconds 2
 
+# The previews probe also logs why a click did or didn't open them.
+if ($Mode -eq 'probe-previews') { $env:KALEO_LOG = 'debug' }
 $run = Start-Dock $dock
+Remove-Item Env:\KALEO_LOG -ErrorAction SilentlyContinue
 $clock = [Diagnostics.Stopwatch]::StartNew()
 $samples = [System.Collections.Generic.List[object]]::new()
 try {
@@ -135,8 +162,10 @@ try {
         $readAt = $minute * 60 + 30
         # Use until 15 s before the reading, then leave it alone.
         while ($clock.Elapsed.TotalSeconds -lt $readAt - 35) {
-            if ($Mode -eq 'active') { Use-Dock }
-            $wait = [math]::Min(20, $readAt - 15 - $clock.Elapsed.TotalSeconds)
+            if ($Mode -ne 'idle') { Use-Dock }
+            # A probe repeats its one action back to back.
+            $pause = if ($Mode -eq 'active') { 20 } else { 1 }
+            $wait = [math]::Min($pause, $readAt - 15 - $clock.Elapsed.TotalSeconds)
             if ($wait -gt 0) { Start-Sleep -Seconds ([int][math]::Ceiling($wait)) }
         }
         $left = $readAt - $clock.Elapsed.TotalSeconds
@@ -160,6 +189,14 @@ $rows = foreach ($s in $samples) {
     $minute = [math]::Round(($s.AtSeconds - 30) / 60)
     "| $minute | $($s.PrivateWsMB) | $($s.CommitMB) | $(($roles | ForEach-Object { Get-RoleMB $s $_ 'PrivateWsMB' }) -join ' | ') |"
 }
+# Committed memory by process too: it can rise while the working set
+# is trimmed flat.
+$commitHeader = "| Minute | $(($roles | ForEach-Object { "$_ commit" }) -join ' | ') |"
+$commitRule = "|---|$(($roles | ForEach-Object { '---' }) -join '|')|"
+$commitRows = foreach ($s in $samples) {
+    $minute = [math]::Round(($s.AtSeconds - 30) / 60)
+    "| $minute | $(($roles | ForEach-Object { Get-RoleMB $s $_ 'CommitMB' }) -join ' | ') |"
+}
 
 # The judgement: the readings in the last $JudgeMinutes minutes.
 $last = @($samples | Where-Object { ($_.AtSeconds - 30) / 60 -ge $Minutes - $JudgeMinutes - 0.5 })
@@ -175,9 +212,12 @@ $growth = foreach ($role in $roles) {
 }
 $most = $growth | Sort-Object { [math]::Max($_.WsSlope, $_.CommitSlope) } -Descending | Select-Object -First 1
 $verdict = if ($wsSlope -gt $MaxSlopeMBPerMinute -or $commitSlope -gt $MaxSlopeMBPerMinute) { 'still rising' } else { 'levelled off' }
-$use = if ($Mode -eq 'active') {
-    "Rounds of use: $script:done. Missed: $(($script:missed.GetEnumerator() | ForEach-Object { "$($_.Key) $($_.Value)" }) -join ', ')."
-} else { 'Left alone.' }
+$first = $samples[1]
+$end = $samples[$samples.Count - 1]
+$per100 = if ($script:done -gt 0) { ($end.CommitMB - $first.CommitMB) * 100 / $script:done } else { 0 }
+$use = if ($Mode -eq 'idle') { 'Left alone.' } else {
+    "Rounds of use: $script:done. Missed: $(($script:missed.GetEnumerator() | ForEach-Object { "$($_.Key) $($_.Value)" }) -join ', '). Committed memory from minute $EveryMinutes on: $('{0:+0.0;-0.0;0}' -f $per100) MB per 100 rounds."
+}
 $summary = @"
 ### Memory over $Minutes minutes ($Mode)
 
@@ -186,6 +226,10 @@ $use
 $header
 $rule
 $($rows -join "`n")
+
+$commitHeader
+$commitRule
+$($commitRows -join "`n")
 
 Last $JudgeMinutes minutes: private working set $('{0:+0.000;-0.000;0}' -f $wsSlope) MB a minute, committed $('{0:+0.000;-0.000;0}' -f $commitSlope) MB a minute (limit +$MaxSlopeMBPerMinute): **$verdict**. Most growth: $($most.Role) ($('{0:+0.000;-0.000;0}' -f $most.WsSlope) WS, $('{0:+0.000;-0.000;0}' -f $most.CommitSlope) commit MB a minute).
 "@
@@ -205,6 +249,8 @@ if ($Mode -eq 'active' -and $script:done -gt 0) {
     $missedAll = ($script:missed.Values | Measure-Object -Sum).Sum
     if ($missedAll -gt $script:done * 3 / 10) { throw "the dock missed $missedAll of $($script:done * 3) panel, preview and menu opens; the soak didn't exercise it" }
 }
+# A probe finds what grows; only the hour-long runs are judged.
+if ($Mode -like 'probe-*') { return }
 if ($verdict -ne 'levelled off') {
     throw "memory still rises over the last $JudgeMinutes minutes ($('{0:+0.000}' -f $wsSlope) MB/min working set, $('{0:+0.000}' -f $commitSlope) MB/min committed); most growth in $($most.Role)"
 }
