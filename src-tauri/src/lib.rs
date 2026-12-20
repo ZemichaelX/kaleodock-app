@@ -59,7 +59,9 @@ use std::process::ExitCode;
 pub fn run() -> ExitCode {
     #[cfg(windows)]
     {
-        app::run()
+        let code = app::run();
+        logging::flush(app::LAST_LINES_WITHIN);
+        code
     }
     #[cfg(not(windows))]
     {

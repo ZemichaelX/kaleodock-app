@@ -6,6 +6,7 @@ use tauri::{AppHandle, Runtime};
 
 const LOG_LINES: usize = 200;
 const WATCHDOG_LOG_LINES: usize = 40;
+const LOG_WRITTEN_WITHIN: std::time::Duration = std::time::Duration::from_millis(500);
 
 fn sections<R: Runtime>(app: &AppHandle<R>) -> Vec<Section> {
     let data_dir = taskbar_guard::paths::data_dir();
@@ -53,14 +54,18 @@ fn sections<R: Runtime>(app: &AppHandle<R>) -> Vec<Section> {
     ]
 }
 
-/// Copies the diagnostics from a thread of its own: taking over the
-/// clipboard waits on the app that held it, which mustn't freeze the dock.
+/// Gathers and copies the diagnostics on a thread of its own: reading the
+/// logs waits on the disk, and taking over the clipboard on the app that
+/// held it, neither of which may freeze the dock.
 pub fn copy_to_clipboard<R: Runtime>(app: &AppHandle<R>) {
-    let profile = std::env::var("USERPROFILE").ok();
-    let text = render(&sections(app), profile.as_deref());
+    let app = app.clone();
     let copying = std::thread::Builder::new()
         .name("diagnostics".into())
         .spawn(move || {
+            // The lines logged up to the click are in the file first.
+            crate::logging::flush(LOG_WRITTEN_WITHIN);
+            let profile = std::env::var("USERPROFILE").ok();
+            let text = render(&sections(&app), profile.as_deref());
             match arboard::Clipboard::new().and_then(|mut clipboard| clipboard.set_text(text)) {
                 Ok(()) => tracing::info!("diagnostics copied"),
                 Err(err) => tracing::warn!(%err, "could not copy diagnostics"),

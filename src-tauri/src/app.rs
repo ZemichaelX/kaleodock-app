@@ -45,13 +45,18 @@ fn new_guard() -> TaskbarGuard<WindowsShell, RunOnceRecovery> {
     )
 }
 
-/// Restores the taskbar first, then logs. A panic can happen while the log
-/// lock is held, so logging first could deadlock and skip the restore.
+/// How long an ending waits for its last log lines to reach the file.
+pub const LAST_LINES_WITHIN: std::time::Duration = std::time::Duration::from_millis(500);
+
+/// Restores the taskbar first, then logs: a panic can happen inside the
+/// logging itself, and nothing may stand in the way of the restore. Then
+/// waits briefly for the line to reach the file, as the process aborts.
 fn install_panic_hook() {
     std::panic::set_hook(Box::new(|info| {
         let restored = new_guard().restore();
         crate::quiet::restore("panic");
         error!(%info, ?restored, "panic; taskbar restored");
+        crate::logging::flush(LAST_LINES_WITHIN);
     }));
 }
 
@@ -186,6 +191,7 @@ fn warm_up() -> ExitCode {
         .spawn(|| {
             std::thread::sleep(WARM_UP_LIMIT);
             warn!("warm-up timed out");
+            crate::logging::flush(LAST_LINES_WITHIN);
             std::process::exit(0);
         });
     let started = std::time::Instant::now();
@@ -300,6 +306,7 @@ fn build_and_run(
             kaleo_core::win::backdrop::release();
             #[cfg(feature = "bench")]
             crate::bench::release();
+            crate::logging::flush(LAST_LINES_WITHIN);
         }
         _ => {}
     });
