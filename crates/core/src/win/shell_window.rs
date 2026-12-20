@@ -14,9 +14,11 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetSystemMetrics, PBT_APMRESUMEAUTOMATIC, PostMessageW, RegisterWindowMessageW, SM_CXDRAG,
-    SM_CYDRAG, WM_ACTIVATE, WM_APP, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ENDSESSION, WM_HOTKEY,
-    WM_NCDESTROY, WM_POWERBROADCAST, WM_SETTINGCHANGE, WM_SYSCOLORCHANGE, WM_WINDOWPOSCHANGED,
+    GetSystemMetrics, PBT_APMRESUMEAUTOMATIC, PostMessageW, RegisterWindowMessageW,
+    SET_WINDOW_POS_FLAGS, SM_CXDRAG, SM_CYDRAG, SWP_HIDEWINDOW, SWP_NOMOVE, SWP_NOSIZE,
+    SWP_NOZORDER, SWP_SHOWWINDOW, WINDOWPOS, WM_ACTIVATE, WM_APP, WM_DISPLAYCHANGE, WM_DPICHANGED,
+    WM_ENDSESSION, WM_HOTKEY, WM_NCDESTROY, WM_POWERBROADCAST, WM_SETTINGCHANGE, WM_SYSCOLORCHANGE,
+    WM_WINDOWPOSCHANGED,
 };
 use windows::core::w;
 
@@ -58,6 +60,9 @@ pub enum ShellEvent {
     /// Esc was pressed while an app was being dragged (see
     /// [`catch_escape`]).
     DragEscape,
+    /// A taskbar change the UI stopped waiting for (Explorer was slow) has
+    /// now finished: watch the taskbar and place the dock again.
+    TaskbarSettled,
 }
 
 impl ShellEvent {
@@ -73,6 +78,7 @@ impl ShellEvent {
             Self::SettingsChanged => 8,
             Self::Shown => 9,
             Self::DragEscape => 10,
+            Self::TaskbarSettled => 11,
         }
     }
 
@@ -88,6 +94,7 @@ impl ShellEvent {
             8 => Self::SettingsChanged,
             9 => Self::Shown,
             10 => Self::DragEscape,
+            11 => Self::TaskbarSettled,
             _ => return None,
         })
     }
@@ -166,6 +173,17 @@ fn dispatch(hwnd: HWND, handler: &Handler, event: ShellEvent) {
     }
 }
 
+/// Whether a window change is one Explorer needs to hear about: a move, a
+/// resize, a z-order change, a show or a hide. A new clip (the dock's shape
+/// follows the pointer over its icons) or a redraw alone isn't.
+fn moved(pos: Option<&WINDOWPOS>) -> bool {
+    pos.is_none_or(|pos| {
+        let unchanged = SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER;
+        pos.flags & unchanged != unchanged
+            || pos.flags & (SWP_SHOWWINDOW | SWP_HIDEWINDOW) != SET_WINDOW_POS_FLAGS(0)
+    })
+}
+
 /// Maps a raw window message to the event it means for the dock, if any.
 fn classify(msg: u32, wparam: usize, lparam: isize) -> Option<ShellEvent> {
     match msg {
@@ -208,7 +226,10 @@ unsafe extern "system" fn subclass_proc(
             drop(unsafe { Box::from_raw(handler.cast_mut()) });
         }
         WM_ACTIVATE => notify(hwnd, Notify::Activated),
-        WM_WINDOWPOSCHANGED => notify(hwnd, Notify::WindowPosChanged),
+        // SAFETY: for WM_WINDOWPOSCHANGED, `lparam` points to the WINDOWPOS.
+        WM_WINDOWPOSCHANGED if moved(unsafe { (lparam.0 as *const WINDOWPOS).as_ref() }) => {
+            notify(hwnd, Notify::WindowPosChanged);
+        }
         WM_ENDSESSION if wparam.0 != 0 => {
             // SAFETY: `handler` lives until WM_NCDESTROY, which comes later.
             dispatch(hwnd, unsafe { &*handler }, ShellEvent::SessionEnding);
@@ -245,6 +266,7 @@ mod tests {
             ShellEvent::SettingsChanged,
             ShellEvent::Shown,
             ShellEvent::DragEscape,
+            ShellEvent::TaskbarSettled,
         ] {
             assert_eq!(ShellEvent::from_code(event.code()), Some(event));
         }

@@ -53,11 +53,20 @@ fn sections<R: Runtime>(app: &AppHandle<R>) -> Vec<Section> {
     ]
 }
 
+/// Copies the diagnostics from a thread of its own: taking over the
+/// clipboard waits on the app that held it, which mustn't freeze the dock.
 pub fn copy_to_clipboard<R: Runtime>(app: &AppHandle<R>) {
     let profile = std::env::var("USERPROFILE").ok();
     let text = render(&sections(app), profile.as_deref());
-    match arboard::Clipboard::new().and_then(|mut clipboard| clipboard.set_text(text)) {
-        Ok(()) => tracing::info!("diagnostics copied"),
-        Err(err) => tracing::warn!(%err, "could not copy diagnostics"),
+    let copying = std::thread::Builder::new()
+        .name("diagnostics".into())
+        .spawn(move || {
+            match arboard::Clipboard::new().and_then(|mut clipboard| clipboard.set_text(text)) {
+                Ok(()) => tracing::info!("diagnostics copied"),
+                Err(err) => tracing::warn!(%err, "could not copy diagnostics"),
+            }
+        });
+    if let Err(err) = copying {
+        tracing::warn!(%err, "could not copy diagnostics");
     }
 }

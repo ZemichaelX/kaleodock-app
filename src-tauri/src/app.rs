@@ -277,7 +277,18 @@ fn build_and_run(
             // The taskbar and the reserved band are handed back first, so a
             // new copy never sees our band or has its hide undone by us.
             dock::stop(handle);
-            let _ = lock(&exit_taskbar).restore();
+            // From the Explorer thread, waited for at most 3 s: a hung
+            // Explorer can't hold the quit, and the watchdog puts the
+            // taskbar back if this didn't.
+            let taskbar = Arc::clone(&exit_taskbar);
+            let _ = kaleo_core::win::shell_calls::call(
+                "put the taskbar back",
+                std::time::Duration::from_secs(3),
+                move || {
+                    let _ = lock(&taskbar).restore();
+                },
+                drop,
+            );
             // Do Not Disturb was put back before the exit began (`quit`);
             // any other ending leaves it to the watchdog.
             crate::settings_write::finish();

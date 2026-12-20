@@ -8,6 +8,7 @@
 
 use std::cell::RefCell;
 use std::path::PathBuf;
+use std::sync::{Arc, TryLockError};
 use std::time::{Duration, Instant};
 
 use kaleo_core::appbar::{DockLayout, Edge, Rect};
@@ -19,13 +20,13 @@ use kaleo_core::win::monitor::primary_monitor;
 use kaleo_core::win::rehide::RehideHook;
 use kaleo_core::win::shadow::ShadowWindow;
 use kaleo_core::win::shell_window::{self, APPBAR_CALLBACK, ShellEvent};
-use kaleo_core::win::{startup, theme, watch, watchdog};
+use kaleo_core::win::{shell_calls, startup, theme, watch, watchdog};
 use tauri::webview::PageLoadEvent;
 use tauri::{AppHandle, Runtime, WebviewWindow};
 use tracing::{debug, info, warn};
 use windows::Win32::Foundation::HWND;
 
-use crate::app::{SharedTaskbar, lock};
+use crate::app::{SharedTaskbar, Taskbar, lock};
 use crate::ipc::{DockPlacement, publish_placement};
 
 pub const LABEL: &str = crate::DOCK_LABEL;
@@ -39,6 +40,13 @@ const MAX_PLACEMENTS: u32 = 30;
 /// the page draws there (magnified icons) shows and takes the pointer.
 const HOVER_ROOM_DIP: f64 = 16.0;
 const PLACEMENT_WINDOW: Duration = Duration::from_secs(10);
+/// The longest the UI waits for a taskbar change (Explorer answers each
+/// step, and applying auto-hide alone can take it up to 1 s); past it the
+/// dock goes on and hears when the change is done.
+const TASKBAR_WAIT: Duration = Duration::from_millis(750);
+/// At sign-out the taskbar must be back before the process is ended: this
+/// one waits longer. The watchdog puts it back if even that isn't enough.
+const EXIT_WAIT: Duration = Duration::from_secs(3);
 
 /// If the UI never says its gap animation ended (a hung web view), the dock
 /// window is shrunk back to its final size anyway after this long. The
@@ -424,9 +432,11 @@ impl DockController {
             startup_age_ms = kaleo_core::win::startup::process_age_ms(),
             running, "watchdog ready"
         );
-        let state = lock(&self.taskbar).hide(running);
-        if matches!(state, TaskbarState::Hidden { .. }) {
-            self.watch_taskbar();
+        let state = self.taskbar_call("hide the taskbar", TASKBAR_WAIT, move |taskbar| {
+            taskbar.hide(running)
+        });
+        if let Some(state) = state {
+            self.watch_taskbar(state);
         }
         self.shown = true;
         self.shadow_deferred = true;
@@ -453,8 +463,48 @@ impl DockController {
 
     fn on_watchdog_lost(&mut self) {
         self.rehide = None;
-        let _ = lock(&self.taskbar).restore();
+        self.taskbar_call("put the taskbar back", TASKBAR_WAIT, |taskbar| {
+            let _ = taskbar.restore();
+        });
         self.place();
+    }
+
+    /// Runs `change` on the taskbar from the Explorer thread, waiting at
+    /// most `wait`: Explorer answers each step, and a hung Explorer mustn't
+    /// freeze the dock. If it takes longer, the dock goes on, and is told
+    /// when it has finished ([`ShellEvent::TaskbarSettled`]).
+    fn taskbar_call<T: Send + 'static>(
+        &self,
+        what: &'static str,
+        wait: Duration,
+        change: impl FnOnce(&mut Taskbar) -> T + Send + 'static,
+    ) -> Option<T> {
+        let taskbar = Arc::clone(&self.taskbar);
+        let dock = self.hwnd.0 as isize;
+        shell_calls::call(
+            what,
+            wait,
+            move || change(&mut lock(&taskbar)),
+            move |_| {
+                info!(
+                    what,
+                    "the taskbar change Explorer was slow to answer has finished"
+                );
+                shell_window::post(
+                    HWND(dock as *mut core::ffi::c_void),
+                    ShellEvent::TaskbarSettled,
+                );
+            },
+        )
+    }
+
+    /// The taskbar's state, unless a change to it is still running.
+    fn taskbar_state(&self) -> Option<TaskbarState> {
+        match self.taskbar.try_lock() {
+            Ok(taskbar) => Some(taskbar.state()),
+            Err(TryLockError::Poisoned(taskbar)) => Some(taskbar.into_inner().state()),
+            Err(TryLockError::WouldBlock) => None,
+        }
     }
 
     fn on_shell_event(&mut self, event: ShellEvent) {
@@ -475,20 +525,34 @@ impl DockController {
             ShellEvent::TaskbarCreated => {
                 info!("Explorer restarted; claiming the dock band again");
                 self.appbar = None;
-                let _ = lock(&self.taskbar).shell_started();
-                self.watch_taskbar();
+                let state = self.taskbar_call("hide the new taskbar", TASKBAR_WAIT, |taskbar| {
+                    taskbar.shell_started()
+                });
+                if let Some(state) = state {
+                    self.watch_taskbar(state);
+                }
                 self.place();
                 crate::tray_icons::rebind();
             }
             ShellEvent::Resumed => {
-                lock(&self.taskbar).reassert();
+                self.taskbar_call("hide the taskbar after sleep", TASKBAR_WAIT, |taskbar| {
+                    taskbar.reassert();
+                });
                 self.place();
             }
             ShellEvent::SessionEnding => {
                 // Sign-out or shutdown: put everything back now. The process
                 // may be ended as soon as this returns.
                 self.rehide = None;
-                let _ = lock(&self.taskbar).restore();
+                self.taskbar_call("put the taskbar back", EXIT_WAIT, |taskbar| {
+                    let _ = taskbar.restore();
+                });
+            }
+            ShellEvent::TaskbarSettled => {
+                if let Some(state) = self.taskbar_state() {
+                    self.watch_taskbar(state);
+                }
+                self.place();
             }
             ShellEvent::SettingsChanged => {
                 // The wallpaper, the app theme, transparency effects or high
@@ -513,9 +577,9 @@ impl DockController {
     }
 
     /// Hooks the current taskbar window so we hear when Windows shows it.
-    fn watch_taskbar(&mut self) {
+    fn watch_taskbar(&mut self, state: TaskbarState) {
         let hidden_full = matches!(
-            lock(&self.taskbar).state(),
+            state,
             TaskbarState::Hidden {
                 mode: kaleo_core::HideMode::Full
             }

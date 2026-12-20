@@ -21,6 +21,7 @@ pub mod radios;
 pub mod rehide;
 pub mod screen;
 pub mod shadow;
+pub mod shell_calls;
 pub mod shell_window;
 pub mod start;
 pub mod startup;
