@@ -68,10 +68,10 @@ function Click-Control([string]$Pattern, [switch]$Right) {
 #
 # The rounds drive the dock as a hand does, with the pointer and plain
 # window checks. UI Automation finds the points once, before the soak
-# (Find-Points): an automation client that asks every round keeps the web
-# view's accessibility objects alive in the browser process until .NET
-# collects them, which reads as the dock growing. probe-uia measures that
-# on its own.
+# (Find-Points): each UI Automation read of the dock grows the web view's
+# browser process (about 2 KB a read, kept even once the client lets go),
+# which would read as the dock growing. probe-uia and probe-uia-collected
+# measure that on its own.
 $script:done = 0
 $script:missed = [ordered]@{ 'Control Center' = 0; previews = 0; menu = 0 }
 $script:points = $null
