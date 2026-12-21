@@ -37,11 +37,12 @@ impl WidgetKind {
     }
 
     /// Every kind, in the order menus list them.
-    pub const ALL: [Self; 4] = [
+    pub const ALL: [Self; 5] = [
         Self::Date,
         Self::AnalogClock,
         Self::WeekNumber,
         Self::Memory,
+        Self::Cpu,
     ];
 }
 
@@ -309,6 +310,27 @@ mod tests {
             layout.items.last().map(|item| (item.id, item.x, item.y)),
             Some((1, 0, 1032 - 164))
         );
+    }
+
+    #[test]
+    fn menus_offer_every_kind() {
+        // A new kind breaks this match until it is counted here, and the
+        // count then fails until the kind is in ALL: without it the dock
+        // menu has no "Add … widget" for it.
+        let kinds = |kind: WidgetKind| match kind {
+            WidgetKind::Date
+            | WidgetKind::AnalogClock
+            | WidgetKind::WeekNumber
+            | WidgetKind::Memory
+            | WidgetKind::Cpu => 5,
+        };
+        assert_eq!(WidgetKind::ALL.len(), kinds(WidgetKind::Date));
+        for (at, kind) in WidgetKind::ALL.iter().enumerate() {
+            assert!(
+                !WidgetKind::ALL[..at].contains(kind),
+                "{kind:?} is listed twice"
+            );
+        }
     }
 
     #[test]
