@@ -64,6 +64,9 @@ pub struct Scenario {
     /// CI can check the hang detector reports each one, its length and its
     /// stack.
     pub freeze: bool,
+    /// Logs every WebView2 process and the pages each renderer holds, 20 s
+    /// after start and every 5 minutes, so CI can tell what each one is.
+    pub processes: bool,
 }
 
 /// After how long, and for how long, the UI thread freezes with `freeze`:
@@ -95,6 +98,7 @@ pub fn parse(spec: &str) -> Scenario {
             None if part == "no-tray-icons" => scenario.no_tray_icons = true,
             None if part == "no-clip" => scenario.no_clip = true,
             None if part == "freeze" => scenario.freeze = true,
+            None if part == "processes" => scenario.processes = true,
             _ => {}
         }
     }
@@ -216,6 +220,28 @@ pub fn start(app: &AppHandle) {
             warn!(%err, "bench: no freeze thread");
         }
     }
+    if scenario.processes {
+        let app = app.clone();
+        let started = std::thread::Builder::new()
+            .name("bench-processes".into())
+            .spawn(move || {
+                let mut wait = std::time::Duration::from_secs(20);
+                loop {
+                    std::thread::sleep(wait);
+                    let on_ui = app.clone();
+                    if app
+                        .run_on_main_thread(move || log_processes(&on_ui))
+                        .is_err()
+                    {
+                        return;
+                    }
+                    wait = std::time::Duration::from_mins(5);
+                }
+            });
+        if let Err(err) = started {
+            warn!(%err, "bench: no process report thread");
+        }
+    }
     if scenario.panic {
         std::thread::spawn(|| {
             std::thread::sleep(std::time::Duration::from_secs(3));
@@ -225,6 +251,71 @@ pub fn start(app: &AppHandle) {
             }
         });
     }
+}
+
+/// Logs every WebView2 process the dock's environment runs, its kind and,
+/// for a renderer, the pages it holds. Main thread.
+fn log_processes(app: &AppHandle) {
+    use tauri::Manager;
+    use webview2_com::GetProcessExtendedInfosCompletedHandler;
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        COREWEBVIEW2_PROCESS_KIND, ICoreWebView2_2, ICoreWebView2Environment13,
+    };
+    use windows::core::{BOOL, Interface, PWSTR};
+
+    let Some(dock) = app.get_webview_window(crate::DOCK_LABEL) else {
+        return;
+    };
+    let _ = dock.with_webview(|webview| {
+        let handler = GetProcessExtendedInfosCompletedHandler::create(Box::new(|result, infos| {
+            result?;
+            let Some(infos) = infos else {
+                return Ok(());
+            };
+            let mut count = 0;
+            // SAFETY: COM calls on the live collection WebView2 handed us;
+            // the out pointers are locals.
+            unsafe { infos.Count(&raw mut count)? };
+            for index in 0..count {
+                let (mut pid, mut kind) = (0, COREWEBVIEW2_PROCESS_KIND::default());
+                let mut pages = Vec::new();
+                // SAFETY: as above, on the items of that collection; each
+                // source string is ours to free (`take_pwstr` frees it).
+                unsafe {
+                    let info = infos.GetValueAtIndex(index)?;
+                    let process = info.ProcessInfo()?;
+                    process.ProcessId(&raw mut pid)?;
+                    process.Kind(&raw mut kind)?;
+                    let frames = info.AssociatedFrameInfos()?.GetIterator()?;
+                    let mut more = BOOL::default();
+                    frames.HasCurrent(&raw mut more)?;
+                    while more.as_bool() {
+                        let mut source = PWSTR::null();
+                        frames.GetCurrent()?.Source(&raw mut source)?;
+                        pages.push(webview2_com::take_pwstr(source));
+                        frames.MoveNext(&raw mut more)?;
+                    }
+                }
+                info!(pid, kind = kind.0, ?pages, "bench: WebView2 process");
+            }
+            Ok(())
+        }));
+        // SAFETY: COM calls on the live controller, on the UI thread where
+        // `with_webview` runs this closure; the handler outlives the call
+        // (WebView2 holds a reference).
+        let asked = unsafe {
+            webview
+                .controller()
+                .CoreWebView2()
+                .and_then(|core| core.cast::<ICoreWebView2_2>())
+                .and_then(|core| core.Environment())
+                .and_then(|environment| environment.cast::<ICoreWebView2Environment13>())
+                .and_then(|environment| environment.GetProcessExtendedInfos(&handler))
+        };
+        if let Err(err) = asked {
+            warn!(%err, "bench: no WebView2 process list");
+        }
+    });
 }
 
 /// The freeze itself, kept a function of its own so it names the stack.
@@ -466,7 +557,7 @@ mod tests {
         assert_eq!(parse(""), Scenario::default());
         assert_eq!(
             parse(
-                "webviews=3, memory-normal,renderer-limit,native,hover-probe,no-shadow,no-apps,no-flyout,no-tray-icons,no-clip,freeze"
+                "webviews=3, memory-normal,renderer-limit,native,hover-probe,no-shadow,no-apps,no-flyout,no-tray-icons,no-clip,freeze,processes"
             ),
             Scenario {
                 extra_webviews: 3,
@@ -481,6 +572,7 @@ mod tests {
                 no_tray_icons: true,
                 no_clip: true,
                 freeze: true,
+                processes: true,
             }
         );
         assert_eq!(parse("webviews=x").extra_webviews, 0);

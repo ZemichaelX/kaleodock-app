@@ -19,6 +19,19 @@
 #                  Automation client reading the whole dock, with or without
 #                  letting go of what it read), to find which one makes
 #                  memory grow. Reported, not judged.
+#
+# The budget, 150 MB, is for the whole process tree: the app, the watchdog
+# and every WebView2 process (browser, renderers, GPU, utility, crash
+# handler). In the hour-long runs every reading must stay under it in
+# private memory (committed, Task Manager's Commit size, summed), in the
+# private working set (Task Manager's Memory column, summed) and in the
+# working set with shared pages split between the processes sharing them
+# (Memory.ps1). Where there are points to use (active), the dock is also
+# read in use at minute 0, 10 and the end: the pointer on it and the
+# Control Center open.
+#
+# -BenchDir/-Bench run the bench build with WebView2 options instead
+# (bench.rs), to measure what each saves. Reported, not judged.
 param(
     [Parameter(Mandatory)] [string]$Installer,
     [Parameter(Mandatory)] [ValidateSet('idle', 'active', 'probe-control-center', 'probe-previews', 'probe-menu', 'probe-memory-level', 'probe-uia', 'probe-uia-collected')] [string]$Mode,
@@ -26,7 +39,10 @@ param(
     [int]$EveryMinutes = 5,
     [int]$JudgeMinutes = 20,
     [double]$MaxSlopeMBPerMinute = 0.1,
-    [string]$OutDir = (Join-Path $env:RUNNER_TEMP 'memory-soak')
+    [string]$OutDir = (Join-Path $env:RUNNER_TEMP 'memory-soak'),
+    [double]$BudgetMB = 150,
+    [string]$BenchDir = '',
+    [string]$Bench = ''
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\Kaleo.ps1"
@@ -186,6 +202,13 @@ $dock = Find-InstalledDock
 Get-Process kaleo-dock -ErrorAction SilentlyContinue | ForEach-Object {
     Start-Process -FilePath $dock -ArgumentList '--quit' -Wait
 }
+$judged = $Mode -in @('idle', 'active') -and -not $BenchDir
+$name = $Mode
+if ($BenchDir) {
+    $dock = Join-Path $BenchDir 'kaleo-dock-bench.exe'
+    $name = "$Mode, bench $Bench"
+}
+$fileName = ($name -replace '[^\w]+', '-').Trim('-')
 Start-Sleep -Seconds 3
 
 # Previews need an app with several windows; both modes have the same apps.
@@ -198,9 +221,23 @@ $opened = @(1..2 | ForEach-Object {
     })
 Start-Sleep -Seconds 2
 
-$run = Start-Dock $dock
+$run = Start-Dock $dock $Bench
 $clock = [Diagnostics.Stopwatch]::StartNew()
 $samples = [System.Collections.Generic.List[object]]::new()
+$inUse = [System.Collections.Generic.List[object]]::new()
+# In use: the pointer on the dock and the Control Center open, read 2 s on.
+function Read-InUse([int]$Minute) {
+    if ($null -eq $script:points) { return }
+    try {
+        Click-At $script:points.Network
+        Wait-Until -TimeoutMs 5000 -What 'the Control Center' -Condition { Test-PanelShown } | Out-Null
+        Start-Sleep -Seconds 2
+        $inUse.Add((Get-MemorySample "$Mode, $Minute min, in use" $run.Process.Id $clock.Elapsed.TotalSeconds))
+        Click-At $script:points.Network
+        Wait-Until -TimeoutMs 3000 -What 'the Control Center closes' -Condition { -not (Test-PanelShown) } | Out-Null
+    } catch { Write-Host "  in-use reading at minute $Minute missed: $($_.Exception.Message)" }
+    Move-Pointer 0 0
+}
 try {
     if ($Mode -ne 'idle' -and $Mode -notlike 'probe-uia*') {
         Wait-Until -TimeoutMs 15000 -What 'the dock drawn' -Condition { $null -ne (Find-Control '^Notepad, \d+ windows') } | Out-Null
@@ -208,6 +245,7 @@ try {
     }
     Start-Sleep -Seconds ([int][math]::Max(1, 30 - $clock.Elapsed.TotalSeconds))
     $samples.Add((Get-MemorySample "$Mode, 0 min" $run.Process.Id $clock.Elapsed.TotalSeconds))
+    Read-InUse 0
     for ($minute = $EveryMinutes; $minute -le $Minutes; $minute += $EveryMinutes) {
         $readAt = $minute * 60 + 30
         # Use until 15 s before the reading, then leave it alone.
@@ -222,6 +260,7 @@ try {
         if ($left -gt 0) { Start-Sleep -Seconds ([int][math]::Ceiling($left)) }
         if ($run.Process.HasExited) { throw "the dock ended during the soak (exit code $($run.Process.ExitCode))" }
         $samples.Add((Get-MemorySample "$Mode, $minute min" $run.Process.Id $clock.Elapsed.TotalSeconds))
+        if ($minute -eq 10 -or $minute + $EveryMinutes -gt $Minutes) { Read-InUse $minute }
     }
 } finally {
     if (-not $run.Process.HasExited) { Stop-Dock $dock $run.Process }
@@ -268,10 +307,35 @@ $per100 = if ($script:done -gt 0) { ($end.CommitMB - $first.CommitMB) * 100 / $s
 $use = if ($Mode -eq 'idle') { 'Left alone.' } else {
     "Rounds of use: $script:done. Missed: $(($script:missed.GetEnumerator() | ForEach-Object { "$($_.Key) $($_.Value)" }) -join ', '). Committed memory from minute $EveryMinutes on: $('{0:+0.0;-0.0;0}' -f $per100) MB per 100 rounds."
 }
+# The whole tree against the budget: at start, at 10 minutes and at the
+# end, idle and in use.
+function Get-Minute($Sample) { [math]::Round(($Sample.AtSeconds - 30) / 60) }
+$marks = @($samples | Where-Object { (Get-Minute $_) -in @(0, 10, (Get-Minute $samples[$samples.Count - 1])) })
+$treeRows = foreach ($s in (@($marks) + @($inUse) | Sort-Object AtSeconds)) {
+    $how = if ($s.When -like '*in use') { 'in use' } else { 'idle' }
+    "| $(Get-Minute $s) | $how | $($s.Processes) | $($s.CommitMB) | $($s.PrivateWsMB) | $($s.SharedSplitMB) | $($s.WorkingSetMB) |"
+}
+$readings = @($samples) + @($inUse)
+$over = @($readings | Where-Object { $_.CommitMB -ge $BudgetMB -or $_.PrivateWsMB -ge $BudgetMB -or $_.SharedSplitMB -ge $BudgetMB })
+$peak = [pscustomobject]@{
+    CommitMB = ($readings | Measure-Object CommitMB -Maximum).Maximum
+    PrivateWsMB = ($readings | Measure-Object PrivateWsMB -Maximum).Maximum
+    SharedSplitMB = ($readings | Measure-Object SharedSplitMB -Maximum).Maximum
+}
+$budgetLine = if ($over.Count) { "**Over $BudgetMB MB** at: $(($over | ForEach-Object { $_.When }) -join '; ')." } else { "Every reading under $BudgetMB MB. Highest: private memory $($peak.CommitMB) MB, private working set $($peak.PrivateWsMB) MB, working set (shared pages split) $($peak.SharedSplitMB) MB." }
+
 $summary = @"
-### Memory over $Minutes minutes ($Mode)
+### Memory over $Minutes minutes ($name)
 
 $use
+
+The whole process tree (the app, the watchdog, every WebView2 process), MB. Private memory: committed, Task Manager's Commit size. Private WS: Task Manager's Memory column. Working set: everything in RAM; "shared split" divides each shared page between the processes that share it, "summed" counts it once per process.
+
+| Minute | Dock | Processes | Private memory | Private WS | Working set, shared split | Working set, summed |
+|---|---|---|---|---|---|---|
+$($treeRows -join "`n")
+
+$budgetLine
 
 $header
 $rule
@@ -287,20 +351,26 @@ Write-Host $summary
 if ($env:GITHUB_STEP_SUMMARY) { $summary | Out-File -Append $env:GITHUB_STEP_SUMMARY }
 [pscustomobject]@{
     Mode = $Mode
+    Bench = $Bench
     Samples = $samples
+    InUse = $inUse
     WsSlope = $wsSlope
     CommitSlope = $commitSlope
     Growth = $growth
     Rounds = $script:done
     Missed = $script:missed
-} | ConvertTo-Json -Depth 5 | Set-Content (Join-Path $OutDir "memory-soak-$Mode.json")
+} | ConvertTo-Json -Depth 5 | Set-Content (Join-Path $OutDir "memory-soak-$fileName.json")
 
 if ($Mode -eq 'active' -and $script:done -gt 0) {
     $missedAll = ($script:missed.Values | Measure-Object -Sum).Sum
     if ($missedAll -gt $script:done * 3 / 10) { throw "the dock missed $missedAll of $($script:done * 3) panel, preview and menu opens; the soak didn't exercise it" }
 }
-# A probe finds what grows; only the hour-long runs are judged.
-if ($Mode -like 'probe-*') { return }
+# A probe finds what grows and a bench run what an option saves; only the
+# hour-long runs of the shipped build are judged.
+if (-not $judged) { return }
+if ($over.Count) {
+    throw "the dock's process tree went over $BudgetMB MB: $(($over | ForEach-Object { "$($_.When): private $($_.CommitMB), private WS $($_.PrivateWsMB), working set $($_.SharedSplitMB)" }) -join '; ')"
+}
 if ($verdict -ne 'levelled off') {
     throw "memory still rises over the last $JudgeMinutes minutes ($('{0:+0.000}' -f $wsSlope) MB/min working set, $('{0:+0.000}' -f $commitSlope) MB/min committed); most growth in $($most.Role)"
 }

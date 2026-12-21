@@ -402,11 +402,12 @@ jobs:
         run: ./scripts/ci/ui-stalls.ps1
 
   memory-soak:
-    # 13.6 MB at start was 32.9 MB at 10 minutes: an hour shows whether it
-    # levels off, left alone and in use.
-    # The probes repeat one action for 20 minutes to find which one makes
-    # memory grow.
-    name: Memory (${{ matrix.mode }}, ${{ matrix.minutes }} min)
+    # The whole process tree over an hour, left alone and in use: does it
+    # level off, and does it stay under 150 MB. The UI Automation probes
+    # keep measuring what a screen reader's reads cost WebView2. The bench
+    # runs measure, in use for 20 minutes, what each WebView2 option saves
+    # and which pages each renderer holds.
+    name: Memory (${{ matrix.mode }}, ${{ matrix.minutes }} min${{ matrix.bench && format(', bench {0}', matrix.bench) || '' }})
     needs: windows
     runs-on: windows-2025
     timeout-minutes: 90
@@ -414,14 +415,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { mode: idle, minutes: 60, every: 5 }
-          - { mode: active, minutes: 60, every: 5 }
-          - { mode: probe-control-center, minutes: 20, every: 2 }
-          - { mode: probe-previews, minutes: 20, every: 2 }
-          - { mode: probe-menu, minutes: 20, every: 2 }
-          - { mode: probe-memory-level, minutes: 20, every: 2 }
-          - { mode: probe-uia, minutes: 20, every: 2 }
-          - { mode: probe-uia-collected, minutes: 20, every: 2 }
+          - { mode: idle, minutes: 60, every: 5, bench: '' }
+          - { mode: active, minutes: 60, every: 5, bench: '' }
+          - { mode: probe-uia, minutes: 20, every: 2, bench: '' }
+          - { mode: probe-uia-collected, minutes: 20, every: 2, bench: '' }
+          - { mode: active, minutes: 20, every: 5, bench: 'renderer-limit,processes' }
+          - { mode: active, minutes: 20, every: 5, bench: 'renderer-limit,processes,off=SpareRendererForSitePerProcess' }
+          - { mode: active, minutes: 20, every: 5, bench: 'renderer-limit,processes,switch=--js-flags=--max-semi-space-size=1' }
+          - { mode: active, minutes: 20, every: 5, bench: 'renderer-limit,processes,switch=--js-flags=--optimize-for-size' }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -432,20 +433,29 @@ jobs:
         with:
           name: kaleo-dock-installer
           path: installer
+      - uses: actions/download-artifact@v4
+        if: matrix.bench != ''
+        with:
+          name: kaleo-dock-bench
+          path: bench-build
       - name: Read the memory as it runs
         shell: pwsh
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
-          ./scripts/ci/memory-soak.ps1 -Installer $installer -Mode ${{ matrix.mode }} -Minutes ${{ matrix.minutes }} -EveryMinutes ${{ matrix.every }} -OutDir "$env:RUNNER_TEMP/memory-soak"
+          $bench = @{}
+          if ('${{ matrix.bench }}') { $bench = @{ BenchDir = (Resolve-Path bench-build).Path; Bench = '${{ matrix.bench }}' } }
+          ./scripts/ci/memory-soak.ps1 -Installer $installer -Mode ${{ matrix.mode }} -Minutes ${{ matrix.minutes }} -EveryMinutes ${{ matrix.every }} -OutDir "$env:RUNNER_TEMP/memory-soak" @bench
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: memory-soak-${{ matrix.mode }}
+          name: memory-soak-${{ strategy.job-index }}
           path: ${{ runner.temp }}/memory-soak/
       - name: Logs
         if: always()
         shell: pwsh
-        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 60 }
+        run: |
+          Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -Filter 'kaleo*.log' -ErrorAction SilentlyContinue | ForEach-Object { Select-String -Path $_.FullName -Pattern 'bench: WebView2 process' } | ForEach-Object { $_.Line }
+          Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 60 }
       - name: UI stalls (fails on any over 1 s)
         if: always()
         shell: pwsh
