@@ -8,13 +8,14 @@
 
 use serde::{Deserialize, Serialize};
 
-/// A widget kind the app can draw. Step 7 brings the platform with Date and
-/// Analog clock; the rest of the launch set follows them.
+/// A widget kind the app can draw. Step 7 brings the platform with Date,
+/// Analog clock and Week number; the rest of the launch set follows them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum WidgetKind {
     Date,
     AnalogClock,
+    WeekNumber,
 }
 
 impl WidgetKind {
@@ -24,11 +25,12 @@ impl WidgetKind {
         match self {
             Self::Date => "Date",
             Self::AnalogClock => "Analog clock",
+            Self::WeekNumber => "Week number",
         }
     }
 
     /// Every kind, in the order menus list them.
-    pub const ALL: [Self; 2] = [Self::Date, Self::AnalogClock];
+    pub const ALL: [Self; 3] = [Self::Date, Self::AnalogClock, Self::WeekNumber];
 }
 
 /// S, M or L.

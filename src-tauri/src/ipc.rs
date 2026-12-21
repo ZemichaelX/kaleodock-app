@@ -1143,6 +1143,7 @@ pub struct MenuView {
 pub enum WidgetKind {
     Date,
     AnalogClock,
+    WeekNumber,
 }
 
 impl From<kaleo_core::widgets::WidgetKind> for WidgetKind {
@@ -1150,6 +1151,7 @@ impl From<kaleo_core::widgets::WidgetKind> for WidgetKind {
         match kind {
             kaleo_core::widgets::WidgetKind::Date => Self::Date,
             kaleo_core::widgets::WidgetKind::AnalogClock => Self::AnalogClock,
+            kaleo_core::widgets::WidgetKind::WeekNumber => Self::WeekNumber,
         }
     }
 }

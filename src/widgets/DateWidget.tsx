@@ -1,8 +1,8 @@
-import { useEffect, useState } from "react";
 import { Icon } from "../design/Icon";
 import type { CalendarView, WidgetSize } from "../ipc/bindings";
-import { asDate, dayOfYear, weekday, daysInYear, monthGrid, sameDay, today, untilMidnight, weekNumber, weekOf } from "./calendar";
+import { asDate, dayOfYear, weekday, daysInYear, monthGrid, sameDay, weekNumber, weekOf } from "./calendar";
 import type { Day, WeekRule } from "./calendar";
+import { useToday } from "./useToday";
 
 interface DateWidgetProps {
   size: WidgetSize;
@@ -11,30 +11,6 @@ interface DateWidgetProps {
   day?: Day;
 }
 
-/** Today, moving on at midnight (one timer a day, no polling). */
-function useToday(fixed: Day | undefined): Day {
-  const [day, setDay] = useState<Day>(() => fixed ?? today());
-  useEffect(() => {
-    if (fixed) return undefined;
-    let timer = 0;
-    const next = () => {
-      setDay(today());
-      timer = window.setTimeout(next, untilMidnight());
-    };
-    timer = window.setTimeout(next, untilMidnight());
-    // The PC slept through midnight: the timer fires late, but a page that
-    // comes back visible checks at once.
-    const wake = () => {
-      if (document.visibilityState === "visible") setDay(today());
-    };
-    document.addEventListener("visibilitychange", wake);
-    return () => {
-      window.clearTimeout(timer);
-      document.removeEventListener("visibilitychange", wake);
-    };
-  }, [fixed]);
-  return fixed ?? day;
-}
 
 function formatter(locale: string, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
   try {

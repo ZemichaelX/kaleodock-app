@@ -71,6 +71,8 @@ const USED = {
   calendar: ["line", [16]],
   // Analog clock M (Figma 169:111): the place beside the time.
   "map-pin": ["line", [16]],
+  // Week number (Figma 171:1259): the widget's heading.
+  "calendar-week": ["line", [20]],
 };
 
 function marks(file) {
