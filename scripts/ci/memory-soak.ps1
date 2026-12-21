@@ -23,10 +23,14 @@
 # The budget, 150 MB, is for the whole process tree: the app, the watchdog
 # and every WebView2 process (browser, renderers, GPU, utility, crash
 # handler). In the hour-long runs every reading must stay under it in
-# private memory (committed, Task Manager's Commit size, summed), in the
-# private working set (Task Manager's Memory column, summed) and in the
-# working set with shared pages split between the processes sharing them
-# (Memory.ps1). Where there are points to use (active), the dock is also
+# private memory (committed, Task Manager's Commit size, summed) and in the
+# private working set (Task Manager's Memory column, summed): the memory
+# that is the dock's alone. The working set with shared pages split between
+# the processes sharing them (Memory.ps1) and the summed working set are
+# reported beside them, not judged: both count pages the dock's processes
+# share with each other and with every other WebView2 app (its runtime's
+# code), and the summed one counts each shared page once per process. Where
+# there are points to use (active), the dock is also
 # read in use at minute 0, 10 and the end: the pointer on it and the
 # Control Center open.
 #
@@ -316,13 +320,13 @@ $treeRows = foreach ($s in (@($marks) + @($inUse) | Sort-Object AtSeconds)) {
     "| $(Get-Minute $s) | $how | $($s.Processes) | $($s.CommitMB) | $($s.PrivateWsMB) | $($s.SharedSplitMB) | $($s.WorkingSetMB) |"
 }
 $readings = @($samples) + @($inUse)
-$over = @($readings | Where-Object { $_.CommitMB -ge $BudgetMB -or $_.PrivateWsMB -ge $BudgetMB -or $_.SharedSplitMB -ge $BudgetMB })
+$over = @($readings | Where-Object { $_.CommitMB -ge $BudgetMB -or $_.PrivateWsMB -ge $BudgetMB })
 $peak = [pscustomobject]@{
     CommitMB = ($readings | Measure-Object CommitMB -Maximum).Maximum
     PrivateWsMB = ($readings | Measure-Object PrivateWsMB -Maximum).Maximum
     SharedSplitMB = ($readings | Measure-Object SharedSplitMB -Maximum).Maximum
 }
-$budgetLine = if ($over.Count) { "**Over $BudgetMB MB** at: $(($over | ForEach-Object { $_.When }) -join '; ')." } else { "Every reading under $BudgetMB MB. Highest: private memory $($peak.CommitMB) MB, private working set $($peak.PrivateWsMB) MB, working set (shared pages split) $($peak.SharedSplitMB) MB." }
+$budgetLine = if ($over.Count) { "**Over $BudgetMB MB** at: $(($over | ForEach-Object { $_.When }) -join '; ')." } else { "Every reading under $BudgetMB MB in private memory and private working set. Highest: private memory $($peak.CommitMB) MB, private working set $($peak.PrivateWsMB) MB; working set with shared pages split (reported, not judged) $($peak.SharedSplitMB) MB." }
 
 $summary = @"
 ### Memory over $Minutes minutes ($name)
@@ -369,7 +373,7 @@ if ($Mode -eq 'active' -and $script:done -gt 0) {
 # hour-long runs of the shipped build are judged.
 if (-not $judged) { return }
 if ($over.Count) {
-    throw "the dock's process tree went over $BudgetMB MB: $(($over | ForEach-Object { "$($_.When): private $($_.CommitMB), private WS $($_.PrivateWsMB), working set $($_.SharedSplitMB)" }) -join '; ')"
+    throw "the dock's process tree went over $BudgetMB MB: $(($over | ForEach-Object { "$($_.When): private $($_.CommitMB), private WS $($_.PrivateWsMB)" }) -join '; ')"
 }
 if ($verdict -ne 'levelled off') {
     throw "memory still rises over the last $JudgeMinutes minutes ($('{0:+0.000}' -f $wsSlope) MB/min working set, $('{0:+0.000}' -f $commitSlope) MB/min committed); most growth in $($most.Role)"

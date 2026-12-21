@@ -79,11 +79,14 @@ const DISABLED_FEATURES: &[&str] = &["msWebOOUI", "msPdfOOUI", "msSmartScreenPro
 /// local files.
 const ENABLED_FEATURES: &[&str] = &["NetworkServiceInProcess2"];
 
-/// Every Kaleo surface shares one renderer process. Measured on CI, a second
-/// web view costs about 4 MB this way instead of about 19 MB. The trade-off:
-/// a renderer crash takes every surface down at once, so they are reloaded
-/// together.
-const SHARED_RENDERER: &str = "--renderer-process-limit=1";
+/// Every Kaleo surface shares one renderer process. The limit alone left the
+/// dock's page and the popups' page in a renderer each (WebView2's own
+/// process list, CI); `--process-per-site` puts every page of our one site
+/// in one. Measured on CI over 20 minutes in use, the whole process tree's
+/// private memory: 161 to 164 MB with the limit alone, 128 to 130 MB with
+/// both (7 processes, not 8). The trade-off: a renderer crash takes every
+/// surface down at once, so they are reloaded together.
+const SHARED_RENDERER: &[&str] = &["--renderer-process-limit=1", "--process-per-site"];
 
 /// WebView2 options on top of the shipped ones (the bench build measures
 /// each).
@@ -107,6 +110,12 @@ pub fn browser_args() -> String {
     );
     #[cfg(not(feature = "bench"))]
     let (extra, shared) = (BrowserExtras::default(), true);
+    compose_args(extra, shared)
+}
+
+/// The command line from the shipped options, `extra` on top, with the
+/// shared-renderer switches when `shared`.
+fn compose_args(extra: BrowserExtras, shared: bool) -> String {
     let off = DISABLED_FEATURES
         .iter()
         .map(|&feature| feature.to_owned())
@@ -120,7 +129,10 @@ pub fn browser_args() -> String {
         off.collect::<Vec<_>>().join(","),
         on.collect::<Vec<_>>().join(",")
     );
-    let shared = shared.then(|| SHARED_RENDERER.to_owned());
+    let shared = SHARED_RENDERER
+        .iter()
+        .filter(|_| shared)
+        .map(|&switch| switch.to_owned());
     for switch in extra.switches.into_iter().chain(shared) {
         args.push(' ');
         args.push_str(&switch);
@@ -968,5 +980,30 @@ impl DockController {
         } else {
             shadow.hide();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{BrowserExtras, compose_args};
+
+    #[test]
+    fn every_page_shares_one_renderer() {
+        let args = compose_args(BrowserExtras::default(), true);
+        assert!(args.contains(" --renderer-process-limit=1"), "{args}");
+        assert!(args.contains(" --process-per-site"), "{args}");
+    }
+
+    #[test]
+    fn extra_options_join_the_one_feature_lists() {
+        let extra = BrowserExtras {
+            off: vec!["A".into()],
+            on: vec!["B".into()],
+            switches: vec!["--x".into()],
+        };
+        let args = compose_args(extra, false);
+        assert!(args.starts_with("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,A --enable-features=NetworkServiceInProcess2,B"), "{args}");
+        assert!(args.ends_with(" --x"), "{args}");
+        assert!(!args.contains("--process-per-site"), "{args}");
     }
 }

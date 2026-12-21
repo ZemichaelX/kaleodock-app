@@ -262,19 +262,28 @@ painted. The job prints them side by side for every run, and for any start
 over 1 s names the step where it fell behind ("Starts over 1 s" in the job
 summary).
 
-How to read the memory columns:
+How to read the memory columns. Every one is summed over the whole process
+tree: the app, the watchdog and every WebView2 process (browser, renderer,
+GPU, utility, crash handler).
+- **Private bytes** (commit, Task Manager's Commit size): memory the
+  processes have reserved for themselves, in RAM or paged out. Held to the
+  150 MB budget.
 - **Private working set**: what Task Manager's Memory column shows, the
-  memory a user sees the app use. The 150 MB budget is held to this, summed
-  over every Kaleo process (the app, the watchdog and every WebView2
-  process). The perf job reads it at idle after start-up and again 10
-  minutes after start, after the dock has been used (tooltips, previews, a
-  menu), and fails over 150 MB ("Memory as Task Manager shows it" in the
-  job summary).
-- **Private bytes** (commit): memory the processes have reserved for
-  themselves, which Windows can page out. Reported beside it, not held to
-  the budget.
-- **Working set**: pages in RAM right now, shared ones (system DLLs) counted
-  in each process.
+  part of the private bytes in RAM right now. Held to the 150 MB budget.
+- **Working set, shared pages split**: pages in RAM, each shared page
+  divided between the processes that share it. Reported, not held to the
+  budget: it counts pages the dock's processes share with each other and
+  with every other WebView2 app (its runtime's code), which Windows drops
+  first when memory runs short.
+- **Working set, summed**: each process's working set added up, so a page
+  shared by five processes counts five times. Reported, not held to the
+  budget.
+
+The hour-long memory runs (`memory-soak` in CI) read all four every 5
+minutes, idle and in use, and also with the dock in use (the pointer on it,
+the Control Center open) at minute 0, 10 and 60. They fail on any reading of
+the first two at or over 150 MB, or if memory still rises over the last 20
+minutes.
 
 ### Start-up and idle cost of what ships
 
@@ -402,15 +411,53 @@ What the numbers decided:
   dock that was never trimmed (12.5 against 14.1 ms median in this run; the
   two trade places between runs), far inside the 100 ms budget. The switch
   back to Normal itself takes under 0.1 ms on the UI thread.
-- **One renderer for every web view** (`--renderer-process-limit=1`). At
-  Normal, one extra web view costs about 19 MB of private working set in its
-  own renderer and about 5 MB in the shared one, so the Island and toast
-  (step 5) will share it. At idle (Low) the difference all but disappears.
+- **One renderer for every web view** (`--renderer-process-limit=1` and
+  `--process-per-site`). At Normal, one extra web view costs about 19 MB of
+  private working set in its own renderer and about 5 MB in the shared one,
+  so the Island and toast will share it. At idle (Low) the difference all
+  but disappears. The limit alone did not put the dock's page and the
+  popups' page together: WebView2's own process list showed a renderer each
+  (step 6). `--process-per-site` does, measured below.
 - **Native shadow.** No measurable CPU at idle. The compositor holds the
   504 KB bitmap (+0.5 MB in DWM), and our process keeps 0.2 to 1.6 MB more
   between runs, most likely the render's scratch memory that the heap holds
   on to. Its one-off render runs just after the dock appears, so it doesn't
   delay start-up.
+
+### The whole process tree over an hour (step 6)
+
+CI, the installed build at 4624d51 (before `--process-per-site`), private
+bytes and the two working sets, in MB, summed over every process:
+
+| Run | Minute | Private bytes | Private working set | Working set, shared split | Working set, summed |
+|---|---|---|---|---|---|
+| Idle | 0 | 131.0 | 71.9 | 185.2 | 313.8 |
+| Idle | 10 | 129.7 | 32.0 | 63.0 | 109.7 |
+| Idle | 60 | 128.2 | 29.7 | 60.9 | 102.9 |
+| In use | 0 | 135.4 | 77.5 | 199.6 | 350.6 |
+| In use | 10 | 155.9 | 40.9 | 86.0 | 137.5 |
+| In use | 60 | 164.2 | 41.4 | 84.9 | 134.7 |
+
+Both level off. In use, the two renderers grew from 30 and 23 MB of private
+bytes to 45 and 41 MB and held there; the browser process (38 MB), the GPU
+process (12.5), the dock (14) and the storage utility (7.4) stayed flat.
+The renderers held one page each: the dock's and the popups'.
+
+Each option on its own, the bench build in use for 20 minutes (private
+bytes of the whole tree at minute 20, in use):
+
+| Option | Processes | Private bytes | Renderers |
+|---|---|---|---|
+| Shipped at 4624d51 (`--renderer-process-limit=1`), two runs | 8 | 163.7, 159.1 | 45.4 + 40.2, 41.8 + 38.0 |
+| No spare renderer (`SpareRendererForSitePerProcess` off) | 8 | 157.0 | 41.3 + 37.6 |
+| Smaller V8 young space (`--max-semi-space-size=1`) | 8 | 162.0 | 45.6 + 38.5 |
+| One renderer per site (`--process-per-site`) | 7 | 129.9 | 52.2 |
+| `--process-per-site` and the smaller young space | 7 | 125.8 | 48.2 |
+
+`--process-per-site` ships: one renderer holds both pages, which saves about
+34 MB in use. The other two land within 5 MB of the shipped build, the
+spread between two runs of the same build here (163.7 and 159.1 MB), so they
+stay out.
 
 ## Tone (Auto)
 

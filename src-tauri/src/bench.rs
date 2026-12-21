@@ -2,8 +2,8 @@
 //! WebView2 options chosen by the `KALEO_BENCH` variable, so CI can measure
 //! what each window architecture costs before we commit to one. Example:
 //! `KALEO_BENCH=webviews=1,renderer-limit`. The bench build leaves out the
-//! shipped shared-renderer switch unless `renderer-limit` is given, so each
-//! run shows what that switch saves.
+//! shipped shared-renderer switches unless `renderer-limit` is given, so each
+//! run shows what those switches save.
 //!
 //! Never shipped, so the Win32 setup below uses grouped unsafe blocks rather
 //! than one wrapper per call.
@@ -140,7 +140,7 @@ pub fn browser_extras() -> BrowserExtras {
         .unwrap_or_default()
 }
 
-/// Bench runs without the shipped shared-renderer switch unless asked, so
+/// Bench runs without the shipped shared-renderer switches unless asked, so
 /// the comparison shows what it saves.
 pub fn renderer_limit() -> bool {
     scenario().renderer_limit

@@ -405,8 +405,9 @@ jobs:
     # The whole process tree over an hour, left alone and in use: does it
     # level off, and does it stay under 150 MB. The UI Automation probes
     # keep measuring what a screen reader's reads cost WebView2. The bench
-    # runs measure, in use for 20 minutes, what each WebView2 option saves
-    # and which pages each renderer holds.
+    # run lists, in use for 20 minutes, each WebView2 process and the pages
+    # each renderer holds (one renderer, both pages, with the shipped
+    # options).
     name: Memory (${{ matrix.mode }}, ${{ matrix.minutes }} min${{ matrix.bench && format(', bench {0}', matrix.bench) || '' }})
     needs: windows
     runs-on: windows-2025
@@ -419,12 +420,7 @@ jobs:
           - { mode: active, minutes: 60, every: 5, bench: '' }
           - { mode: probe-uia, minutes: 20, every: 2, bench: '' }
           - { mode: probe-uia-collected, minutes: 20, every: 2, bench: '' }
-          - { mode: active, minutes: 20, every: 5, bench: 'renderer-limit' }
           - { mode: active, minutes: 20, every: 5, bench: 'renderer-limit,processes' }
-          - { mode: active, minutes: 20, every: 5, bench: 'renderer-limit,switch=--process-per-site' }
-          - { mode: active, minutes: 20, every: 5, bench: 'renderer-limit,off=SpareRendererForSitePerProcess' }
-          - { mode: active, minutes: 20, every: 5, bench: 'renderer-limit,switch=--js-flags=--max-semi-space-size=1' }
-          - { mode: active, minutes: 20, every: 5, bench: 'renderer-limit,switch=--process-per-site+--js-flags=--max-semi-space-size=1' }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
