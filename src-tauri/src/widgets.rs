@@ -101,10 +101,12 @@ pub fn settings_changed() {
 
 fn read_calendar() -> CalendarView {
     let calendar = desktop_layer::calendar();
+    let format = clock::format();
     CalendarView {
-        locale: clock::format().locale,
+        locale: format.locale,
         first_day: calendar.first_day,
         first_week: calendar.first_week,
+        hour12: format.hour12,
     }
 }
 

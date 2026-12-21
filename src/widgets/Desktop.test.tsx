@@ -6,7 +6,7 @@ import { Desktop } from "./Desktop";
 
 const base: WidgetsView = {
   items: [{ id: 1, kind: "date", size: "M", x: 600, y: 24 }],
-  calendar: { locale: "en-GB", firstDay: 0, firstWeek: 2 },
+  calendar: { locale: "en-GB", firstDay: 0, firstWeek: 2, hour12: false },
 };
 
 function fakeCore(view: WidgetsView) {
