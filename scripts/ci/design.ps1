@@ -124,6 +124,14 @@ function Send-Keys([byte[]]$Keys) {
     foreach ($key in $Keys) { [KaleoCi.Design]::keybd_event($key, 0, ((& $extended $key) -bor 2), [UIntPtr]::Zero) }
 }
 
+# Types letters and spaces into whatever has the keyboard.
+function Send-Text([string]$Text) {
+    foreach ($ch in $Text.ToUpperInvariant().ToCharArray()) {
+        Send-Keys @([byte][char]$ch)
+        Start-Sleep -Milliseconds 40
+    }
+}
+
 function Save-Region([int]$Left, [int]$Top, [int]$Right, [int]$Bottom, [string]$Name) {
     $screen = Get-MonitorRect (Get-DockHwnd)
     $Left = [Math]::Max($screen.Left, $Left); $Top = [Math]::Max($screen.Top, $Top)
@@ -1258,6 +1266,17 @@ function Test-Widgets {
                 [pscustomobject]@{ id = 3; kind = 'focus'; size = 'L'; x = 564; y = 24 }
             )
         }
+        # Weather: New York from MET Norway, live; on light 100% L's city
+        # search finds Nairobi and M then shows it.
+        [pscustomobject]@{
+            Shot = 'k-weather'
+            Names = @('Weather widget')
+            Items = @(
+                [pscustomobject]@{ id = 1; kind = 'weather'; size = 'S'; x = 24; y = 24 }
+                [pscustomobject]@{ id = 2; kind = 'weather'; size = 'M'; x = 204; y = 24 }
+                [pscustomobject]@{ id = 3; kind = 'weather'; size = 'L'; x = 564; y = 24 }
+            )
+        }
     )
     try {
         foreach ($set in $sets) {
@@ -1432,6 +1451,36 @@ function Test-Widgets {
                                     $box = $_.Current.BoundingRectangle
                                     Send-Click ([int]($box.X + $box.Width / 2)) ([int]($box.Y + $box.Height / 2))
                                 }
+                            }
+                        } elseif ($set.Shot -eq 'k-weather') {
+                            $named = { param([string]$Name) @($root.FindAll($Tree::Descendants, (New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, $Name)))) }
+                            # Live from MET Norway. Light 100% then moves M
+                            # to Nairobi, which M keeps for the shots after.
+                            Wait-Until -TimeoutMs 30000 -What 'MET Norway read in all three' -Condition {
+                                $texts = $root.FindAll($Tree::Descendants, [Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name }
+                                (& $named 'Weather: MET Norway').Count -eq 1 -and @($texts | Where-Object { $_ -match ('^-?\d+' + [char]0x00B0 + '$') }).Count -ge 10
+                            } | Out-Null
+                            Move-Pointer ($area.Right - 8) ($area.Bottom - 8)
+                            Start-Sleep -Milliseconds 600
+                            Save-Region $area.Left $area.Top ($area.Left + [int](930 * $scale)) ($area.Top + [int](390 * $scale)) "$script:prefix-$($set.Shot)"
+                            if ($percent -eq 100 -and $tone -eq 'light') {
+                                $place = & $named 'New York. Choose another city' | Sort-Object { $_.Current.BoundingRectangle.X } | Select-Object -Index 1
+                                Assert ($null -ne $place) "$script:prefix M's city button (New York)"
+                                $box = $place.Current.BoundingRectangle
+                                Send-Click ([int]($box.X + $box.Width / 2)) ([int]($box.Y + $box.Height / 2))
+                                Wait-Until -TimeoutMs 5000 -What 'the city search' -Condition { (& $named 'Search for a city').Count -eq 1 } | Out-Null
+                                Send-Text 'nairo'
+                                Wait-Until -TimeoutMs 5000 -What 'Nairobi found' -Condition { (& $named 'Nairobi').Count -ge 1 } | Out-Null
+                                Move-Pointer ($area.Right - 8) ($area.Bottom - 8)
+                                Start-Sleep -Milliseconds 300
+                                Save-Region $area.Left $area.Top ($area.Left + [int](930 * $scale)) ($area.Top + [int](390 * $scale)) "$script:prefix-$($set.Shot)-search"
+                                $pick = & $named 'Nairobi' | Select-Object -First 1
+                                $box = $pick.Current.BoundingRectangle
+                                Send-Click ([int]($box.X + $box.Width / 2)) ([int]($box.Y + $box.Height / 2))
+                                Wait-Until -TimeoutMs 30000 -What 'M showing Nairobi' -Condition { (& $named 'Nairobi. Choose another city').Count -eq 1 } | Out-Null
+                                Move-Pointer ($area.Right - 8) ($area.Bottom - 8)
+                                Start-Sleep -Milliseconds 600
+                                Save-Region $area.Left $area.Top ($area.Left + [int](930 * $scale)) ($area.Top + [int](390 * $scale)) "$script:prefix-$($set.Shot)-nairobi"
                             }
                         } elseif ($set.Shot -eq 'g-stopwatch') {
                             $press = {

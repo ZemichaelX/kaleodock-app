@@ -58,7 +58,7 @@ const USED = {
   "chevron-left": ["line", [16]],
   "chevron-right": ["line", [16, 20]],
   // Control Center rows and footer.
-  sun: ["line", [16]],
+  sun: ["line", [16, 20]],
   settings: ["line", [20]],
   "external-link": ["line", [16]],
   // Menus and previews (Fluent Document, Desktop, Pin, Pin off, Dismiss).
@@ -102,6 +102,21 @@ const USED = {
   music: ["solid", [20, 24]],
   // Focus timer's heading (Figma 63:948).
   target: ["line", [16]],
+  // Weather (Figma 62:897): the sky by MET's symbol, and L's details.
+  moon: ["line", [20]],
+  cloud: ["line", [20]],
+  "cloud-sun": ["line", [20]],
+  "cloud-moon": ["line", [20]],
+  "cloud-drizzle": ["line", [20]],
+  "cloud-rain": ["line", [20]],
+  "cloud-sun-rain": ["line", [20]],
+  "cloud-snow": ["line", [20]],
+  "cloud-fog": ["line", [20]],
+  "cloud-lightning": ["line", [20]],
+  temperature: ["line", [16]],
+  "temperature-celsius": ["line", [16]],
+  drop: ["line", [16]],
+  search: ["line", [16]],
 };
 
 function marks(file) {

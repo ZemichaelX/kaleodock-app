@@ -262,6 +262,21 @@ export const commands = {
 	/**  What is playing now. The first call starts the media thread. */
 	readNowPlaying: (options?: InvokeOptions) => __TAURI_INVOKE<NowPlayingView_Serialize | null>("read_now_playing", undefined, options),
 	pressMediaButton: (button: MediaButton, options?: InvokeOptions) => __TAURI_INVOKE<void>("press_media_button", { button }, options),
+	/**
+	 *  The forecast for a place, from MET Norway. Goes online only for a
+	 *  Weather widget, and no more often than MET's answers allow.
+	 */
+	readWeather: (latitude: number | null, longitude: number | null, options?: InvokeOptions) => __TAURI_INVOKE<WeatherView_Serialize | null>("read_weather", { latitude, longitude }, options),
+	/**
+	 *  Cities whose name starts with `query`, from the list in the app: the
+	 *  search never goes online.
+	 */
+	searchCities: (query: string, options?: InvokeOptions) => __TAURI_INVOKE<CityView[]>("search_cities", { query }, options),
+	/**
+	 *  A widget's text field wants typing: the widgets window takes the
+	 *  keyboard. On the main thread, with the widgets' state.
+	 */
+	widgetsTakeKeyboard: (options?: InvokeOptions) => __TAURI_INVOKE<void>("widgets_take_keyboard", undefined, options),
 	/**  The widget's Open: the Recycle Bin in Explorer. */
 	openRecycleBin: (options?: InvokeOptions) => __TAURI_INVOKE<void>("open_recycle_bin", undefined, options),
 	/**  The widget's Empty bin, once the person has said yes in the widget. */
@@ -451,6 +466,14 @@ export type CalendarView = {
 	firstWeek: number,
 	/**  The regional format writes the time with AM and PM. */
 	hour12: boolean,
+};
+
+/**  A city from the built-in list. */
+export type CityView = {
+	name: string,
+	country: string,
+	latitude: number | null,
+	longitude: number | null,
 };
 
 /**  How the clock tile (Figma "Dock tile/Clock" 425:22900) writes the time. */
@@ -1374,8 +1397,81 @@ export type TrayView_Serialize = {
 	order: TrayTile[],
 };
 
+/**  Six hours of the forecast, further out. */
+export type WeatherBlock = WeatherBlock_Serialize | WeatherBlock_Deserialize;
+
+/**  Six hours of the forecast, further out. */
+export type WeatherBlock_Deserialize = {
+	timeMs: number | null,
+	min: number | null,
+	max: number | null,
+	symbol: string,
+	chance?: number | null,
+};
+
+/**  Six hours of the forecast, further out. */
+export type WeatherBlock_Serialize = {
+	timeMs: number | null,
+	min: number | null,
+	max: number | null,
+	symbol: string,
+	chance: number | null,
+};
+
+/**  One hour of MET Norway's forecast. Temperatures in °C. */
+export type WeatherHour = WeatherHour_Serialize | WeatherHour_Deserialize;
+
+/**  One hour of MET Norway's forecast. Temperatures in °C. */
+export type WeatherHour_Deserialize = {
+	/**  Start of the hour, ms since 1970. */
+	timeMs: number | null,
+	temperature: number | null,
+	feels: number | null,
+	/**  MET's symbol code, like `partlycloudy_night`. */
+	symbol: string,
+	rainMm: number | null,
+	/**  Chance of rain, 0 to 100, when MET gives one. */
+	chance?: number | null,
+};
+
+/**  One hour of MET Norway's forecast. Temperatures in °C. */
+export type WeatherHour_Serialize = {
+	/**  Start of the hour, ms since 1970. */
+	timeMs: number | null,
+	temperature: number | null,
+	feels: number | null,
+	/**  MET's symbol code, like `partlycloudy_night`. */
+	symbol: string,
+	rainMm: number | null,
+	/**  Chance of rain, 0 to 100, when MET gives one. */
+	chance: number | null,
+};
+
+/**  A place's forecast, and how to show it. */
+export type WeatherView = WeatherView_Serialize | WeatherView_Deserialize;
+
+/**  A place's forecast, and how to show it. */
+export type WeatherView_Deserialize = {
+	/**  The user's region measures in US units. */
+	fahrenheit: boolean,
+	/**  When MET last answered, ms since 1970. */
+	updatedMs: number | null,
+	hours: WeatherHour_Deserialize[],
+	blocks: WeatherBlock_Deserialize[],
+};
+
+/**  A place's forecast, and how to show it. */
+export type WeatherView_Serialize = {
+	/**  The user's region measures in US units. */
+	fahrenheit: boolean,
+	/**  When MET last answered, ms since 1970. */
+	updatedMs: number | null,
+	hours: WeatherHour_Serialize[],
+	blocks: WeatherBlock_Serialize[],
+};
+
 /**  A widget kind, as the UI sees it. */
-export type WidgetKind = "date" | "analogClock" | "weekNumber" | "memory" | "cpu" | "battery" | "keepAwake" | "stopwatch" | "recycleBin" | "nowPlaying" | "focus";
+export type WidgetKind = "date" | "analogClock" | "weekNumber" | "memory" | "cpu" | "battery" | "keepAwake" | "stopwatch" | "recycleBin" | "nowPlaying" | "focus" | "weather";
 
 /**  A widget size: S 164 x 164, M 344 x 164, L 344 x 344 (DIP). */
 export type WidgetSize = "S" | "M" | "L";

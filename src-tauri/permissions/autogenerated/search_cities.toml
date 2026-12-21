@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-search-cities"
+description = "Enables the search_cities command without any pre-configured scope."
+commands.allow = ["search_cities"]
+
+[[permission]]
+identifier = "deny-search-cities"
+description = "Denies the search_cities command without any pre-configured scope."
+commands.deny = ["search_cities"]

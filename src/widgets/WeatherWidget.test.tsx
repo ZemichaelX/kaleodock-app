@@ -1,0 +1,316 @@
+import { act, fireEvent, render } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { CalendarView, WeatherHour, WeatherView } from "../ipc/bindings";
+import { WeatherWidget } from "./WeatherWidget";
+import type { WeatherCore } from "./WeatherWidget";
+import {
+  NEW_YORK,
+  current,
+  days,
+  degrees,
+  loadPlace,
+  prune,
+  rainLine,
+  savePlace,
+  sky,
+  today,
+  upcoming,
+} from "./weather";
+
+const gb: CalendarView = {
+  locale: "en-GB",
+  firstDay: 0,
+  firstWeek: 2,
+  hour12: false,
+};
+const HOUR = 3_600_000;
+// Sunday 20 December 2026, 21:30 on the PC's clock.
+const now = new Date(2026, 11, 20, 21, 30).getTime();
+const nine = new Date(2026, 11, 20, 21, 0).getTime();
+const time = (date: Date) =>
+  `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
+
+function hour(
+  at: number,
+  temperature: number,
+  symbol: string,
+  rainMm = 0,
+  chance: number | null = 5,
+): WeatherHour {
+  return {
+    timeMs: at,
+    temperature,
+    feels: temperature - 1.5,
+    symbol,
+    rainMm,
+    chance,
+  };
+}
+
+// Figma 62:105 in °C: 18° now and partly cloudy, drizzle from 02:00 to 04:00.
+const view: WeatherView = {
+  fahrenheit: false,
+  updatedMs: now,
+  hours: [
+    hour(nine, 17.8, "partlycloudy_night"),
+    hour(nine + HOUR, 16.7, "partlycloudy_night"),
+    hour(nine + 2 * HOUR, 15.6, "partlycloudy_night"),
+    hour(nine + 3 * HOUR, 15, "partlycloudy_night"),
+    hour(nine + 4 * HOUR, 13.9, "partlycloudy_night"),
+    hour(nine + 5 * HOUR, 13.3, "lightrain", 0.2, 40),
+    hour(nine + 6 * HOUR, 12.8, "lightrain", 0.4, 60),
+    hour(nine + 7 * HOUR, 12.2, "cloudy", 0, 10),
+    ...Array.from({ length: 40 }, (_, at) =>
+      hour(nine + (8 + at) * HOUR, 14 + (at % 12) / 2, "cloudy"),
+    ),
+  ],
+  blocks: [0, 6, 12, 18].flatMap((offset) => [
+    {
+      timeMs: new Date(2026, 11, 23, offset).getTime(),
+      min: 7,
+      max: 12,
+      symbol: "rainshowers_day",
+      chance: 30,
+    },
+  ]),
+};
+
+function fakeCore(): WeatherCore {
+  return {
+    takeKeyboard: vi.fn(),
+    read: vi.fn(() => Promise.resolve(view)),
+    search: vi.fn(() =>
+      Promise.resolve([
+        {
+          name: "Nairobi",
+          country: "Kenya",
+          latitude: -1.2833,
+          longitude: 36.8167,
+        },
+        {
+          name: "Nairobi West",
+          country: "Kenya",
+          latitude: -1.3,
+          longitude: 36.82,
+        },
+      ]),
+    ),
+  };
+}
+
+afterEach(() => {
+  window.localStorage.clear();
+});
+
+describe("Weather readings", () => {
+  it("names MET's skies, by day and night", () => {
+    expect(sky("partlycloudy_night")).toEqual({
+      icon: "cloud-moon",
+      words: "Partly cloudy",
+    });
+    expect(sky("partlycloudy_day").icon).toBe("cloud-sun");
+    expect(sky("clearsky_day")).toEqual({ icon: "sun", words: "Clear" });
+    expect(sky("clearsky_night").icon).toBe("moon");
+    expect(sky("lightrain")).toEqual({
+      icon: "cloud-drizzle",
+      words: "Light rain",
+    });
+    expect(sky("rainshowers_day")).toEqual({
+      icon: "cloud-sun-rain",
+      words: "Showers",
+    });
+    expect(sky("heavyrainandthunder").icon).toBe("cloud-lightning");
+    expect(sky("lightsnowshowers_night")).toEqual({
+      icon: "cloud-snow",
+      words: "Snow showers",
+    });
+    expect(sky("fog").icon).toBe("cloud-fog");
+    expect(sky("cloudy").words).toBe("Cloudy");
+  });
+
+  it("shows whole degrees in the region's unit", () => {
+    expect(degrees(17.8, false)).toBe("18°");
+    expect(degrees(17.8, true)).toBe("64°");
+    expect(degrees(-0.4, false)).toBe("0°");
+  });
+
+  it("finds this hour, the hours ahead, today and the days ahead", () => {
+    expect(current(view, now)?.temperature).toBe(17.8);
+    expect(
+      upcoming(view, now, 4).map((next) => time(new Date(next.timeMs ?? 0))),
+    ).toEqual(["22:00", "23:00", "00:00", "01:00"]);
+    expect(today(view, now)).toMatchObject({ min: 15.6, max: 17.8 });
+    const ahead = days(view, now, 3);
+    expect(ahead.map((day) => new Date(day.start).getDate())).toEqual([
+      21, 22, 23,
+    ]);
+    expect(ahead[2]).toMatchObject({
+      min: 7,
+      max: 12,
+      symbol: "rainshowers_day",
+      chance: 30,
+    });
+  });
+
+  it("says when the next rain comes", () => {
+    expect(rainLine(view, now, time)).toBe(
+      "Light rain 02:00 to 04:00, 60% at 03:00",
+    );
+    const dry = {
+      ...view,
+      hours: view.hours.map((one) => ({ ...one, rainMm: 0 })),
+    };
+    expect(rainLine(dry, now, time)).toBe("No rain in the next 12 hours");
+  });
+
+  it("keeps each widget's city", () => {
+    expect(loadPlace(4)).toEqual(NEW_YORK);
+    savePlace(4, { name: "Nairobi", latitude: -1.2833, longitude: 36.8167 });
+    expect(loadPlace(4).name).toBe("Nairobi");
+    window.localStorage.setItem(
+      "kaleo.weather.5",
+      '{"name":"Nowhere","latitude":300,"longitude":0}',
+    );
+    expect(loadPlace(5)).toEqual(NEW_YORK);
+    prune([5]);
+    expect(loadPlace(4)).toEqual(NEW_YORK);
+  });
+});
+
+describe("Weather widget", () => {
+  it("S: the temperature, the sky and today's high and low", () => {
+    const { getByText, container } = render(
+      <WeatherWidget
+        id={1}
+        size="S"
+        calendar={gb}
+        core={fakeCore()}
+        weather={view}
+        now={now}
+      />,
+    );
+    expect(getByText("New York")).toBeTruthy();
+    expect(getByText("18°")).toBeTruthy();
+    expect(getByText("Partly cloudy")).toBeTruthy();
+    expect(container.querySelector(".kd-weather-hl")?.textContent).toBe(
+      "H 18°  L 16°",
+    );
+  });
+
+  it("M: the next four hours", () => {
+    const { getByText, queryByText } = render(
+      <WeatherWidget
+        id={1}
+        size="M"
+        calendar={gb}
+        core={fakeCore()}
+        weather={view}
+        now={now}
+      />,
+    );
+    for (const label of ["22:00", "23:00", "00:00", "01:00"])
+      expect(getByText(label)).toBeTruthy();
+    expect(queryByText("02:00")).toBeNull();
+  });
+
+  it("L: feels-like, rain, three days, the next rain and MET's credit", () => {
+    const { getByText } = render(
+      <WeatherWidget
+        id={1}
+        size="L"
+        calendar={gb}
+        core={fakeCore()}
+        weather={view}
+        now={now}
+      />,
+    );
+    expect(getByText("Feels 16°")).toBeTruthy();
+    expect(getByText("Rain 5%")).toBeTruthy();
+    expect(getByText("Now")).toBeTruthy();
+    expect(getByText("Mon")).toBeTruthy();
+    expect(getByText("Wed")).toBeTruthy();
+    expect(getByText("Light rain 02:00 to 04:00, 60% at 03:00")).toBeTruthy();
+    expect(getByText("Weather: MET Norway")).toBeTruthy();
+  });
+
+  it("°F where the region measures in US units", () => {
+    const { getByText } = render(
+      <WeatherWidget
+        id={1}
+        size="S"
+        calendar={gb}
+        core={fakeCore()}
+        weather={{ ...view, fahrenheit: true }}
+        now={now}
+      />,
+    );
+    expect(getByText("64°")).toBeTruthy();
+  });
+
+  it("reads the weather for its city, and says so while it waits", async () => {
+    const core = fakeCore();
+    let answer: (value: WeatherView | null) => void = () => undefined;
+    core.read = vi.fn(
+      () =>
+        new Promise<WeatherView | null>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    const { getByText } = render(
+      <WeatherWidget id={2} size="M" calendar={gb} core={core} />,
+    );
+    expect(getByText("Reading the weather")).toBeTruthy();
+    expect(core.read).toHaveBeenCalledWith(40.7143, -74.006);
+    await act(async () => {
+      answer(null);
+      await Promise.resolve();
+    });
+    expect(getByText("Weather not reached. Trying again soon.")).toBeTruthy();
+  });
+
+  it("chooses another city from the search, and keeps it", async () => {
+    const core = fakeCore();
+    const { getByRole, getByText, findByText } = render(
+      <WeatherWidget
+        id={3}
+        size="L"
+        calendar={gb}
+        core={core}
+        weather={view}
+        now={now}
+      />,
+    );
+    fireEvent.click(
+      getByRole("button", { name: "New York. Choose another city" }),
+    );
+    fireEvent.change(getByRole("textbox", { name: "Search for a city" }), {
+      target: { value: "nairo" },
+    });
+    expect(await findByText("Nairobi West")).toBeTruthy();
+    expect(core.search).toHaveBeenCalledWith("nairo");
+    fireEvent.click(getByText("Nairobi"));
+    expect(getByText("Nairobi")).toBeTruthy();
+    expect(loadPlace(3).latitude).toBe(-1.2833);
+  });
+
+  it("Escape leaves the search without a change", () => {
+    const { getByRole, getByText } = render(
+      <WeatherWidget
+        id={3}
+        size="M"
+        calendar={gb}
+        core={fakeCore()}
+        weather={view}
+        now={now}
+      />,
+    );
+    fireEvent.click(
+      getByRole("button", { name: "New York. Choose another city" }),
+    );
+    fireEvent.keyDown(getByRole("textbox", { name: "Search for a city" }), {
+      key: "Escape",
+    });
+    expect(getByText("New York")).toBeTruthy();
+    expect(loadPlace(3)).toEqual(NEW_YORK);
+  });
+});
