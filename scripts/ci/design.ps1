@@ -1226,6 +1226,17 @@ function Test-Widgets {
                 [pscustomobject]@{ id = 3; kind = 'stopwatch'; size = 'L'; x = 564; y = 24 }
             )
         }
+        # Recycle Bin: three files sent to the bin, as in Figma's L; on light
+        # 100% L's Empty bin then empties it, after asking.
+        [pscustomobject]@{
+            Shot = 'h-recycle-bin'
+            Names = @('Recycle Bin widget')
+            Items = @(
+                [pscustomobject]@{ id = 1; kind = 'recycleBin'; size = 'S'; x = 24; y = 24 }
+                [pscustomobject]@{ id = 2; kind = 'recycleBin'; size = 'M'; x = 204; y = 24 }
+                [pscustomobject]@{ id = 3; kind = 'recycleBin'; size = 'L'; x = 564; y = 24 }
+            )
+        }
     )
     try {
         foreach ($set in $sets) {
@@ -1283,6 +1294,48 @@ function Test-Widgets {
                                 $requests = (powercfg /requests) -join "`n"
                                 Assert ($requests -match 'Keep awake is on') "$script:prefix Windows lists the dock's power request"
                                 Write-Host $requests
+                            }
+                        } elseif ($set.Shot -eq 'h-recycle-bin') {
+                            $bin = (New-Object -ComObject Shell.Application).NameSpace(10)
+                            if ($bin.Items().Count -eq 0) {
+                                Add-Type -AssemblyName Microsoft.VisualBasic
+                                $dir = Join-Path $env:TEMP 'kaleo-bin'
+                                New-Item -ItemType Directory -Force $dir | Out-Null
+                                # Oldest first, a second apart, so the newest is
+                                # Figma's first row.
+                                foreach ($file in @(@('Moodboard v1.png', 12), @('Screen recording 2.mp4', 9), @('old-export.zip', 18))) {
+                                    $path = Join-Path $dir $file[0]
+                                    $stream = [IO.File]::Create($path)
+                                    $stream.SetLength($file[1] * 1MB)
+                                    $stream.Close()
+                                    [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($path, 'OnlyErrorDialogs', 'SendToRecycleBin')
+                                    Start-Sleep -Milliseconds 1100
+                                }
+                            }
+                            $named = { param([string]$Name) @($root.FindAll($Tree::Descendants, (New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, $Name)))) }
+                            Wait-Until -TimeoutMs 15000 -What 'the bin read' -Condition {
+                                (& $named 'old-export.zip').Count -eq 1 -and (& $named 'Moodboard v1.png').Count -eq 1 -and (& $named 'Empty bin').Count -eq 2
+                            } | Out-Null
+                            Move-Pointer ($area.Right - 8) ($area.Bottom - 8)
+                            Start-Sleep -Milliseconds 400
+                            Save-Region $area.Left $area.Top ($area.Left + [int](930 * $scale)) ($area.Top + [int](390 * $scale)) "$script:prefix-$($set.Shot)"
+                            if ($percent -eq 100 -and $tone -eq 'light') {
+                                $press = {
+                                    param([string]$Name)
+                                    $button = & $named $Name | Sort-Object { $_.Current.BoundingRectangle.X } | Select-Object -Last 1
+                                    Assert ($null -ne $button) "$script:prefix a $Name button"
+                                    $box = $button.Current.BoundingRectangle
+                                    Send-Click ([int]($box.X + $box.Width / 2)) ([int]($box.Y + $box.Height / 2))
+                                }
+                                & $press 'Empty bin'
+                                Wait-Until -TimeoutMs 5000 -What 'Empty bin asking first' -Condition { (& $named 'Delete for good').Count -eq 1 } | Out-Null
+                                Start-Sleep -Milliseconds 600
+                                Assert ($bin.Items().Count -ge 3) "$script:prefix asking empties nothing"
+                                Save-Region $area.Left $area.Top ($area.Left + [int](930 * $scale)) ($area.Top + [int](390 * $scale)) "$script:prefix-$($set.Shot)-asking"
+                                & $press 'Delete for good'
+                                Wait-Until -TimeoutMs 30000 -What 'the bin emptied' -Condition { $bin.Items().Count -eq 0 } | Out-Null
+                                Wait-Until -TimeoutMs 10000 -What 'the widgets reading an empty bin' -Condition { (& $named 'Empty').Count -eq 3 } | Out-Null
+                                Save-Region $area.Left $area.Top ($area.Left + [int](930 * $scale)) ($area.Top + [int](390 * $scale)) "$script:prefix-$($set.Shot)-empty"
                             }
                         } elseif ($set.Shot -eq 'g-stopwatch') {
                             $press = {

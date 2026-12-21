@@ -3,6 +3,7 @@
 import { commands, events } from "./bindings";
 import type { SolidSource } from "../styles/solid";
 import type { KeepAwakeCore } from "../widgets/KeepAwakeWidget";
+import type { RecycleBinCore } from "../widgets/RecycleBinWidget";
 import type { IconDragCore } from "../tray/useIconDrag";
 import type {
   WidgetsView,
@@ -422,6 +423,7 @@ export interface WidgetsCore {
   /** Battery saver's page in Windows Settings. */
   openBatterySaver: () => void;
   keepAwake: KeepAwakeCore;
+  recycleBin: RecycleBinCore;
 }
 
 export const tauriWidgetsCore: WidgetsCore = {
@@ -454,6 +456,15 @@ export const tauriWidgetsCore: WidgetsCore = {
     },
     setSwitches: (switches) => {
       void commands.setKeepAwakeOptions(switches);
+    },
+  },
+  recycleBin: {
+    read: () => commands.readRecycleBin(),
+    open: () => {
+      void commands.openRecycleBin();
+    },
+    empty: () => {
+      void commands.emptyRecycleBin();
     },
   },
 };

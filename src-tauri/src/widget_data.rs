@@ -14,16 +14,19 @@ use kaleo_core::battery::BatteryHistory;
 use kaleo_core::cpu::{self, ProgramTimes};
 use kaleo_core::notes::PowerMode;
 use kaleo_core::ram::{self, RamSplit};
+use kaleo_core::recycle_bin::sort_out;
 use kaleo_core::tray::Battery;
 use kaleo_core::win::apps::{program_description, shell};
 use kaleo_core::win::cpu::{self as win_cpu, CpuCounters};
 use kaleo_core::win::power::{self, Wear};
 use kaleo_core::win::ram as win_ram;
+use kaleo_core::win::recycle_bin as recycle;
 use tracing::{debug, info, warn};
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
 
 use crate::ipc::{
-    BatteryPoint, BatteryWidgetView, CpuApp, CpuPeak, CpuView, MemoryApp, MemoryView, PowerModeView,
+    BatteryPoint, BatteryWidgetView, BinFileView, CpuApp, CpuPeak, CpuView, MemoryApp, MemoryView,
+    PowerModeView, RecycleBinView,
 };
 
 /// An app's icon in the list, 18 DIP, made at twice that for 200% screens.
@@ -54,7 +57,26 @@ struct Reader {
     cpu: CpuReader,
     /// The battery's wear, read again every so often: it moves over months.
     wear: Option<(Instant, Option<Wear>)>,
+    bin: Option<BinReading>,
 }
+
+/// The Recycle Bin's last reading. Its items are listed again only when
+/// its totals change, or after [`BIN_LIST_FOR`].
+struct BinReading {
+    at: Instant,
+    listed_at: Instant,
+    totals: (u64, u64),
+    view: RecycleBinView,
+}
+
+/// How many of the bin's latest items the widget lists.
+const BIN_LATEST: usize = 3;
+/// A bin bigger than this, or slower to list than [`BIN_LIST_TIME`], is
+/// shown by its totals alone.
+const BIN_MOST: usize = 20_000;
+const BIN_LIST_TIME: Duration = Duration::from_millis(1500);
+/// How long a listing is kept while the totals stay the same.
+const BIN_LIST_FOR: Duration = Duration::from_mins(5);
 
 /// How long the battery's wear is kept before reading it again.
 const WEAR_FOR: Duration = Duration::from_mins(30);
@@ -189,6 +211,98 @@ pub fn memory(apps: u32) -> Option<MemoryView> {
         Some(view)
     })
     .flatten()
+}
+
+/// The Recycle Bin widget's reading.
+pub fn recycle_bin() -> Option<RecycleBinView> {
+    on_reader(|reader| {
+        if let Some(last) = &reader.bin
+            && last.at.elapsed() < FRESH
+        {
+            return Some(last.view.clone());
+        }
+        let totals = recycle::totals()?;
+        let now = Instant::now();
+        if let Some(last) = &mut reader.bin
+            && last.totals == totals
+            && last.listed_at.elapsed() < BIN_LIST_FOR
+        {
+            last.at = now;
+            return Some(last.view.clone());
+        }
+        let view = list_bin(totals);
+        reader.bin = Some(BinReading {
+            at: now,
+            listed_at: now,
+            totals,
+            view: view.clone(),
+        });
+        Some(view)
+    })
+    .flatten()
+}
+
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "sizes and times well inside f64's whole numbers"
+)]
+fn list_bin((bytes, items): (u64, u64)) -> RecycleBinView {
+    let (files, whole) = if items == 0 {
+        (Vec::new(), true)
+    } else {
+        recycle::items(BIN_MOST, BIN_LIST_TIME)
+    };
+    if !whole {
+        debug!(items, "widgets: the bin is too big to list; totals only");
+    }
+    let (latest, oldest) = if whole {
+        sort_out(files, BIN_LATEST)
+    } else {
+        (Vec::new(), None)
+    };
+    RecycleBinView {
+        bytes: bytes as f64,
+        items: items as f64,
+        oldest_ms: oldest.map(|ms| ms as f64),
+        latest: latest
+            .into_iter()
+            .map(|file| BinFileView {
+                name: file.name,
+                bytes: file.bytes as f64,
+                deleted_ms: file.deleted_ms as f64,
+                kind: file.kind.into(),
+            })
+            .collect(),
+    }
+}
+
+/// The Recycle Bin in Explorer.
+pub fn open_recycle_bin() {
+    std::thread::spawn(|| {
+        info!("widgets: opened the Recycle Bin");
+        if let Err(err) = shell::open("shell:RecycleBinFolder", None, false) {
+            warn!(%err, "widgets: the Recycle Bin did not open");
+        }
+    });
+}
+
+/// Empties the bin on a thread of its own: a big bin takes a while, and
+/// the readings carry on meanwhile.
+pub fn empty_recycle_bin() {
+    let started = std::thread::Builder::new()
+        .name("empty-bin".into())
+        .spawn(|| {
+            // SAFETY: plain call, once, on this thread's start.
+            let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+            info!("widgets: emptying the Recycle Bin");
+            match recycle::empty() {
+                Ok(()) => info!("widgets: the Recycle Bin is empty"),
+                Err(err) => warn!(%err, "widgets: the Recycle Bin was not emptied"),
+            }
+        });
+    if let Err(err) = started {
+        warn!(%err, "widgets: no thread to empty the bin");
+    }
 }
 
 /// The CPU widget's reading; `apps` asks for the busiest app too.
