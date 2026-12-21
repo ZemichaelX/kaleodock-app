@@ -253,9 +253,39 @@ $hover = @(
     Measure-Hover 'After 15 s idle, shipped, never clipped' 'hover-probe,renderer-limit,no-clip' 15 12
     Measure-Hover 'After 15 s idle, memory kept Normal' 'hover-probe,renderer-limit,memory-normal' 15
     Measure-Hover 'After 15 s idle, memory kept Normal, no shadow window' 'hover-probe,renderer-limit,memory-normal,no-shadow' 15
-    Measure-Hover 'Warm: 1 s after the pointer left' 'hover-probe,renderer-limit' 1 12
-    Measure-Hover 'Warm: 1 s after the pointer left, renderer limit alone (as before step 6)' 'hover-probe,renderer-limit,limit-only' 1 12
 )
+
+# Warm hover, one renderer against the renderer limit alone. One pass of 12
+# each put the shipped median 1.6 ms behind (7.0 against 5.4 ms), less than
+# the 4 ms the same row moves between runs. So it runs in three rounds,
+# the order flipped each round so neither setting always goes first on a
+# warmer runner, and each setting also without tooltips: if the popup
+# page sharing the dock's renderer is what costs, the gap goes with them.
+$warmCases = @(
+    @{ Name = 'shipped'; Scenario = 'hover-probe,renderer-limit' }
+    @{ Name = 'renderer limit alone'; Scenario = 'hover-probe,renderer-limit,limit-only' }
+    @{ Name = 'shipped, without tooltips'; Scenario = 'hover-probe,renderer-limit,no-flyout' }
+    @{ Name = 'renderer limit alone, without tooltips'; Scenario = 'hover-probe,renderer-limit,limit-only,no-flyout' }
+)
+$warmRows = @()
+for ($round = 1; $round -le 3; $round++) {
+    $order = if ($round % 2) { $warmCases } else { $warmCases[3, 2, 1, 0] }
+    foreach ($case in $order) {
+        $row = Measure-Hover "Warm, $($case.Name), round $round" $case.Scenario 1 12
+        $row | Add-Member -NotePropertyName Case -NotePropertyValue $case.Name
+        $warmRows += $row
+    }
+}
+$hover += $warmRows
+foreach ($case in $warmCases) {
+    $pooled = @($warmRows | Where-Object Case -EQ $case.Name | ForEach-Object Samples | Sort-Object)
+    if ($pooled.Count) {
+        $mid = [int][math]::Floor($pooled.Count / 2)
+        $median = if ($pooled.Count % 2) { $pooled[$mid] } else { ($pooled[$mid - 1] + $pooled[$mid]) / 2 }
+        $p90 = $pooled[[int][math]::Ceiling($pooled.Count * 0.9) - 1]
+        Write-Host "KALEO_HOVER_POOLED $([pscustomobject]@{ Label = "Warm, $($case.Name), 3 rounds"; Samples = $pooled.Count; MedianMs = $median; P90Ms = $p90; MaxMs = $pooled[-1] } | ConvertTo-Json -Compress)"
+    }
+}
 
 # Idle, this build against an earlier one on this same runner, in turn:
 # each installed over the other, from no settings, then started once.
