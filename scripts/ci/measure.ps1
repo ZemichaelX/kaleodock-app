@@ -177,6 +177,63 @@ $all = @(
     Measure-Run 'Bench: dock + 3 web views, shipped settings' $bench 'webviews=3,renderer-limit'
     Measure-Run 'Bench: dock + native layered window, Normal' $bench 'native,memory-normal,renderer-limit'
 )
+# Start-up, one renderer against the renderer limit alone. Single starts
+# put the shipped dock 10 and 55 ms behind in two runs, inside the spread
+# of one start. So both start 8 times in turn, the order flipped each
+# round, and the medians of where the time goes are compared: before the
+# window shows (the renderer switches can't touch that), shown to the
+# page loaded, and loaded to the second frame on screen.
+$startCases = @(
+    @{ Name = 'shipped'; Scenario = 'renderer-limit' }
+    @{ Name = 'renderer limit alone'; Scenario = 'renderer-limit,limit-only' }
+)
+$startRows = @()
+for ($round = 1; $round -le 8; $round++) {
+    $order = if ($round % 2) { $startCases } else { $startCases[1, 0] }
+    foreach ($case in $order) {
+        $offset = Get-LogLength
+        $run = Start-Dock $bench $case.Scenario
+        Start-Sleep -Seconds 3
+        $log = Read-LogSince $offset
+        Stop-Dock $bench $run.Process
+        Start-Sleep -Seconds 2
+        $steps = @{}
+        foreach ($m in [regex]::Matches($log, 'startup mark step="?(\w+)"? at_ms=(\d+)')) {
+            if (-not $steps.ContainsKey($m.Groups[1].Value)) { $steps[$m.Groups[1].Value] = [int]$m.Groups[2].Value }
+        }
+        $row = [pscustomobject]@{
+            Case = $case.Name
+            Round = $round
+            Shown = $steps['shown']
+            PageLoaded = $steps['page_loaded']
+            Drawn = $steps['drawn_on_screen']
+            TaskbarHidden = $steps['taskbar_hidden']
+        }
+        Write-Host "KALEO_START $($row | ConvertTo-Json -Compress)"
+        $startRows += $row
+    }
+}
+function Get-Median([double[]]$Values) {
+    $sorted = @($Values | Sort-Object)
+    if (-not $sorted.Count) { return $null }
+    $mid = [int][math]::Floor($sorted.Count / 2)
+    if ($sorted.Count % 2) { return $sorted[$mid] }
+    return ($sorted[$mid - 1] + $sorted[$mid]) / 2
+}
+foreach ($case in $startCases) {
+    $rows = @($startRows | Where-Object { $_.Case -eq $case.Name -and $null -ne $_.Drawn -and $null -ne $_.Shown -and $null -ne $_.PageLoaded })
+    $summary = [pscustomobject]@{
+        Label = "Start, $($case.Name), 8 starts"
+        Starts = $rows.Count
+        DrawnMs = Get-Median ($rows | ForEach-Object Drawn)
+        ShownMs = Get-Median ($rows | ForEach-Object Shown)
+        ShownToLoadedMs = Get-Median ($rows | ForEach-Object { $_.PageLoaded - $_.Shown })
+        LoadedToDrawnMs = Get-Median ($rows | ForEach-Object { $_.Drawn - $_.PageLoaded })
+        DrawnRange = "$(($rows | Measure-Object Drawn -Minimum).Minimum)-$(($rows | Measure-Object Drawn -Maximum).Maximum)"
+    }
+    Write-Host "KALEO_START_POOLED $($summary | ConvertTo-Json -Compress)"
+}
+
 $memory = @(Measure-Memory $dock)
 # The idle trim (Low after 10 s) holds on this VM but not always on a PC in
 # use, where Windows hands the pages back. Kept at Normal, the reading is
