@@ -179,10 +179,10 @@ $all = @(
     Measure-Run 'Bench: dock + native layered window, Normal' $bench 'native,memory-normal,renderer-limit'
 )
 
-# Desktop widgets (step 7): Date, Analog clock and Week number at S, M and
-# L, nine in all, from a saved layout. Once in view, where the clock ticks every
-# second, and once under a maximised window, where the page is hidden and
-# nothing should tick. The whole tree stays under the budget and under 1%
+# Desktop widgets (step 7): Date, Analog clock, Week number and Memory at
+# S, M and L, twelve in all, from a saved layout. Once in view, where the
+# clock ticks every second and Memory reads every two, and once under a
+# maximised window, where the page is hidden and nothing should tick. The whole tree stays under the budget and under 1%
 # idle CPU either way.
 $widgetsFile = Join-Path $script:DataDir 'settings.json'
 $widgetsWere = Get-Content $widgetsFile -Raw
@@ -199,13 +199,16 @@ try {
             [pscustomobject]@{ id = 7; kind = 'weekNumber'; size = 'S'; x = 564; y = 384 }
             [pscustomobject]@{ id = 8; kind = 'weekNumber'; size = 'M'; x = 744; y = 384 }
             [pscustomobject]@{ id = 9; kind = 'weekNumber'; size = 'L'; x = 1104; y = 384 }
+            [pscustomobject]@{ id = 10; kind = 'memory'; size = 'S'; x = 1284; y = 24 }
+            [pscustomobject]@{ id = 11; kind = 'memory'; size = 'M'; x = 1464; y = 24 }
+            [pscustomobject]@{ id = 12; kind = 'memory'; size = 'L'; x = 1464; y = 384 }
         )
     }
     $settings | Add-Member -NotePropertyName widgets -NotePropertyValue $layout -Force
     Set-Content -Path $widgetsFile -Value ($settings | ConvertTo-Json -Depth 8) -Encoding utf8NoBOM
     $widgetRows = @(
-        Measure-Run 'Installed, 9 widgets on the desktop' $dock
-        Measure-Run 'Installed, 9 widgets under a maximised window' $dock '' 1 -Maximised
+        Measure-Run 'Installed, 12 widgets on the desktop' $dock
+        Measure-Run 'Installed, 12 widgets under a maximised window' $dock '' 1 -Maximised
     )
 } finally {
     Set-Content -Path $widgetsFile -Value $widgetsWere -Encoding utf8NoBOM -NoNewline

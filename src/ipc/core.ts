@@ -5,6 +5,7 @@ import type { SolidSource } from "../styles/solid";
 import type { IconDragCore } from "../tray/useIconDrag";
 import type {
   WidgetsView,
+  MemoryView,
   AppClick,
   AppDragEnd,
   AppIcon,
@@ -409,6 +410,8 @@ export interface WidgetsCore {
   move: (id: number, x: number, y: number) => Promise<void>;
   /** A widget's menu, at the pointer. */
   openMenu: (id: number, keyboard: boolean) => Promise<void>;
+  /** The PC's memory now, with up to `apps` apps holding the most. */
+  readMemory: (apps: number) => Promise<MemoryView | null>;
 }
 
 export const tauriWidgetsCore: WidgetsCore = {
@@ -421,4 +424,5 @@ export const tauriWidgetsCore: WidgetsCore = {
   dragging: (dragging) => commands.dragWidget(dragging),
   move: (id, x, y) => commands.moveWidget(id, x, y),
   openMenu: (id, keyboard) => commands.openWidgetMenu(id, keyboard),
+  readMemory: (apps) => commands.readMemory(apps),
 };

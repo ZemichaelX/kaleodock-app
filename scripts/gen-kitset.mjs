@@ -73,6 +73,8 @@ const USED = {
   "map-pin": ["line", [16]],
   // Week number (Figma 171:1259): the widget's heading.
   "calendar-week": ["line", [20]],
+  // The Memory widget's heading (Figma 1041:3572).
+  memory: ["line", [16]],
 };
 
 function marks(file) {

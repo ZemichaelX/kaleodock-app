@@ -4,7 +4,8 @@
    16 inset, radius widget/s (24) at S and widget (28) at M and L.
    Date: Figma 169:2945 (S), 169:2949 (M), 169:2982 (L).
    Analog clock: Figma 169:35 (S), 169:103 (M), 169:177 (L).
-   Week number: Figma 171:1257 (S), 171:1319 (M), 171:1390 (L). */
+   Week number: Figma 171:1257 (S), 171:1319 (M), 171:1390 (L).
+   Memory: Figma 210:691 (S), 210:706 (M), 210:731 (L). */
 
 .kd-desktop {
   position: fixed;
@@ -493,4 +494,227 @@
 .kd-week-cell[data-state="now"] {
   background: var(--kd-accent-mark);
   color: var(--kd-accent-on-mark);
+}
+
+/* Memory. */
+.kd-mem {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.kd-mem-s {
+  gap: 12px;
+}
+
+.kd-mem-m {
+  gap: 8px;
+}
+
+.kd-mem-l {
+  gap: 16px;
+}
+
+.kd-mem-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+
+.kd-mem-title {
+  display: flex;
+  flex: 1 0 0;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.kd-mem-title > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.kd-mem-figure {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.kd-mem-s .kd-mem-figure {
+  flex: 1 0 0;
+  gap: 4px;
+  min-height: 0;
+}
+
+.kd-mem-m .kd-mem-figure {
+  flex: 1 0 0;
+  min-height: 0;
+}
+
+.kd-mem-figure .kd-w-title {
+  color: var(--kd-ink-secondary);
+}
+
+.kd-mem-foot {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.kd-mem-s .kd-mem-foot {
+  gap: 4px;
+}
+
+/* In use, cached, free. Each part's width is its share of the bar less
+   the two 4 px gaps; free takes what is left. */
+.kd-mem-bar {
+  display: flex;
+  gap: 4px;
+  height: 8px;
+}
+
+.kd-mem-s .kd-mem-bar {
+  height: 6px;
+}
+
+.kd-mem-l .kd-mem-bar {
+  height: 10px;
+}
+
+.kd-mem-bar > span {
+  flex: none;
+  width: calc((100% - 8px) * var(--kd-share, 0));
+  border-radius: var(--kd-radius-pill);
+}
+
+.kd-mem-bar > [data-part="free"] {
+  flex: 1 0 0;
+  min-width: 0;
+  width: auto;
+}
+
+.kd-mem [data-part="use"] {
+  background: var(--kd-accent-mark);
+}
+
+.kd-mem [data-part="cache"] {
+  background: var(--kd-fill-well-strong);
+}
+
+.kd-mem [data-part="free"] {
+  background: var(--kd-fill-track);
+}
+
+.kd-mem-legend {
+  display: flex;
+  gap: 12px;
+  white-space: nowrap;
+}
+
+.kd-mem-legend > span {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.kd-mem-dot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+}
+
+.kd-mem-body {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  overflow: clip;
+}
+
+.kd-mem-apps,
+.kd-mem-apps > [role="list"] {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.kd-mem-app {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.kd-mem-app-name {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  width: 104px;
+  height: 20px;
+}
+
+.kd-mem-app-name img,
+.kd-mem-app-blank {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+
+.kd-mem-app-name .kd-w-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--kd-ink-primary);
+}
+
+.kd-mem-app-track {
+  position: relative;
+  flex: 1 0 0;
+  min-width: 0;
+  height: 4px;
+  overflow: clip;
+  border-radius: var(--kd-radius-pill);
+  background: var(--kd-fill-track);
+}
+
+.kd-mem-app-track > span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: calc(100% * var(--kd-share, 0));
+  border-radius: var(--kd-radius-pill);
+  background: var(--kd-accent-mark);
+}
+
+.kd-mem-app-amount {
+  flex: none;
+  width: 52px;
+  text-align: right;
+}
+
+/* Chip states (Figma 59:118): the label and dot take the state's ink. */
+.kd-chip[data-state="ok"] {
+  color: var(--kd-state-up);
+}
+
+.kd-chip[data-state="warn"] {
+  color: var(--kd-state-warn);
+}
+
+.kd-chip[data-state="low"] {
+  color: var(--kd-state-down);
+}
+
+.kd-chip[data-state] .kd-chip-dot {
+  background: currentColor;
+}
+
+/* Until the first reading the layout stands, with nothing in it. */
+.kd-mem[data-waiting] .kd-mem-bar > span:not([data-part="free"]) {
+  width: 0;
 }

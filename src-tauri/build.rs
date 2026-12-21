@@ -18,6 +18,7 @@ fn main() {
         "move_widget",
         "drag_widget",
         "open_widget_menu",
+        "read_memory",
         "end_tray_icon_drag",
         "flyout_drawn",
         "focus_window",
