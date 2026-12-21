@@ -1066,7 +1066,14 @@ function Test-TrayTiles {
                     Assert ([KaleoCi.Design]::GetForegroundWindow() -eq (Get-DockHwnd)) "$script:prefix the dock holds the front before the keys (in front: $(Get-FrontDescription))"
                     $since = Get-LogLength
                     Send-Keys ([byte[]](0x12, 0x10, 0x27))
-                    Wait-Until -TimeoutMs 5000 -What 'order saved' -Condition { (Read-LogSince $since) -match 'tray: order saved' } | Out-Null
+                    try {
+                        Wait-Until -TimeoutMs 5000 -What 'order saved' -Condition { (Read-LogSince $since) -match 'tray: order saved' } | Out-Null
+                    } catch {
+                        # Say where the keys went: the focus and the front
+                        # window as the wait ran out.
+                        $focus = [Windows.Automation.AutomationElement]::FocusedElement
+                        throw "$($_.Exception.Message); focus then: '$($focus.Current.Name)' ($($focus.Current.ControlType.ProgrammaticName)); in front: $(Get-FrontDescription)"
+                    }
                     $saved = (Get-Content (Join-Path $script:DataDir 'settings.json') -Raw | ConvertFrom-Json).dock.trayOrder -join ','
                     Assert ($saved -eq 'wifi,battery,sound,clock') "$script:prefix Alt+Shift+Right moves the battery one place on, saved ($saved)"
                     $b = (Wait-Button '^Battery 82%$').Current.BoundingRectangle
