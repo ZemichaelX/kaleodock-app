@@ -16,9 +16,10 @@ param(
 . "$PSScriptRoot\Memory.ps1"
 Add-Type -Path (Join-Path $PSScriptRoot 'Wakes.cs')
 
-function Measure-Run([string]$Label, [string]$Exe, [string]$Bench = '', [int]$OpenWindows = 0) {
+function Measure-Run([string]$Label, [string]$Exe, [string]$Bench = '', [int]$OpenWindows = 0, [switch]$Maximised) {
     # Apps running while measuring: the dock follows their windows.
-    $opened = @(for ($i = 0; $i -lt $OpenWindows; $i++) { Start-Process notepad -PassThru })
+    $style = if ($Maximised) { 'Maximized' } else { 'Normal' }
+    $opened = @(for ($i = 0; $i -lt $OpenWindows; $i++) { Start-Process notepad -PassThru -WindowStyle $style })
     $logStart = Get-LogLength
     $run = Start-Dock $Exe $Bench
     Start-Sleep -Seconds $SettleSeconds
@@ -177,6 +178,36 @@ $all = @(
     Measure-Run 'Bench: dock + 3 web views, shipped settings' $bench 'webviews=3,renderer-limit'
     Measure-Run 'Bench: dock + native layered window, Normal' $bench 'native,memory-normal,renderer-limit'
 )
+
+# Desktop widgets (step 7): Date and Analog clock at S, M and L, six in
+# all, from a saved layout. Once in view, where the clock ticks every
+# second, and once under a maximised window, where the page is hidden and
+# nothing should tick. The whole tree stays under the budget and under 1%
+# idle CPU either way.
+$widgetsFile = Join-Path $script:DataDir 'settings.json'
+$widgetsWere = Get-Content $widgetsFile -Raw
+try {
+    $settings = $widgetsWere | ConvertFrom-Json
+    $layout = [pscustomobject]@{
+        items = @(
+            [pscustomobject]@{ id = 1; kind = 'date'; size = 'S'; x = 24; y = 24 }
+            [pscustomobject]@{ id = 2; kind = 'date'; size = 'M'; x = 204; y = 24 }
+            [pscustomobject]@{ id = 3; kind = 'date'; size = 'L'; x = 564; y = 24 }
+            [pscustomobject]@{ id = 4; kind = 'analogClock'; size = 'S'; x = 24; y = 384 }
+            [pscustomobject]@{ id = 5; kind = 'analogClock'; size = 'M'; x = 204; y = 384 }
+            [pscustomobject]@{ id = 6; kind = 'analogClock'; size = 'L'; x = 924; y = 24 }
+        )
+    }
+    $settings | Add-Member -NotePropertyName widgets -NotePropertyValue $layout -Force
+    Set-Content -Path $widgetsFile -Value ($settings | ConvertTo-Json -Depth 8) -Encoding utf8NoBOM
+    $widgetRows = @(
+        Measure-Run 'Installed, 6 widgets on the desktop' $dock
+        Measure-Run 'Installed, 6 widgets under a maximised window' $dock '' 1 -Maximised
+    )
+} finally {
+    Set-Content -Path $widgetsFile -Value $widgetsWere -Encoding utf8NoBOM -NoNewline
+}
+$all += $widgetRows
 # Start-up, one renderer against the renderer limit alone. Single starts
 # put the shipped dock 10 and 55 ms behind in two runs, inside the spread
 # of one start. So both start 8 times in turn, the order flipped each
@@ -501,6 +532,11 @@ Write-Host $summary
 # miss still leaves them to read.
 $missedCases = @($hover | Where-Object { $_.Missed -gt 0 } | ForEach-Object Label)
 if ($missedCases.Count) { throw "Hovers with no frame within 10 s: $($missedCases -join '; ')" }
+# The widget rows, after the tables are written.
+foreach ($row in $widgetRows) {
+    if ($row.PrivateWsMB -ge $MemoryBudgetMB) { throw "$($row.Label): $($row.PrivateWsMB) MB, over the $MemoryBudgetMB MB budget" }
+    if ($row.CpuPercent -ge 1) { throw "$($row.Label): $($row.CpuPercent)% idle CPU, over 1%" }
+}
 $over = @($memory | Where-Object { $_.PrivateWsMB -ge $MemoryBudgetMB })
 if ($over.Count) { throw "Memory over $MemoryBudgetMB MB: $(($over | ForEach-Object { "$($_.When) $($_.PrivateWsMB) MB" }) -join '; ')" }
 # A regression: kept at Normal and used, more than the baseline allows.
