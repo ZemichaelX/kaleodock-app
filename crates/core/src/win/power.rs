@@ -2,21 +2,32 @@
 //! Windows says a power setting changed (the charge moved a percent, the
 //! charger went in or out, battery saver or the screen's brightness
 //! changed). No polling: Windows calls back on its own thread and the
-//! caller re-reads.
+//! caller re-reads. Also the battery's wear, from its driver, for the
+//! Battery widget.
 
 use std::ffi::c_void;
 
-use windows::Win32::Foundation::{ERROR_SUCCESS, HANDLE};
+use windows::Win32::Devices::DeviceAndDriverInstallation::{
+    CM_GET_DEVICE_INTERFACE_LIST_PRESENT, CM_Get_Device_Interface_List_SizeW,
+    CM_Get_Device_Interface_ListW, CR_SUCCESS,
+};
+use windows::Win32::Foundation::{CloseHandle, ERROR_SUCCESS, GENERIC_READ, GENERIC_WRITE, HANDLE};
+use windows::Win32::Storage::FileSystem::{
+    CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
+};
+use windows::Win32::System::IO::DeviceIoControl;
 use windows::Win32::System::Power::{
-    DEVICE_NOTIFY_SUBSCRIBE_PARAMETERS, GetSystemPowerStatus, HPOWERNOTIFY,
-    PowerSettingRegisterNotification, PowerSettingUnregisterNotification, SYSTEM_POWER_STATUS,
+    BATTERY_INFORMATION, BATTERY_QUERY_INFORMATION, BatteryInformation,
+    DEVICE_NOTIFY_SUBSCRIBE_PARAMETERS, GUID_DEVICE_BATTERY, GetSystemPowerStatus, HPOWERNOTIFY,
+    IOCTL_BATTERY_QUERY_INFORMATION, IOCTL_BATTERY_QUERY_TAG, PowerSettingRegisterNotification,
+    PowerSettingUnregisterNotification, SYSTEM_POWER_STATUS,
 };
 use windows::Win32::System::SystemServices::{
     GUID_ACDC_POWER_SOURCE, GUID_BATTERY_PERCENTAGE_REMAINING, GUID_POWER_SAVING_STATUS,
     GUID_VIDEO_CURRENT_MONITOR_BRIGHTNESS,
 };
 use windows::Win32::UI::WindowsAndMessaging::DEVICE_NOTIFY_CALLBACK;
-use windows::core::GUID;
+use windows::core::{GUID, PCWSTR};
 
 use crate::notes::PowerMode;
 use crate::tray::{Battery, Wake};
@@ -176,4 +187,135 @@ unsafe extern "system" fn changed(
     let wake = unsafe { &*context.cast::<Wake>() };
     wake();
     0
+}
+
+/// The battery's wear: what it holds full against what it held new, and
+/// its charge cycles when the driver counts them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Wear {
+    /// 0 to 100.
+    pub health: u8,
+    pub cycles: Option<u32>,
+}
+
+/// The first battery's wear, from its driver (the battery class's
+/// information query, which needs no admin rights). `None` on a PC
+/// without a battery, or when the driver reports no capacities.
+#[must_use]
+pub fn wear() -> Option<Wear> {
+    let path = battery_paths().into_iter().next()?;
+    let device = Device::open(&path)?;
+    let mut tag = 0u32;
+    let wait = 0u32;
+    // SAFETY: in, the wait (u32); out, the tag (u32); both outlive the call.
+    unsafe {
+        DeviceIoControl(
+            device.0,
+            IOCTL_BATTERY_QUERY_TAG,
+            Some((&raw const wait).cast()),
+            4,
+            Some((&raw mut tag).cast()),
+            4,
+            None,
+            None,
+        )
+    }
+    .ok()?;
+    if tag == 0 {
+        return None;
+    }
+    let query = BATTERY_QUERY_INFORMATION {
+        BatteryTag: tag,
+        InformationLevel: BatteryInformation,
+        AtRate: 0,
+    };
+    let mut info = BATTERY_INFORMATION::default();
+    let size = |bytes: usize| u32::try_from(bytes).unwrap_or(0);
+    // SAFETY: in, the query; out, a BATTERY_INFORMATION; both sized and
+    // alive for the call.
+    unsafe {
+        DeviceIoControl(
+            device.0,
+            IOCTL_BATTERY_QUERY_INFORMATION,
+            Some((&raw const query).cast()),
+            size(std::mem::size_of::<BATTERY_QUERY_INFORMATION>()),
+            Some((&raw mut info).cast()),
+            size(std::mem::size_of::<BATTERY_INFORMATION>()),
+            None,
+            None,
+        )
+    }
+    .ok()?;
+    let health = crate::battery::health(info.DesignedCapacity, info.FullChargedCapacity)?;
+    Some(Wear {
+        health,
+        cycles: (info.CycleCount > 0).then_some(info.CycleCount),
+    })
+}
+
+/// The present batteries' device paths.
+fn battery_paths() -> Vec<Vec<u16>> {
+    let class = GUID_DEVICE_BATTERY;
+    let mut length = 0u32;
+    // SAFETY: `length` and `class` are valid for the call.
+    let sized = unsafe {
+        CM_Get_Device_Interface_List_SizeW(
+            &raw mut length,
+            &raw const class,
+            PCWSTR::null(),
+            CM_GET_DEVICE_INTERFACE_LIST_PRESENT,
+        )
+    };
+    if sized != CR_SUCCESS || length <= 1 {
+        return Vec::new();
+    }
+    let mut list = vec![0u16; length as usize];
+    // SAFETY: `list` holds the `length` characters asked for.
+    let listed = unsafe {
+        CM_Get_Device_Interface_ListW(
+            &raw const class,
+            PCWSTR::null(),
+            &mut list,
+            CM_GET_DEVICE_INTERFACE_LIST_PRESENT,
+        )
+    };
+    if listed != CR_SUCCESS {
+        return Vec::new();
+    }
+    // NUL-separated, ending with an empty one.
+    list.split(|unit| *unit == 0)
+        .filter(|path| !path.is_empty())
+        .map(|path| path.iter().copied().chain(std::iter::once(0)).collect())
+        .collect()
+}
+
+/// An open battery device. Closed when dropped.
+struct Device(HANDLE);
+
+impl Device {
+    /// `path` ends with a NUL.
+    fn open(path: &[u16]) -> Option<Self> {
+        // SAFETY: `path` is a NUL-terminated device path that outlives the
+        // call; the handle is closed by `Device`.
+        unsafe {
+            CreateFileW(
+                PCWSTR(path.as_ptr()),
+                (GENERIC_READ | GENERIC_WRITE).0,
+                FILE_SHARE_READ | FILE_SHARE_WRITE,
+                None,
+                OPEN_EXISTING,
+                FILE_ATTRIBUTE_NORMAL,
+                None,
+            )
+        }
+        .ok()
+        .map(Self)
+    }
+}
+
+impl Drop for Device {
+    fn drop(&mut self) {
+        // SAFETY: the handle came from CreateFileW and is closed once.
+        let _ = unsafe { CloseHandle(self.0) };
+    }
 }

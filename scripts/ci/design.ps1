@@ -1117,6 +1117,36 @@ function Test-TrayTiles {
 # the desktop and one on a widget reaches the widget, an app window over a
 # widget stays over it when another widget is clicked, and the system
 # widgets read the PC.
+# A battery for the bench build's Battery widget (KALEO_BATTERY_SAMPLE): a
+# runner has none. The day before: 60% at the start, down to 40%, charged
+# to full, unplugged 4h22m ago.
+function New-BatterySample([int]$Percent, [bool]$Charging, [bool]$Plugged, $Left, $ToFull, [bool]$Saver, $Unplugged) {
+    @{
+        percent = $Percent
+        charging = $Charging
+        plugged = $Plugged
+        minutesLeft = $Left
+        minutesToFull = $ToFull
+        mode = 'balanced'
+        saver = $Saver
+        unpluggedMinutesAgo = $Unplugged
+        history = @(
+            @{ minutesAgo = 1440; percent = 60 }
+            @{ minutesAgo = 1300; percent = 52 }
+            @{ minutesAgo = 1160; percent = 44 }
+            @{ minutesAgo = 1080; percent = 40 }
+            @{ minutesAgo = 960; percent = 58 }
+            @{ minutesAgo = 840; percent = 86 }
+            @{ minutesAgo = 760; percent = 100 }
+            @{ minutesAgo = 262; percent = 100 }
+            @{ minutesAgo = 120; percent = 90 }
+            @{ minutesAgo = 0; percent = $Percent }
+        )
+        health = 91
+        cycles = 214
+    } | ConvertTo-Json -Compress -Depth 4
+}
+
 function Test-Widgets {
     $file = Join-Path $script:DataDir 'settings.json'
     $was = Get-Content $file -Raw
@@ -1146,11 +1176,44 @@ function Test-Widgets {
                 [pscustomobject]@{ id = 4; kind = 'cpu'; size = 'S'; x = 24; y = 384 }
                 [pscustomobject]@{ id = 5; kind = 'cpu'; size = 'M'; x = 204; y = 384 }
                 [pscustomobject]@{ id = 6; kind = 'cpu'; size = 'L'; x = 924; y = 24 }
+                # The runner has no battery: the widget says so.
+                [pscustomobject]@{ id = 7; kind = 'battery'; size = 'M'; x = 564; y = 384 }
+            )
+        }
+        # The Battery widget from the bench build's samples: on battery
+        # (Figma's 82%), then charging from 15%.
+        [pscustomobject]@{
+            Shot = 'd-battery'
+            Bench = $true
+            Sample = (New-BatterySample 82 $false $false 310 $null $false 262)
+            Names = @('Battery widget')
+            Items = @(
+                [pscustomobject]@{ id = 1; kind = 'battery'; size = 'S'; x = 24; y = 24 }
+                [pscustomobject]@{ id = 2; kind = 'battery'; size = 'M'; x = 204; y = 24 }
+                [pscustomobject]@{ id = 3; kind = 'battery'; size = 'L'; x = 564; y = 24 }
+            )
+        }
+        [pscustomobject]@{
+            Shot = 'e-battery-charging'
+            Bench = $true
+            Sample = (New-BatterySample 15 $true $true $null 103 $true $null)
+            Names = @('Battery widget')
+            Items = @(
+                [pscustomobject]@{ id = 1; kind = 'battery'; size = 'S'; x = 24; y = 24 }
+                [pscustomobject]@{ id = 2; kind = 'battery'; size = 'M'; x = 204; y = 24 }
+                [pscustomobject]@{ id = 3; kind = 'battery'; size = 'L'; x = 564; y = 24 }
             )
         }
     )
     try {
         foreach ($set in $sets) {
+            $exe = $dock
+            $bench = ''
+            if ($set.PSObject.Properties['Bench']) {
+                if (-not $BenchDir) { Write-Host "== Widgets ($($set.Shot)): no bench build given, skipped"; continue }
+                $exe = Join-Path $BenchDir 'kaleo-dock-bench.exe'
+                $bench = 'renderer-limit'
+            }
             $settings = $was | ConvertFrom-Json
             $settings | Add-Member -NotePropertyName widgets -NotePropertyValue ([pscustomobject]@{ items = $set.Items }) -Force
             Set-Content -Path $file -Value ($settings | ConvertTo-Json -Depth 8) -Encoding utf8NoBOM
@@ -1160,7 +1223,9 @@ function Test-Widgets {
                     Set-DisplayScale $percent
                     $script:prefix = "$percent-$tone-widgets"
                     Write-Host "== Widgets ($($set.Shot)) at $percent%, $tone"
-                    $run = Start-Dock $dock
+                    if ($set.PSObject.Properties['Sample']) { $env:KALEO_BATTERY_SAMPLE = $set.Sample }
+                    $run = Start-Dock $exe $bench
+                    Remove-Item Env:\KALEO_BATTERY_SAMPLE -ErrorAction SilentlyContinue
                     $notepad = $null
                     try {
                         $scale = $percent / 100
@@ -1180,6 +1245,15 @@ function Test-Widgets {
                         $root = $Uia::FromHandle($hwnd)
                         if ($set.Shot -eq 'a') {
                             Save-Region $area.Left $area.Top ($area.Left + [int](1480 * $scale)) ($area.Top + [int](760 * $scale)) "$script:prefix-a-all"
+                        } elseif ($set.PSObject.Properties['Sample']) {
+                            # The sample's charge at S, M and L, and L's
+                            # battery saver switch, before the shot.
+                            $charge = '^' + ($set.Sample | ConvertFrom-Json).percent + '%$'
+                            Wait-Until -TimeoutMs 10000 -What 'the battery sample' -Condition {
+                                $texts = $root.FindAll($Tree::Descendants, [Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name }
+                                @($texts | Where-Object { $_ -match $charge }).Count -ge 3 -and @($texts | Where-Object { $_ -eq 'Battery saver, in Windows Settings' }).Count -ge 1
+                            } | Out-Null
+                            Save-Region $area.Left $area.Top ($area.Left + [int](930 * $scale)) ($area.Top + [int](390 * $scale)) "$script:prefix-$($set.Shot)"
                         } else {
                             # The system widgets read the PC before the shot:
                             # Memory M and L and the three CPU widgets each show
@@ -1189,6 +1263,8 @@ function Test-Widgets {
                                 $texts = $root.FindAll($Tree::Descendants, [Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name }
                                 @($texts | Where-Object { $_ -match '^\d{1,3}%$' }).Count -ge 5 -and @($texts | Where-Object { $_ -match '^\d+([.,]\d)? (GB|MB)$' }).Count -ge 3
                             } | Out-Null
+                            $none = $root.FindAll($Tree::Descendants, (New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, 'No battery')))
+                            Assert ($none.Count -eq 1) "$script:prefix the Battery widget says the runner has no battery ($($none.Count))"
                             Save-Region $area.Left $area.Top ($area.Left + [int](1300 * $scale)) ($area.Top + [int](590 * $scale)) "$script:prefix-$($set.Shot)"
                         }
                         foreach ($name in $set.Names) {
@@ -1218,7 +1294,7 @@ function Test-Widgets {
                     } finally {
                         if ($notepad) { $notepad | Stop-Process -Force -ErrorAction SilentlyContinue }
                         Move-Pointer 0 0
-                        Stop-Dock $dock $run.Process
+                        Stop-Dock $exe $run.Process
                     }
                 }
             }

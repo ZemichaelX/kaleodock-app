@@ -181,8 +181,9 @@ $all = @(
 
 # Desktop widgets (step 7): Date, Analog clock, Memory and CPU at S, M and
 # L, and Week number at S and M (its L costs nothing more and leaves room
-# for CPU L), fourteen in all, from a saved layout. Once in view, where the
-# clock ticks every second and Memory and CPU read every two, and once
+# for CPU L), and Battery at M (the runner has none, so it reads and says
+# so), fifteen in all, from a saved layout. Once in view, where the clock
+# ticks every second and Memory, CPU and Battery read every two, and once
 # under a maximised window, where the page is hidden and nothing should
 # tick. The whole tree stays under the budget and under 1%
 # idle CPU either way.
@@ -206,13 +207,14 @@ try {
             [pscustomobject]@{ id = 12; kind = 'memory'; size = 'L'; x = 1464; y = 384 }
             [pscustomobject]@{ id = 13; kind = 'cpu'; size = 'S'; x = 1284; y = 204 }
             [pscustomobject]@{ id = 14; kind = 'cpu'; size = 'M'; x = 24; y = 744 }
+            [pscustomobject]@{ id = 15; kind = 'battery'; size = 'M'; x = 384; y = 744 }
         )
     }
     $settings | Add-Member -NotePropertyName widgets -NotePropertyValue $layout -Force
     Set-Content -Path $widgetsFile -Value ($settings | ConvertTo-Json -Depth 8) -Encoding utf8NoBOM
     $widgetRows = @(
-        Measure-Run 'Installed, 14 widgets on the desktop' $dock
-        Measure-Run 'Installed, 14 widgets under a maximised window' $dock '' 1 -Maximised
+        Measure-Run 'Installed, 15 widgets on the desktop' $dock
+        Measure-Run 'Installed, 15 widgets under a maximised window' $dock '' 1 -Maximised
     )
 } finally {
     Set-Content -Path $widgetsFile -Value $widgetsWere -Encoding utf8NoBOM -NoNewline

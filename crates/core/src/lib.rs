@@ -11,6 +11,7 @@
 
 pub mod appbar;
 pub mod apps;
+pub mod battery;
 pub mod control;
 pub mod cpu;
 pub mod diagnostics;

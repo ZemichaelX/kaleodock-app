@@ -4,6 +4,7 @@ import type { CalendarView, WidgetKind, WidgetView, WidgetsView } from "../ipc/b
 import type { WidgetsCore } from "../ipc/core";
 import { useCoreValue } from "../ipc/useCoreValue";
 import { AnalogClock } from "./AnalogClock";
+import { BatteryWidget } from "./BatteryWidget";
 import { CpuWidget } from "./CpuWidget";
 import { DateWidget } from "./DateWidget";
 import { MemoryWidget } from "./MemoryWidget";
@@ -17,6 +18,7 @@ const NAMES: Record<WidgetKind, string> = {
   weekNumber: "Week number",
   memory: "Memory",
   cpu: "CPU",
+  battery: "Battery",
 };
 
 /** One widget's face, by its kind. */
@@ -32,6 +34,10 @@ function Widget({ item, calendar, core }: { item: WidgetView; calendar: Calendar
       return <MemoryWidget size={item.size} locale={calendar.locale} read={core.readMemory} />;
     case "cpu":
       return <CpuWidget size={item.size} locale={calendar.locale} read={core.readCpu} />;
+    case "battery":
+      return (
+        <BatteryWidget size={item.size} calendar={calendar} read={core.readBattery} openSaver={core.openBatterySaver} />
+      );
   }
 }
 

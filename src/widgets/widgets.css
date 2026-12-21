@@ -6,7 +6,8 @@
    Analog clock: Figma 169:35 (S), 169:103 (M), 169:177 (L).
    Week number: Figma 171:1257 (S), 171:1319 (M), 171:1390 (L).
    Memory: Figma 210:691 (S), 210:706 (M), 210:731 (L).
-   CPU: Figma 64:681 (S), 64:692 (M), 64:721 (L). */
+   CPU: Figma 64:681 (S), 64:692 (M), 64:721 (L).
+   Battery: Figma 64:1415 (S), 64:1427 (M), 64:1442 (L); toggle 59:11. */
 
 .kd-desktop {
   position: fixed;
@@ -747,14 +748,14 @@
   min-height: 0;
 }
 
-.kd-cpu-spark {
+.kd-spark {
   display: block;
   flex: none;
   width: 100%;
   overflow: visible;
 }
 
-.kd-cpu-spark-line {
+.kd-spark-line {
   fill: none;
   stroke: var(--kd-accent-mark);
   stroke-width: 1.5px;
@@ -762,7 +763,7 @@
   stroke-linecap: round;
 }
 
-.kd-cpu-spark-area {
+.kd-spark-area {
   fill: var(--kd-accent-mark);
   opacity: 0.2;
 }
@@ -892,4 +893,251 @@
 
 .kd-cpu-core[data-peak] .kd-w-caption {
   color: var(--kd-ink-primary);
+}
+
+/* Battery. */
+.kd-batt {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+}
+
+.kd-batt-m {
+  gap: 12px;
+}
+
+.kd-batt-l {
+  gap: 16px;
+}
+
+.kd-batt-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+
+.kd-batt-primary {
+  color: var(--kd-ink-primary);
+}
+
+.kd-batt-s-body {
+  display: flex;
+  flex: 1 0 0;
+  align-items: center;
+  gap: 12px;
+  min-height: 0;
+  padding-top: 1px;
+  overflow: clip;
+}
+
+.kd-batt-figures {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.kd-batt-figures > :last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.kd-batt-m-body {
+  display: flex;
+  flex: 1 0 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 0;
+}
+
+.kd-batt-m-figures {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+/* The gauge: a well, and liquid in the dock's level colours at half
+   strength with its light from the top. Charging: the surface drifts one
+   wave length every 5 s (a transform). */
+.kd-batt-gauge {
+  display: block;
+  flex: none;
+  --battery-colour: var(--level-charge);
+}
+
+.kd-batt-gauge[data-level="low"] {
+  --battery-colour: var(--level-low);
+}
+
+.kd-batt-gauge[data-level="critical"] {
+  --battery-colour: var(--level-critical);
+}
+
+.kd-batt-well {
+  fill: var(--kd-fill-track);
+}
+
+.kd-batt-wave {
+  opacity: 0.5;
+}
+
+.kd-batt-liquid {
+  fill: var(--battery-colour);
+}
+
+.kd-batt-light {
+  stop-color: #fbfaf7;
+}
+
+.kd-batt-gauge[data-moving] .kd-batt-wave {
+  animation: kd-batt-drift 5s linear infinite;
+}
+
+@keyframes kd-batt-drift {
+  to {
+    transform: translateX(-28.3px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kd-batt-gauge[data-moving] .kd-batt-wave {
+    animation: none;
+  }
+}
+
+.kd-batt-l-body {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  overflow: clip;
+}
+
+.kd-batt-l-top {
+  display: flex;
+  flex: none;
+  align-items: flex-end;
+  justify-content: space-between;
+  white-space: nowrap;
+}
+
+.kd-batt-l-time {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  padding-bottom: 8px;
+}
+
+.kd-batt-chart {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.kd-batt-chart-line {
+  stroke-width: 2px;
+}
+
+.kd-batt-marks {
+  position: relative;
+  height: 14px;
+  white-space: nowrap;
+}
+
+.kd-batt-marks > span {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+}
+
+.kd-batt-marks > .kd-batt-now {
+  right: 0;
+  transform: none;
+}
+
+.kd-batt-panel {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 11px;
+  background: var(--kd-fill-well);
+}
+
+.kd-batt-saver,
+.kd-batt-health {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  white-space: nowrap;
+}
+
+.kd-batt-none {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  color: var(--kd-ink-secondary);
+}
+
+.kd-batt-none .kd-w-title {
+  color: var(--kd-ink-primary);
+}
+
+/* Toggle (Figma 59:11): a 36 x 22 pill, the knob 18 px; on in the
+   accent. The hit area reaches 44 x 32 around it. */
+.kd-toggle {
+  position: relative;
+  flex: none;
+  width: 36px;
+  height: 22px;
+  margin: -5px -4px;
+  padding: 0;
+  box-sizing: content-box;
+  border: solid transparent;
+  border-width: 5px 4px;
+  border-radius: var(--kd-radius-pill);
+  background: var(--kd-fill-track) content-box;
+  cursor: default;
+}
+
+.kd-toggle[aria-checked="true"] {
+  background: var(--kd-accent-mark) content-box;
+}
+
+.kd-toggle-knob {
+  position: absolute;
+  /* From the padding box, inside the transparent hit border. */
+  top: 2px;
+  left: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--kd-control-knob);
+  box-shadow:
+    0 1px 2px #16181b1f,
+    0 1px 3px #16181b38;
+  transition: transform 150ms ease;
+}
+
+.kd-toggle[aria-checked="true"] .kd-toggle-knob {
+  transform: translateX(14px);
+}
+
+.kd-toggle:focus-visible {
+  outline: 2px solid var(--kd-accent-mark);
+  outline-offset: -3px;
 }

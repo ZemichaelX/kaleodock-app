@@ -23,6 +23,8 @@ function fakeCore(view: WidgetsView) {
     openMenu: vi.fn(() => Promise.resolve()),
     readMemory: vi.fn(() => Promise.resolve(null)),
     readCpu: vi.fn(() => Promise.resolve(null)),
+    readBattery: vi.fn(() => Promise.resolve(null)),
+    openBatterySaver: vi.fn(),
   } satisfies WidgetsCore;
   return {
     core,

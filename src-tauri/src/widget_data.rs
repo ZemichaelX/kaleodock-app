@@ -10,15 +10,21 @@ use std::sync::mpsc::{self, Sender};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+use kaleo_core::battery::BatteryHistory;
 use kaleo_core::cpu::{self, ProgramTimes};
+use kaleo_core::notes::PowerMode;
 use kaleo_core::ram::{self, RamSplit};
+use kaleo_core::tray::Battery;
 use kaleo_core::win::apps::{program_description, shell};
 use kaleo_core::win::cpu::{self as win_cpu, CpuCounters};
+use kaleo_core::win::power::{self, Wear};
 use kaleo_core::win::ram as win_ram;
 use tracing::{debug, info, warn};
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
 
-use crate::ipc::{CpuApp, CpuPeak, CpuView, MemoryApp, MemoryView};
+use crate::ipc::{
+    BatteryPoint, BatteryWidgetView, CpuApp, CpuPeak, CpuView, MemoryApp, MemoryView, PowerModeView,
+};
 
 /// An app's icon in the list, 18 DIP, made at twice that for 200% screens.
 const ICON_PX: u32 = 36;
@@ -46,6 +52,78 @@ struct Reader {
     /// The last memory reading, with how many apps it lists.
     memory: Option<(Instant, u32, MemoryView)>,
     cpu: CpuReader,
+    /// The battery's wear, read again every so often: it moves over months.
+    wear: Option<(Instant, Option<Wear>)>,
+}
+
+/// How long the battery's wear is kept before reading it again.
+const WEAR_FOR: Duration = Duration::from_mins(30);
+
+/// The charge over the last day, as the tray thread sees it change.
+static BATTERY: Mutex<BatteryHistory> = Mutex::new(BatteryHistory::new());
+
+fn seconds_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs())
+}
+
+/// Notes the battery for the Battery widget's chart: the tray thread
+/// calls this each time Windows says the charge or the charger changed.
+pub fn record_battery(battery: Option<Battery>) {
+    let Some(battery) = battery else { return };
+    if let Ok(mut history) = BATTERY.lock() {
+        history.record(seconds_now(), battery);
+    }
+}
+
+/// The Battery widget's reading, or `None` on a PC without a battery.
+pub fn battery() -> Option<BatteryWidgetView> {
+    #[cfg(feature = "bench")]
+    if let Some(sample) = crate::bench::battery_sample() {
+        return Some(sample);
+    }
+    let battery = power::battery()?;
+    record_battery(Some(battery));
+    let now = seconds_now();
+    let (history, unplugged_at) = BATTERY
+        .lock()
+        .map(|history| (history.points(now), history.unplugged_at()))
+        .unwrap_or_default();
+    let wear = on_reader(Reader::wear).flatten();
+    Some(BatteryWidgetView {
+        percent: battery.percent,
+        charging: battery.charging,
+        plugged: battery.plugged,
+        minutes_left: if battery.plugged {
+            None
+        } else {
+            power::minutes_left()
+        },
+        minutes_to_full: if battery.charging {
+            power::minutes_to_full()
+        } else {
+            None
+        },
+        mode: power::mode().map(|mode| match mode {
+            PowerMode::BestPowerEfficiency => PowerModeView::BestPowerEfficiency,
+            PowerMode::Balanced => PowerModeView::Balanced,
+            PowerMode::BestPerformance => PowerModeView::BestPerformance,
+        }),
+        saver: power::battery_saver(),
+        unplugged_minutes_ago: unplugged_at
+            .filter(|_| !battery.plugged)
+            .map(|at| u32::try_from(now.saturating_sub(at) / 60).unwrap_or(u32::MAX)),
+        history: history
+            .into_iter()
+            .map(|point| BatteryPoint {
+                minutes_ago: point.minutes_ago,
+                percent: point.percent,
+            })
+            .collect(),
+        health: wear.map(|wear| wear.health),
+        cycles: wear.and_then(|wear| wear.cycles),
+    })
 }
 
 /// The processor counters, open from the first CPU reading on.
@@ -134,6 +212,19 @@ pub fn cpu(apps: bool) -> Option<CpuView> {
 }
 
 impl Reader {
+    /// The battery's wear, read on this thread at most every half hour.
+    fn wear(&mut self) -> Option<Wear> {
+        if let Some((at, wear)) = self.wear
+            && at.elapsed() < WEAR_FOR
+        {
+            return wear;
+        }
+        let wear = power::wear();
+        info!(?wear, "widgets: battery wear read");
+        self.wear = Some((Instant::now(), wear));
+        wear
+    }
+
     fn read_memory(&mut self, apps: u32) -> Option<MemoryView> {
         let split = win_ram::split()?;
         let installed = win_ram::installed().unwrap_or(split.total);

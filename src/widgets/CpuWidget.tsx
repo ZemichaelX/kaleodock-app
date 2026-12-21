@@ -38,14 +38,14 @@ function Sparkline({ history, height }: { history: readonly number[]; height: nu
   const { line, area } = sparkline(history, height);
   return (
     <svg
-      className="kd-cpu-spark"
+      className="kd-spark"
       viewBox={`0 0 100 ${String(height)}`}
       preserveAspectRatio="none"
       height={height}
       aria-hidden="true"
     >
-      <path d={area} className="kd-cpu-spark-area" />
-      <path d={line} className="kd-cpu-spark-line" vectorEffect="non-scaling-stroke" />
+      <path d={area} className="kd-spark-area" />
+      <path d={line} className="kd-spark-line" vectorEffect="non-scaling-stroke" />
     </svg>
   );
 }

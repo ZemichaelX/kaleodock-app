@@ -675,6 +675,23 @@ pub fn control_sample() -> Option<crate::ipc::ControlView> {
     }
 }
 
+/// A battery for the Battery widget in place of this PC's, for CI's
+/// screenshots (`KALEO_BATTERY_SAMPLE`, a `BatteryWidgetView` as JSON): a
+/// runner has no battery.
+pub fn battery_sample() -> Option<crate::ipc::BatteryWidgetView> {
+    let json = std::env::var("KALEO_BATTERY_SAMPLE").ok()?;
+    match serde_json::from_str(&json) {
+        Ok(view) => {
+            info!("widgets: showing the battery sample from KALEO_BATTERY_SAMPLE");
+            Some(view)
+        }
+        Err(err) => {
+            warn!(%err, "widgets: KALEO_BATTERY_SAMPLE is not a battery");
+            None
+        }
+    }
+}
+
 /// The sample tray's tooltips, with a fixed time so the shots never move:
 /// 21:27 now, about 5h 10m left, full in 1h 43m, Balanced; the speakers
 /// are Realtek's, the headphones Figma's Aura Buds Pro.
