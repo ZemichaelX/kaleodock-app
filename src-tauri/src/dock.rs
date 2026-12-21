@@ -86,7 +86,10 @@ const ENABLED_FEATURES: &[&str] = &["NetworkServiceInProcess2"];
 /// private memory: 161 to 164 MB with the limit alone, 128 to 130 MB with
 /// both (7 processes, not 8). The trade-off: a renderer crash takes every
 /// surface down at once, so they are reloaded together.
-const SHARED_RENDERER: &[&str] = &["--renderer-process-limit=1", "--process-per-site"];
+pub const SHARED_RENDERER: &[&str] = &[RENDERER_LIMIT, "--process-per-site"];
+
+/// At most one renderer process (a soft limit, see [`SHARED_RENDERER`]).
+pub const RENDERER_LIMIT: &str = "--renderer-process-limit=1";
 
 /// WebView2 options on top of the shipped ones (the bench build measures
 /// each).
@@ -106,16 +109,16 @@ pub fn browser_args() -> String {
     #[cfg(feature = "bench")]
     let (extra, shared) = (
         crate::bench::browser_extras(),
-        crate::bench::renderer_limit(),
+        crate::bench::shared_renderer(),
     );
     #[cfg(not(feature = "bench"))]
-    let (extra, shared) = (BrowserExtras::default(), true);
+    let (extra, shared) = (BrowserExtras::default(), SHARED_RENDERER);
     compose_args(extra, shared)
 }
 
-/// The command line from the shipped options, `extra` on top, with the
-/// shared-renderer switches when `shared`.
-fn compose_args(extra: BrowserExtras, shared: bool) -> String {
+/// The command line from the shipped options, `extra` on top, and the
+/// `shared` renderer switches.
+fn compose_args(extra: BrowserExtras, shared: &[&str]) -> String {
     let off = DISABLED_FEATURES
         .iter()
         .map(|&feature| feature.to_owned())
@@ -129,10 +132,7 @@ fn compose_args(extra: BrowserExtras, shared: bool) -> String {
         off.collect::<Vec<_>>().join(","),
         on.collect::<Vec<_>>().join(",")
     );
-    let shared = SHARED_RENDERER
-        .iter()
-        .filter(|_| shared)
-        .map(|&switch| switch.to_owned());
+    let shared = shared.iter().map(|&switch| switch.to_owned());
     for switch in extra.switches.into_iter().chain(shared) {
         args.push(' ');
         args.push_str(&switch);
@@ -985,11 +985,11 @@ impl DockController {
 
 #[cfg(test)]
 mod tests {
-    use super::{BrowserExtras, compose_args};
+    use super::{BrowserExtras, SHARED_RENDERER, compose_args};
 
     #[test]
     fn every_page_shares_one_renderer() {
-        let args = compose_args(BrowserExtras::default(), true);
+        let args = compose_args(BrowserExtras::default(), SHARED_RENDERER);
         assert!(args.contains(" --renderer-process-limit=1"), "{args}");
         assert!(args.contains(" --process-per-site"), "{args}");
     }
@@ -1001,7 +1001,7 @@ mod tests {
             on: vec!["B".into()],
             switches: vec!["--x".into()],
         };
-        let args = compose_args(extra, false);
+        let args = compose_args(extra, &[]);
         assert!(args.starts_with("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,A --enable-features=NetworkServiceInProcess2,B"), "{args}");
         assert!(args.ends_with(" --x"), "{args}");
         assert!(!args.contains("--process-per-site"), "{args}");

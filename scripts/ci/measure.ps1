@@ -164,6 +164,7 @@ $all = @(
     Remove-Item -Recurse -Force (Join-Path $script:DataDir 'WebView2') -ErrorAction SilentlyContinue
     Measure-Run 'Installed, cold WebView2 profile (no warm-up)' $dock
     Measure-Run 'Bench: dock, shipped settings' $bench 'renderer-limit'
+    Measure-Run 'Bench: dock, renderer limit alone (as before step 6)' $bench 'renderer-limit,limit-only'
     Measure-Run 'Bench: dock without the shadow window' $bench 'renderer-limit,no-shadow'
     Measure-Run 'Bench: dock without the apps service' $bench 'renderer-limit,no-apps'
     Measure-Run 'Bench: dock without mirrored tray icons' $bench 'renderer-limit,no-tray-icons'
@@ -243,14 +244,17 @@ function Measure-Hover([string]$Label, [string]$Scenario, [int]$IdleSeconds, [in
 # The shipped case, the same without tooltips and the same with the window
 # never clipped to its glass take 12 samples each, so their medians can be
 # compared (neither the tooltip nor taking the clip off may add to the
-# first hover).
+# first hover). So do the shipped and the renderer limit alone, idle and
+# warm: one renderer for both pages must not slow the hover.
 $hover = @(
     Measure-Hover 'After 15 s idle, shipped (Low when idle)' 'hover-probe,renderer-limit' 15 12
+    Measure-Hover 'After 15 s idle, renderer limit alone (as before step 6)' 'hover-probe,renderer-limit,limit-only' 15 12
     Measure-Hover 'After 15 s idle, shipped, without tooltips' 'hover-probe,renderer-limit,no-flyout' 15 12
     Measure-Hover 'After 15 s idle, shipped, never clipped' 'hover-probe,renderer-limit,no-clip' 15 12
     Measure-Hover 'After 15 s idle, memory kept Normal' 'hover-probe,renderer-limit,memory-normal' 15
     Measure-Hover 'After 15 s idle, memory kept Normal, no shadow window' 'hover-probe,renderer-limit,memory-normal,no-shadow' 15
-    Measure-Hover 'Warm: 1 s after the pointer left' 'hover-probe,renderer-limit' 1
+    Measure-Hover 'Warm: 1 s after the pointer left' 'hover-probe,renderer-limit' 1 12
+    Measure-Hover 'Warm: 1 s after the pointer left, renderer limit alone (as before step 6)' 'hover-probe,renderer-limit,limit-only' 1 12
 )
 
 # Idle, this build against an earlier one on this same runner, in turn:

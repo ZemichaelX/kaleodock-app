@@ -38,8 +38,13 @@ pub struct Scenario {
     /// Keep the WebView2 memory target at Normal even when idle, to compare
     /// with the shipped Low-when-idle behaviour.
     pub memory_normal: bool,
-    /// One renderer process shared by every web view.
+    /// One renderer process shared by every web view (the shipped
+    /// shared-renderer switches).
     pub renderer_limit: bool,
+    /// With `renderer_limit`, only `--renderer-process-limit=1`, without
+    /// `--process-per-site`: the shipped options before step 6, so CI can
+    /// compare start-up and hover with and without it in one run.
+    pub limit_only: bool,
     /// One native layered window the size of the Island.
     pub native_window: bool,
     /// Fault injection: panic on a worker thread three seconds after start,
@@ -89,6 +94,7 @@ pub fn parse(spec: &str) -> Scenario {
             Some(("webviews", n)) => scenario.extra_webviews = n.parse().unwrap_or(0),
             None if part == "memory-normal" => scenario.memory_normal = true,
             None if part == "renderer-limit" => scenario.renderer_limit = true,
+            None if part == "limit-only" => scenario.limit_only = true,
             None if part == "native" => scenario.native_window = true,
             None if part == "panic" => scenario.panic = true,
             None if part == "hover-probe" => scenario.hover_probe = true,
@@ -140,10 +146,15 @@ pub fn browser_extras() -> BrowserExtras {
         .unwrap_or_default()
 }
 
-/// Bench runs without the shipped shared-renderer switches unless asked, so
-/// the comparison shows what it saves.
-pub fn renderer_limit() -> bool {
-    scenario().renderer_limit
+/// The shared-renderer switches a bench run takes: none unless asked, so the
+/// comparison shows what they save; with `limit-only`, the limit alone.
+pub fn shared_renderer() -> &'static [&'static str] {
+    let scenario = scenario();
+    match (scenario.renderer_limit, scenario.limit_only) {
+        (false, _) => &[],
+        (true, true) => &[crate::dock::RENDERER_LIMIT],
+        (true, false) => crate::dock::SHARED_RENDERER,
+    }
 }
 
 pub fn keep_memory_normal() -> bool {
@@ -602,12 +613,13 @@ mod tests {
         assert_eq!(parse(""), Scenario::default());
         assert_eq!(
             parse(
-                "webviews=3, memory-normal,renderer-limit,native,hover-probe,no-shadow,no-apps,no-flyout,no-tray-icons,no-clip,freeze,processes"
+                "webviews=3, memory-normal,renderer-limit,limit-only,native,hover-probe,no-shadow,no-apps,no-flyout,no-tray-icons,no-clip,freeze,processes"
             ),
             Scenario {
                 extra_webviews: 3,
                 memory_normal: true,
                 renderer_limit: true,
+                limit_only: true,
                 native_window: true,
                 panic: false,
                 hover_probe: true,
