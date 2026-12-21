@@ -412,14 +412,14 @@ jobs:
     name: Memory (${{ matrix.mode }}, ${{ matrix.minutes }} min${{ matrix.bench && format(', bench {0}', matrix.bench) || '' }})
     needs: windows
     runs-on: windows-2025
-    timeout-minutes: ${{ matrix.minutes + 30 }}
+    timeout-minutes: ${{ matrix.timeout || 90 }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - { mode: idle, minutes: 60, every: 5, bench: '' }
           - { mode: active, minutes: 60, every: 5, bench: '' }
-          - { mode: active, minutes: 180, every: 10, bench: '', judge: 60 }
+          - { mode: active, minutes: 180, every: 10, bench: '', judge: 60, timeout: 220 }
           - { mode: probe-uia, minutes: 20, every: 2, bench: '' }
           - { mode: probe-uia-collected, minutes: 20, every: 2, bench: '' }
           - { mode: active, minutes: 20, every: 5, bench: 'renderer-limit,processes' }
