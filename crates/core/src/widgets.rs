@@ -9,8 +9,8 @@
 use serde::{Deserialize, Serialize};
 
 /// A widget kind the app can draw. Step 7 brings the platform with Date,
-/// Analog clock, Week number, Memory, CPU, Battery and Keep awake; the
-/// rest of the launch set follows them.
+/// Analog clock, Week number, Memory, CPU, Battery, Keep awake and
+/// Stopwatch; the rest of the launch set follows them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum WidgetKind {
@@ -21,6 +21,7 @@ pub enum WidgetKind {
     Cpu,
     Battery,
     KeepAwake,
+    Stopwatch,
 }
 
 impl WidgetKind {
@@ -35,11 +36,12 @@ impl WidgetKind {
             Self::Cpu => "CPU",
             Self::Battery => "Battery",
             Self::KeepAwake => "Keep awake",
+            Self::Stopwatch => "Stopwatch",
         }
     }
 
     /// Every kind, in the order menus list them.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Date,
         Self::AnalogClock,
         Self::WeekNumber,
@@ -47,6 +49,7 @@ impl WidgetKind {
         Self::Cpu,
         Self::Battery,
         Self::KeepAwake,
+        Self::Stopwatch,
     ];
 }
 
@@ -328,7 +331,8 @@ mod tests {
             | WidgetKind::Memory
             | WidgetKind::Cpu
             | WidgetKind::Battery
-            | WidgetKind::KeepAwake => 7,
+            | WidgetKind::KeepAwake
+            | WidgetKind::Stopwatch => 8,
         };
         assert_eq!(WidgetKind::ALL.len(), kinds(WidgetKind::Date));
         for (at, kind) in WidgetKind::ALL.iter().enumerate() {
