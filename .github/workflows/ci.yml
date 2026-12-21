@@ -421,36 +421,52 @@ jobs:
         include:
           - { mode: idle, minutes: 60, every: 5, bench: '' }
           - { mode: active, minutes: 60, every: 5, bench: '' }
-          - { mode: idle, minutes: 330, every: 15, bench: '', judge: 110, timeout: 355, long: true }
-          - { mode: active, minutes: 330, every: 15, bench: '', judge: 110, timeout: 355, long: true }
+          - { mode: idle, minutes: 330, every: 15, bench: '', judge: 110, timeout: 355, long: true, deep: true }
+          - { mode: active, minutes: 330, every: 15, bench: '', judge: 110, timeout: 355, long: true, deep: true }
           - { mode: probe-uia, minutes: 20, every: 2, bench: '' }
           - { mode: probe-uia-collected, minutes: 20, every: 2, bench: '' }
-          - { mode: idle, minutes: 40, every: 5, bench: 'renderer-limit,storm-events,page-stats,switch=--enable-precise-memory-info' }
-          - { mode: idle, minutes: 40, every: 5, bench: 'renderer-limit,storm-invoke,page-stats,switch=--enable-precise-memory-info' }
-          - { mode: probe-control-center, minutes: 40, every: 5, bench: 'renderer-limit,page-stats,switch=--enable-precise-memory-info' }
-          - { mode: probe-previews, minutes: 40, every: 5, bench: 'renderer-limit,page-stats,switch=--enable-precise-memory-info' }
-          - { mode: probe-menu, minutes: 40, every: 5, bench: 'renderer-limit,page-stats,switch=--enable-precise-memory-info' }
-          - { mode: probe-memory-level, minutes: 40, every: 5, bench: 'renderer-limit,page-stats,switch=--enable-precise-memory-info' }
+          - { mode: idle, minutes: 40, every: 5, bench: 'renderer-limit,storm-events,page-stats,switch=--enable-precise-memory-info', deep: true }
+          - { mode: idle, minutes: 40, every: 5, bench: 'renderer-limit,storm-invoke,page-stats,switch=--enable-precise-memory-info', deep: true }
+          - { mode: probe-control-center, minutes: 40, every: 5, bench: 'renderer-limit,page-stats,switch=--enable-precise-memory-info', deep: true }
+          - { mode: probe-previews, minutes: 40, every: 5, bench: 'renderer-limit,page-stats,switch=--enable-precise-memory-info', deep: true }
+          - { mode: probe-menu, minutes: 40, every: 5, bench: 'renderer-limit,page-stats,switch=--enable-precise-memory-info', deep: true }
+          - { mode: probe-memory-level, minutes: 40, every: 5, bench: 'renderer-limit,page-stats,switch=--enable-precise-memory-info', deep: true }
           - { mode: active, minutes: 60, every: 5, bench: 'renderer-limit,page-stats,switch=--enable-precise-memory-info' }
     steps:
+      - name: Long runs and probes go with the PR into main
+        id: scope
+        shell: pwsh
+        run: |
+          # The 5.5-hour runs and the 40-minute probes hold a runner each for
+          # hours. A PR stacked on another PR gets them once it targets main;
+          # a PR into main, a push and a manual run always have them. The
+          # 60-minute soaks run on every PR.
+          $run = ('${{ matrix.deep }}' -ne 'true') -or ('${{ github.event_name }}' -ne 'pull_request') -or ('${{ github.base_ref }}' -eq 'main')
+          "run=$($run.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+          if (-not $run) { Write-Host 'A stacked PR: this long run waits until the PR targets main.' }
       - uses: actions/checkout@v4
+        if: steps.scope.outputs.run == 'true'
       - uses: actions/download-artifact@v4
+        if: steps.scope.outputs.run == 'true'
         with:
           name: kaleo-dock-symbols
           path: symbols
       - uses: actions/download-artifact@v4
+        if: steps.scope.outputs.run == 'true'
         with:
           name: kaleo-dock-installer
           path: installer
       - uses: actions/download-artifact@v4
-        if: matrix.bench != ''
+        if: steps.scope.outputs.run == 'true' && matrix.bench != ''
         with:
           name: kaleo-dock-bench
           path: bench-build
       - name: Crash dumps for the dock (CI only)
+        if: steps.scope.outputs.run == 'true'
         shell: pwsh
         run: ./scripts/ci/crash-report.ps1 -Arm
       - name: Read the memory as it runs
+        if: steps.scope.outputs.run == 'true'
         shell: pwsh
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
@@ -460,22 +476,22 @@ jobs:
           if ('${{ matrix.long }}' -eq 'true') { $long = @{ LongRun = $true } }
           ./scripts/ci/memory-soak.ps1 -Installer $installer -Mode ${{ matrix.mode }} -Minutes ${{ matrix.minutes }} -EveryMinutes ${{ matrix.every }} -JudgeMinutes ${{ matrix.judge || 20 }} -OutDir "$env:RUNNER_TEMP/memory-soak" @bench @long
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && steps.scope.outputs.run == 'true'
         with:
           name: memory-soak-${{ strategy.job-index }}
           path: ${{ runner.temp }}/memory-soak/
       - name: Did the dock end with an exception
-        if: always()
+        if: always() && steps.scope.outputs.run == 'true'
         shell: pwsh
         run: ./scripts/ci/crash-report.ps1 -Report
       - name: Logs
-        if: always()
+        if: always() && steps.scope.outputs.run == 'true'
         shell: pwsh
         run: |
           Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -Filter 'kaleo*.log' -ErrorAction SilentlyContinue | ForEach-Object { Select-String -Path $_.FullName -Pattern 'bench: (WebView2|page stats|storm)' } | ForEach-Object { $_.Line }
           Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 60 }
       - name: UI stalls (fails on any over 1 s)
-        if: always()
+        if: always() && steps.scope.outputs.run == 'true'
         shell: pwsh
         run: ./scripts/ci/ui-stalls.ps1
 
