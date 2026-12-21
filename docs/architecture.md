@@ -459,6 +459,28 @@ bytes of the whole tree at minute 20, in use):
 spread between two runs of the same build here (163.7 and 159.1 MB), so they
 stay out.
 
+With it shipped (a7ee518), the same hour-long runs, 7 processes:
+
+| Run | Minute | Private bytes | Private working set | Working set, shared split | Working set, summed |
+|---|---|---|---|---|---|
+| Idle | 0 | 112.0 | 67.0 | 177.9 | 300.5 |
+| Idle | 10 | 108.2 | 30.2 | 60.3 | 95.6 |
+| Idle | 60 | 107.6 | 26.8 | 56.6 | 93.0 |
+| In use | 0 | 115.1 | 71.1 | 191.4 | 323.5 |
+| In use | 10 | 123.6 | 36.2 | 81.3 | 117.9 |
+| In use | 60 | 129.5 | 37.0 | 80.7 | 116.5 |
+
+Idle levels off. In use, the one renderer grew from 33 to 44 MB of private
+bytes in the first 5 minutes and then by about 1.5 MB every 20 minutes
+(48.6 to 50.4 MB over the last 20), under the soak's 0.1 MB a minute gate.
+A 3-hour run in use checks that it levels off.
+
+The working set with shared pages split is over 150 MB for the first
+minute after start (178 to 191 MB). The shared pages are WebView2's: its
+runtime's code and the memory its processes share. Once the dock has gone
+to the Low memory target they leave the working set, and it is 45 to 81 MB
+from minute 10.
+
 ## Tone (Auto)
 
 The dock's ink follows the wallpaper behind it (`docs/decisions.md`: Auto

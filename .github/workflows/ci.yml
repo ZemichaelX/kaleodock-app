@@ -402,8 +402,9 @@ jobs:
         run: ./scripts/ci/ui-stalls.ps1
 
   memory-soak:
-    # The whole process tree over an hour, left alone and in use: does it
-    # level off, and does it stay under 150 MB. The UI Automation probes
+    # The whole process tree over an hour, left alone and in use, and over
+    # three hours in use (its last hour judged): does it level off, and
+    # does it stay under 150 MB. The UI Automation probes
     # keep measuring what a screen reader's reads cost WebView2. The bench
     # run lists, in use for 20 minutes, each WebView2 process and the pages
     # each renderer holds (one renderer, both pages, with the shipped
@@ -411,13 +412,14 @@ jobs:
     name: Memory (${{ matrix.mode }}, ${{ matrix.minutes }} min${{ matrix.bench && format(', bench {0}', matrix.bench) || '' }})
     needs: windows
     runs-on: windows-2025
-    timeout-minutes: 90
+    timeout-minutes: ${{ matrix.minutes + 30 }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - { mode: idle, minutes: 60, every: 5, bench: '' }
           - { mode: active, minutes: 60, every: 5, bench: '' }
+          - { mode: active, minutes: 180, every: 10, bench: '', judge: 60 }
           - { mode: probe-uia, minutes: 20, every: 2, bench: '' }
           - { mode: probe-uia-collected, minutes: 20, every: 2, bench: '' }
           - { mode: active, minutes: 20, every: 5, bench: 'renderer-limit,processes' }
@@ -445,7 +447,7 @@ jobs:
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           $bench = @{}
           if ('${{ matrix.bench }}') { $bench = @{ BenchDir = (Resolve-Path bench-build).Path; Bench = '${{ matrix.bench }}' } }
-          ./scripts/ci/memory-soak.ps1 -Installer $installer -Mode ${{ matrix.mode }} -Minutes ${{ matrix.minutes }} -EveryMinutes ${{ matrix.every }} -OutDir "$env:RUNNER_TEMP/memory-soak" @bench
+          ./scripts/ci/memory-soak.ps1 -Installer $installer -Mode ${{ matrix.mode }} -Minutes ${{ matrix.minutes }} -EveryMinutes ${{ matrix.every }} -JudgeMinutes ${{ matrix.judge || 20 }} -OutDir "$env:RUNNER_TEMP/memory-soak" @bench
       - uses: actions/upload-artifact@v4
         if: always()
         with:
