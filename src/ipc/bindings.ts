@@ -24,10 +24,13 @@ export const commands = {
 	 */
 	dockPressed: (onIcon: boolean, opener: PanelOpener | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("dock_pressed", { onIcon, opener }, options),
 	/**
-	 *  The UI painted its first frame. Once the core has also shown the window,
-	 *  the dock is on screen: that moment is logged as the start-up time CI reads.
+	 *  The UI drew a frame (two animation frames passed since it began). Returns
+	 *  whether the dock now counts as on screen and drawn; `false` asks the UI
+	 *  to draw another frame and report again. Only once it counts is the
+	 *  Windows taskbar hidden (`dock::frame_drawn`), and that moment is the
+	 *  start-up time CI reads.
 	 */
-	dockReady: (options?: InvokeOptions) => __TAURI_INVOKE<void>("dock_ready", undefined, options),
+	dockReady: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("dock_ready", undefined, options),
 	/**
 	 *  The glass finished its move (see `DockPlacement::move_px`) and is now
 	 *  anchored to the side of the window that stays put.

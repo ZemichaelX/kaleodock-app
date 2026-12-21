@@ -110,8 +110,9 @@ fn quit<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     app.exit(0);
 }
 
-/// What has to happen before the dock is on screen: the UI has painted its
-/// first frame, and the core has shown the window (after the watchdog is up).
+/// What has to happen before the dock is on screen: the core has shown the
+/// window (after the watchdog is up), and the UI has drawn a frame while it
+/// was shown (`dock::frame_drawn`), which is also when the taskbar hides.
 #[derive(Clone, Copy, Debug)]
 enum StartupStep {
     Painted = 1,

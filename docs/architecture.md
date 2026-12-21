@@ -765,6 +765,27 @@ main thread. Ownership, not the mutex existing, is the lock, so:
 
 ## Never without a taskbar
 
+At start the dock takes the taskbar's place in this order (`dock.rs`), so
+the bottom of the screen is never empty, however long WebView2 takes to
+load the page (seconds on a fresh profile):
+
+1. The watchdog is running. The dock is placed where it will stay, as if
+   the taskbar were already gone, and shown over the taskbar. The AppBar
+   band isn't claimed yet: Windows would put it above the taskbar.
+2. The UI draws a frame while the window is shown. The page can't tell
+   whether its window is on screen, so it reports each frame it draws and
+   the core counts the second report that arrives after the window was
+   shown: the UI began that frame after the window was on screen.
+3. Only then is the taskbar hidden and the band claimed. Both give the
+   same place, so the dock doesn't move.
+
+If the page never draws, the taskbar is never hidden. CI proves the order
+on a fresh install, a cold WebView2 profile and an ordinary start
+(`scripts/ci/first-start.ps1`): it grabs the bottom of the screen as fast
+as the runner allows and fails on any grab with nothing there, no taskbar
+and no dock. It sees the gap on 23a038c, the build that hid the taskbar
+as soon as the watchdog was up.
+
 Every exit path is covered by at least one layer, and all layers use the same
 idempotent `restore`:
 
@@ -779,6 +800,7 @@ idempotent `restore`:
 | Explorer restart | Explorer brings the taskbar back itself; the app hides the new one again |
 | Install over, uninstall | Installer hooks ask the app to quit, kill it if needed, run `--restore`, then stop the watchdog. Always, whatever the uninstaller keeps |
 | Watchdog can't start | The app never hides the taskbar; the dock sits above it |
+| The page never draws (WebView2 can't render) | The app never hides the taskbar; it stays where it was |
 
 The rules in `taskbar-guard`:
 

@@ -29,7 +29,7 @@ function fakeCore() {
         listener = undefined;
       });
     }),
-    ready: vi.fn(() => Promise.resolve()),
+    ready: vi.fn(() => Promise.resolve(true)),
     settled: vi.fn(() => Promise.resolve()),
     openMenu: vi.fn<(keyboard: boolean) => Promise<void>>(() => Promise.resolve()),
     setActive: vi.fn<(active: boolean) => Promise<void>>(() => Promise.resolve()),
@@ -96,7 +96,7 @@ describe("Dock", () => {
     expect(core.openMenu).toHaveBeenCalledTimes(2);
   });
 
-  it("tells the core once the first frame is painted", () => {
+  it("tells the core once a frame is drawn", async () => {
     const { core } = fakeCore();
     render(<Dock core={core} />);
     expect(core.ready).not.toHaveBeenCalled();
@@ -105,6 +105,26 @@ describe("Dock", () => {
       vi.advanceTimersToNextFrame();
     });
     expect(core.ready).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      await Promise.resolve();
+      vi.advanceTimersToNextFrame();
+      vi.advanceTimersToNextFrame();
+    });
+    expect(core.ready).toHaveBeenCalledTimes(1);
+  });
+
+  it("draws again until the core counts the dock as on screen", async () => {
+    const { core } = fakeCore();
+    core.ready.mockResolvedValueOnce(false).mockResolvedValueOnce(false);
+    render(<Dock core={core} />);
+    for (const calls of [1, 2, 3, 3]) {
+      await act(async () => {
+        vi.advanceTimersToNextFrame();
+        vi.advanceTimersToNextFrame();
+        await Promise.resolve();
+      });
+      expect(core.ready).toHaveBeenCalledTimes(calls);
+    }
   });
 
   it("opens the dock menu on right-click, the Menu key and Shift+F10", () => {

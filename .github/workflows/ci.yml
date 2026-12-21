@@ -603,6 +603,59 @@ jobs:
         shell: pwsh
         run: ./scripts/ci/ui-stalls.ps1
 
+  first-start:
+    name: First start (taskbar hides only once the dock is drawn; catches the gap on 23a038c, none on this build)
+    needs: windows
+    runs-on: windows-2025
+    permissions:
+      contents: read
+      # The build before the fix, from that run's artifacts.
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-symbols
+          path: symbols
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-installer
+          path: installer
+      # The build the owner's 3.6 s first start was on (23a038c, run 50679533576).
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-installer
+          path: before/installer
+          run-id: 50679533576
+          github-token: ${{ github.token }}
+      - name: The check sees the gap on 23a038c
+        if: always()
+        shell: pwsh
+        run: |
+          $old = (Get-ChildItem before/installer/*.exe | Select-Object -First 1).FullName
+          pwsh -NoProfile -File ./scripts/ci/first-start.ps1 -Installer $old -Name '23a038c' -OutDir "$env:RUNNER_TEMP/first-start" -Expect caught -Fresh 1 -Cold 1 -Warm 1
+          exit $LASTEXITCODE
+      - name: This build never leaves the bottom of the screen empty
+        if: always()
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          pwsh -NoProfile -File ./scripts/ci/first-start.ps1 -Installer $installer -Name 'this build' -OutDir "$env:RUNNER_TEMP/first-start" -Expect clean
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: first-start
+          path: ${{ runner.temp }}/first-start/
+      - name: Logs
+        if: always()
+        shell: pwsh
+        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 120 }
+      - name: UI stalls (fails on any over 1 s)
+        if: always()
+        shell: pwsh
+        run: ./scripts/ci/ui-stalls.ps1
+
   corners:
     name: Glitch watcher, popup corners (catches them on 444f364, none on this build)
     needs: windows

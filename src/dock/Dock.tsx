@@ -7,7 +7,7 @@ import { timeFirstFrame } from "./firstFrame";
 import { glassStyle } from "./glassLayout";
 import { openerOf } from "./opener";
 import { useGlassMove } from "./useGlassMove";
-import { useFirstPaint } from "./useFirstPaint";
+import { useDrawnOnScreen } from "./useDrawnOnScreen";
 import { usePlacement } from "./usePlacement";
 import { usePulse } from "./usePulse";
 import { useRaised } from "./useRaised";
@@ -25,7 +25,7 @@ interface DockProps {
 /** The dock bar: the glass, the apps on it and the tray tiles at its end. */
 export function Dock({ core, tray, probe = false }: DockProps) {
   const placement = usePlacement(core);
-  useFirstPaint(core.ready);
+  useDrawnOnScreen(core.ready);
   const glass = useRef<HTMLElement>(null);
   const moving = useGlassMove(placement, glass, core.settled);
   const band = useRef<HTMLDivElement>(null);

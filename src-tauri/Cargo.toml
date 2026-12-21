@@ -37,7 +37,7 @@ specta = "=2.0.0-rc.28"
 specta-typescript = "=0.0.15"
 arboard = { version = "3.7.0", default-features = false }
 # Already in the tree through Tauri; used for one-shot timers.
-tokio = { version = "1.54.1", default-features = false, features = ["time"] }
+tokio = { version = "1.54.1", default-features = false, features = ["sync", "time"] }
 
 [target.'cfg(windows)'.dependencies]
 windows = { workspace = true, features = [

@@ -68,7 +68,8 @@ export interface IconSource {
 export interface DockCore extends IconSource {
   getPlacement: () => Promise<DockPlacement>;
   onPlacement: (listener: (placement: DockPlacement) => void) => Promise<() => void>;
-  ready: () => Promise<void>;
+  /** A frame was drawn; `true` once the core counts the dock as on screen. */
+  ready: () => Promise<boolean>;
   settled: () => Promise<void>;
   /** The dock's own menu (right-click on the glass, or the keyboard). */
   openMenu: (keyboard: boolean) => Promise<void>;

@@ -5,6 +5,19 @@
 //! the taskbar hidden, steps aside for full-screen apps and recovers after an
 //! Explorer restart. It also owns the shadow window and applies dock
 //! settings edited while the app runs.
+//!
+//! At start the dock takes over in this order, so the bottom of the screen
+//! is never empty, however long the web view takes to load its page (seconds
+//! on a fresh profile):
+//!
+//! 1. The watchdog is running. The dock is placed where it will stay, as if
+//!    the taskbar were already gone, and shown over the taskbar.
+//! 2. The UI draws a frame while the window is on screen
+//!    ([`frame_drawn`]).
+//! 3. Only then is the taskbar hidden and the AppBar band claimed. Both
+//!    give the same place, so the dock doesn't move.
+//!
+//! If the page never draws, the taskbar is never hidden.
 
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -173,7 +186,7 @@ struct DockController {
     /// places until the UI says the glass has arrived.
     moving: Option<(u64, Placed)>,
     move_count: u64,
-    shown: bool,
+    arrival: Arrival,
     /// Set while the dock first appears: its shadow is drawn right after,
     /// so rendering it doesn't delay the dock.
     shadow_deferred: bool,
@@ -184,6 +197,20 @@ struct DockController {
     /// The clip last given to the window, so an unchanged shape isn't set
     /// again.
     clipped: Option<Clip>,
+}
+
+/// How far the dock has come in taking the taskbar's place (the module
+/// doc's three steps).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Arrival {
+    /// Not shown: the watchdog isn't up yet.
+    Hidden,
+    /// Shown over the taskbar, the watchdog up (`running` or not). `frames`:
+    /// the UI's reports since. One isn't enough, as the frame it counted
+    /// may have begun before the window was shown ([`frame_drawn`]).
+    Shown { running: bool, frames: u8 },
+    /// Drawn on screen: the taskbar is hidden and the band ours.
+    TookOver,
 }
 
 /// Esc is held for a drag in progress (main thread only).
@@ -292,9 +319,24 @@ pub fn settled<R: Runtime>(app: &AppHandle<R>) {
     let _ = app.run_on_main_thread(|| with_dock(|dock| dock.settle(None)));
 }
 
+/// The UI drew a frame (two animation frames passed). Returns whether the
+/// dock now counts as drawn on screen: the window was shown before the UI
+/// began the frame. `false` asks the UI to draw another and report again.
+///
+/// The UI can't tell whether its window is on screen, and the frame it
+/// reports was begun before the report. So the dock counts the second
+/// report that arrives while the window is shown: the UI began that frame
+/// after the first one came back, which was after the window was shown.
+/// Main thread only.
+pub fn frame_drawn() -> bool {
+    let mut drawn = false;
+    with_dock(|dock| drawn = dock.on_frame_drawn());
+    drawn
+}
+
 /// Creates the dock window (hidden) and supervises the watchdog, which
-/// `app::run` began launching earlier. The taskbar is hidden and the dock
-/// shown only once the watchdog is running.
+/// `app::run` began launching earlier. The dock is shown once the watchdog
+/// is running, and the taskbar hidden only once the dock has drawn.
 pub fn start(
     app: &AppHandle,
     taskbar: SharedTaskbar,
@@ -327,7 +369,7 @@ pub fn start(
         placed: None,
         moving: None,
         move_count: 0,
-        shown: false,
+        arrival: Arrival::Hidden,
         shadow_deferred: false,
         fullscreen: false,
         placements: 0,
@@ -432,14 +474,10 @@ impl DockController {
             startup_age_ms = kaleo_core::win::startup::process_age_ms(),
             running, "watchdog ready"
         );
-        let state = self.taskbar_call("hide the taskbar", TASKBAR_WAIT, move |taskbar| {
-            taskbar.hide(running)
-        });
-        if let Some(state) = state {
-            self.watch_taskbar(state);
-        }
-        self.shown = true;
+        self.arrival = Arrival::Shown { running, frames: 0 };
         self.shadow_deferred = true;
+        // Where it will stay: the band isn't claimed until the taskbar is
+        // hidden, so nothing moves meanwhile.
         self.place();
         match &self.appbar {
             Some(appbar) => appbar.show(),
@@ -451,6 +489,40 @@ impl DockController {
         }
         crate::startup_step(crate::StartupStep::Shown);
         shell_window::post(self.hwnd, ShellEvent::Shown);
+        info!("dock shown over the taskbar; the taskbar hides once the dock has drawn");
+    }
+
+    /// A frame of the UI was drawn; see [`frame_drawn`]. The second report
+    /// while shown hides the taskbar and claims the band.
+    fn on_frame_drawn(&mut self) -> bool {
+        let (running, frames) = match self.arrival {
+            Arrival::Hidden => {
+                debug!("the UI drew before the dock was shown; not counted");
+                return false;
+            }
+            Arrival::TookOver => return true,
+            Arrival::Shown { running, frames } => (running, frames.saturating_add(1)),
+        };
+        if frames < 2 {
+            self.arrival = Arrival::Shown { running, frames };
+            return false;
+        }
+        self.arrival = Arrival::TookOver;
+        startup::mark("drawn_on_screen");
+        crate::startup_step(crate::StartupStep::Painted);
+        let state = self.taskbar_call("hide the taskbar", TASKBAR_WAIT, move |taskbar| {
+            taskbar.hide(running)
+        });
+        startup::mark("taskbar_hidden");
+        info!(
+            startup_age_ms = kaleo_core::win::startup::process_age_ms(),
+            "the dock is on screen and drawn: taskbar hidden"
+        );
+        if let Some(state) = state {
+            self.watch_taskbar(state);
+        }
+        self.place();
+        true
     }
 
     fn draw_deferred_shadow(&mut self) {
@@ -604,6 +676,9 @@ impl DockController {
 
     /// Reserves the band on the primary monitor (if the user keeps windows
     /// clear of the dock) and works out where the glass and window go.
+    /// Before the taskbar is hidden the band isn't asked for (Windows would
+    /// put it above the taskbar): the dock goes where it will be once the
+    /// taskbar is gone.
     fn layout(&mut self) -> Option<Placed> {
         let Some((monitor, scale)) = primary_monitor() else {
             warn!("no primary monitor");
@@ -617,7 +692,11 @@ impl DockController {
         }
         let appbar = self.appbar.as_ref()?;
         let layout = DockLayout::new(self.settings.size, self.settings.reserve_space, scale);
-        let band = appbar.reserve(self.edge, monitor, layout.reserved());
+        let band = if self.arrival == Arrival::TookOver {
+            appbar.reserve(self.edge, monitor, layout.reserved())
+        } else {
+            kaleo_core::appbar::proposed_band(monitor, self.edge, layout.reserved())
+        };
         Some(Placed {
             layout,
             scale,
@@ -683,7 +762,7 @@ impl DockController {
         self.settings = settings;
         let from = self
             .placed
-            .filter(|_| gap_only && self.shown && !self.fullscreen);
+            .filter(|_| gap_only && self.arrival != Arrival::Hidden && !self.fullscreen);
         let Some(from) = from else {
             self.place();
             return;
@@ -879,7 +958,7 @@ impl DockController {
         let Some(shadow) = &self.shadow else {
             return;
         };
-        if self.shown
+        if self.arrival != Arrival::Hidden
             && !self.shadow_deferred
             && !self.fullscreen
             && self.moving.is_none()

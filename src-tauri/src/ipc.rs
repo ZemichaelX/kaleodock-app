@@ -1437,15 +1437,34 @@ fn dock_settled<R: Runtime>(app: AppHandle<R>) {
     let _ = app;
 }
 
-/// The UI painted its first frame. Once the core has also shown the window,
-/// the dock is on screen: that moment is logged as the start-up time CI reads.
+/// The UI drew a frame (two animation frames passed since it began). Returns
+/// whether the dock now counts as on screen and drawn; `false` asks the UI
+/// to draw another frame and report again. Only once it counts is the
+/// Windows taskbar hidden (`dock::frame_drawn`), and that moment is the
+/// start-up time CI reads.
 #[tauri::command]
 #[specta::specta]
 #[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
-fn dock_ready<R: Runtime>(app: AppHandle<R>) {
-    // Idle from the start: memory goes Low unless the pointer arrives.
-    crate::memory::set_active(&app, false);
-    crate::startup_step(crate::StartupStep::Painted);
+async fn dock_ready<R: Runtime>(app: AppHandle<R>) -> bool {
+    #[cfg(windows)]
+    {
+        let (answer, counted) = tokio::sync::oneshot::channel();
+        let asked = app.run_on_main_thread(move || {
+            let _ = answer.send(crate::dock::frame_drawn());
+        });
+        let counted = asked.is_ok() && counted.await.unwrap_or(false);
+        if counted {
+            // Idle from the start: memory goes Low unless the pointer arrives.
+            crate::memory::set_active(&app, false);
+        }
+        counted
+    }
+    #[cfg(not(windows))]
+    {
+        crate::memory::set_active(&app, false);
+        crate::startup_step(crate::StartupStep::Painted);
+        true
+    }
 }
 
 #[tauri::command]
