@@ -31,6 +31,8 @@ mod keep_awake;
 #[cfg(windows)]
 mod menu;
 #[cfg(windows)]
+mod now_playing;
+#[cfg(windows)]
 mod panel;
 #[cfg(windows)]
 mod popups;

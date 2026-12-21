@@ -259,6 +259,9 @@ export const commands = {
 	readKeepAwake: (options?: InvokeOptions) => __TAURI_INVOKE<KeepAwakeView_Serialize>("read_keep_awake", undefined, options),
 	/**  The Recycle Bin now. Read off the main thread, on the widgets' reader. */
 	readRecycleBin: (options?: InvokeOptions) => __TAURI_INVOKE<RecycleBinView_Serialize | null>("read_recycle_bin", undefined, options),
+	/**  What is playing now. The first call starts the media thread. */
+	readNowPlaying: (options?: InvokeOptions) => __TAURI_INVOKE<NowPlayingView_Serialize | null>("read_now_playing", undefined, options),
+	pressMediaButton: (button: MediaButton, options?: InvokeOptions) => __TAURI_INVOKE<void>("press_media_button", { button }, options),
 	/**  The widget's Open: the Recycle Bin in Explorer. */
 	openRecycleBin: (options?: InvokeOptions) => __TAURI_INVOKE<void>("open_recycle_bin", undefined, options),
 	/**  The widget's Empty bin, once the person has said yes in the widget. */
@@ -305,6 +308,7 @@ export const events = {
 	iconDragged: makeEvent<IconDragged_Serialize, IconDragged_Deserialize>("icon-dragged"),
 	keepAwakeChanged: makeEvent<KeepAwakeChanged_Serialize, KeepAwakeChanged_Deserialize>("keep-awake-changed"),
 	menuChanged: makeEvent<MenuChanged_Serialize, MenuChanged_Deserialize>("menu-changed"),
+	nowPlayingChanged: makeEvent<NowPlayingChanged_Serialize, NowPlayingChanged_Deserialize>("now-playing-changed"),
 	panelChanged: makeEvent<PanelChanged_Serialize, PanelChanged_Deserialize>("panel-changed"),
 	previewChanged: makeEvent<PreviewChanged_Serialize, PreviewChanged_Deserialize>("preview-changed"),
 	solidChanged: makeEvent<SolidChanged, SolidChanged>("solid-changed"),
@@ -858,6 +862,17 @@ export type KeepAwakeView_Serialize = {
 	paused: boolean,
 };
 
+/**  A media button in the Now playing widget. */
+export type MediaButton = "previous" | "playPause" | "next";
+
+/**  Which media buttons the playing app takes now. */
+export type MediaButtons = {
+	previous: boolean,
+	next: boolean,
+	/**  Play or pause, whichever applies. */
+	toggle: boolean,
+};
+
 /**  One app among those holding the most memory. */
 export type MemoryApp = MemoryApp_Serialize | MemoryApp_Deserialize;
 
@@ -1021,6 +1036,60 @@ export type MirroredIcon_Serialize = {
 	picture: string | null,
 	/**  In Hidden icons (Figma 462:27334), not in the dock. */
 	hidden: boolean,
+};
+
+/**  Something changed in what is playing: `None` is nothing. */
+export type NowPlayingChanged = NowPlayingChanged_Serialize | NowPlayingChanged_Deserialize;
+
+/**  Something changed in what is playing: `None` is nothing. */
+export type NowPlayingChanged_Deserialize = NowPlayingView_Deserialize | null;
+
+/**  Something changed in what is playing: `None` is nothing. */
+export type NowPlayingChanged_Serialize = NowPlayingView_Serialize | null;
+
+/**  What is playing, from Windows' media session. */
+export type NowPlayingView = NowPlayingView_Serialize | NowPlayingView_Deserialize;
+
+/**  What is playing, from Windows' media session. */
+export type NowPlayingView_Deserialize = {
+	title: string,
+	artist: string,
+	/**  The app playing it, by name ("Spotify"). */
+	app: string,
+	/**  The app's icon, a `data:` URL, when the shell has one. */
+	appIcon?: string | null,
+	/**  The cover, a `data:` URL, when the app sends one. */
+	art?: string | null,
+	playing: boolean,
+	controls: MediaButtons,
+	/**
+	 *  Where the track was at `sampled_ms` (ms since 1970), and its length;
+	 *  0 when the app doesn't say.
+	 */
+	positionMs: number | null,
+	durationMs: number | null,
+	sampledMs: number | null,
+};
+
+/**  What is playing, from Windows' media session. */
+export type NowPlayingView_Serialize = {
+	title: string,
+	artist: string,
+	/**  The app playing it, by name ("Spotify"). */
+	app: string,
+	/**  The app's icon, a `data:` URL, when the shell has one. */
+	appIcon: string | null,
+	/**  The cover, a `data:` URL, when the app sends one. */
+	art: string | null,
+	playing: boolean,
+	controls: MediaButtons,
+	/**
+	 *  Where the track was at `sampled_ms` (ms since 1970), and its length;
+	 *  0 when the app doesn't say.
+	 */
+	positionMs: number | null,
+	durationMs: number | null,
+	sampledMs: number | null,
 };
 
 /**  A playback device in the Control Center's list. */
@@ -1306,7 +1375,7 @@ export type TrayView_Serialize = {
 };
 
 /**  A widget kind, as the UI sees it. */
-export type WidgetKind = "date" | "analogClock" | "weekNumber" | "memory" | "cpu" | "battery" | "keepAwake" | "stopwatch" | "recycleBin";
+export type WidgetKind = "date" | "analogClock" | "weekNumber" | "memory" | "cpu" | "battery" | "keepAwake" | "stopwatch" | "recycleBin" | "nowPlaying";
 
 /**  A widget size: S 164 x 164, M 344 x 164, L 344 x 344 (DIP). */
 export type WidgetSize = "S" | "M" | "L";

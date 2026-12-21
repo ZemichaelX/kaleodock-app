@@ -4,6 +4,7 @@ import { commands, events } from "./bindings";
 import type { SolidSource } from "../styles/solid";
 import type { KeepAwakeCore } from "../widgets/KeepAwakeWidget";
 import type { RecycleBinCore } from "../widgets/RecycleBinWidget";
+import type { NowPlayingCore } from "../widgets/NowPlayingWidget";
 import type { IconDragCore } from "../tray/useIconDrag";
 import type {
   WidgetsView,
@@ -424,6 +425,7 @@ export interface WidgetsCore {
   openBatterySaver: () => void;
   keepAwake: KeepAwakeCore;
   recycleBin: RecycleBinCore;
+  nowPlaying: NowPlayingCore;
 }
 
 export const tauriWidgetsCore: WidgetsCore = {
@@ -465,6 +467,24 @@ export const tauriWidgetsCore: WidgetsCore = {
     },
     empty: () => {
       void commands.emptyRecycleBin();
+    },
+  },
+  nowPlaying: {
+    read: () => commands.readNowPlaying(),
+    listen: (listener) =>
+      events.nowPlayingChanged.listen((event) => {
+        listener(event.payload);
+      }),
+    press: (button) => {
+      void commands.pressMediaButton(button);
+    },
+    readSound: () => commands.getTray().then((tray) => tray?.sound ?? null),
+    listenSound: (listener) =>
+      events.trayChanged.listen((event) => {
+        listener(event.payload.sound ?? null);
+      }),
+    setMuted: (muted) => {
+      void commands.setMuted(muted);
     },
   },
 };

@@ -265,6 +265,7 @@ fn build_and_run(
             crate::tray::start(app.handle(), dock_settings);
             crate::tray_icons::start(app.handle(), tray_icons);
             crate::keep_awake::attach(app.handle());
+            crate::now_playing::attach(app.handle());
             crate::widgets::start(app.handle(), widgets);
             dock::start(app.handle(), setup_taskbar, dock_settings, watchdog)?;
             startup::mark("setup_done");

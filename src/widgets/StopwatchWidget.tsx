@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { Icon } from "../design/Icon";
-import type { IconName } from "../design/icons";
 import type { WidgetSize } from "../ipc/bindings";
+import { IconButton } from "./IconButton";
 import type { Watch } from "./stopwatch";
 import {
   ZERO,
@@ -68,36 +68,6 @@ function useNow(on: boolean, fixed: number | undefined): number {
     };
   }, [on, fixed]);
   return fixed ?? now;
-}
-
-function IconButton({
-  icon,
-  label,
-  big,
-  accent,
-  disabled,
-  onClick,
-}: {
-  icon: IconName;
-  label: string;
-  big?: boolean;
-  accent?: boolean;
-  disabled?: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      className="kd-ibtn"
-      data-big={big ? "" : undefined}
-      data-accent={accent ? "" : undefined}
-      aria-label={label}
-      disabled={disabled}
-      onClick={onClick}
-    >
-      <Icon name={icon} size={big ? 20 : 16} />
-    </button>
-  );
 }
 
 function StateChip({ on }: { on: boolean }) {

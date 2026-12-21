@@ -1150,6 +1150,7 @@ pub enum WidgetKind {
     KeepAwake,
     Stopwatch,
     RecycleBin,
+    NowPlaying,
 }
 
 impl From<kaleo_core::widgets::WidgetKind> for WidgetKind {
@@ -1163,6 +1164,7 @@ impl From<kaleo_core::widgets::WidgetKind> for WidgetKind {
             kaleo_core::widgets::WidgetKind::Battery => Self::Battery,
             kaleo_core::widgets::WidgetKind::KeepAwake => Self::KeepAwake,
             kaleo_core::widgets::WidgetKind::RecycleBin => Self::RecycleBin,
+            kaleo_core::widgets::WidgetKind::NowPlaying => Self::NowPlaying,
             kaleo_core::widgets::WidgetKind::Stopwatch => Self::Stopwatch,
         }
     }
@@ -1511,6 +1513,78 @@ async fn read_memory(apps: u32) -> Option<MemoryView> {
         let _ = apps;
         None
     }
+}
+
+/// Which media buttons the playing app takes now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct MediaButtons {
+    pub previous: bool,
+    pub next: bool,
+    /// Play or pause, whichever applies.
+    pub toggle: bool,
+}
+
+/// What is playing, from Windows' media session.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct NowPlayingView {
+    pub title: String,
+    pub artist: String,
+    /// The app playing it, by name ("Spotify").
+    pub app: String,
+    /// The app's icon, a `data:` URL, when the shell has one.
+    pub app_icon: Option<String>,
+    /// The cover, a `data:` URL, when the app sends one.
+    pub art: Option<String>,
+    pub playing: bool,
+    pub controls: MediaButtons,
+    /// Where the track was at `sampled_ms` (ms since 1970), and its length;
+    /// 0 when the app doesn't say.
+    pub position_ms: f64,
+    pub duration_ms: f64,
+    pub sampled_ms: f64,
+}
+
+/// Something changed in what is playing: `None` is nothing.
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+pub struct NowPlayingChanged(pub Option<NowPlayingView>);
+
+/// What is playing now. The first call starts the media thread.
+#[tauri::command]
+#[specta::specta]
+async fn read_now_playing() -> Option<NowPlayingView> {
+    #[cfg(windows)]
+    {
+        tauri::async_runtime::spawn_blocking(crate::now_playing::read)
+            .await
+            .ok()
+            .flatten()
+    }
+    #[cfg(not(windows))]
+    None
+}
+
+/// A media button in the Now playing widget.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum MediaButton {
+    Previous,
+    PlayPause,
+    Next,
+}
+
+#[tauri::command]
+#[specta::specta]
+fn press_media_button(button: MediaButton) {
+    #[cfg(windows)]
+    match button {
+        MediaButton::Previous => crate::now_playing::previous(),
+        MediaButton::PlayPause => crate::now_playing::toggle(),
+        MediaButton::Next => crate::now_playing::next(),
+    }
+    #[cfg(not(windows))]
+    let _ = button;
 }
 
 /// What kind of thing a deleted item is, for its icon.
@@ -2034,6 +2108,8 @@ pub fn builder() -> Builder<tauri::Wry> {
             read_battery,
             read_keep_awake,
             read_recycle_bin,
+            read_now_playing,
+            press_media_button,
             open_recycle_bin,
             empty_recycle_bin,
             start_keep_awake,
@@ -2043,25 +2119,31 @@ pub fn builder() -> Builder<tauri::Wry> {
             end_tray_icon_drag,
             open_hidden_icons,
         ])
-        .events(collect_events![
-            AppIconsAdded,
-            AppsChanged,
-            ControlChanged,
-            PanelChanged,
-            DockPlacementChanged,
-            DockPulse,
-            DragEscape,
-            FlyoutChanged,
-            IconDragged,
-            FocusApps,
-            KeepAwakeChanged,
-            MenuChanged,
-            PreviewChanged,
-            SolidChanged,
-            TrayChanged,
-            TrayIconsChanged,
-            WidgetsChanged
-        ])
+        .events(events())
+}
+
+/// Every event the UI can listen for.
+fn events() -> tauri_specta::Events {
+    collect_events![
+        AppIconsAdded,
+        AppsChanged,
+        ControlChanged,
+        PanelChanged,
+        DockPlacementChanged,
+        DockPulse,
+        DragEscape,
+        FlyoutChanged,
+        IconDragged,
+        FocusApps,
+        KeepAwakeChanged,
+        NowPlayingChanged,
+        MenuChanged,
+        PreviewChanged,
+        SolidChanged,
+        TrayChanged,
+        TrayIconsChanged,
+        WidgetsChanged
+    ]
 }
 
 #[cfg(test)]

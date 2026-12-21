@@ -14,6 +14,7 @@ pub mod frameless;
 pub mod hang;
 pub mod hotkey;
 pub mod instance;
+pub mod media;
 pub mod monitor;
 pub mod network;
 pub mod policy_config;

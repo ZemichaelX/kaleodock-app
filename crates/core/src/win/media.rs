@@ -1,0 +1,288 @@
+//! Windows' media session (`Windows.Media.Control`): what is playing in
+//! the app Windows calls current, its cover, and play, pause and skip. The
+//! same source as the media card in Windows' own quick settings; no admin
+//! rights and nothing online.
+//!
+//! Windows calls back on its own threads; the callbacks only call their
+//! [`Wake`], and the owner reads again on its thread. Dropped: no more
+//! callbacks.
+
+use std::sync::Mutex;
+
+use windows::Foundation::{TimeSpan, TypedEventHandler};
+use windows::Media::Control::{
+    CurrentSessionChangedEventArgs, GlobalSystemMediaTransportControlsSession as Session,
+    GlobalSystemMediaTransportControlsSessionManager as Manager,
+    GlobalSystemMediaTransportControlsSessionPlaybackControls as Buttons,
+    GlobalSystemMediaTransportControlsSessionPlaybackStatus as Status,
+    GlobalSystemMediaTransportControlsSessionTimelineProperties as Timeline,
+    MediaPropertiesChangedEventArgs, PlaybackInfoChangedEventArgs, SessionsChangedEventArgs,
+    TimelinePropertiesChangedEventArgs,
+};
+use windows::Storage::Streams::DataReader;
+use windows::core::Result;
+
+use crate::media::{Controls, Playing, Track, span_ms};
+use crate::recycle_bin::unix_ms;
+use crate::tray::Wake;
+
+/// The largest cover read, in bytes; a bigger one is left out.
+const MOST_ART: u64 = 4 * 1024 * 1024;
+
+/// The media sessions, watched.
+pub struct Media {
+    manager: Manager,
+    wake: Wake,
+    tokens: (i64, i64),
+    /// The current session and its three watches.
+    current: Mutex<Option<Watched>>,
+}
+
+struct Watched {
+    session: Session,
+    tokens: [i64; 3],
+}
+
+impl Drop for Watched {
+    fn drop(&mut self) {
+        let [media, playback, timeline] = self.tokens;
+        let _ = self.session.RemoveMediaPropertiesChanged(media);
+        let _ = self.session.RemovePlaybackInfoChanged(playback);
+        let _ = self.session.RemoveTimelinePropertiesChanged(timeline);
+    }
+}
+
+impl Drop for Media {
+    fn drop(&mut self) {
+        if let Ok(mut current) = self.current.lock() {
+            current.take();
+        }
+        let _ = self.manager.RemoveCurrentSessionChanged(self.tokens.0);
+        let _ = self.manager.RemoveSessionsChanged(self.tokens.1);
+    }
+}
+
+impl Media {
+    /// Starts watching. Blocks while Windows answers (a few milliseconds):
+    /// call it on the owner's thread, which needs COM.
+    pub fn new(wake: &Wake) -> Result<Self> {
+        let manager = Manager::RequestAsync()?.join()?;
+        let changed = Wake::clone(wake);
+        let current = manager.CurrentSessionChanged(&TypedEventHandler::<
+            Manager,
+            CurrentSessionChangedEventArgs,
+        >::new(move |_, _| {
+            changed();
+            Ok(())
+        }))?;
+        let changed = Wake::clone(wake);
+        let sessions = manager.SessionsChanged(&TypedEventHandler::<
+            Manager,
+            SessionsChangedEventArgs,
+        >::new(move |_, _| {
+            changed();
+            Ok(())
+        }))?;
+        let media = Self {
+            manager,
+            wake: Wake::clone(wake),
+            tokens: (current, sessions),
+            current: Mutex::new(None),
+        };
+        media.follow();
+        Ok(media)
+    }
+
+    /// Watches the session Windows calls current now, if it changed.
+    pub fn follow(&self) {
+        let now = self.manager.GetCurrentSession().ok();
+        let Ok(mut current) = self.current.lock() else {
+            return;
+        };
+        let same = match (&now, current.as_ref()) {
+            (Some(now), Some(watched)) => *now == watched.session,
+            (None, None) => true,
+            _ => false,
+        };
+        if same {
+            return;
+        }
+        *current = now.and_then(|session| self.watch(session));
+    }
+
+    fn watch(&self, session: Session) -> Option<Watched> {
+        let changed = Wake::clone(&self.wake);
+        let media = session
+            .MediaPropertiesChanged(
+                &TypedEventHandler::<Session, MediaPropertiesChangedEventArgs>::new(move |_, _| {
+                    changed();
+                    Ok(())
+                }),
+            )
+            .ok()?;
+        let changed = Wake::clone(&self.wake);
+        let playback = session
+            .PlaybackInfoChanged(
+                &TypedEventHandler::<Session, PlaybackInfoChangedEventArgs>::new(move |_, _| {
+                    changed();
+                    Ok(())
+                }),
+            )
+            .ok()?;
+        let changed = Wake::clone(&self.wake);
+        let timeline = session
+            .TimelinePropertiesChanged(&TypedEventHandler::<
+                Session,
+                TimelinePropertiesChangedEventArgs,
+            >::new(move |_, _| {
+                changed();
+                Ok(())
+            }))
+            .ok()?;
+        Some(Watched {
+            session,
+            tokens: [media, playback, timeline],
+        })
+    }
+
+    fn session(&self) -> Option<Session> {
+        self.current
+            .lock()
+            .ok()?
+            .as_ref()
+            .map(|watched| watched.session.clone())
+    }
+
+    /// What is playing now; `None` when no app reports anything.
+    #[must_use]
+    pub fn now(&self) -> Option<Playing> {
+        let session = self.session()?;
+        let properties = session.TryGetMediaPropertiesAsync().ok()?.join().ok()?;
+        let title = properties
+            .Title()
+            .map(|text| text.to_string())
+            .unwrap_or_default();
+        if title.is_empty() {
+            return None;
+        }
+        let artist = properties
+            .Artist()
+            .map(|text| text.to_string())
+            .unwrap_or_default();
+        let source = session
+            .SourceAppUserModelId()
+            .map(|text| text.to_string())
+            .unwrap_or_default();
+        let info = session.GetPlaybackInfo().ok();
+        let controls = info.as_ref().and_then(|info| info.Controls().ok());
+        let enabled = |read: fn(&Buttons) -> Result<bool>| {
+            controls
+                .as_ref()
+                .is_some_and(|controls| read(controls).unwrap_or(false))
+        };
+        let timeline = session.GetTimelineProperties().ok();
+        let span = |read: fn(&Timeline) -> Result<TimeSpan>| {
+            timeline
+                .as_ref()
+                .and_then(|timeline| read(timeline).ok())
+                .map_or(0, |span| span_ms(span.Duration))
+        };
+        let start = span(Timeline::StartTime);
+        let end = span(Timeline::EndTime);
+        let position = span(Timeline::Position);
+        let sampled = timeline
+            .as_ref()
+            .and_then(|timeline| timeline.LastUpdatedTime().ok())
+            .map_or(0, |time| {
+                unix_ms(u64::try_from(time.UniversalTime).unwrap_or(0))
+            });
+        Some(Playing {
+            track: Track {
+                title,
+                artist,
+                source,
+            },
+            playing: info
+                .as_ref()
+                .and_then(|info| info.PlaybackStatus().ok())
+                .is_some_and(|status| status == Status::Playing),
+            controls: Controls {
+                previous: enabled(Buttons::IsPreviousEnabled),
+                next: enabled(Buttons::IsNextEnabled),
+                toggle: enabled(Buttons::IsPlayPauseToggleEnabled)
+                    || enabled(Buttons::IsPlayEnabled)
+                    || enabled(Buttons::IsPauseEnabled),
+            },
+            position_ms: position.saturating_sub(start),
+            duration_ms: end.saturating_sub(start),
+            sampled_ms: sampled,
+        })
+    }
+
+    /// The current track's cover: its bytes and their type ("image/png").
+    #[must_use]
+    pub fn art(&self) -> Option<(Vec<u8>, String)> {
+        let session = self.session()?;
+        let properties = session.TryGetMediaPropertiesAsync().ok()?.join().ok()?;
+        let stream = properties
+            .Thumbnail()
+            .ok()?
+            .OpenReadAsync()
+            .ok()?
+            .join()
+            .ok()?;
+        let size = stream
+            .Size()
+            .ok()
+            .filter(|size| (1..=MOST_ART).contains(size))?;
+        let kind = stream
+            .ContentType()
+            .map(|text| text.to_string())
+            .unwrap_or_default();
+        let reader = DataReader::CreateDataReader(&stream).ok()?;
+        let count = u32::try_from(size).ok()?;
+        let loaded = reader.LoadAsync(count).ok()?.join().ok()?;
+        let mut bytes = vec![0; usize::try_from(loaded).ok()?];
+        reader.ReadBytes(&mut bytes).ok()?;
+        let kind = if kind.starts_with("image/") {
+            kind
+        } else {
+            sniff(&bytes).to_owned()
+        };
+        Some((bytes, kind))
+    }
+
+    /// Play or pause.
+    pub fn toggle(&self) {
+        if let Some(session) = self.session() {
+            let _ = session
+                .TryTogglePlayPauseAsync()
+                .and_then(|done| done.join());
+        }
+    }
+
+    pub fn next(&self) {
+        if let Some(session) = self.session() {
+            let _ = session.TrySkipNextAsync().and_then(|done| done.join());
+        }
+    }
+
+    pub fn previous(&self) {
+        if let Some(session) = self.session() {
+            let _ = session.TrySkipPreviousAsync().and_then(|done| done.join());
+        }
+    }
+}
+
+/// An image's type from its first bytes, for apps that don't say.
+fn sniff(bytes: &[u8]) -> &'static str {
+    if bytes.starts_with(b"\x89PNG") {
+        "image/png"
+    } else if bytes.starts_with(b"GIF8") {
+        "image/gif"
+    } else if bytes.get(8..12) == Some(b"WEBP") {
+        "image/webp"
+    } else {
+        "image/jpeg"
+    }
+}

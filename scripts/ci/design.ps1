@@ -1237,6 +1237,17 @@ function Test-Widgets {
                 [pscustomobject]@{ id = 3; kind = 'recycleBin'; size = 'L'; x = 564; y = 24 }
             )
         }
+        # Now playing: first with nothing playing, then with Figma's track
+        # played through Windows' own media player (scripts/ci/media-player.ps1).
+        [pscustomobject]@{
+            Shot = 'i-now-playing'
+            Names = @('Now playing widget')
+            Items = @(
+                [pscustomobject]@{ id = 1; kind = 'nowPlaying'; size = 'S'; x = 24; y = 24 }
+                [pscustomobject]@{ id = 2; kind = 'nowPlaying'; size = 'M'; x = 204; y = 24 }
+                [pscustomobject]@{ id = 3; kind = 'nowPlaying'; size = 'L'; x = 564; y = 24 }
+            )
+        }
     )
     try {
         foreach ($set in $sets) {
@@ -1336,6 +1347,50 @@ function Test-Widgets {
                                 Wait-Until -TimeoutMs 30000 -What 'the bin emptied' -Condition { $bin.Items().Count -eq 0 } | Out-Null
                                 Wait-Until -TimeoutMs 10000 -What 'the widgets reading an empty bin' -Condition { (& $named 'Empty').Count -eq 3 } | Out-Null
                                 Save-Region $area.Left $area.Top ($area.Left + [int](930 * $scale)) ($area.Top + [int](390 * $scale)) "$script:prefix-$($set.Shot)-empty"
+                            }
+                        } elseif ($set.Shot -eq 'i-now-playing') {
+                            $named = { param([string]$Name) @($root.FindAll($Tree::Descendants, (New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, $Name)))) }
+                            Move-Pointer ($area.Right - 8) ($area.Bottom - 8)
+                            Wait-Until -TimeoutMs 10000 -What 'nothing playing' -Condition { (& $named 'Nothing playing').Count -eq 3 } | Out-Null
+                            Start-Sleep -Milliseconds 400
+                            Save-Region $area.Left $area.Top ($area.Left + [int](930 * $scale)) ($area.Top + [int](390 * $scale)) "$script:prefix-$($set.Shot)-nothing"
+                            # Windows PowerShell 5.1 reaches WinRT's media player.
+                            $state = Join-Path $env:TEMP 'kaleo-player-state.txt'
+                            Remove-Item $state -ErrorAction SilentlyContinue
+                            $player = Start-Process powershell.exe -PassThru -WindowStyle Hidden -ArgumentList @(
+                                '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'media-player.ps1'), '-State', $state)
+                            try {
+                                $deadline = (Get-Date).AddSeconds(20)
+                                while ((Get-Date) -lt $deadline -and -not ((Test-Path $state) -and (Get-Content $state -ErrorAction SilentlyContinue) -eq 'Playing')) {
+                                    Start-Sleep -Milliseconds 300
+                                }
+                                $playing = (Test-Path $state) -and (Get-Content $state -ErrorAction SilentlyContinue) -eq 'Playing'
+                                if (-not $playing) {
+                                    # The runner has no media playback (Windows
+                                    # Server without Media Foundation): say so
+                                    # rather than pass a playing shot unseen.
+                                    Write-Host "== Now playing ($script:prefix): the runner's media player did not start (state: $(Get-Content $state -ErrorAction SilentlyContinue)); shot Nothing playing only"
+                                } else {
+                                    Wait-Until -TimeoutMs 15000 -What 'the track in all three' -Condition {
+                                        (& $named 'Low Tide Study').Count -eq 3 -and (& $named 'Pause').Count -eq 3
+                                    } | Out-Null
+                                    # Pause from M: all three follow.
+                                    $pause = & $named 'Pause' | Sort-Object { $_.Current.BoundingRectangle.X } | Select-Object -Index 1
+                                    $box = $pause.Current.BoundingRectangle
+                                    Move-Pointer ($area.Right - 8) ($area.Bottom - 8)
+                                    Start-Sleep -Milliseconds 1500
+                                    Save-Region $area.Left $area.Top ($area.Left + [int](930 * $scale)) ($area.Top + [int](390 * $scale)) "$script:prefix-$($set.Shot)"
+                                    if ($percent -eq 100 -and $tone -eq 'light') {
+                                        Send-Click ([int]($box.X + $box.Width / 2)) ([int]($box.Y + $box.Height / 2))
+                                        Wait-Until -TimeoutMs 5000 -What 'the player paused' -Condition { (Get-Content $state -ErrorAction SilentlyContinue) -eq 'Paused' } | Out-Null
+                                        Wait-Until -TimeoutMs 5000 -What 'all three paused' -Condition { (& $named 'Play').Count -eq 3 } | Out-Null
+                                        Move-Pointer ($area.Right - 8) ($area.Bottom - 8)
+                                        Start-Sleep -Milliseconds 400
+                                        Save-Region $area.Left $area.Top ($area.Left + [int](930 * $scale)) ($area.Top + [int](390 * $scale)) "$script:prefix-$($set.Shot)-paused"
+                                    }
+                                }
+                            } finally {
+                                Stop-Process -Id $player.Id -Force -ErrorAction SilentlyContinue
                             }
                         } elseif ($set.Shot -eq 'g-stopwatch') {
                             $press = {

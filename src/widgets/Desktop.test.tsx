@@ -37,6 +37,14 @@ function fakeCore(view: WidgetsView) {
       open: vi.fn(),
       empty: vi.fn(),
     },
+    nowPlaying: {
+      read: vi.fn(() => Promise.resolve(null)),
+      listen: vi.fn(() => Promise.resolve(() => undefined)),
+      press: vi.fn(),
+      readSound: vi.fn(() => Promise.resolve(null)),
+      listenSound: vi.fn(() => Promise.resolve(() => undefined)),
+      setMuted: vi.fn(),
+    },
   } satisfies WidgetsCore;
   return {
     core,
