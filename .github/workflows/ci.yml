@@ -438,6 +438,9 @@ jobs:
         with:
           name: kaleo-dock-bench
           path: bench-build
+      - name: Crash dumps for the dock (CI only)
+        shell: pwsh
+        run: ./scripts/ci/crash-report.ps1 -Arm
       - name: Read the memory as it runs
         shell: pwsh
         run: |
@@ -450,11 +453,15 @@ jobs:
         with:
           name: memory-soak-${{ strategy.job-index }}
           path: ${{ runner.temp }}/memory-soak/
+      - name: Did the dock end with an exception
+        if: always()
+        shell: pwsh
+        run: ./scripts/ci/crash-report.ps1 -Report
       - name: Logs
         if: always()
         shell: pwsh
         run: |
-          Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -Filter 'kaleo*.log' -ErrorAction SilentlyContinue | ForEach-Object { Select-String -Path $_.FullName -Pattern 'bench: WebView2 process' } | ForEach-Object { $_.Line }
+          Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -Filter 'kaleo*.log' -ErrorAction SilentlyContinue | ForEach-Object { Select-String -Path $_.FullName -Pattern 'bench: WebView2' } | ForEach-Object { $_.Line }
           Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 60 }
       - name: UI stalls (fails on any over 1 s)
         if: always()

@@ -253,13 +253,17 @@ pub fn start(app: &AppHandle) {
     }
 }
 
-/// Logs every WebView2 process the dock's environment runs, its kind and,
-/// for a renderer, the pages it holds. Main thread.
+/// Logs every WebView2 process the dock's environment runs and its kind,
+/// then, for a renderer, the pages it holds. Main thread. Two calls, each
+/// logged before the next is made: the plain list (`GetProcessInfos`) and
+/// the page detail (`GetProcessExtendedInfos`), so a fault in either one
+/// still leaves the other's lines and the crash dump names which it was.
 fn log_processes(app: &AppHandle) {
     use tauri::Manager;
     use webview2_com::GetProcessExtendedInfosCompletedHandler;
     use webview2_com::Microsoft::Web::WebView2::Win32::{
-        COREWEBVIEW2_PROCESS_KIND, ICoreWebView2_2, ICoreWebView2Environment13,
+        COREWEBVIEW2_PROCESS_KIND, ICoreWebView2_2, ICoreWebView2Environment8,
+        ICoreWebView2Environment13,
     };
     use windows::core::{BOOL, Interface, PWSTR};
 
@@ -267,53 +271,94 @@ fn log_processes(app: &AppHandle) {
         return;
     };
     let _ = dock.with_webview(|webview| {
+        // SAFETY: COM calls on the live controller, on the UI thread where
+        // `with_webview` runs this closure.
+        let environment = unsafe {
+            webview
+                .controller()
+                .CoreWebView2()
+                .and_then(|core| core.cast::<ICoreWebView2_2>())
+                .and_then(|core| core.Environment())
+        };
+        let environment = match environment {
+            Ok(environment) => environment,
+            Err(err) => {
+                warn!(%err, "bench: no WebView2 environment");
+                return;
+            }
+        };
+        let listed = environment
+            .cast::<ICoreWebView2Environment8>()
+            .and_then(|environment| {
+                // SAFETY: a COM call on the live environment, UI thread.
+                let infos = unsafe { environment.GetProcessInfos() }?;
+                let mut count = 0;
+                // SAFETY: on the collection WebView2 just returned; the out
+                // pointer is a local.
+                unsafe { infos.Count(&raw mut count) }?;
+                for index in 0..count {
+                    let (mut pid, mut kind) = (0, COREWEBVIEW2_PROCESS_KIND::default());
+                    // SAFETY: as above, on an item of that collection.
+                    let process = unsafe { infos.GetValueAtIndex(index) }?;
+                    // SAFETY: as above; the out pointer is a local.
+                    unsafe { process.ProcessId(&raw mut pid) }?;
+                    // SAFETY: as above; the out pointer is a local.
+                    unsafe { process.Kind(&raw mut kind) }?;
+                    info!(pid, kind = kind.0, "bench: WebView2 process");
+                }
+                Ok(())
+            });
+        if let Err(err) = listed {
+            warn!(%err, "bench: no WebView2 process list");
+        }
+        info!("bench: WebView2 pages, asking");
         let handler = GetProcessExtendedInfosCompletedHandler::create(Box::new(|result, infos| {
             result?;
             let Some(infos) = infos else {
                 return Ok(());
             };
             let mut count = 0;
-            // SAFETY: COM calls on the live collection WebView2 handed us;
-            // the out pointers are locals.
-            unsafe { infos.Count(&raw mut count)? };
+            // SAFETY: on the live collection WebView2 handed us; the out
+            // pointer is a local.
+            unsafe { infos.Count(&raw mut count) }?;
             for index in 0..count {
-                let (mut pid, mut kind) = (0, COREWEBVIEW2_PROCESS_KIND::default());
+                let mut pid = 0;
                 let mut pages = Vec::new();
-                // SAFETY: as above, on the items of that collection; each
-                // source string is ours to free (`take_pwstr` frees it).
-                unsafe {
-                    let info = infos.GetValueAtIndex(index)?;
-                    let process = info.ProcessInfo()?;
-                    process.ProcessId(&raw mut pid)?;
-                    process.Kind(&raw mut kind)?;
-                    let frames = info.AssociatedFrameInfos()?.GetIterator()?;
-                    let mut more = BOOL::default();
-                    frames.HasCurrent(&raw mut more)?;
-                    while more.as_bool() {
-                        let mut source = PWSTR::null();
-                        frames.GetCurrent()?.Source(&raw mut source)?;
-                        pages.push(webview2_com::take_pwstr(source));
-                        frames.MoveNext(&raw mut more)?;
-                    }
+                // SAFETY: as above, on an item of that collection.
+                let info = unsafe { infos.GetValueAtIndex(index) }?;
+                // SAFETY: as above.
+                let process = unsafe { info.ProcessInfo() }?;
+                // SAFETY: as above; the out pointer is a local.
+                unsafe { process.ProcessId(&raw mut pid) }?;
+                // SAFETY: as above.
+                let frames = unsafe { info.AssociatedFrameInfos() }?;
+                // SAFETY: as above.
+                let frames = unsafe { frames.GetIterator() }?;
+                let mut more = BOOL::default();
+                // SAFETY: as above; the out pointer is a local.
+                unsafe { frames.HasCurrent(&raw mut more) }?;
+                while more.as_bool() {
+                    // SAFETY: the iterator has a current item (checked above).
+                    let frame = unsafe { frames.GetCurrent() }?;
+                    let mut source = PWSTR::null();
+                    // SAFETY: the out pointer is a local; the string is ours
+                    // to free, which `take_pwstr` does.
+                    unsafe { frame.Source(&raw mut source) }?;
+                    pages.push(webview2_com::take_pwstr(source));
+                    // SAFETY: as above; the out pointer is a local.
+                    unsafe { frames.MoveNext(&raw mut more) }?;
                 }
-                info!(pid, kind = kind.0, ?pages, "bench: WebView2 process");
+                info!(pid, ?pages, "bench: WebView2 pages");
             }
             Ok(())
         }));
-        // SAFETY: COM calls on the live controller, on the UI thread where
-        // `with_webview` runs this closure; the handler outlives the call
-        // (WebView2 holds a reference).
-        let asked = unsafe {
-            webview
-                .controller()
-                .CoreWebView2()
-                .and_then(|core| core.cast::<ICoreWebView2_2>())
-                .and_then(|core| core.Environment())
-                .and_then(|environment| environment.cast::<ICoreWebView2Environment13>())
-                .and_then(|environment| environment.GetProcessExtendedInfos(&handler))
-        };
+        let asked = environment
+            .cast::<ICoreWebView2Environment13>()
+            // SAFETY: a COM call on the live environment, UI thread; WebView2
+            // holds a reference to the handler until it has run.
+            .and_then(|environment| unsafe { environment.GetProcessExtendedInfos(&handler) });
         if let Err(err) = asked {
-            warn!(%err, "bench: no WebView2 process list");
+            warn!(%err, "bench: no WebView2 page list");
         }
     });
 }
