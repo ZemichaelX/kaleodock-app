@@ -9,8 +9,8 @@
 use serde::{Deserialize, Serialize};
 
 /// A widget kind the app can draw. Step 7 brings the platform with Date,
-/// Analog clock, Week number and Memory; the rest of the launch set follows
-/// them.
+/// Analog clock, Week number, Memory and CPU; the rest of the launch set
+/// follows them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum WidgetKind {
@@ -18,6 +18,7 @@ pub enum WidgetKind {
     AnalogClock,
     WeekNumber,
     Memory,
+    Cpu,
 }
 
 impl WidgetKind {
@@ -29,6 +30,7 @@ impl WidgetKind {
             Self::AnalogClock => "Analog clock",
             Self::WeekNumber => "Week number",
             Self::Memory => "Memory",
+            Self::Cpu => "CPU",
         }
     }
 

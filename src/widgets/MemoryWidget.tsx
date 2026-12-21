@@ -1,11 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo } from "react";
 import type { CSSProperties } from "react";
 import { Icon } from "../design/Icon";
 import type { MemoryApp, MemoryView, WidgetSize } from "../ipc/bindings";
 import { localesOf } from "../tray/clock";
-
-/** How often a Memory widget reads again while it can be seen, ms. */
-export const READ_EVERY = 2000;
+import { useReading } from "./useReading";
 
 interface MemoryWidgetProps {
   size: WidgetSize;
@@ -21,38 +19,6 @@ export function fullness(percent: number): { label: string; state: "ok" | "warn"
   if (percent >= 85) return { label: "Almost full", state: "low" };
   if (percent >= 70) return { label: "Getting full", state: "warn" };
   return { label: "Plenty free", state: "ok" };
-}
-
-/** Reads now, then every READ_EVERY while the page can be seen. */
-function useReading(read: MemoryWidgetProps["read"], apps: number, fixed: MemoryView | undefined) {
-  const [reading, setReading] = useState<MemoryView | null>(null);
-  useEffect(() => {
-    if (fixed) return;
-    let timer: number | undefined;
-    let live = true;
-    const next = () => {
-      window.clearTimeout(timer);
-      timer = undefined;
-      if (document.visibilityState !== "visible") return;
-      void read(apps)
-        .then((view) => {
-          if (live && view) setReading(view);
-        })
-        .finally(() => {
-          if (live && timer === undefined && document.visibilityState === "visible") {
-            timer = window.setTimeout(next, READ_EVERY);
-          }
-        });
-    };
-    next();
-    document.addEventListener("visibilitychange", next);
-    return () => {
-      live = false;
-      window.clearTimeout(timer);
-      document.removeEventListener("visibilitychange", next);
-    };
-  }, [read, apps, fixed]);
-  return fixed ?? reading;
 }
 
 /** GB with one decimal, in the regional format: "9.8". */
@@ -137,7 +103,9 @@ function Heading({ text }: { text: string }) {
  * Read from Windows on the PC, every two seconds while it can be seen.
  */
 export function MemoryWidget({ size, locale, read, reading: fixed }: MemoryWidgetProps) {
-  const view = useReading(read, size === "L" ? 3 : 0, fixed);
+  const apps = size === "L" ? 3 : 0;
+  const readNow = useCallback(() => read(apps), [read, apps]);
+  const view = useReading(readNow, fixed);
   const { gb, fitted, amount } = useFigures(locale);
   const waiting = view ? undefined : "";
   const fittedText = view ? fitted(view.installedMb) : "";

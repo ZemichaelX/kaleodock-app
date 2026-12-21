@@ -4,19 +4,21 @@
 //! such widget out it doesn't exist. Nothing here runs on its own: the
 //! widget asks while it can be seen.
 
-use std::collections::HashMap;
-use std::path::PathBuf;
+use std::collections::{HashMap, VecDeque};
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use kaleo_core::cpu::{self, ProgramTimes};
 use kaleo_core::ram::{self, RamSplit};
 use kaleo_core::win::apps::{program_description, shell};
+use kaleo_core::win::cpu::{self as win_cpu, CpuCounters};
 use kaleo_core::win::ram as win_ram;
-use tracing::{debug, warn};
+use tracing::{debug, info, warn};
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
 
-use crate::ipc::{MemoryApp, MemoryView};
+use crate::ipc::{CpuApp, CpuPeak, CpuView, MemoryApp, MemoryView};
 
 /// An app's icon in the list, 18 DIP, made at twice that for 200% screens.
 const ICON_PX: u32 = 36;
@@ -26,6 +28,13 @@ const MOST_APPS: u32 = 3;
 const REMEMBER: usize = 48;
 /// How long a reading may take before the widget keeps its last one.
 const WAIT: Duration = Duration::from_secs(3);
+/// Readings closer together than this are shared: several widgets of a
+/// kind on the desktop make one reading, and a rate measured over a few
+/// milliseconds would be noise.
+const FRESH: Duration = Duration::from_millis(1500);
+/// The busiest app is worked out while a widget showing it asked this
+/// recently.
+const APPS_WANTED: Duration = Duration::from_secs(10);
 
 type Job = Box<dyn FnOnce(&mut Reader) + Send>;
 
@@ -34,6 +43,22 @@ type Job = Box<dyn FnOnce(&mut Reader) + Send>;
 struct Reader {
     /// Each program's name and icon, read once.
     programs: HashMap<PathBuf, (String, Option<String>)>,
+    /// The last memory reading, with how many apps it lists.
+    memory: Option<(Instant, u32, MemoryView)>,
+    cpu: CpuReader,
+}
+
+/// The processor counters, open from the first CPU reading on.
+#[derive(Default)]
+struct CpuReader {
+    counters: Option<CpuCounters>,
+    /// The counters wouldn't open: the PC has none to read.
+    missing: bool,
+    times: ProgramTimes,
+    times_at: Option<Instant>,
+    apps_wanted: Option<Instant>,
+    history: VecDeque<u8>,
+    last: Option<(Instant, CpuView)>,
 }
 
 fn jobs() -> Option<&'static Mutex<Sender<Job>>> {
@@ -74,36 +99,147 @@ fn on_reader<T: Send + 'static>(work: impl FnOnce(&mut Reader) -> T + Send + 'st
 /// The Memory widget's reading, with up to `apps` apps (at most three).
 pub fn memory(apps: u32) -> Option<MemoryView> {
     on_reader(move |reader| {
-        let split = win_ram::split()?;
-        let installed = win_ram::installed().unwrap_or(split.total);
-        let apps = if apps == 0 {
-            Vec::new()
-        } else {
-            let top = ram::top_programs(win_ram::processes(), apps.min(MOST_APPS) as usize);
-            top.iter().map(|program| reader.app(program)).collect()
-        };
-        Some(view(split, installed, apps))
+        let apps = apps.min(MOST_APPS);
+        if let Some((at, listed, view)) = &reader.memory
+            && at.elapsed() < FRESH
+            && *listed >= apps
+        {
+            return Some(view.clone());
+        }
+        let view = reader.read_memory(apps)?;
+        reader.memory = Some((Instant::now(), apps, view.clone()));
+        Some(view)
+    })
+    .flatten()
+}
+
+/// The CPU widget's reading; `apps` asks for the busiest app too.
+pub fn cpu(apps: bool) -> Option<CpuView> {
+    on_reader(move |reader| {
+        let now = Instant::now();
+        if apps {
+            reader.cpu.apps_wanted = Some(now);
+        }
+        if let Some((at, view)) = &reader.cpu.last
+            && at.elapsed() < FRESH
+            && (view.top.is_some() || !apps)
+        {
+            return Some(view.clone());
+        }
+        let view = reader.read_cpu()?;
+        reader.cpu.last = Some((now, view.clone()));
+        Some(view)
     })
     .flatten()
 }
 
 impl Reader {
-    fn app(&mut self, program: &ram::ProcessUse) -> MemoryApp {
-        if self.programs.len() >= REMEMBER && !self.programs.contains_key(&program.exe) {
+    fn read_memory(&mut self, apps: u32) -> Option<MemoryView> {
+        let split = win_ram::split()?;
+        let installed = win_ram::installed().unwrap_or(split.total);
+        let apps = if apps == 0 {
+            Vec::new()
+        } else {
+            let top = ram::top_programs(win_ram::processes(), apps as usize);
+            top.iter().map(|program| self.app(program)).collect()
+        };
+        Some(view(split, installed, apps))
+    }
+
+    fn read_cpu(&mut self) -> Option<CpuView> {
+        if self.cpu.counters.is_none() && !self.cpu.missing {
+            self.cpu.counters = CpuCounters::open();
+            self.cpu.missing = self.cpu.counters.is_none();
+            if self.cpu.missing {
+                warn!("widgets: no processor counters to read");
+            } else {
+                info!("widgets: processor counters open");
+                // The first reading only sets where the rates start.
+                std::thread::sleep(Duration::from_millis(500));
+            }
+        }
+        let sample = self.cpu.counters.as_mut()?.read()?;
+        let percent = percent_of(sample.total);
+        self.cpu.history.push_back(percent);
+        while self.cpu.history.len() > cpu::HISTORY {
+            self.cpu.history.pop_front();
+        }
+        let (bars, per_bar) = cpu::bars(&sample.cores);
+        let peak = sample
+            .cores
+            .iter()
+            .enumerate()
+            .max_by(|a, b| a.1.total_cmp(b.1))
+            .map(|(index, load)| CpuPeak {
+                percent: percent_of(*load),
+                core: u32::try_from(index + 1).unwrap_or(u32::MAX),
+            });
+        let top = self.busiest_app(u32::try_from(sample.cores.len()).unwrap_or(1));
+        let memory = win_ram::split();
+        let installed = win_ram::installed().or(memory.map(|split| split.total));
+        Some(CpuView {
+            percent,
+            cores: bars.iter().map(|load| percent_of(*load)).collect(),
+            cores_per_bar: u32::try_from(per_bar).unwrap_or(1),
+            core_count: u32::try_from(sample.cores.len()).unwrap_or(0),
+            peak,
+            mhz: sample.mhz,
+            gpu: sample.gpu.map(percent_of),
+            top,
+            memory_in_use_mb: memory.map_or(0, |split| mb(split.in_use)),
+            memory_installed_mb: installed.map_or(0, mb),
+            memory_percent: memory.map_or(0, |split| split.percent_in_use()),
+            history: self.cpu.history.iter().copied().collect(),
+        })
+    }
+
+    /// The busiest app since the last reading, while a widget wants it.
+    fn busiest_app(&mut self, cores: u32) -> Option<CpuApp> {
+        let wanted = self
+            .cpu
+            .apps_wanted
+            .is_some_and(|at| at.elapsed() < APPS_WANTED);
+        if !wanted {
+            self.cpu.times = ProgramTimes::default();
+            self.cpu.times_at = None;
+            return None;
+        }
+        let now = Instant::now();
+        let elapsed = self.cpu.times_at.map_or(0, |at| {
+            u64::try_from(now.duration_since(at).as_nanos() / 100).unwrap_or(u64::MAX)
+        });
+        self.cpu.times_at = Some(now);
+        let (exe, share) = self
+            .cpu
+            .times
+            .busiest(win_cpu::process_times(), elapsed, cores)?;
+        let (name, _) = self.program(&exe);
+        Some(CpuApp {
+            name,
+            percent: percent_of(share),
+        })
+    }
+
+    /// A program's name and icon, read once.
+    fn program(&mut self, exe: &Path) -> (String, Option<String>) {
+        if self.programs.len() >= REMEMBER && !self.programs.contains_key(exe) {
             self.programs.clear();
         }
-        let (name, icon) = self
-            .programs
-            .entry(program.exe.clone())
+        self.programs
+            .entry(exe.to_path_buf())
             .or_insert_with(|| {
-                let name = program_description(&program.exe).unwrap_or_else(|| file_name(&program.exe));
-                let source = program.exe.to_string_lossy().into_owned();
+                let name = program_description(exe).unwrap_or_else(|| file_name(exe));
+                let source = exe.to_string_lossy().into_owned();
                 let icon = shell::icon_png(&[source], ICON_PX)
                     .map(|png| format!("data:image/png;base64,{}", crate::apps::base64(&png)));
-                debug!(exe = %program.exe.display(), %name, icon = icon.is_some(), "widgets: a program read");
+                debug!(exe = %exe.display(), %name, icon = icon.is_some(), "widgets: a program read");
                 (name, icon)
             })
-            .clone();
+            .clone()
+    }
+
+    fn app(&mut self, program: &ram::ProcessUse) -> MemoryApp {
+        let (name, icon) = self.program(&program.exe);
         MemoryApp {
             name,
             icon,
@@ -113,11 +249,19 @@ impl Reader {
 }
 
 /// "Code" for C:\...\Code.exe, when the program has no description.
-fn file_name(exe: &std::path::Path) -> String {
+fn file_name(exe: &Path) -> String {
     exe.file_stem().map_or_else(
         || exe.to_string_lossy().into_owned(),
         |stem| stem.to_string_lossy().into_owned(),
     )
+}
+
+/// A load, 0 to 100, rounded as Task Manager does.
+fn percent_of(load: f64) -> u8 {
+    // Clamped to 0..=100 first, so it fits.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let percent = load.clamp(0.0, 100.0).round() as u8;
+    percent
 }
 
 fn mb(bytes: u64) -> u32 {

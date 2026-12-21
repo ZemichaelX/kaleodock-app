@@ -8,6 +8,7 @@ pub mod audio;
 pub mod backdrop;
 pub mod brightness;
 pub mod clock;
+pub mod cpu;
 pub mod desktop_layer;
 pub mod frameless;
 pub mod hang;

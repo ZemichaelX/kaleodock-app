@@ -6,6 +6,7 @@ import type { IconDragCore } from "../tray/useIconDrag";
 import type {
   WidgetsView,
   MemoryView,
+  CpuView,
   AppClick,
   AppDragEnd,
   AppIcon,
@@ -412,6 +413,8 @@ export interface WidgetsCore {
   openMenu: (id: number, keyboard: boolean) => Promise<void>;
   /** The PC's memory now, with up to `apps` apps holding the most. */
   readMemory: (apps: number) => Promise<MemoryView | null>;
+  /** The processor now; `apps` asks for the busiest app too. */
+  readCpu: (apps: boolean) => Promise<CpuView | null>;
 }
 
 export const tauriWidgetsCore: WidgetsCore = {
@@ -425,4 +428,5 @@ export const tauriWidgetsCore: WidgetsCore = {
   move: (id, x, y) => commands.moveWidget(id, x, y),
   openMenu: (id, keyboard) => commands.openWidgetMenu(id, keyboard),
   readMemory: (apps) => commands.readMemory(apps),
+  readCpu: (apps) => commands.readCpu(apps),
 };

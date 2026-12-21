@@ -1,7 +1,8 @@
 import { act, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { MemoryView } from "../ipc/bindings";
-import { MemoryWidget, READ_EVERY, fullness } from "./MemoryWidget";
+import { MemoryWidget, fullness } from "./MemoryWidget";
+import { READ_EVERY } from "./useReading";
 
 // The Figma frames' reading: 16 GB, 61% in use, 9.8 in use, 3.2 cached,
 // 3.0 free, Chrome, Figma and VS Code using the most.

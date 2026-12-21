@@ -1145,6 +1145,7 @@ pub enum WidgetKind {
     AnalogClock,
     WeekNumber,
     Memory,
+    Cpu,
 }
 
 impl From<kaleo_core::widgets::WidgetKind> for WidgetKind {
@@ -1154,6 +1155,7 @@ impl From<kaleo_core::widgets::WidgetKind> for WidgetKind {
             kaleo_core::widgets::WidgetKind::AnalogClock => Self::AnalogClock,
             kaleo_core::widgets::WidgetKind::WeekNumber => Self::WeekNumber,
             kaleo_core::widgets::WidgetKind::Memory => Self::Memory,
+            kaleo_core::widgets::WidgetKind::Cpu => Self::Cpu,
         }
     }
 }
@@ -1281,6 +1283,68 @@ pub struct MemoryView {
     pub percent: u8,
     /// The apps holding the most, most first, when asked for.
     pub apps: Vec<MemoryApp>,
+}
+
+/// The app using the most processor time.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct CpuApp {
+    pub name: String,
+    /// Its share of the whole PC's processor time, 0 to 100.
+    pub percent: u8,
+}
+
+/// The busiest core.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct CpuPeak {
+    pub percent: u8,
+    /// Counted from 1, as the bars are labelled.
+    pub core: u32,
+}
+
+/// The processor for the CPU widget. Loads are 0 to 100.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct CpuView {
+    pub percent: u8,
+    /// One bar per core, or per run of cores on a PC with many.
+    pub cores: Vec<u8>,
+    /// How many cores each bar stands for.
+    pub cores_per_bar: u32,
+    /// Logical processors.
+    pub core_count: u32,
+    pub peak: Option<CpuPeak>,
+    /// The speed now, MHz, when Windows says.
+    pub mhz: Option<u32>,
+    /// The GPU's load, when the PC reports it.
+    pub gpu: Option<u8>,
+    /// The busiest app, when asked for and known (from the second reading).
+    pub top: Option<CpuApp>,
+    pub memory_in_use_mb: u32,
+    pub memory_installed_mb: u32,
+    pub memory_percent: u8,
+    /// The last minute's loads, oldest first, one every reading.
+    pub history: Vec<u8>,
+}
+
+/// The processor now; `apps` asks for the busiest app too. Read off the
+/// main thread, on the widgets' reader.
+#[tauri::command]
+#[specta::specta]
+async fn read_cpu(apps: bool) -> Option<CpuView> {
+    #[cfg(windows)]
+    {
+        tauri::async_runtime::spawn_blocking(move || crate::widget_data::cpu(apps))
+            .await
+            .ok()
+            .flatten()
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = apps;
+        None
+    }
 }
 
 /// The PC's memory now, with the `apps` apps holding the most (0 for
@@ -1740,6 +1804,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             drag_widget,
             open_widget_menu,
             read_memory,
+            read_cpu,
             icon_drop_slot,
             end_tray_icon_drag,
             open_hidden_icons,

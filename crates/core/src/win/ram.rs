@@ -57,7 +57,7 @@ pub fn processes() -> Vec<ProcessUse> {
     process_ids().into_iter().filter_map(process_use).collect()
 }
 
-fn process_ids() -> Vec<u32> {
+pub(super) fn process_ids() -> Vec<u32> {
     let mut ids = vec![0u32; 1024];
     loop {
         let bytes = u32::try_from(ids.len() * 4).unwrap_or(u32::MAX);
@@ -77,7 +77,7 @@ fn process_ids() -> Vec<u32> {
 }
 
 /// Closes the process handle when dropped.
-struct Process(HANDLE);
+pub(super) struct Process(pub(super) HANDLE);
 
 impl Drop for Process {
     fn drop(&mut self) {
@@ -86,13 +86,38 @@ impl Drop for Process {
     }
 }
 
-fn process_use(pid: u32) -> Option<ProcessUse> {
+/// Opens a process for reading its times, memory and program.
+pub(super) fn open(pid: u32) -> Option<Process> {
     if pid == 0 {
         return None;
     }
     // SAFETY: plain call; the handle is closed by `Process`.
-    let process =
-        Process(unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok()?);
+    unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }
+        .ok()
+        .map(Process)
+}
+
+/// The program a process runs.
+pub(super) fn exe_of(process: &Process) -> Option<PathBuf> {
+    let mut buffer = vec![0u16; 1024];
+    let mut len = u32::try_from(buffer.len()).ok()?;
+    // SAFETY: `buffer` holds `len` characters and outlives the call.
+    unsafe {
+        QueryFullProcessImageNameW(
+            process.0,
+            PROCESS_NAME_WIN32,
+            PWSTR(buffer.as_mut_ptr()),
+            &raw mut len,
+        )
+    }
+    .ok()?;
+    Some(PathBuf::from(String::from_utf16_lossy(
+        &buffer[..usize::try_from(len).ok()?.min(buffer.len())],
+    )))
+}
+
+fn process_use(pid: u32) -> Option<ProcessUse> {
+    let process = open(pid)?;
     let mut counters = PROCESS_MEMORY_COUNTERS_EX2 {
         cb: u32::try_from(std::mem::size_of::<PROCESS_MEMORY_COUNTERS_EX2>()).ok()?,
         ..Default::default()
@@ -109,21 +134,7 @@ fn process_use(pid: u32) -> Option<ProcessUse> {
     if !read.as_bool() {
         return None;
     }
-    let mut buffer = vec![0u16; 1024];
-    let mut len = u32::try_from(buffer.len()).ok()?;
-    // SAFETY: `buffer` holds `len` characters and outlives the call.
-    unsafe {
-        QueryFullProcessImageNameW(
-            process.0,
-            PROCESS_NAME_WIN32,
-            PWSTR(buffer.as_mut_ptr()),
-            &raw mut len,
-        )
-    }
-    .ok()?;
-    let exe = PathBuf::from(String::from_utf16_lossy(
-        &buffer[..usize::try_from(len).ok()?.min(buffer.len())],
-    ));
+    let exe = exe_of(&process)?;
     Some(ProcessUse {
         exe,
         bytes: u64::try_from(counters.PrivateWorkingSetSize).ok()?,
