@@ -1151,6 +1151,7 @@ pub enum WidgetKind {
     Stopwatch,
     RecycleBin,
     NowPlaying,
+    Focus,
 }
 
 impl From<kaleo_core::widgets::WidgetKind> for WidgetKind {
@@ -1165,6 +1166,7 @@ impl From<kaleo_core::widgets::WidgetKind> for WidgetKind {
             kaleo_core::widgets::WidgetKind::KeepAwake => Self::KeepAwake,
             kaleo_core::widgets::WidgetKind::RecycleBin => Self::RecycleBin,
             kaleo_core::widgets::WidgetKind::NowPlaying => Self::NowPlaying,
+            kaleo_core::widgets::WidgetKind::Focus => Self::Focus,
             kaleo_core::widgets::WidgetKind::Stopwatch => Self::Stopwatch,
         }
     }

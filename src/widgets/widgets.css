@@ -1789,3 +1789,193 @@
 .kd-np[data-quiet] .kd-np-title {
   color: var(--kd-ink-secondary);
 }
+
+/* Focus timer (Figma 63:948). S 63:445: the dial. M 63:459: the dial
+   beside the round, rounds and buttons. L 63:486: tabs and rounds, the
+   dial, then today's time and buttons. */
+.kd-focus {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  height: 100%;
+  color: var(--kd-ink-secondary);
+}
+
+.kd-focus-l {
+  gap: 16px;
+}
+
+.kd-focus-centre {
+  display: flex;
+  flex: 1 0 0;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+}
+
+.kd-focus-body {
+  display: flex;
+  flex: 1 0 0;
+  min-height: 0;
+}
+
+.kd-focus-m .kd-focus-body {
+  align-items: center;
+  gap: 16px;
+}
+
+.kd-focus-l .kd-focus-body {
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.kd-focus-dial {
+  position: relative;
+  display: block;
+  flex: none;
+}
+
+.kd-focus-ring {
+  display: block;
+}
+
+.kd-focus-ring circle {
+  fill: none;
+}
+
+.kd-focus-ring-track {
+  stroke: var(--kd-fill-track);
+}
+
+.kd-focus-ring-gone {
+  stroke: var(--kd-accent-mark);
+  stroke-linecap: round;
+}
+
+.kd-focus-figures {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.kd-focus-left {
+  color: var(--kd-ink-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.kd-focus-side {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+  min-width: 0;
+  height: 100%;
+}
+
+.kd-focus-words {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.kd-focus-words > .kd-w-display-s {
+  color: var(--kd-ink-primary);
+}
+
+.kd-focus-rounds {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.kd-focus-rounds > span {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--kd-radius-pill);
+  background: var(--kd-fill-track);
+}
+
+.kd-focus-rounds > span[data-at="done"],
+.kd-focus-rounds > span[data-at="now"] {
+  background: var(--kd-accent-mark);
+}
+
+.kd-focus-rounds > span[data-at="now"] {
+  width: 20px;
+}
+
+.kd-focus-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.kd-focus-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  align-self: stretch;
+}
+
+.kd-focus-today {
+  display: flex;
+  flex-direction: column;
+  white-space: nowrap;
+}
+
+.kd-focus-today > .kd-w-title {
+  color: var(--kd-ink-primary);
+}
+
+/* Segmented tabs (Figma 59:103) in a well; the chosen one in the Scene's tile. */
+.kd-focus-tabs {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--kd-radius-control);
+  background: var(--kd-fill-well);
+}
+
+.kd-focus-tab {
+  display: flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: var(--kd-radius-inner-s);
+  background: none;
+  color: var(--kd-ink-secondary);
+  cursor: default;
+}
+
+.kd-focus-tab[aria-selected="true"] {
+  border-color: var(--kd-accent-mark);
+  background: var(--kd-accent-tile);
+  color: var(--kd-accent-on-tile);
+}
+
+.kd-focus-tab:hover:not([aria-selected="true"]) {
+  background: var(--kd-fill-well);
+}
+
+.kd-focus-tab:focus-visible {
+  outline: 2px solid var(--kd-accent-mark);
+  outline-offset: 1px;
+}
+
+/* Text button, primary (Figma 59:44): filled with the Scene accent. */
+.kd-wbtn[data-primary] {
+  background: var(--kd-action-fill);
+  box-shadow:
+    inset 0 -1px 0 #0000001a,
+    inset 0 1px 0 #fbf9f440;
+  color: var(--kd-action-on);
+}

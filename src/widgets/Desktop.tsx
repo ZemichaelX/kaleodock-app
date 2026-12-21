@@ -9,7 +9,9 @@ import { CpuWidget } from "./CpuWidget";
 import { DateWidget } from "./DateWidget";
 import { KeepAwakeWidget } from "./KeepAwakeWidget";
 import { StopwatchWidget } from "./StopwatchWidget";
+import { prune as pruneFocus } from "./focus";
 import { prune } from "./stopwatch";
+import { FocusWidget } from "./FocusWidget";
 import { MemoryWidget } from "./MemoryWidget";
 import { NowPlayingWidget } from "./NowPlayingWidget";
 import { RecycleBinWidget } from "./RecycleBinWidget";
@@ -27,6 +29,7 @@ const NAMES: Record<WidgetKind, string> = {
   keepAwake: "Keep awake",
   recycleBin: "Recycle Bin",
   nowPlaying: "Now playing",
+  focus: "Focus timer",
   stopwatch: "Stopwatch",
 };
 
@@ -53,6 +56,8 @@ function Widget({ item, calendar, core }: { item: WidgetView; calendar: Calendar
       return <NowPlayingWidget size={item.size} core={core.nowPlaying} />;
     case "recycleBin":
       return <RecycleBinWidget size={item.size} locale={calendar.locale} core={core.recycleBin} />;
+    case "focus":
+      return <FocusWidget id={item.id} size={item.size} calendar={calendar} />;
     case "stopwatch":
       return <StopwatchWidget id={item.id} size={item.size} />;
   }
@@ -87,7 +92,10 @@ export function Desktop({ core }: { core: WidgetsCore }) {
 
   // A removed Stopwatch forgets its time, so a new one starts at zero.
   useEffect(() => {
-    if (view) prune(view.items.filter((item) => item.kind === "stopwatch").map((item) => item.id));
+    if (view) {
+      prune(view.items.filter((item) => item.kind === "stopwatch").map((item) => item.id));
+      pruneFocus(view.items.filter((item) => item.kind === "focus").map((item) => item.id));
+    }
   }, [view]);
 
   useEffect(() => {

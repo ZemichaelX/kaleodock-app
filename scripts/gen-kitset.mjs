@@ -100,6 +100,8 @@ const USED = {
   previous: ["solid", [16]],
   next: ["solid", [16]],
   music: ["solid", [20, 24]],
+  // Focus timer's heading (Figma 63:948).
+  target: ["line", [16]],
 };
 
 function marks(file) {

@@ -1248,6 +1248,16 @@ function Test-Widgets {
                 [pscustomobject]@{ id = 3; kind = 'nowPlaying'; size = 'L'; x = 564; y = 24 }
             )
         }
+        # Focus timer: M and L started (each widget has its own), S waiting.
+        [pscustomobject]@{
+            Shot = 'j-focus'
+            Names = @('Focus timer widget')
+            Items = @(
+                [pscustomobject]@{ id = 1; kind = 'focus'; size = 'S'; x = 24; y = 24 }
+                [pscustomobject]@{ id = 2; kind = 'focus'; size = 'M'; x = 204; y = 24 }
+                [pscustomobject]@{ id = 3; kind = 'focus'; size = 'L'; x = 564; y = 24 }
+            )
+        }
     )
     try {
         foreach ($set in $sets) {
@@ -1391,6 +1401,37 @@ function Test-Widgets {
                                 }
                             } finally {
                                 Stop-Process -Id $player.Id -Force -ErrorAction SilentlyContinue
+                            }
+                        } elseif ($set.Shot -eq 'j-focus') {
+                            $named = { param([string]$Name) @($root.FindAll($Tree::Descendants, (New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, $Name)))) }
+                            # Timers are kept across restarts: an earlier
+                            # tone may have started them already.
+                            foreach ($button in (& $named 'Start')) {
+                                $box = $button.Current.BoundingRectangle
+                                Send-Click ([int]($box.X + $box.Width / 2)) ([int]($box.Y + $box.Height / 2))
+                                Start-Sleep -Milliseconds 300
+                            }
+                            Wait-Until -TimeoutMs 5000 -What 'M and L running' -Condition {
+                                $texts = $root.FindAll($Tree::Descendants, [Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name }
+                                (& $named 'Pause').Count -eq 2 -and @($texts | Where-Object { $_ -match '^Break at ' }).Count -eq 1 -and (& $named 'Round 1 of 4').Count -ge 1
+                            } | Out-Null
+                            Move-Pointer ($area.Right - 8) ($area.Bottom - 8)
+                            Start-Sleep -Milliseconds 1200
+                            Save-Region $area.Left $area.Top ($area.Left + [int](930 * $scale)) ($area.Top + [int](390 * $scale)) "$script:prefix-$($set.Shot)"
+                            if ($percent -eq 100 -and $tone -eq 'light') {
+                                # L's Break tab: paused, a whole 5 minutes.
+                                $tab = & $named 'Break' | Where-Object { $_.Current.ControlType -eq [Windows.Automation.ControlType]::TabItem } | Select-Object -First 1
+                                Assert ($null -ne $tab) "$script:prefix L's Break tab"
+                                $box = $tab.Current.BoundingRectangle
+                                Send-Click ([int]($box.X + $box.Width / 2)) ([int]($box.Y + $box.Height / 2))
+                                Wait-Until -TimeoutMs 5000 -What 'L on a break' -Condition { (& $named '5:00').Count -eq 1 -and (& $named 'of 5 min').Count -eq 1 } | Out-Null
+                                Move-Pointer ($area.Right - 8) ($area.Bottom - 8)
+                                Start-Sleep -Milliseconds 400
+                                Save-Region $area.Left $area.Top ($area.Left + [int](930 * $scale)) ($area.Top + [int](390 * $scale)) "$script:prefix-$($set.Shot)-break"
+                                & $named 'Focus' | Where-Object { $_.Current.ControlType -eq [Windows.Automation.ControlType]::TabItem } | Select-Object -First 1 | ForEach-Object {
+                                    $box = $_.Current.BoundingRectangle
+                                    Send-Click ([int]($box.X + $box.Width / 2)) ([int]($box.Y + $box.Height / 2))
+                                }
                             }
                         } elseif ($set.Shot -eq 'g-stopwatch') {
                             $press = {
