@@ -1137,6 +1137,127 @@ pub struct MenuView {
     pub look: GlassLook,
 }
 
+/// A widget kind, as the UI sees it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum WidgetKind {
+    Date,
+}
+
+impl From<kaleo_core::widgets::WidgetKind> for WidgetKind {
+    fn from(kind: kaleo_core::widgets::WidgetKind) -> Self {
+        match kind {
+            kaleo_core::widgets::WidgetKind::Date => Self::Date,
+        }
+    }
+}
+
+/// A widget size: S 164 x 164, M 344 x 164, L 344 x 344 (DIP).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub enum WidgetSize {
+    S,
+    M,
+    L,
+}
+
+impl From<kaleo_core::widgets::WidgetSize> for WidgetSize {
+    fn from(size: kaleo_core::widgets::WidgetSize) -> Self {
+        match size {
+            kaleo_core::widgets::WidgetSize::S => Self::S,
+            kaleo_core::widgets::WidgetSize::M => Self::M,
+            kaleo_core::widgets::WidgetSize::L => Self::L,
+        }
+    }
+}
+
+/// One widget on the desktop, at DIP from the work area's top-left.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct WidgetView {
+    pub id: u32,
+    pub kind: WidgetKind,
+    pub size: WidgetSize,
+    pub x: i32,
+    pub y: i32,
+}
+
+/// How the user's regional format counts the calendar.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct CalendarView {
+    /// The regional format's locale name ("en-GB").
+    pub locale: String,
+    /// 0 is Monday, 6 is Sunday.
+    pub first_day: u8,
+    /// Week 1 holds 1 January (0), is the first full week (1) or the first
+    /// with four days (2).
+    pub first_week: u8,
+}
+
+/// The desktop's widgets, back to front, and the calendar they count with.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct WidgetsView {
+    pub items: Vec<WidgetView>,
+    pub calendar: CalendarView,
+}
+
+/// The desktop's widgets changed (one added, moved, resized or removed),
+/// or the regional format did.
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+pub struct WidgetsChanged(pub WidgetsView);
+
+#[tauri::command]
+#[specta::specta]
+fn get_widgets() -> Option<WidgetsView> {
+    #[cfg(windows)]
+    {
+        crate::widgets::view()
+    }
+    #[cfg(not(windows))]
+    None
+}
+
+/// The widgets' page drew `items`: the window can show.
+#[tauri::command]
+#[specta::specta]
+fn widgets_drawn() {
+    #[cfg(windows)]
+    crate::widgets::drawn();
+}
+
+/// A widget dragged to (`x`, `y`), DIP from the work area's top-left.
+#[tauri::command]
+#[specta::specta]
+fn move_widget(id: u32, x: i32, y: i32) {
+    #[cfg(windows)]
+    crate::widgets::move_widget(id, x, y);
+    #[cfg(not(windows))]
+    let _ = (id, x, y);
+}
+
+/// A widget drag began (`true`) or ended: while it lasts the widget can be
+/// drawn anywhere on the desktop.
+#[tauri::command]
+#[specta::specta]
+fn drag_widget(dragging: bool) {
+    #[cfg(windows)]
+    crate::widgets::set_dragging(dragging);
+    #[cfg(not(windows))]
+    let _ = dragging;
+}
+
+/// A right-click on a widget (or the menu key on it): its menu, at the
+/// pointer.
+#[tauri::command]
+#[specta::specta]
+fn open_widget_menu(id: u32, keyboard: bool) {
+    #[cfg(windows)]
+    crate::widgets::open_menu(id, keyboard);
+    #[cfg(not(windows))]
+    let _ = (id, keyboard);
+}
+
 /// A menu opened, or closed (`None`).
 #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
 pub struct MenuChanged(pub Option<MenuView>);
@@ -1558,6 +1679,11 @@ pub fn builder() -> Builder<tauri::Wry> {
             close_panel,
             place_tray_icon,
             drag_tray_icon,
+            get_widgets,
+            widgets_drawn,
+            move_widget,
+            drag_widget,
+            open_widget_menu,
             icon_drop_slot,
             end_tray_icon_drag,
             open_hidden_icons,
@@ -1577,7 +1703,8 @@ pub fn builder() -> Builder<tauri::Wry> {
             PreviewChanged,
             SolidChanged,
             TrayChanged,
-            TrayIconsChanged
+            TrayIconsChanged,
+            WidgetsChanged
         ])
 }
 

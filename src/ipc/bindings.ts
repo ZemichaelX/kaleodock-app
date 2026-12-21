@@ -228,6 +228,21 @@ export const commands = {
 	 *  either.
 	 */
 	dragTrayIcon: (id: number, from: IconWindow, x: number, y: number, options?: InvokeOptions) => __TAURI_INVOKE<IconWindow | null>("drag_tray_icon", { id, from, x, y }, options),
+	getWidgets: (options?: InvokeOptions) => __TAURI_INVOKE<WidgetsView | null>("get_widgets", undefined, options),
+	/**  The widgets' page drew `items`: the window can show. */
+	widgetsDrawn: (options?: InvokeOptions) => __TAURI_INVOKE<void>("widgets_drawn", undefined, options),
+	/**  A widget dragged to (`x`, `y`), DIP from the work area's top-left. */
+	moveWidget: (id: number, x: number, y: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("move_widget", { id, x, y }, options),
+	/**
+	 *  A widget drag began (`true`) or ended: while it lasts the widget can be
+	 *  drawn anywhere on the desktop.
+	 */
+	dragWidget: (dragging: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("drag_widget", { dragging }, options),
+	/**
+	 *  A right-click on a widget (or the menu key on it): its menu, at the
+	 *  pointer.
+	 */
+	openWidgetMenu: (id: number, keyboard: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_widget_menu", { id, keyboard }, options),
 	/**
 	 *  The window under a dragged icon from the other window shows it would
 	 *  land at `slot` (`null`: nowhere).
@@ -265,6 +280,7 @@ export const events = {
 	solidChanged: makeEvent<SolidChanged, SolidChanged>("solid-changed"),
 	trayChanged: makeEvent<TrayChanged_Serialize, TrayChanged_Deserialize>("tray-changed"),
 	trayIconsChanged: makeEvent<TrayIconsChanged_Serialize, TrayIconsChanged_Deserialize>("tray-icons-changed"),
+	widgetsChanged: makeEvent<WidgetsChanged, WidgetsChanged>("widgets-changed"),
 };
 
 /* Types */
@@ -322,6 +338,19 @@ export type BatteryView = {
 	charging: boolean,
 	/**  Plugged in; at 100% and not charging the liquid stays flat. */
 	plugged: boolean,
+};
+
+/**  How the user's regional format counts the calendar. */
+export type CalendarView = {
+	/**  The regional format's locale name ("en-GB"). */
+	locale: string,
+	/**  0 is Monday, 6 is Sunday. */
+	firstDay: number,
+	/**
+	 *  Week 1 holds 1 January (0), is the first full week (1) or the first
+	 *  with four days (2).
+	 */
+	firstWeek: number,
 };
 
 /**  How the clock tile (Figma "Dock tile/Clock" 425:22900) writes the time. */
@@ -979,6 +1008,33 @@ export type TrayView_Serialize = {
 	 *  skipped where it stands.
 	 */
 	order: TrayTile[],
+};
+
+/**  A widget kind, as the UI sees it. */
+export type WidgetKind = "date";
+
+/**  A widget size: S 164 x 164, M 344 x 164, L 344 x 344 (DIP). */
+export type WidgetSize = "S" | "M" | "L";
+
+/**  One widget on the desktop, at DIP from the work area's top-left. */
+export type WidgetView = {
+	id: number,
+	kind: WidgetKind,
+	size: WidgetSize,
+	x: number,
+	y: number,
+};
+
+/**
+ *  The desktop's widgets changed (one added, moved, resized or removed),
+ *  or the regional format did.
+ */
+export type WidgetsChanged = WidgetsView;
+
+/**  The desktop's widgets, back to front, and the calendar they count with. */
+export type WidgetsView = {
+	items: WidgetView[],
+	calendar: CalendarView,
 };
 
 /**

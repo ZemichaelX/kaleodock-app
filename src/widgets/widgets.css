@@ -1,0 +1,231 @@
+/* Desktop widgets (step 7). The tile is the shared Clear glass with its
+   drop shadow (glass.css); sizes and spacing are the widget sheet's
+   (docs/widget-layout-rules.md): S 164 x 164, M 344 x 164, L 344 x 344,
+   16 inset, radius widget/s (24) at S and widget (28) at M and L.
+   Date: Figma 169:2945 (S), 169:2949 (M), 169:2982 (L). */
+
+.kd-desktop {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+}
+
+.kd-widget {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  padding: 16px;
+  overflow: clip;
+  overflow-clip-margin: 1px;
+  color: var(--kd-ink-primary);
+  border-radius: var(--kd-radius-widget);
+  touch-action: none;
+  user-select: none;
+}
+
+.kd-widget[data-size="S"] {
+  width: 164px;
+  height: 164px;
+  border-radius: var(--kd-radius-widget-s);
+}
+
+.kd-widget[data-size="M"] {
+  width: 344px;
+  height: 164px;
+}
+
+.kd-widget[data-size="L"] {
+  width: 344px;
+  height: 344px;
+}
+
+/* Picked up: drawn from where the pointer took it, on top, with no
+   animation of its own (transform only). */
+.kd-widget[data-dragging] {
+  z-index: 1;
+  cursor: grabbing;
+}
+
+.kd-widget:focus-visible {
+  outline: 2px solid var(--kd-focus-ring, var(--kd-accent-mark));
+  outline-offset: 2px;
+}
+
+/* Type styles (tokens.css). */
+.kd-w-label {
+  font: var(--kd-type-text-label-weight) var(--kd-type-text-label-size) / var(--kd-type-text-label-line)
+    var(--kd-type-text-label-family);
+  color: var(--kd-ink-secondary);
+  white-space: nowrap;
+}
+
+.kd-w-caption {
+  font: var(--kd-type-text-caption-weight) var(--kd-type-text-caption-size) / var(--kd-type-text-caption-line)
+    var(--kd-type-text-caption-family);
+  letter-spacing: var(--kd-type-text-caption-tracking);
+  color: var(--kd-ink-secondary);
+}
+
+.kd-w-title {
+  font: var(--kd-type-text-title-weight) var(--kd-type-text-title-size) / var(--kd-type-text-title-line)
+    var(--kd-type-text-title-family);
+  letter-spacing: var(--kd-type-text-title-tracking);
+}
+
+.kd-w-body {
+  font: var(--kd-type-text-body-weight) var(--kd-type-text-body-size) / var(--kd-type-text-body-line)
+    var(--kd-type-text-body-family);
+}
+
+.kd-w-hero {
+  font: var(--kd-type-display-hero-weight) var(--kd-type-display-hero-size) / var(--kd-type-display-hero-line)
+    var(--kd-type-display-hero-family);
+  letter-spacing: var(--kd-type-display-hero-tracking);
+  text-box: trim-both cap alphabetic;
+  color: var(--kd-ink-primary);
+}
+
+.kd-w-display-s {
+  font: var(--kd-type-display-s-weight) var(--kd-type-display-s-size) / var(--kd-type-display-s-line)
+    var(--kd-type-display-s-family);
+  letter-spacing: var(--kd-type-display-s-tracking);
+  text-box: trim-both cap alphabetic;
+  white-space: nowrap;
+}
+
+/* Chip (Figma 59:118): 22 tall glass pill, hairline rim, a 12 px icon and
+   a label. */
+.kd-chip {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  box-sizing: border-box;
+  padding: 0 9px 0 7px;
+  border: 1px solid var(--kd-page-line);
+  border-radius: var(--kd-radius-pill);
+  background:
+    linear-gradient(var(--kd-fill-well), var(--kd-fill-well)),
+    var(--kd-chip-base);
+  box-shadow:
+    0 1px 3px var(--kd-shadow-drop),
+    inset 0 1px 0.5px var(--kd-rim-highlight);
+  color: var(--kd-ink-secondary);
+}
+
+/* Date */
+.kd-date-s {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+}
+
+.kd-date-s + .kd-w-label {
+  margin-top: 12px;
+}
+
+.kd-date-m {
+  display: flex;
+  flex: 1 0 0;
+  gap: 16px;
+  min-height: 0;
+}
+
+.kd-date-today {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 8px;
+  width: 104px;
+}
+
+.kd-date-week {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.kd-date-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.kd-date-days {
+  display: flex;
+  gap: 4px;
+}
+
+.kd-date-day {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 8px 0;
+  border-radius: var(--kd-radius-inner-s);
+  background: var(--kd-fill-well-strong);
+}
+
+.kd-date-day[data-today] {
+  background: var(--kd-accent-mark);
+  color: var(--kd-accent-on-mark);
+}
+
+.kd-date-day[data-today] .kd-w-caption {
+  color: inherit;
+}
+
+.kd-date-l {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+}
+
+.kd-date-l + .kd-w-label {
+  margin-top: 16px;
+}
+
+.kd-date-grid {
+  display: grid;
+  grid-template-columns: repeat(8, 39px);
+}
+
+.kd-date-grid > * {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 34px;
+}
+
+.kd-date-grid > .kd-date-names {
+  height: 22px;
+}
+
+.kd-date-cell {
+  color: var(--kd-ink-primary);
+}
+
+.kd-date-cell[data-outside] {
+  color: var(--kd-ink-secondary);
+}
+
+.kd-date-cell[data-today] > span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--kd-radius-pill);
+  background: var(--kd-accent-mark);
+  color: var(--kd-accent-on-mark);
+}

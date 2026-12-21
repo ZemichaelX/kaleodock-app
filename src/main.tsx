@@ -12,10 +12,12 @@ import {
   tauriPreviewCore,
   tauriSolid,
   tauriTray,
+  tauriWidgetsCore,
 } from "./ipc/core";
 import { Menu } from "./menu/Menu";
 import { Previews } from "./preview/Previews";
 import { followSolid } from "./styles/solid";
+import { Desktop } from "./widgets/Desktop";
 import "./styles/tokens.css";
 import "./styles/base.css";
 import "./styles/glass.css";
@@ -32,6 +34,9 @@ const probe = query.has("probe");
 // previews, the menus, the tooltip and the Control Center take it in turn, and each draws
 // nothing while another holds it.
 const popups = query.get("view") === "popup";
+// The desktop widgets' window, made while a widget is out
+// (src-tauri/src/widgets.rs).
+const widgets = query.get("view") === "widgets";
 
 // The measurement build's storms (src-tauri/src/bench.rs): the dock page
 // takes a no-op event, or calls a no-op command, 50 times a second, so CI
@@ -46,6 +51,9 @@ if (storm === "events") {
 }
 
 function surface() {
+  if (widgets) {
+    return <Desktop core={tauriWidgetsCore} />;
+  }
   if (popups) {
     return (
       <>

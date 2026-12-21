@@ -1,0 +1,122 @@
+import { useEffect, useRef, useState } from "react";
+import type { PointerEvent as ReactPointerEvent } from "react";
+import type { WidgetView, WidgetsView } from "../ipc/bindings";
+import type { WidgetsCore } from "../ipc/core";
+import { useCoreValue } from "../ipc/useCoreValue";
+import { DateWidget } from "./DateWidget";
+import "./widgets.css";
+
+/** How far a press moves before it is a drag, DIP. */
+const DRAG_AFTER = 4;
+
+interface Drag {
+  id: number;
+  pointer: number;
+  startX: number;
+  startY: number;
+  dx: number;
+  dy: number;
+  moving: boolean;
+}
+
+/**
+ * The desktop widgets' page (src-tauri/src/widgets.rs): every widget at its
+ * place over the work area. A widget is moved by dragging it anywhere on
+ * its face and has its menu on a right-click.
+ */
+export function Desktop({ core }: { core: WidgetsCore }) {
+  const view = useCoreValue(core.getWidgets, core.onWidgets);
+  const [drag, setDrag] = useState<Drag | null>(null);
+  // Where a dropped widget is drawn until the core's new layout arrives
+  // (any view after the one it was dropped on), so it never jumps back for
+  // a frame.
+  const [dropped, setDropped] = useState<{ id: number; x: number; y: number; on: WidgetsView } | null>(null);
+  const told = useRef(false);
+
+  useEffect(() => {
+    if (!view || told.current) return undefined;
+    let second = 0;
+    const first = requestAnimationFrame(() => {
+      second = requestAnimationFrame(() => {
+        told.current = true;
+        void core.drawn();
+      });
+    });
+    return () => {
+      cancelAnimationFrame(first);
+      cancelAnimationFrame(second);
+    };
+  }, [view, core]);
+
+  if (!view) return null;
+
+  const down = (item: WidgetView, event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    setDrag({ id: item.id, pointer: event.pointerId, startX: event.clientX, startY: event.clientY, dx: 0, dy: 0, moving: false });
+  };
+
+  const move = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (drag?.pointer !== event.pointerId) return;
+    const dx = event.clientX - drag.startX;
+    const dy = event.clientY - drag.startY;
+    const moving = drag.moving || Math.hypot(dx, dy) >= DRAG_AFTER;
+    if (moving && !drag.moving) void core.dragging(true);
+    setDrag({ ...drag, dx, dy, moving });
+  };
+
+  const up = (item: WidgetView, event: ReactPointerEvent<HTMLDivElement>) => {
+    if (drag?.pointer !== event.pointerId) return;
+    setDrag(null);
+    if (!drag.moving) return;
+    const x = Math.round(item.x + drag.dx);
+    const y = Math.round(item.y + drag.dy);
+    setDropped({ id: item.id, x, y, on: view });
+    void core.move(item.id, x, y);
+  };
+
+  const cancel = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (drag?.pointer !== event.pointerId) return;
+    setDrag(null);
+    if (drag.moving) void core.dragging(false);
+  };
+
+  return (
+    <div className="kd-desktop">
+      {view.items.map((item) => {
+        const place = dropped?.id === item.id && dropped.on === view ? dropped : item;
+        const dragging = drag?.id === item.id && drag.moving ? drag : null;
+        return (
+          <div
+            key={item.id}
+            className="kd-widget kd-glass kd-glass-drop"
+            data-size={item.size}
+            data-dragging={dragging ? "" : undefined}
+            role="group"
+            aria-label="Date widget"
+            style={{
+              left: place.x,
+              top: place.y,
+              transform: dragging ? `translate(${String(dragging.dx)}px, ${String(dragging.dy)}px)` : undefined,
+            }}
+            onPointerDown={(event) => {
+              down(item, event);
+            }}
+            onPointerMove={move}
+            onPointerUp={(event) => {
+              up(item, event);
+            }}
+            onPointerCancel={cancel}
+            onLostPointerCapture={cancel}
+            onContextMenu={(event) => {
+              event.preventDefault();
+              void core.openMenu(item.id, false);
+            }}
+          >
+            <DateWidget size={item.size} calendar={view.calendar} />
+          </div>
+        );
+      })}
+    </div>
+  );
+}

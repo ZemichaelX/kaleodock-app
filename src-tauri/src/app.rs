@@ -167,6 +167,7 @@ pub fn run() -> ExitCode {
         &taskbar,
         settings.dock,
         settings.tray_icons,
+        settings.widgets,
         watchdog,
         instance,
         signals,
@@ -228,6 +229,7 @@ fn build_and_run(
     taskbar: &SharedTaskbar,
     dock_settings: DockSettings,
     tray_icons: kaleo_core::tray_places::TrayPlaces,
+    widgets: kaleo_core::widgets::WidgetLayout,
     watchdog: Option<watchdog::Starting>,
     instance: InstanceLock,
     signals: Option<Signals>,
@@ -261,6 +263,7 @@ fn build_and_run(
             crate::tone::start(app.handle());
             crate::tray::start(app.handle(), dock_settings);
             crate::tray_icons::start(app.handle(), tray_icons);
+            crate::widgets::start(app.handle(), widgets);
             dock::start(app.handle(), setup_taskbar, dock_settings, watchdog)?;
             startup::mark("setup_done");
             crate::shortcut::start(app.handle());

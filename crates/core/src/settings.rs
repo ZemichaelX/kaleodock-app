@@ -16,10 +16,11 @@ use taskbar_guard::{HideMode, atomic};
 use crate::appbar::DockSize;
 use crate::apps::AppsSettings;
 use crate::tray_places::TrayPlaces;
+use crate::widgets::WidgetLayout;
 
 /// Current settings format. Bump it and add a step to [`migrate`] when the
 /// shape changes.
-pub const SETTINGS_VERSION: u32 = 7;
+pub const SETTINGS_VERSION: u32 = 8;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -31,6 +32,8 @@ pub struct Settings {
     /// Other apps' tray icons: which show in the dock and which in Hidden
     /// icons, in the user's order.
     pub tray_icons: TrayPlaces,
+    /// The widgets on the desktop, back to front.
+    pub widgets: WidgetLayout,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -154,6 +157,7 @@ impl Default for Settings {
             dock: DockSettings::default(),
             apps: AppsSettings::default(),
             tray_icons: TrayPlaces::default(),
+            widgets: WidgetLayout::default(),
         }
     }
 }
@@ -244,6 +248,12 @@ pub fn migrate(mut doc: Value) -> Result<(Settings, u32), SettingsError> {
         let places = serde_json::to_value(TrayPlaces::default())
             .map_err(|err| SettingsError::Invalid(err.to_string()))?;
         obj.entry("trayIcons").or_insert(places);
+    }
+    if from < 8 {
+        // v8 puts widgets on the desktop: none to start.
+        let widgets = serde_json::to_value(WidgetLayout::default())
+            .map_err(|err| SettingsError::Invalid(err.to_string()))?;
+        obj.entry("widgets").or_insert(widgets);
     }
     obj.insert("version".into(), Value::from(SETTINGS_VERSION));
     let settings =
@@ -659,13 +669,29 @@ mod tests {
     }
 
     #[test]
-    fn a_hand_edited_tile_order_is_mended_not_rejected() -> TestResult {
+    fn version_7_gains_an_empty_desktop() -> TestResult {
         let (_dir, store) = store()?;
         std::fs::write(
             store.path(),
             br#"{"version":7,"taskbar":{"mode":"full"},"dock":{"size":"m","reserveSpace":true,
-                "clockSeconds":false,"trayOrder":["sound","bluetooth","sound","clock"]},
+                "clockSeconds":false,"trayOrder":["battery","wifi","sound","clock"]},
                 "apps":{"pinned":[],"importedTaskbarPins":true},"trayIcons":{}}"#,
+        )?;
+        let (settings, outcome) = store.load();
+        assert_eq!(outcome, LoadOutcome::Migrated { from: 7 });
+        assert!(settings.widgets.items.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn a_hand_edited_tile_order_is_mended_not_rejected() -> TestResult {
+        let (_dir, store) = store()?;
+        std::fs::write(
+            store.path(),
+            br#"{"version":8,"taskbar":{"mode":"full"},"dock":{"size":"m","reserveSpace":true,
+                "clockSeconds":false,"trayOrder":["sound","bluetooth","sound","clock"]},
+                "apps":{"pinned":[],"importedTaskbarPins":true},"trayIcons":{},
+                "widgets":{"items":[]}}"#,
         )?;
         let (settings, outcome) = store.load();
         assert_eq!(outcome, LoadOutcome::Loaded);

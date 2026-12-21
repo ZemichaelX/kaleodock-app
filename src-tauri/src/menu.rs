@@ -34,6 +34,7 @@ use windows::Win32::Foundation::HWND;
 
 use crate::ipc::{GlassLook, MenuChanged, MenuIcon, MenuItem, MenuSection, MenuView, PxRect};
 use crate::popups::{self, Role};
+use kaleo_core::widgets::WidgetSize;
 
 /// The longest the card waits for the UI to paint a menu.
 const DRAWN_WITHIN: Duration = Duration::from_millis(150);
@@ -47,6 +48,11 @@ const COPY_DIAGNOSTICS: u32 = 1;
 const QUIT: u32 = 2;
 const CLOCK_SECONDS: u32 = 3;
 const DATE_AND_TIME: u32 = 4;
+const ADD_DATE_WIDGET: u32 = 5;
+const WIDGET_S: u32 = 6;
+const WIDGET_M: u32 = 7;
+const WIDGET_L: u32 = 8;
+const REMOVE_WIDGET: u32 = 9;
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
 /// A copy of the menu on screen, for `current` to read from any thread.
@@ -62,6 +68,7 @@ pub enum Owner {
     App(String),
     Dock,
     Clock,
+    Widget(u32),
 }
 
 struct Open {
@@ -483,24 +490,39 @@ impl Menus {
     }
 }
 
-/// The dock's own menu (right-click on the empty glass or on Start).
+/// The dock's own menu (right-click on the empty glass or on Start). Until
+/// the Settings window brings the widget library, "Add Date widget" here is
+/// how a widget comes out.
 pub fn open_dock_menu(app: &AppHandle, keyboard: bool) {
+    let mut items = Vec::new();
+    if !crate::widgets::has(kaleo_core::widgets::WidgetKind::Date) {
+        items.push(MenuItem {
+            id: ADD_DATE_WIDGET,
+            label: "Add Date widget".into(),
+            icon: MenuIcon::None,
+            hint: None,
+        });
+    }
     let sections = vec![MenuSection {
         heading: None,
-        items: vec![
-            MenuItem {
-                id: COPY_DIAGNOSTICS,
-                label: "Copy diagnostics".into(),
-                icon: MenuIcon::Document,
-                hint: None,
-            },
-            MenuItem {
-                id: QUIT,
-                label: "Quit Kaleo Dock".into(),
-                icon: MenuIcon::Dismiss,
-                hint: None,
-            },
-        ],
+        items: [
+            items,
+            vec![
+                MenuItem {
+                    id: COPY_DIAGNOSTICS,
+                    label: "Copy diagnostics".into(),
+                    icon: MenuIcon::Document,
+                    hint: None,
+                },
+                MenuItem {
+                    id: QUIT,
+                    label: "Quit Kaleo Dock".into(),
+                    icon: MenuIcon::Dismiss,
+                    hint: None,
+                },
+            ],
+        ]
+        .concat(),
     }];
     let handle = app.clone();
     open(
@@ -510,6 +532,7 @@ pub fn open_dock_menu(app: &AppHandle, keyboard: bool) {
         keyboard,
         Box::new(move |chosen| match chosen {
             Some(COPY_DIAGNOSTICS) => crate::diagnostics::copy_to_clipboard(&handle),
+            Some(ADD_DATE_WIDGET) => crate::widgets::add(kaleo_core::widgets::WidgetKind::Date),
             Some(QUIT) => {
                 info!("quit from the menu");
                 crate::quit(&handle);
@@ -557,6 +580,62 @@ pub fn open_clock_menu(app: &AppHandle, anchor: PxRect, keyboard: bool) {
             Some(CLOCK_SECONDS) => crate::tray::save_seconds(!seconds),
             Some(DATE_AND_TIME) => crate::tray::open_date_and_time(),
             _ => {}
+        }),
+    );
+}
+
+/// What was picked in a widget's menu.
+pub enum WidgetChoice {
+    Size(WidgetSize),
+    Remove,
+}
+
+/// A widget's menu (right-click on it, or the menu key): the two sizes it
+/// isn't, then "Remove widget". At the pointer, over the desktop.
+pub fn open_widget_menu(
+    id: u32,
+    size: WidgetSize,
+    keyboard: bool,
+    chosen: impl FnOnce(WidgetChoice) + Send + 'static,
+) {
+    let sizes = [
+        (WidgetSize::S, WIDGET_S, "Small"),
+        (WidgetSize::M, WIDGET_M, "Medium"),
+        (WidgetSize::L, WIDGET_L, "Large"),
+    ];
+    let mut items: Vec<MenuItem> = sizes
+        .iter()
+        .filter(|(each, _, _)| *each != size)
+        .map(|(_, id, label)| MenuItem {
+            id: *id,
+            label: (*label).into(),
+            icon: MenuIcon::None,
+            hint: None,
+        })
+        .collect();
+    items.push(MenuItem {
+        id: REMOVE_WIDGET,
+        label: "Remove widget".into(),
+        icon: MenuIcon::Dismiss,
+        hint: None,
+    });
+    open(
+        Owner::Widget(id),
+        vec![MenuSection {
+            heading: None,
+            items,
+        }],
+        Anchor::Pointer,
+        keyboard,
+        Box::new(move |choice| {
+            let picked = match choice {
+                Some(WIDGET_S) => WidgetChoice::Size(WidgetSize::S),
+                Some(WIDGET_M) => WidgetChoice::Size(WidgetSize::M),
+                Some(WIDGET_L) => WidgetChoice::Size(WidgetSize::L),
+                Some(REMOVE_WIDGET) => WidgetChoice::Remove,
+                _ => return,
+            };
+            chosen(picked);
         }),
     );
 }

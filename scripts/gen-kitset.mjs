@@ -67,6 +67,8 @@ const USED = {
   pin: ["line", [16]],
   "pin-off": ["line", [16]],
   close: ["line", [16]],
+  // Widget chips (Figma 59:118, 12 px): the Date widget's week.
+  calendar: ["line", [16]],
 };
 
 function marks(file) {

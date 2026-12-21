@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-widgets-drawn"
+description = "Enables the widgets_drawn command without any pre-configured scope."
+commands.allow = ["widgets_drawn"]
+
+[[permission]]
+identifier = "deny-widgets-drawn"
+description = "Denies the widgets_drawn command without any pre-configured scope."
+commands.deny = ["widgets_drawn"]

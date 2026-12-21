@@ -4,6 +4,7 @@ import { commands, events } from "./bindings";
 import type { SolidSource } from "../styles/solid";
 import type { IconDragCore } from "../tray/useIconDrag";
 import type {
+  WidgetsView,
   AppClick,
   AppDragEnd,
   AppIcon,
@@ -394,4 +395,30 @@ export const tauriControlCore: ControlCore = {
   setBrightness: (percent) => commands.setBrightness(percent),
   setOutput: (id) => commands.setOutput(id),
   openSettings: (tile) => commands.openSettingsTile(tile),
+};
+
+/** What the desktop widgets' page asks of the core. */
+export interface WidgetsCore {
+  getWidgets: () => Promise<WidgetsView | null>;
+  onWidgets: (listener: (view: WidgetsView | null) => void) => Promise<() => void>;
+  /** The widgets are painted: the window shows. */
+  drawn: () => Promise<void>;
+  /** A drag began or ended: the window's clip comes off or goes back. */
+  dragging: (dragging: boolean) => Promise<void>;
+  /** A widget dropped at (`x`, `y`), DIP from the work area's top-left. */
+  move: (id: number, x: number, y: number) => Promise<void>;
+  /** A widget's menu, at the pointer. */
+  openMenu: (id: number, keyboard: boolean) => Promise<void>;
+}
+
+export const tauriWidgetsCore: WidgetsCore = {
+  getWidgets: () => commands.getWidgets(),
+  onWidgets: (listener) =>
+    events.widgetsChanged.listen((event) => {
+      listener(event.payload);
+    }),
+  drawn: () => commands.widgetsDrawn(),
+  dragging: (dragging) => commands.dragWidget(dragging),
+  move: (id, x, y) => commands.moveWidget(id, x, y),
+  openMenu: (id, keyboard) => commands.openWidgetMenu(id, keyboard),
 };
