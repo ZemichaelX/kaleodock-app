@@ -1,9 +1,14 @@
 // Watches the bottom of the screen frame by frame while the dock starts
-// (first-start.ps1). Each grab is compared with one of the bare desktop
-// there (taken with the taskbar out of the way): a grab that matches it
-// shows nothing at all where the taskbar was, no taskbar and no dock. Each
-// grab also notes whether the taskbar window is up and the dock window
-// shown, for the timeline. Compiled with Frames.cs (its Grabber).
+// (first-start.ps1). Each grab notes whether the taskbar window is up and
+// the dock window shown. Once the dock has settled (the last grab), every
+// grab taken with the taskbar down is scored: how much of the dock's
+// picture it shows. The dock's picture is wherever the settled grab
+// differs from the bare desktop (grabbed first, with the taskbar out of
+// the way); a pixel of it counts as shown where the grab matches the
+// settled one there. A grab with the taskbar down and less than half the
+// dock shown is a gap: the taskbar is gone and the dock isn't there in
+// its place (nothing, an empty window, or its backdrop alone). Compiled
+// with Frames.cs (its Grabber).
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -22,26 +27,26 @@ namespace KaleoCi
         [StructLayout(LayoutKind.Sequential)]
         struct Rect { public int Left, Top, Right, Bottom; }
 
-        /// <summary>One grab: when (ms since Start), how many pixels differ from the desktop, and the two windows.</summary>
+        /// <summary>One grab: when (ms since Start), the two windows, and the share of the dock shown (-1 with the taskbar up).</summary>
         public struct Grab
         {
-            public double At;
-            public int Drawn;
+            public double At, Shown;
             public bool TaskbarUp, DockShown;
         }
 
         public sealed class Result
         {
-            public int Grabs, Bare;
-            public double Milliseconds, FirstBareAt = -1, LongestBareMs, TaskbarDownAt = -1, DockShownAt = -1, DockDrawnAt = -1;
-            /// <summary>The bare grab picked to save (the first), or null.</summary>
-            public byte[] BareFrame;
+            public int Grabs, DownGrabs, Gaps, DockPixels;
+            public double Milliseconds, FirstGapAt = -1, LongestGapMs, TaskbarDownAt = -1, DockShownAt = -1, LeastShown = 1;
+            /// <summary>The first gap's grab, and the settled grab, for the log; null if none.</summary>
+            public byte[] GapFrame, Settled;
             public List<Grab> Timeline = new List<Grab>();
         }
 
-        // A pixel counts as drawn when a channel is this far from the bare
-        // desktop's.
+        // A pixel differs when a channel is this far off.
         const int Off = 10;
+        // A grab with the taskbar down and less of the dock shown than this is a gap.
+        public const double MinShown = 0.5;
         // The bottom rows are left out: an auto-hidden taskbar keeps a sliver
         // there, which the bare desktop was grabbed with.
         public const int SkipRows = 4;
@@ -63,14 +68,18 @@ namespace KaleoCi
             return dock != IntPtr.Zero && IsWindowVisible(dock);
         }
 
-        /// <summary>Pixels of `frame` off the bare desktop, the bottom rows left out.</summary>
-        public static int Drawn(byte[] frame, byte[] bare, int width, int height)
+        static bool Near(byte[] a, byte[] b, int i)
+        {
+            return Math.Abs(a[i] - b[i]) <= Off && Math.Abs(a[i + 1] - b[i + 1]) <= Off && Math.Abs(a[i + 2] - b[i + 2]) <= Off;
+        }
+
+        /// <summary>Pixels of `frame` off `reference`, the bottom rows left out.</summary>
+        public static int Drawn(byte[] frame, byte[] reference, int width, int height)
         {
             int count = 0, end = Math.Max(0, height - SkipRows) * width * 4;
             for (int i = 0; i + 3 < end; i += 4)
             {
-                int d = Math.Max(Math.Abs(frame[i] - bare[i]), Math.Max(Math.Abs(frame[i + 1] - bare[i + 1]), Math.Abs(frame[i + 2] - bare[i + 2])));
-                if (d > Off) count++;
+                if (!Near(frame, reference, i)) count++;
             }
             return count;
         }
@@ -79,23 +88,21 @@ namespace KaleoCi
         {
             readonly Frames.Grabber grabber;
             readonly byte[] bare;
-            readonly int minDrawn;
             readonly Thread thread;
             readonly Result result = new Result();
             readonly Stopwatch clock = new Stopwatch();
+            // Grabs with the taskbar down, scored once the dock has settled.
+            readonly List<KeyValuePair<int, byte[]>> down = new List<KeyValuePair<int, byte[]>>();
             volatile bool stop;
 
             /// <summary>
             /// Grabs (x, y, width, height) as fast as it can until Stop. `bare`
-            /// is a grab of the same area with nothing there but the
-            /// desktop; a grab with fewer than `minDrawn` pixels off it is
-            /// bare.
+            /// is a grab of the same area with nothing there but the desktop.
             /// </summary>
-            public Watcher(int x, int y, int width, int height, byte[] bare, int minDrawn)
+            public Watcher(int x, int y, int width, int height, byte[] bare)
             {
                 grabber = new Frames.Grabber(x, y, width, height);
                 this.bare = bare;
-                this.minDrawn = minDrawn;
                 thread = new Thread(Run) { IsBackground = true, Priority = ThreadPriority.AboveNormal };
             }
 
@@ -110,42 +117,68 @@ namespace KaleoCi
 
             void Run()
             {
-                double bareSince = -1;
                 while (!stop)
                 {
                     double at = clock.Elapsed.TotalMilliseconds;
                     bool up = TaskbarUp(), shown = DockShown();
                     byte[] frame = grabber.Grab();
-                    int drawn = Drawn(frame, bare, grabber.Width, grabber.Height);
-                    var grab = new Grab { At = at, Drawn = drawn, TaskbarUp = up, DockShown = shown };
-                    result.Timeline.Add(grab);
+                    result.Timeline.Add(new Grab { At = at, Shown = -1, TaskbarUp = up, DockShown = shown });
                     result.Grabs++;
-                    if (!up && result.TaskbarDownAt < 0) result.TaskbarDownAt = at;
+                    if (!up)
+                    {
+                        if (result.TaskbarDownAt < 0) result.TaskbarDownAt = at;
+                        down.Add(new KeyValuePair<int, byte[]>(result.Timeline.Count - 1, frame));
+                    }
                     if (shown && result.DockShownAt < 0) result.DockShownAt = at;
-                    if (drawn < minDrawn)
-                    {
-                        result.Bare++;
-                        if (result.FirstBareAt < 0) { result.FirstBareAt = at; result.BareFrame = frame; }
-                        if (bareSince < 0) bareSince = at;
-                        result.LongestBareMs = Math.Max(result.LongestBareMs, at - bareSince);
-                    }
-                    else
-                    {
-                        // A bare run lasts until this grab.
-                        if (bareSince >= 0) result.LongestBareMs = Math.Max(result.LongestBareMs, at - bareSince);
-                        bareSince = -1;
-                        // Drawn with the taskbar down: the dock is what shows.
-                        if (!up && result.DockDrawnAt < 0) result.DockDrawnAt = at;
-                    }
                     Thread.Sleep(1);
                 }
                 result.Milliseconds = clock.Elapsed.TotalMilliseconds;
             }
 
+            /// <summary>Stops grabbing and scores the grabs with the taskbar down against the last one, the dock settled.</summary>
             public Result Stop()
             {
                 stop = true;
                 thread.Join();
+                if (down.Count == 0) return result;
+                byte[] settled = down[down.Count - 1].Value;
+                result.Settled = settled;
+                int width = grabber.Width, end = Math.Max(0, grabber.Height - SkipRows) * width * 4;
+                var dock = new List<int>();
+                for (int i = 0; i + 3 < end; i += 4)
+                {
+                    if (!Near(settled, bare, i)) dock.Add(i);
+                }
+                result.DockPixels = dock.Count;
+                double gapSince = -1;
+                foreach (var pair in down)
+                {
+                    int shown = 0;
+                    foreach (int i in dock)
+                    {
+                        if (Near(pair.Value, settled, i)) shown++;
+                    }
+                    double share = dock.Count == 0 ? 0 : (double)shown / dock.Count;
+                    Grab grab = result.Timeline[pair.Key];
+                    grab.Shown = share;
+                    result.Timeline[pair.Key] = grab;
+                    result.DownGrabs++;
+                    result.LeastShown = Math.Min(result.LeastShown, share);
+                    if (share < MinShown)
+                    {
+                        result.Gaps++;
+                        if (result.FirstGapAt < 0) { result.FirstGapAt = grab.At; result.GapFrame = pair.Value; }
+                        if (gapSince < 0) gapSince = grab.At;
+                        result.LongestGapMs = Math.Max(result.LongestGapMs, grab.At - gapSince);
+                    }
+                    else
+                    {
+                        // A gap lasts until this grab.
+                        if (gapSince >= 0) result.LongestGapMs = Math.Max(result.LongestGapMs, grab.At - gapSince);
+                        gapSince = -1;
+                    }
+                }
+                down.Clear();
                 return result;
             }
 

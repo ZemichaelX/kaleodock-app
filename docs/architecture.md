@@ -782,9 +782,10 @@ load the page (seconds on a fresh profile):
 If the page never draws, the taskbar is never hidden. CI proves the order
 on a fresh install, a cold WebView2 profile and an ordinary start
 (`scripts/ci/first-start.ps1`): it grabs the bottom of the screen as fast
-as the runner allows and fails on any grab with nothing there, no taskbar
-and no dock. It sees the gap on 23a038c, the build that hid the taskbar
-as soon as the watchdog was up.
+as the runner allows and fails on any grab taken with the taskbar down
+that shows less than half of the dock's settled picture: nothing there,
+an empty window or the dock's backdrop alone. It must see the gap on
+23a038c, the build that hid the taskbar as soon as the watchdog was up.
 
 Every exit path is covered by at least one layer, and all layers use the same
 idempotent `restore`:

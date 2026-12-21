@@ -1,10 +1,12 @@
 # First start: the Windows taskbar is hidden only once the dock is on screen
 # and drawn, never before. The bottom of the screen is grabbed as fast as
 # the runner can (FirstStart.cs) from before the dock starts until well
-# after it has taken over. Each grab is compared with the bare desktop
-# there, taken first with the taskbar out of the way: a grab that matches
-# it means nothing is visible where the taskbar was, no taskbar and no
-# dock. One such grab fails the run.
+# after it has taken over. Every grab taken with the taskbar down is scored
+# by how much of the dock's settled picture it shows (the last grab, where
+# it differs from the bare desktop, grabbed first with the taskbar out of
+# the way). Under half is a gap: the taskbar is gone and the dock isn't in
+# its place, whether the screen shows nothing there, an empty window or
+# the dock's backdrop alone. One gap fails the run.
 #
 # Each build starts the dock:
 #   fresh  as after a first install: no settings and no WebView2 profile,
@@ -13,9 +15,9 @@
 #          to load its page (the owner's first start took 3.6 s);
 #   warm   an ordinary start.
 #
-# -Expect caught: fail unless some run shows a bare grab (the build before
-# the fix). -Expect clean: fail on any. Bare grabs are saved as PNGs and
-# printed into the log (PNG64 lines).
+# -Expect caught: fail unless some run shows a gap (the build before the
+# fix). -Expect clean: fail on any. The first gap of a run and the settled
+# dock are saved as PNGs and printed into the log (PNG64 lines).
 param(
     [Parameter(Mandatory)] [string]$Installer,
     [Parameter(Mandatory)] [string]$Name,
@@ -42,9 +44,8 @@ $screenW = [KaleoCi.Native]::GetSystemMetrics(0)
 $screenH = [KaleoCi.Native]::GetSystemMetrics(1)
 $stripH = [int][math]::Min([math]::Round(160 * (Get-DisplayScale)), $screenH / 3)
 $stripY = $screenH - $stripH
-# Fewer pixels than this off the bare desktop is bare: 0.5% of the strip,
-# where the taskbar fills a third of it and the dock's glass about a tenth.
-$minDrawn = [int]($screenW * $stripH * 0.005)
+# The bare desktop must hold still: fewer pixels than this change in 0.5 s.
+$stillPixels = [int]($screenW * $stripH * 0.005)
 
 function Write-Strip([byte[]]$Grab, [string]$File) {
     $format = [Drawing.Imaging.PixelFormat]::Format32bppRgb
@@ -84,7 +85,7 @@ function Get-BareDesktop {
         } finally { $grabber.Dispose() }
         # The desktop must hold still: nothing animating in the strip.
         $moved = [KaleoCi.FirstStart]::Drawn($second, $first, $screenW, $stripH)
-        if ($moved -ge $minDrawn) { throw "the desktop under the taskbar keeps changing ($moved pixels in 0.5 s)" }
+        if ($moved -ge $stillPixels) { throw "the desktop under the taskbar keeps changing ($moved pixels in 0.5 s)" }
         return $second
     } finally {
         Set-TaskbarAutoHide $false
@@ -95,12 +96,17 @@ function Get-BareDesktop {
 
 function Format-Ms([double]$Ms) { if ($Ms -lt 0) { 'never' } else { "$([math]::Round($Ms)) ms" } }
 
-# The timeline's changes only: taskbar up or down, dock shown, strip bare.
+# The timeline's changes only: taskbar up or down, dock window shown, and
+# with the taskbar down how much of the dock shows (in tenths).
 function Format-Timeline($Result, [double]$Launch) {
     $out = [Collections.Generic.List[string]]::new()
     $last = ''
     foreach ($g in $Result.Timeline) {
-        $state = "taskbar $(if ($g.TaskbarUp) { 'up' } else { 'down' }), dock $(if ($g.DockShown) { 'shown' } else { 'hidden' }), $(if ($g.Drawn -lt $minDrawn) { 'BARE' } else { 'drawn' })"
+        $state = "taskbar $(if ($g.TaskbarUp) { 'up' } else { 'down' }), dock window $(if ($g.DockShown) { 'shown' } else { 'hidden' })"
+        if (-not $g.TaskbarUp) {
+            $tenths = [math]::Floor($g.Shown * 10) * 10
+            $state += ", $tenths% of the dock shown$(if ($g.Shown -lt [KaleoCi.FirstStart]::MinShown) { ' GAP' })"
+        }
         if ($state -ne $last) {
             $out.Add("$([math]::Round($g.At - $Launch)) ms: $state")
             $last = $state
@@ -116,7 +122,7 @@ try {
     $dock = Find-InstalledDock
     Wait-TaskbarUp 'the taskbar before the runs'
     $bare = Get-BareDesktop
-    Note "Strip watched: the bottom $stripH px of a $screenW x $screenH screen. A grab with fewer than $minDrawn pixels off the bare desktop is bare."
+    Note "Strip watched: the bottom $stripH px of a $screenW x $screenH screen. A grab with the taskbar down and less than $([KaleoCi.FirstStart]::MinShown * 100)% of the settled dock shown is a gap."
 
     $plan = @()
     $plan += @(1..$Fresh | Where-Object { $_ -gt 0 } | ForEach-Object { 'fresh' })
@@ -133,7 +139,7 @@ try {
         Wait-TaskbarUp "the taskbar before run $n"
         Move-Pointer ([int]($screenW / 2)) ([int]($screenH / 3))
         $offset = Get-LogLength
-        $watcher = [KaleoCi.FirstStart+Watcher]::new(0, $stripY, $screenW, $stripH, $bare, $minDrawn)
+        $watcher = [KaleoCi.FirstStart+Watcher]::new(0, $stripY, $screenW, $stripH, $bare)
         $watcher.Start()
         Start-Sleep -Milliseconds 300
         $launch = $watcher.Now
@@ -150,18 +156,26 @@ try {
             Kind = $kind
             Grabs = $result.Grabs
             GrabsPerSecond = [math]::Round($result.Grabs / ([math]::Max(1, $result.Milliseconds) / 1000), 1)
-            Bare = $result.Bare
-            FirstBareMs = if ($result.FirstBareAt -ge 0) { [math]::Round($result.FirstBareAt - $launch) } else { -1 }
-            LongestBareMs = [math]::Round($result.LongestBareMs)
+            DownGrabs = $result.DownGrabs
+            Gaps = $result.Gaps
+            FirstGapMs = if ($result.FirstGapAt -ge 0) { [math]::Round($result.FirstGapAt - $launch) } else { -1 }
+            LongestGapMs = [math]::Round($result.LongestGapMs)
+            LeastShown = [math]::Round($result.LeastShown * 100)
+            DockPixels = $result.DockPixels
             DockShownMs = if ($result.DockShownAt -ge 0) { [math]::Round($result.DockShownAt - $launch) } else { -1 }
             TaskbarDownMs = if ($result.TaskbarDownAt -ge 0) { [math]::Round($result.TaskbarDownAt - $launch) } else { -1 }
         }
         $runs.Add($run)
         Note ("Run $n ($kind): taskbar down at $(Format-Ms $run.TaskbarDownMs), dock shown at $(Format-Ms $run.DockShownMs); " +
-            "$($run.Bare) bare of $($run.Grabs) grabs ($($run.GrabsPerSecond) a second), longest bare $($run.LongestBareMs) ms")
+            "$($run.Gaps) gaps in $($run.DownGrabs) grabs with the taskbar down ($($run.Grabs) in all, $($run.GrabsPerSecond) a second), longest gap $($run.LongestGapMs) ms, least of the dock shown $($run.LeastShown)% ($($run.DockPixels) px of dock)")
         Write-Host "  timeline: $(Format-Timeline $result $launch)"
         Write-Host "  start-up marks (ms): $marks"
-        if ($null -ne $result.BareFrame) { Write-Strip $result.BareFrame "run$n-$kind-bare" }
+        if ($null -eq $result.Settled) { throw "run $n ($kind): the taskbar never went down" }
+        if ($result.DockPixels -lt $stillPixels) { throw "run $n ($kind): the settled dock shows only $($result.DockPixels) px off the bare desktop" }
+        if ($null -ne $result.GapFrame) {
+            Write-Strip $result.GapFrame "run$n-$kind-first-gap"
+            Write-Strip $result.Settled "run$n-$kind-settled"
+        }
 
         Stop-Dock $dock $process
         Wait-TaskbarUp "the taskbar back after run $n"
@@ -173,16 +187,16 @@ try {
 }
 
 $runs | Format-Table -AutoSize | Out-String | Write-Host
-$bareRuns = @($runs | Where-Object Bare -gt 0)
+$gapRuns = @($runs | Where-Object Gaps -gt 0)
 $verdict = if ($Expect -eq 'clean') {
-    if ($bareRuns.Count -eq 0) { "PASS: never a frame with nothing where the taskbar was ($($runs.Count) starts)" } else { "FAIL: $($bareRuns.Count) of $($runs.Count) starts showed nothing where the taskbar was, for up to $(($bareRuns | Measure-Object LongestBareMs -Maximum).Maximum) ms" }
+    if ($gapRuns.Count -eq 0) { "PASS: the taskbar was never down without the dock drawn in its place ($($runs.Count) starts)" } else { "FAIL: $($gapRuns.Count) of $($runs.Count) starts had the taskbar down without the dock drawn, for up to $(($gapRuns | Measure-Object LongestGapMs -Maximum).Maximum) ms" }
 } else {
-    if ($bareRuns.Count -gt 0) { "PASS: the check sees the gap ($($bareRuns.Count) of $($runs.Count) starts, up to $(($bareRuns | Measure-Object LongestBareMs -Maximum).Maximum) ms bare)" } else { "FAIL: the check saw no gap on a build that has one" }
+    if ($gapRuns.Count -gt 0) { "PASS: the check sees the gap ($($gapRuns.Count) of $($runs.Count) starts, up to $(($gapRuns | Measure-Object LongestGapMs -Maximum).Maximum) ms)" } else { "FAIL: the check saw no gap on a build that has one" }
 }
 Note $verdict
 
-$table = @('| Run | Start | Taskbar down | Dock shown | Bare grabs | Longest bare |', '|---|---|---|---|---|---|')
-$table += $runs | ForEach-Object { "| $($_.Run) | $($_.Kind) | $(Format-Ms $_.TaskbarDownMs) | $(Format-Ms $_.DockShownMs) | $($_.Bare) of $($_.Grabs) | $($_.LongestBareMs) ms |" }
+$table = @('| Run | Start | Dock window shown | Taskbar down | Gaps (grabs, taskbar down) | Longest gap | Least of the dock shown |', '|---|---|---|---|---|---|---|')
+$table += $runs | ForEach-Object { "| $($_.Run) | $($_.Kind) | $(Format-Ms $_.DockShownMs) | $(Format-Ms $_.TaskbarDownMs) | $($_.Gaps) of $($_.DownGrabs) | $($_.LongestGapMs) ms | $($_.LeastShown)% |" }
 if ($env:GITHUB_STEP_SUMMARY) {
     @("### First start: $Name", '', ($table -join "`n"), '', $verdict, '') | Out-File -Append $env:GITHUB_STEP_SUMMARY
 }
