@@ -473,7 +473,29 @@ With it shipped (a7ee518), the same hour-long runs, 7 processes:
 Idle levels off. In use, the one renderer grew from 33 to 44 MB of private
 bytes in the first 5 minutes and then by about 1.5 MB every 20 minutes
 (48.6 to 50.4 MB over the last 20), under the soak's 0.1 MB a minute gate.
-A 3-hour run in use checks that it levels off.
+
+Three hours in use (85a11f0, 343 rounds) checked that it levels off. The
+renderer reached 50.5 MB of private bytes at minute 60 and stayed between
+51.9 and 53.4 MB over the last hour. The whole tree read 124.3 MB at minute
+10 and 133.9 MB at minute 180 (in a round); over the last hour, at rest, it
+moved between 129.7 and 131.7 MB (+0.026 MB a minute). The browser process
+still adds about 0.4 MB an hour.
+
+One renderer costs neither start nor hover. On the same runner, in the same
+run, the two settings alternated (the bench's `limit-only` switch gives the
+renderer limit alone):
+
+| Measure | One renderer | Renderer limit alone |
+|---|---|---|
+| Dock drawn on screen, median of 8 starts | 399 ms (395 to 417) | 411 ms (399 to 488) |
+| Page loaded to the second frame, median of 8 | 78 ms | 81 ms |
+| Warm hover, 36 in 3 rounds, two runs | 4.85 and 13.0 ms | 4.95 and 13.25 ms |
+| Warm hover without tooltips, 36, two runs | 4.8 and 13.05 ms | 4.8 and 13.05 ms |
+| Hover after 15 s idle, 12, two runs | 9.1 and 10.1 ms | 9.7 and 10.1 ms |
+
+Single samples had put one renderer behind (one start 55 ms later, one pass
+of 12 warm hovers 1.6 ms slower); alternating rounds show both were the
+runner's spread. The second run's runner drew every hover a frame later.
 
 The working set with shared pages split is over 150 MB for the first
 minute after start (178 to 191 MB). The shared pages are WebView2's: its
