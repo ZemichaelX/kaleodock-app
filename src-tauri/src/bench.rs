@@ -72,6 +72,18 @@ pub struct Scenario {
     /// Logs every WebView2 process and the pages each renderer holds, 20 s
     /// after start and every 5 minutes, so CI can tell what each one is.
     pub processes: bool,
+    /// Emits a no-op event to the dock page 50 times a second, which the
+    /// page listens to, so CI can tell whether events delivered to a page
+    /// (each one a script WebView2 runs in it) grow memory on their own.
+    pub storm_events: bool,
+    /// The dock page calls a no-op command 50 times a second, so CI can
+    /// tell whether commands (each one a request WebView2 hands the app)
+    /// grow memory on their own.
+    pub storm_invoke: bool,
+    /// Logs each page's JavaScript heap, element count and Tauri listener
+    /// count every 5 minutes, so CI can tell growth in our own pages from
+    /// growth inside WebView2.
+    pub page_stats: bool,
 }
 
 /// After how long, and for how long, the UI thread freezes with `freeze`:
@@ -105,6 +117,9 @@ pub fn parse(spec: &str) -> Scenario {
             None if part == "no-clip" => scenario.no_clip = true,
             None if part == "freeze" => scenario.freeze = true,
             None if part == "processes" => scenario.processes = true,
+            None if part == "storm-events" => scenario.storm_events = true,
+            None if part == "storm-invoke" => scenario.storm_invoke = true,
+            None if part == "page-stats" => scenario.page_stats = true,
             _ => {}
         }
     }
@@ -181,14 +196,33 @@ pub fn no_clip() -> bool {
     scenario().no_clip
 }
 
-/// The dock page, with the hover probe when asked.
-pub fn dock_page() -> &'static str {
-    if scenario().hover_probe {
-        "index.html?probe"
+/// The dock page, with the hover probe and the storms when asked.
+pub fn dock_page() -> String {
+    page_for(&scenario())
+}
+
+fn page_for(scenario: &Scenario) -> String {
+    let mut query = Vec::new();
+    if scenario.hover_probe {
+        query.push("probe");
+    }
+    if scenario.storm_events {
+        query.push("storm=events");
+    }
+    if scenario.storm_invoke {
+        query.push("storm=invoke");
+    }
+    if query.is_empty() {
+        "index.html".to_owned()
     } else {
-        "index.html"
+        format!("index.html?{}", query.join("&"))
     }
 }
+
+/// The event the dock page listens to with `storm-events`.
+pub const STORM_EVENT: &str = "kaleo-bench-storm";
+/// How often a storm sends: 50 times a second.
+const STORM_EVERY: std::time::Duration = std::time::Duration::from_millis(20);
 
 const ISLAND_W: i32 = 360;
 const ISLAND_H: i32 = 80;
@@ -232,26 +266,13 @@ pub fn start(app: &AppHandle) {
         }
     }
     if scenario.processes {
-        let app = app.clone();
-        let started = std::thread::Builder::new()
-            .name("bench-processes".into())
-            .spawn(move || {
-                let mut wait = std::time::Duration::from_secs(20);
-                loop {
-                    std::thread::sleep(wait);
-                    let on_ui = app.clone();
-                    if app
-                        .run_on_main_thread(move || log_processes(&on_ui))
-                        .is_err()
-                    {
-                        return;
-                    }
-                    wait = std::time::Duration::from_mins(5);
-                }
-            });
-        if let Err(err) = started {
-            warn!(%err, "bench: no process report thread");
-        }
+        every_five_minutes(app, "bench-processes", 20, log_processes);
+    }
+    if scenario.storm_events {
+        start_event_storm(app);
+    }
+    if scenario.page_stats {
+        every_five_minutes(app, "bench-page-stats", 30, log_page_stats);
     }
     if scenario.panic {
         std::thread::spawn(|| {
@@ -259,6 +280,102 @@ pub fn start(app: &AppHandle) {
             #[allow(clippy::panic)] // Deliberate: this is the fault being tested.
             {
                 panic!("bench fault injection");
+            }
+        });
+    }
+}
+
+/// Runs `report` on the main thread `first` seconds after start, then every
+/// 5 minutes, until the app ends.
+fn every_five_minutes(app: &AppHandle, name: &str, first: u64, report: fn(&AppHandle)) {
+    let app = app.clone();
+    let started = std::thread::Builder::new()
+        .name(name.into())
+        .spawn(move || {
+            let mut wait = std::time::Duration::from_secs(first);
+            loop {
+                std::thread::sleep(wait);
+                let on_ui = app.clone();
+                if app.run_on_main_thread(move || report(&on_ui)).is_err() {
+                    return;
+                }
+                wait = std::time::Duration::from_mins(5);
+            }
+        });
+    if let Err(err) = started {
+        warn!(%err, name, "bench: no report thread");
+    }
+}
+
+/// `storm-events`: a no-op event to the dock page every [`STORM_EVERY`].
+fn start_event_storm(app: &AppHandle) {
+    use tauri::Emitter;
+    let app = app.clone();
+    let started = std::thread::Builder::new()
+        .name("bench-storm".into())
+        .spawn(move || {
+            let mut sent: u64 = 0;
+            loop {
+                std::thread::sleep(STORM_EVERY);
+                if app.emit_to(crate::DOCK_LABEL, STORM_EVENT, sent).is_err() {
+                    return;
+                }
+                sent = sent.wrapping_add(1);
+                if sent.is_multiple_of(15_000) {
+                    info!(sent, "bench: storm events sent");
+                }
+            }
+        });
+    if let Err(err) = started {
+        warn!(%err, "bench: no storm thread");
+    }
+}
+
+/// What `page-stats` reads in each page: the JavaScript heap (precise with
+/// `--enable-precise-memory-info`), the elements, the window's properties,
+/// the event listeners Tauri holds for the page and its pending callbacks.
+const PAGE_STATS: &str = r"(() => {
+  const memory = performance.memory;
+  const listeners = window.__internal_unstable_listeners_object_id__;
+  const callbacks = window.__TAURI_INTERNALS__ && window.__TAURI_INTERNALS__.callbacks;
+  return JSON.stringify({
+    heapKB: memory ? Math.round(memory.usedJSHeapSize / 1024) : null,
+    heapTotalKB: memory ? Math.round(memory.totalJSHeapSize / 1024) : null,
+    elements: document.getElementsByTagName('*').length,
+    windowKeys: Object.getOwnPropertyNames(window).length,
+    tauriListeners: listeners ? Object.getOwnPropertyNames(listeners).reduce((n, e) => n + Object.getOwnPropertyNames(listeners[e]).length, 0) : 0,
+    tauriCallbacks: callbacks ? callbacks.size : null,
+  });
+})()";
+
+/// Logs [`PAGE_STATS`] for the dock page and the popups' page. Main thread.
+fn log_page_stats(app: &AppHandle) {
+    use tauri::Manager;
+    use webview2_com::ExecuteScriptCompletedHandler;
+    use windows::core::HSTRING;
+
+    for label in [crate::DOCK_LABEL, crate::popups::LABEL] {
+        let Some(window) = app.get_webview_window(label) else {
+            continue;
+        };
+        let _ = window.with_webview(move |webview| {
+            let handler = ExecuteScriptCompletedHandler::create(Box::new(move |result, json| {
+                match result {
+                    Ok(()) => info!(page = label, stats = %json, "bench: page stats"),
+                    Err(err) => warn!(page = label, %err, "bench: page stats not read"),
+                }
+                Ok(())
+            }));
+            // SAFETY: a COM call on the live controller, on the UI thread
+            // where `with_webview` runs this closure.
+            let core = unsafe { webview.controller().CoreWebView2() };
+            let asked = core.and_then(|core| {
+                // SAFETY: as above, on the controller's own web view; the
+                // script and the handler live until the call returns.
+                unsafe { core.ExecuteScript(&HSTRING::from(PAGE_STATS), &handler) }
+            });
+            if let Err(err) = asked {
+                warn!(page = label, %err, "bench: page stats not asked");
             }
         });
     }
@@ -613,7 +730,7 @@ mod tests {
         assert_eq!(parse(""), Scenario::default());
         assert_eq!(
             parse(
-                "webviews=3, memory-normal,renderer-limit,limit-only,native,hover-probe,no-shadow,no-apps,no-flyout,no-tray-icons,no-clip,freeze,processes"
+                "webviews=3, memory-normal,renderer-limit,limit-only,native,hover-probe,no-shadow,no-apps,no-flyout,no-tray-icons,no-clip,freeze,processes,storm-events,storm-invoke,page-stats"
             ),
             Scenario {
                 extra_webviews: 3,
@@ -630,9 +747,22 @@ mod tests {
                 no_clip: true,
                 freeze: true,
                 processes: true,
+                storm_events: true,
+                storm_invoke: true,
+                page_stats: true,
             }
         );
         assert_eq!(parse("webviews=x").extra_webviews, 0);
+    }
+
+    #[test]
+    fn the_dock_page_carries_the_storms() {
+        assert_eq!(page_for(&Scenario::default()), "index.html");
+        assert_eq!(
+            page_for(&parse("hover-probe,storm-events")),
+            "index.html?probe&storm=events"
+        );
+        assert_eq!(page_for(&parse("storm-invoke")), "index.html?storm=invoke");
     }
 
     #[test]

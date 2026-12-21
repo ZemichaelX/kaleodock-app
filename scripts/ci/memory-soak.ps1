@@ -34,8 +34,20 @@
 # read in use at minute 0, 10 and the end: the pointer on it and the
 # Control Center open.
 #
+# -LongRun (the 5.5-hour runs, read every 15 minutes) judges the last
+# third of the run against days, not hours. A dock runs for days, so a rise
+# the hour-long gate lets through (0.1 MB a minute is 144 MB a day) must
+# not: over the last third, the slope less twice its standard error (so
+# one noisy reading can't fail it) must stay under the rate that would take
+# the tree from its last reading to 150 MB in 7 days. Each process's
+# handles, threads and GDI and USER objects are tabled too, so a leak of
+# objects shows by its kind.
+#
 # -BenchDir/-Bench run the bench build with WebView2 options instead
-# (bench.rs), to measure what each saves. Reported, not judged.
+# (bench.rs), to measure what each saves. Reported, not judged. With the
+# bench's page-stats, each page's JavaScript heap, elements and Tauri
+# listeners are tabled from the dock's log, to tell growth in our pages
+# from growth inside WebView2.
 param(
     [Parameter(Mandatory)] [string]$Installer,
     [Parameter(Mandatory)] [ValidateSet('idle', 'active', 'probe-control-center', 'probe-previews', 'probe-menu', 'probe-memory-level', 'probe-uia', 'probe-uia-collected')] [string]$Mode,
@@ -46,7 +58,9 @@ param(
     [string]$OutDir = (Join-Path $env:RUNNER_TEMP 'memory-soak'),
     [double]$BudgetMB = 150,
     [string]$BenchDir = '',
-    [string]$Bench = ''
+    [string]$Bench = '',
+    [switch]$LongRun,
+    [int]$DaysAhead = 7
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\Kaleo.ps1"
@@ -185,6 +199,24 @@ function Use-Dock {
     $script:done++
 }
 
+# Least-squares slope of $Values over $Minutes, in units a minute, and its
+# standard error (0 with fewer than three points).
+function Get-SlopeFit([double[]]$Minutes, [double[]]$Values) {
+    $n = $Minutes.Count
+    $slope = Get-Slope $Minutes $Values
+    if ($n -lt 3) { return [pscustomobject]@{ Slope = $slope; Error = 0 } }
+    $mx = ($Minutes | Measure-Object -Average).Average
+    $my = ($Values | Measure-Object -Average).Average
+    $sxx = 0.0; $residual = 0.0
+    for ($i = 0; $i -lt $n; $i++) {
+        $sxx += ($Minutes[$i] - $mx) * ($Minutes[$i] - $mx)
+        $fit = $my + $slope * ($Minutes[$i] - $mx)
+        $residual += ($Values[$i] - $fit) * ($Values[$i] - $fit)
+    }
+    if ($sxx -eq 0) { return [pscustomobject]@{ Slope = $slope; Error = 0 } }
+    return [pscustomobject]@{ Slope = $slope; Error = [math]::Sqrt($residual / ($n - 2) / $sxx) }
+}
+
 # Least-squares slope of $Values over $Minutes, in units a minute.
 function Get-Slope([double[]]$Minutes, [double[]]$Values) {
     $n = $Minutes.Count
@@ -225,6 +257,7 @@ $opened = @(1..2 | ForEach-Object {
     })
 Start-Sleep -Seconds 2
 
+$logStart = Get-LogLength
 $run = Start-Dock $dock $Bench
 $clock = [Diagnostics.Stopwatch]::StartNew()
 $samples = [System.Collections.Generic.List[object]]::new()
@@ -305,6 +338,52 @@ $growth = foreach ($role in $roles) {
 }
 $most = $growth | Sort-Object { [math]::Max($_.WsSlope, $_.CommitSlope) } -Descending | Select-Object -First 1
 $verdict = if ($wsSlope -gt $MaxSlopeMBPerMinute -or $commitSlope -gt $MaxSlopeMBPerMinute) { 'still rising' } else { 'levelled off' }
+
+# The long runs: against days. The rate that would take the tree from its
+# last reading to the budget in $DaysAhead days; the slope less twice its
+# error must stay under it.
+$longLine = ''
+$longFailed = @()
+if ($LongRun) {
+    $lastReading = $last[$last.Count - 1]
+    $daysMinutes = $DaysAhead * 24 * 60
+    foreach ($measure in @(@{ Name = 'private memory'; Field = 'CommitMB' }, @{ Name = 'private working set'; Field = 'PrivateWsMB' })) {
+        $fit = Get-SlopeFit $x ([double[]]@($last | ForEach-Object { $_.($measure.Field) }))
+        $allowed = [math]::Max(0, $BudgetMB - $lastReading.($measure.Field)) / $daysMinutes
+        $low = $fit.Slope - 2 * $fit.Error
+        $perDay = $fit.Slope * 24 * 60
+        $line = "$($measure.Name): $('{0:+0.0000;-0.0000;0}' -f $fit.Slope) MB a minute ($('{0:+0.0;-0.0;0}' -f $perDay) MB a day at this pace), error $('{0:0.0000}' -f $fit.Error); allowed $('{0:0.0000}' -f $allowed) (from $($lastReading.($measure.Field)) MB to $BudgetMB MB in $DaysAhead days)"
+        if ($low -gt $allowed) { $longFailed += $line; $line += ': **rising**' } else { $line += ': held' }
+        $longLine += "- $line`n"
+    }
+    $longLine = "Last third ($JudgeMinutes minutes, $($last.Count) readings), against $DaysAhead days:`n`n$longLine"
+}
+
+# What each process holds: handles, threads, GDI and USER objects, at the
+# first reading, at 10 minutes and at the end.
+$objectMarks = @($samples | Where-Object { (([math]::Round(($_.AtSeconds - 30) / 60)) -in @(0, 10)) }) + @($samples[$samples.Count - 1])
+$objectRows = foreach ($s in $objectMarks) {
+    $minute = [math]::Round(($s.AtSeconds - 30) / 60)
+    foreach ($row in $s.Breakdown) {
+        "| $minute | $($row.Role) | $($row.Handles) | $($row.Threads) | $($row.GdiObjects) | $($row.UserObjects) |"
+    }
+}
+$objectTable = "| Minute | Process | Handles | Threads | GDI objects | USER objects |`n|---|---|---|---|---|---|`n$($objectRows -join "`n")"
+
+# The pages, from the bench's page-stats lines in the dock's log.
+$pageTable = ''
+$pageLog = Read-LogSince $logStart
+$pageRows = foreach ($line in ($pageLog -split "`n" | Where-Object { $_ -match 'bench: page stats' })) {
+    if ($line -match '^(\S+)\s.*page="?(\w+)"?.*stats=(\{.*\})') {
+        try {
+            $stats = $Matches[3] | ConvertFrom-Json
+            "| $($Matches[1].Substring(11, 8)) | $($Matches[2]) | $($stats.heapKB) | $($stats.heapTotalKB) | $($stats.elements) | $($stats.windowKeys) | $($stats.tauriListeners) | $($stats.tauriCallbacks) |"
+        } catch { }
+    }
+}
+if (@($pageRows).Count) {
+    $pageTable = "Each page, from the bench's page-stats (time UTC):`n`n| Time | Page | JS heap KB | JS heap total KB | Elements | Window properties | Tauri listeners | Tauri callbacks |`n|---|---|---|---|---|---|---|---|`n$($pageRows -join "`n")"
+}
 $first = $samples[1]
 $end = $samples[$samples.Count - 1]
 $per100 = if ($script:done -gt 0) { ($end.CommitMB - $first.CommitMB) * 100 / $script:done } else { 0 }
@@ -350,6 +429,11 @@ $commitRule
 $($commitRows -join "`n")
 
 Last $JudgeMinutes minutes: private working set $('{0:+0.000;-0.000;0}' -f $wsSlope) MB a minute, committed $('{0:+0.000;-0.000;0}' -f $commitSlope) MB a minute (limit +$MaxSlopeMBPerMinute): **$verdict**. Most growth: $($most.Role) ($('{0:+0.000;-0.000;0}' -f $most.WsSlope) WS, $('{0:+0.000;-0.000;0}' -f $most.CommitSlope) commit MB a minute).
+
+$longLine
+$objectTable
+
+$pageTable
 "@
 Write-Host $summary
 if ($env:GITHUB_STEP_SUMMARY) { $summary | Out-File -Append $env:GITHUB_STEP_SUMMARY }
@@ -374,6 +458,9 @@ if ($Mode -eq 'active' -and $script:done -gt 0) {
 if (-not $judged) { return }
 if ($over.Count) {
     throw "the dock's process tree went over $BudgetMB MB: $(($over | ForEach-Object { "$($_.When): private $($_.CommitMB), private WS $($_.PrivateWsMB)" }) -join '; ')"
+}
+if ($longFailed.Count) {
+    throw "memory still rises over the last third, faster than the $BudgetMB MB budget allows for $DaysAhead days: $($longFailed -join '; ')"
 }
 if ($verdict -ne 'levelled off') {
     throw "memory still rises over the last $JudgeMinutes minutes ($('{0:+0.000}' -f $wsSlope) MB/min working set, $('{0:+0.000}' -f $commitSlope) MB/min committed); most growth in $($most.Role)"

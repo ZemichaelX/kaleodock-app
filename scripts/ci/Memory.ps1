@@ -11,6 +11,29 @@
 #   SharedSplitMB the working set with each shared page split between the
 #                processes that share it (proportional set size): summed,
 #                about what the whole tree holds in RAM.
+#   Handles, Threads, GdiObjects, UserObjects  what the process holds, so
+#                a leak of kernel, GDI or window objects shows by its kind.
+
+if (-not ('KaleoCi.GuiObjects' -as [type])) {
+    Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+namespace KaleoCi {
+    public static class GuiObjects {
+        [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
+        [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
+        [DllImport("user32.dll")] static extern uint GetGuiResources(IntPtr process, uint flags);
+
+        /// <summary>GDI (kind 0) or USER (kind 1) objects `pid` holds, or -1.</summary>
+        public static long Count(int pid, uint kind) {
+            IntPtr process = OpenProcess(0x1000, false, pid); // QUERY_LIMITED_INFORMATION
+            if (process == IntPtr.Zero) return -1;
+            try { return GetGuiResources(process, kind); } finally { CloseHandle(process); }
+        }
+    }
+}
+'@
+}
 
 if (-not ('KaleoCi.WorkingSet' -as [type])) {
     Add-Type -TypeDefinition @'
@@ -98,6 +121,10 @@ function Get-MemoryRows([int]$RootId) {
             CommitMB = [math]::Round($proc.PrivateMemorySize64 / 1MB, 1)
             WorkingSetMB = [math]::Round($proc.WorkingSet64 / 1MB, 1)
             SharedSplitMB = [math]::Round([math]::Max(0, [KaleoCi.WorkingSet]::SharedSplit([int]$p.ProcessId)) / 1MB, 1)
+            Handles = $proc.HandleCount
+            Threads = $proc.Threads.Count
+            GdiObjects = [KaleoCi.GuiObjects]::Count([int]$p.ProcessId, 0)
+            UserObjects = [KaleoCi.GuiObjects]::Count([int]$p.ProcessId, 1)
         }
     }
 }

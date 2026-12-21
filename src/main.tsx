@@ -1,3 +1,4 @@
+import { listen } from "@tauri-apps/api/event";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { Panel } from "./control/ControlCenter";
@@ -31,6 +32,18 @@ const probe = query.has("probe");
 // previews, the menus, the tooltip and the Control Center take it in turn, and each draws
 // nothing while another holds it.
 const popups = query.get("view") === "popup";
+
+// The measurement build's storms (src-tauri/src/bench.rs): the dock page
+// takes a no-op event, or calls a no-op command, 50 times a second, so CI
+// can tell whether either one alone grows WebView2's memory.
+const storm = query.get("storm");
+if (storm === "events") {
+  void listen("kaleo-bench-storm", () => undefined);
+} else if (storm === "invoke") {
+  window.setInterval(() => {
+    void tauriCore.getPlacement().catch(() => undefined);
+  }, 20);
+}
 
 function surface() {
   if (popups) {

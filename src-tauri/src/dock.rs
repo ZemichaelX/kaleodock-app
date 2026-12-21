@@ -356,7 +356,9 @@ pub fn start(
     watchdog: Option<watchdog::Starting>,
 ) -> tauri::Result<()> {
     #[cfg(feature = "bench")]
-    let page = crate::bench::dock_page();
+    let bench_page = crate::bench::dock_page();
+    #[cfg(feature = "bench")]
+    let page = bench_page.as_str();
     #[cfg(not(feature = "bench"))]
     let page = "index.html";
     let (window, hwnd) = crate::surfaces::build(
