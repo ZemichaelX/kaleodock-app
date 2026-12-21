@@ -208,13 +208,14 @@ try {
             [pscustomobject]@{ id = 13; kind = 'cpu'; size = 'S'; x = 1284; y = 204 }
             [pscustomobject]@{ id = 14; kind = 'cpu'; size = 'M'; x = 24; y = 744 }
             [pscustomobject]@{ id = 15; kind = 'battery'; size = 'M'; x = 384; y = 744 }
+            [pscustomobject]@{ id = 16; kind = 'keepAwake'; size = 'M'; x = 744; y = 744 }
         )
     }
     $settings | Add-Member -NotePropertyName widgets -NotePropertyValue $layout -Force
     Set-Content -Path $widgetsFile -Value ($settings | ConvertTo-Json -Depth 8) -Encoding utf8NoBOM
     $widgetRows = @(
-        Measure-Run 'Installed, 15 widgets on the desktop' $dock
-        Measure-Run 'Installed, 15 widgets under a maximised window' $dock '' 1 -Maximised
+        Measure-Run 'Installed, 16 widgets on the desktop' $dock
+        Measure-Run 'Installed, 16 widgets under a maximised window' $dock '' 1 -Maximised
     )
 } finally {
     Set-Content -Path $widgetsFile -Value $widgetsWere -Encoding utf8NoBOM -NoNewline

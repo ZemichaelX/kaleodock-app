@@ -77,6 +77,8 @@ const USED = {
   memory: ["line", [16]],
   // The CPU widget's heading (Figma 994:3299).
   cpu: ["line", [16]],
+  // The Keep awake widget's heading (Figma 101:794).
+  coffee: ["line", [16]],
 };
 
 function marks(file) {

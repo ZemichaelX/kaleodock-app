@@ -2,6 +2,7 @@
 // so tests can pass a fake one.
 import { commands, events } from "./bindings";
 import type { SolidSource } from "../styles/solid";
+import type { KeepAwakeCore } from "../widgets/KeepAwakeWidget";
 import type { IconDragCore } from "../tray/useIconDrag";
 import type {
   WidgetsView,
@@ -420,6 +421,7 @@ export interface WidgetsCore {
   readBattery: () => Promise<BatteryWidgetView_Serialize | null>;
   /** Battery saver's page in Windows Settings. */
   openBatterySaver: () => void;
+  keepAwake: KeepAwakeCore;
 }
 
 export const tauriWidgetsCore: WidgetsCore = {
@@ -437,5 +439,21 @@ export const tauriWidgetsCore: WidgetsCore = {
   readBattery: () => commands.readBattery(),
   openBatterySaver: () => {
     void commands.openSettingsTile("batterySaver");
+  },
+  keepAwake: {
+    read: () => commands.readKeepAwake(),
+    listen: (listener) =>
+      events.keepAwakeChanged.listen((event) => {
+        listener(event.payload);
+      }),
+    start: (minutes) => {
+      void commands.startKeepAwake(minutes);
+    },
+    stop: () => {
+      void commands.stopKeepAwake();
+    },
+    setSwitches: (switches) => {
+      void commands.setKeepAwakeOptions(switches);
+    },
   },
 };

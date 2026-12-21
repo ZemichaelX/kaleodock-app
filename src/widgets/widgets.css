@@ -1141,3 +1141,164 @@
   outline: 2px solid var(--kd-accent-mark);
   outline-offset: -3px;
 }
+
+/* Keep awake (Figma 101:1220). S 101:792, M 101:804, L 101:825. */
+.kd-awake {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+}
+
+.kd-awake-m {
+  gap: 8px;
+}
+
+.kd-awake-l {
+  gap: 16px;
+}
+
+.kd-awake-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+
+.kd-awake-primary {
+  color: var(--kd-ink-primary);
+}
+
+.kd-awake-figures {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 0;
+  white-space: nowrap;
+}
+
+.kd-awake-row {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.kd-awake-m-body {
+  display: flex;
+  flex: 1 0 0;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 0;
+  white-space: nowrap;
+}
+
+/* Segmented tabs (Figma 59:103): a 2 px well, 24 px segments; the one
+   picked is the accent tile. */
+.kd-awake-tabs {
+  display: flex;
+  flex: none;
+  align-self: flex-start;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--kd-radius-control);
+  background: var(--kd-fill-well);
+}
+
+.kd-awake-tab {
+  box-sizing: border-box;
+  height: 24px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: var(--kd-radius-inner-s);
+  background: none;
+  white-space: nowrap;
+  cursor: default;
+}
+
+.kd-awake-tab[aria-checked="true"] {
+  border-color: var(--kd-accent-mark);
+  background: var(--kd-accent-tile);
+  color: var(--kd-accent-on-tile);
+}
+
+.kd-awake-tab:focus-visible {
+  outline: 2px solid var(--kd-accent-mark);
+  outline-offset: 1px;
+}
+
+.kd-awake-l-body {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  overflow: clip;
+}
+
+.kd-awake-l-now {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 16px;
+}
+
+.kd-awake-dial {
+  position: relative;
+  flex: none;
+  width: 120px;
+  height: 120px;
+}
+
+.kd-awake-ring {
+  display: block;
+}
+
+.kd-awake-ring circle {
+  fill: none;
+  stroke-width: 8;
+}
+
+.kd-awake-ring-track {
+  stroke: var(--kd-fill-track);
+}
+
+.kd-awake-ring-left {
+  stroke: var(--kd-accent-mark);
+  stroke-linecap: round;
+}
+
+.kd-awake-dial-figures {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.kd-awake-l-words {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.kd-awake-options {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.kd-awake-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 0;
+}

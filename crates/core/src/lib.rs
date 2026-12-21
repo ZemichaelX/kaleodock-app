@@ -17,6 +17,7 @@ pub mod cpu;
 pub mod diagnostics;
 pub mod flyout;
 pub mod hang;
+pub mod keep_awake;
 pub mod menu;
 pub mod notes;
 pub mod preview;

@@ -7,6 +7,7 @@ import { AnalogClock } from "./AnalogClock";
 import { BatteryWidget } from "./BatteryWidget";
 import { CpuWidget } from "./CpuWidget";
 import { DateWidget } from "./DateWidget";
+import { KeepAwakeWidget } from "./KeepAwakeWidget";
 import { MemoryWidget } from "./MemoryWidget";
 import { WeekNumber } from "./WeekNumber";
 import "./widgets.css";
@@ -19,6 +20,7 @@ const NAMES: Record<WidgetKind, string> = {
   memory: "Memory",
   cpu: "CPU",
   battery: "Battery",
+  keepAwake: "Keep awake",
 };
 
 /** One widget's face, by its kind. */
@@ -38,6 +40,8 @@ function Widget({ item, calendar, core }: { item: WidgetView; calendar: Calendar
       return (
         <BatteryWidget size={item.size} calendar={calendar} read={core.readBattery} openSaver={core.openBatterySaver} />
       );
+    case "keepAwake":
+      return <KeepAwakeWidget size={item.size} calendar={calendar} core={core.keepAwake} />;
   }
 }
 

@@ -27,6 +27,8 @@ mod flyout;
 #[cfg(windows)]
 mod icon_drag;
 #[cfg(windows)]
+mod keep_awake;
+#[cfg(windows)]
 mod menu;
 #[cfg(windows)]
 mod panel;
