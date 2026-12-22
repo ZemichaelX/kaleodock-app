@@ -38,6 +38,14 @@
 
 !macro NSIS_HOOK_PREUNINSTALL
   !insertmacro KALEO_STOP_AND_RESTORE_TASKBAR
+  ; A real uninstall forgets the accounts the user connected in widgets:
+  ; every "KaleoDock/*" entry in Windows Credential Manager. An update keeps
+  ; them. It runs here, while kaleo-watchdog.exe is still installed.
+  ${If} $UpdateMode <> 1
+    IfFileExists "$INSTDIR\kaleo-watchdog.exe" 0 +3
+      nsExec::Exec '"$INSTDIR\kaleo-watchdog.exe" --forget-accounts'
+      Pop $0
+  ${EndIf}
 !macroend
 
 !macro NSIS_HOOK_POSTUNINSTALL

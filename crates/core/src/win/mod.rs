@@ -11,6 +11,7 @@ pub mod clipboard;
 pub mod clock;
 pub mod cpu;
 pub mod desktop_layer;
+pub mod dpapi;
 pub mod frameless;
 pub mod hang;
 pub mod hotkey;
