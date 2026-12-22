@@ -2541,3 +2541,290 @@ button.kl-swatch:focus-visible {
 .kl-title > .kl-whole {
   flex: none;
 }
+
+/* GPU (Figma 210:638), Disk space (106:2730), Battery health (106:3252) */
+.kl-grow {
+  flex: 1 1 0;
+}
+
+.kl-lower {
+  margin-block-start: 4px;
+}
+
+.kl-whole {
+  flex: none;
+}
+
+/* A name over its figure, three side by side in wells. */
+.kl-figures {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.kl-figures > .kl-well {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 10px 12px 12px;
+}
+
+.kl-gpu-app {
+  display: grid;
+  align-items: center;
+  align-self: stretch;
+  grid-template-columns: 116px 1fr 36px;
+  gap: 8px;
+  min-height: 20px;
+}
+
+.kl-gpu-app > .kl-title {
+  gap: 8px;
+}
+
+.kl-gpu-app > .kl-bar {
+  align-self: center;
+}
+
+.kl-gpu-app > .kl-digits {
+  text-align: end;
+}
+
+/* What fills a drive: its parts are as wide as their share, with a gap that keeps like colours apart. */
+.kl-parts {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  height: 12px;
+  overflow: hidden;
+  border-radius: var(--kd-radius-pill);
+}
+
+.kl-parts > span {
+  flex: 1 1 0;
+  min-width: 2px;
+}
+
+.kl-part {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.kl-part > span {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--kd-radius-pill);
+}
+
+[data-part] {
+  background: var(--kd-accent-mark);
+}
+
+[data-part="media"] {
+  background: color-mix(in srgb, var(--kd-accent-mark) 45%, transparent);
+}
+
+[data-part="rest"] {
+  background: var(--kd-ink-tertiary);
+}
+
+[data-part="free"] {
+  background: var(--kd-fill-track);
+}
+
+.kl > .kl-body.kl-drives {
+  gap: 12px;
+}
+
+.kl > .kl-body.kl-drives[data-tight] {
+  gap: 6px;
+}
+
+.kl > .kl-body.kl-health {
+  flex-direction: row;
+  align-items: center;
+  gap: 16px;
+}
+
+.kl-health > .kl-stack:first-child {
+  flex: none;
+  width: 132px;
+}
+
+/* Month (Figma 196:3269). */
+.kl-month-head {
+  display: flex;
+  flex: none;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.kl-month {
+  --kl-month-names: 16px;
+  --kl-month-row: 18px;
+  --kl-month-today: 16px;
+  display: grid;
+  flex: none;
+  align-self: stretch;
+  grid-auto-rows: var(--kl-month-row);
+  grid-template-rows: var(--kl-month-names);
+  grid-template-columns: repeat(7, 1fr);
+  font-variant-numeric: tabular-nums;
+}
+
+.kl-month[data-long] {
+  --kl-month-row: 15px;
+  --kl-month-today: 15px;
+}
+
+.kl-month[data-size="M"] {
+  --kl-month-row: 16px;
+}
+
+.kl-month[data-size="M"][data-long] {
+  --kl-month-row: 15px;
+}
+
+.kl-month[data-size="L"] {
+  --kl-month-names: 20px;
+  --kl-month-row: 30px;
+  --kl-month-today: 22px;
+}
+
+.kl-month[data-size="L"][data-long] {
+  --kl-month-row: 26px;
+  --kl-month-today: 20px;
+}
+
+.kl-month > span {
+  display: flex;
+  position: relative;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+}
+
+.kl-month > .kl-month-day {
+  color: var(--kd-ink-primary);
+}
+
+.kl-month > .kl-month-day[data-outside] {
+  color: var(--kd-ink-secondary);
+}
+
+.kl-month-day > span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.kl-month-day[aria-current] > span {
+  width: var(--kl-month-today);
+  height: var(--kl-month-today);
+  border-radius: 50%;
+  background: var(--kd-accent-mark);
+  color: var(--kd-accent-on-mark);
+}
+
+/* The dot sits under the number, so the numbers move up to make room. */
+.kl-month[data-size="L"] > .kl-month-day {
+  align-items: flex-start;
+}
+
+.kl-month[data-size="L"] > .kl-month-day > span {
+  height: var(--kl-month-today);
+}
+
+.kl-month[data-size="L"] > .kl-month-day[data-busy]:not([aria-current])::after {
+  position: absolute;
+  inset-block-end: calc(var(--kl-month-row) - var(--kl-month-today) - 4px);
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--kd-accent-mark);
+  content: "";
+}
+
+.kl-month-m {
+  display: grid;
+  flex: 1 0 0;
+  grid-template-columns: 154px 140px;
+  justify-content: space-between;
+  min-height: 0;
+}
+
+.kl-month-m > .kl-stack {
+  overflow: hidden;
+}
+
+.kl.kl-month-l[data-size="L"] {
+  gap: 12px;
+}
+
+.kl-month-event {
+  display: flex;
+  align-self: stretch;
+  gap: 8px;
+  min-width: 0;
+}
+
+.kl-month-event::before {
+  flex: none;
+  width: 4px;
+  border-radius: 2px;
+  background: var(--kd-accent-mark);
+  content: "";
+}
+
+/* Quote of the day (Figma 332:35753). A longer quote is set smaller. */
+.kl-quote-mark {
+  display: flex;
+  flex: none;
+}
+
+.kl-quote-text {
+  font: var(--kd-type-text-title-weight) var(--kd-type-text-title-size) / var(--kd-type-text-title-line)
+    var(--kd-type-text-title-family);
+  letter-spacing: var(--kd-type-text-title-tracking);
+  text-wrap: pretty;
+  overflow-wrap: break-word;
+}
+
+.kl-quote[data-size="S"][data-length] > .kl-quote-text {
+  font: var(--kd-type-text-label-weight) var(--kd-type-text-label-size) / 15px var(--kd-type-text-label-family);
+  letter-spacing: normal;
+}
+
+.kl-quote[data-size="S"][data-length="long"] > .kl-quote-text {
+  font-size: 11px;
+  line-height: 13px;
+}
+
+.kl-quote[data-size="M"]:not([data-length="long"]) > .kl-quote-text {
+  font: var(--kd-type-display-s-weight) var(--kd-type-display-s-size) / var(--kd-type-display-s-line)
+    var(--kd-type-display-s-family);
+  letter-spacing: var(--kd-type-display-s-tracking);
+}
+
+.kl-quote[data-size="L"] > .kl-body > .kl-quote-text {
+  font: var(--kd-type-display-m-weight) var(--kd-type-display-m-size) / var(--kd-type-display-m-line)
+    var(--kd-type-display-m-family);
+  letter-spacing: var(--kd-type-display-m-tracking);
+}
+
+.kl-quote[data-size="L"][data-length="long"] > .kl-body > .kl-quote-text {
+  font: var(--kd-type-display-s-weight) var(--kd-type-display-s-size) / var(--kd-type-display-s-line)
+    var(--kd-type-display-s-family);
+  letter-spacing: var(--kd-type-display-s-tracking);
+}
+
+/* Word of the day (Figma 332:36242). */
+.kl-sentence {
+  flex: none;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+}

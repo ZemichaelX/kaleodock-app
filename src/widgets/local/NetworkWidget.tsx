@@ -3,7 +3,7 @@ import type { Link, LocalCore, Speed } from "./core";
 import type { GlyphName } from "./Glyph";
 import { Glyph } from "./Glyph";
 import { agreedText, signalIcon, signalWord, speedNow, speedParts, speedText, traced, usedText, useLinks, useRouter } from "./network";
-import { Chip, Head, Hero, TextButton, Well } from "./parts";
+import { Chart, Chip, Head, Hero, TextButton, Well } from "./parts";
 import { useTick } from "./ticker";
 import { midnight } from "./when";
 
@@ -22,19 +22,7 @@ export const linkIcon = (link: Link | undefined): GlyphName => (link && !link.wi
 /** The last minute: down in the accent, up in ink where there is room for both. */
 function Trace({ trace, height, both }: { trace: readonly Speed[]; height: number; both?: boolean }) {
   const { down, area, up } = traced(trace, height, both ?? false);
-  return (
-    <span className="kl-stack kl-trace">
-      <svg className="kd-spark" viewBox={`0 0 100 ${String(height)}`} preserveAspectRatio="none" height={height} aria-hidden="true">
-        <path d={area} className="kd-spark-area" />
-        {up === "" ? null : <path d={up} className="kl-trace-up" vectorEffect="non-scaling-stroke" />}
-        <path d={down} className="kd-spark-line" vectorEffect="non-scaling-stroke" />
-      </svg>
-      <span className="kl-between kl-fill kd-w-caption">
-        <span>1 min ago</span>
-        <span>Now</span>
-      </span>
-    </span>
-  );
+  return <Chart line={down} area={area} second={up} height={height} from="1 min ago" />;
 }
 
 /**

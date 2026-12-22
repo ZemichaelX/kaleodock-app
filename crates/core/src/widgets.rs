@@ -62,6 +62,13 @@ pub enum WidgetKind {
     Bluetooth,
     HeadphoneBattery,
     ControllerBattery,
+    Gpu,
+    GpuTemperature,
+    DiskSpace,
+    BatteryHealth,
+    Month,
+    QuoteOfTheDay,
+    WordOfTheDay,
     // Online widgets (lane 3, `online::kinds`).
     GithubStreak,
     GithubPulls,
@@ -140,6 +147,13 @@ impl WidgetKind {
             Self::Bluetooth => "Bluetooth",
             Self::HeadphoneBattery => "Headphone battery",
             Self::ControllerBattery => "Controller battery",
+            Self::Gpu => "GPU",
+            Self::GpuTemperature => "GPU temperature",
+            Self::DiskSpace => "Disk space",
+            Self::BatteryHealth => "Battery health",
+            Self::Month => "Month",
+            Self::QuoteOfTheDay => "Quote of the day",
+            Self::WordOfTheDay => "Word of the day",
             Self::GithubStreak => "GitHub streak",
             Self::GithubPulls => "GitHub PRs",
             Self::GithubChecks => "GitHub CI",
@@ -214,11 +228,18 @@ impl WidgetKind {
                     | Self::Bluetooth
                     | Self::HeadphoneBattery
                     | Self::ControllerBattery
+                    | Self::Gpu
+                    | Self::GpuTemperature
+                    | Self::DiskSpace
+                    | Self::BatteryHealth
+                    | Self::Month
+                    | Self::QuoteOfTheDay
+                    | Self::WordOfTheDay
             )
     }
 
     /// Every kind, in the order menus list them.
-    pub const ALL: [Self; 70] = [
+    pub const ALL: [Self; 77] = [
         Self::Date,
         Self::AnalogClock,
         Self::WeekNumber,
@@ -266,6 +287,13 @@ impl WidgetKind {
         Self::Bluetooth,
         Self::HeadphoneBattery,
         Self::ControllerBattery,
+        Self::Gpu,
+        Self::GpuTemperature,
+        Self::DiskSpace,
+        Self::BatteryHealth,
+        Self::Month,
+        Self::QuoteOfTheDay,
+        Self::WordOfTheDay,
         Self::GithubStreak,
         Self::GithubPulls,
         Self::GithubChecks,
@@ -708,6 +736,13 @@ mod tests {
             | WidgetKind::Bluetooth
             | WidgetKind::HeadphoneBattery
             | WidgetKind::ControllerBattery
+            | WidgetKind::Gpu
+            | WidgetKind::GpuTemperature
+            | WidgetKind::DiskSpace
+            | WidgetKind::BatteryHealth
+            | WidgetKind::Month
+            | WidgetKind::QuoteOfTheDay
+            | WidgetKind::WordOfTheDay
             | WidgetKind::GithubStreak
             | WidgetKind::GithubPulls
             | WidgetKind::GithubChecks
@@ -730,7 +765,7 @@ mod tests {
             | WidgetKind::JoinMeeting
             | WidgetKind::OnThisDay
             | WidgetKind::Latency
-            | WidgetKind::BuildStatus => 70,
+            | WidgetKind::BuildStatus => 77,
         };
         assert_eq!(WidgetKind::ALL.len(), kinds(WidgetKind::Date));
         for (at, kind) in WidgetKind::ALL.iter().enumerate() {

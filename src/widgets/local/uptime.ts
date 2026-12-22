@@ -1,7 +1,7 @@
 // How long Windows has run, and the hours it was on this week.
-import { useEffect, useState } from "react";
 import type { CalendarView } from "../../ipc/bindings";
 import type { LocalCore, Stretch, Uptime } from "./core";
+import { useRarely } from "./useRarely";
 import { DAY, HOUR, MINUTE, dayMonth, daysBetween, midnight, spanText, timeText, weekday } from "./when";
 
 /** How often it is read again while it can be seen: it only changes when the PC sleeps or an update comes. */
@@ -9,22 +9,7 @@ const READ_EVERY = 5 * MINUTE;
 
 /** Read when it is first seen and every few minutes after; `history` asks for the event log too. */
 export function useUptime(read: LocalCore["readUptime"], history: boolean, now: number, fixed: Uptime | undefined): Uptime | null {
-  const [uptime, setUptime] = useState<Uptime | null>(null);
-  const turn = Math.floor(now / READ_EVERY);
-  useEffect(() => {
-    if (fixed !== undefined || !read) return undefined;
-    let gone = false;
-    read(history).then(
-      (value) => {
-        if (!gone && value) setUptime(value);
-      },
-      () => undefined,
-    );
-    return () => {
-      gone = true;
-    };
-  }, [read, history, turn, fixed]);
-  return fixed ?? uptime;
+  return useRarely(read, history, Math.floor(now / READ_EVERY), fixed);
 }
 
 /** "3d 6h 15m", without the parts that are nothing. */

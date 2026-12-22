@@ -313,6 +313,8 @@ export const commands = {
 	readWeather: (latitude: number | null, longitude: number | null, options?: InvokeOptions) => __TAURI_INVOKE<WeatherView_Serialize | null>("read_weather", { latitude, longitude }, options),
 	/**  The calendar as it stands; then it follows `AgendaChanged`. */
 	readAgenda: (options?: InvokeOptions) => __TAURI_INVOKE<AgendaView_Serialize>("read_agenda", undefined, options),
+	/**  The events around this month, for the Month widget. */
+	readMonth: (options?: InvokeOptions) => __TAURI_INVOKE<AgendaView_Serialize>("read_month", undefined, options),
 	/**
 	 *  Reads the calendar at `link` and keeps the link if it is one. `null`
 	 *  when it didn't load, and nothing changed.
@@ -476,6 +478,12 @@ export const commands = {
 	readDevices: (options?: InvokeOptions) => __TAURI_INVOKE<DevicesView_Serialize>("read_devices", undefined, options),
 	/**  Connects or disconnects headphones or a speaker. */
 	linkDevice: (id: number, on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("link_device", { id, on }, options),
+	/**  Reads the counters and the driver; `apps` lists the busiest apps too. */
+	readGpu: (apps: boolean, options?: InvokeOptions) => __TAURI_INVOKE<GpuReading_Serialize>("read_gpu", { apps }, options),
+	readDisks: (options?: InvokeOptions) => __TAURI_INVOKE<DiskView[]>("read_disks", undefined, options),
+	/**  Starts a slow count of the folders when the last one is hours old. */
+	readContents: (options?: InvokeOptions) => __TAURI_INVOKE<ContentsView_Serialize | null>("read_contents", undefined, options),
+	readCapacity: (options?: InvokeOptions) => __TAURI_INVOKE<CapacityReading_Serialize>("read_capacity", undefined, options),
 	/**
 	 *  A right-click on a widget's tile in the dock (or the menu key on it):
 	 *  "Unpin from dock", beside the tile (`anchor`, in the dock window).
@@ -805,6 +813,38 @@ export type CalendarView = {
 	hour12: boolean,
 };
 
+/**  None for a PC without a battery. */
+export type CapacityReading = CapacityReading_Serialize | CapacityReading_Deserialize;
+
+/**  None for a PC without a battery. */
+export type CapacityReading_Deserialize = {
+	battery?: CapacityView_Deserialize | null,
+};
+
+/**  None for a PC without a battery. */
+export type CapacityReading_Serialize = {
+	battery: CapacityView_Serialize | null,
+};
+
+/**  How much of its first capacity the battery holds. */
+export type CapacityView = CapacityView_Serialize | CapacityView_Deserialize;
+
+/**  How much of its first capacity the battery holds. */
+export type CapacityView_Deserialize = {
+	/**  0 to 100. */
+	health: number,
+	cycles?: number | null,
+	sizes?: SizesView | null,
+};
+
+/**  How much of its first capacity the battery holds. */
+export type CapacityView_Serialize = {
+	/**  0 to 100. */
+	health: number,
+	cycles: number | null,
+	sizes: SizesView | null,
+};
+
 /**  A city from the built-in list. */
 export type CityView = {
 	name: string,
@@ -820,6 +860,25 @@ export type ClockView = {
 	hour12: boolean,
 	/**  "Show seconds on the clock". */
 	seconds: boolean,
+};
+
+/**  What is on Windows' drive. */
+export type ContentsView = ContentsView_Serialize | ContentsView_Deserialize;
+
+/**  What is on Windows' drive. */
+export type ContentsView_Deserialize = {
+	/**  In the Recycle Bin, on every drive. */
+	binMb?: number | null,
+	/**  None until the folders have been counted once. */
+	counted?: CountedView | null,
+};
+
+/**  What is on Windows' drive. */
+export type ContentsView_Serialize = {
+	/**  In the Recycle Bin, on every drive. */
+	binMb: number | null,
+	/**  None until the folders have been counted once. */
+	counted: CountedView | null,
 };
 
 /**
@@ -886,6 +945,11 @@ export type ControlView_Serialize = {
 	outputs: OutputView[],
 	/**  Kaleo's own warm tint is on. */
 	warmScreen: boolean,
+};
+
+export type CountedView = {
+	appsMb: number,
+	mediaMb: number,
 };
 
 /**  The app using the most processor time. */
@@ -1033,6 +1097,15 @@ export type DevicesView_Serialize = {
 	devices: DeviceView_Serialize[],
 	/**  Xbox controllers: their battery from 0 to 3, none on a cable. */
 	pads: (number | null)[],
+};
+
+/**  A drive in the PC, Windows' own first. */
+export type DiskView = {
+	/**  "C:" */
+	letter: string,
+	name: string,
+	freeMb: number,
+	sizeMb: number,
 };
 
 /**  One app in the dock: pinned, running or both. */
@@ -1633,6 +1706,95 @@ export type GithubStreakReading_Serialize = {
 export type GlassLook = {
 	dark: boolean,
 	guard: boolean,
+};
+
+export type GpuApp = GpuApp_Serialize | GpuApp_Deserialize;
+
+export type GpuApp_Deserialize = {
+	name: string,
+	/**  A PNG as a data address. */
+	icon?: string | null,
+	load: number,
+};
+
+export type GpuApp_Serialize = {
+	name: string,
+	/**  A PNG as a data address. */
+	icon: string | null,
+	load: number,
+};
+
+/**  None for a PC without a graphics card. */
+export type GpuReading = GpuReading_Serialize | GpuReading_Deserialize;
+
+/**  None for a PC without a graphics card. */
+export type GpuReading_Deserialize = {
+	card?: GpuView_Deserialize | null,
+};
+
+/**  None for a PC without a graphics card. */
+export type GpuReading_Serialize = {
+	card: GpuView_Serialize | null,
+};
+
+/**
+ *  The graphics card (GPU, GPU temperature). None where its driver doesn't
+ *  say.
+ */
+export type GpuView = GpuView_Serialize | GpuView_Deserialize;
+
+/**
+ *  The graphics card (GPU, GPU temperature). None where its driver doesn't
+ *  say.
+ */
+export type GpuView_Deserialize = {
+	name: string,
+	/**  0 to 100. */
+	load: number,
+	mhz?: number | null,
+	usedMb: number,
+	memoryMb: number,
+	/**  It uses the PC's memory. */
+	shared: boolean,
+	/**  In °C, now and where the card slows itself down. */
+	heat?: number | null,
+	limit?: number | null,
+	/**  Switched off while another card does the work. */
+	resting: boolean,
+	/**  Of the most it may draw, 0 to 100. */
+	power?: number | null,
+	/**  Turns a minute. */
+	fan?: number | null,
+	loads: PastView[],
+	heats: PastView[],
+	apps: GpuApp_Deserialize[],
+};
+
+/**
+ *  The graphics card (GPU, GPU temperature). None where its driver doesn't
+ *  say.
+ */
+export type GpuView_Serialize = {
+	name: string,
+	/**  0 to 100. */
+	load: number,
+	mhz: number | null,
+	usedMb: number,
+	memoryMb: number,
+	/**  It uses the PC's memory. */
+	shared: boolean,
+	/**  In °C, now and where the card slows itself down. */
+	heat: number | null,
+	limit: number | null,
+	/**  Switched off while another card does the work. */
+	resting: boolean,
+	/**  Of the most it may draw, 0 to 100. */
+	power: number | null,
+	/**  Turns a minute. */
+	fan: number | null,
+	loads: PastView[],
+	heats: PastView[],
+	apps: GpuApp_Serialize[],
 };
 
 /**  When the dock hides itself, as the page names it. */
@@ -2541,6 +2703,13 @@ export type PanelView_Serialize = {
 	stage: PanelStage,
 };
 
+/**  A moment on a chart. */
+export type PastView = {
+	/**  Milliseconds ago. */
+	ago: number,
+	value: number,
+};
+
 /**  Windows' power mode (Settings, Power). */
 export type PowerModeView = "bestPowerEfficiency" | "balanced" | "bestPerformance";
 
@@ -2843,6 +3012,8 @@ export type SettingsTile = "airplaneMode" |
 "windowsUpdate" | 
 /**  Bluetooth's devices, and where one is added. */
 "bluetooth" | 
+/**  What fills the drives. */
+"storage" | 
 /**  Location access, for the list of Wi-Fi networks nearby. */
 "location";
 
@@ -2860,6 +3031,12 @@ export type SettingsView = {
 	startWithWindows: boolean,
 	checkForUpdates: boolean,
 	version: string,
+};
+
+/**  The battery's capacities, in thousandths of a watt-hour. */
+export type SizesView = {
+	full: number,
+	designed: number,
 };
 
 /**
@@ -3232,7 +3409,7 @@ export type WeatherView_Serialize = {
 };
 
 /**  A widget kind, as the UI sees it. */
-export type WidgetKind = "date" | "analogClock" | "weekNumber" | "memory" | "cpu" | "battery" | "keepAwake" | "stopwatch" | "recycleBin" | "nowPlaying" | "focus" | "weather" | "nextEvent" | "timer" | "worldClock" | "calculator" | "unitConverter" | "clock" | "alarm" | "sun" | "timeUntil" | "timeZones" | "trip" | "todos" | "quickNote" | "stickyNote" | "holidays" | "breakReminder" | "water" | "standUp" | "breathing" | "eyeRest" | "jsonFormatter" | "base64" | "uuid" | "colourPicker" | "colourCodes" | "palette" | "contrastChecker" | "brightness" | "warmScreen" | "uptime" | "networkSpeed" | "wifi" | "bluetooth" | "headphoneBattery" | "controllerBattery" | "githubStreak" | "githubPulls" | "githubChecks" | "githubStars" | "liveTimer" | "bitrate" | "droppedFrames" | "recording" | "hourlyForecast" | "fiveDayForecast" | "uvIndex" | "wind" | "exchangeRates" | "currencyConverter" | "headlines" | "rssFeed" | "readLater" | "calendarToday" | "weekAgenda" | "joinMeeting" | "onThisDay" | "latency" | "buildStatus";
+export type WidgetKind = "date" | "analogClock" | "weekNumber" | "memory" | "cpu" | "battery" | "keepAwake" | "stopwatch" | "recycleBin" | "nowPlaying" | "focus" | "weather" | "nextEvent" | "timer" | "worldClock" | "calculator" | "unitConverter" | "clock" | "alarm" | "sun" | "timeUntil" | "timeZones" | "trip" | "todos" | "quickNote" | "stickyNote" | "holidays" | "breakReminder" | "water" | "standUp" | "breathing" | "eyeRest" | "jsonFormatter" | "base64" | "uuid" | "colourPicker" | "colourCodes" | "palette" | "contrastChecker" | "brightness" | "warmScreen" | "uptime" | "networkSpeed" | "wifi" | "bluetooth" | "headphoneBattery" | "controllerBattery" | "gpu" | "gpuTemperature" | "diskSpace" | "batteryHealth" | "month" | "quoteOfTheDay" | "wordOfTheDay" | "githubStreak" | "githubPulls" | "githubChecks" | "githubStars" | "liveTimer" | "bitrate" | "droppedFrames" | "recording" | "hourlyForecast" | "fiveDayForecast" | "uvIndex" | "wind" | "exchangeRates" | "currencyConverter" | "headlines" | "rssFeed" | "readLater" | "calendarToday" | "weekAgenda" | "joinMeeting" | "onThisDay" | "latency" | "buildStatus";
 
 /**  A widget size: S 164 x 164, M 344 x 164, L 344 x 344 (DIP). */
 export type WidgetSize = "S" | "M" | "L";

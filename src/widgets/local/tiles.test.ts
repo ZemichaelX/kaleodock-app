@@ -20,8 +20,14 @@ function loaded(from: string, found = new Set<string>()): Set<string> {
 const names = (from: string) => [...loaded(`src/widgets/local/${from}`)].map((file) => file.replace("src/widgets/", ""));
 const heavy = (file: string) => /Widget\.tsx$|parts\.tsx$|(?:local|widgets)\.css$/i.test(file);
 
+describe("dock.tsx", () => {
+  it("loads nothing at start: the tiles come with the first one in the dock", () => {
+    expect(names("dock.tsx")).toEqual(["local/dock.tsx"]);
+  });
+});
+
 describe("tiles.tsx", () => {
-  it("loads no widget, so the dock's page stays small", () => {
+  it("loads no widget, so a tile in the dock stays small", () => {
     const files = names("tiles.tsx");
     expect(files).toContain("local/tiles.css");
     expect(files).toContain("local/alarms.ts");

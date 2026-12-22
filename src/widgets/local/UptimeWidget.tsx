@@ -1,6 +1,6 @@
 import type { CalendarView, WidgetSize } from "../../ipc/bindings";
 import type { LocalCore, Uptime } from "./core";
-import { ChipButton, Head } from "./parts";
+import { ChipButton, Head, Row } from "./parts";
 import { useTick } from "./ticker";
 import { hoursText, sinceText, useUptime, week, wholeSpan } from "./uptime";
 import { longDay, shortDay, spanText, timeText, weekday } from "./when";
@@ -56,12 +56,6 @@ export function UptimeWidget({ size, calendar, core, uptime: fixed, now: fixedNo
       ) : null}
     </Head>
   );
-  const row = (word: string, value: string) => (
-    <span className="kl-between kl-fill">
-      <span className="kd-w-label">{word}</span>
-      <span className="kd-w-label kl-ink kl-digits">{value}</span>
-    </span>
-  );
   const sleeps = history === null ? "Not known" : String(history.sleeps);
 
   if (size === "M") {
@@ -70,8 +64,8 @@ export function UptimeWidget({ size, calendar, core, uptime: fixed, now: fixedNo
         {head}
         <span className="kd-w-display-s kl-digits">{wholeSpan(ran)}</span>
         <span className="kl-foot kl-stack kl-most">
-          {row("Last restart", `${shortDay(calendar.locale, since)}, ${timeText(calendar, since)}`)}
-          {row("Sleeps since", sleeps)}
+          <Row word="Last restart" value={`${shortDay(calendar.locale, since)}, ${timeText(calendar, since)}`} />
+          <Row word="Sleeps since" value={sleeps} />
         </span>
       </div>
     );
@@ -108,8 +102,8 @@ export function UptimeWidget({ size, calendar, core, uptime: fixed, now: fixedNo
         </span>
       </span>
       <span className="kl-foot kl-stack kl-most">
-        {row("Sleeps since restart", sleeps)}
-        {longest ? row("Longest day", `${weekday(calendar.locale, longest.at)}, ${hoursText(longest.on)}`) : null}
+        <Row word="Sleeps since restart" value={sleeps} />
+        {longest ? <Row word="Longest day" value={`${weekday(calendar.locale, longest.at)}, ${hoursText(longest.on)}`} /> : null}
       </span>
     </div>
   );

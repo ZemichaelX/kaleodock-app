@@ -100,7 +100,7 @@ const USED = {
   // The Memory widget's heading (Figma 1041:3572).
   memory: ["line", [16]],
   // The CPU widget's heading (Figma 994:3299).
-  cpu: ["line", [16]],
+  cpu: ["line", [16, 20]],
   // The Keep awake widget's heading (Figma 101:794).
   coffee: ["line", [16, 20]],
   // The Stopwatch widget (Figma 101:2352): its heading, lap and reset, the
@@ -190,6 +190,11 @@ const USED = {
   gamepad: ["line", [16, 20]],
   keyboard: ["line", [16]],
   upload: ["line", [16]],
+  // Lane 2, batch 9
+  "hard-drive": ["line", [16, 20]],
+  // Lane 2, batch 10
+  "book-open": ["line", [16, 20]],
+  quote: ["line", [16, 20, 24]],
 };
 
 // The online widgets' (lane 3), beyond USED. They go into a file of their
