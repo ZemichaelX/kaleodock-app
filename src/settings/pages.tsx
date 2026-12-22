@@ -372,7 +372,7 @@ function UpdateRows({ core, view, update }: PageProps & { update: UpdateView }) 
       />
       <ToggleRow
         title="Check for updates"
-        text="Once a day. A new version downloads quietly and waits until you restart."
+        text="Soon after each start, then once a day. A new version downloads quietly and waits until you restart."
         on={view.checkForUpdates}
         onChange={(checkForUpdates) => {
           core.change({ checkForUpdates });
