@@ -238,30 +238,45 @@ index 0000000..ab5a77d
 +description = "Denies the island_open_link command without any pre-configured scope."
 +commands.deny = ["island_open_link"]
 diff --git a/src-tauri/src/app.rs b/src-tauri/src/app.rs
-index 39af772..b04685d 100644
+index 39af772..53c4b8b 100644
 --- a/src-tauri/src/app.rs
 +++ b/src-tauri/src/app.rs
-@@ -316,6 +316,23 @@ fn build_and_run(
+@@ -264,6 +264,29 @@ fn warm_up() -> ExitCode {
+     }
+ }
+ 
++/// Starts the Island and gives it its pointer sensor: the Island's window
++/// lets the pointer through, and the sensor watches its surface and hands
++/// the pointer over when it arrives.
++#[cfg(windows)]
++fn start_island(app: &tauri::AppHandle) {
++    crate::island::start(app);
++    match kaleo_core::win::sensor::PointerSensor::create(crate::island::pointer_entered) {
++        Ok(sensor) => crate::island::watch_pointer(Box::new(sensor), |app, pressed| {
++            let told = tauri_specta::Event::emit_to(
++                &crate::ipc::IslandPointer(pressed),
++                app,
++                crate::island::LABEL,
++            );
++            if let Err(err) = told {
++                tracing::warn!(%err, "island: the page was not told the pointer came");
++            }
++        }),
++        Err(err) => {
++            tracing::warn!(%err, "island: no pointer sensor, so the Island only shows");
++        }
++    }
++}
++
+ fn build_and_run(
+     taskbar: &SharedTaskbar,
+     dock_settings: DockSettings,
+@@ -315,7 +338,7 @@ fn build_and_run(
+             crate::keep_awake::attach(app.handle());
              crate::now_playing::attach(app.handle());
              crate::widgets::start(app.handle(), widgets);
-             crate::island::start(app.handle());
-+            // The Island's window lets the pointer through; this watches its
-+            // surface and hands the pointer over when it arrives.
-+            match kaleo_core::win::sensor::PointerSensor::create(crate::island::pointer_entered) {
-+                Ok(sensor) => crate::island::watch_pointer(Box::new(sensor), |app, pressed| {
-+                    let told = tauri_specta::Event::emit_to(
-+                        &crate::ipc::IslandPointer(pressed),
-+                        app,
-+                        crate::island::LABEL,
-+                    );
-+                    if let Err(err) = told {
-+                        tracing::warn!(%err, "island: the page was not told the pointer came");
-+                    }
-+                }),
-+                Err(err) => {
-+                    tracing::warn!(%err, "island: no pointer sensor, so the Island only shows");
-+                }
-+            }
+-            crate::island::start(app.handle());
++            start_island(app.handle());
              crate::calendar::start(app.handle());
              dock::start(app.handle(), setup_taskbar, dock_settings, watchdog)?;
              startup::mark("setup_done");
