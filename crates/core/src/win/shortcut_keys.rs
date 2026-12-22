@@ -18,6 +18,7 @@ use std::time::{Duration, Instant};
 use tracing::{info, warn};
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::SystemInformation::GetTickCount;
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT,
@@ -38,6 +39,10 @@ const OURS: usize = 0x4B44_4B59; // "KDKY"
 /// How long installing may take before the dock goes on without it.
 const INSTALL_WAIT: Duration = Duration::from_secs(2);
 const VK_TAB: u16 = 0x09;
+/// Asked this long after a key went in, the hook has likely been passed
+/// over: Windows waits a few hundred milliseconds for a low-level hook,
+/// then hands the key on as if the hook had let it by.
+const LATE_MS: u32 = 200;
 
 /// What the hook hands on: a taskbar shortcut, or a key for Kaleo's
 /// Alt+Tab switcher.
@@ -200,6 +205,17 @@ unsafe extern "system" fn keyboard_proc(code: i32, wparam: WPARAM, lparam: LPARA
             });
         }
         if !ours {
+            // Said without the key: only that Windows asked late, and how
+            // late, so a key that reached Windows unanswered can be told
+            // from one the hook let by.
+            // SAFETY: plain call.
+            let late_ms = unsafe { GetTickCount() }.wrapping_sub(event.time);
+            if late_ms >= LATE_MS {
+                warn!(
+                    late_ms,
+                    "shortcuts: Windows asked the keyboard hook late; it may have passed a key on"
+                );
+            }
             // Behind a swapped release still on its way: sent again so it
             // lands after it (never for more than HANDOVER_LIMIT).
             let mut handover = HANDOVER.with(Cell::get);

@@ -597,18 +597,22 @@ has left.
 When the page process ends on its own (`page_crash.rs`, the rule in
 `kaleo_core::page_crash`). Every web view listens for WebView2's
 `ProcessFailed`. If the page process ends (a crash, or something else ending
-it), each page loads again in a new one; one crash, told to every web view
-within 2 s, counts once. More than 3 crashes in 10 minutes, or WebView2's
-browser process ending (every web view goes with it), and the app quits
-through its usual exit, which puts the Windows taskbar back: a dock that
-can't stay drawn must never leave the user without a taskbar. The
-recycle's own ending never counts (`kaleo_core::page_crash::whose`): a
-report within a minute of the recycle ending the process is the
-recycle's if the pages haven't gone back yet or it carries the recycle's
-exit code (1); with another exit code after the pages went back, the page
-loads again, uncounted. Ten recycles in a row must never quit the app
-(the recycle job runs ten and fails on any crash line or a shown
-taskbar). Helper processes (GPU,
+it), each page loads again in a new one. More than 3 crashes in 10 minutes,
+or WebView2's browser process ending (every web view goes with it), and the
+app quits through its usual exit, which puts the Windows taskbar back: a
+dock that can't stay drawn must never leave the user without a taskbar.
+
+Which process ended. WebView2's report doesn't name it, so the app holds a
+handle on every page process (taken when WebView2 says its processes
+changed) and, on each report, looks which of them exited and with what exit
+code. Only the exact processes the recycle ended, with its exit code (1),
+are the recycle's own and never count; any other page process ending is a
+crash and counts, however soon after a recycle. No time window decides it.
+One ending told to every web view is judged once: a report that finds no
+newly exited process is the same ending as the last. Ten recycles in a row
+must never quit the app (the recycle job runs ten and fails on any crash
+line or a shown taskbar), and a crash of the new page process seconds after
+a recycle must count (the job's last step kills it). Helper processes (GPU,
 utility) only log: WebView2 starts them again itself.
 
 CI (`recycle` job, `scripts/ci/recycle.ps1`, run twice): the bench
