@@ -155,7 +155,9 @@ function Get-Pids([string]$Text) { @($Text -split '[,\s]+' | Where-Object { $_ -
 
 $back = if ($Cue -eq 'hidden') { 'cover went' } else { 'unlock' }
 $cover = $null
-$runs = [Collections.Generic.List[object]]::new()
+# Not $runs: PowerShell names ignore case, so that is the [int] -Runs
+# parameter and a list assigned to it fails to convert.
+$results = [Collections.Generic.List[object]]::new()
 $failures = [Collections.Generic.List[string]]::new()
 $dock = Join-Path $BenchDir 'kaleo-dock-bench.exe'
 $process = $null
@@ -253,7 +255,7 @@ try {
             LeastShown = if ($frames.Count) { [math]::Round($least * 100) } else { -1 }
             Result = if ($problems.Count) { $problems -join '; ' } else { 'ok' }
         }
-        $runs.Add($run)
+        $results.Add($run)
         Note "Run ${n}: $($run.Result). Page process $before -> $after MB in $ms ms, renderer $($run.OldRenderer) -> $($run.NewRenderer); $($frames.Count) grabs after the $back$(if ($stale) { " ($stale earlier still showed the cover)" }), least of the dock shown $($run.LeastShown)%."
         if ($problems.Count) {
             $failures.Add("run ${n}: $($run.Result)")
@@ -270,18 +272,18 @@ try {
     Set-TaskbarAutoHide $false
 }
 
-$runs | Format-Table -AutoSize | Out-String | Write-Host
-$verdict = if ($failures.Count -eq 0 -and $runs.Count -eq $Runs) {
+$results | Format-Table -AutoSize | Out-String | Write-Host
+$verdict = if ($failures.Count -eq 0 -and $results.Count -eq $Runs) {
     "PASS: $Runs recycles in a row ($Cue), each a new renderer, the dock drawn in every grab after the $back, settings and app order unchanged"
 } else {
-    "FAIL: $(if ($failures.Count) { $failures -join ' | ' } else { "only $($runs.Count) of $Runs runs" })"
+    "FAIL: $(if ($failures.Count) { $failures -join ' | ' } else { "only $($results.Count) of $Runs runs" })"
 }
 Note $verdict
 
 $table = @('| Run | Page process before | After | Took | Renderer | Grabs after the $back | Least of the dock shown | Result |', '|---|---|---|---|---|---|---|---|')
-$table += $runs | ForEach-Object { "| $($_.Run) | $($_.BeforeMB) MB | $($_.AfterMB) MB | $($_.Ms) ms | $($_.OldRenderer) to $($_.NewRenderer) | $($_.Grabs) | $($_.LeastShown)% | $($_.Result) |" }
+$table += $results | ForEach-Object { "| $($_.Run) | $($_.BeforeMB) MB | $($_.AfterMB) MB | $($_.Ms) ms | $($_.OldRenderer) to $($_.NewRenderer) | $($_.Grabs) | $($_.LeastShown)% | $($_.Result) |" }
 if ($env:GITHUB_STEP_SUMMARY) {
     @("### Page process recycle ($Cue)", '', ($table -join "`n"), '', $verdict, '') | Out-File -Append $env:GITHUB_STEP_SUMMARY
 }
-$runs | ConvertTo-Json | Set-Content (Join-Path $OutDir "recycle-$Cue.json")
+$results | ConvertTo-Json | Set-Content (Join-Path $OutDir "recycle-$Cue.json")
 if ($verdict.StartsWith('FAIL')) { exit 1 }

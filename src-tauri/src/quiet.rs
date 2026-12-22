@@ -39,6 +39,7 @@
 //! changes, so a switch made in Windows shows at once without polling, and
 //! the read journals it as the user's.
 
+use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -165,7 +166,8 @@ fn work(
     changed();
     let mut reached = windows;
     let mut watching = reached && watch(watcher);
-    while let Ok(request) = requests.recv() {
+    let mut backlog = VecDeque::new();
+    while let Some(request) = next(&mut backlog, requests) {
         if !reached {
             // Windows' object didn't answer before (its server can fail to
             // start): each Control Center open tries again.
@@ -214,6 +216,26 @@ fn work(
         watching = watching || watch(watcher);
         changed();
     }
+}
+
+/// The next request. A read answers every read asked before it starts, so
+/// the reads queued behind it are dropped: changes Windows reported while
+/// the last call waited cost one call, not one each (on the CI runner each
+/// call can wait two minutes, and a change made meanwhile showed only after
+/// the stale reads ahead of it). Switches, and reads after them, keep their
+/// place.
+fn next(backlog: &mut VecDeque<Request>, requests: &Receiver<Request>) -> Option<Request> {
+    let request = match backlog.pop_front() {
+        Some(request) => request,
+        None => requests.recv().ok()?,
+    };
+    if matches!(request, Request::Read) {
+        backlog.extend(requests.try_iter());
+        while matches!(backlog.front(), Some(Request::Read)) {
+            backlog.pop_front();
+        }
+    }
+    Some(request)
 }
 
 /// Puts back what an earlier run owes, then reads Windows' own, into
@@ -366,6 +388,30 @@ mod tests {
         ));
         quiet.set(false, Origin::Auto);
         assert!(requests.try_recv().is_err(), "one switch at a time");
+    }
+
+    #[test]
+    fn one_read_answers_the_reads_queued_behind_it() {
+        let (sender, requests) = channel();
+        let mut backlog = VecDeque::new();
+        for request in [
+            Request::Read,
+            Request::Read,
+            Request::Read,
+            Request::Set(true, Origin::Auto),
+            Request::Read,
+            Request::Read,
+        ] {
+            assert!(sender.send(request).is_ok());
+        }
+        drop(sender);
+        assert!(matches!(next(&mut backlog, &requests), Some(Request::Read)));
+        assert!(matches!(
+            next(&mut backlog, &requests),
+            Some(Request::Set(true, Origin::Auto))
+        ));
+        assert!(matches!(next(&mut backlog, &requests), Some(Request::Read)));
+        assert!(next(&mut backlog, &requests).is_none());
     }
 
     #[test]
