@@ -1,28 +1,35 @@
 import type { CalendarView, WidgetSize } from "../../ipc/bindings";
-import { useCapacity, wattText, wearOf } from "./capacity";
+import type { BatteryLog } from "./capacity";
+import { batteryLog, useCapacity, wattText, wearOf } from "./capacity";
 import { drawn } from "./chart";
 import type { Capacity, LocalCore } from "./core";
 import { Chart, Chip, Head, Well } from "./parts";
+import { useStore } from "./store";
 import { useTick } from "./ticker";
-import { dayMonth, written } from "./when";
+import { MINUTE, written } from "./when";
+
+const WEEK = 7 * 24 * 60 * MINUTE;
 
 interface BatteryHealthWidgetProps {
+  id: number;
   size: WidgetSize;
   calendar: CalendarView;
   core: Pick<LocalCore, "readCapacity">;
   /** For tests and the design shots. */
   capacity?: { battery: Capacity | null };
+  log?: BatteryLog;
   now?: number;
 }
 
 /**
  * Battery health (Figma 106:3252): how much of its first capacity the
- * battery still holds. M and L take the capacities and the last year from
- * the battery report Windows keeps by itself.
+ * battery still holds. L draws the last year from what the widget itself
+ * noted once a week.
  */
-export function BatteryHealthWidget({ size, calendar, core, capacity: fixed, now: fixedNow }: BatteryHealthWidgetProps) {
+export function BatteryHealthWidget({ id, size, calendar, core, capacity: fixed, log: fixedLog, now: fixedNow }: BatteryHealthWidgetProps) {
   const now = useTick("minute", fixedNow);
-  const read = useCapacity(core, size !== "S", fixed);
+  const read = useCapacity(core, id, fixed);
+  const [log] = useStore(batteryLog, 0, fixedLog);
   const battery = read?.battery;
   const { locale } = calendar;
   const title = "Battery health";
@@ -36,7 +43,7 @@ export function BatteryHealthWidget({ size, calendar, core, capacity: fixed, now
     );
   }
 
-  const { health, report } = battery;
+  const { health, sizes } = battery;
   const { word, state } = wearOf(health);
   const chip = <Chip state={state}>{word}</Chip>;
   const figure = `${String(health)}%`;
@@ -57,8 +64,8 @@ export function BatteryHealthWidget({ size, calendar, core, capacity: fixed, now
 
   const figures = [
     ["Charge cycles", "Cycles", cycles],
-    ["Full charge", "Full", wattText(locale, report?.full)],
-    ["Design capacity", "Design", wattText(locale, report?.designed)],
+    ["Full charge", "Full", wattText(locale, sizes?.full)],
+    ["Design capacity", "Design", wattText(locale, sizes?.designed)],
   ] as const;
 
   if (size === "M") {
@@ -83,8 +90,9 @@ export function BatteryHealthWidget({ size, calendar, core, capacity: fixed, now
     );
   }
 
-  const history = (report?.history ?? []).map((one) => ({ ago: Math.max(0, now - one.at), value: one.health }));
-  const [first] = history;
+  const history = log.map((one) => ({ ago: Math.max(0, now - one.at), value: one.health }));
+  // One week makes the first line.
+  const first = history.find(({ ago }) => ago >= WEEK);
   // The year up to now, ending on what the battery holds today.
   const points = [...history, { ago: 0, value: health }];
   const low = Math.min(...points.map(({ value }) => value)) - 5;
@@ -100,9 +108,9 @@ export function BatteryHealthWidget({ size, calendar, core, capacity: fixed, now
         </span>
         {first ? (
           <Chart {...drawn(points, first.ago, low, 100, 60)} height={60} from={written(locale, { month: "short", year: "numeric" }, now - first.ago)} />
-        ) : report ? (
-          <span className="kd-w-label kl-say">Windows has no history of it yet.</span>
-        ) : null}
+        ) : (
+          <span className="kd-w-label kl-say">A chart of its health starts here after a week.</span>
+        )}
         <span className="kl-figures">
           {figures.map(([, name, value]) => (
             <Well key={name}>
@@ -112,7 +120,7 @@ export function BatteryHealthWidget({ size, calendar, core, capacity: fixed, now
           ))}
         </span>
       </span>
-      {report ? <span className="kl-foot kd-w-caption">{`From the Windows battery report, ${dayMonth(locale, report.at)}`}</span> : null}
+      {first ? <span className="kl-foot kd-w-caption">{`Noted once a week since ${written(locale, { day: "numeric", month: "short", year: "numeric" }, now - first.ago)}`}</span> : null}
     </div>
   );
 }

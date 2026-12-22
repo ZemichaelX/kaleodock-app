@@ -246,7 +246,7 @@ export const LOCAL = {
   },
   batteryHealth: {
     name: "Battery health",
-    Face: ({ size, calendar, core }) => <BatteryHealthWidget size={size} calendar={calendar} core={core} />,
+    Face: ({ id, size, calendar, core }) => <BatteryHealthWidget id={id} size={size} calendar={calendar} core={core} />,
   },
 } satisfies Record<LocalKind, LocalWidget>;
 

@@ -2,7 +2,8 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CalendarView, WidgetSize } from "../../ipc/bindings";
 import { BatteryHealthWidget } from "./BatteryHealthWidget";
-import { wearOf } from "./capacity";
+import type { BatteryLog } from "./capacity";
+import { batteryLog, logged, wearOf } from "./capacity";
 import { drawn } from "./chart";
 import type { Capacity, Disk, Gpu, LocalCore } from "./core";
 import { DiskWidget } from "./DiskWidget";
@@ -11,6 +12,7 @@ import { clockText, coolingOf, isHot, memoryText } from "./gpu";
 import { GpuHeatWidget } from "./GpuHeatWidget";
 import { GpuWidget } from "./GpuWidget";
 import { megaText, shareText } from "./sizes";
+import { load } from "./store";
 import type { LocalKind } from "./tiles";
 import { LocalTile } from "./tiles";
 
@@ -44,8 +46,9 @@ const DISKS: Disk[] = [
 const BATTERY: Capacity = {
   health: 91,
   cycles: 214,
-  report: { at: new Date(2026, 11, 5).getTime(), full: 52_600, designed: 57_800, history: [{ at: new Date(2025, 11, 5).getTime(), health: 100 }] },
+  sizes: { full: 52_600, designed: 57_800 },
 };
+const LOG: BatteryLog = [{ at: new Date(2025, 11, 9).getTime(), health: 100 }];
 
 function coreWith(more: Partial<LocalCore> = {}): LocalCore {
   return { takeKeyboard: vi.fn(), searchCities: () => Promise.resolve([]), copyText: () => Promise.resolve(), ...more };
@@ -55,6 +58,7 @@ const settle = (ms = 5) => act(() => vi.advanceTimersByTimeAsync(ms));
 beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(NOW);
+  window.localStorage.clear();
 });
 
 afterEach(() => {
@@ -215,22 +219,32 @@ describe("Battery health", () => {
   });
 
   it("shows the year and the capacities in L", () => {
-    render(<BatteryHealthWidget size="L" calendar={calendar} core={coreWith()} capacity={{ battery: BATTERY }} now={NOW} />);
-    for (const words of ["91%", "Good", "214", "52.6 Wh", "57.8 Wh", "Dec 2025", "From the Windows battery report, 5 Dec"]) expect(screen.getByText(words)).toBeTruthy();
+    render(<BatteryHealthWidget id={1} size="L" calendar={calendar} core={coreWith()} capacity={{ battery: BATTERY }} log={LOG} now={NOW} />);
+    for (const words of ["91%", "Good", "214", "52.6 Wh", "57.8 Wh", "Dec 2025", "Noted once a week since 9 Dec 2025"]) expect(screen.getByText(words)).toBeTruthy();
   });
 
-  it("asks for Windows' report only for the sizes that show it", async () => {
-    const readCapacity = vi.fn(() => Promise.resolve({ battery: BATTERY }));
-    const { rerender } = render(<BatteryHealthWidget size="S" calendar={calendar} core={coreWith({ readCapacity })} />);
+  it("notes the health once a week, for a year", async () => {
+    const week = 7 * 24 * 60 * 60_000;
+    const one = logged([], 91, NOW);
+    expect(one).toEqual([{ at: NOW, health: 91 }]);
+    expect(logged(one, 90, NOW + week - 1)).toBe(one);
+    expect(logged(one, 90, NOW + week)).toHaveLength(2);
+    expect(logged(one, 80, NOW + 53 * week)).toEqual([{ at: NOW + 53 * week, health: 80 }]);
+    render(<BatteryHealthWidget id={1} size="L" calendar={calendar} core={coreWith({ readCapacity: () => Promise.resolve({ battery: BATTERY }) })} />);
     await settle();
-    expect(readCapacity.mock.calls).toEqual([[false]]);
-    rerender(<BatteryHealthWidget size="M" calendar={calendar} core={coreWith({ readCapacity })} />);
+    expect(load(batteryLog, 0)).toMatchObject([{ health: 91 }]);
+    expect(screen.getByText("A chart of its health starts here after a week.")).toBeTruthy();
+  });
+
+  it("notes nothing from the library's made-up battery", async () => {
+    render(<BatteryHealthWidget id={0} size="L" calendar={calendar} core={coreWith({ readCapacity: () => Promise.resolve({ battery: BATTERY }) })} />);
     await settle();
-    expect(readCapacity).toHaveBeenLastCalledWith(true);
+    expect(screen.getByText("91%")).toBeTruthy();
+    expect(window.localStorage).toHaveLength(0);
   });
 
   it("says so in a PC without a battery", () => {
-    render(<BatteryHealthWidget size="S" calendar={calendar} core={coreWith()} capacity={{ battery: null }} />);
+    render(<BatteryHealthWidget id={1} size="S" calendar={calendar} core={coreWith()} capacity={{ battery: null }} />);
     expect(screen.getByText("Windows finds no battery in this PC.")).toBeTruthy();
   });
 });

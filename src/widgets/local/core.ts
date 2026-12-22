@@ -197,8 +197,8 @@ export interface Capacity {
   /** 0 to 100. */
   health: number;
   cycles: number | null;
-  /** From Windows' battery report, when asked for: when it was made, thousandths of a watt-hour, and the health over the last year, oldest first. */
-  report: { at: number; full: number; designed: number; history: readonly { at: number; health: number }[] } | null;
+  /** Thousandths of a watt-hour; null where Windows doesn't give them. */
+  sizes: { full: number; designed: number } | null;
 }
 
 /** A page of Windows Settings; "wifi" is Windows' own list of networks. */
@@ -254,5 +254,5 @@ export interface LocalCore {
   /** Asking starts a count of the folders on Windows' drive, a few times a day at most. */
   readContents?: () => Promise<DiskContents | null>;
   /** The battery; null inside in a PC without one. `report` asks for Windows' report too. */
-  readCapacity?: (report: boolean) => Promise<{ battery: Capacity | null } | null>;
+  readCapacity?: () => Promise<{ battery: Capacity | null } | null>;
 }

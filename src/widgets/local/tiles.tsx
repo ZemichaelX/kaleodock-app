@@ -497,8 +497,8 @@ function DiskTile({ calendar, core, frame }: TileProps) {
   return frame({ label: main ? `Disk ${main.letter} ${figure} free` : "Disk space, not known", children: <Shown icon="hard-drive" figure={figure} words="free" /> });
 }
 
-function BatteryHealthTile({ core, frame }: TileProps) {
-  const read = useCapacity(core, false, undefined);
+function BatteryHealthTile({ id, core, frame }: TileProps) {
+  const read = useCapacity(core, id, undefined);
   const figure = read?.battery ? `${String(read.battery.health)}%` : "–";
   return frame({ label: read?.battery ? `Battery health ${figure}, ${wearOf(read.battery.health).word.toLowerCase()}` : read ? "No battery in this PC" : "Battery health, not known", children: <Shown icon="battery-full" figure={figure} words="health" /> });
 }
