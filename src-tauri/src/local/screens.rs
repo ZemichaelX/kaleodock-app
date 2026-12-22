@@ -4,8 +4,9 @@
 //!
 //! A monitor answers in tens of milliseconds, so one thread owns them all.
 //! It starts with the first question and ends once nobody has asked for
-//! half a minute. Monitors are only asked when they are new to it, and
-//! after being set: their own buttons say nothing when they are pressed.
+//! half a minute. Monitors are asked once, when it finds them: their own
+//! buttons say nothing when they are pressed, and asking them on a timer
+//! would keep the cable busy.
 
 /// A screen whose brightness can be set.
 #[derive(Debug, Clone, PartialEq, Eq)]
