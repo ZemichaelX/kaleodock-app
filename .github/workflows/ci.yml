@@ -968,7 +968,9 @@ jobs:
       - name: UI stalls (fails on any over 1 s)
         if: always()
         shell: pwsh
-        run: ./scripts/ci/ui-stalls.ps1
+        # The freezes this job asks for (the app's own thread asleep, five
+        # seconds at a time) are listed, not judged; any other stall fails.
+        run: ./scripts/ci/ui-stalls.ps1 -Asked "$env:RUNNER_TEMP/island-pointer/asked-stalls.txt"
 
   recycle:
     # The page process recycle (docs/architecture.md, Memory): forced 10
