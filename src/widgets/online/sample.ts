@@ -1,12 +1,16 @@
 import type { HistoryDay, WeatherView } from "../../ipc/bindings";
-import type { OnlineCore } from "./core";
+import type { OnlineCore, Reading } from "./core";
 import { agenda, at } from "./fixtures/agenda";
+import { BUILD_NOW, passing, repo } from "./fixtures/builds";
 import deploys from "./fixtures/deploys.json";
+import { BLOGS, FEEDS_NOW, PAPERS, blogs, following, news, saved } from "./fixtures/feeds";
 import { forecast } from "./fixtures/forecast";
 import fixture from "./fixtures/github.json";
 import type { DeploysCore } from "./deploys";
+import type { FeedStories } from "./feeds";
 import type { GithubCore } from "./github";
 import { OBS_NOW, status } from "./fixtures/obs";
+import { PLACES_NOW, line } from "./fixtures/places";
 import rates from "./fixtures/rates.json";
 import { quietOnlineCore } from "./quiet";
 
@@ -87,10 +91,28 @@ const history: HistoryDay = {
   ].map(([year, text]) => ({ year: Number(year), text: String(text), link: "https://en.wikipedia.org/" })),
 };
 
+/** Stories as old now as they were when they were written down. */
+function stories(from: Reading<FeedStories>): Reading<FeedStories> {
+  const later = Date.now() - FEEDS_NOW;
+  const { feeds, stories: all } = from.value ?? { feeds: [], stories: [] };
+  const value = { feeds, stories: all.map((story) => ({ ...story, at: story.at === null ? null : story.at + later })) };
+  return { value, health: "good", updatedMs: Date.now(), nextMs: Date.now() + DAY };
+}
+
+/** The last minutes of answers, up to now. */
+function pings(): typeof line {
+  const later = Date.now() - PLACES_NOW;
+  const { samples, network } = line.value ?? { samples: [], network: null };
+  const value = { network, samples: samples.map(({ at: when, ms }) => ({ at: (when ?? 0) + later, ms })) };
+  return { value, health: "good", updatedMs: Date.now(), nextMs: Date.now() + DAY };
+}
+
+const papers = following(PAPERS, 0);
+
 /**
  * What the library's previews show (src/library/sample.ts): made-up
  * accounts, so browsing it goes nowhere online. A widget that starts with a
- * choice of the user's shows that choice.
+ * choice of the user's has made one (`picked`).
  */
 export const sampleOnlineCore: OnlineCore = {
   ...quietOnlineCore,
@@ -100,7 +122,12 @@ export const sampleOnlineCore: OnlineCore = {
     streak: () => Promise.resolve(fresh(github.streak)),
     pulls: () => Promise.resolve(fresh(github.pulls)),
     repos: () => Promise.resolve(fresh(github.repos)),
-    checks: () => Promise.resolve(fresh(github.checks)),
+    checks: (fullName) =>
+      Promise.resolve(
+        fullName === repo.fullName
+          ? fresh({ value: passing, health: "good", updatedMs: BUILD_NOW, nextMs: 0 } as const, BUILD_NOW)
+          : fresh(github.checks),
+      ),
     branches: () => Promise.resolve(fresh(github.branches)),
     stars: () => Promise.resolve(fresh(github.stars)),
   },
@@ -133,4 +160,16 @@ export const sampleOnlineCore: OnlineCore = {
     deploys: () => Promise.resolve(fresh(made.netlify.deploys, DEPLOYS_MS)),
   },
   weather: { ...quietOnlineCore.weather, read: () => Promise.resolve(weather()) },
+  feeds: {
+    ...quietOnlineCore.feeds,
+    stories: ([first]) => Promise.resolve(stories(papers.feeds.some((feed) => feed.url === first) ? news : blogs)),
+  },
+  latency: { ...quietOnlineCore.latency, trend: () => Promise.resolve(pings()) },
+  picked: {
+    buildStatus: repo,
+    headlines: papers,
+    rssFeed: following(BLOGS, 0),
+    readLater: saved,
+    latency: { host: "play.example.com" },
+  },
 };

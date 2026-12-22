@@ -1,3 +1,4 @@
+import "../design/allIcons";
 import { useEffect, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import type { CalendarView, WidgetKind, WidgetView, WidgetsView } from "../ipc/bindings";

@@ -1,6 +1,7 @@
 // The local widgets' tiles in the dock, which loads them with the first one
 // it shows (dock.tsx). Nothing here may import a widget or parts.tsx: it
 // would load all of them (tiles.test.ts).
+import "../../design/allIcons";
 import { useState } from "react";
 import type { ReactNode } from "react";
 import type { CalendarView } from "../../ipc/bindings";
@@ -8,7 +9,7 @@ import { localesOf } from "../../tray/clock";
 import { Glyph } from "./Glyph";
 import type { GlyphName } from "./Glyph";
 import { HOURS, standingHours, useUse } from "./activity";
-import { alarmStore, comingRings, ringingNow, stop } from "./alarms";
+import { alarmStore, comingRings, ringingNow } from "./alarms";
 import { convert as recode, guess, length } from "./base64";
 import { STAND, breakDay, breakStore } from "./breaks";
 import { WORDS, phase, useBreath } from "./breath";
@@ -33,6 +34,7 @@ import { signalIcon, speedNow, speedParts, speedText, useLinks, useRadios, wifiW
 import { countText as eventsText, eventsOn, useMonth } from "./month";
 import { lineOf, noteStore } from "./notes";
 import { stickyStore } from "./stickies";
+import { useAnswers } from "./rings";
 import { useStore } from "./store";
 import { nextSun } from "./sunday";
 import { useTick } from "./ticker";
@@ -146,15 +148,15 @@ function ClockTile({ calendar, frame, now: fixedNow }: TileProps) {
 }
 
 function AlarmTile({ id, calendar, core, frame, now: fixedNow }: TileProps) {
-  const [alarms, set] = useStore(alarmStore, id, undefined);
+  const [alarms] = useStore(alarmStore, id, undefined);
+  useAnswers(id, core.alarm);
   const now = useTick("minute", fixedNow);
   const ringing = ringingNow(alarms, now);
   if (ringing) {
     return frame({
       label: "Alarm ringing. Stop",
       onPress: () => {
-        set(stop);
-        void core.hush?.();
+        void core.alarm?.stop(id);
       },
       children: <Shown icon="alarm" figure={timeText(calendar, ringing.at)} words="Stop" />,
     });

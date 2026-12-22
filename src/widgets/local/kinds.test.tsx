@@ -17,7 +17,6 @@ function core(): LocalCore & { copied: string[] } {
     takeKeyboard: vi.fn(),
     searchCities: () => Promise.resolve<CityView[]>([]),
     setRings: () => Promise.resolve(),
-    hush: () => Promise.resolve(),
     copyText: (text) => {
       copied.push(text);
       return Promise.resolve();
