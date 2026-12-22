@@ -401,5 +401,17 @@ pub mod process {
             let result = unsafe { WaitForSingleObject(self.raw(), INFINITE) };
             result == WAIT_OBJECT_0
         }
+
+        /// Blocks until the process ends or `limit` passes. Returns whether
+        /// it ended.
+        #[must_use]
+        pub fn wait_for_exit_within(&self, limit: std::time::Duration) -> bool {
+            let ms = u32::try_from(limit.as_millis())
+                .unwrap_or(u32::MAX)
+                .min(INFINITE - 1);
+            // SAFETY: the handle is open with SYNCHRONIZE access.
+            let result = unsafe { WaitForSingleObject(self.raw(), ms) };
+            result == WAIT_OBJECT_0
+        }
     }
 }

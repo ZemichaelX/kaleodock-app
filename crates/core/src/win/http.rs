@@ -18,6 +18,8 @@ pub struct Response {
     /// The `Expires` and `Last-Modified` headers, as sent.
     pub expires: Option<String>,
     pub last_modified: Option<String>,
+    /// The response's `Date` header, as sent (`post_json` only).
+    pub date: Option<String>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -28,6 +30,17 @@ pub enum Error {
 
 fn header(
     headers: &windows::Web::Http::Headers::HttpContentHeaderCollection,
+    name: &str,
+) -> Option<String> {
+    let key = HSTRING::from(name);
+    if !headers.HasKey(&key).unwrap_or(false) {
+        return None;
+    }
+    headers.Lookup(&key).ok().map(|value| value.to_string())
+}
+
+fn response_header(
+    headers: &windows::Web::Http::Headers::HttpResponseHeaderCollection,
     name: &str,
 ) -> Option<String> {
     let key = HSTRING::from(name);
@@ -73,12 +86,13 @@ pub fn get(
         body,
         expires: header(&content_headers, "Expires"),
         last_modified: header(&content_headers, "Last-Modified"),
+        date: None,
     })
 }
 
 /// POSTs `body` as JSON to `url` with this `User-Agent`. Blocks until the
-/// answer: call it off the UI. Any status comes back as a [`Response`];
-/// only a host that can't be reached is an error.
+/// answer: call it off the UI. Any status comes back as a [`Response`],
+/// with the server's `Date`; only a host that can't be reached is an error.
 ///
 /// # Errors
 /// When Windows can't reach the host or the answer can't be read.
@@ -95,6 +109,10 @@ pub fn post_json(url: &str, user_agent: &str, body: &str) -> Result<Response, Er
         .PostAsync(&Uri::CreateUri(&HSTRING::from(url))?, &content)?
         .join()?;
     let status = response.StatusCode()?;
+    let date = response
+        .Headers()
+        .ok()
+        .and_then(|headers| response_header(&headers, "Date"));
     let answer = response.Content()?.ReadAsStringAsync()?.join()?.to_string();
     let _ = client.Close();
     Ok(Response {
@@ -102,5 +120,6 @@ pub fn post_json(url: &str, user_agent: &str, body: &str) -> Result<Response, Er
         body: answer,
         expires: None,
         last_modified: None,
+        date,
     })
 }

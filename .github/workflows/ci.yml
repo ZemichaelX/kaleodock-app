@@ -147,6 +147,45 @@ jobs:
           path: symbols/
           if-no-files-found: error
 
+  license-sandbox:
+    # Full tier. An installer that takes the site's "sandbox" tokens (Paddle
+    # sandbox keys) and never "live" ones, so the owner can test activation
+    # end to end before launch. Never released: release builds don't set
+    # the feature, and take "live" tokens only.
+    name: Windows installer for license testing (sandbox tokens)
+    runs-on: windows-2025
+    if: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.97.0
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm sidecar
+      - name: Clippy for the sandbox build
+        run: cargo clippy -p kaleo-dock --all-targets --features license-sandbox -- -D warnings
+      - name: Installer (sandbox tokens only)
+        run: pnpm tauri build --features license-sandbox
+        env:
+          # The same test public key as the other builds.
+          KALEO_LICENSE_PUBLIC_KEY: ${{ vars.KALEO_LICENSE_PUBLIC_KEY }}
+          # Optional: the site's preview deployment to ask (only previews
+          # sell sandbox keys), e.g. https://<preview>/api/license/. Unset,
+          # the build asks kaleodock.com, as a release build does.
+          KALEO_LICENSE_SANDBOX_API: ${{ vars.KALEO_LICENSE_SANDBOX_API }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kaleo-dock-installer-sandbox
+          path: target/release/bundle/nsis/*.exe
+          if-no-files-found: error
+
   smoke:
     name: Smoke (install, start, the taskbar hides and comes back, quit)
     needs: windows

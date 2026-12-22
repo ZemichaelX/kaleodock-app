@@ -2,10 +2,14 @@
 //! answers and where the trial stands. Pure logic, no network and no
 //! Windows calls; the app does the requests and the storage.
 //!
-//! A token is `base64url(payload).base64url(signature)`. The payload is the
-//! JSON of [`Claims`]. The site must sign the payload JSON bytes, that is
-//! the bytes the first part decodes to, with Ed25519. base64url is written
-//! without padding; padding is tolerated when reading.
+//! The site's code is the contract (docs/decisions.md; kaleodock-site,
+//! `src/lib/server/license.ts`). A token is `body.signature`: `body` is
+//! base64url of the JSON of [`Claims`], and `signature` is base64url of the
+//! Ed25519 signature of the `body` TEXT, as JWS does
+//! (`sign(null, Buffer.from(body))`). base64url is written without
+//! padding. `dev` is the hash of the device ID ([`device_hash`]): the site
+//! keeps only the hash. `crates/core/tests/license-vector.json`, made by
+//! `scripts/license-vector.mjs` the site's way, checks both.
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD_INDIFFERENT;
@@ -17,22 +21,29 @@ pub const TRIAL_DAYS: u32 = 7;
 pub const DAY_MS: i64 = 86_400_000;
 /// Re-validate when the last good check is older than this.
 pub const REVALIDATE_MS: i64 = DAY_MS;
+/// How far behind the latest time seen the clock may be before the latest
+/// time counts instead (a clock set back). Small corrections pass.
+pub const CLOCK_MARGIN_MS: i64 = 10 * 60_000;
+/// The characters a key is made of, as the site has them: no 0, 1, I, L,
+/// O or U, so nothing can be misread.
+pub const KEY_ALPHABET: &str = "23456789ABCDEFGHJKMNPQRSTVWXYZ";
 
 /// Characters in a key after "KD", dashes left out.
 const KEY_CHARS: usize = 16;
 /// The only token version this build reads.
 const TOKEN_VERSION: u32 = 1;
-/// The store tokens must come from.
-const LIVE: &str = "live";
 /// Salt for [`device_id`], so the ID is ours alone.
 const DEVICE_SALT: &str = "kaleo-dock/device/v1:";
+/// What the site puts before the device ID it hashes for `dev`.
+const DEVICE_HASH_PREFIX: &str = "device:";
 
-/// `KD-7Q4M-2XRT-9HCP-LW3B` from what the user typed or pasted.
+/// `KD-7Q4M-2XRT-9HCP-MW3B` from what the user typed or pasted.
 ///
-/// Trims, drops spaces, upper-cases and puts the dashes back: 16 letters or
-/// digits, with or without the "KD" prefix and the dashes. Dashes from word
-/// processors count as dashes. Letters are kept as typed, so O stays O and
-/// 0 stays 0. None when it can't be a key.
+/// Trims, drops spaces, upper-cases and puts the dashes back: 16 key
+/// characters ([`KEY_ALPHABET`]), with or without the "KD" prefix and the
+/// dashes. Dashes from word processors count as dashes. None when it can't
+/// be a key, which includes any 0, 1, I, L, O or U: the site has no such
+/// key.
 pub fn normalise_key(text: &str) -> Option<String> {
     let mut chars = String::with_capacity(KEY_CHARS + 2);
     for c in text.chars() {
@@ -49,6 +60,9 @@ pub fn normalise_key(text: &str) -> Option<String> {
         n if n == KEY_CHARS + 2 => chars.strip_prefix("KD")?,
         _ => return None,
     };
+    if !body.chars().all(|c| KEY_ALPHABET.contains(c)) {
+        return None;
+    }
     let mut key = String::from("KD");
     for (i, c) in body.chars().enumerate() {
         if i % 4 == 0 {
@@ -65,6 +79,24 @@ fn is_dash(c: char) -> bool {
     matches!(c, '-' | '\u{2010}'..='\u{2015}' | '\u{2212}')
 }
 
+/// The site's store a token comes from. Real keys are "live"; the site's
+/// previews sell test keys from Paddle's sandbox, "sandbox".
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Env {
+    Live,
+    Sandbox,
+}
+
+impl Env {
+    /// As the token's `env` has it.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Env::Live => "live",
+            Env::Sandbox => "sandbox",
+        }
+    }
+}
+
 /// What a signed activation token says.
 ///
 /// `iat` and `exp` are Unix time in seconds, as in a JWT.
@@ -74,9 +106,9 @@ pub struct Claims {
     pub v: u32,
     /// License ID on the site.
     pub lic: String,
-    /// Device ID the token was issued to.
+    /// [`device_hash`] of the device ID the token was issued to.
     pub dev: String,
-    /// Store environment, "live" for real keys.
+    /// Store environment: "live", or "sandbox" for test keys.
     pub env: String,
     /// Devices allowed on the key.
     pub max: u32,
@@ -97,22 +129,23 @@ pub enum TokenError {
     Version,
     #[error("token is for another PC")]
     Device,
-    #[error("token is not for the live store")]
-    NotLive,
+    #[error("token is for another store")]
+    Store,
     #[error("token has expired")]
     Expired,
 }
 
 /// Checks a token offline and returns what it says.
 ///
-/// The signature must cover the decoded payload JSON bytes (the site must
-/// sign exactly the bytes it then base64url-encodes as the first part).
-/// Then: `v` is 1, `dev` is `device`, `env` is "live" and `now_s` (Unix
+/// The signature must cover the first part's base64url text exactly as
+/// received (JWS style), not the JSON it decodes to. Then: `v` is 1, `dev`
+/// is [`device_hash`] of `device_id`, `env` is `env` and `now_s` (Unix
 /// seconds) is before `exp`.
 pub fn verify(
     token: &str,
     public_key: &[u8; 32],
-    device: &str,
+    device_id: &str,
+    env: Env,
     now_s: i64,
 ) -> Result<Claims, TokenError> {
     let mut parts = token.trim().split('.');
@@ -124,7 +157,7 @@ pub fn verify(
     let sig_bytes = decode(sig_b64).ok_or(TokenError::Malformed)?;
     let sig = Signature::from_slice(&sig_bytes).map_err(|_| TokenError::Malformed)?;
     let key = VerifyingKey::from_bytes(public_key).map_err(|_| TokenError::Signature)?;
-    key.verify_strict(&payload, &sig)
+    key.verify_strict(payload_b64.as_bytes(), &sig)
         .map_err(|_| TokenError::Signature)?;
 
     let version: VersionOnly =
@@ -133,11 +166,11 @@ pub fn verify(
         return Err(TokenError::Version);
     }
     let claims: Claims = serde_json::from_slice(&payload).map_err(|_| TokenError::Malformed)?;
-    if claims.dev != device {
+    if claims.dev != device_hash(device_id) {
         return Err(TokenError::Device);
     }
-    if claims.env != LIVE {
-        return Err(TokenError::NotLive);
+    if claims.env != env.as_str() {
+        return Err(TokenError::Store);
     }
     if now_s >= claims.exp {
         return Err(TokenError::Expired);
@@ -167,8 +200,8 @@ pub fn public_key(text: &str) -> Option<[u8; 32]> {
     Some(bytes)
 }
 
-/// Builds a token the way the site must: Ed25519 over the payload JSON
-/// bytes, then `base64url(payload).base64url(signature)` without padding.
+/// Builds a token the way the site does: base64url of the claims' JSON,
+/// then Ed25519 over that text, `body.signature` without padding.
 #[cfg(any(test, feature = "signing"))]
 pub fn sign(payload: &Claims, secret: &[u8; 32]) -> String {
     let json = serde_json::json!({
@@ -183,17 +216,33 @@ pub fn sign(payload: &Claims, secret: &[u8; 32]) -> String {
     sign_bytes(json.to_string().as_bytes(), secret)
 }
 
-/// Signs any payload bytes; [`sign`] and the tests use it.
+/// Signs any payload bytes the site's way; [`sign`] and the tests use it.
 #[cfg(any(test, feature = "signing"))]
 fn sign_bytes(payload: &[u8], secret: &[u8; 32]) -> String {
     use base64::engine::general_purpose::URL_SAFE_NO_PAD;
     use ed25519_dalek::{Signer as _, SigningKey};
-    let sig = SigningKey::from_bytes(secret).sign(payload);
-    format!(
-        "{}.{}",
-        URL_SAFE_NO_PAD.encode(payload),
-        URL_SAFE_NO_PAD.encode(sig.to_bytes())
-    )
+    let body = URL_SAFE_NO_PAD.encode(payload);
+    let sig = SigningKey::from_bytes(secret).sign(body.as_bytes());
+    format!("{body}.{}", URL_SAFE_NO_PAD.encode(sig.to_bytes()))
+}
+
+/// How many PCs a key is on, out of how many it allows, as the site says
+/// with its answers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+pub struct Devices {
+    pub used: u32,
+    pub max: u32,
+}
+
+/// The `devices` of a site answer, success or refusal: `{"devices":
+/// {"used": 2, "max": 3}}`. None when the body has none, or a `max` of 0.
+pub fn devices(body: &str) -> Option<Devices> {
+    #[derive(serde::Deserialize)]
+    struct Body {
+        devices: Option<Devices>,
+    }
+    let devices = serde_json::from_str::<Body>(body).ok()?.devices?;
+    (devices.max > 0).then_some(devices)
 }
 
 /// Why the site said no.
@@ -360,16 +409,149 @@ pub fn revalidate_due(last_check_ms: Option<i64>, now_ms: i64) -> bool {
 /// read back from it.
 pub fn device_id(machine: &str) -> String {
     use sha2::{Digest as _, Sha256};
-    use std::fmt::Write as _;
     let hash = Sha256::new()
         .chain_update(DEVICE_SALT)
         .chain_update(machine)
         .finalize();
-    let mut id = String::with_capacity(32);
-    for byte in hash.iter().take(16) {
-        let _ = write!(id, "{byte:02x}");
+    hex(hash.get(..16).unwrap_or_default())
+}
+
+/// What the site keeps of a device ID, and what a token's `dev` holds:
+/// lowercase hex SHA-256 of "device:" + the device ID the app sent.
+pub fn device_hash(device_id: &str) -> String {
+    use sha2::{Digest as _, Sha256};
+    let hash = Sha256::new()
+        .chain_update(DEVICE_HASH_PREFIX)
+        .chain_update(device_id)
+        .finalize();
+    hex(&hash)
+}
+
+fn hex(bytes: &[u8]) -> String {
+    use std::fmt::Write as _;
+    let mut text = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        let _ = write!(text, "{byte:02x}");
     }
-    id
+    text
+}
+
+/// The time the trial and a token's `exp` are judged by: `now_ms`, or, if
+/// the clock was set back more than [`CLOCK_MARGIN_MS`] behind the latest
+/// time seen (`high_water_ms`), that time less the margin.
+pub fn judged_now(now_ms: i64, high_water_ms: Option<i64>) -> i64 {
+    high_water_ms.map_or(now_ms, |high| {
+        now_ms.max(high.saturating_sub(CLOCK_MARGIN_MS))
+    })
+}
+
+/// The latest time seen, after seeing `now_ms`: it only moves forward.
+/// (Only the site's own time, after a good check, may move it back.)
+pub fn raise_high_water(high_water_ms: Option<i64>, now_ms: i64) -> i64 {
+    high_water_ms.map_or(now_ms, |high| high.max(now_ms))
+}
+
+/// When the trial started, never after `now_ms` (the judged time): a start
+/// in the future would make the trial endless. None is the first launch,
+/// which starts it now.
+pub fn trial_start(stored_ms: Option<i64>, now_ms: i64) -> i64 {
+    stored_ms.map_or(now_ms, |start| start.min(now_ms))
+}
+
+/// An HTTP `Date` header (IMF-fixdate, `Sun, 06 Nov 1994 08:49:37 GMT`) in
+/// ms since 1970. None for anything else, or a year before 1970.
+pub fn http_date_ms(text: &str) -> Option<i64> {
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    let mut parts = text.split_ascii_whitespace();
+    let (Some(weekday), Some(day), Some(month), Some(year), Some(time), Some("GMT"), None) = (
+        parts.next(),
+        parts.next(),
+        parts.next(),
+        parts.next(),
+        parts.next(),
+        parts.next(),
+        parts.next(),
+    ) else {
+        return None;
+    };
+    if weekday.len() != 4 || !weekday.ends_with(',') {
+        return None;
+    }
+    let day = digits(day, 2)?;
+    let month = i64::try_from(MONTHS.iter().position(|name| *name == month)? + 1).ok()?;
+    let year = digits(year, 4)?;
+    let mut clock = time.split(':');
+    let (Some(hour), Some(minute), Some(second), None) =
+        (clock.next(), clock.next(), clock.next(), clock.next())
+    else {
+        return None;
+    };
+    let (hour, minute, second) = (digits(hour, 2)?, digits(minute, 2)?, digits(second, 2)?);
+    if year < 1970
+        || !(1..=days_in_month(year, month)).contains(&day)
+        || hour > 23
+        || minute > 59
+        || second > 60
+    {
+        return None;
+    }
+    let days = days_from_civil(year, month, day);
+    Some((((days * 24 + hour) * 60 + minute) * 60 + second) * 1000)
+}
+
+/// Exactly `count` ASCII digits as a number.
+fn digits(text: &str, count: usize) -> Option<i64> {
+    if text.len() != count || !text.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    text.parse().ok()
+}
+
+fn days_in_month(year: i64, month: i64) -> i64 {
+    match month {
+        2 if year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    }
+}
+
+/// Days since 1970-01-01 of a date in the proleptic Gregorian calendar
+/// (Howard Hinnant's `days_from_civil`).
+fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
+    let year = if month <= 2 { year - 1 } else { year };
+    let era = year.div_euclid(400);
+    let year_of_era = year - era * 400;
+    let month_from_march = (month + 9) % 12;
+    let day_of_year = (153 * month_from_march + 2) / 5 + day - 1;
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    era * 146_097 + day_of_era - 719_468
+}
+
+/// The argument a copy started by the trial's end (or by "Start Kaleo
+/// Dock") gets: it waits for the copy that started it, `pid` created at
+/// `created` (Windows' 100 ns ticks), to finish quitting first.
+pub const AFTER_ARG: &str = "--after";
+
+/// The value that goes with [`AFTER_ARG`].
+pub fn after_value(pid: u32, created: u64) -> String {
+    format!("{pid}:{created}")
+}
+
+/// The copy to wait for, from this program's arguments: the value after
+/// [`AFTER_ARG`]. None when there is none or it doesn't read.
+pub fn after_from_args<I>(args: I) -> Option<(u32, u64)>
+where
+    I: IntoIterator,
+    I::Item: AsRef<str>,
+{
+    let mut args = args.into_iter();
+    args.find(|arg| arg.as_ref() == AFTER_ARG)?;
+    let value = args.next()?;
+    let (pid, created) = value.as_ref().split_once(':')?;
+    Some((pid.parse().ok()?, created.parse().ok()?))
 }
 
 #[cfg(test)]
@@ -392,7 +574,7 @@ mod tests {
         Claims {
             v: 1,
             lic: "lic_123".into(),
-            dev: DEVICE.into(),
+            dev: device_hash(DEVICE),
             env: "live".into(),
             max: 3,
             iat: NOW_S - 60,
@@ -417,25 +599,35 @@ mod tests {
 
     #[test]
     fn keys_are_normalised_from_what_people_type() {
-        let want = Some("KD-7Q4M-2XRT-9HCP-LW3B".to_owned());
-        assert_eq!(normalise_key("KD-7Q4M-2XRT-9HCP-LW3B"), want);
-        assert_eq!(normalise_key("  kd-7q4m-2xrt-9hcp-lw3b \n"), want);
-        assert_eq!(normalise_key("KD7Q4M2XRT9HCPLW3B"), want);
-        assert_eq!(normalise_key("7Q4M2XRT9HCPLW3B"), want);
-        assert_eq!(normalise_key("7q4m-2xrt-9hcp-lw3b"), want);
-        assert_eq!(normalise_key("KD 7Q4M 2XRT 9HCP LW3B"), want);
+        let want = Some("KD-7Q4M-2XRT-9HCP-MW3B".to_owned());
+        assert_eq!(normalise_key("KD-7Q4M-2XRT-9HCP-MW3B"), want);
+        assert_eq!(normalise_key("  kd-7q4m-2xrt-9hcp-mw3b \n"), want);
+        assert_eq!(normalise_key("KD7Q4M2XRT9HCPMW3B"), want);
+        assert_eq!(normalise_key("7Q4M2XRT9HCPMW3B"), want);
+        assert_eq!(normalise_key("7q4m-2xrt-9hcp-mw3b"), want);
+        assert_eq!(normalise_key("KD 7Q4M 2XRT 9HCP MW3B"), want);
         assert_eq!(
-            normalise_key("KD\u{2013}7Q4M\u{2013}2XRT\u{2013}9HCP\u{2013}LW3B"),
+            normalise_key("KD\u{2013}7Q4M\u{2013}2XRT\u{2013}9HCP\u{2013}MW3B"),
             want
         );
-        assert_eq!(normalise_key("\tKD-7Q4M-2XRT-9HCP-LW3B\r\n"), want);
+        assert_eq!(normalise_key("\tKD-7Q4M-2XRT-9HCP-MW3B\r\n"), want);
     }
 
     #[test]
-    fn keys_keep_letters_and_digits_as_typed() {
+    fn keys_with_characters_the_site_never_uses_are_refused() {
+        for c in ['0', '1', 'I', 'L', 'O', 'U', 'i', 'l', 'o', 'u'] {
+            let text = format!("KD-7Q4M-2XRT-9HCP-MW3{c}");
+            assert_eq!(normalise_key(&text), None, "{text}");
+        }
+        assert_eq!(normalise_key("KD-OOOO-0000-IIII-1111"), None);
+        // Every character of the alphabet is fine.
         assert_eq!(
-            normalise_key("KD-OOOO-0000-IIII-1111"),
-            Some("KD-OOOO-0000-IIII-1111".to_owned())
+            normalise_key("23456789ABCDEFGH"),
+            Some("KD-2345-6789-ABCD-EFGH".to_owned())
+        );
+        assert_eq!(
+            normalise_key("jkmnpqrstvwxyz22"),
+            Some("KD-JKMN-PQRS-TVWX-YZ22".to_owned())
         );
     }
 
@@ -443,64 +635,141 @@ mod tests {
     fn things_that_are_not_keys_are_refused() {
         assert_eq!(normalise_key(""), None);
         assert_eq!(normalise_key("   "), None);
-        assert_eq!(normalise_key("KD-7Q4M-2XRT-9HCP-LW3"), None);
-        assert_eq!(normalise_key("KD-7Q4M-2XRT-9HCP-LW3BX"), None);
-        assert_eq!(normalise_key("XX-7Q4M-2XRT-9HCP-LW3B"), None);
-        assert_eq!(normalise_key("KD-7Q4M-2XRT-9HCP-LW3_"), None);
-        assert_eq!(normalise_key("KD-7Q4M-2XRT-9HCP-LW3\u{df}"), None);
-        assert_eq!(normalise_key("KD-7Q4M-2XRT-9HCP-LW3\u{e9}"), None);
+        assert_eq!(normalise_key("KD-7Q4M-2XRT-9HCP-MW3"), None);
+        assert_eq!(normalise_key("KD-7Q4M-2XRT-9HCP-MW3BX"), None);
+        assert_eq!(normalise_key("XX-7Q4M-2XRT-9HCP-MW3B"), None);
+        assert_eq!(normalise_key("KD-7Q4M-2XRT-9HCP-MW3_"), None);
+        assert_eq!(normalise_key("KD-7Q4M-2XRT-9HCP-MW3\u{df}"), None);
+        assert_eq!(normalise_key("KD-7Q4M-2XRT-9HCP-MW3\u{e9}"), None);
         assert_eq!(normalise_key("https://kaleodock.com"), None);
     }
 
     #[test]
     fn a_good_token_verifies() {
         let token = sign(&claims(), &SECRET);
-        assert_eq!(verify(&token, &public(), DEVICE, NOW_S), Ok(claims()));
         assert_eq!(
-            verify(&format!("  {token}\n"), &public(), DEVICE, NOW_S),
+            verify(&token, &public(), DEVICE, Env::Live, NOW_S),
+            Ok(claims())
+        );
+        assert_eq!(
+            verify(&format!("  {token}\n"), &public(), DEVICE, Env::Live, NOW_S),
             Ok(claims())
         );
     }
 
     #[test]
-    fn tokens_are_written_without_padding_but_read_with_it() -> TestResult {
+    fn tokens_are_written_without_padding() -> TestResult {
         let token = sign(&claims(), &SECRET);
         assert!(!token.contains('='));
         let (payload, sig) = split(&token)?;
-        let padded = format!("{}.{}", pad(payload), pad(sig));
-        assert!(padded.contains('='));
-        assert_eq!(verify(&padded, &public(), DEVICE, NOW_S), Ok(claims()));
+        // A padded signature part still reads.
+        let padded_sig = format!("{payload}.{}", pad(sig));
+        assert!(padded_sig.contains('='));
+        assert_eq!(
+            verify(&padded_sig, &public(), DEVICE, Env::Live, NOW_S),
+            Ok(claims())
+        );
+        // Padding the payload changes the text the site signed.
+        let padded = format!("{}.{sig}", pad(payload));
+        if padded.contains('=') {
+            assert_eq!(
+                verify(&padded, &public(), DEVICE, Env::Live, NOW_S),
+                Err(TokenError::Signature)
+            );
+        }
         Ok(())
     }
 
     #[test]
-    fn the_signature_covers_the_payload_json_bytes() -> TestResult {
-        let json = concat!(
-            r#"{"v":1,"lic":"lic_123","dev":"0123456789abcdef0123456789abcdef","#,
-            r#""env":"live","max":3,"iat":1789999940,"exp":1792592000}"#
-        )
-        .as_bytes();
-        let sig =
-            ed25519_dalek::Signer::sign(&ed25519_dalek::SigningKey::from_bytes(&SECRET), json);
-        let token = format!(
-            "{}.{}",
-            base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(json),
-            base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(sig.to_bytes())
+    fn the_signature_covers_the_base64url_text() {
+        use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+        use ed25519_dalek::{Signer as _, SigningKey};
+        let json = format!(
+            concat!(
+                r#"{{"v":1,"lic":"lic_123","dev":"{}","#,
+                r#""env":"live","max":3,"iat":1789999940,"exp":1792592000}}"#
+            ),
+            device_hash(DEVICE)
         );
-        assert_eq!(verify(&token, &public(), DEVICE, NOW_S), Ok(claims()));
-        // Signing the base64url text instead does not verify.
-        let (payload, _) = split(&token)?;
-        let wrong = ed25519_dalek::Signer::sign(
-            &ed25519_dalek::SigningKey::from_bytes(&SECRET),
-            payload.as_bytes(),
+        let body = URL_SAFE_NO_PAD.encode(&json);
+        let key = SigningKey::from_bytes(&SECRET);
+        // As the site: sign(null, Buffer.from(body)).
+        let sig = key.sign(body.as_bytes());
+        let token = format!("{body}.{}", URL_SAFE_NO_PAD.encode(sig.to_bytes()));
+        assert_eq!(
+            verify(&token, &public(), DEVICE, Env::Live, NOW_S),
+            Ok(claims())
         );
-        let wrong = format!(
-            "{payload}.{}",
-            base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(wrong.to_bytes())
+        // Signing the decoded JSON bytes instead does not verify.
+        let wrong = key.sign(json.as_bytes());
+        let wrong = format!("{body}.{}", URL_SAFE_NO_PAD.encode(wrong.to_bytes()));
+        assert_eq!(
+            verify(&wrong, &public(), DEVICE, Env::Live, NOW_S),
+            Err(TokenError::Signature)
+        );
+    }
+
+    /// The vector made the site's way (scripts/license-vector.mjs): if the
+    /// app and the site drift on the signature, the device hash or the
+    /// claims, this fails.
+    #[test]
+    fn the_sites_test_vector_verifies() -> TestResult {
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Vector {
+            public_key: String,
+            device_id: String,
+            token: String,
+            now_s: i64,
+            claims: Claims,
+        }
+        let vector: Vector = serde_json::from_str(include_str!("../tests/license-vector.json"))?;
+        let key = public_key(&vector.public_key).ok_or("the vector's public key")?;
+        let got = verify(
+            &vector.token,
+            &key,
+            &vector.device_id,
+            Env::Live,
+            vector.now_s,
+        )?;
+        assert_eq!(got, vector.claims);
+        assert_eq!(got.v, 1);
+        assert_eq!(got.lic, "7d4f2c1a-3b5e-4f6a-8c9d-0e1f2a3b4c5d");
+        assert_eq!(got.dev, device_hash(&vector.device_id));
+        assert_eq!(
+            got.dev,
+            "c41241f7ac602464df1bd1952f8fb0f516f6134527ab2d4a1d45d4c255c888c4"
+        );
+        assert_eq!(got.env, "live");
+        assert_eq!(got.max, 3);
+        assert_eq!(got.iat, 1_790_000_000);
+        assert_eq!(got.exp, 1_790_000_000 + 30 * 86_400);
+        // The raw device ID is not what the token holds.
+        assert_ne!(got.dev, vector.device_id);
+        // Another PC, the sandbox store, and after exp: all refused.
+        assert_eq!(
+            verify(
+                &vector.token,
+                &key,
+                "6f2b8c1e9a7d4e3f8b6a0c2d4e6f8a1b",
+                Env::Live,
+                vector.now_s
+            ),
+            Err(TokenError::Device)
         );
         assert_eq!(
-            verify(&wrong, &public(), DEVICE, NOW_S),
-            Err(TokenError::Signature)
+            verify(
+                &vector.token,
+                &key,
+                &vector.device_id,
+                Env::Sandbox,
+                vector.now_s
+            ),
+            Err(TokenError::Store)
+        );
+        assert_eq!(
+            verify(&vector.token, &key, &vector.device_id, Env::Live, got.exp),
+            Err(TokenError::Expired)
         );
         Ok(())
     }
@@ -513,14 +782,26 @@ mod tests {
         let longer = token_with(|c| c.exp += 365 * 86_400);
         let (longer_payload, _) = split(&longer)?;
         assert_eq!(
-            verify(&format!("{longer_payload}.{sig}"), &public(), DEVICE, NOW_S),
+            verify(
+                &format!("{longer_payload}.{sig}"),
+                &public(),
+                DEVICE,
+                Env::Live,
+                NOW_S
+            ),
             Err(TokenError::Signature)
         );
 
         let other = token_with(|c| c.lic = "lic_999".into());
         let (_, other_sig) = split(&other)?;
         assert_eq!(
-            verify(&format!("{payload}.{other_sig}"), &public(), DEVICE, NOW_S),
+            verify(
+                &format!("{payload}.{other_sig}"),
+                &public(),
+                DEVICE,
+                Env::Live,
+                NOW_S
+            ),
             Err(TokenError::Signature)
         );
 
@@ -530,7 +811,13 @@ mod tests {
         }
         let flipped = String::from_utf8(flipped)?;
         assert_eq!(
-            verify(&format!("{payload}.{flipped}"), &public(), DEVICE, NOW_S),
+            verify(
+                &format!("{payload}.{flipped}"),
+                &public(),
+                DEVICE,
+                Env::Live,
+                NOW_S
+            ),
             Err(TokenError::Signature)
         );
 
@@ -538,7 +825,7 @@ mod tests {
             .verifying_key()
             .to_bytes();
         assert_eq!(
-            verify(&token, &stranger, DEVICE, NOW_S),
+            verify(&token, &stranger, DEVICE, Env::Live, NOW_S),
             Err(TokenError::Signature)
         );
         Ok(())
@@ -548,9 +835,32 @@ mod tests {
     fn tokens_for_other_pcs_stores_or_versions_are_refused() {
         assert_eq!(
             verify(
-                &token_with(|c| c.dev = "ffffffffffffffffffffffffffffffff".into()),
+                &token_with(|c| c.dev = device_hash("ffffffffffffffffffffffffffffffff")),
                 &public(),
                 DEVICE,
+                Env::Live,
+                NOW_S
+            ),
+            Err(TokenError::Device)
+        );
+        // The raw device ID, not its hash, is another PC too.
+        assert_eq!(
+            verify(
+                &token_with(|c| c.dev = DEVICE.into()),
+                &public(),
+                DEVICE,
+                Env::Live,
+                NOW_S
+            ),
+            Err(TokenError::Device)
+        );
+        // The hash is lowercase hex, as the site writes it.
+        assert_eq!(
+            verify(
+                &token_with(|c| c.dev = device_hash(DEVICE).to_uppercase()),
+                &public(),
+                DEVICE,
+                Env::Live,
                 NOW_S
             ),
             Err(TokenError::Device)
@@ -560,12 +870,19 @@ mod tests {
                 &token_with(|c| c.env = "test".into()),
                 &public(),
                 DEVICE,
+                Env::Live,
                 NOW_S
             ),
-            Err(TokenError::NotLive)
+            Err(TokenError::Store)
         );
         assert_eq!(
-            verify(&token_with(|c| c.v = 2), &public(), DEVICE, NOW_S),
+            verify(
+                &token_with(|c| c.v = 2),
+                &public(),
+                DEVICE,
+                Env::Live,
+                NOW_S
+            ),
             Err(TokenError::Version)
         );
         // A newer version with another shape is still a version error.
@@ -574,6 +891,7 @@ mod tests {
                 &sign_bytes(br#"{"v":2,"grant":"x"}"#, &SECRET),
                 &public(),
                 DEVICE,
+                Env::Live,
                 NOW_S
             ),
             Err(TokenError::Version)
@@ -581,16 +899,35 @@ mod tests {
     }
 
     #[test]
+    fn live_builds_take_live_tokens_and_sandbox_builds_sandbox_ones() {
+        let live = sign(&claims(), &SECRET);
+        let sandbox = token_with(|c| c.env = "sandbox".into());
+        assert!(verify(&live, &public(), DEVICE, Env::Live, NOW_S).is_ok());
+        assert_eq!(
+            verify(&sandbox, &public(), DEVICE, Env::Live, NOW_S),
+            Err(TokenError::Store)
+        );
+        assert_eq!(
+            verify(&sandbox, &public(), DEVICE, Env::Sandbox, NOW_S).map(|c| c.env),
+            Ok("sandbox".to_owned())
+        );
+        assert_eq!(
+            verify(&live, &public(), DEVICE, Env::Sandbox, NOW_S),
+            Err(TokenError::Store)
+        );
+    }
+
+    #[test]
     fn tokens_expire_at_exp() {
         let token = sign(&claims(), &SECRET);
         let exp = claims().exp;
-        assert!(verify(&token, &public(), DEVICE, exp - 1).is_ok());
+        assert!(verify(&token, &public(), DEVICE, Env::Live, exp - 1).is_ok());
         assert_eq!(
-            verify(&token, &public(), DEVICE, exp),
+            verify(&token, &public(), DEVICE, Env::Live, exp),
             Err(TokenError::Expired)
         );
         assert_eq!(
-            verify(&token, &public(), DEVICE, exp + 86_400),
+            verify(&token, &public(), DEVICE, Env::Live, exp + 86_400),
             Err(TokenError::Expired)
         );
     }
@@ -613,7 +950,7 @@ mod tests {
             "\u{1f600}.\u{1f600}".to_owned(),
         ] {
             assert_eq!(
-                verify(&bad, &public(), DEVICE, NOW_S),
+                verify(&bad, &public(), DEVICE, Env::Live, NOW_S),
                 Err(TokenError::Malformed),
                 "{bad:?}"
             );
@@ -621,7 +958,13 @@ mod tests {
         // Signed but not the claims JSON.
         for json in [&b"not json"[..], b"[1,2]", br#"{"v":1}"#, br#"{"v":"1"}"#] {
             assert_eq!(
-                verify(&sign_bytes(json, &SECRET), &public(), DEVICE, NOW_S),
+                verify(
+                    &sign_bytes(json, &SECRET),
+                    &public(),
+                    DEVICE,
+                    Env::Live,
+                    NOW_S
+                ),
                 Err(TokenError::Malformed)
             );
         }
@@ -729,8 +1072,8 @@ mod tests {
     #[test]
     fn request_body_is_exactly_key_and_device() {
         assert_eq!(
-            request_body("KD-7Q4M-2XRT-9HCP-LW3B", DEVICE),
-            r#"{"key":"KD-7Q4M-2XRT-9HCP-LW3B","deviceId":"0123456789abcdef0123456789abcdef"}"#
+            request_body("KD-7Q4M-2XRT-9HCP-MW3B", DEVICE),
+            r#"{"key":"KD-7Q4M-2XRT-9HCP-MW3B","deviceId":"0123456789abcdef0123456789abcdef"}"#
         );
         assert_eq!(
             request_body("a\"b", "c\\d"),
@@ -843,5 +1186,192 @@ mod tests {
         // SHA-256 of "kaleo-dock/device/v1:machine", not of "machine"
         // (bc020a35b7f9cb1382e7b534c68e3c53).
         assert_eq!(device_id("machine"), "c94d38e1113a16b9505b675018805745");
+    }
+
+    #[test]
+    fn the_device_hash_is_the_sites() {
+        // sha256("device:abc12345"), lowercase hex, as the site's deviceHash.
+        assert_eq!(
+            device_hash("abc12345"),
+            "0174a9fffb044b29ad1c14065bac9c370ecf139d5ee7d051b53ed7adf38e4296"
+        );
+        let hash = device_hash(DEVICE);
+        assert_eq!(hash.len(), 64);
+        assert!(hash.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f')));
+        assert_ne!(hash, device_hash("0123456789abcdef0123456789abcdee"));
+    }
+
+    #[test]
+    fn site_answers_in_the_sites_shapes() {
+        let activate = r#"{"ok":true,"token":"abc.def","expiresAt":"2027-01-21T00:00:00.000Z","devices":{"used":2,"max":3}}"#;
+        assert_eq!(answer(200, activate), Answer::Token("abc.def".into()));
+        assert_eq!(devices(activate), Some(Devices { used: 2, max: 3 }));
+        let deactivate = r#"{"ok":true,"released":true,"devices":{"used":1,"max":3}}"#;
+        assert_eq!(answer(200, deactivate), Answer::Done);
+        assert_eq!(devices(deactivate), Some(Devices { used: 1, max: 3 }));
+        let limit = r#"{"ok":false,"error":"device_limit","devices":{"used":3,"max":3}}"#;
+        assert_eq!(answer(409, limit), Answer::Refused(Refusal::DeviceLimit));
+        assert_eq!(devices(limit), Some(Devices { used: 3, max: 3 }));
+        let revoked = r#"{"ok":false,"error":"revoked"}"#;
+        assert_eq!(answer(403, revoked), Answer::Refused(Refusal::Revoked));
+        assert_eq!(devices(revoked), None);
+    }
+
+    #[test]
+    fn odd_devices_are_left_out() {
+        for body in [
+            "",
+            "<html>",
+            "{}",
+            r#"{"devices":null}"#,
+            r#"{"devices":{"used":1}}"#,
+            r#"{"devices":{"used":-1,"max":3}}"#,
+            r#"{"devices":{"used":1.5,"max":3}}"#,
+            r#"{"devices":{"used":"1","max":3}}"#,
+            r#"{"devices":{"used":0,"max":0}}"#,
+        ] {
+            assert_eq!(devices(body), None, "{body}");
+        }
+        assert_eq!(
+            devices(r#"{"devices":{"used":0,"max":3,"more":1}}"#),
+            Some(Devices { used: 0, max: 3 })
+        );
+    }
+
+    #[test]
+    fn a_clock_set_back_is_judged_by_the_latest_time_seen() {
+        let high = 1_800_000_000_000;
+        assert_eq!(judged_now(high, None), high);
+        // Ahead of the latest time: now counts.
+        assert_eq!(judged_now(high + 5, Some(high)), high + 5);
+        // A little behind, within the margin: now counts.
+        assert_eq!(judged_now(high - 60_000, Some(high)), high - 60_000);
+        assert_eq!(
+            judged_now(high - CLOCK_MARGIN_MS, Some(high)),
+            high - CLOCK_MARGIN_MS
+        );
+        // Far behind: the latest time less the margin.
+        assert_eq!(
+            judged_now(high - 3 * DAY_MS, Some(high)),
+            high - CLOCK_MARGIN_MS
+        );
+        assert_eq!(judged_now(i64::MIN, Some(i64::MIN)), i64::MIN);
+        assert_eq!(judged_now(0, Some(i64::MAX)), i64::MAX - CLOCK_MARGIN_MS);
+    }
+
+    #[test]
+    fn the_latest_time_seen_only_moves_forward() {
+        assert_eq!(raise_high_water(None, 5), 5);
+        assert_eq!(raise_high_water(Some(10), 5), 10);
+        assert_eq!(raise_high_water(Some(10), 15), 15);
+    }
+
+    #[test]
+    fn a_trial_set_back_three_days_still_ends_on_time() {
+        let start = 1_800_000_000_000;
+        let real_now = start + 6 * DAY_MS + 23 * 3_600_000;
+        // The PC saw `real_now`, then its clock went back three days.
+        let high = raise_high_water(Some(start), real_now);
+        let set_back = real_now - 3 * DAY_MS;
+        let judged = judged_now(set_back, Some(high));
+        assert!(matches!(
+            standing(false, start, judged),
+            Standing::Trial { day: 7, .. }
+        ));
+        let an_hour_later = judged_now(set_back + 3_600_000, Some(high));
+        // Still judged by the latest time, which hasn't moved: the trial
+        // can't run longer than its 7 days by setting the clock back.
+        assert_eq!(an_hour_later, high - CLOCK_MARGIN_MS);
+        let past_the_end = raise_high_water(Some(high), start + 7 * DAY_MS + CLOCK_MARGIN_MS);
+        assert_eq!(
+            standing(false, start, judged_now(set_back, Some(past_the_end))),
+            Standing::TrialEnded
+        );
+    }
+
+    #[test]
+    fn a_trial_start_in_the_future_is_now() {
+        let now = 1_800_000_000_000;
+        assert_eq!(trial_start(None, now), now);
+        assert_eq!(trial_start(Some(now - DAY_MS), now), now - DAY_MS);
+        assert_eq!(trial_start(Some(now + 365 * DAY_MS), now), now);
+        assert_eq!(trial_start(Some(i64::MAX), now), now);
+        // Clamped, the trial is on day 1 with 6 to go, not endless.
+        assert_eq!(
+            standing(false, trial_start(Some(i64::MAX), now), now),
+            Standing::Trial {
+                day: 1,
+                days_left: 6,
+                ends_ms: now + 7 * DAY_MS
+            }
+        );
+    }
+
+    #[test]
+    fn http_dates_are_read() {
+        assert_eq!(http_date_ms("Thu, 01 Jan 1970 00:00:00 GMT"), Some(0));
+        assert_eq!(
+            http_date_ms("Sun, 06 Nov 1994 08:49:37 GMT"),
+            Some(784_111_777_000)
+        );
+        assert_eq!(
+            http_date_ms("Tue, 22 Dec 2026 10:15:30 GMT"),
+            Some(1_797_934_530_000)
+        );
+        assert_eq!(
+            http_date_ms("Thu, 29 Feb 2024 23:59:59 GMT"),
+            Some(1_709_251_199_000)
+        );
+        assert_eq!(
+            http_date_ms("  Tue, 22 Dec 2026 10:15:30 GMT\r\n"),
+            Some(1_797_934_530_000)
+        );
+    }
+
+    #[test]
+    fn odd_http_dates_are_none() {
+        for text in [
+            "",
+            "yesterday",
+            "Tue, 22 Dec 2026 10:15:30",
+            "Tue, 22 Dec 2026 10:15:30 UTC",
+            "Tue, 22 Dec 2026 10:15:30 GMT extra",
+            "Tuesday, 22-Dec-26 10:15:30 GMT",
+            "Tue Dec 22 10:15:30 2026",
+            "Tue, 2 Dec 2026 10:15:30 GMT",
+            "Tue, 22 Dez 2026 10:15:30 GMT",
+            "Tue, 32 Dec 2026 10:15:30 GMT",
+            "Tue, 29 Feb 2026 10:15:30 GMT",
+            "Tue, 00 Dec 2026 10:15:30 GMT",
+            "Tue, 22 Dec 1969 10:15:30 GMT",
+            "Tue, 22 Dec 2026 24:00:00 GMT",
+            "Tue, 22 Dec 2026 10:60:00 GMT",
+            "Tue, 22 Dec 2026 10:15:61 GMT",
+            "Tue, 22 Dec 2026 10:15 GMT",
+            "Tue, 22 Dec 2026 10:15:30:00 GMT",
+            "Tue, 22 Dec +026 10:15:30 GMT",
+            "Tue, 22 Dec 2026 1a:15:30 GMT",
+        ] {
+            assert_eq!(http_date_ms(text), None, "{text}");
+        }
+    }
+
+    #[test]
+    fn the_copy_to_wait_for_is_read_from_the_arguments() {
+        let value = after_value(4242, 133_800_000_000_000_000);
+        assert_eq!(value, "4242:133800000000000000");
+        assert_eq!(
+            after_from_args(["kaleo-dock.exe", AFTER_ARG, value.as_str()]),
+            Some((4242, 133_800_000_000_000_000))
+        );
+        assert_eq!(after_from_args(["kaleo-dock.exe"]), None);
+        assert_eq!(after_from_args(["kaleo-dock.exe", AFTER_ARG]), None);
+        for bad in ["4242", "x:1", "1:x", "-1:5", "1:2:3", ""] {
+            assert_eq!(
+                after_from_args(["kaleo-dock.exe", AFTER_ARG, bad]),
+                None,
+                "{bad}"
+            );
+        }
     }
 }
