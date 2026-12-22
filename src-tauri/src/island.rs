@@ -64,8 +64,18 @@ struct State {
         reason = "read by pointer_entered, which the lead's sensor calls (docs/island-hover.md)"
     )]
     came: Option<fn(&AppHandle, bool)>,
-    /// The window takes the pointer now.
-    taking: bool,
+    /// Whether the window takes the pointer now.
+    reach: Reach,
+}
+
+/// What the window does with the pointer.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+enum Reach {
+    /// It lets the pointer through to what is under it.
+    #[default]
+    Through,
+    /// It takes the pointer: the page sees it.
+    Taking,
 }
 
 thread_local! {
@@ -152,7 +162,7 @@ fn place(app: &AppHandle) {
         state.pointer.moved(parts)
     });
     if let Some(hold) = hold {
-        apply(app, hold);
+        apply(app, &hold);
     }
 }
 
@@ -187,7 +197,7 @@ pub fn hit(parts: Vec<Part>, inside: bool) {
     .flatten() else {
         return;
     };
-    apply(&app, hold);
+    apply(&app, &hold);
 }
 
 /// The sensor saw the pointer come onto the surface (`pressed`: with a tap
@@ -207,7 +217,7 @@ pub fn pointer_entered(pressed: bool) {
         return;
     };
     let taking = hold == Hold::Taking;
-    apply(&app, hold);
+    apply(&app, &hold);
     if taking && let Some(came) = came {
         came(&app, pressed);
     }
@@ -234,30 +244,34 @@ pub fn open_link(link: &str) {
 }
 
 /// Makes the window and the sensor do what `hold` says.
-fn apply(app: &AppHandle, hold: Hold) {
+fn apply(app: &AppHandle, hold: &Hold) {
     // The sensor is taken out while it is called: arming it moves a
     // window, and nothing it sends back may find this state borrowed.
-    let Some((sensor, was)) = with(|state| (state.sensor.take(), state.taking)) else {
+    let Some((sensor, was)) = with(|state| (state.sensor.take(), state.reach)) else {
         return;
     };
     let Some(mut sensor) = sensor else {
         // No sensor: the window lets the pointer through, as it always has.
         return;
     };
-    let taking = hold == Hold::Taking;
-    match &hold {
+    let reach = if *hold == Hold::Taking {
+        Reach::Taking
+    } else {
+        Reach::Through
+    };
+    match hold {
         Hold::Watching(parts) => sensor.arm(parts),
         Hold::Through | Hold::Taking => sensor.disarm(),
     }
-    if taking != was
+    if reach != was
         && let Some(window) = app.get_webview_window(LABEL)
-        && let Err(err) = window.set_ignore_cursor_events(!taking)
+        && let Err(err) = window.set_ignore_cursor_events(reach == Reach::Through)
     {
-        warn!(%err, taking, "island: the pointer was not handed over");
+        warn!(%err, ?reach, "island: the pointer was not handed over");
     }
     with(|state| {
         state.sensor = Some(sensor);
-        state.taking = taking;
+        state.reach = reach;
     });
 }
 
@@ -325,7 +339,7 @@ fn refresh() {
     };
     // Hidden, nothing takes or watches the pointer.
     if let Some(hold) = with(|state| state.pointer.shown(show)) {
-        apply(&app, hold);
+        apply(&app, &hold);
     }
     if let Err(err) = IslandShown(show).emit_to(&app, LABEL) {
         warn!(%err, "island: the page was not told it shows");

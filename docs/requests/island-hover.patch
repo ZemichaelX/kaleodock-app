@@ -1,0 +1,419 @@
+diff --git a/crates/core/src/win/mod.rs b/crates/core/src/win/mod.rs
+index 4e5d993..a621652 100644
+--- a/crates/core/src/win/mod.rs
++++ b/crates/core/src/win/mod.rs
+@@ -31,6 +31,7 @@ pub mod ram;
+ pub mod recycle_bin;
+ pub mod rehide;
+ pub mod screen;
++pub mod sensor;
+ pub mod shadow;
+ pub mod shell_calls;
+ pub mod shell_window;
+diff --git a/crates/core/src/win/sensor.rs b/crates/core/src/win/sensor.rs
+new file mode 100644
+index 0000000..d05b730
+--- /dev/null
++++ b/crates/core/src/win/sensor.rs
+@@ -0,0 +1,145 @@
++//! The Island's pointer sensor (`crate::island`): a window that draws
++//! nothing and says when the pointer comes onto it. The Island's own
++//! window is larger than the Island and lets the pointer through, so a
++//! click beside the Island reaches what is under it; this window lies over
++//! the Island's surface meanwhile, shaped like it, and hands the pointer to
++//! the Island's window the moment it arrives.
++//!
++//! It is layered at an opacity of 1 in 255: Windows hit-tests a layered
++//! window by its shape, not by what it shows, so it takes the pointer
++//! while nothing of it can be seen. It never takes focus, has no web view
++//! and costs nothing while the pointer is elsewhere: no hook, no timer.
++
++use std::cell::Cell;
++
++use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, WPARAM};
++use windows::Win32::System::LibraryLoader::GetModuleHandleW;
++use windows::Win32::UI::WindowsAndMessaging::{
++    CreateWindowExW, DefWindowProcW, DestroyWindow, LWA_ALPHA, RegisterClassW,
++    SetLayeredWindowAttributes, WM_LBUTTONDOWN, WM_MOUSEMOVE, WNDCLASSW, WS_EX_LAYERED,
++    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
++};
++use windows::core::w;
++
++use super::popup;
++use crate::appbar::Rect;
++use crate::island::Sensor;
++
++/// The pointer came onto the watched parts: `pressed` when it came with a
++/// tap or a click, which the window that takes over will not see.
++pub type OnEnter = fn(pressed: bool);
++
++thread_local! {
++    // The window procedure has no user-data pointer here, so its state
++    // lives on the thread that made the window (the UI thread).
++    static ON_ENTER: Cell<Option<OnEnter>> = const { Cell::new(None) };
++    /// Where the pointer was when the sensor was last armed. Windows sends
++    /// a mouse move to a window that appears under a pointer at rest; a
++    /// move from that same spot is not the pointer arriving.
++    static AT_ARM: Cell<Option<(i32, i32)>> = const { Cell::new(None) };
++}
++
++pub struct PointerSensor {
++    hwnd: HWND,
++}
++
++unsafe extern "system" fn sensor_proc(
++    hwnd: HWND,
++    msg: u32,
++    wparam: WPARAM,
++    lparam: LPARAM,
++) -> LRESULT {
++    let pressed = msg == WM_LBUTTONDOWN;
++    if msg == WM_MOUSEMOVE || pressed {
++        let here = popup::pointer();
++        if (pressed || AT_ARM.get() != Some(here))
++            && let Some(on_enter) = ON_ENTER.get()
++        {
++            // The move that follows belongs to the window that takes over.
++            AT_ARM.set(Some(here));
++            on_enter(pressed);
++        }
++        return LRESULT(0);
++    }
++    // SAFETY: default handling for every other message; arguments pass
++    // through.
++    unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
++}
++
++impl PointerSensor {
++    /// Makes the sensor, hidden. `on_enter` is called on this thread. One
++    /// sensor per thread: a second one would take the first one's calls.
++    ///
++    /// # Errors
++    /// Windows refused the window.
++    pub fn create(on_enter: OnEnter) -> windows::core::Result<Self> {
++        // SAFETY: no arguments; the module handle of our own exe.
++        let instance = unsafe { GetModuleHandleW(None) }?;
++        let class_name = w!("KaleoDockSensor");
++        let class = WNDCLASSW {
++            lpfnWndProc: Some(sensor_proc),
++            hInstance: instance.into(),
++            lpszClassName: class_name,
++            ..Default::default()
++        };
++        // SAFETY: `class` is valid for the call. A second registration
++        // fails harmlessly (the class exists), so the result is not needed.
++        unsafe { RegisterClassW(&raw const class) };
++        // SAFETY: the class is registered above; all other arguments are
++        // plain values. Layered, never activated, no taskbar button.
++        let hwnd = unsafe {
++            CreateWindowExW(
++                WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
++                class_name,
++                w!("Kaleo Dock Island pointer"),
++                WS_POPUP,
++                0,
++                0,
++                0,
++                0,
++                None,
++                None,
++                Some(instance.into()),
++                None,
++            )
++        }?;
++        let sensor = Self { hwnd };
++        super::frameless::adopt(hwnd)?;
++        // SAFETY: plain values; `hwnd` is ours and layered. 1 in 255: the
++        // window takes the pointer and shows nothing.
++        unsafe { SetLayeredWindowAttributes(hwnd, COLORREF(0), 1, LWA_ALPHA) }?;
++        ON_ENTER.set(Some(on_enter));
++        Ok(sensor)
++    }
++}
++
++impl Sensor for PointerSensor {
++    fn arm(&mut self, parts: &[Rect]) {
++        let Some(bounds) = parts.iter().copied().reduce(|all, part| all.union(&part)) else {
++            self.disarm();
++            return;
++        };
++        AT_ARM.set(Some(popup::pointer()));
++        if popup::place(self.hwnd, bounds).is_err() {
++            return;
++        }
++        let shape: Vec<Rect> = parts
++            .iter()
++            .map(|part| part.offset(-bounds.left, -bounds.top))
++            .collect();
++        popup::clip_parts(self.hwnd, &shape);
++        popup::show(self.hwnd);
++    }
++
++    fn disarm(&mut self) {
++        popup::hide(self.hwnd);
++    }
++}
++
++impl Drop for PointerSensor {
++    fn drop(&mut self) {
++        ON_ENTER.set(None);
++        // SAFETY: `self.hwnd` is ours and destroyed once.
++        let _ = unsafe { DestroyWindow(self.hwnd) };
++    }
++}
+diff --git a/src-tauri/build.rs b/src-tauri/build.rs
+index 2a53512..2c7ca83 100644
+--- a/src-tauri/build.rs
++++ b/src-tauri/build.rs
+@@ -40,6 +40,8 @@ const COMMANDS: &[&str] = &[
+     "search_cities",
+     "widgets_take_keyboard",
+     "island_live",
++    "island_hit",
++    "island_open_link",
+     "read_minutes_to_full",
+     "open_dock_widget_menu",
+     "open_recycle_bin",
+diff --git a/src-tauri/capabilities/island.json b/src-tauri/capabilities/island.json
+index cde71ce..7d4c3e4 100644
+--- a/src-tauri/capabilities/island.json
++++ b/src-tauri/capabilities/island.json
+@@ -1,7 +1,7 @@
+ {
+   "$schema": "../gen/schemas/desktop-schema.json",
+   "identifier": "island",
+-  "description": "The Island's window: listen to core events, read what is playing, the tray (battery, Do Not Disturb), the apps and their icons and the time to a full battery, say when it has something live, and read solid or glass. Nothing else.",
++  "description": "The Island's window: listen to core events, read what is playing, the tray (battery, sound, Do Not Disturb), the apps and their icons and the time to a full battery, say when it has something live and which parts of it take the pointer, read solid or glass, and its hover level's controls: the media buttons, the volume, Do Not Disturb off and a meeting's https link. Nothing else.",
+   "windows": [
+     "island"
+   ],
+@@ -12,9 +12,14 @@
+     "allow-get-apps",
+     "allow-get-solid",
+     "allow-get-tray",
++    "allow-island-hit",
+     "allow-island-live",
++    "allow-island-open-link",
++    "allow-press-media-button",
+     "allow-read-agenda",
+     "allow-read-minutes-to-full",
+-    "allow-read-now-playing"
++    "allow-read-now-playing",
++    "allow-set-quiet",
++    "allow-set-volume"
+   ]
+ }
+diff --git a/src-tauri/permissions/autogenerated/island_hit.toml b/src-tauri/permissions/autogenerated/island_hit.toml
+new file mode 100644
+index 0000000..2693878
+--- /dev/null
++++ b/src-tauri/permissions/autogenerated/island_hit.toml
+@@ -0,0 +1,11 @@
++# Automatically generated - DO NOT EDIT!
++
++[[permission]]
++identifier = "allow-island-hit"
++description = "Enables the island_hit command without any pre-configured scope."
++commands.allow = ["island_hit"]
++
++[[permission]]
++identifier = "deny-island-hit"
++description = "Denies the island_hit command without any pre-configured scope."
++commands.deny = ["island_hit"]
+diff --git a/src-tauri/permissions/autogenerated/island_open_link.toml b/src-tauri/permissions/autogenerated/island_open_link.toml
+new file mode 100644
+index 0000000..ab5a77d
+--- /dev/null
++++ b/src-tauri/permissions/autogenerated/island_open_link.toml
+@@ -0,0 +1,11 @@
++# Automatically generated - DO NOT EDIT!
++
++[[permission]]
++identifier = "allow-island-open-link"
++description = "Enables the island_open_link command without any pre-configured scope."
++commands.allow = ["island_open_link"]
++
++[[permission]]
++identifier = "deny-island-open-link"
++description = "Denies the island_open_link command without any pre-configured scope."
++commands.deny = ["island_open_link"]
+diff --git a/src-tauri/src/app.rs b/src-tauri/src/app.rs
+index 3eb2690..c02c4db 100644
+--- a/src-tauri/src/app.rs
++++ b/src-tauri/src/app.rs
+@@ -280,6 +280,23 @@ fn build_and_run(
+             crate::now_playing::attach(app.handle());
+             crate::widgets::start(app.handle(), widgets);
+             crate::island::start(app.handle());
++            // The Island's window lets the pointer through; this watches its
++            // surface and hands the pointer over when it arrives.
++            match kaleo_core::win::sensor::PointerSensor::create(crate::island::pointer_entered) {
++                Ok(sensor) => crate::island::watch_pointer(Box::new(sensor), |app, pressed| {
++                    let told = tauri_specta::Event::emit_to(
++                        &crate::ipc::IslandPointer(pressed),
++                        app,
++                        crate::island::LABEL,
++                    );
++                    if let Err(err) = told {
++                        tracing::warn!(%err, "island: the page was not told the pointer came");
++                    }
++                }),
++                Err(err) => {
++                    tracing::warn!(%err, "island: no pointer sensor, so the Island only shows");
++                }
++            }
+             crate::calendar::start(app.handle());
+             dock::start(app.handle(), setup_taskbar, dock_settings, watchdog)?;
+             startup::mark("setup_done");
+diff --git a/src-tauri/src/ipc.rs b/src-tauri/src/ipc.rs
+index 2991e6b..3eaf68b 100644
+--- a/src-tauri/src/ipc.rs
++++ b/src-tauri/src/ipc.rs
+@@ -280,6 +280,12 @@ pub fn drag_escape<R: Runtime>(app: &AppHandle<R>) {
+ #[derive(Debug, Clone, Copy, Serialize, Deserialize, Type, Event)]
+ pub struct IslandShown(pub bool);
+ 
++/// The pointer came onto the Island while its window let clicks through
++/// (`true`: with a tap or a click the page did not see). The window takes
++/// the pointer from here; the page says where it is with `islandHit`.
++#[derive(Debug, Clone, Copy, Serialize, Deserialize, Type, Event)]
++pub struct IslandPointer(pub bool);
++
+ /// Windows' transparency effects were switched: `true` when they are off
+ /// and every surface is drawn solid (surface/cover), `false` back to glass.
+ /// Each page sets it on its root (`data-surface="solid"`), so whatever is on screen
+@@ -1355,6 +1361,42 @@ fn island_live(live: bool) {
+     let _ = live;
+ }
+ 
++/// The Island's page says which parts of its window the surface covers
++/// (none while nothing shows) and whether the pointer is on them. The
++/// window takes the pointer only there; everywhere else a click reaches
++/// what is under it.
++#[tauri::command]
++#[specta::specta]
++fn island_hit(parts: Vec<PxRect>, inside: bool) {
++    #[cfg(windows)]
++    crate::island::hit(
++        parts
++            .into_iter()
++            .map(|part| kaleo_core::island::Part {
++                x: part.x,
++                y: part.y,
++                width: part.width,
++                height: part.height,
++            })
++            .collect(),
++        inside,
++    );
++    #[cfg(not(windows))]
++    let _ = (parts, inside);
++}
++
++/// The Island's Join: opens a meeting's link in the default browser or
++/// app. Only a plain `https://` address is opened.
++#[tauri::command]
++#[specta::specta]
++#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
++fn island_open_link(link: String) {
++    #[cfg(windows)]
++    crate::island::open_link(&link);
++    #[cfg(not(windows))]
++    let _ = link;
++}
++
+ /// Minutes until the battery is full at the rate it charges now, for the
+ /// Island's Charging state; `None` while not charging or unknown (the rate
+ /// reads 0 for a few seconds after plug-in).
+@@ -2760,6 +2802,8 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
+         get_widgets,
+         widgets_drawn,
+         island_live,
++        island_hit,
++        island_open_link,
+         read_minutes_to_full,
+         move_widget,
+         drag_widget,
+@@ -2813,6 +2857,7 @@ fn events() -> tauri_specta::Events {
+         IconDragged,
+         FocusApps,
+         IslandShown,
++        IslandPointer,
+         KeepAwakeChanged,
+         KeysToDock,
+         NowPlayingChanged,
+diff --git a/src/ipc/bindings.ts b/src/ipc/bindings.ts
+index d90b6eb..84c76b1 100644
+--- a/src/ipc/bindings.ts
++++ b/src/ipc/bindings.ts
+@@ -269,6 +269,18 @@ export const commands = {
+ 	 *  closing (`false`): its window shows or hides.
+ 	 */
+ 	islandLive: (live: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("island_live", { live }, options),
++	/**
++	 *  The Island's page says which parts of its window the surface covers
++	 *  (none while nothing shows) and whether the pointer is on them. The
++	 *  window takes the pointer only there; everywhere else a click reaches
++	 *  what is under it.
++	 */
++	islandHit: (parts: PxRect[], inside: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("island_hit", { parts, inside }, options),
++	/**
++	 *  The Island's Join: opens a meeting's link in the default browser or
++	 *  app. Only a plain `https://` address is opened.
++	 */
++	islandOpenLink: (link: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("island_open_link", { link }, options),
+ 	/**
+ 	 *  Minutes until the battery is full at the rate it charges now, for the
+ 	 *  Island's Charging state; `None` while not charging or unknown (the rate
+@@ -405,6 +417,7 @@ export const events = {
+ 	flyoutChanged: makeEvent<FlyoutChanged_Serialize, FlyoutChanged_Deserialize>("flyout-changed"),
+ 	focusApps: makeEvent<FocusApps, FocusApps>("focus-apps"),
+ 	iconDragged: makeEvent<IconDragged_Serialize, IconDragged_Deserialize>("icon-dragged"),
++	islandPointer: makeEvent<IslandPointer, IslandPointer>("island-pointer"),
+ 	islandShown: makeEvent<IslandShown, IslandShown>("island-shown"),
+ 	keepAwakeChanged: makeEvent<KeepAwakeChanged_Serialize, KeepAwakeChanged_Deserialize>("keep-awake-changed"),
+ 	keysToDock: makeEvent<KeysToDock, KeysToDock>("keys-to-dock"),
+@@ -998,6 +1011,13 @@ export type IconSlot = {
+ /**  Where a mirrored icon can be dragged: the dock, or Hidden icons. */
+ export type IconWindow = "dock" | "hidden";
+ 
++/**
++ *  The pointer came onto the Island while its window let clicks through
++ *  (`true`: with a tap or a click the page did not see). The window takes
++ *  the pointer from here; the page says where it is with `islandHit`.
++ */
++export type IslandPointer = boolean;
++
+ /**
+  *  The Island's window was shown (`true`) or hidden, for a full-screen
+  *  app or because nothing is live: the page runs no animation while
+diff --git a/src/ipc/core.ts b/src/ipc/core.ts
+index 5c3dafe..ce7e88d 100644
+--- a/src/ipc/core.ts
++++ b/src/ipc/core.ts
+@@ -9,6 +9,7 @@ import type { NowPlayingCore } from "../widgets/NowPlayingWidget";
+ import type { WeatherCore } from "../widgets/WeatherWidget";
+ import type { AgendaCore } from "../widgets/NextEventWidget";
+ import type { IslandCore } from "../island/Island";
++import { physical } from "../island/shape";
+ import type { IconDragCore } from "../tray/useIconDrag";
+ import type {
+   WidgetsView,
+@@ -633,6 +634,17 @@ export const tauriIslandCore: IslandCore = {
+     events.islandShown.listen((event) => {
+       listener(event.payload);
+     }),
++  controls: {
++    hit: (parts, inside) => commands.islandHit(physical(parts, window.devicePixelRatio || 1), inside),
++    onPointer: (listener) =>
++      events.islandPointer.listen((event) => {
++        listener(event.payload);
++      }),
++    media: (button) => commands.pressMediaButton(button),
++    volume: (percent) => commands.setVolume(percent),
++    quietOff: () => commands.setQuiet(false),
++    open: (link) => commands.islandOpenLink(link),
++  },
+ };
+ 
+ /** The license window's core (src-tauri/src/license.rs). */
