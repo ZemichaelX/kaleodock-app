@@ -12,6 +12,8 @@ import type { WeatherCore } from "../widgets/WeatherWidget";
 import type { LocalCore } from "../widgets/local/core";
 import type { AgendaCore } from "../widgets/NextEventWidget";
 import type { IslandCore } from "../island/Island";
+import type { ToastCore } from "../notifications/ToastWindow";
+import type { Note } from "../notifications/types";
 import { physical } from "../island/shape";
 import type { IconDragCore } from "../tray/useIconDrag";
 import type {
@@ -51,6 +53,7 @@ import type {
   TrayTile,
   TrayView_Serialize as TrayView,
   WindowPreview,
+  ToastNote,
 } from "./bindings";
 
 export type {
@@ -663,6 +666,29 @@ export const tauriDockWidgetsCore: DockWidgetsCore = {
   nowPlaying: tauriWidgetsCore.nowPlaying,
   weather: tauriWidgetsCore.weather,
   local: tauriWidgetsCore.local,
+};
+
+/** A toast as the core gives it: a date that is no number shows as none. */
+const toastNote = (note: ToastNote | null): Note | null => (note ? { ...note, atMs: note.atMs ?? 0 } : null);
+
+/** The toast's window (src-tauri/src/notifications.rs). */
+export const tauriToastCore: ToastCore = {
+  read: () => commands.toastNow().then(toastNote),
+  listen: (next) =>
+    events.notificationToast.listen((event) => {
+      next(toastNote(event.payload));
+    }),
+  act: (id, action) => commands.toastAction(id, action),
+  dismiss: (id) => commands.toastDismiss(id),
+  done: () => commands.toastDone(),
+  surface: (parts, resting) => commands.toastHit(physical(parts, window.devicePixelRatio || 1), resting),
+  onInput: (listener) =>
+    events.toastInput.listen((event) => {
+      // The core speaks in the window's physical pixels.
+      const ratio = window.devicePixelRatio || 1;
+      listener({ ...event.payload, x: event.payload.x / ratio, y: event.payload.y / ratio });
+    }),
+  leave: () => commands.toastLeave(),
 };
 
 /** The Island: what plays, and its window shown or hidden. */

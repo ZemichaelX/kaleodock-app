@@ -1578,6 +1578,151 @@ fn island_hit(parts: Vec<PxRect>, resting: bool) {
     drop((parts, resting));
 }
 
+/// One of Kaleo's own notifications, as its toast shows it.
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ToastNote {
+    pub id: u32,
+    pub source: ToastSource,
+    pub title: String,
+    pub body: String,
+    /// When it was posted (for an alarm: when it was set for), ms since 1970.
+    pub at_ms: f64,
+    pub actions: Vec<ToastAction>,
+    /// Its toast has no time of its own and no close (an alarm that rings).
+    pub stays: bool,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum ToastSource {
+    Timer,
+    Focus,
+    Shelf,
+    Moment,
+    Trial,
+    Alarm,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+pub struct ToastAction {
+    pub label: String,
+    pub id: String,
+}
+
+#[cfg(windows)]
+impl From<kaleo_core::notifications::Note> for ToastNote {
+    fn from(note: kaleo_core::notifications::Note) -> Self {
+        use kaleo_core::notifications::Source;
+        Self {
+            // Kaleo's own count since the dock started: it fits.
+            id: u32::try_from(note.id).unwrap_or(u32::MAX),
+            source: match note.source {
+                Source::Timer => ToastSource::Timer,
+                Source::Focus => ToastSource::Focus,
+                Source::Shelf => ToastSource::Shelf,
+                Source::Moment => ToastSource::Moment,
+                Source::Trial => ToastSource::Trial,
+                Source::Alarm => ToastSource::Alarm,
+            },
+            title: note.title,
+            body: note.body,
+            #[allow(clippy::cast_precision_loss, reason = "a date in ms is far below 2^53")]
+            at_ms: note.at_ms as f64,
+            actions: note
+                .actions
+                .into_iter()
+                .map(|action| ToastAction {
+                    label: action.label,
+                    id: action.id,
+                })
+                .collect(),
+            stays: note.stays,
+        }
+    }
+}
+
+/// The toast to show in the toast's window, or none.
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+pub struct NotificationToast(pub Option<ToastNote>);
+
+/// What the pointer did on the toast. Its window never takes the pointer:
+/// a sensor cut to the toast does, as for the Island.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, Type, Event)]
+pub struct ToastInput(pub IslandInput);
+
+/// The toast that shows now, for its page when it loads.
+#[tauri::command]
+#[specta::specta]
+fn toast_now() -> Option<ToastNote> {
+    #[cfg(windows)]
+    return crate::notifications::toast().map(Into::into);
+    #[cfg(not(windows))]
+    None
+}
+
+/// The toast's page says where the toast's box is in its window (none
+/// while no toast shows; `resting` with none: nothing is drawn any more).
+/// The sensor takes the pointer only there, and the window shows only
+/// while there is something drawn.
+#[tauri::command]
+#[specta::specta]
+fn toast_hit(parts: Vec<PxRect>, resting: bool) {
+    #[cfg(windows)]
+    crate::notifications::hit(
+        parts
+            .into_iter()
+            .map(|part| kaleo_core::island::Part {
+                x: part.x,
+                y: part.y,
+                width: part.width,
+                height: part.height,
+            })
+            .collect(),
+        resting,
+    );
+    #[cfg(not(windows))]
+    drop((parts, resting));
+}
+
+/// One of the toast's buttons was pressed.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn toast_action(id: u32, action: String) {
+    #[cfg(windows)]
+    crate::notifications::act(u64::from(id), &action);
+    #[cfg(not(windows))]
+    let _ = (id, action);
+}
+
+/// The toast's time ran out, or it was closed.
+#[tauri::command]
+#[specta::specta]
+fn toast_done() {
+    #[cfg(windows)]
+    crate::notifications::toast_done();
+}
+
+/// The toast's notification is dismissed (its own Dismiss button).
+#[tauri::command]
+#[specta::specta]
+fn toast_dismiss(id: u32) {
+    #[cfg(windows)]
+    crate::notifications::dismiss(&[kaleo_core::notifications::ItemKey::Kaleo(u64::from(id))]);
+    #[cfg(not(windows))]
+    let _ = id;
+}
+
+/// Esc on the toast while it has the keyboard: the keyboard goes back to
+/// the app that had it.
+#[tauri::command]
+#[specta::specta]
+fn toast_leave() {
+    #[cfg(windows)]
+    crate::notifications::leave();
+}
+
 /// The Island's full panel opened (`true`) or closed. Open, the Island
 /// takes the keyboard (Esc, the arrow keys, and a click elsewhere closes
 /// it); the answer says whether Windows agreed. Closed, the keyboard goes
@@ -3598,6 +3743,12 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         island_hit,
         island_panel,
         island_open_link,
+        toast_now,
+        toast_hit,
+        toast_action,
+        toast_done,
+        toast_dismiss,
+        toast_leave,
         read_minutes_to_full,
         move_widget,
         drag_widget,
@@ -3688,6 +3839,8 @@ fn events() -> tauri_specta::Events {
         IslandShown,
         IslandInput,
         IslandPanelClosed,
+        NotificationToast,
+        ToastInput,
         KeepAwakeChanged,
         KeysToDock,
         NowPlayingChanged,

@@ -352,16 +352,56 @@ fn start_island(app: &tauri::AppHandle) {
     });
 }
 
-/// Starts Kaleo's own notifications and the bell's list. Until the list
-/// and the toast have their window and their IPC, a change is only
-/// counted in the log.
+/// Starts Kaleo's own notifications, the bell's list and the toast. The
+/// toast's window never takes the pointer: a sensor of its own takes it
+/// on the toast only, and the toast's page is told what the pointer did.
 #[cfg(windows)]
 fn start_notifications(app: &tauri::AppHandle) {
+    use crate::notifications::Told;
+    let sensor = kaleo_core::win::sensor::PointerSensor::start(crate::notifications::pointer_input)
+        .map_err(|err| {
+            tracing::warn!(%err, "toast: no pointer sensor, so a toast can't be pressed");
+        })
+        .ok()
+        .map(|sensor| Box::new(sensor) as Box<dyn kaleo_core::island::Sensor>);
     crate::notifications::start(
         app,
-        |_, told| tracing::debug!(?told, "notifications: changed"),
+        |app, told| {
+            let sent = match told {
+                Told::Toast(note) => tauri_specta::Event::emit_to(
+                    &crate::ipc::NotificationToast(note.map(Into::into)),
+                    app,
+                    crate::notifications::TOAST,
+                ),
+                Told::Input(input) => tauri_specta::Event::emit_to(
+                    &crate::ipc::ToastInput(input.into()),
+                    app,
+                    crate::notifications::TOAST,
+                ),
+                // The Alarm widgets' core answers the alarm; it then says
+                // which still ring (`notifications::alarms_ringing`).
+                Told::Alarm { widget, snooze } => {
+                    answer_alarm(app, widget, snooze);
+                    Ok(())
+                }
+                // The bell and the list have no window yet.
+                Told::Bell(_) | Told::Action { .. } => Ok(()),
+            };
+            if let Err(err) = sent {
+                tracing::warn!(%err, "notifications: a page was not told");
+            }
+        },
         Some(Box::new(kaleo_core::win::notifications::WindowsListener)),
+        sensor,
     );
+}
+
+/// Stop or Snooze in an alarm's toast. The Alarm widgets' core (lane 2,
+/// `crate::local::ring::answer`) does it and then says which alarms still
+/// ring; until that core is in the tree this only logs.
+#[cfg(windows)]
+fn answer_alarm(_app: &tauri::AppHandle, widget: u32, snooze: bool) {
+    tracing::info!(widget, snooze, "alarms: answered from the toast");
 }
 
 fn build_and_run(
