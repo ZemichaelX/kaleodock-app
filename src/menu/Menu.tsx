@@ -3,18 +3,39 @@ import type { KeyboardEvent } from "react";
 import { Icon } from "../design/Icon";
 import type { IconName } from "../design/icons";
 import { lookAttributes } from "../design/look";
-import type { MenuCore, MenuIcon, MenuView } from "../ipc/core";
+import type { MenuCore, MenuIcon, MenuItem, MenuSection, MenuView } from "../ipc/core";
 import "./Menu.css";
 
-/** Each menu icon's Kitset drawing (mapping.json: Document, Desktop, Pin, Pin off, Dismiss, Checkmark). */
+/**
+ * Each menu icon's Kitset drawing (mapping.json: Document, Desktop, Pin, Pin off, Dismiss, Checkmark;
+ * the jump list's folder, web page, private window and End task from Figma 826:35045).
+ */
 const MENU_ICONS: Record<Exclude<MenuIcon, "none">, IconName> = {
   document: "file",
+  folder: "folder-open",
+  web: "globe",
+  private: "eye-off",
   desktop: "monitor",
   pin: "pin",
   pinOff: "pin-off",
   dismiss: "close",
+  endTask: "close-circle",
   check: "check",
 };
+
+/** Parts as drawn: scrolling parts that follow one another share one area. */
+type Block = { scrolls: false; section: MenuSection } | { scrolls: true; sections: MenuSection[] };
+
+function blocks(sections: MenuSection[]): Block[] {
+  const out: Block[] = [];
+  for (const section of sections) {
+    const last = out.at(-1);
+    if (section.scrolls && last?.scrolls) last.sections.push(section);
+    else if (section.scrolls) out.push({ scrolls: true, sections: [section] });
+    else out.push({ scrolls: false, section });
+  }
+  return out;
+}
 
 /** The menu from the core, and the latest one only. */
 function useMenu(core: MenuCore): MenuView | null {
@@ -117,37 +138,77 @@ export function Menu({ core }: MenuProps) {
         }
       }}
     >
-      {menu.sections.map((section, index) => (
-        <div className="menu-part" key={`${String(menu.seq)}-${String(index)}`} role="group">
-          {index > 0 && <div className="menu-divider" role="separator" />}
-          {section.heading && <div className="menu-heading">{section.heading}</div>}
-          {section.items.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              role="menuitem"
-              className="menu-row"
-              aria-label={item.label}
-              aria-keyshortcuts={item.hint ? item.hint.replaceAll(" + ", "+") : undefined}
-              onClick={() => {
-                choose(item.id);
-              }}
-              onPointerMove={(event) => {
-                // Hover and keyboard share one highlight, as in Windows.
-                if (document.activeElement !== event.currentTarget) event.currentTarget.focus();
-              }}
-            >
-              {item.icon === "none" ? (
-                <span className="menu-icon" aria-hidden="true" />
-              ) : (
-                <Icon name={MENU_ICONS[item.icon]} size={16} className="menu-icon" />
-              )}
-              <span className="menu-label">{item.label}</span>
-              {item.hint && <span className="menu-hint">{item.hint}</span>}
-            </button>
-          ))}
-        </div>
+      {blocks(menu.sections).map((block, index) => {
+        const key = `${String(menu.seq)}-${String(index)}`;
+        const divider = index > 0 && <div className="menu-divider" role="separator" />;
+        if (!block.scrolls) {
+          return (
+            <div className="menu-part" key={key}>
+              {divider}
+              <Part section={block.section} choose={choose} />
+            </div>
+          );
+        }
+        return (
+          <div className="menu-part menu-files" key={key}>
+            {divider}
+            <div className="menu-scroll">
+              {block.sections.map((section, at) => (
+                <Part key={String(at)} section={section} choose={choose} />
+              ))}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+interface PartProps {
+  section: MenuSection;
+  choose: (id: number | null) => void;
+}
+
+/** One part of a menu: its heading, if it has one, and its rows. */
+function Part({ section, choose }: PartProps) {
+  return (
+    <div role="group" aria-label={section.heading ?? undefined}>
+      {section.heading && <div className="menu-heading">{section.heading}</div>}
+      {section.items.map((item) => (
+        <Row key={item.id} item={item} choose={choose} />
       ))}
     </div>
+  );
+}
+
+interface RowProps {
+  item: MenuItem;
+  choose: (id: number | null) => void;
+}
+
+function Row({ item, choose }: RowProps) {
+  return (
+    <button
+      type="button"
+      role="menuitem"
+      className="menu-row"
+      aria-label={item.label}
+      aria-keyshortcuts={item.hint ? item.hint.replaceAll(" + ", "+") : undefined}
+      onClick={() => {
+        choose(item.id);
+      }}
+      onPointerMove={(event) => {
+        // Hover and keyboard share one highlight, as in Windows.
+        if (document.activeElement !== event.currentTarget) event.currentTarget.focus();
+      }}
+    >
+      {item.icon === "none" ? (
+        <span className="menu-icon" aria-hidden="true" />
+      ) : (
+        <Icon name={MENU_ICONS[item.icon]} size={16} className="menu-icon" />
+      )}
+      <span className="menu-label">{item.label}</span>
+      {item.hint && <span className="menu-hint">{item.hint}</span>}
+    </button>
   );
 }

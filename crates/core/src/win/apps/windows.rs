@@ -313,6 +313,18 @@ fn identify(hwnd: HWND, pid: u32, cache: &mut ProcessCache) -> Identity {
     Identity { aumid, exe }
 }
 
+/// The process of the app a window belongs to: the window's own, or for a
+/// Store app's frame, the app inside it. A frame with no app inside gives
+/// the frame's host (`ApplicationFrameHost`).
+pub fn app_pid(hwnd: HWND) -> u32 {
+    let pid = window_pid(hwnd);
+    if class_name(hwnd) == "ApplicationFrameWindow" {
+        core_window_pid(hwnd, pid).unwrap_or(pid)
+    } else {
+        pid
+    }
+}
+
 fn core_window_pid(frame: HWND, frame_pid: u32) -> Option<u32> {
     let mut found: (u32, u32) = (frame_pid, 0);
     // SAFETY: `find_core` matches WNDENUMPROC and `found` outlives the call.

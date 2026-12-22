@@ -24,7 +24,7 @@ use std::time::Duration;
 
 use kaleo_core::appbar::Rect;
 use kaleo_core::flyout::place;
-use kaleo_core::menu::{Part, RADIUS_DIP, WIDTH_DIP, height_dip};
+use kaleo_core::menu::{APP_WIDTH_DIP, Part, RADIUS_DIP, WIDTH_DIP, fitted_height_dip, room_dip};
 use kaleo_core::settings::DockHide;
 use kaleo_core::win::popup;
 use kaleo_core::win::shadow::SurfaceShadow;
@@ -373,9 +373,17 @@ impl Menus {
             .map(|section| Part {
                 heading: section.heading.is_some(),
                 rows: section.items.len(),
+                scrolls: section.scrolls,
             })
             .collect();
-        let size = (WIDTH_DIP, height_dip(&parts));
+        // An app's menu is wider, for its jump list (Figma 826:35045).
+        let width = if matches!(owner, Owner::App(_)) {
+            APP_WIDTH_DIP
+        } else {
+            WIDTH_DIP
+        };
+        let room = room_dip(dock.edge, dock.glass, dock.monitor, dock.scale);
+        let size = (width, fitted_height_dip(&parts, room));
         let rect = place(
             dock.edge,
             dock.glass,
@@ -516,6 +524,7 @@ pub fn open_dock_menu(app: &AppHandle, keyboard: bool) {
         .collect();
     let sections = vec![MenuSection {
         heading: None,
+        scrolls: false,
         items: [
             items,
             vec![
@@ -596,6 +605,7 @@ pub fn open_clock_menu(app: &AppHandle, anchor: PxRect, keyboard: bool) {
     let seconds = crate::tray::current().is_some_and(|tray| tray.clock.seconds);
     let sections = vec![MenuSection {
         heading: None,
+        scrolls: false,
         items: vec![
             MenuItem {
                 id: CLOCK_SECONDS,
@@ -696,6 +706,7 @@ pub fn open_widget_menu(
         Owner::Widget(id),
         vec![MenuSection {
             heading: None,
+            scrolls: false,
             items,
         }],
         Anchor::Pointer,
@@ -726,6 +737,7 @@ pub fn open_dock_widget_menu(
         Owner::Widget(id),
         vec![MenuSection {
             heading: None,
+            scrolls: false,
             items: vec![MenuItem {
                 id: UNPIN_WIDGET,
                 label: "Unpin from dock".into(),

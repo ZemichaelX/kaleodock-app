@@ -1124,16 +1124,22 @@ fn open_app_menu(key: String, anchor: PxRect, keyboard: bool, window_menu: bool)
 }
 
 /// A 16 px icon in a menu row (Kitset, design/kitset). `Check` marks a
-/// setting row that is on.
+/// setting row that is on. A jump list item gets `Document`, `Folder` or
+/// `Web` by what it opens; a task gets `Desktop`, or `Private` for one
+/// that opens a private window; End task gets `EndTask` (Figma 826:35045).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub enum MenuIcon {
     None,
     Document,
+    Folder,
+    Web,
+    Private,
     Desktop,
     Pin,
     PinOff,
     Dismiss,
+    EndTask,
     Check,
 }
 
@@ -1148,12 +1154,16 @@ pub struct MenuItem {
     pub hint: Option<String>,
 }
 
-/// A part of a menu; parts are separated by dividers.
+/// A part of a menu; parts are separated by dividers. Scrolling parts
+/// that follow one another (an app's file groups: Pinned, Recent and its
+/// own) share one area with no divider between them, which scrolls when
+/// the menu is taller than the room it has.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct MenuSection {
     pub heading: Option<String>,
     pub items: Vec<MenuItem>,
+    pub scrolls: bool,
 }
 
 /// The menu on screen. `seq` changes with every menu; the UI answers

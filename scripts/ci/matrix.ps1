@@ -8,8 +8,11 @@
 # Small test apps are built here with the .NET Framework compiler, one exe
 # per app so the dock groups each on its own: ProbeA and ProbeB (one
 # window), ProbeTwo (two windows), ProbeFlash (flashes on request),
-# ProbeHang (stops answering for 7 s on request) and ProbeChurn (a second
-# window opens and closes every 400 ms without taking the front).
+# ProbeHang (stops answering for 7 s on request), ProbeChurn (a second
+# window opens and closes every 400 ms without taking the front) and
+# ProbeJump (an AppUserModelID of its own on its window, and a jump list
+# task, "Open ProbeB", set with ICustomDestinationList as any app sets one;
+# "ProbeJump.exe --unlist" deletes the list again).
 param(
     [Parameter(Mandatory)] [string]$Installer,
     [int]$Runs = 20,
@@ -175,6 +178,109 @@ using System.Windows.Forms;
 class Quiet : Form {
     protected override bool ShowWithoutActivation { get { return true; } }
 }
+// What ProbeJump needs to set its jump list the way apps do (shobjidl.h).
+[StructLayout(LayoutKind.Sequential, Pack = 4)]
+struct PropertyKey {
+    public Guid Fmtid; public uint Pid;
+    public PropertyKey(Guid fmtid, uint pid) { Fmtid = fmtid; Pid = pid; }
+}
+[StructLayout(LayoutKind.Sequential)]
+struct PropVariant { public ushort Vt; public ushort R1; public ushort R2; public ushort R3; public IntPtr P; public IntPtr P2; }
+[ComImport, Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IPropertyStore {
+    void GetCount(out uint count);
+    void GetAt(uint index, out PropertyKey key);
+    void GetValue(ref PropertyKey key, out PropVariant value);
+    void SetValue(ref PropertyKey key, ref PropVariant value);
+    void Commit();
+}
+[ComImport, Guid("000214F9-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IShellLinkW {
+    void GetPath(IntPtr file, int max, IntPtr data, uint flags);
+    void GetIDList(out IntPtr list);
+    void SetIDList(IntPtr list);
+    void GetDescription(IntPtr name, int max);
+    void SetDescription([MarshalAs(UnmanagedType.LPWStr)] string name);
+    void GetWorkingDirectory(IntPtr dir, int max);
+    void SetWorkingDirectory([MarshalAs(UnmanagedType.LPWStr)] string dir);
+    void GetArguments(IntPtr args, int max);
+    void SetArguments([MarshalAs(UnmanagedType.LPWStr)] string args);
+    void GetHotkey(out ushort key);
+    void SetHotkey(ushort key);
+    void GetShowCmd(out int cmd);
+    void SetShowCmd(int cmd);
+    void GetIconLocation(IntPtr path, int max, out int icon);
+    void SetIconLocation([MarshalAs(UnmanagedType.LPWStr)] string path, int icon);
+    void SetRelativePath([MarshalAs(UnmanagedType.LPWStr)] string path, uint reserved);
+    void Resolve(IntPtr hwnd, uint flags);
+    void SetPath([MarshalAs(UnmanagedType.LPWStr)] string file);
+}
+[ComImport, Guid("5632B1A4-E38A-400A-928A-D4CD63230295"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IObjectCollection {
+    void GetCount(out uint count);
+    void GetAt(uint index, ref Guid riid, [MarshalAs(UnmanagedType.Interface)] out object item);
+    void AddObject([MarshalAs(UnmanagedType.Interface)] object item);
+    void AddFromArray([MarshalAs(UnmanagedType.Interface)] object items);
+    void RemoveObjectAt(uint index);
+    void Clear();
+}
+[ComImport, Guid("6332DEBF-87B5-4670-90C0-5E57B408A49E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface ICustomDestinationList {
+    void SetAppID([MarshalAs(UnmanagedType.LPWStr)] string id);
+    void BeginList(out uint slots, ref Guid riid, [MarshalAs(UnmanagedType.Interface)] out object removed);
+    void AppendCategory([MarshalAs(UnmanagedType.LPWStr)] string name, [MarshalAs(UnmanagedType.Interface)] object items);
+    void AppendKnownCategory(int category);
+    void AddUserTasks([MarshalAs(UnmanagedType.Interface)] object items);
+    void CommitList();
+    void GetRemovedDestinations(ref Guid riid, [MarshalAs(UnmanagedType.Interface)] out object items);
+    void DeleteList([MarshalAs(UnmanagedType.LPWStr)] string id);
+    void AbortList();
+}
+[ComImport, Guid("77F10CF0-3DB5-4966-B520-B7C54FD35ED6")] class DestinationList {}
+[ComImport, Guid("2D3468C1-36A7-43B6-AC24-D3F02FD9607A")] class ObjectCollection {}
+[ComImport, Guid("00021401-0000-0000-C000-000000000046")] class ShellLinkObject {}
+static class Jump {
+    public const string AppId = "KaleoCi.ProbeJump";
+    [DllImport("shell32.dll")]
+    static extern int SHGetPropertyStoreForWindow(IntPtr hwnd, ref Guid riid, [MarshalAs(UnmanagedType.Interface)] out IPropertyStore store);
+    static void Set(IPropertyStore store, PropertyKey key, string text) {
+        PropVariant value = new PropVariant();
+        value.Vt = 31; // VT_LPWSTR
+        value.P = Marshal.StringToCoTaskMemUni(text);
+        try { store.SetValue(ref key, ref value); } finally { Marshal.FreeCoTaskMem(value.P); }
+    }
+    // The window's AppUserModelID, which is how the dock (and the taskbar)
+    // groups it and finds its jump list.
+    public static void SetWindowAppId(IntPtr hwnd) {
+        Guid riid = new Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99");
+        IPropertyStore store;
+        Marshal.ThrowExceptionForHR(SHGetPropertyStoreForWindow(hwnd, ref riid, out store));
+        Set(store, new PropertyKey(new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"), 5), AppId);
+    }
+    // One task, "Open ProbeB", which starts ProbeB.
+    public static void List(string target, string argument) {
+        ICustomDestinationList list = (ICustomDestinationList)new DestinationList();
+        list.SetAppID(AppId);
+        uint slots;
+        object removed;
+        Guid riid = new Guid("92CA9DCD-5622-4BBA-A805-5E9F541BD8C9"); // IObjectArray
+        list.BeginList(out slots, ref riid, out removed);
+        IShellLinkW link = (IShellLinkW)new ShellLinkObject();
+        link.SetPath(target);
+        link.SetArguments(argument);
+        IPropertyStore store = (IPropertyStore)link;
+        Set(store, new PropertyKey(new Guid("F29F85E0-4FF9-1068-AB91-08002B27B3D9"), 2), "Open ProbeB"); // System.Title
+        store.Commit();
+        IObjectCollection tasks = (IObjectCollection)new ObjectCollection();
+        tasks.AddObject(link);
+        list.AddUserTasks(tasks);
+        list.CommitList();
+    }
+    public static void Unlist() {
+        ICustomDestinationList list = (ICustomDestinationList)new DestinationList();
+        list.DeleteList(AppId);
+    }
+}
 static class Probe {
     const string Name = "%NAME%";
     const string Mode = "%MODE%";
@@ -193,9 +299,18 @@ static class Probe {
     }
     [STAThread]
     static void Main(string[] args) {
+        if (Mode == "jump" && args.Length > 0 && args[0] == "--unlist") {
+            Jump.Unlist();
+            return;
+        }
         string dir = args.Length > 0 ? args[0] : Path.GetTempPath();
         int left = %LEFT%;
         Form main = Window(Name + " 1", left, 40, false);
+        if (Mode == "jump") {
+            Jump.SetWindowAppId(main.Handle);
+            string probeB = Path.Combine(Path.GetDirectoryName(Application.ExecutablePath), "ProbeB.exe");
+            Jump.List(probeB, "\"" + dir + "\"");
+        }
         if (Mode == "two") {
             main.Shown += (s, e) => Window(Name + " 2", left + 40, 120, false).Show();
         }
@@ -241,6 +356,7 @@ $probes = [ordered]@{
     ProbeFlash = @{ Mode = 'flash'; Left = 620; Colour = @(240, 180, 20) }
     ProbeHang = @{ Mode = 'hang'; Left = 300; Colour = @(50, 100, 230) }
     ProbeChurn = @{ Mode = 'churn'; Left = 500; Colour = @(30, 190, 200) }
+    ProbeJump = @{ Mode = 'jump'; Left = 120; Colour = @(150, 90, 40) }
 }
 
 # A 48 px icon of one colour: one 32-bit image, opaque.
@@ -696,6 +812,87 @@ $scenarios['menu-while-windows-change'] = @{
         Expect ($front -ne (Get-DockHwnd) -and $front -ne (Get-MenuWindow)) "the keyboard goes back to an app, not the dock (in front: $(Describe $front))"
         if ($n % 2 -eq 0) { Wait-Stable { Test-InFront $a } 'Esc gives the keyboard back to ProbeA' 3000 100 }
     }
+}
+
+# End task (Windows 11: Settings, System, For developers, End task). The
+# row shows only while Windows' setting is on, read when the menu opens.
+# The test turns the setting on and off for itself and puts it back after;
+# the dock itself only reads it.
+$endTaskKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced\TaskbarDeveloperSettings'
+function Set-EndTask([int]$On) {
+    if (-not (Test-Path $endTaskKey)) { New-Item -Path $endTaskKey -Force | Out-Null }
+    Set-ItemProperty -Path $endTaskKey -Name 'TaskbarEndTask' -Value $On -Type DWord
+}
+
+$scenarios['end-task'] = @{
+    Apps = @('ProbeA')
+    Setup = {
+        $script:endTaskHadKey = Test-Path $endTaskKey
+        $script:endTaskBefore = (Get-ItemProperty -Path $endTaskKey -Name 'TaskbarEndTask' -ErrorAction SilentlyContinue).TaskbarEndTask
+    }
+    Run = {
+        param($n)
+        if ($null -eq (Get-Process ProbeA -ErrorAction SilentlyContinue)) { [void](Start-Probe 'ProbeA') }
+        $at = Get-RestCentre '^ProbeA, '
+        Set-EndTask 0
+        $items = @(Open-ContextMenu $at.X $at.Y)
+        Expect ($items -notcontains 'End task') "no End task row with the setting off ($($items -join ' | '))"
+        Send-Keys ([byte[]](0x1B))
+        Wait-Stable { -not [KaleoCi.Native]::IsWindowVisible((Get-MenuWindow)) } 'the menu closes on Esc' 3000 200
+        Set-EndTask 1
+        $items = @(Open-ContextMenu $at.X $at.Y)
+        $row = [array]::IndexOf($items, 'End task')
+        Expect ($row -ge 0 -and $items[$row + 1] -eq 'Close window') "End task above Close window with the setting on ($($items -join ' | '))"
+        $probeId = (Get-Process ProbeA).Id
+        $logAt = Get-LogLength
+        Invoke-MenuItem 'End task'
+        Wait-Until -TimeoutMs 3000 -What 'ProbeA ended within 3 s' -Condition { $null -eq (Get-Process -Id $probeId -ErrorAction SilentlyContinue) } | Out-Null
+        Wait-Until -TimeoutMs 3000 -What "ProbeA's slot closes" -Condition { $null -eq (Find-Button '^ProbeA, ') } | Out-Null
+        Expect ((Read-LogSince $logAt) -match 'apps: end task') 'the dock logs End task'
+        Expect ($null -ne (Get-DockHwnd) -and (Test-DockAnswers)) 'the dock keeps running and answering'
+        [void](Start-Probe 'ProbeA')
+    }
+    Cleanup = {
+        if ($null -ne $script:endTaskBefore) {
+            Set-ItemProperty -Path $endTaskKey -Name 'TaskbarEndTask' -Value $script:endTaskBefore -Type DWord
+        } elseif ($script:endTaskHadKey) {
+            Remove-ItemProperty -Path $endTaskKey -Name 'TaskbarEndTask' -ErrorAction SilentlyContinue
+        } else {
+            Remove-Item -Path $endTaskKey -Recurse -ErrorAction SilentlyContinue
+        }
+    }
+}
+
+# The names of the open menu's headed parts (a part is a group named by its
+# heading: Pinned, Recent, Tasks).
+function Get-MenuGroups {
+    $hwnd = Get-MenuWindow
+    if ($hwnd -eq [IntPtr]::Zero) { return @() }
+    $group = New-Object Windows.Automation.PropertyCondition(
+        [Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Group)
+    return @([Windows.Automation.AutomationElement]::FromHandle($hwnd).FindAll([Windows.Automation.TreeScope]::Descendants, $group) |
+        ForEach-Object { $_.Current.Name } | Where-Object { $_ })
+}
+
+# ProbeJump's own task, read from the jump list file Windows wrote for it:
+# a "Tasks" heading over "Open ProbeB", above New window; choosing it starts
+# ProbeB.
+$scenarios['jump-list-tasks'] = @{
+    Apps = @('ProbeJump')
+    Run = {
+        param($n)
+        $at = Get-RestCentre '^ProbeJump, '
+        $items = @(Open-ContextMenu $at.X $at.Y)
+        $groups = @(Get-MenuGroups)
+        Expect ($groups -contains 'Tasks') "the menu has a Tasks heading (parts: $($groups -join ' | '); rows: $($items -join ' | '))"
+        $row = [array]::IndexOf($items, 'Open ProbeB')
+        Expect ($row -ge 0 -and $items[$row + 1] -eq 'New window') "the task's row, then New window ($($items -join ' | '))"
+        Invoke-MenuItem 'Open ProbeB'
+        Wait-Until -TimeoutMs 5000 -What 'the task starts ProbeB' -Condition { (Get-Window 'ProbeB 1') -ne [IntPtr]::Zero } | Out-Null
+        Get-Process ProbeB -ErrorAction SilentlyContinue | Stop-Process -Force
+        Wait-Until -TimeoutMs 8000 -What 'ProbeB gone from the dock' -Condition { $null -eq (Find-Button '^ProbeB, ') } | Out-Null
+    }
+    Cleanup = { Start-Process -FilePath $probes['ProbeJump'].Exe -ArgumentList '--unlist' -Wait }
 }
 
 $scenarios['start-toggle'] = @{

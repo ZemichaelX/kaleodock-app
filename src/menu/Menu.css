@@ -1,13 +1,16 @@
 /* A menu of the dock (Figma "App menu" 464:27614): a card of the shared
-   glass (styles/glass.css), 256 px wide, 8 px padding, radius 16. Rows
-   are 32 px tall with a 16 px icon, the label and an optional hint; the
-   heading sits over the first part; a 1 px divider with 4 px either side
-   splits the parts. Sizes match crates/core/src/menu.rs, which sizes the
-   window to the card. The core blurs what is behind the window, rounds it
-   to the card and puts the shared drop shadow under it. */
+   glass (styles/glass.css), 256 px wide (an app's menu, with its jump
+   list, 280: Figma 826:35045), 8 px padding, radius 16. Rows are 32 px
+   tall with a 16 px icon, the label and an optional hint; a part's heading
+   sits over it; a 1 px divider with 4 px either side splits the parts.
+   Sizes match crates/core/src/menu.rs, which sizes the window to the card.
+   The core blurs what is behind the window, rounds it to the card and puts
+   the shared drop shadow under it. */
 .menu {
   position: absolute;
   inset: 0;
+  display: flex;
+  flex-direction: column;
   padding: 8px;
   /* Clipped at the glass's outer edge, so its rim stays (styles/glass.css). */
   overflow: clip;
@@ -22,6 +25,42 @@
   from {
     opacity: 0;
   }
+}
+
+.menu-part {
+  flex: none;
+}
+
+/* An app's file groups (Pinned, Recent, its own) share one area. When the
+   core makes the card shorter than the menu (the room beside the dock less
+   24 px), only this area gives way and scrolls; Tasks and the actions
+   stay. */
+.menu-files {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.menu-scroll {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* Figma: a 3 px bar, radius 2, in the tertiary ink, no track. */
+.menu-scroll::-webkit-scrollbar {
+  width: 3px;
+}
+
+.menu-scroll::-webkit-scrollbar-track {
+  background: none;
+}
+
+.menu-scroll::-webkit-scrollbar-thumb {
+  border-radius: 2px;
+  background: var(--kd-ink-tertiary);
 }
 
 .menu-divider {

@@ -1,6 +1,6 @@
 # Dock behaviour: the Windows 11 taskbar is the spec
 
-Updated 2026-12-10. The apps part of the dock does what the Windows 11
+Updated 2026-12-22. The apps part of the dock does what the Windows 11
 taskbar does, for every input and every app state, unless
 `docs/decisions.md` says otherwise. Where the dock differs, this file says
 so and why ("Differs"). The automated matrix in `scripts/ci/matrix.ps1`
@@ -219,24 +219,81 @@ Notes, row by row:
 
 ## App menu (right-click)
 
-Figma "App menu" (464:27614) and "Taskbar - app menu at 1440" (466:28666).
+Figma "App menu - jump list" (826:35045), frames such as "Jump list -
+Chrome - Light - Four petals" (829:34541) and "Jump list - long list -
+125% - Light - Four petals" (835:41302); before it, "App menu"
+(464:27614).
 
-- Contents, top to bottom: **Recent** (the app's recent files, where
-  Windows keeps them for it, up to 8), a divider, **New window** (or the
-  app's name when it is not running: starts it), **Pin to dock** or
-  **Unpin from dock**, a divider, **Close window** (one window, with the
-  Alt + F4 hint) or **Close all N windows**. A part with nothing in it is
-  left out with its divider.
+- Contents, top to bottom, as the Windows 11 taskbar's jump list:
+  - The file groups, in one area with no divider between them:
+    **Pinned** (what the user pinned in the app's jump list, in their
+    order, up to 20), then the app's other groups in the app's order: the
+    app's own categories under the app's names (Chrome's "Most visited",
+    "Recently closed") and the lists Windows keeps for it, **Recent** or
+    **Frequent**, up to 10 items each. An app that never set a list of its
+    own gets Recent, as on the taskbar; an app that did gets Recent or
+    Frequent only if it asked for them. A pinned item shows only under
+    Pinned. Icons: a web page (globe), a folder (open folder), else a
+    file.
+  - A divider, **Tasks**: the app's own tasks (Chrome's "New window", "New
+    Incognito window"), up to 16, separators left out. A task that opens a
+    private window gets the eye-off icon, any other the monitor.
+  - A divider, **New window** (or the app's name when it is not running:
+    starts it), **Pin to dock** or **Unpin from dock**.
+  - A divider, **End task** (see below) above **Close window** (one window,
+    with the Alt + F4 hint) or **Close all N windows**.
+  - A part with nothing in it is left out with its divider.
+- Choosing a pinned or recent item opens it as the jump list does; a
+  shortcut item (a browser's page, a task) runs its program with its
+  arguments and working folder. Differs: the taskbar offers to pin or
+  unpin an item on hover; the dock only reads the jump list, so it has no
+  pin button on items.
+- How the jump list is read (read only, nothing written anywhere):
+  Recent and Frequent come from Windows (`IApplicationDocumentLists`).
+  Windows has no API for an app's pinned items, its own categories or its
+  tasks, so these are read from the files the taskbar keeps in
+  `%APPDATA%\Microsoft\Windows\Recent`: `AutomaticDestinations\<id>.automaticDestinations-ms` (an OLE compound file whose `DestList` stream
+  marks pinned entries and their order; each entry is a shortcut stream) and
+  `CustomDestinations\<id>.customDestinations-ms` (the app's categories and
+  tasks, each a shortcut). `<id>` is the CRC-64 Windows uses, of the app's
+  AppUserModelID in upper case. Each file is copied into memory (at most 8
+  and 4 MB) and read there: the compound file by Windows
+  (`StgOpenStorageOnILockBytes`), each shortcut by the shell's own
+  `IShellLinkW`; the layout around them is checked byte by byte
+  (`crates/core/src/jumplist.rs`). Because the layouts are not documented
+  by Microsoft, a file in a layout the dock doesn't know gives fewer items,
+  never a wrong one: an unknown `DestList` version gives no Pinned, and an
+  entry in a custom category that isn't a shortcut (its length can't be
+  known) ends the reading of that file there, with Recent added in case it
+  was further on. It all runs on the apps thread with a 250 ms budget per
+  menu; the log gets counts only, never names, paths or addresses.
+- **End task**, as on the Windows 11 taskbar: shown only while the app is
+  running and Windows' own setting is on (Settings, System, For
+  developers, End task; read from
+  `HKCU\...\Explorer\Advanced\TaskbarDeveloperSettings\TaskbarEndTask`,
+  or `Advanced\TaskbarEndTask` where an early build kept it, each time
+  the menu opens, never written). It ends at once, as Task Manager's End
+  task does, each process that owns one of the app's windows (for a Store
+  app, the app inside the frame, not the frame's host). Never the dock or
+  a process it started, never File Explorer or another part of the shell.
+  An administrator's app can't be ended by the dock (it has no
+  administrator rights): nothing happens and the log says so. Logged as
+  `apps: end task` with the app and counts. Scenario `end-task`.
 - Shift+right-click on a running app opens the **window menu** instead:
   one window gets Restore, Minimise, Maximise and Close (Alt + F4); several
   get Restore all windows, Minimise all windows and Close all N windows.
 - Placement: centred over its icon, 12 px off the glass on the screen side
   (the flyout gap every part above the dock shares), slid along the dock
   just enough to stay 8 px inside the screen. It never covers the dock.
-- Look: Clear glass card, 256 px wide, 8 px padding, 16 px corners; rows
-  32 px high with a 16 px icon, 12 px gap and 12 px side padding; the
-  hovered or focused row gets the soft well; dividers are 1 px lines with
-  4 px above and below; "Recent" is a caption.
+- Look: Clear glass card, 280 px wide (the dock's other menus 256), 8 px
+  padding, 16 px corners; rows 32 px high with a 16 px icon, 12 px gap
+  and 12 px side padding; the hovered or focused row gets the soft well;
+  dividers are 1 px lines with 4 px above and below; headings (Pinned,
+  Recent, Tasks) are captions.
+- A long list: the menu is never taller than the room beside the dock
+  less 24 px. Only the file groups give way and scroll (a 3 px bar, the
+  wheel, or the keyboard moving onto a row); Tasks and the actions always
+  show. Scenario `jump-list-tasks`.
 - It opens with the pointer or the keyboard. From the keyboard, focus is
   on its first row. Up and Down move, Home and End jump, Enter chooses,
   Esc closes.
@@ -323,8 +380,9 @@ menus, tooltip, the dragged tile and its label) uses one style,
 Each scenario runs 20 times in a row on the CI runner's desktop, with
 small test apps the script builds (one window, two windows, a window that
 flashes, a window that stops answering, a window that opens and closes on
-a timer). Any failure fails the job. A flaky pass is a failure: the fix is
-to find the race, never to wait longer.
+a timer, a window with a jump list task). Any failure fails the job. A
+flaky pass is a failure: the fix is to find the race, never to wait
+longer.
 
 | Id | What it checks |
 |---|---|
@@ -336,6 +394,8 @@ to find the race, never to wait longer.
 | `windows-churn` | Windows open and close while the app is being clicked |
 | `shortcut-then-mouse` | The shortcut, the focus ring at once, Esc, then a mouse click |
 | `menu-while-windows-change` | A menu stays usable and closes cleanly while its app's windows come and go |
+| `end-task` | With Windows' End task setting off the row is absent; on, End task ends the app within 3 s and its slot closes |
+| `jump-list-tasks` | An app's own task shows under "Tasks"; choosing it runs it |
 | `start-toggle` | Click opens Start, the next click closes it |
 | `attention` | A flash shows attention; bringing the window forward clears it |
 | `hung-app` | A click on an app that stops answering never stalls the dock; a click on another app still acts |

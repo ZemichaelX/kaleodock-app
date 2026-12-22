@@ -9,8 +9,9 @@ use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 use kaleo_core::apps::{AppsSettings, PinnedApp};
+use kaleo_core::jumplist::ItemKind;
 use kaleo_core::win::apps::{
-    AppMenu, AppView, AppsService, ClickInput, Command, Listener, WindowAction,
+    AppMenu, AppView, AppsService, ClickInput, Command, JumpItem, JumpList, Listener, WindowAction,
 };
 use tauri::AppHandle;
 use tauri_specta::Event;
@@ -27,7 +28,8 @@ static HANDLE: OnceLock<AppHandle> = OnceLock::new();
 /// The app clicked last and its slot, for the previews a click opens.
 static CLICKED: Mutex<Option<(String, PxRect)>> = Mutex::new(None);
 
-/// How long a right-click waits for the app's recent files.
+/// How long a right-click waits for the app's jump list (the apps thread
+/// stops loading it after 250 ms).
 const MENU_WAIT: Duration = Duration::from_millis(400);
 const LAUNCH: u32 = 1;
 const PIN: u32 = 2;
@@ -36,8 +38,10 @@ const CLOSE: u32 = 4;
 const RESTORE: u32 = 5;
 const MINIMIZE: u32 = 6;
 const MAXIMIZE: u32 = 7;
-/// Recent file `n` is item `RECENT + n`.
-const RECENT: u32 = 100;
+const END_TASK: u32 = 8;
+/// Jump list item `n` (pinned, then each group, then the tasks) is item
+/// `JUMP + n`.
+const JUMP: u32 = 100;
 
 /// Starts the service. Never fails the app: without it the dock shows no
 /// apps, and the log says why.
@@ -199,9 +203,10 @@ fn save_pins(pins: Vec<PinnedApp>) {
     });
 }
 
-/// Opens an app's menu (Figma "App menu"): recent files (where Windows
-/// keeps them for it), a new window or the app itself, pin or unpin, and
-/// close. With Shift held on a running app, the window menu instead:
+/// Opens an app's menu (Figma "App menu - jump list" 826:35045): its
+/// jump list (pinned items, recent and the app's own groups, its tasks), a
+/// new window or the app itself, pin or unpin, End task (when Windows'
+/// setting is on) and close. With Shift held on a running app, the window menu instead:
 /// restore, minimise, maximise and close. Call it off the IPC callback: it
 /// waits for the apps service.
 pub fn open_menu(key: &str, anchor: PxRect, keyboard: bool, window_menu: bool) {
@@ -235,7 +240,7 @@ pub fn open_menu(key: &str, anchor: PxRect, keyboard: bool, window_menu: bool) {
         return;
     }
     let sections = app_sections(&menu);
-    let AppMenu { key, recent, .. } = menu;
+    let AppMenu { key, jump, .. } = menu;
     crate::menu::open(
         owner,
         sections,
@@ -250,20 +255,39 @@ pub fn open_menu(key: &str, anchor: PxRect, keyboard: bool, window_menu: bool) {
                 PIN => Command::Pin(key),
                 UNPIN => Command::Unpin(key),
                 CLOSE => Command::CloseApp(key),
+                END_TASK => Command::EndTask(key),
                 _ => {
-                    let Some(file) = chosen
-                        .checked_sub(RECENT)
+                    let Some(item) = chosen
+                        .checked_sub(JUMP)
                         .and_then(|at| usize::try_from(at).ok())
-                        .and_then(|at| recent.into_iter().nth(at))
+                        .and_then(|at| jump_items(&jump).nth(at))
                     else {
                         return;
                     };
-                    Command::OpenRecent(file.target)
+                    Command::OpenJump(item.open.clone())
                 }
             };
             send(command);
         }),
     );
+}
+
+/// Every item of a jump list in menu order: pinned, each group, tasks.
+fn jump_items(jump: &JumpList) -> impl Iterator<Item = &JumpItem> {
+    jump.pinned
+        .iter()
+        .chain(jump.groups.iter().flat_map(|group| &group.items))
+        .chain(&jump.tasks)
+}
+
+fn jump_icon(kind: ItemKind) -> MenuIcon {
+    match kind {
+        ItemKind::File => MenuIcon::Document,
+        ItemKind::Folder => MenuIcon::Folder,
+        ItemKind::Web => MenuIcon::Web,
+        ItemKind::Task => MenuIcon::Desktop,
+        ItemKind::Private => MenuIcon::Private,
+    }
 }
 
 fn item(id: u32, label: impl Into<String>, icon: MenuIcon, hint: Option<&str>) -> MenuItem {
@@ -288,16 +312,28 @@ fn close_item(windows: usize) -> MenuItem {
     }
 }
 
-/// The app menu's parts, top to bottom, as in Figma. An empty part is
+/// The app menu's parts, top to bottom, as in Figma: the file groups
+/// (Pinned, then Recent and the app's own, sharing one scrolling area),
+/// Tasks, the app's actions, then End task and close. An empty part is
 /// left out with its divider.
 fn app_sections(menu: &AppMenu) -> Vec<MenuSection> {
-    let recent = MenuSection {
-        heading: Some("Recent".into()),
-        items: (RECENT..)
-            .zip(&menu.recent)
-            .map(|(id, file)| item(id, file.name.clone(), MenuIcon::Document, None))
+    let mut ids = JUMP..;
+    let mut part = |heading: &str, items: &[JumpItem], scrolls: bool| MenuSection {
+        heading: Some(heading.to_owned()),
+        // Items first: zip stops at the last item without taking another id.
+        items: items
+            .iter()
+            .zip(ids.by_ref())
+            .map(|(entry, id)| item(id, entry.name.clone(), jump_icon(entry.kind), None))
             .collect(),
+        scrolls,
     };
+    let jump = &menu.jump;
+    let mut sections = vec![part("Pinned", &jump.pinned, true)];
+    for group in &jump.groups {
+        sections.push(part(&group.heading, &group.items, true));
+    }
+    sections.push(part("Tasks", &jump.tasks, false));
     let start = if menu.windows > 0 {
         "New window".to_owned()
     } else {
@@ -309,22 +345,25 @@ fn app_sections(menu: &AppMenu) -> Vec<MenuSection> {
     } else if menu.can_pin {
         middle.push(item(PIN, "Pin to dock", MenuIcon::Pin, None));
     }
-    let close = MenuSection {
+    sections.push(MenuSection {
         heading: None,
-        items: if menu.windows > 0 {
-            vec![close_item(menu.windows)]
-        } else {
-            Vec::new()
-        },
-    };
-    vec![
-        recent,
-        MenuSection {
-            heading: None,
-            items: middle,
-        },
-        close,
-    ]
+        items: middle,
+        scrolls: false,
+    });
+    // End task above close, as on the Windows 11 taskbar and in Figma.
+    let mut last = Vec::new();
+    if menu.end_task {
+        last.push(item(END_TASK, "End task", MenuIcon::EndTask, None));
+    }
+    if menu.windows > 0 {
+        last.push(close_item(menu.windows));
+    }
+    sections.push(MenuSection {
+        heading: None,
+        items: last,
+        scrolls: false,
+    });
+    sections
 }
 
 /// The window menu (Shift+right-click on a running app).
@@ -358,10 +397,12 @@ fn window_sections(menu: &AppMenu) -> Vec<MenuSection> {
         MenuSection {
             heading: None,
             items,
+            scrolls: false,
         },
         MenuSection {
             heading: None,
             items: vec![close_item(menu.windows)],
+            scrolls: false,
         },
     ]
 }
@@ -392,7 +433,58 @@ pub(crate) fn base64(bytes: &[u8]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::base64;
+    use super::{JUMP, app_sections, base64, jump_items};
+    use kaleo_core::jumplist::ItemKind;
+    use kaleo_core::win::apps::{AppMenu, JumpGroup, JumpItem, JumpList, JumpOpen};
+
+    fn jump(name: &str) -> JumpItem {
+        JumpItem {
+            name: name.to_owned(),
+            kind: ItemKind::File,
+            open: JumpOpen {
+                file: name.to_owned(),
+                arguments: String::new(),
+                directory: String::new(),
+            },
+        }
+    }
+
+    #[test]
+    fn each_jump_row_chooses_its_own_item() {
+        let menu = AppMenu {
+            key: "app".into(),
+            name: "App".into(),
+            pinned: true,
+            can_pin: false,
+            windows: 1,
+            jump: JumpList {
+                pinned: vec![jump("a"), jump("b")],
+                groups: vec![
+                    JumpGroup {
+                        heading: "Recent".into(),
+                        items: vec![jump("c")],
+                    },
+                    JumpGroup {
+                        heading: "Most visited".into(),
+                        items: Vec::new(),
+                    },
+                ],
+                tasks: vec![jump("d")],
+            },
+            end_task: true,
+        };
+        let rows: Vec<(u32, String)> = app_sections(&menu)
+            .into_iter()
+            .flat_map(|section| section.items)
+            .filter(|row| row.id >= JUMP)
+            .map(|row| (row.id, row.label))
+            .collect();
+        for (id, label) in rows {
+            let at = usize::try_from(id - JUMP).unwrap_or(usize::MAX);
+            let chosen = jump_items(&menu.jump).nth(at).map(|item| item.name.clone());
+            assert_eq!(chosen, Some(label));
+        }
+    }
 
     #[test]
     fn base64_matches_the_standard() {

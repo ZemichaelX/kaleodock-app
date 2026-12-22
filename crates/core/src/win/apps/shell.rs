@@ -1,5 +1,5 @@
-//! What the Windows shell knows about apps: names, icons, recent files, and
-//! starting them. Every call here needs COM on the calling thread.
+//! What the Windows shell knows about apps: names, icons, and starting
+//! them. Every call here needs COM on the calling thread.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -14,14 +14,12 @@ use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree, IPersistFile, STGM_READ,
 };
 use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_BINARY, RegGetValueW};
-use windows::Win32::UI::Shell::Common::IObjectArray;
 use windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore;
 use windows::Win32::UI::Shell::{
-    ADLT_RECENT, ApplicationDocumentLists, BHID_EnumItems, FOLDERID_UserPinned,
-    IApplicationDocumentLists, IEnumShellItems, IShellItem, IShellItem2, IShellItemImageFactory,
-    IShellLinkW, KF_FLAG_DEFAULT, SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SHCreateItemFromIDList,
-    SHCreateItemFromParsingName, SHELLEXECUTEINFOW, SHGetKnownFolderPath, SIGDN,
-    SIGDN_DESKTOPABSOLUTEPARSING, SIGDN_NORMALDISPLAY, SIGDN_PARENTRELATIVEPARSING,
+    BHID_EnumItems, FOLDERID_UserPinned, IEnumShellItems, IShellItem, IShellItem2,
+    IShellItemImageFactory, IShellLinkW, KF_FLAG_DEFAULT, SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC,
+    SHCreateItemFromIDList, SHCreateItemFromParsingName, SHELLEXECUTEINFOW, SHGetKnownFolderPath,
+    SIGDN, SIGDN_DESKTOPABSOLUTEPARSING, SIGDN_NORMALDISPLAY, SIGDN_PARENTRELATIVEPARSING,
     SIIGBF_ICONONLY, SLGP_RAWPATH, ShellExecuteExW, ShellLink,
 };
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
@@ -121,7 +119,7 @@ fn parse_item<T: Interface>(name: &str) -> windows::core::Result<T> {
     unsafe { SHCreateItemFromParsingName(&HSTRING::from(name), None) }
 }
 
-fn display_name(item: &IShellItem, kind: SIGDN) -> Option<String> {
+pub(super) fn display_name(item: &IShellItem, kind: SIGDN) -> Option<String> {
     // SAFETY: plain COM call on a valid item.
     let text = unsafe { item.GetDisplayName(kind) }.ok()?;
     take_string(text)
@@ -261,48 +259,23 @@ fn encode_png(rgba: &[u8], width: u32, height: u32) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// A file the app opened recently, from its jump list.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RecentFile {
-    pub name: String,
-    /// What to open: a path, or a shell parsing name.
-    pub target: String,
-}
-
-/// The app's recent files, newest first, where Windows keeps them for it
-/// (apps that use jump lists, and files opened from Explorer).
-pub fn recent_files(app_id: &str, max: u32) -> Vec<RecentFile> {
-    // SAFETY: plain COM creation on a thread with COM.
-    let lists: windows::core::Result<IApplicationDocumentLists> =
-        unsafe { CoCreateInstance(&ApplicationDocumentLists, None, CLSCTX_INPROC_SERVER) };
-    let Ok(lists) = lists else { return Vec::new() };
-    // SAFETY: plain COM call with a valid string.
-    if unsafe { lists.SetAppID(&HSTRING::from(app_id)) }.is_err() {
-        return Vec::new();
-    }
-    // SAFETY: plain COM call.
-    let array: windows::core::Result<IObjectArray> = unsafe { lists.GetList(ADLT_RECENT, max) };
-    let Ok(array) = array else { return Vec::new() };
-    // SAFETY: plain COM call.
-    let count = unsafe { array.GetCount() }.unwrap_or(0);
-    (0..count)
-        .filter_map(|at| {
-            // SAFETY: `at` is below the array's count. Links (tasks) are
-            // not shell items and are skipped.
-            let item: IShellItem = unsafe { array.GetAt(at) }.ok()?;
-            Some(RecentFile {
-                name: display_name(&item, SIGDN_NORMALDISPLAY)?,
-                target: display_name(&item, SIGDN_DESKTOPABSOLUTEPARSING)?,
-            })
-        })
-        .collect()
-}
-
 /// Opens a file, a program, a shortcut or a `shell:` name, as a double-click
 /// in Explorer would; `elevated` asks Windows to run it as administrator
 /// (Windows asks the user first). Blocks until the shell has started it.
 pub fn open(target: &str, directory: Option<&Path>, elevated: bool) -> windows::core::Result<()> {
+    execute(target, None, directory, elevated)
+}
+
+/// [`open`], with `parameters` for a program (a jump list task's
+/// arguments).
+pub(super) fn execute(
+    target: &str,
+    parameters: Option<&str>,
+    directory: Option<&Path>,
+    elevated: bool,
+) -> windows::core::Result<()> {
     let file = HSTRING::from(target);
+    let parameters = parameters.map(HSTRING::from);
     let directory = directory.map(HSTRING::from);
     let mut info = SHELLEXECUTEINFOW {
         cbSize: u32::try_from(std::mem::size_of::<SHELLEXECUTEINFOW>()).unwrap_or(0),
@@ -314,6 +287,9 @@ pub fn open(target: &str, directory: Option<&Path>, elevated: bool) -> windows::
             PCWSTR::null()
         },
         lpFile: PCWSTR(file.as_ptr()),
+        lpParameters: parameters
+            .as_ref()
+            .map_or(PCWSTR::null(), |text| PCWSTR(text.as_ptr())),
         lpDirectory: directory
             .as_ref()
             .map_or(PCWSTR::null(), |dir| PCWSTR(dir.as_ptr())),
@@ -587,7 +563,7 @@ pub fn shortcut_pin(path: &Path) -> Option<PinnedApp> {
 }
 
 /// Expands `%SystemRoot%`-style variables in a shortcut's raw path.
-fn expand(path: &str) -> String {
+pub(super) fn expand(path: &str) -> String {
     let mut out = String::new();
     let mut rest = path;
     while let Some(start) = rest.find('%') {
