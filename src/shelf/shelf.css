@@ -1,0 +1,431 @@
+/* The File shelf (Figma "File shelf" 930:41220 and "File shelf flyout"
+   932:41930). The widgets' window draws the card (164 or 344 wide, 16
+   from its edge); these are its insides. */
+
+.shelf-face {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  min-height: 0;
+}
+
+.shelf-face[data-size="L"] {
+  gap: 16px;
+}
+
+/* Text/Label 12/16 medium, in ink/secondary. */
+.shelf-title,
+.shelf-label,
+.shelf-chip,
+.shelf-drop {
+  font-family: var(--kd-type-text-label-family);
+  font-weight: var(--kd-type-text-label-weight);
+  font-size: var(--kd-type-text-label-size);
+  line-height: var(--kd-type-text-label-line);
+  letter-spacing: var(--kd-type-text-label-tracking);
+  color: var(--kd-ink-secondary);
+}
+
+.shelf-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 20px;
+}
+
+.shelf-title {
+  flex: 1 1 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  color: var(--kd-ink-secondary);
+  white-space: nowrap;
+}
+
+.shelf-title > .kd-icon {
+  flex: none;
+  color: var(--kd-ink-primary);
+}
+
+/* The chip (59:118): "4 files". */
+.shelf-chip {
+  flex: none;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  height: 22px;
+  padding: 0 9px 0 7px;
+  border: 1px solid var(--kd-page-line);
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+/* S (930:41221): the stack and the count, 12 apart. */
+.shelf-s {
+  flex: 1 1 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.shelf-stack {
+  flex: none;
+  position: relative;
+  width: 56px;
+  height: 64px;
+}
+
+.shelf-card {
+  position: absolute;
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 50px;
+  border: 1px solid var(--kd-line-divider);
+  border-radius: 8px;
+  background: var(--kd-page-raised);
+  color: var(--kd-ink-primary);
+  overflow: clip;
+}
+
+.shelf-card[data-at="0"] {
+  left: 0;
+  top: 14px;
+}
+
+.shelf-card[data-at="1"] {
+  left: 10px;
+  top: 7px;
+}
+
+.shelf-card[data-at="2"] {
+  left: 20px;
+  top: 0;
+}
+
+/* Fewer than three files: the cards behind are only outlines. */
+.shelf-card[data-empty="true"],
+.shelf-thumb[data-empty="true"] {
+  background: none;
+  border-style: dashed;
+}
+
+.shelf-card > img,
+.shelf-thumb > img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.shelf-count {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* Display/L, the cap height alone: "4". */
+.shelf-figure {
+  font-family: var(--kd-type-display-l-family);
+  font-weight: var(--kd-type-display-l-weight);
+  font-size: var(--kd-type-display-l-size);
+  line-height: var(--kd-type-display-l-line);
+  letter-spacing: var(--kd-type-display-l-tracking);
+  font-variant-numeric: tabular-nums;
+  color: var(--kd-ink-primary);
+  text-box: trim-both cap alphabetic;
+}
+
+/* A file: its picture, 32 px, then its name over one line about it. */
+.shelf-thumb {
+  flex: none;
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--kd-line-divider);
+  border-radius: 8px;
+  background: var(--kd-page-raised);
+  color: var(--kd-ink-primary);
+  overflow: clip;
+}
+
+.shelf-thumb[data-missing="true"] {
+  color: var(--kd-ink-secondary);
+}
+
+.shelf-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.shelf-words {
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.shelf-name {
+  margin: 0;
+  font-family: var(--kd-type-text-title-family);
+  font-weight: var(--kd-type-text-title-weight);
+  font-size: var(--kd-type-text-title-size);
+  line-height: var(--kd-type-text-title-line);
+  letter-spacing: var(--kd-type-text-title-tracking);
+  color: var(--kd-ink-primary);
+}
+
+.shelf-detail {
+  font-family: var(--kd-type-text-caption-family);
+  font-weight: var(--kd-type-text-caption-weight);
+  font-size: var(--kd-type-text-caption-size);
+  line-height: var(--kd-type-text-caption-line);
+  letter-spacing: var(--kd-type-text-caption-tracking);
+  color: var(--kd-ink-secondary);
+}
+
+/* A long name ends in an ellipsis, never cut mid-letter. */
+.shelf-name,
+.shelf-detail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* M (930:41231): the first four, two by two, 8 apart. */
+.shelf-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+/* L (930:41254): the list, 12 apart, then where more can be dropped. */
+.shelf-list {
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+}
+
+.shelf-drop {
+  flex: 1 1 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 32px;
+  border: 1px dashed var(--kd-line-divider);
+  border-radius: 12px;
+  white-space: nowrap;
+}
+
+.shelf-drop > .kd-icon {
+  color: var(--kd-ink-primary);
+}
+
+.shelf-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.shelf-total {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+/* The secondary button (59:44): 32 tall, in a well. */
+.shelf-button {
+  flex: none;
+  box-sizing: border-box;
+  height: 32px;
+  margin: 0;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--kd-radius-control);
+  background: var(--kd-fill-well-strong);
+  box-shadow:
+    inset 0 -1px 0 #0000001a,
+    inset 0 1px 0 #fbf9f42e;
+  font-family: var(--kd-type-text-title-family);
+  font-weight: var(--kd-type-text-title-weight);
+  font-size: var(--kd-type-text-title-size);
+  line-height: var(--kd-type-text-title-line);
+  letter-spacing: var(--kd-type-text-title-tracking);
+  color: var(--kd-ink-primary);
+  white-space: nowrap;
+  cursor: default;
+}
+
+.shelf-button:hover {
+  filter: brightness(1.12);
+}
+
+.shelf-button:active {
+  filter: brightness(0.88);
+}
+
+.shelf-button:disabled {
+  opacity: 0.4;
+  filter: none;
+}
+
+/* The dock tile (930:41289): three 16 px thumbnails, each 4 right and 2
+   up from the one behind. */
+.shelf-stack-dock {
+  flex: none;
+  position: relative;
+  width: 24px;
+  height: 20px;
+}
+
+.shelf-thumb[data-small="true"] {
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  border-radius: 3px;
+}
+
+.shelf-thumb[data-small="true"][data-at="0"] {
+  left: 0;
+  top: 4px;
+}
+
+.shelf-thumb[data-small="true"][data-at="1"] {
+  left: 4px;
+  top: 2px;
+}
+
+.shelf-thumb[data-small="true"][data-at="2"] {
+  left: 8px;
+  top: 0;
+}
+
+/* The flyout (932:41396): 340 wide, 16 from the edge, 12 between parts. */
+.shelf-flyout {
+  position: relative;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 340px;
+  padding: 16px;
+  border-radius: 20px;
+}
+
+.shelf-flyout-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--kd-ink-primary);
+}
+
+.shelf-flyout-head > .shelf-name {
+  flex: 1 1 0;
+}
+
+.shelf-divider {
+  width: 100%;
+  height: 1px;
+  margin: 0;
+  border: 0;
+  background: var(--kd-line-divider);
+}
+
+.shelf-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 284px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+/* A row: 44 tall. The grip and the remove button show while the pointer
+   is on it, or the keyboard is in it. */
+.shelf-flyout-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  min-height: 44px;
+  padding: 6px 8px 6px 4px;
+  border-radius: 10px;
+}
+
+.shelf-flyout-row:hover,
+.shelf-flyout-row:focus-within {
+  background: var(--kd-fill-well);
+}
+
+.shelf-grip {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  color: var(--kd-ink-secondary);
+  opacity: 0;
+}
+
+.shelf-flyout-row:hover .shelf-grip {
+  opacity: 1;
+}
+
+.shelf-remove {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 16px;
+  background: var(--kd-fill-well-strong);
+  color: var(--kd-ink-primary);
+  opacity: 0;
+  cursor: default;
+}
+
+.shelf-flyout-row:hover .shelf-remove,
+.shelf-remove:focus-visible {
+  opacity: 1;
+}
+
+.shelf-flyout-empty {
+  margin: 0;
+  padding: 16px 0;
+  text-align: center;
+}
+
+:is(.shelf-button, .shelf-remove):focus-visible {
+  outline: 2px solid var(--kd-accent-mark);
+  outline-offset: 2px;
+}
+
+@media (forced-colors: active) {
+  .shelf-button,
+  .shelf-remove {
+    border: 1px solid ButtonText;
+    background: ButtonFace;
+    color: ButtonText;
+    box-shadow: none;
+  }
+
+  .shelf-thumb,
+  .shelf-card {
+    border-color: CanvasText;
+    background: Canvas;
+  }
+}

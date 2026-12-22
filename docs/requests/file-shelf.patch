@@ -1,0 +1,39 @@
+diff --git a/src-tauri/src/app.rs b/src-tauri/src/app.rs
+index 39af772..55cb646 100644
+--- a/src-tauri/src/app.rs
++++ b/src-tauri/src/app.rs
+@@ -264,6 +264,13 @@ fn warm_up() -> ExitCode {
+     }
+ }
+ 
++/// Loads the File shelf's links. Until the shelf has its tile, its flyout
++/// and its IPC, a change is only counted in the log.
++#[cfg(windows)]
++fn start_shelf(app: &tauri::AppHandle) {
++    crate::shelf::start(app, |_| tracing::debug!("shelf: changed"));
++}
++
+ fn build_and_run(
+     taskbar: &SharedTaskbar,
+     dock_settings: DockSettings,
+@@ -316,6 +323,7 @@ fn build_and_run(
+             crate::now_playing::attach(app.handle());
+             crate::widgets::start(app.handle(), widgets);
+             crate::island::start(app.handle());
++            start_shelf(app.handle());
+             crate::calendar::start(app.handle());
+             dock::start(app.handle(), setup_taskbar, dock_settings, watchdog)?;
+             startup::mark("setup_done");
+diff --git a/src-tauri/src/lib.rs b/src-tauri/src/lib.rs
+index 2e009cf..2ee165e 100644
+--- a/src-tauri/src/lib.rs
++++ b/src-tauri/src/lib.rs
+@@ -56,6 +56,8 @@ mod settings_window;
+ #[cfg(windows)]
+ mod settings_write;
+ #[cfg(windows)]
++mod shelf;
++#[cfg(windows)]
+ mod shortcut;
+ #[cfg(windows)]
+ mod solid;
