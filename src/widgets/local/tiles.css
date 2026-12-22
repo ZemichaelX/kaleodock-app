@@ -1,0 +1,44 @@
+/* What the local widgets' tiles in the dock need (tiles.tsx); the widgets
+   load it before local.css. */
+
+/* A name that leads a tile in the dock. */
+.dock-w-label.kl-tile-name {
+  color: var(--kd-ink-primary);
+}
+
+.kl-tile-words,
+.kl-tile-name {
+  overflow: hidden;
+  max-width: 120px;
+  text-overflow: ellipsis;
+}
+
+.kl-tile-code {
+  color: var(--kd-ink-primary);
+  font: var(--kd-type-code-m-weight) var(--kd-type-code-m-size) / var(--kd-type-code-m-line) var(--kd-type-code-m-family);
+}
+
+.kl-swatch {
+  flex: none;
+  padding: 0;
+  border: none;
+  /* Drawn inside, so a colour near the widget's own still has an edge. */
+  box-shadow: inset 0 0 0 1px var(--kd-line-divider);
+}
+
+.kl-tile-swatch {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+}
+
+.kl-tile-strip {
+  display: flex;
+  gap: 3px;
+}
+
+.kl-tile-strip > .kl-swatch {
+  width: 12px;
+  height: 20px;
+  border-radius: 4px;
+}

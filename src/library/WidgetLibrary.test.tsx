@@ -4,6 +4,7 @@ import type { WidgetKind, WidgetView } from "../ipc/bindings";
 import { CpuWidget } from "../widgets/CpuWidget";
 import { FocusWidget } from "../widgets/FocusWidget";
 import { StopwatchWidget } from "../widgets/StopwatchWidget";
+import { LocalFace, isLocal } from "../widgets/local/registry";
 import { WeatherWidget } from "../widgets/WeatherWidget";
 import { noteOf } from "./catalogue";
 import type { LibraryCore, LibraryView, LibraryWidget } from "./core";
@@ -39,11 +40,38 @@ const widgets = [
   widget("timeUntil", "Time until", true),
   widget("timeZones", "Time zones", true),
   widget("trip", "Trip countdown", true),
+  widget("todos", "To-dos", true),
+  widget("quickNote", "Quick note", true),
+  widget("stickyNote", "Sticky note", true),
+  widget("holidays", "Holidays", true),
+  widget("breakReminder", "Break reminder", true),
+  widget("water", "Water", true),
+  widget("standUp", "Stand up", true),
+  widget("breathing", "Breathing", true),
+  widget("eyeRest", "Eye rest", true),
+  widget("jsonFormatter", "JSON formatter", true),
+  widget("base64", "Base64", true),
+  widget("uuid", "UUID", true),
+  widget("colourPicker", "Colour picker", true),
+  widget("colourCodes", "Colour codes", true),
+  widget("palette", "Palette", true),
+  widget("contrastChecker", "Contrast checker", true),
 ];
 
 /** The faces that read something or keep something. */
 const Widget: LibraryCore["Face"] = ({ item, calendar, core }) => {
   const { id, size } = item;
+  if (isLocal(item.kind)) {
+    return (
+      <LocalFace
+        kind={item.kind}
+        id={id}
+        size={size}
+        calendar={calendar}
+        core={core.local}
+      />
+    );
+  }
   switch (item.kind) {
     case "cpu":
       return <CpuWidget size={size} locale="en-GB" read={core.readCpu} />;
@@ -132,7 +160,17 @@ describe("Widget library", () => {
     const headings = screen
       .getAllByRole("heading", { level: 2 })
       .map((heading) => heading.textContent);
-    expect(headings).toEqual(["Time", "System", "Media", "Weather", "Utilities"]);
+    expect(headings).toEqual([
+      "Time",
+      "Notes",
+      "Health",
+      "System",
+      "Media",
+      "Weather",
+      "Utilities",
+      "Colour",
+      "Developer",
+    ]);
     expect(document.querySelectorAll(".kd-lib-pick")).toHaveLength(widgets.length);
     expect(document.querySelectorAll(".kd-lib-preview[inert]")).toHaveLength(widgets.length);
   });
@@ -261,12 +299,19 @@ describe("Widget library", () => {
   });
 
   it("keeps nothing in the widgets' own storage", async () => {
+    // To-dos are shared by every widget of the kind, under the same id.
+    window.localStorage.setItem("kd.todos.0", "[]");
     await open();
+    expect(document.querySelectorAll(".kl").length).toBeGreaterThan(20);
     for (const { name } of widgets) {
       pick(name);
       await settle();
+      const dock = screen.queryByRole("radio", { name: "Dock" });
+      if (dock) fireEvent.click(dock);
+      await settle();
       pick("All widgets");
     }
-    expect(window.localStorage).toHaveLength(0);
+    expect(Object.keys(window.localStorage)).toEqual(["kd.todos.0"]);
+    window.localStorage.clear();
   });
 });

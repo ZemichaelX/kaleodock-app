@@ -191,6 +191,8 @@ const parts: Partial<WidgetsCore> = {
     takeKeyboard: nothing,
   },
   local: {
+    // No readUse or setNudge: with them a preview would write to the user's
+    // own day (src/widgets/local/activity.ts) or ask for reminders.
     // Any city, somewhere in this PC's time zone, so the sun has a place.
     searchCities: (name) =>
       Promise.resolve([
