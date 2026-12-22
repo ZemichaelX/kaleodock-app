@@ -1829,9 +1829,21 @@ pub struct LicenseView {
     pub key_hint: Option<String>,
     /// How many PCs the key covers.
     pub max: u32,
+    /// How many PCs the key is on, out of how many, as the site last said
+    /// (after an activation, a check, freeing this PC or a refusal for 3
+    /// PCs). Kept, so it shows when the window opens again.
+    pub devices: Option<LicenseDevices>,
     /// The dock didn't start (the trial ended with no key): closing the
     /// window quits, and an activated key starts the dock.
     pub gated: bool,
+}
+
+/// "On 2 of 3 PCs".
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct LicenseDevices {
+    pub used: u32,
+    pub max: u32,
 }
 
 /// The license window's view changed.

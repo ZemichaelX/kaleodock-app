@@ -925,6 +925,51 @@ Record 'The trial ends while the dock runs: the taskbar comes back, then the lic
     }
 }
 
+# The new copy is told which copy started it (--after) and waits for that
+# one to finish quitting: the license window never shows while the old
+# copy is still going, and the taskbar is back from the moment it is gone.
+Record 'The trial ends while the dock runs: the old copy is gone before the license window shows' {
+    try {
+        Write-TrialStart (7 * 86400000 - 25000)
+        $run = Start-Dock $dock
+        Assert-Hidden
+        $offset = Get-LogLength
+        Wait-Until -TimeoutMs 60000 -What 'the trial ending' -Condition {
+            (Read-LogSince $offset) -match 'the trial is over with no key; the taskbar comes back'
+        } | Out-Null
+        # Every 50 ms until the license window shows: never while the old
+        # copy runs, and the taskbar visible once it has gone.
+        $sw = [Diagnostics.Stopwatch]::StartNew()
+        $samples = 0
+        while ($true) {
+            Assert ($sw.ElapsedMilliseconds -lt 45000) 'the license window should show within 45 s of the trial ending'
+            $gone = $run.Process.HasExited
+            $w = Get-LicenseWindow
+            if ($w -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($w)) {
+                $run.Process.Refresh()
+                Assert ($gone -or $run.Process.HasExited) 'the license window showed while the old copy was still quitting'
+                break
+            }
+            if ($gone) {
+                Assert (Test-TaskbarVisible) "the taskbar should be visible once the old copy is gone ($([math]::Round($sw.Elapsed.TotalSeconds, 2)) s after the end)"
+                $samples++
+            }
+            Start-Sleep -Milliseconds 50
+        }
+        Write-Host "license window after $([math]::Round($sw.Elapsed.TotalSeconds, 2)) s; $samples samples with the old copy gone, the taskbar visible in each"
+        Assert ($run.Process.ExitCode -eq 0) ('the old copy should quit cleanly, not 0x{0:x8}' -f $run.Process.ExitCode)
+        Assert ((Read-LogSince $offset) -match 'the previous copy (has|had already) quit') 'the new copy should say it waited for the old one'
+        Assert-TaskbarStaysOn 3000
+        $left = @(Get-Process kaleo-dock -ErrorAction SilentlyContinue)
+        Assert ($left.Count -eq 1) "one copy should be left, with the license window ($($left.Count))"
+        Assert ($left[0].Id -ne $run.Process.Id) 'the copy left is the new one'
+        Stop-Dock $dock $left[0]
+        Assert-Restored
+    } finally {
+        Remove-Item (Join-Path $script:DataDir 'license.json') -ErrorAction SilentlyContinue
+    }
+}
+
 Record 'Uninstall while running restores the taskbar and keeps settings' {
     Test-UninstallWhileRunning '/S'
     Wait-Until -What 'WebView2 profile and logs removed' -Condition {
