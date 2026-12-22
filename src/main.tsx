@@ -16,6 +16,7 @@ import {
   tauriMenuCore,
   tauriPreviewCore,
   tauriSearchCore,
+  tauriSettingsCore,
   tauriSwitcherCore,
   tauriSolid,
   tauriTray,
@@ -24,6 +25,7 @@ import {
 import { Menu } from "./menu/Menu";
 import { Previews } from "./preview/Previews";
 import { Search } from "./search/Search";
+import { SettingsWindow } from "./settings/SettingsWindow";
 import { SwitcherPopup } from "./switcher/Switcher";
 import { followSolid } from "./styles/solid";
 import { Desktop } from "./widgets/Desktop";
@@ -50,6 +52,9 @@ const widgets = query.get("view") === "widgets";
 const island = query.get("view") === "island";
 // The license window, made when it is wanted (src-tauri/src/license.rs).
 const license = query.get("view") === "license";
+// The Settings window, made when it is opened
+// (src-tauri/src/settings_window.rs).
+const settings = query.get("view") === "settings";
 
 // The measurement build's storms (src-tauri/src/bench.rs): the dock page
 // takes a no-op event, or calls a no-op command, 50 times a second, so CI
@@ -64,6 +69,9 @@ if (storm === "events") {
 }
 
 function surface() {
+  if (settings) {
+    return <SettingsWindow core={tauriSettingsCore} />;
+  }
   if (license) {
     return <LicenseWindow core={tauriLicenseCore} />;
   }

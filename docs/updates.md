@@ -1,0 +1,80 @@
+# Updates
+
+How Kaleo Dock updates itself, and what the owner sets up. Code:
+`crates/core/src/update.rs` (checking, installing, going back) and
+`src-tauri/src/update.rs` (looking, downloading, the Settings window).
+
+## Off until the owner turns it on
+
+A build has updates only if both of these are set when it is built. Without
+them nothing goes online and the Settings window doesn't mention updates.
+
+| Repository variable (both are public) | What it is |
+|---|---|
+| `KALEO_UPDATE_URL` | The https address of `latest.json` |
+| `KALEO_UPDATE_PUBLIC_KEY` | The public half of the update key |
+
+CLAUDE.md lets only the license check and the widgets the user turns on go
+online. The owner decides whether the update check joins them before setting
+these, and whether it starts on or off (`UpdateSettings` in
+`crates/core/src/settings.rs`; off until he rules).
+
+## What the owner creates
+
+1. The update key, on his own PC, with a password he picks:
+
+   ```bash
+   pnpm tauri signer generate -w kaleo-update.key
+   ```
+
+   Keep `kaleo-update.key` and its password somewhere safe, twice. A lost key
+   means installed copies can never update themselves again.
+2. In the repository's `release` environment (docs/code-signing.md, step 5,
+   says how to protect it), the secrets
+   `TAURI_SIGNING_PRIVATE_KEY` (the content of `kaleo-update.key`) and
+   `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
+3. The repository variables above. `KALEO_UPDATE_PUBLIC_KEY` is the content of
+   `kaleo-update.key.pub`.
+4. A public https folder for `latest.json` and the installers.
+
+CI never sees that key on pull requests. It makes a key of its own for each
+run, signs the installer with it, checks the result and throws the key away.
+
+## What happens on a PC
+
+1. While "Check for updates" is on, the app asks for `latest.json` two minutes
+   after each start (or after the switch is turned on) and then once a day. The
+   switch is off until the user turns it on; "Check now" works either way.
+   The request says nothing about the
+   user, the PC or the version that runs.
+2. A newer version downloads quietly. It is kept only if the signature fits
+   the key in the app and the signed file name has the version it is offered
+   as, so an old installer can't be passed off as new.
+3. Settings > About and the dock's menu offer "Restart to update". Nothing
+   installs before the user picks it.
+4. The dock starts a guard (a copy of itself in
+   `%LOCALAPPDATA%\KaleoDock\update`) and quits the normal way, so the Windows
+   taskbar is back before any file changes. If the dock doesn't quit within
+   30 s, the guard changes nothing.
+5. The guard runs the installer and starts the new version, which has 90 s to
+   get its dock on screen.
+6. If it crashes, hangs or never shows a dock, the guard ends it, restores the
+   taskbar with the old watchdog, puts the old programs back with the settings,
+   license and linked calendar as they were, and starts the old version. Settings > About says so, and that version isn't
+   offered again. An installer that failed can be tried again.
+
+Known limits: after going back, Windows' list of installed apps can show the
+newer number until the next update. If the PC loses power while the installer
+runs, nothing goes back by itself; the Windows taskbar is there, and running
+the installer again repairs it.
+
+## Making a release
+
+Push a version tag, for example `v0.2.0`, once `src-tauri/tauri.conf.json` and
+`Cargo.toml` have that version. `.github/workflows/release.yml` builds the
+installer, signs what it has secrets for and checks the result the way the app
+does. Its artifact `kaleo-dock-release` has the installer, its `.sig`,
+`latest.json` and a checksum.
+
+Upload the installer first and `latest.json` last. Before an update goes to
+everyone, install the previous version and update it that way once.

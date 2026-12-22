@@ -400,6 +400,39 @@ export const commands = {
 	 *  keyboard until the icon is dropped.
 	 */
 	openHiddenIcons: (anchor: PxRect, keyboard: boolean, dragging: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_hidden_icons", { anchor, keyboard, dragging }, options),
+	/**
+	 *  The settings as they are saved; then the page follows
+	 *  [`SettingsChanged`]. `None` if the file can't be read now.
+	 */
+	readSettings: (options?: InvokeOptions) => __TAURI_INVOKE<SettingsView | null>("read_settings", undefined, options),
+	/**  Applies and saves one setting. */
+	changeSetting: (change: SettingChange, options?: InvokeOptions) => __TAURI_INVOKE<void>("change_setting", { change }, options),
+	/**  The page drew its first frame: the window shows. */
+	settingsDrawn: (options?: InvokeOptions) => __TAURI_INVOKE<void>("settings_drawn", undefined, options),
+	/**  The title bar was pressed (`start`), or the pointer moved with it. */
+	dragSettings: (start: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("drag_settings", { start }, options),
+	/**  A press on the window while another one has the keyboard. */
+	settingsPressed: (options?: InvokeOptions) => __TAURI_INVOKE<void>("settings_pressed", undefined, options),
+	/**
+	 *  The minus button: the window goes, its page stays, and Settings in the
+	 *  dock's menu brings it back as it was.
+	 */
+	minimiseSettings: (options?: InvokeOptions) => __TAURI_INVOKE<void>("minimise_settings", undefined, options),
+	closeSettings: (options?: InvokeOptions) => __TAURI_INVOKE<void>("close_settings", undefined, options),
+	/**  "Copy diagnostics", as in the dock's menu. */
+	copyDiagnostics: (options?: InvokeOptions) => __TAURI_INVOKE<void>("copy_diagnostics", undefined, options),
+	/**  "Enter key": the license window, where a key is typed. */
+	openLicense: (options?: InvokeOptions) => __TAURI_INVOKE<void>("open_license", undefined, options),
+	/**  Runs on the main thread, where the widgets' state lives. */
+	readLibrary: (options?: InvokeOptions) => __TAURI_INVOKE<LibraryView | null>("read_library", undefined, options),
+	/**  Puts a widget on the desktop, or in the dock. Main thread, as above. */
+	addFromLibrary: (kind: WidgetKind, place: LibraryPlace, options?: InvokeOptions) => __TAURI_INVOKE<void>("add_from_library", { kind, place }, options),
+	/**  Where updates stand; then the page follows [`UpdateChanged`]. */
+	readUpdate: (options?: InvokeOptions) => __TAURI_INVOKE<UpdateView_Serialize>("read_update", undefined, options),
+	/**  "Check now". */
+	checkUpdate: (options?: InvokeOptions) => __TAURI_INVOKE<void>("check_update", undefined, options),
+	/**  "Restart to update". */
+	restartToUpdate: (options?: InvokeOptions) => __TAURI_INVOKE<void>("restart_to_update", undefined, options),
 };
 
 /** Events */
@@ -424,10 +457,12 @@ export const events = {
 	previewChanged: makeEvent<PreviewChanged_Serialize, PreviewChanged_Deserialize>("preview-changed"),
 	searchIconsAdded: makeEvent<SearchIconsAdded, SearchIconsAdded>("search-icons-added"),
 	searchIndexChanged: makeEvent<SearchIndexChanged, SearchIndexChanged>("search-index-changed"),
+	settingsChanged: makeEvent<SettingsChanged, SettingsChanged>("settings-changed"),
 	solidChanged: makeEvent<SolidChanged, SolidChanged>("solid-changed"),
 	switcherChanged: makeEvent<SwitcherChanged_Serialize, SwitcherChanged_Deserialize>("switcher-changed"),
 	trayChanged: makeEvent<TrayChanged_Serialize, TrayChanged_Deserialize>("tray-changed"),
 	trayIconsChanged: makeEvent<TrayIconsChanged_Serialize, TrayIconsChanged_Deserialize>("tray-icons-changed"),
+	updateChanged: makeEvent<UpdateChanged_Serialize, UpdateChanged_Deserialize>("update-changed"),
 	widgetsChanged: makeEvent<WidgetsChanged, WidgetsChanged>("widgets-changed"),
 };
 
@@ -965,6 +1000,9 @@ export type GlassLook = {
 	guard: boolean,
 };
 
+/**  When the dock hides itself, as the page names it. */
+export type HideChoice = "never" | "always";
+
 /**
  *  An icon dragged from one window is over the other (`window`), at `x`,
  *  `y` physical pixels in it. That window draws the icon and a place for
@@ -1085,6 +1123,24 @@ export type KeysTo =
  *  front: the UI puts keyboard focus where it says.
  */
 export type KeysToDock = KeysTo;
+
+/**  Where a widget goes: the desktop at a size, or the dock. */
+export type LibraryPlace = "s" | "m" | "l" | "dock";
+
+export type LibraryView = {
+	/**  Every kind, in the registry's order. */
+	widgets: LibraryWidget[],
+	/**  The widgets that are out now. */
+	out: WidgetsView,
+};
+
+/**  A kind the app can draw. */
+export type LibraryWidget = {
+	kind: WidgetKind,
+	name: string,
+	/**  It has a dock tile. */
+	docks: boolean,
+};
 
 /**  The license window's view changed. */
 export type LicenseChanged = LicenseChanged_Serialize | LicenseChanged_Deserialize;
@@ -1708,6 +1764,12 @@ export type SearchWindowHit = {
 	icon: string,
 };
 
+/**  One setting and its new value. */
+export type SettingChange = ({ hide: HideChoice }) & { altTab?: never; checkForUpdates?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never } | ({ size: DockSizeName }) & { altTab?: never; checkForUpdates?: never; hide?: never; reserve?: never; seconds?: never; startWithWindows?: never } | ({ reserve: boolean }) & { altTab?: never; checkForUpdates?: never; hide?: never; seconds?: never; size?: never; startWithWindows?: never } | ({ seconds: boolean }) & { altTab?: never; checkForUpdates?: never; hide?: never; reserve?: never; size?: never; startWithWindows?: never } | ({ altTab: boolean }) & { checkForUpdates?: never; hide?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never } | ({ startWithWindows: boolean }) & { altTab?: never; checkForUpdates?: never; hide?: never; reserve?: never; seconds?: never; size?: never } | ({ checkForUpdates: boolean }) & { altTab?: never; hide?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never };
+
+/**  A setting was saved, by this window or anywhere else. */
+export type SettingsChanged = SettingsView;
+
 /**
  *  A Control Center tile Windows lets no app switch: it opens Windows' own
  *  page for it.
@@ -1727,6 +1789,22 @@ export type SettingsTile = "airplaneMode" |
  *  flyout.
  */
 "wifi";
+
+/**  Every setting the window shows, as it is saved. */
+export type SettingsView = {
+	/**  The tone picked from what was behind the window as it opened. */
+	dark: boolean,
+	hide: HideChoice,
+	size: DockSizeName,
+	/**  "Keep windows clear of the dock". */
+	reserve: boolean,
+	seconds: boolean,
+	/**  "Use Kaleo's Alt+Tab". */
+	altTab: boolean,
+	startWithWindows: boolean,
+	checkForUpdates: boolean,
+	version: string,
+};
 
 /**
  *  Windows' transparency effects were switched: `true` when they are off
@@ -1886,6 +1964,53 @@ export type TrayView_Serialize = {
 	 *  skipped where it stands.
 	 */
 	order: TrayTile[],
+};
+
+/**  Updates stand differently now. */
+export type UpdateChanged = UpdateChanged_Serialize | UpdateChanged_Deserialize;
+
+/**  Updates stand differently now. */
+export type UpdateChanged_Deserialize = UpdateView_Deserialize;
+
+/**  Updates stand differently now. */
+export type UpdateChanged_Serialize = UpdateView_Serialize;
+
+/**  A version that was tried and isn't there. */
+export type UpdateFailure = {
+	version: string,
+	/**  It installed and didn't start; otherwise it didn't install. */
+	installed: boolean,
+};
+
+/**  Where updates stand. */
+export type UpdatePhase = 
+/**  This build has no updates. */
+"off" | 
+/**  Not looked yet since the start. */
+"waiting" | "looking" | 
+/**  This is the latest version. */
+"latest" | 
+/**  Downloaded and checked: installed when the user restarts. */
+"ready" | 
+/**  The look or the download failed. */
+"unreachable" | 
+/**  The restart was asked for and could not begin. Nothing changed. */
+"refused";
+
+export type UpdateView = UpdateView_Serialize | UpdateView_Deserialize;
+
+export type UpdateView_Deserialize = {
+	phase: UpdatePhase,
+	/**  The version that is ready. */
+	version?: string | null,
+	failed?: UpdateFailure | null,
+};
+
+export type UpdateView_Serialize = {
+	phase: UpdatePhase,
+	/**  The version that is ready. */
+	version: string | null,
+	failed: UpdateFailure | null,
 };
 
 /**  Six hours of the forecast, further out. */
