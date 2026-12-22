@@ -405,7 +405,18 @@ fn build_and_run(
             crate::widgets::start(app.handle(), widgets);
             start_island(app.handle());
             crate::calendar::start(app.handle());
-            dock::start(app.handle(), setup_taskbar, dock_settings, watchdog)?;
+            if let Err(err) = dock::start(app.handle(), setup_taskbar, dock_settings, watchdog) {
+                // No dock, after two tries. Windows' taskbar must not be
+                // left hidden behind nothing, and a failed start is not a
+                // crash: Kaleo ends the way a quit does, which hands the
+                // taskbar back, and says why.
+                tracing::error!(
+                    %err,
+                    "dock: its web view could not be made, twice; the taskbar stays and Kaleo ends"
+                );
+                app.handle().exit(1);
+                return Ok(());
+            }
             startup::mark("setup_done");
             crate::shortcut::start(app.handle());
             crate::update::start(app.handle());

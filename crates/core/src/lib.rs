@@ -12,6 +12,7 @@
 pub mod alt_tab;
 pub mod appbar;
 pub mod apps;
+pub mod attempt;
 pub mod autohide;
 pub mod battery;
 pub mod calc;
