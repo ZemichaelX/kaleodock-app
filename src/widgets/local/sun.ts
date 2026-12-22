@@ -3,6 +3,10 @@
 
 const DAY = 86_400_000;
 const RAD = Math.PI / 180;
+/** The sun's upper edge at the horizon, with the air bending its light. */
+const HORIZON = 90.833;
+/** Civil twilight: light enough to see by. */
+export const TWILIGHT = 96;
 
 export type Sun =
   | { kind: "day"; rise: number; set: number }
@@ -39,9 +43,10 @@ function position(ms: number): { declination: number; equation: number } {
 
 /**
  * The sun over the day whose local noon is nearest `noon` (milliseconds):
- * pass the middle of the day at the place.
+ * pass the middle of the day at the place. `zenith` is how far from overhead
+ * the sun is at the two times: TWILIGHT gives first and last light.
  */
-export function sunOn(noon: number, latitude: number, longitude: number): Sun {
+export function sunOn(noon: number, latitude: number, longitude: number, zenith = HORIZON): Sun {
   const start = Math.floor(noon / DAY) * DAY;
   // Solar noon in UTC on the day that holds the place's own midday.
   const solar = (ms: number) => start + (720 - 4 * longitude - position(ms).equation) * 60_000;
@@ -53,8 +58,7 @@ export function sunOn(noon: number, latitude: number, longitude: number): Sun {
     for (let turn = 0; turn < 3; turn += 1) {
       const { declination } = position(at);
       const lat = latitude * RAD;
-      // The upper edge at the horizon, with the air bending its light.
-      const cos = (Math.cos(90.833 * RAD) - Math.sin(lat) * Math.sin(declination)) / (Math.cos(lat) * Math.cos(declination));
+      const cos = (Math.cos(zenith * RAD) - Math.sin(lat) * Math.sin(declination)) / (Math.cos(lat) * Math.cos(declination));
       if (cos < -1) return "up";
       if (cos > 1) return "down";
       at = middle + (side * Math.acos(cos) * DAY) / (2 * Math.PI);
