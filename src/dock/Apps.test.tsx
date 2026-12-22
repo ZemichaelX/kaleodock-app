@@ -706,6 +706,16 @@ describe("Apps drag to reorder", () => {
     expect(order()).toEqual(["B", "C", "A"]);
   });
 
+  it("drops where the pointer is let go, even if the moves before it were never handled", async () => {
+    const { core } = await renderApps();
+    fireEvent.pointerDown(button("A"), pointer(75));
+    fireEvent.pointerMove(button("A"), pointer(85));
+    // The release comes far past the last move seen.
+    fireEvent.pointerUp(button("A"), pointer(190, 30, 0));
+    expect(core.dragApp).toHaveBeenCalledWith("a", { kind: "dropped", to: 2 });
+    expect(order()).toEqual(["B", "C", "A"]);
+  });
+
   it("changes nothing when dropped off the dock or cancelled with Esc", async () => {
     const { core, emitEscape } = await renderApps();
     fireEvent.pointerDown(button("A"), pointer(75));

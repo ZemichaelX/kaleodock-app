@@ -240,6 +240,17 @@ impl Tracker {
         }
     }
 
+    /// What has the keyboard, read again a moment after a flash: a flash
+    /// that came while the keyboard was moving can be read against the
+    /// window it left. The window in front never wants attention.
+    pub fn settle_attention(&mut self, front: Front) -> bool {
+        let Front::Window(id) = front else {
+            return false;
+        };
+        self.find_mut(id)
+            .is_some_and(|window| std::mem::take(&mut window.attention))
+    }
+
     fn tick(&mut self) -> u64 {
         self.clock += 1;
         self.clock
@@ -669,6 +680,29 @@ mod tests {
         assert!(tracker.windows()[0].attention);
         tracker.set_front(Front::Window(1));
         assert!(!tracker.windows()[0].attention);
+    }
+
+    #[test]
+    fn a_flash_read_while_the_keyboard_moved_is_settled_by_the_next_look() {
+        let mut tracker = Tracker::default();
+        tracker.upsert(seen(1));
+        tracker.upsert(seen(2));
+        // The click brought 1 forward, but the flash was read while the
+        // keyboard was still between windows.
+        tracker.set_front(Front::Nothing);
+        assert!(tracker.flash(1));
+        assert!(
+            !tracker.settle_attention(Front::Window(2)),
+            "another window in front leaves it wanting attention"
+        );
+        assert!(tracker.windows()[0].attention);
+        assert!(!tracker.settle_attention(Front::Nothing));
+        assert!(tracker.settle_attention(Front::Window(1)));
+        assert!(!tracker.windows()[0].attention);
+        assert!(
+            !tracker.settle_attention(Front::Window(1)),
+            "already settled"
+        );
     }
 
     #[test]
