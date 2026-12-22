@@ -708,10 +708,12 @@ $scenarios['preview-close'] = @{
         Expect ([KaleoCi.Matrix]::IsWindow($one)) 'ProbeTwo 1 is still open'
         $left = @(Get-Process ProbeTwo -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
         Expect ($left.Count -eq $pids.Count -and $left[0] -eq $pids[0]) "ProbeTwo still runs ($($pids -join ',') before, $($left -join ',') after)"
+        # Held longer than the previews' 250 ms close: the card shrinking
+        # from under the still pointer must not close it.
         Wait-Stable {
             $names = @(Get-PreviewButtons | ForEach-Object { $_.Current.Name } | Where-Object { $_ -match '^Show ' })
             $names.Count -eq 1 -and $names[0] -eq 'Show ProbeTwo 1'
-        } "only ProbeTwo 1's tile is left (previews: $((Get-PreviewButtons | ForEach-Object { $_.Current.Name }) -join ' | '))" 3000 200
+        } "only ProbeTwo 1's tile is left (previews: $((Get-PreviewButtons | ForEach-Object { $_.Current.Name }) -join ' | '))" 3000 600
         Move-Pointer 0 0
         Wait-Stable { -not (Test-PreviewsShown) } 'the previews close once the pointer leaves' 3000 100
     }
@@ -812,7 +814,10 @@ function Wait-ShortcutsTaken {
     } | Out-Null
 }
 
-# The dock's apps in slot order (Win+1 is the first), Start left out.
+# The dock's apps in slot order (Win+1 is the first), Start and Search left
+# out, as the dock counts them (keysTo.ts, apps' slots): an app's own name
+# always has its state after a comma, so only those two buttons are named
+# exactly 'Start' or 'Search'.
 function Get-AppSlots {
     $hwnd = Get-DockHwnd
     if ($hwnd -eq [IntPtr]::Zero) { return @() }
@@ -821,7 +826,7 @@ function Get-AppSlots {
     $list = $Uia::FromHandle($hwnd).FindFirst($Tree::Descendants, (New-Object Windows.Automation.AndCondition($named, $isList)))
     if ($null -eq $list) { return @() }
     $button = New-Object Windows.Automation.PropertyCondition($Uia::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
-    return @($list.FindAll($Tree::Descendants, $button) | Where-Object { $_.Current.Name -ne 'Start' } | ForEach-Object { Get-AppName $_ })
+    return @($list.FindAll($Tree::Descendants, $button) | Where-Object { $_.Current.Name -ne 'Start' -and $_.Current.Name -ne 'Search' } | ForEach-Object { Get-AppName $_ })
 }
 
 function Get-Slot([string]$Name) {
@@ -838,7 +843,7 @@ function Press-WinSlot([int]$Slot, [string]$What, [scriptblock]$Outcome) {
     $since = Get-LogLength
     Send-Keys ([byte[]](0x5B, (0x30 + $digit)))
     Wait-Stable $Outcome "Win+$digit $What"
-    Expect (-not (Test-StartOpen)) "Start opened after Win+$digit ($([KaleoCi.StartMenu]::Describe()))"
+    Expect-StartShut "Win+$digit"
     Wait-Until -TimeoutMs 3000 -What "the dock logging Win+$digit for slot $Slot" -Condition {
         (Read-LogSince $since) -match "shortcuts: Win\+N slot=$Slot\b"
     } | Out-Null
@@ -890,11 +895,38 @@ $scenarios['win-t'] = @{
         Wait-Focused $slots[0] "Win+T puts focus on the first app ($($slots[0]))"
         Send-Keys ([byte[]](0x5B, 0x54))
         Wait-Focused $slots[1] "Win+T again moves focus to the second app ($($slots[1]))"
-        Expect (-not (Test-StartOpen)) "Start opened after Win+T ($([KaleoCi.StartMenu]::Describe()))"
+        Expect-StartShut 'Win+T'
         Expect ((Get-Front) -eq (Get-DockHwnd)) "the dock keeps the keyboard (in front: $(Describe (Get-Front)))"
         Wait-Until -TimeoutMs 3000 -What 'the dock logging Win+T' -Condition { (Read-LogSince $since) -match 'shortcuts: Win\+T' } | Out-Null
         Send-Keys ([byte[]](0x1B))
         Wait-Stable { Test-InFront $a } 'Esc gives the keyboard back to ProbeA' 3000 200
+    }
+}
+
+# Every Windows shortcut the dock takes, sent as a burst and at a person's
+# pace: Start never opens after any of them (the dock masks the Windows
+# key's release, in one batch with it).
+$scenarios['win-keys-no-start'] = @{
+    Apps = @('ProbeA')
+    Setup = { Wait-ShortcutsTaken }
+    Run = {
+        param($n)
+        $a = Get-Window 'ProbeA 1'
+        $digit = (Get-Slot 'ProbeA') % 10
+        $keys = [ordered]@{
+            "Win+$digit" = [byte[]](0x5B, (0x30 + $digit))
+            'Win+T' = [byte[]](0x5B, 0x54)
+            'Win+B' = [byte[]](0x5B, 0x42)
+            'Win+Alt+D' = [byte[]](0x5B, 0x12, 0x44)
+        }
+        foreach ($name in $keys.Keys) {
+            foreach ($gap in 0, 40) {
+                Set-Front $a
+                Send-KeysPaced $keys[$name] $gap
+                Expect-StartShut "$name ($(if ($gap) { 'paced' } else { 'burst' }))"
+                Send-Keys ([byte[]](0x1B))
+            }
+        }
     }
 }
 
@@ -1172,7 +1204,9 @@ function Wait-SearchFirst([string]$Pattern, [string]$What) {
     $script:options = @()
     try {
         Wait-Until -TimeoutMs 3000 -What $What -Condition {
-            $script:options = Get-SearchOptions
+            # @(): one option comes back as a bare string, and [0] of a
+            # string is its first character.
+            $script:options = @(Get-SearchOptions)
             $script:options.Count -gt 0 -and $script:options[0] -match $Pattern
         } | Out-Null
     } catch {
@@ -1872,6 +1906,33 @@ $scenarios['click-wobble'] = @{
 function Get-StoreAppWindow { [KaleoCi.Native]::FindWindowW('ApplicationFrameWindow', $storeApp.Name) }
 
 function Test-StartOpen { [KaleoCi.StartMenu]::IsOpen() }
+
+# Start must stay shut for a whole second after a Windows shortcut the dock
+# took: a lone Windows key release reaching Windows opens it a few hundred
+# ms later, so one look at once would miss it.
+function Expect-StartShut([string]$After) {
+    $until = [DateTime]::UtcNow.AddMilliseconds(1000)
+    while ([DateTime]::UtcNow -lt $until) {
+        Expect (-not (Test-StartOpen)) "Start opened after $After ($([KaleoCi.StartMenu]::Describe()))"
+        Start-Sleep -Milliseconds 25
+    }
+}
+
+# Presses `Keys` in order and lets go in reverse, $GapMs between each event:
+# 0 is a burst (a macro key, AutoHotkey or a Stream Deck), 40 a person.
+function Send-KeysPaced([byte[]]$Keys, [int]$GapMs) {
+    $extended = { param($key) if ($key -eq 0x5B -or ($key -ge 0x25 -and $key -le 0x28)) { 1 } else { 0 } }
+    foreach ($key in $Keys) {
+        [KaleoCi.Matrix]::keybd_event($key, 0, (& $extended $key), [UIntPtr]::Zero)
+        if ($GapMs) { Start-Sleep -Milliseconds $GapMs }
+    }
+    $up = [byte[]]$Keys.Clone()
+    [array]::Reverse($up)
+    foreach ($key in $up) {
+        [KaleoCi.Matrix]::keybd_event($key, 0, ((& $extended $key) -bor 2), [UIntPtr]::Zero)
+        if ($GapMs) { Start-Sleep -Milliseconds $GapMs }
+    }
+}
 
 # After a failed run: Start left open would keep every later window from
 # the front, so one failure would fail the rest. Esc closes it.

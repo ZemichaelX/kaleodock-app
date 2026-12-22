@@ -10,6 +10,8 @@
 //! and open Start, so an unassigned key ([`MASK_KEY`]) is pressed and
 //! released just before the Windows key's release passes on.
 
+use std::time::{Duration, Instant};
+
 use crate::tracker::ClickInput;
 
 /// An unassigned virtual key, pressed and released before a Windows key's
@@ -235,8 +237,100 @@ fn shortcut(vk: u32, held: Held) -> Option<Shortcut> {
     }
 }
 
+/// The longest the hook ever holds back the user's keys while the Windows
+/// key's release it swapped for its own (the mask, then the release) is on
+/// its way.
+pub const HANDOVER_LIMIT: Duration = Duration::from_millis(50);
+
+/// The Windows key's release the hook swapped for its own, still on its way
+/// through Windows' input queue. Keys already queued behind the real
+/// release (a macro key, a typing tool) would otherwise reach Windows while
+/// it still counts the Windows key as down and become Windows shortcuts, so
+/// until the swapped release comes back through the hook they are sent
+/// again behind it, in order. Never for longer than [`HANDOVER_LIMIT`]:
+/// after that every key passes as it came.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Handover {
+    since: Option<Instant>,
+}
+
+/// What to do with a key while a release is on its way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Hold {
+    /// Nothing is on its way, or it took too long: pass the key on.
+    Pass,
+    /// Send the key again so that it lands behind the release.
+    SendAgain,
+}
+
+impl Handover {
+    /// The swapped release was sent at `now`.
+    pub fn sent(&mut self, now: Instant) {
+        self.since = Some(now);
+    }
+
+    /// The swapped release came back through the hook.
+    pub fn arrived(&mut self) {
+        self.since = None;
+    }
+
+    /// Whether a key of the user's, seen at `now`, waits for the release.
+    pub fn key(&mut self, now: Instant) -> Hold {
+        match self.since {
+            Some(at) if now.saturating_duration_since(at) < HANDOVER_LIMIT => Hold::SendAgain,
+            Some(_) => {
+                self.since = None;
+                Hold::Pass
+            }
+            None => Hold::Pass,
+        }
+    }
+
+    /// Sending a key again failed: stop holding, so nothing is ever lost.
+    pub fn give_up(&mut self) {
+        self.since = None;
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use std::time::{Duration, Instant};
+
+    use super::{HANDOVER_LIMIT, Handover, Hold};
+
+    #[test]
+    fn keys_wait_behind_a_swapped_release_only_until_it_arrives() {
+        let start = Instant::now();
+        let mut handover = Handover::default();
+        assert_eq!(handover.key(start), Hold::Pass);
+        handover.sent(start);
+        assert_eq!(
+            handover.key(start + Duration::from_millis(1)),
+            Hold::SendAgain
+        );
+        handover.arrived();
+        assert_eq!(handover.key(start + Duration::from_millis(2)), Hold::Pass);
+    }
+
+    #[test]
+    fn keys_are_never_held_past_the_limit() {
+        let start = Instant::now();
+        let mut handover = Handover::default();
+        handover.sent(start);
+        assert_eq!(handover.key(start + HANDOVER_LIMIT), Hold::Pass);
+        // And it stays let go, even if the release never arrives.
+        assert_eq!(handover.key(start + HANDOVER_LIMIT / 2), Hold::Pass);
+    }
+
+    #[test]
+    fn a_failed_send_stops_the_hold() {
+        let start = Instant::now();
+        let mut handover = Handover::default();
+        handover.sent(start);
+        handover.give_up();
+        assert_eq!(handover.key(start), Hold::Pass);
+    }
+
     use super::*;
 
     const WIN: Held = Held {
