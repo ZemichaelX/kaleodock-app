@@ -146,7 +146,7 @@ pub fn create_later() {
             // One main-thread task makes the window: making a web view
             // waits for it while running other main-thread tasks, and one
             // made inside another hangs the dock.
-            let _ = app.run_on_main_thread(move || {
+            crate::surfaces::on_main_when_free(&app, move || {
                 let Some(hwnd) = popups::create(&handle) else {
                     return;
                 };
