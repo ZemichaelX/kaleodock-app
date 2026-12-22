@@ -406,7 +406,7 @@ fn verify_restore() -> ExitCode {
         let held_lock = match instance::try_claim() {
             Ok(Some(lock)) => Some(lock),
             Ok(None) => {
-                log("a dock started before the restore was verified; it keeps the journal");
+                log("a copy started before the restore was verified; it verifies it");
                 return ExitCode::SUCCESS;
             }
             Err(_) => None,
