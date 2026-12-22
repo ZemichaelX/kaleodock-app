@@ -31,10 +31,11 @@ use crate::ipc::IslandShown;
 pub const LABEL: &str = "island";
 
 /// The window, in DIP (src/island/shape.ts keeps the same numbers): room
-/// for the tallest hover level (Music, 380 x 108) and the glass shadow
-/// under it (0 12 32). The page draws the surface at its top centre.
+/// for the full panel (400 wide, up to about 390 tall with everything
+/// live) and the glass shadow under it (0 12 32). The page draws the
+/// surface at its top centre.
 const WIDTH: f64 = 480.0;
-const HEIGHT: f64 = 160.0;
+const HEIGHT: f64 = 440.0;
 /// The pill's top: 16 below the work area's top edge (Figma's boards), or
 /// 12 below a dock on the top edge ("The Island sits under the dock, 12
 /// below it").
@@ -66,6 +67,25 @@ struct State {
     came: Option<fn(&AppHandle, bool)>,
     /// Whether the window takes the pointer now.
     reach: Reach,
+    /// The panel is open and Windows gave the Island the keyboard for it.
+    keys: Keys,
+    /// Tells the page the Island lost the keyboard while its panel was
+    /// open: a click elsewhere.
+    #[allow(
+        dead_code,
+        reason = "read by on_deactivate once the lead gives the page a way to open the panel (docs/island-panel.md)"
+    )]
+    closed: Option<fn(&AppHandle)>,
+}
+
+/// Who has the keyboard while the panel is open.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+enum Keys {
+    /// Not the Island: no panel, or Windows refused.
+    #[default]
+    Elsewhere,
+    /// The Island, for its panel.
+    Panel,
 }
 
 /// What the window does with the pointer.
@@ -293,10 +313,69 @@ fn create(app: &AppHandle) {
         warn!(%err, "island: clicks may stop on the Island");
     }
     crate::memory::match_level(app, &window);
+    // A click elsewhere while the panel has the keyboard closes it.
+    if !popup::watch_deactivate(hwnd, on_deactivate) {
+        warn!("island: a click elsewhere won't close the panel");
+    }
     with(|state| state.hwnd = Some(hwnd));
     place(app);
     info!("island: window made, warm and hidden");
     refresh();
+}
+
+/// How the page is told that the panel lost the keyboard. Called once at
+/// start-up.
+#[allow(
+    dead_code,
+    reason = "called by the app's start-up, which the lead adds (docs/island-panel.md)"
+)]
+pub fn watch_panel(closed: fn(&AppHandle)) {
+    with(|state| state.closed = Some(closed));
+}
+
+/// The page opened its full panel (`true`) or closed it. Open, the Island
+/// takes the keyboard, so Esc and the arrow keys reach it and a click
+/// elsewhere can close it; returns whether Windows agreed. Closed, the
+/// keyboard goes back to the window that had it.
+#[allow(
+    dead_code,
+    reason = "called by the island_panel command, which the lead adds (docs/island-panel.md)"
+)]
+pub fn panel(open: bool) -> bool {
+    if open {
+        let Some(Some(hwnd)) = with(|state| state.hwnd) else {
+            return false;
+        };
+        let took = popup::take_foreground(hwnd);
+        with(|state| {
+            state.keys = if took { Keys::Panel } else { Keys::Elsewhere };
+        });
+        info!(took, "island: panel opened");
+        took
+    } else {
+        // Only if the Island still has it: after a click elsewhere the
+        // keyboard is already where the user put it.
+        let had = with(|state| std::mem::take(&mut state.keys)) == Some(Keys::Panel);
+        if had {
+            crate::apps::return_keyboard();
+        }
+        info!(had, "island: panel closed");
+        false
+    }
+}
+
+/// The Island's window stopped being the active one. With the panel open
+/// that is a click elsewhere: the page closes it.
+fn on_deactivate(_hwnd: HWND) {
+    let Some(Some((app, closed))) = with(|state| {
+        if std::mem::take(&mut state.keys) != Keys::Panel {
+            return None;
+        }
+        Some((state.app.clone()?, state.closed?))
+    }) else {
+        return;
+    };
+    closed(&app);
 }
 
 /// The page has a live state to show (`true`, once it is drawn) or has
@@ -337,7 +416,11 @@ fn refresh() {
     let Some(Some(app)) = with(|state| state.app.clone()) else {
         return;
     };
-    // Hidden, nothing takes or watches the pointer.
+    // Hidden, nothing takes or watches the pointer, and the keyboard goes
+    // back if the panel had it.
+    if !show && with(|state| std::mem::take(&mut state.keys)) == Some(Keys::Panel) {
+        crate::apps::return_keyboard();
+    }
     if let Some(hold) = with(|state| state.pointer.shown(show)) {
         apply(&app, &hold);
     }
