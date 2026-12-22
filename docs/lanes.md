@@ -16,6 +16,7 @@ CLAUDE.md, docs/decisions.md and docs/app-kickoff.md bind every lane. This file 
 5. The lead merges it into `next` when the fast tier is green and it follows this file and CLAUDE.md, in batches a few times a day (each push to `next` restarts the full tier, which takes hours). A PR whose own code needs its shared-file request can't pass the fast tier alone; the lead then lands both together after running every check locally. It then runs the full tier on `next`. If your PR breaks the full tier, the lead fixes it or reverts it and tells you why.
 6. Nobody merges into `main` but the owner.
 7. Fixes come before new batches. When the lead sends review fixes, or your PRs wait on a fix of your own, push that fix before you start anything new.
+8. `docs/third-party-data.md` is the one file two lanes touch. Keep it append-only, one section per lane: add to your lane's section, never change another's.
 
 ## Shared files: only the lead changes these
 
