@@ -241,9 +241,7 @@ function Trial({ core, license }: { core: SettingsCore; license: LicenseView }) 
           </Button>
         </div>
       </section>
-      <Private>
-        The trial stays on this PC. Nothing goes online until you enter a key.
-      </Private>
+      <Private>The trial stays on this PC.</Private>
     </>
   );
 }
