@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from "react";
+import { useMemo } from "react";
 import type { CSSProperties } from "react";
 import { Icon } from "../design/Icon";
 import type { MemoryApp, MemoryView, WidgetSize } from "../ipc/bindings";
@@ -104,8 +104,7 @@ function Heading({ text }: { text: string }) {
  */
 export function MemoryWidget({ size, locale, read, reading: fixed }: MemoryWidgetProps) {
   const apps = size === "L" ? 3 : 0;
-  const readNow = useCallback(() => read(apps), [read, apps]);
-  const view = useReading(readNow, fixed);
+  const view = useReading(read, apps, Math.max, fixed);
   const { gb, fitted, amount } = useFigures(locale);
   const waiting = view ? undefined : "";
   const fittedText = view ? fitted(view.installedMb) : "";
