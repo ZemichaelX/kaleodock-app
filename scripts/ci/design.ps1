@@ -1905,6 +1905,83 @@ function Test-ControlCenter {
 # put in Kaleo's own hidden list in settings.json, by program, before the
 # dock starts. The chevron then opens the flyout, over both wallpapers at
 # 100% and 125%.
+# The license window (Figma 640:46671): the trial from the dock's menu,
+# a key the site can't check (this build has no public key, so the
+# offline line shows), then the trial over, where only the window starts.
+# Each shot asserts the rounded card, so a square corner fails here.
+function Save-LicenseCard([string]$Name) {
+    $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock license')
+    Assert ($hwnd -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($hwnd)) "$script:prefix $Name`: the license window is on screen"
+    $p = Get-WindowRect $hwnd
+    $box = New-Object KaleoCi.Design+Box
+    $kind = [KaleoCi.Design]::GetWindowRgnBox($hwnd, [ref]$box)
+    $size = "$($p.Right - $p.Left) x $($p.Bottom - $p.Top)"
+    $clip = "$($box.Right - $box.Left) x $($box.Bottom - $box.Top)"
+    Assert ($kind -eq 3 -and $clip -eq $size) "$script:prefix $Name clipped to its rounded card (region kind $kind, $clip; window $size)"
+    $scale = (Get-DisplayScale)
+    Assert ([math]::Abs(($p.Right - $p.Left) / $scale - 440) -le 2) "$script:prefix $Name`: the card is 440 wide ($($p.Right - $p.Left) px)"
+    Assert-CardDrawn $p $Name
+    Save-Region ($p.Left - 32) ($p.Top - 32) ($p.Right + 32) ($p.Bottom + 32) "$script:prefix-$Name"
+}
+
+function Test-License {
+    $licenseFile = Join-Path $script:DataDir 'license.json'
+    foreach ($case in @(@{ Tone = 'light'; Scale = 100 }, @{ Tone = 'dark'; Scale = 100 }, @{ Tone = 'light'; Scale = 125 })) {
+        Set-Tone $case.Tone
+        Set-DisplayScale $case.Scale
+        $script:prefix = "$($case.Scale)-$($case.Tone)-license"
+        Write-Host "== License window at $($case.Scale)%, $($case.Tone)"
+        Remove-Item $licenseFile -ErrorAction SilentlyContinue
+        $run = Start-Dock $dock
+        try {
+            $at = Get-DockEmptyPoint
+            $items = Open-ContextMenu $at.X $at.Y
+            Assert ($items -contains 'Enter license key') "$script:prefix`: the dock menu offers Enter license key ($($items -join ' | '))"
+            Invoke-MenuItem 'Enter license key'
+            Wait-Until -TimeoutMs 10000 -What 'the license window' -Condition {
+                $w = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock license')
+                $w -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($w)
+            } | Out-Null
+            Move-Pointer 0 0
+            Start-Sleep -Milliseconds 500
+            Save-LicenseCard 'a-trial'
+            $since = Get-LogLength
+            Send-Text 'KD7Q4M2XRT9HCPLW3B'
+            Send-Keys @(0x0D)
+            Wait-Until -TimeoutMs 10000 -What 'the activation answer' -Condition { (Read-LogSince $since) -match "license: this build can't check a key|license: the site" } | Out-Null
+            Start-Sleep -Milliseconds 500
+            Save-LicenseCard 'b-offline'
+            Send-Keys @(0x1B)
+            Wait-Until -TimeoutMs 5000 -What 'the license window closing on Esc' -Condition {
+                [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock license') -eq [IntPtr]::Zero
+            } | Out-Null
+        } catch {
+            Assert $false "$script:prefix`: $($_.Exception.Message)"
+        } finally {
+            Stop-Dock $dock $run.Process
+        }
+
+        # The trial over: only the window starts, and the taskbar stays.
+        $started = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() - 8 * 86400000
+        Set-Content -Path $licenseFile -Value "{`"trialStartedMs`": $started}"
+        $proc = Start-Process -FilePath $dock -PassThru
+        try {
+            Wait-Until -TimeoutMs 30000 -What 'the license window, trial over' -Condition {
+                $w = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock license')
+                $w -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($w)
+            } | Out-Null
+            Assert (Test-TaskbarVisible) "$script:prefix`: the taskbar stays while the trial is over"
+            Start-Sleep -Milliseconds 500
+            Save-LicenseCard 'c-trial-over'
+        } catch {
+            Assert $false "$script:prefix`: $($_.Exception.Message)"
+        } finally {
+            Stop-Dock $dock $proc
+            Remove-Item $licenseFile -ErrorAction SilentlyContinue
+        }
+    }
+}
+
 function Test-HiddenIcons {
     $tip = 'Kaleo test icon'
     $appLog = Join-Path $work 'tray-test-app.log'
@@ -2192,6 +2269,7 @@ try {
     Test-ControlCenter
     Test-HiddenIcons
     Test-Widgets
+    Test-License
     # Every popup shown over the busy wallpapers kept its ink at 4.5:1 over
     # what it read behind it.
     $looks = (Read-LogSince $logStart) -split "`n" | Where-Object { $_ -match 'popup tone: picked' }
