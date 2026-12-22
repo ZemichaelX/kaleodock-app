@@ -38,7 +38,7 @@ interface NextEventWidgetProps {
 }
 
 /** The time now, again at each minute while the widgets can be seen. */
-function useMinute(fixed: number | undefined): number {
+export function useMinute(fixed: number | undefined): number {
   const [now, setNow] = useState(() => fixed ?? Date.now());
   useEffect(() => {
     if (fixed !== undefined) return undefined;

@@ -1,0 +1,700 @@
+/* The online widgets (lane 3). Type, chips and buttons are the shared ones
+   (widgets.css); here are the pieces only these draw. Sizes are Figma's:
+   GitHub streak 65:3879, PRs 81:1369, CI 81:2273, stars 81:2783, and
+   their State=Connect frames. */
+.kd-on {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  color: var(--kd-ink-primary);
+}
+
+.kd-on[data-size="M"] {
+  gap: 8px;
+}
+
+.kd-on[data-gap="12"] {
+  gap: 12px;
+}
+
+.kd-on[data-size="L"] {
+  gap: 16px;
+}
+
+.kd-on-logo {
+  display: block;
+  flex: none;
+  color: var(--kd-ink-primary);
+}
+
+/* The heading: a mark and a label; pressing it opens what is behind it. */
+.kd-on-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  min-height: 16px;
+  color: var(--kd-ink-secondary);
+}
+
+.kd-on-head > .kd-w-label:not(.kd-on-chip) {
+  flex: 1 0 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.kd-on-head > .kd-on-chip,
+.kd-on-head > .kd-on-tabs {
+  margin-left: 4px;
+}
+
+.kd-on-change {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  margin: -2px -4px;
+  padding: 2px 4px;
+  border: none;
+  border-radius: var(--kd-radius-inner-s);
+  background: none;
+  color: var(--kd-ink-secondary);
+  cursor: default;
+}
+
+.kd-on-head > .kd-on-change {
+  margin-right: auto;
+}
+
+.kd-on-change > .kd-w-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.kd-on-change > .kd-w-title {
+  margin-left: 4px;
+  color: var(--kd-ink-primary);
+}
+
+.kd-on-close {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin: -4px -4px -4px auto;
+  padding: 0;
+  border: none;
+  border-radius: var(--kd-radius-inner-s);
+  background: none;
+  color: var(--kd-ink-secondary);
+  cursor: default;
+}
+
+.kd-on-change:hover,
+.kd-on-close:hover {
+  background: var(--kd-fill-well);
+}
+
+.kd-on-change:focus-visible,
+.kd-on-close:focus-visible,
+.kd-on-tab:focus-visible,
+.kd-on-row:focus-visible,
+.kd-on-pick:focus-visible,
+.kd-on-run:focus-visible,
+.kd-on-branch:focus-visible,
+.kd-on-stat-press:focus-visible {
+  outline: 2px solid var(--kd-accent-mark);
+  outline-offset: 1px;
+}
+
+.kd-on-clip {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kd-on-wrap {
+  white-space: normal;
+}
+
+.kd-on-quiet {
+  color: var(--kd-ink-secondary);
+}
+
+.kd-on-quiet[data-wrong] {
+  color: var(--kd-ink-primary);
+}
+
+/* Connect (State=Connect): the heading, why, and the button at the bottom;
+   L centres its words between them. */
+.kd-on-connect {
+  gap: 12px;
+}
+
+.kd-on-connect[data-size="M"] {
+  gap: 8px;
+}
+
+.kd-on-say {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+}
+
+.kd-on-connect[data-size="L"] > .kd-on-say {
+  justify-content: center;
+}
+
+.kd-on-well {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--kd-radius-inner);
+  background: var(--kd-fill-well);
+}
+
+.kd-on-connect > .kd-wbtn {
+  align-self: flex-start;
+}
+
+.kd-on-connect[data-size="S"] > .kd-wbtn {
+  align-self: stretch;
+}
+
+.kd-on-code {
+  margin: 6px 0;
+  font-variant-numeric: tabular-nums;
+  user-select: text;
+}
+
+/* A chip never outgrows its widget. */
+.kd-on-chip {
+  max-width: 100%;
+}
+
+.kd-on-run > .kd-w-label {
+  max-width: 100%;
+}
+
+/* Chips in a state's ink. */
+.kd-on-chip[data-tone-ink="up"] {
+  color: var(--kd-state-up);
+}
+
+.kd-on-chip[data-tone-ink="down"] {
+  color: var(--kd-state-down);
+}
+
+.kd-on-chip[data-tone-ink="warn"] {
+  color: var(--kd-state-warn);
+}
+
+.kd-on-chip[data-tone-ink] .kd-chip-dot {
+  background: currentColor;
+}
+
+/* Segmented tabs (Figma 59:103). */
+.kd-on-tabs {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--kd-radius-control);
+  background: var(--kd-fill-well);
+}
+
+.kd-on-tab {
+  height: 24px;
+  padding: 0 12px;
+  border: none;
+  border-radius: var(--kd-radius-inner-s);
+  background: none;
+  cursor: default;
+}
+
+.kd-on-tab[aria-checked="true"] {
+  background: var(--kd-accent-tile);
+  color: var(--kd-accent-on-tile);
+}
+
+/* Shared stacks. */
+.kd-on-stack {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+}
+
+.kd-on-foot {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.kd-on-foot[data-low] {
+  align-items: flex-end;
+}
+
+.kd-on-last {
+  margin-top: auto;
+}
+
+.kd-on-number {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+}
+
+.kd-on-number > .kd-w-label {
+  max-width: 100%;
+}
+
+.kd-on-low {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.kd-on-beside {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Streak: GitHub's own greens, in the squares and nowhere else. */
+.kd-on-streak-s {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.kd-on-streak-m {
+  display: flex;
+  flex: 1 0 0;
+  align-items: center;
+  gap: 16px;
+  min-height: 0;
+}
+
+.kd-on-streak-side {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  align-items: flex-start;
+  align-self: stretch;
+  justify-content: flex-end;
+  gap: 8px;
+  min-width: 0;
+}
+
+.kd-on-squares {
+  display: block;
+  flex: none;
+}
+
+.kd-on-squares [data-level="0"] {
+  fill: var(--kd-github-level-0);
+}
+
+.kd-on-squares [data-level="1"] {
+  fill: var(--kd-github-level-1);
+}
+
+.kd-on-squares [data-level="2"] {
+  fill: var(--kd-github-level-2);
+}
+
+.kd-on-squares [data-level="3"] {
+  fill: var(--kd-github-level-3);
+}
+
+.kd-on-squares [data-level="4"] {
+  fill: var(--kd-github-level-4);
+}
+
+.kd-on-grid {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.kd-on-months {
+  position: relative;
+  height: 14px;
+}
+
+.kd-on-months > span {
+  position: absolute;
+  white-space: nowrap;
+}
+
+.kd-on-stats {
+  display: flex;
+  gap: 8px;
+}
+
+.kd-on-stat {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 12px;
+  border-radius: var(--kd-radius-inner);
+  background: var(--kd-fill-well);
+}
+
+.kd-on-stat-press {
+  flex: none;
+  align-items: flex-start;
+  border: none;
+  color: inherit;
+  text-align: start;
+  cursor: default;
+}
+
+.kd-on-stat-press > * {
+  max-width: 100%;
+}
+
+.kd-on-stat-press:hover {
+  background: var(--kd-fill-well-strong);
+}
+
+.kd-on-parts {
+  display: flex;
+}
+
+.kd-on-parts > :last-child {
+  flex: none;
+}
+
+.kd-on-legend {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* Rows that open a page. */
+.kd-on-rows {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 0;
+}
+
+.kd-on-rows[data-gap="8"] {
+  gap: 8px;
+}
+
+.kd-on-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 -6px;
+  padding: 0 6px;
+  border: none;
+  border-radius: var(--kd-radius-inner-s);
+  background: none;
+  color: var(--kd-ink-secondary);
+  text-align: start;
+  cursor: default;
+}
+
+.kd-on-row:hover,
+.kd-on-run:hover,
+.kd-on-branch:hover {
+  background: var(--kd-fill-well);
+}
+
+.kd-on-row > .kd-icon {
+  margin-right: -4px;
+}
+
+.kd-on-row-text {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.kd-on-row .kd-w-title {
+  color: var(--kd-ink-primary);
+}
+
+.kd-on-count {
+  font-variant-numeric: tabular-nums;
+}
+
+.kd-on-pull {
+  display: flex;
+  color: var(--kd-state-up);
+}
+
+.kd-on-pull[data-draft] {
+  color: var(--kd-ink-tertiary);
+}
+
+.kd-on-comments {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+}
+
+/* A check's mark. */
+.kd-on-check {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  color: var(--kd-ink-tertiary);
+}
+
+.kd-on-check[data-check="passed"] {
+  color: var(--kd-state-up);
+}
+
+.kd-on-check[data-check="failed"] {
+  color: var(--kd-state-down);
+}
+
+.kd-on-check-big > svg {
+  display: block;
+  width: 22px;
+  height: 22px;
+}
+
+.kd-on-check-none {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.kd-on-ring-track {
+  stroke: var(--kd-fill-track);
+}
+
+.kd-on-ring {
+  stroke: var(--kd-state-warn);
+}
+
+/* CI. */
+.kd-on-run,
+.kd-on-branch {
+  display: flex;
+  margin: -4px -6px;
+  padding: 4px 6px;
+  border: none;
+  border-radius: var(--kd-radius-inner-s);
+  background: none;
+  color: var(--kd-ink-secondary);
+  text-align: start;
+  cursor: default;
+}
+
+.kd-on-run {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.kd-on-run-state {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--kd-ink-primary);
+}
+
+.kd-on-branch {
+  align-items: center;
+  gap: 4px;
+}
+
+.kd-on-branch.kd-on-last {
+  margin-top: auto;
+}
+
+.kd-on-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.kd-on-steps[data-gap="8"] {
+  gap: 8px;
+}
+
+.kd-on-step {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.kd-on-step > .kd-w-title {
+  flex: 1 0 0;
+}
+
+.kd-on-step-name {
+  flex: 0 0 99px;
+  color: var(--kd-ink-primary);
+}
+
+.kd-on-track {
+  flex: 1 0 0;
+  height: 6px;
+  margin-left: 4px;
+  overflow: hidden;
+  border-radius: var(--kd-radius-pill);
+  background: var(--kd-fill-track);
+}
+
+.kd-on-track > span {
+  display: block;
+  height: 100%;
+  min-width: 6px;
+  border-radius: inherit;
+  background: var(--kd-state-up);
+}
+
+.kd-on-step[data-bar] > .kd-w-caption {
+  width: 56px;
+  text-align: end;
+}
+
+.kd-on-runs {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.kd-on-bars {
+  display: flex;
+  flex: none;
+  align-items: flex-end;
+  gap: 4px;
+  height: 24px;
+  margin-top: auto;
+}
+
+.kd-on-bars > span {
+  flex: 1 0 0;
+  border-radius: var(--kd-radius-pill);
+  background: var(--kd-state-up);
+}
+
+.kd-on-bars > [data-check="failed"],
+.kd-on-track > [data-check="failed"] {
+  background: var(--kd-state-down);
+}
+
+.kd-on-bars > [data-check="running"],
+.kd-on-track > [data-check="running"] {
+  background: var(--kd-state-warn);
+}
+
+.kd-on-bars > :is([data-check="empty"], [data-check="stopped"], [data-check="none"]),
+.kd-on-track > :is([data-check="stopped"], [data-check="none"]) {
+  background: var(--kd-fill-track);
+}
+
+/* Picking a repository. */
+.kd-on-list {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  min-height: 0;
+  margin: 0 -6px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.kd-on-pick {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 28px;
+  padding: 0 6px;
+  border: none;
+  border-radius: var(--kd-radius-inner-s);
+  background: none;
+  color: var(--kd-ink-primary);
+  text-align: start;
+  cursor: default;
+}
+
+.kd-on-pick:hover {
+  background: var(--kd-fill-well);
+}
+
+/* Stars. */
+.kd-on-stars-m {
+  display: flex;
+  flex: 1 0 0;
+  align-items: flex-end;
+  gap: 16px;
+  min-height: 0;
+}
+
+.kd-on-stars-side {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+
+.kd-on-stars-chart {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 4px;
+  width: 191px;
+}
+
+.kd-on-curve {
+  display: block;
+  flex: none;
+}
+
+.kd-on-curve-area {
+  fill: var(--kd-accent-soft);
+}
+
+.kd-on-curve-line {
+  fill: none;
+  stroke: var(--kd-accent-mark);
+  stroke-width: 1.5px;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.kd-on-dock-word {
+  font-weight: var(--kd-type-display-s-weight);
+}
