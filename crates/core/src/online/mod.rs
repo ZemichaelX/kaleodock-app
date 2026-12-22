@@ -12,7 +12,8 @@
 //!   (`src-tauri/src/online/github.rs`) hand them to the widgets.
 //! - [`obs`]: OBS' own server on this PC, [`obs_service`] and [`obs_track`]:
 //!   the four OBS widgets.
-//! - [`kinds`]: which widgets are here, and which are ready.
+//! - [`kinds`]: which widgets are here.
+//! - [`link`]: which addresses may go to the browser.
 //! - `windows`: Windows' own HTTP stack and Credential Manager.
 
 pub mod account;
@@ -26,6 +27,7 @@ pub mod kinds;
 pub mod obs;
 pub mod obs_service;
 pub mod obs_track;
+pub mod link;
 pub mod poll;
 #[cfg(windows)]
 pub mod windows;
@@ -48,10 +50,16 @@ pub trait Vault: Send + Sync {
 
 /// What the dock does for a service.
 pub trait Host: Send + Sync {
-    /// Opens an https page in the user's browser.
+    /// Opens a page in the user's browser. The caller has checked it
+    /// ([`link`]).
     fn open(&self, url: &str);
     /// The account moved on: tell every page.
     fn account_changed(&self);
+    /// Whether a widget of the service is out, on the desktop or in the
+    /// dock. Only a sign-in that waits in the browser asks.
+    fn wanted(&self) -> bool {
+        true
+    }
     /// Runs `work` on a thread of its own.
     fn spawn(&self, work: Box<dyn FnOnce() + Send>);
 }

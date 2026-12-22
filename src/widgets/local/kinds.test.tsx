@@ -6,7 +6,7 @@ import type { LocalKind } from "./registry";
 import { LOCAL, LocalFace, LocalTile, isLocal, pruneLocal } from "./registry";
 import { forgetSpots } from "./spots";
 
-const calendar = { locale: "en-GB", hour12: false } as CalendarView;
+const calendar = { locale: "en-GB", hour12: false, firstDay: 0, firstWeek: 2 } as CalendarView;
 const SIZES: WidgetSize[] = ["S", "M", "L"];
 
 function core(): LocalCore & { copied: string[] } {
@@ -15,6 +15,8 @@ function core(): LocalCore & { copied: string[] } {
     copied,
     takeKeyboard: vi.fn(),
     searchCities: () => Promise.resolve<CityView[]>([]),
+    setRings: () => Promise.resolve(),
+    hush: () => Promise.resolve(),
     copyText: (text) => {
       copied.push(text);
       return Promise.resolve();

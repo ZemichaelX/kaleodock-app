@@ -520,6 +520,18 @@ mod dock {
             }
         }
 
+        fn wanted(&self) -> bool {
+            use kaleo_core::widgets::WidgetKind as Kind;
+            [
+                Kind::GithubStreak,
+                Kind::GithubPulls,
+                Kind::GithubChecks,
+                Kind::GithubStars,
+            ]
+            .into_iter()
+            .any(crate::widgets::has)
+        }
+
         fn spawn(&self, work: Box<dyn FnOnce() + Send>) {
             parts::spawn(work);
         }
@@ -598,6 +610,9 @@ mod tests {
     impl Host for Bench {
         fn open(&self, _: &str) {}
         fn account_changed(&self) {}
+        fn wanted(&self) -> bool {
+            true
+        }
         fn spawn(&self, _: Box<dyn FnOnce() + Send>) {}
     }
 

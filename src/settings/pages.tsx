@@ -1,0 +1,446 @@
+import { useState } from "react";
+import { Icon } from "../design/Icon";
+import type { LicenseView } from "../ipc/bindings";
+import { useCoreValue } from "../ipc/useCoreValue";
+import { PRICE } from "../license/LicenseWindow";
+import {
+  Button,
+  ChoiceRow,
+  PageHead,
+  Row,
+  Rows,
+  ToggleRow,
+} from "./controls";
+import type {
+  HideChoice,
+  SettingsCore,
+  SettingsView,
+  SizeChoice,
+  UpdateView,
+} from "./core";
+
+export interface PageProps {
+  core: SettingsCore;
+  view: SettingsView;
+}
+
+export function GeneralPage({ core, view }: PageProps) {
+  return (
+    <>
+      <PageHead title="General" text="How Kaleo Dock starts." />
+      <Rows>
+        <ToggleRow
+          title="Start with Windows"
+          text={
+            view.startWithWindows
+              ? "The dock takes the taskbar’s place when you sign in."
+              : "Windows starts with its own taskbar. Open Kaleo Dock when you want it."
+          }
+          on={view.startWithWindows}
+          onChange={(startWithWindows) => {
+            core.change({ startWithWindows });
+          }}
+        />
+      </Rows>
+    </>
+  );
+}
+
+const HIDE: readonly { value: HideChoice; label: string }[] = [
+  { value: "never", label: "Never" },
+  { value: "always", label: "Always" },
+];
+
+const HIDE_TEXT: Record<HideChoice, string> = {
+  never: "The dock stays on screen and keeps its space.",
+  always:
+    "The dock slides off its edge and windows get the whole screen. Rest the pointer on that edge or press the Windows key to bring it back.",
+};
+
+const SIZES: readonly { value: SizeChoice; label: string }[] = [
+  { value: "s", label: "S" },
+  { value: "m", label: "M" },
+  { value: "l", label: "L" },
+];
+
+const SIZE_TEXT: Record<SizeChoice, string> = {
+  s: "Small: 48 px tall, for a laptop screen.",
+  m: "Medium: 62 px tall.",
+  l: "Large: 76 px tall, for a big or distant screen.",
+};
+
+/** What "Keep windows clear" does now; a dock that hides keeps no space. */
+function reserveText({ hide, reserve }: SettingsView): string {
+  if (hide === "always")
+    return "A dock that hides keeps no space, so this has no effect now.";
+  return reserve
+    ? "A maximised window stops at the dock."
+    : "A maximised window runs behind the dock.";
+}
+
+export function DockPage({ core, view }: PageProps) {
+  return (
+    <>
+      <PageHead
+        title="Dock"
+        text="How big the dock is, and when it gets out of the way."
+      />
+      <Rows>
+        <ChoiceRow
+          title="Size"
+          text={SIZE_TEXT[view.size]}
+          options={SIZES}
+          value={view.size}
+          onChange={(size) => {
+            core.change({ size });
+          }}
+        />
+        <ChoiceRow
+          title="Hide the dock"
+          text={HIDE_TEXT[view.hide]}
+          options={HIDE}
+          value={view.hide}
+          onChange={(hide) => {
+            core.change({ hide });
+          }}
+        />
+        <ToggleRow
+          title="Keep windows clear of the dock"
+          text={reserveText(view)}
+          on={view.reserve}
+          onChange={(reserve) => {
+            core.change({ reserve });
+          }}
+        />
+        <ToggleRow
+          title="Show seconds on the clock"
+          text={
+            view.seconds
+              ? "The clock tile shows 21:27:08 and gets a little wider."
+              : "The clock tile shows hours and minutes."
+          }
+          on={view.seconds}
+          onChange={(seconds) => {
+            core.change({ seconds });
+          }}
+        />
+      </Rows>
+    </>
+  );
+}
+
+const SHORTCUTS: readonly { keys: string; does: string }[] = [
+  {
+    keys: "Win+Alt+D",
+    does: "Go to the dock. Ctrl+Win+Alt+D where Windows keeps that one.",
+  },
+  { keys: "Win+1 to Win+0", does: "Open or switch to that app in the dock." },
+  { keys: "Win+T", does: "Go to the apps in the dock." },
+  { keys: "Win+B", does: "Go to the tiles beside the clock." },
+];
+
+export function KeyboardPage({ core, view }: PageProps) {
+  return (
+    <>
+      <PageHead
+        title="Keyboard"
+        text="The shortcuts the dock answers. Quit, and Windows has them back."
+      />
+      <Rows>
+        <ToggleRow
+          title="Use Kaleo’s Alt+Tab"
+          text={
+            view.altTab
+              ? "Alt+Tab opens the dock’s switcher."
+              : "Alt+Tab is Windows’ own."
+          }
+          on={view.altTab}
+          onChange={(altTab) => {
+            core.change({ altTab });
+          }}
+        />
+      </Rows>
+      <dl className="kd-set-keys">
+        {SHORTCUTS.map(({ keys, does }) => (
+          <div key={keys}>
+            <dt>{keys}</dt>
+            <dd>{does}</dd>
+          </div>
+        ))}
+      </dl>
+    </>
+  );
+}
+
+function daysLeft(left: number): string {
+  if (left === 0) return "Last day";
+  return `${String(left)} ${left === 1 ? "day" : "days"} left`;
+}
+
+function Private({ children }: { children: string }) {
+  return (
+    <p className="kd-set-private">
+      <Icon name="lock" size={16} />
+      <span>{children}</span>
+    </p>
+  );
+}
+
+function Trial({ core, license }: { core: SettingsCore; license: LicenseView }) {
+  const over = license.standing === "ended";
+  return (
+    <>
+      <PageHead
+        title="License"
+        text="Kaleo Dock is free for 7 days. One key keeps it for good, on up to 3 PCs."
+      />
+      <section className="kd-set-well">
+        <div className="kd-set-well-head">
+          <span className="kd-set-chip" data-accent="true">
+            <span className="kd-set-dot" aria-hidden="true" />
+            Free trial
+          </span>
+          <p className="kd-set-row-title">
+            {over ? "The trial is over" : daysLeft(license.daysLeft)}
+          </p>
+        </div>
+        <div className="kd-set-meter-block">
+          <p className="kd-set-caption">Day {license.day} of 7</p>
+          <div
+            className="kd-set-meter"
+            role="meter"
+            aria-label="Free trial"
+            aria-valuemin={0}
+            aria-valuemax={7}
+            aria-valuenow={license.day}
+          >
+            <span
+              style={{
+                transform: `scaleX(${String(Math.min(license.day, 7) / 7)})`,
+              }}
+            />
+          </div>
+        </div>
+        <p className="kd-set-body">
+          Every feature works until the end of day 7. Then the dock stops and
+          your Windows taskbar comes back. Buying or entering a key keeps
+          everything as it is.
+        </p>
+        <div className="kd-set-actions">
+          <Button
+            primary
+            icon="cart"
+            onClick={() => {
+              core.license.open("buy");
+            }}
+          >
+            Buy, {PRICE}
+          </Button>
+          <Button icon="key" onClick={core.license.enterKey}>
+            Enter key
+          </Button>
+        </div>
+      </section>
+      <Private>The trial stays on this PC.</Private>
+    </>
+  );
+}
+
+function Licensed({
+  core,
+  license,
+}: {
+  core: SettingsCore;
+  license: LicenseView;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [offline, setOffline] = useState(false);
+  const free = () => {
+    setBusy(true);
+    setOffline(false);
+    void core.license
+      .free()
+      .catch(() => false)
+      .then((freed) => {
+        setBusy(false);
+        setOffline(!freed);
+      });
+  };
+  return (
+    <>
+      <PageHead
+        title="License"
+        text={`Your key works on up to ${String(license.max)} PCs, with every future update.`}
+      />
+      <section className="kd-set-well">
+        <span className="kd-set-chip" data-up="true">
+          <span className="kd-set-dot" aria-hidden="true" />
+          Licensed
+        </span>
+        <p className="kd-set-row-title">{license.keyHint}</p>
+        <div className="kd-set-actions">
+          <Button disabled={busy} onClick={free}>
+            Free this PC
+          </Button>
+        </div>
+      </section>
+      {offline && (
+        <p className="kd-set-problem" role="alert">
+          <Icon name="alert-triangle" size={16} tone="warn" />
+          <span>
+            Can’t reach the license server. Check your connection and try again.
+            This PC keeps its key.
+          </span>
+        </p>
+      )}
+      <Private>
+        The license check sends only your key and an anonymous device ID.
+      </Private>
+    </>
+  );
+}
+
+/** Settings > License (Figma 687:63765). */
+export function LicensePage({ core }: PageProps) {
+  const license = useCoreValue(core.license.read, core.license.listen);
+  if (!license) return null;
+  return license.standing === "licensed" ? (
+    <Licensed core={core} license={license} />
+  ) : (
+    <Trial core={core} license={license} />
+  );
+}
+
+function updateText({ phase, version }: UpdateView): string {
+  switch (phase) {
+    case "looking":
+      return "Looking for a newer version.";
+    case "latest":
+      return "This is the latest version.";
+    case "ready":
+      return `Version ${version ?? ""} is ready. The dock closes for a moment while it installs.`;
+    case "unreachable":
+      return "No answer. Check that this PC is online and try again.";
+    case "refused":
+      return "The update couldn't start. Nothing was changed.";
+    case "waiting":
+    case "off":
+      return "Not checked since the dock started.";
+  }
+}
+
+/** The last try that failed comes first, until a newer version is ready. */
+function updateRowText(update: UpdateView, current: string): string {
+  const { phase, version, failed } = update;
+  if (!failed || (version && version !== failed.version)) {
+    return updateText(update);
+  }
+  if (!failed.installed) {
+    return `Version ${failed.version} couldn't be installed, so ${current} is back. ${updateText(update)}`;
+  }
+  const back = `Version ${failed.version} didn't start, so ${current} is back.`;
+  return phase === "looking" || phase === "unreachable"
+    ? `${back} ${updateText(update)}`
+    : `${back} You get the next version once it's out.`;
+}
+
+function UpdateRows({ core, view, update }: PageProps & { update: UpdateView }) {
+  return (
+    <>
+      <Row
+        title="Updates"
+        text={updateRowText(update, view.version)}
+        control={({ describedby }) =>
+          update.version ? (
+            <Button
+              primary
+              describedby={describedby}
+              onClick={core.update.restart}
+            >
+              Restart to update
+            </Button>
+          ) : (
+            <Button
+              disabled={update.phase === "looking"}
+              describedby={describedby}
+              onClick={core.update.check}
+            >
+              Check now
+            </Button>
+          )
+        }
+      />
+      <ToggleRow
+        title="Check for updates"
+        text="At most once a day. A new version downloads quietly and waits until you restart."
+        on={view.checkForUpdates}
+        onChange={(checkForUpdates) => {
+          core.change({ checkForUpdates });
+        }}
+      />
+    </>
+  );
+}
+
+export function AboutPage({ core, view }: PageProps) {
+  const [copied, setCopied] = useState(false);
+  const update = useCoreValue(core.update.read, core.update.listen);
+  // A build the owner hasn't turned updates on for doesn't mention them.
+  const updates = update !== null && update.phase !== "off";
+  return (
+    <>
+      <PageHead title="About" text={`Kaleo Dock ${view.version}`} />
+      <Rows>
+        {updates && <UpdateRows core={core} view={view} update={update} />}
+        <Row
+          title="Website"
+          text="Every widget and Scene, and where to buy a key."
+          control={({ describedby }) => (
+            <Button
+              describedby={describedby}
+              onClick={() => {
+                core.license.open("buy");
+              }}
+            >
+              Open kaleodock.com
+            </Button>
+          )}
+        />
+        <Row
+          title="Support"
+          text="Opens an email to support@kaleodock.com."
+          control={({ describedby }) => (
+            <Button
+              describedby={describedby}
+              onClick={() => {
+                core.license.open("support");
+              }}
+            >
+              Write to support
+            </Button>
+          )}
+        />
+        <Row
+          title="Diagnostics"
+          text="Your settings and the last log lines, to paste in that email. Nothing is sent by itself."
+          control={({ describedby }) => (
+            <Button
+              describedby={describedby}
+              onClick={() => {
+                core.copyDiagnostics();
+                setCopied(true);
+              }}
+            >
+              {copied ? "Copied" : "Copy diagnostics"}
+            </Button>
+          )}
+        />
+      </Rows>
+      <Private>
+        {updates
+          ? "No account and no telemetry. Only the license check, the update check and the widgets you turn on go online."
+          : "No account and no telemetry. Only the license check and the widgets you turn on go online."}
+      </Private>
+    </>
+  );
+}

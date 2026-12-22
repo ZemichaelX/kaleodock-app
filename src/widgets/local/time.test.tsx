@@ -5,7 +5,7 @@ import { TimerWidget } from "./TimerWidget";
 import { WorldClockWidget, lightThere } from "./WorldClockWidget";
 import { sunOn } from "./sun";
 import { listen } from "./ticker";
-import { MINUTE, addMinute, begin, clockOf, done, left, make, parseLength, press, raise, timerStore, untilEnds } from "./timers";
+import { MINUTE, addMinute, begin, clockOf, done, endsOf, left, make, parseLength, press, raise, timerStore } from "./timers";
 import { aheadText, searchPlaces, zoneTime } from "./zones";
 
 const calendar = { locale: "en-GB", hour12: false } as CalendarView;
@@ -44,7 +44,7 @@ describe("timers", () => {
     expect(timers[0]?.name).toBe("d");
     const second = timers[1];
     if (second) expect(raise(timers, second.id)[0]?.id).toBe(second.id);
-    expect(untilEnds(timers, 10)).toHaveLength(3);
+    expect(endsOf(timers)).toHaveLength(3);
   });
 
   it.each([
