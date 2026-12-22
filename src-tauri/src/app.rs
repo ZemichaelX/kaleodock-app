@@ -472,6 +472,13 @@ fn build_and_run(
             {
                 api.prevent_close();
             }
+            // Files dropped on the widgets: Pinned files takes them.
+            #[cfg(windows)]
+            if let WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, position }) = event
+                && window.label() == crate::widgets::LABEL
+            {
+                crate::local::files::dropped(window.app_handle(), paths, position.x, position.y);
+            }
         })
         .setup(move |app| {
             startup::mark("tauri_setup");

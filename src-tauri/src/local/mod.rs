@@ -9,17 +9,25 @@ pub mod com;
 pub mod cover;
 pub mod disks;
 pub mod evening;
+pub mod files;
+pub mod find;
+pub mod games;
 pub mod gpu;
+pub mod launch;
 pub mod nearby;
 pub mod network;
+pub mod oneshot;
 pub mod played;
 pub mod quiet_until;
+pub mod registry;
 pub mod ring;
 pub mod screens;
 pub mod seek;
 pub mod sleep;
 pub mod sound;
+pub mod theme;
 pub mod uptime;
+pub mod usage;
 pub mod wave;
 
 /// Widget `id` was removed: what it had the core do ends. Its page says so

@@ -57,11 +57,18 @@ import { mainOutput, nextOutput, outputIcon, REFUSED, useSounds, useVolume, volu
 import { leftOf, lengthText, useSleep } from "./sleep";
 import { agoText, usePlayed } from "./played";
 import { quietText, useQuiet } from "./quiet";
+import { clockOf as playedClock, gameWords, lastSession, lengthOf, useArt, useGames, useStart } from "./games";
+import { bareName, countToday, dayOrTime, shotName, useFileCopied, useFiles } from "./files";
+import { downloadWords, leftText, percentOf, useDownloads } from "./downloads";
 import { usePlaying } from "./track";
 import { Wave } from "./WaveBars";
 import type { WaveBox } from "./wave";
 import { Swatch } from "./Swatch";
 import { usePicks } from "./usePicks";
+import { AppIcon } from "./AppIcon";
+import { commandOf, commandStore, useCommands } from "./commands";
+import { launchStore, shownApps, useApps } from "./launcher";
+import { hoursText, todayTimes, useUsage } from "./usage";
 import "./tiles.css";
 
 /** What a tile in the dock is given: the shell's own frame draws the pill, its menu and its press. */
@@ -676,6 +683,211 @@ function QuietTile({ calendar, core, frame, now: fixedNow }: TileProps) {
 }
 
 /** Each local widget's tile, by its kind (kaleo-core widgets.rs `WidgetKind`). */
+function SessionTile({ core, frame, now: fixedNow }: TileProps) {
+  const { games, now } = useGames(core, undefined, fixedNow);
+  const session = lastSession(games, now);
+  if (!session?.on) return frame({ label: "Session timer, no game is open", children: <Shown icon="timer" figure="No game" /> });
+  const played = session.to - session.from;
+  return frame({ label: `Session timer, ${session.name}, ${lengthOf(played)}`, children: <Shown icon="timer" figure={playedClock(played)} words="playing" /> });
+}
+
+function GamesTile({ calendar, core, frame, now: fixedNow }: TileProps) {
+  const { games, now } = useGames(core, undefined, fixedNow);
+  const [starting, start] = useStart(core, games?.playing ?? null);
+  const game = games?.games.find(({ id }) => id === games.playing) ?? games?.games[0];
+  // A wide picture says nothing this small: Steam's own icon stands in.
+  const art = useArt(core, game?.store === "steam" ? "steam" : game?.id);
+  if (!games || !game) return frame({ label: "Game library, no games found", children: <Shown icon="gamepad" figure="No games" /> });
+  const words = gameWords(calendar.locale, games, game, now, starting === game.id);
+  return frame({
+    label: `${games.playing === game.id ? "Go to" : "Play"} ${game.name}. ${words}`,
+    ...(!game.installing && {
+      onPress: () => {
+        start(game.id);
+      },
+    }),
+    children: (
+      <>
+        {art?.icon ? <img className="kl-tile-app" src={art.url} alt="" width={20} height={20} /> : <Glyph name="gamepad" size={20} />}
+        <span className="kl-tile-song">{starting === game.id ? "Starting" : game.name}</span>
+      </>
+    ),
+  });
+}
+
+function DownloadsTile({ calendar, core, frame }: TileProps) {
+  const [first] = useDownloads(core, undefined) ?? [];
+  if (!first) return frame({ label: "Download queue, no games are downloading", children: <Shown icon="download" figure="No downloads" /> });
+  const percent = percentOf(first);
+  const left = leftText(first);
+  const figure = percent === null ? (first.paused ? "Paused" : "Queued") : `${String(percent)}%`;
+  return frame({
+    label: `Download queue, ${first.name}, ${figure}, ${left ? `${left} left` : downloadWords(calendar.locale, first)}. Open the downloads`,
+    onPress: () => {
+      core.openStore?.(first.store, true);
+    },
+    children: (
+      <>
+        <Shown icon="download" figure={figure} />
+        <span className="kl-tile-game kd-w-label">{first.name}</span>
+      </>
+    ),
+  });
+}
+
+function FilesTile({ core, frame }: TileProps) {
+  const files = useFiles(core, "downloads", undefined);
+  const coming = files?.coming.length ?? 0;
+  const figure = coming > 0 ? "Downloading" : files ? countToday(files) : "Downloads";
+  return frame({
+    label: `Downloads, ${figure}. Open the folder`,
+    onPress: () => {
+      core.files?.openFolder("downloads");
+    },
+    children: <Shown icon="download" figure={figure} />,
+  });
+}
+
+/** Screenshots opens the folder; Screenshot copies the last one. */
+function ShotsTile({ calendar, core, frame, now: fixedNow, copies }: TileProps & { copies: boolean }) {
+  const files = useFiles(core, "screenshots", undefined);
+  const now = useTick("minute", fixedNow);
+  const [copied, copy] = useFileCopied(core);
+  const [last] = files?.files ?? [];
+  const figure = copied === null ? (files ? countToday(files) : "Screenshots") : "Copied";
+  const press = !copies
+    ? () => {
+        core.files?.openFolder("screenshots");
+      }
+    : last
+      ? () => {
+          copy(last.id);
+        }
+      : undefined;
+  return frame({
+    label: `Screenshots, ${figure}${copies ? (last ? `. Copy ${shotName(calendar, last, now)}` : "") : ". Open the folder"}`,
+    ...(press && { onPress: press }),
+    children: <Shown icon="scan" figure={figure} />,
+  });
+}
+
+function PinnedTile({ core, frame }: TileProps) {
+  const count = useFiles(core, "pinned", undefined)?.files.length ?? 0;
+  const figure = count === 1 ? "1 file" : `${String(count)} files`;
+  return frame({ label: `Pinned files, ${figure}`, children: <Shown icon="pin" figure={figure} /> });
+}
+
+function RecentTile({ calendar, core, frame, now: fixedNow }: TileProps) {
+  const now = useTick("minute", fixedNow);
+  const [last] = useFiles(core, "recent", undefined)?.files ?? [];
+  if (!last) return frame({ label: "Recent files, nothing opened yet", children: <Shown icon="history" figure="No files" /> });
+  return frame({
+    label: `Recent files. Open ${last.name}, ${dayOrTime(calendar, last.at, now)}`,
+    onPress: () => {
+      core.files?.open(last.id);
+    },
+    children: (
+      <>
+        <Glyph name="history" size={20} />
+        <span className="kl-tile-song">{bareName(last)}</span>
+      </>
+    ),
+  });
+}
+
+/** How many buttons a tile with several has room for. */
+const BUTTONS = 3;
+
+function LauncherTile({ id, core, frame, now: fixedNow }: TileProps) {
+  const { list, usage, now } = useApps(core, undefined, fixedNow);
+  const [launch] = useStore(launchStore, id, undefined);
+  const shown = shownApps(launch, list ?? [], usage, now).slice(0, BUTTONS);
+  return frame({
+    label: "Quick launcher",
+    children: (
+      <>
+        <Glyph name="grid" size={20} />
+        {shown.map((app) => (
+          <button
+            key={app.id}
+            type="button"
+            className="dock-w-play kl-tile-play kl-tile-launch"
+            aria-label={`Open ${app.name}`}
+            title={app.name}
+            onClick={(event) => {
+              event.stopPropagation();
+              core.apps?.open(app.id);
+            }}
+          >
+            <AppIcon core={core} app={app} px={20} />
+          </button>
+        ))}
+      </>
+    ),
+  });
+}
+
+function SearchTile({ core, frame }: TileProps) {
+  const [inside, setInside] = useState<HTMLSpanElement | null>(null);
+  return frame({
+    label: "Search",
+    onPress: () => {
+      const tile = inside?.closest("button") ?? inside?.parentElement;
+      if (tile) core.openSearch?.(tile);
+    },
+    children: (
+      <>
+        <Glyph name="search" size={20} />
+        <span ref={setInside} className="dock-w-figure">
+          Search
+        </span>
+      </>
+    ),
+  });
+}
+
+function CommandsTile({ id, core, frame }: TileProps) {
+  const [picked] = useStore(commandStore, id, undefined);
+  const { state, press } = useCommands(core, picked.slice(0, BUTTONS), undefined);
+  return frame({
+    label: "Commands",
+    children: (
+      <>
+        <Glyph name="grid" size={20} />
+        {picked
+          .slice(0, BUTTONS)
+          .map(commandOf)
+          .map(({ key, name, icon }) => {
+            const { on, asks, said } = state(key);
+            return (
+              <button
+                key={key}
+                type="button"
+                className="dock-w-play kl-tile-play kl-tile-launch"
+                aria-label={asks ? "Empty the Recycle Bin for good? Press again" : name}
+                aria-pressed={on || undefined}
+                title={asks ? "Press again to empty the Recycle Bin for good" : name}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  press(key);
+                }}
+              >
+                {asks ? <span className="dock-w-label">Sure?</span> : <Glyph name={said === "Done" ? "check" : said ? "close" : icon} size={20} />}
+              </button>
+            );
+          })}
+      </>
+    ),
+  });
+}
+
+function ScreenTimeTile({ calendar, core, frame, now: fixedNow }: TileProps) {
+  const { usage, now } = useUsage(core, undefined, fixedNow);
+  const total = usage ? todayTimes(usage, now, calendar.locale, (ms) => timeText(calendar, ms), "short").total : 0;
+  const figure = hoursText(total);
+  return frame({ label: `Screen time today, ${figure}`, children: <Shown icon="monitor" figure={figure} /> });
+}
+
 const TILES = {
   timer: TimerTile,
   worldClock: WorldTile,
@@ -725,6 +937,18 @@ const TILES = {
   recentlyPlayed: PlayedTile,
   waveform: WaveTile,
   doNotDisturb: QuietTile,
+  sessionTimer: SessionTile,
+  gameLibrary: GamesTile,
+  downloadQueue: DownloadsTile,
+  downloads: FilesTile,
+  screenshots: (props) => <ShotsTile {...props} copies={false} />,
+  screenshot: (props) => <ShotsTile {...props} copies />,
+  pinnedFiles: PinnedTile,
+  recentFiles: RecentTile,
+  quickLauncher: LauncherTile,
+  search: SearchTile,
+  commands: CommandsTile,
+  screenTime: ScreenTimeTile,
 } satisfies Record<string, (props: TileProps) => ReactNode>;
 
 export type LocalKind = keyof typeof TILES;

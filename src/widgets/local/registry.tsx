@@ -33,6 +33,22 @@ import { QuoteWidget } from "./QuoteWidget";
 import { SleepWidget } from "./SleepWidget";
 import { PlayedWidget } from "./PlayedWidget";
 import { QuietWidget } from "./QuietWidget";
+import { CommandsWidget } from "./CommandsWidget";
+import { LauncherWidget } from "./LauncherWidget";
+import { ScreenTimeWidget } from "./ScreenTimeWidget";
+import { SearchWidget } from "./SearchWidget";
+import { commandStore } from "./commands";
+import { launchStore } from "./launcher";
+import { searchStore } from "./search";
+import { DownloadedWidget } from "./DownloadedWidget";
+import { PinnedWidget } from "./PinnedWidget";
+import { RecentWidget } from "./RecentWidget";
+import { ScreenshotWidget } from "./ScreenshotWidget";
+import { ScreenshotsWidget } from "./ScreenshotsWidget";
+import { DownloadsWidget } from "./DownloadsWidget";
+import { GamesWidget } from "./GamesWidget";
+import { SessionWidget } from "./SessionWidget";
+import { sessionStore } from "./games";
 import { WaveWidget } from "./WaveWidget";
 import { StandWidget } from "./StandWidget";
 import { StickyWidget } from "./StickyWidget";
@@ -317,6 +333,61 @@ export const LOCAL = {
   doNotDisturb: {
     name: "Do not disturb",
     Face: ({ size, calendar, core }) => <QuietWidget size={size} calendar={calendar} core={core} />,
+  },
+  // The core keeps the times, and forgets them with the last of the two.
+  sessionTimer: {
+    name: "Session timer",
+    Face: SessionWidget,
+    keeps: sessionStore.prefix,
+  },
+  gameLibrary: {
+    name: "Game library",
+    Face: ({ size, calendar, core }) => <GamesWidget size={size} calendar={calendar} core={core} />,
+  },
+  downloadQueue: {
+    name: "Download queue",
+    Face: ({ size, calendar, core }) => <DownloadsWidget size={size} calendar={calendar} core={core} />,
+  },
+  downloads: {
+    name: "Downloads",
+    Face: ({ size, calendar, core }) => <DownloadedWidget size={size} calendar={calendar} core={core} />,
+  },
+  screenshots: {
+    name: "Screenshots",
+    Face: ({ size, calendar, core }) => <ScreenshotsWidget size={size} calendar={calendar} core={core} />,
+  },
+  screenshot: {
+    name: "Screenshot",
+    Face: ({ size, calendar, core }) => <ScreenshotWidget size={size} calendar={calendar} core={core} />,
+  },
+  // The core keeps one list for the PC, as with the to-dos.
+  pinnedFiles: {
+    name: "Pinned files",
+    Face: ({ size, calendar, core }) => <PinnedWidget size={size} calendar={calendar} core={core} />,
+  },
+  recentFiles: {
+    name: "Recent files",
+    Face: ({ size, calendar, core }) => <RecentWidget size={size} calendar={calendar} core={core} />,
+  },
+  quickLauncher: {
+    name: "Quick launcher",
+    Face: ({ id, size, core }) => <LauncherWidget id={id} size={size} core={core} />,
+    keeps: launchStore.prefix,
+  },
+  search: {
+    name: "Search",
+    Face: ({ id, size, core }) => <SearchWidget id={id} size={size} core={core} />,
+    keeps: searchStore.prefix,
+  },
+  commands: {
+    name: "Commands",
+    Face: ({ id, size, core }) => <CommandsWidget id={id} size={size} core={core} />,
+    keeps: commandStore.prefix,
+  },
+  // The core keeps the times, and forgets them with the last widget that needs them.
+  screenTime: {
+    name: "Screen time",
+    Face: ({ size, calendar, core }) => <ScreenTimeWidget size={size} calendar={calendar} core={core} />,
   },
 } satisfies Record<LocalKind, LocalWidget>;
 

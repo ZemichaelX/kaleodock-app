@@ -321,6 +321,132 @@ export interface MonthCore {
   remove: () => Promise<void>;
 }
 
+export type GameStore = "steam" | "epic" | "gog" | "xbox" | "other";
+
+export interface Game {
+  id: string;
+  name: string;
+  store: GameStore;
+  /** When it was last played; null when nobody knows. */
+  played: number | null;
+  installing: boolean;
+}
+
+/** A game played from one time to another. */
+export interface GameSession {
+  id: string;
+  name: string;
+  from: number;
+  to: number;
+}
+
+export interface Games {
+  /** The last played first. */
+  games: Game[];
+  /** Those of the last eight days, the oldest first. */
+  sessions: GameSession[];
+  /** The game that runs; its session is the last one, and its end the last time it was noted. */
+  playing: string | null;
+}
+
+/** A game's picture as a `data:` URL, or only its icon. */
+export interface GameArt {
+  url: string;
+  icon: boolean;
+}
+
+/** A game or an update that isn't all there yet. */
+export interface Download {
+  id: string;
+  name: string;
+  store: GameStore;
+  /** Not installed before. */
+  fresh: boolean;
+  runs: boolean;
+  paused: boolean;
+  /** Bytes; `wanted` is 0 when the store doesn't say. */
+  had: number;
+  wanted: number;
+  /** Bytes a second. */
+  speed: number | null;
+}
+
+/** A file or folder of the user's. */
+export interface FileEntry {
+  id: string;
+  name: string;
+  folder: boolean;
+  bytes: number;
+  /** When it came, was opened or was changed, by the list it is in. */
+  at: number;
+  /** The folder it is in. */
+  place: string | null;
+  /** The app that opens it; only for a recent file. */
+  app: string | null;
+  /** What a pinned folder holds. */
+  items: number | null;
+  /** Moved, deleted, or on a drive that is away. */
+  gone: boolean;
+}
+
+/** A download a browser is still writing. */
+export interface FilePart {
+  id: string;
+  /** Null until the browser gives it one. */
+  name: string | null;
+  bytes: number;
+  /** Bytes a second. */
+  speed: number | null;
+}
+
+export interface Files {
+  /** The newest first; pinned files in the order they were pinned. */
+  files: FileEntry[];
+  coming: FilePart[];
+  today: number;
+  todayBytes: number;
+  /** The whole folder's size, once counted; not `whole` when it has too many files to count. */
+  folder: { bytes: number; whole: boolean } | null;
+  /** Windows keeps no recent files, by the user's setting. */
+  off: boolean;
+}
+
+/** A smaller copy of a picture, and the size of the real one. */
+export interface Shot {
+  url: string;
+  wide: number;
+  high: number;
+}
+
+/** An app on this PC. */
+export interface AppName {
+  id: string;
+  name: string;
+}
+
+/** The time apps were in front, over the last two weeks. */
+export interface Usage {
+  apps: AppName[];
+  /** `ms` of one app, by its place in `apps`, in the quarter of an hour from `at`; the oldest first. */
+  slots: { at: number; app: number; ms: number }[];
+}
+
+export type FoundKind = "app" | "file" | "folder" | "setting";
+
+/** What a search found. */
+export interface Found {
+  id: string;
+  name: string;
+  /** The folder a file is in. */
+  place: string | null;
+  kind: FoundKind;
+}
+
+export type WebSearch = "google" | "bing" | "duckDuckGo";
+
+/** What nothing else in the app does yet: the lock screen, sleep, emptying the clipboard, a File Explorer window. */
+export type OneShot = "lock" | "sleep" | "forget" | "explorer";
+
 /** What the local widgets ask of the core. Everything else they work out in the page. */
 export interface LocalCore {
   /** The widgets window takes the keyboard, so a field gets the typing. */
@@ -421,5 +547,72 @@ export interface LocalCore {
   agenda?: {
     read: () => Promise<AgendaView | null>;
     listen: (listener: (view: AgendaView | null) => void) => Promise<() => void>;
+  };
+  /** The games on this PC. The times are kept only while a Game library or Session timer is on the desktop. */
+  games?: {
+    read: () => Promise<Games | null>;
+    listen: (listener: (games: Games | null) => void) => Promise<() => void>;
+    /** Null when there is none; the id "steam" is Steam itself. */
+    art: (id: string) => Promise<GameArt | null>;
+    start: (id: string) => void;
+  };
+  /** Opens a store's own app, on its downloads where it can. */
+  openStore?: (store: GameStore, downloads: boolean) => void;
+  readDownloads?: () => Promise<Download[] | null>;
+  /** The user's own files. Only one a list gave can be opened; nothing is changed or deleted. */
+  files?: {
+    /** `count` asks for the folder's size too. */
+    downloads: (count: boolean) => Promise<Files | null>;
+    screenshots: (count: boolean) => Promise<Files | null>;
+    pinned: () => Promise<Files | null>;
+    recent: () => Promise<Files | null>;
+    /** `side` is the shorter side it is drawn at. */
+    picture: (id: string, side: number) => Promise<Shot | null>;
+    open: (id: string) => void;
+    /** Shows it in File Explorer. */
+    show: (id: string) => void;
+    /** Puts the file on the clipboard. */
+    copy: (id: string) => Promise<boolean>;
+    openFolder: (folder: "downloads" | "screenshots") => void;
+    /** Windows' own dialog, for files to pin. */
+    pick: () => void;
+    unpin: (id: string) => void;
+    /** Files were dropped on the widgets, at this place on the page. */
+    dropped: (listener: (x: number, y: number) => void) => Promise<() => void>;
+    /** Pins the files dropped last. */
+    pinDropped: () => void;
+  };
+  /** The apps Windows' Start menu lists, those pinned to the dock first. */
+  apps?: {
+    list: () => Promise<(AppName & { pinned: boolean })[]>;
+    icon: (id: string) => Promise<string | null>;
+    /** Brings it to the front, or starts it. */
+    open: (id: string) => void;
+  };
+  /** Kept only while a Screen time or Quick launcher is on the desktop. */
+  readUsage?: () => Promise<Usage | null>;
+  find?: {
+    /** Apps and pages of Windows Settings. */
+    quick: (query: string) => Promise<Found[]>;
+    /** The user's files, by name; the first question of a search takes a moment. */
+    files: (query: string) => Promise<Found[]>;
+    open: (found: Found) => void;
+    /** Opens the browser with the words. */
+    web: (query: string, engine: WebSearch) => void;
+  };
+  /** The dock's own Start search, over the tile that was pressed. */
+  openSearch?: (tile: Element) => void;
+  /** False when Windows didn't take it. */
+  oneShot?: (act: OneShot) => Promise<boolean>;
+  emptyBin?: () => void;
+  /** Whether the microphone is off for every app; null inside without one. */
+  mic?: {
+    read: () => Promise<{ muted: boolean | null }>;
+    mute: (muted: boolean) => void;
+  };
+  /** Windows' light and dark; null inside with a contrast theme on. Setting it stays, like Windows' own switch. */
+  theme?: {
+    read: () => Promise<{ dark: boolean | null }>;
+    set: (dark: boolean) => Promise<boolean>;
   };
 }

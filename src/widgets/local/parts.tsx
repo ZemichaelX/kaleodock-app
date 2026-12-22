@@ -49,6 +49,7 @@ export function ChipButton({
   icon,
   label,
   pressed,
+  accent,
   disabled,
   children,
   onClick,
@@ -57,6 +58,8 @@ export function ChipButton({
   label?: string;
   /** For one of a set: the one that is on stands out. */
   pressed?: boolean;
+  /** Stands out as a pressed one does. */
+  accent?: boolean;
   disabled?: boolean;
   children?: ReactNode;
   onClick: () => void;
@@ -66,7 +69,7 @@ export function ChipButton({
       type="button"
       className="kd-chip kd-w-label kl-chip-button"
       data-round={children === undefined ? "" : undefined}
-      data-accent={pressed ? "" : undefined}
+      data-accent={pressed || accent ? "" : undefined}
       aria-label={label}
       aria-pressed={pressed}
       disabled={disabled}
