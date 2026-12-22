@@ -96,6 +96,8 @@ pub struct ObsStatus {
     pub format: Option<String>,
     /// The letter of the disk recordings go to.
     pub disk: Option<String>,
+    /// The longest stream so far, this one included; 0 before the first.
+    pub longest_ms: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Type)]
@@ -185,6 +187,7 @@ impl From<Status> for ObsStatus {
             encoder,
             format,
             disk: disk.map(String::from),
+            longest_ms: ms(status.longest_ms),
         }
     }
 }
@@ -252,25 +255,50 @@ pub async fn obs_act(app: AppHandle, action: ObsAction) -> bool {
         .unwrap_or(false)
 }
 
+/// Whether a Live timer is out, seen or not: its streams are followed.
+#[cfg(windows)]
+pub fn follow(app: &AppHandle, wanted: bool) {
+    dock::obs(app.clone()).follow(wanted);
+}
+
 #[cfg(windows)]
 mod dock {
     use std::sync::OnceLock;
 
     use kaleo_core::online::Host;
+    use kaleo_core::online::obs_follow::Shelf;
     use kaleo_core::online::obs_service::Obs;
     use kaleo_core::online::windows::{CredentialManager, disk_size};
+    use taskbar_guard::{atomic, paths};
     use tauri::AppHandle;
     use tauri_specta::Event;
+    use tracing::warn;
 
     use super::super::parts;
     use super::ObsAccountChanged;
 
     static APP: OnceLock<AppHandle> = OnceLock::new();
-    static OBS: Obs = Obs::new(&CredentialManager, &parts::Now, &Dock, disk_size);
+    static OBS: Obs = Obs::new(&CredentialManager, &parts::Now, &Dock, disk_size, &File);
 
     pub fn obs(app: AppHandle) -> &'static Obs {
         let _ = APP.set(app);
         &OBS
+    }
+
+    /// `streams.json` in the app's folder.
+    struct File;
+
+    impl Shelf for File {
+        fn read(&self) -> Option<String> {
+            std::fs::read_to_string(paths::data_dir().join("streams.json")).ok()
+        }
+
+        fn write(&self, text: &str) {
+            let file = paths::data_dir().join("streams.json");
+            if let Err(err) = atomic::write(&file, text.as_bytes()) {
+                warn!(%err, "online: the longest stream wasn't kept");
+            }
+        }
     }
 
     struct Dock;

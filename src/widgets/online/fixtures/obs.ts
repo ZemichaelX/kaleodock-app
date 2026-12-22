@@ -38,4 +38,5 @@ export const status: ObsStatus = {
   encoder: "NVENC",
   format: "MKV",
   disk: "C",
+  longestMs: 5_048_000,
 };

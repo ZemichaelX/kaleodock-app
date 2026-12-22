@@ -17,7 +17,7 @@ use std::cell::RefCell;
 use std::sync::{Mutex, PoisonError};
 use std::time::Instant;
 
-use kaleo_core::page_crash::{Answer, Crashes, Whose, whose};
+use kaleo_core::page_crash::{Act, Answer, Crashes, Whose, act, whose};
 use tauri::{Manager, Runtime, WebviewWindow};
 use tracing::{debug, error, info, warn};
 use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Environment8;
@@ -218,7 +218,7 @@ fn exited(tracker: &mut Tracker) -> Vec<(u32, u32)> {
 
 /// What a report of the page process ending comes to: whose it is, and
 /// for a crash, what to do. Counts each crash once.
-fn judge() -> (Whose, Option<Answer>, Vec<(u32, u32)>) {
+fn judge() -> (Whose, Option<Answer>, Vec<(u32, u32)>, bool) {
     hold_current();
     let mut tracker = tracker();
     let running: Vec<u32> = tracker.held.iter().map(|(pid, _)| *pid).collect();
@@ -229,6 +229,7 @@ fn judge() -> (Whose, Option<Answer>, Vec<(u32, u32)>) {
         .recycle_ended
         .retain(|pid| !gone.iter().any(|(exited, _)| exited == pid));
     let now = Instant::now();
+    let before = tracker.crashes.total();
     let judged = match mine {
         Whose::Recycle => (Whose::Recycle, None),
         // Counted once per crash, however many web views are told and
@@ -249,7 +250,8 @@ fn judge() -> (Whose, Option<Answer>, Vec<(u32, u32)>) {
         },
     };
     tracker.last = Some(judged);
-    (judged.0, judged.1, gone)
+    let counted = tracker.crashes.total() != before;
+    (judged.0, judged.1, gone, counted)
 }
 
 /// One report from WebView2. On the UI thread.
@@ -282,25 +284,12 @@ fn failed<R: Runtime>(
     let (kind_n, reason_n) = (kind.0, reason.0);
 
     if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED {
-        let (mine, answer, gone) = judge();
+        let (mine, answer, gone, counted) = judge();
         let codes: Vec<String> = gone.iter().map(|(_, code)| format!("{code:#x}")).collect();
-        match (mine, answer) {
-            // Judged as the recycle without a process seen ending, on a
-            // page the recycle hasn't blanked: a crash told before Windows
-            // marked it ended, just after a recycle. Not counted (it may be
-            // the recycle's, told late), but the page loads again, so the
-            // dock is never left blank.
-            (Whose::Recycle, _) if gone.is_empty() && !blank(window) => {
-                warn!(
-                    label,
-                    reason = reason_n,
-                    exit_code,
-                    "page process ended, none seen ending, after a recycle; the page loads again"
-                );
-                load_again(window);
-            }
-            (Whose::Recycle, _) => debug!(label, "page process ended by the recycle"),
-            (_, Some(Answer::Quit)) => {
+        // Counting may pass a crash over; loading the page again never does
+        // (kaleo_core::page_crash::act).
+        match (act(answer, blank(window)), mine) {
+            (Act::Quit, _) => {
                 error!(
                     label,
                     reason = reason_n,
@@ -310,12 +299,26 @@ fn failed<R: Runtime>(
                 );
                 quit(window);
             }
-            _ => {
+            (Act::LeftToRecycle, _) => debug!(label, "page process ended by the recycle"),
+            (Act::LoadAgain, Whose::Recycle) => {
+                // Judged as the recycle's on a page the recycle hasn't
+                // blanked: not counted (it may be the recycle's, told late),
+                // but the page loads again, so the dock is never left blank.
+                warn!(
+                    label,
+                    reason = reason_n,
+                    exit_code,
+                    "page process ended beside a recycle; the page loads again"
+                );
+                load_again(window);
+            }
+            (Act::LoadAgain, _) => {
                 warn!(
                     label,
                     reason = reason_n,
                     exit_code,
                     ?codes,
+                    counted,
                     "page process ended on its own; the page loads again"
                 );
                 load_again(window);

@@ -8,14 +8,23 @@
 //! the clip comes off, so it can be drawn wherever it goes; the drop puts
 //! it back around the new place.
 //!
+//! While nobody can see the widgets (a maximised or full-screen window over
+//! all of them, a locked session, the screen off) the page is told it is
+//! hidden: its clocks and readings stop, nothing is painted, and all of it
+//! catches up the moment they can be seen again. Alarms, reminders and
+//! Keep awake are the core's and go on.
+//!
 //! Everything here runs on the main thread (setup, the dock's placement,
 //! IPC commands and menu choices), so the state is thread-local.
 
 use std::cell::RefCell;
 
 use kaleo_core::appbar::Rect;
+use kaleo_core::cover::Rest;
+use kaleo_core::recycle::Change;
 use kaleo_core::widgets::{Added, Placing, WidgetKind, WidgetLayout, WidgetSize};
-use kaleo_core::win::{clock, desktop_layer, monitor, popup};
+use kaleo_core::win::cover::CoverWatch;
+use kaleo_core::win::{clock, desktop_layer, popup};
 use tauri::{AppHandle, Manager};
 use tauri_specta::Event;
 use tracing::{debug, info, warn};
@@ -40,8 +49,15 @@ struct State {
     /// The work area in physical pixels, and its scale.
     area: Option<(Rect, f64)>,
     hwnd: Option<HWND>,
-    /// The page has drawn: the window is on screen.
-    shown: bool,
+    /// Whether anyone can see the widgets. `shown` once the page has drawn
+    /// and the window is on screen.
+    rest: Rest,
+    /// The page was told it is hidden.
+    resting: bool,
+    /// Looks out for a window over the widgets while they are on screen,
+    /// and which watch that is: news of an earlier one is old.
+    cover: Option<CoverWatch>,
+    watch: u32,
     dragging: bool,
     calendar: Option<CalendarView>,
 }
@@ -68,15 +84,17 @@ pub fn start(app: &AppHandle, layout: WidgetLayout) {
     });
 }
 
-/// The dock was placed on `monitor`: the work area may have changed (the
-/// dock's band, a new resolution or scale).
-pub fn area_changed(monitor_rect: Rect, scale: f64) {
-    let area = monitor::work_area(monitor_rect).unwrap_or(monitor_rect);
+/// The work area, where the widgets go, may have changed (the dock's band,
+/// a new resolution or scale).
+pub fn area_changed(area: Rect, scale: f64) {
     let changed = with(|state| {
         if state.area == Some((area, scale)) {
             return false;
         }
         state.area = Some((area, scale));
+        if let Some(cover) = &state.cover {
+            cover.set_area(area);
+        }
         let waited = state.layout.waiting.len();
         if state.layout.arrange(dip_size(area, scale)) {
             save(&state.layout);
@@ -470,7 +488,7 @@ fn create(app: &AppHandle) {
     crate::memory::match_level(app, &window);
     with(|state| {
         state.hwnd = Some(hwnd);
-        state.shown = false;
+        unwatch(state);
     });
     clip();
     info!("widgets: window made");
@@ -479,7 +497,7 @@ fn create(app: &AppHandle) {
 fn close(app: &AppHandle) {
     with(|state| {
         state.hwnd = None;
-        state.shown = false;
+        unwatch(state);
         state.dragging = false;
     });
     if let Some(window) = app.get_webview_window(LABEL)
@@ -493,8 +511,8 @@ fn close(app: &AppHandle) {
 /// The page drew the widgets: the window shows, still at the bottom.
 pub fn drawn() {
     let first = with(|state| {
-        let first = !state.shown;
-        state.shown = true;
+        let first = !state.rest.shown;
+        state.rest.shown = true;
         state.hwnd.filter(|_| first)
     })
     .flatten();
@@ -506,6 +524,85 @@ pub fn drawn() {
             warn!(%err, "widgets: the window did not settle at the bottom");
         }
         info!("widgets: shown");
+        watch_cover();
+    }
+}
+
+/// Starts looking out for a window over the widgets, now that they show.
+fn watch_cover() {
+    let Some((app, area, watch)) = with(|state| {
+        state.watch = state.watch.wrapping_add(1);
+        Some((state.app.clone()?, state.area?.0, state.watch))
+    })
+    .flatten() else {
+        return;
+    };
+    let cover = CoverWatch::start(
+        area,
+        Box::new(move |covered| {
+            let _ = app.run_on_main_thread(move || {
+                with(|state| {
+                    if state.watch == watch {
+                        state.rest.covered = covered;
+                    }
+                });
+                rest();
+            });
+        }),
+    );
+    with(|state| state.cover = cover);
+    // The screen may be dark already.
+    rest();
+}
+
+/// The window is new or gone: nothing is known of what covers it.
+fn unwatch(state: &mut State) {
+    state.cover = None;
+    state.watch = state.watch.wrapping_add(1);
+    state.rest.shown = false;
+    state.rest.covered = false;
+    state.resting = false;
+}
+
+/// The session was locked or unlocked, the screen went off or on, or a
+/// full-screen app came or went.
+pub fn sight_changed(change: Change) {
+    with(|state| {
+        state.rest.sight = state.rest.sight.with(change);
+        if let Some(cover) = &state.cover {
+            cover.look();
+        }
+    });
+    rest();
+}
+
+/// Tells the page whether it can be seen, if that changed. Only the host
+/// can: `WebView2` doesn't notice a window over its own.
+fn rest() {
+    let Some((app, resting, why)) = with(|state| {
+        let resting = state.rest.resting();
+        if state.resting == resting || state.hwnd.is_none() {
+            return None;
+        }
+        state.resting = resting;
+        Some((state.app.clone()?, resting, state.rest.why()))
+    })
+    .flatten() else {
+        return;
+    };
+    let Some(window) = app.get_webview_window(LABEL) else {
+        return;
+    };
+    let told = window.with_webview(move |webview| {
+        // SAFETY: a COM call on the live controller, on the UI thread where
+        // `with_webview` runs this closure.
+        match unsafe { webview.controller().SetIsVisible(!resting) } {
+            Ok(()) => info!(why, resting, "widgets: page"),
+            Err(err) => warn!(%err, resting, "widgets: the page was not told"),
+        }
+    });
+    if let Err(err) = told {
+        warn!(%err, "widgets: no page to tell");
     }
 }
 
@@ -560,6 +657,9 @@ fn publish() {
     let Some(view) = view() else {
         return;
     };
+    // Its streams count also while nobody sees it.
+    let timer = has(WidgetKind::LiveTimer) || waits(WidgetKind::LiveTimer);
+    crate::online::obs::follow(&app, timer);
     // The dock draws the pinned widgets' tiles.
     if let Err(err) = WidgetsChanged(view.clone()).emit_to(&app, crate::dock::LABEL) {
         warn!(%err, "widgets: the dock was not told");

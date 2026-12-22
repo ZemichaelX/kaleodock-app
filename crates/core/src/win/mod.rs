@@ -10,6 +10,7 @@ pub mod backdrop;
 pub mod brightness;
 pub mod clipboard;
 pub mod clock;
+pub mod cover;
 pub mod cpu;
 pub mod desktop_layer;
 pub mod dpapi;

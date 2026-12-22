@@ -1,5 +1,5 @@
-import { act, render } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { act, cleanup, render } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CalendarView } from "../../ipc/bindings";
 import { OnlineFace } from "./registry";
 import { sampleOnlineCore } from "./sample";
@@ -26,5 +26,48 @@ describe("the library's previews", () => {
     );
     await act(() => Promise.resolve());
     expect(container.querySelector("[aria-label]")?.childElementCount).toBeGreaterThan(0);
+  });
+});
+
+describe("the made-up readings, at any time of day", () => {
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+  });
+  const HOURS = [0, 2, 9, 14, 21, 23];
+
+  it.each(HOURS)("has the sun up by day at %i:20", async (hour) => {
+    vi.useFakeTimers({ now: new Date(2027, 2, 9, hour, 20), toFake: ["Date"] });
+    const view = await sampleOnlineCore.weather.read(0, 0);
+    expect(new Date(view?.hours[0]?.timeMs ?? 0).getHours()).toBe(hour);
+    for (const one of view?.hours ?? []) {
+      const clock = new Date(one.timeMs ?? 0).getHours();
+      if (clock < 7 || clock > 16) expect(one.uv, String(clock)).toBe(0);
+      if (one.symbol.startsWith("partlycloudy")) expect(one.symbol).toBe(`partlycloudy_${clock < 7 || clock > 16 ? "night" : "day"}`);
+    }
+    const best = view?.hours.reduce((most, one) => ((one.uv ?? 0) > (most.uv ?? 0) ? one : most));
+    expect(new Date(best?.timeMs ?? 0).getHours()).toBe(12);
+  });
+
+  it.each(HOURS)("keeps today's events today, with one near now, at %i:20", async (hour) => {
+    const now = new Date(2027, 2, 9, hour, 20).getTime();
+    vi.useFakeTimers({ now, toFake: ["Date"] });
+    const events = (await sampleOnlineCore.meetings.read())?.events ?? [];
+    const from = new Date(2027, 2, 9).getTime();
+    const today = events.filter((event) => (event.startMs ?? 0) < from + 86_400_000);
+    expect(today).toHaveLength(3);
+    for (const event of today) {
+      expect(event.startMs).toBeGreaterThanOrEqual(from);
+      expect(event.endMs).toBeLessThanOrEqual(from + 86_400_000);
+    }
+    // The timeline shows five hours, from two before now.
+    expect(today.some((event) => (event.endMs ?? 0) > now && (event.startMs ?? 0) < now + 2 * 3_600_000)).toBe(true);
+  });
+
+  it("doesn't say that anything happened today", async () => {
+    const { container } = render(<OnlineFace id={0} kind="onThisDay" size="L" calendar={calendar} core={sampleOnlineCore} />);
+    await act(() => Promise.resolve());
+    expect(container.textContent).toContain("Something that happened on this date");
+    expect(container.textContent).not.toMatch(/Prohibition|London|Flight 19/);
   });
 });
