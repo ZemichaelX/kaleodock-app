@@ -22,6 +22,7 @@ pub mod machine;
 pub mod media;
 pub mod monitor;
 pub mod network;
+pub mod notifications;
 pub mod peek;
 mod peek_scene;
 pub mod policy_config;

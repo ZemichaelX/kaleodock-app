@@ -353,6 +353,18 @@ fn start_island(app: &tauri::AppHandle) {
     });
 }
 
+/// Starts Kaleo's own notifications and the bell's list. Until the list
+/// and the toast have their window and their IPC, a change is only
+/// counted in the log.
+#[cfg(windows)]
+fn start_notifications(app: &tauri::AppHandle) {
+    crate::notifications::start(
+        app,
+        |_, told| tracing::debug!(?told, "notifications: changed"),
+        Some(Box::new(kaleo_core::win::notifications::WindowsListener)),
+    );
+}
+
 fn build_and_run(
     taskbar: &SharedTaskbar,
     dock_settings: DockSettings,
@@ -406,6 +418,7 @@ fn build_and_run(
             crate::now_playing::attach(app.handle());
             crate::widgets::start(app.handle(), widgets);
             start_island(app.handle());
+            start_notifications(app.handle());
             crate::calendar::start(app.handle());
             dock::start(app.handle(), setup_taskbar, dock_settings, watchdog)?;
             startup::mark("setup_done");
