@@ -1563,6 +1563,25 @@ function Test-Widgets {
                                 $shown.Dispose(); $gone.Dispose()
                                 $mean = [Math]::Round($diff / [Math]::Max(1, $count), 1)
                                 Assert ($mean -ge 6) "$script:prefix the Island drew its pill (mean change $mean where it was)"
+                                # An app's first window: the Island says it
+                                # launched, for 2.5 s, then closes again.
+                                # None open before, or it would not be a launch.
+                                Get-Process -Name notepad -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+                                Start-Sleep -Milliseconds 1500
+                                $notepad = Start-Process notepad.exe -PassThru
+                                try {
+                                    Wait-Until -TimeoutMs 8000 -What 'the Island saying Notepad launched' -Condition {
+                                        [KaleoCi.Native]::IsWindowVisible($islandHwnd) -and
+                                            @($Uia::FromHandle($islandHwnd).FindAll($Tree::Descendants, [Windows.Automation.Condition]::TrueCondition) |
+                                                Where-Object { $_.Current.Name -match '^Notepad launched$' }).Count -eq 1
+                                    } | Out-Null
+                                    Start-Sleep -Milliseconds 500
+                                    Save-Region $island.Left $island.Top $island.Right $island.Bottom "$script:prefix-island-launched"
+                                    Wait-Until -TimeoutMs 6000 -What 'the Island closed after the launch' -Condition { -not [KaleoCi.Native]::IsWindowVisible($islandHwnd) } | Out-Null
+                                } finally {
+                                    Get-Process -Name notepad -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+                                    if ($notepad) { $notepad.Dispose() }
+                                }
                             }
                         } elseif ($set.Shot -eq 'k-weather') {
                             $named = { param([string]$Name) @($root.FindAll($Tree::Descendants, (New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, $Name)))) }

@@ -29,6 +29,7 @@ fn main() {
         "search_cities",
         "widgets_take_keyboard",
         "island_live",
+        "read_minutes_to_full",
         "open_dock_widget_menu",
         "open_recycle_bin",
         "empty_recycle_bin",

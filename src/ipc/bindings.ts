@@ -237,6 +237,12 @@ export const commands = {
 	 *  closing (`false`): its window shows or hides.
 	 */
 	islandLive: (live: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("island_live", { live }, options),
+	/**
+	 *  Minutes until the battery is full at the rate it charges now, for the
+	 *  Island's Charging state; `None` while not charging or unknown (the rate
+	 *  reads 0 for a few seconds after plug-in).
+	 */
+	readMinutesToFull: (options?: InvokeOptions) => __TAURI_INVOKE<number | null>("read_minutes_to_full", undefined, options),
 	/**  A widget dragged to (`x`, `y`), DIP from the work area's top-left. */
 	moveWidget: (id: number, x: number, y: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("move_widget", { id, x, y }, options),
 	/**

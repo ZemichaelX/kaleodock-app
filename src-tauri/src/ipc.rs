@@ -1262,6 +1262,22 @@ fn island_live(live: bool) {
     let _ = live;
 }
 
+/// Minutes until the battery is full at the rate it charges now, for the
+/// Island's Charging state; `None` while not charging or unknown (the rate
+/// reads 0 for a few seconds after plug-in).
+#[tauri::command]
+#[specta::specta]
+fn read_minutes_to_full() -> Option<u32> {
+    #[cfg(windows)]
+    {
+        kaleo_core::win::power::battery()
+            .filter(|battery| battery.charging)
+            .and(kaleo_core::win::power::minutes_to_full())
+    }
+    #[cfg(not(windows))]
+    None
+}
+
 /// The widgets' page drew `items`: the window can show.
 #[tauri::command]
 #[specta::specta]
@@ -2232,6 +2248,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             get_widgets,
             widgets_drawn,
             island_live,
+            read_minutes_to_full,
             move_widget,
             drag_widget,
             open_widget_menu,

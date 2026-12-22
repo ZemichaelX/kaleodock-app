@@ -4,6 +4,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type ReactNode,
 } from "react";
 import { Icon } from "../design/Icon";
 import type { NowPlayingView } from "../ipc/bindings";
@@ -26,11 +27,22 @@ import {
   type Spring,
   type SpringSpec,
 } from "./spring";
+import {
+  chargeCaption,
+  ChargingContent,
+  LaunchedContent,
+  QuietContent,
+  useSources,
+  type Charge,
+  type IslandSourcesCore,
+  type Launch,
+} from "./sources";
 import "./Island.css";
 
 // The Island (Figma "Island 2.0" 729:74138; behaviour in the spec-island-2
-// branch's docs/island-2.md). Part 1: the compact level of Music and
-// Timer, one live at a time (Timer first), one glass surface that morphs.
+// branch's docs/island-2.md). Part 1: the compact level of Music, Timer,
+// Charging, App launched and Do Not Disturb, one live at a time, one glass
+// surface that morphs.
 //
 // The surface is two halves of one long pill, each clipped at the centre
 // line and moved apart by transform: the width changes without layout,
@@ -47,7 +59,7 @@ const MIN = 44;
 /** A paused track stays this long, then the Island lets it go. */
 const MUSIC_GRACE_MS = 30_000;
 
-export interface IslandCore {
+export interface IslandCore extends IslandSourcesCore {
   nowPlaying: Pick<NowPlayingCore, "read" | "listen">;
   /** Something live is drawn (`true`) or the Island has closed: the window shows or hides. */
   live: (live: boolean) => Promise<void>;
@@ -55,8 +67,35 @@ export interface IslandCore {
   onShown: (listener: (shown: boolean) => void) => Promise<() => void>;
 }
 
-type Kind = "music" | "timer";
-const KINDS: readonly Kind[] = ["music", "timer"];
+type Kind = "music" | "timer" | "charging" | "launched" | "quiet";
+const KINDS: readonly Kind[] = [
+  "music",
+  "timer",
+  "charging",
+  "launched",
+  "quiet",
+];
+
+/**
+ * What shows (docs/island-2.md, section 2): a plug-in or a launch for its
+ * few seconds (the newer if both), then a running timer, music, and Do Not
+ * Disturb last.
+ */
+export function chooseKind(live: {
+  charge: Charge | null;
+  launch: Launch | null;
+  timer: boolean;
+  music: boolean;
+  quiet: boolean;
+}): Kind | null {
+  const { charge, launch } = live;
+  if (charge && launch) return launch.at > charge.at ? "launched" : "charging";
+  if (launch) return "launched";
+  if (charge) return "charging";
+  if (live.timer) return "timer";
+  if (live.music) return "music";
+  return live.quiet ? "quiet" : null;
+}
 
 /** What a moving value is driven by: a spring, or a plain fade (reduced motion). */
 type Drive = SpringSpec | { fade: number };
@@ -268,7 +307,20 @@ export function islandLabel(
   view: NowPlayingView | null,
   focus: Focus | null,
   now: number,
+  more: {
+    charge?: Charge | null;
+    launch?: Launch | null;
+    caption?: string;
+  } = {},
 ): string {
+  if (kind === "charging" && more.charge) {
+    return `Charging, ${String(more.charge.percent)}%, ${(more.caption ?? "").toLowerCase()}`.replace(
+      /, $/,
+      "",
+    );
+  }
+  if (kind === "launched" && more.launch) return `${more.launch.name} launched`;
+  if (kind === "quiet") return "Do Not Disturb, on until you turn it off";
   if (kind === "music" && view) {
     const by = view.artist ? ` by ${view.artist}` : "";
     return `Music, ${view.title || view.app}${by}, ${view.playing ? "playing" : "paused"}`;
@@ -293,8 +345,14 @@ export function Island({
   const shown = useShown(core);
   const music = useMusic(core.nowPlaying, fixedMusic);
   const timer = useTimer(shown, fixedNow);
-  // Priority (docs/island-2.md): a running timer, then music.
-  const kind: Kind | null = timer.focus ? "timer" : music.live ? "music" : null;
+  const sources = useSources(core);
+  const kind = chooseKind({
+    charge: sources.charge.now,
+    launch: sources.launch.now,
+    timer: timer.focus !== null,
+    music: music.live,
+    quiet: sources.quiet,
+  });
 
   // The last of each stays drawn while its content fades out.
   const focus = timer.focus ?? timer.last;
@@ -307,7 +365,13 @@ export function Island({
   const engine = useRef({
     width: still(MIN),
     surface: still(0, OPACITY),
-    content: { music: still(0, OPACITY), timer: still(0, OPACITY) },
+    content: {
+      music: still(0, OPACITY),
+      timer: still(0, OPACITY),
+      charging: still(0, OPACITY),
+      launched: still(0, OPACITY),
+      quiet: still(0, OPACITY),
+    },
     frame: 0,
     last: 0,
     kind: null as Kind | null,
@@ -467,13 +531,29 @@ export function Island({
     };
   }, [kind, retarget]);
 
-  const label = islandLabel(kind, view, focus, timer.now);
+  // The last of each transient stays drawn while it fades out.
+  const charge = sources.charge.now ?? sources.charge.last;
+  const launch = sources.launch.now ?? sources.launch.last;
+  const caption = charge ? chargeCaption(charge, sources.tray) : "";
+  const more = { charge, launch, caption };
+  const label = islandLabel(kind, view, focus, timer.now, more);
   const announce =
-    kind === "music"
-      ? islandLabel(kind, view, null, 0)
+    kind === null
+      ? ""
       : kind === "timer"
         ? "Timer running"
-        : "";
+        : islandLabel(kind, view, null, 0, more);
+
+  const contents: Record<Kind, ReactNode> = {
+    music: view ? <MusicContent view={view} /> : null,
+    timer: focus ? <TimerContent focus={focus} now={timer.now} /> : null,
+    charging: charge ? (
+      <ChargingContent charge={charge} tray={sources.tray} />
+    ) : null,
+    launched: launch ? <LaunchedContent launch={launch} /> : null,
+    // Always drawn (it never changes), so it can fade out.
+    quiet: <QuietContent />,
+  };
 
   return (
     <div
@@ -491,30 +571,21 @@ export function Island({
           <div className="island-pill kd-glass kd-glass-drop" ref={right} />
         </div>
       </div>
-      {view && (
-        <div
-          className="island-content"
-          data-kind="music"
-          data-playing={view.playing}
-          aria-hidden={kind !== "music"}
-          ref={(element) => {
-            layers.current.music = element;
-          }}
-        >
-          <MusicContent view={view} />
-        </div>
-      )}
-      {focus && (
-        <div
-          className="island-content"
-          data-kind="timer"
-          aria-hidden={kind !== "timer"}
-          ref={(element) => {
-            layers.current.timer = element;
-          }}
-        >
-          <TimerContent focus={focus} now={timer.now} />
-        </div>
+      {KINDS.map((each) =>
+        contents[each] === null ? null : (
+          <div
+            key={each}
+            className="island-content"
+            data-kind={each}
+            data-playing={each === "music" ? view?.playing : undefined}
+            aria-hidden={kind !== each}
+            ref={(element) => {
+              layers.current[each] = element;
+            }}
+          >
+            {contents[each]}
+          </div>
+        ),
       )}
       <span className="island-status" role="status" aria-live="polite">
         {announce}

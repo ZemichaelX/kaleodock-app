@@ -527,6 +527,22 @@ export const tauriIslandCore: IslandCore = {
     read: tauriWidgetsCore.nowPlaying.read,
     listen: tauriWidgetsCore.nowPlaying.listen,
   },
+  tray: {
+    read: () => commands.getTray(),
+    listen: (listener) =>
+      events.trayChanged.listen((event) => {
+        listener(event.payload);
+      }),
+  },
+  apps: {
+    read: () => commands.getApps(),
+    listen: (listener) =>
+      events.appsChanged.listen((event) => {
+        listener(event.payload);
+      }),
+    icon: async (key) => (await commands.getAppIcons()).find((icon) => icon.key === key)?.url ?? null,
+  },
+  minutesToFull: () => commands.readMinutesToFull(),
   live: (live) => commands.islandLive(live),
   onShown: (listener) =>
     events.islandShown.listen((event) => {
