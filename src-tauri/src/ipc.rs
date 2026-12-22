@@ -1153,6 +1153,7 @@ pub enum WidgetKind {
     RecycleBin,
     NowPlaying,
     Focus,
+    Weather,
 }
 
 impl From<kaleo_core::widgets::WidgetKind> for WidgetKind {
@@ -1168,6 +1169,7 @@ impl From<kaleo_core::widgets::WidgetKind> for WidgetKind {
             kaleo_core::widgets::WidgetKind::RecycleBin => Self::RecycleBin,
             kaleo_core::widgets::WidgetKind::NowPlaying => Self::NowPlaying,
             kaleo_core::widgets::WidgetKind::Focus => Self::Focus,
+            kaleo_core::widgets::WidgetKind::Weather => Self::Weather,
             kaleo_core::widgets::WidgetKind::Stopwatch => Self::Stopwatch,
         }
     }
@@ -1518,6 +1520,93 @@ async fn read_memory(apps: u32) -> Option<MemoryView> {
     }
 }
 
+/// One hour of MET Norway's forecast. Temperatures in °C.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct WeatherHour {
+    /// Start of the hour, ms since 1970.
+    pub time_ms: f64,
+    pub temperature: f64,
+    pub feels: f64,
+    /// MET's symbol code, like `partlycloudy_night`.
+    pub symbol: String,
+    pub rain_mm: f64,
+    /// Chance of rain, 0 to 100, when MET gives one.
+    pub chance: Option<f64>,
+}
+
+/// Six hours of the forecast, further out.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct WeatherBlock {
+    pub time_ms: f64,
+    pub min: f64,
+    pub max: f64,
+    pub symbol: String,
+    pub chance: Option<f64>,
+}
+
+/// A place's forecast, and how to show it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct WeatherView {
+    /// The user's region measures in US units.
+    pub fahrenheit: bool,
+    /// When MET last answered, ms since 1970.
+    pub updated_ms: f64,
+    pub hours: Vec<WeatherHour>,
+    pub blocks: Vec<WeatherBlock>,
+}
+
+/// A city from the built-in list.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct CityView {
+    pub name: String,
+    pub country: String,
+    pub latitude: f64,
+    pub longitude: f64,
+}
+
+/// The forecast for a place, from MET Norway. Goes online only for a
+/// Weather widget, and no more often than MET's answers allow.
+#[tauri::command]
+#[specta::specta]
+async fn read_weather(latitude: f64, longitude: f64) -> Option<WeatherView> {
+    #[cfg(windows)]
+    {
+        tauri::async_runtime::spawn_blocking(move || crate::weather::read(latitude, longitude))
+            .await
+            .ok()
+            .flatten()
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (latitude, longitude);
+        None
+    }
+}
+
+/// Cities whose name starts with `query`, from the list in the app: the
+/// search never goes online.
+#[tauri::command]
+#[specta::specta]
+async fn search_cities(query: String) -> Vec<CityView> {
+    tauri::async_runtime::spawn_blocking(move || {
+        kaleo_core::weather::search(&query, 5)
+            .into_iter()
+            .map(|city| CityView {
+                name: city.name,
+                country: city.country,
+                latitude: city.latitude,
+                longitude: city.longitude,
+            })
+            .collect()
+    })
+    .await
+    .unwrap_or_default()
+}
+
 /// Which media buttons the playing app takes now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -1667,6 +1756,15 @@ fn open_recycle_bin() {
 fn empty_recycle_bin() {
     #[cfg(windows)]
     crate::widget_data::empty_recycle_bin();
+}
+
+/// A widget's text field wants typing: the widgets window takes the
+/// keyboard. On the main thread, with the widgets' state.
+#[tauri::command]
+#[specta::specta]
+fn widgets_take_keyboard() {
+    #[cfg(windows)]
+    crate::widgets::take_keyboard();
 }
 
 /// A right-click on a widget (or the menu key on it): its menu, at the
@@ -2113,6 +2211,9 @@ pub fn builder() -> Builder<tauri::Wry> {
             read_recycle_bin,
             read_now_playing,
             press_media_button,
+            read_weather,
+            search_cities,
+            widgets_take_keyboard,
             open_recycle_bin,
             empty_recycle_bin,
             start_keep_awake,

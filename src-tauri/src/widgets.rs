@@ -212,6 +212,19 @@ fn remove(id: u32) {
     }
 }
 
+/// Gives the widgets window the keyboard, for a widget's text field (the
+/// Weather widget's city search). A click never activates it, so typing
+/// would otherwise go to the app in front. It gives the keyboard back as
+/// soon as the user clicks anywhere else, like any window.
+pub fn take_keyboard() {
+    let Some(hwnd) = with(|state| state.hwnd).flatten() else {
+        return;
+    };
+    if !popup::take_foreground(hwnd) {
+        warn!("widgets: Windows kept the keyboard with the app in front");
+    }
+}
+
 /// A widget's menu: the other two sizes, then "Remove widget".
 pub fn open_menu(id: u32, keyboard: bool) {
     let Some(size) = with(|state| {

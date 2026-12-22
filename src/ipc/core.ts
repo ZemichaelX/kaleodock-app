@@ -5,6 +5,7 @@ import type { SolidSource } from "../styles/solid";
 import type { KeepAwakeCore } from "../widgets/KeepAwakeWidget";
 import type { RecycleBinCore } from "../widgets/RecycleBinWidget";
 import type { NowPlayingCore } from "../widgets/NowPlayingWidget";
+import type { WeatherCore } from "../widgets/WeatherWidget";
 import type { IconDragCore } from "../tray/useIconDrag";
 import type {
   WidgetsView,
@@ -426,6 +427,7 @@ export interface WidgetsCore {
   keepAwake: KeepAwakeCore;
   recycleBin: RecycleBinCore;
   nowPlaying: NowPlayingCore;
+  weather: WeatherCore;
 }
 
 export const tauriWidgetsCore: WidgetsCore = {
@@ -485,6 +487,13 @@ export const tauriWidgetsCore: WidgetsCore = {
       }),
     setMuted: (muted) => {
       void commands.setMuted(muted);
+    },
+  },
+  weather: {
+    read: (latitude, longitude) => commands.readWeather(latitude, longitude),
+    search: (query) => commands.searchCities(query),
+    takeKeyboard: () => {
+      void commands.widgetsTakeKeyboard();
     },
   },
 };

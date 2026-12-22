@@ -57,6 +57,8 @@ mod tray_icons;
 #[cfg(windows)]
 mod warm;
 #[cfg(windows)]
+mod weather;
+#[cfg(windows)]
 mod widget_data;
 #[cfg(windows)]
 mod widgets;

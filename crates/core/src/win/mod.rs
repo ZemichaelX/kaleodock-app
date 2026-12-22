@@ -13,6 +13,7 @@ pub mod desktop_layer;
 pub mod frameless;
 pub mod hang;
 pub mod hotkey;
+pub mod http;
 pub mod instance;
 pub mod media;
 pub mod monitor;

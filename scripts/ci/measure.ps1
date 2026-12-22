@@ -181,8 +181,10 @@ $all = @(
 
 # Desktop widgets (step 7): Date, Analog clock, Memory and CPU at S, M and
 # L, and Week number at S and M (its L costs nothing more and leaves room
-# for CPU L), and Battery at M (the runner has none, so it reads and says
-# so), fifteen in all, from a saved layout. Once in view, where the clock
+# for CPU L), Battery at M (the runner has none, so it reads and says
+# so), Keep awake, Recycle Bin, Now playing, Focus timer and Weather at M
+# (Weather reads MET Norway) and Stopwatch at S, 21 in all, from a saved
+# layout. Once in view, where the clock
 # ticks every second and Memory, CPU and Battery read every two, and once
 # under a maximised window, where the page is hidden and nothing should
 # tick. The whole tree stays under the budget and under 1%
@@ -210,13 +212,17 @@ try {
             [pscustomobject]@{ id = 15; kind = 'battery'; size = 'M'; x = 384; y = 744 }
             [pscustomobject]@{ id = 16; kind = 'keepAwake'; size = 'M'; x = 744; y = 744 }
             [pscustomobject]@{ id = 17; kind = 'recycleBin'; size = 'M'; x = 1104; y = 744 }
+            [pscustomobject]@{ id = 18; kind = 'nowPlaying'; size = 'M'; x = 24; y = 564 }
+            [pscustomobject]@{ id = 19; kind = 'focus'; size = 'M'; x = 384; y = 564 }
+            [pscustomobject]@{ id = 20; kind = 'stopwatch'; size = 'S'; x = 744; y = 564 }
+            [pscustomobject]@{ id = 21; kind = 'weather'; size = 'M'; x = 1464; y = 744 }
         )
     }
     $settings | Add-Member -NotePropertyName widgets -NotePropertyValue $layout -Force
     Set-Content -Path $widgetsFile -Value ($settings | ConvertTo-Json -Depth 8) -Encoding utf8NoBOM
     $widgetRows = @(
-        Measure-Run 'Installed, 17 widgets on the desktop' $dock
-        Measure-Run 'Installed, 17 widgets under a maximised window' $dock '' 1 -Maximised
+        Measure-Run 'Installed, 21 widgets on the desktop' $dock
+        Measure-Run 'Installed, 21 widgets under a maximised window' $dock '' 1 -Maximised
     )
 } finally {
     Set-Content -Path $widgetsFile -Value $widgetsWere -Encoding utf8NoBOM -NoNewline

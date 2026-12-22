@@ -34,6 +34,7 @@ pub mod tracker;
 pub mod tray;
 pub mod tray_pictures;
 pub mod tray_places;
+pub mod weather;
 pub mod widgets;
 #[cfg(windows)]
 pub mod win;

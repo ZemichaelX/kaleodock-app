@@ -1979,3 +1979,293 @@
     inset 0 1px 0 #fbf9f440;
   color: var(--kd-action-on);
 }
+
+/* Weather (Figma 62:897). S 62:66: the city, then the temperature, sky
+   and today's high and low. M 62:75: the temperature beside the next four
+   hours in a well. L 62:105: the temperature with feels-like, high and low
+   and rain chance; now and five hours; three days; the next rain; MET's
+   credit. */
+.kd-weather {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  height: 100%;
+  min-height: 0;
+  color: var(--kd-ink-primary);
+}
+
+.kd-weather[data-size="M"] {
+  gap: 8px;
+}
+
+.kd-weather[data-size="L"] {
+  gap: 12px;
+}
+
+.kd-weather-place {
+  display: flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 4px;
+  max-width: 100%;
+  margin: -2px -4px;
+  padding: 2px 4px;
+  border: none;
+  border-radius: var(--kd-radius-inner-s);
+  background: none;
+  color: var(--kd-ink-secondary);
+  cursor: default;
+}
+
+.kd-weather-place > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kd-weather-place:hover {
+  background: var(--kd-fill-well);
+}
+
+.kd-weather-place:focus-visible,
+.kd-weather-city:focus-visible {
+  outline: 2px solid var(--kd-accent-mark);
+  outline-offset: 1px;
+}
+
+.kd-weather-wait {
+  color: var(--kd-ink-secondary);
+}
+
+.kd-weather-now {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.kd-weather[data-size="S"] .kd-weather-now {
+  flex: 1 0 0;
+}
+
+.kd-weather-hl {
+  color: var(--kd-ink-secondary);
+  white-space: pre;
+}
+
+.kd-weather-body {
+  display: flex;
+  flex: 1 0 0;
+  align-items: flex-end;
+  gap: 12px;
+  min-height: 0;
+}
+
+.kd-weather[data-size="M"] .kd-weather-now {
+  justify-content: flex-end;
+  align-self: stretch;
+}
+
+.kd-weather-hours {
+  display: flex;
+  justify-content: space-between;
+  padding: 8px;
+  border-radius: var(--kd-radius-inner);
+  background: var(--kd-fill-well);
+}
+
+.kd-weather[data-size="M"] .kd-weather-hours {
+  flex: 1 0 0;
+  align-self: stretch;
+  border-radius: 11px;
+}
+
+.kd-weather-hour {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.kd-weather[data-size="M"] .kd-weather-hour {
+  gap: 8px;
+}
+
+.kd-weather-hour > .kd-w-caption {
+  color: var(--kd-ink-secondary);
+}
+
+.kd-weather-hour > .kd-w-caption[data-now] {
+  color: var(--kd-ink-primary);
+}
+
+.kd-weather-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.kd-weather-facts {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-bottom: 2px;
+  white-space: pre;
+}
+
+.kd-weather-facts > span {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.kd-weather-days {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.kd-weather-day {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.kd-weather-day-name {
+  width: 36px;
+}
+
+.kd-weather-day-low,
+.kd-weather-day-high {
+  width: 28px;
+  white-space: nowrap;
+}
+
+.kd-weather-day-low {
+  color: var(--kd-ink-secondary);
+  text-align: right;
+}
+
+.kd-weather-day-bar {
+  position: relative;
+  flex: 1 0 0;
+  height: 6px;
+  overflow: hidden;
+  border-radius: var(--kd-radius-pill);
+  background: var(--kd-fill-track);
+}
+
+.kd-weather-day-bar > span {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: var(--kd-radius-pill);
+  background: var(--kd-accent-mark);
+}
+
+.kd-weather-rain {
+  display: flex;
+  flex: 1 0 0;
+  align-items: flex-end;
+  gap: 4px;
+  min-height: 0;
+  color: var(--kd-ink-secondary);
+}
+
+.kd-weather-rain > svg {
+  flex: none;
+}
+
+.kd-weather-credit {
+  color: var(--kd-ink-secondary);
+  text-align: right;
+}
+
+/* The city search. */
+.kd-weather-pick {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  height: 100%;
+  min-height: 0;
+}
+
+.kd-weather-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: var(--kd-radius-control);
+  background: var(--kd-fill-well);
+  color: var(--kd-ink-secondary);
+}
+
+.kd-weather-search:focus-within {
+  outline: 2px solid var(--kd-accent-mark);
+  outline-offset: 1px;
+}
+
+.kd-weather-search > input {
+  flex: 1 0 0;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--kd-ink-primary);
+  outline: none;
+}
+
+.kd-weather-search > input::placeholder {
+  color: var(--kd-ink-secondary);
+}
+
+.kd-weather-found {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.kd-weather-city {
+  display: flex;
+  flex: none;
+  align-items: baseline;
+  gap: 6px;
+  height: 28px;
+  padding: 0 8px;
+  border: none;
+  border-radius: var(--kd-radius-inner-s);
+  background: none;
+  color: var(--kd-ink-primary);
+  text-align: left;
+  cursor: default;
+}
+
+.kd-weather-city:hover {
+  background: var(--kd-fill-well);
+}
+
+.kd-weather-city-name,
+.kd-weather-city-country {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kd-weather-city-name {
+  flex: none;
+  max-width: 60%;
+}
+
+.kd-weather-city-country {
+  color: var(--kd-ink-secondary);
+}
+
+.kd-weather-cancel {
+  align-self: flex-end;
+}

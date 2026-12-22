@@ -9,7 +9,8 @@
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::Globalization::{
-    GetLocaleInfoEx, LOCALE_IFIRSTDAYOFWEEK, LOCALE_IFIRSTWEEKOFYEAR, LOCALE_RETURN_NUMBER,
+    GetLocaleInfoEx, LOCALE_IFIRSTDAYOFWEEK, LOCALE_IFIRSTWEEKOFYEAR, LOCALE_IMEASURE,
+    LOCALE_RETURN_NUMBER,
 };
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -118,6 +119,13 @@ pub fn calendar() -> Calendar {
             .filter(|rule| *rule <= 2)
             .unwrap_or(fallback.first_week),
     }
+}
+
+/// Whether the user's region measures in US units: the Weather widget then
+/// shows °F.
+#[must_use]
+pub fn fahrenheit() -> bool {
+    number(LOCALE_IMEASURE) == Some(1)
 }
 
 /// A number setting of the user's default locale.
