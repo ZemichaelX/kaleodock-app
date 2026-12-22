@@ -1,7 +1,8 @@
 # Screenshots of every part of the dock for the design check against Figma:
 # at 100% and 125% display scale, over a busy light wallpaper (Windows in
 # light mode) and a busy dark one (dark mode). Parts: the dock at rest, an
-# app in front, magnify, window previews, attention, the focus ring right
+# app in front, magnify, window previews (a tile hovered, its close button
+# showing, and Peek), attention, the focus ring right
 # after the shortcut, the app menu, the window menu, the dock's menu, the
 # tooltips (an app, an app with windows, Start) and an app dragged off the
 # dock, and 20 crossings of the dock's edge (light, both scales) watched
@@ -181,6 +182,165 @@ function Save-Frame([byte[]]$Bytes, [int]$Width, [int]$Height, [string]$Name) {
     $bitmap.Save((Join-Path $OutDir "$script:prefix-$Name.png"), [Drawing.Imaging.ImageFormat]::Png)
     $bitmap.Dispose()
     Write-Host "  shot $script:prefix-$Name ($Width x $Height)"
+}
+
+# The pointer on the previews' first tile: its close button shows (Figma
+# "Previews - close on hover" 830:36479), shot before Peek's 500 ms. Then,
+# resting there, Peek (Figma "Previews - Peek" 830:36987): the window full
+# size, every other window faded to 15% over the wallpaper as it is, with
+# the dock and the previews above it, shot across the whole screen once
+# the fade is done. Then what the shot must show (Assert-PeekLook).
+# Chat opens right under Mail (both at 60,60): it is moved aside for this,
+# so a point in a faded window has that one window under it, not two.
+function Save-PreviewHoverAndPeek([string]$Wallpaper) {
+    $button = New-Object Windows.Automation.PropertyCondition($Uia::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
+    $first = $Uia::FromHandle((Get-PreviewHwnd)).FindAll($Tree::Descendants, $button) | Where-Object { $_.Current.Name -match '^Show ' } | Select-Object -First 1
+    Assert ($null -ne $first) "$script:prefix the previews have a tile to rest on"
+    if ($null -eq $first) { return }
+    $screen = Get-MonitorRect (Get-DockHwnd)
+    $chat = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Chat')
+    $chatWas = Get-WindowRect $chat
+    $chatWidth = $chatWas.Right - $chatWas.Left
+    $chatHeight = $chatWas.Bottom - $chatWas.Top
+    [void][KaleoCi.Native]::MoveWindow($chat, $screen.Right - $chatWidth - 24, $screen.Top + 24, $chatWidth, $chatHeight, $true)
+    Start-Sleep -Milliseconds 300
+    $width = $screen.Right - $screen.Left
+    $height = $screen.Bottom - $screen.Top
+    $points = Get-PeekPoints (Get-WindowRect (Get-PreviewHwnd))
+    $before = Get-ScreenBitmap $screen.Left $screen.Top $width $height
+    $during = $null
+    try {
+        $t = Get-Centre $first
+        Move-Pointer $t.X $t.Y
+        Start-Sleep -Milliseconds 200
+        $card = Get-WindowRect (Get-PreviewHwnd)
+        $d = Get-DockWindowRect
+        Save-Region ($card.Left - 32) ($card.Top - 24) ($card.Right + 32) $d.Bottom "$script:prefix-c-previews-close-hover"
+        $close = $Uia::FromHandle((Get-PreviewHwnd)).FindAll($Tree::Descendants, $button) | Where-Object { $_.Current.Name -match '^Close ' } | Select-Object -First 1
+        Assert ($null -ne $close) "$script:prefix each tile has a close button named for Narrator"
+        Start-Sleep -Milliseconds 700
+        $peek = [KaleoCi.Native]::FindWindowW('KaleoPeek', [NullString]::Value)
+        Assert ($peek -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($peek)) "$script:prefix Peek shows after resting 500 ms on a tile"
+        Save-Region $screen.Left $screen.Top $screen.Right $screen.Bottom "$script:prefix-c-peek"
+        $during = Get-ScreenBitmap $screen.Left $screen.Top $width $height
+        Assert-PeekLook $points $before $during $screen $Wallpaper
+    } finally {
+        $before.Dispose()
+        if ($during) { $during.Dispose() }
+        [void][KaleoCi.Native]::MoveWindow($chat, $chatWas.Left, $chatWas.Top, $chatWidth, $chatHeight, $true)
+    }
+}
+
+function Get-ClassOf([IntPtr]$Hwnd) {
+    $name = New-Object Text.StringBuilder 128
+    [void][KaleoCi.Layers]::GetClassNameW($Hwnd, $name, 128)
+    return $name.ToString()
+}
+
+# The visible frames of the test's windows: Mail, Chat and every Notepad.
+function Get-SceneFrames {
+    $frames = @()
+    foreach ($title in 'Mail', 'Chat') {
+        $h = [KaleoCi.Native]::FindWindowW([NullString]::Value, $title)
+        if ($h -ne [IntPtr]::Zero) { $frames += [pscustomobject]@{ Hwnd = $h; Name = $title; Frame = (Get-FrameBounds $h) } }
+    }
+    $h = [IntPtr]::Zero
+    while (($h = [KaleoCi.Native]::FindWindowExW([IntPtr]::Zero, $h, 'Notepad', [NullString]::Value)) -ne [IntPtr]::Zero) {
+        if ([KaleoCi.Native]::IsWindowVisible($h)) { $frames += [pscustomobject]@{ Hwnd = $h; Name = 'Notepad'; Frame = (Get-FrameBounds $h) } }
+    }
+    return $frames
+}
+
+function Test-InRect($Rect, [int]$X, [int]$Y, [int]$Margin) {
+    return $X -ge $Rect.Left - $Margin -and $X -lt $Rect.Right + $Margin -and $Y -ge $Rect.Top - $Margin -and $Y -lt $Rect.Bottom + $Margin
+}
+
+# Where Peek's look is judged, read before Peek (Peek's own windows are
+# transparent to the pointer, but nothing is left to chance). Bare: on the
+# desktop, 48 px clear of every test window (their shadows show outside
+# Peek, not in it) and right of the desktop icons. Inside: in Mail or
+# Chat, with no other test window there or under it. All above the
+# previews and the dock, which stay above Peek.
+function Get-PeekPoints($Card) {
+    $screen = Get-MonitorRect (Get-DockHwnd)
+    $frames = Get-SceneFrames
+    $limit = $Card.Top - 48
+    $bare = [Collections.Generic.List[object]]::new()
+    for ($y = $screen.Top + 40; $y -lt $limit; $y += 61) {
+        for ($x = $screen.Left + 400; $x -lt $screen.Right - 40; $x += 89) {
+            if (@($frames | Where-Object { Test-InRect $_.Frame $x $y 48 }).Count -gt 0) { continue }
+            if ((Get-ClassOf (Get-WindowAtPoint $x $y)) -notin 'Progman', 'WorkerW') { continue }
+            $bare.Add([pscustomobject]@{ X = $x; Y = $y })
+        }
+    }
+    $inside = [Collections.Generic.List[object]]::new()
+    foreach ($window in @($frames | Where-Object { $_.Name -in 'Mail', 'Chat' })) {
+        $f = $window.Frame
+        for ($y = $f.Top + 12; $y -lt [math]::Min($f.Bottom - 12, $limit); $y += 16) {
+            for ($x = $f.Left + 12; $x -lt $f.Right - 12; $x += 16) {
+                if (@($frames | Where-Object { $_.Hwnd -ne $window.Hwnd -and (Test-InRect $_.Frame $x $y 8) }).Count -gt 0) { continue }
+                if ((Get-WindowAtPoint $x $y) -ne $window.Hwnd) { continue }
+                $inside.Add([pscustomobject]@{ X = $x; Y = $y; Name = $window.Name })
+            }
+        }
+    }
+    return [pscustomobject]@{ Bare = $bare; Inside = $inside }
+}
+
+# A 3 x 3 average of a bitmap around (x, y), in its own pixels.
+function Get-BitmapColour($Bitmap, [int]$X, [int]$Y) {
+    $r = 0; $g = 0; $b = 0
+    for ($i = -1; $i -le 1; $i++) { for ($j = -1; $j -le 1; $j++) { $p = $Bitmap.GetPixel($X + $i, $Y + $j); $r += $p.R; $g += $p.G; $b += $p.B } }
+    return [Drawing.Color]::FromArgb([int]($r / 9), [int]($g / 9), [int]($b / 9))
+}
+
+# Peek has no dark layer: the wallpaper away from every window is as it
+# was before Peek (within 12 of 255 a channel). A faded window shows at
+# 15%: at a point in Mail or Chat, the colour during Peek is the
+# wallpaper there (read from the picture, which the screen shows 1:1) with
+# a share of the window's own colour (read before Peek) of at most 20%,
+# and at least 5%, so the window still shows. Judged at the point where
+# window and wallpaper differ most.
+function Assert-PeekLook($Points, $Before, $During, $Screen, [string]$Wallpaper) {
+    $bare = @($Points.Bare)
+    Assert ($bare.Count -ge 3) "$script:prefix Peek: at least 3 points of bare wallpaper to judge (found $($bare.Count))"
+    $worst = 0; $at = ''
+    foreach ($p in $bare) {
+        $x = $p.X - $Screen.Left; $y = $p.Y - $Screen.Top
+        $was = Get-BitmapColour $Before $x $y
+        $now = Get-BitmapColour $During $x $y
+        $diff = Get-ColourDistance $was $now
+        if ($diff -ge $worst) { $worst = $diff; $at = "$($p.X),$($p.Y) $(Format-Colour $was) then $(Format-Colour $now)" }
+    }
+    Assert ($worst -le 12) "$script:prefix Peek leaves the wallpaper as it is, no dark layer: off by $worst at most over $($bare.Count) points (worst at $at)"
+    $picture = New-Object Drawing.Bitmap $Wallpaper
+    try {
+        $best = $null; $spread = 0
+        foreach ($p in @($Points.Inside)) {
+            $x = $p.X - $Screen.Left; $y = $p.Y - $Screen.Top
+            if ($x -lt 1 -or $y -lt 1 -or $x -ge $picture.Width - 1 -or $y -ge $picture.Height - 1) { continue }
+            $window = Get-BitmapColour $Before $x $y
+            $paper = Get-BitmapColour $picture $x $y
+            $d = Get-ColourDistance $window $paper
+            if ($d -gt $spread) { $spread = $d; $best = [pscustomobject]@{ P = $p; Window = $window; Paper = $paper } }
+        }
+        Assert ($null -ne $best -and $spread -ge 40) "$script:prefix Peek: a point in Mail or Chat, alone there, where window and wallpaper differ by 40 or more ($(@($Points.Inside).Count) points, best $spread)"
+        if ($null -eq $best -or $spread -lt 40) { return }
+        $now = Get-BitmapColour $During ($best.P.X - $Screen.Left) ($best.P.Y - $Screen.Top)
+        $dot = 0.0; $norm = 0.0
+        foreach ($c in 'R', 'G', 'B') {
+            $w = [double]$best.Window.$c - $best.Paper.$c
+            $dot += ([double]$now.$c - $best.Paper.$c) * $w
+            $norm += $w * $w
+        }
+        $share = [math]::Round($dot / $norm, 3)
+        $detail = "at $($best.P.X),$($best.P.Y) in $($best.P.Name): window $(Format-Colour $best.Window), wallpaper $(Format-Colour $best.Paper), Peek $(Format-Colour $now)"
+        Write-Host "  $script:prefix Peek: a faded window shows at $([math]::Round($share * 100, 1))% $detail"
+        Assert ($share -le 0.20) "$script:prefix Peek fades other windows: at most 20% window, at least 80% wallpaper (window share $share $detail)"
+        Assert ($share -ge 0.05) "$script:prefix Peek fades other windows, not away: at least 5% window (window share $share $detail)"
+    } finally {
+        $picture.Dispose()
+    }
 }
 
 # The pointer crossing the dock's edge must change nothing on screen but
@@ -2186,6 +2346,7 @@ try {
                 $gap = Get-FlyoutGap ($percent / 100)
                 Write-Host "  $script:prefix previews: $($card.Left),$($card.Top)-$($card.Right),$($card.Bottom); glass top $glassTop"
                 Assert ([math]::Abs($card.Bottom - ($glassTop - $gap)) -le 1) "$script:prefix previews end $gap px above the glass"
+                Save-PreviewHoverAndPeek (Join-Path $work "wallpaper-$tone.bmp")
                 Move-Pointer 0 0
                 Start-Sleep -Milliseconds 700
 

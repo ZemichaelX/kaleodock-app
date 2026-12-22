@@ -109,7 +109,7 @@ pub fn coverage(placement: &Placement, area: Rect) -> Coverage {
 }
 
 /// Where the picture is drawn on screen for every fit but Tile.
-fn shown_at(placement: &Placement) -> Part {
+pub fn shown_at(placement: &Placement) -> Part {
     let (iw, ih) = (f64::from(placement.width), f64::from(placement.height));
     let target = as_f64(if placement.fit == Fit::Span {
         placement.desktop

@@ -14,8 +14,16 @@ export const commands = {
 	 *  button (or Shift+F10 on it).
 	 */
 	clickTrayIcon: (id: number, menu: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("click_tray_icon", { id, menu }, options),
-	/**  Asks one window to close, as its close button would. */
+	/**
+	 *  Asks one window to close, as its close button would (`WM_CLOSE`: the
+	 *  app may ask to save first). Peek ends, so nothing covers what it asks.
+	 */
 	closeWindow: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("close_window", { id }, options),
+	/**
+	 *  The pointer rests on the preview of window `id`, or left the previews'
+	 *  tiles (`None`): Peek shows that window after a moment, or ends.
+	 */
+	peekPreview: (id: string | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("peek_preview", { id }, options),
 	/**
 	 *  A press on the dock (not a right-click): an open menu closes, and an
 	 *  open panel unless the press is on what opened it (`opener`, a tile or

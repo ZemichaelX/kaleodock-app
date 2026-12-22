@@ -1,14 +1,15 @@
 //! What Windows shows as the wallpaper on a monitor, read small enough to
-//! average. The caller's thread must have COM initialised.
+//! average, or in part at the size it is drawn (Peek paints it when DWM
+//! won't draw the desktop). The caller's thread must have COM initialised.
 
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use windows::Win32::Foundation::{GENERIC_READ, RECT};
 use windows::Win32::Graphics::Imaging::{
-    CLSID_WICImagingFactory, GUID_WICPixelFormat32bppBGRA, IWICImagingFactory,
-    WICBitmapDitherTypeNone, WICBitmapInterpolationModeFant, WICBitmapPaletteTypeCustom,
-    WICDecodeMetadataCacheOnDemand,
+    CLSID_WICImagingFactory, GUID_WICPixelFormat32bppBGRA, IWICBitmapFrameDecode,
+    IWICImagingFactory, WICBitmapDitherTypeNone, WICBitmapInterpolationModeFant,
+    WICBitmapPaletteTypeCustom, WICDecodeMetadataCacheOnDemand, WICRect,
 };
 use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance, CoTaskMemFree};
 use windows::Win32::UI::Shell::{
@@ -164,49 +165,16 @@ pub struct Picture {
 /// `READ_SIDE`. WIC decodes it through the scaler, so the full-size picture
 /// is never held as a whole.
 pub fn read(path: &Path) -> windows::core::Result<Picture> {
-    // SAFETY: creating the documented WIC factory; COM is initialised.
-    let factory: IWICImagingFactory =
-        unsafe { CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_ALL) }?;
-    let name = HSTRING::from(path.as_os_str());
-    // SAFETY: `name` is a NUL-terminated path that outlives the call.
-    let decoder = unsafe {
-        factory.CreateDecoderFromFilename(
-            PCWSTR(name.as_ptr()),
-            None,
-            GENERIC_READ,
-            WICDecodeMetadataCacheOnDemand,
-        )
-    }?;
-    // SAFETY: frame 0 exists in any picture WIC could open.
-    let frame = unsafe { decoder.GetFrame(0) }?;
-    let (mut full_width, mut full_height) = (0, 0);
-    // SAFETY: both pointers are valid for writes of a u32.
-    unsafe { frame.GetSize(&raw mut full_width, &raw mut full_height) }?;
+    let decoded = Decoded::open(path)?;
+    let (full_width, full_height) = (decoded.width, decoded.height);
     let (width, height) = shrunk(full_width, full_height);
-    // SAFETY: a fresh scaler and converter from the same factory, fed the
-    // live frame; the sizes are at least 1.
-    let scaler = unsafe { factory.CreateBitmapScaler() }?;
-    // SAFETY: as above.
-    unsafe { scaler.Initialize(&frame, width, height, WICBitmapInterpolationModeFant) }?;
-    // SAFETY: as above.
-    let converter = unsafe { factory.CreateFormatConverter() }?;
-    let format = GUID_WICPixelFormat32bppBGRA;
-    // SAFETY: as above; `format` outlives the call, and no palette is
-    // needed for a BGRA target.
-    unsafe {
-        converter.Initialize(
-            &scaler,
-            &raw const format,
-            WICBitmapDitherTypeNone,
-            None,
-            0.0,
-            WICBitmapPaletteTypeCustom,
-        )
-    }?;
-    let stride = width * 4;
-    let mut bgra = vec![0; usize::try_from(stride * height).unwrap_or_default()];
-    // SAFETY: the buffer holds exactly `height` rows of `stride` bytes.
-    unsafe { converter.CopyPixels(std::ptr::null(), stride, &mut bgra) }?;
+    let whole = Rect {
+        left: 0,
+        top: 0,
+        right: i32::try_from(width).unwrap_or(1),
+        bottom: i32::try_from(height).unwrap_or(1),
+    };
+    let bgra = decoded.part((width, height), whole)?;
     Ok(Picture {
         bgra,
         width,
@@ -214,6 +182,84 @@ pub fn read(path: &Path) -> windows::core::Result<Picture> {
         full_width,
         full_height,
     })
+}
+
+/// A picture file opened for decoding: its first frame and its size.
+pub struct Decoded {
+    factory: IWICImagingFactory,
+    frame: IWICBitmapFrameDecode,
+    pub width: u32,
+    pub height: u32,
+}
+
+impl Decoded {
+    /// Opens the picture in `path`. Nothing is decoded yet.
+    pub fn open(path: &Path) -> windows::core::Result<Self> {
+        // SAFETY: creating the documented WIC factory; COM is initialised.
+        let factory: IWICImagingFactory =
+            unsafe { CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_ALL) }?;
+        let name = HSTRING::from(path.as_os_str());
+        // SAFETY: `name` is a NUL-terminated path that outlives the call.
+        let decoder = unsafe {
+            factory.CreateDecoderFromFilename(
+                PCWSTR(name.as_ptr()),
+                None,
+                GENERIC_READ,
+                WICDecodeMetadataCacheOnDemand,
+            )
+        }?;
+        // SAFETY: frame 0 exists in any picture WIC could open.
+        let frame = unsafe { decoder.GetFrame(0) }?;
+        let (mut width, mut height) = (0, 0);
+        // SAFETY: both pointers are valid for writes of a u32.
+        unsafe { frame.GetSize(&raw mut width, &raw mut height) }?;
+        Ok(Self {
+            factory,
+            frame,
+            width,
+            height,
+        })
+    }
+
+    /// The picture scaled to `size`, and of that only `part` (in the
+    /// scaled picture's pixels), as top-down BGRA rows. Only that part is
+    /// held.
+    pub fn part(&self, size: (u32, u32), part: Rect) -> windows::core::Result<Vec<u8>> {
+        let (width, height) = (size.0.max(1), size.1.max(1));
+        // SAFETY: a fresh scaler from our factory, fed our live frame; the
+        // sizes are at least 1.
+        let scaler = unsafe { self.factory.CreateBitmapScaler() }?;
+        // SAFETY: as above.
+        unsafe { scaler.Initialize(&self.frame, width, height, WICBitmapInterpolationModeFant) }?;
+        // SAFETY: a fresh converter from our factory.
+        let converter = unsafe { self.factory.CreateFormatConverter() }?;
+        let format = GUID_WICPixelFormat32bppBGRA;
+        // SAFETY: the live scaler; `format` outlives the call, and no
+        // palette is needed for a BGRA target.
+        unsafe {
+            converter.Initialize(
+                &scaler,
+                &raw const format,
+                WICBitmapDitherTypeNone,
+                None,
+                0.0,
+                WICBitmapPaletteTypeCustom,
+            )
+        }?;
+        let rows = u32::try_from(part.height()).unwrap_or(0);
+        let stride = u32::try_from(part.width()).unwrap_or(0) * 4;
+        let mut bgra = vec![0; usize::try_from(stride * rows).unwrap_or_default()];
+        let rect = WICRect {
+            X: part.left,
+            Y: part.top,
+            Width: part.width(),
+            Height: part.height(),
+        };
+        // SAFETY: the buffer holds exactly the part's rows of `stride`
+        // bytes; WIC checks the part against the scaled size.
+        unsafe { converter.CopyPixels(&raw const rect, stride, &mut bgra) }?;
+        Ok(bgra)
+    }
 }
 
 /// The read size: the longer side at most `READ_SIDE`, each side at least 1.

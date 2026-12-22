@@ -316,9 +316,42 @@ Figma "Window previews" (464:27495).
 - Placement: centred over the app, 12 px off the glass (the flyout gap),
   and 12 px inside the work area's sides.
 - One tile per window, in the order they opened, with its title and a
-  live thumbnail; a minimised window shows its icon. The close button
-  shows on the hovered tile. Click a tile: that window comes to the front.
-  Middle-click a tile: that window closes.
+  live thumbnail; a minimised window shows its icon. Click a tile: that
+  window comes to the front.
+- Close (Figma "Previews - close on hover" 830:36479): the close button
+  (Kitset close, 20 px on the well, 8 px in from the tile's top-right)
+  shows on the hovered tile, and on the tile that has the keyboard. Tab
+  reaches it; Narrator reads "Close" and the window's title. A click on
+  it, or Delete on a tile with the keyboard, closes that window the way
+  its own close button does (`WM_CLOSE`): the app may ask to save, and
+  nothing forces it. The tile goes once the window has, the previews lay
+  out again, and close when no tile is left. Middle-click a tile: the
+  same. Scenario `preview-close`.
+- Peek (Figma "Previews - Peek" 830:36987): the pointer resting on a tile
+  for 500 ms (Windows' own Peek delay) shows that window at its own place
+  and size, with every other window on its screen faded to 15% over the
+  wallpaper. The wallpaper shows as it is, with no dark layer over it. The
+  dock and the previews stay above it, undimmed. A minimised window shows
+  where it restores to. Moving to another tile peeks that one at once;
+  leaving the tiles (back to the dock or away), a click, Esc, a menu
+  opening, the previews closing and the dock quitting end it at once. A
+  window that closes during Peek drops out of it. Peek fades in and out
+  in 120 ms, with no fade when Windows' animation effects are off. No
+  window is ever moved, restored, brought forward or faded itself: Peek
+  draws live DWM thumbnails of them into a window of its own (the
+  desktop, then the others in their order at 15%, then the peeked one at
+  full). Scenario `peek`; design shot `c-peek` checks a bit of wallpaper
+  is unchanged and a faded window is at most 20% of itself.
+  Differs: Windows' Peek turns the other windows into glass outlines; it
+  does that with a call Windows doesn't document, so the dock fades them
+  instead. The wallpaper is the desktop's own window drawn by DWM (icons
+  included); where DWM won't draw it, the dock paints the wallpaper
+  picture from Windows' settings, without the icons.
+- Thumbnail toolbar buttons (Figma "Previews - thumbnail buttons
+  (optional)" 830:37783): not built. Differs: apps hand these buttons
+  (`ITaskbarList3::ThumbBarAddButtons`, such as a media player's play and
+  skip) to the taskbar itself, and Windows offers no supported way for
+  another program to read them or press them.
 - More than fit on the screen: the wheel moves by whole tiles.
 - The previews close when a menu opens, when the app is clicked, or 250 ms
   after the pointer leaves both the app and the previews.
@@ -391,6 +424,8 @@ longer.
 | `click-during-animation` | A click while the window is still animating its minimise or restore |
 | `next-app` | Minimise app A from the dock; Windows brings app B forward; the first click on B minimises B |
 | `several-windows` | Click opens the previews; Ctrl+click cycles through the windows |
+| `preview-close` | The close button on a hovered tile closes that window only; its app keeps running |
+| `peek` | Resting on a tile shows Peek (topmost, click-through, the peeked window in its lens) without changing the window in front; leaving ends it within 300 ms and its windows are destroyed |
 | `windows-churn` | Windows open and close while the app is being clicked |
 | `shortcut-then-mouse` | The shortcut, the focus ring at once, Esc, then a mouse click |
 | `menu-while-windows-change` | A menu stays usable and closes cleanly while its app's windows come and go |

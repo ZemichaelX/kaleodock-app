@@ -1,9 +1,10 @@
-//! The two system appearance settings the native parts of the dock follow.
+//! The system appearance settings the native parts of the dock follow.
 
 use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
 use windows::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
 use windows::Win32::UI::WindowsAndMessaging::{
-    SPI_GETHIGHCONTRAST, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
+    SPI_GETCLIENTAREAANIMATION, SPI_GETHIGHCONTRAST, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
+    SystemParametersInfoW,
 };
 use windows::core::{HSTRING, w};
 
@@ -56,4 +57,21 @@ pub fn high_contrast() -> bool {
         )
     };
     read.is_ok() && info.dwFlags.contains(HCF_HIGHCONTRASTON)
+}
+
+/// Windows' "Animation effects" are on (`SPI_GETCLIENTAREAANIMATION`), as
+/// the web views read `prefers-reduced-motion`. Unreadable: on.
+pub fn animations_on() -> bool {
+    let mut on = windows::core::BOOL(1);
+    // SAFETY: `on` is a BOOL, the type this setting is read into, and
+    // outlives the call.
+    let read = unsafe {
+        SystemParametersInfoW(
+            SPI_GETCLIENTAREAANIMATION,
+            0,
+            Some((&raw mut on).cast()),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
+    };
+    read.is_err() || on.as_bool()
 }

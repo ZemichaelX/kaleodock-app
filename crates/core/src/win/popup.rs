@@ -2,6 +2,7 @@
 //! taking focus or showing in Alt+Tab: the window previews and the menus.
 
 use std::ffi::c_void;
+use std::time::Duration;
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::Graphics::Dwm::{
@@ -29,9 +30,17 @@ use crate::appbar::Rect;
 /// callback Windows makes from the middle of other work, such as a
 /// low-level hook, where the app's state may still be in use.
 pub fn run_soon(hwnd: HWND, id: usize, run: TIMERPROC) {
+    run_after(hwnd, id, Duration::ZERO, run);
+}
+
+/// As [`run_soon`], `after` from now: a one-shot timer, ended with
+/// [`stop_soon`] (by its callback, or to cancel it). Asked again with the
+/// same `id`, it starts over.
+pub fn run_after(hwnd: HWND, id: usize, after: Duration, run: TIMERPROC) {
+    let ms = u32::try_from(after.as_millis()).unwrap_or(u32::MAX);
     // SAFETY: a timer on our own window; `run` is called by the message
     // loop's DispatchMessage, never from inside this call.
-    unsafe { SetTimer(Some(hwnd), id, 0, run) };
+    unsafe { SetTimer(Some(hwnd), id, ms, run) };
 }
 
 /// Ends a [`run_soon`] timer, from its callback.

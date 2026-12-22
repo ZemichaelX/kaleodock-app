@@ -62,7 +62,9 @@ interface PreviewsProps {
  * The glass card of window previews. The core sizes the window to the card
  * and DWM draws each live thumbnail into the box left for it; this draws
  * the glass, the titles and the close buttons, and says when it has
- * painted so the window and thumbnails appear together.
+ * painted so the window and thumbnails appear together. It tells the core
+ * which tile the pointer is on, for Peek (the core waits, then shows that
+ * window full size), and when the pointer leaves the tiles.
  */
 export function Previews({ core }: PreviewsProps) {
   const preview = usePreview(core);
@@ -96,7 +98,10 @@ export function Previews({ core }: PreviewsProps) {
     if (to !== first) void core.scrollPreview(to);
   };
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key === "Escape") void core.hidePreview();
+    if (event.key === "Escape") {
+      void core.peekPreview(null);
+      void core.hidePreview();
+    }
     else if (event.key === "ArrowRight" || event.key === "ArrowDown")
       scrollTo(first + 1);
     else if (event.key === "ArrowLeft" || event.key === "ArrowUp")
@@ -111,7 +116,10 @@ export function Previews({ core }: PreviewsProps) {
       data-more-after={more.after || undefined}
       {...lookAttributes(preview.look)}
       onPointerEnter={() => void core.setPreviewHovered(true)}
-      onPointerLeave={() => void core.setPreviewHovered(false)}
+      onPointerLeave={() => {
+        void core.peekPreview(null);
+        void core.setPreviewHovered(false);
+      }}
       onKeyDown={onKeyDown}
     >
       <div className="preview-strip">
@@ -168,6 +176,17 @@ export function Previews({ core }: PreviewsProps) {
               key={tile.id}
               className="preview"
               style={box(tile.frame, ratio)}
+              onPointerEnter={() => void core.peekPreview(tile.id)}
+              onAuxClick={(event) => {
+                // A middle-click closes the window, as on the taskbar.
+                if (event.button === 1) void core.closeWindow(tile.id);
+              }}
+              onKeyDown={(event) => {
+                // Delete closes the window whose tile has the keyboard.
+                if (event.key !== "Delete") return;
+                event.preventDefault();
+                void core.closeWindow(tile.id);
+              }}
             >
               <button
                 type="button"

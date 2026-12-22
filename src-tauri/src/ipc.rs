@@ -2279,13 +2279,29 @@ fn focus_window(id: String) {
     let _ = id;
 }
 
-/// Asks one window to close, as its close button would.
+/// Asks one window to close, as its close button would (`WM_CLOSE`: the
+/// app may ask to save first). Peek ends, so nothing covers what it asks.
 #[tauri::command]
 #[specta::specta]
 #[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
 fn close_window(id: String) {
     #[cfg(windows)]
-    crate::apps::close_window(&id);
+    {
+        crate::preview::peek(None);
+        crate::apps::close_window(&id);
+    }
+    #[cfg(not(windows))]
+    let _ = id;
+}
+
+/// The pointer rests on the preview of window `id`, or left the previews'
+/// tiles (`None`): Peek shows that window after a moment, or ends.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn peek_preview(id: Option<String>) {
+    #[cfg(windows)]
+    crate::preview::peek(id);
     #[cfg(not(windows))]
     let _ = id;
 }
@@ -2473,6 +2489,7 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         click_app,
         click_tray_icon,
         close_window,
+        peek_preview,
         dock_pressed,
         dock_ready::<tauri::Wry>,
         dock_settled::<tauri::Wry>,
