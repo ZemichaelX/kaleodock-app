@@ -44,7 +44,10 @@ What the app carries or fetches that someone else made, and the terms.
 
 - The REST API at api.vercel.com, with a token the user makes in their own Vercel account and pastes. Read: teams, projects, and a project's latest deployments. The app only reads.
 - Vercel has no read-only kind of token. A token can be held to one team or project and given an end date; the Connect card asks for one held to a team.
-- Terms: the owner decided on 22 Dec 2026 that this is the user's own third-party tool. Vercel's API terms also have a line against developers who ask users for their tokens. Here the token goes from the user's PC to Vercel only and never reaches us, but the line needs a read in full before launch. Terms and limits (500 requests a minute) were read through a search engine's excerpts on 22 Dec 2026.
+- Terms: Vercel's API terms have a line against developers who ask users for their tokens. Here the token goes from the user's PC to Vercel only and never reaches us, but the owner decided on 22 Dec 2026 not to ask for one. Terms, limits (500 requests a minute) and the sign-in pages below were read through a search engine's excerpts on 22 Dec 2026.
+- Not offered for now: the menu and the widget library leave it out (`WidgetKind::offered`), so nothing here goes online. It needs a sign-in, and each one needs Vercel's approval or a server of ours:
+  - Sign in with Vercel (vercel.com/docs/sign-in-with-vercel): works for an app without a secret, with PKCE. Its permission to read projects and deployments is in private beta.
+  - A Vercel integration (vercel.com/docs/integrations/create-integration): trading the code for a token needs the integration's client secret, which an app on the user's PC can't keep. Vercel's pages also say it can be shared once it is approved.
 - Asked only while the widget can be seen: deployments every 2 minutes, every 30 seconds while one is running; projects at most every 10 minutes, until one is picked or while the user picks. After a refusal the wait doubles; `Retry-After` and `X-RateLimit-Reset` are kept to.
 - What is sent: the token, to Vercel only, and the project's and team's IDs. A User-Agent with product contacts only.
 - The token is kept in Windows Credential Manager as `KaleoDock/vercel/token`, and deleted on Disconnect and on uninstall.
