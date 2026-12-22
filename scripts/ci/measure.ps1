@@ -113,7 +113,15 @@ if (Test-Path $script:LogFile) {
     Get-Content $script:LogFile | Where-Object { $_ -match 'warm' } | ForEach-Object { Write-Host "  install | $_" }
 }
 # The installer warms the WebView2 profile (kaleo-dock --warm-up), so the
-# first start below is the one a user gets right after installing.
+# first start below is the one a user gets right after installing. An
+# installer that runs elevated skips the warm-up (nothing of Kaleo's runs
+# elevated), and on a runner with Windows' account control off every
+# installer is elevated. There the first start as that install leaves it
+# is measured first and only reported, then the profile is removed and
+# warmed by the same warm-up run by hand, so the first start that is
+# judged is still the one an ordinary install gives.
+$warmUpSkipped = Test-WarmUpSkipped $dock
+$warmedBy = 'the installer'
 
 # Memory as a user sees it: Task Manager's Memory column (the private
 # working set) summed over every Kaleo process, WebView2's included, with
@@ -186,7 +194,13 @@ function Measure-InUseMemory([string]$Exe, [string]$Label) {
 
 $bench = Join-Path $BenchDir 'kaleo-dock-bench.exe'
 $all = @(
-    Measure-Run 'Installed, first start (profile warmed by the installer)' $dock
+    if ($warmUpSkipped) {
+        # Reported, not judged: what an install run as administrator costs.
+        Measure-Run 'Installed elevated, first start (no warm-up)' $dock
+        Remove-Item -Recurse -Force (Join-Path $script:DataDir 'WebView2') -ErrorAction SilentlyContinue
+        $warmedBy = Invoke-WarmUpIfSkipped $dock
+    }
+    Measure-Run 'Installed, first start (profile warmed)' $dock
     Measure-Run 'Installed, second start' $dock
     Measure-Run 'Installed, third start' $dock
     Measure-Run 'Installed, 3 Notepad windows open' $dock '' 3
@@ -513,6 +527,8 @@ Mirrored tray icons: compare "shipped settings" with "without mirrored tray icon
 | Run | Startup app ms | Startup wall ms | Processes | RAM private MB | Working set MB | Commit MB | Idle CPU % | Wakes a second | CPU cycles (millions) | DWM private MB | Shadow drawn in ms | RAM private MB by process |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 $($lines -join "`n")
+
+"Profile warmed": by $warmedBy.$(if ($warmUpSkipped) { ' "Installed elevated, first start (no warm-up)" is the first start after an install run as administrator, which does not warm the profile; it is reported, not judged.' })
 "@
 $wakeLines = $all | ForEach-Object { "| $($_.Label) | $($_.WakesPerSecond) | $($_.Busiest -join '; ') |" }
 $summary += @"

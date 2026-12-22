@@ -945,6 +945,82 @@ try {
     Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
     $installed = Find-InstalledDock
     Get-Process kaleo-dock, kaleo-dock-bench -ErrorAction SilentlyContinue | ForEach-Object { Start-Process -FilePath $installed -ArgumentList '--quit' -Wait }
+    if ($Lowered) {
+        # The installer's own launch. Its last page's "Launch Kaleo Dock"
+        # and the silent installer's /R both start the dock the same way
+        # (nsis_tauri_utils::RunAsUser, in src-tauri/nsis/installer.nsi):
+        # as the user's shell, not as the installer, so a dock started by
+        # an installer that was run as administrator is not elevated. The
+        # installer itself never asks for more rights (it installs for the
+        # current user). Here it is run by this elevated job with /R, and
+        # the dock it starts is looked at: its token must have no more
+        # rights than the shell's (Explorer's).
+        #
+        # And the installer's warm-up. An installer that runs elevated
+        # must not warm the web view profile (nothing of Kaleo's runs
+        # elevated, and the profile is never made by an elevated program):
+        # it leaves one line in install.log beside the program, and the
+        # WebView2 folder is first made by the dock. An installer that is
+        # not elevated warms it as before and leaves no line.
+        $elevatedJob = (Get-Level $PID).Token -eq 'an elevated token'
+        $webViewDir = Join-Path $script:DataDir 'WebView2'
+        $installLog = Join-Path (Split-Path $installed) 'install.log'
+        $skipLine = 'warm-up skipped: the installer is elevated; the first start warms up instead'
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        while ($clock.ElapsedMilliseconds -lt 20000 -and (Get-Process msedgewebview2 -ErrorAction SilentlyContinue)) { Start-Sleep -Milliseconds 500 }
+        Get-Process msedgewebview2 -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+        Start-Sleep -Seconds 1
+        Remove-Item $webViewDir -Recurse -Force -ErrorAction SilentlyContinue
+        if (Test-Path $webViewDir) {
+            $failures.Add('the WebView2 folder could not be removed before the install, so who makes it first was not judged')
+        } else {
+            Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+            $line = if (Test-Path $installLog) { "$(Get-Content $installLog -Raw)".Trim() } else { '' }
+            $made = Test-Path $webViewDir
+            Note "The installer, run by this job with $((Get-Level $PID).Token): install.log says '$line'; the WebView2 folder is $(if ($made) { 'there' } else { 'not there' }) after it."
+            if ($elevatedJob) {
+                if ($line -ne $skipLine) { $failures.Add("an elevated installer did not say it skipped the warm-up (install.log: '$line')") }
+                if ($made) { $failures.Add('an elevated installer made the WebView2 folder') }
+            } else {
+                if ($line) { $failures.Add("an installer that is not elevated left a line in install.log: '$line'") }
+                if (-not $made) { $failures.Add('an installer that is not elevated did not warm the web view profile') }
+            }
+        }
+        $offset = Get-LogLength
+        Start-Process -FilePath $Installer -ArgumentList '/S', '/R' -Wait
+        $launched = $null
+        try {
+            Wait-Until -TimeoutMs 40000 -What 'the dock the installer launched' -Condition {
+                (Get-Process kaleo-dock -ErrorAction SilentlyContinue) -and ((Read-LogSince $offset) -match 'dock_visible_ms=')
+            } | Out-Null
+            $launched = Get-Process kaleo-dock -ErrorAction SilentlyContinue | Select-Object -First 1
+        } catch { $failures.Add("the installer's launch (/R) did not start the dock: $($_.Exception.Message)") }
+        if ($null -ne $launched) {
+            $theirs = Get-Level $launched.Id
+            $shell = Get-Process explorer -ErrorAction SilentlyContinue | Select-Object -First 1
+            $shells = if ($shell) { Get-Level $shell.Id } else { $null }
+            $mine = Get-Level $PID
+            Note "The installer's launch: the dock it started runs at $($theirs.Name) integrity (0x$('{0:x}' -f $theirs.Level)) with $($theirs.Token). Explorer runs at $(if ($shells) { "$($shells.Name) integrity with $($shells.Token)" } else { 'an unknown level (not found)' }). This job, which ran the installer, runs at $($mine.Name) integrity with $($mine.Token)."
+            $dockElevated = $theirs.Token -eq 'an elevated token'
+            $shellElevated = $null -ne $shells -and $shells.Token -eq 'an elevated token'
+            if ($dockElevated -and -not $shellElevated) {
+                $failures.Add("the installer's launch started the dock elevated ($($theirs.Name) integrity) though the shell is not")
+            } elseif ($null -ne $shells -and $theirs.Level -gt $shells.Level) {
+                $failures.Add("the installer's launch started the dock at $($theirs.Name) integrity, above the shell's $($shells.Name)")
+            } elseif ($dockElevated) {
+                Note "Not judged here: on this runner the shell itself is elevated (Windows' account control is off), so a launch as the shell is elevated too. What a PC with account control on does is in the PR's how-to-test."
+            } else {
+                Note "The installer's launch started the dock without elevation."
+            }
+            if (Test-Path $webViewDir) {
+                Note 'The WebView2 folder is there once the dock the installer launched is up: the dock made it.'
+            } else {
+                $failures.Add('the dock the installer launched is up, but there is no WebView2 folder')
+            }
+            Start-Process -FilePath $installed -ArgumentList '--quit' -Wait
+            Start-Sleep -Seconds 3
+        }
+    }
     if ($Gap) {
         # The calendar the dock reads at start: this branch's own file.
         $ref = if ($env:GITHUB_HEAD_REF) { $env:GITHUB_HEAD_REF } else { $env:GITHUB_REF_NAME }
