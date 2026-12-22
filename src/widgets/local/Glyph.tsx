@@ -15,6 +15,8 @@ function localMarks(name: GlyphName, size: GlyphSize): { file: 16 | 20; marks: r
   return marks ? { file: wanted, marks } : null;
 }
 
+const inApp = (name: string): name is IconName => name in ICONS;
+
 /**
  * A Kitset icon for a local widget: from this folder's set if it has the
  * size, else the app's own (design/Icon.tsx). Drawn the same way, with the
@@ -22,7 +24,7 @@ function localMarks(name: GlyphName, size: GlyphSize): { file: 16 | 20; marks: r
  */
 export function Glyph({ name, size = 16 }: { name: GlyphName; size?: GlyphSize }) {
   const own = localMarks(name, size);
-  if (!own) return name in ICONS ? <Icon name={name as IconName} size={size} /> : null;
+  if (!own) return inApp(name) ? <Icon name={name} size={size} /> : null;
   const { file, marks } = own;
   return (
     <svg className="kd-icon" data-icon={name} width={size} height={size} viewBox={`0 0 ${String(file)} ${String(file)}`} fill="none" aria-hidden="true" focusable="false">
