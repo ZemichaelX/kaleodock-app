@@ -122,6 +122,21 @@ export const commands = {
 	 */
 	openStart: (options?: InvokeOptions) => __TAURI_INVOKE<void>("open_start", undefined, options),
 	/**
+	 *  The dock's Search button (or Enter on it): Start search opens above
+	 *  the dock, lined up with the Start button (`start`, its slot in the dock
+	 *  window), and takes the keyboard; or closes if it is open.
+	 */
+	openSearch: (start: PxRect, keyboard: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_search", { start, keyboard }, options),
+	/**
+	 *  What Start search's query finds now. `all`: with an empty query, every
+	 *  app A to Z rather than the pinned ones.
+	 */
+	searchQuery: (query: string, all: boolean, options?: InvokeOptions) => __TAURI_INVOKE<SearchResults_Serialize>("search_query", { query, all }, options),
+	/**  Icons for the results on screen (`SearchIconsAdded`), by icon key. */
+	searchIcons: (keys: string[], options?: InvokeOptions) => __TAURI_INVOKE<void>("search_icons", { keys }, options),
+	/**  Enter or a click in Start search: search closes and this happens. */
+	searchChoose: (choice: SearchChoice, options?: InvokeOptions) => __TAURI_INVOKE<void>("search_choose", { choice }, options),
+	/**
 	 *  A click on a tile (or Enter on it): Wi-Fi, sound and battery open the
 	 *  Control Center above the tile (`anchor`, in the dock window), the clock
 	 *  its flyout; either closes if it is open from that tile.
@@ -393,6 +408,8 @@ export const events = {
 	nowPlayingChanged: makeEvent<NowPlayingChanged_Serialize, NowPlayingChanged_Deserialize>("now-playing-changed"),
 	panelChanged: makeEvent<PanelChanged_Serialize, PanelChanged_Deserialize>("panel-changed"),
 	previewChanged: makeEvent<PreviewChanged_Serialize, PreviewChanged_Deserialize>("preview-changed"),
+	searchIconsAdded: makeEvent<SearchIconsAdded, SearchIconsAdded>("search-icons-added"),
+	searchIndexChanged: makeEvent<SearchIndexChanged, SearchIndexChanged>("search-index-changed"),
 	solidChanged: makeEvent<SolidChanged, SolidChanged>("solid-changed"),
 	trayChanged: makeEvent<TrayChanged_Serialize, TrayChanged_Deserialize>("tray-changed"),
 	trayIconsChanged: makeEvent<TrayIconsChanged_Serialize, TrayIconsChanged_Deserialize>("tray-icons-changed"),
@@ -1386,13 +1403,17 @@ export type PanelKind =
 /**  The clock's flyout (Figma 882:43448). */
 "clock" | 
 /**  Other apps' icons kept out of the dock (Figma 462:27334). */
-"hidden";
+"hidden" | 
+/**  Start search (Figma 689:64611), from the dock's Search button. */
+"search";
 
 /**
  *  What in the dock opens a panel: one of our tiles or the chevron before
  *  other apps' icons.
  */
-export type PanelOpener = "battery" | "wifi" | "sound" | "clock" | "overflow";
+export type PanelOpener = "battery" | "wifi" | "sound" | "clock" | "overflow" | 
+/**  The dock's Search button. */
+"search";
 
 /**
  *  A panel's way on and off the screen. Its window shows nothing of it
@@ -1534,6 +1555,116 @@ export type RecycleBinView_Serialize = {
 	oldestMs: number | null,
 	/**  The latest few, newest first. */
 	latest: BinFileView[],
+};
+
+/**  An app in Start search's results. */
+export type SearchApp = {
+	/**
+	 *  Echo it in `searchChoose`: `dock:` and the dock's key for an app
+	 *  the dock shows, `start:` and its Start ID for any other.
+	 */
+	id: string,
+	name: string,
+	/**
+	 *  Its icon's key: the dock's (in `getAppIcons`) for an app the dock
+	 *  shows, else one `searchIcons` loads.
+	 */
+	icon: string,
+	/**  Its open windows, oldest first. Empty: not running. */
+	windows: DockWindowInfo[],
+	/**
+	 *  A Store or packaged app: it can't run as administrator and has no
+	 *  program to show in File Explorer.
+	 */
+	packaged: boolean,
+	/**  Its program is known: "Open file location" shows it. */
+	located: boolean,
+};
+
+/**  A query that is a calculation (Figma "Quick action - calculation"). */
+export type SearchCalc = {
+	/**  The query written out: `128 × 12`. */
+	expression: string,
+	/**  The result in the user's format: `1,536`. */
+	result: string,
+	/**  What Enter copies: the result without thousands marks. */
+	copy: string,
+};
+
+/**  What Enter (or a click) in Start search does. */
+export type SearchChoice = 
+/**  Open the app: its last used window comes forward, or it starts. */
+{ kind: "open"; id: string } | 
+/**  Start another copy of it. */
+{ kind: "newWindow"; id: string } | 
+/**  Start it as administrator (Windows asks first). */
+{ kind: "elevated"; id: string } | 
+/**  Show its program in File Explorer. */
+{ kind: "location"; id: string } | 
+/**  Bring this window forward. */
+{ kind: "window"; id: string } | 
+/**  Copy a calculation's result. */
+{ kind: "copy"; text: string };
+
+/**  Icons `searchIcons` asked for, as they load. */
+export type SearchIconsAdded = AppIcon[];
+
+/**  The Start menu's list was read again: search asks again. */
+export type SearchIndexChanged = null;
+
+/**  What a query finds, best first. */
+export type SearchResults = SearchResults_Serialize | SearchResults_Deserialize;
+
+/**  What a query finds, best first. */
+export type SearchResults_Deserialize = {
+	query: string,
+	calc?: SearchCalc | null,
+	/**
+	 *  Apps whose name matches; with an empty query the dock's pinned
+	 *  apps, or every app A to Z (`all`).
+	 */
+	apps: SearchApp[],
+	windows: SearchWindowHit[],
+	/**
+	 *  The Start menu's list has been read: until then only the dock's
+	 *  apps are searched (`SearchIndexChanged` says when it is).
+	 */
+	ready: boolean,
+	/**
+	 *  How tall search can be, in CSS px, from the dock to the screen's
+	 *  far edge.
+	 */
+	room: number | null,
+};
+
+/**  What a query finds, best first. */
+export type SearchResults_Serialize = {
+	query: string,
+	calc: SearchCalc | null,
+	/**
+	 *  Apps whose name matches; with an empty query the dock's pinned
+	 *  apps, or every app A to Z (`all`).
+	 */
+	apps: SearchApp[],
+	windows: SearchWindowHit[],
+	/**
+	 *  The Start menu's list has been read: until then only the dock's
+	 *  apps are searched (`SearchIndexChanged` says when it is).
+	 */
+	ready: boolean,
+	/**
+	 *  How tall search can be, in CSS px, from the dock to the screen's
+	 *  far edge.
+	 */
+	room: number | null,
+};
+
+/**  A window whose title matches, of an app whose name doesn't. */
+export type SearchWindowHit = {
+	window: DockWindowInfo,
+	/**  Its app's name and icon key. */
+	app: string,
+	icon: string,
 };
 
 /**

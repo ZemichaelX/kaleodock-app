@@ -203,6 +203,15 @@
   fill: url("#start-mark");
 }
 
+/* The Search mark: Kitset search at 20 px, 12 px in the 44 px slot. */
+.search-icon {
+  top: calc(12px * var(--app-unit));
+  left: calc(12px * var(--app-unit));
+  width: calc(20px * var(--app-unit));
+  height: calc(20px * var(--app-unit));
+  color: var(--kd-ink-primary);
+}
+
 /* No icon from Windows (yet): the app's first letter on a well. */
 .app-icon-blank {
   display: grid;

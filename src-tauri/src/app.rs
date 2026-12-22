@@ -267,6 +267,7 @@ fn build_and_run(
             crate::preview::attach(app.handle());
             crate::menu::attach(app.handle());
             crate::panel::attach(app.handle());
+            crate::search::attach(app.handle());
             crate::icon_drag::attach(app.handle());
             crate::flyout::attach(app.handle());
             crate::solid::start();

@@ -123,7 +123,13 @@ const USED = {
   temperature: ["line", [16]],
   "temperature-celsius": ["line", [16]],
   drop: ["line", [16]],
-  search: ["line", [16]],
+  // Start search (Figma 689:64611): the dock's Search button (20), the
+  // field (16), No results' well (24), the result tiles and the actions.
+  search: ["line", [16, 20, 24]],
+  calculator: ["line", [16]],
+  copy: ["line", [16]],
+  "arrow-right": ["line", [16]],
+  "shield-check": ["line", [16]],
   // Next event (Figma 196:426, Island 728:113206): heading, the empty
   // state's well and the Island badge; "Paste calendar link".
   "calendar-clock": ["line", [16, 20]],

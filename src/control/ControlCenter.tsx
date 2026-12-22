@@ -6,7 +6,7 @@ import { lookAttributes } from "../design/look";
 import { Icon } from "../design/Icon";
 import type { IconName } from "../design/icons";
 import { batteryIcon, networkIcon, soundIcon } from "../design/iconState";
-import type { ControlCore, ControlView, PanelView, SettingsTile, TrayView } from "../ipc/core";
+import type { ControlCore, ControlView, PanelCore, PanelView, SettingsTile, TrayView } from "../ipc/core";
 import { useCoreValue } from "../ipc/useCoreValue";
 import { batteryLine, networkTile, outputLabels } from "./text";
 import "./ControlCenter.css";
@@ -391,7 +391,7 @@ function drawnScale(element: HTMLElement): { x: number; y: number } {
   return { x: Math.hypot(matrix.a, matrix.b) || 1, y: Math.hypot(matrix.c, matrix.d) || 1 };
 }
 
-function useReportSize(core: ControlCore, seq: number | undefined, ready: boolean) {
+export function useReportSize(core: Pick<PanelCore, "panelDrawn">, seq: number | undefined, ready: boolean) {
   const root = useRef<HTMLElement>(null);
   useEffect(() => {
     const element = root.current;
@@ -472,7 +472,11 @@ function useSettledControl(seq: number | undefined, ready: boolean, control: Con
 }
 
 /** Tells the core when a closing panel has faded out. */
-function useLeave(core: ControlCore, panel: PanelView | null, root: RefObject<HTMLElement | null>) {
+export function useLeave(
+  core: Pick<PanelCore, "panelLeft">,
+  panel: PanelView | null,
+  root: RefObject<HTMLElement | null>,
+) {
   const seq = panel?.seq;
   const leaving = panel?.stage === "leave";
   useEffect(() => {
@@ -503,6 +507,13 @@ const PANELS = {
   hidden: { className: "cc cc-hidden kd-glass", label: "Hidden icons" },
 } as const;
 
+/** The tray's panels; Start search draws itself (src/search). */
+type TrayPanel = PanelView & { kind: keyof typeof PANELS };
+
+function isTrayPanel(panel: PanelView | null): panel is TrayPanel {
+  return panel !== null && panel.kind !== "search";
+}
+
 /**
  * The tray's panel in the popups' window, the Control Center, the clock's
  * flyout or Hidden icons: Clear glass with surface/cover on top (Figma
@@ -512,7 +523,8 @@ const PANELS = {
  * elsewhere.
  */
 export function Panel({ core }: PanelProps) {
-  const panel = useCoreValue(core.getPanel, core.onPanel);
+  const shownPanel = useCoreValue(core.getPanel, core.onPanel);
+  const panel = isTrayPanel(shownPanel) ? shownPanel : null;
   const tray = useCoreValue(core.getTray, core.onTray);
   const reading = useCoreValue(core.getControl, core.onControl);
   const ready = useContentReady(panel, reading) && tray !== null;

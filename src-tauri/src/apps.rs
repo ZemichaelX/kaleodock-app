@@ -137,6 +137,17 @@ pub fn drag(key: String, end: kaleo_core::win::apps::DragEnd) {
     send(Command::Drag(key, end));
 }
 
+/// Start search's Enter on an app the dock shows: decided and done as a
+/// click with these keys would be.
+pub fn press(key: String, input: ClickInput) {
+    send(Command::Click(key, input));
+}
+
+/// Start search's "New window": another copy of the app starts.
+pub fn launch(key: String) {
+    send(Command::Launch(key));
+}
+
 /// Esc in the dock: the keyboard goes back to the window that had it.
 pub fn return_keyboard() {
     send(Command::ReturnKeyboard);

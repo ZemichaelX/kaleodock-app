@@ -24,10 +24,10 @@ function ringUntilLeft(group: HTMLElement) {
   group.addEventListener("pointerdown", done);
 }
 
-/** The app buttons in dock order, Start left out. */
+/** The app buttons in dock order, Start and Search left out. */
 function appButtons(list: HTMLUListElement): HTMLButtonElement[] {
   return [
-    ...list.querySelectorAll<HTMLButtonElement>("button.app:not(.app-start)"),
+    ...list.querySelectorAll<HTMLButtonElement>("button.app:not(.app-start):not(.app-search)"),
   ];
 }
 

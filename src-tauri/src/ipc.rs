@@ -836,6 +836,8 @@ pub enum PanelKind {
     Clock,
     /// Other apps' icons kept out of the dock (Figma 462:27334).
     Hidden,
+    /// Start search (Figma 689:64611), from the dock's Search button.
+    Search,
 }
 
 /// A tray panel on screen (`panel`).
@@ -2146,6 +2148,8 @@ pub enum PanelOpener {
     Sound,
     Clock,
     Overflow,
+    /// The dock's Search button.
+    Search,
 }
 
 /// The Start button: opens the Start menu, as the Windows key does, and
@@ -2156,6 +2160,150 @@ fn open_start() {
     #[cfg(windows)]
     crate::apps::open_start();
 }
+
+/// The dock's Search button (or Enter on it): Start search opens above
+/// the dock, lined up with the Start button (`start`, its slot in the dock
+/// window), and takes the keyboard; or closes if it is open.
+#[tauri::command]
+#[specta::specta]
+fn open_search(start: PxRect, keyboard: bool) {
+    #[cfg(windows)]
+    crate::panel::toggle(crate::panel::Opener::Search, start, keyboard, true);
+    #[cfg(not(windows))]
+    let _ = (start, keyboard);
+}
+
+/// An app in Start search's results.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchApp {
+    /// Echo it in `searchChoose`: `dock:` and the dock's key for an app
+    /// the dock shows, `start:` and its Start ID for any other.
+    pub id: String,
+    pub name: String,
+    /// Its icon's key: the dock's (in `getAppIcons`) for an app the dock
+    /// shows, else one `searchIcons` loads.
+    pub icon: String,
+    /// Its open windows, oldest first. Empty: not running.
+    pub windows: Vec<DockWindowInfo>,
+    /// A Store or packaged app: it can't run as administrator and has no
+    /// program to show in File Explorer.
+    pub packaged: bool,
+    /// Its program is known: "Open file location" shows it.
+    pub located: bool,
+}
+
+/// A window whose title matches, of an app whose name doesn't.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchWindowHit {
+    pub window: DockWindowInfo,
+    /// Its app's name and icon key.
+    pub app: String,
+    pub icon: String,
+}
+
+/// A query that is a calculation (Figma "Quick action - calculation").
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchCalc {
+    /// The query written out: `128 × 12`.
+    pub expression: String,
+    /// The result in the user's format: `1,536`.
+    pub result: String,
+    /// What Enter copies: the result without thousands marks.
+    pub copy: String,
+}
+
+/// What a query finds, best first.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchResults {
+    pub query: String,
+    pub calc: Option<SearchCalc>,
+    /// Apps whose name matches; with an empty query the dock's pinned
+    /// apps, or every app A to Z (`all`).
+    pub apps: Vec<SearchApp>,
+    pub windows: Vec<SearchWindowHit>,
+    /// The Start menu's list has been read: until then only the dock's
+    /// apps are searched (`SearchIndexChanged` says when it is).
+    pub ready: bool,
+    /// How tall search can be, in CSS px, from the dock to the screen's
+    /// far edge.
+    pub room: f64,
+}
+
+/// What Enter (or a click) in Start search does.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum SearchChoice {
+    /// Open the app: its last used window comes forward, or it starts.
+    Open { id: String },
+    /// Start another copy of it.
+    NewWindow { id: String },
+    /// Start it as administrator (Windows asks first).
+    Elevated { id: String },
+    /// Show its program in File Explorer.
+    Location { id: String },
+    /// Bring this window forward.
+    Window { id: String },
+    /// Copy a calculation's result.
+    Copy { text: String },
+}
+
+/// What Start search's query finds now. `all`: with an empty query, every
+/// app A to Z rather than the pinned ones.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn search_query(query: String, all: bool) -> SearchResults {
+    #[cfg(windows)]
+    {
+        crate::search::query(&query, all)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = all;
+        SearchResults {
+            query,
+            calc: None,
+            apps: Vec::new(),
+            windows: Vec::new(),
+            ready: true,
+            room: 0.0,
+        }
+    }
+}
+
+/// Icons for the results on screen (`SearchIconsAdded`), by icon key.
+#[tauri::command]
+#[specta::specta]
+#[cfg_attr(not(windows), allow(clippy::needless_pass_by_value))] // Tauri passes command arguments by value.
+fn search_icons(keys: Vec<String>) {
+    #[cfg(windows)]
+    crate::search::icons(keys);
+    #[cfg(not(windows))]
+    let _ = keys;
+}
+
+/// Enter or a click in Start search: search closes and this happens.
+#[tauri::command]
+#[specta::specta]
+#[cfg_attr(not(windows), allow(clippy::needless_pass_by_value))] // Tauri passes command arguments by value.
+fn search_choose(choice: SearchChoice) {
+    #[cfg(windows)]
+    crate::search::choose(choice);
+    #[cfg(not(windows))]
+    let _ = choice;
+}
+
+/// The Start menu's list was read again: search asks again.
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+pub struct SearchIndexChanged;
+
+/// Icons `searchIcons` asked for, as they load.
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+pub struct SearchIconsAdded(pub Vec<AppIcon>);
 
 /// A rectangle in physical pixels from the top left of the window it
 /// belongs to (the UI divides by `devicePixelRatio`, as for the placement).
@@ -2483,6 +2631,8 @@ pub fn builder() -> Builder<tauri::Wry> {
 }
 
 /// Every command the UI can call.
+// One line per command: a list, not logic, and it grows with each step.
+#[allow(clippy::too_many_lines)]
 fn commands() -> tauri_specta::Commands<tauri::Wry> {
     collect_commands![
         click_app,
@@ -2518,6 +2668,10 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         open_dock_menu,
         open_settings_tile,
         open_start,
+        open_search,
+        search_query,
+        search_icons,
+        search_choose,
         open_tray_tile,
         preview_drawn,
         return_keyboard,
@@ -2607,6 +2761,8 @@ fn events() -> tauri_specta::Events {
         NowPlayingChanged,
         MenuChanged,
         PreviewChanged,
+        SearchIconsAdded,
+        SearchIndexChanged,
         SolidChanged,
         TrayChanged,
         TrayIconsChanged,

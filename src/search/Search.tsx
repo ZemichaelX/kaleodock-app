@@ -1,0 +1,569 @@
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import type { KeyboardEvent, ReactNode } from "react";
+import { Icon } from "../design/Icon";
+import { lookAttributes } from "../design/look";
+import { useLeave, useReportSize } from "../control/ControlCenter";
+import type {
+  AppIcon,
+  PanelView,
+  SearchApp,
+  SearchChoice,
+  SearchCore,
+  SearchResults,
+} from "../ipc/core";
+import { useCoreValue } from "../ipc/useCoreValue";
+import { useIcons } from "../dock/useApps";
+import {
+  actionsOf,
+  hintOf,
+  itemsOf,
+  labelOf,
+  linesOf,
+  moved,
+  primaryOf,
+  viewOf,
+  windowCount,
+} from "./results";
+import type { Item, View } from "./results";
+import "./Search.css";
+
+/** The card's height in Figma (689:64611), less where the screen has no room. */
+export const SEARCH_HEIGHT = 560;
+/** Pinned apps sit in rows of six (Figma 689:64972): Up and Down move a row. */
+export const PINNED_PER_ROW = 6;
+
+interface SearchProps {
+  core: SearchCore;
+}
+
+/**
+ * Start search (Figma 689:64611; docs/dock-behaviour.md, "Start search"):
+ * the panel the dock's Search button opens. It finds apps, open windows
+ * and calculations as you type, and lists the dock's pinned apps before
+ * you do. Esc, a click elsewhere or a choice closes it.
+ */
+export function Search({ core }: SearchProps) {
+  const panel = useCoreValue(core.getPanel, core.onPanel);
+  if (panel?.kind !== "search") return null;
+  // A new search starts empty: nothing of the last one carries over.
+  return <SearchCard key={panel.seq} core={core} panel={panel} />;
+}
+
+/** Icons for result rows: the dock's, and those search loads for the rows on screen. */
+function useSearchIcons(core: SearchCore, results: SearchResults | null) {
+  const dock = useIcons(core);
+  const [loaded, setLoaded] = useState<ReadonlyMap<string, string>>(new Map());
+  const asked = useRef(new Set<string>());
+  useEffect(() => {
+    let active = true;
+    let stop: (() => void) | undefined;
+    void core
+      .onSearchIcons((icons: AppIcon[]) => {
+        if (!active) return;
+        setLoaded((current) => {
+          const next = new Map(current);
+          for (const icon of icons) next.set(icon.key, icon.url);
+          return next;
+        });
+      })
+      .then((unlisten) => {
+        if (active) stop = unlisten;
+        else unlisten();
+      });
+    return () => {
+      active = false;
+      stop?.();
+    };
+  }, [core]);
+  useEffect(() => {
+    if (!results) return;
+    const keys = [
+      ...results.apps.map((app) => app.icon),
+      ...results.windows.map((hit) => hit.icon),
+    ].filter(
+      // The dock's apps have theirs from the dock.
+      (key) =>
+        key.startsWith("start:") && !dock.has(key) && !asked.current.has(key),
+    );
+    if (keys.length === 0) return;
+    for (const key of keys) asked.current.add(key);
+    void core.loadIcons(keys);
+  }, [core, results, dock]);
+  return useCallback(
+    (key: string) => dock.get(key) ?? loaded.get(key),
+    [dock, loaded],
+  );
+}
+
+/** What the query finds, asked again as it changes and when the Start menu's list is read. */
+function useResults(core: SearchCore, query: string, all: boolean) {
+  const [results, setResults] = useState<SearchResults | null>(null);
+  const [index, setIndex] = useState(0);
+  useEffect(() => {
+    let active = true;
+    let stop: (() => void) | undefined;
+    void core
+      .onIndex(() => {
+        if (active) setIndex((count) => count + 1);
+      })
+      .then((unlisten) => {
+        if (active) stop = unlisten;
+        else unlisten();
+      });
+    return () => {
+      active = false;
+      stop?.();
+    };
+  }, [core]);
+  useEffect(() => {
+    let active = true;
+    void core.search(query, all).then((found) => {
+      if (active) setResults(found);
+    });
+    return () => {
+      active = false;
+    };
+  }, [core, query, all, index]);
+  return results;
+}
+
+interface CardProps {
+  core: SearchCore;
+  panel: PanelView;
+}
+
+function SearchCard({ core, panel }: CardProps) {
+  const [query, setQuery] = useState("");
+  const [all, setAll] = useState(false);
+  const [selected, setSelected] = useState(0);
+  // The arrow keys moved last: the row shows the keyboard's ring and the
+  // field gives up its own (Figma 689:65455).
+  const [keyed, setKeyed] = useState(false);
+  const results = useResults(core, query, all);
+  const iconOf = useSearchIcons(core, results);
+  const ready = results !== null;
+  const root = useReportSize(core, panel.seq, ready);
+  useLeave(core, panel, root);
+  const input = useRef<HTMLInputElement>(null);
+  const ids = useId();
+  const listId = `${ids}-list`;
+  const view = useMemo<View | null>(
+    () => (results ? viewOf(results, all) : null),
+    [results, all],
+  );
+  const items = useMemo(() => (view ? itemsOf(view) : []), [view]);
+  const at = items.length === 0 ? -1 : Math.min(selected, items.length - 1);
+  const current = at >= 0 ? items[at] : undefined;
+  const optionId = (item: Item) => `${ids}-${item.id}`;
+  const shown = panel.stage === "show";
+
+  useEffect(() => {
+    // It took the keyboard: typing goes to the field.
+    if (shown && ready) input.current?.focus();
+  }, [shown, ready]);
+
+  const close = useCallback(() => {
+    void core.closePanel(panel.seq);
+  }, [core, panel.seq]);
+
+  useEffect(() => {
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        close();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [close]);
+
+  const choose = useCallback(
+    (choice: SearchChoice) => {
+      void core.choose(choice);
+    },
+    [core],
+  );
+
+  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    const row = view?.kind === "pinned" ? PINNED_PER_ROW : 1;
+    const step =
+      event.key === "ArrowDown"
+        ? row
+        : event.key === "ArrowUp"
+          ? -row
+          : view?.kind === "pinned" &&
+              event.key === "ArrowRight" &&
+              query === ""
+            ? 1
+            : view?.kind === "pinned" &&
+                event.key === "ArrowLeft" &&
+                query === ""
+              ? -1
+              : 0;
+    if (step !== 0) {
+      event.preventDefault();
+      setKeyed(true);
+      setSelected(moved(at, step, items.length));
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      if (current) choose(primaryOf(current));
+    }
+  };
+
+  const onType = (text: string) => {
+    setQuery(text);
+    setSelected(0);
+    setKeyed(false);
+    if (text !== "") setAll(false);
+  };
+
+  const showAll = (on: boolean) => {
+    setAll(on);
+    setSelected(0);
+    setKeyed(false);
+    input.current?.focus();
+  };
+
+  // Nothing is drawn before the first results: the core keeps the window
+  // clipped away meanwhile.
+  if (!view || !results) return null;
+  const room = results.room ?? 0;
+  const height =
+    room > 0 ? Math.min(SEARCH_HEIGHT, Math.floor(room)) : SEARCH_HEIGHT;
+  const row = (item: Item, at: number, tile: boolean) => (
+    <ResultRow
+      key={item.id}
+      id={optionId(item)}
+      item={item}
+      tile={tile}
+      selected={item === current}
+      keyed={keyed}
+      icon={iconOf(
+        item.kind === "app"
+          ? item.app.icon
+          : item.kind === "window"
+            ? item.hit.icon
+            : "",
+      )}
+      onChoose={() => {
+        setSelected(at);
+        choose(primaryOf(item));
+      }}
+    />
+  );
+  let body: ReactNode;
+  if (view.kind === "none") {
+    body = <NoResults query={view.query} />;
+  } else if (view.kind === "pinned") {
+    body = (
+      <div className="search-pinned">
+        <div className="search-heading">
+          <span id={`${ids}-pinned`}>Pinned</span>
+          <button
+            type="button"
+            className="search-link"
+            onClick={() => {
+              showAll(true);
+            }}
+          >
+            All apps
+            <Icon name="chevron-right" size={16} />
+          </button>
+        </div>
+        {view.items.length === 0 ? (
+          <p
+            className="search-empty"
+            id={listId}
+            role="listbox"
+            aria-labelledby={`${ids}-pinned`}
+          >
+            Apps you pin to the dock show here.
+          </p>
+        ) : (
+          <div
+            className="search-grid"
+            id={listId}
+            role="listbox"
+            aria-labelledby={`${ids}-pinned`}
+          >
+            {view.items.map((item, at) => row(item, at, true))}
+          </div>
+        )}
+      </div>
+    );
+  } else {
+    body = (
+      <div className="search-body">
+        <div
+          className="search-list"
+          id={listId}
+          role="listbox"
+          aria-label="Results"
+        >
+          {view.all && (
+            <div className="search-heading">
+              <button
+                type="button"
+                className="search-link"
+                onClick={() => {
+                  showAll(false);
+                }}
+              >
+                <Icon name="chevron-left" size={16} />
+                Pinned
+              </button>
+            </div>
+          )}
+          {view.groups.map((group, at) => {
+            const heading = `${ids}-group-${String(at)}`;
+            return (
+              <div
+                key={group.label}
+                className="search-group"
+                role="group"
+                aria-labelledby={heading}
+              >
+                <span className="search-group-label" id={heading}>
+                  {group.label}
+                </span>
+                {group.items.map((item) =>
+                  row(item, items.indexOf(item), false),
+                )}
+              </div>
+            );
+          })}
+        </div>
+        {current && (
+          <Details item={current} iconOf={iconOf} onChoose={choose} />
+        )}
+      </div>
+    );
+  }
+  return (
+    <section
+      ref={root}
+      className="cc cc-search kd-glass"
+      role="dialog"
+      aria-label="Search"
+      data-stage={panel.stage}
+      data-keyed={keyed ? "" : undefined}
+      style={{ height: `${String(height)}px` }}
+      {...lookAttributes(panel.look)}
+    >
+      <div className="search-field">
+        <Icon name="search" size={16} />
+        <input
+          ref={input}
+          className="search-input"
+          type="text"
+          role="combobox"
+          aria-label="Search"
+          aria-autocomplete="list"
+          aria-expanded={items.length > 0}
+          aria-controls={listId}
+          aria-activedescendant={current ? optionId(current) : undefined}
+          placeholder="Search apps and windows"
+          spellCheck={false}
+          autoComplete="off"
+          value={query}
+          onChange={(event) => {
+            onType(event.target.value);
+          }}
+          onKeyDown={onKeyDown}
+        />
+        <kbd className="search-esc">Esc</kbd>
+      </div>
+      {body}
+      {view.kind !== "none" && <p className="search-hint">{hintOf(current)}</p>}
+    </section>
+  );
+}
+
+interface RowProps {
+  id: string;
+  item: Item;
+  /** A pinned app's tile in the grid, not a row of the list. */
+  tile: boolean;
+  selected: boolean;
+  keyed: boolean;
+  icon: string | undefined;
+  onChoose: () => void;
+}
+
+function ResultRow({
+  id,
+  item,
+  tile,
+  selected,
+  keyed,
+  icon,
+  onChoose,
+}: RowProps) {
+  const { title, detail } = linesOf(item);
+  return (
+    <div
+      id={id}
+      role="option"
+      aria-selected={selected}
+      aria-label={labelOf(item)}
+      className={tile ? "search-tile" : "search-row"}
+      data-selected={selected ? "" : undefined}
+      data-keyed={selected && keyed ? "" : undefined}
+      onMouseDown={(event) => {
+        // The field keeps the keyboard.
+        event.preventDefault();
+      }}
+      onClick={onChoose}
+    >
+      <Picture item={item} icon={icon} size={tile ? 32 : 28} />
+      {tile ? (
+        <span className="search-tile-name">{title}</span>
+      ) : (
+        <span className="search-row-text">
+          <span className="search-row-title">{title}</span>
+          <span className="search-row-detail">{detail}</span>
+        </span>
+      )}
+      {!tile && item.kind === "app" && item.app.windows.length > 1 && (
+        <span className="search-pill">
+          {windowCount(item.app.windows.length)}
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** The app's icon, or a tile for what has none (a calculation, an icon not loaded yet). */
+function Picture({
+  item,
+  icon,
+  size,
+}: {
+  item: Item;
+  icon: string | undefined;
+  size: 28 | 32 | 48;
+}) {
+  if (item.kind === "calc") {
+    return (
+      <span className="search-kind" data-size={size}>
+        <Icon name="calculator" size={size === 48 ? 24 : 16} />
+      </span>
+    );
+  }
+  if (icon)
+    return (
+      <img
+        className="search-icon"
+        src={icon}
+        alt=""
+        width={size}
+        height={size}
+        draggable={false}
+      />
+    );
+  return <span className="search-well" data-size={size} />;
+}
+
+interface DetailsProps {
+  item: Item;
+  iconOf: (key: string) => string | undefined;
+  onChoose: (choice: SearchChoice) => void;
+}
+
+/** The pane beside the results (Figma 689:65104): what the row is and what can be done with it. */
+function Details({ item, iconOf, onChoose }: DetailsProps) {
+  const actions = actionsOf(item);
+  const buttons = actions.map((action) => (
+    <button
+      key={action.id}
+      type="button"
+      className="search-action"
+      data-primary={action.primary ? "" : undefined}
+      onClick={() => {
+        onChoose(action.choice);
+      }}
+    >
+      <Icon name={action.icon} size={16} />
+      {action.label}
+    </button>
+  ));
+  if (item.kind === "calc") {
+    return (
+      <div className="search-details">
+        <div className="search-calc">
+          <span className="search-calc-expression">{item.calc.expression}</span>
+          <span className="search-calc-result">{item.calc.result}</span>
+        </div>
+        <div className="search-actions">{buttons}</div>
+      </div>
+    );
+  }
+  const app: SearchApp | undefined = item.kind === "app" ? item.app : undefined;
+  const iconKey = item.kind === "app" ? item.app.icon : item.hit.icon;
+  const name =
+    item.kind === "app" ? item.app.name : item.hit.window.title || item.hit.app;
+  const running = app ? app.windows.length : 0;
+  const subtitle =
+    item.kind === "window"
+      ? `${item.hit.app} window`
+      : running > 0
+        ? `${windowCount(running)} open`
+        : "App, not running";
+  return (
+    <div className="search-details">
+      <div className="search-detail-head">
+        <Picture item={item} icon={iconOf(iconKey)} size={48} />
+        <span className="search-detail-name">{name}</span>
+        <span className="search-detail-sub">{subtitle}</span>
+      </div>
+      <div className="search-divider" />
+      {app && running > 0 && (
+        <div className="search-windows">
+          {app.windows.map((window) => (
+            <button
+              key={window.id}
+              type="button"
+              className="search-window"
+              onClick={() => {
+                onChoose({ kind: "window", id: window.id });
+              }}
+            >
+              <Picture item={item} icon={iconOf(iconKey)} size={28} />
+              <span className="search-row-text">
+                <span className="search-row-title">
+                  {window.title || app.name}
+                </span>
+                <span className="search-row-detail">Switch to this window</span>
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="search-actions">{buttons}</div>
+    </div>
+  );
+}
+
+function NoResults({ query }: { query: string }) {
+  return (
+    <div className="search-none">
+      <span className="search-kind search-none-well" data-size={48}>
+        <Icon name="search" size={24} />
+      </span>
+      <span className="search-none-title">{`No results for “${query}”`}</span>
+      <p className="search-none-text">
+        Check the spelling, or try an app or window name. Search covers the apps
+        in your Start menu and the windows you have open.
+      </p>
+    </div>
+  );
+}

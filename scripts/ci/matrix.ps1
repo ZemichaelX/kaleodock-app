@@ -1010,6 +1010,93 @@ $scenarios['start-toggle'] = @{
     }
 }
 
+# Start search (docs/dock-behaviour.md, "Start search"): typed into as a
+# person types, with SendInput's Unicode characters, so the runner's
+# keyboard layout doesn't matter. The results are read with UI Automation
+# from the search window's options.
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+namespace KaleoCi {
+    public static class Typing {
+        [StructLayout(LayoutKind.Sequential)]
+        struct KEYBDINPUT { public ushort Vk; public ushort Scan; public uint Flags; public uint Time; public IntPtr Extra; }
+        // INPUT is 40 bytes on x64: its union is as big as MOUSEINPUT.
+        [StructLayout(LayoutKind.Explicit, Size = 40)]
+        struct INPUT { [FieldOffset(0)] public uint Type; [FieldOffset(8)] public KEYBDINPUT Key; }
+        [DllImport("user32.dll", SetLastError = true)]
+        static extern uint SendInput(uint count, INPUT[] inputs, int size);
+        const uint KEYEVENTF_KEYUP = 2, KEYEVENTF_UNICODE = 4;
+        public static uint Type(string text) {
+            var inputs = new INPUT[text.Length * 2];
+            for (int i = 0; i < text.Length; i++) {
+                inputs[2 * i].Type = 1;
+                inputs[2 * i].Key.Scan = text[i];
+                inputs[2 * i].Key.Flags = KEYEVENTF_UNICODE;
+                inputs[2 * i + 1].Type = 1;
+                inputs[2 * i + 1].Key.Scan = text[i];
+                inputs[2 * i + 1].Key.Flags = KEYEVENTF_UNICODE | KEYEVENTF_KEYUP;
+            }
+            return SendInput((uint)inputs.Length, inputs, Marshal.SizeOf(typeof(INPUT)));
+        }
+    }
+}
+'@
+
+function Send-Text([string]$Text) {
+    $sent = [KaleoCi.Typing]::Type($Text)
+    if ($sent -ne $Text.Length * 2) { throw "typing '$Text': Windows took $sent of $($Text.Length * 2) key events" }
+}
+
+function Get-SearchHwnd { Get-Window 'Kaleo Dock search' }
+
+function Get-SearchOptions {
+    $hwnd = Get-SearchHwnd
+    if ($hwnd -eq [IntPtr]::Zero) { return @() }
+    $item = New-Object Windows.Automation.PropertyCondition($Uia::ControlTypeProperty, [Windows.Automation.ControlType]::ListItem)
+    return @($Uia::FromHandle($hwnd).FindAll($Tree::Descendants, $item) | ForEach-Object { $_.Current.Name } | Where-Object { $_ -ne '' })
+}
+
+# Opens search with its dock button and waits until it is on screen with
+# the keyboard: the field has it, so typing goes there.
+function Open-Search {
+    Click-At (Get-RestCentre '^Search$')
+    Wait-Stable { $h = Get-SearchHwnd; $h -ne [IntPtr]::Zero -and (Test-PanelShown $h) -and (Get-Front) -eq $h } 'the Search button opens search with the keyboard' 4000 200
+}
+
+function Wait-SearchFirst([string]$Pattern, [string]$What) {
+    $script:options = @()
+    try {
+        Wait-Until -TimeoutMs 3000 -What $What -Condition {
+            $script:options = Get-SearchOptions
+            $script:options.Count -gt 0 -and $script:options[0] -match $Pattern
+        } | Out-Null
+    } catch {
+        throw "$What (options: $($script:options -join ' | '))"
+    }
+}
+
+$scenarios['search'] = @{
+    Apps = @('ProbeB', 'ProbeA')
+    Run = {
+        param($n)
+        $a = Get-Window 'ProbeA 1'
+        $b = Get-Window 'ProbeB 1'
+        Set-Front $b
+        Open-Search
+        Send-Text 'ProbeA'
+        Wait-SearchFirst '^ProbeA, ' 'ProbeA is the first result'
+        Send-Keys ([byte[]](0x0D))
+        Wait-Stable { Test-InFront $a } 'Enter brings ProbeA forward' 4000 300
+        Expect (-not (Test-PanelShown (Get-SearchHwnd))) 'search closed after Enter'
+        Open-Search
+        Send-Text '12*(3+4)'
+        Wait-SearchFirst '^84, ' 'a row named with 84 for 12*(3+4)'
+        Send-Keys ([byte[]](0x1B))
+        Wait-Stable { -not (Test-PanelShown (Get-SearchHwnd)) -and (Test-InFront $a) } 'Esc closes search and gives the keyboard back to ProbeA' 4000 300
+    }
+}
+
 $scenarios['attention'] = @{
     Apps = @('ProbeFlash', 'ProbeA')
     Run = {

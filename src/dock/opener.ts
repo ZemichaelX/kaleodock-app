@@ -1,6 +1,6 @@
 import type { PanelOpener } from "../ipc/core";
 
-const openers: readonly PanelOpener[] = ["battery", "wifi", "sound", "clock", "overflow"];
+const openers: readonly PanelOpener[] = ["battery", "wifi", "sound", "clock", "overflow", "search"];
 
 /**
  * The tile or chevron a press landed on (`data-opener`), if any. The core

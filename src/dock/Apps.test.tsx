@@ -89,6 +89,7 @@ function fakeCore(initial: DockAppInfo[], icons: AppIcon[] = []) {
       Promise.resolve(),
     ),
     openStart: vi.fn(() => Promise.resolve()),
+    openSearch: vi.fn(() => Promise.resolve()),
     showPreview: vi.fn<(key: string, anchor: PxRect) => Promise<void>>(() => Promise.resolve()),
     hidePreview: vi.fn(() => Promise.resolve()),
     showTooltip: vi.fn<(key: string, anchor: PxRect) => Promise<void>>(() => Promise.resolve()),
@@ -312,9 +313,29 @@ describe("Apps", () => {
     render(<Apps core={core} edge="bottom" />);
     await settle();
     const buttons = screen.getAllByRole("button");
-    expect(buttons.map((button) => button.getAttribute("aria-label"))).toEqual(["Start", "Notepad, not running"]);
+    expect(buttons.map((button) => button.getAttribute("aria-label"))).toEqual([
+      "Start",
+      "Search",
+      "Notepad, not running",
+    ]);
     fireEvent.click(screen.getByRole("button", { name: "Start" }));
     expect(core.openStart).toHaveBeenCalledTimes(1);
+    expect(core.clickApp).not.toHaveBeenCalled();
+  });
+
+  it("has a Search button after Start that opens search lined up with Start", async () => {
+    const { core } = fakeCore([notepad]);
+    render(<Apps core={core} edge="bottom" />);
+    await settle();
+    const search = screen.getByRole("button", { name: "Search" });
+    expect(search.getAttribute("data-opener")).toBe("search");
+    const start = screen.getByRole("button", { name: "Start" });
+    start.getBoundingClientRect = () => new DOMRect(10, 20, 44, 44);
+    fireEvent.click(search, { detail: 1 });
+    expect(core.openSearch).toHaveBeenCalledTimes(1);
+    expect(core.openSearch).toHaveBeenLastCalledWith(expect.anything(), false);
+    fireEvent.click(search, { detail: 0 });
+    expect(core.openSearch).toHaveBeenLastCalledWith(expect.anything(), true);
     expect(core.clickApp).not.toHaveBeenCalled();
   });
 
@@ -458,6 +479,9 @@ describe("Apps", () => {
     const start = screen.getByRole("button", { name: "Start" });
     start.focus();
     fireEvent.keyDown(start, { key: "ArrowDown" });
+    const search = screen.getByRole("button", { name: "Search" });
+    expect(document.activeElement).toBe(search);
+    fireEvent.keyDown(search, { key: "ArrowDown" });
     const first = screen.getByRole("button", { name: "Notepad, not running" });
     expect(document.activeElement).toBe(first);
     fireEvent.keyDown(first, { key: "ArrowDown" });
@@ -659,9 +683,12 @@ describe("Apps drag to reorder", () => {
   function layOut(container: HTMLElement) {
     container.getBoundingClientRect = () => new DOMRect(0, 0, 200, 60);
     for (const slot of container.querySelectorAll<HTMLElement>("li[data-slot]")) {
-      const at = ["start", "a", "b", "c"].indexOf(slot.dataset.slot ?? "");
+      // Search sits between Start and the apps; laid out with no width
+      // here, so the apps keep their places in these tests.
+      const search = slot.dataset.slot === "search";
+      const at = search ? 1 : ["start", "a", "b", "c"].indexOf(slot.dataset.slot ?? "");
       Object.defineProperty(slot, "offsetLeft", { value: at * 50, configurable: true });
-      Object.defineProperty(slot, "offsetWidth", { value: 50, configurable: true });
+      Object.defineProperty(slot, "offsetWidth", { value: search ? 0 : 50, configurable: true });
     }
   }
 

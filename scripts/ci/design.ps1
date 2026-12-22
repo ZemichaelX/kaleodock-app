@@ -16,7 +16,8 @@
 # states, as CI has no battery or Wi-Fi), solid too, and the clock's
 # seconds switched on and off from its menu; Control Center; and the
 # Hidden icons flyout holding a test app's tray icon, at both scales over
-# both wallpapers; and the desktop widgets.
+# both wallpapers; Start search (empty, typing, keyboard selection, several
+# windows, no results, a calculation) likewise; and the desktop widgets.
 # Each shot goes into the log as KALEO_SHOT lines, named
 # <scale>-<tone>-<part>. Also checks what a screenshot can: menus and
 # previews are fully on screen and clear of the dock, every popup has the
@@ -2103,6 +2104,92 @@ function Test-HiddenIcons {
     }
 }
 
+# --- Start search ----------------------------------------------------------
+
+# Start search (Figma 689:64611) from the dock's Search button, at 100% and
+# 125% over both wallpapers: empty (the pinned apps), typing, a row picked
+# with the arrow keys, an app with several windows (three Notepads), no
+# results, and a calculation. Each opens search afresh and shoots its card,
+# which must be clipped to its rounded shape with the shared shadow.
+function Get-SearchHwnd { [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock search') }
+
+function Open-Search([string]$What) {
+    $button = Wait-Button '^Search$'
+    $c = Get-Centre $button
+    $since = Get-LogLength
+    Send-Click $c.X $c.Y
+    Wait-Until -TimeoutMs 5000 -What "search for $What" -Condition {
+        ((Read-LogSince $since) -match 'panels: opened') -and (Test-PanelShown (Get-SearchHwnd))
+    } | Out-Null
+    Move-Pointer 0 0
+}
+
+function Close-Search {
+    $hwnd = Get-SearchHwnd
+    Send-Keys ([byte[]](0x1B))
+    Wait-Until -TimeoutMs 3000 -What 'search closed by Esc' -Condition { -not [KaleoCi.Native]::IsWindowVisible($hwnd) } | Out-Null
+}
+
+function Save-Search([string]$Name) {
+    # The results come as they are typed: let them and their icons land.
+    Start-Sleep -Milliseconds 600
+    Save-Popup (Get-SearchHwnd) $Name
+}
+
+function Test-Search {
+    foreach ($tone in 'light', 'dark') {
+        Set-Tone $tone
+        foreach ($percent in 100, 125) {
+            Set-DisplayScale $percent
+            $script:prefix = "$percent-$tone-search"
+            Write-Host "== Start search at $percent%, $tone"
+            $at = Get-LogLength
+            $run = Start-Dock $dock
+            $notepads = @()
+            try {
+                $dpi = [int]($percent * 96 / 100)
+                Wait-Until -TimeoutMs 15000 -What "display scale $percent%" -Condition { [KaleoCi.Native]::GetDpiForWindow((Get-DockHwnd)) -eq $dpi } | Out-Null
+                Wait-Until -TimeoutMs 10000 -What 'panels ready' -Condition { (Read-LogSince $at) -match 'panels ready' } | Out-Null
+                $notepads = 1..3 | ForEach-Object { Start-Process notepad -PassThru }
+                [void](Wait-Button '^Notepad, 3 windows')
+                Open-Search 'the empty state'
+                Save-Search 'a-empty'
+                Send-Text 'power'
+                Save-Search 'b-typing'
+                Send-Keys ([byte[]](0x28))
+                Save-Search 'c-keyboard-selection'
+                Close-Search
+                Open-Search 'several windows'
+                Send-Text 'notepad'
+                Save-Search 'd-several-windows'
+                Close-Search
+                Open-Search 'no results'
+                Send-Text 'qwzx'
+                Save-Search 'e-no-results'
+                Close-Search
+                Open-Search 'a calculation'
+                # 128 * 12, the star from the number pad (VK_MULTIPLY).
+                Send-Text '128'
+                Send-Keys ([byte[]](0x6A))
+                Send-Text '12'
+                Save-Search 'f-calculation'
+                $calc = $Uia::FromHandle((Get-SearchHwnd)).FindFirst($Tree::Descendants,
+                    (New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, '1,536, Calculation')))
+                Assert ($null -ne $calc) "$script:prefix 128*12 shows a row named 1,536, Calculation"
+                Close-Search
+            } catch {
+                Assert $false "$script:prefix $($_.Exception.Message)"
+                (Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'search|panel|WARN' } | Select-Object -Last 12 | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+            } finally {
+                $notepads | Stop-Process -Force -ErrorAction SilentlyContinue
+                Move-Pointer 0 0
+                Stop-Dock $dock $run.Process
+            }
+        }
+    }
+    Set-DisplayScale 100
+}
+
 # --- Shots -----------------------------------------------------------------
 
 Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
@@ -2295,6 +2382,7 @@ try {
     Test-TrayTiles
     Test-ControlCenter
     Test-HiddenIcons
+    Test-Search
     Test-Widgets
     Test-License
     # Every popup shown over the busy wallpapers kept its ink at 4.5:1 over

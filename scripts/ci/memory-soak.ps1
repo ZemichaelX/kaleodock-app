@@ -32,7 +32,7 @@
 # code), and the summed one counts each shared page once per process. Where
 # there are points to use (active), the dock is also
 # read in use at minute 0, 10 and the end: the pointer on it and the
-# Control Center open.
+# Control Center open, then Start search open.
 #
 # -LongRun (the 5.5-hour runs, read every 15 minutes) judges the last
 # third of the run against days, not hours. A dock runs for days, so a rise
@@ -116,9 +116,12 @@ function Find-Points {
     $network = Find-Control '^(Ethernet|Wi-Fi)'
     $notepad = Find-Control '^Notepad, \d+ windows'
     if ($null -eq $network -or $null -eq $notepad) { throw "the dock has no network tile or no Notepad with 2 windows to use" }
+    # Start search's button, where the build has one.
+    $search = Find-Control '^Search$'
     $script:points = [pscustomobject]@{
         Network = Get-Center $network.Current.BoundingRectangle
         Notepad = Get-Center $notepad.Current.BoundingRectangle
+        Search = if ($null -ne $search) { Get-Center $search.Current.BoundingRectangle } else { $null }
         Empty = Get-DockEmptyPoint
     }
     Write-Host "Points: network $($script:points.Network.X),$($script:points.Network.Y); Notepad $($script:points.Notepad.X),$($script:points.Notepad.Y); empty glass $($script:points.Empty.X),$($script:points.Empty.Y)"
@@ -273,6 +276,17 @@ function Read-InUse([int]$Minute) {
         Click-At $script:points.Network
         Wait-Until -TimeoutMs 3000 -What 'the Control Center closes' -Condition { -not (Test-PanelShown) } | Out-Null
     } catch { Write-Host "  in-use reading at minute $Minute missed: $($_.Exception.Message)" }
+    # And with Start search open, its list of apps read and in memory.
+    if ($null -ne $script:points.Search) {
+        try {
+            Click-At $script:points.Search
+            Wait-Until -TimeoutMs 5000 -What 'search' -Condition { Test-PanelShown ([KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock search')) } | Out-Null
+            Start-Sleep -Seconds 2
+            $inUse.Add((Get-MemorySample "$Mode, $Minute min, search open" $run.Process.Id $clock.Elapsed.TotalSeconds))
+            Click-At $script:points.Search
+            Wait-Until -TimeoutMs 3000 -What 'search closes' -Condition { -not (Test-PanelShown ([KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock search'))) } | Out-Null
+        } catch { Write-Host "  search reading at minute $Minute missed: $($_.Exception.Message)" }
+    }
     Move-Pointer 0 0
 }
 try {

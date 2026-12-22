@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, MouseEvent } from "react";
+import { Icon } from "../design/Icon";
 import type { DockAppInfo, DockCore, DockPlacement } from "../ipc/core";
 import { useApps } from "./useApps";
 import { useDrag } from "./useDrag";
@@ -151,6 +152,38 @@ function StartSlot({ core, preview }: { core: DockCore; preview: PreviewTrigger 
   );
 }
 
+/**
+ * The Search button, after Start (Figma 689:64611): Start search opens
+ * above the dock lined up with the Start button, or closes if it is open.
+ * Kitset search at 20 px in the 44 px slot.
+ */
+function SearchSlot({ core, preview }: { core: DockCore; preview: PreviewTrigger }) {
+  return (
+    <li data-slot="search">
+      <button
+        type="button"
+        className="app app-search"
+        aria-label="Search"
+        data-opener="search"
+        onPointerEnter={(event) => {
+          preview.enterSearch(event.currentTarget);
+        }}
+        onPointerLeave={preview.leave}
+        onClick={(event) => {
+          preview.dismiss();
+          const start = event.currentTarget.closest("ul")?.querySelector('[data-slot="start"] button');
+          void core.openSearch(restingSlotPx(start ?? event.currentTarget), event.detail === 0);
+        }}
+      >
+        <span className="app-art" data-art>
+          <span className="app-well" />
+          <Icon name="search" className="app-icon search-icon" />
+        </span>
+      </button>
+    </li>
+  );
+}
+
 /** Steps focus between apps with the arrow keys along the dock. */
 function moveFocus(event: KeyboardEvent<HTMLUListElement>, vertical: boolean) {
   const back = vertical ? "ArrowUp" : "ArrowLeft";
@@ -256,7 +289,7 @@ export function Apps({ core, edge, onRaised }: AppsProps) {
         const element = list.current;
         if (!element) return;
         const buttons = element.querySelectorAll<HTMLButtonElement>("button.app");
-        const target = element.querySelector<HTMLButtonElement>("button.app[data-active]") ?? buttons[1] ?? buttons[0];
+        const target = element.querySelector<HTMLButtonElement>("button.app[data-active]") ?? buttons[2] ?? buttons[0];
         element.dataset.keys = "";
         target?.focus({ focusVisible: true });
       })
@@ -399,6 +432,7 @@ export function Apps({ core, edge, onRaised }: AppsProps) {
         }}
       >
         <StartSlot core={core} preview={preview} />
+        <SearchSlot core={core} preview={preview} />
         {apps.map((app) => (
           <AppSlot
             key={app.key}
