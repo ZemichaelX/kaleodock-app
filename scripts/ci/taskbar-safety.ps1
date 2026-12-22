@@ -327,17 +327,34 @@ Record 'Killed with a Windows key down: the key is let go and typing gives plain
         # Notepad's text box, given the keyboard focus: in front, Notepad
         # may still have its tabs or menu focused, and the letters then
         # never reach the text (the first run read '' with Start shut).
+        # Notepad's text box: a Document or Edit inside its window, or else
+        # the focused element in Notepad's process if it holds text.
         $findBox = {
             $root = [Windows.Automation.AutomationElement]::FromHandle($hwnd)
             foreach ($kind in [Windows.Automation.ControlType]::Document, [Windows.Automation.ControlType]::Edit) {
-                $cond = New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::ControlTypeProperty), $kind
+                $cond = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ControlTypeProperty, $kind)
                 $found = $root.FindFirst([Windows.Automation.TreeScope]::Descendants, $cond)
-                if ($found) { return $found }
+                if ($null -ne $found) { return $found }
+            }
+            $now = [Windows.Automation.AutomationElement]::FocusedElement
+            if ($null -ne $now -and $now.Current.ProcessId -eq $notepad.Id) {
+                $pattern = $null
+                if ($now.TryGetCurrentPattern([Windows.Automation.TextPattern]::Pattern, [ref]$pattern) -or
+                    $now.TryGetCurrentPattern([Windows.Automation.ValuePattern]::Pattern, [ref]$pattern)) { return $now }
             }
             return $null
         }
-        $box = & $findBox
-        Assert ($null -ne $box) "Notepad's text box was not found"
+        $script:box = $null
+        try {
+            Wait-Until -TimeoutMs 5000 -What "Notepad's text box" -Condition { $script:box = & $findBox; $null -ne $script:box } | Out-Null
+        } catch {
+            # What Notepad's window holds, to see what the box is called here.
+            $root = [Windows.Automation.AutomationElement]::FromHandle($hwnd)
+            $all = $root.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition)
+            $seen = @($all | Select-Object -First 40 | ForEach-Object { "$($_.Current.ControlType.ProgrammaticName -replace 'ControlType\.', '')/$($_.Current.ClassName)" })
+            throw "Notepad's text box was not found (its window holds $($all.Count): $($seen -join ', '))"
+        }
+        $box = $script:box
         $focused = {
             $now = [Windows.Automation.AutomationElement]::FocusedElement
             $null -ne $now -and [Windows.Automation.Automation]::Compare($now, $box)

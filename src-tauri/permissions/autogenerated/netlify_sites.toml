@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-netlify-sites"
+description = "Enables the netlify_sites command without any pre-configured scope."
+commands.allow = ["netlify_sites"]
+
+[[permission]]
+identifier = "deny-netlify-sites"
+description = "Denies the netlify_sites command without any pre-configured scope."
+commands.deny = ["netlify_sites"]

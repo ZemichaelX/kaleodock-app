@@ -221,19 +221,31 @@ fn exited(tracker: &mut Tracker) -> Vec<(u32, u32)> {
 fn judge() -> (Whose, Option<Answer>, Vec<(u32, u32)>) {
     hold_current();
     let mut tracker = tracker();
+    let running: Vec<u32> = tracker.held.iter().map(|(pid, _)| *pid).collect();
     let gone = exited(&mut tracker);
+    let gone_pids: Vec<u32> = gone.iter().map(|(pid, _)| *pid).collect();
     let mine = whose(&gone, &tracker.recycle_ended);
     tracker
         .recycle_ended
         .retain(|pid| !gone.iter().any(|(exited, _)| exited == pid));
+    let now = Instant::now();
     let judged = match mine {
         Whose::Recycle => (Whose::Recycle, None),
-        Whose::Crash => (Whose::Crash, Some(tracker.crashes.crashed(Instant::now()))),
-        // The same ending told to another web view: as decided then. With
-        // nothing seen before (a process never held), it counts.
+        // Counted once per crash, however many web views are told and
+        // however late Windows marks its processes ended.
+        Whose::Crash => (
+            Whose::Crash,
+            Some(tracker.crashes.crashed(now, &gone_pids, &running)),
+        ),
+        // The same ending told to another web view, or told before Windows
+        // marked its process ended: as decided then. With nothing decided
+        // yet, it counts.
         Whose::Repeat => match tracker.last {
             Some(last) => last,
-            None => (Whose::Crash, Some(tracker.crashes.crashed(Instant::now()))),
+            None => (
+                Whose::Crash,
+                Some(tracker.crashes.crashed(now, &[], &running)),
+            ),
         },
     };
     tracker.last = Some(judged);
@@ -273,6 +285,20 @@ fn failed<R: Runtime>(
         let (mine, answer, gone) = judge();
         let codes: Vec<String> = gone.iter().map(|(_, code)| format!("{code:#x}")).collect();
         match (mine, answer) {
+            // Judged as the recycle without a process seen ending, on a
+            // page the recycle hasn't blanked: a crash told before Windows
+            // marked it ended, just after a recycle. Not counted (it may be
+            // the recycle's, told late), but the page loads again, so the
+            // dock is never left blank.
+            (Whose::Recycle, _) if gone.is_empty() && !blank(window) => {
+                warn!(
+                    label,
+                    reason = reason_n,
+                    exit_code,
+                    "page process ended, none seen ending, after a recycle; the page loads again"
+                );
+                load_again(window);
+            }
             (Whose::Recycle, _) => debug!(label, "page process ended by the recycle"),
             (_, Some(Answer::Quit)) => {
                 error!(
@@ -319,6 +345,13 @@ fn failed<R: Runtime>(
 }
 
 /// The page that was in `window` loads again, after this report is done.
+/// The page is the recycle's `about:blank`: the recycle loads it again.
+fn blank<R: Runtime>(window: &WebviewWindow<R>) -> bool {
+    window
+        .url()
+        .is_ok_and(|page| page.as_str() == "about:blank")
+}
+
 fn load_again<R: Runtime>(window: &WebviewWindow<R>) {
     let Ok(page) = window.url() else {
         warn!(

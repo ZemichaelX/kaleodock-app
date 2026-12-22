@@ -50,6 +50,9 @@ export const tauriOnlineCore: OnlineCore = {
       return { ...reading, value: reading.value ?? null };
     },
     backOnline: () => commands.currencyBackOnline(),
+    open: (url) => {
+      void commands.feedOpen(url);
+    },
   },
   feeds: {
     stories: async (urls) => {
@@ -103,6 +106,50 @@ export const tauriOnlineCore: OnlineCore = {
     takeKeyboard: () => {
       void commands.widgetsTakeKeyboard();
     },
+  },
+  vercel: {
+    account: () => commands.vercelAccount(),
+    onAccount: (listener) =>
+      events.vercelAccountChanged.listen((event) => {
+        listener(event.payload);
+      }),
+    connect: (token) => {
+      void commands.vercelConnect(token);
+    },
+    openPage: () => {
+      void commands.vercelOpenTokens();
+    },
+    disconnect: () => {
+      void commands.vercelDisconnect();
+    },
+    open: (url) => {
+      void commands.vercelOpen(url);
+    },
+    backOnline: () => commands.vercelBackOnline(),
+    sites: () => commands.vercelProjects(),
+    deploys: (site) => commands.vercelDeploys(site.id, site.team ?? null),
+  },
+  netlify: {
+    account: () => commands.netlifyAccount(),
+    onAccount: (listener) =>
+      events.netlifyAccountChanged.listen((event) => {
+        listener(event.payload);
+      }),
+    connect: () => {
+      void commands.netlifyConnect();
+    },
+    openCode: () => {
+      void commands.netlifyOpenSignIn();
+    },
+    disconnect: () => {
+      void commands.netlifyDisconnect();
+    },
+    open: (url) => {
+      void commands.netlifyOpen(url);
+    },
+    backOnline: () => commands.netlifyBackOnline(),
+    sites: () => commands.netlifySites(),
+    deploys: (site) => commands.netlifyDeploys(site.id),
   },
   takeKeyboard: () => {
     void commands.widgetsTakeKeyboard();
