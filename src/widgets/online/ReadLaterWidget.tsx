@@ -141,6 +141,7 @@ export function ReadLaterWidget({ id, size, core, takeKeyboard }: FeedProps) {
       {size !== "S" && <Chip>{saved}</Chip>}
     </Head>
   );
+  const byline = ({ site, minutes }: Link) => (minutes === null ? site : `${site}, ${long(minutes)} read`);
   const all = minutesOf(links);
   if (size === "S") {
     return (
@@ -173,7 +174,7 @@ export function ReadLaterWidget({ id, size, core, takeKeyboard }: FeedProps) {
                 {next.title}
               </span>
               <span className="kd-w-caption kd-on-quiet kd-on-clip">
-                {next.minutes === null ? next.site : `${next.site}, ${long(next.minutes)} read`}
+                {byline(next)}
               </span>
             </span>
             <button type="button" className="kd-wbtn kd-w-title" data-primary="" onClick={open(next)}>
@@ -195,7 +196,14 @@ export function ReadLaterWidget({ id, size, core, takeKeyboard }: FeedProps) {
       {next ? (
         <div className="kd-on-stories" data-size={size} data-plain="">
           {links.map((link) => (
-            <button key={link.url} type="button" className="kd-on-story" title={link.title} onClick={open(link)}>
+            <button
+              key={link.url}
+              type="button"
+              className="kd-on-story"
+              title={link.title}
+              aria-label={`${link.title}. ${byline(link)}`}
+              onClick={open(link)}
+            >
               <span className="kd-on-row-text">
                 <span className="kd-w-label kd-on-clip kd-on-ink">{link.title}</span>
                 <span className="kd-w-caption kd-on-clip">{link.site}</span>

@@ -420,6 +420,19 @@ describe("Apps", () => {
       emitKeys("nextApp");
     });
     expect(document.activeElement).toBe(first);
+    // Another app in front: focus leaves the dock's page, and the next
+    // Win+T starts from the first app again (CI on e38f461 found it
+    // moving on from where the last Win+T left focus).
+    act(() => {
+      emitKeys("nextApp");
+    });
+    expect(document.activeElement).toBe(second);
+    fireEvent.focusOut(second, { relatedTarget: null });
+    expect(list.dataset.keys).toBeUndefined();
+    act(() => {
+      emitKeys("nextApp");
+    });
+    expect(document.activeElement).toBe(first);
   });
 
   it("opens the app's menu from the keyboard on Win+Alt+N", async () => {

@@ -10,6 +10,7 @@ import { ChecksTile, PullsTile, StarsTile, StreakTile } from "./githubTiles";
 import { CurrencyConverterTile, ExchangeRatesTile } from "./moneyTiles";
 import { BitrateTile, DroppedFramesTile, LiveTimerTile, RecordingTile } from "./obsTiles";
 import { HistoryTile, LatencyTile } from "./placeTiles";
+import { Picked } from "./keep";
 import type { OnlineKind } from "./kinds";
 import type { TileProps } from "./tile";
 import "./icons";
@@ -46,5 +47,9 @@ const TILES: Record<OnlineKind, (props: TileProps) => ReactNode> = {
 /** An online widget's tile in the dock (DockWidgets.tsx). */
 export function OnlineTile({ kind, ...tile }: TileProps & { kind: OnlineKind }) {
   const Tile = TILES[kind];
-  return <Tile {...tile} />;
+  return (
+    <Picked value={tile.core.picked?.[kind]}>
+      <Tile {...tile} />
+    </Picked>
+  );
 }

@@ -4,7 +4,7 @@ import { Icon } from "../design/Icon";
 import type { DockAppInfo, DockCore, DockPlacement } from "../ipc/core";
 import { useApps } from "./useApps";
 import { useDrag } from "./useDrag";
-import { keysTo } from "./keysTo";
+import { keysTo, ringUntilLeft } from "./keysTo";
 import type { Box } from "./raised";
 import { useMagnify } from "./useMagnify";
 import { restingSlotPx, slotPx, usePreviewTrigger } from "./usePreviewTrigger";
@@ -290,7 +290,7 @@ export function Apps({ core, edge, onRaised }: AppsProps) {
         if (!element) return;
         const buttons = element.querySelectorAll<HTMLButtonElement>("button.app");
         const target = element.querySelector<HTMLButtonElement>("button.app[data-active]") ?? buttons[2] ?? buttons[0];
-        element.dataset.keys = "";
+        ringUntilLeft(element);
         target?.focus({ focusVisible: true });
       })
       .then((unlisten) => {

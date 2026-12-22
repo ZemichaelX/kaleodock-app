@@ -28,6 +28,12 @@ use std::time::{Duration, Instant};
 /// The exit code the recycle ends the old page process with: Chromium's
 /// "killed", so WebView2 reports it as ended, not crashed.
 pub const ENDED_CODE: u32 = 1;
+/// A page process's clean exit. The recycle sends every page to
+/// `about:blank` before it ends the old process; Chromium can move the blank
+/// pages to a new process and let the old one exit on its own, with this
+/// code. Only for the exact processes the recycle was ending is it the
+/// recycle's: any other process exiting is a crash, whatever its code.
+pub const CLEAN_CODE: u32 = 0;
 /// More crashes than [`LOAD_AGAIN_AT_MOST`] within this, and the app quits.
 pub const CRASH_WINDOW: Duration = Duration::from_mins(10);
 /// How many crashes in [`CRASH_WINDOW`] the pages load again after.
@@ -37,7 +43,8 @@ pub const LOAD_AGAIN_AT_MOST: usize = 3;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Whose {
     /// Every page process that exited is one the recycle ended, with its
-    /// exit code. The recycle loads the pages again itself; never counted.
+    /// exit code, or exited cleanly (code 0) once the recycle had sent its
+    /// pages away. The recycle loads the pages again itself; never counted.
     Recycle,
     /// A page process exited that the recycle didn't end, or with another
     /// exit code: a crash. The pages load again and it counts.
@@ -56,7 +63,7 @@ pub fn whose(exited: &[(u32, u32)], recycle_ended: &[u32]) -> Whose {
         Whose::Repeat
     } else if exited
         .iter()
-        .all(|(pid, code)| *code == ENDED_CODE && recycle_ended.contains(pid))
+        .all(|(pid, code)| recycle_ended.contains(pid) && [ENDED_CODE, CLEAN_CODE].contains(code))
     {
         Whose::Recycle
     } else {
@@ -167,10 +174,108 @@ impl Crashes {
     }
 }
 
+/// What one report came to: whose it is, the crash rule's answer if it was
+/// judged a crash, and whether it counted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Judged {
+    pub whose: Whose,
+    pub answer: Option<Answer>,
+    pub counted: bool,
+}
+
+/// Every report of a page process ending, judged in turn.
+///
+/// Each web view is told of one page process ending once: a second report
+/// from a web view already told of the last ending is a new process ending,
+/// even when Windows hasn't marked any process ended yet. Without this, a
+/// new crash told before Windows marked its process would be taken for the
+/// last one again and pass uncounted, crash after crash.
+#[derive(Debug, Default)]
+pub struct Reports {
+    /// The last ending judged, and what was done about it.
+    last: Option<(Whose, Option<Answer>)>,
+    /// The web views told of the last ending.
+    told: Vec<String>,
+    crashes: Crashes,
+}
+
+impl Reports {
+    /// None yet.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            last: None,
+            told: Vec::new(),
+            crashes: Crashes::new(),
+        }
+    }
+
+    /// How many crashes are counted within [`CRASH_WINDOW`] of the last.
+    #[must_use]
+    pub fn counted(&self) -> usize {
+        self.crashes.counted()
+    }
+
+    /// One report, to the web view `label`, at `now`: `exited`, the page
+    /// processes found exited since the last report (process id, exit
+    /// code); `running`, every page process held just before, the exited
+    /// ones included; `recycle_ended`, the processes the recycle ended and
+    /// hasn't seen exit yet.
+    pub fn judge(
+        &mut self,
+        label: &str,
+        now: Instant,
+        exited: &[(u32, u32)],
+        running: &[u32],
+        recycle_ended: &[u32],
+    ) -> Judged {
+        let told_before = self.told.iter().any(|one| one == label);
+        let before = self.crashes.total();
+        let pids: Vec<u32> = exited.iter().map(|(pid, _)| *pid).collect();
+        let judged = match whose(exited, recycle_ended) {
+            Whose::Recycle => (Whose::Recycle, None),
+            // Told already: its own process ended again, a new crash.
+            Whose::Crash if told_before => {
+                (Whose::Crash, Some(self.crashes.crashed(now, &[], running)))
+            }
+            // Counted once, however late Windows marks its processes ended.
+            Whose::Crash => (
+                Whose::Crash,
+                Some(self.crashes.crashed(now, &pids, running)),
+            ),
+            // The same ending told to another web view, or told before
+            // Windows marked its process ended: as decided then. Unless
+            // this web view was told of that one already (and no recycle
+            // is under way, whose ending may be marked late): then it is a
+            // new ending, and it counts. With nothing decided yet, it is
+            // the recycle's if one is under way, else it counts.
+            Whose::Repeat => match self.last {
+                Some(last) if !(told_before && recycle_ended.is_empty()) => last,
+                None if !recycle_ended.is_empty() => (Whose::Recycle, None),
+                _ => (Whose::Crash, Some(self.crashes.crashed(now, &[], running))),
+            },
+        };
+        let counted = self.crashes.total() != before;
+        if counted || judged.0 == Whose::Recycle {
+            self.told.clear();
+        }
+        if !self.told.iter().any(|one| one == label) {
+            self.told.push(label.to_owned());
+        }
+        self.last = Some(judged);
+        Judged {
+            whose: judged.0,
+            answer: judged.1,
+            counted,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
-        Act, Answer, CRASH_WINDOW, Crashes, ENDED_CODE, LOAD_AGAIN_AT_MOST, Whose, act, whose,
+        Act, Answer, CLEAN_CODE, CRASH_WINDOW, Crashes, ENDED_CODE, LOAD_AGAIN_AT_MOST, Reports,
+        Whose, act, whose,
     };
     use std::time::{Duration, Instant};
 
@@ -242,6 +347,19 @@ mod tests {
     #[test]
     fn a_process_the_recycle_ended_with_another_exit_code_is_a_crash() {
         assert_eq!(whose(&[(1000, 0xC000_0005)], &[1000]), Whose::Crash);
+    }
+
+    /// The CI run on e38f461: the old process left empty by the blanking
+    /// exited cleanly before the recycle ended it. Its own; any other
+    /// process exiting cleanly is still a crash.
+    #[test]
+    fn the_recycle_s_process_exiting_cleanly_is_the_recycle_s() {
+        assert_eq!(whose(&[(1000, CLEAN_CODE)], &[1000]), Whose::Recycle);
+        assert_eq!(whose(&[(1001, CLEAN_CODE)], &[1000]), Whose::Crash);
+        assert_eq!(
+            whose(&[(1000, CLEAN_CODE), (1001, CLEAN_CODE)], &[1000]),
+            Whose::Crash
+        );
     }
 
     #[test]
@@ -362,6 +480,99 @@ mod tests {
         }
     }
 
+    const KILLED: u32 = 0xFFFF_FFFF;
+
+    /// The CI run on e38f461 (the `TranslucentTB` job): four crashes, each
+    /// killing every page process, told to the dock, the Island and the
+    /// popup. Crash 3 reached every web view before Windows marked any
+    /// process ended, and passed uncounted, so the fourth didn't quit.
+    #[test]
+    fn a_new_crash_told_before_windows_marks_it_counts() {
+        let mut reports = Reports::new();
+        let at = Instant::now();
+        let none: &[u32] = &[];
+        // Crash 1: nothing marked yet; the first report ever counts.
+        let one = [10, 11, 12];
+        assert!(reports.judge("dock", at, &[], &one, none).counted);
+        assert!(!reports.judge("island", at, &[], &one, none).counted);
+        // Crash 2: the dock's report finds crash 1's processes and one of
+        // its own; the popup's finds the last one.
+        let two = [20, 21, 22];
+        let running: Vec<u32> = two.iter().copied().chain([12]).collect();
+        let dock = reports.judge("dock", at, &[(20, KILLED), (12, 0)], &running, none);
+        assert!(dock.counted);
+        assert!(!reports.judge("island", at, &[], &two, none).counted);
+        assert!(
+            !reports
+                .judge("popup", at, &[(22, KILLED)], &two, none)
+                .counted
+        );
+        // Crash 3: no process marked ended by any report. The dock was told
+        // of crash 2 already, so its report is a new ending.
+        let three = [30, 31, 32];
+        let dock = reports.judge("dock", at, &[], &three, none);
+        assert!(dock.counted, "crash 3 must count");
+        assert_eq!(dock.answer, Some(Answer::LoadAgain));
+        assert!(!reports.judge("island", at, &[], &three, none).counted);
+        assert!(!reports.judge("popup", at, &[], &three, none).counted);
+        // Crash 4: the dock's report finds crash 3's process, marked late.
+        let four = [40, 41, 42];
+        let running: Vec<u32> = four.iter().copied().chain([30]).collect();
+        let dock = reports.judge("dock", at, &[(30, KILLED)], &running, none);
+        assert!(dock.counted, "crash 4 must count");
+        assert_eq!(dock.answer, Some(Answer::Quit));
+        assert_eq!(reports.counted(), 4);
+    }
+
+    /// The recycle's ending told before Windows marks it: a web view told
+    /// of the last crash isn't counted again while the recycle is under way.
+    #[test]
+    fn a_recycle_told_early_never_counts() {
+        let mut reports = Reports::new();
+        let at = Instant::now();
+        assert!(reports.judge("dock", at, &[], &[10], &[]).counted);
+        let early = reports.judge("dock", at, &[], &[20], &[20]);
+        assert!(!early.counted);
+        let marked = reports.judge("dock", at, &[(20, ENDED_CODE)], &[20], &[20]);
+        assert_eq!((marked.whose, marked.counted), (Whose::Recycle, false));
+        // Its new process crashing later counts.
+        assert!(reports.judge("dock", at, &[], &[30], &[]).counted);
+        assert_eq!(reports.counted(), 2);
+    }
+
+    /// The owner's case through the reports: the popup's process crashes;
+    /// later the dock's original process ends, uncounted; then three crashes
+    /// of every process, the dock told first. The third of those quits, as
+    /// the fourth counted.
+    #[test]
+    fn the_late_end_through_the_reports() {
+        let mut reports = Reports::new();
+        let start = Instant::now();
+        let none: &[u32] = &[];
+        assert!(
+            reports
+                .judge("popup", start, &[(11, KILLED)], &[10, 11], none)
+                .counted
+        );
+        let later = start + Duration::from_mins(5);
+        let late = reports.judge("dock", later, &[(10, KILLED)], &[10, 20], none);
+        assert!(!late.counted);
+        assert_eq!(act(late.answer, false), Act::LoadAgain);
+        for (n, pids) in [[30u32, 31], [40, 41], [50, 51]].into_iter().enumerate() {
+            let at = later + Duration::from_secs(10) * (u32::try_from(n).unwrap_or(0) + 1);
+            let dock = reports.judge("dock", at, &[], &pids, none);
+            assert!(dock.counted, "crash {}", n + 2);
+            let popup = reports.judge("popup", at, &[], &pids, none);
+            assert!(!popup.counted);
+            let expected = if n < 2 {
+                Answer::LoadAgain
+            } else {
+                Answer::Quit
+            };
+            assert_eq!(dock.answer, Some(expected), "crash {}", n + 2);
+        }
+    }
+
     /// Every way a report can go: the page loads again unless the app
     /// quits or the page is the recycle's blank.
     #[test]
@@ -376,5 +587,193 @@ mod tests {
                 assert_eq!(act(answer, blank), expected, "{answer:?}, blank {blank}");
             }
         }
+    }
+
+    /// A report: the web view told, the processes found exited (id, exit
+    /// code), the page processes held just before, the recycle's.
+    type Report = (
+        &'static str,
+        &'static [(u32, u32)],
+        &'static [u32],
+        &'static [u32],
+    );
+
+    /// One row of the rules table: the reports before, the report, and what
+    /// it is judged: whose, and whether it counts.
+    struct Row {
+        n: u8,
+        before: &'static [Report],
+        report: Report,
+        whose: Whose,
+        counted: bool,
+    }
+
+    const CRASH: u32 = 0xC000_0005;
+    /// A crash told to the dock: process 10 ended, 11 running.
+    const FIRST: Report = ("dock", &[(10, CRASH)], &[10, 11], &[]);
+
+    /// Rows 1 to 13 of the rules table in docs/architecture.md ("Crash
+    /// rules"), in order.
+    const ROWS: [Row; 13] = [
+        // 1: the recycle's process, with its exit code.
+        Row {
+            n: 1,
+            before: &[],
+            report: ("dock", &[(10, ENDED_CODE)], &[10], &[10]),
+            whose: Whose::Recycle,
+            counted: false,
+        },
+        // 2: the recycle's process, exiting cleanly.
+        Row {
+            n: 2,
+            before: &[],
+            report: ("dock", &[(10, CLEAN_CODE)], &[10], &[10]),
+            whose: Whose::Recycle,
+            counted: false,
+        },
+        // 3: the recycle's process, with another code.
+        Row {
+            n: 3,
+            before: &[],
+            report: ("dock", &[(10, CRASH)], &[10], &[10]),
+            whose: Whose::Crash,
+            counted: true,
+        },
+        // 4: the recycle's process and another together.
+        Row {
+            n: 4,
+            before: &[],
+            report: ("dock", &[(10, ENDED_CODE), (11, CRASH)], &[10, 11], &[10]),
+            whose: Whose::Crash,
+            counted: true,
+        },
+        // 5: another process, a recycle under way.
+        Row {
+            n: 5,
+            before: &[],
+            report: ("dock", &[(11, CRASH)], &[10, 11], &[10]),
+            whose: Whose::Crash,
+            counted: true,
+        },
+        // 6: a process started after the last counted crash.
+        Row {
+            n: 6,
+            before: &[FIRST],
+            report: ("popup", &[(20, CRASH)], &[11, 20], &[]),
+            whose: Whose::Crash,
+            counted: true,
+        },
+        // 7: only processes running at the last counted crash, to a web view not told of it.
+        Row {
+            n: 7,
+            before: &[FIRST],
+            report: ("popup", &[(11, CRASH)], &[11, 20], &[]),
+            whose: Whose::Crash,
+            counted: false,
+        },
+        // 8: nothing new, to a web view not told of the last ending.
+        Row {
+            n: 8,
+            before: &[FIRST],
+            report: ("island", &[], &[10, 11], &[]),
+            whose: Whose::Crash,
+            counted: false,
+        },
+        // 9: nothing new, to a web view told already, no recycle.
+        Row {
+            n: 9,
+            before: &[FIRST],
+            report: ("dock", &[], &[20], &[]),
+            whose: Whose::Crash,
+            counted: true,
+        },
+        // 10: nothing new, to a web view told already, a recycle under way.
+        Row {
+            n: 10,
+            before: &[FIRST],
+            report: ("dock", &[], &[20], &[20]),
+            whose: Whose::Crash,
+            counted: false,
+        },
+        // 11: nothing new, nothing decided yet, no recycle.
+        Row {
+            n: 11,
+            before: &[],
+            report: ("dock", &[], &[10], &[]),
+            whose: Whose::Crash,
+            counted: true,
+        },
+        // 12: nothing new, nothing decided yet, a recycle under way.
+        Row {
+            n: 12,
+            before: &[],
+            report: ("dock", &[], &[10], &[10]),
+            whose: Whose::Recycle,
+            counted: false,
+        },
+        // 13: a process, to a web view told already, though it ran at the last crash.
+        Row {
+            n: 13,
+            before: &[FIRST],
+            report: ("dock", &[(11, CRASH)], &[11, 20], &[]),
+            whose: Whose::Crash,
+            counted: true,
+        },
+    ];
+
+    /// One case per row of the rules table, played through the reports as
+    /// the app does. In every row a page that isn't the recycle's blank
+    /// loads again, and the recycle's blank is left to the recycle.
+    #[test]
+    fn every_row_of_the_rules_table() {
+        let at = Instant::now();
+        let later = at + Duration::from_hours(3);
+        for row in &ROWS {
+            let mut reports = Reports::new();
+            for (label, exited, running, ended) in row.before {
+                let _ = reports.judge(label, at, exited, running, ended);
+            }
+            let (label, exited, running, ended) = row.report;
+            let judged = reports.judge(label, later, exited, running, ended);
+            let n = row.n;
+            assert_eq!(
+                (judged.whose, judged.counted),
+                (row.whose, row.counted),
+                "row {n}"
+            );
+            assert_eq!(
+                act(judged.answer, false),
+                Act::LoadAgain,
+                "row {n}, a page shown"
+            );
+            assert_eq!(
+                act(judged.answer, true),
+                Act::LeftToRecycle,
+                "row {n}, the recycle's blank"
+            );
+        }
+    }
+
+    /// Rows 14 and 15: more than three counted crashes within the window
+    /// quit (the app's exit puts the taskbar back); older ones are
+    /// forgotten.
+    #[test]
+    fn rows_fourteen_and_fifteen_quit_within_the_window() {
+        let at = Instant::now();
+        let mut reports = Reports::new();
+        for n in 0..3 {
+            let judged = reports.judge("dock", at, &[(10 + n, 0xC000_0005)], &[10 + n], &[]);
+            assert_eq!(act(judged.answer, false), Act::LoadAgain);
+        }
+        let fourth = reports.judge("dock", at, &[(20, 0xC000_0005)], &[20], &[]);
+        assert_eq!(act(fourth.answer, false), Act::Quit);
+        assert_eq!(act(fourth.answer, true), Act::Quit);
+        let mut reports = Reports::new();
+        for n in 0..3 {
+            let _ = reports.judge("dock", at, &[(10 + n, 0xC000_0005)], &[10 + n], &[]);
+        }
+        let past = at + CRASH_WINDOW + Duration::from_secs(1);
+        let fourth = reports.judge("dock", past, &[(20, 0xC000_0005)], &[20], &[]);
+        assert_eq!(act(fourth.answer, false), Act::LoadAgain);
     }
 }

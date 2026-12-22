@@ -1,3 +1,4 @@
+import "../design/allIcons";
 import type { ComponentType, PointerEvent as ReactPointerEvent } from "react";
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "../design/Icon";

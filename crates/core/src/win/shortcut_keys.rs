@@ -10,7 +10,7 @@
 //! program without administrator rights), so Explorer has them as before.
 
 use std::cell::{Cell, OnceCell};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::sync::mpsc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -28,7 +28,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, DispatchMessageW, GetMessageW, HC_ACTION, HHOOK, KBDLLHOOKSTRUCT, KillTimer,
     LLKHF_EXTENDED, LLKHF_INJECTED, LLKHF_UP, MSG, PM_NOREMOVE, PeekMessageW, PostThreadMessageW,
-    SetTimer, SetWindowsHookExW, UnhookWindowsHookEx, WH_KEYBOARD_LL, WM_QUIT,
+    SetTimer, SetWindowsHookExW, UnhookWindowsHookEx, WH_KEYBOARD_LL, WM_APP, WM_QUIT,
 };
 
 use crate::alt_tab::{ANSWER_WITHIN, AltKeys, AltVerdict, SwitchKey};
@@ -53,6 +53,12 @@ pub enum Pressed {
 }
 
 type OnPress = Box<dyn Fn(Pressed)>;
+
+/// Told to the hook thread: install the hook again, in front.
+const REARM: u32 = WM_APP + 1;
+/// The hook in place now (0: none). The hook thread swaps it on
+/// [`KeyHook::rearm`]; dropping [`KeyHook`] takes it out.
+static HOOK: AtomicIsize = AtomicIsize::new(0);
 
 /// "Use Kaleo's Alt+Tab" is on. Off, Alt+Tab is never touched.
 static ALT_TAB: AtomicBool = AtomicBool::new(false);
@@ -89,7 +95,6 @@ thread_local! {
 /// The installed hook. Dropping it removes the hook and ends its thread.
 #[derive(Debug)]
 pub struct KeyHook {
-    hook: isize,
     thread_id: u32,
     thread: Option<JoinHandle<()>>,
 }
@@ -110,24 +115,54 @@ impl KeyHook {
                 return None;
             }
         };
-        let Ok(Some((hook, thread_id))) = told.recv_timeout(INSTALL_WAIT) else {
+        let Ok(Some(thread_id)) = told.recv_timeout(INSTALL_WAIT) else {
             warn!("shortcuts: Windows refused the keyboard hook");
             return None;
         };
         Some(Self {
-            hook,
             thread_id,
             thread: Some(thread),
         })
+    }
+
+    /// Installs the hook again, in front of every keyboard hook installed
+    /// since, and back if Windows removed it for answering late. Called
+    /// when the dock takes the keyboard: CI found a Windows-key press after
+    /// that reaching Windows without the hook seeing it. Done on the hook
+    /// thread between key events, so no key is seen twice or missed, and
+    /// what the hook knows of the held keys carries over.
+    pub fn rearm(&self) {
+        // SAFETY: posting to the hook thread's own queue, made before it
+        // reported in.
+        if let Err(err) = unsafe { PostThreadMessageW(self.thread_id, REARM, WPARAM(0), LPARAM(0)) }
+        {
+            warn!(%err, "shortcuts: the hook was not put back in front");
+        }
+    }
+}
+
+/// Installs the keyboard hook on this thread.
+fn hook_in(module: Option<HINSTANCE>) -> windows::core::Result<HHOOK> {
+    // SAFETY: a global low-level hook; its procedure lives for the program
+    // and runs on this thread.
+    unsafe { SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard_proc), module, 0) }
+}
+
+/// Removes `hook` (0: none).
+fn hook_out(hook: isize) {
+    if hook == 0 {
+        return;
+    }
+    // SAFETY: a hook this module installed and still holds, removed once:
+    // whoever swaps it out of `HOOK` removes it.
+    if let Err(err) = unsafe { UnhookWindowsHookEx(HHOOK(hook as _)) } {
+        warn!(%err, "shortcuts: removing the keyboard hook failed");
     }
 }
 
 impl Drop for KeyHook {
     fn drop(&mut self) {
-        // SAFETY: the hook this value installed, removed once.
-        if let Err(err) = unsafe { UnhookWindowsHookEx(HHOOK(self.hook as _)) } {
-            warn!(%err, "shortcuts: removing the keyboard hook failed");
-        }
+        hook_out(HOOK.swap(0, Ordering::SeqCst));
         // SAFETY: posting to the hook thread's own queue, made before it
         // reported in.
         let posted = unsafe { PostThreadMessageW(self.thread_id, WM_QUIT, WPARAM(0), LPARAM(0)) };
@@ -146,25 +181,17 @@ impl Drop for KeyHook {
 
 /// The hook thread: installs, reports, then sleeps in `GetMessageW` (the
 /// hook is called from inside it) until told to end.
-fn run(on_press: OnPress, tell: &mpsc::Sender<Option<(isize, u32)>>) {
+fn run(on_press: OnPress, tell: &mpsc::Sender<Option<u32>>) {
     let _ = ON_PRESS.with(|cell| cell.set(on_press));
     let mut msg = MSG::default();
     // SAFETY: `msg` is a valid out-pointer. Makes this thread's message
     // queue now, so the quit can be posted as soon as the hook is in.
     let _ = unsafe { PeekMessageW(&raw mut msg, None, 0, 0, PM_NOREMOVE) };
     // SAFETY: the module of our own exe, which lives as long as the process.
-    let module = unsafe { GetModuleHandleW(None) }.ok();
-    // SAFETY: a global low-level hook; its procedure lives for the program
-    // and runs on this thread.
-    let hook = unsafe {
-        SetWindowsHookExW(
-            WH_KEYBOARD_LL,
-            Some(keyboard_proc),
-            module.map(|module| HINSTANCE(module.0)),
-            0,
-        )
-    };
-    let hook = match hook {
+    let module = unsafe { GetModuleHandleW(None) }
+        .ok()
+        .map(|module| HINSTANCE(module.0));
+    let hook = match hook_in(module) {
         Ok(hook) => hook,
         Err(err) => {
             warn!(%err, "shortcuts: SetWindowsHookExW failed");
@@ -174,18 +201,38 @@ fn run(on_press: OnPress, tell: &mpsc::Sender<Option<(isize, u32)>>) {
     };
     // SAFETY: plain call.
     let thread_id = unsafe { GetCurrentThreadId() };
-    let _ = tell.send(Some((hook.0 as isize, thread_id)));
+    HOOK.store(hook.0 as isize, Ordering::SeqCst);
+    let _ = tell.send(Some(thread_id));
     // SAFETY: `msg` is a valid out-pointer; this thread's own queue.
     while unsafe { GetMessageW(&raw mut msg, None, 0, 0) }.as_bool() {
+        if msg.message == REARM {
+            rearm(module);
+            continue;
+        }
         // The answer timer's WM_TIMER runs its procedure from here.
         // SAFETY: a message this thread's queue just gave.
         unsafe { DispatchMessageW(&raw const msg) };
     }
+    hook_out(HOOK.swap(0, Ordering::SeqCst));
     // Removed while a Windows key or Alt is still down after a shortcut or
     // the switcher: its release would open Start or the window's menu bar,
     // so it is masked now.
     if KEYS.with(Cell::get).needs_mask() || ALT.with(Cell::get).needs_mask() {
         mask();
+    }
+}
+
+/// On the hook thread: the new hook goes in before the old one comes out,
+/// and no key event is delivered in between (only `GetMessageW` delivers
+/// them), so none is seen twice or missed.
+fn rearm(module: Option<HINSTANCE>) {
+    match hook_in(module) {
+        Ok(hook) => match HOOK.swap(hook.0 as isize, Ordering::SeqCst) {
+            // Taken out meanwhile (the app is ending): this one goes too.
+            0 => hook_out(HOOK.swap(0, Ordering::SeqCst)),
+            old => hook_out(old),
+        },
+        Err(err) => warn!(%err, "shortcuts: the hook was not put back in front"),
     }
 }
 

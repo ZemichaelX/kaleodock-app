@@ -1,5 +1,6 @@
 // The Alarm widget's state (Figma 171:718): alarms by the PC's clock. The
 // core rings them (LocalCore.setRings), so they ring while the page sleeps.
+import type { AlarmAnswer } from "./core";
 import type { Store } from "./store";
 import { DAY, HOUR, MINUTE } from "./when";
 
@@ -26,7 +27,6 @@ export interface Alarms {
 export const MOST_ALARMS = 4;
 /** How long an alarm rings if nobody stops it; the core stops there too (ring.rs). */
 export const RINGS_FOR = MINUTE;
-export const SNOOZE = 10 * MINUTE;
 export const EVERY_DAY: readonly number[] = [0, 1, 2, 3, 4, 5, 6];
 
 export const alarmStore: Store<Alarms> = {
@@ -138,12 +138,14 @@ export function toggleDay(alarm: Alarm, day: number, now: number): Alarm {
   return turn({ ...alarm, days }, alarm.on, now);
 }
 
-export function stop(alarms: Alarms, now: number): Alarms {
-  return { ...alarms, stopped: now, snoozed: null };
-}
-
-export function snoozeRing(alarms: Alarms, ring: Ringing, now: number): Alarms {
-  return { ...alarms, stopped: now, snoozed: { id: ring.alarm.id, at: Math.floor(now / MINUTE) * MINUTE + SNOOZE } };
+/** `alarms` once the ring was stopped or snoozed; as they are if they knew. */
+export function answered(alarms: Alarms, { at, ring, again }: AlarmAnswer): Alarms {
+  if (at <= alarms.stopped) return alarms;
+  // Without a ring in the core, the one the widget showed then.
+  const rang = ring === null ? ringingNow(alarms, at) : comingRings(alarms, ring - 1).find((one) => one.at === ring);
+  // Another alarm's snooze goes on.
+  const waits = alarms.snoozed && alarms.snoozed.at > at ? alarms.snoozed : null;
+  return { ...alarms, stopped: at, snoozed: again !== null && rang ? { id: rang.alarm.id, at: again } : waits };
 }
 
 /** The first ring of all the Alarm widgets' alarms. */

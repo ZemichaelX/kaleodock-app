@@ -26,7 +26,7 @@ function editedText({ edited }: Note, calendar: CalendarView, now: number): stri
 function Item({ item, takeKeyboard, onTick, onWrite }: { item: NoteItem; takeKeyboard: () => void; onTick: () => void; onWrite: (text: string) => void }) {
   const [text, setText] = useState<string | null>(null);
   return (
-    <span className="kl-item" role="listitem" data-done={item.done ? "" : undefined}>
+    <span className="kl-item" role="listitem" aria-label={item.text} data-done={item.done ? "" : undefined}>
       <button type="button" role="checkbox" className="kl-plain kl-round" aria-checked={item.done} aria-label={item.text} onClick={onTick}>
         {item.done ? <Glyph name="check" size={12} /> : null}
       </button>
@@ -108,10 +108,11 @@ function AllNotes({ size, calendar, notes, now, onOpen, onNew, onRemove, onClose
       </span>
       <span className="kl-scroll" role="list">
         {notes.map((note) => (
-          <span key={note.id} className="kl-note-row" role="listitem">
+          <span key={note.id} className="kl-note-row" role="listitem" aria-label={isBlank(note) ? "New note" : lineOf(note)}>
             <button
               type="button"
               className="kl-choice kd-w-label"
+              aria-label={[isBlank(note) ? "New note" : lineOf(note), size === "S" || note.edited === null ? "" : editedText(note, calendar, now)].filter(Boolean).join(", ")}
               onClick={() => {
                 onOpen(note.id);
               }}
