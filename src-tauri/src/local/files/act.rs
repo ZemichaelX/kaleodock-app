@@ -12,8 +12,9 @@ use windows::Win32::System::Ole::{
     OleFlushClipboard, OleInitialize, OleSetClipboard, OleUninitialize,
 };
 use windows::Win32::UI::Shell::{
-    BHID_DataObject, FOS_ALLOWMULTISELECT, FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FileOpenDialog,
-    IFileOpenDialog, IShellItem, SHCreateItemFromParsingName, SIGDN_FILESYSPATH,
+    BHID_DataObject, FILEOPENDIALOGOPTIONS, FOS_ALLOWMULTISELECT, FOS_FILEMUSTEXIST,
+    FOS_FORCEFILESYSTEM, FOS_PICKFOLDERS, FileOpenDialog, IFileOpenDialog, IShellItem,
+    SHCreateItemFromParsingName, SIGDN_FILESYSPATH,
 };
 use windows::core::HSTRING;
 
@@ -142,24 +143,33 @@ pub fn pin_dropped() {
 /// Lets the user pick files in Windows' own dialog, and pins them.
 pub fn pin_picked() {
     let _com = Com::enter();
-    match pick() {
+    match pick("Pin files", "Pin", FOS_FILEMUSTEXIST | FOS_ALLOWMULTISELECT) {
         Ok(paths) => pins::add(paths),
         // Cancel is an error to Windows.
         Err(err) => tracing::debug!(%err, "pinned files: none picked"),
     }
 }
 
-fn pick() -> windows::core::Result<Vec<PathBuf>> {
+/// Lets the user pick a folder in Windows' own dialog.
+pub fn pick_folder(title: &str) -> Option<PathBuf> {
+    let _com = Com::enter();
+    pick(title, "Choose", FOS_PICKFOLDERS).ok()?.pop()
+}
+
+fn pick(
+    title: &str,
+    yes: &str,
+    options: FILEOPENDIALOGOPTIONS,
+) -> windows::core::Result<Vec<PathBuf>> {
     // SAFETY: plain creation on a thread with COM.
     let dialog: IFileOpenDialog =
         unsafe { CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER) }?;
-    let options = FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST | FOS_ALLOWMULTISELECT;
     // SAFETY: a live dialog.
-    unsafe { dialog.SetOptions(options) }?;
-    // SAFETY: a static string.
-    unsafe { dialog.SetTitle(windows::core::w!("Pin files")) }?;
+    unsafe { dialog.SetOptions(FOS_FORCEFILESYSTEM | options) }?;
+    // SAFETY: a live dialog, which copies the string.
+    unsafe { dialog.SetTitle(&HSTRING::from(title)) }?;
     // SAFETY: as above.
-    unsafe { dialog.SetOkButtonLabel(windows::core::w!("Pin")) }?;
+    unsafe { dialog.SetOkButtonLabel(&HSTRING::from(yes)) }?;
     // SAFETY: a live dialog, with no window of ours above it.
     unsafe { dialog.Show(None) }?;
     // SAFETY: it closed with a choice.

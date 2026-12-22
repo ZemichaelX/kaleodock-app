@@ -4,17 +4,20 @@
 
 pub mod activity;
 pub mod bluetooth;
+pub mod claude;
 pub mod com;
 pub mod cover;
 pub mod evening;
 pub mod files;
 pub mod find;
 pub mod games;
+pub mod git;
 pub mod launch;
 pub mod nearby;
 pub mod network;
 pub mod oneshot;
 pub mod played;
+pub mod ports;
 pub mod quiet_until;
 pub mod registry;
 pub mod ring;

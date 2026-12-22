@@ -119,3 +119,12 @@
 .kl-tile-launch {
   padding: 0;
 }
+
+/* The dot of a running server (Figma 80:133). */
+.kl-server-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--kd-state-up);
+}

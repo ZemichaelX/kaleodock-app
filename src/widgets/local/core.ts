@@ -359,6 +359,70 @@ export type WebSearch = "google" | "bing" | "duckDuckGo";
 /** What nothing else in the app does yet: the lock screen, sleep, emptying the clipboard, a File Explorer window. */
 export type OneShot = "lock" | "sleep" | "forget" | "explorer";
 
+/** A file that isn't as in the last commit; no lines for a picture. */
+export interface RepoChange {
+  path: string;
+  lines: { added: number; removed: number } | null;
+}
+
+/** A folder git keeps track of (src-tauri/src/local/git). */
+export interface Repo {
+  /** The folder's name. */
+  name: string;
+  /** The branch, or the start of the commit's id without one. */
+  branch: string;
+  /** Not on any branch. */
+  loose: boolean;
+  /** What it is compared with: "main", or "origin" on that one itself. */
+  base: string | null;
+  /** Commits only this branch has, and only the other one, as last fetched. */
+  apart: { ahead: number; behind: number } | null;
+  /** Null when the folder is too big to look through. */
+  changed: number | null;
+  files: readonly RepoChange[];
+  last: { title: string; author: string; mine: boolean; at: number } | null;
+}
+
+/** By the folder asked for; null where there is no repository. */
+export type Repos = Readonly<Record<string, Repo | null>>;
+
+/** A program that waits for connections (src-tauri/src/local/ports.rs). */
+export interface Port {
+  port: number;
+  pid: number;
+  /** "node" */
+  program: string;
+  /** "next dev", when that says more. */
+  runs: string | null;
+  /** Its project's folder. */
+  project: string | null;
+  /** When it was started. */
+  since: number | null;
+  kind: "web" | "database" | "other";
+  /** Something a developer would have started. */
+  dev: boolean;
+  /** One of Windows' own. */
+  windows: boolean;
+  /** It can't be stopped from here. */
+  locked: boolean;
+}
+
+/** `cached` were read again from the cache, which counts far less. */
+export interface Tokens {
+  tokens: number;
+  cached: number;
+}
+
+/** What Claude Code used on this PC (src-tauri/src/local/claude.rs). */
+export interface ClaudeUse {
+  /** False when it was never used here. */
+  found: boolean;
+  /** By the quarter of an hour, over two weeks, the oldest first. */
+  quarters: readonly (Tokens & { at: number })[];
+  /** The five hours going on. */
+  block: (Tokens & { from: number; to: number }) | null;
+}
+
 /** What the local widgets ask of the core. Everything else they work out in the page. */
 export interface LocalCore {
   /** The widgets window takes the keyboard, so a field gets the typing. */
@@ -507,4 +571,18 @@ export interface LocalCore {
     read: () => Promise<{ muted: boolean | null }>;
     mute: (muted: boolean) => void;
   };
+  git?: {
+    /** The folders asked for, one a line. */
+    read: (folders: string) => Promise<Repos | null>;
+    /** Windows' own dialog for a folder; null when it is closed. */
+    pick: () => Promise<string | null>;
+  };
+  ports?: {
+    read: () => Promise<Port[] | null>;
+    /** Opens the page of a port on this PC. */
+    open: (port: number) => void;
+    /** Ends the program, if it still is the one that was shown. */
+    stop: (port: Port) => Promise<boolean>;
+  };
+  readClaude?: () => Promise<ClaudeUse | null>;
 }
