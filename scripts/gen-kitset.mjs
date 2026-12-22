@@ -92,6 +92,8 @@ const USED = {
   "calendar-week": ["line", [20]],
   // The Memory widget's heading (Figma 1041:3572).
   memory: ["line", [16]],
+  // The CPU widget's heading (Figma 994:3299).
+  cpu: ["line", [16]],
 };
 
 // The Kitset stroke at each file size (design/kitset/README.md).

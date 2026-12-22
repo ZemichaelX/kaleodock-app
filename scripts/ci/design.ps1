@@ -1124,7 +1124,7 @@ function Test-TrayTiles {
 
 # The desktop widgets (step 7) from saved layouts, in two sets that each
 # fit a 125% screen: the time widgets (Date, Analog clock and Week number at
-# S, M and L), then the system ones (Memory at S, M and L). Each is shot
+# S, M and L), then the system ones (Memory and CPU at S, M and L). Each is shot
 # over both wallpapers at 100% and 125%. Then what a shot can't show:
 # Narrator has each widget's name, a click away from the widgets reaches
 # the desktop and one on a widget reaches the widget, an app window over a
@@ -1151,11 +1151,14 @@ function Test-Widgets {
         }
         [pscustomobject]@{
             Shot = 'c-system'
-            Names = @('Memory widget')
+            Names = @('Memory widget', 'CPU widget')
             Items = @(
                 [pscustomobject]@{ id = 1; kind = 'memory'; size = 'S'; x = 24; y = 24 }
                 [pscustomobject]@{ id = 2; kind = 'memory'; size = 'M'; x = 204; y = 24 }
                 [pscustomobject]@{ id = 3; kind = 'memory'; size = 'L'; x = 564; y = 24 }
+                [pscustomobject]@{ id = 4; kind = 'cpu'; size = 'S'; x = 24; y = 384 }
+                [pscustomobject]@{ id = 5; kind = 'cpu'; size = 'M'; x = 204; y = 384 }
+                [pscustomobject]@{ id = 6; kind = 'cpu'; size = 'L'; x = 924; y = 24 }
             )
         }
     )
@@ -1198,13 +1201,14 @@ function Test-Widgets {
                         if ($set.Shot -eq 'a') {
                             Save-Region $area.Left $area.Top ($area.Left + [int](1480 * $scale)) ($area.Top + [int](760 * $scale)) "$script:prefix-a-all"
                         } else {
-                            # The system widgets read the PC: each shows a share
-                            # in use ("61%"), and the L one lists the apps using
-                            # the most, before the shot is taken.
+                            # The system widgets read the PC before the shot:
+                            # Memory M and L and the three CPU widgets each show
+                            # a share ("61%", "24%"), and Memory L lists the apps
+                            # using the most.
                             try {
                                 Wait-Until -TimeoutMs 10000 -What 'a memory reading' -Condition {
                                     $script:texts = @($root.FindAll($Tree::Descendants, [Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name } | Where-Object { $_ })
-                                    @($script:texts | Where-Object { $_ -match '^\d{1,3}%$' }).Count -ge 2 -and @($script:texts | Where-Object { $_ -match '^\d+([.,]\d)? (GB|MB)$' }).Count -ge 3
+                                    @($script:texts | Where-Object { $_ -match '^\d{1,3}%$' }).Count -ge 5 -and @($script:texts | Where-Object { $_ -match '^\d+([.,]\d)? (GB|MB)$' }).Count -ge 3
                                 } | Out-Null
                             } catch {
                                 # What Narrator saw and what the widgets said, so
@@ -1213,7 +1217,7 @@ function Test-Widgets {
                                 (Read-LogSince $logAt) -split "`n" | Where-Object { $_ -match 'widgets' } | Select-Object -Last 15 | ForEach-Object { Write-Host "    log | $_" }
                                 throw
                             }
-                            Save-Region $area.Left $area.Top ($area.Left + [int](940 * $scale)) ($area.Top + [int](400 * $scale)) "$script:prefix-$($set.Shot)"
+                            Save-Region $area.Left $area.Top ($area.Left + [int](1300 * $scale)) ($area.Top + [int](590 * $scale)) "$script:prefix-$($set.Shot)"
                         }
                         foreach ($name in $set.Names) {
                             $found = $root.FindAll($Tree::Descendants, (New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, $name)))

@@ -5,7 +5,8 @@
    Date: Figma 169:2945 (S), 169:2949 (M), 169:2982 (L).
    Analog clock: Figma 169:35 (S), 169:103 (M), 169:177 (L).
    Week number: Figma 171:1257 (S), 171:1319 (M), 171:1390 (L).
-   Memory: Figma 210:691 (S), 210:706 (M), 210:731 (L). */
+   Memory: Figma 210:691 (S), 210:706 (M), 210:731 (L).
+   CPU: Figma 64:681 (S), 64:692 (M), 64:721 (L). */
 
 .kd-desktop {
   position: fixed;
@@ -717,4 +718,178 @@
 /* Until the first reading the layout stands, with nothing in it. */
 .kd-mem[data-waiting] .kd-mem-bar > span:not([data-part="free"]) {
   width: 0;
+}
+
+/* CPU. */
+.kd-cpu {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+}
+
+.kd-cpu-l {
+  gap: 16px;
+}
+
+.kd-cpu-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+
+.kd-cpu-figure {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.kd-cpu-spark {
+  display: block;
+  flex: none;
+  width: 100%;
+  overflow: visible;
+}
+
+.kd-cpu-spark-line {
+  fill: none;
+  stroke: var(--kd-accent-mark);
+  stroke-width: 1.5px;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.kd-cpu-spark-area {
+  fill: var(--kd-accent-mark);
+  opacity: 0.2;
+}
+
+.kd-cpu-m-body {
+  display: flex;
+  flex: 1 0 0;
+  align-items: flex-end;
+  gap: 16px;
+  min-height: 0;
+  overflow: clip;
+}
+
+.kd-cpu-m-load {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 4px;
+  width: 136px;
+  height: 100%;
+}
+
+.kd-cpu-meters {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  height: 100%;
+}
+
+.kd-cpu-meter {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.kd-cpu-meter-text {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.kd-cpu-meter-text .kd-w-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--kd-ink-primary);
+}
+
+.kd-cpu-meter-track {
+  position: relative;
+  height: 4px;
+  overflow: clip;
+  border-radius: var(--kd-radius-pill);
+  background: var(--kd-fill-track);
+}
+
+.kd-cpu-meter-track > span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: calc(100% * var(--kd-share, 0));
+  border-radius: var(--kd-radius-pill);
+  background: var(--kd-accent-mark);
+}
+
+.kd-cpu-l-body {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  overflow: clip;
+}
+
+.kd-cpu-l-load {
+  display: flex;
+  flex: none;
+  align-items: flex-end;
+  justify-content: space-between;
+}
+
+.kd-cpu-per-core {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.kd-cpu-per-core-head {
+  display: flex;
+  justify-content: space-between;
+}
+
+.kd-cpu-cores {
+  display: flex;
+  justify-content: space-between;
+}
+
+.kd-cpu-core {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.kd-cpu-core-track {
+  position: relative;
+  width: 10px;
+  height: 36px;
+  overflow: clip;
+  border-radius: var(--kd-radius-pill);
+  background: var(--kd-fill-track);
+}
+
+.kd-cpu-core-track > span {
+  position: absolute;
+  inset: auto 0 0 0;
+  height: calc(100% * var(--kd-share, 0));
+  border-radius: var(--kd-radius-pill);
+  background: var(--kd-accent-mark);
+}
+
+.kd-cpu-core[data-peak] .kd-w-caption {
+  color: var(--kd-ink-primary);
 }

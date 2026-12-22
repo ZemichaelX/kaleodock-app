@@ -250,6 +250,11 @@ export const commands = {
 	 */
 	readMemory: (apps: number, options?: InvokeOptions) => __TAURI_INVOKE<MemoryView_Serialize | null>("read_memory", { apps }, options),
 	/**
+	 *  The processor now; `apps` asks for the busiest app too. Read off the
+	 *  main thread, on the widgets' reader.
+	 */
+	readCpu: (apps: boolean, options?: InvokeOptions) => __TAURI_INVOKE<CpuView_Serialize | null>("read_cpu", { apps }, options),
+	/**
 	 *  The window under a dragged icon from the other window shows it would
 	 *  land at `slot` (`null`: nowhere).
 	 */
@@ -434,6 +439,69 @@ export type ControlView_Serialize = {
 	outputs: OutputView[],
 	/**  Kaleo's own warm tint is on. */
 	warmScreen: boolean,
+};
+
+/**  The app using the most processor time. */
+export type CpuApp = {
+	name: string,
+	/**  Its share of the whole PC's processor time, 0 to 100. */
+	percent: number,
+};
+
+/**  The busiest core. */
+export type CpuPeak = {
+	percent: number,
+	/**  Counted from 1, as the bars are labelled. */
+	core: number,
+};
+
+/**  The processor for the CPU widget. Loads are 0 to 100. */
+export type CpuView = CpuView_Serialize | CpuView_Deserialize;
+
+/**  The processor for the CPU widget. Loads are 0 to 100. */
+export type CpuView_Deserialize = {
+	percent: number,
+	/**  One bar per core, or per run of cores on a PC with many. */
+	cores: number[],
+	/**  How many cores each bar stands for. */
+	coresPerBar: number,
+	/**  Logical processors. */
+	coreCount: number,
+	peak?: CpuPeak | null,
+	/**  The speed now, MHz, when Windows says. */
+	mhz?: number | null,
+	/**  The GPU's load, when the PC reports it. */
+	gpu?: number | null,
+	/**  The busiest app, when asked for and known (from the second reading). */
+	top?: CpuApp | null,
+	memoryInUseMb: number,
+	memoryInstalledMb: number,
+	memoryPercent: number,
+	/**  The last minute's loads, oldest first, one every reading. */
+	history: number[],
+};
+
+/**  The processor for the CPU widget. Loads are 0 to 100. */
+export type CpuView_Serialize = {
+	percent: number,
+	/**  One bar per core, or per run of cores on a PC with many. */
+	cores: number[],
+	/**  How many cores each bar stands for. */
+	coresPerBar: number,
+	/**  Logical processors. */
+	coreCount: number,
+	peak: CpuPeak | null,
+	/**  The speed now, MHz, when Windows says. */
+	mhz: number | null,
+	/**  The GPU's load, when the PC reports it. */
+	gpu: number | null,
+	/**  The busiest app, when asked for and known (from the second reading). */
+	top: CpuApp | null,
+	memoryInUseMb: number,
+	memoryInstalledMb: number,
+	memoryPercent: number,
+	/**  The last minute's loads, oldest first, one every reading. */
+	history: number[],
 };
 
 /**  One app in the dock: pinned, running or both. */
@@ -1073,7 +1141,7 @@ export type TrayView_Serialize = {
 };
 
 /**  A widget kind, as the UI sees it. */
-export type WidgetKind = "date" | "analogClock" | "weekNumber" | "memory";
+export type WidgetKind = "date" | "analogClock" | "weekNumber" | "memory" | "cpu";
 
 /**  A widget size: S 164 x 164, M 344 x 164, L 344 x 344 (DIP). */
 export type WidgetSize = "S" | "M" | "L";

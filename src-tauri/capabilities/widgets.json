@@ -13,6 +13,7 @@
     "allow-get-widgets",
     "allow-move-widget",
     "allow-open-widget-menu",
+    "allow-read-cpu",
     "allow-read-memory",
     "allow-widgets-drawn"
   ]

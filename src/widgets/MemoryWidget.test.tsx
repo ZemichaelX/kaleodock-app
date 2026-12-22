@@ -1,7 +1,8 @@
 import { act, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { MemoryView } from "../ipc/bindings";
-import { MemoryWidget, READ_EVERY, fullness } from "./MemoryWidget";
+import { MemoryWidget, fullness } from "./MemoryWidget";
+import { READ_EVERY } from "./useReading";
 
 // The Figma frames' reading: 16 GB, 61% in use, 9.8 in use, 3.2 cached,
 // 3.0 free, Chrome, Figma and VS Code using the most.
@@ -96,6 +97,28 @@ describe("Memory", () => {
       await Promise.resolve();
     });
     expect(read).toHaveBeenLastCalledWith(3);
+  });
+
+  it("shares one reading between widgets, asked with the most apps any lists", async () => {
+    vi.useFakeTimers();
+    const read = vi.fn<(apps: number) => Promise<MemoryView | null>>(() => Promise.resolve(reading));
+    const { getAllByText } = render(
+      <>
+        <MemoryWidget size="S" locale="en-GB" read={read} />
+        <MemoryWidget size="M" locale="en-GB" read={read} />
+        <MemoryWidget size="L" locale="en-GB" read={read} />
+      </>,
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(READ_EVERY);
+    });
+    // One read when they mount, then one a beat: never one per widget.
+    expect(read.mock.calls.length).toBeLessThanOrEqual(3);
+    expect(read).toHaveBeenLastCalledWith(3);
+    expect(getAllByText(/61%/).length).toBeGreaterThanOrEqual(2);
   });
 
   it("keeps its layout, empty, until the first reading", () => {
