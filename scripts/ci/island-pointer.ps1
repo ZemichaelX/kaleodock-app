@@ -350,10 +350,12 @@ function Get-Points($Surface) {
         Points = @(
             (& $point 'left end' ($left - $outside) $cy -1 0)
             (& $point 'right end' ($right + $outside) $cy 1 0)
-            (& $point 'above' $cx ($top - $outside) 0 -1)
+            # Along the top edge, not up: the surface is 16 DIP under the
+            # screen's top, and a drag must not leave the screen.
+            (& $point 'above' $cx ($top - $outside) 1 0)
             (& $point 'below' $cx ($bottom + $outside) 0 1)
-            (& $point 'top left curve' ($left + $radius - $reach) ($cy - $reach) -0.7 -0.7)
-            (& $point 'top right curve' ($right - $radius + $reach) ($cy - $reach) 0.7 -0.7)
+            (& $point 'top left curve' ($left + $radius - $reach) ($cy - $reach) -1 0)
+            (& $point 'top right curve' ($right - $radius + $reach) ($cy - $reach) 1 0)
             (& $point 'bottom left curve' ($left + $radius - $reach) ($cy + $reach) -0.7 0.7)
             (& $point 'bottom right curve' ($right - $radius + $reach) ($cy + $reach) 0.7 0.7)
         )
@@ -403,7 +405,7 @@ function Invoke-Action([string]$Action, $Point) {
             $step = 8 * (Get-DisplayScale)
             foreach ($n in 1..5) {
                 Start-Sleep -Milliseconds 40
-                Send-PointerTo ([int][math]::Round($Point.X + $Point.Dx * $step * $n)) ([int][math]::Round($Point.Y + $Point.Dy * $step * $n))
+                Send-PointerTo ([math]::Max(0, [int][math]::Round($Point.X + $Point.Dx * $step * $n))) ([math]::Max(0, [int][math]::Round($Point.Y + $Point.Dy * $step * $n)))
             }
             Start-Sleep -Milliseconds 40
             Send-Button L Up

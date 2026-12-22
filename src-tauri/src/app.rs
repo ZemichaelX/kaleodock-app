@@ -316,11 +316,10 @@ fn warm_up() -> ExitCode {
     }
 }
 
-/// Starts the Island and gives it its pointer sensor: the Island's window
-/// lets the pointer through, and the sensor watches its surface and hands
-/// the pointer over when it arrives, then guards the rest of the window
-/// and hands it back when it leaves. Its panel hears when it loses the
-/// keyboard.
+/// Starts the Island and gives it its pointer sensor. The Island's window
+/// never takes the pointer; the sensor takes it on the visible surface
+/// only, and the page is told what the pointer did there. Its panel hears
+/// when it loses the keyboard.
 #[cfg(windows)]
 fn start_island(app: &tauri::AppHandle) {
     crate::island::start(app);
