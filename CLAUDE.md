@@ -11,7 +11,7 @@ The marketing site lives in a separate repo (ZemichaelX/kaleodock-site). Match i
 - Never leave the user without a taskbar. Every way the app can exit (quit, crash, panic, kill, uninstall) must restore the Windows taskbar. Test this first and keep testing it.
 - Never modify Windows permanently. No registry hacks that survive the app, no Explorer patching.
 - No admin rights needed.
-- No telemetry, no account. Only the license check and the widgets the user turns on may go online.
+- No telemetry, no account. Only the license check, the update check and the widgets the user turns on may go online.
 - Idle budget: under 1% CPU and under 150MB RAM. Prefer Windows events over polling.
 - Never use pure white #FFFFFF in the UI. Never call a style "Liquid Glass" or "iOS".
 - Copy: short, specific, human. No exclamation marks, no em dashes, no "seamless", "unlock", "elevate".
