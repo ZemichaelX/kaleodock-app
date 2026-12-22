@@ -869,7 +869,8 @@ jobs:
 
   island-pointer:
     # The Island's window is larger than the Island and shows nothing
-    # around it, so it may take the pointer only on the Island's surface
+    # around it, so it never takes the pointer. A sensor shaped like the
+    # visible surface does, on a thread of its own, and tells the page
     # (docs/island-hover.md). On the bench build, with Do Not Disturb as
     # the live state and a window behind that logs everything the mouse
     # does on it: the pointer rests on the surface, moves to a point 3 px
@@ -877,14 +878,19 @@ jobs:
     # double-clicks, right-clicks, middle-clicks or drags there. The window
     # behind must get exactly that, in order, nothing lost, doubled or made
     # up. With the page alive, with the page hung (its script in a loop),
-    # while a recycle has the page gone, and on the reloaded page, at each
-    # display scale. On `next`, by hand, and on a PR that touches the
-    # Island (island-scope).
+    # with the app's own thread asleep, while a recycle has the page gone,
+    # and on the reloaded page, at each display scale; so must a finger's
+    # and a pen's tap, and a click while the surface is on its way between
+    # two shapes. A screen reader must find the Island's button under the
+    # pointer, and a click on it must work. Then the same in the gap of a
+    # split, and with the dock at a lower integrity level than the window
+    # behind (an admin's window). On `next`, by hand, and on a PR that
+    # touches the Island (island-scope).
     name: Island pointer (clicks, double-clicks and drags beside the Island reach the window behind)
     needs: [windows, island-scope]
     if: ${{ needs.island-scope.outputs.run == 'true' }}
     runs-on: windows-2025
-    timeout-minutes: 45
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -905,10 +911,17 @@ jobs:
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           ./scripts/ci/island-pointer.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -OutDir "$env:RUNNER_TEMP/island-pointer"
       - name: The same in the gap between two capsules
+        if: ${{ !cancelled() }}
         shell: pwsh
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           ./scripts/ci/island-pointer.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -OutDir "$env:RUNNER_TEMP/island-pointer/gap" -Gap
+      - name: The same over an admin's window (the dock at a lower integrity level)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/island-pointer.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -OutDir "$env:RUNNER_TEMP/island-pointer/lowered" -Lowered -Scales 100
       - uses: actions/upload-artifact@v4
         if: always()
         with:

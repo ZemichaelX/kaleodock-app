@@ -765,8 +765,17 @@ try {
         try {
             $backdrop = Start-Backdrop '#303A50' -EventLog $eventLog
             $logStart = Get-LogLength
-            $started = Start-Dock $dock 'renderer-limit,quiet-auto,recycle-now,island-hang'
+            $bench = 'renderer-limit,quiet-auto,recycle-now,island-hang'
+            $started = if ($Lowered) { Start-LoweredDock $dock $bench } else { Start-Dock $dock $bench }
             $process = $started.Process
+            # Who may take what: Windows keeps a lower process out of what
+            # the pointer does on a higher one's window.
+            $ours = Get-Level $process.Id
+            $behind = Get-Level $backdrop.Id
+            Note "$percent%: the dock runs at $($ours.Name) integrity (0x$('{0:x}' -f $ours.Level)), the window behind at $($behind.Name) (0x$('{0:x}' -f $behind.Level))."
+            if ($Lowered -and ($ours.Level -lt 0 -or $behind.Level -lt 0 -or $ours.Level -ge $behind.Level)) {
+                $failures.Add("$percent%: the dock is not at a lower integrity level than the window behind, so an admin's window behind was not tested")
+            }
             Start-Sleep -Seconds 6
             Send-Bench 'KaleoBench.QuietAuto.On'
             Wait-Until -TimeoutMs 30000 -What 'the Island showing Do Not Disturb' -Condition { Test-IslandShown } | Out-Null
@@ -823,6 +832,23 @@ try {
             $hovered = Get-HoveredPoints $logStart
             Note "$percent%: the hovered surface is $($hovered.Points[0].X + $outside) to $($hovered.Points[1].X - $outside) across; the points are $outside px outside it."
             Test-Points 'page alive' $hovered $hovered.Points
+            if ($Lowered) {
+                if ($process.HasExited) { $failures.Add("$percent%: the dock exited") }
+                continue
+            }
+
+            # Mid-way: only what is drawn and stays takes the pointer.
+            Test-MidWay 'opening' $compact $hovered
+            Test-MidWay 'closing' $compact $hovered
+
+            # A finger and a pen.
+            Test-Taps 'finger' $compact $hovered
+            Test-Taps 'finger' $compact $hovered $true
+            Test-Taps 'pen' $compact $hovered
+
+            # The app's own thread asleep, five seconds at a time.
+            Test-Frozen $compact $compact.Points[0]
+            Start-Sleep -Seconds 2
 
             # Page hung: its script runs a loop for half a minute. The
             # surface stays as it was drawn last, the compact one.
@@ -864,18 +890,15 @@ try {
             $again = Get-Points (Get-Surface $offset)
             Test-Points 'after the recycle' $again @($again.Points[1])
 
+            # Last, because it ends the live state: what a screen reader
+            # finds under the pointer, and a real click on it.
+            Test-Button $again
+
             if ($process.HasExited) { $failures.Add("$percent%: the dock exited") }
         } finally {
-            # The hook is never left in: as many out as in.
             Move-Pointer 5 ([int]([KaleoCi.Native]::GetSystemMetrics(1) / 2))
             Start-Sleep -Seconds 1
-            $whole = Read-LogSince $logStart
-            $in = ([regex]::Matches($whole, 'island: hook (installed|put back)')).Count
-            $out = ([regex]::Matches($whole, 'island: hook removed')).Count
-            # A hook put back replaces one that was in: it is not one more.
-            $in -= ([regex]::Matches($whole, 'island: hook put back')).Count
-            if ($in -ne $out) { $failures.Add("$percent%: the mouse hook was installed $in times and removed $out times") }
-            Note "$percent%: the mouse hook was installed $in times and removed $out times."
+            if ((Read-LogSince $logStart) -match 'island: hook') { $failures.Add("$percent%: the log speaks of a mouse hook: there must be none") }
             try { Send-Bench 'KaleoBench.QuietAuto.Off' } catch { Write-Host 'Do Not Disturb was not switched back by cue; the exit puts it back.' }
             Start-Sleep -Seconds 2
             if ($null -ne $process -and -not $process.HasExited) { Stop-Dock $dock $process }
@@ -902,9 +925,11 @@ $rows = @($checks | Group-Object Scale, Case, Action | ForEach-Object {
 $rows | Format-Table -AutoSize -Wrap | Out-String | Write-Host
 
 $judged = $Scales.Count - $unapplied
-# Per scale: at rest 1, page alive 8 x 5, page hung 2 x 5, page gone 1,
-# after the recycle 1 x 5. In the gap: at rest 1, alive 5, hung 5.
-$each = if ($Gap) { 11 } else { 57 }
+# Per scale: at rest 1, page alive 8 x 5, mid-way 2, a finger and a pen 5,
+# app frozen 5, page hung 2 x 5, page gone 1, after the recycle 1 x 5, the
+# button 2. In the gap: at rest 1, alive 5, hung 5. Lowered: at rest 1,
+# alive 8 x 5.
+$each = if ($Gap) { 11 } elseif ($Lowered) { 41 } else { 71 }
 $verdict = if ($failures.Count) {
     "FAIL: $($failures.Count) of $($checks.Count) checks: $(@($failures | Select-Object -First 12) -join ' | ')"
 } elseif ($judged -eq 0) {
@@ -912,15 +937,16 @@ $verdict = if ($failures.Count) {
 } elseif ($checks.Count -ne $each * $judged) {
     "FAIL: $($checks.Count) checks ran, not $($each * $judged)"
 } else {
-    "PASS: $($checks.Count) checks at $judged display scale(s): whatever the mouse did $outside px beside the Island's surface reached the window behind as it was done, with the page alive, hung, gone and reloaded"
+    "PASS: $($checks.Count) checks at $judged display scale(s): whatever the mouse did $outside px beside the Island's surface reached the window behind as it was done$(if ($Lowered) { ', the dock at a lower integrity level than that window' } elseif (-not $Gap) { ', with the page alive, hung, gone and reloaded and the app frozen; so did a finger and a pen, and a click mid-way; a screen reader finds the button' })"
 }
 Note $verdict
 
 $table = @('| Scale | Case | Thing | Passed | The window behind got |', '|---|---|---|---|---|')
 $table += $rows | ForEach-Object { "| $($_.Scale) | $($_.Case) | $($_.Action) | $($_.Passed) | $($_.Got) |" }
 if ($env:GITHUB_STEP_SUMMARY) {
-    @("### The Island's pointer$(if ($Gap) { ', the gap of a split' })", '', ($table -join "`n"), '', $verdict, '') | Out-File -Append $env:GITHUB_STEP_SUMMARY
+    @("### The Island's pointer$(if ($Gap) { ', the gap of a split' } elseif ($Lowered) { ', an admin window behind' })", '', ($table -join "`n"), '', ($summary -join "`n`n"), '') | Out-File -Append $env:GITHUB_STEP_SUMMARY
 }
-$checks | ConvertTo-Json | Set-Content (Join-Path $OutDir 'island-pointer.json')
-$summary | Set-Content (Join-Path $OutDir 'island-pointer.txt')
+$name = if ($Gap) { 'island-gap' } elseif ($Lowered) { 'island-lowered' } else { 'island-pointer' }
+$checks | ConvertTo-Json | Set-Content (Join-Path $OutDir "$name.json")
+$summary | Set-Content (Join-Path $OutDir "$name.txt")
 if ($verdict.StartsWith('FAIL')) { exit 1 }
