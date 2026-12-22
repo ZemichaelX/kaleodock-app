@@ -132,14 +132,46 @@ describe("Battery", () => {
     expect(wave.endsWith("L0,102Z")).toBe(true);
   });
 
-  it("reads again every two seconds", async () => {
+  it("shares one reading every ten seconds between the Battery widgets", async () => {
     vi.useFakeTimers();
     const read = vi.fn(() => Promise.resolve(reading));
-    render(<BatteryWidget size="S" calendar={gb} read={read} openSaver={vi.fn()} />);
+    render(
+      <>
+        <BatteryWidget size="S" calendar={gb} read={read} openSaver={vi.fn()} />
+        <BatteryWidget size="M" calendar={gb} read={read} openSaver={vi.fn()} />
+      </>,
+    );
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(2000);
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(read).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000);
     });
     expect(read).toHaveBeenCalledTimes(2);
     vi.useRealTimers();
+  });
+
+  it("reads at once when the charger goes in or out, and stops listening with the widget", async () => {
+    const battery = new EventTarget();
+    Object.defineProperty(navigator, "getBattery", { configurable: true, value: () => Promise.resolve(battery) });
+    try {
+      const read = vi.fn(() => Promise.resolve(reading));
+      const { unmount } = render(<BatteryWidget size="S" calendar={gb} read={read} openSaver={vi.fn()} />);
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(read).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        battery.dispatchEvent(new Event("chargingchange"));
+        await Promise.resolve();
+      });
+      expect(read).toHaveBeenCalledTimes(2);
+      unmount();
+      battery.dispatchEvent(new Event("chargingchange"));
+      expect(read).toHaveBeenCalledTimes(2);
+    } finally {
+      Reflect.deleteProperty(navigator, "getBattery");
+    }
   });
 });

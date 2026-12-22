@@ -32,10 +32,11 @@ export const status: ObsStatus = {
     freeBytes: 212 * 1024 ** 3,
     diskBytes: 1000 * 1024 ** 3,
   },
-  scene: "Gameplay",
+  scene: "Fieldnote demo",
   video: "1080p 60",
   targetKbps: 6000,
   encoder: "NVENC",
   format: "MKV",
   disk: "C",
+  longestMs: 5_048_000,
 };

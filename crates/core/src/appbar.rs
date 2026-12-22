@@ -255,6 +255,21 @@ pub fn proposed_band(monitor: Rect, edge: Edge, thickness_px: i32) -> Rect {
     band
 }
 
+/// What is left of `monitor` beside a dock whose band on `edge` is
+/// `thickness_px` deep: the work area once the dock has its band and the
+/// taskbar takes no room.
+#[must_use]
+pub fn area_beside(monitor: Rect, edge: Edge, thickness_px: i32) -> Rect {
+    let mut area = monitor;
+    match edge {
+        Edge::Bottom => area.bottom -= thickness_px,
+        Edge::Top => area.top += thickness_px,
+        Edge::Left => area.left += thickness_px,
+        Edge::Right => area.right -= thickness_px,
+    }
+    area
+}
+
 /// Windows may move the proposed band away from the edge (another AppBar is
 /// there). It keeps the outer side it chose; this restores our thickness
 /// from that side, as the AppBar protocol requires before `ABM_SETPOS`.
@@ -456,6 +471,19 @@ mod tests {
                     assert_eq!(window.outer_offset(&glass, edge), layout.gap, "{ctx}");
                 }
             }
+        }
+    }
+
+    #[test]
+    fn the_area_beside_the_band_is_all_of_the_screen_but_the_band() {
+        for edge in [Edge::Bottom, Edge::Top, Edge::Left, Edge::Right] {
+            let area = area_beside(SCREEN, edge, 70);
+            let band = proposed_band(SCREEN, edge, 70);
+            assert_eq!(area.union(&band), SCREEN, "{edge:?}");
+            let sizes = area.width() * area.height() + band.width() * band.height();
+            assert_eq!(sizes, SCREEN.width() * SCREEN.height(), "{edge:?}");
+            // Nothing reserved: windows and widgets have the whole screen.
+            assert_eq!(area_beside(SCREEN, edge, 0), SCREEN, "{edge:?}");
         }
     }
 

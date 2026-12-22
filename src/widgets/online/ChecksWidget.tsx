@@ -180,6 +180,7 @@ function Face({ id, size, core, now: fixed, openAccount }: GithubWidgetProps & {
     );
   }
 
+  const ran = `, ${run.seconds === null ? "" : `${took(run.seconds)}, `}${when}`;
   const finished = read.runs.filter((one) => one.check !== "running");
   const passed = finished.filter((one) => one.check === "passed").length;
   const longest = Math.max(1, ...read.steps.map((step) => step.seconds ?? 0));
@@ -190,6 +191,7 @@ function Face({ id, size, core, now: fixed, openAccount }: GithubWidgetProps & {
         <button
           type="button"
           className="kd-on-stat kd-on-stat-press"
+          aria-label={`Run ${number} on ${repo.branch}: ${run.title}${ran}. Open it on GitHub`}
           onClick={() => {
             core.open(run.url);
           }}
@@ -197,7 +199,7 @@ function Face({ id, size, core, now: fixed, openAccount }: GithubWidgetProps & {
           <span className="kd-w-display-s kd-on-clip">{`Run ${number} on ${repo.branch}`}</span>
           <span className="kd-on-parts kd-w-label">
             <span className="kd-on-clip">{run.title}</span>
-            <span>{`, ${run.seconds === null ? "" : `${took(run.seconds)}, `}${when}`}</span>
+            <span>{ran}</span>
           </span>
         </button>
         <div className="kd-on-steps" data-gap="8">

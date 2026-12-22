@@ -73,6 +73,32 @@ pub enum Answer {
     Quit,
 }
 
+/// What a web view whose page process ended does now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Act {
+    /// Load its page again.
+    LoadAgain,
+    /// Quit, which puts the taskbar back.
+    Quit,
+    /// Nothing yet: the page is the recycle's blank, and the recycle loads
+    /// it again itself.
+    LeftToRecycle,
+}
+
+/// What to do for one report, whatever it was judged and whether or not it
+/// counted: `answer`, the crash rule's answer if it was judged a crash;
+/// `blank`, whether the page is the recycle's blank. Counting may pass a
+/// crash over; loading the page again never does. Only a quit or the
+/// recycle's own reload stands in for it.
+#[must_use]
+pub fn act(answer: Option<Answer>, blank: bool) -> Act {
+    match answer {
+        Some(Answer::Quit) => Act::Quit,
+        _ if blank => Act::LeftToRecycle,
+        _ => Act::LoadAgain,
+    }
+}
+
 /// The crashes counted lately.
 #[derive(Debug, Default)]
 pub struct Crashes {
@@ -80,6 +106,8 @@ pub struct Crashes {
     /// The page processes running when the last crash was counted, and
     /// what was done about it.
     last: Option<(Vec<u32>, Answer)>,
+    /// Every crash counted since the start.
+    total: u64,
 }
 
 impl Crashes {
@@ -89,7 +117,20 @@ impl Crashes {
         Self {
             at: VecDeque::new(),
             last: None,
+            total: 0,
         }
+    }
+
+    /// How many crashes are counted within [`CRASH_WINDOW`] of the last.
+    #[must_use]
+    pub fn counted(&self) -> usize {
+        self.at.len()
+    }
+
+    /// Every crash counted since the start.
+    #[must_use]
+    pub const fn total(&self) -> u64 {
+        self.total
     }
 
     /// A crash ([`Whose::Crash`]) at `now`: `exited`, the page processes
@@ -113,6 +154,7 @@ impl Crashes {
             self.at.pop_front();
         }
         self.at.push_back(now);
+        self.total += 1;
         let answer = if self.at.len() > LOAD_AGAIN_AT_MOST {
             Answer::Quit
         } else {
@@ -127,7 +169,9 @@ impl Crashes {
 
 #[cfg(test)]
 mod tests {
-    use super::{Answer, CRASH_WINDOW, Crashes, ENDED_CODE, LOAD_AGAIN_AT_MOST, Whose, whose};
+    use super::{
+        Act, Answer, CRASH_WINDOW, Crashes, ENDED_CODE, LOAD_AGAIN_AT_MOST, Whose, act, whose,
+    };
     use std::time::{Duration, Instant};
 
     /// Plays reports through the rule as the app does: a crash counts,
@@ -281,5 +325,56 @@ mod tests {
         // ends as part of the second.
         assert_eq!(crashes.crashed(at, &[11], &[11]), Answer::LoadAgain);
         assert_eq!(crashes.at.len(), 2);
+    }
+
+    /// The owner's case: the popup's page process crashes; later the
+    /// dock's original page process, running all along, ends on its own.
+    /// Not counted, but its page loads again, and the app doesn't quit.
+    #[test]
+    fn a_process_from_before_a_crash_ending_later_loads_again_uncounted() {
+        let (dock, popup) = (10, 11);
+        // Hours later: loads again, and the count doesn't move.
+        let mut crashes = Crashes::new();
+        let start = Instant::now();
+        let first = crashes.crashed(start, &[popup], &[dock, popup]);
+        assert_eq!(act(Some(first), false), Act::LoadAgain);
+        let then = crashes.crashed(start + Duration::from_hours(3), &[dock], &[dock, 20]);
+        assert_eq!(act(Some(then), false), Act::LoadAgain);
+        assert_eq!(crashes.total(), 1);
+
+        // Five minutes later, inside the window: three more crashes of new
+        // processes, and only the third of them quits. Had the late end
+        // counted, the second would.
+        let mut crashes = Crashes::new();
+        let _ = crashes.crashed(start, &[popup], &[dock, popup]);
+        let later = start + Duration::from_mins(5);
+        let then = crashes.crashed(later, &[dock], &[dock, 20]);
+        assert_eq!(act(Some(then), false), Act::LoadAgain);
+        for (n, pid) in [30u32, 31, 32].into_iter().enumerate() {
+            let at = later + Duration::from_secs(10) * (u32::try_from(n).unwrap_or(0) + 1);
+            let answer = crashes.crashed(at, &[pid], &[pid]);
+            let expected = if n < 2 {
+                Answer::LoadAgain
+            } else {
+                Answer::Quit
+            };
+            assert_eq!(answer, expected, "crash {}", n + 2);
+        }
+    }
+
+    /// Every way a report can go: the page loads again unless the app
+    /// quits or the page is the recycle's blank.
+    #[test]
+    fn loading_again_is_never_skipped() {
+        for answer in [None, Some(Answer::LoadAgain), Some(Answer::Quit)] {
+            for blank in [false, true] {
+                let expected = match (answer, blank) {
+                    (Some(Answer::Quit), _) => Act::Quit,
+                    (_, true) => Act::LeftToRecycle,
+                    _ => Act::LoadAgain,
+                };
+                assert_eq!(act(answer, blank), expected, "{answer:?}, blank {blank}");
+            }
+        }
     }
 }

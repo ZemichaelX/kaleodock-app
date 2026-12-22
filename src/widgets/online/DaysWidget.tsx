@@ -9,6 +9,13 @@ import { Chip } from "./parts";
 const dayName = (day: DayRange, now: number, weekday: (date: Date) => string): string =>
   day.start <= now ? "Today" : weekday(new Date(day.start));
 
+/** "Today, light rain, 60% chance of rain, 12° to 18°": what Narrator reads of a day. */
+function dayWords(day: DayRange, name: string, fahrenheit: boolean): string {
+  const rain = (day.chance ?? 0) >= 10 ? `${String(Math.round(day.chance ?? 0))}% chance of rain` : null;
+  const range = `${degrees(day.min, fahrenheit)} to ${degrees(day.max, fahrenheit)}`;
+  return [name, sky(day.symbol).words.toLowerCase(), rain, range].filter((part) => part !== null).join(", ");
+}
+
 function Large({ view, now, hour, old, words, head }: Ready) {
   const { fahrenheit } = view;
   const ahead = week(view, now, 6);
@@ -21,7 +28,12 @@ function Large({ view, now, hour, old, words, head }: Ready) {
       {head(<Chip icon="calendar">Five days</Chip>)}
       <span className="kd-on-week" role="list">
         {ahead.map((day) => (
-          <span key={day.start} className="kd-on-day" role="listitem">
+          <span
+            key={day.start}
+            className="kd-on-day"
+            role="listitem"
+            aria-label={dayWords(day, dayName(day, now, words.weekday), fahrenheit)}
+          >
             <span className="kd-w-title kd-on-day-name">{dayName(day, now, words.weekday)}</span>
             <Icon name={sky(day.symbol).icon} size={20} />
             <span className="kd-on-day-rain kd-w-caption">
