@@ -355,6 +355,8 @@ export const commands = {
 	 *  keyboard. On the main thread, with the widgets' state.
 	 */
 	widgetsTakeKeyboard: (options?: InvokeOptions) => __TAURI_INVOKE<void>("widgets_take_keyboard", undefined, options),
+	/**  Puts a widget's text (a result, a colour) on the clipboard. */
+	copyText: (text: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("copy_text", { text }, options),
 	/**
 	 *  A right-click on a widget's tile in the dock (or the menu key on it):
 	 *  "Unpin from dock", beside the tile (`anchor`, in the dock window).
@@ -1927,7 +1929,7 @@ export type WeatherView_Serialize = {
 };
 
 /**  A widget kind, as the UI sees it. */
-export type WidgetKind = "date" | "analogClock" | "weekNumber" | "memory" | "cpu" | "battery" | "keepAwake" | "stopwatch" | "recycleBin" | "nowPlaying" | "focus" | "weather" | "nextEvent";
+export type WidgetKind = "date" | "analogClock" | "weekNumber" | "memory" | "cpu" | "battery" | "keepAwake" | "stopwatch" | "recycleBin" | "nowPlaying" | "focus" | "weather" | "nextEvent" | "timer" | "worldClock" | "calculator" | "unitConverter";
 
 /**  A widget size: S 164 x 164, M 344 x 164, L 344 x 344 (DIP). */
 export type WidgetSize = "S" | "M" | "L";
