@@ -144,6 +144,8 @@ pub enum SettingsPage {
     NightLight,
     /// Windows Update: the Uptime widget's "Restart pending".
     WindowsUpdate,
+    /// What fills the drives, and what may be cleaned up.
+    Storage,
     /// Location access, which Windows asks for before it tells an app the
     /// Wi-Fi networks nearby.
     Location,
@@ -166,6 +168,7 @@ impl SettingsPage {
             Self::Networks => "ms-availablenetworks:",
             Self::NightLight => "ms-settings:nightlight",
             Self::WindowsUpdate => "ms-settings:windowsupdate",
+            Self::Storage => "ms-settings:storagesense",
             Self::Location => "ms-settings:privacy-location",
         }
     }

@@ -95,6 +95,8 @@ function Measure-Run([string]$Label, [string]$Exe, [string]$Bench = '', [int]$Op
         ShadowRenderMs = if ($shadowUs) { [math]::Round($shadowUs / 1000, 1) } else { $null }
         ShadowBitmapKB = $shadowKB
         Steps = $steps
+        # The app told the widgets' page that nobody can see it.
+        WidgetsRested = $log -match 'widgets: page why="a window covers them" resting=true'
         Breakdown = $rows
     }
     Stop-Dock $Exe $run.Process
@@ -273,10 +275,29 @@ try {
         Measure-Run 'Installed, 21 widgets under a maximised window' $dock '' 1 -Maximised
     )
     $inUseMemory = @(Measure-InUseMemory $dock '21 widgets on the desktop, in use (Control Center open)')
+    # What the 21 cost while in view, split. Not held to the budget: these
+    # say where the first row's CPU goes. Each time still widgets of the
+    # same sizes stand in, so as much is drawn and as many are out.
+    function Set-StandIns([string[]]$Kinds, [int[]]$Dock) {
+        $changed = $settings | ConvertTo-Json -Depth 8 | ConvertFrom-Json
+        foreach ($item in $changed.widgets.items) { if ($item.kind -in $Kinds) { $item.kind = 'date' } }
+        $changed.widgets.dock = $Dock
+        Set-Content -Path $widgetsFile -Value ($changed | ConvertTo-Json -Depth 8) -Encoding utf8NoBOM
+    }
+    Set-StandIns @('analogClock') @(19, 18, 21, 14)
+    $splitRows = @(Measure-Run '21 widgets, clocks off' $dock)
+    # The CPU tile goes from the dock too, or its readings would go on.
+    Set-StandIns @('memory', 'cpu', 'battery') @(19, 18, 21)
+    $splitRows += Measure-Run '21 widgets, system readings off' $dock
+    # Every page goes to the Low memory target 10 s after the start, also
+    # this one, which repaints every second. The pair is the bench build.
+    Set-StandIns @() @(19, 18, 21, 14)
+    $splitRows += Measure-Run 'Bench: 21 widgets, shipped settings' $bench 'renderer-limit'
+    $splitRows += Measure-Run 'Bench: 21 widgets, their page kept at Normal' $bench 'renderer-limit,widgets-normal'
 } finally {
     Set-Content -Path $widgetsFile -Value $widgetsWere -Encoding utf8NoBOM -NoNewline
 }
-$all += $widgetRows
+$all += $widgetRows + $splitRows
 # Start-up, one renderer against the renderer limit alone. Single starts
 # put the shipped dock 10 and 55 ms behind in two runs, inside the spread
 # of one start. So both start 8 times in turn, the order flipped each
@@ -632,6 +653,7 @@ foreach ($row in $widgetRows) {
     if ($row.PrivateWsMB -ge $MemoryBudgetMB) { throw "$($row.Label): $($row.PrivateWsMB) MB, over the $MemoryBudgetMB MB budget" }
     if ($row.CpuPercent -ge 1) { throw "$($row.Label): $($row.CpuPercent)% idle CPU, over 1%" }
 }
+if (-not $widgetRows[1].WidgetsRested) { throw "$($widgetRows[1].Label): the page was never told that it can't be seen" }
 $over = @($memory | Where-Object { $_.PrivateWsMB -ge $MemoryBudgetMB })
 if ($over.Count) { throw "Memory over $MemoryBudgetMB MB: $(($over | ForEach-Object { "$($_.When) $($_.PrivateWsMB) MB" }) -join '; ')" }
 # A regression: kept at Normal and used, more than the baseline allows.

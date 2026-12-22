@@ -327,17 +327,34 @@ Record 'Killed with a Windows key down: the key is let go and typing gives plain
         # Notepad's text box, given the keyboard focus: in front, Notepad
         # may still have its tabs or menu focused, and the letters then
         # never reach the text (the first run read '' with Start shut).
+        # Notepad's text box: a Document or Edit inside its window, or else
+        # the focused element in Notepad's process if it holds text.
         $findBox = {
             $root = [Windows.Automation.AutomationElement]::FromHandle($hwnd)
             foreach ($kind in [Windows.Automation.ControlType]::Document, [Windows.Automation.ControlType]::Edit) {
-                $cond = New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::ControlTypeProperty), $kind
+                $cond = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ControlTypeProperty, $kind)
                 $found = $root.FindFirst([Windows.Automation.TreeScope]::Descendants, $cond)
-                if ($found) { return $found }
+                if ($null -ne $found) { return $found }
+            }
+            $now = [Windows.Automation.AutomationElement]::FocusedElement
+            if ($null -ne $now -and $now.Current.ProcessId -eq $notepad.Id) {
+                $pattern = $null
+                if ($now.TryGetCurrentPattern([Windows.Automation.TextPattern]::Pattern, [ref]$pattern) -or
+                    $now.TryGetCurrentPattern([Windows.Automation.ValuePattern]::Pattern, [ref]$pattern)) { return $now }
             }
             return $null
         }
-        $box = & $findBox
-        Assert ($null -ne $box) "Notepad's text box was not found"
+        $script:box = $null
+        try {
+            Wait-Until -TimeoutMs 5000 -What "Notepad's text box" -Condition { $script:box = & $findBox; $null -ne $script:box } | Out-Null
+        } catch {
+            # What Notepad's window holds, to see what the box is called here.
+            $root = [Windows.Automation.AutomationElement]::FromHandle($hwnd)
+            $all = $root.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition)
+            $seen = @($all | Select-Object -First 40 | ForEach-Object { "$($_.Current.ControlType.ProgrammaticName -replace 'ControlType\.', '')/$($_.Current.ClassName)" })
+            throw "Notepad's text box was not found (its window holds $($all.Count): $($seen -join ', '))"
+        }
+        $box = $script:box
         $focused = {
             $now = [Windows.Automation.AutomationElement]::FocusedElement
             $null -ne $now -and [Windows.Automation.Automation]::Compare($now, $box)
@@ -451,6 +468,66 @@ Record 'The page process crashes: the dock draws again and the taskbar stays hid
     Assert (-not $run.Process.HasExited) 'the dock should keep running after one crash'
     Assert-Hidden
     Stop-Dock $dock $run.Process
+    Assert-Restored
+}
+
+# One page process crashes; later, a page process that was running all
+# along (the dock's original) ends on its own. Counting passes the late
+# one over (it was running at the counted crash), but its page must load
+# again: never a blank dock with the taskbar hidden, never a quit. Then
+# two whole crashes: had the late end counted, the second would quit.
+Record 'A page process from before a crash ends later: its page loads again, uncounted' {
+    $since = Get-LogLength
+    $run = Start-Dock $dock
+    try {
+        Assert-Hidden
+        Wait-Until -TimeoutMs 15000 -What 'dock glass' -Condition { $null -ne (Get-DockGlassRect) } | Out-Null
+        Wait-Until -TimeoutMs 20000 -What 'two page processes (dock and another surface)' -Condition { @(Get-PageProcesses).Count -ge 2 } | Out-Null
+        $original = @(Get-PageProcesses | Sort-Object CreationDate)
+        # The newest: another surface's, never the dock's first one.
+        $first = $original[-1].ProcessId
+        Write-Host "  page processes at the start: $($original.Count); crashing the newest"
+        Stop-Process -Id $first -Force
+        Wait-Until -TimeoutMs 10000 -What 'the crash counted' -Condition { (Read-LogSince $since) -match 'page process ended on its own; the page loads again.*counted=true' } | Out-Null
+        Wait-Until -TimeoutMs 15000 -What 'dock glass after the crash' -Condition { $null -ne (Get-DockGlassRect) } | Out-Null
+        Assert (-not $run.Process.HasExited) 'the dock should keep running after the first crash'
+        Assert-Hidden
+
+        # Later: every process from the start still running ends, the
+        # dock's original among them.
+        Start-Sleep -Seconds 30
+        $late = @($original | Where-Object { $_.ProcessId -ne $first -and (Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue) } | ForEach-Object ProcessId)
+        Assert ($late.Count -ge 1) 'a page process from the start should still be running'
+        $mark = Get-LogLength
+        $late | ForEach-Object { Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue }
+        Wait-Until -TimeoutMs 10000 -What 'the late end loading its page again' -Condition {
+            (Read-LogSince $mark) -match 'page process ended (on its own|beside a recycle); the page loads again'
+        } | Out-Null
+        Start-Sleep -Milliseconds 2500
+        $lines = (Read-LogSince $mark) -split "`n" | Where-Object { $_ -match 'page process' }
+        $lines | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+        Assert (@($lines | Where-Object { $_ -match 'counted=true' }).Count -eq 0) 'the late end should not count (it was running at the counted crash)'
+        Wait-Until -TimeoutMs 15000 -What 'the dock page back after the late end' -Condition { $null -ne (Get-DockGlassRect) } | Out-Null
+        Assert (-not $run.Process.HasExited) 'the dock should keep running after the late end'
+        Assert-Hidden
+
+        # Two whole crashes: counts 2 and 3, so the dock keeps running.
+        foreach ($crash in 2, 3) {
+            Wait-Until -TimeoutMs 15000 -What "dock glass before crash $crash" -Condition { $null -ne (Get-DockGlassRect) } | Out-Null
+            $old = Stop-PageProcesses
+            Wait-Until -TimeoutMs 15000 -What "a new page process after crash $crash" -Condition {
+                $new = @(Get-PageProcesses | ForEach-Object ProcessId)
+                $new.Count -ge 1 -and @($new | Where-Object { $_ -in $old }).Count -eq 0
+            } | Out-Null
+            # Let every web view hear of this crash before the next one.
+            Start-Sleep -Milliseconds 2500
+            Assert (-not $run.Process.HasExited) "the dock should keep running after crash $crash (had the late end counted, this would quit)"
+        }
+        Wait-Until -TimeoutMs 15000 -What 'the dock page back' -Condition { $null -ne (Get-DockGlassRect) } | Out-Null
+        Assert-Hidden
+    } finally {
+        if (-not $run.Process.HasExited) { Stop-Dock $dock $run.Process }
+    }
     Assert-Restored
 }
 

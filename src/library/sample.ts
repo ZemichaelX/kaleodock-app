@@ -142,6 +142,35 @@ const track = () => ({
   sampledMs: Date.now(),
 });
 
+function graphics() {
+  return {
+    name: "Graphics card",
+    load: 34,
+    mhz: 1_905,
+    usedMb: 3_400,
+    memoryMb: 8_192,
+    shared: false,
+    heat: 61,
+    limit: 87,
+    resting: false,
+    power: 42,
+    fan: 1_320,
+    loads: Array.from({ length: 60 }, (_, at) => ({
+      ago: (59 - at) * 1_000,
+      value: 34 + 14 * Math.sin((59 - at) / 6) * Math.cos((59 - at) / 13),
+    })),
+    heats: Array.from({ length: 60 }, (_, at) => ({
+      ago: (59 - at) * 10_000,
+      value: 61 + 5 * Math.sin((59 - at) / 9),
+    })),
+    apps: [
+      { name: "Game", icon: null, load: 22 },
+      { name: "Browser", icon: null, load: 7 },
+      { name: "Kaleo Dock", icon: null, load: 1 },
+    ],
+  };
+}
+
 const parts: Partial<WidgetsCore> = {
   readMemory: () =>
     Promise.resolve({
@@ -287,6 +316,25 @@ const parts: Partial<WidgetsCore> = {
     readRouter: () => Promise.resolve({ ms: 4 }),
     readRadios: () => Promise.resolve({ wifi: "on", bluetooth: "on" }),
     readDevices: () => Promise.resolve(devices()),
+    readGpu: () => Promise.resolve({ card: graphics() }),
+    readDisks: () =>
+      Promise.resolve([
+        { letter: "C:", name: "", freeMb: 218_000, sizeMb: 953_000 },
+        { letter: "D:", name: "Games", freeMb: 611_000, sizeMb: 1_907_000 },
+      ]),
+    readContents: () =>
+      Promise.resolve({ binMb: 2_300, counted: { appsMb: 322_000, mediaMb: 187_000 } }),
+    readCapacity: () =>
+      Promise.resolve({
+        battery: { health: 91, cycles: 214, sizes: { full: 51_900, designed: 57_000 } },
+      }),
+    month: {
+      read: () => Promise.resolve(agenda()),
+      listen: unheard,
+      connect: () => Promise.resolve(null),
+      paste: () => Promise.resolve(null),
+      remove: () => Promise.resolve(),
+    },
     takeKeyboard: nothing,
   },
 };
@@ -308,6 +356,8 @@ export function sampleDock(
         items: [{ id: PREVIEW_ID, kind, size: "M", x: 0, y: 0 }],
         calendar,
         dock: [PREVIEW_ID],
+        held: [],
+        waiting: [],
       }),
     onWidgets: unheard,
     openMenu: () => Promise.resolve(),

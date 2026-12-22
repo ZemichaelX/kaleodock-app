@@ -11,10 +11,12 @@
 //! - [`github_service`]: the account and its readings, as the commands
 //!   (`src-tauri/src/online/github.rs`) hand them to the widgets.
 //! - [`obs`]: OBS' own server on this PC, [`obs_service`] and [`obs_track`]:
-//!   the four OBS widgets.
+//!   the four OBS widgets; [`obs_follow`]: the longest stream.
 //! - [`feed`] and [`page`], [`feeds_service`]: the feeds and pages the
 //!   user follows, for RSS feed, Headlines and Read later.
 //! - [`rates`]: the European Central Bank's exchange rates.
+//! - [`key`]: an account that is one key, pasted or handed over.
+//! - [`deploys`], [`vercel`] and [`netlify`]: the two deploy widgets.
 //! - [`history`]: what happened on a day, from Wikipedia.
 //! - [`ping`]: how long a server takes to answer, and `icmp`, which asks.
 //! - [`meeting`]: the call link in a calendar event.
@@ -24,6 +26,7 @@
 
 pub mod account;
 pub mod answer;
+pub mod deploys;
 pub mod desk;
 pub mod device;
 pub mod feed;
@@ -34,16 +37,20 @@ pub mod github_views;
 pub mod history;
 #[cfg(windows)]
 pub mod icmp;
+pub mod key;
 pub mod kinds;
 pub mod link;
 pub mod meeting;
+pub mod netlify;
 pub mod obs;
+pub mod obs_follow;
 pub mod obs_service;
 pub mod obs_track;
 pub mod page;
 pub mod ping;
 pub mod poll;
 pub mod rates;
+pub mod vercel;
 #[cfg(windows)]
 pub mod windows;
 

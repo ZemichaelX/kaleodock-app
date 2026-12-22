@@ -3,13 +3,15 @@ import { Icon } from "../../design/Icon";
 import type { WidgetSize } from "../../ipc/bindings";
 
 /** Why connecting didn't finish; `notSetUp` is a build without the service's app ID. */
-export type Failure = "denied" | "expired" | "offline" | "refused" | "notSetUp";
+export type Failure = "denied" | "expired" | "offline" | "refused" | "notSetUp" | "notKept" | "key";
 
-/** Where a service's account stands (src-tauri/src/online/github.rs `GithubAccount`). */
+/** Where a service's account stands (`GithubAccount` and `KeyAccount` in src-tauri/src/online). */
 export type Account =
   | { state: "out"; failure: Failure | null }
   | { state: "asking" }
   | { state: "code"; code: string; page: string; untilMs: number | null }
+  /** Waiting for a yes in the browser, with no code to type. */
+  | { state: "browser" }
   | { state: "in" }
   | { state: "ended" };
 
@@ -20,7 +22,7 @@ export interface AccountCore {
   connect: () => void;
   /** Stops a sign-in, or signs out. */
   disconnect: () => void;
-  /** The browser page for the code again. */
+  /** The sign-in's browser page again. */
   openCode: () => void;
 }
 
@@ -45,11 +47,14 @@ function failed(name: string, failure: Failure): string {
     case "denied":
       return "Cancelled in the browser. Nothing was connected.";
     case "expired":
-      return "The code ran out. Get a new one.";
+      return "The sign-in ran out of time. Try again.";
     case "offline":
       return `${name} not reached. Check your connection.`;
     case "refused":
+    case "key":
       return `${name} did not finish the sign-in.`;
+    case "notKept":
+      return "Windows did not keep the sign-in. Try again.";
     case "notSetUp":
       return `${name} sign-in is not set up in this build.`;
   }
@@ -81,7 +86,7 @@ export function Connect({
     <div className="kd-on-head">
       {look.logo(16)}
       <span className="kd-w-label">{size === "S" ? words.head[0] : words.head[1]}</span>
-      {(account.state === "code" || account.state === "asking") && (
+      {(account.state === "code" || account.state === "browser" || account.state === "asking") && (
         <button type="button" className="kd-on-close" aria-label={`Stop connecting ${name}`} onClick={core.disconnect}>
           <Icon name="close" size={16} />
         </button>
@@ -89,17 +94,22 @@ export function Connect({
     </div>
   );
 
-  if (account.state === "code") {
+  if (account.state === "code" || account.state === "browser") {
+    const code = account.state === "code" ? account.code : null;
     return (
-      <div className="kd-on kd-on-connect" data-size={size} data-state="code">
+      <div className="kd-on kd-on-connect" data-size={size} data-state={account.state}>
         {head}
         <div className="kd-on-say" role="status">
           <span className="kd-w-label kd-on-wrap">
-            {size === "S" ? "Type this in your browser" : `Type this code on ${name}'s page in your browser`}
+            {code === null
+              ? `Say yes on ${name}'s page in your browser.`
+              : size === "S"
+                ? "Type this in your browser"
+                : `Type this code on ${name}'s page in your browser`}
           </span>
-          <span className={size === "S" ? "kd-w-display-s kd-on-code" : "kd-w-display-m kd-on-code"}>
-            {account.code}
-          </span>
+          {code !== null && (
+            <span className={size === "S" ? "kd-w-display-s kd-on-code" : "kd-w-display-m kd-on-code"}>{code}</span>
+          )}
           {large && (
             <span className="kd-w-body kd-on-quiet">
               This card changes by itself when you are done. The sign-in stays on this PC, in Windows Credential

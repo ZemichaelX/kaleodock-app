@@ -4,6 +4,7 @@ import type { CalendarView, CurrencyRates, WidgetSize } from "../../ipc/bindings
 import file from "./fixtures/rates.json";
 import { load, save } from "./keep";
 import {
+  RATES_PAGE,
   amountText,
   asOf,
   briefRate,
@@ -39,6 +40,7 @@ function fake(answer: RatesReading = reading) {
   const money = {
     rates: vi.fn(() => Promise.resolve({ ...answer, nextMs: Date.now() + HOUR })),
     backOnline: vi.fn(() => Promise.resolve()),
+    open: vi.fn(),
   };
   return { ...quietOnlineCore, money, takeKeyboard: vi.fn() };
 }
@@ -56,11 +58,12 @@ describe("the widgets", () => {
   it.each([
     ["exchangeRates", "S", "0.8640"],
     ["exchangeRates", "S", "USD to EUR"],
-    ["exchangeRates", "S", "ECB, Fri"],
+    ["exchangeRates", "S", "ECB Fri"],
     ["exchangeRates", "M", "153.20"],
     ["exchangeRates", "M", "ECB, Friday"],
     ["exchangeRates", "L", "15,320"],
-    ["exchangeRates", "L", "EUR over 30 days. Rates are free at ecb.europa.eu"],
+    ["exchangeRates", "L", "EUR over 30 days"],
+    ["exchangeRates", "L", "Rates free at ecb.europa.eu"],
     ["currencyConverter", "S", "86.40"],
     ["currencyConverter", "S", "1 USD = 0.864 EUR"],
     ["currencyConverter", "M", "Also 74.10 GBP, 15,320 JPY"],
@@ -77,6 +80,18 @@ describe("the widgets", () => {
     expect(container.querySelector('[title*="European Central Bank"][title*="Free at ecb.europa.eu"]')).not.toBeNull();
   });
 
+  it.each(EVERY)("%s at %s names the ECB, online or not, and opens its page of the rates", async (kind, size) => {
+    for (const health of ["good", "offline"] as const) {
+      const core = fake({ ...reading, health });
+      draw(kind, size, core);
+      const credits = await screen.findAllByRole("button", { name: /Opens the European Central Bank's page/ });
+      expect(credits.map((credit) => credit.textContent).join()).toContain("ECB");
+      credits.forEach((credit) => fireEvent.click(credit));
+      expect(core.money.open).toHaveBeenCalledWith(RATES_PAGE);
+      cleanup();
+    }
+  });
+
   it.each(EVERY)("%s at %s says what is wrong when there are no rates yet", async (kind, size) => {
     draw(kind, size, fake({ ...reading, value: null, health: "offline" }));
     expect(await screen.findByText("The ECB not reached. Trying again soon.")).toBeTruthy();
@@ -87,7 +102,7 @@ describe("the widgets", () => {
 
   it("keeps the last rates offline, and says of when they are", async () => {
     draw("exchangeRates", "M", fake({ ...reading, health: "offline" }), NOW + 24 * HOUR);
-    expect(await screen.findByText("Offline, Friday")).toBeTruthy();
+    expect(await screen.findByText("ECB, Friday, offline")).toBeTruthy();
     expect(screen.getByText("0.8640")).toBeTruthy();
   });
 
@@ -219,7 +234,8 @@ describe("the sums", () => {
 
   it("dates the rates by weekday for a week, then by the date", () => {
     expect(asOf(reading, rates, NOW, EN, false)).toBe("ECB, Friday");
-    expect(asOf({ ...reading, health: "refused" }, rates, NOW + 200 * HOUR, EN, false)).toBe("No answer, Dec 18");
-    expect(asOf(reading, rates, NOW + 200 * HOUR, EN, true)).toBe("Dec 18");
+    expect(asOf({ ...reading, health: "refused" }, rates, NOW + 200 * HOUR, EN, false)).toBe("ECB, Dec 18, no answer");
+    expect(asOf(reading, rates, NOW + 200 * HOUR, EN, true)).toBe("ECB Dec 18");
+    expect(asOf({ ...reading, health: "offline" }, rates, NOW, EN, true)).toBe("ECB Fri");
   });
 });

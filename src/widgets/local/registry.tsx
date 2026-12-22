@@ -4,11 +4,16 @@ import type { ReactNode } from "react";
 import type { CalendarView, WidgetSize } from "../../ipc/bindings";
 import { AlarmWidget } from "./AlarmWidget";
 import { Base64Widget } from "./Base64Widget";
+import { BatteryHealthWidget } from "./BatteryHealthWidget";
+import { DiskWidget } from "./DiskWidget";
+import { GpuHeatWidget } from "./GpuHeatWidget";
+import { GpuWidget } from "./GpuWidget";
 import { BluetoothWidget } from "./BluetoothWidget";
 import { BreakWidget } from "./BreakWidget";
 import { BreathWidget } from "./BreathWidget";
 import { BrightnessWidget } from "./BrightnessWidget";
 import { CalculatorWidget } from "./CalculatorWidget";
+import { batteryLog } from "./capacity";
 import { ClockWidget } from "./ClockWidget";
 import { CodesWidget } from "./CodesWidget";
 import { ColourWidget } from "./ColourWidget";
@@ -18,9 +23,11 @@ import { EyeWidget } from "./EyeWidget";
 import { HeadphonesWidget } from "./HeadphonesWidget";
 import { HolidaysWidget } from "./HolidaysWidget";
 import { JsonWidget } from "./JsonWidget";
+import { MonthWidget } from "./MonthWidget";
 import { NetworkWidget } from "./NetworkWidget";
 import { PaletteWidget } from "./PaletteWidget";
 import { QuickNoteWidget } from "./QuickNoteWidget";
+import { QuoteWidget } from "./QuoteWidget";
 import { StandWidget } from "./StandWidget";
 import { StickyWidget } from "./StickyWidget";
 import { SunWidget } from "./SunWidget";
@@ -35,12 +42,14 @@ import { UuidWidget } from "./UuidWidget";
 import { WarmWidget } from "./WarmWidget";
 import { WaterWidget } from "./WaterWidget";
 import { WifiWidget } from "./WifiWidget";
+import { WordWidget } from "./WordWidget";
 import { WorldClockWidget } from "./WorldClockWidget";
 import { alarmStore } from "./alarms";
 import { breakStore, standStore } from "./breaks";
 import { sumStore } from "./calculator";
 import type { LocalCore } from "./core";
 import { countdownStore } from "./countdowns";
+import { skipStore } from "./daily";
 import { eyeStore } from "./eyes";
 import { regionStore } from "./holidays";
 import { pairStore, paletteStore } from "./palettes";
@@ -54,7 +63,7 @@ import { worldStore, zonesStore } from "./places";
 import type { LocalKind } from "./tiles";
 
 export type { LocalKind } from "./tiles";
-export { isLocal } from "./tiles";
+export { isLocal } from "./dock";
 
 export interface FaceProps {
   id: number;
@@ -69,6 +78,13 @@ interface LocalWidget {
   Face: (props: FaceProps) => ReactNode;
   /** The prefix its settings are kept under. */
   keeps?: string;
+  /** The prefix of what all of its kind keep together: gone with the last one. */
+  shares?: string;
+  /**
+   * Its face keeps the core told of something (rings, nudges, the evening's
+   * tint), so it goes on while the widget waits for room and isn't drawn.
+   */
+  works?: boolean;
 }
 
 /** Every local widget in this folder, by its kind (kaleo-core widgets.rs `WidgetKind`). */
@@ -77,6 +93,7 @@ export const LOCAL = {
     name: "Timer",
     Face: ({ core, ...face }) => <TimerWidget {...face} takeKeyboard={core.takeKeyboard} setRings={core.setRings} />,
     keeps: timerStore.prefix,
+    works: true,
   },
   worldClock: {
     name: "World clock",
@@ -101,6 +118,7 @@ export const LOCAL = {
     name: "Alarm",
     Face: AlarmWidget,
     keeps: alarmStore.prefix,
+    works: true,
   },
   sun: {
     name: "Sunrise and sunset",
@@ -144,16 +162,19 @@ export const LOCAL = {
     name: "Break reminder",
     Face: BreakWidget,
     keeps: breakStore.prefix,
+    works: true,
   },
   // One log of the day for every widget, so a second one doesn't start at nothing.
   water: {
     name: "Water",
     Face: WaterWidget,
+    works: true,
   },
   standUp: {
     name: "Stand up",
     Face: StandWidget,
     keeps: standStore.prefix,
+    works: true,
   },
   breathing: {
     name: "Breathing",
@@ -163,6 +184,7 @@ export const LOCAL = {
     name: "Eye rest",
     Face: EyeWidget,
     keeps: eyeStore.prefix,
+    works: true,
   },
   jsonFormatter: {
     name: "JSON formatter",
@@ -203,6 +225,7 @@ export const LOCAL = {
   warmScreen: {
     name: "Warm screen",
     Face: WarmWidget,
+    works: true,
   },
   uptime: {
     name: "Uptime",
@@ -228,6 +251,36 @@ export const LOCAL = {
     name: "Controller battery",
     Face: ({ size, core }) => <ControllerWidget size={size} core={core} />,
   },
+  gpu: {
+    name: "GPU",
+    Face: ({ size, calendar, core }) => <GpuWidget size={size} calendar={calendar} core={core} />,
+  },
+  gpuTemperature: {
+    name: "GPU temperature",
+    Face: ({ size, calendar, core }) => <GpuHeatWidget size={size} calendar={calendar} core={core} />,
+  },
+  diskSpace: {
+    name: "Disk space",
+    Face: ({ size, calendar, core }) => <DiskWidget size={size} calendar={calendar} core={core} />,
+  },
+  batteryHealth: {
+    name: "Battery health",
+    Face: ({ id, size, calendar, core }) => <BatteryHealthWidget id={id} size={size} calendar={calendar} core={core} />,
+    shares: batteryLog.prefix,
+  },
+  month: {
+    name: "Month",
+    Face: ({ size, calendar, core }) => <MonthWidget size={size} calendar={calendar} core={core} />,
+  },
+  quoteOfTheDay: {
+    name: "Quote of the day",
+    Face: QuoteWidget,
+    keeps: skipStore.prefix,
+  },
+  wordOfTheDay: {
+    name: "Word of the day",
+    Face: ({ size }) => <WordWidget size={size} />,
+  },
 } satisfies Record<LocalKind, LocalWidget>;
 
 const entryOf = (kind: LocalKind): LocalWidget => LOCAL[kind];
@@ -238,9 +291,16 @@ export function LocalFace({ kind, ...face }: FaceProps & { kind: LocalKind }) {
   return <Face {...face} />;
 }
 
+/** Whether a widget of `kind` has work to do while it isn't drawn. */
+export function worksUnseen(kind: LocalKind): boolean {
+  return entryOf(kind).works ?? false;
+}
+
 /** Forgets what removed widgets kept, so a new widget given an old id starts fresh. */
 export function pruneLocal(items: readonly { id: number; kind: string }[]): void {
-  for (const [kind, { keeps }] of Object.entries<LocalWidget>(LOCAL)) {
-    if (keeps !== undefined) prune(keeps, items.filter((item) => item.kind === kind).map((item) => item.id));
+  for (const [kind, { keeps, shares }] of Object.entries<LocalWidget>(LOCAL)) {
+    const ids = items.filter((item) => item.kind === kind).map((item) => item.id);
+    if (keeps !== undefined) prune(keeps, ids);
+    if (shares !== undefined && ids.length === 0) prune(shares, []);
   }
 }

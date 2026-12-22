@@ -1,7 +1,8 @@
 //! The user's OBS, for the four OBS widgets: its password in Windows
 //! Credential Manager, one connection for all of them, and one look at OBS
 //! that they share. The connection opens when a widget asks and closes a
-//! minute after the last one did.
+//! minute after the last one did. Live timer has one more of its own
+//! ([`super::obs_follow`]).
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
@@ -13,6 +14,7 @@ use super::desk::Reading;
 use super::obs::{
     Ask, Link, Look, Output, Setup, Trouble, look_asks, read_look, read_setup, setup_asks,
 };
+use super::obs_follow::{Follower, Longest, Shelf};
 use super::obs_track::{Sample, Track, rate};
 use super::poll::Health;
 use super::{Host, Vault};
@@ -73,6 +75,8 @@ pub struct Status {
     pub recording: Option<Recording>,
     pub scene: Option<String>,
     pub setup: Setup,
+    /// The longest stream so far, this one included; 0 before the first.
+    pub longest_ms: i64,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -143,10 +147,12 @@ impl State {
 /// The user's OBS on this PC.
 pub struct Obs {
     vault: &'static dyn Vault,
-    clock: &'static dyn Clock,
-    host: &'static dyn Host,
+    pub(super) clock: &'static dyn Clock,
+    pub(super) host: &'static dyn Host,
     disk_size: DiskSize,
     state: Mutex<Option<State>>,
+    pub(super) longest: Longest,
+    pub(super) follower: Follower,
 }
 
 impl Obs {
@@ -156,6 +162,7 @@ impl Obs {
         clock: &'static dyn Clock,
         host: &'static dyn Host,
         disk_size: DiskSize,
+        shelf: &'static dyn Shelf,
     ) -> Self {
         Self {
             vault,
@@ -163,6 +170,8 @@ impl Obs {
             host,
             disk_size,
             state: Mutex::new(None),
+            longest: Longest::new(shelf),
+            follower: Follower::new(),
         }
     }
 
@@ -203,6 +212,34 @@ impl Obs {
     #[must_use]
     pub fn account(&self) -> Account {
         self.with(|state| state.account)
+    }
+
+    /// Where OBS is, its password, and which connect they are from.
+    pub(super) fn server(&self) -> Option<(u16, String, u32)> {
+        self.with(|state| {
+            let server = state.server.as_ref()?;
+            (state.account == Account::In)
+                .then(|| (server.port, server.password.clone(), state.turn))
+        })
+    }
+
+    pub(super) fn is_turn(&self, turn: u32) -> bool {
+        self.with(|state| state.turn == turn)
+    }
+
+    /// OBS no longer takes the password of connect `turn`.
+    pub(super) fn refused(&self, turn: u32) {
+        let ended = self.with(|state| {
+            let ended = state.turn == turn && state.account == Account::In;
+            if ended {
+                state.clear(Health::SignedOut);
+                state.account = Account::Ended;
+            }
+            ended
+        });
+        if ended {
+            self.host.account_changed();
+        }
     }
 
     /// Tries the password, and keeps it if OBS takes it.
@@ -246,13 +283,14 @@ impl Obs {
             });
             if mine {
                 self.close_when_left();
+                self.follow_anew();
                 self.host.account_changed();
             }
         }));
     }
 
     /// Stops a try, or forgets OBS and its password.
-    pub fn disconnect(&self) {
+    pub fn disconnect(&'static self) {
         self.with(|state| {
             state.turn += 1;
             state.account = Account::Out(None);
@@ -263,6 +301,7 @@ impl Obs {
             state.clear(Health::Waiting);
             self.vault.remove(ENTRY);
         });
+        self.follow_anew();
         self.host.account_changed();
     }
 
@@ -340,6 +379,7 @@ impl Obs {
 
     fn look(&self, state: &mut State, now: i64) -> Result<(), Trouble> {
         let was_open = state.link.is_some();
+        let was_away = state.reading.health != Health::Good;
         let answers = match Self::ask(state, &look_asks()) {
             // OBS was closed and opened since the last look: once more.
             Err(Trouble::NotReached) if was_open => {
@@ -354,6 +394,9 @@ impl Obs {
             state.reading.next_ms = now + LIVE_MS;
             return Ok(());
         };
+        if was_away {
+            self.follower.found();
+        }
         let before = state.reading.value.take();
         let began = |was: bool, is: bool| is && !was;
         let new = began(
@@ -383,12 +426,16 @@ impl Obs {
                 disk_bytes: setup.disk.and_then(self.disk_size),
             }
         });
+        if let Some(stream) = &stream {
+            self.longest.going(now - stream.started_ms);
+        }
         state.reading = Reading {
             value: Some(Status {
                 stream,
                 recording,
                 scene: look.scene,
                 setup,
+                longest_ms: self.longest.ms(),
             }),
             updated_ms: now,
             health: Health::Good,
@@ -481,7 +528,8 @@ mod tests {
     use std::collections::HashMap;
     use std::net::TcpListener;
     use std::sync::Arc;
-    use std::sync::atomic::{AtomicI64, AtomicU32, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, Ordering};
+    use std::sync::mpsc;
 
     use serde_json::json;
     use tungstenite::Message;
@@ -504,6 +552,11 @@ mod tests {
         asked: Mutex<Vec<String>>,
         clients: AtomicU32,
         proof: Mutex<Option<&'static str>>,
+        /// What the one that follows the stream is sent.
+        followers: Mutex<Vec<mpsc::Sender<Value>>>,
+        /// It doesn't answer a goodbye.
+        hung: AtomicBool,
+        goodbyes: AtomicU32,
     }
 
     fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -533,7 +586,9 @@ mod tests {
                 .ok()?;
             let hello: Value = serde_json::from_str(socket.read().ok()?.to_text().ok()?).ok()?;
             assert_eq!(hello["op"], 1);
-            assert_eq!(hello["d"]["eventSubscriptions"], 0);
+            // Only the stream's own events, and only for Live timer.
+            let follows = hello["d"]["eventSubscriptions"] == 64;
+            assert!(follows || hello["d"]["eventSubscriptions"] == 0);
             if hello["d"]["authentication"].as_str() != *lock(&self.proof) {
                 let _ = socket.close(Some(CloseFrame {
                     code: CloseCode::from(4009),
@@ -561,9 +616,41 @@ mod tests {
                         "requestId": asked["d"]["requestId"], "results": results,
                     } })))
                     .ok()?;
+                if follows {
+                    let (send, events) = mpsc::channel();
+                    lock(&self.followers).push(send);
+                    return self.tell(socket, &events);
+                }
             }
             self.clients.fetch_sub(1, Ordering::SeqCst);
             None
+        }
+
+        /// Tells a follower what happens. Closes when it says goodbye, and
+        /// not when it only stops sending, or when the test does.
+        fn tell(
+            &self,
+            mut socket: tungstenite::WebSocket<std::net::TcpStream>,
+            events: &mpsc::Receiver<Value>,
+        ) -> Option<()> {
+            socket.get_ref().set_nonblocking(true).ok()?;
+            let mut left = false;
+            loop {
+                match events.recv_timeout(std::time::Duration::from_millis(5)) {
+                    Ok(event) => socket.send(Message::text(event.to_string())).ok()?,
+                    Err(mpsc::RecvTimeoutError::Timeout) => {}
+                    Err(mpsc::RecvTimeoutError::Disconnected) => return None,
+                }
+                // Reading on would send the answer to a goodbye.
+                if !left && matches!(socket.read(), Ok(Message::Close(_))) {
+                    left = true;
+                    self.goodbyes.fetch_add(1, Ordering::SeqCst);
+                    if !self.hung.load(Ordering::SeqCst) {
+                        let _ = socket.flush();
+                        return None;
+                    }
+                }
+            }
         }
 
         fn answer(&self, request: &Value) -> Value {
@@ -644,6 +731,20 @@ mod tests {
         clock: &'static Hands,
         dock: &'static Dock,
         safe: &'static Safe,
+        paper: &'static Paper,
+    }
+
+    /// The file the longest stream is in.
+    #[derive(Default)]
+    struct Paper(Mutex<Option<String>>);
+
+    impl Shelf for Paper {
+        fn read(&self) -> Option<String> {
+            lock(&self.0).clone()
+        }
+        fn write(&self, text: &str) {
+            *lock(&self.0) = Some(text.to_owned());
+        }
     }
 
     impl Bench {
@@ -713,9 +814,9 @@ mod tests {
         let clock: &'static Hands = Box::leak(Box::new(Hands(AtomicI64::new(NOW))));
         let dock: &'static Dock = Box::leak(Box::default());
         let safe: &'static Safe = Box::leak(Box::default());
-        let obs = Box::leak(Box::new(Obs::new(safe, clock, dock, |letter| {
-            (letter == 'C').then_some(1_000_000)
-        })));
+        let paper: &'static Paper = Box::leak(Box::default());
+        let disk_size: DiskSize = |letter| (letter == 'C').then_some(1_000_000);
+        let obs = Box::leak(Box::new(Obs::new(safe, clock, dock, disk_size, paper)));
         Ok(Bench {
             obs,
             fake,
@@ -723,6 +824,7 @@ mod tests {
             clock,
             dock,
             safe,
+            paper,
         })
     }
 
@@ -733,6 +835,22 @@ mod tests {
         bench.dock.run();
         assert_eq!(bench.obs.account(), Account::In);
         Ok(bench)
+    }
+
+    #[test]
+    fn nothing_from_obs_is_logged() {
+        // A scene's name is the user's own: it is drawn, never written down.
+        for source in [
+            include_str!("obs.rs"),
+            include_str!("obs_follow.rs"),
+            include_str!("obs_service.rs"),
+            include_str!("obs_track.rs"),
+        ] {
+            let code = source.split("mod tests").next().unwrap_or_default();
+            for word in ["tracing", "println!", "dbg!"] {
+                assert!(!code.contains(word), "{word}");
+            }
+        }
     }
 
     #[test]
@@ -876,6 +994,178 @@ mod tests {
         let status = bench.obs.status();
         assert_eq!((status.health, status.value), (Health::Waiting, None));
         assert_eq!(status.next_ms, NOW + LIVE_MS);
+        Ok(())
+    }
+
+    impl Bench {
+        /// A Live timer is out: its thread runs beside the test.
+        fn follow(&self) {
+            self.obs.follow(true);
+            self.start();
+        }
+
+        /// Starts the thread that was asked for last. Only that one: the
+        /// one that lets go of the widgets' connection moves the clock on
+        /// as it sleeps.
+        fn start(&self) {
+            let work = lock(&self.dock.work).pop();
+            assert!(work.is_some());
+            if let Some(work) = work {
+                std::thread::spawn(work);
+            }
+        }
+
+        fn soon(what: impl Fn() -> bool) -> bool {
+            (0..400).any(|_| {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+                what()
+            })
+        }
+
+        fn followed(&self, times: usize) -> bool {
+            Self::soon(|| lock(&self.fake.followers).len() == times)
+        }
+
+        fn says(&self, state: &str) {
+            let turns = || self.obs.follower.turns.load(Ordering::SeqCst);
+            let before = turns();
+            let is_turn = matches!(state, "STARTED" | "STOPPED");
+            let state = format!("OBS_WEBSOCKET_OUTPUT_{state}");
+            let event = json!({ "op": 5, "d": {
+                "eventType": "StreamStateChanged", "eventIntent": 64,
+                "eventData": { "outputActive": state.ends_with("STARTED"), "outputState": state },
+            } });
+            if let Some(follower) = lock(&self.fake.followers).last() {
+                assert!(follower.send(event).is_ok());
+            }
+            // Heard before the clock moves on, however slow this PC is. The
+            // others change nothing, and come before the next in any case.
+            assert!(!is_turn || Self::soon(|| turns() > before));
+        }
+
+        fn kept(&self, longest_ms: i64) -> bool {
+            let text = format!("{{\"longestMs\":{longest_ms}}}");
+            Self::soon(|| lock(&self.paper.0).as_deref() == Some(&text))
+        }
+    }
+
+    #[test]
+    fn a_stream_nobody_sees_is_still_the_longest() -> std::io::Result<()> {
+        let bench = set_up()?;
+        bench.follow();
+        assert!(bench.followed(1));
+        // The desktop is covered: no widget asks anything from here.
+        let asked = lock(&bench.fake.asked).len();
+        bench.says("STARTING");
+        bench.says("STARTED");
+        bench.pass(50 * 60_000);
+        bench.says("RECONNECTING");
+        bench.says("RECONNECTED");
+        bench.pass(34 * 60_000);
+        bench.says("STOPPING");
+        bench.says("STOPPED");
+        assert!(bench.kept(84 * 60_000));
+        assert_eq!(lock(&bench.fake.asked).len(), asked, "events only");
+        // A shorter one doesn't replace it, and the next one shows it.
+        bench.says("STARTED");
+        bench.pass(60_000);
+        bench.says("STOPPED");
+        bench.fake.set("GetStreamStatus", output(true, 120));
+        let status = bench.obs.status().value;
+        assert_eq!(status.map(|status| status.longest_ms), Some(84 * 60_000));
+        Ok(())
+    }
+
+    #[test]
+    fn a_stream_found_going_counts_from_its_start_until_obs_closes() -> std::io::Result<()> {
+        let bench = set_up()?;
+        bench.fake.set("GetStreamStatus", output(true, 600));
+        bench.follow();
+        assert!(bench.followed(1));
+        assert!(bench.kept(600_000));
+        bench.pass(60_000);
+        lock(&bench.fake.followers).clear();
+        assert!(bench.kept(660_000));
+        // A widget that finds OBS open again has it followed at once.
+        bench.fake.set("GetStreamStatus", output(false, 0));
+        let free = bench.obs.status();
+        assert_eq!(free.health, Health::Good);
+        assert!(bench.followed(1));
+        Ok(())
+    }
+
+    #[test]
+    fn nothing_is_followed_without_a_live_timer_or_without_obs() -> std::io::Result<()> {
+        let bench = set_up()?;
+        bench.obs.follow(false);
+        assert!(lock(&bench.fake.followers).is_empty());
+        bench.follow();
+        assert!(bench.followed(1));
+        bench.says("STARTED");
+        bench.pass(120_000);
+        // Taken off the desktop: what it saw is kept at once, also when OBS
+        // hangs and its thread still waits.
+        bench.fake.hung.store(true, Ordering::SeqCst);
+        bench.obs.follow(false);
+        bench.start();
+        assert!(bench.kept(120_000));
+        let old = lock(&bench.fake.followers).pop();
+
+        // Out again beside that thread, which has nothing more to say.
+        bench.follow();
+        assert!(bench.followed(1));
+        bench.says("STARTED");
+        bench.pass(180_000);
+        drop(old);
+        assert!(Bench::soon(|| bench
+            .obs
+            .follower
+            .turns
+            .load(Ordering::SeqCst)
+            == 3));
+        assert!(bench.kept(120_000));
+
+        // OBS is forgotten: that stream is kept too, and it waits.
+        bench.obs.disconnect();
+        let waits = lock(&bench.dock.work).pop();
+        bench.start();
+        assert!(bench.kept(180_000));
+        lock(&bench.fake.followers).clear();
+        lock(&bench.dock.work).extend(waits);
+        bench.start();
+        std::thread::sleep(std::time::Duration::from_millis(60));
+        assert!(lock(&bench.fake.followers).is_empty());
+        bench.obs.connect(bench.port, PASSWORD.into());
+        bench.dock.run();
+        bench.start();
+        assert!(bench.followed(1));
+        Ok(())
+    }
+
+    #[test]
+    fn obs_is_told_goodbye_and_the_thread_ends() -> std::io::Result<()> {
+        let bench = set_up()?;
+        let count = |of: &AtomicU32| of.load(Ordering::SeqCst);
+        for times in 1..=3 {
+            bench.follow();
+            assert!(Bench::soon(
+                || lock(&bench.fake.followers).len() == times as usize
+            ));
+            // The stand-in's side stays open until it hears a goodbye.
+            assert_eq!(count(&bench.obs.follower.ended), times - 1);
+            bench.obs.follow(false);
+            assert!(Bench::soon(|| count(&bench.obs.follower.ended) == times));
+            assert_eq!(count(&bench.fake.goodbyes), times);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_new_password_ends_it_while_nobody_looks() -> std::io::Result<()> {
+        let bench = set_up()?;
+        *lock(&bench.fake.proof) = Some("other");
+        bench.follow();
+        assert!(Bench::soon(|| bench.obs.account() == Account::Ended));
         Ok(())
     }
 }

@@ -61,6 +61,13 @@ const widgets = [
   widget("bluetooth", "Bluetooth", true),
   widget("headphoneBattery", "Headphone battery", true),
   widget("controllerBattery", "Controller battery", true),
+  widget("gpu", "GPU", true),
+  widget("gpuTemperature", "GPU temperature", true),
+  widget("diskSpace", "Disk space", true),
+  widget("batteryHealth", "Battery health", true),
+  widget("month", "Month", true),
+  widget("quoteOfTheDay", "Quote of the day", true),
+  widget("wordOfTheDay", "Word of the day", true),
   widget("githubStreak", "GitHub streak", true),
   widget("githubPulls", "GitHub PRs", true),
   widget("githubChecks", "GitHub CI", true),
@@ -84,6 +91,8 @@ const widgets = [
   widget("onThisDay", "On this day", true),
   widget("latency", "Latency", true),
   widget("buildStatus", "Build status", true),
+  widget("vercelDeploys", "Vercel deploys", true),
+  widget("netlifyDeploys", "Netlify deploys", true),
 ];
 
 const placed = (id: number, kind: WidgetKind): WidgetView => ({
@@ -104,6 +113,8 @@ function libraryOf(
     out: {
       items,
       dock,
+      held: [],
+      waiting: [],
       calendar: { locale: "en-GB", firstDay: 0, firstWeek: 2, hour12: false },
     },
   };

@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 import { JoinTile, TodayTile, WeekAgendaTile } from "./agendaTiles";
 import { BuildTile } from "./buildTile";
+import { NetlifyTile, VercelTile } from "./deployTiles";
 import { HeadlinesTile, ReadLaterTile, RssTile } from "./feedTiles";
 import { DaysTile, HourlyTile, UvTile, WindTile } from "./forecastTiles";
 import { ChecksTile, PullsTile, StarsTile, StreakTile } from "./githubTiles";
@@ -38,6 +39,8 @@ const TILES: Record<OnlineKind, (props: TileProps) => ReactNode> = {
   joinMeeting: JoinTile,
   latency: LatencyTile,
   buildStatus: BuildTile,
+  vercelDeploys: VercelTile,
+  netlifyDeploys: NetlifyTile,
 };
 
 /** An online widget's tile in the dock (DockWidgets.tsx). */

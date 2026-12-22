@@ -1,9 +1,8 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CalendarView, OnlineHealth, WidgetSize } from "../../ipc/bindings";
 import type { Reading } from "./core";
 import { OBS_NOW, status, stream } from "./fixtures/obs";
-import { load } from "./keep";
 import { bytes, clock, doing, share } from "./obs";
 import type { ObsAccount, ObsCore, ObsStatus } from "./obs";
 import { quietOnlineCore } from "./quiet";
@@ -163,15 +162,26 @@ describe("the widgets", () => {
     expect(obs.act).toHaveBeenCalledExactlyOnceWith("endStream");
   });
 
-  it("remembers the longest stream it saw", async () => {
-    draw("liveTimer", "L", fake().core);
-    expect(await screen.findByText(/^Started/)).toBeTruthy();
-    await waitFor(() => {
-      expect(load(7, (value): value is unknown => value !== null)).toEqual({ longestMs: 84 * 60_000 });
-    });
-    cleanup();
-    draw("liveTimer", "L", fake(reading({ ...status, stream: { ...stream, startedMs: OBS_NOW - 60_000 } })).core);
+  it("names OBS' scene and its figures, and nothing of Twitch's", async () => {
+    const { container } = draw("liveTimer", "L", fake().core);
+    expect(await screen.findByText("Fieldnote demo")).toBeTruthy();
+    const figures = [...container.querySelectorAll(".kd-on-stat")].map((stat) => [...stat.children].map((part) => part.textContent));
+    expect(figures).toEqual([
+      ["FPS", "60"],
+      ["Bitrate", "5.8 Mbps"],
+      ["Dropped frames", "0.01%"],
+    ]);
+    expect(container.innerHTML).not.toMatch(/twitch/i);
+  });
+
+  it("shows the longest stream the core kept, once this one isn't it", async () => {
+    // One that began and ended while the desktop was covered.
+    const longestMs = 84 * 60_000;
+    draw("liveTimer", "L", fake(reading({ ...status, longestMs, stream: { ...stream, startedMs: OBS_NOW - 60_000 } })).core);
     expect(await screen.findByText(/Longest stream 1h 24m$/)).toBeTruthy();
+    cleanup();
+    draw("liveTimer", "L", fake(reading({ ...status, longestMs })).core);
+    expect((await screen.findByText(/^Started/)).textContent).not.toContain("Longest");
   });
 
   it("pauses, and says so when OBS can't", async () => {
