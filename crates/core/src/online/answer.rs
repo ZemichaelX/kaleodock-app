@@ -8,7 +8,7 @@ pub struct Request {
     pub body: Body,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum Body {
     /// A GET.
     None,
@@ -16,6 +16,17 @@ pub enum Body {
     Json(String),
     /// A POST of form fields, already encoded.
     Form(String),
+}
+
+/// Its kind alone: a sign-in's form holds the code or a token.
+impl std::fmt::Debug for Body {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::None => "None",
+            Self::Json(_) => "Json(..)",
+            Self::Form(_) => "Form(..)",
+        })
+    }
 }
 
 /// Without the header values and the body: either can hold a token, and
@@ -31,11 +42,22 @@ impl std::fmt::Debug for Request {
 }
 
 /// What came back.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct Answer {
     pub status: u16,
     pub headers: Vec<(String, String)>,
     pub body: String,
+}
+
+/// As with [`Request`]: a sign-in's answer holds the tokens.
+impl std::fmt::Debug for Answer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let names: Vec<&str> = self.headers.iter().map(|(name, _)| name.as_str()).collect();
+        f.debug_struct("Answer")
+            .field("status", &self.status)
+            .field("headers", &names)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Answer {
@@ -192,6 +214,15 @@ mod tests {
         };
         let printed = format!("{request:?}");
         assert!(printed.contains("Authorization"));
+        assert!(!printed.contains("secret"), "{printed}");
+        assert!(!format!("{:?}", request.body).contains("secret"));
+        let answer = Answer {
+            status: 200,
+            headers: vec![("Set-Cookie".into(), "secret=1".into())],
+            body: r#"{"access_token":"very-secret"}"#.into(),
+        };
+        let printed = format!("{answer:?}");
+        assert!(printed.contains("200") && printed.contains("Set-Cookie"));
         assert!(!printed.contains("secret"), "{printed}");
     }
 

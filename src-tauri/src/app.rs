@@ -81,6 +81,9 @@ pub fn taskbar_status() -> String {
 }
 
 pub fn run() -> ExitCode {
+    if let Some(code) = crate::update::guard_from_args() {
+        return code;
+    }
     if std::env::args().any(|arg| arg == "--quit") {
         return if instance::send_quit() {
             ExitCode::SUCCESS
@@ -275,6 +278,7 @@ fn build_and_run(
     let exit_taskbar = Arc::clone(taskbar);
 
     let app = tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(ipc.invoke_handler())
         .manage(ipc::PlacementState::default())
         .manage(crate::memory::MemoryState::default())
@@ -290,6 +294,7 @@ fn build_and_run(
             startup::mark("tauri_setup");
             ipc.mount_events(app);
             if crate::license::start(app.handle()) {
+                crate::update::started();
                 if let Some(signals) = signals {
                     listen(app.handle().clone(), signals);
                 }
@@ -315,6 +320,7 @@ fn build_and_run(
             dock::start(app.handle(), setup_taskbar, dock_settings, watchdog)?;
             startup::mark("setup_done");
             crate::shortcut::start(app.handle());
+            crate::update::start(app.handle());
             if let Some(signals) = signals {
                 listen(app.handle().clone(), signals);
             }

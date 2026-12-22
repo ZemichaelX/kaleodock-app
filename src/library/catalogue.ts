@@ -1,0 +1,97 @@
+import type { LibraryView, LibraryWidget } from "./core";
+
+/** The library’s headings, in order; a kind not listed below goes last. */
+const CATEGORIES = ["Time", "System", "Media", "Weather", "Utilities"] as const;
+const REST = "More";
+
+interface Note {
+  category: (typeof CATEGORIES)[number];
+  /** What it shows, in a line. Searched too. */
+  text: string;
+}
+
+/**
+ * A heading and a line for each kind. The registry (kaleo-core widgets.rs)
+ * says which kinds there are: one it adds shows up here without a line
+ * until it gets one.
+ */
+const NOTES: Readonly<Partial<Record<string, Note>>> = {
+  date: { category: "Time", text: "Today’s date. L adds the whole month." },
+  analogClock: { category: "Time", text: "The time on a clock face." },
+  weekNumber: { category: "Time", text: "The week of the year, counted as Windows counts it." },
+  nextEvent: { category: "Time", text: "What’s next in the calendar you link." },
+  focus: { category: "Time", text: "Rounds of focus and breaks." },
+  timer: { category: "Time", text: "Counts down, and tells you when it’s done." },
+  clock: { category: "Time", text: "The time and date, and your next alarm." },
+  alarm: { category: "Time", text: "Rings at the times you set, on the days you pick." },
+  sun: { category: "Time", text: "Sunrise and sunset for your city." },
+  timeUntil: { category: "Time", text: "Counts down to the dates you add." },
+  timeZones: { category: "Time", text: "A good time to call people in other cities." },
+  trip: { category: "Time", text: "Days left until you leave." },
+  worldClock: { category: "Time", text: "The time in other cities." },
+  memory: { category: "System", text: "Memory in use, and the apps using the most." },
+  cpu: { category: "System", text: "How busy the processor is." },
+  battery: { category: "System", text: "Charge, time left and battery saver." },
+  recycleBin: { category: "System", text: "What’s in the bin, and how much room it takes." },
+  nowPlaying: { category: "Media", text: "The song or video playing, with its buttons." },
+  weather: { category: "Weather", text: "The forecast for a city you pick." },
+  keepAwake: { category: "Utilities", text: "Stops the PC from going to sleep." },
+  stopwatch: { category: "Utilities", text: "Counts up, with laps." },
+  calculator: { category: "Utilities", text: "Quick sums. Copies the answer." },
+  unitConverter: { category: "Utilities", text: "Length, weight, temperature and more." },
+};
+
+export function noteOf(kind: string): string | undefined {
+  return NOTES[kind]?.text;
+}
+
+function categoryOf(kind: string): string {
+  return NOTES[kind]?.category ?? REST;
+}
+
+/** All, or only the kinds that are out in one place (Figma 657:92186). */
+export type Filter = "all" | "dock" | "desktop";
+
+/** The kinds that are out, by where they are. */
+export function whereabouts({ out }: LibraryView): {
+  dock: ReadonlySet<string>;
+  desktop: ReadonlySet<string>;
+} {
+  const docked = new Set(out.dock);
+  return {
+    dock: new Set(
+      out.items.filter((item) => docked.has(item.id)).map((item) => item.kind),
+    ),
+    desktop: new Set(out.items.map((item) => item.kind)),
+  };
+}
+
+export interface Section {
+  category: string;
+  widgets: LibraryWidget[];
+}
+
+/**
+ * The widgets to list, under their headings. Every word typed has to be
+ * somewhere in a widget’s name, line or heading.
+ */
+export function sections(
+  view: LibraryView,
+  filter: Filter,
+  search: string,
+): Section[] {
+  const out = whereabouts(view);
+  const words = search.toLowerCase().split(/\s+/).filter(Boolean);
+  const found = view.widgets.filter(({ kind, name }) => {
+    if (filter !== "all" && !out[filter].has(kind)) return false;
+    const text =
+      `${name} ${noteOf(kind) ?? ""} ${categoryOf(kind)}`.toLowerCase();
+    return words.every((word) => text.includes(word));
+  });
+  return [...CATEGORIES, REST]
+    .map((category) => ({
+      category,
+      widgets: found.filter(({ kind }) => categoryOf(kind) === category),
+    }))
+    .filter(({ widgets }) => widgets.length > 0);
+}

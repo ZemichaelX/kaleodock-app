@@ -1,0 +1,503 @@
+/* The Settings window (Figma 653:47347): 960 by 658 with corners of 20, in
+   Surface mode Guard, since it stays open over whatever is behind it. The
+   blur is the window's. `.kd-set[data-tone]` sets the cover over the tokens'
+   own, and Surface mode Solid still wins (same weight, later in order). */
+
+html:has(.kd-set),
+body:has(.kd-set) {
+  background: transparent;
+  overflow: hidden;
+}
+
+.kd-set[data-tone] {
+  --kd-surface-cover: var(--kd-glass-guard);
+}
+
+.kd-set {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100vh;
+  overflow: hidden;
+  border: 1px solid var(--kd-rim-top);
+  border-radius: 20px;
+  background:
+    linear-gradient(var(--kd-surface-cover), var(--kd-surface-cover)),
+    linear-gradient(var(--kd-glass-clear), var(--kd-glass-clear));
+  box-shadow:
+    inset 0 -2px 8px var(--kd-rim-shade),
+    inset 0 1px 0.5px var(--kd-rim-highlight);
+  color: var(--kd-ink-primary);
+}
+
+.kd-set p,
+.kd-set h1,
+.kd-set dl,
+.kd-set dd {
+  margin: 0;
+}
+
+.kd-set button {
+  font-family: inherit;
+  color: inherit;
+}
+
+.kd-set button:focus-visible,
+.kd-set-segment:has(:focus-visible) {
+  outline: 2px solid var(--kd-accent-mark);
+  outline-offset: 2px;
+}
+
+.kd-set-icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  background: currentColor;
+  mask: no-repeat center / 16px 16px;
+}
+
+/* Title bar */
+
+.kd-set-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px 8px 18px;
+  touch-action: none;
+}
+
+.kd-set-bar > .kd-set-row-title {
+  flex: 1;
+}
+
+.kd-set-round {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: var(--kd-fill-well);
+  box-shadow: inset 0 1px 0 var(--kd-rim-highlight);
+}
+
+.kd-set-round:hover,
+.kd-set-nav-item:not([aria-current]):hover {
+  background: var(--kd-fill-well-strong);
+}
+
+/* Sidebar */
+
+.kd-set-panes {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.kd-set-nav {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 2px;
+  overflow-y: auto;
+  padding: 8px 12px 20px;
+  border-right: 1px solid var(--kd-line-divider);
+}
+
+.kd-set-nav-item {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  width: 196px;
+  height: 36px;
+  padding: 0 10px 0 12px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  font: var(--kd-type-text-label-weight) var(--kd-type-text-label-size) /
+    var(--kd-type-text-label-line) var(--kd-type-text-label-family);
+  text-align: left;
+}
+
+.kd-set .kd-set-nav-item:not([aria-current]) {
+  color: var(--kd-ink-secondary);
+}
+
+.kd-set-nav-item[aria-current] {
+  background: var(--kd-fill-well);
+}
+
+.kd-set-nav-item[aria-current]::before {
+  position: absolute;
+  top: 10px;
+  left: 0;
+  width: 3px;
+  height: 16px;
+  border-radius: 2px;
+  background: var(--kd-accent-mark);
+  content: "";
+}
+
+/* Page */
+
+.kd-set-content {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+  overflow-y: auto;
+  padding: 8px 24px 28px;
+}
+
+.kd-set-content > * {
+  flex: none;
+  max-width: 680px;
+}
+
+.kd-set-head {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.kd-set-title {
+  font: var(--kd-type-display-m-weight) var(--kd-type-display-m-size) /
+    var(--kd-type-display-m-line) var(--kd-type-display-m-family);
+  letter-spacing: var(--kd-type-display-m-tracking);
+  text-box: trim-both cap alphabetic;
+}
+
+.kd-set-lead,
+.kd-set-body {
+  color: var(--kd-ink-secondary);
+  font: var(--kd-type-text-body-weight) var(--kd-type-text-body-size) /
+    var(--kd-type-text-body-line) var(--kd-type-text-body-family);
+}
+
+.kd-set-row-title {
+  font: var(--kd-type-text-title-weight) var(--kd-type-text-title-size) /
+    var(--kd-type-text-title-line) var(--kd-type-text-title-family);
+  letter-spacing: var(--kd-type-text-title-tracking);
+}
+
+.kd-set-caption,
+.kd-set-private {
+  color: var(--kd-ink-secondary);
+  font: var(--kd-type-text-caption-weight) var(--kd-type-text-caption-size) /
+    var(--kd-type-text-caption-line) var(--kd-type-text-caption-family);
+  letter-spacing: var(--kd-type-text-caption-tracking);
+}
+
+.kd-set-rows {
+  border-top: 1px solid var(--kd-line-divider);
+}
+
+.kd-set-row {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  box-sizing: border-box;
+  min-height: 81px;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--kd-line-divider);
+}
+
+.kd-set-row-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+/* Toggle: 36 by 22, its hit area 44 by 32 */
+
+.kd-set-toggle {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 32px;
+  margin: 0 -4px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+}
+
+.kd-set-track {
+  display: block;
+  box-sizing: border-box;
+  width: 36px;
+  height: 22px;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--kd-fill-track);
+  transition: background-color 160ms;
+}
+
+.kd-set-knob {
+  display: block;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--kd-paper-50);
+  box-shadow: 0 1px 3px #00000038;
+  transition: transform 160ms;
+}
+
+.kd-set-toggle[aria-checked="true"] .kd-set-track {
+  background: var(--kd-accent-mark);
+}
+
+.kd-set-toggle[aria-checked="true"] .kd-set-knob {
+  transform: translateX(14px);
+}
+
+/* Segments */
+
+.kd-set-segments {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 10px;
+  background: var(--kd-fill-well);
+}
+
+.kd-set-segment {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 12px;
+  border-radius: 8px;
+  color: var(--kd-ink-secondary);
+  font: var(--kd-type-text-label-weight) var(--kd-type-text-label-size) /
+    var(--kd-type-text-label-line) var(--kd-type-text-label-family);
+}
+
+.kd-set-segment:has(:checked) {
+  background: var(--kd-accent-mark);
+  box-shadow: 0 1px 1.5px #0000001f;
+  color: var(--kd-accent-on-mark);
+}
+
+.kd-set-segment:not(:has(:checked)):hover {
+  background: var(--kd-fill-well-strong);
+}
+
+.kd-set-segment > input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+}
+
+/* Buttons */
+
+.kd-set-button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--kd-fill-well-strong);
+  box-shadow:
+    inset 0 -1px 0 #0000001a,
+    inset 0 1px 0 #fbf9f42e;
+  font: var(--kd-type-text-title-weight) var(--kd-type-text-title-size) /
+    var(--kd-type-text-title-line) var(--kd-type-text-title-family);
+  letter-spacing: var(--kd-type-text-title-tracking);
+}
+
+.kd-set .kd-set-button[data-primary] {
+  background: var(--kd-action-fill);
+  color: var(--kd-action-on);
+}
+
+.kd-set-button:disabled {
+  opacity: 0.4;
+}
+
+.kd-set-button:not(:disabled):hover {
+  filter: brightness(1.12);
+}
+
+.kd-set-button:not(:disabled):active {
+  filter: brightness(0.88);
+}
+
+/* License */
+
+.kd-set-well {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 18px 20px;
+  border: 1px solid var(--kd-line-divider);
+  border-radius: 14px;
+  background: var(--kd-fill-well);
+}
+
+.kd-set-well-head,
+.kd-set-meter-block {
+  display: flex;
+  align-self: stretch;
+}
+
+.kd-set-well-head {
+  align-items: center;
+  justify-content: space-between;
+}
+
+.kd-set-meter-block {
+  flex-direction: column;
+  gap: 8px;
+}
+
+.kd-set-meter {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--kd-fill-track);
+}
+
+.kd-set-meter > span {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--kd-accent-mark);
+  transform-origin: left;
+}
+
+.kd-set-actions {
+  display: flex;
+  gap: 10px;
+}
+
+.kd-set-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  box-sizing: border-box;
+  height: 22px;
+  padding: 0 9px 0 7px;
+  border: 1px solid var(--kd-page-line);
+  border-radius: 999px;
+  background:
+    linear-gradient(var(--kd-fill-well), var(--kd-fill-well)),
+    linear-gradient(var(--kd-chip-base), var(--kd-chip-base));
+  box-shadow:
+    0 1px 3px var(--kd-shadow-drop),
+    inset 0 1px 0.5px var(--kd-rim-highlight);
+  font: var(--kd-type-text-label-weight) var(--kd-type-text-label-size) /
+    var(--kd-type-text-label-line) var(--kd-type-text-label-family);
+}
+
+.kd-set-chip[data-up] {
+  color: var(--kd-state-up);
+}
+
+.kd-set-chip[data-accent] {
+  background: var(--kd-accent-tile);
+  color: var(--kd-accent-on-tile);
+}
+
+.kd-set-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.kd-set-private,
+.kd-set-problem {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.kd-set-private > span {
+  padding-top: 1px;
+}
+
+.kd-set-problem {
+  font: var(--kd-type-text-body-weight) var(--kd-type-text-body-size) /
+    var(--kd-type-text-body-line) var(--kd-type-text-body-family);
+}
+
+/* Keyboard */
+
+.kd-set-keys {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.kd-set-keys > div {
+  display: flex;
+  gap: 24px;
+}
+
+.kd-set-keys dt {
+  flex: none;
+  width: 128px;
+  font: var(--kd-type-text-label-weight) var(--kd-type-text-label-size) /
+    var(--kd-type-text-label-line) var(--kd-type-text-label-family);
+}
+
+.kd-set-keys dd {
+  color: var(--kd-ink-secondary);
+  font: var(--kd-type-text-label-weight) var(--kd-type-text-label-size) /
+    var(--kd-type-text-label-line) var(--kd-type-text-label-family);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kd-set-track,
+  .kd-set-knob {
+    transition: none;
+  }
+}
+
+/* Windows high contrast: system colours, no glass. */
+@media (forced-colors: active) {
+  .kd-set {
+    border-color: CanvasText;
+    background: Canvas;
+  }
+
+  .kd-set-icon {
+    background: ButtonText;
+    forced-color-adjust: none;
+  }
+
+  .kd-set-track,
+  .kd-set-segment:has(:checked),
+  .kd-set-nav-item[aria-current] {
+    outline: 1px solid ButtonText;
+  }
+
+  .kd-set-knob,
+  .kd-set-toggle[aria-checked="true"] .kd-set-track,
+  .kd-set-segment:has(:checked),
+  .kd-set-meter > span {
+    background: Highlight;
+    color: HighlightText;
+    forced-color-adjust: none;
+  }
+
+  .kd-set-toggle[aria-checked="true"] .kd-set-knob {
+    background: HighlightText;
+  }
+}

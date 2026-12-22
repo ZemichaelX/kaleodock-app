@@ -850,6 +850,9 @@ $bands | ConvertTo-Json | Out-File (Join-Path $env:RUNNER_TEMP "bands$Alongside.
 function Test-UninstallWhileRunning([string]$Arguments) {
     $run = Start-Dock $dock
     $uninstaller = Join-Path $installDir 'uninstall.exe'
+    # As if "Start with Windows" had been turned on.
+    $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+    Set-ItemProperty -Path $runKey -Name 'Kaleo Dock' -Value 'ci'
     Start-Process -FilePath $uninstaller -ArgumentList $Arguments -Wait
     Wait-Until -TimeoutMs 30000 -What 'app gone' -Condition { $run.Process.HasExited } | Out-Null
     Wait-Until -TimeoutMs 30000 -What 'install folder removed' -Condition { -not (Test-Path $dock) } | Out-Null
@@ -857,6 +860,8 @@ function Test-UninstallWhileRunning([string]$Arguments) {
         (Test-TaskbarVisible) -and -not (Get-TaskbarAutoHide)
     } | Out-Null
     Assert (-not (Test-RunOnceArmed)) 'no RunOnce entry left behind'
+    Wait-Until -What 'the installer note removed' -Condition { -not (Test-Path 'HKCU:\Software\Kaleo Dock') } | Out-Null
+    Assert ($null -eq (Get-Item $runKey).GetValue('Kaleo Dock')) 'no "Start with Windows" entry left behind'
     $wa = Get-WorkArea
     Assert ($wa.Bottom -eq $fullWorkArea.Bottom) "work area restored ($($wa.Bottom))"
 }
