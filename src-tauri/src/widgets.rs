@@ -658,6 +658,9 @@ fn publish() {
     let Some(view) = view() else {
         return;
     };
+    // Its streams count also while nobody sees it.
+    let timer = has(WidgetKind::LiveTimer) || waits(WidgetKind::LiveTimer);
+    crate::online::obs::follow(&app, timer);
     // The dock draws the pinned widgets' tiles.
     if let Err(err) = WidgetsChanged(view.clone()).emit_to(&app, crate::dock::LABEL) {
         warn!(%err, "widgets: the dock was not told");

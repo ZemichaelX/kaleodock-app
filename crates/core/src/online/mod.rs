@@ -11,7 +11,7 @@
 //! - [`github_service`]: the account and its readings, as the commands
 //!   (`src-tauri/src/online/github.rs`) hand them to the widgets.
 //! - [`obs`]: OBS' own server on this PC, [`obs_service`] and [`obs_track`]:
-//!   the four OBS widgets.
+//!   the four OBS widgets; [`obs_follow`]: the longest stream.
 //! - [`feed`] and [`page`], [`feeds_service`]: the feeds and pages the
 //!   user follows, for RSS feed, Headlines and Read later.
 //! - [`rates`]: the European Central Bank's exchange rates.
@@ -43,6 +43,7 @@ pub mod link;
 pub mod meeting;
 pub mod netlify;
 pub mod obs;
+pub mod obs_follow;
 pub mod obs_service;
 pub mod obs_track;
 pub mod page;
