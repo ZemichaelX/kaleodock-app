@@ -12,23 +12,41 @@
 //! What goes online, and only to the site's license API: the key and an
 //! anonymous device ID, when the user activates or frees a key, and for
 //! the daily check of a key already held. The trial never goes online.
-//! The key and the token are never logged.
+//! The key, the token and the device ID are never logged.
+//!
+//! The state (`license.json`) is protected for the Windows user (DPAPI),
+//! so it isn't a text file to edit. The trial and a token's expiry are
+//! judged by the latest time this PC has seen, so setting the clock back
+//! doesn't stretch them; a good check with the site sets that time to the
+//! site's own.
+//!
+//! Release builds take "live" tokens only. A build with the
+//! `license-sandbox` feature, made for testing activation end to end
+//! before launch and never released, takes "sandbox" tokens only.
 
 use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::thread::Thread;
 use std::time::Duration;
 
-use kaleo_core::license::{self, Answer, Claims, Refusal, Standing};
-use kaleo_core::win::{apps::shell, http, machine, monitor, popup};
+use kaleo_core::license::{self, Answer, Claims, Devices, Env, Refusal, Standing};
+use kaleo_core::win::{apps::shell, dpapi, http, machine, monitor, popup};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize};
 use tauri_specta::Event;
 use tracing::{info, warn};
 
-use crate::ipc::{ActivateOutcome, LicenseChanged, LicenseLink, LicenseStanding, LicenseView};
+use crate::ipc::{
+    ActivateOutcome, LicenseChanged, LicenseDevices, LicenseLink, LicenseStanding, LicenseView,
+};
 
 pub const LABEL: &str = "license";
 const API: &str = "https://kaleodock.com/api/license/";
+/// The store this build takes tokens from: "live" in every release build.
+#[cfg(not(feature = "license-sandbox"))]
+const ENV: Env = Env::Live;
+/// A build for testing activation before launch: the site's sandbox keys.
+#[cfg(feature = "license-sandbox")]
+const ENV: Env = Env::Sandbox;
 const BUY: &str = "https://kaleodock.com";
 const SUPPORT: &str = "mailto:support@kaleodock.com";
 const USER_AGENT: &str = concat!(
@@ -58,6 +76,11 @@ struct Stored {
     /// Only where Windows' machine GUID can't be read: a device ID made
     /// once on this PC.
     device: Option<String>,
+    /// The latest time seen, ms since 1970: this PC's clock at its
+    /// latest, or the site's time after a good check.
+    high_water_ms: Option<i64>,
+    /// How many PCs the key is on, as the site last said.
+    devices: Option<Devices>,
 }
 
 struct State {
@@ -91,13 +114,42 @@ fn path() -> std::path::PathBuf {
     taskbar_guard::paths::data_dir().join("license.json")
 }
 
+/// Writes the state protected for this user. Never plain: if Windows
+/// can't protect it, it isn't saved.
 fn save(stored: &Stored) {
-    let Ok(bytes) = serde_json::to_vec_pretty(stored) else {
+    let Ok(json) = serde_json::to_vec(stored) else {
         return;
+    };
+    let bytes = match dpapi::protect(&json) {
+        Ok(bytes) => bytes,
+        Err(err) => {
+            warn!(%err, "license: not protected, so not saved");
+            return;
+        }
     };
     if let Err(err) = taskbar_guard::atomic::write(&path(), &bytes) {
         warn!(%err, "license: not saved");
     }
+}
+
+/// The saved state, and whether it must be written back: a file from
+/// before the state was protected (plain JSON) is read once and saved
+/// protected. A file that can't be unprotected or read counts as none,
+/// as if it had been deleted.
+fn read() -> (Stored, bool) {
+    let Ok(bytes) = std::fs::read(path()) else {
+        return (Stored::default(), false);
+    };
+    if let Ok(json) = dpapi::unprotect(&bytes) {
+        if let Ok(stored) = serde_json::from_slice(&json) {
+            return (stored, false);
+        }
+    } else if let Ok(stored) = serde_json::from_slice::<Stored>(&bytes) {
+        info!("license: the saved state was plain; it is protected now");
+        return (stored, true);
+    }
+    warn!("license: the saved state can't be read; it counts as none");
+    (Stored::default(), false)
 }
 
 /// The key that checks the site's tokens. The owner supplies it at build
@@ -111,25 +163,57 @@ fn public_key() -> Option<[u8; 32]> {
     option_env!("KALEO_LICENSE_PUBLIC_KEY").and_then(license::public_key)
 }
 
+/// The site's license API. A sandbox build may be pointed at one of the
+/// site's preview deployments (only those sell sandbox keys) with
+/// `KALEO_LICENSE_SANDBOX_API` at build time; else it asks the same site.
 fn api() -> String {
     #[cfg(feature = "bench")]
     if let Ok(api) = std::env::var("KALEO_BENCH_LICENSE_API") {
         return api;
     }
+    #[cfg(feature = "license-sandbox")]
+    if let Some(api) = option_env!("KALEO_LICENSE_SANDBOX_API")
+        .map(str::trim)
+        .filter(|api| api.starts_with("https://"))
+    {
+        return if api.ends_with('/') {
+            api.to_owned()
+        } else {
+            format!("{api}/")
+        };
+    }
     API.to_owned()
 }
 
-fn claims(state: &State, now: i64) -> Option<Claims> {
-    let token = state.stored.token.as_deref()?;
+/// The time to judge the trial and the token by (`license::judged_now`).
+fn judged(state: &State, now: i64) -> i64 {
+    license::judged_now(now, state.stored.high_water_ms)
+}
+
+/// Moves the latest time seen up to `now`; saves when it moved.
+fn observe(state: &mut State, now: i64) {
+    let high = license::raise_high_water(state.stored.high_water_ms, now);
+    if state.stored.high_water_ms != Some(high) {
+        state.stored.high_water_ms = Some(high);
+        save(&state.stored);
+    }
+}
+
+fn verify(state: &State, token: &str, at: i64) -> Option<Claims> {
     let public_key = state.public_key.as_ref()?;
-    license::verify(token, public_key, &state.device, now / 1000).ok()
+    license::verify(token, public_key, &state.device, ENV, at / 1000).ok()
+}
+
+fn claims(state: &State, now: i64) -> Option<Claims> {
+    verify(state, state.stored.token.as_deref()?, judged(state, now))
 }
 
 fn standing(state: &State, now: i64) -> Standing {
+    let at = judged(state, now);
     license::standing(
         claims(state, now).is_some(),
-        state.stored.trial_started_ms.unwrap_or(now),
-        now,
+        license::trial_start(state.stored.trial_started_ms, at),
+        at,
     )
 }
 
@@ -138,15 +222,26 @@ fn standing(state: &State, now: i64) -> Standing {
 /// with no key.
 pub fn load() -> bool {
     let now = now_ms();
-    let mut stored: Stored = std::fs::read(path())
-        .ok()
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-        .unwrap_or_default();
-    let mut changed = false;
-    if stored.trial_started_ms.is_none() {
-        stored.trial_started_ms = Some(now);
+    let (mut stored, mut changed) = read();
+    let high = license::raise_high_water(stored.high_water_ms, now);
+    if stored.high_water_ms != Some(high) {
+        stored.high_water_ms = Some(high);
         changed = true;
-        info!("license: the free trial starts today");
+    }
+    let start = license::trial_start(
+        stored.trial_started_ms,
+        license::judged_now(now, stored.high_water_ms),
+    );
+    match stored.trial_started_ms {
+        None => info!("license: the free trial starts today"),
+        Some(saved) if saved != start => {
+            warn!("license: the trial's start was in the future; it counts from now");
+        }
+        Some(_) => {}
+    }
+    if stored.trial_started_ms != Some(start) {
+        stored.trial_started_ms = Some(start);
+        changed = true;
     }
     let device = if let Some(guid) = machine::guid() {
         license::device_id(&guid)
@@ -165,6 +260,9 @@ pub fn load() -> bool {
     let public_key = public_key();
     if public_key.is_none() {
         warn!("license: this build has no public key, so it can't activate a key");
+    }
+    if ENV == Env::Sandbox {
+        info!("license: a build for testing; it takes sandbox tokens only, never live ones");
     }
     let mut state = State {
         stored,
@@ -252,6 +350,10 @@ fn view_of(state: &State, now: i64) -> LicenseView {
         days_left,
         key_hint: held.as_ref().and(state.stored.key.as_deref()).map(mask),
         max: held.map_or(0, |claims| claims.max),
+        devices: state.stored.devices.map(|devices| LicenseDevices {
+            used: devices.used,
+            max: devices.max,
+        }),
         gated: state.gated,
     }
 }
@@ -269,20 +371,46 @@ fn tell() {
     }
 }
 
+/// What the site said to one request.
+struct Reply {
+    answer: Answer,
+    /// How many PCs the key is on, when the site said.
+    devices: Option<Devices>,
+    /// The site's time, from its `Date` header, ms since 1970.
+    server_ms: Option<i64>,
+}
+
 /// Sends `key` and the device ID to the site's `action`.
-fn ask(action: &str, key: &str) -> Option<Answer> {
+fn ask(action: &str, key: &str) -> Option<Reply> {
     let (api, device) = {
         let state = state()?;
         (state.api.clone(), state.device.clone())
     };
     let url = format!("{api}{action}");
     match http::post_json(&url, USER_AGENT, &license::request_body(key, &device)) {
-        Ok(response) => Some(license::answer(response.status, &response.body)),
+        Ok(response) => Some(Reply {
+            answer: license::answer(response.status, &response.body),
+            devices: license::devices(&response.body),
+            server_ms: response.date.as_deref().and_then(license::http_date_ms),
+        }),
         Err(err) => {
             warn!(%err, action, "license: the site wasn't reached");
             None
         }
     }
+}
+
+/// Checks a token the site just sent, judged by the site's time when it
+/// gave one. A good token's site time becomes the latest time seen, even
+/// if it is earlier: a clock that was once set far ahead can't lock the
+/// PC for good.
+fn take_token(state: &mut State, token: &str, server_ms: Option<i64>, now: i64) -> Option<Claims> {
+    let high = server_ms.or(state.stored.high_water_ms);
+    let claims = verify(state, token, license::judged_now(now, high))?;
+    if server_ms.is_some() {
+        state.stored.high_water_ms = server_ms;
+    }
+    Some(claims)
 }
 
 fn refused(refusal: Refusal) -> ActivateOutcome {
@@ -306,15 +434,25 @@ pub fn activate(text: &str) -> ActivateOutcome {
         warn!("license: this build can't check a key");
         return ActivateOutcome::Offline;
     }
-    let token = match ask("activate", &key) {
-        None => return ActivateOutcome::Offline,
-        Some(Answer::Token(token)) => token,
-        Some(Answer::Done) => {
+    let Some(reply) = ask("activate", &key) else {
+        return ActivateOutcome::Offline;
+    };
+    let token = match reply.answer {
+        Answer::Token(token) => token,
+        Answer::Done => {
             warn!("license: the site activated with no token");
             return ActivateOutcome::Offline;
         }
-        Some(Answer::Refused(refusal)) => {
+        Answer::Refused(refusal) => {
             info!(?refusal, "license: the site refused the key");
+            if reply.devices.is_some()
+                && let Some(mut state) = state()
+            {
+                state.stored.devices = reply.devices;
+                save(&state.stored);
+                drop(state);
+                tell();
+            }
             return refused(refusal);
         }
     };
@@ -323,19 +461,15 @@ pub fn activate(text: &str) -> ActivateOutcome {
         let Some(mut state) = state() else {
             return ActivateOutcome::Offline;
         };
-        let Some(public_key) = state.public_key else {
-            return ActivateOutcome::Offline;
+        let Some(claims) = take_token(&mut state, &token, reply.server_ms, now) else {
+            warn!("license: the site's token didn't check out");
+            return ActivateOutcome::WrongKey;
         };
-        match license::verify(&token, &public_key, &state.device, now / 1000) {
-            Ok(claims) => info!(max = claims.max, "license: activated on this PC"),
-            Err(err) => {
-                warn!(%err, "license: the site's token didn't check out");
-                return ActivateOutcome::WrongKey;
-            }
-        }
+        info!(max = claims.max, "license: activated on this PC");
         state.stored.key = Some(key);
         state.stored.token = Some(token);
         state.stored.checked_ms = Some(now);
+        state.stored.devices = reply.devices;
         save(&state.stored);
     }
     tell();
@@ -358,16 +492,20 @@ pub fn free() -> bool {
     let Some(key) = state().and_then(|state| state.stored.key.clone()) else {
         return true;
     };
-    let freed = match ask("deactivate", &key) {
-        None => false,
-        Some(Answer::Token(_) | Answer::Done) => true,
+    let Some(reply) = ask("deactivate", &key) else {
+        return false;
+    };
+    let freed = match reply.answer {
+        Answer::Token(_) | Answer::Done => true,
         // The site doesn't have this PC on the key: nothing to free there.
-        Some(Answer::Refused(refusal)) => refusal.ends_license(),
+        Answer::Refused(refusal) => refusal.ends_license(),
     };
     if !freed {
         return false;
     }
     if let Some(mut state) = state() {
+        // What's left on the key, to show once this PC is off it.
+        state.stored.devices = reply.devices;
         forget(&mut state);
     }
     info!("license: this PC was freed from the key");
@@ -381,37 +519,40 @@ pub fn free() -> bool {
 /// The daily check of a held key. A key the site turned off is
 /// forgotten; a site that can't be reached changes nothing.
 fn check(key: &str) {
-    let answer = ask("validate", key);
+    let reply = ask("validate", key);
     let now = now_ms();
     let Some(mut state) = state() else {
         return;
     };
-    match answer {
-        None
-        | Some(Answer::Refused(Refusal::RateLimited | Refusal::Unavailable | Refusal::Other(_))) => {
+    let Some(reply) = reply else {
+        state.tried_ms = Some(now);
+        return;
+    };
+    match reply.answer {
+        Answer::Refused(Refusal::RateLimited | Refusal::Unavailable | Refusal::Other(_)) => {
             state.tried_ms = Some(now);
         }
-        Some(Answer::Done) => {
+        Answer::Done => {
             state.stored.checked_ms = Some(now);
+            state.stored.devices = reply.devices.or(state.stored.devices);
             state.tried_ms = None;
             save(&state.stored);
         }
-        Some(Answer::Token(token)) => {
-            let good = state.public_key.is_some_and(|public_key| {
-                license::verify(&token, &public_key, &state.device, now / 1000).is_ok()
-            });
-            if good {
+        Answer::Token(token) => {
+            if take_token(&mut state, &token, reply.server_ms, now).is_some() {
                 state.stored.token = Some(token);
             } else {
                 warn!("license: the site's new token didn't check out; the old one stays");
             }
             state.stored.checked_ms = Some(now);
+            state.stored.devices = reply.devices.or(state.stored.devices);
             state.tried_ms = None;
             save(&state.stored);
         }
-        Some(Answer::Refused(refusal)) => {
+        Answer::Refused(refusal) => {
             if refusal.ends_license() {
                 info!(?refusal, "license: the site turned the key off on this PC");
+                state.stored.devices = reply.devices;
                 forget(&mut state);
             } else {
                 state.tried_ms = Some(now);
@@ -430,12 +571,13 @@ enum Next {
 }
 
 fn next(now: i64) -> Next {
-    let Some(state) = state() else {
+    let Some(mut state) = state() else {
         return Next::Wait(LONGEST_WAIT_MS);
     };
+    observe(&mut state, now);
     match standing(&state, now) {
         Standing::TrialEnded => Next::End,
-        Standing::Trial { ends_ms, .. } => Next::Wait(ends_ms - now),
+        Standing::Trial { ends_ms, .. } => Next::Wait(ends_ms - judged(&state, now)),
         Standing::Licensed => {
             let retry = state.tried_ms.map(|tried| tried + RETRY_MS);
             let due = license::revalidate_due(state.stored.checked_ms, now)
@@ -450,8 +592,12 @@ fn next(now: i64) -> Next {
             // must not spin the watcher.
             let at = retry
                 .unwrap_or_else(|| state.stored.checked_ms.unwrap_or(now) + license::REVALIDATE_MS);
-            let expires =
-                claims(&state, now).map_or(i64::MAX, |claims| claims.exp.saturating_mul(1000));
+            let expires = claims(&state, now).map_or(i64::MAX, |claims| {
+                claims
+                    .exp
+                    .saturating_mul(1000)
+                    .saturating_sub(judged(&state, now) - now)
+            });
             Next::Wait(at.min(expires) - now)
         }
     }
@@ -475,16 +621,25 @@ fn watcher() {
     }
 }
 
-/// Quits, which puts the taskbar back, and starts a new copy: it waits
-/// for this one to end, then starts the dock or, with no key, only the
-/// license window.
+/// Quits, which puts the taskbar back, and starts a new copy. The new
+/// copy is told which process this is (`--after pid:created`), and waits
+/// for it to finish quitting, taskbar back, before it shows anything: then
+/// it starts the dock or, with no key, only the license window.
 fn restart() {
     let Some(app) = APP.get() else {
         return;
     };
     match std::env::current_exe() {
         Ok(exe) => {
-            if let Err(err) = std::process::Command::new(exe).spawn() {
+            let mut command = std::process::Command::new(exe);
+            if let Some(created) = taskbar_guard::windows::process::current_creation_time() {
+                command
+                    .arg(license::AFTER_ARG)
+                    .arg(license::after_value(std::process::id(), created));
+            } else {
+                warn!("license: the new copy can't be told to wait for this one");
+            }
+            if let Err(err) = command.spawn() {
                 warn!(%err, "license: no new copy; the taskbar comes back with the quit");
             }
         }
@@ -607,6 +762,6 @@ mod tests {
 
     #[test]
     fn the_key_shows_its_ends_only() {
-        assert_eq!(mask("KD-7Q4M-2XRT-9HCP-LW3B"), "KD-7Q4M-••••-••••-LW3B");
+        assert_eq!(mask("KD-7Q4M-2XRT-9HCP-MW3B"), "KD-7Q4M-••••-••••-MW3B");
     }
 }
