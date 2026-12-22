@@ -242,6 +242,30 @@ pub fn plain(text: &str, max: usize) -> String {
     out
 }
 
+/// What the toast has to do with the keyboard, for the shortcut that
+/// sends the keyboard to the dock.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ToastKeys {
+    /// No toast shows.
+    None,
+    /// A toast shows, and the keyboard is elsewhere.
+    Shown,
+    /// A toast shows and has the keyboard.
+    Held,
+}
+
+impl ToastKeys {
+    /// Whether the dock's shortcut sends the keyboard to the toast. A
+    /// toast that shows gets the first press, so it can be answered from
+    /// the keyboard; pressed again, with the keyboard on the toast, the
+    /// shortcut goes on to the dock. With no toast it is the dock's, as
+    /// it always was.
+    #[must_use]
+    pub const fn takes_shortcut(self) -> bool {
+        matches!(self, Self::Shown)
+    }
+}
+
 /// What the store wants done after a change.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Toast {
@@ -1005,6 +1029,16 @@ mod tests {
         assert_eq!(store.dismiss(alarm.id), Toast::Keep);
         assert_eq!(store.toast(), Some(alarm));
         assert_eq!(store.ringing(&[]), Toast::Hide);
+    }
+
+    #[test]
+    fn the_dock_s_shortcut_goes_to_a_toast_first_and_then_on_to_the_dock() {
+        // No toast: the dock's, as ever.
+        assert!(!ToastKeys::None.takes_shortcut());
+        // A toast shows: the first press is the toast's.
+        assert!(ToastKeys::Shown.takes_shortcut());
+        // Pressed again with the keyboard on the toast: on to the dock.
+        assert!(!ToastKeys::Held.takes_shortcut());
     }
 
     #[test]

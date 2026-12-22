@@ -300,9 +300,11 @@ fn open(page: &'static str) {
 
 #[allow(
     unused_imports,
-    reason = "focus: for the shortcut that sends the keyboard to the toast, which the lead binds (docs/notifications.md)"
+    reason = "focus and keys: for the dock's shortcut, which the lead's shortcut.rs calls (docs/notifications.md)"
 )]
-pub use window::{LABEL as TOAST, area_changed, focus, fullscreen, hit, leave, pointer_input};
+pub use window::{
+    LABEL as TOAST, area_changed, focus, fullscreen, hit, keys, leave, pointer_input,
+};
 
 /// The toast's window.
 mod window {
@@ -311,6 +313,7 @@ mod window {
 
     use kaleo_core::appbar::Rect;
     use kaleo_core::island::{Input, Part, Sensor, Surface, on_screen};
+    use kaleo_core::notifications::ToastKeys;
     use kaleo_core::win::{monitor, popup};
     use tauri::webview::PageLoadEvent;
     use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize};
@@ -346,6 +349,17 @@ mod window {
         frame: Option<(i32, i32, i32, i32)>,
         surface: Surface,
         sensor: Option<Box<dyn Sensor>>,
+        /// Whether the user sent the keyboard here and it has not left.
+        keys: Keys,
+    }
+
+    /// Where the keyboard is, as far as the toast knows.
+    #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+    enum Keys {
+        #[default]
+        Elsewhere,
+        /// On the toast: the user sent it here.
+        Here,
     }
 
     thread_local! {
@@ -554,21 +568,42 @@ mod window {
         }));
     }
 
-    /// The user sends the keyboard to the toast (a shortcut): its window
-    /// takes it, and the page puts it on the first button. Whether Windows
-    /// agreed, and a toast was there to take it.
+    /// What the toast has to do with the keyboard now, for the dock's
+    /// shortcut.
+    pub fn keys() -> ToastKeys {
+        with(|state| match (state.shown, state.keys) {
+            (false, _) => ToastKeys::None,
+            (true, Keys::Elsewhere) => ToastKeys::Shown,
+            (true, Keys::Here) => ToastKeys::Held,
+        })
+        .unwrap_or(ToastKeys::None)
+    }
+
+    /// The user sends the keyboard to the toast (the dock's shortcut,
+    /// while a toast shows): its window takes it, and the page puts it on
+    /// the first button. Whether Windows agreed, and a toast was there to
+    /// take it.
     pub fn focus() -> bool {
         let Some(Some(hwnd)) = with(|state| state.hwnd.filter(|_| state.shown)) else {
             return false;
         };
         let took = popup::take_foreground(hwnd);
+        with(|state| state.keys = if took { Keys::Here } else { Keys::Elsewhere });
         info!(took, "toast: the keyboard was sent to it");
         took
     }
 
     /// Esc on the toast: the keyboard goes back to the app that had it.
     pub fn leave() {
-        crate::apps::return_keyboard();
+        if with(|state| std::mem::take(&mut state.keys)) == Some(Keys::Here) {
+            crate::apps::return_keyboard();
+        }
+    }
+
+    /// The toast's window stopped being the active one: the keyboard is
+    /// where the user put it (a click elsewhere, or the shortcut again).
+    fn on_deactivate(_hwnd: HWND) {
+        with(|state| state.keys = Keys::Elsewhere);
     }
 
     /// A full-screen app came to the front (`true`) or left it: the toast
@@ -614,6 +649,9 @@ mod window {
             warn!(%err, "toast: clicks may stop on the toast's window");
         }
         crate::memory::match_level(app, &window);
+        if !popup::watch_deactivate(hwnd, on_deactivate) {
+            warn!("toast: the shortcut may not go on to the dock while a toast has the keyboard");
+        }
         with(|state| state.hwnd = Some(hwnd));
         place(app);
         info!("toast: window made, warm and hidden");
@@ -641,6 +679,8 @@ mod window {
         } else {
             popup::hide(hwnd);
             info!("toast: hidden");
+            // A toast that goes while it has the keyboard gives it back.
+            leave();
         }
         with(|state| {
             let parts = state.surface.shown(show).to_vec();
