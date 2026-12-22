@@ -2,11 +2,11 @@ import { useState } from "react";
 import { Icon } from "../../design/Icon";
 import type { GithubCurve as Curve } from "../../ipc/bindings";
 import { useOnline } from "./core";
-import { GITHUB, WithGithub } from "./github";
 import type { GithubWidgetProps } from "./github";
 import { Chip, Head, Quiet, Tabs } from "./parts";
 import { missing, stale } from "./words";
-import { useMinute } from "../NextEventWidget";
+import { GITHUB, WithGithub } from "./WithGithub";
+import { useMinute } from "../useMinute";
 
 /**
  * The count over time, from its lowest at the bottom to its highest at the

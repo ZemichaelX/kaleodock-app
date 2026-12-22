@@ -10,7 +10,7 @@ import { useMemo } from "react";
 import { useOnline } from "./core";
 import type { Reading } from "./core";
 import { useKept } from "./keep";
-import { plural } from "./StreakWidget";
+import { plural } from "./words";
 
 export type { FeedStories, FeedStory };
 

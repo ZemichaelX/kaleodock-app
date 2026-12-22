@@ -19,9 +19,10 @@ import {
   settle,
 } from "./money";
 import type { Money, RatesReading } from "./money";
-import { typedAmount } from "./MoneyFrame";
 import { quietOnlineCore } from "./quiet";
-import { OnlineFace, OnlineTile } from "./registry";
+import { OnlineFace } from "./registry";
+import { typedAmount } from "./useMoney";
+import { OnlineTile } from "./tiles";
 
 const EN = ["en-US"];
 const HOUR = 3_600_000;

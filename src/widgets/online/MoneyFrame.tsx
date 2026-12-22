@@ -4,15 +4,14 @@ import { Icon } from "../../design/Icon";
 import type { IconName } from "../../design/icons";
 import type { CalendarView, CurrencyRates as Rates, WidgetSize } from "../../ipc/bindings";
 import { localesOf } from "../../tray/clock";
-import { useMinute } from "../NextEventWidget";
-import { evaluate, marksOf } from "../local/calc";
 import { useOnline } from "./core";
-import { useKept } from "./keep";
-import { SOURCE, amountText, asOf, codesOf, firstMoney, isMoney, nameOf, pairOf, percent, put, settle } from "./money";
+import { SOURCE, amountText, asOf, codesOf, nameOf, pairOf, percent, put, settle } from "./money";
 import type { Money, MoneyCore, Pair } from "./money";
 import { Head, Quiet, Tabs } from "./parts";
 import { curvePath } from "./StarsWidget";
 import { missing } from "./words";
+import { useMinute } from "../useMinute";
+import { typedAmount, useMoney } from "./useMoney";
 
 export interface MoneyProps {
   id: number;
@@ -22,23 +21,6 @@ export interface MoneyProps {
   takeKeyboard: () => void;
   /** For tests and the design shots. */
   now?: number | undefined;
-}
-
-/** What the widget keeps; the dock's tile follows it from another window. */
-export function useMoney(id: number, locale: string): [Money, (money: Money) => void] {
-  const first = useMemo(() => firstMoney(locale), [locale]);
-  const [money, change] = useKept(id, isMoney, first);
-  return [
-    money,
-    (next) => {
-      change(() => next);
-    },
-  ];
-}
-
-/** The amount typed, a sum too; 0 while it can't be read. */
-export function typedAmount(text: string, locales: string[]): number {
-  return Math.min(1e12, Math.max(0, evaluate(text, marksOf(locales)) ?? 0));
 }
 
 export interface Ready {

@@ -5,23 +5,15 @@ import { isOver, nextEvent, span, untilWord, wordsFor } from "../agenda";
 import type { AgendaEvent } from "../agenda";
 import { AgendaFrame } from "./AgendaFrame";
 import type { AgendaProps, AgendaReady } from "./AgendaFrame";
-import { canJoin, eventsOn, firstHour, isOn, timeline } from "./agendaDays";
+import { canJoin, eventsOn, firstHour, isOn, timeline, todayLine } from "./agendaDays";
 import type { Block } from "./agendaDays";
 import { Chip } from "./parts";
-import { plural } from "./StreakWidget";
+import { plural } from "./words";
 
 /** An hour in L's timeline (Figma 63:1037), in px. */
 const HOUR = 61.5;
 /** Where the first hour's line is. */
 const TOP = 7;
-
-/** "Now, until 22:00", "22:15 to 23:00", "All day". */
-export function todayLine(event: AgendaEvent, now: number, time: (date: Date) => string): string {
-  if (event.allDay) return "All day";
-  const end = time(new Date(event.endMs));
-  if (isOn(event, now)) return event.endMs > event.startMs ? `Now, until ${end}` : "Now";
-  return event.endMs > event.startMs ? `${time(new Date(event.startMs))} to ${end}` : time(new Date(event.startMs));
-}
 
 /** Calendar - Today (Figma 63:1596): what is on and what comes next today. */
 export function TodayWidget(props: AgendaProps) {

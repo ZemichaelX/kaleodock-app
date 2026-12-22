@@ -1,16 +1,15 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useState } from "react";
 import type { ReactNode } from "react";
 import type { IconName } from "../../design/icons";
 import { Icon } from "../../design/Icon";
-import type { AgendaView, CalendarView, WidgetSize } from "../../ipc/bindings";
-import { useCoreValue } from "../../ipc/useCoreValue";
-import { AddCalendar, LinkForm, useMinute } from "../NextEventWidget";
+import type { CalendarView, WidgetSize } from "../../ipc/bindings";
+import { AddCalendar, LinkForm } from "../NextEventWidget";
 import type { AgendaCore } from "../NextEventWidget";
-import { eventsOf, wordsFor } from "../agenda";
 import type { AgendaEvent } from "../agenda";
-import { dayWords, oldness } from "./agendaDays";
+import { oldness } from "./agendaDays";
 import type { DayWords } from "./agendaDays";
 import { Head, Quiet } from "./parts";
+import { useAgenda } from "./useAgenda";
 
 /** The user's calendar (Next event's core), and the way into a call. */
 export interface MeetingsCore extends AgendaCore {
@@ -35,15 +34,6 @@ export interface AgendaReady {
   /** The heading: a press opens the calendar's link. */
   head: (children?: ReactNode) => ReactNode;
   change: () => void;
-}
-
-export function useAgenda(core: Pick<AgendaCore, "read" | "listen">, calendar: Pick<CalendarView, "locale" | "hour12">, fixed: number | undefined) {
-  const view: AgendaView | null = useCoreValue(core.read, core.listen);
-  const now = useMinute(fixed);
-  const events = useMemo(() => eventsOf(view), [view]);
-  const time = useMemo(() => wordsFor(calendar.locale, calendar.hour12).time, [calendar.locale, calendar.hour12]);
-  const days = useMemo(() => dayWords(calendar.locale), [calendar.locale]);
-  return { view, now, events, time, days };
 }
 
 /**

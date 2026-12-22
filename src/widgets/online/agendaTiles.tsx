@@ -2,12 +2,11 @@ import type { ReactNode } from "react";
 import { Icon } from "../../design/Icon";
 import type { IconName } from "../../design/icons";
 import { isOver, untilWord, wordsFor } from "../agenda";
-import { useAgenda } from "./AgendaFrame";
-import { callOf, countOf, eventsOn, isOn, weekAhead } from "./agendaDays";
-import { plural } from "./StreakWidget";
-import { todayLine } from "./TodayWidget";
-import { Figure } from "./tiles";
-import type { TileProps } from "./tiles";
+import { callOf, countOf, eventsOn, isOn, todayLine, weekAhead } from "./agendaDays";
+import { Figure } from "./tile";
+import { useAgenda } from "./useAgenda";
+import { plural } from "./words";
+import type { TileProps } from "./tile";
 
 /** Before there is a calendar, and before it was read. */
 const plain = (frame: TileProps["frame"], icon: IconName, label: string, words = ""): ReactNode =>

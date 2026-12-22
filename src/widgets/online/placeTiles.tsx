@@ -1,9 +1,9 @@
 import { Icon } from "../../design/Icon";
-import { useMinute } from "../NextEventWidget";
 import { CREDIT, useHistory, yearWord } from "./history";
 import { figure, lineOf, useLatency } from "./latency";
-import { Figure } from "./tiles";
-import type { TileProps } from "./tiles";
+import { Figure } from "./tile";
+import { useMinute } from "../useMinute";
+import type { TileProps } from "./tile";
 
 /** The day's event; a press opens its article. */
 export function HistoryTile({ core: { history }, frame, now: fixed }: TileProps) {

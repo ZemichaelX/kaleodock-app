@@ -1,7 +1,8 @@
 import { curvePath } from "./StarsWidget";
-import { Figure, OBS, Stat, WithObs, doing, mbps, useObs, without } from "./obs";
+import { Figure, Stat, doing, mbps, useObs, without } from "./obs";
 import type { ObsWidgetProps } from "./obs";
 import { Chip, Head, Quiet } from "./parts";
+import { OBS, WithObs } from "./WithObs";
 
 /** A steady stream should look steady: the chart spans a tenth of the bitrate at least. */
 const LEAST = 0.1;

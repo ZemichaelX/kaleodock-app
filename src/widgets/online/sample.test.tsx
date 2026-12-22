@@ -1,15 +1,17 @@
 import { act, render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import type { CalendarView } from "../../ipc/bindings";
-import { ONLINE, OnlineFace, OnlineTile } from "./registry";
-import type { OnlineKind } from "./registry";
+import { OnlineFace } from "./registry";
 import { sampleOnlineCore } from "./sample";
+import { OnlineTile } from "./tiles";
+import { ONLINE_NAMES } from "./kinds";
+import type { OnlineKind } from "./kinds";
 
 const calendar = { locale: "en-US" } as CalendarView;
 
 /** The library draws every widget with these readings (src/library/Preview.tsx). */
 describe("the library's previews", () => {
-  it.each(Object.keys(ONLINE) as OnlineKind[])("draw %s at every size and in the dock", async (kind) => {
+  it.each(Object.keys(ONLINE_NAMES) as OnlineKind[])("draw %s at every size and in the dock", async (kind) => {
     for (const size of ["S", "M", "L"] as const) {
       const { container, unmount } = render(
         <OnlineFace id={0} kind={kind} size={size} calendar={calendar} core={sampleOnlineCore} />,

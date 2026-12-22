@@ -1,14 +1,13 @@
 import { useMemo, useState } from "react";
 import { Icon } from "../../design/Icon";
 import { localesOf } from "../../tray/clock";
-import { useMinute } from "../NextEventWidget";
 import { FeedEditor, Start, troubles } from "./FeedParts";
 import type { FeedProps } from "./FeedParts";
 import { SECTIONS, silent, since, useFeeds } from "./feeds";
 import type { FeedStory } from "./feeds";
 import { Chip, Head, Quiet, Tabs } from "./parts";
-import { plural } from "./StreakWidget";
-import { missing, stale } from "./words";
+import { missing, plural, stale } from "./words";
+import { useMinute } from "../useMinute";
 
 /**
  * Headlines (Figma 331:35372): the latest of the news sources the user

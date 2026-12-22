@@ -2,11 +2,12 @@ import { useState } from "react";
 import { Icon } from "../../design/Icon";
 import type { GithubCheck, GithubPull as Pull, GithubPulls as Pulls } from "../../ipc/bindings";
 import { useOnline } from "./core";
-import { CheckMark, GITHUB, WithGithub } from "./github";
+import { CheckMark } from "./github";
 import type { GithubCore, GithubWidgetProps } from "./github";
 import { Chip, Head, Quiet, Tabs } from "./parts";
 import { missing, stale } from "./words";
-import { useMinute } from "../NextEventWidget";
+import { GITHUB, WithGithub } from "./WithGithub";
+import { useMinute } from "../useMinute";
 
 function Row({ core, pull, comments }: { core: GithubCore; pull: Pull; comments?: boolean }) {
   return (

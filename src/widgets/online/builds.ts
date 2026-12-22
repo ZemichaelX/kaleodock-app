@@ -4,7 +4,7 @@ import { useMemo } from "react";
 import type { GithubChecks_Serialize as Checks, GithubCheck, GithubRepo as Repo, GithubRun_Serialize as Run } from "../../ipc/bindings";
 import { useOnline } from "./core";
 import type { GithubCore } from "./github";
-import { useKept } from "./keep";
+import { load, useKept } from "./keep";
 import { took } from "./words";
 
 /** Before the user has picked one. */
@@ -14,6 +14,9 @@ export const isRepo = (value: unknown): value is Repo => {
   const repo = value as Partial<Repo> | null;
   return typeof repo?.name === "string" && typeof repo.fullName === "string" && typeof repo.branch === "string";
 };
+
+/** The repository a CI widget had picked. */
+export const loadRepo = (id: number): Repo | null => load(id, isRepo);
 
 /** What a widget follows, picked on the desktop, and its runs. */
 export function useBuild(id: number, core: GithubCore, on: boolean) {

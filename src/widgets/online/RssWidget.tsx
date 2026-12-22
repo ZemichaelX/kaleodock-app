@@ -1,14 +1,13 @@
 import { useMemo, useState } from "react";
 import { Icon } from "../../design/Icon";
 import { localesOf } from "../../tray/clock";
-import { useMinute } from "../NextEventWidget";
 import { FeedEditor, Start, troubles } from "./FeedParts";
 import type { FeedProps } from "./FeedParts";
 import { markRead, silent, since, useFeeds } from "./feeds";
 import type { FeedStory } from "./feeds";
 import { Chip, Head, Quiet } from "./parts";
-import { plural } from "./StreakWidget";
-import { missing, stale } from "./words";
+import { missing, plural, stale } from "./words";
+import { useMinute } from "../useMinute";
 
 /** RSS feed (Figma 331:36136): new posts from the sites the user follows. */
 export function RssWidget({ id, size, calendar, core, takeKeyboard, now: fixed }: FeedProps) {

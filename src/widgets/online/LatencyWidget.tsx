@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { Icon } from "../../design/Icon";
 import type { WidgetSize } from "../../ipc/bindings";
-import { useMinute } from "../NextEventWidget";
 import { Editor, Start } from "./FeedParts";
 import { NO_SERVER, figure, lineOf, quality, useLatency } from "./latency";
 import type { LatencyCore } from "./latency";
@@ -9,6 +8,7 @@ import { Figure, Stat } from "./obs";
 import { Chip, Head, Quiet } from "./parts";
 import { curvePath } from "./StarsWidget";
 import { stale } from "./words";
+import { useMinute } from "../useMinute";
 
 /** Four bars, as many of them full as the line is good (Figma 247:20934). */
 function Bars({ full }: { full: number }) {

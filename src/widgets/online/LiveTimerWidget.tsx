@@ -3,10 +3,11 @@ import { Icon } from "../../design/Icon";
 import { shortTimeFormatter } from "../../tray/clock";
 import { useTick } from "../local/ticker";
 import { load, save } from "./keep";
-import { OBS, Stat, WithObs, clock, mbps, share, useObs, without } from "./obs";
+import { Stat, clock, mbps, share, useObs, without } from "./obs";
 import type { ObsCore, ObsWidgetProps } from "./obs";
 import { Chip, Head, Quiet } from "./parts";
 import { took } from "./words";
+import { OBS, WithObs } from "./WithObs";
 
 interface Kept {
   longestMs: number;

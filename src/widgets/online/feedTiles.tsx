@@ -1,11 +1,11 @@
 import { useMemo } from "react";
 import { Icon } from "../../design/Icon";
 import { localesOf } from "../../tray/clock";
-import { useMinute } from "../NextEventWidget";
 import { NOTHING_SAVED, isSaved, since, useFeeds } from "./feeds";
 import { useKept } from "./keep";
-import { Figure } from "./tiles";
-import type { TileProps } from "./tiles";
+import { Figure } from "./tile";
+import { useMinute } from "../useMinute";
+import type { TileProps } from "./tile";
 
 export function RssTile({ id, core, frame }: TileProps) {
   const { reading, fresh } = useFeeds(id, core.feeds, null);

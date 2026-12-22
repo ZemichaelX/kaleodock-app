@@ -182,3 +182,11 @@ export function whenWord(
   const name = daysApart(now, day) === 0 ? "Today" : words.short(day);
   return event.allDay || event.startMs < day ? `${name}, all day` : `${name}, ${time(new Date(event.startMs))}`;
 }
+
+/** "Now, until 22:00", "22:15 to 23:00", "All day". */
+export function todayLine(event: AgendaEvent, now: number, time: (date: Date) => string): string {
+  if (event.allDay) return "All day";
+  const end = time(new Date(event.endMs));
+  if (isOn(event, now)) return event.endMs > event.startMs ? `Now, until ${end}` : "Now";
+  return event.endMs > event.startMs ? `${time(new Date(event.startMs))} to ${end}` : time(new Date(event.startMs));
+}

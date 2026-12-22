@@ -7,7 +7,8 @@ import type { FeedStories, Following, Saved } from "./feeds";
 import { BLOGS, FEEDS_NOW as NOW, PAPERS, blogs, following, news, saved } from "./fixtures/feeds";
 import { load, save } from "./keep";
 import { quietOnlineCore } from "./quiet";
-import { OnlineFace, OnlineTile } from "./registry";
+import { OnlineFace } from "./registry";
+import { OnlineTile } from "./tiles";
 
 const ID = 7;
 const HOUR = 3_600_000;

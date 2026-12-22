@@ -1,8 +1,6 @@
 // What the GitHub widgets share: the core they ask
-// (src-tauri/src/online/github.rs), the account in front of them, and a
-// check's mark.
-import type { ReactNode } from "react";
-import { useCallback, useMemo, useState } from "react";
+// (src-tauri/src/online/github.rs), and a check's mark.
+import { useMemo } from "react";
 import { Icon } from "../../design/Icon";
 import type {
   CalendarView,
@@ -14,12 +12,9 @@ import type {
   GithubStreak,
   WidgetSize,
 } from "../../ipc/bindings";
-import { useCoreValue } from "../../ipc/useCoreValue";
-import { Connect, Connected } from "./Connect";
-import type { AccountCore, ConnectWords, ServiceLook } from "./Connect";
+import type { AccountCore } from "./Connect";
 import { useOnline } from "./core";
 import type { Reading } from "./core";
-import { GithubLogo } from "./logos";
 
 /** The GitHub widgets' commands. Every function stays the same one, so hooks can depend on it. */
 export interface GithubCore extends AccountCore {
@@ -48,11 +43,6 @@ export function useChecks(core: GithubCore, picked: GithubRepo | null, on: boole
   return { repo, repos, checks };
 }
 
-export const GITHUB: ServiceLook = {
-  name: "GitHub",
-  logo: (size) => <GithubLogo size={size} />,
-};
-
 export interface GithubWidgetProps {
   id: number;
   size: WidgetSize;
@@ -60,37 +50,6 @@ export interface GithubWidgetProps {
   core: GithubCore;
   /** For tests and the design shots: the time now. */
   now?: number | undefined;
-}
-
-/**
- * The account in front of a GitHub widget: its Connect states until it is
- * signed in, then the widget. The widget's heading opens the account card.
- */
-export function WithGithub({
-  core,
-  size,
-  words,
-  children,
-}: {
-  core: GithubCore;
-  size: WidgetSize;
-  words: ConnectWords;
-  children: (openAccount: () => void) => ReactNode;
-}) {
-  const account = useCoreValue(core.account, core.onAccount);
-  const [card, setCard] = useState(false);
-  const close = useCallback(() => {
-    setCard(false);
-  }, []);
-  // Until the core has said where the account stands: a frame or two.
-  if (!account) return null;
-  if (account.state !== "in") {
-    return <Connect core={core} look={GITHUB} words={words} size={size} account={account} />;
-  }
-  if (card) return <Connected core={core} look={GITHUB} size={size} onDone={close} />;
-  return children(() => {
-    setCard(true);
-  });
 }
 
 export const CHECK_WORDS: Record<GithubCheck, string> = {

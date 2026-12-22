@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { Icon } from "../../design/Icon";
 import type { IconSize } from "../../design/Icon";
@@ -7,11 +7,10 @@ import type { CalendarView, WeatherHour, WeatherView, WidgetSize } from "../../i
 import { localesOf, shortTimeFormatter } from "../../tray/clock";
 import { Picker, useWeather } from "../WeatherWidget";
 import type { WeatherCore } from "../WeatherWidget";
-import { PLACE_CHANGED, current, isPlace } from "../weather";
+import { current } from "../weather";
 import type { Place } from "../weather";
-import { sharedPlace } from "./forecast";
-import { load, save } from "./keep";
 import { Head, Quiet } from "./parts";
+import { usePlace } from "./usePlace";
 
 export interface ForecastProps {
   id: number;
@@ -24,34 +23,6 @@ export interface ForecastProps {
 
 /** MET answers anew about every half hour: past this the forecast is an old one. */
 const OLD = 90 * 60_000;
-
-const placeOf = (id: number): Place => load(id, isPlace) ?? sharedPlace();
-
-/** This widget's city: its own once picked, and until then the one the others show. */
-export function usePlace(id: number): [Place, (place: Place) => void] {
-  const [place, setPlace] = useState(() => placeOf(id));
-  useEffect(() => {
-    const again = () => {
-      const next = placeOf(id);
-      setPlace((was) => (was.latitude === next.latitude && was.longitude === next.longitude ? was : next));
-    };
-    window.addEventListener(PLACE_CHANGED, again);
-    window.addEventListener("storage", again);
-    return () => {
-      window.removeEventListener(PLACE_CHANGED, again);
-      window.removeEventListener("storage", again);
-    };
-  }, [id]);
-  const pick = useCallback(
-    (next: Place) => {
-      save(id, next);
-      setPlace(next);
-      window.dispatchEvent(new Event(PLACE_CHANGED));
-    },
-    [id],
-  );
-  return [place, pick];
-}
 
 /** Times and weekdays in the user's own way of writing them. */
 export function useWords(calendar: CalendarView) {
