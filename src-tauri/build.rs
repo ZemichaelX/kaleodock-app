@@ -39,6 +39,7 @@ const COMMANDS: &[&str] = &[
     "open_license_link",
     "search_cities",
     "widgets_take_keyboard",
+    "copy_text",
     "island_live",
     "read_minutes_to_full",
     "open_dock_widget_menu",

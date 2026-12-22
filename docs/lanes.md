@@ -18,7 +18,7 @@ CLAUDE.md, docs/decisions.md and docs/app-kickoff.md bind every lane. This file 
 
 ## Shared files: only the lead changes these
 
-If you need a change here, write it up for the owner (the file, what you need and why; a diff is best). The owner passes it to the lead, who lands it on `next`. Then merge `next` into your branch.
+If you need a change here, open a draft PR into `next` that holds the request: the exact change as a patch in the description (or as commits on the branch), what it is for and why. Send it to the lead directly; no need to go through the owner. The lead reviews it, may ask for changes, and lands it on `next` in a batch. Then merge `next` into your branch.
 
 | Area | Files |
 |---|---|
@@ -62,6 +62,8 @@ Rules on top of CLAUDE.md:
 - Nothing goes online until the user turns that widget on, and it stops when the last one goes.
 - Use Windows' own HTTP stack (`crates/core/src/win/http.rs`, shared), no new HTTP crate.
 - Never log a link, token, address or account name. Never ask for or handle secrets; an API key a service needs goes to the owner first.
+- IPC is typed: one small set of commands (and events) per service, each with typed arguments and answers. No catch-all command that passes JSON text through.
+- A user's own account tokens go in Windows Credential Manager, under the owner's conditions (docs/decisions.md): entries named `KaleoDock/<service>/...`, deleted when the user disconnects that account and on uninstall, never logged, never written anywhere else, and sent only to the service they belong to.
 - Each service's terms (attribution, rate limits, user agent) go in `docs/third-party-data.md`.
 
 Who owns which widget, where it isn't obvious:
