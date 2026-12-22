@@ -842,6 +842,7 @@ mod tests {
         // A scene's name is the user's own: it is drawn, never written down.
         for source in [
             include_str!("obs.rs"),
+            include_str!("obs_follow.rs"),
             include_str!("obs_service.rs"),
             include_str!("obs_track.rs"),
         ] {
