@@ -492,9 +492,17 @@ Record 'The page process crashes: the dock draws again and the taskbar stays hid
 # one over (it was running at the counted crash), but its page must load
 # again: never a blank dock with the taskbar hidden, never a quit. Then
 # two whole crashes: had the late end counted, the second would quit.
+#
+# The shipped build puts every page in one renderer (docs/architecture.md,
+# "One renderer for every web view"), so a second page process is there
+# only when WebView2 keeps a spare, which holds no page: whether this
+# could start was luck. The bench build leaves the shared-renderer
+# switches out unless asked, so each surface has a page process of its
+# own; its crash rules are the shipped ones (page_crash.rs).
 Record 'A page process from before a crash ends later: its page loads again, uncounted' {
     $since = Get-LogLength
-    $run = Start-Dock $dock
+    $bench = Join-Path $BenchDir 'kaleo-dock-bench.exe'
+    $run = Start-Dock $bench 'processes'
     try {
         Assert-Hidden
         Wait-Until -TimeoutMs 15000 -What 'dock glass' -Condition { $null -ne (Get-DockGlassRect) } | Out-Null
@@ -546,7 +554,7 @@ Record 'A page process from before a crash ends later: its page loads again, unc
         Wait-Until -TimeoutMs 15000 -What 'the dock page back' -Condition { $null -ne (Get-DockGlassRect) } | Out-Null
         Assert-Hidden
     } finally {
-        if (-not $run.Process.HasExited) { Stop-Dock $dock $run.Process }
+        if (-not $run.Process.HasExited) { Stop-Dock $bench $run.Process }
     }
     Assert-Restored
 }
