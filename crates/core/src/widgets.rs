@@ -1117,110 +1117,28 @@ mod tests {
 
     #[test]
     fn menus_offer_every_kind() {
-        // A new kind breaks this match until it is counted here, and the
-        // count then fails until the kind is in ALL: without it the dock
-        // menu has no "Add … widget" for it.
-        let kinds = |kind: WidgetKind| match kind {
-            WidgetKind::Date
-            | WidgetKind::AnalogClock
-            | WidgetKind::WeekNumber
-            | WidgetKind::Memory
-            | WidgetKind::Cpu
-            | WidgetKind::Battery
-            | WidgetKind::KeepAwake
-            | WidgetKind::Stopwatch
-            | WidgetKind::RecycleBin
-            | WidgetKind::NowPlaying
-            | WidgetKind::Focus
-            | WidgetKind::Weather
-            | WidgetKind::NextEvent
-            | WidgetKind::Timer
-            | WidgetKind::WorldClock
-            | WidgetKind::Calculator
-            | WidgetKind::UnitConverter
-            | WidgetKind::Clock
-            | WidgetKind::Alarm
-            | WidgetKind::Sun
-            | WidgetKind::TimeUntil
-            | WidgetKind::TimeZones
-            | WidgetKind::Trip
-            | WidgetKind::Todos
-            | WidgetKind::QuickNote
-            | WidgetKind::StickyNote
-            | WidgetKind::Holidays
-            | WidgetKind::BreakReminder
-            | WidgetKind::Water
-            | WidgetKind::StandUp
-            | WidgetKind::Breathing
-            | WidgetKind::EyeRest
-            | WidgetKind::JsonFormatter
-            | WidgetKind::Base64
-            | WidgetKind::Uuid
-            | WidgetKind::ColourPicker
-            | WidgetKind::ColourCodes
-            | WidgetKind::Palette
-            | WidgetKind::ContrastChecker
-            | WidgetKind::Brightness
-            | WidgetKind::WarmScreen
-            | WidgetKind::Uptime
-            | WidgetKind::NetworkSpeed
-            | WidgetKind::Wifi
-            | WidgetKind::Bluetooth
-            | WidgetKind::HeadphoneBattery
-            | WidgetKind::ControllerBattery
-            | WidgetKind::Gpu
-            | WidgetKind::GpuTemperature
-            | WidgetKind::DiskSpace
-            | WidgetKind::BatteryHealth
-            | WidgetKind::Month
-            | WidgetKind::QuoteOfTheDay
-            | WidgetKind::WordOfTheDay
-            | WidgetKind::MiniPlayer
-            | WidgetKind::Volume
-            | WidgetKind::AudioOutput
-            | WidgetKind::SleepTimer
-            | WidgetKind::RecentlyPlayed
-            | WidgetKind::Waveform
-            | WidgetKind::DoNotDisturb
-            | WidgetKind::SessionTimer
-            | WidgetKind::GameLibrary
-            | WidgetKind::DownloadQueue
-            | WidgetKind::Downloads
-            | WidgetKind::Screenshots
-            | WidgetKind::Screenshot
-            | WidgetKind::PinnedFiles
-            | WidgetKind::RecentFiles
-            | WidgetKind::QuickLauncher
-            | WidgetKind::Search
-            | WidgetKind::Commands
-            | WidgetKind::ScreenTime
-            | WidgetKind::GithubStreak
-            | WidgetKind::GithubPulls
-            | WidgetKind::GithubChecks
-            | WidgetKind::GithubStars
-            | WidgetKind::LiveTimer
-            | WidgetKind::Bitrate
-            | WidgetKind::DroppedFrames
-            | WidgetKind::Recording
-            | WidgetKind::HourlyForecast
-            | WidgetKind::FiveDayForecast
-            | WidgetKind::UvIndex
-            | WidgetKind::Wind
-            | WidgetKind::ExchangeRates
-            | WidgetKind::CurrencyConverter
-            | WidgetKind::Headlines
-            | WidgetKind::RssFeed
-            | WidgetKind::ReadLater
-            | WidgetKind::CalendarToday
-            | WidgetKind::WeekAgenda
-            | WidgetKind::JoinMeeting
-            | WidgetKind::OnThisDay
-            | WidgetKind::Latency
-            | WidgetKind::BuildStatus
-            | WidgetKind::VercelDeploys
-            | WidgetKind::NetlifyDeploys => 98,
-        };
-        assert_eq!(WidgetKind::ALL.len(), kinds(WidgetKind::Date));
+        // The kinds as the enum above lists them: without a new one in ALL,
+        // the dock menu has no "Add ... widget" for it.
+        let source = include_str!("widgets.rs");
+        let (_, rest) = source
+            .split_once("pub enum WidgetKind {")
+            .unwrap_or_default();
+        let (body, _) = rest.split_once('}').unwrap_or_default();
+        let listed = body
+            .lines()
+            .filter_map(|line| line.trim().strip_suffix(','))
+            .filter(|line| !line.starts_with("//"));
+        let mut kinds = 0;
+        for name in listed {
+            assert!(
+                WidgetKind::ALL
+                    .iter()
+                    .any(|kind| format!("{kind:?}") == name),
+                "{name} is not in ALL"
+            );
+            kinds += 1;
+        }
+        assert_eq!(WidgetKind::ALL.len(), kinds);
         for (at, kind) in WidgetKind::ALL.iter().enumerate() {
             assert!(
                 !WidgetKind::ALL[..at].contains(kind),
