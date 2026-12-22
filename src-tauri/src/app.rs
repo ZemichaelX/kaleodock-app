@@ -384,6 +384,12 @@ fn start_notifications(app: &tauri::AppHandle) {
                     answer_alarm(app, widget, snooze);
                     Ok(())
                 }
+                // The Alarm widgets' core forgets the alarms that were
+                // missed; until it is in the tree this only logs.
+                Told::MissedSeen => {
+                    tracing::info!("alarms: the missed ones were dismissed from the toast");
+                    Ok(())
+                }
                 // The bell and the list have no window yet.
                 Told::Bell(_) | Told::Action { .. } => Ok(()),
             };

@@ -1589,8 +1589,21 @@ pub struct ToastNote {
     /// When it was posted (for an alarm: when it was set for), ms since 1970.
     pub at_ms: f64,
     pub actions: Vec<ToastAction>,
-    /// Its toast has no time of its own and no close (an alarm that rings).
+    /// Its toast has no time of its own and no close (an alarm that
+    /// rings, alarms that were missed).
     pub stays: bool,
+    /// Alarms that were missed, for the page to list with their times.
+    pub rows: Vec<ToastRow>,
+}
+
+/// One alarm in a "missed" toast.
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ToastRow {
+    /// What it is called; may be empty.
+    pub label: String,
+    /// When it was set for, ms since 1970.
+    pub at_ms: f64,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, Type)]
@@ -1638,6 +1651,18 @@ impl From<kaleo_core::notifications::Note> for ToastNote {
                 })
                 .collect(),
             stays: note.stays,
+            rows: note
+                .rows
+                .into_iter()
+                .map(|row| ToastRow {
+                    label: row.label,
+                    #[allow(
+                        clippy::cast_precision_loss,
+                        reason = "a date in ms is far below 2^53"
+                    )]
+                    at_ms: row.at_ms as f64,
+                })
+                .collect(),
         }
     }
 }

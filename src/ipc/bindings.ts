@@ -2276,8 +2276,21 @@ export type ToastNote = {
 	/**  When it was posted (for an alarm: when it was set for), ms since 1970. */
 	atMs: number | null,
 	actions: ToastAction[],
-	/**  Its toast has no time of its own and no close (an alarm that rings). */
+	/**
+	 *  Its toast has no time of its own and no close (an alarm that
+	 *  rings, alarms that were missed).
+	 */
 	stays: boolean,
+	/**  Alarms that were missed, for the page to list with their times. */
+	rows: ToastRow[],
+};
+
+/**  One alarm in a "missed" toast. */
+export type ToastRow = {
+	/**  What it is called; may be empty. */
+	label: string,
+	/**  When it was set for, ms since 1970. */
+	atMs: number | null,
 };
 
 export type ToastSource = "timer" | "focus" | "shelf" | "moment" | "trial" | "alarm";

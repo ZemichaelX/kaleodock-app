@@ -669,7 +669,14 @@ export const tauriDockWidgetsCore: DockWidgetsCore = {
 };
 
 /** A toast as the core gives it: a date that is no number shows as none. */
-const toastNote = (note: ToastNote | null): Note | null => (note ? { ...note, atMs: note.atMs ?? 0 } : null);
+const toastNote = (note: ToastNote | null): Note | null =>
+  note
+    ? {
+        ...note,
+        atMs: note.atMs ?? 0,
+        rows: note.rows.map((row) => ({ label: row.label, atMs: row.atMs ?? 0 })),
+      }
+    : null;
 
 /** The toast's window (src-tauri/src/notifications.rs). */
 export const tauriToastCore: ToastCore = {
