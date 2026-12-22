@@ -88,6 +88,15 @@ pub enum WidgetKind {
     Search,
     Commands,
     ScreenTime,
+    GitBranch,
+    DevServers,
+    PortMonitor,
+    ClaudeCode,
+    ClipboardHistory,
+    DockerContainers,
+    Ruler,
+    ReferenceImage,
+    ExportProgress,
     // Online widgets (lane 3, `online::kinds`).
     GithubStreak,
     GithubPulls,
@@ -123,6 +132,8 @@ const fn netlify_client() -> Option<&'static str> {
 
 impl WidgetKind {
     /// What the widget is called in menus and by Narrator.
+    // One line a kind: a list, not logic.
+    #[allow(clippy::too_many_lines)]
     #[must_use]
     pub const fn name(self) -> &'static str {
         match self {
@@ -224,6 +235,15 @@ impl WidgetKind {
             Self::Search => "Search",
             Self::Commands => "Commands",
             Self::ScreenTime => "Screen time",
+            Self::GitBranch => "Git branch",
+            Self::DevServers => "Dev servers",
+            Self::PortMonitor => "Port monitor",
+            Self::ClaudeCode => "Claude Code usage",
+            Self::ClipboardHistory => "Clipboard history",
+            Self::DockerContainers => "Docker containers",
+            Self::Ruler => "Ruler",
+            Self::ReferenceImage => "Reference image",
+            Self::ExportProgress => "Export progress",
         }
     }
 
@@ -301,6 +321,15 @@ impl WidgetKind {
                     | Self::Search
                     | Self::Commands
                     | Self::ScreenTime
+                    | Self::GitBranch
+                    | Self::DevServers
+                    | Self::PortMonitor
+                    | Self::ClaudeCode
+                    | Self::ClipboardHistory
+                    | Self::DockerContainers
+                    | Self::Ruler
+                    | Self::ReferenceImage
+                    | Self::ExportProgress
             )
     }
 
@@ -323,7 +352,7 @@ impl WidgetKind {
     }
 
     /// Every kind, in the order menus list them.
-    pub const ALL: [Self; 98] = [
+    pub const ALL: [Self; 107] = [
         Self::Date,
         Self::AnalogClock,
         Self::WeekNumber,
@@ -422,6 +451,15 @@ impl WidgetKind {
         Self::Search,
         Self::Commands,
         Self::ScreenTime,
+        Self::GitBranch,
+        Self::DevServers,
+        Self::PortMonitor,
+        Self::ClaudeCode,
+        Self::ClipboardHistory,
+        Self::DockerContainers,
+        Self::Ruler,
+        Self::ReferenceImage,
+        Self::ExportProgress,
     ];
 }
 

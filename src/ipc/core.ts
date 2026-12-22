@@ -19,6 +19,7 @@ import type { IconDragCore } from "../tray/useIconDrag";
 import type {
   WidgetsView,
   FileList,
+  ExportView_Serialize,
   MemoryView,
   CpuView,
   BatteryWidgetView_Serialize,
@@ -70,6 +71,14 @@ async function readFiles(list: FileList, count: boolean) {
 }
 
 /** Dates are always there; the bindings can't say so. */
+const fromExport = ({ bytes, speed, started, ended, ...one }: ExportView_Serialize) => ({
+  ...one,
+  bytes: bytes ?? 0,
+  speed,
+  started: started ?? 0,
+  ended: ended ?? 0,
+});
+
 async function readGames() {
   const { games, sessions, playing } = await commands.readGames();
   return { games, sessions: sessions.map((one) => ({ ...one, from: one.from ?? 0, to: one.to ?? 0 })), playing };
@@ -816,6 +825,108 @@ export const tauriWidgetsCore: WidgetsCore = {
     theme: {
       read: async () => ({ dark: await commands.readTheme() }),
       set: (dark) => commands.setTheme(dark),
+    },
+    git: {
+      read: async (folders) => {
+        const asked = folders.split("\n").filter((folder) => folder !== "");
+        const repos = await commands.readRepos(asked);
+        return Object.fromEntries(
+          asked.map((folder, at) => {
+            const repo = repos[at];
+            if (!repo) return [folder, null];
+            const { ahead, behind, files, last, ...rest } = repo;
+            return [
+              folder,
+              {
+                ...rest,
+                apart: ahead === null || behind === null ? null : { ahead, behind },
+                files: files.map(({ path, added, removed }) => ({ path, lines: added === null || removed === null ? null : { added, removed } })),
+                last: last && { ...last, at: last.at ?? 0 },
+              },
+            ];
+          }),
+        );
+      },
+      pick: () => commands.pickRepo(),
+    },
+    ports: {
+      read: () => commands.readPorts(),
+      open: (port) => {
+        void commands.openPort(port);
+      },
+    },
+    readClaude: async () => {
+      const { found, quarters, block } = await commands.readClaude();
+      const count = (value: number | null) => value ?? 0;
+      return {
+        found,
+        quarters: quarters.map(({ at, tokens, cached }) => ({ at: count(at), tokens: count(tokens), cached: count(cached) })),
+        block: block && { from: count(block.from), to: count(block.to), tokens: count(block.tokens), cached: count(block.cached) },
+      };
+    },
+    clips: {
+      read: async (search) => {
+        const view = await commands.readClips(search);
+        return { ...view, clips: view.clips.map((clip) => ({ ...clip, at: clip.at ?? 0 })) };
+      },
+      listen: (hear) => events.clipsChanged.listen(hear),
+      copy: (id) => commands.copyClip(id),
+      pin: (id, pinned) => {
+        void commands.pinClip(id, pinned);
+      },
+      pause: (paused) => {
+        void commands.pauseClips(paused);
+      },
+      clear: () => {
+        void commands.clearClips();
+      },
+    },
+    readDocker: async () => {
+      const all = await commands.readDocker();
+      return { containers: all };
+    },
+    ruler: {
+      read: () => commands.readRuler(),
+      listen: (hear) =>
+        events.rulerChanged.listen(({ payload }) => {
+          hear(payload);
+        }),
+      measure: () => {
+        void commands.measure();
+      },
+      arm: (on) => commands.armRuler(on),
+    },
+    reference: {
+      read: () => commands.readReference(),
+      listen: (hear) =>
+        events.referenceChanged.listen(() => {
+          void commands.readReference().then(hear);
+        }),
+      picture: (side) => commands.readReferencePicture(side),
+      pick: () => commands.pickReference(),
+      drop: () => commands.dropReference(),
+      arm: (on) => commands.armReference(on),
+      set: (to) => {
+        void commands.setReference({ opacity: null, through: null, top: null, shown: null, ...to });
+      },
+    },
+    exports: {
+      read: async () => (await commands.readExports()).map(fromExport),
+      listen: (hear) =>
+        events.exportsChanged.listen(() => {
+          void commands.readExports().then((all) => {
+            hear(all.map(fromExport));
+          });
+        }),
+      folders: () => commands.readExportFolders(),
+      addFolder: () => commands.addExportFolder(),
+      removeFolder: (id) => commands.removeExportFolder(id),
+      show: (id) => {
+        void commands.showExport(id);
+      },
+      dismiss: (id) => {
+        void commands.dismissExport(id);
+      },
     },
     files: {
       downloads: (count) => readFiles("downloads", count),

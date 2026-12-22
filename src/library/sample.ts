@@ -1,6 +1,15 @@
 import type { WeatherHour, WidgetKind, WidgetsView } from "../ipc/bindings";
 import type { DockWidgetsCore, WidgetsCore } from "../ipc/core";
-import type { Files, Games, Played, Sounds, Usage } from "../widgets/local/core";
+import type {
+  ClaudeUse,
+  Export,
+  Files,
+  Games,
+  Played,
+  Port,
+  Sounds,
+  Usage,
+} from "../widgets/local/core";
 import { sampleOnlineCore } from "../widgets/online/sample";
 
 /**
@@ -232,6 +241,107 @@ function usage(): Usage {
     })),
   };
 }
+
+/** A page's layout in a few boxes. */
+const SKETCH = `data:image/svg+xml,${encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200"><rect width="320" height="200" fill="#E8EBEF"/><g fill="#9AA6B5"><rect x="20" y="18" width="70" height="14" rx="4"/><rect x="20" y="52" width="150" height="76" rx="8"/><rect x="186" y="52" width="114" height="34" rx="8"/><rect x="186" y="94" width="114" height="34" rx="8"/><rect x="20" y="144" width="280" height="38" rx="8"/></g></svg>',
+)}`;
+
+const clip = (id: number, text: string, minutes: number, isPinned = false) => ({
+  id,
+  text,
+  cut: false,
+  at: Date.now() - minutes * 60_000,
+  pinned: isPinned,
+});
+
+const container = (
+  name: string,
+  image: string,
+  open: number[],
+  cpu: number | null,
+  megabytes: number | null,
+) => ({
+  id: name,
+  name,
+  image,
+  project: "shop",
+  service: name,
+  running: cpu !== null,
+  ports: open,
+  cpu,
+  memory: megabytes === null ? null : megabytes * 1_048_576,
+});
+
+function ports(): Port[] {
+  const port = (
+    number: number,
+    program: string,
+    runs: string | null,
+    kind: Port["kind"],
+    hours: number,
+  ) => ({
+    port: number,
+    pid: number + 400,
+    program,
+    runs,
+    project: runs === null ? null : "shop",
+    since: Date.now() - hours * HOUR,
+    kind,
+    dev: true,
+    windows: false,
+  });
+  return [
+    port(3000, "node", "next dev", "web", 2),
+    port(5173, "node", "vite", "web", 0.6),
+    port(5432, "postgres", null, "database", 30),
+    port(6379, "redis-server", null, "database", 30),
+  ];
+}
+
+/** Two weeks of quarters of an hour, busiest today. */
+function claude(): ClaudeUse {
+  const quarter = 15 * 60_000;
+  const now = Math.floor(Date.now() / quarter) * quarter;
+  const quarters = Array.from({ length: 14 * 6 }, (_, index) => ({
+    at: now - (14 * 6 - 1 - index) * 4 * HOUR,
+    tokens: 24_000 + ((index * 37) % 11) * 9_000,
+    cached: 310_000,
+  }));
+  return {
+    found: true,
+    quarters,
+    block: {
+      from: now - 2 * HOUR,
+      to: now + 3 * HOUR,
+      tokens: 186_000,
+      cached: 2_100_000,
+    },
+  };
+}
+
+const exported = (): Export[] => [
+  {
+    id: 2,
+    name: "Trailer final.mp4",
+    bytes: 1.3 * GB,
+    speed: 22 * 1_048_576,
+    state: "writing",
+    started: Date.now() - 60_000,
+    ended: 0,
+    dismissed: false,
+  },
+  {
+    id: 1,
+    name: "Poster.png",
+    bytes: 3.1 * 1_048_576,
+    speed: null,
+    state: "done",
+    started: Date.now() - 21 * 60_000,
+    ended: Date.now() - 20 * 60_000,
+    dismissed: false,
+  },
+];
 
 /** On from 08:00 to about 18:00 every day, today so far, and a restart two mornings ago. */
 function uptime() {
@@ -612,6 +722,74 @@ const parts: Partial<WidgetsCore> = {
     theme: {
       read: () => Promise.resolve({ dark: false }),
       set: () => Promise.resolve(false),
+    },
+    git: {
+      read: () => Promise.resolve(null),
+      pick: () => Promise.resolve(null),
+    },
+    ports: { read: () => Promise.resolve(ports()), open: nothing },
+    readClaude: () => Promise.resolve(claude()),
+    clips: {
+      read: () =>
+        Promise.resolve({
+          paused: false,
+          kept: 5,
+          full: false,
+          clips: [
+            clip(1, "Meet at the north entrance, 18:30", 2),
+            clip(2, "https://kaleodock.com", 9),
+            clip(3, "#2F6FED", 24),
+            clip(4, "Order 4481", 65, true),
+            clip(5, "Thanks, that works for me.", 130),
+          ],
+        }),
+      listen: unheard,
+      copy: () => Promise.resolve(false),
+      pin: nothing,
+      pause: nothing,
+      clear: nothing,
+    },
+    readDocker: () =>
+      Promise.resolve({
+        containers: [
+          container("web", "node:24", [3000], 6.2, 214),
+          container("db", "postgres:17", [5432], 1.4, 96),
+          container("cache", "redis:8", [6379], 0.3, 18),
+          container("worker", "node:24", [], null, null),
+        ],
+      }),
+    ruler: {
+      read: () => Promise.resolve({ width: 640, height: 360 }),
+      listen: unheard,
+      measure: nothing,
+      arm: () => Promise.resolve(false),
+    },
+    reference: {
+      read: () =>
+        Promise.resolve({
+          name: "Layout sketch",
+          key: "sample",
+          opacity: 60,
+          through: true,
+          top: true,
+          shown: true,
+        }),
+      listen: unheard,
+      picture: () => Promise.resolve(SKETCH),
+      pick: () => Promise.resolve(false),
+      drop: () => Promise.resolve(false),
+      arm: () => Promise.resolve(false),
+      set: nothing,
+    },
+    exports: {
+      read: () => Promise.resolve(exported()),
+      listen: unheard,
+      folders: () =>
+        Promise.resolve([{ id: "1", name: "Exports", gone: false }]),
+      addFolder: () => Promise.resolve(),
+      removeFolder: () => Promise.resolve(),
+      show: nothing,
+      dismiss: nothing,
     },
     takeKeyboard: nothing,
   },
