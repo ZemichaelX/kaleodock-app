@@ -366,6 +366,11 @@ pub struct WidgetLayout {
     /// tight). Left out of the file while empty.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub dock: Vec<u32>,
+    /// Widgets that were held back when this was last saved, by id, so
+    /// [`WidgetLayout::bring_back`] knows which are new on screen. Left out
+    /// of the file while empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub held_back: Vec<u32>,
 }
 
 /// The space kept clear between a widget and the work area's edge.
@@ -395,17 +400,56 @@ impl WidgetLayout {
                 .copied()
                 .collect(),
             dock: self.dock.iter().filter(|id| !held(id)).copied().collect(),
+            held_back: Vec::new(),
         }
     }
 
     /// The widgets this build holds back, by id.
     #[must_use]
     pub fn held(&self) -> Vec<u32> {
+        self.held_with(netlify_client())
+    }
+
+    fn held_with(&self, netlify_client: Option<&str>) -> Vec<u32> {
         self.items
             .iter()
-            .filter(|item| !item.kind.offered())
+            .filter(|item| !item.kind.offered_with(netlify_client))
             .map(|item| item.id)
             .collect()
+    }
+
+    /// Widgets held back until now are drawn again: one whose place was
+    /// taken meanwhile goes to the next free one, and the widget that took
+    /// it stays. Widgets the user laid over each other are left alone. Call
+    /// it once the layout fits `area`. Returns whether there is something
+    /// to save.
+    pub fn bring_back(&mut self, area: (i32, i32)) -> bool {
+        self.bring_back_with(netlify_client(), area)
+    }
+
+    fn bring_back_with(&mut self, netlify_client: Option<&str>, area: (i32, i32)) -> bool {
+        let held = self.held_with(netlify_client);
+        if held == self.held_back {
+            return false;
+        }
+        let mut back = std::mem::replace(&mut self.held_back, held);
+        back.retain(|id| !self.held_back.contains(id));
+        for id in back {
+            let mut others = self.shown_with(netlify_client);
+            others.items.retain(|item| item.id != id);
+            if let Some(item) = self.items.iter_mut().find(|item| item.id == id) {
+                let (width, height) = item.size.dip();
+                // Two that come back over each other: the first one moves.
+                let taken = others
+                    .items
+                    .iter()
+                    .any(|other| covers(other, item.x, item.y, width, height));
+                if taken && let Some(place) = others.free_place(width, height, area) {
+                    (item.x, item.y) = place;
+                }
+            }
+        }
+        true
     }
 
     /// Whether a widget of `kind` is out. One held back isn't.
@@ -426,7 +470,7 @@ impl WidgetLayout {
             .max()
             .map_or(1, |max| max + 1);
         let (width, height) = size.dip();
-        let (x, y) = self.free_place(width, height, area).unwrap_or((
+        let (x, y) = self.shown().free_place(width, height, area).unwrap_or((
             (area.0 - EDGE - width).max(0),
             EDGE.min((area.1 - height).max(0)),
         ));
@@ -448,7 +492,6 @@ impl WidgetLayout {
                 let blocking = self
                     .items
                     .iter()
-                    .filter(|item| item.kind.offered())
                     .find(|item| overlaps(item, x, y, width, height));
                 match blocking {
                     None => return Some((x, y)),
@@ -555,12 +598,15 @@ impl WidgetLayout {
     }
 }
 
+/// Whether `item` is closer than the gap to that place.
 fn overlaps(item: &PlacedWidget, x: i32, y: i32, width: i32, height: i32) -> bool {
+    covers(item, x - GAP, y - GAP, width + 2 * GAP, height + 2 * GAP)
+}
+
+/// Whether `item` covers any of that place.
+fn covers(item: &PlacedWidget, x: i32, y: i32, width: i32, height: i32) -> bool {
     let (w, h) = item.size.dip();
-    x < item.x + w + GAP
-        && item.x < x + width + GAP
-        && y < item.y + h + GAP
-        && item.y < y + height + GAP
+    x < item.x + w && item.x < x + width && y < item.y + h && item.y < y + height
 }
 
 /// `(x, y)` moved just enough for a widget of `size` to sit wholly inside
@@ -913,6 +959,67 @@ mod tests {
         layout.add(WidgetKind::Date, WidgetSize::S, AREA);
         let places: Vec<_> = layout.items.iter().map(|item| (item.x, item.y)).collect();
         assert_eq!(places[0], places[1]);
+    }
+
+    /// What a build with that client ID does when it loads `layout`, and
+    /// what it saves.
+    fn loaded(mut layout: WidgetLayout, client: Option<&str>) -> WidgetLayout {
+        layout.bring_back_with(client, AREA);
+        assert!(!layout.bring_back_with(client, AREA), "once is enough");
+        let file = serde_json::to_string(&layout).unwrap_or_default();
+        serde_json::from_str(&file).unwrap_or_default()
+    }
+
+    fn at(layout: &WidgetLayout, id: u32) -> Option<(i32, i32)> {
+        let item = layout.items.iter().find(|item| item.id == id)?;
+        Some((item.x, item.y))
+    }
+
+    #[test]
+    fn one_that_comes_back_gives_way_to_what_took_its_place() {
+        let mut layout = WidgetLayout::default();
+        let netlify = layout.add(WidgetKind::NetlifyDeploys, WidgetSize::S, AREA);
+        let place = at(&layout, netlify);
+
+        // Held back, a Date goes on its spot.
+        let mut layout = loaded(layout, None);
+        assert_eq!(layout.held_back, [netlify]);
+        let date = layout.add(WidgetKind::Date, WidgetSize::S, AREA);
+        assert!(layout.move_to(date, AREA.0 - EDGE - 164, EDGE, AREA));
+        assert_eq!(at(&layout, date), place);
+
+        // Offered again: the Date stays, Netlify takes the next free place.
+        let layout = loaded(layout, Some("an-id"));
+        assert_eq!(at(&layout, date), place);
+        assert_eq!(at(&layout, netlify), Some((1732, 24 + 164 + GAP)));
+        assert!(layout.held_back.is_empty());
+    }
+
+    #[test]
+    fn one_that_comes_back_to_a_free_place_stays_there() {
+        let mut layout = WidgetLayout::default();
+        layout.add(WidgetKind::NetlifyDeploys, WidgetSize::S, AREA);
+        let date = layout.add(WidgetKind::Date, WidgetSize::S, AREA);
+        // Closer than the gap, as a user may leave them.
+        assert!(layout.move_to(date, 1732, 24 + 164 + 2, AREA));
+        let before = layout.items.clone();
+        let layout = loaded(loaded(layout, None), Some("an-id"));
+        assert_eq!(layout.items, before);
+    }
+
+    #[test]
+    fn widgets_the_user_laid_over_each_other_are_left_alone() {
+        let mut layout = WidgetLayout::default();
+        for kind in [
+            WidgetKind::NetlifyDeploys,
+            WidgetKind::Date,
+            WidgetKind::Cpu,
+        ] {
+            let id = layout.add(kind, WidgetSize::S, AREA);
+            assert!(layout.move_to(id, 300, 300, AREA));
+        }
+        let before = layout.clone();
+        assert_eq!(loaded(layout, Some("an-id")), before);
     }
 
     #[test]

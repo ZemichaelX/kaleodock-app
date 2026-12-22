@@ -77,7 +77,9 @@ pub fn area_changed(monitor_rect: Rect, scale: f64) {
             return false;
         }
         state.area = Some((area, scale));
-        if state.layout.fit(dip_size(area, scale)) {
+        let size = dip_size(area, scale);
+        let moved = state.layout.fit(size);
+        if state.layout.bring_back(size) || moved {
             save(&state.layout);
         }
         true
