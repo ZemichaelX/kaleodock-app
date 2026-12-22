@@ -52,6 +52,9 @@ pub enum Told {
     /// rings again later. The Alarm widgets' core does it and then says
     /// which alarms still ring.
     Alarm { widget: u32, snooze: bool },
+    /// The missed alarms' toast was dismissed: the Alarm widgets' core
+    /// forgets them.
+    MissedSeen,
     /// What the pointer did on the toast, in physical pixels from its
     /// window's top left.
     Input(Input),
@@ -163,7 +166,15 @@ pub fn dismiss(keys: &[ItemKey]) {
     for key in keys {
         match *key {
             ItemKey::Kaleo(id) => {
-                let toast = store().dismiss(id);
+                // The missed alarms' toast: all of them are dismissed, and
+                // the Alarm widgets' core hears that they were seen.
+                let missed = store().is_missed(id);
+                let toast = if missed {
+                    told(Told::MissedSeen);
+                    store().missed(&[])
+                } else {
+                    store().dismiss(id)
+                };
                 if toast != Toast::Keep {
                     shown = toast;
                 }
@@ -213,6 +224,19 @@ pub fn alarms_ringing(alarms: &[Ringing]) {
     };
     // How many, never which or what they are called.
     info!(ringing = alarms.len(), "notifications: alarms ringing");
+    apply(toast, bell);
+}
+
+/// The alarms that rang out unanswered changed (during a full-screen
+/// game, or while the PC slept or was off): the Alarm widgets' core says
+/// so each time, with all of them. One toast shows for them, until it is
+/// dismissed.
+pub fn alarms_missed(alarms: &[Ringing]) {
+    let (toast, bell) = {
+        let mut store = store();
+        (store.missed(alarms), store.bell())
+    };
+    info!(missed = alarms.len(), "notifications: alarms missed");
     apply(toast, bell);
 }
 

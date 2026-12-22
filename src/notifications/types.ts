@@ -49,8 +49,14 @@ export interface Note {
   /** When it was posted; for an alarm, when it was set for. */
   atMs: number;
   actions: ToastAction[];
-  /** Its toast has no time of its own and no close: it stays until what it is about ends. */
+  /**
+   * Its toast has no time of its own and no close: it stays until what it
+   * is about ends (an alarm that rings) or it is dismissed (alarms that
+   * were missed).
+   */
   stays: boolean;
+  /** Alarms that were missed, each with what it is called (may be empty) and when it was set for. */
+  rows: { label: string; atMs: number }[];
 }
 
 /** The Kitset icon that stands for each of Kaleo's sources. */

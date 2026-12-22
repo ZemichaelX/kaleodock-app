@@ -12,9 +12,10 @@ import "./notifications.css";
 // open ("Kept open") and shows a close button; when the pointer leaves,
 // its time starts over.
 //
-// An alarm that rings is the one toast that stays (`note.stays`): no time
-// to run out and no close, only Snooze and Stop, until the ring ends. It
-// says when the alarm was set for, and it is announced at once.
+// An alarm's toast stays (`note.stays`): no time to run out and no close.
+// One that rings has Snooze and Stop until the ring ends, says when the
+// alarm was set for, and is announced at once. Alarms that were missed
+// (`note.rows`) are listed with their times, with one Dismiss for all.
 
 export interface ToastActions {
   /** One of the toast's buttons was pressed: its id goes back to what posted it. */
@@ -31,6 +32,21 @@ export const TOAST_MS = 6000;
 /** "07:30", in the user's own way of writing the time. */
 export function clockOf(atMs: number): string {
   return new Date(atMs).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
+/** A "missed" toast lists at most this many alarms, then says how many more. */
+const LISTED = 4;
+
+/** The lines of a "missed" toast: one alarm in a sentence, several as a list. */
+export function missedLines(rows: Note["rows"]): string[] {
+  const [only] = rows;
+  if (rows.length === 1 && only) {
+    const at = clockOf(only.atMs);
+    return [only.label ? `${only.label}, set for ${at}.` : `Set for ${at}.`];
+  }
+  const lines = rows.slice(0, LISTED).map((row) => `${row.label || "Alarm"}, ${clockOf(row.atMs)}`);
+  if (rows.length > LISTED) lines.push(`and ${String(rows.length - LISTED)} more`);
+  return lines;
 }
 
 export function Toast({
@@ -50,6 +66,7 @@ export function Toast({
 }) {
   const [seen, setSeen] = useState(false);
   const stays = note.stays;
+  const missed = note.rows.length > 0;
   const kept = !stays && (held ?? seen);
   const { done } = actions;
   const told = useRef(done);
@@ -69,8 +86,8 @@ export function Toast({
   return (
     <div
       className="note-toast kd-glass"
-      role={stays ? "alert" : "status"}
-      aria-live={stays ? "assertive" : "polite"}
+      role={stays && !missed ? "alert" : "status"}
+      aria-live={stays && !missed ? "assertive" : "polite"}
       data-kept={kept}
       data-stays={stays}
       onPointerEnter={() => {
@@ -87,10 +104,18 @@ export function Toast({
         <div className="note-toast-words">
           <div className="note-toast-meta">
             <span className="note-age">{SOURCE_NAME[note.source]}</span>
-            <span className="note-age">{stays ? "Ringing" : kept ? "Kept open" : "now"}</span>
+            <span className="note-age">
+              {missed ? "" : stays ? "Ringing" : kept ? "Kept open" : "now"}
+            </span>
           </div>
           <p className="note-title">{note.title}</p>
-          {stays ? (
+          {missed ? (
+            missedLines(note.rows).map((line) => (
+              <p key={line} className="note-body">
+                {line}
+              </p>
+            ))
+          ) : stays ? (
             <p className="note-body">{`Set for ${clockOf(note.atMs)}.`}</p>
           ) : note.body ? (
             <p className="note-body">{note.body}</p>
