@@ -171,14 +171,11 @@ $all = @(
     Measure-Run 'Bench: dock without the shadow window' $bench 'renderer-limit,no-shadow'
     Measure-Run 'Bench: dock without the apps service' $bench 'renderer-limit,no-apps'
     Measure-Run 'Bench: dock without mirrored tray icons' $bench 'renderer-limit,no-tray-icons'
-    Measure-Run 'Bench: dock, memory kept Normal (no idle trim)' $bench 'memory-normal,renderer-limit'
-    Measure-Run 'Bench: dock + 1 web view, own renderers, Normal' $bench 'webviews=1,memory-normal'
-    Measure-Run 'Bench: dock + 3 web views, own renderers, Normal' $bench 'webviews=3,memory-normal'
-    Measure-Run 'Bench: dock + 1 web view, shared renderer, Normal' $bench 'webviews=1,memory-normal,renderer-limit'
-    Measure-Run 'Bench: dock + 3 web views, shared renderer, Normal' $bench 'webviews=3,memory-normal,renderer-limit'
+    Measure-Run 'Bench: dock + 1 web view, own renderers' $bench 'webviews=1'
+    Measure-Run 'Bench: dock + 3 web views, own renderers' $bench 'webviews=3'
     Measure-Run 'Bench: dock + 1 web view, shipped settings' $bench 'webviews=1,renderer-limit'
     Measure-Run 'Bench: dock + 3 web views, shipped settings' $bench 'webviews=3,renderer-limit'
-    Measure-Run 'Bench: dock + native layered window, Normal' $bench 'native,memory-normal,renderer-limit'
+    Measure-Run 'Bench: dock + native layered window' $bench 'native,renderer-limit'
 )
 
 # Desktop widgets (step 7): Date, Analog clock, Memory and CPU at S, M and
@@ -245,11 +242,6 @@ try {
     # The CPU tile goes from the dock too, or its readings would go on.
     Set-StandIns @('memory', 'cpu', 'battery') @(19, 18, 21)
     $splitRows += Measure-Run '21 widgets, system readings off' $dock
-    # Every page goes to the Low memory target 10 s after the start, also
-    # this one, which repaints every second. The pair is the bench build.
-    Set-StandIns @() @(19, 18, 21, 14)
-    $splitRows += Measure-Run 'Bench: 21 widgets, shipped settings' $bench 'renderer-limit'
-    $splitRows += Measure-Run 'Bench: 21 widgets, their page kept at Normal' $bench 'renderer-limit,widgets-normal'
 } finally {
     Set-Content -Path $widgetsFile -Value $widgetsWere -Encoding utf8NoBOM -NoNewline
 }
@@ -312,17 +304,15 @@ foreach ($case in $startCases) {
 }
 
 $memory = @(Measure-Memory $dock)
-# The idle trim (Low after 10 s) holds on this VM but not always on a PC in
-# use, where Windows hands the pages back. Kept at Normal, the reading is
-# the one that tracks what the popups, pages and renderers cost, so it is
-# the one held against the baseline (memory-baseline.json).
-$normal = @(Measure-Memory $bench 'memory-normal,renderer-limit' 'Kept at Normal: ' 120)
+# The bench build, read 2 minutes after start: the reading held against the
+# baseline (memory-baseline.json) to catch growth. Nothing trims the working
+# set (decisions.md, memory budget), so it is what a user sees.
+$normal = @(Measure-Memory $bench 'renderer-limit' 'Bench, 2 min: ' 120)
 $memory += $normal
 
 # Hover: park the pointer off the dock, wait, move it onto the probe slot
 # (SetCursorPos makes Windows send the mouse move), and read the first-frame
-# time the dock logs. $IdleSeconds past the 10 s idle timer means the dock
-# is at Low memory when the pointer arrives, unless memory-normal is set.
+# time the dock logs, after $IdleSeconds of rest.
 function Measure-Hover([string]$Label, [string]$Scenario, [int]$IdleSeconds, [int]$Count = 6) {
     $run = Start-Dock $bench $Scenario
     $win = Get-DockWindowRect
@@ -339,9 +329,8 @@ function Measure-Hover([string]$Label, [string]$Scenario, [int]$IdleSeconds, [in
         try {
             Wait-Until -TimeoutMs 10000 -What 'hover log line' -Condition {
                 $text = Read-LogSince $offset
-                if ($text -match 'hover_first_frame_ms=([\d.]+) from_low=(\w+)') {
-                    $script:hoverLine = [pscustomobject]@{ Ms = [double]$Matches[1]; FromLow = $Matches[2] -eq 'true' }
-                    if ($text -match 'memory_level_us=(\d+)') { $script:hoverLine | Add-Member -NotePropertyName LevelUs -NotePropertyValue ([int]$Matches[1]) }
+                if ($text -match 'hover_first_frame_ms=([\d.]+)') {
+                    $script:hoverLine = [pscustomobject]@{ Ms = [double]$Matches[1] }
                     return $true
                 }
                 return $false
@@ -368,8 +357,6 @@ function Measure-Hover([string]$Label, [string]$Scenario, [int]$IdleSeconds, [in
         # The middle sample, or the mean of the middle two.
         MedianMs = if ($ms.Count) { [math]::Round(($ms[[int][math]::Floor(($ms.Count - 1) / 2)] + $ms[[int][math]::Floor($ms.Count / 2)]) / 2, 2) } else { $null }
         MaxMs = if ($ms.Count) { $ms[-1] } else { $null }
-        FromLow = @($samples | Where-Object FromLow).Count
-        LevelSwitchUs = @($samples | Where-Object { $_.PSObject.Properties['LevelUs'] } | ForEach-Object LevelUs)
     }
     Write-Host "KALEO_HOVER $($result | ConvertTo-Json -Compress -Depth 3)"
     return $result
@@ -381,12 +368,11 @@ function Measure-Hover([string]$Label, [string]$Scenario, [int]$IdleSeconds, [in
 # first hover). So do the shipped and the renderer limit alone, idle and
 # warm: one renderer for both pages must not slow the hover.
 $hover = @(
-    Measure-Hover 'After 15 s idle, shipped (Low when idle)' 'hover-probe,renderer-limit' 15 12
+    Measure-Hover 'After 15 s idle, shipped' 'hover-probe,renderer-limit' 15 12
     Measure-Hover 'After 15 s idle, renderer limit alone (as before step 6)' 'hover-probe,renderer-limit,limit-only' 15 12
     Measure-Hover 'After 15 s idle, shipped, without tooltips' 'hover-probe,renderer-limit,no-flyout' 15 12
     Measure-Hover 'After 15 s idle, shipped, never clipped' 'hover-probe,renderer-limit,no-clip' 15 12
-    Measure-Hover 'After 15 s idle, memory kept Normal' 'hover-probe,renderer-limit,memory-normal' 15
-    Measure-Hover 'After 15 s idle, memory kept Normal, no shadow window' 'hover-probe,renderer-limit,memory-normal,no-shadow' 15
+    Measure-Hover 'After 15 s idle, no shadow window' 'hover-probe,renderer-limit,no-shadow' 15
 )
 
 # Warm hover, one renderer against the renderer limit alone. One pass of 12
@@ -527,24 +513,24 @@ $summary += @"
 
 ### Memory as Task Manager shows it (budget $MemoryBudgetMB MB)
 
-Memory = Task Manager's Memory column (private working set), summed over every Kaleo process: the app, the watchdog and every WebView2 process. Commit = private bytes those processes have reserved, which Windows can page out; shown beside it, not held to the budget. Two Notepad windows are open; between the two readings the pointer rests on each slot (tooltips, previews) and a menu opens and closes. "Kept at Normal" is the same with the idle trim off (bench build), read 2 minutes after start: on a PC in use the trim doesn't always hold, so this is the reading held against scripts/ci/memory-baseline.json to catch growth.
+Memory = Task Manager's Memory column (private working set), summed over every Kaleo process: the app, the watchdog and every WebView2 process. Commit = private bytes those processes have reserved, which Windows can page out; shown beside it, not held to the budget. Two Notepad windows are open; between the two readings the pointer rests on each slot (tooltips, previews) and a menu opens and closes. "Bench, 2 min" is the bench build read 2 minutes after start, the reading held against scripts/ci/memory-baseline.json to catch growth. Nothing trims the working set to lower these figures.
 
 | When | s after start | Processes | Memory MB | Commit MB | Memory MB by process |
 |---|---|---|---|---|---|
 $($memoryLines -join "`n")
 "@
 $hoverLines = $hover | ForEach-Object {
-    "| $($_.Label) | $($_.MedianMs) | $($_.MaxMs) | $($_.FromLow) of $($_.Samples.Count) | $($_.Missed) | $($_.Samples -join ', ') | $($_.LevelSwitchUs -join ', ') |"
+    "| $($_.Label) | $($_.MedianMs) | $($_.MaxMs) | $($_.Missed) | $($_.Samples -join ', ') |"
 }
 $summary += @"
 
 
 ### First hover: pointer enter to the first magnified frame
 
-Input event timestamp to two animation frames after the hover style applied. "From Low" counts hovers that found the dock at the Low memory target. Level switch = time spent in SetMemoryUsageTargetLevel(Normal) on the UI thread.
+Input event timestamp to two animation frames after the hover style applied.
 
-| Case | Median ms | Max ms | From Low | No frame in 10 s | All samples ms | Level switch us |
-|---|---|---|---|---|---|---|
+| Case | Median ms | Max ms | No frame in 10 s | All samples ms |
+|---|---|---|---|---|
 $($hoverLines -join "`n")
 "@
 if ($ab.Count) {
@@ -586,10 +572,10 @@ foreach ($row in $widgetRows) {
 if (-not $widgetRows[1].WidgetsRested) { throw "$($widgetRows[1].Label): the page was never told that it can't be seen" }
 $over = @($memory | Where-Object { $_.PrivateWsMB -ge $MemoryBudgetMB })
 if ($over.Count) { throw "Memory over $MemoryBudgetMB MB: $(($over | ForEach-Object { "$($_.When) $($_.PrivateWsMB) MB" }) -join '; ')" }
-# A regression: kept at Normal and used, more than the baseline allows.
+# A regression: the bench reading, more than the baseline allows.
 $baseline = Get-Content (Join-Path $PSScriptRoot 'memory-baseline.json') -Raw | ConvertFrom-Json
 $used = $normal[-1].PrivateWsMB
-Write-Host "Kept at Normal, used: $used MB (baseline $($baseline.normalUsedMB) MB, allowed up to $($baseline.normalUsedMB + $baseline.toleranceMB) MB)"
+Write-Host "Bench, 2 min, used: $used MB (baseline $($baseline.normalUsedMB) MB, allowed up to $($baseline.normalUsedMB + $baseline.toleranceMB) MB)"
 if ($used -gt $baseline.normalUsedMB + $baseline.toleranceMB) {
-    throw "Memory kept at Normal grew to $used MB, over the baseline $($baseline.normalUsedMB) MB + $($baseline.toleranceMB) MB (scripts/ci/memory-baseline.json). Find what grew in the table by process; raise the baseline only for a reason written in the PR."
+    throw "Memory (bench, 2 min) grew to $used MB, over the baseline $($baseline.normalUsedMB) MB + $($baseline.toleranceMB) MB (scripts/ci/memory-baseline.json). Find what grew in the table by process; raise the baseline only for a reason written in the PR."
 }
