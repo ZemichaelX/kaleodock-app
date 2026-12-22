@@ -1,11 +1,10 @@
 import type { CalendarView, WidgetSize } from "../../ipc/bindings";
 import type { LocalCore, Port } from "./core";
 import { agoText } from "./files";
-import { Chip, GlyphButton, Head, TextButton } from "./parts";
+import { Chip, GlyphButton, Head } from "./parts";
 import { FROM, UPTO, nameOf, runningFor, useDevServers } from "./ports";
 import type { Stopped } from "./ports";
 import { useTick } from "./ticker";
-import { useAsk } from "./useAsk";
 
 interface DevServersWidgetProps {
   size: WidgetSize;
@@ -48,12 +47,11 @@ function Server({ core, port, words, off }: { core: Pick<LocalCore, "ports">; po
 
 /**
  * Dev servers (Figma 80:812): what a developer left running on this PC, one
- * press from its page. Nothing can be started from here.
+ * press from its page. It lists them: nothing is started or ended from here.
  */
 export function DevServersWidget({ size, calendar, core, fixed, now: fixedNow }: DevServersWidgetProps) {
   const now = useTick("minute", fixedNow);
   const { running, stopped } = useDevServers(core, fixed, now);
-  const [asked, ask] = useAsk<"all">();
   const count = running?.length ?? 0;
   const none = <span className="kd-w-label kl-say">{size === "S" ? RANGE : `Nothing is running. Servers on ports ${String(FROM)} to ${String(UPTO)} show up here.`}</span>;
 
@@ -105,8 +103,6 @@ export function DevServersWidget({ size, calendar, core, fixed, now: fixedNow }:
     );
   }
 
-  // Ending a database in the middle of its work can cost data: that is Port monitor's, one at a time.
-  const ends = running?.filter(({ kind, locked }) => kind === "web" && !locked) ?? [];
   return (
     <div className="kl kl-servers-l" data-size="L">
       <Head icon="server" title="Dev servers">
@@ -126,23 +122,7 @@ export function DevServersWidget({ size, calendar, core, fixed, now: fixedNow }:
           <Server key={`${String(port.port)} off`} core={core} port={port} words={`stopped ${agoText(calendar, at, now).replace(/^Just/, "just")}`} off />
         ))}
       </span>
-      <span className="kl-between kl-foot">
-        <span className="kd-w-caption">{RANGE}</span>
-        {ends.length > 0 ? (
-          <TextButton
-            primary={asked !== null}
-            onClick={() => {
-              if (asked === null) ask("all");
-              else {
-                ask(null);
-                for (const port of ends) void core.ports?.stop(port);
-              }
-            }}
-          >
-            {asked === null ? "Stop all" : `Stop ${String(ends.length)}?`}
-          </TextButton>
-        ) : null}
-      </span>
+      <span className="kl-foot kd-w-caption">{RANGE}</span>
     </div>
   );
 }

@@ -4,7 +4,8 @@
 //! It is read when a widget asks and not kept. What a program was started
 //! with is only looked at to tell "next dev" from other uses of Node, here
 //! in memory. No port, address or program's name is logged, and nothing is
-//! sent over a port.
+//! sent over a port. No program is ever ended from here: Windows gives a
+//! port, and a program's id, to the next one that asks (lead, 2026-12-22).
 
 use std::path::Path;
 
@@ -33,9 +34,6 @@ pub struct Port {
     pub dev: bool,
     /// One of Windows' own.
     pub windows: bool,
-    /// It can't be stopped from here: Windows' own, another user's, or all of
-    /// Docker or WSL.
-    pub locked: bool,
 }
 
 /// What is worked out from a program's file and what it was started with.
@@ -47,8 +45,6 @@ struct About {
     kind: Kind,
     dev: bool,
     windows: bool,
-    /// It answers for what runs inside Docker or WSL.
-    inside: bool,
 }
 
 const RUNTIMES: [&str; 12] = [
@@ -206,7 +202,6 @@ fn about(port: u16, name: &str, file: Option<&Path>, line: Option<&str>) -> Abou
             kind,
             dev: true,
             windows: false,
-            inside: true,
         };
     }
     let line = line.map(words).unwrap_or_default();
@@ -239,7 +234,6 @@ fn about(port: u16, name: &str, file: Option<&Path>, line: Option<&str>) -> Abou
         kind,
         dev,
         windows,
-        inside: false,
     }
 }
 
@@ -266,7 +260,7 @@ fn rows(table: &[u8], wide: usize, port: usize, pid: usize) -> Vec<(u16, u32)> {
 }
 
 #[cfg(windows)]
-pub use here::{open, read, stop};
+pub use here::{open, read};
 
 #[cfg(windows)]
 mod here {
@@ -276,11 +270,11 @@ mod here {
     use std::sync::{Mutex, PoisonError};
 
     use kaleo_core::win::apps::shell;
-    use tracing::{info, warn};
+    use tracing::warn;
     use windows::Wdk::System::Threading::{
         NtQueryInformationProcess, ProcessCommandLineInformation,
     };
-    use windows::Win32::Foundation::{CloseHandle, FILETIME, HANDLE, WAIT_OBJECT_0};
+    use windows::Win32::Foundation::{CloseHandle, FILETIME, HANDLE};
     use windows::Win32::NetworkManagement::IpHelper::{
         GetExtendedTcpTable, TCP_TABLE_OWNER_PID_LISTENER,
     };
@@ -289,9 +283,8 @@ mod here {
         TH32CS_SNAPPROCESS,
     };
     use windows::Win32::System::Threading::{
-        GetProcessTimes, OpenProcess, PROCESS_ACCESS_RIGHTS, PROCESS_NAME_WIN32,
-        PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
-        QueryFullProcessImageNameW, TerminateProcess, WaitForSingleObject,
+        GetProcessTimes, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+        QueryFullProcessImageNameW,
     };
     use windows::core::PWSTR;
 
@@ -300,8 +293,6 @@ mod here {
 
     const IPV4: u32 = 2;
     const IPV6: u32 = 23;
-    /// How long a program gets to be gone, in ms.
-    const GONE: u32 = 2_000;
 
     struct Process(HANDLE);
 
@@ -313,9 +304,12 @@ mod here {
     }
 
     impl Process {
-        fn open(pid: u32, rights: PROCESS_ACCESS_RIGHTS) -> Option<Self> {
+        /// To look at, and nothing else.
+        fn open(pid: u32) -> Option<Self> {
             // SAFETY: plain call; refused for programs of others.
-            unsafe { OpenProcess(rights, false, pid) }.ok().map(Self)
+            unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }
+                .ok()
+                .map(Self)
         }
 
         fn file(&self) -> Option<PathBuf> {
@@ -442,7 +436,6 @@ mod here {
     struct Known {
         since: Option<i64>,
         about: About,
-        locked: bool,
     }
 
     static KNOWN: Mutex<Option<HashMap<(u16, u32), Known>>> = Mutex::new(None);
@@ -452,10 +445,9 @@ mod here {
         let before = known.take().unwrap_or_default();
         let mut now = HashMap::new();
         let mut closed: Option<HashMap<u32, String>> = None;
-        let ours = std::process::id();
         let mut ports = Vec::new();
         for (port, pid) in listening() {
-            let process = Process::open(pid, PROCESS_QUERY_LIMITED_INFORMATION);
+            let process = Process::open(pid);
             let since = process.as_ref().and_then(Process::since);
             // Windows gives a closed program's id to a new one.
             let one = before
@@ -476,15 +468,7 @@ mod here {
                         });
                     let line = process.as_ref().and_then(Process::line);
                     let about = about(port, &name, file.as_deref(), line.as_deref());
-                    let locked = about.windows
-                        || about.inside
-                        || pid == ours
-                        || Process::open(pid, PROCESS_TERMINATE).is_none();
-                    Known {
-                        since,
-                        about,
-                        locked,
-                    }
+                    Known { since, about }
                 });
             now.insert((port, pid), one.clone());
             ports.push(Port {
@@ -497,37 +481,10 @@ mod here {
                 kind: one.about.kind,
                 dev: one.about.dev,
                 windows: one.about.windows,
-                locked: one.locked,
             });
         }
         *known = Some(now);
         ports
-    }
-
-    /// Ends the program that listens on a port, if it is still the one the
-    /// user saw there. Windows' own are never ended, nor is this app.
-    pub fn stop(port: u16, pid: u32, since: i64) -> bool {
-        let same = read().into_iter().any(|one| {
-            (one.number, one.pid, one.since, one.locked) == (port, pid, Some(since), false)
-        });
-        if !same {
-            return false;
-        }
-        let rights = PROCESS_TERMINATE | PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION;
-        let Some(process) =
-            Process::open(pid, rights).filter(|process| process.since() == Some(since))
-        else {
-            return false;
-        };
-        // SAFETY: a live handle, opened for this.
-        if let Err(err) = unsafe { TerminateProcess(process.0, 1) } {
-            warn!(code = err.code().0, "ports: not stopped");
-            return false;
-        }
-        // SAFETY: as above.
-        let gone = unsafe { WaitForSingleObject(process.0, GONE) } == WAIT_OBJECT_0;
-        info!(gone, "ports: one stopped");
-        gone
     }
 
     /// Opens a page of this PC in the browser.

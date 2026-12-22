@@ -44,10 +44,9 @@ const port = (number: number, more: Partial<Port> = {}): Port => ({
   kind: "web",
   dev: true,
   windows: false,
-  locked: false,
   ...more,
 });
-const svchost = port(135, { program: "svchost", runs: null, dev: false, windows: true, locked: true, kind: "other" });
+const svchost = port(135, { program: "svchost", runs: null, dev: false, windows: true, kind: "other" });
 
 const frame: Frame = ({ label, onPress, children }) => (
   <button type="button" aria-label={label} onClick={onPress}>
@@ -154,7 +153,7 @@ describe("git branch", () => {
 
 describe("dev servers", () => {
   it("knows which ports are a developer's", () => {
-    const docker = port(4000, { program: "Docker", runs: null, locked: true });
+    const docker = port(4000, { program: "Docker", runs: null });
     const all = [port(80), port(3000), docker, { ...docker, program: "WSL", pid: 9 }, port(6463, { dev: false }), port(9000), port(9001)];
     expect(devServers(all).map((one) => [one.port, one.program])).toEqual([
       [3000, "node"],
@@ -179,38 +178,28 @@ describe("dev servers", () => {
 
   it("opens a page, but not a database's", () => {
     const open = vi.fn();
-    const core = { ports: { read: () => Promise.resolve(null), open, stop: () => Promise.resolve(true) } };
+    const core = { ports: { read: () => Promise.resolve(null), open } };
     render(<DevServersWidget size="M" calendar={calendar} core={core} fixed={{ ports: [port(3000), port(5432, { kind: "database" })] }} now={NOW} />);
     expect(screen.getAllByRole("button")).toHaveLength(1);
     fireEvent.click(screen.getByRole("button", { name: "Open localhost:3000" }));
     expect(open).toHaveBeenCalledWith(3000);
   });
 
-  it("stops the servers on a second press, and leaves databases and Docker alone", async () => {
-    let ports = [port(3000), port(5173), port(5432, { kind: "database" }), port(8080, { program: "Docker", runs: null, locked: true })];
-    const stop = vi.fn((one: Port) => {
-      ports = ports.filter((other) => other.port !== one.port);
-      return Promise.resolve(true);
-    });
-    const core = { ports: { read: () => Promise.resolve([...ports]), open: vi.fn(), stop } };
+  it("keeps one that stopped in the list, and ends none itself", async () => {
+    let ports = [port(3000), port(5173), port(5432, { kind: "database" })];
+    const core = { ports: { read: () => Promise.resolve([...ports]), open: vi.fn() } };
     render(<DevServersWidget size="L" calendar={calendar} core={core} now={NOW} />);
     await settle();
-    fireEvent.click(screen.getByRole("button", { name: "Stop all" }));
-    expect(stop).not.toHaveBeenCalled();
-    // The question goes away by itself.
-    await settle(4100);
-    fireEvent.click(screen.getByRole("button", { name: "Stop all" }));
-    fireEvent.click(screen.getByRole("button", { name: "Stop 2?" }));
-    expect(stop.mock.calls.map(([one]) => one.port)).toEqual([3000, 5173]);
+    expect(screen.getAllByRole("button").map((button) => button.getAttribute("aria-label"))).toEqual(["Open localhost:3000", "Open localhost:5173"]);
+    ports = ports.slice(1);
     await settle(2100);
     expect(screen.getByText("2 running")).toBeTruthy();
-    expect(screen.getAllByText("stopped just now")).toHaveLength(2);
-    expect(screen.queryByRole("button", { name: "Stop all" })).toBeNull();
+    expect(screen.getAllByText("stopped just now")).toHaveLength(1);
   });
 
   it("opens the first page from the dock", async () => {
     const open = vi.fn();
-    tile("devServers", { ports: { read: () => Promise.resolve([port(5432, { kind: "database" }), port(8080)]), open, stop: () => Promise.resolve(true) } });
+    tile("devServers", { ports: { read: () => Promise.resolve([port(5432, { kind: "database" }), port(8080)]), open } });
     await settle();
     fireEvent.click(screen.getByRole("button", { name: "Dev servers, 2 running, next dev on port 8080. Open it" }));
     expect(open).toHaveBeenCalledWith(8080);
@@ -229,23 +218,11 @@ describe("port monitor", () => {
     expect(screen.getByText("Common ports free: :5173, :8080. Windows has 1 open")).toBeTruthy();
   });
 
-  it("asks before it stops a program, and says when Windows refused", async () => {
-    const stop = vi.fn(() => Promise.resolve(false));
-    const one = port(3000);
-    render(<PortsWidget size="L" core={{ ports: { read: () => Promise.resolve(null), open: vi.fn(), stop } }} ports={[one]} />);
-    fireEvent.click(screen.getByRole("button", { name: "Stop node, next dev on port 3000. Asks first" }));
-    expect(stop).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Stop node, next dev on port 3000" }));
-    await settle();
-    expect(stop).toHaveBeenCalledExactlyOnceWith(one);
-    expect(screen.getByText("Windows didn’t let node, next dev be stopped.")).toBeTruthy();
-  });
-
-  it("has no button for what can't be stopped from here", () => {
-    render(<PortsWidget size="L" core={{}} ports={[port(5432, { program: "Docker", runs: null, locked: true }), port(9100, { program: "agent", runs: null, locked: true })]} />);
+  it("lists programs and has no button that ends one", () => {
+    render(<PortsWidget size="L" core={{}} ports={[port(3000), port(5432, { program: "Docker", runs: null })]} />);
+    expect(screen.getByText("node, next dev")).toBeTruthy();
+    expect(screen.getByText("Docker")).toBeTruthy();
     expect(screen.queryByRole("button")).toBeNull();
-    expect(screen.getByText("Stop it in Docker")).toBeTruthy();
-    expect(screen.getByText("Not yours to stop")).toBeTruthy();
   });
 });
 

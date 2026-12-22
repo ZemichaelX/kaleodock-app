@@ -403,8 +403,6 @@ export interface Port {
   dev: boolean;
   /** One of Windows' own. */
   windows: boolean;
-  /** It can't be stopped from here. */
-  locked: boolean;
 }
 
 /** `cached` were read again from the cache, which counts far less. */
@@ -581,8 +579,6 @@ export interface LocalCore {
     read: () => Promise<Port[] | null>;
     /** Opens the page of a port on this PC. */
     open: (port: number) => void;
-    /** Ends the program, if it still is the one that was shown. */
-    stop: (port: Port) => Promise<boolean>;
   };
   readClaude?: () => Promise<ClaudeUse | null>;
 }

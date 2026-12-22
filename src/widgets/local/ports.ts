@@ -18,9 +18,6 @@ export const UPTO = 9000;
 export const devServers = (ports: readonly Port[]): readonly Port[] =>
   ports.filter(({ dev, port }, at) => dev && port >= FROM && port <= UPTO && ports.findIndex((one) => one.dev && one.port === port) === at);
 
-/** Docker or WSL answers for what runs inside it: ending that would end all of it. */
-export const isInside = ({ program }: Port): boolean => program === "Docker" || program === "WSL";
-
 /** "next dev", or the program's name. */
 export const nameOf = ({ runs, program }: Port): string => runs ?? program;
 
