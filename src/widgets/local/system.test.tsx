@@ -90,13 +90,13 @@ describe("Brightness", () => {
     expect(screen.getByText("70%")).toBeTruthy();
   });
 
-  it("switches Windows' own setting, only where there is a sensor", () => {
-    const setScreensAdapt = vi.fn();
-    const { rerender } = render(<BrightnessWidget size="L" calendar={calendar} core={coreWith({ setScreensAdapt })} screens={TWO} />);
-    fireEvent.click(screen.getByRole("switch"));
-    expect(setScreensAdapt).toHaveBeenCalledWith(true);
+  it("leads to Windows' own switch for the light, only where there is a sensor", () => {
+    const openSettings = vi.fn();
+    const { rerender } = render(<BrightnessWidget size="L" calendar={calendar} core={coreWith({ openSettings })} screens={TWO} />);
+    fireEvent.click(screen.getByRole("button", { name: "Change with the light in the room, off. Open display settings" }));
+    expect(openSettings).toHaveBeenCalledWith("display");
     rerender(<BrightnessWidget size="L" calendar={calendar} core={coreWith()} screens={{ ...TWO, adapts: null }} />);
-    expect(screen.queryByRole("switch")).toBeNull();
+    expect(screen.queryByRole("button")).toBeNull();
   });
 
   it("says when no screen can be dimmed", () => {

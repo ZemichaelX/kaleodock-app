@@ -86,8 +86,6 @@ export interface LocalCore {
   /** The screens that can be dimmed, now. */
   readScreens?: () => Promise<Screens | null>;
   setScreen?: (id: number, percent: number) => void;
-  /** Windows' own switch for changing the brightness with the light. */
-  setScreensAdapt?: (on: boolean) => void;
   readWarm?: () => Promise<Warm | null>;
   setWarm?: (on: boolean) => void;
   /** How warm it is, 0 to 100. */

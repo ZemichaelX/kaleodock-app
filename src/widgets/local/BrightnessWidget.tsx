@@ -2,14 +2,14 @@ import type { CalendarView, WidgetSize } from "../../ipc/bindings";
 import { useReading } from "../useReading";
 import type { LocalCore, ScreenLevel, Screens, Warm } from "./core";
 import { Glyph } from "./Glyph";
-import { Chip, Head, Slider, TextButton, Toggle, Well } from "./parts";
+import { Chip, Head, Slider, TextButton, Well } from "./parts";
 import { useAsked } from "./useAsked";
 import { timeText } from "./when";
 
 interface BrightnessWidgetProps {
   size: WidgetSize;
   calendar: CalendarView;
-  core: Pick<LocalCore, "readScreens" | "setScreen" | "setScreensAdapt" | "readWarm" | "openSettings">;
+  core: Pick<LocalCore, "readScreens" | "setScreen" | "readWarm" | "openSettings">;
   /** For tests and the design shots. */
   screens?: Screens;
   warm?: Warm;
@@ -26,7 +26,7 @@ export function screenName({ builtIn, name, cable }: ScreenLevel): string {
 }
 
 /** The screens' levels; what the user sets shows at once. */
-export function useScreens(core: Pick<LocalCore, "readScreens" | "setScreen">, fixed: Screens | undefined): [Screens | null, (screen: ScreenLevel, percent: number) => void, (asked: Screens) => void] {
+export function useScreens(core: Pick<LocalCore, "readScreens" | "setScreen">, fixed: Screens | undefined): [Screens | null, (screen: ScreenLevel, percent: number) => void] {
   const [view, ask] = useAsked(useReading(core.readScreens ?? nothing, null, same, fixed));
   return [
     view,
@@ -35,17 +35,17 @@ export function useScreens(core: Pick<LocalCore, "readScreens" | "setScreen">, f
       core.setScreen?.(id, percent);
       ask({ ...view, screens: view.screens.map((one) => (one.id === id ? { ...one, percent } : one)) });
     },
-    ask,
   ];
 }
 
 /**
  * Brightness (Figma 211:1368): S and M for the built-in display, or the
  * first monitor on a PC without one; L for every screen that lets Windows
- * dim it, and Windows' own switch for following the light in the room.
+ * dim it, and whether Windows follows the light in the room. That is
+ * switched in Windows: the setting would outlive the app.
  */
 export function BrightnessWidget({ size, calendar, core, screens: fixed, warm: fixedWarm }: BrightnessWidgetProps) {
-  const [view, set, ask] = useScreens(core, fixed);
+  const [view, set] = useScreens(core, fixed);
   const warm = useReading(size === "L" ? (core.readWarm ?? nothing) : nothing, null, same, fixedWarm);
   const main = view?.screens[0];
 
@@ -128,17 +128,20 @@ export function BrightnessWidget({ size, calendar, core, screens: fixed, warm: f
         ) : null}
       </span>
       {adapts === null ? null : (
-        <span className="kl-between">
+        <button
+          type="button"
+          className="kl-plain kl-between"
+          aria-label={`Change with the light in the room, ${adapts ? "on" : "off"}. Open display settings`}
+          onClick={() => {
+            core.openSettings?.("display");
+          }}
+        >
           <span className="kd-w-title">Change with the light in the room</span>
-          <Toggle
-            on={adapts}
-            label="Change with the light in the room"
-            onChange={(on) => {
-              core.setScreensAdapt?.(on);
-              ask({ ...view, adapts: on });
-            }}
-          />
-        </span>
+          <span className="kl-link">
+            <span className="kd-w-label">{adapts ? "On" : "Off"}</span>
+            <Glyph name="external-link" />
+          </span>
+        </button>
       )}
     </div>
   );

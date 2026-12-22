@@ -26,7 +26,7 @@ pub struct Screen {
 pub struct Screens {
     pub screens: Vec<Screen>,
     /// Windows' own "change brightness when lighting changes", on a PC with
-    /// a light sensor.
+    /// a light sensor. Only read: setting it would outlive the app.
     pub adapts: Option<bool>,
 }
 
@@ -56,7 +56,7 @@ impl Scale {
 }
 
 #[cfg(windows)]
-pub use system::{read, set, set_adapts};
+pub use system::{read, set};
 
 #[cfg(windows)]
 mod system {
@@ -90,10 +90,7 @@ mod system {
     use windows::Win32::Graphics::Gdi::{
         EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO, MONITORINFOEXW,
     };
-    use windows::Win32::System::Power::{
-        PowerGetActiveScheme, PowerReadACValueIndex, PowerSetActiveScheme, PowerWriteACValueIndex,
-        PowerWriteDCValueIndex,
-    };
+    use windows::Win32::System::Power::{PowerGetActiveScheme, PowerReadACValueIndex};
     use windows::Win32::System::SystemServices::{
         GUID_VIDEO_ADAPTIVE_DISPLAY_BRIGHTNESS, GUID_VIDEO_SUBGROUP,
     };
@@ -109,7 +106,6 @@ mod system {
     enum Ask {
         Read(Sender<Screens>),
         Set(u32, u8),
-        Adapts(bool),
         /// The built-in screen's level changed.
         Changed,
     }
@@ -151,11 +147,6 @@ mod system {
         ask(Ask::Set(id, percent));
     }
 
-    /// Switches Windows' own "change brightness when lighting changes".
-    pub fn set_adapts(on: bool) {
-        ask(Ask::Adapts(on));
-    }
-
     fn run(asked: &Receiver<Ask>, own: &Sender<Ask>) {
         let mut held = Held::new(own);
         let mut heard = Instant::now();
@@ -184,7 +175,6 @@ mod system {
                         held.follow(own);
                         let _ = answer.send(held.view());
                     }
-                    Ask::Adapts(on) => write_adapts(*on),
                     Ask::Changed => {
                         held.level = held.built_in.as_ref().and_then(Brightness::percent);
                     }
@@ -543,32 +533,6 @@ mod system {
             )
         };
         (asked == ERROR_SUCCESS).then_some(value != 0)
-    }
-
-    /// As Windows' own checkbox does: for both power sources, at once.
-    fn write_adapts(on: bool) {
-        let Some(plan) = plan() else { return };
-        let subgroup = Some(std::ptr::from_ref(&GUID_VIDEO_SUBGROUP));
-        let setting = Some(std::ptr::from_ref(&GUID_VIDEO_ADAPTIVE_DISPLAY_BRIGHTNESS));
-        // SAFETY: three GUIDs that outlive the call.
-        let plugged = unsafe {
-            PowerWriteACValueIndex(None, &raw const plan, subgroup, setting, u32::from(on))
-        };
-        // SAFETY: as above.
-        let battery = unsafe {
-            PowerWriteDCValueIndex(None, &raw const plan, subgroup, setting, u32::from(on))
-        };
-        // Taking the plan again puts the new value to use.
-        // SAFETY: as above.
-        let taken = unsafe { PowerSetActiveScheme(None, Some(&raw const plan)) };
-        if plugged != ERROR_SUCCESS || battery != 0 || taken != ERROR_SUCCESS {
-            warn!(
-                ?plugged,
-                battery,
-                ?taken,
-                "screens: adaptive brightness not switched"
-            );
-        }
     }
 }
 
