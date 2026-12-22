@@ -241,6 +241,11 @@ jobs:
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           ./scripts/ci/taskbar-safety.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -Smoke
+      - name: Memory with widgets waiting for room (under 150 MB)
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/waiting-memory.ps1 -Installer $installer
       - name: Logs
         if: always()
         shell: pwsh
