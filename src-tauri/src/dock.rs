@@ -524,12 +524,16 @@ pub fn start(
     shell_window::attach(
         hwnd,
         Box::new(move |event| {
-            // Outside the dock's own borrow: the exit takes the dock.
+            // Outside the dock's own borrow: the exit takes the dock, and
+            // the key hook is put back however busy the dock is.
             if event == ShellEvent::QuitNow {
                 quit_from_window(&quitting);
-            } else {
-                with_dock(|dock| dock.on_shell_event(event));
+                return;
             }
+            if let Some(why) = rearm_for(event) {
+                crate::shortcut::rearm_keys(why);
+            }
+            with_dock(|dock| dock.on_shell_event(event));
         }),
     )
     .map_err(|err| tauri::Error::Anyhow(err.into()))?;
@@ -607,6 +611,18 @@ fn watch_settings(app: AppHandle) -> std::io::Result<()> {
 /// Takes the dock down: gives the taskbar's shortcuts back to Windows,
 /// unhooks, gives the band back. Called on exit, before the taskbar is
 /// restored.
+/// After which shell events the keyboard hook is installed again: the
+/// moments Windows most often removes a low-level hook without a word.
+const fn rearm_for(event: ShellEvent) -> Option<kaleo_core::win::shortcut_keys::Rearm> {
+    use kaleo_core::win::shortcut_keys::Rearm;
+    match event {
+        ShellEvent::Resumed => Some(Rearm::Resumed),
+        ShellEvent::Locked(false) => Some(Rearm::Unlocked),
+        ShellEvent::DisplayChanged | ShellEvent::Display(true) => Some(Rearm::DisplayChanged),
+        _ => None,
+    }
+}
+
 /// The quit's event loop hasn't started the exit: the dock's window runs
 /// it instead (`crate::quit`). Any thread.
 pub fn quit_now<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
