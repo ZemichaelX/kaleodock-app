@@ -1,34 +1,35 @@
 //! Whether a file is there, how large it is, and who has it open.
 //!
 //! Neither question may get in the way of the app that writes the file, so
-//! its contents are never opened. The size comes from a handle that may
+//! its contents are never opened. Both answers come from a handle that may
 //! only read attributes: Windows doesn't count one against anybody's
-//! sharing. Who has it open comes from Windows Restart Manager, the part
-//! that installers use to ask which apps to close; nothing is ever closed.
+//! sharing. Windows Restart Manager would tell who has it open too, but an
+//! app that opened its file again just then was refused.
 
-use std::fs::OpenOptions;
-use std::os::windows::ffi::OsStrExt;
+use std::fs::{File, OpenOptions};
 use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+use std::os::windows::io::AsRawHandle;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use tracing::debug;
+use windows::Wdk::Storage::FileSystem::{
+    FileProcessIdsUsingFileInformation, NtQueryInformationFile,
+};
 use windows::Win32::Foundation::{
-    CloseHandle, ERROR_FILE_NOT_FOUND, ERROR_MORE_DATA, ERROR_SHARING_VIOLATION, WIN32_ERROR,
+    CloseHandle, ERROR_SHARING_VIOLATION, HANDLE, STATUS_BUFFER_OVERFLOW,
+    STATUS_INFO_LENGTH_MISMATCH,
 };
 use windows::Win32::Storage::FileSystem::{
     FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_SYSTEM,
     FILE_ATTRIBUTE_TEMPORARY, FILE_FLAG_BACKUP_SEMANTICS, FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE,
     FILE_SHARE_READ, FILE_SHARE_WRITE,
 };
-use windows::Win32::System::RestartManager::{
-    CCH_RM_SESSION_KEY, RM_PROCESS_INFO, RmEndSession, RmGetList, RmRegisterResources,
-    RmStartSession,
-};
+use windows::Win32::System::IO::IO_STATUS_BLOCK;
 use windows::Win32::System::Threading::{
     OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
 };
-use windows::core::{PCWSTR, PWSTR};
+use windows::core::PWSTR;
 
 use super::tracker::{Eyes, Held, Stat};
 
@@ -37,15 +38,19 @@ pub struct Windows;
 /// Written this shortly ago, a file is still at work: nothing opens it.
 const AT_WORK: Duration = Duration::from_secs(2);
 
+/// Opens a file only to ask about it, and a folder too, to hear that it is
+/// one.
+fn peek(path: &Path) -> std::io::Result<File> {
+    OpenOptions::new()
+        .access_mode(FILE_READ_ATTRIBUTES.0)
+        .share_mode((FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE).0)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS.0)
+        .open(path)
+}
+
 impl Eyes for Windows {
     fn stat(&self, path: &Path) -> Option<Stat> {
-        let file = OpenOptions::new()
-            .access_mode(FILE_READ_ATTRIBUTES.0)
-            .share_mode((FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE).0)
-            // Opens a folder too, to say that it is one.
-            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS.0)
-            .open(path)
-            .ok()?;
+        let file = peek(path).ok()?;
         // Of the file itself: a folder's listing lags behind a growing one.
         let data = file.metadata().ok()?;
         let passing = FILE_ATTRIBUTE_DIRECTORY
@@ -65,7 +70,7 @@ impl Eyes for Windows {
             Ok(pids) => Held::By(pids.into_iter().map(program).collect()),
             Err(err) => {
                 // Never the path: it is the user's.
-                debug!(?err, "export progress: Restart Manager didn't say");
+                debug!(?err, "export progress: Windows didn't say who has it open");
                 match std::fs::metadata(path).and_then(|data| data.modified()) {
                     Ok(at) if at.elapsed().is_ok_and(|since| since >= AT_WORK) => tried(path),
                     // An app that closes it and opens it again must not find
@@ -78,71 +83,39 @@ impl Eyes for Windows {
     }
 }
 
-/// A Restart Manager session. Windows has few, so each one ends whatever
-/// happens.
-struct Session(u32);
-
-impl Session {
-    fn start() -> Result<Self, WIN32_ERROR> {
-        let mut session = 0;
-        let mut key = [0_u16; CCH_RM_SESSION_KEY as usize + 1];
-        // SAFETY: two locals to fill, the key as long as Windows asks.
-        unsafe { RmStartSession(&raw mut session, None, PWSTR(key.as_mut_ptr())) }.ok_or()?;
-        Ok(Self(session))
-    }
-}
-
-impl Drop for Session {
-    fn drop(&mut self) {
-        // SAFETY: started by `start`, ended once.
-        let _ = unsafe { RmEndSession(self.0) };
-    }
-}
-
-trait OrError {
-    fn ok_or(self) -> Result<(), WIN32_ERROR>;
-}
-
-impl OrError for WIN32_ERROR {
-    fn ok_or(self) -> Result<(), WIN32_ERROR> {
-        if self.is_ok() { Ok(()) } else { Err(self) }
-    }
-}
-
-/// The processes that have the file open.
-pub(super) fn holders(path: &Path) -> Result<Vec<u32>, WIN32_ERROR> {
-    if !path.exists() {
-        return Err(ERROR_FILE_NOT_FOUND);
-    }
-    let session = Session::start()?;
-    let name: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
-    let names = [PCWSTR(name.as_ptr())];
-    // SAFETY: one name that ends with a zero and outlives the call.
-    unsafe { RmRegisterResources(session.0, Some(&names), None, None) }.ok_or()?;
-    let mut found = vec![RM_PROCESS_INFO::default(); 8];
+/// The processes that have the file open, without this one: it has, to ask.
+fn holders(path: &Path) -> std::io::Result<Vec<u32>> {
+    let file = peek(path)?;
+    // Windows' `FILE_PROCESS_IDS_USING_FILE_INFORMATION`: how many there are,
+    // in four bytes, and from the next whole word on their numbers.
+    let mut found = vec![0_usize; 64];
     for _ in 0..4 {
-        let mut count = u32::try_from(found.len()).unwrap_or(0);
-        let (mut needed, mut reasons) = (0, 0);
-        // SAFETY: `count` says how many `found` has room for.
+        let mut status = IO_STATUS_BLOCK::default();
+        // SAFETY: a live handle, and as much room as the call is told.
         let answer = unsafe {
-            RmGetList(
-                session.0,
-                &raw mut needed,
-                &raw mut count,
-                Some(found.as_mut_ptr()),
-                &raw mut reasons,
+            NtQueryInformationFile(
+                HANDLE(file.as_raw_handle()),
+                &raw mut status,
+                found.as_mut_ptr().cast(),
+                u32::try_from(size_of_val(found.as_slice())).unwrap_or(0),
+                FileProcessIdsUsingFileInformation,
             )
         };
-        if answer == ERROR_MORE_DATA {
-            // Another may open it before the next try.
-            found.resize(needed as usize + 4, RM_PROCESS_INFO::default());
+        if answer == STATUS_INFO_LENGTH_MISMATCH || answer == STATUS_BUFFER_OVERFLOW {
+            found.resize(found.len() * 4, 0);
             continue;
         }
-        answer.ok_or()?;
-        found.truncate(count as usize);
-        return Ok(found.iter().map(|one| one.Process.dwProcessId).collect());
+        answer.ok().map_err(std::io::Error::other)?;
+        let count = found.first().map_or(0, |word| word & 0xFFFF_FFFF);
+        return Ok(found
+            .iter()
+            .skip(1)
+            .take(count)
+            .filter_map(|pid| u32::try_from(*pid).ok())
+            .filter(|pid| *pid != std::process::id())
+            .collect());
     }
-    Err(ERROR_MORE_DATA)
+    Err(std::io::Error::other("too many to tell"))
 }
 
 /// The name of a process' program, such as "Resolve.exe"; empty when
@@ -176,7 +149,7 @@ fn program(pid: u32) -> String {
         .unwrap_or_default()
 }
 
-/// Only where Restart Manager fails: opens the file for a moment as someone
+/// Only where Windows doesn't say: opens the file for a moment as someone
 /// who minds a writer, which Windows refuses while there is one. Nothing is
 /// read, and it is closed at once. The app could not open it in that moment,
 /// so this is for a file that is not being written.

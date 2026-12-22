@@ -52,6 +52,7 @@ windows = { workspace = true, features = [
   "Devices_Power",
   "Foundation",
   "Media_Control",
+  "Wdk_Storage_FileSystem",
   "Wdk_System_Threading",
   "Win32_Foundation",
   "Win32_Graphics_Gdi",

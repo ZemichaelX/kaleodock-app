@@ -693,20 +693,80 @@ mod on_windows {
             let path = dir.path().join("a.mp4");
             let mut child = writer("again", &path);
             let mut held = 0;
-            let mut unsaid = None;
             while child.try_wait().unwrap().is_none() {
                 busy::Windows.stat(&path);
-                unsaid = busy::holders(&path).err().or(unsaid);
                 held += u32::from(busy::Windows.held(&path) != Held::Free);
             }
             // The writer says so if one opening failed.
-            let ended = child.wait().unwrap();
-            assert!(ended.success(), "{ended}, Restart Manager: {unsaid:?}");
+            assert!(child.wait().unwrap().success());
             assert!(held > 0, "it was never seen open");
             let end = Instant::now() + Duration::from_secs(5);
             while busy::Windows.held(&path) != Held::Free {
                 assert!(Instant::now() < end, "the writer is gone, yet it is open");
                 std::thread::sleep(Duration::from_millis(100));
+            }
+        });
+    }
+
+    /// Only for this run: who stops the writer? It goes again, by itself and
+    /// with Restart Manager asked all the time.
+    #[test]
+    fn probe_for_one_run() {
+        use std::os::windows::ffi::OsStrExt;
+        use windows::Win32::System::RestartManager::{
+            RM_PROCESS_INFO, RmEndSession, RmGetList, RmRegisterResources, RmStartSession,
+        };
+        use windows::core::{PCWSTR, PWSTR};
+
+        fn restart_manager(path: &Path, list: bool) {
+            let name: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+            let (mut session, mut key) = (0, [0_u16; 33]);
+            let mut found = vec![RM_PROCESS_INFO::default(); 8];
+            let (mut needed, mut count, mut reasons) = (0, 8, 0);
+            // SAFETY: two locals to fill.
+            let _ = unsafe { RmStartSession(&raw mut session, None, PWSTR(key.as_mut_ptr())) };
+            let names = [PCWSTR(name.as_ptr())];
+            // SAFETY: one name that outlives the call.
+            let _ = unsafe { RmRegisterResources(session, Some(&names), None, None) };
+            if list {
+                // SAFETY: room for eight, as `count` says.
+                let _ = unsafe {
+                    RmGetList(
+                        session,
+                        &raw mut needed,
+                        &raw mut count,
+                        Some(found.as_mut_ptr()),
+                        &raw mut reasons,
+                    )
+                };
+            }
+            // SAFETY: started above, ended once.
+            let _ = unsafe { RmEndSession(session) };
+        }
+
+        limited(|| {
+            for case in [
+                "alone",
+                "alone",
+                "registered",
+                "registered",
+                "listed",
+                "listed",
+            ] {
+                let dir = tempfile::tempdir().unwrap();
+                let path = dir.path().join("a.mp4");
+                let mut child = writer("again", &path);
+                let mut asked = 0;
+                while child.try_wait().unwrap().is_none() {
+                    if case == "alone" {
+                        std::thread::sleep(Duration::from_millis(5));
+                    } else if path.exists() {
+                        restart_manager(&path, case == "listed");
+                        asked += 1;
+                    }
+                }
+                let ended = child.wait().unwrap();
+                let _ = writeln!(std::io::stderr(), "probe: {case}, asked {asked}: {ended}");
             }
         });
     }
