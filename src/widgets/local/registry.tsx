@@ -1,20 +1,65 @@
+import { useState } from "react";
 import type { ReactNode } from "react";
 import type { CalendarView, WidgetSize } from "../../ipc/bindings";
 import { localesOf } from "../../tray/clock";
+import { AlarmWidget } from "./AlarmWidget";
+import { Base64Widget } from "./Base64Widget";
+import { BreakWidget } from "./BreakWidget";
+import { BreathWidget } from "./BreathWidget";
 import { CalculatorWidget } from "./CalculatorWidget";
+import { ClockWidget } from "./ClockWidget";
+import { CodesWidget } from "./CodesWidget";
+import { ColourWidget } from "./ColourWidget";
+import { ContrastWidget } from "./ContrastWidget";
+import { EyeWidget } from "./EyeWidget";
 import { Glyph } from "./Glyph";
 import type { GlyphName } from "./Glyph";
+import { HolidaysWidget, inDays } from "./HolidaysWidget";
+import { JsonWidget, useJson } from "./JsonWidget";
+import { PaletteWidget } from "./PaletteWidget";
+import { QuickNoteWidget } from "./QuickNoteWidget";
+import { StandWidget } from "./StandWidget";
+import { StickyWidget } from "./StickyWidget";
+import { SunWidget } from "./SunWidget";
+import { TimeUntilWidget } from "./TimeUntilWidget";
+import { TimeZonesWidget, zonesStore } from "./TimeZonesWidget";
 import { TimerWidget } from "./TimerWidget";
+import { TodosWidget } from "./TodosWidget";
+import { TripWidget } from "./TripWidget";
 import { UnitConverterWidget } from "./UnitConverterWidget";
+import { UuidWidget, useUuids } from "./UuidWidget";
+import { WaterWidget } from "./WaterWidget";
 import { WorldClockWidget, worldStore } from "./WorldClockWidget";
+import { HOURS, standingHours, useUse } from "./activity";
+import { alarmStore, comingRings, ringingNow, stop } from "./alarms";
+import { convert as recode, guess, length } from "./base64";
+import { STAND, breakDay, breakStore, standStore } from "./breaks";
+import { WORDS, phase, useBreath } from "./breath";
 import { marksOf, show } from "./calc";
 import { resultOf, sumStore } from "./calculator";
 import type { LocalCore } from "./core";
+import { countdownStore, leftUntil } from "./countdowns";
+import { eyeDay, eyeStore } from "./eyes";
+import { comingHolidays, regionOf, regionStore, useHolidays } from "./holidays";
+import { useHome } from "./home";
+import { lineFor, ratioText } from "./colour";
+import { Swatch, usePicks } from "./colourParts";
+import { pairName, pairStore, paletteStore, ratioOf } from "./palettes";
+import { countText } from "./json";
+import { lineOf, noteStore } from "./notes";
+import { stickyStore } from "./stickies";
 import { prune, useStore } from "./store";
+import { nextSun } from "./sunday";
 import { useTick } from "./ticker";
 import { change, clockOf, left, press, running, timerStore } from "./timers";
 import { amount, convert, converterStore, typed, unitOf } from "./units";
-import { homeZone, timeFormatter } from "./zones";
+import { useCopied } from "./useCopied";
+import { shortUuid, uuidStore } from "./uuids";
+import { kept, todoStore, undone } from "./todos";
+import { tripStore } from "./trips";
+import { addGlass, poured, today, waterStore } from "./water";
+import { daysBetween, spanText, timeText, untilMinute } from "./when";
+import { aheadText, homeZone, timeFormatter, zoneTime } from "./zones";
 
 /** What a tile in the dock is given: the shell's own frame draws the pill, its menu and its press. */
 export type Frame = (tile: { label: string; onPress?: () => void; children: ReactNode }) => ReactNode;
@@ -45,10 +90,10 @@ interface LocalWidget {
 }
 
 /** A tile's icon, figure and words, in the dock sheet's styles (dock/DockWidgets.css). */
-function Shown({ icon, figure, words }: { icon: GlyphName; figure: string; words?: string | undefined }) {
+function Shown({ icon, figure, words }: { icon?: GlyphName; figure: string; words?: string | undefined }) {
   return (
     <>
-      <Glyph name={icon} size={20} />
+      {icon ? <Glyph name={icon} size={20} /> : null}
       <span className="dock-w-figure">{figure}</span>
       {words ? <span className="dock-w-label">{words}</span> : null}
     </>
@@ -103,11 +148,287 @@ function ConverterTile({ id, calendar, frame }: TileProps) {
   return frame({ label: `${amount(value, locales)} ${from.many} is ${figure}`, children: <Shown icon="exchange" figure={figure} /> });
 }
 
+function ClockTile({ calendar, frame, now: fixedNow }: TileProps) {
+  const time = timeText(calendar, useTick("minute", fixedNow));
+  return frame({ label: `Clock, ${time}`, children: <Shown figure={time} /> });
+}
+
+function AlarmTile({ id, calendar, core, frame, now: fixedNow }: TileProps) {
+  const [alarms, set] = useStore(alarmStore, id, undefined);
+  const now = useTick("minute", fixedNow);
+  const ringing = ringingNow(alarms, now);
+  if (ringing) {
+    return frame({
+      label: "Alarm ringing. Stop",
+      onPress: () => {
+        set(stop);
+        void core.hush?.();
+      },
+      children: <Shown icon="alarm" figure={timeText(calendar, ringing.at)} words="Stop" />,
+    });
+  }
+  const next = comingRings(alarms, now)[0];
+  const time = next ? timeText(calendar, next.at) : "Off";
+  return frame({ label: next ? `Next alarm, ${time}` : "Alarm, off", children: <Shown icon="alarm" figure={time} /> });
+}
+
+function SunTile({ calendar, core, frame, now: fixedNow }: TileProps) {
+  const now = useTick("minute", fixedNow);
+  const { spot } = useHome(core.searchCities, undefined);
+  const next = spot ? nextSun(now, spot) : null;
+  const time = next ? timeText(calendar, next.at) : "None";
+  const word = next?.kind === "set" ? "Sunset" : "Sunrise";
+  return frame({ label: `${word}, ${time}`, children: <Shown icon={next?.kind === "set" ? "sunset" : "sunrise"} figure={time} /> });
+}
+
+function UntilTile({ id, frame, now: fixedNow }: TileProps) {
+  const [list] = useStore(countdownStore, id, undefined);
+  const now = useTick("minute", fixedNow);
+  const main = list[0];
+  if (!main) return null;
+  const left = main.at <= now ? "Now" : spanText(untilMinute(main.at, now));
+  return frame({ label: `Time until ${main.name === "" ? "your date" : main.name}, ${left}`, children: <Shown icon="timer" figure={left} /> });
+}
+
+function ZonesTile({ id, calendar, frame, now: fixedNow }: TileProps) {
+  const [places] = useStore(zonesStore, id, undefined);
+  const now = useTick("minute", fixedNow);
+  const place = places[0];
+  if (!place) return null;
+  const time = `${place.name} ${timeText(calendar, now, place.zone)}`;
+  const ahead = aheadText(zoneTime(place.zone, homeZone(), now).ahead);
+  return frame({
+    label: `${time}, ${ahead}`,
+    children: (
+      <>
+        <Glyph name="globe" size={20} />
+        <span className="dock-w-label kl-tile-name">{time}</span>
+        <span className="dock-w-label">{ahead}</span>
+      </>
+    ),
+  });
+}
+
+function TripTile({ id, frame, now: fixedNow }: TileProps) {
+  const [trip] = useStore(tripStore, id, undefined);
+  const now = useTick("minute", fixedNow);
+  const days = trip ? leftUntil(trip.at, now).days : 0;
+  const left = `${String(days)} ${days === 1 ? "day" : "days"}`;
+  return frame({
+    label: trip ? `${trip.place}, ${left}` : "Trip countdown, no trip yet",
+    children: (
+      <>
+        <Glyph name="suitcase" size={20} />
+        <span className="dock-w-label kl-tile-name">{trip ? trip.place : "No trip yet"}</span>
+        {trip ? <span className="dock-w-label">{left}</span> : null}
+      </>
+    ),
+  });
+}
+
+function TodosTile({ frame, now: fixedNow }: TileProps) {
+  const [saved] = useStore(todoStore, 0, undefined);
+  const now = useTick(saved.length > 0 ? "minute" : null, fixedNow);
+  const list = kept(saved, now);
+  const left = undone(list).length;
+  const figure = list.length === 0 ? "No to-dos" : left === 0 ? "All done" : `${String(left)} left`;
+  return frame({ label: `To-dos, ${figure}`, children: <Shown icon="checkbox" figure={figure} /> });
+}
+
+function NoteTile({ frame }: TileProps) {
+  const [notes] = useStore(noteStore, 0, undefined);
+  const line = notes[0] ? lineOf(notes[0]) : "";
+  return frame({
+    label: line === "" ? "Quick note, empty" : `Note: ${line}`,
+    children: (
+      <>
+        <Glyph name="note" size={20} />
+        <span className="dock-w-label kl-tile-name">{line === "" ? "No note yet" : line}</span>
+      </>
+    ),
+  });
+}
+
+function StickyTile({ id, frame }: TileProps) {
+  const [notes] = useStore(stickyStore, id, undefined);
+  const figure = notes.length === 0 ? "No notes" : notes.length === 1 ? "1 note" : `${String(notes.length)} notes`;
+  return frame({ label: `Sticky notes, ${figure}`, children: <Shown icon="note" figure={figure} /> });
+}
+
+function HolidaysTile({ id, calendar, frame, now: fixedNow }: TileProps) {
+  const [picked] = useStore(regionStore, id, undefined);
+  const table = useHolidays(undefined);
+  const now = useTick("minute", fixedNow);
+  const region = picked ?? regionOf(calendar.locale);
+  const next = table && region !== null ? comingHolidays(table, region, now, 1)[0] : undefined;
+  if (!next) return frame({ label: "Holidays", children: <Shown icon="calendar" figure={table ? "No list" : ""} /> });
+  const days = daysBetween(now, next.at);
+  const figure = days === 0 ? "Today" : days === 1 ? "Tomorrow" : `${String(days)} days`;
+  return frame({
+    label: `${next.name}, ${inDays(days)}`,
+    children: (
+      <>
+        <Glyph name="calendar" size={20} />
+        <span className="dock-w-figure">{figure}</span>
+        <span className="dock-w-label kl-tile-words">{next.name}</span>
+      </>
+    ),
+  });
+}
+
+function BreakTile({ id, calendar, core, frame, now: fixedNow }: TileProps) {
+  const [breaks] = useStore(breakStore, id, undefined);
+  const now = useTick("minute", fixedNow);
+  const { on, due } = breakDay(breaks, useUse(core.readUse, now, undefined), now);
+  const figure = on ? "On a break" : untilMinute(due, now) <= 0 ? "Now" : timeText(calendar, due);
+  return frame({ label: on ? figure : `Next break, ${figure}`, children: <Shown icon="coffee" figure={figure} words={on ? undefined : "break"} /> });
+}
+
+function StandTile({ core, frame, now: fixedNow }: TileProps) {
+  const now = useTick("minute", fixedNow);
+  const hours = standingHours(useUse(core.readUse, now, undefined), STAND, now);
+  const figure = `${String(hours.filter(({ stood }) => stood).length)} of ${String(HOURS)}`;
+  return frame({ label: `Stand up, ${figure} hours`, children: <Shown icon="person-standing" figure={figure} words="hours" /> });
+}
+
+function EyeTile({ id, calendar, core, frame, now: fixedNow }: TileProps) {
+  const [eyes] = useStore(eyeStore, id, undefined);
+  const now = useTick("minute", fixedNow);
+  const time = timeText(calendar, eyeDay(eyes, useUse(core.readUse, now, undefined), now).due);
+  return frame({ label: `Next eye rest, ${time}`, children: <Shown icon="eye" figure={time} words="rest" /> });
+}
+
+function WaterTile({ calendar, frame, now: fixedNow }: TileProps) {
+  const [water, set] = useStore(waterStore, 0, undefined);
+  const now = useTick("minute", fixedNow);
+  const had = poured(today(water, now).length, water.glass, calendar.locale);
+  const goal = poured(water.goal, water.glass, calendar.locale).figure;
+  const figure = `${had.figure} ${had.unit}`;
+  return frame({
+    label: `Water, ${figure} of ${goal}. Add a glass`,
+    onPress: () => {
+      set(addGlass);
+    },
+    children: <Shown icon="water" figure={figure} words={`of ${goal}`} />,
+  });
+}
+
+function BreathTile({ frame, now: fixedNow }: TileProps) {
+  const { breath, now, session, press } = useBreath(undefined, undefined, fixedNow);
+  const words = `${String(breath.minutes)} min`;
+  return frame({
+    label: session ? "Breathing. Stop" : `Breathe, ${words}. Start`,
+    onPress: press,
+    children: <Shown icon="leaf" figure={session ? WORDS[phase(session, now)] : "Breathe"} words={session ? clockOf(Math.min(session.to - now, session.to - session.from)) : words} />,
+  });
+}
+
+function JsonTile({ core, frame }: TileProps) {
+  const [pasted, paste] = useJson(core.pasteText, undefined);
+  const json = pasted === null || typeof pasted === "string" ? null : pasted.json;
+  const figure = pasted === null ? "JSON" : json === null ? (pasted === "long" ? "Too long" : "No text") : json.ok ? "Valid" : "Not valid";
+  const words = pasted === null ? "Check" : json === null ? undefined : json.ok ? countText(json) : `Line ${String(json.line)}`;
+  return frame({
+    label: `JSON formatter${pasted === null ? "" : `, ${figure}${words ? `, ${words}` : ""}`}. Check the clipboard`,
+    onPress: paste,
+    children: <Shown icon="braces" figure={figure} words={words} />,
+  });
+}
+
+/** Turns what is on the clipboard into Base64 or back, and copies the result. */
+function Base64Tile({ core, frame }: TileProps) {
+  const [done, setDone] = useState<{ figure: string; words?: string } | null>(null);
+  const press = async () => {
+    const text = await core.pasteText?.();
+    if (!text) {
+      setDone({ figure: "No text" });
+      return;
+    }
+    const mode = guess(text);
+    const coded = recode(text, mode);
+    if (coded.kind !== "text") return;
+    await core.copyText(coded.text);
+    setDone({ figure: mode === "decode" ? "Decoded" : "Encoded", words: `${String(length(coded.text))} chars` });
+  };
+  return frame({
+    label: `Base64${done ? `, ${done.figure}${done.words ? `, ${done.words}, copied` : ""}` : ""}. Convert the clipboard`,
+    onPress: () => {
+      void press().catch(() => {
+        setDone({ figure: "No text" });
+      });
+    },
+    children: <Shown icon="exchange" figure={done?.figure ?? "Base64"} words={done ? done.words : "Convert"} />,
+  });
+}
+
+function UuidTile({ id, core, frame }: TileProps) {
+  const { uuids, copy, copied } = useUuids(id, core.copyText, undefined);
+  return frame({
+    label: `UUID ${uuids.id}. Copy`,
+    onPress: copy,
+    children: (
+      <>
+        <Glyph name="key" size={20} />
+        <span className="kl-tile-code">{shortUuid(uuids.id)}</span>
+        {copied ? <Glyph name="check" size={16} /> : null}
+      </>
+    ),
+  });
+}
+
+/** `picks`: the tile picks a new colour; otherwise it copies the last one. */
+function ColourTile({ core, frame, picks }: TileProps & { picks: boolean }) {
+  // The dock never takes the keyboard.
+  const { all, copied, copy, pick } = usePicks(core.copyText, undefined, undefined);
+  const hex = all.picks[0]?.hex;
+  const press = picks || hex === undefined ? pick : () => { copy(hex); };
+  return frame({
+    label: `${picks ? "Colour picker" : "Colour codes"}${hex === undefined ? "" : `, ${hex}`}. ${picks || hex === undefined ? "Pick a colour" : "Copy"}`,
+    onPress: press,
+    children: hex === undefined ? (
+      <Shown icon="eyedropper" figure="Pick" words="a colour" />
+    ) : (
+      <>
+        <Swatch hex={hex} className="kl-tile-swatch" />
+        <span className="kl-tile-code">{copied === hex ? "Copied" : hex}</span>
+      </>
+    ),
+  });
+}
+
+function PaletteTile({ id, core, frame }: TileProps) {
+  const [{ name, colours }] = useStore(paletteStore, id, undefined);
+  const [copied, copy] = useCopied(core.copyText);
+  return frame({
+    label: `${name}, ${colours.map((one) => one.name).join(", ")}. Copy all`,
+    onPress: () => {
+      copy(colours.map(lineFor).join("\n"));
+    },
+    children: (
+      <>
+        <Glyph name={copied ? "check" : "palette"} size={20} />
+        <span className="kl-tile-strip">
+          {colours.map(({ hex }, at) => (
+            <Swatch key={at} hex={hex} className="" />
+          ))}
+        </span>
+      </>
+    ),
+  });
+}
+
+function ContrastTile({ id, frame }: TileProps) {
+  const [[main]] = useStore(pairStore, id, undefined);
+  if (!main) return null;
+  const figure = `${ratioText(ratioOf(main))}:1`;
+  return frame({ label: `Contrast, ${pairName(main)}, ${figure}`, children: <Shown icon="eye" figure={figure} /> });
+}
+
 /** Every local widget in this folder, by its kind (kaleo-core widgets.rs `WidgetKind`). */
 export const LOCAL = {
   timer: {
     name: "Timer",
-    Face: ({ core, ...face }) => <TimerWidget {...face} takeKeyboard={core.takeKeyboard} />,
+    Face: ({ core, ...face }) => <TimerWidget {...face} takeKeyboard={core.takeKeyboard} setRings={core.setRings} />,
     Tile: TimerTile,
     keeps: timerStore.prefix,
   },
@@ -128,6 +449,130 @@ export const LOCAL = {
     Face: ({ core, ...face }) => <UnitConverterWidget {...face} takeKeyboard={core.takeKeyboard} />,
     Tile: ConverterTile,
     keeps: converterStore.prefix,
+  },
+  clock: {
+    name: "Clock",
+    Face: ({ size, calendar, core }) => <ClockWidget size={size} calendar={calendar} search={core.searchCities} takeKeyboard={core.takeKeyboard} />,
+    Tile: ClockTile,
+  },
+  alarm: {
+    name: "Alarm",
+    Face: AlarmWidget,
+    Tile: AlarmTile,
+    keeps: alarmStore.prefix,
+  },
+  sun: {
+    name: "Sunrise and sunset",
+    Face: ({ size, calendar, core }) => <SunWidget size={size} calendar={calendar} search={core.searchCities} takeKeyboard={core.takeKeyboard} />,
+    Tile: SunTile,
+  },
+  timeUntil: {
+    name: "Time until",
+    Face: ({ core, ...face }) => <TimeUntilWidget {...face} takeKeyboard={core.takeKeyboard} />,
+    Tile: UntilTile,
+    keeps: countdownStore.prefix,
+  },
+  timeZones: {
+    name: "Time zones",
+    Face: ({ core, ...face }) => <TimeZonesWidget {...face} takeKeyboard={core.takeKeyboard} />,
+    Tile: ZonesTile,
+    keeps: zonesStore.prefix,
+  },
+  trip: {
+    name: "Trip countdown",
+    Face: ({ core, ...face }) => <TripWidget {...face} takeKeyboard={core.takeKeyboard} />,
+    Tile: TripTile,
+    keeps: tripStore.prefix,
+  },
+  // To-dos and notes are the user's own work: they stay when a widget is removed.
+  todos: {
+    name: "To-dos",
+    Face: ({ size, calendar, core }) => <TodosWidget size={size} calendar={calendar} takeKeyboard={core.takeKeyboard} />,
+    Tile: TodosTile,
+  },
+  quickNote: {
+    name: "Quick note",
+    Face: ({ size, calendar, core }) => <QuickNoteWidget size={size} calendar={calendar} takeKeyboard={core.takeKeyboard} />,
+    Tile: NoteTile,
+  },
+  stickyNote: {
+    name: "Sticky note",
+    Face: ({ core, ...face }) => <StickyWidget {...face} takeKeyboard={core.takeKeyboard} />,
+    Tile: StickyTile,
+    keeps: stickyStore.prefix,
+  },
+  holidays: {
+    name: "Holidays",
+    Face: ({ core, ...face }) => <HolidaysWidget {...face} takeKeyboard={core.takeKeyboard} />,
+    Tile: HolidaysTile,
+    keeps: regionStore.prefix,
+  },
+  breakReminder: {
+    name: "Break reminder",
+    Face: BreakWidget,
+    Tile: BreakTile,
+    keeps: breakStore.prefix,
+  },
+  // One log of the day for every widget, so a second one doesn't start at nothing.
+  water: {
+    name: "Water",
+    Face: WaterWidget,
+    Tile: WaterTile,
+  },
+  standUp: {
+    name: "Stand up",
+    Face: StandWidget,
+    Tile: StandTile,
+    keeps: standStore.prefix,
+  },
+  breathing: {
+    name: "Breathing",
+    Face: ({ size }) => <BreathWidget size={size} />,
+    Tile: BreathTile,
+  },
+  eyeRest: {
+    name: "Eye rest",
+    Face: EyeWidget,
+    Tile: EyeTile,
+    keeps: eyeStore.prefix,
+  },
+  jsonFormatter: {
+    name: "JSON formatter",
+    Face: ({ size, core }) => <JsonWidget size={size} core={core} />,
+    Tile: JsonTile,
+  },
+  base64: {
+    name: "Base64",
+    Face: ({ size, core }) => <Base64Widget size={size} core={core} />,
+    Tile: Base64Tile,
+  },
+  uuid: {
+    name: "UUID",
+    Face: UuidWidget,
+    Tile: UuidTile,
+    keeps: uuidStore.prefix,
+  },
+  colourPicker: {
+    name: "Colour picker",
+    Face: ({ size, core }) => <ColourWidget size={size} core={core} />,
+    Tile: (props) => <ColourTile {...props} picks />,
+  },
+  colourCodes: {
+    name: "Colour codes",
+    Face: CodesWidget,
+    Tile: (props) => <ColourTile {...props} picks={false} />,
+  },
+  palette: {
+    name: "Palette",
+    Face: PaletteWidget,
+    Tile: PaletteTile,
+    keeps: paletteStore.prefix,
+  },
+  contrastChecker: {
+    name: "Contrast checker",
+    Face: ContrastWidget,
+    Tile: ContrastTile,
+    keeps: pairStore.prefix,
   },
 } satisfies Record<string, LocalWidget>;
 

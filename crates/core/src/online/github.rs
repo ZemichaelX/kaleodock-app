@@ -15,12 +15,16 @@ const API: &str = "https://api.github.com";
 const API_VERSION: &str = "2022-11-28";
 const DAY_MS: i64 = 24 * 3_600_000;
 
+/// Every page a widget opens is on this site.
+pub const SITE: &str = "https://github.com/";
+
 /// GitHub's device flow, for our app's public client ID.
 #[must_use]
 pub const fn service(client_id: &'static str, user_agent: &'static str) -> Service {
     Service {
         code_url: "https://github.com/login/device/code",
         token_url: "https://github.com/login/oauth/access_token",
+        site: SITE,
         client_id,
         user_agent,
     }

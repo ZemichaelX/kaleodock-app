@@ -19,7 +19,8 @@
 //! - [`builds`]: runs the user's build command; `command` is Windows' side.
 //! - [`ping`]: how long a server takes to answer, and `icmp`, which asks.
 //! - [`meeting`]: the call link in a calendar event.
-//! - [`kinds`]: which widgets are here, and which are ready.
+//! - [`kinds`]: which widgets are here.
+//! - [`link`]: which addresses may go to the browser.
 //! - `windows`: Windows' own HTTP stack and Credential Manager.
 
 pub mod account;
@@ -44,6 +45,7 @@ pub mod obs_service;
 pub mod obs_track;
 pub mod page;
 pub mod ping;
+pub mod link;
 pub mod poll;
 pub mod rates;
 #[cfg(windows)]
@@ -67,10 +69,16 @@ pub trait Vault: Send + Sync {
 
 /// What the dock does for a service.
 pub trait Host: Send + Sync {
-    /// Opens an https page in the user's browser.
+    /// Opens a page in the user's browser. The caller has checked it
+    /// ([`link`]).
     fn open(&self, url: &str);
     /// The account moved on: tell every page.
     fn account_changed(&self);
+    /// Whether a widget of the service is out, on the desktop or in the
+    /// dock. Only a sign-in that waits in the browser asks.
+    fn wanted(&self) -> bool {
+        true
+    }
     /// Runs `work` on a thread of its own.
     fn spawn(&self, work: Box<dyn FnOnce() + Send>);
 }

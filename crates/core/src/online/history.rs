@@ -4,6 +4,7 @@
 use serde::Deserialize;
 
 use super::answer::{Body, Outcome, Request, sort};
+use super::link::on_site;
 use super::desk::{Desk, Got, Reading};
 use super::{Net, account::Clock};
 
@@ -61,7 +62,7 @@ fn read(json: &str, day: &str) -> Option<Vec<Event>> {
                 .pages
                 .into_iter()
                 .find_map(|article| Some(article.content_urls?.desktop?.page))
-                .filter(|page| page.starts_with("https://en.wikipedia.org/"))
+                .filter(|page| on_site(page, "https://en.wikipedia.org/"))
                 .unwrap_or_else(|| day.to_owned());
             Some(Event {
                 year: raw.year?,
