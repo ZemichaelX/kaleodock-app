@@ -21,7 +21,8 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT,
-    KEYEVENTF_KEYUP, SendInput, VIRTUAL_KEY, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
+    KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, SendInput, VIRTUAL_KEY, VK_CONTROL, VK_LWIN, VK_MENU,
+    VK_RWIN, VK_SHIFT,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, DispatchMessageW, GetMessageW, HC_ACTION, HHOOK, KBDLLHOOKSTRUCT, KillTimer,
@@ -203,7 +204,14 @@ unsafe extern "system" fn keyboard_proc(code: i32, wparam: WPARAM, lparam: LPARA
                     press(Pressed::Shortcut(shortcut));
                     return LRESULT(1);
                 }
-                Verdict::MaskThenPass => mask(),
+                Verdict::MaskThenPass => {
+                    // The mask goes in ahead of this very release, in one
+                    // batch, so no other key can land between them.
+                    if masked_release(event.vkCode) {
+                        return LRESULT(1);
+                    }
+                    mask();
+                }
             }
         }
     }
@@ -327,6 +335,56 @@ fn held() -> Held {
 /// Windows key's release that follows doesn't open Start.
 fn mask() {
     send_keys(VIRTUAL_KEY(MASK_KEY));
+}
+
+/// Sends the mask key's press and release and then the Windows key's
+/// release `vk` (`VK_LWIN` or `VK_RWIN`), as one batch marked as ours, in
+/// place of the release the hook is holding. Sent from the hook while that
+/// release waits, the mask alone would come after it, and after any keys
+/// already queued behind it (a macro key or typing tool sends the
+/// shortcut's keys in one burst), and Start would open. False when Windows
+/// took none of it, so the real release goes on as before; it then takes
+/// the mask sent after it.
+fn masked_release(vk: u32) -> bool {
+    let Ok(vk) = u16::try_from(vk) else {
+        return false;
+    };
+    let key = |vk: u16, flags: KEYBD_EVENT_FLAGS| INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: VIRTUAL_KEY(vk),
+                dwFlags: flags,
+                dwExtraInfo: OURS,
+                ..Default::default()
+            },
+        },
+    };
+    let inputs = [
+        key(MASK_KEY, KEYBD_EVENT_FLAGS(0)),
+        key(MASK_KEY, KEYEVENTF_KEYUP),
+        key(vk, KEYEVENTF_KEYUP | KEYEVENTF_EXTENDEDKEY),
+    ];
+    // SAFETY: three valid INPUTs of the size passed.
+    let sent = unsafe {
+        SendInput(
+            &inputs,
+            i32::try_from(std::mem::size_of::<INPUT>()).unwrap_or(0),
+        )
+    };
+    match sent {
+        3 => true,
+        0 => {
+            warn!("shortcuts: Windows refused the masked release; the real one goes on");
+            false
+        }
+        // Part of the batch went in: the Windows key's release didn't, so
+        // the real one must still go on.
+        _ => {
+            warn!(sent, "shortcuts: Windows took part of the masked release");
+            false
+        }
+    }
 }
 
 /// Presses and releases `vk`, marked as ours so the hook lets it by.
