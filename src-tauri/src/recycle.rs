@@ -3,7 +3,7 @@
 //!
 //! Every page shares one renderer process, and its committed memory grows
 //! inside WebView2 over hours (measured: 31 to 55 MB in 5.5 hours of use);
-//! only a new process gives that back. So when nobody
+//! the Low memory target trims its working set, not that. So when nobody
 //! can see the dock (the rules in [`plan`]: the screen dark for
 //! [`plan::HIDDEN_FOR`], or the dock covered and the PC untouched for
 //! [`plan::QUIET_FOR`]), nothing is open on the dock, and the process has

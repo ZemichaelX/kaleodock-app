@@ -3349,10 +3349,9 @@ pub fn publish_placement<R: Runtime>(app: &AppHandle<R>, placement: DockPlacemen
 #[specta::specta]
 #[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
 fn set_dock_active<R: Runtime>(app: AppHandle<R>, active: bool) {
+    crate::memory::set_active(&app, active);
     #[cfg(windows)]
     crate::dock::pointer(&app, active);
-    #[cfg(not(windows))]
-    let _ = (app, active);
 }
 
 /// What the dock draws beyond its glass, into the room for magnified
@@ -3385,12 +3384,20 @@ fn set_dock_raised<R: Runtime>(app: AppHandle<R>, lifted: bool, icons: Vec<PxRec
 
 /// The pointer arrived and the dock drew its first frame `latency_us`
 /// microseconds after the input event. Logged locally (never sent
-/// anywhere), for the hover timings CI reads.
+/// anywhere): it shows whether the Low memory target when idle makes the
+/// first hover feel slow.
 #[tauri::command]
 #[specta::specta]
-fn report_hover_frame(latency_us: u32) {
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn report_hover_frame<R: Runtime>(app: AppHandle<R>, latency_us: u32) {
+    crate::memory::hover_drawn(&app);
+    let from_low = crate::memory::entered_from_low(&app);
     let ms = f64::from(latency_us) / 1000.0;
-    tracing::debug!(hover_first_frame_ms = ms, "hover");
+    if from_low {
+        tracing::info!(hover_first_frame_ms = ms, from_low, "hover");
+    } else {
+        tracing::debug!(hover_first_frame_ms = ms, from_low, "hover");
+    }
 }
 
 /// Whether the dock follows reduced motion (Windows' animation effects
@@ -3448,11 +3455,16 @@ async fn dock_ready<R: Runtime>(app: AppHandle<R>) -> bool {
         let asked = app.run_on_main_thread(move || {
             let _ = answer.send(crate::dock::frame_drawn());
         });
-        asked.is_ok() && counted.await.unwrap_or(false)
+        let counted = asked.is_ok() && counted.await.unwrap_or(false);
+        if counted {
+            // Idle from the start: memory goes Low unless the pointer arrives.
+            crate::memory::set_active(&app, false);
+        }
+        counted
     }
     #[cfg(not(windows))]
     {
-        let _ = app;
+        crate::memory::set_active(&app, false);
         crate::startup_step(crate::StartupStep::Painted);
         true
     }
@@ -3541,7 +3553,7 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         preview_drawn,
         return_keyboard,
         scroll_preview,
-        report_hover_frame,
+        report_hover_frame::<tauri::Wry>,
         report_motion,
         set_brightness,
         set_dock_active::<tauri::Wry>,

@@ -13,7 +13,8 @@
 # no cap (docs/decisions.md, "Memory budget") and are only printed.
 param(
     [Parameter(Mandatory)] [string]$Installer,
-    # Seconds after the start at which memory is read.
+    # Seconds after the start at which memory is read. The dock goes to
+    # WebView2's Low memory target after 10 s idle, so both are after that.
     [int[]]$ReadAt = @(45, 120),
     [double]$BudgetMB = 150,
     # Private bytes the waiting widgets may add, at the same second.

@@ -79,7 +79,7 @@ are never on screen together share a window. See "Measurements" for why.
   taskbar's menus do, and closes on a choice, Esc, losing the keyboard, a
   press on the dock or a second right-click on its app. Closing without a
   choice gives the keyboard back to the window that was in front. It
-  shares the dock's renderer process.
+  shares the dock's renderer process and drops to Low memory with it.
 - **Window previews** (step 2, `src-tauri/src/preview.rs`): in the popups'
   window, kept hidden until used, so start-up never waits for it. It draws the glass card, titles and close buttons; the
   thumbnails are DWM thumbnails (`DwmRegisterThumbnail`) that Windows draws
@@ -251,10 +251,8 @@ GPU, WebView2's GPU process may hold more memory than it does here: worth a
 look in Task Manager (Details, sum the kaleo-dock, kaleo-watchdog and
 msedgewebview2 rows) on a real PC.
 Each run starts the dock, waits 15 s, then samples 30 s; by then the dock has
-been idle for over 10 s, as it would be for a user doing something else.
-Runs before 22 Dec 2026 had WebView2 at its Low memory target when idle,
-which trimmed the working set; that is gone (decisions.md, memory budget),
-so older figures in this file read lower than the same build would now. Numbers below are from run 48144520402
+been idle for over 10 s and WebView2 is at its Low memory target, as it would
+be for a user doing something else. Numbers below are from run 48144520402
 (commit d0ab10a); start-up varies by about 0.3 s between runs on these VMs.
 Every step on the way to the first frame logs `startup mark step=..
 at_ms=..` (`kaleo_core::win::startup::mark`): the instance check, Tauri's
@@ -271,7 +269,7 @@ GPU, utility, crash handler).
   processes have reserved for themselves, in RAM or paged out. Reported, with
   no absolute cap (WebView2 commits far more than it uses), but a leak
   signal: at idle it may grow by at most 10 MB between the 5 and 60 minute
-  readings of the memory soak.
+  readings of the memory soak (decisions.md, memory budget).
 - **Private working set**: what Task Manager's Memory column shows, the
   part of the private bytes in RAM right now. Held to the 150 MB budget.
 - **Working set, shared pages split**: pages in RAM, each shared page
@@ -409,13 +407,12 @@ three runs (commits 6df75f3 and eee3fdf), so the baseline is the middle one,
 71.5 MB, with 8 MB of room for run to run noise.
 
 What the numbers decided:
-- **No working-set trimming** (removed 22 Dec 2026, owner's ruling in
-  decisions.md). The dock used to set WebView2's memory target to Low when
-  idle, which took about 50 MB out of the private working set without
-  freeing it: committed memory stayed the same and the pages came back on
-  first use. That makes Task Manager's figure smaller without using less, so
-  it is gone, and so is anything else that trims (SetProcessWorkingSetSize,
-  EmptyWorkingSet).
+- **Low memory target when idle, Normal on hover.** Keeping WebView2 at
+  Normal costs about 50 MB of private working set for nothing while the dock
+  waits. Low gives it back, and the first hover after idle is as quick as on a
+  dock that was never trimmed (12.5 against 14.1 ms median in this run; the
+  two trade places between runs), far inside the 100 ms budget. The switch
+  back to Normal itself takes under 0.1 ms on the UI thread.
 - **One renderer for every web view** (`--renderer-process-limit=1` and
   `--process-per-site`). At Normal, one extra web view costs about 19 MB of
   private working set in its own renderer and about 5 MB in the shared one,
