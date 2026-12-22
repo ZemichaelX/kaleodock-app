@@ -208,8 +208,9 @@ const LIVE: Partial<Record<WidgetKind, (props: LiveProps) => ReactNode>> = {
   sessionTimer: always("counts game time"),
   gameLibrary: always("counts game time"),
   screenTime: always("counts app time"),
-  quickLauncher: always("counts which apps you use"),
+  quickLauncher: always("notes which apps you use"),
   exportProgress: always("watches for exports"),
+  liveTimer: always("counts your streams"),
 };
 
 const Still = ({ children }: LiveProps) => children({ text: null });

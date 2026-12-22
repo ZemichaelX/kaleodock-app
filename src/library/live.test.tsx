@@ -261,7 +261,7 @@ describe("What a waiting widget goes on doing", () => {
     expect(title()).toBe("clipboardHistory: paused");
   });
 
-  it.each(["recentlyPlayed", "sessionTimer", "gameLibrary", "screenTime", "quickLauncher", "exportProgress"] as const)("says that the core goes on with %s", async (kind) => {
+  it.each(["recentlyPlayed", "sessionTimer", "gameLibrary", "screenTime", "quickLauncher", "exportProgress", "liveTimer"] as const)("says that the core goes on with %s", async (kind) => {
     await show(kind);
     expect(title()).toMatch(/: (?:notes|counts|watches) /);
   });
