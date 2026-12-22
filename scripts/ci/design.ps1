@@ -1,7 +1,8 @@
 # Screenshots of every part of the dock for the design check against Figma:
 # at 100% and 125% display scale, over a busy light wallpaper (Windows in
 # light mode) and a busy dark one (dark mode). Parts: the dock at rest, an
-# app in front, magnify, window previews, attention, the focus ring right
+# app in front, magnify, window previews (a tile hovered, its close button
+# showing, and Peek), attention, the focus ring right
 # after the shortcut, the app menu, the window menu, the dock's menu, the
 # tooltips (an app, an app with windows, Start) and an app dragged off the
 # dock, and 20 crossings of the dock's edge (light, both scales) watched
@@ -181,6 +182,31 @@ function Save-Frame([byte[]]$Bytes, [int]$Width, [int]$Height, [string]$Name) {
     $bitmap.Save((Join-Path $OutDir "$script:prefix-$Name.png"), [Drawing.Imaging.ImageFormat]::Png)
     $bitmap.Dispose()
     Write-Host "  shot $script:prefix-$Name ($Width x $Height)"
+}
+
+# The pointer on the previews' first tile: its close button shows (Figma
+# "Previews - close on hover" 830:36479), shot before Peek's 500 ms. Then,
+# resting there, Peek (Figma "Previews - Peek" 830:36987): the window full
+# size over the scrim, with the dock and the previews above it, shot
+# across the whole screen once the scrim's fade is done.
+function Save-PreviewHoverAndPeek {
+    $button = New-Object Windows.Automation.PropertyCondition($Uia::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
+    $first = $Uia::FromHandle((Get-PreviewHwnd)).FindAll($Tree::Descendants, $button) | Where-Object { $_.Current.Name -match '^Show ' } | Select-Object -First 1
+    Assert ($null -ne $first) "$script:prefix the previews have a tile to rest on"
+    if ($null -eq $first) { return }
+    $t = Get-Centre $first
+    Move-Pointer $t.X $t.Y
+    Start-Sleep -Milliseconds 200
+    $card = Get-WindowRect (Get-PreviewHwnd)
+    $d = Get-DockWindowRect
+    Save-Region ($card.Left - 32) ($card.Top - 24) ($card.Right + 32) $d.Bottom "$script:prefix-c-previews-close-hover"
+    $close = $Uia::FromHandle((Get-PreviewHwnd)).FindAll($Tree::Descendants, $button) | Where-Object { $_.Current.Name -match '^Close ' } | Select-Object -First 1
+    Assert ($null -ne $close) "$script:prefix each tile has a close button named for Narrator"
+    Start-Sleep -Milliseconds 700
+    $peek = [KaleoCi.Native]::FindWindowW('KaleoPeek', [NullString]::Value)
+    Assert ($peek -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($peek)) "$script:prefix Peek shows after resting 500 ms on a tile"
+    $screen = Get-MonitorRect (Get-DockHwnd)
+    Save-Region $screen.Left $screen.Top $screen.Right $screen.Bottom "$script:prefix-c-peek"
 }
 
 # The pointer crossing the dock's edge must change nothing on screen but
@@ -2158,6 +2184,7 @@ try {
                 $gap = Get-FlyoutGap ($percent / 100)
                 Write-Host "  $script:prefix previews: $($card.Left),$($card.Top)-$($card.Right),$($card.Bottom); glass top $glassTop"
                 Assert ([math]::Abs($card.Bottom - ($glassTop - $gap)) -le 1) "$script:prefix previews end $gap px above the glass"
+                Save-PreviewHoverAndPeek
                 Move-Pointer 0 0
                 Start-Sleep -Milliseconds 700
 

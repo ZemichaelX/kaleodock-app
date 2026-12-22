@@ -248,6 +248,8 @@ export interface PreviewCore extends IconSource {
   setPreviewHovered: (on: boolean) => Promise<void>;
   focusWindow: (id: string) => Promise<void>;
   closeWindow: (id: string) => Promise<void>;
+  /** The pointer is on window `id`'s tile, or left the tiles (`null`): Peek. */
+  peekPreview: (id: string | null) => Promise<void>;
   hidePreview: () => Promise<void>;
 }
 
@@ -328,6 +330,7 @@ export const tauriPreviewCore: PreviewCore = {
   setPreviewHovered: (on) => commands.setPreviewHovered(on),
   focusWindow: (id) => commands.focusWindow(id),
   closeWindow: (id) => commands.closeWindow(id),
+  peekPreview: (id) => commands.peekPreview(id),
   hidePreview: () => commands.hidePreview(),
 };
 

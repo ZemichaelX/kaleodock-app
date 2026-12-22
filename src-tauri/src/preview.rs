@@ -14,6 +14,14 @@
 //! why the window shows first. If the answer never comes the thumbnails go
 //! on anyway a moment later.
 //!
+//! Peek: resting on a tile for [`PEEK_DELAY`] shows that window full size
+//! where it is, over a scrim (`kaleo_core::win::peek`). The page says
+//! which tile the pointer is on; a one-shot timer on the window waits, so
+//! nothing polls. Moving to another tile peeks that one at once; leaving
+//! the tiles, a click, Esc, the previews closing (a menu opening among
+//! them) and the dock's exit end it. Peek's windows exist only while it is
+//! on.
+//!
 //! Everything here runs on the main thread, where the window lives.
 
 use std::cell::RefCell;
@@ -21,8 +29,10 @@ use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 use kaleo_core::appbar::Rect;
+use kaleo_core::peek::{PEEK_DELAY, scrim_colour};
 use kaleo_core::preview::{PreviewLayout, layout, scrolled, wheel_tiles};
 use kaleo_core::win::apps::hwnd_of;
+use kaleo_core::win::peek::Peek;
 use kaleo_core::win::popup;
 use kaleo_core::win::shadow::SurfaceShadow;
 use kaleo_core::win::thumbnail::Thumbnail;
@@ -83,6 +93,10 @@ struct Previews {
     /// is on screen: read again then, it would read the card.
     look: GlassLook,
     shadow: SurfaceShadow,
+    /// The window Peek shows (its id, as the tiles have it), while on.
+    peek: Option<(String, Peek)>,
+    /// The tile the pointer rests on, until [`PEEK_DELAY`] is up.
+    peek_due: Option<String>,
 }
 
 /// A window's size in pixels, or `None` when it is minimised.
@@ -167,6 +181,8 @@ fn init(hwnd: HWND) {
                 seq: 0,
                 look: GlassLook::default(),
                 shadow: SurfaceShadow::default(),
+                peek: None,
+                peek_due: None,
             });
         }
     });
@@ -198,6 +214,24 @@ unsafe extern "system" fn relayout(hwnd: HWND, _msg: u32, id: usize, _time: u32)
     with_previews(Previews::lay_out);
 }
 
+/// The [`popup::run_after`] timer that waits [`PEEK_DELAY`] ("KDPK").
+const PEEK_TIMER: usize = 0x4B44_504B;
+
+unsafe extern "system" fn peek_due(hwnd: HWND, _msg: u32, id: usize, _time: u32) {
+    popup::stop_soon(hwnd, id);
+    with_previews(Previews::start_peek);
+}
+
+/// The pointer is on the tile of window `id`, or left the tiles (`None`).
+pub fn peek(id: Option<String>) {
+    on_main(move |previews| previews.peek(id));
+}
+
+/// Ends Peek at once, with no fade: the dock is exiting. Main thread.
+pub fn end_peek_now() {
+    with_previews(Previews::end_peek_now);
+}
+
 /// The pointer moved (the wheel hook, main thread). Off the dock and off
 /// the card, the previews start to close, as when the dock's page says the
 /// pointer left an app: the page can miss that when the pointer leaves the
@@ -209,6 +243,7 @@ fn on_move(x: i32, y: i32) {
         let away = !on_dock && !previews.on_card(x, y);
         if away && !previews.away && previews.shown.is_some() {
             debug!("previews: the pointer left the dock and the card");
+            previews.end_peek();
             previews.close_later();
         }
         previews.away = away;
@@ -575,6 +610,7 @@ impl Previews {
         debug!(seq = self.seq, first, visible, "previews: laid out");
         set_shown(Some(&preview));
         self.preview = Some(preview.clone());
+        self.keep_peek();
         self.revealed = None;
         if let Some(app) = APP.get() {
             let _ = PreviewChanged(Some(preview)).emit_to(app, popups::LABEL);
@@ -646,7 +682,107 @@ impl Previews {
         true
     }
 
+    /// The pointer is on a tile (`Some`) or left the tiles: Peek waits,
+    /// moves to that tile's window, or ends.
+    fn peek(&mut self, id: Option<String>) {
+        let Some(id) = id else {
+            self.end_peek();
+            return;
+        };
+        if !self.visible {
+            return;
+        }
+        self.peek_due = Some(id);
+        if self.peek.is_some() {
+            self.start_peek();
+        } else {
+            popup::run_after(self.hwnd, PEEK_TIMER, PEEK_DELAY, Some(peek_due));
+        }
+    }
+
+    /// Peeks at the tile the pointer rests on, if it is still one in view.
+    fn start_peek(&mut self) {
+        let Some(id) = self.peek_due.take() else {
+            return;
+        };
+        if self.peek.as_ref().is_some_and(|(on, _)| *on == id) {
+            return;
+        }
+        let tile = self.preview.as_ref().and_then(|preview| {
+            preview
+                .tiles
+                .iter()
+                .find(|tile| tile.id == id && tile.shown)
+        });
+        let (Some(tile), Ok(source)) = (tile, id.parse::<u64>()) else {
+            return;
+        };
+        let (target, minimized) = (hwnd_of(source), tile.minimized);
+        let below = crate::dock::hwnd();
+        let shown = if let Some((on, peek)) = self.peek.as_mut() {
+            peek.aim(target, minimized, below).map(|()| *on = id)
+        } else {
+            let fade = kaleo_core::win::theme::animations_on();
+            Peek::show(target, minimized, below, scrim_colour(self.look.dark), fade).map(|peek| {
+                debug!("previews: peek on");
+                self.peek = Some((id, peek));
+            })
+        };
+        if let Err(err) = shown {
+            warn!(%err, "previews: peek not shown");
+            self.end_peek();
+            return;
+        }
+        self.raise();
+    }
+
+    /// The card back on top of Peek, its shadow right below it: Peek goes
+    /// below the dock, which may be above the card.
+    fn raise(&mut self) {
+        let (Some(card), Some(dock)) = (self.card, crate::dock::geometry()) else {
+            return;
+        };
+        if popup::place(self.hwnd, card).is_ok() {
+            self.shadow
+                .show(self.hwnd, card, CARD_RADIUS, dock.scale, self.look.dark);
+        }
+    }
+
+    /// Ends Peek: its window and thumbnail go at once, the scrim fades.
+    fn end_peek(&mut self) {
+        self.peek_due = None;
+        popup::stop_soon(self.hwnd, PEEK_TIMER);
+        if self.peek.take().is_some() {
+            debug!("previews: peek off");
+        }
+    }
+
+    fn end_peek_now(&mut self) {
+        self.peek_due = None;
+        popup::stop_soon(self.hwnd, PEEK_TIMER);
+        if let Some((_, peek)) = self.peek.take() {
+            peek.end_now();
+            debug!("previews: peek off");
+        }
+    }
+
+    /// Peek ends when the window it shows is no longer a tile in view.
+    fn keep_peek(&mut self) {
+        let gone = self.peek.as_ref().is_some_and(|(on, _)| {
+            self.preview.as_ref().is_none_or(|preview| {
+                !preview
+                    .tiles
+                    .iter()
+                    .any(|tile| tile.id == *on && tile.shown)
+            })
+        });
+        if gone {
+            self.end_peek();
+        }
+    }
+
     fn hide(&mut self) {
+        self.end_peek();
         if self.shown.is_some() {
             debug!("previews: hidden");
         }

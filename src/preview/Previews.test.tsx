@@ -79,6 +79,9 @@ function fakeCore() {
     ),
     focusWindow: vi.fn<(id: string) => Promise<void>>(() => Promise.resolve()),
     closeWindow: vi.fn<(id: string) => Promise<void>>(() => Promise.resolve()),
+    peekPreview: vi.fn<(id: string | null) => Promise<void>>(() =>
+      Promise.resolve(),
+    ),
     hidePreview: vi.fn(() => Promise.resolve()),
   } satisfies PreviewCore;
   return { core, emit: (next: WindowPreview | null) => listener?.(next) };
@@ -184,6 +187,82 @@ describe("Previews", () => {
     fireEvent.click(screen.getByRole("button", { name: "Close notes.txt" }));
     expect(core.closeWindow).toHaveBeenCalledWith("101");
     expect(core.focusWindow).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the close button on the hovered or focused tile, named for Narrator", async () => {
+    const { container } = await mounted();
+    const close = screen.getByRole("button", { name: "Close notes.txt" });
+    // One per tile in view, inside its tile, top-right (Figma 830:36479).
+    expect(close.closest(".preview")).toBe(container.querySelector(".preview"));
+    expect(screen.getByRole("button", { name: "Close Notepad" })).toBeTruthy();
+    const css = stylesheet("./Previews.css");
+    const rule = (selector: string) =>
+      new RegExp(`${selector}\\s*\\{([^}]*)\\}`).exec(css)?.[1] ?? "";
+    expect(rule("\\.preview-close")).toMatch(/opacity:\s*0;/);
+    expect(rule("\\.preview-close")).toMatch(/top:\s*8px;/);
+    expect(rule("\\.preview-close")).toMatch(/right:\s*8px;/);
+    // Hover shows it, and so does the keyboard reaching the tile.
+    expect(css).toMatch(
+      /\.preview:hover \.preview-close,\s*\.preview:focus-within \.preview-close\s*\{\s*opacity:\s*1;/,
+    );
+    // It is a real button, reached with Tab.
+    expect(close.tagName).toBe("BUTTON");
+    expect(close.tabIndex).toBe(0);
+  });
+
+  it("closes a window with its close button, only that window", async () => {
+    const { core } = await mounted();
+    const tile = screen
+      .getByRole("button", { name: "Close notes.txt" })
+      .closest(".preview");
+    if (tile) fireEvent.pointerEnter(tile);
+    fireEvent.click(screen.getByRole("button", { name: "Close notes.txt" }));
+    expect(core.closeWindow.mock.calls).toEqual([["101"]]);
+    expect(core.focusWindow).not.toHaveBeenCalled();
+  });
+
+  it("closes the window whose tile has the keyboard with Delete", async () => {
+    const { core } = await mounted();
+    const pick = screen.getByRole("button", { name: "Show Notepad" });
+    pick.focus();
+    fireEvent.keyDown(pick, { key: "Delete" });
+    expect(core.closeWindow.mock.calls).toEqual([["102"]]);
+    // From the close button too, and other keys close nothing.
+    const close = screen.getByRole("button", { name: "Close notes.txt" });
+    close.focus();
+    fireEvent.keyDown(close, { key: "Enter" });
+    fireEvent.keyDown(close, { key: "Delete" });
+    expect(core.closeWindow.mock.calls).toEqual([["102"], ["101"]]);
+  });
+
+  it("closes a window on a middle-click of its tile, not on other buttons", async () => {
+    const { core } = await mounted();
+    const pick = screen.getByRole("button", { name: "Show notes.txt" });
+    fireEvent(pick, new MouseEvent("auxclick", { bubbles: true, button: 2 }));
+    fireEvent(pick, new MouseEvent("auxclick", { bubbles: true, button: 1 }));
+    expect(core.closeWindow.mock.calls).toEqual([["101"]]);
+  });
+
+  it("tells the core which tile the pointer rests on for Peek, and when it leaves", async () => {
+    const { core, container } = await mounted();
+    const tiles = container.querySelectorAll<HTMLElement>(".preview");
+    const [first, second] = tiles;
+    if (first) fireEvent.pointerEnter(first);
+    if (second) fireEvent.pointerEnter(second);
+    const card = screen.getByRole("region", { name: "Notepad windows" });
+    fireEvent.pointerLeave(card);
+    expect(core.peekPreview.mock.calls).toEqual([["101"], ["102"], [null]]);
+  });
+
+  it("ends Peek on Esc, and never peeks a tile out of view", async () => {
+    const { core, container } = await mounted(many);
+    const card = screen.getByRole("region", { name: "Notepad windows" });
+    const off = container.querySelector<HTMLElement>(".preview[data-off]");
+    if (off) fireEvent.pointerEnter(off);
+    expect(core.peekPreview).not.toHaveBeenCalled();
+    fireEvent.keyDown(card, { key: "Escape" });
+    expect(core.peekPreview).toHaveBeenCalledWith(null);
+    expect(core.hidePreview).toHaveBeenCalled();
   });
 
   it("names an untitled window after its app and shows a minimised one's icon", async () => {

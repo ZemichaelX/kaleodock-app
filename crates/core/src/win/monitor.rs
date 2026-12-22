@@ -59,6 +59,13 @@ pub fn primary_monitor() -> Option<(Rect, f64)> {
 /// clear) of the monitor `rect` is on, in physical pixels.
 #[must_use]
 pub fn work_area(rect: Rect) -> Option<Rect> {
+    bounds(rect).map(|(_, work)| work)
+}
+
+/// The monitor `rect` is on (the one it overlaps most, or the nearest):
+/// its bounds and its work area, in physical pixels.
+#[must_use]
+pub fn bounds(rect: Rect) -> Option<(Rect, Rect)> {
     let win = to_win(rect);
     // SAFETY: `win` outlives the call; with DEFAULTTONEAREST a monitor is
     // always returned.
@@ -71,7 +78,7 @@ pub fn work_area(rect: Rect) -> Option<Rect> {
     if !unsafe { GetMonitorInfoW(monitor, &raw mut info) }.as_bool() {
         return None;
     }
-    Some(from_win(info.rcWork))
+    Some((from_win(info.rcMonitor), from_win(info.rcWork)))
 }
 
 /// Scale factor of the monitor a window is on (1.0 = 96 DPI).

@@ -37,3 +37,6 @@ pub const GLASS_CLEAR_DARK: [u8; 4] = [14, 16, 20, 51];
 /// glass/guard: the fill a popup takes over a mixed patch, as RGBA.
 pub const GLASS_GUARD_LIGHT: [u8; 4] = [251, 250, 247, 158];
 pub const GLASS_GUARD_DARK: [u8; 4] = [14, 16, 20, 140];
+/// page/base of each tone, as RGBA: the colour of Peek's scrim.
+pub const PAGE_BASE_LIGHT: [u8; 4] = [242, 240, 235, 255];
+pub const PAGE_BASE_DARK: [u8; 4] = [16, 17, 20, 255];

@@ -76,6 +76,7 @@ const COMMANDS: &[&str] = &[
     "open_tray_tile",
     "panel_drawn",
     "panel_left",
+    "peek_preview",
     "place_tray_icon",
     "preview_drawn",
     "report_hover_frame",

@@ -91,6 +91,22 @@ ours now reads `WS_POPUP` with no frame style, and `TOOLWINDOW` +
 `NOACTIVATE` with no edge. The WebView2 windows and the watchdog are as
 before.
 
+### Peek (step 13, not yet read back by `window-probe`)
+
+Two windows of `kaleo_core::win::peek`, made when Peek starts (the pointer
+rested 500 ms on a preview) and destroyed when it ends, so none exists at
+idle. Neither is ever activated, and the peeked window is only read.
+
+| Window | Class | Style | Ex style | DWM | `WM_NCHITTEST` | Activation | Owner | Z band | Lifetime |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Peek scrim "Kaleo Dock peek" | `KaleoPeek` | POPUP (made by `frameless`) | TOPMOST TRANSPARENT TOOLWINDOW LAYERED NOACTIVATE; layered alpha 0 to 217 (85%), painted page/base of the previews' tone | corners not rounded (`frameless`) | `HTTRANSPARENT`: clicks go to the window below | Never | none | topmost, right below the lens | covers the peeked window's monitor while Peek is on; fades out over 120 ms (at once with animation effects off) and destroys itself |
+| Peek lens "Kaleo Dock peek window" | `KaleoPeekWindow` | as the scrim | as the scrim; colour key, so only the thumbnail shows | as the scrim; a `DwmRegisterThumbnail` of the peeked window at its own place and size (`fSourceClientAreaOnly` false, opacity 255) | `HTTRANSPARENT` | Never | none | topmost, right below the dock (the previews raised above it) | the peeked window's rect cut to its monitor (a minimised window's restored rect); destroyed with its thumbnail the moment Peek ends or moves on |
+
+Peek ends on leaving the tiles, a click, Esc, a menu, the previews
+closing, the window closing, and first thing in the dock's exit (no
+fade there). A crash or kill ends the process, and Windows destroys the
+windows with it.
+
 ## The four glitches
 
 The reviewer's reading was that the dock and panels were normal

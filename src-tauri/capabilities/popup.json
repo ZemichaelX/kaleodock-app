@@ -31,6 +31,7 @@
     "allow-open-settings-tile",
     "allow-panel-drawn",
     "allow-panel-left",
+    "allow-peek-preview",
     "allow-place-tray-icon",
     "allow-preview-drawn",
     "allow-scroll-preview",

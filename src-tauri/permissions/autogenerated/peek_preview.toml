@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-peek-preview"
+description = "Enables the peek_preview command without any pre-configured scope."
+commands.allow = ["peek_preview"]
+
+[[permission]]
+identifier = "deny-peek-preview"
+description = "Denies the peek_preview command without any pre-configured scope."
+commands.deny = ["peek_preview"]

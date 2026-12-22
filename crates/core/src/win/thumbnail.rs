@@ -1,9 +1,9 @@
 //! Live window thumbnails drawn by DWM into one of our windows (the window
-//! previews). DWM composes them; we only say where.
+//! previews, and Peek's lens). DWM composes them; we only say where.
 
 use windows::Win32::Foundation::{HWND, SIZE};
 use windows::Win32::Graphics::Dwm::{
-    DWM_THUMBNAIL_PROPERTIES, DWM_TNP_OPACITY, DWM_TNP_RECTDESTINATION,
+    DWM_THUMBNAIL_PROPERTIES, DWM_TNP_OPACITY, DWM_TNP_RECTDESTINATION, DWM_TNP_RECTSOURCE,
     DWM_TNP_SOURCECLIENTAREAONLY, DWM_TNP_VISIBLE, DwmQueryThumbnailSourceSize,
     DwmRegisterThumbnail, DwmUnregisterThumbnail, DwmUpdateThumbnailProperties,
 };
@@ -41,16 +41,36 @@ impl Thumbnail {
     /// # Errors
     /// DWM refused the update (the source window closed).
     pub fn show(&self, at: Rect, visible: bool) -> windows::core::Result<()> {
+        self.show_part(at, None, visible)
+    }
+
+    /// As [`Self::show`], drawing only `part` of the source window (its
+    /// own pixels), or all of it (`None`).
+    ///
+    /// # Errors
+    /// DWM refused the update (the source window closed).
+    pub fn show_part(
+        &self,
+        at: Rect,
+        part: Option<Rect>,
+        visible: bool,
+    ) -> windows::core::Result<()> {
+        let source = if part.is_some() {
+            DWM_TNP_RECTSOURCE
+        } else {
+            0
+        };
         let properties = DWM_THUMBNAIL_PROPERTIES {
             dwFlags: DWM_TNP_RECTDESTINATION
                 | DWM_TNP_VISIBLE
                 | DWM_TNP_OPACITY
-                | DWM_TNP_SOURCECLIENTAREAONLY,
+                | DWM_TNP_SOURCECLIENTAREAONLY
+                | source,
             rcDestination: to_win(at),
+            rcSource: to_win(part.unwrap_or_default()),
             opacity: 255,
             fVisible: visible.into(),
             fSourceClientAreaOnly: false.into(),
-            ..Default::default()
         };
         // SAFETY: `self.0` is a live registration; `properties` outlives
         // the call.

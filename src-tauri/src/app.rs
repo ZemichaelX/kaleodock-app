@@ -297,6 +297,8 @@ fn build_and_run(
         RunEvent::ExitRequested { .. } => crate::begin_exit(),
         RunEvent::Exit => {
             crate::begin_exit();
+            // Peek is a topmost window over everything: it goes first.
+            crate::preview::end_peek_now();
             // The taskbar and the reserved band are handed back first, so a
             // new copy never sees our band or has its hide undone by us.
             dock::stop(handle);

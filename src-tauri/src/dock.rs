@@ -356,6 +356,13 @@ pub fn geometry() -> Option<Geometry> {
     geometry
 }
 
+/// The dock's window. Main thread only.
+pub fn hwnd() -> Option<HWND> {
+    let mut hwnd = None;
+    with_dock(|dock| hwnd = Some(dock.hwnd));
+    hwnd
+}
+
 /// A drag of an app began (`true`) or ended: Esc cancels it meanwhile.
 pub fn dragging<R: Runtime>(app: &AppHandle<R>, on: bool) {
     let _ = app.run_on_main_thread(move || with_dock(|dock| dock.catch_escape(on)));

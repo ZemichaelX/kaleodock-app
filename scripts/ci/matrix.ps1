@@ -646,6 +646,108 @@ $scenarios['several-windows'] = @{
     }
 }
 
+# The previews' tiles and close buttons, to UI Automation: buttons named
+# "Show <title>" and "Close <title>" in the popups' window.
+function Get-PreviewButtons {
+    $p = Get-PreviewHwnd
+    if ($p -eq [IntPtr]::Zero) { return @() }
+    $button = New-Object Windows.Automation.PropertyCondition($Uia::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
+    return @($Uia::FromHandle($p).FindAll($Tree::Descendants, $button) | Where-Object { $_.Current.Name -ne '' })
+}
+
+function Wait-PreviewButton([string]$Pattern, [int]$TimeoutMs = 3000) {
+    $script:found = $null
+    try {
+        Wait-Until -TimeoutMs $TimeoutMs -What "previews button $Pattern" -Condition {
+            $script:found = Get-PreviewButtons | Where-Object { $_.Current.Name -match $Pattern } | Select-Object -First 1
+            $null -ne $script:found
+        } | Out-Null
+    } catch {
+        throw "no previews button like '$Pattern' (previews: $((Get-PreviewButtons | ForEach-Object { $_.Current.Name }) -join ' | '))"
+    }
+    return $script:found
+}
+
+function Get-ElementCentre($Element) {
+    $r = $Element.Current.BoundingRectangle
+    return [pscustomobject]@{ X = [int]($r.X + $r.Width / 2); Y = [int]($r.Y + $r.Height / 2) }
+}
+
+# Peek's scrim (kaleo_core::win::peek), while it exists.
+function Get-PeekHwnd { [KaleoCi.Native]::FindWindowW('KaleoPeek', [NullString]::Value) }
+function Test-PeekShown {
+    $p = Get-PeekHwnd
+    return $p -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($p)
+}
+
+$scenarios['preview-close'] = @{
+    Apps = @('ProbeTwo')
+    Run = {
+        param($n)
+        # Each run closes a window: the app starts again with both.
+        if ((Get-Window 'ProbeTwo 2') -eq [IntPtr]::Zero) {
+            Stop-Probes
+            [void](Start-Probe 'ProbeTwo')
+        }
+        $one = Get-Window 'ProbeTwo 1'
+        $two = Get-Window 'ProbeTwo 2'
+        $pids = @(Get-Process ProbeTwo | ForEach-Object { $_.Id })
+        Set-Front $two
+        Set-Front $one
+        Click-At (Get-RestCentre '^ProbeTwo, 2 windows')
+        Wait-Stable { Test-PreviewsShown } 'a click on an app with 2 windows shows its previews' 3000 300
+        # Onto the tile: its close button shows (hover), then a click on it.
+        $tile = Get-ElementCentre (Wait-PreviewButton '^Show ProbeTwo 2$')
+        Move-Pointer $tile.X $tile.Y
+        Start-Sleep -Milliseconds 200
+        Click-At (Get-ElementCentre (Wait-PreviewButton '^Close ProbeTwo 2$'))
+        Wait-Stable { -not [KaleoCi.Matrix]::IsWindow($two) } 'the close button closes ProbeTwo 2 (WM_CLOSE)' 3000 200
+        Expect ([KaleoCi.Matrix]::IsWindow($one)) 'ProbeTwo 1 is still open'
+        $left = @(Get-Process ProbeTwo -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
+        Expect ($left.Count -eq $pids.Count -and $left[0] -eq $pids[0]) "ProbeTwo still runs ($($pids -join ',') before, $($left -join ',') after)"
+        Wait-Stable {
+            $names = @(Get-PreviewButtons | ForEach-Object { $_.Current.Name } | Where-Object { $_ -match '^Show ' })
+            $names.Count -eq 1 -and $names[0] -eq 'Show ProbeTwo 1'
+        } "only ProbeTwo 1's tile is left (previews: $((Get-PreviewButtons | ForEach-Object { $_.Current.Name }) -join ' | '))" 3000 200
+        Move-Pointer 0 0
+        Wait-Stable { -not (Test-PreviewsShown) } 'the previews close once the pointer leaves' 3000 100
+    }
+}
+
+$scenarios['peek'] = @{
+    Apps = @('ProbeTwo')
+    Run = {
+        param($n)
+        $one = Get-Window 'ProbeTwo 1'
+        $two = Get-Window 'ProbeTwo 2'
+        Set-Front $two
+        Set-Front $one
+        Click-At (Get-RestCentre '^ProbeTwo, 2 windows')
+        Wait-Stable { Test-PreviewsShown } 'a click on an app with 2 windows shows its previews' 3000 300
+        $front = Get-Front
+        $since = Get-LogLength
+        $tile = Get-ElementCentre (Wait-PreviewButton '^Show ProbeTwo 1$')
+        Move-Pointer $tile.X $tile.Y
+        Start-Sleep -Milliseconds 800
+        Expect (Test-PeekShown) "resting 800 ms on a tile shows Peek (Peek window $(Get-PeekHwnd))"
+        $peek = Get-PeekHwnd
+        $ex = [KaleoCi.Native]::GetWindowLongW($peek, -20) # GWL_EXSTYLE
+        Expect (($ex -band 0x8) -ne 0) ('Peek is topmost (ex style 0x{0:X8})' -f $ex)
+        Expect (($ex -band 0x20) -ne 0 -and ($ex -band 0x80000) -ne 0) ('Peek is click-through: TRANSPARENT and LAYERED (ex style 0x{0:X8})' -f $ex)
+        Expect (($ex -band 0x08000000) -ne 0) ('Peek never activates: NOACTIVATE (ex style 0x{0:X8})' -f $ex)
+        Expect ((Get-Front) -eq $front) "Peek leaves the window in front as it was (was $(Describe $front), now $(Describe (Get-Front)))"
+        Expect (-not (Test-Iconic $one) -and -not (Test-Iconic $two)) 'Peek changes neither window'
+        Expect (Test-PreviewsShown) 'the previews stay on screen over Peek'
+        Wait-Until -TimeoutMs 1000 -What 'the log line previews: peek on' -Condition { (Read-LogSince $since) -match 'previews: peek on' } | Out-Null
+        $off = Get-LogLength
+        Move-Pointer 0 0
+        Wait-Until -TimeoutMs 300 -What 'Peek hidden or gone within 300 ms of the pointer leaving' -Condition { -not (Test-PeekShown) } | Out-Null
+        Wait-Until -TimeoutMs 1000 -What 'the log line previews: peek off' -Condition { (Read-LogSince $off) -match 'previews: peek off' } | Out-Null
+        Wait-Stable { -not (Test-PreviewsShown) -and -not (Test-PeekShown) } 'the previews close and Peek stays gone' 3000 200
+        Expect ((Get-Front) -eq $front) "the window in front is unchanged after Peek (now $(Describe (Get-Front)))"
+    }
+}
+
 $scenarios['windows-churn'] = @{
     Apps = @('ProbeChurn')
     Run = {
