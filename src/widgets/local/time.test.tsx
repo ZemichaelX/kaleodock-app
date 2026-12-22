@@ -92,7 +92,7 @@ describe("the Timer widget", () => {
 });
 
 describe("the shared clock", () => {
-  it("wakes once a minute for minutes, once a second for seconds, and not while hidden", async () => {
+  it("wakes once a minute for minutes, once a second for seconds, and hardly while hidden", async () => {
     const minutes = vi.fn();
     const seconds = vi.fn();
     const stopMinutes = listen("minute", minutes);
@@ -108,9 +108,15 @@ describe("the shared clock", () => {
     expect(vi.getTimerCount()).toBe(1);
     vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
     document.dispatchEvent(new Event("visibilitychange"));
-    expect(vi.getTimerCount()).toBe(0);
+    seconds.mockClear();
+    await vi.advanceTimersByTimeAsync(11 * 60 * MINUTE);
+    expect(seconds).not.toHaveBeenCalled();
+    // Seen again: every one at once, not at the next second or minute.
+    minutes.mockClear();
     vi.restoreAllMocks();
     document.dispatchEvent(new Event("visibilitychange"));
+    expect(seconds).toHaveBeenCalledTimes(1);
+    expect(minutes).toHaveBeenCalledTimes(1);
     expect(vi.getTimerCount()).toBe(1);
     stopMinutes();
     stopSeconds();

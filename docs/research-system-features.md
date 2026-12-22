@@ -135,6 +135,16 @@ the features, not as a separate PR.
   change, letting go of the object right after a switch, and holding it
   for 5 seconds. Not yet known: whether it happens on a home PC. The
   owner's log answers that (each helper call is logged with its time).
+- How the app lives with that stall (CI run 51027694307): a helper that
+  Windows doesn't hand the object to (`CO_E_SERVER_EXEC_FAILURE` after its
+  two minutes, or `RPC_S_SERVER_UNAVAILABLE`) asks once more a second
+  later, as the CI script's own client does; in that run every such retry
+  was answered at once. Before, the helper gave up, so a start-up check
+  fell back to Kaleo-only quiet until the next Control Center open, and a
+  read left the clock stale until the next change. Nothing reached
+  Windows in a failed request, so asking again is safe. The dock's quiet
+  thread also drops reads queued behind a read: one read answers every
+  change Windows reported while the last call waited.
 - The profile to put back is recorded right before Kaleo's first automatic
   change rather than at start: the value is the same unless the user
   changed it in Windows in between, and then the later value is theirs.

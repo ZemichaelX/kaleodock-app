@@ -20,9 +20,48 @@
 //! again each time Explorer starts) calls into Explorer on the UI thread,
 //! which an Explorer that is starting or stuck can hold up.
 
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
+
 use kaleo_core::win::frameless;
-use tauri::{Manager, Runtime, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
-use tracing::warn;
+use tauri::{AppHandle, Manager, Runtime, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tracing::{info, warn};
+
+/// Web views being made right now. Making one runs other main-thread tasks
+/// while it waits, and a web view made inside another's making hangs the
+/// UI thread (Explorer restarting while the popups were being made: the
+/// dock's place moved the Island, which made its window there).
+static BUILDING: AtomicUsize = AtomicUsize::new(0);
+
+/// How long a task that landed inside a web view's making waits to try again.
+const RETRY: Duration = Duration::from_millis(50);
+
+/// Runs `task` on the main thread as a task of its own, never inside the
+/// making of another web view: queued from another thread (on the main
+/// thread `run_on_main_thread` runs at once), and queued again if it lands
+/// while a web view is being made. For anything that may make a window.
+pub fn on_main_when_free<R: Runtime>(app: &AppHandle<R>, task: impl FnOnce() + Send + 'static) {
+    queue(app.clone(), Box::new(task), Duration::ZERO);
+}
+
+fn queue<R: Runtime>(app: AppHandle<R>, task: Box<dyn FnOnce() + Send>, after: Duration) {
+    let spawned = std::thread::Builder::new()
+        .name("surface-later".into())
+        .spawn(move || {
+            std::thread::sleep(after);
+            let again = app.clone();
+            let _ = app.run_on_main_thread(move || {
+                if BUILDING.load(Ordering::SeqCst) > 0 {
+                    queue(again, task, RETRY);
+                } else {
+                    task();
+                }
+            });
+        });
+    if let Err(err) = spawned {
+        warn!(%err, "a window could not be queued");
+    }
+}
 use windows::Win32::Foundation::HWND;
 
 /// A web view window of ours, `page` loaded, titled `title` (what Narrator
@@ -58,7 +97,16 @@ pub fn builder<'a, R: Runtime, M: Manager<R>>(
 pub fn build<R: Runtime, M: Manager<R>>(
     builder: WebviewWindowBuilder<'_, R, M>,
 ) -> tauri::Result<(WebviewWindow<R>, HWND)> {
-    let window = builder.build()?;
+    BUILDING.fetch_add(1, Ordering::SeqCst);
+    let started = std::time::Instant::now();
+    let built = builder.build();
+    let ms = started.elapsed().as_millis();
+    BUILDING.fetch_sub(1, Ordering::SeqCst);
+    let window = built?;
+    // On the UI thread, so a slow one is a stall: logged to tell a slow
+    // web view start (runner CPU, other web views starting) from a nested one.
+    info!(label = window.label(), ms, "surfaces: web view built");
+    crate::page_crash::watch(&window);
     let hwnd = window.hwnd()?;
     if let Err(err) = frameless::adopt(hwnd) {
         warn!(%err, label = window.label(), "a window kept the frame Windows gave it");

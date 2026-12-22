@@ -38,6 +38,9 @@ pub struct Scenario {
     /// Keep the WebView2 memory target at Normal even when idle, to compare
     /// with the shipped Low-when-idle behaviour.
     pub memory_normal: bool,
+    /// Keep only the desktop widgets' page at Normal: it repaints every
+    /// second, so CI can tell what Low costs a page that is never idle.
+    pub widgets_normal: bool,
     /// One renderer process shared by every web view (the shipped
     /// shared-renderer switches).
     pub renderer_limit: bool,
@@ -102,6 +105,14 @@ pub struct Scenario {
     /// rule's 20 MB if no number is given), whether or not anyone can see
     /// the dock, so the long memory runs show what recycling does.
     pub recycle_at: Option<u64>,
+    /// `recycle-on-lock`: a real lock or display off recycles once
+    /// [`kaleo_core::recycle::HIDDEN_FOR`] has passed, whatever the memory,
+    /// so a run can lock and unlock the session for real.
+    pub recycle_on_lock: bool,
+    /// `suspend-cue`: waits on [`SUSPEND_EVENT`] and [`RESUME_EVENT`] to
+    /// hide and suspend every web view (WebView2's `TrySuspend`), then show
+    /// them again, to compare what that gives back with the recycle.
+    pub suspend_cue: bool,
 }
 
 /// The named events `quiet-auto` waits on: Do Not Disturb on, or off, as
@@ -114,6 +125,9 @@ pub const RECYCLE_EVENT: windows::core::PCWSTR = w!("Local\\KaleoBenchRecycle");
 pub const UNLOCK_EVENT: windows::core::PCWSTR = w!("Local\\KaleoBenchUnlock");
 pub const HIDDEN_IDLE_EVENT: windows::core::PCWSTR = w!("Local\\KaleoBenchHiddenIdle");
 pub const SHOW_EVENT: windows::core::PCWSTR = w!("Local\\KaleoBenchShow");
+/// The named events `suspend-cue` waits on.
+pub const SUSPEND_EVENT: windows::core::PCWSTR = w!("Local\\KaleoBenchSuspend");
+pub const RESUME_EVENT: windows::core::PCWSTR = w!("Local\\KaleoBenchResume");
 /// How long after [`RECYCLE_EVENT`] or [`HIDDEN_IDLE_EVENT`] the recycle
 /// starts.
 const RECYCLE_AFTER: std::time::Duration = std::time::Duration::from_secs(2);
@@ -137,6 +151,7 @@ pub fn parse(spec: &str) -> Scenario {
         match part.split_once('=') {
             Some(("webviews", n)) => scenario.extra_webviews = n.parse().unwrap_or(0),
             None if part == "memory-normal" => scenario.memory_normal = true,
+            None if part == "widgets-normal" => scenario.widgets_normal = true,
             None if part == "renderer-limit" => scenario.renderer_limit = true,
             None if part == "limit-only" => scenario.limit_only = true,
             None if part == "native" => scenario.native_window = true,
@@ -154,6 +169,8 @@ pub fn parse(spec: &str) -> Scenario {
             None if part == "page-stats" => scenario.page_stats = true,
             None if part == "quiet-auto" => scenario.quiet_auto = true,
             None if part == "recycle-now" => scenario.recycle_now = true,
+            None if part == "recycle-on-lock" => scenario.recycle_on_lock = true,
+            None if part == "suspend-cue" => scenario.suspend_cue = true,
             None if part == "recycle-at-threshold" => {
                 scenario.recycle_at = Some(kaleo_core::recycle::RECYCLE_ABOVE);
             }
@@ -215,8 +232,16 @@ pub fn shared_renderer() -> &'static [&'static str] {
     }
 }
 
+pub fn recycle_on_lock() -> bool {
+    scenario().recycle_on_lock
+}
+
 pub fn keep_memory_normal() -> bool {
     scenario().memory_normal
+}
+
+pub fn keep_widgets_normal() -> bool {
+    scenario().widgets_normal
 }
 
 pub fn no_shadow() -> bool {
@@ -322,6 +347,9 @@ pub fn start(app: &AppHandle) {
     }
     if scenario.recycle_now {
         listen_for_recycle(app);
+    }
+    if scenario.suspend_cue {
+        listen_for_suspend(app);
     }
     if let Some(above) = scenario.recycle_at {
         crate::recycle::at_threshold(app, above);
@@ -624,6 +652,100 @@ fn listen_for_recycle(app: &AppHandle) {
     }
 }
 
+/// `suspend-cue`: waits on CI's cues for the life of the process.
+fn listen_for_suspend(app: &AppHandle) {
+    use windows::Win32::Foundation::{HANDLE, WAIT_OBJECT_0};
+    use windows::Win32::System::Threading::{CreateEventW, INFINITE, WaitForMultipleObjects};
+
+    let mut handles = Vec::new();
+    for name in [SUSPEND_EVENT, RESUME_EVENT] {
+        // SAFETY: an auto-reset event with a static name; it lives as long
+        // as the process (never closed: the thread below waits on it until
+        // the end).
+        let Ok(event) = (unsafe { CreateEventW(None, false, false, name) }) else {
+            warn!("bench: no suspend events");
+            return;
+        };
+        handles.push(event.0 as isize);
+    }
+    let app = app.clone();
+    let spawned = std::thread::Builder::new()
+        .name("bench-suspend".into())
+        .spawn(move || {
+            let handles: Vec<HANDLE> = handles
+                .iter()
+                .map(|handle| HANDLE(*handle as *mut _))
+                .collect();
+            loop {
+                // SAFETY: every handle stays open for the process's life.
+                let woken = unsafe { WaitForMultipleObjects(&handles, false, INFINITE) };
+                let suspend = match woken.0.wrapping_sub(WAIT_OBJECT_0.0) {
+                    0 => true,
+                    1 => false,
+                    _ => {
+                        warn!("bench: the suspend events failed");
+                        return;
+                    }
+                };
+                let on_ui = app.clone();
+                let _ = app.run_on_main_thread(move || {
+                    for window in tauri::Manager::webview_windows(&on_ui).into_values() {
+                        suspend_one(&window, suspend);
+                    }
+                });
+            }
+        });
+    if let Err(err) = spawned {
+        warn!(%err, "bench: no suspend thread");
+    }
+}
+
+/// Hides and suspends `window`'s web view (`suspend`), or shows and resumes
+/// it. Main thread.
+fn suspend_one(window: &tauri::WebviewWindow, suspend: bool) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_3;
+    use webview2_com::TrySuspendCompletedHandler;
+    use windows::core::Interface;
+
+    let label = window.label().to_owned();
+    let _ = window.with_webview(move |webview| {
+        let controller = webview.controller();
+        // SAFETY: COM calls on the live controller and its web view, on the
+        // UI thread where `with_webview` runs this closure.
+        let visible = unsafe { controller.SetIsVisible(!suspend) };
+        // SAFETY: as above.
+        let core =
+            unsafe { controller.CoreWebView2() }.and_then(|core| core.cast::<ICoreWebView2_3>());
+        let core = match (visible, core) {
+            (Ok(()), Ok(core)) => core,
+            (Err(err), _) | (_, Err(err)) => {
+                warn!(%err, label, suspend, "bench: suspend or resume not possible");
+                return;
+            }
+        };
+        if !suspend {
+            // SAFETY: as above.
+            let resumed = unsafe { core.Resume() };
+            info!(label, ok = resumed.is_ok(), "bench: web view resumed");
+            return;
+        }
+        let told = label.clone();
+        let handler = TrySuspendCompletedHandler::create(Box::new(move |result, done| {
+            info!(
+                label = told,
+                ok = result.is_ok(),
+                suspended = done,
+                "bench: web view suspended"
+            );
+            Ok(())
+        }));
+        // SAFETY: as above; WebView2 keeps the handler until it calls it.
+        if let Err(err) = unsafe { core.TrySuspend(&handler) } {
+            warn!(%err, label, "bench: TrySuspend refused");
+        }
+    });
+}
+
 /// The freeze itself, kept a function of its own so it names the stack.
 #[inline(never)]
 fn freeze_ui(length: std::time::Duration) {
@@ -880,11 +1002,12 @@ mod tests {
         assert_eq!(parse(""), Scenario::default());
         assert_eq!(
             parse(
-                "webviews=3, memory-normal,renderer-limit,limit-only,native,hover-probe,no-shadow,no-apps,no-flyout,no-tray-icons,no-clip,freeze,processes,storm-events,storm-invoke,page-stats,quiet-auto,recycle-now,recycle-at-threshold"
+                "webviews=3, memory-normal,widgets-normal,renderer-limit,limit-only,native,hover-probe,no-shadow,no-apps,no-flyout,no-tray-icons,no-clip,freeze,processes,storm-events,storm-invoke,page-stats,quiet-auto,recycle-now,recycle-at-threshold,recycle-on-lock,suspend-cue"
             ),
             Scenario {
                 extra_webviews: 3,
                 memory_normal: true,
+                widgets_normal: true,
                 renderer_limit: true,
                 limit_only: true,
                 native_window: true,
@@ -903,6 +1026,8 @@ mod tests {
                 quiet_auto: true,
                 recycle_now: true,
                 recycle_at: Some(kaleo_core::recycle::RECYCLE_ABOVE),
+                recycle_on_lock: true,
+                suspend_cue: true,
             }
         );
         assert_eq!(

@@ -6,14 +6,14 @@
 //! The stream's own settings (`GetStreamServiceSettings`) are never asked
 //! for: that answer holds the stream key.
 
-use std::net::{Ipv4Addr, SocketAddr, TcpStream};
+use std::net::{Ipv4Addr, Shutdown, SocketAddr, TcpStream};
 use std::time::Duration;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use tungstenite::protocol::WebSocketConfig;
+use tungstenite::protocol::{Role, WebSocketConfig};
 use tungstenite::{Message, WebSocket};
 
 /// The port OBS suggests.
@@ -34,6 +34,16 @@ pub enum Trouble {
     Password,
 }
 
+/// obs-websocket's `EventSubscription::Outputs`.
+const OUTPUTS: u32 = 1 << 6;
+
+/// What OBS tells of its stream by itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Turn {
+    Started,
+    Stopped,
+}
+
 /// A request to OBS: its type and its data.
 pub type Ask = (&'static str, Value);
 
@@ -46,7 +56,18 @@ pub struct Link {
 impl Link {
     /// Connects and signs in. An empty password is for a server that asks
     /// for none.
+    ///
+    /// It hears no events: the widgets ask when they are seen.
     pub fn open(port: u16, password: &str) -> Result<Self, Trouble> {
+        Self::open_for(port, password, 0)
+    }
+
+    /// The same, to hear when a stream starts and stops ([`Self::next_turn`]).
+    pub fn follow(port: u16, password: &str) -> Result<Self, Trouble> {
+        Self::open_for(port, password, OUTPUTS)
+    }
+
+    fn open_for(port: u16, password: &str, events: u32) -> Result<Self, Trouble> {
         let to = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
         let stream = TcpStream::connect_timeout(&to, PATIENCE).map_err(|_| Trouble::NotReached)?;
         stream
@@ -62,8 +83,7 @@ impl Link {
             .map_err(|_| Trouble::NotReached)?;
         let mut link = Self { socket, asked: 0 };
         let hello = link.next(0)?;
-        // No events: the widgets ask when they are seen.
-        let mut identify = json!({ "rpcVersion": 1, "eventSubscriptions": 0 });
+        let mut identify = json!({ "rpcVersion": 1, "eventSubscriptions": events });
         if let (Some(salt), Some(challenge)) = (
             hello["authentication"]["salt"].as_str(),
             hello["authentication"]["challenge"].as_str(),
@@ -104,6 +124,38 @@ impl Link {
         }
     }
 
+    /// How long the stream that is going has been, if one is.
+    pub fn streaming_for(&mut self) -> Option<i64> {
+        let answers = self.ask(&[("GetStreamStatus", Value::Null)]).ok()?;
+        let status = answers.first()?.as_ref()?;
+        Some(output(status)?.duration_ms)
+    }
+
+    /// Sleeps until a stream starts or stops, however long that takes.
+    pub fn next_turn(&mut self) -> Result<Turn, Trouble> {
+        self.socket
+            .get_ref()
+            .set_read_timeout(None)
+            .map_err(|_| Trouble::NotReached)?;
+        loop {
+            let event = self.next(5)?;
+            if event["eventType"] != "StreamStateChanged" {
+                continue;
+            }
+            // A lost network (`..._RECONNECTING`) doesn't end the stream.
+            match event["eventData"]["outputState"].as_str() {
+                Some("OBS_WEBSOCKET_OUTPUT_STARTED") => return Ok(Turn::Started),
+                Some("OBS_WEBSOCKET_OUTPUT_STOPPED") => return Ok(Turn::Stopped),
+                _ => {}
+            }
+        }
+    }
+
+    /// To end [`Self::next_turn`] from another thread.
+    pub fn line(&self) -> Option<Line> {
+        self.socket.get_ref().try_clone().ok().map(Line)
+    }
+
     /// Says goodbye, so OBS doesn't log a lost client.
     pub fn close(mut self) {
         let _ = self.socket.close(None);
@@ -137,6 +189,21 @@ impl Link {
                 }
                 _ => {}
             }
+        }
+    }
+}
+
+/// The other end of a [`Link`] that another thread listens on.
+pub struct Line(TcpStream);
+
+impl Line {
+    /// Says goodbye the protocol's way: OBS answers by closing, which wakes
+    /// the thread that listens. (Closing only this side doesn't, on
+    /// Windows.) A few bytes to this PC, so it doesn't wait.
+    pub fn hang_up(self) {
+        let mut socket = WebSocket::from_raw_socket(self.0, Role::Client, None);
+        if socket.close(None).and_then(|()| socket.flush()).is_err() {
+            let _ = socket.get_ref().shutdown(Shutdown::Both);
         }
     }
 }

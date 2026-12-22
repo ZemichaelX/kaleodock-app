@@ -3,8 +3,10 @@ import { useEffect, useState } from "react";
 /**
  * One timer for every local widget that shows the time: it wakes at the
  * next whole second while anything counts in seconds, else at the next
- * whole minute, and not at all while the page is hidden or nothing
- * listens. Widgets that tick together change in the same frame.
+ * whole minute, and not at all while nothing listens. Widgets that tick
+ * together change in the same frame. While the page is hidden it wakes
+ * twice a day: the core is told of rings a week ahead, and an app may cover
+ * the desktop for longer.
  */
 export type Every = "second" | "minute";
 
@@ -14,6 +16,8 @@ let timer: number | undefined;
 let lastMinute = 0;
 /** Lands just after the boundary rather than just before it. */
 const LATE_MS = 15;
+/** Between two wakes while hidden. */
+const HIDDEN_MS = 12 * 60 * 60_000;
 
 function wait(now: number): number {
   const seconds = [...listeners.values()].some((listener) => listener.every === "second");
@@ -24,11 +28,15 @@ function wait(now: number): number {
 function plan(): void {
   window.clearTimeout(timer);
   timer = undefined;
-  if (listeners.size === 0 || document.visibilityState !== "visible") return;
-  timer = window.setTimeout(() => {
-    tell(false);
-    plan();
-  }, wait(Date.now()));
+  if (listeners.size === 0) return;
+  const hidden = document.visibilityState !== "visible";
+  timer = window.setTimeout(
+    () => {
+      tell(false);
+      plan();
+    },
+    hidden ? HIDDEN_MS : wait(Date.now()),
+  );
 }
 
 function tell(all: boolean): void {

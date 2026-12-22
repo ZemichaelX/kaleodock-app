@@ -15,7 +15,7 @@ use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use windows::Win32::UI::Input::KeyboardAndMouse::{INPUT, INPUT_MOUSE, SendInput};
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetCursorPos, HWND_TOPMOST, KillTimer, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE,
+    GetCursorPos, HWND_TOPMOST, IsWindow, KillTimer, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE,
     SetForegroundWindow, SetTimer, SetWindowPos, ShowWindow, TIMERPROC, WA_INACTIVE, WM_ACTIVATE,
     WM_NCDESTROY,
 };
@@ -95,24 +95,50 @@ pub fn pointer() -> (i32, i32) {
     (point.x, point.y)
 }
 
+/// Tries [`take_foreground`] makes before it gives up, and the wait
+/// between them: at most about 60 ms, and only when Windows said no.
+const TAKE_TRIES: u32 = 5;
+const TAKE_RETRY_GAP: Duration = Duration::from_millis(15);
+
 /// Gives `hwnd` the keyboard. Windows only lets the process that had the
 /// last input do this; a click on the dock goes to the web view's process,
 /// so an empty input event from us comes first (the same way `PowerToys`
 /// Run does it). Returns whether Windows agreed.
+///
+/// Another program's input can land between our empty event and the ask:
+/// after a shortcut the hook took, the rest of the keys (the letter's and
+/// the Windows key's releases) are still arriving, and a macro key or
+/// typing tool sends them all at once. Windows then says no, so the empty
+/// event and the ask are made again, a few times, once those keys are in.
 pub fn take_foreground(hwnd: HWND) -> bool {
-    let input = INPUT {
-        r#type: INPUT_MOUSE,
-        ..Default::default()
-    };
-    // SAFETY: one valid INPUT of the size passed.
-    unsafe {
-        SendInput(
-            &[input],
-            i32::try_from(std::mem::size_of::<INPUT>()).unwrap_or(0),
-        )
-    };
-    // SAFETY: plain call on a window handle; a stale handle just fails.
-    unsafe { SetForegroundWindow(hwnd) }.as_bool()
+    // SAFETY: plain query on a window handle.
+    if !unsafe { IsWindow(Some(hwnd)) }.as_bool() {
+        return false;
+    }
+    for attempt in 0..TAKE_TRIES {
+        if attempt > 0 {
+            std::thread::sleep(TAKE_RETRY_GAP);
+        }
+        let input = INPUT {
+            r#type: INPUT_MOUSE,
+            ..Default::default()
+        };
+        // SAFETY: one valid INPUT of the size passed.
+        unsafe {
+            SendInput(
+                &[input],
+                i32::try_from(std::mem::size_of::<INPUT>()).unwrap_or(0),
+            )
+        };
+        // SAFETY: plain call on a window handle; a stale handle just fails.
+        if unsafe { SetForegroundWindow(hwnd) }.as_bool() {
+            if attempt > 0 {
+                tracing::debug!(attempt, "popup: Windows gave the keyboard on a later try");
+            }
+            return true;
+        }
+    }
+    false
 }
 
 /// Called on `hwnd`'s thread when it loses the keyboard.

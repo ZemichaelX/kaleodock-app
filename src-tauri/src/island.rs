@@ -14,7 +14,7 @@
 use std::cell::RefCell;
 
 use kaleo_core::appbar::Rect;
-use kaleo_core::win::{monitor, popup};
+use kaleo_core::win::popup;
 use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize};
 use tauri_specta::Event;
 use tracing::{info, warn};
@@ -58,11 +58,10 @@ pub fn start(app: &AppHandle) {
     with(|state| state.app = Some(app.clone()));
 }
 
-/// The dock was placed on `monitor_rect`, its glass at `glass`: the
-/// Island goes to the top centre of the work area (primary screen only,
-/// v1), made the first time.
-pub fn area_changed(monitor_rect: Rect, glass: Rect, scale: f64) {
-    let area = monitor::work_area(monitor_rect).unwrap_or(monitor_rect);
+/// The work area is `area` now, the dock's glass at `glass`: the Island
+/// goes to the area's top centre (primary screen only, v1), made the
+/// first time.
+pub fn area_changed(area: Rect, glass: Rect, scale: f64) {
     let Some((app, made)) = with(|state| {
         state.area = Some((area, glass, scale));
         state.app.clone().map(|app| (app, state.hwnd.is_some()))
@@ -74,9 +73,10 @@ pub fn area_changed(monitor_rect: Rect, glass: Rect, scale: f64) {
         place(&app);
     } else {
         let handle = app.clone();
-        // A web view made inside another's creation hangs: a task of its
-        // own, as the widgets window does.
-        let _ = app.run_on_main_thread(move || {
+        // Called from the dock's place, which can run inside another web
+        // view's making (Explorer restarting while the popups are made):
+        // never make the window there.
+        crate::surfaces::on_main_when_free(&app, move || {
             if !with(|state| state.hwnd.is_some()).unwrap_or(true) {
                 create(&handle);
             }
