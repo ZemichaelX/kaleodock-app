@@ -15,6 +15,7 @@ CLAUDE.md, docs/decisions.md and docs/app-kickoff.md bind every lane. This file 
    - the PR description has the installer link (the `kaleo-dock-installer` artifact of the PR's run) and a short how-to-test: what to click, what should happen, what to try that might break it.
 5. The lead merges it into `next` when the fast tier is green and it follows this file and CLAUDE.md, in batches a few times a day (each push to `next` restarts the full tier, which takes hours). A PR whose own code needs its shared-file request can't pass the fast tier alone; the lead then lands both together after running every check locally. It then runs the full tier on `next`. If your PR breaks the full tier, the lead fixes it or reverts it and tells you why.
 6. Nobody merges into `main` but the owner.
+7. Fixes come before new batches. When the lead sends review fixes, or your PRs wait on a fix of your own, push that fix before you start anything new.
 
 ## Shared files: only the lead changes these
 
@@ -91,7 +92,7 @@ The Island shows other lanes' state (Now playing, Next event, Do Not Disturb). R
 
 Owns:
 - The Settings window and the widget library window: `src/{settings,library}/**`, `src-tauri/src/{settings_window,library}.rs`. The settings store itself (`crates/core/src/settings.rs`, `src-tauri/src/settings_write.rs`) stays shared: ask for new settings keys.
-- Auto-update: `crates/core/src/update.rs`, `src-tauri/src/update.rs`. CLAUDE.md lets only the license check and the widgets the user turns on go online, so the owner must rule on how update checks fit that before any update code goes online.
+- Auto-update: `crates/core/src/update.rs`, `src-tauri/src/update.rs`. Update checks follow the owner's rule in docs/decisions.md: on by default once the host and key are set, nothing about the user or the PC sent, at most once a day, the user chooses when to restart, a Settings switch turns them off.
 - Installer: `src-tauri/nsis/**` (pages, hooks, language file, images).
 - Signing: `docs/code-signing.md`, `docs/msix-research.md`. Signing keys and certificates are secrets: the owner sets them up; no lane handles them.
 
