@@ -46,7 +46,8 @@ const DRIVE_FIXED: u32 = 3;
 /// When the bin's folder last changed, on each of the PC's own disks: a
 /// file going in or coming out changes it, and so does emptying. Asking is
 /// far cheaper than [`totals`], which goes through the whole bin. Only the
-/// folders' dates are read.
+/// folders' dates are read. A change within a tick of the one before (some
+/// 16 ms) has its date too, so ask for the totals now and then all the same.
 #[must_use]
 pub fn changed_at() -> Vec<(PathBuf, SystemTime)> {
     // SAFETY: plain call.
@@ -166,6 +167,9 @@ mod tests {
             return;
         }
         let with_it = changed_at();
+        // Two changes within one tick of the file system's clock share a
+        // date, and this is quicker than a tick.
+        std::thread::sleep(Duration::from_millis(50));
         let removed = std::fs::remove_file(&file);
         assert_ne!(before, with_it);
         assert!(removed.is_ok());
