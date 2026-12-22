@@ -7,6 +7,7 @@ import type {
   WidgetsView,
   MemoryView,
   CpuView,
+  BatteryWidgetView_Serialize,
   AppClick,
   AppDragEnd,
   AppIcon,
@@ -415,6 +416,10 @@ export interface WidgetsCore {
   readMemory: (apps: number) => Promise<MemoryView | null>;
   /** The processor now; `apps` asks for the busiest app too. */
   readCpu: (apps: boolean) => Promise<CpuView | null>;
+  /** The battery now, or null on a PC without one. */
+  readBattery: () => Promise<BatteryWidgetView_Serialize | null>;
+  /** Battery saver's page in Windows Settings. */
+  openBatterySaver: () => void;
 }
 
 export const tauriWidgetsCore: WidgetsCore = {
@@ -429,4 +434,8 @@ export const tauriWidgetsCore: WidgetsCore = {
   openMenu: (id, keyboard) => commands.openWidgetMenu(id, keyboard),
   readMemory: (apps) => commands.readMemory(apps),
   readCpu: (apps) => commands.readCpu(apps),
+  readBattery: () => commands.readBattery(),
+  openBatterySaver: () => {
+    void commands.openSettingsTile("batterySaver");
+  },
 };

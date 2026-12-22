@@ -32,7 +32,7 @@ describe("CPU", () => {
     expect(getByText("CPU")).toBeTruthy();
     expect(getByText("3.6 GHz")).toBeTruthy();
     expect(getByText("24%")).toBeTruthy();
-    expect(container.querySelector(".kd-cpu-spark-line")?.getAttribute("d")).toMatch(/^M/);
+    expect(container.querySelector(".kd-spark-line")?.getAttribute("d")).toMatch(/^M/);
     expect(container.querySelector('[data-icon="cpu"]')).toBeTruthy();
   });
 

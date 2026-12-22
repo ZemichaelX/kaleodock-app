@@ -490,7 +490,7 @@ fn run(
     let quiet = Quiet::start(wake(wakes, Message::Quiet));
     let mut warm = Warm::default();
     let mut view = TrayView {
-        battery: power::battery().map(battery_view),
+        battery: battery_now(),
         wifi: Some(network_view(wifi.as_ref())),
         sound: audio.as_ref().and_then(Audio::sound).map(sound_view),
         clock: clock_view(clock::format(), seconds),
@@ -601,7 +601,7 @@ fn switch_own(message: &Message, quiet: &Quiet, warm: &mut Warm) {
 fn reread(next: &mut TrayView, batch: &[Message], wifi: Option<&WifiWatch>, audio: Option<&Audio>) {
     let has = |wanted: &[Message]| batch.iter().any(|message| wanted.contains(message));
     if has(&[Message::Power]) {
-        next.battery = power::battery().map(battery_view);
+        next.battery = battery_now();
     }
     if has(&[Message::Wifi]) {
         next.wifi = Some(network_view(wifi));
@@ -696,6 +696,13 @@ fn output_view(device: OutputDevice) -> OutputView {
         headphones: device.output == Output::Headphones,
         default: device.default,
     }
+}
+
+/// The battery tile now, also noted for the Battery widget's chart.
+fn battery_now() -> Option<BatteryView> {
+    let battery = power::battery();
+    crate::widget_data::record_battery(battery);
+    battery.map(battery_view)
 }
 
 fn battery_view(battery: Battery) -> BatteryView {

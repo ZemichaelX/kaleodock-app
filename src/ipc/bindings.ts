@@ -254,6 +254,8 @@ export const commands = {
 	 *  main thread, on the widgets' reader.
 	 */
 	readCpu: (apps: boolean, options?: InvokeOptions) => __TAURI_INVOKE<CpuView_Serialize | null>("read_cpu", { apps }, options),
+	/**  The battery now, or `None` on a PC without one. */
+	readBattery: (options?: InvokeOptions) => __TAURI_INVOKE<BatteryWidgetView_Serialize | null>("read_battery", undefined, options),
 	/**
 	 *  The window under a dragged icon from the other window shows it would
 	 *  land at `slot` (`null`: nowhere).
@@ -341,6 +343,12 @@ export type AppIconsAdded = AppIcon[];
 /**  The dock's apps changed: the whole list, in dock order. */
 export type AppsChanged = DockAppInfo[];
 
+/**  A point on the Battery widget's chart. */
+export type BatteryPoint = {
+	minutesAgo: number,
+	percent: number,
+};
+
 /**  The battery tile (Figma "Dock tile/Battery" 424:22780). */
 export type BatteryView = {
 	/**  0 to 100. */
@@ -349,6 +357,51 @@ export type BatteryView = {
 	charging: boolean,
 	/**  Plugged in; at 100% and not charging the liquid stays flat. */
 	plugged: boolean,
+};
+
+/**  The battery for the Battery widget (Figma 64:1849). */
+export type BatteryWidgetView = BatteryWidgetView_Serialize | BatteryWidgetView_Deserialize;
+
+/**  The battery for the Battery widget (Figma 64:1849). */
+export type BatteryWidgetView_Deserialize = {
+	/**  0 to 100. */
+	percent: number,
+	charging: boolean,
+	plugged: boolean,
+	/**  On battery: Windows' estimate, when it has one. */
+	minutesLeft?: number | null,
+	/**  Charging: at the rate it charges now. */
+	minutesToFull?: number | null,
+	mode?: PowerModeView | null,
+	saver: boolean,
+	/**  On battery, when the dock saw the charger come out. */
+	unpluggedMinutesAgo?: number | null,
+	/**  The last 24 hours as the dock saw them, oldest first, ending now. */
+	history: BatteryPoint[],
+	/**  Full charge against the design capacity, 0 to 100. */
+	health?: number | null,
+	cycles?: number | null,
+};
+
+/**  The battery for the Battery widget (Figma 64:1849). */
+export type BatteryWidgetView_Serialize = {
+	/**  0 to 100. */
+	percent: number,
+	charging: boolean,
+	plugged: boolean,
+	/**  On battery: Windows' estimate, when it has one. */
+	minutesLeft: number | null,
+	/**  Charging: at the rate it charges now. */
+	minutesToFull: number | null,
+	mode: PowerModeView | null,
+	saver: boolean,
+	/**  On battery, when the dock saw the charger come out. */
+	unpluggedMinutesAgo: number | null,
+	/**  The last 24 hours as the dock saw them, oldest first, ending now. */
+	history: BatteryPoint[],
+	/**  Full charge against the design capacity, 0 to 100. */
+	health: number | null,
+	cycles: number | null,
 };
 
 /**  How the user's regional format counts the calendar. */
@@ -971,6 +1024,9 @@ export type PanelView_Serialize = {
 	stage: PanelStage,
 };
 
+/**  Windows' power mode (Settings, Power). */
+export type PowerModeView = "bestPowerEfficiency" | "balanced" | "bestPerformance";
+
 /**  The previews changed, or closed (`None`). */
 export type PreviewChanged = PreviewChanged_Serialize | PreviewChanged_Deserialize;
 
@@ -1141,7 +1197,7 @@ export type TrayView_Serialize = {
 };
 
 /**  A widget kind, as the UI sees it. */
-export type WidgetKind = "date" | "analogClock" | "weekNumber" | "memory" | "cpu";
+export type WidgetKind = "date" | "analogClock" | "weekNumber" | "memory" | "cpu" | "battery";
 
 /**  A widget size: S 164 x 164, M 344 x 164, L 344 x 344 (DIP). */
 export type WidgetSize = "S" | "M" | "L";

@@ -1147,6 +1147,7 @@ pub enum WidgetKind {
     WeekNumber,
     Memory,
     Cpu,
+    Battery,
 }
 
 impl From<kaleo_core::widgets::WidgetKind> for WidgetKind {
@@ -1157,6 +1158,7 @@ impl From<kaleo_core::widgets::WidgetKind> for WidgetKind {
             kaleo_core::widgets::WidgetKind::WeekNumber => Self::WeekNumber,
             kaleo_core::widgets::WidgetKind::Memory => Self::Memory,
             kaleo_core::widgets::WidgetKind::Cpu => Self::Cpu,
+            kaleo_core::widgets::WidgetKind::Battery => Self::Battery,
         }
     }
 }
@@ -1284,6 +1286,61 @@ pub struct MemoryView {
     pub percent: u8,
     /// The apps holding the most, most first, when asked for.
     pub apps: Vec<MemoryApp>,
+}
+
+/// Windows' power mode (Settings, Power).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum PowerModeView {
+    BestPowerEfficiency,
+    Balanced,
+    BestPerformance,
+}
+
+/// A point on the Battery widget's chart.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct BatteryPoint {
+    pub minutes_ago: u32,
+    pub percent: u8,
+}
+
+/// The battery for the Battery widget (Figma 64:1849).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct BatteryWidgetView {
+    /// 0 to 100.
+    pub percent: u8,
+    pub charging: bool,
+    pub plugged: bool,
+    /// On battery: Windows' estimate, when it has one.
+    pub minutes_left: Option<u32>,
+    /// Charging: at the rate it charges now.
+    pub minutes_to_full: Option<u32>,
+    pub mode: Option<PowerModeView>,
+    pub saver: bool,
+    /// On battery, when the dock saw the charger come out.
+    pub unplugged_minutes_ago: Option<u32>,
+    /// The last 24 hours as the dock saw them, oldest first, ending now.
+    pub history: Vec<BatteryPoint>,
+    /// Full charge against the design capacity, 0 to 100.
+    pub health: Option<u8>,
+    pub cycles: Option<u32>,
+}
+
+/// The battery now, or `None` on a PC without one.
+#[tauri::command]
+#[specta::specta]
+async fn read_battery() -> Option<BatteryWidgetView> {
+    #[cfg(windows)]
+    {
+        tauri::async_runtime::spawn_blocking(crate::widget_data::battery)
+            .await
+            .ok()
+            .flatten()
+    }
+    #[cfg(not(windows))]
+    None
 }
 
 /// The app using the most processor time.
@@ -1806,6 +1863,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             open_widget_menu,
             read_memory,
             read_cpu,
+            read_battery,
             icon_drop_slot,
             end_tray_icon_drag,
             open_hidden_icons,

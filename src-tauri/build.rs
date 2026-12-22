@@ -20,6 +20,7 @@ fn main() {
         "open_widget_menu",
         "read_memory",
         "read_cpu",
+        "read_battery",
         "end_tray_icon_drag",
         "flyout_drawn",
         "focus_window",

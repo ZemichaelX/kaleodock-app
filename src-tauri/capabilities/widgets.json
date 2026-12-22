@@ -12,7 +12,9 @@
     "allow-get-solid",
     "allow-get-widgets",
     "allow-move-widget",
+    "allow-open-settings-tile",
     "allow-open-widget-menu",
+    "allow-read-battery",
     "allow-read-cpu",
     "allow-read-memory",
     "allow-widgets-drawn"
