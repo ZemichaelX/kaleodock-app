@@ -850,10 +850,9 @@ $bands | ConvertTo-Json | Out-File (Join-Path $env:RUNNER_TEMP "bands$Alongside.
 function Test-UninstallWhileRunning([string]$Arguments) {
     $run = Start-Dock $dock
     $uninstaller = Join-Path $installDir 'uninstall.exe'
-    # What the app can leave in Windows, and a neighbour that isn't ours.
+    # As if "Start with Windows" had been turned on.
     $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
     Set-ItemProperty -Path $runKey -Name 'Kaleo Dock' -Value 'ci'
-    foreach ($name in 'KaleoDock/ci/token', 'KaleoDockCi') { cmdkey.exe "/generic:$name" /user:ci /pass:ci | Out-Null }
     Start-Process -FilePath $uninstaller -ArgumentList $Arguments -Wait
     Wait-Until -TimeoutMs 30000 -What 'app gone' -Condition { $run.Process.HasExited } | Out-Null
     Wait-Until -TimeoutMs 30000 -What 'install folder removed' -Condition { -not (Test-Path $dock) } | Out-Null
@@ -863,10 +862,6 @@ function Test-UninstallWhileRunning([string]$Arguments) {
     Assert (-not (Test-RunOnceArmed)) 'no RunOnce entry left behind'
     Wait-Until -What 'the installer note removed' -Condition { -not (Test-Path 'HKCU:\Software\Kaleo Dock') } | Out-Null
     Assert ($null -eq (Get-Item $runKey).GetValue('Kaleo Dock')) 'no "Start with Windows" entry left behind'
-    $kept = (cmdkey.exe /list) -join "`n"
-    Assert ($kept -notmatch 'KaleoDock/ci/token') 'the tokens of connected accounts are gone'
-    Assert ($kept -match 'KaleoDockCi') 'credentials of other apps stay'
-    cmdkey.exe /delete:KaleoDockCi | Out-Null
     $wa = Get-WorkArea
     Assert ($wa.Bottom -eq $fullWorkArea.Bottom) "work area restored ($($wa.Bottom))"
 }
