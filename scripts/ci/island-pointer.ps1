@@ -1216,6 +1216,17 @@ try {
             $script:logStart = $logStart
             $script:checkOffset = 0
             $bench = 'renderer-limit,quiet-auto,recycle-now,island-hang'
+            # The copy that ran at the last scale has quit, but its web view
+            # browser process can take some seconds more to go, and a dock
+            # started meanwhile makes its own web view slowly (1.3 s on the
+            # app's own thread, once). This job is not about starting
+            # again at once: the last copy's are waited out, half a minute
+            # at most, and how long it took is said.
+            $waited = [Diagnostics.Stopwatch]::StartNew()
+            while ($waited.ElapsedMilliseconds -lt 30000 -and @(Get-WebViewOwners).Count) { Start-Sleep -Milliseconds 250 }
+            if ($waited.ElapsedMilliseconds -gt 1000) {
+                Note "$percent%: waited $([int]($waited.ElapsedMilliseconds / 1000)) s for the last copy's web view browser process to go before starting the dock."
+            }
             $owners = @(Get-WebViewOwners)
             Write-Host "$percent%: before the dock starts, $($owners.Count) web view browser process(es) are running."
             $owners | ForEach-Object { Write-Host "    $_" }
