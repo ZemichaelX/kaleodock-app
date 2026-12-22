@@ -34,6 +34,10 @@ If you need a change here, write it up for the owner (the file, what you need an
 
 A new widget needs a registry entry, IPC commands and a capability. Ask for them in one request: the kind's name, its sizes, whether it docks, the commands and events it needs (names, arguments, what they return). The lead adds those with stubs; you fill in the widget.
 
+Lanes don't append to the shared lists either: `ipc.rs`, `build.rs`, `capabilities/*.json`, `src/ipc/*`, `icons.ts`, `Desktop.tsx`, `DockWidgets.tsx`, `widgets.rs`, the crates' `lib.rs` and `Cargo.toml`. Put the exact lines you need in the request (module lines, `windows` features, kinds, commands, events, permissions, icons). The lead lands requests in batches on `next`, so ask for a whole feature's needs at once rather than one line at a time.
+
+Each lane may give itself one module folder, registered once by the lead: for example `crates/core/src/online/`, `src-tauri/src/online/` and `src/widgets/online/` for lane 3. Everything inside a lane's folders is the lane's.
+
 ## Lane 2: widgets on local and Windows data
 
 Widgets that read only this PC: clock, date, week, memory, CPU, battery, keep awake, stopwatch, Recycle Bin, now playing, focus timer, and new ones like them (disk, network speed, clipboard, notes).
@@ -59,6 +63,18 @@ Rules on top of CLAUDE.md:
 - Use Windows' own HTTP stack (`crates/core/src/win/http.rs`, shared), no new HTTP crate.
 - Never log a link, token, address or account name. Never ask for or handle secrets; an API key a service needs goes to the owner first.
 - Each service's terms (attribution, rate limits, user agent) go in `docs/third-party-data.md`.
+
+Who owns which widget, where it isn't obvious:
+
+| Widget | Lane | Why |
+|---|---|---|
+| Hourly forecast, 5-day forecast, UV index, Wind (MET Norway) | 3 | an online service |
+| Build status | 3 | an online service or account |
+| Latency | 3 | sends traffic to a host on the internet |
+| Holidays | 2 if from a built-in list, 3 if from a service | goes by where the data comes from |
+| Docker containers | 2 | reads the local Docker engine on this PC |
+
+A widget that needs a service's terms or an account the owner hasn't cleared waits until the owner clears it; no registry entry until then.
 
 ## Lane 4: Island, notifications, File shelf, Smart moments
 
