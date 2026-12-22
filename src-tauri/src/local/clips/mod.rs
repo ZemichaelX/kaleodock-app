@@ -5,7 +5,11 @@
 //! never written to a file, a setting or a log and never sent. It is gone
 //! when the last widget goes or the app ends. What an app marks as not for
 //! clipboard histories, as password managers do, isn't read (`listen.rs`).
-//! The page gets the start of each text to show, never the rest.
+//! The page gets the start of each text to show, never the rest. A text's
+//! memory is overwritten when it goes, not only given back.
+//!
+//! WebView2 writes a dump of a page's memory when the page crashes, and that
+//! could hold what the page showed. Those are deleted (`dumps`).
 //!
 //! The one thing on disk is an empty file while the user has it paused, so
 //! it is still paused after a restart.
@@ -18,6 +22,7 @@ use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use tracing::{info, warn};
+use zeroize::Zeroizing;
 
 /// The longest text kept, in bytes: longer ones are left out, not cut, so a
 /// press never pastes half of something.
@@ -32,9 +37,16 @@ const SHOWN: usize = 240;
 /// There while it is paused; always empty.
 const PAUSED: &str = "clipboard-paused";
 
-/// A copied text. It can't be printed, so it can't slip into a log line.
+/// A copied text. It can't be printed, so it can't slip into a log line,
+/// and its memory is overwritten when it is dropped.
 #[derive(Clone, PartialEq, Eq)]
-pub struct Copied(String);
+pub struct Copied(Zeroizing<String>);
+
+impl Copied {
+    fn new(text: String) -> Self {
+        Self(Zeroizing::new(text))
+    }
+}
 
 impl fmt::Debug for Copied {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -158,7 +170,7 @@ impl History {
         let words: Vec<&str> = search.split_whitespace().collect();
         let fits = |clip: &&Clip| {
             words.is_empty() || {
-                let text = clip.text.0.to_lowercase();
+                let text = Zeroizing::new(clip.text.0.to_lowercase());
                 words.iter().all(|word| text.contains(word))
             }
         };
@@ -222,10 +234,13 @@ fn switch(yes: bool) -> bool {
     if yes {
         kept.on = true;
         kept.paused = paused_file().exists();
+        // From the last time, if a page crashed after the last copy.
+        dumps::delete(&dumps::folder());
         info!(paused = kept.paused, "clipboard history: on");
     } else {
         *kept = History::new();
         forget_pause();
+        dumps::delete(&dumps::folder());
         info!("clipboard history: off, the texts are forgotten");
     }
     true
@@ -241,6 +256,7 @@ fn forget_pause() {
 
 /// Something was copied. Whether the list changed.
 fn heard(text: Copied, now: i64) -> bool {
+    dumps::delete(&dumps::folder());
     history().take(text, now)
 }
 
@@ -251,11 +267,11 @@ pub fn read(search: &str) -> Clips {
 /// Puts one back on the clipboard.
 #[cfg(windows)]
 pub fn copy(id: u32) -> bool {
-    let Some(Copied(text)) = history().text(id) else {
+    let Some(text) = history().text(id) else {
         return false;
     };
     // The error says what Windows answered, never the text.
-    match arboard::Clipboard::new().and_then(|mut clipboard| clipboard.set_text(text)) {
+    match arboard::Clipboard::new().and_then(|mut clipboard| clipboard.set_text(text.0.as_str())) {
         Ok(()) => true,
         Err(err) => {
             warn!(%err, "clipboard history: not copied");
@@ -287,7 +303,53 @@ pub fn pause(paused: bool) {
 /// Forgets all of them, the pinned ones too.
 pub fn clear() {
     history().clips = Vec::new();
+    dumps::delete(&dumps::folder());
     info!("clipboard history: cleared");
+}
+
+/// The app ends: what is in memory is overwritten before Windows gets it
+/// back. Nothing is kept from here on; the pause stays for the next start.
+pub fn end() {
+    let mut kept = history();
+    if kept.on {
+        *kept = History::new();
+        dumps::delete(&dumps::folder());
+    }
+}
+
+/// What WebView2 leaves when a page crashes.
+mod dumps {
+    use std::fs;
+    use std::path::{Path, PathBuf};
+
+    use tracing::{info, warn};
+
+    pub fn folder() -> PathBuf {
+        // As `dock::webview_data_dir`, with WebView2's own folders in it.
+        super::folder()
+            .join("WebView2")
+            .join("EBWebView")
+            .join("Crashpad")
+            .join("reports")
+    }
+
+    /// One that is still being written stays until the next time.
+    pub fn delete(folder: &Path) {
+        // Mostly there is no such folder.
+        let mut gone = 0;
+        for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if path.extension().is_some_and(|kind| kind == "dmp") {
+                match fs::remove_file(&path) {
+                    Ok(()) => gone += 1,
+                    Err(err) => warn!(%err, "clipboard history: a crash dump stayed for now"),
+                }
+            }
+        }
+        if gone > 0 {
+            info!(gone, "clipboard history: crash dumps deleted");
+        }
+    }
 }
 
 #[cfg(test)]
@@ -305,7 +367,7 @@ mod tests {
         }
     }
     fn text(words: &str) -> Copied {
-        Copied(words.to_owned())
+        Copied::new(words.to_owned())
     }
     fn texts(history: &History) -> Vec<String> {
         history
@@ -344,8 +406,8 @@ mod tests {
     fn blank_and_very_long_texts_are_left_out() {
         let mut history = on();
         assert!(!history.take(text(" \r\n"), 1));
-        assert!(!history.take(Copied("a".repeat(LONGEST + 1)), 1));
-        assert!(history.take(Copied("a".repeat(LONGEST)), 1));
+        assert!(!history.take(Copied::new("a".repeat(LONGEST + 1)), 1));
+        assert!(history.take(Copied::new("a".repeat(LONGEST)), 1));
         let view = history.view("");
         let clip = view.shown.first().unwrap();
         assert_eq!((clip.text.len(), clip.cut), (SHOWN, true));
@@ -355,7 +417,7 @@ mod tests {
     fn the_oldest_go_first_but_never_a_pinned_one() {
         let mut history = on();
         for at in 0..60 {
-            history.take(Copied(format!("clip {at}")), at);
+            history.take(Copied::new(format!("clip {at}")), at);
             if at == 0 {
                 assert!(history.pin(1, true));
             }
@@ -366,7 +428,7 @@ mod tests {
         assert_eq!(kept.first().unwrap(), "clip 59");
         // The room they take counts too.
         for at in 0..30 {
-            history.take(Copied(format!("{at}{}", "b".repeat(LONGEST - 2))), at);
+            history.take(Copied::new(format!("{at}{}", "b".repeat(LONGEST - 2))), at);
         }
         assert!(history.room() <= ROOM);
         assert!(texts(&history).contains(&"clip 0".to_owned()));
@@ -385,7 +447,7 @@ mod tests {
     #[test]
     fn a_search_reads_the_whole_text() {
         let mut history = on();
-        history.take(Copied(format!("{} Needle here", "x ".repeat(400))), 1);
+        history.take(Copied::new(format!("{} Needle here", "x ".repeat(400))), 1);
         history.take(text("other"), 2);
         let view = history.view("  NEEDLE x ");
         assert_eq!((view.shown.len(), view.kept), (1, 2));
@@ -424,27 +486,27 @@ mod tests {
         tracing::subscriber::with_default(lines, || {
             assert!(switch(true));
             pause(false);
-            assert!(heard(Copied(marker.clone()), 1));
-            assert!(heard(Copied(format!("{marker} again")), 2));
+            assert!(heard(Copied::new(marker.clone()), 1));
+            assert!(heard(Copied::new(format!("{marker} again")), 2));
             let view = read(&marker);
             assert_eq!(view.shown.len(), 2);
             let id = view.shown.first().unwrap().id;
             assert!(pin(id, true));
             pause(true);
             assert!(paused_file().exists());
-            assert!(!heard(Copied(format!("{marker} paused")), 3));
+            assert!(!heard(Copied::new(format!("{marker} paused")), 3));
             pause(false);
             tracing::trace!(history = ?*history(), "all of it, as a careless line would");
             clear();
             assert_eq!(read("").kept, 0);
-            heard(Copied(marker.clone()), 4);
+            heard(Copied::new(marker.clone()), 4);
             pause(true);
             assert!(switch(false));
             // The last widget took them, and the pause, with it.
             assert!(switch(true));
             let view = read("");
             assert!(!view.paused && view.kept == 0 && !paused_file().exists());
-            heard(Copied(marker.clone()), 5);
+            heard(Copied::new(marker.clone()), 5);
         });
         // The log works, or this would prove nothing.
         let written = fs::read_to_string(&log).unwrap();
@@ -463,6 +525,32 @@ mod tests {
             );
         }
         switch(false);
+
+        // A page that crashed: its dump goes with the next copy, with Clear,
+        // with the last widget and when the app ends; nothing else does.
+        let reports = dumps::folder();
+        fs::create_dir_all(&reports).unwrap();
+        let (dump, other) = (reports.join("a.dmp"), reports.join("settings.dat"));
+        fs::write(&other, b"").unwrap();
+        let crash = || fs::write(&dump, &marker).unwrap();
+        crash();
+        switch(true);
+        assert!(!dump.exists());
+        crash();
+        heard(text("one"), 1);
+        assert!(!dump.exists());
+        crash();
+        clear();
+        assert!(!dump.exists());
+        crash();
+        heard(text("two"), 2);
+        crash();
+        pause(true);
+        end();
+        assert!(!dump.exists() && read("").kept == 0);
+        // The pause is for the next start.
+        assert!(paused_file().exists() && !heard(text("three"), 3));
+        assert!(other.exists());
         fs::remove_dir_all(folder()).unwrap();
     }
 }

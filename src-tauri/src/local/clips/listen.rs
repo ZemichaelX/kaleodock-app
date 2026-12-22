@@ -209,14 +209,21 @@ fn number(bytes: &[u8]) -> Option<u32> {
 /// Up to the first zero; none if it is longer than any that is kept.
 fn text(bytes: &[u8]) -> Option<Copied> {
     let (units, _) = bytes.as_chunks::<2>();
-    let units: Vec<u16> = units
+    let units = units
         .iter()
         .map(|unit| u16::from_le_bytes(*unit))
-        .take_while(|unit| *unit != 0)
-        .take(LONGEST + 1)
-        .collect();
-    // In UTF-8 a text has at least as many bytes as it has units here.
-    (units.len() <= LONGEST).then(|| Copied(String::from_utf16_lossy(&units)))
+        .take_while(|unit| *unit != 0);
+    let chars = char::decode_utf16(units.take(LONGEST + 1))
+        .map(|one| one.unwrap_or(char::REPLACEMENT_CHARACTER));
+    let length: usize = chars.clone().map(char::len_utf8).sum();
+    if length > LONGEST {
+        return None;
+    }
+    // With all its room from the start, it never moves and leaves a half of
+    // itself in memory that was given back.
+    let mut text = String::with_capacity(length);
+    text.extend(chars);
+    Some(Copied::new(text))
 }
 
 #[cfg(test)]
@@ -229,7 +236,7 @@ mod tests {
 
     #[test]
     fn a_text_ends_at_its_zero() {
-        let read = |bytes: &[u8]| text(bytes).map(|Copied(words)| words);
+        let read = |bytes: &[u8]| text(bytes).map(|copied| copied.0.to_string());
         assert_eq!(read(&wide("héllo 🎈\0rest")).as_deref(), Some("héllo 🎈"));
         assert_eq!(read(&wide("no zero")).as_deref(), Some("no zero"));
         assert_eq!(read(&[]).as_deref(), Some(""));
