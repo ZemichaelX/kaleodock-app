@@ -129,6 +129,14 @@ public static class Inject {
     [DllImport("user32.dll", SetLastError = true)] static extern IntPtr CreateSyntheticPointerDevice(uint pointerType, uint maxCount, uint mode);
     [DllImport("user32.dll", SetLastError = true)] static extern bool InjectSyntheticPointerInput(IntPtr device, [In] POINTER_TYPE_INFO[] info, uint count);
 
+    [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
+    /// A key, down and up, to whichever window has the keyboard.
+    public static void Key(byte key) {
+        keybd_event(key, 0, 0, UIntPtr.Zero);
+        System.Threading.Thread.Sleep(30);
+        keybd_event(key, 0, 2, UIntPtr.Zero); // KEYEVENTF_KEYUP
+    }
+
     const uint INRANGE = 0x2, INCONTACT = 0x4, FIRSTBUTTON = 0x10, DOWN = 0x10000, UPDATE = 0x20000, UP = 0x40000;
     static bool touchReady;
     static IntPtr pen = IntPtr.Zero;
@@ -331,6 +339,7 @@ function Get-Surface([long]$Offset) {
 # circles (every hover level and the compact level are): where to hover,
 # and each point with the way a drag from it leads (away from the surface).
 function Get-Points($Surface) {
+    if ($null -eq $Surface) { throw 'the Island has no surface (nothing is live, or its page has not said where it is)' }
     $left = $Surface.Spans[0].Left; $right = $Surface.Spans[-1].Right
     $top = $Surface.Top; $bottom = $Surface.Bottom
     $cx = ($left + $right) / 2.0; $cy = ($top + $bottom) / 2.0
@@ -459,6 +468,7 @@ function Add-Check([string]$Case, [string]$Point, [string]$Action, [string[]]$Pr
     if ($Problems.Count) {
         $failures.Add("$($script:percent)% ${Case}, $Point, ${Action}: $result")
         Write-Host "  FAIL $($script:percent)% ${Case}, $Point, ${Action}: $result"
+        if ($script:checkOffset) { Get-IslandLog $script:checkOffset | ForEach-Object { Write-Host "      $_" } }
     }
 }
 
@@ -469,6 +479,7 @@ function Test-Point([string]$Case, $Set, $Point, [string]$Action, [bool]$Hover =
     Move-Pointer $Set.AwayX $Set.AwayY
     Start-Sleep -Milliseconds 350
     $offset = Get-LogLength
+    $script:checkOffset = $offset
     $took = $true
     if ($Hover) {
         # Onto the surface as a mouse comes: a few real moves, then at rest.
@@ -528,6 +539,47 @@ function Get-HoveredPoints([long]$LogStart) {
     return $set
 }
 
+# What the app's log says of the Island since `$Offset`, for a check that
+# failed: the last lines, without their dates.
+function Get-IslandLog([long]$Offset) {
+    $lines = @((Read-LogSince $Offset) -split "`n" | Where-Object { $_ -match 'island:|toast:|bench' } | ForEach-Object { ($_ -replace '^\S+\s+', '').Trim() })
+    if ($lines.Count -gt 30) { $lines = @('...') + @($lines[-30..-1]) }
+    return $lines
+}
+
+# The Island as each case expects to find it: Do Not Disturb live, the
+# compact pill, the pointer away, and the text box behind with the
+# keyboard. A click that lands on the Island's surface opens its panel,
+# which takes the keyboard on purpose; Esc closes it and gives the
+# keyboard back.
+function Reset-Island($Compact) {
+    Move-Pointer $Compact.AwayX $Compact.AwayY
+    if (-not (Test-IslandShown)) {
+        Send-Bench 'KaleoBench.QuietAuto.On'
+        Wait-Until -TimeoutMs 30000 -What 'the Island showing Do Not Disturb again' -Condition { Test-IslandShown } | Out-Null
+        Start-Sleep -Seconds 2
+    }
+    $compactAgain = {
+        $now = Get-Surface $script:logStart
+        $null -ne $now -and $now.Spans.Count -eq 1 -and
+        [math]::Abs($now.Spans[0].Left - ($Compact.Points[0].X + $outside)) -le 1 -and
+        [math]::Abs($now.Bottom - ($Compact.Points[3].Y - $outside)) -le 1
+    }
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    while ($clock.ElapsedMilliseconds -lt 2500 -and -not (& $compactAgain)) { Start-Sleep -Milliseconds 50 }
+    if (-not (& $compactAgain)) {
+        [KaleoCi.Inject]::Key(0x1B) # Esc
+        try { Wait-Until -TimeoutMs 5000 -What 'the compact Island again' -Condition $compactAgain | Out-Null } catch { Write-Host '  the Island did not go back to its compact pill' }
+    }
+    # The text box behind has the keyboard again.
+    $focus = @(Get-Events | Where-Object { $_ -match '^(focus|blur|inactive) ' })
+    if ($focus.Count -and $focus[-1] -notmatch '^focus ') {
+        Send-Click ([int]([KaleoCi.Native]::GetSystemMetrics(0) * 0.75)) ([int]([KaleoCi.Native]::GetSystemMetrics(1) * 0.6))
+        Start-Sleep -Milliseconds 400
+    }
+    Start-Sleep -Milliseconds 300
+}
+
 # Waits for the backdrop's next line (up to a second), then for the rest.
 function Wait-Events([int]$Before) {
     $clock = [Diagnostics.Stopwatch]::StartNew()
@@ -567,9 +619,9 @@ function Test-MidWay([string]$Way, $Compact, $Hovered) {
     }
     $problems = @('never tried'); $lines = @(); $ms = -1
     foreach ($try in 1..3) {
-        Move-Pointer $Compact.AwayX $Compact.AwayY
-        Start-Sleep -Milliseconds 1200
+        Reset-Island $Compact
         $offset = Get-LogLength
+        $script:checkOffset = $offset
         Enter-Surface $Compact
         if ($Way -eq 'closing') {
             # The hover level open and at rest, then the pointer away: it
@@ -582,6 +634,13 @@ function Test-MidWay([string]$Way, $Compact, $Hovered) {
         $before = (Get-Events).Count
         Send-PointerTo $point.X $point.Y
         Start-Sleep -Milliseconds 15
+        if ($Way -eq 'opening' -and (Test-OnSurface $offset)) {
+            # The surface is drawn here already, so the press would be the
+            # Island's own (and open its panel): not sent.
+            $problems = @('the surface had already grown to the point: no part of it was still to come')
+            Write-Host "  mid-way, ${Way}: try $try was $($problems -join '; ')"
+            continue
+        }
         $clock = Invoke-Action 'left' $point
         $got = $null
         while ($clock.ElapsedMilliseconds -lt 600) {
@@ -610,8 +669,7 @@ function Test-MidWay([string]$Way, $Compact, $Hovered) {
         Write-Host "  mid-way, ${Way}: try $try was $($problems -join '; ')"
     }
     Add-Check "mid-way, $Way" $point.Name 'left' $problems $lines $ms
-    Move-Pointer $Compact.AwayX $Compact.AwayY
-    Start-Sleep -Milliseconds 1200
+    Reset-Island $Compact
 }
 
 # Whether the sensor has the pointer now, by its last word since `$Offset`.
@@ -623,9 +681,9 @@ function Test-OnSurface([long]$Offset) {
 # The pointer moves down into the hover level while it opens, onto a part
 # still to come: the level stays open, with no close and reopen.
 function Test-MoveIn($Compact, $Hovered) {
-    Move-Pointer $Compact.AwayX $Compact.AwayY
-    Start-Sleep -Milliseconds 1200
+    Reset-Island $Compact
     $offset = Get-LogLength
+    $script:checkOffset = $offset
     Enter-Surface $Compact
     $moving = Wait-Log $offset 'island: surface on its way' 3000
     # Under the compact pill, just inside the hover level's lower edge.
@@ -649,8 +707,7 @@ function Test-MoveIn($Compact, $Hovered) {
     }
     if ($log -match 'island: hook') { $problems += 'the log speaks of a mouse hook: there must be none' }
     Add-Check 'into the opening level' 'inside, under the pill' 'move' $problems @() -1
-    Move-Pointer $Compact.AwayX $Compact.AwayY
-    Start-Sleep -Milliseconds 1200
+    Reset-Island $Compact
 }
 
 # A finger's or a pen's tap, which Windows turns into the mouse's messages
@@ -665,9 +722,9 @@ function Send-Tap([string]$With, [int]$X, [int]$Y) {
 # `$MouseRests`, only the tap beside, while a mouse rests on the Island.
 function Test-Taps([string]$With, $Compact, $Hovered, [bool]$MouseRests = $false) {
     $beside = $Hovered.Points[0]
-    Move-Pointer $Compact.AwayX $Compact.AwayY
-    Start-Sleep -Milliseconds 1200
+    Reset-Island $Compact
     $offset = Get-LogLength
+    $script:checkOffset = $offset
     if ($MouseRests) {
         Enter-Surface $Compact
         Start-Sleep -Milliseconds 1500
@@ -708,6 +765,7 @@ function Test-Taps([string]$With, $Compact, $Hovered, [bool]$MouseRests = $false
 # The app's own thread asleep for five seconds (the bench's cue): each
 # thing the mouse does beside the Island, inside a freeze of its own.
 function Test-Frozen($Set, $Point) {
+    Reset-Island $Set
     foreach ($action in $actions) {
         $cue = Get-LogLength
         Send-Bench 'KaleoBenchIslandFreeze'
@@ -728,8 +786,8 @@ function Test-Frozen($Set, $Point) {
 # answer must be the Island's button, not an empty window. Then a real
 # click on it, made while the hover level is still opening.
 function Test-Button($Compact) {
-    Move-Pointer $Compact.AwayX $Compact.AwayY
-    Start-Sleep -Milliseconds 1200
+    Reset-Island $Compact
+    $script:checkOffset = Get-LogLength
     Enter-Surface $Compact
     Start-Sleep -Milliseconds 1500
     $name = 'Turn off'
@@ -770,9 +828,10 @@ function Test-Button($Compact) {
     $lines = @()
     if ($null -ne $script:button) {
         foreach ($try in 1..3) {
-            Move-Pointer $Compact.AwayX $Compact.AwayY
-            Start-Sleep -Milliseconds 1500
+            Reset-Island $Compact
+            Start-Sleep -Milliseconds 500
             $offset = Get-LogLength
+            $script:checkOffset = $offset
             $before = (Get-Events).Count
             Enter-Surface $Compact
             $moving = Wait-Log $offset 'island: surface on its way' 3000
@@ -844,6 +903,33 @@ try {
         @{ link = "https://raw.githubusercontent.com/$($env:GITHUB_REPOSITORY)/$ref/scripts/ci/half-hourly.ics" } | ConvertTo-Json -Compress | Set-Content $calendar
     }
 
+    # 150% and 175% need a screen large enough for Windows to offer them.
+    $screen = Get-DisplayResolution
+    if ($screen.Width -lt 1920 -or $screen.Height -lt 1080) {
+        $changed = Set-DisplayResolution 1920 1080
+        Start-Sleep -Seconds 3
+        $now = Get-DisplayResolution
+        Note "The screen was $($screen.Width) x $($screen.Height); asked for 1920 x 1080 (Windows answered $changed); it is $($now.Width) x $($now.Height)."
+    }
+    # The Island's motion is what the mid-way cases are about. Where
+    # Windows has animations off (as a server does), the page draws each
+    # shape at once; they are turned on for this run and put back after.
+    $animations = 0
+    [void][KaleoCi.Native]::SpiInt(0x1042, 0, [ref]$animations, 0) # SPI_GETCLIENTAREAANIMATION
+    $script:animationsWere = $animations
+    if (-not $animations) {
+        [void][KaleoCi.Native]::SpiSet(0x1043, 0, [IntPtr]1, 3) # SPI_SETCLIENTAREAANIMATION, saved and told
+        Note 'Windows had animations off; they are on for this run.'
+    }
+    if ($Lowered) {
+        # A web view process left by a copy that ran with more rights
+        # would be asked to serve one with fewer, and refuse.
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        while ($clock.ElapsedMilliseconds -lt 20000 -and (Get-Process msedgewebview2 -ErrorAction SilentlyContinue)) { Start-Sleep -Milliseconds 500 }
+        Get-Process msedgewebview2 -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+        Start-Sleep -Seconds 2
+    }
+
     foreach ($percent in $Scales) {
         $script:percent = $percent
         Set-DisplayScale $percent
@@ -854,6 +940,8 @@ try {
         try {
             $backdrop = Start-Backdrop '#303A50' -EventLog $eventLog
             $logStart = Get-LogLength
+            $script:logStart = $logStart
+            $script:checkOffset = 0
             $bench = 'renderer-limit,quiet-auto,recycle-now,island-hang'
             $started = if ($Lowered) { Start-LoweredDock $dock $bench } else { Start-Dock $dock $bench }
             $process = $started.Process
@@ -873,6 +961,7 @@ try {
             $dpi = [KaleoCi.Native]::GetDpiForWindow((Get-Island))
             if ([math]::Round($dpi * 100 / 96) -ne $percent) {
                 Note "$percent% not applied: the Island is at $([math]::Round($dpi * 100 / 96))%, so nothing at this scale is judged"
+                $failures.Add("$percent%: this display scale could not be set, so it was not tested")
                 $unapplied++
                 continue
             }
@@ -942,7 +1031,7 @@ try {
 
             # Page hung: its script runs a loop for half a minute. The
             # surface stays as it was drawn last, the compact one.
-            Start-Sleep -Seconds 2
+            Reset-Island $compact
             $compact = Get-Points (Get-Surface $logStart)
             $hang = [Diagnostics.Stopwatch]::StartNew()
             Send-Bench 'KaleoBenchIslandHang'
@@ -955,6 +1044,7 @@ try {
             # A recycle: the page goes blank and loads again. While it is
             # gone the Island draws nothing, so a click where its surface
             # was lands behind.
+            Reset-Island $compact
             $compact = Get-Points (Get-Surface $logStart)
             Move-Pointer $compact.AwayX $compact.AwayY
             $offset = Get-LogLength
@@ -989,6 +1079,8 @@ try {
             Move-Pointer 5 ([int]([KaleoCi.Native]::GetSystemMetrics(1) / 2))
             Start-Sleep -Seconds 1
             if ((Read-LogSince $logStart) -match 'island: hook') { $failures.Add("$percent%: the log speaks of a mouse hook: there must be none") }
+            # The app's whole log of this scale, with the job's artifacts.
+            try { [IO.File]::WriteAllText((Join-Path $OutDir "kaleo-$percent.log"), (Read-LogSince $logStart)) } catch { Write-Host "the app's log was not saved: $($_.Exception.Message)" }
             try { Send-Bench 'KaleoBench.QuietAuto.Off' } catch { Write-Host 'Do Not Disturb was not switched back by cue; the exit puts it back.' }
             Start-Sleep -Seconds 2
             if ($null -ne $process -and -not $process.HasExited) { Stop-Dock $dock $process }
@@ -1001,6 +1093,7 @@ try {
 } finally {
     Get-Process kaleo-dock, kaleo-dock-bench -ErrorAction SilentlyContinue | ForEach-Object { Start-Process -FilePath $_.Path -ArgumentList '--quit' -Wait }
     Set-DisplayScale 100
+    if ($script:animationsWere -eq 0) { [void][KaleoCi.Native]::SpiSet(0x1043, 0, [IntPtr]::Zero, 3) }
     if ($Gap) { Remove-Item $calendar -ErrorAction SilentlyContinue }
 }
 

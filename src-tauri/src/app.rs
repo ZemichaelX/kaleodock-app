@@ -427,7 +427,6 @@ fn build_and_run(
         .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(ipc.invoke_handler())
         .manage(ipc::PlacementState::default())
-        .manage(crate::memory::MemoryState::default())
         .on_window_event(|window, event| {
             // Alt+F4 on the dock must not close it: quit is in its menu.
             if let WindowEvent::CloseRequested { api, .. } = event
