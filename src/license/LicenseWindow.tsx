@@ -186,6 +186,9 @@ function KeyForm({
           autoComplete="off"
           spellCheck={false}
           maxLength={40}
+          // The box is what this window is opened for: a key typed or
+          // pasted right away goes in, with no click first.
+          autoFocus
           aria-invalid={invalid}
           onChange={(event) => {
             setKey(event.target.value);

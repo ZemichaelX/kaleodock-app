@@ -2153,9 +2153,15 @@ function Test-License {
             Start-Sleep -Milliseconds 500
             Save-LicenseCard 'a-trial'
             $since = Get-LogLength
-            Send-Text 'KD7Q4M2XRT9HCPMW3B'
-            Send-Keys @(0x0D)
             try {
+                # Nothing is clicked first: the window opens with the
+                # cursor in the box, so a key can be typed or pasted.
+                Wait-Until -TimeoutMs 5000 -What 'the cursor in the key box' -Condition {
+                    $focus = [Windows.Automation.AutomationElement]::FocusedElement
+                    $null -ne $focus -and $focus.Current.Name -eq 'License key' -and $focus.Current.ControlType -eq [Windows.Automation.ControlType]::Edit
+                } | Out-Null
+                Send-Text 'KD7Q4M2XRT9HCPMW3B'
+                Send-Keys @(0x0D)
                 Wait-Until -TimeoutMs 10000 -What 'the activation answer' -Condition { (Read-LogSince $since) -match "license: this build can't check a key|license: the site" } | Out-Null
             } catch {
                 # Whether the key reached the window's box, and what the
@@ -2169,7 +2175,9 @@ function Test-License {
                     })
                 } else { @('no license window') }
                 $focus = [Windows.Automation.AutomationElement]::FocusedElement
-                Write-Host "  key box: $($boxes -join '; '); focus on '$(if ($focus) { $focus.Current.Name })' in process $(if ($focus) { $focus.Current.ProcessId })"
+                # Every page of the app is named "Kaleo Dock", so the window
+                # in front is what tells this one from the dock.
+                Write-Host "  key box: $($boxes -join '; '); focus on '$(if ($focus) { $focus.Current.Name })' in process $(if ($focus) { $focus.Current.ProcessId }); in front: $(Get-FrontDescription)"
                 (Read-LogSince $since) -split "`n" | Where-Object { $_ -match 'license' } | Select-Object -Last 10 | ForEach-Object { Write-Host "    log | $($_.Trim())" }
                 throw
             }
