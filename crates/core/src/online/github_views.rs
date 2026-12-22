@@ -60,7 +60,7 @@ pub struct Checks {
 pub(super) fn checks(session: &Session, repo: &str, branch: &str) -> Made<Checks> {
     let (token, agent) = (&session.token, session.agent());
     let ask = github::ask_runs(token, agent, repo, branch).ok_or(Outcome::Refused)?;
-    let runs = github::read_runs(&session.send(&ask)?)?;
+    let runs = github::read_runs(&session.look(&ask)?, repo)?;
     let steps = match runs
         .first()
         .and_then(|run| github::ask_jobs(token, agent, repo, run.id))
@@ -73,6 +73,13 @@ pub(super) fn checks(session: &Session, repo: &str, branch: &str) -> Made<Checks
         Checks { runs, steps },
         Some(if going { RUNNING } else { 2 * MINUTE }),
     ))
+}
+
+/// The branches of `repo` that ran lately.
+pub(super) fn branches(session: &Session, repo: &str) -> Made<Vec<String>> {
+    let ask =
+        github::ask_recent(&session.token, session.agent(), repo).ok_or(Outcome::Refused)?;
+    Ok((github::read_branches(&session.look(&ask)?, repo)?, None))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

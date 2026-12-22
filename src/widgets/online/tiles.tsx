@@ -39,7 +39,7 @@ const number = (value: number): string => new Intl.NumberFormat().format(value);
  * The account in front of a tile. Not signed in, the tile offers to
  * connect: a press starts it, and the tile then shows the code to type.
  */
-function useGithub(core: GithubCore): { on: boolean; instead: Parameters<Frame>[0] } {
+export function useGithub(core: GithubCore): { on: boolean; instead: Parameters<Frame>[0] } {
   const account = useCoreValue(core.account, core.onAccount);
   const code = account?.state === "code" ? account.code : null;
   return {

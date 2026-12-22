@@ -1,6 +1,6 @@
-//! The four GitHub widgets (Figma 65:3879, 81:1369, 81:2273, 81:2783):
+//! The GitHub widgets (Figma 65:3879, 81:1369, 81:2273, 81:2783, 268:27727):
 //! what to ask GitHub and how to read it. One GraphQL question each for
-//! the streak, pull requests and stars; two REST ones for the checks.
+//! the streak, pull requests and stars; two REST ones for a branch's runs.
 //! Everything is read only.
 
 use serde::Deserialize;
@@ -453,6 +453,8 @@ pub fn read_repos(answer: &Answer) -> Result<Vec<Repo>, Fault> {
 
 /// How many runs the bars show.
 const RUNS: usize = 20;
+/// How many runs are looked through for branches.
+const RECENT: usize = 50;
 
 /// Whether `full_name` is one "owner/name" of the letters GitHub allows,
 /// so a saved setting can never steer the token to another address.
@@ -482,6 +484,22 @@ pub fn ask_runs(token: &str, user_agent: &str, full_name: &str, branch: &str) ->
             &format!(
                 "/repos/{full_name}/actions/runs?branch={}&per_page={RUNS}&exclude_pull_requests=true",
                 encode(branch)
+            ),
+        )
+    })
+}
+
+/// The repository's latest runs, on any branch: where [`read_branches`]
+/// finds the branches worth picking. Listing branches themselves would need
+/// a permission to read the code.
+#[must_use]
+pub fn ask_recent(token: &str, user_agent: &str, full_name: &str) -> Option<Request> {
+    is_repo(full_name).then(|| {
+        get(
+            token,
+            user_agent,
+            &format!(
+                "/repos/{full_name}/actions/runs?per_page={RECENT}&exclude_pull_requests=true"
             ),
         )
     })
@@ -538,6 +556,24 @@ struct RawRun {
     run_started_at: Option<String>,
     created_at: String,
     updated_at: String,
+    head_branch: Option<String>,
+    /// `None` for a fork that was deleted.
+    head_repository: Option<HeadRepo>,
+}
+
+#[derive(Deserialize)]
+struct HeadRepo {
+    full_name: String,
+}
+
+impl RawRun {
+    /// A pull request from a fork runs under the fork's branch name, often
+    /// `main` too. It says nothing about the repository's own `main`.
+    fn is_from(&self, full_name: &str) -> bool {
+        self.head_repository
+            .as_ref()
+            .is_some_and(|from| from.full_name.eq_ignore_ascii_case(full_name))
+    }
 }
 
 /// GitHub's status and conclusion as one word.
@@ -553,12 +589,13 @@ fn check(status: Option<&str>, conclusion: Option<&str>) -> Check {
     }
 }
 
-/// The runs, newest first.
-pub fn read_runs(answer: &Answer) -> Result<Vec<Run>, Fault> {
+/// The runs of the repository's own branch, newest first.
+pub fn read_runs(answer: &Answer, full_name: &str) -> Result<Vec<Run>, Fault> {
     let read: RunsAnswer = serde_json::from_str(&answer.body).map_err(|_| Fault::Unread)?;
     Ok(read
         .workflow_runs
         .into_iter()
+        .filter(|raw| raw.is_from(full_name))
         .filter_map(|raw| {
             let check = check(raw.status.as_deref(), raw.conclusion.as_deref());
             Some(Run {
@@ -578,6 +615,21 @@ pub fn read_runs(answer: &Answer) -> Result<Vec<Run>, Fault> {
             })
         })
         .collect())
+}
+
+/// The repository's branches that ran lately, the last one first.
+pub fn read_branches(answer: &Answer, full_name: &str) -> Result<Vec<String>, Fault> {
+    let read: RunsAnswer = serde_json::from_str(&answer.body).map_err(|_| Fault::Unread)?;
+    let mut branches: Vec<String> = Vec::new();
+    for raw in read.workflow_runs {
+        if raw.is_from(full_name)
+            && let Some(branch) = raw.head_branch
+            && !branches.contains(&branch)
+        {
+            branches.push(branch);
+        }
+    }
+    Ok(branches)
 }
 
 /// One line of the run: a job, or a step of a run with a single job.
@@ -957,7 +1009,10 @@ mod tests {
 
     #[test]
     fn reads_runs() -> Result<(), Fault> {
-        let runs = read_runs(&answer(include_str!("fixtures/github-runs.json")))?;
+        let runs = read_runs(
+            &answer(include_str!("fixtures/github-runs.json")),
+            "mara-builds/fieldnote-site",
+        )?;
         assert_eq!(
             runs.iter()
                 .map(|run| (run.number, run.check))
@@ -972,6 +1027,34 @@ mod tests {
         assert_eq!(runs[0].seconds(), None);
         assert_eq!(runs[1].seconds(), Some(372));
         assert_eq!(runs[1].title, "Tighten result card gaps");
+        Ok(())
+    }
+
+    #[test]
+    fn a_forks_run_is_not_the_repositorys() -> Result<(), Fault> {
+        let run = |number: u32, branch: &str, from: &str| {
+            format!(
+                r#"{{"id":{number},"run_number":{number},"html_url":"https://github.com/a/b","status":"completed","conclusion":"success","created_at":"2026-12-21T20:56:00Z","updated_at":"2026-12-21T20:57:00Z","head_branch":{branch}{from}}}"#
+            )
+        };
+        let own = r#","head_repository":{"full_name":"A/b"}"#;
+        let body = [
+            run(5, r#""main""#, r#","head_repository":{"full_name":"fork/b"}"#),
+            run(4, r#""main""#, r#","head_repository":null"#),
+            run(3, r#""feat/search""#, own),
+            run(2, r#""main""#, own),
+            run(1, r#""feat/search""#, own),
+            run(0, "null", own),
+        ]
+        .join(",");
+        let answer = answer(&format!(r#"{{"workflow_runs":[{body}]}}"#));
+        let runs = read_runs(&answer, "a/b")?;
+        assert_eq!(
+            runs.iter().map(|run| run.number).collect::<Vec<_>>(),
+            [3, 2, 1, 0]
+        );
+        assert_eq!(read_branches(&answer, "a/b")?, ["feat/search", "main"]);
+        assert_eq!(ask_recent("t", "ua", "a/../b"), None);
         Ok(())
     }
 

@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import type { OnlineHealth } from "../../ipc/bindings";
-import type { BuildCore } from "./builds";
 import type { MeetingsCore } from "./AgendaFrame";
 import type { FeedsCore } from "./feeds";
 import type { GithubCore } from "./github";
@@ -19,7 +18,6 @@ export interface OnlineCore {
   meetings: MeetingsCore;
   history: HistoryCore;
   latency: LatencyCore;
-  builds: BuildCore;
   weather: WeatherCore;
   /** The widgets window takes the keyboard, so a field gets the typing. */
   takeKeyboard: () => void;

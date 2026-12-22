@@ -13,7 +13,7 @@ use super::link::on_site;
 use super::{Host, Parts};
 
 pub(super) const MINUTE: i64 = 60_000;
-/// Repositories whose checks are kept: one for each CI widget.
+/// Branches whose runs are kept: one for each GitHub CI or Build status.
 const WATCHED: usize = 12;
 /// Where the account stands, for the Connect states.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -34,6 +34,7 @@ pub struct Github {
     pulls: Desk<(), Pulls>,
     repos: Desk<(), Vec<Repo>>,
     checks: Desk<(String, String), Checks>,
+    branches: Desk<String, Vec<String>>,
     stars: Desk<(), Starred>,
 }
 
@@ -57,6 +58,19 @@ impl Session {
         let answer = self.parts.net.send(request);
         match (sort(answer.as_ref(), self.now_ms()), answer) {
             (Outcome::Fresh, Some(answer)) => Ok(answer),
+            (outcome, _) => Err(outcome),
+        }
+    }
+
+    /// Asks about one repository. GitHub says 404 for one that is gone and
+    /// for one this sign-in can't see, and 403 for a part of it.
+    pub fn look(&self, request: &Request) -> Result<Answer, Outcome> {
+        let answer = self.parts.net.send(request);
+        match (sort(answer.as_ref(), self.now_ms()), answer) {
+            (Outcome::Fresh, Some(answer)) => Ok(answer),
+            (Outcome::Refused, Some(answer)) if matches!(answer.status, 403 | 404) => {
+                Err(Outcome::Missing)
+            }
             (outcome, _) => Err(outcome),
         }
     }
@@ -84,6 +98,7 @@ impl Github {
             pulls: Desk::new(1),
             repos: Desk::new(1),
             checks: Desk::new(WATCHED),
+            branches: Desk::new(WATCHED),
             stars: Desk::new(1),
         }
     }
@@ -147,6 +162,7 @@ impl Github {
         self.pulls.back_online();
         self.repos.back_online();
         self.checks.back_online();
+        self.branches.back_online();
         self.stars.back_online();
     }
 
@@ -155,6 +171,7 @@ impl Github {
         self.pulls.clear();
         self.repos.clear();
         self.checks.clear();
+        self.branches.clear();
         self.stars.clear();
     }
 
@@ -177,6 +194,13 @@ impl Github {
         let key = (repo.to_owned(), branch.to_owned());
         self.read(&self.checks, &key, 2 * MINUTE, |session| {
             github_views::checks(session, repo, branch)
+        })
+    }
+
+    /// The branches of `repo` that ran lately, the last one first.
+    pub fn branches(&self, repo: &str) -> Reading<Vec<String>> {
+        self.read(&self.branches, &repo.to_owned(), 5 * MINUTE, |session| {
+            github_views::branches(session, repo)
         })
     }
 
@@ -529,6 +553,27 @@ mod tests {
         let first = checks.value.and_then(|checks| checks.runs.first().cloned());
         assert_eq!(first.map(|run| run.check), Some(Check::Running));
         assert_eq!(checks.next_ms, NOW + MINUTE / 2);
+    }
+
+    #[test]
+    fn a_repository_that_is_gone_is_told_from_a_fault() {
+        for (status, health) in [
+            (404, Health::Missing),
+            (403, Health::Missing),
+            (500, Health::Refused),
+        ] {
+            let bench = signed_in();
+            bench.net.status.store(status, Ordering::SeqCst);
+            assert_eq!(bench.github.checks(REPO, "main").health, health);
+            assert_eq!(bench.github.branches(REPO).health, health);
+            // It still waits before the next question.
+            assert!(bench.github.checks(REPO, "main").next_ms > NOW);
+        }
+        let bench = signed_in();
+        assert_eq!(
+            bench.github.branches(REPO).value,
+            Some(vec!["main".to_owned()])
+        );
     }
 
     #[test]

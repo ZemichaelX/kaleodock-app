@@ -88,6 +88,9 @@ pub enum Outcome {
     Limited(Option<i64>),
     /// The service said no, or had a fault of its own.
     Refused,
+    /// What was asked about isn't there, or isn't this account's to see.
+    /// Only a reading that knows what a 404 means says so.
+    Missing,
     /// The service wasn't reached.
     Offline,
 }

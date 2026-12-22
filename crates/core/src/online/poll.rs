@@ -22,6 +22,8 @@ pub enum Health {
     Offline,
     Limited,
     Refused,
+    /// It isn't there, or this account may not see it.
+    Missing,
     SignedOut,
 }
 
@@ -79,6 +81,7 @@ impl Timetable {
             Outcome::SignedOut => (Health::SignedOut, 0),
             Outcome::Offline => (Health::Offline, self.back_off()),
             Outcome::Refused => (Health::Refused, self.back_off()),
+            Outcome::Missing => (Health::Missing, self.back_off()),
             Outcome::Limited(again) => {
                 let asked = again.map_or(0, |at| (at - now_ms).clamp(0, LONGEST_ASKED));
                 (Health::Limited, self.back_off().max(asked))

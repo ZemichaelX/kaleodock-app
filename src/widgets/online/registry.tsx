@@ -166,7 +166,7 @@ export const ONLINE = {
   },
   buildStatus: {
     name: "Build status",
-    Face: ({ core, ...face }) => <BuildWidget {...face} core={core.builds} takeKeyboard={core.takeKeyboard} />,
+    Face: ({ core, ...face }) => <BuildWidget {...face} core={core.github} />,
     Tile: BuildTile,
   },
 } satisfies Record<string, Entry>;

@@ -35,6 +35,7 @@ const GOOD = {
   pulls: fixture.pulls as Reading<GithubPulls>,
   repos: fixture.repos as Reading<GithubRepo[]>,
   checks: fixture.checks as Reading<GithubChecks>,
+  branches: fixture.branches as Reading<string[]>,
   stars: fixture.stars as Reading<GithubStars>,
 };
 
@@ -59,6 +60,7 @@ function fake(start: Partial<typeof GOOD> = {}) {
     pulls: vi.fn(() => Promise.resolve(answers.pulls)),
     repos: vi.fn(() => Promise.resolve(answers.repos)),
     checks: vi.fn<GithubCore["checks"]>(() => Promise.resolve(answers.checks)),
+    branches: vi.fn(() => Promise.resolve(answers.branches)),
     stars: vi.fn(() => Promise.resolve(answers.stars)),
   };
   const changed = (account: Account) => {

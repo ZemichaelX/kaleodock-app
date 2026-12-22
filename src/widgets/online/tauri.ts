@@ -26,6 +26,7 @@ export const tauriOnlineCore: OnlineCore = {
     pulls: () => commands.githubPulls(),
     repos: () => commands.githubRepos(),
     checks: (repo, branch) => commands.githubChecks(repo, branch),
+    branches: (repo) => commands.githubBranches(repo),
     stars: () => commands.githubStars(),
   },
   obs: {
@@ -95,17 +96,6 @@ export const tauriOnlineCore: OnlineCore = {
     },
     find: (address) => commands.latencyFind(address),
     backOnline: () => commands.latencyBackOnline(),
-  },
-  builds: {
-    find: (folder, command) => commands.buildFind(folder, command),
-    view: (folder, command) => commands.buildView(folder, command),
-    onChange: (listener) => events.buildChanged.listen(listener),
-    run: (folder, command) => {
-      void commands.buildRun(folder, command);
-    },
-    stop: (folder, command) => {
-      void commands.buildStop(folder, command);
-    },
   },
   weather: {
     read: (latitude, longitude) => commands.readWeather(latitude, longitude),

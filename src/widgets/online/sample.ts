@@ -13,7 +13,7 @@ const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 /** GitHub's recorded answers (kept for the tests), by the question. */
 const github = fixture as unknown as {
-  [Asked in "streak" | "pulls" | "repos" | "checks" | "stars"]: Awaited<ReturnType<GithubCore[Asked]>>;
+  [Asked in "streak" | "pulls" | "repos" | "checks" | "branches" | "stars"]: Awaited<ReturnType<GithubCore[Asked]>>;
 };
 
 /** A recorded answer as if it were read just now, and never due again. */
@@ -63,6 +63,7 @@ export const sampleOnlineCore: OnlineCore = {
     pulls: () => Promise.resolve(fresh(github.pulls)),
     repos: () => Promise.resolve(fresh(github.repos)),
     checks: () => Promise.resolve(fresh(github.checks)),
+    branches: () => Promise.resolve(fresh(github.branches)),
     stars: () => Promise.resolve(fresh(github.stars)),
   },
   obs: {

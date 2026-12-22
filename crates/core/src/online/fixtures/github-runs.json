@@ -30,7 +30,11 @@
    "cancel_url": "https://api.github.com/repos/mara-builds/fieldnote-site/actions/runs/9419",
    "rerun_url": "https://api.github.com/repos/mara-builds/fieldnote-site/actions/runs/9419",
    "previous_attempt_url": "https://api.github.com/repos/mara-builds/fieldnote-site/actions/runs/9419",
-   "workflow_url": "https://api.github.com/repos/mara-builds/fieldnote-site/actions/runs/9419"
+   "workflow_url": "https://api.github.com/repos/mara-builds/fieldnote-site/actions/runs/9419",
+   "head_repository": {
+    "name": "fieldnote-site",
+    "full_name": "mara-builds/fieldnote-site"
+   }
   },
   {
    "id": 9418,
@@ -61,7 +65,11 @@
    "cancel_url": "https://api.github.com/repos/mara-builds/fieldnote-site/actions/runs/9418",
    "rerun_url": "https://api.github.com/repos/mara-builds/fieldnote-site/actions/runs/9418",
    "previous_attempt_url": "https://api.github.com/repos/mara-builds/fieldnote-site/actions/runs/9418",
-   "workflow_url": "https://api.github.com/repos/mara-builds/fieldnote-site/actions/runs/9418"
+   "workflow_url": "https://api.github.com/repos/mara-builds/fieldnote-site/actions/runs/9418",
+   "head_repository": {
+    "name": "fieldnote-site",
+    "full_name": "mara-builds/fieldnote-site"
+   }
   },
   {
    "id": 9417,
@@ -92,7 +100,11 @@
    "cancel_url": "https://api.github.com/repos/mara-builds/fieldnote-site/actions/runs/9417",
    "rerun_url": "https://api.github.com/repos/mara-builds/fieldnote-site/actions/runs/9417",
    "previous_attempt_url": "https://api.github.com/repos/mara-builds/fieldnote-site/actions/runs/9417",
-   "workflow_url": "https://api.github.com/repos/mara-builds/fieldnote-site/actions/runs/9417"
+   "workflow_url": "https://api.github.com/repos/mara-builds/fieldnote-site/actions/runs/9417",
+   "head_repository": {
+    "name": "fieldnote-site",
+    "full_name": "mara-builds/fieldnote-site"
+   }
   },
   {
    "id": 9416,
@@ -123,7 +135,11 @@
    "cancel_url": "https://api.github.com/repos/mara-builds/fieldnote-site/actions/runs/9416",
    "rerun_url": "https://api.github.com/repos/mara-builds/fieldnote-site/actions/runs/9416",
    "previous_attempt_url": "https://api.github.com/repos/mara-builds/fieldnote-site/actions/runs/9416",
-   "workflow_url": "https://api.github.com/repos/mara-builds/fieldnote-site/actions/runs/9416"
+   "workflow_url": "https://api.github.com/repos/mara-builds/fieldnote-site/actions/runs/9416",
+   "head_repository": {
+    "name": "fieldnote-site",
+    "full_name": "mara-builds/fieldnote-site"
+   }
   }
  ]
 }

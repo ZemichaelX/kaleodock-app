@@ -1,5 +1,5 @@
 //! GitHub's commands: the user's own account, and one reading for each of
-//! its widgets (streak, pull requests, CI, stars). The token stays in the
+//! its widgets (streak, pull requests, CI, stars, build status). The token stays in the
 //! core and Windows Credential Manager; no command hands it to a page.
 //! What goes to github.com and api.github.com: `kaleo_core::online::github`.
 
@@ -205,7 +205,7 @@ impl From<Pulls> for GithubPulls {
     }
 }
 
-/// A repository the CI widget can watch, on its main branch.
+/// A repository GitHub CI and Build status can watch, on its main branch.
 #[derive(Debug, Clone, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct GithubRepo {
@@ -347,6 +347,7 @@ online_reading!(GithubStreakReading, GithubStreak);
 online_reading!(GithubPullsReading, GithubPulls);
 online_reading!(GithubReposReading, Vec<GithubRepo>);
 online_reading!(GithubChecksReading, GithubChecks);
+online_reading!(GithubBranchesReading, Vec<String>);
 online_reading!(GithubStarsReading, GithubStars);
 
 /// Runs `ask` off the UI, for it may wait on the network.
@@ -459,6 +460,18 @@ pub async fn github_checks(app: AppHandle, repo: String, branch: String) -> Gith
     .unwrap_or(GithubChecksReading::none())
 }
 
+/// The branches of `repo` that ran lately, the last one first; at most
+/// every 5 minutes.
+#[tauri::command]
+#[specta::specta]
+pub async fn github_branches(app: AppHandle, repo: String) -> GithubBranchesReading {
+    asked(app, move |github| {
+        GithubBranchesReading::of(github.branches(&repo), |branches| branches)
+    })
+    .await
+    .unwrap_or(GithubBranchesReading::none())
+}
+
 /// Stars on the user's repositories; at most every 30 minutes.
 #[tauri::command]
 #[specta::specta]
@@ -527,6 +540,7 @@ mod dock {
                 Kind::GithubPulls,
                 Kind::GithubChecks,
                 Kind::GithubStars,
+                Kind::BuildStatus,
             ]
             .into_iter()
             .any(crate::widgets::has)
@@ -645,9 +659,13 @@ mod tests {
                 github.checks("mara-builds/fieldnote-site", "main"),
                 GithubChecks::from,
             ),
+            "branches": GithubBranchesReading::of(
+                github.branches("mara-builds/fieldnote-site"),
+                |branches| branches,
+            ),
             "stars": GithubStarsReading::of(github.stars(), GithubStars::from),
         });
-        for name in ["streak", "pulls", "repos", "checks", "stars"] {
+        for name in ["streak", "pulls", "repos", "checks", "branches", "stars"] {
             assert_eq!(fresh[name]["health"], "good", "{name}");
         }
         let path = Path::new(env!("CARGO_MANIFEST_DIR"))

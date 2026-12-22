@@ -16,7 +16,6 @@
 //!   user follows, for RSS feed, Headlines and Read later.
 //! - [`rates`]: the European Central Bank's exchange rates.
 //! - [`history`]: what happened on a day, from Wikipedia.
-//! - [`builds`]: runs the user's build command; `command` is Windows' side.
 //! - [`ping`]: how long a server takes to answer, and `icmp`, which asks.
 //! - [`meeting`]: the call link in a calendar event.
 //! - [`kinds`]: which widgets are here.
@@ -25,9 +24,6 @@
 
 pub mod account;
 pub mod answer;
-pub mod builds;
-#[cfg(windows)]
-pub mod command;
 pub mod desk;
 pub mod device;
 pub mod feed;

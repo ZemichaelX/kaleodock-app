@@ -17,6 +17,7 @@ export const quietOnlineCore: OnlineCore = {
     pulls: never,
     repos: never,
     checks: never,
+    branches: never,
     stars: never,
   },
   obs: {
@@ -39,7 +40,6 @@ export const quietOnlineCore: OnlineCore = {
     open: nothing,
   },
   history: { day: never, open: nothing, backOnline: never },
-  builds: { find: never, view: never, onChange: never, run: nothing, stop: nothing },
   latency: { trend: never, find: never, backOnline: never },
   weather: { read: never, search: never, takeKeyboard: nothing },
   takeKeyboard: nothing,

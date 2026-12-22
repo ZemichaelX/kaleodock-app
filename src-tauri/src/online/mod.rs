@@ -19,6 +19,8 @@ pub enum OnlineHealth {
     Limited,
     /// It had a problem, or its answer didn't read.
     Refused,
+    /// It has no such thing, or doesn't let this account see it.
+    Missing,
     SignedOut,
 }
 
@@ -30,6 +32,7 @@ impl From<Health> for OnlineHealth {
             Health::Offline => Self::Offline,
             Health::Limited => Self::Limited,
             Health::Refused => Self::Refused,
+            Health::Missing => Self::Missing,
             Health::SignedOut => Self::SignedOut,
         }
     }
@@ -87,7 +90,6 @@ macro_rules! online_reading {
     };
 }
 
-pub mod build;
 pub mod feeds;
 pub mod github;
 pub mod history;

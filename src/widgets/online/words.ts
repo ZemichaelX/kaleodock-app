@@ -40,6 +40,8 @@ export function stale(reading: Reading<unknown>, now: number): string | null {
       return `On hold, ${old}`;
     case "refused":
       return `No answer, ${old}`;
+    case "missing":
+      return `No access, ${old}`;
     default:
       return null;
   }
@@ -54,6 +56,8 @@ export function missing(name: string, reading: Reading<unknown> | null): string 
       return `${name} asked us to slow down. Trying again later.`;
     case "refused":
       return `${name} had a problem. Trying again soon.`;
+    case "missing":
+      return `Gone from ${name}, or this sign-in can't see it.`;
     default:
       return `Reading ${name}`;
   }

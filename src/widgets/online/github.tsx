@@ -1,4 +1,4 @@
-// What the four GitHub widgets share: the core they ask
+// What the GitHub widgets share: the core they ask
 // (src-tauri/src/online/github.rs), the account in front of them, and a
 // check's mark.
 import type { ReactNode } from "react";
@@ -32,6 +32,8 @@ export interface GithubCore extends AccountCore {
   repos: () => Promise<Reading<GithubRepo[]>>;
   /** The runs on a branch of `repo` ("owner/name"). */
   checks: (repo: string, branch: string) => Promise<Reading<GithubChecks>>;
+  /** The branches of `repo` that ran lately, the last one first. */
+  branches: (repo: string) => Promise<Reading<string[]>>;
   stars: () => Promise<Reading<GithubStars>>;
 }
 
