@@ -3,7 +3,7 @@ import type { OnlineCore } from "./core";
 const never = (): Promise<never> => new Promise<never>(() => undefined);
 const nothing = () => undefined;
 
-/** A core that never answers, for tests of the pages around the online widgets. */
+/** A core that never answers: for tests of the pages around the online widgets, and under the library's previews. */
 export const quietOnlineCore: OnlineCore = {
   github: {
     account: never,

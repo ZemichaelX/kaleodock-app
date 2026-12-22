@@ -9,6 +9,7 @@ use super::account::Clock;
 use super::answer::{Answer, Body, Outcome, Request, sort};
 use super::desk::{Desk, Got, Reading};
 use super::feed::{self, Feed};
+use super::link::web;
 use super::page::{self, Page};
 use super::poll::Health;
 use super::{Host, Net};
@@ -269,8 +270,8 @@ impl Feeds {
 
     /// Opens a web page in the browser, and nothing else.
     pub fn open(&self, url: &str) {
-        if url.starts_with("https://") || url.starts_with("http://") {
-            self.host.open(url);
+        if let Some(url) = web(url) {
+            self.host.open(&url);
         }
     }
 
