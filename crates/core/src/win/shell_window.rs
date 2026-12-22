@@ -18,17 +18,18 @@ use windows::Win32::System::RemoteDesktop::{
     NOTIFY_FOR_THIS_SESSION, WTSRegisterSessionNotification, WTSUnRegisterSessionNotification,
 };
 use windows::Win32::System::SystemServices::GUID_CONSOLE_DISPLAY_STATE;
+use windows::Win32::UI::HiDpi::GetSystemMetricsForDpi;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     MOD_NOREPEAT, RegisterHotKey, UnregisterHotKey, VK_ESCAPE,
 };
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
-    DEVICE_NOTIFY_WINDOW_HANDLE, GetSystemMetrics, PBT_APMRESUMEAUTOMATIC, PBT_POWERSETTINGCHANGE,
-    PostMessageW, RegisterWindowMessageW, SET_WINDOW_POS_FLAGS, SM_CXDRAG, SM_CYDRAG,
-    SWP_HIDEWINDOW, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, WINDOWPOS, WM_ACTIVATE,
-    WM_APP, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ENDSESSION, WM_HOTKEY, WM_NCDESTROY,
-    WM_POWERBROADCAST, WM_SETTINGCHANGE, WM_SYSCOLORCHANGE, WM_WINDOWPOSCHANGED,
-    WM_WTSSESSION_CHANGE, WTS_SESSION_LOCK, WTS_SESSION_UNLOCK,
+    DEVICE_NOTIFY_WINDOW_HANDLE, PBT_APMRESUMEAUTOMATIC, PBT_POWERSETTINGCHANGE, PostMessageW,
+    RegisterWindowMessageW, SET_WINDOW_POS_FLAGS, SM_CXDRAG, SM_CYDRAG, SWP_HIDEWINDOW, SWP_NOMOVE,
+    SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, WINDOWPOS, WM_ACTIVATE, WM_APP, WM_DISPLAYCHANGE,
+    WM_DPICHANGED, WM_ENDSESSION, WM_HOTKEY, WM_NCDESTROY, WM_POWERBROADCAST, WM_SETTINGCHANGE,
+    WM_SYSCOLORCHANGE, WM_WINDOWPOSCHANGED, WM_WTSSESSION_CHANGE, WTS_SESSION_LOCK,
+    WTS_SESSION_UNLOCK,
 };
 use windows::core::w;
 
@@ -250,13 +251,17 @@ pub fn catch_escape(hwnd: HWND, on: bool) -> bool {
 }
 
 /// How far, in physical pixels, a press may move (each way) and still be a
-/// click: Windows' drag threshold, as the taskbar uses it.
+/// click: Windows' drag threshold, as the taskbar uses it, at the scale of
+/// the primary monitor (the dock's) now. Plain `GetSystemMetrics` answers
+/// at the scale Windows had when the user signed in, which is wrong once
+/// the scale changes without signing out.
 #[must_use]
 pub fn drag_threshold() -> u32 {
-    // SAFETY: GetSystemMetrics takes values only.
-    let x = unsafe { GetSystemMetrics(SM_CXDRAG) };
+    let dpi = super::monitor::primary_dpi();
+    // SAFETY: GetSystemMetricsForDpi takes values only.
+    let x = unsafe { GetSystemMetricsForDpi(SM_CXDRAG, dpi) };
     // SAFETY: as above.
-    let y = unsafe { GetSystemMetrics(SM_CYDRAG) };
+    let y = unsafe { GetSystemMetricsForDpi(SM_CYDRAG, dpi) };
     u32::try_from(x.max(y)).unwrap_or(4).max(1)
 }
 

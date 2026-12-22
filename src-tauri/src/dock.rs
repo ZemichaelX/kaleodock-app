@@ -29,14 +29,14 @@ use std::path::PathBuf;
 use std::sync::{Arc, TryLockError};
 use std::time::{Duration, Instant};
 
-use kaleo_core::appbar::{DockLayout, Edge, Rect};
+use kaleo_core::appbar::{DockLayout, Edge, Rect, area_beside};
 use kaleo_core::autohide::{Action, AutoHide, Event, STRIP_PX, Timer, edge_strip};
 use kaleo_core::recycle::Change;
 use kaleo_core::settings::{DockHide, DockSettings, SettingsStore};
 use kaleo_core::shadow::ShadowSpec;
 use kaleo_core::taskbar::TaskbarState;
 use kaleo_core::win::appbar::AppBar;
-use kaleo_core::win::monitor::primary_monitor;
+use kaleo_core::win::monitor::{self, primary_monitor};
 use kaleo_core::win::rehide::RehideHook;
 use kaleo_core::win::shadow::ShadowWindow;
 use kaleo_core::win::shell_window::{self, APPBAR_CALLBACK, ShellEvent};
@@ -72,6 +72,10 @@ const EXIT_WAIT: Duration = Duration::from_secs(3);
 /// window is shrunk back to its final size anyway after this long. The
 /// animation itself is 240 ms.
 const MOVE_TIMEOUT: Duration = Duration::from_millis(1500);
+/// How long the work area has to stay the same before the widgets move to
+/// it. Windows changes it in steps (the taskbar's room, then the dock's
+/// band), and a widget moved for a step in between would stay moved.
+const AREA_SETTLE: Duration = Duration::from_millis(500);
 
 /// If the UI never says its auto-hide slide ended, the dock goes on as if
 /// it had after this long. The springs settle in under 400 ms.
@@ -205,6 +209,10 @@ struct DockController {
     edge: Edge,
     settings: DockSettings,
     placed: Option<Placed>,
+    /// The work area the widgets and the Island were last given.
+    area: Option<Rect>,
+    /// Counts the looks at the work area asked for: only the last one runs.
+    area_looks: u64,
     /// A gap change being animated: the window spans the old and new
     /// places until the UI says the glass has arrived.
     moving: Option<(u64, Placed)>,
@@ -472,6 +480,8 @@ pub fn start(
         edge: Edge::Bottom,
         settings,
         placed: None,
+        area: None,
+        area_looks: 0,
         moving: None,
         move_count: 0,
         arrival: Arrival::Hidden,
@@ -621,6 +631,7 @@ impl DockController {
                     self.reloading = false;
                     info!("memory: the dock page drew again");
                     self.show_shadow();
+                    crate::recycle::dock_drew_again();
                 }
                 return true;
             }
@@ -718,6 +729,7 @@ impl DockController {
                 self.fullscreen = open;
                 crate::island::fullscreen(open);
                 crate::recycle::sight_changed(&self.app, Change::Fullscreen(open));
+                crate::widgets::sight_changed(Change::Fullscreen(open));
                 if let Some(appbar) = &self.appbar {
                     appbar.set_topmost(!open);
                 }
@@ -769,6 +781,8 @@ impl DockController {
                 crate::tray::settings_changed();
                 crate::widgets::settings_changed();
                 self.redraw_shadow();
+                // Also how Windows says that the work area changed.
+                self.look_at_area();
             }
             ShellEvent::Shown => self.draw_deferred_shadow(),
             ShellEvent::Locked(locked) => {
@@ -776,9 +790,11 @@ impl DockController {
                     crate::keep_awake::locked();
                 }
                 crate::recycle::sight_changed(&self.app, Change::Locked(locked));
+                crate::widgets::sight_changed(Change::Locked(locked));
             }
             ShellEvent::Display(on) => {
                 crate::recycle::sight_changed(&self.app, Change::Display(on));
+                crate::widgets::sight_changed(Change::Display(on));
             }
             ShellEvent::DragEscape => {
                 // Esc is given back at once: even if the UI never answers,
@@ -867,6 +883,9 @@ impl DockController {
         let Some(placed) = self.layout() else {
             return;
         };
+        // The band may be new although the dock stays where it is: that is
+        // how it goes at every start, once the taskbar is hidden.
+        self.look_at_area();
         if !was_moving
             && self
                 .placed
@@ -887,11 +906,57 @@ impl DockController {
         self.clipped = None;
         self.apply_reach();
         crate::tone::placed(placed.monitor, placed.glass);
-        crate::widgets::area_changed(placed.monitor, placed.scale);
-        crate::island::area_changed(placed.monitor, placed.glass, placed.scale);
+        let beside = area_beside(placed.monitor, self.edge, placed.layout.reserved());
+        // Before the taskbar is hidden Windows still counts its room, not
+        // the dock's: the widgets go where they will be, as the dock does.
+        let area = if self.arrival == Arrival::TookOver {
+            monitor::work_area(placed.monitor).unwrap_or(beside)
+        } else {
+            beside
+        };
+        self.tell_area(area, &placed);
         self.draw_shadow(&placed);
         self.show_shadow();
         self.publish(&placed, window, 0);
+    }
+
+    /// Gives the widgets and the Island the work area.
+    fn tell_area(&mut self, area: Rect, placed: &Placed) {
+        self.area = Some(area);
+        crate::widgets::area_changed(area, placed.scale);
+        crate::island::area_changed(area, placed.glass, placed.scale);
+    }
+
+    /// Looks at the work area once Windows has finished changing it.
+    fn look_at_area(&mut self) {
+        if self.arrival != Arrival::TookOver {
+            return;
+        }
+        self.area_looks += 1;
+        let look = self.area_looks;
+        let app = self.app.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(AREA_SETTLE).await;
+            let _ = app.run_on_main_thread(move || with_dock(|dock| dock.area_settled(look)));
+        });
+    }
+
+    fn area_settled(&mut self, look: u64) {
+        let Some(placed) = self.placed.filter(|_| look == self.area_looks) else {
+            return;
+        };
+        // Explorer is away, or the taskbar is being hidden or put back: the
+        // dock is placed again after that, which looks again.
+        if self.taskbar_state().is_none() || taskbar_guard::windows::primary_taskbar().is_none() {
+            return;
+        }
+        let Some(area) = monitor::work_area(placed.monitor) else {
+            return;
+        };
+        if self.area != Some(area) {
+            info!(?area, "dock: the work area changed");
+            self.tell_area(area, &placed);
+        }
     }
 
     /// Applies dock settings changed on disk. Turning "Keep windows clear of

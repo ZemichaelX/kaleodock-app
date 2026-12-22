@@ -284,8 +284,9 @@ GPU, utility, crash handler).
 The hour-long memory runs (`memory-soak` in CI) read all four every 5
 minutes, idle and in use, and also with the dock in use (the pointer on it,
 the Control Center open) at minute 0, 10 and 60. They fail on any reading of
-the first two at or over 150 MB, or if memory still rises over the last 20
-minutes.
+the private working set (Task Manager's Memory) at or over 150 MB, if idle
+private bytes grow by more than 10 MB from minute 5 to minute 60, or if
+memory still rises over the last 20 minutes (decisions.md, memory budget).
 
 ### Start-up and idle cost of what ships
 
@@ -552,9 +553,14 @@ When it runs. All of these at once, and nothing polls:
   minutes while it stays out of sight (a long night locked, a kiosk page
   that stays full screen).
 
-How. Every web view goes to `about:blank`, a different site, so the old
-renderer holds no page and exits; a kernel wait on its process handle says
-when (5 s at most). Then every page loads its own page again, in a new
+How. Every web view goes to `about:blank`, then the app ends the old
+renderer (`TerminateProcess` on its own child, exit code 1, which WebView2
+reports as ended, not crashed); a kernel wait on its process handle says
+when (5 s at most). Leaving alone never ended it: a blank page stays in the
+process it left, and with one shared renderer (`--renderer-process-limit=1`,
+`--process-per-site`) there is no other process to move to. The first
+Windows run of the recycle job showed that (22 Dec 2026: 5 of 5 skipped,
+the old process stayed). Then every page loads its own page again, in a new
 renderer, and asks the core for its state as it does on any load (apps and
 icons, placement, tray, Control Center, solid look, panel, menu, previews,
 tooltip). Windows keep their visibility; nothing touches the taskbar or its
@@ -563,7 +569,15 @@ ms=Z` with the old and new process ids, or `memory: recycle skipped
 (reason)`.
 
 Why it's invisible. It only starts behind the lock screen, a dark display,
-a full-screen app or a dock the app hid, with nothing open on the dock. If
+a full-screen app or a dock the app hid, with nothing open on the dock.
+The end, the reload and the reloaded dock page's first frame all happen
+while the dock is still out of sight: the recycle waits (10 s at most) for
+the page to report it drew and logs `memory: the reloaded dock page drew
+drawn_ms=N drawn_unseen=true`. The recycle job fails if any run says
+`drawn_unseen=false`, and its `real-lock` run locks and unlocks the
+session for real and checks every grab from the first one of the desktop.
+WebView2's own `TrySuspend` with the Low target is measured beside the
+recycle (`suspend-compare.ps1`). If
 the dock comes back in sight while the pages are blank, the recycle still
 finishes: the old process normally exits soon after the pages leave (the
 recycled line's `ms` says how soon), and the wait for it is cut to 1 s
@@ -576,7 +590,43 @@ reloaded page reports a frame drawn (the same report the first start
 waits for, `dock_ready`). Whoever hides the dock window (auto-hide) must
 show it again the same way. If anything fails (no process list, a process
 that can't be watched or doesn't exit, a page that won't leave), every
-page that left loads again and the recycle is logged as skipped.
+page that left loads again and the recycle is logged as skipped. A page
+that won't leave keeps its process: the app ends it only once every page
+has left.
+
+When the page process ends on its own (`page_crash.rs`, the rule in
+`kaleo_core::page_crash`). Every web view listens for WebView2's
+`ProcessFailed`. If the page process ends (a crash, or something else ending
+it), each page loads again in a new one. More than 3 crashes in 10 minutes,
+or WebView2's browser process ending (every web view goes with it), and the
+app quits through its usual exit, which puts the Windows taskbar back: a
+dock that can't stay drawn must never leave the user without a taskbar.
+
+Which process ended. WebView2's report doesn't name it, so the app holds a
+handle on every page process (taken when WebView2 says its processes
+changed) and, on each report, looks which of them exited and with what exit
+code. Only the exact processes the recycle ended, with its exit code (1),
+are the recycle's own and never count; any other page process ending is a
+crash and counts, however soon after a recycle. No time window decides it.
+One ending told to every web view is judged once: a report that finds no
+newly exited process is the same ending as the last. A crash counts once
+however many page processes it ends: Windows can mark a killed process
+ended only after the first web view has been told, so a later report finds
+it then. A process that was already running when a crash was counted ends
+as part of that crash; one started after it (the pages loaded again) counts
+anew. This too goes by process, not by time. Counting may pass a crash
+over; loading the page again never does (`page_crash::act`): every report
+loads its page again unless the app quits or the page is the recycle's
+blank, which the recycle loads itself. A report judged as the recycle's on
+a page the recycle hasn't blanked loads that page again without counting.
+CI (taskbar safety): one page process crashes, 30 s later every process
+from the start ends (the dock's original among them): the dock page comes
+back, the taskbar stays hidden, the late end isn't counted, and two more
+whole crashes don't quit. Ten recycles in a row
+must never quit the app (the recycle job runs ten and fails on any crash
+line or a shown taskbar), and a crash of the new page process seconds after
+a recycle must count (the job's last step kills it). Helper processes (GPU,
+utility) only log: WebView2 starts them again itself.
 
 CI (`recycle` job, `scripts/ci/recycle.ps1`, run twice): the bench
 build's `recycle-now` stands in for the lock (a named event, threshold
@@ -781,10 +831,11 @@ Nothing polls. Every reaction starts from a Windows event:
 | `ABN_FULLSCREENAPP` | dock window subclass | Dock steps behind the full-screen app, returns after |
 | `TaskbarCreated` (Explorer restarted) | dock window subclass | Re-registers the AppBar, hides the new taskbar, re-hooks it. A dock that started before Explorer (early at sign-in) does its first hide here |
 | `EVENT_OBJECT_SHOW` on the taskbar | WinEvent hook (out of context) | Hides it again. Shown more than 10 times in 5 s (another taskbar tool fighting us), it is left visible for 30 s, then hidden again, so neither spins nor gives up for good (`kaleo_core::taskbar::ShowRate`) |
+| Another window in front, minimised, restored or cloaked; the one over the desktop (or in front) moves, hides or closes | the `cover` thread, only while widgets are on the desktop | Looks whether an opaque app window hides the widgets' whole area (`kaleo_core::cover`). Cloaked windows, tool windows, see-through ones (overlays) and topmost ones that aren't a full-screen game don't count. If so, or if the session is locked or the screen off, the widgets' page is told it is hidden (the controller's `IsVisible`), so its clocks and readings stop; it is told otherwise as soon as they can be seen. Covering waits 500 ms for the windows to settle, uncovering doesn't. What rings or reminds is kept in the core and goes on |
 | `WM_DISPLAYCHANGE`, `WM_DPICHANGED` | dock window subclass | Re-claims the band at the new size and scale |
 | `PBT_APMRESUMEAUTOMATIC` | dock window subclass | Re-asserts the hide and the band after sleep |
 | `WM_ENDSESSION` | dock window subclass | Restores the taskbar before sign-out or shutdown |
-| `WM_SETTINGCHANGE`, `WM_SYSCOLORCHANGE` | dock window subclass | Transparency effects and the clock's format are read again; if they changed, every surface turns solid or back to glass. The tone looks at the wallpaper again (a new wallpaper, a slideshow step and a new app theme all arrive this way); the shadow is redrawn if its look changed and hidden in high contrast |
+| `WM_SETTINGCHANGE`, `WM_SYSCOLORCHANGE` | dock window subclass | Transparency effects and the clock's format are read again; if they changed, every surface turns solid or back to glass. The tone looks at the wallpaper again (a new wallpaper, a slideshow step and a new app theme all arrive this way); the shadow is redrawn if its look changed and hidden in high contrast. A new work area arrives this way too: 0.5 s after the last change (and after each claim of the band) the widgets and the Island move to it |
 | Battery level or power source changes | power callback, to the tray thread | The battery tile is read again |
 | WLAN notification, `NetworkStatusChanged` | the tray thread | The Wi-Fi tile is read again |
 | Default playback device changes, volume or mute changes | Core Audio callbacks, to the tray thread | The sound tile is read again |

@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { WidgetsView } from "../ipc/bindings";
 import type { WidgetsCore } from "../ipc/core";
 import { Desktop } from "./Desktop";
@@ -287,5 +287,72 @@ describe("A widget waiting for room", () => {
     const kinds = Object.keys(LOCAL) as LocalKind[];
     expect(telling.length).toBeGreaterThan(0);
     expect(kinds.filter(worksUnseen)).toHaveLength(telling.length);
+  });
+});
+
+describe("A desktop nobody can see", () => {
+  // What WebView2 does when the core sets the controller's IsVisible.
+  function seen(yes: boolean) {
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue(yes ? "visible" : "hidden");
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+  }
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+    window.localStorage.clear();
+  });
+
+  it("stops its clocks and readings, and catches up at once when it is seen", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 11, 5, 21, 27, 10));
+    const { core } = await mounted({
+      ...base,
+      items: [
+        { id: 1, kind: "analogClock", size: "M", x: 24, y: 24 },
+        { id: 2, kind: "memory", size: "S", x: 384, y: 24 },
+        { id: 3, kind: "cpu", size: "S", x: 564, y: 24 },
+        { id: 4, kind: "battery", size: "M", x: 24, y: 204 },
+      ],
+    });
+    const reads = () => core.readMemory.mock.calls.length + core.readCpu.mock.calls.length + core.readBattery.mock.calls.length;
+    const clock = screen.getByRole("group", { name: "Analog clock widget" });
+    const before = reads();
+    await act(() => vi.advanceTimersByTimeAsync(10_000));
+    expect(reads()).toBeGreaterThan(before);
+    expect(clock.textContent).toContain("21:27");
+
+    seen(false);
+    await act(() => vi.advanceTimersByTimeAsync(3_000));
+    const covered = reads();
+    const face = clock.innerHTML;
+    await act(() => vi.advanceTimersByTimeAsync(60 * 60_000));
+    expect(reads()).toBe(covered);
+    expect(clock.innerHTML).toBe(face);
+
+    // No timer runs in between: this is the first thing it does.
+    seen(true);
+    expect(reads()).toBe(covered + 3);
+    expect(clock.textContent).toContain("22:27");
+  });
+
+  it("keeps the core told of an alarm however long it stays covered", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 11, 5, 21, 27));
+    const list = [{ id: 1, at: 420, days: [0, 1, 2, 3, 4, 5, 6], name: "", on: true, once: null }];
+    window.localStorage.setItem("kd.alarms.7", JSON.stringify({ list, stopped: 0, snoozed: null }));
+    const told: number[][] = [];
+    const setRings = vi.fn((_widget: number, rings: readonly { at: number }[]) => {
+      told.push(rings.map(({ at }) => at));
+      return Promise.resolve();
+    });
+    const { core } = fakeCore({ ...base, items: [{ id: 7, kind: "alarm", size: "S", x: 24, y: 24 }] });
+    render(<Desktop core={{ ...core, local: { ...core.local, setRings } }} />);
+    await act(() => vi.advanceTimersByTimeAsync(100));
+    seen(false);
+    await act(() => vi.advanceTimersByTimeAsync(10 * 24 * 60 * 60_000));
+    expect(told.at(-1)).toContain(new Date(2026, 11, 16, 7).getTime());
   });
 });
