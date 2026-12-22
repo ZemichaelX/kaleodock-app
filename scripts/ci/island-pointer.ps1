@@ -236,13 +236,45 @@ public static class Inject {
         } finally { CloseHandle(process); }
     }
 
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool SaferCreateLevel(uint scope, uint level, uint open, out IntPtr handle, IntPtr reserved);
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool SaferComputeTokenFromLevel(IntPtr handle, IntPtr inToken, out IntPtr outToken, uint flags, IntPtr reserved);
+    [DllImport("advapi32.dll")] static extern bool SaferCloseLevel(IntPtr handle);
+
+    /// Whether a process's token is an elevated one; -1 unknown.
+    public static int Elevated(int pid) {
+        IntPtr process = OpenProcess(0x1000, false, pid);
+        if (process == IntPtr.Zero) return -1;
+        try {
+            IntPtr token;
+            if (!OpenProcessToken(process, 0x8, out token)) return -1;
+            try {
+                IntPtr buffer = Marshal.AllocHGlobal(4);
+                try {
+                    int needed;
+                    if (!GetTokenInformation(token, 20, buffer, 4, out needed)) return -1; // TokenElevation
+                    return Marshal.ReadInt32(buffer) != 0 ? 1 : 0;
+                } finally { Marshal.FreeHGlobal(buffer); }
+            } finally { CloseHandle(token); }
+        } finally { CloseHandle(process); }
+    }
+
     /// Starts `exe` at medium integrity, with this process's environment.
+    /// `limited`: with the token Windows gives a program that is not run
+    /// as administrator (the administrators group for refusals only, the
+    /// extra privileges gone), as `runas /trustlevel:0x20000` makes it.
+    /// Otherwise this process's own token with only its level lowered.
     /// Its process id, or the negative of Windows' error.
-    public static int StartMedium(string exe) {
+    public static int StartMedium(string exe, bool limited) {
         IntPtr own, lowered, sid;
         if (!OpenProcessToken(GetCurrentProcess(), 0xF01FF, out own)) return -Marshal.GetLastWin32Error(); // TOKEN_ALL_ACCESS
         try {
-            if (!DuplicateTokenEx(own, 0xF01FF, IntPtr.Zero, 2, 1, out lowered)) return -Marshal.GetLastWin32Error(); // impersonation, primary
+            if (limited) {
+                IntPtr level;
+                if (!SaferCreateLevel(2, 0x20000, 1, out level, IntPtr.Zero)) return -Marshal.GetLastWin32Error(); // user scope, normal user, open
+                try {
+                    if (!SaferComputeTokenFromLevel(level, IntPtr.Zero, out lowered, 0, IntPtr.Zero)) return -Marshal.GetLastWin32Error();
+                } finally { SaferCloseLevel(level); }
+            } else if (!DuplicateTokenEx(own, 0xF01FF, IntPtr.Zero, 2, 1, out lowered)) return -Marshal.GetLastWin32Error(); // impersonation, primary
             try {
                 if (!ConvertStringSidToSidW("S-1-16-8192", out sid)) return -Marshal.GetLastWin32Error(); // medium
                 var label = new TOKEN_MANDATORY_LABEL();
@@ -872,11 +904,27 @@ function Test-Button($Compact) {
     Move-Pointer $Compact.AwayX $Compact.AwayY
 }
 
+# The web view browser processes that are running now: for each, which exe
+# it serves (the shipped dock or the measurement one), its data folder,
+# its options, and its integrity level. Two docks may not share one
+# browser process with different options, nor one with other rights.
+function Get-WebViewOwners {
+    $found = @(Get-CimInstance Win32_Process -Filter "Name = 'msedgewebview2.exe'" -ErrorAction SilentlyContinue |
+        Where-Object { $_.CommandLine -and $_.CommandLine -notmatch '--type=' })
+    return @($found | ForEach-Object {
+            $line = $_.CommandLine
+            $exe = if ($line -match '--webview-exe-name=("[^"]+"|\S+)') { $Matches[1].Trim('"') } else { 'unknown exe' }
+            $data = if ($line -match '--user-data-dir=("[^"]+"|\S+)') { $Matches[1].Trim('"') } else { 'unknown folder' }
+            $options = @([regex]::Matches($line, '--(disable-features|enable-features|renderer-process-limit|js-flags|lang|disable-gpu\S*|process-per-\S+|single-process)(=("[^"]+"|\S+))?') | ForEach-Object { $_.Value }) -join ' '
+            "pid $($_.ProcessId), for $exe, at $((Get-Level $_.ProcessId).Name) integrity, data $data, options: $options"
+        })
+}
+
 # The dock at medium integrity, as Start-Dock starts it otherwise.
-function Start-LoweredDock([string]$Exe, [string]$Bench) {
+function Start-LoweredDock([string]$Exe, [string]$Bench, [bool]$Limited = $true) {
     $offset = Get-LogLength
     $env:KALEO_BENCH = $Bench
-    try { $id = [KaleoCi.Inject]::StartMedium($Exe) } finally { Remove-Item Env:\KALEO_BENCH -ErrorAction SilentlyContinue }
+    try { $id = [KaleoCi.Inject]::StartMedium($Exe, $Limited) } finally { Remove-Item Env:\KALEO_BENCH -ErrorAction SilentlyContinue }
     if ($id -le 0) { throw "the dock could not be started at medium integrity (Windows' error $(-$id))" }
     Wait-Until -TimeoutMs 30000 -What 'dock visible log line' -Condition { (Read-LogSince $offset) -match 'dock_visible_ms=(\d+)' } | Out-Null
     return [pscustomobject]@{ Process = (Get-Process -Id $id) }
@@ -886,7 +934,8 @@ $levels = @{ 0x1000 = 'low'; 0x2000 = 'medium'; 0x3000 = 'high'; 0x4000 = 'syste
 function Get-Level([int]$Id) {
     $level = [KaleoCi.Inject]::Integrity($Id)
     $name = if ($levels.ContainsKey($level)) { $levels[$level] } else { 'unknown' }
-    return [pscustomobject]@{ Level = $level; Name = $name }
+    $elevated = switch ([KaleoCi.Inject]::Elevated($Id)) { 1 { 'an elevated token' } 0 { 'a token that is not elevated' } default { 'a token of unknown kind' } }
+    return [pscustomobject]@{ Level = $level; Name = $name; Token = $elevated }
 }
 
 $dock = Join-Path $BenchDir 'kaleo-dock-bench.exe'
@@ -947,6 +996,9 @@ try {
         $acl | Set-Content (Join-Path $OutDir 'acl.txt')
         $webViews = { @(Get-Process msedgewebview2 -ErrorAction SilentlyContinue) }
         $levelsOf = { param($Processes) (@($Processes | ForEach-Object { (Get-Level $_.Id).Name } | Sort-Object -Unique) -join ', ') }
+        $owners = @(Get-WebViewOwners)
+        $owners | Set-Content (Join-Path $OutDir 'webviews.txt')
+        Note "Before the lowered start: $($owners.Count) web view browser process(es) running$(if ($owners.Count) { ': ' + ($owners -join ' | ') })."
         $left = & $webViews
         Note "Before the lowered start: $($left.Count) web view process(es) left by earlier copies$(if ($left.Count) { ", at $(& $levelsOf $left) integrity" })."
         $clock = [Diagnostics.Stopwatch]::StartNew()
@@ -970,13 +1022,35 @@ try {
             $script:logStart = $logStart
             $script:checkOffset = 0
             $bench = 'renderer-limit,quiet-auto,recycle-now,island-hang'
-            $started = if ($Lowered) { Start-LoweredDock $dock $bench } else { Start-Dock $dock $bench }
+            $owners = @(Get-WebViewOwners)
+            Write-Host "$percent%: before the dock starts, $($owners.Count) web view browser process(es) are running."
+            $owners | ForEach-Object { Write-Host "    $_" }
+            $started = if (-not $Lowered) {
+                Start-Dock $dock $bench
+            } else {
+                # A program that is not run as administrator has a limited
+                # token; that is what the dock gets here. If it can't
+                # start with it, the other kind is tried (this process's
+                # own token, only its level lowered), to tell which the
+                # web view refuses.
+                try {
+                    Start-LoweredDock $dock $bench $true
+                } catch {
+                    Note "$percent%: with a limited token the dock did not start ($($_.Exception.Message)). Trying this process's own token with only its level lowered."
+                    Get-IslandLog $logStart | Out-Null
+                    @((Read-LogSince $logStart) -split "`n" | Where-Object { $_ -match 'WARN|ERROR' } | Select-Object -Last 8) | ForEach-Object { Write-Host "      $(($_ -replace '^\S+\s+', '').Trim())" }
+                    Get-Process kaleo-dock-bench -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue }
+                    Start-Sleep -Seconds 3
+                    $failures.Add("$percent%: the dock did not start with the limited token of a program not run as administrator")
+                    Start-LoweredDock $dock $bench $false
+                }
+            }
             $process = $started.Process
             # Who may take what: Windows keeps a lower process out of what
             # the pointer does on a higher one's window.
             $ours = Get-Level $process.Id
             $behind = Get-Level $backdrop.Id
-            Note "$percent%: the dock runs at $($ours.Name) integrity (0x$('{0:x}' -f $ours.Level)), the window behind at $($behind.Name) (0x$('{0:x}' -f $behind.Level))."
+            Note "$percent%: the dock runs at $($ours.Name) integrity (0x$('{0:x}' -f $ours.Level)) with $($ours.Token), the window behind at $($behind.Name) (0x$('{0:x}' -f $behind.Level)) with $($behind.Token)."
             if ($Lowered -and ($ours.Level -lt 0 -or $behind.Level -lt 0 -or $ours.Level -ge $behind.Level)) {
                 $failures.Add("$percent%: the dock is not at a lower integrity level than the window behind, so an admin's window behind was not tested")
             }
@@ -1085,7 +1159,12 @@ try {
                 Wait-Until -TimeoutMs 30000 -What "the recycle's log line" -Condition {
                     (Read-LogSince $offset) -match 'memory: (recycled page process|recycle skipped)'
                 } | Out-Null
-                if ((Read-LogSince $offset) -notmatch 'memory: recycled page process') { throw 'the recycle was skipped' }
+                $recycle = @((Read-LogSince $offset) -split "`n" | Where-Object { $_ -match 'memory: (recycled page process|recycle skipped)' })
+                if ("$($recycle[-1])" -notmatch 'memory: recycled page process') {
+                    $why = if ("$($recycle[-1])" -match 'recycle skipped \((.*)\)') { $Matches[1] } else { 'no reason in the log' }
+                    $failures.Add("$percent% the recycle was skipped: $why")
+                    Note "$percent%: the recycle was skipped: $why"
+                }
             } finally {
                 Send-Bench 'KaleoBenchUnlock'
             }
@@ -1102,9 +1181,17 @@ try {
             Test-Button $again
 
             if ($process.HasExited) { $failures.Add("$percent%: the dock exited") }
+        } catch {
+            $failures.Add("$percent%: stopped: $($_.Exception.Message)")
+            Note "$percent%: stopped: $($_.Exception.Message)"
         } finally {
             Move-Pointer 5 ([int]([KaleoCi.Native]::GetSystemMetrics(1) / 2))
             Start-Sleep -Seconds 1
+            # What the app's log says of this scale that a reader of the
+            # job needs: warnings, errors, the recycle, the calendar.
+            $told = @((Read-LogSince $logStart) -split "`n" | Where-Object { $_ -match 'WARN|ERROR|memory: rec|calendar:|agenda' } | ForEach-Object { ($_ -replace '^\S+\s+', '').Trim() })
+            if ($told.Count -gt 40) { $told = @("... ($($told.Count - 40) earlier lines left out)") + @($told[-40..-1]) }
+            if ($told.Count) { Write-Host "$percent%: from the app's log:"; $told | ForEach-Object { Write-Host "      $_" } }
             if ((Read-LogSince $logStart) -match 'island: hook') { $failures.Add("$percent%: the log speaks of a mouse hook: there must be none") }
             # The app's whole log of this scale, with the job's artifacts.
             try { [IO.File]::WriteAllText((Join-Path $OutDir "kaleo-$percent.log"), (Read-LogSince $logStart)) } catch { Write-Host "the app's log was not saved: $($_.Exception.Message)" }
