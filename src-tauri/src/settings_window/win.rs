@@ -139,16 +139,30 @@ pub fn change(app: &AppHandle, change: SettingChange) {
     }
 }
 
-/// Opens the window, or brings it forward.
+/// Opens the window, or brings it forward as it was.
 pub fn open(app: &AppHandle) {
+    open_page(app, None);
+}
+
+/// Opens the window at the widget library.
+pub fn open_library(app: &AppHandle) {
+    open_page(app, Some("widgets"));
+}
+
+fn open_page(app: &AppHandle, page: Option<&'static str>) {
     let _ = APP.set(app.clone());
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
-        if window().is_some() {
-            come_forward();
-        } else {
-            create(&handle);
+        let Some((window, _)) = window() else {
+            create(&handle, page.unwrap_or("general"));
+            return;
+        };
+        if let Some(page) = page
+            && let Err(err) = window.eval(format!("location.hash = \"{page}\""))
+        {
+            warn!(%err, page, "settings window: it stays on its page");
         }
+        come_forward();
     });
 }
 
@@ -167,7 +181,7 @@ fn middle(area: Rect, scale: f64) -> Rect {
     }
 }
 
-fn create(app: &AppHandle) {
+fn create(app: &AppHandle, page: &str) {
     let Some((screen, scale)) = monitor::primary_monitor() else {
         warn!("settings window: no main screen");
         return;
@@ -179,7 +193,7 @@ fn create(app: &AppHandle) {
     let builder = crate::surfaces::builder(
         app,
         LABEL,
-        "index.html?view=settings",
+        &format!("index.html?view=settings#{page}"),
         "Kaleo Dock settings",
     )
     .always_on_top(false)

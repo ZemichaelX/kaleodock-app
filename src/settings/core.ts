@@ -1,6 +1,7 @@
 // What the Settings window needs from the core. The window's own types
 // live here so its pages and tests don't depend on how the core is reached
 // (src/ipc/core.ts fills this in).
+import type { LibraryCore } from "../library/core";
 import type { LicenseLink, LicenseView } from "../ipc/bindings";
 
 export type HideChoice = "never" | "always";
@@ -42,6 +43,7 @@ export interface SettingsCore {
   minimise: () => void;
   close: () => void;
   copyDiagnostics: () => void;
+  library: LibraryCore;
   license: {
     read: () => Promise<LicenseView>;
     listen: (next: (view: LicenseView) => void) => Promise<() => void>;

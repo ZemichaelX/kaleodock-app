@@ -46,6 +46,12 @@ function fakeCore(view = saved, license = trial, freed = true) {
     minimise: vi.fn(),
     close: vi.fn(),
     copyDiagnostics: vi.fn(),
+    library: {
+      read: vi.fn(() => Promise.resolve(null)),
+      listen: vi.fn(() => Promise.resolve(() => undefined)),
+      add: vi.fn(),
+      Face: () => null,
+    },
     license: {
       read: vi.fn(() => Promise.resolve(license)),
       listen: vi.fn(() => Promise.resolve(() => undefined)),
@@ -92,6 +98,15 @@ describe("Settings window", () => {
     window.history.replaceState(null, "", "#license");
     await open();
     expect(screen.getByRole("heading", { name: "License" })).toBeTruthy();
+  });
+
+  it("goes to the page the dock's menu asks for", async () => {
+    await open();
+    act(() => {
+      window.history.replaceState(null, "", "#dock");
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+    });
+    expect(screen.getByRole("heading", { name: "Dock" })).toBeTruthy();
   });
 
   it("takes the tone the core picked", async () => {

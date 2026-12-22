@@ -84,47 +84,62 @@ export function ToggleRow({
   );
 }
 
-/** A row whose control is a set of segments (Figma 59:103, Accent). */
-export function ChoiceRow<T extends string>({
-  title,
-  text,
-  options,
-  value,
-  onChange,
-}: {
-  title: string;
-  text: string;
+interface SegmentsProps<T extends string> {
   options: readonly { value: T; label: string }[];
   value: T;
   onChange: (value: T) => void;
+}
+
+/** A set of segments (Figma 59:103, Accent), native radios underneath. */
+export function Segments<T extends string>({
+  options,
+  value,
+  onChange,
+  label,
+  labelledby,
+  describedby,
+}: SegmentsProps<T> & {
+  label?: string;
+  labelledby?: string;
+  describedby?: string;
 }) {
   const name = useId();
+  return (
+    <div
+      className="kd-set-segments"
+      role="radiogroup"
+      aria-label={label}
+      aria-labelledby={labelledby}
+      aria-describedby={describedby}
+    >
+      {options.map((option) => (
+        <label key={option.value} className="kd-set-segment">
+          <input
+            type="radio"
+            name={name}
+            checked={option.value === value}
+            onChange={() => {
+              onChange(option.value);
+            }}
+          />
+          <span>{option.label}</span>
+        </label>
+      ))}
+    </div>
+  );
+}
+
+/** A row whose control is a set of segments. */
+export function ChoiceRow<T extends string>({
+  title,
+  text,
+  ...segments
+}: SegmentsProps<T> & { title: string; text: string }) {
   return (
     <Row
       title={title}
       text={text}
-      control={({ labelledby, describedby }) => (
-        <div
-          className="kd-set-segments"
-          role="radiogroup"
-          aria-labelledby={labelledby}
-          aria-describedby={describedby}
-        >
-          {options.map((option) => (
-            <label key={option.value} className="kd-set-segment">
-              <input
-                type="radio"
-                name={name}
-                checked={option.value === value}
-                onChange={() => {
-                  onChange(option.value);
-                }}
-              />
-              <span>{option.label}</span>
-            </label>
-          ))}
-        </div>
-      )}
+      control={(names) => <Segments {...segments} {...names} />}
     />
   );
 }

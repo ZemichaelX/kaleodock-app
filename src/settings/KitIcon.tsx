@@ -1,12 +1,28 @@
 import about from "../../design/kitset/svg/kitset-info-line-16.svg";
+import back from "../../design/kitset/svg/kitset-chevron-left-line-16.svg";
+import bulb from "../../design/kitset/svg/kitset-bulb-line-16.svg";
 import cart from "../../design/kitset/svg/kitset-cart-line-16.svg";
 import key from "../../design/kitset/svg/kitset-key-line-16.svg";
 import keyboard from "../../design/kitset/svg/kitset-keyboard-line-16.svg";
 import minus from "../../design/kitset/svg/kitset-minus-line-16.svg";
 import monitor from "../../design/kitset/svg/kitset-monitor-line-16.svg";
+import search from "../../design/kitset/svg/kitset-search-line-16.svg";
 import sliders from "../../design/kitset/svg/kitset-sliders-line-16.svg";
+import widgets from "../../design/kitset/svg/kitset-apps-line-16.svg";
 
-const FILES = { about, cart, key, keyboard, minus, monitor, sliders } as const;
+const FILES = {
+  about,
+  back,
+  bulb,
+  cart,
+  key,
+  keyboard,
+  minus,
+  monitor,
+  search,
+  sliders,
+  widgets,
+} as const;
 
 export type KitIconName = keyof typeof FILES;
 

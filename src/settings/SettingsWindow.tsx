@@ -2,6 +2,7 @@ import type { ComponentType, PointerEvent as ReactPointerEvent } from "react";
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "../design/Icon";
 import { useCoreValue } from "../ipc/useCoreValue";
+import { WidgetLibrary } from "../library/WidgetLibrary";
 import fan from "../license/fan.svg";
 import type { SettingsCore } from "./core";
 import type { KitIconName } from "./KitIcon";
@@ -23,14 +24,25 @@ interface Page {
   Content: ComponentType<PageProps>;
 }
 
+function WidgetsPage({ core }: PageProps) {
+  return (
+    <WidgetLibrary
+      core={core.library}
+      onRequest={() => {
+        core.license.open("support");
+      }}
+    />
+  );
+}
+
 /**
- * The sidebar, in Figma's order (653:47347). Scenes, Glass, Widgets,
- * Wallpapers, Smart moments and Send feedback join it with the parts of the
+ * The sidebar, in Figma's order (653:47347). Scenes, Glass, Wallpapers, Smart moments and Send feedback join it with the parts of the
  * app they set: a page that changes nothing never shows.
  */
 const PAGES: readonly [Page, ...Page[]] = [
   { id: "general", label: "General", icon: "sliders", Content: GeneralPage },
   { id: "dock", label: "Dock", icon: "monitor", Content: DockPage },
+  { id: "widgets", label: "Widgets", icon: "widgets", Content: WidgetsPage },
   { id: "keyboard", label: "Keyboard", icon: "keyboard", Content: KeyboardPage },
   { id: "license", label: "License", icon: "key", Content: LicensePage },
   { id: "about", label: "About", icon: "about", Content: AboutPage },
@@ -97,6 +109,17 @@ export function SettingsWindow({ core }: { core: SettingsCore }) {
       window.removeEventListener("keydown", onKey);
     };
   }, [core]);
+
+  // The dock's menu opens a page by its address, the window open or not.
+  useEffect(() => {
+    const onHash = () => {
+      setPage(pageInAddress());
+    };
+    window.addEventListener("hashchange", onHash);
+    return () => {
+      window.removeEventListener("hashchange", onHash);
+    };
+  }, []);
 
   if (!view) return null;
   const go = (next: Page) => {

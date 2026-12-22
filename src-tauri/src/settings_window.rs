@@ -17,7 +17,7 @@ use crate::ipc::DockSizeName;
 #[cfg(windows)]
 mod win;
 #[cfg(windows)]
-pub use win::open;
+pub use win::{open, open_library};
 
 /// When the dock hides itself, as the page names it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
