@@ -43,12 +43,8 @@ export interface FaceProps {
 interface Entry {
   /** As the menus and Narrator say it. */
   name: string;
-  /**
-   * Not there until the widget is built; menus don't offer it before
-   * (crates/core/src/online/kinds.rs `ready`).
-   */
-  Face?: (props: FaceProps) => ReactNode;
-  Tile?: (props: TileProps) => ReactNode;
+  Face: (props: FaceProps) => ReactNode;
+  Tile: (props: TileProps) => ReactNode;
 }
 
 /** Every widget of this folder, by its kind (kaleo-core widgets.rs `WidgetKind`). */
@@ -118,7 +114,6 @@ export const ONLINE = {
     Face: ({ core, ...face }) => <ReadLaterWidget {...face} core={core.feeds} takeKeyboard={core.takeKeyboard} />,
     Tile: ReadLaterTile,
   },
-  onThisDay: { name: "On this day" },
   hourlyForecast: {
     name: "Hourly forecast",
     Face: ({ core, ...face }) => <HourlyWidget {...face} core={core.weather} />,
@@ -154,8 +149,6 @@ export const ONLINE = {
     Face: ({ core, ...face }) => <JoinWidget {...face} core={core.meetings} />,
     Tile: JoinTile,
   },
-  latency: { name: "Latency" },
-  buildStatus: { name: "Build status" },
 } satisfies Record<string, Entry>;
 
 export type OnlineKind = keyof typeof ONLINE;
@@ -169,13 +162,13 @@ export function isOnline(kind: string): kind is OnlineKind {
 /** An online widget's face on the desktop, for the shell's frame (Desktop.tsx). */
 export function OnlineFace({ kind, ...face }: FaceProps & { kind: OnlineKind }) {
   const { Face } = entryOf(kind);
-  return Face ? <Face {...face} /> : null;
+  return <Face {...face} />;
 }
 
 /** An online widget's tile in the dock (DockWidgets.tsx). */
 export function OnlineTile({ kind, ...tile }: TileProps & { kind: OnlineKind }) {
   const { Tile } = entryOf(kind);
-  return Tile ? <Tile {...tile} /> : null;
+  return <Tile {...tile} />;
 }
 
 /** Forgets what removed widgets kept (a repository). */

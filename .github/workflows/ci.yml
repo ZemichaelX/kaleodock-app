@@ -71,6 +71,8 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm lint
       - run: pnpm test
+      - name: The release scripts, with stand-ins for the tools
+        run: node --test scripts/release/release.test.mjs
 
   windows:
     name: Windows build and installer
@@ -110,6 +112,22 @@ jobs:
           # The key that checks license tokens: public, a repository
           # variable. Unset, the build can't activate a key and says so.
           KALEO_LICENSE_PUBLIC_KEY: ${{ vars.KALEO_LICENSE_PUBLIC_KEY }}
+          # Both public. Unset, the build has no updates (docs/updates.md).
+          KALEO_UPDATE_URL: ${{ vars.KALEO_UPDATE_URL }}
+          KALEO_UPDATE_PUBLIC_KEY: ${{ vars.KALEO_UPDATE_PUBLIC_KEY }}
+      - name: Update signing works (a key made for this run, never the owner's)
+        shell: bash
+        run: |
+          mkdir -p update-test
+          cp target/release/bundle/nsis/*-setup.exe update-test/
+          pnpm tauri signer generate --ci -p ci -w update-test/ci.key > /dev/null
+          installer=$(ls update-test/*-setup.exe)
+          pnpm tauri signer sign -f update-test/ci.key -p ci "$installer" > /dev/null
+          node scripts/release/update-manifest.mjs "$installer" https://example.com/updates
+          KALEO_RELEASE_DIR="$GITHUB_WORKSPACE/update-test" \
+            KALEO_UPDATE_PUBLIC_KEY="$(cat update-test/ci.key.pub)" \
+            cargo test -p kaleo-core --lib -- --ignored a_built_release
+          rm -r update-test
       - name: Symbols (not shipped; the test jobs' stall stacks use them)
         shell: pwsh
         run: |

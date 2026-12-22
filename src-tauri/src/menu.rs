@@ -58,6 +58,9 @@ const UNPIN_WIDGET: u32 = 11;
 const LICENSE: u32 = 12;
 const HIDE_DOCK: u32 = 13;
 const ALT_TAB: u32 = 14;
+const SETTINGS: u32 = 15;
+const LIBRARY: u32 = 16;
+const UPDATE: u32 = 17;
 /// "Add … widget" entries: this plus the kind's place in `WidgetKind::ALL`.
 const ADD_WIDGET: u32 = 100;
 
@@ -529,10 +532,31 @@ pub fn open_dock_menu(app: &AppHandle, keyboard: bool) {
         heading: None,
         scrolls: false,
         items: [
+            crate::update::ready()
+                .map(|version| MenuItem {
+                    id: UPDATE,
+                    label: format!("Restart to update to {version}"),
+                    icon: MenuIcon::None,
+                    hint: None,
+                })
+                .into_iter()
+                .collect(),
             items,
             vec![
                 checked(HIDE_DOCK, "Hide the dock automatically", hides),
                 checked(ALT_TAB, "Use Kaleo's Alt+Tab", alt_tab),
+                MenuItem {
+                    id: LIBRARY,
+                    label: "Widgets".into(),
+                    icon: MenuIcon::None,
+                    hint: None,
+                },
+                MenuItem {
+                    id: SETTINGS,
+                    label: "Settings".into(),
+                    icon: MenuIcon::None,
+                    hint: None,
+                },
                 MenuItem {
                     id: LICENSE,
                     label: crate::license::menu_label().into(),
@@ -564,6 +588,9 @@ pub fn open_dock_menu(app: &AppHandle, keyboard: bool) {
         Box::new(move |chosen| match chosen {
             Some(COPY_DIAGNOSTICS) => crate::diagnostics::copy_to_clipboard(&handle),
             Some(LICENSE) => crate::license::open(&handle),
+            Some(UPDATE) => crate::update::restart(),
+            Some(LIBRARY) => crate::settings_window::open_library(&handle),
+            Some(SETTINGS) => crate::settings_window::open(&handle),
             Some(HIDE_DOCK) => crate::dock::save_hide(
                 &handle,
                 if hides {

@@ -1,6 +1,7 @@
 //! Finds the link of a video call in a calendar event. Google and Outlook
 //! put it in a field of their own; people paste it in the place or the notes.
 
+use super::link::web;
 use crate::ical::Event;
 
 /// What a call's address looks like: the end of its host, and one of the
@@ -32,7 +33,7 @@ pub fn link(event: &Event) -> Option<String> {
                 .flat_map(|text| links(text))
                 .find(|url| is_call(url))
         })
-        .map(|url| url.replace("&amp;", "&"))
+        .and_then(|url| web(&url.replace("&amp;", "&")))
 }
 
 /// The https addresses in a text, which may be HTML.
@@ -142,6 +143,8 @@ mod tests {
             "https://notzoom.us/j/1",
             "https://zoom.us.example/j/1",
             "https://example.com/?to=https",
+            "https://other.example\\.zoom.us/j/1",
+            "https://other.example@zoom.us/j/1",
             "Brunch",
         ] {
             assert_eq!(link(&event(None, Some(text), None)), None, "{text}");
