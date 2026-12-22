@@ -25,6 +25,7 @@ use std::time::Duration;
 use kaleo_core::appbar::Rect;
 use kaleo_core::flyout::place;
 use kaleo_core::menu::{Part, RADIUS_DIP, WIDTH_DIP, height_dip};
+use kaleo_core::settings::DockHide;
 use kaleo_core::win::popup;
 use kaleo_core::win::shadow::SurfaceShadow;
 use tauri::{AppHandle, Manager};
@@ -55,6 +56,7 @@ const REMOVE_WIDGET: u32 = 9;
 const PIN_WIDGET: u32 = 10;
 const UNPIN_WIDGET: u32 = 11;
 const LICENSE: u32 = 12;
+const HIDE_DOCK: u32 = 13;
 /// "Add … widget" entries: this plus the kind's place in `WidgetKind::ALL`.
 const ADD_WIDGET: u32 = 100;
 
@@ -494,11 +496,13 @@ impl Menus {
     }
 }
 
-/// The dock's own menu (right-click on the empty glass or on Start). Until
+/// The dock's own menu (right-click on the empty glass or on Start), with
+/// "Hide the dock automatically", ticked while it is on. Until
 /// the Settings window brings the widget library, "Add Date widget" and its
 /// neighbours here are how a widget comes out: one entry for each kind that
 /// isn't on the desktop yet.
 pub fn open_dock_menu(app: &AppHandle, keyboard: bool) {
+    let hides = crate::dock::hide_mode() == DockHide::Always;
     let items: Vec<MenuItem> = WidgetKind::ALL
         .iter()
         .zip(ADD_WIDGET..)
@@ -515,6 +519,16 @@ pub fn open_dock_menu(app: &AppHandle, keyboard: bool) {
         items: [
             items,
             vec![
+                MenuItem {
+                    id: HIDE_DOCK,
+                    label: "Hide the dock automatically".into(),
+                    icon: if hides {
+                        MenuIcon::Check
+                    } else {
+                        MenuIcon::None
+                    },
+                    hint: None,
+                },
                 MenuItem {
                     id: LICENSE,
                     label: crate::license::menu_label().into(),
@@ -546,6 +560,14 @@ pub fn open_dock_menu(app: &AppHandle, keyboard: bool) {
         Box::new(move |chosen| match chosen {
             Some(COPY_DIAGNOSTICS) => crate::diagnostics::copy_to_clipboard(&handle),
             Some(LICENSE) => crate::license::open(&handle),
+            Some(HIDE_DOCK) => crate::dock::save_hide(
+                &handle,
+                if hides {
+                    DockHide::Never
+                } else {
+                    DockHide::Always
+                },
+            ),
             Some(QUIT) => {
                 info!("quit from the menu");
                 crate::quit(&handle);

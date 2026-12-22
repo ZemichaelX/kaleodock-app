@@ -82,6 +82,8 @@ export interface DockCore extends IconSource {
   /** A frame was drawn; `true` once the core counts the dock as on screen. */
   ready: () => Promise<boolean>;
   settled: () => Promise<void>;
+  /** The glass finished sliding out past the screen edge (`hidden`) or back in. */
+  slid: (hidden: boolean) => Promise<void>;
   /** The dock's own menu (right-click on the glass, or the keyboard). */
   openMenu: (keyboard: boolean) => Promise<void>;
   /**
@@ -253,6 +255,7 @@ export const tauriCore: DockCore = {
     }),
   ready: () => commands.dockReady(),
   settled: () => commands.dockSettled(),
+  slid: (hidden) => commands.dockSlid(hidden),
   openMenu: (keyboard) => commands.openDockMenu(keyboard),
   dockPressed: (onIcon, opener) => commands.dockPressed(onIcon, opener),
   returnKeyboard: () => commands.returnKeyboard(),

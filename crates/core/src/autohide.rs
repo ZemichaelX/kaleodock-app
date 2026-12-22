@@ -1,0 +1,554 @@
+//! Dock auto-hide, "Always" (Figma "Dock - Auto-hide"): when the dock slides
+//! away and when it comes back. Pure logic: the dock controller tells it
+//! what happened and does what it answers. Every wait is a one-shot timer
+//! the controller arms; nothing polls, and nothing runs while the dock is
+//! hidden and the pointer is elsewhere.
+//!
+//! - The pointer rests [`REVEAL_REST`] at the screen edge, on the strip the
+//!   hidden dock keeps there: the dock comes back.
+//! - The pointer leaves the dock: [`HIDE_AFTER`] later it slides away,
+//!   unless the pointer is back on it or something holds it (a menu, the
+//!   previews, a drag). A hold checks again after the same wait.
+//! - At start the dock shows as usual and first hides [`FIRST_HIDE`] after
+//!   it has taken the taskbar's place.
+
+use std::time::Duration;
+
+use crate::appbar::{Edge, Rect};
+use crate::settings::DockHide;
+
+/// How long the pointer rests at the edge before the dock comes back.
+pub const REVEAL_REST: Duration = Duration::from_millis(120);
+/// How long after the pointer leaves the dock it hides.
+pub const HIDE_AFTER: Duration = Duration::from_millis(800);
+/// The first hide after start: a little longer, so the dock is seen.
+pub const FIRST_HIDE: Duration = Duration::from_millis(1500);
+/// Depth of the strip the hidden dock keeps at the screen edge, in
+/// physical pixels: just enough to catch a pointer pushed against the edge.
+pub const STRIP_PX: i32 = 2;
+
+/// What happened.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Event {
+    /// The dock has taken the taskbar's place (start-up is over).
+    Arrived,
+    PointerEntered,
+    PointerLeft,
+    /// The reveal timer `token` fired; `at_edge`: the pointer is still on
+    /// the dock's strip.
+    RestCheck {
+        token: u64,
+        at_edge: bool,
+    },
+    /// The hide timer `token` fired; `over_dock`: the pointer is on the
+    /// dock; `held`: a menu, the previews or the like hold it.
+    HideCheck {
+        token: u64,
+        over_dock: bool,
+        held: bool,
+    },
+    ModeChanged(DockHide),
+    /// The dock's keyboard shortcut.
+    Shortcut,
+}
+
+/// A one-shot timer to arm: when it fires, send the matching check with
+/// this token. A newer timer or a pointer move makes older tokens stale.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Timer {
+    pub token: u64,
+    pub after: Duration,
+}
+
+/// What the controller does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Action {
+    None,
+    /// Arm the reveal timer ([`Event::RestCheck`]).
+    ArmReveal(Timer),
+    /// Arm the hide timer ([`Event::HideCheck`]).
+    ArmHide(Timer),
+    /// Slide the dock back in, then arm the hide timer if one is given.
+    Reveal(Option<Timer>),
+    /// Slide the dock out.
+    Hide,
+}
+
+/// The auto-hide state of one dock.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AutoHide {
+    mode: DockHide,
+    /// The dock has taken over; before that it never hides.
+    arrived: bool,
+    hidden: bool,
+    /// The page says the pointer is on the dock.
+    pointer_on: bool,
+    /// The last token handed out.
+    tokens: u64,
+    reveal_armed: Option<u64>,
+    hide_armed: Option<u64>,
+}
+
+impl AutoHide {
+    #[must_use]
+    pub fn new(mode: DockHide) -> Self {
+        Self {
+            mode,
+            arrived: false,
+            hidden: false,
+            pointer_on: false,
+            tokens: 0,
+            reveal_armed: None,
+            hide_armed: None,
+        }
+    }
+
+    /// Whether the dock is hidden, or sliding away.
+    #[must_use]
+    pub fn hidden(&self) -> bool {
+        self.hidden
+    }
+
+    /// Whether the hide check `token` is the one waited for: a stale one
+    /// needs no look at what holds the dock.
+    #[must_use]
+    pub fn hide_pending(&self, token: u64) -> bool {
+        self.hide_armed == Some(token)
+    }
+
+    /// Takes in `event` and answers what to do.
+    pub fn step(&mut self, event: Event) -> Action {
+        match event {
+            Event::Arrived => {
+                self.arrived = true;
+                self.arm_hide(FIRST_HIDE)
+            }
+            Event::PointerEntered => {
+                self.pointer_on = true;
+                // Back on the dock: a pending hide is off.
+                self.hide_armed = None;
+                if self.hiding() && self.hidden {
+                    let timer = self.timer(REVEAL_REST);
+                    self.reveal_armed = Some(timer.token);
+                    Action::ArmReveal(timer)
+                } else {
+                    Action::None
+                }
+            }
+            Event::PointerLeft => {
+                self.pointer_on = false;
+                self.reveal_armed = None;
+                self.arm_hide(HIDE_AFTER)
+            }
+            Event::RestCheck { token, at_edge } => {
+                if self.reveal_armed != Some(token) {
+                    return Action::None;
+                }
+                self.reveal_armed = None;
+                if self.hiding() && self.hidden && at_edge {
+                    self.hidden = false;
+                    Action::Reveal(None)
+                } else {
+                    Action::None
+                }
+            }
+            Event::HideCheck {
+                token,
+                over_dock,
+                held,
+            } => {
+                if self.hide_armed != Some(token) {
+                    return Action::None;
+                }
+                self.hide_armed = None;
+                if !self.hiding() || self.hidden {
+                    Action::None
+                } else if over_dock || held {
+                    self.arm_hide(HIDE_AFTER)
+                } else {
+                    self.hidden = true;
+                    Action::Hide
+                }
+            }
+            Event::ModeChanged(mode) => self.mode_changed(mode),
+            Event::Shortcut => {
+                if !(self.hiding() && self.hidden) {
+                    return Action::None;
+                }
+                self.hidden = false;
+                self.reveal_armed = None;
+                // Opened from the keyboard, so the pointer may never come:
+                // the hide check runs anyway.
+                let timer = self.timer(FIRST_HIDE);
+                self.hide_armed = Some(timer.token);
+                Action::Reveal(Some(timer))
+            }
+        }
+    }
+
+    fn mode_changed(&mut self, mode: DockHide) -> Action {
+        if mode == self.mode {
+            return Action::None;
+        }
+        self.mode = mode;
+        match mode {
+            DockHide::Never => {
+                self.reveal_armed = None;
+                self.hide_armed = None;
+                if self.hidden {
+                    self.hidden = false;
+                    Action::Reveal(None)
+                } else {
+                    Action::None
+                }
+            }
+            DockHide::Always => self.arm_hide(HIDE_AFTER),
+        }
+    }
+
+    /// Hiding is on and start-up is over.
+    fn hiding(&self) -> bool {
+        self.arrived && self.mode == DockHide::Always
+    }
+
+    /// Arms the hide check, if the dock is shown, may hide and the pointer
+    /// is off it.
+    fn arm_hide(&mut self, after: Duration) -> Action {
+        if !self.hiding() || self.hidden || self.pointer_on {
+            return Action::None;
+        }
+        let timer = self.timer(after);
+        self.hide_armed = Some(timer.token);
+        Action::ArmHide(timer)
+    }
+
+    fn timer(&mut self, after: Duration) -> Timer {
+        self.tokens += 1;
+        Timer {
+            token: self.tokens,
+            after,
+        }
+    }
+}
+
+/// The strip `depth` px deep along the `edge` side of a `width` x `height`
+/// window, in the window's own pixels: what the hidden dock keeps on
+/// screen (clear) to catch the pointer at the screen edge.
+#[must_use]
+pub fn edge_strip(width: i32, height: i32, edge: Edge, depth: i32) -> Rect {
+    let depth = depth.clamp(0, if edge.is_horizontal() { height } else { width });
+    match edge {
+        Edge::Bottom => Rect {
+            left: 0,
+            top: height - depth,
+            right: width,
+            bottom: height,
+        },
+        Edge::Top => Rect {
+            left: 0,
+            top: 0,
+            right: width,
+            bottom: depth,
+        },
+        Edge::Left => Rect {
+            left: 0,
+            top: 0,
+            right: depth,
+            bottom: height,
+        },
+        Edge::Right => Rect {
+            left: width - depth,
+            top: 0,
+            right: width,
+            bottom: height,
+        },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    type TestResult = Result<(), String>;
+
+    fn armed_hide(action: Action) -> Result<Timer, String> {
+        match action {
+            Action::ArmHide(timer) => Ok(timer),
+            other => Err(format!("expected the hide armed, got {other:?}")),
+        }
+    }
+
+    fn armed_reveal(action: Action) -> Result<Timer, String> {
+        match action {
+            Action::ArmReveal(timer) => Ok(timer),
+            other => Err(format!("expected the reveal armed, got {other:?}")),
+        }
+    }
+
+    /// A dock set to Always that has taken over, its first hide check
+    /// pending.
+    fn arrived() -> Result<(AutoHide, Timer), String> {
+        let mut dock = AutoHide::new(DockHide::Always);
+        let timer = armed_hide(dock.step(Event::Arrived))?;
+        Ok((dock, timer))
+    }
+
+    fn hide_check(token: u64) -> Event {
+        Event::HideCheck {
+            token,
+            over_dock: false,
+            held: false,
+        }
+    }
+
+    /// A dock that has hidden.
+    fn hidden() -> Result<AutoHide, String> {
+        let (mut dock, timer) = arrived()?;
+        assert_eq!(dock.step(hide_check(timer.token)), Action::Hide);
+        assert!(dock.hidden());
+        Ok(dock)
+    }
+
+    #[test]
+    fn the_first_hide_waits_for_arrival_and_takes_longer() -> TestResult {
+        let mut dock = AutoHide::new(DockHide::Always);
+        assert_eq!(dock.step(Event::PointerLeft), Action::None);
+        let (_, timer) = arrived()?;
+        assert_eq!(timer.after, FIRST_HIDE);
+        Ok(())
+    }
+
+    #[test]
+    fn never_does_nothing() {
+        let mut dock = AutoHide::new(DockHide::Never);
+        assert_eq!(dock.step(Event::Arrived), Action::None);
+        assert_eq!(dock.step(Event::PointerEntered), Action::None);
+        assert_eq!(dock.step(Event::PointerLeft), Action::None);
+        assert_eq!(dock.step(Event::Shortcut), Action::None);
+        assert!(!dock.hidden());
+    }
+
+    #[test]
+    fn leaving_the_dock_arms_the_hide() -> TestResult {
+        let (mut dock, _) = arrived()?;
+        assert_eq!(dock.step(Event::PointerEntered), Action::None);
+        let timer = armed_hide(dock.step(Event::PointerLeft))?;
+        assert_eq!(timer.after, HIDE_AFTER);
+        assert_eq!(dock.step(hide_check(timer.token)), Action::Hide);
+        assert!(dock.hidden());
+        Ok(())
+    }
+
+    #[test]
+    fn coming_back_cancels_a_pending_hide() -> TestResult {
+        let (mut dock, first) = arrived()?;
+        dock.step(Event::PointerEntered);
+        assert_eq!(dock.step(hide_check(first.token)), Action::None);
+        assert!(!dock.hidden());
+        Ok(())
+    }
+
+    #[test]
+    fn a_stale_hide_check_does_nothing() -> TestResult {
+        let (mut dock, first) = arrived()?;
+        assert!(dock.hide_pending(first.token));
+        dock.step(Event::PointerEntered);
+        assert!(!dock.hide_pending(first.token));
+        let second = armed_hide(dock.step(Event::PointerLeft))?;
+        assert!(dock.hide_pending(second.token));
+        assert_eq!(dock.step(hide_check(first.token)), Action::None);
+        assert_eq!(dock.step(hide_check(second.token)), Action::Hide);
+        Ok(())
+    }
+
+    #[test]
+    fn a_hold_or_the_pointer_on_the_dock_checks_again_later() -> TestResult {
+        for (over_dock, held) in [(true, false), (false, true), (true, true)] {
+            let (mut dock, timer) = arrived()?;
+            let next = armed_hide(dock.step(Event::HideCheck {
+                token: timer.token,
+                over_dock,
+                held,
+            }))?;
+            assert_eq!(next.after, HIDE_AFTER);
+            assert_ne!(next.token, timer.token);
+            assert!(!dock.hidden());
+            // Once nothing holds it, it hides.
+            assert_eq!(dock.step(hide_check(next.token)), Action::Hide);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn resting_at_the_edge_reveals() -> TestResult {
+        let mut dock = hidden()?;
+        let timer = armed_reveal(dock.step(Event::PointerEntered))?;
+        assert_eq!(timer.after, REVEAL_REST);
+        let rest = Event::RestCheck {
+            token: timer.token,
+            at_edge: true,
+        };
+        assert_eq!(dock.step(rest), Action::Reveal(None));
+        assert!(!dock.hidden());
+        // A second fire of the same timer does nothing.
+        assert_eq!(dock.step(rest), Action::None);
+        Ok(())
+    }
+
+    #[test]
+    fn passing_the_edge_does_not_reveal() -> TestResult {
+        let mut dock = hidden()?;
+        let timer = armed_reveal(dock.step(Event::PointerEntered))?;
+        let rest = Event::RestCheck {
+            token: timer.token,
+            at_edge: false,
+        };
+        assert_eq!(dock.step(rest), Action::None);
+        assert!(dock.hidden());
+        Ok(())
+    }
+
+    #[test]
+    fn leaving_the_edge_cancels_the_reveal() -> TestResult {
+        let mut dock = hidden()?;
+        let timer = armed_reveal(dock.step(Event::PointerEntered))?;
+        assert_eq!(dock.step(Event::PointerLeft), Action::None);
+        let rest = Event::RestCheck {
+            token: timer.token,
+            at_edge: true,
+        };
+        assert_eq!(dock.step(rest), Action::None);
+        assert!(dock.hidden());
+        Ok(())
+    }
+
+    #[test]
+    fn revealed_by_the_edge_it_hides_after_the_pointer_leaves() -> TestResult {
+        let mut dock = hidden()?;
+        let timer = armed_reveal(dock.step(Event::PointerEntered))?;
+        dock.step(Event::RestCheck {
+            token: timer.token,
+            at_edge: true,
+        });
+        let next = armed_hide(dock.step(Event::PointerLeft))?;
+        assert_eq!(dock.step(hide_check(next.token)), Action::Hide);
+        Ok(())
+    }
+
+    #[test]
+    fn the_shortcut_reveals_and_arms_the_hide() -> TestResult {
+        let mut dock = hidden()?;
+        let action = dock.step(Event::Shortcut);
+        let Action::Reveal(Some(timer)) = action else {
+            return Err(format!(
+                "expected a reveal with a hide check, got {action:?}"
+            ));
+        };
+        assert!(!dock.hidden());
+        assert_eq!(timer.after, FIRST_HIDE);
+        assert_eq!(dock.step(hide_check(timer.token)), Action::Hide);
+        // Shown, the shortcut changes nothing.
+        let (mut shown, _) = arrived()?;
+        assert_eq!(shown.step(Event::Shortcut), Action::None);
+        Ok(())
+    }
+
+    #[test]
+    fn turning_hiding_off_while_hidden_reveals_at_once() -> TestResult {
+        let mut dock = hidden()?;
+        dock.step(Event::PointerEntered);
+        assert_eq!(
+            dock.step(Event::ModeChanged(DockHide::Never)),
+            Action::Reveal(None)
+        );
+        assert!(!dock.hidden());
+        assert_eq!(dock.step(Event::PointerLeft), Action::None);
+        Ok(())
+    }
+
+    #[test]
+    fn turning_hiding_off_cancels_a_pending_hide() -> TestResult {
+        let (mut dock, timer) = arrived()?;
+        assert_eq!(dock.step(Event::ModeChanged(DockHide::Never)), Action::None);
+        assert_eq!(dock.step(hide_check(timer.token)), Action::None);
+        assert!(!dock.hidden());
+        Ok(())
+    }
+
+    #[test]
+    fn turning_hiding_on_arms_the_hide() -> TestResult {
+        let mut dock = AutoHide::new(DockHide::Never);
+        dock.step(Event::Arrived);
+        let timer = armed_hide(dock.step(Event::ModeChanged(DockHide::Always)))?;
+        assert_eq!(timer.after, HIDE_AFTER);
+        assert_eq!(dock.step(hide_check(timer.token)), Action::Hide);
+        // The same mode again changes nothing.
+        assert_eq!(
+            dock.step(Event::ModeChanged(DockHide::Always)),
+            Action::None
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn turning_hiding_on_with_the_pointer_on_waits_for_it_to_leave() -> TestResult {
+        let mut dock = AutoHide::new(DockHide::Never);
+        dock.step(Event::Arrived);
+        dock.step(Event::PointerEntered);
+        assert_eq!(
+            dock.step(Event::ModeChanged(DockHide::Always)),
+            Action::None
+        );
+        armed_hide(dock.step(Event::PointerLeft))?;
+        Ok(())
+    }
+
+    #[test]
+    fn the_strip_lies_along_the_screen_edge() {
+        let (width, height) = (960, 86);
+        assert_eq!(
+            edge_strip(width, height, Edge::Bottom, STRIP_PX),
+            Rect {
+                left: 0,
+                top: 84,
+                right: 960,
+                bottom: 86
+            }
+        );
+        assert_eq!(
+            edge_strip(width, height, Edge::Top, STRIP_PX),
+            Rect {
+                left: 0,
+                top: 0,
+                right: 960,
+                bottom: 2
+            }
+        );
+        let (width, height) = (86, 960);
+        assert_eq!(
+            edge_strip(width, height, Edge::Left, STRIP_PX),
+            Rect {
+                left: 0,
+                top: 0,
+                right: 2,
+                bottom: 960
+            }
+        );
+        assert_eq!(
+            edge_strip(width, height, Edge::Right, STRIP_PX),
+            Rect {
+                left: 84,
+                top: 0,
+                right: 86,
+                bottom: 960
+            }
+        );
+    }
+
+    #[test]
+    fn the_strip_never_leaves_the_window() {
+        let strip = edge_strip(100, 1, Edge::Bottom, STRIP_PX);
+        assert_eq!(strip.top, 0);
+        assert_eq!(strip.height(), 1);
+    }
+}

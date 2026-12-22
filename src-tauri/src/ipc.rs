@@ -83,6 +83,10 @@ pub struct DockPlacement {
     /// inside the window.
     pub window_width_px: u32,
     pub window_height_px: u32,
+    /// The dock hides itself and is away now: the UI slides the glass past
+    /// the screen edge (or fades it), then calls `dockSlid`; it slides it
+    /// back when this turns false and calls `dockSlid` again.
+    pub hidden: bool,
 }
 
 impl Default for DockPlacement {
@@ -97,6 +101,7 @@ impl Default for DockPlacement {
             move_px: 0,
             window_width_px: 0,
             window_height_px: 0,
+            hidden: false,
         }
     }
 }
@@ -1100,7 +1105,8 @@ fn open_app_menu(key: String, anchor: PxRect, keyboard: bool, window_menu: bool)
     let _ = (key, anchor, keyboard, window_menu);
 }
 
-/// A 16 px icon in a menu row (Kitset, design/kitset).
+/// A 16 px icon in a menu row (Kitset, design/kitset). `Check` marks a
+/// setting row that is on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub enum MenuIcon {
@@ -1110,6 +1116,7 @@ pub enum MenuIcon {
     Pin,
     PinOff,
     Dismiss,
+    Check,
 }
 
 /// One row of a menu.
@@ -2276,6 +2283,8 @@ pub fn publish_placement<R: Runtime>(app: &AppHandle<R>, placement: DockPlacemen
 #[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
 fn set_dock_active<R: Runtime>(app: AppHandle<R>, active: bool) {
     crate::memory::set_active(&app, active);
+    #[cfg(windows)]
+    crate::dock::pointer(&app, active);
 }
 
 /// What the dock draws beyond its glass, into the room for magnified
@@ -2352,6 +2361,18 @@ fn dock_settled<R: Runtime>(app: AppHandle<R>) {
     let _ = app;
 }
 
+/// The glass finished sliding out past the screen edge (`hidden`) or back
+/// in (see `DockPlacement::hidden`).
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn dock_slid<R: Runtime>(app: AppHandle<R>, hidden: bool) {
+    #[cfg(windows)]
+    crate::dock::slid(&app, hidden);
+    #[cfg(not(windows))]
+    let _ = (app, hidden);
+}
+
 /// The UI drew a frame (two animation frames passed since it began). Returns
 /// whether the dock now counts as on screen and drawn; `false` asks the UI
 /// to draw another frame and report again. Only once it counts is the
@@ -2413,105 +2434,111 @@ fn off_ipc_callback(work: impl FnOnce() + Send + 'static) {
 
 pub fn builder() -> Builder<tauri::Wry> {
     Builder::<tauri::Wry>::new()
-        .commands(collect_commands![
-            click_app,
-            click_tray_icon,
-            close_window,
-            dock_pressed,
-            dock_ready::<tauri::Wry>,
-            dock_settled::<tauri::Wry>,
-            drag_app::<tauri::Wry>,
-            drag_outside,
-            drag_started::<tauri::Wry>,
-            flyout_drawn,
-            get_app_icons,
-            get_apps,
-            get_control,
-            focus_window,
-            get_dock_placement,
-            get_drag_threshold,
-            get_flyout,
-            get_menu,
-            get_preview,
-            get_solid,
-            get_tray,
-            get_tray_icons,
-            hide_preview,
-            hide_tooltip,
-            menu_choose,
-            menu_drawn,
-            open_app_menu,
-            open_clock_menu,
-            open_dock_menu,
-            open_settings_tile,
-            open_start,
-            open_tray_tile,
-            preview_drawn,
-            return_keyboard,
-            scroll_preview,
-            report_hover_frame::<tauri::Wry>,
-            report_motion,
-            set_brightness,
-            set_dock_active::<tauri::Wry>,
-            set_dock_raised::<tauri::Wry>,
-            set_muted,
-            set_output,
-            set_mic_muted,
-            set_quiet,
-            set_warm_screen,
-            set_preview_hovered,
-            set_radio,
-            set_tray_order,
-            set_volume,
-            show_icon_tooltip,
-            show_preview,
-            show_tile_tooltip,
-            show_tooltip,
-            get_panel,
-            panel_drawn,
-            panel_left,
-            close_panel,
-            place_tray_icon,
-            drag_tray_icon,
-            get_widgets,
-            widgets_drawn,
-            island_live,
-            read_minutes_to_full,
-            move_widget,
-            drag_widget,
-            open_widget_menu,
-            read_memory,
-            read_cpu,
-            read_battery,
-            read_keep_awake,
-            read_recycle_bin,
-            read_now_playing,
-            press_media_button,
-            read_weather,
-            read_agenda,
-            connect_calendar,
-            paste_calendar_link,
-            remove_calendar,
-            read_license,
-            activate_license,
-            free_license,
-            license_size,
-            close_license,
-            start_licensed,
-            open_license_link,
-            search_cities,
-            widgets_take_keyboard,
-            open_dock_widget_menu,
-            open_recycle_bin,
-            empty_recycle_bin,
-            start_keep_awake,
-            stop_keep_awake,
-            set_keep_awake_options,
-            icon_drop_slot,
-            end_tray_icon_drag,
-            open_hidden_icons,
-        ])
+        .commands(commands())
         .events(events())
+}
+
+/// Every command the UI can call.
+fn commands() -> tauri_specta::Commands<tauri::Wry> {
+    collect_commands![
+        click_app,
+        click_tray_icon,
+        close_window,
+        dock_pressed,
+        dock_ready::<tauri::Wry>,
+        dock_settled::<tauri::Wry>,
+        dock_slid::<tauri::Wry>,
+        drag_app::<tauri::Wry>,
+        drag_outside,
+        drag_started::<tauri::Wry>,
+        flyout_drawn,
+        get_app_icons,
+        get_apps,
+        get_control,
+        focus_window,
+        get_dock_placement,
+        get_drag_threshold,
+        get_flyout,
+        get_menu,
+        get_preview,
+        get_solid,
+        get_tray,
+        get_tray_icons,
+        hide_preview,
+        hide_tooltip,
+        menu_choose,
+        menu_drawn,
+        open_app_menu,
+        open_clock_menu,
+        open_dock_menu,
+        open_settings_tile,
+        open_start,
+        open_tray_tile,
+        preview_drawn,
+        return_keyboard,
+        scroll_preview,
+        report_hover_frame::<tauri::Wry>,
+        report_motion,
+        set_brightness,
+        set_dock_active::<tauri::Wry>,
+        set_dock_raised::<tauri::Wry>,
+        set_muted,
+        set_output,
+        set_mic_muted,
+        set_quiet,
+        set_warm_screen,
+        set_preview_hovered,
+        set_radio,
+        set_tray_order,
+        set_volume,
+        show_icon_tooltip,
+        show_preview,
+        show_tile_tooltip,
+        show_tooltip,
+        get_panel,
+        panel_drawn,
+        panel_left,
+        close_panel,
+        place_tray_icon,
+        drag_tray_icon,
+        get_widgets,
+        widgets_drawn,
+        island_live,
+        read_minutes_to_full,
+        move_widget,
+        drag_widget,
+        open_widget_menu,
+        read_memory,
+        read_cpu,
+        read_battery,
+        read_keep_awake,
+        read_recycle_bin,
+        read_now_playing,
+        press_media_button,
+        read_weather,
+        read_agenda,
+        connect_calendar,
+        paste_calendar_link,
+        remove_calendar,
+        read_license,
+        activate_license,
+        free_license,
+        license_size,
+        close_license,
+        start_licensed,
+        open_license_link,
+        search_cities,
+        widgets_take_keyboard,
+        open_dock_widget_menu,
+        open_recycle_bin,
+        empty_recycle_bin,
+        start_keep_awake,
+        stop_keep_awake,
+        set_keep_awake_options,
+        icon_drop_slot,
+        end_tray_icon_drag,
+        open_hidden_icons,
+    ]
 }
 
 /// Every event the UI can listen for.

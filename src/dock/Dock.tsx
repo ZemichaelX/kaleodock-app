@@ -5,13 +5,15 @@ import { Tray } from "../tray/Tray";
 import { Apps } from "./Apps";
 import { DockWidgets } from "./DockWidgets";
 import { timeFirstFrame } from "./firstFrame";
-import { glassStyle } from "./glassLayout";
+import { glassStyle, hiddenStyle } from "./glassLayout";
 import { openerOf } from "./opener";
+import { useAutoHide } from "./useAutoHide";
 import { useGlassMove } from "./useGlassMove";
 import { useDrawnOnScreen } from "./useDrawnOnScreen";
 import { usePlacement } from "./usePlacement";
 import { usePulse } from "./usePulse";
 import { useRaised } from "./useRaised";
+import { useReducedMotion } from "./useReducedMotion";
 import { useViewport } from "./useViewport";
 import "./Dock.css";
 
@@ -31,6 +33,8 @@ export function Dock({ core, tray, widgets, probe = false }: DockProps) {
   useDrawnOnScreen(core.ready);
   const glass = useRef<HTMLElement>(null);
   const moving = useGlassMove(placement, glass, core.settled);
+  const reduced = useReducedMotion();
+  useAutoHide(placement, glass, core.slid, reduced);
   const band = useRef<HTMLDivElement>(null);
   const glow = useRef<HTMLSpanElement>(null);
   usePulse(core, band, glow);
@@ -75,7 +79,10 @@ export function Dock({ core, tray, widgets, probe = false }: DockProps) {
         id="dock-glass"
         className="dock kd-glass"
         aria-label="Kaleo Dock"
-        style={glassStyle(placement, window.devicePixelRatio, moving || hovering, page)}
+        style={{
+          ...glassStyle(placement, window.devicePixelRatio, moving || hovering, page),
+          ...hiddenStyle(placement, window.devicePixelRatio, reduced),
+        }}
         onContextMenu={(event) => {
           openMenu(event, false);
         }}

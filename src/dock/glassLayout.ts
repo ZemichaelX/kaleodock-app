@@ -94,3 +94,35 @@ export function moveFrom(placement: DockPlacement, ratio: number): string {
       return `translateX(${String(-distance)}px)`;
   }
 }
+
+/**
+ * Where the hidden glass waits: past the screen edge by its depth and its
+ * gap, so none of it is in the window (bottom slides down, top up, left
+ * left, right right).
+ */
+export function hiddenTransform(placement: DockPlacement, ratio: number): string {
+  const distance = (placement.glassPx + placement.gapPx) / ratio;
+  switch (placement.edge) {
+    case "bottom":
+      return `translateY(${String(distance)}px)`;
+    case "top":
+      return `translateY(${String(-distance)}px)`;
+    case "left":
+      return `translateX(${String(-distance)}px)`;
+    case "right":
+      return `translateX(${String(distance)}px)`;
+  }
+}
+
+/**
+ * The glass while the dock is hidden: past the screen edge, or faded where
+ * it is with reduced motion. Either way the pointer goes through it to the
+ * band, which hears it arrive at the edge (the core clips the window to a
+ * strip there).
+ */
+export function hiddenStyle(placement: DockPlacement, ratio: number, reduced: boolean): CSSProperties {
+  if (!placement.hidden) return {};
+  return reduced
+    ? { opacity: 0, pointerEvents: "none" }
+    : { transform: hiddenTransform(placement, ratio), pointerEvents: "none" };
+}

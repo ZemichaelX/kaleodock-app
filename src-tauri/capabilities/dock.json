@@ -13,6 +13,7 @@
     "allow-dock-pressed",
     "allow-dock-ready",
     "allow-dock-settled",
+    "allow-dock-slid",
     "allow-drag-app",
     "allow-drag-outside",
     "allow-drag-started",

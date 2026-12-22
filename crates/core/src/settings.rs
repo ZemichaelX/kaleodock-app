@@ -21,7 +21,7 @@ use crate::widgets::WidgetLayout;
 
 /// Current settings format. Bump it and add a step to [`migrate`] when the
 /// shape changes.
-pub const SETTINGS_VERSION: u32 = 9;
+pub const SETTINGS_VERSION: u32 = 10;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -60,6 +60,20 @@ pub struct DockSettings {
     pub clock_seconds: bool,
     /// The tray tiles' order, as the user dragged them.
     pub tray_order: TrayOrder,
+    /// "Hide the dock automatically" (Figma "Dock - Auto-hide").
+    pub hide: DockHide,
+}
+
+/// When the dock hides itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DockHide {
+    /// Always on screen.
+    #[default]
+    Never,
+    /// Slides off the screen edge whenever the pointer leaves it, reserves
+    /// no space, and comes back when the pointer rests at the edge.
+    Always,
 }
 
 /// One of our tray tiles.
@@ -146,6 +160,7 @@ impl Default for DockSettings {
             reserve_space: true,
             clock_seconds: false,
             tray_order: TrayOrder::DEFAULT,
+            hide: DockHide::Never,
         }
     }
 }
@@ -264,6 +279,12 @@ pub fn migrate(mut doc: Value) -> Result<(Settings, u32), SettingsError> {
         let options = serde_json::to_value(KeepAwakeOptions::default())
             .map_err(|err| SettingsError::Invalid(err.to_string()))?;
         obj.entry("keepAwake").or_insert(options);
+    }
+    if from < 10 {
+        // v10 lets the dock hide itself: never, to start.
+        if let Some(dock) = obj.get_mut("dock").and_then(Value::as_object_mut) {
+            dock.entry("hide").or_insert(Value::from("never"));
+        }
     }
     obj.insert("version".into(), Value::from(SETTINGS_VERSION));
     let settings =
@@ -560,6 +581,7 @@ mod tests {
             reserve_space: false,
             clock_seconds: true,
             tray_order: TrayOrder::new([TrayTile::Clock, TrayTile::Sound]),
+            hide: DockHide::Always,
         };
         store.save(&settings)?;
         assert_eq!(store.load(), (settings, LoadOutcome::Loaded));
@@ -567,6 +589,7 @@ mod tests {
         assert!(text.contains(r#""mode": "autoHide""#));
         assert!(text.contains(r#""size": "l""#));
         assert!(text.contains(r#""reserveSpace": false"#));
+        assert!(text.contains(r#""hide": "always""#));
         assert!(text.contains(
             r#""trayOrder": [
       "clock",
@@ -711,12 +734,52 @@ mod tests {
     }
 
     #[test]
+    fn version_9_never_hides_the_dock() -> TestResult {
+        let (_dir, store) = store()?;
+        std::fs::write(
+            store.path(),
+            br#"{"version":9,"taskbar":{"mode":"full"},"dock":{"size":"m","reserveSpace":false,
+                "clockSeconds":true,"trayOrder":["battery","wifi","sound","clock"]},
+                "apps":{"pinned":[],"importedTaskbarPins":true},"trayIcons":{},
+                "widgets":{"items":[]},"keepAwake":{"minutes":120,"screenOn":false,
+                "pluggedOnly":true,"stopOnLock":false}}"#,
+        )?;
+        let (settings, outcome) = store.load();
+        assert_eq!(outcome, LoadOutcome::Migrated { from: 9 });
+        assert_eq!(settings.dock.hide, DockHide::Never);
+        assert!(!settings.dock.reserve_space);
+        assert!(settings.dock.clock_seconds);
+        let text = std::fs::read_to_string(store.path())?;
+        assert!(text.contains(r#""hide": "never""#));
+        assert_eq!(store.load(), (settings, LoadOutcome::Loaded));
+        Ok(())
+    }
+
+    #[test]
+    fn an_unknown_hide_mode_counts_as_corrupt() -> TestResult {
+        let (_dir, store) = store()?;
+        std::fs::write(
+            store.path(),
+            br#"{"version":10,"taskbar":{"mode":"full"},"dock":{"size":"m","reserveSpace":true,
+                "clockSeconds":false,"trayOrder":[],"hide":"sometimes"},
+                "apps":{"pinned":[],"importedTaskbarPins":true},"trayIcons":{},
+                "widgets":{"items":[]},"keepAwake":{"minutes":120,"screenOn":false,
+                "pluggedOnly":true,"stopOnLock":false}}"#,
+        )?;
+        let (settings, outcome) = store.load();
+        assert!(matches!(outcome, LoadOutcome::RecoveredFromCorrupt { .. }));
+        assert_eq!(settings.dock.hide, DockHide::Never);
+        Ok(())
+    }
+
+    #[test]
     fn a_hand_edited_tile_order_is_mended_not_rejected() -> TestResult {
         let (_dir, store) = store()?;
         std::fs::write(
             store.path(),
-            br#"{"version":9,"taskbar":{"mode":"full"},"dock":{"size":"m","reserveSpace":true,
-                "clockSeconds":false,"trayOrder":["sound","bluetooth","sound","clock"]},
+            br#"{"version":10,"taskbar":{"mode":"full"},"dock":{"size":"m","reserveSpace":true,
+                "clockSeconds":false,"trayOrder":["sound","bluetooth","sound","clock"],
+                "hide":"never"},
                 "apps":{"pinned":[],"importedTaskbarPins":true},"trayIcons":{},
                 "widgets":{"items":[]},"keepAwake":{"minutes":120,"screenOn":false,
                 "pluggedOnly":true,"stopOnLock":false}}"#,

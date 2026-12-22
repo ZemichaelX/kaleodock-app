@@ -32,12 +32,14 @@ function fakeCore(initial: DockAppInfo[], icons: AppIcon[] = []) {
     movePx: 0,
     windowWidthPx: 0,
     windowHeightPx: 0,
+    hidden: false,
   };
   const core = {
     getPlacement: vi.fn(() => Promise.resolve(placement)),
     onPlacement: vi.fn(() => Promise.resolve(() => undefined)),
     ready: vi.fn(() => Promise.resolve(true)),
     settled: vi.fn(() => Promise.resolve()),
+    slid: vi.fn<(hidden: boolean) => Promise<void>>(() => Promise.resolve()),
     openMenu: vi.fn(() => Promise.resolve()),
     setActive: vi.fn(() => Promise.resolve()),
     setRaised: vi.fn(() => Promise.resolve()),

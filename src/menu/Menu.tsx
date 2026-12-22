@@ -6,13 +6,14 @@ import { lookAttributes } from "../design/look";
 import type { MenuCore, MenuIcon, MenuView } from "../ipc/core";
 import "./Menu.css";
 
-/** Each menu icon's Kitset drawing (mapping.json: Document, Desktop, Pin, Pin off, Dismiss). */
+/** Each menu icon's Kitset drawing (mapping.json: Document, Desktop, Pin, Pin off, Dismiss, Checkmark). */
 const MENU_ICONS: Record<Exclude<MenuIcon, "none">, IconName> = {
   document: "file",
   desktop: "monitor",
   pin: "pin",
   pinOff: "pin-off",
   dismiss: "close",
+  check: "check",
 };
 
 /** The menu from the core, and the latest one only. */

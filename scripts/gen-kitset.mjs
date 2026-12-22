@@ -61,12 +61,14 @@ const USED = {
   sun: ["line", [16, 20]],
   settings: ["line", [20]],
   "external-link": ["line", [16]],
-  // Menus and previews (Fluent Document, Desktop, Pin, Pin off, Dismiss).
+  // Menus and previews (Fluent Document, Desktop, Pin, Pin off, Dismiss,
+  // and Checkmark for a setting row that is on).
   file: ["line", [16]],
   monitor: ["line", [16]],
   pin: ["line", [16]],
   "pin-off": ["line", [16]],
   close: ["line", [16]],
+  check: ["line", [16]],
   // Widget chips (Figma 59:118, 12 px): the Date widget's week.
   calendar: ["line", [16]],
   // Analog clock M (Figma 169:111): the place beside the time.
