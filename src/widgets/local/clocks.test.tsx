@@ -141,7 +141,7 @@ describe("Alarm", () => {
     const { unmount } = render(<AlarmWidget id={3} size="S" calendar={calendar} core={core} />);
     expect(core.setRings).toHaveBeenLastCalledWith(3, []);
     fireEvent.click(screen.getByRole("switch"));
-    expect(core.setRings).toHaveBeenLastCalledWith(3, expect.arrayContaining([{ at: at(7, 7), alarm: true, name: "" }]));
+    expect(core.setRings).toHaveBeenLastCalledWith(3, expect.arrayContaining([{ at: at(7, 7), id: 1, alarm: true, name: "" }]));
     expect(screen.getByText("Monday, in 1d 9h")).toBeTruthy();
     unmount();
     expect(core.setRings).toHaveBeenLastCalledWith(3, []);
@@ -169,14 +169,14 @@ describe("Alarm", () => {
       saturday({ name: "Early train" });
       const core = shell();
       const { unmount } = render(<AlarmWidget id={3} size="M" calendar={calendar} core={core} />);
-      expect(core.setRings).toHaveBeenLastCalledWith(3, expect.arrayContaining([{ at: at(5, 21, 28), alarm: true, name: "Early train" }]));
+      expect(core.setRings).toHaveBeenLastCalledWith(3, expect.arrayContaining([{ at: at(5, 21, 28), id: 1, alarm: true, name: "Early train" }]));
       await act(() => vi.advanceTimersByTimeAsync(MINUTE + 50));
       if (press) press("Snooze");
       else await core.alarm.snooze(3);
       await act(() => vi.advanceTimersByTimeAsync(1));
       expect(screen.queryByText("Ringing")).toBeNull();
       expect(kept().snoozed, where).toEqual({ id: 1, at: at(5, 21, 38) });
-      expect(core.setRings).toHaveBeenLastCalledWith(3, expect.arrayContaining([{ at: at(5, 21, 38), alarm: true, name: "Early train" }]));
+      expect(core.setRings).toHaveBeenLastCalledWith(3, expect.arrayContaining([{ at: at(5, 21, 38), id: 1, alarm: true, name: "Early train" }]));
 
       await act(() => vi.advanceTimersByTimeAsync(10 * MINUTE));
       expect(screen.getByText("Ringing")).toBeTruthy();
@@ -206,7 +206,7 @@ describe("Alarm", () => {
     render(<AlarmWidget id={3} size="S" calendar={calendar} core={core} />);
     await act(() => vi.advanceTimersByTimeAsync(1));
     expect(screen.getByText("Today, snoozed, in 5m")).toBeTruthy();
-    expect(core.setRings).toHaveBeenLastCalledWith(3, expect.arrayContaining([{ at: at(5, 21, 38), alarm: true, name: "" }]));
+    expect(core.setRings).toHaveBeenLastCalledWith(3, expect.arrayContaining([{ at: at(5, 21, 38), id: 1, alarm: true, name: "" }]));
   });
 
   it("is stopped from its tile, with no widget page to hear of it", async () => {

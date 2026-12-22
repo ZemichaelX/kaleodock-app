@@ -18,20 +18,30 @@
 //! it asks [`ringing`] too, because the dock may be out of sight when it
 //! begins. Reminders wait for a quiet moment before they come here.
 //!
+//! An alarm that rang out with nobody pressing Stop or Snooze, or that was
+//! due while the PC slept or was off, was missed (owner, 2026-12-22). It
+//! never sounds; it is told until it is dismissed, its widget is removed or
+//! the same alarm rings again. So that this survives a restart, the alarms
+//! coming and the ones missed are kept in `alarms.json`, written only when
+//! they change and gone with the last of them.
+//!
 //! The sounds are Windows' own files, played as they are; nothing is
 //! installed, and Windows is told of nothing that could outlive the dock.
 
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
-use tracing::{debug, warn};
+use tracing::{debug, info, warn};
 
 /// How long an alarm rings if nobody stops it (`RINGS_FOR` in alarms.ts).
 const RINGS_FOR: i64 = 60_000;
-/// A ring this late is passed over: the PC was asleep.
+/// A ring this late stays silent: the PC was asleep or off. An alarm was
+/// missed then.
 const TOO_LATE: i64 = 60_000;
 const MINUTE: i64 = 60_000;
 /// How long a snoozed alarm is quiet, from the start of the minute (`SNOOZE`
@@ -46,6 +56,8 @@ const MOST: usize = 64;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ring {
     pub at: i64,
+    /// Which of the widget's alarms; 0 for a timer.
+    pub id: u32,
     /// Over and over until it is stopped; otherwise once.
     pub alarm: bool,
     /// What the user called it; may be empty.
@@ -56,10 +68,45 @@ pub struct Ring {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ringing {
     pub widget: u32,
+    id: u32,
     pub name: String,
     /// When it was set for.
     pub at: i64,
     until: i64,
+}
+
+/// One of a widget's alarms at one time: missed, or still to come.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Due {
+    /// When it was set for.
+    pub at: i64,
+    pub widget: u32,
+    id: u32,
+    pub name: String,
+}
+
+impl Due {
+    fn is(&self, widget: u32, id: u32) -> bool {
+        self.widget == widget && self.id == id
+    }
+}
+
+impl From<&Ringing> for Due {
+    fn from(alarm: &Ringing) -> Self {
+        Self {
+            at: alarm.at,
+            widget: alarm.widget,
+            id: alarm.id,
+            name: alarm.name.clone(),
+        }
+    }
+}
+
+/// What `alarms.json` holds.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+struct Kept {
+    coming: Vec<Due>,
+    missed: Vec<Due>,
 }
 
 /// What the user said to a widget's alarm.
@@ -90,6 +137,8 @@ struct Plan {
     /// The alarms that ring, one of each widget's, the first to ring at the
     /// front.
     ringing: Vec<Ringing>,
+    /// The alarms nobody answered, each once, the oldest at the front.
+    missed: Vec<Due>,
 }
 
 impl Plan {
@@ -98,6 +147,53 @@ impl Plan {
             done: now,
             ..Self::default()
         }
+    }
+
+    /// Takes back what was kept for `widgets`, the Alarm widgets there are.
+    /// What was due since then is dealt with at the next turn.
+    fn open(&mut self, kept: Kept, widgets: &[u32]) {
+        for due in kept.coming {
+            if widgets.contains(&due.widget) {
+                self.rings.entry(due.widget).or_default().push(Ring {
+                    at: due.at,
+                    id: due.id,
+                    alarm: true,
+                    name: due.name,
+                });
+            }
+        }
+        self.missed = kept.missed;
+        self.missed.retain(|due| widgets.contains(&due.widget));
+        self.done = 0;
+    }
+
+    /// What to keep in case the app ends now. An alarm that rings then is
+    /// one nobody answered.
+    fn kept(&self) -> Kept {
+        let mut coming: Vec<Due> = self
+            .rings
+            .iter()
+            .flat_map(|(widget, rings)| rings.iter().map(move |ring| (*widget, ring)))
+            .filter(|(_, ring)| ring.alarm && ring.at > self.done)
+            .map(|(widget, ring)| Due {
+                at: ring.at,
+                widget,
+                id: ring.id,
+                name: ring.name.clone(),
+            })
+            .collect();
+        coming.sort_by_key(|due| (due.at, due.widget, due.id));
+        let mut missed = self.missed.clone();
+        missed.extend(self.ringing.iter().map(Due::from));
+        Kept { coming, missed }
+    }
+
+    /// `due` was missed: in place of the same alarm's last time.
+    fn miss(&mut self, due: Due) {
+        info!("rings: an alarm was missed");
+        self.missed.retain(|old| !old.is(due.widget, due.id));
+        self.missed.push(due);
+        self.missed.sort_by_key(|due| (due.at, due.widget, due.id));
     }
 
     fn set(&mut self, widget: u32, mut rings: Vec<Ring>) {
@@ -114,18 +210,30 @@ impl Plan {
         // The clock was set back: what is coming is coming again.
         self.done = self.done.min(now);
         let mut alarms: Vec<Ringing> = Vec::new();
+        let mut late: Vec<Due> = Vec::new();
         let mut timer = false;
         for (widget, rings) in &self.rings {
             for ring in rings {
-                if ring.at <= self.done || ring.at > now || now - ring.at >= TOO_LATE {
+                if ring.at <= self.done || ring.at > now {
                     continue;
                 }
+                let too_late = now - ring.at >= TOO_LATE;
                 if !ring.alarm {
-                    timer = true;
+                    timer |= !too_late;
+                    continue;
+                }
+                if too_late {
+                    late.push(Due {
+                        at: ring.at,
+                        widget: *widget,
+                        id: ring.id,
+                        name: ring.name.clone(),
+                    });
                     continue;
                 }
                 alarms.push(Ringing {
                     widget: *widget,
+                    id: ring.id,
                     name: ring.name.clone(),
                     at: ring.at,
                     until: now + RINGS_FOR,
@@ -134,9 +242,20 @@ impl Plan {
         }
         self.done = now;
         let rang = !self.ringing.is_empty();
-        // The one a widget rings last is the one it shows.
-        self.ringing
-            .retain(|old| old.until > now && alarms.iter().all(|new| new.widget != old.widget));
+        // The one a widget rings last is the one it shows. Nobody answered
+        // the others, nor one whose minute is up. (Two of a widget's due at
+        // once are one ring, answered or missed as one.)
+        let over =
+            self.end(|old| old.until <= now || alarms.iter().any(|new| new.widget == old.widget));
+        late.extend(over);
+        // The last time an alarm was due is the one that counts.
+        late.sort_by_key(|due| due.at);
+        for due in late {
+            self.miss(due);
+        }
+        // One that rings again is no longer missed.
+        self.missed
+            .retain(|due| !alarms.iter().any(|new| due.is(new.widget, new.id)));
         if !alarms.is_empty() {
             alarms.sort_by_key(|alarm| (alarm.widget, std::cmp::Reverse(alarm.at)));
             alarms.dedup_by_key(|alarm| alarm.widget);
@@ -153,9 +272,10 @@ impl Plan {
         }
     }
 
-    /// `widget` was removed: it rings no more, and its alarm stops unless
-    /// another widget's rings too.
+    /// `widget` was removed: it rings no more, what it missed is gone, and
+    /// its alarm stops unless another widget's rings too.
     fn forget(&mut self, widget: u32, now: i64) -> Option<Sound> {
+        self.missed.retain(|due| due.widget != widget);
         self.rings.remove(&widget);
         self.quiet(widget).and_then(|_| self.silence(now))
     }
@@ -177,6 +297,7 @@ impl Plan {
         if let Some(at) = answer.again {
             self.rings.entry(widget).or_default().push(Ring {
                 at,
+                id: alarm.id,
                 alarm: true,
                 name: alarm.name,
             });
@@ -190,9 +311,20 @@ impl Plan {
         Some(self.ringing.remove(place))
     }
 
+    /// Takes the alarms that are `over` out of those that ring.
+    fn end(&mut self, over: impl Fn(&Ringing) -> bool) -> Vec<Due> {
+        let (over, ringing): (Vec<_>, Vec<_>) = std::mem::take(&mut self.ringing)
+            .into_iter()
+            .partition(over);
+        self.ringing = ringing;
+        over.iter().map(Due::from).collect()
+    }
+
     /// The sound ends with the last alarm.
     fn silence(&mut self, now: i64) -> Option<Sound> {
-        self.ringing.retain(|alarm| alarm.until > now);
+        for due in self.end(|alarm| alarm.until <= now) {
+            self.miss(due);
+        }
         self.ringing.is_empty().then_some(Sound::Silence)
     }
 
@@ -212,10 +344,17 @@ impl Plan {
 }
 
 enum Ask {
+    /// The app started, with these Alarm widgets.
+    Open(Vec<u32>),
+    /// The missed alarms were dismissed.
+    Seen,
     Set(u32, Vec<Ring>),
     Forget(u32),
     Once,
-    Answer { widget: u32, snooze: bool },
+    Answer {
+        widget: u32,
+        snooze: bool,
+    },
 }
 
 static BELL: Mutex<Option<Sender<Ask>>> = Mutex::new(None);
@@ -225,11 +364,13 @@ static APP: OnceLock<AppHandle> = OnceLock::new();
 /// been answered while the page was let go.
 struct Board {
     ringing: Vec<Ringing>,
+    missed: Vec<Due>,
     answers: Vec<Answer>,
 }
 
 static BOARD: Mutex<Board> = Mutex::new(Board {
     ringing: Vec::new(),
+    missed: Vec::new(),
     answers: Vec::new(),
 });
 
@@ -240,6 +381,25 @@ fn board() -> MutexGuard<'static, Board> {
 /// The alarms that ring now, the first to ring at the front.
 pub fn ringing() -> Vec<Ringing> {
     board().ringing.clone()
+}
+
+/// The alarms that were missed and not dismissed, the oldest at the front.
+pub fn missed() -> Vec<Due> {
+    board().missed.clone()
+}
+
+/// The missed alarms were dismissed.
+pub fn seen() {
+    ask(Ask::Seen, false);
+}
+
+/// The app started, with these Alarm widgets: what was due while it wasn't
+/// running was missed. Without any kept, nothing starts.
+pub fn start(app: &AppHandle, widgets: Vec<u32>) {
+    let _ = APP.set(app.clone());
+    if file().exists() {
+        ask(Ask::Open(widgets), true);
+    }
 }
 
 /// The last answer to `widget`'s alarm since the app started.
@@ -308,8 +468,33 @@ pub fn now() -> i64 {
         .unwrap_or(0)
 }
 
+fn file() -> PathBuf {
+    taskbar_guard::paths::data_dir().join("alarms.json")
+}
+
+fn read(path: &Path) -> Kept {
+    std::fs::read(path)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+
+/// Whole or not at all: a PC that goes off half-way leaves the old one.
+fn write(path: &Path, kept: &Kept) -> std::io::Result<()> {
+    if kept.coming.is_empty() && kept.missed.is_empty() {
+        return match std::fs::remove_file(path) {
+            Err(err) if err.kind() != std::io::ErrorKind::NotFound => Err(err),
+            _ => Ok(()),
+        };
+    }
+    let new = path.with_extension("json.new");
+    std::fs::write(&new, serde_json::to_vec(kept)?)?;
+    std::fs::rename(new, path)
+}
+
 fn run(asked: &Receiver<Ask>) {
     let mut plan = Plan::new(now());
+    let mut kept = Kept::default();
     loop {
         let ask = match plan.wait(now()) {
             None => asked.recv().map_err(|_| RecvTimeoutError::Disconnected),
@@ -317,9 +502,22 @@ fn run(asked: &Receiver<Ask>) {
         };
         let mut answer = None;
         let change = match ask {
-            Ok(Ask::Set(widget, rings)) => {
-                plan.set(widget, rings);
+            Ok(Ask::Open(widgets)) => {
+                let old = read(&file());
+                plan.open(old.clone(), &widgets);
+                kept = old;
                 plan.turn(now())
+            }
+            Ok(Ask::Seen) => {
+                plan.missed.clear();
+                None
+            }
+            Ok(Ask::Set(widget, rings)) => {
+                // After a sleep the page may be first to wake, and no longer
+                // lists what was due meanwhile.
+                let due = plan.turn(now());
+                plan.set(widget, rings);
+                plan.turn(now()).or(due)
             }
             Ok(Ask::Forget(widget)) => {
                 // Its number may be a new widget's one day.
@@ -339,13 +537,20 @@ fn run(asked: &Receiver<Ask>) {
             debug!(?sound, "rings");
             play(sound);
         }
+        let new = plan.kept();
+        if new != kept {
+            if let Err(err) = write(&file(), &new) {
+                warn!(%err, "rings: not kept, a restart forgets them");
+            }
+            kept = new;
+        }
         tell(&plan, answer);
     }
 }
 
 /// Shows the pages what changed.
 fn tell(plan: &Plan, answer: Option<Answer>) {
-    let news = {
+    let (news, missed) = {
         let mut board = board();
         if let Some(answer) = answer {
             board.answers.retain(|old| old.widget != answer.widget);
@@ -355,7 +560,11 @@ fn tell(plan: &Plan, answer: Option<Answer>) {
         if news {
             board.ringing.clone_from(&plan.ringing);
         }
-        news
+        let missed = board.missed != plan.missed;
+        if missed {
+            board.missed.clone_from(&plan.missed);
+        }
+        (news, missed)
     };
     let Some(app) = APP.get() else { return };
     if let Some(answer) = answer {
@@ -363,6 +572,9 @@ fn tell(plan: &Plan, answer: Option<Answer>) {
     }
     if news {
         crate::ipc::alarms_ringing(app, ringing());
+    }
+    if missed {
+        crate::ipc::alarms_missed(app, self::missed());
     }
 }
 
@@ -408,6 +620,7 @@ fn play(sound: Sound) {
 fn play(_: Sound) {}
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "a failed test may panic")]
 mod tests {
     use super::*;
 
@@ -417,6 +630,7 @@ mod tests {
     fn ring(at: i64, alarm: bool) -> Ring {
         Ring {
             at,
+            id: 1,
             alarm,
             name: String::new(),
         }
@@ -565,12 +779,193 @@ mod tests {
         assert_eq!(plan.turn(61_000), Some(Sound::Silence));
     }
 
+    /// Alarm `id`, called `name`.
+    fn called(at: i64, id: u32, name: &str) -> Ring {
+        Ring {
+            at,
+            id,
+            alarm: ALARM,
+            name: name.into(),
+        }
+    }
+
+    fn missed_at(plan: &Plan) -> Vec<(u32, u32, i64)> {
+        plan.missed
+            .iter()
+            .map(|due| (due.widget, due.id, due.at))
+            .collect()
+    }
+
+    /// The app ends and starts again at `now`, its widgets still `widgets`.
+    fn restarted(plan: &Plan, widgets: &[u32], now: i64) -> (Plan, Option<Sound>) {
+        let mut next = Plan::new(now);
+        next.open(plan.kept(), widgets);
+        let sound = next.turn(now);
+        (next, sound)
+    }
+
     #[test]
-    fn what_passed_while_the_pc_slept_stays_silent() {
+    fn an_alarm_nobody_answers_is_missed_until_it_is_dismissed() {
         let mut plan = Plan::new(0);
         plan.set(1, vec![ring(1_000, ALARM)]);
+        plan.turn(1_000);
+        assert!(plan.missed.is_empty(), "it still rings");
+        assert_eq!(plan.turn(61_000), Some(Sound::Silence));
+        assert_eq!(missed_at(&plan), [(1, 1, 1_000)]);
+        // It stays, and never sounds.
+        assert_eq!(plan.turn(9 * RINGS_FOR), None);
+        assert_eq!(missed_at(&plan), [(1, 1, 1_000)]);
+        assert_eq!(plan.wait(9 * RINGS_FOR), None, "nothing to wake for");
+        plan.missed.clear();
+        assert_eq!(plan.kept(), Kept::default());
+    }
+
+    #[test]
+    fn an_alarm_that_was_answered_isn_t_missed() {
+        for snooze in [false, true] {
+            let mut plan = Plan::new(0);
+            plan.set(1, vec![ring(1_000, ALARM)]);
+            plan.turn(1_000);
+            plan.answer(1, snooze, 2_000);
+            plan.turn(62_000);
+            assert!(plan.missed.is_empty());
+        }
+    }
+
+    #[test]
+    fn what_passed_while_the_pc_slept_is_missed_and_stays_silent() {
+        let mut plan = Plan::new(0);
+        plan.set(1, vec![ring(1_000, ALARM)]);
+        plan.set(2, vec![ring(1_000, TIMER)]);
         assert_eq!(plan.turn(3_600_000), None);
+        assert_eq!(missed_at(&plan), [(1, 1, 1_000)], "a timer isn't an alarm");
         assert_eq!(plan.wait(3_600_000), None);
+    }
+
+    #[test]
+    fn an_alarm_the_pc_fell_asleep_under_is_missed() {
+        let mut plan = Plan::new(0);
+        plan.set(1, vec![ring(1_000, ALARM)]);
+        plan.turn(1_000);
+        assert_eq!(plan.turn(3_600_000), Some(Sound::Silence));
+        assert_eq!(missed_at(&plan), [(1, 1, 1_000)]);
+    }
+
+    #[test]
+    fn what_was_due_while_the_app_wasn_t_running_is_missed() {
+        let mut plan = Plan::new(0);
+        plan.set(
+            1,
+            vec![called(5_000, 1, "Early train"), ring(9_000_000, ALARM)],
+        );
+        plan.turn(1_000);
+        let (plan, sound) = restarted(&plan, &[1], 3_600_000);
+        assert_eq!(sound, None);
+        assert_eq!(missed_at(&plan), [(1, 1, 5_000)]);
+        assert_eq!(plan.missed[0].name, "Early train");
+        // Again: it is still there, once. The page may not have come yet.
+        let (mut plan, _) = restarted(&plan, &[1], 3_700_000);
+        assert_eq!(missed_at(&plan), [(1, 1, 5_000)]);
+        assert_eq!(plan.turn(9_000_000), Some(Sound::Over));
+        assert!(plan.missed.is_empty(), "the same alarm rings");
+    }
+
+    #[test]
+    fn an_alarm_due_just_before_the_app_starts_rings() {
+        let mut plan = Plan::new(0);
+        plan.set(1, vec![ring(5_000, ALARM)]);
+        let (plan, sound) = restarted(&plan, &[1], 20_000);
+        assert_eq!((sound, who(&plan)), (Some(Sound::Over), vec![1]));
+        // Quit while it rings, with nobody answering: missed, not rung anew.
+        let (plan, sound) = restarted(&plan, &[1], 30_000);
+        assert_eq!((sound, missed_at(&plan)), (None, vec![(1, 1, 5_000)]));
+    }
+
+    #[test]
+    fn a_widget_that_is_gone_when_the_app_starts_missed_nothing() {
+        let mut plan = Plan::new(0);
+        plan.set(1, vec![ring(5_000, ALARM), called(9_000_000, 2, "")]);
+        plan.turn(3_600_000);
+        let (plan, _) = restarted(&plan, &[2], 9_100_000);
+        assert_eq!(plan.kept(), Kept::default());
+    }
+
+    #[test]
+    fn each_alarm_is_missed_once_and_the_last_time_counts() {
+        let mut plan = Plan::new(0);
+        plan.set(
+            1,
+            vec![
+                called(3_000, 1, ""),
+                called(1_000, 1, ""),
+                called(2_000, 2, ""),
+            ],
+        );
+        plan.set(2, vec![called(500, 1, "")]);
+        assert_eq!(plan.turn(3_600_000), None);
+        assert_eq!(
+            missed_at(&plan),
+            [(2, 1, 500), (1, 2, 2_000), (1, 1, 3_000)]
+        );
+        // Removing a widget takes its own along.
+        plan.forget(1, 3_600_000);
+        assert_eq!(missed_at(&plan), [(2, 1, 500)]);
+    }
+
+    #[test]
+    fn an_alarm_another_one_of_its_widget_cuts_short_is_missed() {
+        let mut plan = Plan::new(0);
+        plan.set(1, vec![called(60_000, 1, ""), called(120_000, 2, "")]);
+        plan.turn(60_020);
+        assert_eq!(plan.turn(120_000), Some(Sound::Over));
+        assert_eq!(missed_at(&plan), [(1, 1, 60_000)]);
+    }
+
+    #[test]
+    fn an_alarm_whose_minute_ends_as_another_is_answered_is_missed() {
+        let mut plan = Plan::new(0);
+        plan.set(1, vec![ring(1_000, ALARM)]);
+        plan.set(2, vec![ring(1_500, ALARM)]);
+        plan.turn(1_000);
+        plan.turn(1_500);
+        assert_eq!(plan.answer(2, false, 61_200).1, Some(Sound::Silence));
+        assert_eq!(missed_at(&plan), [(1, 1, 1_000)]);
+    }
+
+    #[test]
+    fn what_is_kept_is_written_whole_and_goes_with_the_last_of_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("alarms.json");
+        assert_eq!(read(&path), Kept::default());
+        let mut plan = Plan::new(0);
+        plan.set(1, vec![ring(5_000, ALARM), ring(6_000, TIMER)]);
+        let kept = plan.kept();
+        assert_eq!(kept.coming.len(), 1, "the page keeps its timers");
+        write(&path, &kept).unwrap();
+        assert_eq!(read(&path), kept);
+        write(&path, &Kept::default()).unwrap();
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+        // Nothing to take away is no error; what can't be read is nothing.
+        write(&path, &Kept::default()).unwrap();
+        std::fs::write(&path, "{").unwrap();
+        assert_eq!(read(&path), Kept::default());
+    }
+
+    #[test]
+    fn the_log_never_says_which_alarm() {
+        let code = include_str!("ring.rs");
+        let code = code.split("mod tests").next().unwrap_or_default();
+        let said: Vec<&str> = ["info!(", "warn!(", "debug!("]
+            .iter()
+            .flat_map(|say| code.split(say).skip(1))
+            .filter_map(|rest| rest.split(");").next())
+            .collect();
+        assert!(said.contains(&"\"rings: an alarm was missed\""));
+        for line in said {
+            for word in ["name", ".at", "due", "widget", "ringing", "missed)"] {
+                assert!(!line.contains(word), "the log would say {word}");
+            }
+        }
     }
 
     #[test]

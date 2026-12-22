@@ -4,6 +4,8 @@ import type { CitySearch } from "./spots";
 export interface Ring {
   /** Date.now() milliseconds. */
   at: number;
+  /** Which of the widget's alarms, so each is missed once; none for a timer. */
+  id?: number;
   alarm: boolean;
   /** What an alarm is called, for the toast that says it rings. */
   name?: string;
