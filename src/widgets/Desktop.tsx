@@ -5,14 +5,20 @@ import type { WidgetsCore } from "../ipc/core";
 import { useCoreValue } from "../ipc/useCoreValue";
 import { AnalogClock } from "./AnalogClock";
 import { DateWidget } from "./DateWidget";
+import { MemoryWidget } from "./MemoryWidget";
 import { WeekNumber } from "./WeekNumber";
 import "./widgets.css";
 
 /** What Narrator calls each kind, as the menus do (kaleo-core widgets.rs). */
-const NAMES: Record<WidgetKind, string> = { date: "Date", analogClock: "Analog clock", weekNumber: "Week number" };
+const NAMES: Record<WidgetKind, string> = {
+  date: "Date",
+  analogClock: "Analog clock",
+  weekNumber: "Week number",
+  memory: "Memory",
+};
 
 /** One widget's face, by its kind. */
-function Widget({ item, calendar }: { item: WidgetView; calendar: CalendarView }) {
+function Widget({ item, calendar, core }: { item: WidgetView; calendar: CalendarView; core: WidgetsCore }) {
   switch (item.kind) {
     case "date":
       return <DateWidget size={item.size} calendar={calendar} />;
@@ -20,6 +26,8 @@ function Widget({ item, calendar }: { item: WidgetView; calendar: CalendarView }
       return <AnalogClock size={item.size} calendar={calendar} />;
     case "weekNumber":
       return <WeekNumber size={item.size} calendar={calendar} />;
+    case "memory":
+      return <MemoryWidget size={item.size} locale={calendar.locale} read={core.readMemory} />;
   }
 }
 
@@ -130,7 +138,7 @@ export function Desktop({ core }: { core: WidgetsCore }) {
               void core.openMenu(item.id, false);
             }}
           >
-            <Widget item={item} calendar={view.calendar} />
+            <Widget item={item} calendar={view.calendar} core={core} />
           </div>
         );
       })}

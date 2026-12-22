@@ -21,6 +21,7 @@ function fakeCore(view: WidgetsView) {
     dragging: vi.fn(() => Promise.resolve()),
     move: vi.fn(() => Promise.resolve()),
     openMenu: vi.fn(() => Promise.resolve()),
+    readMemory: vi.fn(() => Promise.resolve(null)),
   } satisfies WidgetsCore;
   return {
     core,

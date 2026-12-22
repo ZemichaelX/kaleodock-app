@@ -16,6 +16,7 @@
 //! logged with what was in front, the decision and Windows' answer.
 
 mod names;
+pub use names::description as program_description;
 pub mod shell;
 mod windows;
 

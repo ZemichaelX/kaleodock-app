@@ -245,6 +245,11 @@ export const commands = {
 	 */
 	openWidgetMenu: (id: number, keyboard: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_widget_menu", { id, keyboard }, options),
 	/**
+	 *  The PC's memory now, with the `apps` apps holding the most (0 for
+	 *  none). Read off the main thread, on the widgets' reader.
+	 */
+	readMemory: (apps: number, options?: InvokeOptions) => __TAURI_INVOKE<MemoryView_Serialize | null>("read_memory", { apps }, options),
+	/**
 	 *  The window under a dragged icon from the other window shows it would
 	 *  land at `slot` (`null`: nowhere).
 	 */
@@ -648,6 +653,60 @@ export type IconSlot = {
 /**  Where a mirrored icon can be dragged: the dock, or Hidden icons. */
 export type IconWindow = "dock" | "hidden";
 
+/**  One app among those holding the most memory. */
+export type MemoryApp = MemoryApp_Serialize | MemoryApp_Deserialize;
+
+/**  One app among those holding the most memory. */
+export type MemoryApp_Deserialize = {
+	name: string,
+	/**  Its icon, as a `data:image/png` URL. */
+	icon?: string | null,
+	/**  Memory only it holds (its private working set), MB. */
+	mb: number,
+};
+
+/**  One app among those holding the most memory. */
+export type MemoryApp_Serialize = {
+	name: string,
+	/**  Its icon, as a `data:image/png` URL. */
+	icon: string | null,
+	/**  Memory only it holds (its private working set), MB. */
+	mb: number,
+};
+
+/**  The PC's memory for the Memory widget, in MB. */
+export type MemoryView = MemoryView_Serialize | MemoryView_Deserialize;
+
+/**  The PC's memory for the Memory widget, in MB. */
+export type MemoryView_Deserialize = {
+	/**  What is fitted, as the PC's specs give it ("16 GB"). */
+	installedMb: number,
+	/**  What Windows can use, a little under what is fitted. */
+	totalMb: number,
+	inUseMb: number,
+	cachedMb: number,
+	freeMb: number,
+	/**  The share in use, 0 to 100. */
+	percent: number,
+	/**  The apps holding the most, most first, when asked for. */
+	apps: MemoryApp_Deserialize[],
+};
+
+/**  The PC's memory for the Memory widget, in MB. */
+export type MemoryView_Serialize = {
+	/**  What is fitted, as the PC's specs give it ("16 GB"). */
+	installedMb: number,
+	/**  What Windows can use, a little under what is fitted. */
+	totalMb: number,
+	inUseMb: number,
+	cachedMb: number,
+	freeMb: number,
+	/**  The share in use, 0 to 100. */
+	percent: number,
+	/**  The apps holding the most, most first, when asked for. */
+	apps: MemoryApp_Serialize[],
+};
+
 /**  A menu opened, or closed (`None`). */
 export type MenuChanged = MenuChanged_Serialize | MenuChanged_Deserialize;
 
@@ -1014,7 +1073,7 @@ export type TrayView_Serialize = {
 };
 
 /**  A widget kind, as the UI sees it. */
-export type WidgetKind = "date" | "analogClock" | "weekNumber";
+export type WidgetKind = "date" | "analogClock" | "weekNumber" | "memory";
 
 /**  A widget size: S 164 x 164, M 344 x 164, L 344 x 344 (DIP). */
 export type WidgetSize = "S" | "M" | "L";

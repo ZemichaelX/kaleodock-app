@@ -1145,6 +1145,7 @@ pub enum WidgetKind {
     Date,
     AnalogClock,
     WeekNumber,
+    Memory,
 }
 
 impl From<kaleo_core::widgets::WidgetKind> for WidgetKind {
@@ -1153,6 +1154,7 @@ impl From<kaleo_core::widgets::WidgetKind> for WidgetKind {
             kaleo_core::widgets::WidgetKind::Date => Self::Date,
             kaleo_core::widgets::WidgetKind::AnalogClock => Self::AnalogClock,
             kaleo_core::widgets::WidgetKind::WeekNumber => Self::WeekNumber,
+            kaleo_core::widgets::WidgetKind::Memory => Self::Memory,
         }
     }
 }
@@ -1252,6 +1254,53 @@ fn drag_widget(dragging: bool) {
     crate::widgets::set_dragging(dragging);
     #[cfg(not(windows))]
     let _ = dragging;
+}
+
+/// One app among those holding the most memory.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct MemoryApp {
+    pub name: String,
+    /// Its icon, as a `data:image/png` URL.
+    pub icon: Option<String>,
+    /// Memory only it holds (its private working set), MB.
+    pub mb: u32,
+}
+
+/// The PC's memory for the Memory widget, in MB.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct MemoryView {
+    /// What is fitted, as the PC's specs give it ("16 GB").
+    pub installed_mb: u32,
+    /// What Windows can use, a little under what is fitted.
+    pub total_mb: u32,
+    pub in_use_mb: u32,
+    pub cached_mb: u32,
+    pub free_mb: u32,
+    /// The share in use, 0 to 100.
+    pub percent: u8,
+    /// The apps holding the most, most first, when asked for.
+    pub apps: Vec<MemoryApp>,
+}
+
+/// The PC's memory now, with the `apps` apps holding the most (0 for
+/// none). Read off the main thread, on the widgets' reader.
+#[tauri::command]
+#[specta::specta]
+async fn read_memory(apps: u32) -> Option<MemoryView> {
+    #[cfg(windows)]
+    {
+        tauri::async_runtime::spawn_blocking(move || crate::widget_data::memory(apps))
+            .await
+            .ok()
+            .flatten()
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = apps;
+        None
+    }
 }
 
 /// A right-click on a widget (or the menu key on it): its menu, at the
@@ -1691,6 +1740,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             move_widget,
             drag_widget,
             open_widget_menu,
+            read_memory,
             icon_drop_slot,
             end_tray_icon_drag,
             open_hidden_icons,

@@ -53,6 +53,8 @@ mod tray_icons;
 #[cfg(windows)]
 mod warm;
 #[cfg(windows)]
+mod widget_data;
+#[cfg(windows)]
 mod widgets;
 
 use std::process::ExitCode;

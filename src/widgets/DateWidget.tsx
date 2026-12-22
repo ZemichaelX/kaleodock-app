@@ -11,7 +11,6 @@ interface DateWidgetProps {
   day?: Day;
 }
 
-
 function formatter(locale: string, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
   try {
     return new Intl.DateTimeFormat(locale, options);

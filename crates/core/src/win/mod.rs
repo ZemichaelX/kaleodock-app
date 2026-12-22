@@ -19,6 +19,7 @@ pub mod policy_config;
 pub mod popup;
 pub mod power;
 pub mod radios;
+pub mod ram;
 pub mod rehide;
 pub mod screen;
 pub mod shadow;
