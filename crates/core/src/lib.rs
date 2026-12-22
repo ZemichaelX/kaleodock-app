@@ -27,6 +27,7 @@ pub mod keep_awake;
 pub mod license;
 pub mod media;
 pub mod menu;
+pub mod moments;
 pub mod notes;
 pub mod peek;
 pub mod preview;
