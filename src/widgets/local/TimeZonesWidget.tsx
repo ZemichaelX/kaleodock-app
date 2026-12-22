@@ -5,32 +5,12 @@ import { Picker } from "./Picker";
 import type { Choice } from "./Picker";
 import { bestHour, daytime } from "./overlap";
 import { Chip, Head, TextButton, Time, Well } from "./parts";
-import type { Store } from "./store";
+import { MOST_ZONES, zonesStore } from "./places";
 import { useStore } from "./store";
 import { useTick } from "./ticker";
 import { HOUR, midnight, spanText, timeParts, timeText } from "./when";
 import type { ZonePlace } from "./zones";
-import { aheadText, homePlace, homeZone, known, searchPlaces, weekdayFormatter, zoneTime } from "./zones";
-
-/** Beside home; the first is S's and the dock's. */
-const MOST_ZONES = 2;
-
-export const zonesStore: Store<readonly ZonePlace[]> = {
-  prefix: "kd.zones",
-  fresh: () => [
-    { name: "Lisbon", zone: "Europe/Lisbon" },
-    { name: "Tokyo", zone: "Asia/Tokyo" },
-  ],
-  read: (value) => {
-    if (!Array.isArray(value)) return null;
-    const places = value.filter((one: unknown): one is ZonePlace => {
-      if (typeof one !== "object" || one === null) return false;
-      const { name, zone } = one as Record<string, unknown>;
-      return typeof name === "string" && typeof zone === "string" && known(zone);
-    });
-    return places.length > 0 ? places.slice(0, MOST_ZONES) : null;
-  },
-};
+import { aheadText, homePlace, homeZone, searchPlaces, weekdayFormatter, zoneTime } from "./zones";
 
 interface TimeZonesWidgetProps {
   id: number;

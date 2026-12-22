@@ -56,8 +56,8 @@ const USED = {
   "volume-none": ["twotone", [16, 20]],
   "volume-off": ["line", [16, 20]],
   headphones: ["line", [16, 20]],
-  bluetooth: ["line", [20]],
-  "bluetooth-off": ["line", [20]],
+  bluetooth: ["line", [16, 20]],
+  "bluetooth-off": ["line", [16, 20]],
   bell: ["line", [16, 20]],
   "bell-dot": ["line", [16, 20]],
   "bell-off": ["line", [16, 20]],
@@ -181,6 +181,15 @@ const USED = {
   "person-standing": ["line", [16, 20]],
   refresh: ["line", [16]],
   water: ["line", [16, 20]],
+  // Lane 2, batch 7
+  laptop: ["line", [16]],
+  sync: ["line", [16]],
+  // Lane 2, batch 8
+  devices: ["line", [16]],
+  download: ["line", [16, 20]],
+  gamepad: ["line", [16, 20]],
+  keyboard: ["line", [16]],
+  upload: ["line", [16]],
 };
 
 // The Kitset stroke at each file size (design/kitset/README.md).

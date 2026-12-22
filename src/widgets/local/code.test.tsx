@@ -7,7 +7,7 @@ import { UuidWidget } from "./UuidWidget";
 import { convert, guess, length } from "./base64";
 import type { LocalCore } from "./core";
 import { coloured, countText, preview, readJson, sizeText } from "./json";
-import { LocalTile } from "./registry";
+import { LocalTile } from "./tiles";
 import { load, save } from "./store";
 import { another, shortUuid, today, uuidStore } from "./uuids";
 import { DAY, HOUR } from "./when";
