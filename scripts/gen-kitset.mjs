@@ -141,7 +141,7 @@ const USED = {
   // Start search (Figma 689:64611): the dock's Search button (20), the
   // field (16), No results' well (24), the result tiles and the actions.
   search: ["line", [16, 20, 24]],
-  calculator: ["line", [16]],
+  calculator: ["line", [16, 20]],
   copy: ["line", [16]],
   "arrow-right": ["line", [16]],
   "shield-check": ["line", [16]],
@@ -156,6 +156,17 @@ const USED = {
   "check-circle": ["line", [24]],
   lock: ["line", [16]],
   link: ["line", [16]],
+  // The local widgets (src/widgets/local).
+  add: ["line", [16]],
+  alarm: ["line", [16, 20]],
+  clock: ["line", [16]],
+  exchange: ["line", [16, 20]],
+  "globe-clock": ["line", [16, 20]],
+  history: ["line", [16]],
+  hourglass: ["line", [16, 20]],
+  minus: ["line", [16]],
+  suitcase: ["line", [16, 20]],
+  sunrise: ["line", [20]],
 };
 
 // The Kitset stroke at each file size (design/kitset/README.md).

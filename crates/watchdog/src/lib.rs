@@ -28,6 +28,9 @@ pub enum Command {
     /// Internal, run by the app's hang detector: print the call stack of
     /// one of the app's threads (`pid`, `tid`), one frame per line.
     Stack { pid: u32, tid: u32 },
+    /// Run by the uninstaller (never on an update): delete every Credential
+    /// Manager entry Kaleo Dock made for the user's accounts (`KaleoDock/*`).
+    ForgetAccounts,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -41,6 +44,7 @@ pub fn parse(args: &[String]) -> Result<Command, UsageError> {
     match (flag, args.len()) {
         (Some("--restore"), 1) => Ok(Command::Restore),
         (Some("--status"), 1) => Ok(Command::Status),
+        (Some("--forget-accounts"), 1) => Ok(Command::ForgetAccounts),
         (Some("--spawn"), 3) => {
             let (pid, created) = parse_target(&args[1], &args[2])?;
             Ok(Command::Spawn { pid, created })
@@ -130,6 +134,8 @@ impl Settle {
 }
 
 #[cfg(windows)]
+mod accounts;
+#[cfg(windows)]
 pub mod run;
 #[cfg(windows)]
 mod stack;
@@ -147,6 +153,11 @@ mod tests {
     fn parses_every_command() {
         assert_eq!(parse(&args(&["--restore"])), Ok(Command::Restore));
         assert_eq!(parse(&args(&["--status"])), Ok(Command::Status));
+        assert_eq!(
+            parse(&args(&["--forget-accounts"])),
+            Ok(Command::ForgetAccounts)
+        );
+        assert!(parse(&args(&["--forget-accounts", "github"])).is_err());
         assert_eq!(
             parse(&args(&["--spawn", "42", "133"])),
             Ok(Command::Spawn {
