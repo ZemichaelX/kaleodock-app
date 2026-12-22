@@ -289,10 +289,10 @@ index 2d12e9a..e844c3a 100644
              // The desktop widgets, the tile of one pinned to the dock, and
              // the Island.
 diff --git a/src-tauri/src/tray.rs b/src-tauri/src/tray.rs
-index 0617961..51b7d9c 100644
+index ae167c5..4bc5635 100644
 --- a/src-tauri/src/tray.rs
 +++ b/src-tauri/src/tray.rs
-@@ -165,9 +165,9 @@ pub fn set_quiet(on: bool) {
+@@ -166,9 +166,9 @@ pub fn set_quiet(on: bool) {
      send(Message::SetQuiet(on, Origin::Manual));
  }
  
@@ -305,7 +305,7 @@ index 0617961..51b7d9c 100644
  pub fn set_quiet_auto(on: bool) {
      send(Message::SetQuiet(on, Origin::Auto));
  }
-@@ -665,6 +665,7 @@ fn log_change(before: &TrayView, after: &TrayView) {
+@@ -673,6 +673,7 @@ fn log_change(before: &TrayView, after: &TrayView) {
  }
  
  fn publish(app: &AppHandle, view: &TrayView) {
