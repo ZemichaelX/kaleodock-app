@@ -260,7 +260,8 @@ describe("Island hover level", () => {
     const calls = buttons.hit.mock.calls;
     // First the compact pill (44 wide in jsdom, which lays nothing out), the pointer not on it.
     expect(calls[0]?.[1]).toBe(false);
-    expect(Math.max(...(calls[0]?.[0] ?? []).map((part) => part.width))).toBe(44);
+    // A circle's widest row stops a pixel short each side: parts are never outside the shape.
+    expect(Math.max(...(calls[0]?.[0] ?? []).map((part) => part.width))).toBe(42);
     // Then the pointer on it, then the hover level's 380 px.
     expect(calls.some(([, inside]) => inside)).toBe(true);
     const last = calls.at(-1);
@@ -420,7 +421,7 @@ describe("Island hover words", () => {
 });
 
 describe("Island shapes", () => {
-  it("the surface's parts cover it and stay inside the window", () => {
+  it("the surface's parts are never outside it, and miss at most its outermost pixels", () => {
     for (const shape of [
       { width: 202, height: 44, radius: 22 },
       { width: 309, height: 64, radius: 32 },
@@ -430,29 +431,47 @@ describe("Island shapes", () => {
       const on = (x: number, y: number) =>
         cut.some((part) => x >= part.x && x < part.x + part.width && y >= part.y && y < part.y + part.height);
       let covered = 0;
-      let extra = 0;
+      let missed = 0;
       for (let y = 0; y < STAGE.height; y += 1) {
         for (let x = 0; x < STAGE.width; x += 1) {
-          const inside = contains(shape, x + 0.5, y + 0.5);
-          if (inside && on(x, y)) covered += 1;
-          if (inside) expect(on(x, y)).toBe(true);
-          if (!inside && on(x, y)) extra += 1;
+          // A pixel is the Island's only if all of it is on the shape.
+          const whole = [0.001, 0.999].every((dx) =>
+            [0.001, 0.999].every((dy) => contains(shape, x + dx, y + dy)),
+          );
+          const part = contains(shape, x + 0.5, y + 0.5);
+          if (on(x, y)) {
+            expect(whole).toBe(true);
+            covered += 1;
+          } else if (part) missed += 1;
         }
       }
       expect(covered).toBeGreaterThan(0);
-      // The parts overhang the rounded ends by a few pixels at most.
-      expect(extra).toBeLessThan(shape.radius * 6);
+      // Only pixels along the curves are left out.
+      expect(missed).toBeLessThan(shape.radius * 8);
       expect(cut.every((part) => part.y >= 0 && part.y + part.height <= shape.height)).toBe(true);
+      // No row of the shape is left out between two parts.
+      const rows = new Set(cut.flatMap((part) => Array.from({ length: part.height }, (_, at) => part.y + at)));
+      for (let y = 1; y < shape.height - 1; y += 1) expect(rows.has(y)).toBe(true);
     }
   });
 
-  it("in physical pixels the parts grow to whole pixels, never shrink", () => {
-    expect(physical([{ x: 149, y: 2, width: 182, height: 2 }], 1.25)).toEqual([
-      { x: 186, y: 2, width: 228, height: 3 },
-    ]);
+  it("in physical pixels the parts shrink sideways to whole pixels and stay joined down the screen", () => {
     expect(physical([{ x: 149, y: 2, width: 182, height: 2 }], 1)).toEqual([
       { x: 149, y: 2, width: 182, height: 2 },
     ]);
+    // 149 to 331 at 125% is 186.25 to 413.75: 187 to 413.
+    expect(physical([{ x: 149, y: 2, width: 182, height: 2 }], 1.25)).toEqual([
+      { x: 187, y: 3, width: 226, height: 2 },
+    ]);
+    for (const ratio of [1, 1.25, 1.5, 1.75, 2]) {
+      const cut = physical(parts({ width: 309, height: 64, radius: 32 }), ratio);
+      const sorted = [...cut].sort((a, b) => a.y - b.y);
+      for (let at = 1; at < sorted.length; at += 1) {
+        const before = sorted[at - 1];
+        const after = sorted[at];
+        if (before && after) expect(after.y).toBe(before.y + before.height);
+      }
+    }
   });
 
   it("the corners are not on the surface", () => {
