@@ -76,7 +76,7 @@ const USED = {
   // Menus and previews (Fluent Document, Desktop, Pin, Pin off, Dismiss,
   // and Checkmark for a setting row that is on).
   file: ["line", [16]],
-  monitor: ["line", [16]],
+  monitor: ["line", [16, 20]],
   pin: ["line", [16]],
   "pin-off": ["line", [16]],
   close: ["line", [16]],

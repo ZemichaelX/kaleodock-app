@@ -69,6 +69,10 @@ pub enum WidgetKind {
     Month,
     QuoteOfTheDay,
     WordOfTheDay,
+    MiniPlayer,
+    Volume,
+    AudioOutput,
+    SleepTimer,
     // Online widgets (lane 3, `online::kinds`).
     GithubStreak,
     GithubPulls,
@@ -161,6 +165,10 @@ impl WidgetKind {
             Self::Month => "Month",
             Self::QuoteOfTheDay => "Quote of the day",
             Self::WordOfTheDay => "Word of the day",
+            Self::MiniPlayer => "Mini player",
+            Self::Volume => "Volume",
+            Self::AudioOutput => "Audio output",
+            Self::SleepTimer => "Sleep timer",
             Self::GithubStreak => "GitHub streak",
             Self::GithubPulls => "GitHub PRs",
             Self::GithubChecks => "GitHub CI",
@@ -244,6 +252,10 @@ impl WidgetKind {
                     | Self::Month
                     | Self::QuoteOfTheDay
                     | Self::WordOfTheDay
+                    | Self::MiniPlayer
+                    | Self::Volume
+                    | Self::AudioOutput
+                    | Self::SleepTimer
             )
     }
 
@@ -266,7 +278,7 @@ impl WidgetKind {
     }
 
     /// Every kind, in the order menus list them.
-    pub const ALL: [Self; 79] = [
+    pub const ALL: [Self; 83] = [
         Self::Date,
         Self::AnalogClock,
         Self::WeekNumber,
@@ -321,6 +333,10 @@ impl WidgetKind {
         Self::Month,
         Self::QuoteOfTheDay,
         Self::WordOfTheDay,
+        Self::MiniPlayer,
+        Self::Volume,
+        Self::AudioOutput,
+        Self::SleepTimer,
         Self::GithubStreak,
         Self::GithubPulls,
         Self::GithubChecks,
@@ -1099,6 +1115,10 @@ mod tests {
             | WidgetKind::Month
             | WidgetKind::QuoteOfTheDay
             | WidgetKind::WordOfTheDay
+            | WidgetKind::MiniPlayer
+            | WidgetKind::Volume
+            | WidgetKind::AudioOutput
+            | WidgetKind::SleepTimer
             | WidgetKind::GithubStreak
             | WidgetKind::GithubPulls
             | WidgetKind::GithubChecks
@@ -1123,7 +1143,7 @@ mod tests {
             | WidgetKind::Latency
             | WidgetKind::BuildStatus
             | WidgetKind::VercelDeploys
-            | WidgetKind::NetlifyDeploys => 79,
+            | WidgetKind::NetlifyDeploys => 83,
         };
         assert_eq!(WidgetKind::ALL.len(), kinds(WidgetKind::Date));
         for (at, kind) in WidgetKind::ALL.iter().enumerate() {

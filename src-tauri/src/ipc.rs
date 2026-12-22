@@ -1314,6 +1314,10 @@ pub enum WidgetKind {
     Month,
     QuoteOfTheDay,
     WordOfTheDay,
+    MiniPlayer,
+    Volume,
+    AudioOutput,
+    SleepTimer,
     GithubStreak,
     GithubPulls,
     GithubChecks,
@@ -1397,6 +1401,10 @@ impl From<kaleo_core::widgets::WidgetKind> for WidgetKind {
             kaleo_core::widgets::WidgetKind::Month => Self::Month,
             kaleo_core::widgets::WidgetKind::QuoteOfTheDay => Self::QuoteOfTheDay,
             kaleo_core::widgets::WidgetKind::WordOfTheDay => Self::WordOfTheDay,
+            kaleo_core::widgets::WidgetKind::MiniPlayer => Self::MiniPlayer,
+            kaleo_core::widgets::WidgetKind::Volume => Self::Volume,
+            kaleo_core::widgets::WidgetKind::AudioOutput => Self::AudioOutput,
+            kaleo_core::widgets::WidgetKind::SleepTimer => Self::SleepTimer,
             kaleo_core::widgets::WidgetKind::Stopwatch => Self::Stopwatch,
             kaleo_core::widgets::WidgetKind::GithubStreak => Self::GithubStreak,
             kaleo_core::widgets::WidgetKind::GithubPulls => Self::GithubPulls,
@@ -3158,6 +3166,208 @@ async fn read_devices() -> DevicesView {
     DevicesView::default()
 }
 
+/// How a playback device is connected.
+#[derive(Debug, Clone, Copy, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum OutputBy {
+    Bluetooth,
+    Usb,
+    /// A monitor's own cable.
+    Screen,
+    BuiltIn,
+    /// The PC's headphone socket.
+    Socket,
+    Digital,
+    Virtual,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum OutputKind {
+    Headphones,
+    Speakers,
+    Screen,
+}
+
+/// A playback device plugged in now.
+#[derive(Debug, Clone, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SoundOutputView {
+    /// What `set_output` takes.
+    pub id: String,
+    pub name: String,
+    pub kind: OutputKind,
+    pub by: OutputBy,
+    /// Sound goes here now.
+    pub main: bool,
+}
+
+/// One program in Windows' volume mixer; Windows' own sounds are number 0.
+#[derive(Debug, Clone, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct MixerAppView {
+    pub id: u32,
+    pub name: String,
+    /// A `data:` URL.
+    pub icon: Option<String>,
+    /// 0 to 100 of the PC's volume.
+    pub percent: u8,
+}
+
+#[derive(Debug, Clone, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SoundsView {
+    pub outputs: Vec<SoundOutputView>,
+    /// Empty when they weren't asked for.
+    pub apps: Vec<MixerAppView>,
+}
+
+/// The playback devices; `apps` asks for the volume mixer too.
+#[tauri::command]
+#[specta::specta]
+async fn read_sounds(apps: bool) -> Option<SoundsView> {
+    #[cfg(windows)]
+    {
+        use crate::local::sound::{self, By, Kind};
+        let read = tauri::async_runtime::spawn_blocking(move || sound::read(apps))
+            .await
+            .ok()
+            .flatten()?;
+        Some(SoundsView {
+            outputs: read
+                .outputs
+                .into_iter()
+                .map(|one| SoundOutputView {
+                    id: one.id,
+                    name: one.name,
+                    kind: match one.kind {
+                        Kind::Headphones => OutputKind::Headphones,
+                        Kind::Speakers => OutputKind::Speakers,
+                        Kind::Screen => OutputKind::Screen,
+                    },
+                    by: match one.by {
+                        By::Bluetooth => OutputBy::Bluetooth,
+                        By::Usb => OutputBy::Usb,
+                        By::Screen => OutputBy::Screen,
+                        By::BuiltIn => OutputBy::BuiltIn,
+                        By::Socket => OutputBy::Socket,
+                        By::Digital => OutputBy::Digital,
+                        By::Virtual => OutputBy::Virtual,
+                    },
+                    main: one.main,
+                })
+                .collect(),
+            apps: read
+                .apps
+                .into_iter()
+                .map(|one| MixerAppView {
+                    id: one.id,
+                    name: one.name,
+                    icon: one.icon,
+                    percent: one.percent,
+                })
+                .collect(),
+        })
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = apps;
+        None
+    }
+}
+
+/// An app's part of the volume, 0 to 100, by its slider in Volume.
+#[tauri::command]
+#[specta::specta]
+async fn set_app_volume(id: u32, percent: u8) {
+    #[cfg(windows)]
+    {
+        let _ = tauri::async_runtime::spawn_blocking(move || crate::local::sound::set(id, percent))
+            .await;
+    }
+    #[cfg(not(windows))]
+    let _ = (id, percent);
+}
+
+/// Moves the track that plays; false when the app doesn't take it.
+#[tauri::command]
+#[specta::specta]
+async fn seek_media(ms: f64) -> bool {
+    #[cfg(windows)]
+    {
+        tauri::async_runtime::spawn_blocking(move || crate::local::seek::to(ms))
+            .await
+            .unwrap_or_default()
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = ms;
+        false
+    }
+}
+
+/// The sleep timer. Times are in milliseconds since 1970.
+#[derive(Debug, Clone, Default, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SleepView {
+    /// When it began; none while it is off.
+    pub from: Option<f64>,
+    /// When the music pauses.
+    pub to: Option<f64>,
+    /// None for the end of the track.
+    pub minutes: Option<u32>,
+    pub fade: bool,
+    /// The app that didn't take the last pause.
+    pub kept_on: Option<String>,
+}
+
+#[tauri::command]
+#[specta::specta]
+fn read_sleep_timer() -> SleepView {
+    #[cfg(windows)]
+    {
+        #[allow(clippy::cast_precision_loss, reason = "dates are well below 2^53")]
+        let date = |ms: i64| ms as f64;
+        let state = crate::local::sleep::read();
+        SleepView {
+            from: state.on.map(|(from, _)| date(from)),
+            to: state.on.map(|(_, to)| date(to)),
+            minutes: state.minutes,
+            fade: state.fade,
+            kept_on: state.kept_on,
+        }
+    }
+    #[cfg(not(windows))]
+    SleepView::default()
+}
+
+/// Pauses what plays after `minutes`, or at the end of the track.
+#[tauri::command]
+#[specta::specta]
+fn start_sleep_timer(minutes: Option<u32>, fade: bool) {
+    #[cfg(windows)]
+    crate::local::sleep::start(minutes, fade);
+    #[cfg(not(windows))]
+    let _ = (minutes, fade);
+}
+
+#[tauri::command]
+#[specta::specta]
+fn stop_sleep_timer() {
+    #[cfg(windows)]
+    crate::local::sleep::stop();
+}
+
+/// Turns the volume down over the timer's last minute, or not.
+#[tauri::command]
+#[specta::specta]
+fn fade_sleep_timer(fade: bool) {
+    #[cfg(windows)]
+    crate::local::sleep::fade(fade);
+    #[cfg(not(windows))]
+    let _ = fade;
+}
+
 /// Connects or disconnects headphones or a speaker.
 #[tauri::command]
 #[specta::specta]
@@ -3924,6 +4134,13 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         read_disks,
         read_contents,
         read_capacity,
+        read_sounds,
+        set_app_volume,
+        seek_media,
+        read_sleep_timer,
+        start_sleep_timer,
+        stop_sleep_timer,
+        fade_sleep_timer,
         open_dock_widget_menu,
         open_recycle_bin,
         empty_recycle_bin,
