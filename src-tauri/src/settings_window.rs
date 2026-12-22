@@ -1,0 +1,214 @@
+//! The Settings window (Figma 653:47347): what its page can ask for, and
+//! the window itself ([`win`]).
+//!
+//! The page shows settings.json as it is saved. A change goes where the
+//! dock's own menu sends it, the one writer saves it, and the file's change
+//! comes back to the page as [`SettingsChanged`], so a toggle never shows
+//! what wasn't saved and the menu and the window never disagree.
+
+use kaleo_core::appbar::DockSize;
+use kaleo_core::settings::DockHide;
+use serde::{Deserialize, Serialize};
+use specta::Type;
+use tauri_specta::Event;
+
+use crate::ipc::DockSizeName;
+
+#[cfg(windows)]
+mod win;
+#[cfg(windows)]
+pub use win::{LABEL, open, open_library};
+
+/// When the dock hides itself, as the page names it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum HideChoice {
+    Never,
+    Always,
+}
+
+impl From<DockHide> for HideChoice {
+    fn from(hide: DockHide) -> Self {
+        match hide {
+            DockHide::Never => Self::Never,
+            DockHide::Always => Self::Always,
+        }
+    }
+}
+
+impl From<HideChoice> for DockHide {
+    fn from(hide: HideChoice) -> Self {
+        match hide {
+            HideChoice::Never => Self::Never,
+            HideChoice::Always => Self::Always,
+        }
+    }
+}
+
+fn dock_size(size: DockSizeName) -> DockSize {
+    match size {
+        DockSizeName::S => DockSize::S,
+        DockSizeName::M => DockSize::M,
+        DockSizeName::L => DockSize::L,
+    }
+}
+
+/// Every setting the window shows, as it is saved.
+#[allow(clippy::struct_excessive_bools)] // Independent switches, one each.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingsView {
+    /// The tone picked from what was behind the window as it opened.
+    pub dark: bool,
+    pub hide: HideChoice,
+    pub size: DockSizeName,
+    /// "Keep windows clear of the dock".
+    pub reserve: bool,
+    pub seconds: bool,
+    /// "Use Kaleo's Alt+Tab".
+    pub alt_tab: bool,
+    pub start_with_windows: bool,
+    pub check_for_updates: bool,
+    pub version: String,
+}
+
+/// A setting was saved, by this window or anywhere else.
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+pub struct SettingsChanged(pub SettingsView);
+
+/// One setting and its new value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum SettingChange {
+    Hide(HideChoice),
+    Size(DockSizeName),
+    Reserve(bool),
+    Seconds(bool),
+    AltTab(bool),
+    StartWithWindows(bool),
+    CheckForUpdates(bool),
+}
+
+/// The settings as they are saved; then the page follows
+/// [`SettingsChanged`]. `None` if the file can't be read now.
+#[tauri::command]
+#[specta::specta]
+pub async fn read_settings() -> Option<SettingsView> {
+    #[cfg(windows)]
+    {
+        tauri::async_runtime::spawn_blocking(win::view)
+            .await
+            .ok()
+            .flatten()
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
+
+/// Applies and saves one setting.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri hands arguments over by value.
+pub fn change_setting(app: tauri::AppHandle, change: SettingChange) {
+    #[cfg(windows)]
+    win::change(&app, change);
+    #[cfg(not(windows))]
+    let _ = (app, change);
+}
+
+/// The page drew its first frame: the window shows.
+#[tauri::command]
+#[specta::specta]
+pub fn settings_drawn() {
+    #[cfg(windows)]
+    win::drawn();
+}
+
+/// The title bar was pressed (`start`), or the pointer moved with it.
+#[tauri::command]
+#[specta::specta]
+pub fn drag_settings(start: bool) {
+    #[cfg(windows)]
+    win::drag(start);
+    #[cfg(not(windows))]
+    let _ = start;
+}
+
+/// A press on the window while another one has the keyboard.
+#[tauri::command]
+#[specta::specta]
+pub fn settings_pressed() {
+    #[cfg(windows)]
+    win::come_forward();
+}
+
+/// The minus button: the window goes, its page stays, and Settings in the
+/// dock's menu brings it back as it was.
+#[tauri::command]
+#[specta::specta]
+pub fn minimise_settings() {
+    #[cfg(windows)]
+    win::minimise();
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn close_settings() {
+    #[cfg(windows)]
+    win::close();
+}
+
+/// "Copy diagnostics", as in the dock's menu.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri hands arguments over by value.
+pub fn copy_diagnostics(app: tauri::AppHandle) {
+    crate::diagnostics::copy_to_clipboard(&app);
+}
+
+/// "Enter key": the license window, where a key is typed.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri hands arguments over by value.
+pub fn open_license(app: tauri::AppHandle) {
+    #[cfg(windows)]
+    crate::license::open(&app);
+    #[cfg(not(windows))]
+    let _ = app;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_change_reads_as_the_page_sends_it() -> serde_json::Result<()> {
+        for (sent, change) in [
+            (
+                r#"{"hide":"always"}"#,
+                SettingChange::Hide(HideChoice::Always),
+            ),
+            (r#"{"size":"l"}"#, SettingChange::Size(DockSizeName::L)),
+            (r#"{"altTab":true}"#, SettingChange::AltTab(true)),
+            (
+                r#"{"startWithWindows":false}"#,
+                SettingChange::StartWithWindows(false),
+            ),
+        ] {
+            assert_eq!(serde_json::from_str::<SettingChange>(sent)?, change);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn choices_go_both_ways() {
+        for hide in [DockHide::Never, DockHide::Always] {
+            assert_eq!(DockHide::from(HideChoice::from(hide)), hide);
+        }
+        for size in [DockSize::S, DockSize::M, DockSize::L] {
+            assert_eq!(dock_size(DockSizeName::from(size)), size);
+        }
+    }
+}

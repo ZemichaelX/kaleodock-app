@@ -26,5 +26,6 @@ Updated 2026-12-08. Don't invent other facts; ask the owner.
 - Distribution at launch: our own NSIS installer, unsigned for now.
 - License: 3 PCs per key. Keys look like KD-XXXX-XXXX-XXXX-XXXX. Activation, deactivation and validation through the site API (see docs/app-kickoff.md item 14). The check sends only the key and an anonymous device ID. Activation tokens are Ed25519-signed, valid 30 days offline; the app re-validates at least daily when online.
 - Privacy: no account, no telemetry. Only the license check, the widgets the user turns on and wallpapers beyond the installer's eight (downloaded the first time they are wanted) go online.
+- 2026-12-22 (owner): widgets that connect a user's own account (GitHub, say) keep its token in Windows Credential Manager, per user. Entries are named with a "KaleoDock/" prefix, deleted when the user disconnects that account and when Kaleo Dock is uninstalled, never logged, never written anywhere else, and only ever sent to the service they belong to.
 - Support: support@kaleodock.com.
 - Test machine: the owner's Windows 11 PC.
