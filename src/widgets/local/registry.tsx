@@ -20,6 +20,7 @@ import { CodesWidget } from "./CodesWidget";
 import { ColourWidget } from "./ColourWidget";
 import { ContrastWidget } from "./ContrastWidget";
 import { ControllerWidget } from "./ControllerWidget";
+import { DockerWidget } from "./DockerWidget";
 import { EyeWidget } from "./EyeWidget";
 import { HeadphonesWidget } from "./HeadphonesWidget";
 import { HolidaysWidget } from "./HolidaysWidget";
@@ -31,6 +32,8 @@ import { OutputWidget } from "./OutputWidget";
 import { PaletteWidget } from "./PaletteWidget";
 import { QuickNoteWidget } from "./QuickNoteWidget";
 import { QuoteWidget } from "./QuoteWidget";
+import { ReferenceWidget } from "./ReferenceWidget";
+import { RulerWidget } from "./RulerWidget";
 import { SleepWidget } from "./SleepWidget";
 import { PlayedWidget } from "./PlayedWidget";
 import { QuietWidget } from "./QuietWidget";
@@ -416,6 +419,19 @@ export const LOCAL = {
   clipboardHistory: {
     name: "Clipboard history",
     Face: ({ size, calendar, core }) => <ClipsWidget size={size} calendar={calendar} core={core} />,
+  },
+  dockerContainers: {
+    name: "Docker containers",
+    Face: ({ size, calendar, core }) => <DockerWidget size={size} calendar={calendar} core={core} />,
+  },
+  // One measurement and one picture for the PC; the core forgets them with the last widget.
+  ruler: {
+    name: "Ruler",
+    Face: ({ size, core }) => <RulerWidget size={size} core={core} />,
+  },
+  referenceImage: {
+    name: "Reference image",
+    Face: ({ size, core }) => <ReferenceWidget size={size} core={core} />,
   },
 } satisfies Record<LocalKind, LocalWidget>;
 
