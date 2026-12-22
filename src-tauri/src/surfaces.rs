@@ -33,6 +33,26 @@ use tracing::{info, warn};
 /// dock's place moved the Island, which made its window there).
 static BUILDING: AtomicUsize = AtomicUsize::new(0);
 
+thread_local! {
+    /// The label [`builder`] was last given, for [`build`] to name.
+    static NEXT_LABEL: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+}
+
+/// The web views being made now, and since when: what a quit that doesn't
+/// end waits on (`crate::quit`).
+static BUILDING_NOW: std::sync::Mutex<Vec<(String, std::time::Instant)>> =
+    std::sync::Mutex::new(Vec::new());
+
+/// The web views being made now, each with how long it has taken so far.
+pub fn building() -> Vec<String> {
+    BUILDING_NOW
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .iter()
+        .map(|(label, since)| format!("{label} for {} ms", since.elapsed().as_millis()))
+        .collect()
+}
+
 /// How long a task that landed inside a web view's making waits to try again.
 const RETRY: Duration = Duration::from_millis(50);
 
@@ -81,13 +101,14 @@ pub fn builder<'a, R: Runtime, M: Manager<R>>(
     // lives is refused. So what each window asks for is said, to tell a
     // refusal for that from one for the folder or for rights.
     info!(
-        label,
+        label = %label,
         args,
         data = %data.display(),
         language = "not set",
         exe = %std::env::current_exe().map_or_else(|_| "unknown".into(), |exe| exe.display().to_string()),
         "surfaces: a web view is asked for"
     );
+    NEXT_LABEL.with(|next| next.borrow_mut().clone_from(&label));
     WebviewWindowBuilder::new(manager, label, WebviewUrl::App(page.into()))
         .title(title)
         .decorations(false)
@@ -114,8 +135,23 @@ pub fn build<R: Runtime, M: Manager<R>>(
 ) -> tauri::Result<(WebviewWindow<R>, HWND)> {
     BUILDING.fetch_add(1, Ordering::SeqCst);
     let started = std::time::Instant::now();
+    let label = NEXT_LABEL.with(|next| std::mem::take(&mut *next.borrow_mut()));
+    let mut now = BUILDING_NOW
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    now.push((label.clone(), started));
+    drop(now);
+    // WebView2 waits in here, pumping messages, until the web view is made,
+    // with no limit: the event loop runs nothing else of its own meanwhile.
     let built = builder.build();
     let ms = started.elapsed().as_millis();
+    let mut now = BUILDING_NOW
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(at) = now.iter().position(|(one, _)| *one == label) {
+        now.remove(at);
+    }
+    drop(now);
     BUILDING.fetch_sub(1, Ordering::SeqCst);
     let window = match built {
         Ok(window) => window,

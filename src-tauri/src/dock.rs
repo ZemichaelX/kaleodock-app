@@ -520,9 +520,17 @@ pub fn start(
         slide_count: 0,
         holding: None,
     }));
+    let quitting = app.clone();
     shell_window::attach(
         hwnd,
-        Box::new(|event| with_dock(|dock| dock.on_shell_event(event))),
+        Box::new(move |event| {
+            // Outside the dock's own borrow: the exit takes the dock.
+            if event == ShellEvent::QuitNow {
+                quit_from_window(&quitting);
+            } else {
+                with_dock(|dock| dock.on_shell_event(event));
+            }
+        }),
     )
     .map_err(|err| tauri::Error::Anyhow(err.into()))?;
     if !shell_window::watch_screen(hwnd) {
@@ -599,11 +607,41 @@ fn watch_settings(app: AppHandle) -> std::io::Result<()> {
 /// Takes the dock down: gives the taskbar's shortcuts back to Windows,
 /// unhooks, gives the band back. Called on exit, before the taskbar is
 /// restored.
+/// The quit's event loop hasn't started the exit: the dock's window runs
+/// it instead (`crate::quit`). Any thread.
+pub fn quit_now<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    use tauri::Manager as _;
+    let Some(hwnd) = app
+        .get_webview_window(LABEL)
+        .and_then(|window| window.hwnd().ok())
+    else {
+        warn!("exit: no dock window to run the exit from");
+        return;
+    };
+    shell_window::post(hwnd, ShellEvent::QuitNow);
+}
+
+/// On the dock's window, the event loop held: the exit's usual steps, then
+/// the process ends (the loop would never let it).
+fn quit_from_window(app: &AppHandle) {
+    warn!(
+        building = ?crate::surfaces::building(),
+        "exit: the event loop is held; the exit runs from the dock's window"
+    );
+    if crate::app::exit_steps(app, "the dock's window") {
+        crate::end_process(0);
+    }
+}
+
 pub fn stop(_app: &AppHandle) {
     crate::shortcut::give_back_keys();
     DOCK.with(|cell| {
         if let Ok(mut dock) = cell.try_borrow_mut() {
             dock.take();
+        } else {
+            // Inside the dock's own handling (an exit run from within it):
+            // the band stays until the process ends, when Windows drops it.
+            warn!("exit: the dock was busy; its band goes with the process");
         }
     });
 }
@@ -779,6 +817,8 @@ impl DockController {
                 // A Keep awake whose time ran out while the PC slept ends now.
                 crate::keep_awake::check();
             }
+            // Handled before the dock is borrowed (`quit_from_window`).
+            ShellEvent::QuitNow => {}
             ShellEvent::SessionEnding => {
                 // Sign-out or shutdown: put everything back now. The process
                 // may be ended as soon as this returns.

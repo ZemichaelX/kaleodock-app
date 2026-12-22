@@ -521,50 +521,85 @@ fn build_and_run(
     // lock would otherwise live until Windows tore the process down, after
     // the web view (about 2 s on CI). It is released here instead, on the
     // main thread that owns it.
-    let mut instance = Some(instance);
+    EXIT_PARTS.with(|parts| {
+        *parts.borrow_mut() = Some(ExitParts {
+            taskbar: exit_taskbar,
+            instance,
+        });
+    });
     app.run(move |handle, event| match event {
         RunEvent::ExitRequested { .. } => crate::begin_exit(),
         RunEvent::Exit => {
-            crate::begin_exit();
-            // Each step is logged as it starts, so a quit that stalls names
-            // the step it stalled in (the hang detector is off by now).
-            info!("exit: peek");
-            // Peek is a topmost window over everything: it goes first.
-            crate::preview::end_peek_now();
-            info!("exit: the dock and its band");
-            // The taskbar and the reserved band are handed back first, so a
-            // new copy never sees our band or has its hide undone by us.
-            dock::stop(handle);
-            info!("exit: the taskbar");
-            // From the Explorer thread, waited for at most 3 s: a hung
-            // Explorer can't hold the quit, and the watchdog puts the
-            // taskbar back if this didn't.
-            let taskbar = Arc::clone(&exit_taskbar);
-            let _ = kaleo_core::win::shell_calls::call(
-                "put the taskbar back",
-                std::time::Duration::from_secs(3),
-                move || {
-                    let _ = lock(&taskbar).restore();
-                },
-                drop,
-            );
-            // Do Not Disturb's exit rule ran before the exit began (`quit`);
-            // any other ending leaves it to the watchdog.
-            info!("exit: settings");
-            crate::settings_write::finish();
-            drop(instance.take());
-            info!("stopped; a new copy can start");
-            // The popups' glass goes now, on this thread while it still
-            // runs; left to the process's own end, Windows failed fast in
-            // dcomp.dll and the Quit read as a crash (`backdrop::release`).
-            kaleo_core::win::backdrop::release();
-            #[cfg(feature = "bench")]
-            crate::bench::release();
-            crate::logging::flush(LAST_LINES_WITHIN);
+            exit_steps(handle, "the event loop");
         }
         _ => {}
     });
     Ok(())
+}
+
+/// What the exit's steps need, kept on the UI thread until they run.
+struct ExitParts {
+    taskbar: SharedTaskbar,
+    instance: InstanceLock,
+}
+
+thread_local! {
+    static EXIT_PARTS: std::cell::RefCell<Option<ExitParts>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Set once the exit's steps have begun, from either path.
+static EXIT_STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether the exit's steps have begun.
+pub fn exit_started() -> bool {
+    EXIT_STARTED.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// The exit's steps, on the UI thread, at most once: when the event loop
+/// ends, or from the dock's window when the loop is held
+/// (`dock::quit_now`). `from` names which. Returns whether they ran now.
+pub fn exit_steps(handle: &tauri::AppHandle, from: &'static str) -> bool {
+    let Some(parts) = EXIT_PARTS.with(|parts| parts.borrow_mut().take()) else {
+        return false;
+    };
+    EXIT_STARTED.store(true, std::sync::atomic::Ordering::SeqCst);
+    crate::begin_exit();
+    // Each step is logged as it starts, so a quit that stalls names the
+    // step it stalled in (the hang detector is off by now).
+    info!(from, "exit: peek");
+    // Peek is a topmost window over everything: it goes first.
+    crate::preview::end_peek_now();
+    info!("exit: the dock and its band");
+    // The taskbar and the reserved band are handed back first, so a new
+    // copy never sees our band or has its hide undone by us.
+    dock::stop(handle);
+    info!("exit: the taskbar");
+    // From the Explorer thread, waited for at most 3 s: a hung Explorer
+    // can't hold the quit, and the watchdog puts the taskbar back if this
+    // didn't.
+    let taskbar = parts.taskbar;
+    let _ = kaleo_core::win::shell_calls::call(
+        "put the taskbar back",
+        std::time::Duration::from_secs(3),
+        move || {
+            let _ = lock(&taskbar).restore();
+        },
+        drop,
+    );
+    // Do Not Disturb's exit rule ran before the exit began (`quit`); any
+    // other ending leaves it to the watchdog.
+    info!("exit: settings");
+    crate::settings_write::finish();
+    drop(parts.instance);
+    info!("stopped; a new copy can start");
+    // The popups' glass goes now, on this thread while it still runs; left
+    // to the process's own end, Windows failed fast in dcomp.dll and the
+    // Quit read as a crash (`backdrop::release`).
+    kaleo_core::win::backdrop::release();
+    #[cfg(feature = "bench")]
+    crate::bench::release();
+    crate::logging::flush(LAST_LINES_WITHIN);
+    true
 }
 
 /// Listens for `kaleo-dock.exe --quit` (and the uninstaller) and for a

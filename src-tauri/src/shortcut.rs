@@ -110,6 +110,7 @@ fn focus_dock(app: &AppHandle) {
         warn!(%err, "shortcut: could not focus the dock");
         return;
     }
+    rearm_keys();
     if let Err(err) = FocusApps.emit_to(app, dock::LABEL) {
         warn!(%err, "shortcut: could not tell the dock");
     }
@@ -214,6 +215,18 @@ fn pressed(app: &AppHandle, shortcut: Shortcut) {
     }
 }
 
+/// The keyboard hook goes back in front (`KeyHook::rearm`), once the dock
+/// has the keyboard.
+fn rearm_keys() {
+    if let Some(hook) = KEYS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .as_ref()
+    {
+        hook.rearm();
+    }
+}
+
 /// The dock takes the keyboard and its page puts focus on `to`.
 fn keys_to_dock(app: &AppHandle, to: KeysTo) {
     let Some(window) = app.get_webview_window(dock::LABEL) else {
@@ -231,6 +244,10 @@ fn keys_to_dock(app: &AppHandle, to: KeysTo) {
         warn!(%err, "shortcuts: could not focus the dock");
         return;
     }
+    // With the dock's page holding the keyboard, a later Windows-key press
+    // reached Windows unseen by the hook (CI, Win+T twice): the hook goes
+    // back in front of anything installed since.
+    rearm_keys();
     if let Err(err) = KeysToDock(to).emit_to(app, dock::LABEL) {
         warn!(%err, "shortcuts: could not tell the dock");
     }
