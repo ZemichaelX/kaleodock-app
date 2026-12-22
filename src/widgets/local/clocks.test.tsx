@@ -160,7 +160,7 @@ describe("Alarm", () => {
     expect(screen.queryByText("Ringing")).toBeNull();
   });
 
-  it("is stopped or snoozed from the Island as from the widget", async () => {
+  it("is stopped or snoozed from the toast as from the widget", async () => {
     for (const [where, press] of [
       ["widget", (words: string) => fireEvent.click(screen.getByText(words))],
       ["Island", null],

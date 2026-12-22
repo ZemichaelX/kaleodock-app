@@ -221,7 +221,7 @@ describe("A widget waiting for room", () => {
     expect(setRings).toHaveBeenLastCalledWith(7, ends);
   });
 
-  it("hears that its alarm was stopped or snoozed in the Island", async () => {
+  it("hears that its alarm was stopped or snoozed in the toast", async () => {
     vi.useFakeTimers();
     try {
       const seven = new Date(2026, 11, 22, 7).getTime();

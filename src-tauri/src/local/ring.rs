@@ -8,9 +8,15 @@
 //! PC sleeps or a clock that is set.
 //!
 //! An alarm can be stopped or snoozed from its widget, its tile in the dock
-//! and the Island, and may ring while its widget waits for room or its page
+//! and Kaleo's toast, and may ring while its widget waits for room or its page
 //! is let go. So the answer is given here, and kept until the widget's page
 //! has heard it. What an alarm is called is for the screen, never the log.
+//!
+//! An alarm asks nobody whether it may ring: it sounds with Do Not Disturb
+//! on, in a Scene's quiet and in a full-screen game (owner, 2026-12-22).
+//! It is no notification, so Windows holds none of it back. Whoever shows
+//! it asks [`ringing`] too, because the dock may be out of sight when it
+//! begins. Reminders wait for a quiet moment before they come here.
 //!
 //! The sounds are Windows' own files, played as they are; nothing is
 //! installed, and Windows is told of nothing that could outlive the dock.
@@ -418,6 +424,38 @@ mod tests {
 
     fn who(plan: &Plan) -> Vec<u32> {
         plan.ringing.iter().map(|alarm| alarm.widget).collect()
+    }
+
+    #[test]
+    fn no_quiet_holds_an_alarm_back() {
+        let code = include_str!("ring.rs");
+        let code = code.split("mod tests").next().unwrap_or_default();
+        for word in ["quiet::", "fullscreen", "full_screen", "in_call", "busy"] {
+            assert!(!code.contains(word), "an alarm asks about {word}");
+        }
+        // The system sounds have a volume of their own, which may be off.
+        assert!(!code.contains("SND_SYSTEM"));
+    }
+
+    #[test]
+    fn a_page_that_comes_late_still_finds_what_rings() {
+        let mut plan = Plan::new(0);
+        plan.set(7, vec![ring(1_000, ALARM)]);
+        assert_eq!(plan.turn(1_000), Some(Sound::Over));
+        // Nobody listens yet: there is no app to tell.
+        tell(&plan, None);
+        let found = ringing();
+        assert_eq!(found, plan.ringing);
+        assert_eq!(
+            found.first().map(|one| (one.widget, one.at)),
+            Some((7, 1_000))
+        );
+        // Stopped from the toast, it is gone for the next one who asks.
+        let (answer, sound) = plan.answer(7, false, 5_000);
+        assert_eq!(sound, Some(Sound::Silence));
+        tell(&plan, Some(answer));
+        assert!(ringing().is_empty());
+        assert_eq!(answered(7), Some(answer));
     }
 
     #[test]
