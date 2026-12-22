@@ -46,6 +46,7 @@ What the app carries or fetches that someone else made, and the terms.
 - It never leaves the PC: every connection goes to 127.0.0.1.
 - Asked only while an OBS widget can be seen: every 2 seconds while streaming or recording, every 5 while not, every 10 while OBS is closed. The connection closes about a minute after the last look.
 - The password is kept in Windows Credential Manager as `KaleoDock/obs/server`, and deleted on Disconnect. It is never sent: OBS gets a hash, as its protocol asks.
+- Live timer reads OBS and what the widget itself saw (the longest stream), nothing from Twitch. The scene's name is only drawn: it is not logged or kept.
 - The stream key is never read. OBS' stream settings, which hold it, are not asked for.
 - "OBS" is used as the program's name only. No OBS logo is carried.
 - tungstenite (the WebSocket library): MIT or Apache-2.0.
