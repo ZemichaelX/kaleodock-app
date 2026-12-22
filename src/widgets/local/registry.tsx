@@ -2,12 +2,16 @@ import type { ReactNode } from "react";
 import type { CalendarView, WidgetSize } from "../../ipc/bindings";
 import { localesOf } from "../../tray/clock";
 import { AlarmWidget } from "./AlarmWidget";
+import { BreakWidget } from "./BreakWidget";
+import { BreathWidget } from "./BreathWidget";
 import { CalculatorWidget } from "./CalculatorWidget";
 import { ClockWidget } from "./ClockWidget";
+import { EyeWidget } from "./EyeWidget";
 import { Glyph } from "./Glyph";
 import type { GlyphName } from "./Glyph";
 import { HolidaysWidget, inDays } from "./HolidaysWidget";
 import { QuickNoteWidget } from "./QuickNoteWidget";
+import { StandWidget } from "./StandWidget";
 import { StickyWidget } from "./StickyWidget";
 import { SunWidget } from "./SunWidget";
 import { TimeUntilWidget } from "./TimeUntilWidget";
@@ -16,12 +20,17 @@ import { TimerWidget } from "./TimerWidget";
 import { TodosWidget } from "./TodosWidget";
 import { TripWidget } from "./TripWidget";
 import { UnitConverterWidget } from "./UnitConverterWidget";
+import { WaterWidget } from "./WaterWidget";
 import { WorldClockWidget, worldStore } from "./WorldClockWidget";
+import { HOURS, standingHours, useUse } from "./activity";
 import { alarmStore, comingRings, ringingNow, stop } from "./alarms";
+import { STAND, breakDay, breakStore, standStore } from "./breaks";
+import { WORDS, phase, useBreath } from "./breath";
 import { marksOf, show } from "./calc";
 import { resultOf, sumStore } from "./calculator";
 import type { LocalCore } from "./core";
 import { countdownStore, leftUntil } from "./countdowns";
+import { eyeDay, eyeStore } from "./eyes";
 import { comingHolidays, regionOf, regionStore, useHolidays } from "./holidays";
 import { useHome } from "./home";
 import { lineOf, noteStore } from "./notes";
@@ -33,6 +42,7 @@ import { change, clockOf, left, press, running, timerStore } from "./timers";
 import { amount, convert, converterStore, typed, unitOf } from "./units";
 import { kept, todoStore, undone } from "./todos";
 import { tripStore } from "./trips";
+import { addGlass, poured, today, waterStore } from "./water";
 import { daysBetween, spanText, timeText, untilMinute } from "./when";
 import { aheadText, homeZone, timeFormatter, zoneTime } from "./zones";
 
@@ -251,6 +261,53 @@ function HolidaysTile({ id, calendar, frame, now: fixedNow }: TileProps) {
   });
 }
 
+function BreakTile({ id, calendar, core, frame, now: fixedNow }: TileProps) {
+  const [breaks] = useStore(breakStore, id, undefined);
+  const now = useTick("minute", fixedNow);
+  const { on, due } = breakDay(breaks, useUse(core.readUse, now, undefined), now);
+  const figure = on ? "On a break" : untilMinute(due, now) <= 0 ? "Now" : timeText(calendar, due);
+  return frame({ label: on ? figure : `Next break, ${figure}`, children: <Shown icon="coffee" figure={figure} words={on ? undefined : "break"} /> });
+}
+
+function StandTile({ core, frame, now: fixedNow }: TileProps) {
+  const now = useTick("minute", fixedNow);
+  const hours = standingHours(useUse(core.readUse, now, undefined), STAND, now);
+  const figure = `${String(hours.filter(({ stood }) => stood).length)} of ${String(HOURS)}`;
+  return frame({ label: `Stand up, ${figure} hours`, children: <Shown icon="person-standing" figure={figure} words="hours" /> });
+}
+
+function EyeTile({ id, calendar, core, frame, now: fixedNow }: TileProps) {
+  const [eyes] = useStore(eyeStore, id, undefined);
+  const now = useTick("minute", fixedNow);
+  const time = timeText(calendar, eyeDay(eyes, useUse(core.readUse, now, undefined), now).due);
+  return frame({ label: `Next eye rest, ${time}`, children: <Shown icon="eye" figure={time} words="rest" /> });
+}
+
+function WaterTile({ calendar, frame, now: fixedNow }: TileProps) {
+  const [water, set] = useStore(waterStore, 0, undefined);
+  const now = useTick("minute", fixedNow);
+  const had = poured(today(water, now).length, water.glass, calendar.locale);
+  const goal = poured(water.goal, water.glass, calendar.locale).figure;
+  const figure = `${had.figure} ${had.unit}`;
+  return frame({
+    label: `Water, ${figure} of ${goal}. Add a glass`,
+    onPress: () => {
+      set(addGlass);
+    },
+    children: <Shown icon="water" figure={figure} words={`of ${goal}`} />,
+  });
+}
+
+function BreathTile({ frame, now: fixedNow }: TileProps) {
+  const { breath, now, session, press } = useBreath(undefined, undefined, fixedNow);
+  const words = `${String(breath.minutes)} min`;
+  return frame({
+    label: session ? "Breathing. Stop" : `Breathe, ${words}. Start`,
+    onPress: press,
+    children: <Shown icon="leaf" figure={session ? WORDS[phase(session, now)] : "Breathe"} words={session ? clockOf(Math.min(session.to - now, session.to - session.from)) : words} />,
+  });
+}
+
 /** Every local widget in this folder, by its kind (kaleo-core widgets.rs `WidgetKind`). */
 export const LOCAL = {
   timer: {
@@ -333,6 +390,35 @@ export const LOCAL = {
     Face: ({ core, ...face }) => <HolidaysWidget {...face} takeKeyboard={core.takeKeyboard} />,
     Tile: HolidaysTile,
     keeps: regionStore.prefix,
+  },
+  breakReminder: {
+    name: "Break reminder",
+    Face: BreakWidget,
+    Tile: BreakTile,
+    keeps: breakStore.prefix,
+  },
+  // One log of the day for every widget, so a second one doesn't start at nothing.
+  water: {
+    name: "Water",
+    Face: WaterWidget,
+    Tile: WaterTile,
+  },
+  standUp: {
+    name: "Stand up",
+    Face: StandWidget,
+    Tile: StandTile,
+    keeps: standStore.prefix,
+  },
+  breathing: {
+    name: "Breathing",
+    Face: ({ size }) => <BreathWidget size={size} />,
+    Tile: BreathTile,
+  },
+  eyeRest: {
+    name: "Eye rest",
+    Face: EyeWidget,
+    Tile: EyeTile,
+    keeps: eyeStore.prefix,
   },
 } satisfies Record<string, LocalWidget>;
 

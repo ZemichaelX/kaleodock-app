@@ -14,8 +14,13 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const USED = {
   checkbox: [16, 20],
   "checkbox-blank": [16],
+  coffee: [20],
   edit: [16],
+  eye: [16, 20],
+  leaf: [16, 20],
   note: [16, 20],
+  "person-standing": [16, 20],
+  water: [16, 20],
 };
 
 function marks(file) {
