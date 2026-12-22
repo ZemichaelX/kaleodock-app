@@ -15,6 +15,10 @@ import { marksOf, show } from "./calc";
 import { resultOf, sumStore } from "./calculator";
 import type { LocalCore } from "./core";
 import { countdownStore, leftUntil } from "./countdowns";
+import { useCapacity, wearOf } from "./capacity";
+import { useDisks } from "./disks";
+import { heatText, useGpu } from "./gpu";
+import { megaText } from "./sizes";
 import { headphonesOf, padsOf, useDevices } from "./devices";
 import { eveningStore, nightsOf } from "./evening";
 import { eyeDay, eyeStore } from "./eyes";
@@ -475,6 +479,30 @@ function ControllerTile({ core, frame }: TileProps) {
   return frame({ label: main ? `${main.name}, ${main.share === null ? main.by.toLowerCase() : main.figure}` : "No controller connected", children: <Shown icon="gamepad" figure={main?.figure ?? "–"} /> });
 }
 
+function GpuTile({ core, frame }: TileProps) {
+  const card = useGpu(core, false, undefined)?.card;
+  const figure = card ? `${String(card.load)}%` : "–";
+  return frame({ label: card ? `Graphics card, load ${figure}` : "Graphics card, not known", children: <Shown icon="cpu" figure={figure} words="GPU" /> });
+}
+
+function GpuHeatTile({ core, frame }: TileProps) {
+  const card = useGpu(core, false, undefined)?.card;
+  const figure = heatText(card?.heat ?? null);
+  return frame({ label: `Graphics card, ${figure === "–" ? "temperature not known" : figure}`, children: <Shown icon="temperature" figure={figure} words="GPU" /> });
+}
+
+function DiskTile({ calendar, core, frame }: TileProps) {
+  const main = useDisks(core, undefined)?.[0];
+  const figure = main ? megaText(calendar.locale, main.freeMb) : "–";
+  return frame({ label: main ? `Disk ${main.letter} ${figure} free` : "Disk space, not known", children: <Shown icon="hard-drive" figure={figure} words="free" /> });
+}
+
+function BatteryHealthTile({ id, core, frame }: TileProps) {
+  const read = useCapacity(core, id, undefined);
+  const figure = read?.battery ? `${String(read.battery.health)}%` : "–";
+  return frame({ label: read?.battery ? `Battery health ${figure}, ${wearOf(read.battery.health).word.toLowerCase()}` : read ? "No battery in this PC" : "Battery health, not known", children: <Shown icon="battery-full" figure={figure} words="health" /> });
+}
+
 /** Each local widget's tile, by its kind (kaleo-core widgets.rs `WidgetKind`). */
 const TILES = {
   timer: TimerTile,
@@ -511,6 +539,10 @@ const TILES = {
   bluetooth: BluetoothTile,
   headphoneBattery: HeadphonesTile,
   controllerBattery: ControllerTile,
+  gpu: GpuTile,
+  gpuTemperature: GpuHeatTile,
+  diskSpace: DiskTile,
+  batteryHealth: BatteryHealthTile,
 } satisfies Record<string, (props: TileProps) => ReactNode>;
 
 export type LocalKind = keyof typeof TILES;
