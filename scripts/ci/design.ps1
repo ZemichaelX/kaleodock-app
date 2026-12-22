@@ -1750,6 +1750,9 @@ function Test-Widgets {
                                 # An app's first window: the Island says it
                                 # launched, for 2.5 s, then closes again.
                                 # None open before, or it would not be a launch.
+                                # The words are there twice, as the Island's
+                                # name (a group) and as the text Narrator
+                                # announces: the name is what counts.
                                 Get-Process -Name notepad -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
                                 Start-Sleep -Milliseconds 1500
                                 $notepad = Start-Process notepad.exe -PassThru
@@ -1757,14 +1760,18 @@ function Test-Widgets {
                                     Wait-Until -TimeoutMs 8000 -What 'the Island saying Notepad launched' -Condition {
                                         [KaleoCi.Native]::IsWindowVisible($islandHwnd) -and
                                             @($Uia::FromHandle($islandHwnd).FindAll($Tree::Descendants, [Windows.Automation.Condition]::TrueCondition) |
-                                                Where-Object { $_.Current.Name -match '^Notepad launched$' }).Count -eq 1
+                                                Where-Object { $_.Current.Name -eq 'Notepad launched' -and $_.Current.ControlType -eq [Windows.Automation.ControlType]::Group }).Count -eq 1
                                     } | Out-Null
                                     Start-Sleep -Milliseconds 500
                                     Save-Region $island.Left $island.Top $island.Right $island.Bottom "$script:prefix-island-launched"
                                     Wait-Until -TimeoutMs 6000 -What 'the Island closed after the launch' -Condition { -not [KaleoCi.Native]::IsWindowVisible($islandHwnd) } | Out-Null
                                 } finally {
                                     Get-Process -Name notepad -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+                                    # Let go of it here: the end of the set would
+                                    # stop a disposed process, which throws before
+                                    # the dock is stopped.
                                     if ($notepad) { $notepad.Dispose() }
+                                    $notepad = $null
                                 }
                             }
                         } elseif ($set.Shot -eq 'm-next-event') {
@@ -1929,7 +1936,15 @@ function Test-Widgets {
                             Save-Region $area.Left $area.Top ($area.Left + [int](1300 * $scale)) ($area.Top + [int](590 * $scale)) "$script:prefix-$($set.Shot)"
                         }
                         foreach ($name in $set.Names) {
-                            $found = $root.FindAll($Tree::Descendants, (New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, $name)))
+                            # The page builds its tree for Narrator when first
+                            # asked, so the first names can take a moment.
+                            $ask = New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, $name)
+                            $until = [Diagnostics.Stopwatch]::StartNew()
+                            do {
+                                $found = $root.FindAll($Tree::Descendants, $ask)
+                                if ($found.Count -eq 3) { break }
+                                Start-Sleep -Milliseconds 250
+                            } while ($until.ElapsedMilliseconds -lt 5000)
                             Assert ($found.Count -eq 3) "$script:prefix Narrator finds three named $name ($($found.Count))"
                         }
 
