@@ -5,6 +5,7 @@ import { CpuWidget } from "../widgets/CpuWidget";
 import { FocusWidget } from "../widgets/FocusWidget";
 import { StopwatchWidget } from "../widgets/StopwatchWidget";
 import { WeatherWidget } from "../widgets/WeatherWidget";
+import { noteOf } from "./catalogue";
 import type { LibraryCore, LibraryView, LibraryWidget } from "./core";
 import { WidgetLibrary } from "./WidgetLibrary";
 
@@ -28,6 +29,16 @@ const widgets = [
   widget("focus", "Focus timer", true),
   widget("weather", "Weather", true),
   widget("nextEvent", "Next event"),
+  widget("timer", "Timer", true),
+  widget("calculator", "Calculator"),
+  widget("worldClock", "World clock", true),
+  widget("unitConverter", "Unit converter"),
+  widget("clock", "Clock", true),
+  widget("alarm", "Alarm", true),
+  widget("sun", "Sunrise and sunset", true),
+  widget("timeUntil", "Time until", true),
+  widget("timeZones", "Time zones", true),
+  widget("trip", "Trip countdown", true),
 ];
 
 /** The faces that read something or keep something. */
@@ -122,14 +133,18 @@ describe("Widget library", () => {
       .getAllByRole("heading", { level: 2 })
       .map((heading) => heading.textContent);
     expect(headings).toEqual(["Time", "System", "Media", "Weather", "Utilities"]);
-    expect(document.querySelectorAll(".kd-lib-pick")).toHaveLength(13);
-    expect(document.querySelectorAll(".kd-lib-preview[inert]")).toHaveLength(13);
+    expect(document.querySelectorAll(".kd-lib-pick")).toHaveLength(widgets.length);
+    expect(document.querySelectorAll(".kd-lib-preview[inert]")).toHaveLength(widgets.length);
+  });
+
+  it("has a line for every kind", () => {
+    expect(widgets.filter(({ kind }) => !noteOf(kind))).toEqual([]);
   });
 
   it("searches names, lines and headings", async () => {
     await open(libraryOf(), () => null);
     type("clock");
-    expect(cards()).toEqual(["Analog clock"]);
+    expect(cards()).toEqual(["Analog clock", "World clock", "Clock"]);
     type("laps");
     expect(cards()).toEqual(["Stopwatch"]);
     type("system proc");
@@ -147,7 +162,7 @@ describe("Widget library", () => {
     type("cpu");
     fireEvent.keyDown(screen.getByRole("searchbox"), { key: "Escape" });
     expect(closed).not.toHaveBeenCalled();
-    expect(cards()).toHaveLength(13);
+    expect(cards()).toHaveLength(widgets.length);
     fireEvent.keyDown(screen.getByRole("searchbox"), { key: "Escape" });
     expect(closed).toHaveBeenCalledTimes(1);
     window.removeEventListener("keydown", closed);
