@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from "react";
+import { useMemo } from "react";
 import type { CSSProperties } from "react";
 import { Icon } from "../design/Icon";
 import type { CpuView, WidgetSize } from "../ipc/bindings";
@@ -109,6 +109,9 @@ function Cores({ view }: { view: CpuView }) {
   );
 }
 
+/** Widgets sharing a reading: the busiest app if any of them shows it. */
+const either = (a: boolean, b: boolean): boolean => a || b;
+
 /**
  * CPU (Figma 64:1362): the processor's load with a sparkline of the last
  * minute. M adds memory, the GPU and the busiest app; L adds a bar per
@@ -117,8 +120,7 @@ function Cores({ view }: { view: CpuView }) {
  */
 export function CpuWidget({ size, locale, read, reading: fixed }: CpuWidgetProps) {
   const apps = size !== "S";
-  const readNow = useCallback(() => read(apps), [read, apps]);
-  const view = useReading(readNow, fixed);
+  const view = useReading(read, apps, either, fixed);
   const { speed, memory } = useFigures(locale);
   const waiting = view ? undefined : "";
   const percent = view ? `${String(view.percent)}%` : "";
