@@ -10,15 +10,13 @@ use std::fs::{File, OpenOptions};
 use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
 use std::os::windows::io::AsRawHandle;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use tracing::debug;
 use windows::Wdk::Storage::FileSystem::{
     FileProcessIdsUsingFileInformation, NtQueryInformationFile,
 };
 use windows::Win32::Foundation::{
-    CloseHandle, ERROR_SHARING_VIOLATION, HANDLE, STATUS_BUFFER_OVERFLOW,
-    STATUS_INFO_LENGTH_MISMATCH,
+    CloseHandle, HANDLE, STATUS_BUFFER_OVERFLOW, STATUS_INFO_LENGTH_MISMATCH,
 };
 use windows::Win32::Storage::FileSystem::{
     FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_SYSTEM,
@@ -34,9 +32,6 @@ use windows::core::PWSTR;
 use super::tracker::{Eyes, Held, Stat};
 
 pub struct Windows;
-
-/// Written this shortly ago, a file is still at work: nothing opens it.
-const AT_WORK: Duration = Duration::from_secs(2);
 
 /// Opens a file only to ask about it, and a folder too, to hear that it is
 /// one.
@@ -71,13 +66,7 @@ impl Eyes for Windows {
             Err(err) => {
                 // Never the path: it is the user's.
                 debug!(?err, "export progress: Windows didn't say who has it open");
-                match std::fs::metadata(path).and_then(|data| data.modified()) {
-                    Ok(at) if at.elapsed().is_ok_and(|since| since >= AT_WORK) => tried(path),
-                    // An app that closes it and opens it again must not find
-                    // it taken; it is asked about again in a second.
-                    Ok(_) => Held::By(Vec::new()),
-                    Err(_) => Held::Free,
-                }
+                Held::Unknown
             }
         }
     }
@@ -147,21 +136,4 @@ fn program(pid: u32) -> String {
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_default()
-}
-
-/// Only where Windows doesn't say: opens the file for a moment as someone
-/// who minds a writer, which Windows refuses while there is one. Nothing is
-/// read, and it is closed at once. The app could not open it in that moment,
-/// so this is for a file that is not being written.
-fn tried(path: &Path) -> Held {
-    let opened = OpenOptions::new()
-        .read(true)
-        .share_mode(FILE_SHARE_READ.0)
-        .open(path);
-    match opened {
-        Err(err) if err.raw_os_error() == i32::try_from(ERROR_SHARING_VIOLATION.0).ok() => {
-            Held::By(Vec::new())
-        }
-        _ => Held::Free,
-    }
 }

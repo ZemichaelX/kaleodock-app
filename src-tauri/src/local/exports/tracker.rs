@@ -51,6 +51,8 @@ pub enum Held {
     Free,
     /// The names of their programs, where Windows gives them.
     By(Vec<String>),
+    /// Windows doesn't say, as on some drives and shares.
+    Unknown,
 }
 
 pub trait Eyes {
@@ -380,7 +382,10 @@ impl File {
         }
         let held = eyes.held(&self.path);
         // A sync app that has it open now only reads what was written.
-        if held == Held::Free || only_sync(&held) {
+        // Where Windows doesn't say, a file that stands still is done. Should
+        // it grow again, it is being written again.
+        let still = held == Held::Unknown && now - self.grown >= STILL;
+        if held == Held::Free || still || only_sync(&held) {
             if self.bytes > 0 {
                 self.state = State::Done;
                 self.ended = now;
@@ -428,13 +433,16 @@ impl File {
         if only_sync(&held) {
             return Look::Skip;
         }
+        if matches!(held, Held::Free | Held::Unknown)
+            && stat.bytes > 0
+            && now - stat.written > MOVED
+        {
+            // It came whole, from another folder.
+            return Look::Drop;
+        }
         if held == Held::Free {
-            // It came whole, from another folder, or was copied by now.
-            return if stat.bytes > 0 && now - stat.written > MOVED {
-                Look::Drop
-            } else {
-                Look::On
-            };
+            // It was copied by now.
+            return Look::On;
         }
         self.writer = true;
         if self.fresh && stat.bytes > 0 {
@@ -609,6 +617,36 @@ mod tests {
         eyes.put("a.mp4", 30, &[], 45_000);
         pass(&mut tracker, &eyes, 47_000);
         assert_eq!(seen(&tracker), one("a.mp4", State::Done, 30));
+    }
+
+    #[test]
+    fn where_windows_does_not_say_a_file_that_stands_still_is_done() {
+        let (mut tracker, eyes) = (Tracker::default(), Fake::default());
+        let put = |bytes, written| {
+            eyes.put("a.mp4", bytes, &[], written);
+            eyes.0.borrow_mut().get_mut(Path::new("a.mp4")).unwrap().1 = Held::Unknown;
+        };
+        put(10, 0);
+        tracker.heard(Change::Added("a.mp4".into()), 0, &eyes);
+        pass(&mut tracker, &eyes, 0);
+        put(20, 1000);
+        pass(&mut tracker, &eyes, 10_000);
+        assert_eq!(seen(&tracker), one("a.mp4", State::Writing, 20));
+        pass(&mut tracker, &eyes, 60_000);
+        assert_eq!(seen(&tracker), one("a.mp4", State::Done, 20));
+        assert_eq!(tracker.next_due(), None);
+        // It had only paused.
+        put(30, 70_000);
+        tracker.heard(Change::Written("a.mp4".into()), 70_000, &eyes);
+        pass(&mut tracker, &eyes, 70_000);
+        assert_eq!(seen(&tracker), one("a.mp4", State::Writing, 30));
+        pass(&mut tracker, &eyes, 90_000);
+        assert_eq!(seen(&tracker), one("a.mp4", State::Done, 30));
+        // One that was only moved here never shows.
+        tracker.heard(Change::Gone("a.mp4".into()), 200_000, &eyes);
+        tracker.heard(Change::Added("a.mp4".into()), 200_000, &eyes);
+        pass(&mut tracker, &eyes, 300_000);
+        assert!(seen(&tracker).is_empty());
     }
 
     #[test]

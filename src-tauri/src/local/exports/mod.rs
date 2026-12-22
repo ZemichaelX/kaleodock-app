@@ -695,7 +695,7 @@ mod on_windows {
             let mut held = 0;
             while child.try_wait().unwrap().is_none() {
                 busy::Windows.stat(&path);
-                held += u32::from(busy::Windows.held(&path) != Held::Free);
+                held += u32::from(matches!(busy::Windows.held(&path), Held::By(_)));
             }
             // The writer says so if one opening failed.
             assert!(child.wait().unwrap().success());
