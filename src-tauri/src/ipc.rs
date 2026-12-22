@@ -767,6 +767,10 @@ pub enum SettingsTile {
     NightLight,
     /// Windows Update, which asks for the restart.
     WindowsUpdate,
+    /// Bluetooth's devices, and where one is added.
+    Bluetooth,
+    /// Location access, for the list of Wi-Fi networks nearby.
+    Location,
 }
 
 #[tauri::command]
@@ -785,6 +789,8 @@ fn open_settings_tile(tile: SettingsTile) {
             SettingsTile::Display => SettingsPage::Display,
             SettingsTile::NightLight => SettingsPage::NightLight,
             SettingsTile::WindowsUpdate => SettingsPage::WindowsUpdate,
+            SettingsTile::Bluetooth => SettingsPage::Bluetooth,
+            SettingsTile::Location => SettingsPage::Location,
         };
         crate::tray::open_page(page);
     }
@@ -1293,6 +1299,11 @@ pub enum WidgetKind {
     Brightness,
     WarmScreen,
     Uptime,
+    NetworkSpeed,
+    Wifi,
+    Bluetooth,
+    HeadphoneBattery,
+    ControllerBattery,
 }
 
 impl From<kaleo_core::widgets::WidgetKind> for WidgetKind {
@@ -1339,6 +1350,11 @@ impl From<kaleo_core::widgets::WidgetKind> for WidgetKind {
             kaleo_core::widgets::WidgetKind::Brightness => Self::Brightness,
             kaleo_core::widgets::WidgetKind::WarmScreen => Self::WarmScreen,
             kaleo_core::widgets::WidgetKind::Uptime => Self::Uptime,
+            kaleo_core::widgets::WidgetKind::NetworkSpeed => Self::NetworkSpeed,
+            kaleo_core::widgets::WidgetKind::Wifi => Self::Wifi,
+            kaleo_core::widgets::WidgetKind::Bluetooth => Self::Bluetooth,
+            kaleo_core::widgets::WidgetKind::HeadphoneBattery => Self::HeadphoneBattery,
+            kaleo_core::widgets::WidgetKind::ControllerBattery => Self::ControllerBattery,
             kaleo_core::widgets::WidgetKind::Stopwatch => Self::Stopwatch,
         }
     }
@@ -2473,6 +2489,291 @@ async fn read_uptime(history: bool) -> Option<UptimeView> {
     })
 }
 
+/// A connection in use (Network speed, Wi-Fi).
+#[derive(Debug, Clone, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct LinkView {
+    pub wireless: bool,
+    /// The internet goes over this one.
+    pub main: bool,
+    pub name: String,
+    /// None when Windows doesn't say.
+    pub secured: Option<bool>,
+    /// Wi-Fi's signal, 0 to 5.
+    pub bars: Option<u8>,
+    pub internet: bool,
+    /// Bits a second the adapter agreed on.
+    pub most: f64,
+    /// The last minute, oldest first.
+    pub trace: Vec<SpeedView>,
+    /// Bytes in and out since the time asked for.
+    pub used: Option<f64>,
+}
+
+/// Bits a second up to a moment, in milliseconds since 1970.
+#[derive(Debug, Clone, Copy, Serialize, specta::Type)]
+pub struct SpeedView {
+    pub at: f64,
+    pub down: f64,
+    pub up: f64,
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn read_network(since: Option<f64>) -> Vec<LinkView> {
+    #[cfg(windows)]
+    {
+        #[allow(clippy::cast_precision_loss, reason = "far below 2^53")]
+        let number = |value: u64| value as f64;
+        let since = since.map(date);
+        tauri::async_runtime::spawn_blocking(move || crate::local::network::read(since))
+            .await
+            .unwrap_or_default()
+            .into_iter()
+            .map(|one| LinkView {
+                wireless: one.wireless,
+                main: one.main,
+                name: one.name,
+                secured: one.secured,
+                bars: one.bars,
+                internet: one.internet,
+                most: number(one.most),
+                trace: one
+                    .trace
+                    .into_iter()
+                    .map(|speed| SpeedView {
+                        at: number(speed.at.unsigned_abs()),
+                        down: number(speed.down),
+                        up: number(speed.up),
+                    })
+                    .collect(),
+                used: one.used.map(number),
+            })
+            .collect()
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = since;
+        Vec::new()
+    }
+}
+
+/// How long the router takes to answer, in milliseconds.
+#[derive(Debug, Clone, Copy, Serialize, specta::Type)]
+pub struct RouterView {
+    pub ms: Option<u32>,
+}
+
+/// Asks the PC's own router and nothing beyond it.
+#[tauri::command]
+#[specta::specta]
+async fn read_router() -> RouterView {
+    #[cfg(windows)]
+    let ms = tauri::async_runtime::spawn_blocking(crate::local::network::router)
+        .await
+        .ok()
+        .flatten();
+    #[cfg(not(windows))]
+    let ms = None;
+    RouterView { ms }
+}
+
+/// The PC's radios; none for one it doesn't have.
+#[derive(Debug, Clone, Copy, Serialize, specta::Type)]
+pub struct RadiosView {
+    pub wifi: Option<RadioView>,
+    pub bluetooth: Option<RadioView>,
+}
+
+/// Reads them; `set_radio` switches them, as the Control Center does.
+#[tauri::command]
+#[specta::specta]
+async fn read_radios() -> Option<RadiosView> {
+    #[cfg(windows)]
+    {
+        use kaleo_core::control::RadioKind;
+        let read = |kind| crate::local::bluetooth::radio(kind).map(crate::tray::radio_view);
+        tauri::async_runtime::spawn_blocking(move || RadiosView {
+            wifi: read(RadioKind::Wifi),
+            bluetooth: read(RadioKind::Bluetooth),
+        })
+        .await
+        .ok()
+    }
+    #[cfg(not(windows))]
+    None
+}
+
+/// The Wi-Fi networks in reach, or why there are none.
+#[derive(Debug, Clone, Serialize, specta::Type)]
+pub struct NearbyView {
+    pub state: NearbyState,
+    pub networks: Vec<NearbyNetwork>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum NearbyState {
+    Found,
+    /// Location access is off for desktop apps.
+    Denied,
+    Off,
+}
+
+#[derive(Debug, Clone, Serialize, specta::Type)]
+pub struct NearbyNetwork {
+    pub name: String,
+    /// 0 to 100.
+    pub signal: u8,
+    pub secured: bool,
+    /// The settings Windows saved for it, or empty.
+    pub profile: String,
+    pub connected: bool,
+}
+
+/// Only for a press on "Show networks": Windows may ask about location.
+#[tauri::command]
+#[specta::specta]
+async fn read_nearby() -> NearbyView {
+    #[cfg(windows)]
+    {
+        use crate::local::nearby::{self, Nearby};
+        let read = tauri::async_runtime::spawn_blocking(nearby::read).await;
+        let (state, networks) = match read {
+            Ok(Nearby::Found(networks)) => (NearbyState::Found, networks),
+            Ok(Nearby::Denied) => (NearbyState::Denied, Vec::new()),
+            Ok(Nearby::Off) | Err(_) => (NearbyState::Off, Vec::new()),
+        };
+        NearbyView {
+            state,
+            networks: networks
+                .into_iter()
+                .map(|one| NearbyNetwork {
+                    name: one.name,
+                    signal: one.signal,
+                    secured: one.secured,
+                    profile: one.profile,
+                    connected: one.connected,
+                })
+                .collect(),
+        }
+    }
+    #[cfg(not(windows))]
+    NearbyView {
+        state: NearbyState::Off,
+        networks: Vec::new(),
+    }
+}
+
+/// Joins a network by the settings Windows saved for it.
+#[tauri::command]
+#[specta::specta]
+async fn join_network(profile: String) -> bool {
+    #[cfg(windows)]
+    {
+        tauri::async_runtime::spawn_blocking(move || crate::local::nearby::join(&profile))
+            .await
+            .unwrap_or_default()
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = profile;
+        false
+    }
+}
+
+/// A paired Bluetooth device.
+#[derive(Debug, Clone, Serialize, specta::Type)]
+pub struct DeviceView {
+    pub id: u32,
+    pub name: String,
+    pub kind: DeviceKind,
+    pub connected: bool,
+    /// 0 to 100, as it last told Windows.
+    pub battery: Option<u8>,
+    /// Left at the rate it goes down, once that is known.
+    pub minutes: Option<u32>,
+    /// When it last connected, in milliseconds since 1970.
+    pub last: Option<f64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum DeviceKind {
+    Headphones,
+    Speaker,
+    Keyboard,
+    Mouse,
+    Controller,
+    Phone,
+    Computer,
+    Other,
+}
+
+#[derive(Debug, Clone, Default, Serialize, specta::Type)]
+pub struct DevicesView {
+    pub devices: Vec<DeviceView>,
+    /// Xbox controllers: their battery from 0 to 3, none on a cable.
+    pub pads: Vec<Option<u8>>,
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn read_devices() -> DevicesView {
+    #[cfg(windows)]
+    {
+        use crate::local::bluetooth::{self, Kind};
+        let kind = |kind| match kind {
+            Kind::Headphones => DeviceKind::Headphones,
+            Kind::Speaker => DeviceKind::Speaker,
+            Kind::Keyboard => DeviceKind::Keyboard,
+            Kind::Mouse => DeviceKind::Mouse,
+            Kind::Controller => DeviceKind::Controller,
+            Kind::Phone => DeviceKind::Phone,
+            Kind::Computer => DeviceKind::Computer,
+            Kind::Other => DeviceKind::Other,
+        };
+        #[allow(clippy::cast_precision_loss, reason = "dates are well below 2^53")]
+        let ms = |at: i64| at as f64;
+        tauri::async_runtime::spawn_blocking(move || DevicesView {
+            devices: bluetooth::read()
+                .into_iter()
+                .map(|one| DeviceView {
+                    id: one.id,
+                    name: one.name,
+                    kind: kind(one.kind),
+                    connected: one.connected,
+                    battery: one.battery,
+                    minutes: one.minutes,
+                    last: one.last.map(ms),
+                })
+                .collect(),
+            pads: bluetooth::pads(),
+        })
+        .await
+        .unwrap_or_default()
+    }
+    #[cfg(not(windows))]
+    DevicesView::default()
+}
+
+/// Connects or disconnects headphones or a speaker.
+#[tauri::command]
+#[specta::specta]
+async fn link_device(id: u32, on: bool) -> bool {
+    #[cfg(windows)]
+    {
+        tauri::async_runtime::spawn_blocking(move || crate::local::bluetooth::link(id, on))
+            .await
+            .unwrap_or_default()
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (id, on);
+        false
+    }
+}
+
 /// Stops the alarm that is ringing.
 #[tauri::command]
 #[specta::specta]
@@ -3164,6 +3465,13 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         set_warm_strength,
         set_evening,
         read_uptime,
+        read_network,
+        read_router,
+        read_radios,
+        read_nearby,
+        join_network,
+        read_devices,
+        link_device,
         open_dock_widget_menu,
         open_recycle_bin,
         empty_recycle_bin,

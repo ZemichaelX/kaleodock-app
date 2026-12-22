@@ -57,6 +57,11 @@ pub enum WidgetKind {
     Brightness,
     WarmScreen,
     Uptime,
+    NetworkSpeed,
+    Wifi,
+    Bluetooth,
+    HeadphoneBattery,
+    ControllerBattery,
 }
 
 impl WidgetKind {
@@ -106,6 +111,11 @@ impl WidgetKind {
             Self::Brightness => "Brightness",
             Self::WarmScreen => "Warm screen",
             Self::Uptime => "Uptime",
+            Self::NetworkSpeed => "Network speed",
+            Self::Wifi => "Wi-Fi",
+            Self::Bluetooth => "Bluetooth",
+            Self::HeadphoneBattery => "Headphone battery",
+            Self::ControllerBattery => "Controller battery",
         }
     }
 
@@ -151,11 +161,16 @@ impl WidgetKind {
                 | Self::Brightness
                 | Self::WarmScreen
                 | Self::Uptime
+                | Self::NetworkSpeed
+                | Self::Wifi
+                | Self::Bluetooth
+                | Self::HeadphoneBattery
+                | Self::ControllerBattery
         )
     }
 
     /// Every kind, in the order menus list them.
-    pub const ALL: [Self; 42] = [
+    pub const ALL: [Self; 47] = [
         Self::Date,
         Self::AnalogClock,
         Self::WeekNumber,
@@ -198,6 +213,11 @@ impl WidgetKind {
         Self::Brightness,
         Self::WarmScreen,
         Self::Uptime,
+        Self::NetworkSpeed,
+        Self::Wifi,
+        Self::Bluetooth,
+        Self::HeadphoneBattery,
+        Self::ControllerBattery,
     ];
 }
 
@@ -611,7 +631,12 @@ mod tests {
             | WidgetKind::ContrastChecker
             | WidgetKind::Brightness
             | WidgetKind::WarmScreen
-            | WidgetKind::Uptime => 42,
+            | WidgetKind::Uptime
+            | WidgetKind::NetworkSpeed
+            | WidgetKind::Wifi
+            | WidgetKind::Bluetooth
+            | WidgetKind::HeadphoneBattery
+            | WidgetKind::ControllerBattery => 47,
         };
         assert_eq!(WidgetKind::ALL.len(), kinds(WidgetKind::Date));
         for (at, kind) in WidgetKind::ALL.iter().enumerate() {

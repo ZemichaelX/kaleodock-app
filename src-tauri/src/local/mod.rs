@@ -3,7 +3,10 @@
 //! own.
 
 pub mod activity;
+pub mod bluetooth;
 pub mod evening;
+pub mod nearby;
+pub mod network;
 pub mod ring;
 pub mod screens;
 pub mod uptime;

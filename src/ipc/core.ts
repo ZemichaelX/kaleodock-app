@@ -1,8 +1,8 @@
 // The only module that talks to the Rust core. Components get a `DockCore`
 // so tests can pass a fake one.
+import { lazy } from "react";
 import { commands, events } from "./bindings";
 import type { LicenseCore } from "../license/LicenseWindow";
-import { Widget } from "../widgets/Desktop";
 import type { SettingsCore } from "../settings/core";
 import type { SolidSource } from "../styles/solid";
 import type { KeepAwakeCore } from "../widgets/KeepAwakeWidget";
@@ -629,6 +629,21 @@ export const tauriWidgetsCore: WidgetsCore = {
         history: kept && { sleeps: kept.sleeps, on: kept.on.map(({ from, to }) => ({ from: from ?? 0, to: to ?? 0 })) },
       };
     },
+    readNetwork: async (since) =>
+      (await commands.readNetwork(since)).map((link) => ({
+        ...link,
+        most: link.most ?? 0,
+        trace: link.trace.map(({ at, down, up }) => ({ at: at ?? 0, down: down ?? 0, up: up ?? 0 })),
+      })),
+    readRouter: () => commands.readRouter(),
+    readRadios: () => commands.readRadios(),
+    setRadio: (radio, on) => {
+      void commands.setRadio(radio, on);
+    },
+    readNearby: () => commands.readNearby(),
+    joinNetwork: (profile) => commands.joinNetwork(profile),
+    readDevices: () => commands.readDevices(),
+    linkDevice: (id, on) => commands.linkDevice(id, on),
     openSettings: (link) => {
       void commands.openSettingsTile(link);
     },
@@ -746,7 +761,9 @@ export const tauriSettingsCore: SettingsCore = {
     add: (kind, place) => {
       send(commands.addFromLibrary(kind, place));
     },
-    Face: Widget,
+    // Loaded when the library first draws a preview, so no other page
+    // carries every widget.
+    Face: lazy(async () => ({ default: (await import("../widgets/Desktop")).Widget })),
   },
   update: {
     read: () => commands.readUpdate(),

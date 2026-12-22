@@ -388,6 +388,18 @@ export const commands = {
 	 */
 	setEvening: (widget: number, hours: StretchView[] | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_evening", { widget, hours }, options),
 	readUptime: (history: boolean, options?: InvokeOptions) => __TAURI_INVOKE<UptimeView_Serialize | null>("read_uptime", { history }, options),
+	readNetwork: (since: number | null, options?: InvokeOptions) => __TAURI_INVOKE<LinkView_Serialize[]>("read_network", { since }, options),
+	/**  Asks the PC's own router and nothing beyond it. */
+	readRouter: (options?: InvokeOptions) => __TAURI_INVOKE<RouterView_Serialize>("read_router", undefined, options),
+	/**  Reads them; `set_radio` switches them, as the Control Center does. */
+	readRadios: (options?: InvokeOptions) => __TAURI_INVOKE<RadiosView_Serialize | null>("read_radios", undefined, options),
+	/**  Only for a press on "Show networks": Windows may ask about location. */
+	readNearby: (options?: InvokeOptions) => __TAURI_INVOKE<NearbyView>("read_nearby", undefined, options),
+	/**  Joins a network by the settings Windows saved for it. */
+	joinNetwork: (profile: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("join_network", { profile }, options),
+	readDevices: (options?: InvokeOptions) => __TAURI_INVOKE<DevicesView_Serialize>("read_devices", undefined, options),
+	/**  Connects or disconnects headphones or a speaker. */
+	linkDevice: (id: number, on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("link_device", { id, on }, options),
 	/**
 	 *  A right-click on a widget's tile in the dock (or the menu key on it):
 	 *  "Unpin from dock", beside the tile (`anchor`, in the dock window).
@@ -843,6 +855,53 @@ export type CpuView_Serialize = {
 	history: number[],
 };
 
+export type DeviceKind = "headphones" | "speaker" | "keyboard" | "mouse" | "controller" | "phone" | "computer" | "other";
+
+/**  A paired Bluetooth device. */
+export type DeviceView = DeviceView_Serialize | DeviceView_Deserialize;
+
+/**  A paired Bluetooth device. */
+export type DeviceView_Deserialize = {
+	id: number,
+	name: string,
+	kind: DeviceKind,
+	connected: boolean,
+	/**  0 to 100, as it last told Windows. */
+	battery?: number | null,
+	/**  Left at the rate it goes down, once that is known. */
+	minutes?: number | null,
+	/**  When it last connected, in milliseconds since 1970. */
+	last?: number | null,
+};
+
+/**  A paired Bluetooth device. */
+export type DeviceView_Serialize = {
+	id: number,
+	name: string,
+	kind: DeviceKind,
+	connected: boolean,
+	/**  0 to 100, as it last told Windows. */
+	battery: number | null,
+	/**  Left at the rate it goes down, once that is known. */
+	minutes: number | null,
+	/**  When it last connected, in milliseconds since 1970. */
+	last: number | null,
+};
+
+export type DevicesView = DevicesView_Serialize | DevicesView_Deserialize;
+
+export type DevicesView_Deserialize = {
+	devices: DeviceView_Deserialize[],
+	/**  Xbox controllers: their battery from 0 to 3, none on a cable. */
+	pads: (number | null)[],
+};
+
+export type DevicesView_Serialize = {
+	devices: DeviceView_Serialize[],
+	/**  Xbox controllers: their battery from 0 to 3, none on a cable. */
+	pads: (number | null)[],
+};
+
 /**  One app in the dock: pinned, running or both. */
 export type DockAppInfo = {
 	/**  Stable for the app (its AUMID or program path); icons are keyed by it. */
@@ -1238,6 +1297,47 @@ export type LicenseView_Serialize = {
 	gated: boolean,
 };
 
+/**  A connection in use (Network speed, Wi-Fi). */
+export type LinkView = LinkView_Serialize | LinkView_Deserialize;
+
+/**  A connection in use (Network speed, Wi-Fi). */
+export type LinkView_Deserialize = {
+	wireless: boolean,
+	/**  The internet goes over this one. */
+	main: boolean,
+	name: string,
+	/**  None when Windows doesn't say. */
+	secured?: boolean | null,
+	/**  Wi-Fi's signal, 0 to 5. */
+	bars?: number | null,
+	internet: boolean,
+	/**  Bits a second the adapter agreed on. */
+	most: number | null,
+	/**  The last minute, oldest first. */
+	trace: SpeedView[],
+	/**  Bytes in and out since the time asked for. */
+	used?: number | null,
+};
+
+/**  A connection in use (Network speed, Wi-Fi). */
+export type LinkView_Serialize = {
+	wireless: boolean,
+	/**  The internet goes over this one. */
+	main: boolean,
+	name: string,
+	/**  None when Windows doesn't say. */
+	secured: boolean | null,
+	/**  Wi-Fi's signal, 0 to 5. */
+	bars: number | null,
+	internet: boolean,
+	/**  Bits a second the adapter agreed on. */
+	most: number | null,
+	/**  The last minute, oldest first. */
+	trace: SpeedView[],
+	/**  Bytes in and out since the time asked for. */
+	used: number | null,
+};
+
 /**  A media button in the Now playing widget. */
 export type MediaButton = "previous" | "playPause" | "next";
 
@@ -1434,6 +1534,26 @@ export type MirroredIcon_Serialize = {
 	picture: string | null,
 	/**  In Hidden icons (Figma 462:27334), not in the dock. */
 	hidden: boolean,
+};
+
+export type NearbyNetwork = {
+	name: string,
+	/**  0 to 100. */
+	signal: number,
+	secured: boolean,
+	/**  The settings Windows saved for it, or empty. */
+	profile: string,
+	connected: boolean,
+};
+
+export type NearbyState = "found" | 
+/**  Location access is off for desktop apps. */
+"denied" | "off";
+
+/**  The Wi-Fi networks in reach, or why there are none. */
+export type NearbyView = {
+	state: NearbyState,
+	networks: NearbyNetwork[],
 };
 
 /**  Something changed in what is playing: `None` is nothing. */
@@ -1686,6 +1806,21 @@ export type RadioView = "on" | "off" |
 /**  Off by a hardware switch or airplane mode: the tile can't turn it on. */
 "disabled";
 
+/**  The PC's radios; none for one it doesn't have. */
+export type RadiosView = RadiosView_Serialize | RadiosView_Deserialize;
+
+/**  The PC's radios; none for one it doesn't have. */
+export type RadiosView_Deserialize = {
+	wifi?: RadioView | null,
+	bluetooth?: RadioView | null,
+};
+
+/**  The PC's radios; none for one it doesn't have. */
+export type RadiosView_Serialize = {
+	wifi: RadioView | null,
+	bluetooth: RadioView | null,
+};
+
 /**  The Recycle Bin widget's reading. */
 export type RecycleBinView = RecycleBinView_Serialize | RecycleBinView_Deserialize;
 
@@ -1717,6 +1852,19 @@ export type RingView = {
 	at: number | null,
 	/**  Over and over until it is stopped; otherwise once. */
 	alarm: boolean,
+};
+
+/**  How long the router takes to answer, in milliseconds. */
+export type RouterView = RouterView_Serialize | RouterView_Deserialize;
+
+/**  How long the router takes to answer, in milliseconds. */
+export type RouterView_Deserialize = {
+	ms?: number | null,
+};
+
+/**  How long the router takes to answer, in milliseconds. */
+export type RouterView_Serialize = {
+	ms: number | null,
 };
 
 /**  A screen whose brightness can be set (Brightness). */
@@ -1891,7 +2039,11 @@ export type SettingsTile = "airplaneMode" |
 /**  Windows' own Night light, which no app can switch. */
 "nightLight" | 
 /**  Windows Update, which asks for the restart. */
-"windowsUpdate";
+"windowsUpdate" | 
+/**  Bluetooth's devices, and where one is added. */
+"bluetooth" | 
+/**  Location access, for the list of Wi-Fi networks nearby. */
+"location";
 
 /**  Every setting the window shows, as it is saved. */
 export type SettingsView = {
@@ -1923,6 +2075,13 @@ export type SoundView = {
 	volume: number,
 	muted: boolean,
 	headphones: boolean,
+};
+
+/**  Bits a second up to a moment, in milliseconds since 1970. */
+export type SpeedView = {
+	at: number | null,
+	down: number | null,
+	up: number | null,
 };
 
 /**
@@ -2252,7 +2411,7 @@ export type WeatherView_Serialize = {
 };
 
 /**  A widget kind, as the UI sees it. */
-export type WidgetKind = "date" | "analogClock" | "weekNumber" | "memory" | "cpu" | "battery" | "keepAwake" | "stopwatch" | "recycleBin" | "nowPlaying" | "focus" | "weather" | "nextEvent" | "timer" | "worldClock" | "calculator" | "unitConverter" | "clock" | "alarm" | "sun" | "timeUntil" | "timeZones" | "trip" | "todos" | "quickNote" | "stickyNote" | "holidays" | "breakReminder" | "water" | "standUp" | "breathing" | "eyeRest" | "jsonFormatter" | "base64" | "uuid" | "colourPicker" | "colourCodes" | "palette" | "contrastChecker" | "brightness" | "warmScreen" | "uptime";
+export type WidgetKind = "date" | "analogClock" | "weekNumber" | "memory" | "cpu" | "battery" | "keepAwake" | "stopwatch" | "recycleBin" | "nowPlaying" | "focus" | "weather" | "nextEvent" | "timer" | "worldClock" | "calculator" | "unitConverter" | "clock" | "alarm" | "sun" | "timeUntil" | "timeZones" | "trip" | "todos" | "quickNote" | "stickyNote" | "holidays" | "breakReminder" | "water" | "standUp" | "breathing" | "eyeRest" | "jsonFormatter" | "base64" | "uuid" | "colourPicker" | "colourCodes" | "palette" | "contrastChecker" | "brightness" | "warmScreen" | "uptime" | "networkSpeed" | "wifi" | "bluetooth" | "headphoneBattery" | "controllerBattery";
 
 /**  A widget size: S 164 x 164, M 344 x 164, L 344 x 344 (DIP). */
 export type WidgetSize = "S" | "M" | "L";

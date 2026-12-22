@@ -3,7 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CalendarView, CityView, WidgetSize } from "../../ipc/bindings";
 import type { LocalCore } from "./core";
 import type { LocalKind } from "./registry";
-import { LOCAL, LocalFace, LocalTile, isLocal, pruneLocal } from "./registry";
+import { LOCAL, LocalFace, isLocal, pruneLocal } from "./registry";
+import { LocalTile } from "./tiles";
 import { forgetSpots } from "./spots";
 
 const calendar = { locale: "en-GB", hour12: false, firstDay: 0, firstWeek: 2 } as CalendarView;
