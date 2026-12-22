@@ -1,4 +1,4 @@
-import type { AgendaView } from "../ipc/bindings";
+import type { AgendaGuest, AgendaView } from "../ipc/bindings";
 import { localesOf, shortTimeFormatter } from "../tray/clock";
 
 /** The Island shows an event from this long before it starts (docs/island-2.md). */
@@ -18,6 +18,9 @@ export interface AgendaEvent {
   allDay: boolean;
   location: string | null;
   notes: string | null;
+  /** The page that joins its video call. */
+  link: string | null;
+  guests: AgendaGuest[];
 }
 
 /** The calendar's events with their times; one without a start is dropped. */
@@ -33,6 +36,8 @@ export function eventsOf(view: AgendaView | null): AgendaEvent[] {
             allDay: event.allDay,
             location: event.location ?? null,
             notes: event.notes ?? null,
+            link: event.link ?? null,
+            guests: event.guests ?? [],
           },
         ],
   );
@@ -72,8 +77,11 @@ export function laterEvents(
     .sort((a, b) => a.startMs - b.startMs);
 }
 
+/** Whether an event is over by `now`. */
+export const isOver = (event: AgendaEvent, now: number): boolean => over(event) <= now;
+
 /** Whole local days from `now`'s date to `time`'s. */
-function daysApart(now: number, time: number): number {
+export function daysApart(now: number, time: number): number {
   const a = new Date(now);
   const b = new Date(time);
   const start = Date.UTC(a.getFullYear(), a.getMonth(), a.getDate());
