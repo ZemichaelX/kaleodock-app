@@ -98,6 +98,11 @@ function fakeCore(dock: number[]) {
       press: vi.fn(),
     },
     weather: { read: vi.fn(() => Promise.resolve(weatherNow())) },
+    local: {
+      takeKeyboard: vi.fn(),
+      searchCities: vi.fn(() => Promise.resolve([])),
+      copyText: vi.fn(() => Promise.resolve()),
+    },
   };
   return {
     core,

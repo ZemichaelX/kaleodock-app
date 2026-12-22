@@ -1,0 +1,253 @@
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { CalendarView } from "../../ipc/bindings";
+import { AlarmWidget } from "./AlarmWidget";
+import { ClockWidget, zoneLetters } from "./ClockWidget";
+import { TimeUntilWidget } from "./TimeUntilWidget";
+import { TripWidget } from "./TripWidget";
+import type { Alarm, Alarms } from "./alarms";
+import { alarmStore, comingRings, daysText, isOn, nextOfAll, replace, ringingNow, snoozeRing, stop, toggleDay, turn } from "./alarms";
+import { countdownStore, first, leftUntil, put, waited } from "./countdowns";
+import { bestHour } from "./overlap";
+import { lightOn, nextSun, sinceSun } from "./sunday";
+import { pack, tripStore } from "./trips";
+import { DAY, HOUR, MINUTE, daysBetween, fromFields, spanText, timeText } from "./when";
+
+const calendar = { locale: "en-GB", hour12: false, firstDay: 0, firstWeek: 2 } as CalendarView;
+/** Saturday 5 December 2026, 21:27, wherever the tests run. */
+const NOW = new Date(2026, 11, 5, 21, 27).getTime();
+const at = (day: number, hour: number, minute = 0) => new Date(2026, 11, day, hour, minute).getTime();
+const alarm = (over: Partial<Alarm> = {}): Alarm => ({ id: 1, at: 420, days: [0, 1, 2, 3, 4, 6], name: "", on: true, once: null, ...over });
+const alarms = (...list: Alarm[]): Alarms => ({ list, stopped: 0, snoozed: null });
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(NOW);
+  window.localStorage.clear();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe("alarms", () => {
+  it("ring on their days, soonest first", () => {
+    const rings = comingRings(alarms(alarm(), alarm({ id: 2, at: 510, days: [5] })), NOW).map((ring) => ring.at);
+    // Sunday to Friday at 07:00, and Saturday at 08:30.
+    expect(rings).toEqual([at(6, 7), at(7, 7), at(8, 7), at(9, 7), at(10, 7), at(11, 7), at(12, 8, 30)]);
+  });
+
+  it("without days ring once, then are off", () => {
+    const once = turn(alarm({ days: [], at: 22 * 60 }), true, NOW);
+    expect(once.once).toBe(at(5, 22));
+    expect(isOn(once, NOW)).toBe(true);
+    expect(isOn(once, at(5, 22, 2))).toBe(false);
+    // 21:00 has gone by today.
+    expect(turn(alarm({ days: [], at: 21 * 60 }), true, NOW).once).toBe(at(6, 21));
+    expect(comingRings(alarms(turn(once, false, NOW)), NOW)).toEqual([]);
+  });
+
+  it("ring for a minute, until stopped or snoozed", () => {
+    const set = alarms(alarm());
+    expect(ringingNow(set, at(6, 6, 59))).toBeNull();
+    const ring = ringingNow(set, at(6, 7));
+    expect(ring?.at).toBe(at(6, 7));
+    expect(ringingNow(set, at(6, 7, 1))).toBeNull();
+    expect(ringingNow(stop(set, at(6, 7) + 5_000), at(6, 7) + 6_000)).toBeNull();
+    if (!ring) throw new Error("not ringing");
+    const snoozed = snoozeRing(set, ring, at(6, 7) + 20_000);
+    expect(comingRings(snoozed, at(6, 7) + 21_000)[0]?.at).toBe(at(6, 7, 10));
+    expect(ringingNow(snoozed, at(6, 7, 10))?.alarm.id).toBe(1);
+  });
+
+  it("change days, and keep at most four", () => {
+    expect(toggleDay(alarm({ days: [0] }), 0, NOW)).toMatchObject({ days: [], once: at(6, 7) });
+    let set = alarms();
+    for (const id of [1, 2, 3, 4, 5]) set = replace(set, alarm({ id, at: 600 - id }));
+    expect(set.list.map((one) => one.id)).toEqual([4, 3, 2, 1]);
+  });
+
+  it("say their days in few words", () => {
+    const long = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+    const short = long.map((day) => day.slice(0, 3));
+    const say = (...days: number[]) => daysText(days, long, short, 0);
+    expect(say()).toBe("Once");
+    expect(say(0, 1, 2, 3, 4, 5, 6)).toBe("Every day");
+    expect(say(0, 1, 2, 3, 4, 6)).toBe("Sunday to Friday");
+    expect(say(0, 1, 2, 3, 4)).toBe("Monday to Friday");
+    expect(say(5)).toBe("Saturday");
+    expect(say(0, 2, 4)).toBe("Mon, Wed, Fri");
+    expect(say(5, 6)).toBe("Sat, Sun");
+  });
+
+  it("start off on a new widget, and refuse a broken entry", () => {
+    expect(comingRings(alarmStore.fresh(), NOW)).toEqual([]);
+    expect(alarmStore.read({ list: [{ id: 1, at: 2000 }] })).toBeNull();
+    expect(alarmStore.read({ list: [alarm()], stopped: 3 })?.snoozed).toBeNull();
+  });
+});
+
+describe("Alarm", () => {
+  function shell() {
+    return { takeKeyboard: vi.fn(), setRings: vi.fn(() => Promise.resolve()), hush: vi.fn(() => Promise.resolve()) };
+  }
+
+  it("tells the core when it rings, and that it doesn't once it is removed", () => {
+    const core = shell();
+    const { unmount } = render(<AlarmWidget id={3} size="S" calendar={calendar} core={core} />);
+    expect(core.setRings).toHaveBeenLastCalledWith(3, []);
+    fireEvent.click(screen.getByRole("switch"));
+    expect(core.setRings).toHaveBeenLastCalledWith(3, expect.arrayContaining([{ at: at(7, 7), alarm: true }]));
+    expect(screen.getByText("Monday, in 1d 9h")).toBeTruthy();
+    unmount();
+    expect(core.setRings).toHaveBeenLastCalledWith(3, []);
+  });
+
+  it("rings on the minute, and Stop silences it", async () => {
+    window.localStorage.setItem("kd.alarms.3", JSON.stringify(alarms(alarm({ at: 21 * 60 + 28 }), alarm({ id: 2, at: 21 * 60 + 28, days: [5] }))));
+    const core = shell();
+    render(<AlarmWidget id={3} size="M" calendar={calendar} core={core} />);
+    expect(screen.queryByText("Ringing")).toBeNull();
+    await act(() => vi.advanceTimersByTimeAsync(MINUTE + 50));
+    expect(screen.getByText("Ringing")).toBeTruthy();
+    fireEvent.click(screen.getByText("Stop"));
+    expect(core.hush).toHaveBeenCalledOnce();
+    expect(screen.queryByText("Ringing")).toBeNull();
+  });
+
+  it("adds one from L", () => {
+    render(<AlarmWidget id={3} size="L" calendar={calendar} core={shell()} />);
+    fireEvent.click(screen.getByText("Add alarm"));
+    fireEvent.change(screen.getByLabelText("Time"), { target: { value: "06:15" } });
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "early train" } });
+    fireEvent.click(screen.getByRole("button", { name: "Tuesday" }));
+    fireEvent.click(screen.getByText("Save"));
+    expect(screen.getByText("06:15")).toBeTruthy();
+    expect(screen.getByText("Tuesday, early train")).toBeTruthy();
+  });
+});
+
+describe("Clock", () => {
+  it("names the next alarm of any Alarm widget, as it is set", async () => {
+    const place = { name: "New York", latitude: 40.71, longitude: -74.01 };
+    render(
+      <>
+        <ClockWidget size="S" calendar={calendar} search={() => Promise.resolve([])} takeKeyboard={vi.fn()} home={place} />
+        <AlarmWidget id={3} size="S" calendar={calendar} core={{ takeKeyboard: vi.fn(), setRings: () => Promise.resolve(), hush: () => Promise.resolve() }} />
+      </>,
+    );
+    expect(screen.queryByText(/^Alarm 07:00/)).toBeNull();
+    fireEvent.click(screen.getByRole("switch"));
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    expect(screen.getByText("Alarm 07:00 on Monday")).toBeTruthy();
+    expect(nextOfAll([], NOW)).toBeNull();
+  });
+
+  it("writes the zone in letters, or as hours", () => {
+    expect(zoneLetters(NOW)).toMatch(/^([A-Z]{2,5}|[+-]\d{1,2}(:\d\d)?)$/);
+  });
+});
+
+describe("the sun", () => {
+  const newYork = { latitude: 40.71, longitude: -74.01 };
+  // 5 December 2026 in New York, as almanacs print it: 07:05 and 16:29 EST.
+  it("rises and sets to the minute", () => {
+    const noon = Date.UTC(2026, 11, 5, 17);
+    const { sun, first: dawn, last } = lightOn(noon, newYork);
+    if (sun.kind !== "day") throw new Error("no day");
+    expect(Math.abs(sun.rise - Date.UTC(2026, 11, 5, 12, 5))).toBeLessThanOrEqual(MINUTE);
+    expect(Math.abs(sun.set - Date.UTC(2026, 11, 5, 21, 29))).toBeLessThanOrEqual(MINUTE);
+    expect((dawn ?? 0) < sun.rise && (last ?? 0) > sun.set).toBe(true);
+    expect(sinceSun({ sun, first: null, last: null }, sun.set + 298 * MINUTE)).toBe("4h 58m since sunset");
+    expect(sinceSun({ sun, first: null, last: null }, sun.rise - 65 * MINUTE)).toBe("Sunrise in 1h 5m");
+    expect(nextSun(sun.rise, newYork)).toEqual({ kind: "set", at: sun.set });
+  });
+
+  it("may not come up at all", () => {
+    expect(lightOn(NOW, { latitude: 78.2, longitude: 15.6 }).sun.kind).toBe("down");
+    expect(nextSun(NOW, { latitude: 78.2, longitude: 15.6 })).toBeNull();
+  });
+});
+
+describe("spans and dates", () => {
+  it("show the two largest units", () => {
+    expect(spanText(5 * DAY + 11 * HOUR + 33 * MINUTE)).toBe("5d 11h");
+    expect(spanText(9 * HOUR + 33 * MINUTE)).toBe("9h 33m");
+    expect(spanText(2 * DAY + 5 * MINUTE)).toBe("2d");
+    expect(spanText(30_000)).toBe("0m");
+  });
+
+  it("read fields and count midnights", () => {
+    expect(fromFields("2026-12-11", "09:00")).toBe(at(11, 9));
+    expect(fromFields("", "09:00")).toBeNull();
+    expect(daysBetween(NOW, at(6, 0))).toBe(1);
+    expect(timeText({ locale: "en-US", hour12: true }, at(6, 0, 5))).toBe("12:05 AM");
+  });
+});
+
+describe("Time until", () => {
+  const release = { id: 1, name: "Release day", at: at(11, 9), since: new Date(2026, 10, 22, 9).getTime() };
+
+  it("counts whole days, hours and minutes", () => {
+    expect(leftUntil(release.at, NOW)).toEqual({ days: 5, hours: 11, minutes: 33 });
+    expect(leftUntil(release.at, release.at + 1)).toEqual({ days: 0, hours: 0, minutes: 0 });
+    expect(waited(release, NOW)).toBeCloseTo(0.71, 2);
+    expect(waited(release, release.at + DAY)).toBe(1);
+  });
+
+  it("keeps three dates and swaps the big one", () => {
+    let list = put([release], { ...release, id: 2, name: "Trip" });
+    list = put(put(list, { ...release, id: 3 }), { ...release, id: 4 });
+    expect(list.map((one) => one.id)).toEqual([1, 2, 3]);
+    expect(first(list, 2).map((one) => one.id)).toEqual([2, 1, 3]);
+    expect(countdownStore.fresh()[0]?.at).toBe(new Date(2027, 0, 1).getTime());
+  });
+
+  it("won't count to the past, and says when it is here", () => {
+    const { rerender } = render(<TimeUntilWidget id={1} size="M" calendar={calendar} takeKeyboard={vi.fn()} countdowns={[release]} now={NOW} />);
+    fireEvent.click(screen.getByRole("button", { name: /Change date/ }));
+    fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2026-12-01" } });
+    expect(screen.getByText<HTMLButtonElement>("Save").disabled).toBe(true);
+    fireEvent.click(screen.getByText("Cancel"));
+    rerender(<TimeUntilWidget id={1} size="M" calendar={calendar} takeKeyboard={vi.fn()} countdowns={[release]} now={release.at} />);
+    expect(screen.getByText("The wait is over")).toBeTruthy();
+  });
+});
+
+describe("Time zones", () => {
+  it("finds the soonest hour most places are at work", () => {
+    // Saturday 21:27 in New York.
+    const now = Date.UTC(2026, 11, 6, 2, 27);
+    const best = bestHour("America/New_York", ["America/New_York", "Europe/Lisbon", "Asia/Tokyo"], now);
+    expect(best?.at).toBe(Date.UTC(2026, 11, 7, 14));
+    expect(best?.zones).toEqual(["America/New_York", "Europe/Lisbon"]);
+    // In the hour itself it is now.
+    expect(bestHour("America/New_York", ["America/New_York"], Date.UTC(2026, 11, 7, 14, 20))?.at).toBe(Date.UTC(2026, 11, 7, 14));
+    // Half-hour zones count hours as their own clock does.
+    expect(bestHour("Asia/Kolkata", ["Asia/Kolkata"], now)?.at).toBe(Date.UTC(2026, 11, 7, 3, 30));
+  });
+});
+
+describe("Trip countdown", () => {
+  it("takes a trip and counts to it", () => {
+    render(<TripWidget id={1} size="L" calendar={calendar} takeKeyboard={vi.fn()} />);
+    fireEvent.click(screen.getByText("Add trip"));
+    expect(screen.getByText<HTMLButtonElement>("Save").disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText("Where to"), { target: { value: "Lisbon" } });
+    fireEvent.change(screen.getByLabelText("Leaving on"), { target: { value: "2026-12-19" } });
+    fireEvent.change(screen.getByLabelText("Leaving at"), { target: { value: "18:40" } });
+    fireEvent.change(screen.getByLabelText("Things to pack"), { target: { value: "2" } });
+    fireEvent.click(screen.getByText("Save"));
+    expect(screen.getByText("Lisbon")).toBeTruthy();
+    expect(screen.getByText("Leaving at 18:40")).toBeTruthy();
+    fireEvent.click(screen.getByLabelText("One more packed"));
+    expect(screen.getByText("1 of 2")).toBeTruthy();
+  });
+
+  it("packs within the list and refuses a broken entry", () => {
+    const trip = tripStore.read({ place: "Lisbon", at: 1, packed: 9, toPack: 3 });
+    expect(trip?.packed).toBe(3);
+    expect(pack(trip, 1)?.packed).toBe(3);
+    expect(tripStore.read({ place: "Lisbon" })).toBeNull();
+  });
+});

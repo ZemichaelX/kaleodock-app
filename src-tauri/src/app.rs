@@ -7,12 +7,13 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use kaleo_core::settings::{DockSettings, LoadOutcome, SettingsStore};
 use kaleo_core::taskbar::TaskbarService;
 use kaleo_core::win::instance::{self, InstanceLock, Launch, Signals};
 use kaleo_core::win::{startup, watchdog};
+use taskbar_guard::windows::process::WatchedProcess;
 use taskbar_guard::windows::{RunOnceRecovery, WindowsShell};
 use taskbar_guard::{JournalStore, TaskbarGuard, WATCHDOG_EXE, paths};
 use tauri::webview::PageLoadEvent;
@@ -24,6 +25,9 @@ use crate::{dock, ipc, logging};
 /// How long a new copy waits for one that is still exiting, or for a
 /// running one to answer.
 const INSTANCE_PATIENCE: Duration = Duration::from_secs(3);
+/// How long a copy started by the license (the trial's end, "Start Kaleo
+/// Dock") waits for the copy that started it to finish quitting.
+const PREVIOUS_PATIENCE: Duration = Duration::from_secs(20);
 /// The longest the installer's warm-up may take before it gives up.
 const WARM_UP_LIMIT: Duration = Duration::from_secs(30);
 
@@ -77,6 +81,9 @@ pub fn taskbar_status() -> String {
 }
 
 pub fn run() -> ExitCode {
+    if let Some(code) = crate::update::guard_from_args() {
+        return code;
+    }
     if std::env::args().any(|arg| arg == "--quit") {
         return if instance::send_quit() {
             ExitCode::SUCCESS
@@ -90,6 +97,7 @@ pub fn run() -> ExitCode {
         return warm_up();
     }
     install_panic_hook();
+    wait_for_previous_copy();
 
     // A second copy exits before touching anything, once the running copy
     // has shown itself. A copy that is still exiting (the dock was just quit)
@@ -186,6 +194,32 @@ pub fn run() -> ExitCode {
     }
 }
 
+/// A copy the license started (`license::restart`) is told which copy
+/// started it, and waits here for that one to finish quitting, with the
+/// taskbar back, before it shows anything: the license window never
+/// shows beside a dock that is still going. Bounded: a copy that won't
+/// quit is left to the instance lock, then the watchdog. The process is
+/// matched by its start time too, so a reused process ID is never waited
+/// for.
+fn wait_for_previous_copy() {
+    let Some((pid, created)) = kaleo_core::license::after_from_args(std::env::args()) else {
+        return;
+    };
+    let Some(previous) = WatchedProcess::open(pid, created) else {
+        info!("the previous copy had already quit");
+        return;
+    };
+    let started = Instant::now();
+    if previous.wait_for_exit_within(PREVIOUS_PATIENCE) {
+        info!(
+            waited_ms = started.elapsed().as_millis(),
+            "the previous copy has quit"
+        );
+    } else {
+        warn!("the previous copy is still quitting; going on");
+    }
+}
+
 /// `kaleo-dock.exe --warm-up`, run by the installer: creates the WebView2
 /// profile and loads the dock page in a hidden window, then exits. The first
 /// real start then finds a warm profile (creating it took seconds on CI).
@@ -244,6 +278,7 @@ fn build_and_run(
     let exit_taskbar = Arc::clone(taskbar);
 
     let app = tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(ipc.invoke_handler())
         .manage(ipc::PlacementState::default())
         .manage(crate::memory::MemoryState::default())
@@ -259,6 +294,7 @@ fn build_and_run(
             startup::mark("tauri_setup");
             ipc.mount_events(app);
             if crate::license::start(app.handle()) {
+                crate::update::started();
                 if let Some(signals) = signals {
                     listen(app.handle().clone(), signals);
                 }
@@ -284,6 +320,7 @@ fn build_and_run(
             dock::start(app.handle(), setup_taskbar, dock_settings, watchdog)?;
             startup::mark("setup_done");
             crate::shortcut::start(app.handle());
+            crate::update::start(app.handle());
             if let Some(signals) = signals {
                 listen(app.handle().clone(), signals);
             }

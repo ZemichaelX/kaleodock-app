@@ -1,0 +1,176 @@
+/* The widget library, a page of the Settings window (Figma 657:92455):
+   the widgets' own faces at S, four to a row, 8 apart. */
+
+.kd-lib-tools {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.kd-lib-search {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  box-sizing: border-box;
+  width: 300px;
+  height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--kd-line-divider);
+  border-radius: 12px;
+  background: var(--kd-fill-well);
+}
+
+.kd-lib-search:has(:focus-visible) {
+  outline: 2px solid var(--kd-accent-mark);
+  outline-offset: 2px;
+}
+
+.kd-lib-search > input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  appearance: none;
+  background: transparent;
+  color: inherit;
+  font: var(--kd-type-text-body-weight) var(--kd-type-text-body-size) /
+    var(--kd-type-text-body-line) var(--kd-type-text-body-family);
+}
+
+.kd-lib-search > input::placeholder {
+  color: var(--kd-ink-secondary);
+  opacity: 1;
+}
+
+.kd-lib-section {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.kd-set .kd-lib-section > h2 {
+  margin: 0;
+}
+
+.kd-lib-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, 164px);
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.kd-lib-grid > li {
+  position: relative;
+}
+
+/* The widget's own box (widgets.css), in the page's flow. */
+.kd-lib-preview.kd-widget {
+  position: relative;
+  box-sizing: border-box;
+}
+
+/* Over the face, so the whole card is one button. */
+.kd-lib-pick {
+  position: absolute;
+  inset: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--kd-radius-widget-s);
+  background: transparent;
+}
+
+.kd-lib-pick:hover {
+  background: var(--kd-fill-well);
+}
+
+.kd-lib-request {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  box-sizing: border-box;
+  width: 164px;
+  height: 164px;
+  padding: 17px;
+  border: 1px dashed 
+    color-mix(in srgb, var(--kd-ink-tertiary) 40%, transparent);
+  border-radius: var(--kd-radius-widget-s);
+  background: var(--kd-fill-well);
+  text-align: left;
+}
+
+.kd-lib-request:hover {
+  background: var(--kd-fill-well-strong);
+}
+
+.kd-lib-bulb {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin-bottom: auto;
+  border-radius: 8px;
+  background: var(--kd-fill-well-strong);
+}
+
+.kd-lib-none {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 0;
+}
+
+/* One widget */
+
+.kd-lib-back {
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  margin: 0 0 -8px -8px;
+  padding: 0 10px 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  font: var(--kd-type-text-label-weight) var(--kd-type-text-label-size) /
+    var(--kd-type-text-label-line) var(--kd-type-text-label-family);
+}
+
+.kd-lib-back:hover {
+  background: var(--kd-fill-well);
+}
+
+.kd-lib-stage {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  height: 392px;
+  border: 1px solid var(--kd-line-divider);
+  border-radius: 14px;
+  background: var(--kd-fill-well);
+}
+
+.kd-lib-dock > .dock-widgets {
+  padding: 0;
+}
+
+.kd-lib-add {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.kd-lib-add > .kd-set-caption {
+  flex: 1;
+}
+
+@media (forced-colors: active) {
+  .kd-lib-pick:hover {
+    background: transparent;
+    outline: 2px solid Highlight;
+  }
+}

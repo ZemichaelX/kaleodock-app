@@ -2136,7 +2136,7 @@ function Test-License {
             Start-Sleep -Milliseconds 500
             Save-LicenseCard 'a-trial'
             $since = Get-LogLength
-            Send-Text 'KD7Q4M2XRT9HCPLW3B'
+            Send-Text 'KD7Q4M2XRT9HCPMW3B'
             Send-Keys @(0x0D)
             Wait-Until -TimeoutMs 10000 -What 'the activation answer' -Condition { (Read-LogSince $since) -match "license: this build can't check a key|license: the site" } | Out-Null
             Start-Sleep -Milliseconds 500

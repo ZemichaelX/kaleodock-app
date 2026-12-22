@@ -1,0 +1,305 @@
+import { useEffect } from "react";
+import type { ReactNode } from "react";
+import { Glyph } from "./Glyph";
+import type { GlyphName } from "./Glyph";
+import "./local.css";
+
+/** The widget's header (docs/widget-layout-rules.md): icon and title, and at most one thing on the right. */
+export function Head({ icon, title, big, children }: { icon: GlyphName; title: string; big?: boolean; children?: ReactNode }) {
+  return (
+    <span className="kl-head">
+      <span className="kl-title kd-w-label">
+        <Glyph name={icon} size={big ? 20 : 16} />
+        <span>{title}</span>
+      </span>
+      {children}
+    </span>
+  );
+}
+
+/** A chip (Figma 59:118): an icon or the status dot, and a label. */
+export function Chip({
+  icon,
+  state,
+  accent,
+  children,
+}: {
+  icon?: GlyphName;
+  state?: "ok" | "warn" | "low";
+  accent?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <span className="kd-chip kd-w-label" data-state={state} data-accent={accent ? "" : undefined}>
+      {icon ? <Glyph name={icon} size={12} /> : <span className="kd-chip-dot" />}
+      {children}
+    </span>
+  );
+}
+
+/** A chip that is pressed (Figma 101:1315, "Quick start"); with no words it is a round icon with a `label`. */
+export function ChipButton({ icon, label, children, onClick }: { icon: GlyphName; label?: string; children?: ReactNode; onClick: () => void }) {
+  return (
+    <button type="button" className="kd-chip kd-w-label kl-chip-button" data-round={children === undefined ? "" : undefined} aria-label={label} onClick={onClick}>
+      <Glyph name={icon} size={12} />
+      {children}
+    </button>
+  );
+}
+
+/** A text button (Figma 59:44). */
+export function TextButton({
+  icon,
+  primary,
+  wide,
+  disabled,
+  children,
+  onClick,
+}: {
+  icon?: GlyphName;
+  primary?: boolean;
+  wide?: boolean;
+  disabled?: boolean;
+  children: ReactNode;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className="kd-wbtn kd-w-title kl-button"
+      data-primary={primary ? "" : undefined}
+      data-wide={wide ? "" : undefined}
+      disabled={disabled}
+      onClick={onClick}
+    >
+      {icon ? <Glyph name={icon} size={16} /> : null}
+      {children}
+    </button>
+  );
+}
+
+/** Tabs of the calm kind (Figma "Segmented tabs", Emphasis=Calm): the picked one filled in the accent. */
+export function Tabs<K extends string>({
+  label,
+  tabs,
+  picked,
+  onPick,
+}: {
+  label: string;
+  tabs: readonly { key: K; name: string }[];
+  picked: K;
+  onPick: (key: K) => void;
+}) {
+  return (
+    <span className="kl-tabs" role="group" aria-label={label}>
+      {tabs.map((tab) => (
+        <button
+          key={tab.key}
+          type="button"
+          className="kl-tab kd-w-label"
+          aria-pressed={tab.key === picked}
+          onClick={() => {
+            onPick(tab.key);
+          }}
+        >
+          {tab.name}
+        </button>
+      ))}
+    </span>
+  );
+}
+
+/** A ring: `share` of it in the accent, clockwise from the top, with a value in the middle. */
+export function Ring({ px, stroke, share, children }: { px: number; stroke: number; share: number; children: ReactNode }) {
+  const radius = (px - stroke) / 2;
+  const round = 2 * Math.PI * radius;
+  const drawn = Math.min(1, Math.max(0, share));
+  const centre = px / 2;
+  return (
+    <span className="kl-ring" style={{ width: px, height: px }}>
+      <svg width={px} height={px} viewBox={`0 0 ${String(px)} ${String(px)}`} aria-hidden="true">
+        <circle className="kl-ring-track" cx={centre} cy={centre} r={radius} strokeWidth={stroke} />
+        {drawn > 0 ? (
+          <circle
+            className="kl-ring-part"
+            cx={centre}
+            cy={centre}
+            r={radius}
+            strokeWidth={stroke}
+            strokeDasharray={`${String(round * drawn)} ${String(round)}`}
+            transform={`rotate(-90 ${String(centre)} ${String(centre)})`}
+          />
+        ) : null}
+      </svg>
+      <span className="kl-ring-middle">{children}</span>
+    </span>
+  );
+}
+
+/** A row in the well (Figma: fill/well, radius 12). */
+export function Well({ children, className }: { children: ReactNode; className?: string }) {
+  return <span className={className ? `kl-well ${className}` : "kl-well"}>{children}</span>;
+}
+
+/** Round icon button (Figma 59:81), as IconButton is, with this folder's icons too. */
+export function GlyphButton({
+  icon,
+  label,
+  big,
+  accent,
+  disabled,
+  onClick,
+}: {
+  icon: GlyphName;
+  label: string;
+  big?: boolean;
+  accent?: boolean;
+  disabled?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className="kd-ibtn"
+      data-big={big ? "" : undefined}
+      data-accent={accent ? "" : undefined}
+      aria-label={label}
+      disabled={disabled}
+      onClick={onClick}
+    >
+      <Glyph name={icon} size={big ? 20 : 16} />
+    </button>
+  );
+}
+
+/** The on and off switch (Figma "Toggle", 36x22). */
+export function Toggle({ on, label, onChange }: { on: boolean; label: string; onChange: (on: boolean) => void }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      className="kd-toggle"
+      aria-checked={on}
+      aria-label={label}
+      onClick={() => {
+        onChange(!on);
+      }}
+    >
+      <span className="kd-toggle-knob" />
+    </button>
+  );
+}
+
+/** A 6 px bar, `share` of it in the accent. */
+export function Bar({ share }: { share: number }) {
+  return (
+    <span className="kl-bar kl-bar-wide" aria-hidden="true">
+      <span style={{ width: `${String(Math.min(1, Math.max(0, share)) * 100)}%` }} />
+    </span>
+  );
+}
+
+/** A big figure, with "pm" beside it on a 12 hour clock. */
+export function Time({ clock, half, look }: { clock: string; half: string; look: "hero" | "display-xl" | "display-l" | "display-s" }) {
+  return (
+    <span className="kl-time">
+      <span className={`kd-w-${look} kl-digits`}>{clock}</span>
+      {half === "" ? null : <span className="kd-w-title">{half}</span>}
+    </span>
+  );
+}
+
+/** Three figures side by side in wells, "days / hours / min". */
+export function Trio({ look, above, items }: { look: "display-xl" | "display-l" | "display-m" | "display-s"; above?: boolean; items: readonly { word: string; figure: string }[] }) {
+  return (
+    <span className="kl-trio" data-above={above ? "" : undefined} data-look={look}>
+      {items.map(({ word, figure }) => (
+        <Well key={word}>
+          {above ? <span className="kd-w-label">{word}</span> : null}
+          <span className={`kd-w-${look} kl-digits`}>{figure}</span>
+          {above ? null : <span className="kd-w-caption">{word}</span>}
+        </Well>
+      ))}
+    </span>
+  );
+}
+
+/** A field in a form, with its name for Narrator; `placeholder` is what the eye reads. */
+export function Field({
+  label,
+  value,
+  type = "text",
+  onChange,
+  autoFocus,
+}: {
+  label: string;
+  value: string;
+  type?: "text" | "date" | "time" | "number";
+  onChange: (value: string) => void;
+  autoFocus?: boolean;
+}) {
+  return (
+    <input
+      className="kl-field kd-w-label"
+      type={type}
+      aria-label={label}
+      title={type === "text" ? undefined : label}
+      placeholder={label}
+      maxLength={type === "text" ? 40 : undefined}
+      min={type === "number" ? 0 : undefined}
+      max={type === "date" ? "9999-12-31" : type === "number" ? 99 : undefined}
+      autoFocus={autoFocus}
+      spellCheck={false}
+      value={value}
+      onChange={(event) => {
+        onChange(event.target.value);
+      }}
+    />
+  );
+}
+
+/** Save, Cancel and perhaps Remove under a widget's fields. Enter saves, Escape leaves. */
+export function Form({
+  save = "Save",
+  ready,
+  takeKeyboard,
+  onSave,
+  onCancel,
+  onRemove,
+  children,
+}: {
+  save?: string;
+  ready: boolean;
+  takeKeyboard: () => void;
+  onSave: () => void;
+  onCancel: () => void;
+  onRemove?: (() => void) | undefined;
+  children: ReactNode;
+}) {
+  useEffect(() => {
+    takeKeyboard();
+  }, [takeKeyboard]);
+  return (
+    <form
+      className="kl-form kl-edit"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (ready) onSave();
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") onCancel();
+      }}
+    >
+      <span className="kl-form-fields">{children}</span>
+      <span className="kl-actions">
+        <button type="submit" className="kd-wbtn kd-w-title kl-small" data-primary="" disabled={!ready}>
+          {save}
+        </button>
+        <button type="button" className="kd-wbtn kd-w-title kl-small" onClick={onCancel}>
+          Cancel
+        </button>
+        {onRemove ? <GlyphButton icon="trash" label="Remove" onClick={onRemove} /> : null}
+      </span>
+    </form>
+  );
+}

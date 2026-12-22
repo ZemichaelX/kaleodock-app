@@ -850,6 +850,9 @@ $bands | ConvertTo-Json | Out-File (Join-Path $env:RUNNER_TEMP "bands$Alongside.
 function Test-UninstallWhileRunning([string]$Arguments) {
     $run = Start-Dock $dock
     $uninstaller = Join-Path $installDir 'uninstall.exe'
+    # As if "Start with Windows" had been turned on.
+    $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+    Set-ItemProperty -Path $runKey -Name 'Kaleo Dock' -Value 'ci'
     Start-Process -FilePath $uninstaller -ArgumentList $Arguments -Wait
     Wait-Until -TimeoutMs 30000 -What 'app gone' -Condition { $run.Process.HasExited } | Out-Null
     Wait-Until -TimeoutMs 30000 -What 'install folder removed' -Condition { -not (Test-Path $dock) } | Out-Null
@@ -857,6 +860,8 @@ function Test-UninstallWhileRunning([string]$Arguments) {
         (Test-TaskbarVisible) -and -not (Get-TaskbarAutoHide)
     } | Out-Null
     Assert (-not (Test-RunOnceArmed)) 'no RunOnce entry left behind'
+    Wait-Until -What 'the installer note removed' -Condition { -not (Test-Path 'HKCU:\Software\Kaleo Dock') } | Out-Null
+    Assert ($null -eq (Get-Item $runKey).GetValue('Kaleo Dock')) 'no "Start with Windows" entry left behind'
     $wa = Get-WorkArea
     Assert ($wa.Bottom -eq $fullWorkArea.Bottom) "work area restored ($($wa.Bottom))"
 }
@@ -925,8 +930,62 @@ Record 'The trial ends while the dock runs: the taskbar comes back, then the lic
     }
 }
 
+# The new copy is told which copy started it (--after) and waits for that
+# one to finish quitting: the license window never shows while the old
+# copy is still going, and the taskbar is back from the moment it is gone.
+Record 'The trial ends while the dock runs: the old copy is gone before the license window shows' {
+    try {
+        Write-TrialStart (7 * 86400000 - 25000)
+        $run = Start-Dock $dock
+        Assert-Hidden
+        $offset = Get-LogLength
+        Wait-Until -TimeoutMs 60000 -What 'the trial ending' -Condition {
+            (Read-LogSince $offset) -match 'the trial is over with no key; the taskbar comes back'
+        } | Out-Null
+        # Every 50 ms until the license window shows: never while the old
+        # copy runs, and the taskbar visible once it has gone.
+        $sw = [Diagnostics.Stopwatch]::StartNew()
+        $samples = 0
+        while ($true) {
+            Assert ($sw.ElapsedMilliseconds -lt 45000) 'the license window should show within 45 s of the trial ending'
+            $gone = $run.Process.HasExited
+            $w = Get-LicenseWindow
+            if ($w -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($w)) {
+                $run.Process.Refresh()
+                Assert ($gone -or $run.Process.HasExited) 'the license window showed while the old copy was still quitting'
+                break
+            }
+            if ($gone) {
+                Assert (Test-TaskbarVisible) "the taskbar should be visible once the old copy is gone ($([math]::Round($sw.Elapsed.TotalSeconds, 2)) s after the end)"
+                $samples++
+            }
+            Start-Sleep -Milliseconds 50
+        }
+        Write-Host "license window after $([math]::Round($sw.Elapsed.TotalSeconds, 2)) s; $samples samples with the old copy gone, the taskbar visible in each"
+        Assert ($run.Process.ExitCode -eq 0) ('the old copy should quit cleanly, not 0x{0:x8}' -f $run.Process.ExitCode)
+        Assert ((Read-LogSince $offset) -match 'the previous copy (has|had already) quit') 'the new copy should say it waited for the old one'
+        Assert-TaskbarStaysOn 3000
+        $left = @(Get-Process kaleo-dock -ErrorAction SilentlyContinue)
+        Assert ($left.Count -eq 1) "one copy should be left, with the license window ($($left.Count))"
+        Assert ($left[0].Id -ne $run.Process.Id) 'the copy left is the new one'
+        Stop-Dock $dock $left[0]
+        Assert-Restored
+    } finally {
+        Remove-Item (Join-Path $script:DataDir 'license.json') -ErrorAction SilentlyContinue
+    }
+}
+
+# A widget's connected account, as Windows Credential Manager holds it
+# (docs/decisions.md: "KaleoDock/" names, deleted on uninstall, kept on an
+# update). cmdkey lists only names, never secrets.
+function Set-TestAccount { cmdkey /generic:KaleoDock/ci/account /user:ci /pass:not-a-secret | Out-Null }
+function Test-TestAccount { [bool]((cmdkey /list:KaleoDock/ci/account | Out-String) -match 'KaleoDock/ci/account') }
+
 Record 'Uninstall while running restores the taskbar and keeps settings' {
+    Set-TestAccount
+    Assert (Test-TestAccount) 'the test account should be in Credential Manager'
     Test-UninstallWhileRunning '/S'
+    Assert (-not (Test-TestAccount)) 'uninstall should delete every KaleoDock/ entry in Credential Manager'
     Wait-Until -What 'WebView2 profile and logs removed' -Condition {
         -not (Test-Path (Join-Path $script:DataDir 'WebView2')) -and -not (Test-Path (Join-Path $script:DataDir 'logs'))
     } | Out-Null
@@ -936,7 +995,12 @@ Record 'Uninstall while running restores the taskbar and keeps settings' {
 Record 'Uninstall with "Also remove my settings" removes everything' {
     Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
     Assert ((Find-InstalledDock) -eq $dock) 'reinstalled in the same place'
+    # Installing over an installed copy is an update: accounts are kept.
+    Set-TestAccount
+    Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+    Assert (Test-TestAccount) 'installing over the top should keep KaleoDock/ entries in Credential Manager'
     Test-UninstallWhileRunning '/S /DELETEAPPDATA'
+    Assert (-not (Test-TestAccount)) 'uninstall should delete every KaleoDock/ entry in Credential Manager'
     Wait-Until -What 'data folder removed' -Condition { -not (Test-Path $script:DataDir) } | Out-Null
 }
 

@@ -1,0 +1,283 @@
+import type { ReactNode } from "react";
+import type { CalendarView, WidgetSize } from "../../ipc/bindings";
+import { localesOf } from "../../tray/clock";
+import { AlarmWidget } from "./AlarmWidget";
+import { CalculatorWidget } from "./CalculatorWidget";
+import { ClockWidget } from "./ClockWidget";
+import { Glyph } from "./Glyph";
+import type { GlyphName } from "./Glyph";
+import { SunWidget } from "./SunWidget";
+import { TimeUntilWidget } from "./TimeUntilWidget";
+import { TimeZonesWidget, zonesStore } from "./TimeZonesWidget";
+import { TimerWidget } from "./TimerWidget";
+import { TripWidget } from "./TripWidget";
+import { UnitConverterWidget } from "./UnitConverterWidget";
+import { WorldClockWidget, worldStore } from "./WorldClockWidget";
+import { alarmStore, comingRings, ringingNow, stop } from "./alarms";
+import { marksOf, show } from "./calc";
+import { resultOf, sumStore } from "./calculator";
+import type { LocalCore } from "./core";
+import { countdownStore, leftUntil } from "./countdowns";
+import { useHome } from "./home";
+import { prune, useStore } from "./store";
+import { nextSun } from "./sunday";
+import { useTick } from "./ticker";
+import { change, clockOf, left, press, running, timerStore } from "./timers";
+import { amount, convert, converterStore, typed, unitOf } from "./units";
+import { tripStore } from "./trips";
+import { spanText, timeText, untilMinute } from "./when";
+import { aheadText, homeZone, timeFormatter, zoneTime } from "./zones";
+
+/** What a tile in the dock is given: the shell's own frame draws the pill, its menu and its press. */
+export type Frame = (tile: { label: string; onPress?: () => void; children: ReactNode }) => ReactNode;
+
+export interface FaceProps {
+  id: number;
+  size: WidgetSize;
+  calendar: CalendarView;
+  core: LocalCore;
+}
+
+export interface TileProps {
+  id: number;
+  calendar: CalendarView;
+  core: LocalCore;
+  frame: Frame;
+  /** For tests and the design shots. */
+  now?: number | undefined;
+}
+
+interface LocalWidget {
+  /** As the menus and Narrator say it. */
+  name: string;
+  Face: (props: FaceProps) => ReactNode;
+  Tile?: (props: TileProps) => ReactNode;
+  /** The prefix its settings are kept under. */
+  keeps?: string;
+}
+
+/** A tile's icon, figure and words, in the dock sheet's styles (dock/DockWidgets.css). */
+function Shown({ icon, figure, words }: { icon?: GlyphName; figure: string; words?: string | undefined }) {
+  return (
+    <>
+      {icon ? <Glyph name={icon} size={20} /> : null}
+      <span className="dock-w-figure">{figure}</span>
+      {words ? <span className="dock-w-label">{words}</span> : null}
+    </>
+  );
+}
+
+function TimerTile({ id, frame, now: fixedNow }: TileProps) {
+  const [timers, set] = useStore(timerStore, id, undefined);
+  const now = useTick((at) => (timers[0] && running(timers[0], at) ? "second" : null), fixedNow);
+  const main = timers[0];
+  if (!main) return null;
+  const time = clockOf(left(main, now));
+  const name = main.name === "" ? "Timer" : main.name;
+  return frame({
+    label: `${name}, ${time} left. ${running(main, now) ? "Pause" : "Start"}`,
+    onPress: () => {
+      set((was, at) => change(was, main.id, (timer) => press(timer, at)));
+    },
+    children: <Shown icon="hourglass" figure={time} words={name} />,
+  });
+}
+
+function WorldTile({ id, calendar, frame, now: fixedNow }: TileProps) {
+  const [places] = useStore(worldStore, id, undefined);
+  const now = useTick("minute", fixedNow);
+  const place = places[0];
+  const time = timeFormatter(calendar.locale, calendar.hour12, place?.zone ?? homeZone())(now);
+  return frame({ label: `${place?.name ?? "Here"}, ${time}`, children: <Shown icon="globe-clock" figure={time} words={place?.name} /> });
+}
+
+function CalculatorTile({ id, calendar, core, frame }: TileProps) {
+  const [sum] = useStore(sumStore, id, undefined);
+  const locales = localesOf(calendar.locale);
+  const figure = show(resultOf(sum, marksOf(locales)) ?? 0, locales);
+  return frame({
+    label: `Calculator, ${figure}. Copy`,
+    onPress: () => {
+      void core.copyText(figure);
+    },
+    children: <Shown icon="calculator" figure={figure} />,
+  });
+}
+
+function ConverterTile({ id, calendar, frame }: TileProps) {
+  const [{ measure, set }] = useStore(converterStore, id, undefined);
+  const locales = localesOf(calendar.locale);
+  const now = set[measure];
+  const from = unitOf(measure, now.from);
+  const to = unitOf(measure, now.to);
+  const value = typed(now.text, marksOf(locales)) ?? 0;
+  const figure = `${amount(convert(value, from, to), locales)} ${to.symbol}`;
+  return frame({ label: `${amount(value, locales)} ${from.many} is ${figure}`, children: <Shown icon="exchange" figure={figure} /> });
+}
+
+function ClockTile({ calendar, frame, now: fixedNow }: TileProps) {
+  const time = timeText(calendar, useTick("minute", fixedNow));
+  return frame({ label: `Clock, ${time}`, children: <Shown figure={time} /> });
+}
+
+function AlarmTile({ id, calendar, core, frame, now: fixedNow }: TileProps) {
+  const [alarms, set] = useStore(alarmStore, id, undefined);
+  const now = useTick("minute", fixedNow);
+  const ringing = ringingNow(alarms, now);
+  if (ringing) {
+    return frame({
+      label: "Alarm ringing. Stop",
+      onPress: () => {
+        set(stop);
+        void core.hush?.();
+      },
+      children: <Shown icon="alarm" figure={timeText(calendar, ringing.at)} words="Stop" />,
+    });
+  }
+  const next = comingRings(alarms, now)[0];
+  const time = next ? timeText(calendar, next.at) : "Off";
+  return frame({ label: next ? `Next alarm, ${time}` : "Alarm, off", children: <Shown icon="alarm" figure={time} /> });
+}
+
+function SunTile({ calendar, core, frame, now: fixedNow }: TileProps) {
+  const now = useTick("minute", fixedNow);
+  const { spot } = useHome(core.searchCities, undefined);
+  const next = spot ? nextSun(now, spot) : null;
+  const time = next ? timeText(calendar, next.at) : "None";
+  const word = next?.kind === "set" ? "Sunset" : "Sunrise";
+  return frame({ label: `${word}, ${time}`, children: <Shown icon={next?.kind === "set" ? "sunset" : "sunrise"} figure={time} /> });
+}
+
+function UntilTile({ id, frame, now: fixedNow }: TileProps) {
+  const [list] = useStore(countdownStore, id, undefined);
+  const now = useTick("minute", fixedNow);
+  const main = list[0];
+  if (!main) return null;
+  const left = main.at <= now ? "Now" : spanText(untilMinute(main.at, now));
+  return frame({ label: `Time until ${main.name === "" ? "your date" : main.name}, ${left}`, children: <Shown icon="timer" figure={left} /> });
+}
+
+function ZonesTile({ id, calendar, frame, now: fixedNow }: TileProps) {
+  const [places] = useStore(zonesStore, id, undefined);
+  const now = useTick("minute", fixedNow);
+  const place = places[0];
+  if (!place) return null;
+  const time = `${place.name} ${timeText(calendar, now, place.zone)}`;
+  const ahead = aheadText(zoneTime(place.zone, homeZone(), now).ahead);
+  return frame({
+    label: `${time}, ${ahead}`,
+    children: (
+      <>
+        <Glyph name="globe" size={20} />
+        <span className="dock-w-label kl-tile-name">{time}</span>
+        <span className="dock-w-label">{ahead}</span>
+      </>
+    ),
+  });
+}
+
+function TripTile({ id, frame, now: fixedNow }: TileProps) {
+  const [trip] = useStore(tripStore, id, undefined);
+  const now = useTick("minute", fixedNow);
+  const days = trip ? leftUntil(trip.at, now).days : 0;
+  const left = `${String(days)} ${days === 1 ? "day" : "days"}`;
+  return frame({
+    label: trip ? `${trip.place}, ${left}` : "Trip countdown, no trip yet",
+    children: (
+      <>
+        <Glyph name="suitcase" size={20} />
+        <span className="dock-w-label kl-tile-name">{trip ? trip.place : "No trip yet"}</span>
+        {trip ? <span className="dock-w-label">{left}</span> : null}
+      </>
+    ),
+  });
+}
+
+/** Every local widget in this folder, by its kind (kaleo-core widgets.rs `WidgetKind`). */
+export const LOCAL = {
+  timer: {
+    name: "Timer",
+    Face: ({ core, ...face }) => <TimerWidget {...face} takeKeyboard={core.takeKeyboard} setRings={core.setRings} />,
+    Tile: TimerTile,
+    keeps: timerStore.prefix,
+  },
+  worldClock: {
+    name: "World clock",
+    Face: ({ core, ...face }) => <WorldClockWidget {...face} search={core.searchCities} takeKeyboard={core.takeKeyboard} />,
+    Tile: WorldTile,
+    keeps: worldStore.prefix,
+  },
+  calculator: {
+    name: "Calculator",
+    Face: ({ core, ...face }) => <CalculatorWidget {...face} takeKeyboard={core.takeKeyboard} copyText={core.copyText} />,
+    Tile: CalculatorTile,
+    keeps: sumStore.prefix,
+  },
+  unitConverter: {
+    name: "Unit converter",
+    Face: ({ core, ...face }) => <UnitConverterWidget {...face} takeKeyboard={core.takeKeyboard} />,
+    Tile: ConverterTile,
+    keeps: converterStore.prefix,
+  },
+  clock: {
+    name: "Clock",
+    Face: ({ size, calendar, core }) => <ClockWidget size={size} calendar={calendar} search={core.searchCities} takeKeyboard={core.takeKeyboard} />,
+    Tile: ClockTile,
+  },
+  alarm: {
+    name: "Alarm",
+    Face: AlarmWidget,
+    Tile: AlarmTile,
+    keeps: alarmStore.prefix,
+  },
+  sun: {
+    name: "Sunrise and sunset",
+    Face: ({ size, calendar, core }) => <SunWidget size={size} calendar={calendar} search={core.searchCities} takeKeyboard={core.takeKeyboard} />,
+    Tile: SunTile,
+  },
+  timeUntil: {
+    name: "Time until",
+    Face: ({ core, ...face }) => <TimeUntilWidget {...face} takeKeyboard={core.takeKeyboard} />,
+    Tile: UntilTile,
+    keeps: countdownStore.prefix,
+  },
+  timeZones: {
+    name: "Time zones",
+    Face: ({ core, ...face }) => <TimeZonesWidget {...face} takeKeyboard={core.takeKeyboard} />,
+    Tile: ZonesTile,
+    keeps: zonesStore.prefix,
+  },
+  trip: {
+    name: "Trip countdown",
+    Face: ({ core, ...face }) => <TripWidget {...face} takeKeyboard={core.takeKeyboard} />,
+    Tile: TripTile,
+    keeps: tripStore.prefix,
+  },
+} satisfies Record<string, LocalWidget>;
+
+export type LocalKind = keyof typeof LOCAL;
+
+const entryOf = (kind: LocalKind): LocalWidget => LOCAL[kind];
+
+export function isLocal(kind: string): kind is LocalKind {
+  return Object.hasOwn(LOCAL, kind);
+}
+
+/** A local widget's face on the desktop, for the shell's frame (Desktop.tsx). */
+export function LocalFace({ kind, ...face }: FaceProps & { kind: LocalKind }) {
+  const { Face } = entryOf(kind);
+  return <Face {...face} />;
+}
+
+/** A local widget's tile in the dock (DockWidgets.tsx); nothing for a kind that has none. */
+export function LocalTile({ kind, ...tile }: TileProps & { kind: LocalKind }) {
+  const { Tile } = entryOf(kind);
+  return Tile ? <Tile {...tile} /> : null;
+}
+
+/** Forgets what removed widgets kept, so a new widget given an old id starts fresh. */
+export function pruneLocal(items: readonly { id: number; kind: string }[]): void {
+  for (const [kind, { keeps }] of Object.entries<LocalWidget>(LOCAL)) {
+    if (keeps !== undefined) prune(keeps, items.filter((item) => item.kind === kind).map((item) => item.id));
+  }
+}

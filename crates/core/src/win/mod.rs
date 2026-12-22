@@ -5,12 +5,14 @@
 pub mod appbar;
 pub mod apps;
 pub mod audio;
+pub mod autostart;
 pub mod backdrop;
 pub mod brightness;
 pub mod clipboard;
 pub mod clock;
 pub mod cpu;
 pub mod desktop_layer;
+pub mod dpapi;
 pub mod frameless;
 pub mod hang;
 pub mod hotkey;

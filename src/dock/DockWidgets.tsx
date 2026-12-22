@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { KeyboardEvent, MouseEvent, ReactNode } from "react";
 import { Icon } from "../design/Icon";
-import type { PxRect, WidgetView, WidgetsView } from "../ipc/bindings";
+import type { CalendarView, PxRect, WidgetView, WidgetsView } from "../ipc/bindings";
 import type { DockWidgetsCore } from "../ipc/core";
 import { sparkline } from "../widgets/CpuWidget";
 import { useFocus } from "../widgets/FocusWidget";
@@ -27,6 +27,7 @@ import { useReading } from "../widgets/useReading";
 /** Tiles sharing a CPU reading: the busiest app if any asks for it. */
 const either = (a: boolean, b: boolean): boolean => a || b;
 import { degrees, current, loadPlace, sky } from "../widgets/weather";
+import { LocalTile, isLocal } from "../widgets/local/registry";
 import "./DockWidgets.css";
 
 /** A tile's rectangle in the dock window, in physical pixels. */
@@ -323,14 +324,28 @@ function NowPlayingTile({ id, core }: KindProps) {
 
 function KindTile({
   widget,
+  calendar,
   core,
   now,
 }: {
   widget: WidgetView;
+  calendar: CalendarView;
   core: DockWidgetsCore;
   now?: number | undefined;
 }) {
   const props = { id: widget.id, core, now };
+  if (isLocal(widget.kind)) {
+    return (
+      <LocalTile
+        kind={widget.kind}
+        id={widget.id}
+        calendar={calendar}
+        core={core.local}
+        now={now}
+        frame={(tile) => <Tile id={widget.id} core={core} {...tile} />}
+      />
+    );
+  }
   switch (widget.kind) {
     case "cpu":
       return <CpuTile {...props} />;
@@ -388,11 +403,11 @@ export function DockWidgets({
     };
   }, [core]);
   const tiles = pinned(view);
-  if (tiles.length === 0) return null;
+  if (!view || tiles.length === 0) return null;
   return (
     <div className="dock-widgets" role="group" aria-label="Widgets">
       {tiles.map((widget) => (
-        <KindTile key={widget.id} widget={widget} core={core} now={now} />
+        <KindTile key={widget.id} widget={widget} calendar={view.calendar} core={core} now={now} />
       ))}
     </div>
   );

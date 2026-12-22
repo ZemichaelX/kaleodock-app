@@ -3,10 +3,13 @@
 
 !macro KALEO_STOP_AND_RESTORE_TASKBAR
   ; Ask a running dock to quit cleanly. It restores the taskbar itself.
-  IfFileExists "$INSTDIR\kaleo-dock.exe" 0 +4
+  ; (Conditions here, not counted jumps: a plugin call is several
+  ; instructions, so a jump over one can land inside it.)
+  ${If} ${FileExists} "$INSTDIR\kaleo-dock.exe"
     nsExec::Exec '"$INSTDIR\kaleo-dock.exe" --quit'
     Pop $0
     Sleep 1500
+  ${EndIf}
   ; Make sure it is gone, then restore again (idempotent) and stop the
   ; watchdog so its file can be replaced or removed. The restore returns
   ; once the user's Do Not Disturb is back, or after 150 s if Windows
@@ -15,9 +18,10 @@
   nsExec::Exec 'taskkill /F /IM kaleo-dock.exe'
   Pop $0
   DetailPrint "$(kaleoPuttingBack)"
-  IfFileExists "$INSTDIR\kaleo-watchdog.exe" 0 +3
+  ${If} ${FileExists} "$INSTDIR\kaleo-watchdog.exe"
     nsExec::Exec '"$INSTDIR\kaleo-watchdog.exe" --restore'
     Pop $0
+  ${EndIf}
   nsExec::Exec 'taskkill /F /IM kaleo-watchdog.exe'
   Pop $0
 !macroend
@@ -37,23 +41,52 @@
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL
+  ${If} $UpdateMode <> 1
+    ; An update's guard (crates/core/src/update.rs) would put the programs
+    ; back. It isn't running unless an update is.
+    nsExec::Exec 'taskkill /F /IM kaleo-update-guard.exe'
+    Pop $0
+  ${EndIf}
   !insertmacro KALEO_STOP_AND_RESTORE_TASKBAR
+  ; A real uninstall forgets the accounts the user connected in widgets:
+  ; every "KaleoDock/*" entry in Windows Credential Manager. An update keeps
+  ; them. It runs here, while kaleo-watchdog.exe is still installed.
+  ${If} $UpdateMode <> 1
+  ${AndIf} ${FileExists} "$INSTDIR\kaleo-watchdog.exe"
+    nsExec::Exec '"$INSTDIR\kaleo-watchdog.exe" --forget-accounts'
+    Pop $0
+  ${EndIf}
+  ; A copy a rollback couldn't finish.
+  Delete "$INSTDIR\kaleo-dock.back"
+  Delete "$INSTDIR\kaleo-watchdog.back"
 !macroend
 
 !macro NSIS_HOOK_POSTUNINSTALL
-  ; Updates keep everything. A real uninstall removes the sign-in safety net
-  ; (the taskbar is already back, see PREUNINSTALL) and what is rebuilt on
-  ; the next start: the WebView2 profile and the logs. Settings stay, so a
-  ; reinstall remembers them, unless "Also remove my settings" is ticked
-  ; (or /DELETEAPPDATA is passed): then the whole data folder goes.
+  ; Updates keep everything. A real uninstall leaves nothing in Windows: the
+  ; taskbar is already back and connected accounts are forgotten
+  ; (PREUNINSTALL), and this removes
+  ; - the sign-in safety net,
+  ; - "Start with Windows", and Windows' own note on it if the user turned it
+  ;   off in Task Manager (crates/core/src/win/autostart.rs),
+  ; - the installer's note of where the app was,
+  ; - what the next start rebuilds: the WebView2 profile, the logs and a
+  ;   downloaded update.
+  ; Settings and the license stay for a reinstall, as files in
+  ; %LOCALAPPDATA%\KaleoDock, unless "Also remove my settings" is ticked (or
+  ; /DELETEAPPDATA is passed): then the whole folder goes.
   ${If} $UpdateMode <> 1
     DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\RunOnce" "KaleoDockTaskbarRestore"
+    DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Kaleo Dock"
+    DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "Kaleo Dock"
+    DeleteRegKey HKCU "${MANUPRODUCTKEY}"
+    DeleteRegKey /ifempty HKCU "${MANUKEY}"
     SetShellVarContext current
     ${If} $DeleteAppDataCheckboxState = 1
       RMDir /r "$LOCALAPPDATA\KaleoDock"
     ${Else}
       RMDir /r "$LOCALAPPDATA\KaleoDock\WebView2"
       RMDir /r "$LOCALAPPDATA\KaleoDock\logs"
+      RMDir /r "$LOCALAPPDATA\KaleoDock\update"
     ${EndIf}
   ${EndIf}
 !macroend

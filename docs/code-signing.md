@@ -33,22 +33,38 @@ verified keeps that door open.
    individual with an Ethiopian passport. (check)
 2. Buy the IV code signing certificate (about $129 a year) and the eSigner
    cloud signing plan (about $15 to $20 a month for a small number of
-   signatures; a release signs three files). (check current prices)
+   signatures; a release signs about nine files). (check current prices)
 3. Pass the identity check: government photo ID and a short video call.
    Address may be checked by post.
 4. Enrol in eSigner and keep the TOTP secret safe.
-5. Add four GitHub secrets to a protected `release` environment:
+5. In the repository's settings, create an environment called `release`
+   before anything else goes in it. Make yourself a required reviewer and
+   allow only `v*` tags and `main`. Then add four secrets to it:
    `ES_USERNAME`, `ES_PASSWORD`, `ES_CREDENTIAL_ID`, `ES_TOTP_SECRET`.
+   Nobody else needs to see them.
 
-## How it plugs into the build (step 8)
+## How it plugs into the build
 
-- `tauri.conf.json` gets `bundle.windows.signCommand`, pointing at a small
-  script that calls SSL.com's CodeSignTool with `%1`. Tauri then signs
-  `kaleo-dock.exe`, `kaleo-watchdog.exe` and the NSIS installer.
-- Only tagged release builds sign. PR builds stay unsigned so they don't use
-  signatures or expose secrets to pull requests.
-- The Tauri updater uses its own free signing key (minisign), separate from
-  this certificate.
+It is ready and waits for step 5. Until then releases are unsigned, and the
+run's summary says so.
+
+- `.github/workflows/release.yml` runs for a version tag (`v0.2.0`) or by
+  hand. It compiles the programs with no secret in reach, then
+  `scripts/release/bundle.mjs` makes the installer.
+- With all four secrets, Tauri's `signCommand` runs
+  `scripts/release/sign.mjs` on every program: `kaleo-dock.exe`,
+  `kaleo-watchdog.exe`, the uninstaller, the installer and the five small
+  NSIS plugins inside it. That is about nine signatures a release, so pick
+  the eSigner plan with that in mind. (check)
+- Each file is checked with Windows after signing. A file that can't be
+  signed stops the release. So does having only some of the four secrets.
+- Pull requests stay unsigned: they never see the secrets and use up no
+  signatures.
+- Updates have their own free signing key (minisign), separate from this
+  certificate: docs/updates.md.
+
+The first signed run is the real test: nobody has run this with a
+certificate yet.
 
 ## What stays true after signing
 
