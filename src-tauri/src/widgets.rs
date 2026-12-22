@@ -140,9 +140,36 @@ pub fn has(kind: WidgetKind) -> bool {
 
 /// Puts a new widget of `kind` on the desktop, at M.
 pub fn add(kind: WidgetKind) {
+    add_sized(kind, WidgetSize::M);
+}
+
+/// Puts a new widget of `kind` in the dock, for the library: the one that
+/// is out already, or a new one at M. In the dock already, nothing changes.
+pub fn add_to_dock(kind: WidgetKind) {
+    let find = || {
+        with(|state| {
+            let layout = &state.layout;
+            let of_kind = || layout.items.iter().filter(|item| item.kind == kind);
+            if of_kind().any(|item| layout.docked(item.id)) {
+                return None;
+            }
+            of_kind().next_back().map(|item| item.id)
+        })
+        .flatten()
+    };
+    if !has(kind) {
+        add(kind);
+    }
+    if let Some(id) = find() {
+        set_docked(id, true);
+    }
+}
+
+/// Puts a new widget of `kind` on the desktop at `size`.
+pub fn add_sized(kind: WidgetKind, size: WidgetSize) {
     let added = with(|state| {
         let (area, scale) = state.area?;
-        let id = state.layout.add(kind, WidgetSize::M, dip_size(area, scale));
+        let id = state.layout.add(kind, size, dip_size(area, scale));
         save(&state.layout);
         Some(id)
     })

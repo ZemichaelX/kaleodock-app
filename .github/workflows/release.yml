@@ -1,0 +1,68 @@
+name: Release
+
+# A version tag (v0.2.0), or by hand, makes the installer people download.
+# It is signed with the owner's certificate, and as an update, once the
+# owner has put the secrets in the `release` environment; until then it is
+# unsigned and says so (docs/code-signing.md, docs/updates.md). Nothing is
+# published: the owner uploads the files.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    name: Installer for release
+    runs-on: windows-2025
+    environment: release
+    timeout-minutes: 60
+    env:
+      SIGNED: ${{ secrets.ES_USERNAME != '' }}
+      KALEO_UPDATE_URL: ${{ vars.KALEO_UPDATE_URL }}
+      KALEO_UPDATE_PUBLIC_KEY: ${{ vars.KALEO_UPDATE_PUBLIC_KEY }}
+    steps:
+      # No caches: a release is built from nothing but its tag.
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.97.0
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: pnpm install --frozen-lockfile
+      - name: Programs (no secrets here, since build scripts run)
+        run: pnpm tauri build --no-bundle
+        env:
+          KALEO_LICENSE_PUBLIC_KEY: ${{ vars.KALEO_LICENSE_PUBLIC_KEY }}
+      - name: SSL.com's CodeSignTool
+        if: ${{ env.SIGNED == 'true' }}
+        shell: pwsh
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP 'CodeSignTool.zip'
+          Invoke-WebRequest 'https://github.com/SSLcom/CodeSignTool/releases/download/v1.3.0/CodeSignTool-v1.3.0-windows.zip' -OutFile $zip
+          $sum = (Get-FileHash $zip -Algorithm SHA256).Hash
+          if ($sum -ne 'E22094505DECBE622AFE5B0C27ABC618ED2BA179BD94F3450490352399D5EF2A') { throw "CodeSignTool changed: $sum" }
+          Expand-Archive $zip (Join-Path $env:RUNNER_TEMP 'codesigntool')
+      - name: Installer, signed with what the owner has set up
+        run: node scripts/release/bundle.mjs
+        env:
+          RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+          CODE_SIGN_TOOL_DIR: ${{ runner.temp }}\codesigntool
+          ES_USERNAME: ${{ secrets.ES_USERNAME }}
+          ES_PASSWORD: ${{ secrets.ES_PASSWORD }}
+          ES_CREDENTIAL_ID: ${{ secrets.ES_CREDENTIAL_ID }}
+          ES_TOTP_SECRET: ${{ secrets.ES_TOTP_SECRET }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+      - name: The update passes the app's own check
+        if: ${{ hashFiles('release/latest.json') != '' }}
+        run: cargo test -p kaleo-core --lib -- --ignored a_built_release
+        env:
+          KALEO_RELEASE_DIR: ${{ github.workspace }}\release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kaleo-dock-release
+          path: release/
+          if-no-files-found: error

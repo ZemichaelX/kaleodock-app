@@ -2,6 +2,8 @@
 // so tests can pass a fake one.
 import { commands, events } from "./bindings";
 import type { LicenseCore } from "../license/LicenseWindow";
+import { Widget } from "../widgets/Desktop";
+import type { SettingsCore } from "../settings/core";
 import type { SolidSource } from "../styles/solid";
 import type { KeepAwakeCore } from "../widgets/KeepAwakeWidget";
 import type { RecycleBinCore } from "../widgets/RecycleBinWidget";
@@ -654,6 +656,74 @@ export const tauriLicenseCore: LicenseCore = {
   },
   open: (link) => {
     void commands.openLicenseLink(link).catch(() => undefined);
+  },
+};
+
+/** A command the page doesn't wait for. */
+function send(command: Promise<unknown>) {
+  void command.catch(() => undefined);
+}
+
+export const tauriSettingsCore: SettingsCore = {
+  read: () => commands.readSettings(),
+  listen: (next) =>
+    events.settingsChanged.listen((event) => {
+      next(event.payload);
+    }),
+  change: (change) => {
+    send(commands.changeSetting(change));
+  },
+  drawn: () => {
+    send(commands.settingsDrawn());
+  },
+  drag: (start) => {
+    send(commands.dragSettings(start));
+  },
+  pressed: () => {
+    send(commands.settingsPressed());
+  },
+  minimise: () => {
+    send(commands.minimiseSettings());
+  },
+  close: () => {
+    send(commands.closeSettings());
+  },
+  copyDiagnostics: () => {
+    send(commands.copyDiagnostics());
+  },
+  library: {
+    read: () => commands.readLibrary(),
+    // The widgets are saved with the settings.
+    listen: (next) =>
+      events.settingsChanged.listen(() => {
+        void commands.readLibrary().then(next);
+      }),
+    add: (kind, place) => {
+      send(commands.addFromLibrary(kind, place));
+    },
+    Face: Widget,
+  },
+  update: {
+    read: () => commands.readUpdate(),
+    listen: (next) =>
+      events.updateChanged.listen((event) => {
+        next(event.payload);
+      }),
+    check: () => {
+      send(commands.checkUpdate());
+    },
+    restart: () => {
+      send(commands.restartToUpdate());
+    },
+  },
+  license: {
+    read: tauriLicenseCore.read,
+    listen: tauriLicenseCore.listen,
+    enterKey: () => {
+      send(commands.openLicense());
+    },
+    free: tauriLicenseCore.free,
+    open: tauriLicenseCore.open,
   },
 };
 

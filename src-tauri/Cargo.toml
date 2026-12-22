@@ -53,6 +53,9 @@ windows = { workspace = true, features = [
   "Win32_UI_WindowsAndMessaging",
 ] }
 webview2-com = "0.39.1"
+# Finds and downloads updates (src/update). Windows' own TLS; no archives,
+# since the update is the installer itself.
+tauri-plugin-updater = { version = "2.14.1", default-features = false, features = ["native-tls"] }
 
 [dev-dependencies]
 tempfile.workspace = true

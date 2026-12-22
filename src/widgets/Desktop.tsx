@@ -38,8 +38,8 @@ const NAMES: Record<WidgetKind, string> = {
   nextEvent: "Next event",
 };
 
-/** One widget's face, by its kind. */
-function Widget({ item, calendar, core }: { item: WidgetView; calendar: CalendarView; core: WidgetsCore }) {
+/** One widget's face, by its kind. The library's previews draw it too. */
+export function Widget({ item, calendar, core }: { item: WidgetView; calendar: CalendarView; core: WidgetsCore }) {
   switch (item.kind) {
     case "date":
       return <DateWidget size={item.size} calendar={calendar} />;

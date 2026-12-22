@@ -12,8 +12,11 @@ use specta::Type;
 use tauri::{AppHandle, Manager, Runtime, State};
 use tauri_specta::{Builder, Event, collect_commands, collect_events};
 
+use crate::library;
 #[cfg(windows)]
 use crate::menu;
+use crate::settings_window;
+use crate::update;
 
 /// Screen edge, as the UI sees it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -2794,6 +2797,20 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         icon_drop_slot,
         end_tray_icon_drag,
         open_hidden_icons,
+        settings_window::read_settings,
+        settings_window::change_setting,
+        settings_window::settings_drawn,
+        settings_window::drag_settings,
+        settings_window::settings_pressed,
+        settings_window::minimise_settings,
+        settings_window::close_settings,
+        settings_window::copy_diagnostics,
+        settings_window::open_license,
+        library::read_library,
+        library::add_from_library,
+        update::read_update,
+        update::check_update,
+        update::restart_to_update,
     ]
 }
 
@@ -2802,6 +2819,8 @@ fn events() -> tauri_specta::Events {
     collect_events![
         AgendaChanged,
         LicenseChanged,
+        settings_window::SettingsChanged,
+        update::UpdateChanged,
         AppIconsAdded,
         AppsChanged,
         ControlChanged,

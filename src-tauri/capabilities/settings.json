@@ -1,0 +1,30 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "settings",
+  "description": "The Settings window: listen to core events, read and change the settings its pages show, move, minimise and close its window, read the license, free this PC, open the license window, the buy page or support's email, copy diagnostics, and read solid or glass. For the widget library: read the widget registry and add a widget. Read, check for and restart to an update. Nothing else.",
+  "windows": [
+    "settings"
+  ],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "allow-change-setting",
+    "allow-close-settings",
+    "allow-copy-diagnostics",
+    "allow-drag-settings",
+    "allow-free-license",
+    "allow-get-solid",
+    "allow-minimise-settings",
+    "allow-open-license",
+    "allow-open-license-link",
+    "allow-read-license",
+    "allow-read-settings",
+    "allow-settings-drawn",
+    "allow-settings-pressed",
+    "allow-read-library",
+    "allow-add-from-library",
+    "allow-read-update",
+    "allow-check-update",
+    "allow-restart-to-update"
+  ]
+}

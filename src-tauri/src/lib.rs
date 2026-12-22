@@ -32,6 +32,7 @@ mod icon_drag;
 mod island;
 #[cfg(windows)]
 mod keep_awake;
+mod library;
 #[cfg(windows)]
 mod license;
 #[cfg(windows)]
@@ -50,6 +51,7 @@ mod quiet;
 mod recycle;
 #[cfg(windows)]
 mod search;
+mod settings_window;
 #[cfg(windows)]
 mod settings_write;
 #[cfg(windows)]
@@ -66,6 +68,7 @@ mod tone;
 mod tray;
 #[cfg(windows)]
 mod tray_icons;
+mod update;
 #[cfg(windows)]
 mod warm;
 #[cfg(windows)]
