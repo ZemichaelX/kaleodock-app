@@ -6,14 +6,14 @@
 //! The stream's own settings (`GetStreamServiceSettings`) are never asked
 //! for: that answer holds the stream key.
 
-use std::net::{Ipv4Addr, SocketAddr, TcpStream};
+use std::net::{Ipv4Addr, Shutdown, SocketAddr, TcpStream};
 use std::time::Duration;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use tungstenite::protocol::WebSocketConfig;
+use tungstenite::protocol::{Role, WebSocketConfig};
 use tungstenite::{Message, WebSocket};
 
 /// The port OBS suggests.
@@ -151,9 +151,9 @@ impl Link {
         }
     }
 
-    /// The connection itself, to end [`Self::next_turn`] from elsewhere.
-    pub fn line(&self) -> Option<TcpStream> {
-        self.socket.get_ref().try_clone().ok()
+    /// To end [`Self::next_turn`] from another thread.
+    pub fn line(&self) -> Option<Line> {
+        self.socket.get_ref().try_clone().ok().map(Line)
     }
 
     /// Says goodbye, so OBS doesn't log a lost client.
@@ -189,6 +189,21 @@ impl Link {
                 }
                 _ => {}
             }
+        }
+    }
+}
+
+/// The other end of a [`Link`] that another thread listens on.
+pub struct Line(TcpStream);
+
+impl Line {
+    /// Says goodbye the protocol's way: OBS answers by closing, which wakes
+    /// the thread that listens. (Closing only this side doesn't, on
+    /// Windows.) A few bytes to this PC, so it doesn't wait.
+    pub fn hang_up(self) {
+        let mut socket = WebSocket::from_raw_socket(self.0, Role::Client, None);
+        if socket.close(None).and_then(|()| socket.flush()).is_err() {
+            let _ = socket.get_ref().shutdown(Shutdown::Both);
         }
     }
 }

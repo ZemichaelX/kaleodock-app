@@ -7,13 +7,12 @@
 //! in between. Only while OBS is closed does it knock, once a minute: a
 //! stream that is found going brings its own length, so none is cut short.
 
-use std::net::{Shutdown, TcpStream};
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-use super::obs::{Link, Trouble, Turn};
+use super::obs::{Line, Link, Trouble, Turn};
 use super::obs_service::Obs;
 
 /// How long after OBS wasn't there it is tried again.
@@ -90,7 +89,7 @@ struct Now {
     /// Moves on when OBS was found open: worth looking again.
     news: u32,
     /// The thread's connection, to hang up without it.
-    line: Option<TcpStream>,
+    line: Option<Line>,
     /// When the stream that is going started.
     since: Option<i64>,
 }
@@ -98,15 +97,19 @@ struct Now {
 /// What the threads are told. Never locked while OBS is asked, so the main
 /// thread may.
 ///
-/// A thread that listens can't be woken: on Windows, a shutdown doesn't end
-/// a read that waits. So nothing waits for it. It is hung up on, what it
-/// saw is kept without it, and it ends by itself when OBS hangs up too.
+/// A thread that listens can only be woken by OBS: on Windows, a shutdown
+/// doesn't end a read that waits. So OBS is told goodbye and closes, which
+/// ends the thread, and nothing waits for that: what it saw is kept without
+/// it, and another may already follow.
 pub(super) struct Follower {
     now: Mutex<Now>,
     wake: Condvar,
     /// How many starts and stops were dealt with.
     #[cfg(test)]
     pub(super) turns: std::sync::atomic::AtomicU32,
+    /// How many threads ended.
+    #[cfg(test)]
+    pub(super) ended: std::sync::atomic::AtomicU32,
 }
 
 impl Follower {
@@ -122,6 +125,8 @@ impl Follower {
             wake: Condvar::new(),
             #[cfg(test)]
             turns: std::sync::atomic::AtomicU32::new(0),
+            #[cfg(test)]
+            ended: std::sync::atomic::AtomicU32::new(0),
         }
     }
 
@@ -173,8 +178,7 @@ impl Obs {
         now.thread += 1;
         let (wanted, thread) = (now.wanted, now.thread);
         if let Some(line) = now.line.take() {
-            // OBS hears that nobody is there any more, and hangs up.
-            let _ = line.shutdown(Shutdown::Write);
+            line.hang_up();
         }
         let since = now.since.take();
         drop(now);
@@ -191,6 +195,10 @@ impl Obs {
                     let long = self.listen(thread);
                     self.follower.rest(thread, seen, long);
                 }
+                #[cfg(test)]
+                self.follower
+                    .ended
+                    .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             }));
         }
     }

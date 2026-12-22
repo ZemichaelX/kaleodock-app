@@ -528,7 +528,7 @@ mod tests {
     use std::collections::HashMap;
     use std::net::TcpListener;
     use std::sync::Arc;
-    use std::sync::atomic::{AtomicI64, AtomicU32, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, Ordering};
     use std::sync::mpsc;
 
     use serde_json::json;
@@ -554,6 +554,9 @@ mod tests {
         proof: Mutex<Option<&'static str>>,
         /// What the one that follows the stream is sent.
         followers: Mutex<Vec<mpsc::Sender<Value>>>,
+        /// It doesn't answer a goodbye.
+        hung: AtomicBool,
+        goodbyes: AtomicU32,
     }
 
     fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -616,15 +619,38 @@ mod tests {
                 if follows {
                     let (send, events) = mpsc::channel();
                     lock(&self.followers).push(send);
-                    // Until the test hangs up.
-                    for event in events {
-                        socket.send(say(event)).ok()?;
-                    }
-                    return None;
+                    return self.tell(socket, &events);
                 }
             }
             self.clients.fetch_sub(1, Ordering::SeqCst);
             None
+        }
+
+        /// Tells a follower what happens. Closes when it says goodbye, and
+        /// not when it only stops sending, or when the test does.
+        fn tell(
+            &self,
+            mut socket: tungstenite::WebSocket<std::net::TcpStream>,
+            events: &mpsc::Receiver<Value>,
+        ) -> Option<()> {
+            socket.get_ref().set_nonblocking(true).ok()?;
+            let mut left = false;
+            loop {
+                match events.recv_timeout(std::time::Duration::from_millis(5)) {
+                    Ok(event) => socket.send(Message::text(event.to_string())).ok()?,
+                    Err(mpsc::RecvTimeoutError::Timeout) => {}
+                    Err(mpsc::RecvTimeoutError::Disconnected) => return None,
+                }
+                // Reading on would send the answer to a goodbye.
+                if !left && matches!(socket.read(), Ok(Message::Close(_))) {
+                    left = true;
+                    self.goodbyes.fetch_add(1, Ordering::SeqCst);
+                    if !self.hung.load(Ordering::SeqCst) {
+                        let _ = socket.flush();
+                        return None;
+                    }
+                }
+            }
         }
 
         fn answer(&self, request: &Value) -> Value {
@@ -1061,8 +1087,9 @@ mod tests {
         assert!(bench.followed(1));
         bench.says("STARTED");
         bench.pass(120_000);
-        // Taken off the desktop: what it saw is kept at once, though its
-        // thread still waits for OBS. On Windows nothing wakes it.
+        // Taken off the desktop: what it saw is kept at once, also when OBS
+        // hangs and its thread still waits.
+        bench.fake.hung.store(true, Ordering::SeqCst);
         bench.obs.follow(false);
         bench.start();
         assert!(bench.kept(120_000));
@@ -1096,6 +1123,24 @@ mod tests {
         bench.dock.run();
         bench.start();
         assert!(bench.followed(1));
+        Ok(())
+    }
+
+    #[test]
+    fn obs_is_told_goodbye_and_the_thread_ends() -> std::io::Result<()> {
+        let bench = set_up()?;
+        let count = |of: &AtomicU32| of.load(Ordering::SeqCst);
+        for times in 1..=3 {
+            bench.follow();
+            assert!(Bench::soon(
+                || lock(&bench.fake.followers).len() == times as usize
+            ));
+            // The stand-in's side stays open until it hears a goodbye.
+            assert_eq!(count(&bench.obs.follower.ended), times - 1);
+            bench.obs.follow(false);
+            assert!(Bench::soon(|| count(&bench.obs.follower.ended) == times));
+            assert_eq!(count(&bench.fake.goodbyes), times);
+        }
         Ok(())
     }
 
