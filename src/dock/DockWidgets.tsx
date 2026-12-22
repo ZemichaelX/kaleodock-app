@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { KeyboardEvent, MouseEvent, ReactNode } from "react";
 import { Icon } from "../design/Icon";
 import type { PxRect, WidgetView, WidgetsView } from "../ipc/bindings";
@@ -23,6 +23,9 @@ import {
   start as startWatch,
 } from "../widgets/stopwatch";
 import { useReading } from "../widgets/useReading";
+
+/** Tiles sharing a CPU reading: the busiest app if any asks for it. */
+const either = (a: boolean, b: boolean): boolean => a || b;
 import { degrees, current, loadPlace, sky } from "../widgets/weather";
 import "./DockWidgets.css";
 
@@ -134,8 +137,7 @@ interface KindProps {
 }
 
 function CpuTile({ id, core }: KindProps) {
-  const read = useCallback(() => core.readCpu(false), [core]);
-  const view = useReading(read, undefined);
+  const view = useReading(core.readCpu, false, either, undefined);
   const percent = view ? String(view.percent) : "";
   const { line } = sparkline(view?.history ?? [], 16);
   return (
@@ -157,8 +159,7 @@ function CpuTile({ id, core }: KindProps) {
 }
 
 function MemoryTile({ id, core }: KindProps) {
-  const read = useCallback(() => core.readMemory(0), [core]);
-  const view = useReading(read, undefined);
+  const view = useReading(core.readMemory, 0, Math.max, undefined);
   const percent = view ? String(view.percent) : "";
   return (
     <Tile
