@@ -4,8 +4,9 @@
 //! process. Its committed memory grows on its own over hours, inside
 //! WebView2, and no memory target gives it back. So while nobody can see
 //! the dock and it has grown [`RECYCLE_ABOVE`] past where it settled, every
-//! page leaves for a blank page, the old process exits, and the pages load
-//! again in a new one.
+//! page leaves for a blank page, the app ends the old process (a blank page
+//! stays in the process it left, so leaving alone never ends it), and the
+//! pages load again in a new one.
 //!
 //! Nobody can see the dock in two ways ([`Sight`]):
 //!

@@ -192,6 +192,35 @@ const USED = {
   upload: ["line", [16]],
 };
 
+// The online widgets' (lane 3), beyond USED. They go into a file of their
+// own that only the pages with an online widget load, so the dock's script
+// doesn't carry them.
+const ONLINE = {
+  "alert-triangle": ["line", [20]],
+  bookmark: ["line", [16, 20]],
+  branch: ["line", [16]],
+  broadcast: ["line", [16, 20]],
+  calendar: ["line", [20]],
+  "calendar-today": ["line", [16, 20]],
+  chats: ["line", [16]],
+  "check-circle": ["line", [16, 20]],
+  "close-circle": ["line", [20]],
+  "currency-exchange": ["line", [16, 20]],
+  globe: ["line", [20]],
+  moon: ["line", [16]],
+  news: ["line", [16, 20]],
+  "plug-connect": ["line", [16]],
+  "pull-request": ["line", [16]],
+  record: ["line", [16, 20]],
+  rocket: ["line", [16]],
+  rss: ["line", [16, 20]],
+  star: ["line", [16, 20]],
+  trophy: ["line", [16]],
+  upload: ["line", [20]],
+  video: ["line", [20]],
+  wind: ["line", [16, 20]],
+};
+
 // The Kitset stroke at each file size (design/kitset/README.md).
 const lineAt = (size) => (size === 16 ? 1.25 : 1.5);
 
@@ -320,16 +349,25 @@ for (const round of ROUNDS) {
   }
 }
 
-const entries = Object.entries(USED).sort(([a], [b]) => a.localeCompare(b));
-const lines = [];
-for (const [name, [style, sizes]] of entries) {
-  if (!known.has(`${name}-${style}`)) throw new Error(`${name} ${style}: not in mapping.json`);
-  if (!STYLES.has(style)) throw new Error(`${name}: style ${style} is not one the app draws`);
-  const bySize = sizes.map((size) => `    ${String(size)}: ${JSON.stringify(iconMarks(name, style, size))},`);
-  lines.push(`  ${JSON.stringify(name)}: {\n    style: ${JSON.stringify(style)},\n${bySize.join("\n")}\n  },`);
+/** The rows of a table of icons, sorted by name. */
+function table(used) {
+  const entries = Object.entries(used).sort(([a], [b]) => a.localeCompare(b));
+  const lines = entries.map(([name, [style, sizes]]) => {
+    if (!known.has(`${name}-${style}`)) throw new Error(`${name} ${style}: not in mapping.json`);
+    if (!STYLES.has(style)) throw new Error(`${name}: style ${style} is not one the app draws`);
+    const bySize = sizes.map((size) => `    ${String(size)}: ${JSON.stringify(iconMarks(name, style, size))},`);
+    return `  ${JSON.stringify(name)}: {\n    style: ${JSON.stringify(style)},\n${bySize.join("\n")}\n  },`;
+  });
+  return lines.join("\n");
+}
+
+for (const [name, [style, sizes]] of Object.entries(ONLINE)) {
+  const [usedStyle, usedSizes] = USED[name] ?? [style, []];
+  if (usedStyle !== style || sizes.some((size) => usedSizes.includes(size))) throw new Error(`${name}: in USED already`);
 }
 
 const source = `// ${banner}
+import type { ONLINE_ICONS } from "./onlineIcons";
 
 /**
  * One mark of a Kitset icon: its path, its stroke width (0 for a fill), 1
@@ -341,7 +379,7 @@ export type IconMark = readonly [d: string, width: number, light: 0 | 1, evenodd
 /** A Kitset icon's style (mapping.json rules): line by default. */
 export type IconStyle = "line" | "solid" | "twotone";
 
-interface IconFiles {
+export interface IconFiles {
   readonly style: IconStyle;
   readonly 16?: readonly IconMark[];
   readonly 20?: readonly IconMark[];
@@ -350,12 +388,22 @@ interface IconFiles {
 
 /** The Kitset icons the app draws (Figma Kitset 980:2887), by name, at the file sizes it uses. */
 export const ICONS = {
-${lines.join("\n")}
+${table(USED)}
 } as const satisfies Record<string, IconFiles>;
 
 /** The name of an icon the app draws. */
-export type IconName = keyof typeof ICONS;
+export type IconName = keyof typeof ICONS | keyof typeof ONLINE_ICONS;
+`;
+
+const online = `// ${banner}
+import type { IconFiles } from "./icons";
+
+/** The online widgets' icons, and sizes, beyond ICONS. The pages that draw them add them (Icon.tsx \`addIcons\`). */
+export const ONLINE_ICONS = {
+${table(ONLINE)}
+} as const satisfies Record<string, IconFiles>;
 `;
 
 writeFileSync(join(root, "src/design/icons.ts"), source);
-console.log(`src/design/icons.ts: ${String(entries.length)} icons`);
+writeFileSync(join(root, "src/design/onlineIcons.ts"), online);
+console.log(`src/design/icons.ts: ${String(Object.keys(USED).length)} icons, onlineIcons.ts: ${String(Object.keys(ONLINE).length)}`);

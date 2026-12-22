@@ -59,10 +59,11 @@ export function nextGlass(water: Water, use: Use, now: number): number | null {
   return Math.max(began(use, NIGHT * MINUTE, now), glasses.at(-1) ?? 0) + EVERY * MINUTE;
 }
 
-export function waterNudge(water: Water, now: number): Nudge | null {
+/** Once the goal is met it is tomorrow's: the page may not be seen, or run, when the day turns. */
+export function waterNudge(water: Water, now: number): Nudge {
   const glasses = today(water, now);
-  if (glasses.length >= water.goal) return null;
-  return { every: EVERY, rest: NIGHT, lasts: 0, from: glasses.at(-1) ?? 0, snoozed: null, sound: water.sound };
+  const from = glasses.length >= water.goal ? midnight(now, 1) : (glasses.at(-1) ?? 0);
+  return { every: EVERY, rest: NIGHT, lasts: 0, from, snoozed: null, sound: water.sound };
 }
 
 const OUNCE = 29.5735;

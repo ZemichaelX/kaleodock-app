@@ -107,6 +107,7 @@ The lead keeps these until the owner assigns them: the dock and its apps (`src/d
 ## CI tiers
 
 - **Fast tier, on every PR:** Checks (fmt, clippy, Rust tests, cargo deny, TypeScript, ESLint, Vitest), the Windows build and installer (with Windows clippy and tests), and a smoke test on a real Windows desktop: install, start, the taskbar hides, quit, End task, uninstall, and the taskbar comes back each time.
-- **Full tier, on pushes to `next` (or by hand):** everything else: the taskbar safety matrix, Do Not Disturb, apps, the behaviour matrix, drag, memory and the long runs, design shots, the glitch watchers, first start, performance, recycle and the installer pages.
+- **Full tier, on pushes to `next` (or by hand):** everything else: the taskbar safety matrix, Do Not Disturb, apps, the behaviour matrix, drag, the hour-long memory runs and probes, design shots, the glitch watchers, first start, performance, recycle and the installer pages. The 60-minute idle run's growth from minute 5 to 60 (at most 10 MB) is the leak guard on every landing.
+- **Long memory, by hand only:** the four 5.5-hour memory runs are not in a landing's run. The lead starts them on a chosen `next` build (Actions, CI, Run workflow, branch `next`, "Also run the 5.5-hour memory runs"), in a queue of their own: landings never cancel them and never wait behind them. At least once each evening, on that day's last landing; and always on the exact build that goes into main. The next-to-main PR names that run and the build it ran on.
 - **On `next`, runs don't cancel each other:** a newer push waits for the full tier that is running, and only the newest waiting run is kept. Every other branch cancels its older run.
 - A newer push cancels an older run on the same branch or PR.

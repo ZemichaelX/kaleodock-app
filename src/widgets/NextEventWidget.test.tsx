@@ -29,6 +29,8 @@ function event(
     allDay: false,
     location: null,
     notes,
+    link: null,
+    guests: [],
   };
 }
 

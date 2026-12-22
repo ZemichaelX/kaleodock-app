@@ -11,6 +11,7 @@ import type { DockWidgetsCore } from "../ipc/core";
 import { load as loadFocus, save as saveFocus } from "../widgets/focus";
 import { load as loadWatch } from "../widgets/stopwatch";
 import { DockWidgets, dockClock, pinned } from "./DockWidgets";
+import { quietOnlineCore } from "../widgets/online/quiet";
 
 const cpu: CpuView = {
   percent: 24,
@@ -52,6 +53,7 @@ function weatherNow(): WeatherView {
   const hour = Math.floor(Date.now() / 3_600_000) * 3_600_000;
   return {
     fahrenheit: true,
+    mph: true,
     updatedMs: hour,
     hours: [0, 1, 2].map((at) => ({
       timeMs: hour + at * 3_600_000,
@@ -60,6 +62,10 @@ function weatherNow(): WeatherView {
       symbol: "partlycloudy_night",
       rainMm: 0,
       chance: 5,
+      wind: null,
+      gust: null,
+      windFrom: null,
+      uv: null,
     })),
     blocks: [],
   };
@@ -78,6 +84,8 @@ function layout(dock: number[]): WidgetsView {
     ],
     calendar: { locale: "en-GB", firstDay: 0, firstWeek: 2, hour12: false },
     dock,
+    held: [],
+    waiting: [],
   };
 }
 
@@ -98,6 +106,7 @@ function fakeCore(dock: number[]) {
       press: vi.fn(),
     },
     weather: { read: vi.fn(() => Promise.resolve(weatherNow())) },
+    online: quietOnlineCore,
     local: {
       takeKeyboard: vi.fn(),
       searchCities: vi.fn(() => Promise.resolve([])),
@@ -129,6 +138,12 @@ describe("dock widget tiles", () => {
       3, 1,
     ]);
     expect(pinned(null)).toEqual([]);
+  });
+
+  it("keeps the tile of a widget waiting for room on the desktop", () => {
+    const view = layout([3, 12, 1]);
+    const waiting: WidgetsView["waiting"] = [{ id: 12, kind: "timer", size: "L" }];
+    expect(pinned({ ...view, waiting }).map((widget) => widget.id)).toEqual([3, 12, 1]);
   });
 
   it("writes timers as the dock shows them", () => {

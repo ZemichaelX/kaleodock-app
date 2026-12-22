@@ -44,12 +44,17 @@ function hour(
     symbol,
     rainMm,
     chance,
+    wind: null,
+    gust: null,
+    windFrom: null,
+    uv: null,
   };
 }
 
 // Figma 62:105 in °C: 18° now and partly cloudy, drizzle from 02:00 to 04:00.
 const view: WeatherView = {
   fahrenheit: false,
+  mph: false,
   updatedMs: now,
   hours: [
     hour(nine, 17.8, "partlycloudy_night"),

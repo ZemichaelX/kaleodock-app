@@ -1,5 +1,6 @@
 import type { WeatherHour, WidgetKind, WidgetsView } from "../ipc/bindings";
 import type { DockWidgetsCore, WidgetsCore } from "../ipc/core";
+import { sampleOnlineCore } from "../widgets/online/sample";
 
 /**
  * What the previews show: made-up readings, so browsing the library reads
@@ -24,6 +25,10 @@ function weather() {
     symbol: at % 24 < 5 ? "partlycloudy_day" : "cloudy",
     rainMm: 0,
     chance: 10,
+    wind: 4 + 2 * Math.sin((at * Math.PI) / 12),
+    gust: null,
+    windFrom: 240,
+    uv: at % 24 < 5 ? 2 : 0,
   }));
   const blocks = Array.from({ length: 28 }, (_, at) => ({
     timeMs: new Date(
@@ -37,7 +42,7 @@ function weather() {
     symbol: at % 8 < 4 ? "partlycloudy_day" : "lightrain",
     chance: at % 8 < 4 ? 10 : 60,
   }));
-  return { fahrenheit: false, updatedMs: Date.now(), hours, blocks };
+  return { fahrenheit: false, mph: false, updatedMs: Date.now(), hours, blocks };
 }
 
 function agenda() {
@@ -49,6 +54,8 @@ function agenda() {
     allDay: false,
     location: null,
     notes: null,
+    link: null,
+    guests: [],
   });
   return {
     connected: true,
@@ -249,6 +256,7 @@ const parts: Partial<WidgetsCore> = {
     remove: () => Promise.resolve(),
     takeKeyboard: nothing,
   },
+  online: sampleOnlineCore,
   local: {
     // No readUse or setNudge: with them a preview would write to the user's
     // own day (src/widgets/local/activity.ts) or ask for reminders.
@@ -300,6 +308,8 @@ export function sampleDock(
         items: [{ id: PREVIEW_ID, kind, size: "M", x: 0, y: 0 }],
         calendar,
         dock: [PREVIEW_ID],
+        held: [],
+        waiting: [],
       }),
     onWidgets: unheard,
     openMenu: () => Promise.resolve(),
@@ -308,5 +318,6 @@ export function sampleDock(
     nowPlaying: sampleCore.nowPlaying,
     weather: sampleCore.weather,
     local: sampleCore.local,
+    online: sampleCore.online,
   };
 }

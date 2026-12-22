@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { Suspense, lazy, useEffect, useMemo, useState } from "react";
 import type { KeyboardEvent, MouseEvent, ReactNode } from "react";
 import { Icon } from "../design/Icon";
 import type { CalendarView, PxRect, WidgetView, WidgetsView } from "../ipc/bindings";
@@ -28,7 +28,11 @@ import { useReading } from "../widgets/useReading";
 const either = (a: boolean, b: boolean): boolean => a || b;
 import { degrees, current, loadPlace, sky } from "../widgets/weather";
 import { LocalTile, isLocal } from "../widgets/local/tiles";
+import { isOnline } from "../widgets/online/kinds";
 import "./DockWidgets.css";
+
+/** Loaded once an online widget is in the dock, so a dock without one doesn't carry them. */
+const OnlineTile = lazy(async () => ({ default: (await import("../widgets/online/tiles")).OnlineTile }));
 
 /** A tile's rectangle in the dock window, in physical pixels. */
 function anchorOf(element: Element): PxRect {
@@ -328,7 +332,7 @@ function KindTile({
   core,
   now,
 }: {
-  widget: WidgetView;
+  widget: PinnedWidget;
   calendar: CalendarView;
   core: DockWidgetsCore;
   now?: number | undefined;
@@ -344,6 +348,20 @@ function KindTile({
         now={now}
         frame={(tile) => <Tile id={widget.id} core={core} {...tile} />}
       />
+    );
+  }
+  if (isOnline(widget.kind)) {
+    return (
+      <Suspense fallback={null}>
+        <OnlineTile
+          kind={widget.kind}
+          id={widget.id}
+          calendar={calendar}
+          core={core.online}
+          now={now}
+          frame={(tile) => <Tile id={widget.id} core={core} {...tile} />}
+        />
+      </Suspense>
     );
   }
   switch (widget.kind) {
@@ -364,10 +382,14 @@ function KindTile({
   }
 }
 
+type PinnedWidget = Pick<WidgetView, "id" | "kind">;
+
 /** The pinned widgets, in pin order; the dock's layout drops them from the right when tight. */
-export function pinned(view: WidgetsView | null): WidgetView[] {
+export function pinned(view: WidgetsView | null): PinnedWidget[] {
   if (!view) return [];
-  return view.dock.flatMap((id) => view.items.filter((item) => item.id === id));
+  // One waiting for room on the desktop keeps its tile: the dock has its own room.
+  const all: PinnedWidget[] = [...view.items, ...view.waiting];
+  return view.dock.flatMap((id) => all.filter((item) => item.id === id));
 }
 
 /**

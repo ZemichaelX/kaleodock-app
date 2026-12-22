@@ -1,5 +1,5 @@
-import { render } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { act, render } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CalendarView } from "../ipc/bindings";
 import { AnalogClock, FACE, handAngles, zoneCity } from "./AnalogClock";
 
@@ -14,6 +14,11 @@ function rotation(line: Element | null | undefined): number {
 }
 
 describe("Analog clock", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
   it("turns the hands with the time", () => {
     expect(handAngles(new Date(2026, 0, 1, 0, 0, 0))).toEqual({ hour: 0, minute: 0, second: 0 });
     expect(handAngles(new Date(2026, 0, 1, 15, 0, 0))).toEqual({ hour: 90, minute: 0, second: 0 });
@@ -67,5 +72,49 @@ describe("Analog clock", () => {
     expect(getByText("Saturday 5 December, New York")).toBeTruthy();
     rerender(<AnalogClock size="L" calendar={gb} at={at} zone="UTC" />);
     expect(getByText("Saturday 5 December")).toBeTruthy();
+  });
+
+  it("three clocks share one timer, and a tick moves only the second hand", () => {
+    vi.useFakeTimers({ now: new Date(2026, 11, 5, 21, 27, 10) });
+    const { container } = render(
+      <>
+        <AnalogClock size="S" calendar={gb} />
+        <AnalogClock size="M" calendar={gb} />
+        <AnalogClock size="L" calendar={gb} />
+      </>,
+    );
+    act(() => {
+      vi.advanceTimersByTime(0);
+    });
+    expect(vi.getTimerCount()).toBe(1);
+    const made = vi.spyOn(Intl, "DateTimeFormat");
+    const hands = () => [...container.querySelectorAll(".kd-clock-hand")].map(rotation);
+    const before = hands();
+    act(() => {
+      vi.advanceTimersByTime(2_100);
+    });
+    expect([...container.querySelectorAll(".kd-clock-second")].map(rotation)).toEqual([72, 72, 72]);
+    expect(hands()).toEqual(before);
+    expect(made).not.toHaveBeenCalled();
+    act(() => {
+      vi.advanceTimersByTime(3_000);
+    });
+    // The minute hand moves on half a degree every five seconds.
+    expect(hands()[1]).toBeCloseTo((before[1] ?? 0) + 0.5);
+  });
+
+  it("follows a change of time zone in Windows, the written time with the place", () => {
+    vi.useFakeTimers({ now: new Date(2026, 11, 5, 21, 27, 10) });
+    const { getByText } = render(<AnalogClock size="M" calendar={gb} />);
+    const Real = Intl.DateTimeFormat;
+    vi.spyOn(Intl, "DateTimeFormat").mockImplementation(function made(locales, options) {
+      return new Real(locales, { ...options, timeZone: "Asia/Tokyo" });
+    });
+    act(() => {
+      vi.advanceTimersByTime(5_100);
+    });
+    expect(getByText("Tokyo")).toBeTruthy();
+    const there = new Real("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Tokyo" });
+    expect(getByText(there.format(new Date()))).toBeTruthy();
   });
 });

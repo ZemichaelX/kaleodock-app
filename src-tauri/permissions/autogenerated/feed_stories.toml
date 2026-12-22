@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-feed-stories"
+description = "Enables the feed_stories command without any pre-configured scope."
+commands.allow = ["feed_stories"]
+
+[[permission]]
+identifier = "deny-feed-stories"
+description = "Denies the feed_stories command without any pre-configured scope."
+commands.deny = ["feed_stories"]

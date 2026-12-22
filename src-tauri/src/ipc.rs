@@ -1304,6 +1304,31 @@ pub enum WidgetKind {
     Bluetooth,
     HeadphoneBattery,
     ControllerBattery,
+    GithubStreak,
+    GithubPulls,
+    GithubChecks,
+    GithubStars,
+    LiveTimer,
+    Bitrate,
+    DroppedFrames,
+    Recording,
+    HourlyForecast,
+    FiveDayForecast,
+    UvIndex,
+    Wind,
+    ExchangeRates,
+    CurrencyConverter,
+    Headlines,
+    RssFeed,
+    ReadLater,
+    CalendarToday,
+    WeekAgenda,
+    JoinMeeting,
+    OnThisDay,
+    Latency,
+    BuildStatus,
+    VercelDeploys,
+    NetlifyDeploys,
 }
 
 impl From<kaleo_core::widgets::WidgetKind> for WidgetKind {
@@ -1356,6 +1381,31 @@ impl From<kaleo_core::widgets::WidgetKind> for WidgetKind {
             kaleo_core::widgets::WidgetKind::HeadphoneBattery => Self::HeadphoneBattery,
             kaleo_core::widgets::WidgetKind::ControllerBattery => Self::ControllerBattery,
             kaleo_core::widgets::WidgetKind::Stopwatch => Self::Stopwatch,
+            kaleo_core::widgets::WidgetKind::GithubStreak => Self::GithubStreak,
+            kaleo_core::widgets::WidgetKind::GithubPulls => Self::GithubPulls,
+            kaleo_core::widgets::WidgetKind::GithubChecks => Self::GithubChecks,
+            kaleo_core::widgets::WidgetKind::GithubStars => Self::GithubStars,
+            kaleo_core::widgets::WidgetKind::LiveTimer => Self::LiveTimer,
+            kaleo_core::widgets::WidgetKind::Bitrate => Self::Bitrate,
+            kaleo_core::widgets::WidgetKind::DroppedFrames => Self::DroppedFrames,
+            kaleo_core::widgets::WidgetKind::Recording => Self::Recording,
+            kaleo_core::widgets::WidgetKind::HourlyForecast => Self::HourlyForecast,
+            kaleo_core::widgets::WidgetKind::FiveDayForecast => Self::FiveDayForecast,
+            kaleo_core::widgets::WidgetKind::UvIndex => Self::UvIndex,
+            kaleo_core::widgets::WidgetKind::Wind => Self::Wind,
+            kaleo_core::widgets::WidgetKind::ExchangeRates => Self::ExchangeRates,
+            kaleo_core::widgets::WidgetKind::CurrencyConverter => Self::CurrencyConverter,
+            kaleo_core::widgets::WidgetKind::Headlines => Self::Headlines,
+            kaleo_core::widgets::WidgetKind::RssFeed => Self::RssFeed,
+            kaleo_core::widgets::WidgetKind::ReadLater => Self::ReadLater,
+            kaleo_core::widgets::WidgetKind::CalendarToday => Self::CalendarToday,
+            kaleo_core::widgets::WidgetKind::WeekAgenda => Self::WeekAgenda,
+            kaleo_core::widgets::WidgetKind::JoinMeeting => Self::JoinMeeting,
+            kaleo_core::widgets::WidgetKind::OnThisDay => Self::OnThisDay,
+            kaleo_core::widgets::WidgetKind::Latency => Self::Latency,
+            kaleo_core::widgets::WidgetKind::BuildStatus => Self::BuildStatus,
+            kaleo_core::widgets::WidgetKind::VercelDeploys => Self::VercelDeploys,
+            kaleo_core::widgets::WidgetKind::NetlifyDeploys => Self::NetlifyDeploys,
         }
     }
 }
@@ -1366,6 +1416,16 @@ pub enum WidgetSize {
     S,
     M,
     L,
+}
+
+impl From<WidgetSize> for kaleo_core::widgets::WidgetSize {
+    fn from(size: WidgetSize) -> Self {
+        match size {
+            WidgetSize::S => Self::S,
+            WidgetSize::M => Self::M,
+            WidgetSize::L => Self::L,
+        }
+    }
 }
 
 impl From<kaleo_core::widgets::WidgetSize> for WidgetSize {
@@ -1412,6 +1472,49 @@ pub struct WidgetsView {
     pub calendar: CalendarView,
     /// Widgets pinned to the dock, by id, left to right.
     pub dock: Vec<u32>,
+    /// Saved widgets this build doesn't draw, by id: what they keep stays.
+    pub held: Vec<u32>,
+    /// Widgets waiting for room on the desktop, the longest waiting first:
+    /// not in `items`. They keep their dock tile, what they do and what they
+    /// chose.
+    pub waiting: Vec<WaitingWidget>,
+}
+
+/// A widget no place on the desktop is free for. It comes back by itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct WaitingWidget {
+    pub id: u32,
+    pub kind: WidgetKind,
+    pub size: WidgetSize,
+}
+
+/// What became of a waiting widget the user asked to place.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum PlaceWaiting {
+    Placed,
+    /// Nothing is free at that size. These smaller ones would fit now, the
+    /// largest first; asking again with one of them places it.
+    NoRoom {
+        smaller: Vec<WidgetSize>,
+    },
+    /// It isn't waiting any more, this build holds it back, or the size is
+    /// larger than its own.
+    Refused,
+}
+
+impl From<kaleo_core::widgets::Placing> for PlaceWaiting {
+    fn from(placing: kaleo_core::widgets::Placing) -> Self {
+        use kaleo_core::widgets::Placing;
+        match placing {
+            Placing::Placed => Self::Placed,
+            Placing::NoRoom { smaller } => Self::NoRoom {
+                smaller: smaller.into_iter().map(Into::into).collect(),
+            },
+            Placing::Refused => Self::Refused,
+        }
+    }
 }
 
 /// The desktop's widgets changed (one added, moved, resized or removed),
@@ -1428,6 +1531,22 @@ fn get_widgets() -> Option<WidgetsView> {
     }
     #[cfg(not(windows))]
     None
+}
+
+/// Places a widget that waits for room, at the free place nearest to where
+/// it was: at its own size, or at a smaller one the user chose.
+#[tauri::command]
+#[specta::specta]
+fn place_waiting(id: u32, size: WidgetSize) -> PlaceWaiting {
+    #[cfg(windows)]
+    {
+        crate::widgets::place_waiting(id, size.into()).into()
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (id, size);
+        PlaceWaiting::Refused
+    }
 }
 
 /// The Island's page has a live state drawn (`true`) or has finished
@@ -1747,6 +1866,14 @@ pub struct WeatherHour {
     pub rain_mm: f64,
     /// Chance of rain, 0 to 100, when MET gives one.
     pub chance: Option<f64>,
+    /// m/s, the hour's mean.
+    pub wind: Option<f64>,
+    /// m/s. MET seldom gives gusts outside the Nordic countries.
+    pub gust: Option<f64>,
+    /// Where the wind comes from: degrees clockwise from north.
+    pub wind_from: Option<f64>,
+    /// The UV index under a clear sky.
+    pub uv: Option<f64>,
 }
 
 /// Six hours of the forecast, further out.
@@ -1770,6 +1897,8 @@ pub struct WeatherView {
     pub updated_ms: f64,
     pub hours: Vec<WeatherHour>,
     pub blocks: Vec<WeatherBlock>,
+    /// Wind in miles an hour (the US and the UK), or else in km/h.
+    pub mph: bool,
 }
 
 /// One event from the user's calendar, as it happens on this PC.
@@ -1783,6 +1912,29 @@ pub struct AgendaEvent {
     pub all_day: bool,
     pub location: Option<String>,
     pub notes: Option<String>,
+    /// The page that joins its video call.
+    pub link: Option<String>,
+    /// Who else was asked.
+    #[serde(default)]
+    pub guests: Vec<AgendaGuest>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct AgendaGuest {
+    pub name: String,
+    pub reply: AgendaReply,
+}
+
+/// Whether someone said they would come.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum AgendaReply {
+    Yes,
+    Maybe,
+    No,
+    /// Not yet.
+    None,
 }
 
 /// The calendar behind Next event: whether a link is set, its name, and
@@ -3430,6 +3582,7 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         island_live,
         read_minutes_to_full,
         move_widget,
+        place_waiting,
         drag_widget,
         open_widget_menu,
         read_memory,
@@ -3452,6 +3605,51 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         start_licensed,
         open_license_link,
         search_cities,
+        crate::online::github::github_account,
+        crate::online::github::github_connect,
+        crate::online::github::github_disconnect,
+        crate::online::github::github_open_code,
+        crate::online::github::github_open,
+        crate::online::github::github_back_online,
+        crate::online::github::github_streak,
+        crate::online::github::github_pulls,
+        crate::online::github::github_repos,
+        crate::online::github::github_checks,
+        crate::online::github::github_stars,
+        crate::online::obs::obs_account,
+        crate::online::obs::obs_connect,
+        crate::online::obs::obs_disconnect,
+        crate::online::obs::obs_status,
+        crate::online::obs::obs_act,
+        crate::online::rates::currency_rates,
+        crate::online::rates::currency_back_online,
+        crate::online::feeds::feed_stories,
+        crate::online::feeds::feed_find,
+        crate::online::feeds::feed_page,
+        crate::online::feeds::feed_open,
+        crate::online::feeds::feed_back_online,
+        crate::online::history::history_day,
+        crate::online::history::history_back_online,
+        crate::online::latency::latency_trend,
+        crate::online::latency::latency_find,
+        crate::online::latency::latency_back_online,
+        crate::online::github::github_branches,
+        crate::online::deploys::vercel_account,
+        crate::online::deploys::vercel_connect,
+        crate::online::deploys::vercel_disconnect,
+        crate::online::deploys::vercel_open_tokens,
+        crate::online::deploys::vercel_open,
+        crate::online::deploys::vercel_back_online,
+        crate::online::deploys::vercel_projects,
+        crate::online::deploys::vercel_deploys,
+        crate::online::deploys::netlify_account,
+        crate::online::deploys::netlify_connect,
+        crate::online::deploys::netlify_disconnect,
+        crate::online::deploys::netlify_open_sign_in,
+        crate::online::deploys::netlify_open,
+        crate::online::deploys::netlify_back_online,
+        crate::online::deploys::netlify_sites,
+        crate::online::deploys::netlify_deploys,
         widgets_take_keyboard,
         copy_text,
         set_rings,
@@ -3502,6 +3700,10 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
 fn events() -> tauri_specta::Events {
     collect_events![
         AgendaChanged,
+        crate::online::github::GithubAccountChanged,
+        crate::online::obs::ObsAccountChanged,
+        crate::online::deploys::NetlifyAccountChanged,
+        crate::online::deploys::VercelAccountChanged,
         LicenseChanged,
         settings_window::SettingsChanged,
         update::UpdateChanged,

@@ -1,0 +1,121 @@
+/* What the online widgets' tiles in the dock need (tiles.tsx); the widgets
+   load it before online.css. */
+
+.kd-on-logo {
+  display: block;
+  flex: none;
+  color: var(--kd-ink-primary);
+}
+
+/* A check's mark. */
+.kd-on-check {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  color: var(--kd-ink-tertiary);
+}
+
+.kd-on-check[data-check="passed"] {
+  color: var(--kd-state-up);
+}
+
+.kd-on-check[data-check="failed"] {
+  color: var(--kd-state-down);
+}
+
+.kd-on-check-big > svg {
+  display: block;
+  width: 22px;
+  height: 22px;
+}
+
+.kd-on-check-none {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.kd-on-ring-track {
+  stroke: var(--kd-fill-track);
+}
+
+.kd-on-ring {
+  stroke: var(--kd-state-warn);
+}
+
+.kd-on-dock-word {
+  font-weight: var(--kd-type-display-s-weight);
+}
+
+.dock-w-dot.kd-on-dot-live[data-slow] {
+  background: var(--kd-state-warn);
+}
+
+.dock-w-dot.kd-on-dot-live {
+  background: var(--kd-state-down);
+}
+
+.dock-w-label.kd-on-ink {
+  color: var(--kd-ink-primary);
+}
+
+.kd-on-moved {
+  flex: none;
+  color: var(--kd-ink-primary);
+}
+
+.kd-on-moved[data-tone-ink="up"] {
+  color: var(--kd-state-up);
+}
+
+.kd-on-moved[data-tone-ink="down"] {
+  color: var(--kd-state-down);
+}
+
+.kd-on-dock-story {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kd-on-dock-two {
+  display: flex;
+  flex-direction: column;
+  max-width: 180px;
+}
+
+.kd-on-dock-two > .dock-w-label {
+  color: var(--kd-ink-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The dock's mark is the widget's icon: ink until a build passes or fails. */
+.kd-on-check-ink:not([data-check="passed"], [data-check="failed"]) {
+  color: inherit;
+}
+
+/* A deploy's stage. */
+.kd-on-stage {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--kd-ink-tertiary);
+}
+
+.kd-on-stage[data-tone="up"] {
+  background: var(--kd-state-up);
+}
+
+.kd-on-stage[data-tone="down"] {
+  background: var(--kd-state-down);
+}
+
+.kd-on-stage[data-tone="warn"] {
+  background: var(--kd-state-warn);
+}

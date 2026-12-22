@@ -495,6 +495,11 @@ pub(crate) fn seen_windows(own_pid: u32) -> Vec<HWND> {
     windows::seen_windows(own_pid)
 }
 
+/// Whether `hwnd` is a window the taskbar shows, and not minimised.
+pub(crate) fn is_open_app_window(hwnd: HWND) -> bool {
+    windows::is_taskbar_window(hwnd) && windows::probe(hwnd) == Some(false)
+}
+
 /// The window that shows the wallpaper (see `windows::desktop_window`).
 pub(crate) fn desktop_window() -> Option<HWND> {
     windows::desktop_window()

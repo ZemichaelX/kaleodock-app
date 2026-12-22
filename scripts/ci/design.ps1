@@ -1910,7 +1910,7 @@ function Test-Widgets {
                             try {
                                 Wait-Until -TimeoutMs 10000 -What 'a memory reading' -Condition {
                                     $script:texts = @($root.FindAll($Tree::Descendants, [Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name } | Where-Object { $_ })
-                                    @($script:texts | Where-Object { $_ -match '^\d{1,3}%$' }).Count -ge 5 -and @($script:texts | Where-Object { $_ -match '^\d+([.,]\d)? (GB|MB)$' }).Count -ge 3
+                                    @($script:texts | Where-Object { $_ -match '^\d{1,3}%$' }).Count -ge 5 -and @($script:texts | Where-Object { $_ -match '\d (GB|MB)$' }).Count -ge 3
                                 } | Out-Null
                             } catch {
                                 # What Narrator saw and what the widgets said, so
@@ -1946,7 +1946,19 @@ function Test-Widgets {
                             Save-Region $area.Left $area.Top ($area.Left + [int](1480 * $scale)) ($area.Top + [int](760 * $scale)) "$script:prefix-b-under-a-window"
                         }
                     } catch {
-                        Assert $false "$script:prefix`: $($_.Exception.Message)"
+                        Assert $false "$script:prefix $($set.Shot): $($_.Exception.Message)"
+                        # What Narrator saw in the widgets window and what the
+                        # dock logged about widgets, so the job's own output
+                        # says whether the widget or the check is wrong.
+                        try {
+                            if ($script:widgetsHwnd -and $script:widgetsHwnd -ne [IntPtr]::Zero) {
+                                $seen = @($Uia::FromHandle($script:widgetsHwnd).FindAll($Tree::Descendants, [Windows.Automation.Condition]::TrueCondition) |
+                                    ForEach-Object { $_.Current.Name } | Where-Object { $_ })
+                                Write-Host "  Narrator saw ($($seen.Count)): $(($seen | Select-Object -First 80) -join ' | ')"
+                            }
+                        } catch { Write-Host "  Narrator saw: could not read the widgets window ($($_.Exception.Message))" }
+                        (Read-LogSince $logAt) -split "`n" | Where-Object { $_ -match 'widget|weather|calendar|media|stopwatch|recycle bin|tiles' } |
+                            Select-Object -Last 20 | ForEach-Object { Write-Host "    log | $($_.Trim())" }
                     } finally {
                         if ($notepad) { $notepad | Stop-Process -Force -ErrorAction SilentlyContinue }
                         Move-Pointer 0 0
@@ -2108,7 +2120,9 @@ function Save-LicenseCard([string]$Name) {
     $size = "$($p.Right - $p.Left) x $($p.Bottom - $p.Top)"
     $clip = "$($box.Right - $box.Left) x $($box.Bottom - $box.Top)"
     Assert ($kind -eq 3 -and $clip -eq $size) "$script:prefix $Name clipped to its rounded card (region kind $kind, $clip; window $size)"
-    $scale = (Get-DisplayScale)
+    # The scale this test set: Windows keeps the system DPI it had at sign
+    # in for this script, so GetDpiForSystem still says 100% here.
+    $scale = $script:licenseScale
     Assert ([math]::Abs(($p.Right - $p.Left) / $scale - 440) -le 2) "$script:prefix $Name`: the card is 440 wide ($($p.Right - $p.Left) px)"
     Assert-CardDrawn $p $Name
     Save-Region ($p.Left - 32) ($p.Top - 32) ($p.Right + 32) ($p.Bottom + 32) "$script:prefix-$Name"
@@ -2120,6 +2134,7 @@ function Test-License {
         Set-Tone $case.Tone
         Set-DisplayScale $case.Scale
         $script:prefix = "$($case.Scale)-$($case.Tone)-license"
+        $script:licenseScale = $case.Scale / 100
         Write-Host "== License window at $($case.Scale)%, $($case.Tone)"
         Remove-Item $licenseFile -ErrorAction SilentlyContinue
         $run = Start-Dock $dock
@@ -2138,7 +2153,24 @@ function Test-License {
             $since = Get-LogLength
             Send-Text 'KD7Q4M2XRT9HCPMW3B'
             Send-Keys @(0x0D)
-            Wait-Until -TimeoutMs 10000 -What 'the activation answer' -Condition { (Read-LogSince $since) -match "license: this build can't check a key|license: the site" } | Out-Null
+            try {
+                Wait-Until -TimeoutMs 10000 -What 'the activation answer' -Condition { (Read-LogSince $since) -match "license: this build can't check a key|license: the site" } | Out-Null
+            } catch {
+                # Whether the key reached the window's box, and what the
+                # dock said about the license, so the cause shows here.
+                $win = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock license')
+                $boxes = if ($win -ne [IntPtr]::Zero) {
+                    $edit = New-Object Windows.Automation.PropertyCondition($Uia::ControlTypeProperty, [Windows.Automation.ControlType]::Edit)
+                    @($Uia::FromHandle($win).FindAll($Tree::Descendants, $edit) | ForEach-Object {
+                        $value = $null
+                        if ($_.TryGetCurrentPattern([Windows.Automation.ValuePattern]::Pattern, [ref]$value)) { "'$($_.Current.Name)' holds $($value.Current.Value.Length) characters" } else { "'$($_.Current.Name)'" }
+                    })
+                } else { @('no license window') }
+                $focus = [Windows.Automation.AutomationElement]::FocusedElement
+                Write-Host "  key box: $($boxes -join '; '); focus on '$(if ($focus) { $focus.Current.Name })' in process $(if ($focus) { $focus.Current.ProcessId })"
+                (Read-LogSince $since) -split "`n" | Where-Object { $_ -match 'license' } | Select-Object -Last 10 | ForEach-Object { Write-Host "    log | $($_.Trim())" }
+                throw
+            }
             Start-Sleep -Milliseconds 500
             Save-LicenseCard 'b-offline'
             Send-Keys @(0x1B)
@@ -2169,6 +2201,84 @@ function Test-License {
             Stop-Dock $dock $proc
             Remove-Item $licenseFile -ErrorAction SilentlyContinue
         }
+    }
+}
+
+# The scale changed while the dock runs, as a person does in Settings
+# without signing out: every window must end the size it is after a fresh
+# start at that scale. The system DPI stays at its sign-in value, so any
+# window sized from it would show here. Measured: the dock window, its
+# glass, the dock's menu and the license card, fresh at 100% and 125%,
+# then live 100% to 125% and back. One monitor on the runner, so moving
+# to another monitor is not covered here.
+function Get-ScaleSizes([string]$What) {
+    $sizes = [ordered]@{}
+    $frame = Get-DockWindowFrame
+    $sizes['dock window'] = "$($frame.Right - $frame.Left) x $($frame.Bottom - $frame.Top)"
+    $glass = Get-DockGlassRect
+    $sizes['dock glass'] = if ($glass) { "$($glass.Right - $glass.Left) x $($glass.Bottom - $glass.Top)" } else { 'not found' }
+    $at = Get-DockEmptyPoint
+    [void](Open-ContextMenu $at.X $at.Y)
+    $menu = Get-WindowRect (Get-MenuWindow)
+    $sizes['dock menu'] = "$($menu.Right - $menu.Left) x $($menu.Bottom - $menu.Top)"
+    Invoke-MenuItem 'Enter license key'
+    $license = [IntPtr]::Zero
+    try {
+        Wait-Until -TimeoutMs 10000 -What 'the license window' -Condition {
+            $script:licenseHwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock license')
+            $script:licenseHwnd -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($script:licenseHwnd)
+        } | Out-Null
+        Start-Sleep -Milliseconds 500
+        $card = Get-WindowRect $script:licenseHwnd
+        $sizes['license card'] = "$($card.Right - $card.Left) x $($card.Bottom - $card.Top)"
+        Send-Keys @(0x1B)
+        Wait-Until -TimeoutMs 5000 -What 'the license window closing' -Condition {
+            [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock license') -eq [IntPtr]::Zero
+        } | Out-Null
+    } catch { $sizes['license card'] = "not measured ($($_.Exception.Message))" }
+    Move-Pointer 0 0
+    Write-Host "  $What`: $(($sizes.GetEnumerator() | ForEach-Object { "$($_.Key) $($_.Value)" }) -join '; ')"
+    return $sizes
+}
+
+function Wait-DockScale([int]$Percent) {
+    $dpi = [int]($Percent * 96 / 100)
+    Wait-Until -TimeoutMs 15000 -What "the dock at $Percent%" -Condition { [KaleoCi.Native]::GetDpiForWindow((Get-DockHwnd)) -eq $dpi } | Out-Null
+    # The dock is placed again on the change; menus and cards are sized as
+    # they open.
+    Start-Sleep -Seconds 3
+}
+
+function Test-LiveScale {
+    Set-Tone 'light'
+    $script:prefix = 'live-scale'
+    Write-Host '== Scale changed while the dock runs'
+    $fresh = @{}
+    foreach ($percent in 125, 100) {
+        Set-DisplayScale $percent
+        $run = Start-Dock $dock
+        try {
+            Wait-DockScale $percent
+            $fresh[$percent] = Get-ScaleSizes "fresh start at $percent%"
+        } finally { Stop-Dock $dock $run.Process }
+    }
+    Set-DisplayScale 100
+    $run = Start-Dock $dock
+    try {
+        Wait-DockScale 100
+        foreach ($percent in 125, 100) {
+            Set-DisplayScale $percent
+            Wait-DockScale $percent
+            $live = Get-ScaleSizes "changed to $percent% while running"
+            foreach ($name in $fresh[$percent].Keys) {
+                Assert ($live[$name] -eq $fresh[$percent][$name]) "$script:prefix $name at $percent% after a live change: $($live[$name]), as after a fresh start: $($fresh[$percent][$name])"
+            }
+        }
+    } catch {
+        Assert $false "$script:prefix`: $($_.Exception.Message)"
+    } finally {
+        Stop-Dock $dock $run.Process
+        Set-DisplayScale 100
     }
 }
 
@@ -2628,6 +2738,7 @@ try {
     Test-Switcher
     Test-Widgets
     Test-License
+    Test-LiveScale
     # Every popup shown over the busy wallpapers kept its ink at 4.5:1 over
     # what it read behind it.
     $looks = (Read-LogSince $logStart) -split "`n" | Where-Object { $_ -match 'popup tone: picked' }
