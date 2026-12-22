@@ -50,17 +50,12 @@ pub struct ShortcutSettings {
     pub alt_tab: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct UpdateSettings {
-    /// "Check for updates": once a day, by itself.
+    /// "Check for updates": after a start and once a day, by itself. Off
+    /// until the owner rules on update checks.
     pub check: bool,
-}
-
-impl Default for UpdateSettings {
-    fn default() -> Self {
-        Self { check: true }
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -318,9 +313,9 @@ pub fn migrate(mut doc: Value) -> Result<(Settings, u32), SettingsError> {
             .or_insert_with(|| serde_json::json!({ "altTab": false }));
     }
     if from < 12 {
-        // v12 can look for updates once a day.
+        // v12 can look for updates by itself: off, to start.
         obj.entry("updates")
-            .or_insert_with(|| serde_json::json!({ "check": true }));
+            .or_insert_with(|| serde_json::json!({ "check": false }));
     }
     obj.insert("version".into(), Value::from(SETTINGS_VERSION));
     let settings =
@@ -809,6 +804,62 @@ mod tests {
         assert_eq!(settings.dock.hide, DockHide::Always);
         let text = std::fs::read_to_string(store.path())?;
         assert!(text.contains(r#""altTab": false"#));
+        assert_eq!(store.load(), (settings, LoadOutcome::Loaded));
+        Ok(())
+    }
+
+    /// The file as v11 wrote it, with Alt+Tab turned on.
+    #[test]
+    fn version_11_does_not_look_for_updates() -> TestResult {
+        let (_dir, store) = store()?;
+        std::fs::write(
+            store.path(),
+            br#"{
+  "version": 11,
+  "taskbar": {
+    "mode": "full"
+  },
+  "dock": {
+    "size": "m",
+    "reserveSpace": true,
+    "clockSeconds": false,
+    "trayOrder": [
+      "battery",
+      "wifi",
+      "sound",
+      "clock"
+    ],
+    "hide": "never"
+  },
+  "apps": {
+    "pinned": [],
+    "importedTaskbarPins": false
+  },
+  "trayIcons": {
+    "shown": [],
+    "hidden": []
+  },
+  "widgets": {
+    "items": []
+  },
+  "keepAwake": {
+    "minutes": 60,
+    "screenOn": true,
+    "pluggedOnly": false,
+    "stopOnLock": true
+  },
+  "shortcuts": {
+    "altTab": true
+  }
+}
+"#,
+        )?;
+        let (settings, outcome) = store.load();
+        assert_eq!(outcome, LoadOutcome::Migrated { from: 11 });
+        assert!(!settings.updates.check);
+        assert!(settings.shortcuts.alt_tab);
+        let text = std::fs::read_to_string(store.path())?;
+        assert!(text.contains(r#""check": false"#));
         assert_eq!(store.load(), (settings, LoadOutcome::Loaded));
         Ok(())
     }

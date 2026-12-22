@@ -146,6 +146,10 @@ pub fn add(kind: WidgetKind) {
 /// Puts a new widget of `kind` in the dock, for the library: the one that
 /// is out already, or a new one at M. In the dock already, nothing changes.
 pub fn add_to_dock(kind: WidgetKind) {
+    if !kind.docks() {
+        warn!(kind = kind.name(), "widgets: this one has no dock tile");
+        return;
+    }
     let find = || {
         with(|state| {
             let layout = &state.layout;
