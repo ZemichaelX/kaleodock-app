@@ -1,7 +1,9 @@
 import type { ComponentType } from "react";
 import type {
   CalendarView,
+  PlaceWaiting,
   WidgetKind,
+  WidgetSize,
   WidgetsView,
   WidgetView,
 } from "../ipc/bindings";
@@ -30,6 +32,8 @@ export interface LibraryCore {
   read: () => Promise<LibraryView | null>;
   listen: (next: (view: LibraryView | null) => void) => Promise<() => void>;
   add: (kind: WidgetKind, place: Place) => void;
+  /** Places a widget that waits for room, at its own size or a smaller one. */
+  place: (id: number, size: WidgetSize) => Promise<PlaceWaiting>;
   /** The registry's own drawing of a widget (src/widgets/Desktop.tsx). */
   Face: ComponentType<{
     item: WidgetView;

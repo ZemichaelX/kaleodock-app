@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useCoreValue } from "../ipc/useCoreValue";
 import { Button, PageHead, Segments } from "../settings/controls";
 import { KitIcon } from "../settings/KitIcon";
@@ -6,6 +6,7 @@ import type { Filter } from "./catalogue";
 import { noteOf, sections, whereabouts } from "./catalogue";
 import type { LibraryCore, LibraryView, LibraryWidget, Place } from "./core";
 import { Preview } from "./Preview";
+import { Waiting } from "./Waiting";
 import "./library.css";
 
 const FILTERS: readonly { value: Filter; label: string }[] = [
@@ -40,6 +41,10 @@ export function WidgetLibrary({ core, onRequest }: LibraryProps) {
   const [picked, setPicked] = useState<LibraryWidget | null>(null);
   // The card the keyboard goes back to after its widget's page.
   const [from, setFrom] = useState<string | null>(null);
+  const searchBox = useRef<HTMLInputElement>(null);
+  const toSearch = useCallback(() => {
+    searchBox.current?.focus();
+  }, []);
   if (!view) return null;
   if (picked) {
     return (
@@ -68,6 +73,7 @@ export function WidgetLibrary({ core, onRequest }: LibraryProps) {
         <label className="kd-lib-search">
           <KitIcon name="search" />
           <input
+            ref={searchBox}
             type="search"
             aria-label="Search widgets"
             placeholder="Search widgets"
@@ -92,6 +98,9 @@ export function WidgetLibrary({ core, onRequest }: LibraryProps) {
           onChange={setFilter}
         />
       </div>
+      {filter === "all" && typed === "" && (
+        <Waiting view={view} place={core.place} onEmptied={toSearch} />
+      )}
       {found.length === 0 && (
         <div className="kd-lib-none" role="status">
           <p className="kd-set-row-title">
@@ -188,6 +197,12 @@ function WidgetPage({
   const { kind, name, docks } = widget;
   const inDock = whereabouts(view).dock.has(kind);
   const onDesktop = view.out.items.filter((item) => item.kind === kind).length;
+  const waiting = view.out.waiting.filter((item) => item.kind === kind).length;
+  const counts = [
+    onDesktop > 0 && `${String(onDesktop)} on the desktop`,
+    inDock && "1 in the dock",
+    waiting > 0 && `${String(waiting)} waiting for space`,
+  ].filter(Boolean);
   const toDock = place === "dock";
   return (
     <>
@@ -235,8 +250,9 @@ function WidgetPage({
         </Button>
       </div>
       <p className="kd-set-caption" role="status">
-        {onDesktop > 0 && `${String(onDesktop)} on the desktop`}
-        {onDesktop > 0 && inDock && ", 1 in the dock"}
+        {counts.join(", ")}
+        {waiting > 0 &&
+          ". No spot is free, so it comes out when you make room on the desktop."}
       </p>
     </>
   );

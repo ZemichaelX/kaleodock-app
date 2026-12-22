@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { lazy } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { WidgetKind, WidgetView } from "../ipc/bindings";
+import type { WaitingWidget, WidgetKind, WidgetView } from "../ipc/bindings";
 import { Widget } from "../widgets/Desktop";
 import { noteOf } from "./catalogue";
 import type { LibraryCore, LibraryView, LibraryWidget } from "./core";
@@ -100,6 +100,7 @@ function libraryOf(
   items: WidgetView[] = [],
   dock: number[] = [],
   kinds = widgets,
+  waiting: WaitingWidget[] = [],
 ): LibraryView {
   return {
     widgets: kinds,
@@ -107,7 +108,7 @@ function libraryOf(
       items,
       dock,
       held: [],
-      waiting: [],
+      waiting,
       calendar: { locale: "en-GB", firstDay: 0, firstWeek: 2, hour12: false },
     },
   };
@@ -128,6 +129,7 @@ async function open(view = libraryOf(), Face: LibraryCore["Face"] = Widget) {
       return Promise.resolve(() => undefined);
     },
     add: vi.fn(),
+    place: vi.fn<LibraryCore["place"]>(() => Promise.resolve({ kind: "placed" })),
     Face,
   } satisfies LibraryCore;
   const onRequest = vi.fn();
@@ -145,6 +147,25 @@ const pick = (name: string) => {
 };
 const type = (text: string) => {
   fireEvent.change(screen.getByRole("searchbox"), { target: { value: text } });
+};
+
+const waits = (
+  id: number,
+  kind: WidgetKind,
+  size: WaitingWidget["size"],
+): WaitingWidget => ({ id, kind, size });
+const openWaiting = (waiting: WaitingWidget[]) =>
+  open(libraryOf([], [], widgets, waiting), () => null);
+const rows = () =>
+  [...document.querySelectorAll(".kd-set-row")].map((row) =>
+    [...row.querySelectorAll("p")].map((line) => line.textContent).join(": "),
+  );
+/** As the keyboard does it: the button has the focus. */
+const press = async (name: string) => {
+  const button = screen.getByRole("button", { name });
+  button.focus();
+  fireEvent.click(button);
+  await settle();
 };
 
 afterEach(() => {
@@ -276,6 +297,89 @@ describe("Widget library", () => {
     });
     expect(screen.getByRole("status").textContent).toBe(
       "2 on the desktop, 1 in the dock",
+    );
+  });
+
+  it("has no row for waiting widgets when none waits", async () => {
+    await open(libraryOf([placed(1, "cpu")]), () => null);
+    expect(screen.queryByText("Waiting for space")).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Place/ })).toBeNull();
+  });
+
+  it("lists what waits for space, by name and size, longest first", async () => {
+    await openWaiting([waits(7, "weather", "L"), waits(3, "cpu", "M")]);
+    expect(screen.getByRole("heading", { name: "Waiting for space" })).toBeTruthy();
+    expect(rows()).toEqual(["Weather: Size L", "CPU: Size M"]);
+    // Not while looking for something else.
+    type("date");
+    expect(rows()).toEqual([]);
+    type("");
+    fireEvent.click(screen.getByRole("radio", { name: "On the desktop" }));
+    expect(rows()).toEqual([]);
+  });
+
+  it("Place puts a waiting widget out, and the keyboard goes on to the next", async () => {
+    const { core, heard } = await openWaiting([waits(7, "weather", "L"), waits(3, "cpu", "M")]);
+    await press("Place Weather");
+    expect(core.place.mock.calls).toEqual([[7, "L"]]);
+    act(() => {
+      heard.tell?.(libraryOf([placed(7, "weather")], [], widgets, [waits(3, "cpu", "M")]));
+    });
+    expect(rows()).toEqual(["CPU: Size M"]);
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Place CPU" }));
+    await press("Place CPU");
+    act(() => {
+      heard.tell?.(libraryOf());
+    });
+    expect(screen.queryByText("Waiting for space")).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("searchbox"));
+  });
+
+  it("offers one smaller size when only that fits, and places it when picked", async () => {
+    const { core } = await openWaiting([waits(7, "weather", "L")]);
+    core.place.mockResolvedValueOnce({ kind: "noRoom", smaller: ["M", "S"] });
+    await press("Place Weather");
+    expect(rows()).toEqual(["Weather: No room at L yet. M fits now."]);
+    // Nothing smaller is placed until the user picks it.
+    expect(core.place).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("button", { name: "Place at S: Weather" })).toBeNull();
+    await press("Place at M: Weather");
+    expect(core.place.mock.calls).toEqual([
+      [7, "L"],
+      [7, "M"],
+    ]);
+  });
+
+  it("says so when nothing fits, or it wasn't placed", async () => {
+    const { core } = await openWaiting([waits(7, "weather", "M")]);
+    core.place.mockResolvedValueOnce({ kind: "noRoom", smaller: [] });
+    await press("Place Weather");
+    expect(rows()).toEqual(["Weather: No room at M yet."]);
+    expect(screen.queryByRole("button", { name: /^Place at/ })).toBeNull();
+    core.place.mockResolvedValueOnce({ kind: "refused" });
+    await press("Place Weather");
+    expect(rows()).toEqual(["Weather: It wasn’t placed. Try again."]);
+  });
+
+  it("leaves the keyboard alone when a widget comes out by itself", async () => {
+    const { heard } = await openWaiting([waits(7, "weather", "L")]);
+    const all = screen.getByRole("radio", { name: "All" });
+    all.focus();
+    act(() => {
+      heard.tell?.(libraryOf([placed(7, "weather")]));
+    });
+    expect(rows()).toEqual([]);
+    expect(document.activeElement).toBe(all);
+  });
+
+  it("says so when an added widget waits", async () => {
+    const { heard } = await open(libraryOf(), () => null);
+    pick("CPU");
+    act(() => {
+      heard.tell?.(libraryOf([placed(1, "cpu")], [1], widgets, [waits(2, "cpu", "M")]));
+    });
+    expect(screen.getByRole("status").textContent).toBe(
+      "1 on the desktop, 1 in the dock, 1 waiting for space. No spot is free, so it comes out when you make room on the desktop.",
     );
   });
 
