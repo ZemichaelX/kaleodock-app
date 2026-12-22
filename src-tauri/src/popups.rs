@@ -79,7 +79,7 @@ pub fn create(app: &AppHandle) -> Option<HWND> {
         "index.html?view=popup",
         "Kaleo Dock popup",
     ));
-    let (_, hwnd) = match built {
+    let (window, hwnd) = match built {
         Ok(built) => built,
         Err(err) => {
             warn!(%err, "popups not available");
@@ -93,6 +93,7 @@ pub fn create(app: &AppHandle) -> Option<HWND> {
     if !popup::watch_deactivate(hwnd, on_deactivate) {
         warn!("menus and panels can't tell when they lose the keyboard");
     }
+    crate::memory::match_level(app, &window);
     HOST.set(Some(Host {
         hwnd,
         owner: None,

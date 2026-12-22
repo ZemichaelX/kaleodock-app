@@ -410,6 +410,35 @@ fn answer_alarm(_app: &tauri::AppHandle, widget: u32, snooze: bool) {
     tracing::info!(widget, snooze, "alarms: answered from the toast");
 }
 
+/// What the user is told when Kaleo could not start. The taskbar is only
+/// hidden once the dock has drawn, so it is as it was.
+const COULD_NOT_START: &str =
+    "Kaleo Dock couldn't start. Your taskbar is unchanged. Details are in the log.";
+
+/// Kaleo could not start: without this the user who started it would see
+/// nothing happen. One plain Windows message box (no web view, since that
+/// is what failed) with OK, and the same in the log. The measurement
+/// build, which runs with nobody there to press OK, only logs it.
+fn say_it_could_not_start() {
+    tracing::error!("{COULD_NOT_START}");
+    #[cfg(all(windows, not(feature = "bench")))]
+    {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            MB_ICONERROR, MB_OK, MB_SETFOREGROUND, MessageBoxW,
+        };
+        use windows::core::{HSTRING, w};
+        // SAFETY: plain strings that outlive the call; no owner window.
+        unsafe {
+            MessageBoxW(
+                None,
+                &HSTRING::from(COULD_NOT_START),
+                w!("Kaleo Dock"),
+                MB_OK | MB_ICONERROR | MB_SETFOREGROUND,
+            );
+        }
+    }
+}
+
 fn build_and_run(
     taskbar: &SharedTaskbar,
     dock_settings: DockSettings,
@@ -427,6 +456,7 @@ fn build_and_run(
         .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(ipc.invoke_handler())
         .manage(ipc::PlacementState::default())
+        .manage(crate::memory::MemoryState::default())
         .on_window_event(|window, event| {
             // Alt+F4 on the dock must not close it: quit is in its menu.
             if let WindowEvent::CloseRequested { api, .. } = event
@@ -464,7 +494,19 @@ fn build_and_run(
             start_island(app.handle());
             start_notifications(app.handle());
             crate::calendar::start(app.handle());
-            dock::start(app.handle(), setup_taskbar, dock_settings, watchdog)?;
+            if let Err(err) = dock::start(app.handle(), setup_taskbar, dock_settings, watchdog) {
+                // No dock, after two tries. Windows' taskbar must not be
+                // left hidden behind nothing, and a failed start is not a
+                // crash: Kaleo ends the way a quit does, which hands the
+                // taskbar back, and says why.
+                tracing::error!(
+                    %err,
+                    "dock: its web view could not be made, twice; the taskbar stays and Kaleo ends"
+                );
+                say_it_could_not_start();
+                app.handle().exit(1);
+                return Ok(());
+            }
             startup::mark("setup_done");
             crate::shortcut::start(app.handle());
             crate::update::start(app.handle());

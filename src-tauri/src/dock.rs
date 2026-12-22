@@ -153,6 +153,9 @@ fn compose_args(extra: BrowserExtras, shared: &[&str]) -> String {
 
 /// Every Kaleo web view shares one WebView2 profile in our data folder, so
 /// they share one browser process and uninstall removes one folder.
+/// How long after a web view that was not made the one more try comes.
+const WEB_VIEW_RETRY: Duration = Duration::from_secs(1);
+
 pub fn webview_data_dir() -> PathBuf {
     taskbar_guard::paths::data_dir().join("WebView2")
 }
@@ -452,13 +455,33 @@ pub fn start(
     let page = bench_page.as_str();
     #[cfg(not(feature = "bench"))]
     let page = "index.html";
-    let (window, hwnd) = crate::surfaces::build(
-        crate::surfaces::builder(app, LABEL, page, "Kaleo Dock").on_page_load(|_, payload| {
-            startup::mark(match payload.event() {
-                PageLoadEvent::Started => "page_started",
-                PageLoadEvent::Finished => "page_loaded",
-            });
-        }),
+    // Windows sometimes refuses a web view the first time (0x80080005,
+    // "Server execution failed", while another copy's is still shutting
+    // down): one more try after a second, and then the answer stands. The
+    // caller ends Kaleo without a crash if there is no dock.
+    let (window, hwnd) = kaleo_core::attempt::twice(
+        || {
+            crate::surfaces::build(
+                crate::surfaces::builder(app, LABEL, page, "Kaleo Dock").on_page_load(
+                    |_, payload| {
+                        startup::mark(match payload.event() {
+                            PageLoadEvent::Started => "page_started",
+                            PageLoadEvent::Finished => "page_loaded",
+                        });
+                    },
+                ),
+            )
+        },
+        |err| {
+            warn!(%err, "dock: its web view was not made; trying once more in a second");
+            // A window the first try left behind would keep the label.
+            if let Some(left) = tauri::Manager::get_webview_window(app, LABEL)
+                && let Err(err) = left.destroy()
+            {
+                warn!(%err, "dock: the window of the first try was not taken away");
+            }
+            std::thread::sleep(WEB_VIEW_RETRY);
+        },
     )?;
     startup::mark("dock_window_created");
     DOCK.set(Some(DockController {

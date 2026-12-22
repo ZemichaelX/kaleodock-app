@@ -27,8 +27,9 @@
 # and judge. Private memory (committed, Task Manager's Commit size, summed)
 # has no cap, as WebView2 commits far more than it uses; it is a leak
 # signal: left idle, it may grow by at most $MaxIdleCommitGrowthMB MB from
-# the 5 to the 60 minute reading. Nothing may trim the working set to lower
-# the figure (decisions.md, memory budget). The working set with shared pages split between
+# the 5 to the 60 minute reading. Nothing may trim the working set only for
+# a test or a reading (decisions.md, memory budget); the dock's idle Low
+# memory target is product behaviour and is measured as shipped. The working set with shared pages split between
 # the processes sharing them (Memory.ps1) and the summed working set are
 # reported beside them, not judged: both count pages the dock's processes
 # share with each other and with every other WebView2 app (its runtime's
