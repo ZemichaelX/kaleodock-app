@@ -29,7 +29,8 @@ these, and whether it starts on or off (`UpdateSettings` in
 
    Keep `kaleo-update.key` and its password somewhere safe, twice. A lost key
    means installed copies can never update themselves again.
-2. In the protected `release` environment of the repository, the secrets
+2. In the repository's `release` environment (docs/code-signing.md, step 5,
+   says how to protect it), the secrets
    `TAURI_SIGNING_PRIVATE_KEY` (the content of `kaleo-update.key`) and
    `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
 3. The repository variables above. `KALEO_UPDATE_PUBLIC_KEY` is the content of
@@ -65,16 +66,13 @@ newer number until the next update. If the PC loses power while the installer
 runs, nothing goes back by itself; the Windows taskbar is there, and running
 the installer again repairs it.
 
-## Making a release's manifest
+## Making a release
 
-After the installer is built, and signed with the certificate if there is one:
+Push a version tag, for example `v0.2.0`, once `src-tauri/tauri.conf.json` and
+`Cargo.toml` have that version. `.github/workflows/release.yml` builds the
+installer, signs what it has secrets for and checks the result the way the app
+does. Its artifact `kaleo-dock-release` has the installer, its `.sig`,
+`latest.json` and a checksum.
 
-```bash
-pnpm tauri signer sign "target/release/bundle/nsis/Kaleo Dock_0.2.0_x64-setup.exe"
-```
-
-```bash
-node scripts/release/update-manifest.mjs "target/release/bundle/nsis/Kaleo Dock_0.2.0_x64-setup.exe" https://example.com/updates
-```
-
-Upload the installer first and `latest.json` last.
+Upload the installer first and `latest.json` last. Before an update goes to
+everyone, install the previous version and update it that way once.

@@ -37,29 +37,65 @@
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL
+  ${If} $UpdateMode <> 1
+    ; An update's guard (crates/core/src/update.rs) would put the programs
+    ; back. It isn't running unless an update is.
+    nsExec::Exec 'taskkill /F /IM kaleo-update-guard.exe'
+    Pop $0
+  ${EndIf}
   !insertmacro KALEO_STOP_AND_RESTORE_TASKBAR
+  ; A copy a rollback couldn't finish.
+  Delete "$INSTDIR\kaleo-dock.back"
+  Delete "$INSTDIR\kaleo-watchdog.back"
+!macroend
+
+; Deletes the tokens of the accounts the user connected to widgets: every
+; Windows Credential Manager entry named KaleoDock/... (docs/decisions.md).
+!macro KALEO_FORGET_ACCOUNTS
+  System::Call 'advapi32::CredEnumerateW(w "KaleoDock/*", i 0, *i .r1, *p .r2) i .r0'
+  ${If} $0 <> 0
+    StrCpy $3 0
+    ${While} $3 < $1
+      ; $2 is an array of pointers to CREDENTIALW, which begins with its
+      ; flags, type and name.
+      IntOp $4 $3 * ${NSIS_PTR_SIZE}
+      IntPtrOp $4 $2 + $4
+      System::Call '*$4(p .r5)'
+      System::Call '*$5(i, i .r6, w .r7)'
+      System::Call 'advapi32::CredDeleteW(w r7, i r6, i 0)'
+      IntOp $3 $3 + 1
+    ${EndWhile}
+    System::Call 'advapi32::CredFree(p r2)'
+  ${EndIf}
 !macroend
 
 !macro NSIS_HOOK_POSTUNINSTALL
-  ; Updates keep everything. A real uninstall removes the sign-in safety net
-  ; (the taskbar is already back, see PREUNINSTALL), "Start with Windows"
-  ; (and Windows' own note on it, if the user turned it off in Task
-  ; Manager; crates/core/src/win/autostart.rs) and what is rebuilt on
-  ; the next start: the WebView2 profile, the logs and a downloaded update
-  ; (crates/core/src/update.rs). Settings stay, so a
-  ; reinstall remembers them, unless "Also remove my settings" is ticked
-  ; (or /DELETEAPPDATA is passed): then the whole data folder goes.
+  ; Updates keep everything. A real uninstall leaves nothing in Windows: the
+  ; taskbar is already back (PREUNINSTALL), and this removes
+  ; - the sign-in safety net,
+  ; - "Start with Windows", and Windows' own note on it if the user turned it
+  ;   off in Task Manager (crates/core/src/win/autostart.rs),
+  ; - the tokens of connected accounts,
+  ; - the installer's note of where the app was,
+  ; - what the next start rebuilds: the WebView2 profile, the logs and a
+  ;   downloaded update.
+  ; Settings and the license stay for a reinstall, as plain files in
+  ; %LOCALAPPDATA%\KaleoDock, unless "Also remove my settings" is ticked (or
+  ; /DELETEAPPDATA is passed): then the whole folder goes.
   ${If} $UpdateMode <> 1
     DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\RunOnce" "KaleoDockTaskbarRestore"
     DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Kaleo Dock"
     DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "Kaleo Dock"
+    !insertmacro KALEO_FORGET_ACCOUNTS
+    DeleteRegKey HKCU "${MANUPRODUCTKEY}"
+    DeleteRegKey /ifempty HKCU "${MANUKEY}"
     SetShellVarContext current
-    RMDir /r "$LOCALAPPDATA\KaleoDock\update"
     ${If} $DeleteAppDataCheckboxState = 1
       RMDir /r "$LOCALAPPDATA\KaleoDock"
     ${Else}
       RMDir /r "$LOCALAPPDATA\KaleoDock\WebView2"
       RMDir /r "$LOCALAPPDATA\KaleoDock\logs"
+      RMDir /r "$LOCALAPPDATA\KaleoDock\update"
     ${EndIf}
   ${EndIf}
 !macroend
