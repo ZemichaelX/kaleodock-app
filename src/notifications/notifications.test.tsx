@@ -1,0 +1,445 @@
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { NotificationList, type ListActions } from "./NotificationList";
+import { at, sensor } from "../island/testing";
+import { boxParts } from "./pointer";
+import { clockOf, missedLines, Toast, TOAST_MS } from "./Toast";
+import { LEAVE_MS, ToastWindow, type ToastCore } from "./ToastWindow";
+import type { ListView, Note } from "./types";
+
+function actions() {
+  return {
+    setQuiet: vi.fn(),
+    dismiss: vi.fn(),
+    dismissGroup: vi.fn(),
+    clearAll: vi.fn(),
+    openSettings: vi.fn(),
+    openAccess: vi.fn(),
+  } satisfies ListActions;
+}
+
+const GROUPS: ListView["groups"] = [
+  {
+    app: "Slack",
+    source: null,
+    items: [
+      { key: { from: "windows", id: 8 }, title: "Maya in #launch", body: "Pricing page copy is in.", age: "2 min" },
+      { key: { from: "windows", id: 7 }, title: "Daniel in #design", body: "New icons are up for review.", age: "18 min" },
+    ],
+  },
+  {
+    app: "Timer",
+    source: "timer",
+    items: [{ key: { from: "kaleo", id: 1 }, title: "Tea is ready", body: "4 min timer.", age: "now" }],
+  },
+];
+
+describe("the notification list", () => {
+  it("lists each app's notifications with how many and how old", () => {
+    render(<NotificationList view={{ access: "allowed", quiet: false, groups: GROUPS }} actions={actions()} />);
+    const slack = within(screen.getByRole("region", { name: "Slack, 2" }));
+    expect(slack.getByText("Maya in #launch")).toBeTruthy();
+    expect(slack.getByText("2 min")).toBeTruthy();
+    expect(slack.getByText("2", { selector: ".note-count" })).toBeTruthy();
+    // One alone shows no count.
+    const timer = within(screen.getByRole("region", { name: "Timer, 1" }));
+    expect(timer.queryByText("1", { selector: ".note-count" })).toBeNull();
+    // A Kaleo source has its icon; a Windows app its initial.
+    expect(document.querySelector("[data-icon='timer']")).toBeTruthy();
+    expect(document.querySelector(".note-app")?.textContent).toBe("S");
+  });
+
+  it("the switch asks for Do Not Disturb, and says what happens while it is on", () => {
+    const off = actions();
+    const { rerender } = render(
+      <NotificationList view={{ access: "allowed", quiet: false, groups: GROUPS }} actions={off} />,
+    );
+    const toggle = screen.getByRole("switch", { name: "Do not disturb" });
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    expect(screen.queryByText(/wait here without a toast/)).toBeNull();
+    fireEvent.click(toggle);
+    expect(off.setQuiet).toHaveBeenCalledWith(true);
+    rerender(<NotificationList view={{ access: "allowed", quiet: true, groups: GROUPS }} actions={off} />);
+    expect(screen.getByRole("switch").getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByText("Quiet for now. New ones wait here without a toast.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("switch"));
+    expect(off.setQuiet).toHaveBeenLastCalledWith(false);
+  });
+
+  it("where it can't be switched, the switch is off limits", () => {
+    const rest: ListActions = { ...actions(), setQuiet: undefined };
+    render(<NotificationList view={{ access: "allowed", quiet: false, groups: [] }} actions={rest} />);
+    expect(screen.getByRole<HTMLButtonElement>("switch").disabled).toBe(true);
+  });
+
+  it("a group's close dismisses the group, Clear all everything", () => {
+    const told = actions();
+    render(<NotificationList view={{ access: "allowed", quiet: false, groups: GROUPS }} actions={told} />);
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss Slack" }));
+    expect(told.dismissGroup).toHaveBeenCalledWith({ app: "Slack", source: null });
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss Timer" }));
+    expect(told.dismissGroup).toHaveBeenLastCalledWith({ app: "Timer", source: "timer" });
+    fireEvent.click(screen.getByRole("button", { name: "Clear all" }));
+    expect(told.clearAll).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Notification settings" }));
+    expect(told.openSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it("empty says so, with nothing to clear", () => {
+    render(<NotificationList view={{ access: "allowed", quiet: false, groups: [] }} actions={actions()} />);
+    expect(screen.getByText("All caught up")).toBeTruthy();
+    expect(screen.getByText("New notifications land here.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Clear all" })).toBeNull();
+  });
+
+  it("with access off it says one line and opens Windows' page, never switching it", () => {
+    const told = actions();
+    render(<NotificationList view={{ access: "denied", quiet: false, groups: [] }} actions={told} />);
+    expect(screen.getByText("Windows notifications show here once access is on.")).toBeTruthy();
+    expect(screen.queryByText("All caught up")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Open notification settings" }));
+    expect(told.openAccess).toHaveBeenCalledTimes(1);
+  });
+
+  it("with access off, Kaleo's own still show under the line", () => {
+    render(
+      <NotificationList
+        view={{ access: "denied", quiet: false, groups: GROUPS.slice(1) }}
+        actions={actions()}
+      />,
+    );
+    expect(screen.getByText("Windows notifications show here once access is on.")).toBeTruthy();
+    expect(screen.getByText("Tea is ready")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Clear all" })).toBeTruthy();
+  });
+});
+
+describe("Kaleo's toast", () => {
+  const NOTE: Note = {
+    id: 4,
+    source: "timer",
+    title: "Tea is ready",
+    body: "4 min timer, started at 16:20.",
+    atMs: 0,
+    actions: [
+      { label: "Start again", id: "again" },
+      { label: "Dismiss", id: "dismiss" },
+    ],
+    stays: false,
+    rows: [],
+  };
+  /** An alarm that rings: set for half past seven, local time. */
+  const ALARM: Note = {
+    id: 9,
+    source: "alarm",
+    title: "Stand-up",
+    body: "",
+    atMs: new Date(2026, 11, 22, 7, 30).getTime(),
+    actions: [
+      { label: "Snooze", id: "snooze" },
+      { label: "Stop", id: "stop" },
+    ],
+    stays: true,
+    rows: [],
+  };
+  const told = () => ({ act: vi.fn(), dismiss: vi.fn(), done: vi.fn() });
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("shows what it is about, and goes when its time runs out", () => {
+    const calls = told();
+    render(<Toast note={NOTE} actions={calls} />);
+    expect(screen.getByText("Timer")).toBeTruthy();
+    expect(screen.getByText("Tea is ready")).toBeTruthy();
+    expect(screen.getByText("now")).toBeTruthy();
+    act(() => {
+      vi.advanceTimersByTime(TOAST_MS - 1);
+    });
+    expect(calls.done).not.toHaveBeenCalled();
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(calls.done).toHaveBeenCalledWith(4);
+  });
+
+  it("the pointer keeps it open, and its time starts over when it leaves", () => {
+    const calls = told();
+    render(<Toast note={NOTE} actions={calls} />);
+    act(() => {
+      vi.advanceTimersByTime(5000);
+    });
+    fireEvent.pointerEnter(screen.getByRole("status"));
+    expect(screen.getByText("Kept open")).toBeTruthy();
+    expect(document.querySelector(".note-toast-time")).toBeNull();
+    act(() => {
+      vi.advanceTimersByTime(60_000);
+    });
+    expect(calls.done).not.toHaveBeenCalled();
+    // Its close button takes the toast away; the notification stays in the list.
+    expect(screen.getByRole("button", { name: "Close" })).toBeTruthy();
+    fireEvent.pointerLeave(screen.getByRole("status"));
+    act(() => {
+      vi.advanceTimersByTime(TOAST_MS - 1);
+    });
+    expect(calls.done).not.toHaveBeenCalled();
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(calls.done).toHaveBeenCalledTimes(1);
+  });
+
+  it("a button sends its id back; Dismiss dismisses", () => {
+    const calls = told();
+    render(<Toast note={NOTE} actions={calls} />);
+    fireEvent.click(screen.getByRole("button", { name: "Start again" }));
+    expect(calls.act).toHaveBeenCalledWith(4, "again");
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(calls.dismiss).toHaveBeenCalledWith(4);
+    expect(calls.act).toHaveBeenCalledTimes(1);
+  });
+
+  it("a new notification gets its own full time", () => {
+    const calls = told();
+    const { rerender } = render(<Toast note={NOTE} actions={calls} />);
+    act(() => {
+      vi.advanceTimersByTime(5000);
+    });
+    rerender(<Toast note={{ ...NOTE, id: 5, title: "Eggs are ready" }} actions={calls} />);
+    act(() => {
+      vi.advanceTimersByTime(5000);
+    });
+    expect(calls.done).not.toHaveBeenCalled();
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(calls.done).toHaveBeenCalledWith(5);
+  });
+
+  it("an alarm's toast stays while it rings: no time, no close, Snooze and Stop", () => {
+    const calls = told();
+    render(<Toast note={ALARM} actions={calls} />);
+    // Announced at once, not when the reader is next idle.
+    const toast = screen.getByRole("alert");
+    expect(within(toast).getByText("Alarm")).toBeTruthy();
+    expect(within(toast).getByText("Ringing")).toBeTruthy();
+    expect(within(toast).getByText("Stand-up")).toBeTruthy();
+    expect(within(toast).getByText(`Set for ${clockOf(ALARM.atMs)}.`)).toBeTruthy();
+    // Its time never runs out, and the pointer on it changes nothing.
+    act(() => {
+      vi.advanceTimersByTime(10 * TOAST_MS);
+    });
+    expect(calls.done).not.toHaveBeenCalled();
+    fireEvent.pointerEnter(toast);
+    expect(within(toast).queryByText("Kept open")).toBeNull();
+    expect(within(toast).queryByRole("button", { name: "Close" })).toBeNull();
+    expect(toast.querySelector(".note-toast-time")).toBeNull();
+    // Its two buttons answer with their ids.
+    fireEvent.click(within(toast).getByRole("button", { name: "Snooze" }));
+    fireEvent.click(within(toast).getByRole("button", { name: "Stop" }));
+    expect(calls.act.mock.calls).toEqual([
+      [9, "snooze"],
+      [9, "stop"],
+    ]);
+    expect(calls.dismiss).not.toHaveBeenCalled();
+  });
+
+  it("missed alarms are one toast that lists them, with one Dismiss for all", () => {
+    const calls = told();
+    const at = (hour: number, minute: number) => new Date(2026, 11, 22, hour, minute).getTime();
+    const missed: Note = {
+      id: 12,
+      source: "alarm",
+      title: "2 missed alarms",
+      body: "",
+      atMs: at(7, 30),
+      actions: [{ label: "Dismiss", id: "dismiss" }],
+      stays: true,
+      rows: [
+        { label: "Stand-up", atMs: at(7, 30) },
+        { label: "", atMs: at(8, 15) },
+      ],
+    };
+    render(<Toast note={missed} actions={calls} />);
+    // Told when the reader is next idle: nothing rings.
+    const toast = screen.getByRole("status");
+    expect(within(toast).getByText("2 missed alarms")).toBeTruthy();
+    expect(within(toast).getByText(`Stand-up, ${clockOf(at(7, 30))}`)).toBeTruthy();
+    expect(within(toast).getByText(`Alarm, ${clockOf(at(8, 15))}`)).toBeTruthy();
+    expect(within(toast).queryByText("Ringing")).toBeNull();
+    // It stays: no time, no close.
+    act(() => {
+      vi.advanceTimersByTime(10 * TOAST_MS);
+    });
+    expect(calls.done).not.toHaveBeenCalled();
+    expect(toast.querySelector(".note-toast-time")).toBeNull();
+    expect(within(toast).getAllByRole("button")).toHaveLength(1);
+    fireEvent.click(within(toast).getByRole("button", { name: "Dismiss" }));
+    expect(calls.dismiss).toHaveBeenCalledWith(12);
+    // One alarm reads as a sentence; more than four are counted.
+    expect(missedLines([{ label: "Tea", atMs: at(16, 20) }])).toEqual([`Tea, set for ${clockOf(at(16, 20))}.`]);
+    expect(missedLines([{ label: "", atMs: at(16, 20) }])).toEqual([`Set for ${clockOf(at(16, 20))}.`]);
+    const six = Array.from({ length: 6 }, (_, each) => ({ label: `A${String(each)}`, atMs: at(9, each) }));
+    expect(missedLines(six)).toHaveLength(5);
+    expect(missedLines(six).at(-1)).toBe("and 2 more");
+  });
+
+  describe("in its window", () => {
+    function core(first: Note | null = null) {
+      let show: ((note: Note | null) => void) | null = null;
+      const mouse = sensor();
+      const toast = {
+        read: vi.fn(() => Promise.resolve(first)),
+        listen: vi.fn((next: (note: Note | null) => void) => {
+          show = next;
+          return Promise.resolve(() => undefined);
+        }),
+        act: vi.fn(() => Promise.resolve()),
+        dismiss: vi.fn(() => Promise.resolve()),
+        done: vi.fn(() => Promise.resolve()),
+        surface: vi.fn<ToastCore["surface"]>(() => Promise.resolve()),
+        onInput: mouse.onInput,
+        leave: vi.fn(() => Promise.resolve()),
+      } satisfies ToastCore;
+      return {
+        toast,
+        mouse,
+        show: (note: Note | null) => {
+          act(() => {
+            show?.(note);
+          });
+        },
+      };
+    }
+    const settle = async () => {
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+    };
+
+    beforeEach(() => {
+      // jsdom lays nothing out: the toast is 360 x 140 at (32, 108).
+      vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function box(this: HTMLElement) {
+        return this.classList.contains("note-toast-place") ? new DOMRect(32, 108, 360, 140) : new DOMRect();
+      });
+    });
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it("shows the toast the core has, and gives the core its box to take the pointer on", async () => {
+      const { toast, show } = core(ALARM);
+      render(<ToastWindow core={toast} />);
+      await settle();
+      expect(screen.getByRole("alert")).toBeTruthy();
+      const [parts, resting] = toast.surface.mock.calls.at(-1) ?? [[], false];
+      expect(resting).toBe(true);
+      // All of it within the box, none of it in the round corners.
+      const inside = (x: number, y: number) =>
+        parts.some((part) => x >= part.x && x < part.x + part.width && y >= part.y && y < part.y + part.height);
+      expect(inside(212, 178)).toBe(true);
+      expect(inside(32, 178)).toBe(true);
+      expect(inside(391, 178)).toBe(true);
+      expect(inside(33, 109)).toBe(false);
+      expect(inside(31, 178)).toBe(false);
+      expect(inside(392, 178)).toBe(false);
+      expect(inside(212, 248)).toBe(false);
+      // The ring ends: the box is given up at once, and the toast fades out.
+      show(null);
+      // Still drawn (not resting) until it has faded: the window stays that long.
+      expect(toast.surface).toHaveBeenLastCalledWith([], false);
+      expect(document.querySelector(".note-toast-place")?.getAttribute("data-leaving")).toBe("true");
+      act(() => {
+        vi.advanceTimersByTime(LEAVE_MS);
+      });
+      expect(document.querySelector(".note-toast-place")).toBeNull();
+      expect(toast.surface).toHaveBeenLastCalledWith([], true);
+    });
+
+    it("a click the core tells presses the button it began on", async () => {
+      const { toast, mouse } = core(ALARM);
+      render(<ToastWindow core={toast} />);
+      await settle();
+      const stop = screen.getByRole("button", { name: "Stop" });
+      const snooze = screen.getByRole("button", { name: "Snooze" });
+      const found = at((x) => (x < 200 ? snooze : stop));
+      mouse.move(300, 220);
+      expect(stop.hasAttribute("data-hover")).toBe(true);
+      mouse.click(300, 220);
+      expect(toast.act.mock.calls).toEqual([[9, "stop"]]);
+      // Down on one, up on the other: neither.
+      mouse.say("press", { x: 100, y: 220 });
+      expect(snooze.hasAttribute("data-press")).toBe(true);
+      mouse.say("release", { x: 300, y: 220 });
+      expect(toast.act).toHaveBeenCalledTimes(1);
+      mouse.leave();
+      expect(stop.hasAttribute("data-hover")).toBe(false);
+      found.restore();
+    });
+
+    it("the pointer on a toast keeps it open, as the core tells it", async () => {
+      const { toast, mouse, show } = core();
+      render(<ToastWindow core={toast} />);
+      await settle();
+      expect(toast.surface).toHaveBeenLastCalledWith([], true);
+      show(NOTE);
+      mouse.move(200, 150);
+      expect(screen.getByText("Kept open")).toBeTruthy();
+      act(() => {
+        vi.advanceTimersByTime(2 * TOAST_MS);
+      });
+      expect(toast.done).not.toHaveBeenCalled();
+      mouse.leave();
+      act(() => {
+        vi.advanceTimersByTime(TOAST_MS);
+      });
+      expect(toast.done).toHaveBeenCalledWith(4);
+    });
+
+    it("the keyboard, sent to it, lands on its first button, and Esc sends it back", async () => {
+      const { toast } = core(ALARM);
+      render(<ToastWindow core={toast} />);
+      await settle();
+      fireEvent.focus(window);
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "Snooze" }));
+      fireEvent.keyDown(screen.getByRole("button", { name: "Snooze" }), { key: "Escape" });
+      expect(toast.leave).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("a rounded box is cut into rectangles that are never outside it", () => {
+    const box = { x: 32.5, y: 108, width: 360, height: 140 };
+    const parts = boxParts(box, 20);
+    for (const part of parts) {
+      expect(part.x).toBeGreaterThanOrEqual(box.x);
+      expect(part.x + part.width).toBeLessThanOrEqual(box.x + box.width);
+      expect(part.y).toBeGreaterThanOrEqual(box.y);
+      expect(part.y + part.height).toBeLessThanOrEqual(box.y + box.height);
+      // Each corner of each rectangle is inside the rounded shape.
+      for (const [x, y] of [
+        [part.x, part.y],
+        [part.x + part.width, part.y],
+        [part.x, part.y + part.height],
+        [part.x + part.width, part.y + part.height],
+      ] as const) {
+        const cx = Math.min(Math.max(x, box.x + 20), box.x + box.width - 20);
+        const cy = Math.min(Math.max(y, box.y + 20), box.y + box.height - 20);
+        expect((x - cx) ** 2 + (y - cy) ** 2).toBeLessThanOrEqual(20 ** 2 + 1e-6);
+      }
+    }
+    // The straight middle is one rectangle, the full width less the half pixel.
+    const widest = parts.reduce((a, b) => (b.width > a.width ? b : a));
+    expect(widest.width).toBe(359);
+    expect(widest.height).toBeGreaterThanOrEqual(100);
+    // 140 rows in all, none left out.
+    expect(parts.reduce((sum, part) => sum + part.height, 0)).toBe(140);
+    expect(boxParts({ x: 0, y: 0, width: 0, height: 10 }, 4)).toEqual([]);
+  });
+});

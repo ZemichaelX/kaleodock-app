@@ -1,0 +1,80 @@
+import type { IconName } from "../design/icons";
+
+// What the notification list and the toast draw, as the core gives it
+// (crates/core/src/notifications.rs keeps the same shapes).
+
+/** What one of Kaleo's own notifications is about. */
+export type Source = "timer" | "focus" | "shelf" | "moment" | "trial" | "alarm";
+
+/** Which notification a line is: one of Kaleo's or one of Windows'. */
+export type ItemKey = { from: "kaleo"; id: number } | { from: "windows"; id: number };
+
+export interface Item {
+  key: ItemKey;
+  title: string;
+  body: string;
+  /** "now", "2 min", "1 h", "3 d". */
+  age: string;
+}
+
+/** An app's notifications, newest first. */
+export interface Group {
+  /** The app's name, or a Kaleo source's. */
+  app: string;
+  /** One of Kaleo's sources, or null for a Windows app. */
+  source: Source | null;
+  items: Item[];
+}
+
+export interface ListView {
+  /** Whether Windows lets Kaleo read its notifications. */
+  access: "allowed" | "denied";
+  /** Do Not Disturb is on: new ones wait in the list without a toast. */
+  quiet: boolean;
+  groups: Group[];
+}
+
+/** One of a toast's buttons. */
+export interface ToastAction {
+  label: string;
+  id: string;
+}
+
+/** One of Kaleo's own notifications, as its toast shows it. */
+export interface Note {
+  id: number;
+  source: Source;
+  title: string;
+  body: string;
+  /** When it was posted; for an alarm, when it was set for. */
+  atMs: number;
+  actions: ToastAction[];
+  /**
+   * Its toast has no time of its own and no close: it stays until what it
+   * is about ends (an alarm that rings) or it is dismissed (alarms that
+   * were missed).
+   */
+  stays: boolean;
+  /** Alarms that were missed, each with what it is called (may be empty) and when it was set for. */
+  rows: { label: string; atMs: number }[];
+}
+
+/** The Kitset icon that stands for each of Kaleo's sources. */
+export const SOURCE_ICON: Record<Source, IconName> = {
+  timer: "timer",
+  focus: "target",
+  shelf: "folder",
+  moment: "lightning",
+  trial: "key",
+  alarm: "alarm",
+};
+
+/** The words that head a source's toast. */
+export const SOURCE_NAME: Record<Source, string> = {
+  timer: "Timer",
+  focus: "Focus",
+  shelf: "File shelf",
+  moment: "Smart moments",
+  trial: "Kaleo Dock",
+  alarm: "Alarm",
+};

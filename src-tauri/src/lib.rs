@@ -40,6 +40,8 @@ mod license;
 #[cfg(windows)]
 mod menu;
 #[cfg(windows)]
+mod notifications;
+#[cfg(windows)]
 mod now_playing;
 #[cfg(windows)]
 mod page_crash;

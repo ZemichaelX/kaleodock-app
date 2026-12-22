@@ -352,6 +352,72 @@ fn start_island(app: &tauri::AppHandle) {
     });
 }
 
+/// Starts Kaleo's own notifications, the bell's list and the toast. The
+/// toast's window never takes the pointer: a sensor of its own takes it
+/// on the toast only, and the toast's page is told what the pointer did.
+#[cfg(windows)]
+fn start_notifications(app: &tauri::AppHandle) {
+    use crate::notifications::Told;
+    let sensor = kaleo_core::win::sensor::PointerSensor::start(crate::notifications::pointer_input)
+        .map_err(|err| {
+            tracing::warn!(%err, "toast: no pointer sensor, so a toast can't be pressed");
+        })
+        .ok()
+        .map(|sensor| Box::new(sensor) as Box<dyn kaleo_core::island::Sensor>);
+    crate::notifications::start(
+        app,
+        |app, told| {
+            let sent = match told {
+                Told::Toast(note) => tauri_specta::Event::emit_to(
+                    &crate::ipc::NotificationToast(note.map(Into::into)),
+                    app,
+                    crate::notifications::TOAST,
+                ),
+                Told::Input(input) => tauri_specta::Event::emit_to(
+                    &crate::ipc::ToastInput(input.into()),
+                    app,
+                    crate::notifications::TOAST,
+                ),
+                // The Alarm widgets' core answers the alarm; it then says
+                // which still ring (`notifications::alarms_ringing`).
+                Told::Alarm { widget, snooze } => {
+                    answer_alarm(app, widget, snooze);
+                    Ok(())
+                }
+                // The Alarm widgets' core forgets the alarms that were
+                // missed, and then says there are none.
+                Told::MissedSeen => {
+                    tracing::info!("alarms: the missed ones were dismissed from the toast");
+                    crate::local::ring::seen();
+                    Ok(())
+                }
+                // The bell and the list have no window yet.
+                Told::Bell(_) | Told::Action { .. } => Ok(()),
+            };
+            if let Err(err) = sent {
+                tracing::warn!(%err, "notifications: a page was not told");
+            }
+        },
+        Some(Box::new(kaleo_core::win::notifications::WindowsListener)),
+        sensor,
+    );
+}
+
+/// Stop or Snooze in an alarm's toast. The Alarm widgets' core (lane 2,
+/// `crate::local::ring::answer`) does it and then says which alarms still
+/// ring. The log says which widget and which answer, never the alarm's
+/// name or its time.
+#[cfg(windows)]
+fn answer_alarm(app: &tauri::AppHandle, widget: u32, snooze: bool) {
+    let answer = if snooze { "snooze" } else { "stop" };
+    tracing::info!(
+        widget,
+        answer,
+        "alarms: an alarm was answered from the toast"
+    );
+    crate::local::ring::answer(app, widget, snooze);
+}
+
 /// What the user is told when Kaleo could not start. The taskbar is only
 /// hidden once the dock has drawn, so it is as it was.
 const COULD_NOT_START: &str =
@@ -442,6 +508,7 @@ fn build_and_run(
             crate::local::sleep::recover();
             crate::widgets::start(app.handle(), widgets);
             start_island(app.handle());
+            start_notifications(app.handle());
             crate::calendar::start(app.handle());
             if let Err(err) = dock::start(app.handle(), setup_taskbar, dock_settings, watchdog) {
                 // No dock, after two tries. Windows' taskbar must not be

@@ -1673,6 +1673,176 @@ fn island_hit(parts: Vec<PxRect>, resting: bool) {
     drop((parts, resting));
 }
 
+/// One of Kaleo's own notifications, as its toast shows it.
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ToastNote {
+    pub id: u32,
+    pub source: ToastSource,
+    pub title: String,
+    pub body: String,
+    /// When it was posted (for an alarm: when it was set for), ms since 1970.
+    pub at_ms: f64,
+    pub actions: Vec<ToastAction>,
+    /// Its toast has no time of its own and no close (an alarm that
+    /// rings, alarms that were missed).
+    pub stays: bool,
+    /// Alarms that were missed, for the page to list with their times.
+    pub rows: Vec<ToastRow>,
+}
+
+/// One alarm in a "missed" toast.
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ToastRow {
+    /// What it is called; may be empty.
+    pub label: String,
+    /// When it was set for, ms since 1970.
+    pub at_ms: f64,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum ToastSource {
+    Timer,
+    Focus,
+    Shelf,
+    Moment,
+    Trial,
+    Alarm,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+pub struct ToastAction {
+    pub label: String,
+    pub id: String,
+}
+
+#[cfg(windows)]
+impl From<kaleo_core::notifications::Note> for ToastNote {
+    fn from(note: kaleo_core::notifications::Note) -> Self {
+        use kaleo_core::notifications::Source;
+        Self {
+            // Kaleo's own count since the dock started: it fits.
+            id: u32::try_from(note.id).unwrap_or(u32::MAX),
+            source: match note.source {
+                Source::Timer => ToastSource::Timer,
+                Source::Focus => ToastSource::Focus,
+                Source::Shelf => ToastSource::Shelf,
+                Source::Moment => ToastSource::Moment,
+                Source::Trial => ToastSource::Trial,
+                Source::Alarm => ToastSource::Alarm,
+            },
+            title: note.title,
+            body: note.body,
+            #[allow(clippy::cast_precision_loss, reason = "a date in ms is far below 2^53")]
+            at_ms: note.at_ms as f64,
+            actions: note
+                .actions
+                .into_iter()
+                .map(|action| ToastAction {
+                    label: action.label,
+                    id: action.id,
+                })
+                .collect(),
+            stays: note.stays,
+            rows: note
+                .rows
+                .into_iter()
+                .map(|row| ToastRow {
+                    label: row.label,
+                    #[allow(
+                        clippy::cast_precision_loss,
+                        reason = "a date in ms is far below 2^53"
+                    )]
+                    at_ms: row.at_ms as f64,
+                })
+                .collect(),
+        }
+    }
+}
+
+/// The toast to show in the toast's window, or none.
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+pub struct NotificationToast(pub Option<ToastNote>);
+
+/// What the pointer did on the toast. Its window never takes the pointer:
+/// a sensor cut to the toast does, as for the Island.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, Type, Event)]
+pub struct ToastInput(pub IslandInput);
+
+/// The toast that shows now, for its page when it loads.
+#[tauri::command]
+#[specta::specta]
+fn toast_now() -> Option<ToastNote> {
+    #[cfg(windows)]
+    return crate::notifications::toast().map(Into::into);
+    #[cfg(not(windows))]
+    None
+}
+
+/// The toast's page says where the toast's box is in its window (none
+/// while no toast shows; `resting` with none: nothing is drawn any more).
+/// The sensor takes the pointer only there, and the window shows only
+/// while there is something drawn.
+#[tauri::command]
+#[specta::specta]
+fn toast_hit(parts: Vec<PxRect>, resting: bool) {
+    #[cfg(windows)]
+    crate::notifications::hit(
+        parts
+            .into_iter()
+            .map(|part| kaleo_core::island::Part {
+                x: part.x,
+                y: part.y,
+                width: part.width,
+                height: part.height,
+            })
+            .collect(),
+        resting,
+    );
+    #[cfg(not(windows))]
+    drop((parts, resting));
+}
+
+/// One of the toast's buttons was pressed.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn toast_action(id: u32, action: String) {
+    #[cfg(windows)]
+    crate::notifications::act(u64::from(id), &action);
+    #[cfg(not(windows))]
+    let _ = (id, action);
+}
+
+/// The toast's time ran out, or it was closed.
+#[tauri::command]
+#[specta::specta]
+fn toast_done() {
+    #[cfg(windows)]
+    crate::notifications::toast_done();
+}
+
+/// The toast's notification is dismissed (its own Dismiss button).
+#[tauri::command]
+#[specta::specta]
+fn toast_dismiss(id: u32) {
+    #[cfg(windows)]
+    crate::notifications::dismiss(&[kaleo_core::notifications::ItemKey::Kaleo(u64::from(id))]);
+    #[cfg(not(windows))]
+    let _ = id;
+}
+
+/// Esc on the toast while it has the keyboard: the keyboard goes back to
+/// the app that had it.
+#[tauri::command]
+#[specta::specta]
+fn toast_leave() {
+    #[cfg(windows)]
+    crate::notifications::leave();
+}
+
 /// The Island's full panel opened (`true`) or closed. Open, the Island
 /// takes the keyboard (Esc, the arrow keys, and a click elsewhere closes
 /// it); the answer says whether Windows agreed. Closed, the keyboard goes
@@ -2629,7 +2799,29 @@ fn answer_view(answer: crate::local::ring::Answer) -> AlarmAnswer {
     }
 }
 
+/// The alarms as Kaleo's toast takes them: whose, what the user called
+/// it, and when it was set for (`at`, ms since 1970).
+#[cfg(windows)]
+fn for_toast(
+    alarms: impl Iterator<Item = (u32, String, i64)>,
+) -> Vec<kaleo_core::notifications::Ringing> {
+    alarms
+        .map(|(widget, name, at)| kaleo_core::notifications::Ringing {
+            widget,
+            name,
+            at_ms: u64::try_from(at).unwrap_or(0),
+        })
+        .collect()
+}
+
 pub fn alarms_ringing(app: &AppHandle, ringing: Vec<crate::local::ring::Ringing>) {
+    // Kaleo's toast shows the first to ring.
+    #[cfg(windows)]
+    crate::notifications::alarms_ringing(&for_toast(
+        ringing
+            .iter()
+            .map(|alarm| (alarm.widget, alarm.name.clone(), alarm.at)),
+    ));
     if let Err(err) = AlarmsRinging(ringing_view(ringing)).emit(app) {
         tracing::warn!(%err, "alarms: the pages were not told");
     }
@@ -2648,6 +2840,13 @@ fn missed_view(missed: Vec<crate::local::ring::Due>) -> Vec<RingingAlarm> {
 }
 
 pub fn alarms_missed(app: &AppHandle, missed: Vec<crate::local::ring::Due>) {
+    // Kaleo's toast shows them as one.
+    #[cfg(windows)]
+    crate::notifications::alarms_missed(&for_toast(
+        missed
+            .iter()
+            .map(|alarm| (alarm.widget, alarm.name.clone(), alarm.at)),
+    ));
     if let Err(err) = AlarmsMissed(missed_view(missed)).emit(app) {
         tracing::warn!(%err, "alarms: the pages were not told of a missed one");
     }
@@ -6095,6 +6294,12 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         island_hit,
         island_panel,
         island_open_link,
+        toast_now,
+        toast_hit,
+        toast_action,
+        toast_done,
+        toast_dismiss,
+        toast_leave,
         read_minutes_to_full,
         move_widget,
         place_waiting,
@@ -6314,6 +6519,8 @@ fn events() -> tauri_specta::Events {
         IslandShown,
         IslandInput,
         IslandPanelClosed,
+        NotificationToast,
+        ToastInput,
         KeepAwakeChanged,
         KeysToDock,
         NowPlayingChanged,
@@ -6343,6 +6550,84 @@ mod tests {
     use super::*;
 
     const BINDINGS_PATH: &str = "../src/ipc/bindings.ts";
+
+    /// The code of one function in `code`, from its `fn` line to the next
+    /// line that closes a function at the left margin.
+    fn body<'a>(code: &'a str, opens: &str) -> &'a str {
+        let from = code.find(opens).unwrap_or(code.len());
+        let rest = &code[from..];
+        &rest[..rest.find("\n}\n").unwrap_or(rest.len())]
+    }
+
+    /// The Alarm widgets' core and Kaleo's toast are joined in four
+    /// places, and each is still there: the core's ringing and missed
+    /// lists go to the toast, and the toast's answers go to the core.
+    #[test]
+    fn the_alarms_and_kaleos_toast_are_joined() {
+        // On Windows a checkout's lines may end in CR LF.
+        let ipc = include_str!("ipc.rs").replace("\r\n", "\n");
+        let ipc = ipc.split("mod tests").next().unwrap_or_default();
+        assert!(
+            body(ipc, "pub fn alarms_ringing(").contains("crate::notifications::alarms_ringing("),
+            "the ringing alarms do not reach the toast"
+        );
+        assert!(
+            body(ipc, "pub fn alarms_missed(").contains("crate::notifications::alarms_missed("),
+            "the missed alarms do not reach the toast"
+        );
+        let app = include_str!("app.rs").replace("\r\n", "\n");
+        let app = app.as_str();
+        assert!(
+            body(app, "fn answer_alarm(")
+                .contains("crate::local::ring::answer(app, widget, snooze)"),
+            "Stop and Snooze in the toast do not reach the alarm"
+        );
+        let seen = app.find("Told::MissedSeen =>").unwrap_or(app.len());
+        let arm = &app[seen..];
+        let arm = &arm[..arm.find("Ok(())").unwrap_or(arm.len())];
+        assert!(
+            arm.contains("crate::local::ring::seen()"),
+            "Dismiss on the missed alarms' toast does not reach the alarms"
+        );
+        // What the log says of an answer: which widget and which answer,
+        // never what the alarm is called or when it was set for.
+        let answered = body(app, "fn answer_alarm(");
+        assert!(answered.contains("tracing::info!("));
+        assert!(answered.contains("an alarm was answered from the toast"));
+        assert!(!answered.contains("name") && !answered.contains("at_ms"));
+    }
+
+    /// An alarm the core says is ringing is what Kaleo's toast shows, as
+    /// the core gave it; when none rings any more the toast is gone.
+    #[cfg(windows)]
+    #[test]
+    fn a_ringing_alarm_is_what_kaleos_toast_shows() {
+        use kaleo_core::notifications::{Ringing, Source};
+        let ringing = for_toast([(7, "Tea".to_owned(), 1_800_000_000_000_i64)].into_iter());
+        assert_eq!(
+            ringing,
+            vec![Ringing {
+                widget: 7,
+                name: "Tea".to_owned(),
+                at_ms: 1_800_000_000_000,
+            }]
+        );
+        crate::notifications::alarms_ringing(&ringing);
+        let shown = crate::notifications::toast();
+        crate::notifications::alarms_ringing(&[]);
+        let after = crate::notifications::toast();
+        assert_eq!(
+            shown.as_ref().map(|note| (note.source, note.stays)),
+            Some((Source::Alarm, true))
+        );
+        assert!(shown.is_some_and(|note| note.title == "Tea"));
+        assert!(after.is_none_or(|note| note.source != Source::Alarm));
+        // A time before 1970 is no time: it does not wrap.
+        assert_eq!(
+            for_toast([(1, String::new(), -5_i64)].into_iter())[0].at_ms,
+            0
+        );
+    }
 
     fn typescript() -> Typescript {
         Typescript::default()
