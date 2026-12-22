@@ -35,7 +35,7 @@ use windows::Win32::Foundation::HWND;
 
 use crate::ipc::{GlassLook, MenuChanged, MenuIcon, MenuItem, MenuSection, MenuView, PxRect};
 use crate::popups::{self, Role};
-use kaleo_core::widgets::{WidgetKind, WidgetSize};
+use kaleo_core::widgets::{Added, WidgetKind, WidgetSize};
 
 /// The longest the card waits for the UI to paint a menu.
 const DRAWN_WITHIN: Duration = Duration::from_millis(150);
@@ -608,7 +608,7 @@ pub fn open_dock_menu(app: &AppHandle, keyboard: bool) {
             }
             Some(id) => {
                 if let Some(kind) = added(id) {
-                    crate::widgets::add(kind);
+                    add_widget(&handle, kind);
                 }
             }
             None => {}
@@ -623,6 +623,14 @@ fn checked(id: u32, label: &str, on: bool) -> MenuItem {
         label: label.into(),
         icon: if on { MenuIcon::Check } else { MenuIcon::None },
         hint: None,
+    }
+}
+
+/// Puts a widget out. One no spot is free for isn't seen anywhere yet, so
+/// the library opens at it.
+fn add_widget(app: &AppHandle, kind: WidgetKind) {
+    if let Some(Added::Waiting(id)) = crate::widgets::add(kind) {
+        crate::settings_window::open_waiting(app, id);
     }
 }
 

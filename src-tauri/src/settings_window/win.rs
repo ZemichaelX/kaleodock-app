@@ -155,15 +155,23 @@ pub fn open(app: &AppHandle) {
 
 /// Opens the window at the widget library.
 pub fn open_library(app: &AppHandle) {
-    open_page(app, Some("widgets"));
+    open_page(app, Some("widgets".to_owned()));
 }
 
-fn open_page(app: &AppHandle, page: Option<&'static str>) {
+/// Opens the widget library at a widget that waits for space, its Place
+/// button ready for the keyboard. In the address, so a window that is only
+/// now being made can't miss it.
+pub fn open_waiting(app: &AppHandle, id: u32) {
+    open_page(app, Some(format!("widgets/{id}")));
+}
+
+/// `page` is a page's address, from this file only: it goes into a script.
+fn open_page(app: &AppHandle, page: Option<String>) {
     let _ = APP.set(app.clone());
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
         let Some((window, _)) = window() else {
-            create(&handle, page.unwrap_or("general"));
+            create(&handle, page.as_deref().unwrap_or("general"));
             return;
         };
         if let Some(page) = page
