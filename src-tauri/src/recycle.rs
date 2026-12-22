@@ -13,11 +13,12 @@
 //! renderer (`dock::SHARED_RENDERER`) there is no other to move to. Each
 //! page then loads again in a new process and asks the core for its state,
 //! as on any load. Windows stay shown or hidden as they were. WebView2
-//! reports the ended process to every web view; those reports are the
-//! recycle's own and never count as crashes ([`ended_lately`],
-//! `kaleo_core::page_crash::whose`). The recycle runs while the screen is
-//! dark or the dock covered, and waits until the reloaded dock page has
-//! drawn, so the dock is whole before anyone can see it again.
+//! reports the ended process to every web view; only the exact processes
+//! the recycle ended, with its exit code, are its own and never count as
+//! crashes (`page_crash::recycle_ends`, `kaleo_core::page_crash::whose`).
+//! The recycle runs while the screen is dark or the dock covered, and waits
+//! until the reloaded dock page has drawn, so the dock is whole before
+//! anyone can see it again.
 //!
 //! If the dock comes back in sight meanwhile, the recycle still finishes
 //! (the old process usually exits within [`plan::SEEN_GRACE`]), and what
@@ -356,7 +357,7 @@ async fn recycle(app: &AppHandle, overrides: Overrides) -> Result<(), &'static s
         // start. The bench's any-sight runs are in sight throughout and
         // wait as if not.
         Some(()) => {
-            *ENDED.lock().unwrap_or_else(PoisonError::into_inner) = Some((Instant::now(), false));
+            crate::page_crash::recycle_ends(&old);
             let _ = end.send(());
             let seen = !overrides.any_sight && !sight_now().0.unseen();
             Some(wait_gone(told, seen).await)
@@ -508,13 +509,6 @@ fn blank_all(app: &AppHandle) {
 
 /// Every page that left ([`LEFT`]) loads again where it was. Main thread.
 fn load_again(app: &AppHandle) {
-    if let Some((_, reloaded)) = ENDED
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .as_mut()
-    {
-        *reloaded = true;
-    }
     let pages = std::mem::take(&mut *LEFT.lock().unwrap_or_else(PoisonError::into_inner));
     for (label, page) in pages {
         let Some(window) = app.get_webview_window(&label) else {
@@ -544,8 +538,7 @@ fn list_renderers(
     controller: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Controller,
 ) -> Option<Vec<u32>> {
     use webview2_com::Microsoft::Web::WebView2::Win32::{
-        COREWEBVIEW2_PROCESS_KIND, COREWEBVIEW2_PROCESS_KIND_RENDERER, ICoreWebView2_2,
-        ICoreWebView2Environment8,
+        ICoreWebView2_2, ICoreWebView2Environment8,
     };
     use windows::core::Interface;
 
@@ -554,27 +547,7 @@ fn list_renderers(
     let core = unsafe { controller.CoreWebView2() }.ok()?;
     // SAFETY: as above, on the web view we just obtained.
     let environment = unsafe { core.cast::<ICoreWebView2_2>().ok()?.Environment() }.ok()?;
-    let environment = environment.cast::<ICoreWebView2Environment8>().ok()?;
-    // SAFETY: as above, on the environment we just obtained.
-    let infos = unsafe { environment.GetProcessInfos() }.ok()?;
-    let mut count = 0;
-    // SAFETY: on the collection WebView2 just returned; the out pointer is
-    // a local.
-    unsafe { infos.Count(&raw mut count) }.ok()?;
-    let mut pids = Vec::new();
-    for index in 0..count {
-        let (mut pid, mut kind) = (0, COREWEBVIEW2_PROCESS_KIND::default());
-        // SAFETY: as above, on an item of that collection.
-        let process = unsafe { infos.GetValueAtIndex(index) }.ok()?;
-        // SAFETY: as above; the out pointer is a local.
-        unsafe { process.ProcessId(&raw mut pid) }.ok()?;
-        // SAFETY: as above; the out pointer is a local.
-        unsafe { process.Kind(&raw mut kind) }.ok()?;
-        if kind == COREWEBVIEW2_PROCESS_KIND_RENDERER {
-            pids.push(u32::try_from(pid).ok()?);
-        }
-    }
-    Some(pids)
+    crate::page_crash::renderer_pids(&environment.cast::<ICoreWebView2Environment8>().ok()?)
 }
 
 /// The committed (private) bytes of `pids`, summed. `None` if there are
@@ -611,21 +584,6 @@ fn committed(pids: &[u32]) -> Option<u64> {
         total += u64::try_from(counters.PrivateUsage).ok()?;
     }
     Some(total)
-}
-
-/// When the recycle last ended the page process itself, and whether it has
-/// sent the pages back since.
-static ENDED: Mutex<Option<(Instant, bool)>> = Mutex::new(None);
-
-/// How long since the recycle last ended the page process, and whether it
-/// has sent the pages back since (`kaleo_core::page_crash::whose`).
-pub fn ended_lately() -> (Option<Duration>, bool) {
-    ENDED
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .map_or((None, false), |(at, reloaded)| {
-            (Some(at.elapsed()), reloaded)
-        })
 }
 
 /// While the recycle waits for the reloaded dock page to draw: tells it.
@@ -678,7 +636,7 @@ fn watch_exit(
                     // SAFETY: the handle is open (opened above, with the
                     // right to end the process) until the loop below
                     // closes it.
-                    let code = kaleo_core::page_crash::ENDED_CODE.cast_unsigned();
+                    let code = kaleo_core::page_crash::ENDED_CODE;
                     // SAFETY: as above.
                     if let Err(err) = unsafe { TerminateProcess(handle, code) } {
                         warn!(%err, "memory: the old page process could not be ended");
