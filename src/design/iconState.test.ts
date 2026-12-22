@@ -52,6 +52,6 @@ describe("tray icon states (mapping.json tray_states)", () => {
     expect(ICONS["volume-low"].style).toBe("twotone");
     expect(ICONS.wifi.style).toBe("line");
     expect(ICONS["volume-high"].style).toBe("line");
-    for (let p = 0; p <= 100; p += 10) expect(ICONS[batteryIcon(battery(p)).name].style).toBe("line");
+    for (let p = 0; p <= 100; p += 10) expect(ICONS[batteryIcon(battery(p)).name as keyof typeof ICONS].style).toBe("line");
   });
 });
