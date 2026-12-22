@@ -30,6 +30,8 @@ env:
   # The GitHub App's public client ID (a repository variable, not a secret).
   # Without it the GitHub widgets say sign-in isn't set up in this build.
   KALEO_GITHUB_CLIENT_ID: ${{ vars.KALEO_GITHUB_CLIENT_ID }}
+  # The Netlify OAuth app's public client ID, for Netlify deploys. The same.
+  KALEO_NETLIFY_CLIENT_ID: ${{ vars.KALEO_NETLIFY_CLIENT_ID }}
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
   # Where the dock's hang detector finds the symbols of the build under test
@@ -239,6 +241,11 @@ jobs:
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           ./scripts/ci/taskbar-safety.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -Smoke
+      - name: Memory with widgets waiting for room
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/waiting-memory.ps1 -Installer $installer
       - name: Logs
         if: always()
         shell: pwsh
@@ -1042,6 +1049,12 @@ jobs:
           "### memory.ps1 on this VM (20 s and 1 min)`n`n``$line```n" | Out-File -Append $env:GITHUB_STEP_SUMMARY
           $dock = Get-Process kaleo-dock -ErrorAction SilentlyContinue | Select-Object -First 1
           if ($dock) { Start-Process -FilePath $dock.Path -ArgumentList '--quit' -Wait }
+      - name: Memory with widgets waiting for room
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/waiting-memory.ps1 -Installer $installer
       - name: Did the dock end with an exception
         if: always()
         shell: pwsh

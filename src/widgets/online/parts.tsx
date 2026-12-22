@@ -113,3 +113,41 @@ export function Quiet({ size, head, children }: { size: WidgetSize; head: ReactN
     </div>
   );
 }
+
+/** One list to pick from: a repository, a branch, a project. */
+export function Choices<T>({
+  label,
+  items,
+  keyOf,
+  nameOf,
+  picked,
+  onPick,
+}: {
+  label: string;
+  items: readonly T[];
+  keyOf: (item: T) => string;
+  nameOf: (item: T) => string;
+  picked: string | undefined;
+  onPick: (item: T) => void;
+}) {
+  return (
+    <div className="kd-on-list" role="listbox" aria-label={label}>
+      {items.map((item) => (
+        <button
+          key={keyOf(item)}
+          type="button"
+          role="option"
+          aria-selected={keyOf(item) === picked}
+          className="kd-on-pick kd-w-label"
+          title={keyOf(item)}
+          onClick={() => {
+            onPick(item);
+          }}
+        >
+          <span className="kd-on-clip">{nameOf(item)}</span>
+          {keyOf(item) === picked && <Icon name="check" size={16} />}
+        </button>
+      ))}
+    </div>
+  );
+}

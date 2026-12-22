@@ -609,7 +609,15 @@ code. Only the exact processes the recycle ended, with its exit code (1),
 are the recycle's own and never count; any other page process ending is a
 crash and counts, however soon after a recycle. No time window decides it.
 One ending told to every web view is judged once: a report that finds no
-newly exited process is the same ending as the last. Ten recycles in a row
+newly exited process is the same ending as the last. A crash counts once
+however many page processes it ends: Windows can mark a killed process
+ended only after the first web view has been told, so a later report finds
+it then. A process that was already running when a crash was counted ends
+as part of that crash; one started after it (the pages loaded again) counts
+anew. This too goes by process, not by time. A report judged as the
+recycle's with no process seen ending, on a page the recycle hasn't
+blanked, loads that page again without counting, so the dock is never left
+blank. Ten recycles in a row
 must never quit the app (the recycle job runs ten and fails on any crash
 line or a shown taskbar), and a crash of the new page process seconds after
 a recycle must count (the job's last step kills it). Helper processes (GPU,

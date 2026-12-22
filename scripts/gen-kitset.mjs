@@ -217,6 +217,7 @@ const ONLINE = {
   "plug-connect": ["line", [16]],
   "pull-request": ["line", [16]],
   record: ["line", [16, 20]],
+  rocket: ["line", [16]],
   rss: ["line", [16, 20]],
   star: ["line", [16, 20]],
   trophy: ["line", [16]],
