@@ -235,6 +235,12 @@ describe("holidays", () => {
     expect([regionOf("en-US"), regionOf("de"), regionOf("not a locale")]).toEqual(["US", "DE", null]);
   });
 
+  it("are spelled as people there spell them", async () => {
+    const table = await load();
+    const named = (region: string) => (table.regions[region] ?? []).map(([name]) => name).find((name) => /^Labou?r/.test(name));
+    expect(["US", "PR", "GU", "VI", "AS", "MP", "CA"].map(named)).toEqual([...Array.from({ length: 6 }, () => "Labor Day"), "Labour Day"]);
+  });
+
   it("find a region by name, or by its letters", async () => {
     const table = await load();
     expect(regionChoices(table, "united k")[0]?.value).toBe("GB");
@@ -247,7 +253,7 @@ describe("holidays", () => {
     const { container } = render(<HolidaysWidget id={1} size="L" calendar={calendar} takeKeyboard={none} table={table} now={NOW} />);
     expect(container.textContent).toContain("Region from your Windows settings");
     const pick = async (name: string) => {
-      fireEvent.click(screen.getByRole("button", { name: /United Kingdom|Portugal/ }));
+      fireEvent.click(screen.getByRole("button", { name: /^Change region, (United Kingdom|Portugal)$/ }));
       fireEvent.change(screen.getByRole("textbox"), { target: { value: name } });
       fireEvent.click(await screen.findByRole("button", { name: new RegExp(name) }));
     };

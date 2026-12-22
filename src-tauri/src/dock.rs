@@ -641,6 +641,7 @@ impl DockController {
             startup_age_ms = kaleo_core::win::startup::process_age_ms(),
             "the dock is on screen and drawn: taskbar hidden"
         );
+        crate::update::started();
         if let Some(state) = state {
             self.watch_taskbar(state);
         }
