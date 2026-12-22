@@ -40,6 +40,9 @@ jobs:
         run: pnpm tauri build --no-bundle
         env:
           KALEO_LICENSE_PUBLIC_KEY: ${{ vars.KALEO_LICENSE_PUBLIC_KEY }}
+          # Public IDs, not secrets. Empty until the owner sets them.
+          KALEO_GITHUB_CLIENT_ID: ${{ vars.KALEO_GITHUB_CLIENT_ID }}
+          KALEO_NETLIFY_CLIENT_ID: ${{ vars.KALEO_NETLIFY_CLIENT_ID }}
       - name: SSL.com's CodeSignTool
         if: ${{ env.SIGNED == 'true' }}
         shell: pwsh
