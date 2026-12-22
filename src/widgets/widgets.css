@@ -541,10 +541,20 @@
 
 .kd-mem-title {
   display: flex;
-  flex: 1 0 0;
+  flex: none;
   align-items: center;
   gap: 4px;
   min-width: 0;
+}
+
+/* Beside a chip the title takes the rest of the row. In a column it would
+   take the height, and push the buttons out of the widget. */
+.kd-mem-head > .kd-mem-title,
+.kd-cpu-head > .kd-mem-title,
+.kd-batt-head > .kd-mem-title,
+.kd-awake-head > .kd-mem-title,
+.kd-watch-head > .kd-mem-title {
+  flex: 1 0 0;
 }
 
 .kd-mem-title > span {
@@ -1524,11 +1534,6 @@
 
 .kd-bin-l {
   gap: 16px;
-}
-
-.kd-bin-title {
-  flex: 1 0 0;
-  min-width: 0;
 }
 
 .kd-bin-figure {
