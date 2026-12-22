@@ -605,11 +605,20 @@ dock that can't stay drawn must never leave the user without a taskbar.
 Which process ended. WebView2's report doesn't name it, so the app holds a
 handle on every page process (taken when WebView2 says its processes
 changed) and, on each report, looks which of them exited and with what exit
-code. Only the exact processes the recycle ended, with its exit code (1),
-are the recycle's own and never count; any other page process ending is a
-crash and counts, however soon after a recycle. No time window decides it.
+code. Only the exact processes the recycle ended, with its exit code (1)
+or a clean exit (0: Chromium can move the blank pages to a new process and
+let the old one exit on its own first), are the recycle's own and never
+count; any other page process ending is a crash and counts, whatever its
+code, however soon after a recycle. No time window decides it.
 One ending told to every web view is judged once: a report that finds no
-newly exited process is the same ending as the last. A crash counts once
+newly exited process is the same ending as the last, told to another web
+view. Each web view is told of one process ending once, so a second report
+from a web view already told of the last ending is a new ending, and it
+counts, even when Windows hasn't marked any process ended yet (CI on
+e38f461: a fourth crash didn't quit, as the third passed uncounted this
+way). Not while a recycle is under way: its ending can be told early. The
+crash lines name each process found ended with its exit code, to compare
+with the processes the recycle's line names. A crash counts once
 however many page processes it ends: Windows can mark a killed process
 ended only after the first web view has been told, so a later report finds
 it then. A process that was already running when a crash was counted ends
@@ -1038,6 +1047,7 @@ idempotent `restore`:
 | How the app ends | What restores the taskbar |
 |---|---|
 | Quit from the dock menu, `--quit` | The app, on `RunEvent::Exit`, before it lets a new copy start |
+| Quit, but the event loop doesn't end within 5 s (held in a WebView2 wait) | The quit thread ends the app (exit code 3); the watchdog, as after End task |
 | Panic (any thread) | Panic hook restores first, then logs (release builds abort on panic) |
 | Crash, End task, End process tree, `taskkill /F` | The watchdog. It is started through a short-lived middle process, so it is not in the app's process tree and dies with neither |
 | Watchdog killed | The app starts a new one |

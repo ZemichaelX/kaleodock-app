@@ -8,6 +8,7 @@ import type {
   SearchResults,
   SearchWindowHit,
 } from "../ipc/core";
+import { runTogether } from "../test/narrator";
 import { Search } from "./Search";
 
 const panel: PanelView = {
@@ -226,6 +227,10 @@ describe("Start search", () => {
     const { core } = await mounted();
     await type("term");
     expect(screen.getByText("2 windows open")).toBeTruthy();
+    expect(
+      screen.getAllByRole("button", { name: /, switch to this window$/ }),
+    ).toHaveLength(2);
+    expect(runTogether(document.body)).toEqual([]);
     expect(
       screen.getByText("Enter switches to the last window you used."),
     ).toBeTruthy();

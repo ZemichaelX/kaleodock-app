@@ -1,6 +1,7 @@
 // The local widgets' tiles in the dock, which loads them with the first one
 // it shows (dock.tsx). Nothing here may import a widget or parts.tsx: it
 // would load all of them (tiles.test.ts).
+import "../../design/allIcons";
 import { useState } from "react";
 import type { ReactNode } from "react";
 import type { CalendarView } from "../../ipc/bindings";

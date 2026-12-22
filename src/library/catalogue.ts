@@ -89,7 +89,7 @@ const NOTES: Readonly<Partial<Record<string, Note>>> = {
   githubChecks: { category: "Developer", text: "Whether a repo’s latest checks on GitHub pass." },
   githubStars: { category: "Developer", text: "The stars on your GitHub repos." },
   liveTimer: { category: "Streaming", text: "How long you’ve been live in OBS." },
-  bitrate: { category: "Streaming", text: "What OBS is sending, over the last minute." },
+  bitrate: { category: "Streaming", text: "What OBS is sending, and how steady it is." },
   droppedFrames: { category: "Streaming", text: "The frames OBS had to drop." },
   recording: { category: "Streaming", text: "Your OBS recording, and the room left on the disk." },
   hourlyForecast: { category: "Weather", text: "The next hours, with their rain." },

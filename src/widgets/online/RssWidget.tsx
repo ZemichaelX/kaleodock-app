@@ -97,20 +97,23 @@ export function RssWidget({ id, size, calendar, core, takeKeyboard, now: fixed }
     change((kept) => markRead(kept, links));
   };
   const shown = size === "L" ? stories : (fresh.length > 0 ? fresh : stories).slice(0, 2);
+  const said = (story: FeedStory) => {
+    const from = story.at === null ? story.source : `${story.source}, ${since(story.at, now, locales, true)}`;
+    return `${fresh.includes(story) ? "New. " : ""}${story.title}. ${from}`;
+  };
   const row = (story: FeedStory) => (
     <button
       key={story.link}
       type="button"
       className="kd-on-story"
       title={story.title}
+      aria-label={said(story)}
       onClick={() => {
         core.open(story.link);
         read([story.link]);
       }}
     >
-      <span className="kd-on-new" data-on={fresh.includes(story) ? "" : undefined}>
-        {fresh.includes(story) && <span className="kd-on-hidden">New</span>}
-      </span>
+      <span className="kd-on-new" data-on={fresh.includes(story) ? "" : undefined} />
       <span className="kd-on-row-text">
         <span className="kd-w-label kd-on-clip kd-on-ink">{story.title}</span>
         <span className="kd-on-story-foot">

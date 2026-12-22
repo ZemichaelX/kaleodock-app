@@ -165,6 +165,7 @@ export function Picker({
             type="button"
             role="listitem"
             className="kd-weather-city kd-w-label"
+            aria-label={[city.name, city.country].filter(Boolean).join(", ")}
             onClick={() => {
               onPick({
                 name: city.name,
