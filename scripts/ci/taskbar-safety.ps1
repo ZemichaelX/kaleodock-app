@@ -324,17 +324,37 @@ Record 'Killed with a Windows key down: the key is let go and typing gives plain
         $frontName = (Get-Process -Id $frontPid -ErrorAction SilentlyContinue).ProcessName
         Assert ($shell -notcontains $frontName) "Start opened when the Windows key was let go (in front: $frontName)"
         Wait-Until -TimeoutMs 3000 -What 'Notepad in front again' -Condition $front | Out-Null
+        # Notepad's text box, given the keyboard focus: in front, Notepad
+        # may still have its tabs or menu focused, and the letters then
+        # never reach the text (the first run read '' with Start shut).
+        $findBox = {
+            $root = [Windows.Automation.AutomationElement]::FromHandle($hwnd)
+            foreach ($kind in [Windows.Automation.ControlType]::Document, [Windows.Automation.ControlType]::Edit) {
+                $cond = New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::ControlTypeProperty), $kind
+                $found = $root.FindFirst([Windows.Automation.TreeScope]::Descendants, $cond)
+                if ($found) { return $found }
+            }
+            return $null
+        }
+        $box = & $findBox
+        Assert ($null -ne $box) "Notepad's text box was not found"
+        $focused = {
+            $now = [Windows.Automation.AutomationElement]::FocusedElement
+            $null -ne $now -and [Windows.Automation.Automation]::Compare($now, $box)
+        }
+        try {
+            Wait-Until -TimeoutMs 3000 -What "Notepad's text box focused" -Condition { try { $box.SetFocus() } catch { }; & $focused } | Out-Null
+        } catch {
+            $now = [Windows.Automation.AutomationElement]::FocusedElement
+            throw "Notepad's text box would not take the focus (focused: $(if ($now) { "$($now.Current.ControlType.ProgrammaticName) in process $($now.Current.ProcessId)" } else { 'nothing' }))"
+        }
         foreach ($key in [byte[]](0x4B, 0x41, 0x4C, 0x45, 0x4F)) { # K A L E O
             [KaleoCi.Keys]::keybd_event($key, 0, 0, [UIntPtr]::Zero)
             [KaleoCi.Keys]::keybd_event($key, 0, 2, [UIntPtr]::Zero)
             Start-Sleep -Milliseconds 30
         }
         $read = {
-            $root = [Windows.Automation.AutomationElement]::FromHandle($hwnd)
-            $kinds = [Windows.Automation.ControlType]::Document, [Windows.Automation.ControlType]::Edit
-            foreach ($kind in $kinds) {
-                $cond = New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::ControlTypeProperty), $kind
-                $box = $root.FindFirst([Windows.Automation.TreeScope]::Descendants, $cond)
+            foreach ($box in @(& $findBox)) {
                 if (-not $box) { continue }
                 $pattern = $null
                 if ($box.TryGetCurrentPattern([Windows.Automation.TextPattern]::Pattern, [ref]$pattern)) { return $pattern.DocumentRange.GetText(-1).Trim() }
@@ -345,7 +365,15 @@ Record 'Killed with a Windows key down: the key is let go and typing gives plain
         $script:typed = $null
         try {
             Wait-Until -TimeoutMs 3000 -What 'Notepad holding the typed letters' -Condition { $script:typed = & $read; $script:typed -ceq 'kaleo' } | Out-Null
-        } catch { throw "typing after the kill gave '$script:typed', not plain letters 'kaleo'" }
+        } catch {
+            # Which: the letters went elsewhere, or acted as Windows
+            # shortcuts (Win+E opens Explorer, Win+K, Win+A a panel).
+            [uint32]$afterPid = 0
+            [void][KaleoCi.Keys]::GetWindowThreadProcessId([KaleoCi.Native]::GetForegroundWindow(), [ref]$afterPid)
+            $afterName = (Get-Process -Id $afterPid -ErrorAction SilentlyContinue).ProcessName
+            $win = "LWIN $([KaleoCi.Keys]::GetAsyncKeyState(0x5B) -lt 0), RWIN $([KaleoCi.Keys]::GetAsyncKeyState(0x5C) -lt 0)"
+            throw "typing after the kill gave '$script:typed', not plain letters 'kaleo' (in front after typing: $afterName; Windows keys down: $win)"
+        }
         Assert ((Get-Content (Join-Path (Split-Path $script:LogFile) 'watchdog.log') -Raw -ErrorAction SilentlyContinue) -match 'a Windows key was still down after the app ended; let go') 'the watchdog should log that it let a Windows key go'
     } finally {
         [KaleoCi.Keys]::keybd_event(0x5B, 0, 3, [UIntPtr]::Zero)
@@ -440,7 +468,7 @@ Record 'The page process keeps crashing: the app quits and the taskbar comes bac
             $new = @(Get-PageProcesses | ForEach-Object ProcessId)
             $new.Count -ge 1 -and @($new | Where-Object { $_ -in $old }).Count -eq 0
         } | Out-Null
-        # Reports within 2 s of the last crash count as the same crash.
+        # Let every web view hear of this crash before the next one.
         Start-Sleep -Milliseconds 2500
         Assert (-not $run.Process.HasExited) "the dock should keep running after crash $crash"
     }

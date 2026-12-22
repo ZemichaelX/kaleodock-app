@@ -13,8 +13,12 @@
 //! renderer (`dock::SHARED_RENDERER`) there is no other to move to. Each
 //! page then loads again in a new process and asks the core for its state,
 //! as on any load. Windows stay shown or hidden as they were. WebView2
-//! reports the ended process to every web view; `page_crash` leaves those
-//! reports to the recycle ([`ended_by_us`]).
+//! reports the ended process to every web view; only the exact processes
+//! the recycle ended, with its exit code, are its own and never count as
+//! crashes (`page_crash::recycle_ends`, `kaleo_core::page_crash::whose`).
+//! The recycle runs while the screen is dark or the dock covered, and waits
+//! until the reloaded dock page has drawn, so the dock is whole before
+//! anyone can see it again.
 //!
 //! If the dock comes back in sight meanwhile, the recycle still finishes
 //! (the old process usually exits within [`plan::SEEN_GRACE`]), and what
@@ -77,6 +81,8 @@ static BENCH_IDLE: AtomicBool = AtomicBool::new(false);
 const UI_WAIT: Duration = Duration::from_secs(2);
 /// How long the new page process gets before its memory is read.
 const AFTER_WAIT: Duration = Duration::from_secs(3);
+/// How long the recycle waits for the reloaded dock page to draw.
+const DRAW_WAIT: Duration = Duration::from_secs(10);
 
 /// What the wait for the old process heard.
 #[derive(Debug, Clone, Copy)]
@@ -184,7 +190,15 @@ pub fn sight_changed(app: &AppHandle, change: Change) {
     }
     let generation = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
     if let Some(due) = plan::due_in(after, lasted) {
-        look_after(app, due, generation, Overrides::default());
+        #[cfg(feature = "bench")]
+        let overrides = if crate::bench::recycle_on_lock() && after.dark() {
+            forced()
+        } else {
+            Overrides::default()
+        };
+        #[cfg(not(feature = "bench"))]
+        let overrides = Overrides::default();
+        look_after(app, due, generation, overrides);
         return;
     }
     // Back in sight: a recycle under way finishes, without waiting long.
@@ -343,7 +357,7 @@ async fn recycle(app: &AppHandle, overrides: Overrides) -> Result<(), &'static s
         // start. The bench's any-sight runs are in sight throughout and
         // wait as if not.
         Some(()) => {
-            *ENDED_AT.lock().unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
+            crate::page_crash::recycle_ends(&old);
             let _ = end.send(());
             let seen = !overrides.any_sight && !sight_now().0.unseen();
             Some(wait_gone(told, seen).await)
@@ -353,11 +367,33 @@ async fn recycle(app: &AppHandle, overrides: Overrides) -> Result<(), &'static s
         None => None,
     };
     BACK.lock().unwrap_or_else(PoisonError::into_inner).take();
+    let (drew, drawn) = oneshot::channel();
+    *DREW.lock().unwrap_or_else(PoisonError::into_inner) = Some(drew);
     // Every page that left goes back, whatever happened. If the UI thread
     // didn't answer, the blanking runs later, and this after it, in turn.
     let on_ui = app.clone();
+    let reloading = Instant::now();
     if app.run_on_main_thread(move || load_again(&on_ui)).is_err() {
         warn!("memory: the pages could not be sent back");
+    }
+    // The page must have drawn before anyone can see the dock again: logged,
+    // so a run (and a real lock) shows it did.
+    let drawn = tokio::time::timeout(DRAW_WAIT, drawn)
+        .await
+        .is_ok_and(|drew| drew.is_ok());
+    DREW.lock().unwrap_or_else(PoisonError::into_inner).take();
+    let drawn_ms = reloading.elapsed().as_millis();
+    let drawn_unseen = drawn && sight_now().0.unseen();
+    if drawn {
+        info!(
+            drawn_ms,
+            drawn_unseen, "memory: the reloaded dock page drew"
+        );
+    } else {
+        warn!(
+            "memory: the reloaded dock page hasn't drawn within {} s",
+            DRAW_WAIT.as_secs()
+        );
     }
 
     let Some(waited) = waited.filter(|waited| waited.gone) else {
@@ -502,8 +538,7 @@ fn list_renderers(
     controller: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Controller,
 ) -> Option<Vec<u32>> {
     use webview2_com::Microsoft::Web::WebView2::Win32::{
-        COREWEBVIEW2_PROCESS_KIND, COREWEBVIEW2_PROCESS_KIND_RENDERER, ICoreWebView2_2,
-        ICoreWebView2Environment8,
+        ICoreWebView2_2, ICoreWebView2Environment8,
     };
     use windows::core::Interface;
 
@@ -512,27 +547,7 @@ fn list_renderers(
     let core = unsafe { controller.CoreWebView2() }.ok()?;
     // SAFETY: as above, on the web view we just obtained.
     let environment = unsafe { core.cast::<ICoreWebView2_2>().ok()?.Environment() }.ok()?;
-    let environment = environment.cast::<ICoreWebView2Environment8>().ok()?;
-    // SAFETY: as above, on the environment we just obtained.
-    let infos = unsafe { environment.GetProcessInfos() }.ok()?;
-    let mut count = 0;
-    // SAFETY: on the collection WebView2 just returned; the out pointer is
-    // a local.
-    unsafe { infos.Count(&raw mut count) }.ok()?;
-    let mut pids = Vec::new();
-    for index in 0..count {
-        let (mut pid, mut kind) = (0, COREWEBVIEW2_PROCESS_KIND::default());
-        // SAFETY: as above, on an item of that collection.
-        let process = unsafe { infos.GetValueAtIndex(index) }.ok()?;
-        // SAFETY: as above; the out pointer is a local.
-        unsafe { process.ProcessId(&raw mut pid) }.ok()?;
-        // SAFETY: as above; the out pointer is a local.
-        unsafe { process.Kind(&raw mut kind) }.ok()?;
-        if kind == COREWEBVIEW2_PROCESS_KIND_RENDERER {
-            pids.push(u32::try_from(pid).ok()?);
-        }
-    }
-    Some(pids)
+    crate::page_crash::renderer_pids(&environment.cast::<ICoreWebView2Environment8>().ok()?)
 }
 
 /// The committed (private) bytes of `pids`, summed. `None` if there are
@@ -571,21 +586,15 @@ fn committed(pids: &[u32]) -> Option<u64> {
     Some(total)
 }
 
-/// When the recycle last ended the page process itself.
-static ENDED_AT: Mutex<Option<Instant>> = Mutex::new(None);
+/// While the recycle waits for the reloaded dock page to draw: tells it.
+static DREW: Mutex<Option<oneshot::Sender<()>>> = Mutex::new(None);
 
-/// Whether the recycle ended the page process lately, so a report of it
-/// ending is the recycle's own.
-pub fn ended_by_us() -> bool {
-    ENDED_AT
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .is_some_and(|at| at.elapsed() < plan::GONE_WITHIN * 2)
+/// The dock page drew again after the pages left (`dock::on_frame_drawn`).
+pub fn dock_drew_again() {
+    if let Some(drew) = DREW.lock().unwrap_or_else(PoisonError::into_inner).take() {
+        let _ = drew.send(());
+    }
 }
-
-/// The exit code the old page process is ended with: Chromium's "killed",
-/// so WebView2 reports it as ended, not crashed.
-const ENDED_CODE: u32 = 1;
 
 /// Once `ending` says every page has left, ends every process in `pids`,
 /// then tells `tell` once all have exited, or never if one is still there
@@ -627,7 +636,9 @@ fn watch_exit(
                     // SAFETY: the handle is open (opened above, with the
                     // right to end the process) until the loop below
                     // closes it.
-                    if let Err(err) = unsafe { TerminateProcess(handle, ENDED_CODE) } {
+                    let code = kaleo_core::page_crash::ENDED_CODE;
+                    // SAFETY: as above.
+                    if let Err(err) = unsafe { TerminateProcess(handle, code) } {
                         warn!(%err, "memory: the old page process could not be ended");
                     }
                 }
