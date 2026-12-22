@@ -40,8 +40,8 @@ const NAMES: Record<Exclude<WidgetKind, LocalKind>, string> = {
   nextEvent: "Next event",
 };
 
-/** One widget's face, by its kind. */
-function Widget({ item, calendar, core }: { item: WidgetView; calendar: CalendarView; core: WidgetsCore }) {
+/** One widget's face, by its kind. The library's previews draw it too. */
+export function Widget({ item, calendar, core }: { item: WidgetView; calendar: CalendarView; core: WidgetsCore }) {
   if (isLocal(item.kind)) return <LocalFace kind={item.kind} id={item.id} size={item.size} calendar={calendar} core={core.local} />;
   switch (item.kind) {
     case "date":
