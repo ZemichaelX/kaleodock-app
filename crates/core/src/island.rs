@@ -17,9 +17,11 @@
 //! - the window takes the pointer only while the pointer really is on the
 //!   surface's parts: the caller reads where it is and says so with every
 //!   event ([`Pointer::hit`], [`Pointer::sensed`]);
-//! - while the window takes it, the sensor guards the rest of the window
-//!   (everything that is not the surface). The moment the pointer comes
-//!   there, the window lets it through again, without the page;
+//! - while the window takes it, the sensor says the moment the pointer is
+//!   anywhere but on the surface, before Windows gives that move or press
+//!   to a window, and the window lets it through again first, without the
+//!   page. So nothing of ours ever takes a press beside the surface, and
+//!   no press is ever made up or sent again;
 //! - a page that leaves (a reload) has no surface until it says so again
 //!   ([`Pointer::reset`]).
 //!
@@ -28,13 +30,18 @@
 
 use crate::appbar::Rect;
 
-/// Watches parts of the screen for the pointer. The app gives the Island
-/// one (a window of its own kind that draws nothing).
+/// Watches the pointer for the Island. The app gives the Island one.
 pub trait Sensor {
-    /// Watch `parts` (screen pixels), in place of any watched before, from
-    /// above the Island's own window. The sensor says when the pointer
-    /// comes onto them, once.
+    /// The Island's window lets the pointer through: watch `parts` (the
+    /// surface, screen pixels) in place of anything watched before, and
+    /// say when the pointer comes onto them, once.
     fn arm(&mut self, parts: &[Rect]);
+    /// The Island's window takes the pointer, on `surface`: say the moment
+    /// the pointer is anywhere else, and say it before Windows has given
+    /// that move or press to a window, so the Island's window can let it
+    /// through first. `around` is the rest of the Island's window, to
+    /// watch as well in case the first way fails.
+    fn guard(&mut self, surface: &[Rect], around: &[Rect]);
     /// Stop watching.
     fn disarm(&mut self);
 }
@@ -49,8 +56,12 @@ pub enum Hold {
     /// parts, the surface (screen pixels).
     Watching(Vec<Rect>),
     /// The pointer is on the surface: the window takes it, and the sensor
-    /// guards these parts, the rest of the window (screen pixels).
-    Taking(Vec<Rect>),
+    /// says when the pointer is off `surface`; `around` is the rest of the
+    /// window (both in screen pixels).
+    Taking {
+        surface: Vec<Rect>,
+        around: Vec<Rect>,
+    },
 }
 
 /// What a sensor event meant.
@@ -90,10 +101,11 @@ impl Pointer {
         self.hold()
     }
 
-    /// The sensor saw the pointer come onto what it watches, and the
-    /// pointer is now at `at`. Watching the surface, that is the pointer
-    /// arriving: the window takes it. Guarding the rest of the window, it
-    /// is the pointer leaving: the window lets it through again.
+    /// The sensor says the pointer is at `at` (or is about to be: a move
+    /// Windows has not given to a window yet). Watching the surface, that
+    /// is the pointer arriving: the window takes it. While the window
+    /// takes the pointer, it is the pointer leaving the surface: the
+    /// window lets it through again.
     pub fn sensed(&mut self, at: (i32, i32)) -> (Hold, Sensed) {
         if !self.shown || self.parts.is_empty() {
             return (self.hold(), Sensed::Nothing);
@@ -147,7 +159,10 @@ impl Pointer {
             return Hold::Through;
         }
         match self.frame {
-            Some(frame) if self.on => Hold::Taking(outside(frame, &self.parts)),
+            Some(frame) if self.on => Hold::Taking {
+                surface: self.parts.clone(),
+                around: outside(frame, &self.parts),
+            },
             _ => Hold::Watching(self.parts.clone()),
         }
     }
@@ -170,7 +185,7 @@ pub fn outside(frame: Rect, parts: &[Rect]) -> Vec<Rect> {
 /// The surface's `parts` as spans across the screen: each run of parts
 /// that touch or overlap from left to right, as (left, right). One span is
 /// one capsule; two are a split, with the gap between them. For the log:
-/// CI aims at the gap (scripts/ci/island-pointer.ps1).
+/// CI aims by it (scripts/ci/island-pointer.ps1).
 #[must_use]
 pub fn spans(parts: &[Rect]) -> Vec<(i32, i32)> {
     let mut edges: Vec<(i32, i32)> = parts.iter().map(|part| (part.left, part.right)).collect();
@@ -338,6 +353,14 @@ mod tests {
         pointer
     }
 
+    /// Taking the pointer on `surface` in the tests' window.
+    fn taking(surface: &[Rect]) -> Hold {
+        Hold::Taking {
+            surface: surface.to_vec(),
+            around: outside(FRAME, surface),
+        }
+    }
+
     fn area(rects: &[Rect]) -> i64 {
         rects
             .iter()
@@ -363,14 +386,11 @@ mod tests {
         assert_eq!(pointer.hit(pill(), false, AWAY), Hold::Watching(pill()));
         let (hold, sensed) = pointer.sensed(ON);
         assert_eq!(sensed, Sensed::Came);
-        assert_eq!(hold, Hold::Taking(outside(FRAME, &pill())));
+        assert_eq!(hold, taking(&pill()));
         // The page sees it and grows: still taking, guarding around the
         // larger parts.
         let hover = vec![rect(810, 16, 1190, 124)];
-        assert_eq!(
-            pointer.hit(hover.clone(), true, ON),
-            Hold::Taking(outside(FRAME, &hover))
-        );
+        assert_eq!(pointer.hit(hover.clone(), true, ON), taking(&hover));
         // The pointer left the surface: clicks pass again, the sensor
         // watches the surface as it is now.
         assert_eq!(
@@ -434,7 +454,7 @@ mod tests {
     #[test]
     fn hiding_the_window_lets_everything_through_and_forgets_the_pointer() {
         let mut pointer = shown();
-        assert!(matches!(pointer.hit(pill(), true, ON), Hold::Taking(_)));
+        assert!(matches!(pointer.hit(pill(), true, ON), Hold::Taking { .. }));
         // A full-screen app came to the front.
         assert_eq!(pointer.shown(false), Hold::Through);
         // Back: the pointer is not assumed to be where it was.
