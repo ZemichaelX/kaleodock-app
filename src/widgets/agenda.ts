@@ -1,0 +1,184 @@
+import type { AgendaView } from "../ipc/bindings";
+import { localesOf, shortTimeFormatter } from "../tray/clock";
+
+/** The Island shows an event from this long before it starts (docs/island-2.md). */
+export const SOON = 30 * 60_000;
+/** It stays as "Now" for this long after the start. */
+export const NOW_FOR = 5 * 60_000;
+/** Above a running timer from this long before the start. */
+export const CLOSE = 5 * 60_000;
+
+const DAY = 24 * 3_600_000;
+
+/** One event as the widget and the Island use it. */
+export interface AgendaEvent {
+  title: string;
+  startMs: number;
+  endMs: number;
+  allDay: boolean;
+  location: string | null;
+  notes: string | null;
+}
+
+/** The calendar's events with their times; one without a start is dropped. */
+export function eventsOf(view: AgendaView | null): AgendaEvent[] {
+  return (view?.events ?? []).flatMap((event) =>
+    event.startMs === null
+      ? []
+      : [
+          {
+            title: event.title,
+            startMs: event.startMs,
+            endMs: event.endMs ?? event.startMs,
+            allDay: event.allDay,
+            location: event.location ?? null,
+            notes: event.notes ?? null,
+          },
+        ],
+  );
+}
+
+/** When an event can be said to be over: its end, or a moment after a start-only event begins. */
+function over(event: AgendaEvent): number {
+  return Math.max(event.endMs, event.startMs + NOW_FOR);
+}
+
+/**
+ * The event that is on or comes next. All-day events never count: a
+ * birthday would be "now" all day.
+ */
+export function nextEvent(
+  events: readonly AgendaEvent[],
+  now: number,
+): AgendaEvent | null {
+  let best: AgendaEvent | null = null;
+  for (const event of events) {
+    if (event.allDay || over(event) <= now) continue;
+    if (!best || event.startMs < best.startMs) best = event;
+  }
+  return best;
+}
+
+/** The timed events that start after `event`, in order. */
+export function laterEvents(
+  events: readonly AgendaEvent[],
+  event: AgendaEvent,
+): AgendaEvent[] {
+  return events
+    .filter(
+      (other) =>
+        !other.allDay && other !== event && other.startMs >= event.startMs,
+    )
+    .sort((a, b) => a.startMs - b.startMs);
+}
+
+/** Whole local days from `now`'s date to `time`'s. */
+function daysApart(now: number, time: number): number {
+  const a = new Date(now);
+  const b = new Date(time);
+  const start = Date.UTC(a.getFullYear(), a.getMonth(), a.getDate());
+  const end = Date.UTC(b.getFullYear(), b.getMonth(), b.getDate());
+  return Math.round((end - start) / DAY);
+}
+
+/** How a time reads in the user's regional format. */
+export interface Words {
+  time: (date: Date) => string;
+  weekday: (date: Date) => string;
+}
+
+export function wordsFor(locale: string, hour12: boolean): Words {
+  const time = shortTimeFormatter({ locale, hour12, seconds: false });
+  const weekday = new Intl.DateTimeFormat(localesOf(locale), {
+    weekday: "long",
+  });
+  return { time, weekday: (date) => weekday.format(date) };
+}
+
+/** "Today", "Tomorrow" or the weekday. */
+export function dayWord(words: Words, time: number, now: number): string {
+  const apart = daysApart(now, time);
+  if (apart === 0) return "Today";
+  if (apart === 1) return "Tomorrow";
+  return words.weekday(new Date(time));
+}
+
+/** "Now", "In 48 min", "In 2 h 10 min", "Tomorrow" or the weekday. */
+export function untilWord(
+  words: Words,
+  event: AgendaEvent,
+  now: number,
+): string {
+  if (event.startMs <= now) return "Now";
+  const minutes = Math.ceil((event.startMs - now) / 60_000);
+  if (minutes < 60) return `In ${String(minutes)} min`;
+  if (daysApart(now, event.startMs) > 0)
+    return dayWord(words, event.startMs, now);
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return rest === 0
+    ? `In ${String(hours)} h`
+    : `In ${String(hours)} h ${String(rest)} min`;
+}
+
+/** "22:15 to 23:00", or the start alone when the event has no length. */
+export function span(words: Words, event: AgendaEvent): string {
+  const start = words.time(new Date(event.startMs));
+  return event.endMs > event.startMs
+    ? `${start} to ${words.time(new Date(event.endMs))}`
+    : start;
+}
+
+/** "Then free until 11:00 tomorrow", after the event ends. */
+export function freeAfter(
+  words: Words,
+  events: readonly AgendaEvent[],
+  event: AgendaEvent,
+): string {
+  const end = Math.max(event.endMs, event.startMs);
+  const next = events
+    .filter((other) => !other.allDay && other.startMs >= end && other !== event)
+    .reduce<AgendaEvent | null>(
+      (best, other) => (!best || other.startMs < best.startMs ? other : best),
+      null,
+    );
+  if (!next) return "Then free all week";
+  const time = words.time(new Date(next.startMs));
+  if (next.startMs === end) return "Then straight into the next";
+  const apart = daysApart(end, next.startMs);
+  if (apart === 0) return `Then free until ${time}`;
+  if (apart === 1) return `Then free until ${time} tomorrow`;
+  return `Then free until ${words.weekday(new Date(next.startMs))}, ${time}`;
+}
+
+/**
+ * The Island's Next event (docs/island-2.md, section 2): from 30 minutes
+ * before it starts until 5 minutes after, while it hasn't ended.
+ */
+export function islandEvent(
+  events: readonly AgendaEvent[],
+  now: number,
+): AgendaEvent | null {
+  for (const event of [...events].sort((a, b) => a.startMs - b.startMs)) {
+    if (event.allDay) continue;
+    if (now < event.startMs - SOON) return null;
+    if (now < event.startMs + NOW_FOR && now < over(event)) return event;
+  }
+  return null;
+}
+
+/** When what `islandEvent` returns can next change: a start, the 5 minutes after it, or the next minute. */
+export function nextChange(
+  events: readonly AgendaEvent[],
+  now: number,
+): number | null {
+  const live = islandEvent(events, now);
+  if (live) return (Math.floor(now / 60_000) + 1) * 60_000;
+  let soonest: number | null = null;
+  for (const event of events) {
+    if (event.allDay) continue;
+    const at = event.startMs - SOON;
+    if (at > now && (soonest === null || at < soonest)) soonest = at;
+  }
+  return soonest;
+}

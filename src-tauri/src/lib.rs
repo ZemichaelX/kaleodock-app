@@ -21,6 +21,8 @@ mod apps;
 #[cfg(all(windows, feature = "bench"))]
 mod bench;
 #[cfg(windows)]
+mod calendar;
+#[cfg(windows)]
 mod dock;
 #[cfg(windows)]
 mod flyout;

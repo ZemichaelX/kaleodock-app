@@ -279,6 +279,17 @@ export const commands = {
 	 *  Weather widget, and no more often than MET's answers allow.
 	 */
 	readWeather: (latitude: number | null, longitude: number | null, options?: InvokeOptions) => __TAURI_INVOKE<WeatherView_Serialize | null>("read_weather", { latitude, longitude }, options),
+	/**  The calendar as it stands; then it follows `AgendaChanged`. */
+	readAgenda: (options?: InvokeOptions) => __TAURI_INVOKE<AgendaView_Serialize>("read_agenda", undefined, options),
+	/**
+	 *  Reads the calendar at `link` and keeps the link if it is one. `null`
+	 *  when it didn't load, and nothing changed.
+	 */
+	connectCalendar: (link: string, options?: InvokeOptions) => __TAURI_INVOKE<AgendaView_Serialize | null>("connect_calendar", { link }, options),
+	/**  The link on the clipboard, if it holds one ("Paste calendar link"). */
+	pasteCalendarLink: (options?: InvokeOptions) => __TAURI_INVOKE<string | null>("paste_calendar_link", undefined, options),
+	/**  Forgets the calendar link and its events. */
+	removeCalendar: (options?: InvokeOptions) => __TAURI_INVOKE<void>("remove_calendar", undefined, options),
 	/**
 	 *  Cities whose name starts with `query`, from the list in the app: the
 	 *  search never goes online.
@@ -329,6 +340,7 @@ export const commands = {
 
 /** Events */
 export const events = {
+	agendaChanged: makeEvent<AgendaChanged_Serialize, AgendaChanged_Deserialize>("agenda-changed"),
 	appIconsAdded: makeEvent<AppIconsAdded, AppIconsAdded>("app-icons-added"),
 	appsChanged: makeEvent<AppsChanged, AppsChanged>("apps-changed"),
 	controlChanged: makeEvent<ControlChanged_Serialize, ControlChanged_Deserialize>("control-changed"),
@@ -351,6 +363,74 @@ export const events = {
 };
 
 /* Types */
+/**  The calendar was read again, set or removed. */
+export type AgendaChanged = AgendaChanged_Serialize | AgendaChanged_Deserialize;
+
+/**  The calendar was read again, set or removed. */
+export type AgendaChanged_Deserialize = AgendaView_Deserialize;
+
+/**  The calendar was read again, set or removed. */
+export type AgendaChanged_Serialize = AgendaView_Serialize;
+
+/**  One event from the user's calendar, as it happens on this PC. */
+export type AgendaEvent = AgendaEvent_Serialize | AgendaEvent_Deserialize;
+
+/**  One event from the user's calendar, as it happens on this PC. */
+export type AgendaEvent_Deserialize = {
+	title: string,
+	/**  ms since 1970. */
+	startMs: number | null,
+	endMs: number | null,
+	allDay: boolean,
+	location?: string | null,
+	notes?: string | null,
+};
+
+/**  One event from the user's calendar, as it happens on this PC. */
+export type AgendaEvent_Serialize = {
+	title: string,
+	/**  ms since 1970. */
+	startMs: number | null,
+	endMs: number | null,
+	allDay: boolean,
+	location: string | null,
+	notes: string | null,
+};
+
+/**
+ *  The calendar behind Next event: whether a link is set, its name, and
+ *  its events from a day back to a week ahead, in order.
+ */
+export type AgendaView = AgendaView_Serialize | AgendaView_Deserialize;
+
+/**
+ *  The calendar behind Next event: whether a link is set, its name, and
+ *  its events from a day back to a week ahead, in order.
+ */
+export type AgendaView_Deserialize = {
+	connected: boolean,
+	name?: string | null,
+	/**  When it was last read, ms since 1970; 0 before the first read. */
+	updatedMs: number | null,
+	/**  The last read failed; the events are the ones read before. */
+	failed: boolean,
+	events: AgendaEvent_Deserialize[],
+};
+
+/**
+ *  The calendar behind Next event: whether a link is set, its name, and
+ *  its events from a day back to a week ahead, in order.
+ */
+export type AgendaView_Serialize = {
+	connected: boolean,
+	name: string | null,
+	/**  When it was last read, ms since 1970; 0 before the first read. */
+	updatedMs: number | null,
+	/**  The last read failed; the events are the ones read before. */
+	failed: boolean,
+	events: AgendaEvent_Serialize[],
+};
+
 /**
  *  A click on an app (`docs/dock-behaviour.md`): the core reads Windows
  *  as it is when the click lands and does what the taskbar would.
@@ -1496,7 +1576,7 @@ export type WeatherView_Serialize = {
 };
 
 /**  A widget kind, as the UI sees it. */
-export type WidgetKind = "date" | "analogClock" | "weekNumber" | "memory" | "cpu" | "battery" | "keepAwake" | "stopwatch" | "recycleBin" | "nowPlaying" | "focus" | "weather";
+export type WidgetKind = "date" | "analogClock" | "weekNumber" | "memory" | "cpu" | "battery" | "keepAwake" | "stopwatch" | "recycleBin" | "nowPlaying" | "focus" | "weather" | "nextEvent";
 
 /**  A widget size: S 164 x 164, M 344 x 164, L 344 x 344 (DIP). */
 export type WidgetSize = "S" | "M" | "L";
