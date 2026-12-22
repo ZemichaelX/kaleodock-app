@@ -18,25 +18,31 @@ use std::time::{Duration, Instant};
 use tracing::{info, warn};
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::SystemInformation::GetTickCount;
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT,
-    KEYEVENTF_KEYUP, SendInput, VIRTUAL_KEY, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
+    KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, SendInput, VIRTUAL_KEY, VK_CONTROL, VK_LWIN, VK_MENU,
+    VK_RWIN, VK_SHIFT,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, DispatchMessageW, GetMessageW, HC_ACTION, HHOOK, KBDLLHOOKSTRUCT, KillTimer,
-    LLKHF_INJECTED, LLKHF_UP, MSG, PM_NOREMOVE, PeekMessageW, PostThreadMessageW, SetTimer,
-    SetWindowsHookExW, UnhookWindowsHookEx, WH_KEYBOARD_LL, WM_QUIT,
+    LLKHF_EXTENDED, LLKHF_INJECTED, LLKHF_UP, MSG, PM_NOREMOVE, PeekMessageW, PostThreadMessageW,
+    SetTimer, SetWindowsHookExW, UnhookWindowsHookEx, WH_KEYBOARD_LL, WM_QUIT,
 };
 
 use crate::alt_tab::{ANSWER_WITHIN, AltKeys, AltVerdict, SwitchKey};
-use crate::shortcuts::{Held, Keys, MASK_KEY, Shortcut, Verdict};
+use crate::shortcuts::{Handover, Held, Hold, Keys, MASK_KEY, Shortcut, Verdict};
 
 /// Marks the key presses the hook makes itself, so it lets them by.
 const OURS: usize = 0x4B44_4B59; // "KDKY"
 /// How long installing may take before the dock goes on without it.
 const INSTALL_WAIT: Duration = Duration::from_secs(2);
 const VK_TAB: u16 = 0x09;
+/// Asked this long after a key went in, the hook has likely been passed
+/// over: Windows waits a few hundred milliseconds for a low-level hook,
+/// then hands the key on as if the hook had let it by.
+const LATE_MS: u32 = 200;
 
 /// What the hook hands on: a taskbar shortcut, or a key for Kaleo's
 /// Alt+Tab switcher.
@@ -71,6 +77,8 @@ thread_local! {
     static KEYS: Cell<Keys> = Cell::new(Keys::default());
     /// The hook thread's view of Alt and the switcher.
     static ALT: Cell<AltKeys> = Cell::new(AltKeys::default());
+    /// A Windows key's release the hook swapped for its own, on its way.
+    static HANDOVER: Cell<Handover> = Cell::new(Handover::default());
     /// The timer that hands Alt+Tab to Windows if the switcher isn't
     /// shown in time.
     static ANSWER_TIMER: Cell<usize> = const { Cell::new(0) };
@@ -188,8 +196,38 @@ unsafe extern "system" fn keyboard_proc(code: i32, wparam: WPARAM, lparam: LPARA
         // KBDLLHOOKSTRUCT, valid for the call.
         let event = unsafe { &*(lparam.0 as *const KBDLLHOOKSTRUCT) };
         let ours = event.flags.contains(LLKHF_INJECTED) && event.dwExtraInfo == OURS;
+        let up = event.flags.contains(LLKHF_UP);
+        if ours && up && is_windows_key(event.vkCode) {
+            HANDOVER.with(|cell| {
+                let mut handover = cell.get();
+                handover.arrived();
+                cell.set(handover);
+            });
+        }
         if !ours {
-            let up = event.flags.contains(LLKHF_UP);
+            // Said without the key: only that Windows asked late, and how
+            // late, so a key that reached Windows unanswered can be told
+            // from one the hook let by.
+            // SAFETY: plain call.
+            let late_ms = unsafe { GetTickCount() }.wrapping_sub(event.time);
+            if late_ms >= LATE_MS {
+                warn!(
+                    late_ms,
+                    "shortcuts: Windows asked the keyboard hook late; it may have passed a key on"
+                );
+            }
+            // Behind a swapped release still on its way: sent again so it
+            // lands after it (never for more than HANDOVER_LIMIT).
+            let mut handover = HANDOVER.with(Cell::get);
+            let hold = handover.key(Instant::now());
+            if hold == Hold::SendAgain {
+                if send_again(event) {
+                    HANDOVER.with(|cell| cell.set(handover));
+                    return LRESULT(1);
+                }
+                handover.give_up();
+            }
+            HANDOVER.with(|cell| cell.set(handover));
             if let Some(result) = alt_tab(event.vkCode, up) {
                 return result;
             }
@@ -203,7 +241,19 @@ unsafe extern "system" fn keyboard_proc(code: i32, wparam: WPARAM, lparam: LPARA
                     press(Pressed::Shortcut(shortcut));
                     return LRESULT(1);
                 }
-                Verdict::MaskThenPass => mask(),
+                Verdict::MaskThenPass => {
+                    // The mask goes in ahead of this very release, in one
+                    // batch, so no other key can land between them.
+                    if masked_release(event.vkCode) {
+                        HANDOVER.with(|cell| {
+                            let mut handover = cell.get();
+                            handover.sent(Instant::now());
+                            cell.set(handover);
+                        });
+                        return LRESULT(1);
+                    }
+                    mask();
+                }
             }
         }
     }
@@ -329,6 +379,99 @@ fn mask() {
     send_keys(VIRTUAL_KEY(MASK_KEY));
 }
 
+fn is_windows_key(vk: u32) -> bool {
+    vk == u32::from(VK_LWIN.0) || vk == u32::from(VK_RWIN.0)
+}
+
+/// Sends `event` again, as it came (key, scan code, press or release,
+/// extended, its sender's mark), so it lands behind what the hook just
+/// sent. False when Windows didn't take it.
+fn send_again(event: &KBDLLHOOKSTRUCT) -> bool {
+    let (Ok(vk), Ok(scan)) = (u16::try_from(event.vkCode), u16::try_from(event.scanCode)) else {
+        return false;
+    };
+    let mut flags = KEYBD_EVENT_FLAGS(0);
+    if event.flags.contains(LLKHF_UP) {
+        flags |= KEYEVENTF_KEYUP;
+    }
+    if event.flags.contains(LLKHF_EXTENDED) {
+        flags |= KEYEVENTF_EXTENDEDKEY;
+    }
+    let input = [INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: VIRTUAL_KEY(vk),
+                wScan: scan,
+                dwFlags: flags,
+                dwExtraInfo: event.dwExtraInfo,
+                ..Default::default()
+            },
+        },
+    }];
+    // SAFETY: one valid INPUT of the size passed.
+    let sent = unsafe {
+        SendInput(
+            &input,
+            i32::try_from(std::mem::size_of::<INPUT>()).unwrap_or(0),
+        )
+    };
+    sent == 1
+}
+
+/// Sends the mask key's press and release and then the Windows key's
+/// release `vk` (`VK_LWIN` or `VK_RWIN`), as one batch marked as ours, in
+/// place of the release the hook is holding. Sent from the hook while that
+/// release waits, the mask alone would come after it (a macro key or typing
+/// tool sends the shortcut's keys in one burst), and Start would open. Keys
+/// already queued behind the real release are sent again behind this one
+/// ([`Handover`], never held past `HANDOVER_LIMIT`). Nothing waits on a
+/// timer or another thread: the swap happens inside this one call on the
+/// hook's own thread, and if that thread ever stalls, Windows passes keys
+/// on by itself. False when Windows took none of it, so the real release
+/// goes on as before; it then takes the mask sent after it.
+fn masked_release(vk: u32) -> bool {
+    let Ok(vk) = u16::try_from(vk) else {
+        return false;
+    };
+    let key = |vk: u16, flags: KEYBD_EVENT_FLAGS| INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: VIRTUAL_KEY(vk),
+                dwFlags: flags,
+                dwExtraInfo: OURS,
+                ..Default::default()
+            },
+        },
+    };
+    let inputs = [
+        key(MASK_KEY, KEYBD_EVENT_FLAGS(0)),
+        key(MASK_KEY, KEYEVENTF_KEYUP),
+        key(vk, KEYEVENTF_KEYUP | KEYEVENTF_EXTENDEDKEY),
+    ];
+    // SAFETY: three valid INPUTs of the size passed.
+    let sent = unsafe {
+        SendInput(
+            &inputs,
+            i32::try_from(std::mem::size_of::<INPUT>()).unwrap_or(0),
+        )
+    };
+    match sent {
+        3 => true,
+        0 => {
+            warn!("shortcuts: Windows refused the masked release; the real one goes on");
+            false
+        }
+        // Part of the batch went in: the Windows key's release didn't, so
+        // the real one must still go on.
+        _ => {
+            warn!(sent, "shortcuts: Windows took part of the masked release");
+            false
+        }
+    }
+}
+
 /// Presses and releases `vk`, marked as ours so the hook lets it by.
 fn send_keys(vk: VIRTUAL_KEY) {
     let key = |flags: KEYBD_EVENT_FLAGS| INPUT {
@@ -351,6 +494,6 @@ fn send_keys(vk: VIRTUAL_KEY) {
         )
     };
     if sent != 2 {
-        warn!(vk = vk.0, "shortcuts: Windows refused a key the hook sent");
+        warn!("shortcuts: Windows refused a key the hook sent");
     }
 }

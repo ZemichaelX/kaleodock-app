@@ -708,10 +708,12 @@ $scenarios['preview-close'] = @{
         Expect ([KaleoCi.Matrix]::IsWindow($one)) 'ProbeTwo 1 is still open'
         $left = @(Get-Process ProbeTwo -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
         Expect ($left.Count -eq $pids.Count -and $left[0] -eq $pids[0]) "ProbeTwo still runs ($($pids -join ',') before, $($left -join ',') after)"
+        # Held longer than the previews' 250 ms close: the card shrinking
+        # from under the still pointer must not close it.
         Wait-Stable {
             $names = @(Get-PreviewButtons | ForEach-Object { $_.Current.Name } | Where-Object { $_ -match '^Show ' })
             $names.Count -eq 1 -and $names[0] -eq 'Show ProbeTwo 1'
-        } "only ProbeTwo 1's tile is left (previews: $((Get-PreviewButtons | ForEach-Object { $_.Current.Name }) -join ' | '))" 3000 200
+        } "only ProbeTwo 1's tile is left (previews: $((Get-PreviewButtons | ForEach-Object { $_.Current.Name }) -join ' | '))" 3000 600
         Move-Pointer 0 0
         Wait-Stable { -not (Test-PreviewsShown) } 'the previews close once the pointer leaves' 3000 100
     }
@@ -812,7 +814,10 @@ function Wait-ShortcutsTaken {
     } | Out-Null
 }
 
-# The dock's apps in slot order (Win+1 is the first), Start left out.
+# The dock's apps in slot order (Win+1 is the first), Start and Search left
+# out, as the dock counts them (keysTo.ts, apps' slots): an app's own name
+# always has its state after a comma, so only those two buttons are named
+# exactly 'Start' or 'Search'.
 function Get-AppSlots {
     $hwnd = Get-DockHwnd
     if ($hwnd -eq [IntPtr]::Zero) { return @() }
@@ -821,7 +826,7 @@ function Get-AppSlots {
     $list = $Uia::FromHandle($hwnd).FindFirst($Tree::Descendants, (New-Object Windows.Automation.AndCondition($named, $isList)))
     if ($null -eq $list) { return @() }
     $button = New-Object Windows.Automation.PropertyCondition($Uia::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
-    return @($list.FindAll($Tree::Descendants, $button) | Where-Object { $_.Current.Name -ne 'Start' } | ForEach-Object { Get-AppName $_ })
+    return @($list.FindAll($Tree::Descendants, $button) | Where-Object { $_.Current.Name -ne 'Start' -and $_.Current.Name -ne 'Search' } | ForEach-Object { Get-AppName $_ })
 }
 
 function Get-Slot([string]$Name) {
@@ -838,7 +843,7 @@ function Press-WinSlot([int]$Slot, [string]$What, [scriptblock]$Outcome) {
     $since = Get-LogLength
     Send-Keys ([byte[]](0x5B, (0x30 + $digit)))
     Wait-Stable $Outcome "Win+$digit $What"
-    Expect (-not (Test-StartOpen)) "Start opened after Win+$digit ($([KaleoCi.StartMenu]::Describe()))"
+    Expect-StartShut "Win+$digit"
     Wait-Until -TimeoutMs 3000 -What "the dock logging Win+$digit for slot $Slot" -Condition {
         (Read-LogSince $since) -match "shortcuts: Win\+N slot=$Slot\b"
     } | Out-Null
@@ -890,11 +895,38 @@ $scenarios['win-t'] = @{
         Wait-Focused $slots[0] "Win+T puts focus on the first app ($($slots[0]))"
         Send-Keys ([byte[]](0x5B, 0x54))
         Wait-Focused $slots[1] "Win+T again moves focus to the second app ($($slots[1]))"
-        Expect (-not (Test-StartOpen)) "Start opened after Win+T ($([KaleoCi.StartMenu]::Describe()))"
+        Expect-StartShut 'Win+T'
         Expect ((Get-Front) -eq (Get-DockHwnd)) "the dock keeps the keyboard (in front: $(Describe (Get-Front)))"
         Wait-Until -TimeoutMs 3000 -What 'the dock logging Win+T' -Condition { (Read-LogSince $since) -match 'shortcuts: Win\+T' } | Out-Null
         Send-Keys ([byte[]](0x1B))
         Wait-Stable { Test-InFront $a } 'Esc gives the keyboard back to ProbeA' 3000 200
+    }
+}
+
+# Every Windows shortcut the dock takes, sent as a burst and at a person's
+# pace: Start never opens after any of them (the dock masks the Windows
+# key's release, in one batch with it).
+$scenarios['win-keys-no-start'] = @{
+    Apps = @('ProbeA')
+    Setup = { Wait-ShortcutsTaken }
+    Run = {
+        param($n)
+        $a = Get-Window 'ProbeA 1'
+        $digit = (Get-Slot 'ProbeA') % 10
+        $keys = [ordered]@{
+            "Win+$digit" = [byte[]](0x5B, (0x30 + $digit))
+            'Win+T' = [byte[]](0x5B, 0x54)
+            'Win+B' = [byte[]](0x5B, 0x42)
+            'Win+Alt+D' = [byte[]](0x5B, 0x12, 0x44)
+        }
+        foreach ($name in $keys.Keys) {
+            foreach ($gap in 0, 40) {
+                Set-Front $a
+                Send-KeysPaced $keys[$name] $gap
+                Expect-StartShut "$name ($(if ($gap) { 'paced' } else { 'burst' }))"
+                Send-Keys ([byte[]](0x1B))
+            }
+        }
     }
 }
 
@@ -1172,7 +1204,9 @@ function Wait-SearchFirst([string]$Pattern, [string]$What) {
     $script:options = @()
     try {
         Wait-Until -TimeoutMs 3000 -What $What -Condition {
-            $script:options = Get-SearchOptions
+            # @(): one option comes back as a bare string, and [0] of a
+            # string is its first character.
+            $script:options = @(Get-SearchOptions)
             $script:options.Count -gt 0 -and $script:options[0] -match $Pattern
         } | Out-Null
     } catch {
@@ -1873,6 +1907,33 @@ function Get-StoreAppWindow { [KaleoCi.Native]::FindWindowW('ApplicationFrameWin
 
 function Test-StartOpen { [KaleoCi.StartMenu]::IsOpen() }
 
+# Start must stay shut for a whole second after a Windows shortcut the dock
+# took: a lone Windows key release reaching Windows opens it a few hundred
+# ms later, so one look at once would miss it.
+function Expect-StartShut([string]$After) {
+    $until = [DateTime]::UtcNow.AddMilliseconds(1000)
+    while ([DateTime]::UtcNow -lt $until) {
+        Expect (-not (Test-StartOpen)) "Start opened after $After ($([KaleoCi.StartMenu]::Describe()))"
+        Start-Sleep -Milliseconds 25
+    }
+}
+
+# Presses `Keys` in order and lets go in reverse, $GapMs between each event:
+# 0 is a burst (a macro key, AutoHotkey or a Stream Deck), 40 a person.
+function Send-KeysPaced([byte[]]$Keys, [int]$GapMs) {
+    $extended = { param($key) if ($key -eq 0x5B -or ($key -ge 0x25 -and $key -le 0x28)) { 1 } else { 0 } }
+    foreach ($key in $Keys) {
+        [KaleoCi.Matrix]::keybd_event($key, 0, (& $extended $key), [UIntPtr]::Zero)
+        if ($GapMs) { Start-Sleep -Milliseconds $GapMs }
+    }
+    $up = [byte[]]$Keys.Clone()
+    [array]::Reverse($up)
+    foreach ($key in $up) {
+        [KaleoCi.Matrix]::keybd_event($key, 0, ((& $extended $key) -bor 2), [UIntPtr]::Zero)
+        if ($GapMs) { Start-Sleep -Milliseconds $GapMs }
+    }
+}
+
 # After a failed run: Start left open would keep every later window from
 # the front, so one failure would fail the rest. Esc closes it.
 function Close-Start {
@@ -1892,6 +1953,76 @@ function Close-PreviewsAndMenus {
 }
 
 # --- Run -------------------------------------------------------------------
+
+# What gets past the dock's keyboard hook. This hook goes in before the
+# dock starts, so Windows calls it after the dock's: it sees only the keys
+# the dock let by (and the dock's own, marked), with the Windows, Alt,
+# Shift and Ctrl state as Windows has it then. Printed when a Windows-key
+# scenario fails, to tell "the dock passed the key on" from "the dock was
+# never asked". The keys are the test's own; the dock itself logs none.
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Threading;
+namespace KaleoCi {
+public static class PassedKeys {
+    [StructLayout(LayoutKind.Sequential)]
+    struct KbdLl { public uint Vk, Scan, Flags, Time; public UIntPtr Extra; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct Msg { public IntPtr Hwnd; public uint Message; public IntPtr W, L; public uint Time; public int X, Y; }
+    delegate IntPtr HookProc(int code, IntPtr w, IntPtr l);
+    [DllImport("user32.dll", SetLastError = true)] static extern IntPtr SetWindowsHookExW(int id, HookProc proc, IntPtr module, uint thread);
+    [DllImport("user32.dll")] static extern IntPtr CallNextHookEx(IntPtr hook, int code, IntPtr w, IntPtr l);
+    [DllImport("user32.dll")] static extern int GetMessageW(out Msg msg, IntPtr hwnd, uint min, uint max);
+    [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vk);
+    [DllImport("kernel32.dll")] static extern uint GetTickCount();
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr LoadLibraryW(string name);
+    const int Size = 256;
+    static readonly string[] seen = new string[Size];
+    static int next;
+    static HookProc keep;
+    static IntPtr hook;
+    public static bool Start() {
+        var ready = new ManualResetEventSlim();
+        var thread = new Thread(() => {
+            keep = OnKey;
+            hook = SetWindowsHookExW(13, keep, LoadLibraryW("user32.dll"), 0);
+            ready.Set();
+            Msg msg;
+            while (GetMessageW(out msg, IntPtr.Zero, 0, 0) > 0) { }
+        });
+        thread.IsBackground = true;
+        thread.Priority = ThreadPriority.Highest;
+        thread.Start();
+        ready.Wait(5000);
+        return hook != IntPtr.Zero;
+    }
+    static IntPtr OnKey(int code, IntPtr w, IntPtr l) {
+        if (code >= 0) {
+            var k = (KbdLl)Marshal.PtrToStructure(l, typeof(KbdLl));
+            bool win = GetAsyncKeyState(0x5B) < 0 || GetAsyncKeyState(0x5C) < 0;
+            string line = string.Format("{0:HH:mm:ss.fff} vk=0x{1:X2} {2}{3}{4} late={5}ms async: win={6} alt={7} shift={8} ctrl={9}",
+                DateTime.UtcNow, k.Vk, (k.Flags & 0x80) != 0 ? "up" : "down",
+                (k.Flags & 0x10) != 0 ? " injected" : "", k.Extra != UIntPtr.Zero ? " marked" : "",
+                unchecked(GetTickCount() - k.Time), win, GetAsyncKeyState(0x12) < 0, GetAsyncKeyState(0x10) < 0, GetAsyncKeyState(0x11) < 0);
+            int at = Interlocked.Increment(ref next) - 1;
+            seen[at % Size] = line;
+        }
+        return CallNextHookEx(hook, code, w, l);
+    }
+    public static string[] Take() {
+        int end = Interlocked.Exchange(ref next, 0);
+        int count = Math.Min(end, Size);
+        var lines = new string[count];
+        for (int i = 0; i < count; i++) lines[i] = seen[(end - count + i) % Size];
+        return lines;
+    }
+}
+}
+'@
+$script:watchKeys = [KaleoCi.PassedKeys]::Start()
+if (-not $script:watchKeys) { Write-Host 'note: the test could not watch which keys get past the dock' }
+
 
 Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
 $dock = Find-InstalledDock
@@ -1942,6 +2073,7 @@ try {
         $logFrom = Get-LogLength
         for ($n = 1; $n -le $Runs; $n++) {
             $at = Get-LogLength
+            if ($script:watchKeys) { [void][KaleoCi.PassedKeys]::Take() }
             try {
                 & $scenario.Run $n
                 $passes++
@@ -1951,6 +2083,9 @@ try {
                 # (which may have restarted it), so a stall names its step.
                 (Read-LogSince $logFrom) -split "`n" | Where-Object { $_.Trim() } |
                     Select-Object -Last 80 | ForEach-Object { Write-Host "    log | $($_.Trim())" }
+                if ($script:watchKeys -and $id -like 'win-*') {
+                    [KaleoCi.PassedKeys]::Take() | Select-Object -Last 40 | ForEach-Object { Write-Host "    past the dock | $_" }
+                }
                 Reset-Pointer
                 Close-Start
                 Close-PreviewsAndMenus
