@@ -311,12 +311,14 @@ describe("Kaleo's toast", () => {
       expect(inside(212, 248)).toBe(false);
       // The ring ends: the box is given up at once, and the toast fades out.
       show(null);
-      expect(toast.surface).toHaveBeenLastCalledWith([], true);
+      // Still drawn (not resting) until it has faded: the window stays that long.
+      expect(toast.surface).toHaveBeenLastCalledWith([], false);
       expect(document.querySelector(".note-toast-place")?.getAttribute("data-leaving")).toBe("true");
       act(() => {
         vi.advanceTimersByTime(LEAVE_MS);
       });
       expect(document.querySelector(".note-toast-place")).toBeNull();
+      expect(toast.surface).toHaveBeenLastCalledWith([], true);
     });
 
     it("a click the core tells presses the button it began on", async () => {

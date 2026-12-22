@@ -75,18 +75,23 @@ export function ToastWindow({ core }: { core: ToastCore }) {
   }, [leaving]);
 
   // The toast's box, told to the core each time it changes: it is where
-  // the pointer may be taken. A toast that goes gives it up at once.
+  // the pointer may be taken. A toast that goes gives it up at once, and
+  // says it is still drawn until it has faded out: the window stays that
+  // long.
   const box = useRef<HTMLDivElement>(null);
   // Nothing said yet: the first word always goes, even if it is "nothing".
   const said = useRef<string | null>(null);
   const report = useCallback(() => {
     const rect = note ? box.current?.getBoundingClientRect() : undefined;
     const parts = rect && rect.width > 0 ? boxParts(rect, RADIUS) : [];
-    const key = parts.map((part) => `${String(part.x)},${String(part.y)},${String(part.width)},${String(part.height)}`).join(";");
+    const resting = leaving === null;
+    const key = `${String(resting)}:${parts
+      .map((part) => `${String(part.x)},${String(part.y)},${String(part.width)},${String(part.height)}`)
+      .join(";")}`;
     if (key === said.current) return;
     said.current = key;
-    void core.surface(parts, true).catch(() => undefined);
-  }, [core, note]);
+    void core.surface(parts, resting).catch(() => undefined);
+  }, [core, note, leaving]);
   useLayoutEffect(() => {
     report();
     const element = box.current;
