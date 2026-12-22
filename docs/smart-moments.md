@@ -29,18 +29,18 @@ The rule they share (docs/decisions.md): a change Kaleo makes on its own is put 
 | The rules: who owns Do Not Disturb, the three moments, the toast's words, what to wait for next, the user's clock | `crates/core/src/moments.rs` | Done, 29 tests, runs on any OS |
 | The settings card: three switches, two "Coming soon" rows, the hours | `src/moments/SmartMoments.tsx` | Done, 8 tests, checked against Figma in both tones |
 | Its Kitset icons (receipt, sparkle) | `src/moments/icons.ts`, made by `scripts/gen-moments-icons.mjs` | Done |
-| Run time: the thread, the saved switches, the hooks | `src-tauri/src/moments.rs` | Written. Not compiled until the lead adds `mod moments;` (it is in the patch). With the patch applied: clippy clean for Windows and Linux, all tests pass |
-| The microphone and camera watch | `crates/core/src/win/calls.rs`, in the patch | Type-checked for Windows only. **Not run on a real PC yet** |
+| Run time: the thread, the saved switches, the hooks | `src-tauri/src/moments.rs` | Compiled and started (`mod moments;`, `start_moments`). Type-checked for Windows; its rules are the core's tests |
+| The microphone and camera watch | `crates/core/src/win/calls.rs` | Type-checked for Windows only. **Not run on a real PC yet** |
 
-## What the lead adds (shared files)
+## The shared files (in the PR as "For the lead" and "For lane 5" commits)
 
-### 1. The patch, in the PR's description
+### 1. The hooks
 
-Under "For the lead". The shared files are not touched on this branch, the `pub mod moments;` line in `crates/core/src/lib.rs` among them. Until the patch lands, `crates/core/src/moments.rs` is not compiled, so its tests do not run in CI; with the patch they do, and pass. It was made and checked on `next` at ca818b1 (clippy, both targets, with and without `bench`; `cargo test --workspace`).
+Each is one line in a shared file, in the PR's "For the lead" commit:
 
 - `crates/core/src/lib.rs`: `pub mod moments;`
 - `src-tauri/src/lib.rs`: `mod moments;`
-- `src-tauri/src/app.rs`: a `start_moments` helper, called after the calendar starts. Its toast only logs for now (see 3).
+- `src-tauri/src/app.rs`: a `start_moments` helper, called after the calendar starts. It gives a moment's words to Kaleo's toast (see 3).
 - `src-tauri/src/tray.rs`: `set_quiet_auto` loses its `bench` gate (Smart moments are its first real caller), and `publish` tells `moments::quiet_changed`.
 - `src-tauri/src/now_playing.rs`: tells `moments::music_changed` when the player changes.
 - `src-tauri/src/calendar.rs`: tells `moments::calendar_changed` when the calendar was read.
@@ -51,19 +51,20 @@ Under "For the lead". The shared files are not touched on this branch, the `pub 
 
 | Command | Calls | For |
 |---|---|---|
-| `moments_switches() -> Switches` | `moments::switches()` | The Settings page, when it loads |
+| `moments_switches() -> MomentsView` | `moments::switches()` and whether a calendar is connected | The Settings page, when it opens |
 | `set_moments_switches(switches)` | `moments::set_switches(switches)` | Each change on the card |
-| `moments_button(id)` | `moments::button(&id)` | The toast's buttons: "end" or "keep" |
 
-`Switches` (`kaleo_core::moments`) is the card's `MomentSwitches`, camelCase: `meetingFocus`, `pauseOnCall`, `quietHours`, `quietFrom`, `quietTo` (minutes after midnight). It needs `specta::Type` where the other IPC types get it.
+Both are allowed to the Settings window only. `MomentSwitches` in `ipc.rs` mirrors the core's `Switches`, camelCase: `meetingFocus`, `pauseOnCall`, `quietHours`, `quietFrom`, `quietTo` (minutes after midnight).
 
 ### 3. The toast
 
-`moments::start` takes how to show a toast: `fn(&AppHandle, &Said)`. `Said` is a title, a body and buttons with ids. Once the Kaleo toasts are in (`lane-4/notifications`), that is `notifications::post` with source "Kaleo Dock" and the two buttons as its actions, and the toast's action handler calls `moments::button`. Until then the patch logs it and the switch still happens.
+A moment's words are one of Kaleo's own notifications: `start_moments` in `app.rs` gives them to `notifications::post` with `Source::Moment` and the two buttons, and the toast's answer for that source goes to `moments::button` ("end" or "keep"). No command is needed for the buttons.
 
-### 4. Settings (lane 5)
+A moment's toast shows though Do Not Disturb is on (`Store::post` and `Store::set_quiet` in `crates/core/src/notifications.rs`, with a test). It is the toast that says Kaleo turned Do Not Disturb on, so it must not be the one thing quiet hides. Kaleo's other toasts wait in the list while it is quiet, now that the tray tells the notifications when Do Not Disturb changes (`notifications::set_quiet` in `tray.rs`). An alarm still rings through.
 
-Mount `<SmartMoments value calendar onChange>` (`src/moments/SmartMoments.tsx`) on its page. `calendar` is whether a calendar link is set: without one the first row says so. The switches are kept in `%LOCALAPPDATA%\KaleoDock\moments.json`, not in the shared settings store, so nothing shared had to change. If the lead wants them in the settings store (export, reset), `moments::start` and `set_switches` are the two places.
+### 4. Settings
+
+The page is `src/moments/MomentsPage.tsx`: the card with the switches as the core keeps them, read when the page opens (`moments_switches`, which also says whether a calendar is connected) and saved at each change (`set_moments_switches`). It is in the Settings sidebar as "Smart moments", after Widgets. The switches are kept in `%LOCALAPPDATA%\KaleoDock\moments.json`, not in the shared settings store, so nothing shared had to change. If the lead wants them in the settings store (export, reset), `moments::start` and `set_switches` are the two places.
 
 ### 5. Later, not needed for v1
 
@@ -82,11 +83,11 @@ Mount `<SmartMoments value calendar onChange>` (`src/moments/SmartMoments.tsx`) 
 
 Until the IPC is in, set the switches by hand: quit Kaleo, write `%LOCALAPPDATA%\KaleoDock\moments.json`, start Kaleo. All on: `{"meetingFocus":true,"pauseOnCall":true,"quietHours":true,"quietFrom":1320,"quietTo":420}`.
 
-1. **Quiet hours.** Set `quietFrom` to two minutes from now (minutes after midnight) and `quietTo` to four. Do Not Disturb turns on at the first minute and off at the second, within a second or so.
+1. **Quiet hours.** In Settings > Smart moments, turn Quiet hours on and set it to start two minutes from now and end two minutes later. Do Not Disturb turns on at the first minute and off at the second, within a second or so.
 2. **Put back on exit.** Inside quiet hours, quit Kaleo. Do Not Disturb is off again. Repeat and end `kaleo-dock.exe` in Task Manager instead: off again within a few seconds.
 3. **Switched by hand, it stays.** Inside quiet hours, turn Do Not Disturb off in Windows' own notification centre, then on again. Quit Kaleo. It stays on.
 4. **Already on, never off.** Turn Do Not Disturb on by hand before quiet hours start. It is still on after they end.
-5. **A meeting.** With a calendar connected, add an event that starts in three minutes and lasts five, and wait for the calendar to be read. Do Not Disturb turns on at its start and off at its end. The log says "moments: switching Do Not Disturb" and "a toast with no window yet".
+5. **A meeting.** With a calendar connected and "Focus when a meeting starts" on, add an event that starts in three minutes and lasts five, and wait for the calendar to be read. Do Not Disturb turns on at its start and off at its end. Kaleo's toast shows at the dock's end, though Do Not Disturb is now on, with End Focus and Keep it on: End Focus turns Do Not Disturb off at once; Keep it on leaves it on after the meeting. The log says "moments: switching Do Not Disturb".
 6. **Asleep through a start.** Add an event ten minutes ahead, put the PC to sleep, wake it after the start. Do Not Disturb turns on right after waking.
 7. **A call.** Play music. Start the Camera app or a voice recording: the music pauses. Stop it: the music plays again. Pause again and play it yourself during the "call": it is left alone at the end.
 8. **Idle.** With every switch off, and again with all on and nothing due, Kaleo's CPU stays at 0% and there is no "moments" line in the log until something happens.
