@@ -6,19 +6,22 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Mutex, OnceLock};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use kaleo_core::battery::BatteryHistory;
-use kaleo_core::cpu::{self, ProgramTimes};
+use kaleo_core::beat::{Kept, Moment};
+use kaleo_core::cpu::{self, ProcessTime, ProgramTimes};
 use kaleo_core::notes::PowerMode;
-use kaleo_core::ram::{self, RamSplit};
+use kaleo_core::ram::{self, ProcessUse, RamSplit};
 use kaleo_core::recycle_bin::sort_out;
 use kaleo_core::tray::Battery;
 use kaleo_core::win::apps::{program_description, shell};
-use kaleo_core::win::cpu::{self as win_cpu, CpuCounters};
+use kaleo_core::win::cpu::CpuCounters;
 use kaleo_core::win::power::{self, Wear};
+use kaleo_core::win::processes::{ProcessNow, Programs};
 use kaleo_core::win::ram as win_ram;
 use kaleo_core::win::recycle_bin as recycle;
 use tracing::{debug, info, warn};
@@ -37,33 +40,45 @@ const MOST_APPS: u32 = 3;
 const REMEMBER: usize = 48;
 /// How long a reading may take before the widget keeps its last one.
 const WAIT: Duration = Duration::from_secs(3);
-/// Readings closer together than this are shared: several widgets of a
-/// kind on the desktop make one reading, and a rate measured over a few
-/// milliseconds would be noise.
-const FRESH: Duration = Duration::from_millis(1500);
-/// The busiest app is worked out while a widget showing it asked this
+/// The apps are looked through while a widget showing them asked this
 /// recently.
 const APPS_WANTED: Duration = Duration::from_secs(10);
 
 type Job = Box<dyn FnOnce(&mut Reader) + Send>;
+
+/// One look at the processes, and whether it read their memory too.
+#[derive(Clone)]
+struct Look {
+    at: Instant,
+    memory: bool,
+    found: Rc<[ProcessNow]>,
+}
 
 /// The reader thread's own state.
 #[derive(Default)]
 struct Reader {
     /// Each program's name and icon, read once.
     programs: HashMap<PathBuf, (String, Option<String>)>,
+    processes: Programs,
+    /// The last look at the processes: the CPU and Memory widgets share it.
+    look: Kept<Look>,
+    /// When a Memory widget last asked for its apps.
+    memory_apps_wanted: Option<Instant>,
     /// The last memory reading, with how many apps it lists.
-    memory: Option<(Instant, u32, MemoryView)>,
+    memory: Kept<(u32, MemoryView)>,
     cpu: CpuReader,
     /// The battery's wear, read again every so often: it moves over months.
     wear: Option<(Instant, Option<Wear>)>,
     bin: Option<BinReading>,
 }
 
-/// The Recycle Bin's last reading. Its items are listed again only when
-/// its totals change, or after [`BIN_LIST_FOR`].
+/// The Recycle Bin's last reading. Its totals are asked for again only
+/// when its folders say it changed, or after [`BIN_ASK_FOR`]; its items are
+/// listed again only when the totals change, or after [`BIN_LIST_FOR`].
 struct BinReading {
-    at: Instant,
+    /// When the bin's folders last changed, by folder.
+    changed: Vec<(PathBuf, SystemTime)>,
+    asked_at: Instant,
     listed_at: Instant,
     totals: (u64, u64),
     view: RecycleBinView,
@@ -75,6 +90,9 @@ const BIN_LATEST: usize = 3;
 /// shown by its totals alone.
 const BIN_MOST: usize = 20_000;
 const BIN_LIST_TIME: Duration = Duration::from_millis(1500);
+/// How long the totals are kept while the folders say nothing changed:
+/// drives that come and go have a bin of their own.
+const BIN_ASK_FOR: Duration = Duration::from_secs(10);
 /// How long a listing is kept while the totals stay the same.
 const BIN_LIST_FOR: Duration = Duration::from_mins(5);
 
@@ -158,7 +176,8 @@ struct CpuReader {
     times_at: Option<Instant>,
     apps_wanted: Option<Instant>,
     history: VecDeque<u8>,
-    last: Option<(Instant, CpuView)>,
+    /// The last reading, and whether it looked for the busiest app.
+    last: Kept<(bool, CpuView)>,
 }
 
 fn jobs() -> Option<&'static Mutex<Sender<Job>>> {
@@ -200,14 +219,12 @@ fn on_reader<T: Send + 'static>(work: impl FnOnce(&mut Reader) -> T + Send + 'st
 pub fn memory(apps: u32) -> Option<MemoryView> {
     on_reader(move |reader| {
         let apps = apps.min(MOST_APPS);
-        if let Some((at, listed, view)) = &reader.memory
-            && at.elapsed() < FRESH
-            && *listed >= apps
-        {
-            return Some(view.clone());
+        let now = Moment::now();
+        if let Some((_, view)) = reader.memory.get(now, |(listed, _)| *listed >= apps) {
+            return Some(view);
         }
         let view = reader.read_memory(apps)?;
-        reader.memory = Some((Instant::now(), apps, view.clone()));
+        reader.memory.keep(now, (apps, view.clone()));
         Some(view)
     })
     .flatten()
@@ -216,8 +233,10 @@ pub fn memory(apps: u32) -> Option<MemoryView> {
 /// The Recycle Bin widget's reading.
 pub fn recycle_bin() -> Option<RecycleBinView> {
     on_reader(|reader| {
+        let changed = recycle::changed_at();
         if let Some(last) = &reader.bin
-            && last.at.elapsed() < FRESH
+            && last.changed == changed
+            && last.asked_at.elapsed() < BIN_ASK_FOR
         {
             return Some(last.view.clone());
         }
@@ -227,12 +246,14 @@ pub fn recycle_bin() -> Option<RecycleBinView> {
             && last.totals == totals
             && last.listed_at.elapsed() < BIN_LIST_FOR
         {
-            last.at = now;
+            last.changed = changed;
+            last.asked_at = now;
             return Some(last.view.clone());
         }
         let view = list_bin(totals);
         reader.bin = Some(BinReading {
-            at: now,
+            changed,
+            asked_at: now,
             listed_at: now,
             totals,
             view: view.clone(),
@@ -308,24 +329,44 @@ pub fn empty_recycle_bin() {
 /// The CPU widget's reading; `apps` asks for the busiest app too.
 pub fn cpu(apps: bool) -> Option<CpuView> {
     on_reader(move |reader| {
-        let now = Instant::now();
+        let now = Moment::now();
         if apps {
-            reader.cpu.apps_wanted = Some(now);
+            reader.cpu.apps_wanted = Some(now.at);
         }
-        if let Some((at, view)) = &reader.cpu.last
-            && at.elapsed() < FRESH
-            && (view.top.is_some() || !apps)
-        {
-            return Some(view.clone());
+        if let Some((_, view)) = reader.cpu.last.get(now, |(looked, _)| *looked || !apps) {
+            return Some(view);
         }
-        let view = reader.read_cpu()?;
-        reader.cpu.last = Some((now, view.clone()));
+        let looked = recently(reader.cpu.apps_wanted);
+        let view = reader.read_cpu(looked)?;
+        reader.cpu.last.keep(now, (looked, view.clone()));
         Some(view)
     })
     .flatten()
 }
 
+/// A widget showing apps asked within [`APPS_WANTED`].
+fn recently(wanted: Option<Instant>) -> bool {
+    wanted.is_some_and(|at| at.elapsed() < APPS_WANTED)
+}
+
 impl Reader {
+    /// The processes now, or as they were earlier in this beat.
+    fn look(&mut self, memory: bool) -> Look {
+        let now = Moment::now();
+        if let Some(look) = self.look.get(now, |look| look.memory || !memory) {
+            return look;
+        }
+        // The Memory widget is about to ask too: one look does for both.
+        let memory = memory || recently(self.memory_apps_wanted);
+        let look = Look {
+            at: now.at,
+            memory,
+            found: self.processes.look(memory).into(),
+        };
+        self.look.keep(now, look.clone());
+        look
+    }
+
     /// The battery's wear, read on this thread at most every half hour.
     fn wear(&mut self) -> Option<Wear> {
         if let Some((at, wear)) = self.wear
@@ -345,13 +386,22 @@ impl Reader {
         let apps = if apps == 0 {
             Vec::new()
         } else {
-            let top = ram::top_programs(win_ram::processes(), apps as usize);
+            self.memory_apps_wanted = Some(Instant::now());
+            let look = self.look(true);
+            let uses = look.found.iter().filter_map(|process| {
+                Some(ProcessUse {
+                    exe: process.exe.clone(),
+                    bytes: process.bytes?,
+                })
+            });
+            let top = ram::top_programs(uses, apps as usize);
             top.iter().map(|program| self.app(program)).collect()
         };
         Some(view(split, installed, apps))
     }
 
-    fn read_cpu(&mut self) -> Option<CpuView> {
+    fn read_cpu(&mut self, looked: bool) -> Option<CpuView> {
+        let mut opened = false;
         if self.cpu.counters.is_none() && !self.cpu.missing {
             self.cpu.counters = CpuCounters::open();
             self.cpu.missing = self.cpu.counters.is_none();
@@ -359,11 +409,17 @@ impl Reader {
                 warn!("widgets: no processor counters to read");
             } else {
                 info!("widgets: processor counters open");
-                // The first reading only sets where the rates start.
-                std::thread::sleep(Duration::from_millis(500));
+                opened = true;
             }
         }
-        let sample = self.cpu.counters.as_mut()?.read()?;
+        let counters = self.cpu.counters.as_mut()?;
+        // The sizes that show the busiest app are the ones that show the GPU.
+        opened |= counters.want_gpu(looked);
+        if opened {
+            // The first reading only sets where the rates start.
+            std::thread::sleep(Duration::from_millis(500));
+        }
+        let sample = counters.read()?;
         let percent = percent_of(sample.total);
         self.cpu.history.push_back(percent);
         while self.cpu.history.len() > cpu::HISTORY {
@@ -379,7 +435,7 @@ impl Reader {
                 percent: percent_of(*load),
                 core: u32::try_from(index + 1).unwrap_or(u32::MAX),
             });
-        let top = self.busiest_app(u32::try_from(sample.cores.len()).unwrap_or(1));
+        let top = self.busiest_app(looked, u32::try_from(sample.cores.len()).unwrap_or(1));
         let memory = win_ram::split();
         let installed = win_ram::installed().or(memory.map(|split| split.total));
         Some(CpuView {
@@ -399,25 +455,23 @@ impl Reader {
     }
 
     /// The busiest app since the last reading, while a widget wants it.
-    fn busiest_app(&mut self, cores: u32) -> Option<CpuApp> {
-        let wanted = self
-            .cpu
-            .apps_wanted
-            .is_some_and(|at| at.elapsed() < APPS_WANTED);
+    fn busiest_app(&mut self, wanted: bool, cores: u32) -> Option<CpuApp> {
         if !wanted {
             self.cpu.times = ProgramTimes::default();
             self.cpu.times_at = None;
             return None;
         }
-        let now = Instant::now();
+        let look = self.look(false);
         let elapsed = self.cpu.times_at.map_or(0, |at| {
-            u64::try_from(now.duration_since(at).as_nanos() / 100).unwrap_or(u64::MAX)
+            u64::try_from(look.at.duration_since(at).as_nanos() / 100).unwrap_or(u64::MAX)
         });
-        self.cpu.times_at = Some(now);
-        let (exe, share) = self
-            .cpu
-            .times
-            .busiest(win_cpu::process_times(), elapsed, cores)?;
+        self.cpu.times_at = Some(look.at);
+        let times = look.found.iter().map(|process| ProcessTime {
+            pid: process.pid,
+            exe: process.exe.clone(),
+            time: process.time,
+        });
+        let (exe, share) = self.cpu.times.busiest(times.collect(), elapsed, cores)?;
         let (name, _) = self.program(&exe);
         Some(CpuApp {
             name,

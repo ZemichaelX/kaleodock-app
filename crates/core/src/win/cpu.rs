@@ -1,20 +1,17 @@
 //! The processor's load, its cores, its speed and the GPU's load, read from
-//! Windows' performance counters for the CPU widget, plus each process's
-//! processor time. Local only, and only while a CPU widget is out: the
-//! counters are opened with the first reading and nothing runs on its own.
+//! Windows' performance counters for the CPU widget. Local only, and only
+//! while a CPU widget is out: the counters are opened with the first
+//! reading and nothing runs on its own.
 
-use windows::Win32::Foundation::FILETIME;
 use windows::Win32::System::Performance::{
     PDH_FMT_COUNTERVALUE, PDH_FMT_COUNTERVALUE_ITEM_W, PDH_FMT_DOUBLE, PDH_HCOUNTER, PDH_HQUERY,
     PDH_MORE_DATA, PdhAddEnglishCounterW, PdhCloseQuery, PdhCollectQueryData,
     PdhGetFormattedCounterArrayW, PdhGetFormattedCounterValue, PdhOpenQueryW,
 };
 use windows::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD, RegGetValueW};
-use windows::Win32::System::Threading::GetProcessTimes;
 use windows::core::{PCWSTR, w};
 
-use super::ram::{exe_of, open, process_ids};
-use crate::cpu::{ProcessTime, core_place, gpu_load};
+use crate::cpu::{core_place, gpu_load};
 
 /// One reading of the counters.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -25,25 +22,47 @@ pub struct CpuSample {
     pub cores: Vec<f64>,
     /// The speed now, MHz, when Windows says.
     pub mhz: Option<u32>,
-    /// The GPU's busiest engine, 0 to 100, when the PC has the counters.
+    /// The GPU's busiest engine, 0 to 100, when the reading asked for it
+    /// and the PC has the counters.
     pub gpu: Option<f64>,
 }
 
-/// The open counters. Closed when dropped.
+/// An open query. Closed when dropped.
+struct Query(PDH_HQUERY);
+
+impl Query {
+    fn open() -> Option<Self> {
+        let mut query = PDH_HQUERY::default();
+        // SAFETY: no data source (live counters); `query` is a valid
+        // out-pointer.
+        (unsafe { PdhOpenQueryW(PCWSTR::null(), 0, &raw mut query) } == 0).then_some(Self(query))
+    }
+
+    /// Reads every counter added to it.
+    fn collect(&self) -> bool {
+        // SAFETY: the query is open.
+        (unsafe { PdhCollectQueryData(self.0) }) == 0
+    }
+}
+
+impl Drop for Query {
+    fn drop(&mut self) {
+        // SAFETY: the query came from PdhOpenQueryW and is closed once.
+        let _ = unsafe { PdhCloseQuery(self.0) };
+    }
+}
+
+/// The open counters.
 pub struct CpuCounters {
-    query: PDH_HQUERY,
+    query: Query,
     total: PDH_HCOUNTER,
     cores: PDH_HCOUNTER,
     performance: Option<PDH_HCOUNTER>,
-    gpu: Option<PDH_HCOUNTER>,
+    /// The GPU's engines, one counter for each engine of each process: by
+    /// far the dearest to read, so in a query of its own that is opened
+    /// only while a reading asks for it. `Err` on a PC without them.
+    gpu: Option<Result<(Query, PDH_HCOUNTER), ()>>,
     base_mhz: Option<u32>,
-}
-
-impl Drop for CpuCounters {
-    fn drop(&mut self) {
-        // SAFETY: the query came from PdhOpenQueryW and is closed once.
-        let _ = unsafe { PdhCloseQuery(self.query) };
-    }
 }
 
 fn add(query: PDH_HQUERY, path: PCWSTR) -> Option<PDH_HCOUNTER> {
@@ -58,40 +77,54 @@ impl CpuCounters {
     /// measured from. `None` if Windows has no processor counters.
     #[must_use]
     pub fn open() -> Option<Self> {
-        let mut query = PDH_HQUERY::default();
-        // SAFETY: no data source (live counters); `query` is a valid
-        // out-pointer.
-        if unsafe { PdhOpenQueryW(PCWSTR::null(), 0, &raw mut query) } != 0 {
-            return None;
-        }
-        // Closed by Drop from here on, whatever fails next.
-        let mut counters = Self {
-            query,
-            total: PDH_HCOUNTER::default(),
-            cores: PDH_HCOUNTER::default(),
-            performance: None,
-            gpu: None,
-            base_mhz: base_mhz(),
-        };
-        counters.total = add(
-            query,
+        let query = Query::open()?;
+        let total = add(
+            query.0,
             w!("\\Processor Information(_Total)\\% Processor Utility"),
         )?;
-        counters.cores = add(query, w!("\\Processor Information(*)\\% Processor Utility"))?;
-        counters.performance = add(
-            query,
+        let cores = add(
+            query.0,
+            w!("\\Processor Information(*)\\% Processor Utility"),
+        )?;
+        let performance = add(
+            query.0,
             w!("\\Processor Information(_Total)\\% Processor Performance"),
         );
-        counters.gpu = add(query, w!("\\GPU Engine(*)\\Utilization Percentage"));
-        // SAFETY: `query` is open.
-        let _ = unsafe { PdhCollectQueryData(query) };
-        Some(counters)
+        query.collect();
+        Some(Self {
+            query,
+            total,
+            cores,
+            performance,
+            gpu: None,
+            base_mhz: base_mhz(),
+        })
+    }
+
+    /// Opens or closes the GPU's counters. True when they have just been
+    /// opened: their rates are measured from now, so the next reading
+    /// should wait a moment.
+    pub fn want_gpu(&mut self, wanted: bool) -> bool {
+        if !wanted {
+            self.gpu = None;
+            return false;
+        }
+        if self.gpu.is_some() {
+            return false;
+        }
+        let opened = Query::open().and_then(|query| {
+            let engines = add(query.0, w!("\\GPU Engine(*)\\Utilization Percentage"))?;
+            query.collect();
+            Some((query, engines))
+        });
+        let fresh = opened.is_some();
+        self.gpu = Some(opened.ok_or(()));
+        fresh
     }
 
     /// Reads the counters: the rates since the last reading.
-    pub fn read(&mut self) -> Option<CpuSample> {
-        // SAFETY: `query` is open.
-        if unsafe { PdhCollectQueryData(self.query) } != 0 {
+    pub fn read(&self) -> Option<CpuSample> {
+        if !self.query.collect() {
             return None;
         }
         let total = value(self.total)?;
@@ -109,10 +142,15 @@ impl CpuCounters {
                 let now = (f64::from(base) * percent / 100.0).round().max(0.0) as u32;
                 now
             });
-        let gpu = self.gpu.and_then(|counter| {
-            let engines = values(counter);
-            gpu_load(engines.iter().map(|(name, load)| (name.as_str(), *load)))
-        });
+        let gpu = self
+            .gpu
+            .as_ref()
+            .and_then(|gpu| gpu.as_ref().ok())
+            .filter(|(query, _)| query.collect())
+            .and_then(|(_, counter)| {
+                let engines = values(*counter);
+                gpu_load(engines.iter().map(|(name, load)| (name.as_str(), *load)))
+            });
         Some(CpuSample {
             total: total.clamp(0.0, 100.0),
             cores: cores
@@ -202,41 +240,4 @@ fn base_mhz() -> Option<u32> {
         )
     };
     (status.is_ok() && mhz > 0).then_some(mhz)
-}
-
-/// Every process this user may look at, with its program and processor
-/// time so far.
-#[must_use]
-pub fn process_times() -> Vec<ProcessTime> {
-    process_ids()
-        .into_iter()
-        .filter_map(|pid| {
-            let process = open(pid)?;
-            let (mut created, mut exited, mut kernel, mut user) = (
-                FILETIME::default(),
-                FILETIME::default(),
-                FILETIME::default(),
-                FILETIME::default(),
-            );
-            // SAFETY: the handle is open and the out-pointers are valid.
-            unsafe {
-                GetProcessTimes(
-                    process.0,
-                    &raw mut created,
-                    &raw mut exited,
-                    &raw mut kernel,
-                    &raw mut user,
-                )
-            }
-            .ok()?;
-            let ticks = |time: FILETIME| {
-                u64::from(time.dwHighDateTime) << 32 | u64::from(time.dwLowDateTime)
-            };
-            Some(ProcessTime {
-                pid,
-                exe: exe_of(&process)?,
-                time: ticks(kernel).saturating_add(ticks(user)),
-            })
-        })
-        .collect()
 }

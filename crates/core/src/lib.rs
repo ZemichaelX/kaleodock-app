@@ -14,6 +14,7 @@ pub mod appbar;
 pub mod apps;
 pub mod autohide;
 pub mod battery;
+pub mod beat;
 pub mod calc;
 pub mod control;
 pub mod cpu;
