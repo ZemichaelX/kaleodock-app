@@ -4083,6 +4083,7 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         settings_window::open_license,
         library::read_library,
         library::add_from_library,
+        library::remove_waiting,
         update::read_update,
         update::check_update,
         update::restart_to_update,
