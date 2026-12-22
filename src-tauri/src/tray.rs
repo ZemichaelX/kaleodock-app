@@ -602,6 +602,7 @@ fn reread(next: &mut TrayView, batch: &[Message], wifi: Option<&WifiWatch>, audi
     let has = |wanted: &[Message]| batch.iter().any(|message| wanted.contains(message));
     if has(&[Message::Power]) {
         next.battery = battery_now();
+        crate::keep_awake::power_changed();
     }
     if has(&[Message::Wifi]) {
         next.wifi = Some(network_view(wifi));

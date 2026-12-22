@@ -625,6 +625,8 @@ impl DockController {
                     taskbar.reassert();
                 });
                 self.place();
+                // A Keep awake whose time ran out while the PC slept ends now.
+                crate::keep_awake::check();
             }
             ShellEvent::SessionEnding => {
                 // Sign-out or shutdown: put everything back now. The process
@@ -653,6 +655,7 @@ impl DockController {
                 self.redraw_shadow();
             }
             ShellEvent::Shown => self.draw_deferred_shadow(),
+            ShellEvent::Locked => crate::keep_awake::locked(),
             ShellEvent::DragEscape => {
                 // Esc is given back at once: even if the UI never answers,
                 // it holds at most this one press.

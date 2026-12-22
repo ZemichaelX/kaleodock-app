@@ -256,6 +256,17 @@ export const commands = {
 	readCpu: (apps: boolean, options?: InvokeOptions) => __TAURI_INVOKE<CpuView_Serialize | null>("read_cpu", { apps }, options),
 	/**  The battery now, or `None` on a PC without one. */
 	readBattery: (options?: InvokeOptions) => __TAURI_INVOKE<BatteryWidgetView_Serialize | null>("read_battery", undefined, options),
+	/**  Keep awake as it is now. */
+	readKeepAwake: (options?: InvokeOptions) => __TAURI_INVOKE<KeepAwakeView_Serialize>("read_keep_awake", undefined, options),
+	/**
+	 *  Keeps the PC awake for `minutes` (60 or 120) or, with `None`, until
+	 *  stopped. Starting again starts the time again.
+	 */
+	startKeepAwake: (minutes: number | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("start_keep_awake", { minutes }, options),
+	/**  Lets the PC sleep as usual again. */
+	stopKeepAwake: (options?: InvokeOptions) => __TAURI_INVOKE<void>("stop_keep_awake", undefined, options),
+	/**  Keep awake's options (Figma 101:825), saved in settings.json. */
+	setKeepAwakeOptions: (switches: KeepAwakeSwitches, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_keep_awake_options", { switches }, options),
 	/**
 	 *  The window under a dragged icon from the other window shows it would
 	 *  land at `slot` (`null`: nowhere).
@@ -287,6 +298,7 @@ export const events = {
 	flyoutChanged: makeEvent<FlyoutChanged_Serialize, FlyoutChanged_Deserialize>("flyout-changed"),
 	focusApps: makeEvent<FocusApps, FocusApps>("focus-apps"),
 	iconDragged: makeEvent<IconDragged_Serialize, IconDragged_Deserialize>("icon-dragged"),
+	keepAwakeChanged: makeEvent<KeepAwakeChanged_Serialize, KeepAwakeChanged_Deserialize>("keep-awake-changed"),
 	menuChanged: makeEvent<MenuChanged_Serialize, MenuChanged_Deserialize>("menu-changed"),
 	panelChanged: makeEvent<PanelChanged_Serialize, PanelChanged_Deserialize>("panel-changed"),
 	previewChanged: makeEvent<PreviewChanged_Serialize, PreviewChanged_Deserialize>("preview-changed"),
@@ -774,6 +786,60 @@ export type IconSlot = {
 /**  Where a mirrored icon can be dragged: the dock, or Hidden icons. */
 export type IconWindow = "dock" | "hidden";
 
+/**  Keep awake changed: started, stopped, ran out, an option, the charger. */
+export type KeepAwakeChanged = KeepAwakeChanged_Serialize | KeepAwakeChanged_Deserialize;
+
+/**  Keep awake changed: started, stopped, ran out, an option, the charger. */
+export type KeepAwakeChanged_Deserialize = KeepAwakeView_Deserialize;
+
+/**  Keep awake changed: started, stopped, ran out, an option, the charger. */
+export type KeepAwakeChanged_Serialize = KeepAwakeView_Serialize;
+
+/**  Keep awake's three options (Figma 101:850). */
+export type KeepAwakeSwitches = {
+	screenOn: boolean,
+	pluggedOnly: boolean,
+	stopOnLock: boolean,
+};
+
+/**
+ *  Keep awake for the widget (Figma 101:1220). Times are milliseconds
+ *  since 1970, like JavaScript's `Date`.
+ */
+export type KeepAwakeView = KeepAwakeView_Serialize | KeepAwakeView_Deserialize;
+
+/**
+ *  Keep awake for the widget (Figma 101:1220). Times are milliseconds
+ *  since 1970, like JavaScript's `Date`.
+ */
+export type KeepAwakeView_Deserialize = {
+	on: boolean,
+	/**  The duration picked: 60 or 120, or `None` for "Until I stop". */
+	minutes?: number | null,
+	startedMs?: number | null,
+	/**  When it ends; `None` while off or until the user stops it. */
+	untilMs?: number | null,
+	switches: KeepAwakeSwitches,
+	/**  On, but on battery with "Only while plugged in": the PC can sleep. */
+	paused: boolean,
+};
+
+/**
+ *  Keep awake for the widget (Figma 101:1220). Times are milliseconds
+ *  since 1970, like JavaScript's `Date`.
+ */
+export type KeepAwakeView_Serialize = {
+	on: boolean,
+	/**  The duration picked: 60 or 120, or `None` for "Until I stop". */
+	minutes: number | null,
+	startedMs: number | null,
+	/**  When it ends; `None` while off or until the user stops it. */
+	untilMs: number | null,
+	switches: KeepAwakeSwitches,
+	/**  On, but on battery with "Only while plugged in": the PC can sleep. */
+	paused: boolean,
+};
+
 /**  One app among those holding the most memory. */
 export type MemoryApp = MemoryApp_Serialize | MemoryApp_Deserialize;
 
@@ -1197,7 +1263,7 @@ export type TrayView_Serialize = {
 };
 
 /**  A widget kind, as the UI sees it. */
-export type WidgetKind = "date" | "analogClock" | "weekNumber" | "memory" | "cpu" | "battery";
+export type WidgetKind = "date" | "analogClock" | "weekNumber" | "memory" | "cpu" | "battery" | "keepAwake";
 
 /**  A widget size: S 164 x 164, M 344 x 164, L 344 x 344 (DIP). */
 export type WidgetSize = "S" | "M" | "L";

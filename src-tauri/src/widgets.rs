@@ -204,6 +204,10 @@ fn remove(id: u32) {
     .unwrap_or(false);
     if removed {
         info!(id, "widgets: removed");
+        // Nothing keeps the PC awake that can't be seen and stopped.
+        if !with(|state| state.layout.has(WidgetKind::KeepAwake)).unwrap_or(false) {
+            crate::keep_awake::stop("its widget was removed");
+        }
         refresh();
     }
 }

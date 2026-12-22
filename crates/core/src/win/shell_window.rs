@@ -9,6 +9,9 @@ use std::cell::RefCell;
 use std::sync::OnceLock;
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::System::RemoteDesktop::{
+    NOTIFY_FOR_THIS_SESSION, WTSRegisterSessionNotification, WTSUnRegisterSessionNotification,
+};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     MOD_NOREPEAT, RegisterHotKey, UnregisterHotKey, VK_ESCAPE,
 };
@@ -18,7 +21,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SET_WINDOW_POS_FLAGS, SM_CXDRAG, SM_CYDRAG, SWP_HIDEWINDOW, SWP_NOMOVE, SWP_NOSIZE,
     SWP_NOZORDER, SWP_SHOWWINDOW, WINDOWPOS, WM_ACTIVATE, WM_APP, WM_DISPLAYCHANGE, WM_DPICHANGED,
     WM_ENDSESSION, WM_HOTKEY, WM_NCDESTROY, WM_POWERBROADCAST, WM_SETTINGCHANGE, WM_SYSCOLORCHANGE,
-    WM_WINDOWPOSCHANGED,
+    WM_WINDOWPOSCHANGED, WM_WTSSESSION_CHANGE, WTS_SESSION_LOCK,
 };
 use windows::core::w;
 
@@ -63,6 +66,8 @@ pub enum ShellEvent {
     /// A taskbar change the UI stopped waiting for (Explorer was slow) has
     /// now finished: watch the taskbar and place the dock again.
     TaskbarSettled,
+    /// The user locked the PC (Keep awake can end on it).
+    Locked,
 }
 
 impl ShellEvent {
@@ -79,6 +84,7 @@ impl ShellEvent {
             Self::Shown => 9,
             Self::DragEscape => 10,
             Self::TaskbarSettled => 11,
+            Self::Locked => 12,
         }
     }
 
@@ -95,6 +101,7 @@ impl ShellEvent {
             9 => Self::Shown,
             10 => Self::DragEscape,
             11 => Self::TaskbarSettled,
+            12 => Self::Locked,
             _ => return None,
         })
     }
@@ -123,6 +130,13 @@ pub fn attach(hwnd: HWND, handler: Box<dyn FnMut(ShellEvent)>) -> windows::core:
     let attached =
         unsafe { SetWindowSubclass(hwnd, Some(subclass_proc), SUBCLASS_ID, data as usize) };
     if attached.as_bool() {
+        // Lock and unlock news for this session (WM_WTSSESSION_CHANGE).
+        // Without it only Keep awake's "Stop when I lock the PC" is lost.
+        // SAFETY: `hwnd` is our live window; the registration ends in
+        // WM_NCDESTROY.
+        if let Err(err) = unsafe { WTSRegisterSessionNotification(hwnd, NOTIFY_FOR_THIS_SESSION) } {
+            tracing::warn!(%err, "shell window: no lock news");
+        }
         Ok(())
     } else {
         // SAFETY: the subclass was not installed, so we still own `data`.
@@ -196,6 +210,7 @@ fn classify(msg: u32, wparam: usize, lparam: isize) -> Option<ShellEvent> {
         WM_POWERBROADCAST if wparam == PBT_APMRESUMEAUTOMATIC as usize => Some(ShellEvent::Resumed),
         WM_SETTINGCHANGE | WM_SYSCOLORCHANGE => Some(ShellEvent::SettingsChanged),
         WM_HOTKEY if wparam == DRAG_ESCAPE_HOTKEY => Some(ShellEvent::DragEscape),
+        WM_WTSSESSION_CHANGE if wparam == WTS_SESSION_LOCK as usize => Some(ShellEvent::Locked),
         _ if msg == taskbar_created_message() && msg != 0 => Some(ShellEvent::TaskbarCreated),
         _ => None,
     }
@@ -221,6 +236,8 @@ unsafe extern "system" fn subclass_proc(
             unsafe {
                 let _ = RemoveWindowSubclass(hwnd, Some(subclass_proc), SUBCLASS_ID);
             }
+            // SAFETY: registered in `attach` for this window.
+            let _ = unsafe { WTSUnRegisterSessionNotification(hwnd) };
             // SAFETY: `handler` came from Box::into_raw in `attach` and the
             // subclass is gone, so nothing can reach it again.
             drop(unsafe { Box::from_raw(handler.cast_mut()) });
@@ -267,6 +284,7 @@ mod tests {
             ShellEvent::Shown,
             ShellEvent::DragEscape,
             ShellEvent::TaskbarSettled,
+            ShellEvent::Locked,
         ] {
             assert_eq!(ShellEvent::from_code(event.code()), Some(event));
         }

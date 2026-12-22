@@ -163,6 +163,7 @@ pub fn run() -> ExitCode {
         settings.taskbar.mode,
     )));
 
+    crate::keep_awake::configure(settings.keep_awake);
     match build_and_run(
         &taskbar,
         settings.dock,
@@ -263,6 +264,7 @@ fn build_and_run(
             crate::tone::start(app.handle());
             crate::tray::start(app.handle(), dock_settings);
             crate::tray_icons::start(app.handle(), tray_icons);
+            crate::keep_awake::attach(app.handle());
             crate::widgets::start(app.handle(), widgets);
             dock::start(app.handle(), setup_taskbar, dock_settings, watchdog)?;
             startup::mark("setup_done");

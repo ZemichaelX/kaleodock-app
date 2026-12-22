@@ -15,6 +15,10 @@
     "allow-open-settings-tile",
     "allow-open-widget-menu",
     "allow-read-battery",
+    "allow-read-keep-awake",
+    "allow-start-keep-awake",
+    "allow-stop-keep-awake",
+    "allow-set-keep-awake-options",
     "allow-read-cpu",
     "allow-read-memory",
     "allow-widgets-drawn"

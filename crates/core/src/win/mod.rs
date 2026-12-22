@@ -19,6 +19,7 @@ pub mod network;
 pub mod policy_config;
 pub mod popup;
 pub mod power;
+pub mod power_request;
 pub mod radios;
 pub mod ram;
 pub mod rehide;

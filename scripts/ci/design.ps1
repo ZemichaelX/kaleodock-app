@@ -1217,6 +1217,17 @@ function Test-Widgets {
                 [pscustomobject]@{ id = 3; kind = 'battery'; size = 'L'; x = 564; y = 24 }
             )
         }
+        # Keep awake, started from M's "2 h": S, M and L show it on, and
+        # Windows lists the dock's power request until the dock ends.
+        [pscustomobject]@{
+            Shot = 'f-keep-awake'
+            Names = @('Keep awake widget')
+            Items = @(
+                [pscustomobject]@{ id = 1; kind = 'keepAwake'; size = 'S'; x = 24; y = 24 }
+                [pscustomobject]@{ id = 2; kind = 'keepAwake'; size = 'M'; x = 204; y = 24 }
+                [pscustomobject]@{ id = 3; kind = 'keepAwake'; size = 'L'; x = 564; y = 24 }
+            )
+        }
     )
     try {
         foreach ($set in $sets) {
@@ -1265,6 +1276,23 @@ function Test-Widgets {
                         $root = $Uia::FromHandle($hwnd)
                         if ($set.Shot -eq 'a') {
                             Save-Region $area.Left $area.Top ($area.Left + [int](1480 * $scale)) ($area.Top + [int](760 * $scale)) "$script:prefix-a-all"
+                        } elseif ($set.Shot -eq 'f-keep-awake') {
+                            $two = $root.FindFirst($Tree::Descendants, (New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, '2 h')))
+                            Assert ($null -ne $two) "$script:prefix Keep awake M offers 2 h"
+                            $box = $two.Current.BoundingRectangle
+                            Send-Click ([int]($box.X + $box.Width / 2)) ([int]($box.Y + $box.Height / 2))
+                            Wait-Until -TimeoutMs 10000 -What 'Keep awake on' -Condition {
+                                $texts = $root.FindAll($Tree::Descendants, [Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name }
+                                @($texts | Where-Object { $_ -match '^Awake until ' }).Count -eq 1 -and @($texts | Where-Object { $_ -match '^(1:59|2:00)$' }).Count -eq 2
+                            } | Out-Null
+                            Move-Pointer ($area.Right - 8) ($area.Bottom - 8)
+                            Start-Sleep -Milliseconds 400
+                            Save-Region $area.Left $area.Top ($area.Left + [int](930 * $scale)) ($area.Top + [int](390 * $scale)) "$script:prefix-$($set.Shot)"
+                            if ($percent -eq 100 -and $tone -eq 'light') {
+                                $requests = (powercfg /requests) -join "`n"
+                                Assert ($requests -match 'Keep awake is on') "$script:prefix Windows lists the dock's power request"
+                                Write-Host $requests
+                            }
                         } elseif ($set.PSObject.Properties['Sample']) {
                             # The sample's charge at S, M and L, and L's
                             # battery saver switch, before the shot.
@@ -1323,6 +1351,11 @@ function Test-Widgets {
                         if ($notepad) { $notepad | Stop-Process -Force -ErrorAction SilentlyContinue }
                         Move-Pointer 0 0
                         Stop-Dock $exe $run.Process
+                        if ($set.Shot -eq 'f-keep-awake') {
+                            # The request ends with the dock, however it ends.
+                            $requests = (powercfg /requests) -join "`n"
+                            Assert ($requests -notmatch 'Keep awake is on') "$script:prefix the power request ends with the dock"
+                        }
                     }
                 }
             }

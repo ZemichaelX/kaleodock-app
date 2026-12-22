@@ -1148,6 +1148,7 @@ pub enum WidgetKind {
     Memory,
     Cpu,
     Battery,
+    KeepAwake,
 }
 
 impl From<kaleo_core::widgets::WidgetKind> for WidgetKind {
@@ -1159,6 +1160,7 @@ impl From<kaleo_core::widgets::WidgetKind> for WidgetKind {
             kaleo_core::widgets::WidgetKind::Memory => Self::Memory,
             kaleo_core::widgets::WidgetKind::Cpu => Self::Cpu,
             kaleo_core::widgets::WidgetKind::Battery => Self::Battery,
+            kaleo_core::widgets::WidgetKind::KeepAwake => Self::KeepAwake,
         }
     }
 }
@@ -1326,6 +1328,90 @@ pub struct BatteryWidgetView {
     /// Full charge against the design capacity, 0 to 100.
     pub health: Option<u8>,
     pub cycles: Option<u32>,
+}
+
+/// Keep awake for the widget (Figma 101:1220). Times are milliseconds
+/// since 1970, like JavaScript's `Date`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct KeepAwakeView {
+    pub on: bool,
+    /// The duration picked: 60 or 120, or `None` for "Until I stop".
+    pub minutes: Option<u32>,
+    pub started_ms: Option<f64>,
+    /// When it ends; `None` while off or until the user stops it.
+    pub until_ms: Option<f64>,
+    pub switches: KeepAwakeSwitches,
+    /// On, but on battery with "Only while plugged in": the PC can sleep.
+    pub paused: bool,
+}
+
+/// Keep awake's three options (Figma 101:850).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct KeepAwakeSwitches {
+    pub screen_on: bool,
+    pub plugged_only: bool,
+    pub stop_on_lock: bool,
+}
+
+/// Keep awake changed: started, stopped, ran out, an option, the charger.
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+pub struct KeepAwakeChanged(pub KeepAwakeView);
+
+/// Keep awake as it is now.
+#[tauri::command]
+#[specta::specta]
+fn read_keep_awake() -> KeepAwakeView {
+    #[cfg(windows)]
+    {
+        crate::keep_awake::view()
+    }
+    #[cfg(not(windows))]
+    {
+        let options = kaleo_core::keep_awake::KeepAwakeOptions::DEFAULT;
+        KeepAwakeView {
+            on: false,
+            minutes: options.minutes,
+            started_ms: None,
+            until_ms: None,
+            switches: KeepAwakeSwitches {
+                screen_on: options.screen_on,
+                plugged_only: options.plugged_only,
+                stop_on_lock: options.stop_on_lock,
+            },
+            paused: false,
+        }
+    }
+}
+
+/// Keeps the PC awake for `minutes` (60 or 120) or, with `None`, until
+/// stopped. Starting again starts the time again.
+#[tauri::command]
+#[specta::specta]
+fn start_keep_awake(minutes: Option<u32>) {
+    #[cfg(windows)]
+    crate::keep_awake::start(minutes);
+    #[cfg(not(windows))]
+    let _ = minutes;
+}
+
+/// Lets the PC sleep as usual again.
+#[tauri::command]
+#[specta::specta]
+fn stop_keep_awake() {
+    #[cfg(windows)]
+    crate::keep_awake::stop("the user stopped it");
+}
+
+/// Keep awake's options (Figma 101:825), saved in settings.json.
+#[tauri::command]
+#[specta::specta]
+fn set_keep_awake_options(switches: KeepAwakeSwitches) {
+    #[cfg(windows)]
+    crate::keep_awake::set_options(switches);
+    #[cfg(not(windows))]
+    let _ = switches;
 }
 
 /// The battery now, or `None` on a PC without one.
@@ -1864,6 +1950,10 @@ pub fn builder() -> Builder<tauri::Wry> {
             read_memory,
             read_cpu,
             read_battery,
+            read_keep_awake,
+            start_keep_awake,
+            stop_keep_awake,
+            set_keep_awake_options,
             icon_drop_slot,
             end_tray_icon_drag,
             open_hidden_icons,
@@ -1879,6 +1969,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             FlyoutChanged,
             IconDragged,
             FocusApps,
+            KeepAwakeChanged,
             MenuChanged,
             PreviewChanged,
             SolidChanged,
