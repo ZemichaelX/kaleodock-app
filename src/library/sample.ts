@@ -90,6 +90,38 @@ function uptime() {
   };
 }
 
+/** A minute of traffic up to now, around 84 Mb/s down. */
+function link() {
+  const now = Date.now();
+  return {
+    wireless: true,
+    main: true,
+    name: "Home Wi-Fi",
+    secured: true,
+    bars: 4,
+    internet: true,
+    most: 866_000_000,
+    trace: Array.from({ length: 60 }, (_, at) => ({
+      at: now - (59 - at) * 1000,
+      down: 84e6 + 26e6 * Math.sin((59 - at) / 5) * Math.sin((59 - at) / 11),
+      up: 12e6 + 4e6 * Math.sin((59 - at) / 7),
+    })),
+    used: 3.4 * GB,
+  };
+}
+
+function devices() {
+  const paired = { connected: true, minutes: null, last: Date.now() - HOUR };
+  return {
+    devices: [
+      { ...paired, id: 1, name: "Headphones", kind: "headphones" as const, battery: 70, minutes: 9 * 60 },
+      { ...paired, id: 2, name: "Keyboard", kind: "keyboard" as const, battery: 85 },
+      { ...paired, id: 3, name: "Controller", kind: "controller" as const, battery: 60 },
+    ],
+    pads: [],
+  };
+}
+
 const track = () => ({
   title: "Low Tide Study",
   artist: "Mara Ilse",
@@ -231,7 +263,8 @@ const parts: Partial<WidgetsCore> = {
         },
       ]),
     copyText: () => Promise.resolve(),
-    // Only what reads: nothing here dims, tints or sets hours.
+    // Only what reads: nothing here dims, tints, sets hours, switches a
+    // radio, or looks for networks.
     readScreens: () =>
       Promise.resolve({
         screens: [
@@ -242,6 +275,10 @@ const parts: Partial<WidgetsCore> = {
       }),
     readWarm: () => Promise.resolve({ on: false, offAt: null }),
     readUptime: () => Promise.resolve(uptime()),
+    readNetwork: () => Promise.resolve([link()]),
+    readRouter: () => Promise.resolve({ ms: 4 }),
+    readRadios: () => Promise.resolve({ wifi: "on", bluetooth: "on" }),
+    readDevices: () => Promise.resolve(devices()),
     takeKeyboard: nothing,
   },
 };
