@@ -87,3 +87,15 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+.kl-tile-app {
+  flex: none;
+  object-fit: contain;
+}
+
+.kl-tile-game {
+  overflow: hidden;
+  max-width: 120px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

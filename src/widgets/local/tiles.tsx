@@ -55,6 +55,8 @@ import { mainOutput, nextOutput, outputIcon, REFUSED, useSounds, useVolume, volu
 import { leftOf, lengthText, useSleep } from "./sleep";
 import { agoText, usePlayed } from "./played";
 import { quietText, useQuiet } from "./quiet";
+import { clockOf as playedClock, gameWords, lastSession, lengthOf, useArt, useGames, useStart } from "./games";
+import { downloadWords, leftText, percentOf, useDownloads } from "./downloads";
 import { usePlaying } from "./track";
 import { Wave } from "./WaveBars";
 import type { WaveBox } from "./wave";
@@ -674,6 +676,58 @@ function QuietTile({ calendar, core, frame, now: fixedNow }: TileProps) {
 }
 
 /** Each local widget's tile, by its kind (kaleo-core widgets.rs `WidgetKind`). */
+function SessionTile({ core, frame, now: fixedNow }: TileProps) {
+  const { games, now } = useGames(core, undefined, fixedNow);
+  const session = lastSession(games, now);
+  if (!session?.on) return frame({ label: "Session timer, no game is open", children: <Shown icon="timer" figure="No game" /> });
+  const played = session.to - session.from;
+  return frame({ label: `Session timer, ${session.name}, ${lengthOf(played)}`, children: <Shown icon="timer" figure={playedClock(played)} words="playing" /> });
+}
+
+function GamesTile({ calendar, core, frame, now: fixedNow }: TileProps) {
+  const { games, now } = useGames(core, undefined, fixedNow);
+  const [starting, start] = useStart(core, games?.playing ?? null);
+  const game = games?.games.find(({ id }) => id === games.playing) ?? games?.games[0];
+  // A wide picture says nothing this small: Steam's own icon stands in.
+  const art = useArt(core, game?.store === "steam" ? "steam" : game?.id);
+  if (!games || !game) return frame({ label: "Game library, no games found", children: <Shown icon="gamepad" figure="No games" /> });
+  const words = gameWords(calendar.locale, games, game, now, starting === game.id);
+  return frame({
+    label: `${games.playing === game.id ? "Go to" : "Play"} ${game.name}. ${words}`,
+    ...(!game.installing && {
+      onPress: () => {
+        start(game.id);
+      },
+    }),
+    children: (
+      <>
+        {art?.icon ? <img className="kl-tile-app" src={art.url} alt="" width={20} height={20} /> : <Glyph name="gamepad" size={20} />}
+        <span className="kl-tile-song">{starting === game.id ? "Starting" : game.name}</span>
+      </>
+    ),
+  });
+}
+
+function DownloadsTile({ calendar, core, frame }: TileProps) {
+  const [first] = useDownloads(core, undefined) ?? [];
+  if (!first) return frame({ label: "Download queue, no games are downloading", children: <Shown icon="download" figure="No downloads" /> });
+  const percent = percentOf(first);
+  const left = leftText(first);
+  const figure = percent === null ? (first.paused ? "Paused" : "Queued") : `${String(percent)}%`;
+  return frame({
+    label: `Download queue, ${first.name}, ${figure}, ${left ? `${left} left` : downloadWords(calendar.locale, first)}. Open the downloads`,
+    onPress: () => {
+      core.openStore?.(first.store, true);
+    },
+    children: (
+      <>
+        <Shown icon="download" figure={figure} />
+        <span className="kl-tile-game kd-w-label">{first.name}</span>
+      </>
+    ),
+  });
+}
+
 const TILES = {
   timer: TimerTile,
   worldClock: WorldTile,
@@ -723,6 +777,9 @@ const TILES = {
   recentlyPlayed: PlayedTile,
   waveform: WaveTile,
   doNotDisturb: QuietTile,
+  sessionTimer: SessionTile,
+  gameLibrary: GamesTile,
+  downloadQueue: DownloadsTile,
 } satisfies Record<string, (props: TileProps) => ReactNode>;
 
 export type LocalKind = keyof typeof TILES;

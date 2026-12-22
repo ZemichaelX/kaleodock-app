@@ -33,6 +33,10 @@ import { QuoteWidget } from "./QuoteWidget";
 import { SleepWidget } from "./SleepWidget";
 import { PlayedWidget } from "./PlayedWidget";
 import { QuietWidget } from "./QuietWidget";
+import { DownloadsWidget } from "./DownloadsWidget";
+import { GamesWidget } from "./GamesWidget";
+import { SessionWidget } from "./SessionWidget";
+import { sessionStore } from "./games";
 import { WaveWidget } from "./WaveWidget";
 import { StandWidget } from "./StandWidget";
 import { StickyWidget } from "./StickyWidget";
@@ -317,6 +321,20 @@ export const LOCAL = {
   doNotDisturb: {
     name: "Do not disturb",
     Face: ({ size, calendar, core }) => <QuietWidget size={size} calendar={calendar} core={core} />,
+  },
+  // The core keeps the times, and forgets them with the last of the two.
+  sessionTimer: {
+    name: "Session timer",
+    Face: SessionWidget,
+    keeps: sessionStore.prefix,
+  },
+  gameLibrary: {
+    name: "Game library",
+    Face: ({ size, calendar, core }) => <GamesWidget size={size} calendar={calendar} core={core} />,
+  },
+  downloadQueue: {
+    name: "Download queue",
+    Face: ({ size, calendar, core }) => <DownloadsWidget size={size} calendar={calendar} core={core} />,
   },
 } satisfies Record<LocalKind, LocalWidget>;
 
