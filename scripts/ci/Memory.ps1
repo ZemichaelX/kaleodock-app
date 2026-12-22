@@ -82,14 +82,23 @@ namespace KaleoCi {
 '@
 }
 
+# The dock's processes: the root and everything it started. A parent's id
+# can be reused once it ends, so a process only counts as a child if it
+# started after the process now holding that id. Without this, Windows'
+# own csrss and winlogon (whose parent, a session's smss, ends at once)
+# joined the tree whenever the dock or one of its processes was given
+# that smss's old id, bringing dwm and fontdrvhost with them.
 function Get-DockProcessTree([int]$RootId) {
-    $all = Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId, Name, CommandLine
+    $all = Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId, Name, CommandLine, CreationDate
+    $started = @{}
+    foreach ($p in $all) { $started[[int]$p.ProcessId] = $p.CreationDate }
     $ids = [System.Collections.Generic.HashSet[int]]::new()
     [void]$ids.Add($RootId)
     do {
         $added = $false
         foreach ($p in $all) {
-            if ($ids.Contains([int]$p.ParentProcessId) -and $ids.Add([int]$p.ProcessId)) { $added = $true }
+            $parent = [int]$p.ParentProcessId
+            if ($ids.Contains($parent) -and $started[$parent] -le $p.CreationDate -and $ids.Add([int]$p.ProcessId)) { $added = $true }
         }
     } while ($added)
     # The watchdog is detached on purpose, so it isn't in the tree.
