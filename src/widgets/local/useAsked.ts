@@ -7,7 +7,7 @@ import { useState } from "react";
 export function useAsked<T extends object>(reading: T | null): [T | null, (asked: T) => void] {
   const [asked, setAsked] = useState<{ value: T; over: T | null } | null>(null);
   return [
-    asked?.over === reading ? asked.value : reading,
+    asked !== null && asked.over === reading ? asked.value : reading,
     (value) => {
       setAsked({ value, over: reading });
     },
