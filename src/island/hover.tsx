@@ -19,8 +19,9 @@ export interface HoverActions {
   media?: ((button: MediaButton) => void) | undefined;
   /** Moves the track to `positionMs`: only where the app playing it can. */
   seek?: ((positionMs: number) => void) | undefined;
-  addMinute: () => void;
-  toggleTimer: () => void;
+  /** The Focus timer's two: missing until lane 2's timers are given. */
+  addMinute?: (() => void) | undefined;
+  toggleTimer?: (() => void) | undefined;
   quietOff?: (() => void) | undefined;
   /** Opens a meeting's link. */
   join?: ((link: string) => void) | undefined;
@@ -300,14 +301,18 @@ export function TimerHover({
         <Icon name="timer" size={20} />
       </Badge>
       <Text title={minutesSeconds(timer.left)} caption={timer.caption} figure />
-      <Pill label="+1 min" shown={shown} onPress={actions.addMinute} />
-      <Round
-        icon={timer.running ? "pause" : "play"}
-        label={timer.running ? "Pause timer" : "Resume timer"}
-        main
-        shown={shown}
-        onPress={actions.toggleTimer}
-      />
+      {actions.addMinute ? (
+        <Pill label="+1 min" shown={shown} onPress={actions.addMinute} />
+      ) : null}
+      {actions.toggleTimer ? (
+        <Round
+          icon={timer.running ? "pause" : "play"}
+          label={timer.running ? "Pause timer" : "Resume timer"}
+          main
+          shown={shown}
+          onPress={actions.toggleTimer}
+        />
+      ) : null}
     </>
   );
 }

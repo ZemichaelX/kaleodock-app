@@ -1,15 +1,10 @@
 import {
   isFocusKey,
-  keyOf,
   left,
   length,
-  load,
-  pause,
   ROUNDS,
   running,
-  save,
-  settle,
-  start,
+  runningTimer,
   type Focus,
 } from "../widgets/focus";
 import {
@@ -27,10 +22,35 @@ import {
 } from "./quickTimer";
 
 // The timers the Island shows and acts on (Figma Level=Hover, State=Timer
-// 728:113282: +1 min and pause): each Focus widget's timer, kept in the
-// page's storage (src/widgets/focus.ts), and the Island's own quick timer
-// (quickTimer.ts). The widget and its dock tile hear a change made here as
-// a storage event.
+// 728:113282: +1 min and pause): each Focus widget's timer, and the
+// Island's own quick timer (quickTimer.ts).
+//
+// The Focus timers are lane 2's (src/widgets/focus.ts), and so is their
+// storage: the Island never reads or writes it itself. What it needs comes
+// in as `FocusTimers`, through `IslandControls.timers`: lane 2's own typed
+// functions, handed over by the app (asked of lane 2 in
+// docs/island-hover.md). Without them the Island shows the running Focus
+// timer through lane 2's `runningTimer`, as part 1 does, and cannot act on
+// it. The quick timer is the Island's own and needs nothing.
+
+/** One Focus widget's timer, as lane 2 gives it. */
+export interface FocusEntry {
+  /** The Focus widget it belongs to. */
+  id: number;
+  focus: Focus;
+}
+
+/** The Focus timers, read and acted on. Lane 2 provides these. */
+export interface FocusTimers {
+  /** The timer that runs at `now` (the one that ends first), or null. */
+  runningEntry: (now: number) => FocusEntry | null;
+  /** Widget `id`'s timer at `now`, running or paused, or null when it is gone. */
+  entry: (id: number, now: number) => FocusEntry | null;
+  /** One more minute on widget `id`'s timer. */
+  addMinute: (id: number, now: number) => void;
+  /** Pauses widget `id`'s timer, or starts it again. */
+  toggle: (id: number, now: number) => void;
+}
 
 /** One timer as the Island shows it. */
 export interface IslandTimer {
@@ -58,91 +78,93 @@ export function isTimerKey(key: string | null): boolean {
   return key === QUICK_KEY || isFocusKey(key);
 }
 
-/** The widget a storage key belongs to, or null for another key. */
-function idOf(key: string): number | null {
-  if (!isFocusKey(key)) return null;
-  const id = Number(key.slice(keyOf(0).length - 1));
-  return Number.isInteger(id) && keyOf(id) === key ? id : null;
-}
+/** The key of the running Focus timer lane 2's `runningTimer` gives: it names no widget. */
+const UNNAMED = "focus";
 
-/** The Focus widget a timer's key names, or null for the quick timer. */
+/** The Focus widget a timer's key names, or null for another timer. */
 function focusId(key: string): number | null {
   const id = key.startsWith("focus:") ? Number(key.slice(6)) : NaN;
   return Number.isInteger(id) ? id : null;
 }
 
-function focusView(id: number, focus: Focus, now: number): IslandTimer {
+function focusView(key: string, focus: Focus, now: number): IslandTimer {
   return {
-    key: `focus:${String(id)}`,
+    key,
     left: left(focus, now),
     running: running(focus),
     caption: timerCaption(focus),
   };
 }
 
-/** Every timer there is, settled to `now`: the Focus widgets' and the quick one. */
-function stored(now: number): IslandTimer[] {
-  const found: IslandTimer[] = [];
-  try {
-    for (let at = 0; at < window.localStorage.length; at += 1) {
-      const key = window.localStorage.key(at);
-      const id = key === null ? null : idOf(key);
-      if (id === null || window.localStorage.getItem(keyOf(id)) === null) continue;
-      found.push(focusView(id, settle(load(id, now), now), now));
-    }
-  } catch {
-    // Storage off: no timer to show.
+/** The running Focus timer: lane 2's entry when the timers are given, else the one `runningTimer` knows. */
+function runningFocus(timers: FocusTimers | undefined, now: number): IslandTimer | null {
+  if (timers) {
+    const found = timers.runningEntry(now);
+    return found ? focusView(`focus:${String(found.id)}`, found.focus, now) : null;
   }
+  const focus = runningTimer(now);
+  return focus ? focusView(UNNAMED, focus, now) : null;
+}
+
+/** The quick timer, unless it has ended: one that has is "Timer done", not a timer. */
+function quickView(now: number): IslandTimer | null {
   const quick = loadQuick(now);
-  // One that has ended is "Timer done", not a timer.
-  if (quick && !quickDone(quick, now)) {
-    found.push({
-      key: "quick",
-      left: quickLeft(quick, now),
-      running: quickRunning(quick),
-      caption: `of ${String(quick.minutes)} min`,
-    });
-  }
-  return found;
+  if (!quick || quickDone(quick, now)) return null;
+  return {
+    key: "quick",
+    left: quickLeft(quick, now),
+    running: quickRunning(quick),
+    caption: `of ${String(quick.minutes)} min`,
+  };
 }
 
 /** The timer that runs at `now`: the one that ends first. */
-export function runningEntry(now: number): IslandTimer | null {
-  return stored(now)
-    .filter((each) => each.running)
-    .reduce<IslandTimer | null>(
-      (best, each) => (best === null || each.left < best.left ? each : best),
-      null,
-    );
+export function runningEntry(timers: FocusTimers | undefined, now: number): IslandTimer | null {
+  const quick = quickView(now);
+  return [runningFocus(timers, now), quick?.running ? quick : null].reduce<IslandTimer | null>(
+    (best, each) => (each !== null && (best === null || each.left < best.left) ? each : best),
+    null,
+  );
 }
 
-/** The timer `key` names at `now`, or null when it is gone. */
-export function entry(key: string, now: number): IslandTimer | null {
-  return stored(now).find((each) => each.key === key) ?? null;
+/** The timer `key` names at `now`, running or paused, or null when it is gone or cannot be read. */
+export function entry(
+  timers: FocusTimers | undefined,
+  key: string,
+  now: number,
+): IslandTimer | null {
+  if (key === "quick") return quickView(now);
+  const id = focusId(key);
+  const found = id === null ? null : (timers?.entry(id, now) ?? null);
+  return found ? focusView(key, found.focus, now) : null;
+}
+
+/** Whether the timer `key` names can be acted on: the quick timer always, a Focus timer with lane 2's timers. */
+export function canAct(timers: FocusTimers | undefined, key: string | null): boolean {
+  if (key === null) return false;
+  return key === "quick" || (timers !== undefined && focusId(key) !== null);
 }
 
 /** One more minute on the timer `key` names. */
-export function addMinute(key: string, now: number): void {
+export function addMinute(timers: FocusTimers | undefined, key: string, now: number): void {
   const id = focusId(key);
   if (id !== null) {
-    if (window.localStorage.getItem(keyOf(id)) === null) return;
-    const focus = settle(load(id, now), now);
-    save(id, { ...focus, left: focus.left + 60_000 });
+    timers?.addMinute(id, now);
     return;
   }
+  if (key !== "quick") return;
   const quick = loadQuick(now);
   if (quick && !quickDone(quick, now)) saveQuick(quickAddMinute(quick));
 }
 
 /** Pauses the timer `key` names, or starts it again. */
-export function toggleTimer(key: string, now: number): void {
+export function toggleTimer(timers: FocusTimers | undefined, key: string, now: number): void {
   const id = focusId(key);
   if (id !== null) {
-    if (window.localStorage.getItem(keyOf(id)) === null) return;
-    const focus = settle(load(id, now), now);
-    save(id, running(focus) ? pause(focus, now) : start(focus, now));
+    timers?.toggle(id, now);
     return;
   }
+  if (key !== "quick") return;
   const quick = loadQuick(now);
   if (!quick || quickDone(quick, now)) return;
   saveQuick(quickRunning(quick) ? quickPause(quick, now) : quickResume(quick, now));
