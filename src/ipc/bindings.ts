@@ -270,6 +270,26 @@ export const commands = {
 	 */
 	islandLive: (live: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("island_live", { live }, options),
 	/**
+	 *  The Island's page says on which parts of its window the pointer may
+	 *  be taken (none while nothing shows): what it draws of its surface now
+	 *  and will still draw once it has settled. The sensor takes the pointer
+	 *  only there; everywhere else a click reaches what is under it.
+	 *  `resting`: the surface is drawn where it rests, not on its way.
+	 */
+	islandHit: (parts: PxRect[], resting: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("island_hit", { parts, resting }, options),
+	/**
+	 *  The Island's full panel opened (`true`) or closed. Open, the Island
+	 *  takes the keyboard (Esc, the arrow keys, and a click elsewhere closes
+	 *  it); the answer says whether Windows agreed. Closed, the keyboard goes
+	 *  back to the window that had it.
+	 */
+	islandPanel: (open: boolean, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("island_panel", { open }, options),
+	/**
+	 *  The Island's Join: opens a meeting's link in the default browser or
+	 *  app. Only a plain `https://` address is opened.
+	 */
+	islandOpenLink: (link: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("island_open_link", { link }, options),
+	/**
 	 *  Minutes until the battery is full at the rate it charges now, for the
 	 *  Island's Charging state; `None` while not charging or unknown (the rate
 	 *  reads 0 for a few seconds after plug-in).
@@ -658,6 +678,8 @@ export const events = {
 	focusApps: makeEvent<FocusApps, FocusApps>("focus-apps"),
 	githubAccountChanged: makeEvent<GithubAccountChanged_Serialize, GithubAccountChanged_Deserialize>("github-account-changed"),
 	iconDragged: makeEvent<IconDragged_Serialize, IconDragged_Deserialize>("icon-dragged"),
+	islandInput: makeEvent<IslandInput, IslandInput>("island-input"),
+	islandPanelClosed: makeEvent<IslandPanelClosed, IslandPanelClosed>("island-panel-closed"),
 	islandShown: makeEvent<IslandShown, IslandShown>("island-shown"),
 	keepAwakeChanged: makeEvent<KeepAwakeChanged_Serialize, KeepAwakeChanged_Deserialize>("keep-awake-changed"),
 	keysToDock: makeEvent<KeysToDock, KeysToDock>("keys-to-dock"),
@@ -2064,6 +2086,42 @@ export type IconSlot = {
 
 /**  Where a mirrored icon can be dragged: the dock, or Hidden icons. */
 export type IconWindow = "dock" | "hidden";
+
+export type IslandButton = "left" | "right" | "middle";
+
+/**
+ *  What the pointer did on the Island's surface. The Island's window
+ *  never takes the pointer: a sensor shaped like the surface does, and
+ *  the page is told what happened there and acts on it.
+ */
+export type IslandInput = {
+	kind: IslandInputKind,
+	/**
+	 *  Where, in physical pixels from the window's top left (0 for
+	 *  `leave`).
+	 */
+	x: number,
+	y: number,
+	/**  `press` and `release`: which button. */
+	button: IslandButton,
+	/**
+	 *  `wheel`: how far it turned, 120 a notch, positive away from the
+	 *  user or to the right.
+	 */
+	delta: number,
+	/**  `wheel`: the wheel that turns sideways. */
+	horizontal: boolean,
+	/**  A finger or a pen, not a mouse. */
+	touch: boolean,
+};
+
+export type IslandInputKind = "move" | "leave" | "press" | "release" | "wheel";
+
+/**
+ *  The Island lost the keyboard while its panel was open (a click
+ *  elsewhere): the page closes the panel.
+ */
+export type IslandPanelClosed = null;
 
 /**
  *  The Island's window was shown (`true`) or hidden, for a full-screen

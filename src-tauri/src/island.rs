@@ -1,20 +1,37 @@
 //! The Island (docs: the spec-island-2 branch's docs/island-2.md, Figma
 //! "Island 2.0" 729:74138): one glass surface at the top centre of the
-//! work area that shows what is live. Part 1 brings the window and the
-//! compact level of Music and Timer.
+//! work area that shows what is live, and opens to its controls when the
+//! pointer rests on it.
 //!
 //! The window is made once the dock is placed and stays warm, hidden, so
 //! a live state never waits for a web view. The page says when something
 //! is live (`live`); the window shows without taking activation, and
 //! hides again once nothing is, or while a full-screen app is in front.
-//! It is click-through for now: the compact level has nothing to press,
-//! and a click on the Island must never land on nothing. The hover and
-//! panel levels bring a hit shape of their own.
+//!
+//! The window is larger than the Island (the page draws the surface, its
+//! shadow, and the surface grown to its hover level), so it never takes
+//! the pointer: it is click-through for good, and whatever a mouse, a
+//! finger or a pen does beside the Island reaches the window behind.
+//!
+//! A sensor the app gives the Island (`watch_pointer`) takes the pointer
+//! instead: a window that draws nothing, cut to the visible surface and
+//! never to more, on a thread of its own (`kaleo_core::island`). It tells
+//! what the pointer does there (`pointer_input`), and the page acts on
+//! it. Without a sensor the Island only shows, as it did before it had
+//! controls.
+//!
+//! Nothing here depends on the page or on this thread being awake to give
+//! the pointer back, because nothing of ours ever has it beside the
+//! surface. A page that starts to load has no surface and is not live
+//! until it says so again (`page_left`).
 
 use std::cell::RefCell;
+use std::sync::{Mutex, PoisonError};
 
 use kaleo_core::appbar::Rect;
-use kaleo_core::win::popup;
+use kaleo_core::island::{Input, Part, Sensor, Surface, meeting_link, on_screen, spans};
+use kaleo_core::win::{apps::shell, popup};
+use tauri::webview::PageLoadEvent;
 use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize};
 use tauri_specta::Event;
 use tracing::{info, warn};
@@ -24,10 +41,12 @@ use crate::ipc::IslandShown;
 
 pub const LABEL: &str = "island";
 
-/// The window, in DIP: room for the widest compact state and its shadow
-/// (0 12 32 under a 44 px pill). The page draws the pill at its top.
+/// The window, in DIP (src/island/shape.ts keeps the same numbers): room
+/// for the full panel (400 wide, up to about 390 tall with everything
+/// live) and the glass shadow under it (0 12 32). The page draws the
+/// surface at its top centre.
 const WIDTH: f64 = 480.0;
-const HEIGHT: f64 = 104.0;
+const HEIGHT: f64 = 440.0;
 /// The pill's top: 16 below the work area's top edge (Figma's boards), or
 /// 12 below a dock on the top edge ("The Island sits under the dock, 12
 /// below it").
@@ -43,6 +62,71 @@ struct State {
     live: bool,
     fullscreen: bool,
     shown: bool,
+    /// The window on screen, in physical pixels: left, top, width, height.
+    frame: Option<(i32, i32, i32, i32)>,
+    /// The surface's parts as the page last gave them (physical pixels
+    /// from the window's top left).
+    parts: Vec<Part>,
+    /// What the sensor covers.
+    surface: Surface,
+    /// Takes the pointer on the surface, and tells what it does there.
+    sensor: Option<Box<dyn Sensor>>,
+    /// The panel is open and Windows gave the Island the keyboard for it.
+    keys: Keys,
+    /// Tells the page the Island lost the keyboard while its panel was
+    /// open: a click elsewhere.
+    #[allow(
+        dead_code,
+        reason = "read by on_deactivate once the lead gives the page a way to open the panel (docs/island-panel.md)"
+    )]
+    closed: Option<fn(&AppHandle)>,
+    /// Whether anything of the Island is moving, as the page last said.
+    pace: Pace,
+    /// The surface across and down the screen, as last logged.
+    spans: Vec<(i32, i32)>,
+    rows: (i32, i32),
+}
+
+/// Whether anything of the Island is moving.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+enum Pace {
+    /// On its way from one shape to another.
+    #[default]
+    Moving,
+    /// Drawn where it rests.
+    Resting,
+}
+
+/// Who has the keyboard while the panel is open.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+enum Keys {
+    /// Not the Island: no panel, or Windows refused.
+    #[default]
+    Elsewhere,
+    /// The Island, for its panel.
+    Panel,
+}
+
+/// What the sensor's thread needs to tell the page: read there, written
+/// here. Held only to copy in or out, never across a call.
+#[derive(Default)]
+struct Relay {
+    app: Option<AppHandle>,
+    /// The window's top left on screen, in physical pixels.
+    origin: (i32, i32),
+    /// Tells the page what the pointer did, in physical pixels from the
+    /// window's top left.
+    tell: Option<fn(&AppHandle, Input)>,
+}
+
+static RELAY: Mutex<Relay> = Mutex::new(Relay {
+    app: None,
+    origin: (0, 0),
+    tell: None,
+});
+
+fn relay<T>(work: impl FnOnce(&mut Relay) -> T) -> T {
+    work(&mut RELAY.lock().unwrap_or_else(PoisonError::into_inner))
 }
 
 thread_local! {
@@ -56,6 +140,7 @@ fn with<T>(work: impl FnOnce(&mut State) -> T) -> Option<T> {
 /// Keeps the app's handle; the window comes once the dock is placed.
 pub fn start(app: &AppHandle) {
     with(|state| state.app = Some(app.clone()));
+    relay(|relay| relay.app = Some(app.clone()));
 }
 
 /// The work area is `area` now, the dock's glass at `glass`: the Island
@@ -122,15 +207,231 @@ fn place(app: &AppHandle) {
     if let Err(err) = window.set_position(PhysicalPosition::new(x, y)) {
         warn!(%err, "island: not placed");
     }
+    relay(|relay| relay.origin = (x, y));
+    // The sensor lies over the window. A window that only moved draws
+    // what it drew; one that changed size (another scale) says again what
+    // it draws, and nothing is covered until it has.
+    let resized = with(|state| {
+        let resized = state
+            .frame
+            .is_some_and(|(_, _, w, h)| (w, h) != (width, height));
+        state.frame = Some((x, y, width, height));
+        if resized {
+            state.parts.clear();
+            state.surface.reset();
+        }
+        let frame = Rect {
+            left: x,
+            top: y,
+            right: x + width,
+            bottom: y + height,
+        };
+        let behind = state.hwnd.map_or(0, |hwnd| hwnd.0 as isize);
+        if let Some(sensor) = state.sensor.as_mut() {
+            sensor.place(frame, behind);
+        }
+        resized
+    });
+    // Moving the window does not change whether the surface rests.
+    cover(with(|state| state.pace) == Some(Pace::Resting));
+    if resized == Some(true)
+        && let Some(shown) = with(|state| state.shown)
+        && let Err(err) = IslandShown(shown).emit_to(app, LABEL)
+    {
+        warn!(%err, "island: the page was not asked for its surface again");
+    }
+}
+
+/// Has the sensor cover what the page last said, where the window is now.
+/// `resting`: the surface is drawn where it rests, so its place is logged.
+fn cover(resting: bool) {
+    with(|state| {
+        let Some((left, top, width, height)) = state.frame else {
+            return;
+        };
+        let on = on_screen(&state.parts, left, top, width, height);
+        // Where the surface rests on screen, said when it changes (a new
+        // state or level, a split, a merge), not at each step of the way
+        // there: rare, and what CI aims by.
+        let across = spans(&on);
+        let rows = (
+            on.iter().map(|part| part.top).min().unwrap_or(0),
+            on.iter().map(|part| part.bottom).max().unwrap_or(0),
+        );
+        if resting && (across.as_slice(), rows) != (state.spans.as_slice(), state.rows) {
+            info!(spans = ?across, top = rows.0, bottom = rows.1, "island: surface");
+            state.spans = across;
+            state.rows = rows;
+        }
+        // Once as a morph starts, once (above, or here) as it ends.
+        let pace = if resting { Pace::Resting } else { Pace::Moving };
+        if pace != state.pace {
+            state.pace = pace;
+            match pace {
+                Pace::Resting => info!("island: surface at rest"),
+                Pace::Moving => info!("island: surface on its way"),
+            }
+        }
+        let parts = state.surface.shape(on).to_vec();
+        if let Some(sensor) = state.sensor.as_mut() {
+            sensor.cover(&parts);
+        }
+    });
+}
+
+/// The app's sensor for the Island's pointer, and how the page is told
+/// what the pointer did on the surface (`tell`: in physical pixels from
+/// the window's top left). Called once at start-up, before the window is
+/// made.
+#[allow(
+    dead_code,
+    reason = "called by the app's start-up, which the lead adds (docs/island-hover.md)"
+)]
+pub fn watch_pointer(sensor: Box<dyn Sensor>, tell: fn(&AppHandle, Input)) {
+    with(|state| state.sensor = Some(sensor));
+    relay(|relay| relay.tell = Some(tell));
+}
+
+/// The sensor says what the pointer did on the surface (screen pixels).
+/// Called on the sensor's own thread: it reads only what `RELAY` holds
+/// and never waits on this file's thread. The page is told, in pixels
+/// from its window's top left.
+#[allow(
+    dead_code,
+    reason = "called by the app's start-up, which the lead adds (docs/island-hover.md)"
+)]
+pub fn pointer_input(input: Input) {
+    let Some((app, tell, (left, top))) =
+        relay(|relay| Some((relay.app.clone()?, relay.tell?, relay.origin)))
+    else {
+        return;
+    };
+    let within = |at: (i32, i32)| (at.0 - left, at.1 - top);
+    let input = match input {
+        Input::Move { at, touch } => Input::Move {
+            at: within(at),
+            touch,
+        },
+        Input::Press { button, at, touch } => Input::Press {
+            button,
+            at: within(at),
+            touch,
+        },
+        Input::Release { button, at, touch } => Input::Release {
+            button,
+            at: within(at),
+            touch,
+        },
+        Input::Wheel {
+            at,
+            delta,
+            horizontal,
+        } => Input::Wheel {
+            at: within(at),
+            delta,
+            horizontal,
+        },
+        Input::Leave => Input::Leave,
+    };
+    tell(&app, input);
+}
+
+/// The page's word: the pointer may be taken on `parts` (physical pixels
+/// from the window's top left; none while nothing shows). The page gives
+/// only what it draws now and will still draw once it has settled;
+/// `resting` once it has.
+#[allow(
+    dead_code,
+    reason = "called by the island_hit command, which the lead adds (docs/island-hover.md)"
+)]
+pub fn hit(parts: Vec<Part>, resting: bool) {
+    with(|state| state.parts = parts);
+    cover(resting);
+}
+
+/// The measurement build makes the Island's page hang: its script runs a
+/// loop for `BENCH_HANG_MS`, so it draws nothing, hears nothing and says
+/// nothing meanwhile. CI then checks that a press beside the Island still
+/// reaches the window behind (scripts/ci/island-pointer.ps1): nothing of
+/// the Island's is there to take it.
+#[cfg(feature = "bench")]
+pub fn bench_hang(app: &AppHandle) {
+    /// How long the page hangs.
+    const BENCH_HANG_MS: u32 = 30_000;
+    info!(ms = BENCH_HANG_MS, "island: bench, the page hangs");
+    let Some(window) = app.get_webview_window(LABEL) else {
+        return;
+    };
+    let script =
+        format!("{{ const end = Date.now() + {BENCH_HANG_MS}; while (Date.now() < end) {{}} }}");
+    if let Err(err) = window.eval(&script) {
+        warn!(%err, "island: bench, the page was not hung");
+    }
+}
+
+/// The measurement build makes this thread, the app's own, sleep for
+/// `BENCH_FREEZE_MS`: no window of the app answers meanwhile. CI then
+/// checks that a press beside the Island still reaches the window behind,
+/// and that the sensor still takes the pointer on the surface.
+#[cfg(feature = "bench")]
+pub fn bench_freeze() {
+    /// How long the app's own thread sleeps.
+    const BENCH_FREEZE_MS: u64 = 5_000;
+    info!(
+        ms = BENCH_FREEZE_MS,
+        "island: bench, the app's own thread sleeps"
+    );
+    std::thread::sleep(std::time::Duration::from_millis(BENCH_FREEZE_MS));
+    info!("island: bench, the app's own thread is back");
+}
+
+/// The page began to load: at start, or again after a recycle sent it
+/// away. What it drew is gone, so the window has no surface, nothing takes
+/// the pointer and it is not live until the new page says so.
+fn page_left() {
+    with(|state| {
+        state.parts.clear();
+        state.surface.reset();
+        // The new page's surface is said again, even if it is the same.
+        state.spans.clear();
+        state.rows = (0, 0);
+        if let Some(sensor) = state.sensor.as_mut() {
+            sensor.cover(&[]);
+        }
+    });
+    live(false);
+}
+
+/// The Next event's Join: opens a meeting's link in the default browser
+/// or app. Anything but a plain `https://` address is refused.
+#[allow(
+    dead_code,
+    reason = "called by the island_open_link command, which the lead adds (docs/island-hover.md)"
+)]
+pub fn open_link(link: &str) {
+    let Some(link) = meeting_link(link).map(str::to_owned) else {
+        // The link itself stays out of the log: it can hold a meeting's key.
+        warn!("island: a link that is not a plain https address was not opened");
+        return;
+    };
+    // Off the calling thread: the shell can take a moment.
+    std::thread::spawn(move || {
+        if let Err(err) = shell::open(&link, None, false) {
+            warn!(%err, "island: the meeting link was not opened");
+        }
+    });
 }
 
 fn create(app: &AppHandle) {
-    let built = crate::surfaces::build(crate::surfaces::builder(
-        app,
-        LABEL,
-        "index.html?view=island",
-        "Kaleo Dock Island",
-    ));
+    let builder =
+        crate::surfaces::builder(app, LABEL, "index.html?view=island", "Kaleo Dock Island")
+            .on_page_load(|window, payload| {
+                if payload.event() == PageLoadEvent::Started {
+                    // On the main thread, where the Island's state lives.
+                    let _ = window.app_handle().run_on_main_thread(page_left);
+                }
+            });
+    let built = crate::surfaces::build(builder);
     let (window, hwnd) = match built {
         Ok(built) => built,
         Err(err) => {
@@ -138,14 +439,75 @@ fn create(app: &AppHandle) {
             return;
         }
     };
+    // For good: the window never takes the pointer (the sensor does, on
+    // the surface only).
     if let Err(err) = window.set_ignore_cursor_events(true) {
         warn!(%err, "island: clicks may stop on the Island");
     }
     crate::memory::match_level(app, &window);
+    // A click elsewhere while the panel has the keyboard closes it.
+    if !popup::watch_deactivate(hwnd, on_deactivate) {
+        warn!("island: a click elsewhere won't close the panel");
+    }
     with(|state| state.hwnd = Some(hwnd));
     place(app);
     info!("island: window made, warm and hidden");
     refresh();
+}
+
+/// How the page is told that the panel lost the keyboard. Called once at
+/// start-up.
+#[allow(
+    dead_code,
+    reason = "called by the app's start-up, which the lead adds (docs/island-panel.md)"
+)]
+pub fn watch_panel(closed: fn(&AppHandle)) {
+    with(|state| state.closed = Some(closed));
+}
+
+/// The page opened its full panel (`true`) or closed it. Open, the Island
+/// takes the keyboard, so Esc and the arrow keys reach it and a click
+/// elsewhere can close it; returns whether Windows agreed. Closed, the
+/// keyboard goes back to the window that had it.
+#[allow(
+    dead_code,
+    reason = "called by the island_panel command, which the lead adds (docs/island-panel.md)"
+)]
+pub fn panel(open: bool) -> bool {
+    if open {
+        let Some(Some(hwnd)) = with(|state| state.hwnd) else {
+            return false;
+        };
+        let took = popup::take_foreground(hwnd);
+        with(|state| {
+            state.keys = if took { Keys::Panel } else { Keys::Elsewhere };
+        });
+        info!(took, "island: panel opened");
+        took
+    } else {
+        // Only if the Island still has it: after a click elsewhere the
+        // keyboard is already where the user put it.
+        let had = with(|state| std::mem::take(&mut state.keys)) == Some(Keys::Panel);
+        if had {
+            crate::apps::return_keyboard();
+        }
+        info!(had, "island: panel closed");
+        false
+    }
+}
+
+/// The Island's window stopped being the active one. With the panel open
+/// that is a click elsewhere: the page closes it.
+fn on_deactivate(_hwnd: HWND) {
+    let Some(Some((app, closed))) = with(|state| {
+        if std::mem::take(&mut state.keys) != Keys::Panel {
+            return None;
+        }
+        Some((state.app.clone()?, state.closed?))
+    }) else {
+        return;
+    };
+    closed(&app);
 }
 
 /// The page has a live state to show (`true`, once it is drawn) or has
@@ -183,9 +545,21 @@ fn refresh() {
         popup::hide(hwnd);
         info!("island: hidden");
     }
-    if let Some(Some(app)) = with(|state| state.app.clone())
-        && let Err(err) = IslandShown(show).emit_to(&app, LABEL)
-    {
+    let Some(Some(app)) = with(|state| state.app.clone()) else {
+        return;
+    };
+    // Hidden, nothing takes the pointer, and the keyboard goes back if
+    // the panel had it.
+    if !show && with(|state| std::mem::take(&mut state.keys)) == Some(Keys::Panel) {
+        crate::apps::return_keyboard();
+    }
+    with(|state| {
+        let parts = state.surface.shown(show).to_vec();
+        if let Some(sensor) = state.sensor.as_mut() {
+            sensor.cover(&parts);
+        }
+    });
+    if let Err(err) = IslandShown(show).emit_to(&app, LABEL) {
         warn!(%err, "island: the page was not told it shows");
     }
 }

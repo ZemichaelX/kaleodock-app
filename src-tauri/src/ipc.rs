@@ -283,6 +283,118 @@ pub fn drag_escape<R: Runtime>(app: &AppHandle<R>) {
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, Type, Event)]
 pub struct IslandShown(pub bool);
 
+/// The Island lost the keyboard while its panel was open (a click
+/// elsewhere): the page closes the panel.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, Type, Event)]
+pub struct IslandPanelClosed;
+
+/// What the pointer did on the Island's surface. The Island's window
+/// never takes the pointer: a sensor shaped like the surface does, and
+/// the page is told what happened there and acts on it.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, Type, Event)]
+#[serde(rename_all = "camelCase")]
+pub struct IslandInput {
+    pub kind: IslandInputKind,
+    /// Where, in physical pixels from the window's top left (0 for
+    /// `leave`).
+    pub x: i32,
+    pub y: i32,
+    /// `press` and `release`: which button.
+    pub button: IslandButton,
+    /// `wheel`: how far it turned, 120 a notch, positive away from the
+    /// user or to the right.
+    pub delta: i32,
+    /// `wheel`: the wheel that turns sideways.
+    pub horizontal: bool,
+    /// A finger or a pen, not a mouse.
+    pub touch: bool,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum IslandInputKind {
+    Move,
+    Leave,
+    Press,
+    Release,
+    Wheel,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum IslandButton {
+    Left,
+    Right,
+    Middle,
+}
+
+#[cfg(windows)]
+impl From<kaleo_core::island::Input> for IslandInput {
+    fn from(input: kaleo_core::island::Input) -> Self {
+        use kaleo_core::island::{Button, Input};
+        let button = |button: Button| match button {
+            Button::Left => IslandButton::Left,
+            Button::Right => IslandButton::Right,
+            Button::Middle => IslandButton::Middle,
+        };
+        let blank = Self {
+            kind: IslandInputKind::Leave,
+            x: 0,
+            y: 0,
+            button: IslandButton::Left,
+            delta: 0,
+            horizontal: false,
+            touch: false,
+        };
+        match input {
+            Input::Move { at, touch } => Self {
+                kind: IslandInputKind::Move,
+                x: at.0,
+                y: at.1,
+                touch,
+                ..blank
+            },
+            Input::Leave => blank,
+            Input::Press {
+                button: which,
+                at,
+                touch,
+            } => Self {
+                kind: IslandInputKind::Press,
+                x: at.0,
+                y: at.1,
+                button: button(which),
+                touch,
+                ..blank
+            },
+            Input::Release {
+                button: which,
+                at,
+                touch,
+            } => Self {
+                kind: IslandInputKind::Release,
+                x: at.0,
+                y: at.1,
+                button: button(which),
+                touch,
+                ..blank
+            },
+            Input::Wheel {
+                at,
+                delta,
+                horizontal,
+            } => Self {
+                kind: IslandInputKind::Wheel,
+                x: at.0,
+                y: at.1,
+                delta,
+                horizontal,
+                ..blank
+            },
+        }
+    }
+}
+
 /// Windows' transparency effects were switched: `true` when they are off
 /// and every surface is drawn solid (surface/cover), `false` back to glass.
 /// Each page sets it on its root (`data-surface="solid"`), so whatever is on screen
@@ -1589,6 +1701,61 @@ fn island_live(live: bool) {
     crate::island::live(live);
     #[cfg(not(windows))]
     let _ = live;
+}
+
+/// The Island's page says on which parts of its window the pointer may
+/// be taken (none while nothing shows): what it draws of its surface now
+/// and will still draw once it has settled. The sensor takes the pointer
+/// only there; everywhere else a click reaches what is under it.
+/// `resting`: the surface is drawn where it rests, not on its way.
+#[tauri::command]
+#[specta::specta]
+fn island_hit(parts: Vec<PxRect>, resting: bool) {
+    #[cfg(windows)]
+    crate::island::hit(
+        parts
+            .into_iter()
+            .map(|part| kaleo_core::island::Part {
+                x: part.x,
+                y: part.y,
+                width: part.width,
+                height: part.height,
+            })
+            .collect(),
+        resting,
+    );
+    #[cfg(not(windows))]
+    drop((parts, resting));
+}
+
+/// The Island's full panel opened (`true`) or closed. Open, the Island
+/// takes the keyboard (Esc, the arrow keys, and a click elsewhere closes
+/// it); the answer says whether Windows agreed. Closed, the keyboard goes
+/// back to the window that had it.
+#[tauri::command]
+#[specta::specta]
+fn island_panel(open: bool) -> bool {
+    #[cfg(windows)]
+    {
+        crate::island::panel(open)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = open;
+        false
+    }
+}
+
+/// The Island's Join: opens a meeting's link in the default browser or
+/// app. Only a plain `https://` address is opened.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn island_open_link(link: String) {
+    #[cfg(windows)]
+    crate::island::open_link(&link);
+    #[cfg(not(windows))]
+    let _ = link;
 }
 
 /// Minutes until the battery is full at the rate it charges now, for the
@@ -4322,6 +4489,9 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         get_widgets,
         widgets_drawn,
         island_live,
+        island_hit,
+        island_panel,
+        island_open_link,
         read_minutes_to_full,
         move_widget,
         place_waiting,
@@ -4485,6 +4655,8 @@ fn events() -> tauri_specta::Events {
         IconDragged,
         FocusApps,
         IslandShown,
+        IslandInput,
+        IslandPanelClosed,
         KeepAwakeChanged,
         KeysToDock,
         NowPlayingChanged,

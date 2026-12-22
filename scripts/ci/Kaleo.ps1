@@ -83,6 +83,26 @@ function Get-Watchers {
         Where-Object CommandLine -match '--watch ')
 }
 
+# The installer warms the WebView2 profile (kaleo-dock --warm-up) unless it
+# runs elevated: then it leaves one line in install.log beside the program
+# and the first start warms up instead (src-tauri/nsis/hooks.nsh). Whether
+# the install just made left that line.
+function Test-WarmUpSkipped([string]$Dock) {
+    $log = Join-Path (Split-Path $Dock) 'install.log'
+    return (Test-Path $log) -and ("$(Get-Content $log -Raw)" -match 'warm-up skipped: the installer is elevated')
+}
+
+# The warm-up an installer that is not elevated runs, run by hand and
+# waited for, where the installer skipped it because it is elevated (as
+# every program is on a runner with Windows' account control off). So a
+# first start measured after it is the one an ordinary install gives.
+# Returns who warmed the profile.
+function Invoke-WarmUpIfSkipped([string]$Dock) {
+    if (-not (Test-WarmUpSkipped $Dock)) { return 'the installer' }
+    Start-Process -FilePath $Dock -ArgumentList '--warm-up' -Wait
+    return "the same warm-up run by hand, because this runner's installer is elevated"
+}
+
 function Find-InstalledDock {
     $candidates = @(
         (Join-Path $env:LOCALAPPDATA 'Kaleo Dock\kaleo-dock.exe'),
