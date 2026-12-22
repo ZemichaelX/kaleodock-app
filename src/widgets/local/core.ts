@@ -16,7 +16,7 @@ export interface LocalCore {
   /** Puts `text` on the clipboard. */
   copyText: (text: string) => Promise<void>;
   /** The rings widget `id` has coming, in place of the ones it had. The core rings them, so they ring while the page sleeps. */
-  setRings: (id: number, rings: Ring[]) => Promise<void>;
+  setRings?: (id: number, rings: Ring[]) => Promise<void>;
   /** Stops the sound that is ringing. */
-  hush: () => Promise<void>;
+  hush?: () => Promise<void>;
 }

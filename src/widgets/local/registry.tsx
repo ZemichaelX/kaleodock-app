@@ -129,7 +129,7 @@ function AlarmTile({ id, calendar, core, frame, now: fixedNow }: TileProps) {
       label: "Alarm ringing. Stop",
       onPress: () => {
         set(stop);
-        void core.hush();
+        void core.hush?.();
       },
       children: <Shown icon="alarm" figure={timeText(calendar, ringing.at)} words="Stop" />,
     });

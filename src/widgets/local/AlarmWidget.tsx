@@ -145,11 +145,11 @@ export function AlarmWidget({ id, size, calendar, core, alarms: fixed, now: fixe
         time={timeOf(ringing.alarm)}
         onStop={() => {
           set(stop);
-          void core.hush();
+          void core.hush?.();
         }}
         onSnooze={() => {
           set((was, at) => snoozeRing(was, ringing, at));
-          void core.hush();
+          void core.hush?.();
         }}
       />
     );
