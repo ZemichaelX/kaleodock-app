@@ -19,6 +19,7 @@ pub mod flyout;
 pub mod hang;
 pub mod ical;
 pub mod keep_awake;
+pub mod license;
 pub mod media;
 pub mod menu;
 pub mod notes;

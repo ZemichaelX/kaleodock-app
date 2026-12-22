@@ -1,6 +1,7 @@
 // The only module that talks to the Rust core. Components get a `DockCore`
 // so tests can pass a fake one.
 import { commands, events } from "./bindings";
+import type { LicenseCore } from "../license/LicenseWindow";
 import type { SolidSource } from "../styles/solid";
 import type { KeepAwakeCore } from "../widgets/KeepAwakeWidget";
 import type { RecycleBinCore } from "../widgets/RecycleBinWidget";
@@ -567,4 +568,26 @@ export const tauriIslandCore: IslandCore = {
     events.islandShown.listen((event) => {
       listener(event.payload);
     }),
+};
+
+/** The license window's core (src-tauri/src/license.rs). */
+export const tauriLicenseCore: LicenseCore = {
+  read: () => commands.readLicense(),
+  listen: (next) => events.licenseChanged.listen((event) => {
+    next(event.payload);
+  }),
+  activate: (key) => commands.activateLicense(key),
+  free: () => commands.freeLicense(),
+  size: (height) => {
+    void commands.licenseSize(height).catch(() => undefined);
+  },
+  close: () => {
+    void commands.closeLicense().catch(() => undefined);
+  },
+  startDock: () => {
+    void commands.startLicensed().catch(() => undefined);
+  },
+  open: (link) => {
+    void commands.openLicenseLink(link).catch(() => undefined);
+  },
 };

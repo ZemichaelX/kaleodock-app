@@ -120,6 +120,13 @@ const USED = {
   // Next event (Figma 196:426, Island 728:113206): heading, the empty
   // state's well and the Island badge; "Paste calendar link".
   "calendar-clock": ["line", [16, 20]],
+  // The license window (Figma 640:46671): the key field, its errors, the
+  // success mark, and the note on what the check sends (687:63742).
+  key: ["line", [16]],
+  "close-circle": ["line", [16]],
+  "alert-triangle": ["line", [16]],
+  "check-circle": ["line", [24]],
+  lock: ["line", [16]],
   link: ["line", [16]],
 };
 

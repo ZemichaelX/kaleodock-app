@@ -1714,6 +1714,142 @@ fn remove_calendar() {
     crate::calendar::remove();
 }
 
+/// Where the trial and the key stand.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum LicenseStanding {
+    #[default]
+    Trial,
+    /// The trial is over and no key is active: the dock didn't start.
+    Ended,
+    Licensed,
+}
+
+/// The license window's and the dock menu's view of the license.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct LicenseView {
+    pub standing: LicenseStanding,
+    /// The trial's day, 1 to 7, and the whole days after today.
+    pub day: u32,
+    pub days_left: u32,
+    /// The active key with its middle hidden, `KD-7Q4M-••••-••••-LW3B`.
+    pub key_hint: Option<String>,
+    /// How many PCs the key covers.
+    pub max: u32,
+    /// The dock didn't start (the trial ended with no key): closing the
+    /// window quits, and an activated key starts the dock.
+    pub gated: bool,
+}
+
+/// The license window's view changed.
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+pub struct LicenseChanged(pub LicenseView);
+
+/// How an activation went (Figma 640:46671's states).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum ActivateOutcome {
+    Done,
+    WrongKey,
+    DeviceLimit,
+    Offline,
+}
+
+/// The links at the foot of the license window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum LicenseLink {
+    Buy,
+    Support,
+}
+
+/// The trial and the key as they stand; then it follows `LicenseChanged`.
+#[tauri::command]
+#[specta::specta]
+fn read_license() -> LicenseView {
+    #[cfg(windows)]
+    {
+        crate::license::view()
+    }
+    #[cfg(not(windows))]
+    {
+        LicenseView::default()
+    }
+}
+
+/// Activates `key` on this PC with the site. Only the key and an
+/// anonymous device ID are sent.
+#[tauri::command]
+#[specta::specta]
+async fn activate_license(key: String) -> ActivateOutcome {
+    #[cfg(windows)]
+    {
+        tauri::async_runtime::spawn_blocking(move || crate::license::activate(&key))
+            .await
+            .unwrap_or(ActivateOutcome::Offline)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = key;
+        ActivateOutcome::Offline
+    }
+}
+
+/// Frees this PC from the key ("Free this PC"). `false` when the site
+/// wasn't reached, and the key stays.
+#[tauri::command]
+#[specta::specta]
+async fn free_license() -> bool {
+    #[cfg(windows)]
+    {
+        tauri::async_runtime::spawn_blocking(crate::license::free)
+            .await
+            .unwrap_or(false)
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
+/// The license card's height in CSS pixels: the window takes its size and
+/// shows.
+#[tauri::command]
+#[specta::specta]
+fn license_size(height: u32) {
+    #[cfg(windows)]
+    crate::license::sized(height);
+    #[cfg(not(windows))]
+    let _ = height;
+}
+
+/// The license window's close button.
+#[tauri::command]
+#[specta::specta]
+fn close_license() {
+    #[cfg(windows)]
+    crate::license::close();
+}
+
+/// "Start Kaleo Dock", after a key is activated.
+#[tauri::command]
+#[specta::specta]
+fn start_licensed() {
+    #[cfg(windows)]
+    crate::license::start_dock();
+}
+
+/// Opens the site's page to buy a key, or an email to support.
+#[tauri::command]
+#[specta::specta]
+fn open_license_link(link: LicenseLink) {
+    #[cfg(windows)]
+    crate::license::open_link(link);
+    #[cfg(not(windows))]
+    let _ = link;
+}
+
 /// Cities whose name starts with `query`, from the list in the app: the
 /// search never goes online.
 #[tauri::command]
@@ -2356,6 +2492,13 @@ pub fn builder() -> Builder<tauri::Wry> {
             connect_calendar,
             paste_calendar_link,
             remove_calendar,
+            read_license,
+            activate_license,
+            free_license,
+            license_size,
+            close_license,
+            start_licensed,
+            open_license_link,
             search_cities,
             widgets_take_keyboard,
             open_dock_widget_menu,
@@ -2375,6 +2518,7 @@ pub fn builder() -> Builder<tauri::Wry> {
 fn events() -> tauri_specta::Events {
     collect_events![
         AgendaChanged,
+        LicenseChanged,
         AppIconsAdded,
         AppsChanged,
         ControlChanged,

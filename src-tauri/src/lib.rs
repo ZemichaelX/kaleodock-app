@@ -33,6 +33,8 @@ mod island;
 #[cfg(windows)]
 mod keep_awake;
 #[cfg(windows)]
+mod license;
+#[cfg(windows)]
 mod menu;
 #[cfg(windows)]
 mod now_playing;

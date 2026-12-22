@@ -702,6 +702,70 @@ function Test-UninstallWhileRunning([string]$Arguments) {
     Assert ($wa.Bottom -eq $fullWorkArea.Bottom) "work area restored ($($wa.Bottom))"
 }
 
+# The trial (docs/app-kickoff.md item 14): once it is over with no key the
+# dock doesn't start, the taskbar never hides, and only the license window
+# shows. The trial's start is written as if it began days ago.
+function Write-TrialStart([long]$AgoMs) {
+    $started = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() - $AgoMs
+    Set-Content -Path (Join-Path $script:DataDir 'license.json') -Value "{`"trialStartedMs`": $started}"
+}
+function Get-LicenseWindow { [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock license') }
+function Assert-TaskbarStaysOn([int]$Ms) {
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    while ($sw.ElapsedMilliseconds -lt $Ms) {
+        $s = Get-TaskbarStatus $script:Watchdog
+        Assert ($s.primaryTaskbarVisible -eq $true -and $s.journal -eq 'missing') "the taskbar should stay, never hidden: $($s | ConvertTo-Json -Compress)"
+        Start-Sleep -Milliseconds 250
+    }
+}
+function Assert-OnlyLicenseWindow([long]$Since) {
+    Wait-Until -TimeoutMs 30000 -What 'the trial-over log line' -Condition {
+        (Read-LogSince $Since) -match 'the trial is over with no key; the taskbar stays'
+    } | Out-Null
+    Wait-Until -TimeoutMs 30000 -What 'the license window showing' -Condition {
+        $w = Get-LicenseWindow
+        $w -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($w)
+    } | Out-Null
+    Assert-TaskbarStaysOn 3000
+    $dockWindow = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock')
+    Assert ($dockWindow -eq [IntPtr]::Zero -or -not [KaleoCi.Native]::IsWindowVisible($dockWindow)) 'no dock while the trial is over'
+    Write-ScreenShot 'trial-over-license-window'
+}
+
+Record 'Trial over with no key: the taskbar stays and only the license window shows' {
+    try {
+        Write-TrialStart (8 * 86400000)
+        $offset = Get-LogLength
+        $proc = Start-Process -FilePath $dock -PassThru
+        Assert-OnlyLicenseWindow $offset
+        Stop-Dock $dock $proc
+        Assert-Restored
+    } finally {
+        Remove-Item (Join-Path $script:DataDir 'license.json') -ErrorAction SilentlyContinue
+    }
+}
+
+Record 'The trial ends while the dock runs: the taskbar comes back, then the license window' {
+    try {
+        Write-TrialStart (7 * 86400000 - 25000)
+        $run = Start-Dock $dock
+        Assert-Hidden
+        $offset = Get-LogLength
+        Wait-Until -TimeoutMs 60000 -What 'the trial ending' -Condition {
+            (Read-LogSince $offset) -match 'the trial is over with no key; the taskbar comes back'
+        } | Out-Null
+        Wait-Until -TimeoutMs 15000 -What 'the first copy ending' -Condition { $run.Process.HasExited } | Out-Null
+        Assert ($run.Process.ExitCode -eq 0) ('the trial ending should quit cleanly, not 0x{0:x8}' -f $run.Process.ExitCode)
+        Assert-OnlyLicenseWindow $offset
+        $left = @(Get-Process kaleo-dock -ErrorAction SilentlyContinue)
+        Assert ($left.Count -eq 1) "one copy should be left, with the license window ($($left.Count))"
+        Stop-Dock $dock $left[0]
+        Assert-Restored
+    } finally {
+        Remove-Item (Join-Path $script:DataDir 'license.json') -ErrorAction SilentlyContinue
+    }
+}
+
 Record 'Uninstall while running restores the taskbar and keeps settings' {
     Test-UninstallWhileRunning '/S'
     Wait-Until -What 'WebView2 profile and logs removed' -Condition {

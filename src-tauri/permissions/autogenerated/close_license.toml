@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-close-license"
+description = "Enables the close_license command without any pre-configured scope."
+commands.allow = ["close_license"]
+
+[[permission]]
+identifier = "deny-close-license"
+description = "Denies the close_license command without any pre-configured scope."
+commands.deny = ["close_license"]

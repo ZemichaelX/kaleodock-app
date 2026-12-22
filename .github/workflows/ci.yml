@@ -101,6 +101,10 @@ jobs:
           Copy-Item target/release/*.pdb symbols/bench/
       - name: Installer (NSIS, per-user, no admin)
         run: pnpm tauri build
+        env:
+          # The key that checks license tokens: public, a repository
+          # variable. Unset, the build can't activate a key and says so.
+          KALEO_LICENSE_PUBLIC_KEY: ${{ vars.KALEO_LICENSE_PUBLIC_KEY }}
       - name: Symbols (not shipped; the test jobs' stall stacks use them)
         shell: pwsh
         run: |
