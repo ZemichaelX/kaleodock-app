@@ -21,13 +21,13 @@ What the app carries or fetches that someone else made, and the terms.
 - Licence: CC BY 4.0. Credit belongs in the app's About page when Settings lands.
 - The search runs on the PC: nothing typed goes online.
 
-## GitHub (GitHub streak, PRs, CI and stars)
+## GitHub (GitHub streak, PRs, CI and stars, Build status)
 
 - GraphQL and REST APIs at api.github.com, and signing in at github.com with a device code. The user signs in to their own account; the app is a GitHub App with read-only permissions (Metadata, Pull requests, Checks, Commit statuses, Actions). No client secret is used or shipped.
 - Terms: GitHub Terms of Service, section H, API Terms (docs.github.com/en/site-policy/github-terms/github-terms-of-service). They allow paid apps; what they forbid is excessive use, sharing tokens to get round rate limits, and spam. Read 22 Dec 2026.
-- Asked only while a signed-in GitHub widget can be seen. At most: streak and stars every 30 minutes, repositories every 5, pull requests every 3, CI every 2 (every 30 seconds while a run is going). Widgets that show the same thing share one request.
+- Asked only while a signed-in GitHub widget can be seen. At most: streak and stars every 30 minutes, repositories every 5, pull requests every 3, CI and Build status every 2 (every 30 seconds while a run is going). The branches Build status offers are read from the repository's latest 50 runs, so it needs no permission to read code; at most every 5 minutes, and only while the user picks one. Widgets that show the same thing share one request.
 - After a refusal the wait doubles; `Retry-After` and `X-RateLimit-Reset` are kept to.
-- What is sent: the user's own token, to GitHub only, and the name of the repository a CI widget watches. A User-Agent with product contacts only.
+- What is sent: the user's own token, to GitHub only, and the name of the repository, and its branch, that GitHub CI or Build status watches. A User-Agent with product contacts only.
 - The token is kept in Windows Credential Manager as `KaleoDock/github/account`, and deleted on Disconnect.
 - GitHub's mark (src/widgets/online/logos.tsx) is GitHub's trademark, drawn unaltered in ink to say whose data it is.
 
