@@ -62,3 +62,28 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* Waveform's bars, here and on the desktop: one line per bar. */
+.kl-wave {
+  display: block;
+  flex: none;
+}
+
+.kl-wave > path {
+  fill: none;
+  stroke: var(--kd-accent-mark);
+  stroke-linecap: round;
+}
+
+.kl-wave[data-still] > path {
+  opacity: 0.45;
+}
+
+.kl-tile-song {
+  overflow: hidden;
+  max-width: 160px;
+  color: var(--kd-ink-primary);
+  font: 600 14px/18px var(--kd-font-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

@@ -1,3 +1,4 @@
+import type { AgendaView } from "../../ipc/bindings";
 import type { NowPlayingCore } from "../NowPlayingWidget";
 import type { CitySearch } from "./spots";
 
@@ -186,8 +187,51 @@ export interface Sleep {
   keptOn: string | null;
 }
 
+/** A track the user listened to (src-tauri/src/local/played.rs). */
+export interface PlayedTrack {
+  title: string;
+  artist: string;
+  app: string;
+  art: string | null;
+  icon: string | null;
+  /** When it was last heard, in Date.now() milliseconds. */
+  at: number;
+}
+
+export interface Played {
+  /** The last one first, without the one that plays now. */
+  tracks: readonly PlayedTrack[];
+  /** When something played over the last two days, the oldest first. */
+  times: readonly Stretch[];
+}
+
+/** How loud each part of the sound is, 0 to 100, and its beats a minute once they are steady. */
+export interface WaveParts {
+  bass: number;
+  mid: number;
+  treble: number;
+  beat: number | null;
+}
+
+/** The PC's sound for a twelfth of a second (src-tauri/src/local/wave.rs). */
+export interface WaveStep {
+  /** 0 to 100. */
+  level: number;
+  /** Once a second. */
+  parts: WaveParts | null;
+}
+
+/** Do not disturb, as the Control Center has it. */
+export interface Quiet {
+  on: boolean;
+  /** Windows' own; false where only Kaleo Dock can be quiet. */
+  windows: boolean;
+  /** Windows hasn't answered yet. */
+  pending: boolean;
+}
+
 /** A page of Windows Settings; "wifi" is Windows' own list of networks. */
-export type SettingsLink = "display" | "nightLight" | "windowsUpdate" | "wifi" | "bluetooth" | "location";
+export type SettingsLink = "display" | "nightLight" | "windowsUpdate" | "wifi" | "bluetooth" | "location" | "doNotDisturb";
 
 /** What the local widgets ask of the core. Everything else they work out in the page. */
 export interface LocalCore {
@@ -254,4 +298,25 @@ export interface LocalCore {
   startSleep?: (minutes: number | null, fade: boolean) => void;
   stopSleep?: () => void;
   fadeSleep?: (fade: boolean) => void;
+  /** Kept only while a Recently played widget is on the desktop. */
+  readPlayed?: () => Promise<Played>;
+  wave?: {
+    /** Asks for steps for the next few seconds. */
+    watch: () => Promise<null>;
+    listen: (listener: (step: WaveStep) => void) => Promise<() => void>;
+  };
+  quiet?: {
+    read: () => Promise<Quiet | null>;
+    listen: (listener: (quiet: Quiet | null) => void) => Promise<() => void>;
+    set: (on: boolean) => void;
+  };
+  /** When Do not disturb began and ends; null inside when it has no end. */
+  readQuietUntil?: () => Promise<{ until: Stretch | null } | null>;
+  /** Do not disturb until `to`. */
+  setQuietUntil?: (to: number) => void;
+  /** The calendar Next event reads. */
+  agenda?: {
+    read: () => Promise<AgendaView | null>;
+    listen: (listener: (view: AgendaView | null) => void) => Promise<() => void>;
+  };
 }

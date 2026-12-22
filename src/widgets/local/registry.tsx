@@ -24,6 +24,9 @@ import { OutputWidget } from "./OutputWidget";
 import { PaletteWidget } from "./PaletteWidget";
 import { QuickNoteWidget } from "./QuickNoteWidget";
 import { SleepWidget } from "./SleepWidget";
+import { PlayedWidget } from "./PlayedWidget";
+import { QuietWidget } from "./QuietWidget";
+import { WaveWidget } from "./WaveWidget";
 import { StandWidget } from "./StandWidget";
 import { StickyWidget } from "./StickyWidget";
 import { SunWidget } from "./SunWidget";
@@ -248,6 +251,19 @@ export const LOCAL = {
   sleepTimer: {
     name: "Sleep timer",
     Face: ({ size, calendar, core }) => <SleepWidget size={size} calendar={calendar} core={core} />,
+  },
+  // The core keeps the list, and forgets it with the last widget.
+  recentlyPlayed: {
+    name: "Recently played",
+    Face: ({ size, core }) => <PlayedWidget size={size} core={core} />,
+  },
+  waveform: {
+    name: "Waveform",
+    Face: ({ size, core }) => <WaveWidget size={size} core={core} />,
+  },
+  doNotDisturb: {
+    name: "Do not disturb",
+    Face: ({ size, calendar, core }) => <QuietWidget size={size} calendar={calendar} core={core} />,
   },
 } satisfies Record<LocalKind, LocalWidget>;
 

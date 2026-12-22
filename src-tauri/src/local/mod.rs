@@ -5,12 +5,16 @@
 pub mod activity;
 pub mod bluetooth;
 pub mod com;
+pub mod cover;
 pub mod evening;
 pub mod nearby;
 pub mod network;
+pub mod played;
+pub mod quiet_until;
 pub mod ring;
 pub mod screens;
 pub mod seek;
 pub mod sleep;
 pub mod sound;
 pub mod uptime;
+pub mod wave;

@@ -46,7 +46,11 @@ import { useUuids } from "./useUuids";
 import { useWarm, warmWhen } from "./warm";
 import { mainOutput, nextOutput, outputIcon, REFUSED, useSounds, useVolume, volumeIcon, volumeText } from "./sound";
 import { leftOf, lengthText, useSleep } from "./sleep";
+import { agoText, usePlayed } from "./played";
+import { quietText, useQuiet } from "./quiet";
 import { usePlaying } from "./track";
+import { Wave } from "./WaveBars";
+import type { WaveBox } from "./wave";
 import { Swatch } from "./Swatch";
 import { usePicks } from "./usePicks";
 import "./tiles.css";
@@ -560,6 +564,48 @@ function SleepTile({ core, frame, now: fixedNow }: TileProps) {
   return frame({ label: `Sleep timer, ${left} left. Stop`, onPress: stop, children: <Shown icon="hourglass" figure={left} /> });
 }
 
+function PlayedTile({ core, frame, now: fixedNow }: TileProps) {
+  const { played, now } = usePlayed(core, undefined, fixedNow);
+  const last = played?.tracks[0];
+  return frame({
+    label: last ? `Recently played, ${last.title}, ${last.artist}, ${agoText(last.at, now)}` : "Recently played, nothing yet",
+    children: (
+      <>
+        <Glyph name="rotate-left" size={20} />
+        <span className="dock-w-figure kl-tile-device">{last ? last.title : "Nothing yet"}</span>
+      </>
+    ),
+  });
+}
+
+const TILE_WAVE: WaveBox = { wide: 36, high: 20, bars: 9, thick: 2.2 };
+
+function WaveTile({ core, frame }: TileProps) {
+  const view = usePlaying(core, undefined);
+  return frame({
+    label: view ? `Waveform, ${view.title}, ${view.artist}` : "Waveform, nothing playing",
+    children: (
+      <>
+        <Wave core={core} on={view?.playing ?? false} box={TILE_WAVE} />
+        <span className="kl-tile-song">{view ? view.title : "Nothing playing"}</span>
+      </>
+    ),
+  });
+}
+
+function QuietTile({ calendar, core, frame, now: fixedNow }: TileProps) {
+  const state = useQuiet(core, undefined, fixedNow);
+  const figure = quietText(calendar, state);
+  const { quiet, set } = state;
+  return frame({
+    label: `Do not disturb, ${quiet?.pending ? "waiting for Windows" : figure}. ${quiet?.on ? "Turn off" : "Turn on"}`,
+    onPress: () => {
+      if (quiet) set(!quiet.on);
+    },
+    children: <Shown icon={quiet?.on ? "bell-off" : "bell"} figure={figure} />,
+  });
+}
+
 /** Each local widget's tile, by its kind (kaleo-core widgets.rs `WidgetKind`). */
 const TILES = {
   timer: TimerTile,
@@ -600,6 +646,9 @@ const TILES = {
   volume: VolumeTile,
   audioOutput: OutputTile,
   sleepTimer: SleepTile,
+  recentlyPlayed: PlayedTile,
+  waveform: WaveTile,
+  doNotDisturb: QuietTile,
 } satisfies Record<string, (props: TileProps) => ReactNode>;
 
 export type LocalKind = keyof typeof TILES;
