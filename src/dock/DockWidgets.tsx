@@ -1,0 +1,398 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import type { KeyboardEvent, MouseEvent, ReactNode } from "react";
+import { Icon } from "../design/Icon";
+import type { PxRect, WidgetView, WidgetsView } from "../ipc/bindings";
+import type { DockWidgetsCore } from "../ipc/core";
+import { sparkline } from "../widgets/CpuWidget";
+import { useFocus } from "../widgets/FocusWidget";
+import { useListened } from "../widgets/NowPlayingWidget";
+import { useWatch } from "../widgets/StopwatchWidget";
+import { useWeather } from "../widgets/WeatherWidget";
+import {
+  length,
+  left,
+  pause as pauseFocus,
+  running as focusRunning,
+  settle,
+  start as startFocus,
+} from "../widgets/focus";
+import {
+  elapsed,
+  pause as pauseWatch,
+  running as watchRunning,
+  start as startWatch,
+} from "../widgets/stopwatch";
+import { useReading } from "../widgets/useReading";
+import { degrees, current, loadPlace, sky } from "../widgets/weather";
+import "./DockWidgets.css";
+
+/** A tile's rectangle in the dock window, in physical pixels. */
+function anchorOf(element: Element): PxRect {
+  const rect = element.getBoundingClientRect();
+  const scale = window.devicePixelRatio;
+  return {
+    x: Math.round(rect.left * scale),
+    y: Math.round(rect.top * scale),
+    width: Math.round(rect.width * scale),
+    height: Math.round(rect.height * scale),
+  };
+}
+
+/** "18:24", or "1:02:05" past the hour. Whole seconds. */
+export function dockClock(ms: number): string {
+  const seconds = Math.max(0, Math.floor(ms / 1000));
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor(seconds / 60) % 60;
+  const two = (value: number) => String(value).padStart(2, "0");
+  return hours > 0
+    ? `${String(hours)}:${two(minutes)}:${two(seconds % 60)}`
+    : `${two(minutes)}:${two(seconds % 60)}`;
+}
+
+/** The time now, moving on every second while `on`; no timer otherwise. */
+function useSecond(on: boolean, fixed: number | undefined): number {
+  const [now, setNow] = useState(() => fixed ?? Date.now());
+  useEffect(() => {
+    if (fixed !== undefined || !on) return undefined;
+    let timer: number | undefined;
+    const go = () => {
+      window.clearInterval(timer);
+      setNow(Date.now());
+      timer = window.setInterval(() => {
+        setNow(Date.now());
+      }, 1000);
+    };
+    go();
+    return () => {
+      window.clearInterval(timer);
+    };
+  }, [on, fixed]);
+  return fixed ?? now;
+}
+
+/** A figure in Display/Dock with its unit in ink 2 (Figma's Size=Dock tiles). */
+function Figure({ value, unit }: { value: string; unit?: string | undefined }) {
+  return (
+    <span className="dock-w-figure">
+      {value}
+      {unit && <span className="dock-w-unit">{unit}</span>}
+    </span>
+  );
+}
+
+interface TileProps {
+  id: number;
+  core: DockWidgetsCore;
+  /** What Narrator reads for the tile. */
+  label: string;
+  /** A press on the tile; left out, the tile only shows. */
+  onPress?: () => void;
+  children: ReactNode;
+}
+
+/** One pinned widget: a 40 px glass pill; its menu has "Unpin from dock". */
+function Tile({ id, core, label, onPress, children }: TileProps) {
+  const openMenu = (
+    event: MouseEvent<HTMLElement> | KeyboardEvent<HTMLElement>,
+    keyboard: boolean,
+  ) => {
+    event.preventDefault();
+    event.stopPropagation();
+    void core.openMenu(id, anchorOf(event.currentTarget), keyboard);
+  };
+  const common = {
+    className: "tile dock-w",
+    "data-widget-id": id,
+    "aria-label": label,
+    onContextMenu: (event: MouseEvent<HTMLElement>) => {
+      openMenu(event, false);
+    },
+    onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
+      if (
+        event.key === "ContextMenu" ||
+        (event.key === "F10" && event.shiftKey)
+      )
+        openMenu(event, true);
+    },
+  };
+  return onPress ? (
+    <button type="button" {...common} onClick={onPress}>
+      {children}
+    </button>
+  ) : (
+    <div role="group" tabIndex={0} {...common}>
+      {children}
+    </div>
+  );
+}
+
+interface KindProps {
+  id: number;
+  core: DockWidgetsCore;
+  /** For tests and the design shots: the time now. */
+  now?: number | undefined;
+}
+
+function CpuTile({ id, core }: KindProps) {
+  const read = useCallback(() => core.readCpu(false), [core]);
+  const view = useReading(read, undefined);
+  const percent = view ? String(view.percent) : "";
+  const { line } = sparkline(view?.history ?? [], 16);
+  return (
+    <Tile id={id} core={core} label={view ? `CPU ${percent}%` : "CPU"}>
+      <Icon name="cpu" />
+      <Figure value={percent} unit={view ? "%" : undefined} />
+      <svg
+        className="dock-w-spark"
+        width="32"
+        height="16"
+        viewBox="0 0 100 16"
+        preserveAspectRatio="none"
+        aria-hidden="true"
+      >
+        <path d={line} />
+      </svg>
+    </Tile>
+  );
+}
+
+function MemoryTile({ id, core }: KindProps) {
+  const read = useCallback(() => core.readMemory(0), [core]);
+  const view = useReading(read, undefined);
+  const percent = view ? String(view.percent) : "";
+  return (
+    <Tile
+      id={id}
+      core={core}
+      label={view ? `Memory ${percent}% in use` : "Memory"}
+    >
+      <Icon name="memory" />
+      <Figure value={percent} unit={view ? "%" : undefined} />
+      <span className="dock-w-label">RAM</span>
+    </Tile>
+  );
+}
+
+function StopwatchTile({ id, core, now: fixedNow }: KindProps) {
+  const [watch, change] = useWatch(id, undefined);
+  const on = watchRunning(watch);
+  const now = useSecond(on, fixedNow);
+  const time = dockClock(elapsed(watch, now));
+  const lap =
+    watch.laps.length > 0 ? `Lap ${String(watch.laps.length + 1)}` : null;
+  return (
+    <Tile
+      id={id}
+      core={core}
+      label={`Stopwatch ${time}${lap ? `, ${lap}` : ""}. ${on ? "Pause" : "Start"}`}
+      onPress={() => {
+        const at = Date.now();
+        change((was) =>
+          watchRunning(was) ? pauseWatch(was, at) : startWatch(was, at),
+        );
+      }}
+    >
+      <span
+        className="dock-w-dot"
+        data-on={on ? "" : undefined}
+        aria-hidden="true"
+      />
+      <Figure value={time} />
+      {lap && <span className="dock-w-label">{lap}</span>}
+    </Tile>
+  );
+}
+
+function FocusTile({ id, core, now: fixedNow }: KindProps) {
+  const [stored, change] = useFocus(id, undefined);
+  const now = useSecond(focusRunning(stored), fixedNow);
+  const focus = settle(stored, now);
+  const rest = left(focus, now);
+  const whole = length(focus.phase, focus.round);
+  const on = focusRunning(focus);
+  // Figma 63:520: a 20 px ring, the part gone drawn in the accent.
+  const radius = 8;
+  const around = 2 * Math.PI * radius;
+  const gone = Math.min(1, Math.max(0, 1 - rest / whole));
+  const phase = focus.phase === "focus" ? "Focus" : "Break";
+  return (
+    <Tile
+      id={id}
+      core={core}
+      label={`${phase} ${dockClock(rest)} left. ${on ? "Pause" : "Start"}`}
+      onPress={() => {
+        change((was, at) =>
+          focusRunning(settle(was, at))
+            ? pauseFocus(was, at)
+            : startFocus(was, at),
+        );
+      }}
+    >
+      <svg
+        className="dock-w-ring"
+        width="20"
+        height="20"
+        viewBox="0 0 20 20"
+        aria-hidden="true"
+      >
+        <circle className="dock-w-ring-track" cx="10" cy="10" r={radius} />
+        <circle
+          className="dock-w-ring-gone"
+          cx="10"
+          cy="10"
+          r={radius}
+          strokeDasharray={`${(around * gone).toFixed(2)} ${around.toFixed(2)}`}
+          transform="rotate(-90 10 10)"
+        />
+      </svg>
+      <Figure value={dockClock(rest)} />
+    </Tile>
+  );
+}
+
+function WeatherTile({ id, core, now: fixedNow }: KindProps) {
+  const place = useMemo(() => loadPlace(id), [id]);
+  const reading = useWeather(core.weather, place, undefined);
+  const view = reading?.view ?? null;
+  // This hour as of the last read; reads come every 10 minutes.
+  const hour = view && reading ? current(view, fixedNow ?? reading.at) : null;
+  const look = hour ? sky(hour.symbol) : null;
+  const shown =
+    hour && view && typeof hour.temperature === "number"
+      ? degrees(hour.temperature, view.fahrenheit)
+      : "";
+  return (
+    <Tile
+      id={id}
+      core={core}
+      label={
+        hour && look
+          ? `${place.name} ${shown}, ${look.words}`
+          : `Weather in ${place.name}`
+      }
+    >
+      <Icon name={look?.icon ?? "cloud"} />
+      <Figure value={shown.replace("°", "")} unit={shown ? "°" : undefined} />
+    </Tile>
+  );
+}
+
+function NowPlayingTile({ id, core }: KindProps) {
+  const view = useListened(
+    core.nowPlaying.read,
+    core.nowPlaying.listen,
+    undefined,
+  );
+  const playing = view?.playing ?? false;
+  const canToggle = view?.controls.toggle ?? false;
+  const art = view?.art ?? view?.appIcon ?? null;
+  return (
+    <Tile
+      id={id}
+      core={core}
+      label={view ? `${view.title}, ${view.artist}` : "Nothing playing"}
+    >
+      {art ? (
+        <img className="dock-w-art" src={art} alt="" width={20} height={20} />
+      ) : (
+        <Icon name="music" />
+      )}
+      <span className="dock-w-track">
+        <span className="dock-w-title">
+          {view ? view.title : "Nothing playing"}
+        </span>
+        {view?.artist && <span className="dock-w-artist">{view.artist}</span>}
+      </span>
+      {view && canToggle && (
+        <button
+          type="button"
+          className="dock-w-play"
+          aria-label={playing ? "Pause" : "Play"}
+          onClick={(event) => {
+            event.stopPropagation();
+            core.nowPlaying.press("playPause");
+          }}
+        >
+          <Icon name={playing ? "pause" : "play"} size={16} />
+        </button>
+      )}
+    </Tile>
+  );
+}
+
+function KindTile({
+  widget,
+  core,
+  now,
+}: {
+  widget: WidgetView;
+  core: DockWidgetsCore;
+  now?: number | undefined;
+}) {
+  const props = { id: widget.id, core, now };
+  switch (widget.kind) {
+    case "cpu":
+      return <CpuTile {...props} />;
+    case "memory":
+      return <MemoryTile {...props} />;
+    case "stopwatch":
+      return <StopwatchTile {...props} />;
+    case "focus":
+      return <FocusTile {...props} />;
+    case "weather":
+      return <WeatherTile {...props} />;
+    case "nowPlaying":
+      return <NowPlayingTile {...props} />;
+    default:
+      return null;
+  }
+}
+
+/** The pinned widgets, in pin order; the dock's layout drops them from the right when tight. */
+export function pinned(view: WidgetsView | null): WidgetView[] {
+  if (!view) return [];
+  return view.dock.flatMap((id) => view.items.filter((item) => item.id === id));
+}
+
+/**
+ * The widgets pinned to the dock (Figma's Size=Dock tiles, "In the dock at
+ * 1440" 429:23293): the middle group, between the apps and the tray. Each
+ * mirrors its desktop widget: the same city, the same timer.
+ */
+export function DockWidgets({
+  core,
+  now,
+}: {
+  core: DockWidgetsCore;
+  now?: number;
+}) {
+  const [view, setView] = useState<WidgetsView | null>(null);
+  useEffect(() => {
+    let live = true;
+    let stop: (() => void) | null = null;
+    void core
+      .onWidgets((next) => {
+        if (live) setView(next);
+      })
+      .then((unlisten) => {
+        if (live) stop = unlisten;
+        else unlisten();
+      });
+    void core.getWidgets().then((next) => {
+      if (live) setView(next);
+    });
+    return () => {
+      live = false;
+      stop?.();
+    };
+  }, [core]);
+  const tiles = pinned(view);
+  if (tiles.length === 0) return null;
+  return (
+    <div className="dock-widgets" role="group" aria-label="Widgets">
+      {tiles.map((widget) => (
+        <KindTile key={widget.id} widget={widget} core={core} now={now} />
+      ))}
+    </div>
+  );
+}

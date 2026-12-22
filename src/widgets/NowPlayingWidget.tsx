@@ -66,7 +66,8 @@ export function speaker(sound: SoundView | null): IconName {
   return "volume-high";
 }
 
-function useListened<T>(
+/** A value read once and then kept up to date by its event. */
+export function useListened<T>(
   read: () => Promise<T | null>,
   listen: (listener: (value: T | null) => void) => Promise<() => void>,
   fixed: T | null | undefined,

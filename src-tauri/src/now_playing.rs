@@ -161,10 +161,13 @@ impl Reader {
             "now playing: changed"
         );
         self.view.clone_from(&view);
-        if let Some(app) = APP.get()
-            && let Err(err) = NowPlayingChanged(view).emit_to(app, crate::widgets::LABEL)
-        {
-            warn!(%err, "now playing: the widgets were not told");
+        if let Some(app) = APP.get() {
+            // The desktop widgets, and the tile of one pinned to the dock.
+            for label in [crate::widgets::LABEL, crate::dock::LABEL] {
+                if let Err(err) = NowPlayingChanged(view.clone()).emit_to(app, label) {
+                    warn!(%err, label, "now playing: a window was not told");
+                }
+            }
         }
     }
 

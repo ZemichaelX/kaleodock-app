@@ -58,8 +58,8 @@ interface Reading {
  * minutes while the widgets can be seen, sooner after a miss. No timer
  * while hidden.
  */
-function useWeather(
-  core: WeatherCore,
+export function useWeather(
+  core: Pick<WeatherCore, "read">,
   place: Place,
   fixed: WeatherView | null | undefined,
 ): Reading | null {

@@ -1,0 +1,238 @@
+import { act, fireEvent, render } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type {
+  CpuView,
+  MemoryView,
+  NowPlayingView,
+  WeatherView,
+  WidgetsView,
+} from "../ipc/bindings";
+import type { DockWidgetsCore } from "../ipc/core";
+import { load as loadFocus, save as saveFocus } from "../widgets/focus";
+import { load as loadWatch } from "../widgets/stopwatch";
+import { DockWidgets, dockClock, pinned } from "./DockWidgets";
+
+const cpu: CpuView = {
+  percent: 24,
+  cores: [42, 18],
+  coresPerBar: 1,
+  coreCount: 2,
+  peak: { percent: 42, core: 0 },
+  mhz: 3600,
+  gpu: null,
+  top: null,
+  memoryInUseMb: 10035,
+  memoryInstalledMb: 16384,
+  memoryPercent: 61,
+  history: [10, 20, 15, 30, 24],
+};
+const memory: MemoryView = {
+  installedMb: 16384,
+  totalMb: 16384,
+  inUseMb: 10035,
+  cachedMb: 3277,
+  freeMb: 3072,
+  percent: 61,
+  apps: [],
+};
+const track: NowPlayingView = {
+  title: "Low Tide Study",
+  artist: "Mara Ilse",
+  app: "Spotify",
+  appIcon: null,
+  art: "data:image/png;base64,AA==",
+  playing: true,
+  controls: { previous: true, next: true, toggle: true },
+  positionMs: 71_000,
+  durationMs: 214_000,
+  sampledMs: 0,
+};
+
+function weatherNow(): WeatherView {
+  const hour = Math.floor(Date.now() / 3_600_000) * 3_600_000;
+  return {
+    fahrenheit: true,
+    updatedMs: hour,
+    hours: [0, 1, 2].map((at) => ({
+      timeMs: hour + at * 3_600_000,
+      temperature: 17.8,
+      feels: 16,
+      symbol: "partlycloudy_night",
+      rainMm: 0,
+      chance: 5,
+    })),
+    blocks: [],
+  };
+}
+
+function layout(dock: number[]): WidgetsView {
+  return {
+    items: [
+      { id: 1, kind: "cpu", size: "S", x: 0, y: 0 },
+      { id: 2, kind: "memory", size: "S", x: 0, y: 0 },
+      { id: 3, kind: "weather", size: "M", x: 0, y: 0 },
+      { id: 4, kind: "nowPlaying", size: "M", x: 0, y: 0 },
+      { id: 5, kind: "focus", size: "S", x: 0, y: 0 },
+      { id: 6, kind: "stopwatch", size: "S", x: 0, y: 0 },
+      { id: 7, kind: "date", size: "S", x: 0, y: 0 },
+    ],
+    calendar: { locale: "en-GB", firstDay: 0, firstWeek: 2, hour12: false },
+    dock,
+  };
+}
+
+function fakeCore(dock: number[]) {
+  let tell: (view: WidgetsView | null) => void = () => undefined;
+  const core: DockWidgetsCore = {
+    getWidgets: vi.fn(() => Promise.resolve(layout(dock))),
+    onWidgets: vi.fn((listener: (view: WidgetsView | null) => void) => {
+      tell = listener;
+      return Promise.resolve(() => undefined);
+    }),
+    openMenu: vi.fn(() => Promise.resolve()),
+    readCpu: vi.fn(() => Promise.resolve(cpu)),
+    readMemory: vi.fn(() => Promise.resolve(memory)),
+    nowPlaying: {
+      read: vi.fn(() => Promise.resolve(track)),
+      listen: vi.fn(() => Promise.resolve(() => undefined)),
+      press: vi.fn(),
+    },
+    weather: { read: vi.fn(() => Promise.resolve(weatherNow())) },
+  };
+  return {
+    core,
+    tell: (view: WidgetsView | null) => {
+      tell(view);
+    },
+  };
+}
+
+async function settled() {
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+}
+
+afterEach(() => {
+  window.localStorage.clear();
+});
+
+describe("dock widget tiles", () => {
+  it("keeps pin order and skips ids that are gone", () => {
+    expect(pinned(layout([3, 9, 1])).map((widget) => widget.id)).toEqual([
+      3, 1,
+    ]);
+    expect(pinned(null)).toEqual([]);
+  });
+
+  it("writes timers as the dock shows them", () => {
+    expect(dockClock(1_104_000)).toBe("18:24");
+    expect(dockClock(221_400)).toBe("03:41");
+    expect(dockClock(3_725_000)).toBe("1:02:05");
+    expect(dockClock(-5)).toBe("00:00");
+  });
+
+  it("shows nothing until a widget is pinned, then follows the layout", async () => {
+    const { core, tell } = fakeCore([]);
+    const { container, getByRole } = render(<DockWidgets core={core} />);
+    await settled();
+    expect(container.querySelector(".dock-widgets")).toBeNull();
+    act(() => {
+      tell(layout([1, 2]));
+    });
+    await settled();
+    expect(getByRole("group", { name: "Widgets" })).toBeTruthy();
+    expect(getByRole("group", { name: "CPU 24%" })).toBeTruthy();
+    expect(getByRole("group", { name: "Memory 61% in use" })).toBeTruthy();
+  });
+
+  it("CPU and Memory: the load in Display/Dock with its unit apart", async () => {
+    const { core } = fakeCore([1, 2]);
+    const { container } = render(<DockWidgets core={core} />);
+    await settled();
+    const figures = [...container.querySelectorAll(".dock-w-figure")].map(
+      (figure) => figure.textContent,
+    );
+    expect(figures).toEqual(["24%", "61%"]);
+    expect(container.querySelectorAll(".dock-w-unit")).toHaveLength(2);
+    expect(core.readCpu).toHaveBeenCalledWith(false);
+    expect(
+      container.querySelector(".dock-w-spark path")?.getAttribute("d"),
+    ).toMatch(/^M/);
+    expect(container.querySelector(".dock-w-label")?.textContent).toBe("RAM");
+  });
+
+  it("Weather: the widget's city, read the same way", async () => {
+    const { core } = fakeCore([3]);
+    const { getByRole } = render(<DockWidgets core={core} />);
+    await settled();
+    expect(core.weather.read).toHaveBeenCalledWith(40.7143, -74.006);
+    expect(
+      getByRole("group", { name: "New York 64°, Partly cloudy" }),
+    ).toBeTruthy();
+  });
+
+  it("Now playing: the track, and pause without pressing the tile", async () => {
+    const { core } = fakeCore([4]);
+    const { getByRole, getByText } = render(<DockWidgets core={core} />);
+    await settled();
+    expect(getByText("Low Tide Study")).toBeTruthy();
+    expect(getByText("Mara Ilse")).toBeTruthy();
+    fireEvent.click(getByRole("button", { name: "Pause" }));
+    expect(core.nowPlaying.press).toHaveBeenCalledWith("playPause");
+  });
+
+  it("Focus timer and Stopwatch start and pause from the tile, in the widget's own storage", async () => {
+    const { core } = fakeCore([5, 6]);
+    saveFocus(5, loadFocus(5, Date.now()));
+    const { getByRole } = render(<DockWidgets core={core} />);
+    await settled();
+    fireEvent.click(getByRole("button", { name: "Focus 25:00 left. Start" }));
+    expect(loadFocus(5, Date.now()).since).not.toBeNull();
+    fireEvent.click(getByRole("button", { name: "Stopwatch 00:00. Start" }));
+    expect(loadWatch(6).since).not.toBeNull();
+  });
+
+  it("hears the desktop widget change the same timer", async () => {
+    const { core } = fakeCore([6]);
+    const { getByRole } = render(<DockWidgets core={core} />);
+    await settled();
+    const key = "kd.stopwatch.6";
+    act(() => {
+      window.localStorage.setItem(
+        key,
+        JSON.stringify({
+          since: null,
+          banked: 221_400,
+          laps: [60_000, 50_000, 40_000],
+        }),
+      );
+      window.dispatchEvent(new StorageEvent("storage", { key }));
+    });
+    expect(
+      getByRole("button", { name: "Stopwatch 03:41, Lap 4. Start" }),
+    ).toBeTruthy();
+  });
+
+  it("a right-click or the menu key opens the tile's menu, not the dock's", async () => {
+    const { core } = fakeCore([1]);
+    const outer = vi.fn();
+    const { getByRole } = render(
+      <div onContextMenu={outer}>
+        <DockWidgets core={core} />
+      </div>,
+    );
+    await settled();
+    const tile = getByRole("group", { name: "CPU 24%" });
+    fireEvent.contextMenu(tile);
+    expect(core.openMenu).toHaveBeenCalledWith(
+      1,
+      expect.objectContaining({ x: 0, y: 0 }),
+      false,
+    );
+    fireEvent.keyDown(tile, { key: "ContextMenu" });
+    expect(core.openMenu).toHaveBeenLastCalledWith(1, expect.anything(), true);
+    expect(outer).not.toHaveBeenCalled();
+  });
+});

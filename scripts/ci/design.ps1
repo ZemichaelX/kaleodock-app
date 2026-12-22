@@ -1277,6 +1277,22 @@ function Test-Widgets {
                 [pscustomobject]@{ id = 3; kind = 'weather'; size = 'L'; x = 564; y = 24 }
             )
         }
+        # Widgets pinned to the dock (Size=Dock tiles, Figma 429:23293):
+        # Focus timer, Now playing, Weather and CPU, then Memory and
+        # Stopwatch, which drop first when the dock is tight.
+        [pscustomobject]@{
+            Shot = 'l-dock'
+            Names = @('Dock widget tiles')
+            Items = @(
+                [pscustomobject]@{ id = 1; kind = 'focus'; size = 'S'; x = 24; y = 24 }
+                [pscustomobject]@{ id = 2; kind = 'nowPlaying'; size = 'S'; x = 204; y = 24 }
+                [pscustomobject]@{ id = 3; kind = 'weather'; size = 'S'; x = 384; y = 24 }
+                [pscustomobject]@{ id = 4; kind = 'cpu'; size = 'S'; x = 564; y = 24 }
+                [pscustomobject]@{ id = 5; kind = 'memory'; size = 'S'; x = 744; y = 24 }
+                [pscustomobject]@{ id = 6; kind = 'stopwatch'; size = 'S'; x = 924; y = 24 }
+            )
+            Dock = @(1, 2, 3, 4, 5, 6)
+        }
     )
     try {
         foreach ($set in $sets) {
@@ -1288,7 +1304,9 @@ function Test-Widgets {
                 $bench = 'renderer-limit'
             }
             $settings = $was | ConvertFrom-Json
-            $settings | Add-Member -NotePropertyName widgets -NotePropertyValue ([pscustomobject]@{ items = $set.Items }) -Force
+            $widgets = [pscustomobject]@{ items = $set.Items }
+            if ($set.PSObject.Properties['Dock']) { $widgets | Add-Member -NotePropertyName dock -NotePropertyValue $set.Dock }
+            $settings | Add-Member -NotePropertyName widgets -NotePropertyValue $widgets -Force
             Set-Content -Path $file -Value ($settings | ConvertTo-Json -Depth 8) -Encoding utf8NoBOM
             foreach ($tone in 'light', 'dark') {
                 Set-Tone $tone
@@ -1451,6 +1469,40 @@ function Test-Widgets {
                                     $box = $_.Current.BoundingRectangle
                                     Send-Click ([int]($box.X + $box.Width / 2)) ([int]($box.Y + $box.Height / 2))
                                 }
+                            }
+                        } elseif ($set.Shot -eq 'l-dock') {
+                            $dockRoot = $Uia::FromHandle((Get-DockHwnd))
+                            $byName = { param([string]$Pattern) @($dockRoot.FindAll($Tree::Descendants, [Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.Name -match $Pattern }) }
+                            Wait-Until -TimeoutMs 30000 -What 'the pinned tiles in the dock' -Condition {
+                                (& $byName '^Widgets$').Count -eq 1 -and (& $byName '^Focus \d+:\d\d left\. (Start|Pause)$').Count -eq 1
+                            } | Out-Null
+                            Start-Sleep -Milliseconds 800
+                            Save-Dock 'l-dock' 24
+                            if ($percent -eq 100 -and $tone -eq 'light') {
+                                # A press on the Focus tile starts (or pauses) the
+                                # timer the desktop widget shows: both show the
+                                # same time left. An earlier set may have left
+                                # this id's timer running; pause it first.
+                                $press = {
+                                    $tile = (& $byName '^Focus \d+:\d\d left\. (Start|Pause)$')[0]
+                                    $box = $tile.Current.BoundingRectangle
+                                    Send-Click ([int]($box.X + $box.Width / 2)) ([int]($box.Y + $box.Height / 2))
+                                }
+                                if ((& $byName '^Focus \d+:\d\d left\. Pause$').Count -eq 1) {
+                                    & $press
+                                    Wait-Until -TimeoutMs 5000 -What 'the Focus tile paused' -Condition { (& $byName '^Focus \d+:\d\d left\. Start$').Count -eq 1 } | Out-Null
+                                }
+                                & $press
+                                Wait-Until -TimeoutMs 5000 -What 'the Focus tile running' -Condition { (& $byName '^Focus \d+:\d\d left\. Pause$').Count -eq 1 } | Out-Null
+                                Wait-Until -TimeoutMs 5000 -What 'the Focus widget showing the same time' -Condition {
+                                    $label = (& $byName '^Focus \d+:\d\d left\. Pause$')[0].Current.Name
+                                    $left = ([regex]::Match($label, '\d+:\d\d')).Value
+                                    $texts = $root.FindAll($Tree::Descendants, [Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name }
+                                    @($texts | Where-Object { $_ -eq $left }).Count -ge 1
+                                } | Out-Null
+                                Move-Pointer ($area.Right - 8) ($area.Bottom - 8)
+                                Start-Sleep -Milliseconds 400
+                                Save-Dock 'l-dock-running' 24
                             }
                         } elseif ($set.Shot -eq 'k-weather') {
                             $named = { param([string]$Name) @($root.FindAll($Tree::Descendants, (New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, $Name)))) }

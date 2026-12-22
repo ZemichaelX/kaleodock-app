@@ -48,6 +48,22 @@ impl WidgetKind {
         }
     }
 
+    /// Whether the kind has a dock tile (Figma's Size=Dock) yet, so its
+    /// menu offers "Pin to dock". Step 7 brings the core set's live
+    /// readings; the clock and battery are already the tray's.
+    #[must_use]
+    pub const fn docks(self) -> bool {
+        matches!(
+            self,
+            Self::Memory
+                | Self::Cpu
+                | Self::Stopwatch
+                | Self::NowPlaying
+                | Self::Focus
+                | Self::Weather
+        )
+    }
+
     /// Every kind, in the order menus list them.
     pub const ALL: [Self; 12] = [
         Self::Date,
@@ -103,6 +119,11 @@ pub struct PlacedWidget {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct WidgetLayout {
     pub items: Vec<PlacedWidget>,
+    /// Widgets pinned to the dock, by id, in the order they sit there
+    /// (the newest on the right, the first to drop when the dock is
+    /// tight). Left out of the file while empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dock: Vec<u32>,
 }
 
 /// The space kept clear between a widget and the work area's edge.
@@ -162,11 +183,58 @@ impl WidgetLayout {
         None
     }
 
-    /// Takes a widget off the desktop. Returns whether it was there.
+    /// Takes a widget off the desktop, and out of the dock. Returns
+    /// whether it was there.
     pub fn remove(&mut self, id: u32) -> bool {
         let before = self.items.len();
         self.items.retain(|item| item.id != id);
+        self.dock.retain(|docked| *docked != id);
         self.items.len() != before
+    }
+
+    /// Whether widget `id` is pinned to the dock.
+    #[must_use]
+    pub fn docked(&self, id: u32) -> bool {
+        self.dock.contains(&id)
+    }
+
+    /// Pins widget `id` to the dock's right end. Returns whether it
+    /// changed: a widget that isn't out, has no dock tile or is already
+    /// there stays as it is.
+    pub fn pin(&mut self, id: u32) -> bool {
+        let docks = self
+            .items
+            .iter()
+            .any(|item| item.id == id && item.kind.docks());
+        if !docks || self.docked(id) {
+            return false;
+        }
+        self.dock.push(id);
+        true
+    }
+
+    /// Takes widget `id` out of the dock; it stays on the desktop.
+    /// Returns whether it was there.
+    pub fn unpin(&mut self, id: u32) -> bool {
+        let before = self.dock.len();
+        self.dock.retain(|docked| *docked != id);
+        self.dock.len() != before
+    }
+
+    /// Drops dock entries that name no widget with a dock tile (a file
+    /// edited by hand, or written by a later version). Returns whether
+    /// anything went.
+    pub fn tidy_dock(&mut self) -> bool {
+        let before = self.dock.len();
+        let mut seen = Vec::with_capacity(before);
+        let items = &self.items;
+        self.dock.retain(|id| {
+            let fine =
+                !seen.contains(id) && items.iter().any(|item| item.id == *id && item.kind.docks());
+            seen.push(*id);
+            fine
+        });
+        self.dock.len() != before
     }
 
     /// Changes a widget's size, keeping its top-right corner where it is
@@ -329,6 +397,51 @@ mod tests {
             layout.items.last().map(|item| (item.id, item.x, item.y)),
             Some((1, 0, 1032 - 164))
         );
+    }
+
+    #[test]
+    fn pins_to_the_dock_in_order_and_forgets_removed_widgets() {
+        let area = (1920, 1032);
+        let mut layout = WidgetLayout::default();
+        let weather = layout.add(WidgetKind::Weather, WidgetSize::M, area);
+        let date = layout.add(WidgetKind::Date, WidgetSize::S, area);
+        let cpu = layout.add(WidgetKind::Cpu, WidgetSize::S, area);
+        assert!(layout.pin(cpu));
+        assert!(layout.pin(weather));
+        assert!(!layout.pin(weather), "already there");
+        assert!(!layout.pin(date), "Date has no dock tile yet");
+        assert!(!layout.pin(99), "no such widget");
+        assert_eq!(layout.dock, vec![cpu, weather]);
+        assert!(layout.unpin(cpu));
+        assert!(!layout.unpin(cpu));
+        assert!(layout.docked(weather));
+        assert!(layout.remove(weather));
+        assert!(layout.dock.is_empty());
+    }
+
+    #[test]
+    fn the_dock_list_is_left_out_while_empty_and_read_when_absent() {
+        let mut layout = WidgetLayout::default();
+        let id = layout.add(WidgetKind::Focus, WidgetSize::S, (1920, 1032));
+        let json = serde_json::to_string(&layout).unwrap_or_default();
+        assert!(!json.contains("dock"), "{json}");
+        let back: WidgetLayout = serde_json::from_str(&json).unwrap_or_default();
+        assert_eq!(back, layout);
+        layout.pin(id);
+        let json = serde_json::to_string(&layout).unwrap_or_default();
+        assert!(json.contains("\"dock\":[1]"), "{json}");
+    }
+
+    #[test]
+    fn tidying_drops_unknown_twice_and_tileless_entries() {
+        let mut layout = WidgetLayout::default();
+        let area = (1920, 1032);
+        let focus = layout.add(WidgetKind::Focus, WidgetSize::S, area);
+        let date = layout.add(WidgetKind::Date, WidgetSize::S, area);
+        layout.dock = vec![focus, 42, date, focus];
+        assert!(layout.tidy_dock());
+        assert_eq!(layout.dock, vec![focus]);
+        assert!(!layout.tidy_dock());
     }
 
     #[test]

@@ -277,6 +277,11 @@ export const commands = {
 	 *  keyboard. On the main thread, with the widgets' state.
 	 */
 	widgetsTakeKeyboard: (options?: InvokeOptions) => __TAURI_INVOKE<void>("widgets_take_keyboard", undefined, options),
+	/**
+	 *  A right-click on a widget's tile in the dock (or the menu key on it):
+	 *  "Unpin from dock", beside the tile (`anchor`, in the dock window).
+	 */
+	openDockWidgetMenu: (id: number, anchor: PxRect, keyboard: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_dock_widget_menu", { id, anchor, keyboard }, options),
 	/**  The widget's Open: the Recycle Bin in Explorer. */
 	openRecycleBin: (options?: InvokeOptions) => __TAURI_INVOKE<void>("open_recycle_bin", undefined, options),
 	/**  The widget's Empty bin, once the person has said yes in the widget. */
@@ -1495,6 +1500,8 @@ export type WidgetsChanged = WidgetsView;
 export type WidgetsView = {
 	items: WidgetView[],
 	calendar: CalendarView,
+	/**  Widgets pinned to the dock, by id, left to right. */
+	dock: number[],
 };
 
 /**

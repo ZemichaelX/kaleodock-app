@@ -5,6 +5,7 @@ import type { WidgetSize } from "../ipc/bindings";
 import { IconButton } from "./IconButton";
 import type { Watch } from "./stopwatch";
 import {
+  keyOf,
   ZERO,
   currentLap,
   elapsed,
@@ -32,8 +33,20 @@ interface StopwatchWidgetProps {
 const TICK = 100;
 
 /** The widget's stopwatch, saved on every change. */
-function useWatch(id: number, fixed: Watch | undefined): [Watch, (change: (watch: Watch) => Watch) => void] {
+/** Widget `id`'s stopwatch, kept in storage and in step with the dock's tile of it. */
+export function useWatch(id: number, fixed: Watch | undefined): [Watch, (change: (watch: Watch) => Watch) => void] {
   const [watch, setWatch] = useState<Watch>(() => load(id));
+  useEffect(() => {
+    if (fixed !== undefined) return undefined;
+    const key = keyOf(id);
+    const heard = (event: StorageEvent) => {
+      if (event.key === key) setWatch(load(id));
+    };
+    window.addEventListener("storage", heard);
+    return () => {
+      window.removeEventListener("storage", heard);
+    };
+  }, [id, fixed]);
   const change = (next: (watch: Watch) => Watch) => {
     setWatch((was) => {
       const now = next(was);

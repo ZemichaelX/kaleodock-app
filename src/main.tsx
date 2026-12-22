@@ -7,6 +7,7 @@ import { Flyout } from "./flyout/Flyout";
 import {
   tauriControlCore,
   tauriCore,
+  tauriDockWidgetsCore,
   tauriFlyoutCore,
   tauriMenuCore,
   tauriPreviewCore,
@@ -64,7 +65,7 @@ function surface() {
       </>
     );
   }
-  return <Dock core={tauriCore} tray={tauriTray} probe={probe} />;
+  return <Dock core={tauriCore} tray={tauriTray} widgets={tauriDockWidgetsCore} probe={probe} />;
 }
 
 function render() {

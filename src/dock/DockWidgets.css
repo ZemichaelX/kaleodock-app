@@ -1,0 +1,155 @@
+/* Widgets pinned to the dock (Figma's Size=Dock tiles, e.g. 62:183, and
+   "In the dock at 1440" 429:23293): the middle group, between the apps and
+   the tray, with the free space split either side of it. Each is a tray
+   tile (Tray.css .tile: 40 px pill, 12 px insets, 8 px gaps), at most
+   240 px wide. Values use Display/Dock (17 px, tabular); a unit after a
+   number takes ink 2. Scales with the dock size like the tray. */
+.dock-widgets {
+  zoom: var(--app-k, 1);
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  margin-inline: auto;
+  padding-inline-start: var(--kd-dock-group-gap);
+}
+
+/* The free space goes either side of the widgets, not all before the tray. */
+.dock-widgets ~ .tray {
+  margin-inline-start: 0;
+}
+
+/* Tiles are wide pills: on a side dock there is no room, so none show. */
+.dock-band:is([data-edge="left"], [data-edge="right"]) .dock-widgets {
+  display: none;
+}
+
+/* Dropped when the dock is tight, from the right (Figma 392:21287). */
+.dock-w[data-dropped] {
+  display: none;
+}
+
+.dock-w {
+  max-width: 240px;
+}
+
+button.dock-w {
+  text-align: start;
+}
+
+/* A tile that does something on a press (Focus timer and Stopwatch start
+   and pause) answers the pointer the way the clock tile does. */
+button.dock-w:hover {
+  background: color-mix(in srgb, var(--kd-fill-well) 42%, transparent);
+}
+
+.dock-w-figure {
+  font-family: var(--kd-type-display-dock-family);
+  font-size: var(--kd-type-display-dock-size);
+  font-weight: var(--kd-type-display-dock-weight);
+  line-height: var(--kd-type-display-dock-line);
+  letter-spacing: var(--kd-type-display-dock-tracking);
+  font-variant-numeric: tabular-nums;
+}
+
+.dock-w-unit,
+.dock-w-label,
+.dock-w-artist {
+  color: var(--kd-ink-secondary);
+}
+
+.dock-w-label,
+.dock-w-track {
+  font-family: var(--kd-type-text-label-family);
+  font-size: var(--kd-type-text-label-size);
+  font-weight: var(--kd-type-text-label-weight);
+  line-height: var(--kd-type-text-label-line);
+  letter-spacing: var(--kd-type-text-label-tracking);
+  font-variant-numeric: tabular-nums;
+}
+
+.dock-w-spark {
+  flex: none;
+  overflow: visible;
+}
+
+.dock-w-spark path {
+  fill: none;
+  stroke: var(--kd-accent-mark);
+  stroke-width: 1.5px;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.dock-w-ring {
+  flex: none;
+  fill: none;
+  stroke-width: 2.5px;
+}
+
+.dock-w-ring-track {
+  stroke: var(--kd-fill-track);
+}
+
+.dock-w-ring-gone {
+  stroke: var(--kd-accent-mark);
+  stroke-linecap: round;
+}
+
+/* Figma 101:1953: an 8 px dot, the accent while it runs. */
+.dock-w-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--kd-ink-tertiary);
+}
+
+.dock-w-dot[data-on] {
+  background: var(--kd-accent-mark);
+}
+
+.dock-w-art {
+  flex: none;
+  border-radius: 4px;
+  object-fit: cover;
+}
+
+.dock-w-track {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.dock-w-title,
+.dock-w-artist {
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dock-w-play {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin-inline-end: -4px;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  color: inherit;
+  cursor: default;
+}
+
+.dock-w-play:hover {
+  background: var(--kd-fill-well);
+}
+
+.dock-w-play:focus-visible {
+  outline: 2px solid var(--kd-accent-mark);
+  outline-offset: 1px;
+}

@@ -184,10 +184,12 @@ $all = @(
 # for CPU L), Battery at M (the runner has none, so it reads and says
 # so), Keep awake, Recycle Bin, Now playing, Focus timer and Weather at M
 # (Weather reads MET Norway) and Stopwatch at S, 21 in all, from a saved
-# layout. Once in view, where the clock
+# layout, with Focus timer, Now playing, Weather and CPU pinned to the dock
+# too. Once in view, where the clock
 # ticks every second and Memory, CPU and Battery read every two, and once
-# under a maximised window, where the page is hidden and nothing should
-# tick. The whole tree stays under the budget and under 1%
+# under a maximised window, where the page is hidden and nothing on the
+# desktop should tick (the dock's CPU tile still reads, as it can still be
+# seen). The whole tree stays under the budget and under 1%
 # idle CPU either way.
 $widgetsFile = Join-Path $script:DataDir 'settings.json'
 $widgetsWere = Get-Content $widgetsFile -Raw
@@ -217,6 +219,9 @@ try {
             [pscustomobject]@{ id = 20; kind = 'stopwatch'; size = 'S'; x = 744; y = 564 }
             [pscustomobject]@{ id = 21; kind = 'weather'; size = 'M'; x = 1464; y = 744 }
         )
+        # Four of them pinned to the dock as well: their tiles read on
+        # their own, also while a maximised window hides the desktop.
+        dock = @(19, 18, 21, 14)
     }
     $settings | Add-Member -NotePropertyName widgets -NotePropertyValue $layout -Force
     Set-Content -Path $widgetsFile -Value ($settings | ConvertTo-Json -Depth 8) -Encoding utf8NoBOM

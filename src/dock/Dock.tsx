@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent, MouseEvent, PointerEvent } from "react";
-import type { DockCore, TrayCore } from "../ipc/core";
+import type { DockCore, DockWidgetsCore, TrayCore } from "../ipc/core";
 import { Tray } from "../tray/Tray";
 import { Apps } from "./Apps";
+import { DockWidgets } from "./DockWidgets";
 import { timeFirstFrame } from "./firstFrame";
 import { glassStyle } from "./glassLayout";
 import { openerOf } from "./opener";
@@ -18,12 +19,14 @@ interface DockProps {
   core: DockCore;
   /** The tray tiles at the dock's end; left out, the dock shows only apps. */
   tray?: TrayCore;
+  /** The widgets pinned to the dock, between the apps and the tray. */
+  widgets?: DockWidgetsCore;
   /** Measurement build only: a slot that magnifies on hover, to time it. */
   probe?: boolean;
 }
 
-/** The dock bar: the glass, the apps on it and the tray tiles at its end. */
-export function Dock({ core, tray, probe = false }: DockProps) {
+/** The dock bar: the glass, the apps on it, pinned widgets and the tray tiles at its end. */
+export function Dock({ core, tray, widgets, probe = false }: DockProps) {
   const placement = usePlacement(core);
   useDrawnOnScreen(core.ready);
   const glass = useRef<HTMLElement>(null);
@@ -90,6 +93,7 @@ export function Dock({ core, tray, probe = false }: DockProps) {
         <span ref={glow} className="dock-glow" aria-hidden="true" />
         {probe && <span className="dock-probe" aria-hidden="true" />}
         <Apps core={core} edge={placement.edge} onRaised={onRaised} />
+        {widgets && <DockWidgets core={widgets} />}
         {tray && <Tray core={tray} />}
       </nav>
     </div>
