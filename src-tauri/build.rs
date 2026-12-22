@@ -169,6 +169,8 @@ const COMMANDS: &[&str] = &[
     "start_keep_awake",
     "stop_keep_awake",
     "set_keep_awake_options",
+    "moments_switches",
+    "set_moments_switches",
     "end_tray_icon_drag",
     "flyout_drawn",
     "focus_window",

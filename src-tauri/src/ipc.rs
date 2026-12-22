@@ -2094,6 +2094,85 @@ pub struct KeepAwakeSwitches {
 #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
 pub struct KeepAwakeChanged(pub KeepAwakeView);
 
+/// Smart moments' switches (Settings > Smart moments), as the core keeps
+/// them (`kaleo_core::moments::Switches`). All off until the user turns
+/// one on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct MomentSwitches {
+    pub meeting_focus: bool,
+    pub pause_on_call: bool,
+    pub quiet_hours: bool,
+    /// Quiet hours start, in minutes after midnight (22:00 is 1320).
+    pub quiet_from: u16,
+    /// Quiet hours end, in minutes after midnight (07:00 is 420).
+    pub quiet_to: u16,
+}
+
+impl From<kaleo_core::moments::Switches> for MomentSwitches {
+    fn from(switches: kaleo_core::moments::Switches) -> Self {
+        Self {
+            meeting_focus: switches.meeting_focus,
+            pause_on_call: switches.pause_on_call,
+            quiet_hours: switches.quiet_hours,
+            quiet_from: switches.quiet_from,
+            quiet_to: switches.quiet_to,
+        }
+    }
+}
+
+impl From<MomentSwitches> for kaleo_core::moments::Switches {
+    fn from(switches: MomentSwitches) -> Self {
+        Self {
+            meeting_focus: switches.meeting_focus,
+            pause_on_call: switches.pause_on_call,
+            quiet_hours: switches.quiet_hours,
+            quiet_from: switches.quiet_from,
+            quiet_to: switches.quiet_to,
+        }
+    }
+}
+
+/// The Smart moments page: the switches, and whether a calendar is
+/// connected (without one no meeting can start Focus).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct MomentsView {
+    pub switches: MomentSwitches,
+    pub calendar: bool,
+}
+
+/// Smart moments as they are set, for the Settings page when it loads.
+#[tauri::command]
+#[specta::specta]
+fn moments_switches() -> MomentsView {
+    #[cfg(windows)]
+    {
+        MomentsView {
+            switches: crate::moments::switches().into(),
+            calendar: crate::calendar::read().connected,
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        MomentsView {
+            switches: kaleo_core::moments::Switches::default().into(),
+            calendar: false,
+        }
+    }
+}
+
+/// A switch or the hours changed on the Smart moments page: kept, then
+/// applied.
+#[tauri::command]
+#[specta::specta]
+fn set_moments_switches(switches: MomentSwitches) {
+    #[cfg(windows)]
+    crate::moments::set_switches(switches.into());
+    #[cfg(not(windows))]
+    let _ = switches;
+}
+
 /// Keep awake as it is now.
 #[tauri::command]
 #[specta::specta]
@@ -5699,6 +5778,8 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         start_keep_awake,
         stop_keep_awake,
         set_keep_awake_options,
+        moments_switches,
+        set_moments_switches,
         icon_drop_slot,
         end_tray_icon_drag,
         open_hidden_icons,
