@@ -21,6 +21,7 @@ import { STAND_EVERY, breakStore } from "../widgets/local/breaks";
 import { eveningStore, nightsOf } from "../widgets/local/evening";
 import { EVERY as EYES_EVERY } from "../widgets/local/eyes";
 import { homeStore } from "../widgets/local/home";
+import { useAnswers } from "../widgets/local/rings";
 import { useStore } from "../widgets/local/store";
 import { useTick } from "../widgets/local/ticker";
 import { clockOf, left, running, timerStore } from "../widgets/local/timers";
@@ -39,6 +40,8 @@ import type { Doing } from "./core";
 export interface Live {
   /** "12:40 left", or null while it does nothing. */
   text: string | null;
+  /** An alarm that rings now, and can be stopped. */
+  rings?: boolean;
 }
 
 interface LiveProps {
@@ -95,10 +98,12 @@ function FocusLive({ id, children }: LiveProps) {
   return children({ text: focus.phase === "break" ? `break, ${time}` : time });
 }
 
-function AlarmLive({ id, calendar, children }: LiveProps) {
+function AlarmLive({ id, calendar, doing, children }: LiveProps) {
   const [alarms] = useStore(alarmStore, id, undefined);
+  // The widgets' page may be let go, so this one keeps the answer as well.
+  useAnswers(id, doing.alarm);
   const now = useTick("minute", undefined);
-  if (ringingNow(alarms, now)) return children({ text: "ringing" });
+  if (ringingNow(alarms, now)) return children({ text: "ringing", rings: true });
   const next = comingRings(alarms, now)[0];
   return children({ text: next ? `next at ${timeText(calendar, next.at)}` : null });
 }

@@ -28,6 +28,42 @@ function rowText({ size }: WaitingWidget, tried: Tried | undefined): string {
     : `No room at ${tried.size} yet.`;
 }
 
+/** Stops the alarm that rings, and goes with it: `onGone` takes the keyboard on. */
+function Stop({
+  name,
+  onStop,
+  onGone,
+}: {
+  name: string;
+  onStop: () => void;
+  onGone: () => void;
+}) {
+  const pressed = useRef(false);
+  const gone = useRef(onGone);
+  useEffect(() => {
+    gone.current = onGone;
+  });
+  useEffect(
+    () => () => {
+      if (pressed.current && document.activeElement === document.body) {
+        gone.current();
+      }
+    },
+    [],
+  );
+  return (
+    <Button
+      label={`Stop ${name}`}
+      onClick={() => {
+        pressed.current = true;
+        onStop();
+      }}
+    >
+      Stop
+    </Button>
+  );
+}
+
 /**
  * The widgets no spot on the desktop is free for. Each comes out by itself
  * when there is room, or here, at a smaller size if the user picks it. What
@@ -108,13 +144,24 @@ export function Waiting({
               calendar={view.out.calendar}
               doing={doing}
             >
-              {({ text: does }) => (
+              {({ text: does, rings }) => (
                 <Row
                   title={does ? `${name}: ${does}` : name}
                   text={rowText(item, tries[id])}
                   live
                   control={({ describedby }) => (
                     <div className="kd-lib-place">
+                      {rings && (
+                        <Stop
+                          name={name}
+                          onStop={() => {
+                            void doing.alarm?.stop(id);
+                          }}
+                          onGone={() => {
+                            focusRow(at);
+                          }}
+                        />
+                      )}
                       <Button
                         label={`Place ${name}`}
                         describedby={describedby}

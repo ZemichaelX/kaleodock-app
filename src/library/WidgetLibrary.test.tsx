@@ -137,6 +137,7 @@ async function open(view = libraryOf(), Face: LibraryCore["Face"] = Widget) {
         listen: () => Promise.resolve(() => undefined),
       },
       readWarm: () => Promise.resolve(null),
+      alarm: undefined,
     },
     Face,
   } satisfies LibraryCore;

@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { KeepAwakeView, WidgetKind } from "../ipc/bindings";
 import { LOCAL, worksUnseen } from "../widgets/local/registry";
+import type { AlarmAnswer } from "../widgets/local/core";
 import type { LocalKind } from "../widgets/local/registry";
 import type { LibraryCore, LibraryView } from "./core";
 import { goesOn } from "./live";
@@ -48,7 +49,7 @@ function viewOf(kind: WidgetKind): LibraryView {
 }
 
 async function show(kind: WidgetKind, keepAwake = awake(false), warm = { on: false, offAt: null }) {
-  const heard: { tell?: (view: KeepAwakeView) => void } = {};
+  const heard: { tell?: (view: KeepAwakeView) => void; answer?: (answer: AlarmAnswer) => void } = {};
   const core = {
     place: vi.fn<LibraryCore["place"]>(() => Promise.resolve({ kind: "placed" })),
     remove: vi.fn(),
@@ -61,6 +62,15 @@ async function show(kind: WidgetKind, keepAwake = awake(false), warm = { on: fal
         },
       },
       readWarm: () => Promise.resolve(warm),
+      alarm: {
+        stop: vi.fn(() => Promise.resolve()),
+        snooze: vi.fn(() => Promise.resolve()),
+        answer: () => Promise.resolve(null),
+        onAnswer: (listener: (answer: AlarmAnswer) => void) => {
+          heard.answer = listener;
+          return Promise.resolve(() => undefined);
+        },
+      },
     },
   };
   render(<Waiting view={viewOf(kind)} core={core} onEmptied={() => undefined} />);
@@ -151,15 +161,40 @@ describe("What a waiting widget goes on doing", () => {
     expect(title()).toBe("Focus timer: break, 04:58 left");
   });
 
-  it("names the next alarm, then says that it rings", async () => {
+  it("names the next alarm, and stops one that rings", async () => {
     const list = [{ id: 1, at: 13 * 60 + 1, days: [0, 1, 2, 3, 4, 5, 6], name: "", on: true, once: null }];
     keep("kd.alarms.7", { list, stopped: 0, snoozed: null });
-    const { core } = await show("alarm");
+    const { core, heard } = await show("alarm");
     expect(title()).toBe("Alarm: next at 13:01");
+    expect(screen.queryByRole("button", { name: "Stop Alarm" })).toBeNull();
     await later(MINUTE + 100);
     expect(title()).toBe("Alarm: ringing");
-    fireEvent.click(screen.getByRole("button", { name: "Remove Alarm" }));
-    expect(core.remove).toHaveBeenLastCalledWith(7);
+    const stop = screen.getByRole("button", { name: "Stop Alarm" });
+    stop.focus();
+    fireEvent.click(stop);
+    expect(core.doing.alarm.stop.mock.calls).toEqual([[7]]);
+    // The core ends the sound, and tells every page.
+    act(() => {
+      heard.answer?.({ widget: 7, at: Date.now(), ring: NOW + MINUTE, again: null });
+    });
+    await later(0);
+    expect(title()).toBe("Alarm: next at 13:01");
+    expect(screen.queryByRole("button", { name: "Stop Alarm" })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Place Alarm" }));
+    expect(JSON.parse(window.localStorage.getItem("kd.alarms.7") ?? "")).toMatchObject({ stopped: Date.now() });
+  });
+
+  it("goes quiet when the alarm is snoozed elsewhere", async () => {
+    const list = [{ id: 1, at: 13 * 60, days: [0, 1, 2, 3, 4, 5, 6], name: "", on: true, once: null }];
+    keep("kd.alarms.7", { list, stopped: 0, snoozed: null });
+    const { heard } = await show("alarm");
+    expect(title()).toBe("Alarm: ringing");
+    act(() => {
+      heard.answer?.({ widget: 7, at: NOW + 1, ring: NOW, again: NOW + 10 * MINUTE });
+    });
+    await later(0);
+    expect(title()).toBe("Alarm: next at 13:10");
+    expect(document.activeElement).toBe(document.body);
   });
 
   it("says when Warm screen is on, or comes on", async () => {

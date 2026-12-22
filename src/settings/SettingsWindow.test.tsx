@@ -66,6 +66,7 @@ function fakeCore(
           listen: () => Promise.resolve(() => undefined),
         },
         readWarm: () => Promise.resolve(null),
+        alarm: undefined,
       },
       Face: () => null,
     },
