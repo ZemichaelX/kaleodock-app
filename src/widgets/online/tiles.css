@@ -98,3 +98,24 @@
 .kd-on-check-ink:not([data-check="passed"], [data-check="failed"]) {
   color: inherit;
 }
+
+/* A deploy's stage. */
+.kd-on-stage {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--kd-ink-tertiary);
+}
+
+.kd-on-stage[data-tone="up"] {
+  background: var(--kd-state-up);
+}
+
+.kd-on-stage[data-tone="down"] {
+  background: var(--kd-state-down);
+}
+
+.kd-on-stage[data-tone="warn"] {
+  background: var(--kd-state-warn);
+}

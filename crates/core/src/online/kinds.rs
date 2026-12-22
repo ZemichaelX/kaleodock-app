@@ -32,6 +32,8 @@ pub const fn owns(kind: WidgetKind) -> bool {
             | K::OnThisDay
             | K::Latency
             | K::BuildStatus
+            | K::VercelDeploys
+            | K::NetlifyDeploys
     )
 }
 

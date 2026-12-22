@@ -84,6 +84,8 @@ function layout(dock: number[]): WidgetsView {
     ],
     calendar: { locale: "en-GB", firstDay: 0, firstWeek: 2, hour12: false },
     dock,
+    held: [],
+    waiting: [],
   };
 }
 
@@ -136,6 +138,12 @@ describe("dock widget tiles", () => {
       3, 1,
     ]);
     expect(pinned(null)).toEqual([]);
+  });
+
+  it("keeps the tile of a widget waiting for room on the desktop", () => {
+    const view = layout([3, 12, 1]);
+    const waiting: WidgetsView["waiting"] = [{ id: 12, kind: "timer", size: "L" }];
+    expect(pinned({ ...view, waiting }).map((widget) => widget.id)).toEqual([3, 12, 1]);
   });
 
   it("writes timers as the dock shows them", () => {

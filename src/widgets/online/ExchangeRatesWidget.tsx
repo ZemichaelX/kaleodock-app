@@ -1,6 +1,6 @@
 import { Amount, MoneyFrame, Moved, PairCurve } from "./MoneyFrame";
 import type { MoneyProps, Ready } from "./MoneyFrame";
-import { SOURCE, lately, nameOf, percent, rateText } from "./money";
+import { lately, nameOf, percent, rateText } from "./money";
 import { Chip } from "./parts";
 import { fitted } from "../local/figure";
 
@@ -16,7 +16,7 @@ function Change({ change, locales }: { change: number; locales: string[] }) {
 }
 
 function Face({ size, ready, takeKeyboard }: Pick<MoneyProps, "size" | "takeKeyboard"> & { ready: Ready }) {
-  const { money, change, choose, pair, worth, dated, locales, head } = ready;
+  const { money, change, choose, pair, worth, dated, credit, locales, head } = ready;
   const first = money.to[0] ?? "";
   const main = pair(first);
   if (size === "S") {
@@ -25,7 +25,7 @@ function Face({ size, ready, takeKeyboard }: Pick<MoneyProps, "size" | "takeKeyb
       <div className="kd-on" data-size="S">
         {head(`${money.from} to ${first}`)}
         <span className={`kd-w-display-${fitted(text, 130, "l") ?? "s"}`}>{text}</span>
-        <span className="kd-on-foot kd-on-last">
+        <span className="kd-on-foot kd-on-last" data-close="">
           <Change change={main?.change ?? 0} locales={locales} />
           <span className="kd-w-caption kd-on-quiet kd-on-clip">{dated(true)}</span>
         </span>
@@ -83,7 +83,10 @@ function Face({ size, ready, takeKeyboard }: Pick<MoneyProps, "size" | "takeKeyb
         </span>
         <PairCurve days={month} height={84} words={`${money.from} to ${first} over 30 days`} />
       </span>
-      <span className="kd-w-caption kd-on-quiet kd-on-clip" title={SOURCE}>{`${first} over 30 days. Rates are free at ecb.europa.eu`}</span>
+      <span className="kd-on-foot kd-w-caption kd-on-quiet">
+        <span className="kd-on-stay">{`${first} over 30 days`}</span>
+        {credit("Rates free at ecb.europa.eu")}
+      </span>
     </div>
   );
 }

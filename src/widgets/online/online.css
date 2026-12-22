@@ -76,6 +76,28 @@
   color: var(--kd-ink-primary);
 }
 
+/* Whose figures these are, in the words around it; a press opens their page. */
+.kd-on-source {
+  flex: none;
+  max-width: 100%;
+  overflow: hidden;
+  margin: -2px 0;
+  padding: 2px 0;
+  border: none;
+  border-radius: var(--kd-radius-inner-s);
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: start;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: default;
+}
+
 .kd-on-close {
   display: flex;
   flex: none;
@@ -93,11 +115,13 @@
 }
 
 .kd-on-change:hover,
+.kd-on-source:hover,
 .kd-on-close:hover {
   background: var(--kd-fill-well);
 }
 
 .kd-on-change:focus-visible,
+.kd-on-source:focus-visible,
 .kd-on-close:focus-visible,
 .kd-on-tab:focus-visible,
 .kd-on-row:focus-visible,
@@ -239,6 +263,10 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+}
+
+.kd-on-foot[data-close] {
+  gap: 4px;
 }
 
 .kd-on-foot[data-low] {
@@ -2184,4 +2212,140 @@ input.kd-on-amount[class*="kd-w-display"] {
 
 .kd-on-list-name {
   flex: none;
+}
+
+/* Vercel deploys (Figma 80:1500) and Netlify deploys (81:3429). */
+.kd-on-make {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  text-decoration: underline;
+}
+
+.kd-on-ends {
+  display: flex;
+  gap: 0.3em;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.kd-on-ends > :last-child:not(:first-child) {
+  flex: none;
+}
+
+/* A display line is tighter than its letters, and a cut one hides what is outside it. */
+.kd-on-about .kd-on-clip[class*="kd-w-display"] {
+  margin-block: -0.2em;
+  padding-block: 0.2em;
+}
+
+.kd-on-stand-word {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.kd-on-stand-word > .kd-on-stage {
+  width: 10px;
+  height: 10px;
+}
+
+.kd-on-build:disabled,
+.kd-on-deploy:disabled {
+  background: none;
+}
+
+.kd-on-deploys {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.kd-on-deploys[data-far] {
+  gap: 8px;
+}
+
+.kd-on-deploy {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  margin: 0 -6px;
+  padding: 0 6px;
+  border: none;
+  border-radius: var(--kd-radius-inner-s);
+  background: none;
+  color: var(--kd-ink-secondary);
+  text-align: start;
+  cursor: default;
+}
+
+.kd-on-deploy:hover:enabled {
+  background: var(--kd-fill-well);
+}
+
+.kd-on-deploy:focus-visible {
+  outline: 2px solid var(--kd-accent-mark);
+  outline-offset: 1px;
+}
+
+.kd-on-deploy-text {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.kd-on-deploy-text > .kd-w-title {
+  color: var(--kd-ink-primary);
+  line-height: 16px;
+}
+
+.kd-on-about {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px;
+  border-radius: var(--kd-radius-inner);
+  background: var(--kd-fill-well);
+}
+
+.kd-on-about-buttons {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.kd-on-way {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--kd-ink-secondary);
+}
+
+.kd-on-way [data-now] {
+  color: var(--kd-ink-primary);
+}
+
+.kd-on-way-bars {
+  display: flex;
+  gap: 4px;
+}
+
+.kd-on-way-bars > span {
+  flex: 1 0 0;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--kd-fill-track);
+}
+
+.kd-on-way-bars > [data-step="done"] {
+  background: var(--kd-state-up);
+}
+
+.kd-on-way-bars > [data-step="now"] {
+  background: var(--kd-state-warn);
 }
