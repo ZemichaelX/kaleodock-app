@@ -277,6 +277,15 @@ Notes, row by row:
   The hook goes before the taskbar comes back on every orderly ending;
   any other ending ends the process, which removes it. Nothing in Windows
   is changed.
+- Windows removes a low-level hook that answers late without telling the
+  program, most often around sleep, the lock screen and a busy machine;
+  the shortcuts and the masked Windows-key release would then stay off.
+  So the hook is installed again, in front of any hook installed since:
+  when the dock takes the keyboard (Win+T, Win+B, Win+N's menu,
+  Win+Alt+D), on resume from sleep, on unlock, and on a display change or
+  the display coming back on. Each reinstall is logged with its reason
+  ("shortcuts: the keyboard hook is reinstalled, in front"). The CI
+  `recycle` job's real-lock run fails if an unlock doesn't reinstall it.
 - Kaleo's Alt+Tab is opt-in: "Use Kaleo's Alt+Tab" in the dock's menu,
   off by default. Off, the hook never touches Alt+Tab. On, Alt held and
   Tab shows the switcher (Figma 689:64838) centred on the dock's screen:

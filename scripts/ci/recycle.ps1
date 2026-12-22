@@ -293,6 +293,15 @@ try {
             $problems += "not recycled ($why)"
         }
         if ($frames.Count -eq 0) { $problems += "no grabs after the $back" }
+        # Windows can drop the keyboard hook over the lock screen without a
+        # word: the dock installs it again on the unlock, and says so.
+        if ($Cue -eq 'real-lock') {
+            try {
+                Wait-Until -TimeoutMs 5000 -What "run ${n}: the key hook reinstalled on the unlock" -Condition {
+                    (Read-LogSince $offset) -match 'shortcuts: the keyboard hook is reinstalled, in front why="?unlock'
+                } | Out-Null
+            } catch { $problems += 'the keyboard hook was not reinstalled on the unlock' }
+        }
         if ($gaps -gt 0) { $problems += "$gaps of $($frames.Count) grabs after the $back without the dock drawn" }
         if ($Cue -eq 'hidden') {
             if ($coveredShare -ge [KaleoCi.FirstStart]::MinShown) { $problems += "the cover left $([math]::Round($coveredShare * 100))% of the dock showing" }

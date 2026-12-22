@@ -448,26 +448,13 @@ pub fn frame_drawn() -> bool {
     drawn
 }
 
-/// Creates the dock window (hidden) and supervises the watchdog, which
-/// `app::run` began launching earlier. The dock is shown once the watchdog
-/// is running, and the taskbar hidden only once the dock has drawn.
-pub fn start(
-    app: &AppHandle,
-    taskbar: SharedTaskbar,
-    settings: DockSettings,
-    watchdog: Option<watchdog::Starting>,
-) -> tauri::Result<()> {
-    #[cfg(feature = "bench")]
-    let bench_page = crate::bench::dock_page();
-    #[cfg(feature = "bench")]
-    let page = bench_page.as_str();
-    #[cfg(not(feature = "bench"))]
-    let page = "index.html";
-    // Windows sometimes refuses a web view the first time (0x80080005,
-    // "Server execution failed", while another copy's is still shutting
-    // down): one more try after a second, and then the answer stands. The
-    // caller ends Kaleo without a crash if there is no dock.
-    let (window, hwnd) = kaleo_core::attempt::twice(
+/// Makes the dock's window and its web view. Windows sometimes refuses a
+/// web view the first time (0x80080005, "Server execution failed", while
+/// another copy's is still shutting down): one more try after a second,
+/// and then the answer stands. The caller ends Kaleo without a crash if
+/// there is no dock.
+fn build_window(app: &AppHandle, page: &str) -> tauri::Result<(WebviewWindow, HWND)> {
+    kaleo_core::attempt::twice(
         || {
             crate::surfaces::build(
                 crate::surfaces::builder(app, LABEL, page, "Kaleo Dock").on_page_load(
@@ -490,7 +477,25 @@ pub fn start(
             }
             std::thread::sleep(WEB_VIEW_RETRY);
         },
-    )?;
+    )
+}
+
+/// Creates the dock window (hidden) and supervises the watchdog, which
+/// `app::run` began launching earlier. The dock is shown once the watchdog
+/// is running, and the taskbar hidden only once the dock has drawn.
+pub fn start(
+    app: &AppHandle,
+    taskbar: SharedTaskbar,
+    settings: DockSettings,
+    watchdog: Option<watchdog::Starting>,
+) -> tauri::Result<()> {
+    #[cfg(feature = "bench")]
+    let bench_page = crate::bench::dock_page();
+    #[cfg(feature = "bench")]
+    let page = bench_page.as_str();
+    #[cfg(not(feature = "bench"))]
+    let page = "index.html";
+    let (window, hwnd) = build_window(app, page)?;
     startup::mark("dock_window_created");
     DOCK.set(Some(DockController {
         app: app.clone(),
@@ -524,12 +529,16 @@ pub fn start(
     shell_window::attach(
         hwnd,
         Box::new(move |event| {
-            // Outside the dock's own borrow: the exit takes the dock.
+            // Outside the dock's own borrow: the exit takes the dock, and
+            // the key hook is put back however busy the dock is.
             if event == ShellEvent::QuitNow {
                 quit_from_window(&quitting);
-            } else {
-                with_dock(|dock| dock.on_shell_event(event));
+                return;
             }
+            if let Some(why) = rearm_for(event) {
+                crate::shortcut::rearm_keys(why);
+            }
+            with_dock(|dock| dock.on_shell_event(event));
         }),
     )
     .map_err(|err| tauri::Error::Anyhow(err.into()))?;
@@ -607,6 +616,18 @@ fn watch_settings(app: AppHandle) -> std::io::Result<()> {
 /// Takes the dock down: gives the taskbar's shortcuts back to Windows,
 /// unhooks, gives the band back. Called on exit, before the taskbar is
 /// restored.
+/// After which shell events the keyboard hook is installed again: the
+/// moments Windows most often removes a low-level hook without a word.
+const fn rearm_for(event: ShellEvent) -> Option<kaleo_core::win::shortcut_keys::Rearm> {
+    use kaleo_core::win::shortcut_keys::Rearm;
+    match event {
+        ShellEvent::Resumed => Some(Rearm::Resumed),
+        ShellEvent::Locked(false) => Some(Rearm::Unlocked),
+        ShellEvent::DisplayChanged | ShellEvent::Display(true) => Some(Rearm::DisplayChanged),
+        _ => None,
+    }
+}
+
 /// The quit's event loop hasn't started the exit: the dock's window runs
 /// it instead (`crate::quit`). Any thread.
 pub fn quit_now<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
