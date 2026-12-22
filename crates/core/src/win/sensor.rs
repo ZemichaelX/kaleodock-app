@@ -512,20 +512,18 @@ impl Sensor for PointerSensor {
 /// generated code only.
 #[allow(clippy::inline_always, clippy::ref_as_ptr)]
 mod reader {
-    use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
+    use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
     use windows::Win32::System::Com::SAFEARRAY;
-    use windows::Win32::System::Ole::{SafeArrayCreateVector, SafeArrayPutElement};
-    use windows::Win32::System::Variant::{VARIANT, VT_I4};
+    use windows::Win32::System::Variant::VARIANT;
     use windows::Win32::UI::Accessibility::{
         IRawElementProviderFragment, IRawElementProviderFragment_Impl,
         IRawElementProviderFragmentRoot, IRawElementProviderFragmentRoot_Impl,
         IRawElementProviderSimple, IRawElementProviderSimple_Impl, NavigateDirection,
         NavigateDirection_FirstChild, NavigateDirection_LastChild, NavigateDirection_Parent,
-        ProviderOptions, ProviderOptions_ServerSideProvider, UIA_PATTERN_ID, UIA_PROPERTY_ID,
-        UiaAppendRuntimeId, UiaHostProviderFromHwnd, UiaRect, UiaReturnRawElementProvider,
-        UiaRootObjectId,
+        ProviderOptions, ProviderOptions_OverrideProvider, ProviderOptions_ServerSideProvider,
+        UIA_PATTERN_ID, UIA_PROPERTY_ID, UiaHostProviderFromHwnd, UiaRect,
+        UiaReturnRawElementProvider, UiaRootObjectId,
     };
-    use windows::Win32::UI::WindowsAndMessaging::GetWindowRect;
     use windows::core::{Error, IUnknown, IUnknownImpl, Result, implement};
 
     /// What UI Automation asks a window for when it wants its tree.
@@ -547,7 +545,12 @@ mod reader {
         content: isize,
     }
 
-    /// The Island's web content, as the sensor window's one child.
+    /// The Island's web content, as the sensor window's one child. It adds
+    /// to what the web content's own window says of itself (an override
+    /// provider, the way a window hosts another's): only that its parent
+    /// here is the sensor's window. The web view's own provider stays the
+    /// one that answers for its tree, so what is under a point is the
+    /// button the page drew there, not the web view's bare window.
     #[implement(IRawElementProviderSimple, IRawElementProviderFragment)]
     struct Content {
         sensor: isize,
@@ -624,7 +627,9 @@ mod reader {
 
     impl IRawElementProviderSimple_Impl for Content_Impl {
         fn ProviderOptions(&self) -> Result<ProviderOptions> {
-            Ok(ProviderOptions_ServerSideProvider)
+            Ok(ProviderOptions(
+                ProviderOptions_ServerSideProvider.0 | ProviderOptions_OverrideProvider.0,
+            ))
         }
         fn GetPatternProvider(&self, _pattern: UIA_PATTERN_ID) -> Result<IUnknown> {
             none()
@@ -649,37 +654,17 @@ mod reader {
                 }
                 .into())
             } else {
+                // Its children are the web view's own.
                 none()
             }
         }
         fn GetRuntimeId(&self) -> Result<*mut SAFEARRAY> {
-            // "Append to the window's own", then one number of ours.
-            // SAFETY: a new array of two 32-bit numbers, filled below.
-            let array = unsafe { SafeArrayCreateVector(VT_I4, 0, 2) };
-            if array.is_null() {
-                return none();
-            }
-            let parts = [i32::try_from(UiaAppendRuntimeId).unwrap_or(3), 1];
-            for (index, part) in (0i32..).zip(parts.iter()) {
-                // SAFETY: `array` holds two elements; both pointers are
-                // valid for the call.
-                unsafe {
-                    SafeArrayPutElement(array, &raw const index, std::ptr::from_ref(part).cast())
-                }?;
-            }
-            Ok(array)
+            // Its window names it.
+            Ok(std::ptr::null_mut())
         }
         fn BoundingRectangle(&self) -> Result<UiaRect> {
-            let mut rect = RECT::default();
-            // SAFETY: `rect` is a valid out-pointer; Windows checks the
-            // handle.
-            unsafe { GetWindowRect(HWND(self.content as *mut _), &raw mut rect) }?;
-            Ok(UiaRect {
-                left: f64::from(rect.left),
-                top: f64::from(rect.top),
-                width: f64::from(rect.right - rect.left),
-                height: f64::from(rect.bottom - rect.top),
-            })
+            // Its window says where it is.
+            Ok(UiaRect::default())
         }
         fn GetEmbeddedFragmentRoots(&self) -> Result<*mut SAFEARRAY> {
             Ok(std::ptr::null_mut())

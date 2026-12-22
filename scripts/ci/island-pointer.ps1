@@ -82,7 +82,10 @@ param(
     [Parameter(Mandatory)] [string]$OutDir,
     [int[]]$Scales = @(100, 125, 150, 175),
     [switch]$Gap,
-    [switch]$Lowered
+    [switch]$Lowered,
+    # The file of stalls this job's own test asks for, for the UI stalls
+    # step (scripts/ci/ui-stalls.ps1 -Asked): one job, one file.
+    [string]$AskedStalls = ''
 )
 $ErrorActionPreference = 'Stop'
 . $PSScriptRoot/Kaleo.ps1
@@ -297,6 +300,7 @@ public static class Inject {
 '@
 
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
+if (-not $AskedStalls) { $AskedStalls = Join-Path $OutDir 'asked-stalls.txt' }
 $summary = [Collections.Generic.List[string]]::new()
 function Note([string]$Line) { Write-Host $Line; $summary.Add($Line) }
 
@@ -814,7 +818,7 @@ function Test-Frozen($Set, $Point) {
         # The stall this case asked for, by the clock (unix seconds, from
         # and to), for the job's UI stalls step: scripts/ci/ui-stalls.ps1
         # -Asked. Any other stall still fails the job.
-        "$from $([DateTimeOffset]::UtcNow.ToUnixTimeSeconds() + 1)" | Add-Content (Join-Path $OutDir 'asked-stalls.txt')
+        "$from $([DateTimeOffset]::UtcNow.ToUnixTimeSeconds() + 1) the app's own thread put to sleep by the frozen-app case ($($script:percent)%, $action)" | Add-Content $AskedStalls
     }
 }
 
@@ -918,11 +922,22 @@ function Test-Button($Compact) {
     if ($null -ne $script:button) {
         $box = $script:button.Current.BoundingRectangle
         $x = [int]($box.X + $box.Width / 2); $y = [int]($box.Y + $box.Height / 2)
+        # A screen reader asks again as the pointer moves, and the web
+        # view answers a first question with what it knows and looks the
+        # point up for the next: asked for up to five seconds.
+        $first = $null; $what = ''; $kind = ''; $class = ''; $asked = 0
+        $clock = [Diagnostics.Stopwatch]::StartNew()
         try {
-            $found = [Windows.Automation.AutomationElement]::FromPoint([Windows.Point]::new($x, $y))
-            $what = "$($found.Current.Name)"
-            Note "$($script:percent)%: UI Automation finds '$what' ($($found.Current.ControlType.ProgrammaticName), class '$($found.Current.ClassName)') at $x,$y, the middle of the Island's $name button."
-            if ($what -ne $name) { $problems += "UI Automation finds '$what' (class '$($found.Current.ClassName)') at the button, not '$name'" }
+            while ($clock.ElapsedMilliseconds -lt 5000) {
+                $found = [Windows.Automation.AutomationElement]::FromPoint([Windows.Point]::new($x, $y))
+                $asked++
+                $what = "$($found.Current.Name)"; $kind = $found.Current.ControlType.ProgrammaticName; $class = "$($found.Current.ClassName)"
+                if ($null -eq $first) { $first = "'$what' ($kind, class '$class')" }
+                if ($what -eq $name) { break }
+                Start-Sleep -Milliseconds 250
+            }
+            Note "$($script:percent)%: UI Automation finds '$what' ($kind, class '$class') at $x,$y, the middle of the Island's $name button (asked $asked time(s) in $($clock.ElapsedMilliseconds) ms; the first answer was $first)."
+            if ($what -ne $name) { $problems += "UI Automation finds '$what' (class '$class') at the button, not '$name'" }
         } catch { $problems += "UI Automation could not say what is at the button: $($_.Exception.Message)" }
     }
     Add-Check "Narrator's way in" "the $name button" 'element at the point' $problems @() -1
@@ -1019,9 +1034,17 @@ function Get-Level([int]$Id) {
 $dock = Join-Path $BenchDir 'kaleo-dock-bench.exe'
 $calendar = Join-Path $script:DataDir 'calendar.json'
 $unapplied = 0
+$script:loweredNotJudged = $false
 try {
     Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
     $installed = Find-InstalledDock
+    if (-not $Lowered) {
+        # An installer that runs elevated (every one on this runner) skips
+        # its warm-up, and a first start on a cold profile stalls for about
+        # a second while WebView2 loads. This job is not about first
+        # starts: the profile is warmed as an ordinary install warms it.
+        Note "The WebView2 profile is warmed by $(Invoke-WarmUpIfSkipped $installed)."
+    }
     Get-Process kaleo-dock, kaleo-dock-bench -ErrorAction SilentlyContinue | ForEach-Object { Start-Process -FilePath $installed -ArgumentList '--quit' -Wait }
     if ($Lowered) {
         # The installer's own launch. Its last page's "Launch Kaleo Dock"
@@ -1095,6 +1118,20 @@ try {
             }
             if (Test-Path $webViewDir) {
                 Note 'The WebView2 folder is there once the dock the installer launched is up: the dock made it.'
+                # That start was cold on purpose: this step took the WebView2
+                # folder away to see who makes it first, and an elevated
+                # installer does not warm it. A stall of that one process
+                # while it started is listed as asked for, not judged: from
+                # the moment the process began to the end of its start-up
+                # (the taskbar hidden, or 20 s at most). Every other start
+                # in this job is judged.
+                try {
+                    $began = [DateTimeOffset]::new($launched.StartTime.ToUniversalTime()).ToUnixTimeSeconds()
+                    [void](Wait-Log $offset 'taskbar_hidden|the dock is on screen and drawn' 15000)
+                    $ended = [math]::Min([DateTimeOffset]::UtcNow.ToUnixTimeSeconds() + 1, $began + 20)
+                    "$began $ended the cold first start of the dock the installer launched (process $($launched.Id)), in the lowered step: an elevated installer skips the warm-up, and this step removed the WebView2 folder to see who makes it first" | Add-Content $AskedStalls
+                    Note "A stall of that start (process $($launched.Id), cold on purpose) would be listed by the UI stalls step as asked for, not judged."
+                } catch { Write-Host "the cold start's window was not written down: $($_.Exception.Message)" }
             } else {
                 $failures.Add('the dock the installer launched is up, but there is no WebView2 folder')
             }
@@ -1211,6 +1248,30 @@ try {
             if ($Lowered -and ($ours.Level -lt 0 -or $behind.Level -lt 0 -or $ours.Level -ge $behind.Level)) {
                 $failures.Add("$percent%: the dock is not at a lower integrity level than the window behind, so an admin's window behind was not tested")
             }
+            if ($Lowered) {
+                # The start itself: as a program not run as administrator,
+                # the dock comes up and its web view is made.
+                $problems = @()
+                try {
+                    Wait-Until -TimeoutMs 30000 -What "the dock's web view" -Condition { (Read-LogSince $logStart) -match 'surfaces: web view built label="?dock' } | Out-Null
+                } catch { $problems += "the dock's web view was not made within 30 s" }
+                if ((Read-LogSince $logStart) -match 'surfaces: the web view was not made') { $problems += 'the log says a web view was not made' }
+                $script:checkOffset = 0
+                Add-Check 'lowered start' 'the dock' 'start' $problems @() -1
+                # The pointer over an admin's window needs the dock in its
+                # place. Explorer gives a dock its place, and where Explorer
+                # itself is elevated (a runner, with Windows' account
+                # control off) it refuses one below it, so the Island's
+                # window is never made. That is the runner, not a PC.
+                $shell = Get-Process explorer -ErrorAction SilentlyContinue | Select-Object -First 1
+                $shells = if ($shell) { Get-Level $shell.Id } else { $null }
+                if ($null -ne $shells -and $shells.Level -gt $ours.Level) {
+                    $refused = (Read-LogSince $logStart) -match 'AppBar registration failed'
+                    Note "$percent%: not judged here: Explorer runs at $($shells.Name) integrity, above the dock's $($ours.Name)$(if ($refused) { ', and refused it its place ("AppBar registration failed")' }), so the Island's window is not made and the pointer over an admin's window can't be tried on this runner. It needs a PC with account control on; the steps are in the PR's how-to-test."
+                    $script:loweredNotJudged = $true
+                    continue
+                }
+            }
             Start-Sleep -Seconds 6
             # The dock drops a switch of Do Not Disturb made before Windows
             # has said how it stands ("quiet: still waiting for Windows; the
@@ -1246,7 +1307,9 @@ try {
             if (-not $typing) { $failures.Add("$percent%: the backdrop's text box never had the keyboard, so keeping it could not be judged") }
             Start-Sleep -Milliseconds 300
             if ($Gap) {
-                Wait-Until -TimeoutMs 60000 -What 'two capsules (Do Not Disturb and the next event)' -Condition {
+                # Three minutes: after Windows' first answer its next ones
+                # have been slow on a runner too.
+                Wait-Until -TimeoutMs 180000 -What 'two capsules (Do Not Disturb and the next event)' -Condition {
                     $surface = Get-Surface $logStart
                     $null -ne $surface -and $surface.Spans.Count -eq 2
                 } | Out-Null
@@ -1325,6 +1388,13 @@ try {
         } catch {
             $failures.Add("$percent%: stopped: $($_.Exception.Message)")
             Note "$percent%: stopped: $($_.Exception.Message)"
+            # Why: the app's own log of this run (the job's Logs step has
+            # only the last run's). Without the lines that repeat: the tray
+            # icons' watch and each state of the tray.
+            $said = @((Read-LogSince $logStart) -split "`n" | Where-Object { "$_".Trim() -and $_ -notmatch 'DEBUG tray|tray icons: (woke|watching)' } | ForEach-Object { "$_".TrimEnd() })
+            if ($said.Count -gt 250) { $said = @("... ($($said.Count - 250) earlier lines left out; the whole log is in the job's artifacts, kaleo-$percent.log)") + @($said[-250..-1]) }
+            Write-Host "$percent%: the app's log of this run:"
+            $said | ForEach-Object { Write-Host "      $(if ($_.Length -gt 400) { $_.Substring(0, 400) + ' ...' } else { $_ })" }
         } finally {
             Move-Pointer 5 ([int]([KaleoCi.Native]::GetSystemMetrics(1) / 2))
             Start-Sleep -Seconds 1
@@ -1346,7 +1416,8 @@ try {
     $failures.Add("stopped: $($_.Exception.Message)")
     Note "Stopped: $($_.Exception.Message)"
 } finally {
-    Get-Process kaleo-dock, kaleo-dock-bench -ErrorAction SilentlyContinue | ForEach-Object { Start-Process -FilePath $_.Path -ArgumentList '--quit' -Wait }
+    # A process on its way out has no path any more: it is left to end.
+    Get-Process kaleo-dock, kaleo-dock-bench -ErrorAction SilentlyContinue | Where-Object { $_.Path } | ForEach-Object { Start-Process -FilePath $_.Path -ArgumentList '--quit' -Wait }
     Set-DisplayScale 100
     if ($script:animationsWere -eq 0) { [void][KaleoCi.Native]::SpiSet(0x1043, 0, [IntPtr]::Zero, 3) }
     if ($Gap) { Remove-Item $calendar -ErrorAction SilentlyContinue }
@@ -1366,8 +1437,9 @@ $judged = $Scales.Count - $unapplied
 # Per scale: at rest 1, page alive 8 x 5, mid-way 3, a finger and a pen 5,
 # app frozen 5, page hung 2 x 5, page gone 1, after the recycle 1 x 5, the
 # button 2. In the gap: at rest 1, alive 5, hung 5. Lowered: at rest 1,
-# alive 8 x 5.
-$each = if ($Gap) { 11 } elseif ($Lowered) { 41 } else { 72 }
+# alive 8 x 5,
+# and the start 1; where Explorer is above the dock, the start alone.
+$each = if ($Gap) { 11 } elseif ($Lowered) { if ($script:loweredNotJudged) { 1 } else { 42 } } else { 72 }
 $verdict = if ($failures.Count) {
     "FAIL: $($failures.Count) of $($checks.Count) checks: $(@($failures | Select-Object -First 12) -join ' | ')"
 } elseif ($judged -eq 0) {
@@ -1375,7 +1447,11 @@ $verdict = if ($failures.Count) {
 } elseif ($checks.Count -ne $each * $judged) {
     "FAIL: $($checks.Count) checks ran, not $($each * $judged)"
 } else {
+    if ($Lowered -and $script:loweredNotJudged) {
+        "PASS: $($checks.Count) check(s): as a program not run as administrator (a limited token), the dock starts and its web view is made. Not judged here: the pointer over an admin's window, which this runner can't show (its Explorer is elevated and refuses a dock below it)."
+    } else {
     "PASS: $($checks.Count) checks at $judged display scale(s): whatever the mouse did $outside px beside the Island's surface reached the window behind as it was done$(if ($Lowered) { ', the dock at a lower integrity level than that window' } elseif (-not $Gap) { ', with the page alive, hung, gone and reloaded and the app frozen; so did a finger and a pen, and a click mid-way; a screen reader finds the button' })"
+    }
 }
 Note $verdict
 
