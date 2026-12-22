@@ -162,3 +162,17 @@ test("only CodeSignTool's last error line is shown, and never one with a secret"
   assert.match(leaky.stderr, /holds a secret/);
   assert.doesNotMatch(leaky.stdout + leaky.stderr, /SECRET/);
 });
+
+test("a release is built with every public ID and address that CI's build gets", () => {
+  const given = (file) =>
+    new Set(
+      Array.from(
+        readFileSync(join(here, "../../.github/workflows", file), "utf8").matchAll(/^ *(KALEO_\w+): \$\{\{ vars\.\1 \}\}$/gm),
+        ([, variable]) => variable,
+      ),
+    );
+  const release = given("release.yml");
+  const missing = [...given("ci.yml")].filter((variable) => !release.has(variable));
+  // The sandbox is for the license test build only: a release must not have it.
+  assert.deepEqual(missing, ["KALEO_LICENSE_SANDBOX_API"]);
+});
