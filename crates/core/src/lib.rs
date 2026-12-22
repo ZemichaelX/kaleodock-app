@@ -16,6 +16,7 @@ pub mod autohide;
 pub mod battery;
 pub mod calc;
 pub mod control;
+pub mod cover;
 pub mod cpu;
 pub mod diagnostics;
 pub mod end_task;

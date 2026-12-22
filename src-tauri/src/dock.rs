@@ -718,6 +718,7 @@ impl DockController {
                 self.fullscreen = open;
                 crate::island::fullscreen(open);
                 crate::recycle::sight_changed(&self.app, Change::Fullscreen(open));
+                crate::widgets::sight_changed(Change::Fullscreen(open));
                 if let Some(appbar) = &self.appbar {
                     appbar.set_topmost(!open);
                 }
@@ -776,9 +777,11 @@ impl DockController {
                     crate::keep_awake::locked();
                 }
                 crate::recycle::sight_changed(&self.app, Change::Locked(locked));
+                crate::widgets::sight_changed(Change::Locked(locked));
             }
             ShellEvent::Display(on) => {
                 crate::recycle::sight_changed(&self.app, Change::Display(on));
+                crate::widgets::sight_changed(Change::Display(on));
             }
             ShellEvent::DragEscape => {
                 // Esc is given back at once: even if the UI never answers,

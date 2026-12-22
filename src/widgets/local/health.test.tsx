@@ -246,7 +246,8 @@ describe("Water", () => {
     expect(nextGlass(water(0), use, NOW)).toBe(at(21, 15));
     expect(nextGlass(water(8), use, NOW)).toBeNull();
     expect(waterNudge(water(5), NOW)).toMatchObject({ every: 75, from: at(16, 45) });
-    expect(waterNudge(water(8), NOW)).toBeNull();
+    // Met: tomorrow's is told now, as the page may rest when the day turns.
+    expect(waterNudge(water(8), NOW)).toMatchObject({ every: 75, from: at(24) });
   });
 
   it("writes litres, and ounces in the United States", () => {
