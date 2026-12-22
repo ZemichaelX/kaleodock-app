@@ -92,6 +92,7 @@ export function OutputWidget({ size, core, sounds: fixed, devices: fixedDevices,
       className="kl-plain kl-out"
       data-size={size}
       aria-checked={output.main}
+      aria-label={[output.name, words(output)].filter(Boolean).join(", ")}
       onClick={() => {
         if (!output.main) switchTo(output);
       }}

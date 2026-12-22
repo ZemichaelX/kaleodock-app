@@ -71,7 +71,7 @@ export function PlayedWidget({ size, core, played: fixed, now: fixedNow }: Playe
       </Head>
       <ul className="kl-played">
         {shown.map((track) => (
-          <li key={`${track.title}\n${track.artist}`}>
+          <li key={`${track.title}\n${track.artist}`} aria-label={[track.title, by(track), agoText(track.at, now)].filter(Boolean).join(", ")}>
             <Art track={track} wide={large ? 36 : 28} high={large ? 36 : 28} />
             <span className={large ? "kl-stack kl-gap-4" : "kl-stack kl-gap-0"}>
               <span className={large ? "kd-w-title kl-cut" : "kd-w-label kl-ink kl-cut"}>{track.title}</span>
