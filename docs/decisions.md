@@ -12,7 +12,7 @@ Updated 2026-12-08. Don't invent other facts; ask the owner.
 - Control Center: Wi-Fi, Bluetooth, airplane mode (opens Windows Settings), volume and output switch, mic mute, brightness, Do Not Disturb (best effort: Windows' own; Kaleo-only quiet where it can't be switched. Owner, 2026-12-22: a switch the user makes by hand, with the Control Center tile, Windows' own button or Settings, is the user's setting and stays as they left it on Quit, crash, End task and uninstall. Only a change Kaleo made on its own, such as a Scene, Quiet hours or Focus when a meeting starts, is put back on exit, and only if the user hasn't switched it by hand since. Warm screen still ends on exit, since its tint lives in the dock), Warm screen (Kaleo's own warm tint, never called Night light); battery saver best effort.
 - Smart moments, one switch each: Focus when a meeting starts, pause music on a call, AI limit warning, renewal reminder, quiet hours.
 - Calendar: read-only iCal link (Google, Outlook, iCloud), kept on the PC.
-- Widgets: 224 designed (121 at launch on the site, 103 coming soon). The app's v1 set is in docs/app-kickoff.md; the rest arrive as free updates. Sizes S, M, L. Spacing: docs/widget-layout-rules.md. Sample data on the site uses the fictional "Fieldnote".
+- Widgets: 225 designed (109 at launch, 116 coming soon; owner, 22 Dec 2026). The app's v1 set is in docs/app-kickoff.md; the rest arrive as free updates. Sizes S, M, L. Spacing: docs/widget-layout-rules.md. Sample data on the site uses the fictional "Fieldnote".
 - Wallpapers: original only, launch library plus "use my own" (folder, rotation). Live wallpapers later; they pause on maximised windows, games and battery.
 - Wallpaper delivery: the installer carries Four petals and each Scene's 01. The rest download from one release of their own on the public GitHub repo ZemichaelX/kaleodock-releases, checked against hashes the installer brings (docs/wallpapers.md).
 - Glass: default "Clear"; options Prism, Frost, Solid. Never "Liquid Glass" or "iOS". Clear is clear refraction with no blur. Frost may use the Windows Acrylic backdrop (blur), if it measures well (step 2).
@@ -32,5 +32,10 @@ Updated 2026-12-08. Don't invent other facts; ask the owner.
 - Changes to Windows (owner, 22 Dec 2026): no hidden or undocumented changes to Windows. Settings the user changes on purpose through Kaleo stay as they set them; changes Kaleo makes on its own are put back. This replaces "never modify Windows permanently" in CLAUDE.md.
 - Dark mode command (owner, 22 Dec 2026): it switches the theme. It writes only the documented per-user light/dark values that Windows Settings writes, then broadcasts the change. A switch the user presses is theirs and stays, like a manual Do Not Disturb switch.
 - Clipboard history (owner, 22 Dec 2026, at launch): Kaleo watches the clipboard only while a Clipboard history widget is on. It keeps the last items in memory only: never written to disk or logs, never sent, and cleared when the widget is removed or the app quits. Items marked as excluded from clipboard history or monitoring (the formats password managers set) are skipped. The widget has Pause and Clear. A test checks that no clipboard text ever reaches a log or a file.
+- Online widgets (owner, 22 Dec 2026):
+  - Vercel deploys: hidden, coming soon. Vercel's API terms forbid asking users for tokens, and its OAuth needs a server-side secret exchange. Revisit after launch.
+  - Crypto price, Price alert, Crypto watchlist, Viewer count and Stream schedule: coming soon.
+  - Netlify deploys: the user signs in to Netlify; the owner registers the Netlify OAuth app, and until it exists the widget shows Connect.
+  - Exchange rates and Currency converter: the widget credits the ECB, with a link to its rates page.
 - Support: support@kaleodock.com.
 - Test machine: the owner's Windows 11 PC.
