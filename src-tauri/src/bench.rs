@@ -84,7 +84,18 @@ pub struct Scenario {
     /// count every 5 minutes, so CI can tell growth in our own pages from
     /// growth inside WebView2.
     pub page_stats: bool,
+    /// The page process recycle on demand: setting the named event
+    /// [`RECYCLE_EVENT`] acts as if the session locked and recycles 2 s
+    /// later whatever the memory; [`UNLOCK_EVENT`] acts as if it unlocked.
+    /// CI's `recycle.ps1` sets them.
+    pub recycle_now: bool,
 }
+
+/// The named events `recycle-now` waits on (this session's namespace).
+pub const RECYCLE_EVENT: windows::core::PCWSTR = w!("Local\\KaleoBenchRecycle");
+pub const UNLOCK_EVENT: windows::core::PCWSTR = w!("Local\\KaleoBenchUnlock");
+/// How long after [`RECYCLE_EVENT`] the recycle starts.
+const RECYCLE_AFTER: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// After how long, and for how long, the UI thread freezes with `freeze`:
 /// both over the detector's 250 ms and under CI's 1 s gate.
@@ -120,6 +131,7 @@ pub fn parse(spec: &str) -> Scenario {
             None if part == "storm-events" => scenario.storm_events = true,
             None if part == "storm-invoke" => scenario.storm_invoke = true,
             None if part == "page-stats" => scenario.page_stats = true,
+            None if part == "recycle-now" => scenario.recycle_now = true,
             _ => {}
         }
     }
@@ -273,6 +285,9 @@ pub fn start(app: &AppHandle) {
     }
     if scenario.page_stats {
         every_five_minutes(app, "bench-page-stats", 30, log_page_stats);
+    }
+    if scenario.recycle_now {
+        listen_for_recycle(app);
     }
     if scenario.panic {
         std::thread::spawn(|| {
@@ -489,6 +504,53 @@ fn log_processes(app: &AppHandle) {
             warn!(%err, "bench: no WebView2 page list");
         }
     });
+}
+
+/// Waits in the kernel for CI to set [`RECYCLE_EVENT`] or [`UNLOCK_EVENT`],
+/// until the app ends.
+fn listen_for_recycle(app: &AppHandle) {
+    use windows::Win32::Foundation::WAIT_OBJECT_0;
+    use windows::Win32::System::Threading::{CreateEventW, INFINITE, WaitForMultipleObjects};
+
+    // SAFETY: auto-reset events with static names; they live as long as
+    // the process (never closed: the thread below waits on them until the
+    // end).
+    let events = unsafe {
+        (
+            CreateEventW(None, false, false, RECYCLE_EVENT),
+            CreateEventW(None, false, false, UNLOCK_EVENT),
+        )
+    };
+    let (Ok(recycle), Ok(unlock)) = events else {
+        warn!("bench: no recycle events");
+        return;
+    };
+    let (recycle, unlock) = (recycle.0 as isize, unlock.0 as isize);
+    let app = app.clone();
+    let spawned = std::thread::Builder::new()
+        .name("bench-recycle".into())
+        .spawn(move || {
+            let handles = [
+                windows::Win32::Foundation::HANDLE(recycle as *mut _),
+                windows::Win32::Foundation::HANDLE(unlock as *mut _),
+            ];
+            loop {
+                // SAFETY: both handles stay open for the process's life.
+                let woken = unsafe { WaitForMultipleObjects(&handles, false, INFINITE) };
+                if woken == WAIT_OBJECT_0 {
+                    crate::recycle::force(&app, RECYCLE_AFTER);
+                } else if woken.0 == WAIT_OBJECT_0.0 + 1 {
+                    info!("memory: bench unlock");
+                    crate::recycle::screen_changed(&app, Some(false), None);
+                } else {
+                    warn!("bench: the recycle events failed");
+                    return;
+                }
+            }
+        });
+    if let Err(err) = spawned {
+        warn!(%err, "bench: no recycle thread");
+    }
 }
 
 /// The freeze itself, kept a function of its own so it names the stack.
@@ -730,7 +792,7 @@ mod tests {
         assert_eq!(parse(""), Scenario::default());
         assert_eq!(
             parse(
-                "webviews=3, memory-normal,renderer-limit,limit-only,native,hover-probe,no-shadow,no-apps,no-flyout,no-tray-icons,no-clip,freeze,processes,storm-events,storm-invoke,page-stats"
+                "webviews=3, memory-normal,renderer-limit,limit-only,native,hover-probe,no-shadow,no-apps,no-flyout,no-tray-icons,no-clip,freeze,processes,storm-events,storm-invoke,page-stats,recycle-now"
             ),
             Scenario {
                 extra_webviews: 3,
@@ -750,6 +812,7 @@ mod tests {
                 storm_events: true,
                 storm_invoke: true,
                 page_stats: true,
+                recycle_now: true,
             }
         );
         assert_eq!(parse("webviews=x").extra_webviews, 0);

@@ -7,18 +7,28 @@
 
 use std::cell::RefCell;
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicIsize, Ordering};
 
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::{HANDLE, HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::System::Power::{
+    HPOWERNOTIFY, POWERBROADCAST_SETTING, RegisterPowerSettingNotification,
+    UnregisterPowerSettingNotification,
+};
+use windows::Win32::System::RemoteDesktop::{
+    NOTIFY_FOR_THIS_SESSION, WTSRegisterSessionNotification, WTSUnRegisterSessionNotification,
+};
+use windows::Win32::System::SystemServices::GUID_CONSOLE_DISPLAY_STATE;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     MOD_NOREPEAT, RegisterHotKey, UnregisterHotKey, VK_ESCAPE,
 };
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetSystemMetrics, PBT_APMRESUMEAUTOMATIC, PostMessageW, RegisterWindowMessageW,
-    SET_WINDOW_POS_FLAGS, SM_CXDRAG, SM_CYDRAG, SWP_HIDEWINDOW, SWP_NOMOVE, SWP_NOSIZE,
-    SWP_NOZORDER, SWP_SHOWWINDOW, WINDOWPOS, WM_ACTIVATE, WM_APP, WM_DISPLAYCHANGE, WM_DPICHANGED,
-    WM_ENDSESSION, WM_HOTKEY, WM_NCDESTROY, WM_POWERBROADCAST, WM_SETTINGCHANGE, WM_SYSCOLORCHANGE,
-    WM_WINDOWPOSCHANGED,
+    DEVICE_NOTIFY_WINDOW_HANDLE, GetSystemMetrics, PBT_APMRESUMEAUTOMATIC, PBT_POWERSETTINGCHANGE,
+    PostMessageW, RegisterWindowMessageW, SET_WINDOW_POS_FLAGS, SM_CXDRAG, SM_CYDRAG,
+    SWP_HIDEWINDOW, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, WINDOWPOS, WM_ACTIVATE,
+    WM_APP, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ENDSESSION, WM_HOTKEY, WM_NCDESTROY,
+    WM_POWERBROADCAST, WM_SETTINGCHANGE, WM_SYSCOLORCHANGE, WM_WINDOWPOSCHANGED,
+    WM_WTSSESSION_CHANGE, WTS_SESSION_LOCK, WTS_SESSION_UNLOCK,
 };
 use windows::core::w;
 
@@ -63,6 +73,11 @@ pub enum ShellEvent {
     /// A taskbar change the UI stopped waiting for (Explorer was slow) has
     /// now finished: watch the taskbar and place the dock again.
     TaskbarSettled,
+    /// The session was locked (`true`) or unlocked (see [`watch_screen`]).
+    Locked(bool),
+    /// The display went on (`true`, dimmed included) or off (see
+    /// [`watch_screen`]).
+    Display(bool),
 }
 
 impl ShellEvent {
@@ -79,6 +94,10 @@ impl ShellEvent {
             Self::Shown => 9,
             Self::DragEscape => 10,
             Self::TaskbarSettled => 11,
+            Self::Locked(false) => 12,
+            Self::Locked(true) => 13,
+            Self::Display(false) => 14,
+            Self::Display(true) => 15,
         }
     }
 
@@ -95,6 +114,10 @@ impl ShellEvent {
             9 => Self::Shown,
             10 => Self::DragEscape,
             11 => Self::TaskbarSettled,
+            12 => Self::Locked(false),
+            13 => Self::Locked(true),
+            14 => Self::Display(false),
+            15 => Self::Display(true),
             _ => return None,
         })
     }
@@ -129,6 +152,80 @@ pub fn attach(hwnd: HWND, handler: Box<dyn FnMut(ShellEvent)>) -> windows::core:
         drop(unsafe { Box::from_raw(data) });
         Err(windows::core::Error::from_thread())
     }
+}
+
+/// The display-state registration [`watch_screen`] made, to undo when the
+/// window goes. 0: none.
+static DISPLAY_WATCH: AtomicIsize = AtomicIsize::new(0);
+
+/// Asks Windows to tell `hwnd` when the session locks or unlocks
+/// ([`ShellEvent::Locked`]) and when the display goes off or on
+/// ([`ShellEvent::Display`]; Windows sends the current state straight
+/// away). Both are messages to the window: no polling. Undone when the
+/// window is destroyed. Returns whether both registrations took.
+pub fn watch_screen(hwnd: HWND) -> bool {
+    // SAFETY: registers our own window for this session's changes; values
+    // only.
+    let session = unsafe { WTSRegisterSessionNotification(hwnd, NOTIFY_FOR_THIS_SESSION) };
+    if let Err(err) = &session {
+        tracing::warn!(%err, "shell: no lock notifications");
+    }
+    // SAFETY: the GUID is a static; the handle is our own window, as the
+    // window-handle flag says.
+    let display = unsafe {
+        RegisterPowerSettingNotification(
+            HANDLE(hwnd.0),
+            std::ptr::from_ref(&GUID_CONSOLE_DISPLAY_STATE),
+            DEVICE_NOTIFY_WINDOW_HANDLE,
+        )
+    };
+    match display {
+        Ok(handle) => {
+            DISPLAY_WATCH.store(handle.0, Ordering::SeqCst);
+            session.is_ok()
+        }
+        Err(err) => {
+            tracing::warn!(%err, "shell: no display notifications");
+            false
+        }
+    }
+}
+
+/// Undoes [`watch_screen`] for `hwnd`. Harmless if it never ran.
+fn unwatch_screen(hwnd: HWND) {
+    // SAFETY: unregisters our own window; harmless if it isn't registered.
+    let _ = unsafe { WTSUnRegisterSessionNotification(hwnd) };
+    let handle = DISPLAY_WATCH.swap(0, Ordering::SeqCst);
+    if handle != 0 {
+        // SAFETY: the handle came from RegisterPowerSettingNotification and
+        // the swap above hands it out once.
+        let _ = unsafe { UnregisterPowerSettingNotification(HPOWERNOTIFY(handle)) };
+    }
+}
+
+/// The display's new state from a `PBT_POWERSETTINGCHANGE` broadcast, if
+/// that is what it carries: on (`true`, dimmed included) or off.
+///
+/// # Safety
+/// `lparam` must be the broadcast's: null or a valid
+/// `POWERBROADCAST_SETTING` with `DataLength` bytes of data.
+unsafe fn display_on(lparam: LPARAM) -> Option<bool> {
+    let raw = lparam.0 as *const POWERBROADCAST_SETTING;
+    // SAFETY: the caller's contract.
+    let setting = unsafe { raw.as_ref() }?;
+    if setting.PowerSetting != GUID_CONSOLE_DISPLAY_STATE
+        || usize::try_from(setting.DataLength).ok()? < size_of::<u32>()
+    {
+        return None;
+    }
+    let data = raw
+        .cast::<u8>()
+        .wrapping_add(std::mem::offset_of!(POWERBROADCAST_SETTING, Data))
+        .cast::<[u8; 4]>();
+    // SAFETY: the broadcast's data holds at least a DWORD there (checked
+    // above), read through the broadcast's own pointer as bytes.
+    let state = u32::from_ne_bytes(unsafe { data.read() });
+    Some(!crate::recycle::display_off(state))
 }
 
 /// While an app is dragged, Esc cancels the drag. The dock never has the
@@ -196,6 +293,12 @@ fn classify(msg: u32, wparam: usize, lparam: isize) -> Option<ShellEvent> {
         WM_POWERBROADCAST if wparam == PBT_APMRESUMEAUTOMATIC as usize => Some(ShellEvent::Resumed),
         WM_SETTINGCHANGE | WM_SYSCOLORCHANGE => Some(ShellEvent::SettingsChanged),
         WM_HOTKEY if wparam == DRAG_ESCAPE_HOTKEY => Some(ShellEvent::DragEscape),
+        WM_WTSSESSION_CHANGE if wparam == WTS_SESSION_LOCK as usize => {
+            Some(ShellEvent::Locked(true))
+        }
+        WM_WTSSESSION_CHANGE if wparam == WTS_SESSION_UNLOCK as usize => {
+            Some(ShellEvent::Locked(false))
+        }
         _ if msg == taskbar_created_message() && msg != 0 => Some(ShellEvent::TaskbarCreated),
         _ => None,
     }
@@ -216,6 +319,7 @@ unsafe extern "system" fn subclass_proc(
 
     match msg {
         WM_NCDESTROY => {
+            unwatch_screen(hwnd);
             // SAFETY: last message the window gets: unhook, then free the
             // handler box created in `attach`.
             unsafe {
@@ -233,6 +337,12 @@ unsafe extern "system" fn subclass_proc(
         WM_ENDSESSION if wparam.0 != 0 => {
             // SAFETY: `handler` lives until WM_NCDESTROY, which comes later.
             dispatch(hwnd, unsafe { &*handler }, ShellEvent::SessionEnding);
+        }
+        WM_POWERBROADCAST if wparam.0 == PBT_POWERSETTINGCHANGE as usize => {
+            // SAFETY: for this broadcast, `lparam` is a POWERBROADCAST_SETTING.
+            if let Some(on) = unsafe { display_on(lparam) } {
+                post(hwnd, ShellEvent::Display(on));
+            }
         }
         DEFERRED => {
             if let Some(event) = ShellEvent::from_code(wparam.0) {
@@ -267,6 +377,10 @@ mod tests {
             ShellEvent::Shown,
             ShellEvent::DragEscape,
             ShellEvent::TaskbarSettled,
+            ShellEvent::Locked(false),
+            ShellEvent::Locked(true),
+            ShellEvent::Display(false),
+            ShellEvent::Display(true),
         ] {
             assert_eq!(ShellEvent::from_code(event.code()), Some(event));
         }
@@ -293,5 +407,15 @@ mod tests {
             Some(ShellEvent::DragEscape)
         );
         assert_eq!(classify(WM_HOTKEY, 1, 0), None);
+        assert_eq!(
+            classify(WM_WTSSESSION_CHANGE, WTS_SESSION_LOCK as usize, 0),
+            Some(ShellEvent::Locked(true))
+        );
+        assert_eq!(
+            classify(WM_WTSSESSION_CHANGE, WTS_SESSION_UNLOCK as usize, 0),
+            Some(ShellEvent::Locked(false))
+        );
+        // Remote connects and the like: not the lock screen.
+        assert_eq!(classify(WM_WTSSESSION_CHANGE, 1, 0), None);
     }
 }

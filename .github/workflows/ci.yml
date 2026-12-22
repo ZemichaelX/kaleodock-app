@@ -684,6 +684,47 @@ jobs:
         shell: pwsh
         run: ./scripts/ci/ui-stalls.ps1
 
+  recycle:
+    # The page process recycle (docs/architecture.md, Memory): forced 5
+    # times in a row on the bench build (recycle-now), each must end in a
+    # new renderer, with the dock drawn in every grab from the unlock on and
+    # the saved settings and app order unchanged.
+    name: Page process recycle (dock drawn from the unlock on, 5 in a row)
+    needs: windows
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-symbols
+          path: symbols
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-installer
+          path: installer
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-bench
+          path: bench-build
+      - name: Recycle the page process 5 times
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/recycle.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -OutDir "$env:RUNNER_TEMP/recycle"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: recycle
+          path: ${{ runner.temp }}/recycle/
+      - name: Logs
+        if: always()
+        shell: pwsh
+        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 200 }
+      - name: UI stalls (fails on any over 1 s)
+        if: always()
+        shell: pwsh
+        run: ./scripts/ci/ui-stalls.ps1
+
   corners:
     name: Glitch watcher, popup corners (catches them on 444f364, none on this build)
     needs: windows

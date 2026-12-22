@@ -18,6 +18,7 @@ pub mod hang;
 pub mod menu;
 pub mod notes;
 pub mod preview;
+pub mod recycle;
 pub mod settings;
 pub mod shadow;
 pub mod taskband;

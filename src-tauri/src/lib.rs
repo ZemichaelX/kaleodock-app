@@ -37,6 +37,8 @@ mod preview;
 #[cfg(windows)]
 mod quiet;
 #[cfg(windows)]
+mod recycle;
+#[cfg(windows)]
 mod settings_write;
 #[cfg(windows)]
 mod shortcut;

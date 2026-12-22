@@ -287,7 +287,16 @@ pub fn geometry() -> Option<Geometry> {
 
 /// A drag of an app began (`true`) or ended: Esc cancels it meanwhile.
 pub fn dragging<R: Runtime>(app: &AppHandle<R>, on: bool) {
+    DRAGGING.store(on, std::sync::atomic::Ordering::SeqCst);
     let _ = app.run_on_main_thread(move || with_dock(|dock| dock.catch_escape(on)));
+}
+
+/// An app is being dragged now.
+static DRAGGING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// An app is being dragged now: the page process is not recycled.
+pub fn dragging_now() -> bool {
+    DRAGGING.load(std::sync::atomic::Ordering::SeqCst)
 }
 
 /// The tone changed (on the main thread): the shadow follows it.
@@ -396,6 +405,10 @@ pub fn start(
         Box::new(|event| with_dock(|dock| dock.on_shell_event(event))),
     )
     .map_err(|err| tauri::Error::Anyhow(err.into()))?;
+    if !shell_window::watch_screen(hwnd) {
+        warn!("memory: the lock screen or the display may go unheard");
+    }
+    crate::recycle::start(app);
 
     #[cfg(feature = "bench")]
     crate::bench::start(app);
@@ -652,6 +665,10 @@ impl DockController {
                 self.redraw_shadow();
             }
             ShellEvent::Shown => self.draw_deferred_shadow(),
+            ShellEvent::Locked(locked) => {
+                crate::recycle::screen_changed(&self.app, Some(locked), None);
+            }
+            ShellEvent::Display(on) => crate::recycle::screen_changed(&self.app, None, Some(on)),
             ShellEvent::DragEscape => {
                 // Esc is given back at once: even if the UI never answers,
                 // it holds at most this one press.
