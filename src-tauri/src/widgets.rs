@@ -14,14 +14,14 @@
 use std::cell::RefCell;
 
 use kaleo_core::appbar::Rect;
-use kaleo_core::widgets::{WidgetKind, WidgetLayout, WidgetSize};
+use kaleo_core::widgets::{Added, Placing, WidgetKind, WidgetLayout, WidgetSize};
 use kaleo_core::win::{clock, desktop_layer, monitor, popup};
 use tauri::{AppHandle, Manager};
 use tauri_specta::Event;
 use tracing::{debug, info, warn};
 use windows::Win32::Foundation::HWND;
 
-use crate::ipc::{CalendarView, WidgetView, WidgetsChanged, WidgetsView};
+use crate::ipc::{CalendarView, WaitingWidget, WidgetView, WidgetsChanged, WidgetsView};
 
 pub const LABEL: &str = "widgets";
 
@@ -34,8 +34,8 @@ const SHADOW_BOTTOM: i32 = 44;
 #[derive(Default)]
 struct State {
     app: Option<AppHandle>,
-    /// As it is saved, with what this build holds back: changes and saves
-    /// go by it, drawing by `layout.shown()`.
+    /// As it is saved, with what this build holds back and what waits for
+    /// room: changes and saves go by it, drawing by `layout.shown()`.
     layout: WidgetLayout,
     /// The work area in physical pixels, and its scale.
     area: Option<(Rect, f64)>,
@@ -61,7 +61,7 @@ pub fn start(app: &AppHandle, layout: WidgetLayout) {
     with(|state| {
         state.app = Some(app.clone());
         state.layout = layout;
-        if state.layout.tidy_dock() {
+        if state.layout.tidy() {
             save(&state.layout);
         }
         state.calendar = Some(read_calendar());
@@ -77,10 +77,16 @@ pub fn area_changed(monitor_rect: Rect, scale: f64) {
             return false;
         }
         state.area = Some((area, scale));
-        let size = dip_size(area, scale);
-        let moved = state.layout.fit(size);
-        if state.layout.bring_back(size) || moved {
+        let waited = state.layout.waiting.len();
+        if state.layout.arrange(dip_size(area, scale)) {
             save(&state.layout);
+        }
+        if state.layout.waiting.len() > waited {
+            log_waiting();
+        }
+        // Nothing keeps the PC awake that can't be seen and stopped.
+        if state.layout.waits(WidgetKind::KeepAwake) && !state.layout.has(WidgetKind::KeepAwake) {
+            crate::keep_awake::stop("its widget waits for room");
         }
         true
     })
@@ -137,6 +143,16 @@ pub fn view() -> Option<WidgetsView> {
             calendar: state.calendar.clone().unwrap_or_else(read_calendar),
             dock: shown.dock,
             held: state.layout.held(),
+            waiting: state
+                .layout
+                .waiting_items()
+                .iter()
+                .map(|item| WaitingWidget {
+                    id: item.id,
+                    kind: item.kind.into(),
+                    size: item.size.into(),
+                })
+                .collect(),
         }
     })
 }
@@ -146,52 +162,102 @@ pub fn has(kind: WidgetKind) -> bool {
     with(|state| state.layout.has(kind)).unwrap_or(false)
 }
 
+/// Whether a widget of `kind` waits for room.
+pub fn waits(kind: WidgetKind) -> bool {
+    with(|state| state.layout.waits(kind)).unwrap_or(false)
+}
+
 /// Puts a new widget of `kind` on the desktop, at M.
-pub fn add(kind: WidgetKind) {
-    add_sized(kind, WidgetSize::M);
+pub fn add(kind: WidgetKind) -> Option<Added> {
+    add_sized(kind, WidgetSize::M)
 }
 
 /// Puts a new widget of `kind` in the dock, for the library: the one that
 /// is out already, or a new one at M. In the dock already, nothing changes.
-pub fn add_to_dock(kind: WidgetKind) {
+/// One that waits for room gets its tile once it has some. Returns which
+/// widget it is, and whether it waits.
+pub fn add_to_dock(kind: WidgetKind) -> Option<Added> {
     if !kind.docks() {
         warn!(kind = kind.name(), "widgets: this one has no dock tile");
-        return;
+        return None;
     }
-    let find = || {
-        with(|state| {
-            let layout = &state.layout;
-            let of_kind = || layout.items.iter().filter(|item| item.kind == kind);
-            if of_kind().any(|item| layout.docked(item.id)) {
-                return None;
-            }
-            of_kind().next_back().map(|item| item.id)
+    if !has(kind) && !waits(kind) {
+        add(kind)?;
+    }
+    let found = with(|state| {
+        let layout = &state.layout;
+        let of_kind = || layout.items.iter().filter(|item| item.kind == kind);
+        let item = of_kind()
+            .rfind(|item| layout.docked(item.id))
+            .or_else(|| of_kind().rfind(|item| !layout.waiting.contains(&item.id)))
+            .or_else(|| of_kind().next_back())?;
+        Some(if layout.waiting.contains(&item.id) {
+            Added::Waiting(item.id)
+        } else {
+            Added::Placed(item.id)
         })
-        .flatten()
-    };
-    if !has(kind) {
-        add(kind);
-    }
-    if let Some(id) = find() {
-        set_docked(id, true);
-    }
+    })
+    .flatten()?;
+    // Pinned already, nothing changes.
+    set_docked(found.id(), true);
+    Some(found)
 }
 
-/// Puts a new widget of `kind` on the desktop at `size`.
-pub fn add_sized(kind: WidgetKind, size: WidgetSize) {
+/// Puts a new widget of `kind` on the desktop at `size`, or has it wait
+/// for room. `None` when it wasn't added.
+pub fn add_sized(kind: WidgetKind, size: WidgetSize) -> Option<Added> {
     let added = with(|state| {
         let (area, scale) = state.area?;
-        let id = state.layout.add(kind, size, dip_size(area, scale));
+        let added = state.layout.add(kind, size, dip_size(area, scale));
         save(&state.layout);
-        Some(id)
+        Some(added)
     })
     .flatten();
-    if let Some(id) = added {
-        info!(id, kind = kind.name(), "widgets: added");
-        refresh();
-    } else {
-        warn!("widgets: not added, the dock isn't placed yet");
+    match added {
+        Some(Added::Placed(id)) => info!(id, kind = kind.name(), "widgets: added"),
+        Some(Added::Waiting(_)) => log_waiting(),
+        None => warn!("widgets: not added, the dock isn't placed yet"),
     }
+    if added.is_some() {
+        refresh();
+    }
+    added
+}
+
+/// Places a widget that waits for room, at its own size or at a smaller
+/// one the user chose.
+pub fn place_waiting(id: u32, size: WidgetSize) -> Placing {
+    let answer = with(|state| {
+        let (area, scale) = state.area?;
+        let answer = state.layout.place_waiting(id, size, dip_size(area, scale));
+        if answer == Placing::Placed {
+            save(&state.layout);
+        }
+        Some(answer)
+    })
+    .flatten()
+    .unwrap_or(Placing::Refused);
+    if answer == Placing::Placed {
+        info!("widgets: one waiting was placed");
+        refresh();
+    }
+    answer
+}
+
+/// Which one it is stays out of the log.
+fn log_waiting() {
+    info!("widgets: one waiting for space");
+}
+
+/// Something may have made room: the widgets waiting for it take it, and
+/// the layout is saved.
+fn settle_and_save(state: &mut State) {
+    if let Some((area, scale)) = state.area
+        && state.layout.settle(dip_size(area, scale))
+    {
+        info!("widgets: one waiting found room");
+    }
+    save(&state.layout);
 }
 
 pub fn move_widget(id: u32, x: i32, y: i32) {
@@ -200,7 +266,7 @@ pub fn move_widget(id: u32, x: i32, y: i32) {
         let moved = state.layout.move_to(id, x, y, dip_size(area, scale));
         state.dragging = false;
         if moved {
-            save(&state.layout);
+            settle_and_save(state);
         }
         Some(moved)
     })
@@ -224,7 +290,7 @@ fn resize(id: u32, size: WidgetSize) {
         let (area, scale) = state.area?;
         let resized = state.layout.resize(id, size, dip_size(area, scale));
         if resized {
-            save(&state.layout);
+            settle_and_save(state);
         }
         Some(resized)
     })
@@ -240,7 +306,7 @@ fn remove(id: u32) {
     let removed = with(|state| {
         let removed = state.layout.remove(id);
         if removed {
-            save(&state.layout);
+            settle_and_save(state);
         }
         removed
     })
@@ -354,25 +420,19 @@ fn refresh() {
     }) else {
         return;
     };
-    if empty {
-        if hwnd.is_some() {
-            close(&app);
-        }
-        return;
-    }
-    let Some((area, _)) = area else {
-        return;
-    };
-    match hwnd {
-        Some(hwnd) => {
+    match (hwnd, area) {
+        (Some(_), _) if empty => close(&app),
+        (Some(hwnd), Some((area, _))) => {
             if let Err(err) = desktop_layer::place(hwnd, area) {
                 warn!(%err, "widgets: the window did not move");
             }
             clip();
-            publish();
         }
-        None => create_later(&app),
+        (None, Some(_)) if !empty => create_later(&app),
+        _ => {}
     }
+    // Without a window too: the dock draws the pinned ones' tiles.
+    publish();
 }
 
 /// Makes the window from a main-thread task of its own: a web view made

@@ -107,6 +107,7 @@ function libraryOf(
       items,
       dock,
       held: [],
+      waiting: [],
       calendar: { locale: "en-GB", firstDay: 0, firstWeek: 2, hour12: false },
     },
   };

@@ -513,14 +513,16 @@ impl Menus {
 /// while it is on. Until
 /// the Settings window brings the widget library, "Add Date widget" and its
 /// neighbours here are how a widget comes out: one entry for each kind that
-/// isn't on the desktop yet.
+/// isn't on the desktop yet, nor waiting for room there.
 pub fn open_dock_menu(app: &AppHandle, keyboard: bool) {
     let hides = crate::dock::hide_mode() == DockHide::Always;
     let alt_tab = crate::shortcut::alt_tab_on();
     let items: Vec<MenuItem> = WidgetKind::ALL
         .iter()
         .zip(ADD_WIDGET..)
-        .filter(|(kind, _)| kind.offered() && !crate::widgets::has(**kind))
+        .filter(|(kind, _)| {
+            kind.offered() && !crate::widgets::has(**kind) && !crate::widgets::waits(**kind)
+        })
         .map(|(kind, id)| MenuItem {
             id,
             label: format!("Add {} widget", kind.name()),

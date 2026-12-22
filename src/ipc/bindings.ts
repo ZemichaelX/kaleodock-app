@@ -278,6 +278,11 @@ export const commands = {
 	/**  A widget dragged to (`x`, `y`), DIP from the work area's top-left. */
 	moveWidget: (id: number, x: number, y: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("move_widget", { id, x, y }, options),
 	/**
+	 *  Places a widget that waits for room, at the free place nearest to where
+	 *  it was: at its own size, or at a smaller one the user chose.
+	 */
+	placeWaiting: (id: number, size: WidgetSize, options?: InvokeOptions) => __TAURI_INVOKE<PlaceWaiting>("place_waiting", { id, size }, options),
+	/**
 	 *  A widget drag began (`true`) or ended: while it lasts the widget can be
 	 *  drawn anywhere on the desktop.
 	 */
@@ -582,7 +587,7 @@ export const commands = {
 	/**  Runs on the main thread, where the widgets' state lives. */
 	readLibrary: (options?: InvokeOptions) => __TAURI_INVOKE<LibraryView | null>("read_library", undefined, options),
 	/**  Puts a widget on the desktop, or in the dock. Main thread, as above. */
-	addFromLibrary: (kind: WidgetKind, place: LibraryPlace, options?: InvokeOptions) => __TAURI_INVOKE<void>("add_from_library", { kind, place }, options),
+	addFromLibrary: (kind: WidgetKind, place: LibraryPlace, options?: InvokeOptions) => __TAURI_INVOKE<LibraryAdded>("add_from_library", { kind, place }, options),
 	/**  Where updates stand; then the page follows [`UpdateChanged`]. */
 	readUpdate: (options?: InvokeOptions) => __TAURI_INVOKE<UpdateView_Serialize>("read_update", undefined, options),
 	/**  "Check now". */
@@ -1978,6 +1983,13 @@ export type LatencyTrend_Serialize = {
 	network: string | null,
 };
 
+/**  What became of an added widget. */
+export type LibraryAdded = 
+/**  It is out. */
+"placed" | 
+/**  No place is free for it: it is in the view's `waiting`. */
+"waiting" | "notAdded";
+
 /**  Where a widget goes: the desktop at a size, or the dock. */
 export type LibraryPlace = "s" | "m" | "l" | "dock";
 
@@ -2668,6 +2680,19 @@ export type PanelView_Serialize = {
 	stage: PanelStage,
 };
 
+/**  What became of a waiting widget the user asked to place. */
+export type PlaceWaiting = { kind: "placed" } | 
+/**
+ *  Nothing is free at that size. These smaller ones would fit now, the
+ *  largest first; asking again with one of them places it.
+ */
+{ kind: "noRoom"; smaller: WidgetSize[] } | 
+/**
+ *  It isn't waiting any more, this build holds it back, or the size is
+ *  larger than its own.
+ */
+{ kind: "refused" };
+
 /**  Windows' power mode (Settings, Power). */
 export type PowerModeView = "bestPowerEfficiency" | "balanced" | "bestPerformance";
 
@@ -3315,6 +3340,13 @@ export type VercelAccountChanged_Deserialize = KeyAccount_Deserialize;
 /**  The Vercel token was kept, or is gone. */
 export type VercelAccountChanged_Serialize = KeyAccount_Serialize;
 
+/**  A widget no place on the desktop is free for. It comes back by itself. */
+export type WaitingWidget = {
+	id: number,
+	kind: WidgetKind,
+	size: WidgetSize,
+};
+
 /**  Kaleo's warm tint now. */
 export type WarmView = WarmView_Serialize | WarmView_Deserialize;
 
@@ -3460,6 +3492,11 @@ export type WidgetsView = {
 	dock: number[],
 	/**  Saved widgets this build doesn't draw, by id: what they keep stays. */
 	held: number[],
+	/**
+	 *  Widgets waiting for room, the longest waiting first: not in `items`,
+	 *  not drawn in the dock, and what they keep stays.
+	 */
+	waiting: WaitingWidget[],
 };
 
 /**

@@ -41,6 +41,17 @@ pub enum LibraryPlace {
     Dock,
 }
 
+/// What became of an added widget.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum LibraryAdded {
+    /// It is out.
+    Placed,
+    /// No place is free for it: it is in the view's `waiting`.
+    Waiting,
+    NotAdded,
+}
+
 #[cfg_attr(not(windows), allow(dead_code))]
 fn registry() -> Vec<LibraryWidget> {
     Kind::ALL
@@ -80,22 +91,30 @@ pub fn read_library() -> Option<LibraryView> {
 /// Puts a widget on the desktop, or in the dock. Main thread, as above.
 #[tauri::command]
 #[specta::specta]
-pub fn add_from_library(kind: WidgetKind, place: LibraryPlace) {
+pub fn add_from_library(kind: WidgetKind, place: LibraryPlace) -> LibraryAdded {
     #[cfg(windows)]
     {
-        use kaleo_core::widgets::WidgetSize;
+        use kaleo_core::widgets::{Added, WidgetSize};
         let Some(kind) = kind_of(kind) else {
-            return;
+            return LibraryAdded::NotAdded;
         };
-        match place {
+        let added = match place {
             LibraryPlace::S => crate::widgets::add_sized(kind, WidgetSize::S),
             LibraryPlace::M => crate::widgets::add_sized(kind, WidgetSize::M),
             LibraryPlace::L => crate::widgets::add_sized(kind, WidgetSize::L),
             LibraryPlace::Dock => crate::widgets::add_to_dock(kind),
+        };
+        match added {
+            Some(Added::Placed(_)) => LibraryAdded::Placed,
+            Some(Added::Waiting(_)) => LibraryAdded::Waiting,
+            None => LibraryAdded::NotAdded,
         }
     }
     #[cfg(not(windows))]
-    let _ = (kind, place);
+    {
+        let _ = (kind, place);
+        LibraryAdded::NotAdded
+    }
 }
 
 #[cfg(test)]

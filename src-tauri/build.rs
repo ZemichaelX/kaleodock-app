@@ -16,6 +16,7 @@ const COMMANDS: &[&str] = &[
     "get_widgets",
     "widgets_drawn",
     "move_widget",
+    "place_waiting",
     "drag_widget",
     "open_widget_menu",
     "read_memory",

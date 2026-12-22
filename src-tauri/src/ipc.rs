@@ -1418,6 +1418,16 @@ pub enum WidgetSize {
     L,
 }
 
+impl From<WidgetSize> for kaleo_core::widgets::WidgetSize {
+    fn from(size: WidgetSize) -> Self {
+        match size {
+            WidgetSize::S => Self::S,
+            WidgetSize::M => Self::M,
+            WidgetSize::L => Self::L,
+        }
+    }
+}
+
 impl From<kaleo_core::widgets::WidgetSize> for WidgetSize {
     fn from(size: kaleo_core::widgets::WidgetSize) -> Self {
         match size {
@@ -1464,6 +1474,46 @@ pub struct WidgetsView {
     pub dock: Vec<u32>,
     /// Saved widgets this build doesn't draw, by id: what they keep stays.
     pub held: Vec<u32>,
+    /// Widgets waiting for room, the longest waiting first: not in `items`,
+    /// not drawn in the dock, and what they keep stays.
+    pub waiting: Vec<WaitingWidget>,
+}
+
+/// A widget no place on the desktop is free for. It comes back by itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct WaitingWidget {
+    pub id: u32,
+    pub kind: WidgetKind,
+    pub size: WidgetSize,
+}
+
+/// What became of a waiting widget the user asked to place.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum PlaceWaiting {
+    Placed,
+    /// Nothing is free at that size. These smaller ones would fit now, the
+    /// largest first; asking again with one of them places it.
+    NoRoom {
+        smaller: Vec<WidgetSize>,
+    },
+    /// It isn't waiting any more, this build holds it back, or the size is
+    /// larger than its own.
+    Refused,
+}
+
+impl From<kaleo_core::widgets::Placing> for PlaceWaiting {
+    fn from(placing: kaleo_core::widgets::Placing) -> Self {
+        use kaleo_core::widgets::Placing;
+        match placing {
+            Placing::Placed => Self::Placed,
+            Placing::NoRoom { smaller } => Self::NoRoom {
+                smaller: smaller.into_iter().map(Into::into).collect(),
+            },
+            Placing::Refused => Self::Refused,
+        }
+    }
 }
 
 /// The desktop's widgets changed (one added, moved, resized or removed),
@@ -1480,6 +1530,22 @@ fn get_widgets() -> Option<WidgetsView> {
     }
     #[cfg(not(windows))]
     None
+}
+
+/// Places a widget that waits for room, at the free place nearest to where
+/// it was: at its own size, or at a smaller one the user chose.
+#[tauri::command]
+#[specta::specta]
+fn place_waiting(id: u32, size: WidgetSize) -> PlaceWaiting {
+    #[cfg(windows)]
+    {
+        crate::widgets::place_waiting(id, size.into()).into()
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (id, size);
+        PlaceWaiting::Refused
+    }
 }
 
 /// The Island's page has a live state drawn (`true`) or has finished
@@ -3515,6 +3581,7 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         island_live,
         read_minutes_to_full,
         move_widget,
+        place_waiting,
         drag_widget,
         open_widget_menu,
         read_memory,
