@@ -26,12 +26,35 @@ export function load<T>(store: Store<T>, id: number): T {
   }
 }
 
+/** Sent in this page when an entry is saved: a storage event only reaches the other pages. */
+const SAVED = "kl-saved";
+
 export function save<T>(store: Store<T>, id: number, value: T): void {
   try {
-    window.localStorage.setItem(keyOf(store, id), JSON.stringify(value));
+    const key = keyOf(store, id);
+    window.localStorage.setItem(key, JSON.stringify(value));
+    queueMicrotask(() => {
+      window.dispatchEvent(new CustomEvent(SAVED, { detail: key }));
+    });
   } catch {
     // Storage full or off: the widget still works, unsaved.
   }
+}
+
+/** Calls `hear` with the key of an entry that changed, here or in another page; null when all of them may have. */
+function onChange(hear: (key: string | null) => void): () => void {
+  const elsewhere = (event: StorageEvent) => {
+    hear(event.key);
+  };
+  const here = (event: Event) => {
+    hear((event as CustomEvent<string>).detail);
+  };
+  window.addEventListener("storage", elsewhere);
+  window.addEventListener(SAVED, here);
+  return () => {
+    window.removeEventListener("storage", elsewhere);
+    window.removeEventListener(SAVED, here);
+  };
 }
 
 /** Forgets what removed widgets kept, so a new widget given an old id starts fresh. */
@@ -55,13 +78,9 @@ export function useStore<T>(store: Store<T>, id: number, fixed: T | undefined): 
   useEffect(() => {
     if (fixed !== undefined) return undefined;
     const key = keyOf(store, id);
-    const heard = (event: StorageEvent) => {
-      if (event.key === key) setValue(load(store, id));
-    };
-    window.addEventListener("storage", heard);
-    return () => {
-      window.removeEventListener("storage", heard);
-    };
+    return onChange((changed) => {
+      if (changed === key) setValue(load(store, id));
+    });
   }, [store, id, fixed]);
   const change = (next: (was: T, at: number) => T) => {
     const at = Date.now();
@@ -72,4 +91,30 @@ export function useStore<T>(store: Store<T>, id: number, fixed: T | undefined): 
     });
   };
   return [fixed ?? value, change];
+}
+
+/** Every widget's entry in `store`, as saved. */
+function loadAll<T>(store: Store<T>): T[] {
+  try {
+    const all: T[] = [];
+    for (let at = 0; at < window.localStorage.length; at += 1) {
+      const key = window.localStorage.key(at);
+      if (key?.startsWith(`${store.prefix}.`)) all.push(load(store, Number(key.slice(store.prefix.length + 1))));
+    }
+    return all;
+  } catch {
+    return [];
+  }
+}
+
+/** What every widget with `store` holds, for one that shows another's (Clock names the next alarm). */
+export function useAll<T>(store: Store<T>, fixed: readonly T[] | undefined): readonly T[] {
+  const [all, setAll] = useState<readonly T[]>(() => fixed ?? loadAll(store));
+  useEffect(() => {
+    if (fixed !== undefined) return undefined;
+    return onChange((changed) => {
+      if (changed === null || changed.startsWith(`${store.prefix}.`)) setAll(loadAll(store));
+    });
+  }, [store, fixed]);
+  return fixed ?? all;
 }

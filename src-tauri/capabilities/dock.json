@@ -57,6 +57,7 @@
     "allow-show-preview",
     "allow-show-tile-tooltip",
     "allow-show-tooltip",
-    "allow-copy-text"
+    "allow-copy-text",
+    "allow-hush"
   ]
 }

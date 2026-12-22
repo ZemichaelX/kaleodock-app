@@ -1256,6 +1256,12 @@ pub enum WidgetKind {
     WorldClock,
     Calculator,
     UnitConverter,
+    Clock,
+    Alarm,
+    Sun,
+    TimeUntil,
+    TimeZones,
+    Trip,
 }
 
 impl From<kaleo_core::widgets::WidgetKind> for WidgetKind {
@@ -1277,6 +1283,12 @@ impl From<kaleo_core::widgets::WidgetKind> for WidgetKind {
             kaleo_core::widgets::WidgetKind::WorldClock => Self::WorldClock,
             kaleo_core::widgets::WidgetKind::Calculator => Self::Calculator,
             kaleo_core::widgets::WidgetKind::UnitConverter => Self::UnitConverter,
+            kaleo_core::widgets::WidgetKind::Clock => Self::Clock,
+            kaleo_core::widgets::WidgetKind::Alarm => Self::Alarm,
+            kaleo_core::widgets::WidgetKind::Sun => Self::Sun,
+            kaleo_core::widgets::WidgetKind::TimeUntil => Self::TimeUntil,
+            kaleo_core::widgets::WidgetKind::TimeZones => Self::TimeZones,
+            kaleo_core::widgets::WidgetKind::Trip => Self::Trip,
             kaleo_core::widgets::WidgetKind::Stopwatch => Self::Stopwatch,
         }
     }
@@ -2143,6 +2155,41 @@ fn copy_text(text: String) {
     drop(text);
 }
 
+/// A sound a widget has coming.
+#[derive(Debug, Clone, Copy, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct RingView {
+    /// Milliseconds since 1970.
+    pub at: f64,
+    /// Over and over until it is stopped; otherwise once.
+    pub alarm: bool,
+}
+
+/// The rings a widget has coming (Alarm, Timer), in place of the ones it
+/// had. Rung here because the page sleeps while nobody can see it.
+#[tauri::command]
+#[specta::specta]
+fn set_rings(widget: u32, rings: Vec<RingView>) {
+    let rings = rings
+        .into_iter()
+        // A date past what milliseconds hold exactly is no ring.
+        .filter(|ring| (0.0..9e15).contains(&ring.at))
+        .map(|ring| crate::local::ring::Ring {
+            #[allow(clippy::cast_possible_truncation, reason = "checked above")]
+            at: ring.at as i64,
+            alarm: ring.alarm,
+        })
+        .collect();
+    crate::local::ring::set(widget, rings);
+}
+
+/// Stops the alarm that is ringing.
+#[tauri::command]
+#[specta::specta]
+fn hush() {
+    crate::local::ring::hush();
+}
+
 /// A widget's text field wants typing: the widgets window takes the
 /// keyboard. On the main thread, with the widgets' state.
 #[tauri::command]
@@ -2816,6 +2863,8 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         search_cities,
         widgets_take_keyboard,
         copy_text,
+        set_rings,
+        hush,
         open_dock_widget_menu,
         open_recycle_bin,
         empty_recycle_bin,
