@@ -101,3 +101,8 @@ export function useHolidays(fixed: HolidayTable | undefined): HolidayTable | nul
   }, [fixed]);
   return fixed ?? table;
 }
+
+/** "today", "tomorrow", "in 20 days". */
+export function inDays(days: number): string {
+  return days === 0 ? "today" : days === 1 ? "tomorrow" : `in ${String(days)} days`;
+}

@@ -9,7 +9,7 @@ import { connectedWords, lastWords, leftWords, lowest, padsOf } from "./devices"
 import { HeadphonesWidget } from "./HeadphonesWidget";
 import { NetworkWidget } from "./NetworkWidget";
 import { agreedText, percentIcon, signalWord, speedText, traced, usedText } from "./network";
-import { LocalTile } from "./registry";
+import { LocalTile } from "./tiles";
 import { WifiWidget } from "./WifiWidget";
 import { DAY, HOUR, MINUTE } from "./when";
 

@@ -9,7 +9,7 @@ import { codesOf, coloursOf, contrast, gradeOf, nameOf, ratioText, readColour, r
 import type { LocalCore } from "./core";
 import { bestPairs, checked, pairLine, pairStore, paletteStore, swapped } from "./palettes";
 import { pickStore, picked } from "./picks";
-import { LocalTile } from "./registry";
+import { LocalTile } from "./tiles";
 import { load, save } from "./store";
 
 const calendar = { locale: "en-GB", hour12: false, firstDay: 0, firstWeek: 2 } as CalendarView;

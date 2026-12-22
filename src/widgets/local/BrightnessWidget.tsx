@@ -3,7 +3,7 @@ import { useReading } from "../useReading";
 import type { LocalCore, ScreenLevel, Screens, Warm } from "./core";
 import { Glyph } from "./Glyph";
 import { Chip, Head, Slider, TextButton, Well } from "./parts";
-import { useAsked } from "./useAsked";
+import { screenName, useScreens } from "./screens";
 import { timeText } from "./when";
 
 interface BrightnessWidgetProps {
@@ -17,26 +17,6 @@ interface BrightnessWidgetProps {
 
 const nothing = () => Promise.resolve(null);
 const same = () => null;
-
-/** "Built-in display", the monitor's own name, or "Monitor, HDMI". */
-export function screenName({ builtIn, name, cable }: ScreenLevel): string {
-  if (builtIn) return "Built-in display";
-  if (name !== "") return name;
-  return cable === "" ? "Monitor" : `Monitor, ${cable}`;
-}
-
-/** The screens' levels; what the user sets shows at once. */
-export function useScreens(core: Pick<LocalCore, "readScreens" | "setScreen">, fixed: Screens | undefined): [Screens | null, (screen: ScreenLevel, percent: number) => void] {
-  const [view, ask] = useAsked(useReading(core.readScreens ?? nothing, null, same, fixed));
-  return [
-    view,
-    ({ id }, percent) => {
-      if (!view) return;
-      core.setScreen?.(id, percent);
-      ask({ ...view, screens: view.screens.map((one) => (one.id === id ? { ...one, percent } : one)) });
-    },
-  ];
-}
 
 /**
  * Brightness (Figma 211:1368): S and M for the built-in display, or the
@@ -91,9 +71,9 @@ export function BrightnessWidget({ size, calendar, core, screens: fixed, warm: f
         </Head>
         <span className="kd-w-display-l kl-digits">{`${String(main.percent)}%`}</span>
         <span className="kl-foot kl-dim">
-          {size === "M" ? <Glyph name="sun-low" /> : null}
-          {slider(main)}
           {size === "M" ? <Glyph name="sun" /> : null}
+          {slider(main)}
+          {size === "M" ? <Glyph name="sun" size={20} /> : null}
         </span>
       </div>
     );

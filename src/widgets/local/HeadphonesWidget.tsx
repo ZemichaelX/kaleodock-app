@@ -1,6 +1,6 @@
 import type { CalendarView, WidgetSize } from "../../ipc/bindings";
 import type { Device, Devices, LocalCore } from "./core";
-import { LOW, lastWords, leftWords, useDevices } from "./devices";
+import { LOW, headphonesOf, lastWords, leftWords, useDevices } from "./devices";
 import { Glyph } from "./Glyph";
 import { Chip, Head, Ring, TextButton, Well } from "./parts";
 import { useTick } from "./ticker";
@@ -13,9 +13,6 @@ interface HeadphonesWidgetProps {
   devices?: Devices;
   now?: number;
 }
-
-/** The headphones in use, or the last ones, then the others. */
-export const headphonesOf = (devices: Devices | null): readonly Device[] | undefined => devices?.devices.filter(({ kind }) => kind === "headphones");
 
 /** What there is to say under the figure. */
 function sayOf(calendar: CalendarView, { connected, battery, minutes, last }: Device, now: number, long: boolean): string {

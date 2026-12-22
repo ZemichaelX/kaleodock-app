@@ -1,6 +1,8 @@
 import type { WidgetSize } from "../../ipc/bindings";
 import { codesOf, contrast, gradeOf, ratioText } from "./colour";
-import { CodeRow, ColourForm, Swatch, usePicks } from "./colourParts";
+import { CodeRow, ColourForm } from "./colourParts";
+import { Swatch } from "./Swatch";
+import { usePicks } from "./usePicks";
 import type { LocalCore } from "./core";
 import { Chip, GlyphButton, Head, TextButton } from "./parts";
 import type { Picks } from "./picks";

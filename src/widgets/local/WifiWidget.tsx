@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import type { CalendarView, WidgetSize } from "../../ipc/bindings";
 import type { Link, LocalCore, Nearby, NearbyNetworks, Radios } from "./core";
 import { Glyph } from "./Glyph";
-import { percentIcon, signalIcon, signalWord, speedNow, speedText, useLinks, useRadios, useRouter } from "./network";
+import { percentIcon, signalIcon, signalWord, speedNow, speedText, useLinks, useRadios, useRouter, wifiWords } from "./network";
 import { Chip, GlyphButton, Head, TextButton, Toggle, Trio, Well } from "./parts";
 import { MINUTE } from "./when";
 
@@ -25,14 +25,6 @@ const JOINED = 15_000;
 const STALE = 5 * MINUTE;
 
 const security = (secured: boolean | null) => (secured === null ? "" : secured ? ", secured" : ", open");
-
-/** What a widget and its tile say of Wi-Fi in one line. */
-export function wifiWords(radios: Radios | null, link: Link | undefined): string {
-  const state = radios?.wifi ?? null;
-  if (state === null) return "No Wi-Fi";
-  if (state !== "on") return "Off";
-  return link ? link.name || "Connected" : "Not connected";
-}
 
 /** The networks in reach, read when the user asks, and once more when Windows has looked around. */
 function useNearby(core: WifiWidgetProps["core"], fixed: NearbyNetworks | undefined): [NearbyNetworks | null, () => void] {

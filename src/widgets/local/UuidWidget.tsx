@@ -3,11 +3,10 @@ import type { CalendarView, WidgetSize } from "../../ipc/bindings";
 import type { LocalCore } from "./core";
 import { Glyph } from "./Glyph";
 import { Chip, GlyphButton, Head, TextButton } from "./parts";
-import { settle, useStore } from "./store";
 import { useTick } from "./ticker";
-import { useCopied } from "./useCopied";
+import { useUuids } from "./useUuids";
 import type { Uuids } from "./uuids";
-import { another, today, uuidStore } from "./uuids";
+import { another, today } from "./uuids";
 import { midnight, timeText } from "./when";
 
 interface UuidWidgetProps {
@@ -18,22 +17,6 @@ interface UuidWidgetProps {
   /** For tests and the design shots. */
   uuids?: Uuids;
   now?: number;
-}
-
-/** The widget's UUIDs; `copy` puts the one shown on the clipboard and notes when. */
-export function useUuids(id: number, copyText: LocalCore["copyText"], fixed: Uuids | undefined) {
-  useState(() => {
-    if (fixed === undefined) settle(uuidStore, id);
-  });
-  const [uuids, set] = useStore(uuidStore, id, fixed);
-  const [copied, copyId] = useCopied(async (text) => {
-    await copyText(text);
-    set((was, at) => ({ ...was, copied: at }));
-  });
-  const copy = () => {
-    copyId(uuids.id);
-  };
-  return { uuids, set, copy, copied };
 }
 
 /**

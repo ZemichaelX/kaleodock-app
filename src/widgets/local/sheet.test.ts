@@ -1,9 +1,9 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-const css = readFileSync("src/widgets/local/local.css", "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+const css = ["tiles.css", "local.css"].map((file) => readFileSync(`src/widgets/local/${file}`, "utf8").replace(/\/\*[\s\S]*?\*\//g, "")).join("");
 
-/** The selectors of the sheet's rules, without the ones inside @media. */
+/** The selectors of the two sheets' rules, without the ones inside @media. */
 function selectors(): string[] {
   const found: string[] = [];
   let depth = 0;
@@ -22,7 +22,7 @@ function selectors(): string[] {
   return found.filter((selector) => !selector.startsWith("@"));
 }
 
-describe("local.css", () => {
+describe("tiles.css and local.css", () => {
   it("gives a class one rule of its own, so one widget's can't change another's", () => {
     const all = selectors();
     expect(all.length).toBeGreaterThan(100);

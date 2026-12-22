@@ -1,12 +1,13 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CalendarView } from "../../ipc/bindings";
-import { BrightnessWidget, screenName } from "./BrightnessWidget";
+import { BrightnessWidget } from "./BrightnessWidget";
+import { screenName } from "./screens";
 import type { LocalCore, ScreenLevel, Screens, Stretch, Uptime, Warm } from "./core";
 import type { Evening } from "./evening";
 import { eveningStore, nextOn, nightNow, nightsOf } from "./evening";
 import { Slider } from "./parts";
-import { LocalTile } from "./registry";
+import { LocalTile } from "./tiles";
 import { load, save } from "./store";
 import { UptimeWidget } from "./UptimeWidget";
 import { hoursText, sinceText, week, wholeSpan } from "./uptime";

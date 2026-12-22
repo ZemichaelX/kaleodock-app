@@ -129,3 +129,6 @@ export function padsOf({ devices, pads }: Devices): Pad[] {
     }),
   ];
 }
+
+/** The headphones in use, or the last ones, then the others. */
+export const headphonesOf = (devices: Devices | null): readonly Device[] | undefined => devices?.devices.filter(({ kind }) => kind === "headphones");

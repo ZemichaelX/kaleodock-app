@@ -112,3 +112,11 @@ export function traced(trace: readonly Speed[], height: number, both: boolean): 
   const start = shown[0] ? x(shown[0]) : "100";
   return { down, area: `${down}L100,${String(height)}L${start},${String(height)}Z`, up: both ? line((speed) => speed.up) : "" };
 }
+
+/** What a widget and its tile say of Wi-Fi in one line. */
+export function wifiWords(radios: Radios | null, link: Link | undefined): string {
+  const state = radios?.wifi ?? null;
+  if (state === null) return "No Wi-Fi";
+  if (state !== "on") return "Off";
+  return link ? link.name || "Connected" : "Not connected";
+}

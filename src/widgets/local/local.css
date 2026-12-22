@@ -1148,21 +1148,9 @@ input.kl-amount[class*="kd-w-display"] {
   text-overflow: ellipsis;
 }
 
-/* A name that leads a tile in the dock. */
-.dock-w-label.kl-tile-name {
-  color: var(--kd-ink-primary);
-}
-
 /* Notes and lists */
 .kl-ink {
   color: var(--kd-ink-primary);
-}
-
-.kl-tile-words,
-.kl-tile-name {
-  overflow: hidden;
-  max-width: 120px;
-  text-overflow: ellipsis;
 }
 
 .kl-two {
@@ -1833,11 +1821,6 @@ button.kl-sticky:focus-visible {
   margin-block: -8px;
 }
 
-.kl-tile-code {
-  color: var(--kd-ink-primary);
-  font: var(--kd-type-code-m-weight) var(--kd-type-code-m-size) / var(--kd-type-code-m-line) var(--kd-type-code-m-family);
-}
-
 .kl-uuid-buttons {
   gap: 4px;
 }
@@ -1851,13 +1834,6 @@ button.kl-sticky:focus-visible {
 
 /* Colour picker (Figma 103:3517), Colour codes (272:27729), Palette
    (261:25707) and Contrast checker (261:28119). */
-.kl-swatch {
-  flex: none;
-  padding: 0;
-  border: none;
-  /* Drawn inside, so a colour near the widget's own still has an edge. */
-  box-shadow: inset 0 0 0 1px var(--kd-line-divider);
-}
 
 button.kl-swatch:focus-visible {
   outline: 2px solid var(--kd-accent-mark);
@@ -2104,23 +2080,6 @@ button.kl-swatch:focus-visible {
   width: 20px;
   height: 20px;
   border-radius: 6px;
-}
-
-.kl-tile-swatch {
-  width: 20px;
-  height: 20px;
-  border-radius: 6px;
-}
-
-.kl-tile-strip {
-  display: flex;
-  gap: 3px;
-}
-
-.kl-tile-strip > .kl-swatch {
-  width: 12px;
-  height: 20px;
-  border-radius: 4px;
 }
 
 /* Sliders (Figma 211:1368): a 4 px track, filled to the middle of a 16 px
