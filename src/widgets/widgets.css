@@ -552,14 +552,6 @@
   text-overflow: ellipsis;
 }
 
-/* It grows along its row. Straight in a widget's column it keeps its own
-   height: grown, it took half of Focus L and pushed Start off the card. */
-.kd-mem-s > .kd-mem-title,
-.kd-bin-s > .kd-mem-title,
-.kd-focus > .kd-mem-title {
-  flex: none;
-}
-
 .kd-mem-figure {
   display: flex;
   align-items: baseline;

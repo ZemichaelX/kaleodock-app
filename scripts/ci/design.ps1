@@ -1767,11 +1767,7 @@ function Test-Widgets {
                                     Wait-Until -TimeoutMs 6000 -What 'the Island closed after the launch' -Condition { -not [KaleoCi.Native]::IsWindowVisible($islandHwnd) } | Out-Null
                                 } finally {
                                     Get-Process -Name notepad -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-                                    # Let go of it here: the end of the set would
-                                    # stop a disposed process, which throws before
-                                    # the dock is stopped.
                                     if ($notepad) { $notepad.Dispose() }
-                                    $notepad = $null
                                 }
                             }
                         } elseif ($set.Shot -eq 'm-next-event') {
@@ -1936,15 +1932,7 @@ function Test-Widgets {
                             Save-Region $area.Left $area.Top ($area.Left + [int](1300 * $scale)) ($area.Top + [int](590 * $scale)) "$script:prefix-$($set.Shot)"
                         }
                         foreach ($name in $set.Names) {
-                            # The page builds its tree for Narrator when first
-                            # asked, so the first names can take a moment.
-                            $ask = New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, $name)
-                            $until = [Diagnostics.Stopwatch]::StartNew()
-                            do {
-                                $found = $root.FindAll($Tree::Descendants, $ask)
-                                if ($found.Count -eq 3) { break }
-                                Start-Sleep -Milliseconds 250
-                            } while ($until.ElapsedMilliseconds -lt 5000)
+                            $found = $root.FindAll($Tree::Descendants, (New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, $name)))
                             Assert ($found.Count -eq 3) "$script:prefix Narrator finds three named $name ($($found.Count))"
                         }
 
