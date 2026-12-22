@@ -142,7 +142,6 @@ fn create(app: &AppHandle) {
     if let Err(err) = window.set_ignore_cursor_events(true) {
         warn!(%err, "island: clicks may stop on the Island");
     }
-    crate::memory::match_level(app, &window);
     with(|state| state.hwnd = Some(hwnd));
     place(app);
     info!("island: window made, warm and hidden");
