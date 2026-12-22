@@ -36,7 +36,7 @@
 # No count is ever loosened: an extra press, a missing release or a second
 # double-click fails.
 #
-# The cases, at each display scale (100% and 125%):
+# The cases, at each display scale (100%, 125%, 150% and 175%):
 #   - at rest: no hover at all, a click beside the surface lands;
 #   - page alive: every point, all five;
 #   - page hung: the bench's `island-hang` cue (Local\KaleoBenchIslandHang)
@@ -56,7 +56,7 @@ param(
     [Parameter(Mandatory)] [string]$Installer,
     [Parameter(Mandatory)] [string]$BenchDir,
     [Parameter(Mandatory)] [string]$OutDir,
-    [int[]]$Scales = @(100, 125),
+    [int[]]$Scales = @(100, 125, 150, 175),
     [switch]$Gap
 )
 $ErrorActionPreference = 'Stop'
