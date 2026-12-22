@@ -23,12 +23,20 @@ A tap (touch or pen) opens the hover level at once. It closes 4 seconds after th
 
 Files: `src/island/` (page), `src-tauri/src/island.rs` (window), `crates/core/src/island.rs` (the pointer rule).
 
-- **One surface.** Four copies of one glass box, each showing one corner of it, moved by transform. Width, height and corner radius change with no layout. The rim, the inner shadows and the fill are the real `kd-glass`.
+- **One surface.** Four copies of one glass box, each showing one corner of it. The clips between the copies never change: two halves are clipped at the centre line, and two bands meet on one line that the page moves to the surface's middle. Width and height change by transform alone. The rim, the inner shadows and the fill are the real `kd-glass`.
+- **The corner radius is the one thing that is painted.** See "The radius" below.
 - **Shadow.** One per resting height (44, 64, 108), drawn once. Between two heights the two nearest are stretched to the surface and cross-faded, so no shadow is drawn again mid-move.
-- **Content.** Every state is drawn at both levels from the start (warm, hidden), in fixed-size layers under one clip that follows the surface. Content only fades. Text never scales.
+- **Content.** Every state is drawn at both levels from the start (warm, hidden), in fixed-size layers under one clip that follows the surface. The clip is four boxes that never change, one in the other, each with one round corner, each moved by transform so its corner is the surface's. Content only fades. Text never scales.
 - **Springs and delays.** From `src/island/island-motion.json`, the file the site can import too. Open 380/36, close 640/50 starting 60 ms after the content leaves, content in from 80 ms (140 ms on close).
 - **Reduced motion.** The old shape fades out under the new one in 150 ms. No size change.
-- **Pointer.** The window is larger than the Island, so it lets the pointer through. A click beside the Island reaches what is under it. Only while the pointer is on the surface does the window take it. The page tells the core which parts the surface covers and whether the pointer is on them. While it is not, a sensor (a window that draws nothing) lies over the surface and hands the pointer over when it arrives.
+- **Pointer.** The window is larger than the Island, so it lets the pointer through. A click beside the Island reaches what is under it. Only while the pointer is on the surface does the window take it. The page tells the core which parts the surface covers. While the pointer is elsewhere, a sensor (a window that draws nothing) lies over the surface and hands the pointer over when it arrives.
+- **The window gives the pointer back without the page.** A page can hang, and a recycle reloads it on purpose. A window that still took the pointer then would be an unseen strip that eats clicks at the top of the screen. Three things hold in the core, whatever the page does:
+  1. Every event is checked against where the pointer really is. The page saying "the pointer is on me" counts only while it is on the surface's parts.
+  2. While the window takes the pointer, the sensor guards the rest of the window (everything that is not the surface) from above it. The moment the pointer comes there, the window lets it through again.
+  3. A page that starts to load has no surface and is not live until the new page says so.
+
+  Why not `TrackMouseEvent` and `WM_MOUSELEAVE`: the pointer over the Island belongs to the web view's own windows, in another process, and a leave is only told to the thread that owns the window the pointer was on.
+- **Keyboard.** The hover level opens for the pointer and for touch, and its buttons are not in the Tab order of any other window: the Island never takes focus at this level. The same actions from the keyboard: the media keys for play, pause, next and previous; the volume keys; Do Not Disturb in the Control Center; the Focus widget's own buttons for the timer; the Next event widget for Join. The panel level (the next PR) opens from the keyboard and holds every control.
 
 ## Measured
 
@@ -36,27 +44,41 @@ In Chromium, with a fake core (`pnpm vite`, a local preview page):
 
 - 100 opens and closes, every other one cut short: no frame over 16.8 ms at 60 Hz.
 - No layout during a morph (Chromium's layout count before and after: 0).
+- No line across the surface where its two bands meet: 560 frames of opening and closing at ten display scales (100%, 110%, 125%, 133%, 150%, 175%, 200%, 225%, 250%, 300%), scanned row by row.
 - No animation frame is asked for once it has settled.
 - Contrast, both tones, three wallpapers each, every state at both levels: all text 4.5:1 or more, every hover control 3:1 or more.
+
+### The radius
+
+Everything that moves is a transform or an opacity, except the corner radius, which is set on the four copies each frame while it changes (22 at 44 high, 32 at 64, 28 at 108).
+
+Why it is not a scale: the surface is the shared glass, with a 1 px rim, a 1 px highlight under the top edge and an 8 px shade above the bottom edge, all following the outline. Scaling a corner evenly changes those with it (the rim would be 0.7 px at 44 high and 1.45 px at 64). Scaling it unevenly turns the arc into part of an ellipse. And two of the three morphs are pill to pill, where the radius is half the height at every frame. So a corner whose radius changes under a rim that stays 1 px is not a moved or scaled copy of any one picture.
+
+What it costs, traced in Chromium with software drawing (no GPU here), one open and one close of Music:
+
+| | Layouts | Paints | Raster, all threads |
+|---|---|---|---|
+| Before this change (clips and radius set each frame) | 2 | 257 | 310 ms |
+| Now (radius only) | 1 | 176 | 291 ms |
+| With the radius held still (not shipped, to see its share) | 1 | 19 | 35 ms |
+
+So the radius is nearly all of what is drawn again: about 5 ms a frame on the raster threads here, for the 300 ms a morph lasts, and nothing at rest. No frame ran long (above). On a GPU it should be far less, but that is not measured.
+
+If that is still too much, the next step is to draw the surface as nine parts, so only four 32 px corners are drawn again instead of four copies of the box. That means building the glass recipe from its parts inside the Island, apart from `kd-glass`. It is the lead's call, since that recipe is shared.
 
 Not measured here: real Windows. The frame times on the owner's PC are the release gate (docs/island-2.md, section 7).
 
 ## What the lead adds (shared files)
 
-The page and the window code are in this lane's files and work without anything else: until the pieces below land, the Island shows exactly as before, compact only.
-
-`docs/requests/island-hover.patch` is the whole change, tested: with it applied, `cargo clippy` (Windows and Linux targets), `cargo test --workspace`, `pnpm typecheck`, `pnpm lint` and `pnpm test` pass.
-
-```bash
-git apply docs/requests/island-hover.patch
-```
+The exact change is a patch in the PR's description, under "For the lead". With it applied, `cargo clippy` (Windows and Linux targets), `cargo test --workspace`, `pnpm typecheck`, `pnpm lint` and `pnpm test` pass. Without it this branch does not build: the lane's own `crates/core/src/island.rs` needs its `pub mod island;` line in `crates/core/src/lib.rs`, which is a shared file and so is in the patch (docs/lanes.md, rule 5).
 
 | File | Change | Why |
 |---|---|---|
-| `crates/core/src/win/sensor.rs` (new), `win/mod.rs` | `PointerSensor`: a layered window at 1/255 opacity, shaped by `popup::clip_parts`, that calls back when the pointer comes onto it | The window can't see the pointer while it lets it through. No hook, no timer: nothing runs while the pointer is elsewhere. |
+| `crates/core/src/lib.rs` | `pub mod island;` | The pointer rule's module. |
+| `crates/core/src/win/sensor.rs` (new), `win/mod.rs` | `PointerSensor`: a layered window at 1/255 opacity, shaped by `popup::clip_parts`, placed above the other windows each time it is armed, that calls back when the pointer comes onto it | The window can't see the pointer while it lets it through, and must not depend on the page to let it through again. No hook, no timer: nothing runs while the pointer is elsewhere. |
 | `src-tauri/src/ipc.rs`, `build.rs` | Commands `island_hit(parts, inside)` and `island_open_link(link)`, event `IslandPointer(pressed)` | The page says where the surface is. Join opens a link. The page hears that the pointer came. |
 | `src-tauri/capabilities/island.json` | `allow-island-hit`, `allow-island-open-link`, `allow-press-media-button`, `allow-set-volume`, `allow-set-quiet` | The hover level's controls. Nothing else is added. |
-| `src-tauri/src/app.rs` | Makes the sensor and gives it to the Island after `island::start` | |
+| `src-tauri/src/app.rs` | A `start_island` helper: makes the sensor and gives it to the Island (`island::pointer_sensed`) | |
 | `src/ipc/core.ts` | `tauriIslandCore.controls` | Wires the commands to the page. |
 | `src/ipc/bindings.ts`, `permissions/autogenerated/*` | Generated | |
 
@@ -65,6 +87,12 @@ git apply docs/requests/island-hover.patch
 ## Asked of other lanes
 
 - **Lane 2 (Now playing).** Seeking: a `seek(positionMs)` on the media session and whether the app can seek. The timeline is built to drag (`IslandControls.seek`); without it, it only shows.
-- **Lane 2 (Focus timer).** `src/island/timer.ts` finds the running timer's widget and adds a minute through `focus.ts`'s exports. An `addMinute` and a `runningTimer` that also returns the widget's id in `focus.ts` would be tidier.
+- **Lane 2 (Focus timer).** The Island no longer reads or writes the Focus timers' storage. It takes them as `FocusTimers` (`src/island/timer.ts`) through `IslandControls.timers`, and needs four typed functions from `src/widgets/focus.ts`:
+  - `runningEntry(now): { id, focus } | null`: the running timer that ends first, with its widget's id;
+  - `entry(id, now): { id, focus } | null`: one widget's timer, running or paused;
+  - `addMinute(id, now)`: one more minute on it;
+  - `toggle(id, now)`: pause it, or start it again.
+
+  Once they are there, `src/ipc/core.ts` hands them over as `controls.timers` (one line, the lead's). Until then the Island shows the running timer through `runningTimer`, as part 1 does, and the Timer's hover level has no buttons.
 - **Lead (tone).** The contrast guard: a page/raised backing when the Island's tone doesn't match the wallpaper behind it. It needs the wallpaper's tone under the Island from `kaleo_core::tone`. Today the Island uses the dock's tone. On a mid-grey wallpaper in the light tone, the badge's glyph measures 1.95:1 and the music bars 2.26:1 (both already so in the compact level).
 - **Lead (CI).** Design shots of the hover level. The states to shoot: Music, Music volume, Timer, Charging, App launched, Do Not Disturb, Next event, each light and dark, 100% and 125%.
