@@ -10,7 +10,7 @@ import { useOnline } from "./core";
 import { Start } from "./FeedParts";
 import { checkTone } from "./github";
 import type { GithubCore, GithubWidgetProps } from "./github";
-import { Chip, Head, Quiet } from "./parts";
+import { Chip, Choices, Head, Quiet } from "./parts";
 import { missing, stale } from "./words";
 import { useMinute } from "../useMinute";
 import { GITHUB, WithGithub } from "./WithGithub";
@@ -18,44 +18,6 @@ import { GITHUB, WithGithub } from "./WithGithub";
 const DAY = 24 * 3_600_000;
 /** How many builds the bars show. */
 const BARS = 10;
-
-/** One list to pick from: a repository, or a branch. */
-function Choices<T>({
-  label,
-  items,
-  keyOf,
-  nameOf,
-  picked,
-  onPick,
-}: {
-  label: string;
-  items: readonly T[];
-  keyOf: (item: T) => string;
-  nameOf: (item: T) => string;
-  picked: string | undefined;
-  onPick: (item: T) => void;
-}) {
-  return (
-    <div className="kd-on-list" role="listbox" aria-label={label}>
-      {items.map((item) => (
-        <button
-          key={keyOf(item)}
-          type="button"
-          role="option"
-          aria-selected={keyOf(item) === picked}
-          className="kd-on-pick kd-w-label"
-          title={keyOf(item)}
-          onClick={() => {
-            onPick(item);
-          }}
-        >
-          <span className="kd-on-clip">{nameOf(item)}</span>
-          {keyOf(item) === picked && <Icon name="check" size={16} />}
-        </button>
-      ))}
-    </div>
-  );
-}
 
 /** Picks a repository, then its branch: the default one first, then those that ran lately. */
 function Picker({ core, picked, onPick }: { core: GithubCore; picked: Repo | null; onPick: (repo: Repo) => void }) {

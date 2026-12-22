@@ -3,12 +3,16 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import type { WidgetsView } from "../ipc/bindings";
 import type { WidgetsCore } from "../ipc/core";
 import { Desktop } from "./Desktop";
+import type { LocalKind } from "./local/registry";
+import { LOCAL, worksUnseen } from "./local/registry";
 import { quietOnlineCore } from "./online/quiet";
 
 const base: WidgetsView = {
   items: [{ id: 1, kind: "date", size: "M", x: 600, y: 24 }],
   calendar: { locale: "en-GB", firstDay: 0, firstWeek: 2, hour12: false },
   dock: [],
+  held: [],
+  waiting: [],
 };
 
 function fakeCore(view: WidgetsView) {
@@ -155,5 +159,94 @@ describe("Desktop widgets", () => {
     const sizes = screen.getAllByRole("group", { name: "Date widget" }).map((each) => each.dataset.size);
     expect(sizes).toEqual(["S", "M", "L"]);
     expect(screen.getByText(/days? left this year|the last day of the year/)).toBeTruthy();
+  });
+});
+
+it("keeps what a widget held back or waiting for room chose, and forgets a removed one's", async () => {
+  window.localStorage.setItem("kaleo.online.2", '{"site":"held"}');
+  window.localStorage.setItem("kaleo.online.3", '{"site":"removed"}');
+  window.localStorage.setItem("kaleo.online.4", '{"site":"waiting"}');
+  await mounted({ ...base, held: [2], waiting: [{ id: 4, kind: "githubChecks", size: "M" }] });
+  expect(window.localStorage.getItem("kaleo.online.4")).toBe('{"site":"waiting"}');
+  expect(window.localStorage.getItem("kaleo.online.2")).toBe('{"site":"held"}');
+  expect(window.localStorage.getItem("kaleo.online.3")).toBeNull();
+  window.localStorage.clear();
+});
+
+describe("A widget waiting for room", () => {
+  it("isn't drawn, and its alarm still rings until it is removed", async () => {
+    const list = [{ id: 1, at: 420, days: [0, 1, 2, 3, 4, 5, 6], name: "", on: true, once: null }];
+    window.localStorage.setItem("kd.alarms.7", JSON.stringify({ list, stopped: 0, snoozed: null }));
+    const alarm: WidgetsView = { ...base, items: [], waiting: [{ id: 7, kind: "alarm", size: "L" }] };
+    const fake = fakeCore(alarm);
+    const setRings = vi.fn(() => Promise.resolve());
+    render(<Desktop core={{ ...fake.core, local: { ...fake.core.local, setRings, hush: vi.fn(() => Promise.resolve()) } }} />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.queryByRole("group")).toBeNull();
+    expect(setRings).toHaveBeenLastCalledWith(7, expect.arrayContaining([expect.objectContaining({ alarm: true })]));
+
+    // Back on the desktop, it is drawn and still rings.
+    act(() => {
+      fake.publish({ ...base, items: [{ id: 7, kind: "alarm", size: "L", x: 0, y: 0 }] });
+    });
+    expect(screen.getByRole("group", { name: "Alarm widget" })).toBeTruthy();
+    expect(setRings).toHaveBeenLastCalledWith(7, expect.arrayContaining([expect.objectContaining({ alarm: true })]));
+
+    act(() => {
+      fake.publish({ ...base, items: [] });
+    });
+    expect(setRings).toHaveBeenLastCalledWith(7, []);
+  });
+
+  it("lets a timer that runs end with its sound", async () => {
+    const since = Date.now();
+    const timer = { id: 1, name: "Pasta", length: 600_000, since, left: 600_000 };
+    window.localStorage.setItem("kd.timer.7", JSON.stringify([timer]));
+    const fake = fakeCore({ ...base, items: [{ id: 7, kind: "timer", size: "L", x: 0, y: 0 }] });
+    const setRings = vi.fn(() => Promise.resolve());
+    render(<Desktop core={{ ...fake.core, local: { ...fake.core.local, setRings } }} />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const ends = [{ at: since + 600_000, alarm: false }];
+    expect(setRings).toHaveBeenLastCalledWith(7, ends);
+    // The screen got smaller: it leaves the desktop, not its work.
+    act(() => {
+      fake.publish({ ...base, items: [], waiting: [{ id: 7, kind: "timer", size: "L" }] });
+    });
+    expect(screen.queryByRole("group")).toBeNull();
+    expect(setRings).toHaveBeenLastCalledWith(7, ends);
+  });
+
+  it("reads nothing, on the PC or online, that only its face needs", async () => {
+    const view: WidgetsView = {
+      ...base,
+      waiting: [
+        { id: 8, kind: "cpu", size: "M" },
+        { id: 9, kind: "githubStars", size: "M" },
+      ],
+    };
+    const fake = fakeCore(view);
+    const stars = vi.fn(quietOnlineCore.github.stars);
+    const account = vi.fn(quietOnlineCore.github.account);
+    const online = { ...quietOnlineCore, github: { ...quietOnlineCore.github, stars, account } };
+    render(<Desktop core={{ ...fake.core, online }} />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.getAllByRole("group")).toHaveLength(1);
+    expect(fake.core.readCpu).not.toHaveBeenCalled();
+    expect(account).not.toHaveBeenCalled();
+    expect(stars).not.toHaveBeenCalled();
+  });
+
+  it("goes on for every local widget that keeps the core told of something", () => {
+    const faces = import.meta.glob<string>("./local/*Widget.tsx", { query: "?raw", import: "default", eager: true });
+    const telling = Object.values(faces).filter((code) => /\buse(Rings|Nudge|EveningKept)\(/.test(code));
+    const kinds = Object.keys(LOCAL) as LocalKind[];
+    expect(telling.length).toBeGreaterThan(0);
+    expect(kinds.filter(worksUnseen)).toHaveLength(telling.length);
   });
 });

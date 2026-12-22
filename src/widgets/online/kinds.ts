@@ -25,6 +25,8 @@ export const ONLINE_NAMES = {
   joinMeeting: "Join meeting",
   latency: "Latency",
   buildStatus: "Build status",
+  vercelDeploys: "Vercel deploys",
+  netlifyDeploys: "Netlify deploys",
 } as const satisfies Record<string, string>;
 
 export type OnlineKind = keyof typeof ONLINE_NAMES;

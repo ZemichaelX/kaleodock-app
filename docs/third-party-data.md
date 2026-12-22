@@ -35,10 +35,32 @@ What the app carries or fetches that someone else made, and the terms.
 
 - The euro foreign exchange reference rates, one XML file with the last 90 days: www.ecb.europa.eu/stats/eurofxref/eurofxref-hist-90d.xml. No account, no key. Both widgets share one request.
 - Terms (www.ecb.europa.eu/services/using-our-site/disclaimer): free use of what is on the site, as long as it is reproduced accurately and the ECB is named as the source. Whoever sells something with it in must also tell buyers that it is free on the ECB's site, before they pay and each time they see it. Read through a search engine's excerpt on 22 Dec 2026; to be read in full before launch.
-- What we do for that: both L sizes say "free at ecb.europa.eu", and so does the tooltip on the rate or its date at S and M. The page where Kaleo Dock is sold has to say it too (for the owner).
+- What we do for that: every size names the ECB, online or not, and the name opens its page of the rates (www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates). Both L sizes say "free at ecb.europa.eu", and so does the tooltip on the name at S and M. The page where Kaleo Dock is sold has to say it too (for the owner).
 - Every pair without the euro is worked out from two of the ECB's rates. The rates are for information, not for trading; the tooltip says so.
 - Asked only while one of these widgets can be seen, once a working day, when new rates are due (about 16:00 in Frankfurt). Every hour for three hours if they are late, every six on a holiday. After a refusal the wait starts at 15 minutes and doubles up to an hour.
 - What is sent: the file's address and a User-Agent with product contacts only. The amount and the currencies stay on the PC.
+
+## Vercel (Vercel deploys)
+
+- The REST API at api.vercel.com, with a token the user makes in their own Vercel account and pastes. Read: teams, projects, and a project's latest deployments. The app only reads.
+- Vercel has no read-only kind of token. A token can be held to one team or project and given an end date; the Connect card asks for one held to a team.
+- Terms: Vercel's API terms have a line against developers who ask users for their tokens. Here the token goes from the user's PC to Vercel only and never reaches us, but the owner decided on 22 Dec 2026 not to ask for one. Terms, limits (500 requests a minute) and the sign-in pages below were read through a search engine's excerpts on 22 Dec 2026.
+- Hidden until after launch, by the owner's choice: the menu and the widget library leave it out (`WidgetKind::offered`), so nothing here goes online. Its sign-in needs a server-side exchange we haven't built: a Vercel integration (vercel.com/docs/integrations/create-integration) trades the code for a token with a client secret, which an app on the user's PC can't keep.
+- Asked only while the widget can be seen: deployments every 2 minutes, every 30 seconds while one is running; projects at most every 10 minutes, until one is picked or while the user picks. After a refusal the wait doubles; `Retry-After` and `X-RateLimit-Reset` are kept to.
+- What is sent: the token, to Vercel only, and the project's and team's IDs. A User-Agent with product contacts only.
+- The token is kept in Windows Credential Manager as `KaleoDock/vercel/token`, and deleted on Disconnect and on uninstall.
+- Vercel's triangle (src/widgets/online/logos.tsx) is Vercel's trademark, drawn unaltered in ink to say whose data it is.
+
+## Netlify (Netlify deploys)
+
+- The REST API at api.netlify.com, after a sign-in in the browser. Read: the user's sites, and a site's latest deploys. The app only reads.
+- Signing in: the way Netlify's own command line does it. The app asks for a ticket with its public client ID (the build variable `KALEO_NETLIFY_CLIENT_ID`), the user says yes on app.netlify.com, and the app trades the ticket for a token. No client secret, no server on the PC. Netlify documents no PKCE; its redirect to localhost would put the token in an address.
+- A build without that client ID hides the widget (`WidgetKind::offered`): not listed, and it can't be added.
+- Netlify's tokens have no scopes: one can do what the user can.
+- Asked only while the widget can be seen: deploys every 2 minutes, every 30 seconds while one is running; sites at most every 10 minutes. During a sign-in the ticket is looked at every 3 seconds, for 10 minutes at most. After a refusal the wait doubles.
+- What is sent: the token, to Netlify only, and the site's ID. A User-Agent with product contacts only.
+- The token is kept in Windows Credential Manager as `KaleoDock/netlify/account`, and deleted on Disconnect and on uninstall.
+- Netlify's mark (src/widgets/online/logos.tsx) is Netlify's trademark, drawn in its own colours.
 
 ## OBS Studio (Live timer, Bitrate, Dropped frames, Recording)
 

@@ -19,7 +19,7 @@ import { NextEventWidget } from "./NextEventWidget";
 import { NowPlayingWidget } from "./NowPlayingWidget";
 import { RecycleBinWidget } from "./RecycleBinWidget";
 import { WeekNumber } from "./WeekNumber";
-import { LOCAL, LocalFace, isLocal, pruneLocal } from "./local/registry";
+import { LOCAL, LocalFace, isLocal, pruneLocal, worksUnseen } from "./local/registry";
 import type { LocalKind } from "./local/registry";
 import { ONLINE_NAMES, isOnline } from "./online/kinds";
 import type { OnlineKind } from "./online/kinds";
@@ -114,11 +114,13 @@ export function Desktop({ core }: { core: WidgetsCore }) {
   // A removed Stopwatch forgets its time, so a new one starts at zero.
   useEffect(() => {
     if (view) {
-      pruneLocal(view.items);
-      pruneOnline(view.items);
-      prune(view.items.filter((item) => item.kind === "stopwatch").map((item) => item.id));
-      pruneFocus(view.items.filter((item) => item.kind === "focus").map((item) => item.id));
-      pruneWeather(view.items.filter((item) => item.kind === "weather").map((item) => item.id));
+      // One waiting for room keeps what it had, and so does one held back.
+      const saved = [...view.items, ...view.waiting];
+      pruneLocal(saved);
+      pruneOnline(saved, view.held);
+      prune(saved.filter((item) => item.kind === "stopwatch").map((item) => item.id));
+      pruneFocus(saved.filter((item) => item.kind === "focus").map((item) => item.id));
+      pruneWeather(saved.filter((item) => item.kind === "weather").map((item) => item.id));
     }
   }, [view]);
 
@@ -214,6 +216,14 @@ export function Desktop({ core }: { core: WidgetsCore }) {
           </div>
         );
       })}
+      {view.waiting.map((item) =>
+        // Waiting for room, it isn't drawn, but its alarms still ring.
+        isLocal(item.kind) && worksUnseen(item.kind) ? (
+          <div key={item.id} hidden>
+            <Widget item={{ ...item, x: 0, y: 0 }} calendar={view.calendar} core={core} />
+          </div>
+        ) : null,
+      )}
     </div>
   );
 }
