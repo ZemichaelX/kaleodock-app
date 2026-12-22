@@ -8,6 +8,9 @@ import { shortTimeFormatter } from "../tray/clock";
 import { batteryLevel } from "../tray/Tray";
 import { useReading } from "./useReading";
 
+/** A reading that takes no argument: nothing to put together. */
+const same = (arg: null): null => arg;
+
 interface BatteryWidgetProps {
   size: WidgetSize;
   calendar: CalendarView;
@@ -198,7 +201,7 @@ export function BatteryWidget({ size, calendar, read, openSaver, reading: fixed,
   // Boxed, so "no battery" (null) is a reading too, unlike "not read yet".
   const readBox = useCallback(() => read().then((battery) => ({ battery })), [read]);
   const fixedBox = useMemo(() => (fixed === undefined ? undefined : { battery: fixed }), [fixed]);
-  const box = useReading(readBox, fixedBox);
+  const box = useReading(readBox, null, same, fixedBox);
   const { locale, hour12 } = calendar;
   const time = useMemo(() => shortTimeFormatter({ locale, hour12, seconds: false }), [locale, hour12]);
   if (box !== null && box.battery === null) return <NoBattery size={size} />;
