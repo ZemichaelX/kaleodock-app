@@ -1,0 +1,90 @@
+# Lanes
+
+Five chats build Kaleo Dock at once. Each works in one lane and owns that lane's files. The lead (the App Builder chat) integrates: it owns the shared files, merges lane PRs into `next`, and keeps `next` green.
+
+CLAUDE.md, docs/decisions.md and docs/app-kickoff.md bind every lane. This file says who changes what.
+
+## How a lane works
+
+1. Branch from `next`, named `lane-<n>/<topic>` (for example `lane-2/disk-widget`). One topic per branch and PR.
+2. Open the PR against `next`, never `main`.
+3. Change only your lane's files, below. A file you create for your lane's feature is yours: put it in your lane's folders, or name it after your feature.
+4. Before you ask for a merge:
+   - merge `next` into your branch (a merge, not a rebase or force-push);
+   - the fast tier is green on the PR (Checks, the Windows build and installer, and the smoke test);
+   - the PR description has the installer link (the `kaleo-dock-installer` artifact of the PR's run) and a short how-to-test: what to click, what should happen, what to try that might break it.
+5. The lead merges it into `next` when the fast tier is green and it follows this file and CLAUDE.md. It then runs the full tier on `next`. If your PR breaks the full tier, the lead fixes it or reverts it and tells you why.
+6. Nobody merges into `main` but the owner.
+
+## Shared files: only the lead changes these
+
+If you need a change here, write it up for the owner (the file, what you need and why; a diff is best). The owner passes it to the lead, who lands it on `next`. Then merge `next` into your branch.
+
+| Area | Files |
+|---|---|
+| Widget registry | `crates/core/src/widgets.rs` (`WidgetKind`, sizes, which kinds dock), `src-tauri/src/widgets.rs`, `src-tauri/src/widget_data.rs`, `src/widgets/Desktop.tsx`, `src/dock/DockWidgets.tsx` |
+| IPC types and permissions | `src-tauri/src/ipc.rs`, `src-tauri/build.rs` (`COMMANDS`), `src-tauri/capabilities/*`, `src-tauri/permissions/*`, `src/ipc/*` (generated `bindings.ts` included) |
+| Tokens and icons | `design/tokens.json`, `design/app-tokens.json`, `design/kitset/*`, `scripts/gen-tokens.mjs`, `scripts/gen-kitset.mjs`, `src/styles/tokens.css`, `src/design/tokens.ts`, `src/design/icons.ts`, `crates/core/src/tokens.rs` |
+| CI | `.github/**`, `scripts/ci/**`, `scripts/memory.ps1` |
+| Window and taskbar core | `crates/taskbar-guard/**`, `crates/watchdog/**`, `crates/core/src/win/**`, `crates/core/src/{taskbar,taskband,appbar,autohide,shadow,tracker,hang,recycle,diagnostics,settings}.rs`, `src-tauri/src/{lib,main,app,dock,surfaces,popups,panel,recycle,memory,diagnostics,logging,bench,settings_write,solid,tone}.rs` |
+| License | `crates/core/src/license.rs`, `src-tauri/src/license.rs`, `src/license/**` |
+| Project files | `Cargo.toml` and `Cargo.lock` (root and every crate), `package.json`, `pnpm-lock.yaml`, `deny.toml`, `src-tauri/tauri.conf.json`, `CLAUDE.md`, `docs/decisions.md`, `docs/app-kickoff.md`, this file |
+
+`crates/core/src/win/**` is shared because every lane's Windows calls sit next to the dock's. Ask for a new Windows call there; the lead adds it with its SAFETY notes and tests, and your code calls it.
+
+A new widget needs a registry entry, IPC commands and a capability. Ask for them in one request: the kind's name, its sizes, whether it docks, the commands and events it needs (names, arguments, what they return). The lead adds those with stubs; you fill in the widget.
+
+## Lane 2: widgets on local and Windows data
+
+Widgets that read only this PC: clock, date, week, memory, CPU, battery, keep awake, stopwatch, Recycle Bin, now playing, focus timer, and new ones like them (disk, network speed, clipboard, notes).
+
+Owns:
+- `src/widgets/{AnalogClock,BatteryWidget,CpuWidget,DateWidget,FocusWidget,KeepAwakeWidget,MemoryWidget,NowPlayingWidget,RecycleBinWidget,StopwatchWidget,WeekNumber}.tsx` and their tests, `src/widgets/{focus,stopwatch,useReading,useToday}.ts`, and new local widgets' files there.
+- `src/widgets/widgets.css`, shared with lane 3: change only the rules for your own widgets, and keep each widget's rules together.
+- `crates/core/src/{battery,cpu,ram,keep_awake,recycle_bin,media,end_task}.rs` and new readings beside them.
+- `src-tauri/src/{keep_awake,now_playing}.rs` and new local readers beside them.
+
+## Lane 3: widgets that need an online service or a connected account
+
+Weather, Next event (calendar link), and any widget that needs a service or an account the user connects.
+
+Owns:
+- `src/widgets/{WeatherWidget,NextEventWidget}.tsx` and their tests, `src/widgets/{weather,agenda,calendar}.ts` and their tests, and new online widgets' files there.
+- `crates/core/src/{weather,ical}.rs` and new service parsers beside them.
+- `src-tauri/src/{weather,calendar}.rs` and new service clients beside them.
+- `docs/third-party-data.md`.
+
+Rules on top of CLAUDE.md:
+- Nothing goes online until the user turns that widget on, and it stops when the last one goes.
+- Use Windows' own HTTP stack (`crates/core/src/win/http.rs`, shared), no new HTTP crate.
+- Never log a link, token, address or account name. Never ask for or handle secrets; an API key a service needs goes to the owner first.
+- Each service's terms (attribution, rate limits, user agent) go in `docs/third-party-data.md`.
+
+## Lane 4: Island, notifications, File shelf, Smart moments
+
+Owns:
+- `src/island/**` and `src-tauri/src/island.rs`.
+- New folders and files for the rest: `src/{notifications,shelf,moments}/**`, `src-tauri/src/{notifications,shelf,moments}.rs`, `crates/core/src/{island,notifications,shelf,moments}.rs`.
+- `docs/research-system-features.md` (the notification listener part) and new docs for these features.
+
+The Island shows other lanes' state (Now playing, Next event, Do Not Disturb). Read it through the IPC the owning lane or the lead provides; don't reach into their files.
+
+## Lane 5: Settings, widget library, auto-update, installer and signing
+
+Owns:
+- The Settings window and the widget library window: `src/{settings,library}/**`, `src-tauri/src/{settings_window,library}.rs`. The settings store itself (`crates/core/src/settings.rs`, `src-tauri/src/settings_write.rs`) stays shared: ask for new settings keys.
+- Auto-update: `crates/core/src/update.rs`, `src-tauri/src/update.rs`. CLAUDE.md lets only the license check and the widgets the user turns on go online, so the owner must rule on how update checks fit that before any update code goes online.
+- Installer: `src-tauri/nsis/**` (pages, hooks, language file, images).
+- Signing: `docs/code-signing.md`, `docs/msix-research.md`. Signing keys and certificates are secrets: the owner sets them up; no lane handles them.
+
+The installer must still restore the taskbar on uninstall and keep the "Also remove my settings" choice; the full tier checks both.
+
+## Not in a lane yet
+
+The lead keeps these until the owner assigns them: the dock and its apps (`src/dock/**` other than the registry files above, `src/menu`, `src/preview`, Peek), the tray and Control Center (`src/tray`, `src/control`, `src/clock`, `src/flyout`), Do Not Disturb and Warm screen (`src-tauri/src/{quiet,warm,tray,tray_icons,flyout}.rs`), Start search, Alt+Tab, keyboard shortcuts and jump lists.
+
+## CI tiers
+
+- **Fast tier, on every PR:** Checks (fmt, clippy, Rust tests, cargo deny, TypeScript, ESLint, Vitest), the Windows build and installer (with Windows clippy and tests), and a smoke test on a real Windows desktop: install, start, the taskbar hides, quit, End task, uninstall, and the taskbar comes back each time.
+- **Full tier, on pushes to `next` (or by hand):** everything else: the taskbar safety matrix, Do Not Disturb, apps, the behaviour matrix, drag, memory and the long runs, design shots, the glitch watchers, first start, performance, recycle and the installer pages.
+- A newer push cancels an older run on the same branch or PR.

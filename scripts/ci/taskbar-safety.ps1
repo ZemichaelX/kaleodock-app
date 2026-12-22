@@ -4,17 +4,26 @@
 #
 # -Alongside TranslucentTB runs every test with TranslucentTB running too
 # (scripts/ci/alongside.ps1), plus the tests of the two together.
+# -Smoke runs only the fast tier's few (every PR): install, start, the
+# taskbar hides, then quit, End task and uninstall each give it back.
 param(
     [Parameter(Mandatory)] [string]$Installer,
     [Parameter(Mandatory)] [string]$BenchDir,
-    [ValidateSet('', 'TranslucentTB')] [string]$Alongside = ''
+    [ValidateSet('', 'TranslucentTB')] [string]$Alongside = '',
+    [switch]$Smoke
 )
 . "$PSScriptRoot\Kaleo.ps1"
 . "$PSScriptRoot\Win32.ps1"
 . "$PSScriptRoot\alongside.ps1"
 
 $results = [System.Collections.Generic.List[object]]::new()
+$smokeTests = @(
+    'Clean quit restores the taskbar and the work area',
+    'Killing the app (End task) restores the taskbar via the watchdog',
+    'Uninstall while running restores the taskbar and keeps settings'
+)
 function Record([string]$Name, [scriptblock]$Body) {
+    if ($Smoke -and $Name -notin $smokeTests) { return }
     Write-Host "::group::$Name"
     try {
         & $Body
@@ -831,10 +840,12 @@ Record 'Maximised windows end at the dock top: S, M, L at 100, 125, 150 and 175%
     # Every case first, so one run shows them all.
     Assert ($glassMisses.Count -eq 0) "the glass is drawn from the dock top, against the maximised window, in every case ($($glassMisses -join '; '))"
 }
+if (-not $Smoke) {
 $bands | Format-Table -AutoSize | Out-String | Write-Host
 $bandRows = ($bands | ForEach-Object { "| $($_.Scale) | $($_.Size) | $($_.Keep) | $($_.Reserved) | $($_.Gap) | $($_.DockTop) | $($_.GlassTop) | $($_.WindowTop) | $($_.MaximisedBottom) | $(if ($_.Ok) { 'yes' } else { 'NO' }) |" }) -join "`n"
 "### Reserved band and dock position (1920 x 1080)`n`n| Scale | Size | Keep windows clear | Reserved px | Gap px | Dock top | Glass top (page) | Window top (room) | Maximised window bottom | As expected |`n|---|---|---|---|---|---|---|---|---|---|`n$bandRows`n" | Out-File -Append -FilePath $env:GITHUB_STEP_SUMMARY
 $bands | ConvertTo-Json | Out-File (Join-Path $env:RUNNER_TEMP "bands$Alongside.json")
+}
 
 function Test-UninstallWhileRunning([string]$Arguments) {
     $run = Start-Dock $dock
@@ -933,7 +944,9 @@ $results | Format-Table -AutoSize | Out-String | Write-Host
 $table = ($results | ForEach-Object { "| $($_.Test) | $($_.Result) | $($_.Detail) |" }) -join "`n"
 $heading = if ($Alongside -and $script:TtbStyling) { "Taskbar safety alongside $Alongside (styling the taskbar)" }
 elseif ($Alongside) { "Taskbar safety alongside $Alongside (running, welcome not accepted: not styling the taskbar)" }
+elseif ($Smoke) { 'Taskbar smoke test' }
 else { 'Taskbar safety' }
 "### $heading`n`n| Test | Result | Detail |`n|---|---|---|`n$table`n" | Out-File -Append -FilePath $env:GITHUB_STEP_SUMMARY
 $results | ConvertTo-Json | Out-File (Join-Path $env:RUNNER_TEMP "safety$Alongside.json")
+if ($Smoke -and $results.Count -ne $smokeTests.Count) { Write-Host "::error::the smoke test ran $($results.Count) of $($smokeTests.Count) tests"; exit 1 }
 if ($results | Where-Object Result -ne 'pass') { exit 1 }

@@ -1,11 +1,14 @@
 name: CI
 
-# Every PR: quality gates, a Windows installer to download, the taskbar
-# safety tests and the performance numbers on a real Windows desktop.
+# Two tiers, so several chats' PRs fit the runners (docs/lanes.md).
+# Fast, on every PR and push: quality gates, the Windows build and
+# installer, and a short taskbar smoke test on a real Windows desktop.
+# Full, on pushes to `next` (once per batch of merged PRs) or by hand:
+# every other job below, from the safety matrix to the long memory runs.
 on:
   pull_request:
   push:
-    branches: [main, "claude/**"]
+    branches: [main, next]
   workflow_dispatch:
 
 concurrency:
@@ -142,9 +145,44 @@ jobs:
           path: symbols/
           if-no-files-found: error
 
+  smoke:
+    name: Smoke (install, start, the taskbar hides and comes back, quit)
+    needs: windows
+    if: ${{ !(github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-symbols
+          path: symbols
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-installer
+          path: installer
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-bench
+          path: bench-build
+      - name: Install, start, quit, End task, uninstall
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/taskbar-safety.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -Smoke
+      - name: Logs
+        if: always()
+        shell: pwsh
+        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 80 }
+      - name: UI stalls (fails on any over 1 s)
+        if: always()
+        shell: pwsh
+        run: ./scripts/ci/ui-stalls.ps1
+
   safety:
     name: Taskbar safety tests (real Windows desktop${{ matrix.alongside && format(', alongside {0}', matrix.alongside) || '' }})
     needs: windows
+    if: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next' }}
     runs-on: windows-2025
     strategy:
       fail-fast: false
@@ -191,6 +229,7 @@ jobs:
   installer-pages:
     name: Installer pages (checks and screenshots)
     needs: windows
+    if: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next' }}
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@v4
@@ -223,6 +262,7 @@ jobs:
     # allowance of 2 minutes (quiet.ps1).
     name: Do Not Disturb (yours stays, Kaleo's own put back) and Warm screen
     needs: windows
+    if: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next' }}
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@v4
@@ -263,6 +303,7 @@ jobs:
     # the way of the setup before it.
     name: Do Not Disturb while Windows stalls (${{ matrix.stall }})
     needs: windows
+    if: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next' }}
     runs-on: windows-2025
     timeout-minutes: 30
     strategy:
@@ -305,6 +346,7 @@ jobs:
   apps:
     name: Apps in the dock (real Windows desktop)
     needs: windows
+    if: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next' }}
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@v4
@@ -344,6 +386,7 @@ jobs:
   matrix:
     name: Dock behaviour matrix (each scenario 20 times)
     needs: windows
+    if: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next' }}
     runs-on: windows-2025
     timeout-minutes: 60
     steps:
@@ -383,6 +426,7 @@ jobs:
     # catch it again, and a miss now names the stalled thread and its stack.
     name: Drag magnify, 200 runs
     needs: windows
+    if: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next' }}
     runs-on: windows-2025
     timeout-minutes: 45
     steps:
@@ -437,6 +481,7 @@ jobs:
     # be met never left alone and once at most in use.
     name: Memory (${{ matrix.mode }}, ${{ matrix.minutes }} min${{ matrix.bench && format(', bench {0}', matrix.bench) || '' }}${{ matrix.long && ', long run' || '' }})
     needs: windows
+    if: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next' }}
     runs-on: windows-2025
     timeout-minutes: ${{ matrix.timeout || 90 }}
     strategy:
@@ -524,6 +569,7 @@ jobs:
   design:
     name: Design shots (100% and 125%, light and dark)
     needs: windows
+    if: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next' }}
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@v4
@@ -557,6 +603,7 @@ jobs:
   window-probe:
     name: Window inventory and recordings (787ee74 and this build)
     needs: windows
+    if: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next' }}
     runs-on: windows-2025
     permissions:
       contents: read
@@ -614,6 +661,7 @@ jobs:
   glitch-watch:
     name: Glitch watcher (catches the owner's four on 787ee74, none on this build)
     needs: windows
+    if: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next' }}
     runs-on: windows-2025
     permissions:
       contents: read
@@ -676,6 +724,7 @@ jobs:
   first-start:
     name: First start (taskbar hides only once the dock is drawn; catches the gap on 23a038c, none on this build)
     needs: windows
+    if: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next' }}
     runs-on: windows-2025
     permissions:
       contents: read
@@ -737,6 +786,7 @@ jobs:
     # rule asks), drawn from the moment the cover goes.
     name: Page process recycle (${{ matrix.cue }}, dock drawn once back in sight, 5 in a row)
     needs: windows
+    if: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next' }}
     runs-on: windows-2025
     strategy:
       fail-fast: false
@@ -778,6 +828,7 @@ jobs:
   corners:
     name: Glitch watcher, popup corners (catches them on 444f364, none on this build)
     needs: windows
+    if: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next' }}
     runs-on: windows-2025
     permissions:
       contents: read
@@ -834,6 +885,7 @@ jobs:
   measure:
     name: Performance (startup, idle CPU, RAM, first hover)
     needs: windows
+    if: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next' }}
     runs-on: windows-2025
     permissions:
       contents: read
