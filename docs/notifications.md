@@ -68,8 +68,47 @@ The list's Do not disturb switch uses the existing `set_quiet`. When Do Not Dist
 ### 3. Where they show
 
 - **The bell**: a tray tile (Figma 463:27308: None, Unread, Do not disturb; Panel open or closed) and a panel kind for the list, in the popups' window like the Control Center. The list is `<NotificationList view actions />`: it draws its own glass card, 380 wide.
-- **The toast**: a window at the dock's end, 12 above it, that shows `<Toast note actions />` (360 wide) and lets the pointer through elsewhere. It must not take focus.
+- **The toast**: built, see "The toast's window" below.
 - **Posting from a page**: the Island's Timer done and the Focus widget run in pages. A `post_notification(source, title, body, actions)` command lets them post. The Island would post "Timer done" when its window is hidden (a full-screen app in front).
+
+## The toast's window
+
+Design: Figma "Toast" 463:27394, Kind=Kaleo (the one with two buttons). There is no Alarm frame in the file; an alarm's toast uses Kind=Kaleo as it is.
+
+- **Where.** At the dock's end, 12 from it: over a dock across the bottom, under one across the top, beside one down a side, at its lower end. Never off the screen.
+- **The window** (`src-tauri/src/notifications.rs`, `window`) is made once the dock is placed and stays warm and hidden. The page (`src/notifications/ToastWindow.tsx`, `?view=toast`) draws the toast and says where its box is; the window is put so that box lands at the dock's end, and shows only while something is drawn and no full-screen app is in front.
+- **It never takes the pointer.** The window is larger than the toast (the shadow needs room), so it is click-through for good, and a sensor of its own, cut to the toast's rounded box, takes the pointer there and tells the page (docs/island-hover.md has the design). A click beside the toast reaches what is under it. The page marks the button under the pointer and presses it on a press and release that both land on it (`src/notifications/pointer.ts`).
+- **It never takes the keyboard**, unless the user sends it there: `notifications::focus()` gives the window the keyboard, the page puts it on the toast's first button, Tab moves between them, and Esc gives the keyboard back to the app that had it. The shortcut that calls `focus()` is the lead's to bind.
+- **Screen readers.** An alarm that rings is announced at once (`role="alert"`); every other toast when the reader is next idle (`role="status"`). The sensor's window hands UI Automation the toast's own content, as the Island's does.
+- **Coming and going** is by opacity only (180 ms in, 150 ms out), so the box is where it is drawn from the first frame. A toast that goes gives up its box at once; its window stays until it has faded.
+
+### Alarms (docs/decisions.md, "Alarms")
+
+- **An alarm that rings** shows as a toast with Snooze and Stop: its name (or "Alarm"), "Set for 07:30." and "Ringing". It shows over any other toast and through Do Not Disturb and quiet hours. It has no time to run out and no close; it goes when the alarm no longer rings, by any route (the widget, the toast, or its minute is over). It is not in the list. A toast it covered comes back after it.
+- **Stop and Snooze** go to the Alarm widgets' core for that widget's alarm only. If a second alarm still rings, its toast shows next.
+- **In a full-screen app** the toast's window is hidden; when the dock is back it shows if the alarm still rings.
+- **Alarms that were missed** (rang out unanswered, or were due while the PC slept or was off) are one toast: "Missed alarm" with its name and time, or "2 missed alarms" with each listed (four at most, then "and 2 more"), and one Dismiss for all. It stays until dismissed, makes no sound, and shows under an alarm that rings.
+
+The rules are `kaleo_core::notifications::Store::{ringing, missed}` (7 tests). What the Alarm widgets' core (lane 2) calls, and is called with:
+
+| Call | When |
+|---|---|
+| `notifications::alarms_ringing(&[Ringing { widget, name, at_ms }])` | Each time the alarms that ring change; the first to ring at the front; empty when none does |
+| `notifications::alarms_missed(&[Ringing { .. }])` | Each time the alarms that were missed change; all of them; empty when none |
+| `Told::Alarm { widget, snooze }` | Stop or Snooze in the toast: `local::ring::answer(app, widget, snooze)` |
+| `Told::MissedSeen` | Dismiss on the missed alarms' toast: the core forgets them |
+
+On this branch `app.rs` only logs the last two, and nothing calls the first two, because lane 2's core is not in the tree yet.
+
+### What the lead adds for the toast (shared files, as commits on the branch)
+
+| File | Change |
+|---|---|
+| `src-tauri/src/ipc.rs`, `build.rs` | Commands `toast_now`, `toast_hit(parts, resting)`, `toast_action(id, action)`, `toast_done`, `toast_dismiss(id)`, `toast_leave`; events `NotificationToast(Option<ToastNote>)`, `ToastInput(IslandInput)` |
+| `src-tauri/capabilities/toast.json`, `tauri.conf.json`, `permissions/autogenerated/toast_*.toml` | The toast window's grants, and its capability listed |
+| `src-tauri/src/app.rs` | `start_notifications` starts the toast's sensor and sends what the notifications say; `answer_alarm` |
+| `src-tauri/src/dock.rs` | `notifications::area_changed` and `notifications::fullscreen`, beside the Island's |
+| `src/main.tsx`, `src/ipc/{core,bindings}.ts` | The `?view=toast` view, loaded only by the toast's window; `tauriToastCore` |
 
 ## Decisions
 
