@@ -283,6 +283,12 @@ pub fn drag_escape<R: Runtime>(app: &AppHandle<R>) {
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, Type, Event)]
 pub struct IslandShown(pub bool);
 
+/// The pointer came onto the Island while its window let clicks through
+/// (`true`: with a tap or a click the page did not see). The window takes
+/// the pointer from here; the page says where it is with `islandHit`.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, Type, Event)]
+pub struct IslandPointer(pub bool);
+
 /// Windows' transparency effects were switched: `true` when they are off
 /// and every surface is drawn solid (surface/cover), `false` back to glass.
 /// Each page sets it on its root (`data-surface="solid"`), so whatever is on screen
@@ -1439,6 +1445,42 @@ fn island_live(live: bool) {
     crate::island::live(live);
     #[cfg(not(windows))]
     let _ = live;
+}
+
+/// The Island's page says which parts of its window the surface covers
+/// (none while nothing shows) and whether the pointer is on them. The
+/// window takes the pointer only there; everywhere else a click reaches
+/// what is under it.
+#[tauri::command]
+#[specta::specta]
+fn island_hit(parts: Vec<PxRect>, inside: bool) {
+    #[cfg(windows)]
+    crate::island::hit(
+        parts
+            .into_iter()
+            .map(|part| kaleo_core::island::Part {
+                x: part.x,
+                y: part.y,
+                width: part.width,
+                height: part.height,
+            })
+            .collect(),
+        inside,
+    );
+    #[cfg(not(windows))]
+    let _ = (parts, inside);
+}
+
+/// The Island's Join: opens a meeting's link in the default browser or
+/// app. Only a plain `https://` address is opened.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn island_open_link(link: String) {
+    #[cfg(windows)]
+    crate::island::open_link(&link);
+    #[cfg(not(windows))]
+    let _ = link;
 }
 
 /// Minutes until the battery is full at the rate it charges now, for the
@@ -3428,6 +3470,8 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         get_widgets,
         widgets_drawn,
         island_live,
+        island_hit,
+        island_open_link,
         read_minutes_to_full,
         move_widget,
         drag_widget,
@@ -3516,6 +3560,7 @@ fn events() -> tauri_specta::Events {
         IconDragged,
         FocusApps,
         IslandShown,
+        IslandPointer,
         KeepAwakeChanged,
         KeysToDock,
         NowPlayingChanged,

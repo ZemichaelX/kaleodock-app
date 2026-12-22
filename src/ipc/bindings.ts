@@ -270,6 +270,18 @@ export const commands = {
 	 */
 	islandLive: (live: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("island_live", { live }, options),
 	/**
+	 *  The Island's page says which parts of its window the surface covers
+	 *  (none while nothing shows) and whether the pointer is on them. The
+	 *  window takes the pointer only there; everywhere else a click reaches
+	 *  what is under it.
+	 */
+	islandHit: (parts: PxRect[], inside: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("island_hit", { parts, inside }, options),
+	/**
+	 *  The Island's Join: opens a meeting's link in the default browser or
+	 *  app. Only a plain `https://` address is opened.
+	 */
+	islandOpenLink: (link: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("island_open_link", { link }, options),
+	/**
 	 *  Minutes until the battery is full at the rate it charges now, for the
 	 *  Island's Charging state; `None` while not charging or unknown (the rate
 	 *  reads 0 for a few seconds after plug-in).
@@ -483,6 +495,7 @@ export const events = {
 	flyoutChanged: makeEvent<FlyoutChanged_Serialize, FlyoutChanged_Deserialize>("flyout-changed"),
 	focusApps: makeEvent<FocusApps, FocusApps>("focus-apps"),
 	iconDragged: makeEvent<IconDragged_Serialize, IconDragged_Deserialize>("icon-dragged"),
+	islandPointer: makeEvent<IslandPointer, IslandPointer>("island-pointer"),
 	islandShown: makeEvent<IslandShown, IslandShown>("island-shown"),
 	keepAwakeChanged: makeEvent<KeepAwakeChanged_Serialize, KeepAwakeChanged_Deserialize>("keep-awake-changed"),
 	keysToDock: makeEvent<KeysToDock, KeysToDock>("keys-to-dock"),
@@ -1127,6 +1140,13 @@ export type IconSlot = {
 
 /**  Where a mirrored icon can be dragged: the dock, or Hidden icons. */
 export type IconWindow = "dock" | "hidden";
+
+/**
+ *  The pointer came onto the Island while its window let clicks through
+ *  (`true`: with a tap or a click the page did not see). The window takes
+ *  the pointer from here; the page says where it is with `islandHit`.
+ */
+export type IslandPointer = boolean;
 
 /**
  *  The Island's window was shown (`true`) or hidden, for a full-screen

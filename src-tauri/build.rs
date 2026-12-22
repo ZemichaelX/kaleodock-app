@@ -59,6 +59,8 @@ const COMMANDS: &[&str] = &[
     "read_devices",
     "link_device",
     "island_live",
+    "island_hit",
+    "island_open_link",
     "read_minutes_to_full",
     "open_dock_widget_menu",
     "open_recycle_bin",

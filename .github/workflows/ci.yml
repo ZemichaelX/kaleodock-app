@@ -841,6 +841,56 @@ jobs:
         shell: pwsh
         run: ./scripts/ci/ui-stalls.ps1
 
+  island-pointer:
+    # The Island's window is larger than the Island and shows nothing
+    # around it, so it may take the pointer only on the Island's surface
+    # (docs/island-hover.md). On the bench build, with Do Not Disturb as
+    # the live state and a window behind that logs everything the mouse
+    # does on it: the pointer rests on the surface, moves to a point 3 px
+    # outside it (each end, above, below, each curve), and clicks,
+    # double-clicks, right-clicks, middle-clicks or drags there. The window
+    # behind must get exactly that, in order, nothing lost, doubled or made
+    # up. With the page alive, with the page hung (its script in a loop),
+    # while a recycle has the page gone, and on the reloaded page, at 100%
+    # and 125%.
+    name: Island pointer (clicks, double-clicks and drags beside the Island reach the window behind)
+    needs: windows
+    if: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next' }}
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-symbols
+          path: symbols
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-installer
+          path: installer
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-bench
+          path: bench-build
+      - name: Hover the Island, then use the mouse just beside it
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/island-pointer.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -OutDir "$env:RUNNER_TEMP/island-pointer"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: island-pointer
+          path: ${{ runner.temp }}/island-pointer/
+      - name: Logs
+        if: always()
+        shell: pwsh
+        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 200 }
+      - name: UI stalls (fails on any over 1 s)
+        if: always()
+        shell: pwsh
+        run: ./scripts/ci/ui-stalls.ps1
+
   recycle:
     # The page process recycle (docs/architecture.md, Memory): forced 5
     # times in a row on the bench build (recycle-now), each must end in a

@@ -12,6 +12,7 @@ import type { WeatherCore } from "../widgets/WeatherWidget";
 import type { LocalCore } from "../widgets/local/core";
 import type { AgendaCore } from "../widgets/NextEventWidget";
 import type { IslandCore } from "../island/Island";
+import { physical } from "../island/shape";
 import type { IconDragCore } from "../tray/useIconDrag";
 import type {
   WidgetsView,
@@ -695,6 +696,17 @@ export const tauriIslandCore: IslandCore = {
     events.islandShown.listen((event) => {
       listener(event.payload);
     }),
+  controls: {
+    hit: (parts, inside) => commands.islandHit(physical(parts, window.devicePixelRatio || 1), inside),
+    onPointer: (listener) =>
+      events.islandPointer.listen((event) => {
+        listener(event.payload);
+      }),
+    media: (button) => commands.pressMediaButton(button),
+    volume: (percent) => commands.setVolume(percent),
+    quietOff: () => commands.setQuiet(false),
+    open: (link) => commands.islandOpenLink(link),
+  },
 };
 
 /** The license window's core (src-tauri/src/license.rs). */
