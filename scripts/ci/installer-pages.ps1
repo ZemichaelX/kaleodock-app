@@ -93,6 +93,10 @@ public static class Pages {
     [DllImport("advapi32.dll", SetLastError = true)] static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
     [DllImport("advapi32.dll", SetLastError = true)] static extern bool GetTokenInformation(IntPtr token, int cls, out int info, int length, out int needed);
     [DllImport("advapi32.dll", SetLastError = true)] static extern bool CreateRestrictedToken(IntPtr token, uint flags, int disable, IntPtr sidsToDisable, int delete, IntPtr privilegesToDelete, int restrict, IntPtr sidsToRestrict, out IntPtr limited);
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool SetTokenInformation(IntPtr token, int cls, ref IntPtr info, int length);
+    [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)] static extern bool ConvertStringSidToSidW(string text, out IntPtr sid);
+    [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)] static extern bool ConvertStringSecurityDescriptorToSecurityDescriptorW(string text, uint revision, out IntPtr descriptor, IntPtr size);
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool GetSecurityDescriptorDacl(IntPtr descriptor, out bool present, out IntPtr dacl, out bool defaulted);
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     struct STARTUPINFO {
         public int cb; public string lpReserved; public string lpDesktop; public string lpTitle;
@@ -106,8 +110,11 @@ public static class Pages {
     // Starts `exe` as this user without administrator rights: with the
     // token Windows' account control gives an administrator's ordinary
     // programs (LUA_TOKEN). The installer reads "not elevated" from it; the
-    // token of `runas /trustlevel` still reads "elevated" on a runner. Its
-    // process id; throws if Windows refuses, or still calls it elevated.
+    // token of `runas /trustlevel` still reads "elevated" on a runner. What
+    // it makes belongs to the user and is open to the user, as on a PC: this
+    // process's own defaults name only the administrators, which would shut
+    // the app out of its own helper processes. Its process id; throws if
+    // Windows refuses, or still calls it elevated.
     public static int StartWithoutAdmin(string exe) {
         IntPtr own, limited;
         if (!OpenProcessToken(GetCurrentProcess(), 0xF01FF, out own)) throw new System.ComponentModel.Win32Exception(); // TOKEN_ALL_ACCESS
@@ -117,6 +124,14 @@ public static class Pages {
                 int elevated, needed;
                 if (!GetTokenInformation(limited, 20, out elevated, 4, out needed)) throw new System.ComponentModel.Win32Exception(); // TokenElevation
                 if (elevated != 0) throw new InvalidOperationException("Windows still calls the limited token elevated");
+                IntPtr user, descriptor, dacl;
+                bool present, defaulted;
+                string sid = System.Security.Principal.WindowsIdentity.GetCurrent().User.Value;
+                if (!ConvertStringSidToSidW(sid, out user)) throw new System.ComponentModel.Win32Exception();
+                if (!SetTokenInformation(limited, 4, ref user, IntPtr.Size)) throw new System.ComponentModel.Win32Exception(); // TokenOwner
+                if (!ConvertStringSecurityDescriptorToSecurityDescriptorW("D:(A;;GA;;;SY)(A;;GA;;;" + sid + ")", 1, out descriptor, IntPtr.Zero)) throw new System.ComponentModel.Win32Exception();
+                if (!GetSecurityDescriptorDacl(descriptor, out present, out dacl, out defaulted)) throw new System.ComponentModel.Win32Exception();
+                if (!SetTokenInformation(limited, 6, ref dacl, IntPtr.Size)) throw new System.ComponentModel.Win32Exception(); // TokenDefaultDacl
                 var startup = new STARTUPINFO();
                 startup.cb = Marshal.SizeOf(startup);
                 PROCESS_INFORMATION made;

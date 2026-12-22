@@ -21,6 +21,9 @@ jobs:
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           ./scripts/ci/installer-pages.ps1 -Installer $installer -OutDir "$env:RUNNER_TEMP/installer-pages"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: installer-pages, path: "${{ runner.temp }}/installer-pages/" }
       - name: Logs
         if: always()
         shell: pwsh
