@@ -644,6 +644,7 @@ impl DockController {
                     self.reloading = false;
                     info!("memory: the dock page drew again");
                     self.show_shadow();
+                    crate::recycle::dock_drew_again();
                 }
                 return true;
             }

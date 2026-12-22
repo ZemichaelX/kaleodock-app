@@ -5,13 +5,13 @@
 //! loads again in a new process, and if that keeps happening, or the
 //! browser process itself ends (every web view goes with it), the app quits
 //! through its usual exit, which puts the taskbar back. The recycle ends the
-//! page process on purpose (`recycle`); those reports are its own and are
-//! left to it.
+//! page process on purpose (`recycle`); its reports never count
+//! (`kaleo_core::page_crash::whose`).
 
 use std::sync::{Mutex, PoisonError};
 use std::time::Instant;
 
-use kaleo_core::page_crash::{Answer, Crashes};
+use kaleo_core::page_crash::{Answer, Crashes, Whose, whose};
 use tauri::{Manager, Runtime, WebviewWindow};
 use tracing::{debug, error, info, warn};
 
@@ -77,9 +77,22 @@ fn failed<R: Runtime>(
     let (kind_n, reason_n) = (kind.0, reason.0);
 
     if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED {
-        if crate::recycle::ended_by_us() {
-            debug!(label, "page process ended by the recycle");
-            return;
+        let (ended_ago, reloaded) = crate::recycle::ended_lately();
+        match whose(ended_ago, reloaded, exit_code) {
+            Whose::Recycle => {
+                debug!(label, exit_code, "page process ended by the recycle");
+                return;
+            }
+            Whose::AfterRecycle => {
+                info!(
+                    label,
+                    exit_code,
+                    "page process ended just after a recycle; the page loads again, not counted"
+                );
+                load_again(window);
+                return;
+            }
+            Whose::Crash => {}
         }
         match CRASHES
             .lock()
