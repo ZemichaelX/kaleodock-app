@@ -74,9 +74,10 @@ pub fn area_changed(monitor_rect: Rect, glass: Rect, scale: f64) {
         place(&app);
     } else {
         let handle = app.clone();
-        // A web view made inside another's creation hangs: a task of its
-        // own, as the widgets window does.
-        let _ = app.run_on_main_thread(move || {
+        // Called from the dock's place, which can run inside another web
+        // view's making (Explorer restarting while the popups are made):
+        // never make the window there.
+        crate::surfaces::on_main_when_free(&app, move || {
             if !with(|state| state.hwnd.is_some()).unwrap_or(true) {
                 create(&handle);
             }

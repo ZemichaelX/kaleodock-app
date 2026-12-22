@@ -443,7 +443,7 @@ fn refresh() {
 /// inside another's creation (the dock's placement can run in one) hangs.
 fn create_later(app: &AppHandle) {
     let handle = app.clone();
-    let _ = app.run_on_main_thread(move || {
+    crate::surfaces::on_main_when_free(app, move || {
         let made = with(|state| state.hwnd.is_some()).unwrap_or(true);
         if !made {
             create(&handle);

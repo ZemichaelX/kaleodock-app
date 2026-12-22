@@ -266,8 +266,10 @@ How to read the memory columns. Every one is summed over the whole process
 tree: the app, the watchdog and every WebView2 process (browser, renderer,
 GPU, utility, crash handler).
 - **Private bytes** (commit, Task Manager's Commit size): memory the
-  processes have reserved for themselves, in RAM or paged out. Held to the
-  150 MB budget.
+  processes have reserved for themselves, in RAM or paged out. Reported, with
+  no absolute cap (WebView2 commits far more than it uses), but a leak
+  signal: at idle it may grow by at most 10 MB between the 5 and 60 minute
+  readings of the memory soak (decisions.md, memory budget).
 - **Private working set**: what Task Manager's Memory column shows, the
   part of the private bytes in RAM right now. Held to the 150 MB budget.
 - **Working set, shared pages split**: pages in RAM, each shared page

@@ -195,7 +195,7 @@ Notes, row by row:
   `click-wobble`. Differs: the taskbar switches to an app's window when a
   file is held over its button; the dock does not.
 - **Win+1 to Win+9, Win+0**: act on the dock's apps, counted from the
-  first app after Start (Win+0 is the tenth), as on the taskbar: not
+  first app after Start and Search (Win+0 is the tenth), as on the taskbar: not
   running, it starts; running and not in front, its last-used window comes
   forward; its only window in front, it minimises; several windows, each
   press brings the next one forward. Win+Shift+number starts another
@@ -400,8 +400,10 @@ Figma "Window previews" (464:27495).
   it, or Delete on a tile with the keyboard, closes that window the way
   its own close button does (`WM_CLOSE`): the app may ask to save, and
   nothing forces it. The tile goes once the window has, the previews lay
-  out again, and close when no tile is left. Middle-click a tile: the
-  same. Scenario `preview-close`.
+  out again, and close when no tile is left. The card shrinking from under
+  a still pointer is not the pointer leaving: the previews stay until the
+  pointer moves off the app and the previews, and close 250 ms later.
+  Middle-click a tile: the same. Scenario `preview-close`.
 - Peek (Figma "Previews - Peek" 830:36987): the pointer resting on a tile
   for 500 ms (Windows' own Peek delay) shows that window at its own place
   and size, with every other window on its screen faded to 15% over the

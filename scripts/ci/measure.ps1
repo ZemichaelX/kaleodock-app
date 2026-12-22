@@ -155,6 +155,35 @@ function Measure-Memory([string]$Exe, [string]$Bench = '', [string]$Prefix = '',
     }
 }
 
+# Task Manager's Memory while in use (decisions.md, memory budget): the
+# dock started, 45 s on, the Control Center opened from the network tile,
+# read 2 s later with the widgets on the desktop still updating.
+function Measure-InUseMemory([string]$Exe, [string]$Label) {
+    $run = Start-Dock $Exe
+    try {
+        Start-Sleep -Seconds 45
+        $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock')
+        $any = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::IsControlElementProperty, $true)
+        $tile = [Windows.Automation.AutomationElement]::FromHandle($hwnd).FindAll([Windows.Automation.TreeScope]::Descendants, $any) |
+            Where-Object { $_.Current.Name -match '^(Ethernet|Wi-Fi)' } | Select-Object -First 1
+        if ($null -eq $tile) { throw "$Label`: the dock has no network tile to open the Control Center from" }
+        $r = $tile.Current.BoundingRectangle
+        $x = [int]($r.X + $r.Width / 2); $y = [int]($r.Y + $r.Height / 2)
+        Move-Pointer $x $y
+        Start-Sleep -Milliseconds 200
+        Send-Click $x $y
+        Wait-Until -TimeoutMs 5000 -What 'the Control Center' -Condition { Test-PanelShown } | Out-Null
+        Start-Sleep -Seconds 2
+        $sample = Get-MemorySample $Label $run.Process.Id 47
+        Send-Click $x $y
+        return $sample
+    } finally {
+        [void][KaleoCi.Native]::SetCursorPos(0, 0)
+        Stop-Dock $Exe $run.Process
+        Start-Sleep -Seconds 2
+    }
+}
+
 $bench = Join-Path $BenchDir 'kaleo-dock-bench.exe'
 $all = @(
     Measure-Run 'Installed, first start (profile warmed by the installer)' $dock
@@ -229,6 +258,7 @@ try {
         Measure-Run 'Installed, 21 widgets on the desktop' $dock
         Measure-Run 'Installed, 21 widgets under a maximised window' $dock '' 1 -Maximised
     )
+    $inUseMemory = @(Measure-InUseMemory $dock '21 widgets on the desktop, in use (Control Center open)')
 } finally {
     Set-Content -Path $widgetsFile -Value $widgetsWere -Encoding utf8NoBOM -NoNewline
 }
@@ -297,6 +327,7 @@ $memory = @(Measure-Memory $dock)
 # the one held against the baseline (memory-baseline.json).
 $normal = @(Measure-Memory $bench 'memory-normal,renderer-limit' 'Kept at Normal: ' 120)
 $memory += $normal
+$memory += $inUseMemory
 
 # Hover: park the pointer off the dock, wait, move it onto the probe slot
 # (SetCursorPos makes Windows send the mouse move), and read the first-frame
@@ -310,9 +341,12 @@ function Measure-Hover([string]$Label, [string]$Scenario, [int]$IdleSeconds, [in
     [void][KaleoCi.Native]::SetCursorPos(0, 0)
     $samples = [System.Collections.Generic.List[object]]::new()
     $missed = 0
+    $stallLog = Join-Path $script:DataDir 'logs\ui-stalls.log'
+    $stalls = [System.Collections.Generic.List[int]]::new()
     for ($i = 0; $i -lt $Count; $i++) {
         Start-Sleep -Seconds $IdleSeconds
         $offset = Get-LogLength
+        $stallsFrom = if (Test-Path $stallLog) { (Get-Item $stallLog).Length } else { 0 }
         [void][KaleoCi.Native]::SetCursorPos($x, $y)
         $script:hoverLine = $null
         try {
@@ -334,6 +368,17 @@ function Measure-Hover([string]$Label, [string]$Scenario, [int]$IdleSeconds, [in
             Write-Host (Read-LogSince $offset)
         }
         Start-Sleep -Milliseconds 500
+        # Any UI stall the hang detector wrote (over 250 ms) since the move.
+        if (Test-Path $stallLog) {
+            $stream = [IO.File]::Open($stallLog, 'Open', 'Read', 'ReadWrite')
+            try {
+                if ($stream.Length -gt $stallsFrom) {
+                    [void]$stream.Seek($stallsFrom, 'Begin')
+                    $text = (New-Object IO.StreamReader($stream)).ReadToEnd()
+                    foreach ($m in [regex]::Matches($text, 'ui stall: .*? for (\d+) ms')) { $stalls.Add([int]$m.Groups[1].Value) }
+                }
+            } finally { $stream.Dispose() }
+        }
         [void][KaleoCi.Native]::SetCursorPos(0, 0)
     }
     Stop-Dock $bench $run.Process
@@ -349,6 +394,8 @@ function Measure-Hover([string]$Label, [string]$Scenario, [int]$IdleSeconds, [in
         MaxMs = if ($ms.Count) { $ms[-1] } else { $null }
         FromLow = @($samples | Where-Object FromLow).Count
         LevelSwitchUs = @($samples | Where-Object { $_.PSObject.Properties['LevelUs'] } | ForEach-Object LevelUs)
+        StallsMs = @($stalls)
+        IdleSeconds = $IdleSeconds
     }
     Write-Host "KALEO_HOVER $($result | ConvertTo-Json -Compress -Depth 3)"
     return $result
@@ -361,6 +408,7 @@ function Measure-Hover([string]$Label, [string]$Scenario, [int]$IdleSeconds, [in
 # warm: one renderer for both pages must not slow the hover.
 $hover = @(
     Measure-Hover 'After 15 s idle, shipped (Low when idle)' 'hover-probe,renderer-limit' 15 12
+    Measure-Hover 'After 3 min idle, shipped (Low when idle)' 'hover-probe,renderer-limit' 180 4
     Measure-Hover 'After 15 s idle, renderer limit alone (as before step 6)' 'hover-probe,renderer-limit,limit-only' 15 12
     Measure-Hover 'After 15 s idle, shipped, without tooltips' 'hover-probe,renderer-limit,no-flyout' 15 12
     Measure-Hover 'After 15 s idle, shipped, never clipped' 'hover-probe,renderer-limit,no-clip' 15 12
@@ -555,6 +603,12 @@ Write-Host $summary
 
 # Every hover must reach a frame; the numbers above are written first so a
 # miss still leaves them to read.
+# The first hover after a long idle (the dock at its Low memory target):
+# within 100 ms, and no UI stall over 250 ms (decisions.md, memory budget).
+$slowFromIdle = @($hover | Where-Object { $_.IdleSeconds -ge 15 -and $_.Bench -notmatch 'memory-normal' -and $_.Label -match 'shipped' } |
+    Where-Object { $_.MaxMs -gt 100 -or $_.StallsMs.Count -gt 0 -or $_.Missed -gt 0 } |
+    ForEach-Object { "$($_.Label): max $($_.MaxMs) ms, stalls $($_.StallsMs -join ', ') ms, no frame $($_.Missed)" })
+if ($slowFromIdle.Count) { throw "the first hover after idle was slow or stalled: $($slowFromIdle -join '; ')" }
 $missedCases = @($hover | Where-Object { $_.Missed -gt 0 } | ForEach-Object Label)
 if ($missedCases.Count) { throw "Hovers with no frame within 10 s: $($missedCases -join '; ')" }
 # The widget rows, after the tables are written.
