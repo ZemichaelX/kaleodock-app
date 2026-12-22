@@ -551,7 +551,6 @@ export interface ClaudeUse {
   block: (Tokens & { from: number; to: number }) | null;
 }
 
-/** What the local widgets ask of the core. Everything else they work out in the page. */
 /** A container of the Docker engine on this PC. */
 export interface Container {
   id: string;
@@ -596,6 +595,7 @@ export interface Reference {
   shown: boolean;
 }
 
+/** What the local widgets ask of the core. Everything else they work out in the page. */
 export interface LocalCore {
   /** The widgets window takes the keyboard, so a field gets the typing. */
   takeKeyboard: () => void;

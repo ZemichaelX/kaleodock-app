@@ -154,7 +154,12 @@ pub fn pin_dropped() {
 /// Lets the user pick files in Windows' own dialog, and pins them.
 pub fn pin_picked() {
     let _com = Com::enter();
-    match pick("Pin files", "Pin", FOS_FILEMUSTEXIST | FOS_ALLOWMULTISELECT, &[]) {
+    match pick(
+        "Pin files",
+        "Pin",
+        FOS_FILEMUSTEXIST | FOS_ALLOWMULTISELECT,
+        &[],
+    ) {
         Ok(paths) => pins::add(paths),
         // Cancel is an error to Windows.
         Err(err) => tracing::debug!(%err, "pinned files: none picked"),

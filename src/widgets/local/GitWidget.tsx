@@ -149,7 +149,7 @@ export function GitWidget({ id, size, calendar, core, repo: fixed, now: fixedNow
       ) : (
         <span className="kl-git-files" role="list">
           {rows.map(({ path, lines }) => (
-            <span key={path} role="listitem">
+            <span key={path} role="listitem" aria-label={[path, lines?.added ? `${String(lines.added)} added` : "", lines?.removed ? `${String(lines.removed)} removed` : ""].filter(Boolean).join(", ")}>
               {/* The file's own name is at the end: that end stays when there is no room. */}
               <span className="kl-mono kl-git-path" title={path}>
                 <bdi>{path}</bdi>

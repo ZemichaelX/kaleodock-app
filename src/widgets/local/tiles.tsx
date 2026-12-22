@@ -21,7 +21,6 @@ import { useCapacity, wearOf } from "./capacity";
 import { useDisks } from "./disks";
 import { heatText, useGpu } from "./gpu";
 import { megaText } from "./sizes";
-import { clipOf, useClips } from "./clips";
 import { headphonesOf, padsOf, useDevices } from "./devices";
 import { eveningStore, nightsOf } from "./evening";
 import { eyeDay, eyeStore } from "./eyes";
@@ -57,7 +56,7 @@ import { leftOf, lengthText, useSleep } from "./sleep";
 import { agoText, usePlayed } from "./played";
 import { quietText, useQuiet } from "./quiet";
 import { clockOf as playedClock, gameWords, lastSession, lengthOf, useArt, useGames, useStart } from "./games";
-import { bareName, countToday, dayOrTime, shotName, sizeText, useFileCopied, useFiles } from "./files";
+import { bareName, countToday, dayOrTime, shotName, useFileCopied, useFiles, sizeText } from "./files";
 import { downloadWords, leftText, percentOf, useDownloads } from "./downloads";
 import { usePlaying } from "./track";
 import { Wave } from "./WaveBars";
@@ -71,10 +70,11 @@ import { hoursText, todayTimes, useUsage } from "./usage";
 import { countText as tokenText, useClaude } from "./claude";
 import { apartText, repoStore, useRepo } from "./git";
 import { devServers, fullName, nameOf, usePorts } from "./ports";
+import { clipOf, useClips } from "./clips";
 import { useDocker } from "./docker";
-import { exportCount, exportSpeed, standing, useExports } from "./exports";
 import { sizeWords } from "./ruler";
 import { useHeard } from "./useHeard";
+import { exportCount, exportSpeed, standing, useExports } from "./exports";
 import "./tiles.css";
 
 /** What a tile in the dock is given: the shell's own frame draws the pill, its menu and its press. */
@@ -800,27 +800,6 @@ function RecentTile({ calendar, core, frame, now: fixedNow }: TileProps) {
   });
 }
 
-/** The last thing copied; a press pauses it, or starts it again. */
-function ClipsTile({ core, frame }: TileProps) {
-  const clips = useClips(core, "", undefined);
-  const last = clips?.clips[0];
-  const what = last && clipOf(last.text);
-  const paused = clips?.paused === true;
-  const words = paused ? "Paused" : (what?.words ?? "Nothing copied");
-  return frame({
-    label: paused ? "Clipboard history is paused. Press to resume" : `Clipboard history, ${last ? `last copied: ${words}` : "nothing copied yet"}. Press to pause`,
-    onPress: () => {
-      if (clips) core.clips?.pause(!paused);
-    },
-    children: (
-      <>
-        {what && "colour" in what && !paused ? <span className="kl-swatch kl-clip-colour" style={{ background: what.colour }} /> : <Glyph name={paused ? "pause" : "clipboard-list"} size={20} />}
-        <span className="dock-w-label kl-tile-device">{words}</span>
-      </>
-    ),
-  });
-}
-
 /** How many buttons a tile with several has room for. */
 const BUTTONS = 3;
 
@@ -931,32 +910,68 @@ function GitTile({ id, core, frame }: TileProps) {
         <Glyph name={copied ? "check" : "branch"} size={20} />
         <span className="kl-tile-song">{copied ? "Copied" : repo.branch}</span>
         {words === null || copied ? null : <span className="dock-w-label">{words}</span>}
+      </>
+    ),
+  });
 }
 
-/** Figma's Size=Dock: a live dot while it is written, else an icon. */
-function ExportTile({ calendar, core, frame, now: fixedNow }: TileProps) {
-  const all = useExports(core, undefined) ?? [];
-  const now = useTick(all.some(({ state }) => state === "done") ? "minute" : null, fixedNow);
-  const { now: one, more, today } = standing(all, now);
-  if (!one) return frame({ label: `Export progress, ${exportCount(today.length)}`, children: <Shown icon="upload" figure={today.length > 0 ? `${String(today.length)} today` : "No exports"} /> });
-  const size = sizeText(calendar.locale, one.bytes);
-  if (one.state === "done") {
-    return frame({
-      label: `${one.name}, ${size}, done. Open its folder`,
-      onPress: () => {
-        core.exports?.show(one.id);
-      },
-      children: <Shown icon="check-circle" figure={size} words="done" />,
-    });
-  }
-  const live = one.state === "writing";
-  const words = live ? exportSpeed(calendar.locale, one) : "paused";
+function DevServersTile({ core, frame }: TileProps) {
+  const running = devServers(usePorts(core, undefined) ?? []);
+  const first = running.find(({ kind }) => kind === "web") ?? running[0];
+  if (!first) return frame({ label: "Dev servers, none running", children: <Shown icon="server" figure="None" /> });
+  const port = String(first.port);
+  const words = `Dev servers, ${String(running.length)} running, ${nameOf(first)} on port ${port}`;
   return frame({
-    label: `${one.name}, ${size} written${words === null ? "" : `, ${words}`}${more > 0 ? `, ${String(more)} more` : ""}`,
+    label: first.kind === "web" ? `${words}. Open it` : words,
+    ...(first.kind === "web" && {
+      onPress: () => {
+        core.ports?.open(first.port);
+      },
+    }),
     children: (
       <>
-        {live ? <span className="kl-tile-dot" data-on="" /> : null}
-        {live ? <Shown figure={size} words={words ?? undefined} /> : <Shown icon="upload" figure={size} words={words ?? undefined} />}
+        <span className="kl-server-dot" />
+        <span className="dock-w-figure">{`:${port}`}</span>
+        {running.length > 1 ? <span className="dock-w-label">{`+${String(running.length - 1)}`}</span> : null}
+      </>
+    ),
+  });
+}
+
+function PortsTile({ core, frame }: TileProps) {
+  const ports = usePorts(core, undefined)?.filter(({ windows }) => !windows) ?? [];
+  const few = ports.slice(0, 3).map((port) => `${fullName(port)} on ${String(port.port)}`);
+  return frame({
+    label: [`Port monitor, ${String(ports.length)} open`, ...few].join(", "),
+    children: <Shown icon="plug-connect" figure={String(ports.length)} words={ports.length === 1 ? "port" : "ports"} />,
+  });
+}
+
+function ClaudeTile({ calendar, core, frame }: TileProps) {
+  const use = useClaude(core, undefined);
+  const tokens = tokenText(calendar.locale, use?.block?.tokens ?? 0);
+  return frame({
+    label: use?.block ? `Claude Code, ${tokens} tokens in this 5-hour block, resets about ${timeText(calendar, use.block.to)}` : "Claude Code, no 5-hour block going on",
+    children: <Shown icon="claude-code" figure={tokens} />,
+  });
+}
+
+/** The last thing copied; a press pauses it, or starts it again. */
+function ClipsTile({ core, frame }: TileProps) {
+  const clips = useClips(core, "", undefined);
+  const last = clips?.clips[0];
+  const what = last && clipOf(last.text);
+  const paused = clips?.paused === true;
+  const words = paused ? "Paused" : (what?.words ?? "Nothing copied");
+  return frame({
+    label: paused ? "Clipboard history is paused. Press to resume" : `Clipboard history, ${last ? `last copied: ${words}` : "nothing copied yet"}. Press to pause`,
+    onPress: () => {
+      if (clips) core.clips?.pause(!paused);
+    },
+    children: (
+      <>
+        {what && "colour" in what && !paused ? <span className="kl-swatch kl-clip-colour" style={{ background: what.colour }} /> : <Glyph name={paused ? "pause" : "clipboard-list"} size={20} />}
+        <span className="dock-w-label kl-tile-device">{words}</span>
       </>
     ),
   });
@@ -1006,44 +1021,32 @@ function ReferenceTile({ core, frame }: TileProps) {
   });
 }
 
-function DevServersTile({ core, frame }: TileProps) {
-  const running = devServers(usePorts(core, undefined) ?? []);
-  const first = running.find(({ kind }) => kind === "web") ?? running[0];
-  if (!first) return frame({ label: "Dev servers, none running", children: <Shown icon="server" figure="None" /> });
-  const port = String(first.port);
-  const words = `Dev servers, ${String(running.length)} running, ${nameOf(first)} on port ${port}`;
-  return frame({
-    label: first.kind === "web" ? `${words}. Open it` : words,
-    ...(first.kind === "web" && {
+/** Figma's Size=Dock: a live dot while it is written, else an icon. */
+function ExportTile({ calendar, core, frame, now: fixedNow }: TileProps) {
+  const all = useExports(core, undefined) ?? [];
+  const now = useTick(all.some(({ state }) => state === "done") ? "minute" : null, fixedNow);
+  const { now: one, more, today } = standing(all, now);
+  if (!one) return frame({ label: `Export progress, ${exportCount(today.length)}`, children: <Shown icon="upload" figure={today.length > 0 ? `${String(today.length)} today` : "No exports"} /> });
+  const size = sizeText(calendar.locale, one.bytes);
+  if (one.state === "done") {
+    return frame({
+      label: `${one.name}, ${size}, done. Open its folder`,
       onPress: () => {
-        core.ports?.open(first.port);
+        core.exports?.show(one.id);
       },
-    }),
+      children: <Shown icon="check-circle" figure={size} words="done" />,
+    });
+  }
+  const live = one.state === "writing";
+  const words = live ? exportSpeed(calendar.locale, one) : "paused";
+  return frame({
+    label: `${one.name}, ${size} written${words === null ? "" : `, ${words}`}${more > 0 ? `, ${String(more)} more` : ""}`,
     children: (
       <>
-        <span className="kl-server-dot" />
-        <span className="dock-w-figure">{`:${port}`}</span>
-        {running.length > 1 ? <span className="dock-w-label">{`+${String(running.length - 1)}`}</span> : null}
+        {live ? <span className="kl-tile-dot" data-on="" /> : null}
+        {live ? <Shown figure={size} words={words ?? undefined} /> : <Shown icon="upload" figure={size} words={words ?? undefined} />}
       </>
     ),
-  });
-}
-
-function PortsTile({ core, frame }: TileProps) {
-  const ports = usePorts(core, undefined)?.filter(({ windows }) => !windows) ?? [];
-  const few = ports.slice(0, 3).map((port) => `${fullName(port)} on ${String(port.port)}`);
-  return frame({
-    label: [`Port monitor, ${String(ports.length)} open`, ...few].join(", "),
-    children: <Shown icon="plug-connect" figure={String(ports.length)} words={ports.length === 1 ? "port" : "ports"} />,
-  });
-}
-
-function ClaudeTile({ calendar, core, frame }: TileProps) {
-  const use = useClaude(core, undefined);
-  const tokens = tokenText(calendar.locale, use?.block?.tokens ?? 0);
-  return frame({
-    label: use?.block ? `Claude Code, ${tokens} tokens in this 5-hour block, resets about ${timeText(calendar, use.block.to)}` : "Claude Code, no 5-hour block going on",
-    children: <Shown icon="claude-code" figure={tokens} />,
   });
 }
 
@@ -1116,8 +1119,8 @@ const TILES = {
   clipboardHistory: ClipsTile,
   dockerContainers: DockerTile,
   ruler: RulerTile,
-  exportProgress: ExportTile,
   referenceImage: ReferenceTile,
+  exportProgress: ExportTile,
 } satisfies Record<string, (props: TileProps) => ReactNode>;
 
 export type LocalKind = keyof typeof TILES;

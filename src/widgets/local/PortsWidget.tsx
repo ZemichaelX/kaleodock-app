@@ -56,7 +56,7 @@ export function PortsWidget({ size, core, ports: fixed }: PortsWidgetProps) {
         {none}
         <span className="kl-scroll kl-ports" role="list">
           {ports.map((port) => (
-            <span key={keyOf(port)} role="listitem">
+            <span key={keyOf(port)} role="listitem" aria-label={`:${String(port.port)}, ${fullName(port)}`}>
               <span className="kl-mono" data-look="l">{`:${String(port.port)}`}</span>
               <span className="kd-w-label kl-cut" title={fullName(port)}>
                 {fullName(port)}
@@ -78,7 +78,7 @@ export function PortsWidget({ size, core, ports: fixed }: PortsWidgetProps) {
           const name = fullName(port);
           const number = String(port.port);
           return (
-            <span key={keyOf(port)} role="listitem">
+            <span key={keyOf(port)} role="listitem" aria-label={`:${number}, ${name}, PID ${String(port.pid)}`}>
               <span className="kl-mono" data-look="xl">{`:${number}`}</span>
               <span className="kl-stack">
                 <span className="kd-w-title kl-cut" title={name}>

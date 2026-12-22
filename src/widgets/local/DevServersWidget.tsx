@@ -21,7 +21,7 @@ const RANGE = `Ports ${String(FROM)} to ${String(UPTO)}`;
 function Server({ core, port, words, off }: { core: Pick<LocalCore, "ports">; port: Port; words: string | null; off?: boolean }) {
   const name = nameOf(port);
   return (
-    <span className="kl-server" role="listitem" data-off={off ? "" : undefined}>
+    <span className="kl-server" role="listitem" aria-label={[`:${String(port.port)}`, name, words].filter((part) => part !== null).join(", ")} data-off={off ? "" : undefined}>
       <span className="kl-server-dot" />
       <span className="kl-server-words">
         <span className="kl-server-name">

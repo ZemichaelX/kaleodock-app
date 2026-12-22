@@ -19,7 +19,7 @@ function Row({ one, all, memory }: { one: Container; all: readonly Container[]; 
   const name = nameOf(one, all);
   const ports = portsText(one.ports);
   return (
-    <li className="kl-container" title={ports === "" ? `${one.name}, ${one.image}` : `${one.name}, ${one.image}, ${ports}`}>
+    <li className="kl-container" aria-label={[name, ports, imageText(one.image), one.running ? (one.cpu === null ? "" : `processor ${cpuText(one.cpu)}`) : "stopped", one.running && memory ? `memory ${memory}` : ""].filter(Boolean).join(", ")} title={ports === "" ? `${one.name}, ${one.image}` : `${one.name}, ${one.image}, ${ports}`}>
       <span className="kl-container-dot" data-on={one.running ? "" : undefined} />
       <span className="kl-container-name">
         <span className="kl-container-top">

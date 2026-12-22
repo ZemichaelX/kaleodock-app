@@ -130,6 +130,7 @@ describe("git branch", () => {
     const copied = vi.fn(() => Promise.resolve());
     render(<GitWidget id={1} size="L" calendar={calendar} core={{ copyText: copied }} repo={repo({ changed: 9 })} now={NOW} />);
     expect(screen.getByRole("listitem").textContent).toBe("src/search/index.ts+42−8");
+    expect(screen.getByRole("listitem", { name: "src/search/index.ts, 42 added, 8 removed" })).toBeTruthy();
     expect(screen.getByText("+8 more")).toBeTruthy();
     expect(screen.getByText("Last commit by you, 12 min ago")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Copy the branch’s name" }));

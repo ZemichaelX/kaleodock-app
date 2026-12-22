@@ -85,7 +85,7 @@ describe("Clipboard history", () => {
     press(/^Copy Tide tables/);
     await settle();
     expect(core.copy).toHaveBeenCalledWith(2);
-    expect(screen.getByRole("button", { name: "Copy Tide tables for the week. Copied" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Copy Tide tables for the week, Copied" })).toBeTruthy();
     // Something new was copied in another app.
     act(() => {
       change({ clips: [clip(0, "new"), ...three] });
