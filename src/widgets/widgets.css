@@ -1118,6 +1118,12 @@
   background: var(--kd-accent-mark) content-box;
 }
 
+/* Off, the track alone was 1.3:1 on the widget: a 1 px ring in
+   ink/tertiary, inside the track (the hit border is outside it). */
+.kd-toggle[aria-checked="false"] {
+  box-shadow: inset 0 0 0 1px var(--kd-ink-tertiary);
+}
+
 .kd-toggle-knob {
   position: absolute;
   /* From the padding box, inside the transparent hit border. */
@@ -1328,7 +1334,7 @@
 }
 
 .kd-ibtn[data-accent] {
-  background: var(--kd-accent-base);
+  background: var(--kd-accent-mark);
   color: var(--kd-accent-on-mark);
 }
 
