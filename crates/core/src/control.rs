@@ -140,6 +140,10 @@ pub enum SettingsPage {
     /// the Wi-Fi tile's chevron. Windows asks for any permission it needs,
     /// not Kaleo.
     Networks,
+    /// Windows' Night light, linked from the Warm screen widget.
+    NightLight,
+    /// Windows Update: the Uptime widget's "Restart pending".
+    WindowsUpdate,
 }
 
 impl SettingsPage {
@@ -157,6 +161,8 @@ impl SettingsPage {
             Self::Home => "ms-settings:",
             Self::Ethernet => "ms-settings:network-ethernet",
             Self::Networks => "ms-availablenetworks:",
+            Self::NightLight => "ms-settings:nightlight",
+            Self::WindowsUpdate => "ms-settings:windowsupdate",
         }
     }
 }

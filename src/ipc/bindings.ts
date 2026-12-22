@@ -376,6 +376,18 @@ export const commands = {
 	pasteText: (options?: InvokeOptions) => __TAURI_INVOKE<string | null>("paste_text", undefined, options),
 	/**  The nudge a widget wants, in place of the one it had, or none. */
 	setNudge: (widget: number, nudge: NudgeView_Deserialize | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_nudge", { widget, nudge }, options),
+	readScreens: (options?: InvokeOptions) => __TAURI_INVOKE<ScreensView_Serialize | null>("read_screens", undefined, options),
+	/**  A screen's brightness, 0 to 100, by its slider in Brightness. */
+	setScreen: (id: number, percent: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_screen", { id, percent }, options),
+	readWarm: (options?: InvokeOptions) => __TAURI_INVOKE<WarmView_Serialize>("read_warm", undefined, options),
+	/**  How warm the tint is, 0 to 100. */
+	setWarmStrength: (percent: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_warm_strength", { percent }, options),
+	/**
+	 *  The hours a Warm screen widget turns the tint on, over the next days, or
+	 *  none.
+	 */
+	setEvening: (widget: number, hours: StretchView[] | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_evening", { widget, hours }, options),
+	readUptime: (history: boolean, options?: InvokeOptions) => __TAURI_INVOKE<UptimeView_Serialize | null>("read_uptime", { history }, options),
 	/**
 	 *  A right-click on a widget's tile in the dock (or the menu key on it):
 	 *  "Unpin from dock", beside the tile (`anchor`, in the dock window).
@@ -1707,6 +1719,38 @@ export type RingView = {
 	alarm: boolean,
 };
 
+/**  A screen whose brightness can be set (Brightness). */
+export type ScreenView = {
+	id: number,
+	builtIn: boolean,
+	/**  What the monitor calls itself, or empty. */
+	name: string,
+	/**  "HDMI", or empty. */
+	cable: string,
+	/**  0 to 100. */
+	percent: number,
+};
+
+export type ScreensView = ScreensView_Serialize | ScreensView_Deserialize;
+
+export type ScreensView_Deserialize = {
+	screens: ScreenView[],
+	/**
+	 *  Windows changes the brightness with the light in the room; none on a
+	 *  PC without a light sensor.
+	 */
+	adapts?: boolean | null,
+};
+
+export type ScreensView_Serialize = {
+	screens: ScreenView[],
+	/**
+	 *  Windows changes the brightness with the light in the room; none on a
+	 *  PC without a light sensor.
+	 */
+	adapts: boolean | null,
+};
+
 /**  An app in Start search's results. */
 export type SearchApp = {
 	/**
@@ -1841,7 +1885,13 @@ export type SettingsTile = "airplaneMode" |
  *  Wi-Fi's networks, behind the tile's chevron: Windows' own network
  *  flyout.
  */
-"wifi";
+"wifi" | 
+/**  The display page, where brightness is. */
+"display" | 
+/**  Windows' own Night light, which no app can switch. */
+"nightLight" | 
+/**  Windows Update, which asks for the restart. */
+"windowsUpdate";
 
 /**  Every setting the window shows, as it is saved. */
 export type SettingsView = {
@@ -1875,7 +1925,10 @@ export type SoundView = {
 	headphones: boolean,
 };
 
-/**  The PC in use from one time to another, in milliseconds since 1970. */
+/**
+ *  The PC in use, or the tint on, from one time to another, in milliseconds
+ *  since 1970.
+ */
 export type StretchView = {
 	from: number | null,
 	to: number | null,
@@ -2072,6 +2125,59 @@ export type UpdateView_Serialize = {
 	failed: UpdateFailure | null,
 };
 
+export type UptimeHistory = {
+	/**  Since it started. */
+	sleeps: number,
+	/**  When it was on in the last seven days, oldest first. */
+	on: StretchView[],
+};
+
+/**  How long Windows has run (Uptime). */
+export type UptimeView = UptimeView_Serialize | UptimeView_Deserialize;
+
+/**  How long Windows has run (Uptime). */
+export type UptimeView_Deserialize = {
+	/**  In milliseconds since 1970. */
+	since: number | null,
+	/**  An update waits for a restart. */
+	restart: boolean,
+	/**  Asked for with `history`, and none if Windows' log can't be read. */
+	history?: UptimeHistory | null,
+};
+
+/**  How long Windows has run (Uptime). */
+export type UptimeView_Serialize = {
+	/**  In milliseconds since 1970. */
+	since: number | null,
+	/**  An update waits for a restart. */
+	restart: boolean,
+	/**  Asked for with `history`, and none if Windows' log can't be read. */
+	history: UptimeHistory | null,
+};
+
+/**  Kaleo's warm tint now. */
+export type WarmView = WarmView_Serialize | WarmView_Deserialize;
+
+/**  Kaleo's warm tint now. */
+export type WarmView_Deserialize = {
+	on: boolean,
+	/**
+	 *  When its hours turn it off, in milliseconds since 1970; none without
+	 *  hours.
+	 */
+	offAt?: number | null,
+};
+
+/**  Kaleo's warm tint now. */
+export type WarmView_Serialize = {
+	on: boolean,
+	/**
+	 *  When its hours turn it off, in milliseconds since 1970; none without
+	 *  hours.
+	 */
+	offAt: number | null,
+};
+
 /**  Six hours of the forecast, further out. */
 export type WeatherBlock = WeatherBlock_Serialize | WeatherBlock_Deserialize;
 
@@ -2146,7 +2252,7 @@ export type WeatherView_Serialize = {
 };
 
 /**  A widget kind, as the UI sees it. */
-export type WidgetKind = "date" | "analogClock" | "weekNumber" | "memory" | "cpu" | "battery" | "keepAwake" | "stopwatch" | "recycleBin" | "nowPlaying" | "focus" | "weather" | "nextEvent" | "timer" | "worldClock" | "calculator" | "unitConverter" | "clock" | "alarm" | "sun" | "timeUntil" | "timeZones" | "trip" | "todos" | "quickNote" | "stickyNote" | "holidays" | "breakReminder" | "water" | "standUp" | "breathing" | "eyeRest" | "jsonFormatter" | "base64" | "uuid" | "colourPicker" | "colourCodes" | "palette" | "contrastChecker";
+export type WidgetKind = "date" | "analogClock" | "weekNumber" | "memory" | "cpu" | "battery" | "keepAwake" | "stopwatch" | "recycleBin" | "nowPlaying" | "focus" | "weather" | "nextEvent" | "timer" | "worldClock" | "calculator" | "unitConverter" | "clock" | "alarm" | "sun" | "timeUntil" | "timeZones" | "trip" | "todos" | "quickNote" | "stickyNote" | "holidays" | "breakReminder" | "water" | "standUp" | "breathing" | "eyeRest" | "jsonFormatter" | "base64" | "uuid" | "colourPicker" | "colourCodes" | "palette" | "contrastChecker" | "brightness" | "warmScreen" | "uptime";
 
 /**  A widget size: S 164 x 164, M 344 x 164, L 344 x 344 (DIP). */
 export type WidgetSize = "S" | "M" | "L";

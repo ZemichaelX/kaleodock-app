@@ -6,6 +6,7 @@ import { AlarmWidget } from "./AlarmWidget";
 import { Base64Widget } from "./Base64Widget";
 import { BreakWidget } from "./BreakWidget";
 import { BreathWidget } from "./BreathWidget";
+import { BrightnessWidget, screenName, useScreens } from "./BrightnessWidget";
 import { CalculatorWidget } from "./CalculatorWidget";
 import { ClockWidget } from "./ClockWidget";
 import { CodesWidget } from "./CodesWidget";
@@ -27,7 +28,9 @@ import { TimerWidget } from "./TimerWidget";
 import { TodosWidget } from "./TodosWidget";
 import { TripWidget } from "./TripWidget";
 import { UnitConverterWidget } from "./UnitConverterWidget";
+import { UptimeWidget } from "./UptimeWidget";
 import { UuidWidget, useUuids } from "./UuidWidget";
+import { WarmWidget, useWarm, warmWhen } from "./WarmWidget";
 import { WaterWidget } from "./WaterWidget";
 import { WorldClockWidget, worldStore } from "./WorldClockWidget";
 import { HOURS, standingHours, useUse } from "./activity";
@@ -39,6 +42,7 @@ import { marksOf, show } from "./calc";
 import { resultOf, sumStore } from "./calculator";
 import type { LocalCore } from "./core";
 import { countdownStore, leftUntil } from "./countdowns";
+import { eveningStore, nightsOf } from "./evening";
 import { eyeDay, eyeStore } from "./eyes";
 import { comingHolidays, regionOf, regionStore, useHolidays } from "./holidays";
 import { useHome } from "./home";
@@ -53,12 +57,13 @@ import { nextSun } from "./sunday";
 import { useTick } from "./ticker";
 import { change, clockOf, left, press, running, timerStore } from "./timers";
 import { amount, convert, converterStore, typed, unitOf } from "./units";
+import { sinceText, useUptime } from "./uptime";
 import { useCopied } from "./useCopied";
 import { shortUuid, uuidStore } from "./uuids";
 import { kept, todoStore, undone } from "./todos";
 import { tripStore } from "./trips";
 import { addGlass, poured, today, waterStore } from "./water";
-import { daysBetween, spanText, timeText, untilMinute } from "./when";
+import { daysBetween, midnight, spanText, timeText, untilMinute } from "./when";
 import { aheadText, homeZone, timeFormatter, zoneTime } from "./zones";
 
 /** What a tile in the dock is given: the shell's own frame draws the pill, its menu and its press. */
@@ -424,6 +429,37 @@ function ContrastTile({ id, frame }: TileProps) {
   return frame({ label: `Contrast, ${pairName(main)}, ${figure}`, children: <Shown icon="eye" figure={figure} /> });
 }
 
+function BrightnessTile({ core, frame }: TileProps) {
+  const [view] = useScreens(core, undefined);
+  const main = view?.screens[0];
+  const figure = main ? `${String(main.percent)}%` : "–";
+  return frame({ label: main ? `Brightness, ${screenName(main)}, ${figure}` : "Brightness, not known", children: <Shown icon="sun" figure={figure} /> });
+}
+
+function WarmTile({ calendar, core, frame, now: fixedNow }: TileProps) {
+  const [evening] = useStore(eveningStore, 0, undefined);
+  const [on, turn] = useWarm(core, undefined);
+  const { spot } = useHome(core.searchCities, undefined);
+  const now = useTick("minute", fixedNow);
+  const when = warmWhen(calendar, on, nightsOf(evening, spot, midnight(now)), now);
+  const figure = on ? "On" : "Off";
+  return frame({
+    label: `Warm screen ${figure.toLowerCase()}${when === undefined ? "" : on ? ` ${when}` : `, on ${when}`}. Turn ${on ? "off" : "on"}`,
+    onPress: () => {
+      turn(!on);
+    },
+    children: <Shown icon="sunset" figure={figure} words={when} />,
+  });
+}
+
+function UptimeTile({ calendar, core, frame, now: fixedNow }: TileProps) {
+  const now = useTick("minute", fixedNow);
+  const uptime = useUptime(core.readUptime, false, now, undefined);
+  if (!uptime) return frame({ label: "Uptime, not known", children: <Shown icon="history" figure="–" /> });
+  const figure = spanText(Math.max(0, now - uptime.since));
+  return frame({ label: `Uptime ${figure}, ${sinceText(calendar, uptime.since, now).toLowerCase()}`, children: <Shown icon="history" figure={figure} /> });
+}
+
 /** Every local widget in this folder, by its kind (kaleo-core widgets.rs `WidgetKind`). */
 export const LOCAL = {
   timer: {
@@ -573,6 +609,22 @@ export const LOCAL = {
     Face: ContrastWidget,
     Tile: ContrastTile,
     keeps: pairStore.prefix,
+  },
+  brightness: {
+    name: "Brightness",
+    Face: ({ size, calendar, core }) => <BrightnessWidget size={size} calendar={calendar} core={core} />,
+    Tile: BrightnessTile,
+  },
+  // One tint, so one set of hours for every widget.
+  warmScreen: {
+    name: "Warm screen",
+    Face: WarmWidget,
+    Tile: WarmTile,
+  },
+  uptime: {
+    name: "Uptime",
+    Face: ({ size, calendar, core }) => <UptimeWidget size={size} calendar={calendar} core={core} />,
+    Tile: UptimeTile,
   },
 } satisfies Record<string, LocalWidget>;
 

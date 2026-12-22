@@ -3,4 +3,7 @@
 //! own.
 
 pub mod activity;
+pub mod evening;
 pub mod ring;
+pub mod screens;
+pub mod uptime;

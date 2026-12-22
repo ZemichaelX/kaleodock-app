@@ -28,6 +28,43 @@ export interface Nudge {
   sound: boolean;
 }
 
+/** A screen whose brightness can be set. */
+export interface ScreenLevel {
+  id: number;
+  builtIn: boolean;
+  /** What the monitor calls itself, or empty. */
+  name: string;
+  /** "HDMI", or empty. */
+  cable: string;
+  /** 0 to 100. */
+  percent: number;
+}
+
+export interface Screens {
+  screens: readonly ScreenLevel[];
+  /** Windows changes the brightness with the light in the room; null on a PC without a light sensor. */
+  adapts: boolean | null;
+}
+
+/** Kaleo's warm tint now. */
+export interface Warm {
+  on: boolean;
+  /** When its hours turn it off, or null without hours. */
+  offAt: number | null;
+}
+
+/** How long Windows has run. */
+export interface Uptime {
+  since: number;
+  /** An update waits for a restart. */
+  restart: boolean;
+  /** From Windows' event log; null when it wasn't asked for or can't be read. */
+  history: { sleeps: number; on: readonly Stretch[] } | null;
+}
+
+/** A page of Windows Settings. */
+export type SettingsLink = "display" | "nightLight" | "windowsUpdate";
+
 /** What the local widgets ask of the core. Everything else they work out in the page. */
 export interface LocalCore {
   /** The widgets window takes the keyboard, so a field gets the typing. */
@@ -46,4 +83,16 @@ export interface LocalCore {
   readUse?: () => Promise<Stretch[]>;
   /** The nudge widget `id` wants, in place of the one it had, or none. */
   setNudge?: (id: number, nudge: Nudge | null) => Promise<void>;
+  /** The screens that can be dimmed, now. */
+  readScreens?: () => Promise<Screens | null>;
+  setScreen?: (id: number, percent: number) => void;
+  readWarm?: () => Promise<Warm | null>;
+  setWarm?: (on: boolean) => void;
+  /** How warm it is, 0 to 100. */
+  setWarmStrength?: (percent: number) => void;
+  /** The hours widget `id` wants the warm tint on over the next days, or none. The core keeps them, so they work while the page sleeps. */
+  setEvening?: (id: number, hours: Stretch[] | null) => Promise<void>;
+  /** `history` reads the event log too. */
+  readUptime?: (history: boolean) => Promise<Uptime | null>;
+  openSettings?: (link: SettingsLink) => void;
 }

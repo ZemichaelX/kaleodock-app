@@ -54,6 +54,9 @@ pub enum WidgetKind {
     ColourCodes,
     Palette,
     ContrastChecker,
+    Brightness,
+    WarmScreen,
+    Uptime,
 }
 
 impl WidgetKind {
@@ -100,6 +103,9 @@ impl WidgetKind {
             Self::ColourCodes => "Colour codes",
             Self::Palette => "Palette",
             Self::ContrastChecker => "Contrast checker",
+            Self::Brightness => "Brightness",
+            Self::WarmScreen => "Warm screen",
+            Self::Uptime => "Uptime",
         }
     }
 
@@ -142,11 +148,14 @@ impl WidgetKind {
                 | Self::ColourCodes
                 | Self::Palette
                 | Self::ContrastChecker
+                | Self::Brightness
+                | Self::WarmScreen
+                | Self::Uptime
         )
     }
 
     /// Every kind, in the order menus list them.
-    pub const ALL: [Self; 39] = [
+    pub const ALL: [Self; 42] = [
         Self::Date,
         Self::AnalogClock,
         Self::WeekNumber,
@@ -186,6 +195,9 @@ impl WidgetKind {
         Self::ColourCodes,
         Self::Palette,
         Self::ContrastChecker,
+        Self::Brightness,
+        Self::WarmScreen,
+        Self::Uptime,
     ];
 }
 
@@ -596,7 +608,10 @@ mod tests {
             | WidgetKind::ColourPicker
             | WidgetKind::ColourCodes
             | WidgetKind::Palette
-            | WidgetKind::ContrastChecker => 39,
+            | WidgetKind::ContrastChecker
+            | WidgetKind::Brightness
+            | WidgetKind::WarmScreen
+            | WidgetKind::Uptime => 42,
         };
         assert_eq!(WidgetKind::ALL.len(), kinds(WidgetKind::Date));
         for (at, kind) in WidgetKind::ALL.iter().enumerate() {

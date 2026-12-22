@@ -74,6 +74,7 @@ enum Message {
     Quiet,
     SetQuiet(bool, Origin),
     SetWarm(bool),
+    SetWarmStrength(u8),
 }
 
 static SENDER: OnceLock<Mutex<Sender<Message>>> = OnceLock::new();
@@ -174,6 +175,11 @@ pub fn set_quiet_auto(on: bool) {
 
 pub fn set_warm_screen(on: bool) {
     send(Message::SetWarm(on));
+}
+
+/// How warm the tint is, 0 to 100.
+pub fn set_warm_strength(percent: u8) {
+    send(Message::SetWarmStrength(percent));
 }
 
 pub fn set_mic_muted(muted: bool) {
@@ -593,6 +599,7 @@ fn switch_own(message: &Message, quiet: &Quiet, warm: &mut Warm) {
         Message::SetWarm(on) => {
             warm.set(*on);
         }
+        Message::SetWarmStrength(percent) => warm.set_strength(*percent),
         _ => {}
     }
 }

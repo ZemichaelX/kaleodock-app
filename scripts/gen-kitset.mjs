@@ -181,6 +181,9 @@ const USED = {
   "person-standing": ["line", [16, 20]],
   refresh: ["line", [16]],
   water: ["line", [16, 20]],
+  // Lane 2, batch 7
+  laptop: ["line", [16]],
+  sync: ["line", [16]],
 };
 
 // The Kitset stroke at each file size (design/kitset/README.md).

@@ -605,6 +605,33 @@ export const tauriWidgetsCore: WidgetsCore = {
     setNudge: async (id, nudge) => {
       await commands.setNudge(id, nudge);
     },
+    readScreens: () => commands.readScreens(),
+    setScreen: (id, percent) => {
+      void commands.setScreen(id, percent);
+    },
+    readWarm: () => commands.readWarm(),
+    setWarm: (on) => {
+      void commands.setWarmScreen(on);
+    },
+    setWarmStrength: (percent) => {
+      void commands.setWarmStrength(percent);
+    },
+    setEvening: async (id, hours) => {
+      await commands.setEvening(id, hours);
+    },
+    readUptime: async (history) => {
+      const view = await commands.readUptime(history);
+      if (!view) return null;
+      const kept = view.history;
+      return {
+        since: view.since ?? 0,
+        restart: view.restart,
+        history: kept && { sleeps: kept.sleeps, on: kept.on.map(({ from, to }) => ({ from: from ?? 0, to: to ?? 0 })) },
+      };
+    },
+    openSettings: (link) => {
+      void commands.openSettingsTile(link);
+    },
     takeKeyboard: () => {
       void commands.widgetsTakeKeyboard();
     },
