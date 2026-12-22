@@ -159,7 +159,7 @@ export function Editor({
         </button>
       </label>
       <span
-        className="kd-w-caption kd-on-said"
+        className="kd-w-caption kd-on-told"
         role="status"
         data-wrong={state.wrong ? "" : undefined}
         data-empty={state.said === "" ? "" : undefined}
