@@ -26,6 +26,11 @@ import { QuickNoteWidget } from "./QuickNoteWidget";
 import { SleepWidget } from "./SleepWidget";
 import { PlayedWidget } from "./PlayedWidget";
 import { QuietWidget } from "./QuietWidget";
+import { DownloadedWidget } from "./DownloadedWidget";
+import { PinnedWidget } from "./PinnedWidget";
+import { RecentWidget } from "./RecentWidget";
+import { ScreenshotWidget } from "./ScreenshotWidget";
+import { ScreenshotsWidget } from "./ScreenshotsWidget";
 import { DownloadsWidget } from "./DownloadsWidget";
 import { GamesWidget } from "./GamesWidget";
 import { SessionWidget } from "./SessionWidget";
@@ -282,6 +287,27 @@ export const LOCAL = {
   downloadQueue: {
     name: "Download queue",
     Face: ({ size, calendar, core }) => <DownloadsWidget size={size} calendar={calendar} core={core} />,
+  },
+  downloads: {
+    name: "Downloads",
+    Face: ({ size, calendar, core }) => <DownloadedWidget size={size} calendar={calendar} core={core} />,
+  },
+  screenshots: {
+    name: "Screenshots",
+    Face: ({ size, calendar, core }) => <ScreenshotsWidget size={size} calendar={calendar} core={core} />,
+  },
+  screenshot: {
+    name: "Screenshot",
+    Face: ({ size, calendar, core }) => <ScreenshotWidget size={size} calendar={calendar} core={core} />,
+  },
+  // The core keeps one list for the PC, as with the to-dos.
+  pinnedFiles: {
+    name: "Pinned files",
+    Face: ({ size, calendar, core }) => <PinnedWidget size={size} calendar={calendar} core={core} />,
+  },
+  recentFiles: {
+    name: "Recent files",
+    Face: ({ size, calendar, core }) => <RecentWidget size={size} calendar={calendar} core={core} />,
   },
 } satisfies Record<LocalKind, LocalWidget>;
 

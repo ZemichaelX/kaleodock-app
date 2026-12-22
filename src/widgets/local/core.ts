@@ -283,6 +283,53 @@ export interface Download {
   speed: number | null;
 }
 
+/** A file or folder of the user's. */
+export interface FileEntry {
+  id: string;
+  name: string;
+  folder: boolean;
+  bytes: number;
+  /** When it came, was opened or was changed, by the list it is in. */
+  at: number;
+  /** The folder it is in. */
+  place: string | null;
+  /** The app that opens it; only for a recent file. */
+  app: string | null;
+  /** What a pinned folder holds. */
+  items: number | null;
+  /** Moved, deleted, or on a drive that is away. */
+  gone: boolean;
+}
+
+/** A download a browser is still writing. */
+export interface FilePart {
+  id: string;
+  /** Null until the browser gives it one. */
+  name: string | null;
+  bytes: number;
+  /** Bytes a second. */
+  speed: number | null;
+}
+
+export interface Files {
+  /** The newest first; pinned files in the order they were pinned. */
+  files: FileEntry[];
+  coming: FilePart[];
+  today: number;
+  todayBytes: number;
+  /** The whole folder's size, once counted; not `whole` when it has too many files to count. */
+  folder: { bytes: number; whole: boolean } | null;
+  /** Windows keeps no recent files, by the user's setting. */
+  off: boolean;
+}
+
+/** A smaller copy of a picture, and the size of the real one. */
+export interface Shot {
+  url: string;
+  wide: number;
+  high: number;
+}
+
 /** What the local widgets ask of the core. Everything else they work out in the page. */
 export interface LocalCore {
   /** The widgets window takes the keyboard, so a field gets the typing. */
@@ -380,4 +427,27 @@ export interface LocalCore {
   /** Opens a store's own app, on its downloads where it can. */
   openStore?: (store: GameStore, downloads: boolean) => void;
   readDownloads?: () => Promise<Download[] | null>;
+  /** The user's own files. Only one a list gave can be opened; nothing is changed or deleted. */
+  files?: {
+    /** `count` asks for the folder's size too. */
+    downloads: (count: boolean) => Promise<Files | null>;
+    screenshots: (count: boolean) => Promise<Files | null>;
+    pinned: () => Promise<Files | null>;
+    recent: () => Promise<Files | null>;
+    /** `side` is the shorter side it is drawn at. */
+    picture: (id: string, side: number) => Promise<Shot | null>;
+    open: (id: string) => void;
+    /** Shows it in File Explorer. */
+    show: (id: string) => void;
+    /** Puts the file on the clipboard. */
+    copy: (id: string) => Promise<boolean>;
+    openFolder: (folder: "downloads" | "screenshots") => void;
+    /** Windows' own dialog, for files to pin. */
+    pick: () => void;
+    unpin: (id: string) => void;
+    /** Files were dropped on the widgets, at this place on the page. */
+    dropped: (listener: (x: number, y: number) => void) => Promise<() => void>;
+    /** Pins the files dropped last. */
+    pinDropped: () => void;
+  };
 }

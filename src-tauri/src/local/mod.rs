@@ -7,6 +7,7 @@ pub mod bluetooth;
 pub mod com;
 pub mod cover;
 pub mod evening;
+pub mod files;
 pub mod games;
 pub mod nearby;
 pub mod network;

@@ -49,6 +49,7 @@ import { leftOf, lengthText, useSleep } from "./sleep";
 import { agoText, usePlayed } from "./played";
 import { quietText, useQuiet } from "./quiet";
 import { clockOf as playedClock, gameWords, lastSession, lengthOf, useArt, useGames, useStart } from "./games";
+import { bareName, countToday, dayOrTime, shotName, useFileCopied, useFiles } from "./files";
 import { downloadWords, leftText, percentOf, useDownloads } from "./downloads";
 import { usePlaying } from "./track";
 import { Wave } from "./WaveBars";
@@ -661,6 +662,66 @@ function DownloadsTile({ calendar, core, frame }: TileProps) {
   });
 }
 
+function FilesTile({ core, frame }: TileProps) {
+  const files = useFiles(core, "downloads", undefined);
+  const coming = files?.coming.length ?? 0;
+  const figure = coming > 0 ? "Downloading" : files ? countToday(files) : "Downloads";
+  return frame({
+    label: `Downloads, ${figure}. Open the folder`,
+    onPress: () => {
+      core.files?.openFolder("downloads");
+    },
+    children: <Shown icon="download" figure={figure} />,
+  });
+}
+
+/** Screenshots opens the folder; Screenshot copies the last one. */
+function ShotsTile({ calendar, core, frame, now: fixedNow, copies }: TileProps & { copies: boolean }) {
+  const files = useFiles(core, "screenshots", undefined);
+  const now = useTick("minute", fixedNow);
+  const [copied, copy] = useFileCopied(core);
+  const [last] = files?.files ?? [];
+  const figure = copied === null ? (files ? countToday(files) : "Screenshots") : "Copied";
+  const press = !copies
+    ? () => {
+        core.files?.openFolder("screenshots");
+      }
+    : last
+      ? () => {
+          copy(last.id);
+        }
+      : undefined;
+  return frame({
+    label: `Screenshots, ${figure}${copies ? (last ? `. Copy ${shotName(calendar, last, now)}` : "") : ". Open the folder"}`,
+    ...(press && { onPress: press }),
+    children: <Shown icon="scan" figure={figure} />,
+  });
+}
+
+function PinnedTile({ core, frame }: TileProps) {
+  const count = useFiles(core, "pinned", undefined)?.files.length ?? 0;
+  const figure = count === 1 ? "1 file" : `${String(count)} files`;
+  return frame({ label: `Pinned files, ${figure}`, children: <Shown icon="pin" figure={figure} /> });
+}
+
+function RecentTile({ calendar, core, frame, now: fixedNow }: TileProps) {
+  const now = useTick("minute", fixedNow);
+  const [last] = useFiles(core, "recent", undefined)?.files ?? [];
+  if (!last) return frame({ label: "Recent files, nothing opened yet", children: <Shown icon="history" figure="No files" /> });
+  return frame({
+    label: `Recent files. Open ${last.name}, ${dayOrTime(calendar, last.at, now)}`,
+    onPress: () => {
+      core.files?.open(last.id);
+    },
+    children: (
+      <>
+        <Glyph name="history" size={20} />
+        <span className="kl-tile-song">{bareName(last)}</span>
+      </>
+    ),
+  });
+}
+
 const TILES = {
   timer: TimerTile,
   worldClock: WorldTile,
@@ -706,6 +767,11 @@ const TILES = {
   sessionTimer: SessionTile,
   gameLibrary: GamesTile,
   downloadQueue: DownloadsTile,
+  downloads: FilesTile,
+  screenshots: (props) => <ShotsTile {...props} copies={false} />,
+  screenshot: (props) => <ShotsTile {...props} copies />,
+  pinnedFiles: PinnedTile,
+  recentFiles: RecentTile,
 } satisfies Record<string, (props: TileProps) => ReactNode>;
 
 export type LocalKind = keyof typeof TILES;
