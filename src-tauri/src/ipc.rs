@@ -769,6 +769,8 @@ pub enum SettingsTile {
     WindowsUpdate,
     /// Bluetooth's devices, and where one is added.
     Bluetooth,
+    /// What fills the drives.
+    Storage,
     /// Location access, for the list of Wi-Fi networks nearby.
     Location,
 }
@@ -790,6 +792,7 @@ fn open_settings_tile(tile: SettingsTile) {
             SettingsTile::NightLight => SettingsPage::NightLight,
             SettingsTile::WindowsUpdate => SettingsPage::WindowsUpdate,
             SettingsTile::Bluetooth => SettingsPage::Bluetooth,
+            SettingsTile::Storage => SettingsPage::Storage,
             SettingsTile::Location => SettingsPage::Location,
         };
         crate::tray::open_page(page);
@@ -1304,6 +1307,13 @@ pub enum WidgetKind {
     Bluetooth,
     HeadphoneBattery,
     ControllerBattery,
+    Gpu,
+    GpuTemperature,
+    DiskSpace,
+    BatteryHealth,
+    Month,
+    QuoteOfTheDay,
+    WordOfTheDay,
     GithubStreak,
     GithubPulls,
     GithubChecks,
@@ -1380,6 +1390,13 @@ impl From<kaleo_core::widgets::WidgetKind> for WidgetKind {
             kaleo_core::widgets::WidgetKind::Bluetooth => Self::Bluetooth,
             kaleo_core::widgets::WidgetKind::HeadphoneBattery => Self::HeadphoneBattery,
             kaleo_core::widgets::WidgetKind::ControllerBattery => Self::ControllerBattery,
+            kaleo_core::widgets::WidgetKind::Gpu => Self::Gpu,
+            kaleo_core::widgets::WidgetKind::GpuTemperature => Self::GpuTemperature,
+            kaleo_core::widgets::WidgetKind::DiskSpace => Self::DiskSpace,
+            kaleo_core::widgets::WidgetKind::BatteryHealth => Self::BatteryHealth,
+            kaleo_core::widgets::WidgetKind::Month => Self::Month,
+            kaleo_core::widgets::WidgetKind::QuoteOfTheDay => Self::QuoteOfTheDay,
+            kaleo_core::widgets::WidgetKind::WordOfTheDay => Self::WordOfTheDay,
             kaleo_core::widgets::WidgetKind::Stopwatch => Self::Stopwatch,
             kaleo_core::widgets::WidgetKind::GithubStreak => Self::GithubStreak,
             kaleo_core::widgets::WidgetKind::GithubPulls => Self::GithubPulls,
@@ -1991,6 +2008,20 @@ fn read_agenda() -> AgendaView {
     #[cfg(windows)]
     {
         crate::calendar::read()
+    }
+    #[cfg(not(windows))]
+    {
+        AgendaView::default()
+    }
+}
+
+/// The events around this month, for the Month widget.
+#[tauri::command]
+#[specta::specta]
+fn read_month() -> AgendaView {
+    #[cfg(windows)]
+    {
+        crate::calendar::month()
     }
     #[cfg(not(windows))]
     {
@@ -2834,6 +2865,224 @@ async fn join_network(profile: String) -> bool {
     }
 }
 
+/// The graphics card (GPU, GPU temperature). None where its driver doesn't
+/// say.
+#[derive(Debug, Clone, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct GpuView {
+    pub name: String,
+    /// 0 to 100.
+    pub load: u8,
+    pub mhz: Option<u32>,
+    pub used_mb: u32,
+    pub memory_mb: u32,
+    /// It uses the PC's memory.
+    pub shared: bool,
+    /// In °C, now and where the card slows itself down.
+    pub heat: Option<u8>,
+    pub limit: Option<u8>,
+    /// Switched off while another card does the work.
+    pub resting: bool,
+    /// Of the most it may draw, 0 to 100.
+    pub power: Option<u8>,
+    /// Turns a minute.
+    pub fan: Option<u32>,
+    pub loads: Vec<PastView>,
+    pub heats: Vec<PastView>,
+    pub apps: Vec<GpuApp>,
+}
+
+/// A moment on a chart.
+#[derive(Debug, Clone, Copy, Serialize, specta::Type)]
+pub struct PastView {
+    /// Milliseconds ago.
+    pub ago: u32,
+    pub value: u8,
+}
+
+#[derive(Debug, Clone, Serialize, specta::Type)]
+pub struct GpuApp {
+    pub name: String,
+    /// A PNG as a data address.
+    pub icon: Option<String>,
+    pub load: u8,
+}
+
+/// None for a PC without a graphics card.
+#[derive(Debug, Clone, Serialize, specta::Type)]
+pub struct GpuReading {
+    pub card: Option<GpuView>,
+}
+
+/// Reads the counters and the driver; `apps` lists the busiest apps too.
+#[tauri::command]
+#[specta::specta]
+async fn read_gpu(apps: bool) -> GpuReading {
+    #[cfg(windows)]
+    {
+        let read = tauri::async_runtime::spawn_blocking(move || crate::local::gpu::read(apps));
+        let card = read.await.ok().flatten().map(|gpu| {
+            let past = |points: Vec<(i64, u8)>| {
+                let now = gpu.loads.last().map_or(0, |(at, _)| *at);
+                points
+                    .into_iter()
+                    .map(|(at, value)| PastView {
+                        ago: u32::try_from(now - at).unwrap_or(0),
+                        value,
+                    })
+                    .collect()
+            };
+            GpuView {
+                loads: past(gpu.loads.clone()),
+                heats: past(gpu.heats),
+                name: gpu.name,
+                load: gpu.load,
+                mhz: gpu.mhz,
+                used_mb: megabytes(gpu.used),
+                memory_mb: megabytes(gpu.memory),
+                shared: gpu.shared,
+                heat: gpu.heat.now,
+                limit: gpu.heat.limit,
+                resting: gpu.heat.resting,
+                power: gpu.power,
+                fan: gpu.fan,
+                apps: gpu
+                    .apps
+                    .into_iter()
+                    .map(|app| GpuApp {
+                        name: app.name,
+                        icon: app.icon,
+                        load: app.load,
+                    })
+                    .collect(),
+            }
+        });
+        GpuReading { card }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = apps;
+        GpuReading { card: None }
+    }
+}
+
+#[cfg(windows)]
+fn megabytes(bytes: u64) -> u32 {
+    u32::try_from(bytes >> 20).unwrap_or(u32::MAX)
+}
+
+/// A drive in the PC, Windows' own first.
+#[derive(Debug, Clone, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct DiskView {
+    /// "C:"
+    pub letter: String,
+    pub name: String,
+    pub free_mb: u32,
+    pub size_mb: u32,
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn read_disks() -> Vec<DiskView> {
+    #[cfg(windows)]
+    {
+        tauri::async_runtime::spawn_blocking(crate::local::disks::read)
+            .await
+            .unwrap_or_default()
+            .into_iter()
+            .map(|disk| DiskView {
+                letter: disk.letter,
+                name: disk.name,
+                free_mb: megabytes(disk.free),
+                size_mb: megabytes(disk.size),
+            })
+            .collect()
+    }
+    #[cfg(not(windows))]
+    Vec::new()
+}
+
+/// What is on Windows' drive.
+#[derive(Debug, Clone, Copy, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ContentsView {
+    /// In the Recycle Bin, on every drive.
+    pub bin_mb: Option<u32>,
+    /// None until the folders have been counted once.
+    pub counted: Option<CountedView>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct CountedView {
+    pub apps_mb: u32,
+    pub media_mb: u32,
+}
+
+/// Starts a slow count of the folders when the last one is hours old.
+#[tauri::command]
+#[specta::specta]
+async fn read_contents() -> Option<ContentsView> {
+    #[cfg(windows)]
+    {
+        use crate::local::disks;
+        tauri::async_runtime::spawn_blocking(|| ContentsView {
+            bin_mb: disks::bin().map(megabytes),
+            counted: disks::contents().map(|counted| CountedView {
+                apps_mb: megabytes(counted.apps),
+                media_mb: megabytes(counted.media),
+            }),
+        })
+        .await
+        .ok()
+    }
+    #[cfg(not(windows))]
+    None
+}
+
+/// None for a PC without a battery.
+#[derive(Debug, Clone, Copy, Serialize, specta::Type)]
+pub struct CapacityReading {
+    pub battery: Option<CapacityView>,
+}
+
+/// How much of its first capacity the battery holds.
+#[derive(Debug, Clone, Copy, Serialize, specta::Type)]
+pub struct CapacityView {
+    /// 0 to 100.
+    pub health: u8,
+    pub cycles: Option<u32>,
+    pub sizes: Option<SizesView>,
+}
+
+/// The battery's capacities, in thousandths of a watt-hour.
+#[derive(Debug, Clone, Copy, Serialize, specta::Type)]
+pub struct SizesView {
+    pub full: u32,
+    pub designed: u32,
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn read_capacity() -> CapacityReading {
+    #[cfg(windows)]
+    {
+        let read = tauri::async_runtime::spawn_blocking(crate::local::capacity::read);
+        let battery = read.await.ok().flatten().map(|battery| CapacityView {
+            health: battery.health,
+            cycles: battery.cycles,
+            sizes: battery.sizes.map(|sizes| SizesView {
+                full: sizes.full,
+                designed: sizes.designed,
+            }),
+        });
+        CapacityReading { battery }
+    }
+    #[cfg(not(windows))]
+    CapacityReading { battery: None }
+}
+
 /// A paired Bluetooth device.
 #[derive(Debug, Clone, Serialize, specta::Type)]
 pub struct DeviceView {
@@ -3594,6 +3843,7 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         press_media_button,
         read_weather,
         read_agenda,
+        read_month,
         connect_calendar,
         paste_calendar_link,
         remove_calendar,
@@ -3670,6 +3920,10 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         join_network,
         read_devices,
         link_device,
+        read_gpu,
+        read_disks,
+        read_contents,
+        read_capacity,
         open_dock_widget_menu,
         open_recycle_bin,
         empty_recycle_bin,

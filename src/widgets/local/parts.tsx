@@ -26,16 +26,19 @@ export function Chip({
   icon,
   state,
   accent,
+  plain,
   children,
 }: {
   icon?: GlyphName;
   state?: "ok" | "warn" | "low";
   accent?: boolean;
+  /** Only the words, without the dot. */
+  plain?: boolean;
   children: ReactNode;
 }) {
   return (
     <span className="kd-chip kd-w-label" data-state={state} data-accent={accent ? "" : undefined}>
-      {icon ? <Glyph name={icon} size={12} /> : <span className="kd-chip-dot" />}
+      {icon ? <Glyph name={icon} size={12} /> : plain ? null : <span className="kd-chip-dot" />}
       {children}
     </span>
   );
@@ -54,6 +57,7 @@ export function ChipButton({ icon, label, children, onClick }: { icon: GlyphName
 /** A text button (Figma 59:44). */
 export function TextButton({
   icon,
+  label,
   primary,
   wide,
   disabled,
@@ -61,6 +65,8 @@ export function TextButton({
   onClick,
 }: {
   icon?: GlyphName;
+  /** What it does, where its word alone does not say. */
+  label?: string;
   primary?: boolean;
   wide?: boolean;
   disabled?: boolean;
@@ -74,6 +80,8 @@ export function TextButton({
       data-primary={primary ? "" : undefined}
       data-wide={wide ? "" : undefined}
       disabled={disabled}
+      aria-label={label}
+      title={label}
       onClick={onClick}
     >
       {icon ? <Glyph name={icon} size={16} /> : null}
@@ -276,6 +284,33 @@ export function Bar({ share }: { share: number }) {
   return (
     <span className="kl-bar kl-bar-wide" aria-hidden="true">
       <span style={{ width: `${String(Math.min(1, Math.max(0, share)) * 100)}%` }} />
+    </span>
+  );
+}
+
+/** A name and its figure, at the two ends of a line. */
+export function Row({ word, value, hint }: { word: string; value: string; hint?: string | undefined }) {
+  return (
+    <span className="kl-between kl-fill" title={hint}>
+      <span className="kd-w-label">{word}</span>
+      <span className="kd-w-label kl-ink kl-digits">{value}</span>
+    </span>
+  );
+}
+
+/** A line over the time up to now, in a box 100 wide and `height` tall; `second` is a quieter one. */
+export function Chart({ line, area, second, height, from }: { line: string; area: string; second?: string; height: number; from: string }) {
+  return (
+    <span className="kl-stack kl-trace">
+      <svg className="kd-spark" viewBox={`0 0 100 ${String(height)}`} preserveAspectRatio="none" height={height} aria-hidden="true">
+        <path d={area} className="kd-spark-area" />
+        {second ? <path d={second} className="kl-trace-up" vectorEffect="non-scaling-stroke" /> : null}
+        <path d={line} className="kd-spark-line" vectorEffect="non-scaling-stroke" />
+      </svg>
+      <span className="kl-between kl-fill kd-w-caption">
+        <span>{from}</span>
+        <span>Now</span>
+      </span>
     </span>
   );
 }

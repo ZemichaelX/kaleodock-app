@@ -100,9 +100,13 @@
     "allow-read-warm",
     "allow-set-warm-screen",
     "allow-read-uptime",
+    "allow-read-month",
     "allow-read-network",
     "allow-read-radios",
     "allow-read-devices",
+    "allow-read-gpu",
+    "allow-read-disks",
+    "allow-read-capacity",
     "allow-open-settings-tile"
   ]
 }
