@@ -4,7 +4,11 @@
 
 pub mod activity;
 pub mod bluetooth;
+pub mod capacity;
+pub mod com;
+pub mod disks;
 pub mod evening;
+pub mod gpu;
 pub mod nearby;
 pub mod network;
 pub mod ring;

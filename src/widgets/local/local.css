@@ -2541,3 +2541,114 @@ button.kl-swatch:focus-visible {
 .kl-title > .kl-whole {
   flex: none;
 }
+
+/* GPU (Figma 210:638), Disk space (106:2730), Battery health (106:3252) */
+.kl-grow {
+  flex: 1 1 0;
+}
+
+.kl-lower {
+  margin-block-start: 4px;
+}
+
+.kl-whole {
+  flex: none;
+}
+
+/* A name over its figure, three side by side in wells. */
+.kl-figures {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.kl-figures > .kl-well {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 10px 12px 12px;
+}
+
+.kl-gpu-app {
+  display: grid;
+  align-items: center;
+  align-self: stretch;
+  grid-template-columns: 116px 1fr 36px;
+  gap: 8px;
+  min-height: 20px;
+}
+
+.kl-gpu-app > .kl-title {
+  gap: 8px;
+}
+
+.kl-gpu-app > .kl-bar {
+  align-self: center;
+}
+
+.kl-gpu-app > .kl-digits {
+  text-align: end;
+}
+
+/* What fills a drive: its parts are as wide as their share, with a gap that keeps like colours apart. */
+.kl-parts {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  height: 12px;
+  overflow: hidden;
+  border-radius: var(--kd-radius-pill);
+}
+
+.kl-parts > span {
+  flex: 1 1 0;
+  min-width: 2px;
+}
+
+.kl-part {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.kl-part > span {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--kd-radius-pill);
+}
+
+[data-part] {
+  background: var(--kd-accent-mark);
+}
+
+[data-part="media"] {
+  background: color-mix(in srgb, var(--kd-accent-mark) 45%, transparent);
+}
+
+[data-part="rest"] {
+  background: var(--kd-ink-tertiary);
+}
+
+[data-part="free"] {
+  background: var(--kd-fill-track);
+}
+
+.kl > .kl-body.kl-drives {
+  gap: 12px;
+}
+
+.kl > .kl-body.kl-drives[data-tight] {
+  gap: 6px;
+}
+
+.kl > .kl-body.kl-health {
+  flex-direction: row;
+  align-items: center;
+  gap: 16px;
+}
+
+.kl-health > .kl-stack:first-child {
+  flex: none;
+  width: 132px;
+}

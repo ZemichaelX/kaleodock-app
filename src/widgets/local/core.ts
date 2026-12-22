@@ -139,8 +139,70 @@ export interface Devices {
   pads: readonly (number | null)[];
 }
 
+/** A moment on a chart. */
+export interface Past {
+  /** Milliseconds ago. */
+  ago: number;
+  value: number;
+}
+
+/** The graphics card (src-tauri/src/local/gpu.rs). Null where its driver doesn't say. */
+export interface Gpu {
+  /** "GeForce RTX 3070", or empty. */
+  name: string;
+  /** 0 to 100, the busiest of its engines. */
+  load: number;
+  mhz: number | null;
+  /** Megabytes in use, and all there are. */
+  usedMb: number;
+  memoryMb: number;
+  /** It has no memory of its own and uses the PC's. */
+  shared: boolean;
+  /** In °C, now and where the card starts to slow itself down. */
+  heat: number | null;
+  limit: number | null;
+  /** Switched off while the PC's other card does the work. */
+  resting: boolean;
+  /** Of the most it may draw, 0 to 100. */
+  power: number | null;
+  /** Turns a minute. */
+  fan: number | null;
+  /** The last minute's load and the last ten minutes' heat, oldest first. */
+  loads: readonly Past[];
+  heats: readonly Past[];
+  /** The busiest apps, when asked for. The icon is a data address. */
+  apps: readonly { name: string; icon: string | null; load: number }[];
+}
+
+/** A drive in the PC (src-tauri/src/local/disks.rs), Windows' own first. */
+export interface Disk {
+  /** "C:" */
+  letter: string;
+  /** The name the user gave it, or empty. */
+  name: string;
+  freeMb: number;
+  sizeMb: number;
+}
+
+/** What is on Windows' drive. */
+export interface DiskContents {
+  /** In the Recycle Bin, on every drive. */
+  binMb: number | null;
+  /** By kind; null until the folders have been counted, which takes a minute or two. */
+  counted: { appsMb: number; mediaMb: number } | null;
+}
+
+/** How much the battery still holds (src-tauri/src/local/capacity.rs). */
+export interface Capacity {
+  /** 0 to 100. */
+  health: number;
+  cycles: number | null;
+  /** From Windows' battery report, when asked for: when it was made, thousandths of a watt-hour, and the health over the last year, oldest first. */
+  report: { at: number; full: number; designed: number; history: readonly { at: number; health: number }[] } | null;
+}
+
 /** A page of Windows Settings; "wifi" is Windows' own list of networks. */
-export type SettingsLink = "display" | "nightLight" | "windowsUpdate" | "wifi" | "bluetooth" | "location";
+export type SettingsLink = "display" | "nightLight" | "windowsUpdate" | "wifi" | "bluetooth" | "location" | "storage";
 
 /** What the local widgets ask of the core. Everything else they work out in the page. */
 export interface LocalCore {
@@ -186,4 +248,11 @@ export interface LocalCore {
   readDevices?: () => Promise<Devices | null>;
   /** Connects or disconnects headphones or a speaker; false when it can't. */
   linkDevice?: (id: number, on: boolean) => Promise<boolean>;
+  /** The graphics card; null inside in a PC without one. `apps` asks for the ones that use it too. */
+  readGpu?: (apps: boolean) => Promise<{ card: Gpu | null } | null>;
+  readDisks?: () => Promise<readonly Disk[] | null>;
+  /** Asking starts a count of the folders on Windows' drive, a few times a day at most. */
+  readContents?: () => Promise<DiskContents | null>;
+  /** The battery; null inside in a PC without one. `report` asks for Windows' report too. */
+  readCapacity?: (report: boolean) => Promise<{ battery: Capacity | null } | null>;
 }

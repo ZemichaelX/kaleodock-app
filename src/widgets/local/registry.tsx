@@ -4,6 +4,10 @@ import type { ReactNode } from "react";
 import type { CalendarView, WidgetSize } from "../../ipc/bindings";
 import { AlarmWidget } from "./AlarmWidget";
 import { Base64Widget } from "./Base64Widget";
+import { BatteryHealthWidget } from "./BatteryHealthWidget";
+import { DiskWidget } from "./DiskWidget";
+import { GpuHeatWidget } from "./GpuHeatWidget";
+import { GpuWidget } from "./GpuWidget";
 import { BluetoothWidget } from "./BluetoothWidget";
 import { BreakWidget } from "./BreakWidget";
 import { BreathWidget } from "./BreathWidget";
@@ -228,6 +232,22 @@ export const LOCAL = {
   controllerBattery: {
     name: "Controller battery",
     Face: ({ size, core }) => <ControllerWidget size={size} core={core} />,
+  },
+  gpu: {
+    name: "GPU",
+    Face: ({ size, calendar, core }) => <GpuWidget size={size} calendar={calendar} core={core} />,
+  },
+  gpuTemperature: {
+    name: "GPU temperature",
+    Face: ({ size, calendar, core }) => <GpuHeatWidget size={size} calendar={calendar} core={core} />,
+  },
+  diskSpace: {
+    name: "Disk space",
+    Face: ({ size, calendar, core }) => <DiskWidget size={size} calendar={calendar} core={core} />,
+  },
+  batteryHealth: {
+    name: "Battery health",
+    Face: ({ size, calendar, core }) => <BatteryHealthWidget size={size} calendar={calendar} core={core} />,
   },
 } satisfies Record<LocalKind, LocalWidget>;
 
