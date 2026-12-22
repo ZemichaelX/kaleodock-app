@@ -42,6 +42,8 @@ mod menu;
 #[cfg(windows)]
 mod now_playing;
 #[cfg(windows)]
+mod page_crash;
+#[cfg(windows)]
 mod panel;
 #[cfg(windows)]
 mod popups;

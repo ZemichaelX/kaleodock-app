@@ -8,9 +8,13 @@
 //! [`plan::HIDDEN_FOR`], or the dock covered and the PC untouched for
 //! [`plan::QUIET_FOR`]), nothing is open on the dock, and the process has
 //! grown [`plan::RECYCLE_ABOVE`] past where it settled, every page goes to
-//! `about:blank`. The old process then holds no page and exits; each page
-//! loads again in a new one and asks the core for its state, as on any
-//! load. Windows stay shown or hidden as they were.
+//! `about:blank` and the app ends the old process. Leaving alone never ends
+//! it: a blank page stays in the process it left, and with one shared
+//! renderer (`dock::SHARED_RENDERER`) there is no other to move to. Each
+//! page then loads again in a new process and asks the core for its state,
+//! as on any load. Windows stay shown or hidden as they were. WebView2
+//! reports the ended process to every web view; `page_crash` leaves those
+//! reports to the recycle ([`ended_by_us`]).
 //!
 //! If the dock comes back in sight meanwhile, the recycle still finishes
 //! (the old process usually exits within [`plan::SEEN_GRACE`]), and what
@@ -326,20 +330,26 @@ async fn recycle(app: &AppHandle, overrides: Overrides) -> Result<(), &'static s
 
     let started = Instant::now();
     let (tell, told) = mpsc::unbounded_channel();
+    let (end, ending) = std::sync::mpsc::channel();
     // The kernel wait holds the old processes' handles from here, so a
     // process id used again later can't be mistaken for them.
-    watch_exit(&old, tell.clone())?;
+    watch_exit(&old, tell.clone(), ending)?;
     *BACK.lock().unwrap_or_else(PoisonError::into_inner) = Some(tell);
     let on_ui = app.clone();
     let blanked = on_main(app, move || blank_all(&on_ui), UI_WAIT).await;
     let waited = match blanked {
-        // In sight already (it came back before the wait was set up): the
-        // shorter wait from the start. The bench's any-sight runs are in
-        // sight throughout and wait as if not.
+        // Every page has left: the old process ends. In sight already (it
+        // came back before the wait was set up): the shorter wait from the
+        // start. The bench's any-sight runs are in sight throughout and
+        // wait as if not.
         Some(()) => {
+            *ENDED_AT.lock().unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
+            let _ = end.send(());
             let seen = !overrides.any_sight && !sight_now().0.unseen();
             Some(wait_gone(told, seen).await)
         }
+        // The pages may not have left: the process isn't ended (dropping
+        // `end` lets the wait go).
         None => None,
     };
     BACK.lock().unwrap_or_else(PoisonError::into_inner).take();
@@ -561,19 +571,43 @@ fn committed(pids: &[u32]) -> Option<u64> {
     Some(total)
 }
 
-/// Tells `tell` once every process in `pids` has exited, or never if one
-/// is still there after [`plan::GONE_WITHIN`] and a little. A kernel wait
-/// on a thread of its own, which ends with it.
-fn watch_exit(pids: &[u32], tell: mpsc::UnboundedSender<Ended>) -> Result<(), &'static str> {
+/// When the recycle last ended the page process itself.
+static ENDED_AT: Mutex<Option<Instant>> = Mutex::new(None);
+
+/// Whether the recycle ended the page process lately, so a report of it
+/// ending is the recycle's own.
+pub fn ended_by_us() -> bool {
+    ENDED_AT
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .is_some_and(|at| at.elapsed() < plan::GONE_WITHIN * 2)
+}
+
+/// The exit code the old page process is ended with: Chromium's "killed",
+/// so WebView2 reports it as ended, not crashed.
+const ENDED_CODE: u32 = 1;
+
+/// Once `ending` says every page has left, ends every process in `pids`,
+/// then tells `tell` once all have exited, or never if one is still there
+/// after [`plan::GONE_WITHIN`] and a little. If `ending` is dropped unsent,
+/// nothing is ended. A kernel wait on a thread of its own, which ends with
+/// it.
+fn watch_exit(
+    pids: &[u32],
+    tell: mpsc::UnboundedSender<Ended>,
+    ending: std::sync::mpsc::Receiver<()>,
+) -> Result<(), &'static str> {
     use windows::Win32::Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0};
     use windows::Win32::System::Threading::{
-        OpenProcess, PROCESS_SYNCHRONIZE, WaitForMultipleObjects,
+        OpenProcess, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, TerminateProcess,
+        WaitForMultipleObjects,
     };
 
     let mut handles = Vec::new();
     for &pid in pids {
-        // SAFETY: opens a process by id to wait on only; closed below.
-        let Ok(handle) = (unsafe { OpenProcess(PROCESS_SYNCHRONIZE, false, pid) }) else {
+        // SAFETY: opens a process by id to wait on and end; closed below.
+        let opened = unsafe { OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_TERMINATE, false, pid) };
+        let Ok(handle) = opened else {
             close_all(&handles);
             return Err("the page process can't be watched");
         };
@@ -588,11 +622,21 @@ fn watch_exit(pids: &[u32], tell: mpsc::UnboundedSender<Ended>) -> Result<(), &'
                 .iter()
                 .map(|handle| HANDLE(*handle as *mut _))
                 .collect();
-            // SAFETY: every handle is open (opened above) until the loop
-            // below closes it.
-            let result = unsafe { WaitForMultipleObjects(&waited, true, wait) };
-            if result == WAIT_OBJECT_0 {
-                let _ = tell.send(Ended::Gone);
+            if ending.recv().is_ok() {
+                for &handle in &waited {
+                    // SAFETY: the handle is open (opened above, with the
+                    // right to end the process) until the loop below
+                    // closes it.
+                    if let Err(err) = unsafe { TerminateProcess(handle, ENDED_CODE) } {
+                        warn!(%err, "memory: the old page process could not be ended");
+                    }
+                }
+                // SAFETY: every handle is open (opened above) until the
+                // loop below closes it.
+                let result = unsafe { WaitForMultipleObjects(&waited, true, wait) };
+                if result == WAIT_OBJECT_0 {
+                    let _ = tell.send(Ended::Gone);
+                }
             }
             for handle in waited {
                 // SAFETY: each handle is ours and closed once.
