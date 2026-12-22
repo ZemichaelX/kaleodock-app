@@ -13,8 +13,9 @@ use windows::Win32::System::Ole::{
 };
 use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
 use windows::Win32::UI::Shell::{
-    BHID_DataObject, FOS_ALLOWMULTISELECT, FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FileOpenDialog,
-    IFileOpenDialog, IShellItem, SHCreateItemFromParsingName, SIGDN_FILESYSPATH,
+    BHID_DataObject, FILEOPENDIALOGOPTIONS, FOS_ALLOWMULTISELECT, FOS_FILEMUSTEXIST,
+    FOS_FORCEFILESYSTEM, FOS_PICKFOLDERS, FileOpenDialog, IFileOpenDialog, IShellItem,
+    SHCreateItemFromParsingName, SIGDN_FILESYSPATH,
 };
 use windows::core::{HSTRING, PCWSTR, w};
 
@@ -153,7 +154,7 @@ pub fn pin_dropped() {
 /// Lets the user pick files in Windows' own dialog, and pins them.
 pub fn pin_picked() {
     let _com = Com::enter();
-    match pick(w!("Pin files"), w!("Pin"), true, &[]) {
+    match pick(w!("Pin files"), w!("Pin"), FOS_ALLOWMULTISELECT, &[]) {
         Ok(paths) => pins::add(paths),
         // Cancel is an error to Windows.
         Err(err) => tracing::debug!(%err, "pinned files: none picked"),
@@ -168,25 +169,31 @@ pub fn pick_picture() -> windows::core::Result<Option<PathBuf>> {
             "*.png;*.jpg;*.jpeg;*.jfif;*.webp;*.bmp;*.gif;*.tif;*.tiff;*.heic;*.heif;*.avif;*.ico"
         ),
     }];
-    let paths = pick(w!("Pick a reference image"), w!("Use"), false, &kinds)?;
+    let paths = pick(
+        w!("Pick a reference image"),
+        w!("Use"),
+        FILEOPENDIALOGOPTIONS(0),
+        &kinds,
+    )?;
+    Ok(paths.into_iter().next())
+}
+
+/// Lets the user pick a folder; an error when they pick none.
+pub fn pick_folder() -> windows::core::Result<Option<PathBuf>> {
+    let paths = pick(w!("Watch a folder"), w!("Watch"), FOS_PICKFOLDERS, &[])?;
     Ok(paths.into_iter().next())
 }
 
 fn pick(
     title: PCWSTR,
     does: PCWSTR,
-    many: bool,
+    how: FILEOPENDIALOGOPTIONS,
     kinds: &[COMDLG_FILTERSPEC],
 ) -> windows::core::Result<Vec<PathBuf>> {
     // SAFETY: plain creation on a thread with COM.
     let dialog: IFileOpenDialog =
         unsafe { CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER) }?;
-    let options = FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST;
-    let options = if many {
-        options | FOS_ALLOWMULTISELECT
-    } else {
-        options
-    };
+    let options = FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST | how;
     // SAFETY: a live dialog.
     unsafe { dialog.SetOptions(options) }?;
     // SAFETY: a static string.

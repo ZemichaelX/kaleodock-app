@@ -8,6 +8,7 @@ pub mod com;
 pub mod cover;
 pub mod docker;
 pub mod evening;
+pub mod exports;
 pub mod files;
 pub mod find;
 pub mod games;

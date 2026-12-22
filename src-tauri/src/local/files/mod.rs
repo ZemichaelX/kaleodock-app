@@ -23,8 +23,8 @@ use std::time::SystemTime;
 
 #[cfg(windows)]
 pub use act::{
-    copy, dropped, open, open_folder, pick_picture, picture, pin_dropped, pin_picked, show,
-    take_dropped, unpin,
+    copy, dropped, open, open_folder, pick_folder, pick_picture, picture, pin_dropped, pin_picked,
+    show, take_dropped, unpin,
 };
 #[cfg(windows)]
 pub use found::{known, read};
@@ -249,7 +249,7 @@ fn is_own(path: &Path, profile: &Path) -> bool {
         .is_some_and(|rest| !rest.is_empty() && !rest.starts_with("appdata\\"))
 }
 
-fn ms(at: std::io::Result<SystemTime>) -> i64 {
+pub fn ms(at: std::io::Result<SystemTime>) -> i64 {
     at.ok()
         .and_then(|at| at.duration_since(SystemTime::UNIX_EPOCH).ok())
         .and_then(|since| i64::try_from(since.as_millis()).ok())

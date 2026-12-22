@@ -301,6 +301,29 @@ export interface FileEntry {
   gone: boolean;
 }
 
+/** A file that an app writes, or wrote today, in a watched folder. */
+export interface Export {
+  id: number;
+  name: string;
+  bytes: number;
+  /** Bytes a second; null until it can be told. */
+  speed: number | null;
+  /** Paused: not grown for ten seconds, and still open. */
+  state: "writing" | "paused" | "done";
+  started: number;
+  /** 0 until it is done. */
+  ended: number;
+  /** Done, and the user has seen it. */
+  dismissed: boolean;
+}
+
+export interface ExportFolder {
+  id: string;
+  name: string;
+  /** Moved, deleted, or on a drive that is away. */
+  gone: boolean;
+}
+
 /** A download a browser is still writing. */
 export interface FilePart {
   id: string;
@@ -532,6 +555,19 @@ export interface LocalCore {
     measure: () => void;
     /** The shortcut on or off; whether it works now. */
     arm: (on: boolean) => Promise<boolean>;
+  };
+  exports?: {
+    /** Those being written first, the newest first. */
+    read: () => Promise<readonly Export[]>;
+    /** Hears of a file or a folder that changed. */
+    listen: (listener: (exports: readonly Export[]) => void) => Promise<() => void>;
+    folders: () => Promise<readonly ExportFolder[]>;
+    /** Windows' own dialog. */
+    addFolder: () => Promise<void>;
+    removeFolder: (id: string) => Promise<void>;
+    /** In its folder; with null the first folder that is watched. */
+    show: (id: number | null) => void;
+    dismiss: (id: number) => void;
   };
   reference?: {
     read: () => Promise<Reference | null>;
