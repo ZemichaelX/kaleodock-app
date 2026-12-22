@@ -63,6 +63,10 @@ import { Wave } from "./WaveBars";
 import type { WaveBox } from "./wave";
 import { Swatch } from "./Swatch";
 import { usePicks } from "./usePicks";
+import { AppIcon } from "./AppIcon";
+import { commandOf, commandStore, useCommands } from "./commands";
+import { launchStore, shownApps, useApps } from "./launcher";
+import { hoursText, todayTimes, useUsage } from "./usage";
 import "./tiles.css";
 
 /** What a tile in the dock is given: the shell's own frame draws the pill, its menu and its press. */
@@ -789,6 +793,99 @@ function RecentTile({ calendar, core, frame, now: fixedNow }: TileProps) {
   });
 }
 
+/** How many buttons a tile with several has room for. */
+const BUTTONS = 3;
+
+function LauncherTile({ id, core, frame, now: fixedNow }: TileProps) {
+  const { list, usage, now } = useApps(core, undefined, fixedNow);
+  const [launch] = useStore(launchStore, id, undefined);
+  const shown = shownApps(launch, list ?? [], usage, now).slice(0, BUTTONS);
+  return frame({
+    label: "Quick launcher",
+    children: (
+      <>
+        <Glyph name="grid" size={20} />
+        {shown.map((app) => (
+          <button
+            key={app.id}
+            type="button"
+            className="dock-w-play kl-tile-play kl-tile-launch"
+            aria-label={`Open ${app.name}`}
+            title={app.name}
+            onClick={(event) => {
+              event.stopPropagation();
+              core.apps?.open(app.id);
+            }}
+          >
+            <AppIcon core={core} app={app} px={20} />
+          </button>
+        ))}
+      </>
+    ),
+  });
+}
+
+function SearchTile({ core, frame }: TileProps) {
+  const [inside, setInside] = useState<HTMLSpanElement | null>(null);
+  return frame({
+    label: "Search",
+    onPress: () => {
+      const tile = inside?.closest("button") ?? inside?.parentElement;
+      if (tile) core.openSearch?.(tile);
+    },
+    children: (
+      <>
+        <Glyph name="search" size={20} />
+        <span ref={setInside} className="dock-w-figure">
+          Search
+        </span>
+      </>
+    ),
+  });
+}
+
+function CommandsTile({ id, core, frame }: TileProps) {
+  const [picked] = useStore(commandStore, id, undefined);
+  const { state, press } = useCommands(core, picked.slice(0, BUTTONS), undefined);
+  return frame({
+    label: "Commands",
+    children: (
+      <>
+        <Glyph name="grid" size={20} />
+        {picked
+          .slice(0, BUTTONS)
+          .map(commandOf)
+          .map(({ key, name, icon }) => {
+            const { on, asks, said } = state(key);
+            return (
+              <button
+                key={key}
+                type="button"
+                className="dock-w-play kl-tile-play kl-tile-launch"
+                aria-label={asks ? "Empty the Recycle Bin for good? Press again" : name}
+                aria-pressed={on || undefined}
+                title={asks ? "Press again to empty the Recycle Bin for good" : name}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  press(key);
+                }}
+              >
+                {asks ? <span className="dock-w-label">Sure?</span> : <Glyph name={said === "Done" ? "check" : said ? "close" : icon} size={20} />}
+              </button>
+            );
+          })}
+      </>
+    ),
+  });
+}
+
+function ScreenTimeTile({ calendar, core, frame, now: fixedNow }: TileProps) {
+  const { usage, now } = useUsage(core, undefined, fixedNow);
+  const total = usage ? todayTimes(usage, now, calendar.locale, (ms) => timeText(calendar, ms), "short").total : 0;
+  const figure = hoursText(total);
+  return frame({ label: `Screen time today, ${figure}`, children: <Shown icon="monitor" figure={figure} /> });
+}
+
 const TILES = {
   timer: TimerTile,
   worldClock: WorldTile,
@@ -846,6 +943,10 @@ const TILES = {
   screenshot: (props) => <ShotsTile {...props} copies />,
   pinnedFiles: PinnedTile,
   recentFiles: RecentTile,
+  quickLauncher: LauncherTile,
+  search: SearchTile,
+  commands: CommandsTile,
+  screenTime: ScreenTimeTile,
 } satisfies Record<string, (props: TileProps) => ReactNode>;
 
 export type LocalKind = keyof typeof TILES;

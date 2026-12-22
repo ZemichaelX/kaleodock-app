@@ -24,7 +24,7 @@ use std::time::SystemTime;
 #[cfg(windows)]
 pub use act::{copy, dropped, open, open_folder, picture, pin_dropped, pin_picked, show, unpin};
 #[cfg(windows)]
-pub use found::read;
+pub use found::{known, read};
 
 const MINUTE: i64 = 60_000;
 
@@ -228,7 +228,7 @@ const PROGRAMS: [&str; 24] = [
     "cpl",
 ];
 
-fn is_program(path: &Path) -> bool {
+pub fn is_program(path: &Path) -> bool {
     path.extension()
         .and_then(|end| end.to_str())
         .is_some_and(|end| PROGRAMS.iter().any(|one| end.eq_ignore_ascii_case(one)))

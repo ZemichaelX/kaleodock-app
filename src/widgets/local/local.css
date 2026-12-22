@@ -3531,3 +3531,301 @@ button.kl-swatch:focus-visible {
 .kl-head > .kl-note {
   margin-block: -3px;
 }
+
+/* Quick launcher (Figma 213:1564) and Commands (471:46440). */
+.kl-launches {
+  display: grid;
+  flex: none;
+  gap: 8px;
+  grid-template-columns: repeat(4, 1fr);
+}
+
+.kl[data-size="S"] > .kl-launches {
+  grid-template-columns: repeat(2, 1fr);
+}
+
+.kl-launch {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* Half the gap on each side is the name's too: "Do not disturb" needs it. */
+.kl-launch > .kl-cut {
+  max-width: calc(100% + 8px);
+  margin-inline: -4px;
+  color: var(--kd-ink-primary);
+}
+
+.kl-launch-tile {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  align-self: stretch;
+  height: 40px;
+  border-radius: 12px;
+  background: var(--kd-fill-well);
+  color: var(--kd-ink-primary);
+}
+
+.kl[data-size="S"] .kl-launch-tile {
+  height: 44px;
+}
+
+.kl[data-size="L"] .kl-launch-tile {
+  height: 56px;
+}
+
+.kl-launch[data-busy] .kl-app-face {
+  opacity: 0.5;
+}
+
+.kl-launch[aria-pressed="true"] .kl-launch-tile,
+.kl-launch[data-asks] .kl-launch-tile {
+  background: var(--kd-accent-tile);
+  color: var(--kd-accent-on-tile);
+}
+
+.kl-launch[data-asks] .kl-launch-tile > span {
+  color: inherit;
+}
+
+.kl.kl-launcher-l {
+  gap: 12px;
+}
+
+/* A list with ticks, to pick what stands in a widget. */
+.kl-pick.kl-ticks {
+  gap: 8px;
+}
+
+.kl-tick {
+  flex: none;
+  justify-content: flex-start;
+}
+
+.kl-tick > .kl-choice-name {
+  flex: 1 1 0;
+  text-align: start;
+  white-space: nowrap;
+}
+
+.kl-tick > .kd-icon,
+.kl-tick > .kl-app-face {
+  flex: none;
+}
+
+.kl-tick[aria-checked="true"] > .kd-icon:last-child {
+  color: var(--kd-accent-mark);
+}
+
+.kl-tick:disabled {
+  opacity: 0.4;
+}
+
+/* Search (Figma 213:2677). */
+.kl-finder {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+}
+
+.kl-finder[data-all],
+.kl-launcher-l > .kl-finder {
+  gap: 12px;
+}
+
+.kl-search.kl-find {
+  height: 36px;
+  padding: 0 12px;
+  gap: 8px;
+}
+
+.kl-plain.kl-find-big {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  gap: 8px;
+  max-height: 80px;
+  padding: 0 12px;
+  border: 1px solid var(--kd-page-line);
+  background: var(--kd-fill-well);
+}
+
+.kl-founds {
+  gap: 8px;
+}
+
+.kl-found-part {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-self: stretch;
+  min-width: 0;
+}
+
+.kl-found-part > .kd-w-label,
+.kl-found-part > .kl-between {
+  margin-block-end: 4px;
+}
+
+.kl-found-row {
+  display: flex;
+  flex: none;
+  align-items: center;
+  align-self: stretch;
+  gap: 8px;
+  height: 42px;
+  min-width: 0;
+  padding: 0 8px;
+}
+
+.kl-found-row[data-small] {
+  height: 24px;
+  padding: 0 4px;
+}
+
+.kl-found-row[data-active] {
+  background: var(--kd-fill-well-strong);
+}
+
+.kl-found-row > .kd-icon {
+  flex: none;
+}
+
+.kl-found-tile {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--kd-fill-well);
+  color: var(--kd-accent-mark);
+}
+
+.kl-found-words {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.kl-found-row[data-small] > .kl-found-words {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.kl-found-row[data-small] .kl-found-place {
+  flex: none;
+  max-width: 40%;
+}
+
+/* At S the name needs the whole row. */
+.kl[data-size="S"] .kl-found-place {
+  display: none;
+}
+
+/* Screen time (Figma 101:739). */
+.kl.kl-times-m {
+  flex-direction: row;
+  gap: 16px;
+}
+
+.kl-times-left {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  justify-content: space-between;
+  min-width: 124px;
+}
+
+.kl-times-left .kd-chip {
+  margin-block-start: 4px;
+}
+
+.kl-times {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  align-self: stretch;
+  gap: 10px;
+  min-width: 0;
+}
+
+.kl-times-m > .kl-times {
+  justify-content: center;
+}
+
+.kl-times-m > .kl-say {
+  align-self: center;
+}
+
+.kl-screen-time > .kl-times {
+  flex: none;
+}
+
+.kl-times-top {
+  margin-block-start: 6px;
+}
+
+.kl-times > span {
+  display: grid;
+  align-items: center;
+  gap: 8px;
+  height: 16px;
+  grid-template-columns: 64px minmax(0, 1fr) 48px;
+}
+
+.kl-times-m > .kl-times > span {
+  grid-template-columns: 58px minmax(0, 1fr) 46px;
+}
+
+.kl-times > span > .kl-bar {
+  align-self: center;
+}
+
+.kl-times > span > .kl-digits {
+  text-align: end;
+  white-space: nowrap;
+}
+
+.kl.kl-screen-time {
+  gap: 12px;
+}
+
+.kl-times-bars {
+  display: flex;
+  align-items: flex-end;
+  align-self: stretch;
+  gap: 4px;
+  height: 52px;
+}
+
+.kl-times-bars > span {
+  flex: 1 1 0;
+  border-radius: 4px;
+  background: var(--kd-fill-track);
+}
+
+.kl-times-bars > span[data-now] {
+  background: var(--kd-accent-mark);
+}
+
+.kl-times-words {
+  position: relative;
+  display: flex;
+  align-self: stretch;
+  justify-content: space-between;
+}
+
+.kl-times-words > span[style] {
+  position: absolute;
+}

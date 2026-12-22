@@ -33,6 +33,13 @@ import { QuoteWidget } from "./QuoteWidget";
 import { SleepWidget } from "./SleepWidget";
 import { PlayedWidget } from "./PlayedWidget";
 import { QuietWidget } from "./QuietWidget";
+import { CommandsWidget } from "./CommandsWidget";
+import { LauncherWidget } from "./LauncherWidget";
+import { ScreenTimeWidget } from "./ScreenTimeWidget";
+import { SearchWidget } from "./SearchWidget";
+import { commandStore } from "./commands";
+import { launchStore } from "./launcher";
+import { searchStore } from "./search";
 import { DownloadedWidget } from "./DownloadedWidget";
 import { PinnedWidget } from "./PinnedWidget";
 import { RecentWidget } from "./RecentWidget";
@@ -361,6 +368,26 @@ export const LOCAL = {
   recentFiles: {
     name: "Recent files",
     Face: ({ size, calendar, core }) => <RecentWidget size={size} calendar={calendar} core={core} />,
+  },
+  quickLauncher: {
+    name: "Quick launcher",
+    Face: ({ id, size, core }) => <LauncherWidget id={id} size={size} core={core} />,
+    keeps: launchStore.prefix,
+  },
+  search: {
+    name: "Search",
+    Face: ({ id, size, core }) => <SearchWidget id={id} size={size} core={core} />,
+    keeps: searchStore.prefix,
+  },
+  commands: {
+    name: "Commands",
+    Face: ({ id, size, core }) => <CommandsWidget id={id} size={size} core={core} />,
+    keeps: commandStore.prefix,
+  },
+  // The core keeps the times, and forgets them with the last widget that needs them.
+  screenTime: {
+    name: "Screen time",
+    Face: ({ size, calendar, core }) => <ScreenTimeWidget size={size} calendar={calendar} core={core} />,
   },
 } satisfies Record<LocalKind, LocalWidget>;
 
