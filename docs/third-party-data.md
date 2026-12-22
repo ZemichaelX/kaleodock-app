@@ -59,3 +59,10 @@ What the app carries or fetches that someone else made, and the terms.
 - What is sent: the address, and a User-Agent with product contacts only. Always over https, no cookies.
 - The list of feeds and links stays on this PC, in the widget's own storage. It is never logged.
 - quick-xml (reads the feeds): MIT.
+
+## The user's calendar (Next event, Calendar - Today, Week agenda, Join meeting)
+
+- What it is: the secret iCal address of the user's own calendar, which they paste. Google Calendar and Outlook both offer one. No sign-in, no key, no API.
+- What the app reads: the events of the next week, with their titles, times, places, notes, call links, and the names and answers of the people who were asked. All of it stays on the PC. The address and the events are never logged.
+- How often: every 15 minutes while a calendar is set, whichever widget or Island face shows it. Removing the calendar stops it.
+- Calls: the app looks for a link of a known call service (Google Meet, Zoom, Teams, Webex and others) in the event, and opens it in the browser when the user presses Join. It calls none of those services, shows no logo of theirs, and doesn't know who is in a call.

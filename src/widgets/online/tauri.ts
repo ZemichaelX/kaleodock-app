@@ -62,6 +62,22 @@ export const tauriOnlineCore: OnlineCore = {
     },
     backOnline: () => commands.feedBackOnline(),
   },
+  meetings: {
+    read: () => commands.readAgenda(),
+    listen: (listener) =>
+      events.agendaChanged.listen((event) => {
+        listener(event.payload);
+      }),
+    connect: (link) => commands.connectCalendar(link),
+    paste: () => commands.pasteCalendarLink(),
+    remove: () => commands.removeCalendar(),
+    takeKeyboard: () => {
+      void commands.widgetsTakeKeyboard();
+    },
+    open: (link) => {
+      void commands.feedOpen(link);
+    },
+  },
   weather: {
     read: (latitude, longitude) => commands.readWeather(latitude, longitude),
     search: (query) => commands.searchCities(query),

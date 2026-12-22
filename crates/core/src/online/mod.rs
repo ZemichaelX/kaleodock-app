@@ -28,6 +28,7 @@ pub mod github;
 pub mod github_service;
 pub mod github_views;
 pub mod kinds;
+pub mod meeting;
 pub mod obs;
 pub mod obs_service;
 pub mod obs_track;

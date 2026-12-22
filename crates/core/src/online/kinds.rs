@@ -59,6 +59,9 @@ pub const fn ready(kind: WidgetKind) -> bool {
             | K::FiveDayForecast
             | K::UvIndex
             | K::Wind
+            | K::CalendarToday
+            | K::WeekAgenda
+            | K::JoinMeeting
     )
 }
 

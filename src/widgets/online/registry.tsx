@@ -8,6 +8,7 @@ import { DroppedFramesWidget } from "./DroppedFramesWidget";
 import { ExchangeRatesWidget } from "./ExchangeRatesWidget";
 import { HeadlinesWidget } from "./HeadlinesWidget";
 import { HourlyWidget } from "./HourlyWidget";
+import { JoinWidget } from "./JoinWidget";
 import { LiveTimerWidget } from "./LiveTimerWidget";
 import { PullsWidget } from "./PullsWidget";
 import { ReadLaterWidget } from "./ReadLaterWidget";
@@ -15,8 +16,11 @@ import { RecordingWidget } from "./RecordingWidget";
 import { RssWidget } from "./RssWidget";
 import { StarsWidget } from "./StarsWidget";
 import { StreakWidget } from "./StreakWidget";
+import { TodayWidget } from "./TodayWidget";
 import { UvWidget } from "./UvWidget";
+import { WeekAgendaWidget } from "./WeekAgendaWidget";
 import { WindWidget } from "./WindWidget";
+import { JoinTile, TodayTile, WeekAgendaTile } from "./agendaTiles";
 import type { OnlineCore } from "./core";
 import { HeadlinesTile, ReadLaterTile, RssTile } from "./feedTiles";
 import { DaysTile, HourlyTile, UvTile, WindTile } from "./forecastTiles";
@@ -135,9 +139,21 @@ export const ONLINE = {
     Face: ({ core, ...face }) => <WindWidget {...face} core={core.weather} />,
     Tile: WindTile,
   },
-  calendarToday: { name: "Calendar - Today" },
-  weekAgenda: { name: "Week agenda" },
-  joinMeeting: { name: "Join meeting" },
+  calendarToday: {
+    name: "Calendar - Today",
+    Face: ({ core, ...face }) => <TodayWidget {...face} core={core.meetings} />,
+    Tile: TodayTile,
+  },
+  weekAgenda: {
+    name: "Week agenda",
+    Face: ({ core, ...face }) => <WeekAgendaWidget {...face} core={core.meetings} />,
+    Tile: WeekAgendaTile,
+  },
+  joinMeeting: {
+    name: "Join meeting",
+    Face: ({ core, ...face }) => <JoinWidget {...face} core={core.meetings} />,
+    Tile: JoinTile,
+  },
   latency: { name: "Latency" },
   buildStatus: { name: "Build status" },
 } satisfies Record<string, Entry>;

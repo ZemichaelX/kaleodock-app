@@ -1540,3 +1540,495 @@ input.kd-on-amount[class*="kd-w-display"] {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* The calendar widgets: Calendar - Today (Figma 63:1596), Week agenda
+   (198:1268) and Join meeting (196:4821). Their empty state and link form
+   are Next event's (widgets.css). */
+.kd-on-accent {
+  color: var(--kd-accent-text);
+}
+
+.kd-on-upper {
+  text-transform: uppercase;
+}
+
+.kd-on-head > .kd-w-label.kd-on-end {
+  flex: none;
+  margin-left: auto;
+}
+
+.kd-on-dot8 {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-top: 5px;
+  border-radius: 50%;
+  background: var(--kd-accent-mark);
+}
+
+.kd-on-date {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-start;
+  align-self: flex-start;
+  gap: 4px;
+  margin: -2px -4px;
+  padding: 2px 4px;
+  border: none;
+  border-radius: var(--kd-radius-inner-s);
+  background: none;
+  color: var(--kd-ink-primary);
+  text-align: start;
+  cursor: default;
+}
+
+.kd-on-date:hover {
+  background: var(--kd-fill-well);
+}
+
+.kd-on-date:focus-visible,
+.kd-on-agenda:focus-visible {
+  outline: 2px solid var(--kd-accent-mark);
+  outline-offset: 1px;
+}
+
+.kd-on-lines[data-lines="2"] {
+  -webkit-line-clamp: 2;
+}
+
+.kd-on-today-s {
+  display: flex;
+  gap: 8px;
+}
+
+.kd-on-today-m {
+  display: flex;
+  flex: 1 0 0;
+  gap: 16px;
+  min-height: 0;
+}
+
+.kd-on-today-date {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-end;
+  gap: 4px;
+  width: 64px;
+}
+
+.kd-on-today-date > * {
+  max-width: 100%;
+}
+
+.kd-on-today-list {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.kd-on-bar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-left: 11px;
+}
+
+.kd-on-bar::before {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  border-radius: var(--kd-radius-pill);
+  background: var(--kd-accent-mark);
+  content: "";
+}
+
+.kd-on-foot[data-top] {
+  align-items: flex-start;
+}
+
+.kd-on-whole {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 28px;
+  margin-bottom: -4px;
+  padding: 0 8px;
+  border-radius: var(--kd-radius-inner-s);
+  background: var(--kd-fill-well);
+}
+
+/* The hours scroll within the widget. */
+.kd-on-agenda {
+  position: relative;
+  flex: 1 0 0;
+  min-height: 0;
+  overflow-y: auto;
+  border-radius: var(--kd-radius-inner-s);
+  scrollbar-width: none;
+}
+
+.kd-on-day-hours {
+  position: relative;
+}
+
+.kd-on-clock {
+  position: absolute;
+  right: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  height: 14px;
+  color: var(--kd-ink-secondary);
+}
+
+.kd-on-clock::after {
+  position: absolute;
+  right: 0;
+  left: 56px;
+  height: 1px;
+  background: var(--kd-line-divider);
+  content: "";
+}
+
+.kd-on-clock[data-under] > span {
+  visibility: hidden;
+}
+
+.kd-on-blocks {
+  position: absolute;
+  inset: 0 0 0 56px;
+}
+
+.kd-on-block {
+  position: absolute;
+  display: flex;
+  gap: 6px;
+  box-sizing: border-box;
+  padding: 6px 10px;
+  overflow: hidden;
+  border-radius: var(--kd-radius-inner-s);
+  background: var(--kd-fill-well);
+}
+
+.kd-on-block > .kd-on-row-text > .kd-w-label {
+  color: var(--kd-ink-secondary);
+}
+
+.kd-on-block[data-state="over"] {
+  color: var(--kd-ink-secondary);
+}
+
+.kd-on-block[data-state="over"] > .kd-on-dot8 {
+  background: var(--kd-fill-track);
+}
+
+.kd-on-block[data-state="on"] {
+  align-items: center;
+  padding: 6px 8px 6px 14px;
+  background: var(--kd-accent-tile);
+  color: var(--kd-accent-on-tile);
+}
+
+.kd-on-block[data-state="on"] > .kd-on-row-text > .kd-w-label {
+  color: inherit;
+}
+
+.kd-on-block[data-short] {
+  align-items: center;
+  padding-block: 0;
+}
+
+.kd-on-block[data-short] > .kd-on-dot8 {
+  margin-top: 0;
+}
+
+.kd-on-block[data-short] > .kd-on-row-text {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+
+.kd-on-block[data-short] > .kd-on-row-text > .kd-w-label {
+  flex: none;
+}
+
+.kd-on-block > .kd-wbtn[data-icon] {
+  padding: 0 8px;
+}
+
+.kd-on-minute {
+  position: absolute;
+  left: 0;
+  display: flex;
+  align-items: center;
+  width: 56px;
+  height: 0;
+}
+
+.kd-on-minute > span {
+  padding: 1px 5px;
+  border-radius: var(--kd-radius-inner-s);
+  background: var(--kd-accent-chip);
+  color: var(--kd-accent-on-chip);
+}
+
+.kd-on-minute::after {
+  flex: 1 0 0;
+  height: 2px;
+  background: var(--kd-accent-base);
+  content: "";
+}
+
+/* Week agenda. */
+.kd-on-coming {
+  flex: none;
+  color: var(--kd-ink-primary);
+}
+
+.kd-on-coming > .kd-w-caption {
+  color: var(--kd-ink-secondary);
+}
+
+.kd-on-coming > .kd-w-caption[data-today],
+.kd-on-week-row[data-today] > .kd-w-label {
+  color: var(--kd-accent-text);
+}
+
+.kd-on-week-s {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+}
+
+.kd-on-week-m {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.kd-on-strip {
+  display: flex;
+  gap: 4px;
+}
+
+.kd-on-cell {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  box-sizing: border-box;
+  min-width: 0;
+  height: 32px;
+  padding-top: 5px;
+  border-radius: var(--kd-radius-inner-s);
+  background: var(--kd-fill-well);
+  color: var(--kd-ink-primary);
+}
+
+.kd-on-cell > .kd-w-caption {
+  color: inherit;
+  white-space: nowrap;
+}
+
+.kd-on-cell[data-today] {
+  background: var(--kd-accent-mark);
+  color: var(--kd-accent-on-mark);
+}
+
+.kd-on-cell-dots {
+  display: flex;
+  gap: 4px;
+}
+
+.kd-on-cell-dots > span {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--kd-accent-mark);
+}
+
+.kd-on-cell[data-today] .kd-on-cell-dots > span {
+  background: currentColor;
+}
+
+.kd-on-coming-m {
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-rows: auto auto;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px 16px;
+}
+
+.kd-on-week-l {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.kd-on-week-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+}
+
+.kd-on-week-row > .kd-w-label {
+  flex: none;
+  width: 44px;
+  color: var(--kd-ink-secondary);
+  white-space: nowrap;
+}
+
+.kd-on-week-event {
+  display: flex;
+  flex: 1 0 0;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: var(--kd-radius-inner-s);
+  background: var(--kd-fill-well);
+}
+
+.kd-on-week-event > .kd-w-label:not(.kd-chip) {
+  flex: 1 0 0;
+}
+
+.kd-on-week-event > .kd-w-caption {
+  flex: none;
+  color: var(--kd-ink-secondary);
+}
+
+.kd-on-week-event[data-free] {
+  background: none;
+  color: var(--kd-ink-secondary);
+}
+
+.kd-on-tick {
+  flex: none;
+  width: 4px;
+  height: 14px;
+  border-radius: var(--kd-radius-pill);
+  background: var(--kd-accent-mark);
+}
+
+/* Join meeting. */
+.kd-on-call {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.kd-on[data-size="S"] > .kd-on-call {
+  gap: 8px;
+}
+
+.kd-on[data-size="S"] > .kd-on-call + .kd-wbtn {
+  margin-top: auto;
+}
+
+.kd-on-call + .kd-wbtn,
+.kd-on-join-l > .kd-wbtn {
+  justify-content: center;
+  width: 100%;
+}
+
+.kd-on-guests {
+  display: flex;
+  flex: 1 0 0;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.kd-on-faces {
+  display: flex;
+  flex: none;
+}
+
+.kd-on-face {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--kd-fill-well-strong);
+  color: var(--kd-ink-primary);
+}
+
+.kd-on-people {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.kd-on-person {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.kd-on-person > .kd-on-face {
+  width: 32px;
+  height: 32px;
+}
+
+.kd-on-reply {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--kd-ink-tertiary);
+}
+
+.kd-on-reply[data-tone-ink="up"] {
+  background: var(--kd-state-up);
+}
+
+.kd-on-reply[data-tone-ink="warn"] {
+  background: var(--kd-state-warn);
+}
+
+.kd-on-reply[data-tone-ink="down"] {
+  background: var(--kd-state-down);
+}
+
+/* These titles are trimmed to their letters, and still end in an ellipsis. */
+.kd-on-call > .kd-on-clip[class*="kd-w-display"] {
+  margin-block: -0.4em;
+  padding-block: 0.4em;
+}
+
+.kd-on-dock-two {
+  display: flex;
+  flex-direction: column;
+  max-width: 180px;
+}
+
+.kd-on-dock-two > .dock-w-label {
+  color: var(--kd-ink-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
