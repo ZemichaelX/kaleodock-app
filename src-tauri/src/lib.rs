@@ -7,6 +7,7 @@
 
 mod diagnostics;
 mod ipc;
+mod local;
 mod logging;
 mod memory;
 

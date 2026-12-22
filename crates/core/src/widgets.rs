@@ -32,6 +32,12 @@ pub enum WidgetKind {
     WorldClock,
     Calculator,
     UnitConverter,
+    Clock,
+    Alarm,
+    Sun,
+    TimeUntil,
+    TimeZones,
+    Trip,
 }
 
 impl WidgetKind {
@@ -56,6 +62,12 @@ impl WidgetKind {
             Self::WorldClock => "World clock",
             Self::Calculator => "Calculator",
             Self::UnitConverter => "Unit converter",
+            Self::Clock => "Clock",
+            Self::Alarm => "Alarm",
+            Self::Sun => "Sunrise and sunset",
+            Self::TimeUntil => "Time until",
+            Self::TimeZones => "Time zones",
+            Self::Trip => "Trip countdown",
         }
     }
 
@@ -76,11 +88,17 @@ impl WidgetKind {
                 | Self::WorldClock
                 | Self::Calculator
                 | Self::UnitConverter
+                | Self::Clock
+                | Self::Alarm
+                | Self::Sun
+                | Self::TimeUntil
+                | Self::TimeZones
+                | Self::Trip
         )
     }
 
     /// Every kind, in the order menus list them.
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 23] = [
         Self::Date,
         Self::AnalogClock,
         Self::WeekNumber,
@@ -98,6 +116,12 @@ impl WidgetKind {
         Self::WorldClock,
         Self::Calculator,
         Self::UnitConverter,
+        Self::Clock,
+        Self::Alarm,
+        Self::Sun,
+        Self::TimeUntil,
+        Self::TimeZones,
+        Self::Trip,
     ];
 }
 
@@ -486,7 +510,13 @@ mod tests {
             | WidgetKind::Timer
             | WidgetKind::WorldClock
             | WidgetKind::Calculator
-            | WidgetKind::UnitConverter => 17,
+            | WidgetKind::UnitConverter
+            | WidgetKind::Clock
+            | WidgetKind::Alarm
+            | WidgetKind::Sun
+            | WidgetKind::TimeUntil
+            | WidgetKind::TimeZones
+            | WidgetKind::Trip => 23,
         };
         assert_eq!(WidgetKind::ALL.len(), kinds(WidgetKind::Date));
         for (at, kind) in WidgetKind::ALL.iter().enumerate() {

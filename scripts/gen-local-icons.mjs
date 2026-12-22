@@ -13,11 +13,17 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 // name: the file sizes it is drawn from, in the line style.
 const USED = {
   add: [16],
+  alarm: [16, 20],
   calculator: [20],
+  clock: [16],
   copy: [16],
   exchange: [16, 20],
   "globe-clock": [16, 20],
+  history: [16],
   hourglass: [16, 20],
+  minus: [16],
+  suitcase: [16, 20],
+  sunrise: [20],
 };
 
 function marks(file) {

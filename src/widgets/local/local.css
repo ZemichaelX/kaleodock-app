@@ -719,3 +719,436 @@ input.kl-amount[class*="kd-w-display"] {
 .kl-foot {
   margin-block-start: auto;
 }
+
+/* Shared by the clock widgets */
+.kl.kl-gap-8,
+.kl-stack.kl-gap-8 {
+  gap: 8px;
+}
+
+.kl-fill {
+  align-self: stretch;
+}
+
+.kl-keep {
+  flex: none;
+}
+
+.kl-accent {
+  color: var(--kd-accent-text);
+}
+
+.kl-digits {
+  font-variant-numeric: tabular-nums;
+}
+
+.kl-time {
+  display: inline-flex;
+  flex: none;
+  align-items: baseline;
+  gap: 4px;
+}
+
+.kl-plain > .kl-time {
+  display: flex;
+}
+
+.kl-note {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.kl-note > .kd-icon {
+  flex: none;
+}
+
+/* A long name in the header gives way to what is on the right. */
+.kl-head > .kl-plain {
+  min-width: 0;
+}
+
+/* A sentence, on as many lines as it takes. */
+.kl-say {
+  white-space: normal;
+}
+
+.kl-most {
+  max-width: 100%;
+}
+
+.kl-bar-wide {
+  flex: none;
+  align-self: stretch;
+}
+
+.kl-trio {
+  display: grid;
+  flex: none;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.kl-trio > .kl-well {
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px 8px 8px;
+}
+
+.kl-trio[data-above] > .kl-well {
+  align-items: flex-start;
+  padding: 10px 12px;
+}
+
+.kl-trio[data-above][data-look="display-s"] > .kl-well {
+  gap: 4px;
+  padding: 12px;
+}
+
+/* Fields in a form */
+.kl-edit .kl-form-fields {
+  gap: 6px;
+}
+
+.kl[data-size="L"] > .kl-edit .kl-form-fields {
+  gap: 8px;
+}
+
+.kl-fields {
+  display: flex;
+  gap: 6px;
+}
+
+.kl-fields > .kl-field {
+  flex: 1 1 0;
+  width: 0;
+  min-width: 0;
+}
+
+.kl-asked {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  white-space: nowrap;
+}
+
+.kl-field[type="date"],
+.kl-field[type="time"] {
+  padding-inline-end: 4px;
+  color-scheme: light;
+}
+
+:root[data-tone="dark"] .kl-field[type="date"],
+:root[data-tone="dark"] .kl-field[type="time"] {
+  color-scheme: dark;
+}
+
+/* Clock (Figma 61:353). */
+.kl.kl-clock-m {
+  gap: 14px;
+}
+
+.kl.kl-clock-l {
+  gap: 12px;
+}
+
+.kl-hero-row {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* Sunrise to midnight: day in the accent, night in ink. */
+.kl-track {
+  position: relative;
+  display: block;
+  align-self: stretch;
+  height: 6px;
+}
+
+.kl-track::before,
+.kl-track-sun,
+.kl-track-night {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  inline-size: 100%;
+  border-radius: var(--kd-radius-pill);
+  background: var(--kd-fill-track);
+}
+
+.kl-track > .kl-track-sun {
+  inline-size: calc(var(--kl-sun) * 100%);
+  background: var(--kd-accent-mark);
+}
+
+.kl-track > .kl-track-night {
+  inset-inline-start: calc(var(--kl-sun) * 100%);
+  inline-size: calc((var(--kl-at) - var(--kl-sun)) * 100%);
+  border-radius: 0;
+  background: var(--kd-ink-secondary);
+  opacity: 0.12;
+}
+
+.kl-track-set {
+  position: absolute;
+  inset-block: -3px;
+  inset-inline-start: calc(var(--kl-set) * 100% - 1px);
+  width: 2px;
+  border-radius: 1px;
+  background: var(--kd-ink-secondary);
+}
+
+.kl-track-now {
+  position: absolute;
+  inset-block: -4px;
+  inset-inline-start: calc(var(--kl-at) * (100% - 3px));
+  width: 3px;
+  border-radius: 1.5px;
+  background: var(--kd-ink-primary);
+}
+
+.kl-track[data-tall] {
+  height: 10px;
+}
+
+.kl-light {
+  flex: none;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px;
+}
+
+/* Alarm (Figma 171:718). */
+.kl[data-off] .kl-digits,
+.kl-alarm-row[data-off] .kl-digits {
+  color: var(--kd-ink-secondary);
+}
+
+.kl.kl-alarm-l {
+  gap: 12px;
+}
+
+.kl-alarm-row {
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: 52px;
+  padding: 10px 14px;
+}
+
+.kl-alarm-row > .kl-stack {
+  flex: 1 1 0;
+}
+
+.kl-alarm-row .kl-cut {
+  max-width: 100%;
+}
+
+.kl-alarm-m {
+  display: flex;
+  flex: 1 0 0;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.kl-days {
+  display: flex;
+  flex: none;
+  gap: 4px;
+}
+
+.kl-weekday {
+  flex: 1 1 0;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: var(--kd-radius-pill);
+  background: var(--kd-fill-well);
+  cursor: default;
+}
+
+.kl-weekday[aria-pressed="true"] {
+  background: var(--kd-accent-mark);
+  color: var(--kd-accent-on-mark);
+}
+
+.kl-weekday:hover {
+  filter: brightness(1.12);
+}
+
+.kl-weekday:active {
+  filter: brightness(0.88);
+}
+
+.kl-weekday:focus-visible {
+  outline: 2px solid var(--kd-accent-mark);
+  outline-offset: 2px;
+}
+
+/* Sunrise and sunset (Figma 171:1204). */
+.kl-sun-path {
+  display: block;
+  flex: none;
+  overflow: visible;
+}
+
+.kl-sun-path path {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.kl-sun-path .kl-sun-fill {
+  fill: var(--kd-accent-soft);
+}
+
+.kl-sun-level {
+  stroke: var(--kd-fill-well-strong);
+  stroke-width: 1.2;
+}
+
+.kl-sun-day {
+  stroke: var(--kd-accent-mark);
+}
+
+.kl-sun-night {
+  stroke: var(--kd-ink-secondary);
+  stroke-dasharray: 0 4;
+}
+
+.kl-sun-now {
+  fill: var(--kd-ink-primary);
+}
+
+.kl-sun-m {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.kl-sun-side {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  width: 157px;
+  margin-block-start: -16px;
+}
+
+.kl-sun-times {
+  position: relative;
+  flex: none;
+  height: 32px;
+  margin-block-start: -8px;
+}
+
+.kl-sun-times > span {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+.kl.kl-sun-l {
+  gap: 12px;
+}
+
+.kl-sun-none {
+  height: 148px;
+  flex: none;
+  justify-content: center;
+}
+
+/* Time until (Figma 199:1552). */
+.kl-chip-name {
+  max-width: 150px;
+}
+
+/* Time zones (Figma 303:33614). */
+.kl-hours {
+  display: grid;
+  grid-template-columns: repeat(24, 1fr);
+  gap: 1px;
+  height: 14px;
+}
+
+.kl-hours > span {
+  border-radius: 3px;
+  background: var(--kd-fill-track);
+}
+
+.kl-hours > span[data-state="work"] {
+  background: var(--kd-accent-soft);
+}
+
+.kl-hours > span[data-state="now"] {
+  background: var(--kd-accent-mark);
+}
+
+.kl-zones-m .kl-zone {
+  display: grid;
+  flex: none;
+  grid-template-columns: 64px 1fr 38px;
+  align-items: center;
+  gap: 8px;
+  height: 18px;
+}
+
+.kl-zones-m[data-half] .kl-zone {
+  grid-template-columns: 64px 1fr 60px;
+}
+
+.kl-zones-m .kl-zone > :last-child {
+  text-align: end;
+  white-space: nowrap;
+}
+
+.kl-zones-l .kl-zone {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.kl-zone-name {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.kl-overlap {
+  flex: none;
+  flex-direction: column;
+  gap: 0;
+  padding: 10px 12px;
+}
+
+/* Trip countdown (Figma 303:34141). */
+.kl-place {
+  overflow: hidden;
+  max-width: 100%;
+  padding-block-end: 0.2em;
+  margin-block-end: -0.2em;
+  text-overflow: ellipsis;
+}
+
+/* A name that leads a tile in the dock. */
+.dock-w-label.kl-tile-name {
+  color: var(--kd-ink-primary);
+}
