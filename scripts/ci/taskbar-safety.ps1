@@ -390,6 +390,68 @@ Record 'A panic restores the taskbar' {
     Assert ((Get-Content $script:LogFile -Raw) -match 'panic; taskbar restored') 'panic hook should log its restore'
 }
 
+# The running dock's page processes: the renderers WebView2's browser
+# process for our profile started.
+function Get-PageProcesses {
+    $all = @(Get-CimInstance Win32_Process -Filter "Name = 'msedgewebview2.exe'")
+    $browsers = @($all | Where-Object { $_.CommandLine -match 'KaleoDock' -and $_.CommandLine -notmatch '--type=' } | ForEach-Object ProcessId)
+    return @($all | Where-Object { $_.ParentProcessId -in $browsers -and $_.CommandLine -match '--type=renderer' })
+}
+
+# Ends the dock's page processes (as a crash would) and waits for new ones.
+function Stop-PageProcesses {
+    $old = @(Get-PageProcesses | ForEach-Object ProcessId)
+    Assert ($old.Count -ge 1) 'no page process of the dock was found'
+    $old | ForEach-Object { Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue }
+    return $old
+}
+
+# A crashed page process must not leave an empty dock with the taskbar
+# hidden: the pages load again in a new one (page_crash.rs).
+Record 'The page process crashes: the dock draws again and the taskbar stays hidden' {
+    $since = Get-LogLength
+    $run = Start-Dock $dock
+    Assert-Hidden
+    Wait-Until -TimeoutMs 15000 -What 'dock glass' -Condition { $null -ne (Get-DockGlassRect) } | Out-Null
+    $old = Stop-PageProcesses
+    Wait-Until -TimeoutMs 10000 -What 'load-again log line' -Condition { (Read-LogSince $since) -match 'page process ended on its own; the page loads again' } | Out-Null
+    Wait-Until -TimeoutMs 15000 -What 'a new page process' -Condition {
+        $new = @(Get-PageProcesses | ForEach-Object ProcessId)
+        $new.Count -ge 1 -and @($new | Where-Object { $_ -in $old }).Count -eq 0
+    } | Out-Null
+    Wait-Until -TimeoutMs 15000 -What 'dock drawn again' -Condition { $null -ne (Get-DockGlassRect) } | Out-Null
+    Assert (-not $run.Process.HasExited) 'the dock should keep running after one crash'
+    Assert-Hidden
+    Stop-Dock $dock $run.Process
+    Assert-Restored
+}
+
+# More than 3 crashes in 10 minutes: the app quits through its usual exit,
+# so the taskbar comes back.
+Record 'The page process keeps crashing: the app quits and the taskbar comes back' {
+    $since = Get-LogLength
+    $run = Start-Dock $dock
+    $null = $run.Process.Handle
+    Assert-Hidden
+    for ($crash = 1; $crash -le 3; $crash++) {
+        Wait-Until -TimeoutMs 15000 -What "dock glass before crash $crash" -Condition { $null -ne (Get-DockGlassRect) } | Out-Null
+        $old = Stop-PageProcesses
+        Wait-Until -TimeoutMs 15000 -What "a new page process after crash $crash" -Condition {
+            $new = @(Get-PageProcesses | ForEach-Object ProcessId)
+            $new.Count -ge 1 -and @($new | Where-Object { $_ -in $old }).Count -eq 0
+        } | Out-Null
+        # Reports within 2 s of the last crash count as the same crash.
+        Start-Sleep -Milliseconds 2500
+        Assert (-not $run.Process.HasExited) "the dock should keep running after crash $crash"
+    }
+    Wait-Until -TimeoutMs 15000 -What 'dock glass before crash 4' -Condition { $null -ne (Get-DockGlassRect) } | Out-Null
+    $null = Stop-PageProcesses
+    Wait-Until -TimeoutMs 20000 -What 'dock exit after crash 4' -Condition { $run.Process.HasExited } | Out-Null
+    Assert-Restored
+    Assert ((Read-LogSince $since) -match 'page process keeps ending; quitting so the taskbar comes back') 'the quit should be logged'
+    Assert ($run.Process.ExitCode -eq 0) ('the dock should end through its usual quit (0), not 0x{0:x8}' -f $run.Process.ExitCode)
+}
+
 Record 'Explorer restart: the dock hides the new taskbar again' {
     $run = Start-Dock $dock
     Assert-Hidden
