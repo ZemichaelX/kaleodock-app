@@ -103,7 +103,7 @@ button.dock-w:hover {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: var(--kd-ink-tertiary);
+  background: var(--kd-fill-track);
 }
 
 .dock-w-dot[data-on] {
