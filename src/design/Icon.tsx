@@ -1,6 +1,13 @@
 import { ICONS } from "./icons";
-import type { IconMark, IconName } from "./icons";
+import type { IconFiles, IconMark, IconName } from "./icons";
 import "./icon.css";
+
+const added = new Map<string, IconFiles>();
+
+/** Adds the icons of a part of the app that is loaded later (onlineIcons.ts). */
+export function addIcons(icons: Readonly<Record<string, IconFiles>>): void {
+  for (const [name, files] of Object.entries(icons)) added.set(name, files);
+}
 
 /** The sizes the app draws icons at, in CSS px. */
 export type IconSize = 12 | 13 | 14 | 16 | 18 | 20 | 24;
@@ -18,7 +25,8 @@ interface IconProps {
  * file up (12 to 14 from 16, 18 from 20), or the largest there is.
  */
 export function fileFor(name: IconName, size: IconSize): { file: 16 | 20 | 24; marks: readonly IconMark[] } {
-  const files: Partial<Record<16 | 20 | 24, readonly IconMark[]>> = ICONS[name];
+  const own: IconFiles | undefined = name in ICONS ? ICONS[name as keyof typeof ICONS] : undefined;
+  const files: Partial<IconFiles> = { ...own, ...added.get(name) };
   const order: readonly (16 | 20 | 24)[] = [16, 20, 24];
   const fit = order.find((file) => file >= size && files[file]) ?? [...order].reverse().find((file) => files[file]);
   const marks = fit ? files[fit] : undefined;

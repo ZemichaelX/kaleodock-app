@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-github-open-code"
+description = "Enables the github_open_code command without any pre-configured scope."
+commands.allow = ["github_open_code"]
+
+[[permission]]
+identifier = "deny-github-open-code"
+description = "Denies the github_open_code command without any pre-configured scope."
+commands.deny = ["github_open_code"]

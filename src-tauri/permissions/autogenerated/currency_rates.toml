@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-currency-rates"
+description = "Enables the currency_rates command without any pre-configured scope."
+commands.allow = ["currency_rates"]
+
+[[permission]]
+identifier = "deny-currency-rates"
+description = "Denies the currency_rates command without any pre-configured scope."
+commands.deny = ["currency_rates"]
