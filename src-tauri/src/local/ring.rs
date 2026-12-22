@@ -116,6 +116,7 @@ impl Plan {
 
 enum Ask {
     Set(u32, Vec<Ring>),
+    Once,
     Hush,
 }
 
@@ -123,9 +124,20 @@ static BELL: Mutex<Option<Sender<Ask>>> = Mutex::new(None);
 
 /// The rings `widget` has coming, in place of the ones it had.
 pub fn set(widget: u32, rings: Vec<Ring>) {
+    let idle = rings.is_empty();
+    ask(Ask::Set(widget, rings), !idle);
+}
+
+/// Sounds once now, unless an alarm is ringing.
+pub fn nudge() {
+    ask(Ask::Once, true);
+}
+
+/// Sends `what` to the thread, started for it if `start`.
+fn ask(what: Ask, start: bool) {
     let mut bell = BELL.lock().unwrap_or_else(PoisonError::into_inner);
     if bell.is_none() {
-        if rings.is_empty() {
+        if !start {
             return;
         }
         let (ask, asked) = mpsc::channel();
@@ -139,18 +151,17 @@ pub fn set(widget: u32, rings: Vec<Ring>) {
         *bell = Some(ask);
     }
     if let Some(ask) = bell.as_ref() {
-        let _ = ask.send(Ask::Set(widget, rings));
+        let _ = ask.send(what);
     }
 }
 
 /// Stops the sound that is ringing.
 pub fn hush() {
-    if let Some(ask) = BELL.lock().unwrap_or_else(PoisonError::into_inner).as_ref() {
-        let _ = ask.send(Ask::Hush);
-    }
+    ask(Ask::Hush, false);
 }
 
-fn now() -> i64 {
+/// Milliseconds since 1970.
+pub fn now() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .ok()
@@ -170,6 +181,7 @@ fn run(asked: &Receiver<Ask>) {
                 plan.set(widget, rings);
                 plan.turn(now())
             }
+            Ok(Ask::Once) => plan.ringing_until.is_none().then_some(Sound::Once),
             Ok(Ask::Hush) => plan.hush(),
             Err(RecvTimeoutError::Timeout) => plan.turn(now()),
             Err(RecvTimeoutError::Disconnected) => return,

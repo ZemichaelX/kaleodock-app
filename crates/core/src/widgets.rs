@@ -38,6 +38,22 @@ pub enum WidgetKind {
     TimeUntil,
     TimeZones,
     Trip,
+    Todos,
+    QuickNote,
+    StickyNote,
+    Holidays,
+    BreakReminder,
+    Water,
+    StandUp,
+    Breathing,
+    EyeRest,
+    JsonFormatter,
+    Base64,
+    Uuid,
+    ColourPicker,
+    ColourCodes,
+    Palette,
+    ContrastChecker,
 }
 
 impl WidgetKind {
@@ -68,6 +84,22 @@ impl WidgetKind {
             Self::TimeUntil => "Time until",
             Self::TimeZones => "Time zones",
             Self::Trip => "Trip countdown",
+            Self::Todos => "To-dos",
+            Self::QuickNote => "Quick note",
+            Self::StickyNote => "Sticky note",
+            Self::Holidays => "Holidays",
+            Self::BreakReminder => "Break reminder",
+            Self::Water => "Water",
+            Self::StandUp => "Stand up",
+            Self::Breathing => "Breathing",
+            Self::EyeRest => "Eye rest",
+            Self::JsonFormatter => "JSON formatter",
+            Self::Base64 => "Base64",
+            Self::Uuid => "UUID",
+            Self::ColourPicker => "Colour picker",
+            Self::ColourCodes => "Colour codes",
+            Self::Palette => "Palette",
+            Self::ContrastChecker => "Contrast checker",
         }
     }
 
@@ -94,11 +126,27 @@ impl WidgetKind {
                 | Self::TimeUntil
                 | Self::TimeZones
                 | Self::Trip
+                | Self::Todos
+                | Self::QuickNote
+                | Self::StickyNote
+                | Self::Holidays
+                | Self::BreakReminder
+                | Self::Water
+                | Self::StandUp
+                | Self::Breathing
+                | Self::EyeRest
+                | Self::JsonFormatter
+                | Self::Base64
+                | Self::Uuid
+                | Self::ColourPicker
+                | Self::ColourCodes
+                | Self::Palette
+                | Self::ContrastChecker
         )
     }
 
     /// Every kind, in the order menus list them.
-    pub const ALL: [Self; 23] = [
+    pub const ALL: [Self; 39] = [
         Self::Date,
         Self::AnalogClock,
         Self::WeekNumber,
@@ -122,6 +170,22 @@ impl WidgetKind {
         Self::TimeUntil,
         Self::TimeZones,
         Self::Trip,
+        Self::Todos,
+        Self::QuickNote,
+        Self::StickyNote,
+        Self::Holidays,
+        Self::BreakReminder,
+        Self::Water,
+        Self::StandUp,
+        Self::Breathing,
+        Self::EyeRest,
+        Self::JsonFormatter,
+        Self::Base64,
+        Self::Uuid,
+        Self::ColourPicker,
+        Self::ColourCodes,
+        Self::Palette,
+        Self::ContrastChecker,
     ];
 }
 
@@ -516,7 +580,23 @@ mod tests {
             | WidgetKind::Sun
             | WidgetKind::TimeUntil
             | WidgetKind::TimeZones
-            | WidgetKind::Trip => 23,
+            | WidgetKind::Trip
+            | WidgetKind::Todos
+            | WidgetKind::QuickNote
+            | WidgetKind::StickyNote
+            | WidgetKind::Holidays
+            | WidgetKind::BreakReminder
+            | WidgetKind::Water
+            | WidgetKind::StandUp
+            | WidgetKind::Breathing
+            | WidgetKind::EyeRest
+            | WidgetKind::JsonFormatter
+            | WidgetKind::Base64
+            | WidgetKind::Uuid
+            | WidgetKind::ColourPicker
+            | WidgetKind::ColourCodes
+            | WidgetKind::Palette
+            | WidgetKind::ContrastChecker => 39,
         };
         assert_eq!(WidgetKind::ALL.len(), kinds(WidgetKind::Date));
         for (at, kind) in WidgetKind::ALL.iter().enumerate() {

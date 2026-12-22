@@ -25,7 +25,8 @@ Updated 2026-12-08. Don't invent other facts; ask the owner.
 - Trial: 7 days, free, every feature, no card. It is tied to an anonymous device ID, nothing else. When it ends, the app restores the Windows taskbar and shows only the "Enter your license key" window until a key is activated. Refund: 14 days.
 - Distribution at launch: our own NSIS installer, unsigned for now.
 - License: 3 PCs per key. Keys look like KD-XXXX-XXXX-XXXX-XXXX. Activation, deactivation and validation through the site API (see docs/app-kickoff.md item 14). The check sends only the key and an anonymous device ID. Activation tokens are Ed25519-signed, valid 30 days offline; the app re-validates at least daily when online.
-- Privacy: no account, no telemetry. Only the license check, the widgets the user turns on and wallpapers beyond the installer's eight (downloaded the first time they are wanted) go online.
+- Privacy: no account, no telemetry. Only the license check, the update check, the widgets the user turns on and wallpapers beyond the installer's eight (downloaded the first time they are wanted) go online.
+- Update checks (owner, 22 Dec 2026): on by default once the update host and key are set. The check sends nothing about the user or the PC beyond what any download sends: no IDs, no usage. At most once a day. The user chooses when to restart. A Settings switch turns checks off.
 - 2026-12-22 (owner): widgets that connect a user's own account (GitHub, say) keep its token in Windows Credential Manager, per user. Entries are named with a "KaleoDock/" prefix, deleted when the user disconnects that account and when Kaleo Dock is uninstalled, never logged, never written anywhere else, and only ever sent to the service they belong to.
 - Support: support@kaleodock.com.
 - Test machine: the owner's Windows 11 PC.
