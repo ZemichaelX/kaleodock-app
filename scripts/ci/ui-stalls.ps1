@@ -7,9 +7,9 @@
 #
 # -Asked: a file of stalls the job's own test asked for (the Island pointer
 # job puts the app's own thread to sleep on purpose, five seconds at a
-# time). Each line is a window by the clock, "from to" in unix seconds. A
-# stall logged inside one is listed as asked for and does not fail the
-# job; every other stall is judged as always.
+# time). Each line is a window by the clock, "from to" in unix seconds,
+# then why. A stall logged inside one is listed as asked for, with that
+# reason, and does not fail the job; every other stall is judged as always.
 param(
     [int]$FailMs = 1000,
     [string]$LogsDir = (Join-Path $env:LOCALAPPDATA 'KaleoDock\logs'),
@@ -24,9 +24,9 @@ $files = @('ui-stalls.old.log', 'ui-stalls.log') |
 
 $windows = @()
 if ($Asked -and (Test-Path $Asked)) {
-    $windows = @(Get-Content $Asked | Where-Object { $_ -match '^(\d+) (\d+)$' } | ForEach-Object {
-            $null = $_ -match '^(\d+) (\d+)$'
-            [pscustomobject]@{ From = [long]$Matches[1]; To = [long]$Matches[2] }
+    $windows = @(Get-Content $Asked | Where-Object { $_ -match '^(\d+) (\d+)( .*)?$' } | ForEach-Object {
+            $null = $_ -match '^(\d+) (\d+)( .*)?$'
+            [pscustomobject]@{ From = [long]$Matches[1]; To = [long]$Matches[2]; Why = "$($Matches[3])".Trim() }
         })
 }
 
@@ -39,6 +39,7 @@ foreach ($file in $files) {
             $current = [pscustomobject]@{
                 Ms = [int]$Matches[2]
                 Asked = @($windows | Where-Object { $at -ge $_.From -and $at -le $_.To }).Count -gt 0
+                Why = "$(@($windows | Where-Object { $at -ge $_.From -and $at -le $_.To } | Select-Object -First 1).Why)"
                 StillStuck = $line -match 'still stuck'
                 Lines = [System.Collections.Generic.List[string]]::new()
             }
@@ -54,7 +55,8 @@ $over = @($stalls | Where-Object { $_.Ms -gt $FailMs })
 $longest = if ($stalls.Count) { ($stalls | Measure-Object Ms -Maximum).Maximum } else { 0 }
 "UI stalls over 250 ms: $($stalls.Count); over $FailMs ms: $($over.Count); longest: $longest ms"
 if ($windows.Count) {
-    "Asked for by the job's own test ($($windows.Count) time(s) the app's own thread was put to sleep), not judged: $($wanted.Count) report(s)$(if ($wanted.Count) { ", the longest $(($wanted | Measure-Object Ms -Maximum).Maximum) ms" })"
+    "Asked for by the job's own test ($($windows.Count) window(s)), not judged: $($wanted.Count) report(s)$(if ($wanted.Count) { ", the longest $(($wanted | Measure-Object Ms -Maximum).Maximum) ms" })"
+    $wanted | Group-Object Why | ForEach-Object { "  $($_.Count) report(s), the longest $(($_.Group | Measure-Object Ms -Maximum).Maximum) ms: $(if ($_.Name) { $_.Name } else { 'no reason given' })" }
 }
 foreach ($stall in $stalls) {
     ''

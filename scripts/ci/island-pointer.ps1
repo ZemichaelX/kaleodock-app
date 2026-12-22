@@ -82,7 +82,10 @@ param(
     [Parameter(Mandatory)] [string]$OutDir,
     [int[]]$Scales = @(100, 125, 150, 175),
     [switch]$Gap,
-    [switch]$Lowered
+    [switch]$Lowered,
+    # The file of stalls this job's own test asks for, for the UI stalls
+    # step (scripts/ci/ui-stalls.ps1 -Asked): one job, one file.
+    [string]$AskedStalls = ''
 )
 $ErrorActionPreference = 'Stop'
 . $PSScriptRoot/Kaleo.ps1
@@ -297,6 +300,7 @@ public static class Inject {
 '@
 
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
+if (-not $AskedStalls) { $AskedStalls = Join-Path $OutDir 'asked-stalls.txt' }
 $summary = [Collections.Generic.List[string]]::new()
 function Note([string]$Line) { Write-Host $Line; $summary.Add($Line) }
 
@@ -814,7 +818,7 @@ function Test-Frozen($Set, $Point) {
         # The stall this case asked for, by the clock (unix seconds, from
         # and to), for the job's UI stalls step: scripts/ci/ui-stalls.ps1
         # -Asked. Any other stall still fails the job.
-        "$from $([DateTimeOffset]::UtcNow.ToUnixTimeSeconds() + 1)" | Add-Content (Join-Path $OutDir 'asked-stalls.txt')
+        "$from $([DateTimeOffset]::UtcNow.ToUnixTimeSeconds() + 1) the app's own thread put to sleep by the frozen-app case ($($script:percent)%, $action)" | Add-Content $AskedStalls
     }
 }
 
@@ -1114,6 +1118,20 @@ try {
             }
             if (Test-Path $webViewDir) {
                 Note 'The WebView2 folder is there once the dock the installer launched is up: the dock made it.'
+                # That start was cold on purpose: this step took the WebView2
+                # folder away to see who makes it first, and an elevated
+                # installer does not warm it. A stall of that one process
+                # while it started is listed as asked for, not judged: from
+                # the moment the process began to the end of its start-up
+                # (the taskbar hidden, or 20 s at most). Every other start
+                # in this job is judged.
+                try {
+                    $began = [DateTimeOffset]::new($launched.StartTime.ToUniversalTime()).ToUnixTimeSeconds()
+                    [void](Wait-Log $offset 'taskbar_hidden|the dock is on screen and drawn' 15000)
+                    $ended = [math]::Min([DateTimeOffset]::UtcNow.ToUnixTimeSeconds() + 1, $began + 20)
+                    "$began $ended the cold first start of the dock the installer launched (process $($launched.Id)), in the lowered step: an elevated installer skips the warm-up, and this step removed the WebView2 folder to see who makes it first" | Add-Content $AskedStalls
+                    Note "A stall of that start (process $($launched.Id), cold on purpose) would be listed by the UI stalls step as asked for, not judged."
+                } catch { Write-Host "the cold start's window was not written down: $($_.Exception.Message)" }
             } else {
                 $failures.Add('the dock the installer launched is up, but there is no WebView2 folder')
             }
@@ -1370,10 +1388,13 @@ try {
         } catch {
             $failures.Add("$percent%: stopped: $($_.Exception.Message)")
             Note "$percent%: stopped: $($_.Exception.Message)"
-            # Why: what the app said of Do Not Disturb, the Island and the cues.
-            $said = @((Read-LogSince $logStart) -split "`n" | Where-Object { $_ -match ' INFO (quiet|island|bench|tray: Do Not Disturb)|dock placed|AppBar' } | ForEach-Object { ($_ -replace '^(\S+)\s+', '$1 ').Trim() })
-            if ($said.Count -gt 40) { $said = @("... ($($said.Count - 40) earlier lines left out)") + @($said[-40..-1]) }
-            $said | ForEach-Object { Write-Host "      $_" }
+            # Why: the app's own log of this run (the job's Logs step has
+            # only the last run's). Without the lines that repeat: the tray
+            # icons' watch and each state of the tray.
+            $said = @((Read-LogSince $logStart) -split "`n" | Where-Object { "$_".Trim() -and $_ -notmatch 'DEBUG tray|tray icons: (woke|watching)' } | ForEach-Object { "$_".TrimEnd() })
+            if ($said.Count -gt 250) { $said = @("... ($($said.Count - 250) earlier lines left out; the whole log is in the job's artifacts, kaleo-$percent.log)") + @($said[-250..-1]) }
+            Write-Host "$percent%: the app's log of this run:"
+            $said | ForEach-Object { Write-Host "      $(if ($_.Length -gt 400) { $_.Substring(0, 400) + ' ...' } else { $_ })" }
         } finally {
             Move-Pointer 5 ([int]([KaleoCi.Native]::GetSystemMetrics(1) / 2))
             Start-Sleep -Seconds 1
