@@ -7,31 +7,65 @@
 //! clock at least once a minute, because a wait doesn't count the time the
 //! PC sleeps or a clock that is set.
 //!
+//! An alarm can be stopped or snoozed from its widget, its tile in the dock
+//! and the Island, and may ring while its widget waits for room or its page
+//! is let go. So the answer is given here, and kept until the widget's page
+//! has heard it. What an alarm is called is for the screen, never the log.
+//!
 //! The sounds are Windows' own files, played as they are; nothing is
 //! installed, and Windows is told of nothing that could outlive the dock.
 
 use std::collections::HashMap;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use tauri::AppHandle;
 use tracing::{debug, warn};
 
 /// How long an alarm rings if nobody stops it (`RINGS_FOR` in alarms.ts).
 const RINGS_FOR: i64 = 60_000;
 /// A ring this late is passed over: the PC was asleep.
 const TOO_LATE: i64 = 60_000;
+const MINUTE: i64 = 60_000;
+/// How long a snoozed alarm is quiet, from the start of the minute (`SNOOZE`
+/// in alarms.ts).
+const SNOOZE: i64 = 10 * MINUTE;
 /// The longest wait between two looks at the clock.
 const LOOK_AGAIN: i64 = 60_000;
 /// The most rings one widget may have coming: four alarms for a week, and more.
 const MOST: usize = 64;
 
 /// A sound to come, at `at` milliseconds since 1970.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ring {
     pub at: i64,
     /// Over and over until it is stopped; otherwise once.
     pub alarm: bool,
+    /// What the user called it; may be empty.
+    pub name: String,
+}
+
+/// An alarm that rings now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ringing {
+    pub widget: u32,
+    pub name: String,
+    /// When it was set for.
+    pub at: i64,
+    until: i64,
+}
+
+/// What the user said to a widget's alarm.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Answer {
+    pub widget: u32,
+    /// When they said it.
+    pub at: i64,
+    /// The alarm that rang, by the time it was set for; none if none did.
+    pub ring: Option<i64>,
+    /// When it rings again, if it was snoozed.
+    pub again: Option<i64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,9 +81,9 @@ struct Plan {
     rings: HashMap<u32, Vec<Ring>>,
     /// Rings up to here have been dealt with, so none sounds twice.
     done: i64,
-    ringing_until: Option<i64>,
-    /// The widgets whose alarm that is, and when each one's ends.
-    ringing: HashMap<u32, i64>,
+    /// The alarms that ring, one of each widget's, the first to ring at the
+    /// front.
+    ringing: Vec<Ringing>,
 }
 
 impl Plan {
@@ -73,33 +107,43 @@ impl Plan {
     fn turn(&mut self, now: i64) -> Option<Sound> {
         // The clock was set back: what is coming is coming again.
         self.done = self.done.min(now);
-        let due: Vec<(u32, bool)> = self
-            .rings
-            .iter()
-            .flat_map(|(widget, rings)| rings.iter().map(|ring| (*widget, *ring)))
-            .filter(|(_, ring)| ring.at > self.done && ring.at <= now && now - ring.at < TOO_LATE)
-            .map(|(widget, ring)| (widget, ring.alarm))
-            .collect();
-        let alarm = (!due.is_empty()).then(|| due.iter().any(|(_, alarm)| *alarm));
+        let mut alarms: Vec<Ringing> = Vec::new();
+        let mut timer = false;
+        for (widget, rings) in &self.rings {
+            for ring in rings {
+                if ring.at <= self.done || ring.at > now || now - ring.at >= TOO_LATE {
+                    continue;
+                }
+                if !ring.alarm {
+                    timer = true;
+                    continue;
+                }
+                alarms.push(Ringing {
+                    widget: *widget,
+                    name: ring.name.clone(),
+                    at: ring.at,
+                    until: now + RINGS_FOR,
+                });
+            }
+        }
         self.done = now;
-        match alarm {
-            Some(true) => {
-                let until = now + RINGS_FOR;
-                self.ringing_until = Some(until);
-                self.ringing.extend(
-                    due.iter()
-                        .filter(|(_, alarm)| *alarm)
-                        .map(|(id, _)| (*id, until)),
-                );
-                Some(Sound::Over)
-            }
-            // A timer doesn't cut an alarm short.
-            Some(false) if self.ringing_until.is_none_or(|until| until <= now) => {
-                self.hush();
-                Some(Sound::Once)
-            }
-            _ if self.ringing_until.is_some_and(|until| until <= now) => self.hush(),
-            _ => None,
+        let rang = !self.ringing.is_empty();
+        // The one a widget rings last is the one it shows.
+        self.ringing
+            .retain(|old| old.until > now && alarms.iter().all(|new| new.widget != old.widget));
+        if !alarms.is_empty() {
+            alarms.sort_by_key(|alarm| (alarm.widget, std::cmp::Reverse(alarm.at)));
+            alarms.dedup_by_key(|alarm| alarm.widget);
+            self.ringing.append(&mut alarms);
+            return Some(Sound::Over);
+        }
+        // A timer doesn't cut an alarm short.
+        if !self.ringing.is_empty() {
+            None
+        } else if timer {
+            Some(Sound::Once)
+        } else {
+            rang.then_some(Sound::Silence)
         }
     }
 
@@ -107,19 +151,43 @@ impl Plan {
     /// another widget's rings too.
     fn forget(&mut self, widget: u32, now: i64) -> Option<Sound> {
         self.rings.remove(&widget);
-        self.ringing.remove(&widget)?;
-        match self.ringing.values().max() {
-            Some(until) if *until > now => {
-                self.ringing_until = Some(*until);
-                None
-            }
-            _ => self.hush(),
-        }
+        self.quiet(widget).and_then(|_| self.silence(now))
     }
 
-    fn hush(&mut self) -> Option<Sound> {
-        self.ringing.clear();
-        self.ringing_until.take().map(|_| Sound::Silence)
+    /// Stops `widget`'s alarm, or lets it ring again in ten minutes.
+    fn answer(&mut self, widget: u32, snooze: bool, now: i64) -> (Answer, Option<Sound>) {
+        let alarm = self.quiet(widget);
+        let answer = Answer {
+            widget,
+            at: now,
+            ring: alarm.as_ref().map(|alarm| alarm.at),
+            again: snooze.then_some(now - now.rem_euclid(MINUTE) + SNOOZE),
+        };
+        let Some(alarm) = alarm else {
+            return (answer, None);
+        };
+        // The widget sends its rings anew once its page hears of this. If
+        // the page is let go, this one is what rings.
+        if let Some(at) = answer.again {
+            self.rings.entry(widget).or_default().push(Ring {
+                at,
+                alarm: true,
+                name: alarm.name,
+            });
+        }
+        (answer, self.silence(now))
+    }
+
+    /// Takes `widget`'s alarm out of those that ring.
+    fn quiet(&mut self, widget: u32) -> Option<Ringing> {
+        let place = self.ringing.iter().position(|one| one.widget == widget)?;
+        Some(self.ringing.remove(place))
+    }
+
+    /// The sound ends with the last alarm.
+    fn silence(&mut self, now: i64) -> Option<Sound> {
+        self.ringing.retain(|alarm| alarm.until > now);
+        self.ringing.is_empty().then_some(Sound::Silence)
     }
 
     /// How long until something changes; none when nothing is coming.
@@ -130,7 +198,7 @@ impl Plan {
             .flatten()
             .map(|ring| ring.at)
             .filter(|at| *at > self.done)
-            .chain(self.ringing_until)
+            .chain(self.ringing.iter().map(|alarm| alarm.until))
             .min()?;
         let wait = (next - now).clamp(0, LOOK_AGAIN);
         Some(Duration::from_millis(u64::try_from(wait).unwrap_or(0)))
@@ -141,13 +209,46 @@ enum Ask {
     Set(u32, Vec<Ring>),
     Forget(u32),
     Once,
-    Hush,
+    Answer { widget: u32, snooze: bool },
 }
 
 static BELL: Mutex<Option<Sender<Ask>>> = Mutex::new(None);
+static APP: OnceLock<AppHandle> = OnceLock::new();
+
+/// What a page asks for when it loads: an alarm may be ringing, or may have
+/// been answered while the page was let go.
+struct Board {
+    ringing: Vec<Ringing>,
+    answers: Vec<Answer>,
+}
+
+static BOARD: Mutex<Board> = Mutex::new(Board {
+    ringing: Vec::new(),
+    answers: Vec::new(),
+});
+
+fn board() -> MutexGuard<'static, Board> {
+    BOARD.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The alarms that ring now, the first to ring at the front.
+pub fn ringing() -> Vec<Ringing> {
+    board().ringing.clone()
+}
+
+/// The last answer to `widget`'s alarm since the app started.
+pub fn answered(widget: u32) -> Option<Answer> {
+    let board = board();
+    board
+        .answers
+        .iter()
+        .find(|answer| answer.widget == widget)
+        .copied()
+}
 
 /// The rings `widget` has coming, in place of the ones it had.
-pub fn set(widget: u32, rings: Vec<Ring>) {
+pub fn set(app: &AppHandle, widget: u32, rings: Vec<Ring>) {
+    let _ = APP.set(app.clone());
     let idle = rings.is_empty();
     ask(Ask::Set(widget, rings), !idle);
 }
@@ -184,9 +285,12 @@ fn ask(what: Ask, start: bool) {
     }
 }
 
-/// Stops the sound that is ringing.
-pub fn hush() {
-    ask(Ask::Hush, false);
+/// Stops `widget`'s alarm, or with `snooze` lets it ring again in ten
+/// minutes. The thread is started if need be: a page can show an alarm that
+/// was due just before the app started, and has to hear of the answer.
+pub fn answer(app: &AppHandle, widget: u32, snooze: bool) {
+    let _ = APP.set(app.clone());
+    ask(Ask::Answer { widget, snooze }, true);
 }
 
 /// Milliseconds since 1970.
@@ -205,14 +309,23 @@ fn run(asked: &Receiver<Ask>) {
             None => asked.recv().map_err(|_| RecvTimeoutError::Disconnected),
             Some(wait) => asked.recv_timeout(wait),
         };
+        let mut answer = None;
         let change = match ask {
             Ok(Ask::Set(widget, rings)) => {
                 plan.set(widget, rings);
                 plan.turn(now())
             }
-            Ok(Ask::Forget(widget)) => plan.forget(widget, now()),
-            Ok(Ask::Once) => plan.ringing_until.is_none().then_some(Sound::Once),
-            Ok(Ask::Hush) => plan.hush(),
+            Ok(Ask::Forget(widget)) => {
+                // Its number may be a new widget's one day.
+                board().answers.retain(|answer| answer.widget != widget);
+                plan.forget(widget, now())
+            }
+            Ok(Ask::Once) => plan.ringing.is_empty().then_some(Sound::Once),
+            Ok(Ask::Answer { widget, snooze }) => {
+                let (said, change) = plan.answer(widget, snooze, now());
+                answer = Some(said);
+                change
+            }
             Err(RecvTimeoutError::Timeout) => plan.turn(now()),
             Err(RecvTimeoutError::Disconnected) => return,
         };
@@ -220,6 +333,30 @@ fn run(asked: &Receiver<Ask>) {
             debug!(?sound, "rings");
             play(sound);
         }
+        tell(&plan, answer);
+    }
+}
+
+/// Shows the pages what changed.
+fn tell(plan: &Plan, answer: Option<Answer>) {
+    let news = {
+        let mut board = board();
+        if let Some(answer) = answer {
+            board.answers.retain(|old| old.widget != answer.widget);
+            board.answers.push(answer);
+        }
+        let news = board.ringing != plan.ringing;
+        if news {
+            board.ringing.clone_from(&plan.ringing);
+        }
+        news
+    };
+    let Some(app) = APP.get() else { return };
+    if let Some(answer) = answer {
+        crate::ipc::alarm_answered(app, answer);
+    }
+    if news {
+        crate::ipc::alarms_ringing(app, ringing());
     }
 }
 
@@ -272,7 +409,15 @@ mod tests {
     const TIMER: bool = false;
 
     fn ring(at: i64, alarm: bool) -> Ring {
-        Ring { at, alarm }
+        Ring {
+            at,
+            alarm,
+            name: String::new(),
+        }
+    }
+
+    fn who(plan: &Plan) -> Vec<u32> {
+        plan.ringing.iter().map(|alarm| alarm.widget).collect()
     }
 
     #[test]
@@ -305,9 +450,58 @@ mod tests {
         assert_eq!(plan.wait(1_000), Some(Duration::from_mins(1)));
         assert_eq!(plan.turn(61_000), Some(Sound::Silence));
         assert_eq!(plan.turn(200_000), Some(Sound::Over));
-        assert_eq!(plan.hush(), Some(Sound::Silence));
-        assert_eq!(plan.hush(), None);
-        assert_eq!(plan.wait(200_001), None);
+        let (answer, sound) = plan.answer(1, false, 200_500);
+        assert_eq!(sound, Some(Sound::Silence));
+        assert_eq!((answer.ring, answer.again), (Some(200_000), None));
+        assert_eq!(plan.answer(1, false, 200_501).1, None);
+        assert_eq!(plan.wait(200_501), None);
+        assert_eq!(plan.turn(261_000), None);
+    }
+
+    #[test]
+    fn a_snoozed_alarm_rings_again_in_ten_minutes_with_no_page_to_ask_for_it() {
+        let mut plan = Plan::new(0);
+        let start = 7 * 60 * MINUTE;
+        let mut early = ring(start, ALARM);
+        early.name = "Early train".into();
+        plan.set(4, vec![early]);
+        assert_eq!(plan.turn(start), Some(Sound::Over));
+        let (answer, sound) = plan.answer(4, true, start + 20_000);
+        assert_eq!(sound, Some(Sound::Silence));
+        assert_eq!(answer.ring, Some(start));
+        assert_eq!(answer.again, Some(start + SNOOZE));
+        assert!(plan.ringing.is_empty());
+        assert_eq!(plan.turn(start + SNOOZE - 1), None);
+        assert_eq!(plan.turn(start + SNOOZE), Some(Sound::Over));
+        assert_eq!(plan.ringing[0].name, "Early train");
+        // The page is back and lists the same ring: it rings once.
+        plan.set(4, vec![ring(start + SNOOZE, ALARM)]);
+        assert_eq!(plan.turn(start + SNOOZE + 1), None);
+        assert_eq!(plan.ringing[0].name, "Early train");
+    }
+
+    #[test]
+    fn two_widgets_alarms_are_stopped_one_by_one() {
+        let mut plan = Plan::new(0);
+        plan.set(1, vec![ring(900, ALARM), ring(1_000, ALARM)]);
+        plan.set(2, vec![ring(1_000, ALARM)]);
+        assert_eq!(plan.turn(1_000), Some(Sound::Over));
+        assert_eq!(who(&plan), [1, 2]);
+        let (answer, sound) = plan.answer(1, false, 2_000);
+        assert_eq!((answer.ring, sound), (Some(1_000), None));
+        assert_eq!(who(&plan), [2]);
+        assert_eq!(plan.answer(2, false, 2_000).1, Some(Sound::Silence));
+    }
+
+    #[test]
+    fn a_snooze_that_comes_too_late_sets_nothing() {
+        let mut plan = Plan::new(0);
+        plan.set(1, vec![ring(1_000, ALARM)]);
+        plan.turn(1_000);
+        assert_eq!(plan.turn(61_000), Some(Sound::Silence));
+        let (answer, sound) = plan.answer(1, true, 61_500);
+        assert_eq!((answer.ring, sound), (None, None));
+        assert_eq!(plan.wait(61_500), None);
     }
 
     #[test]
