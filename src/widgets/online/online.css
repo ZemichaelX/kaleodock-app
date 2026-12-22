@@ -1,0 +1,2187 @@
+/* The online widgets (lane 3). Type, chips and buttons are the shared ones
+   (widgets.css); here are the pieces only these draw. Sizes are Figma's:
+   GitHub streak 65:3879, PRs 81:1369, CI 81:2273, stars 81:2783, and
+   their State=Connect frames; Live timer 251:20102, Bitrate 251:21058,
+   Dropped frames 251:21778, Recording 251:25546. */
+.kd-on {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  color: var(--kd-ink-primary);
+}
+
+.kd-on[data-size="M"] {
+  gap: 8px;
+}
+
+.kd-on[data-gap="12"] {
+  gap: 12px;
+}
+
+.kd-on[data-size="L"] {
+  gap: 16px;
+}
+
+/* The heading: a mark and a label; pressing it opens what is behind it. */
+.kd-on-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  min-height: 16px;
+  color: var(--kd-ink-secondary);
+}
+
+.kd-on-head > .kd-w-label:not(.kd-on-chip) {
+  flex: 1 0 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.kd-on-head > .kd-on-chip,
+.kd-on-head > .kd-on-tabs {
+  margin-left: 4px;
+}
+
+.kd-on-change {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  margin: -2px -4px;
+  padding: 2px 4px;
+  border: none;
+  border-radius: var(--kd-radius-inner-s);
+  background: none;
+  color: var(--kd-ink-secondary);
+  cursor: default;
+}
+
+.kd-on-head > .kd-on-change {
+  margin-right: auto;
+}
+
+.kd-on-change > .kd-w-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.kd-on-change > .kd-w-title {
+  margin-left: 4px;
+  color: var(--kd-ink-primary);
+}
+
+.kd-on-close {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin: -4px -4px -4px auto;
+  padding: 0;
+  border: none;
+  border-radius: var(--kd-radius-inner-s);
+  background: none;
+  color: var(--kd-ink-secondary);
+  cursor: default;
+}
+
+.kd-on-change:hover,
+.kd-on-close:hover {
+  background: var(--kd-fill-well);
+}
+
+.kd-on-change:focus-visible,
+.kd-on-close:focus-visible,
+.kd-on-tab:focus-visible,
+.kd-on-row:focus-visible,
+.kd-on-pick:focus-visible,
+.kd-on-run:focus-visible,
+.kd-on-branch:focus-visible,
+.kd-on-stat-press:focus-visible {
+  outline: 2px solid var(--kd-accent-mark);
+  outline-offset: 1px;
+}
+
+.kd-on-clip {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kd-on-wrap {
+  white-space: normal;
+}
+
+.kd-on-quiet {
+  color: var(--kd-ink-secondary);
+}
+
+.kd-on-quiet[data-wrong] {
+  color: var(--kd-ink-primary);
+}
+
+/* Connect (State=Connect): the heading, why, and the button at the bottom;
+   L centres its words between them. */
+.kd-on-connect {
+  gap: 12px;
+}
+
+.kd-on-connect[data-size="M"] {
+  gap: 8px;
+}
+
+.kd-on-say {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+}
+
+.kd-on-connect[data-size="L"] > .kd-on-say {
+  justify-content: center;
+}
+
+.kd-on-well {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--kd-radius-inner);
+  background: var(--kd-fill-well);
+}
+
+.kd-on-connect > .kd-wbtn {
+  align-self: flex-start;
+}
+
+.kd-on-connect[data-size="S"] > .kd-wbtn {
+  align-self: stretch;
+}
+
+.kd-on-code {
+  margin: 6px 0;
+  font-variant-numeric: tabular-nums;
+  user-select: text;
+}
+
+/* A chip never outgrows its widget. */
+.kd-on-chip {
+  max-width: 100%;
+}
+
+.kd-on-run > .kd-w-label {
+  max-width: 100%;
+}
+
+/* Chips in a state's ink. */
+.kd-on-chip[data-tone-ink="up"] {
+  color: var(--kd-state-up);
+}
+
+.kd-on-chip[data-tone-ink="down"] {
+  color: var(--kd-state-down);
+}
+
+.kd-on-chip[data-tone-ink="warn"] {
+  color: var(--kd-state-warn);
+}
+
+.kd-on-chip[data-tone-ink] .kd-chip-dot {
+  background: currentColor;
+}
+
+/* Segmented tabs (Figma 59:103). */
+.kd-on-tabs {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--kd-radius-control);
+  background: var(--kd-fill-well);
+}
+
+.kd-on-tab {
+  height: 24px;
+  padding: 0 12px;
+  border: none;
+  border-radius: var(--kd-radius-inner-s);
+  background: none;
+  cursor: default;
+}
+
+.kd-on-tab[aria-checked="true"] {
+  background: var(--kd-accent-tile);
+  color: var(--kd-accent-on-tile);
+}
+
+/* Shared stacks. */
+.kd-on-stack {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+}
+
+.kd-on-foot {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.kd-on-foot[data-low] {
+  align-items: flex-end;
+}
+
+.kd-on-last {
+  margin-top: auto;
+}
+
+.kd-on-number {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+}
+
+.kd-on-number > .kd-w-label {
+  max-width: 100%;
+}
+
+.kd-on-low {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.kd-on-beside {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Streak: GitHub's own greens, in the squares and nowhere else. */
+.kd-on-streak-s {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.kd-on-streak-m {
+  display: flex;
+  flex: 1 0 0;
+  align-items: center;
+  gap: 16px;
+  min-height: 0;
+}
+
+.kd-on-streak-side {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  align-items: flex-start;
+  align-self: stretch;
+  justify-content: flex-end;
+  gap: 8px;
+  min-width: 0;
+}
+
+.kd-on-squares {
+  display: block;
+  flex: none;
+}
+
+.kd-on-squares [data-level="0"] {
+  fill: var(--kd-github-level-0);
+}
+
+.kd-on-squares [data-level="1"] {
+  fill: var(--kd-github-level-1);
+}
+
+.kd-on-squares [data-level="2"] {
+  fill: var(--kd-github-level-2);
+}
+
+.kd-on-squares [data-level="3"] {
+  fill: var(--kd-github-level-3);
+}
+
+.kd-on-squares [data-level="4"] {
+  fill: var(--kd-github-level-4);
+}
+
+.kd-on-grid {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.kd-on-months {
+  position: relative;
+  height: 14px;
+}
+
+.kd-on-months > span {
+  position: absolute;
+  white-space: nowrap;
+}
+
+.kd-on-stats {
+  display: flex;
+  gap: 8px;
+}
+
+.kd-on-stat {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 12px;
+  border-radius: var(--kd-radius-inner);
+  background: var(--kd-fill-well);
+}
+
+.kd-on-stat-press {
+  flex: none;
+  align-items: flex-start;
+  border: none;
+  color: inherit;
+  text-align: start;
+  cursor: default;
+}
+
+.kd-on-stat-press > * {
+  max-width: 100%;
+}
+
+.kd-on-stat-press:hover {
+  background: var(--kd-fill-well-strong);
+}
+
+.kd-on-parts {
+  display: flex;
+}
+
+.kd-on-parts > :last-child {
+  flex: none;
+}
+
+.kd-on-legend {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* Rows that open a page. */
+.kd-on-rows {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 0;
+}
+
+.kd-on-rows[data-gap="8"] {
+  gap: 8px;
+}
+
+.kd-on-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 -6px;
+  padding: 0 6px;
+  border: none;
+  border-radius: var(--kd-radius-inner-s);
+  background: none;
+  color: var(--kd-ink-secondary);
+  text-align: start;
+  cursor: default;
+}
+
+.kd-on-row:hover,
+.kd-on-run:hover,
+.kd-on-branch:hover {
+  background: var(--kd-fill-well);
+}
+
+.kd-on-row > .kd-icon {
+  margin-right: -4px;
+}
+
+.kd-on-row-text {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.kd-on-row .kd-w-title {
+  color: var(--kd-ink-primary);
+}
+
+.kd-on-count {
+  font-variant-numeric: tabular-nums;
+}
+
+.kd-on-pull {
+  display: flex;
+  color: var(--kd-state-up);
+}
+
+.kd-on-pull[data-draft] {
+  color: var(--kd-ink-tertiary);
+}
+
+.kd-on-comments {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+}
+
+/* CI. */
+.kd-on-run,
+.kd-on-branch {
+  display: flex;
+  margin: -4px -6px;
+  padding: 4px 6px;
+  border: none;
+  border-radius: var(--kd-radius-inner-s);
+  background: none;
+  color: var(--kd-ink-secondary);
+  text-align: start;
+  cursor: default;
+}
+
+.kd-on-run {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.kd-on-run-state {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--kd-ink-primary);
+}
+
+.kd-on-branch {
+  align-items: center;
+  gap: 4px;
+}
+
+.kd-on-branch.kd-on-last {
+  margin-top: auto;
+}
+
+.kd-on-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.kd-on-steps[data-gap="8"] {
+  gap: 8px;
+}
+
+.kd-on-step {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.kd-on-step > .kd-w-title {
+  flex: 1 0 0;
+}
+
+.kd-on-step-name {
+  flex: 0 0 99px;
+  color: var(--kd-ink-primary);
+}
+
+.kd-on-track {
+  flex: 1 0 0;
+  height: 6px;
+  margin-left: 4px;
+  overflow: hidden;
+  border-radius: var(--kd-radius-pill);
+  background: var(--kd-fill-track);
+}
+
+.kd-on-track > span {
+  display: block;
+  height: 100%;
+  min-width: 6px;
+  border-radius: inherit;
+  background: var(--kd-state-up);
+}
+
+.kd-on-step[data-bar] > .kd-w-caption {
+  width: 56px;
+  text-align: end;
+}
+
+.kd-on-runs {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.kd-on-bars {
+  display: flex;
+  flex: none;
+  align-items: flex-end;
+  gap: 4px;
+  height: 24px;
+  margin-top: auto;
+}
+
+.kd-on-bars > span {
+  flex: 1 0 0;
+  border-radius: var(--kd-radius-pill);
+  background: var(--kd-state-up);
+}
+
+.kd-on-bars > [data-check="failed"],
+.kd-on-track > [data-check="failed"] {
+  background: var(--kd-state-down);
+}
+
+.kd-on-bars > [data-check="running"],
+.kd-on-track > [data-check="running"] {
+  background: var(--kd-state-warn);
+}
+
+.kd-on-bars > :is([data-check="empty"], [data-check="stopped"], [data-check="none"]),
+.kd-on-track > :is([data-check="stopped"], [data-check="none"]) {
+  background: var(--kd-fill-track);
+}
+
+/* Picking a repository. */
+.kd-on-list {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  min-height: 0;
+  margin: 0 -6px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.kd-on-pick {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 28px;
+  padding: 0 6px;
+  border: none;
+  border-radius: var(--kd-radius-inner-s);
+  background: none;
+  color: var(--kd-ink-primary);
+  text-align: start;
+  cursor: default;
+}
+
+.kd-on-pick:hover {
+  background: var(--kd-fill-well);
+}
+
+/* Stars. */
+.kd-on-stars-m {
+  display: flex;
+  flex: 1 0 0;
+  align-items: flex-end;
+  gap: 16px;
+  min-height: 0;
+}
+
+.kd-on-stars-side {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+
+.kd-on-stars-chart {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 4px;
+  width: 191px;
+}
+
+.kd-on-curve {
+  display: block;
+  flex: none;
+}
+
+.kd-on-curve-area {
+  fill: var(--kd-accent-soft);
+}
+
+.kd-on-curve-line {
+  fill: none;
+  stroke: var(--kd-accent-mark);
+  stroke-width: 1.5px;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+/* OBS. */
+.kd-on-figure {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  min-width: 0;
+}
+
+.kd-on-figure > .kd-w-title {
+  color: var(--kd-ink-secondary);
+}
+
+.kd-on-clock,
+.kd-on-figure > :first-child {
+  font-variant-numeric: tabular-nums;
+}
+
+.kd-on-stat-low {
+  padding: 10px;
+}
+
+/* The display line is as high as its capitals: room for a "p" and a comma. */
+.kd-on-stat-low > .kd-w-display-s {
+  margin-bottom: -4px;
+  padding-bottom: 4px;
+}
+
+.kd-on-stat-low > .kd-w-title {
+  color: var(--kd-ink-primary);
+}
+
+.kd-on-stats-tall {
+  flex: 1 0 0;
+}
+
+.kd-on-stats-tall > .kd-on-stat {
+  justify-content: center;
+}
+
+.kd-on-stay {
+  flex: none;
+}
+
+.kd-on-line {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  color: var(--kd-ink-secondary);
+}
+
+.kd-on-wide {
+  width: 100%;
+}
+
+.kd-on-meter {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.kd-on-gauge {
+  display: block;
+  flex: none;
+  height: 6px;
+  overflow: hidden;
+  border-radius: var(--kd-radius-pill);
+  background: var(--kd-fill-track);
+}
+
+.kd-on-gauge > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--kd-accent-mark);
+}
+
+.kd-on-bitrate-m {
+  display: flex;
+  flex: 1 0 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 0;
+}
+
+.kd-on-drops {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  height: 56px;
+}
+
+.kd-on-drops > span {
+  flex: 1 0 0;
+  border-radius: var(--kd-radius-pill);
+  background: var(--kd-fill-track);
+}
+
+.kd-on-drops > [data-bad] {
+  background: var(--kd-state-warn);
+}
+
+.kd-on-rec {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--kd-state-down);
+}
+
+.kd-on-rec[data-paused] {
+  background: var(--kd-state-warn);
+}
+
+.kd-on-buttons {
+  display: flex;
+  flex: none;
+  gap: 8px;
+}
+
+.kd-on-buttons > .kd-wbtn {
+  flex: 1 0 0;
+}
+
+.kd-on-said {
+  color: var(--kd-ink-secondary);
+}
+
+.kd-on-said:empty {
+  display: none;
+}
+
+.kd-on-fields {
+  display: flex;
+  flex: none;
+  gap: 8px;
+}
+
+.kd-on-fields > :first-child {
+  flex: 1 0 0;
+  min-width: 0;
+}
+
+.kd-on-fields > .kd-on-port {
+  flex: 0 0 96px;
+  min-width: 0;
+}
+
+.kd-on-connect[data-size="S"] .kd-agenda-buttons > .kd-wbtn {
+  padding: 0 10px;
+}
+
+.kd-on-soon {
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: 72px;
+  color: var(--kd-ink-secondary);
+}
+
+/* The forecasts (MET Norway): Hourly 175:986, 5-day 175:2032, UV index
+   176:1471, Wind 176:2213. */
+.kd-on[data-gap="8"] {
+  gap: 8px;
+}
+
+/* What stands across from the city; a long city gives way first. */
+.kd-on-head > .kd-on-aside.kd-w-label {
+  flex: none;
+  max-width: 60%;
+  margin-left: 4px;
+  text-align: end;
+}
+
+.kd-on-ahead {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 0;
+}
+
+.kd-on-next {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 20px;
+  white-space: nowrap;
+}
+
+.kd-on-next > :last-child {
+  margin-left: auto;
+}
+
+.kd-on-day-short {
+  min-width: 38px;
+}
+
+.kd-on-high-low {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+}
+
+.kd-on-hours {
+  display: flex;
+  flex: none;
+}
+
+.kd-on-hour {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.kd-on-hour > .kd-w-caption {
+  color: var(--kd-ink-secondary);
+}
+
+.kd-on-hour > .kd-on-wet,
+.kd-on-day-rain {
+  color: var(--kd-accent-text);
+}
+
+.kd-on-curve-mid {
+  align-self: center;
+}
+
+.kd-on-columns {
+  display: flex;
+  flex: none;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.kd-on-columns > span {
+  flex: 1 0 0;
+  border-radius: 4px;
+  background: var(--kd-fill-well-strong);
+}
+
+.kd-on-columns > [data-peak] {
+  background: var(--kd-accent-mark);
+}
+
+.kd-on-credit {
+  display: flex;
+  flex: none;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: auto;
+  color: var(--kd-ink-secondary);
+}
+
+.kd-on-week {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+}
+
+.kd-on-day {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 42px;
+}
+
+.kd-on-day + .kd-on-day {
+  border-top: 1px solid var(--kd-line-divider);
+}
+
+.kd-on-day-name {
+  width: 46px;
+}
+
+.kd-on-day-rain {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 42px;
+}
+
+.kd-on-day-low,
+.kd-on-day-high {
+  min-width: 28px;
+  text-align: end;
+}
+
+.kd-on-day-low {
+  color: var(--kd-ink-secondary);
+}
+
+.kd-on-span {
+  position: relative;
+  flex: 1 0 0;
+  height: 6px;
+  border-radius: var(--kd-radius-pill);
+  background: var(--kd-fill-track);
+}
+
+.kd-on-span > span {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  min-width: 6px;
+  border-radius: inherit;
+  background: var(--kd-accent-mark);
+}
+
+/* The temperature now, on today's bar. */
+.kd-on-span > i {
+  position: absolute;
+  top: 50%;
+  box-sizing: border-box;
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--kd-page-raised);
+  border-radius: 50%;
+  background: var(--kd-ink-primary);
+  transform: translate(-50%, -50%);
+}
+
+.kd-on-uv-now {
+  display: flex;
+  flex: 1 0 0;
+  align-items: center;
+  gap: 8px;
+}
+
+.kd-on-uv-now > span:last-child,
+.kd-on-uv-l,
+.kd-on-uv-chart {
+  display: flex;
+  flex-direction: column;
+}
+
+.kd-on-uv-l {
+  flex: none;
+  gap: 12px;
+}
+
+.kd-on-uv-l > .kd-on-uv-now {
+  flex: none;
+  gap: 12px;
+}
+
+.kd-on-uv-gauge {
+  display: flex;
+  gap: 4px;
+  height: 6px;
+}
+
+.kd-on-uv-gauge[data-large] {
+  height: 8px;
+}
+
+.kd-on-uv-gauge > span {
+  position: relative;
+  flex: 3 0 0;
+  border-radius: var(--kd-radius-pill);
+}
+
+.kd-on-uv-gauge > [data-tone="up"] {
+  background: var(--kd-state-up);
+}
+
+.kd-on-uv-gauge > [data-tone="warn"] {
+  background: var(--kd-state-warn);
+}
+
+.kd-on-uv-gauge > [data-tone="down"] {
+  flex-grow: 5;
+  background: var(--kd-state-down);
+}
+
+.kd-on-uv-gauge i {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 4px;
+  border-radius: var(--kd-radius-pill);
+  background: var(--kd-ink-primary);
+  box-shadow: 0 0 0 1.5px var(--kd-page-raised);
+}
+
+.kd-on-uv-names {
+  display: flex;
+  gap: 4px;
+  color: var(--kd-ink-secondary);
+}
+
+.kd-on-uv-names > span {
+  flex: 3 0 0;
+}
+
+.kd-on-uv-names > span:last-child {
+  flex-grow: 5;
+}
+
+.kd-on-uv-m {
+  display: flex;
+  flex: 1 0 0;
+  gap: 16px;
+  min-height: 0;
+}
+
+.kd-on-uv-m > .kd-on-number {
+  flex: 1 0 0;
+  justify-content: flex-end;
+}
+
+.kd-on-uv-chart {
+  flex: 0 0 190px;
+  gap: 8px;
+}
+
+.kd-on-ticks {
+  display: flex;
+  justify-content: space-between;
+  color: var(--kd-ink-secondary);
+}
+
+.kd-on-wind-s {
+  display: flex;
+  flex: 1 0 0;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.kd-on-wind-m {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.kd-on-wind-m > .kd-on-number {
+  gap: 8px;
+}
+
+.kd-on[data-size="M"] > .kd-on-wind-m {
+  flex: 1 0 0;
+}
+
+.kd-on-dial {
+  display: block;
+  flex: none;
+}
+
+.kd-on-dial-rim {
+  fill: var(--kd-fill-well);
+  stroke: var(--kd-fill-track);
+}
+
+.kd-on-dial-tick {
+  stroke: var(--kd-ink-tertiary);
+  stroke-width: 1.5px;
+  stroke-linecap: round;
+}
+
+.kd-on-dial text {
+  fill: var(--kd-ink-secondary);
+}
+
+.kd-on-dial text[data-north] {
+  fill: var(--kd-ink-primary);
+}
+
+.kd-on-dial-arrow {
+  fill: var(--kd-accent-mark);
+  stroke: var(--kd-accent-mark);
+  stroke-width: 0;
+}
+
+.kd-on-dial-arrow > path:first-child {
+  stroke-linecap: round;
+}
+
+/* The currency widgets (ECB): Exchange rates 289:30690, Currency converter
+   213:2142. */
+.kd-on-stack[data-gap="8"] {
+  gap: 8px;
+}
+
+.kd-on-currency {
+  justify-content: flex-start;
+}
+
+.kd-on-currency > :first-child {
+  flex: 0 0 28px;
+}
+
+.kd-on-currency > .kd-icon {
+  margin-left: auto;
+}
+
+.kd-on-rate > .kd-w-label:first-child {
+  flex: 0 0 34px;
+}
+
+.kd-on-rate > .kd-w-display-s {
+  color: var(--kd-ink-primary);
+}
+
+.kd-on-rate > :last-child {
+  margin-left: auto;
+}
+
+/* A well with a currency at one end and an amount at the other. */
+.kd-on-sum {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  min-height: 32px;
+  padding: 0 12px;
+  border: none;
+  border-radius: var(--kd-radius-inner);
+  background: var(--kd-fill-well);
+  color: var(--kd-ink-primary);
+  text-align: start;
+  cursor: default;
+}
+
+.kd-on-sum[data-tall] {
+  height: 44px;
+}
+
+.kd-on-sum > .kd-on-change {
+  flex: 0 1 auto;
+}
+
+.kd-on-sum > :last-child {
+  flex: none;
+}
+
+button.kd-on-sum:hover {
+  background: var(--kd-fill-well-strong);
+}
+
+button.kd-on-sum:focus-visible,
+.kd-on-rate:focus-visible {
+  outline: 2px solid var(--kd-accent-mark);
+  outline-offset: 1px;
+}
+
+.kd-on-currency-name {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0;
+  min-width: 0;
+}
+
+.kd-on-currency-name > .kd-w-title {
+  margin: 0;
+  color: var(--kd-ink-primary);
+}
+
+.kd-on-currency-name > * {
+  max-width: 100%;
+}
+
+.kd-on-amount {
+  color: var(--kd-ink-primary);
+}
+
+/* Room for a comma's tail, which a field cuts off. */
+input.kd-on-amount[class*="kd-w-display"] {
+  height: 24px;
+  margin: -6px 0;
+  text-box: normal;
+}
+
+.kd-on-head > .kd-on-tabs:first-child {
+  margin-left: 0;
+}
+
+.kd-on-sum > .kd-on-amount:last-child {
+  text-align: end;
+}
+
+.kd-on-convert-s {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.kd-on-convert-s .kd-on-amount {
+  color: var(--kd-ink-secondary);
+}
+
+.kd-on-convert-m {
+  display: flex;
+  flex: 1 0 0;
+  align-items: center;
+  gap: 8px;
+}
+
+.kd-on-convert-m > .kd-on-sum {
+  flex: 1 0 0;
+  height: 48px;
+}
+
+/* RSS feed (Figma 331:36136), Headlines (331:35372) and Read later
+   (331:36765). */
+.kd-on-base {
+  align-items: baseline;
+  gap: 4px;
+}
+
+.kd-on-ink {
+  color: var(--kd-ink-primary);
+}
+
+.kd-on-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.kd-on-stories {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0 -6px;
+}
+
+/* L shows five and scrolls to the rest. */
+.kd-on-stories[data-size="L"] {
+  gap: 12px;
+  max-height: 208px;
+  overflow-y: auto;
+  scroll-snap-type: y proximity;
+  scrollbar-width: none;
+}
+
+.kd-on-stories[data-size="L"][data-plain] {
+  max-height: 198px;
+}
+
+.kd-on-story,
+.kd-on-top {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  padding: 0 6px;
+  border: none;
+  border-radius: var(--kd-radius-inner-s);
+  background: none;
+  color: var(--kd-ink-secondary);
+  text-align: start;
+  scroll-snap-align: start;
+  cursor: default;
+}
+
+.kd-on-story {
+  align-items: center;
+}
+
+.kd-on-story:hover,
+.kd-on-top:hover {
+  background: var(--kd-fill-well);
+}
+
+.kd-on-story:focus-visible,
+.kd-on-top:focus-visible,
+.kd-on-again:focus-visible {
+  outline: 2px solid var(--kd-accent-mark);
+  outline-offset: -1px;
+}
+
+.kd-on-new {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+
+.kd-on-new[data-on] {
+  background: var(--kd-accent-mark);
+}
+
+.kd-on-story-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.kd-on-story-foot > :last-child:not(:first-child) {
+  flex: none;
+}
+
+.kd-on-top {
+  flex: 1 0 0;
+  flex-direction: column;
+  min-height: 0;
+  margin: 0 -6px;
+}
+
+.kd-on-lines {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--kd-ink-primary);
+  overflow-wrap: anywhere;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
+
+.kd-on-up-next {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  box-sizing: border-box;
+  height: 78px;
+  padding: 10px 12px;
+  border-radius: var(--kd-radius-inner);
+  background: var(--kd-fill-well);
+}
+
+.kd-on-up-next-text {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.kd-on-again {
+  margin: -4px -6px;
+  padding: 4px 6px;
+  border: none;
+  border-radius: var(--kd-radius-inner-s);
+  background: none;
+  color: var(--kd-ink-primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: default;
+}
+
+.kd-on-again:hover {
+  background: var(--kd-fill-well);
+}
+
+/* The list behind their headings. */
+.kd-on-add {
+  margin: 0 -6px 0 0;
+}
+
+.kd-on-add:not(:disabled) {
+  background: var(--kd-accent-mark);
+  color: var(--kd-accent-on-mark);
+}
+
+.kd-on-told {
+  color: var(--kd-ink-secondary);
+}
+
+.kd-on-told[data-wrong] {
+  color: var(--kd-state-down);
+}
+
+.kd-on-told[data-empty] {
+  display: none;
+}
+
+.kd-on-items {
+  flex: 0 1 auto;
+  padding: 0;
+  list-style: none;
+  scroll-snap-type: y proximity;
+}
+
+/* Two whole rows, and more to scroll to. */
+.kd-on-editor:not([data-size="L"]) > .kd-on-items {
+  max-height: 56px;
+}
+
+.kd-on-item {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  padding: 0 6px;
+  scroll-snap-align: start;
+}
+
+.kd-on-item > .kd-w-label {
+  flex: 1 0 0;
+}
+
+.kd-on-item > .kd-on-close {
+  margin: 0;
+}
+
+/* The calendar widgets: Calendar - Today (Figma 63:1596), Week agenda
+   (198:1268) and Join meeting (196:4821). Their empty state and link form
+   are Next event's (widgets.css). */
+.kd-on-accent {
+  color: var(--kd-accent-text);
+}
+
+.kd-on-upper {
+  text-transform: uppercase;
+}
+
+.kd-on-head > .kd-w-label.kd-on-end {
+  flex: none;
+  margin-left: auto;
+}
+
+.kd-on-dot8 {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-top: 5px;
+  border-radius: 50%;
+  background: var(--kd-accent-mark);
+}
+
+.kd-on-date {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-start;
+  align-self: flex-start;
+  gap: 4px;
+  margin: -2px -4px;
+  padding: 2px 4px;
+  border: none;
+  border-radius: var(--kd-radius-inner-s);
+  background: none;
+  color: var(--kd-ink-primary);
+  text-align: start;
+  cursor: default;
+}
+
+.kd-on-date:hover {
+  background: var(--kd-fill-well);
+}
+
+.kd-on-date:focus-visible,
+.kd-on-agenda:focus-visible {
+  outline: 2px solid var(--kd-accent-mark);
+  outline-offset: 1px;
+}
+
+.kd-on-lines[data-lines="2"] {
+  -webkit-line-clamp: 2;
+}
+
+.kd-on-today-s {
+  display: flex;
+  gap: 8px;
+}
+
+.kd-on-today-m {
+  display: flex;
+  flex: 1 0 0;
+  gap: 16px;
+  min-height: 0;
+}
+
+.kd-on-today-date {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-end;
+  gap: 4px;
+  width: 64px;
+}
+
+.kd-on-today-date > * {
+  max-width: 100%;
+}
+
+.kd-on-today-list {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.kd-on-bar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-left: 11px;
+}
+
+.kd-on-bar::before {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  border-radius: var(--kd-radius-pill);
+  background: var(--kd-accent-mark);
+  content: "";
+}
+
+.kd-on-foot[data-top] {
+  align-items: flex-start;
+}
+
+.kd-on-whole {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 28px;
+  margin-bottom: -4px;
+  padding: 0 8px;
+  border-radius: var(--kd-radius-inner-s);
+  background: var(--kd-fill-well);
+}
+
+/* The hours scroll within the widget. */
+.kd-on-agenda {
+  position: relative;
+  flex: 1 0 0;
+  min-height: 0;
+  overflow-y: auto;
+  border-radius: var(--kd-radius-inner-s);
+  scrollbar-width: none;
+}
+
+.kd-on-day-hours {
+  position: relative;
+}
+
+.kd-on-hour-mark {
+  position: absolute;
+  right: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  height: 14px;
+  color: var(--kd-ink-secondary);
+}
+
+.kd-on-hour-mark::after {
+  position: absolute;
+  right: 0;
+  left: 56px;
+  height: 1px;
+  background: var(--kd-line-divider);
+  content: "";
+}
+
+.kd-on-hour-mark[data-under] > span {
+  visibility: hidden;
+}
+
+.kd-on-blocks {
+  position: absolute;
+  inset: 0 0 0 56px;
+}
+
+.kd-on-block {
+  position: absolute;
+  display: flex;
+  gap: 6px;
+  box-sizing: border-box;
+  padding: 6px 10px;
+  overflow: hidden;
+  border-radius: var(--kd-radius-inner-s);
+  background: var(--kd-fill-well);
+}
+
+.kd-on-block > .kd-on-row-text > .kd-w-label {
+  color: var(--kd-ink-secondary);
+}
+
+.kd-on-block[data-state="over"] {
+  color: var(--kd-ink-secondary);
+}
+
+.kd-on-block[data-state="over"] > .kd-on-dot8 {
+  background: var(--kd-fill-track);
+}
+
+.kd-on-block[data-state="on"] {
+  align-items: center;
+  padding: 6px 8px 6px 14px;
+  background: var(--kd-accent-tile);
+  color: var(--kd-accent-on-tile);
+}
+
+.kd-on-block[data-state="on"] > .kd-on-row-text > .kd-w-label {
+  color: inherit;
+}
+
+.kd-on-block[data-short] {
+  align-items: center;
+  padding-block: 0;
+}
+
+.kd-on-block[data-short] > .kd-on-dot8 {
+  margin-top: 0;
+}
+
+.kd-on-block[data-short] > .kd-on-row-text {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+
+.kd-on-block[data-short] > .kd-on-row-text > .kd-w-label {
+  flex: none;
+}
+
+.kd-on-block > .kd-wbtn[data-icon] {
+  padding: 0 8px;
+}
+
+.kd-on-minute {
+  position: absolute;
+  left: 0;
+  display: flex;
+  align-items: center;
+  width: 56px;
+  height: 0;
+}
+
+.kd-on-minute > span {
+  padding: 1px 5px;
+  border-radius: var(--kd-radius-inner-s);
+  background: var(--kd-accent-chip);
+  color: var(--kd-accent-on-chip);
+}
+
+.kd-on-minute::after {
+  flex: 1 0 0;
+  height: 2px;
+  background: var(--kd-accent-base);
+  content: "";
+}
+
+/* Week agenda. */
+.kd-on-coming {
+  flex: none;
+  color: var(--kd-ink-primary);
+}
+
+.kd-on-coming > .kd-w-caption {
+  color: var(--kd-ink-secondary);
+}
+
+.kd-on-coming > .kd-w-caption[data-today],
+.kd-on-week-row[data-today] > .kd-w-label {
+  color: var(--kd-accent-text);
+}
+
+.kd-on-week-s {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+}
+
+.kd-on-week-m {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.kd-on-strip {
+  display: flex;
+  gap: 4px;
+}
+
+.kd-on-cell {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  box-sizing: border-box;
+  min-width: 0;
+  height: 32px;
+  padding-top: 5px;
+  border-radius: var(--kd-radius-inner-s);
+  background: var(--kd-fill-well);
+  color: var(--kd-ink-primary);
+}
+
+.kd-on-cell > .kd-w-caption {
+  color: inherit;
+  white-space: nowrap;
+}
+
+.kd-on-cell[data-today] {
+  background: var(--kd-accent-mark);
+  color: var(--kd-accent-on-mark);
+}
+
+.kd-on-cell-dots {
+  display: flex;
+  gap: 4px;
+}
+
+.kd-on-cell-dots > span {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--kd-accent-mark);
+}
+
+.kd-on-cell[data-today] .kd-on-cell-dots > span {
+  background: currentColor;
+}
+
+.kd-on-coming-m {
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-rows: auto auto;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px 16px;
+}
+
+.kd-on-week-l {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.kd-on-week-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+}
+
+.kd-on-week-row > .kd-w-label {
+  flex: none;
+  width: 44px;
+  color: var(--kd-ink-secondary);
+  white-space: nowrap;
+}
+
+.kd-on-week-event {
+  display: flex;
+  flex: 1 0 0;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: var(--kd-radius-inner-s);
+  background: var(--kd-fill-well);
+}
+
+.kd-on-week-event > .kd-w-label:not(.kd-chip) {
+  flex: 1 0 0;
+}
+
+.kd-on-week-event > .kd-w-caption {
+  flex: none;
+  color: var(--kd-ink-secondary);
+}
+
+.kd-on-week-event[data-free] {
+  background: none;
+  color: var(--kd-ink-secondary);
+}
+
+.kd-on-tick {
+  flex: none;
+  width: 4px;
+  height: 14px;
+  border-radius: var(--kd-radius-pill);
+  background: var(--kd-accent-mark);
+}
+
+/* Join meeting. */
+.kd-on-call {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.kd-on[data-size="S"] > .kd-on-call {
+  gap: 8px;
+}
+
+.kd-on[data-size="S"] > .kd-on-call + .kd-wbtn {
+  margin-top: auto;
+}
+
+.kd-on-call + .kd-wbtn,
+.kd-on-join-l > .kd-wbtn {
+  justify-content: center;
+  width: 100%;
+}
+
+.kd-on-guests {
+  display: flex;
+  flex: 1 0 0;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.kd-on-faces {
+  display: flex;
+  flex: none;
+}
+
+.kd-on-face {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--kd-fill-well-strong);
+  color: var(--kd-ink-primary);
+}
+
+.kd-on-people {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.kd-on-person {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.kd-on-person > .kd-on-face {
+  width: 32px;
+  height: 32px;
+}
+
+.kd-on-reply {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--kd-ink-tertiary);
+}
+
+.kd-on-reply[data-tone-ink="up"] {
+  background: var(--kd-state-up);
+}
+
+.kd-on-reply[data-tone-ink="warn"] {
+  background: var(--kd-state-warn);
+}
+
+.kd-on-reply[data-tone-ink="down"] {
+  background: var(--kd-state-down);
+}
+
+/* These titles are trimmed to their letters, and still end in an ellipsis. */
+.kd-on-call > .kd-on-clip[class*="kd-w-display"] {
+  margin-block: -0.4em;
+  padding-block: 0.4em;
+}
+
+/* Latency (Figma 247:21410) and On this day (332:36762). */
+.kd-on-signal > rect {
+  fill: var(--kd-ink-primary);
+}
+
+.kd-on-signal > rect[data-off] {
+  fill: var(--kd-fill-track);
+}
+
+.kd-on-latency-m {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  height: 60px;
+}
+
+.kd-on-latency-m > .kd-on-figure {
+  flex: 0 0 auto;
+}
+
+/* Four digits take some of the chart's room. */
+.kd-on-latency-m > .kd-on-curve {
+  flex: 0 1 229px;
+  min-width: 0;
+}
+
+.kd-on-latency-m > .kd-on-curve > path {
+  vector-effect: non-scaling-stroke;
+}
+
+.kd-on-pasts {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* Three events of two lines just fit. */
+.kd-on-pasts-m {
+  flex: 1 0 0;
+  justify-content: space-between;
+  gap: 2px;
+  min-height: 0;
+}
+
+.kd-on-past {
+  display: flex;
+  flex: none;
+  margin: -2px -4px;
+  padding: 2px 4px;
+  border: none;
+  border-radius: var(--kd-radius-inner-s);
+  background: none;
+  color: var(--kd-ink-primary);
+  text-align: start;
+  cursor: default;
+}
+
+.kd-on-past:hover {
+  background: var(--kd-fill-well);
+}
+
+.kd-on-past:focus-visible {
+  outline: 2px solid var(--kd-accent-mark);
+  outline-offset: 1px;
+}
+
+.kd-on-past > .kd-on-lines {
+  color: var(--kd-ink-primary);
+}
+
+.kd-on-past-s,
+.kd-on-past-l {
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.kd-on-past-s {
+  flex: 1 0 0;
+  justify-content: space-between;
+  min-height: 0;
+}
+
+.kd-on-past-l {
+  gap: 12px;
+}
+
+.kd-on-past-row {
+  gap: 12px;
+}
+
+.kd-on-past-row > .kd-w-title {
+  flex: none;
+  min-width: 40px;
+}
+
+.kd-on-lines[data-lines="3"] {
+  -webkit-line-clamp: 3;
+}
+
+.kd-on-lines[data-lines="4"] {
+  -webkit-line-clamp: 4;
+}
+
+/* Build status (Figma 268:27727). */
+.kd-on-build {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  min-width: 0;
+  margin: -4px -6px;
+  padding: 4px 6px;
+  border: none;
+  border-radius: var(--kd-radius-inner-s);
+  background: none;
+  color: var(--kd-ink-secondary);
+  text-align: start;
+  cursor: default;
+}
+
+.kd-on-build:hover {
+  background: var(--kd-fill-well);
+}
+
+.kd-on-build:focus-visible {
+  outline: 2px solid var(--kd-accent-mark);
+  outline-offset: 1px;
+}
+
+.kd-on-build > :is(.kd-w-title, .kd-w-display-xl) {
+  color: var(--kd-ink-primary);
+}
+
+.kd-on-build > .kd-w-display-xl {
+  margin-bottom: 4px;
+}
+
+.kd-on-build-s {
+  flex: 1 0 0;
+}
+
+.kd-on-build-s > .kd-w-label {
+  margin-top: auto;
+}
+
+.kd-on-verdict {
+  color: var(--kd-ink-primary);
+}
+
+.kd-on-verdict[data-tone="up"] {
+  color: var(--kd-state-up);
+}
+
+.kd-on-verdict[data-tone="down"] {
+  color: var(--kd-state-down);
+}
+
+.kd-on-verdict[data-tone="warn"] {
+  color: var(--kd-state-warn);
+}
+
+.kd-on-recents {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: auto;
+}
+
+.kd-on-recent {
+  display: flex;
+  gap: 4px;
+}
+
+.kd-on-recent > span {
+  flex: 1 0 0;
+  height: 12px;
+  border-radius: 3px;
+  background: var(--kd-fill-track);
+}
+
+.kd-on-recent[data-tall] > span {
+  height: 14px;
+}
+
+.kd-on-recent > [data-check="passed"] {
+  background: var(--kd-state-up);
+}
+
+.kd-on-recent > [data-check="failed"] {
+  background: var(--kd-state-down);
+}
+
+.kd-on-jobs {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.kd-on-job {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 16px;
+  color: var(--kd-ink-secondary);
+}
+
+.kd-on-job > svg {
+  flex: none;
+}
+
+.kd-on-job[data-check="passed"] > svg {
+  color: var(--kd-state-up);
+}
+
+.kd-on-job[data-check="failed"] > svg {
+  color: var(--kd-state-down);
+}
+
+.kd-on-job > .kd-on-clip {
+  flex: 1 0 0;
+}
+
+.kd-on-job-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin: 4px;
+  border-radius: 50%;
+  background: var(--kd-fill-track);
+}
+
+.kd-on-job[data-check="running"] > .kd-on-job-dot {
+  background: var(--kd-state-warn);
+}
+
+.kd-on-list-name {
+  flex: none;
+}

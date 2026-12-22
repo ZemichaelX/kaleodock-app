@@ -87,6 +87,8 @@ pub const RESTORE_RETRY_DELAY_MS: u64 = 500;
 #[cfg(windows)]
 mod accounts;
 #[cfg(windows)]
+mod keys;
+#[cfg(windows)]
 pub mod run;
 #[cfg(windows)]
 mod stack;

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-latency-trend"
+description = "Enables the latency_trend command without any pre-configured scope."
+commands.allow = ["latency_trend"]
+
+[[permission]]
+identifier = "deny-latency-trend"
+description = "Denies the latency_trend command without any pre-configured scope."
+commands.deny = ["latency_trend"]

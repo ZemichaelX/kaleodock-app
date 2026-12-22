@@ -27,6 +27,9 @@ permissions:
   contents: read
 
 env:
+  # The GitHub App's public client ID (a repository variable, not a secret).
+  # Without it the GitHub widgets say sign-in isn't set up in this build.
+  KALEO_GITHUB_CLIENT_ID: ${{ vars.KALEO_GITHUB_CLIENT_ID }}
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
   # Where the dock's hang detector finds the symbols of the build under test
@@ -842,22 +845,25 @@ jobs:
         run: ./scripts/ci/ui-stalls.ps1
 
   recycle:
-    # The page process recycle (docs/architecture.md, Memory): forced 5
+    # The page process recycle (docs/architecture.md, Memory): forced 10
     # times in a row on the bench build (recycle-now), each must end in a
     # new renderer, with the dock drawn in every grab from the moment it is
     # back in sight and the saved settings and app order unchanged. `lock`:
     # behind a simulated lock, drawn from the unlock on. `hidden`: the dock
     # covered by a real window and the bench's hidden-and-idle cue (the
     # dock hidden by the app and the PC untouched for the 30 minutes the
-    # rule asks), drawn from the moment the cover goes.
-    name: Page process recycle (${{ matrix.cue }}, dock drawn once back in sight, 5 in a row)
+    # rule asks), drawn from the moment the cover goes. `real-lock`: the
+    # session locked for real and unlocked (tscon), drawn from the first
+    # grab of the desktop. Every run: never counted as a crash, the
+    # taskbar never shown, the reloaded page drawn while out of sight.
+    name: Page process recycle (${{ matrix.cue }}, dock drawn once back in sight, 10 in a row)
     needs: windows
     if: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next' }}
     runs-on: windows-2025
     strategy:
       fail-fast: false
       matrix:
-        cue: [lock, hidden]
+        cue: [lock, hidden, real-lock]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -872,7 +878,7 @@ jobs:
         with:
           name: kaleo-dock-bench
           path: bench-build
-      - name: Recycle the page process 5 times
+      - name: Recycle the page process 10 times
         shell: pwsh
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
@@ -890,6 +896,40 @@ jobs:
         if: always()
         shell: pwsh
         run: ./scripts/ci/ui-stalls.ps1
+
+  suspend-compare:
+    # WebView2's own suspend beside the page process recycle: Task
+    # Manager's Memory and private bytes after 15 minutes of use, then idle
+    # (the Low target), hidden and suspended, resumed, and after a recycle
+    # (scripts/ci/suspend-compare.ps1). Reported, not judged.
+    name: Memory, suspend beside recycle (reported)
+    needs: windows
+    if: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next' }}
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-installer
+          path: installer
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-bench
+          path: bench-build
+      - name: Compare
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/suspend-compare.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -OutDir "$env:RUNNER_TEMP/suspend-compare"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: suspend-compare
+          path: ${{ runner.temp }}/suspend-compare/
+      - name: Logs
+        if: always()
+        shell: pwsh
+        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 200 }
 
   corners:
     name: Glitch watcher, popup corners (catches them on 444f364, none on this build)

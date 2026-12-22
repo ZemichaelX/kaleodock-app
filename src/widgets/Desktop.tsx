@@ -21,10 +21,13 @@ import { RecycleBinWidget } from "./RecycleBinWidget";
 import { WeekNumber } from "./WeekNumber";
 import { LOCAL, LocalFace, isLocal, pruneLocal } from "./local/registry";
 import type { LocalKind } from "./local/registry";
+import { ONLINE_NAMES, isOnline } from "./online/kinds";
+import type { OnlineKind } from "./online/kinds";
+import { OnlineFace, pruneOnline } from "./online/registry";
 import "./widgets.css";
 
 /** What Narrator calls each kind, as the menus do (kaleo-core widgets.rs). */
-const NAMES: Record<Exclude<WidgetKind, LocalKind>, string> = {
+const NAMES: Record<Exclude<WidgetKind, LocalKind | OnlineKind>, string> = {
   date: "Date",
   analogClock: "Analog clock",
   weekNumber: "Week number",
@@ -40,9 +43,15 @@ const NAMES: Record<Exclude<WidgetKind, LocalKind>, string> = {
   nextEvent: "Next event",
 };
 
+function nameOf(kind: WidgetKind): string {
+  if (isLocal(kind)) return LOCAL[kind].name;
+  return isOnline(kind) ? ONLINE_NAMES[kind] : NAMES[kind];
+}
+
 /** One widget's face, by its kind. The library's previews draw it too. */
 export function Widget({ item, calendar, core }: { item: WidgetView; calendar: CalendarView; core: WidgetsCore }) {
   if (isLocal(item.kind)) return <LocalFace kind={item.kind} id={item.id} size={item.size} calendar={calendar} core={core.local} />;
+  if (isOnline(item.kind)) return <OnlineFace kind={item.kind} id={item.id} size={item.size} calendar={calendar} core={core.online} />;
   switch (item.kind) {
     case "date":
       return <DateWidget size={item.size} calendar={calendar} />;
@@ -106,6 +115,7 @@ export function Desktop({ core }: { core: WidgetsCore }) {
   useEffect(() => {
     if (view) {
       pruneLocal(view.items);
+      pruneOnline(view.items);
       prune(view.items.filter((item) => item.kind === "stopwatch").map((item) => item.id));
       pruneFocus(view.items.filter((item) => item.kind === "focus").map((item) => item.id));
       pruneWeather(view.items.filter((item) => item.kind === "weather").map((item) => item.id));
@@ -180,7 +190,7 @@ export function Desktop({ core }: { core: WidgetsCore }) {
             data-size={item.size}
             data-dragging={dragging ? "" : undefined}
             role="group"
-            aria-label={`${isLocal(item.kind) ? LOCAL[item.kind].name : NAMES[item.kind]} widget`}
+            aria-label={`${nameOf(item.kind)} widget`}
             style={{
               left: place.x,
               top: place.y,
