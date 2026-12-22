@@ -1446,7 +1446,7 @@ input.kd-on-amount[class*="kd-w-display"] {
   -webkit-line-clamp: 4;
 }
 
-.kd-on-next {
+.kd-on-up-next {
   display: flex;
   flex: none;
   align-items: center;
@@ -1458,7 +1458,7 @@ input.kd-on-amount[class*="kd-w-display"] {
   background: var(--kd-fill-well);
 }
 
-.kd-on-next-text {
+.kd-on-up-next-text {
   display: flex;
   flex: 1 0 0;
   flex-direction: column;
@@ -1492,15 +1492,15 @@ input.kd-on-amount[class*="kd-w-display"] {
   color: var(--kd-accent-on-mark);
 }
 
-.kd-on-said {
+.kd-on-told {
   color: var(--kd-ink-secondary);
 }
 
-.kd-on-said[data-wrong] {
+.kd-on-told[data-wrong] {
   color: var(--kd-state-down);
 }
 
-.kd-on-said[data-empty] {
+.kd-on-told[data-empty] {
   display: none;
 }
 
