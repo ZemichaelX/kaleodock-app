@@ -56,8 +56,8 @@ run, signs the installer with it, checks the result and throws the key away.
 5. The guard runs the installer and starts the new version, which has 90 s to
    get its dock on screen.
 6. If it crashes, hangs or never shows a dock, the guard ends it, restores the
-   taskbar with the old watchdog, puts the old programs and settings back and
-   starts the old version. Settings > About says so, and that version isn't
+   taskbar with the old watchdog, puts the old programs back with the settings,
+   license and linked calendar as they were, and starts the old version. Settings > About says so, and that version isn't
    offered again. An installer that failed can be tried again.
 
 Known limits: after going back, Windows' list of installed apps can show the
