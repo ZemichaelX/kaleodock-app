@@ -2,18 +2,26 @@ import { useEffect, useState } from "react";
 
 /** How often the system widgets read again while they can be seen, ms. */
 export const READ_EVERY = 2000;
+/** Lands just after the boundary, with the clocks' tick (local/ticker.ts), so both change in one frame. */
+const LATE_MS = 15;
+
+function untilBeat(now: number, every: number): number {
+  return every - ((now - LATE_MS) % every);
+}
 
 type Show<T> = (view: T) => void;
 
 /**
  * One reading loop per read function, shared by every widget that uses it:
  * three Memory widgets make one read every READ_EVERY, not three, and all
- * three change in the same frame. Reads land on whole multiples of
- * READ_EVERY, so the CPU and Memory widgets change together too.
+ * three change in the same frame. Reads land just after whole multiples
+ * of READ_EVERY, so the CPU and Memory widgets change together too.
  */
 interface Loop<A, T> {
   read: (arg: A) => Promise<T | null>;
   join: (a: A, b: A) => A;
+  /** It reads on every so many beats of READ_EVERY. */
+  beats: number;
   watchers: Map<number, { arg: A; show: Show<T> }>;
   timer: number | undefined;
   busy: boolean;
@@ -62,18 +70,25 @@ function tick<A, T>(loop: Loop<A, T>): void {
           () => {
             tick(loop);
           },
-          READ_EVERY - (Date.now() % READ_EVERY),
+          untilBeat(Date.now(), READ_EVERY * loop.beats),
         );
       }
     });
 }
 
-function watch<A, T>(read: (arg: A) => Promise<T | null>, join: (a: A, b: A) => A, arg: A, show: Show<T>): () => void {
+function watch<A, T>(
+  read: (arg: A) => Promise<T | null>,
+  join: (a: A, b: A) => A,
+  beats: number,
+  arg: A,
+  show: Show<T>,
+): () => void {
   let loop = loops.get(read) as Loop<A, T> | undefined;
   if (!loop) {
     const made: Loop<A, T> = {
       read,
       join,
+      beats,
       watchers: new Map(),
       timer: undefined,
       busy: false,
@@ -115,18 +130,26 @@ function watch<A, T>(read: (arg: A) => Promise<T | null>, join: (a: A, b: A) => 
  * asked with every widget's `arg` put together by `join` (the most apps
  * any of them lists, say). `read` and `join` should keep their identity
  * between renders. `fixed` is a reading for tests and the design shots,
- * used as is.
+ * used as is. `beats` is for what changes less often: a reading every so
+ * many times READ_EVERY, still on the same beat as the others.
  */
 export function useReading<A, T>(
   read: (arg: A) => Promise<T | null>,
   arg: A,
   join: (a: A, b: A) => A,
   fixed: T | undefined,
+  beats = 1,
 ): T | null {
   const [reading, setReading] = useState<T | null>(null);
   useEffect(() => {
     if (fixed !== undefined) return undefined;
-    return watch(read, join, arg, setReading);
-  }, [read, arg, join, fixed]);
+    return watch(read, join, beats, arg, setReading);
+  }, [read, arg, join, fixed, beats]);
   return fixed ?? reading;
+}
+
+/** Reads `read` again now, for the widgets watching it: something said it changed. */
+export function readAgain(read: unknown): void {
+  const loop = loops.get(read) as Loop<unknown, unknown> | undefined;
+  if (loop) tick(loop);
 }
