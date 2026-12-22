@@ -239,6 +239,14 @@ describe("Widget library", () => {
     expect(cards()).toEqual(["Date", "CPU"]);
   });
 
+  it("counts the tile of a widget that waits for space on the desktop", async () => {
+    await open(libraryOf([], [2], widgets, [waits(2, "cpu", "M")]), () => null);
+    fireEvent.click(screen.getByRole("radio", { name: "In the dock" }));
+    expect(cards()).toEqual(["CPU"]);
+    fireEvent.click(screen.getByRole("radio", { name: "On the desktop" }));
+    expect(cards()).toEqual([]);
+  });
+
   it("says so when nothing is out", async () => {
     await open(libraryOf(), () => null);
     fireEvent.click(screen.getByRole("radio", { name: "In the dock" }));
@@ -372,15 +380,18 @@ describe("Widget library", () => {
     expect(document.activeElement).toBe(all);
   });
 
-  it("says so when an added widget waits", async () => {
-    const { heard } = await open(libraryOf(), () => null);
+  it("shows an added widget that waits, on its own page", async () => {
+    const { core, heard } = await open(libraryOf(), () => null);
     pick("CPU");
     act(() => {
-      heard.tell?.(libraryOf([placed(1, "cpu")], [1], widgets, [waits(2, "cpu", "M")]));
+      heard.tell?.(libraryOf([placed(1, "cpu")], [1], widgets, [waits(5, "weather", "L"), waits(2, "cpu", "M")]));
     });
-    expect(screen.getByRole("status").textContent).toBe(
-      "1 on the desktop, 1 in the dock, 1 waiting for space. No spot is free, so it comes out when you make room on the desktop.",
-    );
+    expect(
+      screen.getByText("1 on the desktop, 1 in the dock, 1 waiting for space"),
+    ).toBeTruthy();
+    expect(rows()).toEqual(["CPU: Size M"]);
+    await press("Place CPU");
+    expect(core.place.mock.calls).toEqual([[2, "M"]]);
   });
 
   it("goes back to the card it came from", async () => {

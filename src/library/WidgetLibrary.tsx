@@ -29,18 +29,28 @@ const NOTHING_OUT: Readonly<Record<Exclude<Filter, "all">, string>> = {
 
 interface LibraryProps {
   core: LibraryCore;
+  /** Opened at a widget that waits for space, by id. */
+  opensAt?: number | null;
   /** "Request a widget": an email to support. */
   onRequest: () => void;
 }
 
 /** Settings > Widgets (Figma 657:92455): find a widget, see it, add it. */
-export function WidgetLibrary({ core, onRequest }: LibraryProps) {
+export function WidgetLibrary({
+  core,
+  opensAt = null,
+  onRequest,
+}: LibraryProps) {
   const view = useCoreValue(core.read, core.listen);
   const [filter, setFilter] = useState<Filter>("all");
   const [search, setSearch] = useState("");
   const [picked, setPicked] = useState<LibraryWidget | null>(null);
   // The card the keyboard goes back to after its widget's page.
   const [from, setFrom] = useState<string | null>(null);
+  const [show, setShow] = useState(opensAt);
+  const shown = useCallback(() => {
+    setShow(null);
+  }, []);
   const searchBox = useRef<HTMLInputElement>(null);
   const toSearch = useCallback(() => {
     searchBox.current?.focus();
@@ -99,7 +109,13 @@ export function WidgetLibrary({ core, onRequest }: LibraryProps) {
         />
       </div>
       {filter === "all" && typed === "" && (
-        <Waiting view={view} place={core.place} onEmptied={toSearch} />
+        <Waiting
+          view={view}
+          show={show}
+          place={core.place}
+          onShown={shown}
+          onEmptied={toSearch}
+        />
       )}
       {found.length === 0 && (
         <div className="kd-lib-none" role="status">
@@ -191,9 +207,10 @@ function WidgetPage({
   const [place, setPlace] = useState<Place>("m");
   const textId = useId();
   const back = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
+  const toBack = useCallback(() => {
     back.current?.focus();
   }, []);
+  useEffect(toBack, [toBack]);
   const { kind, name, docks } = widget;
   const inDock = whereabouts(view).dock.has(kind);
   const onDesktop = view.out.items.filter((item) => item.kind === kind).length;
@@ -251,9 +268,8 @@ function WidgetPage({
       </div>
       <p className="kd-set-caption" role="status">
         {counts.join(", ")}
-        {waiting > 0 &&
-          ". No spot is free, so it comes out when you make room on the desktop."}
       </p>
+      <Waiting view={view} only={kind} place={core.place} onEmptied={toBack} />
     </>
   );
 }

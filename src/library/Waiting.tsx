@@ -1,5 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import type { PlaceWaiting, WaitingWidget, WidgetSize } from "../ipc/bindings";
+import type {
+  PlaceWaiting,
+  WaitingWidget,
+  WidgetKind,
+  WidgetSize,
+} from "../ipc/bindings";
 import { Button, Row, Rows } from "../settings/controls";
 import type { LibraryCore, LibraryView } from "./core";
 
@@ -28,28 +33,44 @@ function rowText({ size }: WaitingWidget, tried: Tried | undefined): string {
  */
 export function Waiting({
   view,
+  only,
+  show = null,
   place,
+  onShown,
   onEmptied,
 }: {
   view: LibraryView;
+  /** Only this kind's, on its own page. */
+  only?: WidgetKind;
+  /** The one the library was opened at: its Place button gets the focus. */
+  show?: number | null;
   place: LibraryCore["place"];
+  onShown?: () => void;
   /** The last one was placed from here: the keyboard needs a new place. */
   onEmptied: () => void;
 }) {
-  const { waiting } = view.out;
+  const waiting = view.out.waiting.filter(({ kind }) => !only || kind === only);
   const [tries, setTries] = useState<Readonly<Record<number, Tried>>>({});
   const list = useRef<HTMLElement>(null);
   // Where in the list the user pressed Place, until its row goes.
   const pressed = useRef<{ id: number; at: number } | null>(null);
+  const focusRow = (at: number) => {
+    const row = list.current?.querySelectorAll(".kd-set-row")[at];
+    row?.querySelector("button")?.focus();
+  };
+  useEffect(() => {
+    if (show === null) return;
+    // One that came out meanwhile isn't there any more.
+    focusRow(waiting.findIndex(({ id }) => id === show));
+    onShown?.();
+  }, [show, waiting, onShown]);
   useEffect(() => {
     const from = pressed.current;
     if (!from || waiting.some(({ id }) => id === from.id)) return;
     pressed.current = null;
     // Only when its row took the focus with it.
     if (document.activeElement !== document.body) return;
-    const rows = list.current?.querySelectorAll<HTMLElement>(".kd-set-row");
-    const next = rows?.[Math.min(from.at, rows.length - 1)];
-    if (next) next.querySelector("button")?.focus();
+    if (waiting.length > 0) focusRow(Math.min(from.at, waiting.length - 1));
     else onEmptied();
   }, [waiting, onEmptied]);
   if (waiting.length === 0) return null;

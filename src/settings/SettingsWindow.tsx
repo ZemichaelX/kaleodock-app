@@ -21,13 +21,14 @@ interface Page {
   id: string;
   label: string;
   icon: KitIconName;
-  Content: ComponentType<PageProps>;
+  Content: ComponentType<PageProps & { item: number | null }>;
 }
 
-function WidgetsPage({ core }: PageProps) {
+function WidgetsPage({ core, item }: PageProps & { item: number | null }) {
   return (
     <WidgetLibrary
       core={core.library}
+      opensAt={item}
       onRequest={() => {
         core.license.open("support");
       }}
@@ -48,13 +49,28 @@ const PAGES: readonly [Page, ...Page[]] = [
   { id: "about", label: "About", icon: "about", Content: AboutPage },
 ];
 
+interface Place {
+  page: Page;
+  /** The one thing on it the core opened it at. */
+  item: number | null;
+  /** New each time, so the page starts over when it is opened at an item. */
+  visit: number;
+}
+
+let visits = 0;
+
 /**
  * The page in the address (`#dock`), so the window comes back to it after
- * the core reloads its pages (src-tauri/src/recycle.rs).
+ * the core reloads its pages (src-tauri/src/recycle.rs). `#widgets/7` is
+ * the library at waiting widget 7: read once, then the address is the
+ * page's, so the same one can be asked for again.
  */
-function pageInAddress(): Page {
-  const id = window.location.hash.slice(1);
-  return PAGES.find((page) => page.id === id) ?? PAGES[0];
+function placeInAddress(): Place {
+  const [id, item] = window.location.hash.slice(1).split("/");
+  const page = PAGES.find((one) => one.id === id) ?? PAGES[0];
+  if (!item) return { page, item: null, visit: 0 };
+  visits += 1;
+  return { page, item: Number(item), visit: visits };
 }
 
 /** Drags the window by its title bar; its buttons stay buttons. */
@@ -84,7 +100,7 @@ function useTitleDrag(core: SettingsCore) {
 /** The Settings window: title bar, sidebar and page (Figma 653:47347). */
 export function SettingsWindow({ core }: { core: SettingsCore }) {
   const view = useCoreValue(core.read, core.listen);
-  const [page, setPage] = useState(pageInAddress);
+  const [{ page, item, visit }, setPlace] = useState(placeInAddress);
   const titleDrag = useTitleDrag(core);
   const ready = view !== null;
 
@@ -110,10 +126,14 @@ export function SettingsWindow({ core }: { core: SettingsCore }) {
     };
   }, [core]);
 
+  useEffect(() => {
+    if (item !== null) window.history.replaceState(null, "", `#${page.id}`);
+  }, [page, item, visit]);
+
   // The dock's menu opens a page by its address, the window open or not.
   useEffect(() => {
     const onHash = () => {
-      setPage(pageInAddress());
+      setPlace(placeInAddress());
     };
     window.addEventListener("hashchange", onHash);
     return () => {
@@ -124,7 +144,7 @@ export function SettingsWindow({ core }: { core: SettingsCore }) {
   if (!view) return null;
   const go = (next: Page) => {
     window.history.replaceState(null, "", `#${next.id}`);
-    setPage(next);
+    setPlace({ page: next, item: null, visit: 0 });
   };
   return (
     <div
@@ -172,8 +192,8 @@ export function SettingsWindow({ core }: { core: SettingsCore }) {
             </button>
           ))}
         </nav>
-        <main className="kd-set-content" key={page.id}>
-          <page.Content core={core} view={view} />
+        <main className="kd-set-content" key={`${page.id}/${String(visit)}`}>
+          <page.Content core={core} view={view} item={item} />
         </main>
       </div>
     </div>

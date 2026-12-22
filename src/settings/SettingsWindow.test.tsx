@@ -55,7 +55,7 @@ function fakeCore(
     close: vi.fn(),
     copyDiagnostics: vi.fn(),
     library: {
-      read: vi.fn(() => Promise.resolve(null)),
+      read: vi.fn<SettingsCore["library"]["read"]>(() => Promise.resolve(null)),
       listen: vi.fn(() => Promise.resolve(() => undefined)),
       add: vi.fn(),
       place: vi.fn(() => Promise.resolve({ kind: "refused" as const })),
@@ -98,6 +98,51 @@ afterEach(() => {
 });
 
 describe("Settings window", () => {
+  it("opens the library at the widget that waits, each time it is asked to", async () => {
+    window.history.replaceState(null, "", "#widgets/7");
+    const { core } = fakeCore();
+    core.library.read.mockResolvedValue({
+      widgets: [
+        { kind: "weather", name: "Weather", docks: true },
+        { kind: "cpu", name: "CPU", docks: true },
+      ],
+      out: {
+        items: [],
+        dock: [],
+        held: [],
+        waiting: [
+          { id: 3, kind: "cpu", size: "M" },
+          { id: 7, kind: "weather", size: "M" },
+        ],
+        calendar: { locale: "en-GB", firstDay: 0, firstWeek: 2, hour12: false },
+      },
+    });
+    render(<SettingsWindow core={core} />);
+    await settle();
+    const place = () => screen.getByRole("button", { name: "Place Weather" });
+    expect(document.activeElement).toBe(place());
+    expect(window.location.hash).toBe("#widgets");
+
+    // The window is open, on a widget's page: the same one again.
+    fireEvent.click(screen.getByRole("button", { name: "CPU" }));
+    expect(screen.queryByRole("button", { name: "Place Weather" })).toBeNull();
+    window.history.replaceState(null, "", "#widgets/7");
+    act(() => {
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+    });
+    await settle();
+    expect(document.activeElement).toBe(place());
+
+    // Going to a filter and back leaves the keyboard where it is.
+    const dock = screen.getByRole("radio", { name: "In the dock" });
+    dock.focus();
+    fireEvent.click(dock);
+    const all = screen.getByRole("radio", { name: "All" });
+    all.focus();
+    fireEvent.click(all);
+    expect(document.activeElement).toBe(all);
+  });
+
   it("opens on General and keeps the page in the address", async () => {
     await open();
     expect(screen.getByRole("heading", { name: "General" })).toBeTruthy();
