@@ -106,6 +106,7 @@ pub fn build<R: Runtime, M: Manager<R>>(
     // On the UI thread, so a slow one is a stall: logged to tell a slow
     // web view start (runner CPU, other web views starting) from a nested one.
     info!(label = window.label(), ms, "surfaces: web view built");
+    crate::page_crash::watch(&window);
     let hwnd = window.hwnd()?;
     if let Err(err) = frameless::adopt(hwnd) {
         warn!(%err, label = window.label(), "a window kept the frame Windows gave it");
