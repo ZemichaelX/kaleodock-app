@@ -926,6 +926,25 @@ try {
         # would be asked to serve one with fewer, and refuse (WebView2's
         # 0x80080005). What is there is said, so the log shows whether
         # that was the cause; then they are waited out, and stopped.
+        # The other suspect: the data folder and its WebView2 folder were
+        # made by copies with more rights (the installer's warm-up and the
+        # steps before this one), and a copy with fewer may not be let
+        # write there. Who owns them, who may do what, and any integrity
+        # label, as icacls says it.
+        $acl = [Collections.Generic.List[string]]::new()
+        $webViewDir = Join-Path $script:DataDir 'WebView2'
+        $look = @($script:DataDir, $webViewDir)
+        if (Test-Path $webViewDir) { $look += @(Get-ChildItem $webViewDir -Force -ErrorAction SilentlyContinue | Select-Object -First 12 | ForEach-Object { $_.FullName }) }
+        foreach ($path in $look) {
+            if (-not (Test-Path $path)) { $acl.Add("$path is not there."); continue }
+            $owner = try { (Get-Acl -LiteralPath $path).Owner } catch { "unknown ($($_.Exception.Message))" }
+            $acl.Add("$path, owner $owner")
+            @(icacls $path 2>&1) | Where-Object { "$_".Trim() -and "$_" -notmatch 'Successfully processed' } | ForEach-Object { $acl.Add("    $("$_".Trim())") }
+        }
+        $labelled = @($acl | Where-Object { $_ -match 'Mandatory Label' }).Count
+        Note "Before the lowered start: the data folder and its WebView2 folder, $($look.Count) paths looked at, $labelled with an integrity label (the list is in the log and in acl.txt)."
+        $acl | ForEach-Object { Write-Host "  $_" }
+        $acl | Set-Content (Join-Path $OutDir 'acl.txt')
         $webViews = { @(Get-Process msedgewebview2 -ErrorAction SilentlyContinue) }
         $levelsOf = { param($Processes) (@($Processes | ForEach-Object { (Get-Level $_.Id).Name } | Sort-Object -Unique) -join ', ') }
         $left = & $webViews
