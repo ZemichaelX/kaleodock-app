@@ -1,5 +1,5 @@
-//! Auto-update: a quiet look after a start and once a day, a download in the background, and
-//! a restart only when the user asks for one. How an update is checked,
+//! Auto-update: a quiet look after a start and once a day, a download in the
+//! background, and a restart only when the user asks. How an update is checked,
 //! installed and undone is `kaleo_core::update`; this is the app's side.
 //!
 //! The owner turns updates on at build time with `KALEO_UPDATE_URL` (where
