@@ -1223,6 +1223,7 @@ function Test-Widgets {
                     Set-DisplayScale $percent
                     $script:prefix = "$percent-$tone-widgets"
                     Write-Host "== Widgets ($($set.Shot)) at $percent%, $tone"
+                    $logAt = Get-LogLength
                     if ($set.PSObject.Properties['Sample']) { $env:KALEO_BATTERY_SAMPLE = $set.Sample }
                     $run = Start-Dock $exe $bench
                     Remove-Item Env:\KALEO_BATTERY_SAMPLE -ErrorAction SilentlyContinue
@@ -1236,6 +1237,12 @@ function Test-Widgets {
                         $hwnd = $script:widgetsHwnd
                         $dpi = [int]($percent * 96 / 100)
                         Wait-Until -TimeoutMs 15000 -What "widgets at $percent%" -Condition { [KaleoCi.Native]::GetDpiForWindow($hwnd) -eq $dpi } | Out-Null
+                        # Every app window minimised, as Win+M does: the runner
+                        # leaves its terminal open over the top-left, and the
+                        # widgets sit under every app. They stay on the desktop.
+                        (New-Object -ComObject Shell.Application).MinimizeAll()
+                        Start-Sleep -Milliseconds 800
+                        Assert ([KaleoCi.Native]::IsWindowVisible($hwnd) -and -not [KaleoCi.Native]::IsIconic($hwnd)) "$script:prefix the widgets stay on the desktop when every window is minimised"
                         # The window covers the work area; a widget's place is
                         # DIP from its top-left.
                         $area = Get-WindowRect $hwnd
@@ -1259,10 +1266,18 @@ function Test-Widgets {
                             # Memory M and L and the three CPU widgets each show
                             # a share ("61%", "24%"), and Memory L lists the apps
                             # using the most.
-                            Wait-Until -TimeoutMs 10000 -What 'a memory reading' -Condition {
-                                $texts = $root.FindAll($Tree::Descendants, [Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name }
-                                @($texts | Where-Object { $_ -match '^\d{1,3}%$' }).Count -ge 5 -and @($texts | Where-Object { $_ -match '^\d+([.,]\d)? (GB|MB)$' }).Count -ge 3
-                            } | Out-Null
+                            try {
+                                Wait-Until -TimeoutMs 10000 -What 'a memory reading' -Condition {
+                                    $script:texts = @($root.FindAll($Tree::Descendants, [Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name } | Where-Object { $_ })
+                                    @($script:texts | Where-Object { $_ -match '^\d{1,3}%$' }).Count -ge 5 -and @($script:texts | Where-Object { $_ -match '^\d+([.,]\d)? (GB|MB)$' }).Count -ge 3
+                                } | Out-Null
+                            } catch {
+                                # What Narrator saw and what the widgets said, so
+                                # the cause shows in the job's own output.
+                                Write-Host "  Narrator saw: $(($script:texts | Select-Object -First 40) -join ' | ')"
+                                (Read-LogSince $logAt) -split "`n" | Where-Object { $_ -match 'widgets' } | Select-Object -Last 15 | ForEach-Object { Write-Host "    log | $_" }
+                                throw
+                            }
                             $none = $root.FindAll($Tree::Descendants, (New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, 'No battery')))
                             Assert ($none.Count -eq 1) "$script:prefix the Battery widget says the runner has no battery ($($none.Count))"
                             Save-Region $area.Left $area.Top ($area.Left + [int](1300 * $scale)) ($area.Top + [int](590 * $scale)) "$script:prefix-$($set.Shot)"
