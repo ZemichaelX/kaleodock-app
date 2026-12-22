@@ -9,6 +9,7 @@ use serde::Serialize;
 use taskbar_guard::logfile::RotatingFile;
 use taskbar_guard::peek::shown_at;
 use taskbar_guard::quiet::{QuietHours, QuietRead};
+use taskbar_guard::windows::instance::Claim;
 use taskbar_guard::windows::peek::{Peek, peek_primary, primary_bounds};
 use taskbar_guard::windows::process::WatchedProcess;
 use taskbar_guard::windows::quiet::ShellQuietHours;
@@ -56,8 +57,8 @@ pub fn execute(command: Command) -> ExitCode {
 /// switch the app asked for and a put-back started when it quit can both be
 /// waiting on Windows; when Windows answers again they run one after the
 /// other, and a switch whose turn comes after the app has gone is dropped,
-/// with the user's setting put back instead. So a late switch never
-/// overrides the put-back.
+/// and the exit rule applied instead. So a late switch never overrides
+/// the put-back.
 fn quiet_call(call: QuietCall) -> ExitCode {
     // SAFETY: this process's first COM call, before the quiet-hours object
     // is made.
@@ -65,7 +66,15 @@ fn quiet_call(call: QuietCall) -> ExitCode {
     let begun = std::time::Instant::now();
     // Held until this process ends. If it can't be had, the call goes ahead
     // all the same: an unanswered switch must not block a put-back forever.
-    let _turn = (call != QuietCall::Read).then(|| instance::claim_quiet_turn(QUIET_TURN_WAIT));
+    // A read only checks: it never waits, and journals a switch made in
+    // Windows only while no other call may be changing the setting.
+    let patience = if call == QuietCall::Read {
+        Duration::ZERO
+    } else {
+        QUIET_TURN_WAIT
+    };
+    let turn = instance::claim_quiet_turn(patience);
+    let has_turn = matches!(turn, Ok(Claim::Owned(_)));
     let turn_ms = begun.elapsed().as_millis();
     let store = QuietStore::in_dir(&paths::data_dir());
     // The ended dock's put-back, now its turn has come: a dock that started
@@ -79,21 +88,24 @@ fn quiet_call(call: QuietCall) -> ExitCode {
         let _ = writeln!(std::io::stdout(), "{line}");
         return ExitCode::SUCCESS;
     }
-    // A put-back with nothing to put back never reaches Windows.
-    if !call.is_restore() || store.read() != QuietRead::Missing {
+    // A put-back that owes nothing (no journal, or the last change was the
+    // user's) never reaches Windows.
+    if !call.is_restore() || store.read().may_owe() {
         ci_stall();
-        if matches!(call, QuietCall::Set(_)) {
+        if matches!(call, QuietCall::Set(..)) {
             // A slow Windows makes this first call wait. Whether the switch
             // still stands is decided once it has answered, not before.
             let _ = ShellQuietHours.profile();
         }
     }
-    let dropped = matches!(call, QuietCall::Set(_)) && !app_is_running();
+    let dropped = matches!(call, QuietCall::Set(..)) && !app_is_running();
     let quiet = QuietGuard::new(ShellQuietHours, store);
     let answer = if dropped {
         let mut answer = QuietAnswer::of(&quiet, QuietCall::Restore);
         answer.set_error = Some("Kaleo Dock has ended; the switch was dropped".to_owned());
         answer
+    } else if call == QuietCall::Read && !has_turn {
+        QuietAnswer::read(&quiet)
     } else {
         QuietAnswer::of(&quiet, call)
     };
@@ -308,8 +320,9 @@ fn restore_unless_running(
     ExitCode::FAILURE
 }
 
-/// Puts the user's Do Not Disturb setting back if the dock changed it,
-/// unless a dock is running again (it owns the journal then). Runs after the
+/// Applies the exit rule to Do Not Disturb (Kaleo's own automatic change
+/// is put back, a switch by hand stays; `taskbar_guard::quiet`), unless a
+/// dock is running again (it owns the journal then). Runs after the
 /// taskbar is back and its peek has started: the taskbar matters most and
 /// never waits on this.
 ///

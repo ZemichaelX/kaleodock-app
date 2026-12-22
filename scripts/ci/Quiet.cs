@@ -11,14 +11,20 @@ namespace KaleoCi {
     }
     public static class Quiet {
         // The object's server can fail to start on this runner (Windows
-        // Server): CO_E_SERVER_EXEC_FAILURE. A few tries, a second apart.
+        // Server): CO_E_SERVER_EXEC_FAILURE. It can also be gone for a
+        // moment while it restarts: RPC_S_SERVER_UNAVAILABLE, seen right
+        // after a helper's switch (quiet-stall run 50962061019). A few
+        // tries, a second apart.
+        static bool Passing(int hr) {
+            return hr == unchecked((int)0x80080005) || hr == unchecked((int)0x800706BA);
+        }
         static IQuietHoursSettings Make() {
             var type = Type.GetTypeFromCLSID(new Guid("f53321fa-34f8-4b7f-b9a3-361877cb94cf"), true);
             for (int attempt = 1; ; attempt++) {
                 try {
                     return (IQuietHoursSettings)Activator.CreateInstance(type);
-                } catch (COMException e) when (e.HResult == unchecked((int)0x80080005) && attempt < 4) {
-                    Console.WriteLine("  (Windows' quiet-hours server didn't start, try " + attempt + ")");
+                } catch (COMException e) when (Passing(e.HResult) && attempt < 4) {
+                    Console.WriteLine("  (Windows' quiet-hours server didn't answer, 0x" + e.HResult.ToString("x8") + ", try " + attempt + ")");
                     System.Threading.Thread.Sleep(1000);
                 }
             }

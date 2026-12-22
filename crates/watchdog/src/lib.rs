@@ -137,6 +137,7 @@ mod stack;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use taskbar_guard::Origin;
 
     fn args(list: &[&str]) -> Vec<String> {
         list.iter().map(|s| (*s).to_owned()).collect()
@@ -162,7 +163,11 @@ mod tests {
         );
         assert_eq!(
             parse(&args(&["--quiet-set", "on"])),
-            Ok(Command::Quiet(QuietCall::Set(true)))
+            Ok(Command::Quiet(QuietCall::Set(true, Origin::Manual)))
+        );
+        assert_eq!(
+            parse(&args(&["--quiet-set-auto", "off"])),
+            Ok(Command::Quiet(QuietCall::Set(false, Origin::Auto)))
         );
         assert_eq!(
             parse(&args(&["--quiet-check"])),

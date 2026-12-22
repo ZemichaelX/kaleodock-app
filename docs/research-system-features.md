@@ -50,15 +50,35 @@ the features, not as a separate PR.
 
 - Do Not Disturb: `crates/taskbar-guard/src/quiet.rs` (the rules, tested on
   any OS) and `crates/taskbar-guard/src/windows/quiet.rs` (the shell object
-  and a change watcher on its saved key). The journal is
-  `%LOCALAPPDATA%\KaleoDock\quiet-journal.json`, written before Kaleo's
-  first switch. It is put back on quit, panic, crash and kill (watchdog), at
-  sign-in (RunOnce), on uninstall and at the next start. If the user switched
-  it in Windows after Kaleo did, their choice stays. "On" is Windows' own
-  priority-only profile, or the user's own quiet profile if they had one.
+  and a change watcher on its saved key).
+- Who owns the setting (owner, 2026-12-22, decisions.md): a switch by hand
+  (the Control Center tile, Windows' own button or Settings) is the user's
+  and stays on every exit. Only a change Kaleo makes on its own (a Scene,
+  Quiet hours, Focus when a meeting starts) is put back, and only if the
+  user hasn't switched it by hand since. Before 2026-12-22 every exit put
+  the tile's switch back too, and Quit turned off a Do Not Disturb the
+  owner had switched on in the Control Center.
+- The journal, `%LOCALAPPDATA%\KaleoDock\quiet-journal.json` (version 2),
+  records before each change who made it (`last`: `manual` or `auto`), the
+  profile it set, and for an automatic change the profile from before
+  Kaleo's first automatic change (`put_back`). A switch Windows reports
+  that Kaleo didn't make (the dock reads each one through its watcher) is
+  journaled as `manual`. Every exit applies the same rule from it: quit
+  and panic (the dock), crash, End task and kill (watchdog), sign-in
+  (RunOnce), uninstall (`kaleo-watchdog --restore`) and the next start.
+  It puts `put_back` back only if `last` is `auto` and Windows still shows
+  the profile Kaleo set; otherwise nothing changes and Windows is not even
+  called. A journal it can't read (or a version 1 one, whose switches were
+  all by hand) leaves the setting as it is. Logs name only the origin and
+  on or off. "On" is Windows' own priority-only profile, or the user's own
+  quiet profile if an automatic change still owes it.
+- Nothing in the app switches it on its own yet. The bench build does on
+  cue (`KALEO_BENCH=quiet-auto`, named events
+  `Local\KaleoBench.QuietAuto.On` and `.Off`), so CI tests the put-back.
 - No long-lived Kaleo process calls the shell object itself. Each read,
   switch and put-back runs in a short-lived `kaleo-watchdog --quiet-check |
-  --quiet-read | --quiet-set on|off | --quiet-restore` helper (the watchdog
+  --quiet-read | --quiet-set on|off | --quiet-set-auto on|off |
+  --quiet-restore` helper (the watchdog
   uses `--quiet-restore-after-end`) that prints
   one line of JSON and always finishes its call; the dock and the watchdog
   wait for it with a time limit and never stop it.
@@ -73,7 +93,9 @@ the features, not as a separate PR.
 - Helpers whose call may change the setting take turns (a named mutex,
   `Local\KaleoDock.QuietTurn`), so a put-back can never run before a
   switch that is still waiting. A switch that only reaches Windows after
-  the dock has gone is dropped and the user's setting is put back instead.
+  the dock has gone is dropped and the exit rule runs instead. A read
+  doesn't wait for the turn; it journals a switch made in Windows only
+  when it has the turn.
 - The watchdog's put-back after the dock ended holds no lock while it waits
   on Windows, so a dock the user starts again meanwhile starts at once. The
   helper checks again once its turn comes and, if a dock is running, leaves
@@ -81,7 +103,7 @@ the features, not as a separate PR.
   (Holding the dock's instance lock here made a dock started within 5 s of
   a quit during a stall exit as "already running": found by the design job,
   now a CI case in the quit stall.)
-- Quit puts the setting back on its own thread before the exit begins and
+- Quit applies the rule on its own thread before the exit begins and
   waits at most 2 seconds for it; if Windows is slower, the helper keeps
   going and finishes the put-back on its own. Every other ending leaves it
   to the watchdog once the dock has gone. The uninstaller waits up to 150
@@ -89,9 +111,16 @@ the features, not as a separate PR.
   put back.
 - Proven in CI with a fake helper delay of 120 seconds (`quiet.ps1 -Stall
   start|quit|uninstall`, each on a fresh runner): the dock stays responsive, the tile shows
-  pending and then the right state, quit returns at once, the user's
-  setting is put back once the delay ends, and the uninstaller finishes in
-  bounded time.
+  pending and then the right state, quit returns at once, Kaleo's own
+  change (the bench cue) is put back once the delay ends, and the
+  uninstaller finishes in bounded time.
+- Runner-only allowance (owner, 2026-12-22): on the owner's Windows 11 PC
+  every helper call answered in 33 to 189 ms (11 dock switches, Read,
+  Check, the put-back on Quit in 102 ms) and a fresh start after Quit
+  checked Windows in 38 ms. So the `quiet` job's waits for "quiet ready",
+  a helper's answer and the put-back, and the Design shot's wait for
+  "quiet ready", may run up to 2 minutes longer on a CI runner only. Every
+  check after them is as strict as before. The stall cases get none.
 - Known runner stall, seen only on the CI runner (Windows Server 2025) so
   far, cause unknown: after some calls, Windows' notification service
   (`WpnUserService`, which serves the object) stops answering new
@@ -106,9 +135,9 @@ the features, not as a separate PR.
   change, letting go of the object right after a switch, and holding it
   for 5 seconds. Not yet known: whether it happens on a home PC. The
   owner's log answers that (each helper call is logged with its time).
-- The user's setting is recorded right before Kaleo's first switch rather
-  than at start: the value is the same unless the user changed it in Windows
-  in between, and then the later value is theirs.
+- The profile to put back is recorded right before Kaleo's first automatic
+  change rather than at start: the value is the same unless the user
+  changed it in Windows in between, and then the later value is theirs.
 - Warm screen: `src-tauri/src/warm.rs`. The Control Center tile switches it.
   The "Windows Night light settings" link lives in the Warm screen widget
   (round 43 of the design handoff), built with the widgets.
@@ -192,7 +221,7 @@ Tested on build 26100:
 | Rule | Status |
 |---|---|
 | No admin | Met: works from a standard-user token. |
-| Never change Windows permanently | Only if we restore. It is the user's own setting, saved by Windows. Same pattern as the taskbar: record the profile before the first switch in the journal, and put it back on quit, crash, kill (watchdog), sign-in (RunOnce safety net) and uninstall. Put back the **recorded** profile, not "off": switching to Unrestricted also ended the runner's automatic first-hour quiet time. |
+| Never change Windows permanently | Only if we restore Kaleo's own changes. It is the user's own setting, saved by Windows. A switch the user makes by hand stays theirs (owner, 2026-12-22). For a change Kaleo makes on its own, the same pattern as the taskbar: record the profile before the first one in the journal, and put it back on quit, crash, kill (watchdog), sign-in (RunOnce safety net) and uninstall, unless the user switched it by hand since. Put back the **recorded** profile, not "off": switching to Unrestricted also ended the runner's automatic first-hour quiet time. |
 | Every exit restores everything | Met with the restore above; the watchdog already does this for the taskbar. |
 | Stable | Not guaranteed. An undocumented interface can change in any Windows update. We detect it at start-up (create the object, read the profile); if that fails, the feature falls back (below) instead of failing silently. |
 

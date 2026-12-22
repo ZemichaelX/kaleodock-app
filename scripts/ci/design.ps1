@@ -950,8 +950,21 @@ function Test-TrayTiles {
                     Assert ($null -ne $script:found) "$script:prefix $($sample.Shot): the battery tile reads $($sample.Name)"
                     if ($sample.Quiet) {
                         # Windows' quiet-hours object takes seconds to answer a
-                        # new process on this runner.
-                        Wait-Until -TimeoutMs 30000 -What 'quiet ready' -Condition { (Read-LogSince $at) -match 'quiet: ready' } | Out-Null
+                        # new process on this runner. Runner-only allowance
+                        # (owner, 2026-12-22): on a CI runner the wait may run
+                        # up to 2 minutes longer, as Windows' Do Not Disturb
+                        # service there sometimes takes about 120 s; on the
+                        # owner's Windows 11 PC a fresh start checked Windows
+                        # in 38 ms. The check after the wait is unchanged.
+                        $allowanceMs = if ($env:GITHUB_ACTIONS -eq 'true') { 120000 } else { 0 }
+                        $quietTimer = [Diagnostics.Stopwatch]::StartNew()
+                        Wait-Until -TimeoutMs (30000 + $allowanceMs) -What 'quiet ready' -Condition { (Read-LogSince $at) -match 'quiet: ready' } | Out-Null
+                        $quietMs = $quietTimer.ElapsedMilliseconds
+                        if ($quietMs -gt 30000) {
+                            Write-Host "  runner-only allowance used: quiet ready took $quietMs ms (limit 30000 ms, plus up to $allowanceMs ms on a CI runner)"
+                        } else {
+                            Write-Host "  quiet ready in $quietMs ms"
+                        }
                         [void](Wait-Button 'Do not disturb is on$' 5000)
                         Assert ($null -ne $script:found) "$script:prefix $($sample.Shot): the clock says Do not disturb is on"
                     }

@@ -2,10 +2,15 @@
 //! docs/research-system-features.md).
 //!
 //! Windows' own setting is switched through `taskbar_guard::quiet`, which
-//! journals the user's profile before the first change. Every exit puts it
-//! back: quit and the panic hook here, crash and kill in the watchdog, the
-//! sign-in safety net and the uninstaller through `kaleo-watchdog --restore`,
-//! and the next start for anything they all missed.
+//! journals who made each change before it lands. The exit rule (owner,
+//! 2026-12-22): a switch by hand (the tile, Windows' own button or
+//! Settings) stays as the user left it; only a change Kaleo made on its own
+//! is put back, and only if the user hasn't switched it by hand since. Every
+//! exit applies it: quit and the panic hook here, crash and kill in the
+//! watchdog, the sign-in safety net and the uninstaller through
+//! `kaleo-watchdog --restore`, and the next start for anything they all
+//! missed. Nothing in the app switches it on its own yet; the measurement
+//! build does on cue (`bench`), so CI can test the put-back.
 //!
 //! The dock never calls Windows' object itself. It is undocumented and
 //! served by another process, and a call to it can wait for minutes (seen
@@ -16,8 +21,8 @@
 //! can make the next call and can always quit. Meanwhile the tile shows it
 //! is waiting (`QuietView::pending`), never a state Windows didn't confirm.
 //!
-//! Quit puts the setting back before the exit begins, on a thread of its
-//! own, waiting at most `RESTORE_WAIT` (`crate::quit`); any other ending
+//! Quit applies the rule before the exit begins, on a thread of its own,
+//! waiting at most `RESTORE_WAIT` (`crate::quit`); any other ending
 //! leaves it to the watchdog, once the dock is gone. A helper that doesn't
 //! answer in time keeps going on its own, and the watchdog and the next
 //! start check again.
@@ -31,7 +36,8 @@
 //! thread, so a slow answer never stalls the tiles or the Control Center.
 //! The tray thread sends it requests and reads the state it leaves. A small
 //! thread sleeps on Windows' saved setting and asks for a read when it
-//! changes, so a switch made in Windows shows at once without polling.
+//! changes, so a switch made in Windows shows at once without polling, and
+//! the read journals it as the user's.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -42,14 +48,14 @@ use kaleo_core::control::SettingsPage;
 use kaleo_core::tray::Wake;
 use taskbar_guard::quiet::is_quiet;
 use taskbar_guard::windows::quiet::QuietKey;
-use taskbar_guard::{QuietAnswer, QuietCall};
+use taskbar_guard::{Origin, QuietAnswer, QuietCall, QuietRestore};
 use tracing::{info, warn};
 use windows::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0};
 use windows::Win32::System::Threading::{CreateEventW, INFINITE, WaitForSingleObject};
 
 use crate::ipc::QuietView;
 
-/// How long quit waits for the user's setting to be put back. Past it the
+/// How long quit waits for the exit rule to be applied. Past it the
 /// dock exits anyway; the helper carries on and the watchdog, which runs on
 /// every exit, checks again.
 const RESTORE_WAIT: Duration = Duration::from_secs(2);
@@ -72,7 +78,7 @@ enum Request {
     /// Windows' setting changed, or the Control Center opened (Windows may
     /// only now have saved it for the first time).
     Read,
-    Set(bool),
+    Set(bool, Origin),
 }
 
 /// Do Not Disturb as the tray thread sees it.
@@ -117,24 +123,24 @@ impl Quiet {
         self.ask(Request::Read);
     }
 
-    /// The tile: switches Windows' Do Not Disturb on the quiet thread, or
-    /// Kaleo-only quiet here.
-    /// While Windows hasn't answered the last call, the click is dropped:
-    /// the tile shows it is waiting.
-    pub fn set(&self, on: bool) {
+    /// Switches Windows' Do Not Disturb on the quiet thread, or Kaleo-only
+    /// quiet here: by hand (the tile) or, for `Origin::Auto`, Kaleo on its
+    /// own. While Windows hasn't answered the last call, the switch is
+    /// dropped: the tile shows it is waiting.
+    pub fn set(&self, on: bool, origin: Origin) {
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         if state.pending {
-            info!(on, "quiet: still waiting for Windows; the click is dropped");
+            info!(on, %origin, "quiet: still waiting for Windows; the switch is dropped");
             return;
         }
         if state.windows {
             state.pending = true;
             drop(state);
-            self.ask(Request::Set(on));
+            self.ask(Request::Set(on, origin));
             return;
         }
         state.on = on;
-        info!(on, "quiet: Kaleo-only quiet switched");
+        info!(on, %origin, "quiet: Kaleo-only quiet switched");
     }
 
     fn ask(&self, request: Request) {
@@ -173,23 +179,26 @@ fn work(
         }
         let call = match request {
             Request::Read => QuietCall::Read,
-            Request::Set(on) => QuietCall::Set(on),
+            Request::Set(on, origin) => QuietCall::Set(on, origin),
         };
         let answer = ask_windows(call, CALL_WAIT);
-        if let Request::Set(_) = request {
+        if let Request::Set(..) = request {
             // Answered or given up on: the tile shows Windows' state again.
             state.lock().unwrap_or_else(PoisonError::into_inner).pending = false;
         }
         match answer {
             Ok(answer) => {
-                if let Request::Set(on) = request {
+                if let Request::Set(on, origin) = request {
                     match &answer.set_error {
-                        None => info!(on, "quiet: Do Not Disturb switched"),
+                        None => info!(on, %origin, "quiet: Do Not Disturb switched"),
                         Some(err) => {
-                            warn!(on, %err, "quiet: Do Not Disturb not switched");
+                            warn!(on, %origin, %err, "quiet: Do Not Disturb not switched");
                             crate::tray::open_page(SettingsPage::DoNotDisturb);
                         }
                     }
+                }
+                if let Some(err) = &answer.journal_error {
+                    warn!(%err, "quiet: a switch made in Windows was not journaled");
                 }
                 match (&answer.profile, &answer.read_error) {
                     (Some(profile), _) => {
@@ -207,8 +216,8 @@ fn work(
     }
 }
 
-/// Puts back a setting an earlier run left changed, then reads Windows'
-/// own, into `state`. Returns whether Windows answered.
+/// Puts back what an earlier run owes, then reads Windows' own, into
+/// `state`. Returns whether Windows answered.
 fn reach(state: &Mutex<QuietView>, why: &'static str) -> bool {
     let answer = ask_windows(QuietCall::Check, CALL_WAIT);
     let profile = match &answer {
@@ -250,7 +259,8 @@ fn watch(watcher: &Sender<Request>) -> bool {
 }
 
 /// Sleeps until Windows' saved setting changes, then asks the quiet thread
-/// to read it, unless the dock is exiting. Runs for the life of the
+/// to read it (which journals a switch made in Windows as the user's),
+/// unless the dock is exiting. Runs for the life of the
 /// process; it never polls.
 fn watch_key(key: &QuietKey, watcher: &Sender<Request>) {
     // SAFETY: an unnamed auto-reset event, closed below.
@@ -278,8 +288,9 @@ fn watch_key(key: &QuietKey, watcher: &Sender<Request>) {
     let _ = unsafe { CloseHandle(event) };
 }
 
-/// Puts the user's own Do Not Disturb setting back if Kaleo changed it. For
-/// quit and the panic hook, after the taskbar is back. Waits at most
+/// Applies the exit rule: puts back Kaleo's own automatic change if the
+/// user hasn't switched it by hand since; a switch by hand stays. For quit
+/// and the panic hook, after the taskbar is back. Waits at most
 /// `RESTORE_WAIT`: the helper keeps going after the dock has gone, and the
 /// watchdog checks again.
 pub fn restore(why: &'static str) {
@@ -299,11 +310,12 @@ pub fn restore(why: &'static str) {
 }
 
 fn log_restore(why: &str, answer: &QuietAnswer) {
-    if let Some(done) = &answer.restored {
-        info!(
-            why,
-            done, "quiet: the user's Do Not Disturb setting is back"
-        );
+    match &answer.restored {
+        Some(done @ QuietRestore::Restored { .. }) => {
+            info!(why, %done, "quiet: the user's Do Not Disturb setting is back");
+        }
+        Some(done) => info!(why, %done, "quiet: Do Not Disturb left as the user has it"),
+        None => {}
     }
     if let Some(err) = &answer.restore_error {
         // The journal stays for the watchdog or the next start.
@@ -332,7 +344,7 @@ mod tests {
             pending: true,
         };
         let (quiet, requests) = quiet(waiting);
-        quiet.set(true);
+        quiet.set(true, Origin::Manual);
         assert_eq!(quiet.view(), waiting);
         assert!(requests.try_recv().is_err());
     }
@@ -344,19 +356,22 @@ mod tests {
             windows: true,
             pending: false,
         });
-        quiet.set(true);
+        quiet.set(true, Origin::Manual);
         let view = quiet.view();
         assert!(view.pending);
         assert!(!view.on, "nothing Windows hasn't confirmed");
-        assert!(matches!(requests.try_recv(), Ok(Request::Set(true))));
-        quiet.set(false);
+        assert!(matches!(
+            requests.try_recv(),
+            Ok(Request::Set(true, Origin::Manual))
+        ));
+        quiet.set(false, Origin::Auto);
         assert!(requests.try_recv().is_err(), "one switch at a time");
     }
 
     #[test]
     fn kaleo_only_quiet_switches_at_once() {
         let (quiet, requests) = quiet(QuietView::default());
-        quiet.set(true);
+        quiet.set(true, Origin::Manual);
         assert!(quiet.view().on);
         assert!(!quiet.view().pending);
         assert!(requests.try_recv().is_err());

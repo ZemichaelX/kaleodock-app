@@ -84,7 +84,17 @@ pub struct Scenario {
     /// count every 5 minutes, so CI can tell growth in our own pages from
     /// growth inside WebView2.
     pub page_stats: bool,
+    /// Switches Do Not Disturb as a change Kaleo makes on its own each time
+    /// CI sets [`QUIET_AUTO_ON`] or [`QUIET_AUTO_OFF`], so CI can check
+    /// that every exit puts such a change back. Nothing in the shipped app
+    /// makes one yet.
+    pub quiet_auto: bool,
 }
+
+/// The named events `quiet-auto` waits on: Do Not Disturb on, or off, as
+/// Kaleo's own change.
+pub const QUIET_AUTO_ON: &str = "Local\\KaleoBench.QuietAuto.On";
+pub const QUIET_AUTO_OFF: &str = "Local\\KaleoBench.QuietAuto.Off";
 
 /// After how long, and for how long, the UI thread freezes with `freeze`:
 /// both over the detector's 250 ms and under CI's 1 s gate.
@@ -120,6 +130,7 @@ pub fn parse(spec: &str) -> Scenario {
             None if part == "storm-events" => scenario.storm_events = true,
             None if part == "storm-invoke" => scenario.storm_invoke = true,
             None if part == "page-stats" => scenario.page_stats = true,
+            None if part == "quiet-auto" => scenario.quiet_auto = true,
             _ => {}
         }
     }
@@ -274,6 +285,9 @@ pub fn start(app: &AppHandle) {
     if scenario.page_stats {
         every_five_minutes(app, "bench-page-stats", 30, log_page_stats);
     }
+    if scenario.quiet_auto {
+        start_quiet_cues();
+    }
     if scenario.panic {
         std::thread::spawn(|| {
             std::thread::sleep(std::time::Duration::from_secs(3));
@@ -304,6 +318,35 @@ fn every_five_minutes(app: &AppHandle, name: &str, first: u64, report: fn(&AppHa
         });
     if let Err(err) = started {
         warn!(%err, name, "bench: no report thread");
+    }
+}
+
+/// `quiet-auto`: waits on CI's cues for the life of the process and makes
+/// each one a change Kaleo makes on its own.
+fn start_quiet_cues() {
+    use kaleo_core::win::instance::{NamedEvent, wait_any};
+    let events = match (
+        NamedEvent::create(QUIET_AUTO_ON),
+        NamedEvent::create(QUIET_AUTO_OFF),
+    ) {
+        (Ok(on), Ok(off)) => [on, off],
+        (Err(err), _) | (_, Err(err)) => {
+            warn!(%err, "bench: no Do Not Disturb cues");
+            return;
+        }
+    };
+    let started = std::thread::Builder::new()
+        .name("bench-quiet".into())
+        .spawn(move || {
+            info!("bench: waiting for Do Not Disturb cues");
+            while let Some(index) = wait_any(&[&events[0], &events[1]]) {
+                let on = index == 0;
+                info!(on, "bench: Kaleo switches Do Not Disturb on its own");
+                crate::tray::set_quiet_auto(on);
+            }
+        });
+    if let Err(err) = started {
+        warn!(%err, "bench: no Do Not Disturb cue thread");
     }
 }
 
@@ -730,7 +773,7 @@ mod tests {
         assert_eq!(parse(""), Scenario::default());
         assert_eq!(
             parse(
-                "webviews=3, memory-normal,renderer-limit,limit-only,native,hover-probe,no-shadow,no-apps,no-flyout,no-tray-icons,no-clip,freeze,processes,storm-events,storm-invoke,page-stats"
+                "webviews=3, memory-normal,renderer-limit,limit-only,native,hover-probe,no-shadow,no-apps,no-flyout,no-tray-icons,no-clip,freeze,processes,storm-events,storm-invoke,page-stats,quiet-auto"
             ),
             Scenario {
                 extra_webviews: 3,
@@ -750,6 +793,7 @@ mod tests {
                 storm_events: true,
                 storm_invoke: true,
                 page_stats: true,
+                quiet_auto: true,
             }
         );
         assert_eq!(parse("webviews=x").extra_webviews, 0);

@@ -29,6 +29,7 @@ use kaleo_core::win::power::{self, PowerWatch};
 use kaleo_core::win::radios::Radios;
 use kaleo_core::win::wifi::WifiWatch;
 use kaleo_core::win::{apps::shell, clock};
+use taskbar_guard::Origin;
 use tauri::AppHandle;
 use tauri_specta::Event;
 use tracing::{debug, info, warn};
@@ -71,7 +72,7 @@ enum Message {
     /// The quiet thread has news: Windows' Do Not Disturb changed (in
     /// Windows or by us), or it has checked the route.
     Quiet,
-    SetQuiet(bool),
+    SetQuiet(bool, Origin),
     SetWarm(bool),
 }
 
@@ -158,8 +159,17 @@ pub fn set_output(id: String) {
     send(Message::SetOutput(id));
 }
 
+/// The Do Not Disturb tile: a switch by hand, which every exit leaves as
+/// the user set it.
 pub fn set_quiet(on: bool) {
-    send(Message::SetQuiet(on));
+    send(Message::SetQuiet(on, Origin::Manual));
+}
+
+/// The measurement build's cue for a change Kaleo makes on its own
+/// (`bench`), which an exit puts back. Nothing in the app makes one yet.
+#[cfg(feature = "bench")]
+pub fn set_quiet_auto(on: bool) {
+    send(Message::SetQuiet(on, Origin::Auto));
 }
 
 pub fn set_warm_screen(on: bool) {
@@ -579,7 +589,7 @@ fn run(
 fn switch_own(message: &Message, quiet: &Quiet, warm: &mut Warm) {
     match message {
         Message::WatchControl(true) => quiet.read(),
-        Message::SetQuiet(on) => quiet.set(*on),
+        Message::SetQuiet(on, origin) => quiet.set(*on, *origin),
         Message::SetWarm(on) => {
             warm.set(*on);
         }

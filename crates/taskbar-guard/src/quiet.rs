@@ -1,19 +1,26 @@
-//! Windows' Do Not Disturb, switched from the Control Center and always put
-//! back. Same rules as the taskbar:
+//! Windows' Do Not Disturb, switched from the Control Center and, later, by
+//! Kaleo on its own. The rule for every ending (owner, 2026-12-22,
+//! docs/decisions.md):
 //!
-//! - The user's own setting goes to a journal on disk *before* Kaleo first
-//!   changes it, so any process (the app, the watchdog, the sign-in safety
-//!   net, the uninstaller) can put it back.
-//! - Restoring puts back that exact profile, not just "off": Windows has more
-//!   than one quiet profile, and its own first-hour quiet time is one too.
-//! - If the user changed it in Windows after Kaleo did, the user's choice
-//!   wins and nothing is put back.
+//! - A switch the user makes by hand (the Control Center tile, Windows' own
+//!   button or Settings) is the user's setting. It stays as they left it on
+//!   quit, crash, End task and uninstall.
+//! - Only a change Kaleo made on its own (a Scene, Quiet hours, Focus when a
+//!   meeting starts) is put back on exit, and only if the user hasn't
+//!   switched it by hand since.
+//!
+//! Who made the last change goes to a journal on disk *before* the change,
+//! so any process (the app, the watchdog, the sign-in safety net, the
+//! uninstaller) follows the same rule. A put-back restores the exact profile
+//! from before Kaleo's first automatic change, not just "off": Windows has
+//! more than one quiet profile, and its own first-hour quiet time is one too.
 //!
 //! The route is Windows' own quiet-hours setting, which Windows' Do Not
 //! Disturb button uses. It is undocumented (docs/research-system-features.md),
 //! so the app checks it at start-up and falls back to Kaleo-only quiet when
 //! it is missing.
 
+use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -66,38 +73,121 @@ pub enum QuietError {
     Journal(#[source] io::Error),
 }
 
-/// Current journal format version.
-pub const QUIET_JOURNAL_VERSION: u32 = 1;
+/// Who made a change to Do Not Disturb.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Origin {
+    /// The user, by hand: the Control Center tile, or a change Windows
+    /// reports that Kaleo didn't make (Windows' own button or Settings).
+    /// Never put back.
+    Manual,
+    /// Kaleo on its own (a Scene, Quiet hours, Focus when a meeting
+    /// starts). Put back on exit unless the user switched it by hand since.
+    Auto,
+}
 
-/// The user's profile from before Kaleo changed it, and the one Kaleo set.
+impl fmt::Display for Origin {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Manual => "manual",
+            Self::Auto => "auto",
+        })
+    }
+}
+
+fn on_off(on: bool) -> &'static str {
+    if on { "on" } else { "off" }
+}
+
+/// Current journal format version. Version 1 (every switch put back) reads
+/// as corrupt, which leaves Windows' setting as it is: its switches were
+/// all made by hand.
+pub const QUIET_JOURNAL_VERSION: u32 = 2;
+
+/// The ownership state machine: who made the last change, and what an exit
+/// owes. Pure; [`QuietGuard`] keeps it on disk.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct QuietJournal {
     pub version: u32,
-    /// The user's own profile: what every exit puts back.
-    pub original: String,
-    /// What Kaleo last set. If Windows reports anything else at exit, the
-    /// user changed it since, and their choice stays.
+    /// Who made the last change.
+    pub last: Origin,
+    /// The profile from before Kaleo's first automatic change since the
+    /// user last switched by hand: what an exit puts back. None after a
+    /// change by hand.
+    pub put_back: Option<String>,
+    /// The profile the last change set (or Windows last reported).
     pub set: String,
 }
 
 impl QuietJournal {
+    /// The journal after `origin` switches Windows from `before` to
+    /// `target`, given the journal so far. A change by hand clears any
+    /// put-back; an automatic one keeps the profile from before the first
+    /// automatic change still owed, or else takes `before`.
     #[must_use]
-    pub fn new(original: &str, set: &str) -> Self {
+    pub fn after_change(
+        journal: Option<&Self>,
+        before: &str,
+        origin: Origin,
+        target: &str,
+    ) -> Self {
+        let put_back = match origin {
+            Origin::Manual => None,
+            Origin::Auto => Some(
+                journal
+                    .and_then(|journal| journal.owed(before))
+                    .unwrap_or(before)
+                    .to_owned(),
+            ),
+        };
         Self {
             version: QUIET_JOURNAL_VERSION,
-            original: original.to_owned(),
-            set: set.to_owned(),
+            last: origin,
+            put_back,
+            set: target.to_owned(),
+        }
+    }
+
+    /// The journal once Windows reports `now`, if that changes it: a
+    /// profile Kaleo didn't set was switched by hand (Windows' own button
+    /// or Settings), so nothing is owed any more.
+    #[must_use]
+    pub fn after_report(&self, now: &str) -> Option<Self> {
+        (self.set != now).then(|| Self {
+            version: QUIET_JOURNAL_VERSION,
+            last: Origin::Manual,
+            put_back: None,
+            set: now.to_owned(),
+        })
+    }
+
+    /// What an exit puts back while Windows shows `now`: only after an
+    /// automatic change that Windows still shows.
+    #[must_use]
+    pub fn owed(&self, now: &str) -> Option<&str> {
+        if self.last == Origin::Auto && self.set == now {
+            self.put_back.as_deref()
+        } else {
+            None
         }
     }
 }
 
-/// Result of reading the journal. A corrupt one still means "Kaleo may have
-/// changed it".
+/// Result of reading the journal.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum QuietRead {
     Missing,
     Valid(QuietJournal),
     Corrupt,
+}
+
+impl QuietRead {
+    /// Whether an exit may have to reach Windows: only after an automatic
+    /// change. Without one, a put-back never calls Windows.
+    #[must_use]
+    pub fn may_owe(&self) -> bool {
+        matches!(self, Self::Valid(journal) if journal.last == Origin::Auto)
+    }
 }
 
 /// The journal file: `<data dir>\quiet-journal.json`.
@@ -145,23 +235,47 @@ impl QuietStore {
             other => other,
         }
     }
+
+    /// Writes `journal`, or deletes the file for none.
+    fn keep(&self, journal: Option<&QuietJournal>) -> io::Result<()> {
+        match journal {
+            Some(journal) => self.write(journal),
+            None => self.remove(),
+        }
+    }
 }
 
-/// What a restore did.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// What an exit did. Names on and off and who made the last change, never
+/// a profile.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum QuietRestore {
     /// Kaleo had not changed it.
     Nothing,
-    /// The user's profile is back.
-    Restored { profile: String },
-    /// The user changed it in Windows after Kaleo did; theirs stays.
-    LeftToUser { profile: String },
-    /// The journal was unreadable. Do Not Disturb was turned off if it was
-    /// on in the profile Kaleo sets, so it can't stay on unnoticed.
-    Corrupt { turned_off: bool },
+    /// Kaleo's automatic change is undone: the profile from before it is
+    /// back.
+    Restored { on: bool },
+    /// The last change was the user's, by hand: it stays.
+    Kept { on: bool },
+    /// The journal was unreadable (or from an older version): Windows'
+    /// setting is left as it is.
+    Corrupt,
 }
 
-/// Switches Do Not Disturb and puts the user's setting back.
+impl fmt::Display for QuietRestore {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Nothing => f.write_str("nothing to put back"),
+            Self::Restored { on } => {
+                write!(f, "last change {}, put back: {}", Origin::Auto, on_off(*on))
+            }
+            Self::Kept { on } => write!(f, "last change {}, kept: {}", Origin::Manual, on_off(*on)),
+            Self::Corrupt => f.write_str("journal unreadable, left as it is"),
+        }
+    }
+}
+
+/// Switches Do Not Disturb, records who did, and puts Kaleo's own changes
+/// back.
 #[derive(Debug)]
 pub struct QuietGuard<Q> {
     hours: Q,
@@ -178,85 +292,97 @@ impl<Q: QuietHours> QuietGuard<Q> {
         Ok(is_quiet(&self.hours.profile()?))
     }
 
-    /// Turns Do Not Disturb on (Windows' own priority-only profile) or off.
-    /// The user's setting is journaled before the first change; once the
-    /// user's own profile is back, the journal goes.
-    pub fn set(&self, on: bool) -> Result<(), QuietError> {
+    /// Takes in what Windows reports: a profile Kaleo didn't set was
+    /// switched by hand, so the journal says so. Returns the journal as it
+    /// now stands.
+    pub fn notice(&self, now: &str) -> Result<Option<QuietJournal>, QuietError> {
+        let QuietRead::Valid(journal) = self.journal.read() else {
+            return Ok(None);
+        };
+        match journal.after_report(now) {
+            Some(changed) => {
+                self.journal.write(&changed).map_err(QuietError::Journal)?;
+                Ok(Some(changed))
+            }
+            None => Ok(Some(journal)),
+        }
+    }
+
+    /// Turns Do Not Disturb on or off for `origin`. "On" is the profile an
+    /// automatic change still owes if that is a quiet one (the user's own,
+    /// such as alarms-only), else Windows' own priority-only. Who made the
+    /// change is journaled before it; a switch Windows refuses leaves the
+    /// journal as it was.
+    pub fn set(&self, on: bool, origin: Origin) -> Result<(), QuietError> {
         let current = self.hours.profile()?;
+        let journal = self.notice(&current)?;
         if is_quiet(&current) == on {
             return Ok(());
         }
-        let original = match self.journal.read() {
-            // Still what Kaleo set: the journal's original is the user's.
-            QuietRead::Valid(journal) if journal.set == current => journal.original,
-            // Never changed by Kaleo, or the user changed it since: the
-            // profile now is theirs.
-            _ => current,
-        };
         let target = if on {
-            // Back to the user's own quiet profile if they had one.
-            if is_quiet(&original) {
-                original.clone()
-            } else {
-                PRIORITY_ONLY.to_owned()
-            }
-        } else if is_quiet(&original) {
-            UNRESTRICTED.to_owned()
+            journal
+                .as_ref()
+                .and_then(|journal| journal.owed(&current))
+                .filter(|profile| is_quiet(profile))
+                .unwrap_or(PRIORITY_ONLY)
         } else {
-            original.clone()
-        };
-        let back_to_original = target == original;
-        if !back_to_original {
-            self.journal
-                .write(&QuietJournal::new(&original, &target))
-                .map_err(QuietError::Journal)?;
+            UNRESTRICTED
         }
-        self.hours.set_profile(&target)?;
-        let now = self.hours.profile()?;
-        if now != target {
-            return Err(QuietError::DidNotHold {
+        .to_owned();
+        let next = QuietJournal::after_change(journal.as_ref(), &current, origin, &target);
+        self.journal.write(&next).map_err(QuietError::Journal)?;
+        let switched = self
+            .hours
+            .set_profile(&target)
+            .and_then(|()| self.hours.profile());
+        let failure = match switched {
+            Ok(now) if now == target => return Ok(()),
+            Ok(now) => QuietError::DidNotHold {
                 wanted: target,
                 now,
-            });
+            },
+            Err(err) => err,
+        };
+        // Windows still shows what it had: nothing changed, so the journal
+        // is what it was.
+        if self.hours.profile().is_ok_and(|now| now == current) {
+            self.journal
+                .keep(journal.as_ref())
+                .map_err(QuietError::Journal)?;
         }
-        if back_to_original {
-            self.journal.remove().map_err(QuietError::Journal)?;
-        }
-        Ok(())
+        Err(failure)
     }
 
-    /// Puts the user's own profile back if Kaleo changed it. Idempotent. On
-    /// an error the journal stays, so the next try still knows the user's
-    /// setting.
+    /// The exit rule: puts back the profile from before Kaleo's first
+    /// automatic change if the last change was Kaleo's and Windows still
+    /// shows it; anything else stays as the user has it. Only an automatic
+    /// change reaches Windows. Idempotent. On an error the journal stays,
+    /// so the next try still knows what is owed.
     pub fn restore(&self) -> Result<QuietRestore, QuietError> {
         let outcome = match self.journal.read() {
             QuietRead::Missing => return Ok(QuietRestore::Nothing),
+            QuietRead::Corrupt => QuietRestore::Corrupt,
+            QuietRead::Valid(journal) if journal.last == Origin::Manual => QuietRestore::Kept {
+                on: is_quiet(&journal.set),
+            },
             QuietRead::Valid(journal) => {
-                let current = self.hours.profile()?;
-                if current == journal.set {
-                    if current != journal.original {
-                        self.hours.set_profile(&journal.original)?;
-                        let now = self.hours.profile()?;
-                        if now != journal.original {
-                            return Err(QuietError::DidNotHold {
-                                wanted: journal.original,
-                                now,
-                            });
+                let now = self.hours.profile()?;
+                match journal.owed(&now) {
+                    Some(back) => {
+                        if back != now {
+                            self.hours.set_profile(back)?;
+                            let after = self.hours.profile()?;
+                            if after != back {
+                                return Err(QuietError::DidNotHold {
+                                    wanted: back.to_owned(),
+                                    now: after,
+                                });
+                            }
                         }
+                        QuietRestore::Restored { on: is_quiet(back) }
                     }
-                    QuietRestore::Restored {
-                        profile: journal.original,
-                    }
-                } else {
-                    QuietRestore::LeftToUser { profile: current }
+                    None => QuietRestore::Kept { on: is_quiet(&now) },
                 }
-            }
-            QuietRead::Corrupt => {
-                let turned_off = self.hours.profile()? == PRIORITY_ONLY;
-                if turned_off {
-                    self.hours.set_profile(UNRESTRICTED)?;
-                }
-                QuietRestore::Corrupt { turned_off }
             }
         };
         self.journal.remove().map_err(QuietError::Journal)?;
@@ -274,13 +400,13 @@ impl<Q: QuietHours> QuietGuard<Q> {
 /// ends normally.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum QuietCall {
-    /// Puts back a setting an earlier run left changed, then reads.
+    /// Puts back what an earlier run owes, then reads.
     Check,
-    /// Reads the profile.
+    /// Reads the profile, and journals a switch made in Windows.
     Read,
-    /// Switches Do Not Disturb, then reads.
-    Set(bool),
-    /// Puts back the user's setting if Kaleo changed it.
+    /// Switches Do Not Disturb for an origin, then reads.
+    Set(bool, Origin),
+    /// Puts back Kaleo's own change if it is owed.
     Restore,
     /// [`QuietCall::Restore`] for a dock that has ended (the watchdog's):
     /// skipped if a dock has started since, as that one owns the setting
@@ -295,8 +421,10 @@ impl QuietCall {
         match self {
             Self::Check => &["--quiet-check"],
             Self::Read => &["--quiet-read"],
-            Self::Set(true) => &["--quiet-set", "on"],
-            Self::Set(false) => &["--quiet-set", "off"],
+            Self::Set(true, Origin::Manual) => &["--quiet-set", "on"],
+            Self::Set(false, Origin::Manual) => &["--quiet-set", "off"],
+            Self::Set(true, Origin::Auto) => &["--quiet-set-auto", "on"],
+            Self::Set(false, Origin::Auto) => &["--quiet-set-auto", "off"],
             Self::Restore => &["--quiet-restore"],
             Self::RestoreAfterEnd => &["--quiet-restore-after-end"],
         }
@@ -314,8 +442,10 @@ impl QuietCall {
         match args {
             ["--quiet-check"] => Some(Self::Check),
             ["--quiet-read"] => Some(Self::Read),
-            ["--quiet-set", "on"] => Some(Self::Set(true)),
-            ["--quiet-set", "off"] => Some(Self::Set(false)),
+            ["--quiet-set", "on"] => Some(Self::Set(true, Origin::Manual)),
+            ["--quiet-set", "off"] => Some(Self::Set(false, Origin::Manual)),
+            ["--quiet-set-auto", "on"] => Some(Self::Set(true, Origin::Auto)),
+            ["--quiet-set-auto", "off"] => Some(Self::Set(false, Origin::Auto)),
             ["--quiet-restore"] => Some(Self::Restore),
             ["--quiet-restore-after-end"] => Some(Self::RestoreAfterEnd),
             _ => None,
@@ -326,9 +456,9 @@ impl QuietCall {
 /// What a [`QuietCall`] found, printed by the helper as one line of JSON.
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct QuietAnswer {
-    /// What putting back did, when it did something.
+    /// What the exit rule did, when there was a journal.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub restored: Option<String>,
+    pub restored: Option<QuietRestore>,
     /// Why putting back failed. The journal stays for the next try.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub restore_error: Option<String>,
@@ -341,6 +471,9 @@ pub struct QuietAnswer {
     /// Why the profile couldn't be read.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub read_error: Option<String>,
+    /// Why a switch made in Windows couldn't be journaled.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub journal_error: Option<String>,
 }
 
 impl QuietAnswer {
@@ -382,22 +515,40 @@ impl QuietAnswer {
         if call == QuietCall::Check || call.is_restore() {
             match guard.restore() {
                 Ok(QuietRestore::Nothing) => {}
-                Ok(done) => answer.restored = Some(format!("{done:?}")),
+                Ok(done) => answer.restored = Some(done),
                 Err(err) => answer.restore_error = Some(err.to_string()),
             }
         }
-        if let QuietCall::Set(on) = call
-            && let Err(err) = guard.set(on)
+        if let QuietCall::Set(on, origin) = call
+            && let Err(err) = guard.set(on, origin)
         {
             answer.set_error = Some(err.to_string());
         }
         if !call.is_restore() {
-            match guard.hours.profile() {
-                Ok(profile) => answer.profile = Some(profile),
-                Err(err) => answer.read_error = Some(err.to_string()),
-            }
+            answer.read_into(guard);
+        }
+        if call == QuietCall::Read
+            && let Some(profile) = &answer.profile
+            && let Err(err) = guard.notice(profile)
+        {
+            answer.journal_error = Some(err.to_string());
         }
         answer
+    }
+
+    /// Only reads, journaling nothing: a read made while another call may
+    /// be changing the setting.
+    pub fn read<Q: QuietHours>(guard: &QuietGuard<Q>) -> Self {
+        let mut answer = Self::default();
+        answer.read_into(guard);
+        answer
+    }
+
+    fn read_into<Q: QuietHours>(&mut self, guard: &QuietGuard<Q>) {
+        match guard.hours.profile() {
+            Ok(profile) => self.profile = Some(profile),
+            Err(err) => self.read_error = Some(err.to_string()),
+        }
     }
 }
 
@@ -408,6 +559,7 @@ mod tests {
     use super::*;
 
     const ALARMS_ONLY: &str = "Microsoft.QuietHoursProfile.AlarmsOnly";
+    use Origin::{Auto, Manual};
 
     /// Windows' setting, in memory.
     struct FakeHours {
@@ -430,7 +582,7 @@ mod tests {
         fn now(&self) -> String {
             self.profile.borrow().clone()
         }
-        /// The user changes it in Windows.
+        /// The user changes it in Windows (its own button or Settings).
         fn user_sets(&self, profile: &str) {
             *self.profile.borrow_mut() = profile.to_owned();
         }
@@ -463,25 +615,92 @@ mod tests {
         Ok((dir, store))
     }
 
+    fn auto(put_back: &str, set: &str) -> QuietJournal {
+        QuietJournal {
+            version: QUIET_JOURNAL_VERSION,
+            last: Auto,
+            put_back: Some(put_back.to_owned()),
+            set: set.to_owned(),
+        }
+    }
+
+    fn manual(set: &str) -> QuietJournal {
+        QuietJournal {
+            version: QUIET_JOURNAL_VERSION,
+            last: Manual,
+            put_back: None,
+            set: set.to_owned(),
+        }
+    }
+
     #[test]
-    fn on_then_exit_puts_the_users_setting_back() -> TestResult {
+    fn the_state_machine_owes_only_kaleos_own_change_windows_still_shows() {
+        let first = QuietJournal::after_change(None, UNRESTRICTED, Auto, PRIORITY_ONLY);
+        assert_eq!(first, auto(UNRESTRICTED, PRIORITY_ONLY));
+        assert_eq!(first.owed(PRIORITY_ONLY), Some(UNRESTRICTED));
+        // Windows shows something else: switched by hand since.
+        assert_eq!(first.owed(ALARMS_ONLY), None);
+        // A second automatic change keeps the profile from before the first.
+        let second = QuietJournal::after_change(Some(&first), PRIORITY_ONLY, Auto, UNRESTRICTED);
+        assert_eq!(second, auto(UNRESTRICTED, UNRESTRICTED));
+        // A change by hand clears it, and the next automatic change owes
+        // the user's hand-picked profile.
+        let by_hand = QuietJournal::after_change(Some(&first), PRIORITY_ONLY, Manual, ALARMS_ONLY);
+        assert_eq!(by_hand, manual(ALARMS_ONLY));
+        assert_eq!(by_hand.owed(ALARMS_ONLY), None);
+        let after = QuietJournal::after_change(Some(&by_hand), ALARMS_ONLY, Auto, UNRESTRICTED);
+        assert_eq!(after.owed(UNRESTRICTED), Some(ALARMS_ONLY));
+        // A report of what Kaleo set changes nothing; anything else is a
+        // switch by hand.
+        assert_eq!(first.after_report(PRIORITY_ONLY), None);
+        assert_eq!(first.after_report(UNRESTRICTED), Some(manual(UNRESTRICTED)));
+    }
+
+    #[test]
+    fn manual_on_then_exit_puts_nothing_back() -> TestResult {
         let (_dir, journal) = store()?;
         let hours = FakeHours::new(UNRESTRICTED);
         let guard = QuietGuard::new(&hours, journal.clone());
-        guard.set(true)?;
+        guard.set(true, Manual)?;
+        assert_eq!(hours.now(), PRIORITY_ONLY);
+        assert_eq!(journal.read(), QuietRead::Valid(manual(PRIORITY_ONLY)));
+        assert!(!journal.read().may_owe());
+        let sets = hours.sets.get();
+        // Quit, or the watchdog after a crash or End task.
+        assert_eq!(guard.restore()?, QuietRestore::Kept { on: true });
+        assert_eq!(hours.now(), PRIORITY_ONLY);
+        assert_eq!(hours.sets.get(), sets);
+        assert_eq!(journal.read(), QuietRead::Missing);
+        Ok(())
+    }
+
+    #[test]
+    fn a_manual_exit_never_reaches_windows() -> TestResult {
+        let (_dir, journal) = store()?;
+        let hours = FakeHours::new(UNRESTRICTED);
+        let guard = QuietGuard::new(&hours, journal.clone());
+        guard.set(true, Manual)?;
+        hours.broken.set(true);
+        assert_eq!(guard.restore()?, QuietRestore::Kept { on: true });
+        assert_eq!(journal.read(), QuietRead::Missing);
+        Ok(())
+    }
+
+    #[test]
+    fn auto_on_then_exit_puts_the_setting_from_before_back() -> TestResult {
+        let (_dir, journal) = store()?;
+        let hours = FakeHours::new(UNRESTRICTED);
+        let guard = QuietGuard::new(&hours, journal.clone());
+        guard.set(true, Auto)?;
         assert_eq!(hours.now(), PRIORITY_ONLY);
         assert_eq!(
             journal.read(),
-            QuietRead::Valid(QuietJournal::new(UNRESTRICTED, PRIORITY_ONLY))
+            QuietRead::Valid(auto(UNRESTRICTED, PRIORITY_ONLY))
         );
+        assert!(journal.read().may_owe());
         // A crash here; the watchdog restores.
         let restore = QuietGuard::new(&hours, journal.clone()).restore()?;
-        assert_eq!(
-            restore,
-            QuietRestore::Restored {
-                profile: UNRESTRICTED.to_owned()
-            }
-        );
+        assert_eq!(restore, QuietRestore::Restored { on: false });
         assert_eq!(hours.now(), UNRESTRICTED);
         assert_eq!(journal.read(), QuietRead::Missing);
         // Idempotent.
@@ -490,44 +709,33 @@ mod tests {
     }
 
     #[test]
-    fn the_exact_profile_comes_back_not_just_off() -> TestResult {
-        let (_dir, journal) = store()?;
-        let hours = FakeHours::new(ALARMS_ONLY);
-        let guard = QuietGuard::new(&hours, journal.clone());
-        guard.set(false)?;
-        assert_eq!(hours.now(), UNRESTRICTED);
-        guard.restore()?;
-        assert_eq!(hours.now(), ALARMS_ONLY);
+    fn auto_on_then_a_manual_switch_puts_nothing_back() -> TestResult {
+        for last in [false, true] {
+            let (_dir, journal) = store()?;
+            let hours = FakeHours::new(UNRESTRICTED);
+            let guard = QuietGuard::new(&hours, journal.clone());
+            guard.set(true, Auto)?;
+            guard.set(false, Manual)?;
+            if last {
+                guard.set(true, Manual)?;
+            }
+            assert_eq!(guard.restore()?, QuietRestore::Kept { on: last });
+            assert_eq!(hours.now(), if last { PRIORITY_ONLY } else { UNRESTRICTED });
+            assert_eq!(journal.read(), QuietRead::Missing);
+        }
         Ok(())
     }
 
     #[test]
-    fn switching_back_to_the_users_setting_drops_the_journal() -> TestResult {
-        let (_dir, journal) = store()?;
-        let hours = FakeHours::new(ALARMS_ONLY);
-        let guard = QuietGuard::new(&hours, journal.clone());
-        guard.set(false)?;
-        guard.set(true)?;
-        // On again is the user's own alarms-only, not priority-only.
-        assert_eq!(hours.now(), ALARMS_ONLY);
-        assert_eq!(journal.read(), QuietRead::Missing);
-        Ok(())
-    }
-
-    #[test]
-    fn a_change_the_user_made_in_windows_is_kept() -> TestResult {
+    fn auto_then_a_switch_in_windows_puts_nothing_back() -> TestResult {
         let (_dir, journal) = store()?;
         let hours = FakeHours::new(UNRESTRICTED);
         let guard = QuietGuard::new(&hours, journal.clone());
-        guard.set(true)?;
+        guard.set(true, Auto)?;
         hours.user_sets(ALARMS_ONLY);
         let sets = hours.sets.get();
-        assert_eq!(
-            guard.restore()?,
-            QuietRestore::LeftToUser {
-                profile: ALARMS_ONLY.to_owned()
-            }
-        );
+        // Unseen by the dock: Windows shows another profile at exit.
+        assert_eq!(guard.restore()?, QuietRestore::Kept { on: true });
         assert_eq!(hours.now(), ALARMS_ONLY);
         assert_eq!(hours.sets.get(), sets);
         assert_eq!(journal.read(), QuietRead::Missing);
@@ -535,18 +743,64 @@ mod tests {
     }
 
     #[test]
-    fn after_the_user_takes_over_their_setting_is_the_new_original() -> TestResult {
+    fn a_switch_in_windows_back_to_kaleos_profile_is_still_the_users() -> TestResult {
         let (_dir, journal) = store()?;
         let hours = FakeHours::new(UNRESTRICTED);
         let guard = QuietGuard::new(&hours, journal.clone());
-        guard.set(true)?;
+        guard.set(true, Auto)?;
+        // Off then on again in Windows; the dock reads each switch.
         hours.user_sets(UNRESTRICTED);
-        guard.set(true)?;
-        hours.user_sets(ALARMS_ONLY);
-        guard.set(false)?;
+        let read = QuietAnswer::of(&guard, QuietCall::Read);
+        assert_eq!(read.journal_error, None);
+        assert_eq!(journal.read(), QuietRead::Valid(manual(UNRESTRICTED)));
+        hours.user_sets(PRIORITY_ONLY);
+        QuietAnswer::of(&guard, QuietCall::Read);
+        assert_eq!(guard.restore()?, QuietRestore::Kept { on: true });
+        assert_eq!(hours.now(), PRIORITY_ONLY);
+        Ok(())
+    }
+
+    #[test]
+    fn the_exact_profile_comes_back_not_just_off() -> TestResult {
+        let (_dir, journal) = store()?;
+        let hours = FakeHours::new(ALARMS_ONLY);
+        let guard = QuietGuard::new(&hours, journal.clone());
+        guard.set(false, Auto)?;
+        assert_eq!(hours.now(), UNRESTRICTED);
+        assert_eq!(guard.restore()?, QuietRestore::Restored { on: true });
+        assert_eq!(hours.now(), ALARMS_ONLY);
+        Ok(())
+    }
+
+    #[test]
+    fn on_again_is_the_users_own_quiet_profile() -> TestResult {
+        let (_dir, journal) = store()?;
+        let hours = FakeHours::new(ALARMS_ONLY);
+        let guard = QuietGuard::new(&hours, journal.clone());
+        guard.set(false, Auto)?;
+        guard.set(true, Auto)?;
+        assert_eq!(hours.now(), ALARMS_ONLY);
         assert_eq!(
             journal.read(),
-            QuietRead::Valid(QuietJournal::new(ALARMS_ONLY, UNRESTRICTED))
+            QuietRead::Valid(auto(ALARMS_ONLY, ALARMS_ONLY))
+        );
+        let sets = hours.sets.get();
+        assert_eq!(guard.restore()?, QuietRestore::Restored { on: true });
+        assert_eq!(hours.sets.get(), sets, "nothing left to switch");
+        Ok(())
+    }
+
+    #[test]
+    fn after_a_manual_switch_the_next_auto_change_owes_the_users_profile() -> TestResult {
+        let (_dir, journal) = store()?;
+        let hours = FakeHours::new(UNRESTRICTED);
+        let guard = QuietGuard::new(&hours, journal.clone());
+        guard.set(true, Auto)?;
+        hours.user_sets(ALARMS_ONLY);
+        guard.set(false, Auto)?;
+        assert_eq!(
+            journal.read(),
+            QuietRead::Valid(auto(ALARMS_ONLY, UNRESTRICTED))
         );
         guard.restore()?;
         assert_eq!(hours.now(), ALARMS_ONLY);
@@ -558,7 +812,8 @@ mod tests {
         let (_dir, journal) = store()?;
         let hours = FakeHours::new(PRIORITY_ONLY);
         let guard = QuietGuard::new(&hours, journal.clone());
-        guard.set(true)?;
+        guard.set(true, Auto)?;
+        guard.set(true, Manual)?;
         assert_eq!(hours.sets.get(), 0);
         assert_eq!(journal.read(), QuietRead::Missing);
         Ok(())
@@ -569,17 +824,17 @@ mod tests {
         let (_dir, journal) = store()?;
         let hours = FakeHours::new(UNRESTRICTED);
         let guard = QuietGuard::new(&hours, journal.clone());
-        guard.set(true)?;
+        guard.set(true, Auto)?;
         hours.broken.set(true);
         assert!(guard.restore().is_err());
-        assert!(matches!(journal.read(), QuietRead::Valid(_)));
+        assert!(journal.read().may_owe());
         hours.broken.set(false);
         hours.stuck.set(true);
         assert!(matches!(
             guard.restore(),
             Err(QuietError::DidNotHold { .. })
         ));
-        assert!(matches!(journal.read(), QuietRead::Valid(_)));
+        assert!(journal.read().may_owe());
         hours.stuck.set(false);
         guard.restore()?;
         assert_eq!(hours.now(), UNRESTRICTED);
@@ -587,43 +842,49 @@ mod tests {
     }
 
     #[test]
-    fn a_switch_windows_ignores_is_an_error() -> TestResult {
+    fn a_switch_windows_refuses_leaves_the_journal_as_it_was() -> TestResult {
         let (_dir, journal) = store()?;
         let hours = FakeHours::new(UNRESTRICTED);
+        let guard = QuietGuard::new(&hours, journal.clone());
+        guard.set(true, Auto)?;
         hours.stuck.set(true);
-        let guard = QuietGuard::new(&hours, journal);
+        // A switch by hand that never lands takes nothing away from the
+        // put-back Kaleo owes.
         assert!(matches!(
-            guard.set(true),
+            guard.set(false, Manual),
             Err(QuietError::DidNotHold { .. })
         ));
-        // The journal says Kaleo set priority-only, Windows says otherwise:
-        // a restore leaves it alone.
         assert_eq!(
-            guard.restore()?,
-            QuietRestore::LeftToUser {
-                profile: UNRESTRICTED.to_owned()
-            }
+            journal.read(),
+            QuietRead::Valid(auto(UNRESTRICTED, PRIORITY_ONLY))
         );
+        hours.stuck.set(false);
+        guard.restore()?;
+        // With no journal before, none after.
+        hours.stuck.set(true);
+        assert!(guard.set(true, Auto).is_err());
+        assert_eq!(journal.read(), QuietRead::Missing);
+        assert_eq!(guard.restore()?, QuietRestore::Nothing);
         Ok(())
     }
 
     #[test]
-    fn a_corrupt_journal_turns_kaleos_profile_off() -> TestResult {
+    fn a_corrupt_or_old_journal_leaves_windows_alone() -> TestResult {
         let (_dir, journal) = store()?;
         let hours = FakeHours::new(PRIORITY_ONLY);
-        std::fs::write(journal.path(), b"{not json")?;
         let guard = QuietGuard::new(&hours, journal.clone());
-        assert_eq!(guard.restore()?, QuietRestore::Corrupt { turned_off: true });
-        assert_eq!(hours.now(), UNRESTRICTED);
-        // A profile Kaleo never sets stays.
-        hours.user_sets(ALARMS_ONLY);
-        std::fs::write(journal.path(), br#"{"version":7}"#)?;
-        assert_eq!(
-            guard.restore()?,
-            QuietRestore::Corrupt { turned_off: false }
-        );
-        assert_eq!(hours.now(), ALARMS_ONLY);
-        assert_eq!(journal.read(), QuietRead::Missing);
+        for bytes in [
+            b"{not json".as_slice(),
+            // Version 1: every switch was the tile's, by hand.
+            br#"{"version":1,"original":"Microsoft.QuietHoursProfile.Unrestricted","set":"Microsoft.QuietHoursProfile.PriorityOnly"}"#,
+        ] {
+            std::fs::write(journal.path(), bytes)?;
+            assert!(!journal.read().may_owe());
+            assert_eq!(guard.restore()?, QuietRestore::Corrupt);
+            assert_eq!(hours.now(), PRIORITY_ONLY);
+            assert_eq!(hours.sets.get(), 0);
+            assert_eq!(journal.read(), QuietRead::Missing);
+        }
         Ok(())
     }
 
@@ -632,8 +893,10 @@ mod tests {
         for call in [
             QuietCall::Check,
             QuietCall::Read,
-            QuietCall::Set(true),
-            QuietCall::Set(false),
+            QuietCall::Set(true, Manual),
+            QuietCall::Set(false, Manual),
+            QuietCall::Set(true, Auto),
+            QuietCall::Set(false, Auto),
             QuietCall::Restore,
             QuietCall::RestoreAfterEnd,
         ] {
@@ -646,11 +909,11 @@ mod tests {
     #[test]
     fn a_check_puts_back_then_reads() -> TestResult {
         let (_dir, journal) = store()?;
-        journal.write(&QuietJournal::new(UNRESTRICTED, PRIORITY_ONLY))?;
+        journal.write(&auto(UNRESTRICTED, PRIORITY_ONLY))?;
         let guard = QuietGuard::new(FakeHours::new(PRIORITY_ONLY), journal.clone());
         let answer = QuietAnswer::of(&guard, QuietCall::Check);
         assert_eq!(answer.profile.as_deref(), Some(UNRESTRICTED));
-        assert!(answer.restored.is_some());
+        assert_eq!(answer.restored, Some(QuietRestore::Restored { on: false }));
         assert_eq!(journal.read(), QuietRead::Missing);
         Ok(())
     }
@@ -658,12 +921,29 @@ mod tests {
     #[test]
     fn a_read_never_puts_back() -> TestResult {
         let (_dir, journal) = store()?;
-        journal.write(&QuietJournal::new(UNRESTRICTED, PRIORITY_ONLY))?;
+        journal.write(&auto(UNRESTRICTED, PRIORITY_ONLY))?;
         let guard = QuietGuard::new(FakeHours::new(PRIORITY_ONLY), journal.clone());
         let answer = QuietAnswer::of(&guard, QuietCall::Read);
         assert_eq!(answer.profile.as_deref(), Some(PRIORITY_ONLY));
         assert_eq!(answer.restored, None);
-        assert!(matches!(journal.read(), QuietRead::Valid(_)));
+        assert_eq!(
+            journal.read(),
+            QuietRead::Valid(auto(UNRESTRICTED, PRIORITY_ONLY))
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_read_without_the_turn_journals_nothing() -> TestResult {
+        let (_dir, journal) = store()?;
+        journal.write(&auto(UNRESTRICTED, PRIORITY_ONLY))?;
+        let guard = QuietGuard::new(FakeHours::new(ALARMS_ONLY), journal.clone());
+        let answer = QuietAnswer::read(&guard);
+        assert_eq!(answer.profile.as_deref(), Some(ALARMS_ONLY));
+        assert_eq!(
+            journal.read(),
+            QuietRead::Valid(auto(UNRESTRICTED, PRIORITY_ONLY))
+        );
         Ok(())
     }
 
@@ -671,7 +951,7 @@ mod tests {
     fn a_set_switches_and_reads_back() -> TestResult {
         let (_dir, journal) = store()?;
         let guard = QuietGuard::new(FakeHours::new(UNRESTRICTED), journal);
-        let answer = QuietAnswer::of(&guard, QuietCall::Set(true));
+        let answer = QuietAnswer::of(&guard, QuietCall::Set(true, Manual));
         assert_eq!(answer.profile.as_deref(), Some(PRIORITY_ONLY));
         assert_eq!(answer.set_error, None);
         Ok(())
@@ -683,12 +963,31 @@ mod tests {
         let hours = FakeHours::new(UNRESTRICTED);
         hours.broken.set(true);
         let guard = QuietGuard::new(hours, journal);
-        let answer = QuietAnswer::of(&guard, QuietCall::Set(true));
+        let answer = QuietAnswer::of(&guard, QuietCall::Set(true, Auto));
         assert!(answer.set_error.is_some());
         assert_eq!(answer.profile, None);
         assert!(answer.read_error.is_some());
         let line = serde_json::to_string(&answer)?;
         assert_eq!(serde_json::from_str::<QuietAnswer>(&line)?, answer);
+        Ok(())
+    }
+
+    #[test]
+    fn what_an_exit_did_survives_the_trip_and_names_no_profile() -> TestResult {
+        let answer = QuietAnswer {
+            restored: Some(QuietRestore::Kept { on: true }),
+            ..QuietAnswer::default()
+        };
+        let line = serde_json::to_string(&answer)?;
+        assert_eq!(serde_json::from_str::<QuietAnswer>(&line)?, answer);
+        assert_eq!(
+            QuietRestore::Restored { on: false }.to_string(),
+            "last change auto, put back: off"
+        );
+        assert_eq!(
+            QuietRestore::Kept { on: true }.to_string(),
+            "last change manual, kept: on"
+        );
         Ok(())
     }
 

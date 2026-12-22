@@ -165,9 +165,10 @@ export const commands = {
 	/**  The Control Center's microphone button. */
 	setMicMuted: (muted: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_mic_muted", { muted }, options),
 	/**
-	 *  The Do Not Disturb tile: Windows' own setting, put back on every exit,
-	 *  or Kaleo-only quiet where Windows' route is missing. When Windows
-	 *  refuses, its notifications page opens instead.
+	 *  The Do Not Disturb tile: Windows' own setting, switched by hand, so every
+	 *  exit leaves it as the user set it; or Kaleo-only quiet where Windows'
+	 *  route is missing. When Windows refuses, its notifications page opens
+	 *  instead.
 	 */
 	setQuiet: (on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_quiet", { on }, options),
 	/**  The Warm screen tile: Kaleo's own warm tint, never Windows' Night light. */

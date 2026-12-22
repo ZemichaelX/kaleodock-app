@@ -657,9 +657,10 @@ fn set_radio(radio: RadioTile, on: bool) {
     let _ = (radio, on);
 }
 
-/// The Do Not Disturb tile: Windows' own setting, put back on every exit,
-/// or Kaleo-only quiet where Windows' route is missing. When Windows
-/// refuses, its notifications page opens instead.
+/// The Do Not Disturb tile: Windows' own setting, switched by hand, so every
+/// exit leaves it as the user set it; or Kaleo-only quiet where Windows'
+/// route is missing. When Windows refuses, its notifications page opens
+/// instead.
 #[tauri::command]
 #[specta::specta]
 fn set_quiet(on: bool) {

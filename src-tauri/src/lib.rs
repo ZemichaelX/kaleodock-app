@@ -88,8 +88,9 @@ fn exiting() -> bool {
 
 /// Every quit goes through here.
 ///
-/// Do Not Disturb is put back first, on a thread of its own that waits at
-/// most 2 s for Windows, so the window keeps answering meanwhile and a slow
+/// Do Not Disturb's exit rule runs first (Kaleo's own change put back, a
+/// switch by hand kept), on a thread of its own that waits at most 2 s for
+/// Windows, so the window keeps answering meanwhile and a slow
 /// Windows can't hold up the exit; the helper finishes the put-back on its
 /// own if Windows takes longer. Then the exit begins.
 fn quit<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {

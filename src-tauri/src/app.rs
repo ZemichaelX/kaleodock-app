@@ -1,8 +1,8 @@
 //! Start-up, shutdown and the safety nets around them.
 //!
 //! Order matters here. The watchdog is running before the taskbar is
-//! touched; the panic hook restores the taskbar (and Do Not Disturb) before
-//! it logs; every exit path ends in `TaskbarService::restore`.
+//! touched; the panic hook restores the taskbar (and puts back Kaleo's own
+//! Do Not Disturb change) before it logs; every exit path ends in `TaskbarService::restore`.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -295,7 +295,7 @@ fn build_and_run(
                 },
                 drop,
             );
-            // Do Not Disturb was put back before the exit began (`quit`);
+            // Do Not Disturb's exit rule ran before the exit began (`quit`);
             // any other ending leaves it to the watchdog.
             crate::settings_write::finish();
             drop(instance.take());
