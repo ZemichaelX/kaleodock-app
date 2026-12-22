@@ -11,12 +11,15 @@ use kaleo_core::update::{GUARD_ARG, Outcome, Patience, Updates, guard};
 use tauri::{AppHandle, Url};
 use tauri_plugin_updater::UpdaterExt;
 use tauri_specta::Event;
+use tokio::sync::Notify;
+use tokio::time::{Instant, sleep, timeout_at};
 use tracing::{error, info, warn};
 
 use super::{UpdateChanged, UpdateFailure, UpdatePhase, UpdateView};
 
 const CURRENT: &str = env!("CARGO_PKG_VERSION");
-/// Well clear of a sign-in, when everything starts at once.
+/// Well clear of a sign-in, when everything starts at once. As long after
+/// "Check for updates" is turned on, in case it was only tried out.
 const FIRST_LOOK: Duration = Duration::from_mins(2);
 const EVERY: Duration = Duration::from_hours(24);
 const MANIFEST_WITHIN: Duration = Duration::from_secs(30);
@@ -29,6 +32,7 @@ static APP: OnceLock<AppHandle> = OnceLock::new();
 static PHASE: Mutex<UpdatePhase> = Mutex::new(UpdatePhase::Waiting);
 /// One look at a time.
 static LOOKING: AtomicBool = AtomicBool::new(false);
+static TURNED_ON: Notify = Notify::const_new();
 
 /// Where updates come from and the key they are signed with; `None` in a
 /// build the owner hasn't turned them on for.
@@ -88,26 +92,37 @@ pub fn ready() -> Option<String> {
     source().and_then(|_| updates().ready(CURRENT))
 }
 
-/// Looks once a day from here on, while the setting is on.
+/// Looks two minutes from now and then once a day, while the setting is on.
 pub fn start(app: &AppHandle) {
     let _ = APP.set(app.clone());
     tauri::async_runtime::spawn(async {
-        tokio::time::sleep(FIRST_LOOK).await;
+        sleep(FIRST_LOOK).await;
         // The guard of an update that just finished has let go by now.
         let _ = tauri::async_runtime::spawn_blocking(|| updates().tidy(CURRENT)).await;
         if source().is_none() {
             return;
         }
+        let mut next = Instant::now();
         loop {
+            if timeout_at(next, TURNED_ON.notified()).await.is_ok() {
+                next = next.min(Instant::now() + FIRST_LOOK);
+                continue;
+            }
             let on = tauri::async_runtime::spawn_blocking(looks_by_itself)
                 .await
                 .unwrap_or(false);
             if on {
                 look().await;
             }
-            tokio::time::sleep(EVERY).await;
+            next = Instant::now() + EVERY;
         }
     });
+}
+
+/// "Check for updates" was turned on: the next look is two minutes away, not
+/// up to a day.
+pub fn turned_on() {
+    TURNED_ON.notify_one();
 }
 
 fn looks_by_itself() -> bool {

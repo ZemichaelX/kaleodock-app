@@ -268,7 +268,7 @@ describe("Settings > About", () => {
     expect(screen.queryByText(/update check/)).toBeNull();
   });
 
-  it("checks for updates when asked, and by itself until turned off", async () => {
+  it("checks for updates when asked, and by itself while the switch is on", async () => {
     const { core } = await withUpdate({ phase: "latest" });
     expect(screen.getByText("This is the latest version.")).toBeTruthy();
     expect(screen.getByText(/the update check/)).toBeTruthy();

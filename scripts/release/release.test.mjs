@@ -151,3 +151,14 @@ test("a failed signature is tried again, then stops and leaves the file alone", 
   assert.equal(readFileSync(file, "utf8"), "dock");
   assert.doesNotMatch(stdout + stderr, /SECRET/);
 });
+
+test("only CodeSignTool's last error line is shown, and never one with a secret", () => {
+  const file = join(dir, "kaleo-watchdog.exe");
+  writeFileSync(file, "watchdog");
+  const wrong = sign(tool('echo "Request: user-SECRET"; echo "Error: first"; echo "Error: invalid otp" >&2; echo "Bye"; exit 1'), file);
+  assert.match(wrong.stderr, /ended with 1: Error: invalid otp\n/);
+  assert.doesNotMatch(wrong.stdout + wrong.stderr, /SECRET|first|Bye/);
+  const leaky = sign(tool('echo "Error: pass SECRET&% is wrong"; exit 1'), file);
+  assert.match(leaky.stderr, /holds a secret/);
+  assert.doesNotMatch(leaky.stdout + leaky.stderr, /SECRET/);
+});

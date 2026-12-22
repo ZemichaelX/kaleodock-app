@@ -191,7 +191,16 @@ const parts: Partial<WidgetsCore> = {
     takeKeyboard: nothing,
   },
   local: {
-    searchCities: () => Promise.resolve([]),
+    // Any city, somewhere in this PC's time zone, so the sun has a place.
+    searchCities: (name) =>
+      Promise.resolve([
+        {
+          name,
+          country: "",
+          latitude: 45,
+          longitude: -new Date().getTimezoneOffset() / 4,
+        },
+      ]),
     copyText: () => Promise.resolve(),
     takeKeyboard: nothing,
   },

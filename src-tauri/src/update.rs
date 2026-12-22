@@ -1,4 +1,4 @@
-//! Auto-update: a quiet look once a day, a download in the background, and
+//! Auto-update: a quiet look after a start and once a day, a download in the background, and
 //! a restart only when the user asks for one. How an update is checked,
 //! installed and undone is `kaleo_core::update`; this is the app's side.
 //!
@@ -17,7 +17,7 @@ use tauri_specta::Event;
 #[cfg(windows)]
 mod win;
 #[cfg(windows)]
-pub use win::{guard_from_args, ready, restart, start, started};
+pub use win::{guard_from_args, ready, restart, start, started, turned_on};
 
 /// Where updates stand.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
