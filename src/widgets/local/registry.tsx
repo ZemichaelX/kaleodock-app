@@ -18,9 +18,11 @@ import { EyeWidget } from "./EyeWidget";
 import { HeadphonesWidget } from "./HeadphonesWidget";
 import { HolidaysWidget } from "./HolidaysWidget";
 import { JsonWidget } from "./JsonWidget";
+import { MonthWidget } from "./MonthWidget";
 import { NetworkWidget } from "./NetworkWidget";
 import { PaletteWidget } from "./PaletteWidget";
 import { QuickNoteWidget } from "./QuickNoteWidget";
+import { QuoteWidget } from "./QuoteWidget";
 import { StandWidget } from "./StandWidget";
 import { StickyWidget } from "./StickyWidget";
 import { SunWidget } from "./SunWidget";
@@ -35,12 +37,14 @@ import { UuidWidget } from "./UuidWidget";
 import { WarmWidget } from "./WarmWidget";
 import { WaterWidget } from "./WaterWidget";
 import { WifiWidget } from "./WifiWidget";
+import { WordWidget } from "./WordWidget";
 import { WorldClockWidget } from "./WorldClockWidget";
 import { alarmStore } from "./alarms";
 import { breakStore, standStore } from "./breaks";
 import { sumStore } from "./calculator";
 import type { LocalCore } from "./core";
 import { countdownStore } from "./countdowns";
+import { skipStore } from "./daily";
 import { eyeStore } from "./eyes";
 import { regionStore } from "./holidays";
 import { pairStore, paletteStore } from "./palettes";
@@ -227,6 +231,19 @@ export const LOCAL = {
   controllerBattery: {
     name: "Controller battery",
     Face: ({ size, core }) => <ControllerWidget size={size} core={core} />,
+  },
+  month: {
+    name: "Month",
+    Face: ({ size, calendar, core }) => <MonthWidget size={size} calendar={calendar} core={core} />,
+  },
+  quoteOfTheDay: {
+    name: "Quote of the day",
+    Face: QuoteWidget,
+    keeps: skipStore.prefix,
+  },
+  wordOfTheDay: {
+    name: "Word of the day",
+    Face: ({ size }) => <WordWidget size={size} />,
   },
 } satisfies Record<LocalKind, LocalWidget>;
 

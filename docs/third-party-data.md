@@ -51,3 +51,11 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
+
+## Quotes (Quote of the day widget)
+
+- src/widgets/local/quotes.json: 366 quotes from 40 works in the public domain, each word for word from the Standard Ebooks edition (standardebooks.org), with its author and work.
+- Writers: Emerson, Thoreau, Seneca, Epictetus, Marcus Aurelius, Laozi, Gibran, George Eliot, Charlotte Brontë, Louisa May Alcott, L. M. Montgomery and Jane Austen. Translators: Aubrey Stewart (Seneca), George Long (Epictetus, Marcus Aurelius), James Legge (Laozi).
+- Licence: Standard Ebooks dedicates its editions to the public domain (CC0 1.0). No credit is asked for; the widget names the author and work.
+- The words of Word of the day (src/widgets/local/words.json), with their meanings, sentences and origins, were written for the app.
+- Both lists are read on the PC: nothing goes online.
