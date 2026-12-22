@@ -362,13 +362,10 @@ function Test-InstallerPages([string]$Prefix, [switch]$AsAdmin) {
 
     $dock = Find-InstalledDock
     $running = Get-Process -Name 'kaleo-dock' -ErrorAction SilentlyContinue | Select-Object -First 1
-    # A runner's Explorer has administrator rights and may refuse a dock
-    # without them its place, so only a dock with them must have hidden the
-    # taskbar here. Said either way, so "quit restores it" is not overread.
+    # Hidden first, so that giving it back below means something.
     $hidden = $true
     try { Wait-Until -TimeoutMs 10000 -What 'taskbar hidden' -Condition { -not (Test-TaskbarVisible) } | Out-Null } catch { $hidden = $false }
-    if ($AsAdmin) { Assert $hidden 'the dock hides the taskbar' }
-    else { Write-Host "  note the taskbar was $(if ($hidden) { 'hidden' } else { 'not hidden (not judged here)' }) before quit" }
+    Assert $hidden 'the dock hides the taskbar'
     Stop-Dock $dock $running
     Wait-Until -TimeoutMs 20000 -What 'taskbar back' -Condition { Test-TaskbarVisible } | Out-Null
     Assert $true 'quit restores the taskbar'
