@@ -79,7 +79,7 @@ The page is `src/moments/MomentsPage.tsx`: the card with the switches as the cor
 - **A switch Windows did not take is tried again after a minute, three times**, then waits for the next thing that happens. Windows' Do Not Disturb can stay silent for minutes (docs/research-system-features.md); it is not asked in a loop.
 - **A switch made by hand in the same second Kaleo asked** counts as Kaleo's. The tray reports one state, not who made it.
 
-## How to test (on Windows, with the patch applied)
+## How to test (on Windows 11)
 
 Until the IPC is in, set the switches by hand: quit Kaleo, write `%LOCALAPPDATA%\KaleoDock\moments.json`, start Kaleo. All on: `{"meetingFocus":true,"pauseOnCall":true,"quietHours":true,"quietFrom":1320,"quietTo":420}`.
 
