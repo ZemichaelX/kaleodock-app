@@ -3542,3 +3542,89 @@ button.kl-swatch:focus-visible {
 .kl-times-words > span[style] {
   position: absolute;
 }
+
+/* Clipboard history (Figma 66:2329). */
+.kl-clip-controls {
+  display: flex;
+  flex: none;
+  /* The icons end where the rest of the widget does. */
+  margin-inline-end: -4px;
+}
+
+.kl-head > .kl-clip-controls {
+  margin-block: -4px;
+}
+
+.kl-clip-do {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 24px;
+  border-radius: var(--kd-radius-pill);
+}
+
+.kl-clip-do:hover:not(:disabled) {
+  background: var(--kd-fill-well);
+}
+
+.kl-clip-do:disabled {
+  opacity: 0.4;
+}
+
+.kl-clip-do[data-asks] {
+  padding: 0 8px;
+  background: var(--kd-fill-well);
+}
+
+.kl-clip-do[data-asks] > span {
+  color: var(--kd-ink-primary);
+}
+
+.kl-clip-text {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.kl-files.kl-clips {
+  gap: 4px;
+}
+
+/* The pin shows on a pinned one, and on the row in hand. */
+.kl-clip > .kl-unpin {
+  color: var(--kd-ink-secondary);
+  opacity: 0;
+}
+
+.kl-clip:hover > .kl-unpin:not(:disabled),
+.kl-clip:focus-within > .kl-unpin:not(:disabled) {
+  opacity: 1;
+}
+
+.kl-clip > .kl-unpin[aria-pressed="true"] {
+  color: var(--kd-accent-mark);
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .kl-clip > .kl-unpin {
+    opacity: 1;
+  }
+}
+
+.kl-clip-top {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+
+.kl-clip-top > .kl-search {
+  flex: 1 1 0;
+  width: auto;
+  min-width: 0;
+}

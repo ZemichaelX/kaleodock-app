@@ -4,6 +4,7 @@
 
 pub mod activity;
 pub mod bluetooth;
+pub mod clips;
 pub mod com;
 pub mod cover;
 pub mod evening;

@@ -10,6 +10,7 @@ import { BreathWidget } from "./BreathWidget";
 import { BrightnessWidget } from "./BrightnessWidget";
 import { CalculatorWidget } from "./CalculatorWidget";
 import { ClockWidget } from "./ClockWidget";
+import { ClipsWidget } from "./ClipsWidget";
 import { CodesWidget } from "./CodesWidget";
 import { ColourWidget } from "./ColourWidget";
 import { ContrastWidget } from "./ContrastWidget";
@@ -335,6 +336,11 @@ export const LOCAL = {
   screenTime: {
     name: "Screen time",
     Face: ({ size, calendar, core }) => <ScreenTimeWidget size={size} calendar={calendar} core={core} />,
+  },
+  // Nothing is kept here: the core holds the clips in memory.
+  clipboardHistory: {
+    name: "Clipboard history",
+    Face: ({ size, calendar, core }) => <ClipsWidget size={size} calendar={calendar} core={core} />,
   },
 } satisfies Record<LocalKind, LocalWidget>;
 

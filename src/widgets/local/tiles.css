@@ -119,3 +119,10 @@
 .kl-tile-launch {
   padding: 0;
 }
+
+/* A copied colour (Clipboard history). */
+.kl-clip-colour {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+}
