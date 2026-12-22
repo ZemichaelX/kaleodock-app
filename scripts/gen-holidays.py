@@ -36,6 +36,9 @@ NAMES = {
 }
 
 
+# Spelled as in the US: its territories too.
+US_SPELLING = {"US", "AS", "GU", "MP", "PR", "UM", "VI"}
+
 # Days before Easter the package leaves out in some years.
 EASTER = {"HK": {"Good Friday": 2, "The day following Good Friday": 1}}
 
@@ -50,7 +53,7 @@ def tidy(code, name):
     name = re.sub(r"^(Alternative|Substitute) holiday for |^Day off for |^The second day of ", "", name)
     name = re.sub(r"^The day preceding ", "Day before ", name)
     name = NAMES.get(code, {}).get(name, name)
-    if code != "US":
+    if code not in US_SPELLING:
         name = name.replace("Labor", "Labour")
     return name, stands_in
 
