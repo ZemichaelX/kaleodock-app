@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "settings",
-  "description": "The Settings window: listen to core events, read and change the settings its pages show, move, minimise and close its window, read the license, free this PC, open the license window, the buy page or support's email, copy diagnostics, and read solid or glass. For the widget library: read the widget registry, add a widget, place or remove one that waits for room, show whether Keep awake and Warm screen are on, and stop a ringing alarm. Read, check for and restart to an update. Nothing else.",
+  "description": "The Settings window: listen to core events, read and change the settings its pages show, move, minimise and close its window, read the license, free this PC, open the license window, the buy page or support's email, copy diagnostics, and read solid or glass. For the widget library: read the widget registry, add a widget, place or remove one that waits for room, and show whether Keep awake and Warm screen are on. Read, check for and restart to an update. Nothing else.",
   "windows": [
     "settings"
   ],
@@ -27,7 +27,6 @@
     "allow-remove-waiting",
     "allow-read-keep-awake",
     "allow-read-warm",
-    "allow-hush",
     "allow-read-update",
     "allow-check-update",
     "allow-restart-to-update"

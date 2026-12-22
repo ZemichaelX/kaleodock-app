@@ -39,8 +39,6 @@ import type { Doing } from "./core";
 export interface Live {
   /** "12:40 left", or null while it does nothing. */
   text: string | null;
-  /** It rings now. */
-  rings?: boolean;
 }
 
 interface LiveProps {
@@ -100,7 +98,7 @@ function FocusLive({ id, children }: LiveProps) {
 function AlarmLive({ id, calendar, children }: LiveProps) {
   const [alarms] = useStore(alarmStore, id, undefined);
   const now = useTick("minute", undefined);
-  if (ringingNow(alarms, now)) return children({ text: "ringing", rings: true });
+  if (ringingNow(alarms, now)) return children({ text: "ringing" });
   const next = comingRings(alarms, now)[0];
   return children({ text: next ? `next at ${timeText(calendar, next.at)}` : null });
 }

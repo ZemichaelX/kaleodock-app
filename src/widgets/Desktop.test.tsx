@@ -200,6 +200,26 @@ describe("A widget waiting for room", () => {
     expect(setRings).toHaveBeenLastCalledWith(7, []);
   });
 
+  it("lets a timer that runs end with its sound", async () => {
+    const since = Date.now();
+    const timer = { id: 1, name: "Pasta", length: 600_000, since, left: 600_000 };
+    window.localStorage.setItem("kd.timer.7", JSON.stringify([timer]));
+    const fake = fakeCore({ ...base, items: [{ id: 7, kind: "timer", size: "L", x: 0, y: 0 }] });
+    const setRings = vi.fn(() => Promise.resolve());
+    render(<Desktop core={{ ...fake.core, local: { ...fake.core.local, setRings } }} />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const ends = [{ at: since + 600_000, alarm: false }];
+    expect(setRings).toHaveBeenLastCalledWith(7, ends);
+    // The screen got smaller: it leaves the desktop, not its work.
+    act(() => {
+      fake.publish({ ...base, items: [], waiting: [{ id: 7, kind: "timer", size: "L" }] });
+    });
+    expect(screen.queryByRole("group")).toBeNull();
+    expect(setRings).toHaveBeenLastCalledWith(7, ends);
+  });
+
   it("reads nothing, on the PC or online, that only its face needs", async () => {
     const view: WidgetsView = {
       ...base,

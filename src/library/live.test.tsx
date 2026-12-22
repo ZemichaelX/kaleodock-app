@@ -61,7 +61,6 @@ async function show(kind: WidgetKind, keepAwake = awake(false), warm = { on: fal
         },
       },
       readWarm: () => Promise.resolve(warm),
-      hush: vi.fn(),
     },
   };
   render(<Waiting view={viewOf(kind)} core={core} onEmptied={() => undefined} />);
@@ -152,18 +151,15 @@ describe("What a waiting widget goes on doing", () => {
     expect(title()).toBe("Focus timer: break, 04:58 left");
   });
 
-  it("names the next alarm, and Remove stops one that rings", async () => {
+  it("names the next alarm, then says that it rings", async () => {
     const list = [{ id: 1, at: 13 * 60 + 1, days: [0, 1, 2, 3, 4, 5, 6], name: "", on: true, once: null }];
     keep("kd.alarms.7", { list, stopped: 0, snoozed: null });
     const { core } = await show("alarm");
     expect(title()).toBe("Alarm: next at 13:01");
-    fireEvent.click(screen.getByRole("button", { name: "Remove Alarm" }));
-    expect(core.doing.hush).not.toHaveBeenCalled();
     await later(MINUTE + 100);
     expect(title()).toBe("Alarm: ringing");
     fireEvent.click(screen.getByRole("button", { name: "Remove Alarm" }));
     expect(core.remove).toHaveBeenLastCalledWith(7);
-    expect(core.doing.hush).toHaveBeenCalledTimes(1);
   });
 
   it("says when Warm screen is on, or comes on", async () => {

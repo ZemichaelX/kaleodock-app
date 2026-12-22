@@ -32,8 +32,6 @@ export interface LibraryView {
 export interface Doing {
   keepAwake: Pick<KeepAwakeCore, "read" | "listen">;
   readWarm: () => Promise<Warm | null>;
-  /** Stops the alarm that rings. */
-  hush: () => void;
 }
 
 /** What the library asks of the core (src-tauri/src/library.rs). */

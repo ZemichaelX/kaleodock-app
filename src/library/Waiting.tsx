@@ -108,7 +108,7 @@ export function Waiting({
               calendar={view.out.calendar}
               doing={doing}
             >
-              {({ text: does, rings }) => (
+              {({ text: does }) => (
                 <Row
                   title={does ? `${name}: ${does}` : name}
                   text={rowText(item, tries[id])}
@@ -140,7 +140,6 @@ export function Waiting({
                         onClick={() => {
                           pressed.current = { id, at };
                           remove(id);
-                          if (rings) doing.hush();
                         }}
                       >
                         Remove
