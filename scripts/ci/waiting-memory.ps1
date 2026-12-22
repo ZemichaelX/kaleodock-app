@@ -1,4 +1,5 @@
-# Memory with widgets that wait for room, on every PR (the smoke job).
+# Memory with widgets that wait for room, on every PR (the smoke job) and on
+# next (the performance job).
 #
 # A waiting widget isn't drawn, but one that rings or reminds stays loaded
 # in the page, hidden (src/widgets/Desktop.tsx). So a full desktop is read
@@ -53,7 +54,7 @@ function Get-SavedWaiting {
 Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
 $dock = Find-InstalledDock
 $script:settingsFile = Join-Path $script:DataDir 'settings.json'
-if (-not (Test-Path $script:settingsFile)) { throw 'no settings.json: run this after the smoke test, which starts the dock' }
+if (-not (Test-Path $script:settingsFile)) { throw 'no settings.json: run this after a step that starts the dock' }
 $settingsWere = Get-Content $script:settingsFile -Raw
 $screenWas = Get-DisplayResolution
 $readings = @()
