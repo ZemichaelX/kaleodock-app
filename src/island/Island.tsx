@@ -111,6 +111,8 @@ const MUSIC_GRACE_MS = 30_000;
 const VOLUME_ROW_MS = 1500;
 /** One turn of the wheel (docs/island-2.md, section 4). */
 const VOLUME_STEP = 2;
+/** Once the surface rests: how long the core has to say the pointer is on it. */
+const REST_WAIT_MS = 100;
 /** A tap's hover level closes this long after the last touch: a finger has no "leave". */
 const TAP_HOLD_MS = 4000;
 
@@ -796,6 +798,12 @@ export function Island({
   const engine = useRef<Engine>(null);
   engine.current ??= newEngine();
   const inside = useRef(false);
+  // The pointer left the part that takes it while the surface was still
+  // on its way: whether it has left the Island is known once the surface
+  // rests (it may be on a part still to come).
+  const leftOnTheWay = useRef(false);
+  const restTimer = useRef(0);
+  const onRest = useRef<() => void>(() => undefined);
   // The surface's pieces never change: found once, before the first morph.
   useLayoutEffect(() => {
     for (const element of root.current?.querySelectorAll<HTMLElement>("[data-piece]") ?? [])
@@ -1026,6 +1034,7 @@ export function Island({
         // At rest: said once more, as resting.
         report();
         settle();
+        onRest.current();
         return;
       }
       state.frame = window.requestAnimationFrame(tick);
@@ -1320,12 +1329,35 @@ export function Island({
     [send],
   );
 
+  // A pointer that left while the surface was on its way: once the
+  // surface rests, the core says at once if the pointer is on it (it grew
+  // under the pointer). If it does not, the pointer has left.
+  useEffect(() => {
+    onRest.current = () => {
+      if (!leftOnTheWay.current) return;
+      leftOnTheWay.current = false;
+      window.clearTimeout(restTimer.current);
+      restTimer.current = window.setTimeout(() => {
+        point(false);
+      }, REST_WAIT_MS);
+    };
+  }, [point]);
+  useEffect(
+    () => () => {
+      window.clearTimeout(restTimer.current);
+    },
+    [],
+  );
+
   // Hidden (a full-screen app in front) or nothing live: no hover, no panel.
   const closed = !shown || kind === null;
   if (closed && intent !== "idle") setIntent("idle");
   if (closed && panel) setPanel(false);
   useEffect(() => {
-    if (closed) inside.current = false;
+    if (closed) {
+      inside.current = false;
+      leftOnTheWay.current = false;
+    }
   }, [closed]);
 
   // The panel: the core gives the Island the keyboard while it is open
@@ -1471,7 +1503,11 @@ export function Island({
   // on the surface opens the panel (Timer done's first does).
   const onInput = (input: IslandInput) => {
     if (input.kind === "leave") {
-      point(false);
+      // On its way, the surface takes the pointer only where it is drawn
+      // and stays: the pointer may have moved onto a part still to come.
+      // Whether it left is settled once the surface rests.
+      if ((engine.current?.frame ?? 0) !== 0) leftOnTheWay.current = true;
+      else point(false);
       mark("hover", null);
       mark("press", null);
       pressedOn.current = null;
@@ -1485,6 +1521,8 @@ export function Island({
     }
     if (input.kind === "move") {
       if (input.touch) return;
+      leftOnTheWay.current = false;
+      window.clearTimeout(restTimer.current);
       point(true);
       // A button that is off does not answer the pointer.
       mark("hover", here.button?.disabled ? null : here.button);

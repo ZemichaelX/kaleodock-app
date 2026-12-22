@@ -36,7 +36,7 @@ use std::sync::mpsc;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     TME_CANCEL, TME_LEAVE, TRACKMOUSEEVENT, TRACKMOUSEEVENT_FLAGS, TrackMouseEvent,
@@ -47,7 +47,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     MSG, PostMessageW, RegisterClassW, SetLayeredWindowAttributes, SetTimer, WM_APP, WM_GETOBJECT,
     WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEHWHEEL,
     WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_TIMER, WNDCLASSW, WS_EX_LAYERED,
-    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP, WindowFromPoint,
 };
 use windows::core::{BOOL, w};
 
@@ -162,8 +162,9 @@ fn left(hwnd: HWND) {
 
 /// Takes up the shape the UI thread left: the window's place if the
 /// Island's window moved, then its cut, in one call. A surface that drew
-/// back from under a pointer that did not move has been left: Windows
-/// only says so at the pointer's next move, so it is said here.
+/// back from under a pointer that did not move has been left, and one
+/// that grew under it has the pointer: Windows only says so at the
+/// pointer's next move, so both are said here.
 fn take_shape(hwnd: HWND) {
     let at = here();
     let on = |parts: &[Rect]| parts.iter().any(|part| part.contains(at.0, at.1));
@@ -207,7 +208,28 @@ fn take_shape(hwnd: HWND) {
     if ON.get() && !on(&parts) {
         track(hwnd, TME_CANCEL | TME_LEAVE);
         left(hwnd);
+    } else if !ON.get() && on(&parts) && under_pointer(hwnd, at) {
+        // And one that grew under a pointer that did not move has it now.
+        came(hwnd);
+        tell_move(hwnd, Input::Move { at, touch: false });
     }
+}
+
+/// Whether this window is the one Windows finds at `at` on the screen.
+fn under_pointer(hwnd: HWND, at: (i32, i32)) -> bool {
+    // SAFETY: a plain call with a point by value.
+    unsafe { WindowFromPoint(POINT { x: at.0, y: at.1 }) == hwnd }
+}
+
+/// The pointer is on the surface: said once, and Windows is asked to say
+/// when it leaves.
+fn came(hwnd: HWND) {
+    if ON.replace(true) {
+        return;
+    }
+    track(hwnd, TME_LEAVE);
+    // Once as the pointer comes and once as it goes: no place.
+    tracing::info!("island: the pointer is on the surface");
 }
 
 /// Tells a move, but not more often than `MOVE_EVERY`: one that comes
@@ -299,11 +321,7 @@ unsafe extern "system" fn sensor_proc(
             LRESULT(0)
         }
         WM_MOUSEMOVE => {
-            if !ON.replace(true) {
-                track(hwnd, TME_LEAVE);
-                // Once as the pointer comes and once as it goes: no place.
-                tracing::info!("island: the pointer is on the surface");
-            }
+            came(hwnd);
             tell_move(
                 hwnd,
                 Input::Move {

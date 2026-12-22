@@ -4,7 +4,7 @@ import type { NowPlayingView, TrayView } from "../ipc/bindings";
 import { fresh, keyOf, start } from "../widgets/focus";
 import { chooseKind, Island, shadowShares, type IslandControls, type IslandCore } from "./Island";
 import { loadQuick, QUICK_KEY, quickStart } from "./quickTimer";
-import { at, sensor } from "./testing";
+import { at, frames, sensor } from "./testing";
 
 const NOW = Date.parse("2026-12-22T09:00:00Z");
 
@@ -34,6 +34,8 @@ function tray(quiet = false, pending = false): TrayView {
 
 /** The core's sensor, as the Island under test hears it. */
 let mouse = sensor();
+/** Runs the Island's animation frames until it rests. */
+let run: (count?: number) => void = () => undefined;
 
 function core(view: TrayView = tray(), keyboard = true) {
   let closed: (() => void) | null = null;
@@ -120,6 +122,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.spyOn(window, "requestAnimationFrame").mockImplementation(() => 1);
   vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => undefined);
+  run = frames();
 });
 
 afterEach(() => {
@@ -182,6 +185,7 @@ describe("Island panel", () => {
     act(() => {
       vi.advanceTimersByTime(150);
     });
+    run();
     mouse.leave();
     act(() => {
       vi.advanceTimersByTime(249);
@@ -199,6 +203,7 @@ describe("Island panel", () => {
     act(() => {
       vi.advanceTimersByTime(150);
     });
+    run();
     mouse.leave();
     act(() => {
       vi.advanceTimersByTime(5000);

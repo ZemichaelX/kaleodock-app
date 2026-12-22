@@ -104,8 +104,12 @@ function pointer(x: number, y: number) {
   mouse.move(x, y);
 }
 
-/** The mouse off the surface. */
+/** Runs the Island's animation frames until it rests. */
+let run: (count?: number) => void = () => undefined;
+
+/** The mouse off the surface, once the surface rests. */
 function away() {
+  run();
   mouse.leave();
 }
 
@@ -137,6 +141,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.spyOn(window, "requestAnimationFrame").mockImplementation(() => 1);
   vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => undefined);
+  run = frames();
 });
 
 afterEach(() => {
@@ -206,6 +211,55 @@ describe("Island hover level", () => {
     expect(level()).toBe("compact");
   });
 
+  it("a pointer that leaves while it opens has left only if the surface rests without it", async () => {
+    const { island } = core();
+    render(<Island core={island} fixedNow={NOW} fixedMusic={TRACK} />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    run();
+    pointer(240, 20);
+    act(() => {
+      vi.advanceTimersByTime(150);
+    });
+    expect(level()).toBe("hover");
+    // A few frames in, the pointer moves down, onto a part still to come.
+    run(4);
+    mouse.leave();
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(level()).toBe("hover");
+    // The surface rests and has grown under the pointer: the core says so.
+    run();
+    pointer(240, 90);
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(level()).toBe("hover");
+    // Again, and this time the pointer is really gone.
+    away();
+    act(() => {
+      vi.advanceTimersByTime(250);
+    });
+    expect(level()).toBe("compact");
+    pointer(240, 20);
+    act(() => {
+      vi.advanceTimersByTime(150);
+    });
+    run(4);
+    mouse.leave();
+    run();
+    act(() => {
+      vi.advanceTimersByTime(99);
+    });
+    expect(level()).toBe("hover");
+    act(() => {
+      vi.advanceTimersByTime(1 + 250);
+    });
+    expect(level()).toBe("compact");
+  });
+
   it("a tap opens it at once and it closes a few seconds after the last touch", async () => {
     const { island } = core();
     render(<Island core={island} fixedNow={NOW} fixedMusic={TRACK} />);
@@ -225,7 +279,6 @@ describe("Island hover level", () => {
   });
 
   it("tells the core where the pointer may be taken: what is drawn, as it grows", async () => {
-    const run = frames();
     const widest = (cut: readonly { width: number }[] = []) => Math.max(0, ...cut.map((part) => part.width));
     const { island, buttons } = core();
     render(<Island core={island} fixedNow={NOW} fixedMusic={TRACK} />);
@@ -266,7 +319,7 @@ describe("Island hover level", () => {
     expect(widest(said.at(-1)?.[0])).toBe(42);
     // On its way back, and said to rest only once it has stopped.
     expect(said.at(-1)?.[1]).toBe(false);
-    run(600);
+    run();
     expect(said.at(-1)).toEqual([said.at(-1)?.[0], true]);
     expect(widest(said.at(-1)?.[0])).toBe(42);
   });

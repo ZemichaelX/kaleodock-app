@@ -33,6 +33,8 @@ function tray(quiet: boolean): TrayView {
 
 /** The core's sensor, as the Island under test hears it. */
 let mouse = sensor();
+/** Runs the Island's animation frames until it rests. */
+let run: (count?: number) => void = () => undefined;
 
 function core(quiet = false) {
   const surface = vi.fn<IslandControls["surface"]>(() => Promise.resolve());
@@ -91,6 +93,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.spyOn(window, "requestAnimationFrame").mockImplementation(() => 1);
   vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => undefined);
+  run = frames();
 });
 
 afterEach(() => {
@@ -162,7 +165,6 @@ describe("Island split", () => {
 
   it("both capsules take the pointer, and the gap between them does not", async () => {
     timer();
-    const run = frames();
     const { island, surface } = core();
     render(<Island core={island} fixedNow={NOW} fixedMusic={TRACK} />);
     await settle();
@@ -190,6 +192,7 @@ describe("Island split", () => {
     expect(level()).toBe("panel");
     expect(document.querySelectorAll(".island-panel .island-card")).toHaveLength(2);
     // It is the hover that opened it: it closes when the pointer has left.
+    run();
     mouse.leave();
     act(() => {
       vi.advanceTimersByTime(250);

@@ -38,10 +38,13 @@
 # The cases, at each display scale (100%, 125%, 150% and 175%):
 #   - at rest: no hover at all, a click beside the surface lands;
 #   - page alive: every point, all five;
-#   - mid-way: while the hover level opens, and while it closes, a click
-#     just inside the larger shape lands behind: only what is drawn and
-#     stays takes the pointer. Each must fall between the log's `island:
-#     surface on its way` and `island: surface at rest`;
+#   - mid-way: what can be seen can be clicked, and nothing that can't.
+#     While the hover level opens, and while it closes, a click just
+#     inside the larger shape lands behind: only what is drawn and stays
+#     takes the pointer. Each must fall between the log's `island: surface
+#     on its way` and `island: surface at rest`. And the pointer moved
+#     down into the opening level, onto a part still to come, keeps it
+#     open, with no close and reopen;
 #   - a finger and a pen: a tap on the Island opens it, and the next tap,
 #     beside it, reaches the window behind; so does a finger's tap beside
 #     it while a mouse rests on it;
@@ -56,7 +59,9 @@
 #   - after the recycle: one point, all five, on the reloaded page;
 #   - Narrator's way in: UI Automation's element at the middle of the
 #     hover level's button is that button, not the sensor's window. Then a
-#     real click on it does what the button does (Do Not Disturb goes off).
+#     real click where the button will be, made while the hover level is
+#     still opening and has just grown to the pointer, reaches the button
+#     (Do Not Disturb goes off) and nothing lands on the window behind.
 #
 # -Gap: the same in the gap of a split. A calendar with an event every half
 # hour (scripts/ci/half-hourly.ics) gives a second live state, so the
@@ -607,6 +612,45 @@ function Test-MidWay([string]$Way, $Compact, $Hovered) {
     Start-Sleep -Milliseconds 1200
 }
 
+# Whether the sensor has the pointer now, by its last word since `$Offset`.
+function Test-OnSurface([long]$Offset) {
+    $lines = @((Read-LogSince $Offset) -split "`n" | Where-Object { $_ -match 'island: the pointer (is on|left) the surface' })
+    return $lines.Count -gt 0 -and $lines[-1] -match 'is on the surface'
+}
+
+# The pointer moves down into the hover level while it opens, onto a part
+# still to come: the level stays open, with no close and reopen.
+function Test-MoveIn($Compact, $Hovered) {
+    Move-Pointer $Compact.AwayX $Compact.AwayY
+    Start-Sleep -Milliseconds 1200
+    $offset = Get-LogLength
+    Enter-Surface $Compact
+    $moving = Wait-Log $offset 'island: surface on its way' 3000
+    # Under the compact pill, just inside the hover level's lower edge.
+    $bottom = $Hovered.Points[3].Y - $outside
+    Send-PointerTo $Hovered.HoverX ($bottom - 5)
+    Start-Sleep -Milliseconds 2500
+    $log = Read-LogSince $offset
+    $starts = ([regex]::Matches($log, 'island: surface on its way')).Count
+    $surface = Get-Surface $offset
+    $problems = @()
+    if (-not $moving) {
+        $problems += 'the hover level never started to open'
+    } elseif ($starts -ne 1) {
+        $problems += "the surface set off $starts times, not once: it closed and opened again"
+    } elseif ($log -notmatch 'island: surface on its way[\s\S]*island: surface at rest') {
+        $problems += 'the surface never came to rest'
+    } elseif ($null -eq $surface -or [math]::Abs($surface.Bottom - $bottom) -gt 1) {
+        $problems += 'the hover level is not open with the pointer resting in it'
+    } elseif (-not (Test-OnSurface $offset)) {
+        $problems += 'the sensor does not have the pointer that rests on the open hover level'
+    }
+    if ($log -match 'island: hook') { $problems += 'the log speaks of a mouse hook: there must be none' }
+    Add-Check 'into the opening level' 'inside, under the pill' 'move' $problems @() -1
+    Move-Pointer $Compact.AwayX $Compact.AwayY
+    Start-Sleep -Milliseconds 1200
+}
+
 # A finger's or a pen's tap, which Windows turns into the mouse's messages
 # for a window that asks for nothing else. `$With` is 'finger' or 'pen'.
 function Send-Tap([string]$With, [int]$X, [int]$Y) {
@@ -680,8 +724,7 @@ function Test-Frozen($Set, $Point) {
 # Narrator's way in. Narrator asks UI Automation what is under the
 # pointer; the sensor's window lies there, over the Island's own. The
 # answer must be the Island's button, not an empty window. Then a real
-# click on it must do what the button does: Do Not Disturb goes off and
-# the Island, with nothing live, hides.
+# click on it, made while the hover level is still opening.
 function Test-Button($Compact) {
     Move-Pointer $Compact.AwayX $Compact.AwayY
     Start-Sleep -Milliseconds 1200
@@ -692,35 +735,79 @@ function Test-Button($Compact) {
     $problems = @()
     try {
         Wait-Until -TimeoutMs 15000 -What "the Island's $name button in the accessibility tree" -Condition {
-            $root = [Windows.Automation.AutomationElement]::FromHandle((Get-Island))
-            $named = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $name)
-            $script:button = $root.FindFirst([Windows.Automation.TreeScope]::Descendants, $named)
-            $null -ne $script:button -and -not $script:button.Current.BoundingRectangle.IsEmpty
+            # The page's tree is made the first time someone asks for it.
+            try {
+                $root = [Windows.Automation.AutomationElement]::FromHandle((Get-Island))
+                $named = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $name)
+                $script:button = $root.FindFirst([Windows.Automation.TreeScope]::Descendants, $named)
+                $null -ne $script:button -and -not $script:button.Current.BoundingRectangle.IsEmpty
+            } catch { $false }
         } | Out-Null
     } catch { $problems += "the Island's $name button is not in the accessibility tree" }
     $x = 0; $y = 0
     if ($null -ne $script:button) {
         $box = $script:button.Current.BoundingRectangle
         $x = [int]($box.X + $box.Width / 2); $y = [int]($box.Y + $box.Height / 2)
-        $found = [Windows.Automation.AutomationElement]::FromPoint([Windows.Point]::new($x, $y))
-        $what = "$($found.Current.Name)"
-        Note "$($script:percent)%: UI Automation finds '$what' ($($found.Current.ControlType.ProgrammaticName), class '$($found.Current.ClassName)') at $x,$y, the middle of the Island's $name button."
-        if ($what -ne $name) { $problems += "UI Automation finds '$what' (class '$($found.Current.ClassName)') at the button, not '$name'" }
+        try {
+            $found = [Windows.Automation.AutomationElement]::FromPoint([Windows.Point]::new($x, $y))
+            $what = "$($found.Current.Name)"
+            Note "$($script:percent)%: UI Automation finds '$what' ($($found.Current.ControlType.ProgrammaticName), class '$($found.Current.ClassName)') at $x,$y, the middle of the Island's $name button."
+            if ($what -ne $name) { $problems += "UI Automation finds '$what' (class '$($found.Current.ClassName)') at the button, not '$name'" }
+        } catch { $problems += "UI Automation could not say what is at the button: $($_.Exception.Message)" }
     }
     Add-Check "Narrator's way in" "the $name button" 'element at the point' $problems @() -1
 
-    # The click, on the button's middle.
-    $problems = @()
-    if ($null -eq $script:button) {
-        $problems += 'the button was not found, so it could not be clicked'
-    } else {
-        $offset = Get-LogLength
-        Send-PointerTo $x $y
-        Start-Sleep -Milliseconds 300
-        Send-Button L Down; Send-Button L Up
-        if (-not (Wait-Log $offset 'island: hidden' 15000)) { $problems += "a click on $name did not turn Do Not Disturb off (the Island still shows)" }
+    # A click on the button while the hover level is still opening: what
+    # can be seen can be clicked. The pointer goes to where the button
+    # will be, the surface grows to it, and the click there must reach the
+    # button (Do Not Disturb goes off, and the Island, with nothing live,
+    # hides) with nothing landing on the window behind. A press that falls
+    # after the surface came to rest is not one mid-way: Do Not Disturb
+    # goes back on and it is tried again, three times in all.
+    $problems = @('the button was not found, so it could not be clicked')
+    $lines = @()
+    if ($null -ne $script:button) {
+        foreach ($try in 1..3) {
+            Move-Pointer $Compact.AwayX $Compact.AwayY
+            Start-Sleep -Milliseconds 1500
+            $offset = Get-LogLength
+            $before = (Get-Events).Count
+            Enter-Surface $Compact
+            $moving = Wait-Log $offset 'island: surface on its way' 3000
+            Send-PointerTo $x $y
+            Start-Sleep -Milliseconds 120
+            $reached = $false
+            $clock = [Diagnostics.Stopwatch]::StartNew()
+            while ($clock.ElapsedMilliseconds -lt 3000 -and -not $reached) {
+                $reached = Test-OnSurface $offset
+                if (-not $reached) { Start-Sleep -Milliseconds 5 }
+            }
+            Send-Button L Down; Send-Button L Up
+            $said = Read-LogSince $offset
+            $off = Wait-Log $offset 'island: hidden' 15000
+            $new = Wait-Events $before
+            $lines = $new.Mouse
+            $problems = @()
+            if (-not $moving) {
+                $problems += 'the hover level never started to open'
+            } elseif (-not $reached) {
+                $problems += 'the hover level did not grow to the pointer resting where the button will be'
+            } elseif ($said -match 'island: surface on its way[\s\S]*island: surface at rest') {
+                $problems += 'the surface had come to rest before the press: not a press mid-way'
+            }
+            if (-not $off) { $problems += "a click on $name while the hover level opened did not reach it (the Island still shows)" }
+            if ($lines.Count) { $problems += "the window behind got [$(@($lines | ForEach-Object { ($_ -replace ' -?\d+,-?\d+$', '') }) -join ', ')]" }
+            if ($new.Keyboard.Count) { $problems += 'the text box behind lost the keyboard' }
+            if (-not $problems.Count) { break }
+            Write-Host "  a click on the button, mid-way: try $try was $($problems -join '; ')"
+            if ($off -and $try -lt 3) {
+                Send-Bench 'KaleoBench.QuietAuto.On'
+                Wait-Until -TimeoutMs 30000 -What 'the Island showing Do Not Disturb again' -Condition { Test-IslandShown } | Out-Null
+                Start-Sleep -Seconds 3
+            }
+        }
     }
-    Add-Check 'a click on the Island' "the $name button" 'left' $problems @() -1
+    Add-Check 'a click on the Island, mid-way' "the $name button" 'left' $problems $lines -1
     Move-Pointer $Compact.AwayX $Compact.AwayY
 }
 
@@ -840,6 +927,7 @@ try {
             # Mid-way: only what is drawn and stays takes the pointer.
             Test-MidWay 'opening' $compact $hovered
             Test-MidWay 'closing' $compact $hovered
+            Test-MoveIn $compact $hovered
 
             # A finger and a pen.
             Test-Taps 'finger' $compact $hovered
@@ -925,11 +1013,11 @@ $rows = @($checks | Group-Object Scale, Case, Action | ForEach-Object {
 $rows | Format-Table -AutoSize -Wrap | Out-String | Write-Host
 
 $judged = $Scales.Count - $unapplied
-# Per scale: at rest 1, page alive 8 x 5, mid-way 2, a finger and a pen 5,
+# Per scale: at rest 1, page alive 8 x 5, mid-way 3, a finger and a pen 5,
 # app frozen 5, page hung 2 x 5, page gone 1, after the recycle 1 x 5, the
 # button 2. In the gap: at rest 1, alive 5, hung 5. Lowered: at rest 1,
 # alive 8 x 5.
-$each = if ($Gap) { 11 } elseif ($Lowered) { 41 } else { 71 }
+$each = if ($Gap) { 11 } elseif ($Lowered) { 41 } else { 72 }
 $verdict = if ($failures.Count) {
     "FAIL: $($failures.Count) of $($checks.Count) checks: $(@($failures | Select-Object -First 12) -join ' | ')"
 } elseif ($judged -eq 0) {
