@@ -2,18 +2,21 @@ import { useState } from "react";
 import { Icon } from "../../design/Icon";
 import type { GithubCheck, GithubPull as Pull, GithubPulls as Pulls } from "../../ipc/bindings";
 import { useOnline } from "./core";
-import { CheckMark } from "./github";
+import { CHECK_WORDS, CheckMark } from "./github";
 import type { GithubCore, GithubWidgetProps } from "./github";
 import { Chip, Head, Quiet, Tabs } from "./parts";
-import { missing, stale } from "./words";
+import { missing, plural, stale } from "./words";
 import { GITHUB, WithGithub } from "./WithGithub";
 import { useMinute } from "../useMinute";
 
 function Row({ core, pull, comments }: { core: GithubCore; pull: Pull; comments?: boolean }) {
+  const about = `#${String(pull.number)}, ${pull.repo}${pull.draft ? ", draft" : ""}`;
+  const said = comments ? `${String(pull.comments)} ${plural(pull.comments, "comment")}` : null;
   return (
     <button
       type="button"
       className="kd-on-row"
+      aria-label={[pull.title, about, said, CHECK_WORDS[pull.check]].filter((part) => part !== null).join(", ")}
       onClick={() => {
         core.open(pull.url);
       }}
@@ -23,17 +26,15 @@ function Row({ core, pull, comments }: { core: GithubCore; pull: Pull; comments?
       </span>
       <span className="kd-on-row-text">
         <span className="kd-w-title kd-on-clip">{pull.title}</span>
-        <span className="kd-w-caption kd-on-clip">
-          {`#${String(pull.number)}, ${pull.repo}${pull.draft ? ", draft" : ""}`}
-        </span>
+        <span className="kd-w-caption kd-on-clip">{about}</span>
       </span>
       {comments && (
-        <span className="kd-on-comments" aria-label={`${String(pull.comments)} comments`}>
+        <span className="kd-on-comments">
           <Icon name="chats" size={16} />
           <span className="kd-w-label">{pull.comments}</span>
         </span>
       )}
-      <CheckMark check={pull.check} />
+      <CheckMark check={pull.check} label={false} />
     </button>
   );
 }

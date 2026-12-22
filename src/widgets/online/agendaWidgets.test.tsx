@@ -152,6 +152,7 @@ describe("the widgets", () => {
     expect(screen.getByText("21:00 to 22:00, started 27 min ago")).toBeTruthy();
     expect(screen.getByText("Coming")).toBeTruthy();
     expect(screen.getByText("Maybe")).toBeTruthy();
+    expect(screen.getAllByRole("listitem").map((guest) => guest.getAttribute("aria-label"))).toEqual(["Alex Morgan, coming", "Sarah Chen, maybe"]);
     fireEvent.click(screen.getByRole("button", { name: "Join Call with Alex Morgan" }));
     expect(core.open).toHaveBeenCalledWith(CALL);
     cleanup();
