@@ -73,6 +73,9 @@ pub enum WidgetKind {
     Volume,
     AudioOutput,
     SleepTimer,
+    RecentlyPlayed,
+    Waveform,
+    DoNotDisturb,
     // Online widgets (lane 3, `online::kinds`).
     GithubStreak,
     GithubPulls,
@@ -169,6 +172,9 @@ impl WidgetKind {
             Self::Volume => "Volume",
             Self::AudioOutput => "Audio output",
             Self::SleepTimer => "Sleep timer",
+            Self::RecentlyPlayed => "Recently played",
+            Self::Waveform => "Waveform",
+            Self::DoNotDisturb => "Do not disturb",
             Self::GithubStreak => "GitHub streak",
             Self::GithubPulls => "GitHub PRs",
             Self::GithubChecks => "GitHub CI",
@@ -256,6 +262,9 @@ impl WidgetKind {
                     | Self::Volume
                     | Self::AudioOutput
                     | Self::SleepTimer
+                    | Self::RecentlyPlayed
+                    | Self::Waveform
+                    | Self::DoNotDisturb
             )
     }
 
@@ -278,7 +287,7 @@ impl WidgetKind {
     }
 
     /// Every kind, in the order menus list them.
-    pub const ALL: [Self; 83] = [
+    pub const ALL: [Self; 86] = [
         Self::Date,
         Self::AnalogClock,
         Self::WeekNumber,
@@ -337,6 +346,9 @@ impl WidgetKind {
         Self::Volume,
         Self::AudioOutput,
         Self::SleepTimer,
+        Self::RecentlyPlayed,
+        Self::Waveform,
+        Self::DoNotDisturb,
         Self::GithubStreak,
         Self::GithubPulls,
         Self::GithubChecks,
@@ -1119,6 +1131,9 @@ mod tests {
             | WidgetKind::Volume
             | WidgetKind::AudioOutput
             | WidgetKind::SleepTimer
+            | WidgetKind::RecentlyPlayed
+            | WidgetKind::Waveform
+            | WidgetKind::DoNotDisturb
             | WidgetKind::GithubStreak
             | WidgetKind::GithubPulls
             | WidgetKind::GithubChecks
@@ -1143,7 +1158,7 @@ mod tests {
             | WidgetKind::Latency
             | WidgetKind::BuildStatus
             | WidgetKind::VercelDeploys
-            | WidgetKind::NetlifyDeploys => 83,
+            | WidgetKind::NetlifyDeploys => 86,
         };
         assert_eq!(WidgetKind::ALL.len(), kinds(WidgetKind::Date));
         for (at, kind) in WidgetKind::ALL.iter().enumerate() {

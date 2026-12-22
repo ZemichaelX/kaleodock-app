@@ -1318,6 +1318,9 @@ pub enum WidgetKind {
     Volume,
     AudioOutput,
     SleepTimer,
+    RecentlyPlayed,
+    Waveform,
+    DoNotDisturb,
     GithubStreak,
     GithubPulls,
     GithubChecks,
@@ -1405,6 +1408,9 @@ impl From<kaleo_core::widgets::WidgetKind> for WidgetKind {
             kaleo_core::widgets::WidgetKind::Volume => Self::Volume,
             kaleo_core::widgets::WidgetKind::AudioOutput => Self::AudioOutput,
             kaleo_core::widgets::WidgetKind::SleepTimer => Self::SleepTimer,
+            kaleo_core::widgets::WidgetKind::RecentlyPlayed => Self::RecentlyPlayed,
+            kaleo_core::widgets::WidgetKind::Waveform => Self::Waveform,
+            kaleo_core::widgets::WidgetKind::DoNotDisturb => Self::DoNotDisturb,
             kaleo_core::widgets::WidgetKind::Stopwatch => Self::Stopwatch,
             kaleo_core::widgets::WidgetKind::GithubStreak => Self::GithubStreak,
             kaleo_core::widgets::WidgetKind::GithubPulls => Self::GithubPulls,
@@ -3368,6 +3374,149 @@ fn fade_sleep_timer(fade: bool) {
     let _ = fade;
 }
 
+/// From one time to another, in milliseconds since 1970.
+#[derive(Debug, Clone, Copy, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct TimesView {
+    pub from: f64,
+    pub to: f64,
+}
+
+/// A track the user listened to.
+#[derive(Debug, Clone, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PlayedTrackView {
+    pub title: String,
+    pub artist: String,
+    pub app: String,
+    /// `data:` URLs.
+    pub art: Option<String>,
+    pub icon: Option<String>,
+    /// When it was last heard, ms since 1970.
+    pub at: f64,
+}
+
+#[derive(Debug, Clone, Default, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PlayedView {
+    /// The last one first, without the one that plays now.
+    pub tracks: Vec<PlayedTrackView>,
+    /// When something played over the last two days, the oldest first.
+    pub times: Vec<TimesView>,
+}
+
+/// The last tracks played, for Recently played.
+#[tauri::command]
+#[specta::specta]
+async fn read_played() -> PlayedView {
+    #[cfg(windows)]
+    {
+        #[allow(clippy::cast_precision_loss, reason = "dates are well below 2^53")]
+        let date = |ms: i64| ms as f64;
+        let played = tauri::async_runtime::spawn_blocking(crate::local::played::read)
+            .await
+            .unwrap_or_default();
+        PlayedView {
+            tracks: played
+                .entries
+                .into_iter()
+                .map(|one| PlayedTrackView {
+                    title: one.title,
+                    artist: one.artist,
+                    app: one.app,
+                    art: one.art,
+                    icon: one.icon,
+                    at: date(one.at),
+                })
+                .collect(),
+            times: played
+                .times
+                .into_iter()
+                .map(|(from, to)| TimesView {
+                    from: date(from),
+                    to: date(to),
+                })
+                .collect(),
+        }
+    }
+    #[cfg(not(windows))]
+    PlayedView::default()
+}
+
+/// How loud each part of the PC's sound is, 0 to 100.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct WavePartsView {
+    pub bass: u8,
+    pub mid: u8,
+    pub treble: u8,
+    /// Beats a minute, once they are steady.
+    pub beat: Option<u16>,
+}
+
+/// The PC's sound for a twelfth of a second.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct WaveView {
+    /// 0 to 100.
+    pub level: u8,
+    /// Once a second.
+    pub parts: Option<WavePartsView>,
+}
+
+impl From<crate::local::wave::Step> for WaveView {
+    fn from(step: crate::local::wave::Step) -> Self {
+        Self {
+            level: step.level,
+            parts: step.parts.map(|parts| WavePartsView {
+                bass: parts.bass,
+                mid: parts.mid,
+                treble: parts.treble,
+                beat: parts.beat,
+            }),
+        }
+    }
+}
+
+/// Only to the windows that asked with `watch_wave`.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, specta::Type, Event)]
+pub struct WaveChanged(pub WaveView);
+
+/// This window can see a Waveform: it hears `WaveChanged` for the next few
+/// seconds.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn watch_wave(window: tauri::WebviewWindow) {
+    #[cfg(windows)]
+    crate::local::wave::watch(
+        tauri::Manager::app_handle(&window),
+        window.label().to_owned(),
+    );
+    #[cfg(not(windows))]
+    let _ = window;
+}
+
+/// When Do not disturb began and ends; none when it has no end.
+#[tauri::command]
+#[specta::specta]
+fn read_quiet_until() -> Option<TimesView> {
+    #[allow(clippy::cast_precision_loss, reason = "dates are well below 2^53")]
+    let date = |ms: i64| ms as f64;
+    crate::local::quiet_until::read().map(|(from, to)| TimesView {
+        from: date(from),
+        to: date(to),
+    })
+}
+
+/// Do not disturb until `to`, ms since 1970.
+#[tauri::command]
+#[specta::specta]
+fn set_quiet_until(to: f64) {
+    #[allow(clippy::cast_possible_truncation, reason = "a date")]
+    crate::local::quiet_until::start(to as i64);
+}
+
 /// Connects or disconnects headphones or a speaker.
 #[tauri::command]
 #[specta::specta]
@@ -4141,6 +4290,10 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         start_sleep_timer,
         stop_sleep_timer,
         fade_sleep_timer,
+        read_played,
+        watch_wave,
+        read_quiet_until,
+        set_quiet_until,
         open_dock_widget_menu,
         open_recycle_bin,
         empty_recycle_bin,
@@ -4199,6 +4352,7 @@ fn events() -> tauri_specta::Events {
         SolidChanged,
         SwitcherChanged,
         TrayChanged,
+        WaveChanged,
         TrayIconsChanged,
         WidgetsChanged
     ]

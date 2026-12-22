@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-read-quiet-until"
+description = "Enables the read_quiet_until command without any pre-configured scope."
+commands.allow = ["read_quiet_until"]
+
+[[permission]]
+identifier = "deny-read-quiet-until"
+description = "Denies the read_quiet_until command without any pre-configured scope."
+commands.deny = ["read_quiet_until"]

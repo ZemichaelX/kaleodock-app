@@ -533,6 +533,29 @@ export const commands = {
 	/**  Starts a slow count of the folders when the last one is hours old. */
 	readContents: (options?: InvokeOptions) => __TAURI_INVOKE<ContentsView_Serialize | null>("read_contents", undefined, options),
 	readCapacity: (options?: InvokeOptions) => __TAURI_INVOKE<CapacityReading_Serialize>("read_capacity", undefined, options),
+	/**  The playback devices; `apps` asks for the volume mixer too. */
+	readSounds: (apps: boolean, options?: InvokeOptions) => __TAURI_INVOKE<SoundsView_Serialize | null>("read_sounds", { apps }, options),
+	/**  An app's part of the volume, 0 to 100, by its slider in Volume. */
+	setAppVolume: (id: number, percent: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_app_volume", { id, percent }, options),
+	/**  Moves the track that plays; false when the app doesn't take it. */
+	seekMedia: (ms: number | null, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("seek_media", { ms }, options),
+	readSleepTimer: (options?: InvokeOptions) => __TAURI_INVOKE<SleepView_Serialize>("read_sleep_timer", undefined, options),
+	/**  Pauses what plays after `minutes`, or at the end of the track. */
+	startSleepTimer: (minutes: number | null, fade: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("start_sleep_timer", { minutes, fade }, options),
+	stopSleepTimer: (options?: InvokeOptions) => __TAURI_INVOKE<void>("stop_sleep_timer", undefined, options),
+	/**  Turns the volume down over the timer's last minute, or not. */
+	fadeSleepTimer: (fade: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("fade_sleep_timer", { fade }, options),
+	/**  The last tracks played, for Recently played. */
+	readPlayed: (options?: InvokeOptions) => __TAURI_INVOKE<PlayedView_Serialize>("read_played", undefined, options),
+	/**
+	 *  This window can see a Waveform: it hears `WaveChanged` for the next few
+	 *  seconds.
+	 */
+	watchWave: (options?: InvokeOptions) => __TAURI_INVOKE<void>("watch_wave", undefined, options),
+	/**  When Do not disturb began and ends; none when it has no end. */
+	readQuietUntil: (options?: InvokeOptions) => __TAURI_INVOKE<TimesView | null>("read_quiet_until", undefined, options),
+	/**  Do not disturb until `to`, ms since 1970. */
+	setQuietUntil: (to: number | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_quiet_until", { to }, options),
 	/**
 	 *  A right-click on a widget's tile in the dock (or the menu key on it):
 	 *  "Unpin from dock", beside the tile (`anchor`, in the dock window).
@@ -636,6 +659,7 @@ export const events = {
 	trayIconsChanged: makeEvent<TrayIconsChanged_Serialize, TrayIconsChanged_Deserialize>("tray-icons-changed"),
 	updateChanged: makeEvent<UpdateChanged_Serialize, UpdateChanged_Deserialize>("update-changed"),
 	vercelAccountChanged: makeEvent<VercelAccountChanged_Serialize, VercelAccountChanged_Deserialize>("vercel-account-changed"),
+	waveChanged: makeEvent<WaveChanged_Serialize, WaveChanged_Deserialize>("wave-changed"),
 	widgetsChanged: makeEvent<WidgetsChanged, WidgetsChanged>("widgets-changed"),
 };
 
@@ -2484,6 +2508,29 @@ export type MirroredIcon_Serialize = {
 	hidden: boolean,
 };
 
+/**  One program in Windows' volume mixer; Windows' own sounds are number 0. */
+export type MixerAppView = MixerAppView_Serialize | MixerAppView_Deserialize;
+
+/**  One program in Windows' volume mixer; Windows' own sounds are number 0. */
+export type MixerAppView_Deserialize = {
+	id: number,
+	name: string,
+	/**  A `data:` URL. */
+	icon?: string | null,
+	/**  0 to 100 of the PC's volume. */
+	percent: number,
+};
+
+/**  One program in Windows' volume mixer; Windows' own sounds are number 0. */
+export type MixerAppView_Serialize = {
+	id: number,
+	name: string,
+	/**  A `data:` URL. */
+	icon: string | null,
+	/**  0 to 100 of the PC's volume. */
+	percent: number,
+};
+
 export type NearbyNetwork = {
 	name: string,
 	/**  0 to 100. */
@@ -2760,6 +2807,15 @@ export type OnlineHealth =
 /**  It has no such thing, or doesn't let this account see it. */
 "missing" | "signedOut";
 
+/**  How a playback device is connected. */
+export type OutputBy = "bluetooth" | "usb" | 
+/**  A monitor's own cable. */
+"screen" | "builtIn" | 
+/**  The PC's headphone socket. */
+"socket" | "digital" | "virtual";
+
+export type OutputKind = "headphones" | "speakers" | "screen";
+
 /**  A playback device in the Control Center's list. */
 export type OutputView = {
 	/**  Windows' endpoint id: send it back to `setOutput`. */
@@ -2868,6 +2924,49 @@ export type PlaceWaiting = { kind: "placed" } |
  *  larger than its own.
  */
 { kind: "refused" };
+
+/**  A track the user listened to. */
+export type PlayedTrackView = PlayedTrackView_Serialize | PlayedTrackView_Deserialize;
+
+/**  A track the user listened to. */
+export type PlayedTrackView_Deserialize = {
+	title: string,
+	artist: string,
+	app: string,
+	/**  `data:` URLs. */
+	art?: string | null,
+	icon?: string | null,
+	/**  When it was last heard, ms since 1970. */
+	at: number | null,
+};
+
+/**  A track the user listened to. */
+export type PlayedTrackView_Serialize = {
+	title: string,
+	artist: string,
+	app: string,
+	/**  `data:` URLs. */
+	art: string | null,
+	icon: string | null,
+	/**  When it was last heard, ms since 1970. */
+	at: number | null,
+};
+
+export type PlayedView = PlayedView_Serialize | PlayedView_Deserialize;
+
+export type PlayedView_Deserialize = {
+	/**  The last one first, without the one that plays now. */
+	tracks: PlayedTrackView_Deserialize[],
+	/**  When something played over the last two days, the oldest first. */
+	times: TimesView[],
+};
+
+export type PlayedView_Serialize = {
+	/**  The last one first, without the one that plays now. */
+	tracks: PlayedTrackView_Serialize[],
+	/**  When something played over the last two days, the oldest first. */
+	times: TimesView[],
+};
 
 /**  Windows' power mode (Settings, Power). */
 export type PowerModeView = "bestPowerEfficiency" | "balanced" | "bestPerformance";
@@ -3262,6 +3361,35 @@ export type SizesView = {
 	designed: number,
 };
 
+/**  The sleep timer. Times are in milliseconds since 1970. */
+export type SleepView = SleepView_Serialize | SleepView_Deserialize;
+
+/**  The sleep timer. Times are in milliseconds since 1970. */
+export type SleepView_Deserialize = {
+	/**  When it began; none while it is off. */
+	from?: number | null,
+	/**  When the music pauses. */
+	to?: number | null,
+	/**  None for the end of the track. */
+	minutes?: number | null,
+	fade: boolean,
+	/**  The app that didn't take the last pause. */
+	keptOn?: string | null,
+};
+
+/**  The sleep timer. Times are in milliseconds since 1970. */
+export type SleepView_Serialize = {
+	/**  When it began; none while it is off. */
+	from: number | null,
+	/**  When the music pauses. */
+	to: number | null,
+	/**  None for the end of the track. */
+	minutes: number | null,
+	fade: boolean,
+	/**  The app that didn't take the last pause. */
+	keptOn: string | null,
+};
+
 /**
  *  Windows' transparency effects were switched: `true` when they are off
  *  and every surface is drawn solid (surface/cover), `false` back to glass.
@@ -3270,12 +3398,37 @@ export type SizesView = {
  */
 export type SolidChanged = boolean;
 
+/**  A playback device plugged in now. */
+export type SoundOutputView = {
+	/**  What `set_output` takes. */
+	id: string,
+	name: string,
+	kind: OutputKind,
+	by: OutputBy,
+	/**  Sound goes here now. */
+	main: boolean,
+};
+
 /**  The sound tile (Figma "Dock tile/Sound" 425:22871). */
 export type SoundView = {
 	/**  0 to 100. */
 	volume: number,
 	muted: boolean,
 	headphones: boolean,
+};
+
+export type SoundsView = SoundsView_Serialize | SoundsView_Deserialize;
+
+export type SoundsView_Deserialize = {
+	outputs: SoundOutputView[],
+	/**  Empty when they weren't asked for. */
+	apps: MixerAppView_Deserialize[],
+};
+
+export type SoundsView_Serialize = {
+	outputs: SoundOutputView[],
+	/**  Empty when they weren't asked for. */
+	apps: MixerAppView_Serialize[],
 };
 
 /**  Bits a second up to a moment, in milliseconds since 1970. */
@@ -3366,6 +3519,12 @@ export type SwitcherView_Serialize = {
 	/**  How many windows are open, filtered or not. */
 	total: number,
 	look: GlassLook,
+};
+
+/**  From one time to another, in milliseconds since 1970. */
+export type TimesView = {
+	from: number | null,
+	to: number | null,
 };
 
 /**  Something a tile shows changed: the whole tray again. */
@@ -3554,6 +3713,55 @@ export type WarmView_Serialize = {
 	offAt: number | null,
 };
 
+/**  Only to the windows that asked with `watch_wave`. */
+export type WaveChanged = WaveChanged_Serialize | WaveChanged_Deserialize;
+
+/**  Only to the windows that asked with `watch_wave`. */
+export type WaveChanged_Deserialize = WaveView_Deserialize;
+
+/**  Only to the windows that asked with `watch_wave`. */
+export type WaveChanged_Serialize = WaveView_Serialize;
+
+/**  How loud each part of the PC's sound is, 0 to 100. */
+export type WavePartsView = WavePartsView_Serialize | WavePartsView_Deserialize;
+
+/**  How loud each part of the PC's sound is, 0 to 100. */
+export type WavePartsView_Deserialize = {
+	bass: number,
+	mid: number,
+	treble: number,
+	/**  Beats a minute, once they are steady. */
+	beat?: number | null,
+};
+
+/**  How loud each part of the PC's sound is, 0 to 100. */
+export type WavePartsView_Serialize = {
+	bass: number,
+	mid: number,
+	treble: number,
+	/**  Beats a minute, once they are steady. */
+	beat: number | null,
+};
+
+/**  The PC's sound for a twelfth of a second. */
+export type WaveView = WaveView_Serialize | WaveView_Deserialize;
+
+/**  The PC's sound for a twelfth of a second. */
+export type WaveView_Deserialize = {
+	/**  0 to 100. */
+	level: number,
+	/**  Once a second. */
+	parts?: WavePartsView_Deserialize | null,
+};
+
+/**  The PC's sound for a twelfth of a second. */
+export type WaveView_Serialize = {
+	/**  0 to 100. */
+	level: number,
+	/**  Once a second. */
+	parts: WavePartsView_Serialize | null,
+};
+
 /**  Six hours of the forecast, further out. */
 export type WeatherBlock = WeatherBlock_Serialize | WeatherBlock_Deserialize;
 
@@ -3648,7 +3856,7 @@ export type WeatherView_Serialize = {
 };
 
 /**  A widget kind, as the UI sees it. */
-export type WidgetKind = "date" | "analogClock" | "weekNumber" | "memory" | "cpu" | "battery" | "keepAwake" | "stopwatch" | "recycleBin" | "nowPlaying" | "focus" | "weather" | "nextEvent" | "timer" | "worldClock" | "calculator" | "unitConverter" | "clock" | "alarm" | "sun" | "timeUntil" | "timeZones" | "trip" | "todos" | "quickNote" | "stickyNote" | "holidays" | "breakReminder" | "water" | "standUp" | "breathing" | "eyeRest" | "jsonFormatter" | "base64" | "uuid" | "colourPicker" | "colourCodes" | "palette" | "contrastChecker" | "brightness" | "warmScreen" | "uptime" | "networkSpeed" | "wifi" | "bluetooth" | "headphoneBattery" | "controllerBattery" | "gpu" | "gpuTemperature" | "diskSpace" | "batteryHealth" | "month" | "quoteOfTheDay" | "wordOfTheDay" | "githubStreak" | "githubPulls" | "githubChecks" | "githubStars" | "liveTimer" | "bitrate" | "droppedFrames" | "recording" | "hourlyForecast" | "fiveDayForecast" | "uvIndex" | "wind" | "exchangeRates" | "currencyConverter" | "headlines" | "rssFeed" | "readLater" | "calendarToday" | "weekAgenda" | "joinMeeting" | "onThisDay" | "latency" | "buildStatus" | "vercelDeploys" | "netlifyDeploys";
+export type WidgetKind = "date" | "analogClock" | "weekNumber" | "memory" | "cpu" | "battery" | "keepAwake" | "stopwatch" | "recycleBin" | "nowPlaying" | "focus" | "weather" | "nextEvent" | "timer" | "worldClock" | "calculator" | "unitConverter" | "clock" | "alarm" | "sun" | "timeUntil" | "timeZones" | "trip" | "todos" | "quickNote" | "stickyNote" | "holidays" | "breakReminder" | "water" | "standUp" | "breathing" | "eyeRest" | "jsonFormatter" | "base64" | "uuid" | "colourPicker" | "colourCodes" | "palette" | "contrastChecker" | "brightness" | "warmScreen" | "uptime" | "networkSpeed" | "wifi" | "bluetooth" | "headphoneBattery" | "controllerBattery" | "gpu" | "gpuTemperature" | "diskSpace" | "batteryHealth" | "month" | "quoteOfTheDay" | "wordOfTheDay" | "miniPlayer" | "volume" | "audioOutput" | "sleepTimer" | "recentlyPlayed" | "waveform" | "doNotDisturb" | "githubStreak" | "githubPulls" | "githubChecks" | "githubStars" | "liveTimer" | "bitrate" | "droppedFrames" | "recording" | "hourlyForecast" | "fiveDayForecast" | "uvIndex" | "wind" | "exchangeRates" | "currencyConverter" | "headlines" | "rssFeed" | "readLater" | "calendarToday" | "weekAgenda" | "joinMeeting" | "onThisDay" | "latency" | "buildStatus" | "vercelDeploys" | "netlifyDeploys";
 
 /**  A widget size: S 164 x 164, M 344 x 164, L 344 x 344 (DIP). */
 export type WidgetSize = "S" | "M" | "L";

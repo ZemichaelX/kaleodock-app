@@ -709,6 +709,44 @@ export const tauriWidgetsCore: WidgetsCore = {
     fadeSleep: (fade) => {
       void commands.fadeSleepTimer(fade);
     },
+    readPlayed: async () => {
+      const { tracks, times } = await commands.readPlayed();
+      return { tracks: tracks.map((one) => ({ ...one, at: one.at ?? 0 })), times: times.map(({ from, to }) => ({ from: from ?? 0, to: to ?? 0 })) };
+    },
+    wave: {
+      watch: async () => {
+        await commands.watchWave();
+        return null;
+      },
+      listen: (listener) =>
+        events.waveChanged.listen((event) => {
+          listener(event.payload);
+        }),
+    },
+    quiet: {
+      read: async () => (await commands.getTray())?.quiet ?? null,
+      listen: (listener) =>
+        events.trayChanged.listen((event) => {
+          listener(event.payload.quiet);
+        }),
+      set: (on) => {
+        void commands.setQuiet(on);
+      },
+    },
+    readQuietUntil: async () => {
+      const until = await commands.readQuietUntil();
+      return { until: until && { from: until.from ?? 0, to: until.to ?? 0 } };
+    },
+    setQuietUntil: (to) => {
+      void commands.setQuietUntil(to);
+    },
+    agenda: {
+      read: () => commands.readAgenda(),
+      listen: (listener) =>
+        events.agendaChanged.listen((event) => {
+          listener(event.payload);
+        }),
+    },
     openSettings: (link) => {
       void commands.openSettingsTile(link);
     },
