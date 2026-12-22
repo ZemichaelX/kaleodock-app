@@ -1,23 +1,26 @@
 # The Island's pointer (kaleo_core::island, src-tauri/src/island.rs,
 # crates/core/src/win/sensor.rs). The Island's window is larger than the
-# Island and shows nothing around it. It may take the pointer only while
-# the pointer is on the Island's surface: whatever the mouse does beside
-# the surface, in that window, must reach the window behind as the user
-# did it, with nothing lost, nothing doubled and nothing made up. The core
-# has to see to that on its own, because the page can hang, and a recycle
-# reloads it.
+# Island and shows nothing around it, so it never takes the pointer: it is
+# click-through for good. A sensor takes the pointer instead: a window that
+# draws nothing, cut to the visible surface and never to more, on a thread
+# of its own. Whatever a mouse, a finger or a pen does beside the surface
+# must reach the window behind as the user did it, with nothing lost,
+# nothing doubled and nothing made up, whatever the page or the app's own
+# thread is doing. There is no mouse hook: a line of the log that speaks of
+# one fails the check it is in.
 #
 # A window behind the Island logs everything the mouse does on it, in
-# order (backdrop.ps1, -EventLog). Do Not Disturb, switched on by the bench
-# build's `quiet-auto` cue, is the live state: it lasts, and the exit puts
-# it back. The core logs where the surface is on screen (`island: surface
-# spans=[(l, r)] top=t bottom=b`), and the points are 3 px outside it: off
-# each end, above, below, and off each of the four curves.
+# order (backdrop.ps1, -EventLog), and holds a text box that has the
+# keyboard. Do Not Disturb, switched on by the bench build's `quiet-auto`
+# cue, is the live state: it lasts, and the exit puts it back. The core
+# logs where the surface rests on screen (`island: surface spans=[(l, r)]
+# top=t bottom=b`), and the points are 3 px outside it: off each end,
+# above, below, and off each of the four curves.
 #
 # One check, at one point, of one thing the mouse does:
 #   1. the pointer comes onto the surface with real input and rests there.
-#      The log must say `island: takes the pointer` (so the check is not
-#      passed by a hover that never started);
+#      The log must say `island: the pointer is on the surface` (so the
+#      check is not passed by a hover that never started);
 #   2. the pointer moves to the point (real input), and does one of:
 #        left    a click:        down L 1, up L
 #        double  a double-click: down L 1, up L, down L 2, double L, up L
@@ -27,43 +30,226 @@
 #                                down L 1, drag L (three or more), up L
 #   3. the backdrop's log must hold exactly those lines, in that order, the
 #      first press at the point, and for `left` within 250 ms. The app's
-#      log must say `island: lets the pointer through` and must not say the
-#      guard window caught the pointer (the mouse hook has to be first).
-#      The hook is only in while the window holds the pointer: the log
-#      must say `island: hook installed` and, by the time the check is
-#      judged (under a second after the window let go), `island: hook
-#      removed`. At the end as many were removed as were installed.
-#      The backdrop holds a text box that has the keyboard: it must not
-#      lose it in any check (the hover level never takes focus).
+#      log must say `island: the pointer left the surface`. The text box
+#      behind must not have lost the keyboard.
 # No count is ever loosened: an extra press, a missing release or a second
 # double-click fails.
 #
 # The cases, at each display scale (100%, 125%, 150% and 175%):
 #   - at rest: no hover at all, a click beside the surface lands;
 #   - page alive: every point, all five;
-#   - page hung: the bench's `island-hang` cue (Local\KaleoBenchIslandHang)
-#     makes the Island's page run a loop for half a minute. Two points (an
-#     end and a curve), all five;
+#   - mid-way: while the hover level opens, and while it closes, a click
+#     just inside the larger shape lands behind: only what is drawn and
+#     stays takes the pointer. Each must fall between the log's `island:
+#     surface on its way` and `island: surface at rest`;
+#   - a finger and a pen: a tap on the Island opens it, and the next tap,
+#     beside it, reaches the window behind; so does a finger's tap beside
+#     it while a mouse rests on it;
+#   - app frozen: the bench's cue Local\KaleoBenchIslandFreeze makes the
+#     app's own thread sleep for five seconds. One point, all five, each
+#     inside a freeze of its own;
+#   - page hung: the cue Local\KaleoBenchIslandHang makes the Island's page
+#     run a loop for half a minute. Two points (an end and a curve), all
+#     five;
 #   - page gone: during a recycle (bench `recycle-now`), a click where the
 #     surface was lands on the backdrop;
-#   - after the recycle: one point, all five, on the reloaded page.
+#   - after the recycle: one point, all five, on the reloaded page;
+#   - Narrator's way in: UI Automation's element at the middle of the
+#     hover level's button is that button, not the sensor's window. Then a
+#     real click on it does what the button does (Do Not Disturb goes off).
 #
 # -Gap: the same in the gap of a split. A calendar with an event every half
 # hour (scripts/ci/half-hourly.ics) gives a second live state, so the
 # Island shows two capsules, 6 DIP apart. The gap is not the Island's. The
-# pointer comes onto the left capsule and, as soon as the window has taken
-# it, moves into the middle of the gap (resting on a capsule would open
-# the panel over the gap). All five, page alive and page hung.
+# pointer comes onto the left capsule and moves into the middle of the gap
+# (resting on a capsule would open the panel over the gap). All five, page
+# alive and page hung.
+#
+# -Lowered: an admin's window behind. The dock is started at medium
+# integrity and the window behind stays at the runner's own, higher one;
+# both levels are logged and the run fails unless the dock's is lower.
+# Windows lets a lower process neither see nor take what the pointer does
+# on a higher window, so nothing of the dock's may be in the way there. At
+# rest and page alive, every point, all five.
 param(
     [Parameter(Mandatory)] [string]$Installer,
     [Parameter(Mandatory)] [string]$BenchDir,
     [Parameter(Mandatory)] [string]$OutDir,
     [int[]]$Scales = @(100, 125, 150, 175),
-    [switch]$Gap
+    [switch]$Gap,
+    [switch]$Lowered
 )
 $ErrorActionPreference = 'Stop'
 . $PSScriptRoot/Kaleo.ps1
 . $PSScriptRoot/Win32.ps1
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, WindowsBase
+
+# A finger's and a pen's taps as Windows makes them from a touch screen, a
+# process's integrity level, and a process started at medium integrity.
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+namespace KaleoCi {
+public static class Inject {
+    [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
+    [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+    [StructLayout(LayoutKind.Sequential)]
+    public struct POINTER_INFO {
+        public uint pointerType; public uint pointerId; public uint frameId; public uint pointerFlags;
+        public IntPtr sourceDevice; public IntPtr hwndTarget;
+        public POINT ptPixelLocation; public POINT ptHimetricLocation;
+        public POINT ptPixelLocationRaw; public POINT ptHimetricLocationRaw;
+        public uint dwTime; public uint historyCount; public int InputData; public uint dwKeyStates;
+        public ulong PerformanceCount; public int ButtonChangeType;
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    public struct POINTER_TOUCH_INFO {
+        public POINTER_INFO pointerInfo; public uint touchFlags; public uint touchMask;
+        public RECT rcContact; public RECT rcContactRaw; public uint orientation; public uint pressure;
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    public struct POINTER_PEN_INFO {
+        public POINTER_INFO pointerInfo; public uint penFlags; public uint penMask;
+        public uint pressure; public uint rotation; public int tiltX; public int tiltY;
+    }
+    [StructLayout(LayoutKind.Explicit)]
+    public struct POINTER_TYPE_INFO {
+        [FieldOffset(0)] public uint type;
+        [FieldOffset(8)] public POINTER_TOUCH_INFO touchInfo;
+        [FieldOffset(8)] public POINTER_PEN_INFO penInfo;
+    }
+    [DllImport("user32.dll", SetLastError = true)] static extern bool InitializeTouchInjection(uint maxCount, uint mode);
+    [DllImport("user32.dll", SetLastError = true)] static extern bool InjectTouchInput(uint count, [In] POINTER_TOUCH_INFO[] contacts);
+    [DllImport("user32.dll", SetLastError = true)] static extern IntPtr CreateSyntheticPointerDevice(uint pointerType, uint maxCount, uint mode);
+    [DllImport("user32.dll", SetLastError = true)] static extern bool InjectSyntheticPointerInput(IntPtr device, [In] POINTER_TYPE_INFO[] info, uint count);
+
+    const uint INRANGE = 0x2, INCONTACT = 0x4, FIRSTBUTTON = 0x10, DOWN = 0x10000, UPDATE = 0x20000, UP = 0x40000;
+    static bool touchReady;
+    static IntPtr pen = IntPtr.Zero;
+
+    static POINTER_TOUCH_INFO Contact(int x, int y, uint flags) {
+        var c = new POINTER_TOUCH_INFO();
+        c.pointerInfo.pointerType = 2; // PT_TOUCH
+        c.pointerInfo.pointerFlags = flags;
+        c.pointerInfo.ptPixelLocation.X = x; c.pointerInfo.ptPixelLocation.Y = y;
+        c.touchMask = 0x7; // contact area, orientation, pressure
+        c.rcContact.Left = x - 2; c.rcContact.Right = x + 2; c.rcContact.Top = y - 2; c.rcContact.Bottom = y + 2;
+        c.orientation = 90; c.pressure = 32000;
+        return c;
+    }
+    /// A finger's tap at (x, y), screen pixels. "" or why it could not be sent.
+    public static string TouchTap(int x, int y) {
+        if (!touchReady) {
+            if (!InitializeTouchInjection(1, 3)) return "InitializeTouchInjection failed, error " + Marshal.GetLastWin32Error();
+            touchReady = true;
+        }
+        if (!InjectTouchInput(1, new[] { Contact(x, y, DOWN | INRANGE | INCONTACT) })) return "the touch was not sent, error " + Marshal.GetLastWin32Error();
+        System.Threading.Thread.Sleep(60);
+        if (!InjectTouchInput(1, new[] { Contact(x, y, UP) })) return "the touch was not lifted, error " + Marshal.GetLastWin32Error();
+        return "";
+    }
+    static POINTER_TYPE_INFO Pen(int x, int y, uint flags, uint pressure) {
+        var p = new POINTER_TYPE_INFO();
+        p.type = 3; // PT_PEN
+        p.penInfo.pointerInfo.pointerType = 3;
+        p.penInfo.pointerInfo.pointerFlags = flags;
+        p.penInfo.pointerInfo.ptPixelLocation.X = x; p.penInfo.pointerInfo.ptPixelLocation.Y = y;
+        p.penInfo.penMask = 0x1; // pressure
+        p.penInfo.pressure = pressure;
+        return p;
+    }
+    /// A pen's tap at (x, y): into range, down, up, out of range.
+    public static string PenTap(int x, int y) {
+        if (pen == IntPtr.Zero) {
+            pen = CreateSyntheticPointerDevice(3, 1, 1);
+            if (pen == IntPtr.Zero) return "CreateSyntheticPointerDevice failed, error " + Marshal.GetLastWin32Error();
+        }
+        var steps = new[] {
+            Pen(x, y, UPDATE | INRANGE, 0),
+            Pen(x, y, DOWN | INRANGE | INCONTACT | FIRSTBUTTON, 512),
+            Pen(x, y, UP | INRANGE, 0),
+            Pen(x, y, UPDATE, 0),
+        };
+        foreach (var step in steps) {
+            if (!InjectSyntheticPointerInput(pen, new[] { step }, 1)) return "the pen was not sent, error " + Marshal.GetLastWin32Error();
+            System.Threading.Thread.Sleep(40);
+        }
+        return "";
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
+    [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool GetTokenInformation(IntPtr token, int cls, IntPtr info, int length, out int needed);
+    [DllImport("advapi32.dll")] static extern IntPtr GetSidSubAuthority(IntPtr sid, uint index);
+    [DllImport("advapi32.dll")] static extern IntPtr GetSidSubAuthorityCount(IntPtr sid);
+    [DllImport("advapi32.dll")] static extern int GetLengthSid(IntPtr sid);
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool DuplicateTokenEx(IntPtr token, uint access, IntPtr attributes, int impersonation, int type, out IntPtr duplicate);
+    [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)] static extern bool ConvertStringSidToSidW(string text, out IntPtr sid);
+    [StructLayout(LayoutKind.Sequential)] struct SID_AND_ATTRIBUTES { public IntPtr Sid; public uint Attributes; }
+    [StructLayout(LayoutKind.Sequential)] struct TOKEN_MANDATORY_LABEL { public SID_AND_ATTRIBUTES Label; }
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool SetTokenInformation(IntPtr token, int cls, ref TOKEN_MANDATORY_LABEL info, int length);
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct STARTUPINFO {
+        public int cb; public string lpReserved; public string lpDesktop; public string lpTitle;
+        public int dwX, dwY, dwXSize, dwYSize, dwXCountChars, dwYCountChars, dwFillAttribute, dwFlags;
+        public short wShowWindow, cbReserved2; public IntPtr lpReserved2, hStdInput, hStdOutput, hStdError;
+    }
+    [StructLayout(LayoutKind.Sequential)] struct PROCESS_INFORMATION { public IntPtr hProcess, hThread; public int dwProcessId, dwThreadId; }
+    [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    static extern bool CreateProcessAsUserW(IntPtr token, string app, StringBuilder command, IntPtr processAttributes, IntPtr threadAttributes, bool inherit, uint flags, IntPtr environment, string directory, ref STARTUPINFO startup, out PROCESS_INFORMATION made);
+
+    /// A process's integrity level: 0x2000 medium, 0x3000 high; -1 unknown.
+    public static int Integrity(int pid) {
+        IntPtr process = OpenProcess(0x1000, false, pid); // QUERY_LIMITED_INFORMATION
+        if (process == IntPtr.Zero) return -1;
+        try {
+            IntPtr token;
+            if (!OpenProcessToken(process, 0x8, out token)) return -1; // TOKEN_QUERY
+            try {
+                int needed;
+                GetTokenInformation(token, 25, IntPtr.Zero, 0, out needed); // TokenIntegrityLevel
+                if (needed <= 0) return -1;
+                IntPtr buffer = Marshal.AllocHGlobal(needed);
+                try {
+                    if (!GetTokenInformation(token, 25, buffer, needed, out needed)) return -1;
+                    IntPtr sid = Marshal.ReadIntPtr(buffer);
+                    int count = Marshal.ReadByte(GetSidSubAuthorityCount(sid));
+                    return Marshal.ReadInt32(GetSidSubAuthority(sid, (uint)(count - 1)));
+                } finally { Marshal.FreeHGlobal(buffer); }
+            } finally { CloseHandle(token); }
+        } finally { CloseHandle(process); }
+    }
+
+    /// Starts `exe` at medium integrity, with this process's environment.
+    /// Its process id, or the negative of Windows' error.
+    public static int StartMedium(string exe) {
+        IntPtr own, lowered, sid;
+        if (!OpenProcessToken(GetCurrentProcess(), 0xF01FF, out own)) return -Marshal.GetLastWin32Error(); // TOKEN_ALL_ACCESS
+        try {
+            if (!DuplicateTokenEx(own, 0xF01FF, IntPtr.Zero, 2, 1, out lowered)) return -Marshal.GetLastWin32Error(); // impersonation, primary
+            try {
+                if (!ConvertStringSidToSidW("S-1-16-8192", out sid)) return -Marshal.GetLastWin32Error(); // medium
+                var label = new TOKEN_MANDATORY_LABEL();
+                label.Label.Sid = sid;
+                label.Label.Attributes = 0x20; // SE_GROUP_INTEGRITY
+                if (!SetTokenInformation(lowered, 25, ref label, Marshal.SizeOf(label) + GetLengthSid(sid))) return -Marshal.GetLastWin32Error();
+                var startup = new STARTUPINFO();
+                startup.cb = Marshal.SizeOf(startup);
+                PROCESS_INFORMATION made;
+                var command = new StringBuilder("\"" + exe + "\"");
+                if (!CreateProcessAsUserW(lowered, null, command, IntPtr.Zero, IntPtr.Zero, false, 0, IntPtr.Zero, null, ref startup, out made)) return -Marshal.GetLastWin32Error();
+                CloseHandle(made.hThread);
+                CloseHandle(made.hProcess);
+                return made.dwProcessId;
+            } finally { CloseHandle(lowered); }
+        } finally { CloseHandle(own); }
+    }
+}
+}
+'@
 
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $summary = [Collections.Generic.List[string]]::new()
@@ -108,6 +294,17 @@ function Get-Events {
         try { return @(Get-Content $eventLog -ErrorAction Stop) } catch { Start-Sleep -Milliseconds 5 }
     }
     throw 'the backdrop log could not be read'
+}
+
+# What the backdrop has logged since it had `$Before` lines: the mouse's
+# lines, and apart from them the text box's (it lost or got the keyboard).
+function Get-EventsSince([int]$Before) {
+    $all = Get-Events
+    $new = if ($all.Count -gt $Before) { @($all[$Before..($all.Count - 1)]) } else { @() }
+    return [pscustomobject]@{
+        Keyboard = @($new | Where-Object { $_ -match '^(focus|blur|inactive) ' })
+        Mouse    = @($new | Where-Object { $_ -notmatch '^(focus|blur|inactive) ' })
+    }
 }
 
 # The surface on screen, from the core's last `island: surface` line since
@@ -273,7 +470,7 @@ function Test-Point([string]$Case, $Set, $Point, [string]$Action, [bool]$Hover =
         Send-PointerTo ($Set.HoverX - 3) $Set.HoverY
         Start-Sleep -Milliseconds 50
         Send-PointerTo $Set.HoverX $Set.HoverY
-        $took = Wait-Log $offset 'island: takes the pointer' 3000
+        $took = Wait-Log $offset 'island: the pointer is on the surface' 3000
         if ($RestMs -gt 0) { Start-Sleep -Milliseconds $RestMs }
     }
     $before = (Get-Events).Count
@@ -287,21 +484,17 @@ function Test-Point([string]$Case, $Set, $Point, [string]$Action, [bool]$Hover =
         Start-Sleep -Milliseconds 5
     }
     Start-Sleep -Milliseconds 400
-    $all = Get-Events
-    $new = if ($all.Count -gt $before) { @($all[$before..($all.Count - 1)]) } else { @() }
-    # The text box's lines apart from the mouse's.
-    $keyboard = @($new | Where-Object { $_ -match '^(focus|blur|inactive) ' })
-    $lines = @($new | Where-Object { $_ -notmatch '^(focus|blur|inactive) ' })
+    $new = Get-EventsSince $before
+    $keyboard = $new.Keyboard
+    $lines = $new.Mouse
     $log = Read-LogSince $offset
 
     $problems = @()
-    if ($Hover -and -not $took) { $problems += 'the window never took the pointer on its surface (the hover did not start)' }
+    if ($Hover -and -not $took) { $problems += 'the sensor never had the pointer on the surface (the hover did not start)' }
     $problems += @(Get-Problems $Action $lines $Point)
     if ($Action -eq 'left' -and $ms -gt $withinMs) { $problems += "the press reached the window behind after $ms ms (limit $withinMs)" }
-    if ($Hover -and $took -and $log -notmatch 'island: lets the pointer through') { $problems += 'the log has no "lets the pointer through"' }
-    if ($Hover -and $took -and $log -notmatch 'island: hook installed') { $problems += 'the log has no "hook installed"' }
-    if ($Hover -and $took -and $log -notmatch 'island: hook removed') { $problems += 'the mouse hook was still in after the window let go' }
-    if ($log -match 'the guard window caught the pointer') { $problems += 'the guard window caught the pointer: the mouse hook was not first' }
+    if ($Hover -and $took -and $log -notmatch 'island: the pointer left the surface') { $problems += 'the log has no "the pointer left the surface"' }
+    if ($log -match 'island: hook') { $problems += 'the log speaks of a mouse hook: there must be none' }
     if ($keyboard.Count) { $problems += "the text box behind lost the keyboard ($(@($keyboard | ForEach-Object { ($_ -split ' ')[0] }) -join ', '))" }
     Add-Check $Case $Point.Name $Action $problems $lines $ms
 }
@@ -326,6 +519,226 @@ function Get-HoveredPoints([long]$LogStart) {
     Move-Pointer $set.AwayX $set.AwayY
     Start-Sleep -Milliseconds 800
     return $set
+}
+
+# Waits for the backdrop's next line (up to a second), then for the rest.
+function Wait-Events([int]$Before) {
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    while ($clock.ElapsedMilliseconds -lt 1000 -and (Get-Events).Count -le $Before) { Start-Sleep -Milliseconds 5 }
+    Start-Sleep -Milliseconds 400
+    return Get-EventsSince $Before
+}
+
+# The pointer onto the surface as a mouse comes: a few real moves.
+function Enter-Surface($Set) {
+    Send-PointerTo ($Set.HoverX - 8) $Set.HoverY
+    Start-Sleep -Milliseconds 50
+    Send-PointerTo ($Set.HoverX - 3) $Set.HoverY
+    Start-Sleep -Milliseconds 50
+    Send-PointerTo $Set.HoverX $Set.HoverY
+}
+
+# A point just inside the hovered surface's left end and outside the
+# compact one: on the larger shape only.
+function Get-InsidePoint($Compact, $Hovered) {
+    $x = $Hovered.Points[0].X + $outside + 4
+    if ($x -ge $Compact.Points[0].X) { return $null }
+    return [pscustomobject]@{ Name = 'inside the larger shape'; X = $x; Y = $Hovered.Points[0].Y; Dx = -1.0; Dy = 0.0 }
+}
+
+# Mid-way: while the surface is on its way between the compact and the
+# hover level, a click just inside the larger shape lands behind. Growing,
+# that part is not drawn yet; shrinking, it is on its way out. `$Way` is
+# 'opening' or 'closing'. A press that falls after the surface came to
+# rest, or (opening) on a part the surface had already reached, is not a
+# mid-way press: it is tried again, three times in all.
+function Test-MidWay([string]$Way, $Compact, $Hovered) {
+    $point = Get-InsidePoint $Compact $Hovered
+    if ($null -eq $point) {
+        Add-Check "mid-way, $Way" 'inside the larger shape' 'left' @('the hover level is no wider than the compact one, so there is no such point') @() -1
+        return
+    }
+    $problems = @('never tried'); $lines = @(); $ms = -1
+    foreach ($try in 1..3) {
+        Move-Pointer $Compact.AwayX $Compact.AwayY
+        Start-Sleep -Milliseconds 1200
+        $offset = Get-LogLength
+        Enter-Surface $Compact
+        if ($Way -eq 'closing') {
+            # The hover level open and at rest, then the pointer away: it
+            # starts to close a moment later.
+            Start-Sleep -Milliseconds 1500
+            $offset = Get-LogLength
+            Move-Pointer $Compact.AwayX $Compact.AwayY
+        }
+        $moving = Wait-Log $offset 'island: surface on its way' 3000
+        $before = (Get-Events).Count
+        Send-PointerTo $point.X $point.Y
+        Start-Sleep -Milliseconds 15
+        $clock = Invoke-Action 'left' $point
+        $got = $null
+        while ($clock.ElapsedMilliseconds -lt 600) {
+            if ((Get-Events).Count -gt $before) { $ms = [int]$clock.ElapsedMilliseconds; break }
+            Start-Sleep -Milliseconds 5
+        }
+        # What the app had said by the time the press was dealt with.
+        $said = Read-LogSince $offset
+        $new = Wait-Events $before
+        $lines = $new.Mouse
+        $problems = @()
+        if (-not $moving) { $problems += "the hover level never started $Way" }
+        $rested = $said -match "island: surface on its way[\s\S]*island: surface at rest"
+        $reached = $said -match 'island: the pointer left the surface[\s\S]*island: the pointer is on the surface'
+        $behind = @(Get-Problems 'left' $lines $point)
+        if ($moving -and $rested) {
+            $problems += 'the surface had come to rest before the press: not a press mid-way'
+        } elseif ($moving -and $Way -eq 'opening' -and $behind.Count -and $reached) {
+            $problems += 'the surface had already grown to the point: not a press on a part still to come'
+        } else {
+            $problems += $behind
+        }
+        if ($new.Keyboard.Count) { $problems += 'the text box behind lost the keyboard' }
+        if ((Read-LogSince $offset) -match 'island: hook') { $problems += 'the log speaks of a mouse hook: there must be none' }
+        if (-not $problems.Count) { break }
+        Write-Host "  mid-way, ${Way}: try $try was $($problems -join '; ')"
+    }
+    Add-Check "mid-way, $Way" $point.Name 'left' $problems $lines $ms
+    Move-Pointer $Compact.AwayX $Compact.AwayY
+    Start-Sleep -Milliseconds 1200
+}
+
+# A finger's or a pen's tap, which Windows turns into the mouse's messages
+# for a window that asks for nothing else. `$With` is 'finger' or 'pen'.
+function Send-Tap([string]$With, [int]$X, [int]$Y) {
+    if ($With -eq 'pen') { return [KaleoCi.Inject]::PenTap($X, $Y) }
+    return [KaleoCi.Inject]::TouchTap($X, $Y)
+}
+
+# A tap on the Island opens its hover level (it has no hover of its own),
+# and the next tap, beside the Island, reaches the window behind. With
+# `$MouseRests`, only the tap beside, while a mouse rests on the Island.
+function Test-Taps([string]$With, $Compact, $Hovered, [bool]$MouseRests = $false) {
+    $beside = $Hovered.Points[0]
+    Move-Pointer $Compact.AwayX $Compact.AwayY
+    Start-Sleep -Milliseconds 1200
+    $offset = Get-LogLength
+    if ($MouseRests) {
+        Enter-Surface $Compact
+        Start-Sleep -Milliseconds 1500
+    } else {
+        $sent = Send-Tap $With $Compact.HoverX $Compact.HoverY
+        $problems = @()
+        if ($sent) { $problems += $sent }
+        else {
+            # The hover level is taller than the compact pill.
+            $opened = $false
+            $clock = [Diagnostics.Stopwatch]::StartNew()
+            while ($clock.ElapsedMilliseconds -lt 3000 -and -not $opened) {
+                $now = Get-Surface $offset
+                $opened = $null -ne $now -and ($now.Bottom - $now.Top) -gt (($Compact.Points[3].Y - $Compact.Points[2].Y) - 2 * $outside + 4)
+                Start-Sleep -Milliseconds 20
+            }
+            if (-not $opened) { $problems += "the $With's tap on the Island did not open its hover level" }
+        }
+        Add-Check "a $With" 'on the Island' 'tap' $problems @() -1
+        Start-Sleep -Milliseconds 600
+    }
+    $before = (Get-Events).Count
+    $sent = Send-Tap $With $beside.X $beside.Y
+    $new = Wait-Events $before
+    # A tap may come with a move or two while it is down.
+    $lines = @($new.Mouse | Where-Object { $_ -notmatch '^drag ' })
+    $problems = @()
+    if ($sent) { $problems += $sent } else { $problems += @(Get-Problems 'left' $lines $beside) }
+    if ($new.Keyboard.Count) { $problems += 'the text box behind lost the keyboard' }
+    if ((Read-LogSince $offset) -match 'island: hook') { $problems += 'the log speaks of a mouse hook: there must be none' }
+    $case = if ($MouseRests) { "a $With, a mouse resting on the Island" } else { "a $With" }
+    Add-Check $case "$($beside.Name), beside" 'tap' $problems $lines -1
+    Move-Pointer $Compact.AwayX $Compact.AwayY
+    # A tap's hover level closes four seconds after the last one.
+    Start-Sleep -Milliseconds 5000
+}
+
+# The app's own thread asleep for five seconds (the bench's cue): each
+# thing the mouse does beside the Island, inside a freeze of its own.
+function Test-Frozen($Set, $Point) {
+    foreach ($action in $actions) {
+        $cue = Get-LogLength
+        Send-Bench 'KaleoBenchIslandFreeze'
+        $asleep = Wait-Log $cue "island: bench, the app's own thread sleeps" 3000
+        Test-Point 'app frozen' $Set $Point $action $true 300
+        if (-not $asleep) {
+            $failures.Add("$($script:percent)% app frozen, ${action}: the app's own thread never slept")
+        } elseif ((Read-LogSince $cue) -match "the app's own thread is back") {
+            $failures.Add("$($script:percent)% app frozen, ${action}: the check ran past the freeze")
+        }
+        [void](Wait-Log $cue "the app's own thread is back" 8000)
+        Start-Sleep -Milliseconds 800
+    }
+}
+
+# Narrator's way in. Narrator asks UI Automation what is under the
+# pointer; the sensor's window lies there, over the Island's own. The
+# answer must be the Island's button, not an empty window. Then a real
+# click on it must do what the button does: Do Not Disturb goes off and
+# the Island, with nothing live, hides.
+function Test-Button($Compact) {
+    Move-Pointer $Compact.AwayX $Compact.AwayY
+    Start-Sleep -Milliseconds 1200
+    Enter-Surface $Compact
+    Start-Sleep -Milliseconds 1500
+    $name = 'Turn off'
+    $script:button = $null
+    $problems = @()
+    try {
+        Wait-Until -TimeoutMs 15000 -What "the Island's $name button in the accessibility tree" -Condition {
+            $root = [Windows.Automation.AutomationElement]::FromHandle((Get-Island))
+            $named = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $name)
+            $script:button = $root.FindFirst([Windows.Automation.TreeScope]::Descendants, $named)
+            $null -ne $script:button -and -not $script:button.Current.BoundingRectangle.IsEmpty
+        } | Out-Null
+    } catch { $problems += "the Island's $name button is not in the accessibility tree" }
+    $x = 0; $y = 0
+    if ($null -ne $script:button) {
+        $box = $script:button.Current.BoundingRectangle
+        $x = [int]($box.X + $box.Width / 2); $y = [int]($box.Y + $box.Height / 2)
+        $found = [Windows.Automation.AutomationElement]::FromPoint([Windows.Point]::new($x, $y))
+        $what = "$($found.Current.Name)"
+        Note "$($script:percent)%: UI Automation finds '$what' ($($found.Current.ControlType.ProgrammaticName), class '$($found.Current.ClassName)') at $x,$y, the middle of the Island's $name button."
+        if ($what -ne $name) { $problems += "UI Automation finds '$what' (class '$($found.Current.ClassName)') at the button, not '$name'" }
+    }
+    Add-Check "Narrator's way in" "the $name button" 'element at the point' $problems @() -1
+
+    # The click, on the button's middle.
+    $problems = @()
+    if ($null -eq $script:button) {
+        $problems += 'the button was not found, so it could not be clicked'
+    } else {
+        $offset = Get-LogLength
+        Send-PointerTo $x $y
+        Start-Sleep -Milliseconds 300
+        Send-Button L Down; Send-Button L Up
+        if (-not (Wait-Log $offset 'island: hidden' 15000)) { $problems += "a click on $name did not turn Do Not Disturb off (the Island still shows)" }
+    }
+    Add-Check 'a click on the Island' "the $name button" 'left' $problems @() -1
+    Move-Pointer $Compact.AwayX $Compact.AwayY
+}
+
+# The dock at medium integrity, as Start-Dock starts it otherwise.
+function Start-LoweredDock([string]$Exe, [string]$Bench) {
+    $offset = Get-LogLength
+    $env:KALEO_BENCH = $Bench
+    try { $id = [KaleoCi.Inject]::StartMedium($Exe) } finally { Remove-Item Env:\KALEO_BENCH -ErrorAction SilentlyContinue }
+    if ($id -le 0) { throw "the dock could not be started at medium integrity (Windows' error $(-$id))" }
+    Wait-Until -TimeoutMs 30000 -What 'dock visible log line' -Condition { (Read-LogSince $offset) -match 'dock_visible_ms=(\d+)' } | Out-Null
+    return [pscustomobject]@{ Process = (Get-Process -Id $id) }
+}
+
+$levels = @{ 0x1000 = 'low'; 0x2000 = 'medium'; 0x3000 = 'high'; 0x4000 = 'system' }
+function Get-Level([int]$Id) {
+    $level = [KaleoCi.Inject]::Integrity($Id)
+    $name = if ($levels.ContainsKey($level)) { $levels[$level] } else { 'unknown' }
+    return [pscustomobject]@{ Level = $level; Name = $name }
 }
 
 $dock = Join-Path $BenchDir 'kaleo-dock-bench.exe'
