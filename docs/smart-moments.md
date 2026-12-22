@@ -36,7 +36,7 @@ The rule they share (docs/decisions.md): a change Kaleo makes on its own is put 
 
 ### 1. The patch: `docs/requests/smart-moments.patch`
 
-`git apply docs/requests/smart-moments.patch`. It was made against `next` at e2905d0 and checked there (clippy, both targets, with and without `bench`; `cargo test --workspace`).
+`git apply docs/requests/smart-moments.patch`. It was made against `next` at 8606b67 and checked there (clippy, both targets, with and without `bench`; `cargo test --workspace`).
 
 - `src-tauri/src/lib.rs`: `mod moments;`
 - `src-tauri/src/app.rs`: a `start_moments` helper, called after the calendar starts. Its toast only logs for now (see 3).
