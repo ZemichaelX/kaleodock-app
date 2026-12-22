@@ -1,8 +1,9 @@
 import type { ReactNode } from "react";
-import { Component, useMemo } from "react";
+import { Component, useEffect, useMemo } from "react";
 import { DockWidgets } from "../dock/DockWidgets";
 import type { CalendarView, WidgetSize } from "../ipc/bindings";
 import "../tray/Tray.css";
+import { LOCAL, isLocal } from "../widgets/local/registry";
 import "../widgets/widgets.css";
 import type { LibraryCore, LibraryWidget, Place } from "./core";
 import { PREVIEW_ID, sampleCore, sampleDock } from "./sample";
@@ -25,6 +26,18 @@ class OrName extends Component<
       this.props.children
     );
   }
+}
+
+/**
+ * Takes away what a widget saves just by being drawn (UUID keeps its first
+ * one). Only where each widget has an entry of its own: what all of a kind
+ * share, such as the to-dos, is the user's.
+ */
+function forgetPreview(kind: string) {
+  if (!isLocal(kind)) return;
+  const widget = LOCAL[kind];
+  if (!("keeps" in widget)) return;
+  window.localStorage.removeItem(`${widget.keeps}.${String(PREVIEW_ID)}`);
 }
 
 const SIZES: Readonly<Record<Exclude<Place, "dock">, WidgetSize>> = {
@@ -50,6 +63,12 @@ export function Preview({
 }) {
   const { kind, name } = widget;
   const dock = useMemo(() => sampleDock(kind, calendar), [kind, calendar]);
+  useEffect(() => {
+    forgetPreview(kind);
+    return () => {
+      forgetPreview(kind);
+    };
+  }, [kind, place]);
   if (place === "dock") {
     return (
       <div className="kd-lib-dock" inert>

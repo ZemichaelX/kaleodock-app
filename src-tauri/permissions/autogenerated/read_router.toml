@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-read-router"
+description = "Enables the read_router command without any pre-configured scope."
+commands.allow = ["read_router"]
+
+[[permission]]
+identifier = "deny-read-router"
+description = "Denies the read_router command without any pre-configured scope."
+commands.deny = ["read_router"]

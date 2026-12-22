@@ -4,41 +4,17 @@ import type { CalendarView, WidgetSize } from "../../ipc/bindings";
 import { Picker } from "./Picker";
 import type { Choice } from "./Picker";
 import { Head, TextButton } from "./parts";
+import { MOST_CITIES, worldStore } from "./places";
 import type { CitySearch, Spot } from "./spots";
 import { useSpots } from "./spots";
-import type { Store } from "./store";
 import { useStore } from "./store";
 import { sunOn } from "./sun";
 import { useTick } from "./ticker";
 import type { ZonePlace, ZoneTime } from "./zones";
-import { aheadText, homePlace, homeZone, known, searchPlaces, timeFormatter, weekdayFormatter, zoneTime } from "./zones";
+import { aheadText, homePlace, homeZone, searchPlaces, timeFormatter, weekdayFormatter, zoneTime } from "./zones";
 
-/** Figma's cities, in L's order. */
-const FIRST: readonly ZonePlace[] = [
-  { name: "London", zone: "Europe/London" },
-  { name: "Tokyo", zone: "Asia/Tokyo" },
-  { name: "Los Angeles", zone: "America/Los_Angeles" },
-  { name: "Sydney", zone: "Australia/Sydney" },
-];
-export const MOST_CITIES = 4;
 /** M's three dials. */
 const DIALS = 3;
-
-function valid(value: unknown): value is ZonePlace {
-  if (typeof value !== "object" || value === null) return false;
-  const place = value as Record<string, unknown>;
-  return typeof place.name === "string" && typeof place.zone === "string" && known(place.zone);
-}
-
-export const worldStore: Store<readonly ZonePlace[]> = {
-  prefix: "kd.world",
-  fresh: () => FIRST,
-  read: (value) => {
-    if (!Array.isArray(value)) return null;
-    const places = value.filter(valid).slice(0, MOST_CITIES);
-    return places.length > 0 ? places : null;
-  },
-};
 
 const DAY_MINUTES = 1440;
 
