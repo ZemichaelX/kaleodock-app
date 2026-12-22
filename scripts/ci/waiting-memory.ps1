@@ -1,5 +1,4 @@
-# Memory with widgets that wait for room, on every PR (the smoke job) and on
-# next (the performance job).
+# Memory with widgets that wait for room, on next (the performance job).
 #
 # A waiting widget isn't drawn, but one that rings or reminds stays loaded
 # in the page, hidden (src/widgets/Desktop.tsx). So a full desktop is read
