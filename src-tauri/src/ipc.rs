@@ -5788,7 +5788,8 @@ mod tests {
     /// lists go to the toast, and the toast's answers go to the core.
     #[test]
     fn the_alarms_and_kaleos_toast_are_joined() {
-        let ipc = include_str!("ipc.rs");
+        // On Windows a checkout's lines may end in CR LF.
+        let ipc = include_str!("ipc.rs").replace("\r\n", "\n");
         let ipc = ipc.split("mod tests").next().unwrap_or_default();
         assert!(
             body(ipc, "pub fn alarms_ringing(").contains("crate::notifications::alarms_ringing("),
@@ -5798,7 +5799,8 @@ mod tests {
             body(ipc, "pub fn alarms_missed(").contains("crate::notifications::alarms_missed("),
             "the missed alarms do not reach the toast"
         );
-        let app = include_str!("app.rs");
+        let app = include_str!("app.rs").replace("\r\n", "\n");
+        let app = app.as_str();
         assert!(
             body(app, "fn answer_alarm(")
                 .contains("crate::local::ring::answer(app, widget, snooze)"),
