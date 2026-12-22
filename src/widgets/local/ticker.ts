@@ -1,0 +1,82 @@
+import { useEffect, useState } from "react";
+
+/**
+ * One timer for every local widget that shows the time: it wakes at the
+ * next whole second while anything counts in seconds, else at the next
+ * whole minute, and not at all while the page is hidden or nothing
+ * listens. Widgets that tick together change in the same frame.
+ */
+export type Every = "second" | "minute";
+
+const listeners = new Map<number, { every: Every; hear: (now: number) => void }>();
+let nextId = 0;
+let timer: number | undefined;
+let lastMinute = 0;
+/** Lands just after the boundary rather than just before it. */
+const LATE_MS = 15;
+
+function wait(now: number): number {
+  const seconds = [...listeners.values()].some((listener) => listener.every === "second");
+  const step = seconds ? 1000 : 60_000;
+  return step - (now % step) + LATE_MS;
+}
+
+function plan(): void {
+  window.clearTimeout(timer);
+  timer = undefined;
+  if (listeners.size === 0 || document.visibilityState !== "visible") return;
+  timer = window.setTimeout(() => {
+    tell(false);
+    plan();
+  }, wait(Date.now()));
+}
+
+function tell(all: boolean): void {
+  const now = Date.now();
+  const minute = Math.floor(now / 60_000);
+  const turned = minute !== lastMinute;
+  lastMinute = minute;
+  for (const listener of [...listeners.values()]) {
+    if (all || turned || listener.every === "second") listener.hear(now);
+  }
+}
+
+function wake(): void {
+  if (document.visibilityState === "visible") tell(true);
+  plan();
+}
+
+export function listen(every: Every, hear: (now: number) => void): () => void {
+  const id = nextId++;
+  if (listeners.size === 0) {
+    lastMinute = Math.floor(Date.now() / 60_000);
+    document.addEventListener("visibilitychange", wake);
+  }
+  listeners.set(id, { every, hear });
+  plan();
+  // The last frame may be older than the listener: it catches up at once.
+  const first = window.setTimeout(() => {
+    hear(Date.now());
+  }, 0);
+  return () => {
+    window.clearTimeout(first);
+    listeners.delete(id);
+    if (listeners.size === 0) document.removeEventListener("visibilitychange", wake);
+    plan();
+  };
+}
+
+/**
+ * The time now, moving on every whole second or minute, or still for null.
+ * `every` may depend on the time itself: a countdown stops the clock when
+ * it reaches zero.
+ */
+export function useTick(every: Every | null | ((now: number) => Every | null), fixed: number | undefined): number {
+  const [now, setNow] = useState(() => fixed ?? Date.now());
+  const wanted = typeof every === "function" ? every(now) : every;
+  useEffect(() => {
+    if (fixed !== undefined || wanted === null) return undefined;
+    return listen(wanted, setNow);
+  }, [wanted, fixed]);
+  return fixed ?? now;
+}

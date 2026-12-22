@@ -59,6 +59,11 @@ function fakeCore(view: WidgetsView) {
       remove: vi.fn(() => Promise.resolve()),
       takeKeyboard: vi.fn(),
     },
+    local: {
+      takeKeyboard: vi.fn(),
+      searchCities: vi.fn(() => Promise.resolve([])),
+      copyText: vi.fn(() => Promise.resolve()),
+    },
   } satisfies WidgetsCore;
   return {
     core,

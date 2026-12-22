@@ -9,6 +9,8 @@ on:
   pull_request:
   push:
     branches: [main, next]
+    # A docs-only push doesn't restart the full tier on next.
+    paths-ignore: ["docs/**", "**/*.md"]
   workflow_dispatch:
 
 concurrency:

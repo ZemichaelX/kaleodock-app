@@ -1255,6 +1255,10 @@ pub enum WidgetKind {
     Focus,
     Weather,
     NextEvent,
+    Timer,
+    WorldClock,
+    Calculator,
+    UnitConverter,
 }
 
 impl From<kaleo_core::widgets::WidgetKind> for WidgetKind {
@@ -1272,6 +1276,10 @@ impl From<kaleo_core::widgets::WidgetKind> for WidgetKind {
             kaleo_core::widgets::WidgetKind::Focus => Self::Focus,
             kaleo_core::widgets::WidgetKind::Weather => Self::Weather,
             kaleo_core::widgets::WidgetKind::NextEvent => Self::NextEvent,
+            kaleo_core::widgets::WidgetKind::Timer => Self::Timer,
+            kaleo_core::widgets::WidgetKind::WorldClock => Self::WorldClock,
+            kaleo_core::widgets::WidgetKind::Calculator => Self::Calculator,
+            kaleo_core::widgets::WidgetKind::UnitConverter => Self::UnitConverter,
             kaleo_core::widgets::WidgetKind::Stopwatch => Self::Stopwatch,
         }
     }
@@ -2116,6 +2124,16 @@ fn empty_recycle_bin() {
     crate::widget_data::empty_recycle_bin();
 }
 
+/// Puts a widget's text (a result, a colour) on the clipboard.
+#[tauri::command]
+#[specta::specta]
+fn copy_text(text: String) {
+    #[cfg(windows)]
+    crate::search::copy(text);
+    #[cfg(not(windows))]
+    drop(text);
+}
+
 /// A widget's text field wants typing: the widgets window takes the
 /// keyboard. On the main thread, with the widgets' state.
 #[tauri::command]
@@ -2788,6 +2806,7 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         open_license_link,
         search_cities,
         widgets_take_keyboard,
+        copy_text,
         open_dock_widget_menu,
         open_recycle_bin,
         empty_recycle_bin,

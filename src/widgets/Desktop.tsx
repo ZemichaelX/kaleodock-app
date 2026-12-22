@@ -19,10 +19,12 @@ import { NextEventWidget } from "./NextEventWidget";
 import { NowPlayingWidget } from "./NowPlayingWidget";
 import { RecycleBinWidget } from "./RecycleBinWidget";
 import { WeekNumber } from "./WeekNumber";
+import { LOCAL, LocalFace, isLocal, pruneLocal } from "./local/registry";
+import type { LocalKind } from "./local/registry";
 import "./widgets.css";
 
 /** What Narrator calls each kind, as the menus do (kaleo-core widgets.rs). */
-const NAMES: Record<WidgetKind, string> = {
+const NAMES: Record<Exclude<WidgetKind, LocalKind>, string> = {
   date: "Date",
   analogClock: "Analog clock",
   weekNumber: "Week number",
@@ -40,6 +42,7 @@ const NAMES: Record<WidgetKind, string> = {
 
 /** One widget's face, by its kind. The library's previews draw it too. */
 export function Widget({ item, calendar, core }: { item: WidgetView; calendar: CalendarView; core: WidgetsCore }) {
+  if (isLocal(item.kind)) return <LocalFace kind={item.kind} id={item.id} size={item.size} calendar={calendar} core={core.local} />;
   switch (item.kind) {
     case "date":
       return <DateWidget size={item.size} calendar={calendar} />;
@@ -102,6 +105,7 @@ export function Desktop({ core }: { core: WidgetsCore }) {
   // A removed Stopwatch forgets its time, so a new one starts at zero.
   useEffect(() => {
     if (view) {
+      pruneLocal(view.items);
       prune(view.items.filter((item) => item.kind === "stopwatch").map((item) => item.id));
       pruneFocus(view.items.filter((item) => item.kind === "focus").map((item) => item.id));
       pruneWeather(view.items.filter((item) => item.kind === "weather").map((item) => item.id));
@@ -127,7 +131,12 @@ export function Desktop({ core }: { core: WidgetsCore }) {
 
   const down = (item: WidgetView, event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;
-    event.currentTarget.setPointerCapture(event.pointerId);
+    const on = event.target instanceof Element ? event.target : null;
+    // A drag in a text field selects its text.
+    if (on?.closest("input, textarea")) return;
+    // Chromium sends the click to whatever holds the pointer, so a button's
+    // press is only taken over once it turns into a drag.
+    if (!on?.closest("button")) event.currentTarget.setPointerCapture(event.pointerId);
     setDrag({ id: item.id, pointer: event.pointerId, startX: event.clientX, startY: event.clientY, dx: 0, dy: 0, moving: false });
   };
 
@@ -136,7 +145,10 @@ export function Desktop({ core }: { core: WidgetsCore }) {
     const dx = event.clientX - drag.startX;
     const dy = event.clientY - drag.startY;
     const moving = drag.moving || Math.hypot(dx, dy) >= DRAG_AFTER;
-    if (moving && !drag.moving) void core.dragging(true);
+    if (moving && !drag.moving) {
+      event.currentTarget.setPointerCapture(event.pointerId);
+      void core.dragging(true);
+    }
     setDrag({ ...drag, dx, dy, moving });
   };
 
@@ -168,7 +180,7 @@ export function Desktop({ core }: { core: WidgetsCore }) {
             data-size={item.size}
             data-dragging={dragging ? "" : undefined}
             role="group"
-            aria-label={`${NAMES[item.kind]} widget`}
+            aria-label={`${isLocal(item.kind) ? LOCAL[item.kind].name : NAMES[item.kind]} widget`}
             style={{
               left: place.x,
               top: place.y,

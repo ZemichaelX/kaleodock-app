@@ -190,6 +190,11 @@ const parts: Partial<WidgetsCore> = {
     remove: () => Promise.resolve(),
     takeKeyboard: nothing,
   },
+  local: {
+    searchCities: () => Promise.resolve([]),
+    copyText: () => Promise.resolve(),
+    takeKeyboard: nothing,
+  },
 };
 
 /**
@@ -216,5 +221,6 @@ export function sampleDock(
     readCpu: sampleCore.readCpu,
     nowPlaying: sampleCore.nowPlaying,
     weather: sampleCore.weather,
+    local: sampleCore.local,
   };
 }

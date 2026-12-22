@@ -9,6 +9,7 @@ import type { KeepAwakeCore } from "../widgets/KeepAwakeWidget";
 import type { RecycleBinCore } from "../widgets/RecycleBinWidget";
 import type { NowPlayingCore } from "../widgets/NowPlayingWidget";
 import type { WeatherCore } from "../widgets/WeatherWidget";
+import type { LocalCore } from "../widgets/local/core";
 import type { AgendaCore } from "../widgets/NextEventWidget";
 import type { IslandCore } from "../island/Island";
 import type { IconDragCore } from "../tray/useIconDrag";
@@ -499,6 +500,7 @@ export interface WidgetsCore {
   nowPlaying: NowPlayingCore;
   weather: WeatherCore;
   agenda: AgendaCore;
+  local: LocalCore;
 }
 
 /** What the dock's tiles of pinned widgets ask of the core. */
@@ -511,6 +513,7 @@ export interface DockWidgetsCore {
   readCpu: (apps: boolean) => Promise<CpuView | null>;
   nowPlaying: Pick<NowPlayingCore, "read" | "listen" | "press">;
   weather: Pick<WeatherCore, "read">;
+  local: LocalCore;
 }
 
 export const tauriWidgetsCore: WidgetsCore = {
@@ -592,6 +595,13 @@ export const tauriWidgetsCore: WidgetsCore = {
       void commands.widgetsTakeKeyboard();
     },
   },
+  local: {
+    searchCities: (query) => commands.searchCities(query),
+    copyText: (text) => commands.copyText(text),
+    takeKeyboard: () => {
+      void commands.widgetsTakeKeyboard();
+    },
+  },
 };
 
 export const tauriDockWidgetsCore: DockWidgetsCore = {
@@ -602,6 +612,7 @@ export const tauriDockWidgetsCore: DockWidgetsCore = {
   readCpu: tauriWidgetsCore.readCpu,
   nowPlaying: tauriWidgetsCore.nowPlaying,
   weather: tauriWidgetsCore.weather,
+  local: tauriWidgetsCore.local,
 };
 
 /** The Island: what plays, and its window shown or hidden. */
