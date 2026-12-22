@@ -2399,20 +2399,119 @@ async fn paste_text() -> Option<String> {
 }
 
 /// A sound a widget has coming.
-#[derive(Debug, Clone, Copy, Deserialize, specta::Type)]
+#[derive(Debug, Clone, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct RingView {
     /// Milliseconds since 1970.
     pub at: f64,
     /// Over and over until it is stopped; otherwise once.
     pub alarm: bool,
+    /// What an alarm is called, for the screen; may be empty.
+    pub name: String,
+}
+
+/// An alarm that rings now.
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct RingingAlarm {
+    pub widget: u32,
+    /// What the user called it; may be empty. For the screen, never the log.
+    pub name: String,
+    /// When it was set for, milliseconds since 1970.
+    pub at: f64,
+}
+
+/// An alarm began to ring, was stopped or snoozed, or rang its minute: all
+/// that ring now, the first to ring at the front.
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type, Event)]
+pub struct AlarmsRinging(pub Vec<RingingAlarm>);
+
+/// What the user said to an Alarm widget's alarm, wherever they said it.
+/// The widget keeps it. Times are milliseconds since 1970.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct AlarmAnswer {
+    pub widget: u32,
+    pub at: f64,
+    /// The alarm that rang, by the time it was set for; none if none did.
+    pub ring: Option<f64>,
+    /// When it rings again, if it was snoozed.
+    pub again: Option<f64>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, specta::Type, Event)]
+pub struct AlarmAnswered(pub AlarmAnswer);
+
+#[allow(clippy::cast_precision_loss)] // Milliseconds since 1970.
+fn ringing_view(ringing: Vec<crate::local::ring::Ringing>) -> Vec<RingingAlarm> {
+    ringing
+        .into_iter()
+        .map(|alarm| RingingAlarm {
+            widget: alarm.widget,
+            name: alarm.name,
+            at: alarm.at as f64,
+        })
+        .collect()
+}
+
+#[allow(clippy::cast_precision_loss)] // Milliseconds since 1970.
+fn answer_view(answer: crate::local::ring::Answer) -> AlarmAnswer {
+    AlarmAnswer {
+        widget: answer.widget,
+        at: answer.at as f64,
+        ring: answer.ring.map(|at| at as f64),
+        again: answer.again.map(|at| at as f64),
+    }
+}
+
+pub fn alarms_ringing(app: &AppHandle, ringing: Vec<crate::local::ring::Ringing>) {
+    if let Err(err) = AlarmsRinging(ringing_view(ringing)).emit(app) {
+        tracing::warn!(%err, "alarms: the pages were not told");
+    }
+}
+
+pub fn alarm_answered(app: &AppHandle, answer: crate::local::ring::Answer) {
+    if let Err(err) = AlarmAnswered(answer_view(answer)).emit(app) {
+        tracing::warn!(%err, "alarms: the pages were not told of an answer");
+    }
+}
+
+/// The alarms that ring now, for a page that loads meanwhile.
+#[tauri::command]
+#[specta::specta]
+fn alarms_ringing_now() -> Vec<RingingAlarm> {
+    ringing_view(crate::local::ring::ringing())
+}
+
+/// The last answer to `widget`'s alarm: its page may have been let go then.
+#[tauri::command]
+#[specta::specta]
+fn alarm_answer(widget: u32) -> Option<AlarmAnswer> {
+    crate::local::ring::answered(widget).map(answer_view)
+}
+
+/// Stops `widget`'s alarm, from the widget, its tile or the Island.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn alarm_stop(app: AppHandle, widget: u32) {
+    crate::local::ring::answer(&app, widget, false);
+}
+
+/// Lets `widget`'s alarm ring again in ten minutes.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn alarm_snooze(app: AppHandle, widget: u32) {
+    crate::local::ring::answer(&app, widget, true);
 }
 
 /// The rings a widget has coming (Alarm, Timer), in place of the ones it
 /// had. Rung here because the page sleeps while nobody can see it.
 #[tauri::command]
 #[specta::specta]
-fn set_rings(widget: u32, rings: Vec<RingView>) {
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn set_rings(app: AppHandle, widget: u32, rings: Vec<RingView>) {
     let rings = rings
         .into_iter()
         // A date past what milliseconds hold exactly is no ring.
@@ -2421,9 +2520,10 @@ fn set_rings(widget: u32, rings: Vec<RingView>) {
             #[allow(clippy::cast_possible_truncation, reason = "checked above")]
             at: ring.at as i64,
             alarm: ring.alarm,
+            name: ring.name,
         })
         .collect();
-    crate::local::ring::set(widget, rings);
+    crate::local::ring::set(&app, widget, rings);
 }
 
 /// The PC in use, or the tint on, from one time to another, in milliseconds
@@ -2924,13 +3024,6 @@ async fn link_device(id: u32, on: bool) -> bool {
         let _ = (id, on);
         false
     }
-}
-
-/// Stops the alarm that is ringing.
-#[tauri::command]
-#[specta::specta]
-fn hush() {
-    crate::local::ring::hush();
 }
 
 /// A widget's text field wants typing: the widgets window takes the
@@ -3653,7 +3746,10 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         widgets_take_keyboard,
         copy_text,
         set_rings,
-        hush,
+        alarms_ringing_now,
+        alarm_answer,
+        alarm_stop,
+        alarm_snooze,
         read_use,
         paste_text,
         set_nudge,
@@ -3700,6 +3796,8 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
 fn events() -> tauri_specta::Events {
     collect_events![
         AgendaChanged,
+        AlarmAnswered,
+        AlarmsRinging,
         crate::online::github::GithubAccountChanged,
         crate::online::obs::ObsAccountChanged,
         crate::online::deploys::NetlifyAccountChanged,
