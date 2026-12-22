@@ -397,9 +397,9 @@ describe("Island words", () => {
   });
 
   it("names music without an artist", () => {
-    expect(islandLabel("music", { ...TRACK, artist: "" }, null, NOW)).toBe(
+    expect(islandLabel("music", { ...TRACK, artist: "" }, null)).toBe(
       "Music, Low Tide Study, playing",
     );
-    expect(islandLabel(null, null, null, NOW)).toBe("Island");
+    expect(islandLabel(null, null, null)).toBe("Island");
   });
 });

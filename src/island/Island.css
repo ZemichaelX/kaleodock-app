@@ -1,7 +1,7 @@
-/* The Island (Figma "Island 2.0" 729:74138, Level=Compact and Hover). The
-   window is 480 x 160 DIP (src-tauri/src/island.rs, src/island/shape.ts);
-   the surface sits at its top centre, with room below for the tallest
-   hover level (Music, 108) and the glass shadow (0 12 32). */
+/* The Island (Figma "Island 2.0" 729:74138, Level=Compact, Hover and
+   Panel). The window is 480 x 440 DIP (src-tauri/src/island.rs,
+   src/island/shape.ts); the surface sits at its top centre, with room
+   below for the full panel and the glass shadow (0 12 32). */
 .island {
   position: fixed;
   inset: 0;
@@ -59,8 +59,9 @@
   will-change: transform;
 }
 
+/* 240: half the tallest surface and a corner (shape.ts, BODY). */
 .island-body {
-  height: 160px;
+  height: 240px;
   border-radius: 22px;
 }
 
@@ -505,5 +506,221 @@
 
   .island-track i {
     background: Highlight;
+  }
+}
+
+/* Level=Compact, State=Timer done (742:32866): a check on the accent, the
+   words, and Dismiss, 12 apart, 6 from every edge. */
+.island-content[data-level="compact"][data-kind="done"] {
+  gap: 12px;
+  padding: 6px;
+}
+
+.island-badge-done {
+  background: var(--kd-accent-mark);
+  color: var(--kd-accent-on-mark);
+}
+
+.island-pill-small {
+  height: 32px;
+  border-radius: 16px;
+}
+
+/* Level=Panel (729:74058): 400 wide, 14 from the edge, 10 between its
+   parts. Its height is what is live. */
+.island-panel {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  width: 400px;
+  height: auto;
+  padding: 14px;
+  white-space: normal;
+  outline: none;
+}
+
+.island-panel-title {
+  padding: 2px 4px;
+  font-family: var(--kd-type-text-caption-family);
+  font-weight: 600;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--kd-ink-secondary);
+}
+
+/* A live activity: a raised card, its badge 40 px, 12 between its parts. */
+.island-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px;
+  border-radius: 18px;
+  background: var(--kd-page-raised);
+  white-space: nowrap;
+}
+
+.island-card .island-badge-hover {
+  width: 40px;
+  height: 40px;
+  border-radius: 20px;
+}
+
+.island-card .island-text[data-grow="true"] {
+  flex: 1 1 0;
+  max-width: none;
+}
+
+/* Music's card (729:74061): the cover 48, play 40, then the timeline. */
+.island-card-music {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  padding: 12px;
+}
+
+.island-card-music .island-cover {
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+}
+
+.island-round[data-size="40"] {
+  width: 40px;
+  height: 40px;
+  border-radius: 20px;
+}
+
+/* The quick tiles (729:74103): three across, 8 apart. */
+.island-tiles {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.island-tile {
+  flex: 1 1 0;
+  position: relative;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 12px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--kd-page-raised);
+  color: var(--kd-ink-primary);
+  text-align: left;
+  white-space: nowrap;
+  cursor: default;
+}
+
+/* On: the accent tile, as the tray's open tile and the Control Center's. */
+.island-tile[data-on="true"] {
+  background: var(--kd-accent-tile);
+  color: var(--kd-accent-on-tile);
+}
+
+.island-tile[data-on="true"] :is(.island-title, .island-caption) {
+  color: inherit;
+}
+
+.island-tile::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: currentColor;
+  opacity: 0;
+  transition: opacity 120ms var(--kd-ease-standard);
+  pointer-events: none;
+}
+
+button.island-tile:hover::after {
+  opacity: 0.08;
+}
+
+button.island-tile:active::after {
+  opacity: 0.16;
+}
+
+button.island-tile:disabled {
+  opacity: 0.5;
+}
+
+button.island-tile:disabled::after {
+  display: none;
+}
+
+/* The Timer tile once pressed: its three lengths. */
+.island-choices {
+  display: flex;
+  gap: 4px;
+}
+
+.island-choice {
+  box-sizing: border-box;
+  min-width: 30px;
+  height: 22px;
+  margin: 0;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 11px;
+  background: var(--kd-fill-well-strong);
+  color: var(--kd-ink-primary);
+  font-family: var(--kd-type-text-title-family);
+  font-weight: var(--kd-type-text-title-weight);
+  font-size: var(--kd-type-text-title-size);
+  line-height: 18px;
+  letter-spacing: var(--kd-type-text-title-tracking);
+  font-variant-numeric: tabular-nums;
+  cursor: default;
+}
+
+.island-choice:hover {
+  background: var(--kd-accent-mark);
+  color: var(--kd-accent-on-mark);
+}
+
+.island-tile-choice {
+  gap: 4px;
+}
+
+.island-panel[data-live="true"] :is(.island-tile, .island-choice) {
+  pointer-events: auto;
+}
+
+/* The keyboard's ring (Figma "Island - Keyboard 3" 730:77167): 2 px of the
+   accent, 2 px off the control. */
+:is(.island-tile, .island-choice):focus-visible {
+  outline: 2px solid var(--kd-accent-mark);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .island-tile::after {
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .island-card,
+  .island-tile {
+    border: 1px solid CanvasText;
+    background: Canvas;
+    color: CanvasText;
+  }
+
+  .island-tile[data-on="true"] {
+    background: Highlight;
+    color: HighlightText;
+  }
+
+  .island-choice {
+    border: 1px solid ButtonText;
+    background: ButtonFace;
+    color: ButtonText;
   }
 }

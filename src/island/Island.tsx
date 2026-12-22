@@ -5,6 +5,8 @@ import {
   useMemo,
   useRef,
   useState,
+  type KeyboardEvent,
+  type MouseEvent,
   type PointerEvent,
   type ReactNode,
   type WheelEvent,
@@ -13,14 +15,7 @@ import { Icon } from "../design/Icon";
 import type { MediaButton, NowPlayingView } from "../ipc/bindings";
 import type { AgendaEvent } from "../widgets/agenda";
 import { CLOSE } from "../widgets/agenda";
-import {
-  isFocusKey,
-  length,
-  minutesSeconds,
-  left as timeLeft,
-  ROUNDS,
-  type Focus,
-} from "../widgets/focus";
+import { minutesSeconds } from "../widgets/focus";
 import { useListened, type NowPlayingCore } from "../widgets/NowPlayingWidget";
 import {
   ChargingHover,
@@ -29,18 +24,20 @@ import {
   MusicHover,
   QuietHover,
   TimerHover,
-  type HoverActions,
 } from "./hover";
 import { expanded, nextIntent, timerFor, type Intent, type IntentEvent } from "./intent";
+import { PanelContent, type PanelActions, type PanelScene } from "./panel";
 import motion from "./island-motion.json";
 import {
   COMPACT,
   contains,
   drawnRadius,
+  BODY,
   HEIGHTS,
   HOVER,
   HOVER_MUSIC,
   MIN,
+  PANEL,
   parts,
   STAGE,
   type Height,
@@ -68,8 +65,22 @@ import {
   type IslandSourcesCore,
   type Launch,
 } from "./sources";
-import { addMinute, entry, runningEntry, toggleTimer } from "./timer";
+import {
+  addMinute,
+  dismissDone,
+  doneMinutes,
+  doneUntil,
+  entry,
+  isTimerKey,
+  quickEndsAt,
+  runningEntry,
+  startQuick,
+  toggleTimer,
+  type IslandTimer,
+} from "./timer";
 import "./Island.css";
+
+export { timerCaption } from "./timer";
 
 // The Island (Figma "Island 2.0" 729:74138; behaviour in docs/island-2.md
 // on the spec-island-2 branch). Two levels so far: Compact, the live
@@ -130,6 +141,24 @@ export interface IslandControls {
   quietOff: () => Promise<void>;
   /** Opens a meeting link in the default browser or app. */
   open: (link: string) => Promise<void>;
+  /** Turns Do Not Disturb on (the panel's tile). */
+  quietOn?: () => Promise<void>;
+  /**
+   * The panel opened (`true`) or closed. Open, the core gives the Island
+   * the keyboard, so Esc and the arrow keys reach it and a click
+   * elsewhere closes it; the answer says whether Windows agreed. Closed,
+   * the keyboard goes back to the app that had it.
+   */
+  panel?: (open: boolean) => Promise<boolean>;
+  /** The Island lost the keyboard while its panel was open: a click elsewhere. */
+  onPanelClosed?: (listener: () => void) => Promise<() => void>;
+  /** The Scene the app is in, once Scenes are in the app. */
+  scene?: {
+    read: () => Promise<PanelScene | null>;
+    listen: (listener: (scene: PanelScene | null) => void) => Promise<() => void>;
+    /** Opens the Scene switch. */
+    open: () => Promise<void>;
+  };
 }
 
 export interface IslandCore extends IslandSourcesCore {
@@ -142,29 +171,34 @@ export interface IslandCore extends IslandSourcesCore {
   controls?: IslandControls;
 }
 
-type Kind = "music" | "timer" | "charging" | "launched" | "event" | "quiet";
+type Kind = "music" | "timer" | "done" | "charging" | "launched" | "event" | "quiet";
 const KINDS: readonly Kind[] = [
   "music",
   "timer",
+  "done",
   "charging",
   "launched",
   "event",
   "quiet",
 ];
 
-type Level = "compact" | "hover";
-const LEVELS: readonly Level[] = ["compact", "hover"];
+/** The levels a state has a layout of its own at. The panel is one layout for all. */
+type StateLevel = "compact" | "hover";
+type Level = StateLevel | "panel";
+const LEVELS: readonly StateLevel[] = ["compact", "hover"];
 
 /**
  * What shows (docs/island-2.md, section 2): a plug-in or a launch for its
- * few seconds (the newer if both), then an event within 5 minutes, a
- * running timer, music, an event within 30 minutes, and Do Not Disturb
- * last.
+ * few seconds (the newer if both), then a timer that has just ended, an
+ * event within 5 minutes, a running timer, music, an event within 30
+ * minutes, and Do Not Disturb last.
  */
 export function chooseKind(live: {
   charge: Charge | null;
   launch: Launch | null;
   timer: boolean;
+  /** The quick timer has just ended ("Timer done"). */
+  done?: boolean;
   music: boolean;
   quiet: boolean;
   /** The next event, and whether it starts within 5 minutes (or has). */
@@ -174,6 +208,7 @@ export function chooseKind(live: {
   if (charge && launch) return launch.at > charge.at ? "launched" : "charging";
   if (launch) return "launched";
   if (charge) return "charging";
+  if (live.done) return "done";
   if (live.event?.close) return "event";
   if (live.timer) return "timer";
   if (live.music) return "music";
@@ -267,15 +302,17 @@ function useMusic(
 }
 
 /**
- * The running Focus timer, the last one that ran (kept while its content
- * fades out, and read again while the hover level holds it, so a pause
- * made there shows) and the time now, moving each second while one shows.
+ * The running timer (a Focus widget's or the Island's quick one), the
+ * last one that ran (kept while its content fades out, and read again
+ * while the Island holds it open, so a pause made there shows), the quick
+ * timer that has just ended ("Timer done": its minutes) and the time now,
+ * moving each second while a timer shows.
  */
 function useTimer(shown: boolean, held: boolean, fixedNow: number | undefined) {
   const [state, setState] = useState(() => {
     const now = fixedNow ?? Date.now();
     const found = runningEntry(now);
-    return { now, running: found, last: found };
+    return { now, running: found, last: found, done: doneMinutes(now) };
   });
   const read = useCallback(() => {
     const now = fixedNow ?? Date.now();
@@ -283,12 +320,13 @@ function useTimer(shown: boolean, held: boolean, fixedNow: number | undefined) {
     setState((was) => ({
       now,
       running: found,
-      last: found ?? (was.last ? (entry(was.last.id, now) ?? was.last) : null),
+      last: found ?? (was.last ? (entry(was.last.key, now) ?? was.last) : null),
+      done: doneMinutes(now),
     }));
   }, [fixedNow]);
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
-      if (event.key === null || isFocusKey(event.key)) read();
+      if (event.key === null || isTimerKey(event.key)) read();
     };
     window.addEventListener("storage", onStorage);
     return () => {
@@ -303,6 +341,26 @@ function useTimer(shown: boolean, held: boolean, fixedNow: number | undefined) {
       window.clearInterval(timer);
     };
   }, [ticking, fixedNow, read]);
+  // "Timer done" shows until 10 s after the timer ended: one timer to
+  // that moment, hidden or not.
+  const until = state.done === null ? null : doneUntil(state.now);
+  useEffect(() => {
+    if (until === null || fixedNow !== undefined) return undefined;
+    const timer = window.setTimeout(read, Math.max(0, until - Date.now()) + 20);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [until, fixedNow, read]);
+  // And one to the moment the quick timer ends, when nothing ticks (the
+  // window hidden): "Timer done" must not wait for the next second.
+  const ends = state.running?.key === "quick" ? quickEndsAt(state.now) : null;
+  useEffect(() => {
+    if (ends === null || fixedNow !== undefined) return undefined;
+    const timer = window.setTimeout(read, Math.max(0, ends - Date.now()) + 20);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [ends, fixedNow, read]);
   return { ...state, read };
 }
 
@@ -346,16 +404,6 @@ function useShown(core: IslandCore) {
   return shown;
 }
 
-/** "of 25 min, round 2" (Figma 728:113182); a break says which. */
-export function timerCaption(focus: Focus): string {
-  const minutes = String(Math.round(length(focus.phase, focus.round) / 60_000));
-  if (focus.phase === "focus")
-    return `of ${minutes} min, round ${String(focus.round)}`;
-  return focus.round >= ROUNDS
-    ? `of ${minutes} min, long break`
-    : `of ${minutes} min, break`;
-}
-
 function MusicContent({ view }: { view: NowPlayingView }) {
   const picture = view.art ?? view.appIcon ?? null;
   return (
@@ -388,7 +436,38 @@ function MusicContent({ view }: { view: NowPlayingView }) {
   );
 }
 
-function TimerContent({ focus, now }: { focus: Focus; now: number }) {
+/** Level=Compact, State=Timer done (742:32866): the quick timer has ended. */
+function DoneContent({
+  minutes,
+  shown,
+  onDismiss,
+}: {
+  minutes: number;
+  shown: boolean;
+  onDismiss: () => void;
+}) {
+  return (
+    <>
+      <span className="island-badge island-badge-done">
+        <Icon name="check" size={20} />
+      </span>
+      <span className="island-text">
+        <span className="island-title">Timer done</span>
+        <span className="island-caption island-figure">{`${String(minutes)} min`}</span>
+      </span>
+      <button
+        type="button"
+        className="island-pill-button island-pill-small"
+        tabIndex={shown ? 0 : -1}
+        onClick={onDismiss}
+      >
+        Dismiss
+      </button>
+    </>
+  );
+}
+
+function TimerContent({ timer }: { timer: IslandTimer }) {
   return (
     <>
       <span className="island-badge">
@@ -396,9 +475,9 @@ function TimerContent({ focus, now }: { focus: Focus; now: number }) {
       </span>
       <span className="island-text">
         <span className="island-title island-figure">
-          {minutesSeconds(timeLeft(focus, now))}
+          {minutesSeconds(timer.left)}
         </span>
-        <span className="island-caption">{timerCaption(focus)}</span>
+        <span className="island-caption">{timer.caption}</span>
       </span>
     </>
   );
@@ -408,13 +487,14 @@ function TimerContent({ focus, now }: { focus: Focus; now: number }) {
 export function islandLabel(
   kind: Kind | null,
   view: NowPlayingView | null,
-  focus: Focus | null,
-  now: number,
+  timer: IslandTimer | null,
   more: {
     charge?: Charge | null;
     launch?: Launch | null;
     event?: AgendaEvent | null;
     caption?: string;
+    /** The minutes of the timer that has just ended. */
+    done?: number | null;
   } = {},
 ): string {
   if (kind === "charging" && more.charge) {
@@ -424,20 +504,21 @@ export function islandLabel(
     );
   }
   if (kind === "launched" && more.launch) return `${more.launch.name} launched`;
+  if (kind === "done") return `Timer done, ${String(more.done ?? 0)} min`;
   if (kind === "quiet") return "Do Not Disturb, on until you turn it off";
   if (kind === "event" && more.event) return `Next event, ${more.event.title}, ${(more.caption ?? "").toLowerCase()}`;
   if (kind === "music" && view) {
     const by = view.artist ? ` by ${view.artist}` : "";
     return `Music, ${view.title || view.app}${by}, ${view.playing ? "playing" : "paused"}`;
   }
-  if (kind === "timer" && focus) {
-    return `Timer, ${minutesSeconds(timeLeft(focus, now))} left, ${timerCaption(focus)}`;
+  if (kind === "timer" && timer) {
+    return `Timer, ${minutesSeconds(timer.left)} left, ${timer.caption}`;
   }
   return "Island";
 }
 
 /** The shape the surface rests at for `kind` at `level`, its content `width` wide. */
-function shapeOf(kind: Kind, level: Level, width: number): Shape {
+function shapeOf(kind: Kind, level: StateLevel, width: number): Shape {
   if (level === "compact") return { width: Math.max(MIN, width), ...COMPACT };
   if (kind === "music") return { ...HOVER_MUSIC };
   return { width: Math.max(HOVER.height, width), ...HOVER };
@@ -458,12 +539,13 @@ function tracks<T extends string>(keys: readonly T[], value: number): Record<T, 
  * How much of each resting height's shadow shows under a surface `height`
  * tall: all of one at its own height, and between two heights a share of
  * each, by how far along the surface is. The shares add up to one.
+ * `heights` in rising order; the panel adds its own, above the others.
  */
-export function shadowShares(height: number): Record<Height, number> {
-  const shares = Object.fromEntries(HEIGHTS.map((each) => [each, 0])) as Record<Height, number>;
-  const above = HEIGHTS.findIndex((each) => each >= height);
-  const high = HEIGHTS[above === -1 ? HEIGHTS.length - 1 : above] ?? COMPACT.height;
-  const low = HEIGHTS[above - 1];
+export function shadowShares(height: number, heights: readonly number[] = HEIGHTS): Record<number, number> {
+  const shares: Record<number, number> = Object.fromEntries(heights.map((each) => [each, 0]));
+  const above = heights.findIndex((each) => each >= height);
+  const high = heights[above === -1 ? heights.length - 1 : above] ?? COMPACT.height;
+  const low = heights[above - 1];
   if (above === -1 || low === undefined) {
     // Shorter than the shortest, or taller than the tallest.
     shares[high] = 1;
@@ -484,7 +566,10 @@ interface Engine {
   /** The old shape, fading out under reduced motion, and what it was. */
   ghost: Track;
   ghostShape: Shape | null;
-  content: Record<Level, Record<Kind, Track>>;
+  content: Record<StateLevel, Record<Kind, Track>>;
+  /** The panel's one layout, and the height it was last opened at. */
+  panel: Track;
+  panelHeight: number;
   frame: number;
   last: number;
   kind: Kind | null;
@@ -505,6 +590,8 @@ function newEngine(): Engine {
     ghost: still(0, OPACITY),
     ghostShape: null,
     content: { compact: tracks(KINDS, 0), hover: tracks(KINDS, 0) },
+    panel: still(0, OPACITY),
+    panelHeight: 0,
     frame: 0,
     last: 0,
     kind: null,
@@ -522,6 +609,7 @@ function everyTrack(state: Engine): Track[] {
     state.radius,
     state.surface,
     state.ghost,
+    state.panel,
     ...LEVELS.flatMap((level) => KINDS.map((kind) => state.content[level][kind])),
   ];
 }
@@ -541,6 +629,12 @@ export function Island({
   const { controls } = core;
   const [intent, setIntent] = useState<Intent>("idle");
   const open = expanded(intent);
+  // The full panel: a click on the Island opens it.
+  const [panel, setPanel] = useState(false);
+  // Whether Windows gave the Island the keyboard for it. Without it, a
+  // click elsewhere can't be seen, and the panel closes as the hover
+  // level does, when the pointer has left.
+  const [keyed, setKeyed] = useState(false);
   // The state the hover level opened on stays while it is open, even past
   // its own time: a plug-in's 6 s, a timer paused from the Island.
   const [hold, setHold] = useState<Kind | null>(null);
@@ -552,21 +646,30 @@ export function Island({
     charge: sources.charge.now ?? (hold === "charging" ? sources.charge.last : null),
     launch: sources.launch.now ?? (hold === "launched" ? sources.launch.last : null),
     timer: timer.running !== null || (hold === "timer" && timer.last !== null),
+    done: timer.done !== null,
     music: music.live || (hold === "music" && music.named),
     quiet: sources.quiet,
     event: next.event ? { close: next.event.startMs - next.now <= CLOSE } : null,
   });
-  const level: Level = open && kind !== null ? "hover" : "compact";
+  // "Timer done" has no hover level: its one control is in the pill.
+  const level: Level =
+    kind === null ? "compact" : panel ? "panel" : open && kind !== "done" ? "hover" : "compact";
   // Holding a state never changes which one is chosen, so this settles
   // in one more render.
-  const held = open ? kind : null;
+  const held = open || panel ? kind : null;
   if (hold !== held) setHold(held);
 
   // The last of each stays drawn while its content fades out.
-  const focus = (timer.running ?? timer.last)?.focus ?? null;
+  const timing = timer.running ?? timer.last;
   const view = music.view;
+  // The panel lists what is live: music with its 30 s of grace, a timer
+  // that runs (or the one held), the next event.
+  const liveMusic = music.live || (hold === "music" && music.named) ? view : null;
+  const liveTimer = timer.running ?? (hold === "timer" ? timer.last : null);
   const second = useSecond(
-    shown && level === "hover" && kind === "music" && view?.playing === true,
+    shown &&
+      view?.playing === true &&
+      ((level === "hover" && kind === "music") || (level === "panel" && liveMusic !== null)),
     fixedNow,
   );
 
@@ -576,13 +679,19 @@ export function Island({
   const clip = useRef<HTMLDivElement>(null);
   /** The four copies of the box, the two bands that hold them and each shadow's halves. */
   const pieces = useRef<Record<string, HTMLElement | null>>({});
-  const layers = useRef<Record<Level, Partial<Record<Kind, HTMLDivElement | null>>>>({
+  const layers = useRef<Record<StateLevel, Partial<Record<Kind, HTMLDivElement | null>>>>({
     compact: {},
     hover: {},
   });
+  const panelLayer = useRef<HTMLDivElement>(null);
   const engine = useRef<Engine>(null);
   engine.current ??= newEngine();
   const inside = useRef(false);
+  // The surface's pieces never change: found once, before the first morph.
+  useLayoutEffect(() => {
+    for (const element of root.current?.querySelectorAll<HTMLElement>("[data-piece]") ?? [])
+      pieces.current[element.dataset.piece ?? ""] = element;
+  }, []);
 
   /** Writes `value` to one style of one element, unless it is already there. */
   const draw = useCallback(
@@ -617,7 +726,7 @@ export function Island({
     // pixel both bands would draw it, and a line would show.
     const ratio = window.devicePixelRatio || 1;
     const middle = Math.round((shape.height / 2) * ratio) / ratio;
-    const drop = shape.height - STAGE.height;
+    const drop = shape.height - BODY;
     const at = pieces.current;
     draw("band.top", at["band.top"], "clipPath", `inset(-64px -64px ${String(STAGE.height - middle)}px -64px)`);
     draw("band.bottom", at["band.bottom"], "clipPath", `inset(${String(middle)}px -64px -64px -64px)`);
@@ -627,10 +736,13 @@ export function Island({
     draw("bottom.right", at["bottom.right"], "transform", `translate(${String(right)}px, ${String(drop)}px)`);
     for (const piece of ["top.left", "top.right", "bottom.left", "bottom.right"])
       draw(piece, at[piece], "borderRadius", radius);
-    const shares = shadowShares(shape.height);
-    for (const height of HEIGHTS) {
-      const key = String(height);
-      const share = Math.round(shares[height] * 1000) / 1000;
+    // The panel's shadow is as tall as the panel was last opened.
+    const tall = state.panelHeight;
+    const heights = tall > 0 ? [...HEIGHTS, tall] : HEIGHTS;
+    const shares = shadowShares(shape.height, heights);
+    for (const height of heights) {
+      const key = height === tall ? "panel" : String(height);
+      const share = Math.round((shares[height] ?? 0) * 1000) / 1000;
       draw(`shadow.${key}`, at[`shadow.${key}`], "opacity", String(share));
       // A shadow that doesn't show isn't moved.
       if (share === 0) continue;
@@ -638,6 +750,7 @@ export function Island({
       draw(`shadow.${key}.left`, at[`shadow.${key}.left`], "transform", `translateX(${String(left)}px) ${stretch}`);
       draw(`shadow.${key}.right`, at[`shadow.${key}.right`], "transform", `translateX(${String(right)}px) ${stretch}`);
     }
+    if (tall === 0) draw("shadow.panel", at["shadow.panel"], "opacity", "0");
     draw("surface", surface.current, "opacity", String(state.surface.spring.value));
     draw("ghost", ghost.current, "opacity", String(state.ghost.spring.value));
     // While the old shape fades out under the new one (reduced motion),
@@ -667,6 +780,7 @@ export function Island({
         );
       }
     }
+    draw("content.panel", panelLayer.current, "opacity", String(state.panel.spring.value));
   }, [draw]);
 
   const settle = useCallback(() => {
@@ -694,6 +808,7 @@ export function Island({
       state.radius = move(state.radius);
       state.surface = move(state.surface);
       state.ghost = move(state.ghost);
+      state.panel = move(state.panel);
       for (const each of LEVELS)
         for (const kindOf of KINDS)
           state.content[each][kindOf] = move(state.content[each][kindOf]);
@@ -731,13 +846,21 @@ export function Island({
       const now = performance.now();
       const reduced = reducedMotion();
       const { springs, delays } = motion;
-      const fade: Drive = { fade: motion.reducedMotion.crossFade };
+      // Opening the panel cross-fades in 200 ms under reduced motion;
+      // everything else in 150.
+      const fade: Drive = {
+        fade:
+          nextLevel === "panel" && nextKind !== null
+            ? motion.reducedMotion.panelCrossFade
+            : motion.reducedMotion.crossFade,
+      };
       const fadeIn = reduced ? fade : springs.contentIn;
       const fadeOut = reduced ? fade : springs.contentOut;
       const hide = (delay = 0) => {
         for (const each of LEVELS)
           for (const kindOf of KINDS)
             state.content[each][kindOf] = aim(state.content[each][kindOf], 0, fadeOut, now, delay);
+        state.panel = aim(state.panel, 0, fadeOut, now, delay);
       };
       if (nextKind === null) {
         state.open = false;
@@ -752,10 +875,20 @@ export function Island({
         }
       } else {
         const opening = !state.open && state.surface.spring.value === 0;
-        const closing = state.level === "hover" && nextLevel === "compact";
+        const fromPanel = state.level === "panel" && nextLevel !== "panel";
+        const toPanel = state.level !== "panel" && nextLevel === "panel";
+        const closing = fromPanel || (state.level === "hover" && nextLevel === "compact");
         const expanding = state.level === "compact" && nextLevel === "hover";
         state.open = true;
         state.target = shape;
+        if (nextLevel === "panel" && state.panelHeight !== shape.height) {
+          // The panel's shadow at the panel's height: set once, before it moves.
+          state.panelHeight = shape.height;
+          for (const side of ["left", "right"]) {
+            const shade = pieces.current[`shadow.panel.${side}`];
+            if (shade) shade.style.height = `${String(shape.height)}px`;
+          }
+        }
         if (opening) {
           // From a circle, or under reduced motion at its size at once.
           state.width = still(reduced ? shape.width : MIN);
@@ -790,7 +923,15 @@ export function Island({
           state.height = still(shape.height);
           state.radius = still(shape.radius);
         } else {
-          const spring = closing ? springs.close : expanding ? springs.open : springs.stateChange;
+          const spring = fromPanel
+            ? springs.panelClose
+            : toPanel
+              ? springs.panelOpen
+              : closing
+                ? springs.close
+                : expanding
+                  ? springs.open
+                  : springs.stateChange;
           const after = closing ? delays.shapeAfterContentOut : 0;
           state.width = aim(state.width, shape.width, spring, now, after);
           state.height = aim(state.height, shape.height, spring, now, after);
@@ -811,6 +952,10 @@ export function Island({
                 : aim(track, 0, fadeOut, now, 0);
           }
         }
+        state.panel =
+          nextLevel === "panel"
+            ? aim(state.panel, 1, fadeIn, now, wait)
+            : aim(state.panel, 0, fadeOut, now, 0);
         // The rim's gradient runs over the height the surface is going to.
         surface.current?.style.setProperty("--island-height", `${String(shape.height)}px`);
       }
@@ -826,18 +971,28 @@ export function Island({
   // A new state or level (or none): measure its content and morph to it.
   // Its width then follows the content (a longer title, "10:00" to "9:59").
   useLayoutEffect(() => {
-    const layer = kind ? layers.current[level][kind] : null;
+    const layer = !kind ? null : level === "panel" ? panelLayer.current : layers.current[level][kind];
     const state = engine.current;
     if (!kind || !layer) {
       if (state && (state.kind !== null || state.open))
         retarget(null, "compact", { width: MIN, ...COMPACT });
       return undefined;
     }
-    const measure = () => shapeOf(kind, level, Math.ceil(layer.offsetWidth));
+    // The panel is 400 wide and as tall as what is live; a state's own
+    // level is as wide as its content.
+    const measure = (): Shape =>
+      level === "panel"
+        ? { ...PANEL, height: Math.max(MIN, Math.ceil(layer.offsetHeight)) }
+        : shapeOf(kind, level, Math.ceil(layer.offsetWidth));
     retarget(kind, level, measure());
     const observer = new ResizeObserver(() => {
       const shape = measure();
-      if (Math.abs((engine.current?.width.spring.target ?? 0) - shape.width) >= 1)
+      const target = engine.current?.target;
+      if (
+        !target ||
+        Math.abs(target.width - shape.width) >= 1 ||
+        Math.abs(target.height - shape.height) >= 1
+      )
         retarget(kind, level, shape);
     });
     observer.observe(layer);
@@ -872,12 +1027,54 @@ export function Island({
     [send, report],
   );
 
-  // Hidden (a full-screen app in front) or nothing live: no hover.
+  // Hidden (a full-screen app in front) or nothing live: no hover, no panel.
   const closed = !shown || kind === null;
   if (closed && intent !== "idle") setIntent("idle");
+  if (closed && panel) setPanel(false);
   useEffect(() => {
     if (closed) inside.current = false;
   }, [closed]);
+
+  // The panel: the core gives the Island the keyboard while it is open
+  // (Esc and the arrows reach it, a click elsewhere closes it) and takes
+  // it back when it closes.
+  const openPanel = controls?.panel;
+  useEffect(() => {
+    if (!panel) return undefined;
+    let live = true;
+    void openPanel?.(true)
+      .then((took) => {
+        if (!live) return;
+        setKeyed(took);
+        // The keys arrive at the panel, with no ring until one is pressed.
+        if (took) panelLayer.current?.focus({ preventScroll: true });
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+      setKeyed(false);
+      void openPanel?.(false).catch(() => undefined);
+    };
+  }, [panel, openPanel]);
+  const onPanelClosed = controls?.onPanelClosed;
+  useEffect(() => {
+    if (!onPanelClosed) return undefined;
+    let live = true;
+    let stop: (() => void) | null = null;
+    void onPanelClosed(() => {
+      if (live) setPanel(false);
+    }).then((unlisten) => {
+      if (live) stop = unlisten;
+      else unlisten();
+    });
+    return () => {
+      live = false;
+      stop?.();
+    };
+  }, [onPanelClosed]);
+  // Without the keyboard a click elsewhere can't be seen: the panel then
+  // closes as the hover level does, once the pointer has left.
+  if (panel && !keyed && intent === "idle") setPanel(false);
 
   // A finger or a pen has no "leave": a tap opens the hover level, and it
   // closes a few seconds after the last touch.
@@ -895,14 +1092,53 @@ export function Island({
       send("reset");
     }, TAP_HOLD_MS);
   }, [send]);
+  // The level a press began at: a tap that opened the hover level is not
+  // also the click that opens the panel.
+  const pressedAt = useRef<Level>("compact");
   const onPointer = (event: PointerEvent<HTMLDivElement>) => {
     const target = engine.current?.target;
     const on = target ? contains(target, event.clientX, event.clientY) : false;
+    if (event.type === "pointerdown") pressedAt.current = level;
     if (event.pointerType === "mouse") {
       point(on);
       return;
     }
     if (event.type === "pointerdown" && on) tap();
+  };
+  /** A click on the Island, not on one of its controls: the full panel. */
+  const onClick = (event: MouseEvent<HTMLDivElement>) => {
+    if (panel || kind === null) return;
+    if (event.target instanceof Element && event.target.closest("button, .island-track")) return;
+    const target = engine.current?.target;
+    if (!target || !contains(target, event.clientX, event.clientY)) return;
+    // A finger's first tap opens the hover level; its second, the panel.
+    const touch = "pointerType" in event.nativeEvent && event.nativeEvent.pointerType !== "mouse";
+    if (touch && pressedAt.current === "compact" && kind !== "done") return;
+    setPanel(true);
+  };
+  /** Esc closes the panel; the arrow keys move between its controls. */
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (!panel) return;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      setPanel(false);
+      return;
+    }
+    const step =
+      event.key === "ArrowRight" || event.key === "ArrowDown"
+        ? 1
+        : event.key === "ArrowLeft" || event.key === "ArrowUp"
+          ? -1
+          : 0;
+    if (step === 0) return;
+    const stops = Array.from(
+      panelLayer.current?.querySelectorAll<HTMLElement>("button:not(:disabled)") ?? [],
+    );
+    if (stops.length === 0) return;
+    event.preventDefault();
+    const at = stops.indexOf(document.activeElement as HTMLElement);
+    const next = at === -1 ? (step === 1 ? 0 : stops.length - 1) : (at + step + stops.length) % stops.length;
+    stops[next]?.focus({ preventScroll: true });
   };
   const onLeave = (event: PointerEvent<HTMLDivElement>) => {
     if (event.pointerType === "mouse") point(false);
@@ -963,15 +1199,31 @@ export function Island({
     if (wanted !== now) void controls.volume(wanted).catch(() => undefined);
   };
 
-  const timerId = (timer.running ?? timer.last)?.id ?? null;
+  const timerId = timing?.key ?? null;
   const readTimer = timer.read;
-  const actions: HoverActions = useMemo(() => {
-    const act = (timerAction: (id: number, now: number) => void) => () => {
+  const sceneCore = controls?.scene;
+  const actions: PanelActions = useMemo(() => {
+    const act = (timerAction: (key: string, now: number) => void) => () => {
       if (timerId === null) return;
       timerAction(timerId, fixedNow ?? Date.now());
       readTimer();
     };
     return {
+      startTimer: (minutes) => {
+        startQuick(minutes, fixedNow ?? Date.now());
+        readTimer();
+      },
+      quiet: controls
+        ? (on) => {
+            const ask = on ? controls.quietOn?.() : controls.quietOff();
+            void ask?.catch(() => undefined);
+          }
+        : undefined,
+      scene: sceneCore
+        ? () => {
+            void sceneCore.open().catch(() => undefined);
+          }
+        : undefined,
       media: controls
         ? (button) => {
             void controls.media(button).catch(() => undefined);
@@ -995,7 +1247,43 @@ export function Island({
           }
         : undefined,
     };
-  }, [controls, timerId, fixedNow, readTimer]);
+  }, [controls, sceneCore, timerId, fixedNow, readTimer]);
+
+  // The Scene the app is in, for the panel's tile: only once Scenes exist.
+  const [scene, setScene] = useState<PanelScene | null>(null);
+  useEffect(() => {
+    if (!sceneCore) return undefined;
+    let live = true;
+    let heard = false;
+    let stop: (() => void) | null = null;
+    void sceneCore
+      .listen((next) => {
+        heard = true;
+        if (live) setScene(next);
+      })
+      .then((unlisten) => {
+        if (live) stop = unlisten;
+        else unlisten();
+      });
+    void sceneCore
+      .read()
+      .then((next) => {
+        if (live && !heard) setScene(next);
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+      stop?.();
+    };
+  }, [sceneCore]);
+
+  // "Timer done" keeps its minutes while it fades out.
+  const [doneLast, setDoneLast] = useState<number | null>(null);
+  if (timer.done !== null && timer.done !== doneLast) setDoneLast(timer.done);
+  const dismiss = () => {
+    dismissDone();
+    readTimer();
+  };
 
   // The last of each transient stays drawn while it fades out.
   const charge = sources.charge.now ?? sources.charge.last;
@@ -1008,18 +1296,26 @@ export function Island({
       : charge
         ? chargeCaption(charge, sources.tray)
         : "";
-  const more = { charge, launch, event, caption };
-  const label = islandLabel(kind, view, focus, timer.now, more);
+  const more = { charge, launch, event, caption, done: timer.done ?? doneLast };
+  const label = islandLabel(kind, view, timing, more);
   const announce =
     kind === null
       ? ""
       : kind === "timer"
         ? "Timer running"
-        : islandLabel(kind, view, null, 0, more);
+        : islandLabel(kind, view, null, more);
 
   const compact: Record<Kind, ReactNode> = {
     music: view ? <MusicContent view={view} /> : null,
-    timer: focus ? <TimerContent focus={focus} now={timer.now} /> : null,
+    timer: timing ? <TimerContent timer={timing} /> : null,
+    done:
+      doneLast !== null ? (
+        <DoneContent
+          minutes={doneLast}
+          shown={level === "compact" && kind === "done"}
+          onDismiss={dismiss}
+        />
+      ) : null,
     charging: charge ? (
       <ChargingContent charge={charge} tray={sources.tray} />
     ) : null,
@@ -1040,15 +1336,11 @@ export function Island({
         actions={actions}
       />
     ) : null,
-    timer: focus ? (
-      <TimerHover
-        focus={focus}
-        now={timer.now}
-        caption={timerCaption(focus)}
-        shown={live("timer")}
-        actions={actions}
-      />
+    timer: timing ? (
+      <TimerHover timer={timing} shown={live("timer")} actions={actions} />
     ) : null,
+    // "Timer done" has no hover level.
+    done: null,
     charging: charge ? <ChargingHover charge={charge} tray={sources.tray} /> : null,
     launched: launch ? <LaunchedHover launch={launch} /> : null,
     event: event ? (
@@ -1056,11 +1348,8 @@ export function Island({
     ) : null,
     quiet: <QuietHover shown={live("quiet")} actions={actions} />,
   };
-  const contents: Record<Level, Record<Kind, ReactNode>> = { compact, hover };
-
-  const piece = (key: string) => (element: HTMLElement | null) => {
-    pieces.current[key] = element;
-  };
+  const contents: Record<StateLevel, Record<Kind, ReactNode>> = { compact, hover };
+  const quietView = sources.tray?.quiet ?? null;
 
   return (
     <div
@@ -1075,6 +1364,8 @@ export function Island({
       onPointerDown={onPointer}
       onPointerLeave={onLeave}
       onWheel={onWheel}
+      onClick={onClick}
+      onKeyDown={onKeyDown}
     >
       <div className="island-surface" ref={surface}>
         {HEIGHTS.map((height) => (
@@ -1082,27 +1373,38 @@ export function Island({
             key={height}
             className="island-shadow"
             data-height={height}
-            ref={piece(`shadow.${String(height)}`)}
+            data-piece={`shadow.${String(height)}`}
           >
             {(["left", "right"] as const).map((side) => (
               <div key={side} className={`island-half island-half-${side}`}>
                 <div
                   className="island-shade"
                   style={{ height: `${String(height)}px`, borderRadius: `${String(RADIUS[height])}px` }}
-                  ref={piece(`shadow.${String(height)}.${side}`)}
+                  data-piece={`shadow.${String(height)}.${side}`}
                 />
               </div>
             ))}
           </div>
         ))}
+        <div className="island-shadow" data-height="panel" data-piece="shadow.panel">
+          {(["left", "right"] as const).map((side) => (
+            <div key={side} className={`island-half island-half-${side}`}>
+              <div
+                className="island-shade"
+                style={{ borderRadius: `${String(PANEL.radius)}px` }}
+                data-piece={`shadow.panel.${side}`}
+              />
+            </div>
+          ))}
+        </div>
         {(["top", "bottom"] as const).map((edge) => (
-          <div key={edge} className="island-band" ref={piece(`band.${edge}`)}>
+          <div key={edge} className="island-band" data-piece={`band.${edge}`}>
             {(["left", "right"] as const).map((side) => (
               <div key={side} className={`island-half island-half-${side}`}>
                 <div
                   className="island-body kd-glass"
                   data-edge={edge}
-                  ref={piece(`${edge}.${side}`)}
+                  data-piece={`${edge}.${side}`}
                 />
               </div>
             ))}
@@ -1131,6 +1433,29 @@ export function Island({
             ),
           ),
         )}
+        <div
+          className="island-content island-panel"
+          data-level="panel"
+          data-live={level === "panel"}
+          role="group"
+          aria-label="Live now and quick controls"
+          aria-hidden={level !== "panel"}
+          tabIndex={-1}
+          ref={panelLayer}
+        >
+          <PanelContent
+            music={liveMusic}
+            now={second}
+            sound={sound}
+            timer={liveTimer}
+            event={next.event}
+            eventWords={eventWords}
+            quiet={quietView ? { on: quietView.on, pending: quietView.pending } : null}
+            scene={scene}
+            shown={level === "panel"}
+            actions={actions}
+          />
+        </div>
       </div>
       <span className="island-status" role="status" aria-live="polite">
         {announce}

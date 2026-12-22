@@ -3,10 +3,11 @@ import { Icon } from "../design/Icon";
 import type { IconName } from "../design/icons";
 import type { MediaButton, NowPlayingView, SoundView, TrayView } from "../ipc/bindings";
 import type { AgendaEvent } from "../widgets/agenda";
-import { minutesSeconds, left as timeLeft, running, type Focus } from "../widgets/focus";
+import { minutesSeconds } from "../widgets/focus";
 import { clock, positionAt, speaker } from "../widgets/NowPlayingWidget";
 import { shortTimeFormatter } from "../tray/clock";
 import type { Charge, Launch } from "./sources";
+import type { IslandTimer } from "./timer";
 
 // The Island's hover level (Figma "Island 2.0" Level=Hover, 728:113228 to
 // 728:113315): each live state with its controls, or with more detail for
@@ -25,11 +26,12 @@ export interface HoverActions {
   join?: ((link: string) => void) | undefined;
 }
 
-/** A round control: 36 px in a row of three, or 44 px as the main one. */
-function Round({
+/** A round control: 36 px in a row, 44 px as the hover level's main one, 40 px as the panel's. */
+export function Round({
   icon,
   label,
   main = false,
+  size,
   strong = false,
   shown,
   onPress,
@@ -38,6 +40,8 @@ function Round({
   label: string;
   /** 44 px (Figma 728:113238, 728:113279); otherwise 36. */
   main?: boolean;
+  /** The panel's play and pause: 40 px (729:74071). */
+  size?: 40;
   /** The accent fill of play and pause. */
   strong?: boolean;
   shown: boolean;
@@ -48,19 +52,20 @@ function Round({
       type="button"
       className="island-round"
       data-main={main}
+      data-size={size}
       data-strong={strong}
       aria-label={label}
       disabled={!onPress}
       tabIndex={shown ? 0 : -1}
       onClick={onPress}
     >
-      <Icon name={icon} size={main ? 20 : 16} />
+      <Icon name={icon} size={main || size === 40 ? 20 : 16} />
     </button>
   );
 }
 
 /** A text control: "+1 min", "Turn off", or the accent "Join". */
-function Pill({
+export function Pill({
   label,
   strong = false,
   shown,
@@ -85,20 +90,23 @@ function Pill({
   );
 }
 
-function Text({
+export function Text({
   title,
   caption,
   figure = false,
   clamp = false,
+  grow = false,
 }: {
   title: string;
   caption: string;
   /** The title is a number in Display/S (the timer). */
   figure?: boolean;
   clamp?: boolean;
+  /** Takes the room the controls leave (the panel's cards). */
+  grow?: boolean;
 }) {
   return (
-    <span className="island-text" data-grow={clamp}>
+    <span className="island-text" data-grow={clamp || grow}>
       <span
         className={`${figure ? "island-display" : "island-title"}${clamp ? " island-ellipsis" : ""}`}
       >
@@ -109,7 +117,7 @@ function Text({
   );
 }
 
-function Badge({ children }: { children: ReactNode }) {
+export function Badge({ children }: { children: ReactNode }) {
   return <span className="island-badge island-badge-hover">{children}</span>;
 }
 
@@ -128,7 +136,7 @@ function fill(part: number): string {
 }
 
 /** The row under the track: where it is, or the PC's volume. */
-function MusicRow({
+export function MusicRow({
   view,
   now,
   sound,
@@ -278,29 +286,24 @@ export function MusicHover({
 
 /** Level=Hover, State=Timer (728:113282). */
 export function TimerHover({
-  focus,
-  now,
-  caption,
+  timer,
   shown,
   actions,
 }: {
-  focus: Focus;
-  now: number;
-  caption: string;
+  timer: IslandTimer;
   shown: boolean;
   actions: HoverActions;
 }) {
-  const runs = running(focus);
   return (
     <>
       <Badge>
         <Icon name="timer" size={20} />
       </Badge>
-      <Text title={minutesSeconds(timeLeft(focus, now))} caption={caption} figure />
+      <Text title={minutesSeconds(timer.left)} caption={timer.caption} figure />
       <Pill label="+1 min" shown={shown} onPress={actions.addMinute} />
       <Round
-        icon={runs ? "pause" : "play"}
-        label={runs ? "Pause timer" : "Resume timer"}
+        icon={timer.running ? "pause" : "play"}
+        label={timer.running ? "Pause timer" : "Resume timer"}
         main
         shown={shown}
         onPress={actions.toggleTimer}

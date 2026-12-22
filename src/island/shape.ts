@@ -3,7 +3,14 @@
 // together. Sizes in CSS px.
 
 /** The window (src-tauri/src/island.rs keeps the same numbers). */
-export const STAGE = { width: 480, height: 160 } as const;
+export const STAGE = { width: 480, height: 440 } as const;
+/**
+ * The height of each of the four copies of the glass box the surface is
+ * made of (Island.css keeps the same number). A copy shows half the
+ * surface and must reach past its middle line by a corner's radius, so
+ * the tallest surface is twice this less two radii: 424.
+ */
+export const BODY = 240;
 
 export interface Shape {
   width: number;
@@ -17,6 +24,8 @@ export const COMPACT = { height: 44, radius: 22 } as const;
 export const HOVER = { height: 64, radius: 32 } as const;
 /** Level=Hover, State=Music (728:113228): the cover, the controls and the scrubber. */
 export const HOVER_MUSIC = { width: 380, height: 108, radius: 28 } as const;
+/** Level=Panel (729:74058): 400 wide, as tall as what is live. */
+export const PANEL = { width: 400, radius: 28 } as const;
 /** The smallest the surface gets: a circle, where it opens from and closes to. */
 export const MIN = 44;
 
