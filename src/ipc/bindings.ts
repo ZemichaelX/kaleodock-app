@@ -1985,9 +1985,12 @@ export type LatencyTrend_Serialize = {
 
 /**  What became of an added widget. */
 export type LibraryAdded = 
-/**  It is out. */
+/**  It is out, on the desktop or in the dock, as asked. */
 "placed" | 
-/**  No place is free for it: it is in the view's `waiting`. */
+/**
+ *  No place on the desktop is free for it: it is in the view's
+ *  `waiting`.
+ */
 "waiting" | "notAdded";
 
 /**  Where a widget goes: the desktop at a size, or the dock. */
@@ -3493,8 +3496,9 @@ export type WidgetsView = {
 	/**  Saved widgets this build doesn't draw, by id: what they keep stays. */
 	held: number[],
 	/**
-	 *  Widgets waiting for room, the longest waiting first: not in `items`,
-	 *  not drawn in the dock, and what they keep stays.
+	 *  Widgets waiting for room on the desktop, the longest waiting first:
+	 *  not in `items`. They keep their dock tile, what they do and what they
+	 *  chose.
 	 */
 	waiting: WaitingWidget[],
 };

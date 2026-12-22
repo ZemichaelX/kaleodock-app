@@ -1474,8 +1474,9 @@ pub struct WidgetsView {
     pub dock: Vec<u32>,
     /// Saved widgets this build doesn't draw, by id: what they keep stays.
     pub held: Vec<u32>,
-    /// Widgets waiting for room, the longest waiting first: not in `items`,
-    /// not drawn in the dock, and what they keep stays.
+    /// Widgets waiting for room on the desktop, the longest waiting first:
+    /// not in `items`. They keep their dock tile, what they do and what they
+    /// chose.
     pub waiting: Vec<WaitingWidget>,
 }
 

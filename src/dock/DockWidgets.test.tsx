@@ -140,6 +140,12 @@ describe("dock widget tiles", () => {
     expect(pinned(null)).toEqual([]);
   });
 
+  it("keeps the tile of a widget waiting for room on the desktop", () => {
+    const view = layout([3, 12, 1]);
+    const waiting: WidgetsView["waiting"] = [{ id: 12, kind: "timer", size: "L" }];
+    expect(pinned({ ...view, waiting }).map((widget) => widget.id)).toEqual([3, 12, 1]);
+  });
+
   it("writes timers as the dock shows them", () => {
     expect(dockClock(1_104_000)).toBe("18:24");
     expect(dockClock(221_400)).toBe("03:41");
