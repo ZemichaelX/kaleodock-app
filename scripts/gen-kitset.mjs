@@ -105,6 +105,12 @@ const USED = {
   "arrow-down": ["line", [16]],
   play: ["solid", [16, 20]],
   pause: ["solid", [16, 20]],
+  // The Recycle Bin widget (Figma 211:2412): its heading and Empty bin, and
+  // each deleted item's kind (file is the menus' own, above).
+  trash: ["line", [16]],
+  folder: ["line", [16]],
+  image: ["line", [16]],
+  video: ["line", [16]],
 };
 
 // The Kitset stroke at each file size (design/kitset/README.md).

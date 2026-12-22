@@ -1483,3 +1483,116 @@
 .kd-watch-gap {
   flex: 1 0 0;
 }
+
+/* Recycle Bin (Figma 211:2412). S: heading, size, count. M: oldest in the
+   heading, size and count on one baseline, Open and Empty bin. L: a count
+   chip, the latest items in wells, the same two buttons. */
+.kd-bin {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  color: var(--kd-ink-secondary);
+}
+
+.kd-bin-s {
+  gap: 12px;
+}
+
+.kd-bin-m {
+  gap: 8px;
+}
+
+.kd-bin-l {
+  gap: 16px;
+}
+
+.kd-bin-title {
+  flex: 1 0 0;
+  min-width: 0;
+}
+
+.kd-bin-figure {
+  color: var(--kd-ink-primary);
+}
+
+.kd-bin-s .kd-bin-figure {
+  flex: 1 0 0;
+}
+
+.kd-bin-grow {
+  flex: 1 0 0;
+  gap: 8px;
+}
+
+.kd-bin-count {
+  color: var(--kd-ink-secondary);
+}
+
+.kd-bin-body {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.kd-bin-body .kd-bin-figure {
+  gap: 8px;
+}
+
+.kd-bin-files {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.kd-bin-file {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: var(--kd-radius-inner);
+  background: var(--kd-fill-well);
+}
+
+.kd-bin-file > .kd-icon {
+  flex: none;
+}
+
+.kd-bin-file-text {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.kd-bin-file-text > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kd-bin-file-text > .kd-w-title {
+  color: var(--kd-ink-primary);
+}
+
+.kd-bin-note {
+  color: var(--kd-ink-secondary);
+}
+
+.kd-bin-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.kd-bin-actions > .kd-wbtn {
+  flex: 1 0 0;
+  min-width: 0;
+}
+
+/* Delete for good: the one way to lose files here, marked in the state
+   colour for Down rather than the Scene accent. */
+.kd-wbtn[data-danger] {
+  color: var(--kd-state-down);
+}

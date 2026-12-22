@@ -258,6 +258,12 @@ export const commands = {
 	readBattery: (options?: InvokeOptions) => __TAURI_INVOKE<BatteryWidgetView_Serialize | null>("read_battery", undefined, options),
 	/**  Keep awake as it is now. */
 	readKeepAwake: (options?: InvokeOptions) => __TAURI_INVOKE<KeepAwakeView_Serialize>("read_keep_awake", undefined, options),
+	/**  The Recycle Bin now. Read off the main thread, on the widgets' reader. */
+	readRecycleBin: (options?: InvokeOptions) => __TAURI_INVOKE<RecycleBinView_Serialize | null>("read_recycle_bin", undefined, options),
+	/**  The widget's Open: the Recycle Bin in Explorer. */
+	openRecycleBin: (options?: InvokeOptions) => __TAURI_INVOKE<void>("open_recycle_bin", undefined, options),
+	/**  The widget's Empty bin, once the person has said yes in the widget. */
+	emptyRecycleBin: (options?: InvokeOptions) => __TAURI_INVOKE<void>("empty_recycle_bin", undefined, options),
 	/**
 	 *  Keeps the PC awake for `minutes` (60 or 120) or, with `None`, until
 	 *  stopped. Starting again starts the time again.
@@ -415,6 +421,19 @@ export type BatteryWidgetView_Serialize = {
 	health: number | null,
 	cycles: number | null,
 };
+
+/**  One item in the Recycle Bin. */
+export type BinFileView = {
+	/**  As Explorer shows it. */
+	name: string,
+	bytes: number | null,
+	/**  When it was deleted, ms since 1970; 0 when Windows didn't say. */
+	deletedMs: number | null,
+	kind: BinKind,
+};
+
+/**  What kind of thing a deleted item is, for its icon. */
+export type BinKind = "file" | "folder" | "image" | "video";
 
 /**  How the user's regional format counts the calendar. */
 export type CalendarView = {
@@ -1156,6 +1175,31 @@ export type RadioView = "on" | "off" |
 /**  Off by a hardware switch or airplane mode: the tile can't turn it on. */
 "disabled";
 
+/**  The Recycle Bin widget's reading. */
+export type RecycleBinView = RecycleBinView_Serialize | RecycleBinView_Deserialize;
+
+/**  The Recycle Bin widget's reading. */
+export type RecycleBinView_Deserialize = {
+	/**  Over every drive. */
+	bytes: number | null,
+	items: number | null,
+	/**  When the oldest item was deleted, when known. */
+	oldestMs?: number | null,
+	/**  The latest few, newest first. */
+	latest: BinFileView[],
+};
+
+/**  The Recycle Bin widget's reading. */
+export type RecycleBinView_Serialize = {
+	/**  Over every drive. */
+	bytes: number | null,
+	items: number | null,
+	/**  When the oldest item was deleted, when known. */
+	oldestMs: number | null,
+	/**  The latest few, newest first. */
+	latest: BinFileView[],
+};
+
 /**
  *  A Control Center tile Windows lets no app switch: it opens Windows' own
  *  page for it.
@@ -1263,7 +1307,7 @@ export type TrayView_Serialize = {
 };
 
 /**  A widget kind, as the UI sees it. */
-export type WidgetKind = "date" | "analogClock" | "weekNumber" | "memory" | "cpu" | "battery" | "keepAwake" | "stopwatch";
+export type WidgetKind = "date" | "analogClock" | "weekNumber" | "memory" | "cpu" | "battery" | "keepAwake" | "stopwatch" | "recycleBin";
 
 /**  A widget size: S 164 x 164, M 344 x 164, L 344 x 344 (DIP). */
 export type WidgetSize = "S" | "M" | "L";

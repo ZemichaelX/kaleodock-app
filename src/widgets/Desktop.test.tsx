@@ -32,6 +32,11 @@ function fakeCore(view: WidgetsView) {
       stop: vi.fn(),
       setSwitches: vi.fn(),
     },
+    recycleBin: {
+      read: vi.fn(() => Promise.resolve(null)),
+      open: vi.fn(),
+      empty: vi.fn(),
+    },
   } satisfies WidgetsCore;
   return {
     core,

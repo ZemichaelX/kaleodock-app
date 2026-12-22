@@ -1150,6 +1150,7 @@ pub enum WidgetKind {
     Battery,
     KeepAwake,
     Stopwatch,
+    RecycleBin,
 }
 
 impl From<kaleo_core::widgets::WidgetKind> for WidgetKind {
@@ -1162,6 +1163,7 @@ impl From<kaleo_core::widgets::WidgetKind> for WidgetKind {
             kaleo_core::widgets::WidgetKind::Cpu => Self::Cpu,
             kaleo_core::widgets::WidgetKind::Battery => Self::Battery,
             kaleo_core::widgets::WidgetKind::KeepAwake => Self::KeepAwake,
+            kaleo_core::widgets::WidgetKind::RecycleBin => Self::RecycleBin,
             kaleo_core::widgets::WidgetKind::Stopwatch => Self::Stopwatch,
         }
     }
@@ -1510,6 +1512,85 @@ async fn read_memory(apps: u32) -> Option<MemoryView> {
         let _ = apps;
         None
     }
+}
+
+/// What kind of thing a deleted item is, for its icon.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum BinKind {
+    File,
+    Folder,
+    Image,
+    Video,
+}
+
+#[cfg(windows)]
+impl From<kaleo_core::recycle_bin::BinKind> for BinKind {
+    fn from(kind: kaleo_core::recycle_bin::BinKind) -> Self {
+        use kaleo_core::recycle_bin::BinKind as Core;
+        match kind {
+            Core::File => Self::File,
+            Core::Folder => Self::Folder,
+            Core::Image => Self::Image,
+            Core::Video => Self::Video,
+        }
+    }
+}
+
+/// One item in the Recycle Bin.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct BinFileView {
+    /// As Explorer shows it.
+    pub name: String,
+    pub bytes: f64,
+    /// When it was deleted, ms since 1970; 0 when Windows didn't say.
+    pub deleted_ms: f64,
+    pub kind: BinKind,
+}
+
+/// The Recycle Bin widget's reading.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct RecycleBinView {
+    /// Over every drive.
+    pub bytes: f64,
+    pub items: f64,
+    /// When the oldest item was deleted, when known.
+    pub oldest_ms: Option<f64>,
+    /// The latest few, newest first.
+    pub latest: Vec<BinFileView>,
+}
+
+/// The Recycle Bin now. Read off the main thread, on the widgets' reader.
+#[tauri::command]
+#[specta::specta]
+async fn read_recycle_bin() -> Option<RecycleBinView> {
+    #[cfg(windows)]
+    {
+        tauri::async_runtime::spawn_blocking(crate::widget_data::recycle_bin)
+            .await
+            .ok()
+            .flatten()
+    }
+    #[cfg(not(windows))]
+    None
+}
+
+/// The widget's Open: the Recycle Bin in Explorer.
+#[tauri::command]
+#[specta::specta]
+fn open_recycle_bin() {
+    #[cfg(windows)]
+    crate::widget_data::open_recycle_bin();
+}
+
+/// The widget's Empty bin, once the person has said yes in the widget.
+#[tauri::command]
+#[specta::specta]
+fn empty_recycle_bin() {
+    #[cfg(windows)]
+    crate::widget_data::empty_recycle_bin();
 }
 
 /// A right-click on a widget (or the menu key on it): its menu, at the
@@ -1953,6 +2034,9 @@ pub fn builder() -> Builder<tauri::Wry> {
             read_cpu,
             read_battery,
             read_keep_awake,
+            read_recycle_bin,
+            open_recycle_bin,
+            empty_recycle_bin,
             start_keep_awake,
             stop_keep_awake,
             set_keep_awake_options,

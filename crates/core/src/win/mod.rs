@@ -22,6 +22,7 @@ pub mod power;
 pub mod power_request;
 pub mod radios;
 pub mod ram;
+pub mod recycle_bin;
 pub mod rehide;
 pub mod screen;
 pub mod shadow;

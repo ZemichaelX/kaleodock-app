@@ -11,6 +11,7 @@ import { KeepAwakeWidget } from "./KeepAwakeWidget";
 import { StopwatchWidget } from "./StopwatchWidget";
 import { prune } from "./stopwatch";
 import { MemoryWidget } from "./MemoryWidget";
+import { RecycleBinWidget } from "./RecycleBinWidget";
 import { WeekNumber } from "./WeekNumber";
 import "./widgets.css";
 
@@ -23,6 +24,7 @@ const NAMES: Record<WidgetKind, string> = {
   cpu: "CPU",
   battery: "Battery",
   keepAwake: "Keep awake",
+  recycleBin: "Recycle Bin",
   stopwatch: "Stopwatch",
 };
 
@@ -45,6 +47,8 @@ function Widget({ item, calendar, core }: { item: WidgetView; calendar: Calendar
       );
     case "keepAwake":
       return <KeepAwakeWidget size={item.size} calendar={calendar} core={core.keepAwake} />;
+    case "recycleBin":
+      return <RecycleBinWidget size={item.size} locale={calendar.locale} core={core.recycleBin} />;
     case "stopwatch":
       return <StopwatchWidget id={item.id} size={item.size} />;
   }

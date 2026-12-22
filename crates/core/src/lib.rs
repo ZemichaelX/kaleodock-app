@@ -22,6 +22,7 @@ pub mod menu;
 pub mod notes;
 pub mod preview;
 pub mod ram;
+pub mod recycle_bin;
 pub mod settings;
 pub mod shadow;
 pub mod taskband;
