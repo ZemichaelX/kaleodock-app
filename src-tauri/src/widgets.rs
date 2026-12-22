@@ -1,0 +1,404 @@
+//! Desktop widgets (step 7): one window over the primary screen's work area,
+//! kept at the bottom of the window order, so widgets sit on the desktop
+//! under every app. It exists only while a widget is out: with none, there
+//! is no window and nothing to pay for.
+//!
+//! The window is clipped to the widgets (and the room for their shadows),
+//! so a click anywhere else reaches the desktop. While a widget is dragged
+//! the clip comes off, so it can be drawn wherever it goes; the drop puts
+//! it back around the new place.
+//!
+//! Everything here runs on the main thread (setup, the dock's placement,
+//! IPC commands and menu choices), so the state is thread-local.
+
+use std::cell::RefCell;
+
+use kaleo_core::appbar::Rect;
+use kaleo_core::widgets::{WidgetKind, WidgetLayout, WidgetSize};
+use kaleo_core::win::{clock, desktop_layer, monitor, popup};
+use tauri::{AppHandle, Manager};
+use tauri_specta::Event;
+use tracing::{debug, info, warn};
+use windows::Win32::Foundation::HWND;
+
+use crate::ipc::{CalendarView, WidgetView, WidgetsChanged, WidgetsView};
+
+pub const LABEL: &str = "widgets";
+
+/// Room kept clickable around a widget for its shadow (0 12 32: 32 of
+/// blur, 12 down), DIP.
+const SHADOW_SIDE: i32 = 32;
+const SHADOW_TOP: i32 = 20;
+const SHADOW_BOTTOM: i32 = 44;
+
+#[derive(Default)]
+struct State {
+    app: Option<AppHandle>,
+    layout: WidgetLayout,
+    /// The work area in physical pixels, and its scale.
+    area: Option<(Rect, f64)>,
+    hwnd: Option<HWND>,
+    /// The page has drawn: the window is on screen.
+    shown: bool,
+    dragging: bool,
+    calendar: Option<CalendarView>,
+}
+
+thread_local! {
+    static STATE: RefCell<State> = RefCell::new(State::default());
+}
+
+fn with<T>(work: impl FnOnce(&mut State) -> T) -> Option<T> {
+    STATE.with(|cell| cell.try_borrow_mut().ok().map(|mut state| work(&mut state)))
+}
+
+/// Takes the saved widgets. The window comes once the dock is placed.
+pub fn start(app: &AppHandle, layout: WidgetLayout) {
+    info!(widgets = layout.items.len(), "widgets: loaded");
+    with(|state| {
+        state.app = Some(app.clone());
+        state.layout = layout;
+        state.calendar = Some(read_calendar());
+    });
+}
+
+/// The dock was placed on `monitor`: the work area may have changed (the
+/// dock's band, a new resolution or scale).
+pub fn area_changed(monitor_rect: Rect, scale: f64) {
+    let area = monitor::work_area(monitor_rect).unwrap_or(monitor_rect);
+    let changed = with(|state| {
+        if state.area == Some((area, scale)) {
+            return false;
+        }
+        state.area = Some((area, scale));
+        if state.layout.fit(dip_size(area, scale)) {
+            save(&state.layout);
+        }
+        true
+    })
+    .unwrap_or(false);
+    if changed {
+        debug!(?area, scale, "widgets: work area");
+        refresh();
+    }
+}
+
+/// Windows' settings changed: the regional format may count weeks another
+/// way now.
+pub fn settings_changed() {
+    let calendar = read_calendar();
+    let changed = with(|state| {
+        let changed = state.calendar.as_ref() != Some(&calendar);
+        state.calendar = Some(calendar);
+        changed
+    })
+    .unwrap_or(false);
+    if changed {
+        info!("widgets: the regional format changed");
+        publish();
+    }
+}
+
+fn read_calendar() -> CalendarView {
+    let calendar = desktop_layer::calendar();
+    CalendarView {
+        locale: clock::format().locale,
+        first_day: calendar.first_day,
+        first_week: calendar.first_week,
+    }
+}
+
+/// What the page draws.
+pub fn view() -> Option<WidgetsView> {
+    with(|state| WidgetsView {
+        items: state
+            .layout
+            .items
+            .iter()
+            .map(|item| WidgetView {
+                id: item.id,
+                kind: item.kind.into(),
+                size: item.size.into(),
+                x: item.x,
+                y: item.y,
+            })
+            .collect(),
+        calendar: state.calendar.clone().unwrap_or_else(read_calendar),
+    })
+}
+
+/// Whether a widget of `kind` is out (for the dock's menu).
+pub fn has(kind: WidgetKind) -> bool {
+    with(|state| state.layout.has(kind)).unwrap_or(false)
+}
+
+/// Puts a new widget of `kind` on the desktop, at M.
+pub fn add(kind: WidgetKind) {
+    let added = with(|state| {
+        let (area, scale) = state.area?;
+        let id = state.layout.add(kind, WidgetSize::M, dip_size(area, scale));
+        save(&state.layout);
+        Some(id)
+    })
+    .flatten();
+    if let Some(id) = added {
+        info!(id, kind = kind.name(), "widgets: added");
+        refresh();
+    } else {
+        warn!("widgets: not added, the dock isn't placed yet");
+    }
+}
+
+pub fn move_widget(id: u32, x: i32, y: i32) {
+    let moved = with(|state| {
+        let (area, scale) = state.area?;
+        let moved = state.layout.move_to(id, x, y, dip_size(area, scale));
+        state.dragging = false;
+        if moved {
+            save(&state.layout);
+        }
+        Some(moved)
+    })
+    .flatten()
+    .unwrap_or(false);
+    debug!(id, x, y, moved, "widgets: moved");
+    // The clip goes back round the widgets whether or not it moved, and the
+    // page always hears back: it draws the dropped widget where it let go
+    // until a new layout arrives.
+    clip();
+    publish();
+}
+
+pub fn set_dragging(dragging: bool) {
+    with(|state| state.dragging = dragging);
+    clip();
+}
+
+fn resize(id: u32, size: WidgetSize) {
+    let resized = with(|state| {
+        let (area, scale) = state.area?;
+        let resized = state.layout.resize(id, size, dip_size(area, scale));
+        if resized {
+            save(&state.layout);
+        }
+        Some(resized)
+    })
+    .flatten()
+    .unwrap_or(false);
+    if resized {
+        info!(id, ?size, "widgets: resized");
+        refresh();
+    }
+}
+
+fn remove(id: u32) {
+    let removed = with(|state| {
+        let removed = state.layout.remove(id);
+        if removed {
+            save(&state.layout);
+        }
+        removed
+    })
+    .unwrap_or(false);
+    if removed {
+        info!(id, "widgets: removed");
+        refresh();
+    }
+}
+
+/// A widget's menu: the other two sizes, then "Remove widget".
+pub fn open_menu(id: u32, keyboard: bool) {
+    let Some(size) = with(|state| {
+        state
+            .layout
+            .items
+            .iter()
+            .find(|item| item.id == id)
+            .map(|item| item.size)
+    })
+    .flatten() else {
+        return;
+    };
+    crate::menu::open_widget_menu(id, size, keyboard, move |choice| match choice {
+        crate::menu::WidgetChoice::Size(size) => resize(id, size),
+        crate::menu::WidgetChoice::Remove => remove(id),
+    });
+}
+
+fn save(layout: &WidgetLayout) {
+    let layout = layout.clone();
+    crate::settings_write::change("widgets", move |settings| settings.widgets = layout);
+}
+
+/// The work area's size in DIP.
+fn dip_size(area: Rect, scale: f64) -> (i32, i32) {
+    (to_dip(area.width(), scale), to_dip(area.height(), scale))
+}
+
+#[allow(clippy::cast_possible_truncation)] // A screen's pixels fit an i32.
+fn to_dip(px: i32, scale: f64) -> i32 {
+    (f64::from(px) / scale).round() as i32
+}
+
+#[allow(clippy::cast_possible_truncation)] // A screen's pixels fit an i32.
+fn to_px(dip: i32, scale: f64) -> i32 {
+    (f64::from(dip) * scale).round() as i32
+}
+
+/// Brings the window in line with the layout: made when the first widget
+/// comes out, gone with the last, placed over the work area and clipped.
+fn refresh() {
+    let Some((Some(app), empty, hwnd, area)) = with(|state| {
+        (
+            state.app.clone(),
+            state.layout.items.is_empty(),
+            state.hwnd,
+            state.area,
+        )
+    }) else {
+        return;
+    };
+    if empty {
+        if hwnd.is_some() {
+            close(&app);
+        }
+        return;
+    }
+    let Some((area, _)) = area else {
+        return;
+    };
+    match hwnd {
+        Some(hwnd) => {
+            if let Err(err) = desktop_layer::place(hwnd, area) {
+                warn!(%err, "widgets: the window did not move");
+            }
+            clip();
+            publish();
+        }
+        None => create_later(&app),
+    }
+}
+
+/// Makes the window from a main-thread task of its own: a web view made
+/// inside another's creation (the dock's placement can run in one) hangs.
+fn create_later(app: &AppHandle) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let made = with(|state| state.hwnd.is_some()).unwrap_or(true);
+        if !made {
+            create(&handle);
+        }
+    });
+}
+
+fn create(app: &AppHandle) {
+    let Some((area, _)) = with(|state| state.area).flatten() else {
+        return;
+    };
+    let built = crate::surfaces::build(
+        crate::surfaces::builder(app, LABEL, "index.html?view=widgets", "Kaleo Dock widgets")
+            .always_on_top(false),
+    );
+    let (window, hwnd) = match built {
+        Ok(built) => built,
+        Err(err) => {
+            warn!(%err, "widgets: no window, so no widgets on the desktop");
+            return;
+        }
+    };
+    if let Err(err) = desktop_layer::keep_at_bottom(hwnd) {
+        warn!(%err, "widgets: the window may rise over apps");
+    }
+    if let Err(err) = desktop_layer::place(hwnd, area) {
+        warn!(%err, "widgets: the window was not placed");
+    }
+    crate::memory::match_level(app, &window);
+    with(|state| {
+        state.hwnd = Some(hwnd);
+        state.shown = false;
+    });
+    clip();
+    info!("widgets: window made");
+}
+
+fn close(app: &AppHandle) {
+    with(|state| {
+        state.hwnd = None;
+        state.shown = false;
+        state.dragging = false;
+    });
+    if let Some(window) = app.get_webview_window(LABEL)
+        && let Err(err) = window.destroy()
+    {
+        warn!(%err, "widgets: the window was not closed");
+    }
+    info!("widgets: window closed, none out");
+}
+
+/// The page drew the widgets: the window shows, still at the bottom.
+pub fn drawn() {
+    let first = with(|state| {
+        let first = !state.shown;
+        state.shown = true;
+        state.hwnd.filter(|_| first)
+    })
+    .flatten();
+    if let Some(hwnd) = first {
+        popup::show(hwnd);
+        if let Some(area) = with(|state| state.area.map(|(area, _)| area)).flatten()
+            && let Err(err) = desktop_layer::place(hwnd, area)
+        {
+            warn!(%err, "widgets: the window did not settle at the bottom");
+        }
+        info!("widgets: shown");
+    }
+}
+
+/// Clips the window to the widgets and their shadows, or takes the clip
+/// off while one is dragged.
+fn clip() {
+    let Some((hwnd, parts)) = with(|state| {
+        let hwnd = state.hwnd?;
+        if state.dragging {
+            return Some((hwnd, None));
+        }
+        let (_, scale) = state.area?;
+        let parts = state
+            .layout
+            .items
+            .iter()
+            .map(|item| {
+                let (width, height) = item.size.dip();
+                Rect {
+                    left: to_px(item.x - SHADOW_SIDE, scale),
+                    top: to_px(item.y - SHADOW_TOP, scale),
+                    right: to_px(item.x + width + SHADOW_SIDE, scale),
+                    bottom: to_px(item.y + height + SHADOW_BOTTOM, scale),
+                }
+            })
+            .collect::<Vec<_>>();
+        Some((hwnd, Some(parts)))
+    })
+    .flatten() else {
+        return;
+    };
+    match parts {
+        Some(parts) => popup::clip_parts(hwnd, &parts),
+        None => popup::clip(hwnd, None),
+    }
+}
+
+fn publish() {
+    let Some(app) = with(|state| state.app.clone()).flatten() else {
+        return;
+    };
+    let Some(view) = view() else {
+        return;
+    };
+    if app.get_webview_window(LABEL).is_none() {
+        return;
+    }
+    if let Err(err) = WidgetsChanged(view).emit_to(&app, LABEL) {
+        warn!(%err, "widgets: the page was not told");
+    }
+}

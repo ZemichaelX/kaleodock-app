@@ -1,0 +1,316 @@
+//! Desktop widgets: which ones are out, at what size and where. Positions
+//! are in DIP from the top-left of the primary screen's work area (the
+//! screen less the dock), so a change of scale keeps every widget where the
+//! user put it.
+//!
+//! Sizes are the spacing sheet's (docs/widget-layout-rules.md): S 164 x 164,
+//! M 344 x 164 and L 344 x 344.
+
+use serde::{Deserialize, Serialize};
+
+/// A widget kind the app can draw. Step 7 brings the platform with Date;
+/// the rest of the launch set follows it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum WidgetKind {
+    Date,
+}
+
+impl WidgetKind {
+    /// What the widget is called in menus and by Narrator.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Date => "Date",
+        }
+    }
+}
+
+/// S, M or L.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum WidgetSize {
+    S,
+    M,
+    L,
+}
+
+impl WidgetSize {
+    /// Width and height in DIP.
+    #[must_use]
+    pub const fn dip(self) -> (i32, i32) {
+        match self {
+            Self::S => (164, 164),
+            Self::M => (344, 164),
+            Self::L => (344, 344),
+        }
+    }
+}
+
+/// One widget on the desktop.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PlacedWidget {
+    pub id: u32,
+    pub kind: WidgetKind,
+    pub size: WidgetSize,
+    /// Left edge, DIP from the work area's left.
+    pub x: i32,
+    /// Top edge, DIP from the work area's top.
+    pub y: i32,
+}
+
+/// The desktop's widgets, back to front.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct WidgetLayout {
+    pub items: Vec<PlacedWidget>,
+}
+
+/// The space kept clear between a widget and the work area's edge.
+pub const EDGE: i32 = 24;
+/// The space between widgets a new one is placed with.
+pub const GAP: i32 = 16;
+
+impl WidgetLayout {
+    /// Whether a widget of `kind` is out.
+    #[must_use]
+    pub fn has(&self, kind: WidgetKind) -> bool {
+        self.items.iter().any(|item| item.kind == kind)
+    }
+
+    /// Puts a new widget out at `size` in the first free place from the
+    /// top-right corner of an `area` (width, height in DIP), down each
+    /// column and then leftwards, and returns its id. When nothing is free
+    /// it goes at the top-right corner, on top.
+    pub fn add(&mut self, kind: WidgetKind, size: WidgetSize, area: (i32, i32)) -> u32 {
+        let id = self
+            .items
+            .iter()
+            .map(|item| item.id)
+            .max()
+            .map_or(1, |max| max + 1);
+        let (width, height) = size.dip();
+        let (x, y) = self.free_place(width, height, area).unwrap_or((
+            (area.0 - EDGE - width).max(0),
+            EDGE.min((area.1 - height).max(0)),
+        ));
+        self.items.push(PlacedWidget {
+            id,
+            kind,
+            size,
+            x,
+            y,
+        });
+        id
+    }
+
+    fn free_place(&self, width: i32, height: i32, area: (i32, i32)) -> Option<(i32, i32)> {
+        let mut x = area.0 - EDGE - width;
+        while x >= EDGE {
+            let mut y = EDGE;
+            while y + height <= area.1 - EDGE {
+                let blocking = self
+                    .items
+                    .iter()
+                    .find(|item| overlaps(item, x, y, width, height));
+                match blocking {
+                    None => return Some((x, y)),
+                    Some(item) => y = item.y + item.size.dip().1 + GAP,
+                }
+            }
+            x -= 8;
+        }
+        None
+    }
+
+    /// Takes a widget off the desktop. Returns whether it was there.
+    pub fn remove(&mut self, id: u32) -> bool {
+        let before = self.items.len();
+        self.items.retain(|item| item.id != id);
+        self.items.len() != before
+    }
+
+    /// Changes a widget's size, keeping its top-right corner where it is
+    /// (widgets start from the right) and the whole of it on screen.
+    pub fn resize(&mut self, id: u32, size: WidgetSize, area: (i32, i32)) -> bool {
+        let Some(item) = self.items.iter_mut().find(|item| item.id == id) else {
+            return false;
+        };
+        let right = item.x + item.size.dip().0;
+        item.size = size;
+        let (x, y) = clamp(right - size.dip().0, item.y, size, area);
+        item.x = x;
+        item.y = y;
+        true
+    }
+
+    /// Moves a widget, kept whole on screen, and brings it to the front.
+    pub fn move_to(&mut self, id: u32, x: i32, y: i32, area: (i32, i32)) -> bool {
+        let Some(at) = self.items.iter().position(|item| item.id == id) else {
+            return false;
+        };
+        let mut item = self.items.remove(at);
+        (item.x, item.y) = clamp(x, y, item.size, area);
+        self.items.push(item);
+        true
+    }
+
+    /// Brings every widget back onto a work area that got smaller (a new
+    /// resolution, a larger dock). Returns whether any moved.
+    pub fn fit(&mut self, area: (i32, i32)) -> bool {
+        let mut moved = false;
+        for item in &mut self.items {
+            let (x, y) = clamp(item.x, item.y, item.size, area);
+            if (x, y) != (item.x, item.y) {
+                (item.x, item.y) = (x, y);
+                moved = true;
+            }
+        }
+        moved
+    }
+}
+
+fn overlaps(item: &PlacedWidget, x: i32, y: i32, width: i32, height: i32) -> bool {
+    let (w, h) = item.size.dip();
+    x < item.x + w + GAP
+        && item.x < x + width + GAP
+        && y < item.y + h + GAP
+        && item.y < y + height + GAP
+}
+
+/// `(x, y)` moved just enough for a widget of `size` to sit wholly inside
+/// `area`; a widget larger than the area sits at its top-left.
+fn clamp(x: i32, y: i32, size: WidgetSize, area: (i32, i32)) -> (i32, i32) {
+    let (width, height) = size.dip();
+    (x.min(area.0 - width).max(0), y.min(area.1 - height).max(0))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const AREA: (i32, i32) = (1920, 1032);
+
+    #[test]
+    fn the_first_widget_goes_top_right() {
+        let mut layout = WidgetLayout::default();
+        let id = layout.add(WidgetKind::Date, WidgetSize::M, AREA);
+        assert_eq!(id, 1);
+        assert_eq!(
+            layout.items[0],
+            PlacedWidget {
+                id: 1,
+                kind: WidgetKind::Date,
+                size: WidgetSize::M,
+                x: 1920 - 24 - 344,
+                y: 24
+            }
+        );
+        assert!(layout.has(WidgetKind::Date));
+    }
+
+    #[test]
+    fn the_next_ones_go_below_then_leftwards_never_overlapping() {
+        let mut layout = WidgetLayout::default();
+        layout.add(WidgetKind::Date, WidgetSize::L, AREA);
+        layout.add(WidgetKind::Date, WidgetSize::L, AREA);
+        layout.add(WidgetKind::Date, WidgetSize::L, AREA);
+        layout.add(WidgetKind::Date, WidgetSize::L, AREA);
+        assert_eq!(
+            (layout.items[1].x, layout.items[1].y),
+            (1552, 24 + 344 + 16)
+        );
+        // A third doesn't fit the column (1032 - 24 = 1008 is the floor), so
+        // it starts the next one, a gap to the left.
+        assert_eq!(
+            (layout.items[2].x, layout.items[2].y),
+            (1552 - 344 - GAP, 24)
+        );
+        assert_eq!(
+            (layout.items[3].x, layout.items[3].y),
+            (1552 - 344 - GAP, 24 + 344 + 16)
+        );
+        for a in &layout.items {
+            for b in &layout.items {
+                if a.id != b.id {
+                    assert!(
+                        !overlaps(a, b.x, b.y, b.size.dip().0, b.size.dip().1),
+                        "{a:?} {b:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_full_screen_still_takes_one_top_right() {
+        let mut layout = WidgetLayout::default();
+        for _ in 0..40 {
+            layout.add(WidgetKind::Date, WidgetSize::L, (400, 400));
+        }
+        assert_eq!(layout.items.len(), 40);
+        assert!(
+            layout
+                .items
+                .iter()
+                .all(|item| item.x >= 0 && item.x + 344 <= 400)
+        );
+    }
+
+    #[test]
+    fn ids_are_never_reused_while_a_higher_one_is_out() {
+        let mut layout = WidgetLayout::default();
+        layout.add(WidgetKind::Date, WidgetSize::S, AREA);
+        layout.add(WidgetKind::Date, WidgetSize::S, AREA);
+        assert!(layout.remove(1));
+        assert!(!layout.remove(1));
+        assert_eq!(layout.add(WidgetKind::Date, WidgetSize::S, AREA), 3);
+    }
+
+    #[test]
+    fn resizing_keeps_the_right_edge_and_stays_on_screen() {
+        let mut layout = WidgetLayout::default();
+        layout.add(WidgetKind::Date, WidgetSize::S, AREA);
+        let right = layout.items[0].x + 164;
+        assert!(layout.resize(1, WidgetSize::L, AREA));
+        assert_eq!(layout.items[0].x + 344, right);
+        layout.move_to(1, 0, 900, AREA);
+        assert!(layout.resize(1, WidgetSize::L, AREA));
+        assert_eq!((layout.items[0].x, layout.items[0].y), (0, 1032 - 344));
+        assert!(!layout.resize(9, WidgetSize::S, AREA));
+    }
+
+    #[test]
+    fn moving_clamps_and_brings_to_the_front() {
+        let mut layout = WidgetLayout::default();
+        layout.add(WidgetKind::Date, WidgetSize::S, AREA);
+        layout.add(WidgetKind::Date, WidgetSize::S, AREA);
+        assert!(layout.move_to(1, -50, 5000, AREA));
+        assert_eq!(
+            layout.items.last().map(|item| (item.id, item.x, item.y)),
+            Some((1, 0, 1032 - 164))
+        );
+    }
+
+    #[test]
+    fn a_smaller_work_area_brings_widgets_back() {
+        let mut layout = WidgetLayout::default();
+        layout.add(WidgetKind::Date, WidgetSize::M, AREA);
+        assert!(layout.fit((1280, 680)));
+        assert_eq!((layout.items[0].x, layout.items[0].y), (1280 - 344, 24));
+        assert!(!layout.fit((1280, 680)));
+    }
+
+    #[test]
+    fn the_layout_round_trips_as_json() -> Result<(), serde_json::Error> {
+        let mut layout = WidgetLayout::default();
+        layout.add(WidgetKind::Date, WidgetSize::L, AREA);
+        let json = serde_json::to_string(&layout)?;
+        assert_eq!(
+            json,
+            r#"{"items":[{"id":1,"kind":"date","size":"L","x":1552,"y":24}]}"#
+        );
+        assert_eq!(serde_json::from_str::<WidgetLayout>(&json)?, layout);
+        Ok(())
+    }
+}

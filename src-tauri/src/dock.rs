@@ -649,6 +649,7 @@ impl DockController {
                 crate::solid::settings_changed(&self.app);
                 crate::tone::settings_changed();
                 crate::tray::settings_changed();
+                crate::widgets::settings_changed();
                 self.redraw_shadow();
             }
             ShellEvent::Shown => self.draw_deferred_shadow(),
@@ -748,6 +749,7 @@ impl DockController {
         self.clipped = None;
         self.apply_reach();
         crate::tone::placed(placed.monitor, placed.glass);
+        crate::widgets::area_changed(placed.monitor, placed.scale);
         self.draw_shadow(&placed);
         self.show_shadow();
         self.publish(&placed, window, 0);
