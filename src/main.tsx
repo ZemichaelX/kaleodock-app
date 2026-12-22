@@ -5,12 +5,14 @@ import { Panel } from "./control/ControlCenter";
 import { Dock } from "./dock/Dock";
 import { Flyout } from "./flyout/Flyout";
 import { Island } from "./island/Island";
+import { LicenseWindow } from "./license/LicenseWindow";
 import {
   tauriControlCore,
   tauriCore,
   tauriDockWidgetsCore,
   tauriFlyoutCore,
   tauriIslandCore,
+  tauriLicenseCore,
   tauriMenuCore,
   tauriPreviewCore,
   tauriSolid,
@@ -42,6 +44,8 @@ const popups = query.get("view") === "popup";
 const widgets = query.get("view") === "widgets";
 // The Island's window, warm from start-up (src-tauri/src/island.rs).
 const island = query.get("view") === "island";
+// The license window, made when it is wanted (src-tauri/src/license.rs).
+const license = query.get("view") === "license";
 
 // The measurement build's storms (src-tauri/src/bench.rs): the dock page
 // takes a no-op event, or calls a no-op command, 50 times a second, so CI
@@ -56,6 +60,9 @@ if (storm === "events") {
 }
 
 function surface() {
+  if (license) {
+    return <LicenseWindow core={tauriLicenseCore} />;
+  }
   if (island) {
     return <Island core={tauriIslandCore} />;
   }

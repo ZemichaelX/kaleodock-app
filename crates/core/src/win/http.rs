@@ -3,7 +3,10 @@
 //! the widgets the user turns on, for the services they name.
 
 use windows::Foundation::Uri;
-use windows::Web::Http::{HttpClient, HttpMethod, HttpRequestMessage, HttpStatusCode};
+use windows::Storage::Streams::UnicodeEncoding;
+use windows::Web::Http::{
+    HttpClient, HttpMethod, HttpRequestMessage, HttpStatusCode, HttpStringContent,
+};
 use windows::core::HSTRING;
 
 /// What came back.
@@ -70,5 +73,34 @@ pub fn get(
         body,
         expires: header(&content_headers, "Expires"),
         last_modified: header(&content_headers, "Last-Modified"),
+    })
+}
+
+/// POSTs `body` as JSON to `url` with this `User-Agent`. Blocks until the
+/// answer: call it off the UI. Any status comes back as a [`Response`];
+/// only a host that can't be reached is an error.
+///
+/// # Errors
+/// When Windows can't reach the host or the answer can't be read.
+pub fn post_json(url: &str, user_agent: &str, body: &str) -> Result<Response, Error> {
+    let client = HttpClient::new()?;
+    let headers = client.DefaultRequestHeaders()?;
+    headers.UserAgent()?.ParseAdd(&HSTRING::from(user_agent))?;
+    let content = HttpStringContent::CreateFromStringWithEncodingAndMediaType(
+        &HSTRING::from(body),
+        UnicodeEncoding::Utf8,
+        &HSTRING::from("application/json"),
+    )?;
+    let response = client
+        .PostAsync(&Uri::CreateUri(&HSTRING::from(url))?, &content)?
+        .join()?;
+    let status = response.StatusCode()?;
+    let answer = response.Content()?.ReadAsStringAsync()?.join()?.to_string();
+    let _ = client.Close();
+    Ok(Response {
+        status: u16::try_from(status.0).unwrap_or(0),
+        body: answer,
+        expires: None,
+        last_modified: None,
     })
 }

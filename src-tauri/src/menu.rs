@@ -54,6 +54,7 @@ const WIDGET_L: u32 = 8;
 const REMOVE_WIDGET: u32 = 9;
 const PIN_WIDGET: u32 = 10;
 const UNPIN_WIDGET: u32 = 11;
+const LICENSE: u32 = 12;
 /// "Add … widget" entries: this plus the kind's place in `WidgetKind::ALL`.
 const ADD_WIDGET: u32 = 100;
 
@@ -515,6 +516,12 @@ pub fn open_dock_menu(app: &AppHandle, keyboard: bool) {
             items,
             vec![
                 MenuItem {
+                    id: LICENSE,
+                    label: crate::license::menu_label().into(),
+                    icon: MenuIcon::None,
+                    hint: None,
+                },
+                MenuItem {
                     id: COPY_DIAGNOSTICS,
                     label: "Copy diagnostics".into(),
                     icon: MenuIcon::Document,
@@ -538,6 +545,7 @@ pub fn open_dock_menu(app: &AppHandle, keyboard: bool) {
         keyboard,
         Box::new(move |chosen| match chosen {
             Some(COPY_DIAGNOSTICS) => crate::diagnostics::copy_to_clipboard(&handle),
+            Some(LICENSE) => crate::license::open(&handle),
             Some(QUIT) => {
                 info!("quit from the menu");
                 crate::quit(&handle);

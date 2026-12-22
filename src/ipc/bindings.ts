@@ -290,6 +290,29 @@ export const commands = {
 	pasteCalendarLink: (options?: InvokeOptions) => __TAURI_INVOKE<string | null>("paste_calendar_link", undefined, options),
 	/**  Forgets the calendar link and its events. */
 	removeCalendar: (options?: InvokeOptions) => __TAURI_INVOKE<void>("remove_calendar", undefined, options),
+	/**  The trial and the key as they stand; then it follows `LicenseChanged`. */
+	readLicense: (options?: InvokeOptions) => __TAURI_INVOKE<LicenseView_Serialize>("read_license", undefined, options),
+	/**
+	 *  Activates `key` on this PC with the site. Only the key and an
+	 *  anonymous device ID are sent.
+	 */
+	activateLicense: (key: string, options?: InvokeOptions) => __TAURI_INVOKE<ActivateOutcome>("activate_license", { key }, options),
+	/**
+	 *  Frees this PC from the key ("Free this PC"). `false` when the site
+	 *  wasn't reached, and the key stays.
+	 */
+	freeLicense: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("free_license", undefined, options),
+	/**
+	 *  The license card's height in CSS pixels: the window takes its size and
+	 *  shows.
+	 */
+	licenseSize: (height: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("license_size", { height }, options),
+	/**  The license window's close button. */
+	closeLicense: (options?: InvokeOptions) => __TAURI_INVOKE<void>("close_license", undefined, options),
+	/**  "Start Kaleo Dock", after a key is activated. */
+	startLicensed: (options?: InvokeOptions) => __TAURI_INVOKE<void>("start_licensed", undefined, options),
+	/**  Opens the site's page to buy a key, or an email to support. */
+	openLicenseLink: (link: LicenseLink, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_license_link", { link }, options),
 	/**
 	 *  Cities whose name starts with `query`, from the list in the app: the
 	 *  search never goes online.
@@ -352,6 +375,7 @@ export const events = {
 	iconDragged: makeEvent<IconDragged_Serialize, IconDragged_Deserialize>("icon-dragged"),
 	islandShown: makeEvent<IslandShown, IslandShown>("island-shown"),
 	keepAwakeChanged: makeEvent<KeepAwakeChanged_Serialize, KeepAwakeChanged_Deserialize>("keep-awake-changed"),
+	licenseChanged: makeEvent<LicenseChanged_Serialize, LicenseChanged_Deserialize>("license-changed"),
 	menuChanged: makeEvent<MenuChanged_Serialize, MenuChanged_Deserialize>("menu-changed"),
 	nowPlayingChanged: makeEvent<NowPlayingChanged_Serialize, NowPlayingChanged_Deserialize>("now-playing-changed"),
 	panelChanged: makeEvent<PanelChanged_Serialize, PanelChanged_Deserialize>("panel-changed"),
@@ -363,6 +387,9 @@ export const events = {
 };
 
 /* Types */
+/**  How an activation went (Figma 640:46671's states). */
+export type ActivateOutcome = "done" | "wrongKey" | "deviceLimit" | "offline";
+
 /**  The calendar was read again, set or removed. */
 export type AgendaChanged = AgendaChanged_Serialize | AgendaChanged_Deserialize;
 
@@ -988,6 +1015,60 @@ export type KeepAwakeView_Serialize = {
 	switches: KeepAwakeSwitches,
 	/**  On, but on battery with "Only while plugged in": the PC can sleep. */
 	paused: boolean,
+};
+
+/**  The license window's view changed. */
+export type LicenseChanged = LicenseChanged_Serialize | LicenseChanged_Deserialize;
+
+/**  The license window's view changed. */
+export type LicenseChanged_Deserialize = LicenseView_Deserialize;
+
+/**  The license window's view changed. */
+export type LicenseChanged_Serialize = LicenseView_Serialize;
+
+/**  The links at the foot of the license window. */
+export type LicenseLink = "buy" | "support";
+
+/**  Where the trial and the key stand. */
+export type LicenseStanding = "trial" | 
+/**  The trial is over and no key is active: the dock didn't start. */
+"ended" | "licensed";
+
+/**  The license window's and the dock menu's view of the license. */
+export type LicenseView = LicenseView_Serialize | LicenseView_Deserialize;
+
+/**  The license window's and the dock menu's view of the license. */
+export type LicenseView_Deserialize = {
+	standing: LicenseStanding,
+	/**  The trial's day, 1 to 7, and the whole days after today. */
+	day: number,
+	daysLeft: number,
+	/**  The active key with its middle hidden, `KD-7Q4M-••••-••••-LW3B`. */
+	keyHint?: string | null,
+	/**  How many PCs the key covers. */
+	max: number,
+	/**
+	 *  The dock didn't start (the trial ended with no key): closing the
+	 *  window quits, and an activated key starts the dock.
+	 */
+	gated: boolean,
+};
+
+/**  The license window's and the dock menu's view of the license. */
+export type LicenseView_Serialize = {
+	standing: LicenseStanding,
+	/**  The trial's day, 1 to 7, and the whole days after today. */
+	day: number,
+	daysLeft: number,
+	/**  The active key with its middle hidden, `KD-7Q4M-••••-••••-LW3B`. */
+	keyHint: string | null,
+	/**  How many PCs the key covers. */
+	max: number,
+	/**
+	 *  The dock didn't start (the trial ended with no key): closing the
+	 *  window quits, and an activated key starts the dock.
+	 */
+	gated: boolean,
 };
 
 /**  A media button in the Now playing widget. */

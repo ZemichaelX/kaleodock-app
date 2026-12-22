@@ -163,6 +163,9 @@ pub fn run() -> ExitCode {
         settings.taskbar.mode,
     )));
 
+    // Once the trial is over with no key, the dock stays off: the taskbar
+    // stays, and only the license window opens (`license::start`).
+    crate::license::load();
     crate::keep_awake::configure(settings.keep_awake);
     match build_and_run(
         &taskbar,
@@ -254,6 +257,12 @@ fn build_and_run(
         .setup(move |app| {
             startup::mark("tauri_setup");
             ipc.mount_events(app);
+            if crate::license::start(app.handle()) {
+                if let Some(signals) = signals {
+                    listen(app.handle().clone(), signals);
+                }
+                return Ok(());
+            }
             crate::apps::attach(app.handle());
             crate::preview::attach(app.handle());
             crate::menu::attach(app.handle());

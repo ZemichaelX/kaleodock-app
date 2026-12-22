@@ -13,6 +13,19 @@ serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
+# License tokens: Ed25519 signatures, base64url parts. base64 0.23 is
+# already in the tree. ed25519-dalek 3, not 2: 2 pins curve25519-dalek 4,
+# which cargo deny flags (RUSTSEC-2026-0620). No default features: no
+# precomputed tables, one check a day doesn't need them.
+ed25519-dalek = { version = "3", default-features = false }
+base64 = "0.23"
+# Anonymous device ID. The sha2 ed25519-dalek and the tree already use.
+sha2 = "0.11"
+
+[features]
+# `license::sign`, for tests and tools that need a token the way the site
+# signs one. The app never signs.
+signing = []
 
 [target.'cfg(windows)'.dependencies]
 # App icons go to the UI as PNG. Already in the tree (Tauri's build step).
