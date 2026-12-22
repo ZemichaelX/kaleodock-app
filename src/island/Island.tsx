@@ -144,8 +144,8 @@ export interface IslandInput {
 export interface IslandControls {
   /**
    * The parts of the window the pointer may be taken on (none: nothing
-   * shows): what is drawn of the surface now and stays. `resting`: the
-   * surface is drawn where it rests, not on its way there.
+   * shows): what is drawn of the surface now and stays. `resting`:
+   * nothing of the Island is moving.
    */
   surface: (parts: Part[], resting: boolean) => Promise<void>;
   /** What the pointer did on those parts. */
@@ -946,7 +946,8 @@ export function Island({
       const target = state?.target ?? null;
       const moved = (cut: Part[], by: number) => cut.map((part) => ({ ...part, x: part.x + by }));
       let cut: Part[] = [];
-      let resting = true;
+      // At rest: nothing of the Island is moving.
+      const resting = !state || everyTrack(state).every((track) => settled(track.spring));
       const ratio = window.devicePixelRatio || 1;
       const name = (given: Part[]) =>
         physical(given, ratio)
@@ -975,8 +976,6 @@ export function Island({
             : []),
         ];
         cut = covered(now, rest);
-        // At rest, all of where it is going is drawn.
-        resting = name(cut) === name(rest);
       }
       const key = `${String(ratio)}:${String(resting)}:${name(cut)}`;
       if (!again && key === said.current) return;
@@ -1024,6 +1023,8 @@ export function Island({
       report();
       if (everyTrack(state).every((track) => settled(track.spring))) {
         state.frame = 0;
+        // At rest: said once more, as resting.
+        report();
         settle();
         return;
       }

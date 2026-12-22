@@ -264,6 +264,11 @@ describe("Island hover level", () => {
     });
     expect(level()).toBe("compact");
     expect(widest(said.at(-1)?.[0])).toBe(42);
+    // On its way back, and said to rest only once it has stopped.
+    expect(said.at(-1)?.[1]).toBe(false);
+    run(600);
+    expect(said.at(-1)).toEqual([said.at(-1)?.[0], true]);
+    expect(widest(said.at(-1)?.[0])).toBe(42);
   });
 
   it("with nothing live, no part takes the pointer", async () => {
@@ -273,7 +278,7 @@ describe("Island hover level", () => {
       await Promise.resolve();
     });
     rerender(<Island core={island} fixedNow={NOW} fixedMusic={null} />);
-    expect(buttons.surface).toHaveBeenLastCalledWith([], true);
+    expect(buttons.surface.mock.calls.at(-1)?.[0]).toEqual([]);
   });
 
   it("Music: the buttons press the app's own, and one it doesn't take is off", async () => {

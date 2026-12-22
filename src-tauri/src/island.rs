@@ -80,9 +80,21 @@ struct State {
         reason = "read by on_deactivate once the lead gives the page a way to open the panel (docs/island-panel.md)"
     )]
     closed: Option<fn(&AppHandle)>,
+    /// Whether anything of the Island is moving, as the page last said.
+    pace: Pace,
     /// The surface across and down the screen, as last logged.
     spans: Vec<(i32, i32)>,
     rows: (i32, i32),
+}
+
+/// Whether anything of the Island is moving.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+enum Pace {
+    /// On its way from one shape to another.
+    #[default]
+    Moving,
+    /// Drawn where it rests.
+    Resting,
 }
 
 /// Who has the keyboard while the panel is open.
@@ -221,7 +233,8 @@ fn place(app: &AppHandle) {
         }
         resized
     });
-    cover(true);
+    // Moving the window does not change whether the surface rests.
+    cover(with(|state| state.pace) == Some(Pace::Resting));
     if resized == Some(true)
         && let Some(shown) = with(|state| state.shown)
         && let Err(err) = IslandShown(shown).emit_to(app, LABEL)
@@ -250,6 +263,15 @@ fn cover(resting: bool) {
             info!(spans = ?across, top = rows.0, bottom = rows.1, "island: surface");
             state.spans = across;
             state.rows = rows;
+        }
+        // Once as a morph starts, once (above, or here) as it ends.
+        let pace = if resting { Pace::Resting } else { Pace::Moving };
+        if pace != state.pace {
+            state.pace = pace;
+            match pace {
+                Pace::Resting => info!("island: surface at rest"),
+                Pace::Moving => info!("island: surface on its way"),
+            }
         }
         let parts = state.surface.shape(on).to_vec();
         if let Some(sensor) = state.sensor.as_mut() {
