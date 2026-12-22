@@ -6,6 +6,7 @@ pub mod activity;
 pub mod bluetooth;
 pub mod capacity;
 pub mod claude;
+pub mod clips;
 pub mod com;
 pub mod cover;
 pub mod disks;

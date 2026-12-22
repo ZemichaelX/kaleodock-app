@@ -431,6 +431,39 @@ export interface Found {
 export type WebSearch = "google" | "bing" | "duckDuckGo";
 
 /** What nothing else in the app does yet: the lock screen, sleep, emptying the clipboard, a File Explorer window. */
+/** Something the user copied (src-tauri/src/local/clips): the start of its text. */
+export interface Clip {
+  id: number;
+  text: string;
+  /** There is more than the text here. */
+  cut: boolean;
+  at: number;
+  pinned: boolean;
+}
+
+/** Clipboard history, the last one first. The core keeps it in memory only. */
+export interface Clips {
+  paused: boolean;
+  /** How many there are, found or not. */
+  kept: number;
+  /** No more can be pinned. */
+  full: boolean;
+  clips: readonly Clip[];
+}
+
+export interface ClipsCore {
+  /** The ones with all the words of `search` in them. */
+  read: (search: string) => Promise<Clips | null>;
+  /** Hears that something was copied, pinned, paused or cleared. */
+  listen: (hear: () => void) => Promise<() => void>;
+  /** Puts one back on the clipboard; false when it can't. */
+  copy: (id: number) => Promise<boolean>;
+  pin: (id: number, pinned: boolean) => void;
+  pause: (paused: boolean) => void;
+  /** Forgets all of them, the pinned ones too. */
+  clear: () => void;
+}
+
 export type OneShot = "lock" | "sleep" | "forget" | "explorer";
 
 /** A file that isn't as in the last commit; no lines for a picture. */
@@ -646,6 +679,7 @@ export interface LocalCore {
   /** False when Windows didn't take it. */
   oneShot?: (act: OneShot) => Promise<boolean>;
   emptyBin?: () => void;
+  clips?: ClipsCore;
   /** Whether the microphone is off for every app; null inside without one. */
   mic?: {
     read: () => Promise<{ muted: boolean | null }>;

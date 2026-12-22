@@ -21,6 +21,7 @@ import { useCapacity, wearOf } from "./capacity";
 import { useDisks } from "./disks";
 import { heatText, useGpu } from "./gpu";
 import { megaText } from "./sizes";
+import { clipOf, useClips } from "./clips";
 import { headphonesOf, padsOf, useDevices } from "./devices";
 import { eveningStore, nightsOf } from "./evening";
 import { eyeDay, eyeStore } from "./eyes";
@@ -796,6 +797,27 @@ function RecentTile({ calendar, core, frame, now: fixedNow }: TileProps) {
   });
 }
 
+/** The last thing copied; a press pauses it, or starts it again. */
+function ClipsTile({ core, frame }: TileProps) {
+  const clips = useClips(core, "", undefined);
+  const last = clips?.clips[0];
+  const what = last && clipOf(last.text);
+  const paused = clips?.paused === true;
+  const words = paused ? "Paused" : (what?.words ?? "Nothing copied");
+  return frame({
+    label: paused ? "Clipboard history is paused. Press to resume" : `Clipboard history, ${last ? `last copied: ${words}` : "nothing copied yet"}. Press to pause`,
+    onPress: () => {
+      if (clips) core.clips?.pause(!paused);
+    },
+    children: (
+      <>
+        {what && "colour" in what && !paused ? <span className="kl-swatch kl-clip-colour" style={{ background: what.colour }} /> : <Glyph name={paused ? "pause" : "clipboard-list"} size={20} />}
+        <span className="dock-w-label kl-tile-device">{words}</span>
+      </>
+    ),
+  });
+}
+
 /** How many buttons a tile with several has room for. */
 const BUTTONS = 3;
 
@@ -1017,6 +1039,7 @@ const TILES = {
   devServers: DevServersTile,
   portMonitor: PortsTile,
   claudeCode: ClaudeTile,
+  clipboardHistory: ClipsTile,
 } satisfies Record<string, (props: TileProps) => ReactNode>;
 
 export type LocalKind = keyof typeof TILES;
