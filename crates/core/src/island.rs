@@ -8,21 +8,32 @@
 //! Two parts take turns. While the pointer is elsewhere, the window lets
 //! it through and a [`Sensor`] watches the surface's parts on screen.
 //! When the pointer comes onto them, the window takes the pointer and the
-//! page sees it; the page then says, with each change, which parts the
-//! surface covers and whether the pointer is still on them. When it has
-//! left, the window lets the pointer through again and the sensor watches.
+//! page sees it.
+//!
+//! The window never keeps the pointer on the page's word alone. A page can
+//! hang or reload, and a window that still took the pointer then would be
+//! an unseen strip that eats clicks. So:
+//!
+//! - the window takes the pointer only while the pointer really is on the
+//!   surface's parts: the caller reads where it is and says so with every
+//!   event ([`Pointer::hit`], [`Pointer::sensed`]);
+//! - while the window takes it, the sensor guards the rest of the window
+//!   (everything that is not the surface). The moment the pointer comes
+//!   there, the window lets it through again, without the page;
+//! - a page that leaves (a reload) has no surface until it says so again
+//!   ([`Pointer::reset`]).
 //!
 //! This file is the rule, with no Windows in it, so it is tested on any
 //! OS. `src-tauri/src/island.rs` applies what it decides.
 
 use crate::appbar::Rect;
 
-/// Watches parts of the screen for the pointer while the Island's window
-/// lets it through. The app gives the Island one (a window of its own
-/// kind that draws nothing).
+/// Watches parts of the screen for the pointer. The app gives the Island
+/// one (a window of its own kind that draws nothing).
 pub trait Sensor {
-    /// Watch `parts` (screen pixels), in place of any watched before. The
-    /// sensor says when the pointer comes onto them, once.
+    /// Watch `parts` (screen pixels), in place of any watched before, from
+    /// above the Island's own window. The sensor says when the pointer
+    /// comes onto them, once.
     fn arm(&mut self, parts: &[Rect]);
     /// Stop watching.
     fn disarm(&mut self);
@@ -35,19 +46,34 @@ pub enum Hold {
     /// is watched.
     Through,
     /// The window lets the pointer through and the sensor watches these
-    /// parts (screen pixels).
+    /// parts, the surface (screen pixels).
     Watching(Vec<Rect>),
-    /// The pointer is on the surface: the window takes it.
-    Taking,
+    /// The pointer is on the surface: the window takes it, and the sensor
+    /// guards these parts, the rest of the window (screen pixels).
+    Taking(Vec<Rect>),
 }
 
-/// Who has the Island's pointer, from what the page and the sensor say.
+/// What a sensor event meant.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sensed {
+    /// The pointer came onto the surface: the window takes it.
+    Came,
+    /// The pointer left the surface for the rest of the window: the window
+    /// lets it through again.
+    Left,
+    /// A stale event: nothing changed.
+    Nothing,
+}
+
+/// Who has the Island's pointer, from what the page, the sensor and the
+/// pointer's own place say.
 #[derive(Debug, Default)]
 pub struct Pointer {
+    /// The window on screen.
+    frame: Option<Rect>,
     /// The surface's parts, in screen pixels. Empty: nothing shows.
     parts: Vec<Rect>,
-    /// The page sees the pointer on the surface, or the sensor has just
-    /// seen it come and the page has not said otherwise yet.
+    /// The pointer is on the surface, as last checked.
     on: bool,
     /// The window is on screen.
     shown: bool,
@@ -55,20 +81,31 @@ pub struct Pointer {
 
 impl Pointer {
     /// The page's word: the surface covers `parts` (screen pixels) and the
-    /// pointer is on it (`inside`) or not.
-    pub fn hit(&mut self, parts: Vec<Rect>, inside: bool) -> Hold {
+    /// pointer is on it (`inside`) or not. `at` is where the pointer
+    /// really is: the page's `inside` counts only while that is on the
+    /// parts.
+    pub fn hit(&mut self, parts: Vec<Rect>, inside: bool, at: (i32, i32)) -> Hold {
         self.parts = parts;
-        self.on = inside;
+        self.on = inside && self.covers(at);
         self.hold()
     }
 
-    /// The sensor saw the pointer come onto the parts. The window takes
-    /// it, and the page says where it is from here on.
-    pub fn entered(&mut self) -> Hold {
-        if self.shown && !self.parts.is_empty() {
-            self.on = true;
+    /// The sensor saw the pointer come onto what it watches, and the
+    /// pointer is now at `at`. Watching the surface, that is the pointer
+    /// arriving: the window takes it. Guarding the rest of the window, it
+    /// is the pointer leaving: the window lets it through again.
+    pub fn sensed(&mut self, at: (i32, i32)) -> (Hold, Sensed) {
+        if !self.shown || self.parts.is_empty() {
+            return (self.hold(), Sensed::Nothing);
         }
-        self.hold()
+        let was = self.on;
+        self.on = self.covers(at);
+        let sensed = match (was, self.on) {
+            (false, true) => Sensed::Came,
+            (true, false) => Sensed::Left,
+            _ => Sensed::Nothing,
+        };
+        (self.hold(), sensed)
     }
 
     /// The window was shown or hidden. Hidden, nothing takes or watches
@@ -81,24 +118,76 @@ impl Pointer {
         self.hold()
     }
 
-    /// The parts moved with the window (a new work area or scale): the
-    /// same parts at their new place.
-    pub fn moved(&mut self, parts: Vec<Rect>) -> Hold {
+    /// The window is at `frame` now (a new work area or scale), with the
+    /// same parts at their new place. The pointer is not assumed to have
+    /// moved with them.
+    pub fn placed(&mut self, frame: Rect, parts: Vec<Rect>, at: (i32, i32)) -> Hold {
+        self.frame = Some(frame);
         self.parts = parts;
+        self.on = self.on && self.covers(at);
         self.hold()
+    }
+
+    /// The page left (it reloads, or went blank): it draws no surface
+    /// until it says so again.
+    pub fn reset(&mut self) -> Hold {
+        self.parts.clear();
+        self.on = false;
+        self.hold()
+    }
+
+    fn covers(&self, at: (i32, i32)) -> bool {
+        self.parts.iter().any(|part| part.contains(at.0, at.1))
     }
 
     /// What should hold now.
     #[must_use]
     pub fn hold(&self) -> Hold {
         if !self.shown || self.parts.is_empty() {
-            Hold::Through
-        } else if self.on {
-            Hold::Taking
-        } else {
-            Hold::Watching(self.parts.clone())
+            return Hold::Through;
+        }
+        match self.frame {
+            Some(frame) if self.on => Hold::Taking(outside(frame, &self.parts)),
+            _ => Hold::Watching(self.parts.clone()),
         }
     }
+}
+
+/// `frame` without `parts`, as rectangles that do not overlap: the part of
+/// the Island's window that is not its surface.
+#[must_use]
+pub fn outside(frame: Rect, parts: &[Rect]) -> Vec<Rect> {
+    let mut left = vec![frame];
+    for part in parts {
+        left = left
+            .into_iter()
+            .flat_map(|rect| without(rect, part))
+            .collect();
+    }
+    left
+}
+
+/// `rect` without `hole`: up to four rectangles (above, below, left of and
+/// right of the hole).
+fn without(rect: Rect, hole: &Rect) -> Vec<Rect> {
+    let Some(cut) = rect.intersection(hole) else {
+        return vec![rect];
+    };
+    let band = |left, top, right, bottom| Rect {
+        left,
+        top,
+        right,
+        bottom,
+    };
+    [
+        band(rect.left, rect.top, rect.right, cut.top),
+        band(rect.left, cut.bottom, rect.right, rect.bottom),
+        band(rect.left, cut.top, cut.left, cut.bottom),
+        band(cut.right, cut.top, rect.right, cut.bottom),
+    ]
+    .into_iter()
+    .filter(|piece| piece.width() > 0 && piece.height() > 0)
+    .collect()
 }
 
 /// One part of the Island's surface as the page gives it: physical pixels
@@ -211,48 +300,123 @@ mod tests {
         vec![rect(900, 16, 1100, 60)]
     }
 
+    /// The window the tests' surfaces are drawn in.
+    const FRAME: Rect = Rect {
+        left: 760,
+        top: 16,
+        right: 1240,
+        bottom: 176,
+    };
+    /// On the pill, and in the window beside it.
+    const ON: (i32, i32) = (1000, 40);
+    const BESIDE: (i32, i32) = (800, 100);
+    const AWAY: (i32, i32) = (100, 900);
+
+    /// A pointer whose window is placed and shown.
+    fn shown() -> Pointer {
+        let mut pointer = Pointer::default();
+        pointer.placed(FRAME, Vec::new(), AWAY);
+        pointer.shown(true);
+        pointer
+    }
+
+    fn area(rects: &[Rect]) -> i64 {
+        rects
+            .iter()
+            .map(|rect| i64::from(rect.width()) * i64::from(rect.height()))
+            .sum()
+    }
+
     #[test]
     fn nothing_is_watched_until_the_window_shows_a_surface() {
         let mut pointer = Pointer::default();
         assert_eq!(pointer.hold(), Hold::Through);
+        pointer.placed(FRAME, Vec::new(), AWAY);
         // The page has a surface, but the window is hidden.
-        assert_eq!(pointer.hit(pill(), false), Hold::Through);
+        assert_eq!(pointer.hit(pill(), false, AWAY), Hold::Through);
         assert_eq!(pointer.shown(true), Hold::Watching(pill()));
         // Nothing live any more: no parts.
-        assert_eq!(pointer.hit(Vec::new(), false), Hold::Through);
+        assert_eq!(pointer.hit(Vec::new(), false, AWAY), Hold::Through);
     }
 
     #[test]
     fn the_sensor_hands_the_pointer_to_the_window_and_the_page_hands_it_back() {
-        let mut pointer = Pointer::default();
-        pointer.shown(true);
-        assert_eq!(pointer.hit(pill(), false), Hold::Watching(pill()));
-        assert_eq!(pointer.entered(), Hold::Taking);
-        // The page sees it and grows: still taking, on the larger parts.
+        let mut pointer = shown();
+        assert_eq!(pointer.hit(pill(), false, AWAY), Hold::Watching(pill()));
+        let (hold, sensed) = pointer.sensed(ON);
+        assert_eq!(sensed, Sensed::Came);
+        assert_eq!(hold, Hold::Taking(outside(FRAME, &pill())));
+        // The page sees it and grows: still taking, guarding around the
+        // larger parts.
         let hover = vec![rect(810, 16, 1190, 124)];
-        assert_eq!(pointer.hit(hover.clone(), true), Hold::Taking);
+        assert_eq!(
+            pointer.hit(hover.clone(), true, ON),
+            Hold::Taking(outside(FRAME, &hover))
+        );
         // The pointer left the surface: clicks pass again, the sensor
         // watches the surface as it is now.
-        assert_eq!(pointer.hit(hover.clone(), false), Hold::Watching(hover));
+        assert_eq!(
+            pointer.hit(hover.clone(), false, AWAY),
+            Hold::Watching(hover)
+        );
+    }
+
+    #[test]
+    fn the_window_gives_the_pointer_back_without_the_page() {
+        let mut pointer = shown();
+        pointer.hit(pill(), false, AWAY);
+        assert_eq!(pointer.sensed(ON).1, Sensed::Came);
+        // The page hangs. The pointer moves off the surface, onto the rest
+        // of the window, which the sensor guards: let through at once.
+        let (hold, sensed) = pointer.sensed(BESIDE);
+        assert_eq!(sensed, Sensed::Left);
+        assert_eq!(hold, Hold::Watching(pill()));
+        // And it can come back.
+        assert_eq!(pointer.sensed(ON).1, Sensed::Came);
+    }
+
+    #[test]
+    fn the_pages_word_alone_never_takes_the_pointer() {
+        let mut pointer = shown();
+        // The page says the pointer is on the surface; it is not.
+        assert_eq!(pointer.hit(pill(), true, BESIDE), Hold::Watching(pill()));
+        assert_eq!(pointer.hit(pill(), true, AWAY), Hold::Watching(pill()));
+        // A late word from the page, after the pointer left by the guard.
+        pointer.sensed(ON);
+        pointer.sensed(BESIDE);
+        assert_eq!(pointer.hit(pill(), true, BESIDE), Hold::Watching(pill()));
+        // The surface shrank from under a pointer that stayed put.
+        pointer.sensed(ON);
+        let small = vec![rect(900, 16, 950, 60)];
+        assert_eq!(pointer.hit(small.clone(), true, ON), Hold::Watching(small));
     }
 
     #[test]
     fn a_pointer_the_page_never_saw_is_given_back() {
-        let mut pointer = Pointer::default();
-        pointer.shown(true);
-        pointer.hit(pill(), false);
-        assert_eq!(pointer.entered(), Hold::Taking);
+        let mut pointer = shown();
+        pointer.hit(pill(), false, AWAY);
+        assert_eq!(pointer.sensed(ON).1, Sensed::Came);
         // It left again before the page saw it: the page says so, with the
         // same parts, after its short wait.
-        assert_eq!(pointer.hit(pill(), false), Hold::Watching(pill()));
+        assert_eq!(pointer.hit(pill(), false, AWAY), Hold::Watching(pill()));
+    }
+
+    #[test]
+    fn a_page_that_leaves_has_no_surface() {
+        let mut pointer = shown();
+        pointer.hit(pill(), false, AWAY);
+        pointer.sensed(ON);
+        // The page reloads under the pointer.
+        assert_eq!(pointer.reset(), Hold::Through);
+        assert_eq!(pointer.sensed(ON), (Hold::Through, Sensed::Nothing));
+        // Loaded again, it says what it draws.
+        assert_eq!(pointer.hit(pill(), false, ON), Hold::Watching(pill()));
     }
 
     #[test]
     fn hiding_the_window_lets_everything_through_and_forgets_the_pointer() {
-        let mut pointer = Pointer::default();
-        pointer.shown(true);
-        pointer.hit(pill(), true);
-        assert_eq!(pointer.hold(), Hold::Taking);
+        let mut pointer = shown();
+        assert!(matches!(pointer.hit(pill(), true, ON), Hold::Taking(_)));
         // A full-screen app came to the front.
         assert_eq!(pointer.shown(false), Hold::Through);
         // Back: the pointer is not assumed to be where it was.
@@ -263,19 +427,59 @@ mod tests {
     fn a_stray_sensor_event_changes_nothing() {
         let mut pointer = Pointer::default();
         // Hidden, or with no surface, an event from the sensor is stale.
-        assert_eq!(pointer.entered(), Hold::Through);
+        assert_eq!(pointer.sensed(ON), (Hold::Through, Sensed::Nothing));
+        pointer.placed(FRAME, Vec::new(), AWAY);
         pointer.shown(true);
-        assert_eq!(pointer.entered(), Hold::Through);
-        assert_eq!(pointer.hit(pill(), false), Hold::Watching(pill()));
+        assert_eq!(pointer.sensed(ON), (Hold::Through, Sensed::Nothing));
+        assert_eq!(pointer.hit(pill(), false, AWAY), Hold::Watching(pill()));
+        // Watching, an event with the pointer elsewhere by now.
+        assert_eq!(
+            pointer.sensed(AWAY),
+            (Hold::Watching(pill()), Sensed::Nothing)
+        );
     }
 
     #[test]
     fn the_parts_follow_the_window() {
-        let mut pointer = Pointer::default();
-        pointer.shown(true);
-        pointer.hit(pill(), false);
-        let moved = vec![rect(1200, 20, 1450, 75)];
-        assert_eq!(pointer.moved(moved.clone()), Hold::Watching(moved));
+        let mut pointer = shown();
+        pointer.hit(pill(), true, ON);
+        let frame = FRAME.offset(300, 4);
+        let moved = vec![rect(1200, 20, 1400, 64)];
+        // The window moved from under the pointer.
+        assert_eq!(
+            pointer.placed(frame, moved.clone(), ON),
+            Hold::Watching(moved)
+        );
+    }
+
+    #[test]
+    fn the_guard_is_the_window_without_the_surface() {
+        // A surface with rounded ends, as the page cuts it into rows.
+        let surface = vec![
+            rect(904, 16, 1096, 18),
+            rect(901, 18, 1099, 20),
+            rect(900, 20, 1100, 56),
+            rect(901, 56, 1099, 58),
+            rect(904, 58, 1096, 60),
+        ];
+        let guard = outside(FRAME, &surface);
+        // Together they are the window, and nothing is covered twice.
+        assert_eq!(area(&guard) + area(&surface), area(&[FRAME]));
+        for (at, one) in guard.iter().enumerate() {
+            assert!(surface.iter().all(|part| one.intersection(part).is_none()));
+            assert!(
+                guard[at + 1..]
+                    .iter()
+                    .all(|other| one.intersection(other).is_none())
+            );
+            assert_eq!(one.intersection(&FRAME), Some(*one));
+        }
+        // A corner the rounding leaves open belongs to the guard.
+        assert!(guard.iter().any(|rect| rect.contains(900, 16)));
+        assert!(!guard.iter().any(|rect| rect.contains(1000, 40)));
+        // No surface: the whole window. A surface over all of it: nothing.
+        assert_eq!(outside(FRAME, &[]), vec![FRAME]);
+        assert!(outside(FRAME, &[FRAME]).is_empty());
     }
 
     #[test]

@@ -15,12 +15,21 @@
 //! it. `kaleo_core::island` holds that rule; a sensor the app gives the
 //! Island (`watch_pointer`) watches the surface meanwhile. Without one
 //! the Island only shows, as it did before it had controls.
+//!
+//! The window never keeps the pointer on the page's word alone, because a
+//! page can hang, and a recycle reloads it on purpose. Three things hold
+//! without the page: every event is checked against where the pointer
+//! really is (`popup::pointer`); while the window takes the pointer, the
+//! sensor guards the rest of the window and hands the pointer back the
+//! moment it comes there; and a page that starts to load has no surface
+//! and is not live until it says so again (`page_left`).
 
 use std::cell::RefCell;
 
 use kaleo_core::appbar::Rect;
-use kaleo_core::island::{Hold, Part, Pointer, Sensor, meeting_link, on_screen};
+use kaleo_core::island::{Hold, Part, Pointer, Sensed, Sensor, meeting_link, on_screen};
 use kaleo_core::win::{apps::shell, monitor, popup};
+use tauri::webview::PageLoadEvent;
 use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize};
 use tauri_specta::Event;
 use tracing::{info, warn};
@@ -155,11 +164,18 @@ fn place(app: &AppHandle) {
     if let Err(err) = window.set_position(PhysicalPosition::new(x, y)) {
         warn!(%err, "island: not placed");
     }
-    // The surface's parts moved with the window.
+    // The surface's parts moved with the window; the pointer did not.
+    let at = popup::pointer();
     let hold = with(|state| {
         state.frame = Some((x, y, width, height));
         let parts = on_screen(&state.parts, x, y, width, height);
-        state.pointer.moved(parts)
+        let frame = Rect {
+            left: x,
+            top: y,
+            right: x + width,
+            bottom: y + height,
+        };
+        state.pointer.placed(frame, parts, at)
     });
     if let Some(hold) = hold {
         apply(app, &hold);
@@ -181,18 +197,20 @@ pub fn watch_pointer(sensor: Box<dyn Sensor>, came: fn(&AppHandle, bool)) {
 
 /// The page's word: the surface covers `parts` (physical pixels from the
 /// window's top left; none while nothing shows) and the pointer is on it
-/// (`inside`) or not.
+/// (`inside`) or not. The window takes the pointer only if the pointer
+/// really is on those parts now.
 #[allow(
     dead_code,
     reason = "called by the island_hit command and the app's start-up, which the lead adds (docs/island-hover.md)"
 )]
 pub fn hit(parts: Vec<Part>, inside: bool) {
+    let at = popup::pointer();
     let Some((app, hold)) = with(|state| {
         let app = state.app.clone()?;
         let (left, top, width, height) = state.frame?;
         let on = on_screen(&parts, left, top, width, height);
         state.parts = parts;
-        Some((app, state.pointer.hit(on, inside)))
+        Some((app, state.pointer.hit(on, inside, at)))
     })
     .flatten() else {
         return;
@@ -200,27 +218,46 @@ pub fn hit(parts: Vec<Part>, inside: bool) {
     apply(&app, &hold);
 }
 
-/// The sensor saw the pointer come onto the surface (`pressed`: with a tap
-/// or a click): the window takes it, and the page is told, so it can open
-/// for a tap it did not see, and give the pointer back if it never sees
-/// it (it left again at once).
+/// The sensor saw the pointer come onto what it watches (`pressed`: with a
+/// tap or a click). Watching the surface, the window takes the pointer and
+/// the page is told, so it can open for a tap it did not see. Guarding the
+/// rest of the window, the pointer has left the surface: the window lets
+/// it through again at once, whatever the page is doing.
 #[allow(
     dead_code,
     reason = "called by the island_hit command and the app's start-up, which the lead adds (docs/island-hover.md)"
 )]
-pub fn pointer_entered(pressed: bool) {
-    let Some((app, hold, came)) = with(|state| {
+pub fn pointer_sensed(pressed: bool) {
+    let at = popup::pointer();
+    let Some((app, hold, sensed, came)) = with(|state| {
         let app = state.app.clone()?;
-        Some((app, state.pointer.entered(), state.came))
+        let (hold, sensed) = state.pointer.sensed(at);
+        Some((app, hold, sensed, state.came))
     })
     .flatten() else {
         return;
     };
-    let taking = hold == Hold::Taking;
     apply(&app, &hold);
-    if taking && let Some(came) = came {
+    if sensed == Sensed::Came
+        && let Some(came) = came
+    {
         came(&app, pressed);
     }
+}
+
+/// The page began to load: at start, or again after a recycle sent it
+/// away. What it drew is gone, so the window has no surface, takes no
+/// pointer and is not live until the new page says so.
+fn page_left() {
+    let Some(Some((app, hold))) = with(|state| {
+        let app = state.app.clone()?;
+        state.parts.clear();
+        Some((app, state.pointer.reset()))
+    }) else {
+        return;
+    };
+    apply(&app, &hold);
+    live(false);
 }
 
 /// The Next event's Join: opens a meeting's link in the default browser
@@ -254,14 +291,16 @@ fn apply(app: &AppHandle, hold: &Hold) {
         // No sensor: the window lets the pointer through, as it always has.
         return;
     };
-    let reach = if *hold == Hold::Taking {
+    let reach = if matches!(hold, Hold::Taking(_)) {
         Reach::Taking
     } else {
         Reach::Through
     };
     match hold {
-        Hold::Watching(parts) => sensor.arm(parts),
-        Hold::Through | Hold::Taking => sensor.disarm(),
+        // The surface, for the pointer coming; or, while the window takes
+        // the pointer, everything else of the window, for it leaving.
+        Hold::Watching(parts) | Hold::Taking(parts) => sensor.arm(parts),
+        Hold::Through => sensor.disarm(),
     }
     if reach != was
         && let Some(window) = app.get_webview_window(LABEL)
@@ -276,12 +315,15 @@ fn apply(app: &AppHandle, hold: &Hold) {
 }
 
 fn create(app: &AppHandle) {
-    let built = crate::surfaces::build(crate::surfaces::builder(
-        app,
-        LABEL,
-        "index.html?view=island",
-        "Kaleo Dock Island",
-    ));
+    let builder =
+        crate::surfaces::builder(app, LABEL, "index.html?view=island", "Kaleo Dock Island")
+            .on_page_load(|window, payload| {
+                if payload.event() == PageLoadEvent::Started {
+                    // On the main thread, where the Island's state lives.
+                    let _ = window.app_handle().run_on_main_thread(page_left);
+                }
+            });
+    let built = crate::surfaces::build(builder);
     let (window, hwnd) = match built {
         Ok(built) => built,
         Err(err) => {

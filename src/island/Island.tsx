@@ -68,7 +68,7 @@ import {
   type IslandSourcesCore,
   type Launch,
 } from "./sources";
-import { addMinute, entry, runningEntry, toggleTimer } from "./timer";
+import { readerOf, type FocusTimers } from "./timer";
 import "./Island.css";
 
 // The Island (Figma "Island 2.0" 729:74138; behaviour in docs/island-2.md
@@ -130,6 +130,12 @@ export interface IslandControls {
   quietOff: () => Promise<void>;
   /** Opens a meeting link in the default browser or app. */
   open: (link: string) => Promise<void>;
+  /**
+   * Lane 2's Focus timers, to show a paused one and to act on them (+1 min,
+   * pause). Missing until lane 2 provides them: the Timer's hover level
+   * then has no buttons.
+   */
+  timers?: FocusTimers;
 }
 
 export interface IslandCore extends IslandSourcesCore {
@@ -271,21 +277,27 @@ function useMusic(
  * fades out, and read again while the hover level holds it, so a pause
  * made there shows) and the time now, moving each second while one shows.
  */
-function useTimer(shown: boolean, held: boolean, fixedNow: number | undefined) {
+function useTimer(
+  timers: FocusTimers | undefined,
+  shown: boolean,
+  held: boolean,
+  fixedNow: number | undefined,
+) {
+  const reader = useMemo(() => readerOf(timers), [timers]);
   const [state, setState] = useState(() => {
     const now = fixedNow ?? Date.now();
-    const found = runningEntry(now);
+    const found = reader.runningEntry(now);
     return { now, running: found, last: found };
   });
   const read = useCallback(() => {
     const now = fixedNow ?? Date.now();
-    const found = runningEntry(now);
+    const found = reader.runningEntry(now);
     setState((was) => ({
       now,
       running: found,
-      last: found ?? (was.last ? (entry(was.last.id, now) ?? was.last) : null),
+      last: found ?? (was.last ? (reader.entry(was.last.id, now) ?? was.last) : null),
     }));
-  }, [fixedNow]);
+  }, [reader, fixedNow]);
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
       if (event.key === null || isFocusKey(event.key)) read();
@@ -494,6 +506,8 @@ interface Engine {
   target: Shape | null;
   /** What was last written to each element, so nothing is written twice. */
   drawn: Map<string, string>;
+  /** The display's scale the clips were last set for: 0 before the first. */
+  ratio: number;
 }
 
 function newEngine(): Engine {
@@ -512,6 +526,7 @@ function newEngine(): Engine {
     open: false,
     target: null,
     drawn: new Map(),
+    ratio: 0,
   };
 }
 
@@ -545,7 +560,7 @@ export function Island({
   // its own time: a plug-in's 6 s, a timer paused from the Island.
   const [hold, setHold] = useState<Kind | null>(null);
   const music = useMusic(core.nowPlaying, fixedMusic);
-  const timer = useTimer(shown, hold === "timer", fixedNow);
+  const timer = useTimer(controls?.timers, shown, hold === "timer", fixedNow);
   const sources = useSources(core);
   const next = useNextEvent(core.agenda, fixedNow);
   const kind = chooseKind({
@@ -574,6 +589,13 @@ export function Island({
   const surface = useRef<HTMLDivElement>(null);
   const ghost = useRef<HTMLDivElement>(null);
   const clip = useRef<HTMLDivElement>(null);
+  /** The other three boxes of the content's clip, and what holds the content in them. */
+  const clipTopLeft = useRef<HTMLDivElement>(null);
+  const clipTopRight = useRef<HTMLDivElement>(null);
+  const clipBottomLeft = useRef<HTMLDivElement>(null);
+  const clipHold = useRef<HTMLDivElement>(null);
+  /** What holds the two bands: its top edge is the line they meet on. */
+  const split = useRef<HTMLDivElement>(null);
   /** The four copies of the box, the two bands that hold them and each shadow's halves. */
   const pieces = useRef<Record<string, HTMLElement | null>>({});
   const layers = useRef<Record<Level, Partial<Record<Kind, HTMLDivElement | null>>>>({
@@ -589,7 +611,7 @@ export function Island({
     (
       key: string,
       element: HTMLElement | null | undefined,
-      property: "transform" | "opacity" | "clipPath" | "borderRadius",
+      property: "transform" | "opacity" | "borderRadius",
       value: string,
     ) => {
       const state = engine.current;
@@ -613,18 +635,32 @@ export function Island({
     const radius = `${String(Math.round(drawnRadius(shape) * 100) / 100)}px`;
     const left = HALF - shape.width / 2;
     const right = shape.width / 2 - STAGE.width;
-    // The line between the bands sits on a whole screen pixel: on half a
-    // pixel both bands would draw it, and a line would show.
     const ratio = window.devicePixelRatio || 1;
+    // The line between the bands, on a whole screen pixel. Each band's
+    // clip stops a quarter of a screen pixel short of it (Island.css), so
+    // however the browser rounds a clip's edge, the top band ends on the
+    // row above the line and the bottom band starts on the row below:
+    // no row is drawn by both, which would show as a line.
     const middle = Math.round((shape.height / 2) * ratio) / ratio;
-    const drop = shape.height - STAGE.height;
+    if (state.ratio !== ratio) {
+      state.ratio = ratio;
+      surface.current?.style.setProperty("--island-nudge", `${String(0.25 / ratio)}px`);
+    }
     const at = pieces.current;
-    draw("band.top", at["band.top"], "clipPath", `inset(-64px -64px ${String(STAGE.height - middle)}px -64px)`);
-    draw("band.bottom", at["band.bottom"], "clipPath", `inset(${String(middle)}px -64px -64px -64px)`);
-    draw("top.left", at["top.left"], "transform", `translate(${String(left)}px, 0px)`);
-    draw("top.right", at["top.right"], "transform", `translate(${String(right)}px, 0px)`);
-    draw("bottom.left", at["bottom.left"], "transform", `translate(${String(left)}px, ${String(drop)}px)`);
-    draw("bottom.right", at["bottom.right"], "transform", `translate(${String(right)}px, ${String(drop)}px)`);
+    // The bands' clips never change: they meet on the split's own top
+    // edge, and the split moves to the surface's middle line. Each copy
+    // is moved back by as much, so its own edge stays where it belongs:
+    // the top copies' top on the window's, the bottom copies' bottom on
+    // the surface's.
+    const up = -middle;
+    const down = shape.height - STAGE.height - middle;
+    draw("split", split.current, "transform", `translateY(${String(middle)}px)`);
+    draw("top.left", at["top.left"], "transform", `translate(${String(left)}px, ${String(up)}px)`);
+    draw("top.right", at["top.right"], "transform", `translate(${String(right)}px, ${String(up)}px)`);
+    draw("bottom.left", at["bottom.left"], "transform", `translate(${String(left)}px, ${String(down)}px)`);
+    draw("bottom.right", at["bottom.right"], "transform", `translate(${String(right)}px, ${String(down)}px)`);
+    // The one thing here that is not a transform or an opacity: see the
+    // note on the radius in docs/island-hover.md.
     for (const piece of ["top.left", "top.right", "bottom.left", "bottom.right"])
       draw(piece, at[piece], "borderRadius", radius);
     const shares = shadowShares(shape.height);
@@ -650,13 +686,19 @@ export function Island({
           radius: shape.height >= old.height ? shape.radius : old.radius,
         }
       : shape;
-    const side = HALF - cover.width / 2;
-    draw(
-      "clip",
-      clip.current,
-      "clipPath",
-      `inset(0px ${String(side)}px ${String(STAGE.height - cover.height)}px ${String(side)}px round ${String(Math.round(drawnRadius(cover) * 100) / 100)}px)`,
-    );
+    // The content's clip is four boxes of the window's size, one in the
+    // other, that never change. Each has one round corner and is moved so
+    // that corner is the surface's: what all four leave is the surface's
+    // shape. The content is then moved back to where it was. Whole screen
+    // pixels, so text is never drawn between two.
+    const side = Math.round((HALF - cover.width / 2) * ratio) / ratio;
+    const under = Math.round((STAGE.height - cover.height) * ratio) / ratio;
+    const move = (x: number, y: number) => `translate(${String(x)}px, ${String(y)}px)`;
+    draw("clip", clip.current, "transform", move(-side, -under));
+    draw("clip.tl", clipTopLeft.current, "transform", move(2 * side, under));
+    draw("clip.tr", clipTopRight.current, "transform", move(-2 * side, 0));
+    draw("clip.bl", clipBottomLeft.current, "transform", move(2 * side, -under));
+    draw("clip.hold", clipHold.current, "transform", move(-side, under));
     for (const each of LEVELS) {
       for (const kindOf of KINDS) {
         draw(
@@ -965,12 +1007,15 @@ export function Island({
 
   const timerId = (timer.running ?? timer.last)?.id ?? null;
   const readTimer = timer.read;
+  const timers = controls?.timers;
   const actions: HoverActions = useMemo(() => {
-    const act = (timerAction: (id: number, now: number) => void) => () => {
-      if (timerId === null) return;
-      timerAction(timerId, fixedNow ?? Date.now());
-      readTimer();
-    };
+    const act = (timerAction: ((id: number, now: number) => void) | undefined) =>
+      timerAction && timerId !== null
+        ? () => {
+            timerAction(timerId, fixedNow ?? Date.now());
+            readTimer();
+          }
+        : undefined;
     return {
       media: controls
         ? (button) => {
@@ -982,8 +1027,8 @@ export function Island({
             void controls.seek?.(positionMs).catch(() => undefined);
           }
         : undefined,
-      addMinute: act(addMinute),
-      toggleTimer: act(toggleTimer),
+      addMinute: act(timers?.addMinute),
+      toggleTimer: act(timers?.toggle),
       quietOff: controls
         ? () => {
             void controls.quietOff().catch(() => undefined);
@@ -995,7 +1040,7 @@ export function Island({
           }
         : undefined,
     };
-  }, [controls, timerId, fixedNow, readTimer]);
+  }, [controls, timers, timerId, fixedNow, readTimer]);
 
   // The last of each transient stays drawn while it fades out.
   const charge = sources.charge.now ?? sources.charge.last;
@@ -1095,42 +1140,53 @@ export function Island({
             ))}
           </div>
         ))}
-        {(["top", "bottom"] as const).map((edge) => (
-          <div key={edge} className="island-band" ref={piece(`band.${edge}`)}>
-            {(["left", "right"] as const).map((side) => (
-              <div key={side} className={`island-half island-half-${side}`}>
-                <div
-                  className="island-body kd-glass"
-                  data-edge={edge}
-                  ref={piece(`${edge}.${side}`)}
-                />
-              </div>
-            ))}
-          </div>
-        ))}
+        <div className="island-split" ref={split}>
+          {(["top", "bottom"] as const).map((edge) => (
+            <div key={edge} className="island-band" data-edge={edge}>
+              {(["left", "right"] as const).map((side) => (
+                <div key={side} className={`island-half island-half-${side}`}>
+                  <div
+                    className="island-body kd-glass"
+                    data-edge={edge}
+                    ref={piece(`${edge}.${side}`)}
+                  />
+                </div>
+              ))}
+            </div>
+          ))}
+        </div>
       </div>
       <div className="island-ghost kd-glass kd-glass-drop" ref={ghost} />
-      <div className="island-clip" ref={clip}>
-        {LEVELS.map((each) =>
-          KINDS.map((kindOf) =>
-            contents[each][kindOf] === null ? null : (
-              <div
-                key={`${each}.${kindOf}`}
-                className="island-content"
-                data-level={each}
-                data-kind={kindOf}
-                data-live={level === each && kind === kindOf}
-                data-playing={kindOf === "music" ? view?.playing : undefined}
-                aria-hidden={!(level === each && kind === kindOf)}
-                ref={(element) => {
-                  layers.current[each][kindOf] = element;
-                }}
-              >
-                {contents[each][kindOf]}
+      <div className="island-clip" data-corner="bottom-right" ref={clip}>
+        <div className="island-clip" data-corner="top-left" ref={clipTopLeft}>
+          <div className="island-clip" data-corner="top-right" ref={clipTopRight}>
+            <div className="island-clip" data-corner="bottom-left" ref={clipBottomLeft}>
+              <div className="island-clip-hold" ref={clipHold}>
+            {LEVELS.map((each) =>
+              KINDS.map((kindOf) =>
+                contents[each][kindOf] === null ? null : (
+                  <div
+                    key={`${each}.${kindOf}`}
+                    className="island-content"
+                    data-level={each}
+                    data-kind={kindOf}
+                    data-live={level === each && kind === kindOf}
+                    data-playing={kindOf === "music" ? view?.playing : undefined}
+                    aria-hidden={!(level === each && kind === kindOf)}
+                    ref={(element) => {
+                      layers.current[each][kindOf] = element;
+                    }}
+                  >
+                    {contents[each][kindOf]}
+                  </div>
+                ),
+              ),
+            )}
+      
               </div>
-            ),
-          ),
-        )}
+            </div>
+          </div>
+        </div>
       </div>
       <span className="island-status" role="status" aria-live="polite">
         {announce}

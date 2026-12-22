@@ -159,7 +159,11 @@ describe("Island", () => {
       ".island-half-left .island-body",
     );
     // jsdom lays nothing out: the content measures 0, so the pill opens to its 44 px minimum.
-    expect(pill?.style.transform).toBe("translate(218px)");
+    // 218 in from the left; up by the 22 the split sits down at, so its top stays on the window's.
+    expect(pill?.style.transform).toBe("translate(218px, -22px)");
+    expect(document.querySelector<HTMLElement>(".island-split")?.style.transform).toBe(
+      "translateY(22px)",
+    );
     flushFrames();
     expect(frames).toHaveLength(0);
     expect(

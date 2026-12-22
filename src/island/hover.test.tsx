@@ -2,10 +2,11 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { NowPlayingView, TrayView } from "../ipc/bindings";
 import type { AgendaEvent } from "../widgets/agenda";
-import { fresh, keyOf, left, load, running, start } from "../widgets/focus";
+import { fresh, keyOf, left, pause, running, start, type Focus } from "../widgets/focus";
 import { chargeDetail, hasTimeline, meetingLink, placeOf } from "./hover";
 import { Island, shadowShares, type IslandControls, type IslandCore } from "./Island";
 import { contains, HOVER_MUSIC, parts, physical, STAGE } from "./shape";
+import type { FocusTimers } from "./timer";
 
 const NOW = Date.parse("2026-12-22T09:00:00Z");
 
@@ -30,6 +31,28 @@ function tray(quiet = false): TrayView {
     clock: { locale: "en-GB", hour12: false, seconds: false },
     quiet: { on: quiet, windows: true, pending: false },
     order: [],
+  };
+}
+
+/**
+ * Lane 2's Focus timers as the app will hand them over, kept here in
+ * memory: one widget's timer, which the Island reads and acts on.
+ */
+function focusTimers(id: number, first: Focus) {
+  let focus = first;
+  const entry = () => ({ id, focus });
+  return {
+    now: () => focus,
+    timers: {
+      runningEntry: () => (running(focus) ? entry() : null),
+      entry: (wanted) => (wanted === id ? entry() : null),
+      addMinute: (wanted) => {
+        if (wanted === id) focus = { ...focus, left: focus.left + 60_000 };
+      },
+      toggle: (wanted, now) => {
+        if (wanted === id) focus = running(focus) ? pause(focus, now) : start(focus, now);
+      },
+    } satisfies FocusTimers,
   };
 }
 
@@ -301,19 +324,19 @@ describe("Island hover level", () => {
   });
 
   it("Timer: +1 min adds a minute, and pause keeps it there to start again", async () => {
-    window.localStorage.setItem(keyOf(4), JSON.stringify(start(fresh(NOW), NOW - 6 * 60_000 - 36_000)));
-    const { island } = core();
-    await hovered(island);
+    const focus = focusTimers(4, start(fresh(NOW), NOW - 6 * 60_000 - 36_000));
+    const { island, buttons } = core();
+    await hovered({ ...island, controls: { ...buttons, timers: focus.timers } });
     expect(live().getByText("18:24")).toBeTruthy();
     fireEvent.click(live().getByRole("button", { name: "+1 min" }));
     expect(live().getByText("19:24")).toBeTruthy();
-    expect(left(load(4, NOW), NOW)).toBe(19 * 60_000 + 24_000);
+    expect(left(focus.now(), NOW)).toBe(19 * 60_000 + 24_000);
     fireEvent.click(live().getByRole("button", { name: "Pause timer" }));
-    expect(running(load(4, NOW))).toBe(false);
+    expect(running(focus.now())).toBe(false);
     // Still there, paused, while the hover level is open.
     expect(screen.getByRole("group").getAttribute("data-kind")).toBe("timer");
     fireEvent.click(live().getByRole("button", { name: "Resume timer" }));
-    expect(running(load(4, NOW))).toBe(true);
+    expect(running(focus.now())).toBe(true);
     fireEvent.click(live().getByRole("button", { name: "Pause timer" }));
     // The pointer leaves: a paused timer is not live, and the Island closes.
     pointer(240, 150);
@@ -321,6 +344,17 @@ describe("Island hover level", () => {
       vi.advanceTimersByTime(250);
     });
     expect(screen.getByRole("group").getAttribute("data-kind")).toBe("none");
+  });
+
+  it("Timer without lane 2's timers: the running one shows, with no buttons and nothing written", async () => {
+    const stored = JSON.stringify(start(fresh(NOW), NOW - 6 * 60_000 - 36_000));
+    window.localStorage.setItem(keyOf(4), stored);
+    const { island } = core();
+    await hovered(island);
+    expect(live().getByText("18:24")).toBeTruthy();
+    expect(live().queryByRole("button", { name: "+1 min" })).toBeNull();
+    expect(live().queryByRole("button", { name: "Pause timer" })).toBeNull();
+    expect(window.localStorage.getItem(keyOf(4))).toBe(stored);
   });
 
   it("Do Not Disturb: Turn off asks the core", async () => {

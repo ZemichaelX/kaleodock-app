@@ -24,13 +24,33 @@
 }
 
 /* The surface is four copies of one glass box, each showing a corner of
-   it. Two bands split it at its middle line (a clip the page moves with
-   the height); in each, two halves are clipped at the centre line. The
-   clips cut only between the copies, so nothing outside them is lost. */
+   it. Two bands split it at its middle line; in each, two halves are
+   clipped at the centre line. The clips cut only between the copies, so
+   nothing outside them is lost, and none of them ever changes: the bands
+   meet on the split's top edge, and the page moves the split to the
+   middle line and the copies to their corners, by transform alone. */
+.island-split,
 .island-band,
 .island-shadow {
   position: absolute;
   inset: 0;
+}
+
+.island-split {
+  will-change: transform;
+}
+
+/* Each clip stops a quarter of a screen pixel short of the line
+   (--island-nudge, set by the page for the display's scale). A browser
+   rounds a clip's edge to whole pixels, outward or to the nearest, and a
+   line that is a hair off a whole pixel (175%, or a custom scale) would
+   otherwise put one row in both bands: a visible line. */
+.island-band[data-edge="top"] {
+  clip-path: inset(-512px -64px calc(100% + var(--island-nudge, 0.25px)) -64px);
+}
+
+.island-band[data-edge="bottom"] {
+  clip-path: inset(var(--island-nudge, 0.25px) -64px -512px -64px);
 }
 
 .island-half {
@@ -105,10 +125,37 @@
   pointer-events: none;
 }
 
-/* Every content layer sits under one clip that follows the surface. */
-.island-clip {
+/* Every content layer sits under one clip that follows the surface: four
+   boxes of the window's size, one in the other, each with one round
+   corner. The page moves each so that its round corner is the surface's,
+   and the layers back to where they were: transforms only, and no clip
+   ever changes. The corners are as round as the roundest surface (32), so
+   the clip is never outside a surface that is still on its way there. */
+.island-clip,
+.island-clip-hold {
   position: absolute;
   inset: 0;
+  will-change: transform;
+}
+
+.island-clip {
+  overflow: clip;
+}
+
+.island-clip[data-corner="bottom-right"] {
+  border-bottom-right-radius: 32px;
+}
+
+.island-clip[data-corner="top-left"] {
+  border-top-left-radius: 32px;
+}
+
+.island-clip[data-corner="top-right"] {
+  border-top-right-radius: 32px;
+}
+
+.island-clip[data-corner="bottom-left"] {
+  border-bottom-left-radius: 32px;
 }
 
 .island-content {
