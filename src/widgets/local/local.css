@@ -2089,14 +2089,14 @@ button.kl-swatch:focus-visible {
   padding-inline: 12px;
 }
 
-.kl-pair {
+.kl-graded {
   display: flex;
   align-items: center;
   gap: 8px;
   min-width: 0;
 }
 
-.kl-pair:last-child {
+.kl-graded:last-child {
   flex: none;
 }
 
