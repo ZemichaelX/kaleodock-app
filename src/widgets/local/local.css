@@ -2238,7 +2238,7 @@ button.kl-swatch:focus-visible {
   gap: 4px;
 }
 
-.kl-ends {
+.kl-halves {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 8px;
