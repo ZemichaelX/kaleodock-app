@@ -40,7 +40,7 @@ git apply docs/requests/notifications.patch
 | `crates/core/Cargo.toml` | `windows` features `ApplicationModel`, `Foundation_Collections`, `UI_Notifications`, `UI_Notifications_Management`. No new crate. |
 | `crates/core/src/win/notifications.rs` (new), `win/mod.rs` | `WindowsListener`: access, read, remove one, clear. No `unsafe`. |
 | `src-tauri/src/lib.rs` | `mod notifications;` |
-| `src-tauri/src/app.rs` | `notifications::start(...)` after `island::start`. Its `tell` only logs for now. |
+| `src-tauri/src/app.rs` | `start_notifications`, a function of its own, and one line that calls it after `island::start`. Its `tell` only logs for now. |
 
 With it applied: `cargo clippy -D warnings` (Windows and Linux targets) and `cargo test --workspace` pass. The WinRT calls are type-checked for Windows. They have not run on Windows.
 

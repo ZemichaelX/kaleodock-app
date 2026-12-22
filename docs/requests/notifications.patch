@@ -151,21 +151,33 @@ index 0000000..0e6d567
 +    }
 +}
 diff --git a/src-tauri/src/app.rs b/src-tauri/src/app.rs
-index 39af772..e2113d1 100644
+index 39af772..4957f67 100644
 --- a/src-tauri/src/app.rs
 +++ b/src-tauri/src/app.rs
-@@ -316,6 +316,14 @@ fn build_and_run(
+@@ -264,6 +264,18 @@ fn warm_up() -> ExitCode {
+     }
+ }
+ 
++/// Starts Kaleo's own notifications and the bell's list. Until the list
++/// and the toast have their window and their IPC, a change is only
++/// counted in the log.
++#[cfg(windows)]
++fn start_notifications(app: &tauri::AppHandle) {
++    crate::notifications::start(
++        app,
++        |_, told| tracing::debug!(?told, "notifications: changed"),
++        Some(Box::new(kaleo_core::win::notifications::WindowsListener)),
++    );
++}
++
+ fn build_and_run(
+     taskbar: &SharedTaskbar,
+     dock_settings: DockSettings,
+@@ -316,6 +328,7 @@ fn build_and_run(
              crate::now_playing::attach(app.handle());
              crate::widgets::start(app.handle(), widgets);
              crate::island::start(app.handle());
-+            // Kaleo's own notifications and the bell's list. Until the list
-+            // and the toast have their window and their IPC, a change is
-+            // only counted in the log.
-+            crate::notifications::start(
-+                app.handle(),
-+                |_, told| tracing::debug!(?told, "notifications: changed"),
-+                Some(Box::new(kaleo_core::win::notifications::WindowsListener)),
-+            );
++            start_notifications(app.handle());
              crate::calendar::start(app.handle());
              dock::start(app.handle(), setup_taskbar, dock_settings, watchdog)?;
              startup::mark("setup_done");
