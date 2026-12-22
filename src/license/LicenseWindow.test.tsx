@@ -68,6 +68,20 @@ async function activate(key: string) {
 }
 
 describe("LicenseWindow", () => {
+  it("has the cursor in the key box as soon as the box shows", () => {
+    const { unmount } = render(
+      <LicenseWindow core={fakeCore(trial)} view={trial} />,
+    );
+    expect(document.activeElement).toBe(screen.getByLabelText("License key"));
+    unmount();
+
+    // The trial over: the box comes with "Enter key", and so does the cursor.
+    render(<LicenseWindow core={fakeCore(ended)} view={ended} />);
+    expect(document.activeElement).toBe(document.body);
+    fireEvent.click(screen.getByRole("button", { name: "Enter key" }));
+    expect(document.activeElement).toBe(screen.getByLabelText("License key"));
+  });
+
   it("shows the trial's days, the meter and the key field", () => {
     const core = fakeCore(trial);
     render(<LicenseWindow core={core} view={trial} />);
