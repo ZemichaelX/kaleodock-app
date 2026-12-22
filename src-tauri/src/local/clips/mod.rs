@@ -19,7 +19,8 @@ mod listen;
 
 use std::fmt;
 use std::path::PathBuf;
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError, mpsc};
+use std::time::Duration;
 
 use tracing::{info, warn};
 use zeroize::Zeroizing;
@@ -34,6 +35,8 @@ const MOST_PINNED: usize = 10;
 const ROOM: usize = 4_000_000;
 /// What the page gets of a text, in characters.
 const SHOWN: usize = 240;
+/// The most a quit waits for the files (`end`).
+const QUIT: Duration = Duration::from_millis(200);
 /// There while it is paused; always empty.
 const PAUSED: &str = "clipboard-paused";
 
@@ -197,6 +200,7 @@ fn shown(clip: &Clip) -> Shown {
 
 static HISTORY: Mutex<History> = Mutex::new(History::new());
 
+/// Held only for work in memory, never for a file: a quit waits for it.
 fn history() -> MutexGuard<'static, History> {
     HISTORY.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -227,18 +231,23 @@ pub fn wanted(app: &tauri::AppHandle, yes: bool) {
 
 /// Whether that is news.
 fn switch(yes: bool) -> bool {
-    let mut kept = history();
-    if kept.on == yes {
-        return false;
+    let paused = yes && paused_file().exists();
+    {
+        let mut kept = history();
+        if kept.on == yes {
+            return false;
+        }
+        *kept = History {
+            on: yes,
+            paused,
+            ..History::new()
+        };
     }
     if yes {
-        kept.on = true;
-        kept.paused = paused_file().exists();
         // From the last time, if a page crashed after the last copy.
         dumps::delete(&dumps::folder());
-        info!(paused = kept.paused, "clipboard history: on");
+        info!(paused, "clipboard history: on");
     } else {
-        *kept = History::new();
         forget_pause();
         dumps::delete(&dumps::folder());
         info!("clipboard history: off, the texts are forgotten");
@@ -309,12 +318,25 @@ pub fn clear() {
 
 /// The app ends: what is in memory is overwritten before Windows gets it
 /// back. Nothing is kept from here on; the pause stays for the next start.
+/// A quit waits for this, so a slow disk gets [`QUIT`] and no more; a dump
+/// that stays goes when a widget is next out.
 pub fn end() {
-    let mut kept = history();
-    if kept.on {
-        *kept = History::new();
-        dumps::delete(&dumps::folder());
+    let was = std::mem::take(&mut *history());
+    if was.on && !within(QUIT, || dumps::delete(&dumps::folder())) {
+        warn!("clipboard history: crash dumps not looked through in time");
     }
+}
+
+/// Runs `work` on a thread of its own; whether it was done in time.
+fn within(most: Duration, work: impl FnOnce() + Send + 'static) -> bool {
+    let (done, wait) = mpsc::sync_channel(1);
+    let started = std::thread::Builder::new()
+        .name("clips end".into())
+        .spawn(move || {
+            work();
+            let _ = done.send(());
+        });
+    started.is_ok() && wait.recv_timeout(most).is_ok()
 }
 
 /// What WebView2 leaves when a page crashes.
@@ -376,6 +398,16 @@ mod tests {
             .into_iter()
             .map(|clip| clip.text)
             .collect()
+    }
+
+    #[test]
+    fn a_slow_disk_does_not_hold_a_quit() {
+        let (let_go, held) = mpsc::channel::<()>();
+        assert!(!within(Duration::from_millis(20), move || {
+            let _ = held.recv();
+        }));
+        drop(let_go);
+        assert!(within(Duration::from_secs(5), || ()));
     }
 
     #[test]
