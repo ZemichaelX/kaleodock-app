@@ -29,6 +29,16 @@
 //! pointer comes there. A press that reaches that net is not passed on;
 //! the log says the net was used.
 //!
+//! A finger never makes the Island's window take the pointer. A tap on the
+//! surface is told as a tap, with its place, and the Island's page does
+//! what was tapped; the window stays click-through, so a tap beside the
+//! Island always reaches the window behind. (Windows gives a touch to its
+//! window before any hook sees it, so letting go in time is not possible
+//! for a finger: the window must not be holding on in the first place.)
+//!
+//! The hook sees every mouse event on the PC while it is in, so nothing
+//! from it is ever logged but that it was put in and taken out.
+//!
 //! Why not `TrackMouseEvent` and `WM_MOUSELEAVE` on the Island's window:
 //! the pointer over it belongs to the web view's own windows, in another
 //! process, and a leave is only told to the thread that owns the window
@@ -39,10 +49,11 @@ use std::cell::{Cell, RefCell};
 use windows::Win32::Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, CreateWindowExW, DefWindowProcW, DestroyWindow, HC_ACTION, HHOOK, LWA_ALPHA,
-    MSLLHOOKSTRUCT, RegisterClassW, SetLayeredWindowAttributes, SetWindowsHookExW,
-    UnhookWindowsHookEx, WH_MOUSE_LL, WM_LBUTTONDOWN, WM_MBUTTONDOWN, WM_MOUSEMOVE, WM_RBUTTONDOWN,
-    WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    CallNextHookEx, CreateWindowExW, DefWindowProcW, DestroyWindow, GetMessageExtraInfo, HC_ACTION,
+    HHOOK, LWA_ALPHA, MSLLHOOKSTRUCT, RegisterClassW, SetLayeredWindowAttributes,
+    SetWindowsHookExW, UnhookWindowsHookEx, WH_MOUSE_LL, WM_LBUTTONDOWN, WM_MBUTTONDOWN,
+    WM_MOUSEMOVE, WM_RBUTTONDOWN, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    WS_EX_TOPMOST, WS_POPUP,
 };
 use windows::core::w;
 
@@ -57,10 +68,28 @@ use crate::island::Sensor;
 /// the mouse hook, so it must return at once.
 pub type OnEnter = fn(at: (i32, i32), pressed: bool);
 
+/// A finger tapped the watched surface at `at` (screen pixels). The
+/// Island's window does not take the pointer for it.
+pub type OnTap = fn(at: (i32, i32));
+
+/// Whether the mouse message being handled was made by Windows from a
+/// finger's touch (not a mouse, and not a pen, which hovers like one).
+fn from_touch() -> bool {
+    // Windows marks such messages: the top 24 bits say "from touch or
+    // pen", and bit 7 says touch.
+    const SIGNATURE: isize = 0xFF51_5700;
+    const MASK: isize = 0xFFFF_FF00;
+    const TOUCH: isize = 0x80;
+    // SAFETY: no arguments; reads the current message's extra information.
+    let extra = unsafe { GetMessageExtraInfo() }.0;
+    extra & MASK == SIGNATURE && extra & TOUCH != 0
+}
+
 thread_local! {
     // The window procedure and the hook have no user-data pointer, so
     // their state lives on the thread that made them (the UI thread).
     static ON_ENTER: Cell<Option<OnEnter>> = const { Cell::new(None) };
+    static ON_TAP: Cell<Option<OnTap>> = const { Cell::new(None) };
     /// Where the pointer was when the sensor was last armed. Windows sends
     /// a mouse move to a window that appears under a pointer at rest; a
     /// move from that same spot is not the pointer arriving.
@@ -85,6 +114,17 @@ unsafe extern "system" fn sensor_proc(
     lparam: LPARAM,
 ) -> LRESULT {
     let press = matches!(msg, WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN);
+    let guarding = SURFACE.with_borrow(|surface| !surface.is_empty());
+    if (msg == WM_MOUSEMOVE || press) && !guarding && from_touch() {
+        // A finger on the surface: told as a tap, and the Island's window
+        // takes nothing.
+        if msg == WM_LBUTTONDOWN
+            && let Some(on_tap) = ON_TAP.get()
+        {
+            on_tap(popup::pointer());
+        }
+        return LRESULT(0);
+    }
     if msg == WM_MOUSEMOVE || press {
         let here = popup::pointer();
         if (press || AT_ARM.get() != Some(here))
@@ -92,7 +132,6 @@ unsafe extern "system" fn sensor_proc(
         {
             // The move that follows belongs to the window that takes over.
             AT_ARM.set(Some(here));
-            let guarding = SURFACE.with_borrow(|surface| !surface.is_empty());
             if guarding {
                 // No place in the log.
                 tracing::warn!(
@@ -141,7 +180,7 @@ impl PointerSensor {
     ///
     /// # Errors
     /// Windows refused the window.
-    pub fn create(on_enter: OnEnter) -> windows::core::Result<Self> {
+    pub fn create(on_enter: OnEnter, on_tap: OnTap) -> windows::core::Result<Self> {
         // SAFETY: no arguments; the module handle of our own exe.
         let instance = unsafe { GetModuleHandleW(None) }?;
         let class_name = w!("KaleoDockSensor");
@@ -178,6 +217,7 @@ impl PointerSensor {
         // window takes the pointer and shows nothing.
         unsafe { SetLayeredWindowAttributes(hwnd, COLORREF(0), 1, LWA_ALPHA) }?;
         ON_ENTER.set(Some(on_enter));
+        ON_TAP.set(Some(on_tap));
         Ok(sensor)
     }
 }
@@ -206,6 +246,19 @@ impl PointerSensor {
         popup::show(self.hwnd);
     }
 
+    /// Puts the hook in. `false`: Windows refused.
+    fn hook(&mut self) -> bool {
+        // SAFETY: the module of this process; no reference is kept.
+        let module = unsafe { GetModuleHandleW(None) }.ok();
+        self.hook = module.and_then(|module| {
+            // SAFETY: `on_mouse` matches HOOKPROC and lives for the
+            // program.
+            unsafe { SetWindowsHookExW(WH_MOUSE_LL, Some(on_mouse), Some(HINSTANCE(module.0)), 0) }
+                .ok()
+        });
+        self.hook.is_some()
+    }
+
     /// Takes the hook away. Also called from inside the hook's own call,
     /// which Windows allows.
     fn unhook(&mut self) {
@@ -213,6 +266,7 @@ impl PointerSensor {
         if let Some(hook) = self.hook.take() {
             // SAFETY: `hook` came from SetWindowsHookExW and is removed once.
             let _ = unsafe { UnhookWindowsHookEx(hook) };
+            tracing::info!("island: hook removed");
         }
     }
 }
@@ -229,20 +283,11 @@ impl Sensor for PointerSensor {
             kept.extend_from_slice(surface);
         });
         if self.hook.is_none() {
-            // SAFETY: the module of this process; no reference is kept.
-            let module = unsafe { GetModuleHandleW(None) }.ok();
-            let hook = module.and_then(|module| {
-                // SAFETY: `on_mouse` matches HOOKPROC and lives for the
-                // program.
-                unsafe {
-                    SetWindowsHookExW(WH_MOUSE_LL, Some(on_mouse), Some(HINSTANCE(module.0)), 0)
-                }
-                .ok()
-            });
-            if hook.is_none() {
+            if self.hook() {
+                tracing::info!("island: hook installed");
+            } else {
                 tracing::warn!("island: no mouse hook; the guard window alone watches");
             }
-            self.hook = hook;
         }
         // The net, under the hook.
         self.cover(around);
@@ -252,12 +297,31 @@ impl Sensor for PointerSensor {
         self.unhook();
         popup::hide(self.hwnd);
     }
+
+    fn restore(&mut self) {
+        // Windows takes a low-level hook out, without a word, when its
+        // thread did not answer in time. While guarding, put a new one in.
+        let Some(old) = self.hook.take() else {
+            return;
+        };
+        // SAFETY: `old` came from SetWindowsHookExW; if Windows has taken
+        // it out already this fails, which is fine.
+        let _ = unsafe { UnhookWindowsHookEx(old) };
+        if self.hook() {
+            tracing::info!("island: hook put back");
+        } else {
+            tracing::warn!(
+                "island: the mouse hook was not put back; the guard window alone watches"
+            );
+        }
+    }
 }
 
 impl Drop for PointerSensor {
     fn drop(&mut self) {
         self.unhook();
         ON_ENTER.set(None);
+        ON_TAP.set(None);
         // SAFETY: `self.hwnd` is ours and destroyed once.
         let _ = unsafe { DestroyWindow(self.hwnd) };
     }

@@ -505,6 +505,7 @@ export const events = {
 	islandPanelClosed: makeEvent<IslandPanelClosed, IslandPanelClosed>("island-panel-closed"),
 	islandPointer: makeEvent<IslandPointer, IslandPointer>("island-pointer"),
 	islandShown: makeEvent<IslandShown, IslandShown>("island-shown"),
+	islandTap: makeEvent<IslandTap, IslandTap>("island-tap"),
 	keepAwakeChanged: makeEvent<KeepAwakeChanged_Serialize, KeepAwakeChanged_Deserialize>("keep-awake-changed"),
 	keysToDock: makeEvent<KeysToDock, KeysToDock>("keys-to-dock"),
 	licenseChanged: makeEvent<LicenseChanged_Serialize, LicenseChanged_Deserialize>("license-changed"),
@@ -1168,6 +1169,16 @@ export type IslandPointer = boolean;
  *  hidden.
  */
 export type IslandShown = boolean;
+
+/**
+ *  A finger tapped the Island's surface, at (`x`, `y`) in physical pixels
+ *  from its window's top left. The window does not take the pointer for a
+ *  finger; the page does what was tapped.
+ */
+export type IslandTap = {
+	x: number,
+	y: number,
+};
 
 /**  Keep awake changed: started, stopped, ran out, an option, the charger. */
 export type KeepAwakeChanged = KeepAwakeChanged_Serialize | KeepAwakeChanged_Deserialize;

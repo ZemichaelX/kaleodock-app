@@ -294,6 +294,15 @@ pub struct IslandPanelClosed;
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, Type, Event)]
 pub struct IslandPointer(pub bool);
 
+/// A finger tapped the Island's surface, at (`x`, `y`) in physical pixels
+/// from its window's top left. The window does not take the pointer for a
+/// finger; the page does what was tapped.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, Type, Event)]
+pub struct IslandTap {
+    pub x: i32,
+    pub y: i32,
+}
+
 /// Windows' transparency effects were switched: `true` when they are off
 /// and every surface is drawn solid (surface/cover), `false` back to glass.
 /// Each page sets it on its root (`data-surface="solid"`), so whatever is on screen
@@ -3586,6 +3595,7 @@ fn events() -> tauri_specta::Events {
         IslandShown,
         IslandPointer,
         IslandPanelClosed,
+        IslandTap,
         KeepAwakeChanged,
         KeysToDock,
         NowPlayingChanged,

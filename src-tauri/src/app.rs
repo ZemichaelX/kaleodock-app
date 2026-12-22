@@ -272,17 +272,38 @@ fn warm_up() -> ExitCode {
 #[cfg(windows)]
 fn start_island(app: &tauri::AppHandle) {
     crate::island::start(app);
-    match kaleo_core::win::sensor::PointerSensor::create(crate::island::pointer_sensed) {
-        Ok(sensor) => crate::island::watch_pointer(Box::new(sensor), |app, pressed| {
-            let told = tauri_specta::Event::emit_to(
-                &crate::ipc::IslandPointer(pressed),
-                app,
-                crate::island::LABEL,
-            );
-            if let Err(err) = told {
-                tracing::warn!(%err, "island: the page was not told the pointer came");
-            }
-        }),
+    // Windows takes a low-level hook away from a thread that did not
+    // answer in time: after a stall the Island's sensor sets up again.
+    let handle = app.clone();
+    kaleo_core::win::hang::after_stall(move |_| crate::island::ui_stalled(&handle));
+    let sensor = kaleo_core::win::sensor::PointerSensor::create(
+        crate::island::pointer_sensed,
+        crate::island::pointer_tapped,
+    );
+    match sensor {
+        Ok(sensor) => crate::island::watch_pointer(
+            Box::new(sensor),
+            |app, pressed| {
+                let told = tauri_specta::Event::emit_to(
+                    &crate::ipc::IslandPointer(pressed),
+                    app,
+                    crate::island::LABEL,
+                );
+                if let Err(err) = told {
+                    tracing::warn!(%err, "island: the page was not told the pointer came");
+                }
+            },
+            |app, x, y| {
+                let told = tauri_specta::Event::emit_to(
+                    &crate::ipc::IslandTap { x, y },
+                    app,
+                    crate::island::LABEL,
+                );
+                if let Err(err) = told {
+                    tracing::warn!(%err, "island: the page was not told of a tap");
+                }
+            },
+        ),
         Err(err) => {
             tracing::warn!(%err, "island: no pointer sensor, so the Island only shows");
         }

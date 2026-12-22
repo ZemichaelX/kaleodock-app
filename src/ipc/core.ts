@@ -702,6 +702,11 @@ export const tauriIslandCore: IslandCore = {
       events.islandPointer.listen((event) => {
         listener(event.payload);
       }),
+    onTap: (listener) =>
+      events.islandTap.listen((event) => {
+        const ratio = window.devicePixelRatio || 1;
+        listener(event.payload.x / ratio, event.payload.y / ratio);
+      }),
     media: (button) => commands.pressMediaButton(button),
     volume: (percent) => commands.setVolume(percent),
     quietOff: () => commands.setQuiet(false),

@@ -29,6 +29,10 @@
 #      first press at the point, and for `left` within 250 ms. The app's
 #      log must say `island: lets the pointer through` and must not say the
 #      guard window caught the pointer (the mouse hook has to be first).
+#      The hook is only in while the window holds the pointer: the log
+#      must say `island: hook installed` and, by the time the check is
+#      judged (under a second after the window let go), `island: hook
+#      removed`. At the end as many were removed as were installed.
 # No count is ever loosened: an extra press, a missing release or a second
 # double-click fails.
 #
@@ -290,6 +294,8 @@ function Test-Point([string]$Case, $Set, $Point, [string]$Action, [bool]$Hover =
     $problems += @(Get-Problems $Action $lines $Point)
     if ($Action -eq 'left' -and $ms -gt $withinMs) { $problems += "the press reached the window behind after $ms ms (limit $withinMs)" }
     if ($Hover -and $took -and $log -notmatch 'island: lets the pointer through') { $problems += 'the log has no "lets the pointer through"' }
+    if ($Hover -and $took -and $log -notmatch 'island: hook installed') { $problems += 'the log has no "hook installed"' }
+    if ($Hover -and $took -and $log -notmatch 'island: hook removed') { $problems += 'the mouse hook was still in after the window let go' }
     if ($log -match 'the guard window caught the pointer') { $problems += 'the guard window caught the pointer: the mouse hook was not first' }
     Add-Check $Case $Point.Name $Action $problems $lines $ms
 }
@@ -429,6 +435,16 @@ try {
 
             if ($process.HasExited) { $failures.Add("$percent%: the dock exited") }
         } finally {
+            # The hook is never left in: as many out as in.
+            Move-Pointer 5 ([int]([KaleoCi.Native]::GetSystemMetrics(1) / 2))
+            Start-Sleep -Seconds 1
+            $whole = Read-LogSince $logStart
+            $in = ([regex]::Matches($whole, 'island: hook (installed|put back)')).Count
+            $out = ([regex]::Matches($whole, 'island: hook removed')).Count
+            # A hook put back replaces one that was in: it is not one more.
+            $in -= ([regex]::Matches($whole, 'island: hook put back')).Count
+            if ($in -ne $out) { $failures.Add("$percent%: the mouse hook was installed $in times and removed $out times") }
+            Note "$percent%: the mouse hook was installed $in times and removed $out times."
             try { Send-Bench 'KaleoBench.QuietAuto.Off' } catch { Write-Host 'Do Not Disturb was not switched back by cue; the exit puts it back.' }
             Start-Sleep -Seconds 2
             if ($null -ne $process -and -not $process.HasExited) { Stop-Dock $dock $process }
