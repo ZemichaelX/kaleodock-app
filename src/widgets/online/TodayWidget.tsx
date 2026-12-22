@@ -161,7 +161,7 @@ function Timeline({
         {Array.from({ length: 25 }, (_, hour) => (
           <div
             key={hour}
-            className="kd-on-clock"
+            className="kd-on-hour-mark"
             style={{ top: hour * HOUR }}
             // The minute's chip takes the place of an hour it would cover.
             data-under={Math.abs(hour * HOUR + TOP - at) < 15 ? "" : undefined}

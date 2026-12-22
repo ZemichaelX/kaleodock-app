@@ -166,8 +166,8 @@ export function ReadLaterWidget({ id, size, core, takeKeyboard }: FeedProps) {
       <div className="kd-on" data-size={size}>
         {head}
         {next ? (
-          <div className="kd-on-next">
-            <span className="kd-on-next-text">
+          <div className="kd-on-up-next">
+            <span className="kd-on-up-next-text">
               <span className="kd-w-caption kd-on-quiet">Up next</span>
               <span className="kd-w-title kd-on-clip" title={next.title}>
                 {next.title}
