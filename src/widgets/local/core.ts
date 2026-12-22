@@ -1,4 +1,5 @@
 import type { AgendaView } from "../../ipc/bindings";
+import type { NowPlayingCore } from "../NowPlayingWidget";
 import type { CitySearch } from "./spots";
 
 /** A sound to come: once for a timer, over and over until it is stopped for an alarm. */
@@ -202,6 +203,52 @@ export interface Capacity {
   sizes: { full: number; designed: number } | null;
 }
 
+/** The PC's volume. */
+export interface Level {
+  /** 0 to 100. */
+  volume: number;
+  muted: boolean;
+}
+
+/** How a playback device is connected: "screen" is a monitor's own cable, "socket" the PC's headphone socket. */
+export type OutputBy = "bluetooth" | "usb" | "screen" | "builtIn" | "socket" | "digital" | "virtual";
+
+/** A playback device plugged in (src-tauri/src/local/sound.rs). */
+export interface SoundOutput {
+  id: string;
+  name: string;
+  kind: "headphones" | "speakers" | "screen";
+  by: OutputBy;
+  /** Sound goes here now. */
+  main: boolean;
+}
+
+/** One program in Windows' volume mixer; Windows' own sounds are number 0. */
+export interface MixerApp {
+  id: number;
+  name: string;
+  icon: string | null;
+  /** 0 to 100 of the PC's volume. */
+  percent: number;
+}
+
+export interface Sounds {
+  outputs: readonly SoundOutput[];
+  /** Empty when they weren't asked for. */
+  apps: readonly MixerApp[];
+}
+
+/** The sleep timer, one for the PC (src-tauri/src/local/sleep.rs). */
+export interface Sleep {
+  /** When it began and when the music pauses, in Date.now() milliseconds; null while it is off. */
+  on: { from: number; to: number } | null;
+  /** The minutes asked for, or null for the end of the track. */
+  minutes: number | null;
+  fade: boolean;
+  /** The app that didn't take the last pause. */
+  keptOn: string | null;
+}
+
 /** A page of Windows Settings; "wifi" is Windows' own list of networks. */
 export type SettingsLink = "display" | "nightLight" | "windowsUpdate" | "wifi" | "bluetooth" | "location" | "storage";
 
@@ -269,4 +316,25 @@ export interface LocalCore {
   /** The battery; null inside in a PC without one. `report` asks for Windows' report too. */
   readCapacity?: () => Promise<{ battery: Capacity | null } | null>;
   month?: MonthCore;
+  /** What plays, as Now playing reads it. */
+  playing?: Pick<NowPlayingCore, "read" | "listen" | "press">;
+  /** Moves the track to `ms`; false when the app that plays doesn't take it. */
+  seek?: (ms: number) => Promise<boolean>;
+  /** The PC's volume, which the core tells about by itself. */
+  volume?: {
+    read: () => Promise<Level | null>;
+    listen: (listener: (level: Level | null) => void) => Promise<() => void>;
+    set: (percent: number) => void;
+    mute: (muted: boolean) => void;
+  };
+  /** The playback devices; `apps` asks for the volume mixer too. */
+  readSounds?: (apps: boolean) => Promise<Sounds | null>;
+  setAppVolume?: (id: number, percent: number) => void;
+  /** The Control Center's own switch. */
+  setOutput?: (id: string) => void;
+  readSleep?: () => Promise<Sleep | null>;
+  /** Pauses what plays after `minutes`, or at the end of the track for null. */
+  startSleep?: (minutes: number | null, fade: boolean) => void;
+  stopSleep?: () => void;
+  fadeSleep?: (fade: boolean) => void;
 }

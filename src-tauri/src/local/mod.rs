@@ -13,6 +13,9 @@ pub mod nearby;
 pub mod network;
 pub mod ring;
 pub mod screens;
+pub mod seek;
+pub mod sleep;
+pub mod sound;
 pub mod uptime;
 
 /// Widget `id` was removed: what it had the core do ends. Its page says so

@@ -24,10 +24,13 @@ import { HeadphonesWidget } from "./HeadphonesWidget";
 import { HolidaysWidget } from "./HolidaysWidget";
 import { JsonWidget } from "./JsonWidget";
 import { MonthWidget } from "./MonthWidget";
+import { MiniPlayerWidget } from "./MiniPlayerWidget";
 import { NetworkWidget } from "./NetworkWidget";
+import { OutputWidget } from "./OutputWidget";
 import { PaletteWidget } from "./PaletteWidget";
 import { QuickNoteWidget } from "./QuickNoteWidget";
 import { QuoteWidget } from "./QuoteWidget";
+import { SleepWidget } from "./SleepWidget";
 import { StandWidget } from "./StandWidget";
 import { StickyWidget } from "./StickyWidget";
 import { SunWidget } from "./SunWidget";
@@ -39,6 +42,7 @@ import { TripWidget } from "./TripWidget";
 import { UnitConverterWidget } from "./UnitConverterWidget";
 import { UptimeWidget } from "./UptimeWidget";
 import { UuidWidget } from "./UuidWidget";
+import { VolumeWidget } from "./VolumeWidget";
 import { WarmWidget } from "./WarmWidget";
 import { WaterWidget } from "./WaterWidget";
 import { WifiWidget } from "./WifiWidget";
@@ -280,6 +284,23 @@ export const LOCAL = {
   wordOfTheDay: {
     name: "Word of the day",
     Face: ({ size }) => <WordWidget size={size} />,
+  },
+  miniPlayer: {
+    name: "Mini player",
+    Face: ({ size, core }) => <MiniPlayerWidget size={size} core={core} />,
+  },
+  volume: {
+    name: "Volume",
+    Face: ({ size, core }) => <VolumeWidget size={size} core={core} />,
+  },
+  audioOutput: {
+    name: "Audio output",
+    Face: ({ size, core }) => <OutputWidget size={size} core={core} />,
+  },
+  // One timer for the PC, so one entry for every widget.
+  sleepTimer: {
+    name: "Sleep timer",
+    Face: ({ size, calendar, core }) => <SleepWidget size={size} calendar={calendar} core={core} />,
   },
 } satisfies Record<LocalKind, LocalWidget>;
 
