@@ -19,5 +19,13 @@ export const quietOnlineCore: OnlineCore = {
     checks: never,
     stars: never,
   },
+  obs: {
+    account: never,
+    onAccount: () => Promise.resolve(nothing),
+    connect: nothing,
+    disconnect: nothing,
+    status: never,
+    act: never,
+  },
   takeKeyboard: nothing,
 };

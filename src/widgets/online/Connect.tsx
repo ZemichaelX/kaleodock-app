@@ -173,7 +173,7 @@ export function Connected({
   onDone,
   children,
 }: {
-  core: AccountCore;
+  core: Pick<AccountCore, "disconnect">;
   look: ServiceLook;
   size: WidgetSize;
   onDone: () => void;

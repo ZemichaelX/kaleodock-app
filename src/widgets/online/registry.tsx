@@ -1,11 +1,16 @@
 import type { ReactNode } from "react";
 import type { CalendarView, WidgetSize } from "../../ipc/bindings";
+import { BitrateWidget } from "./BitrateWidget";
 import { ChecksWidget } from "./ChecksWidget";
+import { DroppedFramesWidget } from "./DroppedFramesWidget";
+import { LiveTimerWidget } from "./LiveTimerWidget";
 import { PullsWidget } from "./PullsWidget";
+import { RecordingWidget } from "./RecordingWidget";
 import { StarsWidget } from "./StarsWidget";
 import { StreakWidget } from "./StreakWidget";
 import type { OnlineCore } from "./core";
 import { prune } from "./keep";
+import { BitrateTile, DroppedFramesTile, LiveTimerTile, RecordingTile } from "./obsTiles";
 import { ChecksTile, PullsTile, StarsTile, StreakTile } from "./tiles";
 import type { TileProps } from "./tiles";
 import "./online.css";
@@ -52,10 +57,26 @@ export const ONLINE = {
     Face: ({ core, ...face }) => <StarsWidget {...face} core={core.github} />,
     Tile: StarsTile,
   },
-  liveTimer: { name: "Live timer" },
-  bitrate: { name: "Bitrate" },
-  droppedFrames: { name: "Dropped frames" },
-  recording: { name: "Recording" },
+  liveTimer: {
+    name: "Live timer",
+    Face: ({ core, ...face }) => <LiveTimerWidget {...face} core={core.obs} takeKeyboard={core.takeKeyboard} />,
+    Tile: LiveTimerTile,
+  },
+  bitrate: {
+    name: "Bitrate",
+    Face: ({ core, ...face }) => <BitrateWidget {...face} core={core.obs} takeKeyboard={core.takeKeyboard} />,
+    Tile: BitrateTile,
+  },
+  droppedFrames: {
+    name: "Dropped frames",
+    Face: ({ core, ...face }) => <DroppedFramesWidget {...face} core={core.obs} takeKeyboard={core.takeKeyboard} />,
+    Tile: DroppedFramesTile,
+  },
+  recording: {
+    name: "Recording",
+    Face: ({ core, ...face }) => <RecordingWidget {...face} core={core.obs} takeKeyboard={core.takeKeyboard} />,
+    Tile: RecordingTile,
+  },
   exchangeRates: { name: "Exchange rates" },
   currencyConverter: { name: "Currency converter" },
   headlines: { name: "Headlines" },

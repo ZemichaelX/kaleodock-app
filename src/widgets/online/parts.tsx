@@ -7,12 +7,15 @@ import type { WidgetSize } from "../../ipc/bindings";
 export function Head({
   mark,
   label,
+  name = label,
   opens,
   onOpen,
   children,
 }: {
   mark: ReactNode;
   label: string;
+  /** For Narrator, where the mark stands alone. */
+  name?: string;
   /** What a press does, for Narrator. */
   opens: string;
   onOpen: () => void;
@@ -20,9 +23,9 @@ export function Head({
 }) {
   return (
     <div className="kd-on-head">
-      <button type="button" className="kd-on-change" aria-label={`${label}. ${opens}`} onClick={onOpen}>
+      <button type="button" className="kd-on-change" aria-label={`${name}. ${opens}`} onClick={onOpen}>
         {mark}
-        <span className="kd-w-label">{label}</span>
+        {label !== "" && <span className="kd-w-label">{label}</span>}
       </button>
       {children}
     </div>

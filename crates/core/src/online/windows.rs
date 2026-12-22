@@ -20,6 +20,7 @@ use windows::Win32::Security::Credentials::{
     CRED_FLAGS, CRED_PERSIST_LOCAL_MACHINE, CRED_TYPE_GENERIC, CREDENTIALW, CredDeleteW, CredFree,
     CredReadW, CredWriteW,
 };
+use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
 use windows::core::{HSTRING, Interface, PCWSTR, PWSTR};
 
 use super::answer::{Answer, Body, Request};
@@ -234,6 +235,16 @@ impl Vault for CredentialManager {
             warn!(%err, "online: a sign-in wasn't removed");
         }
     }
+}
+
+/// A disk's size by its letter.
+#[must_use]
+pub fn disk_size(letter: char) -> Option<u64> {
+    let root = HSTRING::from(format!("{letter}:\\"));
+    let mut total = 0_u64;
+    // SAFETY: `root` and `total` live through the call.
+    unsafe { GetDiskFreeSpaceExW(PCWSTR(root.as_ptr()), None, Some(&raw mut total), None) }.ok()?;
+    Some(total)
 }
 
 #[cfg(test)]

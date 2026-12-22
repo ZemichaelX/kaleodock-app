@@ -42,7 +42,14 @@ pub const fn ready(kind: WidgetKind) -> bool {
     use WidgetKind as K;
     matches!(
         kind,
-        K::GithubStreak | K::GithubPulls | K::GithubChecks | K::GithubStars
+        K::GithubStreak
+            | K::GithubPulls
+            | K::GithubChecks
+            | K::GithubStars
+            | K::LiveTimer
+            | K::Bitrate
+            | K::DroppedFrames
+            | K::Recording
     )
 }
 

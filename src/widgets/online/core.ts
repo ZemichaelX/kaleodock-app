@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
 import type { OnlineHealth } from "../../ipc/bindings";
 import type { GithubCore } from "./github";
+import type { ObsCore } from "./obs";
 
 /** The online widgets' way to the core: one part for each service. */
 export interface OnlineCore {
   github: GithubCore;
+  obs: ObsCore;
   /** The widgets window takes the keyboard, so a field gets the typing. */
   takeKeyboard: () => void;
 }
@@ -31,11 +33,13 @@ const LATEST = 60 * 60_000;
  * and only while the page can be seen. Widgets that ask the same share one
  * request in the core. `read` is null while there is nothing to ask (not
  * signed in, say); `read` and `backOnline` must be the same functions from
- * one render to the next, or the asking starts over.
+ * one render to the next, or the asking starts over. `soonest` is for a
+ * service on this PC, which may be asked more often.
  */
 export function useOnline<T>(
   read: (() => Promise<Reading<T>>) | null,
   backOnline: () => Promise<unknown>,
+  soonest = SOONEST,
 ): Reading<T> | null {
   const [got, setGot] = useState<{ read: () => Promise<Reading<T>>; reading: Reading<T> } | null>(null);
   useEffect(() => {
@@ -54,7 +58,7 @@ export function useOnline<T>(
           if (!live) return;
           if (reading) setGot({ read, reading });
           const wait = (reading?.nextMs ?? 0) - Date.now();
-          timer = window.setTimeout(go, Math.min(LATEST, Math.max(SOONEST, wait)));
+          timer = window.setTimeout(go, Math.min(LATEST, Math.max(soonest, wait)));
         });
     };
     // Windows is back on the network: no need to sit out the wait.
@@ -70,6 +74,6 @@ export function useOnline<T>(
       document.removeEventListener("visibilitychange", go);
       window.removeEventListener("online", online);
     };
-  }, [read, backOnline]);
+  }, [read, backOnline, soonest]);
   return got !== null && got.read === read ? got.reading : null;
 }

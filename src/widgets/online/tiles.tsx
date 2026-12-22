@@ -21,7 +21,7 @@ export interface TileProps {
   now?: number | undefined;
 }
 
-function Figure({ value, unit }: { value: string; unit?: string }) {
+export function Figure({ value, unit }: { value: string; unit?: string }) {
   return (
     <>
       <span className="dock-w-figure">{value}</span>

@@ -28,6 +28,21 @@ export const tauriOnlineCore: OnlineCore = {
     checks: (repo, branch) => commands.githubChecks(repo, branch),
     stars: () => commands.githubStars(),
   },
+  obs: {
+    account: () => commands.obsAccount(),
+    onAccount: (listener) =>
+      events.obsAccountChanged.listen((event) => {
+        listener(event.payload);
+      }),
+    connect: (port, password) => {
+      void commands.obsConnect(port, password);
+    },
+    disconnect: () => {
+      void commands.obsDisconnect();
+    },
+    status: () => commands.obsStatus(),
+    act: (action) => commands.obsAct(action),
+  },
   takeKeyboard: () => {
     void commands.widgetsTakeKeyboard();
   },

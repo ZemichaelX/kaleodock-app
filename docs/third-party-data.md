@@ -28,3 +28,13 @@ What the app carries or fetches that someone else made, and the terms.
 - What is sent: the user's own token, to GitHub only, and the name of the repository a CI widget watches. A User-Agent with product contacts only.
 - The token is kept in Windows Credential Manager as `KaleoDock/github/account`, and deleted on Disconnect.
 - GitHub's mark (src/widgets/online/logos.tsx) is GitHub's trademark, drawn unaltered in ink to say whose data it is.
+
+## OBS Studio (Live timer, Bitrate, Dropped frames, Recording)
+
+- obs-websocket 5, the server OBS has built in (github.com/obsproject/obs-websocket, GPL-2.0). The app talks to it over its public protocol and carries none of its code.
+- It never leaves the PC: every connection goes to 127.0.0.1.
+- Asked only while an OBS widget can be seen: every 2 seconds while streaming or recording, every 5 while not, every 10 while OBS is closed. The connection closes about a minute after the last look.
+- The password is kept in Windows Credential Manager as `KaleoDock/obs/server`, and deleted on Disconnect. It is never sent: OBS gets a hash, as its protocol asks.
+- The stream key is never read. OBS' stream settings, which hold it, are not asked for.
+- "OBS" is used as the program's name only. No OBS logo is carried.
+- tungstenite (the WebSocket library): MIT or Apache-2.0.

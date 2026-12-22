@@ -1,7 +1,8 @@
 /* The online widgets (lane 3). Type, chips and buttons are the shared ones
    (widgets.css); here are the pieces only these draw. Sizes are Figma's:
    GitHub streak 65:3879, PRs 81:1369, CI 81:2273, stars 81:2783, and
-   their State=Connect frames. */
+   their State=Connect frames; Live timer 251:20102, Bitrate 251:21058,
+   Dropped frames 251:21778, Recording 251:25546. */
 .kd-on {
   display: flex;
   flex: 1 0 0;
@@ -697,4 +698,177 @@
 
 .kd-on-dock-word {
   font-weight: var(--kd-type-display-s-weight);
+}
+
+/* OBS. */
+.kd-on-figure {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  min-width: 0;
+}
+
+.kd-on-figure > .kd-w-title {
+  color: var(--kd-ink-secondary);
+}
+
+.kd-on-clock,
+.kd-on-figure > :first-child {
+  font-variant-numeric: tabular-nums;
+}
+
+.kd-on-stat-low {
+  padding: 10px;
+}
+
+/* The display line is as high as its capitals: room for a "p" and a comma. */
+.kd-on-stat-low > .kd-w-display-s {
+  margin-bottom: -4px;
+  padding-bottom: 4px;
+}
+
+.kd-on-stat-low > .kd-w-title {
+  color: var(--kd-ink-primary);
+}
+
+.kd-on-stats-tall {
+  flex: 1 0 0;
+}
+
+.kd-on-stats-tall > .kd-on-stat {
+  justify-content: center;
+}
+
+.kd-on-stay {
+  flex: none;
+}
+
+.kd-on-line {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  color: var(--kd-ink-secondary);
+}
+
+.kd-on-wide {
+  width: 100%;
+}
+
+.kd-on-meter {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.kd-on-gauge {
+  display: block;
+  flex: none;
+  height: 6px;
+  overflow: hidden;
+  border-radius: var(--kd-radius-pill);
+  background: var(--kd-fill-track);
+}
+
+.kd-on-gauge > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--kd-accent-mark);
+}
+
+.kd-on-bitrate-m {
+  display: flex;
+  flex: 1 0 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 0;
+}
+
+.kd-on-drops {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  height: 56px;
+}
+
+.kd-on-drops > span {
+  flex: 1 0 0;
+  border-radius: var(--kd-radius-pill);
+  background: var(--kd-fill-track);
+}
+
+.kd-on-drops > [data-bad] {
+  background: var(--kd-state-warn);
+}
+
+.kd-on-rec {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--kd-state-down);
+}
+
+.kd-on-rec[data-paused],
+.dock-w-dot.kd-on-dot-live[data-slow] {
+  background: var(--kd-state-warn);
+}
+
+.dock-w-dot.kd-on-dot-live {
+  background: var(--kd-state-down);
+}
+
+.dock-w-label.kd-on-ink {
+  color: var(--kd-ink-primary);
+}
+
+.kd-on-buttons {
+  display: flex;
+  flex: none;
+  gap: 8px;
+}
+
+.kd-on-buttons > .kd-wbtn {
+  flex: 1 0 0;
+}
+
+.kd-on-said {
+  color: var(--kd-ink-secondary);
+}
+
+.kd-on-said:empty {
+  display: none;
+}
+
+.kd-on-fields {
+  display: flex;
+  flex: none;
+  gap: 8px;
+}
+
+.kd-on-fields > :first-child {
+  flex: 1 0 0;
+  min-width: 0;
+}
+
+.kd-on-fields > .kd-on-port {
+  flex: 0 0 96px;
+  min-width: 0;
+}
+
+.kd-on-connect[data-size="S"] .kd-agenda-buttons > .kd-wbtn {
+  padding: 0 10px;
+}
+
+.kd-on-soon {
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: 72px;
+  color: var(--kd-ink-secondary);
 }

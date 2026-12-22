@@ -8,11 +8,21 @@ import { Chip, Head, Quiet, Tabs } from "./parts";
 import { missing, stale } from "./words";
 import { useMinute } from "../NextEventWidget";
 
-/** The count over time, from its lowest at the bottom to its highest at the top. */
-export function curvePath(points: readonly number[], width: number, height: number): { line: string; area: string } {
+/**
+ * The count over time, from its lowest at the bottom to its highest at the
+ * top. A curve that moves less than `least` sits in the middle of that.
+ */
+export function curvePath(
+  points: readonly number[],
+  width: number,
+  height: number,
+  least = 0,
+): { line: string; area: string } {
   if (points.length < 2) return { line: "", area: "" };
-  const low = Math.min(...points);
-  const range = Math.max(...points) - low;
+  const lowest = Math.min(...points);
+  const moved = Math.max(...points) - lowest;
+  const range = Math.max(moved, least);
+  const low = lowest - (range - moved) / 2;
   const step = width / (points.length - 1);
   // 2 px clear above the line, and a flat line sits on the floor.
   const xy = points.map((point, at) => {
