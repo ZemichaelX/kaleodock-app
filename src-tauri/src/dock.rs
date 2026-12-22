@@ -603,6 +603,7 @@ impl DockController {
             ShellEvent::DisplayChanged => self.place(),
             ShellEvent::FullscreenApp(open) => {
                 self.fullscreen = open;
+                crate::island::fullscreen(open);
                 if let Some(appbar) = &self.appbar {
                     appbar.set_topmost(!open);
                 }
@@ -753,6 +754,7 @@ impl DockController {
         self.apply_reach();
         crate::tone::placed(placed.monitor, placed.glass);
         crate::widgets::area_changed(placed.monitor, placed.scale);
+        crate::island::area_changed(placed.monitor, placed.glass, placed.scale);
         self.draw_shadow(&placed);
         self.show_shadow();
         self.publish(&placed, window, 0);

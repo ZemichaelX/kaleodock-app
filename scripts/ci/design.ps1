@@ -1503,6 +1503,46 @@ function Test-Widgets {
                                 Move-Pointer ($area.Right - 8) ($area.Bottom - 8)
                                 Start-Sleep -Milliseconds 400
                                 Save-Dock 'l-dock-running' 24
+                                # The Island (step 8): a running Focus timer
+                                # shows at the top centre, its Timer state,
+                                # without taking activation. Pausing it lets
+                                # the Island close and its window hide.
+                                $foreground = [KaleoCi.Native]::GetForegroundWindow()
+                                $islandHwnd = [IntPtr]::Zero
+                                Wait-Until -TimeoutMs 5000 -What 'the Island showing the Timer' -Condition {
+                                    $script:islandHwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock Island')
+                                    $script:islandHwnd -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($script:islandHwnd) -and
+                                        @($Uia::FromHandle($script:islandHwnd).FindAll($Tree::Descendants, [Windows.Automation.Condition]::TrueCondition) |
+                                            Where-Object { $_.Current.Name -match '^Timer, \d+:\d\d left, of 25 min, round \d$' }).Count -eq 1
+                                } | Out-Null
+                                $islandHwnd = $script:islandHwnd
+                                Assert ([KaleoCi.Native]::GetForegroundWindow() -eq $foreground) "$script:prefix the Island showed without taking the foreground"
+                                $island = Get-WindowRect $islandHwnd
+                                $screen = Get-MonitorRect (Get-DockHwnd)
+                                $middle = [int](($island.Left + $island.Right) / 2)
+                                Assert ([Math]::Abs($middle - [int](($screen.Left + $screen.Right) / 2)) -le 2) "$script:prefix the Island centred on the screen (middle $middle)"
+                                Start-Sleep -Milliseconds 700
+                                Save-Region $island.Left $island.Top $island.Right $island.Bottom "$script:prefix-island-timer"
+                                # It is drawn, not an empty window: the pill's
+                                # middle (where the time is) differs from the
+                                # same pixels once the Island has closed.
+                                $pillW = [int](120 * $scale); $pillH = [int](44 * $scale)
+                                $pillX = $middle - [int]($pillW / 2)
+                                $shown = Get-ScreenBitmap $pillX $island.Top $pillW $pillH
+                                & $press
+                                Wait-Until -TimeoutMs 5000 -What 'the Island closed' -Condition { -not [KaleoCi.Native]::IsWindowVisible($islandHwnd) } | Out-Null
+                                Start-Sleep -Milliseconds 300
+                                $gone = Get-ScreenBitmap $pillX $island.Top $pillW $pillH
+                                $diff = 0; $count = 0
+                                for ($y = 0; $y -lt $pillH; $y += 2) {
+                                    for ($x = 0; $x -lt $pillW; $x += 2) {
+                                        $a = $shown.GetPixel($x, $y); $b = $gone.GetPixel($x, $y)
+                                        $diff += [Math]::Abs($a.R - $b.R) + [Math]::Abs($a.G - $b.G) + [Math]::Abs($a.B - $b.B); $count += 1
+                                    }
+                                }
+                                $shown.Dispose(); $gone.Dispose()
+                                $mean = [Math]::Round($diff / [Math]::Max(1, $count), 1)
+                                Assert ($mean -ge 6) "$script:prefix the Island drew its pill (mean change $mean where it was)"
                             }
                         } elseif ($set.Shot -eq 'k-weather') {
                             $named = { param([string]$Name) @($root.FindAll($Tree::Descendants, (New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, $Name)))) }

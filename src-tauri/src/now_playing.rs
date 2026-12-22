@@ -162,8 +162,13 @@ impl Reader {
         );
         self.view.clone_from(&view);
         if let Some(app) = APP.get() {
-            // The desktop widgets, and the tile of one pinned to the dock.
-            for label in [crate::widgets::LABEL, crate::dock::LABEL] {
+            // The desktop widgets, the tile of one pinned to the dock, and
+            // the Island.
+            for label in [
+                crate::widgets::LABEL,
+                crate::dock::LABEL,
+                crate::island::LABEL,
+            ] {
                 if let Err(err) = NowPlayingChanged(view.clone()).emit_to(app, label) {
                     warn!(%err, label, "now playing: a window was not told");
                 }

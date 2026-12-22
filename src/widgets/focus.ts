@@ -184,6 +184,34 @@ export function load(id: number, now: number): Focus {
   }
 }
 
+/** Whether a storage key is a Focus timer's. */
+export function isFocusKey(key: string | null): boolean {
+  return key?.startsWith(KEY) ?? false;
+}
+
+/**
+ * The Focus timer that runs at `now`, of every widget's (the Island shows
+ * it): the one that ends first, settled to `now`; null when none runs.
+ */
+export function runningTimer(now: number): Focus | null {
+  let found: Focus | null = null;
+  try {
+    for (let at = 0; at < window.localStorage.length; at += 1) {
+      const key = window.localStorage.key(at);
+      if (key === null || !isFocusKey(key)) continue;
+      const parsed: unknown = JSON.parse(window.localStorage.getItem(key) ?? "null");
+      if (!valid(parsed)) continue;
+      const focus = settle(parsed, now);
+      if (running(focus) && (found === null || left(focus, now) < left(found, now))) {
+        found = focus;
+      }
+    }
+  } catch {
+    // Storage off or a bad value: no timer to show.
+  }
+  return found;
+}
+
 export function save(id: number, focus: Focus): void {
   try {
     window.localStorage.setItem(keyOf(id), JSON.stringify(focus));
