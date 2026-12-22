@@ -12,8 +12,11 @@ use specta::Type;
 use tauri::{AppHandle, Manager, Runtime, State};
 use tauri_specta::{Builder, Event, collect_commands, collect_events};
 
+use crate::library;
 #[cfg(windows)]
 use crate::menu;
+use crate::settings_window;
+use crate::update;
 
 /// Screen edge, as the UI sees it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -1256,6 +1259,28 @@ pub enum WidgetKind {
     WorldClock,
     Calculator,
     UnitConverter,
+    Clock,
+    Alarm,
+    Sun,
+    TimeUntil,
+    TimeZones,
+    Trip,
+    Todos,
+    QuickNote,
+    StickyNote,
+    Holidays,
+    BreakReminder,
+    Water,
+    StandUp,
+    Breathing,
+    EyeRest,
+    JsonFormatter,
+    Base64,
+    Uuid,
+    ColourPicker,
+    ColourCodes,
+    Palette,
+    ContrastChecker,
 }
 
 impl From<kaleo_core::widgets::WidgetKind> for WidgetKind {
@@ -1277,6 +1302,28 @@ impl From<kaleo_core::widgets::WidgetKind> for WidgetKind {
             kaleo_core::widgets::WidgetKind::WorldClock => Self::WorldClock,
             kaleo_core::widgets::WidgetKind::Calculator => Self::Calculator,
             kaleo_core::widgets::WidgetKind::UnitConverter => Self::UnitConverter,
+            kaleo_core::widgets::WidgetKind::Clock => Self::Clock,
+            kaleo_core::widgets::WidgetKind::Alarm => Self::Alarm,
+            kaleo_core::widgets::WidgetKind::Sun => Self::Sun,
+            kaleo_core::widgets::WidgetKind::TimeUntil => Self::TimeUntil,
+            kaleo_core::widgets::WidgetKind::TimeZones => Self::TimeZones,
+            kaleo_core::widgets::WidgetKind::Trip => Self::Trip,
+            kaleo_core::widgets::WidgetKind::Todos => Self::Todos,
+            kaleo_core::widgets::WidgetKind::QuickNote => Self::QuickNote,
+            kaleo_core::widgets::WidgetKind::StickyNote => Self::StickyNote,
+            kaleo_core::widgets::WidgetKind::Holidays => Self::Holidays,
+            kaleo_core::widgets::WidgetKind::BreakReminder => Self::BreakReminder,
+            kaleo_core::widgets::WidgetKind::Water => Self::Water,
+            kaleo_core::widgets::WidgetKind::StandUp => Self::StandUp,
+            kaleo_core::widgets::WidgetKind::Breathing => Self::Breathing,
+            kaleo_core::widgets::WidgetKind::EyeRest => Self::EyeRest,
+            kaleo_core::widgets::WidgetKind::JsonFormatter => Self::JsonFormatter,
+            kaleo_core::widgets::WidgetKind::Base64 => Self::Base64,
+            kaleo_core::widgets::WidgetKind::Uuid => Self::Uuid,
+            kaleo_core::widgets::WidgetKind::ColourPicker => Self::ColourPicker,
+            kaleo_core::widgets::WidgetKind::ColourCodes => Self::ColourCodes,
+            kaleo_core::widgets::WidgetKind::Palette => Self::Palette,
+            kaleo_core::widgets::WidgetKind::ContrastChecker => Self::ContrastChecker,
             kaleo_core::widgets::WidgetKind::Stopwatch => Self::Stopwatch,
         }
     }
@@ -2143,6 +2190,125 @@ fn copy_text(text: String) {
     drop(text);
 }
 
+/// The most of the clipboard's text a widget is given; one more character
+/// says there was more.
+const PASTED: usize = 4_000_001;
+
+/// The clipboard's text, for a widget whose Paste was pressed (JSON
+/// formatter, Base64). Never read on its own.
+#[tauri::command]
+#[specta::specta]
+async fn paste_text() -> Option<String> {
+    #[cfg(windows)]
+    {
+        tauri::async_runtime::spawn_blocking(|| {
+            kaleo_core::win::clipboard::text().map(|text| text.chars().take(PASTED).collect())
+        })
+        .await
+        .ok()
+        .flatten()
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = PASTED;
+        None
+    }
+}
+
+/// A sound a widget has coming.
+#[derive(Debug, Clone, Copy, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct RingView {
+    /// Milliseconds since 1970.
+    pub at: f64,
+    /// Over and over until it is stopped; otherwise once.
+    pub alarm: bool,
+}
+
+/// The rings a widget has coming (Alarm, Timer), in place of the ones it
+/// had. Rung here because the page sleeps while nobody can see it.
+#[tauri::command]
+#[specta::specta]
+fn set_rings(widget: u32, rings: Vec<RingView>) {
+    let rings = rings
+        .into_iter()
+        // A date past what milliseconds hold exactly is no ring.
+        .filter(|ring| (0.0..9e15).contains(&ring.at))
+        .map(|ring| crate::local::ring::Ring {
+            #[allow(clippy::cast_possible_truncation, reason = "checked above")]
+            at: ring.at as i64,
+            alarm: ring.alarm,
+        })
+        .collect();
+    crate::local::ring::set(widget, rings);
+}
+
+/// The PC in use from one time to another, in milliseconds since 1970.
+#[derive(Debug, Clone, Copy, Serialize, specta::Type)]
+pub struct StretchView {
+    pub from: f64,
+    pub to: f64,
+}
+
+/// A nudge after so much use (Break reminder, Stand up, Eye rest).
+#[derive(Debug, Clone, Copy, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct NudgeView {
+    /// Minutes of use.
+    pub every: u32,
+    /// Minutes away that start it again.
+    pub rest: u32,
+    /// Seconds of the pause it asks for, after which it starts over by
+    /// itself; 0 waits for the user.
+    pub lasts: u32,
+    /// The last one the user took by hand, in milliseconds since 1970, or 0.
+    pub from: f64,
+    /// When it was snoozed, and until when.
+    pub snoozed: Option<(f64, f64)>,
+    /// Or only keep the times, silently.
+    pub sound: bool,
+}
+
+/// When the keyboard and mouse were in use in the last day. Kept only while
+/// a widget has a nudge.
+#[tauri::command]
+#[specta::specta]
+fn read_use() -> Vec<StretchView> {
+    #[allow(clippy::cast_precision_loss, reason = "dates are well below 2^53")]
+    let view = |one: crate::local::activity::Stretch| StretchView {
+        from: one.from as f64,
+        to: one.to as f64,
+    };
+    crate::local::activity::read()
+        .into_iter()
+        .map(view)
+        .collect()
+}
+
+/// The nudge a widget wants, in place of the one it had, or none.
+#[tauri::command]
+#[specta::specta]
+fn set_nudge(widget: u32, nudge: Option<NudgeView>) {
+    #[allow(clippy::cast_possible_truncation, reason = "bounded here")]
+    let date = |ms: f64| ms.clamp(0.0, 9e15) as i64;
+    let nudge = nudge.map(|one| crate::local::activity::Nudge {
+        every: i64::from(one.every) * 60_000,
+        rest: i64::from(one.rest) * 60_000,
+        lasts: i64::from(one.lasts) * 1_000,
+        from: date(one.from),
+        snoozed: one.snoozed.map(|(at, until)| (date(at), date(until))),
+        sound: one.sound,
+    });
+    crate::local::activity::set(widget, nudge);
+}
+
+/// Stops the alarm that is ringing.
+#[tauri::command]
+#[specta::specta]
+fn hush() {
+    crate::local::ring::hush();
+}
+
 /// A widget's text field wants typing: the widgets window takes the
 /// keyboard. On the main thread, with the widgets' state.
 #[tauri::command]
@@ -2816,6 +2982,11 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         search_cities,
         widgets_take_keyboard,
         copy_text,
+        set_rings,
+        hush,
+        read_use,
+        paste_text,
+        set_nudge,
         open_dock_widget_menu,
         open_recycle_bin,
         empty_recycle_bin,
@@ -2825,6 +2996,20 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         icon_drop_slot,
         end_tray_icon_drag,
         open_hidden_icons,
+        settings_window::read_settings,
+        settings_window::change_setting,
+        settings_window::settings_drawn,
+        settings_window::drag_settings,
+        settings_window::settings_pressed,
+        settings_window::minimise_settings,
+        settings_window::close_settings,
+        settings_window::copy_diagnostics,
+        settings_window::open_license,
+        library::read_library,
+        library::add_from_library,
+        update::read_update,
+        update::check_update,
+        update::restart_to_update,
     ]
 }
 
@@ -2833,6 +3018,8 @@ fn events() -> tauri_specta::Events {
     collect_events![
         AgendaChanged,
         LicenseChanged,
+        settings_window::SettingsChanged,
+        update::UpdateChanged,
         AppIconsAdded,
         AppsChanged,
         ControlChanged,

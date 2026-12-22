@@ -3,17 +3,17 @@
 //! and tokens in Windows Credential Manager.
 
 use std::sync::mpsc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tracing::{debug, warn};
 use windows::Foundation::Uri;
-use windows::Storage::Streams::UnicodeEncoding;
+use windows::Storage::Streams::{Buffer, DataReader, IBuffer, InputStreamOptions, UnicodeEncoding};
 use windows::Web::Http::Filters::{
     HttpBaseProtocolFilter, HttpCacheReadBehavior, HttpCacheWriteBehavior, HttpCookieUsageBehavior,
 };
 use windows::Web::Http::{
-    HttpClient, HttpMethod, HttpRequestMessage, HttpResponseMessage, HttpStringContent,
-    IHttpContent,
+    HttpClient, HttpCompletionOption, HttpMethod, HttpRequestMessage, HttpResponseMessage,
+    HttpStringContent, IHttpContent,
 };
 use windows::Win32::Foundation::{ERROR_NOT_FOUND, FILETIME};
 use windows::Win32::Security::Credentials::{
@@ -21,15 +21,38 @@ use windows::Win32::Security::Credentials::{
     CredReadW, CredWriteW,
 };
 use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
-use windows::core::{HSTRING, Interface, PCWSTR, PWSTR};
+use windows::core::{AgileReference, HSTRING, Interface, PCWSTR, PWSTR};
 
 use super::answer::{Answer, Body, Request, text};
 use super::{Net, Vault};
 
-/// The longest a service may take.
+/// The longest a service may take, to the end of its answer.
 const PATIENCE: Duration = Duration::from_secs(20);
-/// Answers longer than this are dropped unread: no widget needs one.
-const LONGEST: u64 = 4 * 1024 * 1024;
+/// Reading stops here, and the answer is dropped: no widget needs one this
+/// long.
+const LONGEST: usize = 4 * 1024 * 1024;
+/// An answer is read in pieces of this size.
+const PIECE: u32 = 64 * 1024;
+
+/// Waits for something Windows does, no longer than `until`: what `then`
+/// makes of its result, or `None` when it was called off.
+macro_rules! finish {
+    ($asked:expr, $until:expr, $then:expr) => {{
+        let asked = $asked;
+        let (done, wait) = mpsc::channel();
+        asked.when(move |result| {
+            let _ = done.send(result.and_then($then));
+        })?;
+        let left = $until.saturating_duration_since(Instant::now());
+        match wait.recv_timeout(left) {
+            Ok(result) => Some(result),
+            Err(_) => {
+                let _ = asked.Cancel();
+                None
+            }
+        }
+    }};
+}
 
 /// Sends requests through Windows.
 pub struct WindowsNet;
@@ -81,6 +104,11 @@ fn send(request: &Request) -> windows::core::Result<Option<Answer>> {
         warn!("online: only https addresses are asked");
         return Ok(None);
     }
+    ask(request, PATIENCE)
+}
+
+/// The answer, or `None` when it took longer than `patience`.
+fn ask(request: &Request, patience: Duration) -> windows::core::Result<Option<Answer>> {
     let url = Uri::CreateUri(&HSTRING::from(&request.url))?;
     let method = match request.body {
         Body::None => HttpMethod::Get()?,
@@ -98,23 +126,23 @@ fn send(request: &Request) -> windows::core::Result<Option<Answer>> {
             message.SetContent(&content(body, "application/x-www-form-urlencoded")?)?;
         }
     }
+    let until = Instant::now() + patience;
     let client = client()?;
-    let asked = client.SendRequestAsync(&message)?;
-    let (done, wait) = mpsc::channel();
-    asked.when(move |answer| {
-        let _ = done.send(answer);
-    })?;
-    let Ok(answer) = wait.recv_timeout(PATIENCE) else {
-        asked.Cancel()?;
-        client.Close()?;
-        return Ok(None);
+    // Back once the headers are here: the body is read in pieces below, so
+    // that one without an end is never held in memory.
+    let asked =
+        client.SendRequestWithOptionAsync(&message, HttpCompletionOption::ResponseHeadersRead)?;
+    let answer = match finish!(asked, until, Ok) {
+        Some(response) => response.and_then(|response| read(&response, until)),
+        None => Ok(None),
     };
-    let answer = answer.and_then(|response| read(&response));
+    // Ends a body that wasn't read to its end, too.
     client.Close()?;
-    answer.map(Some)
+    answer
 }
 
-fn read(response: &HttpResponseMessage) -> windows::core::Result<Answer> {
+/// The answer, or `None` when it took too long.
+fn read(response: &HttpResponseMessage, until: Instant) -> windows::core::Result<Option<Answer>> {
     let status = u16::try_from(response.StatusCode()?.0).unwrap_or(0);
     let mut headers = Vec::new();
     for pair in response.Headers()? {
@@ -124,28 +152,47 @@ fn read(response: &HttpResponseMessage) -> windows::core::Result<Answer> {
     for pair in content.Headers()? {
         headers.push((pair.Key()?.to_string(), pair.Value()?.to_string()));
     }
-    // The whole answer is here already (the default completion option).
-    let length = content.BufferAllAsync()?.join()?;
-    let body = if length > LONGEST {
-        warn!(length, "online: an answer too long to read");
-        String::new()
-    } else {
-        // Bytes, not ReadAsString: that one fails on a character set it
-        // doesn't know.
-        let buffer = content.ReadAsBufferAsync()?.join()?;
-        text(bytes(&buffer)?)
+    let answer = |body: String| {
+        Ok(Some(Answer {
+            status,
+            headers,
+            body,
+        }))
     };
-    Ok(Answer {
-        status,
-        headers,
-        body,
-    })
+    // Handed over as Windows asks: a stream may belong to its thread.
+    let asked = content.ReadAsInputStreamAsync()?;
+    let found = finish!(asked, until, |stream| AgileReference::new(&stream));
+    let Some(stream) = found else {
+        return Ok(None);
+    };
+    let stream = stream?.resolve()?;
+    let piece = Buffer::Create(PIECE)?;
+    let mut body = Vec::new();
+    loop {
+        // Whatever has come so far, instead of waiting for a whole piece.
+        let asked = stream.ReadAsync(&piece, PIECE, InputStreamOptions::Partial)?;
+        let Some(got) = finish!(asked, until, |piece| bytes(&piece)) else {
+            return Ok(None);
+        };
+        let got = got?;
+        if got.is_empty() {
+            // Bytes, not a string from Windows: that one fails on a
+            // character set it doesn't know.
+            return answer(text(body));
+        }
+        if body.len() + got.len() > LONGEST {
+            warn!("online: an answer too long to read");
+            return answer(String::new());
+        }
+        body.extend(got);
+    }
 }
 
-fn bytes(buffer: &windows::Storage::Streams::IBuffer) -> windows::core::Result<Vec<u8>> {
-    let reader = windows::Storage::Streams::DataReader::FromBuffer(buffer)?;
+fn bytes(buffer: &IBuffer) -> windows::core::Result<Vec<u8>> {
     let mut bytes = vec![0; buffer.Length()? as usize];
-    reader.ReadBytes(&mut bytes)?;
+    if !bytes.is_empty() {
+        DataReader::FromBuffer(buffer)?.ReadBytes(&mut bytes)?;
+    }
     Ok(bytes)
 }
 
@@ -249,7 +296,72 @@ pub fn disk_size(letter: char) -> Option<u64> {
 
 #[cfg(test)]
 mod tests {
+    use std::io::{Read, Write};
+    use std::net::{TcpListener, TcpStream};
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
     use super::*;
+
+    /// Asks a server on this PC that answers with `serve`.
+    fn asked(
+        patience: Duration,
+        serve: impl FnOnce(&mut TcpStream) + Send + 'static,
+    ) -> Option<Answer> {
+        let server = TcpListener::bind("127.0.0.1:0").ok()?;
+        let port = server.local_addr().ok()?.port();
+        std::thread::spawn(move || {
+            if let Ok((mut page, _)) = server.accept() {
+                let _ = page.read(&mut [0; 4096]);
+                serve(&mut page);
+            }
+        });
+        let request = Request {
+            url: format!("http://127.0.0.1:{port}/"),
+            headers: Vec::new(),
+            body: Body::None,
+        };
+        ask(&request, patience).ok().flatten()
+    }
+
+    #[test]
+    fn reads_an_answer_that_comes_in_parts() {
+        let answer = asked(PATIENCE, |page| {
+            let _ = page.write_all("HTTP/1.1 200 OK\r\nContent-Length: 8\r\n\r\né".as_bytes());
+            std::thread::sleep(Duration::from_millis(100));
+            let _ = page.write_all(b"n more");
+        });
+        assert_eq!(
+            answer.map(|answer| (answer.status, answer.body)),
+            Some((200, "én more".into()))
+        );
+    }
+
+    #[test]
+    fn an_answer_without_an_end_is_dropped_at_the_limit() {
+        let sent = Arc::new(AtomicUsize::new(0));
+        let count = Arc::clone(&sent);
+        let answer = asked(PATIENCE, move |page| {
+            let _ = page.write_all(b"HTTP/1.1 200 OK\r\n\r\n");
+            let piece = vec![b'a'; PIECE as usize];
+            // Ends when the reader hangs up; a hundred times the limit if
+            // it never does.
+            while count.load(Ordering::SeqCst) < 100 * LONGEST && page.write_all(&piece).is_ok() {
+                count.fetch_add(piece.len(), Ordering::SeqCst);
+            }
+        });
+        assert_eq!(answer.map(|answer| answer.body), Some(String::new()));
+        assert!(sent.load(Ordering::SeqCst) < 10 * LONGEST);
+    }
+
+    #[test]
+    fn an_answer_that_stalls_is_given_up() {
+        let answer = asked(Duration::from_millis(500), |page| {
+            let _ = page.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\nhalf");
+            std::thread::sleep(Duration::from_secs(5));
+        });
+        assert_eq!(answer, None);
+    }
 
     #[test]
     fn credential_manager_keeps_changes_and_forgets_a_secret() {

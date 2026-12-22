@@ -9,14 +9,12 @@ use super::answer::{Answer, Outcome, Request, sort};
 use super::desk::{Desk, Got, Reading};
 use super::github::{self, Pulls, Repo, Streak};
 use super::github_views::{self, Checks, Starred};
+use super::link::on_site;
 use super::{Host, Parts};
 
 pub(super) const MINUTE: i64 = 60_000;
 /// Repositories whose checks are kept: one for each CI widget.
 const WATCHED: usize = 12;
-/// Every page a widget opens is on this site.
-const SITE: &str = "https://github.com/";
-
 /// Where the account stands, for the Connect states.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Standing {
@@ -104,16 +102,19 @@ impl Github {
         };
         let host: &'static dyn Host = self.parts.host;
         host.spawn(Box::new(move || {
-            account.connect(&|page| {
-                if let Some(page) = page {
-                    host.open(page);
-                }
-                // Nothing read before this sign-in may show after it.
-                if account.view() == View::In {
-                    self.forget();
-                }
-                host.account_changed();
-            });
+            account.connect(
+                &|page| {
+                    if let Some(page) = page {
+                        host.open(page);
+                    }
+                    // Nothing read before this sign-in may show after it.
+                    if account.view() == View::In {
+                        self.forget();
+                    }
+                    host.account_changed();
+                },
+                &|| host.wanted(),
+            );
         }));
     }
 
@@ -135,7 +136,7 @@ impl Github {
 
     /// Opens a page on GitHub, and no other.
     pub fn open(&self, url: &str) {
-        if url.starts_with(SITE) {
+        if on_site(url, github::SITE) {
             self.parts.host.open(url);
         }
     }
@@ -369,6 +370,9 @@ mod tests {
         }
         fn account_changed(&self) {
             self.changes.fetch_add(1, Ordering::SeqCst);
+        }
+        fn wanted(&self) -> bool {
+            true
         }
         fn spawn(&self, work: Box<dyn FnOnce() + Send>) {
             work();
