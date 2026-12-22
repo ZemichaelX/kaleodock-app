@@ -2136,3 +2136,143 @@ input.kd-on-amount[class*="kd-w-display"] {
 .kd-on-lines[data-lines="4"] {
   -webkit-line-clamp: 4;
 }
+
+/* Build status (Figma 268:27727). */
+.kd-on-project > .kd-agenda-field {
+  height: 28px;
+}
+
+.kd-on-project[data-size="S"] > .kd-agenda-field {
+  padding: 0 8px;
+}
+
+.kd-on-project > .kd-agenda-buttons {
+  align-items: center;
+  margin-top: auto;
+}
+
+.kd-on-project[data-size="S"] > .kd-agenda-buttons > .kd-wbtn {
+  flex: 1 0 0;
+  justify-content: center;
+  padding: 0 8px;
+}
+
+.kd-on-project .kd-w-label[data-failed],
+.kd-on-wrong {
+  color: var(--kd-state-down);
+}
+
+.kd-agenda-buttons > .kd-on-wrong {
+  margin-right: auto;
+}
+
+/* Beside a chip, which already stands at the end. */
+.kd-on-chip + .kd-on-go {
+  margin-left: 0;
+}
+
+.kd-on-square {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  background: currentColor;
+}
+
+.kd-on-build {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.kd-on-build > .kd-w-display-xl {
+  margin-bottom: 4px;
+}
+
+.kd-on-verdict[data-tone="up"] {
+  color: var(--kd-state-up);
+}
+
+.kd-on-verdict[data-tone="down"] {
+  color: var(--kd-state-down);
+}
+
+.kd-on-recents {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: auto;
+}
+
+.kd-on-recent {
+  display: flex;
+  gap: 4px;
+}
+
+.kd-on-recent > span {
+  flex: 1 0 0;
+  height: 12px;
+  border-radius: 3px;
+  background: var(--kd-state-up);
+}
+
+.kd-on-recent[data-tall] > span {
+  height: 14px;
+}
+
+.kd-on-recent > [data-check="failed"] {
+  background: var(--kd-state-down);
+}
+
+.kd-on-recent > [data-check="empty"] {
+  background: var(--kd-fill-track);
+}
+
+.kd-on-steps {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.kd-on-step {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 16px;
+  color: var(--kd-state-up);
+}
+
+.kd-on-step > svg {
+  flex: none;
+}
+
+.kd-on-step[data-state="failed"] {
+  color: var(--kd-state-down);
+}
+
+.kd-on-step-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin: 4px;
+  border-radius: 50%;
+  background: var(--kd-fill-track);
+}
+
+.kd-on-step[data-state="running"] > .kd-on-step-dot {
+  background: var(--kd-accent-mark);
+}
+
+/* Figma's type exception: code is in JetBrains Mono. */
+.kd-on-code {
+  flex: 1 0 0;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--kd-ink-primary);
+  font: var(--kd-type-code-m-weight) var(--kd-type-code-m-size) / var(--kd-type-code-m-line) var(--kd-type-code-m-family);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

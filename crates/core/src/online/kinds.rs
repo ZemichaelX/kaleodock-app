@@ -64,6 +64,7 @@ pub const fn ready(kind: WidgetKind) -> bool {
             | K::JoinMeeting
             | K::OnThisDay
             | K::Latency
+            | K::BuildStatus
     )
 }
 

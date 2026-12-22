@@ -149,3 +149,14 @@ fn ping_v6(address: Ipv6Addr) -> Option<u32> {
     };
     (reply.Status == 0).then_some(reply.RoundTripTime)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn this_pc_answers_itself() {
+        assert!(matches!(WindowsPinger.ping("127.0.0.1"), Pinged::Back(_)));
+        assert!(ping_v4(Ipv4Addr::LOCALHOST).is_some());
+    }
+}

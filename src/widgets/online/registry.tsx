@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
 import type { CalendarView, WidgetSize } from "../../ipc/bindings";
 import { BitrateWidget } from "./BitrateWidget";
+import { BuildTile } from "./buildTile";
+import { BuildWidget } from "./BuildWidget";
 import { ChecksWidget } from "./ChecksWidget";
 import { CurrencyConverterWidget } from "./CurrencyConverterWidget";
 import { DaysWidget } from "./DaysWidget";
@@ -166,7 +168,11 @@ export const ONLINE = {
     Face: ({ core, ...face }) => <LatencyWidget {...face} core={core.latency} takeKeyboard={core.takeKeyboard} />,
     Tile: LatencyTile,
   },
-  buildStatus: { name: "Build status" },
+  buildStatus: {
+    name: "Build status",
+    Face: ({ core, ...face }) => <BuildWidget {...face} core={core.builds} takeKeyboard={core.takeKeyboard} />,
+    Tile: BuildTile,
+  },
 } satisfies Record<string, Entry>;
 
 export type OnlineKind = keyof typeof ONLINE;

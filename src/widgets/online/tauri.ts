@@ -96,6 +96,17 @@ export const tauriOnlineCore: OnlineCore = {
     find: (address) => commands.latencyFind(address),
     backOnline: () => commands.latencyBackOnline(),
   },
+  builds: {
+    find: (folder, command) => commands.buildFind(folder, command),
+    view: (folder, command) => commands.buildView(folder, command),
+    onChange: (listener) => events.buildChanged.listen(listener),
+    run: (folder, command) => {
+      void commands.buildRun(folder, command);
+    },
+    stop: (folder, command) => {
+      void commands.buildStop(folder, command);
+    },
+  },
   weather: {
     read: (latitude, longitude) => commands.readWeather(latitude, longitude),
     search: (query) => commands.searchCities(query),
