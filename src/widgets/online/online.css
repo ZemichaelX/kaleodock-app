@@ -1336,3 +1336,207 @@ input.kd-on-amount[class*="kd-w-display"] {
   flex: 1 0 0;
   height: 48px;
 }
+
+/* RSS feed (Figma 331:36136), Headlines (331:35372) and Read later
+   (331:36765). */
+.kd-on-base {
+  align-items: baseline;
+  gap: 4px;
+}
+
+.kd-on-ink {
+  color: var(--kd-ink-primary);
+}
+
+.kd-on-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.kd-on-stories {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0 -6px;
+}
+
+/* L shows five and scrolls to the rest. */
+.kd-on-stories[data-size="L"] {
+  gap: 12px;
+  max-height: 208px;
+  overflow-y: auto;
+  scroll-snap-type: y proximity;
+  scrollbar-width: none;
+}
+
+.kd-on-stories[data-size="L"][data-plain] {
+  max-height: 198px;
+}
+
+.kd-on-story,
+.kd-on-top {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  padding: 0 6px;
+  border: none;
+  border-radius: var(--kd-radius-inner-s);
+  background: none;
+  color: var(--kd-ink-secondary);
+  text-align: start;
+  scroll-snap-align: start;
+  cursor: default;
+}
+
+.kd-on-story {
+  align-items: center;
+}
+
+.kd-on-story:hover,
+.kd-on-top:hover {
+  background: var(--kd-fill-well);
+}
+
+.kd-on-story:focus-visible,
+.kd-on-top:focus-visible,
+.kd-on-again:focus-visible {
+  outline: 2px solid var(--kd-accent-mark);
+  outline-offset: -1px;
+}
+
+.kd-on-new {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+
+.kd-on-new[data-on] {
+  background: var(--kd-accent-mark);
+}
+
+.kd-on-story-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.kd-on-story-foot > :last-child:not(:first-child) {
+  flex: none;
+}
+
+.kd-on-top {
+  flex: 1 0 0;
+  flex-direction: column;
+  min-height: 0;
+  margin: 0 -6px;
+}
+
+.kd-on-lines {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--kd-ink-primary);
+  overflow-wrap: anywhere;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
+
+.kd-on-next {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  box-sizing: border-box;
+  height: 78px;
+  padding: 10px 12px;
+  border-radius: var(--kd-radius-inner);
+  background: var(--kd-fill-well);
+}
+
+.kd-on-next-text {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.kd-on-again {
+  margin: -4px -6px;
+  padding: 4px 6px;
+  border: none;
+  border-radius: var(--kd-radius-inner-s);
+  background: none;
+  color: var(--kd-ink-primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: default;
+}
+
+.kd-on-again:hover {
+  background: var(--kd-fill-well);
+}
+
+/* The list behind their headings. */
+.kd-on-add {
+  margin: 0 -6px 0 0;
+}
+
+.kd-on-add:not(:disabled) {
+  background: var(--kd-accent-mark);
+  color: var(--kd-accent-on-mark);
+}
+
+.kd-on-said {
+  color: var(--kd-ink-secondary);
+}
+
+.kd-on-said[data-wrong] {
+  color: var(--kd-state-down);
+}
+
+.kd-on-said[data-empty] {
+  display: none;
+}
+
+.kd-on-items {
+  flex: 0 1 auto;
+  padding: 0;
+  list-style: none;
+  scroll-snap-type: y proximity;
+}
+
+/* Two whole rows, and more to scroll to. */
+.kd-on-editor:not([data-size="L"]) > .kd-on-items {
+  max-height: 56px;
+}
+
+.kd-on-item {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  padding: 0 6px;
+  scroll-snap-align: start;
+}
+
+.kd-on-item > .kd-w-label {
+  flex: 1 0 0;
+}
+
+.kd-on-item > .kd-on-close {
+  margin: 0;
+}
+
+.kd-on-dock-story {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

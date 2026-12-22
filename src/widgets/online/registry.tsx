@@ -6,15 +6,19 @@ import { CurrencyConverterWidget } from "./CurrencyConverterWidget";
 import { DaysWidget } from "./DaysWidget";
 import { DroppedFramesWidget } from "./DroppedFramesWidget";
 import { ExchangeRatesWidget } from "./ExchangeRatesWidget";
+import { HeadlinesWidget } from "./HeadlinesWidget";
 import { HourlyWidget } from "./HourlyWidget";
 import { LiveTimerWidget } from "./LiveTimerWidget";
 import { PullsWidget } from "./PullsWidget";
+import { ReadLaterWidget } from "./ReadLaterWidget";
 import { RecordingWidget } from "./RecordingWidget";
+import { RssWidget } from "./RssWidget";
 import { StarsWidget } from "./StarsWidget";
 import { StreakWidget } from "./StreakWidget";
 import { UvWidget } from "./UvWidget";
 import { WindWidget } from "./WindWidget";
 import type { OnlineCore } from "./core";
+import { HeadlinesTile, ReadLaterTile, RssTile } from "./feedTiles";
 import { DaysTile, HourlyTile, UvTile, WindTile } from "./forecastTiles";
 import { prune } from "./keep";
 import { CurrencyConverterTile, ExchangeRatesTile } from "./moneyTiles";
@@ -95,9 +99,21 @@ export const ONLINE = {
     Face: ({ core, ...face }) => <CurrencyConverterWidget {...face} core={core.money} takeKeyboard={core.takeKeyboard} />,
     Tile: CurrencyConverterTile,
   },
-  headlines: { name: "Headlines" },
-  rssFeed: { name: "RSS feed" },
-  readLater: { name: "Read later" },
+  headlines: {
+    name: "Headlines",
+    Face: ({ core, ...face }) => <HeadlinesWidget {...face} core={core.feeds} takeKeyboard={core.takeKeyboard} />,
+    Tile: HeadlinesTile,
+  },
+  rssFeed: {
+    name: "RSS feed",
+    Face: ({ core, ...face }) => <RssWidget {...face} core={core.feeds} takeKeyboard={core.takeKeyboard} />,
+    Tile: RssTile,
+  },
+  readLater: {
+    name: "Read later",
+    Face: ({ core, ...face }) => <ReadLaterWidget {...face} core={core.feeds} takeKeyboard={core.takeKeyboard} />,
+    Tile: ReadLaterTile,
+  },
   onThisDay: { name: "On this day" },
   hourlyForecast: {
     name: "Hourly forecast",

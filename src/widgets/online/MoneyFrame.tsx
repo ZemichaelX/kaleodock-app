@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { Icon } from "../../design/Icon";
 import type { IconName } from "../../design/icons";
@@ -7,7 +7,7 @@ import { localesOf } from "../../tray/clock";
 import { useMinute } from "../NextEventWidget";
 import { evaluate, marksOf } from "../local/calc";
 import { useOnline } from "./core";
-import { load, save } from "./keep";
+import { useKept } from "./keep";
 import { SOURCE, amountText, asOf, codesOf, firstMoney, isMoney, nameOf, pairOf, percent, put, settle } from "./money";
 import type { Money, MoneyCore, Pair } from "./money";
 import { Head, Quiet, Tabs } from "./parts";
@@ -26,21 +26,12 @@ export interface MoneyProps {
 
 /** What the widget keeps; the dock's tile follows it from another window. */
 export function useMoney(id: number, locale: string): [Money, (money: Money) => void] {
-  const [money, setMoney] = useState(() => load(id, isMoney) ?? firstMoney(locale));
-  useEffect(() => {
-    const again = (event: StorageEvent) => {
-      if (event.key === null || event.key.endsWith(`.${String(id)}`)) setMoney(load(id, isMoney) ?? firstMoney(locale));
-    };
-    window.addEventListener("storage", again);
-    return () => {
-      window.removeEventListener("storage", again);
-    };
-  }, [id, locale]);
+  const first = useMemo(() => firstMoney(locale), [locale]);
+  const [money, change] = useKept(id, isMoney, first);
   return [
     money,
     (next) => {
-      save(id, next);
-      setMoney(next);
+      change(() => next);
     },
   ];
 }

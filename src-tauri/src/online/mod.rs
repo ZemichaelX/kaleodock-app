@@ -87,6 +87,7 @@ macro_rules! online_reading {
     };
 }
 
+pub mod feeds;
 pub mod github;
 pub mod obs;
 #[cfg(windows)]

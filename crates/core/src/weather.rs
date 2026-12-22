@@ -280,7 +280,7 @@ fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
     era * 146_097 + of_cycle - 719_468
 }
 
-fn to_ms(year: i64, month: i64, day: i64, hour: i64, minute: i64, second: i64) -> i64 {
+pub(crate) fn to_ms(year: i64, month: i64, day: i64, hour: i64, minute: i64, second: i64) -> i64 {
     ((days_from_civil(year, month, day) * 24 + hour) * 60 + minute) * 60_000 + second * 1000
 }
 

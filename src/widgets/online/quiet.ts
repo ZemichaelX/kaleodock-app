@@ -28,6 +28,7 @@ export const quietOnlineCore: OnlineCore = {
     act: never,
   },
   money: { rates: never, backOnline: () => Promise.resolve() },
+  feeds: { stories: never, find: never, page: never, open: nothing, backOnline: () => Promise.resolve() },
   weather: { read: never, search: never, takeKeyboard: nothing },
   takeKeyboard: nothing,
 };

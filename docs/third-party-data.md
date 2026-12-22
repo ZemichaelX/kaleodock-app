@@ -49,3 +49,13 @@ What the app carries or fetches that someone else made, and the terms.
 - The stream key is never read. OBS' stream settings, which hold it, are not asked for.
 - "OBS" is used as the program's name only. No OBS logo is carried.
 - tungstenite (the WebSocket library): MIT or Apache-2.0.
+
+## Feeds and pages the user adds (RSS feed, Headlines, Read later)
+
+- No service of ours or anyone's in between: the app reads the RSS or Atom address the user pasted, straight from that site. No news source is suggested or built in, so there is no news provider whose terms we take on. Publishing a feed is an offer to read it with a feed reader; what each site allows is between it and the user, as in any reader.
+- Shown of a story: its headline, the feed's name and its time, with a link to the page. Never its text or pictures.
+- Each feed is asked at most every 30 minutes, less often if its `ttl` asks for that, with `If-None-Match` and `If-Modified-Since`, and only while such a widget can be seen. `Retry-After` is kept to; after a refusal the wait doubles.
+- Read later reads each saved page once, for its title and its length. The page isn't kept.
+- What is sent: the address, and a User-Agent with product contacts only. Always over https, no cookies.
+- The list of feeds and links stays on this PC, in the widget's own storage. It is never logged.
+- quick-xml (reads the feeds): MIT.

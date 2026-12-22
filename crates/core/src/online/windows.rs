@@ -23,7 +23,7 @@ use windows::Win32::Security::Credentials::{
 use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
 use windows::core::{HSTRING, Interface, PCWSTR, PWSTR};
 
-use super::answer::{Answer, Body, Request};
+use super::answer::{Answer, Body, Request, text};
 use super::{Net, Vault};
 
 /// The longest a service may take.
@@ -131,9 +131,9 @@ fn read(response: &HttpResponseMessage) -> windows::core::Result<Answer> {
         String::new()
     } else {
         // Bytes, not ReadAsString: that one fails on a character set it
-        // doesn't know, and every service here answers in UTF-8.
+        // doesn't know.
         let buffer = content.ReadAsBufferAsync()?.join()?;
-        String::from_utf8_lossy(&bytes(&buffer)?).into_owned()
+        text(bytes(&buffer)?)
     };
     Ok(Answer {
         status,

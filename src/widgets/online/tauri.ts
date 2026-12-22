@@ -50,6 +50,18 @@ export const tauriOnlineCore: OnlineCore = {
     },
     backOnline: () => commands.currencyBackOnline(),
   },
+  feeds: {
+    stories: async (urls) => {
+      const reading = await commands.feedStories(urls);
+      return { ...reading, value: reading.value ?? null };
+    },
+    find: (address) => commands.feedFind(address),
+    page: (address) => commands.feedPage(address),
+    open: (url) => {
+      void commands.feedOpen(url);
+    },
+    backOnline: () => commands.feedBackOnline(),
+  },
   weather: {
     read: (latitude, longitude) => commands.readWeather(latitude, longitude),
     search: (query) => commands.searchCities(query),

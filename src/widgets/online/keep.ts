@@ -1,6 +1,8 @@
 // What one online widget keeps for itself (a repository, a tab), by widget
 // id, on this PC. The dock's tile of the same widget reads it too.
 
+import { useCallback, useEffect, useState } from "react";
+
 const KEY = "kaleo.online.";
 
 export function load<T>(id: number, valid: (value: unknown) => value is T): T | null {
@@ -18,6 +20,38 @@ export function save(id: number, value: unknown): void {
   } catch {
     // Storage full or off: the choice holds until the app restarts.
   }
+}
+
+/**
+ * What a widget keeps, followed from every window: the desktop's widget and
+ * its tile in the dock are two pages. A change is made to what is kept by
+ * then. `valid` and `first` must be the same from one render to the next.
+ */
+export function useKept<T>(
+  id: number,
+  valid: (value: unknown) => value is T,
+  first: T,
+): [T, (next: (now: T) => T) => void] {
+  const [kept, setKept] = useState(() => load(id, valid) ?? first);
+  useEffect(() => {
+    // `storage` is told to the other windows only.
+    const again = (event: StorageEvent) => {
+      if (event.key === null || event.key === KEY + String(id)) setKept(load(id, valid) ?? first);
+    };
+    window.addEventListener("storage", again);
+    return () => {
+      window.removeEventListener("storage", again);
+    };
+  }, [id, valid, first]);
+  const change = useCallback(
+    (next: (now: T) => T) => {
+      const value = next(load(id, valid) ?? first);
+      save(id, value);
+      setKept(value);
+    },
+    [id, valid, first],
+  );
+  return [kept, change];
 }
 
 /** Forgets what widgets that are gone kept. */

@@ -102,6 +102,26 @@ fn again_at(answer: &Answer, now_ms: i64) -> Option<i64> {
     None
 }
 
+/// An answer's bytes as text. Services write UTF-8; a page that doesn't is
+/// read as Windows-1252, as browsers do with one that says nothing.
+#[must_use]
+pub fn text(bytes: Vec<u8>) -> String {
+    /// What Windows-1252 has in place of 0x80 to 0x9F.
+    const MARKS: &str = "€\u{81}‚ƒ„…†‡ˆ‰Š‹Œ\u{8d}Ž\u{8f}\u{90}‘’“”•–—˜™š›œ\u{9d}žŸ";
+    String::from_utf8(bytes).unwrap_or_else(|err| {
+        err.as_bytes()
+            .iter()
+            .map(|byte| match byte {
+                0x80..=0x9f => MARKS
+                    .chars()
+                    .nth(usize::from(byte - 0x80))
+                    .unwrap_or(char::from(*byte)),
+                _ => char::from(*byte),
+            })
+            .collect()
+    })
+}
+
 /// `text` as a form field's value (RFC 3986 unreserved marks stay).
 #[must_use]
 pub fn encode(text: &str) -> String {
@@ -193,6 +213,12 @@ mod tests {
         let printed = format!("{request:?}");
         assert!(printed.contains("Authorization"));
         assert!(!printed.contains("secret"), "{printed}");
+    }
+
+    #[test]
+    fn reads_bytes_that_arent_utf_8_as_browsers_do() {
+        assert_eq!(text("“é”".into()), "“é”");
+        assert_eq!(text(vec![0x93, 0xe9, 0x94, b' ', 0x80, 0x9f]), "“é” €Ÿ");
     }
 
     #[test]

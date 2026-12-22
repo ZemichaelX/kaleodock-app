@@ -52,6 +52,9 @@ pub const fn ready(kind: WidgetKind) -> bool {
             | K::Recording
             | K::ExchangeRates
             | K::CurrencyConverter
+            | K::Headlines
+            | K::RssFeed
+            | K::ReadLater
             | K::HourlyForecast
             | K::FiveDayForecast
             | K::UvIndex
