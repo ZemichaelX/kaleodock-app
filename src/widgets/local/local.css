@@ -3323,3 +3323,211 @@ button.kl-swatch:focus-visible {
 .kl-scroll.kl-downloads {
   gap: 16px;
 }
+
+/* Files. */
+.kl-well.kl-file-top {
+  align-items: center;
+  flex: none;
+  gap: 8px;
+  height: 54px;
+  padding: 0 12px;
+}
+
+.kl[data-size="M"] > .kl-file-top {
+  height: 68px;
+}
+
+.kl-file-top > .kl-stack,
+.kl-file-top > .kl-plain > .kl-stack,
+.kl-file > .kl-plain > .kl-stack {
+  flex: 1 1 0;
+}
+
+.kl-file-top > .kl-plain,
+.kl-file > .kl-plain:first-child {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.kl-file-top .kd-icon,
+.kl-file .kd-icon,
+.kl-pin > .kd-icon,
+.kl-recents .kd-icon {
+  flex: none;
+}
+
+.kl-files {
+  display: flex;
+  flex-direction: column;
+  align-self: stretch;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.kl-file {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.kl-file:not([data-tile]) {
+  height: 30px;
+}
+
+.kl-file-tile {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--kd-radius-inner-s);
+  background: var(--kd-fill-well);
+  color: var(--kd-accent-mark);
+}
+
+.kl-file-face,
+.kl-recent-file {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  justify-content: space-between;
+  min-width: 0;
+}
+
+.kl-recent-file {
+  justify-content: flex-start;
+  gap: 8px;
+}
+
+.kl-recents {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+}
+
+.kl-recents > .kl-plain {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+}
+
+.kl-recents .kl-cut {
+  flex: 1 1 0;
+}
+
+.kl-pins {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.kl[data-size="M"] > .kl-pins {
+  grid-template-columns: repeat(2, 151px);
+}
+
+.kl-well.kl-pin {
+  align-items: center;
+  width: 100%;
+  height: 36px;
+  gap: 4px;
+  padding: 0 8px;
+}
+
+/* Screenshot. */
+.kl-keycap {
+  display: flex;
+  flex: none;
+  align-items: center;
+  align-self: flex-start;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: var(--kd-radius-inner-s);
+  background: var(--kd-fill-well);
+}
+
+.kl-shot {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: var(--kd-fill-well);
+}
+
+.kl-shot > img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.kl-shot[data-side="130"] {
+  height: 72px;
+}
+
+.kl-shot[data-side="98"] {
+  height: 64px;
+}
+
+.kl-shot[data-side="72"] {
+  height: 40px;
+}
+
+.kl-shot[data-side="310"] {
+  height: 164px;
+}
+
+.kl-shot[aria-pressed="true"] {
+  outline: 2px solid var(--kd-accent-mark);
+  outline-offset: 1px;
+}
+
+.kl-shot-done {
+  position: absolute;
+  inset: auto 4px 4px auto;
+  display: inline-flex;
+  padding: 4px;
+  border-radius: 50%;
+  background: var(--kd-accent-tile);
+  color: var(--kd-accent-on-tile);
+}
+
+.kl-shots {
+  display: grid;
+  flex: none;
+  gap: 8px;
+  grid-template-columns: repeat(3, 98px);
+}
+
+.kl-gallery > .kl-shots {
+  grid-template-columns: repeat(4, 1fr);
+}
+
+.kl-file > .kl-unpin {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  margin-inline-end: -8px;
+}
+
+/* The button in the header doesn't push the files down. */
+.kl-head > .kl-note {
+  margin-block: -3px;
+}

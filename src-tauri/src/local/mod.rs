@@ -9,6 +9,7 @@ pub mod com;
 pub mod cover;
 pub mod disks;
 pub mod evening;
+pub mod files;
 pub mod games;
 pub mod gpu;
 pub mod nearby;
