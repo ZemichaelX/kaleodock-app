@@ -20,6 +20,25 @@ pub fn hides(frame: Rect, area: Rect) -> bool {
         && frame.bottom >= area.bottom - SHORT
 }
 
+/// How a window is blended with what is under it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Looks {
+    /// A style that only overlays and panels have, or that hides whether
+    /// the window is opaque.
+    pub overlay: bool,
+    pub layered: bool,
+    /// The one alpha of a layered window; `None` when each pixel has its
+    /// own, or a colour is cut out.
+    pub alpha: Option<u8>,
+}
+
+/// Whether the widgets may be seen through a window. Discord, NVIDIA's
+/// overlay, Game Bar and recorders put a clear one over the whole screen.
+#[must_use]
+pub fn seen_through(looks: &Looks) -> bool {
+    looks.overlay || (looks.layered && looks.alpha != Some(u8::MAX))
+}
+
 /// What was last said about the cover. The widgets come back the moment
 /// they can be seen, and rest only once the windows have settled, so they
 /// don't go while a window still grows over them.
@@ -106,6 +125,29 @@ mod tests {
         assert!(!hides(rect(1920, 0, 3840, 1080), AREA));
         assert!(!hides(rect(0, 0, 0, 0), AREA));
         assert!(!hides(AREA, rect(0, 0, 0, 0)), "no area yet");
+    }
+
+    #[test]
+    fn only_an_opaque_window_hides_anything() {
+        let plain = Looks {
+            overlay: false,
+            layered: false,
+            alpha: None,
+        };
+        let layered = |alpha| Looks {
+            layered: true,
+            alpha,
+            ..plain
+        };
+        assert!(!seen_through(&plain));
+        assert!(!seen_through(&layered(Some(255))));
+        for alpha in [None, Some(0), Some(128), Some(254)] {
+            assert!(seen_through(&layered(alpha)), "{alpha:?}");
+        }
+        assert!(seen_through(&Looks {
+            overlay: true,
+            ..layered(Some(255))
+        }));
     }
 
     #[test]

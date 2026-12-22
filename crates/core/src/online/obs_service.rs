@@ -959,7 +959,11 @@ mod tests {
         /// A Live timer is out: its thread runs beside the test.
         fn follow(&self) {
             self.obs.follow(true);
-            for work in std::mem::take(&mut *lock(&self.dock.work)) {
+            // Only that one: the thread that lets go of the other
+            // connection moves the clock on as it sleeps.
+            let work = lock(&self.dock.work).pop();
+            assert!(work.is_some());
+            if let Some(work) = work {
                 std::thread::spawn(work);
             }
         }

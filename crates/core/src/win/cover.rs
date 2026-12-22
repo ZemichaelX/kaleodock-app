@@ -17,6 +17,7 @@ use tracing::{debug, warn};
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, WPARAM};
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
+use windows::Win32::UI::Shell::{QUNS_RUNNING_D3D_FULL_SCREEN, SHQueryUserNotificationState};
 use windows::Win32::UI::WindowsAndMessaging::{
     CHILDID_SELF, DispatchMessageW, EVENT_OBJECT_CLOAKED, EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE,
     EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_UNCLOAKED, EVENT_SYSTEM_FOREGROUND,
@@ -25,13 +26,13 @@ use windows::Win32::UI::WindowsAndMessaging::{
     KillTimer, LAYERED_WINDOW_ATTRIBUTES_FLAGS, LWA_ALPHA, LWA_COLORKEY, MSG, OBJID_WINDOW,
     PM_NOREMOVE, PeekMessageW, PostThreadMessageW, SetTimer, WINEVENT_OUTOFCONTEXT,
     WINEVENT_SKIPOWNPROCESS, WM_APP, WM_QUIT, WM_TIMER, WS_EX_LAYERED, WS_EX_NOREDIRECTIONBITMAP,
-    WS_EX_TRANSPARENT,
+    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
 };
 
 use super::apps;
 use super::peek_scene::frame_bounds;
 use crate::appbar::Rect;
-use crate::cover::{Cover, hides};
+use crate::cover::{Cover, Looks, hides, seen_through};
 
 /// Windows' own maximise and restore animations end within this.
 const SETTLE_MS: u32 = 500;
@@ -275,39 +276,68 @@ fn follow(state: &mut State, target: Option<HWND>) -> bool {
 }
 
 /// Whether `hwnd` is an app's window that hides all of `area`. Only what
-/// the taskbar would show counts, and nothing that says it can be seen
-/// through: an overlay over the whole screen covers nothing.
+/// the taskbar would show counts, which leaves out cloaked windows (another
+/// virtual desktop's), and nothing that may be seen through. When unsure it
+/// doesn't: widgets that stop in plain sight are worse than some drawing
+/// nobody sees.
 fn covers(hwnd: HWND, area: Rect) -> bool {
     frame_bounds(hwnd).is_some_and(|frame| hides(frame, area))
         && apps::is_open_app_window(hwnd)
-        && !seen_through(hwnd)
+        && !seen_through(&looks(hwnd))
+        && (!is_topmost(hwnd) || game_has_the_screen())
 }
 
-fn seen_through(hwnd: HWND) -> bool {
-    // SAFETY: plain query on a window handle; a stale handle reads 0.
-    let ex = unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) };
-    // Extended styles live in the low 32 bits.
-    let ex = u32::try_from(ex & 0xFFFF_FFFF).unwrap_or(0);
-    // Without a surface of its own (a see-through Terminal), Windows can't
-    // say whether it is opaque.
-    if ex & (WS_EX_TRANSPARENT.0 | WS_EX_NOREDIRECTIONBITMAP.0) != 0 {
-        return true;
-    }
-    if ex & WS_EX_LAYERED.0 == 0 {
-        return false;
-    }
+/// How Windows blends `hwnd` with what is under it.
+fn looks(hwnd: HWND) -> Looks {
+    let ex = ex_style(hwnd);
     let mut key = COLORREF::default();
     let mut alpha = 0u8;
     let mut flags = LAYERED_WINDOW_ATTRIBUTES_FLAGS::default();
+    let layered = ex & WS_EX_LAYERED.0 != 0;
     // SAFETY: valid out-pointers for the call. It fails for a window drawn
-    // with an alpha of its own per pixel, which may be seen through.
-    let read = unsafe {
-        GetLayeredWindowAttributes(
-            hwnd,
-            Some(&raw mut key),
-            Some(&raw mut alpha),
-            Some(&raw mut flags),
-        )
-    };
-    read.is_err() || flags.contains(LWA_COLORKEY) || (flags.contains(LWA_ALPHA) && alpha < u8::MAX)
+    // with an alpha of its own per pixel.
+    let read = layered
+        && unsafe {
+            GetLayeredWindowAttributes(
+                hwnd,
+                Some(&raw mut key),
+                Some(&raw mut alpha),
+                Some(&raw mut flags),
+            )
+        }
+        .is_ok();
+    Looks {
+        // Tool windows are overlays and panels, also those that ask for a
+        // taskbar button. Without a surface of its own (a see-through
+        // Terminal), Windows can't say whether a window is opaque.
+        overlay: ex & (WS_EX_TRANSPARENT.0 | WS_EX_TOOLWINDOW.0 | WS_EX_NOREDIRECTIONBITMAP.0) != 0,
+        layered,
+        alpha: (read && !flags.contains(LWA_COLORKEY)).then(|| {
+            if flags.contains(LWA_ALPHA) {
+                alpha
+            } else {
+                u8::MAX
+            }
+        }),
+    }
+}
+
+fn is_topmost(hwnd: HWND) -> bool {
+    ex_style(hwnd) & WS_EX_TOPMOST.0 != 0
+}
+
+fn ex_style(hwnd: HWND) -> u32 {
+    // SAFETY: plain query on a window handle; a stale handle reads 0.
+    let ex = unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) };
+    // Extended styles live in the low 32 bits.
+    u32::try_from(ex & 0xFFFF_FFFF).unwrap_or(0)
+}
+
+/// Whether a game draws the whole screen itself. A topmost window over
+/// everything is that, or an overlay (a recorder, a screenshot being
+/// picked) that may be clear without any style that says so.
+fn game_has_the_screen() -> bool {
+    // SAFETY: takes no arguments but its own out-value.
+    unsafe { SHQueryUserNotificationState() }
+        .is_ok_and(|state| state == QUNS_RUNNING_D3D_FULL_SCREEN)
 }

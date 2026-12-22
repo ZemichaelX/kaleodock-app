@@ -15,15 +15,16 @@ Add-Type -Path (Join-Path $PSScriptRoot 'Wakes.cs')
 $SW_MAXIMIZE = 3; $SW_MINIMIZE = 6; $SW_RESTORE = 9
 
 # The CPU cycles the pages' processes and the app spend in $SampleSeconds.
-function Measure-Cycles([int]$RootId, [string]$When) {
+function Measure-Cycles([int]$RootId, [string]$When, [int]$Seconds = $SampleSeconds) {
     $tree = Get-DockProcessTree $RootId
     $pids = [int[]]@($tree | ForEach-Object { [int]$_.ProcessId })
     $before = [KaleoCi.Wakes]::Take($pids)
-    Start-Sleep -Seconds $SampleSeconds
+    Start-Sleep -Seconds $Seconds
     $threads = [KaleoCi.Wakes]::Since($before, $pids)
     $renderers = @($tree | Where-Object { (Get-Role $_) -eq 'webview2 renderer' } | ForEach-Object { [int]$_.ProcessId })
     $row = [pscustomobject]@{
         When = $When
+        Seconds = $Seconds
         RendererMegaCycles = [math]::Round((($threads | Where-Object Pid -in $renderers | Measure-Object MegaCycles -Sum).Sum ?? 0), 1)
         AllMegaCycles = [math]::Round((($threads | Measure-Object MegaCycles -Sum).Sum ?? 0), 1)
     }
@@ -43,6 +44,26 @@ function Wait-Page([string]$What, [bool]$Resting, [scriptblock]$Do) {
     return $clock.ElapsedMilliseconds
 }
 
+# Opens over-all.ps1's window and returns its process.
+function Open-OverAll([string]$Look) {
+    $script = Join-Path $PSScriptRoot 'over-all.ps1'
+    $process = Start-Process pwsh -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-Sta', '-File', "`"$script`"", '-Look', $Look
+    $script:overAll = $process
+    Wait-Until -TimeoutMs 30000 -What "the $Look window over all" -Condition {
+        if ($process.HasExited) { throw "the $Look window over all ended by itself" }
+        $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo CI over all')
+        $hwnd -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($hwnd)
+    } | Out-Null
+}
+
+function Close-OverAll {
+    if ($script:overAll -and -not $script:overAll.HasExited) {
+        $script:overAll | Stop-Process -Force
+        $script:overAll.WaitForExit(5000) | Out-Null
+    }
+    $script:overAll = $null
+}
+
 Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
 $dock = Find-InstalledDock
 $settingsFile = Join-Path $script:DataDir 'settings.json'
@@ -50,6 +71,9 @@ if (-not (Test-Path $settingsFile)) { throw 'no settings.json: run this after a 
 $settingsWere = Get-Content $settingsFile -Raw
 $app = $null
 $run = $null
+$script:overAll = $null
+$through = @()
+$wrong = @()
 try {
     $settings = $settingsWere | ConvertFrom-Json
     $layout = [pscustomobject]@{ items = @(
@@ -87,20 +111,36 @@ try {
     [void](Wait-Page 'back from the taskbar, maximised' $true { [void][KaleoCi.Native]::ShowWindow($window, $SW_MAXIMIZE) })
     $back += Wait-Page 'closed' $false { $app | Stop-Process -Force }
     $again = Measure-Cycles $run.Process.Id 'in view again'
+
+    # A plain window as large as the overlays below does count, so what
+    # they show is about how they look.
+    [void](Wait-Page 'an opaque window over all' $true { Open-OverAll 'opaque' })
+    $back += Wait-Page 'the opaque window closed' $false { Close-OverAll }
+    foreach ($look in 'clear', 'half', 'dimmed', 'perPixel', 'topmost', 'cloaked') {
+        $offset = Get-LogLength
+        Open-OverAll $look
+        # Resting would come 0.5 s after the windows have settled.
+        Start-Sleep -Seconds 3
+        $through += Measure-Cycles $run.Process.Id "under a full-screen window: $look" 8
+        if ((Read-LogSince $offset) -match 'widgets: page why=.* resting=true') { $wrong += $look }
+        Close-OverAll
+        Start-Sleep -Seconds 1
+    }
 } finally {
+    Close-OverAll
     if ($app -and -not $app.HasExited) { $app | Stop-Process -Force -ErrorAction SilentlyContinue }
     if ($run) { Stop-Dock $dock $run.Process }
     Set-Content -Path $settingsFile -Value $settingsWere -Encoding utf8NoBOM -NoNewline
 }
 
 @"
-### Widgets nobody can see (clock, Memory and CPU, $SampleSeconds s each)
+### Widgets nobody can see (clock, Memory and CPU)
 
-| When | Renderer, million cycles | All Kaleo processes, million cycles |
-|---|---|---|
-$(($inView, $covered, $again | ForEach-Object { "| $($_.When) | $($_.RendererMegaCycles) | $($_.AllMegaCycles) |" }) -join "`n")
+| When | Seconds | Renderer, million cycles a second | All Kaleo processes, million cycles a second |
+|---|---|---|---|
+$((@($inView, $covered, $again) + $through | ForEach-Object { "| $($_.When) | $($_.Seconds) | $([math]::Round($_.RendererMegaCycles / $_.Seconds, 1)) | $([math]::Round($_.AllMegaCycles / $_.Seconds, 1)) |" }) -join "`n")
 
-Back in view after: $($back -join ', ') ms (restored, minimised, closed).
+Back in view after: $($back -join ', ') ms (restored, minimised, closed, opaque window closed).
 
 "@ | Tee-Object -Variable summary | Out-File -Append $env:GITHUB_STEP_SUMMARY
 Write-Host $summary
@@ -109,3 +149,7 @@ if ($covered.RendererMegaCycles -ge $inView.RendererMegaCycles / 2) { throw "the
 if ($again.RendererMegaCycles -le $covered.RendererMegaCycles) { throw "the page did not go on once in view: $($again.RendererMegaCycles)M cycles, $($covered.RendererMegaCycles)M covered" }
 $slow = @($back | Where-Object { $_ -gt 1000 })
 if ($slow.Count) { throw "the widgets took over 1 s to come back: $($back -join ', ') ms" }
+if ($wrong.Count) { throw "the widgets rest under a window they can be seen through, or that isn't there: $($wrong -join ', ')" }
+$floor = $inView.RendererMegaCycles / $inView.Seconds / 2
+$still = @($through | Where-Object { $_.RendererMegaCycles / $_.Seconds -le $floor })
+if ($still.Count) { throw "the page went quiet in sight: $(($still | ForEach-Object When) -join ', ')" }

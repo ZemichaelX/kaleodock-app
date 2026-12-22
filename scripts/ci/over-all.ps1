@@ -1,0 +1,49 @@
+# A window over the whole screen, for covered.ps1: opaque, or one of the
+# ways an overlay (Discord, NVIDIA, Game Bar, a recorder) lets the desktop
+# show. All of them have a taskbar button, so only how they look tells them
+# apart. Runs until it is stopped.
+param([Parameter(Mandatory)] [ValidateSet('opaque', 'clear', 'half', 'dimmed', 'perPixel', 'topmost', 'cloaked')] [string]$Look)
+$ErrorActionPreference = 'Stop'
+Add-Type -ReferencedAssemblies System.Windows.Forms, System.Windows.Forms.Primitives, System.Drawing.Primitives, System.ComponentModel.Primitives, System.Runtime.InteropServices -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Windows.Forms;
+public class OverAll : Form
+{
+    [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+    const int Layered = 0x80000, Transparent = 0x20, Cloak = 13;
+    readonly string look;
+    public OverAll(string look)
+    {
+        this.look = look;
+        Text = "Kaleo CI over all";
+        FormBorderStyle = FormBorderStyle.None;
+        StartPosition = FormStartPosition.Manual;
+        Bounds = Screen.PrimaryScreen.Bounds;
+        TopMost = look != "opaque" && look != "cloaked";
+        if (look == "clear") Opacity = 0;
+        if (look == "half" || look == "dimmed") Opacity = 0.5;
+    }
+    protected override CreateParams CreateParams
+    {
+        get
+        {
+            var made = base.CreateParams;
+            // Clicks go through, as with every overlay that stays.
+            if (look == "clear" || look == "half") made.ExStyle |= Layered | Transparent;
+            // Without one alpha for all of it, as after UpdateLayeredWindow.
+            if (look == "perPixel") made.ExStyle |= Layered;
+            return made;
+        }
+    }
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        int on = 1;
+        // What Windows does to the windows of another virtual desktop.
+        if (look == "cloaked" && DwmSetWindowAttribute(Handle, Cloak, ref on, 4) != 0) throw new Exception("not cloaked");
+    }
+    protected override void OnShown(EventArgs e) { base.OnShown(e); Activate(); }
+}
+'@
+[System.Windows.Forms.Application]::Run([OverAll]::new($Look))
