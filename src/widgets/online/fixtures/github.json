@@ -4,15 +4,15 @@
   },
   "checks": {
     "health": "good",
-    "nextMs": 1797886770000,
-    "updatedMs": 1797886740000,
+    "nextMs": 1797886770000.0,
+    "updatedMs": 1797886740000.0,
     "value": {
       "runs": [
         {
           "check": "running",
           "number": 419,
           "seconds": null,
-          "startedMs": 1797886560000,
+          "startedMs": 1797886560000.0,
           "title": "Add saved searches",
           "url": "https://github.com/mara-builds/fieldnote-site/actions/runs/9419"
         },
@@ -20,7 +20,7 @@
           "check": "passed",
           "number": 418,
           "seconds": 372,
-          "startedMs": 1797885600000,
+          "startedMs": 1797885600000.0,
           "title": "Tighten result card gaps",
           "url": "https://github.com/mara-builds/fieldnote-site/actions/runs/9418"
         },
@@ -28,7 +28,7 @@
           "check": "failed",
           "number": 417,
           "seconds": 180,
-          "startedMs": 1797876000000,
+          "startedMs": 1797876000000.0,
           "title": "Export to PDF",
           "url": "https://github.com/mara-builds/fieldnote-site/actions/runs/9417"
         },
@@ -36,7 +36,7 @@
           "check": "stopped",
           "number": 416,
           "seconds": 60,
-          "startedMs": 1797872400000,
+          "startedMs": 1797872400000.0,
           "title": "Export to PDF",
           "url": "https://github.com/mara-builds/fieldnote-site/actions/runs/9416"
         }
@@ -67,8 +67,8 @@
   },
   "pulls": {
     "health": "good",
-    "nextMs": 1797886920000,
-    "updatedMs": 1797886740000,
+    "nextMs": 1797886920000.0,
+    "updatedMs": 1797886740000.0,
     "value": {
       "drafts": 1,
       "mine": [
@@ -117,8 +117,8 @@
   },
   "repos": {
     "health": "good",
-    "nextMs": 1797887040000,
-    "updatedMs": 1797886740000,
+    "nextMs": 1797887040000.0,
+    "updatedMs": 1797886740000.0,
     "value": [
       {
         "branch": "main",
@@ -129,8 +129,8 @@
   },
   "stars": {
     "health": "good",
-    "nextMs": 1797888540000,
-    "updatedMs": 1797886740000,
+    "nextMs": 1797888540000.0,
+    "updatedMs": 1797886740000.0,
     "value": {
       "month": {
         "days": 10,
@@ -230,8 +230,8 @@
   },
   "streak": {
     "health": "good",
-    "nextMs": 1797888540000,
-    "updatedMs": 1797886740000,
+    "nextMs": 1797888540000.0,
+    "updatedMs": 1797886740000.0,
     "value": {
       "best": 4,
       "commits": 1284,

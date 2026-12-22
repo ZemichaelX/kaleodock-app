@@ -1,0 +1,99 @@
+import type { ReactNode } from "react";
+import type { CalendarView, WidgetSize } from "../../ipc/bindings";
+import { ChecksWidget } from "./ChecksWidget";
+import { PullsWidget } from "./PullsWidget";
+import { StarsWidget } from "./StarsWidget";
+import { StreakWidget } from "./StreakWidget";
+import type { OnlineCore } from "./core";
+import { prune } from "./keep";
+import { ChecksTile, PullsTile, StarsTile, StreakTile } from "./tiles";
+import type { TileProps } from "./tiles";
+import "./online.css";
+
+export interface FaceProps {
+  id: number;
+  size: WidgetSize;
+  calendar: CalendarView;
+  core: OnlineCore;
+  /** For tests and the design shots. */
+  now?: number | undefined;
+}
+
+interface Entry {
+  /** As the menus and Narrator say it. */
+  name: string;
+  /**
+   * Not there until the widget is built; menus don't offer it before
+   * (crates/core/src/online/kinds.rs `ready`).
+   */
+  Face?: (props: FaceProps) => ReactNode;
+  Tile?: (props: TileProps) => ReactNode;
+}
+
+/** Every widget of this folder, by its kind (kaleo-core widgets.rs `WidgetKind`). */
+export const ONLINE = {
+  githubStreak: {
+    name: "GitHub streak",
+    Face: ({ core, ...face }) => <StreakWidget {...face} core={core.github} />,
+    Tile: StreakTile,
+  },
+  githubPulls: {
+    name: "GitHub PRs",
+    Face: ({ core, ...face }) => <PullsWidget {...face} core={core.github} />,
+    Tile: PullsTile,
+  },
+  githubChecks: {
+    name: "GitHub CI",
+    Face: ({ core, ...face }) => <ChecksWidget {...face} core={core.github} />,
+    Tile: ChecksTile,
+  },
+  githubStars: {
+    name: "GitHub stars",
+    Face: ({ core, ...face }) => <StarsWidget {...face} core={core.github} />,
+    Tile: StarsTile,
+  },
+  liveTimer: { name: "Live timer" },
+  bitrate: { name: "Bitrate" },
+  droppedFrames: { name: "Dropped frames" },
+  recording: { name: "Recording" },
+  exchangeRates: { name: "Exchange rates" },
+  currencyConverter: { name: "Currency converter" },
+  headlines: { name: "Headlines" },
+  rssFeed: { name: "RSS feed" },
+  readLater: { name: "Read later" },
+  onThisDay: { name: "On this day" },
+  hourlyForecast: { name: "Hourly forecast" },
+  fiveDayForecast: { name: "5-day forecast" },
+  uvIndex: { name: "UV index" },
+  wind: { name: "Wind" },
+  calendarToday: { name: "Calendar - Today" },
+  weekAgenda: { name: "Week agenda" },
+  joinMeeting: { name: "Join meeting" },
+  latency: { name: "Latency" },
+  buildStatus: { name: "Build status" },
+} satisfies Record<string, Entry>;
+
+export type OnlineKind = keyof typeof ONLINE;
+
+const entryOf = (kind: OnlineKind): Entry => ONLINE[kind];
+
+export function isOnline(kind: string): kind is OnlineKind {
+  return Object.hasOwn(ONLINE, kind);
+}
+
+/** An online widget's face on the desktop, for the shell's frame (Desktop.tsx). */
+export function OnlineFace({ kind, ...face }: FaceProps & { kind: OnlineKind }) {
+  const { Face } = entryOf(kind);
+  return Face ? <Face {...face} /> : null;
+}
+
+/** An online widget's tile in the dock (DockWidgets.tsx). */
+export function OnlineTile({ kind, ...tile }: TileProps & { kind: OnlineKind }) {
+  const { Tile } = entryOf(kind);
+  return Tile ? <Tile {...tile} /> : null;
+}
+
+/** Forgets what removed widgets kept (a repository). */
+export function pruneOnline(items: readonly { id: number }[]): void {
+  prune(items.map((item) => item.id));
+}

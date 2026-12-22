@@ -1,12 +1,31 @@
 import type { ReactNode } from "react";
 import { Icon } from "../../design/Icon";
 import type { WidgetSize } from "../../ipc/bindings";
-import { ask } from "./core";
-import type { Account, Failure, OnlineCore, Service } from "./core";
+
+/** Why connecting didn't finish; `notSetUp` is a build without the service's app ID. */
+export type Failure = "denied" | "expired" | "offline" | "refused" | "notSetUp";
+
+/** Where a service's account stands (src-tauri/src/online/github.rs `GithubAccount`). */
+export type Account =
+  | { state: "out"; failure: Failure | null }
+  | { state: "asking" }
+  | { state: "code"; code: string; page: string; untilMs: number | null }
+  | { state: "in" }
+  | { state: "ended" };
+
+/** Signing in to a service and out of it. */
+export interface AccountCore {
+  account: () => Promise<Account>;
+  onAccount: (listener: (account: Account) => void) => Promise<() => void>;
+  connect: () => void;
+  /** Stops a sign-in, or signs out. */
+  disconnect: () => void;
+  /** The browser page for the code again. */
+  openCode: () => void;
+}
 
 /** A service as its Connect cards name it. */
 export interface ServiceLook {
-  service: Service;
   name: string;
   logo: (size: 16 | 20) => ReactNode;
 }
@@ -50,23 +69,20 @@ export function Connect({
   size,
   account,
 }: {
-  core: OnlineCore;
+  core: AccountCore;
   look: ServiceLook;
   words: ConnectWords;
   size: WidgetSize;
   account: Exclude<Account, { state: "in" }>;
 }) {
-  const { service, name } = look;
+  const { name } = look;
   const large = size === "L";
-  const leave = () => {
-    void ask(core, "leave", { service });
-  };
   const head = (
     <div className="kd-on-head">
       {look.logo(16)}
       <span className="kd-w-label">{size === "S" ? words.head[0] : words.head[1]}</span>
       {(account.state === "code" || account.state === "asking") && (
-        <button type="button" className="kd-on-close" aria-label={`Stop connecting ${name}`} onClick={leave}>
+        <button type="button" className="kd-on-close" aria-label={`Stop connecting ${name}`} onClick={core.disconnect}>
           <Icon name="close" size={16} />
         </button>
       )}
@@ -95,9 +111,7 @@ export function Connect({
           type="button"
           className="kd-wbtn kd-w-title"
           data-primary=""
-          onClick={() => {
-            void ask(core, "openCode", { service });
-          }}
+          onClick={core.openCode}
         >
           <Icon name="external-link" size={16} />
           {size === "S" ? "Open page" : "Open the page again"}
@@ -141,9 +155,7 @@ export function Connect({
           className="kd-wbtn kd-w-title"
           data-primary=""
           disabled={asking}
-          onClick={() => {
-            void ask(core, "connect", { service });
-          }}
+          onClick={core.connect}
         >
           <Icon name="plug-connect" size={16} />
           {button}
@@ -161,7 +173,7 @@ export function Connected({
   onDone,
   children,
 }: {
-  core: OnlineCore;
+  core: AccountCore;
   look: ServiceLook;
   size: WidgetSize;
   onDone: () => void;
@@ -196,7 +208,8 @@ export function Connected({
         className="kd-wbtn kd-w-title"
         data-danger=""
         onClick={() => {
-          void ask(core, "leave", { service: look.service }).then(onDone);
+          core.disconnect();
+          onDone();
         }}
       >
         Disconnect

@@ -1,22 +1,20 @@
 import { useState } from "react";
 import { Icon } from "../../design/Icon";
-import { open, useOnline } from "./core";
-import type { OnlineCore } from "./core";
+import type { GithubCheck, GithubPull as Pull, GithubPulls as Pulls } from "../../ipc/bindings";
+import { useOnline } from "./core";
 import { CheckMark, GITHUB, WithGithub } from "./github";
-import type { CheckState, GithubWidgetProps, Pull, Pulls } from "./github";
+import type { GithubCore, GithubWidgetProps } from "./github";
 import { Chip, Head, Quiet, Tabs } from "./parts";
 import { missing, stale } from "./words";
 import { useMinute } from "../NextEventWidget";
 
-export const PULLS = { what: "githubPulls" };
-
-function Row({ core, pull, comments }: { core: OnlineCore; pull: Pull; comments?: boolean }) {
+function Row({ core, pull, comments }: { core: GithubCore; pull: Pull; comments?: boolean }) {
   return (
     <button
       type="button"
       className="kd-on-row"
       onClick={() => {
-        open(core, pull.url);
+        core.open(pull.url);
       }}
     >
       <span className="kd-on-pull" data-draft={pull.draft ? "" : undefined}>
@@ -41,7 +39,7 @@ function Row({ core, pull, comments }: { core: OnlineCore; pull: Pull; comments?
 
 /** "Checks: 3 passing, 1 running, 1 failing", of the rows shown. */
 export function checksLine(pulls: readonly Pull[]): string {
-  const words: [CheckState, string][] = [
+  const words: [GithubCheck, string][] = [
     ["passed", "passing"],
     ["running", "running"],
     ["failed", "failing"],
@@ -60,7 +58,7 @@ export function inOrder(pulls: Pulls): Pull[] {
 }
 
 function Face({ size, calendar, core, now: fixed, openAccount }: GithubWidgetProps & { openAccount: () => void }) {
-  const reading = useOnline<Pulls>(core, PULLS);
+  const reading = useOnline(core.pulls, core.backOnline);
   const now = useMinute(fixed);
   const [picked, setPicked] = useState<"review" | "mine">("review");
   const number = new Intl.NumberFormat(calendar.locale);
@@ -151,7 +149,7 @@ function Face({ size, calendar, core, now: fixed, openAccount }: GithubWidgetPro
 }
 
 /** GitHub PRs (Figma 81:1369): what waits for a review, and the user's own. */
-export function GithubPulls(props: GithubWidgetProps) {
+export function PullsWidget(props: GithubWidgetProps) {
   return (
     <WithGithub
       core={props.core}

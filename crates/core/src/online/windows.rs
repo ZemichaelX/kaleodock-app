@@ -148,12 +148,13 @@ fn bytes(buffer: &windows::Storage::Streams::IBuffer) -> windows::core::Result<V
     Ok(bytes)
 }
 
-/// Windows Credential Manager, under "Kaleo Dock: ..." where the user can
-/// see and remove each one. On this PC only: it doesn't roam.
+/// Windows Credential Manager, for this Windows user on this PC (it
+/// doesn't roam). Each entry is named `KaleoDock/<service>/...`, so the
+/// uninstaller can find and delete them all (docs/decisions.md).
 pub struct CredentialManager;
 
 fn target(name: &str) -> HSTRING {
-    HSTRING::from(format!("Kaleo Dock: {name}"))
+    HSTRING::from(format!("KaleoDock/{name}"))
 }
 
 impl Vault for CredentialManager {

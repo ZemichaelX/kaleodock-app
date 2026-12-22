@@ -32,7 +32,7 @@ export function took(seconds: number): string {
  * "Offline, 2 h old". Short enough for S.
  */
 export function stale(reading: Reading<unknown>, now: number): string | null {
-  const old = `${age(now - reading.updatedMs)} old`;
+  const old = `${age(now - (reading.updatedMs ?? 0))} old`;
   switch (reading.health) {
     case "offline":
       return `Offline, ${old}`;

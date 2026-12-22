@@ -17,12 +17,9 @@ pub const fn owns(kind: WidgetKind) -> bool {
             | K::LiveTimer
             | K::Bitrate
             | K::DroppedFrames
-            | K::MicLevel
             | K::Recording
             | K::ExchangeRates
             | K::CurrencyConverter
-            | K::TimeZones
-            | K::TripCountdown
             | K::Headlines
             | K::RssFeed
             | K::ReadLater
@@ -35,6 +32,7 @@ pub const fn owns(kind: WidgetKind) -> bool {
             | K::WeekAgenda
             | K::JoinMeeting
             | K::Latency
+            | K::BuildStatus
     )
 }
 

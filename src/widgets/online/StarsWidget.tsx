@@ -1,13 +1,12 @@
 import { useState } from "react";
 import { Icon } from "../../design/Icon";
-import { open, useOnline } from "./core";
+import type { GithubCurve as Curve } from "../../ipc/bindings";
+import { useOnline } from "./core";
 import { GITHUB, WithGithub } from "./github";
-import type { Curve, GithubWidgetProps, Stars } from "./github";
+import type { GithubWidgetProps } from "./github";
 import { Chip, Head, Quiet, Tabs } from "./parts";
 import { missing, stale } from "./words";
 import { useMinute } from "../NextEventWidget";
-
-export const STARS = { what: "githubStars" };
 
 /** The count over time, from its lowest at the bottom to its highest at the top. */
 export function curvePath(points: readonly number[], width: number, height: number): { line: string; area: string } {
@@ -42,7 +41,7 @@ function Chart({ curve, width, height, words }: { curve: Curve; width: number; h
 }
 
 function Face({ size, calendar, core, now: fixed, openAccount }: GithubWidgetProps & { openAccount: () => void }) {
-  const reading = useOnline<Stars>(core, STARS);
+  const reading = useOnline(core.stars, core.backOnline);
   const now = useMinute(fixed);
   const [span, setSpan] = useState<"month" | "year">("month");
   const number = new Intl.NumberFormat(calendar.locale);
@@ -147,7 +146,7 @@ function Face({ size, calendar, core, now: fixed, openAccount }: GithubWidgetPro
               type="button"
               className="kd-on-row"
               onClick={() => {
-                open(core, `https://github.com/${repo.fullName}`);
+                core.open(`https://github.com/${repo.fullName}`);
               }}
             >
               <Icon name="star" size={16} />
@@ -166,7 +165,7 @@ function Face({ size, calendar, core, now: fixed, openAccount }: GithubWidgetPro
 }
 
 /** GitHub stars (Figma 81:2783): the most starred repository, and how it grew. */
-export function GithubStars(props: GithubWidgetProps) {
+export function StarsWidget(props: GithubWidgetProps) {
   return (
     <WithGithub
       core={props.core}

@@ -1,79 +1,52 @@
-// What the four GitHub widgets share: their shapes as the core sends them
-// (crates/core/src/online/github_views.rs), the account in front of them,
-// and a check's mark.
+// What the four GitHub widgets share: the core they ask
+// (src-tauri/src/online/github.rs), the account in front of them, and a
+// check's mark.
 import type { ReactNode } from "react";
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { Icon } from "../../design/Icon";
-import type { CalendarView, WidgetSize } from "../../ipc/bindings";
+import type {
+  CalendarView,
+  GithubCheck,
+  GithubChecks_Serialize as GithubChecks,
+  GithubPulls,
+  GithubRepo,
+  GithubStars_Serialize as GithubStars,
+  GithubStreak,
+  WidgetSize,
+} from "../../ipc/bindings";
+import { useCoreValue } from "../../ipc/useCoreValue";
 import { Connect, Connected } from "./Connect";
-import type { ConnectWords, ServiceLook } from "./Connect";
-import { useAccount } from "./core";
-import type { OnlineCore } from "./core";
+import type { AccountCore, ConnectWords, ServiceLook } from "./Connect";
+import { useOnline } from "./core";
+import type { Reading } from "./core";
 import { GithubLogo } from "./logos";
 
-export type CheckState = "none" | "running" | "passed" | "failed" | "stopped";
-
-export interface Streak {
-  login: string;
-  current: number;
-  best: number;
-  commits: number;
-  /** Oldest first, from a Sunday; the last is today. */
-  days: { date: string; count: number; level: number }[];
+/** The GitHub widgets' commands. Every function stays the same one, so hooks can depend on it. */
+export interface GithubCore extends AccountCore {
+  /** Opens a page on github.com in the browser. */
+  open: (url: string) => void;
+  backOnline: () => Promise<unknown>;
+  streak: () => Promise<Reading<GithubStreak>>;
+  pulls: () => Promise<Reading<GithubPulls>>;
+  /** The repositories pushed to last. */
+  repos: () => Promise<Reading<GithubRepo[]>>;
+  /** The runs on a branch of `repo` ("owner/name"). */
+  checks: (repo: string, branch: string) => Promise<Reading<GithubChecks>>;
+  stars: () => Promise<Reading<GithubStars>>;
 }
 
-export interface Pull {
-  number: number;
-  title: string;
-  repo: string;
-  url: string;
-  draft: boolean;
-  comments: number;
-  check: CheckState;
-}
-
-export interface Pulls {
-  reviewCount: number;
-  review: Pull[];
-  mineCount: number;
-  mine: Pull[];
-  drafts: number;
-}
-
-export interface Repo {
-  name: string;
-  fullName: string;
-  branch: string;
-}
-
-export interface Run {
-  number: number;
-  title: string;
-  url: string;
-  check: CheckState;
-  startedMs: number;
-  seconds: number | null;
-}
-
-export interface Checks {
-  runs: Run[];
-  steps: { name: string; check: CheckState; seconds: number | null }[];
-}
-
-export interface Curve {
-  days: number;
-  new: number;
-  points: number[];
-}
-
-export interface Stars {
-  repos: { name: string; fullName: string; count: number; week: number }[];
-  month: Curve | null;
-  year: Curve | null;
+/** The repository a CI widget watches (the last pushed one until the user picks) and its runs. */
+export function useChecks(core: GithubCore, picked: GithubRepo | null, on: boolean) {
+  const repos = useOnline(on && !picked ? core.repos : null, core.backOnline);
+  const repo = picked ?? repos?.value?.[0] ?? null;
+  const fullName = on ? repo?.fullName : undefined;
+  const branch = repo?.branch ?? "";
+  const read = useMemo(() => (fullName === undefined ? null : () => core.checks(fullName, branch)), [core, fullName, branch]);
+  const checks = useOnline(read, core.backOnline);
+  return { repo, repos, checks };
 }
 
 export const GITHUB: ServiceLook = {
-  service: "github",
   name: "GitHub",
   logo: (size) => <GithubLogo size={size} />,
 };
@@ -82,7 +55,7 @@ export interface GithubWidgetProps {
   id: number;
   size: WidgetSize;
   calendar: CalendarView;
-  core: OnlineCore;
+  core: GithubCore;
   /** For tests and the design shots: the time now. */
   now?: number | undefined;
 }
@@ -97,12 +70,12 @@ export function WithGithub({
   words,
   children,
 }: {
-  core: OnlineCore;
+  core: GithubCore;
   size: WidgetSize;
   words: ConnectWords;
   children: (openAccount: () => void) => ReactNode;
 }) {
-  const account = useAccount(core, "github");
+  const account = useCoreValue(core.account, core.onAccount);
   const [card, setCard] = useState(false);
   const close = useCallback(() => {
     setCard(false);
@@ -118,7 +91,7 @@ export function WithGithub({
   });
 }
 
-export const CHECK_WORDS: Record<CheckState, string> = {
+export const CHECK_WORDS: Record<GithubCheck, string> = {
   none: "No checks",
   running: "Running",
   passed: "Passing",
@@ -127,7 +100,7 @@ export const CHECK_WORDS: Record<CheckState, string> = {
 };
 
 /** A check's mark at 16 (or 22, CI's S): a tick, a cross, the ring while it runs. */
-export function CheckMark({ check, size = 16, label }: { check: CheckState; size?: 16 | 22; label?: boolean }) {
+export function CheckMark({ check, size = 16, label }: { check: GithubCheck; size?: 16 | 22; label?: boolean }) {
   const words = label === false ? {} : { role: "img", "aria-label": CHECK_WORDS[check] };
   return (
     <span className="kd-on-check" data-check={check} style={{ width: size, height: size }} {...words}>
@@ -145,7 +118,7 @@ export function CheckMark({ check, size = 16, label }: { check: CheckState; size
   );
 }
 
-function CheckIcon({ check, size }: { check: CheckState; size: 16 | 22 }) {
+function CheckIcon({ check, size }: { check: GithubCheck; size: 16 | 22 }) {
   const name = check === "passed" ? "check-circle" : "close-circle";
   // CI's S draws the mark at 22, from the 20 px file.
   return size === 22 ? (
@@ -158,7 +131,7 @@ function CheckIcon({ check, size }: { check: CheckState; size: 16 | 22 }) {
 }
 
 /** The tone a check gives its chip. */
-export function checkTone(check: CheckState): "up" | "down" | "warn" | undefined {
+export function checkTone(check: GithubCheck): "up" | "down" | "warn" | undefined {
   if (check === "passed") return "up";
   if (check === "failed") return "down";
   return check === "running" ? "warn" : undefined;

@@ -1,11 +1,10 @@
+import type { GithubStreak as Streak } from "../../ipc/bindings";
 import { useOnline } from "./core";
 import { GITHUB, WithGithub } from "./github";
-import type { GithubWidgetProps, Streak } from "./github";
+import type { GithubWidgetProps } from "./github";
 import { Chip, Head, Quiet } from "./parts";
 import { missing, stale } from "./words";
 import { useMinute } from "../NextEventWidget";
-
-export const STREAK = { what: "githubStreak" };
 
 export const plural = (count: number, one: string): string => (count === 1 ? one : `${one}s`);
 
@@ -124,7 +123,7 @@ function Well({ label, value }: { label: string; value: string }) {
 }
 
 function Face({ size, calendar, core, now: fixed, openAccount }: GithubWidgetProps & { openAccount: () => void }) {
-  const reading = useOnline<Streak>(core, STREAK);
+  const reading = useOnline(core.streak, core.backOnline);
   const now = useMinute(fixed);
   const number = new Intl.NumberFormat(calendar.locale);
   const heading = (label: string, big = false) => (
@@ -228,7 +227,7 @@ function Face({ size, calendar, core, now: fixed, openAccount }: GithubWidgetPro
 }
 
 /** GitHub streak (Figma 65:3879): days in a row, and the squares. */
-export function GithubStreak(props: GithubWidgetProps) {
+export function StreakWidget(props: GithubWidgetProps) {
   return (
     <WithGithub
       core={props.core}

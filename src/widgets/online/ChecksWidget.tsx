@@ -1,45 +1,25 @@
 import { useCallback, useState } from "react";
 import { Icon } from "../../design/Icon";
 import { Connected } from "./Connect";
-import { open, useOnline } from "./core";
-import type { OnlineCore, Reading } from "./core";
-import { CHECK_WORDS, CheckMark, GITHUB, WithGithub, checkTone } from "./github";
-import type { Checks, GithubWidgetProps, Repo, Run } from "./github";
+import type { GithubChecks_Serialize as Checks, GithubRepo as Repo, GithubRun_Serialize as Run } from "../../ipc/bindings";
+import { useOnline } from "./core";
+import { CHECK_WORDS, CheckMark, GITHUB, WithGithub, checkTone, useChecks } from "./github";
+import type { GithubCore, GithubWidgetProps } from "./github";
 import { Chip, Head, Quiet } from "./parts";
-import { load, save } from "./store";
+import { load, save } from "./keep";
 import { ago, missing, stale, took } from "./words";
 import { useMinute } from "../NextEventWidget";
-
-const REPOS = { what: "githubRepos" };
 
 const isRepo = (value: unknown): value is Repo => {
   const repo = value as Partial<Repo> | null;
   return typeof repo?.name === "string" && typeof repo.fullName === "string" && typeof repo.branch === "string";
 };
 
-export interface Watched {
-  repo: Repo | null;
-  /** The list it is picked from; not asked for while one is picked. */
-  repos: Reading<Repo[]> | null;
-  checks: Reading<Checks> | null;
-}
-
-/** The repository this widget watches (the last pushed one until the user picks) and its checks. */
-export function useChecks(core: OnlineCore, picked: Repo | null, on: boolean): Watched {
-  const repos = useOnline<Repo[]>(core, on && !picked ? REPOS : null);
-  const repo = picked ?? repos?.value?.[0] ?? null;
-  const checks = useOnline<Checks>(
-    core,
-    on && repo ? { what: "githubChecks", repo: repo.fullName, branch: repo.branch } as { what: string } : null,
-  );
-  return { repo, repos, checks };
-}
-
 export const loadRepo = (id: number): Repo | null => load(id, isRepo);
 
 /** Picks the repository, from those pushed to last. */
-function Picker({ core, picked, onPick }: { core: OnlineCore; picked: Repo | null; onPick: (repo: Repo) => void }) {
-  const repos = useOnline<Repo[]>(core, REPOS);
+function Picker({ core, picked, onPick }: { core: GithubCore; picked: Repo | null; onPick: (repo: Repo) => void }) {
+  const repos = useOnline(core.repos, core.backOnline);
   if (!repos?.value) return <span className="kd-w-label kd-on-wrap">{missing("GitHub", repos)}</span>;
   if (repos.value.length === 0) {
     return <span className="kd-w-label kd-on-wrap">No repositories this sign-in can see.</span>;
@@ -141,7 +121,8 @@ function Face({ id, size, core, now: fixed, openAccount }: GithubWidgetProps & {
     );
   }
   const old = stale(checks, now);
-  const when = run.check === "running" ? `started ${ago(run.startedMs, now)}` : ago(run.startedMs + (run.seconds ?? 0) * 1000, now);
+  const startedMs = run.startedMs ?? now;
+  const when = run.check === "running" ? `started ${ago(startedMs, now)}` : ago(startedMs + (run.seconds ?? 0) * 1000, now);
   const number = String(run.number);
   const chip = (
     <Chip dot tone={checkTone(run.check)}>
@@ -158,14 +139,14 @@ function Face({ id, size, core, now: fixed, openAccount }: GithubWidgetProps & {
           className="kd-on-run"
           aria-label={`${CHECK_WORDS[run.check]}. Run ${number}, ${when}. Open it on GitHub`}
           onClick={() => {
-            open(core, run.url);
+            core.open(run.url);
           }}
         >
           <span className="kd-on-run-state">
             <CheckMark check={run.check} size={22} label={false} />
             <span className="kd-w-display-s">{CHECK_WORDS[run.check]}</span>
           </span>
-          <span className="kd-w-label kd-on-clip">{old ?? `Run ${number}, ${ago(run.startedMs + (run.seconds ?? 0) * 1000, now)}`}</span>
+          <span className="kd-w-label kd-on-clip">{old ?? `Run ${number}, ${ago(startedMs + (run.seconds ?? 0) * 1000, now)}`}</span>
         </button>
         <Bars runs={read.runs} count={10} />
       </div>
@@ -192,12 +173,12 @@ function Face({ id, size, core, now: fixed, openAccount }: GithubWidgetProps & {
           type="button"
           className="kd-on-branch kd-on-last"
           onClick={() => {
-            open(core, run.url);
+            core.open(run.url);
           }}
         >
           <Icon name="branch" size={16} />
           <span className="kd-w-caption kd-on-clip">
-            {old ?? `Run ${number} on ${repo.branch}, started ${ago(run.startedMs, now)}`}
+            {old ?? `Run ${number} on ${repo.branch}, started ${ago(startedMs, now)}`}
           </span>
         </button>
       </div>
@@ -215,7 +196,7 @@ function Face({ id, size, core, now: fixed, openAccount }: GithubWidgetProps & {
           type="button"
           className="kd-on-stat kd-on-stat-press"
           onClick={() => {
-            open(core, run.url);
+            core.open(run.url);
           }}
         >
           <span className="kd-w-display-s kd-on-clip">{`Run ${number} on ${repo.branch}`}</span>
@@ -267,7 +248,7 @@ export function firstToSee(steps: Checks["steps"], most: number): Checks["steps"
 }
 
 /** GitHub CI (Figma 81:2273): the latest run on a branch, and the runs before it. */
-export function GithubChecks(props: GithubWidgetProps) {
+export function ChecksWidget(props: GithubWidgetProps) {
   return (
     <WithGithub
       core={props.core}

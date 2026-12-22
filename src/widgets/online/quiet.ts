@@ -1,0 +1,23 @@
+import type { OnlineCore } from "./core";
+
+const never = (): Promise<never> => new Promise<never>(() => undefined);
+const nothing = () => undefined;
+
+/** A core that never answers, for tests of the pages around the online widgets. */
+export const quietOnlineCore: OnlineCore = {
+  github: {
+    account: never,
+    onAccount: () => Promise.resolve(nothing),
+    connect: nothing,
+    disconnect: nothing,
+    openCode: nothing,
+    open: nothing,
+    backOnline: () => Promise.resolve(),
+    streak: never,
+    pulls: never,
+    repos: never,
+    checks: never,
+    stars: never,
+  },
+  takeKeyboard: nothing,
+};

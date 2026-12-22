@@ -1,63 +1,77 @@
-import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { CalendarView, WidgetKind, WidgetSize } from "../../ipc/bindings";
-import type { OnlineCore } from "./core";
-// Written by the core's own test, so these are the shapes it really sends.
+import type {
+  CalendarView,
+  GithubChecks_Serialize as GithubChecks,
+  GithubPulls,
+  GithubRepo,
+  GithubStars_Serialize as GithubStars,
+  GithubStreak,
+  OnlineHealth,
+  WidgetSize,
+} from "../../ipc/bindings";
+import type { Account, Failure } from "./Connect";
+import type { OnlineCore, Reading } from "./core";
+// Written by the commands' own test (src-tauri/src/online/github.rs), so
+// these are the shapes they really send.
 import fixture from "./fixtures/github.json";
-import { firstToSee } from "./GithubChecks";
-import { checksLine, inOrder } from "./GithubPulls";
-import type { Pulls } from "./github";
-import { curvePath } from "./GithubStars";
-import { months } from "./GithubStreak";
-import { onlineTile } from "./OnlineTile";
-import { OnlineWidget, pruneOnline } from "./OnlineWidget";
+import { firstToSee } from "./ChecksWidget";
+import { checksLine, inOrder } from "./PullsWidget";
+import { curvePath } from "./StarsWidget";
+import { months } from "./StreakWidget";
+import type { GithubCore } from "./github";
+import { quietOnlineCore } from "./quiet";
+import { ONLINE, OnlineFace, OnlineTile, pruneOnline } from "./registry";
+import type { OnlineKind } from "./registry";
 
 const NOW = fixture.checks.updatedMs;
 const calendar = { locale: "en-US" } as CalendarView;
 const KINDS = ["githubStreak", "githubPulls", "githubChecks", "githubStars"] as const;
 const SIZES: WidgetSize[] = ["S", "M", "L"];
 
-type Answers = Record<string, unknown>;
-
-const GOOD: Answers = {
-  account: fixture.account,
-  githubStreak: fixture.streak,
-  githubPulls: fixture.pulls,
-  githubRepos: fixture.repos,
-  githubChecks: fixture.checks,
-  githubStars: fixture.stars,
+const GOOD = {
+  account: fixture.account as Account,
+  streak: fixture.streak as Reading<GithubStreak>,
+  pulls: fixture.pulls as Reading<GithubPulls>,
+  repos: fixture.repos as Reading<GithubRepo[]>,
+  checks: fixture.checks as Reading<GithubChecks>,
+  stars: fixture.stars as Reading<GithubStars>,
 };
 
 /** A core that answers from `answers`, which a test may change as it goes. */
-function fake(answers: Answers = { ...GOOD }) {
-  const listeners = new Set<(service: string) => void>();
-  const asked: { what: string; [key: string]: unknown }[] = [];
-  const core: OnlineCore = {
-    ask: vi.fn((text: string) => {
-      const question = JSON.parse(text) as { what: string };
-      asked.push(question);
-      return Promise.resolve(JSON.stringify(answers[question.what] ?? null));
-    }),
-    listen: (listener) => {
+function fake(start: Partial<typeof GOOD> = {}) {
+  const answers = { ...GOOD, ...start };
+  const listeners = new Set<(account: Account) => void>();
+  const github = {
+    account: vi.fn(() => Promise.resolve(answers.account)),
+    onAccount: (listener: (account: Account) => void) => {
       listeners.add(listener);
       return Promise.resolve(() => {
         listeners.delete(listener);
       });
     },
-    takeKeyboard: vi.fn(),
+    connect: vi.fn(),
+    disconnect: vi.fn(),
+    openCode: vi.fn(),
+    open: vi.fn(),
+    backOnline: vi.fn(() => Promise.resolve()),
+    streak: vi.fn(() => Promise.resolve(answers.streak)),
+    pulls: vi.fn(() => Promise.resolve(answers.pulls)),
+    repos: vi.fn(() => Promise.resolve(answers.repos)),
+    checks: vi.fn<GithubCore["checks"]>(() => Promise.resolve(answers.checks)),
+    stars: vi.fn(() => Promise.resolve(answers.stars)),
   };
-  const changed = () => {
-    for (const listener of listeners) listener("github");
+  const changed = (account: Account) => {
+    for (const listener of listeners) listener(account);
   };
-  const count = (what: string) => asked.filter((question) => question.what === what).length;
-  return { core, asked, answers, changed, count };
+  return { core: { ...quietOnlineCore, github }, github, answers, changed };
 }
 
-const draw = (kind: WidgetKind, size: WidgetSize, core: OnlineCore, id = 7) =>
-  render(<OnlineWidget id={id} kind={kind} size={size} calendar={calendar} core={core} now={NOW} />);
+const draw = (kind: OnlineKind, size: WidgetSize, core: OnlineCore, id = 7) =>
+  render(<OnlineFace id={id} kind={kind} size={size} calendar={calendar} core={core} now={NOW} />);
 
 /** The fixture's reading with other health, or without a value. */
-const bad = (reading: { value: unknown }, health: string, empty = false) => ({
+const bad = <T,>(reading: Reading<T>, health: OnlineHealth, empty = false): Reading<T> => ({
   ...reading,
   health,
   updatedMs: empty ? 0 : NOW - 2 * 3_600_000,
@@ -75,34 +89,37 @@ afterEach(() => {
 describe("before GitHub is connected", () => {
   it.each(KINDS)("%s asks to connect at every size, and reads nothing", async (kind) => {
     for (const size of SIZES) {
-      const { core, asked, count } = fake({ account: { state: "out", failure: null } });
+      const { core, github } = fake({ account: { state: "out", failure: null } });
       draw(kind, size, core);
       fireEvent.click(await screen.findByRole("button", { name: size === "S" ? "Connect" : "Connect GitHub" }));
-      expect(count("connect")).toBe(1);
-      expect(asked.every(({ what }) => what === "account" || what === "connect")).toBe(true);
+      expect(github.connect).toHaveBeenCalledTimes(1);
+      for (const read of [github.streak, github.pulls, github.repos, github.checks, github.stars]) {
+        expect(read).not.toHaveBeenCalled();
+      }
       cleanup();
     }
   });
 
   it("shows the code, opens the page again and can stop", async () => {
-    const { core, count } = fake({
+    const { core, github } = fake({
       account: { state: "code", code: "WDJB-MJHT", page: "https://github.com/login/device", untilMs: NOW },
     });
     draw("githubPulls", "M", core);
     expect(await screen.findByText("WDJB-MJHT")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Open the page again" }));
     fireEvent.click(screen.getByRole("button", { name: "Stop connecting GitHub" }));
-    expect(count("openCode")).toBe(1);
-    expect(count("leave")).toBe(1);
+    expect(github.openCode).toHaveBeenCalledTimes(1);
+    expect(github.disconnect).toHaveBeenCalledTimes(1);
   });
 
   it("goes from connecting to the widget as the core says so", async () => {
-    const { core, answers, changed } = fake({ ...GOOD, account: { state: "asking" } });
+    const { core, changed } = fake({ account: { state: "asking" } });
     draw("githubStreak", "S", core);
     const button = await screen.findByRole("button", { name: "Connecting" });
     expect((button as HTMLButtonElement).disabled).toBe(true);
-    answers.account = { state: "in" };
-    act(changed);
+    act(() => {
+      changed({ state: "in" });
+    });
     expect(await screen.findByText("day streak")).toBeTruthy();
   });
 
@@ -111,7 +128,7 @@ describe("before GitHub is connected", () => {
     ["expired", "The code ran out. Get a new one."],
     ["offline", "GitHub not reached. Check your connection."],
     ["refused", "GitHub did not finish the sign-in."],
-  ])("says why a try failed: %s", async (failure, words) => {
+  ] as [Failure, string][])("says why a try failed: %s", async (failure, words) => {
     const { core } = fake({ account: { state: "out", failure } });
     draw("githubStars", "M", core);
     expect((await screen.findByRole("status")).textContent).toBe(words);
@@ -126,11 +143,11 @@ describe("before GitHub is connected", () => {
   });
 
   it("asks to connect again when the sign-in ended", async () => {
-    const { core, count } = fake({ account: { state: "ended" } });
+    const { core, github } = fake({ account: { state: "ended" } });
     draw("githubChecks", "M", core);
     expect(await screen.findByText("Your GitHub sign-in ended. Connect again.")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Connect GitHub" }));
-    expect(count("connect")).toBe(1);
+    expect(github.connect).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -147,10 +164,10 @@ describe("the readings", () => {
   });
 
   it("pull requests: a row opens its page", async () => {
-    const { core, asked } = fake();
+    const { core, github } = fake();
     draw("githubPulls", "M", core);
     fireEvent.click(await screen.findByRole("button", { name: /Saved searches/ }));
-    expect(asked).toContainEqual({ what: "open", url: fixture.pulls.value.review[0]?.url });
+    expect(github.open).toHaveBeenCalledWith(fixture.pulls.value.review[0]?.url);
     expect(screen.getByText("2 to review")).toBeTruthy();
     expect(screen.getByText("4 more: Fix filter chip spacing")).toBeTruthy();
   });
@@ -168,18 +185,18 @@ describe("the readings", () => {
   });
 
   it("CI: watches the last pushed repository until one is picked", async () => {
-    const { core, asked, answers } = fake();
-    answers.githubRepos = {
-      ...fixture.repos,
+    const { core, github, answers } = fake();
+    answers.repos = {
+      ...GOOD.repos,
       value: [...fixture.repos.value, { name: "note-scripts", fullName: "mara-builds/note-scripts", branch: "trunk" }],
     };
     draw("githubChecks", "S", core, 12);
     expect(await screen.findByText("Running")).toBeTruthy();
-    expect(asked).toContainEqual({ what: "githubChecks", repo: "mara-builds/fieldnote-site", branch: "main" });
+    expect(github.checks).toHaveBeenCalledWith("mara-builds/fieldnote-site", "main");
     fireEvent.click(screen.getByRole("button", { name: "CI, main. Choose another repository" }));
     fireEvent.click(await screen.findByRole("option", { name: "note-scripts" }));
     expect(await screen.findByText("CI, trunk")).toBeTruthy();
-    expect(asked).toContainEqual({ what: "githubChecks", repo: "mara-builds/note-scripts", branch: "trunk" });
+    expect(github.checks).toHaveBeenCalledWith("mara-builds/note-scripts", "trunk");
     // Kept for the next start, and for the dock's tile.
     cleanup();
     draw("githubChecks", "S", core, 12);
@@ -190,7 +207,7 @@ describe("the readings", () => {
   });
 
   it("CI: a branch where nothing ran says so", async () => {
-    const { core } = fake({ ...GOOD, githubChecks: { ...fixture.checks, value: { runs: [], steps: [] } } });
+    const { core } = fake({ checks: { ...GOOD.checks, value: { runs: [], steps: [] } } });
     draw("githubChecks", "M", core);
     expect(await screen.findByText("Nothing has run on main yet")).toBeTruthy();
   });
@@ -206,24 +223,25 @@ describe("the readings", () => {
   });
 
   it("signs out from the card behind the heading", async () => {
-    const { core, count } = fake();
+    const { core, github } = fake();
     draw("githubStars", "M", core);
     await screen.findByText("2,431");
     fireEvent.click(screen.getByRole("button", { name: "Stars. Your GitHub account" }));
     fireEvent.click(screen.getByRole("button", { name: "Disconnect" }));
     await waitFor(() => {
-      expect(count("leave")).toBe(1);
+      expect(github.disconnect).toHaveBeenCalledTimes(1);
     });
   });
 });
 
 describe("when GitHub doesn't answer", () => {
-  const OF: Record<(typeof KINDS)[number], { value: unknown }> = {
-    githubStreak: fixture.streak,
-    githubPulls: fixture.pulls,
-    githubChecks: fixture.checks,
-    githubStars: fixture.stars,
-  };
+  /** Every reading in the same trouble, but for the list a repository is picked from. */
+  const trouble = (health: OnlineHealth, empty = false): Partial<typeof GOOD> => ({
+    streak: bad(GOOD.streak, health, empty),
+    pulls: bad(GOOD.pulls, health, empty),
+    checks: bad(GOOD.checks, health, empty),
+    stars: bad(GOOD.stars, health, empty),
+  });
 
   it.each(KINDS)("%s keeps the last reading and says how old it is", async (kind) => {
     for (const [health, words] of [
@@ -232,7 +250,7 @@ describe("when GitHub doesn't answer", () => {
       ["refused", "No answer, 2 h old"],
     ] as const) {
       for (const size of SIZES) {
-        const { core } = fake({ ...GOOD, [kind]: bad(OF[kind], health) });
+        const { core } = fake(trouble(health));
         draw(kind, size, core);
         expect(await screen.findByText(words)).toBeTruthy();
         cleanup();
@@ -247,7 +265,7 @@ describe("when GitHub doesn't answer", () => {
       ["limited", "GitHub asked us to slow down. Trying again later."],
       ["refused", "GitHub had a problem. Trying again soon."],
     ] as const) {
-      const { core } = fake({ ...GOOD, [kind]: bad(OF[kind], health, true) });
+      const { core } = fake(trouble(health, true));
       draw(kind, "S", core);
       expect(await screen.findByText(words)).toBeTruthy();
       cleanup();
@@ -260,71 +278,79 @@ describe("asking gently", () => {
 
   it("asks again when the core says, and not while hidden", async () => {
     vi.useFakeTimers({ now: NOW });
-    const { core, count, answers } = fake();
-    answers.githubPulls = { ...fixture.pulls, nextMs: NOW + 180_000 };
+    const { core, github, answers } = fake();
+    answers.pulls = { ...GOOD.pulls, nextMs: NOW + 180_000 };
     draw("githubPulls", "S", core);
     await settle();
     await settle();
-    expect(count("githubPulls")).toBe(1);
+    expect(github.pulls).toHaveBeenCalledTimes(1);
     await act(() => vi.advanceTimersByTimeAsync(179_000));
-    expect(count("githubPulls")).toBe(1);
-    answers.githubPulls = { ...fixture.pulls, nextMs: NOW + 360_000 };
+    expect(github.pulls).toHaveBeenCalledTimes(1);
+    answers.pulls = { ...GOOD.pulls, nextMs: NOW + 360_000 };
     await act(() => vi.advanceTimersByTimeAsync(2_000));
-    expect(count("githubPulls")).toBe(2);
+    expect(github.pulls).toHaveBeenCalledTimes(2);
 
     const visible = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
     await act(() => vi.advanceTimersByTimeAsync(3_600_000));
-    expect(count("githubPulls")).toBe(2);
+    expect(github.pulls).toHaveBeenCalledTimes(2);
     visible.mockReturnValue("visible");
     act(() => {
       document.dispatchEvent(new Event("visibilitychange"));
     });
     await settle();
-    expect(count("githubPulls")).toBe(3);
+    expect(github.pulls).toHaveBeenCalledTimes(3);
     visible.mockRestore();
   });
 
   it("never asks in a tight loop, whatever the core answers", async () => {
     vi.useFakeTimers({ now: NOW });
-    const { core, count } = fake({ ...GOOD, githubStreak: { ...fixture.streak, nextMs: 0 } });
+    const { core, github } = fake({ streak: { ...GOOD.streak, nextMs: 0 } });
     draw("githubStreak", "S", core);
     await settle();
     await settle();
     await act(() => vi.advanceTimersByTimeAsync(60_000));
-    expect(count("githubStreak")).toBeLessThanOrEqual(13);
+    expect(github.streak.mock.calls.length).toBeLessThanOrEqual(13);
   });
 
   it("asks at once when Windows is back online", async () => {
-    const { core, count } = fake();
+    const { core, github } = fake();
     draw("githubStreak", "S", core);
     await screen.findByText("day streak");
     act(() => {
       window.dispatchEvent(new Event("online"));
     });
     await waitFor(() => {
-      expect(count("githubStreak")).toBe(2);
+      expect(github.streak).toHaveBeenCalledTimes(2);
     });
-    expect(count("backOnline")).toBe(1);
+    expect(github.backOnline).toHaveBeenCalledTimes(1);
   });
 
   it("stops when the widget goes", async () => {
     vi.useFakeTimers({ now: NOW });
-    const { core, count } = fake();
+    const { core, github } = fake();
     const { unmount } = draw("githubStreak", "S", core);
     await settle();
     await settle();
     unmount();
     await act(() => vi.advanceTimersByTimeAsync(24 * 3_600_000));
-    expect(count("githubStreak")).toBe(1);
+    expect(github.streak).toHaveBeenCalledTimes(1);
   });
 });
 
 describe("the dock's tiles", () => {
-  const tile = (kind: WidgetKind, core: OnlineCore) => {
-    const use = onlineTile(kind);
-    if (!use) throw new Error(`${kind} has no tile`);
-    return renderHook(() => use({ id: 7, core }));
-  };
+  const tile = (kind: OnlineKind, core: OnlineCore) =>
+    render(
+      <OnlineTile
+        kind={kind}
+        id={7}
+        core={core}
+        frame={({ label, onPress, children }) => (
+          <button type="button" aria-label={label} onClick={onPress}>
+            {children}
+          </button>
+        )}
+      />,
+    );
 
   it.each([
     ["githubStreak", "GitHub streak, 3 days"],
@@ -332,29 +358,24 @@ describe("the dock's tiles", () => {
     ["githubChecks", "fieldnote-site, main: Running"],
     ["githubStars", "fieldnote-site, 2,431 stars"],
   ] as const)("%s reads as %s", async (kind, label) => {
-    const { result } = tile(kind, fake().core);
-    await waitFor(() => {
-      expect(result.current.label).toBe(label);
-    });
+    tile(kind, fake().core);
+    expect(await screen.findByRole("button", { name: label })).toBeTruthy();
   });
 
   it("offers to connect, then shows the code", async () => {
-    const { core, answers, changed, count } = fake({ account: { state: "out", failure: null } });
-    const { result } = tile("githubStreak", core);
-    await waitFor(() => {
-      expect(result.current.label).toBe("Connect GitHub");
+    const { core, github, changed } = fake({ account: { state: "out", failure: null } });
+    tile("githubStreak", core);
+    fireEvent.click(await screen.findByRole("button", { name: "Connect GitHub" }));
+    expect(github.connect).toHaveBeenCalledTimes(1);
+    act(() => {
+      changed({ state: "code", code: "WDJB-MJHT", page: "", untilMs: NOW });
     });
-    result.current.press?.();
-    expect(count("connect")).toBe(1);
-    answers.account = { state: "code", code: "WDJB-MJHT", page: "", untilMs: NOW };
-    act(changed);
-    await waitFor(() => {
-      expect(result.current.label).toBe("Type WDJB-MJHT on GitHub's page in your browser");
-    });
+    fireEvent.click(screen.getByRole("button", { name: "Type WDJB-MJHT on GitHub's page in your browser" }));
+    expect(github.openCode).toHaveBeenCalledTimes(1);
   });
 
-  it("has none for a kind that isn't drawn", () => {
-    expect(onlineTile("date")).toBeNull();
+  it("draws a face and a tile, or neither", () => {
+    for (const entry of Object.values(ONLINE)) expect("Face" in entry).toBe("Tile" in entry);
   });
 });
 
@@ -367,7 +388,7 @@ describe("the small sums", () => {
   });
 
   it("lists a pull request once when it is in both lists", () => {
-    const pulls = fixture.pulls.value as Pulls;
+    const pulls = fixture.pulls.value as GithubPulls;
     expect(inOrder({ ...pulls, mine: [...pulls.review, ...pulls.mine] })).toHaveLength(4);
     expect(checksLine([])).toBe("No checks on these");
   });

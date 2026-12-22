@@ -8,7 +8,8 @@
 //! - [`account`]: an account that is signed in that way, and stays so.
 //! - [`desk`]: the last reading of each kind, shared by every widget.
 //! - [`github`]: the four GitHub widgets.
-//! - [`serve`]: the widgets' questions and answers, as the page sends them.
+//! - [`github_service`]: the account and its readings, as the commands
+//!   (`src-tauri/src/online/github.rs`) hand them to the widgets.
 //! - [`kinds`]: which widgets are here, and which are ready.
 //! - `windows`: Windows' own HTTP stack and Credential Manager.
 
@@ -17,10 +18,10 @@ pub mod answer;
 pub mod desk;
 pub mod device;
 pub mod github;
-mod github_views;
+pub mod github_service;
+pub mod github_views;
 pub mod kinds;
 pub mod poll;
-pub mod serve;
 #[cfg(windows)]
 pub mod windows;
 
@@ -38,4 +39,24 @@ pub trait Vault: Send + Sync {
     /// Whether it was saved.
     fn write(&self, name: &str, secret: &str) -> bool;
     fn remove(&self, name: &str);
+}
+
+/// What the dock does for a service.
+pub trait Host: Send + Sync {
+    /// Opens an https page in the user's browser.
+    fn open(&self, url: &str);
+    /// The account moved on: tell every page.
+    fn account_changed(&self);
+    /// Runs `work` on a thread of its own.
+    fn spawn(&self, work: Box<dyn FnOnce() + Send>);
+}
+
+/// What a service is made of.
+#[derive(Clone, Copy)]
+pub struct Parts {
+    pub net: &'static dyn Net,
+    pub vault: &'static dyn Vault,
+    pub clock: &'static dyn account::Clock,
+    pub host: &'static dyn Host,
+    pub user_agent: &'static str,
 }
