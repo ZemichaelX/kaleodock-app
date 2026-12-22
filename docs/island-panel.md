@@ -41,12 +41,7 @@ In Chromium, with a fake core:
 
 ## What the lead adds (shared files)
 
-`docs/requests/island-panel.patch` goes on top of `docs/requests/island-hover.patch`:
-
-```bash
-git apply docs/requests/island-hover.patch
-git apply docs/requests/island-panel.patch
-```
+The exact change is a patch in the PR's description, under "For the lead". It goes on top of the hover level's patch (the description of the PR this one is stacked on).
 
 | File | Change | Why |
 |---|---|---|
@@ -58,10 +53,13 @@ git apply docs/requests/island-panel.patch
 
 With both applied: `cargo clippy -D warnings` (Windows and Linux targets), `cargo test --workspace`, typecheck, lint and Vitest pass.
 
-This PR's own files work without either patch: the Island then shows as before.
+Without the hover level's patch this branch does not build (the lane's `crates/core/src/island.rs` needs its line in the shared `crates/core/src/lib.rs`; docs/lanes.md, rule 5).
+
+The review points of the hover level hold here too: the window gives the pointer back without the page (with the panel open as well: a click beside the surface lands on the window under it, the Island loses the keyboard and the panel closes); the Focus timers come through `IslandControls.timers`, never their storage; the panel's morph uses the same static clips. The quick timer is the Island's own (`kaleo.island.timer`) and needs nothing from lane 2.
 
 ## Asked of other lanes
 
 - **Lead (Scenes).** For the Scene tile: the current Scene's name and keys (read and a change event) and a command that opens the Scene switch. The page takes them as `IslandControls.scene`. Also the Kitset `contrast` icon in `src/design/icons.ts`: the tile uses `image` until then.
 - **Lead (dock).** Tab from the last dock item into the Island, and Enter there to open the panel (Figma 730:76847, 730:76982). The dock owns the keyboard hand-off. The panel's own keys (arrows, Space, Enter, Esc) are done.
-- **Lane 2 (Timer widget).** The kickoff's v1 set has a Timer widget. When it is built, its timers can show in the Island through `src/island/timer.ts` the way Focus timers do, and Timer done can name them ("Pasta, 20 min" in Figma). Today only the quick timer ends in Timer done.
+- **Lane 2 (Focus timer).** The four typed functions asked for in docs/island-hover.md (`runningEntry`, `entry`, `addMinute`, `toggle`). Without them a Focus timer shows in the panel with no buttons; the quick timer has them.
+- **Lane 2 (Timer widget).** The Timer widget is on `next` now (`src/widgets/local/timers.ts`). Its timers can show in the Island the way Focus timers do, through a typed hand-over of the same kind, and Timer done can name them ("Pasta, 20 min" in Figma). Today only the quick timer ends in Timer done.
