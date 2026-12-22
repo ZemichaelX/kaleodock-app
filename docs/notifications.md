@@ -89,7 +89,7 @@ Design: Figma "Toast" 463:27394, Kind=Kaleo (the one with two buttons). There is
 - **In a full-screen app** the toast's window is hidden; when the dock is back it shows if the alarm still rings.
 - **Alarms that were missed** (rang out unanswered, or were due while the PC slept or was off) are one toast: "Missed alarm" with its name and time, or "2 missed alarms" with each listed (four at most, then "and 2 more"), and one Dismiss for all. It stays until dismissed, makes no sound, and shows under an alarm that rings.
 
-The rules are `kaleo_core::notifications::Store::{ringing, missed}` (7 tests). The four connections to the Alarm widgets' core (lane 2, PR 90), which the lead makes when that core is in the tree:
+The rules are `kaleo_core::notifications::Store::{ringing, missed}` (7 tests). The four connections to the Alarm widgets' core (lane 2, PR 90). They are made, and `ipc::tests::the_alarms_and_kaleos_toast_are_joined` fails if one goes missing:
 
 | Where | What to add |
 |---|---|
