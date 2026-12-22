@@ -349,7 +349,7 @@ describe("A desktop nobody can see", () => {
       return Promise.resolve();
     });
     const { core } = fakeCore({ ...base, items: [{ id: 7, kind: "alarm", size: "S", x: 24, y: 24 }] });
-    render(<Desktop core={{ ...core, local: { ...core.local, setRings, hush: vi.fn(() => Promise.resolve()) } }} />);
+    render(<Desktop core={{ ...core, local: { ...core.local, setRings } }} />);
     await act(() => vi.advanceTimersByTimeAsync(100));
     seen(false);
     await act(() => vi.advanceTimersByTimeAsync(10 * 24 * 60 * 60_000));
