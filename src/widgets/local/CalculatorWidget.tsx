@@ -91,7 +91,9 @@ export function CalculatorWidget({ id, size, calendar, takeKeyboard, copyText, s
     role: "group",
     "aria-label": "Calculator. Type a sum",
     tabIndex: 0,
-    onFocus: takeKeyboard,
+    onFocus: () => {
+      takeKeyboard();
+    },
     onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "c" && result !== null) {
         copy(show(result, locales));

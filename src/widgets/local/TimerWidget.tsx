@@ -64,7 +64,9 @@ function Editor({ size, takeKeyboard, onStart, onCancel }: {
   const [name, setName] = useState("");
   const [length, setLength] = useState("");
   const ms = parseLength(length);
-  useEffect(takeKeyboard, [takeKeyboard]);
+  useEffect(() => {
+    takeKeyboard();
+  }, [takeKeyboard]);
   return (
     <form
       className="kl-form"
