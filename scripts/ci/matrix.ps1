@@ -708,10 +708,12 @@ $scenarios['preview-close'] = @{
         Expect ([KaleoCi.Matrix]::IsWindow($one)) 'ProbeTwo 1 is still open'
         $left = @(Get-Process ProbeTwo -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
         Expect ($left.Count -eq $pids.Count -and $left[0] -eq $pids[0]) "ProbeTwo still runs ($($pids -join ',') before, $($left -join ',') after)"
+        # Held longer than the previews' 250 ms close: the card shrinking
+        # from under the still pointer must not close it.
         Wait-Stable {
             $names = @(Get-PreviewButtons | ForEach-Object { $_.Current.Name } | Where-Object { $_ -match '^Show ' })
             $names.Count -eq 1 -and $names[0] -eq 'Show ProbeTwo 1'
-        } "only ProbeTwo 1's tile is left (previews: $((Get-PreviewButtons | ForEach-Object { $_.Current.Name }) -join ' | '))" 3000 200
+        } "only ProbeTwo 1's tile is left (previews: $((Get-PreviewButtons | ForEach-Object { $_.Current.Name }) -join ' | '))" 3000 600
         Move-Pointer 0 0
         Wait-Stable { -not (Test-PreviewsShown) } 'the previews close once the pointer leaves' 3000 100
     }
