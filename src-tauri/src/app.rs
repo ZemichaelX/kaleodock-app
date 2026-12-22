@@ -385,9 +385,10 @@ fn start_notifications(app: &tauri::AppHandle) {
                     Ok(())
                 }
                 // The Alarm widgets' core forgets the alarms that were
-                // missed; until it is in the tree this only logs.
+                // missed, and then says there are none.
                 Told::MissedSeen => {
                     tracing::info!("alarms: the missed ones were dismissed from the toast");
+                    crate::local::ring::seen();
                     Ok(())
                 }
                 // The bell and the list have no window yet.
@@ -404,10 +405,17 @@ fn start_notifications(app: &tauri::AppHandle) {
 
 /// Stop or Snooze in an alarm's toast. The Alarm widgets' core (lane 2,
 /// `crate::local::ring::answer`) does it and then says which alarms still
-/// ring; until that core is in the tree this only logs.
+/// ring. The log says which widget and which answer, never the alarm's
+/// name or its time.
 #[cfg(windows)]
-fn answer_alarm(_app: &tauri::AppHandle, widget: u32, snooze: bool) {
-    tracing::info!(widget, snooze, "alarms: answered from the toast");
+fn answer_alarm(app: &tauri::AppHandle, widget: u32, snooze: bool) {
+    let answer = if snooze { "snooze" } else { "stop" };
+    tracing::info!(
+        widget,
+        answer,
+        "alarms: an alarm was answered from the toast"
+    );
+    crate::local::ring::answer(app, widget, snooze);
 }
 
 /// What the user is told when Kaleo could not start. The taskbar is only

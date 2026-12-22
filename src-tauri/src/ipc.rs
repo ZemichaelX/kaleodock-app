@@ -2854,7 +2854,29 @@ fn answer_view(answer: crate::local::ring::Answer) -> AlarmAnswer {
     }
 }
 
+/// The alarms as Kaleo's toast takes them: whose, what the user called
+/// it, and when it was set for (`at`, ms since 1970).
+#[cfg(windows)]
+fn for_toast(
+    alarms: impl Iterator<Item = (u32, String, i64)>,
+) -> Vec<kaleo_core::notifications::Ringing> {
+    alarms
+        .map(|(widget, name, at)| kaleo_core::notifications::Ringing {
+            widget,
+            name,
+            at_ms: u64::try_from(at).unwrap_or(0),
+        })
+        .collect()
+}
+
 pub fn alarms_ringing(app: &AppHandle, ringing: Vec<crate::local::ring::Ringing>) {
+    // Kaleo's toast shows the first to ring.
+    #[cfg(windows)]
+    crate::notifications::alarms_ringing(&for_toast(
+        ringing
+            .iter()
+            .map(|alarm| (alarm.widget, alarm.name.clone(), alarm.at)),
+    ));
     if let Err(err) = AlarmsRinging(ringing_view(ringing)).emit(app) {
         tracing::warn!(%err, "alarms: the pages were not told");
     }
@@ -2873,6 +2895,13 @@ fn missed_view(missed: Vec<crate::local::ring::Due>) -> Vec<RingingAlarm> {
 }
 
 pub fn alarms_missed(app: &AppHandle, missed: Vec<crate::local::ring::Due>) {
+    // Kaleo's toast shows them as one.
+    #[cfg(windows)]
+    crate::notifications::alarms_missed(&for_toast(
+        missed
+            .iter()
+            .map(|alarm| (alarm.widget, alarm.name.clone(), alarm.at)),
+    ));
     if let Err(err) = AlarmsMissed(missed_view(missed)).emit(app) {
         tracing::warn!(%err, "alarms: the pages were not told of a missed one");
     }
@@ -4858,6 +4887,82 @@ mod tests {
     use super::*;
 
     const BINDINGS_PATH: &str = "../src/ipc/bindings.ts";
+
+    /// The code of one function in `code`, from its `fn` line to the next
+    /// line that closes a function at the left margin.
+    fn body<'a>(code: &'a str, opens: &str) -> &'a str {
+        let from = code.find(opens).unwrap_or(code.len());
+        let rest = &code[from..];
+        &rest[..rest.find("\n}\n").unwrap_or(rest.len())]
+    }
+
+    /// The Alarm widgets' core and Kaleo's toast are joined in four
+    /// places, and each is still there: the core's ringing and missed
+    /// lists go to the toast, and the toast's answers go to the core.
+    #[test]
+    fn the_alarms_and_kaleos_toast_are_joined() {
+        let ipc = include_str!("ipc.rs");
+        let ipc = ipc.split("mod tests").next().unwrap_or_default();
+        assert!(
+            body(ipc, "pub fn alarms_ringing(").contains("crate::notifications::alarms_ringing("),
+            "the ringing alarms do not reach the toast"
+        );
+        assert!(
+            body(ipc, "pub fn alarms_missed(").contains("crate::notifications::alarms_missed("),
+            "the missed alarms do not reach the toast"
+        );
+        let app = include_str!("app.rs");
+        assert!(
+            body(app, "fn answer_alarm(")
+                .contains("crate::local::ring::answer(app, widget, snooze)"),
+            "Stop and Snooze in the toast do not reach the alarm"
+        );
+        let seen = app.find("Told::MissedSeen =>").unwrap_or(app.len());
+        let arm = &app[seen..];
+        let arm = &arm[..arm.find("Ok(())").unwrap_or(arm.len())];
+        assert!(
+            arm.contains("crate::local::ring::seen()"),
+            "Dismiss on the missed alarms' toast does not reach the alarms"
+        );
+        // What the log says of an answer: which widget and which answer,
+        // never what the alarm is called or when it was set for.
+        let answered = body(app, "fn answer_alarm(");
+        assert!(answered.contains("tracing::info!("));
+        assert!(answered.contains("an alarm was answered from the toast"));
+        assert!(!answered.contains("name") && !answered.contains("at_ms"));
+    }
+
+    /// An alarm the core says is ringing is what Kaleo's toast shows, as
+    /// the core gave it; when none rings any more the toast is gone.
+    #[cfg(windows)]
+    #[test]
+    fn a_ringing_alarm_is_what_kaleos_toast_shows() {
+        use kaleo_core::notifications::{Ringing, Source};
+        let ringing = for_toast([(7, "Tea".to_owned(), 1_800_000_000_000_i64)].into_iter());
+        assert_eq!(
+            ringing,
+            vec![Ringing {
+                widget: 7,
+                name: "Tea".to_owned(),
+                at_ms: 1_800_000_000_000,
+            }]
+        );
+        crate::notifications::alarms_ringing(&ringing);
+        let shown = crate::notifications::toast();
+        crate::notifications::alarms_ringing(&[]);
+        let after = crate::notifications::toast();
+        assert_eq!(
+            shown.as_ref().map(|note| (note.source, note.stays)),
+            Some((Source::Alarm, true))
+        );
+        assert!(shown.is_some_and(|note| note.title == "Tea"));
+        assert!(after.is_none_or(|note| note.source != Source::Alarm));
+        // A time before 1970 is no time: it does not wrap.
+        assert_eq!(
+            for_toast([(1, String::new(), -5_i64)].into_iter())[0].at_ms,
+            0
+        );
+    }
 
     fn typescript() -> Typescript {
         Typescript::default()
