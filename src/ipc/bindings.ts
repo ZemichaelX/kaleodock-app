@@ -489,8 +489,18 @@ export const commands = {
 	 *  had. Rung here because the page sleeps while nobody can see it.
 	 */
 	setRings: (widget: number, rings: RingView[], options?: InvokeOptions) => __TAURI_INVOKE<void>("set_rings", { widget, rings }, options),
-	/**  Stops the alarm that is ringing. */
-	hush: (options?: InvokeOptions) => __TAURI_INVOKE<void>("hush", undefined, options),
+	/**  The alarms that ring now, for a page that loads meanwhile. */
+	alarmsRingingNow: (options?: InvokeOptions) => __TAURI_INVOKE<RingingAlarm[]>("alarms_ringing_now", undefined, options),
+	/**  The alarms that were missed and not dismissed yet. */
+	alarmsMissedNow: (options?: InvokeOptions) => __TAURI_INVOKE<RingingAlarm[]>("alarms_missed_now", undefined, options),
+	/**  The missed alarms were dismissed, all of them. */
+	alarmsMissedSeen: (options?: InvokeOptions) => __TAURI_INVOKE<void>("alarms_missed_seen", undefined, options),
+	/**  The last answer to `widget`'s alarm: its page may have been let go then. */
+	alarmAnswer: (widget: number, options?: InvokeOptions) => __TAURI_INVOKE<AlarmAnswer_Serialize | null>("alarm_answer", { widget }, options),
+	/**  Stops `widget`'s alarm, from the widget, its tile or Kaleo's toast. */
+	alarmStop: (widget: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("alarm_stop", { widget }, options),
+	/**  Lets `widget`'s alarm ring again in ten minutes. */
+	alarmSnooze: (widget: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("alarm_snooze", { widget }, options),
 	/**
 	 *  When the keyboard and mouse were in use in the last day. Kept only while
 	 *  a widget has a nudge.
@@ -749,6 +759,9 @@ export const commands = {
 /** Events */
 export const events = {
 	agendaChanged: makeEvent<AgendaChanged_Serialize, AgendaChanged_Deserialize>("agenda-changed"),
+	alarmAnswered: makeEvent<AlarmAnswered_Serialize, AlarmAnswered_Deserialize>("alarm-answered"),
+	alarmsMissed: makeEvent<AlarmsMissed, AlarmsMissed>("alarms-missed"),
+	alarmsRinging: makeEvent<AlarmsRinging, AlarmsRinging>("alarms-ringing"),
 	appIconsAdded: makeEvent<AppIconsAdded, AppIconsAdded>("app-icons-added"),
 	appsChanged: makeEvent<AppsChanged, AppsChanged>("apps-changed"),
 	clipsChanged: makeEvent<ClipsChanged, ClipsChanged>("clips-changed"),
@@ -877,6 +890,57 @@ export type AgendaView_Serialize = {
 	failed: boolean,
 	events: AgendaEvent_Serialize[],
 };
+
+/**
+ *  What the user said to an Alarm widget's alarm, wherever they said it.
+ *  The widget keeps it. Times are milliseconds since 1970.
+ */
+export type AlarmAnswer = AlarmAnswer_Serialize | AlarmAnswer_Deserialize;
+
+/**
+ *  What the user said to an Alarm widget's alarm, wherever they said it.
+ *  The widget keeps it. Times are milliseconds since 1970.
+ */
+export type AlarmAnswer_Deserialize = {
+	widget: number,
+	at: number | null,
+	/**  The alarm that rang, by the time it was set for; none if none did. */
+	ring?: number | null,
+	/**  When it rings again, if it was snoozed. */
+	again?: number | null,
+};
+
+/**
+ *  What the user said to an Alarm widget's alarm, wherever they said it.
+ *  The widget keeps it. Times are milliseconds since 1970.
+ */
+export type AlarmAnswer_Serialize = {
+	widget: number,
+	at: number | null,
+	/**  The alarm that rang, by the time it was set for; none if none did. */
+	ring: number | null,
+	/**  When it rings again, if it was snoozed. */
+	again: number | null,
+};
+
+export type AlarmAnswered = AlarmAnswered_Serialize | AlarmAnswered_Deserialize;
+
+export type AlarmAnswered_Deserialize = AlarmAnswer_Deserialize;
+
+export type AlarmAnswered_Serialize = AlarmAnswer_Serialize;
+
+/**
+ *  An alarm was missed (it rang out unanswered, or was due while the PC
+ *  slept or was off), or the missed ones were dismissed: all that are
+ *  missed now, the oldest at the front. They never sound.
+ */
+export type AlarmsMissed = RingingAlarm[];
+
+/**
+ *  An alarm began to ring, was stopped or snoozed, or rang its minute: all
+ *  that ring now, the first to ring at the front.
+ */
+export type AlarmsRinging = RingingAlarm[];
 
 /**
  *  A click on an app (`docs/dock-behaviour.md`): the core reads Windows
@@ -3743,8 +3807,21 @@ export type RepoView_Serialize = {
 export type RingView = {
 	/**  Milliseconds since 1970. */
 	at: number | null,
+	/**  Which of the widget's alarms, so each is missed once; 0 for a timer. */
+	id: number,
 	/**  Over and over until it is stopped; otherwise once. */
 	alarm: boolean,
+	/**  What an alarm is called, for the screen; may be empty. */
+	name: string,
+};
+
+/**  An alarm that rings now, or was missed. */
+export type RingingAlarm = {
+	widget: number,
+	/**  What the user called it; may be empty. For the screen, never the log. */
+	name: string,
+	/**  When it was set for, milliseconds since 1970. */
+	at: number | null,
 };
 
 /**  How long the router takes to answer, in milliseconds. */

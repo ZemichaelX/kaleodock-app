@@ -98,6 +98,15 @@ describe("Build status", () => {
     expect(screen.getByText("Build 212")).toBeTruthy();
   });
 
+  it("reads the build as a phrase", async () => {
+    save(ID, repo);
+    await show("M");
+    expect(screen.getByRole("button", { name: /^Build 212 on feat\/search\. Took 1m 48s, started .*\d\. Open it on GitHub$/ })).toBeTruthy();
+    cleanup();
+    await show("L");
+    expect(screen.getByRole("button", { name: /^Build 212 on feat\/search, started .*\d\. Open it on GitHub$/ })).toBeTruthy();
+  });
+
   it("still offers the default branch when the others don't come", async () => {
     const core = fake();
     core.github.branches.mockResolvedValue(reading<string[]>(null, "offline"));

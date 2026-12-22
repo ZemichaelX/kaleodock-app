@@ -6,7 +6,21 @@ import type { CitySearch } from "./spots";
 export interface Ring {
   /** Date.now() milliseconds. */
   at: number;
+  /** Which of the widget's alarms, so each is missed once; none for a timer. */
+  id?: number;
   alarm: boolean;
+  /** What an alarm is called, for the toast that says it rings. */
+  name?: string;
+}
+
+/** What the user said to a widget's alarm, in Date.now() milliseconds. */
+export interface AlarmAnswer {
+  widget: number;
+  at: number;
+  /** The alarm that rang, by the time it was set for; null if none did. */
+  ring: number | null;
+  /** When it rings again, if it was snoozed. */
+  again: number | null;
 }
 
 /** The PC in use from one time to another, in Date.now() milliseconds. */
@@ -607,8 +621,15 @@ export interface LocalCore {
   pasteText?: () => Promise<string | null>;
   /** The rings widget `id` has coming, in place of the ones it had. The core rings them, so they ring while the page sleeps. */
   setRings?: (id: number, rings: Ring[]) => Promise<void>;
-  /** Stops the sound that is ringing. */
-  hush?: () => Promise<void>;
+  /** The user's answers to alarms that ring. The toast gives them too, so a widget keeps what it hears from here, not its own press. */
+  alarm?: {
+    stop: (id: number) => Promise<void>;
+    /** It rings again in ten minutes. */
+    snooze: (id: number) => Promise<void>;
+    /** The last answer to widget `id`'s alarm: its page may have been let go when it was given. */
+    answer: (id: number) => Promise<AlarmAnswer | null>;
+    onAnswer: (listener: (answer: AlarmAnswer) => void) => Promise<() => void>;
+  };
   /** When the PC was in use in the last day; kept only while a widget has a nudge. */
   readUse?: () => Promise<Stretch[]>;
   /** The nudge widget `id` wants, in place of the one it had, or none. */

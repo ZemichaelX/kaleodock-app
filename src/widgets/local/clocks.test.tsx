@@ -6,9 +6,12 @@ import { ClockWidget, zoneLetters } from "./ClockWidget";
 import { TimeUntilWidget } from "./TimeUntilWidget";
 import { TripWidget } from "./TripWidget";
 import type { Alarm, Alarms } from "./alarms";
-import { alarmStore, comingRings, daysText, isOn, nextOfAll, replace, ringingNow, snoozeRing, stop, toggleDay, turn } from "./alarms";
+import { alarmStore, answered, comingRings, daysText, isOn, nextOfAll, replace, ringingNow, toggleDay, turn } from "./alarms";
+import type { AlarmAnswer, LocalCore } from "./core";
 import { countdownStore, first, leftUntil, put, waited } from "./countdowns";
 import { bestHour } from "./overlap";
+import { load } from "./store";
+import { LocalTile } from "./tiles";
 import { lightOn, nextSun, sinceSun } from "./sunday";
 import { pack, tripStore } from "./trips";
 import { DAY, HOUR, MINUTE, daysBetween, fromFields, spanText, timeText } from "./when";
@@ -53,11 +56,29 @@ describe("alarms", () => {
     const ring = ringingNow(set, at(6, 7));
     expect(ring?.at).toBe(at(6, 7));
     expect(ringingNow(set, at(6, 7, 1))).toBeNull();
-    expect(ringingNow(stop(set, at(6, 7) + 5_000), at(6, 7) + 6_000)).toBeNull();
-    if (!ring) throw new Error("not ringing");
-    const snoozed = snoozeRing(set, ring, at(6, 7) + 20_000);
+    const stopped = answered(set, { widget: 3, at: at(6, 7) + 5_000, ring: at(6, 7), again: null });
+    expect(ringingNow(stopped, at(6, 7) + 6_000)).toBeNull();
+    const snoozed = answered(set, { widget: 3, at: at(6, 7) + 20_000, ring: at(6, 7), again: at(6, 7, 10) });
     expect(comingRings(snoozed, at(6, 7) + 21_000)[0]?.at).toBe(at(6, 7, 10));
     expect(ringingNow(snoozed, at(6, 7, 10))?.alarm.id).toBe(1);
+  });
+
+  it("hear an answer once, however late", () => {
+    const set = alarms(alarm());
+    const snooze: AlarmAnswer = { widget: 3, at: at(6, 7) + 20_000, ring: at(6, 7), again: at(6, 7, 10) };
+    const once = answered(set, snooze);
+    expect(answered(once, snooze)).toBe(once);
+    // The core rang nothing: the one the widget showed then.
+    expect(answered(set, { ...snooze, ring: null })).toEqual(once);
+    expect(answered(set, { ...snooze, at: at(6, 9), ring: null }).snoozed).toBeNull();
+  });
+
+  it("stop one without forgetting that another was snoozed", () => {
+    const set = alarms(alarm(), alarm({ id: 2, at: 425 }));
+    const first = answered(set, { widget: 3, at: at(6, 7), ring: at(6, 7), again: at(6, 7, 10) });
+    const second = answered(first, { widget: 3, at: at(6, 7, 5) + 1, ring: at(6, 7, 5), again: null });
+    expect(second.snoozed).toEqual({ id: 1, at: at(6, 7, 10) });
+    expect(answered(second, { widget: 3, at: at(6, 7, 10) + 1, ring: at(6, 7, 10), again: null }).snoozed).toBeNull();
   });
 
   it("change days, and keep at most four", () => {
@@ -88,16 +109,39 @@ describe("alarms", () => {
 });
 
 describe("Alarm", () => {
-  function shell() {
-    return { takeKeyboard: vi.fn(), setRings: vi.fn(() => Promise.resolve()), hush: vi.fn(() => Promise.resolve()) };
+  /** The core's part: it gives every page the answer, whoever asked. */
+  function shell(given: AlarmAnswer | null = null) {
+    const pages = new Set<(answer: AlarmAnswer) => void>();
+    const say = (widget: number, again: number | null) => {
+      act(() => {
+        for (const page of pages) page({ widget, at: Date.now(), ring: Math.floor(Date.now() / MINUTE) * MINUTE, again });
+      });
+      return Promise.resolve();
+    };
+    const alarm = {
+      stop: vi.fn((widget: number) => say(widget, null)),
+      snooze: vi.fn((widget: number) => say(widget, Math.floor(Date.now() / MINUTE) * MINUTE + 10 * MINUTE)),
+      answer: vi.fn(() => Promise.resolve(given)),
+      onAnswer: vi.fn((page: (answer: AlarmAnswer) => void) => {
+        pages.add(page);
+        return Promise.resolve(() => {
+          pages.delete(page);
+        });
+      }),
+    } satisfies LocalCore["alarm"];
+    return { takeKeyboard: vi.fn(), setRings: vi.fn(() => Promise.resolve()), alarm };
   }
+  const saturday = (more: Partial<Alarm> = {}) => {
+    window.localStorage.setItem("kd.alarms.3", JSON.stringify(alarms(alarm({ at: 21 * 60 + 28, days: [5], ...more }))));
+  };
+  const kept = () => load(alarmStore, 3);
 
   it("tells the core when it rings, and that it doesn't once it is removed", () => {
     const core = shell();
     const { unmount } = render(<AlarmWidget id={3} size="S" calendar={calendar} core={core} />);
     expect(core.setRings).toHaveBeenLastCalledWith(3, []);
     fireEvent.click(screen.getByRole("switch"));
-    expect(core.setRings).toHaveBeenLastCalledWith(3, expect.arrayContaining([{ at: at(7, 7), alarm: true }]));
+    expect(core.setRings).toHaveBeenLastCalledWith(3, expect.arrayContaining([{ at: at(7, 7), id: 1, alarm: true, name: "" }]));
     expect(screen.getByText("Monday, in 1d 9h")).toBeTruthy();
     unmount();
     expect(core.setRings).toHaveBeenLastCalledWith(3, []);
@@ -111,8 +155,81 @@ describe("Alarm", () => {
     await act(() => vi.advanceTimersByTimeAsync(MINUTE + 50));
     expect(screen.getByText("Ringing")).toBeTruthy();
     fireEvent.click(screen.getByText("Stop"));
-    expect(core.hush).toHaveBeenCalledOnce();
+    expect(core.alarm.stop).toHaveBeenCalledWith(3);
+    await act(() => vi.advanceTimersByTimeAsync(1));
     expect(screen.queryByText("Ringing")).toBeNull();
+  });
+
+  it("is stopped or snoozed from the toast as from the widget", async () => {
+    for (const [where, press] of [
+      ["widget", (words: string) => fireEvent.click(screen.getByText(words))],
+      ["Island", null],
+    ] as const) {
+      vi.setSystemTime(NOW);
+      saturday({ name: "Early train" });
+      const core = shell();
+      const { unmount } = render(<AlarmWidget id={3} size="M" calendar={calendar} core={core} />);
+      expect(core.setRings).toHaveBeenLastCalledWith(3, expect.arrayContaining([{ at: at(5, 21, 28), id: 1, alarm: true, name: "Early train" }]));
+      await act(() => vi.advanceTimersByTimeAsync(MINUTE + 50));
+      if (press) press("Snooze");
+      else await core.alarm.snooze(3);
+      await act(() => vi.advanceTimersByTimeAsync(1));
+      expect(screen.queryByText("Ringing")).toBeNull();
+      expect(kept().snoozed, where).toEqual({ id: 1, at: at(5, 21, 38) });
+      expect(core.setRings).toHaveBeenLastCalledWith(3, expect.arrayContaining([{ at: at(5, 21, 38), id: 1, alarm: true, name: "Early train" }]));
+
+      await act(() => vi.advanceTimersByTimeAsync(10 * MINUTE));
+      expect(screen.getByText("Ringing")).toBeTruthy();
+      if (press) press("Stop");
+      else await core.alarm.stop(3);
+      await act(() => vi.advanceTimersByTimeAsync(1));
+      expect(screen.queryByText("Ringing")).toBeNull();
+      expect(kept().snoozed, where).toBeNull();
+      unmount();
+    }
+  });
+
+  it("minds its own answers only", async () => {
+    saturday();
+    const core = shell();
+    render(<AlarmWidget id={3} size="M" calendar={calendar} core={core} />);
+    await act(() => vi.advanceTimersByTimeAsync(MINUTE + 50));
+    await core.alarm.stop(4);
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    expect(screen.getByText("Ringing")).toBeTruthy();
+  });
+
+  it("hears of an answer given while its page was let go", async () => {
+    saturday();
+    vi.setSystemTime(at(5, 21, 33));
+    const core = shell({ widget: 3, at: at(5, 21, 28) + 9_000, ring: at(5, 21, 28), again: at(5, 21, 38) });
+    render(<AlarmWidget id={3} size="S" calendar={calendar} core={core} />);
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    expect(screen.getByText("Today, snoozed, in 5m")).toBeTruthy();
+    expect(core.setRings).toHaveBeenLastCalledWith(3, expect.arrayContaining([{ at: at(5, 21, 38), id: 1, alarm: true, name: "" }]));
+  });
+
+  it("is stopped from its tile, with no widget page to hear of it", async () => {
+    saturday();
+    const core = shell();
+    render(
+      <LocalTile
+        kind="alarm"
+        id={3}
+        calendar={calendar}
+        core={core as Partial<LocalCore> as LocalCore}
+        frame={({ label, onPress }) => (
+          <button type="button" onClick={onPress}>
+            {label}
+          </button>
+        )}
+      />,
+    );
+    await act(() => vi.advanceTimersByTimeAsync(MINUTE + 50));
+    fireEvent.click(screen.getByText("Alarm ringing. Stop"));
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    expect(screen.queryByText("Alarm ringing. Stop")).toBeNull();
+    expect(kept().stopped).toBeGreaterThan(at(5, 21, 28));
   });
 
   it("adds one from L", () => {
@@ -133,7 +250,7 @@ describe("Clock", () => {
     render(
       <>
         <ClockWidget size="S" calendar={calendar} search={() => Promise.resolve([])} takeKeyboard={vi.fn()} home={place} />
-        <AlarmWidget id={3} size="S" calendar={calendar} core={{ takeKeyboard: vi.fn(), setRings: () => Promise.resolve(), hush: () => Promise.resolve() }} />
+        <AlarmWidget id={3} size="S" calendar={calendar} core={{ takeKeyboard: vi.fn(), setRings: () => Promise.resolve() }} />
       </>,
     );
     expect(screen.queryByText(/^Alarm 07:00/)).toBeNull();

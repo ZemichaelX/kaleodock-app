@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CalendarView } from "../../ipc/bindings";
+import { runTogether } from "../../test/narrator";
 import { HolidaysWidget } from "./HolidaysWidget";
 import { QuickNoteWidget } from "./QuickNoteWidget";
 import { StickyWidget } from "./StickyWidget";
@@ -93,6 +94,8 @@ describe("to-dos", () => {
     fireEvent.submit(field);
     await act(() => vi.advanceTimersByTimeAsync(1));
     expect(other.container.textContent).toContain("Next: Tea");
+    expect(first.getByRole("listitem", { name: "Tea" })).toBeTruthy();
+    expect(runTogether(first.container)).toEqual([]);
     pruneLocal([]);
     expect(window.localStorage.getItem("kd.todos.0")).toContain("Tea");
   });
