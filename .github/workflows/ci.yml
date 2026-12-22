@@ -7,6 +7,9 @@ name: CI
 # every other job below, from the safety matrix to the long memory runs.
 on:
   pull_request:
+    # A draft PR gets the quality gates only; marking it ready runs the
+    # Windows build and smoke test (the runners are shared by five chats).
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main, next]
     # A docs-only push doesn't restart the full tier on next.
@@ -15,7 +18,10 @@ on:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # On `next` a newer push waits for the full tier that is running, and
+  # only the newest waiting run is kept, so every batch gets a finished
+  # run. Other branches cancel their older run.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/next' }}
 
 permissions:
   contents: read
@@ -75,6 +81,7 @@ jobs:
         run: node --test scripts/release/release.test.mjs
 
   windows:
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     name: Windows build and installer
     runs-on: windows-2025
     steps:
