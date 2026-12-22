@@ -12,6 +12,7 @@ pub mod cover;
 pub mod disks;
 pub mod docker;
 pub mod evening;
+pub mod exports;
 pub mod files;
 pub mod find;
 pub mod games;

@@ -161,10 +161,10 @@ pub fn pin_picked() {
     }
 }
 
-/// Lets the user pick a folder in Windows' own dialog.
-pub fn pick_folder(title: &str) -> Option<PathBuf> {
+/// Lets the user pick a folder; an error when they pick none.
+pub fn pick_folder(title: &str, yes: &str) -> windows::core::Result<Option<PathBuf>> {
     let _com = Com::enter();
-    pick(title, "Choose", FOS_PICKFOLDERS, &[]).ok()?.pop()
+    Ok(pick(title, yes, FOS_PICKFOLDERS, &[])?.pop())
 }
 
 /// Lets the user pick one picture; an error when they pick none.

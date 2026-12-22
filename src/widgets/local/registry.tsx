@@ -21,6 +21,7 @@ import { ColourWidget } from "./ColourWidget";
 import { ContrastWidget } from "./ContrastWidget";
 import { ControllerWidget } from "./ControllerWidget";
 import { DockerWidget } from "./DockerWidget";
+import { ExportsWidget } from "./ExportsWidget";
 import { EyeWidget } from "./EyeWidget";
 import { HeadphonesWidget } from "./HeadphonesWidget";
 import { HolidaysWidget } from "./HolidaysWidget";
@@ -428,6 +429,10 @@ export const LOCAL = {
   ruler: {
     name: "Ruler",
     Face: ({ size, core }) => <RulerWidget size={size} core={core} />,
+  },
+  exportProgress: {
+    name: "Export progress",
+    Face: ({ size, calendar, core }) => <ExportsWidget size={size} calendar={calendar} core={core} />,
   },
   referenceImage: {
     name: "Reference image",

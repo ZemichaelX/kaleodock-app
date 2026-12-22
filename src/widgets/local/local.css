@@ -4458,3 +4458,82 @@ button.kl-swatch:focus-visible {
   flex: none;
   min-width: 88px;
 }
+
+/* Export progress (Figma 261:26352). */
+.kl-exports,
+.kl-export-folders {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.kl-exports {
+  gap: 8px;
+}
+
+.kl-exports > li {
+  display: flex;
+  flex: none;
+}
+
+.kl-export {
+  flex: 1 1 0;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  height: 69px;
+  padding: 0 12px;
+  border-radius: 12px;
+  background: var(--kd-fill-well);
+}
+
+.kl-export > .kl-stack,
+.kl-export-m > .kl-stack {
+  flex: 1 1 0;
+}
+
+.kl-export .kl-between > .kd-chip {
+  margin-block: -2px;
+}
+
+.kl-export .kd-icon,
+.kl-export-m > .kd-icon {
+  flex: none;
+}
+
+.kl-export-done {
+  flex: none;
+  color: var(--kd-state-up);
+}
+
+.kl-export-m {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  gap: 12px;
+  min-height: 0;
+}
+
+.kl-export-s,
+.kl-export-line {
+  align-self: stretch;
+}
+
+.kl-export-side {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+
+.kl-export-side > .kd-chip {
+  margin-block: -3px;
+}
+
+.kl-export-folders > .kl-between {
+  min-height: 28px;
+}
+
+.kl-export-folders > li[data-gone] > .kl-cut {
+  opacity: 0.6;
+}

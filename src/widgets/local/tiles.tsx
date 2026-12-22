@@ -57,7 +57,7 @@ import { leftOf, lengthText, useSleep } from "./sleep";
 import { agoText, usePlayed } from "./played";
 import { quietText, useQuiet } from "./quiet";
 import { clockOf as playedClock, gameWords, lastSession, lengthOf, useArt, useGames, useStart } from "./games";
-import { bareName, countToday, dayOrTime, shotName, useFileCopied, useFiles } from "./files";
+import { bareName, countToday, dayOrTime, shotName, sizeText, useFileCopied, useFiles } from "./files";
 import { downloadWords, leftText, percentOf, useDownloads } from "./downloads";
 import { usePlaying } from "./track";
 import { Wave } from "./WaveBars";
@@ -72,6 +72,7 @@ import { countText as tokenText, useClaude } from "./claude";
 import { apartText, repoStore, useRepo } from "./git";
 import { devServers, fullName, nameOf, usePorts } from "./ports";
 import { useDocker } from "./docker";
+import { exportCount, exportSpeed, standing, useExports } from "./exports";
 import { sizeWords } from "./ruler";
 import { useHeard } from "./useHeard";
 import "./tiles.css";
@@ -932,6 +933,35 @@ function GitTile({ id, core, frame }: TileProps) {
         {words === null || copied ? null : <span className="dock-w-label">{words}</span>}
 }
 
+/** Figma's Size=Dock: a live dot while it is written, else an icon. */
+function ExportTile({ calendar, core, frame, now: fixedNow }: TileProps) {
+  const all = useExports(core, undefined) ?? [];
+  const now = useTick(all.some(({ state }) => state === "done") ? "minute" : null, fixedNow);
+  const { now: one, more, today } = standing(all, now);
+  if (!one) return frame({ label: `Export progress, ${exportCount(today.length)}`, children: <Shown icon="upload" figure={today.length > 0 ? `${String(today.length)} today` : "No exports"} /> });
+  const size = sizeText(calendar.locale, one.bytes);
+  if (one.state === "done") {
+    return frame({
+      label: `${one.name}, ${size}, done. Open its folder`,
+      onPress: () => {
+        core.exports?.show(one.id);
+      },
+      children: <Shown icon="check-circle" figure={size} words="done" />,
+    });
+  }
+  const live = one.state === "writing";
+  const words = live ? exportSpeed(calendar.locale, one) : "paused";
+  return frame({
+    label: `${one.name}, ${size} written${words === null ? "" : `, ${words}`}${more > 0 ? `, ${String(more)} more` : ""}`,
+    children: (
+      <>
+        {live ? <span className="kl-tile-dot" data-on="" /> : null}
+        {live ? <Shown figure={size} words={words ?? undefined} /> : <Shown icon="upload" figure={size} words={words ?? undefined} />}
+      </>
+    ),
+  });
+}
+
 function DockerTile({ core, frame }: TileProps) {
   const containers = useDocker(core, undefined)?.containers;
   const running = containers?.filter((one) => one.running).length ?? 0;
@@ -1086,6 +1116,7 @@ const TILES = {
   clipboardHistory: ClipsTile,
   dockerContainers: DockerTile,
   ruler: RulerTile,
+  exportProgress: ExportTile,
   referenceImage: ReferenceTile,
 } satisfies Record<string, (props: TileProps) => ReactNode>;
 

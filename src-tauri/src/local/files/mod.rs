@@ -249,7 +249,7 @@ fn is_own(path: &Path, profile: &Path) -> bool {
         .is_some_and(|rest| !rest.is_empty() && !rest.starts_with("appdata\\"))
 }
 
-fn ms(at: std::io::Result<SystemTime>) -> i64 {
+pub fn ms(at: std::io::Result<SystemTime>) -> i64 {
     at.ok()
         .and_then(|at| at.duration_since(SystemTime::UNIX_EPOCH).ok())
         .and_then(|since| i64::try_from(since.as_millis()).ok())
