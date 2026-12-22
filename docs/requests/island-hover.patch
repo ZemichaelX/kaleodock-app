@@ -162,12 +162,12 @@ index 0000000..d05b730
 +    }
 +}
 diff --git a/src-tauri/build.rs b/src-tauri/build.rs
-index 4316574..4c06858 100644
+index f54550f..5066622 100644
 --- a/src-tauri/build.rs
 +++ b/src-tauri/build.rs
-@@ -46,6 +46,8 @@ const COMMANDS: &[&str] = &[
-     "paste_text",
-     "set_nudge",
+@@ -59,6 +59,8 @@ const COMMANDS: &[&str] = &[
+     "read_devices",
+     "link_device",
      "island_live",
 +    "island_hit",
 +    "island_open_link",
@@ -281,7 +281,7 @@ index 39af772..53c4b8b 100644
              dock::start(app.handle(), setup_taskbar, dock_settings, watchdog)?;
              startup::mark("setup_done");
 diff --git a/src-tauri/src/ipc.rs b/src-tauri/src/ipc.rs
-index 2c4a7c5..6ffe67d 100644
+index 797aedb..72d9abb 100644
 --- a/src-tauri/src/ipc.rs
 +++ b/src-tauri/src/ipc.rs
 @@ -283,6 +283,12 @@ pub fn drag_escape<R: Runtime>(app: &AppHandle<R>) {
@@ -297,7 +297,7 @@ index 2c4a7c5..6ffe67d 100644
  /// Windows' transparency effects were switched: `true` when they are off
  /// and every surface is drawn solid (surface/cover), `false` back to glass.
  /// Each page sets it on its root (`data-surface="solid"`), so whatever is on screen
-@@ -1410,6 +1416,42 @@ fn island_live(live: bool) {
+@@ -1441,6 +1447,42 @@ fn island_live(live: bool) {
      let _ = live;
  }
  
@@ -340,7 +340,7 @@ index 2c4a7c5..6ffe67d 100644
  /// Minutes until the battery is full at the rate it charges now, for the
  /// Island's Charging state; `None` while not charging or unknown (the rate
  /// reads 0 for a few seconds after plug-in).
-@@ -2956,6 +2998,8 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
+@@ -3428,6 +3470,8 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
          get_widgets,
          widgets_drawn,
          island_live,
@@ -349,7 +349,7 @@ index 2c4a7c5..6ffe67d 100644
          read_minutes_to_full,
          move_widget,
          drag_widget,
-@@ -3031,6 +3075,7 @@ fn events() -> tauri_specta::Events {
+@@ -3516,6 +3560,7 @@ fn events() -> tauri_specta::Events {
          IconDragged,
          FocusApps,
          IslandShown,
@@ -358,7 +358,7 @@ index 2c4a7c5..6ffe67d 100644
          KeysToDock,
          NowPlayingChanged,
 diff --git a/src/ipc/bindings.ts b/src/ipc/bindings.ts
-index 8cea764..ce8b5f7 100644
+index 1a7a916..53de2a5 100644
 --- a/src/ipc/bindings.ts
 +++ b/src/ipc/bindings.ts
 @@ -269,6 +269,18 @@ export const commands = {
@@ -380,7 +380,7 @@ index 8cea764..ce8b5f7 100644
  	/**
  	 *  Minutes until the battery is full at the rate it charges now, for the
  	 *  Island's Charging state; `None` while not charging or unknown (the rate
-@@ -459,6 +471,7 @@ export const events = {
+@@ -483,6 +495,7 @@ export const events = {
  	flyoutChanged: makeEvent<FlyoutChanged_Serialize, FlyoutChanged_Deserialize>("flyout-changed"),
  	focusApps: makeEvent<FocusApps, FocusApps>("focus-apps"),
  	iconDragged: makeEvent<IconDragged_Serialize, IconDragged_Deserialize>("icon-dragged"),
@@ -388,7 +388,7 @@ index 8cea764..ce8b5f7 100644
  	islandShown: makeEvent<IslandShown, IslandShown>("island-shown"),
  	keepAwakeChanged: makeEvent<KeepAwakeChanged_Serialize, KeepAwakeChanged_Deserialize>("keep-awake-changed"),
  	keysToDock: makeEvent<KeysToDock, KeysToDock>("keys-to-dock"),
-@@ -1057,6 +1070,13 @@ export type IconSlot = {
+@@ -1128,6 +1141,13 @@ export type IconSlot = {
  /**  Where a mirrored icon can be dragged: the dock, or Hidden icons. */
  export type IconWindow = "dock" | "hidden";
  
@@ -403,7 +403,7 @@ index 8cea764..ce8b5f7 100644
   *  The Island's window was shown (`true`) or hidden, for a full-screen
   *  app or because nothing is live: the page runs no animation while
 diff --git a/src/ipc/core.ts b/src/ipc/core.ts
-index 840fa6f..ecb1ec5 100644
+index 1ef2b97..f1309be 100644
 --- a/src/ipc/core.ts
 +++ b/src/ipc/core.ts
 @@ -12,6 +12,7 @@ import type { WeatherCore } from "../widgets/WeatherWidget";
@@ -414,7 +414,7 @@ index 840fa6f..ecb1ec5 100644
  import type { IconDragCore } from "../tray/useIconDrag";
  import type {
    WidgetsView,
-@@ -653,6 +654,17 @@ export const tauriIslandCore: IslandCore = {
+@@ -695,6 +696,17 @@ export const tauriIslandCore: IslandCore = {
      events.islandShown.listen((event) => {
        listener(event.payload);
      }),

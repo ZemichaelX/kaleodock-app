@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-join-network"
+description = "Enables the join_network command without any pre-configured scope."
+commands.allow = ["join_network"]
+
+[[permission]]
+identifier = "deny-join-network"
+description = "Denies the join_network command without any pre-configured scope."
+commands.deny = ["join_network"]
