@@ -102,7 +102,7 @@ const USED = {
   // The CPU widget's heading (Figma 994:3299).
   cpu: ["line", [16]],
   // The Keep awake widget's heading (Figma 101:794).
-  coffee: ["line", [16]],
+  coffee: ["line", [16, 20]],
   // The Stopwatch widget (Figma 101:2352): its heading, lap and reset, the
   // fastest and slowest chips; play and pause are media controls, solid.
   timer: ["line", [16]],
@@ -141,7 +141,7 @@ const USED = {
   // Start search (Figma 689:64611): the dock's Search button (20), the
   // field (16), No results' well (24), the result tiles and the actions.
   search: ["line", [16, 20, 24]],
-  calculator: ["line", [16]],
+  calculator: ["line", [16, 20]],
   copy: ["line", [16]],
   "arrow-right": ["line", [16]],
   "shield-check": ["line", [16]],
@@ -156,6 +156,31 @@ const USED = {
   "check-circle": ["line", [24]],
   lock: ["line", [16]],
   link: ["line", [16]],
+  // The local widgets (src/widgets/local).
+  add: ["line", [16]],
+  alarm: ["line", [16, 20]],
+  clock: ["line", [16]],
+  exchange: ["line", [16, 20]],
+  "globe-clock": ["line", [16, 20]],
+  history: ["line", [16]],
+  hourglass: ["line", [16, 20]],
+  minus: ["line", [16]],
+  suitcase: ["line", [16, 20]],
+  sunrise: ["line", [20]],
+  // Lane 2, batches 3 to 6
+  braces: ["line", [16, 20]],
+  checkbox: ["line", [16, 20]],
+  "checkbox-blank": ["line", [16]],
+  clipboard: ["line", [16]],
+  edit: ["line", [16]],
+  eye: ["line", [16, 20]],
+  eyedropper: ["line", [16, 20]],
+  leaf: ["line", [16, 20]],
+  note: ["line", [16, 20]],
+  palette: ["line", [16, 20]],
+  "person-standing": ["line", [16, 20]],
+  refresh: ["line", [16]],
+  water: ["line", [16, 20]],
 };
 
 // The Kitset stroke at each file size (design/kitset/README.md).
