@@ -117,6 +117,10 @@ const USED = {
   "temperature-celsius": ["line", [16]],
   drop: ["line", [16]],
   search: ["line", [16]],
+  // Next event (Figma 196:426, Island 728:113206): heading, the empty
+  // state's well and the Island badge; "Paste calendar link".
+  "calendar-clock": ["line", [16, 20]],
+  link: ["line", [16]],
 };
 
 function marks(file) {

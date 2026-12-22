@@ -8,6 +8,8 @@ import {
 } from "react";
 import { Icon } from "../design/Icon";
 import type { NowPlayingView } from "../ipc/bindings";
+import type { AgendaEvent } from "../widgets/agenda";
+import { CLOSE } from "../widgets/agenda";
 import {
   isFocusKey,
   length,
@@ -30,8 +32,11 @@ import {
 import {
   chargeCaption,
   ChargingContent,
+  eventCaption,
+  EventContent,
   LaunchedContent,
   QuietContent,
+  useNextEvent,
   useSources,
   type Charge,
   type IslandSourcesCore,
@@ -67,19 +72,21 @@ export interface IslandCore extends IslandSourcesCore {
   onShown: (listener: (shown: boolean) => void) => Promise<() => void>;
 }
 
-type Kind = "music" | "timer" | "charging" | "launched" | "quiet";
+type Kind = "music" | "timer" | "charging" | "launched" | "event" | "quiet";
 const KINDS: readonly Kind[] = [
   "music",
   "timer",
   "charging",
   "launched",
+  "event",
   "quiet",
 ];
 
 /**
  * What shows (docs/island-2.md, section 2): a plug-in or a launch for its
- * few seconds (the newer if both), then a running timer, music, and Do Not
- * Disturb last.
+ * few seconds (the newer if both), then an event within 5 minutes, a
+ * running timer, music, an event within 30 minutes, and Do Not Disturb
+ * last.
  */
 export function chooseKind(live: {
   charge: Charge | null;
@@ -87,13 +94,17 @@ export function chooseKind(live: {
   timer: boolean;
   music: boolean;
   quiet: boolean;
+  /** The next event, and whether it starts within 5 minutes (or has). */
+  event?: { close: boolean } | null;
 }): Kind | null {
   const { charge, launch } = live;
   if (charge && launch) return launch.at > charge.at ? "launched" : "charging";
   if (launch) return "launched";
   if (charge) return "charging";
+  if (live.event?.close) return "event";
   if (live.timer) return "timer";
   if (live.music) return "music";
+  if (live.event) return "event";
   return live.quiet ? "quiet" : null;
 }
 
@@ -310,6 +321,7 @@ export function islandLabel(
   more: {
     charge?: Charge | null;
     launch?: Launch | null;
+    event?: AgendaEvent | null;
     caption?: string;
   } = {},
 ): string {
@@ -321,6 +333,7 @@ export function islandLabel(
   }
   if (kind === "launched" && more.launch) return `${more.launch.name} launched`;
   if (kind === "quiet") return "Do Not Disturb, on until you turn it off";
+  if (kind === "event" && more.event) return `Next event, ${more.event.title}, ${(more.caption ?? "").toLowerCase()}`;
   if (kind === "music" && view) {
     const by = view.artist ? ` by ${view.artist}` : "";
     return `Music, ${view.title || view.app}${by}, ${view.playing ? "playing" : "paused"}`;
@@ -346,12 +359,14 @@ export function Island({
   const music = useMusic(core.nowPlaying, fixedMusic);
   const timer = useTimer(shown, fixedNow);
   const sources = useSources(core);
+  const next = useNextEvent(core.agenda, fixedNow);
   const kind = chooseKind({
     charge: sources.charge.now,
     launch: sources.launch.now,
     timer: timer.focus !== null,
     music: music.live,
     quiet: sources.quiet,
+    event: next.event ? { close: next.event.startMs - next.now <= CLOSE } : null,
   });
 
   // The last of each stays drawn while its content fades out.
@@ -370,6 +385,7 @@ export function Island({
       timer: still(0, OPACITY),
       charging: still(0, OPACITY),
       launched: still(0, OPACITY),
+      event: still(0, OPACITY),
       quiet: still(0, OPACITY),
     },
     frame: 0,
@@ -534,8 +550,14 @@ export function Island({
   // The last of each transient stays drawn while it fades out.
   const charge = sources.charge.now ?? sources.charge.last;
   const launch = sources.launch.now ?? sources.launch.last;
-  const caption = charge ? chargeCaption(charge, sources.tray) : "";
-  const more = { charge, launch, caption };
+  const event = next.last;
+  const caption =
+    kind === "event" && event
+      ? eventCaption(event, next.now, sources.tray)
+      : charge
+        ? chargeCaption(charge, sources.tray)
+        : "";
+  const more = { charge, launch, event, caption };
   const label = islandLabel(kind, view, focus, timer.now, more);
   const announce =
     kind === null
@@ -551,6 +573,7 @@ export function Island({
       <ChargingContent charge={charge} tray={sources.tray} />
     ) : null,
     launched: launch ? <LaunchedContent launch={launch} /> : null,
+    event: event ? <EventContent event={event} caption={eventCaption(event, next.now, sources.tray)} /> : null,
     // Always drawn (it never changes), so it can fade out.
     quiet: <QuietContent />,
   };

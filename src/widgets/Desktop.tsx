@@ -15,6 +15,7 @@ import { prune } from "./stopwatch";
 import { prune as pruneWeather } from "./weather";
 import { FocusWidget } from "./FocusWidget";
 import { MemoryWidget } from "./MemoryWidget";
+import { NextEventWidget } from "./NextEventWidget";
 import { NowPlayingWidget } from "./NowPlayingWidget";
 import { RecycleBinWidget } from "./RecycleBinWidget";
 import { WeekNumber } from "./WeekNumber";
@@ -34,6 +35,7 @@ const NAMES: Record<WidgetKind, string> = {
   focus: "Focus timer",
   weather: "Weather",
   stopwatch: "Stopwatch",
+  nextEvent: "Next event",
 };
 
 /** One widget's face, by its kind. */
@@ -65,6 +67,8 @@ function Widget({ item, calendar, core }: { item: WidgetView; calendar: Calendar
       return <WeatherWidget id={item.id} size={item.size} calendar={calendar} core={core.weather} />;
     case "stopwatch":
       return <StopwatchWidget id={item.id} size={item.size} />;
+    case "nextEvent":
+      return <NextEventWidget size={item.size} calendar={calendar} core={core.agenda} />;
   }
 }
 

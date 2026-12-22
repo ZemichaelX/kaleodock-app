@@ -6,6 +6,7 @@ import type { KeepAwakeCore } from "../widgets/KeepAwakeWidget";
 import type { RecycleBinCore } from "../widgets/RecycleBinWidget";
 import type { NowPlayingCore } from "../widgets/NowPlayingWidget";
 import type { WeatherCore } from "../widgets/WeatherWidget";
+import type { AgendaCore } from "../widgets/NextEventWidget";
 import type { IslandCore } from "../island/Island";
 import type { IconDragCore } from "../tray/useIconDrag";
 import type {
@@ -429,6 +430,7 @@ export interface WidgetsCore {
   recycleBin: RecycleBinCore;
   nowPlaying: NowPlayingCore;
   weather: WeatherCore;
+  agenda: AgendaCore;
 }
 
 /** What the dock's tiles of pinned widgets ask of the core. */
@@ -509,6 +511,19 @@ export const tauriWidgetsCore: WidgetsCore = {
       void commands.widgetsTakeKeyboard();
     },
   },
+  agenda: {
+    read: () => commands.readAgenda(),
+    listen: (listener) =>
+      events.agendaChanged.listen((event) => {
+        listener(event.payload);
+      }),
+    connect: (link) => commands.connectCalendar(link),
+    paste: () => commands.pasteCalendarLink(),
+    remove: () => commands.removeCalendar(),
+    takeKeyboard: () => {
+      void commands.widgetsTakeKeyboard();
+    },
+  },
 };
 
 export const tauriDockWidgetsCore: DockWidgetsCore = {
@@ -523,6 +538,10 @@ export const tauriDockWidgetsCore: DockWidgetsCore = {
 
 /** The Island: what plays, and its window shown or hidden. */
 export const tauriIslandCore: IslandCore = {
+  agenda: {
+    read: tauriWidgetsCore.agenda.read,
+    listen: tauriWidgetsCore.agenda.listen,
+  },
   nowPlaying: {
     read: tauriWidgetsCore.nowPlaying.read,
     listen: tauriWidgetsCore.nowPlaying.listen,

@@ -17,6 +17,7 @@ pub mod cpu;
 pub mod diagnostics;
 pub mod flyout;
 pub mod hang;
+pub mod ical;
 pub mod keep_awake;
 pub mod media;
 pub mod menu;

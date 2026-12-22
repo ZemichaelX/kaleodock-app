@@ -44,6 +44,10 @@ function core(): IslandCore & { live: ReturnType<typeof vi.fn> } {
       icon: vi.fn(() => Promise.resolve(null)),
     },
     minutesToFull: vi.fn(() => Promise.resolve(null)),
+    agenda: {
+      read: vi.fn(() => Promise.resolve(null)),
+      listen: vi.fn(() => Promise.resolve(() => undefined)),
+    },
   };
 }
 
@@ -340,6 +344,36 @@ describe("Island transients and Do Not Disturb", () => {
       "launched",
     );
     expect(chargeCaption(charge, null)).toBe("Charging");
+    // Next event: within 5 minutes above a running timer, else below music.
+    expect(chooseKind({ ...none, timer: true, event: { close: true } })).toBe("event");
+    expect(chooseKind({ ...none, music: true, event: { close: false } })).toBe("music");
+    expect(chooseKind({ ...none, quiet: true, event: { close: false } })).toBe("event");
+    expect(chooseKind({ ...none, launch, event: { close: true } })).toBe("launched");
+  });
+
+  it("shows the next event from 30 minutes before it", async () => {
+    const island = core();
+    const start = NOW + 12 * 60_000;
+    island.agenda.read = vi.fn(() =>
+      Promise.resolve({
+        connected: true,
+        name: "Work",
+        updatedMs: NOW,
+        failed: false,
+        events: [
+          { title: "Design review", startMs: start, endMs: start + 3_600_000, allDay: false, location: null, notes: null },
+        ],
+      }),
+    );
+    render(<Island core={island} fixedNow={NOW} fixedMusic={null} />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.getByRole("group").getAttribute("data-kind")).toBe("event");
+    expect(screen.getByText("Design review")).toBeTruthy();
+    const time = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(start));
+    expect(screen.getByText(`In 12 min, ${time}`)).toBeTruthy();
+    expect(screen.getByRole("group").getAttribute("aria-label")).toBe(`Next event, Design review, in 12 min, ${time}`);
   });
 });
 

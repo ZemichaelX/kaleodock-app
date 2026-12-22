@@ -1,6 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "../design/Icon";
-import type { DockAppInfo, TrayView } from "../ipc/bindings";
+import type { AgendaView, DockAppInfo, TrayView } from "../ipc/bindings";
+import { useCoreValue } from "../ipc/useCoreValue";
+import type { AgendaEvent } from "../widgets/agenda";
+import { eventsOf, islandEvent, nextChange } from "../widgets/agenda";
 import { shortTimeFormatter } from "../tray/clock";
 
 // The Island's other live states (Figma "Island 2.0" Level=Compact): the
@@ -40,6 +43,7 @@ export interface IslandSourcesCore {
     icon: (key: string) => Promise<string | null>;
   };
   minutesToFull: () => Promise<number | null>;
+  agenda: IslandAgendaCore;
 }
 
 /**
@@ -246,6 +250,66 @@ export function QuietContent() {
       <span className="island-text">
         <span className="island-title">Do Not Disturb</span>
         <span className="island-caption">Until you turn it off</span>
+      </span>
+    </>
+  );
+}
+
+/** What the Island asks of the calendar (src-tauri/src/calendar.rs). */
+export interface IslandAgendaCore {
+  read: () => Promise<AgendaView | null>;
+  listen: (listener: (view: AgendaView | null) => void) => Promise<() => void>;
+}
+
+/**
+ * The Island's Next event (docs/island-2.md, section 2): from 30 minutes
+ * before an event until 5 minutes after it starts. One timer waits for
+ * the next change: the next minute while one shows, else the moment the
+ * next event comes within 30 minutes. Nothing runs without a calendar.
+ */
+export function useNextEvent(core: IslandAgendaCore, fixedNow?: number) {
+  const view = useCoreValue(core.read, core.listen);
+  const [now, setNow] = useState(() => fixedNow ?? Date.now());
+  const events = useMemo(() => eventsOf(view), [view]);
+  useEffect(() => {
+    if (fixedNow !== undefined) return undefined;
+    let timer: number | undefined;
+    const plan = () => {
+      const at = Date.now();
+      setNow(at);
+      const next = nextChange(events, at);
+      // A timer can wait at most 2^31 - 1 ms; plan again from there.
+      if (next !== null) timer = window.setTimeout(plan, Math.min(next - at + 50, 2_000_000_000));
+    };
+    timer = window.setTimeout(plan, 0);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [events, fixedNow]);
+  const at = fixedNow ?? now;
+  const event = islandEvent(events, at);
+  // The last one stays drawn while it fades out.
+  const [last, setLast] = useState<AgendaEvent | null>(null);
+  if (event && event !== last) setLast(event);
+  return { now: at, event, last: event ?? last };
+}
+
+/** "In 30 min, 22:00", or "Now, 22:00" for its first 5 minutes. */
+export function eventCaption(event: AgendaEvent, now: number, tray: TrayView | null): string {
+  const time = shortTimeFormatter(tray?.clock ?? { locale: "en-GB", hour12: false, seconds: false })(new Date(event.startMs));
+  if (event.startMs <= now) return `Now, ${time}`;
+  return `In ${String(Math.ceil((event.startMs - now) / 60_000))} min, ${time}`;
+}
+
+export function EventContent({ event, caption }: { event: AgendaEvent | null; caption: string }) {
+  return (
+    <>
+      <span className="island-badge">
+        <Icon name="calendar-clock" size={20} />
+      </span>
+      <span className="island-text">
+        <span className="island-title island-clamp">{event?.title ?? ""}</span>
+        <span className="island-caption island-figure">{caption}</span>
       </span>
     </>
   );

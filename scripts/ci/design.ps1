@@ -1293,6 +1293,20 @@ function Test-Widgets {
             )
             Dock = @(1, 2, 3, 4, 5, 6)
         }
+        # Next event (Figma 196:426): first Add calendar; on light 100% a
+        # page that isn't a calendar is refused, then a calendar with an
+        # event every half hour (scripts/ci/half-hourly.ics, from this
+        # branch) is pasted, read, shown by S, M and L and by the Island,
+        # removed and pasted again. The other runs read it at start.
+        [pscustomobject]@{
+            Shot = 'm-next-event'
+            Names = @('Next event widget')
+            Items = @(
+                [pscustomobject]@{ id = 1; kind = 'nextEvent'; size = 'S'; x = 24; y = 24 }
+                [pscustomobject]@{ id = 2; kind = 'nextEvent'; size = 'M'; x = 204; y = 24 }
+                [pscustomobject]@{ id = 3; kind = 'nextEvent'; size = 'L'; x = 564; y = 24 }
+            )
+        }
     )
     try {
         foreach ($set in $sets) {
@@ -1315,6 +1329,9 @@ function Test-Widgets {
                     $script:prefix = "$percent-$tone-widgets"
                     Write-Host "== Widgets ($($set.Shot)) at $percent%, $tone"
                     if ($set.PSObject.Properties['Sample']) { $env:KALEO_BATTERY_SAMPLE = $set.Sample }
+                    if ($set.Shot -eq 'm-next-event' -and $percent -eq 100 -and $tone -eq 'light') {
+                        Remove-Item (Join-Path $script:DataDir 'calendar.json') -ErrorAction SilentlyContinue
+                    }
                     $run = Start-Dock $exe $bench
                     Remove-Item Env:\KALEO_BATTERY_SAMPLE -ErrorAction SilentlyContinue
                     $notepad = $null
@@ -1563,6 +1580,67 @@ function Test-Widgets {
                                     if ($notepad) { $notepad.Dispose() }
                                 }
                             }
+                        } elseif ($set.Shot -eq 'm-next-event') {
+                            $named = { param([string]$Name) @($root.FindAll($Tree::Descendants, (New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, $Name)))) }
+                            $texts = { $root.FindAll($Tree::Descendants, [Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name } }
+                            $press = {
+                                param([string]$Name)
+                                $button = & $named $Name | Sort-Object { $_.Current.BoundingRectangle.X } | Select-Object -First 1
+                                Assert ($null -ne $button) "$script:prefix a $Name button"
+                                $box = $button.Current.BoundingRectangle
+                                Send-Click ([int]($box.X + $box.Width / 2)) ([int]($box.Y + $box.Height / 2))
+                            }
+                            $shown = { @(& $texts | Where-Object { $_ -eq 'Design review' }).Count -ge 3 }
+                            $first = $percent -eq 100 -and $tone -eq 'light'
+                            if ($first) {
+                                Wait-Until -TimeoutMs 10000 -What 'Add your calendar' -Condition { (& $named 'Paste link').Count -eq 1 -and (& $named 'Paste calendar link').Count -eq 2 } | Out-Null
+                                Start-Sleep -Milliseconds 400
+                                Save-Region $area.Left $area.Top ($area.Left + [int](930 * $scale)) ($area.Top + [int](390 * $scale)) "$script:prefix-$($set.Shot)-add"
+                                $ref = if ($env:GITHUB_HEAD_REF) { $env:GITHUB_HEAD_REF } else { $env:GITHUB_REF_NAME }
+                                $raw = "https://raw.githubusercontent.com/$($env:GITHUB_REPOSITORY)/$ref"
+                                # A page that isn't a calendar: refused, nothing kept.
+                                Set-Clipboard -Value "$raw/CLAUDE.md"
+                                & $press 'Paste link'
+                                Wait-Until -TimeoutMs 30000 -What 'a page that is not a calendar refused' -Condition {
+                                    @(& $texts | Where-Object { $_ -like 'That link did not load*' }).Count -eq 1 -and (& $named 'Try again').Count -eq 1
+                                } | Out-Null
+                                Assert (-not (Test-Path (Join-Path $script:DataDir 'calendar.json'))) "$script:prefix a refused link is not kept"
+                                Save-Region $area.Left $area.Top ($area.Left + [int](930 * $scale)) ($area.Top + [int](390 * $scale)) "$script:prefix-$($set.Shot)-refused"
+                                & $press 'Back'
+                                Set-Clipboard -Value "$raw/scripts/ci/half-hourly.ics"
+                                & $press 'Paste link'
+                                Wait-Until -TimeoutMs 30000 -What 'the calendar read' -Condition $shown | Out-Null
+                                Assert (Test-Path (Join-Path $script:DataDir 'calendar.json')) "$script:prefix the link is kept on the PC"
+                            } else {
+                                Wait-Until -TimeoutMs 30000 -What 'the calendar read at start' -Condition $shown | Out-Null
+                            }
+                            Move-Pointer ($area.Right - 8) ($area.Bottom - 8)
+                            Start-Sleep -Milliseconds 400
+                            Save-Region $area.Left $area.Top ($area.Left + [int](930 * $scale)) ($area.Top + [int](390 * $scale)) "$script:prefix-$($set.Shot)"
+                            Assert (@(& $texts | Where-Object { $_ -match '^In \d+ min$|^Now$' }).Count -ge 2) "$script:prefix M and L say how long until it starts"
+                            if ($first) {
+                                # The Island shows it: in this calendar an event
+                                # is always within 30 minutes.
+                                Wait-Until -TimeoutMs 10000 -What 'the Island showing Next event' -Condition {
+                                    $script:islandHwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock Island')
+                                    $script:islandHwnd -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($script:islandHwnd) -and
+                                        @($Uia::FromHandle($script:islandHwnd).FindAll($Tree::Descendants, [Windows.Automation.Condition]::TrueCondition) |
+                                            Where-Object { $_.Current.Name -match '^Next event, Design review, (in \d+ min|now), ' }).Count -eq 1
+                                } | Out-Null
+                                Start-Sleep -Milliseconds 700
+                                $island = Get-WindowRect $script:islandHwnd
+                                Save-Region $island.Left $island.Top $island.Right $island.Bottom "$script:prefix-island-next-event"
+                                # Remove forgets the link and the Island closes.
+                                & $press 'Next event. Change the calendar link'
+                                Wait-Until -TimeoutMs 5000 -What 'the link form' -Condition { (& $named 'Remove').Count -eq 1 } | Out-Null
+                                & $press 'Remove'
+                                Wait-Until -TimeoutMs 10000 -What 'the calendar removed' -Condition { (& $named 'Paste link').Count -eq 1 } | Out-Null
+                                Assert (-not (Test-Path (Join-Path $script:DataDir 'calendar.json'))) "$script:prefix Remove deletes the link"
+                                Wait-Until -TimeoutMs 6000 -What 'the Island closing' -Condition { -not [KaleoCi.Native]::IsWindowVisible($script:islandHwnd) } | Out-Null
+                                # Pasted again, for the other runs.
+                                & $press 'Paste link'
+                                Wait-Until -TimeoutMs 30000 -What 'the calendar read again' -Condition $shown | Out-Null
+                            }
                         } elseif ($set.Shot -eq 'k-weather') {
                             $named = { param([string]$Name) @($root.FindAll($Tree::Descendants, (New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, $Name)))) }
                             # Live from MET Norway. Light 100% then moves M
@@ -1694,6 +1772,7 @@ function Test-Widgets {
         }
     } finally {
         Set-Content -Path $file -Value $was -Encoding utf8NoBOM -NoNewline
+        Remove-Item (Join-Path $script:DataDir 'calendar.json') -ErrorAction SilentlyContinue
         Set-DisplayScale 100
     }
 }

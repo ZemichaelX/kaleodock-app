@@ -268,6 +268,7 @@ fn build_and_run(
             crate::now_playing::attach(app.handle());
             crate::widgets::start(app.handle(), widgets);
             crate::island::start(app.handle());
+            crate::calendar::start(app.handle());
             dock::start(app.handle(), setup_taskbar, dock_settings, watchdog)?;
             startup::mark("setup_done");
             crate::shortcut::start(app.handle());

@@ -1159,6 +1159,7 @@ pub enum WidgetKind {
     NowPlaying,
     Focus,
     Weather,
+    NextEvent,
 }
 
 impl From<kaleo_core::widgets::WidgetKind> for WidgetKind {
@@ -1175,6 +1176,7 @@ impl From<kaleo_core::widgets::WidgetKind> for WidgetKind {
             kaleo_core::widgets::WidgetKind::NowPlaying => Self::NowPlaying,
             kaleo_core::widgets::WidgetKind::Focus => Self::Focus,
             kaleo_core::widgets::WidgetKind::Weather => Self::Weather,
+            kaleo_core::widgets::WidgetKind::NextEvent => Self::NextEvent,
             kaleo_core::widgets::WidgetKind::Stopwatch => Self::Stopwatch,
         }
     }
@@ -1592,6 +1594,37 @@ pub struct WeatherView {
     pub blocks: Vec<WeatherBlock>,
 }
 
+/// One event from the user's calendar, as it happens on this PC.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct AgendaEvent {
+    pub title: String,
+    /// ms since 1970.
+    pub start_ms: f64,
+    pub end_ms: f64,
+    pub all_day: bool,
+    pub location: Option<String>,
+    pub notes: Option<String>,
+}
+
+/// The calendar behind Next event: whether a link is set, its name, and
+/// its events from a day back to a week ahead, in order.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct AgendaView {
+    pub connected: bool,
+    pub name: Option<String>,
+    /// When it was last read, ms since 1970; 0 before the first read.
+    pub updated_ms: f64,
+    /// The last read failed; the events are the ones read before.
+    pub failed: bool,
+    pub events: Vec<AgendaEvent>,
+}
+
+/// The calendar was read again, set or removed.
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+pub struct AgendaChanged(pub AgendaView);
+
 /// A city from the built-in list.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -1619,6 +1652,66 @@ async fn read_weather(latitude: f64, longitude: f64) -> Option<WeatherView> {
         let _ = (latitude, longitude);
         None
     }
+}
+
+/// The calendar as it stands; then it follows `AgendaChanged`.
+#[tauri::command]
+#[specta::specta]
+fn read_agenda() -> AgendaView {
+    #[cfg(windows)]
+    {
+        crate::calendar::read()
+    }
+    #[cfg(not(windows))]
+    {
+        AgendaView::default()
+    }
+}
+
+/// Reads the calendar at `link` and keeps the link if it is one. `null`
+/// when it didn't load, and nothing changed.
+#[tauri::command]
+#[specta::specta]
+async fn connect_calendar(link: String) -> Option<AgendaView> {
+    #[cfg(windows)]
+    {
+        tauri::async_runtime::spawn_blocking(move || crate::calendar::connect(&link))
+            .await
+            .ok()
+            .flatten()
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = link;
+        None
+    }
+}
+
+/// The link on the clipboard, if it holds one ("Paste calendar link").
+#[tauri::command]
+#[specta::specta]
+async fn paste_calendar_link() -> Option<String> {
+    #[cfg(windows)]
+    {
+        tauri::async_runtime::spawn_blocking(|| {
+            kaleo_core::win::clipboard::text().and_then(|text| crate::calendar::normalise(&text))
+        })
+        .await
+        .ok()
+        .flatten()
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
+
+/// Forgets the calendar link and its events.
+#[tauri::command]
+#[specta::specta]
+fn remove_calendar() {
+    #[cfg(windows)]
+    crate::calendar::remove();
 }
 
 /// Cities whose name starts with `query`, from the list in the app: the
@@ -2259,6 +2352,10 @@ pub fn builder() -> Builder<tauri::Wry> {
             read_now_playing,
             press_media_button,
             read_weather,
+            read_agenda,
+            connect_calendar,
+            paste_calendar_link,
+            remove_calendar,
             search_cities,
             widgets_take_keyboard,
             open_dock_widget_menu,
@@ -2277,6 +2374,7 @@ pub fn builder() -> Builder<tauri::Wry> {
 /// Every event the UI can listen for.
 fn events() -> tauri_specta::Events {
     collect_events![
+        AgendaChanged,
         AppIconsAdded,
         AppsChanged,
         ControlChanged,
