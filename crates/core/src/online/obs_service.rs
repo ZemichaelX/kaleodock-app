@@ -283,14 +283,14 @@ impl Obs {
             });
             if mine {
                 self.close_when_left();
-                self.follower.drop_line();
+                self.follow_anew();
                 self.host.account_changed();
             }
         }));
     }
 
     /// Stops a try, or forgets OBS and its password.
-    pub fn disconnect(&self) {
+    pub fn disconnect(&'static self) {
         self.with(|state| {
             state.turn += 1;
             state.account = Account::Out(None);
@@ -301,7 +301,7 @@ impl Obs {
             state.clear(Health::Waiting);
             self.vault.remove(ENTRY);
         });
-        self.follower.drop_line();
+        self.follow_anew();
         self.host.account_changed();
     }
 
@@ -959,8 +959,13 @@ mod tests {
         /// A Live timer is out: its thread runs beside the test.
         fn follow(&self) {
             self.obs.follow(true);
-            // Only that one: the thread that lets go of the other
-            // connection moves the clock on as it sleeps.
+            self.start();
+        }
+
+        /// Starts the thread that was asked for last. Only that one: the
+        /// one that lets go of the widgets' connection moves the clock on
+        /// as it sleeps.
+        fn start(&self) {
             let work = lock(&self.dock.work).pop();
             assert!(work.is_some());
             if let Some(work) = work {
@@ -1056,21 +1061,40 @@ mod tests {
         assert!(bench.followed(1));
         bench.says("STARTED");
         bench.pass(120_000);
-        // Taken off the desktop: its connection goes, with what it saw.
+        // Taken off the desktop: what it saw is kept at once, though its
+        // thread still waits for OBS. On Windows nothing wakes it.
         bench.obs.follow(false);
+        bench.start();
         assert!(bench.kept(120_000));
-        assert!(Bench::soon(|| bench.obs.stopped()));
-        lock(&bench.fake.followers).clear();
+        let old = lock(&bench.fake.followers).pop();
 
-        // Out again, then OBS is forgotten: it waits to be set up.
+        // Out again beside that thread, which has nothing more to say.
         bench.follow();
         assert!(bench.followed(1));
+        bench.says("STARTED");
+        bench.pass(180_000);
+        drop(old);
+        assert!(Bench::soon(|| bench
+            .obs
+            .follower
+            .turns
+            .load(Ordering::SeqCst)
+            == 3));
+        assert!(bench.kept(120_000));
+
+        // OBS is forgotten: that stream is kept too, and it waits.
         bench.obs.disconnect();
+        let waits = lock(&bench.dock.work).pop();
+        bench.start();
+        assert!(bench.kept(180_000));
         lock(&bench.fake.followers).clear();
+        lock(&bench.dock.work).extend(waits);
+        bench.start();
         std::thread::sleep(std::time::Duration::from_millis(60));
         assert!(lock(&bench.fake.followers).is_empty());
         bench.obs.connect(bench.port, PASSWORD.into());
         bench.dock.run();
+        bench.start();
         assert!(bench.followed(1));
         Ok(())
     }

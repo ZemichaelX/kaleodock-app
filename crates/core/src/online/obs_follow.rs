@@ -82,29 +82,25 @@ impl Longest {
     }
 }
 
-#[derive(Default)]
 struct Now {
     /// A Live timer is out.
     wanted: bool,
-    /// The thread runs.
-    running: bool,
-    /// Moves on when it is worth looking again: OBS was set up, forgotten
-    /// or found open.
+    /// The thread that follows OBS; an older one has nothing more to say.
+    thread: u32,
+    /// Moves on when OBS was found open: worth looking again.
     news: u32,
-    /// The connection, to hang up from another thread.
+    /// The thread's connection, to hang up without it.
     line: Option<TcpStream>,
+    /// When the stream that is going started.
+    since: Option<i64>,
 }
 
-impl Now {
-    fn hang_up(&mut self) {
-        if let Some(line) = self.line.take() {
-            let _ = line.shutdown(Shutdown::Both);
-        }
-    }
-}
-
-/// What the thread is told. Never locked while OBS is asked, so the main
+/// What the threads are told. Never locked while OBS is asked, so the main
 /// thread may.
+///
+/// A thread that listens can't be woken: on Windows, a shutdown doesn't end
+/// a read that waits. So nothing waits for it. It is hung up on, what it
+/// saw is kept without it, and it ends by itself when OBS hangs up too.
 pub(super) struct Follower {
     now: Mutex<Now>,
     wake: Condvar,
@@ -118,9 +114,10 @@ impl Follower {
         Self {
             now: Mutex::new(Now {
                 wanted: false,
-                running: false,
+                thread: 0,
                 news: 0,
                 line: None,
+                since: None,
             }),
             wake: Condvar::new(),
             #[cfg(test)]
@@ -132,38 +129,22 @@ impl Follower {
         self.now.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// OBS was found open, or set up: no need to sit out the minute.
+    /// What `thread` has to say, or `None` when it was hung up on.
+    fn from<T>(&self, thread: u32, say: impl FnOnce(&mut Now) -> T) -> Option<T> {
+        let mut now = self.lock();
+        (now.wanted && now.thread == thread).then(|| say(&mut now))
+    }
+
+    /// OBS was found open: no need to sit out the minute.
     pub(super) fn found(&self) {
         self.lock().news += 1;
         self.wake.notify_all();
     }
 
-    /// OBS was forgotten, or has a new password.
-    pub(super) fn drop_line(&self) {
-        let mut now = self.lock();
-        now.news += 1;
-        now.hang_up();
-        self.wake.notify_all();
-    }
-
-    /// The news so far, or `None` when the thread is to end.
-    fn go_on(&self) -> Option<u32> {
-        let mut now = self.lock();
-        now.running = now.wanted;
-        now.wanted.then_some(now.news)
-    }
-
-    /// Whether to listen on `link`: not if it was called off meanwhile.
-    fn hold(&self, link: &Link) -> bool {
-        let mut now = self.lock();
-        now.line = link.line();
-        now.wanted && now.line.is_some()
-    }
-
     /// Sleeps until there is news, or for `long`.
-    fn rest(&self, seen: u32, long: Option<Duration>) {
+    fn rest(&self, thread: u32, seen: u32, long: Option<Duration>) {
         let now = self.lock();
-        let still = |now: &mut Now| now.wanted && now.news == seen;
+        let still = |now: &mut Now| now.wanted && now.thread == thread && now.news == seen;
         match long {
             Some(long) => drop(self.wake.wait_timeout_while(now, long, still)),
             None => drop(self.wake.wait_while(now, still)),
@@ -172,31 +153,43 @@ impl Follower {
 }
 
 impl Obs {
-    #[cfg(test)]
-    pub(super) fn stopped(&self) -> bool {
-        !self.follower.lock().running
-    }
-
     /// Whether a Live timer is out: on the desktop, covered or not, in the
     /// dock, or waiting for room. Returns at once.
     pub fn follow(&'static self, wanted: bool) {
         let mut now = self.follower.lock();
-        if now.wanted == wanted {
-            return;
+        if now.wanted != wanted {
+            now.wanted = wanted;
+            self.start_over(now);
         }
-        now.wanted = wanted;
-        if !wanted {
-            now.hang_up();
+    }
+
+    /// OBS was set up or forgotten.
+    pub(super) fn follow_anew(&'static self) {
+        self.start_over(self.follower.lock());
+    }
+
+    /// Hangs up, keeps what was seen, and follows again if that is wanted.
+    fn start_over(&'static self, mut now: MutexGuard<'_, Now>) {
+        now.thread += 1;
+        let (wanted, thread) = (now.wanted, now.thread);
+        if let Some(line) = now.line.take() {
+            // OBS hears that nobody is there any more, and hangs up.
+            let _ = line.shutdown(Shutdown::Write);
         }
-        let start = wanted && !now.running;
-        now.running |= start;
+        let since = now.since.take();
         drop(now);
         self.follower.wake.notify_all();
-        if start {
-            self.host.spawn(Box::new(|| {
-                while let Some(seen) = self.follower.go_on() {
-                    let long = self.listen();
-                    self.follower.rest(seen, long);
+        if let Some(since) = since {
+            let length = self.clock.now_ms() - since;
+            // Not here: it writes a file.
+            self.host
+                .spawn(Box::new(move || self.longest.ended(length)));
+        }
+        if wanted {
+            self.host.spawn(Box::new(move || {
+                while let Some(seen) = self.follower.from(thread, |now| now.news) {
+                    let long = self.listen(thread);
+                    self.follower.rest(thread, seen, long);
                 }
             }));
         }
@@ -204,14 +197,15 @@ impl Obs {
 
     /// Follows OBS until the connection ends. Returns how long to wait
     /// before the next try, `None` for until OBS is set up.
-    fn listen(&self) -> Option<Duration> {
+    fn listen(&self, thread: u32) -> Option<Duration> {
         let (port, password, turn) = self.server()?;
         match Link::follow(port, &password) {
             Ok(link) => {
-                if self.follower.hold(&link) && self.is_turn(turn) {
-                    self.hear(link);
+                let mine = link.line();
+                let held = mine.is_some() && self.is_turn(turn);
+                if held && self.follower.from(thread, |now| now.line = mine).is_some() {
+                    self.hear(thread, link);
                 }
-                self.follower.lock().line = None;
             }
             Err(Trouble::Password) => {
                 self.refused(turn);
@@ -222,27 +216,32 @@ impl Obs {
         Some(AGAIN)
     }
 
-    fn hear(&self, mut link: Link) {
-        let mut started = link
-            .streaming_for()
-            .map(|length| self.clock.now_ms() - length);
-        if let Some(from) = started {
-            self.longest.going(self.clock.now_ms() - from);
+    fn hear(&self, thread: u32, mut link: Link) {
+        if let Some(length) = link.streaming_for() {
+            let since = self.clock.now_ms() - length;
+            self.follower.from(thread, |now| now.since = Some(since));
+            self.longest.going(length);
         }
         loop {
             let turn = link.next_turn();
-            let now = self.clock.now_ms();
-            if turn == Ok(Turn::Started) {
-                started = Some(now);
-            } else if let Some(from) = started.take() {
-                // Stopped, or OBS closed with it.
-                self.longest.ended(now - from);
+            let at = self.clock.now_ms();
+            let was = self.follower.from(thread, |now| match turn {
+                Ok(Turn::Started) => now.since.replace(at),
+                Ok(Turn::Stopped) => now.since.take(),
+                Err(_) => {
+                    now.line = None;
+                    now.since.take()
+                }
+            });
+            // Stopped, or OBS closed with it.
+            if let (Some(Some(since)), Ok(Turn::Stopped) | Err(_)) = (was, turn) {
+                self.longest.ended(at - since);
             }
             #[cfg(test)]
             self.follower
                 .turns
                 .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            if turn.is_err() {
+            if turn.is_err() || was.is_none() {
                 return;
             }
         }
