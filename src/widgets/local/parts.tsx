@@ -42,9 +42,33 @@ export function Chip({
 }
 
 /** A chip that is pressed (Figma 101:1315, "Quick start"); with no words it is a round icon with a `label`. */
-export function ChipButton({ icon, label, children, onClick }: { icon: GlyphName; label?: string; children?: ReactNode; onClick: () => void }) {
+export function ChipButton({
+  icon,
+  label,
+  pressed,
+  disabled,
+  children,
+  onClick,
+}: {
+  icon: GlyphName;
+  label?: string;
+  /** For one of a set: the one that is on stands out. */
+  pressed?: boolean;
+  disabled?: boolean;
+  children?: ReactNode;
+  onClick: () => void;
+}) {
   return (
-    <button type="button" className="kd-chip kd-w-label kl-chip-button" data-round={children === undefined ? "" : undefined} aria-label={label} onClick={onClick}>
+    <button
+      type="button"
+      className="kd-chip kd-w-label kl-chip-button"
+      data-round={children === undefined ? "" : undefined}
+      data-accent={pressed ? "" : undefined}
+      aria-label={label}
+      aria-pressed={pressed}
+      disabled={disabled}
+      onClick={onClick}
+    >
       <Glyph name={icon} size={12} />
       {children}
     </button>

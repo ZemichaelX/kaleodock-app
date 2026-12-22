@@ -44,6 +44,9 @@ import { useJson } from "./useJson";
 import { worldStore, zonesStore } from "./places";
 import { useUuids } from "./useUuids";
 import { useWarm, warmWhen } from "./warm";
+import { mainOutput, nextOutput, outputIcon, REFUSED, useSounds, useVolume, volumeIcon, volumeText } from "./sound";
+import { leftOf, lengthText, useSleep } from "./sleep";
+import { usePlaying } from "./track";
 import { Swatch } from "./Swatch";
 import { usePicks } from "./usePicks";
 import "./tiles.css";
@@ -475,6 +478,88 @@ function ControllerTile({ core, frame }: TileProps) {
   return frame({ label: main ? `${main.name}, ${main.share === null ? main.by.toLowerCase() : main.figure}` : "No controller connected", children: <Shown icon="gamepad" figure={main?.figure ?? "–"} /> });
 }
 
+/** The cover, and the three buttons; the tile itself has no press. */
+function PlayerTile({ core, frame }: TileProps) {
+  const view = usePlaying(core, undefined);
+  const cover = view?.art ?? view?.appIcon;
+  const button = (name: "previous" | "playPause" | "next", icon: GlyphName, label: string, able: boolean) => (
+    <button
+      type="button"
+      className="dock-w-play kl-tile-play"
+      aria-label={label}
+      disabled={!able}
+      onClick={(event) => {
+        event.stopPropagation();
+        core.playing?.press(name);
+      }}
+    >
+      <Glyph name={icon} />
+    </button>
+  );
+  return frame({
+    label: view ? `Mini player, ${view.title}, ${view.artist}` : "Mini player, nothing playing",
+    children: (
+      <>
+        {cover ? <img className="dock-w-art" src={cover} alt="" width={20} height={20} /> : <Glyph name="music" size={20} />}
+        <span className="kl-tile-plays">
+          {button("previous", "previous", "Previous", view?.controls.previous ?? false)}
+          {button("playPause", view?.playing ? "pause" : "play", view?.playing ? "Pause" : "Play", view?.controls.toggle ?? false)}
+          {button("next", "next", "Next", view?.controls.next ?? false)}
+        </span>
+      </>
+    ),
+  });
+}
+
+function VolumeTile({ core, frame }: TileProps) {
+  const { level, mute } = useVolume(core, undefined);
+  if (!level) return frame({ label: "Volume, no speakers", children: <Shown icon="volume-off" figure="–" /> });
+  return frame({
+    label: `Volume, ${volumeText(level)}. ${level.muted ? "Unmute" : "Mute"}`,
+    onPress: () => {
+      mute(!level.muted);
+    },
+    children: <Shown icon={volumeIcon(level)} figure={volumeText(level)} />,
+  });
+}
+
+function OutputTile({ core, frame }: TileProps) {
+  const { sounds, switchTo, refused } = useSounds(core, false, undefined);
+  const main = mainOutput(sounds);
+  const next = sounds ? nextOutput(sounds) : undefined;
+  const label = `Sound output, ${main?.name ?? "none"}`;
+  return frame({
+    label: next ? `${label}. Switch to ${next.name}` : label,
+    ...(next && {
+      onPress: () => {
+        switchTo(next);
+      },
+    }),
+    children: (
+      <>
+        <Glyph name={main ? outputIcon(main) : "headphones"} size={20} />
+        <span className="dock-w-figure kl-tile-device">{refused ? REFUSED : (main?.name ?? "No output")}</span>
+      </>
+    ),
+  });
+}
+
+function SleepTile({ core, frame, now: fixedNow }: TileProps) {
+  const { sleep, now, minutes, start, stop } = useSleep(core, null, undefined, fixedNow);
+  if (!sleep.on) {
+    return frame({
+      label: `Sleep timer, off. Start, ${lengthText(minutes)}`,
+      onPress: () => {
+        start(minutes);
+      },
+      children: <Shown icon="hourglass" figure={lengthText(minutes)} words="Off" />,
+    });
+  }
+  const { count, unit } = leftOf(sleep.on.to, now);
+  const left = `${String(count)} ${unit}`;
+  return frame({ label: `Sleep timer, ${left} left. Stop`, onPress: stop, children: <Shown icon="hourglass" figure={left} /> });
+}
+
 /** Each local widget's tile, by its kind (kaleo-core widgets.rs `WidgetKind`). */
 const TILES = {
   timer: TimerTile,
@@ -511,6 +596,10 @@ const TILES = {
   bluetooth: BluetoothTile,
   headphoneBattery: HeadphonesTile,
   controllerBattery: ControllerTile,
+  miniPlayer: PlayerTile,
+  volume: VolumeTile,
+  audioOutput: OutputTile,
+  sleepTimer: SleepTile,
 } satisfies Record<string, (props: TileProps) => ReactNode>;
 
 export type LocalKind = keyof typeof TILES;
