@@ -78,6 +78,24 @@ export const tauriOnlineCore: OnlineCore = {
       void commands.feedOpen(link);
     },
   },
+  history: {
+    day: async (month, day) => {
+      const reading = await commands.historyDay(month, day);
+      return { ...reading, value: reading.value ?? null };
+    },
+    open: (url) => {
+      void commands.feedOpen(url);
+    },
+    backOnline: () => commands.historyBackOnline(),
+  },
+  latency: {
+    trend: async (host) => {
+      const reading = await commands.latencyTrend(host);
+      return { ...reading, value: reading.value ?? null };
+    },
+    find: (address) => commands.latencyFind(address),
+    backOnline: () => commands.latencyBackOnline(),
+  },
   weather: {
     read: (latitude, longitude) => commands.readWeather(latitude, longitude),
     search: (query) => commands.searchCities(query),

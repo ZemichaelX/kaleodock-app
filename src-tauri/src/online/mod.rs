@@ -89,6 +89,8 @@ macro_rules! online_reading {
 
 pub mod feeds;
 pub mod github;
+pub mod history;
+pub mod latency;
 pub mod obs;
 #[cfg(windows)]
 mod parts;

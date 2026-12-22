@@ -15,6 +15,9 @@
 //! - [`feed`] and [`page`], [`feeds_service`]: the feeds and pages the
 //!   user follows, for RSS feed, Headlines and Read later.
 //! - [`rates`]: the European Central Bank's exchange rates.
+//! - [`history`]: what happened on a day, from Wikipedia.
+//! - [`ping`]: how long a server takes to answer, and `icmp`, which asks.
+//! - [`meeting`]: the call link in a calendar event.
 //! - [`kinds`]: which widgets are here, and which are ready.
 //! - `windows`: Windows' own HTTP stack and Credential Manager.
 
@@ -27,12 +30,16 @@ pub mod feeds_service;
 pub mod github;
 pub mod github_service;
 pub mod github_views;
+pub mod history;
+#[cfg(windows)]
+pub mod icmp;
 pub mod kinds;
 pub mod meeting;
 pub mod obs;
 pub mod obs_service;
 pub mod obs_track;
 pub mod page;
+pub mod ping;
 pub mod poll;
 pub mod rates;
 #[cfg(windows)]

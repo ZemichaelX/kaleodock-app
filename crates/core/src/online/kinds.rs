@@ -62,6 +62,8 @@ pub const fn ready(kind: WidgetKind) -> bool {
             | K::CalendarToday
             | K::WeekAgenda
             | K::JoinMeeting
+            | K::OnThisDay
+            | K::Latency
     )
 }
 

@@ -2032,3 +2032,107 @@ input.kd-on-amount[class*="kd-w-display"] {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* Latency (Figma 247:21410) and On this day (332:36762). */
+.kd-on-signal > rect {
+  fill: var(--kd-ink-primary);
+}
+
+.kd-on-signal > rect[data-off] {
+  fill: var(--kd-fill-track);
+}
+
+.kd-on-latency-m {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  height: 60px;
+}
+
+.kd-on-latency-m > .kd-on-figure {
+  flex: 0 0 auto;
+}
+
+/* Four digits take some of the chart's room. */
+.kd-on-latency-m > .kd-on-curve {
+  flex: 0 1 229px;
+  min-width: 0;
+}
+
+.kd-on-latency-m > .kd-on-curve > path {
+  vector-effect: non-scaling-stroke;
+}
+
+.kd-on-pasts {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* Three events of two lines just fit. */
+.kd-on-pasts-m {
+  flex: 1 0 0;
+  justify-content: space-between;
+  gap: 2px;
+  min-height: 0;
+}
+
+.kd-on-past {
+  display: flex;
+  flex: none;
+  margin: -2px -4px;
+  padding: 2px 4px;
+  border: none;
+  border-radius: var(--kd-radius-inner-s);
+  background: none;
+  color: var(--kd-ink-primary);
+  text-align: start;
+  cursor: default;
+}
+
+.kd-on-past:hover {
+  background: var(--kd-fill-well);
+}
+
+.kd-on-past:focus-visible {
+  outline: 2px solid var(--kd-accent-mark);
+  outline-offset: 1px;
+}
+
+.kd-on-past > .kd-on-lines {
+  color: var(--kd-ink-primary);
+}
+
+.kd-on-past-s,
+.kd-on-past-l {
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.kd-on-past-s {
+  flex: 1 0 0;
+  justify-content: space-between;
+  min-height: 0;
+}
+
+.kd-on-past-l {
+  gap: 12px;
+}
+
+.kd-on-past-row {
+  gap: 12px;
+}
+
+.kd-on-past-row > .kd-w-title {
+  flex: none;
+  min-width: 40px;
+}
+
+.kd-on-lines[data-lines="3"] {
+  -webkit-line-clamp: 3;
+}
+
+.kd-on-lines[data-lines="4"] {
+  -webkit-line-clamp: 4;
+}

@@ -7,8 +7,10 @@ import { DaysWidget } from "./DaysWidget";
 import { DroppedFramesWidget } from "./DroppedFramesWidget";
 import { ExchangeRatesWidget } from "./ExchangeRatesWidget";
 import { HeadlinesWidget } from "./HeadlinesWidget";
+import { HistoryWidget } from "./HistoryWidget";
 import { HourlyWidget } from "./HourlyWidget";
 import { JoinWidget } from "./JoinWidget";
+import { LatencyWidget } from "./LatencyWidget";
 import { LiveTimerWidget } from "./LiveTimerWidget";
 import { PullsWidget } from "./PullsWidget";
 import { ReadLaterWidget } from "./ReadLaterWidget";
@@ -27,6 +29,7 @@ import { DaysTile, HourlyTile, UvTile, WindTile } from "./forecastTiles";
 import { prune } from "./keep";
 import { CurrencyConverterTile, ExchangeRatesTile } from "./moneyTiles";
 import { BitrateTile, DroppedFramesTile, LiveTimerTile, RecordingTile } from "./obsTiles";
+import { HistoryTile, LatencyTile } from "./placeTiles";
 import { ChecksTile, PullsTile, StarsTile, StreakTile } from "./tiles";
 import type { TileProps } from "./tiles";
 import "./online.css";
@@ -118,7 +121,11 @@ export const ONLINE = {
     Face: ({ core, ...face }) => <ReadLaterWidget {...face} core={core.feeds} takeKeyboard={core.takeKeyboard} />,
     Tile: ReadLaterTile,
   },
-  onThisDay: { name: "On this day" },
+  onThisDay: {
+    name: "On this day",
+    Face: ({ core, ...face }) => <HistoryWidget {...face} core={core.history} />,
+    Tile: HistoryTile,
+  },
   hourlyForecast: {
     name: "Hourly forecast",
     Face: ({ core, ...face }) => <HourlyWidget {...face} core={core.weather} />,
@@ -154,7 +161,11 @@ export const ONLINE = {
     Face: ({ core, ...face }) => <JoinWidget {...face} core={core.meetings} />,
     Tile: JoinTile,
   },
-  latency: { name: "Latency" },
+  latency: {
+    name: "Latency",
+    Face: ({ core, ...face }) => <LatencyWidget {...face} core={core.latency} takeKeyboard={core.takeKeyboard} />,
+    Tile: LatencyTile,
+  },
   buildStatus: { name: "Build status" },
 } satisfies Record<string, Entry>;
 

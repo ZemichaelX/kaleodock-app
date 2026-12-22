@@ -38,6 +38,8 @@ export const quietOnlineCore: OnlineCore = {
     takeKeyboard: nothing,
     open: nothing,
   },
+  history: { day: never, open: nothing, backOnline: never },
+  latency: { trend: never, find: never, backOnline: never },
   weather: { read: never, search: never, takeKeyboard: nothing },
   takeKeyboard: nothing,
 };

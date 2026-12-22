@@ -66,3 +66,17 @@ What the app carries or fetches that someone else made, and the terms.
 - What the app reads: the events of the next week, with their titles, times, places, notes, call links, and the names and answers of the people who were asked. All of it stays on the PC. The address and the events are never logged.
 - How often: every 15 minutes while a calendar is set, whichever widget or Island face shows it. Removing the calendar stops it.
 - Calls: the app looks for a link of a known call service (Google Meet, Zoom, Teams, Webex and others) in the event, and opens it in the browser when the user presses Join. It calls none of those services, shows no logo of theirs, and doesn't know who is in a call.
+
+## Wikipedia (On this day)
+
+- API: `https://en.wikipedia.org/api/rest_v1/feed/onthisday/selected/{month}/{day}`, the list Wikipedia's editors keep for the front page. No account, no key.
+- Licence: the text is CC BY-SA 4.0, which allows commercial use with credit and a link. The widget says "From Wikipedia, CC BY-SA 4.0" at L, and in the tip and Narrator's words of every event at every size. Pressing an event opens its article.
+- What is changed: notes on a picture, such as "(pictured)", are left out, and long texts end in an ellipsis. Pictures aren't used: each has its own licence.
+- How often: once a day while the widget is out, with the app's name and contact address in the User-Agent, as Wikimedia asks. A 429 is waited out.
+- To confirm before launch: Wikimedia's user agent policy and API rules were read through search results only, because this build environment can't open their sites.
+
+## Pings (Latency)
+
+- What goes out: Windows' own ping (ICMP, 32 fixed bytes) to the one server the user typed. No server is built in, and nothing is sent to anyone else but the name lookup Windows does.
+- How often: every 5 seconds while the widget can be seen, every 30 when the server doesn't answer. Two pings when a server is added.
+- What is kept: the last five minutes, in memory. The server's address stays on the PC and is never logged.

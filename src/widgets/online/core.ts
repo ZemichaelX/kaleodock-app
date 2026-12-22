@@ -3,6 +3,8 @@ import type { OnlineHealth } from "../../ipc/bindings";
 import type { MeetingsCore } from "./AgendaFrame";
 import type { FeedsCore } from "./feeds";
 import type { GithubCore } from "./github";
+import type { HistoryCore } from "./history";
+import type { LatencyCore } from "./latency";
 import type { MoneyCore } from "./money";
 import type { ObsCore } from "./obs";
 import type { WeatherCore } from "../WeatherWidget";
@@ -14,6 +16,8 @@ export interface OnlineCore {
   money: MoneyCore;
   feeds: FeedsCore;
   meetings: MeetingsCore;
+  history: HistoryCore;
+  latency: LatencyCore;
   weather: WeatherCore;
   /** The widgets window takes the keyboard, so a field gets the typing. */
   takeKeyboard: () => void;
