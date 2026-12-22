@@ -11,7 +11,6 @@ pub mod evening;
 pub mod files;
 pub mod find;
 pub mod games;
-pub mod keys;
 pub mod launch;
 pub mod nearby;
 pub mod network;

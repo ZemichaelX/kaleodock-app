@@ -106,7 +106,7 @@ mod over {
     use windows::core::{PCWSTR, w};
 
     use super::{Measure, beside, between, keep, sides};
-    use crate::local::keys::Key;
+    use crate::shortcut::{WidgetKey, widget_key};
 
     /// Red over anything, as measuring tools have it: `#E8477F` as Windows
     /// writes a colour, blue first.
@@ -118,7 +118,6 @@ mod over {
     /// Nobody measures: the mouse is given back after this, in ms.
     const IDLE: u32 = 60_000;
 
-    static KEY: Key = Key::new('M');
     /// Someone measures now.
     static BUSY: AtomicBool = AtomicBool::new(false);
 
@@ -126,7 +125,7 @@ mod over {
     /// measured go.
     pub fn wanted(yes: bool) {
         if !yes {
-            KEY.hold(false, || {});
+            widget_key(WidgetKey::Ruler, None);
             keep(None);
         }
     }
@@ -134,7 +133,10 @@ mod over {
     /// The shortcut on or off; whether it works.
     pub fn hold(app: &AppHandle, on: bool) -> bool {
         let app = app.clone();
-        KEY.hold(on, move || measure(&app))
+        widget_key(
+            WidgetKey::Ruler,
+            on.then(|| Box::new(move || measure(&app)) as _),
+        )
     }
 
     /// Lets the user measure once. A second press while they do is nothing.
