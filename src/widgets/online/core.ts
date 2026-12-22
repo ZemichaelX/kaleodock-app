@@ -8,6 +8,7 @@ import type { HistoryCore } from "./history";
 import type { LatencyCore } from "./latency";
 import type { MoneyCore } from "./money";
 import type { ObsCore } from "./obs";
+import type { OnlineKind } from "./kinds";
 import type { WeatherCore } from "../WeatherWidget";
 
 /** The online widgets' way to the core: one part for each service. */
@@ -24,6 +25,8 @@ export interface OnlineCore {
   netlify: NetlifyCore;
   /** The widgets window takes the keyboard, so a field gets the typing. */
   takeKeyboard: () => void;
+  /** What the library's previews have picked (sample.ts); never set on the desktop or in the dock. */
+  picked?: Partial<Record<OnlineKind, unknown>>;
 }
 
 /**

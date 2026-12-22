@@ -1,7 +1,7 @@
 // What one online widget keeps for itself (a repository, a tab), by widget
 // id, on this PC. The dock's tile of the same widget reads it too.
 
-import { useCallback, useEffect, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useState } from "react";
 
 const KEY = "kaleo.online.";
 /** The library's previews all have this id (src/library/sample.ts): nothing of theirs is kept. */
@@ -25,16 +25,21 @@ export function save(id: number, value: unknown): void {
   }
 }
 
+/** What the widget drawn has picked before the user picks. Only the library's previews have one. */
+export const Picked = createContext<unknown>(undefined);
+
 /**
  * What a widget keeps, followed from every window: the desktop's widget and
  * its tile in the dock are two pages. A change is made to what is kept by
- * then. `valid` and `first` must be the same from one render to the next.
+ * then. `valid` and `none` must be the same from one render to the next.
  */
 export function useKept<T>(
   id: number,
   valid: (value: unknown) => value is T,
-  first: T,
+  none: T,
 ): [T, (next: (now: T) => T) => void] {
+  const sample = useContext(Picked);
+  const first = valid(sample) ? sample : none;
   const [kept, setKept] = useState(() => load(id, valid) ?? first);
   useEffect(() => {
     // `storage` is told to the other windows only.
