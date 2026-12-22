@@ -65,5 +65,9 @@ tauri-plugin-updater = { version = "2.14.1", default-features = false, features 
 [dev-dependencies]
 tempfile.workspace = true
 
+# The update requests are read off a local server (src/update/request.rs).
+[target.'cfg(windows)'.dev-dependencies]
+tauri = { version = "2.13.0", features = ["test"] }
+
 [lints]
 workspace = true
