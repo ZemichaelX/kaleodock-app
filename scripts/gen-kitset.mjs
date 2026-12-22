@@ -1,4 +1,10 @@
-// Generates src/design/icons.ts from the Kitset icons. Run: pnpm kitset
+// Generates src/design/icons.ts and moreIcons.ts from the Kitset icons.
+// Run: pnpm kitset. With --check it writes nothing and fails if either file
+// is out of date (src/design/iconSplit.test.ts runs it so).
+//
+// icons.ts holds what the start-up script draws (scripts/icons-used.mjs
+// works that out from the code); moreIcons.ts holds the rest, loaded with
+// the code that draws them.
 //
 //   design/kitset/      The Design chat's handoff (rounds 42 and 43: README,
 //                       mapping.json, svg/), copied in as it comes, never
@@ -23,6 +29,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
+import { startIcons } from "./icons-used.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const dir = join(root, "design/kitset/svg");
@@ -100,7 +107,7 @@ const USED = {
   // The Memory widget's heading (Figma 1041:3572).
   memory: ["line", [16]],
   // The CPU widget's heading (Figma 994:3299).
-  cpu: ["line", [16]],
+  cpu: ["line", [16, 20]],
   // The Keep awake widget's heading (Figma 101:794).
   coffee: ["line", [16, 20]],
   // The Stopwatch widget (Figma 101:2352): its heading, lap and reset, the
@@ -190,6 +197,11 @@ const USED = {
   gamepad: ["line", [16, 20]],
   keyboard: ["line", [16]],
   upload: ["line", [16]],
+  // Lane 2, batch 9
+  "hard-drive": ["line", [16, 20]],
+  // Lane 2, batch 10
+  "book-open": ["line", [16, 20]],
+  quote: ["line", [16, 20, 24]],
 };
 
 // The online widgets' (lane 3), beyond USED. They go into a file of their
@@ -366,7 +378,12 @@ for (const [name, [style, sizes]] of Object.entries(ONLINE)) {
   if (usedStyle !== style || sizes.some((size) => usedSizes.includes(size))) throw new Error(`${name}: in USED already`);
 }
 
+const atStart = startIcons(root, new Set(Object.keys(USED)));
+const start = Object.fromEntries(Object.entries(USED).filter(([name]) => atStart.has(name)));
+const more = Object.fromEntries(Object.entries(USED).filter(([name]) => !atStart.has(name)));
+
 const source = `// ${banner}
+import type { MORE } from "./moreIcons";
 import type { ONLINE_ICONS } from "./onlineIcons";
 
 /**
@@ -386,24 +403,48 @@ export interface IconFiles {
   readonly 24?: readonly IconMark[];
 }
 
-/** The Kitset icons the app draws (Figma Kitset 980:2887), by name, at the file sizes it uses. */
+/**
+ * The Kitset icons (Figma Kitset 980:2887) the start-up script draws, by
+ * name, at the file sizes it uses. The others are in moreIcons.ts.
+ */
 export const ICONS = {
-${table(USED)}
+${table(start)}
 } as const satisfies Record<string, IconFiles>;
 
 /** The name of an icon the app draws. */
-export type IconName = keyof typeof ICONS | keyof typeof ONLINE_ICONS;
+export type IconName = keyof typeof ICONS | keyof typeof MORE | keyof typeof ONLINE_ICONS;
+`;
+
+const rest = `// ${banner}
+import type { IconFiles } from "./icons";
+
+/** The icons only code loaded after the start-up script draws. */
+export const MORE = {
+${table(more)}
+} as const satisfies Record<string, IconFiles>;
 `;
 
 const online = `// ${banner}
 import type { IconFiles } from "./icons";
 
-/** The online widgets' icons, and sizes, beyond ICONS. The pages that draw them add them (Icon.tsx \`addIcons\`). */
+/** The online widgets' icons, and sizes, beyond ICONS and MORE. The pages that draw them add them (Icon.tsx \`addIcons\`). */
 export const ONLINE_ICONS = {
 ${table(ONLINE)}
 } as const satisfies Record<string, IconFiles>;
 `;
 
-writeFileSync(join(root, "src/design/icons.ts"), source);
-writeFileSync(join(root, "src/design/onlineIcons.ts"), online);
-console.log(`src/design/icons.ts: ${String(Object.keys(USED).length)} icons, onlineIcons.ts: ${String(Object.keys(ONLINE).length)}`);
+const outputs = { "src/design/icons.ts": source, "src/design/moreIcons.ts": rest, "src/design/onlineIcons.ts": online };
+if (process.argv.includes("--check")) {
+  const old = Object.entries(outputs).filter(([file, text]) => {
+    const path = join(root, file);
+    return !existsSync(path) || readFileSync(path, "utf8").replaceAll("\r\n", "\n") !== text;
+  });
+  if (old.length > 0) {
+    console.error(`${old.map(([file]) => file).join(" and ")} out of date: run pnpm kitset`);
+    process.exit(1);
+  }
+} else {
+  for (const [file, text] of Object.entries(outputs)) writeFileSync(join(root, file), text);
+  const count = (icons) => String(Object.keys(icons).length);
+  console.log(`src/design/icons.ts: ${count(start)} icons, moreIcons.ts: ${count(more)}, onlineIcons.ts: ${count(ONLINE)}`);
+}

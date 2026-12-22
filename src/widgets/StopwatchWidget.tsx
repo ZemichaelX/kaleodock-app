@@ -186,7 +186,7 @@ export function StopwatchWidget({ id, size, watch: fixed, now: fixedNow }: Stopw
         <span className="kd-w-display-xl kd-watch-time">{formatTime(total)}</span>
         <span className="kd-watch-laps" role="list" aria-label="Laps">
           {started ? (
-            <span className="kd-watch-lap" role="listitem">
+            <span className="kd-watch-lap" role="listitem" aria-label={`Lap ${String(lapNumber)}, ${formatLap(currentLap(watch, now))}, ${on ? "running" : "paused"}`}>
               <span className="kd-w-label kd-watch-lap-name">Lap {lapNumber}</span>
               <StateChip on={on} />
               <span className="kd-w-title kd-watch-primary">{formatLap(currentLap(watch, now))}</span>
@@ -194,8 +194,9 @@ export function StopwatchWidget({ id, size, watch: fixed, now: fixedNow }: Stopw
           ) : null}
           {rows.map((at) => {
             const ms = watch.laps[at] ?? 0;
+            const mark = at === slowest ? ", slowest" : at === fastest ? ", fastest" : "";
             return (
-              <span className="kd-watch-lap" role="listitem" key={at}>
+              <span className="kd-watch-lap" role="listitem" aria-label={`Lap ${String(at + 1)}, ${formatLap(ms)}${mark}`} key={at}>
                 <span className="kd-w-label kd-watch-lap-name">Lap {at + 1}</span>
                 {at === slowest ? (
                   <span className="kd-chip kd-w-label" data-state="low">

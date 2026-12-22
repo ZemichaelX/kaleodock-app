@@ -95,6 +95,16 @@ describe("RSS feed", () => {
     expect(screen.getByText("Planting garlic before the first frost")).toBeTruthy();
   });
 
+  it("reads each post as a phrase", async () => {
+    draw("rssFeed", "M");
+    expect(await screen.findByRole("button", { name: "New. A field guide to variable fonts. Notes on Type, 5h ago" })).toBeTruthy();
+    cleanup();
+    draw("rssFeed", "L");
+    await screen.findByText("14 new");
+    press("Mark all read");
+    expect(screen.getByRole("button", { name: "A field guide to variable fonts. Notes on Type, 5h ago" })).toBeTruthy();
+  });
+
   it("marks all as read, and still shows them", async () => {
     draw("rssFeed", "L");
     await screen.findByText("14 new");
@@ -199,6 +209,13 @@ describe("Headlines", () => {
     expect(keptFeeds()?.feeds.filter((feed) => feed.title === "Lab Notes")).toMatchObject([{ section: "science" }]);
   });
 
+  it.each(SIZES)("reads each story as a phrase at %s", async (size) => {
+    save(ID, following(PAPERS));
+    draw("headlines", size, fake(news));
+    const name = "Ferry service adds late sailings for the holidays. Harbor Post, 12 min ago";
+    expect(await screen.findByRole("button", { name })).toBeTruthy();
+  });
+
   it("opens a story", async () => {
     save(ID, following(PAPERS));
     const core = fake(news);
@@ -221,6 +238,11 @@ describe("Read later", () => {
   ] as const)("at %s says %s", (size, words) => {
     draw("readLater", size);
     expect(screen.getByText(words)).toBeTruthy();
+  });
+
+  it("reads each article as a phrase", () => {
+    draw("readLater", "L");
+    expect(screen.getByRole("button", { name: "How serif headlines came back. Notes on Type, 12 min read" })).toBeTruthy();
   });
 
   it("opens the next one, and puts it back in its place", () => {

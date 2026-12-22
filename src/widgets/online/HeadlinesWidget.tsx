@@ -97,6 +97,7 @@ export function HeadlinesWidget({ id, size, calendar, core, takeKeyboard, now: f
   const old = stale(reading, now);
   const byline = (story: FeedStory) =>
     story.at === null ? story.source : `${story.source}, ${since(story.at, now, locales, true)}`;
+  const said = (story: FeedStory) => `${story.title}. ${byline(story)}`;
   const [first] = stories;
   if (!first) {
     return (
@@ -112,7 +113,7 @@ export function HeadlinesWidget({ id, size, calendar, core, takeKeyboard, now: f
     return (
       <div className="kd-on" data-size={size}>
         {head}
-        <button type="button" className="kd-on-top" title={first.title} onClick={open(first)}>
+        <button type="button" className="kd-on-top" title={first.title} aria-label={said(first)} onClick={open(first)}>
           <span className="kd-w-title kd-on-lines">{first.title}</span>
           <span className="kd-on-story-foot kd-on-last">
             <span className="kd-w-caption kd-on-clip">{old ?? byline(first)}</span>
@@ -128,7 +129,7 @@ export function HeadlinesWidget({ id, size, calendar, core, takeKeyboard, now: f
       {head}
       <div className="kd-on-stories" data-size={size} data-plain="">
         {(size === "L" ? stories : stories.slice(0, 2)).map((story) => (
-          <button key={story.link} type="button" className="kd-on-story" title={story.title} onClick={open(story)}>
+          <button key={story.link} type="button" className="kd-on-story" title={story.title} aria-label={said(story)} onClick={open(story)}>
             <span className="kd-on-row-text">
               <span className="kd-w-label kd-on-clip kd-on-ink">{story.title}</span>
               <span className="kd-w-caption kd-on-clip">{byline(story)}</span>

@@ -110,6 +110,8 @@ describe("Stopwatch widget", () => {
     const { getByText, getAllByRole } = render(<StopwatchWidget id={1} size="L" watch={figma} now={now} />);
     const rows = getAllByRole("listitem").map((row) => row.textContent);
     expect(rows).toEqual(["Lap 4Running0:52.1", "Lap 30:58.4", "Lap 2Slowest1:03.9", "Lap 1Fastest0:47.2"]);
+    const said = getAllByRole("listitem").map((row) => row.getAttribute("aria-label"));
+    expect(said).toEqual(["Lap 4, 0:52.1, running", "Lap 3, 0:58.4", "Lap 2, 1:03.9, slowest", "Lap 1, 0:47.2, fastest"]);
     expect(getByText("Reset")).toBeTruthy();
   });
 

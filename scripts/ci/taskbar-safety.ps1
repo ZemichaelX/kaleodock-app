@@ -94,6 +94,7 @@ Add-Type -Namespace KaleoCi -Name Keys -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool SetForegroundWindow(System.IntPtr hwnd);
 [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(System.IntPtr hwnd, out uint pid);
 [DllImport("user32.dll")] public static extern void mouse_event(uint flags, int dx, int dy, uint data, System.UIntPtr extra);
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern System.IntPtr SendMessageW(System.IntPtr hwnd, uint msg, System.IntPtr w, System.Text.StringBuilder l);
 '@
 
 # Win+key as a person presses it: the Windows key (an extended key) down,
@@ -327,12 +328,19 @@ Record 'Killed with a Windows key down: the key is let go and typing gives plain
         # Notepad's text box, given the keyboard focus: in front, Notepad
         # may still have its tabs or menu focused, and the letters then
         # never reach the text (the first run read '' with Start shut).
-        # Notepad's text box: a Document or Edit inside its window, or else
-        # the focused element in Notepad's process if it holds text.
+        # Notepad's text box: a Document or Edit inside its window, or a
+        # Win32 edit control by its class (classic Notepad on the runners
+        # shows its "Edit" as a Pane), or else the focused element in
+        # Notepad's process if it holds text.
         $findBox = {
             $root = [Windows.Automation.AutomationElement]::FromHandle($hwnd)
             foreach ($kind in [Windows.Automation.ControlType]::Document, [Windows.Automation.ControlType]::Edit) {
                 $cond = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ControlTypeProperty, $kind)
+                $found = $root.FindFirst([Windows.Automation.TreeScope]::Descendants, $cond)
+                if ($null -ne $found) { return $found }
+            }
+            foreach ($class in 'Edit', 'RichEditD2DPT') {
+                $cond = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ClassNameProperty, $class)
                 $found = $root.FindFirst([Windows.Automation.TreeScope]::Descendants, $cond)
                 if ($null -ne $found) { return $found }
             }
@@ -376,6 +384,14 @@ Record 'Killed with a Windows key down: the key is let go and typing gives plain
                 $pattern = $null
                 if ($box.TryGetCurrentPattern([Windows.Automation.TextPattern]::Pattern, [ref]$pattern)) { return $pattern.DocumentRange.GetText(-1).Trim() }
                 if ($box.TryGetCurrentPattern([Windows.Automation.ValuePattern]::Pattern, [ref]$pattern)) { return $pattern.Current.Value.Trim() }
+                # A Win32 edit control without either: its text, from
+                # the control itself (WM_GETTEXT).
+                $handle = [IntPtr]$box.Current.NativeWindowHandle
+                if ($handle -ne [IntPtr]::Zero) {
+                    $text = New-Object System.Text.StringBuilder 256
+                    [void][KaleoCi.Keys]::SendMessageW($handle, 0x000D, [IntPtr]$text.Capacity, $text)
+                    return $text.ToString().Trim()
+                }
             }
             return $null
         }
@@ -482,12 +498,16 @@ Record 'A page process from before a crash ends later: its page loads again, unc
     try {
         Assert-Hidden
         Wait-Until -TimeoutMs 15000 -What 'dock glass' -Condition { $null -ne (Get-DockGlassRect) } | Out-Null
+        # Every surface built first, so each has its page process.
+        Wait-Until -TimeoutMs 20000 -What 'the popups built' -Condition { (Read-LogSince $since) -match 'popups ready' } | Out-Null
         Wait-Until -TimeoutMs 20000 -What 'two page processes (dock and another surface)' -Condition { @(Get-PageProcesses).Count -ge 2 } | Out-Null
         $original = @(Get-PageProcesses | Sort-Object CreationDate)
-        # The newest: another surface's, never the dock's first one.
-        $first = $original[-1].ProcessId
-        Write-Host "  page processes at the start: $($original.Count); crashing the newest"
-        Stop-Process -Id $first -Force
+        # Every one but the oldest, the dock's: the newest alone can be
+        # WebView2's spare process, which holds no page and is told to no
+        # web view, or gone already.
+        $crashed = @($original | Select-Object -Skip 1 | ForEach-Object ProcessId)
+        Write-Host "  page processes at the start: $($original.Count); crashing all but the oldest"
+        $crashed | ForEach-Object { Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue }
         Wait-Until -TimeoutMs 10000 -What 'the crash counted' -Condition { (Read-LogSince $since) -match 'page process ended on its own; the page loads again.*counted=true' } | Out-Null
         Wait-Until -TimeoutMs 15000 -What 'dock glass after the crash' -Condition { $null -ne (Get-DockGlassRect) } | Out-Null
         Assert (-not $run.Process.HasExited) 'the dock should keep running after the first crash'
@@ -496,7 +516,7 @@ Record 'A page process from before a crash ends later: its page loads again, unc
         # Later: every process from the start still running ends, the
         # dock's original among them.
         Start-Sleep -Seconds 30
-        $late = @($original | Where-Object { $_.ProcessId -ne $first -and (Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue) } | ForEach-Object ProcessId)
+        $late = @($original | Where-Object { $_.ProcessId -notin $crashed -and (Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue) } | ForEach-Object ProcessId)
         Assert ($late.Count -ge 1) 'a page process from the start should still be running'
         $mark = Get-LogLength
         $late | ForEach-Object { Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue }
