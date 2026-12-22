@@ -262,9 +262,10 @@ pub fn hit(parts: Vec<Part>, inside: bool) {
 /// rest of the window, the pointer has left the surface: the window lets
 /// it through again at once, whatever the page is doing.
 ///
-/// Returns whether the press belongs to what is under the Island's
-/// window: it came on the guard, so the sensor took a click meant for the
-/// window below, and passes it on now that nothing of ours is in the way.
+/// Returns whether the sensor was guarding and the window has now let the
+/// pointer through. A press that came with that was meant for the window
+/// under the Island's: the sensor passes it on, now that nothing of ours
+/// is in the way.
 #[allow(
     dead_code,
     reason = "called by the island_hit command and the app's start-up, which the lead adds (docs/island-hover.md)"
@@ -285,7 +286,7 @@ pub fn pointer_sensed(pressed: bool) -> bool {
     {
         came(&app, pressed);
     }
-    pressed && sensed == Sensed::Left
+    sensed == Sensed::Left
 }
 
 /// The measurement build's stand-in for a page that hangs (`deaf`): from
