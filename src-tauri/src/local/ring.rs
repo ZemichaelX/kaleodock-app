@@ -76,7 +76,9 @@ impl Plan {
             .values()
             .flatten()
             .filter(|ring| ring.at > self.done && ring.at <= now && now - ring.at < TOO_LATE);
-        let alarm = due.fold(None, |found, ring| Some(found.unwrap_or(false) || ring.alarm));
+        let alarm = due.fold(None, |found, ring| {
+            Some(found.unwrap_or(false) || ring.alarm)
+        });
         self.done = now;
         match alarm {
             Some(true) => {
@@ -127,7 +129,9 @@ pub fn set(widget: u32, rings: Vec<Ring>) {
             return;
         }
         let (ask, asked) = mpsc::channel();
-        let thread = std::thread::Builder::new().name("rings".into()).spawn(move || run(&asked));
+        let thread = std::thread::Builder::new()
+            .name("rings".into())
+            .spawn(move || run(&asked));
         if let Err(err) = thread {
             warn!(%err, "rings: no thread, alarms stay silent");
             return;
@@ -179,12 +183,20 @@ fn run(asked: &Receiver<Ask>) {
 
 #[cfg(windows)]
 fn play(sound: Sound) {
-    use windows::Win32::Media::Audio::{PlaySoundW, SND_ASYNC, SND_FILENAME, SND_LOOP, SND_NODEFAULT};
+    use windows::Win32::Media::Audio::{
+        PlaySoundW, SND_ASYNC, SND_FILENAME, SND_LOOP, SND_NODEFAULT,
+    };
     use windows::core::{HSTRING, PCWSTR};
 
     let (file, flags) = match sound {
-        Sound::Over => ("Alarm01.wav", SND_FILENAME | SND_ASYNC | SND_NODEFAULT | SND_LOOP),
-        Sound::Once => ("Windows Notify Calendar.wav", SND_FILENAME | SND_ASYNC | SND_NODEFAULT),
+        Sound::Over => (
+            "Alarm01.wav",
+            SND_FILENAME | SND_ASYNC | SND_NODEFAULT | SND_LOOP,
+        ),
+        Sound::Once => (
+            "Windows Notify Calendar.wav",
+            SND_FILENAME | SND_ASYNC | SND_NODEFAULT,
+        ),
         Sound::Silence => {
             // SAFETY: no name and no module stops what this process plays.
             let _ = unsafe { PlaySoundW(PCWSTR::null(), None, SND_ASYNC) };
@@ -195,7 +207,12 @@ fn play(sound: Sound) {
         warn!("rings: no Windows folder");
         return;
     };
-    let path = HSTRING::from(std::path::Path::new(&windows).join("Media").join(file).as_os_str());
+    let path = HSTRING::from(
+        std::path::Path::new(&windows)
+            .join("Media")
+            .join(file)
+            .as_os_str(),
+    );
     // SAFETY: a file's path, which PlaySound reads before it returns.
     if !unsafe { PlaySoundW(&path, None, flags) }.as_bool() {
         warn!(file, "rings: the sound didn't play");
