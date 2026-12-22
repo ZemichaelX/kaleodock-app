@@ -1,43 +1,13 @@
-// What Colour picker and Colour codes share: the picks, a row for each way
-// to write a colour, earlier picks, and the form to type one.
+// What Colour picker and Colour codes share: a row for each way to write a
+// colour, and the form to type one.
 import { useState } from "react";
 import type { WidgetSize } from "../../ipc/bindings";
 import type { Code, Hex } from "./colour";
 import { contrast, gradeOf, ratioText, readColour } from "./colour";
-import type { LocalCore } from "./core";
 import type { GlyphName } from "./Glyph";
 import { Glyph } from "./Glyph";
 import { Field, Form, Head } from "./parts";
 import type { Picks } from "./picks";
-import { canPick, pickColour, pickStore, picked } from "./picks";
-import { useStore } from "./store";
-import { useCopiedText } from "./useCopied";
-
-/** The picks, and `pick`: the next click anywhere on the screen is the new one, copied at once. */
-export function usePicks(copyText: LocalCore["copyText"], takeKeyboard: (() => void) | undefined, fixed: Picks | undefined) {
-  const [all, set] = useStore(pickStore, 0, fixed);
-  const [copied, copy] = useCopiedText(copyText);
-  const [typing, setTyping] = useState(false);
-  const pick = () => {
-    if (!canPick()) {
-      setTyping(true);
-      return;
-    }
-    // Escape leaves the eyedropper.
-    takeKeyboard?.();
-    void pickColour().then((hex) => {
-      if (hex === null) return;
-      set((was, at) => picked(was, hex, at));
-      copy(hex);
-    });
-  };
-  return { all, set, copied, copy, pick, typing, setTyping };
-}
-
-export function Swatch({ hex, className, label, onClick }: { hex: Hex; className: string; label?: string; onClick?: () => void }) {
-  if (!onClick) return <span className={`kl-swatch ${className}`} style={{ background: hex }} aria-hidden="true" />;
-  return <button type="button" className={`kl-swatch ${className}`} style={{ background: hex }} aria-label={label} title={label} onClick={onClick} />;
-}
 
 /** One way to write a colour; pressing the row copies it. */
 export function CodeRow({ code, copied, big, onCopy }: { code: Code; copied: string | null; big?: boolean; onCopy: (text: string) => void }) {
