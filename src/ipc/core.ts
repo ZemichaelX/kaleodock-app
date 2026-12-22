@@ -629,6 +629,18 @@ export const tauriWidgetsCore: WidgetsCore = {
         history: kept && { sleeps: kept.sleeps, on: kept.on.map(({ from, to }) => ({ from: from ?? 0, to: to ?? 0 })) },
       };
     },
+    month: {
+      read: () => commands.readMonth(),
+      listen: (hear) =>
+        events.agendaChanged.listen(() => {
+          hear();
+        }),
+      connect: (link) => commands.connectCalendar(link),
+      paste: () => commands.pasteCalendarLink(),
+      remove: async () => {
+        await commands.removeCalendar();
+      },
+    },
     readNetwork: async (since) =>
       (await commands.readNetwork(since)).map((link) => ({
         ...link,
@@ -644,6 +656,10 @@ export const tauriWidgetsCore: WidgetsCore = {
     joinNetwork: (profile) => commands.joinNetwork(profile),
     readDevices: () => commands.readDevices(),
     linkDevice: (id, on) => commands.linkDevice(id, on),
+    readGpu: (apps) => commands.readGpu(apps),
+    readDisks: () => commands.readDisks(),
+    readContents: () => commands.readContents(),
+    readCapacity: () => commands.readCapacity(),
     openSettings: (link) => {
       void commands.openSettingsTile(link);
     },

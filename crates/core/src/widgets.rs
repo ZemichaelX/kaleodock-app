@@ -62,6 +62,13 @@ pub enum WidgetKind {
     Bluetooth,
     HeadphoneBattery,
     ControllerBattery,
+    Gpu,
+    GpuTemperature,
+    DiskSpace,
+    BatteryHealth,
+    Month,
+    QuoteOfTheDay,
+    WordOfTheDay,
 }
 
 impl WidgetKind {
@@ -116,6 +123,13 @@ impl WidgetKind {
             Self::Bluetooth => "Bluetooth",
             Self::HeadphoneBattery => "Headphone battery",
             Self::ControllerBattery => "Controller battery",
+            Self::Gpu => "GPU",
+            Self::GpuTemperature => "GPU temperature",
+            Self::DiskSpace => "Disk space",
+            Self::BatteryHealth => "Battery health",
+            Self::Month => "Month",
+            Self::QuoteOfTheDay => "Quote of the day",
+            Self::WordOfTheDay => "Word of the day",
         }
     }
 
@@ -166,11 +180,18 @@ impl WidgetKind {
                 | Self::Bluetooth
                 | Self::HeadphoneBattery
                 | Self::ControllerBattery
+                | Self::Gpu
+                | Self::GpuTemperature
+                | Self::DiskSpace
+                | Self::BatteryHealth
+                | Self::Month
+                | Self::QuoteOfTheDay
+                | Self::WordOfTheDay
         )
     }
 
     /// Every kind, in the order menus list them.
-    pub const ALL: [Self; 47] = [
+    pub const ALL: [Self; 54] = [
         Self::Date,
         Self::AnalogClock,
         Self::WeekNumber,
@@ -218,6 +239,13 @@ impl WidgetKind {
         Self::Bluetooth,
         Self::HeadphoneBattery,
         Self::ControllerBattery,
+        Self::Gpu,
+        Self::GpuTemperature,
+        Self::DiskSpace,
+        Self::BatteryHealth,
+        Self::Month,
+        Self::QuoteOfTheDay,
+        Self::WordOfTheDay,
     ];
 }
 
@@ -636,7 +664,14 @@ mod tests {
             | WidgetKind::Wifi
             | WidgetKind::Bluetooth
             | WidgetKind::HeadphoneBattery
-            | WidgetKind::ControllerBattery => 47,
+            | WidgetKind::ControllerBattery
+            | WidgetKind::Gpu
+            | WidgetKind::GpuTemperature
+            | WidgetKind::DiskSpace
+            | WidgetKind::BatteryHealth
+            | WidgetKind::Month
+            | WidgetKind::QuoteOfTheDay
+            | WidgetKind::WordOfTheDay => 54,
         };
         assert_eq!(WidgetKind::ALL.len(), kinds(WidgetKind::Date));
         for (at, kind) in WidgetKind::ALL.iter().enumerate() {

@@ -3,7 +3,8 @@
 //! address the user pastes. It stays on this PC, in its own file beside
 //! the settings, and is never written to the log. While one is set the
 //! calendar is read every 15 minutes, through Windows' own HTTP stack, and
-//! every page hears the events of the next week.
+//! every page hears the events of the next week. The Month widget
+//! (196:3269) asks for the month's, their names and times only.
 
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
@@ -31,6 +32,10 @@ const RETRY_MS: i64 = 2 * 60_000;
 /// The events kept: from a day back to a week ahead.
 const BACK_MS: i64 = 24 * 3_600_000;
 const AHEAD_MS: i64 = 8 * 24 * 3_600_000;
+/// The events kept for the Month widget: from the month's first day at the
+/// latest to two weeks past its last.
+const MONTH_BACK_MS: i64 = 32 * 24 * 3_600_000;
+const MONTH_AHEAD_MS: i64 = 46 * 24 * 3_600_000;
 /// The pages get no more than this many.
 const SENT: usize = 200;
 
@@ -40,6 +45,8 @@ struct State {
     loaded: bool,
     name: Option<String>,
     events: Vec<ical::Event>,
+    /// The weeks around now, for the Month widget.
+    month: Vec<ical::Event>,
     updated_ms: i64,
     next_ms: i64,
     failed: bool,
@@ -96,8 +103,16 @@ pub fn normalise(text: &str) -> Option<String> {
     (!host.is_empty() && !rest.contains(char::is_whitespace)).then(|| format!("https://{rest}"))
 }
 
-/// Reads the calendar at `link` and keeps the next week of it.
-fn fetch(link: &str) -> Option<(Option<String>, Vec<ical::Event>)> {
+/// What one reading of the calendar gave.
+struct Read {
+    name: Option<String>,
+    week: Vec<ical::Event>,
+    month: Vec<ical::Event>,
+}
+
+/// Reads the calendar at `link` and keeps the next week of it, and the
+/// month around it.
+fn fetch(link: &str) -> Option<Read> {
     let response = match http::get(link, USER_AGENT, None) {
         Ok(response) => response,
         Err(err) => {
@@ -110,15 +125,18 @@ fn fetch(link: &str) -> Option<(Option<String>, Vec<ical::Event>)> {
         return None;
     }
     let now = now_ms();
-    match ical::parse(
-        &response.body,
-        &WindowsZones::default(),
-        now - BACK_MS,
-        now + AHEAD_MS,
-    ) {
-        Ok(calendar) => {
-            info!(events = calendar.events.len(), "calendar: read");
-            Some((calendar.name, calendar.events))
+    let zones = WindowsZones::default();
+    let within = |back, ahead| ical::parse(&response.body, &zones, now - back, now + ahead);
+    let read = within(BACK_MS, AHEAD_MS)
+        .and_then(|week| Ok((week, within(MONTH_BACK_MS, MONTH_AHEAD_MS)?.events)));
+    match read {
+        Ok((week, month)) => {
+            info!(events = week.events.len(), "calendar: read");
+            Some(Read {
+                name: week.name,
+                week: week.events,
+                month,
+            })
         }
         Err(err) => {
             warn!(%err, "calendar: the answer didn't read");
@@ -172,10 +190,11 @@ fn reader() {
     }
 }
 
-fn keep(state: &mut State, read: Option<(Option<String>, Vec<ical::Event>)>, now: i64) {
-    if let Some((name, events)) = read {
-        state.name = name;
-        state.events = events;
+fn keep(state: &mut State, read: Option<Read>, now: i64) {
+    if let Some(read) = read {
+        state.name = read.name;
+        state.events = read.week;
+        state.month = read.month;
         state.updated_ms = now;
         state.failed = false;
         state.next_ms = now + EVERY_MS;
@@ -227,6 +246,34 @@ pub fn read() -> AgendaView {
     let mut state = state();
     load(&mut state);
     view(&state)
+}
+
+/// The events around this month, their names and times and no more.
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "times well inside f64's whole numbers"
+)]
+pub fn month() -> AgendaView {
+    let mut state = state();
+    load(&mut state);
+    AgendaView {
+        connected: state.link.is_some(),
+        name: state.name.clone(),
+        updated_ms: state.updated_ms as f64,
+        failed: state.failed,
+        events: state
+            .month
+            .iter()
+            .map(|event| AgendaEvent {
+                title: event.title.clone(),
+                start_ms: event.start_ms as f64,
+                end_ms: event.end_ms as f64,
+                all_day: event.all_day,
+                location: None,
+                notes: None,
+            })
+            .collect(),
+    }
 }
 
 /// Reads the calendar at `link` and, if it is one, keeps the link. `None`
