@@ -15,7 +15,20 @@
 #      reference dock (FirstStart's measure, the same as first-start.ps1);
 #   4. checks the renderer's process id changed (the old one is gone) and
 #      that the saved settings and app order are byte for byte the same.
-# -Runs in a row (5), one dock start. Any miss fails.
+# -Runs in a row (10), one dock start. Any miss fails. Every run must also
+# show the recycle's ending of the old process never counted as a crash
+# (no "page process ended on its own" or "keeps ending" line, the dock still
+# running, the taskbar still hidden: ten in a row must never fall back to
+# the taskbar), and the reloaded dock page drawn while the dock was still
+# out of sight (`memory: the reloaded dock page drew ... drawn_unseen=true`).
+#
+# -Cue real-lock locks the session for real (LockWorkStation) on the bench's
+# `recycle-on-lock` (a real lock recycles once it has lasted 5 s, whatever
+# the memory), waits for the recycled line, unlocks by reconnecting the
+# session to the console (tscon, the runner is an administrator), and grabs
+# from the first grab that shows the desktop again: the dock must be drawn
+# in every one. If the runner can't be unlocked that way, the run fails and
+# says so.
 #
 # -Cue hidden proves the other way a recycle starts: the dock hidden by
 # the app (auto-hide's input) and nobody touching the PC for the 30 minutes
@@ -30,8 +43,8 @@ param(
     [Parameter(Mandatory)] [string]$Installer,
     [Parameter(Mandatory)] [string]$BenchDir,
     [Parameter(Mandatory)] [string]$OutDir,
-    [int]$Runs = 5,
-    [ValidateSet('lock', 'hidden')] [string]$Cue = 'lock'
+    [int]$Runs = 10,
+    [ValidateSet('lock', 'hidden', 'real-lock')] [string]$Cue = 'lock'
 )
 $ErrorActionPreference = 'Stop'
 . $PSScriptRoot/Kaleo.ps1
@@ -151,9 +164,36 @@ function Test-CoverShown([byte[]]$Grab) {
     return [math]::Abs($Grab[$at] - 70) -le 3 -and [math]::Abs($Grab[$at + 1] - 61) -le 3 -and [math]::Abs($Grab[$at + 2] - 52) -le 3
 }
 
+Add-Type -Namespace KaleoCi -Name Session -MemberDefinition @'
+[DllImport("user32.dll")] public static extern bool LockWorkStation();
+'@
+
+# Locks the session for real.
+function Lock-Session {
+    if (-not [KaleoCi.Session]::LockWorkStation()) { throw 'LockWorkStation failed' }
+}
+
+# Unlocks it: reconnects this session to the console, which skips the lock
+# screen (needs an administrator, as the runner is).
+function Unlock-Session {
+    $session = (Get-Process -Id $PID).SessionId
+    $out = & tscon.exe $session /dest:console 2>&1
+    if ($LASTEXITCODE -ne 0) { throw "the runner can't be unlocked here (tscon $session /dest:console: $out); real-lock can't run" }
+}
+
+# Whether a grab of the strip shows the desktop again (not the lock
+# screen): its top-left corner, away from the dock, matches the bare
+# desktop's.
+function Test-DesktopBack([byte[]]$Grab) {
+    foreach ($at in @((2 * $screenW + 2) * 4, (6 * $screenW + 40) * 4)) {
+        for ($c = 0; $c -lt 3; $c++) { if ([math]::Abs($Grab[$at + $c] - $bare[$at + $c]) -gt 6) { return $false } }
+    }
+    return $true
+}
+
 function Get-Pids([string]$Text) { @($Text -split '[,\s]+' | Where-Object { $_ -match '^\d+$' } | ForEach-Object { [int]$_ }) }
 
-$back = if ($Cue -eq 'hidden') { 'cover went' } else { 'unlock' }
+$back = switch ($Cue) { 'hidden' { 'cover went' } 'real-lock' { 'desktop showed again' } default { 'unlock' } }
 $cover = $null
 # Not $runs: PowerShell names ignore case, so that is the [int] -Runs
 # parameter and a list assigned to it fails to convert.
@@ -167,7 +207,7 @@ try {
     Get-Process kaleo-dock, kaleo-dock-bench -ErrorAction SilentlyContinue | ForEach-Object { Start-Process -FilePath $installed -ArgumentList '--quit' -Wait }
     Wait-TaskbarUp 'the taskbar before the runs'
     $bare = Get-BareDesktop
-    $started = Start-Dock $dock 'renderer-limit,recycle-now'
+    $started = Start-Dock $dock $(if ($Cue -eq 'real-lock') { 'renderer-limit,recycle-on-lock' } else { 'renderer-limit,recycle-now' })
     $process = $started.Process
     Start-Sleep -Seconds 8
     $stateBefore = Get-SavedState
@@ -188,6 +228,8 @@ try {
                 $cover = Start-Cover
                 $coveredShare = [KaleoCi.FirstStart]::Shown($grabber.Grab(), $reference, $bare, $screenW, $stripH)
                 Send-Bench 'KaleoBenchHiddenIdle'
+            } elseif ($Cue -eq 'real-lock') {
+                Lock-Session
             } else {
                 Send-Bench 'KaleoBenchRecycle'
             }
@@ -197,11 +239,28 @@ try {
                 } | Out-Null
                 $log = Read-LogSince $offset
             } finally {
-                if ($Cue -eq 'hidden') { Send-Bench 'KaleoBenchShow' } else { Send-Bench 'KaleoBenchUnlock' }
+                switch ($Cue) {
+                    'hidden' { Send-Bench 'KaleoBenchShow' }
+                    'real-lock' { Unlock-Session }
+                    default { Send-Bench 'KaleoBenchUnlock' }
+                }
                 $clock = [Diagnostics.Stopwatch]::StartNew()
                 if ($null -ne $cover) { Stop-Process -Id $cover.Id -Force -ErrorAction SilentlyContinue; $cover = $null }
             }
             $frames = [Collections.Generic.List[byte[]]]::new()
+            if ($Cue -eq 'real-lock') {
+                # Grabs fail or show the lock screen until the desktop is
+                # back; the watch starts at the first that shows it.
+                $first = $null
+                $waited = [Diagnostics.Stopwatch]::StartNew()
+                while ($null -eq $first -and $waited.ElapsedMilliseconds -lt 15000) {
+                    try { $grab = $grabber.Grab() } catch { continue }
+                    if (Test-DesktopBack $grab) { $first = $grab }
+                }
+                if ($null -eq $first) { throw "run ${n}: the desktop didn't show again within 15 s of the unlock" }
+                $frames.Add($first)
+                $clock = [Diagnostics.Stopwatch]::StartNew()
+            }
             while ($clock.ElapsedMilliseconds -lt $watchMs) { $frames.Add($grabber.Grab()) }
         } finally { $grabber.Dispose() }
         # The grabs before the screen showed the cover gone don't count:
@@ -239,6 +298,16 @@ try {
             if ($coveredShare -ge [KaleoCi.FirstStart]::MinShown) { $problems += "the cover left $([math]::Round($coveredShare * 100))% of the dock showing" }
             if ($recycled -and $log -notmatch 'sight="the dock is covered"') { $problems += 'the recycle did not start as the covered rule' }
         }
+        if ($Cue -eq 'real-lock' -and $recycled -and $log -notmatch 'sight="the screen is dark"') { $problems += 'the recycle did not start as the dark-screen rule' }
+        if ($log -match 'page process ended on its own|page process keeps ending|browser process ended') { $problems += 'the recycle was taken for a crash' }
+        $drawnMs = ''
+        if ($log -match 'reloaded dock page drew drawn_ms=(\d+) drawn_unseen=(true|false)') {
+            $drawnMs = $Matches[1]
+            if ($Matches[2] -ne 'true') { $problems += "the reloaded dock page drew only after it was back in sight ($drawnMs ms)" }
+        } elseif ($recycled) {
+            $problems += 'no line saying the reloaded dock page drew'
+        }
+        if (Test-TaskbarVisible) { $problems += 'the taskbar showed' }
         if (-not $changed) { $problems += "the renderer did not change (old $($old -join ' '), new $($new -join ' '), still running $($stillAlive -join ' '))" }
         if (-not $sameState) { $problems += 'the saved settings or app order changed' }
         if ($process.HasExited) { $problems += 'the dock exited' }
@@ -248,6 +317,7 @@ try {
             BeforeMB = $before
             AfterMB = $after
             Ms = $ms
+            DrawnMs = $drawnMs
             OldRenderer = $old -join ' '
             NewRenderer = $new -join ' '
             Grabs = $frames.Count
@@ -256,7 +326,7 @@ try {
             Result = if ($problems.Count) { $problems -join '; ' } else { 'ok' }
         }
         $results.Add($run)
-        Note "Run ${n}: $($run.Result). Page process $before -> $after MB in $ms ms, renderer $($run.OldRenderer) -> $($run.NewRenderer); $($frames.Count) grabs after the $back$(if ($stale) { " ($stale earlier still showed the cover)" }), least of the dock shown $($run.LeastShown)%."
+        Note "Run ${n}: $($run.Result). Page process $before -> $after MB in $ms ms, the dock page drawn $drawnMs ms after the reload, renderer $($run.OldRenderer) -> $($run.NewRenderer); $($frames.Count) grabs after the $back$(if ($stale) { " ($stale earlier still showed the cover)" }), least of the dock shown $($run.LeastShown)%."
         if ($problems.Count) {
             $failures.Add("run ${n}: $($run.Result)")
             Write-Strip $reference "run$n-reference"
@@ -264,6 +334,38 @@ try {
             if ($null -ne $worst) { Write-Strip $worst "run$n-worst" }
         }
         if ($process.HasExited) { break }
+    }
+
+    # A crash soon after a recycle must still count: recycle once more,
+    # then kill the new page process within seconds. Only the processes the
+    # recycle ended are its own (page_crash.rs), so this one is a crash:
+    # logged as one, the pages load again in another process, the dock
+    # keeps running with the taskbar hidden.
+    if ($Cue -eq 'lock' -and -not $process.HasExited) {
+        $offset = Get-LogLength
+        Send-Bench 'KaleoBenchRecycle'
+        try {
+            Wait-Until -TimeoutMs 30000 -What 'the last recycle' -Condition { (Read-LogSince $offset) -match 'memory: (recycled page process|recycle skipped)' } | Out-Null
+        } finally { Send-Bench 'KaleoBenchUnlock' }
+        $log = Read-LogSince $offset
+        $problems = @()
+        $fresh = @()
+        if ($log -match 'new=\[([^\]]*)\]') { $fresh = Get-Pids $Matches[1] }
+        if ($fresh.Count -eq 0) {
+            $problems += 'no new page process after the last recycle'
+        } else {
+            $crashAt = Get-LogLength
+            $fresh | ForEach-Object { Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue }
+            try {
+                Wait-Until -TimeoutMs 15000 -What 'the crash counted' -Condition { (Read-LogSince $crashAt) -match 'page process ended on its own; the page loads again' } | Out-Null
+            } catch { $problems += 'a crash of the new page process soon after a recycle was not counted as a crash' }
+            Start-Sleep -Seconds 3
+            if ($process.HasExited) { $problems += 'the dock exited after one crash' }
+            if (Test-TaskbarVisible) { $problems += 'the taskbar showed after one crash' }
+        }
+        $verdictLine = if ($problems.Count) { $problems -join '; ' } else { 'ok' }
+        Note "Crash $(if ($fresh.Count) { "of page process $($fresh -join ' ') " })within seconds of a recycle: $verdictLine."
+        if ($problems.Count) { $failures.Add("crash after a recycle: $verdictLine") }
     }
 } finally {
     if ($null -ne $cover) { Stop-Process -Id $cover.Id -Force -ErrorAction SilentlyContinue }

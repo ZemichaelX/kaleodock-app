@@ -569,7 +569,15 @@ ms=Z` with the old and new process ids, or `memory: recycle skipped
 (reason)`.
 
 Why it's invisible. It only starts behind the lock screen, a dark display,
-a full-screen app or a dock the app hid, with nothing open on the dock. If
+a full-screen app or a dock the app hid, with nothing open on the dock.
+The end, the reload and the reloaded dock page's first frame all happen
+while the dock is still out of sight: the recycle waits (10 s at most) for
+the page to report it drew and logs `memory: the reloaded dock page drew
+drawn_ms=N drawn_unseen=true`. The recycle job fails if any run says
+`drawn_unseen=false`, and its `real-lock` run locks and unlocks the
+session for real and checks every grab from the first one of the desktop.
+WebView2's own `TrySuspend` with the Low target is measured beside the
+recycle (`suspend-compare.ps1`). If
 the dock comes back in sight while the pages are blank, the recycle still
 finishes: the old process normally exits soon after the pages leave (the
 recycled line's `ms` says how soon), and the wait for it is cut to 1 s
@@ -589,12 +597,22 @@ has left.
 When the page process ends on its own (`page_crash.rs`, the rule in
 `kaleo_core::page_crash`). Every web view listens for WebView2's
 `ProcessFailed`. If the page process ends (a crash, or something else ending
-it), each page loads again in a new one; one crash, told to every web view
-within 2 s, counts once. More than 3 crashes in 10 minutes, or WebView2's
-browser process ending (every web view goes with it), and the app quits
-through its usual exit, which puts the Windows taskbar back: a dock that
-can't stay drawn must never leave the user without a taskbar. Reports of
-the recycle's own ending are left to the recycle. Helper processes (GPU,
+it), each page loads again in a new one. More than 3 crashes in 10 minutes,
+or WebView2's browser process ending (every web view goes with it), and the
+app quits through its usual exit, which puts the Windows taskbar back: a
+dock that can't stay drawn must never leave the user without a taskbar.
+
+Which process ended. WebView2's report doesn't name it, so the app holds a
+handle on every page process (taken when WebView2 says its processes
+changed) and, on each report, looks which of them exited and with what exit
+code. Only the exact processes the recycle ended, with its exit code (1),
+are the recycle's own and never count; any other page process ending is a
+crash and counts, however soon after a recycle. No time window decides it.
+One ending told to every web view is judged once: a report that finds no
+newly exited process is the same ending as the last. Ten recycles in a row
+must never quit the app (the recycle job runs ten and fails on any crash
+line or a shown taskbar), and a crash of the new page process seconds after
+a recycle must count (the job's last step kills it). Helper processes (GPU,
 utility) only log: WebView2 starts them again itself.
 
 CI (`recycle` job, `scripts/ci/recycle.ps1`, run twice): the bench

@@ -1954,6 +1954,76 @@ function Close-PreviewsAndMenus {
 
 # --- Run -------------------------------------------------------------------
 
+# What gets past the dock's keyboard hook. This hook goes in before the
+# dock starts, so Windows calls it after the dock's: it sees only the keys
+# the dock let by (and the dock's own, marked), with the Windows, Alt,
+# Shift and Ctrl state as Windows has it then. Printed when a Windows-key
+# scenario fails, to tell "the dock passed the key on" from "the dock was
+# never asked". The keys are the test's own; the dock itself logs none.
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Threading;
+namespace KaleoCi {
+public static class PassedKeys {
+    [StructLayout(LayoutKind.Sequential)]
+    struct KbdLl { public uint Vk, Scan, Flags, Time; public UIntPtr Extra; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct Msg { public IntPtr Hwnd; public uint Message; public IntPtr W, L; public uint Time; public int X, Y; }
+    delegate IntPtr HookProc(int code, IntPtr w, IntPtr l);
+    [DllImport("user32.dll", SetLastError = true)] static extern IntPtr SetWindowsHookExW(int id, HookProc proc, IntPtr module, uint thread);
+    [DllImport("user32.dll")] static extern IntPtr CallNextHookEx(IntPtr hook, int code, IntPtr w, IntPtr l);
+    [DllImport("user32.dll")] static extern int GetMessageW(out Msg msg, IntPtr hwnd, uint min, uint max);
+    [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vk);
+    [DllImport("kernel32.dll")] static extern uint GetTickCount();
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr LoadLibraryW(string name);
+    const int Size = 256;
+    static readonly string[] seen = new string[Size];
+    static int next;
+    static HookProc keep;
+    static IntPtr hook;
+    public static bool Start() {
+        var ready = new ManualResetEventSlim();
+        var thread = new Thread(() => {
+            keep = OnKey;
+            hook = SetWindowsHookExW(13, keep, LoadLibraryW("user32.dll"), 0);
+            ready.Set();
+            Msg msg;
+            while (GetMessageW(out msg, IntPtr.Zero, 0, 0) > 0) { }
+        });
+        thread.IsBackground = true;
+        thread.Priority = ThreadPriority.Highest;
+        thread.Start();
+        ready.Wait(5000);
+        return hook != IntPtr.Zero;
+    }
+    static IntPtr OnKey(int code, IntPtr w, IntPtr l) {
+        if (code >= 0) {
+            var k = (KbdLl)Marshal.PtrToStructure(l, typeof(KbdLl));
+            bool win = GetAsyncKeyState(0x5B) < 0 || GetAsyncKeyState(0x5C) < 0;
+            string line = string.Format("{0:HH:mm:ss.fff} vk=0x{1:X2} {2}{3}{4} late={5}ms async: win={6} alt={7} shift={8} ctrl={9}",
+                DateTime.UtcNow, k.Vk, (k.Flags & 0x80) != 0 ? "up" : "down",
+                (k.Flags & 0x10) != 0 ? " injected" : "", k.Extra != UIntPtr.Zero ? " marked" : "",
+                unchecked(GetTickCount() - k.Time), win, GetAsyncKeyState(0x12) < 0, GetAsyncKeyState(0x10) < 0, GetAsyncKeyState(0x11) < 0);
+            int at = Interlocked.Increment(ref next) - 1;
+            seen[at % Size] = line;
+        }
+        return CallNextHookEx(hook, code, w, l);
+    }
+    public static string[] Take() {
+        int end = Interlocked.Exchange(ref next, 0);
+        int count = Math.Min(end, Size);
+        var lines = new string[count];
+        for (int i = 0; i < count; i++) lines[i] = seen[(end - count + i) % Size];
+        return lines;
+    }
+}
+}
+'@
+$script:watchKeys = [KaleoCi.PassedKeys]::Start()
+if (-not $script:watchKeys) { Write-Host 'note: the test could not watch which keys get past the dock' }
+
+
 Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
 $dock = Find-InstalledDock
 $logStart = Get-LogLength
@@ -2003,6 +2073,7 @@ try {
         $logFrom = Get-LogLength
         for ($n = 1; $n -le $Runs; $n++) {
             $at = Get-LogLength
+            if ($script:watchKeys) { [void][KaleoCi.PassedKeys]::Take() }
             try {
                 & $scenario.Run $n
                 $passes++
@@ -2012,6 +2083,9 @@ try {
                 # (which may have restarted it), so a stall names its step.
                 (Read-LogSince $logFrom) -split "`n" | Where-Object { $_.Trim() } |
                     Select-Object -Last 80 | ForEach-Object { Write-Host "    log | $($_.Trim())" }
+                if ($script:watchKeys -and $id -like 'win-*') {
+                    [KaleoCi.PassedKeys]::Take() | Select-Object -Last 40 | ForEach-Object { Write-Host "    past the dock | $_" }
+                }
                 Reset-Pointer
                 Close-Start
                 Close-PreviewsAndMenus
