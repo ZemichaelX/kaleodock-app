@@ -104,8 +104,8 @@ function Assert-KeysTaken([long]$Since) {
 }
 
 # Once the dock has ended, the shortcuts are Windows' again: Win+B (which
-# only moves the keyboard to the taskbar's tray, so it opens nothing)
-# reaches nothing of ours, and the taskbar stays on screen. $Clean: the
+# only moves the keyboard to the taskbar's tray, so it opens nothing) and
+# Alt+Tab reach nothing of ours, and the taskbar stays on screen. $Clean: the
 # dock quit on its own, so it said it gave the keys back.
 function Assert-KeysGivenBack([long]$Since, [bool]$Clean) {
     if ($Clean) {
@@ -119,6 +119,17 @@ function Assert-KeysGivenBack([long]$Since, [bool]$Clean) {
     Assert (Test-TaskbarVisible) 'the taskbar should be on screen after Win+B'
     [KaleoCi.Keys]::keybd_event(0x1B, 0, 0, [UIntPtr]::Zero)
     [KaleoCi.Keys]::keybd_event(0x1B, 0, 2, [UIntPtr]::Zero)
+    # Alt+Tab is Windows' own too: nothing of ours hears it.
+    $at = Get-LogLength
+    [KaleoCi.Keys]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero)
+    [KaleoCi.Keys]::keybd_event(0x09, 0, 0, [UIntPtr]::Zero)
+    [KaleoCi.Keys]::keybd_event(0x09, 0, 2, [UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 300
+    [KaleoCi.Keys]::keybd_event(0x12, 0, 2, [UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 1000
+    $heard = @((Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'shortcuts: ' })
+    Assert ($heard.Count -eq 0) "Alt+Tab still reached the dock after it ended: $($heard -join ' / ')"
+    Assert (Test-TaskbarVisible) 'the taskbar should be on screen after Alt+Tab'
 }
 
 # Install, the way a user would (per-user, no admin prompt).

@@ -57,6 +57,7 @@ const PIN_WIDGET: u32 = 10;
 const UNPIN_WIDGET: u32 = 11;
 const LICENSE: u32 = 12;
 const HIDE_DOCK: u32 = 13;
+const ALT_TAB: u32 = 14;
 /// "Add … widget" entries: this plus the kind's place in `WidgetKind::ALL`.
 const ADD_WIDGET: u32 = 100;
 
@@ -505,12 +506,14 @@ impl Menus {
 }
 
 /// The dock's own menu (right-click on the empty glass or on Start), with
-/// "Hide the dock automatically", ticked while it is on. Until
+/// "Hide the dock automatically" and "Use Kaleo's Alt+Tab", each ticked
+/// while it is on. Until
 /// the Settings window brings the widget library, "Add Date widget" and its
 /// neighbours here are how a widget comes out: one entry for each kind that
 /// isn't on the desktop yet.
 pub fn open_dock_menu(app: &AppHandle, keyboard: bool) {
     let hides = crate::dock::hide_mode() == DockHide::Always;
+    let alt_tab = crate::shortcut::alt_tab_on();
     let items: Vec<MenuItem> = WidgetKind::ALL
         .iter()
         .zip(ADD_WIDGET..)
@@ -528,16 +531,8 @@ pub fn open_dock_menu(app: &AppHandle, keyboard: bool) {
         items: [
             items,
             vec![
-                MenuItem {
-                    id: HIDE_DOCK,
-                    label: "Hide the dock automatically".into(),
-                    icon: if hides {
-                        MenuIcon::Check
-                    } else {
-                        MenuIcon::None
-                    },
-                    hint: None,
-                },
+                checked(HIDE_DOCK, "Hide the dock automatically", hides),
+                checked(ALT_TAB, "Use Kaleo's Alt+Tab", alt_tab),
                 MenuItem {
                     id: LICENSE,
                     label: crate::license::menu_label().into(),
@@ -577,6 +572,7 @@ pub fn open_dock_menu(app: &AppHandle, keyboard: bool) {
                     DockHide::Always
                 },
             ),
+            Some(ALT_TAB) => crate::shortcut::save_alt_tab(!alt_tab),
             Some(QUIT) => {
                 info!("quit from the menu");
                 crate::quit(&handle);
@@ -589,6 +585,16 @@ pub fn open_dock_menu(app: &AppHandle, keyboard: bool) {
             None => {}
         }),
     );
+}
+
+/// An entry ticked while `on`.
+fn checked(id: u32, label: &str, on: bool) -> MenuItem {
+    MenuItem {
+        id,
+        label: label.into(),
+        icon: if on { MenuIcon::Check } else { MenuIcon::None },
+        hint: None,
+    }
 }
 
 /// The widget kind an "Add … widget" entry adds.

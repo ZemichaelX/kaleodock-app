@@ -1,0 +1,148 @@
+/* Kaleo's Alt+Tab (Figma "Alt+Tab switcher" 689:64838): the shared glass
+   (styles/glass.css), 944 px wide, radius 24, 16 px padding (14 at the
+   bottom), 14 px between the field, the cards and the hint. Cards are
+   216 px: 8 px padding round a 200 by 124 window picture, 12 px apart.
+   The chosen card is the accent tile with a 2 px accent rim. */
+.switcher {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  box-sizing: border-box;
+  width: 944px;
+  /* 1 px less inside the glass's rim. */
+  padding: 15px 15px 13px;
+  border-radius: 24px;
+}
+
+.switcher-field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  box-sizing: border-box;
+  height: 40px;
+  padding: 0 14px;
+  border: 1.5px solid var(--kd-accent-mark);
+  border-radius: 12px;
+  background: var(--kd-fill-well);
+  color: var(--kd-ink-secondary);
+}
+
+.switcher-filter {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--kd-ink-primary);
+  font-family: var(--kd-type-text-body-family);
+  font-size: var(--kd-type-text-body-size);
+  font-weight: var(--kd-type-text-body-weight);
+  line-height: var(--kd-type-text-body-line);
+  letter-spacing: var(--kd-type-text-body-tracking);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.switcher-caption {
+  margin: 0;
+  color: var(--kd-ink-secondary);
+  font-family: var(--kd-type-text-caption-family);
+  font-size: var(--kd-type-text-caption-size);
+  font-weight: var(--kd-type-text-caption-weight);
+  line-height: var(--kd-type-text-caption-line);
+  letter-spacing: var(--kd-type-text-caption-tracking);
+  white-space: nowrap;
+}
+
+.switcher-hint {
+  padding: 0 4px;
+}
+
+.switcher-cards {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.switcher-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-sizing: border-box;
+  width: 216px;
+  /* 8 px in Figma, whose rim is drawn inside: 2 of it is the rim here. */
+  padding: 6px;
+  border: 2px solid transparent;
+  border-radius: 12px;
+}
+
+.switcher-card[aria-selected="true"] {
+  border-color: var(--kd-accent-mark);
+  background: var(--kd-accent-tile);
+}
+
+.switcher-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 20px;
+}
+
+.switcher-icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+.switcher-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--kd-ink-primary);
+  font-family: var(--kd-type-text-label-family);
+  font-size: var(--kd-type-text-label-size);
+  font-weight: var(--kd-type-text-label-weight);
+  line-height: var(--kd-type-text-label-line);
+  letter-spacing: var(--kd-type-text-label-tracking);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.switcher-card[aria-selected="true"] .switcher-title {
+  color: var(--kd-accent-on-tile);
+}
+
+/* Where the window's live picture is drawn. */
+.switcher-thumb {
+  width: 200px;
+  height: 124px;
+  border-radius: 4px;
+  background: var(--kd-page-raised);
+}
+
+.switcher-none {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 40px 0;
+  text-align: center;
+}
+
+.switcher-none-title {
+  color: var(--kd-ink-primary);
+  font-family: var(--kd-type-display-s-family);
+  font-size: var(--kd-type-display-s-size);
+  font-weight: var(--kd-type-display-s-weight);
+  line-height: var(--kd-type-display-s-line);
+  letter-spacing: var(--kd-type-display-s-tracking);
+}
+
+.switcher-none-text {
+  margin: 0;
+  color: var(--kd-ink-secondary);
+  font-family: var(--kd-type-text-body-family);
+  font-size: var(--kd-type-text-body-size);
+  font-weight: var(--kd-type-text-body-weight);
+  line-height: var(--kd-type-text-body-line);
+  letter-spacing: var(--kd-type-text-body-tracking);
+}

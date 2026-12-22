@@ -898,6 +898,104 @@ $scenarios['win-t'] = @{
     }
 }
 
+# Kaleo's Alt+Tab (opt-in, "Use Kaleo's Alt+Tab" in the dock's menu).
+# Off, Alt+Tab is Windows' own and the dock logs nothing for it. On, Alt
+# held and Tab shows the dock's switcher with the second window chosen,
+# letting go brings it forward, a quick Alt+Tab switches straight back,
+# and Esc changes nothing.
+function Key-Down([byte]$Key) { [KaleoCi.Matrix]::keybd_event($Key, 0, 0, [UIntPtr]::Zero) }
+function Key-Up([byte]$Key) { [KaleoCi.Matrix]::keybd_event($Key, 0, 2, [UIntPtr]::Zero) }
+function Press-Key([byte]$Key) { Key-Down $Key; Key-Up $Key }
+
+function Set-AltTab([bool]$On) {
+    $since = Get-LogLength
+    $at = Get-DockEmptyPoint
+    [void](Open-ContextMenu $at.X $at.Y)
+    Invoke-MenuItem "Use Kaleo's Alt+Tab"
+    $want = if ($On) { 'true' } else { 'false' }
+    Wait-Until -TimeoutMs 3000 -What "Kaleo's Alt+Tab turned $want" -Condition {
+        (Read-LogSince $since) -match "shortcuts: Kaleo's Alt\+Tab on=$want"
+    } | Out-Null
+}
+
+# The name of the window the switcher has chosen, once it shows.
+function Get-SwitcherChoice {
+    $hwnd = Get-Window 'Kaleo Dock switcher'
+    if ($hwnd -eq [IntPtr]::Zero) { return $null }
+    $selected = New-Object Windows.Automation.PropertyCondition([Windows.Automation.SelectionItemPattern]::IsSelectedProperty, $true)
+    $option = $Uia::FromHandle($hwnd).FindFirst($Tree::Descendants, $selected)
+    if ($null -eq $option) { return $null }
+    return $option.Current.Name
+}
+
+function Open-Switcher([long]$Since) {
+    Key-Down 0x12
+    Press-Key 0x09
+    Wait-Until -TimeoutMs 3000 -What 'the switcher on screen' -Condition {
+        (Read-LogSince $Since) -match 'shortcuts: Alt\+Tab shown'
+    } | Out-Null
+}
+
+$scenarios['alt-tab-off'] = @{
+    Apps = @('ProbeA', 'ProbeB')
+    Setup = { Wait-ShortcutsTaken }
+    Run = {
+        param($n)
+        $a = Get-Window 'ProbeA 1'
+        $b = Get-Window 'ProbeB 1'
+        Set-Front $a
+        Set-Front $b
+        $since = Get-LogLength
+        Key-Down 0x12
+        try {
+            Press-Key 0x09
+            Start-Sleep -Milliseconds 400
+        } finally { Key-Up 0x12 }
+        Wait-Stable { Test-InFront $a } "Windows' Alt+Tab brings ProbeA back" 3000 200
+        Expect (-not ((Read-LogSince $since) -match 'shortcuts: Alt\+Tab')) 'the dock took Alt+Tab with its own Alt+Tab off'
+    }
+}
+
+$scenarios['alt-tab-on'] = @{
+    Apps = @('ProbeA', 'ProbeB')
+    Setup = { Wait-ShortcutsTaken; Set-AltTab $true }
+    Run = {
+        param($n)
+        $a = Get-Window 'ProbeA 1'
+        $b = Get-Window 'ProbeB 1'
+        Set-Front $a
+        Set-Front $b
+        $since = Get-LogLength
+        try {
+            Open-Switcher $since
+            Wait-Until -TimeoutMs 2000 -What 'the switcher choosing ProbeA, the second window' -Condition {
+                "$(Get-SwitcherChoice)" -match '^ProbeA 1, '
+            } | Out-Null
+        } finally { Key-Up 0x12 }
+        Wait-Stable { Test-InFront $a } 'letting go of Alt brings ProbeA forward' 3000 200
+        Wait-Until -TimeoutMs 3000 -What 'the dock logging the choice' -Condition {
+            (Read-LogSince $since) -match 'shortcuts: Alt\+Tab chose quick=false'
+        } | Out-Null
+        $since = Get-LogLength
+        Send-Keys ([byte[]](0x12, 0x09))
+        Wait-Stable { Test-InFront $b } 'a quick Alt+Tab switches back to ProbeB' 3000 200
+        Wait-Until -TimeoutMs 3000 -What 'the dock logging a quick switch' -Condition {
+            (Read-LogSince $since) -match 'shortcuts: Alt\+Tab chose quick=true'
+        } | Out-Null
+        Expect (-not ((Read-LogSince $since) -match 'shortcuts: Alt\+Tab shown')) 'the switcher showed for a quick Alt+Tab'
+        $since = Get-LogLength
+        try {
+            Open-Switcher $since
+            Press-Key 0x1B
+            Wait-Until -TimeoutMs 3000 -What 'Esc closing the switcher' -Condition {
+                (Read-LogSince $since) -match 'shortcuts: Alt\+Tab cancelled'
+            } | Out-Null
+        } finally { Key-Up 0x12 }
+        Wait-Stable { Test-InFront $b } 'Esc leaves ProbeB in front' 2000 300
+    }
+    Cleanup = { Set-AltTab $false }
+}
+
 $scenarios['menu-while-windows-change'] = @{
     Apps = @('ProbeA', 'ProbeChurn')
     Run = {

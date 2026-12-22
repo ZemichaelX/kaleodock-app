@@ -88,6 +88,8 @@ export const commands = {
 	 *  A page asks once, as it starts, then follows `SolidChanged`.
 	 */
 	getSolid: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("get_solid", undefined, options),
+	/**  The switcher on screen now, for a UI that (re)loads. */
+	getSwitcher: (options?: InvokeOptions) => __TAURI_INVOKE<SwitcherView_Serialize | null>("get_switcher", undefined, options),
 	/**  The tray now, for a UI that (re)loads; then it follows `TrayChanged`. */
 	getTray: (options?: InvokeOptions) => __TAURI_INVOKE<TrayView_Serialize | null>("get_tray", undefined, options),
 	/**  Other apps' icons now, for a UI that (re)loads. */
@@ -136,6 +138,8 @@ export const commands = {
 	searchIcons: (keys: string[], options?: InvokeOptions) => __TAURI_INVOKE<void>("search_icons", { keys }, options),
 	/**  Enter or a click in Start search: search closes and this happens. */
 	searchChoose: (choice: SearchChoice, options?: InvokeOptions) => __TAURI_INVOKE<void>("search_choose", { choice }, options),
+	/**  The switcher's UI laid `seq` out at `width` x `height` (DIP). */
+	switcherDrawn: (seq: number, width: number | null, height: number | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("switcher_drawn", { seq, width, height }, options),
 	/**
 	 *  A click on a tile (or Enter on it): Wi-Fi, sound and battery open the
 	 *  Control Center above the tile (`anchor`, in the dock window), the clock
@@ -412,6 +416,7 @@ export const events = {
 	searchIconsAdded: makeEvent<SearchIconsAdded, SearchIconsAdded>("search-icons-added"),
 	searchIndexChanged: makeEvent<SearchIndexChanged, SearchIndexChanged>("search-index-changed"),
 	solidChanged: makeEvent<SolidChanged, SolidChanged>("solid-changed"),
+	switcherChanged: makeEvent<SwitcherChanged_Serialize, SwitcherChanged_Deserialize>("switcher-changed"),
 	trayChanged: makeEvent<TrayChanged_Serialize, TrayChanged_Deserialize>("tray-changed"),
 	trayIconsChanged: makeEvent<TrayIconsChanged_Serialize, TrayIconsChanged_Deserialize>("tray-icons-changed"),
 	widgetsChanged: makeEvent<WidgetsChanged, WidgetsChanged>("widgets-changed"),
@@ -1702,6 +1707,80 @@ export type SoundView = {
 	volume: number,
 	muted: boolean,
 	headphones: boolean,
+};
+
+/**  The switcher changed, or went (`None`). */
+export type SwitcherChanged = SwitcherChanged_Serialize | SwitcherChanged_Deserialize;
+
+/**  The switcher changed, or went (`None`). */
+export type SwitcherChanged_Deserialize = SwitcherView_Deserialize | null;
+
+/**  The switcher changed, or went (`None`). */
+export type SwitcherChanged_Serialize = SwitcherView_Serialize | null;
+
+/**  A window in Kaleo's Alt+Tab switcher. */
+export type SwitcherItem = SwitcherItem_Serialize | SwitcherItem_Deserialize;
+
+/**  A window in Kaleo's Alt+Tab switcher. */
+export type SwitcherItem_Deserialize = {
+	/**  The window's handle, as text. */
+	id: string,
+	title: string,
+	/**  Its app's name. */
+	app: string,
+	/**  Its app's icon, as a data URL; `None` while it loads. */
+	icon?: string | null,
+};
+
+/**  A window in Kaleo's Alt+Tab switcher. */
+export type SwitcherItem_Serialize = {
+	/**  The window's handle, as text. */
+	id: string,
+	title: string,
+	/**  Its app's name. */
+	app: string,
+	/**  Its app's icon, as a data URL; `None` while it loads. */
+	icon: string | null,
+};
+
+/**
+ *  What Kaleo's Alt+Tab switcher shows. `seq` changes with everything
+ *  shown; the UI answers `switcher_drawn` with its size once laid out.
+ */
+export type SwitcherView = SwitcherView_Serialize | SwitcherView_Deserialize;
+
+/**
+ *  What Kaleo's Alt+Tab switcher shows. `seq` changes with everything
+ *  shown; the UI answers `switcher_drawn` with its size once laid out.
+ */
+export type SwitcherView_Deserialize = {
+	seq: number,
+	/**  The windows the filter lets through, most recent first. */
+	windows: SwitcherItem_Deserialize[],
+	/**  Where the selection is in `windows`. */
+	selected: number,
+	/**  What was typed while Alt is held. */
+	filter: string,
+	/**  How many windows are open, filtered or not. */
+	total: number,
+	look: GlassLook,
+};
+
+/**
+ *  What Kaleo's Alt+Tab switcher shows. `seq` changes with everything
+ *  shown; the UI answers `switcher_drawn` with its size once laid out.
+ */
+export type SwitcherView_Serialize = {
+	seq: number,
+	/**  The windows the filter lets through, most recent first. */
+	windows: SwitcherItem_Serialize[],
+	/**  Where the selection is in `windows`. */
+	selected: number,
+	/**  What was typed while Alt is held. */
+	filter: string,
+	/**  How many windows are open, filtered or not. */
+	total: number,
+	look: GlassLook,
 };
 
 /**  Something a tile shows changed: the whole tray again. */

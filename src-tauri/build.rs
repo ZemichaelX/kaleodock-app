@@ -77,6 +77,8 @@ const COMMANDS: &[&str] = &[
     "search_query",
     "search_icons",
     "search_choose",
+    "switcher_drawn",
+    "get_switcher",
     "open_tray_tile",
     "panel_drawn",
     "panel_left",

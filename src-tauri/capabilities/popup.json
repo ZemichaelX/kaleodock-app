@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "popup",
-  "description": "The popups' shared window (menus, the Control Center, Hidden icons, window previews, the tooltip and the dragged icon): listen to core events, read what shows, say when it is painted, what was chosen, bring a window forward or close it, scroll, the Control Center's switches and sliders, Start search's queries, icons and choices, and clicking, dragging and placing other apps' icons. Nothing else.",
+  "description": "The popups' shared window (menus, the Control Center, Hidden icons, window previews, the tooltip and the dragged icon): listen to core events, read what shows, say when it is painted, what was chosen, bring a window forward or close it, scroll, the Control Center's switches and sliders, Start search's queries, icons and choices, the Alt+Tab switcher's size, and clicking, dragging and placing other apps' icons. Nothing else.",
   "windows": [
     "popup"
   ],
@@ -22,6 +22,7 @@
     "allow-get-panel",
     "allow-get-preview",
     "allow-get-solid",
+    "allow-get-switcher",
     "allow-get-tray",
     "allow-get-tray-icons",
     "allow-hide-preview",
@@ -38,6 +39,7 @@
     "allow-search-choose",
     "allow-search-icons",
     "allow-search-query",
+    "allow-switcher-drawn",
     "allow-set-brightness",
     "allow-set-mic-muted",
     "allow-set-quiet",

@@ -32,6 +32,7 @@ import type {
   DockAppInfo,
   DockPlacement,
   FlyoutView,
+  SwitcherView,
   GlassLook,
   IconDragOver,
   IconSlot,
@@ -66,6 +67,7 @@ export type {
   DockAppInfo,
   DockPlacement,
   FlyoutView,
+  SwitcherView,
   GlassLook,
   IconDragOver,
   IconSlot,
@@ -269,6 +271,14 @@ export interface FlyoutCore {
   flyoutDrawn: (seq: number, width: number, height: number) => Promise<void>;
 }
 
+/** What Kaleo's Alt+Tab switcher asks of the core. */
+export interface SwitcherCore {
+  getSwitcher: () => Promise<SwitcherView | null>;
+  onSwitcher: (listener: (view: SwitcherView | null) => void) => Promise<() => void>;
+  /** Switcher `seq` is laid out at this size (CSS px): the core sizes, places and shows it. */
+  switcherDrawn: (seq: number, width: number, height: number) => Promise<void>;
+}
+
 /** What the window previews ask of the core. */
 export interface PreviewCore extends IconSource {
   getPreview: () => Promise<WindowPreview | null>;
@@ -383,6 +393,15 @@ export const tauriFlyoutCore: FlyoutCore = {
       listener(event.payload);
     }),
   flyoutDrawn: (seq, width, height) => commands.flyoutDrawn(seq, width, height),
+};
+
+export const tauriSwitcherCore: SwitcherCore = {
+  getSwitcher: () => commands.getSwitcher(),
+  onSwitcher: (listener) =>
+    events.switcherChanged.listen((event) => {
+      listener(event.payload);
+    }),
+  switcherDrawn: (seq, width, height) => commands.switcherDrawn(seq, width, height),
 };
 
 export const tauriTray: TrayCore = {
