@@ -37,5 +37,6 @@ Updated 2026-12-08. Don't invent other facts; ask the owner.
   - Crypto price, Price alert, Crypto watchlist, Viewer count and Stream schedule: coming soon.
   - Netlify deploys: the user signs in to Netlify; the owner registers the Netlify OAuth app, and until it exists the widget shows Connect.
   - Exchange rates and Currency converter: the widget credits the ECB, with a link to its rates page.
+- Live timer (owner, 22 Dec 2026): it reads only OBS (OBS WebSocket) and the app's own history; no Twitch data at launch. Header "Live timer", no Twitch logo. Under the timer, the current OBS scene name, not a stream title. Tiles: FPS (OBS output FPS, not the coming-soon FPS counter), Bitrate, Dropped frames.
 - Support: support@kaleodock.com.
 - Test machine: the owner's Windows 11 PC.
