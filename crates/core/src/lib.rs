@@ -29,6 +29,7 @@ pub mod media;
 pub mod menu;
 pub mod notes;
 pub mod online;
+pub mod page_crash;
 pub mod peek;
 pub mod preview;
 pub mod ram;

@@ -1,0 +1,350 @@
+//! When WebView2's page process ends (`kaleo_core::page_crash`).
+//!
+//! Without this, a crashed page process leaves every window of ours empty
+//! while the taskbar stays hidden. Each web view hears of it here: the page
+//! loads again in a new process, and if that keeps happening, or the
+//! browser process itself ends (every web view goes with it), the app quits
+//! through its usual exit, which puts the taskbar back.
+//!
+//! WebView2's report doesn't name the process, so this holds a handle on
+//! every page process (taken when WebView2 says its processes changed) and,
+//! on each report, looks which exited and with what exit code. Only the
+//! exact processes the recycle ended ([`recycle_ends`]), with its exit
+//! code, are the recycle's; anything else is a crash and counts. Nothing
+//! polls: the handles are only looked at when WebView2 reports.
+
+use std::cell::RefCell;
+use std::sync::{Mutex, PoisonError};
+use std::time::Instant;
+
+use kaleo_core::page_crash::{Answer, Crashes, Whose, whose};
+use tauri::{Manager, Runtime, WebviewWindow};
+use tracing::{debug, error, info, warn};
+use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Environment8;
+
+/// The page processes held, and what the recycle ended.
+struct Tracker {
+    /// Each page process and a handle on it (to wait on and read its exit
+    /// code), until it is seen exited.
+    held: Vec<(u32, isize)>,
+    /// The page processes the recycle ended, until they are seen exited.
+    recycle_ended: Vec<u32>,
+    /// The last ending seen, and what was done about it: for the same
+    /// ending told to the other web views.
+    last: Option<(Whose, Option<Answer>)>,
+    crashes: Crashes,
+}
+
+static TRACKER: Mutex<Tracker> = Mutex::new(Tracker {
+    held: Vec::new(),
+    recycle_ended: Vec::new(),
+    last: None,
+    crashes: Crashes::new(),
+});
+
+thread_local! {
+    /// The one WebView2 environment every web view shares. UI thread.
+    static ENVIRONMENT: RefCell<Option<ICoreWebView2Environment8>> = const { RefCell::new(None) };
+}
+
+fn tracker() -> std::sync::MutexGuard<'static, Tracker> {
+    TRACKER.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The recycle is about to end `pids` (it holds its own handles on them, so
+/// the ids can't be used again meanwhile). Their endings are its own.
+pub fn recycle_ends(pids: &[u32]) {
+    let mut tracker = tracker();
+    for &pid in pids {
+        hold(&mut tracker, pid);
+        if !tracker.recycle_ended.contains(&pid) {
+            tracker.recycle_ended.push(pid);
+        }
+    }
+}
+
+/// Listens on `window`'s web view for its processes ending; the first one
+/// also follows the environment's page processes. Logs and goes on without
+/// it if WebView2 refuses.
+pub fn watch<R: Runtime>(window: &WebviewWindow<R>) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_2;
+    use webview2_com::{ProcessFailedEventHandler, ProcessInfosChangedEventHandler};
+    use windows::core::Interface;
+
+    let label = window.label().to_owned();
+    let on_failure = window.clone();
+    let asked = window.with_webview(move |webview| {
+        let handler = ProcessFailedEventHandler::create(Box::new(move |_, args| {
+            if let Some(args) = args {
+                failed(&on_failure, &args);
+            }
+            Ok(())
+        }));
+        // SAFETY: a COM call on the live controller, on the UI thread where
+        // `with_webview` runs this closure.
+        let core = match unsafe { webview.controller().CoreWebView2() } {
+            Ok(core) => core,
+            Err(err) => {
+                warn!(%err, label, "a web view won't report its page process ending");
+                return;
+            }
+        };
+        let mut token = 0i64;
+        // SAFETY: as above, on the web view we just obtained; the token is
+        // a local.
+        if let Err(err) = unsafe { core.add_ProcessFailed(&handler, &raw mut token) } {
+            warn!(%err, label, "a web view won't report its page process ending");
+        }
+        if ENVIRONMENT.with_borrow(Option::is_some) {
+            return;
+        }
+        let environment = core
+            .cast::<ICoreWebView2_2>()
+            // SAFETY: as above.
+            .and_then(|core| unsafe { core.Environment() })
+            .and_then(|environment| environment.cast::<ICoreWebView2Environment8>());
+        let environment = match environment {
+            Ok(environment) => environment,
+            Err(err) => {
+                warn!(%err, "page processes can't be followed; every ending counts as a crash");
+                return;
+            }
+        };
+        let changed = ProcessInfosChangedEventHandler::create(Box::new(|_, _| {
+            hold_current();
+            Ok(())
+        }));
+        let mut token = 0i64;
+        // SAFETY: as above, on the environment we just obtained; the token
+        // is a local.
+        if let Err(err) = unsafe { environment.add_ProcessInfosChanged(&changed, &raw mut token) } {
+            warn!(%err, "page processes can't be followed; every ending counts as a crash");
+        }
+        ENVIRONMENT.set(Some(environment));
+        hold_current();
+    });
+    if let Err(err) = asked {
+        warn!(%err, "a web view won't report its page process ending");
+    }
+}
+
+/// The environment's page processes now. UI thread.
+pub fn renderer_pids(environment: &ICoreWebView2Environment8) -> Option<Vec<u32>> {
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        COREWEBVIEW2_PROCESS_KIND, COREWEBVIEW2_PROCESS_KIND_RENDERER,
+    };
+
+    // SAFETY: a COM call on the live environment, on the UI thread.
+    let infos = unsafe { environment.GetProcessInfos() }.ok()?;
+    let mut count = 0;
+    // SAFETY: on the collection WebView2 just returned; the out pointer is
+    // a local.
+    unsafe { infos.Count(&raw mut count) }.ok()?;
+    let mut pids = Vec::new();
+    for index in 0..count {
+        let (mut pid, mut kind) = (0, COREWEBVIEW2_PROCESS_KIND::default());
+        // SAFETY: as above, on an item of that collection.
+        let process = unsafe { infos.GetValueAtIndex(index) }.ok()?;
+        // SAFETY: as above; the out pointer is a local.
+        unsafe { process.ProcessId(&raw mut pid) }.ok()?;
+        // SAFETY: as above; the out pointer is a local.
+        unsafe { process.Kind(&raw mut kind) }.ok()?;
+        if kind == COREWEBVIEW2_PROCESS_KIND_RENDERER {
+            pids.push(u32::try_from(pid).ok()?);
+        }
+    }
+    Some(pids)
+}
+
+/// Takes a handle on every page process not held yet. UI thread.
+fn hold_current() {
+    let pids = ENVIRONMENT.with_borrow(|environment| environment.as_ref().and_then(renderer_pids));
+    let Some(pids) = pids else {
+        return;
+    };
+    let mut tracker = tracker();
+    for pid in pids {
+        hold(&mut tracker, pid);
+    }
+}
+
+fn hold(tracker: &mut Tracker, pid: u32) {
+    use windows::Win32::System::Threading::{
+        OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
+    };
+
+    if tracker.held.iter().any(|(held, _)| *held == pid) {
+        return;
+    }
+    // SAFETY: opens a process by id to wait on and read its exit code;
+    // closed in `exited`.
+    let opened = unsafe {
+        OpenProcess(
+            PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION,
+            false,
+            pid,
+        )
+    };
+    match opened {
+        Ok(handle) => tracker.held.push((pid, handle.0 as isize)),
+        Err(err) => debug!(%err, "a page process can't be held"),
+    }
+}
+
+/// The held page processes that have exited since the last look, with
+/// their exit codes; their handles are closed.
+fn exited(tracker: &mut Tracker) -> Vec<(u32, u32)> {
+    use windows::Win32::Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0};
+    use windows::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject};
+
+    let mut gone = Vec::new();
+    tracker.held.retain(|&(pid, raw)| {
+        let handle = HANDLE(raw as *mut _);
+        // SAFETY: the handle is ours and open (taken in `hold`); a zero
+        // wait only reads whether the process ended.
+        if unsafe { WaitForSingleObject(handle, 0) } != WAIT_OBJECT_0 {
+            return true;
+        }
+        let mut code = 0u32;
+        // SAFETY: as above; the out pointer is a local.
+        let _ = unsafe { GetExitCodeProcess(handle, &raw mut code) };
+        // SAFETY: the handle is ours and closed once, here.
+        let _ = unsafe { CloseHandle(handle) };
+        gone.push((pid, code));
+        false
+    });
+    gone
+}
+
+/// What a report of the page process ending comes to: whose it is, and
+/// for a crash, what to do. Counts each crash once.
+fn judge() -> (Whose, Option<Answer>, Vec<(u32, u32)>) {
+    hold_current();
+    let mut tracker = tracker();
+    let gone = exited(&mut tracker);
+    let mine = whose(&gone, &tracker.recycle_ended);
+    tracker
+        .recycle_ended
+        .retain(|pid| !gone.iter().any(|(exited, _)| exited == pid));
+    let judged = match mine {
+        Whose::Recycle => (Whose::Recycle, None),
+        Whose::Crash => (Whose::Crash, Some(tracker.crashes.crashed(Instant::now()))),
+        // The same ending told to another web view: as decided then. With
+        // nothing seen before (a process never held), it counts.
+        Whose::Repeat => match tracker.last {
+            Some(last) => last,
+            None => (Whose::Crash, Some(tracker.crashes.crashed(Instant::now()))),
+        },
+    };
+    tracker.last = Some(judged);
+    (judged.0, judged.1, gone)
+}
+
+/// One report from WebView2. On the UI thread.
+fn failed<R: Runtime>(
+    window: &WebviewWindow<R>,
+    args: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2ProcessFailedEventArgs,
+) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        COREWEBVIEW2_PROCESS_FAILED_KIND, COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED,
+        COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED,
+        COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE,
+        COREWEBVIEW2_PROCESS_FAILED_REASON, ICoreWebView2ProcessFailedEventArgs2,
+    };
+    use windows::core::Interface;
+
+    let label = window.label();
+    let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
+    // SAFETY: on the arguments WebView2 just passed us; the out pointer is
+    // a local.
+    if unsafe { args.ProcessFailedKind(&raw mut kind) }.is_err() {
+        return;
+    }
+    let (mut reason, mut exit_code) = (COREWEBVIEW2_PROCESS_FAILED_REASON::default(), 0);
+    if let Ok(more) = args.cast::<ICoreWebView2ProcessFailedEventArgs2>() {
+        // SAFETY: as above.
+        let _ = unsafe { more.Reason(&raw mut reason) };
+        // SAFETY: as above.
+        let _ = unsafe { more.ExitCode(&raw mut exit_code) };
+    }
+    let (kind_n, reason_n) = (kind.0, reason.0);
+
+    if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED {
+        let (mine, answer, gone) = judge();
+        let codes: Vec<String> = gone.iter().map(|(_, code)| format!("{code:#x}")).collect();
+        match (mine, answer) {
+            (Whose::Recycle, _) => debug!(label, "page process ended by the recycle"),
+            (_, Some(Answer::Quit)) => {
+                error!(
+                    label,
+                    reason = reason_n,
+                    exit_code,
+                    ?codes,
+                    "page process keeps ending; quitting so the taskbar comes back"
+                );
+                quit(window);
+            }
+            _ => {
+                warn!(
+                    label,
+                    reason = reason_n,
+                    exit_code,
+                    ?codes,
+                    "page process ended on its own; the page loads again"
+                );
+                load_again(window);
+            }
+        }
+    } else if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED {
+        error!(
+            label,
+            reason = reason_n,
+            exit_code,
+            "WebView2's browser process ended; quitting so the taskbar comes back"
+        );
+        quit(window);
+    } else if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE {
+        warn!(label, "page process not answering");
+    } else {
+        // GPU, utility and other helper processes: WebView2 starts them
+        // again on its own.
+        info!(
+            label,
+            kind = kind_n,
+            reason = reason_n,
+            exit_code,
+            "a WebView2 helper process ended"
+        );
+    }
+}
+
+/// The page that was in `window` loads again, after this report is done.
+fn load_again<R: Runtime>(window: &WebviewWindow<R>) {
+    let Ok(page) = window.url() else {
+        warn!(
+            label = window.label(),
+            "the page's address is unknown; it can't load again"
+        );
+        return;
+    };
+    if window.label() == crate::DOCK_LABEL {
+        crate::dock::pages_reloading();
+    }
+    let later = window.clone();
+    let queued = window.run_on_main_thread(move || {
+        if let Err(err) = later.navigate(page) {
+            warn!(%err, label = later.label(), "the page did not load again");
+        }
+    });
+    if let Err(err) = queued {
+        warn!(%err, "the page could not be loaded again");
+    }
+}
+
+/// Quits through the app's usual exit, once.
+fn quit<R: Runtime>(window: &WebviewWindow<R>) {
+    if crate::exiting() {
+        return;
+    }
+    crate::quit(window.app_handle());
+}

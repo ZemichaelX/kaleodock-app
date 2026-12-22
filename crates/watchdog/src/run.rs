@@ -259,6 +259,9 @@ fn watch(pid: u32, created: u64) -> ExitCode {
         Some(code) => format!("app ended (exit code {code:#x})"),
         None => "app ended (exit code unknown)".to_owned(),
     };
+    if ending == Ending::Unexpected && crate::keys::release_windows_keys() {
+        log("a Windows key was still down after the app ended; let go");
+    }
     restore_unless_running(&reason, ending, Duration::ZERO, QUIET_WAIT)
 }
 
@@ -406,7 +409,7 @@ fn verify_restore() -> ExitCode {
         let held_lock = match instance::try_claim() {
             Ok(Some(lock)) => Some(lock),
             Ok(None) => {
-                log("a dock started before the restore was verified; it keeps the journal");
+                log("a copy started before the restore was verified; it verifies it");
                 return ExitCode::SUCCESS;
             }
             Err(_) => None,

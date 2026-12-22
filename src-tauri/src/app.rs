@@ -13,9 +13,10 @@ use kaleo_core::settings::{DockSettings, LoadOutcome, SettingsStore};
 use kaleo_core::taskbar::TaskbarService;
 use kaleo_core::win::instance::{self, InstanceLock, Launch, Signals};
 use kaleo_core::win::{startup, watchdog};
+use taskbar_guard::settle::{Settle, SettleStep};
 use taskbar_guard::windows::process::WatchedProcess;
 use taskbar_guard::windows::{RunOnceRecovery, WindowsShell};
-use taskbar_guard::{JournalStore, TaskbarGuard, WATCHDOG_EXE, paths};
+use taskbar_guard::{JournalStore, TaskbarGuard, Verify, WATCHDOG_EXE, paths};
 use tauri::webview::PageLoadEvent;
 use tauri::{Manager, RunEvent, WindowEvent};
 use tracing::{error, info, warn};
@@ -47,6 +48,57 @@ fn new_guard() -> TaskbarGuard<WindowsShell, RunOnceRecovery> {
         JournalStore::in_dir(&paths::data_dir()),
         RunOnceRecovery::new(&watchdog_exe()),
     )
+}
+
+/// With the dock off (the trial is over with no key), this copy holds the
+/// instance lock for its whole life, so the previous copy's watchdog leaves
+/// the restore it started to this copy: checks, on a thread of its own,
+/// that Windows kept the user's auto-hide setting, then removes the
+/// journal. The dock never hides the taskbar in this copy (a key entered
+/// here starts a new one), so nothing else changes the journal meanwhile.
+fn verify_restore_later() {
+    let spawned = std::thread::Builder::new()
+        .name("verify-restore".into())
+        .spawn(verify_restore);
+    if let Err(err) = spawned {
+        warn!(%err, "the restore check could not start; the next start finishes it");
+    }
+}
+
+fn verify_restore() {
+    let guard = new_guard();
+    let mut settle = Settle::default();
+    let mut delay = settle.delay();
+    loop {
+        std::thread::sleep(delay);
+        let held = match guard.verify() {
+            Ok(Verify::Held { .. }) => true,
+            Ok(Verify::Reapplied { want, live, saved }) => {
+                warn!(want, live, ?saved, "auto-hide did not hold; set it again");
+                false
+            }
+            // Nothing left to verify.
+            Ok(Verify::Clean | Verify::Hidden) => return,
+            Err(err) => {
+                warn!(%err, "could not check auto-hide");
+                false
+            }
+        };
+        match settle.record(held) {
+            SettleStep::Wait(next) => delay = next,
+            SettleStep::Verified => {
+                match guard.finish() {
+                    Ok(()) => info!("auto-hide held; restore verified"),
+                    Err(err) => error!(%err, "could not remove the journal"),
+                }
+                return;
+            }
+            SettleStep::GiveUp => {
+                warn!("auto-hide kept changing back; the journal stays for the next start");
+                return;
+            }
+        }
+    }
 }
 
 /// How long an ending waits for its last log lines to reach the file.
@@ -294,6 +346,7 @@ fn build_and_run(
             startup::mark("tauri_setup");
             ipc.mount_events(app);
             if crate::license::start(app.handle()) {
+                verify_restore_later();
                 crate::update::started();
                 if let Some(signals) = signals {
                     listen(app.handle().clone(), signals);
