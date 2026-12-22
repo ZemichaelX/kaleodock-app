@@ -21,7 +21,7 @@ use crate::widgets::WidgetLayout;
 
 /// Current settings format. Bump it and add a step to [`migrate`] when the
 /// shape changes.
-pub const SETTINGS_VERSION: u32 = 11;
+pub const SETTINGS_VERSION: u32 = 12;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -39,6 +39,7 @@ pub struct Settings {
     pub keep_awake: KeepAwakeOptions,
     /// Which keyboard shortcuts the dock takes beyond the taskbar's.
     pub shortcuts: ShortcutSettings,
+    pub updates: UpdateSettings,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -47,6 +48,14 @@ pub struct ShortcutSettings {
     /// "Use Kaleo's Alt+Tab": the dock's switcher instead of Windows'.
     /// Off by default; off, Alt+Tab is never touched.
     pub alt_tab: bool,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UpdateSettings {
+    /// "Check for updates": after a start and once a day, by itself. Off
+    /// until the owner rules on update checks.
+    pub check: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -188,6 +197,7 @@ impl Default for Settings {
             widgets: WidgetLayout::default(),
             keep_awake: KeepAwakeOptions::default(),
             shortcuts: ShortcutSettings::default(),
+            updates: UpdateSettings::default(),
         }
     }
 }
@@ -301,6 +311,11 @@ pub fn migrate(mut doc: Value) -> Result<(Settings, u32), SettingsError> {
         // v11 lets the dock's switcher take Alt+Tab: off, to start.
         obj.entry("shortcuts")
             .or_insert_with(|| serde_json::json!({ "altTab": false }));
+    }
+    if from < 12 {
+        // v12 can look for updates by itself: off, to start.
+        obj.entry("updates")
+            .or_insert_with(|| serde_json::json!({ "check": false }));
     }
     obj.insert("version".into(), Value::from(SETTINGS_VERSION));
     let settings =
@@ -793,6 +808,62 @@ mod tests {
         Ok(())
     }
 
+    /// The file as v11 wrote it, with Alt+Tab turned on.
+    #[test]
+    fn version_11_does_not_look_for_updates() -> TestResult {
+        let (_dir, store) = store()?;
+        std::fs::write(
+            store.path(),
+            br#"{
+  "version": 11,
+  "taskbar": {
+    "mode": "full"
+  },
+  "dock": {
+    "size": "m",
+    "reserveSpace": true,
+    "clockSeconds": false,
+    "trayOrder": [
+      "battery",
+      "wifi",
+      "sound",
+      "clock"
+    ],
+    "hide": "never"
+  },
+  "apps": {
+    "pinned": [],
+    "importedTaskbarPins": false
+  },
+  "trayIcons": {
+    "shown": [],
+    "hidden": []
+  },
+  "widgets": {
+    "items": []
+  },
+  "keepAwake": {
+    "minutes": 60,
+    "screenOn": true,
+    "pluggedOnly": false,
+    "stopOnLock": true
+  },
+  "shortcuts": {
+    "altTab": true
+  }
+}
+"#,
+        )?;
+        let (settings, outcome) = store.load();
+        assert_eq!(outcome, LoadOutcome::Migrated { from: 11 });
+        assert!(!settings.updates.check);
+        assert!(settings.shortcuts.alt_tab);
+        let text = std::fs::read_to_string(store.path())?;
+        assert!(text.contains(r#""check": false"#));
+        assert_eq!(store.load(), (settings, LoadOutcome::Loaded));
+        Ok(())
+    }
+
     #[test]
     fn an_unknown_hide_mode_counts_as_corrupt() -> TestResult {
         let (_dir, store) = store()?;
@@ -815,12 +886,13 @@ mod tests {
         let (_dir, store) = store()?;
         std::fs::write(
             store.path(),
-            br#"{"version":11,"taskbar":{"mode":"full"},"dock":{"size":"m","reserveSpace":true,
+            br#"{"version":12,"taskbar":{"mode":"full"},"dock":{"size":"m","reserveSpace":true,
                 "clockSeconds":false,"trayOrder":["sound","bluetooth","sound","clock"],
                 "hide":"never"},
                 "apps":{"pinned":[],"importedTaskbarPins":true},"trayIcons":{},
                 "widgets":{"items":[]},"keepAwake":{"minutes":120,"screenOn":false,
-                "pluggedOnly":true,"stopOnLock":false},"shortcuts":{"altTab":false}}"#,
+                "pluggedOnly":true,"stopOnLock":false},"shortcuts":{"altTab":false},
+                "updates":{"check":true}}"#,
         )?;
         let (settings, outcome) = store.load();
         assert_eq!(outcome, LoadOutcome::Loaded);

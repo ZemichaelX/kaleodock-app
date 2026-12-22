@@ -1,0 +1,1154 @@
+/* The local widgets (src/widgets/local), on the widget sheet's spacing
+   (docs/widget-layout-rules.md): a header, a body 12 under it (16 at L)
+   with 8 inside (12 at L), and a footer at the bottom. The tile, type
+   styles, chips, toggles and buttons are widgets.css's. */
+.kl {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  min-height: 0;
+  outline: none;
+}
+
+.kl[data-size="L"] {
+  gap: 16px;
+}
+
+.kl.kl-tight {
+  gap: 4px;
+}
+
+.kl-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  min-height: 16px;
+}
+
+/* A chip or a toggle in the header doesn't push the body down. */
+.kl-head > .kd-chip {
+  margin-block: -3px;
+}
+
+.kl-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.kl-title > .kd-icon {
+  flex: none;
+}
+
+.kl-title > span,
+.kl-cut {
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kl-body {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  min-height: 0;
+}
+
+.kl[data-size="L"] > .kl-body {
+  gap: 12px;
+}
+
+.kl > .kl-body.kl-gap-4 {
+  gap: 4px;
+}
+
+.kl > .kl-body.kl-gap-8 {
+  gap: 8px;
+}
+
+.kl-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+}
+
+.kl-stack.kl-stack-12 {
+  gap: 12px;
+}
+
+.kl-stack.kl-gap-0 {
+  gap: 0;
+}
+
+.kl-between {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.kl-beside {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+}
+
+.kl-beside > .kl-stack {
+  flex: 1 0 0;
+}
+
+.kl-centre {
+  display: flex;
+  flex: none;
+  justify-content: center;
+}
+
+.kl-quiet {
+  color: var(--kd-ink-secondary);
+}
+
+/* A part of the face that is pressed: no look of its own but the pointer
+   and the keyboard's. */
+.kl-plain {
+  padding: 0;
+  border: none;
+  border-radius: var(--kd-radius-inner-s);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: default;
+}
+
+.kl-plain:hover:not(:disabled) {
+  filter: brightness(1.12);
+}
+
+.kl-plain:active:not(:disabled) {
+  filter: brightness(0.88);
+}
+
+.kl-plain:disabled {
+  opacity: 0.4;
+}
+
+.kl-plain:focus-visible,
+.kl-key:focus-visible,
+.kl-tab:focus-visible,
+.kl-choice:focus-visible,
+.kl-chip-button:focus-visible,
+.kl-calc:focus-visible {
+  outline: 2px solid var(--kd-accent-mark);
+  outline-offset: 2px;
+}
+
+/* Buttons */
+.kl-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+
+.kl-button[data-wide] {
+  justify-content: center;
+  width: 100%;
+}
+
+.kl-chip-button {
+  font: var(--kd-type-text-label-weight) var(--kd-type-text-label-size) / var(--kd-type-text-label-line)
+    var(--kd-type-text-label-family);
+  cursor: default;
+}
+
+.kl-chip-button:hover {
+  filter: brightness(1.12);
+}
+
+.kl-chip-button:active {
+  filter: brightness(0.88);
+}
+
+.kl-chip-button[data-round] {
+  justify-content: center;
+  width: 22px;
+  padding: 0;
+}
+
+.kl-tabs {
+  display: inline-flex;
+  flex: none;
+  gap: 0;
+  height: 28px;
+  box-sizing: border-box;
+  /* 28 in a 16 header: it doesn't push the body down. */
+  margin-block: -6px;
+  padding: 2px;
+  border-radius: 10px;
+  background: var(--kd-fill-well);
+}
+
+.kl-tab {
+  height: 24px;
+  padding: 0 12px;
+  border: none;
+  border-radius: 8px;
+  background: none;
+  cursor: default;
+}
+
+.kl-tab:hover {
+  color: var(--kd-ink-primary);
+}
+
+.kl-tab[aria-pressed="true"] {
+  background: var(--kd-accent-tile);
+  color: var(--kd-accent-on-tile);
+}
+
+/* Wells */
+.kl-well {
+  display: flex;
+  box-sizing: border-box;
+  border-radius: 12px;
+  background: var(--kd-fill-well);
+}
+
+/* Rings */
+.kl-ring {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+
+.kl-ring circle {
+  fill: none;
+}
+
+.kl-ring-track {
+  stroke: var(--kd-fill-track);
+}
+
+.kl-ring-part {
+  stroke: var(--kd-accent-mark);
+  stroke-linecap: round;
+}
+
+.kl-ring-middle {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  text-align: center;
+}
+
+.kl-ring-value {
+  font: var(--kd-type-display-m-weight) var(--kd-type-display-m-size) / var(--kd-type-display-m-line)
+    var(--kd-type-display-m-family);
+  letter-spacing: var(--kd-type-display-m-tracking);
+  font-variant-numeric: tabular-nums;
+  text-box: trim-both cap alphabetic;
+}
+
+.kl-ring-value[data-big] {
+  font: var(--kd-type-display-l-weight) var(--kd-type-display-l-size) / var(--kd-type-display-l-line)
+    var(--kd-type-display-l-family);
+  letter-spacing: var(--kd-type-display-l-tracking);
+}
+
+.kl-ring-value[data-long] {
+  font: var(--kd-type-display-s-weight) var(--kd-type-display-s-size) / var(--kd-type-display-s-line)
+    var(--kd-type-display-s-family);
+  letter-spacing: var(--kd-type-display-s-tracking);
+}
+
+/* Fields */
+.kl-field,
+.kl-search {
+  box-sizing: border-box;
+  width: 100%;
+  height: 32px;
+  border: 1px solid var(--kd-page-line);
+  border-radius: var(--kd-radius-control);
+  background: var(--kd-fill-well);
+  color: var(--kd-ink-primary);
+  user-select: text;
+}
+
+.kl-field {
+  padding: 0 10px;
+}
+
+.kl-field:focus,
+.kl-search:focus-within {
+  outline: 2px solid var(--kd-accent-mark);
+  outline-offset: -1px;
+}
+
+.kl-field::placeholder,
+.kl-search input::placeholder {
+  color: var(--kd-ink-secondary);
+  opacity: 1;
+}
+
+.kl-form {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.kl-form-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.kl-form[data-size="M"] .kl-form-fields {
+  flex-direction: row;
+}
+
+.kl-form[data-size="S"] .kd-wbtn {
+  flex: 1 0 0;
+  justify-content: center;
+  padding: 0 4px;
+}
+
+.kl-pick {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 0;
+}
+
+.kl-search {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+}
+
+.kl-search > .kd-icon {
+  flex: none;
+  color: var(--kd-ink-secondary);
+}
+
+.kl-search input {
+  flex: 1 0 0;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  outline: none;
+  background: none;
+  color: var(--kd-ink-primary);
+}
+
+.kl-found {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.kl-choice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  height: 28px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 8px;
+  background: none;
+  cursor: default;
+}
+
+.kl-choice:hover,
+.kl-choice:focus-visible {
+  background: var(--kd-fill-well);
+}
+
+.kl-choice-name {
+  overflow: hidden;
+  color: var(--kd-ink-primary);
+  text-overflow: ellipsis;
+}
+
+.kl-choice-detail {
+  flex: none;
+}
+
+.kl-found > .kl-quiet {
+  padding: 6px 8px;
+}
+
+.kl-small {
+  height: 28px;
+}
+
+/* Timer (Figma 101:1806). S 101:1220, M 101:1240, L 101:1280. */
+.kl-timer-name {
+  overflow: hidden;
+  max-width: 84px;
+  text-overflow: ellipsis;
+}
+
+.kl-timer-row {
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  height: 42px;
+  padding: 0 12px;
+}
+
+.kl-timer-row > .kl-title {
+  flex: 1 1 0;
+}
+
+.kl-bar {
+  flex: 1 1 0;
+  height: 6px;
+  overflow: hidden;
+  border-radius: var(--kd-radius-pill);
+  background: var(--kd-fill-track);
+}
+
+.kl-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--kd-accent-mark);
+}
+
+.kl-figure {
+  flex: none;
+  min-width: 40px;
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+
+/* Label, three chips and + in 310. */
+.kl-actions.kl-quick {
+  gap: 4px;
+}
+
+.kl-quick > .kd-w-label:first-child {
+  margin-inline-end: auto;
+}
+
+/* World clock (Figma 169:2892). */
+.kl-dials {
+  display: flex;
+  gap: 8px;
+}
+
+.kl.kl-world-m {
+  gap: 8px;
+}
+
+.kl-dial-city {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+}
+
+.kl-dial-city > .kl-cut {
+  max-width: 100%;
+}
+
+.kl-dial {
+  margin-block-end: 6px;
+}
+
+.kl-dial > circle:first-child {
+  fill: var(--kd-fill-well);
+}
+
+.kl-dial[data-night] > circle:first-child {
+  fill: var(--kd-fill-well-strong);
+}
+
+.kl-dial-ticks line {
+  stroke: var(--kd-ink-tertiary);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+
+.kl-dial-ticks line[data-quarter] {
+  stroke: var(--kd-ink-secondary);
+}
+
+.kl-dial-hands line {
+  stroke: var(--kd-ink-primary);
+  stroke-linecap: round;
+}
+
+.kl-dial-hub {
+  fill: var(--kd-accent-mark);
+}
+
+.kl-world-row {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* The day there, midnight to midnight: its daylight in the accent and the
+   time now as a mark. */
+.kl-day {
+  position: relative;
+  display: block;
+  height: 4px;
+  border-radius: var(--kd-radius-pill);
+  background: var(--kd-fill-track);
+}
+
+.kl-day-light {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: calc(var(--kl-from) * 100%);
+  inline-size: calc((var(--kl-to) - var(--kl-from)) * 100%);
+  border-radius: inherit;
+  background: var(--kd-accent-mark);
+}
+
+.kl-day-now {
+  position: absolute;
+  inset-block-start: -4px;
+  inset-inline-start: calc(var(--kl-at) * (100% - 3px));
+  width: 3px;
+  height: 12px;
+  border-radius: 1.5px;
+  background: var(--kd-ink-primary);
+}
+
+/* Calculator (Figma 103:2335). */
+.kl-calc[data-size="M"] {
+  flex-direction: row;
+  gap: 16px;
+}
+
+.kl.kl-calc[data-size="L"] {
+  gap: 12px;
+}
+
+.kl-calc-side {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 12px;
+  width: 112px;
+}
+
+/* A long sum shows its end, where it is typed. */
+.kl-sum {
+  display: flex;
+  justify-content: flex-end;
+  max-width: 100%;
+  min-height: 16px;
+  overflow: hidden;
+  align-self: flex-start;
+}
+
+.kl-sum > span {
+  flex: none;
+}
+
+.kl-screen {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  min-height: 0;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--kd-fill-well);
+}
+
+.kl-screen > .kl-sum {
+  align-self: flex-end;
+}
+
+.kl-screen > [class*="kd-w-display"] {
+  margin-block-start: auto;
+}
+
+.kl-keys {
+  display: grid;
+  flex: 1 0 0;
+  grid-template-columns: repeat(4, 1fr);
+  grid-auto-rows: 27px;
+  align-content: start;
+  gap: 4px;
+}
+
+.kl-calc[data-size="L"] > .kl-keys {
+  flex: none;
+  grid-auto-rows: 32px;
+}
+
+.kl-key {
+  padding: 0;
+  border: none;
+  border-radius: 8px;
+  background: var(--kd-fill-well);
+  color: var(--kd-ink-primary);
+  cursor: default;
+}
+
+.kl-key[data-sign] {
+  color: var(--kd-accent-text);
+}
+
+.kl-key[data-equals] {
+  background: var(--kd-accent-mark);
+  color: var(--kd-accent-on-mark);
+}
+
+.kl-key:hover {
+  filter: brightness(1.12);
+}
+
+.kl-key:active {
+  filter: brightness(0.88);
+}
+
+/* Unit converter (Figma 103:2869). */
+.kl-typed {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  min-width: 0;
+}
+
+input.kl-amount {
+  box-sizing: content-box;
+  max-width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  outline: none;
+  background: none;
+  field-sizing: content;
+  user-select: text;
+}
+
+.kl-amount:focus {
+  box-shadow: 0 2px 0 var(--kd-accent-mark);
+}
+
+/* A field isn't trimmed to its capitals as figures are, so it takes their
+   height and lets the line hang over. */
+input.kl-amount[class*="kd-w-display"] {
+  height: 1cap;
+}
+
+.kl-unit {
+  max-width: 100%;
+  border-radius: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.kl-sides {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.kl-side {
+  flex: 1 0 0;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px 12px;
+}
+
+.kl-convert-m .kl-tabs {
+  margin-block-end: 0;
+}
+
+.kl-convert-m .kl-side {
+  height: 64px;
+}
+
+.kl-convert-l .kl-side {
+  flex: none;
+  height: 76px;
+}
+
+.kl.kl-convert-l > .kl-body {
+  flex: none;
+  gap: 4px;
+}
+
+.kl-convert-l > .kl-recent {
+  align-items: stretch;
+  gap: 0;
+  margin-block-start: -8px;
+}
+
+.kl-foot {
+  margin-block-start: auto;
+}
+
+/* Shared by the clock widgets */
+.kl.kl-gap-8,
+.kl-stack.kl-gap-8 {
+  gap: 8px;
+}
+
+.kl-fill {
+  align-self: stretch;
+}
+
+.kl-keep {
+  flex: none;
+}
+
+.kl-accent {
+  color: var(--kd-accent-text);
+}
+
+.kl-digits {
+  font-variant-numeric: tabular-nums;
+}
+
+.kl-time {
+  display: inline-flex;
+  flex: none;
+  align-items: baseline;
+  gap: 4px;
+}
+
+.kl-plain > .kl-time {
+  display: flex;
+}
+
+.kl-note {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.kl-note > .kd-icon {
+  flex: none;
+}
+
+/* A long name in the header gives way to what is on the right. */
+.kl-head > .kl-plain {
+  min-width: 0;
+}
+
+/* A sentence, on as many lines as it takes. */
+.kl-say {
+  white-space: normal;
+}
+
+.kl-most {
+  max-width: 100%;
+}
+
+.kl-bar-wide {
+  flex: none;
+  align-self: stretch;
+}
+
+.kl-trio {
+  display: grid;
+  flex: none;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.kl-trio > .kl-well {
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px 8px 8px;
+}
+
+.kl-trio[data-above] > .kl-well {
+  align-items: flex-start;
+  padding: 10px 12px;
+}
+
+.kl-trio[data-above][data-look="display-s"] > .kl-well {
+  gap: 4px;
+  padding: 12px;
+}
+
+/* Fields in a form */
+.kl-edit .kl-form-fields {
+  gap: 6px;
+}
+
+.kl[data-size="L"] > .kl-edit .kl-form-fields {
+  gap: 8px;
+}
+
+.kl-fields {
+  display: flex;
+  gap: 6px;
+}
+
+.kl-fields > .kl-field {
+  flex: 1 1 0;
+  width: 0;
+  min-width: 0;
+}
+
+.kl-asked {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  white-space: nowrap;
+}
+
+.kl-field[type="date"],
+.kl-field[type="time"] {
+  padding-inline-end: 4px;
+  color-scheme: light;
+}
+
+:root[data-tone="dark"] .kl-field[type="date"],
+:root[data-tone="dark"] .kl-field[type="time"] {
+  color-scheme: dark;
+}
+
+/* Clock (Figma 61:353). */
+.kl.kl-clock-m {
+  gap: 14px;
+}
+
+.kl.kl-clock-l {
+  gap: 12px;
+}
+
+.kl-hero-row {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* Sunrise to midnight: day in the accent, night in ink. */
+.kl-track {
+  position: relative;
+  display: block;
+  align-self: stretch;
+  height: 6px;
+}
+
+.kl-track::before,
+.kl-track-sun,
+.kl-track-night {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  inline-size: 100%;
+  border-radius: var(--kd-radius-pill);
+  background: var(--kd-fill-track);
+}
+
+.kl-track > .kl-track-sun {
+  inline-size: calc(var(--kl-sun) * 100%);
+  background: var(--kd-accent-mark);
+}
+
+.kl-track > .kl-track-night {
+  inset-inline-start: calc(var(--kl-sun) * 100%);
+  inline-size: calc((var(--kl-at) - var(--kl-sun)) * 100%);
+  border-radius: 0;
+  background: var(--kd-ink-secondary);
+  opacity: 0.12;
+}
+
+.kl-track-set {
+  position: absolute;
+  inset-block: -3px;
+  inset-inline-start: calc(var(--kl-set) * 100% - 1px);
+  width: 2px;
+  border-radius: 1px;
+  background: var(--kd-ink-secondary);
+}
+
+.kl-track-now {
+  position: absolute;
+  inset-block: -4px;
+  inset-inline-start: calc(var(--kl-at) * (100% - 3px));
+  width: 3px;
+  border-radius: 1.5px;
+  background: var(--kd-ink-primary);
+}
+
+.kl-track[data-tall] {
+  height: 10px;
+}
+
+.kl-light {
+  flex: none;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px;
+}
+
+/* Alarm (Figma 171:718). */
+.kl[data-off] .kl-digits,
+.kl-alarm-row[data-off] .kl-digits {
+  color: var(--kd-ink-secondary);
+}
+
+.kl.kl-alarm-l {
+  gap: 12px;
+}
+
+.kl-alarm-row {
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: 52px;
+  padding: 10px 14px;
+}
+
+.kl-alarm-row > .kl-stack {
+  flex: 1 1 0;
+}
+
+.kl-alarm-row .kl-cut {
+  max-width: 100%;
+}
+
+.kl-alarm-m {
+  display: flex;
+  flex: 1 0 0;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.kl-days {
+  display: flex;
+  flex: none;
+  gap: 4px;
+}
+
+.kl-weekday {
+  flex: 1 1 0;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: var(--kd-radius-pill);
+  background: var(--kd-fill-well);
+  cursor: default;
+}
+
+.kl-weekday[aria-pressed="true"] {
+  background: var(--kd-accent-mark);
+  color: var(--kd-accent-on-mark);
+}
+
+.kl-weekday:hover {
+  filter: brightness(1.12);
+}
+
+.kl-weekday:active {
+  filter: brightness(0.88);
+}
+
+.kl-weekday:focus-visible {
+  outline: 2px solid var(--kd-accent-mark);
+  outline-offset: 2px;
+}
+
+/* Sunrise and sunset (Figma 171:1204). */
+.kl-sun-path {
+  display: block;
+  flex: none;
+  overflow: visible;
+}
+
+.kl-sun-path path {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.kl-sun-path .kl-sun-fill {
+  fill: var(--kd-accent-soft);
+}
+
+.kl-sun-level {
+  stroke: var(--kd-fill-well-strong);
+  stroke-width: 1.2;
+}
+
+.kl-sun-day {
+  stroke: var(--kd-accent-mark);
+}
+
+.kl-sun-night {
+  stroke: var(--kd-ink-secondary);
+  stroke-dasharray: 0 4;
+}
+
+.kl-sun-now {
+  fill: var(--kd-ink-primary);
+}
+
+.kl-sun-m {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.kl-sun-side {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  width: 157px;
+  margin-block-start: -16px;
+}
+
+.kl-sun-times {
+  position: relative;
+  flex: none;
+  height: 32px;
+  margin-block-start: -8px;
+}
+
+.kl-sun-times > span {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+.kl.kl-sun-l {
+  gap: 12px;
+}
+
+.kl-sun-none {
+  height: 148px;
+  flex: none;
+  justify-content: center;
+}
+
+/* Time until (Figma 199:1552). */
+.kl-chip-name {
+  max-width: 150px;
+}
+
+/* Time zones (Figma 303:33614). */
+.kl-hours {
+  display: grid;
+  grid-template-columns: repeat(24, 1fr);
+  gap: 1px;
+  height: 14px;
+}
+
+.kl-hours > span {
+  border-radius: 3px;
+  background: var(--kd-fill-track);
+}
+
+.kl-hours > span[data-state="work"] {
+  background: var(--kd-accent-soft);
+}
+
+.kl-hours > span[data-state="now"] {
+  background: var(--kd-accent-mark);
+}
+
+.kl-zones-m .kl-zone {
+  display: grid;
+  flex: none;
+  grid-template-columns: 64px 1fr 38px;
+  align-items: center;
+  gap: 8px;
+  height: 18px;
+}
+
+.kl-zones-m[data-half] .kl-zone {
+  grid-template-columns: 64px 1fr 60px;
+}
+
+.kl-zones-m .kl-zone > :last-child {
+  text-align: end;
+  white-space: nowrap;
+}
+
+.kl-zones-l .kl-zone {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.kl-zone-name {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.kl-overlap {
+  flex: none;
+  flex-direction: column;
+  gap: 0;
+  padding: 10px 12px;
+}
+
+/* Trip countdown (Figma 303:34141). */
+.kl-place {
+  overflow: hidden;
+  max-width: 100%;
+  padding-block-end: 0.2em;
+  margin-block-end: -0.2em;
+  text-overflow: ellipsis;
+}
+
+/* A name that leads a tile in the dock. */
+.dock-w-label.kl-tile-name {
+  color: var(--kd-ink-primary);
+}

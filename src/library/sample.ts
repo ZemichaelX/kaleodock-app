@@ -1,0 +1,235 @@
+import type { WeatherHour, WidgetKind, WidgetsView } from "../ipc/bindings";
+import type { DockWidgetsCore, WidgetsCore } from "../ipc/core";
+
+/**
+ * What the previews show: made-up readings, so browsing the library reads
+ * nothing on the PC, goes nowhere online and changes nothing. A widget's
+ * own state (a stopwatch's time, a city) is kept by its id, and no widget
+ * that is out has this one.
+ */
+export const PREVIEW_ID = 0;
+
+const HOUR = 3_600_000;
+const GB = 1024 ** 3;
+const nothing = () => undefined;
+const unheard = () => Promise.resolve(nothing);
+
+function weather() {
+  const first = Math.floor(Date.now() / HOUR) * HOUR;
+  const day = new Date();
+  const hours: WeatherHour[] = Array.from({ length: 48 }, (_, at) => ({
+    timeMs: first + at * HOUR,
+    temperature: 17 - 4 * Math.sin((at * Math.PI) / 12),
+    feels: 16 - 4 * Math.sin((at * Math.PI) / 12),
+    symbol: at % 24 < 5 ? "partlycloudy_day" : "cloudy",
+    rainMm: 0,
+    chance: 10,
+  }));
+  const blocks = Array.from({ length: 28 }, (_, at) => ({
+    timeMs: new Date(
+      day.getFullYear(),
+      day.getMonth(),
+      day.getDate() + 1,
+      at * 6,
+    ).getTime(),
+    min: 9 + (at % 5),
+    max: 15 + (at % 4),
+    symbol: at % 8 < 4 ? "partlycloudy_day" : "lightrain",
+    chance: at % 8 < 4 ? 10 : 60,
+  }));
+  return { fahrenheit: false, updatedMs: Date.now(), hours, blocks };
+}
+
+function agenda() {
+  const next = (Math.floor(Date.now() / HOUR) + 1) * HOUR;
+  const event = (title: string, from: number, minutes: number) => ({
+    title,
+    startMs: next + from * HOUR,
+    endMs: next + from * HOUR + minutes * 60_000,
+    allDay: false,
+    location: null,
+    notes: null,
+  });
+  return {
+    connected: true,
+    name: "Work",
+    updatedMs: Date.now(),
+    failed: false,
+    events: [
+      event("Design review", 0, 45),
+      event("Lunch with Sam", 2, 60),
+      event("Plan the week", 5, 30),
+    ],
+  };
+}
+
+const track = () => ({
+  title: "Low Tide Study",
+  artist: "Mara Ilse",
+  app: "Spotify",
+  appIcon: null,
+  art: null,
+  playing: false,
+  controls: { previous: true, next: true, toggle: true },
+  positionMs: 71_000,
+  durationMs: 214_000,
+  sampledMs: Date.now(),
+});
+
+const parts: Partial<WidgetsCore> = {
+  readMemory: () =>
+    Promise.resolve({
+      installedMb: 16384,
+      totalMb: 16384,
+      inUseMb: 10035,
+      cachedMb: 3277,
+      freeMb: 3072,
+      percent: 61,
+      apps: [
+        { name: "Chrome", icon: null, mb: 2458 },
+        { name: "Figma", icon: null, mb: 1638 },
+        { name: "VS Code", icon: null, mb: 1126 },
+      ],
+    }),
+  readCpu: () =>
+    Promise.resolve({
+      percent: 24,
+      cores: [42, 18, 31, 66, 22, 12, 28, 19],
+      coresPerBar: 1,
+      coreCount: 8,
+      peak: { percent: 66, core: 4 },
+      mhz: 3600,
+      gpu: 33,
+      top: { name: "Chrome", percent: 9 },
+      memoryInUseMb: 10035,
+      memoryInstalledMb: 16384,
+      memoryPercent: 61,
+      history: Array.from({ length: 30 }, (_, at) =>
+        Math.round(24 + 12 * Math.sin(at / 2) + 6 * Math.cos(at * 1.7)),
+      ),
+    }),
+  readBattery: () =>
+    Promise.resolve({
+      percent: 82,
+      charging: false,
+      plugged: false,
+      minutesLeft: 340,
+      minutesToFull: null,
+      mode: "balanced",
+      saver: false,
+      unpluggedMinutesAgo: 50,
+      history: [
+        { minutesAgo: 1440, percent: 64 },
+        { minutesAgo: 1100, percent: 38 },
+        { minutesAgo: 900, percent: 100 },
+        { minutesAgo: 300, percent: 100 },
+        { minutesAgo: 0, percent: 82 },
+      ],
+      health: 94,
+      cycles: 212,
+    }),
+  openBatterySaver: nothing,
+  keepAwake: {
+    read: () =>
+      Promise.resolve({
+        on: true,
+        minutes: 120,
+        startedMs: Date.now() - 20 * 60_000,
+        untilMs: Date.now() + 100 * 60_000,
+        switches: { screenOn: true, pluggedOnly: false, stopOnLock: true },
+        paused: false,
+      }),
+    listen: unheard,
+    start: nothing,
+    stop: nothing,
+    setSwitches: nothing,
+  },
+  recycleBin: {
+    read: () =>
+      Promise.resolve({
+        bytes: 4.2 * GB,
+        items: 38,
+        oldestMs: Date.now() - 40 * 24 * HOUR,
+        latest: [
+          {
+            name: "old-export.zip",
+            bytes: 1.8 * GB,
+            deletedMs: Date.now() - 2 * HOUR,
+            kind: "file" as const,
+          },
+          {
+            name: "Screen recording 2.mp4",
+            bytes: 0.9 * GB,
+            deletedMs: Date.now() - 26 * HOUR,
+            kind: "video" as const,
+          },
+        ],
+      }),
+    open: nothing,
+    empty: nothing,
+  },
+  nowPlaying: {
+    read: () => Promise.resolve(track()),
+    listen: unheard,
+    press: nothing,
+    readSound: () =>
+      Promise.resolve({ volume: 64, muted: false, headphones: false }),
+    listenSound: unheard,
+    setMuted: nothing,
+  },
+  weather: {
+    read: () => Promise.resolve(weather()),
+    search: () => Promise.resolve([]),
+    takeKeyboard: nothing,
+  },
+  agenda: {
+    read: () => Promise.resolve(agenda()),
+    listen: unheard,
+    connect: () => Promise.resolve(null),
+    paste: () => Promise.resolve(null),
+    remove: () => Promise.resolve(),
+    takeKeyboard: nothing,
+  },
+  local: {
+    // Any city, somewhere in this PC's time zone, so the sun has a place.
+    searchCities: (name) =>
+      Promise.resolve([
+        {
+          name,
+          country: "",
+          latitude: 45,
+          longitude: -new Date().getTimezoneOffset() / 4,
+        },
+      ]),
+    copyText: () => Promise.resolve(),
+    takeKeyboard: nothing,
+  },
+};
+
+/**
+ * The previews' core. A kind the registry gets later may ask for a part
+ * that isn't here: its preview then falls back to its name (Preview.tsx).
+ */
+export const sampleCore = parts as WidgetsCore;
+
+/** The dock with one widget of `kind` pinned, for its tile. */
+export function sampleDock(
+  kind: WidgetKind,
+  calendar: WidgetsView["calendar"],
+): DockWidgetsCore {
+  return {
+    getWidgets: () =>
+      Promise.resolve({
+        items: [{ id: PREVIEW_ID, kind, size: "M", x: 0, y: 0 }],
+        calendar,
+        dock: [PREVIEW_ID],
+      }),
+    onWidgets: unheard,
+    openMenu: () => Promise.resolve(),
+    readMemory: sampleCore.readMemory,
+    readCpu: sampleCore.readCpu,
+    nowPlaying: sampleCore.nowPlaying,
+    weather: sampleCore.weather,
+    local: sampleCore.local,
+  };
+}

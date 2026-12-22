@@ -13,12 +13,12 @@ CLAUDE.md, docs/decisions.md and docs/app-kickoff.md bind every lane. This file 
    - merge `next` into your branch (a merge, not a rebase or force-push);
    - the fast tier is green on the PR (Checks, the Windows build and installer, and the smoke test);
    - the PR description has the installer link (the `kaleo-dock-installer` artifact of the PR's run) and a short how-to-test: what to click, what should happen, what to try that might break it.
-5. The lead merges it into `next` when the fast tier is green and it follows this file and CLAUDE.md. It then runs the full tier on `next`. If your PR breaks the full tier, the lead fixes it or reverts it and tells you why.
+5. The lead merges it into `next` when the fast tier is green and it follows this file and CLAUDE.md, in batches a few times a day (each push to `next` restarts the full tier, which takes hours). A PR whose own code needs its shared-file request can't pass the fast tier alone; the lead then lands both together after running every check locally. It then runs the full tier on `next`. If your PR breaks the full tier, the lead fixes it or reverts it and tells you why.
 6. Nobody merges into `main` but the owner.
 
 ## Shared files: only the lead changes these
 
-If you need a change here, write it up for the owner (the file, what you need and why; a diff is best). The owner passes it to the lead, who lands it on `next`. Then merge `next` into your branch.
+If you need a change here, open a draft PR into `next` that holds the request: the exact change as a patch in the description (or as commits on the branch), what it is for and why. Send it to the lead directly; no need to go through the owner. The lead reviews it, may ask for changes, and lands it on `next` in a batch. Then merge `next` into your branch.
 
 | Area | Files |
 |---|---|
@@ -33,6 +33,10 @@ If you need a change here, write it up for the owner (the file, what you need an
 `crates/core/src/win/**` is shared because every lane's Windows calls sit next to the dock's. Ask for a new Windows call there; the lead adds it with its SAFETY notes and tests, and your code calls it.
 
 A new widget needs a registry entry, IPC commands and a capability. Ask for them in one request: the kind's name, its sizes, whether it docks, the commands and events it needs (names, arguments, what they return). The lead adds those with stubs; you fill in the widget.
+
+Lanes don't append to the shared lists either: `ipc.rs`, `build.rs`, `capabilities/*.json`, `src/ipc/*`, `icons.ts`, `Desktop.tsx`, `DockWidgets.tsx`, `widgets.rs`, the crates' `lib.rs` and `Cargo.toml`. Put the exact lines you need in the request (module lines, `windows` features, kinds, commands, events, permissions, icons). The lead lands requests in batches on `next`, so ask for a whole feature's needs at once rather than one line at a time.
+
+Each lane may give itself one module folder, registered once by the lead: for example `crates/core/src/online/`, `src-tauri/src/online/` and `src/widgets/online/` for lane 3. Everything inside a lane's folders is the lane's.
 
 ## Lane 2: widgets on local and Windows data
 
@@ -58,7 +62,21 @@ Rules on top of CLAUDE.md:
 - Nothing goes online until the user turns that widget on, and it stops when the last one goes.
 - Use Windows' own HTTP stack (`crates/core/src/win/http.rs`, shared), no new HTTP crate.
 - Never log a link, token, address or account name. Never ask for or handle secrets; an API key a service needs goes to the owner first.
+- IPC is typed: one small set of commands (and events) per service, each with typed arguments and answers. No catch-all command that passes JSON text through.
+- A user's own account tokens go in Windows Credential Manager, under the owner's conditions (docs/decisions.md): entries named `KaleoDock/<service>/...`, deleted when the user disconnects that account and on uninstall, never logged, never written anywhere else, and sent only to the service they belong to.
 - Each service's terms (attribution, rate limits, user agent) go in `docs/third-party-data.md`.
+
+Who owns which widget, where it isn't obvious:
+
+| Widget | Lane | Why |
+|---|---|---|
+| Hourly forecast, 5-day forecast, UV index, Wind (MET Norway) | 3 | an online service |
+| Build status | 3 | an online service or account |
+| Latency | 3 | sends traffic to a host on the internet |
+| Holidays | 2 if from a built-in list, 3 if from a service | goes by where the data comes from |
+| Docker containers | 2 | reads the local Docker engine on this PC |
+
+A widget that needs a service's terms or an account the owner hasn't cleared waits until the owner clears it; no registry entry until then.
 
 ## Lane 4: Island, notifications, File shelf, Smart moments
 

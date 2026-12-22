@@ -9,6 +9,8 @@ on:
   pull_request:
   push:
     branches: [main, next]
+    # A docs-only push doesn't restart the full tier on next.
+    paths-ignore: ["docs/**", "**/*.md"]
   workflow_dispatch:
 
 concurrency:
@@ -69,6 +71,8 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm lint
       - run: pnpm test
+      - name: The release scripts, with stand-ins for the tools
+        run: node --test scripts/release/release.test.mjs
 
   windows:
     name: Windows build and installer
@@ -108,6 +112,22 @@ jobs:
           # The key that checks license tokens: public, a repository
           # variable. Unset, the build can't activate a key and says so.
           KALEO_LICENSE_PUBLIC_KEY: ${{ vars.KALEO_LICENSE_PUBLIC_KEY }}
+          # Both public. Unset, the build has no updates (docs/updates.md).
+          KALEO_UPDATE_URL: ${{ vars.KALEO_UPDATE_URL }}
+          KALEO_UPDATE_PUBLIC_KEY: ${{ vars.KALEO_UPDATE_PUBLIC_KEY }}
+      - name: Update signing works (a key made for this run, never the owner's)
+        shell: bash
+        run: |
+          mkdir -p update-test
+          cp target/release/bundle/nsis/*-setup.exe update-test/
+          pnpm tauri signer generate --ci -p ci -w update-test/ci.key > /dev/null
+          installer=$(ls update-test/*-setup.exe)
+          pnpm tauri signer sign -f update-test/ci.key -p ci "$installer" > /dev/null
+          node scripts/release/update-manifest.mjs "$installer" https://example.com/updates
+          KALEO_RELEASE_DIR="$GITHUB_WORKSPACE/update-test" \
+            KALEO_UPDATE_PUBLIC_KEY="$(cat update-test/ci.key.pub)" \
+            cargo test -p kaleo-core --lib -- --ignored a_built_release
+          rm -r update-test
       - name: Symbols (not shipped; the test jobs' stall stacks use them)
         shell: pwsh
         run: |
@@ -143,6 +163,45 @@ jobs:
         with:
           name: kaleo-dock-symbols
           path: symbols/
+          if-no-files-found: error
+
+  license-sandbox:
+    # Full tier. An installer that takes the site's "sandbox" tokens (Paddle
+    # sandbox keys) and never "live" ones, so the owner can test activation
+    # end to end before launch. Never released: release builds don't set
+    # the feature, and take "live" tokens only.
+    name: Windows installer for license testing (sandbox tokens)
+    runs-on: windows-2025
+    if: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.97.0
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm sidecar
+      - name: Clippy for the sandbox build
+        run: cargo clippy -p kaleo-dock --all-targets --features license-sandbox -- -D warnings
+      - name: Installer (sandbox tokens only)
+        run: pnpm tauri build --features license-sandbox
+        env:
+          # The same test public key as the other builds.
+          KALEO_LICENSE_PUBLIC_KEY: ${{ vars.KALEO_LICENSE_PUBLIC_KEY }}
+          # Optional: the site's preview deployment to ask (only previews
+          # sell sandbox keys), e.g. https://<preview>/api/license/. Unset,
+          # the build asks kaleodock.com, as a release build does.
+          KALEO_LICENSE_SANDBOX_API: ${{ vars.KALEO_LICENSE_SANDBOX_API }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kaleo-dock-installer-sandbox
+          path: target/release/bundle/nsis/*.exe
           if-no-files-found: error
 
   smoke:

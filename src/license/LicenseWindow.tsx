@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Icon } from "../design/Icon";
 import type {
   ActivateOutcome,
+  LicenseDevices,
   LicenseLink,
   LicenseView,
 } from "../ipc/bindings";
@@ -26,23 +27,54 @@ export interface LicenseCore {
 
 type Problem = Exclude<ActivateOutcome, "done">;
 
+/** What the note under the key field says. */
+type Notice = Problem | "misread";
+
+/** Shown as soon as a key has a character no key ever uses. */
+export const MISREAD = "Keys never use 0, 1, I, L, O or U.";
+
 const PROBLEMS: Record<
-  Problem,
-  { icon: "close-circle" | "alert-triangle"; text: string }
+  Notice,
+  {
+    icon: "close-circle" | "alert-triangle";
+    text: (devices: LicenseDevices | null) => string;
+  }
 > = {
   wrongKey: {
     icon: "close-circle",
-    text: "That key didn’t work. Check it against your email and try again.",
+    text: () =>
+      "That key didn’t work. Check it against your email and try again.",
   },
   deviceLimit: {
     icon: "close-circle",
-    text: "This key is already active on 3 PCs. Remove a PC in Kaleo Dock settings on one of them, or contact support.",
+    text: (devices) =>
+      `This key is already active on ${devices ? pcs(devices) : "3 PCs"}. Remove a PC in Kaleo Dock settings on one of them, or contact support.`,
   },
   offline: {
     icon: "alert-triangle",
-    text: "Can’t reach the license server. Check your connection and try again. Your key stays here.",
+    text: () =>
+      "Can’t reach the license server. Check your connection and try again. Your key stays here.",
+  },
+  misread: {
+    icon: "close-circle",
+    text: () => MISREAD,
   },
 };
+
+/** "2 of 3 PCs". */
+export function pcs({ used, max }: LicenseDevices): string {
+  return `${String(used)} of ${String(max)} PCs`;
+}
+
+/**
+ * Whether typed or pasted text has a character no key uses: 0, 1, I, L, O
+ * or U, in either case. The "KD" prefix, dashes and spaces don't count.
+ */
+export function misreadKey(text: string): boolean {
+  const chars = text.toUpperCase().replace(/[\s\u2010-\u2015\u2212-]/g, "");
+  const body = chars.startsWith("KD") ? chars.slice(2) : chars;
+  return /[01ILOU]/.test(body);
+}
 
 function Head({ onClose }: { onClose: () => void }) {
   return (
@@ -84,7 +116,13 @@ function LinkButton({
   );
 }
 
-function Note({ problem }: { problem: Problem }) {
+function Note({
+  problem,
+  devices = null,
+}: {
+  problem: Notice;
+  devices?: LicenseDevices | null;
+}) {
   const { icon, text } = PROBLEMS[problem];
   return (
     <p className="kd-lic-note" role="alert" data-problem={problem}>
@@ -93,7 +131,7 @@ function Note({ problem }: { problem: Problem }) {
         size={16}
         tone={problem === "offline" ? "warn" : "down"}
       />
-      <span>{text}</span>
+      <span>{text(devices)}</span>
     </p>
   );
 }
@@ -103,20 +141,25 @@ function KeyForm({
   core,
   label,
   problem,
+  devices,
   onProblem,
   onDone,
 }: {
   core: LicenseCore;
   label: ReactNode;
   problem: Problem | null;
+  devices: LicenseDevices | null;
   onProblem: (problem: Problem | null) => void;
   onDone: () => void;
 }) {
   const [key, setKey] = useState("");
   const [busy, setBusy] = useState(false);
+  const misread = misreadKey(key);
+  const notice: Notice | null = misread ? "misread" : problem;
+  const invalid = notice !== null && notice !== "offline";
   const submit = (event: SyntheticEvent) => {
     event.preventDefault();
-    if (busy) return;
+    if (busy || misread) return;
     setBusy(true);
     onProblem(null);
     void core
@@ -133,10 +176,7 @@ function KeyForm({
       <label className="kd-lic-field-label" htmlFor="kd-lic-key">
         {label}
       </label>
-      <div
-        className="kd-lic-field"
-        data-error={problem === "wrongKey" || problem === "deviceLimit"}
-      >
+      <div className="kd-lic-field" data-error={invalid}>
         <Icon name="key" size={16} />
         <input
           id="kd-lic-key"
@@ -146,17 +186,20 @@ function KeyForm({
           autoComplete="off"
           spellCheck={false}
           maxLength={40}
-          aria-invalid={problem === "wrongKey" || problem === "deviceLimit"}
+          aria-invalid={invalid}
           onChange={(event) => {
             setKey(event.target.value);
           }}
         />
       </div>
-      {problem && <Note problem={problem} />}
+      {notice && <Note problem={notice} devices={devices} />}
+      {!notice && devices && (
+        <p className="kd-lic-devices">Your key is on {pcs(devices)}.</p>
+      )}
       <button
         type="submit"
         className="kd-lic-action"
-        disabled={busy || key.trim() === ""}
+        disabled={busy || misread || key.trim() === ""}
       >
         {busy ? "Activating" : "Activate"}
       </button>
@@ -164,7 +207,15 @@ function KeyForm({
   );
 }
 
-function Success({ core, max }: { core: LicenseCore; max: number }) {
+function Success({
+  core,
+  max,
+  devices,
+}: {
+  core: LicenseCore;
+  max: number;
+  devices: LicenseDevices | null;
+}) {
   return (
     <>
       <span className="kd-lic-mark">
@@ -182,10 +233,16 @@ function Success({ core, max }: { core: LicenseCore; max: number }) {
       >
         Start Kaleo Dock
       </button>
-      {max > 0 && (
+      {devices ? (
         <p className="kd-lic-body kd-lic-centre">
-          Your key works on up to {max} PCs.
+          Your key is on {pcs(devices)}.
         </p>
+      ) : (
+        max > 0 && (
+          <p className="kd-lic-body kd-lic-centre">
+            Your key works on up to {max} PCs.
+          </p>
+        )
       )}
     </>
   );
@@ -217,6 +274,9 @@ function Licensed({ core, view }: { core: LicenseCore; view: LicenseView }) {
           Licensed
         </span>
         <p className="kd-lic-key-hint">{view.keyHint}</p>
+        {view.devices && (
+          <p className="kd-lic-devices">On {pcs(view.devices)}</p>
+        )}
         <div>
           <button
             type="button"
@@ -312,7 +372,9 @@ export function LicenseWindow({
   if (activated) {
     state = "success";
     foot = null;
-    content = <Success core={core} max={view.max} />;
+    content = (
+      <Success core={core} max={view.max} devices={view.devices ?? null} />
+    );
   } else if (view.standing === "licensed") {
     state = "licensed";
     foot = null;
@@ -380,6 +442,7 @@ export function LicenseWindow({
           core={core}
           label="License key"
           problem={problem}
+          devices={view.devices ?? null}
           onProblem={setProblem}
           onDone={done}
         />
@@ -404,6 +467,7 @@ export function LicenseWindow({
           core={core}
           label="License key"
           problem={problem}
+          devices={view.devices ?? null}
           onProblem={setProblem}
           onDone={done}
         />
