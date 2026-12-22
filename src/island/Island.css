@@ -1,0 +1,174 @@
+/* The Island (Figma "Island 2.0" 729:74138, Level=Compact). The window is
+   480 x 104 DIP (src-tauri/src/island.rs); the 44 px pill sits at its top,
+   with room below for the glass shadow (0 12 32). */
+.island {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+}
+
+.island-surface {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+}
+
+/* Two halves of one long pill, each clipped at the centre line: moved
+   apart by transform, they make a pill of any width with its rim and
+   shadow whole. The clip is horizontal only, so the shadow below shows. */
+.island-half {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 240px;
+  overflow-x: clip;
+  overflow-y: visible;
+}
+
+.island-half-left {
+  left: 0;
+}
+
+.island-half-right {
+  left: 240px;
+}
+
+.island-pill {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 480px;
+  height: 44px;
+  border-radius: 22px;
+  will-change: transform;
+}
+
+.island-content {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 44px;
+  padding: 6px 16px 6px 6px;
+  white-space: nowrap;
+  opacity: 0;
+  translate: -50% 0;
+  pointer-events: none;
+}
+
+.island-art,
+.island-badge {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 16px;
+}
+
+.island-art {
+  object-fit: cover;
+}
+
+.island-badge {
+  display: grid;
+  place-items: center;
+  background: var(--kd-accent-soft);
+  color: var(--kd-accent-mark);
+}
+
+.island-text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+}
+
+.island-title {
+  font-family: var(--kd-type-text-title-family);
+  font-weight: var(--kd-type-text-title-weight);
+  font-size: var(--kd-type-text-title-size);
+  line-height: var(--kd-type-text-title-line);
+  letter-spacing: var(--kd-type-text-title-tracking);
+  color: var(--kd-ink-primary);
+}
+
+.island-caption {
+  font-family: var(--kd-type-text-caption-family);
+  font-weight: var(--kd-type-text-caption-weight);
+  font-size: var(--kd-type-text-caption-size);
+  line-height: var(--kd-type-text-caption-line);
+  letter-spacing: var(--kd-type-text-caption-tracking);
+  color: var(--kd-ink-secondary);
+}
+
+/* Long titles end in an ellipsis at 120 px, never clipped mid-letter. */
+.island-clamp {
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The countdown keeps its width from second to second. */
+.island-figure {
+  font-variant-numeric: tabular-nums;
+}
+
+.island-bars {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 16px;
+}
+
+.island-bars > i {
+  width: 2.5px;
+  border-radius: 1.25px;
+  background: var(--kd-accent-mark);
+  transform-origin: center;
+  animation: island-bar 0.9s ease-in-out infinite alternate;
+}
+
+.island-bars > i:nth-child(2n) {
+  animation-duration: 0.7s;
+  animation-delay: -0.3s;
+}
+
+.island-bars > i:nth-child(3n) {
+  animation-duration: 1.1s;
+  animation-delay: -0.5s;
+}
+
+/* Only while the Island shows: nothing moves while it is hidden. */
+.island[data-shown="false"] .island-bars > i {
+  animation-play-state: paused;
+}
+
+@keyframes island-bar {
+  from {
+    transform: scaleY(1);
+  }
+  to {
+    transform: scaleY(0.4);
+  }
+}
+
+.island-paused {
+  color: var(--kd-ink-secondary);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .island-bars > i {
+    animation: none;
+  }
+}
+
+.island-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

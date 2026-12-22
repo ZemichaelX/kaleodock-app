@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-island-live"
+description = "Enables the island_live command without any pre-configured scope."
+commands.allow = ["island_live"]
+
+[[permission]]
+identifier = "deny-island-live"
+description = "Denies the island_live command without any pre-configured scope."
+commands.deny = ["island_live"]

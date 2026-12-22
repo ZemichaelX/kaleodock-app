@@ -6,6 +6,7 @@ import type { KeepAwakeCore } from "../widgets/KeepAwakeWidget";
 import type { RecycleBinCore } from "../widgets/RecycleBinWidget";
 import type { NowPlayingCore } from "../widgets/NowPlayingWidget";
 import type { WeatherCore } from "../widgets/WeatherWidget";
+import type { IslandCore } from "../island/Island";
 import type { IconDragCore } from "../tray/useIconDrag";
 import type {
   WidgetsView,
@@ -518,4 +519,17 @@ export const tauriDockWidgetsCore: DockWidgetsCore = {
   readCpu: tauriWidgetsCore.readCpu,
   nowPlaying: tauriWidgetsCore.nowPlaying,
   weather: tauriWidgetsCore.weather,
+};
+
+/** The Island: what plays, and its window shown or hidden. */
+export const tauriIslandCore: IslandCore = {
+  nowPlaying: {
+    read: tauriWidgetsCore.nowPlaying.read,
+    listen: tauriWidgetsCore.nowPlaying.listen,
+  },
+  live: (live) => commands.islandLive(live),
+  onShown: (listener) =>
+    events.islandShown.listen((event) => {
+      listener(event.payload);
+    }),
 };

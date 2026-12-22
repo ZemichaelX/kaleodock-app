@@ -232,6 +232,11 @@ export const commands = {
 	getWidgets: (options?: InvokeOptions) => __TAURI_INVOKE<WidgetsView | null>("get_widgets", undefined, options),
 	/**  The widgets' page drew `items`: the window can show. */
 	widgetsDrawn: (options?: InvokeOptions) => __TAURI_INVOKE<void>("widgets_drawn", undefined, options),
+	/**
+	 *  The Island's page has a live state drawn (`true`) or has finished
+	 *  closing (`false`): its window shows or hides.
+	 */
+	islandLive: (live: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("island_live", { live }, options),
 	/**  A widget dragged to (`x`, `y`), DIP from the work area's top-left. */
 	moveWidget: (id: number, x: number, y: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("move_widget", { id, x, y }, options),
 	/**
@@ -327,6 +332,7 @@ export const events = {
 	flyoutChanged: makeEvent<FlyoutChanged_Serialize, FlyoutChanged_Deserialize>("flyout-changed"),
 	focusApps: makeEvent<FocusApps, FocusApps>("focus-apps"),
 	iconDragged: makeEvent<IconDragged_Serialize, IconDragged_Deserialize>("icon-dragged"),
+	islandShown: makeEvent<IslandShown, IslandShown>("island-shown"),
 	keepAwakeChanged: makeEvent<KeepAwakeChanged_Serialize, KeepAwakeChanged_Deserialize>("keep-awake-changed"),
 	menuChanged: makeEvent<MenuChanged_Serialize, MenuChanged_Deserialize>("menu-changed"),
 	nowPlayingChanged: makeEvent<NowPlayingChanged_Serialize, NowPlayingChanged_Deserialize>("now-playing-changed"),
@@ -836,6 +842,13 @@ export type IconSlot = {
 
 /**  Where a mirrored icon can be dragged: the dock, or Hidden icons. */
 export type IconWindow = "dock" | "hidden";
+
+/**
+ *  The Island's window was shown (`true`) or hidden, for a full-screen
+ *  app or because nothing is live: the page runs no animation while
+ *  hidden.
+ */
+export type IslandShown = boolean;
 
 /**  Keep awake changed: started, stopped, ran out, an option, the charger. */
 export type KeepAwakeChanged = KeepAwakeChanged_Serialize | KeepAwakeChanged_Deserialize;

@@ -4,11 +4,13 @@ import { createRoot } from "react-dom/client";
 import { Panel } from "./control/ControlCenter";
 import { Dock } from "./dock/Dock";
 import { Flyout } from "./flyout/Flyout";
+import { Island } from "./island/Island";
 import {
   tauriControlCore,
   tauriCore,
   tauriDockWidgetsCore,
   tauriFlyoutCore,
+  tauriIslandCore,
   tauriMenuCore,
   tauriPreviewCore,
   tauriSolid,
@@ -38,6 +40,8 @@ const popups = query.get("view") === "popup";
 // The desktop widgets' window, made while a widget is out
 // (src-tauri/src/widgets.rs).
 const widgets = query.get("view") === "widgets";
+// The Island's window, warm from start-up (src-tauri/src/island.rs).
+const island = query.get("view") === "island";
 
 // The measurement build's storms (src-tauri/src/bench.rs): the dock page
 // takes a no-op event, or calls a no-op command, 50 times a second, so CI
@@ -52,6 +56,9 @@ if (storm === "events") {
 }
 
 function surface() {
+  if (island) {
+    return <Island core={tauriIslandCore} />;
+  }
   if (widgets) {
     return <Desktop core={tauriWidgetsCore} />;
   }

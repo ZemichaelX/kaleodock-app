@@ -251,6 +251,12 @@ pub fn drag_escape<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
+/// The Island's window was shown (`true`) or hidden, for a full-screen
+/// app or because nothing is live: the page runs no animation while
+/// hidden.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, Type, Event)]
+pub struct IslandShown(pub bool);
+
 /// Windows' transparency effects were switched: `true` when they are off
 /// and every surface is drawn solid (surface/cover), `false` back to glass.
 /// Each page sets it on its root (`data-surface="solid"`), so whatever is on screen
@@ -1245,6 +1251,17 @@ fn get_widgets() -> Option<WidgetsView> {
     None
 }
 
+/// The Island's page has a live state drawn (`true`) or has finished
+/// closing (`false`): its window shows or hides.
+#[tauri::command]
+#[specta::specta]
+fn island_live(live: bool) {
+    #[cfg(windows)]
+    crate::island::live(live);
+    #[cfg(not(windows))]
+    let _ = live;
+}
+
 /// The widgets' page drew `items`: the window can show.
 #[tauri::command]
 #[specta::specta]
@@ -2214,6 +2231,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             drag_tray_icon,
             get_widgets,
             widgets_drawn,
+            island_live,
             move_widget,
             drag_widget,
             open_widget_menu,
@@ -2253,6 +2271,7 @@ fn events() -> tauri_specta::Events {
         FlyoutChanged,
         IconDragged,
         FocusApps,
+        IslandShown,
         KeepAwakeChanged,
         NowPlayingChanged,
         MenuChanged,

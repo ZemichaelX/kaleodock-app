@@ -28,6 +28,7 @@ fn main() {
         "read_weather",
         "search_cities",
         "widgets_take_keyboard",
+        "island_live",
         "open_dock_widget_menu",
         "open_recycle_bin",
         "empty_recycle_bin",
