@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DockAppInfo, NowPlayingView, TrayView } from "../ipc/bindings";
 import { fresh, keyOf, start } from "../widgets/focus";
@@ -51,6 +51,13 @@ function core(): IslandCore & { live: ReturnType<typeof vi.fn> } {
   };
 }
 
+/** The content layer that shows now: every state is drawn at both levels, warm. */
+function shown() {
+  const layer = document.querySelector<HTMLElement>(".island-content[data-live='true']");
+  if (!layer) throw new Error("no content layer shows");
+  return within(layer);
+}
+
 let frames: FrameRequestCallback[] = [];
 let clock = 0;
 
@@ -98,8 +105,8 @@ describe("Island", () => {
         name: "Music, Low Tide Study by Mara Ilse, playing",
       }),
     ).toBeTruthy();
-    expect(screen.getByText("Low Tide Study")).toBeTruthy();
-    expect(screen.getByText("Mara Ilse")).toBeTruthy();
+    expect(shown().getByText("Low Tide Study")).toBeTruthy();
+    expect(shown().getByText("Mara Ilse")).toBeTruthy();
     expect(document.querySelectorAll(".island-bars > i")).toHaveLength(7);
     expect(screen.getByRole("status").textContent).toBe(
       "Music, Low Tide Study by Mara Ilse, playing",
@@ -127,8 +134,8 @@ describe("Island", () => {
     render(<Island core={core()} fixedNow={NOW} fixedMusic={TRACK} />);
     const group = screen.getByRole("group");
     expect(group.getAttribute("data-kind")).toBe("timer");
-    expect(screen.getByText("18:24")).toBeTruthy();
-    expect(screen.getByText("of 25 min, round 1")).toBeTruthy();
+    expect(shown().getByText("18:24")).toBeTruthy();
+    expect(shown().getByText("of 25 min, round 1")).toBeTruthy();
     expect(group.getAttribute("aria-label")).toBe(
       "Timer, 18:24 left, of 25 min, round 1",
     );
@@ -149,10 +156,10 @@ describe("Island", () => {
   it("morphs open from a circle, then settles and stops the frame loop", () => {
     render(<Island core={core()} fixedNow={NOW} fixedMusic={TRACK} />);
     const pill = document.querySelector<HTMLElement>(
-      ".island-half-left .island-pill",
+      ".island-half-left .island-body",
     );
     // jsdom lays nothing out: the content measures 0, so the pill opens to its 44 px minimum.
-    expect(pill?.style.transform).toBe("translateX(218px)");
+    expect(pill?.style.transform).toBe("translate(218px)");
     flushFrames();
     expect(frames).toHaveLength(0);
     expect(
@@ -265,8 +272,8 @@ describe("Island transients and Do Not Disturb", () => {
     expect(screen.getByRole("group").getAttribute("data-kind")).toBe(
       "charging",
     );
-    expect(screen.getByText("82%")).toBeTruthy();
-    expect(screen.getByText("Full at 09:48")).toBeTruthy();
+    expect(shown().getByText("82%")).toBeTruthy();
+    expect(shown().getByText("Full at 09:48")).toBeTruthy();
     expect(screen.getByRole("group").getAttribute("aria-label")).toBe(
       "Charging, 82%, full at 09:48",
     );
@@ -305,8 +312,8 @@ describe("Island transients and Do Not Disturb", () => {
     expect(screen.getByRole("group").getAttribute("data-kind")).toBe(
       "launched",
     );
-    expect(screen.getByText("Discord")).toBeTruthy();
-    expect(screen.getByText("Launched")).toBeTruthy();
+    expect(shown().getByText("Discord")).toBeTruthy();
+    expect(shown().getByText("Launched")).toBeTruthy();
     expect(
       document.querySelector(".island-app-icon")?.getAttribute("src"),
     ).toBe("data:image/png;base64,AA==");
@@ -321,8 +328,8 @@ describe("Island transients and Do Not Disturb", () => {
       await Promise.resolve();
     });
     expect(screen.getByRole("group").getAttribute("data-kind")).toBe("quiet");
-    expect(screen.getByText("Do Not Disturb")).toBeTruthy();
-    expect(screen.getByText("Until you turn it off")).toBeTruthy();
+    expect(shown().getByText("Do Not Disturb")).toBeTruthy();
+    expect(shown().getByText("Until you turn it off")).toBeTruthy();
   });
 
   it("chooses by the spec's priority", () => {
@@ -370,9 +377,9 @@ describe("Island transients and Do Not Disturb", () => {
       await Promise.resolve();
     });
     expect(screen.getByRole("group").getAttribute("data-kind")).toBe("event");
-    expect(screen.getByText("Design review")).toBeTruthy();
+    expect(shown().getByText("Design review")).toBeTruthy();
     const time = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(start));
-    expect(screen.getByText(`In 12 min, ${time}`)).toBeTruthy();
+    expect(shown().getByText(`In 12 min, ${time}`)).toBeTruthy();
     expect(screen.getByRole("group").getAttribute("aria-label")).toBe(`Next event, Design review, in 12 min, ${time}`);
   });
 });

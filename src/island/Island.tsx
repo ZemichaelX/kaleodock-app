@@ -2,12 +2,15 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
+  type PointerEvent,
   type ReactNode,
+  type WheelEvent,
 } from "react";
 import { Icon } from "../design/Icon";
-import type { NowPlayingView } from "../ipc/bindings";
+import type { MediaButton, NowPlayingView } from "../ipc/bindings";
 import type { AgendaEvent } from "../widgets/agenda";
 import { CLOSE } from "../widgets/agenda";
 import {
@@ -15,12 +18,35 @@ import {
   length,
   minutesSeconds,
   left as timeLeft,
-  runningTimer,
   ROUNDS,
   type Focus,
 } from "../widgets/focus";
 import { useListened, type NowPlayingCore } from "../widgets/NowPlayingWidget";
+import {
+  ChargingHover,
+  EventHover,
+  LaunchedHover,
+  MusicHover,
+  QuietHover,
+  TimerHover,
+  type HoverActions,
+} from "./hover";
+import { expanded, nextIntent, timerFor, type Intent, type IntentEvent } from "./intent";
 import motion from "./island-motion.json";
+import {
+  COMPACT,
+  contains,
+  drawnRadius,
+  HEIGHTS,
+  HOVER,
+  HOVER_MUSIC,
+  MIN,
+  parts,
+  STAGE,
+  type Height,
+  type Part,
+  type Shape,
+} from "./shape";
 import {
   advance,
   OPACITY,
@@ -42,27 +68,69 @@ import {
   type IslandSourcesCore,
   type Launch,
 } from "./sources";
+import { addMinute, entry, runningEntry, toggleTimer } from "./timer";
 import "./Island.css";
 
-// The Island (Figma "Island 2.0" 729:74138; behaviour in the spec-island-2
-// branch's docs/island-2.md). Part 1: the compact level of Music, Timer,
-// Charging, App launched and Do Not Disturb, one live at a time, one glass
-// surface that morphs.
+// The Island (Figma "Island 2.0" 729:74138; behaviour in docs/island-2.md
+// on the spec-island-2 branch). Two levels so far: Compact, the live
+// state's short form, and Hover, that state's controls, which opens after
+// 150 ms of hover and closes 250 ms after the pointer leaves. One glass
+// surface morphs between them.
 //
-// The surface is two halves of one long pill, each clipped at the centre
-// line and moved apart by transform: the width changes without layout,
-// and the rim, fill and shadow stay whole (Figma: "a clip on a fixed-size
-// layer ... plus transform"). Content fades by opacity only; text never
-// scales. One requestAnimationFrame loop runs while something moves and
-// stops when every spring has settled.
+// The surface is four copies of one large glass box, each showing one
+// corner of it: two bands (above and below the surface's middle line),
+// each of two halves clipped at the centre line. Moved apart by
+// transform, they make a rounded box of any width and height with its
+// rim and inner shadows whole, and nothing is laid out again (Figma's
+// motion note 730:78015: "a clip on a fixed-size layer ... or a 3-slice,
+// plus transform"). The drop shadow never animates as a shadow: each
+// resting height has one, drawn once; between two heights the two
+// nearest are stretched to the surface by transform and cross-faded by
+// how far along it is, so the shadow hugs the surface all the way and is
+// exact at rest. Content sits
+// in fixed-size layers under one clip that follows the surface, and
+// fades by opacity only; text never scales. One requestAnimationFrame
+// loop runs while something moves and stops when every spring has
+// settled.
 
-/** The window's width (src-tauri/src/island.rs), and so the long pill's. */
-const PILL = 480;
-const HALF = PILL / 2;
-/** The smallest the pill gets: a circle, where it opens from and closes to. */
-const MIN = 44;
+const HALF = STAGE.width / 2;
 /** A paused track stays this long, then the Island lets it go. */
 const MUSIC_GRACE_MS = 30_000;
+/** The volume row stays this long after the wheel's last turn. */
+const VOLUME_ROW_MS = 1500;
+/** One turn of the wheel (docs/island-2.md, section 4). */
+const VOLUME_STEP = 2;
+/** A tap's hover level closes this long after the last touch: a finger has no "leave". */
+const TAP_HOLD_MS = 4000;
+/** After the core says the pointer came on: how long the page waits to see it. */
+const POINTER_CHECK_MS = 300;
+
+/**
+ * What the hover level's controls ask of the core. The window lets clicks
+ * through except on the parts given to `hit`, so a click beside the
+ * Island always reaches what is under it.
+ */
+export interface IslandControls {
+  /**
+   * The parts of the window the Island covers now (none: nothing shows),
+   * and whether the pointer is on them. While it is, the window takes the
+   * pointer; otherwise the core watches the parts for it.
+   */
+  hit: (parts: Part[], inside: boolean) => Promise<void>;
+  /**
+   * The pointer came onto the parts while clicks passed through. `pressed`
+   * for a tap or a click that came with it, which the page did not see.
+   */
+  onPointer: (listener: (pressed: boolean) => void) => Promise<() => void>;
+  media: (button: MediaButton) => Promise<void>;
+  /** Moves the track: missing where the core cannot seek. */
+  seek?: (positionMs: number) => Promise<void>;
+  /** Sets the PC's volume, 0 to 100. */
+  volume: (percent: number) => Promise<void>;
+  quietOff: () => Promise<void>;
+  /** Opens a meeting link in the default browser or app. */
+  open: (link: string) => Promise<void>;
+}
 
 export interface IslandCore extends IslandSourcesCore {
   nowPlaying: Pick<NowPlayingCore, "read" | "listen">;
@@ -70,6 +138,8 @@ export interface IslandCore extends IslandSourcesCore {
   live: (live: boolean) => Promise<void>;
   /** The window was shown or hidden (a full-screen app, or nothing live). */
   onShown: (listener: (shown: boolean) => void) => Promise<() => void>;
+  /** The hover level's controls. Without them the Island only shows. */
+  controls?: IslandControls;
 }
 
 type Kind = "music" | "timer" | "charging" | "launched" | "event" | "quiet";
@@ -81,6 +151,9 @@ const KINDS: readonly Kind[] = [
   "event",
   "quiet",
 ];
+
+type Level = "compact" | "hover";
+const LEVELS: readonly Level[] = ["compact", "hover"];
 
 /**
  * What shows (docs/island-2.md, section 2): a plug-in or a launch for its
@@ -189,31 +262,31 @@ function useMusic(
       window.clearTimeout(timer);
     };
   }, [view, fixed]);
-  const live =
-    view !== null &&
-    view !== expired &&
-    (view.title !== "" || view.artist !== "");
-  return { view, live };
+  const named = view !== null && (view.title !== "" || view.artist !== "");
+  return { view, named, live: named && view !== expired };
 }
 
 /**
  * The running Focus timer, the last one that ran (kept while its content
- * fades out) and the time now, moving each second while one runs and the
- * Island shows.
+ * fades out, and read again while the hover level holds it, so a pause
+ * made there shows) and the time now, moving each second while one shows.
  */
-function useTimer(shown: boolean, fixedNow: number | undefined) {
+function useTimer(shown: boolean, held: boolean, fixedNow: number | undefined) {
   const [state, setState] = useState(() => {
     const now = fixedNow ?? Date.now();
-    const focus = runningTimer(now);
-    return { now, focus, last: focus };
+    const found = runningEntry(now);
+    return { now, running: found, last: found };
   });
   const read = useCallback(() => {
-    const now = Date.now();
-    const focus = runningTimer(now);
-    setState((was) => ({ now, focus, last: focus ?? was.last }));
-  }, []);
+    const now = fixedNow ?? Date.now();
+    const found = runningEntry(now);
+    setState((was) => ({
+      now,
+      running: found,
+      last: found ?? (was.last ? (entry(was.last.id, now) ?? was.last) : null),
+    }));
+  }, [fixedNow]);
   useEffect(() => {
-    if (fixedNow !== undefined) return undefined;
     const onStorage = (event: StorageEvent) => {
       if (event.key === null || isFocusKey(event.key)) read();
     };
@@ -221,16 +294,35 @@ function useTimer(shown: boolean, fixedNow: number | undefined) {
     return () => {
       window.removeEventListener("storage", onStorage);
     };
-  }, [fixedNow, read]);
-  const running = state.focus !== null;
+  }, [read]);
+  const ticking = (state.running !== null || (held && state.last !== null)) && shown;
   useEffect(() => {
-    if (!running || !shown || fixedNow !== undefined) return undefined;
+    if (!ticking || fixedNow !== undefined) return undefined;
     const timer = window.setInterval(read, 1000);
     return () => {
       window.clearInterval(timer);
     };
-  }, [running, shown, fixedNow, read]);
-  return state;
+  }, [ticking, fixedNow, read]);
+  return { ...state, read };
+}
+
+/** The time now, moving each second while `on`: the track's position in the hover level. */
+function useSecond(on: boolean, fixedNow: number | undefined): number {
+  const [now, setNow] = useState(() => fixedNow ?? Date.now());
+  useEffect(() => {
+    if (!on || fixedNow !== undefined) return undefined;
+    const tell = () => {
+      setNow(Date.now());
+    };
+    // Now, then each second: the time it kept while off is old.
+    const first = window.setTimeout(tell, 0);
+    const timer = window.setInterval(tell, 1000);
+    return () => {
+      window.clearTimeout(first);
+      window.clearInterval(timer);
+    };
+  }, [on, fixedNow]);
+  return fixedNow ?? now;
 }
 
 function useShown(core: IslandCore) {
@@ -344,6 +436,96 @@ export function islandLabel(
   return "Island";
 }
 
+/** The shape the surface rests at for `kind` at `level`, its content `width` wide. */
+function shapeOf(kind: Kind, level: Level, width: number): Shape {
+  if (level === "compact") return { width: Math.max(MIN, width), ...COMPACT };
+  if (kind === "music") return { ...HOVER_MUSIC };
+  return { width: Math.max(HOVER.height, width), ...HOVER };
+}
+
+/** The corner radius a surface of `height` rests at: its shadow's. */
+const RADIUS: Record<Height, number> = {
+  [COMPACT.height]: COMPACT.radius,
+  [HOVER.height]: HOVER.radius,
+  [HOVER_MUSIC.height]: HOVER_MUSIC.radius,
+};
+
+function tracks<T extends string>(keys: readonly T[], value: number): Record<T, Track> {
+  return Object.fromEntries(keys.map((key) => [key, still(value, OPACITY)])) as Record<T, Track>;
+}
+
+/**
+ * How much of each resting height's shadow shows under a surface `height`
+ * tall: all of one at its own height, and between two heights a share of
+ * each, by how far along the surface is. The shares add up to one.
+ */
+export function shadowShares(height: number): Record<Height, number> {
+  const shares = Object.fromEntries(HEIGHTS.map((each) => [each, 0])) as Record<Height, number>;
+  const above = HEIGHTS.findIndex((each) => each >= height);
+  const high = HEIGHTS[above === -1 ? HEIGHTS.length - 1 : above] ?? COMPACT.height;
+  const low = HEIGHTS[above - 1];
+  if (above === -1 || low === undefined) {
+    // Shorter than the shortest, or taller than the tallest.
+    shares[high] = 1;
+  } else {
+    const along = (height - low) / (high - low);
+    shares[low] = 1 - along;
+    shares[high] = along;
+  }
+  return shares;
+}
+
+interface Engine {
+  width: Track;
+  height: Track;
+  radius: Track;
+  /** The whole surface: 0 while the Island is closed. */
+  surface: Track;
+  /** The old shape, fading out under reduced motion, and what it was. */
+  ghost: Track;
+  ghostShape: Shape | null;
+  content: Record<Level, Record<Kind, Track>>;
+  frame: number;
+  last: number;
+  kind: Kind | null;
+  level: Level;
+  open: boolean;
+  /** Where the surface is going: what the pointer is tested against. */
+  target: Shape | null;
+  /** What was last written to each element, so nothing is written twice. */
+  drawn: Map<string, string>;
+}
+
+function newEngine(): Engine {
+  return {
+    width: still(MIN),
+    height: still(COMPACT.height),
+    radius: still(COMPACT.radius),
+    surface: still(0, OPACITY),
+    ghost: still(0, OPACITY),
+    ghostShape: null,
+    content: { compact: tracks(KINDS, 0), hover: tracks(KINDS, 0) },
+    frame: 0,
+    last: 0,
+    kind: null,
+    level: "compact",
+    open: false,
+    target: null,
+    drawn: new Map(),
+  };
+}
+
+function everyTrack(state: Engine): Track[] {
+  return [
+    state.width,
+    state.height,
+    state.radius,
+    state.surface,
+    state.ghost,
+    ...LEVELS.flatMap((level) => KINDS.map((kind) => state.content[level][kind])),
+  ];
+}
+
 export function Island({
   core,
   fixedNow,
@@ -356,62 +538,141 @@ export function Island({
   fixedMusic?: NowPlayingView | null | undefined;
 }) {
   const shown = useShown(core);
+  const { controls } = core;
+  const [intent, setIntent] = useState<Intent>("idle");
+  const open = expanded(intent);
+  // The state the hover level opened on stays while it is open, even past
+  // its own time: a plug-in's 6 s, a timer paused from the Island.
+  const [hold, setHold] = useState<Kind | null>(null);
   const music = useMusic(core.nowPlaying, fixedMusic);
-  const timer = useTimer(shown, fixedNow);
+  const timer = useTimer(shown, hold === "timer", fixedNow);
   const sources = useSources(core);
   const next = useNextEvent(core.agenda, fixedNow);
   const kind = chooseKind({
-    charge: sources.charge.now,
-    launch: sources.launch.now,
-    timer: timer.focus !== null,
-    music: music.live,
+    charge: sources.charge.now ?? (hold === "charging" ? sources.charge.last : null),
+    launch: sources.launch.now ?? (hold === "launched" ? sources.launch.last : null),
+    timer: timer.running !== null || (hold === "timer" && timer.last !== null),
+    music: music.live || (hold === "music" && music.named),
     quiet: sources.quiet,
     event: next.event ? { close: next.event.startMs - next.now <= CLOSE } : null,
   });
+  const level: Level = open && kind !== null ? "hover" : "compact";
+  // Holding a state never changes which one is chosen, so this settles
+  // in one more render.
+  const held = open ? kind : null;
+  if (hold !== held) setHold(held);
 
   // The last of each stays drawn while its content fades out.
-  const focus = timer.focus ?? timer.last;
+  const focus = (timer.running ?? timer.last)?.focus ?? null;
   const view = music.view;
+  const second = useSecond(
+    shown && level === "hover" && kind === "music" && view?.playing === true,
+    fixedNow,
+  );
 
-  const left = useRef<HTMLDivElement>(null);
-  const right = useRef<HTMLDivElement>(null);
+  const root = useRef<HTMLDivElement>(null);
   const surface = useRef<HTMLDivElement>(null);
-  const layers = useRef<Partial<Record<Kind, HTMLDivElement | null>>>({});
-  const engine = useRef({
-    width: still(MIN),
-    surface: still(0, OPACITY),
-    content: {
-      music: still(0, OPACITY),
-      timer: still(0, OPACITY),
-      charging: still(0, OPACITY),
-      launched: still(0, OPACITY),
-      event: still(0, OPACITY),
-      quiet: still(0, OPACITY),
-    },
-    frame: 0,
-    last: 0,
-    kind: null as Kind | null,
-    open: false,
+  const ghost = useRef<HTMLDivElement>(null);
+  const clip = useRef<HTMLDivElement>(null);
+  /** The four copies of the box, the two bands that hold them and each shadow's halves. */
+  const pieces = useRef<Record<string, HTMLElement | null>>({});
+  const layers = useRef<Record<Level, Partial<Record<Kind, HTMLDivElement | null>>>>({
+    compact: {},
+    hover: {},
   });
+  const engine = useRef<Engine>(null);
+  engine.current ??= newEngine();
+  const inside = useRef(false);
+
+  /** Writes `value` to one style of one element, unless it is already there. */
+  const draw = useCallback(
+    (
+      key: string,
+      element: HTMLElement | null | undefined,
+      property: "transform" | "opacity" | "clipPath" | "borderRadius",
+      value: string,
+    ) => {
+      const state = engine.current;
+      if (!state || !element) return;
+      const id = `${key}.${property}`;
+      if (state.drawn.get(id) === value) return;
+      state.drawn.set(id, value);
+      element.style[property] = value;
+    },
+    [],
+  );
 
   const paint = useCallback(() => {
     const state = engine.current;
-    const width = Math.max(MIN, state.width.spring.value);
-    if (left.current)
-      left.current.style.transform = `translateX(${String(HALF - width / 2)}px)`;
-    if (right.current)
-      right.current.style.transform = `translateX(${String(width / 2 - PILL)}px)`;
-    if (surface.current)
-      surface.current.style.opacity = String(state.surface.spring.value);
-    for (const each of KINDS) {
-      const layer = layers.current[each];
-      if (layer) layer.style.opacity = String(state.content[each].spring.value);
+    if (!state) return;
+    const shape: Shape = {
+      width: Math.max(MIN, state.width.spring.value),
+      height: Math.max(MIN, state.height.spring.value),
+      radius: state.radius.spring.value,
+    };
+    const radius = `${String(Math.round(drawnRadius(shape) * 100) / 100)}px`;
+    const left = HALF - shape.width / 2;
+    const right = shape.width / 2 - STAGE.width;
+    // The line between the bands sits on a whole screen pixel: on half a
+    // pixel both bands would draw it, and a line would show.
+    const ratio = window.devicePixelRatio || 1;
+    const middle = Math.round((shape.height / 2) * ratio) / ratio;
+    const drop = shape.height - STAGE.height;
+    const at = pieces.current;
+    draw("band.top", at["band.top"], "clipPath", `inset(-64px -64px ${String(STAGE.height - middle)}px -64px)`);
+    draw("band.bottom", at["band.bottom"], "clipPath", `inset(${String(middle)}px -64px -64px -64px)`);
+    draw("top.left", at["top.left"], "transform", `translate(${String(left)}px, 0px)`);
+    draw("top.right", at["top.right"], "transform", `translate(${String(right)}px, 0px)`);
+    draw("bottom.left", at["bottom.left"], "transform", `translate(${String(left)}px, ${String(drop)}px)`);
+    draw("bottom.right", at["bottom.right"], "transform", `translate(${String(right)}px, ${String(drop)}px)`);
+    for (const piece of ["top.left", "top.right", "bottom.left", "bottom.right"])
+      draw(piece, at[piece], "borderRadius", radius);
+    const shares = shadowShares(shape.height);
+    for (const height of HEIGHTS) {
+      const key = String(height);
+      const share = Math.round(shares[height] * 1000) / 1000;
+      draw(`shadow.${key}`, at[`shadow.${key}`], "opacity", String(share));
+      // A shadow that doesn't show isn't moved.
+      if (share === 0) continue;
+      const stretch = `scaleY(${String(Math.round((shape.height / height) * 10000) / 10000)})`;
+      draw(`shadow.${key}.left`, at[`shadow.${key}.left`], "transform", `translateX(${String(left)}px) ${stretch}`);
+      draw(`shadow.${key}.right`, at[`shadow.${key}.right`], "transform", `translateX(${String(right)}px) ${stretch}`);
     }
-  }, []);
+    draw("surface", surface.current, "opacity", String(state.surface.spring.value));
+    draw("ghost", ghost.current, "opacity", String(state.ghost.spring.value));
+    // While the old shape fades out under the new one (reduced motion),
+    // the content of both shows: the clip covers the two.
+    const old = state.ghost.spring.value > 0 ? state.ghostShape : null;
+    const cover = old
+      ? {
+          width: Math.max(shape.width, old.width),
+          height: Math.max(shape.height, old.height),
+          radius: shape.height >= old.height ? shape.radius : old.radius,
+        }
+      : shape;
+    const side = HALF - cover.width / 2;
+    draw(
+      "clip",
+      clip.current,
+      "clipPath",
+      `inset(0px ${String(side)}px ${String(STAGE.height - cover.height)}px ${String(side)}px round ${String(Math.round(drawnRadius(cover) * 100) / 100)}px)`,
+    );
+    for (const each of LEVELS) {
+      for (const kindOf of KINDS) {
+        draw(
+          `content.${each}.${kindOf}`,
+          layers.current[each][kindOf],
+          "opacity",
+          String(state.content[each][kindOf].spring.value),
+        );
+      }
+    }
+  }, [draw]);
 
   const settle = useCallback(() => {
     const state = engine.current;
     if (
+      state &&
       !state.open &&
       settled(state.surface.spring) &&
       state.surface.spring.value === 0
@@ -422,22 +683,22 @@ export function Island({
 
   const run = useCallback(() => {
     const state = engine.current;
-    if (state.frame !== 0) return;
+    if (state?.frame !== 0) return;
     state.last = performance.now();
     const tick = (time: number) => {
       const seconds = Math.min(0.064, Math.max(0, (time - state.last) / 1000));
       state.last = time;
-      state.width = step(state.width, time, seconds);
-      state.surface = step(state.surface, time, seconds);
-      for (const each of KINDS)
-        state.content[each] = step(state.content[each], time, seconds);
+      const move = (track: Track) => step(track, time, seconds);
+      state.width = move(state.width);
+      state.height = move(state.height);
+      state.radius = move(state.radius);
+      state.surface = move(state.surface);
+      state.ghost = move(state.ghost);
+      for (const each of LEVELS)
+        for (const kindOf of KINDS)
+          state.content[each][kindOf] = move(state.content[each][kindOf]);
       paint();
-      const tracks = [
-        state.width,
-        state.surface,
-        ...KINDS.map((each) => state.content[each]),
-      ];
-      if (tracks.every((track) => settled(track.spring))) {
+      if (everyTrack(state).every((track) => settled(track.spring))) {
         state.frame = 0;
         settle();
         return;
@@ -449,111 +710,301 @@ export function Island({
 
   useEffect(
     () => () => {
-      window.cancelAnimationFrame(engine.current.frame);
+      window.cancelAnimationFrame(engine.current?.frame ?? 0);
     },
     [],
   );
 
-  /** Moves everything toward `kind` at `width` (null: close). */
+  /** Tells the core which parts take the pointer, and whether it is on them. */
+  const report = useCallback(() => {
+    const target = engine.current?.target ?? null;
+    void controls
+      ?.hit(target ? parts(target) : [], target !== null && inside.current)
+      .catch(() => undefined);
+  }, [controls]);
+
+  /** Moves everything toward `kind` at `level`, shaped `shape` (null: close). */
   const retarget = useCallback(
-    (next: Kind | null, width: number) => {
+    (nextKind: Kind | null, nextLevel: Level, shape: Shape) => {
       const state = engine.current;
+      if (!state) return;
       const now = performance.now();
       const reduced = reducedMotion();
       const { springs, delays } = motion;
       const fade: Drive = { fade: motion.reducedMotion.crossFade };
-      if (next === null) {
+      const fadeIn = reduced ? fade : springs.contentIn;
+      const fadeOut = reduced ? fade : springs.contentOut;
+      const hide = (delay = 0) => {
+        for (const each of LEVELS)
+          for (const kindOf of KINDS)
+            state.content[each][kindOf] = aim(state.content[each][kindOf], 0, fadeOut, now, delay);
+      };
+      if (nextKind === null) {
         state.open = false;
-        for (const each of KINDS) {
-          state.content[each] = aim(
-            state.content[each],
-            0,
-            reduced ? fade : springs.contentOut,
-            now,
-            0,
-          );
-        }
+        state.target = null;
+        hide();
         const after = reduced ? 0 : delays.shapeAfterContentOut;
-        state.surface = aim(
-          state.surface,
-          0,
-          reduced ? fade : springs.contentOut,
-          now,
-          after,
-        );
-        if (!reduced)
+        state.surface = aim(state.surface, 0, fadeOut, now, after);
+        if (!reduced) {
           state.width = aim(state.width, MIN, springs.close, now, after);
+          state.height = aim(state.height, COMPACT.height, springs.close, now, after);
+          state.radius = aim(state.radius, COMPACT.radius, springs.close, now, after);
+        }
       } else {
-        const opening = !state.open;
+        const opening = !state.open && state.surface.spring.value === 0;
+        const closing = state.level === "hover" && nextLevel === "compact";
+        const expanding = state.level === "compact" && nextLevel === "hover";
         state.open = true;
-        if (opening && state.surface.spring.value === 0) {
-          state.width = still(reduced ? width : MIN);
+        state.target = shape;
+        if (opening) {
+          // From a circle, or under reduced motion at its size at once.
+          state.width = still(reduced ? shape.width : MIN);
+          state.height = still(reduced ? shape.height : COMPACT.height);
+          state.radius = still(reduced ? shape.radius : COMPACT.radius);
           void core.live(true).catch(() => undefined);
         }
-        state.width = reduced
-          ? still(width)
-          : aim(state.width, width, springs.stateChange, now, 0);
-        state.surface = aim(
-          state.surface,
-          1,
-          reduced ? fade : springs.contentIn,
-          now,
-          0,
-        );
-        for (const each of KINDS) {
-          state.content[each] =
-            each === next
-              ? aim(
-                  state.content[each],
-                  1,
-                  reduced ? fade : springs.contentIn,
-                  now,
-                  reduced ? 0 : delays.contentInAfterShape,
-                )
-              : aim(
-                  state.content[each],
-                  0,
-                  reduced ? fade : springs.contentOut,
-                  now,
-                  0,
-                );
+        const moves =
+          state.width.spring.target !== shape.width ||
+          state.height.spring.target !== shape.height ||
+          state.radius.spring.target !== shape.radius;
+        if (reduced) {
+          if (moves && !opening && ghost.current) {
+            // The two shapes cross-fade (Figma: "150 ms cross-fade of the
+            // two shapes, opacity only"): the old one stays as it is,
+            // fading out, under the new one fading in.
+            const was = {
+              width: state.width.spring.value,
+              height: state.height.spring.value,
+              radius: state.radius.spring.value,
+            };
+            const style = ghost.current.style;
+            style.left = `${String(HALF - was.width / 2)}px`;
+            style.width = `${String(was.width)}px`;
+            style.height = `${String(was.height)}px`;
+            style.borderRadius = `${String(drawnRadius(was))}px`;
+            state.ghostShape = was;
+            state.ghost = aim(still(state.surface.spring.value, OPACITY), 0, fade, now, 0);
+            state.surface = still(0, OPACITY);
+          }
+          state.width = still(shape.width);
+          state.height = still(shape.height);
+          state.radius = still(shape.radius);
+        } else {
+          const spring = closing ? springs.close : expanding ? springs.open : springs.stateChange;
+          const after = closing ? delays.shapeAfterContentOut : 0;
+          state.width = aim(state.width, shape.width, spring, now, after);
+          state.height = aim(state.height, shape.height, spring, now, after);
+          state.radius = aim(state.radius, shape.radius, spring, now, after);
         }
+        state.surface = aim(state.surface, 1, fadeIn, now, 0);
+        const wait = reduced
+          ? 0
+          : closing
+            ? delays.contentInAfterClose
+            : delays.contentInAfterShape;
+        for (const each of LEVELS) {
+          for (const kindOf of KINDS) {
+            const track = state.content[each][kindOf];
+            state.content[each][kindOf] =
+              each === nextLevel && kindOf === nextKind
+                ? aim(track, 1, fadeIn, now, wait)
+                : aim(track, 0, fadeOut, now, 0);
+          }
+        }
+        // The rim's gradient runs over the height the surface is going to.
+        surface.current?.style.setProperty("--island-height", `${String(shape.height)}px`);
       }
-      state.kind = next;
+      state.kind = nextKind;
+      state.level = nextLevel;
       paint();
       run();
+      report();
     },
-    [core, paint, run],
+    [core, paint, run, report],
   );
 
-  // A new state (or none): measure its content and morph to it. Its
-  // width then follows the content (a longer title, "10:00" to "9:59").
+  // A new state or level (or none): measure its content and morph to it.
+  // Its width then follows the content (a longer title, "10:00" to "9:59").
   useLayoutEffect(() => {
-    const layer = kind ? layers.current[kind] : null;
+    const layer = kind ? layers.current[level][kind] : null;
+    const state = engine.current;
     if (!kind || !layer) {
-      if (engine.current.kind !== null || engine.current.open)
-        retarget(null, MIN);
+      if (state && (state.kind !== null || state.open))
+        retarget(null, "compact", { width: MIN, ...COMPACT });
       return undefined;
     }
-    retarget(kind, Math.max(MIN, Math.ceil(layer.offsetWidth)));
+    const measure = () => shapeOf(kind, level, Math.ceil(layer.offsetWidth));
+    retarget(kind, level, measure());
     const observer = new ResizeObserver(() => {
-      const width = Math.max(MIN, Math.ceil(layer.offsetWidth));
-      if (Math.abs(engine.current.width.spring.target - width) >= 1)
-        retarget(kind, width);
+      const shape = measure();
+      if (Math.abs((engine.current?.width.spring.target ?? 0) - shape.width) >= 1)
+        retarget(kind, level, shape);
     });
     observer.observe(layer);
     return () => {
       observer.disconnect();
     };
-  }, [kind, retarget]);
+  }, [kind, level, retarget]);
+
+  // Hover intent: the pointer on the surface, steady for 150 ms, opens
+  // the hover level; 250 ms after it leaves, it closes.
+  const send = useCallback((event: IntentEvent) => {
+    setIntent((was) => nextIntent(was, event));
+  }, []);
+  useEffect(() => {
+    const wait = timerFor(intent, motion.hover);
+    if (wait === null) return undefined;
+    const timeout = window.setTimeout(() => {
+      send("timer");
+    }, wait);
+    return () => {
+      window.clearTimeout(timeout);
+    };
+  }, [intent, send]);
+
+  const point = useCallback(
+    (on: boolean) => {
+      if (inside.current === on) return;
+      inside.current = on;
+      send(on ? "enter" : "leave");
+      report();
+    },
+    [send, report],
+  );
+
+  // Hidden (a full-screen app in front) or nothing live: no hover.
+  const closed = !shown || kind === null;
+  if (closed && intent !== "idle") setIntent("idle");
+  useEffect(() => {
+    if (closed) inside.current = false;
+  }, [closed]);
+
+  // A finger or a pen has no "leave": a tap opens the hover level, and it
+  // closes a few seconds after the last touch.
+  const tapTimer = useRef(0);
+  useEffect(
+    () => () => {
+      window.clearTimeout(tapTimer.current);
+    },
+    [],
+  );
+  const tap = useCallback(() => {
+    window.clearTimeout(tapTimer.current);
+    send("tap");
+    tapTimer.current = window.setTimeout(() => {
+      send("reset");
+    }, TAP_HOLD_MS);
+  }, [send]);
+  const onPointer = (event: PointerEvent<HTMLDivElement>) => {
+    const target = engine.current?.target;
+    const on = target ? contains(target, event.clientX, event.clientY) : false;
+    if (event.pointerType === "mouse") {
+      point(on);
+      return;
+    }
+    if (event.type === "pointerdown" && on) tap();
+  };
+  const onLeave = (event: PointerEvent<HTMLDivElement>) => {
+    if (event.pointerType === "mouse") point(false);
+  };
+
+  // The core watches the surface while clicks pass through the window,
+  // and takes the pointer when it comes on. If the page then never sees
+  // it (it left again at once), the core goes back to watching.
+  useEffect(() => {
+    if (!controls) return undefined;
+    let live = true;
+    let stop: (() => void) | null = null;
+    let check = 0;
+    void controls
+      .onPointer((pressed) => {
+        // A tap the core took for the page: the hover level at once.
+        if (pressed) tap();
+        window.clearTimeout(check);
+        check = window.setTimeout(() => {
+          if (!inside.current) report();
+        }, POINTER_CHECK_MS);
+      })
+      .then((unlisten) => {
+        if (live) stop = unlisten;
+        else unlisten();
+      });
+    return () => {
+      live = false;
+      window.clearTimeout(check);
+      stop?.();
+    };
+  }, [controls, report, tap]);
+
+  // The wheel on Music's hover level: the PC's volume in 2% steps, with
+  // the volume row in place of the timeline while it turns.
+  const sound = sources.tray?.sound ?? null;
+  const [volume, setVolume] = useState<{ percent: number; from: number } | null>(null);
+  const [volumeRow, setVolumeRow] = useState(false);
+  const volumeTimer = useRef(0);
+  useEffect(
+    () => () => {
+      window.clearTimeout(volumeTimer.current);
+    },
+    [],
+  );
+  // What was asked for shows until the tray reports a volume of its own.
+  const percent = sound && volume?.from === sound.volume ? volume.percent : sound?.volume;
+  const onWheel = (event: WheelEvent<HTMLDivElement>) => {
+    if (!controls || level !== "hover" || kind !== "music" || !sound || event.deltaY === 0) return;
+    const now = percent ?? sound.volume;
+    const wanted = Math.min(100, Math.max(0, now + (event.deltaY < 0 ? VOLUME_STEP : -VOLUME_STEP)));
+    setVolume({ percent: wanted, from: sound.volume });
+    setVolumeRow(true);
+    window.clearTimeout(volumeTimer.current);
+    volumeTimer.current = window.setTimeout(() => {
+      setVolumeRow(false);
+    }, VOLUME_ROW_MS);
+    if (wanted !== now) void controls.volume(wanted).catch(() => undefined);
+  };
+
+  const timerId = (timer.running ?? timer.last)?.id ?? null;
+  const readTimer = timer.read;
+  const actions: HoverActions = useMemo(() => {
+    const act = (timerAction: (id: number, now: number) => void) => () => {
+      if (timerId === null) return;
+      timerAction(timerId, fixedNow ?? Date.now());
+      readTimer();
+    };
+    return {
+      media: controls
+        ? (button) => {
+            void controls.media(button).catch(() => undefined);
+          }
+        : undefined,
+      seek: controls?.seek
+        ? (positionMs) => {
+            void controls.seek?.(positionMs).catch(() => undefined);
+          }
+        : undefined,
+      addMinute: act(addMinute),
+      toggleTimer: act(toggleTimer),
+      quietOff: controls
+        ? () => {
+            void controls.quietOff().catch(() => undefined);
+          }
+        : undefined,
+      join: controls
+        ? (link) => {
+            void controls.open(link).catch(() => undefined);
+          }
+        : undefined,
+    };
+  }, [controls, timerId, fixedNow, readTimer]);
 
   // The last of each transient stays drawn while it fades out.
   const charge = sources.charge.now ?? sources.charge.last;
   const launch = sources.launch.now ?? sources.launch.last;
   const event = next.last;
+  const eventWords = event ? eventCaption(event, next.now, sources.tray) : "";
   const caption =
     kind === "event" && event
-      ? eventCaption(event, next.now, sources.tray)
+      ? eventWords
       : charge
         ? chargeCaption(charge, sources.tray)
         : "";
@@ -566,16 +1017,49 @@ export function Island({
         ? "Timer running"
         : islandLabel(kind, view, null, 0, more);
 
-  const contents: Record<Kind, ReactNode> = {
+  const compact: Record<Kind, ReactNode> = {
     music: view ? <MusicContent view={view} /> : null,
     timer: focus ? <TimerContent focus={focus} now={timer.now} /> : null,
     charging: charge ? (
       <ChargingContent charge={charge} tray={sources.tray} />
     ) : null,
     launched: launch ? <LaunchedContent launch={launch} /> : null,
-    event: event ? <EventContent event={event} caption={eventCaption(event, next.now, sources.tray)} /> : null,
+    event: event ? <EventContent event={event} caption={eventWords} /> : null,
     // Always drawn (it never changes), so it can fade out.
     quiet: <QuietContent />,
+  };
+  const live = (each: Kind) => level === "hover" && kind === each;
+  const hover: Record<Kind, ReactNode> = {
+    music: view ? (
+      <MusicHover
+        view={view}
+        now={second}
+        sound={sound && percent !== undefined ? { ...sound, volume: percent } : sound}
+        volume={volumeRow && live("music")}
+        shown={live("music")}
+        actions={actions}
+      />
+    ) : null,
+    timer: focus ? (
+      <TimerHover
+        focus={focus}
+        now={timer.now}
+        caption={timerCaption(focus)}
+        shown={live("timer")}
+        actions={actions}
+      />
+    ) : null,
+    charging: charge ? <ChargingHover charge={charge} tray={sources.tray} /> : null,
+    launched: launch ? <LaunchedHover launch={launch} /> : null,
+    event: event ? (
+      <EventHover event={event} caption={eventWords} shown={live("event")} actions={actions} />
+    ) : null,
+    quiet: <QuietHover shown={live("quiet")} actions={actions} />,
+  };
+  const contents: Record<Level, Record<Kind, ReactNode>> = { compact, hover };
+
+  const piece = (key: string) => (element: HTMLElement | null) => {
+    pieces.current[key] = element;
   };
 
   return (
@@ -585,31 +1069,69 @@ export function Island({
       aria-label={label}
       data-shown={shown}
       data-kind={kind ?? "none"}
+      data-level={level}
+      ref={root}
+      onPointerMove={onPointer}
+      onPointerDown={onPointer}
+      onPointerLeave={onLeave}
+      onWheel={onWheel}
     >
       <div className="island-surface" ref={surface}>
-        <div className="island-half island-half-left">
-          <div className="island-pill kd-glass kd-glass-drop" ref={left} />
-        </div>
-        <div className="island-half island-half-right">
-          <div className="island-pill kd-glass kd-glass-drop" ref={right} />
-        </div>
-      </div>
-      {KINDS.map((each) =>
-        contents[each] === null ? null : (
+        {HEIGHTS.map((height) => (
           <div
-            key={each}
-            className="island-content"
-            data-kind={each}
-            data-playing={each === "music" ? view?.playing : undefined}
-            aria-hidden={kind !== each}
-            ref={(element) => {
-              layers.current[each] = element;
-            }}
+            key={height}
+            className="island-shadow"
+            data-height={height}
+            ref={piece(`shadow.${String(height)}`)}
           >
-            {contents[each]}
+            {(["left", "right"] as const).map((side) => (
+              <div key={side} className={`island-half island-half-${side}`}>
+                <div
+                  className="island-shade"
+                  style={{ height: `${String(height)}px`, borderRadius: `${String(RADIUS[height])}px` }}
+                  ref={piece(`shadow.${String(height)}.${side}`)}
+                />
+              </div>
+            ))}
           </div>
-        ),
-      )}
+        ))}
+        {(["top", "bottom"] as const).map((edge) => (
+          <div key={edge} className="island-band" ref={piece(`band.${edge}`)}>
+            {(["left", "right"] as const).map((side) => (
+              <div key={side} className={`island-half island-half-${side}`}>
+                <div
+                  className="island-body kd-glass"
+                  data-edge={edge}
+                  ref={piece(`${edge}.${side}`)}
+                />
+              </div>
+            ))}
+          </div>
+        ))}
+      </div>
+      <div className="island-ghost kd-glass kd-glass-drop" ref={ghost} />
+      <div className="island-clip" ref={clip}>
+        {LEVELS.map((each) =>
+          KINDS.map((kindOf) =>
+            contents[each][kindOf] === null ? null : (
+              <div
+                key={`${each}.${kindOf}`}
+                className="island-content"
+                data-level={each}
+                data-kind={kindOf}
+                data-live={level === each && kind === kindOf}
+                data-playing={kindOf === "music" ? view?.playing : undefined}
+                aria-hidden={!(level === each && kind === kindOf)}
+                ref={(element) => {
+                  layers.current[each][kindOf] = element;
+                }}
+              >
+                {contents[each][kindOf]}
+              </div>
+            ),
+          ),
+        )}
+      </div>
       <span className="island-status" role="status" aria-live="polite">
         {announce}
       </span>

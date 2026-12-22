@@ -1,20 +1,26 @@
 //! The Island (docs: the spec-island-2 branch's docs/island-2.md, Figma
 //! "Island 2.0" 729:74138): one glass surface at the top centre of the
-//! work area that shows what is live. Part 1 brings the window and the
-//! compact level of Music and Timer.
+//! work area that shows what is live, and opens to its controls when the
+//! pointer rests on it.
 //!
 //! The window is made once the dock is placed and stays warm, hidden, so
 //! a live state never waits for a web view. The page says when something
 //! is live (`live`); the window shows without taking activation, and
 //! hides again once nothing is, or while a full-screen app is in front.
-//! It is click-through for now: the compact level has nothing to press,
-//! and a click on the Island must never land on nothing. The hover and
-//! panel levels bring a hit shape of their own.
+//!
+//! The window is larger than the Island (the page draws the surface, its
+//! shadow, and the surface grown to its hover level), so it lets the
+//! pointer through: a click beside the Island must never land on nothing.
+//! Only while the pointer is on the surface itself does the window take
+//! it. `kaleo_core::island` holds that rule; a sensor the app gives the
+//! Island (`watch_pointer`) watches the surface meanwhile. Without one
+//! the Island only shows, as it did before it had controls.
 
 use std::cell::RefCell;
 
 use kaleo_core::appbar::Rect;
-use kaleo_core::win::{monitor, popup};
+use kaleo_core::island::{Hold, Part, Pointer, Sensor, meeting_link, on_screen};
+use kaleo_core::win::{apps::shell, monitor, popup};
 use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize};
 use tauri_specta::Event;
 use tracing::{info, warn};
@@ -24,10 +30,11 @@ use crate::ipc::IslandShown;
 
 pub const LABEL: &str = "island";
 
-/// The window, in DIP: room for the widest compact state and its shadow
-/// (0 12 32 under a 44 px pill). The page draws the pill at its top.
+/// The window, in DIP (src/island/shape.ts keeps the same numbers): room
+/// for the tallest hover level (Music, 380 x 108) and the glass shadow
+/// under it (0 12 32). The page draws the surface at its top centre.
 const WIDTH: f64 = 480.0;
-const HEIGHT: f64 = 104.0;
+const HEIGHT: f64 = 160.0;
 /// The pill's top: 16 below the work area's top edge (Figma's boards), or
 /// 12 below a dock on the top edge ("The Island sits under the dock, 12
 /// below it").
@@ -43,6 +50,22 @@ struct State {
     live: bool,
     fullscreen: bool,
     shown: bool,
+    /// The window on screen, in physical pixels: left, top, width, height.
+    frame: Option<(i32, i32, i32, i32)>,
+    /// The surface's parts as the page last gave them (physical pixels
+    /// from the window's top left).
+    parts: Vec<Part>,
+    pointer: Pointer,
+    /// Watches the surface while the window lets the pointer through.
+    sensor: Option<Box<dyn Sensor>>,
+    /// Tells the page the pointer came onto the surface.
+    #[allow(
+        dead_code,
+        reason = "read by pointer_entered, which the lead's sensor calls (docs/island-hover.md)"
+    )]
+    came: Option<fn(&AppHandle, bool)>,
+    /// The window takes the pointer now.
+    taking: bool,
 }
 
 thread_local! {
@@ -122,6 +145,120 @@ fn place(app: &AppHandle) {
     if let Err(err) = window.set_position(PhysicalPosition::new(x, y)) {
         warn!(%err, "island: not placed");
     }
+    // The surface's parts moved with the window.
+    let hold = with(|state| {
+        state.frame = Some((x, y, width, height));
+        let parts = on_screen(&state.parts, x, y, width, height);
+        state.pointer.moved(parts)
+    });
+    if let Some(hold) = hold {
+        apply(app, hold);
+    }
+}
+
+/// The app's sensor for the Island's pointer, and how the page is told
+/// the pointer came. Called once at start-up, before the window is made.
+#[allow(
+    dead_code,
+    reason = "called by the island_hit command and the app's start-up, which the lead adds (docs/island-hover.md)"
+)]
+pub fn watch_pointer(sensor: Box<dyn Sensor>, came: fn(&AppHandle, bool)) {
+    with(|state| {
+        state.sensor = Some(sensor);
+        state.came = Some(came);
+    });
+}
+
+/// The page's word: the surface covers `parts` (physical pixels from the
+/// window's top left; none while nothing shows) and the pointer is on it
+/// (`inside`) or not.
+#[allow(
+    dead_code,
+    reason = "called by the island_hit command and the app's start-up, which the lead adds (docs/island-hover.md)"
+)]
+pub fn hit(parts: Vec<Part>, inside: bool) {
+    let Some((app, hold)) = with(|state| {
+        let app = state.app.clone()?;
+        let (left, top, width, height) = state.frame?;
+        let on = on_screen(&parts, left, top, width, height);
+        state.parts = parts;
+        Some((app, state.pointer.hit(on, inside)))
+    })
+    .flatten() else {
+        return;
+    };
+    apply(&app, hold);
+}
+
+/// The sensor saw the pointer come onto the surface (`pressed`: with a tap
+/// or a click): the window takes it, and the page is told, so it can open
+/// for a tap it did not see, and give the pointer back if it never sees
+/// it (it left again at once).
+#[allow(
+    dead_code,
+    reason = "called by the island_hit command and the app's start-up, which the lead adds (docs/island-hover.md)"
+)]
+pub fn pointer_entered(pressed: bool) {
+    let Some((app, hold, came)) = with(|state| {
+        let app = state.app.clone()?;
+        Some((app, state.pointer.entered(), state.came))
+    })
+    .flatten() else {
+        return;
+    };
+    let taking = hold == Hold::Taking;
+    apply(&app, hold);
+    if taking && let Some(came) = came {
+        came(&app, pressed);
+    }
+}
+
+/// The Next event's Join: opens a meeting's link in the default browser
+/// or app. Anything but a plain `https://` address is refused.
+#[allow(
+    dead_code,
+    reason = "called by the island_open_link command, which the lead adds (docs/island-hover.md)"
+)]
+pub fn open_link(link: &str) {
+    let Some(link) = meeting_link(link).map(str::to_owned) else {
+        // The link itself stays out of the log: it can hold a meeting's key.
+        warn!("island: a link that is not a plain https address was not opened");
+        return;
+    };
+    // Off the calling thread: the shell can take a moment.
+    std::thread::spawn(move || {
+        if let Err(err) = shell::open(&link, None, false) {
+            warn!(%err, "island: the meeting link was not opened");
+        }
+    });
+}
+
+/// Makes the window and the sensor do what `hold` says.
+fn apply(app: &AppHandle, hold: Hold) {
+    // The sensor is taken out while it is called: arming it moves a
+    // window, and nothing it sends back may find this state borrowed.
+    let Some((sensor, was)) = with(|state| (state.sensor.take(), state.taking)) else {
+        return;
+    };
+    let Some(mut sensor) = sensor else {
+        // No sensor: the window lets the pointer through, as it always has.
+        return;
+    };
+    let taking = hold == Hold::Taking;
+    match &hold {
+        Hold::Watching(parts) => sensor.arm(parts),
+        Hold::Through | Hold::Taking => sensor.disarm(),
+    }
+    if taking != was
+        && let Some(window) = app.get_webview_window(LABEL)
+        && let Err(err) = window.set_ignore_cursor_events(!taking)
+    {
+        warn!(%err, taking, "island: the pointer was not handed over");
+    }
+    with(|state| {
+        state.sensor = Some(sensor);
+        state.taking = taking;
+    });
 }
 
 fn create(app: &AppHandle) {
@@ -183,9 +320,14 @@ fn refresh() {
         popup::hide(hwnd);
         info!("island: hidden");
     }
-    if let Some(Some(app)) = with(|state| state.app.clone())
-        && let Err(err) = IslandShown(show).emit_to(&app, LABEL)
-    {
+    let Some(Some(app)) = with(|state| state.app.clone()) else {
+        return;
+    };
+    // Hidden, nothing takes or watches the pointer.
+    if let Some(hold) = with(|state| state.pointer.shown(show)) {
+        apply(&app, hold);
+    }
+    if let Err(err) = IslandShown(show).emit_to(&app, LABEL) {
         warn!(%err, "island: the page was not told it shows");
     }
 }
