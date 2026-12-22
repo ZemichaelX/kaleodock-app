@@ -90,6 +90,11 @@ pub enum WidgetKind {
     NetlifyDeploys,
 }
 
+/// Netlify's client ID for the app, from the build's environment.
+const fn netlify_client() -> Option<&'static str> {
+    option_env!("KALEO_NETLIFY_CLIENT_ID")
+}
+
 impl WidgetKind {
     /// What the widget is called in menus and by Narrator.
     #[must_use]
@@ -221,12 +226,22 @@ impl WidgetKind {
             )
     }
 
-    /// Whether the menu and the widget library offer it. Vercel deploys is
-    /// built but stays out until Vercel approves a sign-in for the app
-    /// (docs/third-party-data.md).
+    /// Whether the menu and the widget library offer it, in this build.
     #[must_use]
-    pub const fn offered(self) -> bool {
-        !matches!(self, Self::VercelDeploys)
+    pub fn offered(self) -> bool {
+        self.offered_with(netlify_client())
+    }
+
+    /// Vercel deploys is hidden until after launch: its sign-in needs a
+    /// server-side exchange we haven't built. Netlify deploys is hidden in
+    /// a build without the app's client ID, where nobody could sign in.
+    fn offered_with(self, netlify_client: Option<&str>) -> bool {
+        match self {
+            Self::VercelDeploys => false,
+            // A repository variable that isn't set reaches the build empty.
+            Self::NetlifyDeploys => netlify_client.is_some_and(|id| !id.is_empty()),
+            _ => true,
+        }
     }
 
     /// Every kind, in the order menus list them.
@@ -758,12 +773,22 @@ mod tests {
     }
 
     #[test]
-    fn only_vercel_deploys_is_held_back() {
-        let held: Vec<WidgetKind> = WidgetKind::ALL
-            .into_iter()
-            .filter(|kind| !kind.offered())
-            .collect();
-        assert_eq!(held, [WidgetKind::VercelDeploys]);
+    fn vercel_is_held_back_and_netlify_without_its_client_id() {
+        let held = |client: Option<&str>| -> Vec<WidgetKind> {
+            WidgetKind::ALL
+                .into_iter()
+                .filter(|kind| !kind.offered_with(client))
+                .collect()
+        };
+        let both = [WidgetKind::VercelDeploys, WidgetKind::NetlifyDeploys];
+        assert_eq!(held(None), both);
+        assert_eq!(held(Some("")), both);
+        assert_eq!(held(Some("an-id")), [WidgetKind::VercelDeploys]);
+
+        // This build goes by the ID it was made with.
+        for kind in WidgetKind::ALL {
+            assert_eq!(kind.offered(), kind.offered_with(netlify_client()));
+        }
     }
 
     #[test]
