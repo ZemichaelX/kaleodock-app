@@ -4,25 +4,22 @@ use std::io::Read as _;
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock, PoisonError, mpsc};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use kaleo_core::settings::SettingsStore;
-use kaleo_core::update::{GUARD_ARG, Outcome, Patience, Updates, guard};
+use kaleo_core::update::{GUARD_ARG, LOOK_EVERY, Outcome, Patience, Updates, guard};
 use tauri::{AppHandle, Url};
-use tauri_plugin_updater::UpdaterExt;
 use tauri_specta::Event;
 use tokio::sync::Notify;
 use tokio::time::{Instant, sleep, timeout_at};
 use tracing::{error, info, warn};
 
-use super::{UpdateChanged, UpdateFailure, UpdatePhase, UpdateView};
+use super::{UpdateChanged, UpdateFailure, UpdatePhase, UpdateView, request};
 
 const CURRENT: &str = env!("CARGO_PKG_VERSION");
 /// Well clear of a sign-in, when everything starts at once. As long after
 /// "Check for updates" is turned on, in case it was only tried out.
 const FIRST_LOOK: Duration = Duration::from_mins(2);
-const EVERY: Duration = Duration::from_hours(24);
-const MANIFEST_WITHIN: Duration = Duration::from_secs(30);
 const DOWNLOAD_WITHIN: Duration = Duration::from_mins(20);
 /// How long the guard waits for the dock's process to be gone. Its quit
 /// takes 2 s, and 3 more behind a hung Explorer.
@@ -39,13 +36,11 @@ static TURNED_ON: Notify = Notify::const_new();
 fn source() -> Option<(Url, &'static str)> {
     let url = option_env!("KALEO_UPDATE_URL").filter(|url| !url.is_empty())?;
     let key = option_env!("KALEO_UPDATE_PUBLIC_KEY").filter(|key| !key.is_empty())?;
-    match Url::parse(url) {
-        Ok(url) if url.scheme() == "https" => Some((url, key)),
-        _ => {
-            warn!("update: KALEO_UPDATE_URL isn't an https address, so updates are off");
-            None
-        }
+    let address = request::address(url);
+    if address.is_none() {
+        warn!("update: KALEO_UPDATE_URL isn't a plain https address, so updates are off");
     }
+    Some((address?, key))
 }
 
 fn updates() -> Updates {
@@ -92,7 +87,8 @@ pub fn ready() -> Option<String> {
     source().and_then(|_| updates().ready(CURRENT))
 }
 
-/// Looks two minutes from now and then once a day, while the setting is on.
+/// Looks by itself from two minutes from now on, while the setting is on, and
+/// at most once a day however often the dock starts.
 pub fn start(app: &AppHandle) {
     let _ = APP.set(app.clone());
     tauri::async_runtime::spawn(async {
@@ -108,31 +104,62 @@ pub fn start(app: &AppHandle) {
                 next = next.min(Instant::now() + FIRST_LOOK);
                 continue;
             }
-            let on = tauri::async_runtime::spawn_blocking(looks_by_itself)
+            let wait = tauri::async_runtime::spawn_blocking(wait_to_look)
                 .await
-                .unwrap_or(false);
-            if on {
+                .unwrap_or(LOOK_EVERY);
+            if wait.is_zero() {
                 look().await;
             }
-            next = Instant::now() + EVERY;
+            next = Instant::now() + if wait.is_zero() { LOOK_EVERY } else { wait };
         }
     });
 }
 
-/// "Check for updates" was turned on: the next look is two minutes away, not
-/// up to a day.
+/// "Check for updates" was turned on: if a look is due, it is two minutes
+/// away.
 pub fn turned_on() {
     TURNED_ON.notify_one();
 }
 
-fn looks_by_itself() -> bool {
-    SettingsStore::in_dir(&taskbar_guard::paths::data_dir())
+fn now_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .ok()
+        .and_then(|now| i64::try_from(now.as_millis()).ok())
+        .unwrap_or(0)
+}
+
+/// How long until the app may look by itself; zero: now, and that is noted.
+fn wait_to_look() -> Duration {
+    let on = SettingsStore::in_dir(&taskbar_guard::paths::data_dir())
         .read()
-        .is_ok_and(|settings| settings.updates.check)
+        .is_ok_and(|settings| settings.updates.check);
+    if !on {
+        return LOOK_EVERY;
+    }
+    let now = now_ms();
+    let wait = updates().until_next_look(now);
+    if wait.is_zero()
+        && let Err(err) = updates().looked(now)
+    {
+        // The next start wouldn't know of it, and would look again.
+        warn!(%err, "update: no look, since it can't be noted");
+        return LOOK_EVERY;
+    }
+    wait
+}
+
+/// "Check now". It counts as the day's look.
+pub async fn look_now() {
+    let noted = tauri::async_runtime::spawn_blocking(|| updates().looked(now_ms())).await;
+    if let Ok(Err(err)) = noted {
+        warn!(%err, "update: this look isn't noted");
+    }
+    look().await;
 }
 
 /// Looks for a newer version, and downloads it if there is one.
-pub async fn look() {
+async fn look() {
     let Some((url, key)) = source() else {
         return;
     };
@@ -161,15 +188,7 @@ async fn fetch(
     url: Url,
     key: &'static str,
 ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
-    let found = app
-        .updater_builder()
-        .pubkey(key)
-        .endpoints(vec![url])?
-        .header("User-Agent", "KaleoDock")?
-        .timeout(MANIFEST_WITHIN)
-        .build()?
-        .check()
-        .await?;
+    let found = request::updater(app, url, key)?.check().await?;
     let Some(mut update) = found else {
         info!("update: this is the latest version");
         return Ok(false);

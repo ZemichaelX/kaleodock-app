@@ -1,4 +1,4 @@
-//! Auto-update: a quiet look after a start and once a day, a download in the
+//! Auto-update: a quiet look at most once a day, a download in the
 //! background, and a restart only when the user asks. How an update is checked,
 //! installed and undone is `kaleo_core::update`; this is the app's side.
 //!
@@ -14,6 +14,8 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri_specta::Event;
 
+#[cfg(windows)]
+mod request;
 #[cfg(windows)]
 mod win;
 #[cfg(windows)]
@@ -82,7 +84,7 @@ pub async fn read_update() -> UpdateView {
 #[specta::specta]
 pub async fn check_update() {
     #[cfg(windows)]
-    win::look().await;
+    win::look_now().await;
 }
 
 /// "Restart to update".
