@@ -13,7 +13,7 @@ CLAUDE.md, docs/decisions.md and docs/app-kickoff.md bind every lane. This file 
    - merge `next` into your branch (a merge, not a rebase or force-push);
    - the fast tier is green on the PR (Checks, the Windows build and installer, and the smoke test);
    - the PR description has the installer link (the `kaleo-dock-installer` artifact of the PR's run) and a short how-to-test: what to click, what should happen, what to try that might break it.
-5. The lead merges it into `next` when the fast tier is green and it follows this file and CLAUDE.md. It then runs the full tier on `next`. If your PR breaks the full tier, the lead fixes it or reverts it and tells you why.
+5. The lead merges it into `next` when the fast tier is green and it follows this file and CLAUDE.md, in batches a few times a day (each push to `next` restarts the full tier, which takes hours). A PR whose own code needs its shared-file request can't pass the fast tier alone; the lead then lands both together after running every check locally. It then runs the full tier on `next`. If your PR breaks the full tier, the lead fixes it or reverts it and tells you why.
 6. Nobody merges into `main` but the owner.
 
 ## Shared files: only the lead changes these

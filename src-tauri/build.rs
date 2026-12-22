@@ -40,6 +40,8 @@ const COMMANDS: &[&str] = &[
     "search_cities",
     "widgets_take_keyboard",
     "copy_text",
+    "set_rings",
+    "hush",
     "island_live",
     "read_minutes_to_full",
     "open_dock_widget_menu",

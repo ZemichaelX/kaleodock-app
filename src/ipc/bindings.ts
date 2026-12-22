@@ -358,6 +358,13 @@ export const commands = {
 	/**  Puts a widget's text (a result, a colour) on the clipboard. */
 	copyText: (text: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("copy_text", { text }, options),
 	/**
+	 *  The rings a widget has coming (Alarm, Timer), in place of the ones it
+	 *  had. Rung here because the page sleeps while nobody can see it.
+	 */
+	setRings: (widget: number, rings: RingView[], options?: InvokeOptions) => __TAURI_INVOKE<void>("set_rings", { widget, rings }, options),
+	/**  Stops the alarm that is ringing. */
+	hush: (options?: InvokeOptions) => __TAURI_INVOKE<void>("hush", undefined, options),
+	/**
 	 *  A right-click on a widget's tile in the dock (or the menu key on it):
 	 *  "Unpin from dock", beside the tile (`anchor`, in the dock window).
 	 */
@@ -1583,6 +1590,14 @@ export type RecycleBinView_Serialize = {
 	latest: BinFileView[],
 };
 
+/**  A sound a widget has coming. */
+export type RingView = {
+	/**  Milliseconds since 1970. */
+	at: number | null,
+	/**  Over and over until it is stopped; otherwise once. */
+	alarm: boolean,
+};
+
 /**  An app in Start search's results. */
 export type SearchApp = {
 	/**
@@ -1947,7 +1962,7 @@ export type WeatherView_Serialize = {
 };
 
 /**  A widget kind, as the UI sees it. */
-export type WidgetKind = "date" | "analogClock" | "weekNumber" | "memory" | "cpu" | "battery" | "keepAwake" | "stopwatch" | "recycleBin" | "nowPlaying" | "focus" | "weather" | "nextEvent" | "timer" | "worldClock" | "calculator" | "unitConverter";
+export type WidgetKind = "date" | "analogClock" | "weekNumber" | "memory" | "cpu" | "battery" | "keepAwake" | "stopwatch" | "recycleBin" | "nowPlaying" | "focus" | "weather" | "nextEvent" | "timer" | "worldClock" | "calculator" | "unitConverter" | "clock" | "alarm" | "sun" | "timeUntil" | "timeZones" | "trip";
 
 /**  A widget size: S 164 x 164, M 344 x 164, L 344 x 344 (DIP). */
 export type WidgetSize = "S" | "M" | "L";
