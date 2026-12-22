@@ -45,9 +45,7 @@ What the app carries or fetches that someone else made, and the terms.
 - The REST API at api.vercel.com, with a token the user makes in their own Vercel account and pastes. Read: teams, projects, and a project's latest deployments. The app only reads.
 - Vercel has no read-only kind of token. A token can be held to one team or project and given an end date; the Connect card asks for one held to a team.
 - Terms: Vercel's API terms have a line against developers who ask users for their tokens. Here the token goes from the user's PC to Vercel only and never reaches us, but the owner decided on 22 Dec 2026 not to ask for one. Terms, limits (500 requests a minute) and the sign-in pages below were read through a search engine's excerpts on 22 Dec 2026.
-- Not offered for now: the menu and the widget library leave it out (`WidgetKind::offered`), so nothing here goes online. It needs a sign-in, and each one needs Vercel's approval or a server of ours:
-  - Sign in with Vercel (vercel.com/docs/sign-in-with-vercel): works for an app without a secret, with PKCE. Its permission to read projects and deployments is in private beta.
-  - A Vercel integration (vercel.com/docs/integrations/create-integration): trading the code for a token needs the integration's client secret, which an app on the user's PC can't keep. Vercel's pages also say it can be shared once it is approved.
+- Hidden until after launch, by the owner's choice: the menu and the widget library leave it out (`WidgetKind::offered`), so nothing here goes online. Its sign-in needs a server-side exchange we haven't built: a Vercel integration (vercel.com/docs/integrations/create-integration) trades the code for a token with a client secret, which an app on the user's PC can't keep.
 - Asked only while the widget can be seen: deployments every 2 minutes, every 30 seconds while one is running; projects at most every 10 minutes, until one is picked or while the user picks. After a refusal the wait doubles; `Retry-After` and `X-RateLimit-Reset` are kept to.
 - What is sent: the token, to Vercel only, and the project's and team's IDs. A User-Agent with product contacts only.
 - The token is kept in Windows Credential Manager as `KaleoDock/vercel/token`, and deleted on Disconnect and on uninstall.
@@ -57,6 +55,7 @@ What the app carries or fetches that someone else made, and the terms.
 
 - The REST API at api.netlify.com, after a sign-in in the browser. Read: the user's sites, and a site's latest deploys. The app only reads.
 - Signing in: the way Netlify's own command line does it. The app asks for a ticket with its public client ID (the build variable `KALEO_NETLIFY_CLIENT_ID`), the user says yes on app.netlify.com, and the app trades the ticket for a token. No client secret, no server on the PC. Netlify documents no PKCE; its redirect to localhost would put the token in an address.
+- A build without that client ID hides the widget (`WidgetKind::offered`): not listed, and it can't be added.
 - Netlify's tokens have no scopes: one can do what the user can.
 - Asked only while the widget can be seen: deploys every 2 minutes, every 30 seconds while one is running; sites at most every 10 minutes. During a sign-in the ticket is looked at every 3 seconds, for 10 minutes at most. After a refusal the wait doubles.
 - What is sent: the token, to Netlify only, and the site's ID. A User-Agent with product contacts only.
