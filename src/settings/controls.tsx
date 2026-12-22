@@ -24,10 +24,13 @@ export function Rows({ children }: { children: ReactNode }) {
 export function Row({
   title,
   text,
+  live = false,
   control,
 }: {
   title: string;
   text: string;
+  /** The text answers what the control was asked, so it is read out. */
+  live?: boolean;
   control: (names: { labelledby: string; describedby: string }) => ReactNode;
 }) {
   const id = useId();
@@ -38,7 +41,11 @@ export function Row({
         <p className="kd-set-row-title" id={names.labelledby}>
           {title}
         </p>
-        <p className="kd-set-caption" id={names.describedby}>
+        <p
+          className="kd-set-caption"
+          id={names.describedby}
+          role={live ? "status" : undefined}
+        >
           {text}
         </p>
       </div>
@@ -150,6 +157,7 @@ export function Button({
   icon,
   primary = false,
   disabled = false,
+  label,
   describedby,
   onClick,
 }: {
@@ -157,6 +165,8 @@ export function Button({
   icon?: KitIconName;
   primary?: boolean;
   disabled?: boolean;
+  /** What Narrator reads instead of the button's own text. */
+  label?: string;
   describedby?: string;
   onClick: () => void;
 }) {
@@ -166,6 +176,7 @@ export function Button({
       className="kd-set-button"
       data-primary={primary || undefined}
       disabled={disabled}
+      aria-label={label}
       aria-describedby={describedby}
       onClick={onClick}
     >

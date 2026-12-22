@@ -54,8 +54,58 @@ pub enum Pressed {
 
 type OnPress = Box<dyn Fn(Pressed)>;
 
-/// Told to the hook thread: install the hook again, in front.
+/// Told to the hook thread: install the hook again, in front. The reason
+/// goes in `wParam` ([`Rearm::code`]).
 const REARM: u32 = WM_APP + 1;
+
+/// Why the hook is installed again ([`KeyHook::rearm`]). Windows removes a
+/// low-level hook that answers late without telling the program, most
+/// often around sleep, the lock screen and a busy machine; every job the
+/// hook does (the shortcuts, and masking a Windows key's release so Start
+/// stays shut) would stay off until the next reinstall.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Rearm {
+    /// The dock took the keyboard (Win+T, Win+B, Win+N's menu, Win+Alt+D).
+    KeysToDock,
+    /// Back from sleep.
+    Resumed,
+    /// The session was unlocked.
+    Unlocked,
+    /// The displays changed, or the display came back on.
+    DisplayChanged,
+}
+
+impl Rearm {
+    const fn code(self) -> usize {
+        match self {
+            Self::KeysToDock => 1,
+            Self::Resumed => 2,
+            Self::Unlocked => 3,
+            Self::DisplayChanged => 4,
+        }
+    }
+
+    /// How the log says it.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::KeysToDock => "the dock took the keyboard",
+            Self::Resumed => "resume",
+            Self::Unlocked => "unlock",
+            Self::DisplayChanged => "display change",
+        }
+    }
+
+    const fn from_code(code: usize) -> Option<Self> {
+        match code {
+            1 => Some(Self::KeysToDock),
+            2 => Some(Self::Resumed),
+            3 => Some(Self::Unlocked),
+            4 => Some(Self::DisplayChanged),
+            _ => None,
+        }
+    }
+}
 /// The hook in place now (0: none). The hook thread swaps it on
 /// [`KeyHook::rearm`]; dropping [`KeyHook`] takes it out.
 static HOOK: AtomicIsize = AtomicIsize::new(0);
@@ -131,12 +181,14 @@ impl KeyHook {
     /// that reaching Windows without the hook seeing it. Done on the hook
     /// thread between key events, so no key is seen twice or missed, and
     /// what the hook knows of the held keys carries over.
-    pub fn rearm(&self) {
+    pub fn rearm(&self, why: Rearm) {
         // SAFETY: posting to the hook thread's own queue, made before it
         // reported in.
-        if let Err(err) = unsafe { PostThreadMessageW(self.thread_id, REARM, WPARAM(0), LPARAM(0)) }
-        {
-            warn!(%err, "shortcuts: the hook was not put back in front");
+        let posted =
+            unsafe { PostThreadMessageW(self.thread_id, REARM, WPARAM(why.code()), LPARAM(0)) };
+        if let Err(err) = posted {
+            let why = why.as_str();
+            warn!(%err, why, "shortcuts: the hook was not put back in front");
         }
     }
 }
@@ -206,7 +258,7 @@ fn run(on_press: OnPress, tell: &mpsc::Sender<Option<u32>>) {
     // SAFETY: `msg` is a valid out-pointer; this thread's own queue.
     while unsafe { GetMessageW(&raw mut msg, None, 0, 0) }.as_bool() {
         if msg.message == REARM {
-            rearm(module);
+            rearm(module, Rearm::from_code(msg.wParam.0));
             continue;
         }
         // The answer timer's WM_TIMER runs its procedure from here.
@@ -225,14 +277,21 @@ fn run(on_press: OnPress, tell: &mpsc::Sender<Option<u32>>) {
 /// On the hook thread: the new hook goes in before the old one comes out,
 /// and no key event is delivered in between (only `GetMessageW` delivers
 /// them), so none is seen twice or missed.
-fn rearm(module: Option<HINSTANCE>) {
+fn rearm(module: Option<HINSTANCE>, why: Option<Rearm>) {
     match hook_in(module) {
         Ok(hook) => match HOOK.swap(hook.0 as isize, Ordering::SeqCst) {
             // Taken out meanwhile (the app is ending): this one goes too.
             0 => hook_out(HOOK.swap(0, Ordering::SeqCst)),
-            old => hook_out(old),
+            old => {
+                hook_out(old);
+                let why = why.map_or("unknown", Rearm::as_str);
+                info!(why, "shortcuts: the keyboard hook is reinstalled, in front");
+            }
         },
-        Err(err) => warn!(%err, "shortcuts: the hook was not put back in front"),
+        Err(err) => {
+            let why = why.map_or("unknown", Rearm::as_str);
+            warn!(%err, why, "shortcuts: the hook was not put back in front");
+        }
     }
 }
 

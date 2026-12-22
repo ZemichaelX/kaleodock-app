@@ -98,7 +98,7 @@ fn focus_dock(app: &AppHandle) {
         warn!(%err, "shortcut: could not focus the dock");
         return;
     }
-    rearm_keys();
+    rearm_keys(shortcut_keys::Rearm::KeysToDock);
     if let Err(err) = FocusApps.emit_to(app, dock::LABEL) {
         warn!(%err, "shortcut: could not tell the dock");
     }
@@ -203,15 +203,17 @@ fn pressed(app: &AppHandle, shortcut: Shortcut) {
     }
 }
 
-/// The keyboard hook goes back in front (`KeyHook::rearm`), once the dock
-/// has the keyboard.
-fn rearm_keys() {
+/// The keyboard hook is installed again, in front (`KeyHook::rearm`): once
+/// the dock has the keyboard, and after the moments Windows most often
+/// drops a hook (sleep, the lock screen, a display change). Logged with
+/// `why`.
+pub fn rearm_keys(why: shortcut_keys::Rearm) {
     if let Some(hook) = KEYS
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .as_ref()
     {
-        hook.rearm();
+        hook.rearm(why);
     }
 }
 
@@ -235,7 +237,7 @@ fn keys_to_dock(app: &AppHandle, to: KeysTo) {
     // With the dock's page holding the keyboard, a later Windows-key press
     // reached Windows unseen by the hook (CI, Win+T twice): the hook goes
     // back in front of anything installed since.
-    rearm_keys();
+    rearm_keys(shortcut_keys::Rearm::KeysToDock);
     if let Err(err) = KeysToDock(to).emit_to(app, dock::LABEL) {
         warn!(%err, "shortcuts: could not tell the dock");
     }

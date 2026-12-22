@@ -229,6 +229,7 @@ const COMMANDS: &[&str] = &[
     "open_license",
     "read_library",
     "add_from_library",
+    "remove_waiting",
     "read_update",
     "check_update",
     "restart_to_update",

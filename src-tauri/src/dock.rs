@@ -497,22 +497,7 @@ pub fn start(
         slide_count: 0,
         holding: None,
     }));
-    let quitting = app.clone();
-    shell_window::attach(
-        hwnd,
-        Box::new(move |event| {
-            // Outside the dock's own borrow: the exit takes the dock.
-            if event == ShellEvent::QuitNow {
-                quit_from_window(&quitting);
-            } else {
-                with_dock(|dock| dock.on_shell_event(event));
-            }
-        }),
-    )
-    .map_err(|err| tauri::Error::Anyhow(err.into()))?;
-    if !shell_window::watch_screen(hwnd) {
-        warn!("memory: the lock screen or the display may go unheard");
-    }
+    hear_shell(app, hwnd)?;
     crate::recycle::start(app);
 
     #[cfg(feature = "bench")]
@@ -584,6 +569,44 @@ fn watch_settings(app: AppHandle) -> std::io::Result<()> {
 /// Takes the dock down: gives the taskbar's shortcuts back to Windows,
 /// unhooks, gives the band back. Called on exit, before the taskbar is
 /// restored.
+/// The dock's window hears the shell's events: the dock handles them, but a
+/// quit from the window and the key hook's reinstall come first, outside
+/// the dock's own borrow (the exit takes the dock; a busy dock mustn't
+/// skip the reinstall).
+fn hear_shell(app: &AppHandle, hwnd: HWND) -> tauri::Result<()> {
+    let quitting = app.clone();
+    shell_window::attach(
+        hwnd,
+        Box::new(move |event| {
+            if event == ShellEvent::QuitNow {
+                quit_from_window(&quitting);
+                return;
+            }
+            if let Some(why) = rearm_for(event) {
+                crate::shortcut::rearm_keys(why);
+            }
+            with_dock(|dock| dock.on_shell_event(event));
+        }),
+    )
+    .map_err(|err| tauri::Error::Anyhow(err.into()))?;
+    if !shell_window::watch_screen(hwnd) {
+        warn!("memory: the lock screen or the display may go unheard");
+    }
+    Ok(())
+}
+
+/// After which shell events the keyboard hook is installed again: the
+/// moments Windows most often removes a low-level hook without a word.
+const fn rearm_for(event: ShellEvent) -> Option<kaleo_core::win::shortcut_keys::Rearm> {
+    use kaleo_core::win::shortcut_keys::Rearm;
+    match event {
+        ShellEvent::Resumed => Some(Rearm::Resumed),
+        ShellEvent::Locked(false) => Some(Rearm::Unlocked),
+        ShellEvent::DisplayChanged | ShellEvent::Display(true) => Some(Rearm::DisplayChanged),
+        _ => None,
+    }
+}
+
 /// The quit's event loop hasn't started the exit: the dock's window runs
 /// it instead (`crate::quit`). Any thread.
 pub fn quit_now<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {

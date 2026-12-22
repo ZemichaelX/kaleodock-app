@@ -150,8 +150,11 @@ export function whereabouts({ out }: LibraryView): {
 } {
   const docked = new Set(out.dock);
   return {
+    // One that waits for space on the desktop keeps its tile.
     dock: new Set(
-      out.items.filter((item) => docked.has(item.id)).map((item) => item.kind),
+      [...out.items, ...out.waiting]
+        .filter((item) => docked.has(item.id))
+        .map((item) => item.kind),
     ),
     desktop: new Set(out.items.map((item) => item.kind)),
   };
