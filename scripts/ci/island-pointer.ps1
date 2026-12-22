@@ -945,6 +945,46 @@ try {
     Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
     $installed = Find-InstalledDock
     Get-Process kaleo-dock, kaleo-dock-bench -ErrorAction SilentlyContinue | ForEach-Object { Start-Process -FilePath $installed -ArgumentList '--quit' -Wait }
+    if ($Lowered) {
+        # The installer's own launch. Its last page's "Launch Kaleo Dock"
+        # and the silent installer's /R both start the dock the same way
+        # (nsis_tauri_utils::RunAsUser, in src-tauri/nsis/installer.nsi):
+        # as the user's shell, not as the installer, so a dock started by
+        # an installer that was run as administrator is not elevated. The
+        # installer itself never asks for more rights (it installs for the
+        # current user). Here it is run by this elevated job with /R, and
+        # the dock it starts is looked at: its token must have no more
+        # rights than the shell's (Explorer's).
+        $offset = Get-LogLength
+        Start-Process -FilePath $Installer -ArgumentList '/S', '/R' -Wait
+        $launched = $null
+        try {
+            Wait-Until -TimeoutMs 40000 -What 'the dock the installer launched' -Condition {
+                (Get-Process kaleo-dock -ErrorAction SilentlyContinue) -and ((Read-LogSince $offset) -match 'dock_visible_ms=')
+            } | Out-Null
+            $launched = Get-Process kaleo-dock -ErrorAction SilentlyContinue | Select-Object -First 1
+        } catch { $failures.Add("the installer's launch (/R) did not start the dock: $($_.Exception.Message)") }
+        if ($null -ne $launched) {
+            $theirs = Get-Level $launched.Id
+            $shell = Get-Process explorer -ErrorAction SilentlyContinue | Select-Object -First 1
+            $shells = if ($shell) { Get-Level $shell.Id } else { $null }
+            $mine = Get-Level $PID
+            Note "The installer's launch: the dock it started runs at $($theirs.Name) integrity (0x$('{0:x}' -f $theirs.Level)) with $($theirs.Token). Explorer runs at $(if ($shells) { "$($shells.Name) integrity with $($shells.Token)" } else { 'an unknown level (not found)' }). This job, which ran the installer, runs at $($mine.Name) integrity with $($mine.Token)."
+            $dockElevated = $theirs.Token -eq 'an elevated token'
+            $shellElevated = $null -ne $shells -and $shells.Token -eq 'an elevated token'
+            if ($dockElevated -and -not $shellElevated) {
+                $failures.Add("the installer's launch started the dock elevated ($($theirs.Name) integrity) though the shell is not")
+            } elseif ($null -ne $shells -and $theirs.Level -gt $shells.Level) {
+                $failures.Add("the installer's launch started the dock at $($theirs.Name) integrity, above the shell's $($shells.Name)")
+            } elseif ($dockElevated) {
+                Note "Not judged here: on this runner the shell itself is elevated (Windows' account control is off), so a launch as the shell is elevated too. What a PC with account control on does is in the PR's how-to-test."
+            } else {
+                Note "The installer's launch started the dock without elevation."
+            }
+            Start-Process -FilePath $installed -ArgumentList '--quit' -Wait
+            Start-Sleep -Seconds 3
+        }
+    }
     if ($Gap) {
         # The calendar the dock reads at start: this branch's own file.
         $ref = if ($env:GITHUB_HEAD_REF) { $env:GITHUB_HEAD_REF } else { $env:GITHUB_REF_NAME }
