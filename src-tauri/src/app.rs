@@ -352,6 +352,13 @@ fn start_island(app: &tauri::AppHandle) {
     });
 }
 
+/// Loads the File shelf's links. Until the shelf has its tile, its flyout
+/// and its IPC, a change is only counted in the log.
+#[cfg(windows)]
+fn start_shelf(app: &tauri::AppHandle) {
+    crate::shelf::start(app, |_| tracing::debug!("shelf: changed"));
+}
+
 /// Starts Kaleo's own notifications, the bell's list and the toast. The
 /// toast's window never takes the pointer: a sensor of its own takes it
 /// on the toast only, and the toast's page is told what the pointer did.
@@ -509,6 +516,7 @@ fn build_and_run(
             crate::widgets::start(app.handle(), widgets);
             start_island(app.handle());
             start_notifications(app.handle());
+            start_shelf(app.handle());
             crate::calendar::start(app.handle());
             if let Err(err) = dock::start(app.handle(), setup_taskbar, dock_settings, watchdog) {
                 // No dock, after two tries. Windows' taskbar must not be
