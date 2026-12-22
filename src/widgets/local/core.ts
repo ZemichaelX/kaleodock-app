@@ -233,6 +233,56 @@ export interface Quiet {
 /** A page of Windows Settings; "wifi" is Windows' own list of networks. */
 export type SettingsLink = "display" | "nightLight" | "windowsUpdate" | "wifi" | "bluetooth" | "location" | "doNotDisturb";
 
+export type GameStore = "steam" | "epic" | "gog" | "xbox" | "other";
+
+export interface Game {
+  id: string;
+  name: string;
+  store: GameStore;
+  /** When it was last played; null when nobody knows. */
+  played: number | null;
+  installing: boolean;
+}
+
+/** A game played from one time to another. */
+export interface GameSession {
+  id: string;
+  name: string;
+  from: number;
+  to: number;
+}
+
+export interface Games {
+  /** The last played first. */
+  games: Game[];
+  /** Those of the last eight days, the oldest first. */
+  sessions: GameSession[];
+  /** The game that runs; its session is the last one, and its end the last time it was noted. */
+  playing: string | null;
+}
+
+/** A game's picture as a `data:` URL, or only its icon. */
+export interface GameArt {
+  url: string;
+  icon: boolean;
+}
+
+/** A game or an update that isn't all there yet. */
+export interface Download {
+  id: string;
+  name: string;
+  store: GameStore;
+  /** Not installed before. */
+  fresh: boolean;
+  runs: boolean;
+  paused: boolean;
+  /** Bytes; `wanted` is 0 when the store doesn't say. */
+  had: number;
+  wanted: number;
+  /** Bytes a second. */
+  speed: number | null;
+}
+
 /** What the local widgets ask of the core. Everything else they work out in the page. */
 export interface LocalCore {
   /** The widgets window takes the keyboard, so a field gets the typing. */
@@ -319,4 +369,15 @@ export interface LocalCore {
     read: () => Promise<AgendaView | null>;
     listen: (listener: (view: AgendaView | null) => void) => Promise<() => void>;
   };
+  /** The games on this PC. The times are kept only while a Game library or Session timer is on the desktop. */
+  games?: {
+    read: () => Promise<Games | null>;
+    listen: (listener: (games: Games | null) => void) => Promise<() => void>;
+    /** Null when there is none; the id "steam" is Steam itself. */
+    art: (id: string) => Promise<GameArt | null>;
+    start: (id: string) => void;
+  };
+  /** Opens a store's own app, on its downloads where it can. */
+  openStore?: (store: GameStore, downloads: boolean) => void;
+  readDownloads?: () => Promise<Download[] | null>;
 }

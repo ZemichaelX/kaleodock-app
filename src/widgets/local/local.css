@@ -2896,3 +2896,143 @@ button.kl-swatch:focus-visible {
   gap: 8px;
   padding: 10px 12px;
 }
+
+/* A game that can't be pressed says why, so it stays easy to read. */
+.kl-game:disabled,
+.kl-games > .kl-plain:disabled,
+.kl-game-rows > .kl-plain:disabled {
+  opacity: 1;
+}
+
+/* Games: the picture and the name are one button. */
+.kl-game {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  justify-content: space-between;
+  min-width: 0;
+}
+
+.kl-stack > .kl-cut {
+  max-width: 100%;
+}
+
+.kl-games {
+  display: grid;
+  flex: none;
+  gap: 7.33px;
+  grid-template-columns: repeat(4, 72px);
+}
+
+.kl[data-size="M"] .kl-games .kl-cover {
+  border-radius: var(--kd-radius-inner-s);
+}
+
+.kl-library > .kl-head {
+  min-height: 32px;
+}
+
+.kl.kl-library {
+  gap: 12px;
+}
+
+.kl-library > .kl-between > .kd-ibtn {
+  flex: none;
+}
+
+.kl-library .kl-cover {
+  border-radius: var(--kd-radius-inner-s);
+}
+
+.kl-stack.kl-game-rows {
+  align-items: stretch;
+}
+
+.kl-game-rows > .kl-plain {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+}
+
+.kl.kl-session {
+  gap: 8px;
+}
+
+.kl-session[data-size="L"] {
+  gap: 12px;
+}
+
+.kl-session-m {
+  flex: 1 0 0;
+}
+
+.kl-session-dial {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.kl-session-wells {
+  display: grid;
+  flex: none;
+  gap: 8px;
+  grid-template-columns: 1fr 1fr;
+}
+
+.kl-session-wells > .kl-well {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 6px;
+  height: 52px;
+  padding: 0 12px;
+}
+
+.kl-week-bars {
+  display: flex;
+  flex: none;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.kl-week-bars > span {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.kl-week-bar {
+  width: 100%;
+  border-radius: 6px;
+  background: var(--kd-fill-track);
+}
+
+.kl-week-bar[data-today] {
+  background: var(--kd-accent-mark);
+}
+
+.kl-download {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.kl-download > .kl-stack {
+  flex: 1 1 0;
+  gap: 8px;
+}
+
+.kl-download > .kl-stack > *,
+.kl-stack.kl-download-foot > * {
+  align-self: stretch;
+}
+
+.kl-scroll.kl-downloads {
+  gap: 16px;
+}
