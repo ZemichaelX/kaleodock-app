@@ -108,6 +108,9 @@ impl Now {
 pub(super) struct Follower {
     now: Mutex<Now>,
     wake: Condvar,
+    /// How many starts and stops were dealt with.
+    #[cfg(test)]
+    pub(super) turns: std::sync::atomic::AtomicU32,
 }
 
 impl Follower {
@@ -120,6 +123,8 @@ impl Follower {
                 line: None,
             }),
             wake: Condvar::new(),
+            #[cfg(test)]
+            turns: std::sync::atomic::AtomicU32::new(0),
         }
     }
 
@@ -229,12 +234,14 @@ impl Obs {
             let now = self.clock.now_ms();
             if turn == Ok(Turn::Started) {
                 started = Some(now);
-                continue;
-            }
-            // Stopped, or OBS closed with it.
-            if let Some(from) = started.take() {
+            } else if let Some(from) = started.take() {
+                // Stopped, or OBS closed with it.
                 self.longest.ended(now - from);
             }
+            #[cfg(test)]
+            self.follower
+                .turns
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             if turn.is_err() {
                 return;
             }

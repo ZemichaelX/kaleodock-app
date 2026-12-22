@@ -980,6 +980,9 @@ mod tests {
         }
 
         fn says(&self, state: &str) {
+            let turns = || self.obs.follower.turns.load(Ordering::SeqCst);
+            let before = turns();
+            let is_turn = matches!(state, "STARTED" | "STOPPED");
             let state = format!("OBS_WEBSOCKET_OUTPUT_{state}");
             let event = json!({ "op": 5, "d": {
                 "eventType": "StreamStateChanged", "eventIntent": 64,
@@ -988,8 +991,9 @@ mod tests {
             if let Some(follower) = lock(&self.fake.followers).last() {
                 assert!(follower.send(event).is_ok());
             }
-            // Heard before the clock moves on.
-            std::thread::sleep(std::time::Duration::from_millis(60));
+            // Heard before the clock moves on, however slow this PC is. The
+            // others change nothing, and come before the next in any case.
+            assert!(!is_turn || Self::soon(|| turns() > before));
         }
 
         fn kept(&self, longest_ms: i64) -> bool {
