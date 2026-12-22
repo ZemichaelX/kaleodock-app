@@ -1122,8 +1122,8 @@ function Test-TrayTiles {
 
 # --- Desktop widgets ---------------------------------------------------------
 
-# The desktop widgets (step 7) from a saved layout: Date and Analog clock at
-# S, M and L, shot over both wallpapers at 100% and 125%. Then what a shot
+# The desktop widgets (step 7) from a saved layout: Date, Analog clock and
+# Week number at S, M and L, shot over both wallpapers at 100% and 125%. Then what a shot
 # can't show: Narrator has each widget's name, a click away from the
 # widgets reaches the desktop and one on a widget reaches the widget, and
 # an app window over a widget stays over it when another widget is clicked.
@@ -1139,6 +1139,9 @@ function Test-Widgets {
             [pscustomobject]@{ id = 4; kind = 'analogClock'; size = 'S'; x = 24; y = 384 }
             [pscustomobject]@{ id = 5; kind = 'analogClock'; size = 'M'; x = 204; y = 384 }
             [pscustomobject]@{ id = 6; kind = 'analogClock'; size = 'L'; x = 924; y = 24 }
+            [pscustomobject]@{ id = 7; kind = 'weekNumber'; size = 'S'; x = 564; y = 384 }
+            [pscustomobject]@{ id = 8; kind = 'weekNumber'; size = 'M'; x = 744; y = 384 }
+            [pscustomobject]@{ id = 9; kind = 'weekNumber'; size = 'L'; x = 1104; y = 384 }
         )
     }
     $settings | Add-Member -NotePropertyName widgets -NotePropertyValue $layout -Force
@@ -1173,10 +1176,10 @@ function Test-Widgets {
                     $at = { param([int]$X, [int]$Y) [pscustomobject]@{ X = $area.Left + [int]($X * $scale); Y = $area.Top + [int]($Y * $scale) } }
                     Move-Pointer ($area.Right - 8) ($area.Bottom - 8)
                     Start-Sleep -Milliseconds 1500
-                    Save-Region $area.Left $area.Top ($area.Left + [int](1300 * $scale)) ($area.Top + [int](580 * $scale)) "$script:prefix-a-all"
+                    Save-Region $area.Left $area.Top ($area.Left + [int](1480 * $scale)) ($area.Top + [int](760 * $scale)) "$script:prefix-a-all"
 
                     $root = $Uia::FromHandle($hwnd)
-                    foreach ($name in 'Date widget', 'Analog clock widget') {
+                    foreach ($name in 'Date widget', 'Analog clock widget', 'Week number widget') {
                         $found = $root.FindAll($Tree::Descendants, (New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, $name)))
                         Assert ($found.Count -eq 3) "$script:prefix Narrator finds three named $name ($($found.Count))"
                     }
@@ -1196,7 +1199,7 @@ function Test-Widgets {
                         Send-Click $clockL.X $clockL.Y
                         Start-Sleep -Milliseconds 600
                         Assert ((Get-WindowAtPoint $dateM.X $dateM.Y) -eq $over) "$script:prefix a click on another widget leaves the app window in front"
-                        Save-Region $area.Left $area.Top ($area.Left + [int](1300 * $scale)) ($area.Top + [int](580 * $scale)) "$script:prefix-b-under-a-window"
+                        Save-Region $area.Left $area.Top ($area.Left + [int](1480 * $scale)) ($area.Top + [int](760 * $scale)) "$script:prefix-b-under-a-window"
                     }
                 } catch {
                     Assert $false "$script:prefix`: $($_.Exception.Message)"

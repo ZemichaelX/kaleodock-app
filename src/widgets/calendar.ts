@@ -63,17 +63,24 @@ function weekOneStart(year: number, rule: WeekRule): Day {
   return counts ? start : addDays(start, 7);
 }
 
+/** The year whose weeks `day`'s week counts in: 1 January 2027 can be in week 53 of 2026. */
+export function weekYear(day: Day, rule: WeekRule): number {
+  const start = serial(weekStart(day, rule));
+  if (start < serial(weekOneStart(day.year, rule))) return day.year - 1;
+  if (start >= serial(weekOneStart(day.year + 1, rule))) return day.year + 1;
+  return day.year;
+}
+
 /** The week number of `day` under `rule`: 1 to 53. */
 export function weekNumber(day: Day, rule: WeekRule): number {
   const start = serial(weekStart(day, rule));
-  let base = serial(weekOneStart(day.year, rule));
-  if (start < base) {
-    base = serial(weekOneStart(day.year - 1, rule));
-  } else {
-    const next = serial(weekOneStart(day.year + 1, rule));
-    if (start >= next) base = next;
-  }
+  const base = serial(weekOneStart(weekYear(day, rule), rule));
   return Math.floor((start - base) / 7) + 1;
+}
+
+/** How many weeks `year` has under `rule`: 52 or 53. */
+export function weeksInYear(year: number, rule: WeekRule): number {
+  return (serial(weekOneStart(year + 1, rule)) - serial(weekOneStart(year, rule))) / 7;
 }
 
 export function daysInYear(year: number): number {

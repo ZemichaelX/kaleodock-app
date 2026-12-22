@@ -88,6 +88,8 @@ const USED = {
   temperature: ["line", [16, 20]],
   // Analog clock M (Figma 169:111): the place beside the time.
   "map-pin": ["line", [16]],
+  // Week number (Figma 171:1259): the widget's heading.
+  "calendar-week": ["line", [20]],
 };
 
 // The Kitset stroke at each file size (design/kitset/README.md).

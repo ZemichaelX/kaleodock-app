@@ -179,8 +179,8 @@ $all = @(
     Measure-Run 'Bench: dock + native layered window, Normal' $bench 'native,memory-normal,renderer-limit'
 )
 
-# Desktop widgets (step 7): Date and Analog clock at S, M and L, six in
-# all, from a saved layout. Once in view, where the clock ticks every
+# Desktop widgets (step 7): Date, Analog clock and Week number at S, M and
+# L, nine in all, from a saved layout. Once in view, where the clock ticks every
 # second, and once under a maximised window, where the page is hidden and
 # nothing should tick. The whole tree stays under the budget and under 1%
 # idle CPU either way.
@@ -196,13 +196,16 @@ try {
             [pscustomobject]@{ id = 4; kind = 'analogClock'; size = 'S'; x = 24; y = 384 }
             [pscustomobject]@{ id = 5; kind = 'analogClock'; size = 'M'; x = 204; y = 384 }
             [pscustomobject]@{ id = 6; kind = 'analogClock'; size = 'L'; x = 924; y = 24 }
+            [pscustomobject]@{ id = 7; kind = 'weekNumber'; size = 'S'; x = 564; y = 384 }
+            [pscustomobject]@{ id = 8; kind = 'weekNumber'; size = 'M'; x = 744; y = 384 }
+            [pscustomobject]@{ id = 9; kind = 'weekNumber'; size = 'L'; x = 1104; y = 384 }
         )
     }
     $settings | Add-Member -NotePropertyName widgets -NotePropertyValue $layout -Force
     Set-Content -Path $widgetsFile -Value ($settings | ConvertTo-Json -Depth 8) -Encoding utf8NoBOM
     $widgetRows = @(
-        Measure-Run 'Installed, 6 widgets on the desktop' $dock
-        Measure-Run 'Installed, 6 widgets under a maximised window' $dock '' 1 -Maximised
+        Measure-Run 'Installed, 9 widgets on the desktop' $dock
+        Measure-Run 'Installed, 9 widgets under a maximised window' $dock '' 1 -Maximised
     )
 } finally {
     Set-Content -Path $widgetsFile -Value $widgetsWere -Encoding utf8NoBOM -NoNewline

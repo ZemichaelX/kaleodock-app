@@ -3,7 +3,8 @@
    (docs/widget-layout-rules.md): S 164 x 164, M 344 x 164, L 344 x 344,
    16 inset, radius widget/s (24) at S and widget (28) at M and L.
    Date: Figma 169:2945 (S), 169:2949 (M), 169:2982 (L).
-   Analog clock: Figma 169:35 (S), 169:103 (M), 169:177 (L). */
+   Analog clock: Figma 169:35 (S), 169:103 (M), 169:177 (L).
+   Week number: Figma 171:1257 (S), 171:1319 (M), 171:1390 (L). */
 
 .kd-desktop {
   position: fixed;
@@ -98,6 +99,15 @@
   font: var(--kd-type-display-xl-weight) var(--kd-type-display-xl-size) / var(--kd-type-display-xl-line)
     var(--kd-type-display-xl-family);
   letter-spacing: var(--kd-type-display-xl-tracking);
+  text-box: trim-both cap alphabetic;
+  white-space: nowrap;
+  color: var(--kd-ink-primary);
+}
+
+.kd-w-display-l {
+  font: var(--kd-type-display-l-weight) var(--kd-type-display-l-size) / var(--kd-type-display-l-line)
+    var(--kd-type-display-l-family);
+  letter-spacing: var(--kd-type-display-l-tracking);
   text-box: trim-both cap alphabetic;
   white-space: nowrap;
   color: var(--kd-ink-primary);
@@ -340,4 +350,147 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
+}
+
+/* The chip's status dot (Figma 59:105): 6 px, tertiary ink. */
+.kd-chip-dot {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--kd-ink-tertiary);
+}
+
+/* Week number. */
+.kd-week-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+}
+
+.kd-week-s,
+.kd-week-m,
+.kd-week-l {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+}
+
+.kd-week-l {
+  gap: 16px;
+}
+
+.kd-week-number {
+  flex: 1 0 0;
+  min-height: 0;
+}
+
+.kd-week-foot,
+.kd-week-this {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* A bar per week on the chart baseline: 0.62 of the row tall, this week
+   the whole row (Figma 171:1265: 11.16 of 18; 914:138523: 24.8 of 40). */
+.kd-week-bars {
+  display: flex;
+  align-items: flex-end;
+  height: 18px;
+}
+
+.kd-week-m .kd-week-bars {
+  height: 40px;
+}
+
+.kd-week-bar {
+  flex: 1 0 0;
+  min-width: 0;
+  height: 62%;
+  border-radius: var(--kd-radius-pill);
+  background: var(--kd-fill-track);
+}
+
+.kd-week-bar[data-state="gone"] {
+  background: var(--kd-accent-mark);
+}
+
+.kd-week-bar[data-state="now"] {
+  height: 100%;
+  background: var(--kd-ink-primary);
+}
+
+.kd-week-row {
+  display: flex;
+  flex: 1 0 0;
+  align-items: flex-end;
+  gap: 16px;
+  min-height: 0;
+}
+
+.kd-week-m .kd-week-this {
+  flex: none;
+  justify-content: flex-end;
+  width: 112px;
+  height: 100%;
+}
+
+.kd-week-year {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  height: 100%;
+}
+
+.kd-week-year-head,
+.kd-week-title,
+.kd-week-ends {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.kd-week-ends {
+  white-space: nowrap;
+}
+
+.kd-week-top {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+}
+
+/* Every week of the year (171:1398): 9 to a row, 31 x 28, 4 apart. */
+.kd-week-grid {
+  display: grid;
+  grid-template-columns: repeat(9, 31px);
+  grid-auto-rows: 28px;
+  gap: 4px;
+}
+
+.kd-week-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--kd-radius-inner-s);
+  background: var(--kd-fill-well);
+  color: var(--kd-ink-secondary);
+}
+
+.kd-week-cell[data-state="gone"] {
+  background: var(--kd-accent-soft);
+  color: var(--kd-ink-primary);
+}
+
+.kd-week-cell[data-state="now"] {
+  background: var(--kd-accent-mark);
+  color: var(--kd-accent-on-mark);
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addDays, dayOfYear, daysInYear, monthGrid, untilMidnight, weekNumber, weekOf, weekday } from "./calendar";
+import { addDays, dayOfYear, daysInYear, monthGrid, untilMidnight, weekNumber, weekOf, weekYear, weekday, weeksInYear } from "./calendar";
 import type { Day, WeekRule } from "./calendar";
 
 const iso: WeekRule = { firstDay: 0, firstWeek: 2 };
@@ -62,5 +62,29 @@ describe("calendar", () => {
   it("waits until just after midnight", () => {
     const ms = untilMidnight(new Date(2026, 11, 5, 23, 59, 0));
     expect(ms).toBe(61_000);
+  });
+});
+
+describe("weeks of the year", () => {
+
+  it("counts 53 ISO weeks in 2026 and 52 in 2027", () => {
+    expect(weeksInYear(2026, iso)).toBe(53);
+    expect(weeksInYear(2027, iso)).toBe(52);
+  });
+
+  it("puts 1 January 2027 in week 53 of 2026 under ISO", () => {
+    const day = { year: 2027, month: 0, date: 1 };
+    expect(weekYear(day, iso)).toBe(2026);
+    expect(weekNumber(day, iso)).toBe(53);
+  });
+
+  it("puts 31 December 2026 in week 1 of 2027 under the US rule", () => {
+    const day = { year: 2026, month: 11, date: 31 };
+    expect(weekYear(day, us)).toBe(2027);
+    expect(weekNumber(day, us)).toBe(1);
+  });
+
+  it("keeps a mid-year day in its own year", () => {
+    expect(weekYear({ year: 2026, month: 5, date: 15 }, iso)).toBe(2026);
   });
 });
