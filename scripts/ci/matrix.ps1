@@ -893,8 +893,10 @@ $scenarios['win-t'] = @{
         Send-Keys ([byte[]](0x5B, 0x54))
         Wait-Stable { (Get-Front) -eq (Get-DockHwnd) } 'Win+T brings the dock forward' 3000 100
         Wait-Focused $slots[0] "Win+T puts focus on the first app ($($slots[0]))"
+        if (-not [KaleoCi.FrontKeys]::Start()) { Write-Host 'note: the front key watcher could not start' }
         Send-Keys ([byte[]](0x5B, 0x54))
         Wait-Focused $slots[1] "Win+T again moves focus to the second app ($($slots[1]))"
+        [KaleoCi.FrontKeys]::Stop()
         Expect-StartShut 'Win+T'
         Expect ((Get-Front) -eq (Get-DockHwnd)) "the dock keeps the keyboard (in front: $(Describe (Get-Front)))"
         Wait-Until -TimeoutMs 3000 -What 'the dock logging Win+T' -Condition { (Read-LogSince $since) -match 'shortcuts: Win\+T' } | Out-Null
@@ -2020,6 +2022,79 @@ public static class PassedKeys {
 }
 }
 '@
+# A second watcher, put in just before a scenario's last Windows-key press,
+# so it is the newest hook and Windows asks it first, before the dock's. It
+# times how long passing each key on takes. Seeing a key that the dock then
+# never logs, with a quick pass-on, means a hook in between kept it; a slow
+# pass-on means the dock's hook stalled. Its own keys only; printed on a
+# failure.
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Threading;
+namespace KaleoCi {
+public static class FrontKeys {
+    [StructLayout(LayoutKind.Sequential)]
+    struct KbdLl { public uint Vk, Scan, Flags, Time; public UIntPtr Extra; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct Msg { public IntPtr Hwnd; public uint Message; public IntPtr W, L; public uint Time; public int X, Y; }
+    delegate IntPtr HookProc(int code, IntPtr w, IntPtr l);
+    [DllImport("user32.dll", SetLastError = true)] static extern IntPtr SetWindowsHookExW(int id, HookProc proc, IntPtr module, uint thread);
+    [DllImport("user32.dll")] static extern bool UnhookWindowsHookEx(IntPtr hook);
+    [DllImport("user32.dll")] static extern IntPtr CallNextHookEx(IntPtr hook, int code, IntPtr w, IntPtr l);
+    [DllImport("user32.dll")] static extern int GetMessageW(out Msg msg, IntPtr hwnd, uint min, uint max);
+    [DllImport("user32.dll")] static extern bool PostThreadMessageW(uint thread, uint msg, IntPtr w, IntPtr l);
+    [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr LoadLibraryW(string name);
+    static readonly System.Collections.Generic.List<string> seen = new System.Collections.Generic.List<string>();
+    static HookProc keep;
+    static IntPtr hook;
+    static uint thread;
+    public static bool Start() {
+        Stop();
+        lock (seen) seen.Clear();
+        var ready = new ManualResetEventSlim();
+        var t = new Thread(() => {
+            keep = OnKey;
+            thread = GetCurrentThreadId();
+            hook = SetWindowsHookExW(13, keep, LoadLibraryW("user32.dll"), 0);
+            ready.Set();
+            Msg msg;
+            while (GetMessageW(out msg, IntPtr.Zero, 0, 0) > 0) { }
+            if (hook != IntPtr.Zero) { UnhookWindowsHookEx(hook); hook = IntPtr.Zero; }
+        });
+        t.IsBackground = true;
+        t.Priority = ThreadPriority.Highest;
+        t.Start();
+        ready.Wait(5000);
+        return hook != IntPtr.Zero;
+    }
+    public static void Stop() {
+        if (thread != 0) { PostThreadMessageW(thread, 0x0012, IntPtr.Zero, IntPtr.Zero); thread = 0; }
+    }
+    static IntPtr OnKey(int code, IntPtr w, IntPtr l) {
+        if (code < 0) return CallNextHookEx(hook, code, w, l);
+        var k = (KbdLl)Marshal.PtrToStructure(l, typeof(KbdLl));
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var answer = CallNextHookEx(hook, code, w, l);
+        var line = string.Format("{0:HH:mm:ss.fff} vk=0x{1:X2} {2}{3}{4} passed on in {5} ms, answer={6}",
+            DateTime.UtcNow, k.Vk, (k.Flags & 0x80) != 0 ? "up" : "down",
+            (k.Flags & 0x10) != 0 ? " injected" : "", k.Extra != UIntPtr.Zero ? " marked" : "",
+            watch.ElapsedMilliseconds, answer);
+        lock (seen) seen.Add(line);
+        return answer;
+    }
+    public static string[] Take() {
+        lock (seen) {
+            var lines = seen.ToArray();
+            seen.Clear();
+            return lines;
+        }
+    }
+}
+}
+'@
+
 $script:watchKeys = [KaleoCi.PassedKeys]::Start()
 if (-not $script:watchKeys) { Write-Host 'note: the test could not watch which keys get past the dock' }
 
@@ -2085,6 +2160,10 @@ try {
                     Select-Object -Last 80 | ForEach-Object { Write-Host "    log | $($_.Trim())" }
                 if ($script:watchKeys -and $id -like 'win-*') {
                     [KaleoCi.PassedKeys]::Take() | Select-Object -Last 40 | ForEach-Object { Write-Host "    past the dock | $_" }
+                }
+                if ($id -like 'win-*') {
+                    [KaleoCi.FrontKeys]::Stop()
+                    [KaleoCi.FrontKeys]::Take() | Select-Object -Last 40 | ForEach-Object { Write-Host "    before the dock | $_" }
                 }
                 Reset-Pointer
                 Close-Start
