@@ -36,7 +36,6 @@ pub mod recycle_bin;
 pub mod search;
 pub mod settings;
 pub mod shadow;
-pub mod shelf;
 pub mod shortcuts;
 pub mod taskband;
 pub mod taskbar;

@@ -26,9 +26,11 @@ Files you park for later. Drag files from anywhere onto the shelf's tile in the 
 
 ## What the lead adds (shared files)
 
-### 1. The patch: `docs/requests/file-shelf.patch`
+### 1. The patch, in the PR's description
 
-`mod shelf;` in `src-tauri/src/lib.rs`, and `start_shelf` in `src-tauri/src/app.rs` (one line in the start-up function, the rest in a function of its own). With it applied, `cargo clippy -D warnings` (Windows and Linux targets) and `cargo test --workspace` pass.
+Under "For the lead". The shared files are not touched on this branch, the `pub mod shelf;` line in `crates/core/src/lib.rs` among them. Until the patch lands, `crates/core/src/shelf.rs` is not compiled, so its tests do not run in CI; with the patch they do, and pass.
+
+`pub mod shelf;` in `crates/core/src/lib.rs`, `mod shelf;` in `src-tauri/src/lib.rs`, and `start_shelf` in `src-tauri/src/app.rs` (one line in the start-up function, the rest in a function of its own). With it applied, `cargo clippy -D warnings` (Windows and Linux targets) and `cargo test --workspace` pass.
 
 ### 2. The widget's registry entry
 
