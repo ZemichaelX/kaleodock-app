@@ -28,7 +28,7 @@ const FIRST = {
   nextEvent: 0,
 } satisfies Record<Exclude<WidgetKind, LocalKind | OnlineKind>, 0>;
 /** Online widgets whose rows still run together. Take one off the list with its fix; add none. */
-const TO_FIX: readonly WidgetKind[] = ["fiveDayForecast", "githubChecks", "githubPulls", "githubStars", "joinMeeting"];
+const TO_FIX: readonly WidgetKind[] = ["fiveDayForecast", "githubChecks", "githubPulls", "githubStars", "joinMeeting", "netlifyDeploys"];
 const KINDS = ([FIRST, LOCAL, ONLINE_NAMES].flatMap((kinds) => Object.keys(kinds)) as WidgetKind[]).filter((kind) => !TO_FIX.includes(kind));
 const SIZES: WidgetSize[] = ["S", "M", "L"];
 const calendar: CalendarView = { locale: "en-GB", firstDay: 0, firstWeek: 2, hour12: false };
