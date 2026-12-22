@@ -14,7 +14,7 @@
 use std::cell::RefCell;
 
 use kaleo_core::appbar::Rect;
-use kaleo_core::win::{monitor, popup};
+use kaleo_core::win::popup;
 use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize};
 use tauri_specta::Event;
 use tracing::{info, warn};
@@ -58,11 +58,10 @@ pub fn start(app: &AppHandle) {
     with(|state| state.app = Some(app.clone()));
 }
 
-/// The dock was placed on `monitor_rect`, its glass at `glass`: the
-/// Island goes to the top centre of the work area (primary screen only,
-/// v1), made the first time.
-pub fn area_changed(monitor_rect: Rect, glass: Rect, scale: f64) {
-    let area = monitor::work_area(monitor_rect).unwrap_or(monitor_rect);
+/// The work area is `area` now, the dock's glass at `glass`: the Island
+/// goes to the area's top centre (primary screen only, v1), made the
+/// first time.
+pub fn area_changed(area: Rect, glass: Rect, scale: f64) {
     let Some((app, made)) = with(|state| {
         state.area = Some((area, glass, scale));
         state.app.clone().map(|app| (app, state.hwnd.is_some()))

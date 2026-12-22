@@ -326,7 +326,7 @@ pub(super) fn window_rect(hwnd: HWND) -> Option<Rect> {
 
 /// A window's visible frame: its rectangle less the invisible resize
 /// borders Windows adds around it.
-fn frame_bounds(hwnd: HWND) -> Option<Rect> {
+pub(super) fn frame_bounds(hwnd: HWND) -> Option<Rect> {
     let mut rect = RECT::default();
     // SAFETY: `rect` is a RECT out-buffer of the size passed; DWM checks
     // the handle.

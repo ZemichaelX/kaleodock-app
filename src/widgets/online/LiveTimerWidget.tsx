@@ -2,23 +2,11 @@ import { useEffect, useState } from "react";
 import { Icon } from "../../design/Icon";
 import { shortTimeFormatter } from "../../tray/clock";
 import { useTick } from "../local/ticker";
-import { load, save } from "./keep";
 import { Stat, clock, mbps, share, useObs, without } from "./obs";
 import type { ObsCore, ObsWidgetProps } from "./obs";
 import { Chip, Head, Quiet } from "./parts";
 import { took } from "./words";
 import { OBS, WithObs } from "./WithObs";
-
-interface Kept {
-  longestMs: number;
-}
-
-const isKept = (value: unknown): value is Kept =>
-  typeof value === "object" &&
-  value !== null &&
-  "longestMs" in value &&
-  typeof value.longestMs === "number" &&
-  Number.isFinite(value.longestMs);
 
 /** How long the button waits for its second press. */
 const SURE_MS = 4_000;
@@ -66,19 +54,15 @@ function EndStream({ core }: { core: ObsCore }) {
   );
 }
 
-function Face({ id, size, calendar, core, now: fixed, openAccount }: ObsWidgetProps & { openAccount: () => void }) {
+function Face({ size, calendar, core, now: fixed, openAccount }: ObsWidgetProps & { openAccount: () => void }) {
   const reading = useObs(core);
   const status = reading?.value;
   const stream = status?.stream;
   const now = useTick(stream ? "second" : null, fixed);
-  const [before] = useState(() => load(id, isKept)?.longestMs ?? 0);
+  // The core keeps it, also of streams nobody sees here.
+  const longest = status?.longestMs ?? 0;
   const started = stream?.startedMs ?? now;
   const going = now - started;
-  // Kept once a minute, so a stream the widget saw to its end counts.
-  const minutes = Math.floor(going / 60_000);
-  useEffect(() => {
-    if (stream && minutes * 60_000 > (load(id, isKept)?.longestMs ?? 0)) save(id, { longestMs: minutes * 60_000 });
-  }, [id, stream, minutes]);
 
   const heading = (children?: React.ReactNode) => (
     <Head
@@ -150,7 +134,7 @@ function Face({ id, size, calendar, core, now: fixed, openAccount }: ObsWidgetPr
           <Icon name="history" size={16} />
           <span className="kd-w-caption kd-on-clip">
             {`Started ${since}.`}
-            {before > going ? ` Longest stream ${took(Math.floor(before / 1000))}` : ""}
+            {longest > going ? ` Longest stream ${took(Math.floor(longest / 1000))}` : ""}
           </span>
         </div>
       </div>
