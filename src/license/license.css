@@ -160,6 +160,14 @@ body:has(.kd-lic) {
   margin-top: 1px;
 }
 
+/* "On 2 of 3 PCs", from the site's last answer. */
+.kd-lic-devices {
+  margin: 0;
+  color: var(--kd-ink-secondary);
+  font: var(--kd-type-text-label-weight) var(--kd-type-text-label-size) /
+    var(--kd-type-text-label-line) var(--kd-type-text-label-family);
+}
+
 .kd-lic-action,
 .kd-lic-mark-button,
 .kd-lic-secondary {

@@ -1088,6 +1088,12 @@ export type LicenseChanged_Deserialize = LicenseView_Deserialize;
 /**  The license window's view changed. */
 export type LicenseChanged_Serialize = LicenseView_Serialize;
 
+/**  "On 2 of 3 PCs". */
+export type LicenseDevices = {
+	used: number,
+	max: number,
+};
+
 /**  The links at the foot of the license window. */
 export type LicenseLink = "buy" | "support";
 
@@ -1110,6 +1116,12 @@ export type LicenseView_Deserialize = {
 	/**  How many PCs the key covers. */
 	max: number,
 	/**
+	 *  How many PCs the key is on, out of how many, as the site last said
+	 *  (after an activation, a check, freeing this PC or a refusal for 3
+	 *  PCs). Kept, so it shows when the window opens again.
+	 */
+	devices?: LicenseDevices | null,
+	/**
 	 *  The dock didn't start (the trial ended with no key): closing the
 	 *  window quits, and an activated key starts the dock.
 	 */
@@ -1126,6 +1138,12 @@ export type LicenseView_Serialize = {
 	keyHint: string | null,
 	/**  How many PCs the key covers. */
 	max: number,
+	/**
+	 *  How many PCs the key is on, out of how many, as the site last said
+	 *  (after an activation, a check, freeing this PC or a refusal for 3
+	 *  PCs). Kept, so it shows when the window opens again.
+	 */
+	devices: LicenseDevices | null,
 	/**
 	 *  The dock didn't start (the trial ended with no key): closing the
 	 *  window quits, and an activated key starts the dock.
