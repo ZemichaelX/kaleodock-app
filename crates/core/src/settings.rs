@@ -50,12 +50,18 @@ pub struct ShortcutSettings {
     pub alt_tab: bool,
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct UpdateSettings {
-    /// "Check for updates": after a start and once a day, by itself. Off
-    /// until the owner rules on update checks.
+    /// "Check for updates": at most once a day, by itself. On by default
+    /// (docs/decisions.md), and only in builds that have updates.
     pub check: bool,
+}
+
+impl Default for UpdateSettings {
+    fn default() -> Self {
+        Self { check: true }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -313,9 +319,9 @@ pub fn migrate(mut doc: Value) -> Result<(Settings, u32), SettingsError> {
             .or_insert_with(|| serde_json::json!({ "altTab": false }));
     }
     if from < 12 {
-        // v12 can look for updates by itself: off, to start.
+        // v12 can look for updates by itself: on, to start.
         obj.entry("updates")
-            .or_insert_with(|| serde_json::json!({ "check": false }));
+            .or_insert_with(|| serde_json::json!({ "check": true }));
     }
     obj.insert("version".into(), Value::from(SETTINGS_VERSION));
     let settings =
@@ -810,7 +816,7 @@ mod tests {
 
     /// The file as v11 wrote it, with Alt+Tab turned on.
     #[test]
-    fn version_11_does_not_look_for_updates() -> TestResult {
+    fn version_11_looks_for_updates() -> TestResult {
         let (_dir, store) = store()?;
         std::fs::write(
             store.path(),
@@ -856,10 +862,10 @@ mod tests {
         )?;
         let (settings, outcome) = store.load();
         assert_eq!(outcome, LoadOutcome::Migrated { from: 11 });
-        assert!(!settings.updates.check);
+        assert!(settings.updates.check);
         assert!(settings.shortcuts.alt_tab);
         let text = std::fs::read_to_string(store.path())?;
-        assert!(text.contains(r#""check": false"#));
+        assert!(text.contains(r#""check": true"#));
         assert_eq!(store.load(), (settings, LoadOutcome::Loaded));
         Ok(())
     }

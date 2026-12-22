@@ -598,8 +598,13 @@ export const tauriWidgetsCore: WidgetsCore = {
   local: {
     searchCities: (query) => commands.searchCities(query),
     copyText: (text) => commands.copyText(text),
+    pasteText: () => commands.pasteText(),
     setRings: (id, rings) => commands.setRings(id, rings),
     hush: () => commands.hush(),
+    readUse: async () => (await commands.readUse()).map(({ from, to }) => ({ from: from ?? 0, to: to ?? 0 })),
+    setNudge: async (id, nudge) => {
+      await commands.setNudge(id, nudge);
+    },
     takeKeyboard: () => {
       void commands.widgetsTakeKeyboard();
     },
