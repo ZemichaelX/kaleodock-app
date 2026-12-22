@@ -296,7 +296,9 @@ fn resize(id: u32, size: WidgetSize) {
     }
 }
 
-fn remove(id: u32) {
+/// Takes a widget away for good, out or waiting for room, and stops what it
+/// does.
+pub fn remove(id: u32) {
     let removed = with(|state| {
         let removed = state.layout.remove(id);
         if removed {
@@ -307,6 +309,7 @@ fn remove(id: u32) {
     .unwrap_or(false);
     if removed {
         info!(id, "widgets: removed");
+        crate::local::forget(id);
         // Only removing the last one stops it: one that waits for room
         // goes on.
         if !has(WidgetKind::KeepAwake) && !waits(WidgetKind::KeepAwake) {
