@@ -63,6 +63,33 @@ function agenda() {
   };
 }
 
+/** On from 08:00 to about 18:00 every day, today so far, and a restart two mornings ago. */
+function uptime() {
+  const now = new Date();
+  const at = (daysAgo: number, hour: number) =>
+    new Date(
+      now.getFullYear(),
+      now.getMonth(),
+      now.getDate() - daysAgo,
+      hour,
+    ).getTime();
+  const on = [6, 5, 4, 3, 2, 1].map((day) => ({
+    from: at(day, 8),
+    to: at(day, 17 + (day % 3)),
+  }));
+  return {
+    since: at(2, 8),
+    restart: false,
+    history: {
+      sleeps: 2,
+      on: [
+        ...on,
+        { from: Math.min(at(0, 8), now.getTime() - HOUR), to: now.getTime() },
+      ],
+    },
+  };
+}
+
 const track = () => ({
   title: "Low Tide Study",
   artist: "Mara Ilse",
@@ -204,6 +231,17 @@ const parts: Partial<WidgetsCore> = {
         },
       ]),
     copyText: () => Promise.resolve(),
+    // Only what reads: nothing here dims, tints or sets hours.
+    readScreens: () =>
+      Promise.resolve({
+        screens: [
+          { id: 1, builtIn: true, name: "", cable: "", percent: 70 },
+          { id: 2, builtIn: false, name: "", cable: "HDMI", percent: 55 },
+        ],
+        adapts: null,
+      }),
+    readWarm: () => Promise.resolve({ on: false, offAt: null }),
+    readUptime: () => Promise.resolve(uptime()),
     takeKeyboard: nothing,
   },
 };

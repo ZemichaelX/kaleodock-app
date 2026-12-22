@@ -56,6 +56,9 @@ const widgets = [
   widget("colourCodes", "Colour codes", true),
   widget("palette", "Palette", true),
   widget("contrastChecker", "Contrast checker", true),
+  widget("brightness", "Brightness", true),
+  widget("warmScreen", "Warm screen", true),
+  widget("uptime", "Uptime", true),
 ];
 
 /** The faces that read something or keep something. */
