@@ -123,7 +123,7 @@ export function AlarmWidget({ id, size, calendar, core, alarms: fixed, now: fixe
     [locale],
   );
   const coming = comingRings(alarms, now);
-  useRings(id, coming.map(({ alarm, at }) => ({ at, alarm: true, name: alarm.name })), fixed === undefined ? core.setRings : undefined);
+  useRings(id, coming.map(({ alarm, at }) => ({ at, id: alarm.id, alarm: true, name: alarm.name })), fixed === undefined ? core.setRings : undefined);
   useAnswers(id, fixed === undefined ? core.alarm : undefined);
 
   const flip = (alarm: Alarm) => (on: boolean) => {

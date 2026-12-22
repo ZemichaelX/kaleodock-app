@@ -24,7 +24,7 @@ export function useRings(id: number, rings: readonly Ring[], setRings: LocalCore
 
 /**
  * Keeps what the user answered to widget `id`'s alarm, wherever they did:
- * here, in the dock or in the Island. The widget and its tile both listen,
+ * here, in the dock or in the toast. The widget and its tile both listen,
  * as either page may be let go; hearing it twice changes nothing.
  */
 export function useAnswers(id: number, alarm: LocalCore["alarm"]): void {

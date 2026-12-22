@@ -4,8 +4,10 @@ import type { CitySearch } from "./spots";
 export interface Ring {
   /** Date.now() milliseconds. */
   at: number;
+  /** Which of the widget's alarms, so each is missed once; none for a timer. */
+  id?: number;
   alarm: boolean;
-  /** What an alarm is called, for the Island. */
+  /** What an alarm is called, for the toast that says it rings. */
   name?: string;
 }
 
@@ -166,7 +168,7 @@ export interface LocalCore {
   pasteText?: () => Promise<string | null>;
   /** The rings widget `id` has coming, in place of the ones it had. The core rings them, so they ring while the page sleeps. */
   setRings?: (id: number, rings: Ring[]) => Promise<void>;
-  /** The user's answers to alarms that ring. The Island gives them too, so a widget keeps what it hears from here, not its own press. */
+  /** The user's answers to alarms that ring. The toast gives them too, so a widget keeps what it hears from here, not its own press. */
   alarm?: {
     stop: (id: number) => Promise<void>;
     /** It rings again in ten minutes. */

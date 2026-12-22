@@ -610,7 +610,7 @@ export const tauriWidgetsCore: WidgetsCore = {
     setRings: (id, rings) =>
       commands.setRings(
         id,
-        rings.map((ring) => ({ ...ring, name: ring.name ?? "" })),
+        rings.map((ring) => ({ ...ring, id: ring.id ?? 0, name: ring.name ?? "" })),
       ),
     alarm: {
       stop: (id) => commands.alarmStop(id),
