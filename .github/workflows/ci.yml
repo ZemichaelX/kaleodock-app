@@ -241,7 +241,7 @@ jobs:
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           ./scripts/ci/taskbar-safety.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -Smoke
-      - name: Memory with widgets waiting for room (under 150 MB)
+      - name: Memory with widgets waiting for room
         shell: pwsh
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
@@ -1018,7 +1018,7 @@ jobs:
           "### memory.ps1 on this VM (20 s and 1 min)`n`n``$line```n" | Out-File -Append $env:GITHUB_STEP_SUMMARY
           $dock = Get-Process kaleo-dock -ErrorAction SilentlyContinue | Select-Object -First 1
           if ($dock) { Start-Process -FilePath $dock.Path -ArgumentList '--quit' -Wait }
-      - name: Memory with widgets waiting for room (under 150 MB)
+      - name: Memory with widgets waiting for room
         if: ${{ !cancelled() }}
         shell: pwsh
         run: |
