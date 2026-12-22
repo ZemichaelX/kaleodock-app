@@ -37,6 +37,9 @@ pub enum Source {
     Shelf,
     Moment,
     Trial,
+    /// An Alarm widget's alarm that rings now. Never in the list: its
+    /// toast is there while it rings and gone when it stops.
+    Alarm,
 }
 
 impl Source {
@@ -49,6 +52,7 @@ impl Source {
             Self::Shelf => "File shelf",
             Self::Moment => "Smart moments",
             Self::Trial => "Kaleo Dock",
+            Self::Alarm => "Alarm",
         }
     }
 }
@@ -74,7 +78,25 @@ pub struct Note {
     pub at_ms: u64,
     /// At most two (Figma's toast has two buttons).
     pub actions: Vec<Action>,
+    /// Its toast has no time of its own and no close: it stays until what
+    /// it is about ends (an alarm that rings).
+    pub stays: bool,
 }
+
+/// An alarm that rings now, as the Alarm widgets' core gives it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ringing {
+    /// Whose alarm it is.
+    pub widget: u32,
+    /// What the user called it; may be empty. For the screen, never the log.
+    pub name: String,
+    /// When it was set for, ms since 1970.
+    pub at_ms: u64,
+}
+
+/// What an alarm's toast answers with.
+pub const SNOOZE: &str = "snooze";
+pub const STOP: &str = "stop";
 
 /// One of Windows' notifications, as the listener gives it. Never stored.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -228,6 +250,9 @@ pub struct Store {
     showing: Option<u64>,
     waiting: VecDeque<u64>,
     quiet: bool,
+    /// The alarm whose toast shows: its widget, when it was set for, and
+    /// its toast. It shows over any other, and through quiet.
+    alarm: Option<(u32, u64, Note)>,
 }
 
 impl Default for Store {
@@ -247,6 +272,7 @@ impl Store {
             showing: None,
             waiting: VecDeque::new(),
             quiet: false,
+            alarm: None,
         }
     }
 
@@ -268,6 +294,7 @@ impl Store {
             body: plain(body, 200),
             at_ms: now_ms,
             actions: actions.into_iter().take(2).collect(),
+            stays: false,
         };
         self.notes.push_back(note.clone());
         while self.notes.len() > KEPT {
@@ -278,7 +305,7 @@ impl Store {
         if self.quiet {
             return Toast::Keep;
         }
-        if self.showing.is_some() {
+        if self.showing.is_some() || self.alarm.is_some() {
             self.waiting.push_back(note.id);
             return Toast::Keep;
         }
@@ -289,6 +316,10 @@ impl Store {
     /// The toast's time ran out, or it was closed: the next one waiting
     /// shows, if any. The notification stays in the list.
     pub fn toast_done(&mut self) -> Toast {
+        // An alarm's toast has no time to run out: it stays while it rings.
+        if self.alarm.is_some() {
+            return Toast::Keep;
+        }
         self.showing = None;
         while let Some(id) = self.waiting.pop_front() {
             if let Some(note) = self.notes.iter().find(|note| note.id == id) {
@@ -306,7 +337,12 @@ impl Store {
         self.quiet = quiet;
         if quiet && (self.showing.take().is_some() || !self.waiting.is_empty()) {
             self.waiting.clear();
-            return Toast::Hide;
+            // An alarm rings through quiet, and its toast stays.
+            return if self.alarm.is_some() {
+                Toast::Keep
+            } else {
+                Toast::Hide
+            };
         }
         Toast::Keep
     }
@@ -345,11 +381,83 @@ impl Store {
     pub fn clear(&mut self) -> Toast {
         self.notes.clear();
         self.waiting.clear();
-        if self.showing.take().is_some() {
+        if self.showing.take().is_some() && self.alarm.is_none() {
             Toast::Hide
         } else {
             Toast::Keep
         }
+    }
+
+    /// The alarms that ring now (the first to ring at the front), each
+    /// time that changes. The front one's toast shows with Snooze and
+    /// Stop: over any other toast, and through Do Not Disturb and quiet
+    /// hours, because an alarm the user set must be seen and stopped. It
+    /// is not in the list. When that alarm no longer rings (stopped,
+    /// snoozed, or its minute is over) the next one's shows; when none
+    /// does, the toast that had to wait shows again, if any.
+    pub fn ringing(&mut self, alarms: &[Ringing]) -> Toast {
+        let Some(front) = alarms.first() else {
+            if self.alarm.take().is_none() {
+                return Toast::Keep;
+            }
+            return self.toast_done();
+        };
+        if self
+            .alarm
+            .as_ref()
+            .is_some_and(|(widget, at_ms, _)| (*widget, *at_ms) == (front.widget, front.at_ms))
+        {
+            return Toast::Keep;
+        }
+        self.next += 1;
+        let title = plain(&front.name, 80);
+        let note = Note {
+            id: self.next,
+            source: Source::Alarm,
+            title: if title.is_empty() {
+                Source::Alarm.name().to_owned()
+            } else {
+                title
+            },
+            body: String::new(),
+            at_ms: front.at_ms,
+            actions: vec![
+                Action {
+                    label: "Snooze".to_owned(),
+                    id: SNOOZE.to_owned(),
+                },
+                Action {
+                    label: "Stop".to_owned(),
+                    id: STOP.to_owned(),
+                },
+            ],
+            stays: true,
+        };
+        // A toast that was showing waits its turn again.
+        if let Some(id) = self.showing.take() {
+            self.waiting.push_front(id);
+        }
+        self.alarm = Some((front.widget, front.at_ms, note.clone()));
+        Toast::Show(note)
+    }
+
+    /// The widget whose alarm's toast `id` is, for its buttons.
+    #[must_use]
+    pub fn alarm(&self, id: u64) -> Option<u32> {
+        self.alarm
+            .as_ref()
+            .filter(|(_, _, note)| note.id == id)
+            .map(|(widget, _, _)| *widget)
+    }
+
+    /// The toast that shows now, for a page that loads meanwhile.
+    #[must_use]
+    pub fn toast(&self) -> Option<Note> {
+        if let Some((_, _, note)) = &self.alarm {
+            return Some(note.clone());
+        }
+        let id = self.showing?;
+        self.note(id).cloned()
     }
 
     /// The list was opened: nothing is unread any more.
@@ -680,5 +788,119 @@ mod tests {
         let list = store.list(Access::Allowed, &theirs, NOW);
         assert_eq!(list.groups.len(), 1);
         assert_eq!(list.groups[0].app, "Windows");
+    }
+
+    fn ring(widget: u32, name: &str, at_ms: u64) -> Ringing {
+        Ringing {
+            widget,
+            name: name.to_owned(),
+            at_ms,
+        }
+    }
+
+    #[test]
+    fn an_alarm_shows_through_quiet_with_snooze_and_stop_and_is_not_listed() {
+        let mut store = Store::new();
+        store.set_quiet(true);
+        let Toast::Show(note) = store.ringing(&[ring(7, "Stand-up", 1_000)]) else {
+            panic!("an alarm must show through quiet");
+        };
+        assert_eq!(note.source, Source::Alarm);
+        assert_eq!(note.title, "Stand-up");
+        assert_eq!(note.at_ms, 1_000);
+        assert!(note.stays);
+        let labels: Vec<&str> = note
+            .actions
+            .iter()
+            .map(|action| action.label.as_str())
+            .collect();
+        assert_eq!(labels, ["Snooze", "Stop"]);
+        assert_eq!(store.alarm(note.id), Some(7));
+        assert_eq!(store.alarm(note.id + 1), None);
+        assert_eq!(store.toast(), Some(note.clone()));
+        // Not in the list, and no time of its own to run out.
+        let list = store.list(Access::Denied, &[], 2_000);
+        assert!(list.groups.is_empty());
+        assert_eq!(store.toast_done(), Toast::Keep);
+        // Turning quiet on or off leaves it.
+        assert_eq!(store.set_quiet(false), Toast::Keep);
+        assert_eq!(store.set_quiet(true), Toast::Keep);
+        // The same alarm said again changes nothing.
+        assert_eq!(store.ringing(&[ring(7, "Stand-up", 1_000)]), Toast::Keep);
+        // It stops: the toast goes.
+        assert_eq!(store.ringing(&[]), Toast::Hide);
+        assert_eq!(store.toast(), None);
+        assert_eq!(store.ringing(&[]), Toast::Keep);
+    }
+
+    #[test]
+    fn an_alarm_without_a_name_is_called_alarm() {
+        let mut store = Store::new();
+        let Toast::Show(note) = store.ringing(&[ring(1, "  ", 5)]) else {
+            panic!("it must show");
+        };
+        assert_eq!(note.title, "Alarm");
+    }
+
+    #[test]
+    fn stopping_one_alarm_shows_the_next_that_still_rings() {
+        let mut store = Store::new();
+        let Toast::Show(first) = store.ringing(&[ring(1, "Tea", 10), ring(2, "Bus", 20)]) else {
+            panic!("the first must show");
+        };
+        assert_eq!(store.alarm(first.id), Some(1));
+        // The first is stopped; the second still rings.
+        let Toast::Show(second) = store.ringing(&[ring(2, "Bus", 20)]) else {
+            panic!("the second must show");
+        };
+        assert_eq!(second.title, "Bus");
+        assert_eq!(store.alarm(second.id), Some(2));
+        // The first one's buttons answer for nothing any more.
+        assert_eq!(store.alarm(first.id), None);
+        // The same widget's next ring is a new toast.
+        let Toast::Show(again) = store.ringing(&[ring(2, "Bus", 620)]) else {
+            panic!("a new ring must show");
+        };
+        assert_ne!(again.id, second.id);
+    }
+
+    #[test]
+    fn a_toast_that_was_showing_waits_for_the_alarm_and_comes_back() {
+        let mut store = Store::new();
+        let Toast::Show(timer) = store.post(Source::Timer, "Tea is ready", "", Vec::new(), 1)
+        else {
+            panic!("it must show");
+        };
+        let Toast::Show(alarm) = store.ringing(&[ring(3, "", 2)]) else {
+            panic!("the alarm must show over it");
+        };
+        assert_eq!(alarm.source, Source::Alarm);
+        // One posted meanwhile waits too.
+        assert_eq!(
+            store.post(Source::Focus, "Round done", "", Vec::new(), 3),
+            Toast::Keep
+        );
+        // The alarm stops: the one that was showing is back, then the other.
+        assert_eq!(store.ringing(&[]), Toast::Show(timer));
+        let Toast::Show(next) = store.toast_done() else {
+            panic!("the next must show");
+        };
+        assert_eq!(next.title, "Round done");
+        assert_eq!(store.toast_done(), Toast::Hide);
+    }
+
+    #[test]
+    fn clearing_the_list_leaves_an_alarm_s_toast() {
+        let mut store = Store::new();
+        store.post(Source::Timer, "Tea is ready", "", Vec::new(), 1);
+        let Toast::Show(alarm) = store.ringing(&[ring(3, "", 2)]) else {
+            panic!("the alarm must show");
+        };
+        assert_eq!(store.clear(), Toast::Keep);
+        assert_eq!(store.toast(), Some(alarm.clone()));
+        // Dismissing by its number does nothing: it is stopped, not dismissed.
+        assert_eq!(store.dismiss(alarm.id), Toast::Keep);
+        assert_eq!(store.toast(), Some(alarm));
+        assert_eq!(store.ringing(&[]), Toast::Hide);
     }
 }
