@@ -78,7 +78,7 @@ Design: Figma "Toast" 463:27394, Kind=Kaleo (the one with two buttons). There is
 - **Where.** At the dock's end, 12 from it: over a dock across the bottom, under one across the top, beside one down a side, at its lower end. Never off the screen.
 - **The window** (`src-tauri/src/notifications.rs`, `window`) is made once the dock is placed and stays warm and hidden. The page (`src/notifications/ToastWindow.tsx`, `?view=toast`) draws the toast and says where its box is; the window is put so that box lands at the dock's end, and shows only while something is drawn and no full-screen app is in front.
 - **It never takes the pointer.** The window is larger than the toast (the shadow needs room), so it is click-through for good, and a sensor of its own, cut to the toast's rounded box, takes the pointer there and tells the page (docs/island-hover.md has the design). A click beside the toast reaches what is under it. The page marks the button under the pointer and presses it on a press and release that both land on it (`src/notifications/pointer.ts`).
-- **It never takes the keyboard**, unless the user sends it there: `notifications::focus()` gives the window the keyboard, the page puts it on the toast's first button, Tab moves between them, and Esc gives the keyboard back to the app that had it. The shortcut that calls `focus()` is the lead's to bind.
+- **It never takes the keyboard**, unless the user sends it there. While a toast shows, the dock's shortcut (Win+Alt+D) goes to the toast first: its window takes the keyboard, the page puts it on the toast's first button, Tab moves between them, and Esc gives the keyboard back to the app that had it. Pressed again, the shortcut goes on to the dock. With no toast it is the dock's, as before. The rule is `kaleo_core::notifications::ToastKeys::takes_shortcut` (with a test); `shortcut.rs` calls it.
 - **Screen readers.** An alarm that rings is announced at once (`role="alert"`); every other toast when the reader is next idle (`role="status"`). The sensor's window hands UI Automation the toast's own content, as the Island's does.
 - **Coming and going** is by opacity only (180 ms in, 150 ms out), so the box is where it is drawn from the first frame. A toast that goes gives up its box at once; its window stays until it has faded.
 
@@ -109,6 +109,7 @@ On this branch `app.rs` only logs the last two, and nothing calls the first two,
 | `src-tauri/src/app.rs` | `start_notifications` starts the toast's sensor and sends what the notifications say; `answer_alarm` |
 | `src-tauri/src/dock.rs` | `notifications::area_changed` and `notifications::fullscreen`, beside the Island's |
 | `src/main.tsx`, `src/ipc/{core,bindings}.ts` | The `?view=toast` view, loaded only by the toast's window; `tauriToastCore` |
+| `src-tauri/src/shortcut.rs` | Win+Alt+D goes to a toast that shows first, then on to the dock |
 
 ## Decisions
 
