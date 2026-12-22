@@ -98,8 +98,9 @@ pub struct Scenario {
     /// the dock again. CI's `recycle.ps1` sets them.
     pub recycle_now: bool,
     /// `island-hang`: [`ISLAND_HANG_EVENT`] makes the Island's page hang
-    /// for half a minute. CI then checks the Island's window still lets
-    /// the pointer through beside its surface
+    /// for half a minute, and [`ISLAND_FREEZE_EVENT`] makes the app's own
+    /// thread sleep for five seconds. CI then checks a press beside the
+    /// Island's surface still reaches the window behind
     /// (scripts/ci/island-pointer.ps1).
     pub island_hang: bool,
     /// `recycle-at-threshold[=MB]`: once a minute, recycle the page process
@@ -123,6 +124,9 @@ pub const SHOW_EVENT: windows::core::PCWSTR = w!("Local\\KaleoBenchShow");
 /// half a minute (its script runs a loop), as a page that has stopped
 /// answering does.
 pub const ISLAND_HANG_EVENT: windows::core::PCWSTR = w!("Local\\KaleoBenchIslandHang");
+/// The other named event `island-hang` waits on: the app's own thread
+/// sleeps for five seconds, as one that has stalled does.
+pub const ISLAND_FREEZE_EVENT: windows::core::PCWSTR = w!("Local\\KaleoBenchIslandFreeze");
 /// How long after [`RECYCLE_EVENT`] or [`HIDDEN_IDLE_EVENT`] the recycle
 /// starts.
 const RECYCLE_AFTER: std::time::Duration = std::time::Duration::from_secs(2);
@@ -585,35 +589,43 @@ fn log_processes(app: &AppHandle) {
     });
 }
 
-/// Waits in the kernel for CI to set [`ISLAND_HANG_EVENT`], until the app
-/// ends.
+/// Waits in the kernel for CI to set [`ISLAND_HANG_EVENT`] or
+/// [`ISLAND_FREEZE_EVENT`], until the app ends.
 fn listen_for_island_hang(app: &AppHandle) {
     use windows::Win32::Foundation::{HANDLE, WAIT_OBJECT_0};
-    use windows::Win32::System::Threading::{CreateEventW, INFINITE, WaitForSingleObject};
+    use windows::Win32::System::Threading::{CreateEventW, INFINITE, WaitForMultipleObjects};
 
-    // SAFETY: an auto-reset event with a static name; it lives as long as
-    // the process (never closed: the thread below waits on it until the
+    // SAFETY: auto-reset events with static names; they live as long as
+    // the process (never closed: the thread below waits on them until the
     // end).
-    let Ok(event) = (unsafe { CreateEventW(None, false, false, ISLAND_HANG_EVENT) }) else {
-        warn!("bench: no Island event");
+    let (Ok(hang), Ok(freeze)) = (
+        unsafe { CreateEventW(None, false, false, ISLAND_HANG_EVENT) },
+        unsafe { CreateEventW(None, false, false, ISLAND_FREEZE_EVENT) },
+    ) else {
+        warn!("bench: no Island events");
         return;
     };
-    let handle = event.0 as isize;
+    let handles = [hang.0 as isize, freeze.0 as isize];
     let app = app.clone();
     let spawned = std::thread::Builder::new()
         .name("bench-island".into())
         .spawn(move || {
-            let event = HANDLE(handle as *mut _);
+            let events = handles.map(|handle| HANDLE(handle as *mut _));
             loop {
-                // SAFETY: the handle stays open for the process's life.
-                if unsafe { WaitForSingleObject(event, INFINITE) } != WAIT_OBJECT_0 {
-                    warn!("bench: the Island event failed");
-                    return;
-                }
+                // SAFETY: the handles stay open for the process's life.
+                let woke = unsafe { WaitForMultipleObjects(&events, false, INFINITE) };
                 let handle = app.clone();
-                // The Island's window is the main thread's.
-                if let Err(err) = app.run_on_main_thread(move || crate::island::bench_hang(&handle))
-                {
+                // The Island's window is the main thread's, and the freeze
+                // is that thread's own.
+                let told = if woke == WAIT_OBJECT_0 {
+                    app.run_on_main_thread(move || crate::island::bench_hang(&handle))
+                } else if woke.0 == WAIT_OBJECT_0.0 + 1 {
+                    app.run_on_main_thread(crate::island::bench_freeze)
+                } else {
+                    warn!("bench: the Island events failed");
+                    return;
+                };
+                if let Err(err) = told {
                     warn!(%err, "bench: the Island was not told");
                 }
             }

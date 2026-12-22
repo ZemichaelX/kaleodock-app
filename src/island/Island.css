@@ -426,11 +426,11 @@
   position: relative;
 }
 
-:is(.island-round, .island-pill-button):hover::after {
+:is(.island-round, .island-pill-button)[data-hover]::after {
   opacity: 0.08;
 }
 
-:is(.island-round, .island-pill-button):active::after {
+:is(.island-round, .island-pill-button)[data-press]::after {
   opacity: 0.16;
 }
 
@@ -685,11 +685,11 @@
   pointer-events: none;
 }
 
-button.island-tile:hover::after {
+button.island-tile[data-hover]::after {
   opacity: 0.08;
 }
 
-button.island-tile:active::after {
+button.island-tile[data-press]::after {
   opacity: 0.16;
 }
 
@@ -726,7 +726,7 @@ button.island-tile:disabled::after {
   cursor: default;
 }
 
-.island-choice:hover {
+.island-choice[data-hover] {
   background: var(--kd-accent-mark);
   color: var(--kd-accent-on-mark);
 }

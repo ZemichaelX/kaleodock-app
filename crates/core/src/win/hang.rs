@@ -95,17 +95,6 @@ impl Shared {
 
 static SHARED: OnceLock<Shared> = OnceLock::new();
 
-/// What to do once the UI thread answers again after a stall.
-type AfterStall = Box<dyn Fn(u64) + Send + Sync>;
-static AFTER_STALL: OnceLock<AfterStall> = OnceLock::new();
-
-/// Calls `run` with a stall's length in ms each time the UI thread answers
-/// again after one, on the monitor's thread. For what Windows takes away
-/// from a thread that did not answer: a low-level hook, say. One caller.
-pub fn after_stall(run: impl Fn(u64) + Send + Sync + 'static) {
-    let _ = AFTER_STALL.set(Box::new(run));
-}
-
 /// An unnamed auto-reset event.
 struct Event(OwnedHandle);
 
@@ -309,9 +298,6 @@ fn ping(shared: &Shared, took: u64) -> bool {
         / 1000;
     if ms >= STALL_MS {
         log(shared, &stall.report(StallReport::Answered(ms)));
-        if let Some(run) = AFTER_STALL.get() {
-            run(ms);
-        }
     }
     true
 }

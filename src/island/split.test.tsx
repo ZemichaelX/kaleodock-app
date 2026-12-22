@@ -1,8 +1,9 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { NowPlayingView, TrayView } from "../ipc/bindings";
 import { fresh, keyOf, pause, start } from "../widgets/focus";
 import { Island, liveOrder, type IslandControls, type IslandCore } from "./Island";
+import { frames, sensor } from "./testing";
 
 const NOW = Date.parse("2026-12-22T09:00:00Z");
 
@@ -30,8 +31,12 @@ function tray(quiet: boolean): TrayView {
   };
 }
 
+/** The core's sensor, as the Island under test hears it. */
+let mouse = sensor();
+
 function core(quiet = false) {
-  const hit = vi.fn<IslandControls["hit"]>(() => Promise.resolve());
+  const surface = vi.fn<IslandControls["surface"]>(() => Promise.resolve());
+  mouse = sensor();
   const island: IslandCore = {
     nowPlaying: {
       read: vi.fn(() => Promise.resolve(null)),
@@ -54,15 +59,15 @@ function core(quiet = false) {
       listen: vi.fn(() => Promise.resolve(() => undefined)),
     },
     controls: {
-      hit,
-      onPointer: vi.fn(() => Promise.resolve(() => undefined)),
+      surface,
+      onInput: mouse.onInput,
       media: vi.fn(() => Promise.resolve()),
       volume: vi.fn(() => Promise.resolve()),
       quietOff: vi.fn(() => Promise.resolve()),
       open: vi.fn(() => Promise.resolve()),
     },
   };
-  return { island, hit };
+  return { island, surface };
 }
 
 const group = () => screen.getByRole("group", { name: /^(Music|Timer|Do Not Disturb)/ });
@@ -157,10 +162,13 @@ describe("Island split", () => {
 
   it("both capsules take the pointer, and the gap between them does not", async () => {
     timer();
-    const { island, hit } = core();
+    const run = frames();
+    const { island, surface } = core();
     render(<Island core={island} fixedNow={NOW} fixedMusic={TRACK} />);
     await settle();
-    const cut = hit.mock.calls.at(-1)?.[0] ?? [];
+    // Once both are drawn where they rest.
+    run();
+    const cut = surface.mock.calls.at(-1)?.[0] ?? [];
     // jsdom lays nothing out, so each capsule is 44 wide: 94 in all, centred on 240.
     const columns = new Set<number>();
     for (const part of cut) for (let x = part.x; x < part.x + part.width; x += 1) columns.add(x);
@@ -175,14 +183,14 @@ describe("Island split", () => {
     const { island } = core();
     render(<Island core={island} fixedNow={NOW} fixedMusic={TRACK} />);
     await settle();
-    fireEvent.pointerMove(group(), { clientX: 215, clientY: 20, pointerType: "mouse" });
+    mouse.move(215, 20);
     act(() => {
       vi.advanceTimersByTime(150);
     });
     expect(level()).toBe("panel");
     expect(document.querySelectorAll(".island-panel .island-card")).toHaveLength(2);
     // It is the hover that opened it: it closes when the pointer has left.
-    fireEvent.pointerMove(group(), { clientX: 240, clientY: 430, pointerType: "mouse" });
+    mouse.leave();
     act(() => {
       vi.advanceTimersByTime(250);
     });
@@ -202,7 +210,7 @@ describe("Island split", () => {
       "Timer, 18:24 left, of 25 min, round 1, and 2 more live",
     );
     // Hover opens the full panel instead of the hover level.
-    fireEvent.pointerMove(group(), { clientX: 240, clientY: 20, pointerType: "mouse" });
+    mouse.move(240, 20);
     act(() => {
       vi.advanceTimersByTime(150);
     });

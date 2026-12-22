@@ -4,6 +4,7 @@ import type { NowPlayingView, TrayView } from "../ipc/bindings";
 import { fresh, keyOf, start } from "../widgets/focus";
 import { chooseKind, Island, shadowShares, type IslandControls, type IslandCore } from "./Island";
 import { loadQuick, QUICK_KEY, quickStart } from "./quickTimer";
+import { at, sensor } from "./testing";
 
 const NOW = Date.parse("2026-12-22T09:00:00Z");
 
@@ -31,11 +32,15 @@ function tray(quiet = false, pending = false): TrayView {
   };
 }
 
+/** The core's sensor, as the Island under test hears it. */
+let mouse = sensor();
+
 function core(view: TrayView = tray(), keyboard = true) {
   let closed: (() => void) | null = null;
+  mouse = sensor();
   const controls = {
-    hit: vi.fn<IslandControls["hit"]>(() => Promise.resolve()),
-    onPointer: vi.fn<IslandControls["onPointer"]>(() => Promise.resolve(() => undefined)),
+    surface: vi.fn<IslandControls["surface"]>(() => Promise.resolve()),
+    onInput: mouse.onInput,
     media: vi.fn(() => Promise.resolve()),
     volume: vi.fn(() => Promise.resolve()),
     quietOff: vi.fn(() => Promise.resolve()),
@@ -105,8 +110,8 @@ async function opened(island: IslandCore, music: NowPlayingView | null = TRACK) 
   await settle();
   // x 225 is on the Island with one live (44 wide in jsdom, 218 to 262)
   // and on the left capsule with two (193 to 236).
-  fireEvent.pointerMove(group(), { clientX: 225, clientY: 20, pointerType: "mouse" });
-  fireEvent.click(group(), { clientX: 225, clientY: 20 });
+  mouse.move(225, 20);
+  mouse.click(225, 20);
   await settle();
 }
 
@@ -142,13 +147,15 @@ describe("Island panel", () => {
     const { island } = core();
     render(<Island core={island} fixedNow={NOW} fixedMusic={TRACK} />);
     await settle();
-    fireEvent.pointerMove(group(), { clientX: 240, clientY: 20, pointerType: "mouse" });
+    mouse.move(240, 20);
     act(() => {
       vi.advanceTimersByTime(150);
     });
     const pause = document.querySelector<HTMLElement>(".island-content[data-live='true'] button");
     if (!pause) throw new Error("no control");
-    fireEvent.click(pause, { clientX: 240, clientY: 20 });
+    const found = at(() => pause);
+    mouse.click(240, 20);
+    found.restore();
     expect(level()).toBe("hover");
   });
 
@@ -175,7 +182,7 @@ describe("Island panel", () => {
     act(() => {
       vi.advanceTimersByTime(150);
     });
-    fireEvent.pointerMove(group(), { clientX: 240, clientY: 430, pointerType: "mouse" });
+    mouse.leave();
     act(() => {
       vi.advanceTimersByTime(249);
     });
@@ -192,7 +199,7 @@ describe("Island panel", () => {
     act(() => {
       vi.advanceTimersByTime(150);
     });
-    fireEvent.pointerMove(group(), { clientX: 240, clientY: 430, pointerType: "mouse" });
+    mouse.leave();
     act(() => {
       vi.advanceTimersByTime(5000);
     });
@@ -252,37 +259,10 @@ describe("Island panel", () => {
     const { island } = core();
     render(<Island core={island} fixedNow={NOW} fixedMusic={TRACK} />);
     await settle();
-    const touch = { clientX: 240, clientY: 20, pointerType: "touch" };
-    fireEvent.pointerDown(group(), touch);
-    fireEvent(group(), new PointerEvent("click", { bubbles: true, ...touch }));
+    mouse.tap(240, 20);
     expect(level()).toBe("hover");
-    fireEvent.pointerDown(group(), touch);
-    fireEvent(group(), new PointerEvent("click", { bubbles: true, ...touch }));
+    mouse.tap(240, 20);
     expect(level()).toBe("panel");
-  });
-  it("taps told by the core do the same, and the window never takes the pointer", async () => {
-    const { island, controls } = core();
-    let tapped: ((x: number, y: number) => void) | null = null;
-    const onTap = vi.fn((listener: (x: number, y: number) => void) => {
-      tapped = listener;
-      return Promise.resolve(() => undefined);
-    });
-    render(
-      <Island core={{ ...island, controls: { ...controls, onTap } }} fixedNow={NOW} fixedMusic={TRACK} />,
-    );
-    await settle();
-    // jsdom lays nothing out: the tap lands on the surface itself, not on a control.
-    Object.defineProperty(document, "elementFromPoint", { value: () => group(), configurable: true });
-    act(() => {
-      tapped?.(240, 20);
-    });
-    expect(level()).toBe("hover");
-    act(() => {
-      tapped?.(240, 20);
-    });
-    expect(level()).toBe("panel");
-    expect(controls.hit.mock.calls.some(([, inside]) => inside)).toBe(false);
-    Reflect.deleteProperty(document, "elementFromPoint");
   });
 });
 
@@ -313,7 +293,7 @@ describe("Timer done", () => {
     window.localStorage.setItem(QUICK_KEY, JSON.stringify(quickStart(5, NOW - 300_000 - 1000)));
     const { island } = core();
     render(<Island core={island} fixedNow={NOW} fixedMusic={null} />);
-    fireEvent.pointerMove(group(), { clientX: 240, clientY: 20, pointerType: "mouse" });
+    mouse.move(240, 20);
     act(() => {
       vi.advanceTimersByTime(500);
     });

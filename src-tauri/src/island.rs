@@ -9,25 +9,27 @@
 //! hides again once nothing is, or while a full-screen app is in front.
 //!
 //! The window is larger than the Island (the page draws the surface, its
-//! shadow, and the surface grown to its hover level), so it lets the
-//! pointer through: a click beside the Island must never land on nothing.
-//! Only while the pointer is on the surface itself does the window take
-//! it. `kaleo_core::island` holds that rule; a sensor the app gives the
-//! Island (`watch_pointer`) watches the surface meanwhile. Without one
-//! the Island only shows, as it did before it had controls.
+//! shadow, and the surface grown to its hover level), so it never takes
+//! the pointer: it is click-through for good, and whatever a mouse, a
+//! finger or a pen does beside the Island reaches the window behind.
 //!
-//! The window never keeps the pointer on the page's word alone, because a
-//! page can hang, and a recycle reloads it on purpose. Three things hold
-//! without the page: every event is checked against where the pointer
-//! really is (`popup::pointer`); while the window takes the pointer, the
-//! sensor guards the rest of the window and hands the pointer back the
-//! moment it comes there; and a page that starts to load has no surface
-//! and is not live until it says so again (`page_left`).
+//! A sensor the app gives the Island (`watch_pointer`) takes the pointer
+//! instead: a window that draws nothing, cut to the visible surface and
+//! never to more, on a thread of its own (`kaleo_core::island`). It tells
+//! what the pointer does there (`pointer_input`), and the page acts on
+//! it. Without a sensor the Island only shows, as it did before it had
+//! controls.
+//!
+//! Nothing here depends on the page or on this thread being awake to give
+//! the pointer back, because nothing of ours ever has it beside the
+//! surface. A page that starts to load has no surface and is not live
+//! until it says so again (`page_left`).
 
 use std::cell::RefCell;
+use std::sync::{Mutex, PoisonError};
 
 use kaleo_core::appbar::Rect;
-use kaleo_core::island::{Hold, Part, Pointer, Sensed, Sensor, meeting_link, on_screen, spans};
+use kaleo_core::island::{Input, Part, Sensor, Surface, meeting_link, on_screen, spans};
 use kaleo_core::win::{apps::shell, monitor, popup};
 use tauri::webview::PageLoadEvent;
 use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize};
@@ -65,24 +67,10 @@ struct State {
     /// The surface's parts as the page last gave them (physical pixels
     /// from the window's top left).
     parts: Vec<Part>,
-    pointer: Pointer,
-    /// Watches the surface while the window lets the pointer through.
+    /// What the sensor covers.
+    surface: Surface,
+    /// Takes the pointer on the surface, and tells what it does there.
     sensor: Option<Box<dyn Sensor>>,
-    /// Tells the page the pointer came onto the surface.
-    #[allow(
-        dead_code,
-        reason = "read by pointer_entered, which the lead's sensor calls (docs/island-hover.md)"
-    )]
-    came: Option<fn(&AppHandle, bool)>,
-    /// Tells the page a finger tapped the surface, and where (physical
-    /// pixels from the window's top left).
-    #[allow(
-        dead_code,
-        reason = "read by pointer_tapped, which the lead's sensor calls (docs/island-hover.md)"
-    )]
-    tapped: Option<fn(&AppHandle, i32, i32)>,
-    /// Whether the window takes the pointer now.
-    reach: Reach,
     /// The panel is open and Windows gave the Island the keyboard for it.
     keys: Keys,
     /// Tells the page the Island lost the keyboard while its panel was
@@ -107,14 +95,26 @@ enum Keys {
     Panel,
 }
 
-/// What the window does with the pointer.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-enum Reach {
-    /// It lets the pointer through to what is under it.
-    #[default]
-    Through,
-    /// It takes the pointer: the page sees it.
-    Taking,
+/// What the sensor's thread needs to tell the page: read there, written
+/// here. Held only to copy in or out, never across a call.
+#[derive(Default)]
+struct Relay {
+    app: Option<AppHandle>,
+    /// The window's top left on screen, in physical pixels.
+    origin: (i32, i32),
+    /// Tells the page what the pointer did, in physical pixels from the
+    /// window's top left.
+    tell: Option<fn(&AppHandle, Input)>,
+}
+
+static RELAY: Mutex<Relay> = Mutex::new(Relay {
+    app: None,
+    origin: (0, 0),
+    tell: None,
+});
+
+fn relay<T>(work: impl FnOnce(&mut Relay) -> T) -> T {
+    work(&mut RELAY.lock().unwrap_or_else(PoisonError::into_inner))
 }
 
 thread_local! {
@@ -128,6 +128,7 @@ fn with<T>(work: impl FnOnce(&mut State) -> T) -> Option<T> {
 /// Keeps the app's handle; the window comes once the dock is placed.
 pub fn start(app: &AppHandle) {
     with(|state| state.app = Some(app.clone()));
+    relay(|relay| relay.app = Some(app.clone()));
 }
 
 /// The dock was placed on `monitor_rect`, its glass at `glass`: the
@@ -195,105 +196,50 @@ fn place(app: &AppHandle) {
     if let Err(err) = window.set_position(PhysicalPosition::new(x, y)) {
         warn!(%err, "island: not placed");
     }
-    // The surface's parts moved with the window; the pointer did not.
-    let at = popup::pointer();
-    let hold = with(|state| {
+    relay(|relay| relay.origin = (x, y));
+    // The sensor lies over the window. A window that only moved draws
+    // what it drew; one that changed size (another scale) says again what
+    // it draws, and nothing is covered until it has.
+    let resized = with(|state| {
+        let resized = state
+            .frame
+            .is_some_and(|(_, _, w, h)| (w, h) != (width, height));
         state.frame = Some((x, y, width, height));
-        let parts = on_screen(&state.parts, x, y, width, height);
+        if resized {
+            state.parts.clear();
+            state.surface.reset();
+        }
         let frame = Rect {
             left: x,
             top: y,
             right: x + width,
             bottom: y + height,
         };
-        state.pointer.placed(frame, parts, at)
+        let behind = state.hwnd.map_or(0, |hwnd| hwnd.0 as isize);
+        if let Some(sensor) = state.sensor.as_mut() {
+            sensor.place(frame, behind);
+        }
+        resized
     });
-    if let Some(hold) = hold {
-        apply(app, &hold);
+    cover();
+    if resized == Some(true)
+        && let Some(shown) = with(|state| state.shown)
+        && let Err(err) = IslandShown(shown).emit_to(app, LABEL)
+    {
+        warn!(%err, "island: the page was not asked for its surface again");
     }
 }
 
-/// The app's sensor for the Island's pointer, and how the page is told
-/// the pointer came (`came`) or a finger tapped the surface (`tapped`).
-/// Called once at start-up, before the window is made.
-#[allow(
-    dead_code,
-    reason = "called by the island_hit command and the app's start-up, which the lead adds (docs/island-hover.md)"
-)]
-pub fn watch_pointer(
-    sensor: Box<dyn Sensor>,
-    came: fn(&AppHandle, bool),
-    tapped: fn(&AppHandle, i32, i32),
-) {
+/// Has the sensor cover what the page last said, where the window is now.
+fn cover() {
     with(|state| {
-        state.sensor = Some(sensor);
-        state.came = Some(came);
-        state.tapped = Some(tapped);
-    });
-}
-
-/// A finger tapped the surface at `at` (screen pixels). The window does
-/// not take the pointer for a finger: the page is told where, and does
-/// what was tapped. So a tap beside the Island is never the Island's.
-#[allow(
-    dead_code,
-    reason = "called by the app's start-up, which the lead adds (docs/island-hover.md)"
-)]
-pub fn pointer_tapped(at: (i32, i32)) {
-    let Some((app, tapped, x, y)) = with(|state| {
-        let app = state.app.clone()?;
-        let (left, top, _, _) = state.frame?;
-        Some((app, state.tapped?, at.0 - left, at.1 - top))
-    })
-    .flatten() else {
-        return;
-    };
-    tapped(&app, x, y);
-}
-
-/// The app's UI thread did not answer for a while (the hang detector says
-/// so once it does again). Windows may have taken the sensor's mouse hook
-/// out meanwhile, without a word: the sensor sets up again, and the
-/// pointer is checked where it is now, so a window that takes the pointer
-/// with the pointer elsewhere lets go at once. Any thread.
-#[allow(
-    dead_code,
-    reason = "called by the hang detector, which the lead wires (docs/island-hover.md)"
-)]
-pub fn ui_stalled(app: &AppHandle) {
-    let _ = app.run_on_main_thread(|| {
-        let taking = with(|state| {
-            if state.reach != Reach::Taking {
-                return false;
-            }
-            if let Some(sensor) = state.sensor.as_mut() {
-                sensor.restore();
-            }
-            true
-        });
-        if taking == Some(true) {
-            pointer_sensed(popup::pointer(), false);
-        }
-    });
-}
-
-/// The page's word: the surface covers `parts` (physical pixels from the
-/// window's top left; none while nothing shows) and the pointer is on it
-/// (`inside`) or not. The window takes the pointer only if the pointer
-/// really is on those parts now.
-#[allow(
-    dead_code,
-    reason = "called by the island_hit command and the app's start-up, which the lead adds (docs/island-hover.md)"
-)]
-pub fn hit(parts: Vec<Part>, inside: bool) {
-    let at = popup::pointer();
-    let Some((app, hold)) = with(|state| {
-        let app = state.app.clone()?;
-        let (left, top, width, height) = state.frame?;
-        let on = on_screen(&parts, left, top, width, height);
-        state.parts = parts;
+        let Some((left, top, width, height)) = state.frame else {
+            return;
+        };
+        let on = on_screen(&state.parts, left, top, width, height);
         // Where the surface is on screen, said when it changes (a new
-        // state or level, a split, a merge): rare, and what CI aims by.
+        // state or level, a split, a merge, each step of a morph): what CI
+        // aims by.
         let across = spans(&on);
         let rows = (
             on.iter().map(|part| part.top).min().unwrap_or(0),
@@ -304,47 +250,87 @@ pub fn hit(parts: Vec<Part>, inside: bool) {
             state.spans = across;
             state.rows = rows;
         }
-        Some((app, state.pointer.hit(on, inside, at)))
-    })
-    .flatten() else {
-        return;
-    };
-    apply(&app, &hold);
+        let parts = state.surface.shape(on).to_vec();
+        if let Some(sensor) = state.sensor.as_mut() {
+            sensor.cover(&parts);
+        }
+    });
 }
 
-/// The sensor says the pointer is at `at` (`pressed`: it came onto the
-/// surface with a tap or a left click). Watching the surface, the window
-/// takes the pointer and the page is told, so it can open for a tap it did
-/// not see. While the window takes the pointer, `at` is off the surface,
-/// and the sensor says so before Windows has given that move or press to a
-/// window: the window lets the pointer through at once, whatever the page
-/// is doing, and the event goes to the window that is really under it.
+/// The app's sensor for the Island's pointer, and how the page is told
+/// what the pointer did on the surface (`tell`: in physical pixels from
+/// the window's top left). Called once at start-up, before the window is
+/// made.
 #[allow(
     dead_code,
-    reason = "called by the island_hit command and the app's start-up, which the lead adds (docs/island-hover.md)"
+    reason = "called by the app's start-up, which the lead adds (docs/island-hover.md)"
 )]
-pub fn pointer_sensed(at: (i32, i32), pressed: bool) {
-    let Some((app, hold, sensed, came)) = with(|state| {
-        let app = state.app.clone()?;
-        let (hold, sensed) = state.pointer.sensed(at);
-        Some((app, hold, sensed, state.came))
-    })
-    .flatten() else {
+pub fn watch_pointer(sensor: Box<dyn Sensor>, tell: fn(&AppHandle, Input)) {
+    with(|state| state.sensor = Some(sensor));
+    relay(|relay| relay.tell = Some(tell));
+}
+
+/// The sensor says what the pointer did on the surface (screen pixels).
+/// Called on the sensor's own thread: it reads only what `RELAY` holds
+/// and never waits on this file's thread. The page is told, in pixels
+/// from its window's top left.
+#[allow(
+    dead_code,
+    reason = "called by the app's start-up, which the lead adds (docs/island-hover.md)"
+)]
+pub fn pointer_input(input: Input) {
+    let Some((app, tell, (left, top))) =
+        relay(|relay| Some((relay.app.clone()?, relay.tell?, relay.origin)))
+    else {
         return;
     };
-    apply(&app, &hold);
-    if sensed == Sensed::Came
-        && let Some(came) = came
-    {
-        came(&app, pressed);
-    }
+    let within = |at: (i32, i32)| (at.0 - left, at.1 - top);
+    let input = match input {
+        Input::Move { at, touch } => Input::Move {
+            at: within(at),
+            touch,
+        },
+        Input::Press { button, at, touch } => Input::Press {
+            button,
+            at: within(at),
+            touch,
+        },
+        Input::Release { button, at, touch } => Input::Release {
+            button,
+            at: within(at),
+            touch,
+        },
+        Input::Wheel {
+            at,
+            delta,
+            horizontal,
+        } => Input::Wheel {
+            at: within(at),
+            delta,
+            horizontal,
+        },
+        Input::Leave => Input::Leave,
+    };
+    tell(&app, input);
+}
+
+/// The page's word: the pointer may be taken on `parts` (physical pixels
+/// from the window's top left; none while nothing shows). The page gives
+/// only what it draws now and will still draw once it has settled.
+#[allow(
+    dead_code,
+    reason = "called by the island_hit command, which the lead adds (docs/island-hover.md)"
+)]
+pub fn hit(parts: Vec<Part>) {
+    with(|state| state.parts = parts);
+    cover();
 }
 
 /// The measurement build makes the Island's page hang: its script runs a
 /// loop for `BENCH_HANG_MS`, so it draws nothing, hears nothing and says
 /// nothing meanwhile. CI then checks that a press beside the Island still
-/// reaches the window behind (scripts/ci/island-pointer.ps1): the core
-/// lets the pointer through on its own.
+/// reaches the window behind (scripts/ci/island-pointer.ps1): nothing of
+/// the Island's is there to take it.
 #[cfg(feature = "bench")]
 pub fn bench_hang(app: &AppHandle) {
     /// How long the page hangs.
@@ -360,21 +346,36 @@ pub fn bench_hang(app: &AppHandle) {
     }
 }
 
+/// The measurement build makes this thread, the app's own, sleep for
+/// `BENCH_FREEZE_MS`: no window of the app answers meanwhile. CI then
+/// checks that a press beside the Island still reaches the window behind,
+/// and that the sensor still takes the pointer on the surface.
+#[cfg(feature = "bench")]
+pub fn bench_freeze() {
+    /// How long the app's own thread sleeps.
+    const BENCH_FREEZE_MS: u64 = 5_000;
+    info!(
+        ms = BENCH_FREEZE_MS,
+        "island: bench, the app's own thread sleeps"
+    );
+    std::thread::sleep(std::time::Duration::from_millis(BENCH_FREEZE_MS));
+    info!("island: bench, the app's own thread is back");
+}
+
 /// The page began to load: at start, or again after a recycle sent it
-/// away. What it drew is gone, so the window has no surface, takes no
-/// pointer and is not live until the new page says so.
+/// away. What it drew is gone, so the window has no surface, nothing takes
+/// the pointer and it is not live until the new page says so.
 fn page_left() {
-    let Some(Some((app, hold))) = with(|state| {
-        let app = state.app.clone()?;
+    with(|state| {
         state.parts.clear();
+        state.surface.reset();
         // The new page's surface is said again, even if it is the same.
         state.spans.clear();
         state.rows = (0, 0);
-        Some((app, state.pointer.reset()))
-    }) else {
-        return;
-    };
-    apply(&app, &hold);
+        if let Some(sensor) = state.sensor.as_mut() {
+            sensor.cover(&[]);
+        }
+    });
     live(false);
 }
 
@@ -398,75 +399,6 @@ pub fn open_link(link: &str) {
     });
 }
 
-/// Makes the window and the sensor do what `hold` says. In an order that
-/// never leaves the window taking the pointer unwatched: to take it, the
-/// sensor guards first; to let it through, the window lets go first.
-fn apply(app: &AppHandle, hold: &Hold) {
-    // The sensor is taken out while it is called: arming it moves a
-    // window, and nothing it sends back may find this state borrowed.
-    let Some((sensor, was)) = with(|state| (state.sensor.take(), state.reach)) else {
-        return;
-    };
-    let Some(mut sensor) = sensor else {
-        // No sensor: the window lets the pointer through, as it always
-        // has. Or this is a call from inside the one below (the mouse hook
-        // can call back while the sensor's window is being moved): that
-        // one does what holds once it is done.
-        return;
-    };
-    let reach = if matches!(hold, Hold::Taking { .. }) {
-        Reach::Taking
-    } else {
-        Reach::Through
-    };
-    let hand_over = |reach: Reach| {
-        if reach == was {
-            return;
-        }
-        // Rare (once as the pointer comes, once as it goes), and what CI
-        // reads to know the hand-over happened.
-        match reach {
-            Reach::Taking => info!("island: takes the pointer"),
-            Reach::Through => info!("island: lets the pointer through"),
-        }
-        if let Some(window) = app.get_webview_window(LABEL)
-            && let Err(err) = window.set_ignore_cursor_events(reach == Reach::Through)
-        {
-            warn!(%err, ?reach, "island: the pointer was not handed over");
-        }
-    };
-    match hold {
-        // The window lets go, then the surface is watched for the pointer
-        // coming.
-        Hold::Watching(parts) => {
-            hand_over(reach);
-            sensor.arm(parts);
-        }
-        // The sensor says the moment the pointer is off the surface,
-        // before Windows gives that event to a window; then the window
-        // takes the pointer.
-        Hold::Taking { surface, around } => {
-            sensor.guard(surface, around);
-            hand_over(reach);
-        }
-        Hold::Through => {
-            hand_over(reach);
-            sensor.disarm();
-        }
-    }
-    let now = with(|state| {
-        state.sensor = Some(sensor);
-        state.reach = reach;
-        state.pointer.hold()
-    });
-    // Something was said meanwhile: do what holds now.
-    if let Some(now) = now
-        && now != *hold
-    {
-        apply(app, &now);
-    }
-}
-
 fn create(app: &AppHandle) {
     let builder =
         crate::surfaces::builder(app, LABEL, "index.html?view=island", "Kaleo Dock Island")
@@ -484,6 +416,8 @@ fn create(app: &AppHandle) {
             return;
         }
     };
+    // For good: the window never takes the pointer (the sensor does, on
+    // the surface only).
     if let Err(err) = window.set_ignore_cursor_events(true) {
         warn!(%err, "island: clicks may stop on the Island");
     }
@@ -591,14 +525,17 @@ fn refresh() {
     let Some(Some(app)) = with(|state| state.app.clone()) else {
         return;
     };
-    // Hidden, nothing takes or watches the pointer, and the keyboard goes
-    // back if the panel had it.
+    // Hidden, nothing takes the pointer, and the keyboard goes back if
+    // the panel had it.
     if !show && with(|state| std::mem::take(&mut state.keys)) == Some(Keys::Panel) {
         crate::apps::return_keyboard();
     }
-    if let Some(hold) = with(|state| state.pointer.shown(show)) {
-        apply(&app, &hold);
-    }
+    with(|state| {
+        let parts = state.surface.shown(show).to_vec();
+        if let Some(sensor) = state.sensor.as_mut() {
+            sensor.cover(&parts);
+        }
+    });
     if let Err(err) = IslandShown(show).emit_to(&app, LABEL) {
         warn!(%err, "island: the page was not told it shows");
     }

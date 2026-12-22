@@ -697,15 +697,12 @@ export const tauriIslandCore: IslandCore = {
       listener(event.payload);
     }),
   controls: {
-    hit: (parts, inside) => commands.islandHit(physical(parts, window.devicePixelRatio || 1), inside),
-    onPointer: (listener) =>
-      events.islandPointer.listen((event) => {
-        listener(event.payload);
-      }),
-    onTap: (listener) =>
-      events.islandTap.listen((event) => {
+    surface: (parts) => commands.islandHit(physical(parts, window.devicePixelRatio || 1)),
+    onInput: (listener) =>
+      events.islandInput.listen((event) => {
+        // The core speaks in the window's physical pixels.
         const ratio = window.devicePixelRatio || 1;
-        listener(event.payload.x / ratio, event.payload.y / ratio);
+        listener({ ...event.payload, x: event.payload.x / ratio, y: event.payload.y / ratio });
       }),
     media: (button) => commands.pressMediaButton(button),
     volume: (percent) => commands.setVolume(percent),

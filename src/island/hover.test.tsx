@@ -5,7 +5,8 @@ import type { AgendaEvent } from "../widgets/agenda";
 import { fresh, keyOf, left, pause, running, start, type Focus } from "../widgets/focus";
 import { chargeDetail, hasTimeline, meetingLink, placeOf } from "./hover";
 import { Island, shadowShares, type IslandControls, type IslandCore } from "./Island";
-import { contains, HOVER_MUSIC, parts, physical, STAGE } from "./shape";
+import { contains, covered, HOVER_MUSIC, parts, physical, STAGE } from "./shape";
+import { at, frames, sensor } from "./testing";
 import type { FocusTimers } from "./timer";
 
 const NOW = Date.parse("2026-12-22T09:00:00Z");
@@ -56,10 +57,14 @@ function focusTimers(id: number, first: Focus) {
   };
 }
 
+/** The core's sensor, as the Island under test hears it. */
+let mouse = sensor();
+
 function controls() {
+  mouse = sensor();
   return {
-    hit: vi.fn<IslandControls["hit"]>(() => Promise.resolve()),
-    onPointer: vi.fn<IslandControls["onPointer"]>(() => Promise.resolve(() => undefined)),
+    surface: vi.fn<IslandControls["surface"]>(() => Promise.resolve()),
+    onInput: mouse.onInput,
     media: vi.fn(() => Promise.resolve()),
     volume: vi.fn(() => Promise.resolve()),
     quietOff: vi.fn(() => Promise.resolve()),
@@ -94,9 +99,14 @@ function core(view: TrayView | null = tray(), withControls = true) {
   return { island: withControls ? { ...island, controls: buttons } : island, buttons };
 }
 
-/** The pointer at (`x`, `y`) of the window: (240, 20) is on the surface, (240, 150) under it. */
+/** The mouse on the surface, at (`x`, `y`) of the window. */
 function pointer(x: number, y: number) {
-  fireEvent.pointerMove(screen.getByRole("group"), { clientX: x, clientY: y, pointerType: "mouse" });
+  mouse.move(x, y);
+}
+
+/** The mouse off the surface. */
+function away() {
+  mouse.leave();
 }
 
 function level() {
@@ -163,7 +173,7 @@ describe("Island hover level", () => {
     act(() => {
       vi.advanceTimersByTime(100);
     });
-    pointer(240, 150);
+    away();
     act(() => {
       vi.advanceTimersByTime(1000);
     });
@@ -176,7 +186,7 @@ describe("Island hover level", () => {
     expect(level()).toBe("hover");
     // Music's hover level is 380 x 108: (100, 90) is on it.
     pointer(100, 90);
-    pointer(240, 150);
+    away();
     act(() => {
       vi.advanceTimersByTime(200);
     });
@@ -185,7 +195,7 @@ describe("Island hover level", () => {
       vi.advanceTimersByTime(1000);
     });
     expect(level()).toBe("hover");
-    pointer(240, 150);
+    away();
     act(() => {
       vi.advanceTimersByTime(249);
     });
@@ -196,23 +206,13 @@ describe("Island hover level", () => {
     expect(level()).toBe("compact");
   });
 
-  it("the pointer leaving the window counts as leaving", async () => {
-    const { island } = core();
-    await hovered(island, TRACK);
-    fireEvent.pointerLeave(screen.getByRole("group"), { pointerType: "mouse" });
-    act(() => {
-      vi.advanceTimersByTime(250);
-    });
-    expect(level()).toBe("compact");
-  });
-
   it("a tap opens it at once and it closes a few seconds after the last touch", async () => {
     const { island } = core();
     render(<Island core={island} fixedNow={NOW} fixedMusic={TRACK} />);
     await act(async () => {
       await Promise.resolve();
     });
-    fireEvent.pointerDown(screen.getByRole("group"), { clientX: 240, clientY: 20, pointerType: "touch" });
+    mouse.tap(240, 20);
     expect(level()).toBe("hover");
     act(() => {
       vi.advanceTimersByTime(3999);
@@ -224,49 +224,43 @@ describe("Island hover level", () => {
     expect(level()).toBe("compact");
   });
 
-  it("a tap the core took for the page opens it too", async () => {
+  it("tells the core where the pointer may be taken: what is drawn, as it grows", async () => {
+    const run = frames();
+    const widest = (cut: readonly { width: number }[] = []) => Math.max(0, ...cut.map((part) => part.width));
     const { island, buttons } = core();
     render(<Island core={island} fixedNow={NOW} fixedMusic={TRACK} />);
     await act(async () => {
       await Promise.resolve();
+      await Promise.resolve();
     });
-    const told = buttons.onPointer.mock.calls[0]?.[0];
+    const said = buttons.surface.mock.calls;
+    // The compact pill (44 wide in jsdom, which lays nothing out). A
+    // circle's widest row stops a pixel short each side: parts are never
+    // outside the shape.
+    expect(widest(said.at(-1)?.[0])).toBe(42);
+    pointer(240, 20);
     act(() => {
-      told?.(true);
+      vi.advanceTimersByTime(150);
     });
     expect(level()).toBe("hover");
-  });
-
-  it("a pointer the core handed over but the page never saw is handed back", async () => {
-    const { island, buttons } = core();
-    render(<Island core={island} fixedNow={NOW} fixedMusic={TRACK} />);
-    await act(async () => {
-      await Promise.resolve();
-    });
-    const told = buttons.onPointer.mock.calls[0]?.[0];
-    buttons.hit.mockClear();
+    // The hover level is where it is going, not where it is: still the pill.
+    expect(widest(said.at(-1)?.[0])).toBe(42);
+    // A few frames in: wider, and not yet all of it.
+    run(4);
+    const partWay = widest(said.at(-1)?.[0]);
+    expect(partWay).toBeGreaterThan(42);
+    expect(partWay).toBeLessThan(HOVER_MUSIC.width);
+    // Never more than the hover level, whatever the spring does on the way.
+    run(600);
+    expect(Math.max(...said.map(([cut]) => widest(cut)))).toBe(HOVER_MUSIC.width);
+    expect(widest(said.at(-1)?.[0])).toBe(HOVER_MUSIC.width);
+    // The pointer leaves: the pill at once, though it is still drawn large.
+    away();
     act(() => {
-      told?.(false);
-      vi.advanceTimersByTime(300);
+      vi.advanceTimersByTime(250);
     });
-    expect(buttons.hit).toHaveBeenCalledTimes(1);
-    expect(buttons.hit.mock.calls[0]?.[1]).toBe(false);
     expect(level()).toBe("compact");
-  });
-
-  it("tells the core which parts take the pointer, and when it is on them", async () => {
-    const { island, buttons } = core();
-    await hovered(island, TRACK);
-    const calls = buttons.hit.mock.calls;
-    // First the compact pill (44 wide in jsdom, which lays nothing out), the pointer not on it.
-    expect(calls[0]?.[1]).toBe(false);
-    // A circle's widest row stops a pixel short each side: parts are never outside the shape.
-    expect(Math.max(...(calls[0]?.[0] ?? []).map((part) => part.width))).toBe(42);
-    // Then the pointer on it, then the hover level's 380 px.
-    expect(calls.some(([, inside]) => inside)).toBe(true);
-    const last = calls.at(-1);
-    expect(last?.[1]).toBe(true);
-    expect(Math.max(...(last?.[0] ?? []).map((part) => part.width))).toBe(HOVER_MUSIC.width);
+    expect(widest(said.at(-1)?.[0])).toBe(42);
   });
 
   it("with nothing live, no part takes the pointer", async () => {
@@ -276,7 +270,7 @@ describe("Island hover level", () => {
       await Promise.resolve();
     });
     rerender(<Island core={island} fixedNow={NOW} fixedMusic={null} />);
-    expect(buttons.hit).toHaveBeenLastCalledWith([], false);
+    expect(buttons.surface).toHaveBeenLastCalledWith([]);
   });
 
   it("Music: the buttons press the app's own, and one it doesn't take is off", async () => {
@@ -303,13 +297,14 @@ describe("Island hover level", () => {
   it("Music: the wheel turns the volume 2% a notch, with the volume row meanwhile", async () => {
     const { island, buttons } = core();
     await hovered(island, TRACK);
-    const group = screen.getByRole("group");
-    fireEvent.wheel(group, { deltaY: -100 });
+    mouse.wheel(120);
     expect(buttons.volume).toHaveBeenLastCalledWith(66);
     expect(live().getByText("66%")).toBeTruthy();
     expect(live().getByRole("progressbar", { name: "Volume" })).toBeTruthy();
-    fireEvent.wheel(group, { deltaY: 100 });
-    fireEvent.wheel(group, { deltaY: 100 });
+    mouse.wheel(-120);
+    mouse.wheel(-120);
+    // The wheel that turns sideways is not the volume's.
+    mouse.say("wheel", { delta: 120, horizontal: true });
     expect(buttons.volume).toHaveBeenLastCalledWith(62);
     act(() => {
       vi.advanceTimersByTime(1500);
@@ -317,41 +312,92 @@ describe("Island hover level", () => {
     expect(live().getByRole("progressbar", { name: "Position" })).toBeTruthy();
   });
 
-  it("a finger's tap opens it and presses its controls, and the window never takes the pointer", async () => {
+  it("a finger's tap opens it, and the next presses its controls", async () => {
     const { island, buttons } = core(tray(true));
-    let tapped: ((x: number, y: number) => void) | null = null;
-    const onTap = vi.fn((listener: (x: number, y: number) => void) => {
-      tapped = listener;
-      return Promise.resolve(() => undefined);
-    });
-    render(<Island core={{ ...island, controls: { ...buttons, onTap } }} fixedNow={NOW} fixedMusic={null} />);
+    render(<Island core={island} fixedNow={NOW} fixedMusic={null} />);
     await act(async () => {
       await Promise.resolve();
       await Promise.resolve();
     });
-    expect(screen.getByRole("group").getAttribute("data-level")).toBe("compact");
-    // The first tap: the hover level, at once.
-    act(() => {
-      tapped?.(240, 20);
-    });
-    expect(screen.getByRole("group").getAttribute("data-level")).toBe("hover");
+    expect(level()).toBe("compact");
+    // The first tap: the hover level, at once, and nothing pressed.
+    mouse.tap(240, 20);
+    expect(level()).toBe("hover");
     // The second, on Turn off (jsdom lays nothing out, so say what is there).
     const turnOff = live().getByRole("button", { name: "Turn off" });
-    const at = vi.fn(() => turnOff);
-    Object.defineProperty(document, "elementFromPoint", { value: at, configurable: true });
-    act(() => {
-      tapped?.(300, 30);
-    });
-    expect(at).toHaveBeenCalledWith(300, 30);
+    const found = at(() => turnOff);
+    mouse.tap(300, 30);
+    expect(found.spy).toHaveBeenCalledWith(300, 30);
     expect(buttons.quietOff).toHaveBeenCalledTimes(1);
-    // The page never said the pointer was on it: nothing was taken.
-    expect(buttons.hit.mock.calls.some(([, inside]) => inside)).toBe(false);
+    // A finger does not hover: no button is marked as under the pointer.
+    expect(turnOff.hasAttribute("data-hover")).toBe(false);
     // Four seconds after the last tap it closes.
     act(() => {
       vi.advanceTimersByTime(4000);
     });
-    expect(screen.getByRole("group").getAttribute("data-level")).toBe("compact");
-    Reflect.deleteProperty(document, "elementFromPoint");
+    expect(level()).toBe("compact");
+    found.restore();
+  });
+
+  it("a click presses the button it began on, and no other", async () => {
+    const { island, buttons } = core();
+    await hovered(island, TRACK);
+    const next = live().getByRole("button", { name: "Next" });
+    const pause = live().getByRole("button", { name: "Pause" });
+    const found = at((x) => (x < 200 ? pause : next));
+    // Down and up on Next.
+    mouse.click(260, 40);
+    expect(buttons.media.mock.calls).toEqual([["next"]]);
+    // Down on Pause, up on Next: neither.
+    mouse.say("press", { x: 150, y: 40 });
+    expect(pause.hasAttribute("data-press")).toBe(true);
+    mouse.say("release", { x: 260, y: 40 });
+    expect(pause.hasAttribute("data-press")).toBe(false);
+    expect(buttons.media.mock.calls).toEqual([["next"]]);
+    // The right and the middle button press nothing.
+    mouse.click(260, 40, { button: "right" });
+    mouse.click(260, 40, { button: "middle" });
+    expect(buttons.media.mock.calls).toEqual([["next"]]);
+    // A button that is off is not pressed.
+    const previous = live().getByRole<HTMLButtonElement>("button", { name: "Previous" });
+    found.restore();
+    const off = at(() => previous);
+    previous.disabled = true;
+    mouse.click(100, 40);
+    expect(buttons.media.mock.calls).toEqual([["next"]]);
+    off.restore();
+    expect(level()).toBe("hover");
+  });
+
+  it("the button under the pointer is marked, until the pointer moves off it or leaves", async () => {
+    const { island } = core();
+    await hovered(island, TRACK);
+    const next = live().getByRole("button", { name: "Next" });
+    const pause = live().getByRole("button", { name: "Pause" });
+    const found = at((x) => (x < 200 ? pause : x < 300 ? next : null));
+    pointer(260, 40);
+    expect(next.hasAttribute("data-hover")).toBe(true);
+    pointer(150, 40);
+    expect(next.hasAttribute("data-hover")).toBe(false);
+    expect(pause.hasAttribute("data-hover")).toBe(true);
+    pointer(350, 40);
+    expect(pause.hasAttribute("data-hover")).toBe(false);
+    pointer(150, 40);
+    away();
+    expect(pause.hasAttribute("data-hover")).toBe(false);
+    found.restore();
+  });
+
+  it("Music: a click on the timeline moves the track there", async () => {
+    const { island, buttons } = core();
+    const seek = vi.fn(() => Promise.resolve());
+    await hovered({ ...island, controls: { ...buttons, seek } }, TRACK);
+    const track = live().getByRole("slider", { name: "Position" });
+    track.getBoundingClientRect = () => new DOMRect(100, 80, 200, 4);
+    const found = at(() => track);
+    mouse.click(150, 82);
+    expect(seek).toHaveBeenCalledWith(Math.round(0.25 * (TRACK.durationMs ?? 0)));
+    found.restore();
   });
 
   it("Music without a length shows the volume in place of a timeline", async () => {
@@ -377,7 +423,7 @@ describe("Island hover level", () => {
     expect(running(focus.now())).toBe(true);
     fireEvent.click(live().getByRole("button", { name: "Pause timer" }));
     // The pointer leaves: a paused timer is not live, and the Island closes.
-    pointer(240, 150);
+    away();
     act(() => {
       vi.advanceTimersByTime(250);
     });
@@ -403,11 +449,11 @@ describe("Island hover level", () => {
     expect(buttons.quietOff).toHaveBeenCalledTimes(1);
   });
 
-  it("without the controls it still shows, with its buttons off", async () => {
+  it("without the controls it only shows: nothing tells it of a pointer", async () => {
     const { island } = core(tray(true), false);
     await hovered(island);
-    expect(level()).toBe("hover");
-    expect(live().getByRole<HTMLButtonElement>("button", { name: "Turn off" }).disabled).toBe(true);
+    expect(level()).toBe("compact");
+    expect(screen.getByRole("group").getAttribute("data-kind")).toBe("quiet");
   });
 
   it("the hidden level's controls can't be reached", async () => {
@@ -528,5 +574,32 @@ describe("Island shapes", () => {
     // A spring that overshoots stays with the nearest.
     expect(shadowShares(40)).toEqual({ 44: 1, 64: 0, 108: 0 });
     expect(shadowShares(110)).toEqual({ 44: 0, 64: 0, 108: 1 });
+  });
+
+  it("the pointer is taken only on what is drawn now and stays", () => {
+    const pill = parts({ width: 200, height: 44, radius: 22 });
+    const hover = parts(HOVER_MUSIC);
+    const area = (cut: readonly { width: number; height: number }[]) =>
+      cut.reduce((sum, part) => sum + part.width * part.height, 0);
+    // Growing, not yet begun: the pill. Shrinking: the pill at once.
+    expect(area(covered(pill, hover))).toBe(area(pill));
+    expect(area(covered(hover, pill))).toBe(area(pill));
+    // At rest: all of it. Nothing live: nothing.
+    expect(area(covered(hover, hover))).toBe(area(hover));
+    expect(covered(hover, [])).toEqual([]);
+    expect(covered([], hover)).toEqual([]);
+    // Every rectangle is inside both shapes, moved sideways or not.
+    const moved = pill.map((part) => ({ ...part, x: part.x - 60.5 }));
+    const inside = (cut: readonly { x: number; y: number; width: number; height: number }[], x: number, y: number) =>
+      cut.some((part) => x >= part.x && x < part.x + part.width && y >= part.y && y < part.y + part.height);
+    for (const part of covered(moved, hover)) {
+      for (const [x, y] of [
+        [part.x, part.y],
+        [part.x + part.width - 0.001, part.y + part.height - 0.001],
+      ] as const) {
+        expect(inside(moved, x, y)).toBe(true);
+        expect(inside(hover, x, y)).toBe(true);
+      }
+    }
   });
 });

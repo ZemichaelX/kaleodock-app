@@ -288,19 +288,111 @@ pub struct IslandShown(pub bool);
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, Type, Event)]
 pub struct IslandPanelClosed;
 
-/// The pointer came onto the Island while its window let clicks through
-/// (`true`: with a tap or a click the page did not see). The window takes
-/// the pointer from here; the page says where it is with `islandHit`.
+/// What the pointer did on the Island's surface. The Island's window
+/// never takes the pointer: a sensor shaped like the surface does, and
+/// the page is told what happened there and acts on it.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, Type, Event)]
-pub struct IslandPointer(pub bool);
-
-/// A finger tapped the Island's surface, at (`x`, `y`) in physical pixels
-/// from its window's top left. The window does not take the pointer for a
-/// finger; the page does what was tapped.
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, Type, Event)]
-pub struct IslandTap {
+#[serde(rename_all = "camelCase")]
+pub struct IslandInput {
+    pub kind: IslandInputKind,
+    /// Where, in physical pixels from the window's top left (0 for
+    /// `leave`).
     pub x: i32,
     pub y: i32,
+    /// `press` and `release`: which button.
+    pub button: IslandButton,
+    /// `wheel`: how far it turned, 120 a notch, positive away from the
+    /// user or to the right.
+    pub delta: i32,
+    /// `wheel`: the wheel that turns sideways.
+    pub horizontal: bool,
+    /// A finger or a pen, not a mouse.
+    pub touch: bool,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum IslandInputKind {
+    Move,
+    Leave,
+    Press,
+    Release,
+    Wheel,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum IslandButton {
+    Left,
+    Right,
+    Middle,
+}
+
+#[cfg(windows)]
+impl From<kaleo_core::island::Input> for IslandInput {
+    fn from(input: kaleo_core::island::Input) -> Self {
+        use kaleo_core::island::{Button, Input};
+        let button = |button: Button| match button {
+            Button::Left => IslandButton::Left,
+            Button::Right => IslandButton::Right,
+            Button::Middle => IslandButton::Middle,
+        };
+        let blank = Self {
+            kind: IslandInputKind::Leave,
+            x: 0,
+            y: 0,
+            button: IslandButton::Left,
+            delta: 0,
+            horizontal: false,
+            touch: false,
+        };
+        match input {
+            Input::Move { at, touch } => Self {
+                kind: IslandInputKind::Move,
+                x: at.0,
+                y: at.1,
+                touch,
+                ..blank
+            },
+            Input::Leave => blank,
+            Input::Press {
+                button: which,
+                at,
+                touch,
+            } => Self {
+                kind: IslandInputKind::Press,
+                x: at.0,
+                y: at.1,
+                button: button(which),
+                touch,
+                ..blank
+            },
+            Input::Release {
+                button: which,
+                at,
+                touch,
+            } => Self {
+                kind: IslandInputKind::Release,
+                x: at.0,
+                y: at.1,
+                button: button(which),
+                touch,
+                ..blank
+            },
+            Input::Wheel {
+                at,
+                delta,
+                horizontal,
+            } => Self {
+                kind: IslandInputKind::Wheel,
+                x: at.0,
+                y: at.1,
+                delta,
+                horizontal,
+                ..blank
+            },
+        }
+    }
 }
 
 /// Windows' transparency effects were switched: `true` when they are off
@@ -1461,13 +1553,13 @@ fn island_live(live: bool) {
     let _ = live;
 }
 
-/// The Island's page says which parts of its window the surface covers
-/// (none while nothing shows) and whether the pointer is on them. The
-/// window takes the pointer only there; everywhere else a click reaches
-/// what is under it.
+/// The Island's page says on which parts of its window the pointer may
+/// be taken (none while nothing shows): what it draws of its surface now
+/// and will still draw once it has settled. The sensor takes the pointer
+/// only there; everywhere else a click reaches what is under it.
 #[tauri::command]
 #[specta::specta]
-fn island_hit(parts: Vec<PxRect>, inside: bool) {
+fn island_hit(parts: Vec<PxRect>) {
     #[cfg(windows)]
     crate::island::hit(
         parts
@@ -1479,10 +1571,9 @@ fn island_hit(parts: Vec<PxRect>, inside: bool) {
                 height: part.height,
             })
             .collect(),
-        inside,
     );
     #[cfg(not(windows))]
-    let _ = (parts, inside);
+    drop(parts);
 }
 
 /// The Island's full panel opened (`true`) or closed. Open, the Island
@@ -3593,9 +3684,8 @@ fn events() -> tauri_specta::Events {
         IconDragged,
         FocusApps,
         IslandShown,
-        IslandPointer,
+        IslandInput,
         IslandPanelClosed,
-        IslandTap,
         KeepAwakeChanged,
         KeysToDock,
         NowPlayingChanged,

@@ -6,10 +6,7 @@ import {
   useRef,
   useState,
   type KeyboardEvent,
-  type MouseEvent,
-  type PointerEvent,
   type ReactNode,
-  type WheelEvent,
 } from "react";
 import { Icon } from "../design/Icon";
 import type { MediaButton, NowPlayingView } from "../ipc/bindings";
@@ -30,7 +27,6 @@ import { PanelContent, type PanelActions, type PanelScene } from "./panel";
 import motion from "./island-motion.json";
 import {
   COMPACT,
-  contains,
   drawnRadius,
   BODY,
   HEIGHTS,
@@ -38,7 +34,9 @@ import {
   HOVER_MUSIC,
   MIN,
   PANEL,
+  covered,
   parts,
+  physical,
   STAGE,
   type Height,
   type Part,
@@ -115,33 +113,42 @@ const VOLUME_ROW_MS = 1500;
 const VOLUME_STEP = 2;
 /** A tap's hover level closes this long after the last touch: a finger has no "leave". */
 const TAP_HOLD_MS = 4000;
-/** After the core says the pointer came on: how long the page waits to see it. */
-const POINTER_CHECK_MS = 300;
 
 /**
- * What the hover level's controls ask of the core. The window lets clicks
- * through except on the parts given to `hit`, so a click beside the
- * Island always reaches what is under it.
+ * What the pointer did on the Island's surface, as the core tells it. The
+ * Island's window never takes the pointer, so the page gets no pointer
+ * events of its own: a sensor shaped like the surface takes the pointer
+ * there, and this is what it saw.
+ */
+export interface IslandInput {
+  kind: "move" | "leave" | "press" | "release" | "wheel";
+  /** Where, CSS px in the window (0 for `leave`). */
+  x: number;
+  y: number;
+  /** `press` and `release`: which button. */
+  button: "left" | "right" | "middle";
+  /** `wheel`: how far it turned, 120 a notch, positive away from the user. */
+  delta: number;
+  /** `wheel`: the wheel that turns sideways. */
+  horizontal: boolean;
+  /** A finger or a pen, not a mouse. */
+  touch: boolean;
+}
+
+/**
+ * What the hover level's controls ask of the core. The window never takes
+ * the pointer: the core takes it on the parts given to `surface` and
+ * nowhere else, so a click beside the Island always reaches what is under
+ * it, and tells the page what the pointer did there.
  */
 export interface IslandControls {
   /**
-   * The parts of the window the Island covers now (none: nothing shows),
-   * and whether the pointer is on them. While it is, the window takes the
-   * pointer; otherwise the core watches the parts for it.
+   * The parts of the window the pointer may be taken on (none: nothing
+   * shows): what is drawn of the surface now and stays.
    */
-  hit: (parts: Part[], inside: boolean) => Promise<void>;
-  /**
-   * The pointer came onto the parts while clicks passed through. `pressed`
-   * for a tap or a click that came with it, which the page did not see.
-   */
-  onPointer: (listener: (pressed: boolean) => void) => Promise<() => void>;
-  /**
-   * A finger tapped the surface at (`x`, `y`), CSS px in the window. The
-   * window never takes the pointer for a finger, so a tap beside the
-   * Island always reaches the window behind; the page does what was
-   * tapped.
-   */
-  onTap?: (listener: (x: number, y: number) => void) => Promise<() => void>;
+  surface: (parts: Part[]) => Promise<void>;
+  /** What the pointer did on those parts. */
+  onInput: (listener: (input: IslandInput) => void) => Promise<() => void>;
   media: (button: MediaButton) => Promise<void>;
   /** Moves the track: missing where the core cannot seek. */
   seek?: (positionMs: number) => Promise<void>;
@@ -418,14 +425,19 @@ function useSecond(on: boolean, fixedNow: number | undefined): number {
   return fixedNow ?? now;
 }
 
+/**
+ * Whether the window shows, and how often the core has said so: it says
+ * it again, unchanged, when it has forgotten the surface (the screen's
+ * scale changed).
+ */
 function useShown(core: IslandCore) {
-  const [shown, setShown] = useState(true);
+  const [state, setState] = useState({ shown: true, told: 0 });
   useEffect(() => {
     let live = true;
     let stop: (() => void) | null = null;
     void core
       .onShown((next) => {
-        if (live) setShown(next);
+        if (live) setState((was) => ({ shown: next, told: was.told + 1 }));
       })
       .then((unlisten) => {
         if (live) stop = unlisten;
@@ -436,7 +448,7 @@ function useShown(core: IslandCore) {
       stop?.();
     };
   }, [core]);
-  return shown;
+  return state;
 }
 
 function MusicContent({ view }: { view: NowPlayingView }) {
@@ -686,7 +698,7 @@ export function Island({
   /** Tests: what plays, instead of the core's. */
   fixedMusic?: NowPlayingView | null | undefined;
 }) {
-  const shown = useShown(core);
+  const { shown, told } = useShown(core);
   const { controls } = core;
   const [intent, setIntent] = useState<Intent>("idle");
   const open = expanded(intent);
@@ -921,6 +933,52 @@ export function Island({
     }
   }, [draw]);
 
+  /**
+   * Tells the core where the pointer may be taken: what is drawn of the
+   * surface now and will still be there once it has settled. Said again
+   * only when it changes by a screen pixel (`again`: whatever was said).
+   */
+  const said = useRef("");
+  const report = useCallback(
+    (again = false) => {
+      const state = engine.current;
+      const target = state?.target ?? null;
+      const moved = (cut: Part[], by: number) => cut.map((part) => ({ ...part, x: part.x + by }));
+      let cut: Part[] = [];
+      if (state && target) {
+        const second = state.secondTarget;
+        const rest = [
+          ...moved(parts(target), Math.round(state.targetShift)),
+          ...(second ? moved(parts({ width: second.width, ...COMPACT }), Math.round(second.x)) : []),
+        ];
+        const now = [
+          ...moved(
+            parts({
+              width: Math.max(MIN, state.width.spring.value),
+              height: Math.max(MIN, state.height.spring.value),
+              radius: state.radius.spring.value,
+            }),
+            state.shift.spring.value,
+          ),
+          ...(state.second.spring.value > 0
+            ? moved(
+                parts({ width: Math.max(MIN, state.secondWidth.spring.value), ...COMPACT }),
+                state.secondX.spring.value,
+              )
+            : []),
+        ];
+        cut = covered(now, rest);
+      }
+      const ratio = window.devicePixelRatio || 1;
+      const key = `${String(ratio)}:${physical(cut, ratio)
+        .map((part) => `${String(part.x)},${String(part.y)},${String(part.width)},${String(part.height)}`)
+        .join(";")}`;
+      if (!again && key === said.current) return;
+      said.current = key;
+      void controls?.surface(cut).catch(() => undefined);
+    },
+    [controls],
+  );
   const settle = useCallback(() => {
     const state = engine.current;
     if (
@@ -956,6 +1014,8 @@ export function Island({
         for (const kindOf of KINDS)
           state.content[each][kindOf] = move(state.content[each][kindOf]);
       paint();
+      // The surface moved: the core takes the pointer on what is drawn.
+      report();
       if (everyTrack(state).every((track) => settled(track.spring))) {
         state.frame = 0;
         settle();
@@ -964,7 +1024,7 @@ export function Island({
       state.frame = window.requestAnimationFrame(tick);
     };
     state.frame = window.requestAnimationFrame(tick);
-  }, [paint, settle]);
+  }, [paint, settle, report]);
 
   useEffect(
     () => () => {
@@ -973,29 +1033,18 @@ export function Island({
     [],
   );
 
-  /** Tells the core which parts take the pointer, and whether it is on them. */
-  const report = useCallback(() => {
-    const state = engine.current;
-    const target = state?.target ?? null;
-    const moved = (cut: Part[], by: number) => cut.map((part) => ({ ...part, x: part.x + by }));
-    const second = state?.secondTarget;
-    const cut = target
-      ? [
-          ...moved(parts(target), Math.round(state?.targetShift ?? 0)),
-          ...(second ? moved(parts({ width: second.width, ...COMPACT }), Math.round(second.x)) : []),
-        ]
-      : [];
-    void controls?.hit(cut, target !== null && inside.current).catch(() => undefined);
-  }, [controls]);
-
-  /** Whether (`x`, `y`) of the window is on the Island: either capsule while split. */
-  const onIsland = useCallback((x: number, y: number) => {
-    const state = engine.current;
-    if (!state?.target) return false;
-    if (contains(state.target, x - state.targetShift, y)) return true;
-    const second = state.secondTarget;
-    return second !== null && contains({ width: second.width, ...COMPACT }, x - second.x, y);
-  }, []);
+  // The window came back, or the screen's scale changed: the core has
+  // forgotten the surface, so it is said again.
+  useEffect(() => {
+    report(true);
+    const again = () => {
+      report(true);
+    };
+    window.addEventListener("resize", again);
+    return () => {
+      window.removeEventListener("resize", again);
+    };
+  }, [told, report]);
 
   /**
    * Moves everything toward `kind` at `level`, shaped `shape` (null:
@@ -1260,9 +1309,8 @@ export function Island({
       if (inside.current === on) return;
       inside.current = on;
       send(on ? "enter" : "leave");
-      report();
     },
-    [send, report],
+    [send],
   );
 
   // Hidden (a full-screen app in front) or nothing live: no hover, no panel.
@@ -1330,27 +1378,29 @@ export function Island({
       send("reset");
     }, TAP_HOLD_MS);
   }, [send]);
-  // The level a press began at: a tap that opened the hover level is not
-  // also the click that opens the panel.
+  // The level a press began at, and what it was on: a tap that opened the
+  // hover level is not also the click that opens the panel, and a button
+  // is pressed only if the press began on it.
   const pressedAt = useRef<Level>("compact");
-  const onPointer = (event: PointerEvent<HTMLDivElement>) => {
-    const on = onIsland(event.clientX, event.clientY);
-    if (event.type === "pointerdown") pressedAt.current = level;
-    if (event.pointerType === "mouse") {
-      point(on);
-      return;
-    }
-    if (event.type === "pointerdown" && on) tap();
-  };
-  /** A click on the Island, not on one of its controls: the full panel. */
-  const onClick = (event: MouseEvent<HTMLDivElement>) => {
-    if (panel || kind === null) return;
-    if (event.target instanceof Element && event.target.closest("button, .island-track")) return;
-    if (!onIsland(event.clientX, event.clientY)) return;
-    // A finger's first tap opens the hover level; its second, the panel.
-    const touch = "pointerType" in event.nativeEvent && event.nativeEvent.pointerType !== "mouse";
-    if (touch && pressedAt.current === "compact" && kind !== "done") return;
-    setPanel(true);
+  const pressedOn = useRef<Element | null>(null);
+  // The button under the pointer, and the one held down: marked for the
+  // styles, since the page gets no pointer of its own to hover with.
+  const marked = useRef<{ hover: Element | null; press: Element | null }>({ hover: null, press: null });
+  const mark = useCallback((which: "hover" | "press", next: Element | null) => {
+    const was = marked.current[which];
+    if (was === next) return;
+    was?.removeAttribute(`data-${which}`);
+    next?.setAttribute(`data-${which}`, "");
+    marked.current[which] = next;
+  }, []);
+  /** What of the Island is at (`x`, `y`) of the window, and the button it is in. */
+  const under = (x: number, y: number) => {
+    const at = typeof document.elementFromPoint === "function" ? document.elementFromPoint(x, y) : null;
+    const button = at?.closest("button") ?? null;
+    return {
+      button: button instanceof HTMLButtonElement ? button : null,
+      track: at?.closest(".island-track") ?? null,
+    };
   };
   /** Esc closes the panel; the arrow keys move between its controls. */
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -1376,69 +1426,6 @@ export function Island({
     const next = at === -1 ? (step === 1 ? 0 : stops.length - 1) : (at + step + stops.length) % stops.length;
     stops[next]?.focus({ preventScroll: true });
   };
-  const onLeave = (event: PointerEvent<HTMLDivElement>) => {
-    if (event.pointerType === "mouse") point(false);
-  };
-
-  // A finger: the core says where it tapped, and the window takes nothing.
-  // The first tap opens the hover level. A tap on a control presses it.
-  // A second tap on the surface itself opens the panel (Timer done's first
-  // does). The hover level stays open four seconds after the last tap.
-  useEffect(() => {
-    if (!controls?.onTap) return undefined;
-    let live = true;
-    let stop: (() => void) | null = null;
-    void controls
-      .onTap((x, y) => {
-        const at = root.current?.dataset.level;
-        const done = root.current?.dataset.kind === "done";
-        const under =
-          typeof document.elementFromPoint === "function" ? document.elementFromPoint(x, y) : null;
-        const control = under?.closest("button");
-        if ((at !== "compact" || done) && control instanceof HTMLButtonElement) {
-          if (!control.disabled) control.click();
-        } else if ((at === "hover" || (at === "compact" && done)) && !under?.closest(".island-track")) {
-          setPanel(true);
-        }
-        if (at !== "panel") tap();
-      })
-      .then((unlisten) => {
-        if (live) stop = unlisten;
-        else unlisten();
-      });
-    return () => {
-      live = false;
-      stop?.();
-    };
-  }, [controls, tap]);
-
-  // The core watches the surface while clicks pass through the window,
-  // and takes the pointer when it comes on. If the page then never sees
-  // it (it left again at once), the core goes back to watching.
-  useEffect(() => {
-    if (!controls) return undefined;
-    let live = true;
-    let stop: (() => void) | null = null;
-    let check = 0;
-    void controls
-      .onPointer((pressed) => {
-        // A tap the core took for the page: the hover level at once.
-        if (pressed) tap();
-        window.clearTimeout(check);
-        check = window.setTimeout(() => {
-          if (!inside.current) report();
-        }, POINTER_CHECK_MS);
-      })
-      .then((unlisten) => {
-        if (live) stop = unlisten;
-        else unlisten();
-      });
-    return () => {
-      live = false;
-      window.clearTimeout(check);
-      stop?.();
-    };
-  }, [controls, report, tap]);
 
   // The wheel on Music's hover level: the PC's volume in 2% steps, with
   // the volume row in place of the timeline while it turns.
@@ -1454,10 +1441,11 @@ export function Island({
   );
   // What was asked for shows until the tray reports a volume of its own.
   const percent = sound && volume?.from === sound.volume ? volume.percent : sound?.volume;
-  const onWheel = (event: WheelEvent<HTMLDivElement>) => {
-    if (!controls || level !== "hover" || kind !== "music" || !sound || event.deltaY === 0) return;
+  /** The wheel turned, `delta` away from the user (up) or toward them. */
+  const onWheel = (delta: number) => {
+    if (!controls || level !== "hover" || kind !== "music" || !sound || delta === 0) return;
     const now = percent ?? sound.volume;
-    const wanted = Math.min(100, Math.max(0, now + (event.deltaY < 0 ? VOLUME_STEP : -VOLUME_STEP)));
+    const wanted = Math.min(100, Math.max(0, now + (delta > 0 ? VOLUME_STEP : -VOLUME_STEP)));
     setVolume({ percent: wanted, from: sound.volume });
     setVolumeRow(true);
     window.clearTimeout(volumeTimer.current);
@@ -1466,6 +1454,83 @@ export function Island({
     }, VOLUME_ROW_MS);
     if (wanted !== now) void controls.volume(wanted).catch(() => undefined);
   };
+
+  // What the pointer did on the surface, as the core tells it. A mouse
+  // that moves on it is on the Island until it leaves. A press and a
+  // release on the same button click it; on the timeline, they seek; on
+  // the surface itself, they open the full panel. A finger or a pen has
+  // no hover: its first tap opens the hover level (four seconds after the
+  // last tap it closes), a tap on a control presses it, and a second tap
+  // on the surface opens the panel (Timer done's first does).
+  const onInput = (input: IslandInput) => {
+    if (input.kind === "leave") {
+      point(false);
+      mark("hover", null);
+      mark("press", null);
+      pressedOn.current = null;
+      return;
+    }
+    if (kind === null) return;
+    const here = under(input.x, input.y);
+    if (input.kind === "wheel") {
+      if (!input.horizontal) onWheel(input.delta);
+      return;
+    }
+    if (input.kind === "move") {
+      if (input.touch) return;
+      point(true);
+      // A button that is off does not answer the pointer.
+      mark("hover", here.button?.disabled ? null : here.button);
+      return;
+    }
+    if (input.button !== "left") return;
+    if (input.kind === "press") {
+      pressedAt.current = level;
+      pressedOn.current = here.button ?? here.track ?? root.current;
+      mark("press", here.button?.disabled ? null : here.button);
+      return;
+    }
+    const began = pressedOn.current;
+    const from = pressedAt.current;
+    pressedOn.current = null;
+    mark("press", null);
+    if (began === null) return;
+    // A finger's tap on the compact pill only opens the hover level,
+    // unless the timer is done: that one has its button already.
+    const opening = input.touch && from === "compact" && kind !== "done";
+    if (here.button) {
+      // A button that is off takes the click and does nothing with it.
+      if (began === here.button && !opening && !here.button.disabled) here.button.click();
+    } else if (here.track) {
+      if (began === here.track && !opening)
+        here.track.dispatchEvent(
+          new MouseEvent("pointerup", { bubbles: true, clientX: input.x, clientY: input.y }),
+        );
+    } else if (began === root.current && !panel && !opening) {
+      setPanel(true);
+    }
+    if (input.touch && from !== "panel") tap();
+  };
+  const heard = useRef(onInput);
+  useEffect(() => {
+    heard.current = onInput;
+  });
+  const listen = controls?.onInput;
+  useEffect(() => {
+    if (!listen) return undefined;
+    let live = true;
+    let stop: (() => void) | null = null;
+    void listen((input) => {
+      if (live) heard.current(input);
+    }).then((unlisten) => {
+      if (live) stop = unlisten;
+      else unlisten();
+    });
+    return () => {
+      live = false;
+      stop?.();
+    };
+  }, [listen]);
 
   const timerId = timing?.key ?? null;
   const readTimer = timer.read;
@@ -1697,11 +1762,6 @@ export function Island({
       data-level={level}
       data-live={several}
       ref={root}
-      onPointerMove={onPointer}
-      onPointerDown={onPointer}
-      onPointerLeave={onLeave}
-      onWheel={onWheel}
-      onClick={onClick}
       onKeyDown={onKeyDown}
     >
       <div className="island-second" data-piece="second" aria-hidden={level !== "split"}>

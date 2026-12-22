@@ -1,323 +1,491 @@
 //! The Island's pointer sensor (`crate::island`). The Island's own window
-//! is larger than the Island and lets the pointer through, so a click
-//! beside the Island reaches what is under it. The sensor does two jobs in
-//! turn:
+//! is larger than the Island and never takes the pointer: it is
+//! click-through for good, so whatever the mouse, a finger or a pen does
+//! beside the Island reaches the window behind, as the user did it.
 //!
-//! - **Watching**, while the Island's window lets the pointer through: a
-//!   window that draws nothing lies over the Island's surface, shaped like
-//!   it, and says the moment the pointer arrives, so the Island's window
-//!   can take it. It is layered at an opacity of 1 in 255: Windows
-//!   hit-tests a layered window by its shape, not by what it shows. It
-//!   never takes focus, has no web view, and costs nothing while the
-//!   pointer is elsewhere: no hook, no timer.
-//! - **Guarding**, while the Island's window takes the pointer: a
-//!   low-level mouse hook, there only for that time, sees each move and
-//!   press before Windows has chosen a window for it. The moment one is off
-//!   the surface, the sensor says so, the Island's window lets the pointer
-//!   through, and only then does the event go on, to the window that is
-//!   really under it. Nothing of ours ever takes a press beside the
-//!   surface, and no press is ever sent again or made up: a double-click,
-//!   a drag, a right or a middle click there reach the window behind as
-//!   the user made them. None of this needs the Island's page, which may
-//!   hang or reload.
+//! This is what takes the pointer instead: a window that draws nothing,
+//! over the Island's window, cut to exactly the parts of the visible
+//! surface it is told and never to more. It tells what the pointer does on
+//! them (`Input`: moves, leaving, presses, releases, the wheel), and the
+//! Island's page acts on that.
 //!
-//! The hook is the same kind the previews use for the wheel (`wheel.rs`):
-//! it runs on the UI thread and passes every event straight on. Should it
-//! ever not be there (Windows drops a hook whose thread did not answer in
-//! time, or refuses one), the window is the net: while guarding it also
-//! lies over the rest of the Island's window, above it, and says when the
-//! pointer comes there. A press that reaches that net is not passed on;
-//! the log says the net was used.
+//! It lives on a thread of its own, with its own message loop. The app's
+//! UI thread never calls into it: a new shape is left under a lock and a
+//! message is posted, and this thread cuts its own window. What it tells
+//! goes out from this thread. So neither a page that hangs nor a UI thread
+//! that stalls can leave a window of ours holding the pointer beside the
+//! surface: none ever has it there. There is no hook of any kind.
 //!
-//! A finger or a pen never makes the Island's window take the pointer. A tap on the
-//! surface is told as a tap, with its place, and the Island's page does
-//! what was tapped; the window stays click-through, so a tap beside the
-//! Island always reaches the window behind. (Windows gives a touch to its
-//! window before any hook sees it, so letting go in time is not possible
-//! for a finger: the window must not be holding on in the first place.)
+//! The window is layered at an opacity of 1 in 255: Windows hit-tests a
+//! layered window by its shape, not by what it shows, so it takes the
+//! pointer while nothing of it can be seen. It is never activated (a
+//! click on the Island does not take the keyboard from the app in front).
+//! Its place never changes with the surface, only its shape, in one call:
+//! there is no moment at which an old shape sits at a new place.
 //!
-//! The hook sees every mouse event on the PC while it is in, so nothing
-//! from it is ever logged but that it was put in and taken out.
-//!
-//! Why not `TrackMouseEvent` and `WM_MOUSELEAVE` on the Island's window:
-//! the pointer over it belongs to the web view's own windows, in another
-//! process, and a leave is only told to the thread that owns the window
-//! the pointer was on.
+//! For UI Automation (Narrator's pointer mode) the window is not the end
+//! of the road: asked for its accessible object, it passes the question to
+//! the Island's web content behind it, so what is under the pointer is the
+//! Island's button, not an empty pane.
 
 use std::cell::{Cell, RefCell};
+use std::sync::mpsc;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
-use windows::Win32::Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, CreateWindowExW, DefWindowProcW, DestroyWindow, GetMessageExtraInfo, HC_ACTION,
-    HHOOK, LWA_ALPHA, MSLLHOOKSTRUCT, RegisterClassW, SetLayeredWindowAttributes,
-    SetWindowsHookExW, UnhookWindowsHookEx, WH_MOUSE_LL, WM_LBUTTONDOWN, WM_MBUTTONDOWN,
-    WM_MOUSEMOVE, WM_RBUTTONDOWN, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-    WS_EX_TOPMOST, WS_POPUP,
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    TME_CANCEL, TME_LEAVE, TRACKMOUSEEVENT, TRACKMOUSEEVENT_FLAGS, TrackMouseEvent,
 };
-use windows::core::w;
+use windows::Win32::UI::WindowsAndMessaging::{
+    CreateWindowExW, DefWindowProcW, DispatchMessageW, EnumChildWindows, GetClassNameW,
+    GetMessageExtraInfo, GetMessageW, IDC_ARROW, KillTimer, LWA_ALPHA, LoadCursorW, MA_NOACTIVATE,
+    MSG, PostMessageW, RegisterClassW, SMTO_ABORTIFHUNG, SendMessageTimeoutW,
+    SetLayeredWindowAttributes, SetTimer, WM_APP, WM_GETOBJECT, WM_LBUTTONDOWN, WM_LBUTTONUP,
+    WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL,
+    WM_RBUTTONDOWN, WM_RBUTTONUP, WM_TIMER, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+};
+use windows::core::{BOOL, w};
 
 use super::popup;
 use crate::appbar::Rect;
-use crate::island::Sensor;
+use crate::island::{Button, Input, Sensor, from_finger_or_pen};
 
-/// The pointer is at `at` (screen pixels), on what the sensor watches or,
-/// while it guards, off the Island's surface. `pressed`: it came onto the
-/// watched surface with a tap or a left click, which the window that takes
-/// over will not see. Called on the UI thread; while guarding, from inside
-/// the mouse hook, so it must return at once.
-pub type OnEnter = fn(at: (i32, i32), pressed: bool);
+/// What the pointer did on the surface. Called on the sensor's thread: it
+/// must not wait on the UI thread.
+pub type OnInput = fn(Input);
 
-/// A finger or a pen tapped the watched surface at `at` (screen pixels). The
-/// Island's window does not take the pointer for it.
-pub type OnTap = fn(at: (i32, i32));
+/// Sent when the pointer has left the window (asked for with
+/// `TrackMouseEvent`).
+const WM_MOUSELEAVE: u32 = 0x02A3;
+/// Our own: take up the shape left under the lock.
+const WM_TAKE_SHAPE: u32 = WM_APP + 1;
+/// Moves are told at most this often; the last one always is.
+const MOVE_EVERY: Duration = Duration::from_millis(8);
+const MOVE_TIMER: usize = 1;
+/// How long the web content gets to answer for UI Automation.
+const OBJECT_WAIT_MS: u32 = 200;
 
-/// Whether the mouse message being handled was made by Windows from a
-/// finger's touch or a pen's (`crate::island::from_finger_or_pen`).
-fn from_touch() -> bool {
-    // SAFETY: no arguments; reads the current message's extra information.
-    crate::island::from_finger_or_pen(unsafe { GetMessageExtraInfo() }.0)
+/// What the UI thread leaves for the sensor's thread.
+#[derive(Default)]
+struct Wanted {
+    /// The Island's window on screen: where the sensor's window lies.
+    frame: Option<Rect>,
+    /// The parts of it to take the pointer on (screen pixels).
+    parts: Vec<Rect>,
+    /// The Island's window, for UI Automation's questions.
+    behind: isize,
 }
 
 thread_local! {
-    // The window procedure and the hook have no user-data pointer, so
-    // their state lives on the thread that made them (the UI thread).
-    static ON_ENTER: Cell<Option<OnEnter>> = const { Cell::new(None) };
-    static ON_TAP: Cell<Option<OnTap>> = const { Cell::new(None) };
-    /// Where the pointer was when the sensor was last armed. Windows sends
-    /// a mouse move to a window that appears under a pointer at rest; a
-    /// move from that same spot is not the pointer arriving.
-    static AT_ARM: Cell<Option<(i32, i32)>> = const { Cell::new(None) };
-    /// The Island's surface while the sensor guards: empty otherwise.
-    static SURFACE: RefCell<Vec<Rect>> = const { RefCell::new(Vec::new()) };
+    // The window procedure has no user-data pointer, so its state lives on
+    // the sensor's thread.
+    static ON_INPUT: Cell<Option<OnInput>> = const { Cell::new(None) };
+    static WANTED: RefCell<Option<Arc<Mutex<Wanted>>>> = const { RefCell::new(None) };
+    /// Where the window lies now, and whether it shows.
+    static PLACED: Cell<Option<Rect>> = const { Cell::new(None) };
+    static SHOWN: Cell<bool> = const { Cell::new(false) };
+    /// The pointer is on the window (a leave has been asked for).
+    static ON: Cell<bool> = const { Cell::new(false) };
+    /// When a move was last told, and one held back since.
+    static TOLD: Cell<Option<Instant>> = const { Cell::new(None) };
+    static HELD: Cell<Option<Input>> = const { Cell::new(None) };
 }
 
+/// The sensor: its window's handle and what is left for its thread.
 pub struct PointerSensor {
-    hwnd: HWND,
-    /// The mouse hook, while guarding.
-    hook: Option<HHOOK>,
+    hwnd: isize,
+    wanted: Arc<Mutex<Wanted>>,
 }
 
-/// The window: the pointer came onto it. Watching, that is the pointer
-/// arriving on the surface. Guarding, it is the net: the hook should have
-/// said so first.
+fn tell(input: Input) {
+    if let Some(on_input) = ON_INPUT.get() {
+        on_input(input);
+    }
+}
+
+/// Where the pointer is on the screen now.
+fn here() -> (i32, i32) {
+    popup::pointer()
+}
+
+/// The two signed 16-bit numbers a mouse message carries its place in.
+fn place_of(lparam: LPARAM) -> (i32, i32) {
+    let word = |value: isize| {
+        let low = u16::try_from(value & 0xFFFF).unwrap_or(0);
+        i32::from(i16::from_ne_bytes(low.to_ne_bytes()))
+    };
+    (word(lparam.0), word(lparam.0 >> 16))
+}
+
+/// The screen place of a mouse message, which carries it from the
+/// window's own top left: where the pointer was when it happened, not
+/// where it has gone since.
+fn on_screen(lparam: LPARAM) -> (i32, i32) {
+    let (x, y) = place_of(lparam);
+    PLACED
+        .get()
+        .map_or_else(here, |frame| (frame.left + x, frame.top + y))
+}
+
+fn touch() -> bool {
+    // SAFETY: no arguments; reads the current message's extra information.
+    from_finger_or_pen(unsafe { GetMessageExtraInfo() }.0)
+}
+
+/// Asks Windows to say when the pointer leaves the window, or (with
+/// `TME_CANCEL`) not to any more.
+fn track(hwnd: HWND, flags: TRACKMOUSEEVENT_FLAGS) {
+    let mut track = TRACKMOUSEEVENT {
+        cbSize: u32::try_from(std::mem::size_of::<TRACKMOUSEEVENT>()).unwrap_or(0),
+        dwFlags: flags,
+        hwndTrack: hwnd,
+        dwHoverTime: 0,
+    };
+    // SAFETY: a valid structure for our own window.
+    let _ = unsafe { TrackMouseEvent(&raw mut track) };
+}
+
+/// The pointer is no longer on the surface: said once.
+fn left(hwnd: HWND) {
+    if !ON.replace(false) {
+        return;
+    }
+    // SAFETY: our own timer on our own window; harmless if none runs.
+    let _ = unsafe { KillTimer(Some(hwnd), MOVE_TIMER) };
+    HELD.set(None);
+    tracing::info!("island: the pointer left the surface");
+    tell(Input::Leave);
+}
+
+/// Takes up the shape the UI thread left: the window's place if the
+/// Island's window moved, then its cut, in one call. A surface that drew
+/// back from under a pointer that did not move has been left: Windows
+/// only says so at the pointer's next move, so it is said here.
+fn take_shape(hwnd: HWND) {
+    let at = here();
+    let on = |parts: &[Rect]| parts.iter().any(|part| part.contains(at.0, at.1));
+    let Some((frame, parts)) = WANTED.with_borrow(|wanted| {
+        let wanted = wanted.as_ref()?;
+        let wanted = wanted.lock().unwrap_or_else(PoisonError::into_inner);
+        Some((wanted.frame, wanted.parts.clone()))
+    }) else {
+        return;
+    };
+    let Some(frame) = frame.filter(|_| !parts.is_empty()) else {
+        if SHOWN.replace(false) {
+            popup::hide(hwnd);
+        }
+        if ON.get() {
+            track(hwnd, TME_CANCEL | TME_LEAVE);
+            left(hwnd);
+        }
+        return;
+    };
+    if PLACED.get() != Some(frame) {
+        // Off the screen while it moves, so its cut is never somewhere it
+        // was not meant for.
+        if SHOWN.replace(false) {
+            popup::hide(hwnd);
+        }
+        if popup::place(hwnd, frame).is_err() {
+            return;
+        }
+        PLACED.set(Some(frame));
+    }
+    let cut: Vec<Rect> = parts
+        .iter()
+        .filter_map(|part| part.intersection(&frame))
+        .map(|part| part.offset(-frame.left, -frame.top))
+        .collect();
+    popup::clip_parts(hwnd, &cut);
+    if !SHOWN.replace(true) {
+        popup::show(hwnd);
+    }
+    if ON.get() && !on(&parts) {
+        track(hwnd, TME_CANCEL | TME_LEAVE);
+        left(hwnd);
+    }
+}
+
+/// Tells a move, but not more often than `MOVE_EVERY`: one that comes
+/// sooner is held and told by a timer, so the last is never lost.
+fn tell_move(hwnd: HWND, input: Input) {
+    let now = Instant::now();
+    if TOLD
+        .get()
+        .is_none_or(|told| now.duration_since(told) >= MOVE_EVERY)
+    {
+        TOLD.set(Some(now));
+        HELD.set(None);
+        tell(input);
+        return;
+    }
+    if HELD.replace(Some(input)).is_none() {
+        // SAFETY: a timer on our own window; it is killed when it fires.
+        unsafe { SetTimer(Some(hwnd), MOVE_TIMER, 16, None) };
+    }
+}
+
+fn tell_held() {
+    if let Some(input) = HELD.take() {
+        TOLD.set(Some(Instant::now()));
+        tell(input);
+    }
+}
+
+/// The Island's web content, for UI Automation: the window of that class
+/// inside the Island's window.
+fn web_content(behind: HWND) -> Option<HWND> {
+    unsafe extern "system" fn find(hwnd: HWND, found: LPARAM) -> BOOL {
+        let mut name = [0u16; 64];
+        // SAFETY: the buffer is valid for writes of its length.
+        let length = unsafe { GetClassNameW(hwnd, &mut name) };
+        let class = String::from_utf16_lossy(
+            name.get(..usize::try_from(length).unwrap_or(0))
+                .unwrap_or(&[]),
+        );
+        if class == "Chrome_RenderWidgetHostHWND" {
+            // SAFETY: `found` is the address of the caller's handle, valid
+            // for the length of the enumeration.
+            unsafe { *(found.0 as *mut isize) = hwnd.0 as isize };
+            return BOOL(0);
+        }
+        BOOL(1)
+    }
+    let mut found: isize = 0;
+    // SAFETY: `find` matches WNDENUMPROC; `found` outlives the call.
+    let _ = unsafe { EnumChildWindows(Some(behind), Some(find), LPARAM(&raw mut found as isize)) };
+    (found != 0).then_some(HWND(found as *mut _))
+}
+
+/// UI Automation or an older accessibility client asks what this window
+/// is. It is nothing of its own: the question goes to the Island's web
+/// content behind it, with a short wait, and its answer is ours.
+fn accessible_object(wparam: WPARAM, lparam: LPARAM) -> Option<LRESULT> {
+    let behind = WANTED.with_borrow(|wanted| {
+        let wanted = wanted.as_ref()?;
+        Some(wanted.lock().unwrap_or_else(PoisonError::into_inner).behind)
+    })?;
+    if behind == 0 {
+        return None;
+    }
+    let content = web_content(HWND(behind as *mut _))?;
+    let mut answer = 0usize;
+    // SAFETY: a plain message to another window, given up on after a short
+    // wait or at once if its thread hangs; `answer` outlives the call.
+    let sent = unsafe {
+        SendMessageTimeoutW(
+            content,
+            WM_GETOBJECT,
+            wparam,
+            lparam,
+            SMTO_ABORTIFHUNG,
+            OBJECT_WAIT_MS,
+            Some(&raw mut answer),
+        )
+    };
+    (sent.0 != 0 && answer != 0).then(|| LRESULT(isize::try_from(answer).unwrap_or(0)))
+}
+
+/// The high word of `wparam`, signed: how far the wheel turned.
+fn wheel_delta(wparam: WPARAM) -> i32 {
+    let high = u16::try_from((wparam.0 >> 16) & 0xFFFF).unwrap_or(0);
+    i32::from(i16::from_ne_bytes(high.to_ne_bytes()))
+}
+
 unsafe extern "system" fn sensor_proc(
     hwnd: HWND,
     msg: u32,
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
-    let press = matches!(msg, WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN);
-    let guarding = SURFACE.with_borrow(|surface| !surface.is_empty());
-    if (msg == WM_MOUSEMOVE || press) && !guarding && from_touch() {
-        // A finger or a pen on the surface: told as a tap, and the
-        // Island's window takes nothing. (A pen in the air above it moves
-        // the pointer too: that is not a mouse resting there.)
-        if msg == WM_LBUTTONDOWN
-            && let Some(on_tap) = ON_TAP.get()
-        {
-            on_tap(popup::pointer());
+    match msg {
+        WM_TAKE_SHAPE => {
+            take_shape(hwnd);
+            LRESULT(0)
         }
-        return LRESULT(0);
-    }
-    if msg == WM_MOUSEMOVE || press {
-        let here = popup::pointer();
-        if (press || AT_ARM.get() != Some(here))
-            && let Some(on_enter) = ON_ENTER.get()
-        {
-            // The move that follows belongs to the window that takes over.
-            AT_ARM.set(Some(here));
-            if guarding {
-                // No place in the log.
-                tracing::warn!(
-                    press,
-                    "island: the guard window caught the pointer; the mouse hook did not"
-                );
+        WM_MOUSEMOVE => {
+            if !ON.replace(true) {
+                track(hwnd, TME_LEAVE);
+                // Once as the pointer comes and once as it goes: no place.
+                tracing::info!("island: the pointer is on the surface");
             }
-            // Only a tap or a left click on the surface opens the Island.
-            on_enter(here, !guarding && msg == WM_LBUTTONDOWN);
+            tell_move(
+                hwnd,
+                Input::Move {
+                    at: on_screen(lparam),
+                    touch: touch(),
+                },
+            );
+            LRESULT(0)
         }
-        return LRESULT(0);
+        WM_MOUSELEAVE => {
+            left(hwnd);
+            LRESULT(0)
+        }
+        WM_TIMER if wparam.0 == MOVE_TIMER => {
+            // SAFETY: our own timer on our own window.
+            let _ = unsafe { KillTimer(Some(hwnd), MOVE_TIMER) };
+            tell_held();
+            LRESULT(0)
+        }
+        WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_LBUTTONUP | WM_RBUTTONUP
+        | WM_MBUTTONUP => {
+            // A move held back comes first, so the page knows where.
+            tell_held();
+            let button = match msg {
+                WM_LBUTTONDOWN | WM_LBUTTONUP => Button::Left,
+                WM_RBUTTONDOWN | WM_RBUTTONUP => Button::Right,
+                _ => Button::Middle,
+            };
+            let (at, touch) = (on_screen(lparam), touch());
+            tell(
+                if matches!(msg, WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN) {
+                    Input::Press { button, at, touch }
+                } else {
+                    Input::Release { button, at, touch }
+                },
+            );
+            LRESULT(0)
+        }
+        WM_MOUSEWHEEL | WM_MOUSEHWHEEL => {
+            // The wheel's messages carry their place from the screen's top
+            // left.
+            tell(Input::Wheel {
+                at: place_of(lparam),
+                delta: wheel_delta(wparam),
+                horizontal: msg == WM_MOUSEHWHEEL,
+            });
+            LRESULT(0)
+        }
+        // A click on the Island never takes the keyboard from the app in
+        // front.
+        WM_MOUSEACTIVATE => LRESULT(isize::try_from(MA_NOACTIVATE).unwrap_or(3)),
+        WM_GETOBJECT => accessible_object(wparam, lparam).unwrap_or_else(|| {
+            // SAFETY: default handling; arguments pass through.
+            unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+        }),
+        // SAFETY: default handling for every other message; arguments pass
+        // through.
+        _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
     }
-    // SAFETY: default handling for every other message; arguments pass
-    // through.
-    unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
 }
 
-/// The hook, while guarding: every mouse event before Windows has chosen
-/// a window for it. One that is off the surface is told at once, so the
-/// Island's window lets the pointer through before the event goes on.
-/// Every event is passed on unchanged.
-unsafe extern "system" fn on_mouse(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-    if code == i32::try_from(HC_ACTION).unwrap_or(0)
-        && let Some(on_enter) = ON_ENTER.get()
-    {
-        // SAFETY: for WH_MOUSE_LL with HC_ACTION, `lparam` points to an
-        // MSLLHOOKSTRUCT that is valid for the length of the call.
-        let info = unsafe { &*(lparam.0 as *const MSLLHOOKSTRUCT) };
-        let at = (info.pt.x, info.pt.y);
-        // Decided before the call: telling re-arms the sensor, which
-        // changes the surface kept here.
-        let off = SURFACE.with_borrow(|surface| {
-            !surface.is_empty() && !surface.iter().any(|part| part.contains(at.0, at.1))
-        });
-        if off {
-            on_enter(at, false);
-        }
-    }
-    // SAFETY: every event goes on to the next hook unchanged.
-    unsafe { CallNextHookEx(None, code, wparam, lparam) }
+/// Makes the window, hidden. On the sensor's thread.
+fn create_window() -> windows::core::Result<HWND> {
+    // SAFETY: no arguments; the module handle of our own exe.
+    let instance = unsafe { GetModuleHandleW(None) }?;
+    let class_name = w!("KaleoDockSensor");
+    let class = WNDCLASSW {
+        lpfnWndProc: Some(sensor_proc),
+        hInstance: instance.into(),
+        lpszClassName: class_name,
+        // SAFETY: a stock cursor; no handle of ours.
+        hCursor: unsafe { LoadCursorW(None, IDC_ARROW) }.unwrap_or_default(),
+        ..Default::default()
+    };
+    // SAFETY: `class` is valid for the call. A second registration fails
+    // harmlessly (the class exists), so the result is not needed.
+    unsafe { RegisterClassW(&raw const class) };
+    // SAFETY: the class is registered above; all other arguments are plain
+    // values. Layered, never activated, no taskbar button.
+    let hwnd = unsafe {
+        CreateWindowExW(
+            WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
+            class_name,
+            w!("Kaleo Dock Island pointer"),
+            WS_POPUP,
+            0,
+            0,
+            0,
+            0,
+            None,
+            None,
+            Some(instance.into()),
+            None,
+        )
+    }?;
+    super::frameless::adopt(hwnd)?;
+    // SAFETY: plain values; `hwnd` is ours and layered. 1 in 255: the
+    // window takes the pointer and shows nothing.
+    unsafe { SetLayeredWindowAttributes(hwnd, COLORREF(0), 1, LWA_ALPHA) }?;
+    Ok(hwnd)
 }
 
 impl PointerSensor {
-    /// Makes the sensor, hidden. `on_enter` is called on this thread. One
-    /// sensor per thread: a second one would take the first one's calls.
+    /// Starts the sensor's thread and makes its window, hidden. `on_input`
+    /// is called on that thread.
     ///
     /// # Errors
-    /// Windows refused the window.
-    pub fn create(on_enter: OnEnter, on_tap: OnTap) -> windows::core::Result<Self> {
-        // SAFETY: no arguments; the module handle of our own exe.
-        let instance = unsafe { GetModuleHandleW(None) }?;
-        let class_name = w!("KaleoDockSensor");
-        let class = WNDCLASSW {
-            lpfnWndProc: Some(sensor_proc),
-            hInstance: instance.into(),
-            lpszClassName: class_name,
-            ..Default::default()
-        };
-        // SAFETY: `class` is valid for the call. A second registration
-        // fails harmlessly (the class exists), so the result is not needed.
-        unsafe { RegisterClassW(&raw const class) };
-        // SAFETY: the class is registered above; all other arguments are
-        // plain values. Layered, never activated, no taskbar button.
-        let hwnd = unsafe {
-            CreateWindowExW(
-                WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
-                class_name,
-                w!("Kaleo Dock Island pointer"),
-                WS_POPUP,
-                0,
-                0,
-                0,
-                0,
-                None,
-                None,
-                Some(instance.into()),
-                None,
+    /// Windows refused the window, or the thread did not start.
+    pub fn start(on_input: OnInput) -> windows::core::Result<Self> {
+        let wanted = Arc::new(Mutex::new(Wanted::default()));
+        let theirs = Arc::clone(&wanted);
+        let (made, ready) = mpsc::channel();
+        let spawned = std::thread::Builder::new()
+            .name("island sensor".into())
+            .spawn(move || {
+                ON_INPUT.set(Some(on_input));
+                WANTED.set(Some(theirs));
+                let hwnd = match create_window() {
+                    Ok(hwnd) => hwnd,
+                    Err(err) => {
+                        let _ = made.send(Err(err));
+                        return;
+                    }
+                };
+                let _ = made.send(Ok(hwnd.0 as isize));
+                let mut message = MSG::default();
+                // SAFETY: a plain message loop on this thread's own queue,
+                // for the life of the app.
+                while unsafe { GetMessageW(&raw mut message, None, 0, 0) }.as_bool() {
+                    // SAFETY: a message this thread just took.
+                    unsafe { DispatchMessageW(&raw const message) };
+                }
+            });
+        if spawned.is_err() {
+            return Err(windows::core::Error::from_thread());
+        }
+        let hwnd = ready
+            .recv()
+            .map_err(|_| windows::core::Error::from_thread())??;
+        Ok(Self { hwnd, wanted })
+    }
+
+    /// Asks the sensor's thread to take up what was left. Never waits.
+    fn post(&self) {
+        // SAFETY: a posted message to our own window; nothing is waited for.
+        let _ = unsafe {
+            PostMessageW(
+                Some(HWND(self.hwnd as *mut _)),
+                WM_TAKE_SHAPE,
+                WPARAM(0),
+                LPARAM(0),
             )
-        }?;
-        let sensor = Self { hwnd, hook: None };
-        super::frameless::adopt(hwnd)?;
-        // SAFETY: plain values; `hwnd` is ours and layered. 1 in 255: the
-        // window takes the pointer and shows nothing.
-        unsafe { SetLayeredWindowAttributes(hwnd, COLORREF(0), 1, LWA_ALPHA) }?;
-        ON_ENTER.set(Some(on_enter));
-        ON_TAP.set(Some(on_tap));
-        Ok(sensor)
-    }
-}
-
-impl PointerSensor {
-    /// Lies over `parts` (screen pixels), above the other windows, the
-    /// Island's own included.
-    fn cover(&mut self, parts: &[Rect]) {
-        let Some(bounds) = parts.iter().copied().reduce(|all, part| all.union(&part)) else {
-            popup::hide(self.hwnd);
-            return;
         };
-        AT_ARM.set(Some(popup::pointer()));
-        // Off the screen while it moves and takes its new shape, so its old
-        // shape is never under the pointer at the new place. `place` puts
-        // it above the other windows.
-        popup::hide(self.hwnd);
-        if popup::place(self.hwnd, bounds).is_err() {
-            return;
-        }
-        let shape: Vec<Rect> = parts
-            .iter()
-            .map(|part| part.offset(-bounds.left, -bounds.top))
-            .collect();
-        popup::clip_parts(self.hwnd, &shape);
-        popup::show(self.hwnd);
-    }
-
-    /// Puts the hook in. `false`: Windows refused.
-    fn hook(&mut self) -> bool {
-        // SAFETY: the module of this process; no reference is kept.
-        let module = unsafe { GetModuleHandleW(None) }.ok();
-        self.hook = module.and_then(|module| {
-            // SAFETY: `on_mouse` matches HOOKPROC and lives for the
-            // program.
-            unsafe { SetWindowsHookExW(WH_MOUSE_LL, Some(on_mouse), Some(HINSTANCE(module.0)), 0) }
-                .ok()
-        });
-        self.hook.is_some()
-    }
-
-    /// Takes the hook away. Also called from inside the hook's own call,
-    /// which Windows allows.
-    fn unhook(&mut self) {
-        SURFACE.with_borrow_mut(Vec::clear);
-        if let Some(hook) = self.hook.take() {
-            // SAFETY: `hook` came from SetWindowsHookExW and is removed once.
-            let _ = unsafe { UnhookWindowsHookEx(hook) };
-            tracing::info!("island: hook removed");
-        }
     }
 }
 
 impl Sensor for PointerSensor {
-    fn arm(&mut self, parts: &[Rect]) {
-        self.unhook();
-        self.cover(parts);
-    }
-
-    fn guard(&mut self, surface: &[Rect], around: &[Rect]) {
-        SURFACE.with_borrow_mut(|kept| {
-            kept.clear();
-            kept.extend_from_slice(surface);
-        });
-        if self.hook.is_none() {
-            if self.hook() {
-                tracing::info!("island: hook installed");
-            } else {
-                tracing::warn!("island: no mouse hook; the guard window alone watches");
-            }
+    fn place(&mut self, frame: Rect, behind: isize) {
+        {
+            let mut wanted = self.wanted.lock().unwrap_or_else(PoisonError::into_inner);
+            wanted.frame = Some(frame);
+            wanted.behind = behind;
+            wanted.parts.clear();
         }
-        // The net, under the hook.
-        self.cover(around);
+        self.post();
     }
 
-    fn disarm(&mut self) {
-        self.unhook();
-        popup::hide(self.hwnd);
-    }
-
-    fn restore(&mut self) {
-        // Windows takes a low-level hook out, without a word, when its
-        // thread did not answer in time. While guarding, put a new one in.
-        let Some(old) = self.hook.take() else {
-            return;
-        };
-        // SAFETY: `old` came from SetWindowsHookExW; if Windows has taken
-        // it out already this fails, which is fine.
-        let _ = unsafe { UnhookWindowsHookEx(old) };
-        if self.hook() {
-            tracing::info!("island: hook put back");
-        } else {
-            tracing::warn!(
-                "island: the mouse hook was not put back; the guard window alone watches"
-            );
+    fn cover(&mut self, parts: &[Rect]) {
+        {
+            let mut wanted = self.wanted.lock().unwrap_or_else(PoisonError::into_inner);
+            wanted.parts.clear();
+            wanted.parts.extend_from_slice(parts);
         }
-    }
-}
-
-impl Drop for PointerSensor {
-    fn drop(&mut self) {
-        self.unhook();
-        ON_ENTER.set(None);
-        ON_TAP.set(None);
-        // SAFETY: `self.hwnd` is ours and destroyed once.
-        let _ = unsafe { DestroyWindow(self.hwnd) };
+        self.post();
     }
 }

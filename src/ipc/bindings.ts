@@ -270,12 +270,12 @@ export const commands = {
 	 */
 	islandLive: (live: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("island_live", { live }, options),
 	/**
-	 *  The Island's page says which parts of its window the surface covers
-	 *  (none while nothing shows) and whether the pointer is on them. The
-	 *  window takes the pointer only there; everywhere else a click reaches
-	 *  what is under it.
+	 *  The Island's page says on which parts of its window the pointer may
+	 *  be taken (none while nothing shows): what it draws of its surface now
+	 *  and will still draw once it has settled. The sensor takes the pointer
+	 *  only there; everywhere else a click reaches what is under it.
 	 */
-	islandHit: (parts: PxRect[], inside: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("island_hit", { parts, inside }, options),
+	islandHit: (parts: PxRect[], options?: InvokeOptions) => __TAURI_INVOKE<void>("island_hit", { parts }, options),
 	/**
 	 *  The Island's full panel opened (`true`) or closed. Open, the Island
 	 *  takes the keyboard (Esc, the arrow keys, and a click elsewhere closes
@@ -502,10 +502,9 @@ export const events = {
 	flyoutChanged: makeEvent<FlyoutChanged_Serialize, FlyoutChanged_Deserialize>("flyout-changed"),
 	focusApps: makeEvent<FocusApps, FocusApps>("focus-apps"),
 	iconDragged: makeEvent<IconDragged_Serialize, IconDragged_Deserialize>("icon-dragged"),
+	islandInput: makeEvent<IslandInput, IslandInput>("island-input"),
 	islandPanelClosed: makeEvent<IslandPanelClosed, IslandPanelClosed>("island-panel-closed"),
-	islandPointer: makeEvent<IslandPointer, IslandPointer>("island-pointer"),
 	islandShown: makeEvent<IslandShown, IslandShown>("island-shown"),
-	islandTap: makeEvent<IslandTap, IslandTap>("island-tap"),
 	keepAwakeChanged: makeEvent<KeepAwakeChanged_Serialize, KeepAwakeChanged_Deserialize>("keep-awake-changed"),
 	keysToDock: makeEvent<KeysToDock, KeysToDock>("keys-to-dock"),
 	licenseChanged: makeEvent<LicenseChanged_Serialize, LicenseChanged_Deserialize>("license-changed"),
@@ -1150,6 +1149,36 @@ export type IconSlot = {
 /**  Where a mirrored icon can be dragged: the dock, or Hidden icons. */
 export type IconWindow = "dock" | "hidden";
 
+export type IslandButton = "left" | "right" | "middle";
+
+/**
+ *  What the pointer did on the Island's surface. The Island's window
+ *  never takes the pointer: a sensor shaped like the surface does, and
+ *  the page is told what happened there and acts on it.
+ */
+export type IslandInput = {
+	kind: IslandInputKind,
+	/**
+	 *  Where, in physical pixels from the window's top left (0 for
+	 *  `leave`).
+	 */
+	x: number,
+	y: number,
+	/**  `press` and `release`: which button. */
+	button: IslandButton,
+	/**
+	 *  `wheel`: how far it turned, 120 a notch, positive away from the
+	 *  user or to the right.
+	 */
+	delta: number,
+	/**  `wheel`: the wheel that turns sideways. */
+	horizontal: boolean,
+	/**  A finger or a pen, not a mouse. */
+	touch: boolean,
+};
+
+export type IslandInputKind = "move" | "leave" | "press" | "release" | "wheel";
+
 /**
  *  The Island lost the keyboard while its panel was open (a click
  *  elsewhere): the page closes the panel.
@@ -1157,28 +1186,11 @@ export type IconWindow = "dock" | "hidden";
 export type IslandPanelClosed = null;
 
 /**
- *  The pointer came onto the Island while its window let clicks through
- *  (`true`: with a tap or a click the page did not see). The window takes
- *  the pointer from here; the page says where it is with `islandHit`.
- */
-export type IslandPointer = boolean;
-
-/**
  *  The Island's window was shown (`true`) or hidden, for a full-screen
  *  app or because nothing is live: the page runs no animation while
  *  hidden.
  */
 export type IslandShown = boolean;
-
-/**
- *  A finger tapped the Island's surface, at (`x`, `y`) in physical pixels
- *  from its window's top left. The window does not take the pointer for a
- *  finger; the page does what was tapped.
- */
-export type IslandTap = {
-	x: number,
-	y: number,
-};
 
 /**  Keep awake changed: started, stopped, ran out, an option, the charger. */
 export type KeepAwakeChanged = KeepAwakeChanged_Serialize | KeepAwakeChanged_Deserialize;

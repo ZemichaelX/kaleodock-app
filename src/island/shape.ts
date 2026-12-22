@@ -113,3 +113,28 @@ export function physical(cut: readonly Part[], ratio: number): Part[] {
     })
     .filter((part) => part.width > 0 && part.height > 0);
 }
+
+/** What `a` and `b` both cover, as rectangles. */
+export function meet(a: readonly Part[], b: readonly Part[]): Part[] {
+  const out: Part[] = [];
+  for (const one of a) {
+    for (const other of b) {
+      const x = Math.max(one.x, other.x);
+      const y = Math.max(one.y, other.y);
+      const width = Math.min(one.x + one.width, other.x + other.width) - x;
+      const height = Math.min(one.y + one.height, other.y + other.height) - y;
+      if (width > 0 && height > 0) out.push({ x, y, width, height });
+    }
+  }
+  return out;
+}
+
+/**
+ * Where the pointer may be taken while the surface is on its way from
+ * what it draws now (`drawn`) to where it will rest (`target`): what both
+ * have. A surface that shrinks is given up at once, one that grows is
+ * taken as it grows, and nothing is ever taken that is not on screen.
+ */
+export function covered(drawn: readonly Part[], target: readonly Part[]): Part[] {
+  return meet(drawn, target);
+}
