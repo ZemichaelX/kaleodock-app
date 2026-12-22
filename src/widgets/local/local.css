@@ -3542,3 +3542,248 @@ button.kl-swatch:focus-visible {
 .kl-times-words > span[style] {
   position: absolute;
 }
+
+/* Docker containers (Figma 80:2422). */
+.kl-containers {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  justify-content: space-between;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.kl-containers[data-few] {
+  gap: 16px;
+  justify-content: flex-start;
+}
+
+.kl-containers.kl-scroll {
+  gap: 4px;
+  justify-content: flex-start;
+}
+
+.kl-container {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+}
+
+.kl-container-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--kd-ink-tertiary);
+}
+
+.kl-container-dot[data-on] {
+  background: var(--kd-state-up);
+}
+
+.kl-container-name {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.kl-container-top {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.kl-container-top > .kd-w-title {
+  flex: 0 1 auto;
+}
+
+.kl-container-top > .kd-w-caption {
+  flex: 0 9 auto;
+}
+
+.kl-container-bar {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: 56px;
+}
+
+.kl[data-size="M"] .kl-container-bar {
+  width: 44px;
+}
+
+.kl-container-bar > .kl-bar {
+  height: 4px;
+}
+
+.kl-container-cpu {
+  flex: none;
+  width: 34px;
+  text-align: end;
+}
+
+.kl-container-memory {
+  flex: none;
+  width: 56px;
+  text-align: end;
+}
+
+.kl-container-off {
+  flex: none;
+}
+
+.kl-container-heads {
+  display: flex;
+  flex: none;
+  margin-block-end: -8px;
+}
+
+/* Over the bar, and over the end of the last column. */
+.kl-container-heads > :first-child {
+  flex: 1 1 0;
+}
+
+.kl-container-heads > :nth-child(2) {
+  width: 98px;
+}
+
+.kl-container-heads > :last-child {
+  width: 64px;
+  text-align: end;
+}
+
+.kl-container-count {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.kl-pieces {
+  display: flex;
+  flex: none;
+  gap: 4px;
+}
+
+.kl-pieces > span {
+  flex: 1 1 0;
+  max-width: 15px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--kd-fill-track);
+}
+
+.kl-pieces > [data-on] {
+  background: var(--kd-state-up);
+}
+
+/* Ruler (Figma 261:27629). */
+.kl-pixels {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  min-width: 0;
+}
+
+/* A line every 8 px, every fifth one taller. */
+.kl-strip {
+  flex: none;
+  height: 16px;
+  background:
+    repeating-linear-gradient(to right, var(--kd-ink-primary) 0 1px, transparent 1px 40px),
+    repeating-linear-gradient(to right, var(--kd-line-divider) 0 1px, transparent 1px 8px) 0 100% / 100% 7px no-repeat;
+}
+
+.kl-measured {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  height: 96px;
+}
+
+.kl-measured > span {
+  box-sizing: border-box;
+  border: 1px dashed var(--kd-accent-mark);
+  border-radius: 2px;
+}
+
+.kl-between > .kl-shortcut {
+  align-self: center;
+}
+
+.kl-shortcut[aria-pressed="false"] {
+  color: var(--kd-ink-secondary);
+}
+
+/* Reference image (Figma 261:26729). */
+.kl-reference {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--kd-fill-well);
+}
+
+.kl-reference > img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.kl[data-size="L"] > .kl-reference > img {
+  object-fit: contain;
+}
+
+.kl-reference[data-off] > img {
+  opacity: 0.45;
+}
+
+.kl-reference-row {
+  display: flex;
+  flex: 1 1 0;
+  gap: 12px;
+  min-height: 0;
+}
+
+.kl-reference-row > .kl-reference {
+  flex: none;
+  width: 118px;
+}
+
+.kl-reference-side {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.kl-reference-slider {
+  display: flex;
+}
+
+.kl-reference-tools,
+.kl-reference-through {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.kl-reference-through {
+  gap: 8px;
+}
+
+.kl-reference-word {
+  flex: none;
+  min-width: 88px;
+}

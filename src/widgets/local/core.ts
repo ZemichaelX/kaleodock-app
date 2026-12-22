@@ -360,6 +360,50 @@ export type WebSearch = "google" | "bing" | "duckDuckGo";
 export type OneShot = "lock" | "sleep" | "forget" | "explorer";
 
 /** What the local widgets ask of the core. Everything else they work out in the page. */
+/** A container of the Docker engine on this PC. */
+export interface Container {
+  id: string;
+  name: string;
+  image: string;
+  /** Docker Compose's project, and what it calls this one in it. */
+  project: string | null;
+  service: string | null;
+  running: boolean;
+  /** The ports of this PC that lead to it. */
+  ports: number[];
+  /** 0 to 100 of all the PC's processors; null until it was read twice. */
+  cpu: number | null;
+  /** In bytes. */
+  memory: number | null;
+}
+
+export interface Docker {
+  /** The running ones first; null when no engine answers. */
+  containers: Container[] | null;
+}
+
+/** What Ruler measured, in the screen's own pixels. */
+export interface Measure {
+  width: number;
+  height: number;
+}
+
+/** The picture above the user's work: one for the PC. */
+export interface Reference {
+  /** Without its ending; null until one was picked. */
+  name: string | null;
+  /** Another one for another file. */
+  key: string;
+  /** 15 to 100. */
+  opacity: number;
+  /** Clicks go to what is under it. */
+  through: boolean;
+  /** Above every other window. */
+  top: boolean;
+  /** On the screen now. */
+  shown: boolean;
+}
+
 export interface LocalCore {
   /** The widgets window takes the keyboard, so a field gets the typing. */
   takeKeyboard: () => void;
@@ -478,6 +522,28 @@ export interface LocalCore {
     dropped: (listener: (x: number, y: number) => void) => Promise<() => void>;
     /** Pins the files dropped last. */
     pinDropped: () => void;
+  };
+  /** The containers of the Docker engine on this PC; nothing here starts or stops one. */
+  readDocker?: () => Promise<Docker | null>;
+  ruler?: {
+    read: () => Promise<Measure | null>;
+    listen: (listener: (measure: Measure | null) => void) => Promise<() => void>;
+    /** Lets the user drag over something on the screen. */
+    measure: () => void;
+    /** The shortcut on or off; whether it works now. */
+    arm: (on: boolean) => Promise<boolean>;
+  };
+  reference?: {
+    read: () => Promise<Reference | null>;
+    listen: (listener: (reference: Reference | null) => void) => Promise<() => void>;
+    /** A small copy, its longer side `side`; null when the picture is gone. */
+    picture: (side: number) => Promise<string | null>;
+    /** Windows' own dialog. False when Windows can't read what was picked. */
+    pick: () => Promise<boolean>;
+    /** Takes the picture dropped last. False when there was none. */
+    drop: () => Promise<boolean>;
+    arm: (on: boolean) => Promise<boolean>;
+    set: (to: Partial<Pick<Reference, "opacity" | "through" | "top" | "shown">>) => void;
   };
   /** The apps Windows' Start menu lists, those pinned to the dock first. */
   apps?: {

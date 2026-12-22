@@ -22,7 +22,10 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 #[cfg(windows)]
-pub use act::{copy, dropped, open, open_folder, picture, pin_dropped, pin_picked, show, unpin};
+pub use act::{
+    copy, dropped, open, open_folder, pick_picture, picture, pin_dropped, pin_picked, show,
+    take_dropped, unpin,
+};
 #[cfg(windows)]
 pub use found::{known, read};
 

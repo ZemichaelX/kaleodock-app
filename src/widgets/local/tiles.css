@@ -119,3 +119,16 @@
 .kl-tile-launch {
   padding: 0;
 }
+
+/* Docker containers: whether any runs (Figma 80:1664). */
+.kl-tile-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--kd-ink-tertiary);
+}
+
+.kl-tile-dot[data-on] {
+  background: var(--kd-state-up);
+}

@@ -60,6 +60,9 @@ import { AppIcon } from "./AppIcon";
 import { commandOf, commandStore, useCommands } from "./commands";
 import { launchStore, shownApps, useApps } from "./launcher";
 import { hoursText, todayTimes, useUsage } from "./usage";
+import { useDocker } from "./docker";
+import { sizeWords } from "./ruler";
+import { useHeard } from "./useHeard";
 import "./tiles.css";
 
 /** What a tile in the dock is given: the shell's own frame draws the pill, its menu and its press. */
@@ -613,7 +616,6 @@ function QuietTile({ calendar, core, frame, now: fixedNow }: TileProps) {
   });
 }
 
-/** Each local widget's tile, by its kind (kaleo-core widgets.rs `WidgetKind`). */
 function SessionTile({ core, frame, now: fixedNow }: TileProps) {
   const { games, now } = useGames(core, undefined, fixedNow);
   const session = lastSession(games, now);
@@ -819,6 +821,51 @@ function ScreenTimeTile({ calendar, core, frame, now: fixedNow }: TileProps) {
   return frame({ label: `Screen time today, ${figure}`, children: <Shown icon="monitor" figure={figure} /> });
 }
 
+function DockerTile({ core, frame }: TileProps) {
+  const containers = useDocker(core, undefined)?.containers;
+  const running = containers?.filter((one) => one.running).length ?? 0;
+  if (!containers) return frame({ label: containers === null ? "Docker isn't running" : "Docker containers", children: <Shown icon="package" figure={containers === null ? "Off" : "–"} /> });
+  return frame({
+    label: `Docker, ${String(running)} of ${String(containers.length)} containers running`,
+    children: (
+      <>
+        <Shown icon="package" figure={`${String(running)}/${String(containers.length)}`} />
+        <span className="kl-tile-dot" data-on={running > 0 ? "" : undefined} />
+      </>
+    ),
+  });
+}
+
+function RulerTile({ core, frame }: TileProps) {
+  const last = useHeard(core.ruler, undefined);
+  return frame({
+    label: last ? `Ruler, ${sizeWords(last)} pixels. Measure again` : "Ruler. Measure something on the screen",
+    onPress: () => {
+      core.ruler?.measure();
+    },
+    children: <Shown icon="arrow-left-right" figure={last ? String(last.width) : "Measure"} words={last ? "px" : undefined} />,
+  });
+}
+
+function ReferenceTile({ core, frame }: TileProps) {
+  const reference = useHeard(core.reference, undefined);
+  const name = reference?.name;
+  if (!reference || !name) return frame({ label: "Reference image, none picked", children: <Shown icon="image" figure="No image" /> });
+  return frame({
+    label: `Reference image, ${name}. ${reference.shown ? "Hide" : "Show"} it`,
+    onPress: () => {
+      core.reference?.set({ shown: !reference.shown });
+    },
+    children: (
+      <>
+        <Glyph name={reference.shown ? "image" : "eye-off"} size={20} />
+        <span className="kl-tile-song">{name}</span>
+      </>
+    ),
+  });
+}
+
+/** Each local widget's tile, by its kind (kaleo-core widgets.rs `WidgetKind`). */
 const TILES = {
   timer: TimerTile,
   worldClock: WorldTile,
@@ -873,6 +920,9 @@ const TILES = {
   search: SearchTile,
   commands: CommandsTile,
   screenTime: ScreenTimeTile,
+  dockerContainers: DockerTile,
+  ruler: RulerTile,
+  referenceImage: ReferenceTile,
 } satisfies Record<string, (props: TileProps) => ReactNode>;
 
 export type LocalKind = keyof typeof TILES;

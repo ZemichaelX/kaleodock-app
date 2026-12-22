@@ -11,11 +11,12 @@ use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, IDataO
 use windows::Win32::System::Ole::{
     OleFlushClipboard, OleInitialize, OleSetClipboard, OleUninitialize,
 };
+use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
 use windows::Win32::UI::Shell::{
     BHID_DataObject, FOS_ALLOWMULTISELECT, FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FileOpenDialog,
     IFileOpenDialog, IShellItem, SHCreateItemFromParsingName, SIGDN_FILESYSPATH,
 };
-use windows::core::HSTRING;
+use windows::core::{HSTRING, PCWSTR, w};
 
 use super::found::{folders, known};
 use super::{Which, is_program, pins};
@@ -130,10 +131,20 @@ pub fn dropped(app: &tauri::AppHandle, paths: &[PathBuf], x: f64, y: f64) {
     let _ = crate::ipc::FilesDropped { x, y }.emit(app);
 }
 
-/// The Pinned files widget under the drop takes what was dropped.
-pub fn pin_dropped() {
+/// What was just dropped, for the widget under it.
+pub fn take_dropped() -> Vec<PathBuf> {
     let (at, paths) = std::mem::take(&mut *DROPPED.lock().unwrap_or_else(PoisonError::into_inner));
     if ring::now() - at <= WAIT {
+        paths
+    } else {
+        Vec::new()
+    }
+}
+
+/// The Pinned files widget under the drop takes what was dropped.
+pub fn pin_dropped() {
+    let paths = take_dropped();
+    if !paths.is_empty() {
         info!(files = paths.len(), "pinned files: dropped");
         pins::add(paths);
     }
@@ -142,24 +153,50 @@ pub fn pin_dropped() {
 /// Lets the user pick files in Windows' own dialog, and pins them.
 pub fn pin_picked() {
     let _com = Com::enter();
-    match pick() {
+    match pick(w!("Pin files"), w!("Pin"), true, &[]) {
         Ok(paths) => pins::add(paths),
         // Cancel is an error to Windows.
         Err(err) => tracing::debug!(%err, "pinned files: none picked"),
     }
 }
 
-fn pick() -> windows::core::Result<Vec<PathBuf>> {
+/// Lets the user pick one picture; an error when they pick none.
+pub fn pick_picture() -> windows::core::Result<Option<PathBuf>> {
+    let kinds = [COMDLG_FILTERSPEC {
+        pszName: w!("Pictures"),
+        pszSpec: w!(
+            "*.png;*.jpg;*.jpeg;*.jfif;*.webp;*.bmp;*.gif;*.tif;*.tiff;*.heic;*.heif;*.avif;*.ico"
+        ),
+    }];
+    let paths = pick(w!("Pick a reference image"), w!("Use"), false, &kinds)?;
+    Ok(paths.into_iter().next())
+}
+
+fn pick(
+    title: PCWSTR,
+    does: PCWSTR,
+    many: bool,
+    kinds: &[COMDLG_FILTERSPEC],
+) -> windows::core::Result<Vec<PathBuf>> {
     // SAFETY: plain creation on a thread with COM.
     let dialog: IFileOpenDialog =
         unsafe { CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER) }?;
-    let options = FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST | FOS_ALLOWMULTISELECT;
+    let options = FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST;
+    let options = if many {
+        options | FOS_ALLOWMULTISELECT
+    } else {
+        options
+    };
     // SAFETY: a live dialog.
     unsafe { dialog.SetOptions(options) }?;
     // SAFETY: a static string.
-    unsafe { dialog.SetTitle(windows::core::w!("Pin files")) }?;
+    unsafe { dialog.SetTitle(title) }?;
     // SAFETY: as above.
-    unsafe { dialog.SetOkButtonLabel(windows::core::w!("Pin")) }?;
+    unsafe { dialog.SetOkButtonLabel(does) }?;
+    if !kinds.is_empty() {
+        // SAFETY: static strings in a slice that outlives the call.
+        unsafe { dialog.SetFileTypes(kinds) }?;
+    }
     // SAFETY: a live dialog, with no window of ours above it.
     unsafe { dialog.Show(None) }?;
     // SAFETY: it closed with a choice.

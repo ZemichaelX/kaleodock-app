@@ -7,15 +7,16 @@ use std::path::Path;
 use tracing::debug;
 use windows::Win32::Foundation::GENERIC_READ;
 use windows::Win32::Graphics::Imaging::{
-    CLSID_WICImagingFactory, GUID_ContainerFormatJpeg, GUID_WICPixelFormat24bppBGR,
-    IWICBitmapDecoder, IWICImagingFactory, WICBitmapEncoderNoCache, WICBitmapInterpolationModeFant,
+    CLSID_WICImagingFactory, GUID_ContainerFormatJpeg, GUID_ContainerFormatPng,
+    GUID_WICPixelFormat24bppBGR, GUID_WICPixelFormat32bppBGRA, IWICBitmapDecoder, IWICBitmapSource,
+    IWICImagingFactory, WICBitmapEncoderNoCache, WICBitmapInterpolationModeFant,
     WICConvertBitmapSource, WICDecodeMetadataCacheOnDemand,
 };
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, CoCreateInstance, IStream, STATFLAG_NONAME, STATSTG, STREAM_SEEK_SET,
 };
 use windows::Win32::UI::Shell::SHCreateMemStream;
-use windows::core::{Error, HSTRING, Interface, Result};
+use windows::core::{Error, GUID, HSTRING, Interface, Result};
 
 use super::com::Com;
 use crate::apps::base64;
@@ -129,11 +130,24 @@ fn scale(
     unsafe { scaler.Initialize(&frame, wide, high, WICBitmapInterpolationModeFant) }?;
     // SAFETY: a static format and a live source.
     let plain = unsafe { WICConvertBitmapSource(&GUID_WICPixelFormat24bppBGR, &scaler) }?;
+    let jpeg = encoded(factory, &plain, &GUID_ContainerFormatJpeg)?;
+    Ok((jpeg, width, height))
+}
 
+/// A picture as a PNG in a `data:` URL, with what can be seen through in it.
+pub fn png_url(factory: &IWICImagingFactory, picture: &IWICBitmapSource) -> Result<String> {
+    // SAFETY: a static format and a live source.
+    let plain = unsafe { WICConvertBitmapSource(&GUID_WICPixelFormat32bppBGRA, picture) }?;
+    let png = encoded(factory, &plain, &GUID_ContainerFormatPng)?;
+    Ok(format!("data:image/png;base64,{}", base64(&png)))
+}
+
+/// A picture in a format the encoder of this kind takes as it is.
+fn encoded(factory: &IWICImagingFactory, plain: &IWICBitmapSource, kind: &GUID) -> Result<Vec<u8>> {
     // SAFETY: an empty stream of its own.
     let out: IStream = unsafe { SHCreateMemStream(None) }.ok_or_else(Error::from_thread)?;
     // SAFETY: a static format, no vendor.
-    let encoder = unsafe { factory.CreateEncoder(&GUID_ContainerFormatJpeg, std::ptr::null()) }?;
+    let encoder = unsafe { factory.CreateEncoder(kind, std::ptr::null()) }?;
     // SAFETY: a live stream, which the encoder holds.
     unsafe { encoder.Initialize(&out, WICBitmapEncoderNoCache) }?;
     let mut page = None;
@@ -143,12 +157,12 @@ fn scale(
     // SAFETY: a live frame with its default options.
     unsafe { page.Initialize(None) }?;
     // SAFETY: a live source of the encoder's own format; all of it.
-    unsafe { page.WriteSource(&plain, std::ptr::null()) }?;
+    unsafe { page.WriteSource(plain, std::ptr::null()) }?;
     // SAFETY: the frame is written.
     unsafe { page.Commit() }?;
     // SAFETY: its only frame is committed.
     unsafe { encoder.Commit() }?;
-    Ok((all(&out)?, width, height))
+    all(&out)
 }
 
 /// Everything in a stream.

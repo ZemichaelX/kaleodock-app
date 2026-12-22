@@ -1,4 +1,3 @@
-import { useEffect, useRef } from "react";
 import type { CalendarView, WidgetSize } from "../../ipc/bindings";
 import type { FileEntry, Files, LocalCore } from "./core";
 import { FileRow } from "./FileRows";
@@ -7,6 +6,7 @@ import { Glyph } from "./Glyph";
 import { Chip, ChipButton, Head, TextButton } from "./parts";
 import { useTick } from "./ticker";
 import { useAsked } from "./useAsked";
+import { useDropped } from "./useDropped";
 
 interface PinnedWidgetProps {
   size: WidgetSize;
@@ -26,27 +26,8 @@ function pinState(calendar: CalendarView, file: FileEntry, now: number): string 
 export function PinnedWidget({ size, calendar, core, files: fixed, now: fixedNow }: PinnedWidgetProps) {
   const [files, ask] = useAsked(useFiles(core, "pinned", fixed));
   const now = useTick("minute", fixedNow);
-  const face = useRef<HTMLDivElement>(null);
   const from = core.files;
-  // The core says where on the page files were dropped; the widget there takes them.
-  useEffect(() => {
-    if (!from) return undefined;
-    let gone = false;
-    let stop: (() => void) | undefined;
-    void from
-      .dropped((x, y) => {
-        const rect = face.current?.getBoundingClientRect();
-        if (rect && x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom) from.pinDropped();
-      })
-      .then((unlisten) => {
-        if (gone) unlisten();
-        else stop = unlisten;
-      });
-    return () => {
-      gone = true;
-      stop?.();
-    };
-  }, [from]);
+  const face = useDropped(from, from?.pinDropped);
 
   const title = size === "S" ? "Pinned" : "Pinned files";
   const pins = files?.files ?? [];
