@@ -27,6 +27,8 @@
     "allow-search-cities",
     "allow-widgets-take-keyboard",
     "allow-copy-text",
+    "allow-set-rings",
+    "allow-hush",
     "allow-get-tray",
     "allow-set-muted",
     "allow-open-recycle-bin",

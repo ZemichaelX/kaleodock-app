@@ -107,9 +107,9 @@ export function raise(timers: Timers, id: number): Timers {
   return picked ? [picked, ...timers.filter((timer) => timer !== picked)] : timers;
 }
 
-/** How long until each timer that is counting ends, in milliseconds. */
-export function untilEnds(timers: Timers, now: number): number[] {
-  return timers.filter((timer) => running(timer, now)).map((timer) => left(timer, now));
+/** When each timer that is counting ends. One that has ended keeps its time, which the core passes over. */
+export function endsOf(timers: Timers): number[] {
+  return timers.flatMap((timer) => (timer.since === null ? [] : [timer.since + timer.left]));
 }
 
 const two = (value: number) => String(value).padStart(2, "0");

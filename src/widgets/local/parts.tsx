@@ -1,14 +1,15 @@
+import { useEffect } from "react";
 import type { ReactNode } from "react";
 import { Glyph } from "./Glyph";
 import type { GlyphName } from "./Glyph";
 import "./local.css";
 
 /** The widget's header (docs/widget-layout-rules.md): icon and title, and at most one thing on the right. */
-export function Head({ icon, title, children }: { icon: GlyphName; title: string; children?: ReactNode }) {
+export function Head({ icon, title, big, children }: { icon: GlyphName; title: string; big?: boolean; children?: ReactNode }) {
   return (
     <span className="kl-head">
       <span className="kl-title kd-w-label">
-        <Glyph name={icon} size={16} />
+        <Glyph name={icon} size={big ? 20 : 16} />
         <span>{title}</span>
       </span>
       {children}
@@ -168,5 +169,137 @@ export function GlyphButton({
     >
       <Glyph name={icon} size={big ? 20 : 16} />
     </button>
+  );
+}
+
+/** The on and off switch (Figma "Toggle", 36x22). */
+export function Toggle({ on, label, onChange }: { on: boolean; label: string; onChange: (on: boolean) => void }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      className="kd-toggle"
+      aria-checked={on}
+      aria-label={label}
+      onClick={() => {
+        onChange(!on);
+      }}
+    >
+      <span className="kd-toggle-knob" />
+    </button>
+  );
+}
+
+/** A 6 px bar, `share` of it in the accent. */
+export function Bar({ share }: { share: number }) {
+  return (
+    <span className="kl-bar kl-bar-wide" aria-hidden="true">
+      <span style={{ width: `${String(Math.min(1, Math.max(0, share)) * 100)}%` }} />
+    </span>
+  );
+}
+
+/** A big figure, with "pm" beside it on a 12 hour clock. */
+export function Time({ clock, half, look }: { clock: string; half: string; look: "hero" | "display-xl" | "display-l" | "display-s" }) {
+  return (
+    <span className="kl-time">
+      <span className={`kd-w-${look} kl-digits`}>{clock}</span>
+      {half === "" ? null : <span className="kd-w-title">{half}</span>}
+    </span>
+  );
+}
+
+/** Three figures side by side in wells, "days / hours / min". */
+export function Trio({ look, above, items }: { look: "display-xl" | "display-l" | "display-m" | "display-s"; above?: boolean; items: readonly { word: string; figure: string }[] }) {
+  return (
+    <span className="kl-trio" data-above={above ? "" : undefined} data-look={look}>
+      {items.map(({ word, figure }) => (
+        <Well key={word}>
+          {above ? <span className="kd-w-label">{word}</span> : null}
+          <span className={`kd-w-${look} kl-digits`}>{figure}</span>
+          {above ? null : <span className="kd-w-caption">{word}</span>}
+        </Well>
+      ))}
+    </span>
+  );
+}
+
+/** A field in a form, with its name for Narrator; `placeholder` is what the eye reads. */
+export function Field({
+  label,
+  value,
+  type = "text",
+  onChange,
+  autoFocus,
+}: {
+  label: string;
+  value: string;
+  type?: "text" | "date" | "time" | "number";
+  onChange: (value: string) => void;
+  autoFocus?: boolean;
+}) {
+  return (
+    <input
+      className="kl-field kd-w-label"
+      type={type}
+      aria-label={label}
+      title={type === "text" ? undefined : label}
+      placeholder={label}
+      maxLength={type === "text" ? 40 : undefined}
+      min={type === "number" ? 0 : undefined}
+      max={type === "date" ? "9999-12-31" : type === "number" ? 99 : undefined}
+      autoFocus={autoFocus}
+      spellCheck={false}
+      value={value}
+      onChange={(event) => {
+        onChange(event.target.value);
+      }}
+    />
+  );
+}
+
+/** Save, Cancel and perhaps Remove under a widget's fields. Enter saves, Escape leaves. */
+export function Form({
+  save = "Save",
+  ready,
+  takeKeyboard,
+  onSave,
+  onCancel,
+  onRemove,
+  children,
+}: {
+  save?: string;
+  ready: boolean;
+  takeKeyboard: () => void;
+  onSave: () => void;
+  onCancel: () => void;
+  onRemove?: (() => void) | undefined;
+  children: ReactNode;
+}) {
+  useEffect(() => {
+    takeKeyboard();
+  }, [takeKeyboard]);
+  return (
+    <form
+      className="kl-form kl-edit"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (ready) onSave();
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") onCancel();
+      }}
+    >
+      <span className="kl-form-fields">{children}</span>
+      <span className="kl-actions">
+        <button type="submit" className="kd-wbtn kd-w-title kl-small" data-primary="" disabled={!ready}>
+          {save}
+        </button>
+        <button type="button" className="kd-wbtn kd-w-title kl-small" onClick={onCancel}>
+          Cancel
+        </button>
+        {onRemove ? <GlyphButton icon="trash" label="Remove" onClick={onRemove} /> : null}
+      </span>
+    </form>
   );
 }
