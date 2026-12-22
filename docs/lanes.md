@@ -13,7 +13,7 @@ CLAUDE.md, docs/decisions.md and docs/app-kickoff.md bind every lane. This file 
    - merge `next` into your branch (a merge, not a rebase or force-push);
    - the fast tier is green on the PR (Checks, the Windows build and installer, and the smoke test);
    - the PR description has the installer link (the `kaleo-dock-installer` artifact of the PR's run) and a short how-to-test: what to click, what should happen, what to try that might break it.
-5. The lead merges it into `next` when the fast tier is green and it follows this file and CLAUDE.md, in batches a few times a day (each push to `next` restarts the full tier, which takes hours). A PR whose own code needs its shared-file request can't pass the fast tier alone; the lead then lands both together after running every check locally. It then runs the full tier on `next`. If your PR breaks the full tier, the lead fixes it or reverts it and tells you why.
+5. The lead merges it into `next` when the fast tier is green and it follows this file and CLAUDE.md, in batches, at most a few times a day, so each full-tier run covers a batch. A PR whose own code needs its shared-file request can't pass the fast tier alone; the lead then lands both together after running every check locally. It then runs the full tier on `next`. If your PR breaks the full tier, the lead fixes it or reverts it and tells you why.
 6. Nobody merges into `main` but the owner.
 7. Fixes come before new batches. When the lead sends review fixes, or your PRs wait on a fix of your own, push that fix before you start anything new.
 8. `docs/third-party-data.md` is the one file two lanes touch. Keep it append-only, one section per lane: add to your lane's section, never change another's.
@@ -108,4 +108,5 @@ The lead keeps these until the owner assigns them: the dock and its apps (`src/d
 
 - **Fast tier, on every PR:** Checks (fmt, clippy, Rust tests, cargo deny, TypeScript, ESLint, Vitest), the Windows build and installer (with Windows clippy and tests), and a smoke test on a real Windows desktop: install, start, the taskbar hides, quit, End task, uninstall, and the taskbar comes back each time.
 - **Full tier, on pushes to `next` (or by hand):** everything else: the taskbar safety matrix, Do Not Disturb, apps, the behaviour matrix, drag, memory and the long runs, design shots, the glitch watchers, first start, performance, recycle and the installer pages.
+- **On `next`, runs don't cancel each other:** a newer push waits for the full tier that is running, and only the newest waiting run is kept. Every other branch cancels its older run.
 - A newer push cancels an older run on the same branch or PR.

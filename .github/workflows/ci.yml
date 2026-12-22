@@ -18,7 +18,10 @@ on:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # On `next` a newer push waits for the full tier that is running, and
+  # only the newest waiting run is kept, so every batch gets a finished
+  # run. Other branches cancel their older run.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/next' }}
 
 permissions:
   contents: read
