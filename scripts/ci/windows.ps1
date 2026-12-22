@@ -65,12 +65,19 @@ function Save-Frame([byte[]]$Bytes, [int]$Width, [int]$Height, [string]$File) {
 # started for it.
 function Get-AppProcesses([int]$DockPid) {
     $all = @(Get-CimInstance Win32_Process)
+    # A child starts after its parent; an older process naming a reused id
+    # as its parent isn't the app's (Get-DockProcessTree in Memory.ps1).
+    $started = @{}
+    foreach ($p in $all) { $started[[int]$p.ProcessId] = $p.CreationDate }
     $ids = [Collections.Generic.HashSet[int]]::new()
     [void]$ids.Add($DockPid)
     $grew = $true
     while ($grew) {
         $grew = $false
-        foreach ($p in $all) { if ($ids.Contains([int]$p.ParentProcessId) -and $ids.Add([int]$p.ProcessId)) { $grew = $true } }
+        foreach ($p in $all) {
+            $parent = [int]$p.ParentProcessId
+            if ($ids.Contains($parent) -and $started[$parent] -le $p.CreationDate -and $ids.Add([int]$p.ProcessId)) { $grew = $true }
+        }
     }
     foreach ($p in $all | Where-Object Name -eq 'kaleo-watchdog.exe') { [void]$ids.Add([int]$p.ProcessId) }
     $found = foreach ($p in $all | Where-Object { $ids.Contains([int]$_.ProcessId) }) {
