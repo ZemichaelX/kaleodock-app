@@ -1,4 +1,10 @@
-// Generates src/design/icons.ts from the Kitset icons. Run: pnpm kitset
+// Generates src/design/icons.ts and moreIcons.ts from the Kitset icons.
+// Run: pnpm kitset. With --check it writes nothing and fails if either file
+// is out of date (src/design/iconSplit.test.ts runs it so).
+//
+// icons.ts holds what the start-up script draws (scripts/icons-used.mjs
+// works that out from the code); moreIcons.ts holds the rest, loaded with
+// the code that draws them.
 //
 //   design/kitset/      The Design chat's handoff (rounds 42 and 43: README,
 //                       mapping.json, svg/), copied in as it comes, never
@@ -23,6 +29,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
+import { startIcons } from "./icons-used.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const dir = join(root, "design/kitset/svg");
@@ -326,15 +333,18 @@ for (const round of ROUNDS) {
 }
 
 const entries = Object.entries(USED).sort(([a], [b]) => a.localeCompare(b));
+const atStart = startIcons(root, new Set(Object.keys(USED)));
 const lines = [];
+const more = [];
 for (const [name, [style, sizes]] of entries) {
   if (!known.has(`${name}-${style}`)) throw new Error(`${name} ${style}: not in mapping.json`);
   if (!STYLES.has(style)) throw new Error(`${name}: style ${style} is not one the app draws`);
   const bySize = sizes.map((size) => `    ${String(size)}: ${JSON.stringify(iconMarks(name, style, size))},`);
-  lines.push(`  ${JSON.stringify(name)}: {\n    style: ${JSON.stringify(style)},\n${bySize.join("\n")}\n  },`);
+  (atStart.has(name) ? lines : more).push(`  ${JSON.stringify(name)}: {\n    style: ${JSON.stringify(style)},\n${bySize.join("\n")}\n  },`);
 }
 
 const source = `// ${banner}
+import type { MORE } from "./moreIcons";
 
 /**
  * One mark of a Kitset icon: its path, its stroke width (0 for a fill), 1
@@ -346,21 +356,45 @@ export type IconMark = readonly [d: string, width: number, light: 0 | 1, evenodd
 /** A Kitset icon's style (mapping.json rules): line by default. */
 export type IconStyle = "line" | "solid" | "twotone";
 
-interface IconFiles {
+export interface IconFiles {
   readonly style: IconStyle;
   readonly 16?: readonly IconMark[];
   readonly 20?: readonly IconMark[];
   readonly 24?: readonly IconMark[];
 }
 
-/** The Kitset icons the app draws (Figma Kitset 980:2887), by name, at the file sizes it uses. */
+/**
+ * The Kitset icons (Figma Kitset 980:2887) the start-up script draws, by
+ * name, at the file sizes it uses. The others are in moreIcons.ts.
+ */
 export const ICONS = {
 ${lines.join("\n")}
 } as const satisfies Record<string, IconFiles>;
 
 /** The name of an icon the app draws. */
-export type IconName = keyof typeof ICONS;
+export type IconName = keyof typeof ICONS | keyof typeof MORE;
 `;
 
-writeFileSync(join(root, "src/design/icons.ts"), source);
-console.log(`src/design/icons.ts: ${String(entries.length)} icons`);
+const rest = `// ${banner}
+import type { IconFiles } from "./icons";
+
+/** The icons only the desktop widgets, Settings and the local widgets' dock tiles draw. */
+export const MORE = {
+${more.join("\n")}
+} as const satisfies Record<string, IconFiles>;
+`;
+
+const outputs = { "src/design/icons.ts": source, "src/design/moreIcons.ts": rest };
+if (process.argv.includes("--check")) {
+  const old = Object.entries(outputs).filter(([file, text]) => {
+    const path = join(root, file);
+    return !existsSync(path) || readFileSync(path, "utf8").replaceAll("\r\n", "\n") !== text;
+  });
+  if (old.length > 0) {
+    console.error(`${old.map(([file]) => file).join(" and ")} out of date: run pnpm kitset`);
+    process.exit(1);
+  }
+} else {
+  for (const [file, text] of Object.entries(outputs)) writeFileSync(join(root, file), text);
+  console.log(`src/design/icons.ts: ${String(lines.length)} icons, moreIcons.ts: ${String(more.length)}`);
+}

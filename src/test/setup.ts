@@ -1,5 +1,6 @@
 import { cleanup } from "@testing-library/react";
 import { afterEach, vi } from "vitest";
+import "../design/allIcons";
 
 // jsdom has no media queries, Web Animations API or ResizeObserver. Tests
 // that care replace these stand-ins.

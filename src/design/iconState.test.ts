@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { ICONS } from "./icons";
+import { ICONS as START } from "./icons";
+import { MORE } from "./moreIcons";
 import { batteryIcon, networkIcon, soundIcon } from "./iconState";
+
+const ICONS = { ...START, ...MORE };
 
 const battery = (percent: number, charging = false) => ({ percent, charging, plugged: charging });
 
