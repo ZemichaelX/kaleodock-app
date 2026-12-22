@@ -55,6 +55,21 @@ pub fn primary_monitor() -> Option<(Rect, f64)> {
     Some((from_win(info.rcMonitor), scale))
 }
 
+/// The primary monitor's effective DPI now (96 at 100%), which follows the
+/// scale set in Settings without signing out, unlike the system DPI.
+#[must_use]
+pub fn primary_dpi() -> u32 {
+    // SAFETY: MonitorFromPoint takes values only and always returns a monitor
+    // with MONITOR_DEFAULTTOPRIMARY.
+    let monitor = unsafe { MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY) };
+    let (mut dpi_x, mut dpi_y) = (0u32, 0u32);
+    // SAFETY: `monitor` is valid and both out-pointers live for the call.
+    match unsafe { GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &raw mut dpi_x, &raw mut dpi_y) } {
+        Ok(()) if dpi_x > 0 => dpi_x,
+        _ => 96,
+    }
+}
+
 /// The work area (the screen less the taskbar and docks that keep windows
 /// clear) of the monitor `rect` is on, in physical pixels.
 #[must_use]

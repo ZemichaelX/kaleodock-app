@@ -91,6 +91,8 @@ const widgets = [
   widget("onThisDay", "On this day", true),
   widget("latency", "Latency", true),
   widget("buildStatus", "Build status", true),
+  widget("vercelDeploys", "Vercel deploys", true),
+  widget("netlifyDeploys", "Netlify deploys", true),
 ];
 
 const placed = (id: number, kind: WidgetKind): WidgetView => ({
@@ -111,6 +113,8 @@ function libraryOf(
     out: {
       items,
       dock,
+      held: [],
+      waiting: [],
       calendar: { locale: "en-GB", firstDay: 0, firstWeek: 2, hour12: false },
     },
   };

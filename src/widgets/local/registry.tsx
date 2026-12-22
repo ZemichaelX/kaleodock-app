@@ -80,6 +80,11 @@ interface LocalWidget {
   keeps?: string;
   /** The prefix of what all of its kind keep together: gone with the last one. */
   shares?: string;
+  /**
+   * Its face keeps the core told of something (rings, nudges, the evening's
+   * tint), so it goes on while the widget waits for room and isn't drawn.
+   */
+  works?: boolean;
 }
 
 /** Every local widget in this folder, by its kind (kaleo-core widgets.rs `WidgetKind`). */
@@ -88,6 +93,7 @@ export const LOCAL = {
     name: "Timer",
     Face: ({ core, ...face }) => <TimerWidget {...face} takeKeyboard={core.takeKeyboard} setRings={core.setRings} />,
     keeps: timerStore.prefix,
+    works: true,
   },
   worldClock: {
     name: "World clock",
@@ -112,6 +118,7 @@ export const LOCAL = {
     name: "Alarm",
     Face: AlarmWidget,
     keeps: alarmStore.prefix,
+    works: true,
   },
   sun: {
     name: "Sunrise and sunset",
@@ -155,16 +162,19 @@ export const LOCAL = {
     name: "Break reminder",
     Face: BreakWidget,
     keeps: breakStore.prefix,
+    works: true,
   },
   // One log of the day for every widget, so a second one doesn't start at nothing.
   water: {
     name: "Water",
     Face: WaterWidget,
+    works: true,
   },
   standUp: {
     name: "Stand up",
     Face: StandWidget,
     keeps: standStore.prefix,
+    works: true,
   },
   breathing: {
     name: "Breathing",
@@ -174,6 +184,7 @@ export const LOCAL = {
     name: "Eye rest",
     Face: EyeWidget,
     keeps: eyeStore.prefix,
+    works: true,
   },
   jsonFormatter: {
     name: "JSON formatter",
@@ -214,6 +225,7 @@ export const LOCAL = {
   warmScreen: {
     name: "Warm screen",
     Face: WarmWidget,
+    works: true,
   },
   uptime: {
     name: "Uptime",
@@ -277,6 +289,11 @@ const entryOf = (kind: LocalKind): LocalWidget => LOCAL[kind];
 export function LocalFace({ kind, ...face }: FaceProps & { kind: LocalKind }) {
   const { Face } = entryOf(kind);
   return <Face {...face} />;
+}
+
+/** Whether a widget of `kind` has work to do while it isn't drawn. */
+export function worksUnseen(kind: LocalKind): boolean {
+  return entryOf(kind).works ?? false;
 }
 
 /** Forgets what removed widgets kept, so a new widget given an old id starts fresh. */

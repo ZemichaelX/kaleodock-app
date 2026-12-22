@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { OnlineHealth } from "../../ipc/bindings";
 import type { MeetingsCore } from "./AgendaFrame";
+import type { NetlifyCore, VercelCore } from "./deploys";
 import type { FeedsCore } from "./feeds";
 import type { GithubCore } from "./github";
 import type { HistoryCore } from "./history";
@@ -19,6 +20,8 @@ export interface OnlineCore {
   history: HistoryCore;
   latency: LatencyCore;
   weather: WeatherCore;
+  vercel: VercelCore;
+  netlify: NetlifyCore;
   /** The widgets window takes the keyboard, so a field gets the typing. */
   takeKeyboard: () => void;
 }

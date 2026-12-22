@@ -2204,6 +2204,84 @@ function Test-License {
     }
 }
 
+# The scale changed while the dock runs, as a person does in Settings
+# without signing out: every window must end the size it is after a fresh
+# start at that scale. The system DPI stays at its sign-in value, so any
+# window sized from it would show here. Measured: the dock window, its
+# glass, the dock's menu and the license card, fresh at 100% and 125%,
+# then live 100% to 125% and back. One monitor on the runner, so moving
+# to another monitor is not covered here.
+function Get-ScaleSizes([string]$What) {
+    $sizes = [ordered]@{}
+    $frame = Get-DockWindowFrame
+    $sizes['dock window'] = "$($frame.Right - $frame.Left) x $($frame.Bottom - $frame.Top)"
+    $glass = Get-DockGlassRect
+    $sizes['dock glass'] = if ($glass) { "$($glass.Right - $glass.Left) x $($glass.Bottom - $glass.Top)" } else { 'not found' }
+    $at = Get-DockEmptyPoint
+    [void](Open-ContextMenu $at.X $at.Y)
+    $menu = Get-WindowRect (Get-MenuWindow)
+    $sizes['dock menu'] = "$($menu.Right - $menu.Left) x $($menu.Bottom - $menu.Top)"
+    Invoke-MenuItem 'Enter license key'
+    $license = [IntPtr]::Zero
+    try {
+        Wait-Until -TimeoutMs 10000 -What 'the license window' -Condition {
+            $script:licenseHwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock license')
+            $script:licenseHwnd -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($script:licenseHwnd)
+        } | Out-Null
+        Start-Sleep -Milliseconds 500
+        $card = Get-WindowRect $script:licenseHwnd
+        $sizes['license card'] = "$($card.Right - $card.Left) x $($card.Bottom - $card.Top)"
+        Send-Keys @(0x1B)
+        Wait-Until -TimeoutMs 5000 -What 'the license window closing' -Condition {
+            [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock license') -eq [IntPtr]::Zero
+        } | Out-Null
+    } catch { $sizes['license card'] = "not measured ($($_.Exception.Message))" }
+    Move-Pointer 0 0
+    Write-Host "  $What`: $(($sizes.GetEnumerator() | ForEach-Object { "$($_.Key) $($_.Value)" }) -join '; ')"
+    return $sizes
+}
+
+function Wait-DockScale([int]$Percent) {
+    $dpi = [int]($Percent * 96 / 100)
+    Wait-Until -TimeoutMs 15000 -What "the dock at $Percent%" -Condition { [KaleoCi.Native]::GetDpiForWindow((Get-DockHwnd)) -eq $dpi } | Out-Null
+    # The dock is placed again on the change; menus and cards are sized as
+    # they open.
+    Start-Sleep -Seconds 3
+}
+
+function Test-LiveScale {
+    Set-Tone 'light'
+    $script:prefix = 'live-scale'
+    Write-Host '== Scale changed while the dock runs'
+    $fresh = @{}
+    foreach ($percent in 125, 100) {
+        Set-DisplayScale $percent
+        $run = Start-Dock $dock
+        try {
+            Wait-DockScale $percent
+            $fresh[$percent] = Get-ScaleSizes "fresh start at $percent%"
+        } finally { Stop-Dock $dock $run.Process }
+    }
+    Set-DisplayScale 100
+    $run = Start-Dock $dock
+    try {
+        Wait-DockScale 100
+        foreach ($percent in 125, 100) {
+            Set-DisplayScale $percent
+            Wait-DockScale $percent
+            $live = Get-ScaleSizes "changed to $percent% while running"
+            foreach ($name in $fresh[$percent].Keys) {
+                Assert ($live[$name] -eq $fresh[$percent][$name]) "$script:prefix $name at $percent% after a live change: $($live[$name]), as after a fresh start: $($fresh[$percent][$name])"
+            }
+        }
+    } catch {
+        Assert $false "$script:prefix`: $($_.Exception.Message)"
+    } finally {
+        Stop-Dock $dock $run.Process
+        Set-DisplayScale 100
+    }
+}
+
 function Test-HiddenIcons {
     $tip = 'Kaleo test icon'
     $appLog = Join-Path $work 'tray-test-app.log'
@@ -2660,6 +2738,7 @@ try {
     Test-Switcher
     Test-Widgets
     Test-License
+    Test-LiveScale
     # Every popup shown over the busy wallpapers kept its ink at 4.5:1 over
     # what it read behind it.
     $looks = (Read-LogSince $logStart) -split "`n" | Where-Object { $_ -match 'popup tone: picked' }
