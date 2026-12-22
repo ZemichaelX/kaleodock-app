@@ -341,7 +341,7 @@ describe("the dock's tiles", () => {
   const tile = (kind: OnlineKind, core: OnlineCore) =>
     render(
       <OnlineTile
-        kind={kind}
+        calendar={calendar}        kind={kind}
         id={7}
         core={core}
         frame={({ label, onPress, children }) => (

@@ -872,3 +872,325 @@
   height: 72px;
   color: var(--kd-ink-secondary);
 }
+
+/* The forecasts (MET Norway): Hourly 175:986, 5-day 175:2032, UV index
+   176:1471, Wind 176:2213. */
+.kd-on[data-gap="8"] {
+  gap: 8px;
+}
+
+/* What stands across from the city; a long city gives way first. */
+.kd-on-head > .kd-on-aside.kd-w-label {
+  flex: none;
+  max-width: 60%;
+  margin-left: 4px;
+  text-align: end;
+}
+
+.kd-on-ahead {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 0;
+}
+
+.kd-on-next {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 20px;
+  white-space: nowrap;
+}
+
+.kd-on-next > :last-child {
+  margin-left: auto;
+}
+
+.kd-on-day-short {
+  min-width: 38px;
+}
+
+.kd-on-high-low {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+}
+
+.kd-on-hours {
+  display: flex;
+  flex: none;
+}
+
+.kd-on-hour {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.kd-on-hour > .kd-w-caption {
+  color: var(--kd-ink-secondary);
+}
+
+.kd-on-hour > .kd-on-wet,
+.kd-on-day-rain {
+  color: var(--kd-accent-text);
+}
+
+.kd-on-curve-mid {
+  align-self: center;
+}
+
+.kd-on-columns {
+  display: flex;
+  flex: none;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.kd-on-columns > span {
+  flex: 1 0 0;
+  border-radius: 4px;
+  background: var(--kd-fill-well-strong);
+}
+
+.kd-on-columns > [data-peak] {
+  background: var(--kd-accent-mark);
+}
+
+.kd-on-credit {
+  display: flex;
+  flex: none;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: auto;
+  color: var(--kd-ink-secondary);
+}
+
+.kd-on-week {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+}
+
+.kd-on-day {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 42px;
+}
+
+.kd-on-day + .kd-on-day {
+  border-top: 1px solid var(--kd-line-divider);
+}
+
+.kd-on-day-name {
+  width: 46px;
+}
+
+.kd-on-day-rain {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 42px;
+}
+
+.kd-on-day-low,
+.kd-on-day-high {
+  min-width: 28px;
+  text-align: end;
+}
+
+.kd-on-day-low {
+  color: var(--kd-ink-secondary);
+}
+
+.kd-on-span {
+  position: relative;
+  flex: 1 0 0;
+  height: 6px;
+  border-radius: var(--kd-radius-pill);
+  background: var(--kd-fill-track);
+}
+
+.kd-on-span > span {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  min-width: 6px;
+  border-radius: inherit;
+  background: var(--kd-accent-mark);
+}
+
+/* The temperature now, on today's bar. */
+.kd-on-span > i {
+  position: absolute;
+  top: 50%;
+  box-sizing: border-box;
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--kd-page-raised);
+  border-radius: 50%;
+  background: var(--kd-ink-primary);
+  transform: translate(-50%, -50%);
+}
+
+.kd-on-uv-now {
+  display: flex;
+  flex: 1 0 0;
+  align-items: center;
+  gap: 8px;
+}
+
+.kd-on-uv-now > span:last-child,
+.kd-on-uv-l,
+.kd-on-uv-chart {
+  display: flex;
+  flex-direction: column;
+}
+
+.kd-on-uv-l {
+  flex: none;
+  gap: 12px;
+}
+
+.kd-on-uv-l > .kd-on-uv-now {
+  flex: none;
+  gap: 12px;
+}
+
+.kd-on-uv-gauge {
+  display: flex;
+  gap: 4px;
+  height: 6px;
+}
+
+.kd-on-uv-gauge[data-large] {
+  height: 8px;
+}
+
+.kd-on-uv-gauge > span {
+  position: relative;
+  flex: 3 0 0;
+  border-radius: var(--kd-radius-pill);
+}
+
+.kd-on-uv-gauge > [data-tone="up"] {
+  background: var(--kd-state-up);
+}
+
+.kd-on-uv-gauge > [data-tone="warn"] {
+  background: var(--kd-state-warn);
+}
+
+.kd-on-uv-gauge > [data-tone="down"] {
+  flex-grow: 5;
+  background: var(--kd-state-down);
+}
+
+.kd-on-uv-gauge i {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 4px;
+  border-radius: var(--kd-radius-pill);
+  background: var(--kd-ink-primary);
+  box-shadow: 0 0 0 1.5px var(--kd-page-raised);
+}
+
+.kd-on-uv-names {
+  display: flex;
+  gap: 4px;
+  color: var(--kd-ink-secondary);
+}
+
+.kd-on-uv-names > span {
+  flex: 3 0 0;
+}
+
+.kd-on-uv-names > span:last-child {
+  flex-grow: 5;
+}
+
+.kd-on-uv-m {
+  display: flex;
+  flex: 1 0 0;
+  gap: 16px;
+  min-height: 0;
+}
+
+.kd-on-uv-m > .kd-on-number {
+  flex: 1 0 0;
+  justify-content: flex-end;
+}
+
+.kd-on-uv-chart {
+  flex: 0 0 190px;
+  gap: 8px;
+}
+
+.kd-on-ticks {
+  display: flex;
+  justify-content: space-between;
+  color: var(--kd-ink-secondary);
+}
+
+.kd-on-wind-s {
+  display: flex;
+  flex: 1 0 0;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.kd-on-wind-m {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.kd-on-wind-m > .kd-on-number {
+  gap: 8px;
+}
+
+.kd-on[data-size="M"] > .kd-on-wind-m {
+  flex: 1 0 0;
+}
+
+.kd-on-dial {
+  display: block;
+  flex: none;
+}
+
+.kd-on-dial-rim {
+  fill: var(--kd-fill-well);
+  stroke: var(--kd-fill-track);
+}
+
+.kd-on-dial-tick {
+  stroke: var(--kd-ink-tertiary);
+  stroke-width: 1.5px;
+  stroke-linecap: round;
+}
+
+.kd-on-dial text {
+  fill: var(--kd-ink-secondary);
+}
+
+.kd-on-dial text[data-north] {
+  fill: var(--kd-ink-primary);
+}
+
+.kd-on-dial-arrow {
+  fill: var(--kd-accent-mark);
+  stroke: var(--kd-accent-mark);
+  stroke-width: 0;
+}
+
+.kd-on-dial-arrow > path:first-child {
+  stroke-linecap: round;
+}

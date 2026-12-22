@@ -189,7 +189,7 @@ describe("the dock's tiles", () => {
   const tile = (kind: Kind, core: ReturnType<typeof fake>["core"]) =>
     render(
       <OnlineTile
-        kind={kind}
+        calendar={calendar}        kind={kind}
         id={7}
         core={core}
         now={OBS_NOW}

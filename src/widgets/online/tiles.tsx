@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { Icon } from "../../design/Icon";
+import type { CalendarView } from "../../ipc/bindings";
 import { useCoreValue } from "../../ipc/useCoreValue";
 import { loadRepo } from "./ChecksWidget";
 import { plural } from "./StreakWidget";
@@ -15,6 +16,8 @@ export type Frame = (tile: { label: string; onPress?: () => void; children: Reac
 
 export interface TileProps {
   id: number;
+  /** How the user writes times. */
+  calendar: Pick<CalendarView, "locale" | "hour12">;
   core: OnlineCore;
   frame: Frame;
   /** For tests and the design shots. */

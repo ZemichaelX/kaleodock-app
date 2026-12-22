@@ -123,6 +123,14 @@ pub struct Hour {
     pub rain_mm: f64,
     /// Chance of rain, 0 to 100, when MET gives one.
     pub chance: Option<f64>,
+    /// m/s, the hour's mean.
+    pub wind: Option<f64>,
+    /// m/s. MET gives gusts for the Nordic countries, seldom elsewhere.
+    pub gust: Option<f64>,
+    /// Where the wind comes from: degrees clockwise from north.
+    pub wind_from: Option<f64>,
+    /// The UV index under a clear sky, for the first days ahead.
+    pub uv: Option<f64>,
 }
 
 /// Six hours of the forecast, further out.
@@ -174,6 +182,9 @@ struct InstantDetails {
     air_temperature: Option<f64>,
     relative_humidity: Option<f64>,
     wind_speed: Option<f64>,
+    wind_speed_of_gust: Option<f64>,
+    wind_from_direction: Option<f64>,
+    ultraviolet_index_clear_sky: Option<f64>,
 }
 
 #[derive(Deserialize)]
@@ -223,6 +234,10 @@ pub fn parse(json: &str) -> Result<Forecast, serde_json::Error> {
                 symbol,
                 rain_mm: details.precipitation_amount.unwrap_or(0.0),
                 chance: details.probability_of_precipitation,
+                wind: instant.wind_speed,
+                gust: instant.wind_speed_of_gust,
+                wind_from: instant.wind_from_direction,
+                uv: instant.ultraviolet_index_clear_sky,
             });
         } else if let Some(block) = step.data.next_6_hours {
             let Some(symbol) = block.summary.map(|summary| summary.symbol_code) else {
@@ -370,7 +385,7 @@ mod tests {
     #[test]
     fn reads_met_hours_then_blocks() {
         let json = r#"{"type":"Feature","properties":{"meta":{},"timeseries":[
-          {"time":"2026-12-21T22:00:00Z","data":{"instant":{"details":{"air_temperature":17.8,"relative_humidity":70.0,"wind_speed":2.0}},
+          {"time":"2026-12-21T22:00:00Z","data":{"instant":{"details":{"air_temperature":17.8,"relative_humidity":70.0,"wind_speed":2.0,"wind_from_direction":315.0,"ultraviolet_index_clear_sky":0.3}},
             "next_1_hours":{"summary":{"symbol_code":"partlycloudy_night"},"details":{"precipitation_amount":0.0,"probability_of_precipitation":3.0}},
             "next_6_hours":{"summary":{"symbol_code":"lightrain"},"details":{}}}},
           {"time":"2026-12-24T00:00:00Z","data":{"instant":{"details":{"air_temperature":11.0}},
@@ -386,6 +401,15 @@ mod tests {
         assert_eq!(
             forecast.hours.first().and_then(|hour| hour.chance),
             Some(3.0)
+        );
+        let hour = forecast.hours.first();
+        assert_eq!(hour.and_then(|hour| hour.wind), Some(2.0));
+        assert_eq!(hour.and_then(|hour| hour.wind_from), Some(315.0));
+        assert_eq!(hour.and_then(|hour| hour.uv), Some(0.3));
+        assert_eq!(
+            hour.and_then(|hour| hour.gust),
+            None,
+            "not outside the Nordics"
         );
         assert_eq!(
             forecast.blocks,

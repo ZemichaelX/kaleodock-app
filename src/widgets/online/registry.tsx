@@ -2,13 +2,18 @@ import type { ReactNode } from "react";
 import type { CalendarView, WidgetSize } from "../../ipc/bindings";
 import { BitrateWidget } from "./BitrateWidget";
 import { ChecksWidget } from "./ChecksWidget";
+import { DaysWidget } from "./DaysWidget";
 import { DroppedFramesWidget } from "./DroppedFramesWidget";
+import { HourlyWidget } from "./HourlyWidget";
 import { LiveTimerWidget } from "./LiveTimerWidget";
 import { PullsWidget } from "./PullsWidget";
 import { RecordingWidget } from "./RecordingWidget";
 import { StarsWidget } from "./StarsWidget";
 import { StreakWidget } from "./StreakWidget";
+import { UvWidget } from "./UvWidget";
+import { WindWidget } from "./WindWidget";
 import type { OnlineCore } from "./core";
+import { DaysTile, HourlyTile, UvTile, WindTile } from "./forecastTiles";
 import { prune } from "./keep";
 import { BitrateTile, DroppedFramesTile, LiveTimerTile, RecordingTile } from "./obsTiles";
 import { ChecksTile, PullsTile, StarsTile, StreakTile } from "./tiles";
@@ -83,10 +88,26 @@ export const ONLINE = {
   rssFeed: { name: "RSS feed" },
   readLater: { name: "Read later" },
   onThisDay: { name: "On this day" },
-  hourlyForecast: { name: "Hourly forecast" },
-  fiveDayForecast: { name: "5-day forecast" },
-  uvIndex: { name: "UV index" },
-  wind: { name: "Wind" },
+  hourlyForecast: {
+    name: "Hourly forecast",
+    Face: ({ core, ...face }) => <HourlyWidget {...face} core={core.weather} />,
+    Tile: HourlyTile,
+  },
+  fiveDayForecast: {
+    name: "5-day forecast",
+    Face: ({ core, ...face }) => <DaysWidget {...face} core={core.weather} />,
+    Tile: DaysTile,
+  },
+  uvIndex: {
+    name: "UV index",
+    Face: ({ core, ...face }) => <UvWidget {...face} core={core.weather} />,
+    Tile: UvTile,
+  },
+  wind: {
+    name: "Wind",
+    Face: ({ core, ...face }) => <WindWidget {...face} core={core.weather} />,
+    Tile: WindTile,
+  },
   calendarToday: { name: "Calendar - Today" },
   weekAgenda: { name: "Week agenda" },
   joinMeeting: { name: "Join meeting" },

@@ -43,6 +43,13 @@ export const tauriOnlineCore: OnlineCore = {
     status: () => commands.obsStatus(),
     act: (action) => commands.obsAct(action),
   },
+  weather: {
+    read: (latitude, longitude) => commands.readWeather(latitude, longitude),
+    search: (query) => commands.searchCities(query),
+    takeKeyboard: () => {
+      void commands.widgetsTakeKeyboard();
+    },
+  },
   takeKeyboard: () => {
     void commands.widgetsTakeKeyboard();
   },

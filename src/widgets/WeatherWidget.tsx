@@ -95,8 +95,8 @@ export function useWeather(
   return reading?.place === place ? reading : null;
 }
 
-/** The city search (no Figma state): a field and the cities that match, from the list in the app. */
-function Picker({
+/** The city search (no Figma state): a field and the cities that match, from the list in the app. The forecast widgets use it too. */
+export function Picker({
   core,
   room,
   onPick,

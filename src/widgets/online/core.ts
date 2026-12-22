@@ -2,11 +2,13 @@ import { useEffect, useState } from "react";
 import type { OnlineHealth } from "../../ipc/bindings";
 import type { GithubCore } from "./github";
 import type { ObsCore } from "./obs";
+import type { WeatherCore } from "../WeatherWidget";
 
 /** The online widgets' way to the core: one part for each service. */
 export interface OnlineCore {
   github: GithubCore;
   obs: ObsCore;
+  weather: WeatherCore;
   /** The widgets window takes the keyboard, so a field gets the typing. */
   takeKeyboard: () => void;
 }

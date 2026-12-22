@@ -185,8 +185,10 @@ fn forget_old(cache: &mut HashMap<String, Entry>) {
 )]
 fn view(entry: &Entry) -> Option<WeatherView> {
     let forecast = entry.forecast.as_ref()?;
+    let fahrenheit = kaleo_core::win::desktop_layer::fahrenheit();
     Some(WeatherView {
-        fahrenheit: kaleo_core::win::desktop_layer::fahrenheit(),
+        fahrenheit,
+        mph: fahrenheit || kaleo_core::win::clock::format().locale.ends_with("-GB"),
         updated_ms: entry.updated_ms as f64,
         hours: forecast
             .hours
@@ -198,6 +200,10 @@ fn view(entry: &Entry) -> Option<WeatherView> {
                 symbol: hour.symbol.clone(),
                 rain_mm: hour.rain_mm,
                 chance: hour.chance,
+                wind: hour.wind,
+                gust: hour.gust,
+                wind_from: hour.wind_from,
+                uv: hour.uv,
             })
             .collect(),
         blocks: forecast

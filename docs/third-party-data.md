@@ -2,16 +2,18 @@
 
 What the app carries or fetches that someone else made, and the terms.
 
-## MET Norway weather (Weather widget)
+## MET Norway weather (Weather, Hourly forecast, 5-day forecast, UV index, Wind)
 
-- Locationforecast 2.0, `complete`, from api.met.no. Asked only while a Weather widget is on.
-- Licence: CC BY 4.0 (data) and NLOD. Credit: the L size shows "Weather: MET Norway", as Figma 62:105 does.
+- Locationforecast 2.0, `complete`, from api.met.no. Asked only while one of these widgets is on. Widgets that show the same city share one request.
+- Licence: CC BY 4.0 (data) and NLOD. Credit: every L size shows "Weather: MET Norway", as Figma does.
 - Terms we follow (api.met.no/doc/TermsOfService):
   - An identifying User-Agent: `KaleoDock/<version> (+https://kaleodock.com; support@kaleodock.com)`. Product contacts only, never the user's.
   - Positions to 4 decimals at most.
   - No new request before the last answer's `Expires`, and never more than once in 10 minutes per place. Each request carries `If-Modified-Since`.
   - After a refusal, wait 2 minutes; after 429 (too many), 12.
 - What is sent: the city's latitude and longitude, nothing else.
+- Some values are missing in some places (MET's data model page says so): gusts are seldom given outside the Nordic countries. The widgets then show the day's strongest wind, or say that MET has none.
+- The UV index is MET's value for a clear sky. The L size says so.
 
 ## GeoNames cities (Weather widget's city search)
 
