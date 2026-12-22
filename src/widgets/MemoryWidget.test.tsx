@@ -99,6 +99,28 @@ describe("Memory", () => {
     expect(read).toHaveBeenLastCalledWith(3);
   });
 
+  it("shares one reading between widgets, asked with the most apps any lists", async () => {
+    vi.useFakeTimers();
+    const read = vi.fn<(apps: number) => Promise<MemoryView | null>>(() => Promise.resolve(reading));
+    const { getAllByText } = render(
+      <>
+        <MemoryWidget size="S" locale="en-GB" read={read} />
+        <MemoryWidget size="M" locale="en-GB" read={read} />
+        <MemoryWidget size="L" locale="en-GB" read={read} />
+      </>,
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(READ_EVERY);
+    });
+    // One read when they mount, then one a beat: never one per widget.
+    expect(read.mock.calls.length).toBeLessThanOrEqual(3);
+    expect(read).toHaveBeenLastCalledWith(3);
+    expect(getAllByText(/61%/).length).toBeGreaterThanOrEqual(2);
+  });
+
   it("keeps its layout, empty, until the first reading", () => {
     const { container } = render(<MemoryWidget size="M" locale="en-GB" read={() => new Promise(() => undefined)} />);
     expect(container.querySelector("[data-waiting]")).toBeTruthy();

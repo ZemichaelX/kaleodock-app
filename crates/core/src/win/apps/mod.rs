@@ -60,6 +60,10 @@ const PUBLISH_AFTER: Duration = Duration::from_millis(15);
 const PUBLISH_TIMER: usize = 1;
 /// Fires when the app started longest ago stops counting as starting.
 const STARTING_TIMER: usize = 2;
+/// Reads the keyboard again a moment after a window first asks for
+/// attention ([`Tracker::settle_attention`]).
+const ATTENTION_TIMER: usize = 3;
+const ATTENTION_RECHECK_MS: u32 = 300;
 /// Posted to the thread's window when a command is waiting.
 const COMMAND: u32 = WM_APP + 0x41;
 /// Shell hook codes missing from the bindings (`winuser.h`).
@@ -552,7 +556,11 @@ unsafe extern "system" fn window_proc(
                     state.tracker.set_front(front);
                     let flashed = state.tracker.flash(id(windows::root_owner(target)));
                     if flashed {
-                        debug!("apps: a window asks for attention");
+                        debug!(?front, "apps: a window asks for attention");
+                        // SAFETY: (re)starts our own timer on our own window.
+                        unsafe {
+                            SetTimer(Some(hwnd), ATTENTION_TIMER, ATTENTION_RECHECK_MS, None)
+                        };
                     }
                     flashed
                 }
@@ -575,6 +583,15 @@ unsafe extern "system" fn window_proc(
             info!("apps: the PC woke; reading the windows again");
             reconcile(state);
             schedule(state);
+        } else if msg == WM_TIMER && wparam.0 == ATTENTION_TIMER {
+            handled = true;
+            // SAFETY: our own timer on our own window.
+            let _ = unsafe { KillTimer(Some(hwnd), ATTENTION_TIMER) };
+            let front = front_now(state.own_pid);
+            if state.tracker.settle_attention(front) {
+                debug!("apps: the window asking for attention has the keyboard now");
+                schedule(state);
+            }
         } else if msg == WM_TIMER && (wparam.0 == PUBLISH_TIMER || wparam.0 == STARTING_TIMER) {
             handled = true;
             // SAFETY: our own timer on our own window.
