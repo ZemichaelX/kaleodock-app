@@ -19,7 +19,7 @@ export const nextEngine = (engine: WebSearch): WebSearch => ORDER[(ORDER.indexOf
 
 export const KINDS: Readonly<Record<FoundKind, string>> = { app: "App", file: "File", folder: "Folder", setting: "Setting" };
 
-export const foundIcon = ({ kind }: Pick<Found, "kind">): GlyphName => (kind === "app" ? "apps" : kind === "setting" ? "settings" : kind);
+export const foundIcon = ({ kind }: Pick<Found, "kind">): GlyphName => (kind === "app" ? "grid" : kind === "setting" ? "settings" : kind);
 
 function isFound(value: unknown): value is Found {
   const { id, name, place, kind } = (value ?? {}) as Partial<Record<keyof Found, unknown>>;
