@@ -31,6 +31,7 @@ use std::time::{Duration, Instant};
 
 use kaleo_core::appbar::{DockLayout, Edge, Rect};
 use kaleo_core::autohide::{Action, AutoHide, Event, STRIP_PX, Timer, edge_strip};
+use kaleo_core::recycle::Change;
 use kaleo_core::settings::{DockHide, DockSettings, SettingsStore};
 use kaleo_core::shadow::ShadowSpec;
 use kaleo_core::taskbar::TaskbarState;
@@ -213,6 +214,10 @@ struct DockController {
     /// so rendering it doesn't delay the dock.
     shadow_deferred: bool,
     fullscreen: bool,
+    /// The dock page is loading again after a page process recycle: the
+    /// shadow stays hidden until the page reports a frame drawn, so the
+    /// dock never shows a shadow without its glass.
+    reloading: bool,
     placements: u32,
     placement_window_start: Instant,
     raised: Raised,
@@ -365,7 +370,26 @@ pub fn hwnd() -> Option<HWND> {
 
 /// A drag of an app began (`true`) or ended: Esc cancels it meanwhile.
 pub fn dragging<R: Runtime>(app: &AppHandle<R>, on: bool) {
+    DRAGGING.store(on, std::sync::atomic::Ordering::SeqCst);
     let _ = app.run_on_main_thread(move || with_dock(|dock| dock.catch_escape(on)));
+}
+
+/// An app is being dragged now.
+static DRAGGING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// An app is being dragged now: the page process is not recycled.
+pub fn dragging_now() -> bool {
+    DRAGGING.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// The dock page left for a blank page (a page process recycle,
+/// `recycle.rs`): the shadow hides until the page reports a frame drawn
+/// again ([`frame_drawn`]). Main thread only.
+pub fn pages_reloading() {
+    with_dock(|dock| {
+        dock.reloading = true;
+        dock.show_shadow();
+    });
 }
 
 /// The tone changed (on the main thread): the shadow follows it.
@@ -453,6 +477,7 @@ pub fn start(
         arrival: Arrival::Hidden,
         shadow_deferred: false,
         fullscreen: false,
+        reloading: false,
         placements: 0,
         placement_window_start: Instant::now(),
         raised: Raised::default(),
@@ -467,6 +492,10 @@ pub fn start(
         Box::new(|event| with_dock(|dock| dock.on_shell_event(event))),
     )
     .map_err(|err| tauri::Error::Anyhow(err.into()))?;
+    if !shell_window::watch_screen(hwnd) {
+        warn!("memory: the lock screen or the display may go unheard");
+    }
+    crate::recycle::start(app);
 
     #[cfg(feature = "bench")]
     crate::bench::start(app);
@@ -587,7 +616,14 @@ impl DockController {
                 debug!("the UI drew before the dock was shown; not counted");
                 return false;
             }
-            Arrival::TookOver => return true,
+            Arrival::TookOver => {
+                if self.reloading {
+                    self.reloading = false;
+                    info!("memory: the dock page drew again");
+                    self.show_shadow();
+                }
+                return true;
+            }
             Arrival::Shown { running, frames } => (running, frames.saturating_add(1)),
         };
         if frames < 2 {
@@ -680,6 +716,7 @@ impl DockController {
             ShellEvent::FullscreenApp(open) => {
                 self.fullscreen = open;
                 crate::island::fullscreen(open);
+                crate::recycle::sight_changed(&self.app, Change::Fullscreen(open));
                 if let Some(appbar) = &self.appbar {
                     appbar.set_topmost(!open);
                 }
@@ -733,7 +770,15 @@ impl DockController {
                 self.redraw_shadow();
             }
             ShellEvent::Shown => self.draw_deferred_shadow(),
-            ShellEvent::Locked => crate::keep_awake::locked(),
+            ShellEvent::Locked(locked) => {
+                if locked {
+                    crate::keep_awake::locked();
+                }
+                crate::recycle::sight_changed(&self.app, Change::Locked(locked));
+            }
+            ShellEvent::Display(on) => {
+                crate::recycle::sight_changed(&self.app, Change::Display(on));
+            }
             ShellEvent::DragEscape => {
                 // Esc is given back at once: even if the UI never answers,
                 // it holds at most this one press.
@@ -1080,8 +1125,8 @@ impl DockController {
     }
 
     /// The shadow shows with the dock, below it, except behind full-screen
-    /// apps, in high contrast, while the glass is moving and while it is
-    /// hidden or sliding.
+    /// apps, in high contrast, while the glass is moving, while it is
+    /// hidden or sliding and while the page loads again after a recycle.
     fn show_shadow(&self) {
         let Some(shadow) = &self.shadow else {
             return;
@@ -1089,6 +1134,7 @@ impl DockController {
         if self.arrival != Arrival::Hidden
             && !self.shadow_deferred
             && !self.fullscreen
+            && !self.reloading
             && self.moving.is_none()
             && !self.autohide.hidden()
             && self.slide == Slide::Still

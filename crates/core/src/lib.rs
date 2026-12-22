@@ -31,6 +31,7 @@ pub mod notes;
 pub mod peek;
 pub mod preview;
 pub mod ram;
+pub mod recycle;
 pub mod recycle_bin;
 pub mod search;
 pub mod settings;

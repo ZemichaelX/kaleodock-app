@@ -47,6 +47,8 @@ mod preview;
 #[cfg(windows)]
 mod quiet;
 #[cfg(windows)]
+mod recycle;
+#[cfg(windows)]
 mod search;
 #[cfg(windows)]
 mod settings_write;

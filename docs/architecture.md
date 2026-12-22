@@ -503,6 +503,107 @@ runtime's code and the memory its processes share. Once the dock has gone
 to the Low memory target they leave the working set, and it is 45 to 81 MB
 from minute 10.
 
+### The page process recycle (step 6)
+
+The 5.5-hour runs (CI run 50905305708, 330 minutes each) found where the
+tree still grows: only in the one WebView2 renderer process every page
+shares (the dock, previews, menus, panels). Left alone its committed memory
+went from 29.7 to 33.1 MB over 315 minutes (about 0.65 MB an hour); in use
+from 31 to 55 MB (15 MB in the first hour, then about 0.9 MB an hour).
+Every other process stayed flat. The bench's probes found the pages' DOM,
+listeners and JavaScript heap flat or bounded, and the Low memory target
+trims the renderer's working set but not its committed memory. The growth
+is inside WebView2, so the dock recycles the process (`recycle.rs`, the
+rules in `kaleo_core::recycle`).
+
+When it runs. All of these at once, and nothing polls:
+
+- nobody can see the dock, one of two ways:
+  - the screen is dark: the session is locked (`WM_WTSSESSION_CHANGE`,
+    after `WTSRegisterSessionNotification` on the dock window) or the
+    display is off (`GUID_CONSOLE_DISPLAY_STATE` by
+    `RegisterPowerSettingNotification`; dimmed counts as on), and it has
+    stayed so for 5 s (the user may unlock right away; coming back within
+    5 s cancels it);
+  - or, for PCs that never lock or turn the screen off, the dock is
+    covered: a full-screen app is in front of it on its monitor
+    (`ABN_FULLSCREENAPP`, which already sends the dock behind it) or the
+    app hid the dock window (auto-hide, a later step, feeds this input),
+    without a break for 30 minutes, and Windows has heard no input at all
+    for 30 minutes (`GetLastInputInfo`: keyboard, mouse, touch or pen, in
+    any app, the dock and its popups included; a gamepad doesn't count,
+    which is harmless, as the dock stays behind the game). Half an hour
+    of nobody touching the PC while something full-screen plays: a pause
+    to read or think never counts, and at about 20 MB a day nothing is
+    lost by waiting.
+    The input time is read only when a look wakes: one timer when the dock
+    is covered, due 30 minutes later, and if input came meanwhile, one
+    more when 30 minutes without input would end, never sooner than a
+    minute after the last;
+- nothing is open on the dock: no menu, panel or previews, no drag, and the
+  dock doesn't have the keyboard;
+- the renderer's committed memory (its process found with WebView2's
+  `GetProcessInfos`, kind renderer) is at least 20 MB over where it settled.
+  It settled at its reading 10 minutes after start, or after the last
+  recycle (one reading each time, not a timer that repeats). It is read
+  again only when the dock is out of sight and due, and then every 30
+  minutes while it stays out of sight (a long night locked, a kiosk page
+  that stays full screen).
+
+How. Every web view goes to `about:blank`, a different site, so the old
+renderer holds no page and exits; a kernel wait on its process handle says
+when (5 s at most). Then every page loads its own page again, in a new
+renderer, and asks the core for its state as it does on any load (apps and
+icons, placement, tray, Control Center, solid look, panel, menu, previews,
+tooltip). Windows keep their visibility; nothing touches the taskbar or its
+watchdog. The log says `memory: recycled page process before=X MB after=Y MB
+ms=Z` with the old and new process ids, or `memory: recycle skipped
+(reason)`.
+
+Why it's invisible. It only starts behind the lock screen, a dark display,
+a full-screen app or a dock the app hid, with nothing open on the dock. If
+the dock comes back in sight while the pages are blank, the recycle still
+finishes: the old process normally exits soon after the pages leave (the
+recycled line's `ms` says how soon), and the wait for it is cut to 1 s
+from that moment (then the
+pages load anyway and the recycle is logged as skipped). Meanwhile the
+dock shows only what its page draws: the blank page draws nothing, and the
+dock's shadow, a window of its own that would otherwise show without its
+glass, stays hidden from the moment the dock page leaves until the
+reloaded page reports a frame drawn (the same report the first start
+waits for, `dock_ready`). Whoever hides the dock window (auto-hide) must
+show it again the same way. If anything fails (no process list, a process
+that can't be watched or doesn't exit, a page that won't leave), every
+page that left loads again and the recycle is logged as skipped.
+
+CI (`recycle` job, `scripts/ci/recycle.ps1`, run twice): the bench
+build's `recycle-now` stands in for the lock (a named event, threshold
+ignored) and for the unlock (a second one). Five recycles in a row on one
+start; each must end in a new renderer (the old one gone), with the dock
+drawn (at least half of its picture from before, first-start's measure) in
+every grab of the bottom of the screen for 3 s from the unlock, and the
+saved settings and app order unchanged. The `hidden` run does the same for
+the covered rule: a real window of another process covers the bottom half
+of the screen (the run fails if the dock still shows), the bench's
+hidden-and-idle cue says the app hid the dock and nobody touched the PC
+for the 30 minutes, the recycled line must say the dock was covered, and
+every grab from the moment the cover is gone must show the dock.
+
+The long recycle runs (`memory-soak` with the bench's
+`recycle-at-threshold=MB`, 330 minutes left alone at 1 MB and in use at
+5 MB) prove what recycling does to memory: the bench recycles whenever the
+page process has grown that much past where it settled, seen or not. The
+shipped 20 MB would be met never left alone and once at most in use in
+5.5 hours (the page process grew 3.4 MB and 24 MB). They fail unless there
+is at least one recycle and none skipped once begun, every reading of the
+tree stays under 150 MB, the page process settles again after each
+recycle within 3 MB of where it first settled (the same age, 10 minutes;
+3 MB is well under the 20 MB threshold and above one reading's wobble),
+and over the last third the tree less its page process passes the long
+runs' 7-day rule while the page process never reads above its first
+settled value plus the threshold plus 5 MB. The plain long runs and their
+judge are as they were.
+
 ## Tone (Auto)
 
 The dock's ink follows the wallpaper behind it (`docs/decisions.md`: Auto
@@ -996,7 +1097,8 @@ safety tests on a real desktop, the installer pages, the apps (open, click,
 previews, menu, pin, close) driven with real mouse input and read through UI
 Automation, the dock behaviour matrix (every scenario in
 `docs/dock-behaviour.md` 20 times, no failure allowed), design shots at 100%
-and 125% over light and dark wallpapers, and the measurements above.
+and 125% over light and dark wallpapers, the page process recycle (5 in a
+row, the dock drawn from the unlock on), and the measurements above.
 
 ## Other taskbar tools
 

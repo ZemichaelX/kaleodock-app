@@ -84,6 +84,22 @@ namespace KaleoCi
             return count;
         }
 
+        /// <summary>The share of the dock's settled picture `frame` shows: of the pixels where `settled` is off the bare desktop, how many `frame` matches.</summary>
+        public static double Shown(byte[] frame, byte[] settled, byte[] bare, int width, int height)
+        {
+            int dock = 0, shown = 0, end = Math.Max(0, height - SkipRows) * width * 4;
+            for (int i = 0; i + 3 < end; i += 4)
+            {
+                if (Near(settled, bare, i))
+                {
+                    continue;
+                }
+                dock++;
+                if (Near(frame, settled, i)) shown++;
+            }
+            return dock == 0 ? 0 : (double)shown / dock;
+        }
+
         public sealed class Watcher : IDisposable
         {
             readonly Frames.Grabber grabber;
