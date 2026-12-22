@@ -1423,6 +1423,38 @@ try {
             if ($null -ne $backdrop) { Stop-Process -Id $backdrop.Id -Force -ErrorAction SilentlyContinue }
         }
     }
+    if (-not $Gap -and -not $Lowered) {
+        # Quit and start again at once. The scales above wait for the last
+        # copy's web view browser process to go, so that this job does not
+        # make this case by accident; a user can still do it, and then the
+        # dock makes its web view while the last copy's is on its way out.
+        # Here it is done on purpose, once, and what it costs is said as
+        # numbers: the start, beside a start with nothing left over, and
+        # any stall of the app's own thread during it. Reported, not judged
+        # yet (the stall is written down as asked for, with this reason).
+        try {
+            Set-DisplayScale 100
+            Start-Sleep -Seconds 2
+            $waited = [Diagnostics.Stopwatch]::StartNew()
+            while ($waited.ElapsedMilliseconds -lt 30000 -and @(Get-WebViewOwners).Count) { Start-Sleep -Milliseconds 250 }
+            $clean = Start-Dock $dock 'renderer-limit'
+            Start-Sleep -Seconds 5
+            Stop-Dock $dock $clean.Process
+            $left = @(Get-WebViewOwners).Count
+            $offset = Get-LogLength
+            $again = Start-Dock $dock 'renderer-limit'
+            Start-Sleep -Seconds 4
+            $stalls = @((Read-LogSince $offset) -split "`n" | ForEach-Object { if ($_ -match "ui stall: the UI thread didn't answer for (\d+) ms") { [int]$Matches[1] } })
+            $began = [DateTimeOffset]::new($again.Process.StartTime.ToUniversalTime()).ToUnixTimeSeconds()
+            $ended = [math]::Min([DateTimeOffset]::UtcNow.ToUnixTimeSeconds() + 1, $began + 30)
+            "$began $ended the dock started again at once after quitting (process $($again.Process.Id)), the restart case: reported as a number, not judged yet" | Add-Content $AskedStalls
+            $worst = if ($stalls.Count) { ($stalls | Measure-Object -Maximum).Maximum } else { 0 }
+            Note "Restart at once (reported, not judged yet): a start with nothing left over took $($clean.AppMs) ms by the app's clock ($($clean.WallMs) ms by the wall). Quit, and started again at once with $left web view browser process(es) of the last copy still there: $($again.AppMs) ms by the app's clock ($($again.WallMs) ms by the wall). Stalls of the app's own thread during that start: $(if ($stalls.Count) { "$($stalls -join ', ') ms (the longest $worst ms)" } else { 'none over 250 ms' })."
+            Stop-Dock $dock $again.Process
+        } catch {
+            Note "Restart at once: not measured ($($_.Exception.Message))."
+        }
+    }
 } catch {
     $failures.Add("stopped: $($_.Exception.Message)")
     Note "Stopped: $($_.Exception.Message)"
