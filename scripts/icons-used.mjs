@@ -14,7 +14,7 @@ const STATIC = /^(?:import|export)\s(?!type\b)[^;]*?\sfrom\s+"(\.[^"]+)"|^import
 const LATER = /\bimport\("(\.[^"]+)"\)/g;
 const ALL = join("src", "design", "allIcons.ts");
 /** Lists of names, not uses of them. */
-const LISTS = [join("src", "design", "icons.ts"), join("src", "ipc", "bindings.ts")];
+const LISTS = [join("src", "design", "icons.ts"), join("src", "design", "onlineIcons.ts"), join("src", "ipc", "bindings.ts")];
 
 function script(from, path) {
   const base = resolve(dirname(from), path);

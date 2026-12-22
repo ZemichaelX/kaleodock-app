@@ -200,7 +200,7 @@ describe("Word of the day", () => {
   });
 });
 
-const event = (title: string, startMs: number, endMs = startMs, allDay = false): MonthEvent => ({ title, startMs, endMs, allDay, location: null, notes: null });
+const event = (title: string, startMs: number, endMs = startMs, allDay = false): MonthEvent => ({ title, startMs, endMs, allDay, location: null, notes: null, link: null, guests: [] });
 
 describe("the month's events", () => {
   it("counts those that reach into the month, not one that ended as it began", () => {

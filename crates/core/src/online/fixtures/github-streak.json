@@ -1,0 +1,72 @@
+{
+ "data": {
+  "viewer": {
+   "login": "mara-builds",
+   "contributionsCollection": {
+    "totalCommitContributions": 1284,
+    "contributionCalendar": {
+     "weeks": [
+      {
+       "contributionDays": [
+        {
+         "date": "2026-12-13",
+         "contributionCount": 1,
+         "contributionLevel": "FIRST_QUARTILE"
+        },
+        {
+         "date": "2026-12-14",
+         "contributionCount": 2,
+         "contributionLevel": "SECOND_QUARTILE"
+        },
+        {
+         "date": "2026-12-15",
+         "contributionCount": 5,
+         "contributionLevel": "THIRD_QUARTILE"
+        },
+        {
+         "date": "2026-12-16",
+         "contributionCount": 9,
+         "contributionLevel": "FOURTH_QUARTILE"
+        },
+        {
+         "date": "2026-12-17",
+         "contributionCount": 0,
+         "contributionLevel": "NONE"
+        },
+        {
+         "date": "2026-12-18",
+         "contributionCount": 0,
+         "contributionLevel": "NONE"
+        },
+        {
+         "date": "2026-12-19",
+         "contributionCount": 0,
+         "contributionLevel": "NONE"
+        }
+       ]
+      },
+      {
+       "contributionDays": [
+        {
+         "date": "2026-12-20",
+         "contributionCount": 1,
+         "contributionLevel": "FIRST_QUARTILE"
+        },
+        {
+         "date": "2026-12-21",
+         "contributionCount": 2,
+         "contributionLevel": "SECOND_QUARTILE"
+        },
+        {
+         "date": "2026-12-22",
+         "contributionCount": 5,
+         "contributionLevel": "THIRD_QUARTILE"
+        }
+       ]
+      }
+     ]
+    }
+   }
+  }
+ }
+}

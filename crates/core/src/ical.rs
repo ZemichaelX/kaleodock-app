@@ -13,6 +13,8 @@ use std::collections::{HashMap, HashSet};
 
 /// The most occurrences [`parse`] returns.
 const MAX_EVENTS: usize = 500;
+/// The most people kept of one event.
+const MAX_GUESTS: usize = 20;
 /// Steps one recurring event may take, so a hostile feed can't hang us.
 const MAX_STEPS: i64 = 100_000;
 /// Recurrences stop at the end of this year.
@@ -49,6 +51,28 @@ pub struct Event {
     pub all_day: bool,
     pub location: Option<String>,
     pub description: Option<String>,
+    /// The call's address, where the calendar has a field for it.
+    pub conference: Option<String>,
+    /// Who was asked, but for the calendar's owner and the rooms.
+    pub guests: Vec<Guest>,
+}
+
+/// Someone who was asked to an event.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Guest {
+    /// Their name, or the start of their address.
+    pub name: String,
+    pub reply: Reply,
+}
+
+/// ATTENDEE's PARTSTAT.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reply {
+    Yes,
+    Maybe,
+    No,
+    /// Not yet.
+    None,
 }
 
 /// What a feed holds in the asked window.
@@ -82,6 +106,13 @@ pub fn parse(text: &str, zones: &dyn Zones, from_ms: i64, to_ms: i64) -> Result<
     for raw in &feed.events {
         if raw.recurrence_id.is_none() && !raw.cancelled {
             expand(raw, &res, moved.get(raw.uid.as_str()), window, &mut events);
+        }
+    }
+    // Google names a person's own calendar by their address or their name.
+    if let Some(owner) = feed.name.as_deref() {
+        let owner = guest_name(owner);
+        for event in &mut events {
+            event.guests.retain(|guest| guest.name != owner);
         }
     }
     events.sort_by(|a, b| {
@@ -368,6 +399,8 @@ struct RawEvent {
     summary: Option<String>,
     location: Option<String>,
     description: Option<String>,
+    conference: Option<String>,
+    guests: Vec<Guest>,
     start: Option<RawTime>,
     end: Option<RawTime>,
     duration: Option<i64>,
@@ -528,6 +561,8 @@ enum Key {
     Summary,
     Location,
     Description,
+    Conference,
+    Attendee,
     Start,
     End,
     Duration,
@@ -540,11 +575,15 @@ enum Key {
     OffsetTo,
 }
 
-const KEYS: [(&str, Key); 14] = [
+const KEYS: [(&str, Key); 18] = [
     ("UID", Key::Uid),
     ("SUMMARY", Key::Summary),
     ("LOCATION", Key::Location),
     ("DESCRIPTION", Key::Description),
+    ("CONFERENCE", Key::Conference),
+    ("X-GOOGLE-CONFERENCE", Key::Conference),
+    ("X-MICROSOFT-SKYPETEAMSMEETINGURL", Key::Conference),
+    ("ATTENDEE", Key::Attendee),
     ("DTSTART", Key::Start),
     ("DTEND", Key::End),
     ("DURATION", Key::Duration),
@@ -570,6 +609,35 @@ fn times<'v>(prop: &'v Prop<'_>) -> impl Iterator<Item = RawTime> + 'v {
         .filter_map(|part| parse_time(part, &prop.params))
 }
 
+fn guest(prop: &Prop<'_>) -> Option<Guest> {
+    let param = |name| param(&prop.params, name);
+    if param("CUTYPE").is_some_and(|kind| is(kind, "RESOURCE") || is(kind, "ROOM")) {
+        return None;
+    }
+    let address = prop.value.trim();
+    let address = address.split_once(':').map_or(address, |(_, rest)| rest);
+    let name = param("CN").map(str::trim).filter(|name| !name.is_empty());
+    let name = guest_name(name.unwrap_or(address));
+    let reply = match param("PARTSTAT") {
+        Some(reply) if is(reply, "ACCEPTED") => Reply::Yes,
+        Some(reply) if is(reply, "TENTATIVE") => Reply::Maybe,
+        Some(reply) if is(reply, "DECLINED") => Reply::No,
+        _ => Reply::None,
+    };
+    (!name.is_empty()).then(|| Guest {
+        name: name.to_owned(),
+        reply,
+    })
+}
+
+/// An address where a name should be: what comes before its @.
+fn guest_name(name: &str) -> &str {
+    match name.split_once('@') {
+        Some((start, rest)) if !rest.contains(' ') => start,
+        _ => name,
+    }
+}
+
 fn event_prop(event: &mut RawEvent, prop: &Prop<'_>) {
     let value = prop.value;
     match key(prop.name) {
@@ -577,6 +645,8 @@ fn event_prop(event: &mut RawEvent, prop: &Prop<'_>) {
         Some(Key::Summary) => event.summary = text(value),
         Some(Key::Location) => event.location = text(value),
         Some(Key::Description) => event.description = text(value),
+        Some(Key::Conference) if event.conference.is_none() => event.conference = text(value),
+        Some(Key::Attendee) if event.guests.len() < MAX_GUESTS => event.guests.extend(guest(prop)),
         Some(Key::Start) => event.start = parse_time(value, &prop.params),
         Some(Key::End) => event.end = parse_time(value, &prop.params),
         Some(Key::Duration) => event.duration = parse_duration(value),
@@ -1099,6 +1169,11 @@ fn make_event(
         all_day,
         location: inherit(raw.location.as_ref(), |m| m.location.as_ref()),
         description: inherit(raw.description.as_ref(), |m| m.description.as_ref()),
+        conference: inherit(raw.conference.as_ref(), |m| m.conference.as_ref()),
+        guests: match master {
+            Some(master) if raw.guests.is_empty() => master.guests.clone(),
+            _ => raw.guests.clone(),
+        },
     }
 }
 
@@ -1612,6 +1687,8 @@ mod tests {
                 all_day: false,
                 location: None,
                 description: None,
+                conference: None,
+                guests: Vec::new(),
             }]
         );
         Ok(())
@@ -2273,6 +2350,50 @@ mod tests {
                 (utc(2026, 12, 1, 10, 0), "Hourly"),
                 (utc(2026, 12, 5, 9, 0), "Extra"),
                 (utc(2026, 12, 10, 9, 0), "Extra"),
+            ]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn reads_the_call_and_who_was_asked() -> TestResult {
+        let calendar = window(
+            &[
+                "X-WR-CALNAME:mara@fieldnote.example",
+                "BEGIN:VEVENT",
+                "UID:call",
+                "SUMMARY:Call with Alex Morgan",
+                "DTSTART:20261222T200000Z",
+                "DTEND:20261222T210000Z",
+                "X-GOOGLE-CONFERENCE:https://meet.google.com/abc-defg-hij",
+                "ATTENDEE;CUTYPE=INDIVIDUAL;PARTSTAT=ACCEPTED;CN=Alex Morgan:mailto:alex@fieldnote.example",
+                "ATTENDEE;CN=\"Chen, Sarah\";PARTSTAT=TENTATIVE:mailto:sarah@fieldnote.example",
+                "ATTENDEE;PARTSTAT=ACCEPTED;CN=mara@fieldnote.example:mailto:mara@fieldnote.example",
+                "ATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:daniel@fieldnote.example",
+                "ATTENDEE;PARTSTAT=declined;CN=:MAILTO:jo@fieldnote.example",
+                "ATTENDEE;CUTYPE=RESOURCE;CN=Room 4:mailto:room@fieldnote.example",
+                "END:VEVENT",
+            ],
+            utc(2026, 12, 22, 0, 0),
+            utc(2026, 12, 23, 0, 0),
+        )?;
+        let event = calendar.events.first();
+        assert_eq!(
+            event.and_then(|event| event.conference.as_deref()),
+            Some("https://meet.google.com/abc-defg-hij")
+        );
+        let guests: Vec<(&str, Reply)> = event
+            .iter()
+            .flat_map(|event| &event.guests)
+            .map(|guest| (guest.name.as_str(), guest.reply))
+            .collect();
+        assert_eq!(
+            guests,
+            [
+                ("Alex Morgan", Reply::Yes),
+                ("Chen, Sarah", Reply::Maybe),
+                ("daniel", Reply::None),
+                ("jo", Reply::No),
             ]
         );
         Ok(())

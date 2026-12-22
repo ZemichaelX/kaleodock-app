@@ -25,7 +25,7 @@ use std::time::Duration;
 
 use kaleo_core::win::frameless;
 use tauri::{AppHandle, Manager, Runtime, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
-use tracing::warn;
+use tracing::{info, warn};
 
 /// Web views being made right now. Making one runs other main-thread tasks
 /// while it waits, and a web view made inside another's making hangs the
@@ -98,9 +98,15 @@ pub fn build<R: Runtime, M: Manager<R>>(
     builder: WebviewWindowBuilder<'_, R, M>,
 ) -> tauri::Result<(WebviewWindow<R>, HWND)> {
     BUILDING.fetch_add(1, Ordering::SeqCst);
+    let started = std::time::Instant::now();
     let built = builder.build();
+    let ms = started.elapsed().as_millis();
     BUILDING.fetch_sub(1, Ordering::SeqCst);
     let window = built?;
+    // On the UI thread, so a slow one is a stall: logged to tell a slow
+    // web view start (runner CPU, other web views starting) from a nested one.
+    info!(label = window.label(), ms, "surfaces: web view built");
+    crate::page_crash::watch(&window);
     let hwnd = window.hwnd()?;
     if let Err(err) = frameless::adopt(hwnd) {
         warn!(%err, label = window.label(), "a window kept the frame Windows gave it");

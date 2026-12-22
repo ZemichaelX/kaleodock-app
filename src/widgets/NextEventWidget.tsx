@@ -1,9 +1,11 @@
 import type { ReactNode } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "../design/Icon";
+import type { IconName } from "../design/icons";
 import type { AgendaView, CalendarView, WidgetSize } from "../ipc/bindings";
 import { useCoreValue } from "../ipc/useCoreValue";
 import type { AgendaEvent, Words } from "./agenda";
+import { useMinute } from "./useMinute";
 import {
   dayWord,
   eventsOf,
@@ -37,30 +39,6 @@ interface NextEventWidgetProps {
   now?: number;
 }
 
-/** The time now, again at each minute while the widgets can be seen. */
-function useMinute(fixed: number | undefined): number {
-  const [now, setNow] = useState(() => fixed ?? Date.now());
-  useEffect(() => {
-    if (fixed !== undefined) return undefined;
-    let timer: number | undefined;
-    const go = () => {
-      window.clearTimeout(timer);
-      timer = undefined;
-      if (document.visibilityState !== "visible") return;
-      const at = Date.now();
-      setNow(at);
-      timer = window.setTimeout(go, 60_000 - (at % 60_000));
-    };
-    go();
-    document.addEventListener("visibilitychange", go);
-    return () => {
-      window.clearTimeout(timer);
-      document.removeEventListener("visibilitychange", go);
-    };
-  }, [fixed]);
-  return fixed ?? now;
-}
-
 const FAILED =
   "That link did not load. Check that it ends in .ics and is the secret address, not the public one.";
 
@@ -69,7 +47,7 @@ const FAILED =
  * Connect, "Reading the calendar..." while it loads and the reason when it
  * doesn't. Remove shows when a calendar is set.
  */
-function LinkForm({
+export function LinkForm({
   core,
   size,
   first,
@@ -195,12 +173,16 @@ function LinkForm({
   );
 }
 
-/** Next event's empty state (Figma 1066:60406, 60435, 60471). */
-function AddCalendar({
+/** A calendar widget's empty state (Next event: Figma 1066:60406, 60435, 60471). */
+export function AddCalendar({
   size,
+  icon,
+  head,
   onPaste,
 }: {
   size: WidgetSize;
+  icon: IconName;
+  head: string;
   onPaste: () => void;
 }) {
   const body =
@@ -212,16 +194,14 @@ function AddCalendar({
   return (
     <>
       <div className="kd-agenda-head">
-        <Icon name="calendar-clock" size={16} />
-        <span className="kd-w-label">
-          {size === "S" ? "Next" : "Next event"}
-        </span>
+        <Icon name={icon} size={16} />
+        <span className="kd-w-label">{head}</span>
       </div>
       <div className="kd-agenda-empty">
         {size === "L" && (
           <>
             <span className="kd-agenda-well">
-              <Icon name="calendar-clock" size={20} />
+              <Icon name={icon} size={20} />
             </span>
             <span className="kd-w-title">Add your calendar</span>
           </>
@@ -479,7 +459,12 @@ export function NextEventWidget({
     };
     return (
       <div className="kd-agenda" data-size={size} data-empty="">
-        <AddCalendar size={size} onPaste={paste} />
+        <AddCalendar
+          size={size}
+          icon="calendar-clock"
+          head={size === "S" ? "Next" : "Next event"}
+          onPaste={paste}
+        />
       </div>
     );
   }
