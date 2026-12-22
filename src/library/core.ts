@@ -1,11 +1,15 @@
 import type { ComponentType } from "react";
 import type {
   CalendarView,
+  PlaceWaiting,
   WidgetKind,
+  WidgetSize,
   WidgetsView,
   WidgetView,
 } from "../ipc/bindings";
 import type { WidgetsCore } from "../ipc/core";
+import type { KeepAwakeCore } from "../widgets/KeepAwakeWidget";
+import type { LocalCore, Warm } from "../widgets/local/core";
 
 /** Where a widget goes: the desktop at a size, or the dock. */
 export type Place = "s" | "m" | "l" | "dock";
@@ -25,11 +29,24 @@ export interface LibraryView {
   out: WidgetsView;
 }
 
+export interface Doing {
+  keepAwake: Pick<KeepAwakeCore, "read" | "listen">;
+  readWarm: () => Promise<Warm | null>;
+  /** Stops an alarm that rings, and hears of a stop given elsewhere. */
+  alarm: LocalCore["alarm"];
+}
+
 /** What the library asks of the core (src-tauri/src/library.rs). */
 export interface LibraryCore {
   read: () => Promise<LibraryView | null>;
   listen: (next: (view: LibraryView | null) => void) => Promise<() => void>;
   add: (kind: WidgetKind, place: Place) => void;
+  /** Places a widget that waits for room, at its own size or a smaller one. */
+  place: (id: number, size: WidgetSize) => Promise<PlaceWaiting>;
+  /** Removes a widget that waits for room, and stops what it does. */
+  remove: (id: number) => void;
+  /** What a widget that waits for room goes on doing, for the ones the core does it for. */
+  doing: Doing;
   /** The registry's own drawing of a widget (src/widgets/Desktop.tsx). */
   Face: ComponentType<{
     item: WidgetView;

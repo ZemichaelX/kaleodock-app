@@ -233,7 +233,10 @@ fn publish() {
     let Some(app) = APP.get() else {
         return;
     };
-    if let Err(err) = KeepAwakeChanged(view()).emit_to(app, crate::widgets::LABEL) {
-        warn!(%err, "keep awake: the widgets were not told");
+    // Settings shows it for a widget that waits for room.
+    for page in [crate::widgets::LABEL, crate::settings_window::LABEL] {
+        if let Err(err) = KeepAwakeChanged(view()).emit_to(app, page) {
+            warn!(%err, page, "keep awake: a page was not told");
+        }
     }
 }

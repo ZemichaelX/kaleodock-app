@@ -341,7 +341,7 @@ pub fn remove(id: u32) {
         crate::local::forget(id);
         // Only removing the last one stops it: one that waits for room
         // goes on.
-        if !has(WidgetKind::KeepAwake) && !waits(WidgetKind::KeepAwake) {
+        if !with(|state| state.layout.works(WidgetKind::KeepAwake)).unwrap_or(false) {
             crate::keep_awake::stop("its widget was removed");
         }
         refresh();
