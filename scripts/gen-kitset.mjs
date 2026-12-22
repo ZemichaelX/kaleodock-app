@@ -96,6 +96,15 @@ const USED = {
   cpu: ["line", [16]],
   // The Keep awake widget's heading (Figma 101:794).
   coffee: ["line", [16]],
+  // The Stopwatch widget (Figma 101:2352): its heading, lap and reset, the
+  // fastest and slowest chips; play and pause are media controls, solid.
+  timer: ["line", [16]],
+  flag: ["line", [16, 20]],
+  "rotate-left": ["line", [16, 20]],
+  "arrow-up": ["line", [16]],
+  "arrow-down": ["line", [16]],
+  play: ["solid", [16, 20]],
+  pause: ["solid", [16, 20]],
 };
 
 // The Kitset stroke at each file size (design/kitset/README.md).

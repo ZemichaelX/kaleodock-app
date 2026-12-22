@@ -1228,6 +1228,17 @@ function Test-Widgets {
                 [pscustomobject]@{ id = 3; kind = 'keepAwake'; size = 'L'; x = 564; y = 24 }
             )
         }
+        # Stopwatch: each of S, M and L started, and L given three laps so it
+        # marks the fastest and slowest.
+        [pscustomobject]@{
+            Shot = 'g-stopwatch'
+            Names = @('Stopwatch widget')
+            Items = @(
+                [pscustomobject]@{ id = 1; kind = 'stopwatch'; size = 'S'; x = 24; y = 24 }
+                [pscustomobject]@{ id = 2; kind = 'stopwatch'; size = 'M'; x = 204; y = 24 }
+                [pscustomobject]@{ id = 3; kind = 'stopwatch'; size = 'L'; x = 564; y = 24 }
+            )
+        }
     )
     try {
         foreach ($set in $sets) {
@@ -1293,6 +1304,46 @@ function Test-Widgets {
                                 Assert ($requests -match 'Keep awake is on') "$script:prefix Windows lists the dock's power request"
                                 Write-Host $requests
                             }
+                        } elseif ($set.Shot -eq 'g-stopwatch') {
+                            $press = {
+                                param([string]$Name)
+                                $all = @($root.FindAll($Tree::Descendants, (New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, $Name))))
+                                Assert ($all.Count -ge 1) "$script:prefix a $Name button"
+                                $all
+                            }
+                            # A stopwatch is kept across restarts: the run
+                            # before this one left these running. Pause and
+                            # reset them first.
+                            $named = { param([string]$Name) @($root.FindAll($Tree::Descendants, (New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, $Name)))) }
+                            foreach ($name in 'Pause', 'Reset') {
+                                foreach ($button in (& $named $name)) {
+                                    if (-not $button.Current.IsEnabled) { continue }
+                                    $box = $button.Current.BoundingRectangle
+                                    Send-Click ([int]($box.X + $box.Width / 2)) ([int]($box.Y + $box.Height / 2))
+                                    Start-Sleep -Milliseconds 300
+                                }
+                            }
+                            Wait-Until -TimeoutMs 5000 -What 'three stopwatches at zero' -Condition { (& $named '00:00.0').Count -eq 3 } | Out-Null
+                            foreach ($button in (& $press 'Start')) {
+                                $box = $button.Current.BoundingRectangle
+                                Send-Click ([int]($box.X + $box.Width / 2)) ([int]($box.Y + $box.Height / 2))
+                                Start-Sleep -Milliseconds 300
+                            }
+                            # L's Lap is the one furthest right; laps of
+                            # different lengths, so fastest and slowest differ.
+                            foreach ($wait in 900, 1500, 600) {
+                                Start-Sleep -Milliseconds $wait
+                                $lapButton = & $press 'Lap' | Sort-Object { $_.Current.BoundingRectangle.X } | Select-Object -Last 1
+                                $box = $lapButton.Current.BoundingRectangle
+                                Send-Click ([int]($box.X + $box.Width / 2)) ([int]($box.Y + $box.Height / 2))
+                            }
+                            Wait-Until -TimeoutMs 10000 -What 'the stopwatches running' -Condition {
+                                $texts = $root.FindAll($Tree::Descendants, [Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name }
+                                @($texts | Where-Object { $_ -match '^\d\d:\d\d\.\d$' }).Count -eq 3 -and @($texts | Where-Object { $_ -eq 'Fastest' }).Count -eq 1 -and @($texts | Where-Object { $_ -eq 'Slowest' }).Count -eq 1
+                            } | Out-Null
+                            Move-Pointer ($area.Right - 8) ($area.Bottom - 8)
+                            Start-Sleep -Milliseconds 300
+                            Save-Region $area.Left $area.Top ($area.Left + [int](930 * $scale)) ($area.Top + [int](390 * $scale)) "$script:prefix-$($set.Shot)"
                         } elseif ($set.PSObject.Properties['Sample']) {
                             # The sample's charge at S, M and L, and L's
                             # battery saver switch, before the shot.

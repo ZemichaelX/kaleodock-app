@@ -8,6 +8,8 @@ import { BatteryWidget } from "./BatteryWidget";
 import { CpuWidget } from "./CpuWidget";
 import { DateWidget } from "./DateWidget";
 import { KeepAwakeWidget } from "./KeepAwakeWidget";
+import { StopwatchWidget } from "./StopwatchWidget";
+import { prune } from "./stopwatch";
 import { MemoryWidget } from "./MemoryWidget";
 import { WeekNumber } from "./WeekNumber";
 import "./widgets.css";
@@ -21,6 +23,7 @@ const NAMES: Record<WidgetKind, string> = {
   cpu: "CPU",
   battery: "Battery",
   keepAwake: "Keep awake",
+  stopwatch: "Stopwatch",
 };
 
 /** One widget's face, by its kind. */
@@ -42,6 +45,8 @@ function Widget({ item, calendar, core }: { item: WidgetView; calendar: Calendar
       );
     case "keepAwake":
       return <KeepAwakeWidget size={item.size} calendar={calendar} core={core.keepAwake} />;
+    case "stopwatch":
+      return <StopwatchWidget id={item.id} size={item.size} />;
   }
 }
 
@@ -71,6 +76,11 @@ export function Desktop({ core }: { core: WidgetsCore }) {
   // a frame.
   const [dropped, setDropped] = useState<{ id: number; x: number; y: number; on: WidgetsView } | null>(null);
   const told = useRef(false);
+
+  // A removed Stopwatch forgets its time, so a new one starts at zero.
+  useEffect(() => {
+    if (view) prune(view.items.filter((item) => item.kind === "stopwatch").map((item) => item.id));
+  }, [view]);
 
   useEffect(() => {
     if (!view || told.current) return undefined;

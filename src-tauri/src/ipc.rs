@@ -1149,6 +1149,7 @@ pub enum WidgetKind {
     Cpu,
     Battery,
     KeepAwake,
+    Stopwatch,
 }
 
 impl From<kaleo_core::widgets::WidgetKind> for WidgetKind {
@@ -1161,6 +1162,7 @@ impl From<kaleo_core::widgets::WidgetKind> for WidgetKind {
             kaleo_core::widgets::WidgetKind::Cpu => Self::Cpu,
             kaleo_core::widgets::WidgetKind::Battery => Self::Battery,
             kaleo_core::widgets::WidgetKind::KeepAwake => Self::KeepAwake,
+            kaleo_core::widgets::WidgetKind::Stopwatch => Self::Stopwatch,
         }
     }
 }

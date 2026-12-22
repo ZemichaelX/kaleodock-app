@@ -1302,3 +1302,184 @@
   justify-content: space-between;
   padding: 4px 0;
 }
+
+/* Icon button (Figma 59:81): round, 32 with a 16 icon, 40 with a 20 icon
+   for the main action; accent in the Scene colour, else a glass well. */
+.kd-ibtn {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: none;
+  border-radius: var(--kd-radius-pill);
+  background: var(--kd-fill-well);
+  box-shadow: inset 0 1px 0 #fbf9f433;
+  color: var(--kd-ink-primary);
+  cursor: default;
+}
+
+.kd-ibtn[data-big] {
+  width: 40px;
+  height: 40px;
+}
+
+.kd-ibtn[data-accent] {
+  background: var(--kd-accent-base);
+  color: var(--kd-accent-on-mark);
+}
+
+/* Text button, secondary (Figma 59:44): 32 tall in a strong well. */
+.kd-wbtn {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border: none;
+  border-radius: var(--kd-radius-control);
+  background: var(--kd-fill-well-strong);
+  box-shadow:
+    inset 0 -1px 0 #0000001a,
+    inset 0 1px 0 #fbf9f42e;
+  color: var(--kd-ink-primary);
+  cursor: default;
+}
+
+/* Hover lifts 12%, pressed darkens 12%, disabled 40% (Figma 59:44). */
+.kd-ibtn:hover:not(:disabled),
+.kd-wbtn:hover:not(:disabled) {
+  filter: brightness(1.12);
+}
+
+.kd-ibtn:active:not(:disabled),
+.kd-wbtn:active:not(:disabled) {
+  filter: brightness(0.88);
+}
+
+.kd-ibtn:disabled,
+.kd-wbtn:disabled {
+  opacity: 0.4;
+}
+
+.kd-ibtn:focus-visible,
+.kd-wbtn:focus-visible {
+  outline: 2px solid var(--kd-accent-mark);
+  outline-offset: 2px;
+}
+
+/* The accent chip (Figma 59:118, Accent): the Scene's tile under the glass. */
+.kd-chip[data-accent] {
+  background:
+    linear-gradient(var(--kd-accent-tile), var(--kd-accent-tile)),
+    var(--kd-chip-base);
+  color: var(--kd-accent-on-tile);
+}
+
+.kd-chip[data-accent] .kd-chip-dot {
+  background: currentColor;
+}
+
+/* Stopwatch (Figma 101:2352). S 101:1859, M 101:1878, L 101:1901. */
+.kd-watch {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+}
+
+.kd-watch-m {
+  gap: 8px;
+}
+
+.kd-watch-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  min-height: 22px;
+}
+
+.kd-watch-primary {
+  color: var(--kd-ink-primary);
+  white-space: nowrap;
+}
+
+/* Tabular figures, so the time doesn't shift as it counts. */
+.kd-watch-time {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.kd-watch-figures {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 0;
+  white-space: nowrap;
+}
+
+.kd-watch-buttons {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+
+.kd-watch-m-body {
+  display: flex;
+  flex: 1 0 0;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 0;
+}
+
+.kd-watch-lap {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.kd-watch-l-body {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  overflow: clip;
+}
+
+.kd-watch-laps {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.kd-watch-laps .kd-watch-lap {
+  padding: 4px 0;
+}
+
+.kd-watch-lap-name {
+  flex: 1 0 0;
+  min-width: 0;
+}
+
+.kd-watch-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: auto;
+}
+
+.kd-watch-gap {
+  flex: 1 0 0;
+}
