@@ -6,10 +6,14 @@ import { CalculatorWidget } from "./CalculatorWidget";
 import { ClockWidget } from "./ClockWidget";
 import { Glyph } from "./Glyph";
 import type { GlyphName } from "./Glyph";
+import { HolidaysWidget, inDays } from "./HolidaysWidget";
+import { QuickNoteWidget } from "./QuickNoteWidget";
+import { StickyWidget } from "./StickyWidget";
 import { SunWidget } from "./SunWidget";
 import { TimeUntilWidget } from "./TimeUntilWidget";
 import { TimeZonesWidget, zonesStore } from "./TimeZonesWidget";
 import { TimerWidget } from "./TimerWidget";
+import { TodosWidget } from "./TodosWidget";
 import { TripWidget } from "./TripWidget";
 import { UnitConverterWidget } from "./UnitConverterWidget";
 import { WorldClockWidget, worldStore } from "./WorldClockWidget";
@@ -18,14 +22,18 @@ import { marksOf, show } from "./calc";
 import { resultOf, sumStore } from "./calculator";
 import type { LocalCore } from "./core";
 import { countdownStore, leftUntil } from "./countdowns";
+import { comingHolidays, regionOf, regionStore, useHolidays } from "./holidays";
 import { useHome } from "./home";
+import { lineOf, noteStore } from "./notes";
+import { stickyStore } from "./stickies";
 import { prune, useStore } from "./store";
 import { nextSun } from "./sunday";
 import { useTick } from "./ticker";
 import { change, clockOf, left, press, running, timerStore } from "./timers";
 import { amount, convert, converterStore, typed, unitOf } from "./units";
+import { kept, todoStore, undone } from "./todos";
 import { tripStore } from "./trips";
-import { spanText, timeText, untilMinute } from "./when";
+import { daysBetween, spanText, timeText, untilMinute } from "./when";
 import { aheadText, homeZone, timeFormatter, zoneTime } from "./zones";
 
 /** What a tile in the dock is given: the shell's own frame draws the pill, its menu and its press. */
@@ -193,6 +201,56 @@ function TripTile({ id, frame, now: fixedNow }: TileProps) {
   });
 }
 
+function TodosTile({ frame, now: fixedNow }: TileProps) {
+  const [saved] = useStore(todoStore, 0, undefined);
+  const now = useTick(saved.length > 0 ? "minute" : null, fixedNow);
+  const list = kept(saved, now);
+  const left = undone(list).length;
+  const figure = list.length === 0 ? "No to-dos" : left === 0 ? "All done" : `${String(left)} left`;
+  return frame({ label: `To-dos, ${figure}`, children: <Shown icon="checkbox" figure={figure} /> });
+}
+
+function NoteTile({ frame }: TileProps) {
+  const [notes] = useStore(noteStore, 0, undefined);
+  const line = notes[0] ? lineOf(notes[0]) : "";
+  return frame({
+    label: line === "" ? "Quick note, empty" : `Note: ${line}`,
+    children: (
+      <>
+        <Glyph name="note" size={20} />
+        <span className="dock-w-label kl-tile-name">{line === "" ? "No note yet" : line}</span>
+      </>
+    ),
+  });
+}
+
+function StickyTile({ id, frame }: TileProps) {
+  const [notes] = useStore(stickyStore, id, undefined);
+  const figure = notes.length === 0 ? "No notes" : notes.length === 1 ? "1 note" : `${String(notes.length)} notes`;
+  return frame({ label: `Sticky notes, ${figure}`, children: <Shown icon="note" figure={figure} /> });
+}
+
+function HolidaysTile({ id, calendar, frame, now: fixedNow }: TileProps) {
+  const [picked] = useStore(regionStore, id, undefined);
+  const table = useHolidays(undefined);
+  const now = useTick("minute", fixedNow);
+  const region = picked ?? regionOf(calendar.locale);
+  const next = table && region !== null ? comingHolidays(table, region, now, 1)[0] : undefined;
+  if (!next) return frame({ label: "Holidays", children: <Shown icon="calendar" figure={table ? "No list" : ""} /> });
+  const days = daysBetween(now, next.at);
+  const figure = days === 0 ? "Today" : days === 1 ? "Tomorrow" : `${String(days)} days`;
+  return frame({
+    label: `${next.name}, ${inDays(days)}`,
+    children: (
+      <>
+        <Glyph name="calendar" size={20} />
+        <span className="dock-w-figure">{figure}</span>
+        <span className="dock-w-label kl-tile-words">{next.name}</span>
+      </>
+    ),
+  });
+}
+
 /** Every local widget in this folder, by its kind (kaleo-core widgets.rs `WidgetKind`). */
 export const LOCAL = {
   timer: {
@@ -252,6 +310,29 @@ export const LOCAL = {
     Face: ({ core, ...face }) => <TripWidget {...face} takeKeyboard={core.takeKeyboard} />,
     Tile: TripTile,
     keeps: tripStore.prefix,
+  },
+  // To-dos and notes are the user's own work: they stay when a widget is removed.
+  todos: {
+    name: "To-dos",
+    Face: ({ size, calendar, core }) => <TodosWidget size={size} calendar={calendar} takeKeyboard={core.takeKeyboard} />,
+    Tile: TodosTile,
+  },
+  quickNote: {
+    name: "Quick note",
+    Face: ({ size, calendar, core }) => <QuickNoteWidget size={size} calendar={calendar} takeKeyboard={core.takeKeyboard} />,
+    Tile: NoteTile,
+  },
+  stickyNote: {
+    name: "Sticky note",
+    Face: ({ core, ...face }) => <StickyWidget {...face} takeKeyboard={core.takeKeyboard} />,
+    Tile: StickyTile,
+    keeps: stickyStore.prefix,
+  },
+  holidays: {
+    name: "Holidays",
+    Face: ({ core, ...face }) => <HolidaysWidget {...face} takeKeyboard={core.takeKeyboard} />,
+    Tile: HolidaysTile,
+    keeps: regionStore.prefix,
   },
 } satisfies Record<string, LocalWidget>;
 

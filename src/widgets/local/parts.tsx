@@ -229,11 +229,13 @@ export function Field({
   label,
   value,
   type = "text",
+  most = 40,
   onChange,
   autoFocus,
 }: {
   label: string;
   value: string;
+  most?: number;
   type?: "text" | "date" | "time" | "number";
   onChange: (value: string) => void;
   autoFocus?: boolean;
@@ -245,7 +247,7 @@ export function Field({
       aria-label={label}
       title={type === "text" ? undefined : label}
       placeholder={label}
-      maxLength={type === "text" ? 40 : undefined}
+      maxLength={type === "text" ? most : undefined}
       min={type === "number" ? 0 : undefined}
       max={type === "date" ? "9999-12-31" : type === "number" ? 99 : undefined}
       autoFocus={autoFocus}
@@ -253,6 +255,48 @@ export function Field({
       value={value}
       onChange={(event) => {
         onChange(event.target.value);
+      }}
+    />
+  );
+}
+
+/** Words over several lines, in a form or as the widget's own text. */
+export function Area({
+  label,
+  value,
+  className = "kl-field kl-area kd-w-label",
+  most = 2000,
+  autoFocus,
+  onFocus,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  className?: string;
+  most?: number;
+  autoFocus?: boolean;
+  onFocus?: () => void;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <textarea
+      className={className}
+      aria-label={label}
+      placeholder={label}
+      maxLength={most}
+      autoFocus={autoFocus}
+      spellCheck={false}
+      value={value}
+      onFocus={onFocus}
+      onChange={(event) => {
+        onChange(event.target.value);
+      }}
+      onKeyDown={(event) => {
+        // In a form, Enter saves; Shift and Enter is a new line.
+        const { form } = event.currentTarget;
+        if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing || !form) return;
+        event.preventDefault();
+        form.requestSubmit();
       }}
     />
   );
