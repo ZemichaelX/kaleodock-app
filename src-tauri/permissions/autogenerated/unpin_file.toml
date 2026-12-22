@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-unpin-file"
+description = "Enables the unpin_file command without any pre-configured scope."
+commands.allow = ["unpin_file"]
+
+[[permission]]
+identifier = "deny-unpin-file"
+description = "Denies the unpin_file command without any pre-configured scope."
+commands.deny = ["unpin_file"]

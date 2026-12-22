@@ -62,7 +62,7 @@ const USED = {
   "bell-dot": ["line", [16, 20]],
   "bell-off": ["line", [16, 20]],
   microphone: ["line", [16]],
-  "microphone-off": ["line", [16]],
+  "microphone-off": ["line", [16, 20]],
   sunset: ["line", [16, 20]],
   lightning: ["line", [16]],
   "chevron-up": ["line", [16, 20]],
@@ -77,10 +77,10 @@ const USED = {
   // and Checkmark for a setting row that is on).
   file: ["line", [16]],
   monitor: ["line", [16, 20]],
-  pin: ["line", [16]],
+  pin: ["line", [16, 20]],
   "pin-off": ["line", [16]],
   close: ["line", [16]],
-  check: ["line", [16]],
+  check: ["line", [16, 20]],
   // The app menu's jump list (Figma 826:35045): a folder, a web page, a
   // task that opens a private window; End task is close-circle (below).
   "folder-open": ["line", [16]],
@@ -105,7 +105,7 @@ const USED = {
   coffee: ["line", [16, 20]],
   // The Stopwatch widget (Figma 101:2352): its heading, lap and reset, the
   // fastest and slowest chips; play and pause are media controls, solid.
-  timer: ["line", [16]],
+  timer: ["line", [16, 20]],
   flag: ["line", [16, 20]],
   "rotate-left": ["line", [16, 20]],
   "arrow-up": ["line", [16]],
@@ -114,8 +114,10 @@ const USED = {
   pause: ["solid", [16, 20]],
   // The Recycle Bin widget (Figma 211:2412): its heading and Empty bin, and
   // each deleted item's kind (file is the menus' own, above).
-  trash: ["line", [16]],
-  folder: ["line", [16]],
+  grid: ["line", [16, 20]],
+  bed: ["line", [16, 20]],
+  trash: ["line", [16, 20]],
+  folder: ["line", [16, 20]],
   image: ["line", [16]],
   video: ["line", [16]],
   // Now playing (Figma 62:1548): previous and next are media controls,
@@ -125,9 +127,9 @@ const USED = {
   next: ["solid", [16]],
   music: ["solid", [20, 24]],
   // Focus timer's heading (Figma 63:948).
-  target: ["line", [16]],
+  target: ["line", [16, 20]],
   // Weather (Figma 62:897): the sky by MET's symbol, and L's details.
-  moon: ["line", [20]],
+  moon: ["line", [16, 20]],
   cloud: ["line", [20]],
   "cloud-sun": ["line", [20]],
   "cloud-moon": ["line", [20]],
@@ -142,7 +144,7 @@ const USED = {
   // field (16), No results' well (24), the result tiles and the actions.
   search: ["line", [16, 20, 24]],
   calculator: ["line", [16, 20]],
-  copy: ["line", [16]],
+  copy: ["line", [16, 20]],
   "arrow-right": ["line", [16]],
   "shield-check": ["line", [16]],
   // Next event (Figma 196:426, Island 728:113206): heading, the empty
@@ -154,7 +156,7 @@ const USED = {
   "close-circle": ["line", [16]],
   "alert-triangle": ["line", [16]],
   "check-circle": ["line", [24]],
-  lock: ["line", [16]],
+  lock: ["line", [16, 20]],
   link: ["line", [16]],
   // The local widgets (src/widgets/local).
   add: ["line", [16]],
@@ -162,7 +164,7 @@ const USED = {
   clock: ["line", [16]],
   exchange: ["line", [16, 20]],
   "globe-clock": ["line", [16, 20]],
-  history: ["line", [16]],
+  history: ["line", [16, 20]],
   hourglass: ["line", [16, 20]],
   minus: ["line", [16]],
   suitcase: ["line", [16, 20]],
@@ -195,6 +197,9 @@ const USED = {
   // Lane 2, batch 10
   "book-open": ["line", [16, 20]],
   quote: ["line", [16, 20, 24]],
+  package: ["line", [16]],
+  scan: ["line", [16, 20]],
+  table: ["line", [16]],
 };
 
 // The online widgets' (lane 3), beyond USED. They go into a file of their
@@ -212,7 +217,6 @@ const ONLINE = {
   "close-circle": ["line", [20]],
   "currency-exchange": ["line", [16, 20]],
   globe: ["line", [20]],
-  moon: ["line", [16]],
   news: ["line", [16, 20]],
   "plug-connect": ["line", [16]],
   "pull-request": ["line", [16]],

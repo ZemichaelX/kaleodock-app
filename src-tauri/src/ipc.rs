@@ -1346,6 +1346,18 @@ pub enum WidgetKind {
     BuildStatus,
     VercelDeploys,
     NetlifyDeploys,
+    SessionTimer,
+    GameLibrary,
+    DownloadQueue,
+    Downloads,
+    Screenshots,
+    Screenshot,
+    PinnedFiles,
+    RecentFiles,
+    QuickLauncher,
+    Search,
+    Commands,
+    ScreenTime,
 }
 
 impl From<kaleo_core::widgets::WidgetKind> for WidgetKind {
@@ -1411,6 +1423,18 @@ impl From<kaleo_core::widgets::WidgetKind> for WidgetKind {
             kaleo_core::widgets::WidgetKind::RecentlyPlayed => Self::RecentlyPlayed,
             kaleo_core::widgets::WidgetKind::Waveform => Self::Waveform,
             kaleo_core::widgets::WidgetKind::DoNotDisturb => Self::DoNotDisturb,
+            kaleo_core::widgets::WidgetKind::SessionTimer => Self::SessionTimer,
+            kaleo_core::widgets::WidgetKind::GameLibrary => Self::GameLibrary,
+            kaleo_core::widgets::WidgetKind::DownloadQueue => Self::DownloadQueue,
+            kaleo_core::widgets::WidgetKind::Downloads => Self::Downloads,
+            kaleo_core::widgets::WidgetKind::Screenshots => Self::Screenshots,
+            kaleo_core::widgets::WidgetKind::Screenshot => Self::Screenshot,
+            kaleo_core::widgets::WidgetKind::PinnedFiles => Self::PinnedFiles,
+            kaleo_core::widgets::WidgetKind::RecentFiles => Self::RecentFiles,
+            kaleo_core::widgets::WidgetKind::QuickLauncher => Self::QuickLauncher,
+            kaleo_core::widgets::WidgetKind::Search => Self::Search,
+            kaleo_core::widgets::WidgetKind::Commands => Self::Commands,
+            kaleo_core::widgets::WidgetKind::ScreenTime => Self::ScreenTime,
             kaleo_core::widgets::WidgetKind::Stopwatch => Self::Stopwatch,
             kaleo_core::widgets::WidgetKind::GithubStreak => Self::GithubStreak,
             kaleo_core::widgets::WidgetKind::GithubPulls => Self::GithubPulls,
@@ -3517,6 +3541,840 @@ fn set_quiet_until(to: f64) {
     crate::local::quiet_until::start(to as i64);
 }
 
+/// Where a game comes from.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum GameStore {
+    Steam,
+    Epic,
+    Gog,
+    Xbox,
+    Other,
+}
+
+/// A game on this PC.
+#[derive(Debug, Clone, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct GameView {
+    pub id: String,
+    pub name: String,
+    pub store: GameStore,
+    /// When it was last played, ms since 1970.
+    pub played: Option<f64>,
+    pub installing: bool,
+}
+
+/// A game played from one time to another, ms since 1970.
+#[derive(Debug, Clone, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct GameSessionView {
+    pub id: String,
+    pub name: String,
+    pub from: f64,
+    pub to: f64,
+}
+
+#[derive(Debug, Clone, Default, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct GamesView {
+    /// The last played first.
+    pub games: Vec<GameView>,
+    /// Those of the last eight days, the oldest first.
+    pub sessions: Vec<GameSessionView>,
+    /// The game that runs; its session is the last one.
+    pub playing: Option<String>,
+}
+
+/// A game's picture, or only its icon.
+#[derive(Debug, Clone, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct GameArtView {
+    /// A `data:` URL.
+    pub url: String,
+    pub icon: bool,
+}
+
+/// A game or an update that isn't all there yet.
+#[derive(Debug, Clone, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct DownloadView {
+    pub id: String,
+    pub name: String,
+    pub store: GameStore,
+    /// Not installed before.
+    pub fresh: bool,
+    pub runs: bool,
+    pub paused: bool,
+    /// Bytes; `wanted` is 0 when the store doesn't say.
+    pub had: f64,
+    pub wanted: f64,
+    /// Bytes a second.
+    pub speed: Option<f64>,
+}
+
+/// A game started or ended: Game library and Session timer read again.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, specta::Type, Event)]
+pub struct GamesChanged;
+
+#[cfg(windows)]
+impl From<crate::local::games::Store> for GameStore {
+    fn from(store: crate::local::games::Store) -> Self {
+        use crate::local::games::Store;
+        match store {
+            Store::Steam => Self::Steam,
+            Store::Epic => Self::Epic,
+            Store::Gog => Self::Gog,
+            Store::Xbox => Self::Xbox,
+            Store::Other => Self::Other,
+        }
+    }
+}
+
+/// The games on this PC and when they were played.
+#[tauri::command]
+#[specta::specta]
+async fn read_games(app: tauri::AppHandle) -> GamesView {
+    #[cfg(windows)]
+    {
+        #[allow(clippy::cast_precision_loss, reason = "dates are well below 2^53")]
+        let date = |ms: i64| ms as f64;
+        let view = tauri::async_runtime::spawn_blocking(|| crate::local::games::read(app))
+            .await
+            .unwrap_or_default();
+        GamesView {
+            games: view
+                .games
+                .into_iter()
+                .map(|game| GameView {
+                    id: game.id,
+                    name: game.name,
+                    store: game.store.into(),
+                    played: game.played.map(date),
+                    installing: game.installing,
+                })
+                .collect(),
+            sessions: view
+                .sessions
+                .into_iter()
+                .map(|one| GameSessionView {
+                    id: one.id,
+                    name: one.name,
+                    from: date(one.from),
+                    to: date(one.to),
+                })
+                .collect(),
+            playing: view.on,
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = app;
+        GamesView::default()
+    }
+}
+
+/// The picture of a game `read_games` or `read_downloads` told about.
+#[tauri::command]
+#[specta::specta]
+async fn read_game_art(id: String) -> Option<GameArtView> {
+    #[cfg(windows)]
+    {
+        tauri::async_runtime::spawn_blocking(move || crate::local::games::art(&id))
+            .await
+            .ok()
+            .flatten()
+            .map(|(url, icon)| GameArtView { url, icon })
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = id;
+        None
+    }
+}
+
+/// Starts a game `read_games` told about, or brings it to the front.
+#[tauri::command]
+#[specta::specta]
+async fn start_game(id: String) {
+    #[cfg(windows)]
+    let _ = tauri::async_runtime::spawn_blocking(move || crate::local::games::start(&id)).await;
+    #[cfg(not(windows))]
+    let _ = id;
+}
+
+/// Opens a store's own app, on its downloads where it has a link for that.
+#[tauri::command]
+#[specta::specta]
+async fn open_game_store(store: GameStore, downloads: bool) {
+    #[cfg(windows)]
+    {
+        use crate::local::games::Store;
+        let store = match store {
+            GameStore::Steam => Store::Steam,
+            GameStore::Epic => Store::Epic,
+            GameStore::Gog => Store::Gog,
+            GameStore::Xbox => Store::Xbox,
+            GameStore::Other => Store::Other,
+        };
+        let open = move || crate::local::games::open_store(store, downloads);
+        let _ = tauri::async_runtime::spawn_blocking(open).await;
+    }
+    #[cfg(not(windows))]
+    let _ = (store, downloads);
+}
+
+/// The games and updates on their way, what runs first.
+#[tauri::command]
+#[specta::specta]
+async fn read_downloads() -> Vec<DownloadView> {
+    #[cfg(windows)]
+    {
+        #[allow(clippy::cast_precision_loss, reason = "sizes are well below 2^53")]
+        let bytes = |bytes: u64| bytes as f64;
+        tauri::async_runtime::spawn_blocking(crate::local::games::installs)
+            .await
+            .unwrap_or_default()
+            .into_iter()
+            .map(|one| DownloadView {
+                id: one.id,
+                name: one.name,
+                store: one.store.into(),
+                fresh: one.fresh,
+                runs: one.runs,
+                paused: one.paused,
+                had: bytes(one.had),
+                wanted: bytes(one.wanted),
+                speed: one.speed.map(bytes),
+            })
+            .collect()
+    }
+    #[cfg(not(windows))]
+    Vec::new()
+}
+
+/// One of the lists of the user's files.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum FileList {
+    Downloads,
+    Screenshots,
+    Pinned,
+    Recent,
+}
+
+#[cfg(windows)]
+impl From<FileList> for crate::local::files::Which {
+    fn from(list: FileList) -> Self {
+        match list {
+            FileList::Downloads => Self::Downloads,
+            FileList::Screenshots => Self::Screenshots,
+            FileList::Pinned => Self::Pinned,
+            FileList::Recent => Self::Recent,
+        }
+    }
+}
+
+/// A file or folder of the user's.
+#[derive(Debug, Clone, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct FileView {
+    pub id: String,
+    pub name: String,
+    pub folder: bool,
+    pub bytes: f64,
+    /// When it came, was opened or was changed, ms since 1970.
+    pub at: f64,
+    /// The name of the folder it is in.
+    pub place: Option<String>,
+    /// The app that opens it; only for a recent file.
+    pub app: Option<String>,
+    /// What a pinned folder holds.
+    pub items: Option<u32>,
+    pub gone: bool,
+}
+
+/// A download a browser is still writing.
+#[derive(Debug, Clone, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct FilePartView {
+    pub id: String,
+    pub name: Option<String>,
+    pub bytes: f64,
+    /// Bytes a second.
+    pub speed: Option<f64>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct FilesView {
+    pub files: Vec<FileView>,
+    pub coming: Vec<FilePartView>,
+    pub today: u32,
+    pub today_bytes: f64,
+    /// The folder's size, once it was counted.
+    pub folder_bytes: Option<f64>,
+    /// The folder has more files than are counted.
+    pub folder_more: bool,
+    /// Windows keeps no recent files, by the user's setting.
+    pub off: bool,
+}
+
+/// A smaller copy of a screenshot, and the size of the real one.
+#[derive(Debug, Clone, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ShotView {
+    /// A `data:` URL.
+    pub url: String,
+    pub wide: u32,
+    pub high: u32,
+}
+
+/// Files were dropped on the widgets, at this place on their page in
+/// physical pixels. A Pinned files widget there takes them.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, specta::Type, Event)]
+pub struct FilesDropped {
+    pub x: f64,
+    pub y: f64,
+}
+
+#[cfg(windows)]
+fn files_view(files: crate::local::files::Files) -> FilesView {
+    #[allow(clippy::cast_precision_loss, reason = "sizes are well below 2^53")]
+    let bytes = |bytes: u64| bytes as f64;
+    #[allow(clippy::cast_precision_loss, reason = "dates are well below 2^53")]
+    let date = |ms: i64| ms as f64;
+    let count = |count: usize| u32::try_from(count).unwrap_or(u32::MAX);
+    let name = |path: &std::path::Path| {
+        path.file_name().map_or_else(
+            || path.to_string_lossy().into_owned(),
+            |name| name.to_string_lossy().into_owned(),
+        )
+    };
+    FilesView {
+        files: files
+            .list
+            .into_iter()
+            .map(|file| FileView {
+                id: file.path.to_string_lossy().into_owned(),
+                name: name(&file.path),
+                folder: file.folder,
+                bytes: bytes(file.bytes),
+                at: date(file.at),
+                place: file.path.parent().map(name),
+                app: file.app,
+                items: file.items.map(count),
+                gone: file.gone,
+            })
+            .collect(),
+        coming: files
+            .coming
+            .into_iter()
+            .map(|part| FilePartView {
+                id: part.path.to_string_lossy().into_owned(),
+                name: part.name,
+                bytes: bytes(part.bytes),
+                speed: part.speed.map(bytes),
+            })
+            .collect(),
+        today: count(files.today),
+        today_bytes: bytes(files.today_bytes),
+        folder_bytes: files.folder.map(|(size, _)| bytes(size)),
+        folder_more: files.folder.is_some_and(|(_, whole)| !whole),
+        off: files.off,
+    }
+}
+
+/// One of the lists; `count` asks for the size of the whole folder too, and
+/// `midnight` is the start of today where the user is.
+#[tauri::command]
+#[specta::specta]
+async fn read_files(list: FileList, count: bool, midnight: f64) -> FilesView {
+    #[cfg(windows)]
+    {
+        #[allow(clippy::cast_possible_truncation, reason = "a date in ms")]
+        let midnight = midnight as i64;
+        let read = move || crate::local::files::read(list.into(), count, midnight);
+        tauri::async_runtime::spawn_blocking(read)
+            .await
+            .map(files_view)
+            .unwrap_or_default()
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (list, count, midnight);
+        FilesView::default()
+    }
+}
+
+/// The picture of a screenshot `read_files` told about.
+#[tauri::command]
+#[specta::specta]
+async fn read_shot(id: String, side: u32) -> Option<ShotView> {
+    #[cfg(windows)]
+    {
+        tauri::async_runtime::spawn_blocking(move || crate::local::files::picture(&id, side))
+            .await
+            .ok()
+            .flatten()
+            .map(|(url, wide, high)| ShotView { url, wide, high })
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (id, side);
+        None
+    }
+}
+
+/// Puts a file `read_files` told about on the clipboard.
+#[tauri::command]
+#[specta::specta]
+async fn copy_file(id: String) -> bool {
+    #[cfg(windows)]
+    {
+        tauri::async_runtime::spawn_blocking(move || crate::local::files::copy(&id))
+            .await
+            .unwrap_or(false)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = id;
+        false
+    }
+}
+
+/// Opens a file `read_files` told about in its own app.
+#[tauri::command]
+#[specta::specta]
+async fn open_file(id: String) {
+    #[cfg(windows)]
+    let _ = tauri::async_runtime::spawn_blocking(move || crate::local::files::open(&id)).await;
+    #[cfg(not(windows))]
+    let _ = id;
+}
+
+/// Shows a file `read_files` told about in File Explorer.
+#[tauri::command]
+#[specta::specta]
+async fn show_file(id: String) {
+    #[cfg(windows)]
+    let _ = tauri::async_runtime::spawn_blocking(move || crate::local::files::show(&id)).await;
+    #[cfg(not(windows))]
+    let _ = id;
+}
+
+/// Opens the folder of a list.
+#[tauri::command]
+#[specta::specta]
+async fn open_files_folder(list: FileList) {
+    #[cfg(windows)]
+    let _ =
+        tauri::async_runtime::spawn_blocking(move || crate::local::files::open_folder(list.into()))
+            .await;
+    #[cfg(not(windows))]
+    let _ = list;
+}
+
+/// Windows' own dialog, for files to pin.
+#[tauri::command]
+#[specta::specta]
+async fn pick_pins() {
+    #[cfg(windows)]
+    let _ = tauri::async_runtime::spawn_blocking(crate::local::files::pin_picked).await;
+}
+
+/// Takes a file off the pinned ones. The file itself stays.
+#[tauri::command]
+#[specta::specta]
+async fn unpin_file(id: String) {
+    #[cfg(windows)]
+    let _ = tauri::async_runtime::spawn_blocking(move || crate::local::files::unpin(&id)).await;
+    #[cfg(not(windows))]
+    let _ = id;
+}
+
+/// Pins the files that were dropped on the widgets last.
+#[tauri::command]
+#[specta::specta]
+async fn pin_dropped() {
+    #[cfg(windows)]
+    let _ = tauri::async_runtime::spawn_blocking(crate::local::files::pin_dropped).await;
+}
+
+/// An app on this PC.
+#[derive(Debug, Clone, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ListedAppView {
+    pub id: String,
+    pub name: String,
+    /// In the dock, whether it runs or not.
+    pub pinned: bool,
+}
+
+/// The time an app was in front in one quarter of an hour.
+#[derive(Debug, Clone, Copy, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct UsedQuarterView {
+    /// When the quarter began, ms since 1970.
+    pub at: f64,
+    /// Its place in `apps`.
+    pub app: u32,
+    pub ms: u32,
+}
+
+#[derive(Debug, Clone, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct UsedAppView {
+    pub id: String,
+    pub name: String,
+}
+
+/// Which apps were in front over the last two weeks, for how long.
+#[derive(Debug, Clone, Default, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct UsageView {
+    pub apps: Vec<UsedAppView>,
+    /// The oldest first.
+    pub slots: Vec<UsedQuarterView>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum FoundKind {
+    App,
+    File,
+    Folder,
+    /// A page of Windows Settings.
+    Setting,
+}
+
+/// What a search found.
+#[derive(Debug, Clone, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct FoundView {
+    pub id: String,
+    pub name: String,
+    /// The folder a file is in.
+    pub place: Option<String>,
+    pub kind: FoundKind,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum WebSearch {
+    Google,
+    Bing,
+    DuckDuckGo,
+}
+
+/// The built-in commands nothing else in the app does yet.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum OneShot {
+    Lock,
+    Sleep,
+    /// Empties the clipboard.
+    Forget,
+    /// A File Explorer window.
+    Explorer,
+}
+
+#[cfg(windows)]
+fn found_view(hits: Vec<crate::local::find::Hit>) -> Vec<FoundView> {
+    use crate::local::find::Kind;
+
+    hits.into_iter()
+        .map(|hit| FoundView {
+            id: hit.id,
+            name: hit.name,
+            place: hit.place,
+            kind: match hit.kind {
+                Kind::App => FoundKind::App,
+                Kind::File => FoundKind::File,
+                Kind::Folder => FoundKind::Folder,
+                Kind::Setting => FoundKind::Setting,
+            },
+        })
+        .collect()
+}
+
+/// The dock's pinned apps, then the others the Start menu lists.
+#[cfg(windows)]
+fn listed_apps() -> Vec<ListedAppView> {
+    let apps = crate::local::launch::apps();
+    let dock = get_apps();
+    let pinned = dock.iter().filter(|app| app.pinned);
+    let mut all: Vec<ListedAppView> = pinned
+        .map(|app| ListedAppView {
+            id: apps.id(&app.key).to_owned(),
+            name: app.name.clone(),
+            pinned: true,
+        })
+        .collect();
+    let rest: Vec<_> = apps
+        .all
+        .iter()
+        .filter(|app| all.iter().all(|one| one.id != app.id))
+        .map(|app| ListedAppView {
+            id: app.id.clone(),
+            name: app.name.clone(),
+            pinned: false,
+        })
+        .collect();
+    all.extend(rest);
+    all
+}
+
+#[cfg(windows)]
+fn usage_view() -> UsageView {
+    use crate::local::usage::QUARTER;
+
+    #[allow(clippy::cast_precision_loss, reason = "dates are well below 2^53")]
+    let date = |quarter: i64| (quarter * QUARTER) as f64;
+    let apps = crate::local::launch::apps();
+    let used = crate::local::usage::read();
+    UsageView {
+        slots: used
+            .slots
+            .iter()
+            .map(|&(at, app, ms)| UsedQuarterView {
+                at: date(at),
+                app: u32::try_from(app).unwrap_or(u32::MAX),
+                ms: u32::try_from(ms).unwrap_or(0),
+            })
+            .collect(),
+        apps: used
+            .apps
+            .into_iter()
+            .map(|app| UsedAppView {
+                id: apps.id(&app.key).to_owned(),
+                name: app.name,
+            })
+            .collect(),
+    }
+}
+
+/// The apps on this PC, for Quick launcher.
+#[tauri::command]
+#[specta::specta]
+async fn read_apps() -> Vec<ListedAppView> {
+    #[cfg(windows)]
+    {
+        tauri::async_runtime::spawn_blocking(listed_apps)
+            .await
+            .unwrap_or_default()
+    }
+    #[cfg(not(windows))]
+    {
+        <Vec<ListedAppView>>::default()
+    }
+}
+
+/// The icon of an app `read_apps`, `read_usage` or `find_quick` told about.
+#[tauri::command]
+#[specta::specta]
+async fn read_app_icon(id: String) -> Option<String> {
+    #[cfg(windows)]
+    {
+        tauri::async_runtime::spawn_blocking(move || crate::local::launch::icon(&id))
+            .await
+            .ok()
+            .flatten()
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = id;
+        <Option<String>>::default()
+    }
+}
+
+/// Brings such an app to the front, or starts it.
+#[tauri::command]
+#[specta::specta]
+async fn launch_app(id: String) {
+    #[cfg(windows)]
+    let _ = tauri::async_runtime::spawn_blocking(move || crate::local::launch::open(&id)).await;
+    #[cfg(not(windows))]
+    let _ = id;
+}
+
+/// The times apps were in front; kept only while a widget needs them.
+#[tauri::command]
+#[specta::specta]
+async fn read_usage() -> UsageView {
+    #[cfg(windows)]
+    {
+        tauri::async_runtime::spawn_blocking(usage_view)
+            .await
+            .unwrap_or_default()
+    }
+    #[cfg(not(windows))]
+    {
+        <UsageView>::default()
+    }
+}
+
+/// Apps and pages of Windows Settings.
+#[tauri::command]
+#[specta::specta]
+async fn find_quick(query: String) -> Vec<FoundView> {
+    #[cfg(windows)]
+    {
+        tauri::async_runtime::spawn_blocking(move || crate::local::find::quick(&query))
+            .await
+            .map(found_view)
+            .unwrap_or_default()
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = query;
+        <Vec<FoundView>>::default()
+    }
+}
+
+/// The user's own files, by their name.
+#[tauri::command]
+#[specta::specta]
+async fn find_files(query: String) -> Vec<FoundView> {
+    #[cfg(windows)]
+    {
+        tauri::async_runtime::spawn_blocking(move || crate::local::find::files(&query))
+            .await
+            .map(found_view)
+            .unwrap_or_default()
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = query;
+        <Vec<FoundView>>::default()
+    }
+}
+
+/// Opens what a search found.
+#[tauri::command]
+#[specta::specta]
+async fn open_found(id: String, kind: FoundKind) {
+    #[cfg(windows)]
+    {
+        use crate::local::find::{Kind, open};
+
+        let kind = match kind {
+            FoundKind::App => Kind::App,
+            FoundKind::File => Kind::File,
+            FoundKind::Folder => Kind::Folder,
+            FoundKind::Setting => Kind::Setting,
+        };
+        let _ = tauri::async_runtime::spawn_blocking(move || open(&id, kind)).await;
+    }
+    #[cfg(not(windows))]
+    let _ = (id, kind);
+}
+
+/// Opens the browser with the words.
+#[tauri::command]
+#[specta::specta]
+async fn search_web(query: String, engine: WebSearch) {
+    #[cfg(windows)]
+    {
+        use crate::local::find::{Engine, open_web};
+
+        let engine = match engine {
+            WebSearch::Google => Engine::Google,
+            WebSearch::Bing => Engine::Bing,
+            WebSearch::DuckDuckGo => Engine::DuckDuckGo,
+        };
+        let _ = tauri::async_runtime::spawn_blocking(move || open_web(&query, engine)).await;
+    }
+    #[cfg(not(windows))]
+    let _ = (query, engine);
+}
+
+/// Runs one of the built-in commands; false when Windows didn't take it.
+#[tauri::command]
+#[specta::specta]
+async fn run_one_shot(act: OneShot) -> bool {
+    #[cfg(windows)]
+    {
+        use crate::local::oneshot::{Act, run};
+
+        let act = match act {
+            OneShot::Lock => Act::Lock,
+            OneShot::Sleep => Act::Sleep,
+            OneShot::Forget => Act::Forget,
+            OneShot::Explorer => Act::Explorer,
+        };
+        tauri::async_runtime::spawn_blocking(move || run(act))
+            .await
+            .unwrap_or(false)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = act;
+        false
+    }
+}
+
+/// Whether the microphone is off for every app; none without one.
+#[tauri::command]
+#[specta::specta]
+async fn read_mic() -> Option<bool> {
+    #[cfg(windows)]
+    {
+        tauri::async_runtime::spawn_blocking(crate::local::oneshot::muted)
+            .await
+            .ok()
+            .flatten()
+    }
+    #[cfg(not(windows))]
+    {
+        <Option<bool>>::default()
+    }
+}
+
+/// Turns the microphone off for every app, or on again.
+#[tauri::command]
+#[specta::specta]
+async fn mute_mic(muted: bool) {
+    #[cfg(windows)]
+    let _ = tauri::async_runtime::spawn_blocking(move || crate::local::oneshot::mute(muted)).await;
+    #[cfg(not(windows))]
+    let _ = muted;
+}
+
+/// Whether Windows' apps are dark; none with a contrast theme on.
+#[tauri::command]
+#[specta::specta]
+async fn read_theme() -> Option<bool> {
+    #[cfg(windows)]
+    {
+        tauri::async_runtime::spawn_blocking(crate::local::theme::dark)
+            .await
+            .ok()
+            .flatten()
+    }
+    #[cfg(not(windows))]
+    {
+        <Option<bool>>::default()
+    }
+}
+
+/// Makes Windows dark or light, as its own switch does. It stays when the
+/// app ends. Whether Windows took it.
+#[tauri::command]
+#[specta::specta]
+async fn set_theme(dark: bool) -> bool {
+    #[cfg(windows)]
+    {
+        tauri::async_runtime::spawn_blocking(move || crate::local::theme::set(dark))
+            .await
+            .unwrap_or_default()
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = dark;
+        false
+    }
+}
+
 /// Connects or disconnects headphones or a speaker.
 #[tauri::command]
 #[specta::specta]
@@ -4294,6 +5152,33 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         watch_wave,
         read_quiet_until,
         set_quiet_until,
+        read_games,
+        read_game_art,
+        start_game,
+        open_game_store,
+        read_downloads,
+        read_files,
+        read_shot,
+        open_file,
+        show_file,
+        copy_file,
+        open_files_folder,
+        pick_pins,
+        unpin_file,
+        pin_dropped,
+        read_apps,
+        read_app_icon,
+        launch_app,
+        read_usage,
+        find_quick,
+        find_files,
+        open_found,
+        search_web,
+        run_one_shot,
+        read_mic,
+        mute_mic,
+        read_theme,
+        set_theme,
         open_dock_widget_menu,
         open_recycle_bin,
         empty_recycle_bin,
@@ -4353,6 +5238,8 @@ fn events() -> tauri_specta::Events {
         SwitcherChanged,
         TrayChanged,
         WaveChanged,
+        GamesChanged,
+        FilesDropped,
         TrayIconsChanged,
         WidgetsChanged
     ]

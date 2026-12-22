@@ -76,6 +76,18 @@ pub enum WidgetKind {
     RecentlyPlayed,
     Waveform,
     DoNotDisturb,
+    SessionTimer,
+    GameLibrary,
+    DownloadQueue,
+    Downloads,
+    Screenshots,
+    Screenshot,
+    PinnedFiles,
+    RecentFiles,
+    QuickLauncher,
+    Search,
+    Commands,
+    ScreenTime,
     // Online widgets (lane 3, `online::kinds`).
     GithubStreak,
     GithubPulls,
@@ -200,6 +212,18 @@ impl WidgetKind {
             Self::BuildStatus => "Build status",
             Self::VercelDeploys => "Vercel deploys",
             Self::NetlifyDeploys => "Netlify deploys",
+            Self::SessionTimer => "Session timer",
+            Self::GameLibrary => "Game library",
+            Self::DownloadQueue => "Download queue",
+            Self::Downloads => "Downloads",
+            Self::Screenshots => "Screenshots",
+            Self::Screenshot => "Screenshot",
+            Self::PinnedFiles => "Pinned files",
+            Self::RecentFiles => "Recent files",
+            Self::QuickLauncher => "Quick launcher",
+            Self::Search => "Search",
+            Self::Commands => "Commands",
+            Self::ScreenTime => "Screen time",
         }
     }
 
@@ -265,6 +289,18 @@ impl WidgetKind {
                     | Self::RecentlyPlayed
                     | Self::Waveform
                     | Self::DoNotDisturb
+                    | Self::SessionTimer
+                    | Self::GameLibrary
+                    | Self::DownloadQueue
+                    | Self::Downloads
+                    | Self::Screenshots
+                    | Self::Screenshot
+                    | Self::PinnedFiles
+                    | Self::RecentFiles
+                    | Self::QuickLauncher
+                    | Self::Search
+                    | Self::Commands
+                    | Self::ScreenTime
             )
     }
 
@@ -287,7 +323,7 @@ impl WidgetKind {
     }
 
     /// Every kind, in the order menus list them.
-    pub const ALL: [Self; 86] = [
+    pub const ALL: [Self; 98] = [
         Self::Date,
         Self::AnalogClock,
         Self::WeekNumber,
@@ -374,6 +410,18 @@ impl WidgetKind {
         Self::BuildStatus,
         Self::VercelDeploys,
         Self::NetlifyDeploys,
+        Self::SessionTimer,
+        Self::GameLibrary,
+        Self::DownloadQueue,
+        Self::Downloads,
+        Self::Screenshots,
+        Self::Screenshot,
+        Self::PinnedFiles,
+        Self::RecentFiles,
+        Self::QuickLauncher,
+        Self::Search,
+        Self::Commands,
+        Self::ScreenTime,
     ];
 }
 
@@ -1134,6 +1182,18 @@ mod tests {
             | WidgetKind::RecentlyPlayed
             | WidgetKind::Waveform
             | WidgetKind::DoNotDisturb
+            | WidgetKind::SessionTimer
+            | WidgetKind::GameLibrary
+            | WidgetKind::DownloadQueue
+            | WidgetKind::Downloads
+            | WidgetKind::Screenshots
+            | WidgetKind::Screenshot
+            | WidgetKind::PinnedFiles
+            | WidgetKind::RecentFiles
+            | WidgetKind::QuickLauncher
+            | WidgetKind::Search
+            | WidgetKind::Commands
+            | WidgetKind::ScreenTime
             | WidgetKind::GithubStreak
             | WidgetKind::GithubPulls
             | WidgetKind::GithubChecks
@@ -1158,7 +1218,7 @@ mod tests {
             | WidgetKind::Latency
             | WidgetKind::BuildStatus
             | WidgetKind::VercelDeploys
-            | WidgetKind::NetlifyDeploys => 86,
+            | WidgetKind::NetlifyDeploys => 98,
         };
         assert_eq!(WidgetKind::ALL.len(), kinds(WidgetKind::Date));
         for (at, kind) in WidgetKind::ALL.iter().enumerate() {

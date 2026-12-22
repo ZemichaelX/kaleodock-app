@@ -670,10 +670,15 @@ fn publish() {
     if !out(WidgetKind::SleepTimer) {
         crate::local::sleep::stop();
     }
-    if !out(WidgetKind::DoNotDisturb) && crate::local::quiet_until::read().is_some() {
+    if !out(WidgetKind::DoNotDisturb)
+        && !out(WidgetKind::Commands)
+        && crate::local::quiet_until::read().is_some()
+    {
         crate::tray::set_quiet(false);
     }
     crate::local::played::wanted(out(WidgetKind::RecentlyPlayed));
+    crate::local::games::wanted(out(WidgetKind::GameLibrary) || out(WidgetKind::SessionTimer));
+    crate::local::usage::wanted(out(WidgetKind::ScreenTime) || out(WidgetKind::QuickLauncher));
     // The dock draws the pinned widgets' tiles.
     if let Err(err) = WidgetsChanged(view.clone()).emit_to(&app, crate::dock::LABEL) {
         warn!(%err, "widgets: the dock was not told");
