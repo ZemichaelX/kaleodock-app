@@ -1256,10 +1256,27 @@ pub struct MenuView {
     pub look: GlassLook,
 }
 
-/// A widget kind, as the UI sees it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub enum WidgetKind {
+/// The kinds, named once: the UI's enum and its `From` the core's.
+macro_rules! widget_kinds {
+    ($($kind:ident),* $(,)?) => {
+        /// A widget kind, as the UI sees it.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+        #[serde(rename_all = "camelCase")]
+        pub enum WidgetKind {
+            $($kind,)*
+        }
+
+        impl From<kaleo_core::widgets::WidgetKind> for WidgetKind {
+            fn from(kind: kaleo_core::widgets::WidgetKind) -> Self {
+                match kind {
+                    $(kaleo_core::widgets::WidgetKind::$kind => Self::$kind,)*
+                }
+            }
+        }
+    };
+}
+
+widget_kinds! {
     Date,
     AnalogClock,
     WeekNumber,
@@ -1367,122 +1384,6 @@ pub enum WidgetKind {
     Ruler,
     ReferenceImage,
     ExportProgress,
-}
-
-impl From<kaleo_core::widgets::WidgetKind> for WidgetKind {
-    // One line a kind: a list, not logic.
-    #[allow(clippy::too_many_lines)]
-    fn from(kind: kaleo_core::widgets::WidgetKind) -> Self {
-        match kind {
-            kaleo_core::widgets::WidgetKind::Date => Self::Date,
-            kaleo_core::widgets::WidgetKind::AnalogClock => Self::AnalogClock,
-            kaleo_core::widgets::WidgetKind::WeekNumber => Self::WeekNumber,
-            kaleo_core::widgets::WidgetKind::Memory => Self::Memory,
-            kaleo_core::widgets::WidgetKind::Cpu => Self::Cpu,
-            kaleo_core::widgets::WidgetKind::Battery => Self::Battery,
-            kaleo_core::widgets::WidgetKind::KeepAwake => Self::KeepAwake,
-            kaleo_core::widgets::WidgetKind::RecycleBin => Self::RecycleBin,
-            kaleo_core::widgets::WidgetKind::NowPlaying => Self::NowPlaying,
-            kaleo_core::widgets::WidgetKind::Focus => Self::Focus,
-            kaleo_core::widgets::WidgetKind::Weather => Self::Weather,
-            kaleo_core::widgets::WidgetKind::NextEvent => Self::NextEvent,
-            kaleo_core::widgets::WidgetKind::Timer => Self::Timer,
-            kaleo_core::widgets::WidgetKind::WorldClock => Self::WorldClock,
-            kaleo_core::widgets::WidgetKind::Calculator => Self::Calculator,
-            kaleo_core::widgets::WidgetKind::UnitConverter => Self::UnitConverter,
-            kaleo_core::widgets::WidgetKind::Clock => Self::Clock,
-            kaleo_core::widgets::WidgetKind::Alarm => Self::Alarm,
-            kaleo_core::widgets::WidgetKind::Sun => Self::Sun,
-            kaleo_core::widgets::WidgetKind::TimeUntil => Self::TimeUntil,
-            kaleo_core::widgets::WidgetKind::TimeZones => Self::TimeZones,
-            kaleo_core::widgets::WidgetKind::Trip => Self::Trip,
-            kaleo_core::widgets::WidgetKind::Todos => Self::Todos,
-            kaleo_core::widgets::WidgetKind::QuickNote => Self::QuickNote,
-            kaleo_core::widgets::WidgetKind::StickyNote => Self::StickyNote,
-            kaleo_core::widgets::WidgetKind::Holidays => Self::Holidays,
-            kaleo_core::widgets::WidgetKind::BreakReminder => Self::BreakReminder,
-            kaleo_core::widgets::WidgetKind::Water => Self::Water,
-            kaleo_core::widgets::WidgetKind::StandUp => Self::StandUp,
-            kaleo_core::widgets::WidgetKind::Breathing => Self::Breathing,
-            kaleo_core::widgets::WidgetKind::EyeRest => Self::EyeRest,
-            kaleo_core::widgets::WidgetKind::JsonFormatter => Self::JsonFormatter,
-            kaleo_core::widgets::WidgetKind::Base64 => Self::Base64,
-            kaleo_core::widgets::WidgetKind::Uuid => Self::Uuid,
-            kaleo_core::widgets::WidgetKind::ColourPicker => Self::ColourPicker,
-            kaleo_core::widgets::WidgetKind::ColourCodes => Self::ColourCodes,
-            kaleo_core::widgets::WidgetKind::Palette => Self::Palette,
-            kaleo_core::widgets::WidgetKind::ContrastChecker => Self::ContrastChecker,
-            kaleo_core::widgets::WidgetKind::Brightness => Self::Brightness,
-            kaleo_core::widgets::WidgetKind::WarmScreen => Self::WarmScreen,
-            kaleo_core::widgets::WidgetKind::Uptime => Self::Uptime,
-            kaleo_core::widgets::WidgetKind::NetworkSpeed => Self::NetworkSpeed,
-            kaleo_core::widgets::WidgetKind::Wifi => Self::Wifi,
-            kaleo_core::widgets::WidgetKind::Bluetooth => Self::Bluetooth,
-            kaleo_core::widgets::WidgetKind::HeadphoneBattery => Self::HeadphoneBattery,
-            kaleo_core::widgets::WidgetKind::ControllerBattery => Self::ControllerBattery,
-            kaleo_core::widgets::WidgetKind::Gpu => Self::Gpu,
-            kaleo_core::widgets::WidgetKind::GpuTemperature => Self::GpuTemperature,
-            kaleo_core::widgets::WidgetKind::DiskSpace => Self::DiskSpace,
-            kaleo_core::widgets::WidgetKind::BatteryHealth => Self::BatteryHealth,
-            kaleo_core::widgets::WidgetKind::Month => Self::Month,
-            kaleo_core::widgets::WidgetKind::QuoteOfTheDay => Self::QuoteOfTheDay,
-            kaleo_core::widgets::WidgetKind::WordOfTheDay => Self::WordOfTheDay,
-            kaleo_core::widgets::WidgetKind::MiniPlayer => Self::MiniPlayer,
-            kaleo_core::widgets::WidgetKind::Volume => Self::Volume,
-            kaleo_core::widgets::WidgetKind::AudioOutput => Self::AudioOutput,
-            kaleo_core::widgets::WidgetKind::SleepTimer => Self::SleepTimer,
-            kaleo_core::widgets::WidgetKind::RecentlyPlayed => Self::RecentlyPlayed,
-            kaleo_core::widgets::WidgetKind::Waveform => Self::Waveform,
-            kaleo_core::widgets::WidgetKind::DoNotDisturb => Self::DoNotDisturb,
-            kaleo_core::widgets::WidgetKind::SessionTimer => Self::SessionTimer,
-            kaleo_core::widgets::WidgetKind::GameLibrary => Self::GameLibrary,
-            kaleo_core::widgets::WidgetKind::DownloadQueue => Self::DownloadQueue,
-            kaleo_core::widgets::WidgetKind::Downloads => Self::Downloads,
-            kaleo_core::widgets::WidgetKind::Screenshots => Self::Screenshots,
-            kaleo_core::widgets::WidgetKind::Screenshot => Self::Screenshot,
-            kaleo_core::widgets::WidgetKind::PinnedFiles => Self::PinnedFiles,
-            kaleo_core::widgets::WidgetKind::RecentFiles => Self::RecentFiles,
-            kaleo_core::widgets::WidgetKind::QuickLauncher => Self::QuickLauncher,
-            kaleo_core::widgets::WidgetKind::Search => Self::Search,
-            kaleo_core::widgets::WidgetKind::Commands => Self::Commands,
-            kaleo_core::widgets::WidgetKind::ScreenTime => Self::ScreenTime,
-            kaleo_core::widgets::WidgetKind::GitBranch => Self::GitBranch,
-            kaleo_core::widgets::WidgetKind::DevServers => Self::DevServers,
-            kaleo_core::widgets::WidgetKind::PortMonitor => Self::PortMonitor,
-            kaleo_core::widgets::WidgetKind::ClaudeCode => Self::ClaudeCode,
-            kaleo_core::widgets::WidgetKind::ClipboardHistory => Self::ClipboardHistory,
-            kaleo_core::widgets::WidgetKind::DockerContainers => Self::DockerContainers,
-            kaleo_core::widgets::WidgetKind::Ruler => Self::Ruler,
-            kaleo_core::widgets::WidgetKind::ReferenceImage => Self::ReferenceImage,
-            kaleo_core::widgets::WidgetKind::ExportProgress => Self::ExportProgress,
-            kaleo_core::widgets::WidgetKind::Stopwatch => Self::Stopwatch,
-            kaleo_core::widgets::WidgetKind::GithubStreak => Self::GithubStreak,
-            kaleo_core::widgets::WidgetKind::GithubPulls => Self::GithubPulls,
-            kaleo_core::widgets::WidgetKind::GithubChecks => Self::GithubChecks,
-            kaleo_core::widgets::WidgetKind::GithubStars => Self::GithubStars,
-            kaleo_core::widgets::WidgetKind::LiveTimer => Self::LiveTimer,
-            kaleo_core::widgets::WidgetKind::Bitrate => Self::Bitrate,
-            kaleo_core::widgets::WidgetKind::DroppedFrames => Self::DroppedFrames,
-            kaleo_core::widgets::WidgetKind::Recording => Self::Recording,
-            kaleo_core::widgets::WidgetKind::HourlyForecast => Self::HourlyForecast,
-            kaleo_core::widgets::WidgetKind::FiveDayForecast => Self::FiveDayForecast,
-            kaleo_core::widgets::WidgetKind::UvIndex => Self::UvIndex,
-            kaleo_core::widgets::WidgetKind::Wind => Self::Wind,
-            kaleo_core::widgets::WidgetKind::ExchangeRates => Self::ExchangeRates,
-            kaleo_core::widgets::WidgetKind::CurrencyConverter => Self::CurrencyConverter,
-            kaleo_core::widgets::WidgetKind::Headlines => Self::Headlines,
-            kaleo_core::widgets::WidgetKind::RssFeed => Self::RssFeed,
-            kaleo_core::widgets::WidgetKind::ReadLater => Self::ReadLater,
-            kaleo_core::widgets::WidgetKind::CalendarToday => Self::CalendarToday,
-            kaleo_core::widgets::WidgetKind::WeekAgenda => Self::WeekAgenda,
-            kaleo_core::widgets::WidgetKind::JoinMeeting => Self::JoinMeeting,
-            kaleo_core::widgets::WidgetKind::OnThisDay => Self::OnThisDay,
-            kaleo_core::widgets::WidgetKind::Latency => Self::Latency,
-            kaleo_core::widgets::WidgetKind::BuildStatus => Self::BuildStatus,
-            kaleo_core::widgets::WidgetKind::VercelDeploys => Self::VercelDeploys,
-            kaleo_core::widgets::WidgetKind::NetlifyDeploys => Self::NetlifyDeploys,
-        }
-    }
 }
 
 /// A widget size: S 164 x 164, M 344 x 164, L 344 x 344 (DIP).
