@@ -26,7 +26,7 @@ import { VercelWidget } from "./VercelWidget";
 import { WeekAgendaWidget } from "./WeekAgendaWidget";
 import { WindWidget } from "./WindWidget";
 import type { OnlineCore } from "./core";
-import { prune } from "./keep";
+import { Picked, prune } from "./keep";
 import type { OnlineKind } from "./kinds";
 import "./icons";
 import "./tiles.css";
@@ -72,7 +72,11 @@ const FACES: Record<OnlineKind, (props: FaceProps) => ReactNode> = {
 /** An online widget's face on the desktop, for the shell's frame (Desktop.tsx). */
 export function OnlineFace({ kind, ...face }: FaceProps & { kind: OnlineKind }) {
   const Face = FACES[kind];
-  return <Face {...face} />;
+  return (
+    <Picked value={face.core.picked?.[kind]}>
+      <Face {...face} />
+    </Picked>
+  );
 }
 
 /** Forgets what removed widgets kept (a repository). */

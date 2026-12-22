@@ -199,12 +199,19 @@ function Face({ id, size, calendar, core, now: fixed }: GithubWidgetProps) {
   const finished = ended(read.runs);
   const started = time(new Date(run.startedMs ?? now));
   if (size === "M") {
+    const line = old ?? story(read, started);
     return (
       <div className="kd-on" data-size={size}>
         {head}
-        <button type="button" className="kd-on-build" title="Open it on GitHub" onClick={open}>
+        <button
+          type="button"
+          className="kd-on-build"
+          title="Open it on GitHub"
+          aria-label={`${number} on ${repo.branch}. ${line}. Open it on GitHub`}
+          onClick={open}
+        >
           <span className="kd-w-title kd-on-clip">{`${number} on ${repo.branch}`}</span>
-          <span className="kd-w-label kd-on-clip">{old ?? story(read, started)}</span>
+          <span className="kd-w-label kd-on-clip">{line}</span>
         </button>
         <div className="kd-on-recents">
           <span className="kd-w-caption kd-on-quiet">{lastWords(finished.length)}</span>
@@ -216,7 +223,13 @@ function Face({ id, size, calendar, core, now: fixed }: GithubWidgetProps) {
   return (
     <div className="kd-on" data-size={size}>
       {head}
-      <button type="button" className="kd-on-build" title="Open it on GitHub" onClick={open}>
+      <button
+        type="button"
+        className="kd-on-build"
+        title="Open it on GitHub"
+        aria-label={`${number} on ${repo.branch}, started ${started}. Open it on GitHub`}
+        onClick={open}
+      >
         <span className="kd-w-display-xl">{number}</span>
         <span className="kd-w-label kd-on-ink kd-on-clip">{`${repo.branch}, started ${started}`}</span>
       </button>
