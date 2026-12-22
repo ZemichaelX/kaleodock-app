@@ -12,6 +12,7 @@
 //!   (`src-tauri/src/online/github.rs`) hand them to the widgets.
 //! - [`obs`]: OBS' own server on this PC, [`obs_service`] and [`obs_track`]:
 //!   the four OBS widgets.
+//! - [`rates`]: the European Central Bank's exchange rates.
 //! - [`kinds`]: which widgets are here, and which are ready.
 //! - `windows`: Windows' own HTTP stack and Credential Manager.
 
@@ -27,6 +28,7 @@ pub mod obs;
 pub mod obs_service;
 pub mod obs_track;
 pub mod poll;
+pub mod rates;
 #[cfg(windows)]
 pub mod windows;
 

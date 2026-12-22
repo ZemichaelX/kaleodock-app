@@ -43,6 +43,13 @@ export const tauriOnlineCore: OnlineCore = {
     status: () => commands.obsStatus(),
     act: (action) => commands.obsAct(action),
   },
+  money: {
+    rates: async () => {
+      const reading = await commands.currencyRates();
+      return { ...reading, value: reading.value ?? null };
+    },
+    backOnline: () => commands.currencyBackOnline(),
+  },
   weather: {
     read: (latitude, longitude) => commands.readWeather(latitude, longitude),
     search: (query) => commands.searchCities(query),

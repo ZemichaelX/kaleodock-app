@@ -91,3 +91,4 @@ pub mod github;
 pub mod obs;
 #[cfg(windows)]
 mod parts;
+pub mod rates;

@@ -2,8 +2,10 @@ import type { ReactNode } from "react";
 import type { CalendarView, WidgetSize } from "../../ipc/bindings";
 import { BitrateWidget } from "./BitrateWidget";
 import { ChecksWidget } from "./ChecksWidget";
+import { CurrencyConverterWidget } from "./CurrencyConverterWidget";
 import { DaysWidget } from "./DaysWidget";
 import { DroppedFramesWidget } from "./DroppedFramesWidget";
+import { ExchangeRatesWidget } from "./ExchangeRatesWidget";
 import { HourlyWidget } from "./HourlyWidget";
 import { LiveTimerWidget } from "./LiveTimerWidget";
 import { PullsWidget } from "./PullsWidget";
@@ -15,6 +17,7 @@ import { WindWidget } from "./WindWidget";
 import type { OnlineCore } from "./core";
 import { DaysTile, HourlyTile, UvTile, WindTile } from "./forecastTiles";
 import { prune } from "./keep";
+import { CurrencyConverterTile, ExchangeRatesTile } from "./moneyTiles";
 import { BitrateTile, DroppedFramesTile, LiveTimerTile, RecordingTile } from "./obsTiles";
 import { ChecksTile, PullsTile, StarsTile, StreakTile } from "./tiles";
 import type { TileProps } from "./tiles";
@@ -82,8 +85,16 @@ export const ONLINE = {
     Face: ({ core, ...face }) => <RecordingWidget {...face} core={core.obs} takeKeyboard={core.takeKeyboard} />,
     Tile: RecordingTile,
   },
-  exchangeRates: { name: "Exchange rates" },
-  currencyConverter: { name: "Currency converter" },
+  exchangeRates: {
+    name: "Exchange rates",
+    Face: ({ core, ...face }) => <ExchangeRatesWidget {...face} core={core.money} takeKeyboard={core.takeKeyboard} />,
+    Tile: ExchangeRatesTile,
+  },
+  currencyConverter: {
+    name: "Currency converter",
+    Face: ({ core, ...face }) => <CurrencyConverterWidget {...face} core={core.money} takeKeyboard={core.takeKeyboard} />,
+    Tile: CurrencyConverterTile,
+  },
   headlines: { name: "Headlines" },
   rssFeed: { name: "RSS feed" },
   readLater: { name: "Read later" },

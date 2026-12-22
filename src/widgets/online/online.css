@@ -1194,3 +1194,145 @@
 .kd-on-dial-arrow > path:first-child {
   stroke-linecap: round;
 }
+
+/* The currency widgets (ECB): Exchange rates 289:30690, Currency converter
+   213:2142. */
+.kd-on-stack[data-gap="8"] {
+  gap: 8px;
+}
+
+.kd-on-currency {
+  justify-content: flex-start;
+}
+
+.kd-on-currency > :first-child {
+  flex: 0 0 28px;
+}
+
+.kd-on-currency > .kd-icon {
+  margin-left: auto;
+}
+
+.kd-on-moved {
+  flex: none;
+  color: var(--kd-ink-primary);
+}
+
+.kd-on-moved[data-tone-ink="up"] {
+  color: var(--kd-state-up);
+}
+
+.kd-on-moved[data-tone-ink="down"] {
+  color: var(--kd-state-down);
+}
+
+.kd-on-rate > .kd-w-label:first-child {
+  flex: 0 0 34px;
+}
+
+.kd-on-rate > .kd-w-display-s {
+  color: var(--kd-ink-primary);
+}
+
+.kd-on-rate > :last-child {
+  margin-left: auto;
+}
+
+/* A well with a currency at one end and an amount at the other. */
+.kd-on-sum {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  min-height: 32px;
+  padding: 0 12px;
+  border: none;
+  border-radius: var(--kd-radius-inner);
+  background: var(--kd-fill-well);
+  color: var(--kd-ink-primary);
+  text-align: start;
+  cursor: default;
+}
+
+.kd-on-sum[data-tall] {
+  height: 44px;
+}
+
+.kd-on-sum > .kd-on-change {
+  flex: 0 1 auto;
+}
+
+.kd-on-sum > :last-child {
+  flex: none;
+}
+
+button.kd-on-sum:hover {
+  background: var(--kd-fill-well-strong);
+}
+
+button.kd-on-sum:focus-visible,
+.kd-on-rate:focus-visible {
+  outline: 2px solid var(--kd-accent-mark);
+  outline-offset: 1px;
+}
+
+.kd-on-currency-name {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0;
+  min-width: 0;
+}
+
+.kd-on-currency-name > .kd-w-title {
+  margin: 0;
+  color: var(--kd-ink-primary);
+}
+
+.kd-on-currency-name > * {
+  max-width: 100%;
+}
+
+.kd-on-amount {
+  color: var(--kd-ink-primary);
+}
+
+/* Room for a comma's tail, which a field cuts off. */
+input.kd-on-amount[class*="kd-w-display"] {
+  height: 24px;
+  margin: -6px 0;
+  text-box: normal;
+}
+
+.kd-on-head > .kd-on-tabs:first-child {
+  margin-left: 0;
+}
+
+.kd-on-sum > .kd-on-amount:last-child {
+  text-align: end;
+}
+
+.kd-on-convert-s {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.kd-on-convert-s .kd-on-amount {
+  color: var(--kd-ink-secondary);
+}
+
+.kd-on-convert-m {
+  display: flex;
+  flex: 1 0 0;
+  align-items: center;
+  gap: 8px;
+}
+
+.kd-on-convert-m > .kd-on-sum {
+  flex: 1 0 0;
+  height: 48px;
+}

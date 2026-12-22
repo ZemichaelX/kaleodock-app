@@ -50,6 +50,8 @@ pub const fn ready(kind: WidgetKind) -> bool {
             | K::Bitrate
             | K::DroppedFrames
             | K::Recording
+            | K::ExchangeRates
+            | K::CurrencyConverter
             | K::HourlyForecast
             | K::FiveDayForecast
             | K::UvIndex

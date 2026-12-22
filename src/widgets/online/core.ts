@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { OnlineHealth } from "../../ipc/bindings";
 import type { GithubCore } from "./github";
+import type { MoneyCore } from "./money";
 import type { ObsCore } from "./obs";
 import type { WeatherCore } from "../WeatherWidget";
 
@@ -8,6 +9,7 @@ import type { WeatherCore } from "../WeatherWidget";
 export interface OnlineCore {
   github: GithubCore;
   obs: ObsCore;
+  money: MoneyCore;
   weather: WeatherCore;
   /** The widgets window takes the keyboard, so a field gets the typing. */
   takeKeyboard: () => void;
