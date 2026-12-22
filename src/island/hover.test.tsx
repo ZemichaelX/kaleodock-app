@@ -537,7 +537,19 @@ describe("Island hover words", () => {
     allDay: false,
     location: null,
     notes: null,
+    link: null,
+    guests: [],
   };
+
+  it("takes the calendar's own link for the call first", () => {
+    expect(
+      meetingLink({ ...event, link: "https://meet.example.com/own", location: "https://meet.example.com/place" }),
+    ).toBe("https://meet.example.com/own");
+    // Only an https address is a link to join.
+    expect(meetingLink({ ...event, link: "tel:+15550100", location: "https://meet.example.com/place" })).toBe(
+      "https://meet.example.com/place",
+    );
+  });
 
   it("finds a meeting's link in the place, then in the notes", () => {
     expect(meetingLink(event)).toBeNull();
