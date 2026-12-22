@@ -9,6 +9,7 @@ const base: WidgetsView = {
   items: [{ id: 1, kind: "date", size: "M", x: 600, y: 24 }],
   calendar: { locale: "en-GB", firstDay: 0, firstWeek: 2, hour12: false },
   dock: [],
+  held: [],
 };
 
 function fakeCore(view: WidgetsView) {
@@ -156,4 +157,13 @@ describe("Desktop widgets", () => {
     expect(sizes).toEqual(["S", "M", "L"]);
     expect(screen.getByText(/days? left this year|the last day of the year/)).toBeTruthy();
   });
+});
+
+it("keeps what a widget held back in this build chose, and forgets a removed one's", async () => {
+  window.localStorage.setItem("kaleo.online.2", '{"site":"held"}');
+  window.localStorage.setItem("kaleo.online.3", '{"site":"removed"}');
+  await mounted({ ...base, held: [2] });
+  expect(window.localStorage.getItem("kaleo.online.2")).toBe('{"site":"held"}');
+  expect(window.localStorage.getItem("kaleo.online.3")).toBeNull();
+  window.localStorage.clear();
 });

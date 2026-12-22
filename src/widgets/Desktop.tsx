@@ -115,7 +115,7 @@ export function Desktop({ core }: { core: WidgetsCore }) {
   useEffect(() => {
     if (view) {
       pruneLocal(view.items);
-      pruneOnline(view.items);
+      pruneOnline(view.items, view.held);
       prune(view.items.filter((item) => item.kind === "stopwatch").map((item) => item.id));
       pruneFocus(view.items.filter((item) => item.kind === "focus").map((item) => item.id));
       pruneWeather(view.items.filter((item) => item.kind === "weather").map((item) => item.id));

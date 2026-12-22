@@ -34,6 +34,8 @@ const SHADOW_BOTTOM: i32 = 44;
 #[derive(Default)]
 struct State {
     app: Option<AppHandle>,
+    /// As it is saved, with what this build holds back: changes and saves
+    /// go by it, drawing by `layout.shown()`.
     layout: WidgetLayout,
     /// The work area in physical pixels, and its scale.
     area: Option<(Rect, f64)>,
@@ -54,7 +56,8 @@ fn with<T>(work: impl FnOnce(&mut State) -> T) -> Option<T> {
 
 /// Takes the saved widgets. The window comes once the dock is placed.
 pub fn start(app: &AppHandle, layout: WidgetLayout) {
-    info!(widgets = layout.items.len(), "widgets: loaded");
+    let held = layout.held().len();
+    info!(widgets = layout.items.len() - held, held, "widgets: loaded");
     with(|state| {
         state.app = Some(app.clone());
         state.layout = layout;
@@ -115,21 +118,24 @@ fn read_calendar() -> CalendarView {
 
 /// What the page draws.
 pub fn view() -> Option<WidgetsView> {
-    with(|state| WidgetsView {
-        items: state
-            .layout
-            .items
-            .iter()
-            .map(|item| WidgetView {
-                id: item.id,
-                kind: item.kind.into(),
-                size: item.size.into(),
-                x: item.x,
-                y: item.y,
-            })
-            .collect(),
-        calendar: state.calendar.clone().unwrap_or_else(read_calendar),
-        dock: state.layout.dock.clone(),
+    with(|state| {
+        let shown = state.layout.shown();
+        WidgetsView {
+            items: shown
+                .items
+                .iter()
+                .map(|item| WidgetView {
+                    id: item.id,
+                    kind: item.kind.into(),
+                    size: item.size.into(),
+                    x: item.x,
+                    y: item.y,
+                })
+                .collect(),
+            calendar: state.calendar.clone().unwrap_or_else(read_calendar),
+            dock: shown.dock,
+            held: state.layout.held(),
+        }
     })
 }
 
@@ -339,7 +345,7 @@ fn refresh() {
     let Some((Some(app), empty, hwnd, area)) = with(|state| {
         (
             state.app.clone(),
-            state.layout.items.is_empty(),
+            state.layout.shown().items.is_empty(),
             state.hwnd,
             state.area,
         )
@@ -453,6 +459,7 @@ fn clip() {
         let (_, scale) = state.area?;
         let parts = state
             .layout
+            .shown()
             .items
             .iter()
             .map(|item| {

@@ -76,6 +76,6 @@ export function OnlineFace({ kind, ...face }: FaceProps & { kind: OnlineKind }) 
 }
 
 /** Forgets what removed widgets kept (a repository). */
-export function pruneOnline(items: readonly { id: number }[]): void {
-  prune(items.map((item) => item.id));
+export function pruneOnline(items: readonly { id: number }[], held: readonly number[]): void {
+  prune([...items.map((item) => item.id), ...held]);
 }

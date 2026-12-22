@@ -1462,6 +1462,8 @@ pub struct WidgetsView {
     pub calendar: CalendarView,
     /// Widgets pinned to the dock, by id, left to right.
     pub dock: Vec<u32>,
+    /// Saved widgets this build doesn't draw, by id: what they keep stays.
+    pub held: Vec<u32>,
 }
 
 /// The desktop's widgets changed (one added, moved, resized or removed),

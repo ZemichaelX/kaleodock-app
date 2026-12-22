@@ -354,7 +354,9 @@ pub struct PlacedWidget {
     pub y: i32,
 }
 
-/// The desktop's widgets, back to front.
+/// The desktop's widgets, back to front, as they are saved. It can hold
+/// kinds this build doesn't offer: they stay in it untouched, so they come
+/// back in a build that does. [`WidgetLayout::shown`] is what is drawn.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct WidgetLayout {
@@ -372,10 +374,44 @@ pub const EDGE: i32 = 24;
 pub const GAP: i32 = 16;
 
 impl WidgetLayout {
-    /// Whether a widget of `kind` is out.
+    /// The layout without the widgets this build holds back, on the desktop
+    /// and in the dock. For drawing only: saving it would lose them.
+    #[must_use]
+    pub fn shown(&self) -> Self {
+        self.shown_with(netlify_client())
+    }
+
+    fn shown_with(&self, netlify_client: Option<&str>) -> Self {
+        let held = |id: &u32| {
+            self.items
+                .iter()
+                .any(|item| item.id == *id && !item.kind.offered_with(netlify_client))
+        };
+        Self {
+            items: self
+                .items
+                .iter()
+                .filter(|item| !held(&item.id))
+                .copied()
+                .collect(),
+            dock: self.dock.iter().filter(|id| !held(id)).copied().collect(),
+        }
+    }
+
+    /// The widgets this build holds back, by id.
+    #[must_use]
+    pub fn held(&self) -> Vec<u32> {
+        self.items
+            .iter()
+            .filter(|item| !item.kind.offered())
+            .map(|item| item.id)
+            .collect()
+    }
+
+    /// Whether a widget of `kind` is out. One held back isn't.
     #[must_use]
     pub fn has(&self, kind: WidgetKind) -> bool {
-        self.items.iter().any(|item| item.kind == kind)
+        kind.offered() && self.items.iter().any(|item| item.kind == kind)
     }
 
     /// Puts a new widget out at `size` in the first free place from the
@@ -412,6 +448,7 @@ impl WidgetLayout {
                 let blocking = self
                     .items
                     .iter()
+                    .filter(|item| item.kind.offered())
                     .find(|item| overlaps(item, x, y, width, height));
                 match blocking {
                     None => return Some((x, y)),
@@ -503,10 +540,11 @@ impl WidgetLayout {
     }
 
     /// Brings every widget back onto a work area that got smaller (a new
-    /// resolution, a larger dock). Returns whether any moved.
+    /// resolution, a larger dock). Returns whether any moved. One held back
+    /// keeps its place until a build draws it.
     pub fn fit(&mut self, area: (i32, i32)) -> bool {
         let mut moved = false;
-        for item in &mut self.items {
+        for item in self.items.iter_mut().filter(|item| item.kind.offered()) {
             let (x, y) = clamp(item.x, item.y, item.size, area);
             if (x, y) != (item.x, item.y) {
                 (item.x, item.y) = (x, y);
@@ -789,6 +827,92 @@ mod tests {
         for kind in WidgetKind::ALL {
             assert_eq!(kind.offered(), kind.offered_with(netlify_client()));
         }
+    }
+
+    /// A saved layout with both deploy widgets: Vercel's on the desktop,
+    /// Netlify's in the dock too, between two others.
+    fn with_deploys() -> WidgetLayout {
+        serde_json::from_value(serde_json::json!({
+            "items": [
+                { "id": 1, "kind": "cpu", "size": "S", "x": 1732, "y": 24 },
+                { "id": 2, "kind": "vercelDeploys", "size": "M", "x": 1552, "y": 204 },
+                { "id": 3, "kind": "netlifyDeploys", "size": "S", "x": 1732, "y": 384 },
+                { "id": 4, "kind": "weather", "size": "S", "x": 1732, "y": 564 },
+                { "id": 9, "kind": "vercelDeploys", "size": "S", "x": 1732, "y": 900 },
+            ],
+            "dock": [1, 3, 4],
+        }))
+        .unwrap_or_default()
+    }
+
+    #[test]
+    fn a_saved_widget_that_is_held_back_isnt_drawn_and_leaves_no_gap() {
+        let layout = with_deploys();
+        let drawn = |client: Option<&str>| {
+            let shown = layout.shown_with(client);
+            let ids: Vec<u32> = shown.items.iter().map(|item| item.id).collect();
+            for item in &shown.items {
+                assert!(layout.items.contains(item), "the others keep their places");
+            }
+            (ids, shown.dock)
+        };
+        assert_eq!(drawn(None), (vec![1, 4], vec![1, 4]));
+        assert_eq!(drawn(Some("")), (vec![1, 4], vec![1, 4]));
+        assert_eq!(drawn(Some("an-id")), (vec![1, 3, 4], vec![1, 3, 4]));
+
+        // This build goes by the ID it was made with.
+        let netlify = WidgetKind::NetlifyDeploys.offered();
+        assert_eq!(layout.shown(), layout.shown_with(netlify_client()));
+        assert_eq!(layout.has(WidgetKind::NetlifyDeploys), netlify);
+        assert!(!layout.has(WidgetKind::VercelDeploys));
+        assert_eq!(
+            layout.held(),
+            if netlify { vec![2, 9] } else { vec![2, 3, 9] }
+        );
+    }
+
+    #[test]
+    fn every_change_saves_what_is_held_back_as_it_was() {
+        type Change = fn(&mut WidgetLayout) -> bool;
+        let before = with_deploys();
+        let held = |layout: &WidgetLayout| -> Vec<PlacedWidget> {
+            let ids = before.held();
+            let items = layout.items.iter();
+            items
+                .filter(|item| ids.contains(&item.id))
+                .copied()
+                .collect()
+        };
+        let changes: [(&str, Change); 8] = [
+            ("move", |layout| layout.move_to(1, 100, 100, AREA)),
+            ("add", |layout| {
+                // Never the id of one held back, though none higher is drawn.
+                layout.add(WidgetKind::Date, WidgetSize::S, AREA) == 10
+            }),
+            ("remove", |layout| layout.remove(4)),
+            ("resize", |layout| layout.resize(1, WidgetSize::L, AREA)),
+            ("pin", |layout| layout.unpin(4) && layout.pin(4)),
+            ("unpin", |layout| layout.unpin(1)),
+            ("tidy", |layout| !layout.tidy_dock()),
+            ("fit", |layout| layout.fit((1280, 680))),
+        ];
+        for (name, change) in changes {
+            let mut layout = with_deploys();
+            assert!(change(&mut layout), "{name}");
+            let file = serde_json::to_string(&layout).unwrap_or_default();
+            let saved: WidgetLayout = serde_json::from_str(&file).unwrap_or_default();
+            assert_eq!(held(&saved), held(&before), "{name}");
+            assert!(saved.docked(3), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_new_widget_can_take_the_place_of_one_held_back() {
+        let mut layout = WidgetLayout::default();
+        layout.add(WidgetKind::VercelDeploys, WidgetSize::S, AREA);
+        layout.add(WidgetKind::Date, WidgetSize::S, AREA);
+        let places: Vec<_> = layout.items.iter().map(|item| (item.x, item.y)).collect();
+        assert_eq!(places[0], places[1]);
     }
 
     #[test]

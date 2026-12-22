@@ -205,7 +205,7 @@ describe("the readings", () => {
     draw("githubChecks", "S", core, 12);
     expect(await screen.findByText("CI, trunk")).toBeTruthy();
     // Forgotten with the widget.
-    pruneOnline([]);
+    pruneOnline([], []);
     expect(window.localStorage.length).toBe(0);
   });
 

@@ -3458,6 +3458,8 @@ export type WidgetsView = {
 	calendar: CalendarView,
 	/**  Widgets pinned to the dock, by id, left to right. */
 	dock: number[],
+	/**  Saved widgets this build doesn't draw, by id: what they keep stays. */
+	held: number[],
 };
 
 /**

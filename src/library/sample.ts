@@ -308,6 +308,7 @@ export function sampleDock(
         items: [{ id: PREVIEW_ID, kind, size: "M", x: 0, y: 0 }],
         calendar,
         dock: [PREVIEW_ID],
+        held: [],
       }),
     onWidgets: unheard,
     openMenu: () => Promise.resolve(),
