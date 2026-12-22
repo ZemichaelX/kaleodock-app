@@ -9,6 +9,9 @@ import type {
 } from "../ipc/bindings";
 import { localesOf } from "../tray/clock";
 import { useReading } from "./useReading";
+
+/** A reading that takes no argument: nothing to put together. */
+const same = (arg: null): null => arg;
 import { useToday } from "./useToday";
 import type { Day } from "./calendar";
 
@@ -232,7 +235,7 @@ export function RecycleBinWidget({
   reading: fixed,
   today: fixedToday,
 }: RecycleBinWidgetProps) {
-  const view = useReading(core.read, fixed);
+  const view = useReading(core.read, null, same, fixed);
   const sizes = useSizes(locale);
   const today = useToday(fixedToday);
   const deletedText = useDeletedText(locale, today);
