@@ -48,6 +48,27 @@
 # bench's page-stats, each page's JavaScript heap, elements and Tauri
 # listeners are tabled from the dock's log, to tell growth in our pages
 # from growth inside WebView2.
+#
+# One bench run is judged: `recycle-at-threshold[=MB]` (the long runs that
+# prove the page process recycle, recycle.rs). The bench recycles the page
+# process whenever it has grown MB (20 if not given) past where it
+# settled, seen or not, so the run shows a sawtooth instead of a rise. Each
+# recycle and each settled value is read from the dock's log. It fails
+# unless:
+#   - at least one recycle happened, and none was skipped once begun (an
+#     old page process that stayed);
+#   - every reading of the whole tree stays under the budget, as above;
+#   - after each recycle the page process settles again (its reading 10
+#     minutes on, the same age as the first) within -BackWithinMB (3 MB) of
+#     where it first settled: the recycle gives the growth back instead of
+#     a floor that ratchets up. 3 MB is well under the 20 MB the rule
+#     recycles at, and above the wobble of one reading of a settled page
+#     process (the 5.5-hour idle runs moved 3.4 MB in all);
+#   - over the last third, the tree less its page process passes the long
+#     runs' 7-day rule (that part has no sawtooth), and the page process
+#     itself never reads above where it first settled plus MB plus 5 MB
+#     (the settle tolerance and up to a minute's growth between the bench's
+#     looks): together they bound the tree, sawtooth and all.
 param(
     [Parameter(Mandatory)] [string]$Installer,
     [Parameter(Mandatory)] [ValidateSet('idle', 'active', 'probe-control-center', 'probe-previews', 'probe-menu', 'probe-memory-level', 'probe-uia', 'probe-uia-collected')] [string]$Mode,
@@ -60,7 +81,8 @@ param(
     [string]$BenchDir = '',
     [string]$Bench = '',
     [switch]$LongRun,
-    [int]$DaysAhead = 7
+    [int]$DaysAhead = 7,
+    [double]$BackWithinMB = 3
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\Kaleo.ps1"
@@ -260,6 +282,7 @@ Start-Sleep -Seconds 2
 $logStart = Get-LogLength
 $run = Start-Dock $dock $Bench
 $clock = [Diagnostics.Stopwatch]::StartNew()
+$clockUtc = [DateTime]::UtcNow
 $samples = [System.Collections.Generic.List[object]]::new()
 $inUse = [System.Collections.Generic.List[object]]::new()
 # In use: the pointer on the dock and the Control Center open, read 2 s on.
@@ -359,6 +382,94 @@ if ($LongRun) {
     $longLine = "Last third ($JudgeMinutes minutes, $($last.Count) readings), against $DaysAhead days:`n`n$longLine"
 }
 
+# The recycle runs (bench recycle-at-threshold): every recycle and settled
+# value from the log, judged as the header says.
+$recycleRun = $BenchDir -and ($Bench -split ',' | Where-Object { $_ -match '^recycle-at-threshold(=\d+)?$' })
+$recycleLine = ''
+$recycleFailed = @()
+if ($recycleRun) {
+    $thresholdMB = 20
+    foreach ($part in $Bench -split ',') { if ($part -match '^recycle-at-threshold=(\d+)$') { $thresholdMB = [double]$Matches[1] } }
+    $renderer = 'webview2 renderer'
+    # A log line's time as the run's minute, on the readings' scale.
+    function Get-LogMinute([string]$Line) {
+        $stamp = ($Line.Trim() -split '\s+', 2)[0]
+        $at = [DateTimeOffset]::MinValue
+        if (-not [DateTimeOffset]::TryParse($stamp, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::AssumeUniversal, [ref]$at)) { return -1 }
+        return [math]::Round((($at.UtcDateTime - $clockUtc).TotalSeconds - 30) / 60, 1)
+    }
+    $events = foreach ($line in ((Read-LogSince $logStart) -split "`n")) {
+        if ($line -match 'memory: page process settled at ([\d.]+) MB') {
+            [pscustomobject]@{ Kind = 'settled'; Minute = Get-LogMinute $line; MB = [double]$Matches[1]; After = '' }
+        } elseif ($line -match 'memory: recycled page process before=([\d.]+) MB after=([\d.]+|unread) MB ms=(\d+)') {
+            [pscustomobject]@{ Kind = 'recycled'; Minute = Get-LogMinute $line; MB = [double]$Matches[1]; After = $Matches[2]; Ms = [int]$Matches[3] }
+        } elseif ($line -match 'memory: recycle skipped \((the old page process stayed[^)]*|the page process can.t be watched)\)') {
+            [pscustomobject]@{ Kind = 'failed'; Minute = Get-LogMinute $line; MB = 0; After = $Matches[1] }
+        }
+    }
+    $events = @($events)
+    $firstSettled = @($events | Where-Object Kind -eq 'settled' | Select-Object -First 1)
+    $recycles = [Collections.Generic.List[object]]::new()
+    for ($i = 0; $i -lt $events.Count; $i++) {
+        if ($events[$i].Kind -ne 'recycled') { continue }
+        $next = @($events[($i + 1)..($events.Count)] | Where-Object { $_ -and $_.Kind -in @('settled', 'recycled') } | Select-Object -First 1)
+        $again = if ($next.Count -and $next[0].Kind -eq 'settled') { $next[0].MB } else { $null }
+        $result = if ($null -eq $again) { 'not judged: the run ended before it settled again' }
+            elseif ($firstSettled.Count -and $again - $firstSettled[0].MB -le $BackWithinMB) { 'ok' }
+            else { "settled again at $again MB, more than $BackWithinMB MB over the first" }
+        $recycles.Add([pscustomobject]@{ Minute = $events[$i].Minute; Before = $events[$i].MB; After = $events[$i].After; Ms = $events[$i].Ms; Again = $again; Result = $result })
+    }
+    $failedRecycles = @($events | Where-Object Kind -eq 'failed')
+    $judgedRecycles = @($recycles | Where-Object { $null -ne $_.Again })
+    if ($firstSettled.Count -eq 0) { $recycleFailed += 'the page process never settled (no settled line in the log)' }
+    if ($recycles.Count -eq 0) { $recycleFailed += "no recycle in $Minutes minutes at $thresholdMB MB over settled" }
+    elseif ($judgedRecycles.Count -eq 0) { $recycleFailed += 'no recycle settled again before the end' }
+    $recycleFailed += @($recycles | Where-Object { $_.Result -notin @('ok', 'not judged: the run ended before it settled again') } | ForEach-Object { "recycle at minute $($_.Minute): $($_.Result)" })
+    $recycleFailed += @($failedRecycles | ForEach-Object { "recycle at minute $($_.Minute) skipped once begun: $($_.After)" })
+
+    # The last third, sawtooth and all: the tree less its page process
+    # against the long runs' 7-day rule, the page process against its
+    # ceiling.
+    $lastReading = $last[$last.Count - 1]
+    $daysMinutes = $DaysAhead * 24 * 60
+    $trendLines = @()
+    foreach ($measure in @(@{ Name = 'private memory'; Field = 'CommitMB' }, @{ Name = 'private working set'; Field = 'PrivateWsMB' })) {
+        $rest = [double[]]@($last | ForEach-Object { $_.($measure.Field) - (Get-RoleMB $_ $renderer $measure.Field) })
+        $fit = Get-SlopeFit $x $rest
+        $allowed = [math]::Max(0, $BudgetMB - $lastReading.($measure.Field)) / $daysMinutes
+        $line = "the tree less its page process, $($measure.Name): $('{0:+0.0000;-0.0000;0}' -f $fit.Slope) MB a minute, error $('{0:0.0000}' -f $fit.Error); allowed $('{0:0.0000}' -f $allowed)"
+        if ($fit.Slope - 2 * $fit.Error -gt $allowed) { $recycleFailed += $line; $line += ': **rising**' } else { $line += ': held' }
+        $trendLines += "- $line"
+    }
+    if ($firstSettled.Count) {
+        $ceiling = $firstSettled[0].MB + $thresholdMB + 5
+        $afterSettle = @($samples | Where-Object { ($_.AtSeconds - 30) / 60 -ge $firstSettled[0].Minute })
+        $peaks = @($afterSettle | ForEach-Object { [pscustomobject]@{ Minute = [math]::Round(($_.AtSeconds - 30) / 60); MB = Get-RoleMB $_ $renderer 'CommitMB' } })
+        $high = $peaks | Sort-Object MB -Descending | Select-Object -First 1
+        $overCeiling = @($peaks | Where-Object MB -gt $ceiling)
+        $line = "the page process: highest reading $($high.MB) MB at minute $($high.Minute), ceiling $ceiling MB (first settled $($firstSettled[0].MB) + $thresholdMB + 5)"
+        if ($overCeiling.Count) {
+            $recycleFailed += "$line; over it at minute $(($overCeiling | ForEach-Object { $_.Minute }) -join ', ')"
+            $line += ': **over**'
+        } else { $line += ': held' }
+        $trendLines += "- $line"
+    }
+    $recycleRows = $recycles | ForEach-Object { "| $($_.Minute) | $($_.Before) | $($_.After) | $($_.Ms) | $(if ($null -ne $_.Again) { $_.Again } else { '' }) | $($_.Result) |" }
+    $firstText = if ($firstSettled.Count) { "$($firstSettled[0].MB) MB at minute $($firstSettled[0].Minute)" } else { 'never' }
+    $recycleLine = @"
+Recycles at $thresholdMB MB over settled (bench). The page process first settled at $firstText. Each recycle's page process before, 3 s after, and where it settled again 10 minutes on (within $BackWithinMB MB of the first):
+
+| Minute | Before MB | After MB | Took ms | Settled again MB | Result |
+|---|---|---|---|---|---|
+$($recycleRows -join "`n")
+
+Last third, the sawtooth taken into account:
+
+$($trendLines -join "`n")
+
+"@
+}
+
 # What each process holds: handles, threads, GDI and USER objects, at the
 # first reading, at 10 minutes and at the end.
 $objectMarks = @($samples | Where-Object { (([math]::Round(($_.AtSeconds - 30) / 60)) -in @(0, 10)) }) + @($samples[$samples.Count - 1])
@@ -431,6 +542,7 @@ $($commitRows -join "`n")
 Last $JudgeMinutes minutes: private working set $('{0:+0.000;-0.000;0}' -f $wsSlope) MB a minute, committed $('{0:+0.000;-0.000;0}' -f $commitSlope) MB a minute (limit +$MaxSlopeMBPerMinute): **$verdict**. Most growth: $($most.Role) ($('{0:+0.000;-0.000;0}' -f $most.WsSlope) WS, $('{0:+0.000;-0.000;0}' -f $most.CommitSlope) commit MB a minute).
 
 $longLine
+$recycleLine
 $objectTable
 
 $pageTable
@@ -455,6 +567,13 @@ if ($Mode -eq 'active' -and $script:done -gt 0) {
 }
 # A probe finds what grows and a bench run what an option saves; only the
 # hour-long runs of the shipped build are judged.
+if ($recycleRun) {
+    if ($over.Count) {
+        throw "the dock's process tree went over $BudgetMB MB: $(($over | ForEach-Object { "$($_.When): private $($_.CommitMB), private WS $($_.PrivateWsMB)" }) -join '; ')"
+    }
+    if ($recycleFailed.Count) { throw "the recycle run failed: $($recycleFailed -join '; ')" }
+    return
+}
 if (-not $judged) { return }
 if ($over.Count) {
     throw "the dock's process tree went over $BudgetMB MB: $(($over | ForEach-Object { "$($_.When): private $($_.CommitMB), private WS $($_.PrivateWsMB)" }) -join '; ')"

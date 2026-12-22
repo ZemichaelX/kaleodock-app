@@ -3,56 +3,145 @@
 //!
 //! Every page shares one renderer process, and its committed memory grows
 //! inside WebView2 over hours (measured: 31 to 55 MB in 5.5 hours of use);
-//! the Low memory target trims its working set, not that. So when the
-//! session locks or the display goes off, stays so for
-//! [`plan::HIDDEN_FOR`], nothing is open on the dock, and the process has
+//! the Low memory target trims its working set, not that. So when nobody
+//! can see the dock (the rules in [`plan`]: the screen dark for
+//! [`plan::HIDDEN_FOR`], or the dock covered and the PC untouched for
+//! [`plan::QUIET_FOR`]), nothing is open on the dock, and the process has
 //! grown [`plan::RECYCLE_ABOVE`] past where it settled, every page goes to
 //! `about:blank`. The old process then holds no page and exits; each page
 //! loads again in a new one and asks the core for its state, as on any
 //! load. Windows stay shown or hidden as they were.
 //!
-//! Nothing here polls: the screen's changes are window messages, the old
-//! process's exit is a kernel wait, and the settled value is read once,
-//! [`plan::SETTLE_AFTER`] after start or a recycle. Whatever fails, every
-//! page that left is sent back, and the recycle is logged as skipped.
+//! If the dock comes back in sight meanwhile, the recycle still finishes
+//! (the old process usually exits within [`plan::SEEN_GRACE`]), and what
+//! shows is only what the reloading page draws: the blank page draws
+//! nothing, and the dock's shadow, a window of its own, stays hidden until
+//! the dock page reports a frame drawn (`dock::pages_reloading`).
+//!
+//! Nothing here polls: the sight's changes are window messages, the old
+//! process's exit is a kernel wait, the settled value is read once,
+//! [`plan::SETTLE_AFTER`] after start or a recycle, and while the dock
+//! stays out of sight a look is a one-off timer, never sooner than
+//! [`plan::LOOK_AGAIN_AFTER`] after the last. Whatever fails, every page
+//! that left is sent back, and the recycle is logged as skipped.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use kaleo_core::recycle::{self as plan, Decision, Held, Screen};
+use kaleo_core::recycle::{self as plan, Change, Decision, Held, Lasted, Overrides, Sight};
 use tauri::{AppHandle, Manager, Url};
 use tokio::sync::{mpsc, oneshot};
 use tracing::{info, warn};
 
-/// Whether anyone can see the dock, as Windows last said.
-static SCREEN: Mutex<Screen> = Mutex::new(Screen {
-    locked: false,
-    display_off: false,
+/// Whether anyone can see the dock, as Windows and the app last said, and
+/// since when.
+struct Watch {
+    sight: Sight,
+    dark_since: Option<Instant>,
+    covered_since: Option<Instant>,
+}
+
+static WATCH: Mutex<Watch> = Mutex::new(Watch {
+    sight: Sight {
+        locked: false,
+        display_off: false,
+        fullscreen: false,
+        dock_hidden: false,
+    },
+    dark_since: None,
+    covered_since: None,
 });
-/// Bumped whenever the screen hides or comes back, so a pending start can
-/// tell it is stale.
+/// Bumped whenever the dock goes dark, covered or back in sight, so a
+/// pending look can tell it is stale.
 static GENERATION: AtomicU64 = AtomicU64::new(0);
 /// The page process's committed bytes once it settled. 0: not yet.
 static SETTLED: AtomicU64 = AtomicU64::new(0);
 /// A recycle is under way.
 static RUNNING: AtomicBool = AtomicBool::new(false);
-/// While the pages are blank: tells the recycle the screen came back.
+/// While the pages are blank: tells the recycle the dock is back in sight.
 static BACK: Mutex<Option<mpsc::UnboundedSender<Ended>>> = Mutex::new(None);
 /// The pages that went blank and where each was, until they load again.
 /// Main thread.
 static LEFT: Mutex<Vec<(String, Url)>> = Mutex::new(Vec::new());
+/// The bench's cue: Windows' last input counts as [`plan::QUIET_FOR`] ago
+/// until the dock is back in sight.
+#[cfg(feature = "bench")]
+static BENCH_IDLE: AtomicBool = AtomicBool::new(false);
 
 /// How long a main-thread step may take before the recycle gives up on it.
 const UI_WAIT: Duration = Duration::from_secs(2);
 /// How long the new page process gets before its memory is read.
 const AFTER_WAIT: Duration = Duration::from_secs(3);
 
-/// Why the wait for the old process ended.
+/// What the wait for the old process heard.
 #[derive(Debug, Clone, Copy)]
 enum Ended {
     Gone,
-    ScreenBack,
+    Seen,
+}
+
+impl Watch {
+    /// Starts or ends the clocks for what `before` became.
+    fn mark(&mut self, before: Sight, now: Instant) {
+        if !self.sight.dark() {
+            self.dark_since = None;
+        } else if !before.dark() {
+            self.dark_since = Some(now);
+        }
+        if !self.sight.covered() {
+            self.covered_since = None;
+        } else if !before.covered() {
+            self.covered_since = Some(now);
+        }
+    }
+
+    fn lasted(&self, now: Instant) -> Lasted {
+        let since = |at: Option<Instant>| at.map_or(Duration::ZERO, |at| now.duration_since(at));
+        Lasted {
+            dark: since(self.dark_since),
+            covered: since(self.covered_since),
+            idle: input_idle(),
+        }
+    }
+}
+
+fn watch() -> MutexGuard<'static, Watch> {
+    WATCH.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The sight now and how long each part of it has lasted.
+fn sight_now() -> (Sight, Lasted) {
+    let watch = watch();
+    (watch.sight, watch.lasted(Instant::now()))
+}
+
+/// How long since Windows heard any input in this session, the dock's
+/// included. Read when a look wakes, never on a timer of its own. Zero if
+/// Windows doesn't say: then the PC counts as in use.
+fn input_idle() -> Duration {
+    use windows::Win32::System::SystemInformation::GetTickCount;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
+
+    let mut info = LASTINPUTINFO {
+        cbSize: u32::try_from(size_of::<LASTINPUTINFO>()).unwrap_or(0),
+        dwTime: 0,
+    };
+    // SAFETY: `info` is a local LASTINPUTINFO with its size set, as the call
+    // requires.
+    let read = unsafe { GetLastInputInfo(&raw mut info) }.as_bool();
+    // SAFETY: takes no arguments.
+    let now = unsafe { GetTickCount() };
+    let idle = if read {
+        plan::idle_for(now, info.dwTime)
+    } else {
+        Duration::ZERO
+    };
+    #[cfg(feature = "bench")]
+    if BENCH_IDLE.load(Ordering::SeqCst) {
+        return idle.max(plan::QUIET_FOR);
+    }
+    idle
 }
 
 /// Reads the settled value [`plan::SETTLE_AFTER`] from now.
@@ -69,67 +158,160 @@ pub fn start(app: &AppHandle) {
     });
 }
 
-/// Windows said the session locked or unlocked, or the display went off
-/// or on (`None`: that one didn't change). Any thread.
-pub fn screen_changed(app: &AppHandle, locked: Option<bool>, display_on: Option<bool>) {
-    let (before, after) = {
-        let mut screen = SCREEN.lock().unwrap_or_else(PoisonError::into_inner);
-        let before = *screen;
-        if let Some(locked) = locked {
-            screen.locked = locked;
-        }
-        if let Some(on) = display_on {
-            screen.display_off = !on;
-        }
-        (before, *screen)
+/// Windows or the app said something about whether the dock can be seen:
+/// the session locked or unlocked, the display went off or on, a
+/// full-screen app opened or closed in front of the dock, or the app hid
+/// or showed the dock window. Any thread.
+///
+/// Whoever hides the dock window (auto-hide) feeds [`Change::DockHidden`],
+/// and must show it again only once the dock page has drawn after a
+/// recycle, as the dock's shadow does (`dock::pages_reloading`).
+pub fn sight_changed(app: &AppHandle, change: Change) {
+    let (before, after, lasted) = {
+        let mut watch = watch();
+        let now = Instant::now();
+        let before = watch.sight;
+        watch.sight = before.with(change);
+        watch.mark(before, now);
+        (before, watch.sight, watch.lasted(now))
     };
-    if before.hidden() == after.hidden() {
+    if before.dark() == after.dark() && before.covered() == after.covered() {
         return;
     }
     let generation = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
-    if after.hidden() {
-        start_after(app, plan::HIDDEN_FOR, generation, false);
+    if let Some(due) = plan::due_in(after, lasted) {
+        look_after(app, due, generation, Overrides::default());
         return;
     }
-    // Back: blank pages load their own again now, not after the wait.
+    // Back in sight: a recycle under way finishes, without waiting long.
+    #[cfg(feature = "bench")]
+    BENCH_IDLE.store(false, Ordering::SeqCst);
     let back = BACK.lock().unwrap_or_else(PoisonError::into_inner).take();
     if let Some(back) = back {
-        let _ = back.send(Ended::ScreenBack);
+        let _ = back.send(Ended::Seen);
     }
 }
 
-/// The bench build's `recycle-now`: acts as if the session locked and
-/// recycles `after` from now, whatever the memory. The bench build's
-/// unlock is [`screen_changed`].
+/// The bench build's `recycle-now`: acts as if the session locked
+/// [`plan::HIDDEN_FOR`] ago and recycles `after` from now, whatever the
+/// memory. The bench build's unlock is [`sight_changed`].
 #[cfg(feature = "bench")]
 pub fn force(app: &AppHandle, after: Duration) {
-    SCREEN.lock().unwrap_or_else(PoisonError::into_inner).locked = true;
-    let generation = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
+    let generation = bench_out_of_sight(Change::Locked(true), plan::HIDDEN_FOR);
     info!("memory: bench recycle asked");
-    start_after(app, after, generation, true);
+    look_after(app, after, generation, forced());
 }
 
-fn start_after(app: &AppHandle, wait: Duration, generation: u64, forced: bool) {
+/// The bench build's hidden-and-idle cue: acts as if the app hid the dock
+/// window ([`Change::DockHidden`], auto-hide's input) [`plan::QUIET_FOR`]
+/// ago and Windows heard no input since, and recycles `after` from now,
+/// whatever the memory. The bench's show cue is [`sight_changed`].
+#[cfg(feature = "bench")]
+pub fn hidden_and_idle(app: &AppHandle, after: Duration) {
+    BENCH_IDLE.store(true, Ordering::SeqCst);
+    let generation = bench_out_of_sight(Change::DockHidden(true), plan::QUIET_FOR);
+    info!(
+        "memory: bench: the dock hidden and idle for {} minutes",
+        plan::QUIET_FOR.as_secs() / 60
+    );
+    look_after(app, after, generation, forced());
+}
+
+#[cfg(feature = "bench")]
+fn forced() -> Overrides {
+    Overrides {
+        any_memory: true,
+        ..Overrides::default()
+    }
+}
+
+/// Applies `change` as if it happened `ago`, and returns the new
+/// generation.
+#[cfg(feature = "bench")]
+fn bench_out_of_sight(change: Change, ago: Duration) -> u64 {
+    let mut watch = watch();
+    let now = Instant::now();
+    let before = watch.sight;
+    watch.sight = before.with(change);
+    watch.mark(before, now);
+    let since = Some(now.checked_sub(ago).unwrap_or(now));
+    if matches!(change, Change::Locked(_) | Change::Display(_)) {
+        watch.dark_since = since;
+    } else {
+        watch.covered_since = since;
+    }
+    GENERATION.fetch_add(1, Ordering::SeqCst) + 1
+}
+
+/// The bench build's `recycle-at-threshold`: once a minute, recycles if the
+/// page process has grown `above` past where it settled, whether or not
+/// anyone can see the dock (never while something is open on it), so a
+/// long run can show what recycling does to memory.
+#[cfg(feature = "bench")]
+pub fn at_threshold(app: &AppHandle, above: u64) {
     let app = app.clone();
+    info!(
+        "memory: bench: recycle at {} MB over settled",
+        plan::mb(above)
+    );
+    let overrides = Overrides {
+        any_sight: true,
+        above: Some(above),
+        ..Overrides::default()
+    };
     tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(wait).await;
-        if GENERATION.load(Ordering::SeqCst) != generation {
-            return;
-        }
-        if RUNNING.swap(true, Ordering::SeqCst) {
-            info!("memory: recycle skipped (one is under way)");
-            return;
-        }
-        let result = recycle(&app, forced).await;
-        RUNNING.store(false, Ordering::SeqCst);
-        if let Err(reason) = result {
-            info!("memory: recycle skipped ({reason})");
+        loop {
+            tokio::time::sleep(plan::LOOK_AGAIN_AFTER).await;
+            match attempt(&app, overrides).await {
+                Ok(()) | Err("under the threshold" | "not settled yet") => {}
+                Err(reason) => info!("memory: recycle skipped ({reason})"),
+            }
         }
     });
 }
 
+/// Looks `wait` from now and, while the dock stays out of sight the same
+/// way (`generation`), again: at the moment it is due, then
+/// [`plan::RETRY_AFTER`] after each attempt. `overrides` count for the
+/// first attempt only.
+fn look_after(app: &AppHandle, wait: Duration, generation: u64, overrides: Overrides) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let (mut wait, mut overrides) = (wait, overrides);
+        loop {
+            tokio::time::sleep(wait).await;
+            if GENERATION.load(Ordering::SeqCst) != generation {
+                return;
+            }
+            let (sight, lasted) = sight_now();
+            let Some(due) = plan::due_in(sight, lasted) else {
+                return;
+            };
+            if !due.is_zero() {
+                wait = plan::look_again_in(due);
+                continue;
+            }
+            if let Err(reason) = attempt(&app, overrides).await {
+                info!("memory: recycle skipped ({reason})");
+            }
+            overrides = Overrides::default();
+            wait = plan::RETRY_AFTER;
+        }
+    });
+}
+
+/// One recycle unless one is under way. `Err`: why it was skipped.
+async fn attempt(app: &AppHandle, overrides: Overrides) -> Result<(), &'static str> {
+    if RUNNING.swap(true, Ordering::SeqCst) {
+        return Err("one is under way");
+    }
+    let result = recycle(app, overrides).await;
+    RUNNING.store(false, Ordering::SeqCst);
+    result
+}
+
 /// One recycle, start to end. `Err`: why it was skipped or given up.
-async fn recycle(app: &AppHandle, forced: bool) -> Result<(), &'static str> {
+async fn recycle(app: &AppHandle, overrides: Overrides) -> Result<(), &'static str> {
     let on_ui = app.clone();
     let held = on_main(app, move || held_now(&on_ui), UI_WAIT)
         .await
@@ -137,33 +319,27 @@ async fn recycle(app: &AppHandle, forced: bool) -> Result<(), &'static str> {
     let old = renderers(app).await.ok_or("no WebView2 process list")?;
     let before = committed(&old).ok_or("page process memory unread")?;
     let settled = Some(SETTLED.load(Ordering::SeqCst)).filter(|bytes| *bytes != 0);
-    let screen = *SCREEN.lock().unwrap_or_else(PoisonError::into_inner);
-    if let Decision::Skip(reason) = plan::decide(screen, held, settled, before, forced) {
+    let (sight, lasted) = sight_now();
+    if let Decision::Skip(reason) = plan::decide(sight, lasted, held, settled, before, overrides) {
         return Err(reason);
     }
 
     let started = Instant::now();
-    let (tell, mut told) = mpsc::unbounded_channel();
+    let (tell, told) = mpsc::unbounded_channel();
     // The kernel wait holds the old processes' handles from here, so a
     // process id used again later can't be mistaken for them.
     watch_exit(&old, tell.clone())?;
     *BACK.lock().unwrap_or_else(PoisonError::into_inner) = Some(tell);
     let on_ui = app.clone();
     let blanked = on_main(app, move || blank_all(&on_ui), UI_WAIT).await;
-    let ended = match blanked {
-        // The screen came back before the wait was set up: go back at once.
-        Some(())
-            if !SCREEN
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .hidden() =>
-        {
-            Some(Ended::ScreenBack)
+    let waited = match blanked {
+        // In sight already (it came back before the wait was set up): the
+        // shorter wait from the start. The bench's any-sight runs are in
+        // sight throughout and wait as if not.
+        Some(()) => {
+            let seen = !overrides.any_sight && !sight_now().0.unseen();
+            Some(wait_gone(told, seen).await)
         }
-        Some(()) => tokio::time::timeout(plan::GONE_WITHIN, told.recv())
-            .await
-            .ok()
-            .flatten(),
         None => None,
     };
     BACK.lock().unwrap_or_else(PoisonError::into_inner).take();
@@ -174,11 +350,13 @@ async fn recycle(app: &AppHandle, forced: bool) -> Result<(), &'static str> {
         warn!("memory: the pages could not be sent back");
     }
 
-    match ended {
-        Some(Ended::Gone) => {}
-        Some(Ended::ScreenBack) => return Err("the screen came back; pages loaded again"),
-        None => return Err("the old page process stayed; pages loaded again"),
-    }
+    let Some(waited) = waited.filter(|waited| waited.gone) else {
+        return Err(if waited.is_some_and(|waited| waited.seen) {
+            "the dock came back in sight before the old page process ended; pages loaded again"
+        } else {
+            "the old page process stayed; pages loaded again"
+        });
+    };
     let ms = started.elapsed().as_millis();
     SETTLED.store(0, Ordering::SeqCst);
     start(app);
@@ -188,10 +366,46 @@ async fn recycle(app: &AppHandle, forced: bool) -> Result<(), &'static str> {
     info!(
         ?old,
         ?new,
+        sight = sight.why(),
+        seen_during = waited.seen,
         "memory: recycled page process before={} MB after={after} MB ms={ms}",
         plan::mb(before)
     );
     Ok(())
+}
+
+/// How the wait for the old process ended.
+#[derive(Debug, Clone, Copy)]
+struct Waited {
+    /// The old process exited.
+    gone: bool,
+    /// The dock came back in sight meanwhile.
+    seen: bool,
+}
+
+/// Waits for the old process to exit: up to [`plan::GONE_WITHIN`], or
+/// [`plan::SEEN_GRACE`] once the dock is back in sight (`seen`: already).
+async fn wait_gone(mut told: mpsc::UnboundedReceiver<Ended>, seen: bool) -> Waited {
+    let mut seen = seen;
+    let now = tokio::time::Instant::now();
+    let mut deadline = now
+        + if seen {
+            plan::SEEN_GRACE
+        } else {
+            plan::GONE_WITHIN
+        };
+    loop {
+        match tokio::time::timeout_at(deadline, told.recv()).await {
+            Ok(Some(Ended::Gone)) => return Waited { gone: true, seen },
+            Ok(Some(Ended::Seen)) => {
+                if !seen {
+                    seen = true;
+                    deadline = deadline.min(tokio::time::Instant::now() + plan::SEEN_GRACE);
+                }
+            }
+            Ok(None) | Err(_) => return Waited { gone: false, seen },
+        }
+    }
 }
 
 /// Runs `work` on the main thread and waits up to `wait` for its answer.
@@ -223,7 +437,8 @@ fn held_now(app: &AppHandle) -> Held {
 }
 
 /// Sends every web view to `about:blank`, keeping in [`LEFT`] the pages
-/// that left and where each was. Main thread.
+/// that left and where each was. Once the dock page has left, the dock's
+/// shadow stays hidden until it reports a frame drawn again. Main thread.
 fn blank_all(app: &AppHandle) {
     let Ok(blank) = Url::parse("about:blank") else {
         return;
@@ -235,7 +450,12 @@ fn blank_all(app: &AppHandle) {
             continue;
         };
         match window.navigate(blank.clone()) {
-            Ok(()) => left.push((label, page)),
+            Ok(()) => {
+                if label == crate::DOCK_LABEL {
+                    crate::dock::pages_reloading();
+                }
+                left.push((label, page));
+            }
             Err(err) => warn!(%err, label, "memory: a page did not leave"),
         }
     }

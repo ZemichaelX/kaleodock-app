@@ -87,14 +87,25 @@ pub struct Scenario {
     /// The page process recycle on demand: setting the named event
     /// [`RECYCLE_EVENT`] acts as if the session locked and recycles 2 s
     /// later whatever the memory; [`UNLOCK_EVENT`] acts as if it unlocked.
-    /// CI's `recycle.ps1` sets them.
+    /// [`HIDDEN_IDLE_EVENT`] acts as if the app hid the dock and nobody
+    /// touched the PC for the whole stretch the rule asks, and recycles 2 s
+    /// later whatever the memory; [`SHOW_EVENT`] acts as if the app showed
+    /// the dock again. CI's `recycle.ps1` sets them.
     pub recycle_now: bool,
+    /// `recycle-at-threshold[=MB]`: once a minute, recycle the page process
+    /// whenever it has grown this many bytes past where it settled (the
+    /// rule's 20 MB if no number is given), whether or not anyone can see
+    /// the dock, so the long memory runs show what recycling does.
+    pub recycle_at: Option<u64>,
 }
 
 /// The named events `recycle-now` waits on (this session's namespace).
 pub const RECYCLE_EVENT: windows::core::PCWSTR = w!("Local\\KaleoBenchRecycle");
 pub const UNLOCK_EVENT: windows::core::PCWSTR = w!("Local\\KaleoBenchUnlock");
-/// How long after [`RECYCLE_EVENT`] the recycle starts.
+pub const HIDDEN_IDLE_EVENT: windows::core::PCWSTR = w!("Local\\KaleoBenchHiddenIdle");
+pub const SHOW_EVENT: windows::core::PCWSTR = w!("Local\\KaleoBenchShow");
+/// How long after [`RECYCLE_EVENT`] or [`HIDDEN_IDLE_EVENT`] the recycle
+/// starts.
 const RECYCLE_AFTER: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// After how long, and for how long, the UI thread freezes with `freeze`:
@@ -132,6 +143,15 @@ pub fn parse(spec: &str) -> Scenario {
             None if part == "storm-invoke" => scenario.storm_invoke = true,
             None if part == "page-stats" => scenario.page_stats = true,
             None if part == "recycle-now" => scenario.recycle_now = true,
+            None if part == "recycle-at-threshold" => {
+                scenario.recycle_at = Some(kaleo_core::recycle::RECYCLE_ABOVE);
+            }
+            Some(("recycle-at-threshold", mb)) => {
+                scenario.recycle_at = mb
+                    .parse::<u64>()
+                    .ok()
+                    .and_then(|mb| mb.checked_mul(1 << 20));
+            }
             _ => {}
         }
     }
@@ -288,6 +308,9 @@ pub fn start(app: &AppHandle) {
     }
     if scenario.recycle_now {
         listen_for_recycle(app);
+    }
+    if let Some(above) = scenario.recycle_at {
+        crate::recycle::at_threshold(app, above);
     }
     if scenario.panic {
         std::thread::spawn(|| {
@@ -506,45 +529,50 @@ fn log_processes(app: &AppHandle) {
     });
 }
 
-/// Waits in the kernel for CI to set [`RECYCLE_EVENT`] or [`UNLOCK_EVENT`],
-/// until the app ends.
+/// Waits in the kernel for CI to set [`RECYCLE_EVENT`], [`UNLOCK_EVENT`],
+/// [`HIDDEN_IDLE_EVENT`] or [`SHOW_EVENT`], until the app ends.
 fn listen_for_recycle(app: &AppHandle) {
-    use windows::Win32::Foundation::WAIT_OBJECT_0;
+    use kaleo_core::recycle::Change;
+    use windows::Win32::Foundation::{HANDLE, WAIT_OBJECT_0};
     use windows::Win32::System::Threading::{CreateEventW, INFINITE, WaitForMultipleObjects};
 
-    // SAFETY: auto-reset events with static names; they live as long as
-    // the process (never closed: the thread below waits on them until the
-    // end).
-    let events = unsafe {
-        (
-            CreateEventW(None, false, false, RECYCLE_EVENT),
-            CreateEventW(None, false, false, UNLOCK_EVENT),
-        )
-    };
-    let (Ok(recycle), Ok(unlock)) = events else {
-        warn!("bench: no recycle events");
-        return;
-    };
-    let (recycle, unlock) = (recycle.0 as isize, unlock.0 as isize);
+    let mut handles = Vec::new();
+    for name in [RECYCLE_EVENT, UNLOCK_EVENT, HIDDEN_IDLE_EVENT, SHOW_EVENT] {
+        // SAFETY: an auto-reset event with a static name; it lives as long
+        // as the process (never closed: the thread below waits on it until
+        // the end).
+        let Ok(event) = (unsafe { CreateEventW(None, false, false, name) }) else {
+            warn!("bench: no recycle events");
+            return;
+        };
+        handles.push(event.0 as isize);
+    }
     let app = app.clone();
     let spawned = std::thread::Builder::new()
         .name("bench-recycle".into())
         .spawn(move || {
-            let handles = [
-                windows::Win32::Foundation::HANDLE(recycle as *mut _),
-                windows::Win32::Foundation::HANDLE(unlock as *mut _),
-            ];
+            let handles: Vec<HANDLE> = handles
+                .iter()
+                .map(|handle| HANDLE(*handle as *mut _))
+                .collect();
             loop {
-                // SAFETY: both handles stay open for the process's life.
+                // SAFETY: every handle stays open for the process's life.
                 let woken = unsafe { WaitForMultipleObjects(&handles, false, INFINITE) };
-                if woken == WAIT_OBJECT_0 {
-                    crate::recycle::force(&app, RECYCLE_AFTER);
-                } else if woken.0 == WAIT_OBJECT_0.0 + 1 {
-                    info!("memory: bench unlock");
-                    crate::recycle::screen_changed(&app, Some(false), None);
-                } else {
-                    warn!("bench: the recycle events failed");
-                    return;
+                match woken.0.wrapping_sub(WAIT_OBJECT_0.0) {
+                    0 => crate::recycle::force(&app, RECYCLE_AFTER),
+                    1 => {
+                        info!("memory: bench unlock");
+                        crate::recycle::sight_changed(&app, Change::Locked(false));
+                    }
+                    2 => crate::recycle::hidden_and_idle(&app, RECYCLE_AFTER),
+                    3 => {
+                        info!("memory: bench show");
+                        crate::recycle::sight_changed(&app, Change::DockHidden(false));
+                    }
+                    _ => {
+                        warn!("bench: the recycle events failed");
+                        return;
+                    }
                 }
             }
         });
@@ -792,7 +820,7 @@ mod tests {
         assert_eq!(parse(""), Scenario::default());
         assert_eq!(
             parse(
-                "webviews=3, memory-normal,renderer-limit,limit-only,native,hover-probe,no-shadow,no-apps,no-flyout,no-tray-icons,no-clip,freeze,processes,storm-events,storm-invoke,page-stats,recycle-now"
+                "webviews=3, memory-normal,renderer-limit,limit-only,native,hover-probe,no-shadow,no-apps,no-flyout,no-tray-icons,no-clip,freeze,processes,storm-events,storm-invoke,page-stats,recycle-now,recycle-at-threshold"
             ),
             Scenario {
                 extra_webviews: 3,
@@ -813,8 +841,14 @@ mod tests {
                 storm_invoke: true,
                 page_stats: true,
                 recycle_now: true,
+                recycle_at: Some(kaleo_core::recycle::RECYCLE_ABOVE),
             }
         );
+        assert_eq!(
+            parse("recycle-at-threshold=2").recycle_at,
+            Some(2 * 1024 * 1024)
+        );
+        assert_eq!(parse("recycle-at-threshold=x").recycle_at, None);
         assert_eq!(parse("webviews=x").extra_webviews, 0);
     }
 

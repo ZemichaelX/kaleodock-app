@@ -410,7 +410,16 @@ jobs:
     # probes keep measuring what a screen reader's reads cost WebView2. The
     # bench runs find what grows in use: each action alone, events and
     # commands alone at 50 a second, each with the pages' JavaScript heap,
-    # elements and listeners read every 5 minutes.
+    # elements and listeners read every 5 minutes. The recycle long runs
+    # (bench recycle-at-threshold) prove the page process recycle: the bench
+    # recycles whenever the page process has grown the given MB past where
+    # it settled, seen or not, and memory-soak.ps1 judges the sawtooth (at
+    # least one recycle, every reading under 150 MB, each recycle settling
+    # back within 3 MB of the first settled value, the last third bounded).
+    # 1 MB left alone and 5 MB in use, not the shipped 20 MB: in the
+    # 5.5-hour runs the page process grew 3.4 MB left alone and 24 MB in use
+    # (15 of it in the first hour), so 20 MB past its settled value would
+    # be met never left alone and once at most in use.
     name: Memory (${{ matrix.mode }}, ${{ matrix.minutes }} min${{ matrix.bench && format(', bench {0}', matrix.bench) || '' }}${{ matrix.long && ', long run' || '' }})
     needs: windows
     runs-on: windows-2025
@@ -423,6 +432,8 @@ jobs:
           - { mode: active, minutes: 60, every: 5, bench: '' }
           - { mode: idle, minutes: 330, every: 15, bench: '', judge: 110, timeout: 355, long: true }
           - { mode: active, minutes: 330, every: 15, bench: '', judge: 110, timeout: 355, long: true }
+          - { mode: idle, minutes: 330, every: 15, bench: 'recycle-at-threshold=1', judge: 110, timeout: 355, long: true }
+          - { mode: active, minutes: 330, every: 15, bench: 'recycle-at-threshold=5', judge: 110, timeout: 355, long: true }
           - { mode: probe-uia, minutes: 20, every: 2, bench: '' }
           - { mode: probe-uia-collected, minutes: 20, every: 2, bench: '' }
           - { mode: idle, minutes: 40, every: 5, bench: 'renderer-limit,storm-events,page-stats,switch=--enable-precise-memory-info' }
@@ -687,11 +698,19 @@ jobs:
   recycle:
     # The page process recycle (docs/architecture.md, Memory): forced 5
     # times in a row on the bench build (recycle-now), each must end in a
-    # new renderer, with the dock drawn in every grab from the unlock on and
-    # the saved settings and app order unchanged.
-    name: Page process recycle (dock drawn from the unlock on, 5 in a row)
+    # new renderer, with the dock drawn in every grab from the moment it is
+    # back in sight and the saved settings and app order unchanged. `lock`:
+    # behind a simulated lock, drawn from the unlock on. `hidden`: the dock
+    # covered by a real window and the bench's hidden-and-idle cue (the
+    # dock hidden by the app and the PC untouched for the 30 minutes the
+    # rule asks), drawn from the moment the cover goes.
+    name: Page process recycle (${{ matrix.cue }}, dock drawn once back in sight, 5 in a row)
     needs: windows
     runs-on: windows-2025
+    strategy:
+      fail-fast: false
+      matrix:
+        cue: [lock, hidden]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -710,11 +729,11 @@ jobs:
         shell: pwsh
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
-          ./scripts/ci/recycle.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -OutDir "$env:RUNNER_TEMP/recycle"
+          ./scripts/ci/recycle.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -OutDir "$env:RUNNER_TEMP/recycle" -Cue ${{ matrix.cue }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: recycle
+          name: recycle-${{ matrix.cue }}
           path: ${{ runner.temp }}/recycle/
       - name: Logs
         if: always()

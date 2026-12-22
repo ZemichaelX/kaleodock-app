@@ -16,11 +16,22 @@
 #   4. checks the renderer's process id changed (the old one is gone) and
 #      that the saved settings and app order are byte for byte the same.
 # -Runs in a row (5), one dock start. Any miss fails.
+#
+# -Cue hidden proves the other way a recycle starts: the dock hidden by
+# the app (auto-hide's input) and nobody touching the PC for the 30 minutes
+# the rule asks (kaleo_core::recycle::QUIET_FOR), for PCs that never lock.
+# Each run covers the bottom half of the screen with a real window of
+# another process (topmost, no fade), checks the dock no longer shows, sets
+# Local\KaleoBenchHiddenIdle (the bench takes the 30 minutes as passed and
+# recycles 2 s later, whatever the memory), waits for the recycled line,
+# which must say the dock was covered, then sets Local\KaleoBenchShow and
+# closes the cover, and grabs from that moment as after the unlock.
 param(
     [Parameter(Mandatory)] [string]$Installer,
     [Parameter(Mandatory)] [string]$BenchDir,
     [Parameter(Mandatory)] [string]$OutDir,
-    [int]$Runs = 5
+    [int]$Runs = 5,
+    [ValidateSet('lock', 'hidden')] [string]$Cue = 'lock'
 )
 $ErrorActionPreference = 'Stop'
 . $PSScriptRoot/Kaleo.ps1
@@ -92,8 +103,58 @@ function Send-Bench([string]$Name) {
     try { [void]$handle.Set() } finally { $handle.Dispose() }
 }
 
+# A window of its own process over the bottom half of the primary screen
+# (the strip is at most a third): topmost and raised again every 200 ms, so
+# the dock (topmost too) stays under it, and no open or close animation, so
+# the dock shows the moment the process ends. Half the screen, so Windows
+# doesn't take it for a full-screen app. Returns the process once the
+# window shows.
+function Start-Cover {
+    $script = @'
+Add-Type -Namespace KaleoCi -Name Cover -MemberDefinition @"
+[DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(System.IntPtr hwnd, int attr, ref int value, int size);
+[DllImport("user32.dll")] public static extern bool SetWindowPos(System.IntPtr hwnd, System.IntPtr after, int x, int y, int cx, int cy, uint flags);
+"@
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+$form = New-Object Windows.Forms.Form
+$form.Text = 'Kaleo CI cover'
+$form.FormBorderStyle = 'None'
+$form.ShowInTaskbar = $false
+$form.TopMost = $true
+$form.StartPosition = 'Manual'
+$screen = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+$form.Bounds = New-Object Drawing.Rectangle $screen.Left, ($screen.Top + [int]($screen.Height / 2)), $screen.Width, ([int]($screen.Height / 2))
+$form.BackColor = [Drawing.Color]::FromArgb(52, 61, 70)
+$off = 1
+[void][KaleoCi.Cover]::DwmSetWindowAttribute($form.Handle, 3, [ref]$off, 4)
+$timer = New-Object Windows.Forms.Timer
+$timer.Interval = 200
+$timer.Add_Tick({ [void][KaleoCi.Cover]::SetWindowPos($form.Handle, [IntPtr]::new(-1), 0, 0, 0, 0, 0x13) })
+$timer.Start()
+[Windows.Forms.Application]::Run($form)
+'@
+    $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($script))
+    $cover = Start-Process -FilePath (Get-Process -Id $PID).Path -ArgumentList '-NoProfile', '-EncodedCommand', $encoded -PassThru
+    Wait-Until -TimeoutMs 15000 -What 'the cover window' -Condition {
+        $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo CI cover')
+        $hwnd -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($hwnd)
+    } | Out-Null
+    Start-Sleep -Milliseconds 600
+    return $cover
+}
+
+# Whether a grab of the strip still shows the cover (its colour, 52 61 70,
+# in the strip's top-left corner, away from the dock): the screen hadn't
+# caught up with the cover's end yet. Grabs are 32-bit BGRX rows.
+function Test-CoverShown([byte[]]$Grab) {
+    $at = (2 * $screenW + 2) * 4
+    return [math]::Abs($Grab[$at] - 70) -le 3 -and [math]::Abs($Grab[$at + 1] - 61) -le 3 -and [math]::Abs($Grab[$at + 2] - 52) -le 3
+}
+
 function Get-Pids([string]$Text) { @($Text -split '[,\s]+' | Where-Object { $_ -match '^\d+$' } | ForEach-Object { [int]$_ }) }
 
+$back = if ($Cue -eq 'hidden') { 'cover went' } else { 'unlock' }
+$cover = $null
 $runs = [Collections.Generic.List[object]]::new()
 $failures = [Collections.Generic.List[string]]::new()
 $dock = Join-Path $BenchDir 'kaleo-dock-bench.exe'
@@ -108,7 +169,7 @@ try {
     $process = $started.Process
     Start-Sleep -Seconds 8
     $stateBefore = Get-SavedState
-    Note "Strip watched: the bottom $stripH px of a $screenW x $screenH screen, $watchMs ms from each unlock. A grab showing less than $([KaleoCi.FirstStart]::MinShown * 100)% of the dock before the recycle is a gap."
+    Note "Strip watched: the bottom $stripH px of a $screenW x $screenH screen, $watchMs ms from each $back. A grab showing less than $([KaleoCi.FirstStart]::MinShown * 100)% of the dock before the recycle is a gap."
 
     for ($n = 1; $n -le $Runs; $n++) {
         Move-Pointer ([int]($screenW / 2)) ([int]($screenH / 3))
@@ -120,17 +181,36 @@ try {
             if ($dockPixels -lt $stillPixels) { throw "run ${n}: the dock shows only $dockPixels px off the bare desktop before the recycle" }
 
             $offset = Get-LogLength
-            Send-Bench 'KaleoBenchRecycle'
-            Wait-Until -TimeoutMs 30000 -What "run ${n}: the recycle's log line" -Condition {
-                (Read-LogSince $offset) -match 'memory: (recycled page process|recycle skipped)'
-            } | Out-Null
-            $log = Read-LogSince $offset
-
-            Send-Bench 'KaleoBenchUnlock'
-            $clock = [Diagnostics.Stopwatch]::StartNew()
+            $coveredShare = -1
+            if ($Cue -eq 'hidden') {
+                $cover = Start-Cover
+                $coveredShare = [KaleoCi.FirstStart]::Shown($grabber.Grab(), $reference, $bare, $screenW, $stripH)
+                Send-Bench 'KaleoBenchHiddenIdle'
+            } else {
+                Send-Bench 'KaleoBenchRecycle'
+            }
+            try {
+                Wait-Until -TimeoutMs 30000 -What "run ${n}: the recycle's log line" -Condition {
+                    (Read-LogSince $offset) -match 'memory: (recycled page process|recycle skipped)'
+                } | Out-Null
+                $log = Read-LogSince $offset
+            } finally {
+                if ($Cue -eq 'hidden') { Send-Bench 'KaleoBenchShow' } else { Send-Bench 'KaleoBenchUnlock' }
+                $clock = [Diagnostics.Stopwatch]::StartNew()
+                if ($null -ne $cover) { Stop-Process -Id $cover.Id -Force -ErrorAction SilentlyContinue; $cover = $null }
+            }
             $frames = [Collections.Generic.List[byte[]]]::new()
             while ($clock.ElapsedMilliseconds -lt $watchMs) { $frames.Add($grabber.Grab()) }
         } finally { $grabber.Dispose() }
+        # The grabs before the screen showed the cover gone don't count:
+        # the dock must be drawn from the first one without it.
+        $stale = 0
+        if ($Cue -eq 'hidden') {
+            while ($stale -lt $frames.Count -and (Test-CoverShown $frames[$stale])) { $stale++ }
+            $kept = [Collections.Generic.List[byte[]]]::new()
+            for ($i = $stale; $i -lt $frames.Count; $i++) { $kept.Add($frames[$i]) }
+            $frames = $kept
+        }
 
         $shares = @($frames | ForEach-Object { [KaleoCi.FirstStart]::Shown($_, $reference, $bare, $screenW, $stripH) })
         $least = ($shares | Measure-Object -Minimum).Minimum
@@ -151,8 +231,12 @@ try {
             $why = if ($log -match 'recycle skipped \(([^)]*)\)') { $Matches[1] } else { 'no recycled line' }
             $problems += "not recycled ($why)"
         }
-        if ($frames.Count -eq 0) { $problems += 'no grabs after the unlock' }
-        if ($gaps -gt 0) { $problems += "$gaps of $($frames.Count) grabs after the unlock without the dock drawn" }
+        if ($frames.Count -eq 0) { $problems += "no grabs after the $back" }
+        if ($gaps -gt 0) { $problems += "$gaps of $($frames.Count) grabs after the $back without the dock drawn" }
+        if ($Cue -eq 'hidden') {
+            if ($coveredShare -ge [KaleoCi.FirstStart]::MinShown) { $problems += "the cover left $([math]::Round($coveredShare * 100))% of the dock showing" }
+            if ($recycled -and $log -notmatch 'sight="the dock is covered"') { $problems += 'the recycle did not start as the covered rule' }
+        }
         if (-not $changed) { $problems += "the renderer did not change (old $($old -join ' '), new $($new -join ' '), still running $($stillAlive -join ' '))" }
         if (-not $sameState) { $problems += 'the saved settings or app order changed' }
         if ($process.HasExited) { $problems += 'the dock exited' }
@@ -170,7 +254,7 @@ try {
             Result = if ($problems.Count) { $problems -join '; ' } else { 'ok' }
         }
         $runs.Add($run)
-        Note "Run ${n}: $($run.Result). Page process $before -> $after MB in $ms ms, renderer $($run.OldRenderer) -> $($run.NewRenderer); $($frames.Count) grabs after the unlock, least of the dock shown $($run.LeastShown)%."
+        Note "Run ${n}: $($run.Result). Page process $before -> $after MB in $ms ms, renderer $($run.OldRenderer) -> $($run.NewRenderer); $($frames.Count) grabs after the $back$(if ($stale) { " ($stale earlier still showed the cover)" }), least of the dock shown $($run.LeastShown)%."
         if ($problems.Count) {
             $failures.Add("run ${n}: $($run.Result)")
             Write-Strip $reference "run$n-reference"
@@ -180,6 +264,7 @@ try {
         if ($process.HasExited) { break }
     }
 } finally {
+    if ($null -ne $cover) { Stop-Process -Id $cover.Id -Force -ErrorAction SilentlyContinue }
     if ($null -ne $process -and -not $process.HasExited) { Stop-Dock $dock $process }
     Get-Process kaleo-dock, kaleo-dock-bench -ErrorAction SilentlyContinue | ForEach-Object { Start-Process -FilePath $_.Path -ArgumentList '--quit' -Wait }
     Set-TaskbarAutoHide $false
@@ -187,16 +272,16 @@ try {
 
 $runs | Format-Table -AutoSize | Out-String | Write-Host
 $verdict = if ($failures.Count -eq 0 -and $runs.Count -eq $Runs) {
-    "PASS: $Runs recycles in a row, each a new renderer, the dock drawn in every grab after the unlock, settings and app order unchanged"
+    "PASS: $Runs recycles in a row ($Cue), each a new renderer, the dock drawn in every grab after the $back, settings and app order unchanged"
 } else {
     "FAIL: $(if ($failures.Count) { $failures -join ' | ' } else { "only $($runs.Count) of $Runs runs" })"
 }
 Note $verdict
 
-$table = @('| Run | Page process before | After | Took | Renderer | Grabs after unlock | Least of the dock shown | Result |', '|---|---|---|---|---|---|---|---|')
+$table = @('| Run | Page process before | After | Took | Renderer | Grabs after the $back | Least of the dock shown | Result |', '|---|---|---|---|---|---|---|---|')
 $table += $runs | ForEach-Object { "| $($_.Run) | $($_.BeforeMB) MB | $($_.AfterMB) MB | $($_.Ms) ms | $($_.OldRenderer) to $($_.NewRenderer) | $($_.Grabs) | $($_.LeastShown)% | $($_.Result) |" }
 if ($env:GITHUB_STEP_SUMMARY) {
-    @('### Page process recycle', '', ($table -join "`n"), '', $verdict, '') | Out-File -Append $env:GITHUB_STEP_SUMMARY
+    @("### Page process recycle ($Cue)", '', ($table -join "`n"), '', $verdict, '') | Out-File -Append $env:GITHUB_STEP_SUMMARY
 }
-$runs | ConvertTo-Json | Set-Content (Join-Path $OutDir 'recycle.json')
+$runs | ConvertTo-Json | Set-Content (Join-Path $OutDir "recycle-$Cue.json")
 if ($verdict.StartsWith('FAIL')) { exit 1 }
