@@ -1764,7 +1764,8 @@ function Test-Widgets {
                                     Wait-Until -TimeoutMs 6000 -What 'the Island closed after the launch' -Condition { -not [KaleoCi.Native]::IsWindowVisible($islandHwnd) } | Out-Null
                                 } finally {
                                     Get-Process -Name notepad -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-                                    if ($notepad) { $notepad.Dispose() }
+                                    # Gone, so the clean-up below has none to stop.
+                                    if ($notepad) { $notepad.Dispose(); $notepad = $null }
                                 }
                             }
                         } elseif ($set.Shot -eq 'm-next-event') {
@@ -1965,9 +1966,16 @@ function Test-Widgets {
                         (Read-LogSince $logAt) -split "`n" | Where-Object { $_ -match 'widget|weather|calendar|media|stopwatch|recycle bin|tiles' } |
                             Select-Object -Last 20 | ForEach-Object { Write-Host "    log | $($_.Trim())" }
                     } finally {
-                        if ($notepad) { $notepad | Stop-Process -Force -ErrorAction SilentlyContinue }
-                        Move-Pointer 0 0
-                        Stop-Dock $exe $run.Process
+                        # Whatever the rest of the clean-up runs into, the
+                        # dock is quit, so nothing after this set is lost.
+                        try {
+                            if ($notepad) { $notepad | Stop-Process -Force -ErrorAction SilentlyContinue }
+                            Move-Pointer 0 0
+                        } catch {
+                            Assert $false "$script:prefix $($set.Shot): clean-up: $($_.Exception.Message)"
+                        } finally {
+                            Stop-Dock $exe $run.Process
+                        }
                         if ($set.Shot -eq 'f-keep-awake') {
                             # The request ends with the dock, however it ends.
                             $requests = (powercfg /requests) -join "`n"
