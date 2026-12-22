@@ -821,9 +821,19 @@ function Get-Pitch {
     return [math]::Abs($b.X - $a.X)
 }
 
-function Expect-Order([string[]]$Want, [string]$What) {
+# After a drop, every app springs from where it was drawn to its new place
+# (about 300 ms). UI Automation can report the spring's start for a while,
+# so a check right after a drop waits up to $SettleMs for the order. The
+# dock must still end in exactly that order.
+function Expect-Order([string[]]$Want, [string]$What, [int]$SettleMs = 0) {
+    $sw = [Diagnostics.Stopwatch]::StartNew()
     $have = Get-ProbeOrder
-    Expect (($have -join ' ') -eq ($Want -join ' ')) "$What`: the dock shows $($have -join ' '), expected $($Want -join ' ')"
+    while ((($have -join ' ') -ne ($Want -join ' ')) -and $sw.ElapsedMilliseconds -lt $SettleMs) {
+        Start-Sleep -Milliseconds 100
+        $have = Get-ProbeOrder
+    }
+    Expect (($have -join ' ') -eq ($Want -join ' ')) "$What`: the dock shows $($have -join ' '), expected $($Want -join ' ') (waited $($sw.ElapsedMilliseconds) ms)"
+    if ($SettleMs -gt 0 -and $sw.ElapsedMilliseconds -gt 400) { Write-Host "    $What`: settled after $($sw.ElapsedMilliseconds) ms" }
 }
 
 # Waits for the drag's log line and returns it.
@@ -877,7 +887,7 @@ $scenarios['drag-reorder-restart'] = @{
         [void](Drag-App $name $next $side)
         $line = Wait-DragLog $since $name 'moved'
         Expect ($line -match 'pins_saved=true') "the new pin order is saved ($line)"
-        Expect-Order $want "after dragging $name"
+        Expect-Order $want "after dragging $name" 1000
         Expect (((Get-PinnedProbes) -join ' ') -eq ($want -join ' ')) "settings.json has $((Get-PinnedProbes) -join ' '), expected $($want -join ' ')"
         Restart-Dock
         foreach ($probe in $want) { [void](Wait-Button "^$probe, ") }
@@ -900,7 +910,7 @@ $scenarios['drag-unpinned-between-pins'] = @{
             $line = Wait-DragLog $since 'ProbeFlash' 'moved'
             Expect ($line -match 'pins_saved=false') "moving an app that is not pinned saves no pins ($line)"
             $between = @('ProbeA', 'ProbeFlash', 'ProbeB')
-            Expect-Order $between 'ProbeFlash dropped between the pins'
+            Expect-Order $between 'ProbeFlash dropped between the pins' 1000
             Expect (((Get-PinnedProbes) -join ' ') -eq 'ProbeA ProbeB') "the pins are unchanged ($((Get-PinnedProbes) -join ' '))"
             # It keeps its place while it runs, whatever comes to the front.
             Set-Front (Get-Window 'ProbeB 1')
@@ -945,7 +955,7 @@ $scenarios['drag-esc'] = @{
             Release-Left
         }
         Start-Sleep -Milliseconds 300
-        Expect-Order $order 'Esc puts the app back'
+        Expect-Order $order 'Esc puts the app back' 1000
         $lines = Get-DragLines $since
         Expect ($lines.Count -eq 1) "one drag, cancelled ($($lines -join ' / '))"
         Wait-Stable { Test-InFront $a } 'the window in front is untouched'
@@ -1012,7 +1022,7 @@ $scenarios['drag-outside'] = @{
         $line = Wait-DragLog $since $name 'cancelled'
         Expect ($line -match 'Outside') "the drop is off the dock ($line)"
         Wait-Until -TimeoutMs 1000 -What 'the dragged icon gone' -Condition { -not [KaleoCi.Native]::IsWindowVisible((Get-FlyoutHwnd)) } | Out-Null
-        Expect-Order $order 'a drop off the dock puts the app back'
+        Expect-Order $order 'a drop off the dock puts the app back' 1000
         Expect ((Get-DragLines $since).Count -eq 1) 'one drag'
         Expect (@(Get-Process ProbeA, ProbeB, ProbeTwo).Count -eq $before) 'nothing started'
         Wait-Stable { Test-InFront $a } 'the window in front is untouched'
@@ -1033,7 +1043,7 @@ $scenarios['drag-windows-churn'] = @{
         $since = Get-LogLength
         [void](Drag-App 'ProbeChurn' $next $side -Steps (20 + 4 * ($n % 5)) -StepMs 50)
         [void](Wait-DragLog $since 'ProbeChurn' 'moved')
-        Expect-Order $want 'ProbeChurn dropped while its windows came and went'
+        Expect-Order $want 'ProbeChurn dropped while its windows came and went' 1000
         Expect (Test-DockAnswers) 'the dock answers'
         Expect (@(Get-Process ProbeChurn).Count -eq $before) 'no copy started'
         Expect ((Get-Front) -ne (Get-DockHwnd)) "the dock never takes the front (in front: $(Describe (Get-Front)))"
@@ -1242,7 +1252,7 @@ $scenarios['drag-magnify'] = @{
             Release-Left
         }
         [void](Wait-DragLog $since $name 'moved')
-        Expect-Order $want 'the app lands where the slot opened'
+        Expect-Order $want 'the app lands where the slot opened' 1000
         Close-PreviewsAndMenus
     }
 }
