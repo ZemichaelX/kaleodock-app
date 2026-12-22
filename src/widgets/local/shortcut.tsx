@@ -3,10 +3,10 @@ import { useEffect, useState } from "react";
 import type { Store } from "./store";
 import { useStore } from "./store";
 
-/** Whether the user wants it: one answer for every widget of a kind. */
+/** Whether the user switched it on: one answer for every widget of a kind. Off at first, because Word and some keyboards use these keys too. */
 const shortcutStore: Store<boolean> = {
   prefix: "kd.shortcut",
-  fresh: () => true,
+  fresh: () => false,
   read: (value) => (typeof value === "boolean" ? value : null),
 };
 
@@ -51,7 +51,7 @@ function useHeld(arm: Arm | undefined, on: boolean): boolean | null {
   return works;
 }
 
-/** The key cap: it says the shortcut and a press switches it off or on. */
+/** The key cap: it says the shortcut and a press switches it on or off. */
 export function Shortcut({ kind, arm }: { kind: keyof typeof KINDS; arm: Arm | undefined }) {
   const { id, keys } = KINDS[kind];
   const [on, change] = useStore(shortcutStore, id, undefined);

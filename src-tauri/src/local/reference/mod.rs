@@ -253,9 +253,7 @@ mod act {
     use super::{Reference, change, current, file, may_be_picture, now, picture, saved, window};
     use crate::local::com::Com;
     use crate::local::files;
-    use crate::local::keys::Key;
-
-    static KEY: Key = Key::new('R');
+    use crate::shortcut::{WidgetKey, widget_key};
 
     /// Whether a widget is out. The first one brings the picture back as it
     /// was; with the last one it is gone, and so is what was kept of it.
@@ -270,7 +268,7 @@ mod act {
             });
         }
         if !yes {
-            KEY.hold(false, || {});
+            widget_key(WidgetKey::Reference, None);
             if let Err(err) = std::fs::remove_file(file())
                 && err.kind() != std::io::ErrorKind::NotFound
             {
@@ -288,11 +286,12 @@ mod act {
     /// The shortcut shows or hides it; whether it works.
     pub fn hold(app: &AppHandle, on: bool) -> bool {
         let app = app.clone();
-        KEY.hold(on, move || {
+        let press = move || {
             if change(|now| now.shown = now.path.is_some() && !now.shown) {
                 changed(&app);
             }
-        })
+        };
+        widget_key(WidgetKey::Reference, on.then(|| Box::new(press) as _))
     }
 
     pub fn set(

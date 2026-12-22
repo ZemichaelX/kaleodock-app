@@ -156,7 +156,7 @@ describe("Ruler", () => {
     expect(screen.getByText("2.1:1")).toBeTruthy();
   });
 
-  it("holds the shortcut while a widget with it is there, and lets it go after", async () => {
+  it("holds the shortcut only once it is switched on, and lets it go with the last widget", async () => {
     const { core } = ruler({ width: 1, height: 1 });
     const { unmount } = render(
       <>
@@ -166,17 +166,15 @@ describe("Ruler", () => {
       </>,
     );
     await settle();
-    expect(screen.getAllByText("Ctrl + Alt + M")).toHaveLength(2);
+    await settle();
+    expect(screen.getAllByText("Shortcut off")).toHaveLength(2);
+    expect(core.arm).not.toHaveBeenCalledWith(true);
     const [first] = screen.getAllByLabelText("Shortcut Ctrl + Alt + M");
     if (first) fireEvent.click(first);
     await settle();
     await settle();
-    // Off in both, and the last word to Windows is off.
-    expect(screen.getAllByText("Shortcut off")).toHaveLength(2);
-    expect(core.arm.mock.lastCall).toEqual([false]);
-    if (first) fireEvent.click(first);
-    await settle();
-    await settle();
+    // On in both, and the last word to Windows is on.
+    expect(screen.getAllByText("Ctrl + Alt + M")).toHaveLength(2);
     expect(core.arm.mock.lastCall).toEqual([true]);
     unmount();
     await settle();
@@ -184,9 +182,24 @@ describe("Ruler", () => {
     expect(core.arm.mock.lastCall).toEqual([false]);
   });
 
+  it("goes off again at a second press", async () => {
+    const { core } = ruler(null);
+    render(<RulerWidget size="M" core={{ ruler: core }} />);
+    const cap = screen.getByLabelText("Shortcut Ctrl + Alt + M");
+    fireEvent.click(cap);
+    await settle();
+    expect(cap.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(cap);
+    await settle();
+    await settle();
+    expect(cap.textContent).toBe("Shortcut off");
+    expect(core.arm.mock.lastCall).toEqual([false]);
+  });
+
   it("says when another app has the shortcut", async () => {
     const { core } = ruler(null, false);
     render(<RulerWidget size="M" core={{ ruler: core }} />);
+    fireEvent.click(screen.getByLabelText("Shortcut Ctrl + Alt + M"));
     await settle();
     await settle();
     expect(screen.getByText("Shortcut in use")).toBeTruthy();
