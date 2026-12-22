@@ -157,6 +157,35 @@ function Measure-Memory([string]$Exe, [string]$Bench = '', [string]$Prefix = '',
     }
 }
 
+# Task Manager's Memory while in use (decisions.md, memory budget): the
+# dock started, 45 s on, the Control Center opened from the network tile,
+# read 2 s later with the widgets on the desktop still updating.
+function Measure-InUseMemory([string]$Exe, [string]$Label) {
+    $run = Start-Dock $Exe
+    try {
+        Start-Sleep -Seconds 45
+        $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock')
+        $any = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::IsControlElementProperty, $true)
+        $tile = [Windows.Automation.AutomationElement]::FromHandle($hwnd).FindAll([Windows.Automation.TreeScope]::Descendants, $any) |
+            Where-Object { $_.Current.Name -match '^(Ethernet|Wi-Fi)' } | Select-Object -First 1
+        if ($null -eq $tile) { throw "$Label`: the dock has no network tile to open the Control Center from" }
+        $r = $tile.Current.BoundingRectangle
+        $x = [int]($r.X + $r.Width / 2); $y = [int]($r.Y + $r.Height / 2)
+        Move-Pointer $x $y
+        Start-Sleep -Milliseconds 200
+        Send-Click $x $y
+        Wait-Until -TimeoutMs 5000 -What 'the Control Center' -Condition { Test-PanelShown } | Out-Null
+        Start-Sleep -Seconds 2
+        $sample = Get-MemorySample $Label $run.Process.Id 47
+        Send-Click $x $y
+        return $sample
+    } finally {
+        [void][KaleoCi.Native]::SetCursorPos(0, 0)
+        Stop-Dock $Exe $run.Process
+        Start-Sleep -Seconds 2
+    }
+}
+
 $bench = Join-Path $BenchDir 'kaleo-dock-bench.exe'
 $all = @(
     Measure-Run 'Installed, first start (profile warmed by the installer)' $dock
@@ -171,11 +200,14 @@ $all = @(
     Measure-Run 'Bench: dock without the shadow window' $bench 'renderer-limit,no-shadow'
     Measure-Run 'Bench: dock without the apps service' $bench 'renderer-limit,no-apps'
     Measure-Run 'Bench: dock without mirrored tray icons' $bench 'renderer-limit,no-tray-icons'
-    Measure-Run 'Bench: dock + 1 web view, own renderers' $bench 'webviews=1'
-    Measure-Run 'Bench: dock + 3 web views, own renderers' $bench 'webviews=3'
+    Measure-Run 'Bench: dock, memory kept Normal (no idle trim)' $bench 'memory-normal,renderer-limit'
+    Measure-Run 'Bench: dock + 1 web view, own renderers, Normal' $bench 'webviews=1,memory-normal'
+    Measure-Run 'Bench: dock + 3 web views, own renderers, Normal' $bench 'webviews=3,memory-normal'
+    Measure-Run 'Bench: dock + 1 web view, shared renderer, Normal' $bench 'webviews=1,memory-normal,renderer-limit'
+    Measure-Run 'Bench: dock + 3 web views, shared renderer, Normal' $bench 'webviews=3,memory-normal,renderer-limit'
     Measure-Run 'Bench: dock + 1 web view, shipped settings' $bench 'webviews=1,renderer-limit'
     Measure-Run 'Bench: dock + 3 web views, shipped settings' $bench 'webviews=3,renderer-limit'
-    Measure-Run 'Bench: dock + native layered window' $bench 'native,renderer-limit'
+    Measure-Run 'Bench: dock + native layered window, Normal' $bench 'native,memory-normal,renderer-limit'
 )
 
 # Desktop widgets (step 7): Date, Analog clock, Memory and CPU at S, M and
@@ -228,6 +260,7 @@ try {
         Measure-Run 'Installed, 21 widgets on the desktop' $dock
         Measure-Run 'Installed, 21 widgets under a maximised window' $dock '' 1 -Maximised
     )
+    $inUseMemory = @(Measure-InUseMemory $dock '21 widgets on the desktop, in use (Control Center open)')
     # What the 21 cost while in view, split. Not held to the budget: these
     # say where the first row's CPU goes. Each time still widgets of the
     # same sizes stand in, so as much is drawn and as many are out.
@@ -242,6 +275,11 @@ try {
     # The CPU tile goes from the dock too, or its readings would go on.
     Set-StandIns @('memory', 'cpu', 'battery') @(19, 18, 21)
     $splitRows += Measure-Run '21 widgets, system readings off' $dock
+    # Every page goes to the Low memory target 10 s after the start, also
+    # this one, which repaints every second. The pair is the bench build.
+    Set-StandIns @() @(19, 18, 21, 14)
+    $splitRows += Measure-Run 'Bench: 21 widgets, shipped settings' $bench 'renderer-limit'
+    $splitRows += Measure-Run 'Bench: 21 widgets, their page kept at Normal' $bench 'renderer-limit,widgets-normal'
 } finally {
     Set-Content -Path $widgetsFile -Value $widgetsWere -Encoding utf8NoBOM -NoNewline
 }
@@ -304,15 +342,18 @@ foreach ($case in $startCases) {
 }
 
 $memory = @(Measure-Memory $dock)
-# The bench build, read 2 minutes after start: the reading held against the
-# baseline (memory-baseline.json) to catch growth. Nothing trims the working
-# set (decisions.md, memory budget), so it is what a user sees.
-$normal = @(Measure-Memory $bench 'renderer-limit' 'Bench, 2 min: ' 120)
+# The idle trim (Low after 10 s) holds on this VM but not always on a PC in
+# use, where Windows hands the pages back. Kept at Normal, the reading is
+# the one that tracks what the popups, pages and renderers cost, so it is
+# the one held against the baseline (memory-baseline.json).
+$normal = @(Measure-Memory $bench 'memory-normal,renderer-limit' 'Kept at Normal: ' 120)
 $memory += $normal
+$memory += $inUseMemory
 
 # Hover: park the pointer off the dock, wait, move it onto the probe slot
 # (SetCursorPos makes Windows send the mouse move), and read the first-frame
-# time the dock logs, after $IdleSeconds of rest.
+# time the dock logs. $IdleSeconds past the 10 s idle timer means the dock
+# is at Low memory when the pointer arrives, unless memory-normal is set.
 function Measure-Hover([string]$Label, [string]$Scenario, [int]$IdleSeconds, [int]$Count = 6) {
     $run = Start-Dock $bench $Scenario
     $win = Get-DockWindowRect
@@ -321,16 +362,20 @@ function Measure-Hover([string]$Label, [string]$Scenario, [int]$IdleSeconds, [in
     [void][KaleoCi.Native]::SetCursorPos(0, 0)
     $samples = [System.Collections.Generic.List[object]]::new()
     $missed = 0
+    $stallLog = Join-Path $script:DataDir 'logs\ui-stalls.log'
+    $stalls = [System.Collections.Generic.List[int]]::new()
     for ($i = 0; $i -lt $Count; $i++) {
         Start-Sleep -Seconds $IdleSeconds
         $offset = Get-LogLength
+        $stallsFrom = if (Test-Path $stallLog) { (Get-Item $stallLog).Length } else { 0 }
         [void][KaleoCi.Native]::SetCursorPos($x, $y)
         $script:hoverLine = $null
         try {
             Wait-Until -TimeoutMs 10000 -What 'hover log line' -Condition {
                 $text = Read-LogSince $offset
-                if ($text -match 'hover_first_frame_ms=([\d.]+)') {
-                    $script:hoverLine = [pscustomobject]@{ Ms = [double]$Matches[1] }
+                if ($text -match 'hover_first_frame_ms=([\d.]+) from_low=(\w+)') {
+                    $script:hoverLine = [pscustomobject]@{ Ms = [double]$Matches[1]; FromLow = $Matches[2] -eq 'true' }
+                    if ($text -match 'memory_level_us=(\d+)') { $script:hoverLine | Add-Member -NotePropertyName LevelUs -NotePropertyValue ([int]$Matches[1]) }
                     return $true
                 }
                 return $false
@@ -344,6 +389,17 @@ function Measure-Hover([string]$Label, [string]$Scenario, [int]$IdleSeconds, [in
             Write-Host (Read-LogSince $offset)
         }
         Start-Sleep -Milliseconds 500
+        # Any UI stall the hang detector wrote (over 250 ms) since the move.
+        if (Test-Path $stallLog) {
+            $stream = [IO.File]::Open($stallLog, 'Open', 'Read', 'ReadWrite')
+            try {
+                if ($stream.Length -gt $stallsFrom) {
+                    [void]$stream.Seek($stallsFrom, 'Begin')
+                    $text = (New-Object IO.StreamReader($stream)).ReadToEnd()
+                    foreach ($m in [regex]::Matches($text, 'ui stall: .*? for (\d+) ms')) { $stalls.Add([int]$m.Groups[1].Value) }
+                }
+            } finally { $stream.Dispose() }
+        }
         [void][KaleoCi.Native]::SetCursorPos(0, 0)
     }
     Stop-Dock $bench $run.Process
@@ -357,6 +413,10 @@ function Measure-Hover([string]$Label, [string]$Scenario, [int]$IdleSeconds, [in
         # The middle sample, or the mean of the middle two.
         MedianMs = if ($ms.Count) { [math]::Round(($ms[[int][math]::Floor(($ms.Count - 1) / 2)] + $ms[[int][math]::Floor($ms.Count / 2)]) / 2, 2) } else { $null }
         MaxMs = if ($ms.Count) { $ms[-1] } else { $null }
+        FromLow = @($samples | Where-Object FromLow).Count
+        LevelSwitchUs = @($samples | Where-Object { $_.PSObject.Properties['LevelUs'] } | ForEach-Object LevelUs)
+        StallsMs = @($stalls)
+        IdleSeconds = $IdleSeconds
     }
     Write-Host "KALEO_HOVER $($result | ConvertTo-Json -Compress -Depth 3)"
     return $result
@@ -368,11 +428,13 @@ function Measure-Hover([string]$Label, [string]$Scenario, [int]$IdleSeconds, [in
 # first hover). So do the shipped and the renderer limit alone, idle and
 # warm: one renderer for both pages must not slow the hover.
 $hover = @(
-    Measure-Hover 'After 15 s idle, shipped' 'hover-probe,renderer-limit' 15 12
+    Measure-Hover 'After 15 s idle, shipped (Low when idle)' 'hover-probe,renderer-limit' 15 12
+    Measure-Hover 'After 3 min idle, shipped (Low when idle)' 'hover-probe,renderer-limit' 180 4
     Measure-Hover 'After 15 s idle, renderer limit alone (as before step 6)' 'hover-probe,renderer-limit,limit-only' 15 12
     Measure-Hover 'After 15 s idle, shipped, without tooltips' 'hover-probe,renderer-limit,no-flyout' 15 12
     Measure-Hover 'After 15 s idle, shipped, never clipped' 'hover-probe,renderer-limit,no-clip' 15 12
-    Measure-Hover 'After 15 s idle, no shadow window' 'hover-probe,renderer-limit,no-shadow' 15
+    Measure-Hover 'After 15 s idle, memory kept Normal' 'hover-probe,renderer-limit,memory-normal' 15
+    Measure-Hover 'After 15 s idle, memory kept Normal, no shadow window' 'hover-probe,renderer-limit,memory-normal,no-shadow' 15
 )
 
 # Warm hover, one renderer against the renderer limit alone. One pass of 12
@@ -513,24 +575,24 @@ $summary += @"
 
 ### Memory as Task Manager shows it (budget $MemoryBudgetMB MB)
 
-Memory = Task Manager's Memory column (private working set), summed over every Kaleo process: the app, the watchdog and every WebView2 process. Commit = private bytes those processes have reserved, which Windows can page out; shown beside it, not held to the budget. Two Notepad windows are open; between the two readings the pointer rests on each slot (tooltips, previews) and a menu opens and closes. "Bench, 2 min" is the bench build read 2 minutes after start, the reading held against scripts/ci/memory-baseline.json to catch growth. Nothing trims the working set to lower these figures.
+Memory = Task Manager's Memory column (private working set), summed over every Kaleo process: the app, the watchdog and every WebView2 process. Commit = private bytes those processes have reserved, which Windows can page out; shown beside it, not held to the budget. Two Notepad windows are open; between the two readings the pointer rests on each slot (tooltips, previews) and a menu opens and closes. "Kept at Normal" is the same with the idle trim off (bench build), read 2 minutes after start: on a PC in use the trim doesn't always hold, so this is the reading held against scripts/ci/memory-baseline.json to catch growth.
 
 | When | s after start | Processes | Memory MB | Commit MB | Memory MB by process |
 |---|---|---|---|---|---|
 $($memoryLines -join "`n")
 "@
 $hoverLines = $hover | ForEach-Object {
-    "| $($_.Label) | $($_.MedianMs) | $($_.MaxMs) | $($_.Missed) | $($_.Samples -join ', ') |"
+    "| $($_.Label) | $($_.MedianMs) | $($_.MaxMs) | $($_.FromLow) of $($_.Samples.Count) | $($_.Missed) | $($_.Samples -join ', ') | $($_.LevelSwitchUs -join ', ') |"
 }
 $summary += @"
 
 
 ### First hover: pointer enter to the first magnified frame
 
-Input event timestamp to two animation frames after the hover style applied.
+Input event timestamp to two animation frames after the hover style applied. "From Low" counts hovers that found the dock at the Low memory target. Level switch = time spent in SetMemoryUsageTargetLevel(Normal) on the UI thread.
 
-| Case | Median ms | Max ms | No frame in 10 s | All samples ms |
-|---|---|---|---|---|
+| Case | Median ms | Max ms | From Low | No frame in 10 s | All samples ms | Level switch us |
+|---|---|---|---|---|---|---|
 $($hoverLines -join "`n")
 "@
 if ($ab.Count) {
@@ -562,6 +624,12 @@ Write-Host $summary
 
 # Every hover must reach a frame; the numbers above are written first so a
 # miss still leaves them to read.
+# The first hover after a long idle (the dock at its Low memory target):
+# within 100 ms, and no UI stall over 250 ms (decisions.md, memory budget).
+$slowFromIdle = @($hover | Where-Object { $_.IdleSeconds -ge 15 -and $_.Bench -notmatch 'memory-normal' -and $_.Label -match 'shipped' } |
+    Where-Object { $_.MaxMs -gt 100 -or $_.StallsMs.Count -gt 0 -or $_.Missed -gt 0 } |
+    ForEach-Object { "$($_.Label): max $($_.MaxMs) ms, stalls $($_.StallsMs -join ', ') ms, no frame $($_.Missed)" })
+if ($slowFromIdle.Count) { throw "the first hover after idle was slow or stalled: $($slowFromIdle -join '; ')" }
 $missedCases = @($hover | Where-Object { $_.Missed -gt 0 } | ForEach-Object Label)
 if ($missedCases.Count) { throw "Hovers with no frame within 10 s: $($missedCases -join '; ')" }
 # The widget rows, after the tables are written.
@@ -572,10 +640,10 @@ foreach ($row in $widgetRows) {
 if (-not $widgetRows[1].WidgetsRested) { throw "$($widgetRows[1].Label): the page was never told that it can't be seen" }
 $over = @($memory | Where-Object { $_.PrivateWsMB -ge $MemoryBudgetMB })
 if ($over.Count) { throw "Memory over $MemoryBudgetMB MB: $(($over | ForEach-Object { "$($_.When) $($_.PrivateWsMB) MB" }) -join '; ')" }
-# A regression: the bench reading, more than the baseline allows.
+# A regression: kept at Normal and used, more than the baseline allows.
 $baseline = Get-Content (Join-Path $PSScriptRoot 'memory-baseline.json') -Raw | ConvertFrom-Json
 $used = $normal[-1].PrivateWsMB
-Write-Host "Bench, 2 min, used: $used MB (baseline $($baseline.normalUsedMB) MB, allowed up to $($baseline.normalUsedMB + $baseline.toleranceMB) MB)"
+Write-Host "Kept at Normal, used: $used MB (baseline $($baseline.normalUsedMB) MB, allowed up to $($baseline.normalUsedMB + $baseline.toleranceMB) MB)"
 if ($used -gt $baseline.normalUsedMB + $baseline.toleranceMB) {
-    throw "Memory (bench, 2 min) grew to $used MB, over the baseline $($baseline.normalUsedMB) MB + $($baseline.toleranceMB) MB (scripts/ci/memory-baseline.json). Find what grew in the table by process; raise the baseline only for a reason written in the PR."
+    throw "Memory kept at Normal grew to $used MB, over the baseline $($baseline.normalUsedMB) MB + $($baseline.toleranceMB) MB (scripts/ci/memory-baseline.json). Find what grew in the table by process; raise the baseline only for a reason written in the PR."
 }
