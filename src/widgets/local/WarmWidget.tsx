@@ -231,7 +231,7 @@ export function WarmWidget({ id, size, calendar, core, evening: fixed, warm: fix
               <TextButton onClick={pick}>Set city</TextButton>
             </>
           ) : (
-            <span className="kl-halves kl-fill">
+            <span className="kl-warm-hours kl-fill">
               {evening.mode === "hours"
                 ? ([["Turn on", "from"], ["Turn off", "to"]] as const).map(([word, end]) => (
                     <Clock
