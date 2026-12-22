@@ -391,6 +391,15 @@ fn start_notifications(app: &tauri::AppHandle) {
                     crate::local::ring::seen();
                     Ok(())
                 }
+                // A button of a moment's toast: "End Focus" or "Keep it on".
+                Told::Action {
+                    source: kaleo_core::notifications::Source::Moment,
+                    action,
+                    ..
+                } => {
+                    crate::moments::button(&action);
+                    Ok(())
+                }
                 // The bell and the list have no window yet.
                 Told::Bell(_) | Told::Action { .. } => Ok(()),
             };
@@ -445,6 +454,25 @@ fn say_it_could_not_start() {
             );
         }
     }
+}
+
+/// Starts Smart moments. A moment's words are one of Kaleo's own
+/// notifications: its toast shows, and its buttons come back through the
+/// toast's answer (`start_notifications`).
+#[cfg(windows)]
+fn start_moments(app: &tauri::AppHandle) {
+    use kaleo_core::notifications::{Action, Source};
+    crate::moments::start(app, |_, said| {
+        let buttons = said
+            .buttons
+            .iter()
+            .map(|button| Action {
+                label: button.label.clone(),
+                id: button.id.clone(),
+            })
+            .collect();
+        crate::notifications::post(Source::Moment, &said.title, &said.body, buttons);
+    });
 }
 
 fn build_and_run(
@@ -510,6 +538,7 @@ fn build_and_run(
             start_island(app.handle());
             start_notifications(app.handle());
             crate::calendar::start(app.handle());
+            start_moments(app.handle());
             if let Err(err) = dock::start(app.handle(), setup_taskbar, dock_settings, watchdog) {
                 // No dock, after two tries. Windows' taskbar must not be
                 // left hidden behind nothing, and a failed start is not a
