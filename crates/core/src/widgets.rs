@@ -28,6 +28,10 @@ pub enum WidgetKind {
     Focus,
     Weather,
     NextEvent,
+    Timer,
+    WorldClock,
+    Calculator,
+    UnitConverter,
 }
 
 impl WidgetKind {
@@ -48,6 +52,10 @@ impl WidgetKind {
             Self::Focus => "Focus timer",
             Self::Weather => "Weather",
             Self::NextEvent => "Next event",
+            Self::Timer => "Timer",
+            Self::WorldClock => "World clock",
+            Self::Calculator => "Calculator",
+            Self::UnitConverter => "Unit converter",
         }
     }
 
@@ -64,11 +72,15 @@ impl WidgetKind {
                 | Self::NowPlaying
                 | Self::Focus
                 | Self::Weather
+                | Self::Timer
+                | Self::WorldClock
+                | Self::Calculator
+                | Self::UnitConverter
         )
     }
 
     /// Every kind, in the order menus list them.
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 17] = [
         Self::Date,
         Self::AnalogClock,
         Self::WeekNumber,
@@ -82,6 +94,10 @@ impl WidgetKind {
         Self::Focus,
         Self::Weather,
         Self::NextEvent,
+        Self::Timer,
+        Self::WorldClock,
+        Self::Calculator,
+        Self::UnitConverter,
     ];
 }
 
@@ -466,7 +482,11 @@ mod tests {
             | WidgetKind::NowPlaying
             | WidgetKind::Focus
             | WidgetKind::Weather
-            | WidgetKind::NextEvent => 13,
+            | WidgetKind::NextEvent
+            | WidgetKind::Timer
+            | WidgetKind::WorldClock
+            | WidgetKind::Calculator
+            | WidgetKind::UnitConverter => 17,
         };
         assert_eq!(WidgetKind::ALL.len(), kinds(WidgetKind::Date));
         for (at, kind) in WidgetKind::ALL.iter().enumerate() {

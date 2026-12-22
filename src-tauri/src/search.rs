@@ -596,7 +596,7 @@ fn exe_of(id: &str) -> Option<PathBuf> {
 
 /// Copies a result, on a thread of its own: taking the clipboard can wait
 /// on the app that holds it.
-fn copy(text: String) {
+pub fn copy(text: String) {
     let copying = std::thread::Builder::new()
         .name("search copy".into())
         .spawn(move || {
