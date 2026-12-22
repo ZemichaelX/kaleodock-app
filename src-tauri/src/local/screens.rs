@@ -185,7 +185,7 @@ mod system {
                     }
                     Ask::Adapts(on) => write_adapts(*on),
                     Ask::Changed => {
-                        held.level = held.built_in.as_ref().and_then(Brightness::percent)
+                        held.level = held.built_in.as_ref().and_then(Brightness::percent);
                     }
                 }
             }
@@ -504,7 +504,7 @@ mod system {
         let asked = unsafe {
             CM_Get_Device_Interface_List_SizeW(
                 &raw mut size,
-                &raw const LIGHT_SENSOR,
+                &LIGHT_SENSOR,
                 PCWSTR::null(),
                 CM_GET_DEVICE_INTERFACE_LIST_PRESENT,
             )
@@ -536,8 +536,8 @@ mod system {
             PowerReadACValueIndex(
                 None,
                 Some(&raw const plan),
-                Some(&raw const GUID_VIDEO_SUBGROUP),
-                Some(&raw const GUID_VIDEO_ADAPTIVE_DISPLAY_BRIGHTNESS),
+                Some(&GUID_VIDEO_SUBGROUP),
+                Some(&GUID_VIDEO_ADAPTIVE_DISPLAY_BRIGHTNESS),
                 &raw mut value,
             )
         };
@@ -547,8 +547,8 @@ mod system {
     /// As Windows' own checkbox does: for both power sources, at once.
     fn write_adapts(on: bool) {
         let Some(plan) = plan() else { return };
-        let subgroup = Some(&raw const GUID_VIDEO_SUBGROUP);
-        let setting = Some(&raw const GUID_VIDEO_ADAPTIVE_DISPLAY_BRIGHTNESS);
+        let subgroup = Some(std::ptr::from_ref(&GUID_VIDEO_SUBGROUP));
+        let setting = Some(std::ptr::from_ref(&GUID_VIDEO_ADAPTIVE_DISPLAY_BRIGHTNESS));
         // SAFETY: three GUIDs that outlive the call.
         let plugged = unsafe {
             PowerWriteACValueIndex(None, &raw const plan, subgroup, setting, u32::from(on))

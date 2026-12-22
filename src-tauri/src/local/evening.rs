@@ -136,21 +136,19 @@ fn run(asked: &Receiver<()>, switch: fn(bool)) {
 mod tests {
     use super::*;
 
-    fn hours(ends: &[(i64, i64)]) -> Option<Vec<Stretch>> {
-        Some(
-            ends.iter()
-                .map(|(from, to)| Stretch {
-                    from: *from,
-                    to: *to,
-                })
-                .collect(),
-        )
+    fn hours(ends: &[(i64, i64)]) -> Vec<Stretch> {
+        ends.iter()
+            .map(|(from, to)| Stretch {
+                from: *from,
+                to: *to,
+            })
+            .collect()
     }
 
     #[test]
     fn switches_at_each_end_and_only_then() {
         let mut plan = Plan::default();
-        plan.set(1, hours(&[(100, 200), (300, 400)]));
+        plan.set(1, Some(hours(&[(100, 200), (300, 400)])));
         assert_eq!(plan.turn(50), None);
         assert_eq!(plan.turn(100), Some(true));
         // Turned off by hand: the next look leaves it.
@@ -162,28 +160,28 @@ mod tests {
     #[test]
     fn starting_in_the_evening_turns_it_on_once() {
         let mut plan = Plan::default();
-        plan.set(1, hours(&[(100, 200)]));
+        plan.set(1, Some(hours(&[(100, 200)])));
         assert_eq!(plan.turn(150), Some(true));
         // The page came back and said the same again.
-        plan.set(1, hours(&[(100, 200)]));
+        plan.set(1, Some(hours(&[(100, 200)])));
         assert_eq!(plan.turn(160), None);
     }
 
     #[test]
     fn new_hours_count_from_now() {
         let mut plan = Plan::default();
-        plan.set(1, hours(&[(100, 200)]));
+        plan.set(1, Some(hours(&[(100, 200)])));
         assert_eq!(plan.turn(150), Some(true));
-        plan.set(1, hours(&[(170, 200)]));
+        plan.set(1, Some(hours(&[(170, 200)])));
         assert_eq!(plan.turn(160), Some(false));
-        plan.set(1, hours(&[(155, 200)]));
+        plan.set(1, Some(hours(&[(155, 200)])));
         assert_eq!(plan.turn(161), Some(true));
     }
 
     #[test]
     fn without_hours_the_tint_stays_as_it_is() {
         let mut plan = Plan::default();
-        plan.set(1, hours(&[(100, 200)]));
+        plan.set(1, Some(hours(&[(100, 200)])));
         assert_eq!(plan.turn(150), Some(true));
         plan.set(1, None);
         assert_eq!(plan.turn(160), None);
@@ -195,7 +193,7 @@ mod tests {
     #[test]
     fn an_end_passed_asleep_still_counts() {
         let mut plan = Plan::default();
-        plan.set(1, hours(&[(100, 200)]));
+        plan.set(1, Some(hours(&[(100, 200)])));
         assert_eq!(plan.turn(150), Some(true));
         assert_eq!(plan.turn(5_000), Some(false));
     }
@@ -203,7 +201,7 @@ mod tests {
     #[test]
     fn looks_at_the_clock_every_minute() {
         let mut plan = Plan::default();
-        plan.set(1, hours(&[(1_000_000, 2_000_000)]));
+        plan.set(1, Some(hours(&[(1_000_000, 2_000_000)])));
         assert_eq!(plan.wait(0), Some(Duration::from_mins(1)));
         assert_eq!(plan.wait(999_500), Some(Duration::from_millis(500)));
         assert_eq!(plan.wait(2_000_000), None);

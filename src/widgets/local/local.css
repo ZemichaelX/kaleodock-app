@@ -2122,3 +2122,192 @@ button.kl-swatch:focus-visible {
   height: 20px;
   border-radius: 4px;
 }
+
+/* Sliders (Figma 211:1368): a 4 px track, filled to the middle of a 16 px
+   knob; Warm screen's is 8 px and shows the tint it leads to. */
+.kl-slider {
+  --kl-level: 0.5;
+  --kl-knob-at: calc(var(--kl-level) * (100% - 16px));
+
+  position: relative;
+  flex: 1 0 0;
+  height: 16px;
+  border-radius: 8px;
+  cursor: default;
+  touch-action: none;
+}
+
+/* Easier to hit than it looks. */
+.kl-slider::after {
+  content: "";
+  position: absolute;
+  inset: -8px 0;
+}
+
+.kl-slider:focus-visible {
+  outline: 2px solid var(--kd-accent-mark);
+  outline-offset: 2px;
+}
+
+.kl-slider::before {
+  content: "";
+  position: absolute;
+  inset: 6px 0;
+  border-radius: 2px;
+  background: linear-gradient(to right, var(--kd-accent-mark) calc(var(--kl-knob-at) + 8px), var(--kd-fill-track) 0);
+}
+
+.kl-slider[data-warm]::before {
+  inset: 4px 0;
+  box-sizing: border-box;
+  border: 1px solid var(--kd-line-divider);
+  border-radius: 4px;
+  background: linear-gradient(to right, #f4efe6, #e8923a) border-box;
+}
+
+.kl-slider-knob {
+  position: absolute;
+  top: 0;
+  left: var(--kl-knob-at);
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--kd-control-knob);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 22%);
+}
+
+.kl-dim {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.kl-dim > .kd-icon {
+  flex: none;
+}
+
+@media (forced-colors: active) {
+  .kl-slider::before,
+  .kl-slider[data-warm]::before {
+    border: none;
+    background: ButtonText;
+    forced-color-adjust: none;
+  }
+
+  .kl-slider-knob {
+    background: Highlight;
+    forced-color-adjust: none;
+  }
+}
+
+.kl-screens {
+  align-items: stretch;
+}
+
+/* More than three screens scroll in their own space. */
+.kl-screens-many {
+  overflow-y: auto;
+  max-height: 238px;
+  scrollbar-width: thin;
+}
+
+.kl-screen-row {
+  flex: none;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+}
+
+.kl-screen-row > .kl-slider {
+  flex: none;
+}
+
+.kl-time.kl-gap-8 {
+  gap: 8px;
+}
+
+.kl-top {
+  align-items: flex-start;
+}
+
+.kl-link {
+  display: flex;
+  flex: none;
+  align-items: center;
+  align-self: flex-start;
+  gap: 4px;
+}
+
+.kl-ends {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.kl-hour {
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 8px 12px;
+}
+
+.kl-hour > input {
+  min-width: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font-variant-numeric: tabular-nums;
+}
+
+.kl-hour > input:focus {
+  outline: none;
+}
+
+.kl-hour:focus-within {
+  outline: 2px solid var(--kd-accent-mark);
+}
+
+.kl-hour > input::-webkit-calendar-picker-indicator {
+  display: none;
+}
+
+.kl-hours-set {
+  align-items: stretch;
+}
+
+.kl-hours-set > .kl-tabs {
+  margin-block: 0;
+}
+
+/* The hours on (Figma 211:2932): seven bars, the longest 56 px. */
+.kl-week {
+  display: flex;
+  align-self: stretch;
+  gap: 4px;
+}
+
+.kl-week > span {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  min-width: 0;
+  min-height: 74px;
+}
+
+.kl-week > span > :first-child {
+  align-self: stretch;
+  border-radius: 4px;
+  background: var(--kd-fill-well-strong);
+}
+
+.kl-week > [data-today] > :first-child {
+  background: var(--kd-accent-mark);
+}
+
+.kl-week > [data-today] > .kd-w-caption {
+  color: var(--kd-accent-text);
+}

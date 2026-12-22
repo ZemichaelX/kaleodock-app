@@ -20,11 +20,14 @@ const USED = {
   edit: [16],
   eye: [16, 20],
   eyedropper: [16, 20],
+  laptop: [16],
   leaf: [16, 20],
   note: [16, 20],
   palette: [16, 20],
   "person-standing": [16, 20],
   refresh: [16],
+  "sun-low": [16],
+  sync: [16],
   water: [16, 20],
 };
 
