@@ -84,6 +84,8 @@ const widgets = [
   widget("onThisDay", "On this day", true),
   widget("latency", "Latency", true),
   widget("buildStatus", "Build status", true),
+  widget("vercelDeploys", "Vercel deploys", true),
+  widget("netlifyDeploys", "Netlify deploys", true),
 ];
 
 const placed = (id: number, kind: WidgetKind): WidgetView => ({

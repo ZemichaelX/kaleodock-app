@@ -1327,6 +1327,8 @@ pub enum WidgetKind {
     OnThisDay,
     Latency,
     BuildStatus,
+    VercelDeploys,
+    NetlifyDeploys,
 }
 
 impl From<kaleo_core::widgets::WidgetKind> for WidgetKind {
@@ -1402,6 +1404,8 @@ impl From<kaleo_core::widgets::WidgetKind> for WidgetKind {
             kaleo_core::widgets::WidgetKind::OnThisDay => Self::OnThisDay,
             kaleo_core::widgets::WidgetKind::Latency => Self::Latency,
             kaleo_core::widgets::WidgetKind::BuildStatus => Self::BuildStatus,
+            kaleo_core::widgets::WidgetKind::VercelDeploys => Self::VercelDeploys,
+            kaleo_core::widgets::WidgetKind::NetlifyDeploys => Self::NetlifyDeploys,
         }
     }
 }
@@ -3560,6 +3564,22 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         crate::online::latency::latency_find,
         crate::online::latency::latency_back_online,
         crate::online::github::github_branches,
+        crate::online::deploys::vercel_account,
+        crate::online::deploys::vercel_connect,
+        crate::online::deploys::vercel_disconnect,
+        crate::online::deploys::vercel_open_tokens,
+        crate::online::deploys::vercel_open,
+        crate::online::deploys::vercel_back_online,
+        crate::online::deploys::vercel_projects,
+        crate::online::deploys::vercel_deploys,
+        crate::online::deploys::netlify_account,
+        crate::online::deploys::netlify_connect,
+        crate::online::deploys::netlify_disconnect,
+        crate::online::deploys::netlify_open_sign_in,
+        crate::online::deploys::netlify_open,
+        crate::online::deploys::netlify_back_online,
+        crate::online::deploys::netlify_sites,
+        crate::online::deploys::netlify_deploys,
         widgets_take_keyboard,
         copy_text,
         set_rings,
@@ -3612,6 +3632,8 @@ fn events() -> tauri_specta::Events {
         AgendaChanged,
         crate::online::github::GithubAccountChanged,
         crate::online::obs::ObsAccountChanged,
+        crate::online::deploys::NetlifyAccountChanged,
+        crate::online::deploys::VercelAccountChanged,
         LicenseChanged,
         settings_window::SettingsChanged,
         update::UpdateChanged,

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-vercel-projects"
+description = "Enables the vercel_projects command without any pre-configured scope."
+commands.allow = ["vercel_projects"]
+
+[[permission]]
+identifier = "deny-vercel-projects"
+description = "Denies the vercel_projects command without any pre-configured scope."
+commands.deny = ["vercel_projects"]

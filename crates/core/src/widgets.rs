@@ -86,6 +86,8 @@ pub enum WidgetKind {
     OnThisDay,
     Latency,
     BuildStatus,
+    VercelDeploys,
+    NetlifyDeploys,
 }
 
 impl WidgetKind {
@@ -163,6 +165,8 @@ impl WidgetKind {
             Self::OnThisDay => "On this day",
             Self::Latency => "Latency",
             Self::BuildStatus => "Build status",
+            Self::VercelDeploys => "Vercel deploys",
+            Self::NetlifyDeploys => "Netlify deploys",
         }
     }
 
@@ -218,7 +222,7 @@ impl WidgetKind {
     }
 
     /// Every kind, in the order menus list them.
-    pub const ALL: [Self; 70] = [
+    pub const ALL: [Self; 72] = [
         Self::Date,
         Self::AnalogClock,
         Self::WeekNumber,
@@ -289,6 +293,8 @@ impl WidgetKind {
         Self::OnThisDay,
         Self::Latency,
         Self::BuildStatus,
+        Self::VercelDeploys,
+        Self::NetlifyDeploys,
     ];
 }
 
@@ -730,7 +736,9 @@ mod tests {
             | WidgetKind::JoinMeeting
             | WidgetKind::OnThisDay
             | WidgetKind::Latency
-            | WidgetKind::BuildStatus => 70,
+            | WidgetKind::BuildStatus
+            | WidgetKind::VercelDeploys
+            | WidgetKind::NetlifyDeploys => 72,
         };
         assert_eq!(WidgetKind::ALL.len(), kinds(WidgetKind::Date));
         for (at, kind) in WidgetKind::ALL.iter().enumerate() {
