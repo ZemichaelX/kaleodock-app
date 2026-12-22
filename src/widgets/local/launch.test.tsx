@@ -206,6 +206,7 @@ describe("commands", () => {
       emptyBin: vi.fn(),
       oneShot: vi.fn(() => Promise.resolve(true)),
       mic: { read: () => Promise.resolve({ muted }), mute: vi.fn() },
+      theme: { read: vi.fn((): Promise<{ dark: boolean | null }> => Promise.resolve({ dark: false })), set: vi.fn(() => Promise.resolve(true)) },
       quiet: {
         read: () => Promise.resolve(quiet),
         listen: (listener: (quiet: Quiet | null) => void) => {
@@ -254,6 +255,37 @@ describe("commands", () => {
     expect(screen.getByRole("button", { name: "Mute mic" }).getAttribute("aria-pressed")).toBe("true");
     press("Mute mic");
     expect(shell.mic.mute).toHaveBeenCalledWith(false);
+  });
+
+  it("switches Windows to dark and back", async () => {
+    const shell = core();
+    render(<CommandsWidget id={1} size="M" core={shell} />);
+    await settle();
+    const lit = () => screen.getByRole("button", { name: "Dark mode" }).getAttribute("aria-pressed");
+    expect(lit()).toBe(null);
+    press("Dark mode");
+    expect(shell.theme.set).toHaveBeenLastCalledWith(true);
+    expect(lit()).toBe("true");
+    press("Dark mode");
+    expect(shell.theme.set).toHaveBeenLastCalledWith(false);
+    await settle();
+    expect(lit()).toBe(null);
+  });
+
+  it("says so when Windows keeps its theme", async () => {
+    const shell = core();
+    shell.theme.set.mockResolvedValueOnce(false);
+    render(<CommandsWidget id={1} size="M" core={shell} />);
+    await settle();
+    press("Dark mode");
+    await settle();
+    expect(screen.getByRole("button", { name: "Dark mode. Couldn’t" }).getAttribute("aria-pressed")).toBe(null);
+    // A contrast theme has no light or dark.
+    shell.theme.read.mockImplementation(() => Promise.resolve({ dark: null }));
+    await settle(5_000);
+    press("Dark mode");
+    expect(shell.theme.set).toHaveBeenCalledTimes(1);
+    screen.getByRole("button", { name: "Dark mode. Couldn’t" });
   });
 
   it("starts 25 quiet minutes and the Focus timer that is out", async () => {

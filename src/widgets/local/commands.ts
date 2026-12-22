@@ -15,7 +15,7 @@ const FOCUS = 25 * MINUTE;
 const COMMANDS = {
   bin: { name: "Empty bin", icon: "trash", words: "Asks before it deletes" },
   lock: { name: "Lock PC", icon: "lock", words: "The lock screen" },
-  dark: { name: "Dark mode", icon: "moon", words: "Opens Windows’ colours" },
+  dark: { name: "Dark mode", icon: "moon", words: "Dark or light, Windows and apps" },
   explorer: { name: "Explorer", icon: "folder", words: "A File Explorer window" },
   forget: { name: "Clear copied", icon: "copy", words: "Empties the clipboard" },
   mic: { name: "Mute mic", icon: "microphone-off", words: "For every app" },
@@ -78,7 +78,7 @@ interface Said {
   words: "ask" | "Done" | "Couldn’t";
 }
 
-export type CommandCore = Pick<LocalCore, "oneShot" | "emptyBin" | "mic" | "find" | "files" | "playing" | "quiet" | "readQuietUntil" | "setQuietUntil" | "volume">;
+export type CommandCore = Pick<LocalCore, "oneShot" | "emptyBin" | "mic" | "theme" | "files" | "playing" | "quiet" | "readQuietUntil" | "setQuietUntil" | "volume">;
 
 const nothing = () => Promise.resolve(null);
 const both = () => null;
@@ -89,6 +89,8 @@ export function useCommands(core: CommandCore, shown: readonly CommandKey[], fix
   const said = fixed ? fixed.said : last;
   const [mic, askMic] = useAsked(useReading(shown.includes("mic") && core.mic ? core.mic.read : nothing, null, both, undefined));
   const muted = mic?.muted ?? null;
+  const [theme, askTheme] = useAsked(useReading(shown.includes("dark") && core.theme ? core.theme.read : nothing, null, both, undefined));
+  const dark = theme?.dark ?? null;
   const { level, mute } = useVolume(core, undefined);
   const { quiet, until, set, setUntil } = useQuiet(core, undefined, undefined);
   const focusing = until !== null && until.to - until.from <= FOCUS + MINUTE;
@@ -107,6 +109,7 @@ export function useCommands(core: CommandCore, shown: readonly CommandKey[], fix
 
   const on: Partial<Record<CommandKey, boolean>> = {
     mic: muted === true,
+    dark: dark === true,
     sound: level?.muted === true,
     quiet: quiet?.on === true && !focusing,
     focus: focusing,
@@ -134,7 +137,15 @@ export function useCommands(core: CommandCore, shown: readonly CommandKey[], fix
         once(key);
         break;
       case "dark":
-        core.find?.open({ id: "colors", name: "Colours", place: null, kind: "setting" });
+        if (dark === null || !core.theme) say("Couldn’t");
+        else {
+          askTheme({ dark: !dark });
+          void core.theme.set(!dark).then((done) => {
+            if (done) return;
+            askTheme({ dark });
+            say("Couldn’t");
+          });
+        }
         break;
       case "mic":
         if (muted === null) say("Couldn’t");
