@@ -33,6 +33,8 @@
 #      must say `island: hook installed` and, by the time the check is
 #      judged (under a second after the window let go), `island: hook
 #      removed`. At the end as many were removed as were installed.
+#      The backdrop holds a text box that has the keyboard: it must not
+#      lose it in any check (the hover level never takes focus).
 # No count is ever loosened: an extra press, a missing release or a second
 # double-click fails.
 #
@@ -286,7 +288,10 @@ function Test-Point([string]$Case, $Set, $Point, [string]$Action, [bool]$Hover =
     }
     Start-Sleep -Milliseconds 400
     $all = Get-Events
-    $lines = if ($all.Count -gt $before) { @($all[$before..($all.Count - 1)]) } else { @() }
+    $new = if ($all.Count -gt $before) { @($all[$before..($all.Count - 1)]) } else { @() }
+    # The text box's lines apart from the mouse's.
+    $keyboard = @($new | Where-Object { $_ -match '^(focus|blur|inactive) ' })
+    $lines = @($new | Where-Object { $_ -notmatch '^(focus|blur|inactive) ' })
     $log = Read-LogSince $offset
 
     $problems = @()
@@ -297,6 +302,7 @@ function Test-Point([string]$Case, $Set, $Point, [string]$Action, [bool]$Hover =
     if ($Hover -and $took -and $log -notmatch 'island: hook installed') { $problems += 'the log has no "hook installed"' }
     if ($Hover -and $took -and $log -notmatch 'island: hook removed') { $problems += 'the mouse hook was still in after the window let go' }
     if ($log -match 'the guard window caught the pointer') { $problems += 'the guard window caught the pointer: the mouse hook was not first' }
+    if ($keyboard.Count) { $problems += "the text box behind lost the keyboard ($(@($keyboard | ForEach-Object { ($_ -split ' ')[0] }) -join ', '))" }
     Add-Check $Case $Point.Name $Action $problems $lines $ms
 }
 
@@ -359,6 +365,18 @@ try {
                 $unapplied++
                 continue
             }
+            # The backdrop in front, its text box with the keyboard: one
+            # click on it, well away from the Island and the box.
+            Send-Click ([int]([KaleoCi.Native]::GetSystemMetrics(0) * 0.75)) ([int]([KaleoCi.Native]::GetSystemMetrics(1) * 0.6))
+            $typing = $true
+            try {
+                Wait-Until -TimeoutMs 5000 -What 'the text box with the keyboard' -Condition {
+                    $focus = @(Get-Events | Where-Object { $_ -match '^(focus|blur|inactive) ' })
+                    $focus.Count -gt 0 -and $focus[-1] -match '^focus '
+                } | Out-Null
+            } catch { $typing = $false }
+            if (-not $typing) { $failures.Add("$percent%: the backdrop's text box never had the keyboard, so keeping it could not be judged") }
+            Start-Sleep -Milliseconds 300
             if ($Gap) {
                 Wait-Until -TimeoutMs 60000 -What 'two capsules (Do Not Disturb and the next event)' -Condition {
                     $surface = Get-Surface $logStart

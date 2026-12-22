@@ -203,6 +203,20 @@ pub fn spans(parts: &[Rect]) -> Vec<(i32, i32)> {
     spans
 }
 
+/// Whether a mouse message was made by Windows from a finger or a pen,
+/// from the message's extra information. Windows marks such messages: the
+/// top 24 bits say "from touch or pen". Neither ever makes the Island's
+/// window take the pointer: Windows gives a touch or a pen's tap to its
+/// window before anything of ours could let go, so a tap is told as a tap.
+#[must_use]
+pub fn from_finger_or_pen(extra: isize) -> bool {
+    // The mark is the same in a 32-bit and a 64-bit value: only the low
+    // 32 bits carry it.
+    const SIGNATURE: isize = 0xFF51_5700;
+    const MASK: isize = 0xFFFF_FF00;
+    extra & MASK == SIGNATURE
+}
+
 /// `rect` without `hole`: up to four rectangles (above, below, left of and
 /// right of the hole).
 fn without(rect: Rect, hole: &Rect) -> Vec<Rect> {
@@ -491,6 +505,21 @@ mod tests {
             pointer.placed(frame, moved.clone(), ON),
             Hold::Watching(moved)
         );
+    }
+
+    #[test]
+    fn a_finger_and_a_pen_are_told_from_a_mouse() {
+        // A mouse: no extra information, or an app's own.
+        assert!(!from_finger_or_pen(0));
+        assert!(!from_finger_or_pen(0x1234_5678));
+        // A finger (bit 7 set) and a pen (bit 7 clear), any contact id.
+        assert!(from_finger_or_pen(0xFF51_5780));
+        assert!(from_finger_or_pen(0xFF51_57FF));
+        assert!(from_finger_or_pen(0xFF51_5700));
+        assert!(from_finger_or_pen(0xFF51_5701));
+        // Close, but not the mark.
+        assert!(!from_finger_or_pen(0xFF51_5800));
+        assert!(!from_finger_or_pen(0x0051_5780));
     }
 
     #[test]

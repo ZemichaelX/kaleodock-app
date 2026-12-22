@@ -29,7 +29,7 @@
 //! pointer comes there. A press that reaches that net is not passed on;
 //! the log says the net was used.
 //!
-//! A finger never makes the Island's window take the pointer. A tap on the
+//! A finger or a pen never makes the Island's window take the pointer. A tap on the
 //! surface is told as a tap, with its place, and the Island's page does
 //! what was tapped; the window stays click-through, so a tap beside the
 //! Island always reaches the window behind. (Windows gives a touch to its
@@ -68,21 +68,15 @@ use crate::island::Sensor;
 /// the mouse hook, so it must return at once.
 pub type OnEnter = fn(at: (i32, i32), pressed: bool);
 
-/// A finger tapped the watched surface at `at` (screen pixels). The
+/// A finger or a pen tapped the watched surface at `at` (screen pixels). The
 /// Island's window does not take the pointer for it.
 pub type OnTap = fn(at: (i32, i32));
 
 /// Whether the mouse message being handled was made by Windows from a
-/// finger's touch (not a mouse, and not a pen, which hovers like one).
+/// finger's touch or a pen's (`crate::island::from_finger_or_pen`).
 fn from_touch() -> bool {
-    // Windows marks such messages: the top 24 bits say "from touch or
-    // pen", and bit 7 says touch.
-    const SIGNATURE: isize = 0xFF51_5700;
-    const MASK: isize = 0xFFFF_FF00;
-    const TOUCH: isize = 0x80;
     // SAFETY: no arguments; reads the current message's extra information.
-    let extra = unsafe { GetMessageExtraInfo() }.0;
-    extra & MASK == SIGNATURE && extra & TOUCH != 0
+    crate::island::from_finger_or_pen(unsafe { GetMessageExtraInfo() }.0)
 }
 
 thread_local! {
@@ -116,8 +110,9 @@ unsafe extern "system" fn sensor_proc(
     let press = matches!(msg, WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN);
     let guarding = SURFACE.with_borrow(|surface| !surface.is_empty());
     if (msg == WM_MOUSEMOVE || press) && !guarding && from_touch() {
-        // A finger on the surface: told as a tap, and the Island's window
-        // takes nothing.
+        // A finger or a pen on the surface: told as a tap, and the
+        // Island's window takes nothing. (A pen in the air above it moves
+        // the pointer too: that is not a mouse resting there.)
         if msg == WM_LBUTTONDOWN
             && let Some(on_tap) = ON_TAP.get()
         {

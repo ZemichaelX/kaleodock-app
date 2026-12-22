@@ -7,7 +7,10 @@
 # With -EventLog, everything the mouse does on it adds a line, in order:
 # "down L 1 x,y" (the button L, R or M, then 1, or 2 for the second press
 # of a double-click), "up L x,y", "double L x,y" (a double-click, once),
-# and "drag L x,y" (a move with that button held).
+# and "drag L x,y" (a move with that button held). It then also holds a
+# text box that has the keyboard: "focus x,y" when the box gets it, "blur
+# x,y" when it loses it, "inactive x,y" when the window stops being the
+# one in front.
 param(
     [Parameter(Mandatory)] [string]$Color,
     [int]$SplitX = -1,
@@ -52,5 +55,17 @@ if ($EventLog) {
     $form.Add_MouseUp({ param($control, $e) & $note "up $(& $button $e.Button)" }.GetNewClosure())
     $form.Add_MouseDoubleClick({ param($control, $e) & $note "double $(& $button $e.Button)" }.GetNewClosure())
     $form.Add_MouseMove({ param($control, $e) if ("$($e.Button)" -ne 'None') { & $note "drag $(& $button $e.Button)" } }.GetNewClosure())
+    # A text box with the keyboard, at the bottom left, away from anything
+    # the tests press: nothing they do may take the keyboard from it.
+    $box = New-Object Windows.Forms.TextBox
+    $box.Width = 240
+    $box.Left = 40
+    $box.Top = $form.Bounds.Height - 120
+    $box.Text = 'Typing here'
+    $form.Controls.Add($box)
+    $form.ActiveControl = $box
+    $box.Add_GotFocus({ & $note 'focus' }.GetNewClosure())
+    $box.Add_LostFocus({ & $note 'blur' }.GetNewClosure())
+    $form.Add_Deactivate({ & $note 'inactive' }.GetNewClosure())
 }
 [Windows.Forms.Application]::Run($form)
