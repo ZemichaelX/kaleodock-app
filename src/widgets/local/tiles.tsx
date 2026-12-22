@@ -737,7 +737,7 @@ function LauncherTile({ id, core, frame, now: fixedNow }: TileProps) {
     label: "Quick launcher",
     children: (
       <>
-        <Glyph name="apps" size={20} />
+        <Glyph name="grid" size={20} />
         {shown.map((app) => (
           <button
             key={app.id}
@@ -784,7 +784,7 @@ function CommandsTile({ id, core, frame }: TileProps) {
     label: "Commands",
     children: (
       <>
-        <Glyph name="apps" size={20} />
+        <Glyph name="grid" size={20} />
         {picked
           .slice(0, BUTTONS)
           .map(commandOf)
