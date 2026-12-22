@@ -22,15 +22,13 @@ Files you park for later. Drag files from anywhere onto the shelf's tile in the 
 | The widget's faces (S, M, L) and the dock tile's inside | `src/shelf/FileShelf.tsx` | Done, 8 tests, checked against Figma in both tones |
 | The flyout | `src/shelf/ShelfFlyout.tsx` | Done, 4 tests, checked against Figma in both tones |
 | Its Kitset icons (tray-add, file-text, file-zip, file-remove, grip-vertical) | `src/shelf/icons.ts`, made by `scripts/gen-shelf-icons.mjs` | Done, the way lane 2's `gen-local-icons.mjs` does it |
-| Run time: loading and saving the file, what the disk says, adding, removing, clearing, which file may be dragged out | `src-tauri/src/shelf.rs` | Written. Not compiled until the lead adds `mod shelf;` (it is in the patch) |
+| Run time: loading and saving the file, what the disk says, adding, removing, clearing, which file may be dragged out | `src-tauri/src/shelf.rs` | Compiled and started (`mod shelf;`, `start_shelf`). Type-checked for Windows; its rules are the core's tests |
 
-## What the lead adds (shared files)
+## What is left, all in shared files (the lead's half, placed after the freeze)
 
-### 1. The patch, in the PR's description
+### 1. Done: the modules are compiled and the links load at start
 
-Under "For the lead". The shared files are not touched on this branch, the `pub mod shelf;` line in `crates/core/src/lib.rs` among them. Until the patch lands, `crates/core/src/shelf.rs` is not compiled, so its tests do not run in CI; with the patch they do, and pass.
-
-`pub mod shelf;` in `crates/core/src/lib.rs`, `mod shelf;` in `src-tauri/src/lib.rs`, and `start_shelf` in `src-tauri/src/app.rs` (one line in the start-up function, the rest in a function of its own). With it applied, `cargo clippy -D warnings` (Windows and Linux targets) and `cargo test --workspace` pass.
+`pub mod shelf;` in `crates/core/src/lib.rs`, `mod shelf;` in `src-tauri/src/lib.rs`, and `start_shelf` in `src-tauri/src/app.rs` are in the PR as a "For the lead" commit, so the shelf's tests run in CI. Until the three parts below exist, a change to the shelf is only counted in the log and nothing shows in the app.
 
 ### 2. The widget's registry entry
 
