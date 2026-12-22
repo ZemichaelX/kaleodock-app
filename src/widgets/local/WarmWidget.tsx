@@ -1,9 +1,8 @@
 import { useCallback, useMemo, useState } from "react";
 import type { CalendarView, WidgetSize } from "../../ipc/bindings";
-import { useReading } from "../useReading";
 import type { LocalCore, Warm } from "./core";
 import type { Evening, EveningMode } from "./evening";
-import { clockAt, eveningStore, nextOn, nightNow, nightsOf, useEveningKept } from "./evening";
+import { clockAt, eveningStore, nightNow, nightsOf, useEveningKept } from "./evening";
 import { Glyph } from "./Glyph";
 import type { Home } from "./home";
 import { homeChoices, useHome } from "./home";
@@ -11,7 +10,7 @@ import { Head, Slider, Tabs, TextButton, Toggle, Well } from "./parts";
 import { Picker } from "./Picker";
 import { useStore } from "./store";
 import { useTick } from "./ticker";
-import { useAsked } from "./useAsked";
+import { useWarm, warmWhen } from "./warm";
 import { midnight, timeField, timeText } from "./when";
 
 interface WarmWidgetProps {
@@ -26,34 +25,11 @@ interface WarmWidgetProps {
   now?: number;
 }
 
-const nothing = () => Promise.resolve(null);
-const same = () => null;
-
 const MODES: readonly { key: EveningMode; name: string }[] = [
   { key: "hours", name: "Set hours" },
   { key: "sun", name: "Sunset to sunrise" },
   { key: "hand", name: "By hand" },
 ];
-
-/** The tint, and a switch for it. */
-export function useWarm(core: Pick<LocalCore, "readWarm" | "setWarm">, fixed: Warm | undefined): [boolean, (on: boolean) => void] {
-  const [view, ask] = useAsked(useReading(core.readWarm ?? nothing, null, same, fixed));
-  return [
-    view?.on ?? false,
-    (on) => {
-      core.setWarm?.(on);
-      ask({ on, offAt: view?.offAt ?? null });
-    },
-  ];
-}
-
-/** "until 07:00" while it is on, "at 21:00" while it is off; nothing when only the user switches it. */
-export function warmWhen(calendar: CalendarView, on: boolean, nights: ReturnType<typeof nightsOf>, now: number): string | undefined {
-  const ends = nightNow(nights, now)?.to;
-  const starts = nextOn(nights, now);
-  if (on) return ends === undefined ? undefined : `until ${timeText(calendar, ends)}`;
-  return starts === undefined ? undefined : `at ${timeText(calendar, starts)}`;
-}
 
 /** One end of the hours. What is typed counts once the field is left, or Enter is pressed. */
 function Clock({ word, minutes, now, takeKeyboard, onSet }: { word: string; minutes: number; now: number; takeKeyboard: () => void; onSet: (minutes: number) => void }) {

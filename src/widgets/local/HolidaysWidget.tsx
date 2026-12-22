@@ -2,7 +2,7 @@ import { useCallback, useState } from "react";
 import type { CalendarView, WidgetSize } from "../../ipc/bindings";
 import { Picker } from "./Picker";
 import type { Holiday, HolidayTable } from "./holidays";
-import { comingHolidays, regionChoices, regionName, regionOf, regionStore, useHolidays } from "./holidays";
+import { comingHolidays, inDays, regionChoices, regionName, regionOf, regionStore, useHolidays } from "./holidays";
 import { ChipButton, Head, TextButton, Well } from "./parts";
 import { useStore } from "./store";
 import { useTick } from "./ticker";
@@ -17,11 +17,6 @@ interface HolidaysWidgetProps {
   region?: string;
   table?: HolidayTable;
   now?: number;
-}
-
-/** "today", "tomorrow", "in 20 days". */
-export function inDays(days: number): string {
-  return days === 0 ? "today" : days === 1 ? "tomorrow" : `in ${String(days)} days`;
 }
 
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);

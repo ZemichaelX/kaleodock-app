@@ -1,6 +1,8 @@
 import type { CalendarView, WidgetSize } from "../../ipc/bindings";
 import { codesOf } from "./colour";
-import { CodeRow, ColourForm, Swatch, onPage, usePicks } from "./colourParts";
+import { CodeRow, ColourForm, onPage } from "./colourParts";
+import { Swatch } from "./Swatch";
+import { usePicks } from "./usePicks";
 import type { LocalCore } from "./core";
 import { ChipButton, Head, TextButton } from "./parts";
 import type { Picks } from "./picks";
