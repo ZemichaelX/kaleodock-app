@@ -317,6 +317,43 @@ describe("Island hover level", () => {
     expect(live().getByRole("progressbar", { name: "Position" })).toBeTruthy();
   });
 
+  it("a finger's tap opens it and presses its controls, and the window never takes the pointer", async () => {
+    const { island, buttons } = core(tray(true));
+    let tapped: ((x: number, y: number) => void) | null = null;
+    const onTap = vi.fn((listener: (x: number, y: number) => void) => {
+      tapped = listener;
+      return Promise.resolve(() => undefined);
+    });
+    render(<Island core={{ ...island, controls: { ...buttons, onTap } }} fixedNow={NOW} fixedMusic={null} />);
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(screen.getByRole("group").getAttribute("data-level")).toBe("compact");
+    // The first tap: the hover level, at once.
+    act(() => {
+      tapped?.(240, 20);
+    });
+    expect(screen.getByRole("group").getAttribute("data-level")).toBe("hover");
+    // The second, on Turn off (jsdom lays nothing out, so say what is there).
+    const turnOff = live().getByRole("button", { name: "Turn off" });
+    const at = vi.fn(() => turnOff);
+    Object.defineProperty(document, "elementFromPoint", { value: at, configurable: true });
+    act(() => {
+      tapped?.(300, 30);
+    });
+    expect(at).toHaveBeenCalledWith(300, 30);
+    expect(buttons.quietOff).toHaveBeenCalledTimes(1);
+    // The page never said the pointer was on it: nothing was taken.
+    expect(buttons.hit.mock.calls.some(([, inside]) => inside)).toBe(false);
+    // Four seconds after the last tap it closes.
+    act(() => {
+      vi.advanceTimersByTime(4000);
+    });
+    expect(screen.getByRole("group").getAttribute("data-level")).toBe("compact");
+    Reflect.deleteProperty(document, "elementFromPoint");
+  });
+
   it("Music without a length shows the volume in place of a timeline", async () => {
     const { island } = core();
     await hovered(island, { ...TRACK, durationMs: 0 });

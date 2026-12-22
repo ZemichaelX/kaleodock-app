@@ -135,6 +135,13 @@ export interface IslandControls {
    * for a tap or a click that came with it, which the page did not see.
    */
   onPointer: (listener: (pressed: boolean) => void) => Promise<() => void>;
+  /**
+   * A finger tapped the surface at (`x`, `y`), CSS px in the window. The
+   * window never takes the pointer for a finger, so a tap beside the
+   * Island always reaches the window behind; the page does what was
+   * tapped.
+   */
+  onTap?: (listener: (x: number, y: number) => void) => Promise<() => void>;
   media: (button: MediaButton) => Promise<void>;
   /** Moves the track: missing where the core cannot seek. */
   seek?: (positionMs: number) => Promise<void>;
@@ -1372,6 +1379,38 @@ export function Island({
   const onLeave = (event: PointerEvent<HTMLDivElement>) => {
     if (event.pointerType === "mouse") point(false);
   };
+
+  // A finger: the core says where it tapped, and the window takes nothing.
+  // The first tap opens the hover level. A tap on a control presses it.
+  // A second tap on the surface itself opens the panel (Timer done's first
+  // does). The hover level stays open four seconds after the last tap.
+  useEffect(() => {
+    if (!controls?.onTap) return undefined;
+    let live = true;
+    let stop: (() => void) | null = null;
+    void controls
+      .onTap((x, y) => {
+        const at = root.current?.dataset.level;
+        const done = root.current?.dataset.kind === "done";
+        const under =
+          typeof document.elementFromPoint === "function" ? document.elementFromPoint(x, y) : null;
+        const control = under?.closest("button");
+        if ((at !== "compact" || done) && control instanceof HTMLButtonElement) {
+          if (!control.disabled) control.click();
+        } else if ((at === "hover" || (at === "compact" && done)) && !under?.closest(".island-track")) {
+          setPanel(true);
+        }
+        if (at !== "panel") tap();
+      })
+      .then((unlisten) => {
+        if (live) stop = unlisten;
+        else unlisten();
+      });
+    return () => {
+      live = false;
+      stop?.();
+    };
+  }, [controls, tap]);
 
   // The core watches the surface while clicks pass through the window,
   // and takes the pointer when it comes on. If the page then never sees
