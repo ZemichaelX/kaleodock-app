@@ -134,6 +134,9 @@ pub fn change(app: &AppHandle, change: SettingChange) {
             crate::settings_write::change("updates: check", move |settings| {
                 settings.updates.check = on;
             });
+            if on {
+                crate::update::turned_on();
+            }
         }
         SettingChange::StartWithWindows(on) => {
             if let Err(err) = autostart::set(on) {

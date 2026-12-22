@@ -17,7 +17,7 @@ them nothing goes online and the Settings window doesn't mention updates.
 CLAUDE.md lets only the license check and the widgets the user turns on go
 online. The owner decides whether the update check joins them before setting
 these, and whether it starts on or off (`UpdateSettings` in
-`crates/core/src/settings.rs`; on, as written).
+`crates/core/src/settings.rs`; off until he rules).
 
 ## What the owner creates
 
@@ -42,8 +42,10 @@ run, signs the installer with it, checks the result and throws the key away.
 
 ## What happens on a PC
 
-1. Two minutes after a start and then once a day, unless "Check for updates"
-   is off, the app asks for `latest.json`. The request says nothing about the
+1. While "Check for updates" is on, the app asks for `latest.json` two minutes
+   after each start (or after the switch is turned on) and then once a day. The
+   switch is off until the user turns it on; "Check now" works either way.
+   The request says nothing about the
    user, the PC or the version that runs.
 2. A newer version downloads quietly. It is kept only if the signature fits
    the key in the app and the signed file name has the version it is offered
