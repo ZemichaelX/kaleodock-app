@@ -1,7 +1,8 @@
 import { memo, useEffect, useMemo, useState } from "react";
 import { Icon } from "../design/Icon";
 import type { CalendarView, WidgetSize } from "../ipc/bindings";
-import { localesOf, shortTimeFormatter, untilNextTick } from "../tray/clock";
+import { localesOf, shortTimeFormatter } from "../tray/clock";
+import { listen, useTick } from "./local/ticker";
 
 /**
  * The face, in fractions of its diameter, as the Figma faces draw it at
@@ -44,30 +45,30 @@ export function zoneCity(zone: string | undefined): string | null {
   return city.length > 0 ? city : null;
 }
 
-/** Now, moving on every whole second while the widget can be seen. */
-function useNow(fixed: Date | undefined): Date {
-  const [now, setNow] = useState(() => fixed ?? new Date());
+/** How often the hour and minute hands move, ms: half a degree, under a pixel at the largest dial. */
+const STEP = 5000;
+
+const stepOf = (ms: number): number => ms - (ms % STEP);
+
+/** The PC's time zone. Asking builds a formatter, so it is asked once a step. */
+const zoneNow = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+/**
+ * Now and the PC's time zone, moving on every STEP on the one timer the
+ * local widgets share. The second hand has a tick of its own, so the rest
+ * of the widget isn't drawn again every second.
+ */
+function useSteps(fixed: Date | undefined, zone: string | undefined): { date: Date; place: string } {
+  const [now, setNow] = useState(() => ({ step: stepOf(Date.now()), zone: zoneNow() }));
   useEffect(() => {
     if (fixed) return undefined;
-    let timer = 0;
-    const tick = () => {
-      const at = new Date();
-      setNow(at);
-      timer = window.setTimeout(tick, untilNextTick(at, true));
-    };
-    const start = () => {
-      window.clearTimeout(timer);
-      if (document.visibilityState === "visible") tick();
-    };
-    start();
-    // Covered or minimised: no ticks at all until the page shows again.
-    document.addEventListener("visibilitychange", start);
-    return () => {
-      window.clearTimeout(timer);
-      document.removeEventListener("visibilitychange", start);
-    };
+    return listen("second", (ms) => {
+      const step = stepOf(ms);
+      setNow((last) => (last.step === step ? last : { step, zone: zoneNow() }));
+    });
   }, [fixed]);
-  return fixed ?? now;
+  const date = useMemo(() => fixed ?? new Date(now.step), [fixed, now.step]);
+  return { date, place: zone ?? now.zone };
 }
 
 function Line({ angle, from, to, width, className }: { angle: number; from: number; to: number; width: number; className: string }) {
@@ -100,23 +101,43 @@ const Ticks = memo(function Ticks({ d }: { d: number }) {
   return <g>{ticks}</g>;
 });
 
-/** The dial: 60 ticks, three hands and the accent hub. */
-export function ClockFace({ size, date }: { size: WidgetSize; date: Date }) {
-  const d = DIAMETER[size];
-  const angles = handAngles(date);
-  const hand = (name: "hourHand" | "minuteHand" | "secondHand", angle: number) => {
-    const spec = FACE[name];
-    return <Line className={name === "secondHand" ? "kd-clock-second" : "kd-clock-hand"} angle={angle} from={-spec.tail * d} to={spec.tip * d} width={spec.width * d} />;
-  };
+const boxOf = (d: number): string => `${String(-d / 2)} ${String(-d / 2)} ${String(d)} ${String(d)}`;
+
+/**
+ * The second hand and the hub, on a layer of their own (widgets.css): a
+ * tick draws this layer again, and not the dial and the card under it.
+ * Turning the layer instead would be cheaper still, but leaves the hand
+ * soft and pale at 100%.
+ */
+function SecondHand({ d, fixed }: { d: number; fixed: Date | undefined }) {
+  const now = useTick("second", fixed?.getTime());
+  const { tip, tail, width } = FACE.secondHand;
   return (
-    <svg className="kd-clock-face" width={d} height={d} viewBox={`${String(-d / 2)} ${String(-d / 2)} ${String(d)} ${String(d)}`} aria-hidden="true">
-      <circle className="kd-clock-dial" r={d / 2} />
-      <Ticks d={d} />
-      {hand("hourHand", angles.hour)}
-      {hand("minuteHand", angles.minute)}
-      {hand("secondHand", angles.second)}
+    <svg className="kd-clock-sweep" width={d} height={d} viewBox={boxOf(d)} aria-hidden="true">
+      <Line className="kd-clock-second" angle={handAngles(new Date(now)).second} from={-tail * d} to={tip * d} width={width * d} />
       <circle className="kd-clock-hub" r={FACE.hub * d} />
     </svg>
+  );
+}
+
+/** The dial: 60 ticks, three hands and the accent hub. `fixed` holds the second hand still. */
+function ClockFace({ size, date, fixed }: { size: WidgetSize; date: Date; fixed: Date | undefined }) {
+  const d = DIAMETER[size];
+  const angles = handAngles(date);
+  const hand = (name: "hourHand" | "minuteHand", angle: number) => {
+    const spec = FACE[name];
+    return <Line className="kd-clock-hand" angle={angle} from={-spec.tail * d} to={spec.tip * d} width={spec.width * d} />;
+  };
+  return (
+    <div className="kd-clock-both">
+      <svg className="kd-clock-face" width={d} height={d} viewBox={boxOf(d)} aria-hidden="true">
+        <circle className="kd-clock-dial" r={d / 2} />
+        <Ticks d={d} />
+        {hand("hourHand", angles.hour)}
+        {hand("minuteHand", angles.minute)}
+      </svg>
+      <SecondHand d={d} fixed={fixed} />
+    </div>
   );
 }
 
@@ -135,19 +156,20 @@ interface AnalogClockProps {
  * the dial, L a large dial with the time and date under it.
  */
 export function AnalogClock({ size, calendar, at, zone }: AnalogClockProps) {
-  const now = useNow(at);
+  const { date: now, place } = useSteps(at, zone);
   const { locale, hour12 } = calendar;
+  // Made once per format and time zone: a formatter keeps the zone it was
+  // made in, so a change of zone in Windows needs new ones.
   const { time, day } = useMemo(
     () => ({
+      zone: place,
       time: shortTimeFormatter({ locale, hour12, seconds: false }),
       day: new Intl.DateTimeFormat(localesOf(locale), { weekday: "long", day: "numeric", month: "long" }),
     }),
-    [locale, hour12],
+    [locale, hour12, place],
   );
-  // Read on every tick: the page's Intl follows a time zone change in
-  // Windows, and the place should follow it the same second.
-  const city = zoneCity(zone ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
-  const face = <ClockFace size={size} date={now} />;
+  const city = zoneCity(place);
+  const face = <ClockFace size={size} date={now} fixed={at} />;
 
   if (size === "S") {
     return (

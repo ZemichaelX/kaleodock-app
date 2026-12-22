@@ -69,6 +69,7 @@ What the app carries or fetches that someone else made, and the terms.
 - Its figures are asked only while an OBS widget can be seen: every 2 seconds while streaming or recording, every 5 while not, every 10 while OBS is closed. The connection closes about a minute after the last look.
 - While a Live timer is out, seen or not, one more connection stays open and OBS tells it when a stream starts or stops (`StreamStateChanged`); nothing is asked over it after the first look. While OBS is closed it is tried once a minute. Only the longest stream's length is kept, in `streams.json` in the app's folder.
 - The password is kept in Windows Credential Manager as `KaleoDock/obs/server`, and deleted on Disconnect. It is never sent: OBS gets a hash, as its protocol asks.
+- Live timer reads OBS and what the widget itself saw (the longest stream), nothing from Twitch. The scene's name is only drawn: it is not logged or kept.
 - The stream key is never read. OBS' stream settings, which hold it, are not asked for.
 - "OBS" is used as the program's name only. No OBS logo is carried.
 - tungstenite (the WebSocket library): MIT or Apache-2.0.

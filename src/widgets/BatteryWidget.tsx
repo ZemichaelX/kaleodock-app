@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import type { BatteryWidgetView_Serialize, CalendarView, PowerModeView, WidgetSize } from "../ipc/bindings";
 
 /** The battery as the dock sends it: every field present. */
@@ -6,10 +6,62 @@ export type BatteryReading = BatteryWidgetView_Serialize;
 import { Icon } from "../design/Icon";
 import { shortTimeFormatter } from "../tray/clock";
 import { batteryLevel } from "../tray/Tray";
-import { useReading } from "./useReading";
+import { readAgain, useReading } from "./useReading";
 
 /** A reading that takes no argument: nothing to put together. */
 const same = (arg: null): null => arg;
+
+type Read = BatteryWidgetProps["read"];
+
+/** Boxed, so "no battery" (null) is a reading too, unlike "not read yet". */
+interface Box {
+  battery: BatteryReading | null;
+}
+
+const boxes = new WeakMap<Read, () => Promise<Box>>();
+
+/** One boxed read per `read`, so all the Battery widgets share its readings. */
+function boxed(read: Read): () => Promise<Box> {
+  let box = boxes.get(read);
+  if (!box) {
+    box = () => read().then((battery) => ({ battery }));
+    boxes.set(read, box);
+  }
+  return box;
+}
+
+/**
+ * The time left, the power mode and battery saver are read every so many
+ * beats of the shared reading: they move slowly. A charger going in or out
+ * and a new charge are told by the page's own battery events at once.
+ */
+const BEATS = 5;
+
+/** The page's Battery Status API, which TypeScript's DOM types leave out. */
+interface WithBattery {
+  getBattery?: () => Promise<EventTarget>;
+}
+
+function useBatteryEvents(changed: () => void, on: boolean): void {
+  useEffect(() => {
+    if (!on) return undefined;
+    const events = ["chargingchange", "levelchange"];
+    let battery: EventTarget | undefined;
+    let gone = false;
+    void (navigator as WithBattery)
+      .getBattery?.()
+      .then((found) => {
+        if (gone) return;
+        battery = found;
+        for (const event of events) found.addEventListener(event, changed);
+      })
+      .catch(() => undefined);
+    return () => {
+      gone = true;
+      for (const event of events) battery?.removeEventListener(event, changed);
+    };
+  }, [changed, on]);
+}
 
 interface BatteryWidgetProps {
   size: WidgetSize;
@@ -194,14 +246,20 @@ function NoBattery({ size }: { size: WidgetSize }) {
 /**
  * Battery (Figma 64:1849): the charge and the time left. M adds the power
  * mode and a wide gauge; L adds the last 24 hours, battery saver and the
- * battery's health. Read from Windows on this PC, every two seconds while
- * it can be seen; the chart is what the dock has seen since it started.
+ * battery's health. Read from Windows on this PC, every ten seconds and at
+ * each change while it can be seen; the chart is what the dock has seen since it started.
  */
 export function BatteryWidget({ size, calendar, read, openSaver, reading: fixed, now }: BatteryWidgetProps) {
-  // Boxed, so "no battery" (null) is a reading too, unlike "not read yet".
-  const readBox = useCallback(() => read().then((battery) => ({ battery })), [read]);
+  const readBox = boxed(read);
+  const changed = useMemo(
+    () => () => {
+      readAgain(readBox);
+    },
+    [readBox],
+  );
+  useBatteryEvents(changed, fixed === undefined);
   const fixedBox = useMemo(() => (fixed === undefined ? undefined : { battery: fixed }), [fixed]);
-  const box = useReading(readBox, null, same, fixedBox);
+  const box = useReading(readBox, null, same, fixedBox, BEATS);
   const { locale, hour12 } = calendar;
   const time = useMemo(() => shortTimeFormatter({ locale, hour12, seconds: false }), [locale, hour12]);
   if (box !== null && box.battery === null) return <NoBattery size={size} />;

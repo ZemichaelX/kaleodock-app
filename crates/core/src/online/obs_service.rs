@@ -838,6 +838,22 @@ mod tests {
     }
 
     #[test]
+    fn nothing_from_obs_is_logged() {
+        // A scene's name is the user's own: it is drawn, never written down.
+        for source in [
+            include_str!("obs.rs"),
+            include_str!("obs_follow.rs"),
+            include_str!("obs_service.rs"),
+            include_str!("obs_track.rs"),
+        ] {
+            let code = source.split("mod tests").next().unwrap_or_default();
+            for word in ["tracing", "println!", "dbg!"] {
+                assert!(!code.contains(word), "{word}");
+            }
+        }
+    }
+
+    #[test]
     fn a_right_password_is_kept_and_a_wrong_one_is_not() -> std::io::Result<()> {
         let bench = bench()?;
         assert_eq!(bench.obs.account(), Account::Out(None));

@@ -162,6 +162,18 @@ describe("the widgets", () => {
     expect(obs.act).toHaveBeenCalledExactlyOnceWith("endStream");
   });
 
+  it("names OBS' scene and its figures, and nothing of Twitch's", async () => {
+    const { container } = draw("liveTimer", "L", fake().core);
+    expect(await screen.findByText("Fieldnote demo")).toBeTruthy();
+    const figures = [...container.querySelectorAll(".kd-on-stat")].map((stat) => [...stat.children].map((part) => part.textContent));
+    expect(figures).toEqual([
+      ["FPS", "60"],
+      ["Bitrate", "5.8 Mbps"],
+      ["Dropped frames", "0.01%"],
+    ]);
+    expect(container.innerHTML).not.toMatch(/twitch/i);
+  });
+
   it("shows the longest stream the core kept, once this one isn't it", async () => {
     // One that began and ended while the desktop was covered.
     const longestMs = 84 * 60_000;

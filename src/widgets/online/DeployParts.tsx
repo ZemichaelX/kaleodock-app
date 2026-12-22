@@ -144,12 +144,15 @@ export function DeployRow({
   deploy,
   title,
   text,
+  told = false,
   end,
 }: {
   core: DeploysCore;
   deploy: Deploy;
   title: string;
   text: string;
+  /** Whether `text` already says how it went. */
+  told?: boolean;
   end?: string;
 }) {
   const to = deploy.url ?? deploy.logs;
@@ -158,7 +161,7 @@ export function DeployRow({
       type="button"
       className="kd-on-deploy"
       disabled={to === null}
-      aria-label={[title, text, stageWords(deploy), end].filter(Boolean).join(", ")}
+      aria-label={[title, text, told ? null : stageWords(deploy), end].filter(Boolean).join(", ")}
       onClick={() => {
         if (to !== null) core.open(to);
       }}

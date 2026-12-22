@@ -4,7 +4,7 @@ import type { GithubCurve as Curve } from "../../ipc/bindings";
 import { useOnline } from "./core";
 import type { GithubWidgetProps } from "./github";
 import { Chip, Head, Quiet, Tabs } from "./parts";
-import { missing, stale } from "./words";
+import { missing, plural, stale } from "./words";
 import { GITHUB, WithGithub } from "./WithGithub";
 import { useMinute } from "../useMinute";
 
@@ -155,6 +155,7 @@ function Face({ size, calendar, core, now: fixed, openAccount }: GithubWidgetPro
               key={repo.fullName}
               type="button"
               className="kd-on-row"
+              aria-label={`${repo.name}, ${number.format(repo.count)} ${plural(repo.count, "star")}, ${repo.week > 0 ? number.format(repo.week) : "none"} this week`}
               onClick={() => {
                 core.open(`https://github.com/${repo.fullName}`);
               }}

@@ -67,6 +67,7 @@ function Face({ size, calendar, core, now: fixed, openAccount }: ObsWidgetProps 
   const heading = (children?: React.ReactNode) => (
     <Head
       mark={OBS.timer.logo(16)}
+      // S has no room for the words beside the chip; Narrator still says them.
       label={size === "S" && stream ? "" : "Live timer"}
       name="Live timer"
       opens="Your OBS setup"
@@ -125,9 +126,9 @@ function Face({ size, calendar, core, now: fixed, openAccount }: ObsWidgetProps 
           {status.scene !== null && <span className="kd-w-label kd-on-clip">{status.scene}</span>}
         </span>
         <div className="kd-on-stats kd-on-stats-tall">
-          <Stat label="Frame rate" value={`${String(stream.fps)} fps`} />
+          <Stat label="FPS" value={String(stream.fps)} />
           <Stat label="Bitrate" value={`${mbps(stream.kbps, calendar.locale)} Mbps`} />
-          <Stat label="Dropped" value={`${share(stream, calendar.locale)}%`} />
+          <Stat label="Dropped frames" value={`${share(stream, calendar.locale)}%`} />
         </div>
         <div className="kd-on-line">
           <Icon name="history" size={16} />
