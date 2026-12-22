@@ -15,7 +15,7 @@
 # states, as CI has no battery or Wi-Fi), solid too, and the clock's
 # seconds switched on and off from its menu; Control Center; and the
 # Hidden icons flyout holding a test app's tray icon, at both scales over
-# both wallpapers.
+# both wallpapers; and the desktop widgets.
 # Each shot goes into the log as KALEO_SHOT lines, named
 # <scale>-<tone>-<part>. Also checks what a screenshot can: menus and
 # previews are fully on screen and clear of the dock, every popup has the
@@ -1120,6 +1120,99 @@ function Test-TrayTiles {
     Set-DisplayScale 100
 }
 
+# --- Desktop widgets ---------------------------------------------------------
+
+# The desktop widgets (step 7) from a saved layout: Date and Analog clock at
+# S, M and L, shot over both wallpapers at 100% and 125%. Then what a shot
+# can't show: Narrator has each widget's name, a click away from the
+# widgets reaches the desktop and one on a widget reaches the widget, and
+# an app window over a widget stays over it when another widget is clicked.
+function Test-Widgets {
+    $file = Join-Path $script:DataDir 'settings.json'
+    $was = Get-Content $file -Raw
+    $settings = $was | ConvertFrom-Json
+    $layout = [pscustomobject]@{
+        items = @(
+            [pscustomobject]@{ id = 1; kind = 'date'; size = 'S'; x = 24; y = 24 }
+            [pscustomobject]@{ id = 2; kind = 'date'; size = 'M'; x = 204; y = 24 }
+            [pscustomobject]@{ id = 3; kind = 'date'; size = 'L'; x = 564; y = 24 }
+            [pscustomobject]@{ id = 4; kind = 'analogClock'; size = 'S'; x = 24; y = 384 }
+            [pscustomobject]@{ id = 5; kind = 'analogClock'; size = 'M'; x = 204; y = 384 }
+            [pscustomobject]@{ id = 6; kind = 'analogClock'; size = 'L'; x = 924; y = 24 }
+        )
+    }
+    $settings | Add-Member -NotePropertyName widgets -NotePropertyValue $layout -Force
+    Set-Content -Path $file -Value ($settings | ConvertTo-Json -Depth 8) -Encoding utf8NoBOM
+    try {
+        foreach ($tone in 'light', 'dark') {
+            Set-Tone $tone
+            foreach ($percent in 100, 125) {
+                Set-DisplayScale $percent
+                $script:prefix = "$percent-$tone-widgets"
+                Write-Host "== Widgets at $percent%, $tone"
+                $run = Start-Dock $dock
+                $notepad = $null
+                try {
+                    $scale = $percent / 100
+                    Wait-Until -TimeoutMs 15000 -What 'the widgets window' -Condition {
+                        $script:widgetsHwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock widgets')
+                        $script:widgetsHwnd -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($script:widgetsHwnd)
+                    } | Out-Null
+                    $hwnd = $script:widgetsHwnd
+                    $dpi = [int]($percent * 96 / 100)
+                    Wait-Until -TimeoutMs 15000 -What "widgets at $percent%" -Condition { [KaleoCi.Native]::GetDpiForWindow($hwnd) -eq $dpi } | Out-Null
+                    # Every app window minimised, as Win+M does: the runner
+                    # leaves its terminal open over the top-left, and the
+                    # widgets sit under every app. They stay on the desktop.
+                    (New-Object -ComObject Shell.Application).MinimizeAll()
+                    Start-Sleep -Milliseconds 800
+                    Assert ([KaleoCi.Native]::IsWindowVisible($hwnd) -and -not [KaleoCi.Native]::IsIconic($hwnd)) "$script:prefix the widgets stay on the desktop when every window is minimised"
+                    # The window covers the work area; a widget's place is
+                    # DIP from its top-left.
+                    $area = Get-WindowRect $hwnd
+                    $at = { param([int]$X, [int]$Y) [pscustomobject]@{ X = $area.Left + [int]($X * $scale); Y = $area.Top + [int]($Y * $scale) } }
+                    Move-Pointer ($area.Right - 8) ($area.Bottom - 8)
+                    Start-Sleep -Milliseconds 1500
+                    Save-Region $area.Left $area.Top ($area.Left + [int](1300 * $scale)) ($area.Top + [int](580 * $scale)) "$script:prefix-a-all"
+
+                    $root = $Uia::FromHandle($hwnd)
+                    foreach ($name in 'Date widget', 'Analog clock widget') {
+                        $found = $root.FindAll($Tree::Descendants, (New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, $name)))
+                        Assert ($found.Count -eq 3) "$script:prefix Narrator finds three named $name ($($found.Count))"
+                    }
+
+                    if ($tone -eq 'light') {
+                        $away = & $at 1360 200
+                        Assert ((Get-WindowAtPoint $away.X $away.Y) -ne $hwnd) "$script:prefix a click away from the widgets reaches the desktop"
+                        $dateM = & $at 376 106
+                        Assert ((Get-WindowAtPoint $dateM.X $dateM.Y) -eq $hwnd) "$script:prefix a click on a widget reaches the widget"
+                        $notepad = Start-Process notepad -PassThru
+                        Wait-Until -TimeoutMs 10000 -What 'Notepad' -Condition { $notepad.Refresh(); $notepad.MainWindowHandle -ne [IntPtr]::Zero } | Out-Null
+                        $over = $notepad.MainWindowHandle
+                        [void][KaleoCi.Native]::MoveWindow($over, $dateM.X - [int](150 * $scale), $dateM.Y - [int](100 * $scale), [int](300 * $scale), [int](200 * $scale), $true)
+                        Start-Sleep -Milliseconds 600
+                        Assert ((Get-WindowAtPoint $dateM.X $dateM.Y) -eq $over) "$script:prefix an app window over a widget is in front of it"
+                        $clockL = & $at 1096 196
+                        Send-Click $clockL.X $clockL.Y
+                        Start-Sleep -Milliseconds 600
+                        Assert ((Get-WindowAtPoint $dateM.X $dateM.Y) -eq $over) "$script:prefix a click on another widget leaves the app window in front"
+                        Save-Region $area.Left $area.Top ($area.Left + [int](1300 * $scale)) ($area.Top + [int](580 * $scale)) "$script:prefix-b-under-a-window"
+                    }
+                } catch {
+                    Assert $false "$script:prefix`: $($_.Exception.Message)"
+                } finally {
+                    if ($notepad) { $notepad | Stop-Process -Force -ErrorAction SilentlyContinue }
+                    Move-Pointer 0 0
+                    Stop-Dock $dock $run.Process
+                }
+            }
+        }
+    } finally {
+        Set-Content -Path $file -Value $was -Encoding utf8NoBOM -NoNewline
+        Set-DisplayScale 100
+    }
+}
+
 # --- Control Center ----------------------------------------------------------
 
 function New-ControlSample([object]$Wifi, [object]$Bluetooth, [object]$Brightness, [bool]$Saver, [object]$MicMuted) {
@@ -1534,6 +1627,7 @@ try {
     Test-TrayTiles
     Test-ControlCenter
     Test-HiddenIcons
+    Test-Widgets
     # Every popup shown over the busy wallpapers kept its ink at 4.5:1 over
     # what it read behind it.
     $looks = (Read-LogSince $logStart) -split "`n" | Where-Object { $_ -match 'popup tone: picked' }

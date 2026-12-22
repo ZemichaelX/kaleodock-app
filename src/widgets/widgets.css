@@ -2,7 +2,8 @@
    drop shadow (glass.css); sizes and spacing are the widget sheet's
    (docs/widget-layout-rules.md): S 164 x 164, M 344 x 164, L 344 x 344,
    16 inset, radius widget/s (24) at S and widget (28) at M and L.
-   Date: Figma 169:2945 (S), 169:2949 (M), 169:2982 (L). */
+   Date: Figma 169:2945 (S), 169:2949 (M), 169:2982 (L).
+   Analog clock: Figma 169:35 (S), 169:103 (M), 169:177 (L). */
 
 .kd-desktop {
   position: fixed;
@@ -91,6 +92,24 @@
   letter-spacing: var(--kd-type-display-s-tracking);
   text-box: trim-both cap alphabetic;
   white-space: nowrap;
+}
+
+.kd-w-display-xl {
+  font: var(--kd-type-display-xl-weight) var(--kd-type-display-xl-size) / var(--kd-type-display-xl-line)
+    var(--kd-type-display-xl-family);
+  letter-spacing: var(--kd-type-display-xl-tracking);
+  text-box: trim-both cap alphabetic;
+  white-space: nowrap;
+  color: var(--kd-ink-primary);
+}
+
+.kd-w-display-m {
+  font: var(--kd-type-display-m-weight) var(--kd-type-display-m-size) / var(--kd-type-display-m-line)
+    var(--kd-type-display-m-family);
+  letter-spacing: var(--kd-type-display-m-tracking);
+  text-box: trim-both cap alphabetic;
+  white-space: nowrap;
+  color: var(--kd-ink-primary);
 }
 
 /* Chip (Figma 59:118): 22 tall glass pill, hairline rim, a 12 px icon and
@@ -228,4 +247,97 @@
   border-radius: var(--kd-radius-pill);
   background: var(--kd-accent-mark);
   color: var(--kd-accent-on-mark);
+}
+
+/* Analog clock. The dial's ticks and hands are sized by FACE in AnalogClock.tsx;
+   here only their inks. */
+.kd-clock-face {
+  display: block;
+  flex: none;
+  overflow: visible;
+}
+
+.kd-clock-dial {
+  fill: var(--kd-fill-well);
+}
+
+.kd-clock-cardinal,
+.kd-clock-hand {
+  stroke: var(--kd-ink-primary);
+}
+
+.kd-clock-hour {
+  stroke: var(--kd-ink-secondary);
+}
+
+.kd-clock-minute {
+  stroke: var(--kd-ink-tertiary);
+}
+
+.kd-clock-second {
+  stroke: var(--kd-accent-mark);
+}
+
+.kd-clock-hub {
+  fill: var(--kd-accent-mark);
+}
+
+/* S: the dial over the place, centred (Figma 169:35: gap 4). */
+.kd-clock-s {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-height: 0;
+}
+
+.kd-clock-s .kd-clock-dial-room {
+  flex: 1 0 0;
+  min-height: 0;
+}
+
+/* M: the dial beside the place, the time and the date (169:103). */
+.kd-clock-m {
+  display: flex;
+  flex: 1 0 0;
+  align-items: center;
+  gap: 16px;
+  min-height: 0;
+}
+
+.kd-clock-text {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.kd-clock-place {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* L: the large dial, then the time and date under it (169:177). */
+.kd-clock-l {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+}
+
+.kd-clock-l .kd-clock-dial-room {
+  display: flex;
+  flex: 1 0 0;
+  align-items: center;
+  min-height: 0;
+}
+
+.kd-clock-under {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }

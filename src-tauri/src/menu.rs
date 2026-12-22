@@ -34,7 +34,7 @@ use windows::Win32::Foundation::HWND;
 
 use crate::ipc::{GlassLook, MenuChanged, MenuIcon, MenuItem, MenuSection, MenuView, PxRect};
 use crate::popups::{self, Role};
-use kaleo_core::widgets::WidgetSize;
+use kaleo_core::widgets::{WidgetKind, WidgetSize};
 
 /// The longest the card waits for the UI to paint a menu.
 const DRAWN_WITHIN: Duration = Duration::from_millis(150);
@@ -48,11 +48,12 @@ const COPY_DIAGNOSTICS: u32 = 1;
 const QUIT: u32 = 2;
 const CLOCK_SECONDS: u32 = 3;
 const DATE_AND_TIME: u32 = 4;
-const ADD_DATE_WIDGET: u32 = 5;
 const WIDGET_S: u32 = 6;
 const WIDGET_M: u32 = 7;
 const WIDGET_L: u32 = 8;
 const REMOVE_WIDGET: u32 = 9;
+/// "Add … widget" entries: this plus the kind's place in `WidgetKind::ALL`.
+const ADD_WIDGET: u32 = 100;
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
 /// A copy of the menu on screen, for `current` to read from any thread.
@@ -491,18 +492,21 @@ impl Menus {
 }
 
 /// The dock's own menu (right-click on the empty glass or on Start). Until
-/// the Settings window brings the widget library, "Add Date widget" here is
-/// how a widget comes out.
+/// the Settings window brings the widget library, "Add Date widget" and its
+/// neighbours here are how a widget comes out: one entry for each kind that
+/// isn't on the desktop yet.
 pub fn open_dock_menu(app: &AppHandle, keyboard: bool) {
-    let mut items = Vec::new();
-    if !crate::widgets::has(kaleo_core::widgets::WidgetKind::Date) {
-        items.push(MenuItem {
-            id: ADD_DATE_WIDGET,
-            label: "Add Date widget".into(),
+    let items: Vec<MenuItem> = WidgetKind::ALL
+        .iter()
+        .zip(ADD_WIDGET..)
+        .filter(|(kind, _)| !crate::widgets::has(**kind))
+        .map(|(kind, id)| MenuItem {
+            id,
+            label: format!("Add {} widget", kind.name()),
             icon: MenuIcon::None,
             hint: None,
-        });
-    }
+        })
+        .collect();
     let sections = vec![MenuSection {
         heading: None,
         items: [
@@ -532,14 +536,24 @@ pub fn open_dock_menu(app: &AppHandle, keyboard: bool) {
         keyboard,
         Box::new(move |chosen| match chosen {
             Some(COPY_DIAGNOSTICS) => crate::diagnostics::copy_to_clipboard(&handle),
-            Some(ADD_DATE_WIDGET) => crate::widgets::add(kaleo_core::widgets::WidgetKind::Date),
             Some(QUIT) => {
                 info!("quit from the menu");
                 crate::quit(&handle);
             }
-            _ => {}
+            Some(id) => {
+                if let Some(kind) = added(id) {
+                    crate::widgets::add(kind);
+                }
+            }
+            None => {}
         }),
     );
+}
+
+/// The widget kind an "Add … widget" entry adds.
+fn added(id: u32) -> Option<WidgetKind> {
+    let at = usize::try_from(id.checked_sub(ADD_WIDGET)?).ok()?;
+    WidgetKind::ALL.get(at).copied()
 }
 
 /// The clock's menu (right-click on the clock tile, or the menu key on

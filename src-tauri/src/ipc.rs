@@ -1143,12 +1143,14 @@ pub struct MenuView {
 #[serde(rename_all = "camelCase")]
 pub enum WidgetKind {
     Date,
+    AnalogClock,
 }
 
 impl From<kaleo_core::widgets::WidgetKind> for WidgetKind {
     fn from(kind: kaleo_core::widgets::WidgetKind) -> Self {
         match kind {
             kaleo_core::widgets::WidgetKind::Date => Self::Date,
+            kaleo_core::widgets::WidgetKind::AnalogClock => Self::AnalogClock,
         }
     }
 }
@@ -1193,6 +1195,8 @@ pub struct CalendarView {
     /// Week 1 holds 1 January (0), is the first full week (1) or the first
     /// with four days (2).
     pub first_week: u8,
+    /// The regional format writes the time with AM and PM.
+    pub hour12: bool,
 }
 
 /// The desktop's widgets, back to front, and the calendar they count with.

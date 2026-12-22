@@ -352,6 +352,8 @@ export type CalendarView = {
 	 *  with four days (2).
 	 */
 	firstWeek: number,
+	/**  The regional format writes the time with AM and PM. */
+	hour12: boolean,
 };
 
 /**  How the clock tile (Figma "Dock tile/Clock" 425:22900) writes the time. */
@@ -1012,7 +1014,7 @@ export type TrayView_Serialize = {
 };
 
 /**  A widget kind, as the UI sees it. */
-export type WidgetKind = "date";
+export type WidgetKind = "date" | "analogClock";
 
 /**  A widget size: S 164 x 164, M 344 x 164, L 344 x 344 (DIP). */
 export type WidgetSize = "S" | "M" | "L";

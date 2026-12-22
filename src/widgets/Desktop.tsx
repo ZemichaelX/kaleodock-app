@@ -1,10 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
-import type { WidgetView, WidgetsView } from "../ipc/bindings";
+import type { WidgetKind, WidgetView, WidgetsView } from "../ipc/bindings";
 import type { WidgetsCore } from "../ipc/core";
 import { useCoreValue } from "../ipc/useCoreValue";
+import { AnalogClock } from "./AnalogClock";
 import { DateWidget } from "./DateWidget";
 import "./widgets.css";
+
+/** What Narrator calls each kind, as the menus do (kaleo-core widgets.rs). */
+const NAMES: Record<WidgetKind, string> = { date: "Date", analogClock: "Analog clock" };
 
 /** How far a press moves before it is a drag, DIP. */
 const DRAG_AFTER = 4;
@@ -93,7 +97,7 @@ export function Desktop({ core }: { core: WidgetsCore }) {
             data-size={item.size}
             data-dragging={dragging ? "" : undefined}
             role="group"
-            aria-label="Date widget"
+            aria-label={`${NAMES[item.kind]} widget`}
             style={{
               left: place.x,
               top: place.y,
@@ -113,7 +117,11 @@ export function Desktop({ core }: { core: WidgetsCore }) {
               void core.openMenu(item.id, false);
             }}
           >
-            <DateWidget size={item.size} calendar={view.calendar} />
+            {item.kind === "date" ? (
+              <DateWidget size={item.size} calendar={view.calendar} />
+            ) : (
+              <AnalogClock size={item.size} calendar={view.calendar} />
+            )}
           </div>
         );
       })}

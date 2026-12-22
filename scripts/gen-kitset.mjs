@@ -86,6 +86,8 @@ const USED = {
   fps: ["line", [16, 20]],
   "temperature-celsius": ["line", [16, 20]],
   temperature: ["line", [16, 20]],
+  // Analog clock M (Figma 169:111): the place beside the time.
+  "map-pin": ["line", [16]],
 };
 
 // The Kitset stroke at each file size (design/kitset/README.md).

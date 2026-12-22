@@ -8,12 +8,13 @@
 
 use serde::{Deserialize, Serialize};
 
-/// A widget kind the app can draw. Step 7 brings the platform with Date;
-/// the rest of the launch set follows it.
+/// A widget kind the app can draw. Step 7 brings the platform with Date and
+/// Analog clock; the rest of the launch set follows them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum WidgetKind {
     Date,
+    AnalogClock,
 }
 
 impl WidgetKind {
@@ -22,8 +23,12 @@ impl WidgetKind {
     pub const fn name(self) -> &'static str {
         match self {
             Self::Date => "Date",
+            Self::AnalogClock => "Analog clock",
         }
     }
+
+    /// Every kind, in the order menus list them.
+    pub const ALL: [Self; 2] = [Self::Date, Self::AnalogClock];
 }
 
 /// S, M or L.
@@ -312,5 +317,16 @@ mod tests {
         );
         assert_eq!(serde_json::from_str::<WidgetLayout>(&json)?, layout);
         Ok(())
+    }
+
+    #[test]
+    fn a_clock_is_saved_by_its_kind_name() {
+        let mut layout = WidgetLayout::default();
+        layout.add(WidgetKind::AnalogClock, WidgetSize::S, AREA);
+        let saved = serde_json::to_string(&layout).unwrap_or_default();
+        assert!(saved.contains(r#""kind":"analogClock""#), "{saved}");
+        assert_eq!(WidgetKind::AnalogClock.name(), "Analog clock");
+        assert!(layout.has(WidgetKind::AnalogClock));
+        assert!(!layout.has(WidgetKind::Date));
     }
 }
