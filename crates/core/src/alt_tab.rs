@@ -1,0 +1,668 @@
+//! Kaleo's Alt+Tab, opt-in ("Use Kaleo's Alt+Tab" in the dock's menu, off
+//! by default): Alt held and Tab opens a switcher over the open windows,
+//! most recent first, with the second one chosen, as Windows does. Pure
+//! logic, for the keyboard hook (`win::shortcut_keys`) to hand each key
+//! event to [`AltKeys::key`] while the setting is on, and for the switcher
+//! to keep its list in [`SwitchList`].
+//!
+//! Windows must always have Alt+Tab: a switcher that the dock's UI doesn't
+//! answer within [`ANSWER_WITHIN`] stops taking keys, so the next Tab goes
+//! to Windows' own switcher; turned off, or the hook removed, every key
+//! passes.
+
+use std::time::{Duration, Instant};
+
+use crate::shortcuts::Held;
+
+/// Alt+Tab released sooner than this, before the switcher shows, switches
+/// straight to the previous window without showing anything.
+pub const QUICK_SWITCH: Duration = Duration::from_millis(150);
+/// How long the dock's UI has to show the switcher before the keys go to
+/// Windows instead.
+pub const ANSWER_WITHIN: Duration = Duration::from_millis(250);
+
+const VK_BACK: u32 = 0x08;
+const VK_TAB: u32 = 0x09;
+const VK_RETURN: u32 = 0x0D;
+const VK_MENU: u32 = 0x12;
+const VK_ESCAPE: u32 = 0x1B;
+const VK_LEFT: u32 = 0x25;
+const VK_UP: u32 = 0x26;
+const VK_RIGHT: u32 = 0x27;
+const VK_DOWN: u32 = 0x28;
+const VK_0: u32 = 0x30;
+const VK_9: u32 = 0x39;
+const VK_A: u32 = 0x41;
+const VK_Z: u32 = 0x5A;
+const VK_LMENU: u32 = 0xA4;
+const VK_RMENU: u32 = 0xA5;
+
+/// Which way the selection moves.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Step {
+    /// Tab, Right or Down: the next window, round to the first.
+    Next,
+    /// Shift+Tab, Left or Up: the one before, round to the last.
+    Back,
+}
+
+/// What a key does to the switcher.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SwitchKey {
+    /// Alt then Tab: the switcher opens. `back`: Shift was held too.
+    Open {
+        back: bool,
+    },
+    Move(Step),
+    /// A letter or digit typed while Alt is held: the list is filtered.
+    Type(char),
+    /// Backspace: the filter's last character goes.
+    Erase,
+    /// Esc: nothing changes.
+    Cancel,
+    /// Enter, or Alt released: the chosen window comes forward.
+    Choose,
+}
+
+/// What to do with a key event.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AltVerdict {
+    /// Not ours: pass it on.
+    Pass,
+    /// Ours, with nothing to do: the repeat or release of a taken key.
+    Swallow,
+    /// Act on it and swallow the key.
+    Take(SwitchKey),
+    /// Alt's release while the switcher is open: act on it, press and
+    /// release the mask key (so Windows doesn't open the window's menu
+    /// bar for an Alt pressed alone), then pass the release on.
+    TakeMaskThenPass(SwitchKey),
+    /// Alt's release after the switcher was cancelled: mask, then pass.
+    MaskThenPass,
+}
+
+/// Where the switcher is, while Alt is held.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum Phase {
+    #[default]
+    Shut,
+    /// Opened at `at`; `answered` once the dock's UI shows it.
+    Open { at: Instant, answered: bool },
+    /// The UI didn't answer in time: Windows has Alt+Tab until Alt goes up.
+    HandedOn,
+}
+
+/// What the hook has seen of Alt and the switcher.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct AltKeys {
+    left: bool,
+    right: bool,
+    phase: Phase,
+    /// Keys were swallowed since Alt went down and Windows saw none of
+    /// them: Alt's release must be masked.
+    used: bool,
+    /// The keys taken and not yet released ([`bit`]).
+    taken: u8,
+}
+
+impl AltKeys {
+    /// One key event at `now`: virtual key `vk`, `up` for a release.
+    /// `held` reads the keys Windows has down, asked only for a Tab.
+    pub fn key(
+        &mut self,
+        vk: u32,
+        up: bool,
+        now: Instant,
+        held: impl FnOnce() -> Held,
+    ) -> AltVerdict {
+        if matches!(vk, VK_MENU | VK_LMENU | VK_RMENU) {
+            return self.alt_key(vk != VK_RMENU, up);
+        }
+        if let Phase::Open {
+            at,
+            answered: false,
+        } = self.phase
+            && now.saturating_duration_since(at) >= ANSWER_WITHIN
+        {
+            // The UI never showed the switcher: Windows has the keys, and
+            // this Tab opens its own.
+            self.phase = Phase::HandedOn;
+            self.used = false;
+            self.taken = 0;
+        }
+        let bit = bit(vk);
+        if up {
+            let was_taken = bit.is_some_and(|bit| self.taken & bit != 0);
+            if let Some(bit) = bit {
+                self.taken &= !bit;
+            }
+            return if was_taken {
+                AltVerdict::Swallow
+            } else {
+                AltVerdict::Pass
+            };
+        }
+        if !self.alt_down() {
+            return AltVerdict::Pass;
+        }
+        if !self.is_open() {
+            return self.closed_key(vk, now, held);
+        }
+        let Some(key) = open_key(vk, held) else {
+            return AltVerdict::Pass;
+        };
+        if let Some(bit) = bit {
+            self.taken |= bit;
+        }
+        if key == SwitchKey::Cancel {
+            self.phase = Phase::Shut;
+        }
+        AltVerdict::Take(key)
+    }
+
+    /// The dock's UI is showing the switcher: from now on it has the keys
+    /// until Alt is released.
+    pub fn answered(&mut self) {
+        if let Phase::Open { at, .. } = self.phase {
+            self.phase = Phase::Open { at, answered: true };
+        }
+    }
+
+    /// Whether the switcher is open.
+    #[must_use]
+    pub fn is_open(self) -> bool {
+        matches!(self.phase, Phase::Open { .. })
+    }
+
+    /// Whether keys were swallowed since Alt went down, so its release
+    /// must be masked. For the hook's own removal while Alt is still down.
+    #[must_use]
+    pub fn needs_mask(self) -> bool {
+        self.used && self.alt_down()
+    }
+
+    fn alt_down(self) -> bool {
+        self.left || self.right
+    }
+
+    /// A key while Alt is down and the switcher is shut: only Tab opens it.
+    fn closed_key(&mut self, vk: u32, now: Instant, held: impl FnOnce() -> Held) -> AltVerdict {
+        if vk != VK_TAB || self.phase == Phase::HandedOn {
+            // Windows sees a key between Alt's press and release.
+            self.used = false;
+            return AltVerdict::Pass;
+        }
+        let held = held();
+        if !held.alt || held.ctrl || held.win {
+            if !held.alt {
+                // Alt's release went to a window the hook can't see.
+                *self = Self::default();
+            }
+            return AltVerdict::Pass;
+        }
+        if self.taken & TAB != 0 {
+            // A Tab held after Esc: the switcher stays shut.
+            return AltVerdict::Swallow;
+        }
+        self.phase = Phase::Open {
+            at: now,
+            answered: false,
+        };
+        self.used = true;
+        self.taken |= TAB;
+        AltVerdict::Take(SwitchKey::Open { back: held.shift })
+    }
+
+    fn alt_key(&mut self, left: bool, up: bool) -> AltVerdict {
+        if !up {
+            if !self.alt_down() {
+                *self = Self::default();
+            }
+            if left {
+                self.left = true;
+            } else {
+                self.right = true;
+            }
+            return AltVerdict::Pass;
+        }
+        if left {
+            self.left = false;
+        } else {
+            self.right = false;
+        }
+        if self.alt_down() {
+            return AltVerdict::Pass;
+        }
+        let open = self.is_open();
+        let used = self.used;
+        *self = Self::default();
+        match (open, used) {
+            (true, _) => AltVerdict::TakeMaskThenPass(SwitchKey::Choose),
+            (false, true) => AltVerdict::MaskThenPass,
+            (false, false) => AltVerdict::Pass,
+        }
+    }
+}
+
+const TAB: u8 = 1;
+
+/// The bit of a key the switcher may take: Tab, Esc, Enter, Backspace, the
+/// arrows, then letters and digits together (one press each, never held).
+fn bit(vk: u32) -> Option<u8> {
+    match vk {
+        VK_TAB => Some(TAB),
+        VK_ESCAPE => Some(1 << 1),
+        VK_RETURN => Some(1 << 2),
+        VK_BACK => Some(1 << 3),
+        VK_LEFT..=VK_DOWN => Some(1 << 4),
+        VK_0..=VK_9 | VK_A..=VK_Z => Some(1 << 5),
+        _ => None,
+    }
+}
+
+/// What `vk` does while the switcher is open.
+fn open_key(vk: u32, held: impl FnOnce() -> Held) -> Option<SwitchKey> {
+    let key = match vk {
+        VK_TAB => SwitchKey::Move(if held().shift { Step::Back } else { Step::Next }),
+        VK_RIGHT | VK_DOWN => SwitchKey::Move(Step::Next),
+        VK_LEFT | VK_UP => SwitchKey::Move(Step::Back),
+        VK_ESCAPE => SwitchKey::Cancel,
+        VK_RETURN => SwitchKey::Choose,
+        VK_BACK => SwitchKey::Erase,
+        VK_0..=VK_9 | VK_A..=VK_Z => SwitchKey::Type(char::from_u32(vk)?.to_ascii_lowercase()),
+        _ => return None,
+    };
+    Some(key)
+}
+
+/// Whether Alt's release `released` after the switcher opened at `opened`
+/// switches straight to the previous window: quick, and nothing shown.
+#[must_use]
+pub fn is_quick(opened: Instant, released: Instant, shown: bool) -> bool {
+    !shown && released.saturating_duration_since(opened) < QUICK_SWITCH
+}
+
+/// A window in the switcher.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SwitchWindow {
+    pub id: String,
+    pub title: String,
+    pub app: String,
+}
+
+/// The switcher's windows, its filter and its selection.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SwitchList {
+    all: Vec<SwitchWindow>,
+    filter: String,
+    /// Into [`Self::shown`].
+    selected: usize,
+}
+
+impl SwitchList {
+    /// The windows in z-order (front first) with `foreground` moved to the
+    /// top, and the selection on the second one, as Windows has it; on the
+    /// last one when `back` (Alt+Shift+Tab).
+    #[must_use]
+    pub fn new(mut windows: Vec<SwitchWindow>, foreground: Option<&str>, back: bool) -> Self {
+        if let Some(at) = foreground.and_then(|id| windows.iter().position(|w| w.id == id)) {
+            let front = windows.remove(at);
+            windows.insert(0, front);
+        }
+        let selected = if back {
+            windows.len().saturating_sub(1)
+        } else {
+            usize::from(windows.len() > 1)
+        };
+        Self {
+            all: windows,
+            filter: String::new(),
+            selected,
+        }
+    }
+
+    /// The windows the filter lets through, in order.
+    #[must_use]
+    pub fn shown(&self) -> Vec<&SwitchWindow> {
+        let filter = self.filter.to_lowercase();
+        self.all
+            .iter()
+            .filter(|w| {
+                filter.is_empty()
+                    || w.title.to_lowercase().contains(&filter)
+                    || w.app.to_lowercase().contains(&filter)
+            })
+            .collect()
+    }
+
+    /// The chosen window, if any is shown.
+    #[must_use]
+    pub fn selected(&self) -> Option<&SwitchWindow> {
+        self.shown().get(self.selected).copied()
+    }
+
+    /// Where the selection is in [`Self::shown`].
+    #[must_use]
+    pub fn selected_at(&self) -> usize {
+        self.selected
+    }
+
+    #[must_use]
+    pub fn filter(&self) -> &str {
+        &self.filter
+    }
+
+    /// Moves the selection, round the ends.
+    pub fn step(&mut self, step: Step) {
+        let count = self.shown().len();
+        if count == 0 {
+            return;
+        }
+        self.selected = match step {
+            Step::Next => (self.selected + 1) % count,
+            Step::Back => (self.selected + count - 1) % count,
+        };
+    }
+
+    /// A character typed: the filter narrows and the selection goes to
+    /// the first match.
+    pub fn type_char(&mut self, typed: char) {
+        self.filter.push(typed);
+        self.selected = 0;
+    }
+
+    /// Backspace: the filter widens and the selection goes to the first.
+    pub fn erase(&mut self) {
+        if self.filter.pop().is_some() {
+            self.selected = 0;
+        }
+    }
+
+    /// Acts on a key the hook took, other than opening, cancelling or
+    /// choosing.
+    pub fn apply(&mut self, key: SwitchKey) {
+        match key {
+            SwitchKey::Move(step) => self.step(step),
+            SwitchKey::Type(typed) => self.type_char(typed),
+            SwitchKey::Erase => self.erase(),
+            SwitchKey::Open { .. } | SwitchKey::Cancel | SwitchKey::Choose => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ALT: Held = Held {
+        win: false,
+        shift: false,
+        ctrl: false,
+        alt: true,
+    };
+    const SHIFT_ALT: Held = Held {
+        win: false,
+        shift: true,
+        ctrl: false,
+        alt: true,
+    };
+
+    fn down(keys: &mut AltKeys, vk: u32) -> AltVerdict {
+        keys.key(vk, false, Instant::now(), || ALT)
+    }
+
+    fn up(keys: &mut AltKeys, vk: u32) -> AltVerdict {
+        keys.key(vk, true, Instant::now(), || ALT)
+    }
+
+    fn opened(keys: &mut AltKeys) {
+        assert_eq!(down(keys, VK_LMENU), AltVerdict::Pass);
+        assert_eq!(
+            down(keys, VK_TAB),
+            AltVerdict::Take(SwitchKey::Open { back: false })
+        );
+        keys.answered();
+    }
+
+    #[test]
+    fn alt_tab_opens_tab_moves_and_release_chooses() {
+        let mut keys = AltKeys::default();
+        opened(&mut keys);
+        assert_eq!(up(&mut keys, VK_TAB), AltVerdict::Swallow);
+        assert_eq!(
+            down(&mut keys, VK_TAB),
+            AltVerdict::Take(SwitchKey::Move(Step::Next))
+        );
+        assert_eq!(
+            keys.key(VK_TAB, false, Instant::now(), || SHIFT_ALT),
+            AltVerdict::Take(SwitchKey::Move(Step::Back))
+        );
+        assert_eq!(up(&mut keys, VK_TAB), AltVerdict::Swallow);
+        assert_eq!(
+            up(&mut keys, VK_LMENU),
+            AltVerdict::TakeMaskThenPass(SwitchKey::Choose)
+        );
+        assert_eq!(keys, AltKeys::default());
+    }
+
+    #[test]
+    fn alt_shift_tab_opens_backwards() {
+        let mut keys = AltKeys::default();
+        down(&mut keys, VK_LMENU);
+        assert_eq!(
+            keys.key(VK_TAB, false, Instant::now(), || SHIFT_ALT),
+            AltVerdict::Take(SwitchKey::Open { back: true })
+        );
+    }
+
+    #[test]
+    fn arrows_letters_and_backspace_while_open() {
+        let mut keys = AltKeys::default();
+        opened(&mut keys);
+        let cases = [
+            (VK_RIGHT, SwitchKey::Move(Step::Next)),
+            (VK_DOWN, SwitchKey::Move(Step::Next)),
+            (VK_LEFT, SwitchKey::Move(Step::Back)),
+            (VK_UP, SwitchKey::Move(Step::Back)),
+            (0x43, SwitchKey::Type('c')),
+            (0x37, SwitchKey::Type('7')),
+            (VK_BACK, SwitchKey::Erase),
+            (VK_RETURN, SwitchKey::Choose),
+        ];
+        for (vk, want) in cases {
+            assert_eq!(down(&mut keys, vk), AltVerdict::Take(want), "{vk:#x}");
+            assert_eq!(up(&mut keys, vk), AltVerdict::Swallow, "{vk:#x}");
+        }
+        // Not the switcher's: F4 passes.
+        assert_eq!(down(&mut keys, 0x73), AltVerdict::Pass);
+    }
+
+    #[test]
+    fn esc_cancels_and_the_release_is_masked() {
+        let mut keys = AltKeys::default();
+        opened(&mut keys);
+        assert_eq!(
+            down(&mut keys, VK_ESCAPE),
+            AltVerdict::Take(SwitchKey::Cancel)
+        );
+        assert!(!keys.is_open());
+        assert_eq!(up(&mut keys, VK_ESCAPE), AltVerdict::Swallow);
+        // A held Tab's repeat doesn't open it again.
+        assert_eq!(down(&mut keys, VK_TAB), AltVerdict::Swallow);
+        assert_eq!(up(&mut keys, VK_TAB), AltVerdict::Swallow);
+        assert!(keys.needs_mask());
+        assert_eq!(up(&mut keys, VK_LMENU), AltVerdict::MaskThenPass);
+    }
+
+    #[test]
+    fn without_alt_every_key_passes() {
+        let mut keys = AltKeys::default();
+        for vk in [VK_TAB, VK_ESCAPE, VK_LEFT, 0x41, VK_RETURN] {
+            assert_eq!(down(&mut keys, vk), AltVerdict::Pass);
+            assert_eq!(up(&mut keys, vk), AltVerdict::Pass);
+        }
+        assert_eq!(down(&mut keys, VK_LMENU), AltVerdict::Pass);
+        assert_eq!(up(&mut keys, VK_LMENU), AltVerdict::Pass);
+    }
+
+    #[test]
+    fn other_alt_shortcuts_pass_and_are_not_masked() {
+        let mut keys = AltKeys::default();
+        down(&mut keys, VK_LMENU);
+        // Alt+F4, Alt+Esc, Alt+letter: Windows' and the app's own.
+        for vk in [0x73, VK_ESCAPE, 0x46] {
+            assert_eq!(down(&mut keys, vk), AltVerdict::Pass);
+            assert_eq!(up(&mut keys, vk), AltVerdict::Pass);
+        }
+        assert_eq!(up(&mut keys, VK_LMENU), AltVerdict::Pass);
+    }
+
+    #[test]
+    fn ctrl_alt_tab_and_win_alt_tab_stay_windows() {
+        let mut keys = AltKeys::default();
+        down(&mut keys, VK_LMENU);
+        let ctrl = Held { ctrl: true, ..ALT };
+        assert_eq!(
+            keys.key(VK_TAB, false, Instant::now(), || ctrl),
+            AltVerdict::Pass
+        );
+        let win = Held { win: true, ..ALT };
+        assert_eq!(
+            keys.key(VK_TAB, false, Instant::now(), || win),
+            AltVerdict::Pass
+        );
+    }
+
+    #[test]
+    fn an_unanswered_switcher_gives_the_next_tab_to_windows() {
+        let mut keys = AltKeys::default();
+        down(&mut keys, VK_LMENU);
+        let start = Instant::now();
+        assert!(matches!(
+            keys.key(VK_TAB, false, start, || ALT),
+            AltVerdict::Take(_)
+        ));
+        keys.key(VK_TAB, true, start, || ALT);
+        let late = start + ANSWER_WITHIN;
+        assert_eq!(keys.key(VK_TAB, false, late, || ALT), AltVerdict::Pass);
+        assert!(!keys.is_open());
+        assert_eq!(keys.key(VK_TAB, true, late, || ALT), AltVerdict::Pass);
+        // Windows' switcher is up: Alt's release goes to it as it is.
+        assert_eq!(up(&mut keys, VK_LMENU), AltVerdict::Pass);
+    }
+
+    #[test]
+    fn an_answered_switcher_keeps_the_keys() {
+        let mut keys = AltKeys::default();
+        opened(&mut keys);
+        let late = Instant::now() + ANSWER_WITHIN * 4;
+        assert_eq!(
+            keys.key(VK_TAB, false, late, || ALT),
+            AltVerdict::Take(SwitchKey::Move(Step::Next))
+        );
+    }
+
+    #[test]
+    fn a_missed_alt_release_never_takes_a_plain_tab() {
+        let mut keys = AltKeys::default();
+        down(&mut keys, VK_LMENU);
+        assert_eq!(
+            keys.key(VK_TAB, false, Instant::now(), Held::default),
+            AltVerdict::Pass
+        );
+        assert_eq!(keys, AltKeys::default());
+    }
+
+    #[test]
+    fn right_alt_works_and_both_release_once() {
+        let mut keys = AltKeys::default();
+        down(&mut keys, VK_RMENU);
+        down(&mut keys, VK_LMENU);
+        assert!(matches!(down(&mut keys, VK_TAB), AltVerdict::Take(_)));
+        assert_eq!(up(&mut keys, VK_RMENU), AltVerdict::Pass);
+        assert_eq!(
+            up(&mut keys, VK_LMENU),
+            AltVerdict::TakeMaskThenPass(SwitchKey::Choose)
+        );
+    }
+
+    #[test]
+    fn a_quick_alt_tab_switches_without_showing() {
+        let start = Instant::now();
+        assert!(is_quick(start, start + Duration::from_millis(90), false));
+        assert!(!is_quick(start, start + QUICK_SWITCH, false));
+        assert!(!is_quick(start, start + Duration::from_millis(90), true));
+    }
+
+    fn window(id: &str, title: &str, app: &str) -> SwitchWindow {
+        SwitchWindow {
+            id: id.into(),
+            title: title.into(),
+            app: app.into(),
+        }
+    }
+
+    fn three() -> Vec<SwitchWindow> {
+        vec![
+            window("1", "Inbox", "Mail"),
+            window("2", "Notes.txt", "Notepad"),
+            window("3", "Budget", "Excel"),
+        ]
+    }
+
+    fn ids(list: &SwitchList) -> Vec<&str> {
+        list.shown().iter().map(|w| w.id.as_str()).collect()
+    }
+
+    #[test]
+    fn the_foreground_window_is_first_and_the_second_is_chosen() {
+        let list = SwitchList::new(three(), Some("2"), false);
+        assert_eq!(ids(&list), ["2", "1", "3"]);
+        assert_eq!(list.selected().map(|w| w.id.as_str()), Some("1"));
+        let back = SwitchList::new(three(), Some("2"), true);
+        assert_eq!(back.selected().map(|w| w.id.as_str()), Some("3"));
+        let alone = SwitchList::new(vec![window("9", "Only", "App")], None, false);
+        assert_eq!(alone.selected_at(), 0);
+        assert_eq!(SwitchList::new(Vec::new(), None, false).selected(), None);
+    }
+
+    #[test]
+    fn steps_go_round_the_ends() {
+        let mut list = SwitchList::new(three(), None, false);
+        list.step(Step::Next);
+        assert_eq!(list.selected_at(), 2);
+        list.step(Step::Next);
+        assert_eq!(list.selected_at(), 0);
+        list.step(Step::Back);
+        assert_eq!(list.selected_at(), 2);
+    }
+
+    #[test]
+    fn typing_filters_by_title_or_app() {
+        let mut list = SwitchList::new(three(), None, false);
+        list.apply(SwitchKey::Type('n'));
+        list.apply(SwitchKey::Type('o'));
+        assert_eq!(list.filter(), "no");
+        assert_eq!(ids(&list), ["2"]);
+        assert_eq!(list.selected_at(), 0);
+        list.apply(SwitchKey::Erase);
+        assert_eq!(ids(&list), ["1", "2"]);
+        list.apply(SwitchKey::Erase);
+        list.apply(SwitchKey::Type('x'));
+        list.apply(SwitchKey::Type('c'));
+        assert_eq!(ids(&list), ["3"]);
+    }
+
+    #[test]
+    fn no_match_chooses_nothing() {
+        let mut list = SwitchList::new(three(), None, false);
+        list.type_char('q');
+        assert!(list.shown().is_empty());
+        list.step(Step::Next);
+        assert_eq!(list.selected(), None);
+        list.erase();
+        assert_eq!(list.shown().len(), 3);
+        list.erase();
+        assert_eq!(list.filter(), "");
+    }
+}

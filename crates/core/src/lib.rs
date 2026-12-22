@@ -9,6 +9,7 @@
 //! - [`settings`]: versioned, migrated, crash-safe settings.
 //! - [`diagnostics`]: the text behind "Copy diagnostics".
 
+pub mod alt_tab;
 pub mod appbar;
 pub mod apps;
 pub mod autohide;

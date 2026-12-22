@@ -21,7 +21,7 @@ use crate::widgets::WidgetLayout;
 
 /// Current settings format. Bump it and add a step to [`migrate`] when the
 /// shape changes.
-pub const SETTINGS_VERSION: u32 = 10;
+pub const SETTINGS_VERSION: u32 = 11;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -37,6 +37,16 @@ pub struct Settings {
     pub widgets: WidgetLayout,
     /// The Keep awake widget's options.
     pub keep_awake: KeepAwakeOptions,
+    /// Which keyboard shortcuts the dock takes beyond the taskbar's.
+    pub shortcuts: ShortcutSettings,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ShortcutSettings {
+    /// "Use Kaleo's Alt+Tab": the dock's switcher instead of Windows'.
+    /// Off by default; off, Alt+Tab is never touched.
+    pub alt_tab: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -177,6 +187,7 @@ impl Default for Settings {
             tray_icons: TrayPlaces::default(),
             widgets: WidgetLayout::default(),
             keep_awake: KeepAwakeOptions::default(),
+            shortcuts: ShortcutSettings::default(),
         }
     }
 }
@@ -285,6 +296,11 @@ pub fn migrate(mut doc: Value) -> Result<(Settings, u32), SettingsError> {
         if let Some(dock) = obj.get_mut("dock").and_then(Value::as_object_mut) {
             dock.entry("hide").or_insert(Value::from("never"));
         }
+    }
+    if from < 11 {
+        // v11 lets the dock's switcher take Alt+Tab: off, to start.
+        obj.entry("shortcuts")
+            .or_insert_with(|| serde_json::json!({ "altTab": false }));
     }
     obj.insert("version".into(), Value::from(SETTINGS_VERSION));
     let settings =
@@ -756,6 +772,28 @@ mod tests {
     }
 
     #[test]
+    fn version_10_leaves_alt_tab_to_windows() -> TestResult {
+        let (_dir, store) = store()?;
+        std::fs::write(
+            store.path(),
+            br#"{"version":10,"taskbar":{"mode":"full"},"dock":{"size":"m","reserveSpace":true,
+                "clockSeconds":false,"trayOrder":["battery","wifi","sound","clock"],
+                "hide":"always"},
+                "apps":{"pinned":[],"importedTaskbarPins":true},"trayIcons":{},
+                "widgets":{"items":[]},"keepAwake":{"minutes":120,"screenOn":false,
+                "pluggedOnly":true,"stopOnLock":false}}"#,
+        )?;
+        let (settings, outcome) = store.load();
+        assert_eq!(outcome, LoadOutcome::Migrated { from: 10 });
+        assert!(!settings.shortcuts.alt_tab);
+        assert_eq!(settings.dock.hide, DockHide::Always);
+        let text = std::fs::read_to_string(store.path())?;
+        assert!(text.contains(r#""altTab": false"#));
+        assert_eq!(store.load(), (settings, LoadOutcome::Loaded));
+        Ok(())
+    }
+
+    #[test]
     fn an_unknown_hide_mode_counts_as_corrupt() -> TestResult {
         let (_dir, store) = store()?;
         std::fs::write(
@@ -777,12 +815,12 @@ mod tests {
         let (_dir, store) = store()?;
         std::fs::write(
             store.path(),
-            br#"{"version":10,"taskbar":{"mode":"full"},"dock":{"size":"m","reserveSpace":true,
+            br#"{"version":11,"taskbar":{"mode":"full"},"dock":{"size":"m","reserveSpace":true,
                 "clockSeconds":false,"trayOrder":["sound","bluetooth","sound","clock"],
                 "hide":"never"},
                 "apps":{"pinned":[],"importedTaskbarPins":true},"trayIcons":{},
                 "widgets":{"items":[]},"keepAwake":{"minutes":120,"screenOn":false,
-                "pluggedOnly":true,"stopOnLock":false}}"#,
+                "pluggedOnly":true,"stopOnLock":false},"shortcuts":{"altTab":false}}"#,
         )?;
         let (settings, outcome) = store.load();
         assert_eq!(outcome, LoadOutcome::Loaded);
