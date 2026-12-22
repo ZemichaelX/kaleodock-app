@@ -955,6 +955,37 @@ try {
         # current user). Here it is run by this elevated job with /R, and
         # the dock it starts is looked at: its token must have no more
         # rights than the shell's (Explorer's).
+        #
+        # And the installer's warm-up. An installer that runs elevated
+        # must not warm the web view profile (nothing of Kaleo's runs
+        # elevated, and the profile is never made by an elevated program):
+        # it leaves one line in install.log beside the program, and the
+        # WebView2 folder is first made by the dock. An installer that is
+        # not elevated warms it as before and leaves no line.
+        $elevatedJob = (Get-Level $PID).Token -eq 'an elevated token'
+        $webViewDir = Join-Path $script:DataDir 'WebView2'
+        $installLog = Join-Path (Split-Path $installed) 'install.log'
+        $skipLine = 'warm-up skipped: the installer is elevated; the first start warms up instead'
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        while ($clock.ElapsedMilliseconds -lt 20000 -and (Get-Process msedgewebview2 -ErrorAction SilentlyContinue)) { Start-Sleep -Milliseconds 500 }
+        Get-Process msedgewebview2 -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+        Start-Sleep -Seconds 1
+        Remove-Item $webViewDir -Recurse -Force -ErrorAction SilentlyContinue
+        if (Test-Path $webViewDir) {
+            $failures.Add('the WebView2 folder could not be removed before the install, so who makes it first was not judged')
+        } else {
+            Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+            $line = if (Test-Path $installLog) { "$(Get-Content $installLog -Raw)".Trim() } else { '' }
+            $made = Test-Path $webViewDir
+            Note "The installer, run by this job with $((Get-Level $PID).Token): install.log says '$line'; the WebView2 folder is $(if ($made) { 'there' } else { 'not there' }) after it."
+            if ($elevatedJob) {
+                if ($line -ne $skipLine) { $failures.Add("an elevated installer did not say it skipped the warm-up (install.log: '$line')") }
+                if ($made) { $failures.Add('an elevated installer made the WebView2 folder') }
+            } else {
+                if ($line) { $failures.Add("an installer that is not elevated left a line in install.log: '$line'") }
+                if (-not $made) { $failures.Add('an installer that is not elevated did not warm the web view profile') }
+            }
+        }
         $offset = Get-LogLength
         Start-Process -FilePath $Installer -ArgumentList '/S', '/R' -Wait
         $launched = $null
@@ -980,6 +1011,11 @@ try {
                 Note "Not judged here: on this runner the shell itself is elevated (Windows' account control is off), so a launch as the shell is elevated too. What a PC with account control on does is in the PR's how-to-test."
             } else {
                 Note "The installer's launch started the dock without elevation."
+            }
+            if (Test-Path $webViewDir) {
+                Note 'The WebView2 folder is there once the dock the installer launched is up: the dock made it.'
+            } else {
+                $failures.Add('the dock the installer launched is up, but there is no WebView2 folder')
             }
             Start-Process -FilePath $installed -ArgumentList '--quit' -Wait
             Start-Sleep -Seconds 3
