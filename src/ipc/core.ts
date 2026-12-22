@@ -767,6 +767,8 @@ export const tauriSettingsCore: SettingsCore = {
     add: (kind, place) => {
       send(commands.addFromLibrary(kind, place));
     },
+    place: (id, size) =>
+      commands.placeWaiting(id, size).catch(() => ({ kind: "refused" as const })),
     // Loaded when the library first draws a preview, so no other page
     // carries every widget.
     Face: lazy(async () => ({ default: (await import("../widgets/Desktop")).Widget })),
