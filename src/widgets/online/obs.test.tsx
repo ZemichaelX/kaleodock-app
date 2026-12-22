@@ -8,8 +8,9 @@ import { bytes, clock, doing, share } from "./obs";
 import type { ObsAccount, ObsCore, ObsStatus } from "./obs";
 import { quietOnlineCore } from "./quiet";
 import { left } from "./RecordingWidget";
-import { OnlineFace, OnlineTile } from "./registry";
+import { OnlineFace } from "./registry";
 import { curvePath } from "./StarsWidget";
+import { OnlineTile } from "./tiles";
 
 const calendar = { locale: "en-US", hour12: false } as CalendarView;
 const KINDS = ["liveTimer", "bitrate", "droppedFrames", "recording"] as const;

@@ -1,12 +1,10 @@
 import type { GithubStreak as Streak } from "../../ipc/bindings";
 import { useOnline } from "./core";
-import { GITHUB, WithGithub } from "./github";
 import type { GithubWidgetProps } from "./github";
 import { Chip, Head, Quiet } from "./parts";
-import { missing, stale } from "./words";
-import { useMinute } from "../NextEventWidget";
-
-export const plural = (count: number, one: string): string => (count === 1 ? one : `${one}s`);
+import { missing, plural, stale } from "./words";
+import { GITHUB, WithGithub } from "./WithGithub";
+import { useMinute } from "../useMinute";
 
 /** "2026-12-21" as a day in the calendar, wherever the PC is. */
 const dayOf = (date: string): Date => new Date(`${date}T00:00:00Z`);

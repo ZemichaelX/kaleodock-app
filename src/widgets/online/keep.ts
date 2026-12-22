@@ -4,6 +4,8 @@
 import { useCallback, useEffect, useState } from "react";
 
 const KEY = "kaleo.online.";
+/** The library's previews all have this id (src/library/sample.ts): nothing of theirs is kept. */
+const PREVIEW = 0;
 
 export function load<T>(id: number, valid: (value: unknown) => value is T): T | null {
   try {
@@ -15,6 +17,7 @@ export function load<T>(id: number, valid: (value: unknown) => value is T): T | 
 }
 
 export function save(id: number, value: unknown): void {
+  if (id === PREVIEW) return;
   try {
     window.localStorage.setItem(KEY + String(id), JSON.stringify(value));
   } catch {

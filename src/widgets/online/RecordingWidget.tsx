@@ -2,9 +2,10 @@ import { useState } from "react";
 import { Icon } from "../../design/Icon";
 import type { ObsAction, ObsRecording_Serialize as ObsRecording } from "../../ipc/bindings";
 import { useTick } from "../local/ticker";
-import { Figure, OBS, Stat, WithObs, bytes, clock, useObs, without } from "./obs";
+import { Figure, Stat, bytes, clock, recorded, useObs, without } from "./obs";
 import type { ObsCore, ObsWidgetProps } from "./obs";
 import { Chip, Head, Quiet } from "./parts";
+import { OBS, WithObs } from "./WithObs";
 
 /** How long the disk lasts at this rate: "about 22h left"; null in the first half minute. */
 export function left(recording: ObsRecording): string | null {
@@ -15,10 +16,6 @@ export function left(recording: ObsRecording): string | null {
   if (minutes < 48 * 60) return `about ${String(Math.floor(minutes / 60))}h left`;
   return `about ${String(Math.floor(minutes / 60 / 24))} days left`;
 }
-
-/** The recording's own time: it stands still while paused. */
-export const recorded = (recording: ObsRecording, now: number): number =>
-  recording.paused ? (recording.durationMs ?? 0) : now - (recording.startedMs ?? now);
 
 function Buttons({ core, paused }: { core: ObsCore; paused: boolean }) {
   const [busy, setBusy] = useState(false);

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-github-checks"
+description = "Enables the github_checks command without any pre-configured scope."
+commands.allow = ["github_checks"]
+
+[[permission]]
+identifier = "deny-github-checks"
+description = "Denies the github_checks command without any pre-configured scope."
+commands.deny = ["github_checks"]

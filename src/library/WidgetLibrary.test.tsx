@@ -1,10 +1,8 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import { lazy } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { WidgetKind, WidgetView } from "../ipc/bindings";
-import { CpuWidget } from "../widgets/CpuWidget";
-import { FocusWidget } from "../widgets/FocusWidget";
-import { StopwatchWidget } from "../widgets/StopwatchWidget";
-import { WeatherWidget } from "../widgets/WeatherWidget";
+import { Widget } from "../widgets/Desktop";
 import { noteOf } from "./catalogue";
 import type { LibraryCore, LibraryView, LibraryWidget } from "./core";
 import { WidgetLibrary } from "./WidgetLibrary";
@@ -39,31 +37,54 @@ const widgets = [
   widget("timeUntil", "Time until", true),
   widget("timeZones", "Time zones", true),
   widget("trip", "Trip countdown", true),
+  widget("todos", "To-dos", true),
+  widget("quickNote", "Quick note", true),
+  widget("stickyNote", "Sticky note", true),
+  widget("holidays", "Holidays", true),
+  widget("breakReminder", "Break reminder", true),
+  widget("water", "Water", true),
+  widget("standUp", "Stand up", true),
+  widget("breathing", "Breathing", true),
+  widget("eyeRest", "Eye rest", true),
+  widget("jsonFormatter", "JSON formatter", true),
+  widget("base64", "Base64", true),
+  widget("uuid", "UUID", true),
+  widget("colourPicker", "Colour picker", true),
+  widget("colourCodes", "Colour codes", true),
+  widget("palette", "Palette", true),
+  widget("contrastChecker", "Contrast checker", true),
+  widget("brightness", "Brightness", true),
+  widget("warmScreen", "Warm screen", true),
+  widget("uptime", "Uptime", true),
+  widget("networkSpeed", "Network speed", true),
+  widget("wifi", "Wi-Fi", true),
+  widget("bluetooth", "Bluetooth", true),
+  widget("headphoneBattery", "Headphone battery", true),
+  widget("controllerBattery", "Controller battery", true),
+  widget("githubStreak", "GitHub streak", true),
+  widget("githubPulls", "GitHub PRs", true),
+  widget("githubChecks", "GitHub CI", true),
+  widget("githubStars", "GitHub stars", true),
+  widget("liveTimer", "Live timer", true),
+  widget("bitrate", "Bitrate", true),
+  widget("droppedFrames", "Dropped frames", true),
+  widget("recording", "Recording", true),
+  widget("hourlyForecast", "Hourly forecast", true),
+  widget("fiveDayForecast", "5-day forecast", true),
+  widget("uvIndex", "UV index", true),
+  widget("wind", "Wind", true),
+  widget("exchangeRates", "Exchange rates", true),
+  widget("currencyConverter", "Currency converter", true),
+  widget("headlines", "Headlines", true),
+  widget("rssFeed", "RSS feed", true),
+  widget("readLater", "Read later", true),
+  widget("calendarToday", "Calendar - Today", true),
+  widget("weekAgenda", "Week agenda", true),
+  widget("joinMeeting", "Join meeting", true),
+  widget("onThisDay", "On this day", true),
+  widget("latency", "Latency", true),
+  widget("buildStatus", "Build status", true),
 ];
-
-/** The faces that read something or keep something. */
-const Widget: LibraryCore["Face"] = ({ item, calendar, core }) => {
-  const { id, size } = item;
-  switch (item.kind) {
-    case "cpu":
-      return <CpuWidget size={size} locale="en-GB" read={core.readCpu} />;
-    case "stopwatch":
-      return <StopwatchWidget id={id} size={size} />;
-    case "focus":
-      return <FocusWidget id={id} size={size} calendar={calendar} />;
-    case "weather":
-      return (
-        <WeatherWidget
-          id={id}
-          size={size}
-          calendar={calendar}
-          core={core.weather}
-        />
-      );
-    default:
-      return null;
-  }
-};
 
 const placed = (id: number, kind: WidgetKind): WidgetView => ({
   id,
@@ -132,7 +153,21 @@ describe("Widget library", () => {
     const headings = screen
       .getAllByRole("heading", { level: 2 })
       .map((heading) => heading.textContent);
-    expect(headings).toEqual(["Time", "System", "Media", "Weather", "Utilities"]);
+    expect(headings).toEqual([
+      "Time",
+      "Notes",
+      "Health",
+      "System",
+      "Connections",
+      "Media",
+      "Streaming",
+      "News",
+      "Money",
+      "Weather",
+      "Utilities",
+      "Colour",
+      "Developer",
+    ]);
     expect(document.querySelectorAll(".kd-lib-pick")).toHaveLength(widgets.length);
     expect(document.querySelectorAll(".kd-lib-preview[inert]")).toHaveLength(widgets.length);
   });
@@ -260,13 +295,41 @@ describe("Widget library", () => {
     log.mockRestore();
   });
 
-  it("keeps nothing in the widgets' own storage", async () => {
-    await open();
-    for (const { name } of widgets) {
-      pick(name);
+  it("stays in sight while the widgets' drawings load", async () => {
+    // As the app does it: src/ipc/core.ts loads them on demand.
+    let loaded: (face: { default: LibraryCore["Face"] }) => void = () => undefined;
+    const Face = lazy(
+      () =>
+        new Promise<{ default: LibraryCore["Face"] }>((resolve) => {
+          loaded = resolve;
+        }),
+    );
+    await open(libraryOf([], [], widgets.slice(0, 2)), Face);
+    expect(screen.getByRole("searchbox")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Date" })).toBeTruthy();
+    loaded({ default: () => <i data-testid="drawn" /> });
+    expect(await screen.findAllByTestId("drawn")).toHaveLength(2);
+  });
+
+  // One test each, so it stays short however many widgets there are.
+  it.each(widgets)("keeps nothing in storage for $name", async (one) => {
+    // To-dos are shared by every widget of the kind, under the same id.
+    window.localStorage.setItem("kd.todos.0", "[]");
+    await open(libraryOf([], [], [one]));
+    // Drawn by the widget, and not only its name.
+    const drawn = document.querySelector(".kd-lib-preview")?.innerHTML;
+    expect(drawn).toBeTruthy();
+    expect(drawn).not.toBe(`<p class="kd-w-title">${one.name}</p>`);
+    pick(one.name);
+    await settle();
+    if (one.docks) {
+      fireEvent.click(screen.getByRole("radio", { name: "Dock" }));
       await settle();
-      pick("All widgets");
+      expect(document.querySelector(".kd-lib-dock > *")).toBeTruthy();
     }
-    expect(window.localStorage).toHaveLength(0);
+    pick("All widgets");
+    await vi.waitFor(() => {
+      expect(Object.keys(window.localStorage)).toEqual(["kd.todos.0"]);
+    });
   });
 });

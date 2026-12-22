@@ -20,7 +20,8 @@ import {
 } from "./forecast";
 import { load, save } from "./keep";
 import { quietOnlineCore } from "./quiet";
-import { OnlineFace, OnlineTile } from "./registry";
+import { OnlineFace } from "./registry";
+import { OnlineTile } from "./tiles";
 
 const HOUR = 3_600_000;
 const calendar = { locale: "en-GB", hour12: false } as CalendarView;

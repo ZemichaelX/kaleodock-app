@@ -6,6 +6,8 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
+export const plural = (count: number, one: string): string => (count === 1 ? one : `${one}s`);
+
 /** "3 min", "2 h", "4 d"; "under 1 min" for less. */
 export function age(ms: number): string {
   if (ms < MINUTE) return "under 1 min";

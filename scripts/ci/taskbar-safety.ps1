@@ -852,6 +852,9 @@ function Test-UninstallWhileRunning([string]$Arguments) {
     $uninstaller = Join-Path $installDir 'uninstall.exe'
     # As if "Start with Windows" had been turned on.
     $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+    # A fresh runner profile may not have the Run key yet; Windows' own
+    # Settings creates it the same way when an app first asks to start.
+    if (-not (Test-Path $runKey)) { New-Item -Path $runKey -Force | Out-Null }
     Set-ItemProperty -Path $runKey -Name 'Kaleo Dock' -Value 'ci'
     Start-Process -FilePath $uninstaller -ArgumentList $Arguments -Wait
     Wait-Until -TimeoutMs 30000 -What 'app gone' -Condition { $run.Process.HasExited } | Out-Null
@@ -878,9 +881,16 @@ function Assert-TaskbarStaysOn([int]$Ms) {
     $sw = [Diagnostics.Stopwatch]::StartNew()
     while ($sw.ElapsedMilliseconds -lt $Ms) {
         $s = Get-TaskbarStatus $script:Watchdog
-        Assert ($s.primaryTaskbarVisible -eq $true -and $s.journal -eq 'missing') "the taskbar should stay, never hidden: $($s | ConvertTo-Json -Compress)"
+        # "restored" is a copy that just gave the taskbar back while its
+        # watchdog checks that it held (the trial ending while the dock ran);
+        # "present" would mean hidden.
+        Assert ($s.primaryTaskbarVisible -eq $true -and $s.journal -in @('missing', 'restored')) "the taskbar should stay, never hidden: $($s | ConvertTo-Json -Compress)"
         Start-Sleep -Milliseconds 250
     }
+    Wait-Until -TimeoutMs 15000 -What 'the watchdog verified the restore and removed its journal' -Condition {
+        $s = Get-TaskbarStatus $script:Watchdog
+        $s.primaryTaskbarVisible -eq $true -and $s.journal -eq 'missing'
+    } | Out-Null
 }
 function Assert-OnlyLicenseWindow([long]$Since) {
     Wait-Until -TimeoutMs 30000 -What 'the trial-over log line' -Condition {
@@ -977,9 +987,52 @@ Record 'The trial ends while the dock runs: the old copy is gone before the lice
 
 # A widget's connected account, as Windows Credential Manager holds it
 # (docs/decisions.md: "KaleoDock/" names, deleted on uninstall, kept on an
-# update). cmdkey lists only names, never secrets.
-function Set-TestAccount { cmdkey /generic:KaleoDock/ci/account /user:ci /pass:not-a-secret | Out-Null }
-function Test-TestAccount { [bool]((cmdkey /list:KaleoDock/ci/account | Out-String) -match 'KaleoDock/ci/account') }
+# update). Written the way the app writes one (CredWriteW, generic, local
+# machine), not with cmdkey: cmdkey /generic stores the name as
+# "LegacyGeneric:target=...", which no app entry ever has. The test secret is
+# a fixed dummy; names and secrets are never printed.
+Add-Type -Namespace KaleoCi -Name Creds -MemberDefinition @'
+[StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+public struct CREDENTIAL {
+    public uint Flags; public uint Type; public string TargetName; public string Comment;
+    public long LastWritten; public uint CredentialBlobSize; public IntPtr CredentialBlob;
+    public uint Persist; public uint AttributeCount; public IntPtr Attributes;
+    public string TargetAlias; public string UserName;
+}
+[DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+public static extern bool CredWriteW(ref CREDENTIAL credential, uint flags);
+[DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+public static extern bool CredReadW(string target, uint type, uint flags, out IntPtr credential);
+[DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+public static extern bool CredEnumerateW(string filter, uint flags, out uint count, out IntPtr credentials);
+[DllImport("advapi32.dll")]
+public static extern void CredFree(IntPtr buffer);
+'@
+$script:TestAccount = 'KaleoDock/ci/account'
+function Set-TestAccount {
+    $blob = [Text.Encoding]::Unicode.GetBytes('not-a-secret')
+    $pin = [Runtime.InteropServices.GCHandle]::Alloc($blob, 'Pinned')
+    try {
+        $c = New-Object KaleoCi.Creds+CREDENTIAL
+        $c.Type = 1 # CRED_TYPE_GENERIC
+        $c.TargetName = $script:TestAccount
+        $c.UserName = 'ci'
+        $c.CredentialBlobSize = $blob.Length
+        $c.CredentialBlob = $pin.AddrOfPinnedObject()
+        $c.Persist = 2 # CRED_PERSIST_LOCAL_MACHINE
+        Assert ([KaleoCi.Creds]::CredWriteW([ref]$c, 0)) "CredWriteW failed ($([Runtime.InteropServices.Marshal]::GetLastWin32Error()))"
+    } finally { $pin.Free() }
+    # What the uninstaller enumerates must find it.
+    $count = 0; $list = [IntPtr]::Zero
+    Assert ([KaleoCi.Creds]::CredEnumerateW('KaleoDock/*', 0, [ref]$count, [ref]$list)) 'CredEnumerateW("KaleoDock/*") should find the test account'
+    [KaleoCi.Creds]::CredFree($list)
+}
+function Test-TestAccount {
+    $found = [IntPtr]::Zero
+    $ok = [KaleoCi.Creds]::CredReadW($script:TestAccount, 1, 0, [ref]$found)
+    if ($ok) { [KaleoCi.Creds]::CredFree($found) }
+    $ok
+}
 
 Record 'Uninstall while running restores the taskbar and keeps settings' {
     Set-TestAccount

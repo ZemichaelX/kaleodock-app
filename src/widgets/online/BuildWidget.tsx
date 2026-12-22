@@ -2,17 +2,18 @@ import { useCallback, useMemo, useState } from "react";
 import { Icon } from "../../design/Icon";
 import type { GithubRepo as Repo, GithubRun_Serialize as Run, GithubStep_Serialize as Step } from "../../ipc/bindings";
 import { wordsFor } from "../agenda";
-import { useMinute } from "../NextEventWidget";
 import { midnight } from "./agendaDays";
 import { BUILD_WORDS, ended, story, tookSeconds, useBuild } from "./builds";
 import { firstToSee } from "./ChecksWidget";
 import { Connected } from "./Connect";
 import { useOnline } from "./core";
 import { Start } from "./FeedParts";
-import { GITHUB, WithGithub, checkTone } from "./github";
+import { checkTone } from "./github";
 import type { GithubCore, GithubWidgetProps } from "./github";
 import { Chip, Head, Quiet } from "./parts";
 import { missing, stale } from "./words";
+import { useMinute } from "../useMinute";
+import { GITHUB, WithGithub } from "./WithGithub";
 
 const DAY = 24 * 3_600_000;
 /** How many builds the bars show. */

@@ -3,10 +3,10 @@ import { Icon } from "../../design/Icon";
 import { shortTimeFormatter } from "../../tray/clock";
 import { useWeather } from "../WeatherWidget";
 import { current, degrees, sky, today, upcoming } from "../weather";
-import { usePlace } from "./ForecastFrame";
 import { compass, level, pace, paceUnit } from "./forecast";
-import { Figure } from "./tiles";
-import type { TileProps } from "./tiles";
+import { Figure } from "./tile";
+import { usePlace } from "./usePlace";
+import type { TileProps } from "./tile";
 
 /** The forecast for the tile's city, picked on its desktop widget. */
 function useTile({ id, core, now: fixed }: TileProps) {

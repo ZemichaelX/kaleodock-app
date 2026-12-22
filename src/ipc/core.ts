@@ -1,8 +1,8 @@
 // The only module that talks to the Rust core. Components get a `DockCore`
 // so tests can pass a fake one.
+import { lazy } from "react";
 import { commands, events } from "./bindings";
 import type { LicenseCore } from "../license/LicenseWindow";
-import { Widget } from "../widgets/Desktop";
 import type { SettingsCore } from "../settings/core";
 import type { SolidSource } from "../styles/solid";
 import type { KeepAwakeCore } from "../widgets/KeepAwakeWidget";
@@ -10,6 +10,8 @@ import type { RecycleBinCore } from "../widgets/RecycleBinWidget";
 import type { NowPlayingCore } from "../widgets/NowPlayingWidget";
 import type { WeatherCore } from "../widgets/WeatherWidget";
 import type { LocalCore } from "../widgets/local/core";
+import type { OnlineCore } from "../widgets/online/core";
+import { tauriOnlineCore } from "../widgets/online/tauri";
 import type { AgendaCore } from "../widgets/NextEventWidget";
 import type { IslandCore } from "../island/Island";
 import type { IconDragCore } from "../tray/useIconDrag";
@@ -501,6 +503,7 @@ export interface WidgetsCore {
   weather: WeatherCore;
   agenda: AgendaCore;
   local: LocalCore;
+  online: OnlineCore;
 }
 
 /** What the dock's tiles of pinned widgets ask of the core. */
@@ -514,6 +517,7 @@ export interface DockWidgetsCore {
   nowPlaying: Pick<NowPlayingCore, "read" | "listen" | "press">;
   weather: Pick<WeatherCore, "read">;
   local: LocalCore;
+  online: OnlineCore;
 }
 
 export const tauriWidgetsCore: WidgetsCore = {
@@ -595,6 +599,7 @@ export const tauriWidgetsCore: WidgetsCore = {
       void commands.widgetsTakeKeyboard();
     },
   },
+  online: tauriOnlineCore,
   local: {
     searchCities: (query) => commands.searchCities(query),
     copyText: (text) => commands.copyText(text),
@@ -604,6 +609,48 @@ export const tauriWidgetsCore: WidgetsCore = {
     readUse: async () => (await commands.readUse()).map(({ from, to }) => ({ from: from ?? 0, to: to ?? 0 })),
     setNudge: async (id, nudge) => {
       await commands.setNudge(id, nudge);
+    },
+    readScreens: () => commands.readScreens(),
+    setScreen: (id, percent) => {
+      void commands.setScreen(id, percent);
+    },
+    readWarm: () => commands.readWarm(),
+    setWarm: (on) => {
+      void commands.setWarmScreen(on);
+    },
+    setWarmStrength: (percent) => {
+      void commands.setWarmStrength(percent);
+    },
+    setEvening: async (id, hours) => {
+      await commands.setEvening(id, hours);
+    },
+    readUptime: async (history) => {
+      const view = await commands.readUptime(history);
+      if (!view) return null;
+      const kept = view.history;
+      return {
+        since: view.since ?? 0,
+        restart: view.restart,
+        history: kept && { sleeps: kept.sleeps, on: kept.on.map(({ from, to }) => ({ from: from ?? 0, to: to ?? 0 })) },
+      };
+    },
+    readNetwork: async (since) =>
+      (await commands.readNetwork(since)).map((link) => ({
+        ...link,
+        most: link.most ?? 0,
+        trace: link.trace.map(({ at, down, up }) => ({ at: at ?? 0, down: down ?? 0, up: up ?? 0 })),
+      })),
+    readRouter: () => commands.readRouter(),
+    readRadios: () => commands.readRadios(),
+    setRadio: (radio, on) => {
+      void commands.setRadio(radio, on);
+    },
+    readNearby: () => commands.readNearby(),
+    joinNetwork: (profile) => commands.joinNetwork(profile),
+    readDevices: () => commands.readDevices(),
+    linkDevice: (id, on) => commands.linkDevice(id, on),
+    openSettings: (link) => {
+      void commands.openSettingsTile(link);
     },
     takeKeyboard: () => {
       void commands.widgetsTakeKeyboard();
@@ -620,6 +667,7 @@ export const tauriDockWidgetsCore: DockWidgetsCore = {
   nowPlaying: tauriWidgetsCore.nowPlaying,
   weather: tauriWidgetsCore.weather,
   local: tauriWidgetsCore.local,
+  online: tauriOnlineCore,
 };
 
 /** The Island: what plays, and its window shown or hidden. */
@@ -719,7 +767,9 @@ export const tauriSettingsCore: SettingsCore = {
     add: (kind, place) => {
       send(commands.addFromLibrary(kind, place));
     },
-    Face: Widget,
+    // Loaded when the library first draws a preview, so no other page
+    // carries every widget.
+    Face: lazy(async () => ({ default: (await import("../widgets/Desktop")).Widget })),
   },
   update: {
     read: () => commands.readUpdate(),

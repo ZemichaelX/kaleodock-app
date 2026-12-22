@@ -4,11 +4,10 @@ import type { ObsStatus_Serialize as ObsStatus } from "../../ipc/bindings";
 import { useCoreValue } from "../../ipc/useCoreValue";
 import { useTick } from "../local/ticker";
 import type { Reading } from "./core";
-import { clock, mbps, share, useObs, without } from "./obs";
+import { clock, mbps, recorded, share, useObs, without } from "./obs";
 import type { ObsIcon } from "./obs";
-import { recorded } from "./RecordingWidget";
-import { Figure } from "./tiles";
-import type { TileProps } from "./tiles";
+import { Figure } from "./tile";
+import type { TileProps } from "./tile";
 
 /** A tile with one word on it: OBS isn't set up, isn't open, or has nothing going. */
 function word(icon: ObsIcon, label: string, said: string): { label: string; children: ReactNode } {

@@ -1,10 +1,11 @@
-import { useEffect } from "react";
-import type { ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
+import type { CSSProperties, KeyboardEvent, PointerEvent, ReactNode } from "react";
 import { Glyph } from "./Glyph";
 import type { GlyphName } from "./Glyph";
 // The sheet local.css builds on comes first: they are equal in weight, so
 // the later one wins, whichever window loads them.
 import "../widgets.css";
+import "./tiles.css";
 import "./local.css";
 
 /** The widget's header (docs/widget-layout-rules.md): icon and title, and at most one thing on the right. */
@@ -193,6 +194,83 @@ export function Toggle({ on, label, onChange }: { on: boolean; label: string; on
   );
 }
 
+/** Slider steps for the arrow keys, and for Page Up and Down, as the Control Center's. */
+const STEP = 2;
+const PAGE = 10;
+/** The knob's width. */
+const KNOB = 16;
+
+/**
+ * A slider from 0 to 100 (Figma 211:1368): dragged, clicked, turned with
+ * the wheel or moved with the arrow keys. While it is held it shows where
+ * the pointer is, so the knob never jumps back to an older reading.
+ */
+export function Slider({ value, label, warm, onSet }: { value: number; label: string; warm?: boolean; onSet: (percent: number) => void }) {
+  const [held, setHeld] = useState<number | null>(null);
+  const track = useRef<HTMLSpanElement>(null);
+  const shown = held ?? value;
+  const set = (percent: number) => {
+    const next = Math.min(100, Math.max(0, Math.round(percent)));
+    if (next !== shown) onSet(next);
+    return next;
+  };
+  const under = ({ clientX }: PointerEvent) => {
+    const rect = track.current?.getBoundingClientRect();
+    // The knob stays within the track, so its middle goes from 8 px in to 8 px in.
+    return rect && rect.width > KNOB ? ((clientX - rect.left - KNOB / 2) / (rect.width - KNOB)) * 100 : shown;
+  };
+  const release = () => {
+    setHeld(null);
+  };
+  const onKeyDown = (event: KeyboardEvent) => {
+    const to: Record<string, number> = {
+      ArrowRight: shown + STEP,
+      ArrowUp: shown + STEP,
+      ArrowLeft: shown - STEP,
+      ArrowDown: shown - STEP,
+      PageUp: shown + PAGE,
+      PageDown: shown - PAGE,
+      Home: 0,
+      End: 100,
+    };
+    const next = to[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    set(next);
+  };
+  return (
+    <span
+      ref={track}
+      className="kl-slider"
+      data-warm={warm ? "" : undefined}
+      role="slider"
+      tabIndex={0}
+      aria-label={label}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={shown}
+      aria-valuetext={`${String(shown)}%`}
+      style={{ "--kl-level": String(shown / 100) } as CSSProperties}
+      onKeyDown={onKeyDown}
+      onWheel={({ deltaY }) => {
+        if (deltaY !== 0) set(shown + (deltaY < 0 ? STEP : -STEP));
+      }}
+      onPointerDown={(event) => {
+        if (event.button !== 0) return;
+        event.currentTarget.setPointerCapture(event.pointerId);
+        setHeld(set(under(event)));
+      }}
+      onPointerMove={(event) => {
+        if (held !== null) setHeld(set(under(event)));
+      }}
+      onPointerUp={release}
+      onLostPointerCapture={release}
+    >
+      <span className="kl-slider-knob" />
+    </span>
+  );
+}
+
 /** A 6 px bar, `share` of it in the accent. */
 export function Bar({ share }: { share: number }) {
   return (
@@ -213,7 +291,7 @@ export function Time({ clock, half, look }: { clock: string; half: string; look:
 }
 
 /** Three figures side by side in wells, "days / hours / min". */
-export function Trio({ look, above, items }: { look: "display-xl" | "display-l" | "display-m" | "display-s"; above?: boolean; items: readonly { word: string; figure: string }[] }) {
+export function Trio({ look, above, items }: { look: "display-xl" | "display-l" | "display-m" | "display-s" | "title"; above?: boolean; items: readonly { word: string; figure: string }[] }) {
   return (
     <span className="kl-trio" data-above={above ? "" : undefined} data-look={look}>
       {items.map(({ word, figure }) => (

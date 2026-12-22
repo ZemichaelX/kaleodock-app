@@ -1,11 +1,11 @@
 import { useMemo } from "react";
 import { Icon } from "../../design/Icon";
 import { localesOf } from "../../tray/clock";
-import { typedAmount, useMoney } from "./MoneyFrame";
 import { useOnline } from "./core";
 import { amountText, briefRate, codesOf, nameOf, pairOf, percent, settle } from "./money";
-import { Figure } from "./tiles";
-import type { TileProps } from "./tiles";
+import { Figure } from "./tile";
+import { typedAmount, useMoney } from "./useMoney";
+import type { TileProps } from "./tile";
 
 /** The pair the tile's desktop widget shows first. */
 function usePair({ id, calendar, core }: TileProps) {

@@ -24,12 +24,6 @@
   gap: 16px;
 }
 
-.kd-on-logo {
-  display: block;
-  flex: none;
-  color: var(--kd-ink-primary);
-}
-
 /* The heading: a mark and a label; pressing it opens what is behind it. */
 .kd-on-head {
   display: flex;
@@ -493,44 +487,6 @@
   gap: 4px;
 }
 
-/* A check's mark. */
-.kd-on-check {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  color: var(--kd-ink-tertiary);
-}
-
-.kd-on-check[data-check="passed"] {
-  color: var(--kd-state-up);
-}
-
-.kd-on-check[data-check="failed"] {
-  color: var(--kd-state-down);
-}
-
-.kd-on-check-big > svg {
-  display: block;
-  width: 22px;
-  height: 22px;
-}
-
-.kd-on-check-none {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: currentColor;
-}
-
-.kd-on-ring-track {
-  stroke: var(--kd-fill-track);
-}
-
-.kd-on-ring {
-  stroke: var(--kd-state-warn);
-}
-
 /* CI. */
 .kd-on-run,
 .kd-on-branch {
@@ -724,10 +680,6 @@
   stroke-linecap: round;
 }
 
-.kd-on-dock-word {
-  font-weight: var(--kd-type-display-s-weight);
-}
-
 /* OBS. */
 .kd-on-figure {
   display: flex;
@@ -842,17 +794,8 @@
   background: var(--kd-state-down);
 }
 
-.kd-on-rec[data-paused],
-.dock-w-dot.kd-on-dot-live[data-slow] {
+.kd-on-rec[data-paused] {
   background: var(--kd-state-warn);
-}
-
-.dock-w-dot.kd-on-dot-live {
-  background: var(--kd-state-down);
-}
-
-.dock-w-label.kd-on-ink {
-  color: var(--kd-ink-primary);
 }
 
 .kd-on-buttons {
@@ -1241,19 +1184,6 @@
   margin-left: auto;
 }
 
-.kd-on-moved {
-  flex: none;
-  color: var(--kd-ink-primary);
-}
-
-.kd-on-moved[data-tone-ink="up"] {
-  color: var(--kd-state-up);
-}
-
-.kd-on-moved[data-tone-ink="down"] {
-  color: var(--kd-state-down);
-}
-
 .kd-on-rate > .kd-w-label:first-child {
   flex: 0 0 34px;
 }
@@ -1560,13 +1490,6 @@ input.kd-on-amount[class*="kd-w-display"] {
 
 .kd-on-item > .kd-on-close {
   margin: 0;
-}
-
-.kd-on-dock-story {
-  max-width: 180px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 /* The calendar widgets: Calendar - Today (Figma 63:1596), Week agenda
@@ -2048,19 +1971,6 @@ input.kd-on-amount[class*="kd-w-display"] {
   padding-block: 0.4em;
 }
 
-.kd-on-dock-two {
-  display: flex;
-  flex-direction: column;
-  max-width: 180px;
-}
-
-.kd-on-dock-two > .dock-w-label {
-  color: var(--kd-ink-secondary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 /* Latency (Figma 247:21410) and On this day (332:36762). */
 .kd-on-signal > rect {
   fill: var(--kd-ink-primary);
@@ -2302,9 +2212,4 @@ input.kd-on-amount[class*="kd-w-display"] {
 
 .kd-on-list-name {
   flex: none;
-}
-
-/* The dock's mark is the widget's icon: ink until a build passes or fails. */
-.kd-on-check-ink:not([data-check="passed"], [data-check="failed"]) {
-  color: inherit;
 }

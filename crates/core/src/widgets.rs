@@ -54,6 +54,38 @@ pub enum WidgetKind {
     ColourCodes,
     Palette,
     ContrastChecker,
+    Brightness,
+    WarmScreen,
+    Uptime,
+    NetworkSpeed,
+    Wifi,
+    Bluetooth,
+    HeadphoneBattery,
+    ControllerBattery,
+    // Online widgets (lane 3, `online::kinds`).
+    GithubStreak,
+    GithubPulls,
+    GithubChecks,
+    GithubStars,
+    LiveTimer,
+    Bitrate,
+    DroppedFrames,
+    Recording,
+    HourlyForecast,
+    FiveDayForecast,
+    UvIndex,
+    Wind,
+    ExchangeRates,
+    CurrencyConverter,
+    Headlines,
+    RssFeed,
+    ReadLater,
+    CalendarToday,
+    WeekAgenda,
+    JoinMeeting,
+    OnThisDay,
+    Latency,
+    BuildStatus,
 }
 
 impl WidgetKind {
@@ -100,6 +132,37 @@ impl WidgetKind {
             Self::ColourCodes => "Colour codes",
             Self::Palette => "Palette",
             Self::ContrastChecker => "Contrast checker",
+            Self::Brightness => "Brightness",
+            Self::WarmScreen => "Warm screen",
+            Self::Uptime => "Uptime",
+            Self::NetworkSpeed => "Network speed",
+            Self::Wifi => "Wi-Fi",
+            Self::Bluetooth => "Bluetooth",
+            Self::HeadphoneBattery => "Headphone battery",
+            Self::ControllerBattery => "Controller battery",
+            Self::GithubStreak => "GitHub streak",
+            Self::GithubPulls => "GitHub PRs",
+            Self::GithubChecks => "GitHub CI",
+            Self::GithubStars => "GitHub stars",
+            Self::LiveTimer => "Live timer",
+            Self::Bitrate => "Bitrate",
+            Self::DroppedFrames => "Dropped frames",
+            Self::Recording => "Recording",
+            Self::HourlyForecast => "Hourly forecast",
+            Self::FiveDayForecast => "5-day forecast",
+            Self::UvIndex => "UV index",
+            Self::Wind => "Wind",
+            Self::ExchangeRates => "Exchange rates",
+            Self::CurrencyConverter => "Currency converter",
+            Self::Headlines => "Headlines",
+            Self::RssFeed => "RSS feed",
+            Self::ReadLater => "Read later",
+            Self::CalendarToday => "Calendar - Today",
+            Self::WeekAgenda => "Week agenda",
+            Self::JoinMeeting => "Join meeting",
+            Self::OnThisDay => "On this day",
+            Self::Latency => "Latency",
+            Self::BuildStatus => "Build status",
         }
     }
 
@@ -108,45 +171,54 @@ impl WidgetKind {
     /// readings; the clock and battery are already the tray's.
     #[must_use]
     pub const fn docks(self) -> bool {
-        matches!(
-            self,
-            Self::Memory
-                | Self::Cpu
-                | Self::Stopwatch
-                | Self::NowPlaying
-                | Self::Focus
-                | Self::Weather
-                | Self::Timer
-                | Self::WorldClock
-                | Self::Calculator
-                | Self::UnitConverter
-                | Self::Clock
-                | Self::Alarm
-                | Self::Sun
-                | Self::TimeUntil
-                | Self::TimeZones
-                | Self::Trip
-                | Self::Todos
-                | Self::QuickNote
-                | Self::StickyNote
-                | Self::Holidays
-                | Self::BreakReminder
-                | Self::Water
-                | Self::StandUp
-                | Self::Breathing
-                | Self::EyeRest
-                | Self::JsonFormatter
-                | Self::Base64
-                | Self::Uuid
-                | Self::ColourPicker
-                | Self::ColourCodes
-                | Self::Palette
-                | Self::ContrastChecker
-        )
+        crate::online::kinds::docks(self)
+            || matches!(
+                self,
+                Self::Memory
+                    | Self::Cpu
+                    | Self::Stopwatch
+                    | Self::NowPlaying
+                    | Self::Focus
+                    | Self::Weather
+                    | Self::Timer
+                    | Self::WorldClock
+                    | Self::Calculator
+                    | Self::UnitConverter
+                    | Self::Clock
+                    | Self::Alarm
+                    | Self::Sun
+                    | Self::TimeUntil
+                    | Self::TimeZones
+                    | Self::Trip
+                    | Self::Todos
+                    | Self::QuickNote
+                    | Self::StickyNote
+                    | Self::Holidays
+                    | Self::BreakReminder
+                    | Self::Water
+                    | Self::StandUp
+                    | Self::Breathing
+                    | Self::EyeRest
+                    | Self::JsonFormatter
+                    | Self::Base64
+                    | Self::Uuid
+                    | Self::ColourPicker
+                    | Self::ColourCodes
+                    | Self::Palette
+                    | Self::ContrastChecker
+                    | Self::Brightness
+                    | Self::WarmScreen
+                    | Self::Uptime
+                    | Self::NetworkSpeed
+                    | Self::Wifi
+                    | Self::Bluetooth
+                    | Self::HeadphoneBattery
+                    | Self::ControllerBattery
+            )
     }
 
     /// Every kind, in the order menus list them.
-    pub const ALL: [Self; 39] = [
+    pub const ALL: [Self; 70] = [
         Self::Date,
         Self::AnalogClock,
         Self::WeekNumber,
@@ -186,6 +258,37 @@ impl WidgetKind {
         Self::ColourCodes,
         Self::Palette,
         Self::ContrastChecker,
+        Self::Brightness,
+        Self::WarmScreen,
+        Self::Uptime,
+        Self::NetworkSpeed,
+        Self::Wifi,
+        Self::Bluetooth,
+        Self::HeadphoneBattery,
+        Self::ControllerBattery,
+        Self::GithubStreak,
+        Self::GithubPulls,
+        Self::GithubChecks,
+        Self::GithubStars,
+        Self::LiveTimer,
+        Self::Bitrate,
+        Self::DroppedFrames,
+        Self::Recording,
+        Self::HourlyForecast,
+        Self::FiveDayForecast,
+        Self::UvIndex,
+        Self::Wind,
+        Self::ExchangeRates,
+        Self::CurrencyConverter,
+        Self::Headlines,
+        Self::RssFeed,
+        Self::ReadLater,
+        Self::CalendarToday,
+        Self::WeekAgenda,
+        Self::JoinMeeting,
+        Self::OnThisDay,
+        Self::Latency,
+        Self::BuildStatus,
     ];
 }
 
@@ -596,7 +699,38 @@ mod tests {
             | WidgetKind::ColourPicker
             | WidgetKind::ColourCodes
             | WidgetKind::Palette
-            | WidgetKind::ContrastChecker => 39,
+            | WidgetKind::ContrastChecker
+            | WidgetKind::Brightness
+            | WidgetKind::WarmScreen
+            | WidgetKind::Uptime
+            | WidgetKind::NetworkSpeed
+            | WidgetKind::Wifi
+            | WidgetKind::Bluetooth
+            | WidgetKind::HeadphoneBattery
+            | WidgetKind::ControllerBattery
+            | WidgetKind::GithubStreak
+            | WidgetKind::GithubPulls
+            | WidgetKind::GithubChecks
+            | WidgetKind::GithubStars
+            | WidgetKind::LiveTimer
+            | WidgetKind::Bitrate
+            | WidgetKind::DroppedFrames
+            | WidgetKind::Recording
+            | WidgetKind::HourlyForecast
+            | WidgetKind::FiveDayForecast
+            | WidgetKind::UvIndex
+            | WidgetKind::Wind
+            | WidgetKind::ExchangeRates
+            | WidgetKind::CurrencyConverter
+            | WidgetKind::Headlines
+            | WidgetKind::RssFeed
+            | WidgetKind::ReadLater
+            | WidgetKind::CalendarToday
+            | WidgetKind::WeekAgenda
+            | WidgetKind::JoinMeeting
+            | WidgetKind::OnThisDay
+            | WidgetKind::Latency
+            | WidgetKind::BuildStatus => 70,
         };
         assert_eq!(WidgetKind::ALL.len(), kinds(WidgetKind::Date));
         for (at, kind) in WidgetKind::ALL.iter().enumerate() {

@@ -4,7 +4,7 @@ import type { AgendaProps, AgendaReady } from "./AgendaFrame";
 import { countOf, weekAhead, whenWord } from "./agendaDays";
 import type { AgendaDay } from "./agendaDays";
 import { Chip } from "./parts";
-import { plural } from "./StreakWidget";
+import { plural } from "./words";
 
 /** Week agenda (Figma 198:1268): today and the six days after it. */
 export function WeekAgendaWidget(props: AgendaProps) {

@@ -1,12 +1,12 @@
 import { useMemo } from "react";
 import { Icon } from "../../design/Icon";
 import type { CalendarView, WidgetSize } from "../../ipc/bindings";
-import { useMinute } from "../NextEventWidget";
 import { dayWords } from "./agendaDays";
 import { CREDIT, useHistory, yearWord } from "./history";
 import type { HistoryCore } from "./history";
 import { Chip, Head, Quiet } from "./parts";
 import { missing } from "./words";
+import { useMinute } from "../useMinute";
 
 /** On this day (Figma 332:36762): what happened on today's date. A press opens the article. */
 export function HistoryWidget({

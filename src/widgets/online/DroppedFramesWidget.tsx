@@ -1,8 +1,9 @@
 import type { ObsStream } from "../../ipc/bindings";
 import { Icon } from "../../design/Icon";
-import { Figure, OBS, Stat, WithObs, doing, share, useObs, without } from "./obs";
+import { Figure, Stat, doing, share, useObs, without } from "./obs";
 import type { ObsWidgetProps } from "./obs";
 import { Chip, Head, Quiet } from "./parts";
+import { OBS, WithObs } from "./WithObs";
 
 const BARS = 56;
 const LOW = 3;

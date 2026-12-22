@@ -10,6 +10,7 @@ mod ipc;
 mod local;
 mod logging;
 mod memory;
+mod online;
 
 /// The dock window's label, here so the parts that also build on Linux
 /// (the memory levels) can name it.
@@ -128,6 +129,7 @@ fn quit<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
             .name("quit".into())
             .spawn(move || {
                 quiet::restore("quit");
+                tracing::info!("exit: asking the event loop to end");
                 handle.exit(0);
             });
         if spawned.is_ok() {

@@ -1,7 +1,7 @@
 import { Icon } from "../../design/Icon";
 import { BUILD_WORDS, useBuild } from "./builds";
-import { useGithub } from "./tiles";
-import type { TileProps } from "./tiles";
+import { useGithub } from "./tile";
+import type { TileProps } from "./tile";
 
 /** How the latest build went; a press opens it on GitHub. */
 export function BuildTile({ id, core: { github }, frame }: TileProps) {

@@ -1,5 +1,6 @@
 import type { WeatherHour, WidgetKind, WidgetsView } from "../ipc/bindings";
 import type { DockWidgetsCore, WidgetsCore } from "../ipc/core";
+import { sampleOnlineCore } from "../widgets/online/sample";
 
 /**
  * What the previews show: made-up readings, so browsing the library reads
@@ -24,6 +25,10 @@ function weather() {
     symbol: at % 24 < 5 ? "partlycloudy_day" : "cloudy",
     rainMm: 0,
     chance: 10,
+    wind: 4 + 2 * Math.sin((at * Math.PI) / 12),
+    gust: null,
+    windFrom: 240,
+    uv: at % 24 < 5 ? 2 : 0,
   }));
   const blocks = Array.from({ length: 28 }, (_, at) => ({
     timeMs: new Date(
@@ -37,7 +42,7 @@ function weather() {
     symbol: at % 8 < 4 ? "partlycloudy_day" : "lightrain",
     chance: at % 8 < 4 ? 10 : 60,
   }));
-  return { fahrenheit: false, updatedMs: Date.now(), hours, blocks };
+  return { fahrenheit: false, mph: false, updatedMs: Date.now(), hours, blocks };
 }
 
 function agenda() {
@@ -49,6 +54,8 @@ function agenda() {
     allDay: false,
     location: null,
     notes: null,
+    link: null,
+    guests: [],
   });
   return {
     connected: true,
@@ -60,6 +67,65 @@ function agenda() {
       event("Lunch with Sam", 2, 60),
       event("Plan the week", 5, 30),
     ],
+  };
+}
+
+/** On from 08:00 to about 18:00 every day, today so far, and a restart two mornings ago. */
+function uptime() {
+  const now = new Date();
+  const at = (daysAgo: number, hour: number) =>
+    new Date(
+      now.getFullYear(),
+      now.getMonth(),
+      now.getDate() - daysAgo,
+      hour,
+    ).getTime();
+  const on = [6, 5, 4, 3, 2, 1].map((day) => ({
+    from: at(day, 8),
+    to: at(day, 17 + (day % 3)),
+  }));
+  return {
+    since: at(2, 8),
+    restart: false,
+    history: {
+      sleeps: 2,
+      on: [
+        ...on,
+        { from: Math.min(at(0, 8), now.getTime() - HOUR), to: now.getTime() },
+      ],
+    },
+  };
+}
+
+/** A minute of traffic up to now, around 84 Mb/s down. */
+function link() {
+  const now = Date.now();
+  return {
+    wireless: true,
+    main: true,
+    name: "Home Wi-Fi",
+    secured: true,
+    bars: 4,
+    internet: true,
+    most: 866_000_000,
+    trace: Array.from({ length: 60 }, (_, at) => ({
+      at: now - (59 - at) * 1000,
+      down: 84e6 + 26e6 * Math.sin((59 - at) / 5) * Math.sin((59 - at) / 11),
+      up: 12e6 + 4e6 * Math.sin((59 - at) / 7),
+    })),
+    used: 3.4 * GB,
+  };
+}
+
+function devices() {
+  const paired = { connected: true, minutes: null, last: Date.now() - HOUR };
+  return {
+    devices: [
+      { ...paired, id: 1, name: "Headphones", kind: "headphones" as const, battery: 70, minutes: 9 * 60 },
+      { ...paired, id: 2, name: "Keyboard", kind: "keyboard" as const, battery: 85 },
+      { ...paired, id: 3, name: "Controller", kind: "controller" as const, battery: 60 },
+    ],
+    pads: [],
   };
 }
 
@@ -190,7 +256,10 @@ const parts: Partial<WidgetsCore> = {
     remove: () => Promise.resolve(),
     takeKeyboard: nothing,
   },
+  online: sampleOnlineCore,
   local: {
+    // No readUse or setNudge: with them a preview would write to the user's
+    // own day (src/widgets/local/activity.ts) or ask for reminders.
     // Any city, somewhere in this PC's time zone, so the sun has a place.
     searchCities: (name) =>
       Promise.resolve([
@@ -202,6 +271,22 @@ const parts: Partial<WidgetsCore> = {
         },
       ]),
     copyText: () => Promise.resolve(),
+    // Only what reads: nothing here dims, tints, sets hours, switches a
+    // radio, or looks for networks.
+    readScreens: () =>
+      Promise.resolve({
+        screens: [
+          { id: 1, builtIn: true, name: "", cable: "", percent: 70 },
+          { id: 2, builtIn: false, name: "", cable: "HDMI", percent: 55 },
+        ],
+        adapts: null,
+      }),
+    readWarm: () => Promise.resolve({ on: false, offAt: null }),
+    readUptime: () => Promise.resolve(uptime()),
+    readNetwork: () => Promise.resolve([link()]),
+    readRouter: () => Promise.resolve({ ms: 4 }),
+    readRadios: () => Promise.resolve({ wifi: "on", bluetooth: "on" }),
+    readDevices: () => Promise.resolve(devices()),
     takeKeyboard: nothing,
   },
 };
@@ -231,5 +316,6 @@ export function sampleDock(
     nowPlaying: sampleCore.nowPlaying,
     weather: sampleCore.weather,
     local: sampleCore.local,
+    online: sampleCore.online,
   };
 }

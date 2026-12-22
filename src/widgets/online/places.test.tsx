@@ -9,7 +9,8 @@ import { load, save } from "./keep";
 import { figure, isServer, lineOf, quality } from "./latency";
 import type { LatencyTrend } from "./latency";
 import { quietOnlineCore } from "./quiet";
-import { OnlineFace, OnlineTile } from "./registry";
+import { OnlineFace } from "./registry";
+import { OnlineTile } from "./tiles";
 
 const ID = 5;
 const HOST = "play.example.com";

@@ -3,19 +3,14 @@ import { Icon } from "../../design/Icon";
 import { Connected } from "./Connect";
 import type { GithubChecks_Serialize as Checks, GithubRepo as Repo, GithubRun_Serialize as Run } from "../../ipc/bindings";
 import { useOnline } from "./core";
-import { CHECK_WORDS, CheckMark, GITHUB, WithGithub, checkTone, useChecks } from "./github";
+import { CHECK_WORDS, CheckMark, checkTone, useChecks } from "./github";
 import type { GithubCore, GithubWidgetProps } from "./github";
 import { Chip, Head, Quiet } from "./parts";
-import { load, save } from "./keep";
+import { save } from "./keep";
 import { ago, missing, stale, took } from "./words";
-import { useMinute } from "../NextEventWidget";
-
-const isRepo = (value: unknown): value is Repo => {
-  const repo = value as Partial<Repo> | null;
-  return typeof repo?.name === "string" && typeof repo.fullName === "string" && typeof repo.branch === "string";
-};
-
-export const loadRepo = (id: number): Repo | null => load(id, isRepo);
+import { GITHUB, WithGithub } from "./WithGithub";
+import { useMinute } from "../useMinute";
+import { loadRepo } from "./builds";
 
 /** Picks the repository, from those pushed to last. */
 function Picker({ core, picked, onPick }: { core: GithubCore; picked: Repo | null; onPick: (repo: Repo) => void }) {

@@ -21,8 +21,9 @@ import { curvePath } from "./StarsWidget";
 import { months } from "./StreakWidget";
 import type { GithubCore } from "./github";
 import { quietOnlineCore } from "./quiet";
-import { ONLINE, OnlineFace, OnlineTile, pruneOnline } from "./registry";
-import type { OnlineKind } from "./registry";
+import { OnlineFace, pruneOnline } from "./registry";
+import { OnlineTile } from "./tiles";
+import type { OnlineKind } from "./kinds";
 
 const NOW = fixture.checks.updatedMs;
 const calendar = { locale: "en-US" } as CalendarView;
@@ -374,10 +375,6 @@ describe("the dock's tiles", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Type WDJB-MJHT on GitHub's page in your browser" }));
     expect(github.openCode).toHaveBeenCalledTimes(1);
-  });
-
-  it("draws a face and a tile, or neither", () => {
-    for (const entry of Object.values(ONLINE)) expect("Face" in entry).toBe("Tile" in entry);
   });
 });
 
