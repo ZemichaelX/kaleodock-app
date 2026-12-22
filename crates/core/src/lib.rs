@@ -28,7 +28,6 @@ pub mod license;
 pub mod media;
 pub mod menu;
 pub mod notes;
-pub mod notifications;
 pub mod peek;
 pub mod preview;
 pub mod ram;

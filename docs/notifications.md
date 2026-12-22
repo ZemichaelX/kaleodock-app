@@ -29,16 +29,15 @@ Lane 4. Design: Figma "Notification list" 463:27651 (Default, Do not disturb, Em
 
 ## What the lead adds (shared files)
 
-### 1. The patch: `docs/requests/notifications.patch`
+### 1. The patch, in the PR's description
 
-```bash
-git apply docs/requests/notifications.patch
-```
+Under "For the lead". The shared files are not touched on this branch, the `pub mod notifications;` line in `crates/core/src/lib.rs` among them. Until the patch lands, `crates/core/src/notifications.rs` is not compiled, so its tests do not run in CI; with the patch they do, and pass.
 
 | File | Change |
 |---|---|
 | `crates/core/Cargo.toml` | `windows` features `ApplicationModel`, `Foundation_Collections`, `UI_Notifications`, `UI_Notifications_Management`. No new crate. |
 | `crates/core/src/win/notifications.rs` (new), `win/mod.rs` | `WindowsListener`: access, read, remove one, clear. No `unsafe`. |
+| `crates/core/src/lib.rs` | `pub mod notifications;` |
 | `src-tauri/src/lib.rs` | `mod notifications;` |
 | `src-tauri/src/app.rs` | `start_notifications`, a function of its own, and one line that calls it after `island::start`. Its `tell` only logs for now. |
 
