@@ -9,7 +9,7 @@ The marketing site lives in a separate repo (ZemichaelX/kaleodock-site). Match i
 
 ## Non-negotiable rules
 - Never leave the user without a taskbar. Every way the app can exit (quit, crash, panic, kill, uninstall) must restore the Windows taskbar. Test this first and keep testing it.
-- Never modify Windows permanently. No registry hacks that survive the app, no Explorer patching.
+- No hidden or undocumented changes to Windows. Settings the user changes on purpose through Kaleo stay as they set them; changes Kaleo makes on its own are put back.
 - No admin rights needed.
 - No telemetry, no account. Only the license check, the update check and the widgets the user turns on may go online.
 - Idle budget: under 1% CPU and under 150MB RAM. Prefer Windows events over polling.
