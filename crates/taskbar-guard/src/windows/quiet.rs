@@ -4,7 +4,9 @@
 //! first two methods are declared and called: read and set the profile by
 //! name. Call on a thread that initialised COM.
 
-use windows::Win32::Foundation::HANDLE;
+use std::time::Duration;
+
+use windows::Win32::Foundation::{CO_E_SERVER_EXEC_FAILURE, HANDLE, WIN32_ERROR};
 use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance, CoTaskMemFree};
 use windows::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, KEY_NOTIFY, REG_NOTIFY_CHANGE_LAST_SET, RegCloseKey,
@@ -40,11 +42,40 @@ fn unavailable(err: &windows::core::Error) -> QuietError {
     QuietError::Unavailable(format!("{:#010x} {}", err.code().0, err.message()))
 }
 
+/// `RPC_S_SERVER_UNAVAILABLE`: the object's server is gone for a moment.
+const SERVER_UNAVAILABLE: HRESULT = WIN32_ERROR(1722).to_hresult();
+
+/// How many times a call asks Windows for the object before it gives up.
+const TRIES: u32 = 2;
+
+/// How long a call waits before it asks again.
+const TRY_AGAIN_AFTER: Duration = Duration::from_secs(1);
+
+/// Whether Windows never handed the object over, so nothing was called and
+/// asking again is safe: its server didn't start in Windows' own two
+/// minutes (`CO_E_SERVER_EXEC_FAILURE`), or was gone for a moment.
+fn not_reached(err: &windows::core::Error) -> bool {
+    err.code() == CO_E_SERVER_EXEC_FAILURE || err.code() == SERVER_UNAVAILABLE
+}
+
+/// The object, asked for again once if Windows didn't hand it over. On the
+/// CI runner the object's server sometimes holds a request for two minutes
+/// and then fails it, and a request a second later is answered at once (CI
+/// run 51027694307: every retry of the CI script's own client answered).
 fn settings() -> Result<IQuietHoursSettings, QuietError> {
-    // SAFETY: plain COM creation; fails cleanly if the class or the
-    // interface is gone.
-    unsafe { CoCreateInstance(&CLSID_QUIET_HOURS_SETTINGS, None, CLSCTX_ALL) }
-        .map_err(|err| unavailable(&err))
+    let mut tried = 1;
+    loop {
+        // SAFETY: plain COM creation; fails cleanly if the class or the
+        // interface is gone.
+        match unsafe { CoCreateInstance(&CLSID_QUIET_HOURS_SETTINGS, None, CLSCTX_ALL) } {
+            Ok(settings) => return Ok(settings),
+            Err(err) if tried < TRIES && not_reached(&err) => {
+                tried += 1;
+                std::thread::sleep(TRY_AGAIN_AFTER);
+            }
+            Err(err) => return Err(unavailable(&err)),
+        }
+    }
 }
 
 /// Windows' quiet-hours setting through the shell's own object.

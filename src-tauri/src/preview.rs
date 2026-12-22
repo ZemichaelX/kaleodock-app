@@ -90,6 +90,11 @@ struct Previews {
     hovered: bool,
     /// The pointer was last seen off the dock and off the card.
     away: bool,
+    /// Where the pointer was when the card was laid out again from under
+    /// it (a closed window's tile gone, the card shrinking): the card
+    /// moved, not the pointer, so that alone never closes it. The first
+    /// real move off it does ([`on_move`]).
+    still_at: Option<(i32, i32)>,
     /// Bumped by everything that shows or hides, so a late "hide" from an
     /// earlier departure does nothing.
     token: u64,
@@ -183,6 +188,7 @@ fn init(hwnd: HWND) {
                 revealed: None,
                 hovered: false,
                 away: false,
+                still_at: None,
                 token: 0,
                 seq: 0,
                 look: GlassLook::default(),
@@ -331,20 +337,34 @@ pub fn hide_soon() {
 /// previews stay and the check comes again (until the card's own hover
 /// arrives and ends it); elsewhere they close. `false`: no thread for the
 /// wait, so the caller closes them now.
+///
+/// Windows says where the pointer is, not the card's hover: the web view
+/// can miss the pointer leaving when the card shrinks from under it and
+/// the next move is outside its window, and its hover would then keep the
+/// card open for good.
 fn check_later(token: u64) -> bool {
     std::thread::Builder::new()
         .name("preview-hide".into())
         .spawn(move || {
             std::thread::sleep(HIDE_AFTER);
             on_main(move |previews| {
-                if previews.token != token || previews.hovered {
+                if previews.token != token {
                     return;
                 }
                 // The card's "pointer on me" comes from the web view and can
                 // arrive after this; Windows knows where the pointer is now.
                 let (x, y) = popup::pointer();
-                if previews.on_card(x, y) && check_later(token) {
-                    debug!("previews: kept, the pointer is on the card");
+                if previews.on_card(x, y) {
+                    if previews.hovered {
+                        return;
+                    }
+                    if check_later(token) {
+                        debug!("previews: kept, the pointer is on the card");
+                        return;
+                    }
+                }
+                if previews.still_at == Some((x, y)) {
+                    debug!("previews: kept, the card moved from under the pointer");
                     return;
                 }
                 debug!("previews: closed, the pointer left");
@@ -567,6 +587,7 @@ impl Previews {
             return;
         };
         self.read_look(card, dock.scale, covered);
+        self.note_still_pointer();
         if !self.place_card(card, dock.scale) {
             return;
         }
@@ -627,6 +648,17 @@ impl Previews {
             let _ = PreviewChanged(Some(preview)).emit_to(app, popups::LABEL);
         }
         reveal_later(self.seq);
+    }
+
+    /// Before the card moves: a pointer on it is kept as `still_at`, and
+    /// one that moved since is forgotten.
+    fn note_still_pointer(&mut self) {
+        let pointer = popup::pointer();
+        if self.on_card(pointer.0, pointer.1) {
+            self.still_at = Some(pointer);
+        } else if self.still_at != Some(pointer) {
+            self.still_at = None;
+        }
     }
 
     /// Layout `seq` is painted (or waited long enough for): its thumbnails
@@ -814,6 +846,7 @@ impl Previews {
         self.first = 0;
         self.hovered = false;
         self.away = false;
+        self.still_at = None;
         self.card = None;
         self.wheel = None;
         self.wheel_carry = 0;

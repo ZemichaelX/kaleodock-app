@@ -445,7 +445,6 @@ fn create(app: &AppHandle) {
     if let Err(err) = window.set_ignore_cursor_events(true) {
         warn!(%err, "island: clicks may stop on the Island");
     }
-    crate::memory::match_level(app, &window);
     // A click elsewhere while the panel has the keyboard closes it.
     if !popup::watch_deactivate(hwnd, on_deactivate) {
         warn!("island: a click elsewhere won't close the panel");

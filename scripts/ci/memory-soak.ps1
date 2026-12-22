@@ -22,10 +22,13 @@
 #
 # The budget, 150 MB, is for the whole process tree: the app, the watchdog
 # and every WebView2 process (browser, renderers, GPU, utility, crash
-# handler). In the hour-long runs every reading must stay under it in
-# private memory (committed, Task Manager's Commit size, summed) and in the
-# private working set (Task Manager's Memory column, summed): the memory
-# that is the dock's alone. The working set with shared pages split between
+# handler). In the hour-long runs every reading must stay under it in the
+# private working set (Task Manager's Memory column, summed): what users see
+# and judge. Private memory (committed, Task Manager's Commit size, summed)
+# has no cap, as WebView2 commits far more than it uses; it is a leak
+# signal: left idle, it may grow by at most $MaxIdleCommitGrowthMB MB from
+# the 5 to the 60 minute reading. Nothing may trim the working set to lower
+# the figure (decisions.md, memory budget). The working set with shared pages split between
 # the processes sharing them (Memory.ps1) and the summed working set are
 # reported beside them, not judged: both count pages the dock's processes
 # share with each other and with every other WebView2 app (its runtime's
@@ -78,6 +81,7 @@ param(
     [double]$MaxSlopeMBPerMinute = 0.1,
     [string]$OutDir = (Join-Path $env:RUNNER_TEMP 'memory-soak'),
     [double]$BudgetMB = 150,
+    [double]$MaxIdleCommitGrowthMB = 10,
     [string]$BenchDir = '',
     [string]$Bench = '',
     [switch]$LongRun,
@@ -384,13 +388,16 @@ $longFailed = @()
 if ($LongRun) {
     $lastReading = $last[$last.Count - 1]
     $daysMinutes = $DaysAhead * 24 * 60
-    foreach ($measure in @(@{ Name = 'private memory'; Field = 'CommitMB' }, @{ Name = 'private working set'; Field = 'PrivateWsMB' })) {
+    # Only Task Manager's Memory has a budget to run into; private bytes
+    # have none (decisions.md, memory budget), so their pace is reported.
+    foreach ($measure in @(@{ Name = 'private memory'; Field = 'CommitMB'; Judged = $false }, @{ Name = 'private working set'; Field = 'PrivateWsMB'; Judged = $true })) {
         $fit = Get-SlopeFit $x ([double[]]@($last | ForEach-Object { $_.($measure.Field) }))
         $allowed = [math]::Max(0, $BudgetMB - $lastReading.($measure.Field)) / $daysMinutes
         $low = $fit.Slope - 2 * $fit.Error
         $perDay = $fit.Slope * 24 * 60
         $line = "$($measure.Name): $('{0:+0.0000;-0.0000;0}' -f $fit.Slope) MB a minute ($('{0:+0.0;-0.0;0}' -f $perDay) MB a day at this pace), error $('{0:0.0000}' -f $fit.Error); allowed $('{0:0.0000}' -f $allowed) (from $($lastReading.($measure.Field)) MB to $BudgetMB MB in $DaysAhead days)"
-        if ($low -gt $allowed) { $longFailed += $line; $line += ': **rising**' } else { $line += ': held' }
+        if (-not $measure.Judged) { $line += ' (reported, no budget)' }
+        elseif ($low -gt $allowed) { $longFailed += $line; $line += ': **rising**' } else { $line += ': held' }
         $longLine += "- $line`n"
     }
     $longLine = "Last third ($JudgeMinutes minutes, $($last.Count) readings), against $DaysAhead days:`n`n$longLine"
@@ -524,13 +531,27 @@ $treeRows = foreach ($s in (@($marks) + @($inUse) | Sort-Object AtSeconds)) {
     "| $(Get-Minute $s) | $how | $($s.Processes) | $($s.CommitMB) | $($s.PrivateWsMB) | $($s.SharedSplitMB) | $($s.WorkingSetMB) |"
 }
 $readings = @($samples) + @($inUse)
-$over = @($readings | Where-Object { $_.CommitMB -ge $BudgetMB -or $_.PrivateWsMB -ge $BudgetMB })
+# The budget is Task Manager's Memory (private working set) over the whole
+# tree. Private bytes have no cap; at idle they are a leak signal: at most
+# $MaxIdleCommitGrowthMB MB more at the 60 minute reading than at 5.
+$over = @($readings | Where-Object { $_.PrivateWsMB -ge $BudgetMB })
+$commitGrowthLine = ''
+$commitGrown = $false
+if ($Mode -eq 'idle') {
+    $atFive = $samples | Where-Object { (Get-Minute $_) -eq 5 } | Select-Object -First 1
+    $atEnd = $samples[$samples.Count - 1]
+    if ($atFive -and (Get-Minute $atEnd) -ge 60) {
+        $commitGrowth = [math]::Round($atEnd.CommitMB - $atFive.CommitMB, 1)
+        $commitGrown = $commitGrowth -gt $MaxIdleCommitGrowthMB
+        $commitGrowthLine = "Private bytes at idle, minute 5 to minute $(Get-Minute $atEnd): $($atFive.CommitMB) to $($atEnd.CommitMB) MB, $('{0:+0.0;-0.0;0}' -f $commitGrowth) MB (limit +$MaxIdleCommitGrowthMB): $(if ($commitGrown) { '**grew**' } else { 'held' })."
+    }
+}
 $peak = [pscustomobject]@{
     CommitMB = ($readings | Measure-Object CommitMB -Maximum).Maximum
     PrivateWsMB = ($readings | Measure-Object PrivateWsMB -Maximum).Maximum
     SharedSplitMB = ($readings | Measure-Object SharedSplitMB -Maximum).Maximum
 }
-$budgetLine = if ($over.Count) { "**Over $BudgetMB MB** at: $(($over | ForEach-Object { $_.When }) -join '; ')." } else { "Every reading under $BudgetMB MB in private memory and private working set. Highest: private memory $($peak.CommitMB) MB, private working set $($peak.PrivateWsMB) MB; working set with shared pages split (reported, not judged) $($peak.SharedSplitMB) MB." }
+$budgetLine = if ($over.Count) { "**Over $BudgetMB MB** of Task Manager's Memory at: $(($over | ForEach-Object { $_.When }) -join '; ')." } else { "Every reading under $BudgetMB MB of Task Manager's Memory (private working set; private memory is reported, with no cap). Highest: private memory $($peak.CommitMB) MB, private working set $($peak.PrivateWsMB) MB; working set with shared pages split (reported, not judged) $($peak.SharedSplitMB) MB." }
 
 $summary = @"
 ### Memory over $Minutes minutes ($name)
@@ -544,6 +565,8 @@ The whole process tree (the app, the watchdog, every WebView2 process), MB. Priv
 $($treeRows -join "`n")
 
 $budgetLine
+
+$commitGrowthLine
 
 $header
 $rule
@@ -592,6 +615,7 @@ if (-not $judged) { return }
 if ($over.Count) {
     throw "the dock's process tree went over $BudgetMB MB: $(($over | ForEach-Object { "$($_.When): private $($_.CommitMB), private WS $($_.PrivateWsMB)" }) -join '; ')"
 }
+if ($commitGrown) { throw $commitGrowthLine }
 if ($longFailed.Count) {
     throw "memory still rises over the last third, faster than the $BudgetMB MB budget allows for $DaysAhead days: $($longFailed -join '; ')"
 }
