@@ -33,9 +33,9 @@ Updated 2026-12-08. Don't invent other facts; ask the owner.
 - Dark mode command (owner, 22 Dec 2026): it switches the theme. It writes only the documented per-user light/dark values that Windows Settings writes, then broadcasts the change. A switch the user presses is theirs and stays, like a manual Do Not Disturb switch.
 - Clipboard history (owner, 22 Dec 2026, at launch): Kaleo watches the clipboard only while a Clipboard history widget is on. It keeps the last items in memory only: never written to disk or logs, never sent, and cleared when the widget is removed or the app quits. Items marked as excluded from clipboard history or monitoring (the formats password managers set) are skipped. The widget has Pause and Clear. A test checks that no clipboard text ever reaches a log or a file.
 - Online widgets (owner, 22 Dec 2026):
-  - Vercel deploys: hidden, coming soon. Vercel's API terms forbid asking users for tokens, and its OAuth needs a server-side secret exchange. Revisit after launch.
+  - Vercel deploys: hidden until after launch by the owner's choice, coming soon. Vercel's API terms forbid asking users for tokens, and its sign-in needs a server-side exchange we haven't built. Revisit after launch.
   - Crypto price, Price alert, Crypto watchlist, Viewer count and Stream schedule: coming soon.
-  - Netlify deploys: the user signs in to Netlify; the owner registers the Netlify OAuth app, and until it exists the widget shows Connect.
+  - Netlify deploys: the user signs in to Netlify through the OAuth app the owner registers. A build without its client ID (KALEO_NETLIFY_CLIENT_ID) hides the widget the same way as Vercel deploys: not listed, can't be added.
   - Exchange rates and Currency converter: the widget credits the ECB, with a link to its rates page.
 - Live timer (owner, 22 Dec 2026): it reads only OBS (OBS WebSocket) and the app's own history; no Twitch data at launch. Header "Live timer", no Twitch logo. Under the timer, the current OBS scene name, not a stream title. Tiles: FPS (OBS output FPS, not the coming-soon FPS counter), Bitrate, Dropped frames.
 - Support: support@kaleodock.com.
