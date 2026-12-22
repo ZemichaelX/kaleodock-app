@@ -164,7 +164,8 @@ export const commands = {
 	/**
 	 *  The pointer arrived and the dock drew its first frame `latency_us`
 	 *  microseconds after the input event. Logged locally (never sent
-	 *  anywhere), for the hover timings CI reads.
+	 *  anywhere): it shows whether the Low memory target when idle makes the
+	 *  first hover feel slow.
 	 */
 	reportHoverFrame: (latencyUs: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("report_hover_frame", { latencyUs }, options),
 	/**
