@@ -3097,3 +3097,89 @@ button.kl-swatch:focus-visible {
 .kl-well.kl-fade {
   padding: 10px 14px;
 }
+
+/* Recently played. */
+.kl-cover.kl-cover-s {
+  border-radius: var(--kd-radius-inner-s);
+}
+
+.kl-played {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.kl-played > li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+}
+
+.kl-played > li > .kl-stack {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.kl-played > li > .kl-stack > * {
+  max-width: 100%;
+}
+
+.kl[data-size="L"] > .kl-played {
+  gap: 12px;
+}
+
+.kl[data-size="L"] > .kl-played > li {
+  height: 36px;
+}
+
+.kl-played-last > * {
+  max-width: 100%;
+}
+
+/* Who, then when: a long name is cut, the time never is. */
+.kl-ago {
+  display: flex;
+  min-width: 0;
+}
+
+.kl-ago > :last-child:not(:first-child) {
+  flex: none;
+  white-space: pre;
+}
+
+/* Waveform. */
+.kl-share {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.kl-share > .kl-bar {
+  flex: 1 1 0;
+  align-self: center;
+}
+
+.kl-share > :first-child {
+  width: 48px;
+}
+
+.kl-share > :last-child {
+  width: 34px;
+  text-align: end;
+}
+
+/* Do not disturb. */
+.kl .kd-toggle:disabled {
+  opacity: 0.45;
+}
+
+.kl-well.kl-allowed {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+}

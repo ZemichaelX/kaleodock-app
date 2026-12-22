@@ -49,6 +49,9 @@ const KINDS: Record<LocalKind, true> = {
   volume: true,
   audioOutput: true,
   sleepTimer: true,
+  recentlyPlayed: true,
+  waveform: true,
+  doNotDisturb: true,
 };
 
 export function isLocal(kind: string): kind is LocalKind {

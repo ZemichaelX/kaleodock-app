@@ -209,7 +209,7 @@ export function GlyphButton({
 }
 
 /** The on and off switch (Figma "Toggle", 36x22). */
-export function Toggle({ on, label, onChange }: { on: boolean; label: string; onChange: (on: boolean) => void }) {
+export function Toggle({ on, label, disabled, onChange }: { on: boolean; label: string; disabled?: boolean; onChange: (on: boolean) => void }) {
   return (
     <button
       type="button"
@@ -217,6 +217,7 @@ export function Toggle({ on, label, onChange }: { on: boolean; label: string; on
       className="kd-toggle"
       aria-checked={on}
       aria-label={label}
+      disabled={disabled}
       onClick={() => {
         onChange(!on);
       }}
