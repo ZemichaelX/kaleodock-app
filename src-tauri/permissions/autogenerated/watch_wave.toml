@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-watch-wave"
+description = "Enables the watch_wave command without any pre-configured scope."
+commands.allow = ["watch_wave"]
+
+[[permission]]
+identifier = "deny-watch-wave"
+description = "Denies the watch_wave command without any pre-configured scope."
+commands.deny = ["watch_wave"]

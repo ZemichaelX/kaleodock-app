@@ -683,6 +683,88 @@ export const tauriWidgetsCore: WidgetsCore = {
     readDisks: () => commands.readDisks(),
     readContents: () => commands.readContents(),
     readCapacity: () => commands.readCapacity(),
+    playing: {
+      read: () => commands.readNowPlaying(),
+      listen: (listener) =>
+        events.nowPlayingChanged.listen((event) => {
+          listener(event.payload);
+        }),
+      press: (button) => {
+        void commands.pressMediaButton(button);
+      },
+    },
+    seek: (ms) => commands.seekMedia(ms),
+    volume: {
+      read: async () => (await commands.getTray())?.sound ?? null,
+      listen: (listener) =>
+        events.trayChanged.listen((event) => {
+          listener(event.payload.sound ?? null);
+        }),
+      set: (percent) => {
+        void commands.setVolume(percent);
+      },
+      mute: (muted) => {
+        void commands.setMuted(muted);
+      },
+    },
+    readSounds: (apps) => commands.readSounds(apps),
+    setAppVolume: (id, percent) => {
+      void commands.setAppVolume(id, percent);
+    },
+    setOutput: (id) => {
+      void commands.setOutput(id);
+    },
+    readSleep: async () => {
+      const { from, to, ...rest } = await commands.readSleepTimer();
+      return { ...rest, on: from === null || to === null ? null : { from, to } };
+    },
+    startSleep: (minutes, fade) => {
+      void commands.startSleepTimer(minutes, fade);
+    },
+    stopSleep: () => {
+      void commands.stopSleepTimer();
+    },
+    fadeSleep: (fade) => {
+      void commands.fadeSleepTimer(fade);
+    },
+    readPlayed: async () => {
+      const { tracks, times } = await commands.readPlayed();
+      return { tracks: tracks.map((one) => ({ ...one, at: one.at ?? 0 })), times: times.map(({ from, to }) => ({ from: from ?? 0, to: to ?? 0 })) };
+    },
+    wave: {
+      watch: async () => {
+        await commands.watchWave();
+        return null;
+      },
+      listen: (listener) =>
+        events.waveChanged.listen((event) => {
+          listener(event.payload);
+        }),
+    },
+    quiet: {
+      read: async () => (await commands.getTray())?.quiet ?? null,
+      listen: (listener) =>
+        events.trayChanged.listen((event) => {
+          listener(event.payload.quiet);
+        }),
+      set: (on) => {
+        void commands.setQuiet(on);
+      },
+    },
+    readQuietUntil: async () => {
+      const until = await commands.readQuietUntil();
+      return { until: until && { from: until.from ?? 0, to: until.to ?? 0 } };
+    },
+    setQuietUntil: (to) => {
+      void commands.setQuietUntil(to);
+    },
+    agenda: {
+      read: () => commands.readAgenda(),
+      listen: (listener) =>
+        events.agendaChanged.listen((event) => {
+          listener(event.payload);
+        }),
+    },
     openSettings: (link) => {
       void commands.openSettingsTile(link);
     },

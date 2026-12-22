@@ -42,3 +42,48 @@
   height: 20px;
   border-radius: 4px;
 }
+
+/* Mini player's three buttons, each a target of its own. */
+.kl-tile-plays {
+  display: flex;
+}
+
+.dock-w-play.kl-tile-play {
+  margin-inline-end: 0;
+}
+
+.kl-tile-play:disabled {
+  opacity: 0.4;
+}
+
+.kl-tile-device {
+  overflow: hidden;
+  max-width: 160px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Waveform's bars, here and on the desktop: one line per bar. */
+.kl-wave {
+  display: block;
+  flex: none;
+}
+
+.kl-wave > path {
+  fill: none;
+  stroke: var(--kd-accent-mark);
+  stroke-linecap: round;
+}
+
+.kl-wave[data-still] > path {
+  opacity: 0.45;
+}
+
+.kl-tile-song {
+  overflow: hidden;
+  max-width: 160px;
+  color: var(--kd-ink-primary);
+  font: 600 14px/18px var(--kd-font-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
