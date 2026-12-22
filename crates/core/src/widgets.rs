@@ -221,6 +221,14 @@ impl WidgetKind {
             )
     }
 
+    /// Whether the menu and the widget library offer it. Vercel deploys is
+    /// built but stays out until Vercel approves a sign-in for the app
+    /// (docs/third-party-data.md).
+    #[must_use]
+    pub const fn offered(self) -> bool {
+        !matches!(self, Self::VercelDeploys)
+    }
+
     /// Every kind, in the order menus list them.
     pub const ALL: [Self; 72] = [
         Self::Date,
@@ -747,6 +755,15 @@ mod tests {
                 "{kind:?} is listed twice"
             );
         }
+    }
+
+    #[test]
+    fn only_vercel_deploys_is_held_back() {
+        let held: Vec<WidgetKind> = WidgetKind::ALL
+            .into_iter()
+            .filter(|kind| !kind.offered())
+            .collect();
+        assert_eq!(held, [WidgetKind::VercelDeploys]);
     }
 
     #[test]

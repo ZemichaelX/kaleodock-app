@@ -1982,7 +1982,7 @@ export type LatencyTrend_Serialize = {
 export type LibraryPlace = "s" | "m" | "l" | "dock";
 
 export type LibraryView = {
-	/**  Every kind, in the registry's order. */
+	/**  Every kind on offer, in the registry's order. */
 	widgets: LibraryWidget[],
 	/**  The widgets that are out now. */
 	out: WidgetsView,

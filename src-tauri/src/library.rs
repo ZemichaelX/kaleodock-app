@@ -25,7 +25,7 @@ pub struct LibraryWidget {
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct LibraryView {
-    /// Every kind, in the registry's order.
+    /// Every kind on offer, in the registry's order.
     pub widgets: Vec<LibraryWidget>,
     /// The widgets that are out now.
     pub out: WidgetsView,
@@ -45,6 +45,7 @@ pub enum LibraryPlace {
 fn registry() -> Vec<LibraryWidget> {
     Kind::ALL
         .into_iter()
+        .filter(|kind| kind.offered())
         .map(|kind| LibraryWidget {
             kind: kind.into(),
             name: kind.name().to_owned(),
@@ -53,12 +54,12 @@ fn registry() -> Vec<LibraryWidget> {
         .collect()
 }
 
-/// The registry's own kind for the one the page names.
+/// The registry's own kind for the one the page names, if it is on offer.
 #[cfg_attr(not(windows), allow(dead_code))]
 fn kind_of(kind: WidgetKind) -> Option<Kind> {
     Kind::ALL
         .into_iter()
-        .find(|known| WidgetKind::from(*known) == kind)
+        .find(|known| known.offered() && WidgetKind::from(*known) == kind)
 }
 
 /// Runs on the main thread, where the widgets' state lives.
@@ -102,12 +103,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_kind_in_the_registry_is_listed_and_can_be_added() {
+    fn every_kind_on_offer_is_listed_and_can_be_added() {
         let listed = registry();
-        assert_eq!(listed.len(), Kind::ALL.len());
-        for (widget, kind) in listed.iter().zip(Kind::ALL) {
+        let offered: Vec<Kind> = Kind::ALL.into_iter().filter(|k| k.offered()).collect();
+        assert_eq!(listed.len(), offered.len());
+        for (widget, kind) in listed.iter().zip(offered) {
             assert_eq!(kind_of(widget.kind), Some(kind));
             assert_eq!(widget.name, kind.name());
+        }
+    }
+
+    #[test]
+    fn a_kind_held_back_cant_be_added() {
+        for kind in Kind::ALL.into_iter().filter(|kind| !kind.offered()) {
+            assert_eq!(kind_of(kind.into()), None);
         }
     }
 
