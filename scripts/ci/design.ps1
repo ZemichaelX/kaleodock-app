@@ -1570,8 +1570,10 @@ function Test-Widgets {
                                 }
                             }
                             $named = { param([string]$Name) @($root.FindAll($Tree::Descendants, (New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, $Name)))) }
+                            # A row reads as one name: "old-export.zip, 18 MB, Today".
                             Wait-Until -TimeoutMs 15000 -What 'the bin read' -Condition {
-                                (& $named 'old-export.zip').Count -eq 1 -and (& $named 'Moodboard v1.png').Count -eq 1 -and (& $named 'Empty bin').Count -eq 2
+                                $texts = $root.FindAll($Tree::Descendants, [Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name }
+                                @($texts | Where-Object { $_ -match '^old-export\.zip, 18 MB, \S' }).Count -eq 1 -and @($texts | Where-Object { $_ -match '^Moodboard v1\.png, 12 MB, \S' }).Count -eq 1 -and (& $named 'Empty bin').Count -eq 2
                             } | Out-Null
                             Move-Pointer ($area.Right - 8) ($area.Bottom - 8)
                             Start-Sleep -Milliseconds 400
@@ -1841,11 +1843,11 @@ function Test-Widgets {
                                 Send-Click ([int]($box.X + $box.Width / 2)) ([int]($box.Y + $box.Height / 2))
                                 Wait-Until -TimeoutMs 5000 -What 'the city search' -Condition { (& $named 'Search for a city').Count -eq 1 } | Out-Null
                                 Send-Text 'nairo'
-                                Wait-Until -TimeoutMs 5000 -What 'Nairobi found' -Condition { (& $named 'Nairobi').Count -ge 1 } | Out-Null
+                                Wait-Until -TimeoutMs 5000 -What 'Nairobi found' -Condition { (& $named 'Nairobi, Kenya').Count -ge 1 } | Out-Null
                                 Move-Pointer ($area.Right - 8) ($area.Bottom - 8)
                                 Start-Sleep -Milliseconds 300
                                 Save-Region $area.Left $area.Top ($area.Left + [int](930 * $scale)) ($area.Top + [int](390 * $scale)) "$script:prefix-$($set.Shot)-search"
-                                $pick = & $named 'Nairobi' | Select-Object -First 1
+                                $pick = & $named 'Nairobi, Kenya' | Select-Object -First 1
                                 $box = $pick.Current.BoundingRectangle
                                 Send-Click ([int]($box.X + $box.Width / 2)) ([int]($box.Y + $box.Height / 2))
                                 Wait-Until -TimeoutMs 30000 -What 'M showing Nairobi' -Condition { (& $named 'Nairobi. Choose another city').Count -eq 1 } | Out-Null
@@ -1888,7 +1890,7 @@ function Test-Widgets {
                             }
                             Wait-Until -TimeoutMs 10000 -What 'the stopwatches running' -Condition {
                                 $texts = $root.FindAll($Tree::Descendants, [Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name }
-                                @($texts | Where-Object { $_ -match '^\d\d:\d\d\.\d$' }).Count -eq 3 -and @($texts | Where-Object { $_ -eq 'Fastest' }).Count -eq 1 -and @($texts | Where-Object { $_ -eq 'Slowest' }).Count -eq 1
+                                @($texts | Where-Object { $_ -match '^\d\d:\d\d\.\d$' }).Count -eq 3 -and @($texts | Where-Object { $_ -match '^Lap \d+, [\d:.]+, fastest$' }).Count -eq 1 -and @($texts | Where-Object { $_ -match '^Lap \d+, [\d:.]+, slowest$' }).Count -eq 1
                             } | Out-Null
                             Move-Pointer ($area.Right - 8) ($area.Bottom - 8)
                             Start-Sleep -Milliseconds 300
