@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { NowPlayingView, TrayView } from "../ipc/bindings";
 import type { AgendaEvent } from "../widgets/agenda";
 import { fresh, keyOf, left, pause, running, start, type Focus } from "../widgets/focus";
-import { chargeDetail, hasTimeline, meetingLink, placeOf } from "./hover";
+import { chargeDetail, hasTimeline, isMeetingHost, MEETING_HOSTS, meetingLink, placeOf } from "./hover";
 import { Island, shadowShares, type IslandControls, type IslandCore } from "./Island";
 import { contains, covered, HOVER_MUSIC, parts, physical, STAGE } from "./shape";
 import { at, frames, sensor } from "./testing";
@@ -541,31 +541,72 @@ describe("Island hover words", () => {
     guests: [],
   };
 
-  it("takes the calendar's own link for the call first", () => {
+  it("joins the first link to a known meeting service: the event's own link, then the place, then the notes", () => {
+    expect(meetingLink(event)).toBeNull();
+    // The calendar's own link for the call comes first.
     expect(
-      meetingLink({ ...event, link: "https://meet.example.com/own", location: "https://meet.example.com/place" }),
-    ).toBe("https://meet.example.com/own");
-    // Only an https address is a link to join.
-    expect(meetingLink({ ...event, link: "tel:+15550100", location: "https://meet.example.com/place" })).toBe(
-      "https://meet.example.com/place",
+      meetingLink({
+        ...event,
+        link: "https://meet.google.com/abc-defg-hij",
+        location: "https://zoom.us/j/123456789",
+      }),
+    ).toBe("https://meet.google.com/abc-defg-hij");
+    expect(meetingLink({ ...event, location: "https://acme.zoom.us/j/123456789?pwd=x" })).toBe(
+      "https://acme.zoom.us/j/123456789?pwd=x",
     );
+    expect(
+      meetingLink({
+        ...event,
+        location: "Room 4",
+        notes: "Join: https://teams.microsoft.com/l/meetup-join/19%3a1?x=2 (or dial in)",
+      }),
+    ).toBe("https://teams.microsoft.com/l/meetup-join/19%3a1?x=2");
+    // Only https: a plain http link is not opened, nor a phone number.
+    expect(meetingLink({ ...event, notes: "http://zoom.us/j/1" })).toBeNull();
+    expect(meetingLink({ ...event, link: "tel:+15550100" })).toBeNull();
   });
 
-  it("finds a meeting's link in the place, then in the notes", () => {
-    expect(meetingLink(event)).toBeNull();
-    expect(meetingLink({ ...event, location: "https://meet.example.com/abc" })).toBe(
-      "https://meet.example.com/abc",
-    );
+  it("an event's web page is not a meeting: Join goes to the meeting in the notes, or is not there", () => {
+    const booked = { ...event, link: "https://www.meetup.com/design-club/events/301234567/" };
+    // A Meetup page as the event's link, a Zoom link in the notes: Zoom.
     expect(
-      meetingLink({ ...event, location: "Room 4", notes: "Join: https://teams.example.com/l/1?x=2 (or dial in)" }),
-    ).toBe("https://teams.example.com/l/1?x=2");
-    // Only https: a plain http link is not opened.
-    expect(meetingLink({ ...event, notes: "http://example.com/room" })).toBeNull();
+      meetingLink({ ...booked, notes: "Agenda: https://docs.google.com/document/d/1 Join https://zoom.us/j/987654321" }),
+    ).toBe("https://zoom.us/j/987654321");
+    // The same event without the Zoom link: no Join.
+    expect(meetingLink(booked)).toBeNull();
+    expect(meetingLink({ ...booked, location: "https://calendly.com/acme/intro" })).toBeNull();
+    // A document in the notes is not a meeting either.
+    expect(meetingLink({ ...event, notes: "Notes: https://docs.google.com/document/d/1abc/edit" })).toBeNull();
+  });
+
+  it("a host that only looks like a meeting service is refused", () => {
+    for (const link of [
+      "https://zoom.us.evil.com/j/1",
+      "https://evilzoom.us/j/1",
+      "https://zoom.us@evil.com/j/1",
+      "https://evil.com/zoom.us/j/1",
+      "https://meet.google.com.evil.com/abc",
+      "https://notwebex.com/meet/1",
+      "https://teams.microsoft.com.evil.example/l/1",
+    ]) {
+      expect(meetingLink({ ...event, notes: link })).toBeNull();
+    }
+    // A host is matched whole or as a subdomain, in any letter case.
+    expect(isMeetingHost("zoom.us")).toBe(true);
+    expect(isMeetingHost("us02web.zoom.us")).toBe(true);
+    expect(isMeetingHost("ACME.WEBEX.COM")).toBe(true);
+    expect(isMeetingHost("meet.jit.si")).toBe(true);
+    expect(isMeetingHost("jit.si")).toBe(false);
+    expect(isMeetingHost("google.com")).toBe(false);
+    expect(isMeetingHost("oom.us")).toBe(false);
+    // One list, each entry a plain host.
+    expect(new Set(MEETING_HOSTS).size).toBe(MEETING_HOSTS.length);
+    for (const host of MEETING_HOSTS) expect(host).toMatch(/^[a-z0-9-]+(\.[a-z0-9-]+)+$/);
   });
 
   it("names a place, but not one that is only a link", () => {
     expect(placeOf({ ...event, location: " Room 4 " })).toBe("Room 4");
-    expect(placeOf({ ...event, location: "https://meet.example.com/abc" })).toBeNull();
+    expect(placeOf({ ...event, location: "https://meet.google.com/abc-defg-hij" })).toBeNull();
     expect(placeOf(event)).toBeNull();
   });
 
