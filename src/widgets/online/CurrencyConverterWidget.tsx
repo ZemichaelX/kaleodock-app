@@ -1,6 +1,6 @@
 import { Amount, MoneyFrame, Moved, PairCurve } from "./MoneyFrame";
 import type { MoneyProps, Ready } from "./MoneyFrame";
-import { SOURCE, briefRate, lately, moved, nameOf, put } from "./money";
+import { briefRate, lately, moved, nameOf, put } from "./money";
 import type { Money } from "./money";
 import { Chip } from "./parts";
 import { fitted } from "../local/figure";
@@ -16,7 +16,7 @@ function Named({ code }: { code: string }) {
 }
 
 function Face({ size, ready, takeKeyboard }: Pick<MoneyProps, "size" | "takeKeyboard"> & { ready: Ready }) {
-  const { money, change, choose, pair, worth, dated, locales, head } = ready;
+  const { money, change, choose, pair, worth, dated, credit, locales, head } = ready;
   const to = money.to[0] ?? "";
   const main = pair(to);
   const result = worth(to);
@@ -39,8 +39,11 @@ function Face({ size, ready, takeKeyboard }: Pick<MoneyProps, "size" | "takeKeyb
             <span className="kd-w-title">{to}</span>
           </span>
         </span>
-        <span className="kd-w-caption kd-on-quiet kd-on-clip kd-on-last" title={SOURCE}>
-          {quote}
+        <span className="kd-on-foot kd-on-last kd-w-caption kd-on-quiet">
+          <span className="kd-on-clip" title={quote}>
+            {quote}
+          </span>
+          {credit("ECB")}
         </span>
       </div>
     );
@@ -125,9 +128,7 @@ function Face({ size, ready, takeKeyboard }: Pick<MoneyProps, "size" | "takeKeyb
         </span>
         <PairCurve days={week} height={28} words={`${money.from} to ${to} over 7 days`} />
       </span>
-      <span className="kd-w-caption kd-on-quiet kd-on-clip" title={SOURCE}>
-        European Central Bank rates, free at ecb.europa.eu
-      </span>
+      <span className="kd-on-foot kd-w-caption kd-on-quiet">{credit("European Central Bank rates, free at ecb.europa.eu")}</span>
     </div>
   );
 }

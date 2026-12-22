@@ -1,8 +1,10 @@
 import type { HistoryDay, WeatherView } from "../../ipc/bindings";
 import type { OnlineCore } from "./core";
 import { agenda, at } from "./fixtures/agenda";
+import deploys from "./fixtures/deploys.json";
 import { forecast } from "./fixtures/forecast";
 import fixture from "./fixtures/github.json";
+import type { DeploysCore } from "./deploys";
 import type { GithubCore } from "./github";
 import { OBS_NOW, status } from "./fixtures/obs";
 import rates from "./fixtures/rates.json";
@@ -14,6 +16,13 @@ const DAY = 24 * HOUR;
 const github = fixture as unknown as {
   [Asked in "streak" | "pulls" | "repos" | "checks" | "branches" | "stars"]: Awaited<ReturnType<GithubCore[Asked]>>;
 };
+
+/** Vercel's and Netlify's, as the commands send them. */
+const made = deploys as unknown as Record<
+  "vercel" | "netlify",
+  { [Asked in "sites" | "deploys"]: Awaited<ReturnType<DeploysCore[Asked]>> }
+>;
+const DEPLOYS_MS = deploys.vercel.deploys.updatedMs;
 
 /** A recorded answer as if it were read just now, and never due again. */
 function fresh<T>(answer: T, readMs: number = fixture.streak.updatedMs): T {
@@ -107,5 +116,21 @@ export const sampleOnlineCore: OnlineCore = {
     rates: () => Promise.resolve({ ...rates, health: "good", updatedMs: Date.now(), nextMs: Date.now() + DAY }),
   },
   history: { ...quietOnlineCore.history, day: () => Promise.resolve({ value: history, health: "good", updatedMs: Date.now(), nextMs: Date.now() + DAY }) },
+  vercel: {
+    ...quietOnlineCore.vercel,
+    account: () => Promise.resolve({ state: "in" }),
+    // The recorded one is of a try without a network.
+    sites: () =>
+      Promise.resolve(
+        fresh({ ...made.vercel.deploys, value: [{ id: "prj_site", name: "fieldnote-site", team: null }] }, DEPLOYS_MS),
+      ),
+    deploys: () => Promise.resolve(fresh(made.vercel.deploys, DEPLOYS_MS)),
+  },
+  netlify: {
+    ...quietOnlineCore.netlify,
+    account: () => Promise.resolve({ state: "in" }),
+    sites: () => Promise.resolve(fresh(made.netlify.sites, DEPLOYS_MS)),
+    deploys: () => Promise.resolve(fresh(made.netlify.deploys, DEPLOYS_MS)),
+  },
   weather: { ...quietOnlineCore.weather, read: () => Promise.resolve(weather()) },
 };

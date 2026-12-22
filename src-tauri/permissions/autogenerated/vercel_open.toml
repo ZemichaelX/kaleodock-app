@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-vercel-open"
+description = "Enables the vercel_open command without any pre-configured scope."
+commands.allow = ["vercel_open"]
+
+[[permission]]
+identifier = "deny-vercel-open"
+description = "Denies the vercel_open command without any pre-configured scope."
+commands.deny = ["vercel_open"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-place-waiting"
+description = "Enables the place_waiting command without any pre-configured scope."
+commands.allow = ["place_waiting"]
+
+[[permission]]
+identifier = "deny-place-waiting"
+description = "Denies the place_waiting command without any pre-configured scope."
+commands.deny = ["place_waiting"]
