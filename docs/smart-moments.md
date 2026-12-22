@@ -30,14 +30,15 @@ The rule they share (docs/decisions.md): a change Kaleo makes on its own is put 
 | The settings card: three switches, two "Coming soon" rows, the hours | `src/moments/SmartMoments.tsx` | Done, 8 tests, checked against Figma in both tones |
 | Its Kitset icons (receipt, sparkle) | `src/moments/icons.ts`, made by `scripts/gen-moments-icons.mjs` | Done |
 | Run time: the thread, the saved switches, the hooks | `src-tauri/src/moments.rs` | Written. Not compiled until the lead adds `mod moments;` (it is in the patch). With the patch applied: clippy clean for Windows and Linux, all tests pass |
-| The microphone and camera watch | `crates/core/src/win/calls.rs`, inside the patch | Type-checked for Windows only. **Not run on a real PC yet** |
+| The microphone and camera watch | `crates/core/src/win/calls.rs`, in the patch | Type-checked for Windows only. **Not run on a real PC yet** |
 
 ## What the lead adds (shared files)
 
-### 1. The patch: `docs/requests/smart-moments.patch`
+### 1. The patch, in the PR's description
 
-`git apply docs/requests/smart-moments.patch`. It is refreshed each time `next` is merged in (last at ca818b1) and checked there (clippy, both targets, with and without `bench`; `cargo test --workspace`).
+Under "For the lead". The shared files are not touched on this branch, the `pub mod moments;` line in `crates/core/src/lib.rs` among them. Until the patch lands, `crates/core/src/moments.rs` is not compiled, so its tests do not run in CI; with the patch they do, and pass. It was made and checked on `next` at ca818b1 (clippy, both targets, with and without `bench`; `cargo test --workspace`).
 
+- `crates/core/src/lib.rs`: `pub mod moments;`
 - `src-tauri/src/lib.rs`: `mod moments;`
 - `src-tauri/src/app.rs`: a `start_moments` helper, called after the calendar starts. Its toast only logs for now (see 3).
 - `src-tauri/src/tray.rs`: `set_quiet_auto` loses its `bench` gate (Smart moments are its first real caller), and `publish` tells `moments::quiet_changed`.
