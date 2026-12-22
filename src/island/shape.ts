@@ -50,48 +50,57 @@ export function contains(shape: Shape, x: number, y: number): boolean {
 }
 
 /** The corner bands are cut into rows this tall. */
-const ROW = 2;
+const ROW = 1;
 
 /**
  * `shape` as rectangles for the core: the part of the window that takes
- * the pointer. The rounded ends are cut into rows, each as wide as the
- * shape is at its widest there, so the rectangles cover the shape and
- * stay within a pixel or two of it.
+ * the pointer. The rounded ends are cut into rows one pixel tall, each
+ * as wide as the shape is at its narrowest there, so the rectangles are
+ * never outside the shape. A press two pixels off the visible edge is
+ * never the Island's; the outermost pixel of a curve may pass through
+ * to the window behind instead.
  */
 export function parts(shape: Shape): Part[] {
   const radius = drawnRadius(shape);
   const left = (STAGE.width - shape.width) / 2;
   const out: Part[] = [];
   const row = (y: number, height: number, inset: number) => {
-    const x = Math.floor(left + inset);
-    out.push({ x, y, width: Math.ceil(left + shape.width - inset) - x, height });
+    const x = Math.ceil(left + inset);
+    const width = Math.floor(left + shape.width - inset) - x;
+    if (width > 0 && height > 0) out.push({ x, y, width, height });
   };
   // How far the edge is in at `depth` from the top or bottom edge.
   const inset = (depth: number) =>
     depth >= radius ? 0 : radius - Math.sqrt(radius ** 2 - (radius - depth) ** 2);
   const band = Math.ceil(radius / ROW) * ROW;
   const middle = shape.height - 2 * band;
-  for (let y = 0; y < Math.min(band, shape.height / 2); y += ROW)
-    row(y, ROW, inset(y + ROW));
+  // Each row by its edge nearer the end of the shape: its narrowest.
+  for (let y = 0; y < Math.min(band, shape.height / 2); y += ROW) row(y, ROW, inset(y));
   if (middle > 0) row(band, middle, 0);
-  for (let y = Math.max(shape.height - band, shape.height / 2); y < shape.height; y += ROW)
-    row(y, Math.min(ROW, shape.height - y), inset(shape.height - y));
+  for (let y = Math.max(shape.height - band, shape.height / 2); y < shape.height; y += ROW) {
+    const height = Math.min(ROW, shape.height - y);
+    row(y, height, inset(shape.height - y - height));
+  }
   return out;
 }
 
 /**
- * `cut` in the window's physical pixels, as the core takes rectangles:
- * each grown to whole pixels, so the parts still cover the shape.
+ * `cut` in the window's physical pixels, as the core takes rectangles.
+ * Sideways each shrinks to whole pixels, so none reaches outside the
+ * shape. Down the screen each starts and ends on the same whole pixel as
+ * its neighbours, so no row is left out between two parts.
  */
 export function physical(cut: readonly Part[], ratio: number): Part[] {
-  return cut.map((part) => {
-    const x = Math.floor(part.x * ratio);
-    const y = Math.floor(part.y * ratio);
-    return {
-      x,
-      y,
-      width: Math.ceil((part.x + part.width) * ratio) - x,
-      height: Math.ceil((part.y + part.height) * ratio) - y,
-    };
-  });
+  return cut
+    .map((part) => {
+      const x = Math.ceil(part.x * ratio);
+      const y = Math.ceil(part.y * ratio);
+      return {
+        x,
+        y,
+        width: Math.floor((part.x + part.width) * ratio) - x,
+        height: Math.ceil((part.y + part.height) * ratio) - y,
+      };
+    })
+    .filter((part) => part.width > 0 && part.height > 0);
 }
