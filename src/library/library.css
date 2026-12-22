@@ -53,6 +53,22 @@
   margin: 0;
 }
 
+.kd-lib-waiting {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.kd-set .kd-lib-waiting > * {
+  margin: 0;
+}
+
+.kd-lib-place {
+  display: flex;
+  flex: none;
+  gap: 8px;
+}
+
 .kd-lib-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, 164px);

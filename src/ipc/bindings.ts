@@ -626,6 +626,11 @@ export const commands = {
 	readLibrary: (options?: InvokeOptions) => __TAURI_INVOKE<LibraryView | null>("read_library", undefined, options),
 	/**  Puts a widget on the desktop, or in the dock. Main thread, as above. */
 	addFromLibrary: (kind: WidgetKind, place: LibraryPlace, options?: InvokeOptions) => __TAURI_INVOKE<LibraryAdded>("add_from_library", { kind, place }, options),
+	/**
+	 *  Removes a widget that waits for space, and stops what it does. Only one
+	 *  that waits: the others are removed where they are seen.
+	 */
+	removeWaiting: (id: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("remove_waiting", { id }, options),
 	/**  Where updates stand; then the page follows [`UpdateChanged`]. */
 	readUpdate: (options?: InvokeOptions) => __TAURI_INVOKE<UpdateView_Serialize>("read_update", undefined, options),
 	/**  "Check now". */
