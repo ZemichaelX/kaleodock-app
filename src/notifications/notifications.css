@@ -170,7 +170,8 @@
   cursor: default;
 }
 
-:is(.note-close, .note-toast-close):hover {
+:is(.note-close, .note-toast-close):hover,
+.note-toast-close[data-hover] {
   background: var(--kd-fill-well-strong);
 }
 
@@ -243,11 +244,13 @@
   cursor: default;
 }
 
-:is(.note-clear, .note-toast-button):hover {
+:is(.note-clear, .note-toast-button):hover,
+.note-toast-button[data-hover] {
   background: var(--kd-fill-well-strong);
 }
 
-:is(.note-clear, .note-toast-button):active {
+:is(.note-clear, .note-toast-button):active,
+.note-toast-button[data-press] {
   background: var(--kd-fill-track);
 }
 
@@ -447,5 +450,43 @@
     border: 1px solid ButtonText;
     background: ButtonFace;
     color: ButtonText;
+  }
+}
+
+/* The toast's window: the toast sits at its lower right, with room around
+   it for its shadow. It comes and goes by opacity only, so its box is
+   where it is drawn from the first frame. */
+.note-toast-stage {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+}
+
+.note-toast-place {
+  position: absolute;
+  right: 32px;
+  bottom: 32px;
+  animation: note-toast-in 180ms var(--kd-ease-standard) both;
+}
+
+.note-toast-place[data-leaving="true"] {
+  animation: note-toast-out 150ms var(--kd-ease-standard) both;
+}
+
+@keyframes note-toast-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes note-toast-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
   }
 }

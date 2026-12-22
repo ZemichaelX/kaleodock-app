@@ -11,6 +11,10 @@ import "./notifications.css";
 // It shows for `ms`, with a line that runs out. The pointer on it keeps it
 // open ("Kept open") and shows a close button; when the pointer leaves,
 // its time starts over.
+//
+// An alarm that rings is the one toast that stays (`note.stays`): no time
+// to run out and no close, only Snooze and Stop, until the ring ends. It
+// says when the alarm was set for, and it is announced at once.
 
 export interface ToastActions {
   /** One of the toast's buttons was pressed: its id goes back to what posted it. */
@@ -24,16 +28,29 @@ export interface ToastActions {
 /** How long a toast shows (crates/core/src/notifications.rs, TOAST_MS). */
 export const TOAST_MS = 6000;
 
+/** "07:30", in the user's own way of writing the time. */
+export function clockOf(atMs: number): string {
+  return new Date(atMs).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
 export function Toast({
   note,
   actions,
   ms = TOAST_MS,
+  held,
 }: {
   note: Note;
   actions: ToastActions;
   ms?: number;
+  /**
+   * Whether the pointer is on it, where the toast is told so (its window
+   * gets no pointer of its own). Left out, the toast sees for itself.
+   */
+  held?: boolean | undefined;
 }) {
-  const [kept, setKept] = useState(false);
+  const [seen, setSeen] = useState(false);
+  const stays = note.stays;
+  const kept = !stays && (held ?? seen);
   const { done } = actions;
   const told = useRef(done);
   useEffect(() => {
@@ -41,25 +58,26 @@ export function Toast({
   }, [done]);
   // Its time: from when it shows, and again from when the pointer leaves.
   useEffect(() => {
-    if (kept) return undefined;
+    if (kept || stays) return undefined;
     const timer = window.setTimeout(() => {
       told.current(note.id);
     }, ms);
     return () => {
       window.clearTimeout(timer);
     };
-  }, [kept, note.id, ms]);
+  }, [kept, stays, note.id, ms]);
   return (
     <div
       className="note-toast kd-glass"
-      role="status"
-      aria-live="polite"
+      role={stays ? "alert" : "status"}
+      aria-live={stays ? "assertive" : "polite"}
       data-kept={kept}
+      data-stays={stays}
       onPointerEnter={() => {
-        setKept(true);
+        setSeen(true);
       }}
       onPointerLeave={() => {
-        setKept(false);
+        setSeen(false);
       }}
     >
       <div className="note-toast-top">
@@ -69,10 +87,14 @@ export function Toast({
         <div className="note-toast-words">
           <div className="note-toast-meta">
             <span className="note-age">{SOURCE_NAME[note.source]}</span>
-            <span className="note-age">{kept ? "Kept open" : "now"}</span>
+            <span className="note-age">{stays ? "Ringing" : kept ? "Kept open" : "now"}</span>
           </div>
           <p className="note-title">{note.title}</p>
-          {note.body ? <p className="note-body">{note.body}</p> : null}
+          {stays ? (
+            <p className="note-body">{`Set for ${clockOf(note.atMs)}.`}</p>
+          ) : note.body ? (
+            <p className="note-body">{note.body}</p>
+          ) : null}
         </div>
         {kept ? (
           <button
@@ -104,7 +126,7 @@ export function Toast({
           ))}
         </div>
       ) : null}
-      {kept ? null : (
+      {kept || stays ? null : (
         // Restarts with the note (the key), and runs for the toast's time.
         <div className="note-toast-time" aria-hidden="true">
           <i key={note.id} style={{ animationDuration: `${String(ms)}ms` }} />

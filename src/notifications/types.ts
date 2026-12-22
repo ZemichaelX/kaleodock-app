@@ -4,7 +4,7 @@ import type { IconName } from "../design/icons";
 // (crates/core/src/notifications.rs keeps the same shapes).
 
 /** What one of Kaleo's own notifications is about. */
-export type Source = "timer" | "focus" | "shelf" | "moment" | "trial";
+export type Source = "timer" | "focus" | "shelf" | "moment" | "trial" | "alarm";
 
 /** Which notification a line is: one of Kaleo's or one of Windows'. */
 export type ItemKey = { from: "kaleo"; id: number } | { from: "windows"; id: number };
@@ -46,8 +46,11 @@ export interface Note {
   source: Source;
   title: string;
   body: string;
+  /** When it was posted; for an alarm, when it was set for. */
   atMs: number;
   actions: ToastAction[];
+  /** Its toast has no time of its own and no close: it stays until what it is about ends. */
+  stays: boolean;
 }
 
 /** The Kitset icon that stands for each of Kaleo's sources. */
@@ -57,6 +60,7 @@ export const SOURCE_ICON: Record<Source, IconName> = {
   shelf: "folder",
   moment: "lightning",
   trial: "key",
+  alarm: "alarm",
 };
 
 /** The words that head a source's toast. */
@@ -66,4 +70,5 @@ export const SOURCE_NAME: Record<Source, string> = {
   shelf: "File shelf",
   moment: "Smart moments",
   trial: "Kaleo Dock",
+  alarm: "Alarm",
 };

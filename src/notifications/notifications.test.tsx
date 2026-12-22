@@ -1,7 +1,10 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NotificationList, type ListActions } from "./NotificationList";
-import { Toast, TOAST_MS } from "./Toast";
+import { at, sensor } from "../island/testing";
+import { boxParts } from "./pointer";
+import { clockOf, Toast, TOAST_MS } from "./Toast";
+import { LEAVE_MS, ToastWindow, type ToastCore } from "./ToastWindow";
 import type { ListView, Note } from "./types";
 
 function actions() {
@@ -122,6 +125,20 @@ describe("Kaleo's toast", () => {
       { label: "Start again", id: "again" },
       { label: "Dismiss", id: "dismiss" },
     ],
+    stays: false,
+  };
+  /** An alarm that rings: set for half past seven, local time. */
+  const ALARM: Note = {
+    id: 9,
+    source: "alarm",
+    title: "Stand-up",
+    body: "",
+    atMs: new Date(2026, 11, 22, 7, 30).getTime(),
+    actions: [
+      { label: "Snooze", id: "snooze" },
+      { label: "Stop", id: "stop" },
+    ],
+    stays: true,
   };
   const told = () => ({ act: vi.fn(), dismiss: vi.fn(), done: vi.fn() });
 
@@ -200,5 +217,185 @@ describe("Kaleo's toast", () => {
       vi.advanceTimersByTime(1000);
     });
     expect(calls.done).toHaveBeenCalledWith(5);
+  });
+
+  it("an alarm's toast stays while it rings: no time, no close, Snooze and Stop", () => {
+    const calls = told();
+    render(<Toast note={ALARM} actions={calls} />);
+    // Announced at once, not when the reader is next idle.
+    const toast = screen.getByRole("alert");
+    expect(within(toast).getByText("Alarm")).toBeTruthy();
+    expect(within(toast).getByText("Ringing")).toBeTruthy();
+    expect(within(toast).getByText("Stand-up")).toBeTruthy();
+    expect(within(toast).getByText(`Set for ${clockOf(ALARM.atMs)}.`)).toBeTruthy();
+    // Its time never runs out, and the pointer on it changes nothing.
+    act(() => {
+      vi.advanceTimersByTime(10 * TOAST_MS);
+    });
+    expect(calls.done).not.toHaveBeenCalled();
+    fireEvent.pointerEnter(toast);
+    expect(within(toast).queryByText("Kept open")).toBeNull();
+    expect(within(toast).queryByRole("button", { name: "Close" })).toBeNull();
+    expect(toast.querySelector(".note-toast-time")).toBeNull();
+    // Its two buttons answer with their ids.
+    fireEvent.click(within(toast).getByRole("button", { name: "Snooze" }));
+    fireEvent.click(within(toast).getByRole("button", { name: "Stop" }));
+    expect(calls.act.mock.calls).toEqual([
+      [9, "snooze"],
+      [9, "stop"],
+    ]);
+    expect(calls.dismiss).not.toHaveBeenCalled();
+  });
+
+  describe("in its window", () => {
+    function core(first: Note | null = null) {
+      let show: ((note: Note | null) => void) | null = null;
+      const mouse = sensor();
+      const toast = {
+        read: vi.fn(() => Promise.resolve(first)),
+        listen: vi.fn((next: (note: Note | null) => void) => {
+          show = next;
+          return Promise.resolve(() => undefined);
+        }),
+        act: vi.fn(() => Promise.resolve()),
+        dismiss: vi.fn(() => Promise.resolve()),
+        done: vi.fn(() => Promise.resolve()),
+        surface: vi.fn<ToastCore["surface"]>(() => Promise.resolve()),
+        onInput: mouse.onInput,
+        leave: vi.fn(() => Promise.resolve()),
+      } satisfies ToastCore;
+      return {
+        toast,
+        mouse,
+        show: (note: Note | null) => {
+          act(() => {
+            show?.(note);
+          });
+        },
+      };
+    }
+    const settle = async () => {
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+    };
+
+    beforeEach(() => {
+      // jsdom lays nothing out: the toast is 360 x 140 at (32, 108).
+      vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function box(this: HTMLElement) {
+        return this.classList.contains("note-toast-place") ? new DOMRect(32, 108, 360, 140) : new DOMRect();
+      });
+    });
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it("shows the toast the core has, and gives the core its box to take the pointer on", async () => {
+      const { toast, show } = core(ALARM);
+      render(<ToastWindow core={toast} />);
+      await settle();
+      expect(screen.getByRole("alert")).toBeTruthy();
+      const [parts, resting] = toast.surface.mock.calls.at(-1) ?? [[], false];
+      expect(resting).toBe(true);
+      // All of it within the box, none of it in the round corners.
+      const inside = (x: number, y: number) =>
+        parts.some((part) => x >= part.x && x < part.x + part.width && y >= part.y && y < part.y + part.height);
+      expect(inside(212, 178)).toBe(true);
+      expect(inside(32, 178)).toBe(true);
+      expect(inside(391, 178)).toBe(true);
+      expect(inside(33, 109)).toBe(false);
+      expect(inside(31, 178)).toBe(false);
+      expect(inside(392, 178)).toBe(false);
+      expect(inside(212, 248)).toBe(false);
+      // The ring ends: the box is given up at once, and the toast fades out.
+      show(null);
+      expect(toast.surface).toHaveBeenLastCalledWith([], true);
+      expect(document.querySelector(".note-toast-place")?.getAttribute("data-leaving")).toBe("true");
+      act(() => {
+        vi.advanceTimersByTime(LEAVE_MS);
+      });
+      expect(document.querySelector(".note-toast-place")).toBeNull();
+    });
+
+    it("a click the core tells presses the button it began on", async () => {
+      const { toast, mouse } = core(ALARM);
+      render(<ToastWindow core={toast} />);
+      await settle();
+      const stop = screen.getByRole("button", { name: "Stop" });
+      const snooze = screen.getByRole("button", { name: "Snooze" });
+      const found = at((x) => (x < 200 ? snooze : stop));
+      mouse.move(300, 220);
+      expect(stop.hasAttribute("data-hover")).toBe(true);
+      mouse.click(300, 220);
+      expect(toast.act.mock.calls).toEqual([[9, "stop"]]);
+      // Down on one, up on the other: neither.
+      mouse.say("press", { x: 100, y: 220 });
+      expect(snooze.hasAttribute("data-press")).toBe(true);
+      mouse.say("release", { x: 300, y: 220 });
+      expect(toast.act).toHaveBeenCalledTimes(1);
+      mouse.leave();
+      expect(stop.hasAttribute("data-hover")).toBe(false);
+      found.restore();
+    });
+
+    it("the pointer on a toast keeps it open, as the core tells it", async () => {
+      const { toast, mouse, show } = core();
+      render(<ToastWindow core={toast} />);
+      await settle();
+      expect(toast.surface).toHaveBeenLastCalledWith([], true);
+      show(NOTE);
+      mouse.move(200, 150);
+      expect(screen.getByText("Kept open")).toBeTruthy();
+      act(() => {
+        vi.advanceTimersByTime(2 * TOAST_MS);
+      });
+      expect(toast.done).not.toHaveBeenCalled();
+      mouse.leave();
+      act(() => {
+        vi.advanceTimersByTime(TOAST_MS);
+      });
+      expect(toast.done).toHaveBeenCalledWith(4);
+    });
+
+    it("the keyboard, sent to it, lands on its first button, and Esc sends it back", async () => {
+      const { toast } = core(ALARM);
+      render(<ToastWindow core={toast} />);
+      await settle();
+      fireEvent.focus(window);
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "Snooze" }));
+      fireEvent.keyDown(screen.getByRole("button", { name: "Snooze" }), { key: "Escape" });
+      expect(toast.leave).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("a rounded box is cut into rectangles that are never outside it", () => {
+    const box = { x: 32.5, y: 108, width: 360, height: 140 };
+    const parts = boxParts(box, 20);
+    for (const part of parts) {
+      expect(part.x).toBeGreaterThanOrEqual(box.x);
+      expect(part.x + part.width).toBeLessThanOrEqual(box.x + box.width);
+      expect(part.y).toBeGreaterThanOrEqual(box.y);
+      expect(part.y + part.height).toBeLessThanOrEqual(box.y + box.height);
+      // Each corner of each rectangle is inside the rounded shape.
+      for (const [x, y] of [
+        [part.x, part.y],
+        [part.x + part.width, part.y],
+        [part.x, part.y + part.height],
+        [part.x + part.width, part.y + part.height],
+      ] as const) {
+        const cx = Math.min(Math.max(x, box.x + 20), box.x + box.width - 20);
+        const cy = Math.min(Math.max(y, box.y + 20), box.y + box.height - 20);
+        expect((x - cx) ** 2 + (y - cy) ** 2).toBeLessThanOrEqual(20 ** 2 + 1e-6);
+      }
+    }
+    // The straight middle is one rectangle, the full width less the half pixel.
+    const widest = parts.reduce((a, b) => (b.width > a.width ? b : a));
+    expect(widest.width).toBe(359);
+    expect(widest.height).toBeGreaterThanOrEqual(100);
+    // 140 rows in all, none left out.
+    expect(parts.reduce((sum, part) => sum + part.height, 0)).toBe(140);
+    expect(boxParts({ x: 0, y: 0, width: 0, height: 10 }, 4)).toEqual([]);
   });
 });
