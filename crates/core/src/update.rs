@@ -7,11 +7,11 @@
 //! data folder ([`guard`]). The dock quits the normal way, so the taskbar is
 //! back before any file is touched. The guard runs the installer and starts
 //! the new version. If that doesn't get its dock on screen, the guard puts
-//! the old files and settings back and starts the old version.
+//! the old programs and the user's files back and starts the old version.
 //!
 //! In `%LOCALAPPDATA%\KaleoDock\update`:
 //! - `ready\`: the downloaded installer, with its version and signature.
-//! - `previous\`: the old version's programs and settings, while it changes.
+//! - `previous\`: the old version's programs and the user's files, while it changes.
 //! - `trying.json`: there from the hand-over until the new version is on
 //!   screen ([`started`]). Its going is what tells the guard.
 //! - `failed.json`: the version that didn't start.
@@ -39,6 +39,10 @@ const GUARD_EXE: &str = "kaleo-update-guard.exe";
 const DOCK_EXE: &str = "kaleo-dock.exe";
 /// The installer writes this next to the programs.
 const UNINSTALL_EXE: &str = "uninstall.exe";
+/// What a newer version may rewrite in a form this one can't read, which it
+/// would take for missing: settings, a license, a linked calendar gone. Not
+/// the taskbar's and Do Not Disturb's journals: they say how Windows is now.
+const USER_FILES: [&str; 3] = ["settings.json", "license.json", "calendar.json"];
 
 #[derive(Debug, Error)]
 pub enum UpdateError {
@@ -162,10 +166,6 @@ impl Updates {
 
     fn root(&self) -> PathBuf {
         self.data.join("update")
-    }
-
-    fn settings(&self) -> PathBuf {
-        self.data.join("settings.json")
     }
 
     fn installer(&self) -> PathBuf {
@@ -381,10 +381,12 @@ pub fn guard(
         return Outcome::NothingDone;
     }
     // Now, not in `prepare`: the dock writes its last changes as it quits.
-    if let Err(err) = fs::copy(updates.settings(), updates.previous("settings.json"))
-        && err.kind() != io::ErrorKind::NotFound
-    {
-        warn!(%err, "update: the settings aren't kept for a way back");
+    for file in USER_FILES {
+        if let Err(err) = fs::copy(updates.data.join(file), updates.previous(file))
+            && err.kind() != io::ErrorKind::NotFound
+        {
+            warn!(%err, file, "update: not kept for a way back");
+        }
     }
     // Passive: the installer's progress shows, and it asks nothing.
     let installed = run(
@@ -492,7 +494,7 @@ fn comes_up(updates: &Updates, program: &Path, patience: Patience) -> bool {
     false
 }
 
-/// The old programs and settings back in place. The taskbar first: the new
+/// The old programs and the user's files back in place. The taskbar first: the new
 /// version may have ended with it hidden, and its own watchdog may be what
 /// is broken.
 fn roll_back(updates: &Updates, program: &Path, patience: Patience) {
@@ -504,11 +506,11 @@ fn roll_back(updates: &Updates, program: &Path, patience: Patience) {
     for file in [DOCK_EXE, WATCHDOG_EXE] {
         put_back(&updates.previous(file), &program.join(file), patience);
     }
-    // Only if there was one: the new version may have written it in a form
-    // the old one can't read.
-    let settings = updates.previous("settings.json");
-    if settings.is_file() {
-        put_back(&settings, &updates.settings(), patience);
+    for file in USER_FILES {
+        let kept = updates.previous(file);
+        if kept.is_file() {
+            put_back(&kept, &updates.data.join(file), patience);
+        }
     }
 }
 
@@ -686,7 +688,10 @@ mod tests {
                 fs::create_dir_all(&program)?;
                 fs::create_dir_all(&data)?;
                 fs::write(program.join(UNINSTALL_EXE), "")?;
-                fs::write(data.join("settings.json"), "old settings")?;
+                for file in USER_FILES {
+                    fs::write(data.join(file), "old")?;
+                }
+                fs::write(data.join("taskbar-journal.json"), "old")?;
                 let log = dir.path().join("log");
                 let log = log.display();
                 script(&program.join(DOCK_EXE), &format!("echo old dock >> {log}"))?;
@@ -709,10 +714,12 @@ mod tests {
                     &format!(
                         "echo installer $1 $2 >> {log}\n\
                          for file in {DOCK_EXE} {WATCHDOG_EXE}; do cp {} {}/$file; done\n\
-                         echo new settings > {}\n{installer_ends}",
+                         for file in {} taskbar-journal.json; do echo new > {}/$file; done\n\
+                         {installer_ends}",
                         payload.display(),
                         program.display(),
-                        updates.settings().display(),
+                        USER_FILES.join(" "),
+                        data.display(),
                     ),
                 )?;
                 Ok(Self { dir, updates })
@@ -725,6 +732,10 @@ mod tests {
                     QUICK,
                     || true,
                 )
+            }
+
+            fn kept(&self, file: &str) -> io::Result<String> {
+                fs::read_to_string(self.updates.data.join(file))
             }
 
             fn log(&self) -> io::Result<String> {
@@ -747,7 +758,11 @@ mod tests {
                     self.wait_for("old dock")?,
                     "installer /P /UPDATE\nold watchdog --restore\nold dock\n"
                 );
-                assert_eq!(fs::read_to_string(self.updates.settings())?, "old settings");
+                for file in USER_FILES {
+                    assert_eq!(self.kept(file)?, "old", "{file}");
+                }
+                // It says how the taskbar is now, not how it was.
+                assert_eq!(self.kept("taskbar-journal.json")?, "new\n");
                 assert_eq!(
                     self.updates.failed(),
                     Some(Failed {
@@ -764,7 +779,9 @@ mod tests {
             let pc = Pc::new("rm \"$TRYING\"; sleep 5", "exit 0")?;
             assert_eq!(pc.guard(), Outcome::Updated);
             assert_eq!(pc.log()?, "installer /P /UPDATE\n");
-            assert_eq!(fs::read_to_string(pc.updates.settings())?, "new settings\n");
+            for file in USER_FILES {
+                assert_eq!(pc.kept(file)?, "new\n", "{file}");
+            }
             assert_eq!(pc.updates.failed(), None);
             pc.updates.tidy("0.2.0");
             assert!(!pc.updates.root().join("previous").exists());
