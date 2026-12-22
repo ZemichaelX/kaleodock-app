@@ -89,16 +89,18 @@ Design: Figma "Toast" 463:27394, Kind=Kaleo (the one with two buttons). There is
 - **In a full-screen app** the toast's window is hidden; when the dock is back it shows if the alarm still rings.
 - **Alarms that were missed** (rang out unanswered, or were due while the PC slept or was off) are one toast: "Missed alarm" with its name and time, or "2 missed alarms" with each listed (four at most, then "and 2 more"), and one Dismiss for all. It stays until dismissed, makes no sound, and shows under an alarm that rings.
 
-The rules are `kaleo_core::notifications::Store::{ringing, missed}` (7 tests). What the Alarm widgets' core (lane 2) calls, and is called with:
+The rules are `kaleo_core::notifications::Store::{ringing, missed}` (7 tests). The four connections to the Alarm widgets' core (lane 2, PR 90), which the lead makes when that core is in the tree:
 
-| Call | When |
+| Where | What to add |
 |---|---|
-| `notifications::alarms_ringing(&[Ringing { widget, name, at_ms }])` | Each time the alarms that ring change; the first to ring at the front; empty when none does |
-| `notifications::alarms_missed(&[Ringing { .. }])` | Each time the alarms that were missed change; all of them; empty when none |
-| `Told::Alarm { widget, snooze }` | Stop or Snooze in the toast: `local::ring::answer(app, widget, snooze)` |
-| `Told::MissedSeen` | Dismiss on the missed alarms' toast: the core forgets them |
+| `crate::ipc::alarms_ringing(app, Vec<local::ring::Ringing>)`, where the `AlarmsRinging` event is sent | `crate::notifications::alarms_ringing(&list)` with each alarm as `Ringing { widget, name, at_ms }` (lane 2's `at`, ms since 1970). All that ring, the first to ring at the front; empty when none does |
+| `crate::ipc::alarms_missed(app, Vec<local::ring::Due>)`, where the `AlarmsMissed` event is sent | `crate::notifications::alarms_missed(&list)`, the same shape from `Due { widget, name, at }`. All that were missed, the oldest first; empty when none are left |
+| `Told::Alarm { widget, snooze }` in `app.rs` (`answer_alarm`) | `crate::local::ring::answer(app, widget, snooze)`. The core then sends the ringing list again, and the toast follows it |
+| `Told::MissedSeen` in `app.rs` | `crate::local::ring::seen()`. The core then sends the empty missed list |
 
-On this branch `app.rs` only logs the last two, and nothing calls the first two, because lane 2's core is not in the tree yet.
+Nothing needs reading at start-up. The notifications keep what they were last told whether or not the toast's window exists yet, and the toast's page asks for the toast that shows when it loads (`toast_now`). So a missed list sent early after a restart is shown as soon as the window is there. Lane 2's core never lists an alarm as missed while it rings, so the two toasts never show the same alarm.
+
+On this branch `app.rs` only logs the last two, and nothing calls the first two, because lane 2's core is not in the tree yet. The toast's window needs none of lane 2's grants: its page calls `toast_action` and `toast_dismiss`, and Rust calls lane 2.
 
 ### What the lead adds for the toast (shared files, as commits on the branch)
 
