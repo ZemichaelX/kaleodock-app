@@ -1,0 +1,205 @@
+//! A request and its answer, apart from whatever sends them.
+
+/// What a widget asks of a service. Only https addresses are ever made.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Request {
+    pub url: String,
+    pub headers: Vec<(&'static str, String)>,
+    pub body: Body,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Body {
+    /// A GET.
+    None,
+    /// A POST of JSON.
+    Json(String),
+    /// A POST of form fields, already encoded.
+    Form(String),
+}
+
+/// Without the header values and the body: either can hold a token, and
+/// this is what a log line would print.
+impl std::fmt::Debug for Request {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let names: Vec<&str> = self.headers.iter().map(|(name, _)| *name).collect();
+        f.debug_struct("Request")
+            .field("url", &self.url)
+            .field("headers", &names)
+            .finish_non_exhaustive()
+    }
+}
+
+/// What came back.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Answer {
+    pub status: u16,
+    pub headers: Vec<(String, String)>,
+    pub body: String,
+}
+
+impl Answer {
+    /// A header's value, whatever the case of its name.
+    #[must_use]
+    pub fn header(&self, name: &str) -> Option<&str> {
+        self.headers
+            .iter()
+            .find(|(known, _)| known.eq_ignore_ascii_case(name))
+            .map(|(_, value)| value.trim())
+    }
+
+    fn number(&self, name: &str) -> Option<i64> {
+        self.header(name)?.parse().ok()
+    }
+}
+
+/// How a request ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Outcome {
+    /// There is a new answer to read.
+    Fresh,
+    /// Nothing changed since the last answer (304).
+    Same,
+    /// The service no longer takes the token.
+    SignedOut,
+    /// Asked too often. Not before this time, ms since 1970, when it said.
+    Limited(Option<i64>),
+    /// The service said no, or had a fault of its own.
+    Refused,
+    /// The service wasn't reached.
+    Offline,
+}
+
+/// Sorts an answer; `None` is a service that wasn't reached. A 403 is a
+/// limit only when its headers say so: GitHub uses it for both.
+#[must_use]
+pub fn sort(answer: Option<&Answer>, now_ms: i64) -> Outcome {
+    let Some(answer) = answer else {
+        return Outcome::Offline;
+    };
+    let again = again_at(answer, now_ms);
+    match answer.status {
+        200..=299 => Outcome::Fresh,
+        304 => Outcome::Same,
+        401 => Outcome::SignedOut,
+        429 => Outcome::Limited(again),
+        403 if again.is_some() => Outcome::Limited(again),
+        _ => Outcome::Refused,
+    }
+}
+
+/// When the answer says to come back: `Retry-After` in seconds, or the
+/// limit's reset time once none are left.
+fn again_at(answer: &Answer, now_ms: i64) -> Option<i64> {
+    if let Some(seconds) = answer.number("retry-after") {
+        return Some(now_ms.saturating_add(seconds.max(0).saturating_mul(1000)));
+    }
+    if answer.number("x-ratelimit-remaining") == Some(0) {
+        return answer
+            .number("x-ratelimit-reset")
+            .map(|seconds| seconds.saturating_mul(1000));
+    }
+    None
+}
+
+/// `text` as a form field's value (RFC 3986 unreserved marks stay).
+#[must_use]
+pub fn encode(text: &str) -> String {
+    use std::fmt::Write as _;
+    let mut out = String::with_capacity(text.len());
+    for byte in text.bytes() {
+        if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) {
+            out.push(char::from(byte));
+        } else {
+            let _ = write!(out, "%{byte:02X}");
+        }
+    }
+    out
+}
+
+/// Form fields as a request body.
+#[must_use]
+pub fn form(fields: &[(&str, &str)]) -> String {
+    fields
+        .iter()
+        .map(|(name, value)| format!("{}={}", encode(name), encode(value)))
+        .collect::<Vec<_>>()
+        .join("&")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const NOW: i64 = 1_000_000;
+
+    fn answer(status: u16, headers: &[(&str, &str)]) -> Answer {
+        Answer {
+            status,
+            headers: headers
+                .iter()
+                .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
+                .collect(),
+            body: String::new(),
+        }
+    }
+
+    #[test]
+    fn sorts_answers() {
+        assert_eq!(sort(None, NOW), Outcome::Offline);
+        assert_eq!(sort(Some(&answer(200, &[])), NOW), Outcome::Fresh);
+        assert_eq!(sort(Some(&answer(304, &[])), NOW), Outcome::Same);
+        assert_eq!(sort(Some(&answer(401, &[])), NOW), Outcome::SignedOut);
+        assert_eq!(sort(Some(&answer(500, &[])), NOW), Outcome::Refused);
+    }
+
+    #[test]
+    fn a_403_is_a_limit_only_when_it_says_so() {
+        assert_eq!(sort(Some(&answer(403, &[])), NOW), Outcome::Refused);
+        let left = answer(
+            403,
+            &[
+                ("X-RateLimit-Remaining", "12"),
+                ("X-RateLimit-Reset", "9000"),
+            ],
+        );
+        assert_eq!(sort(Some(&left), NOW), Outcome::Refused);
+        let none_left = answer(
+            403,
+            &[
+                ("X-RateLimit-Remaining", "0"),
+                ("X-RateLimit-Reset", "9000"),
+            ],
+        );
+        assert_eq!(
+            sort(Some(&none_left), NOW),
+            Outcome::Limited(Some(9_000_000))
+        );
+        let later = answer(403, &[("retry-after", "60")]);
+        assert_eq!(
+            sort(Some(&later), NOW),
+            Outcome::Limited(Some(NOW + 60_000))
+        );
+        assert_eq!(sort(Some(&answer(429, &[])), NOW), Outcome::Limited(None));
+    }
+
+    #[test]
+    fn a_request_never_prints_its_token() {
+        let request = Request {
+            url: "https://api.example.com/".into(),
+            headers: vec![("Authorization", "Bearer very-secret".into())],
+            body: Body::Form("refresh_token=also-secret".into()),
+        };
+        let printed = format!("{request:?}");
+        assert!(printed.contains("Authorization"));
+        assert!(!printed.contains("secret"), "{printed}");
+    }
+
+    #[test]
+    fn encodes_form_fields() {
+        assert_eq!(
+            form(&[("grant_type", "urn:ietf:x"), ("a b", "ø&=")]),
+            "grant_type=urn%3Aietf%3Ax&a%20b=%C3%B8%26%3D"
+        );
+    }
+}
