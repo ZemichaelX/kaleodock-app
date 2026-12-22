@@ -115,6 +115,13 @@ fn exiting() -> bool {
     EXITING.load(std::sync::atomic::Ordering::SeqCst)
 }
 
+/// How long the event loop has to end once asked.
+#[cfg(windows)]
+const EXIT_AT_MOST: std::time::Duration = std::time::Duration::from_secs(5);
+/// The exit code when the event loop didn't end in time.
+#[cfg(windows)]
+const EXIT_STALLED: u32 = 3;
+
 /// Every quit goes through here.
 ///
 /// Do Not Disturb's exit rule runs first (Kaleo's own change put back, a
@@ -122,6 +129,12 @@ fn exiting() -> bool {
 /// Windows, so the window keeps answering meanwhile and a slow
 /// Windows can't hold up the exit; the helper finishes the put-back on its
 /// own if Windows takes longer. Then the exit begins.
+///
+/// A quit always ends the app. The event loop can be held in a wait of
+/// WebView2's (a web view whose page process ended while it was being
+/// made), and then never comes to the exit. If the app still runs
+/// [`EXIT_AT_MOST`] after the ask, this thread ends it, and the watchdog
+/// puts the taskbar back, as after End task.
 fn quit<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     begin_exit();
     #[cfg(windows)]
@@ -133,12 +146,32 @@ fn quit<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
                 quiet::restore("quit");
                 tracing::info!("exit: asking the event loop to end");
                 handle.exit(0);
+                std::thread::sleep(EXIT_AT_MOST);
+                end_stalled();
             });
         if spawned.is_ok() {
             return;
         }
     }
     app.exit(0);
+}
+
+/// The event loop didn't end: the app ends here, and the watchdog restores.
+#[cfg(windows)]
+fn end_stalled() {
+    use windows::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
+    tracing::warn!(
+        secs = EXIT_AT_MOST.as_secs(),
+        "exit: the event loop didn't end; ending the app, the watchdog puts the taskbar back"
+    );
+    // SAFETY: a plain call; the pseudo handle of this process needs no
+    // closing.
+    let me = unsafe { GetCurrentProcess() };
+    // SAFETY: this process's own pseudo handle, from above.
+    let ended = unsafe { TerminateProcess(me, EXIT_STALLED) };
+    if let Err(err) = ended {
+        tracing::error!(%err, "exit: the app couldn't end itself");
+    }
 }
 
 /// What has to happen before the dock is on screen: the core has shown the
