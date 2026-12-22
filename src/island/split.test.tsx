@@ -164,8 +164,9 @@ describe("Island split", () => {
     // jsdom lays nothing out, so each capsule is 44 wide: 94 in all, centred on 240.
     const columns = new Set<number>();
     for (const part of cut) for (let x = part.x; x < part.x + part.width; x += 1) columns.add(x);
-    expect(Math.min(...columns)).toBe(193);
-    expect(Math.max(...columns)).toBe(286);
+    // Each circle's parts stop a pixel short of its edge: never outside the shape.
+    expect(Math.min(...columns)).toBe(194);
+    expect(Math.max(...columns)).toBe(285);
     for (let x = 237; x < 243; x += 1) expect(columns.has(x)).toBe(false);
   });
 
