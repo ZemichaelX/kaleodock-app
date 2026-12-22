@@ -15,6 +15,8 @@
 //! the rules being the taskbar's (`docs/dock-behaviour.md`). Each click is
 //! logged with what was in front, the decision and Windows' answer.
 
+mod end_task;
+mod jumplist;
 mod names;
 pub use names::description as program_description;
 pub mod shell;
@@ -45,9 +47,9 @@ use ::windows::Win32::UI::WindowsAndMessaging::{
 use ::windows::core::w;
 use tracing::{debug, info, warn};
 
+pub use self::jumplist::{JumpGroup, JumpItem, JumpList, JumpOpen};
 use self::names::Names;
 use self::shell::AppIndex;
-pub use self::shell::RecentFile;
 use self::windows::ProcessCache;
 use crate::apps::{
     Arranger, DockApp, Identity, Launch, OpenWindow, PinnedApp, Starting, start_needs_press,
@@ -74,8 +76,8 @@ const HSHELL_WINDOWCREATED: u32 = 1;
 const HSHELL_WINDOWDESTROYED: u32 = 2;
 const HSHELL_REDRAW: u32 = 6;
 const HSHELL_WINDOWREPLACED: u32 = 13;
-/// Recent files shown in an app's menu.
-pub const MAX_RECENT: u32 = 8;
+/// The longest a menu waits for the app's jump list to load.
+const JUMP_LIST_BUDGET: Duration = Duration::from_millis(250);
 
 /// One window of an app, as the dock shows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -108,7 +110,10 @@ pub struct AppMenu {
     /// Something to pin: a running app with a known way to start it.
     pub can_pin: bool,
     pub windows: usize,
-    pub recent: Vec<RecentFile>,
+    /// Pinned items, the app's categories and its tasks.
+    pub jump: JumpList,
+    /// End task is on in Windows' settings and the app is running.
+    pub end_task: bool,
 }
 
 /// Receives new app icons: (app key, PNG file).
@@ -184,8 +189,10 @@ pub enum Command {
     Unpin(String),
     /// A drag of an app ended: move it, or log why nothing moved.
     Drag(String, DragEnd),
-    /// Open a file from an app's recent files.
-    OpenRecent(String),
+    /// Open an item of an app's jump list, or run one of its tasks.
+    OpenJump(JumpOpen),
+    /// End the processes of an app's windows (End task).
+    EndTask(String),
     Menu(String, Sender<Option<AppMenu>>),
     /// Every window the dock shows, for the window previews.
     Views(Sender<Vec<AppView>>),
@@ -932,15 +939,16 @@ fn handle(state: &mut State, command: Command) {
                 publish(state);
             }
         }
-        Command::OpenRecent(target) => {
+        Command::OpenJump(item) => {
             std::thread::spawn(move || {
                 com_thread(|| {
-                    if let Err(err) = shell::open(&target, None, false) {
-                        warn!(%err, "apps: could not open a recent file");
+                    if let Err(err) = jumplist::open(&item) {
+                        warn!(%err, "apps: could not open a jump list item");
                     }
                 });
             });
         }
+        Command::EndTask(key) => end_app(state, &key),
         Command::Menu(key, reply) => {
             let _ = reply.send(menu(state, &key));
         }
@@ -1022,19 +1030,49 @@ fn menu(state: &State, key: &str) -> Option<AppMenu> {
             .find(&app.identity)
             .map(|entry| entry.app_id.clone())
     });
-    let recent = app_id
+    let deadline = Instant::now() + JUMP_LIST_BUDGET;
+    let jump = app_id
         .as_deref()
-        .map(|app_id| shell::recent_files(app_id, MAX_RECENT))
+        .map(|app_id| jumplist::read(app_id, deadline))
         .unwrap_or_default();
-    debug!(app = %app.name, recent = recent.len(), "apps: menu");
+    let end_task = !app.windows.is_empty() && end_task::enabled();
+    // Counts only: what the items are is the user's own.
+    debug!(
+        app = %app.name,
+        pinned = jump.pinned.len(),
+        groups = jump.groups.len(),
+        items = jump.groups.iter().map(|group| group.items.len()).sum::<usize>(),
+        tasks = jump.tasks.len(),
+        end_task,
+        late = Instant::now() > deadline,
+        "apps: menu"
+    );
     Some(AppMenu {
         key: app.key.clone(),
         name: app.name.clone(),
         pinned: app.pinned,
         can_pin: !app.pinned && app.launch.is_some(),
         windows: app.windows.len(),
-        recent,
+        jump,
+        end_task,
     })
+}
+
+/// End task: ends the processes of the app's windows as they are now.
+fn end_app(state: &State, key: &str) {
+    let Some(app) = state.apps.iter().find(|app| app.key == key) else {
+        return;
+    };
+    let windows: Vec<HWND> = app.windows.iter().copied().map(hwnd_of).collect();
+    let ended = end_task::end(&windows, state.own_pid);
+    info!(
+        app = key,
+        pids = ended.found,
+        ended = ended.gone,
+        kept = ended.kept,
+        refused = ended.refused,
+        "apps: end task"
+    );
 }
 
 /// Runs `f` with COM set up on this (new) thread.

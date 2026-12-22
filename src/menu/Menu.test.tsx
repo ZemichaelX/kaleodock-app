@@ -16,6 +16,7 @@ const appMenu: MenuView = {
         { id: 100, label: "notes.txt", icon: "document", hint: null },
         { id: 101, label: "todo.txt", icon: "document", hint: null },
       ],
+      scrolls: true,
     },
     {
       heading: null,
@@ -23,8 +24,37 @@ const appMenu: MenuView = {
         { id: 1, label: "New window", icon: "desktop", hint: null },
         { id: 3, label: "Unpin from dock", icon: "pin", hint: null },
       ],
+      scrolls: false,
     },
-    { heading: null, items: [{ id: 4, label: "Close window", icon: "dismiss", hint: "Alt + F4" }] },
+    {
+      heading: null,
+      items: [{ id: 4, label: "Close window", icon: "dismiss", hint: "Alt + F4" }],
+      scrolls: false,
+    },
+  ],
+};
+
+/** Figma "Jump list - Chrome": Pinned and Recent, Tasks, the app, End task and Close. */
+const jumpList: MenuView = {
+  ...appMenu,
+  seq: 8,
+  sections: [
+    { heading: "Pinned", items: [{ id: 100, label: "kaleodock.com", icon: "web", hint: null }], scrolls: true },
+    { heading: "Recent", items: [{ id: 101, label: "Projects", icon: "folder", hint: null }], scrolls: true },
+    {
+      heading: "Tasks",
+      items: [{ id: 102, label: "New incognito window", icon: "private", hint: null }],
+      scrolls: false,
+    },
+    { heading: null, items: [{ id: 1, label: "New window", icon: "desktop", hint: null }], scrolls: false },
+    {
+      heading: null,
+      items: [
+        { id: 8, label: "End task", icon: "endTask", hint: null },
+        { id: 4, label: "Close all 3 windows", icon: "dismiss", hint: null },
+      ],
+      scrolls: false,
+    },
   ],
 };
 
@@ -85,6 +115,24 @@ describe("Menu", () => {
     // Named by the label alone; the hint is its shortcut.
     const close = screen.getByRole("menuitem", { name: "Close window" });
     expect(close.getAttribute("aria-keyshortcuts")).toBe("Alt+F4");
+  });
+
+  it("puts the file groups in one scrolling area with no divider between them", async () => {
+    const { container, core } = await mounted(jumpList);
+    const scroll = container.querySelectorAll(".menu-scroll");
+    expect(scroll).toHaveLength(1);
+    expect([...(scroll[0]?.querySelectorAll(".menu-heading") ?? [])].map((h) => h.textContent)).toEqual([
+      "Pinned",
+      "Recent",
+    ]);
+    expect(scroll[0]?.querySelector(".menu-divider")).toBeNull();
+    // Dividers before Tasks, the app's part and End task with Close.
+    expect(container.querySelectorAll(".menu-divider")).toHaveLength(3);
+    expect(screen.getByRole("group", { name: "Tasks" })).toBeTruthy();
+    const icons = [...container.querySelectorAll(".menu-row .menu-icon")].map((icon) => icon.getAttribute("data-icon"));
+    expect(icons).toEqual(["globe", "folder-open", "eye-off", "monitor", "close-circle", "close"]);
+    fireEvent.click(screen.getByRole("menuitem", { name: "End task" }));
+    expect(core.choose).toHaveBeenCalledWith(8, 8);
   });
 
   it("says it is painted only after two frames, so the core reveals a drawn card", async () => {

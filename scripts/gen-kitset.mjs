@@ -81,6 +81,11 @@ const USED = {
   "pin-off": ["line", [16]],
   close: ["line", [16]],
   check: ["line", [16]],
+  // The app menu's jump list (Figma 826:35045): a folder, a web page, a
+  // task that opens a private window; End task is close-circle (below).
+  "folder-open": ["line", [16]],
+  globe: ["line", [16]],
+  "eye-off": ["line", [16]],
   // Widget chips (Figma 59:118, 12 px): the Date widget's week.
   calendar: ["line", [16]],
   // Readings (Kitset round 44): frame rate, and temperature in Celsius.

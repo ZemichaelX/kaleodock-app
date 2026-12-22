@@ -1177,9 +1177,11 @@ export type MenuChanged_Serialize = MenuView_Serialize | null;
 
 /**
  *  A 16 px icon in a menu row (Kitset, design/kitset). `Check` marks a
- *  setting row that is on.
+ *  setting row that is on. A jump list item gets `Document`, `Folder` or
+ *  `Web` by what it opens; a task gets `Desktop`, or `Private` for one
+ *  that opens a private window; End task gets `EndTask` (Figma 826:35045).
  */
-export type MenuIcon = "none" | "document" | "desktop" | "pin" | "pinOff" | "dismiss" | "check";
+export type MenuIcon = "none" | "document" | "folder" | "web" | "private" | "desktop" | "pin" | "pinOff" | "dismiss" | "endTask" | "check";
 
 /**  One row of a menu. */
 export type MenuItem = MenuItem_Serialize | MenuItem_Deserialize;
@@ -1202,19 +1204,36 @@ export type MenuItem_Serialize = {
 	hint: string | null,
 };
 
-/**  A part of a menu; parts are separated by dividers. */
+/**
+ *  A part of a menu; parts are separated by dividers. Scrolling parts
+ *  that follow one another (an app's file groups: Pinned, Recent and its
+ *  own) share one area with no divider between them, which scrolls when
+ *  the menu is taller than the room it has.
+ */
 export type MenuSection = MenuSection_Serialize | MenuSection_Deserialize;
 
-/**  A part of a menu; parts are separated by dividers. */
+/**
+ *  A part of a menu; parts are separated by dividers. Scrolling parts
+ *  that follow one another (an app's file groups: Pinned, Recent and its
+ *  own) share one area with no divider between them, which scrolls when
+ *  the menu is taller than the room it has.
+ */
 export type MenuSection_Deserialize = {
 	heading?: string | null,
 	items: MenuItem_Deserialize[],
+	scrolls: boolean,
 };
 
-/**  A part of a menu; parts are separated by dividers. */
+/**
+ *  A part of a menu; parts are separated by dividers. Scrolling parts
+ *  that follow one another (an app's file groups: Pinned, Recent and its
+ *  own) share one area with no divider between them, which scrolls when
+ *  the menu is taller than the room it has.
+ */
 export type MenuSection_Serialize = {
 	heading: string | null,
 	items: MenuItem_Serialize[],
+	scrolls: boolean,
 };
 
 /**
