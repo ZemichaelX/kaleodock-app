@@ -1,6 +1,7 @@
-import { render, screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
-import { Switcher } from "./Switcher";
+import { act, render, screen, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import type { SwitcherCore, SwitcherView } from "../ipc/core";
+import { Switcher, SwitcherPopup } from "./Switcher";
 import type { SwitcherProps, SwitcherWindow } from "./Switcher";
 
 const look = { dark: false, guard: false };
@@ -58,5 +59,48 @@ describe("Switcher", () => {
     show({ look: { dark: true, guard: false } });
     const dialog = screen.getByRole("dialog", { name: "Switch windows" });
     expect(dialog.getAttribute("data-tone")).toBe("dark");
+  });
+});
+
+describe("SwitcherPopup", () => {
+  it("shows what the core sends and reports it laid out", async () => {
+    let send: (view: SwitcherView | null) => void = () => undefined;
+    const drawn = vi.fn(() => Promise.resolve());
+    const core: SwitcherCore = {
+      getSwitcher: () => Promise.resolve(null),
+      onSwitcher: (listener) => {
+        send = listener;
+        return Promise.resolve(() => undefined);
+      },
+      switcherDrawn: drawn,
+    };
+    render(<SwitcherPopup core={core} />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    const view: SwitcherView = {
+      seq: 7,
+      windows: [
+        { id: "1", title: "Inbox", app: "Mail", icon: null },
+        { id: "2", title: "Notes.txt", app: "Notepad", icon: "data:image/png;base64,AA==" },
+      ],
+      selected: 1,
+      filter: "",
+      total: 2,
+      look,
+    };
+    act(() => {
+      send(view);
+    });
+    const chosen = screen.getByRole("option", { selected: true });
+    expect(chosen.getAttribute("aria-label")).toBe("Notes.txt, Notepad");
+    await vi.waitFor(() => {
+      expect(drawn).toHaveBeenCalledWith(7, expect.any(Number), expect.any(Number));
+    });
+    act(() => {
+      send(null);
+    });
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });

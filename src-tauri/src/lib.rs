@@ -57,6 +57,8 @@ mod solid;
 #[cfg(windows)]
 mod surfaces;
 #[cfg(windows)]
+mod switcher;
+#[cfg(windows)]
 mod tone;
 #[cfg(windows)]
 mod tray;

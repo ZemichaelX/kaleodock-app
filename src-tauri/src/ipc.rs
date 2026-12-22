@@ -1039,6 +1039,60 @@ pub struct FlyoutView {
 #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
 pub struct FlyoutChanged(pub Option<FlyoutView>);
 
+/// A window in Kaleo's Alt+Tab switcher.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SwitcherItem {
+    /// The window's handle, as text.
+    pub id: String,
+    pub title: String,
+    /// Its app's name.
+    pub app: String,
+    /// Its app's icon, as a data URL; `None` while it loads.
+    pub icon: Option<String>,
+}
+
+/// What Kaleo's Alt+Tab switcher shows. `seq` changes with everything
+/// shown; the UI answers `switcher_drawn` with its size once laid out.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SwitcherView {
+    pub seq: u32,
+    /// The windows the filter lets through, most recent first.
+    pub windows: Vec<SwitcherItem>,
+    /// Where the selection is in `windows`.
+    pub selected: u32,
+    /// What was typed while Alt is held.
+    pub filter: String,
+    /// How many windows are open, filtered or not.
+    pub total: u32,
+    pub look: GlassLook,
+}
+
+/// The switcher changed, or went (`None`).
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+pub struct SwitcherChanged(pub Option<SwitcherView>);
+
+/// The switcher's UI laid `seq` out at `width` x `height` (DIP).
+#[tauri::command]
+#[specta::specta]
+fn switcher_drawn(seq: u32, width: f64, height: f64) {
+    #[cfg(windows)]
+    crate::switcher::drawn(seq, width, height);
+    #[cfg(not(windows))]
+    let _ = (seq, width, height);
+}
+
+/// The switcher on screen now, for a UI that (re)loads.
+#[tauri::command]
+#[specta::specta]
+fn get_switcher() -> Option<SwitcherView> {
+    #[cfg(windows)]
+    return crate::switcher::current();
+    #[cfg(not(windows))]
+    None
+}
+
 /// The pointer rested 400 ms on an app and no previews opened: its tooltip
 /// shows beside `anchor`, its slot in the dock window. Not while a menu or
 /// previews are open.
@@ -2657,6 +2711,7 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         get_menu,
         get_preview,
         get_solid,
+        get_switcher,
         get_tray,
         get_tray_icons,
         hide_preview,
@@ -2672,6 +2727,7 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         search_query,
         search_icons,
         search_choose,
+        switcher_drawn,
         open_tray_tile,
         preview_drawn,
         return_keyboard,
@@ -2764,6 +2820,7 @@ fn events() -> tauri_specta::Events {
         SearchIconsAdded,
         SearchIndexChanged,
         SolidChanged,
+        SwitcherChanged,
         TrayChanged,
         TrayIconsChanged,
         WidgetsChanged

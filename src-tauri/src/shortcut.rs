@@ -7,11 +7,16 @@
 //! the taskbar (`kaleo_core::shortcuts`): Win+1 to Win+0 act on the dock's
 //! apps, Win+T and Win+B give the dock the keyboard. Given back to Windows
 //! before the taskbar comes back.
+//!
+//! And, opt-in ("Use Kaleo's Alt+Tab" in the dock's menu), Alt+Tab opens
+//! the dock's switcher (`switcher`) through the same hook. Given back with
+//! the rest: off, any open switcher closed, Alt's release masked.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use kaleo_core::shortcuts::{AppKeys, Shortcut};
-use kaleo_core::win::shortcut_keys::KeyHook;
+use kaleo_core::win::shortcut_keys::{self, KeyHook, Pressed};
 use tauri::{AppHandle, Manager};
 use tauri_specta::Event;
 use tracing::{info, warn};
@@ -22,6 +27,36 @@ use crate::ipc::{APPS, FocusApps, KeysTo, KeysToDock};
 static APP: OnceLock<AppHandle> = OnceLock::new();
 /// The keyboard hook, while the dock has the taskbar's shortcuts.
 static KEYS: Mutex<Option<KeyHook>> = Mutex::new(None);
+/// "Use Kaleo's Alt+Tab", as saved.
+static ALT_TAB: AtomicBool = AtomicBool::new(false);
+
+/// The saved "Use Kaleo's Alt+Tab", read at start.
+pub fn configure_alt_tab(on: bool) {
+    ALT_TAB.store(on, Ordering::SeqCst);
+}
+
+/// Whether "Use Kaleo's Alt+Tab" is on.
+pub fn alt_tab_on() -> bool {
+    ALT_TAB.load(Ordering::SeqCst)
+}
+
+/// "Use Kaleo's Alt+Tab" from the dock's menu: applied at once and saved
+/// to settings.json, keeping everything else in it. Main thread.
+pub fn save_alt_tab(on: bool) {
+    ALT_TAB.store(on, Ordering::SeqCst);
+    let hooked = KEYS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .is_some();
+    shortcut_keys::set_alt_tab(on && hooked);
+    if !on {
+        crate::switcher::close_now();
+    }
+    info!(on, "shortcuts: Kaleo's Alt+Tab");
+    crate::settings_write::change("shortcuts: Kaleo's Alt+Tab", move |settings| {
+        settings.shortcuts.alt_tab = on;
+    });
+}
 
 /// Registers the shortcut. Done once, after the dock window exists.
 pub fn start(app: &AppHandle) {
@@ -101,18 +136,27 @@ pub fn take_keys(app: &AppHandle) {
         return;
     }
     let handle = app.clone();
-    *keys = KeyHook::install(move |shortcut| {
+    *keys = KeyHook::install(move |press| {
         let app = handle.clone();
-        let _ = handle.run_on_main_thread(move || pressed(&app, shortcut));
+        let _ = handle.run_on_main_thread(move || match press {
+            Pressed::Shortcut(shortcut) => pressed(&app, shortcut),
+            Pressed::Switch(key) => crate::switcher::key(key),
+        });
     });
     if keys.is_some() {
         info!("shortcuts: Win+1 to Win+0, Win+T and Win+B act on the dock");
+        if alt_tab_on() {
+            shortcut_keys::set_alt_tab(true);
+            info!("shortcuts: Kaleo's Alt+Tab is on");
+        }
     }
 }
 
 /// The taskbar's shortcuts go back to Windows. Before the taskbar is put
 /// back, on every orderly ending.
 pub fn give_back_keys() {
+    shortcut_keys::set_alt_tab(false);
+    crate::switcher::close_now();
     let hook = KEYS
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)

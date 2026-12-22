@@ -35,6 +35,8 @@ pub enum Role {
     Previews,
     /// The tooltip, or an app dragged off the dock.
     Flyout,
+    /// Kaleo's Alt+Tab.
+    Switcher,
 }
 
 impl Role {
@@ -44,6 +46,7 @@ impl Role {
             Self::Panel => "Kaleo Dock Control Center",
             Self::Previews => "Kaleo Dock previews",
             Self::Flyout => "Kaleo Dock tooltip",
+            Self::Switcher => "Kaleo Dock switcher",
         }
     }
 }
@@ -216,6 +219,7 @@ fn hide_now(role: Role) {
         Role::Panel => crate::panel::hide_now(),
         Role::Previews => crate::preview::hide_now(),
         Role::Flyout => crate::flyout::hide_now(),
+        Role::Switcher => crate::switcher::close_now(),
     }
     // In case the popup had already let go of its state.
     release(role);

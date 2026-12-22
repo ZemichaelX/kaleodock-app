@@ -10,12 +10,13 @@
 //! program without administrator rights), so Explorer has them as before.
 
 use std::cell::{Cell, OnceCell};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tracing::{info, warn};
-use windows::Win32::Foundation::{HINSTANCE, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
@@ -23,23 +24,56 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     KEYEVENTF_KEYUP, SendInput, VIRTUAL_KEY, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, GetMessageW, HC_ACTION, HHOOK, KBDLLHOOKSTRUCT, LLKHF_INJECTED, LLKHF_UP, MSG,
-    PM_NOREMOVE, PeekMessageW, PostThreadMessageW, SetWindowsHookExW, UnhookWindowsHookEx,
-    WH_KEYBOARD_LL, WM_QUIT,
+    CallNextHookEx, DispatchMessageW, GetMessageW, HC_ACTION, HHOOK, KBDLLHOOKSTRUCT, KillTimer,
+    LLKHF_INJECTED, LLKHF_UP, MSG, PM_NOREMOVE, PeekMessageW, PostThreadMessageW, SetTimer,
+    SetWindowsHookExW, UnhookWindowsHookEx, WH_KEYBOARD_LL, WM_QUIT,
 };
 
+use crate::alt_tab::{ANSWER_WITHIN, AltKeys, AltVerdict, SwitchKey};
 use crate::shortcuts::{Held, Keys, MASK_KEY, Shortcut, Verdict};
 
 /// Marks the key presses the hook makes itself, so it lets them by.
 const OURS: usize = 0x4B44_4B59; // "KDKY"
 /// How long installing may take before the dock goes on without it.
 const INSTALL_WAIT: Duration = Duration::from_secs(2);
+const VK_TAB: u16 = 0x09;
 
-type OnPress = Box<dyn Fn(Shortcut)>;
+/// What the hook hands on: a taskbar shortcut, or a key for Kaleo's
+/// Alt+Tab switcher.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pressed {
+    Shortcut(Shortcut),
+    Switch(SwitchKey),
+}
+
+type OnPress = Box<dyn Fn(Pressed)>;
+
+/// "Use Kaleo's Alt+Tab" is on. Off, Alt+Tab is never touched.
+static ALT_TAB: AtomicBool = AtomicBool::new(false);
+/// The dock's UI is showing the switcher opened last.
+static SWITCHER_SHOWN: AtomicBool = AtomicBool::new(false);
+
+/// Turns Kaleo's Alt+Tab on or off, from any thread. Off, every key passes
+/// from the next key event on.
+pub fn set_alt_tab(on: bool) {
+    ALT_TAB.store(on, Ordering::SeqCst);
+}
+
+/// The dock's UI is showing the switcher: the hook keeps the keys until
+/// Alt is released. Until this is said, within [`ANSWER_WITHIN`] of the
+/// Tab, Windows is given Alt+Tab.
+pub fn switcher_shown() {
+    SWITCHER_SHOWN.store(true, Ordering::SeqCst);
+}
 
 thread_local! {
     /// The hook thread's view of the keyboard.
     static KEYS: Cell<Keys> = Cell::new(Keys::default());
+    /// The hook thread's view of Alt and the switcher.
+    static ALT: Cell<AltKeys> = Cell::new(AltKeys::default());
+    /// The timer that hands Alt+Tab to Windows if the switcher isn't
+    /// shown in time.
+    static ANSWER_TIMER: Cell<usize> = const { Cell::new(0) };
     /// Where a shortcut goes, set once on the hook thread.
     static ON_PRESS: OnceCell<OnPress> = const { OnceCell::new() };
 }
@@ -56,7 +90,7 @@ impl KeyHook {
     /// Installs the hook on a new thread; each shortcut is handed to
     /// `on_press` there, which must return at once (post it elsewhere).
     /// `None` when Windows refused (logged).
-    pub fn install(on_press: impl Fn(Shortcut) + Send + 'static) -> Option<Self> {
+    pub fn install(on_press: impl Fn(Pressed) + Send + 'static) -> Option<Self> {
         let (tell, told) = mpsc::channel();
         let spawned = std::thread::Builder::new()
             .name("shortcut-keys".into())
@@ -134,10 +168,15 @@ fn run(on_press: OnPress, tell: &mpsc::Sender<Option<(isize, u32)>>) {
     let thread_id = unsafe { GetCurrentThreadId() };
     let _ = tell.send(Some((hook.0 as isize, thread_id)));
     // SAFETY: `msg` is a valid out-pointer; this thread's own queue.
-    while unsafe { GetMessageW(&raw mut msg, None, 0, 0) }.as_bool() {}
-    // Removed while a Windows key is still down after a shortcut: its
-    // release would open Start, so it is masked now.
-    if KEYS.with(Cell::get).needs_mask() {
+    while unsafe { GetMessageW(&raw mut msg, None, 0, 0) }.as_bool() {
+        // The answer timer's WM_TIMER runs its procedure from here.
+        // SAFETY: a message this thread's queue just gave.
+        unsafe { DispatchMessageW(&raw const msg) };
+    }
+    // Removed while a Windows key or Alt is still down after a shortcut or
+    // the switcher: its release would open Start or the window's menu bar,
+    // so it is masked now.
+    if KEYS.with(Cell::get).needs_mask() || ALT.with(Cell::get).needs_mask() {
         mask();
     }
 }
@@ -151,6 +190,9 @@ unsafe extern "system" fn keyboard_proc(code: i32, wparam: WPARAM, lparam: LPARA
         let ours = event.flags.contains(LLKHF_INJECTED) && event.dwExtraInfo == OURS;
         if !ours {
             let up = event.flags.contains(LLKHF_UP);
+            if let Some(result) = alt_tab(event.vkCode, up) {
+                return result;
+            }
             let mut keys = KEYS.with(Cell::get);
             let verdict = keys.key(event.vkCode, up, held);
             KEYS.with(|cell| cell.set(keys));
@@ -158,11 +200,7 @@ unsafe extern "system" fn keyboard_proc(code: i32, wparam: WPARAM, lparam: LPARA
                 Verdict::Pass => {}
                 Verdict::Swallow => return LRESULT(1),
                 Verdict::Take(shortcut) => {
-                    ON_PRESS.with(|cell| {
-                        if let Some(on_press) = cell.get() {
-                            on_press(shortcut);
-                        }
-                    });
+                    press(Pressed::Shortcut(shortcut));
                     return LRESULT(1);
                 }
                 Verdict::MaskThenPass => mask(),
@@ -171,6 +209,106 @@ unsafe extern "system" fn keyboard_proc(code: i32, wparam: WPARAM, lparam: LPARA
     }
     // SAFETY: hands the event on unchanged.
     unsafe { CallNextHookEx(None, code, wparam, lparam) }
+}
+
+/// Hands `pressed` on (it posts it elsewhere and returns at once).
+fn press(pressed: Pressed) {
+    ON_PRESS.with(|cell| {
+        if let Some(on_press) = cell.get() {
+            on_press(pressed);
+        }
+    });
+}
+
+/// Kaleo's Alt+Tab, while it is on: `Some` with the hook's answer for a
+/// key it took, `None` to go on as before.
+fn alt_tab(vk: u32, up: bool) -> Option<LRESULT> {
+    let mut alt = ALT.with(Cell::get);
+    if !ALT_TAB.load(Ordering::SeqCst) {
+        if alt != AltKeys::default() {
+            ALT.with(|cell| cell.set(AltKeys::default()));
+        }
+        return None;
+    }
+    if SWITCHER_SHOWN.load(Ordering::SeqCst) {
+        alt.answered();
+    }
+    let was_open = alt.is_open();
+    let verdict = alt.key(vk, up, Instant::now(), held);
+    ALT.with(|cell| cell.set(alt));
+    if was_open && !alt.is_open() && matches!(verdict, AltVerdict::Pass) {
+        // Unanswered, and seen before the timer: Windows has Alt+Tab now.
+        handed_on(vk == u32::from(VK_TAB) && !up);
+    }
+    match verdict {
+        AltVerdict::Pass => None,
+        AltVerdict::Swallow => Some(LRESULT(1)),
+        AltVerdict::Take(key) => {
+            if matches!(key, SwitchKey::Open { .. }) {
+                SWITCHER_SHOWN.store(false, Ordering::SeqCst);
+                wait_for_answer();
+            }
+            press(Pressed::Switch(key));
+            Some(LRESULT(1))
+        }
+        AltVerdict::TakeMaskThenPass(key) => {
+            stop_waiting();
+            press(Pressed::Switch(key));
+            mask();
+            None
+        }
+        AltVerdict::MaskThenPass => {
+            mask();
+            None
+        }
+    }
+}
+
+/// Starts the timer that gives Alt+Tab to Windows if the switcher isn't
+/// shown within [`ANSWER_WITHIN`].
+fn wait_for_answer() {
+    stop_waiting();
+    let wait = u32::try_from(ANSWER_WITHIN.as_millis()).unwrap_or(250);
+    // SAFETY: a thread timer on the hook thread, whose message loop
+    // dispatches it; `answer_due` ends it.
+    let id = unsafe { SetTimer(None, 0, wait, Some(answer_due)) };
+    ANSWER_TIMER.with(|cell| cell.set(id));
+}
+
+fn stop_waiting() {
+    let id = ANSWER_TIMER.with(|cell| cell.replace(0));
+    if id != 0 {
+        // SAFETY: the thread timer this thread set.
+        let _ = unsafe { KillTimer(None, id) };
+    }
+}
+
+/// [`ANSWER_WITHIN`] after Alt+Tab: unless the switcher is showing, the
+/// Tab goes to Windows (its own switcher opens, Alt still held) and ours
+/// closes.
+unsafe extern "system" fn answer_due(_hwnd: HWND, _msg: u32, _id: usize, _time: u32) {
+    stop_waiting();
+    let mut alt = ALT.with(Cell::get);
+    if SWITCHER_SHOWN.load(Ordering::SeqCst) {
+        alt.answered();
+    }
+    let handed = alt.hand_on();
+    ALT.with(|cell| cell.set(alt));
+    if handed {
+        handed_on(false);
+    }
+}
+
+/// The switcher wasn't shown in time: ours closes and, unless `tab_passes`
+/// (a Tab on its way to Windows now), a Tab is sent so Windows' own
+/// switcher opens while Alt is held.
+fn handed_on(tab_passes: bool) {
+    stop_waiting();
+    warn!("shortcuts: Alt+Tab went to Windows; the switcher wasn't shown in time");
+    press(Pressed::Switch(SwitchKey::Cancel));
+    if !tab_passes {
+        send_keys(VIRTUAL_KEY(VK_TAB));
+    }
 }
 
 /// The keys Windows has down now.
@@ -188,11 +326,16 @@ fn held() -> Held {
 /// Presses and releases the unassigned mask key, marked as ours, so the
 /// Windows key's release that follows doesn't open Start.
 fn mask() {
+    send_keys(VIRTUAL_KEY(MASK_KEY));
+}
+
+/// Presses and releases `vk`, marked as ours so the hook lets it by.
+fn send_keys(vk: VIRTUAL_KEY) {
     let key = |flags: KEYBD_EVENT_FLAGS| INPUT {
         r#type: INPUT_KEYBOARD,
         Anonymous: INPUT_0 {
             ki: KEYBDINPUT {
-                wVk: VIRTUAL_KEY(MASK_KEY),
+                wVk: vk,
                 dwFlags: flags,
                 dwExtraInfo: OURS,
                 ..Default::default()
@@ -208,6 +351,6 @@ fn mask() {
         )
     };
     if sent != 2 {
-        warn!("shortcuts: Windows refused the mask key; Start may open");
+        warn!(vk = vk.0, "shortcuts: Windows refused a key the hook sent");
     }
 }

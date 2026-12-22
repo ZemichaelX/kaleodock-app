@@ -1,7 +1,8 @@
-import { useId } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import type { Ref } from "react";
 import { Icon } from "../design/Icon";
 import { lookAttributes } from "../design/look";
-import type { GlassLook } from "../ipc/core";
+import type { GlassLook, SwitcherCore, SwitcherView } from "../ipc/core";
 import "./Switcher.css";
 
 /** A window in the switcher: its title, its app, and the app's icon. */
@@ -23,6 +24,7 @@ export interface SwitcherProps {
   /** How many windows are open, filtered or not. */
   total: number;
   look: GlassLook;
+  ref?: Ref<HTMLElement>;
 }
 
 /**
@@ -31,12 +33,13 @@ export interface SwitcherProps {
  * reads the keys, so this page only shows what it is told. Narrator reads
  * it as a list box whose chosen option is named.
  */
-export function Switcher({ windows, selected, filter, total, look }: SwitcherProps) {
+export function Switcher({ windows, selected, filter, total, look, ref }: SwitcherProps) {
   const ids = useId();
   const optionId = (at: number) => `${ids}-${String(at)}`;
   const chosen = windows[selected];
   return (
     <section
+      ref={ref}
       className="switcher kd-glass"
       role="dialog"
       aria-label="Switch windows"
@@ -93,5 +96,78 @@ export function Switcher({ windows, selected, filter, total, look }: SwitcherPro
         </p>
       ) : null}
     </section>
+  );
+}
+
+/** The switcher from the core, and the latest one only. */
+function useSwitcher(core: SwitcherCore): SwitcherView | null {
+  const [view, setView] = useState<SwitcherView | null>(null);
+  useEffect(() => {
+    let active = true;
+    let heard = false;
+    let stop: (() => void) | undefined;
+    void core
+      .onSwitcher((next) => {
+        heard = true;
+        if (active) setView(next);
+      })
+      .then((unlisten) => {
+        if (active) stop = unlisten;
+        else unlisten();
+      });
+    void core.getSwitcher().then((current) => {
+      if (active && !heard) setView(current);
+    });
+    return () => {
+      active = false;
+      stop?.();
+    };
+  }, [core]);
+  return view;
+}
+
+/**
+ * The switcher in the popups' window: each view is laid out, measured in
+ * whole pixels and reported, and the core then sizes, places and shows the
+ * window (src-tauri/src/switcher.rs). Only then does the dock keep the
+ * keys; until it does, Alt+Tab is Windows'.
+ */
+export function SwitcherPopup({ core }: { core: SwitcherCore }) {
+  const view = useSwitcher(core);
+  const rootRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    if (!view) return;
+    let first = 0;
+    let second = 0;
+    const element = rootRef.current;
+    if (!element) return;
+    const box = element.getBoundingClientRect();
+    const width = Math.ceil(box.width);
+    const height = Math.ceil(box.height);
+    first = requestAnimationFrame(() => {
+      second = requestAnimationFrame(() => {
+        void core.switcherDrawn(view.seq, width, height);
+      });
+    });
+    return () => {
+      cancelAnimationFrame(first);
+      cancelAnimationFrame(second);
+    };
+  }, [core, view]);
+
+  if (!view) return null;
+  const windows = view.windows.map(({ id, title, app, icon }) =>
+    icon ? { id, title, app, icon } : { id, title, app },
+  );
+  return (
+    <Switcher
+      ref={rootRef}
+      windows={windows}
+      selected={view.selected}
+      filter={view.filter}
+      total={view.total}
+      look={view.look}
+    />
   );
 }

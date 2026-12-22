@@ -17,7 +17,8 @@
 # seconds switched on and off from its menu; Control Center; and the
 # Hidden icons flyout holding a test app's tray icon, at both scales over
 # both wallpapers; Start search (empty, typing, keyboard selection, several
-# windows, no results, a calculation) likewise; and the desktop widgets.
+# windows, no results, a calculation) likewise; Kaleo's Alt+Tab switcher
+# (default, filtering, no match) likewise; and the desktop widgets.
 # Each shot goes into the log as KALEO_SHOT lines, named
 # <scale>-<tone>-<part>. Also checks what a screenshot can: menus and
 # previews are fully on screen and clear of the dock, every popup has the
@@ -2205,6 +2206,85 @@ function Test-Search {
     Set-DisplayScale 100
 }
 
+# --- Kaleo's Alt+Tab -------------------------------------------------------
+
+# Kaleo's Alt+Tab switcher (Figma 689:64838), turned on in settings.json,
+# at 100% and 125% over both wallpapers: Default (Alt held after Tab, over
+# three Notepads), Filtering ("note" typed) and No match ("qwzx"). Each is
+# closed with Esc before Alt is let go, so nothing switches.
+function Get-SwitcherHwnd { [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock switcher') }
+
+function Open-Switcher([string]$What) {
+    $since = Get-LogLength
+    [KaleoCi.Design]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero)
+    Send-Keys ([byte[]](0x09))
+    Wait-Until -TimeoutMs 5000 -What "the switcher for $What" -Condition {
+        (Read-LogSince $since) -match 'shortcuts: Alt\+Tab shown'
+    } | Out-Null
+}
+
+function Close-Switcher {
+    Send-Keys ([byte[]](0x1B))
+    [KaleoCi.Design]::keybd_event(0x12, 0, 2, [UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 300
+}
+
+function Save-Switcher([string]$Name) {
+    # Each key redraws the cards: let them and their icons land.
+    Start-Sleep -Milliseconds 600
+    Save-Popup (Get-SwitcherHwnd) $Name
+}
+
+function Test-Switcher {
+    $file = Join-Path $script:DataDir 'settings.json'
+    $was = Get-Content $file -Raw
+    $settings = $was | ConvertFrom-Json
+    $settings | Add-Member -NotePropertyName shortcuts -NotePropertyValue ([pscustomobject]@{ altTab = $true }) -Force
+    Set-Content -Path $file -Value ($settings | ConvertTo-Json -Depth 8) -Encoding utf8NoBOM
+    try {
+        foreach ($tone in 'light', 'dark') {
+            Set-Tone $tone
+            foreach ($percent in 100, 125) {
+                Set-DisplayScale $percent
+                $script:prefix = "$percent-$tone-switcher"
+                Write-Host "== Alt+Tab switcher at $percent%, $tone"
+                $at = Get-LogLength
+                $run = Start-Dock $dock
+                $notepads = @()
+                try {
+                    $dpi = [int]($percent * 96 / 100)
+                    Wait-Until -TimeoutMs 15000 -What "display scale $percent%" -Condition { [KaleoCi.Native]::GetDpiForWindow((Get-DockHwnd)) -eq $dpi } | Out-Null
+                    Wait-Until -TimeoutMs 10000 -What "Kaleo's Alt+Tab on" -Condition { (Read-LogSince $at) -match "shortcuts: Kaleo's Alt\+Tab is on" } | Out-Null
+                    Wait-Until -TimeoutMs 10000 -What 'tooltips ready' -Condition { (Read-LogSince $at) -match 'tooltips ready' } | Out-Null
+                    $notepads = 1..3 | ForEach-Object { Start-Process notepad -PassThru }
+                    [void](Wait-Button '^Notepad, 3 windows')
+                    try {
+                        Open-Switcher 'the default state'
+                        Save-Switcher 'a-default'
+                        Send-Text 'note'
+                        Save-Switcher 'b-filtering'
+                    } finally { Close-Switcher }
+                    try {
+                        Open-Switcher 'no match'
+                        Send-Text 'qwzx'
+                        Save-Switcher 'c-no-match'
+                    } finally { Close-Switcher }
+                } catch {
+                    Assert $false "$script:prefix $($_.Exception.Message)"
+                    (Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'shortcuts|switcher|WARN' } | Select-Object -Last 12 | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+                } finally {
+                    $notepads | Stop-Process -Force -ErrorAction SilentlyContinue
+                    Move-Pointer 0 0
+                    Stop-Dock $dock $run.Process
+                }
+            }
+        }
+    } finally {
+        Set-Content -Path $file -Value $was -Encoding utf8NoBOM -NoNewline
+        Set-DisplayScale 100
+    }
+}
+
 # --- Shots -----------------------------------------------------------------
 
 Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
@@ -2398,6 +2478,7 @@ try {
     Test-ControlCenter
     Test-HiddenIcons
     Test-Search
+    Test-Switcher
     Test-Widgets
     Test-License
     # Every popup shown over the busy wallpapers kept its ink at 4.5:1 over

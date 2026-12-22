@@ -168,6 +168,25 @@ impl AltKeys {
         }
     }
 
+    /// The dock's UI didn't show the switcher in time: from now until Alt
+    /// is released Windows has Alt+Tab. Whether it was waiting, so the
+    /// caller hands the Tab to Windows and closes the switcher.
+    pub fn hand_on(&mut self) -> bool {
+        if !matches!(
+            self.phase,
+            Phase::Open {
+                answered: false,
+                ..
+            }
+        ) {
+            return false;
+        }
+        self.phase = Phase::HandedOn;
+        self.used = false;
+        self.taken = 0;
+        true
+    }
+
     /// Whether the switcher is open.
     #[must_use]
     pub fn is_open(self) -> bool {
@@ -549,6 +568,22 @@ mod tests {
         assert_eq!(keys.key(VK_TAB, true, late, || ALT), AltVerdict::Pass);
         // Windows' switcher is up: Alt's release goes to it as it is.
         assert_eq!(up(&mut keys, VK_LMENU), AltVerdict::Pass);
+    }
+
+    #[test]
+    fn handing_on_gives_windows_the_rest() {
+        let mut keys = AltKeys::default();
+        down(&mut keys, VK_LMENU);
+        assert!(matches!(down(&mut keys, VK_TAB), AltVerdict::Take(_)));
+        assert!(keys.hand_on());
+        assert!(!keys.hand_on());
+        assert_eq!(up(&mut keys, VK_TAB), AltVerdict::Pass);
+        assert_eq!(down(&mut keys, VK_TAB), AltVerdict::Pass);
+        assert_eq!(up(&mut keys, VK_LMENU), AltVerdict::Pass);
+        let mut shown = AltKeys::default();
+        opened(&mut shown);
+        assert!(!shown.hand_on());
+        assert!(shown.is_open());
     }
 
     #[test]

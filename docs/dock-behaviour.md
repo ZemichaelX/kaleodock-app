@@ -277,6 +277,20 @@ Notes, row by row:
   The hook goes before the taskbar comes back on every orderly ending;
   any other ending ends the process, which removes it. Nothing in Windows
   is changed.
+- Kaleo's Alt+Tab is opt-in: "Use Kaleo's Alt+Tab" in the dock's menu,
+  off by default. Off, the hook never touches Alt+Tab. On, Alt held and
+  Tab shows the switcher (Figma 689:64838) centred on the dock's screen:
+  the open windows the dock knows, most recent first, the second one
+  chosen. Tab moves on, Shift+Tab and the arrows move back and forth,
+  letters and digits filter ("No windows match" when nothing does),
+  Backspace widens the filter, Esc closes it with nothing changed, and
+  letting go of Alt brings the chosen window forward. Alt+Tab let go
+  within 150 ms shows nothing and switches straight to the previous
+  window. If the switcher isn't on screen 250 ms after the Tab, the dock
+  sends Windows a Tab and Windows' own switcher opens instead. Alt's
+  release after the switcher is masked like the Windows key's, so no
+  menu bar opens. Given back with the other shortcuts. Scenarios
+  `alt-tab-off` and `alt-tab-on`.
 
 ## App menu (right-click)
 

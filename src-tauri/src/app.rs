@@ -167,6 +167,7 @@ pub fn run() -> ExitCode {
     // stays, and only the license window opens (`license::start`).
     crate::license::load();
     crate::keep_awake::configure(settings.keep_awake);
+    crate::shortcut::configure_alt_tab(settings.shortcuts.alt_tab);
     match build_and_run(
         &taskbar,
         settings.dock,
@@ -270,6 +271,7 @@ fn build_and_run(
             crate::search::attach(app.handle());
             crate::icon_drag::attach(app.handle());
             crate::flyout::attach(app.handle());
+            crate::switcher::attach(app.handle());
             crate::solid::start();
             crate::tone::start(app.handle());
             crate::tray::start(app.handle(), dock_settings);

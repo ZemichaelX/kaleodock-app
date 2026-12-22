@@ -16,6 +16,7 @@ import {
   tauriMenuCore,
   tauriPreviewCore,
   tauriSearchCore,
+  tauriSwitcherCore,
   tauriSolid,
   tauriTray,
   tauriWidgetsCore,
@@ -23,6 +24,7 @@ import {
 import { Menu } from "./menu/Menu";
 import { Previews } from "./preview/Previews";
 import { Search } from "./search/Search";
+import { SwitcherPopup } from "./switcher/Switcher";
 import { followSolid } from "./styles/solid";
 import { Desktop } from "./widgets/Desktop";
 import "./styles/tokens.css";
@@ -79,6 +81,7 @@ function surface() {
         <Flyout core={tauriFlyoutCore} />
         <Panel core={tauriControlCore} />
         <Search core={tauriSearchCore} />
+        <SwitcherPopup core={tauriSwitcherCore} />
       </>
     );
   }
