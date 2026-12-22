@@ -167,6 +167,24 @@ pub fn outside(frame: Rect, parts: &[Rect]) -> Vec<Rect> {
     left
 }
 
+/// The surface's `parts` as spans across the screen: each run of parts
+/// that touch or overlap from left to right, as (left, right). One span is
+/// one capsule; two are a split, with the gap between them. For the log:
+/// CI aims at the gap (scripts/ci/island-pointer.ps1).
+#[must_use]
+pub fn spans(parts: &[Rect]) -> Vec<(i32, i32)> {
+    let mut edges: Vec<(i32, i32)> = parts.iter().map(|part| (part.left, part.right)).collect();
+    edges.sort_unstable();
+    let mut spans: Vec<(i32, i32)> = Vec::new();
+    for (left, right) in edges {
+        match spans.last_mut() {
+            Some(last) if left <= last.1 => last.1 = last.1.max(right),
+            _ => spans.push((left, right)),
+        }
+    }
+    spans
+}
+
 /// `rect` without `hole`: up to four rectangles (above, below, left of and
 /// right of the hole).
 fn without(rect: Rect, hole: &Rect) -> Vec<Rect> {
@@ -449,6 +467,31 @@ mod tests {
         assert_eq!(
             pointer.placed(frame, moved.clone(), ON),
             Hold::Watching(moved)
+        );
+    }
+
+    #[test]
+    fn a_split_surface_is_two_spans_with_the_gap_between() {
+        assert!(spans(&[]).is_empty());
+        // One capsule, cut into rows.
+        let one = [
+            rect(904, 16, 1096, 18),
+            rect(900, 18, 1100, 58),
+            rect(904, 58, 1096, 60),
+        ];
+        assert_eq!(spans(&one), vec![(900, 1100)]);
+        // Two, six pixels apart, given in any order.
+        let two = [
+            rect(1006, 16, 1200, 60),
+            rect(804, 18, 996, 58),
+            rect(800, 20, 1000, 56),
+            rect(1010, 18, 1196, 58),
+        ];
+        assert_eq!(spans(&two), vec![(800, 1000), (1006, 1200)]);
+        // Parts that only touch are one span.
+        assert_eq!(
+            spans(&[rect(0, 0, 10, 4), rect(10, 0, 20, 4)]),
+            vec![(0, 20)]
         );
     }
 

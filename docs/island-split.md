@@ -34,3 +34,7 @@ In Chromium with a fake core: split and three live in both tones, music with Do 
 - With three or more live, the pill shows the most urgent one (the order in docs/island-2.md, section 2). Section 3 says "the newest". The urgent one keeps an event about to start on top.
 - Hovering a split opens the panel. The spec says so for three or more and says nothing for two. The panel has both states with their controls.
 - Do Not Disturb counts as live, so music with Do Not Disturb on is a split.
+
+## The gap, checked on Windows
+
+The 6 px between the two capsules is not the Island's: a press there must reach the window behind. The core guards it like the rest of the Island's window (docs/island-hover.md). The full tier's "Island pointer" job checks it on a real desktop with `-Gap` (the patch in the PR's description adds it to `scripts/ci/island-pointer.ps1`): at rest, as the pointer passes from a capsule into the gap, and the same with the core deaf to the page. The core logs where the capsules are when that changes (`island: surface spans=[...]`), which is what the script aims by. Like the rest of that script it is written blind and has not run.

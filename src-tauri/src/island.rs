@@ -27,7 +27,7 @@
 use std::cell::RefCell;
 
 use kaleo_core::appbar::Rect;
-use kaleo_core::island::{Hold, Part, Pointer, Sensed, Sensor, meeting_link, on_screen};
+use kaleo_core::island::{Hold, Part, Pointer, Sensed, Sensor, meeting_link, on_screen, spans};
 use kaleo_core::win::{apps::shell, monitor, popup};
 use tauri::webview::PageLoadEvent;
 use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize};
@@ -85,6 +85,8 @@ struct State {
         reason = "read by on_deactivate once the lead gives the page a way to open the panel (docs/island-panel.md)"
     )]
     closed: Option<fn(&AppHandle)>,
+    /// The surface's capsules across the screen, as last logged.
+    spans: Vec<(i32, i32)>,
 }
 
 /// Who has the keyboard while the panel is open.
@@ -239,6 +241,13 @@ pub fn hit(parts: Vec<Part>, inside: bool) {
         let (left, top, width, height) = state.frame?;
         let on = on_screen(&parts, left, top, width, height);
         state.parts = parts;
+        // Where the capsules are across the screen, said when it changes
+        // (a new state, a split, a merge): rare, and what CI aims by.
+        let across = spans(&on);
+        if across != state.spans {
+            info!(spans = ?across, "island: surface");
+            state.spans = across;
+        }
         Some((app, state.pointer.hit(on, inside, at)))
     })
     .flatten() else {
