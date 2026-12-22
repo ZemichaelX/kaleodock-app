@@ -10,6 +10,7 @@ import {
   tauriDockWidgetsCore,
   tauriFlyoutCore,
   tauriIslandCore,
+  tauriToastCore,
   tauriLicenseCore,
   tauriMenuCore,
   tauriPreviewCore,
@@ -37,6 +38,10 @@ const LicenseWindow = lazy(async () => ({ default: (await import("./license/Lice
 const Desktop = lazy(async () => ({ default: (await import("./widgets/Desktop")).Desktop }));
 // The Island is a window of its own: only that window loads its page.
 const Island = lazy(async () => ({ default: (await import("./island/Island")).Island }));
+// The toast is a window of its own too.
+const ToastWindow = lazy(async () => ({
+  default: (await import("./notifications/ToastWindow")).ToastWindow,
+}));
 
 // No browser menus anywhere: right-click is ours.
 document.addEventListener("contextmenu", (event) => {
@@ -55,6 +60,8 @@ const popups = query.get("view") === "popup";
 const widgets = query.get("view") === "widgets";
 // The Island's window, warm from start-up (src-tauri/src/island.rs).
 const island = query.get("view") === "island";
+// The toast's window, warm from start-up (src-tauri/src/notifications.rs).
+const toast = query.get("view") === "toast";
 // The license window, made when it is wanted (src-tauri/src/license.rs).
 const license = query.get("view") === "license";
 // The Settings window, made when it is opened
@@ -82,6 +89,9 @@ function surface() {
   }
   if (island) {
     return <Island core={tauriIslandCore} />;
+  }
+  if (toast) {
+    return <ToastWindow core={tauriToastCore} />;
   }
   if (widgets) {
     return <Desktop core={tauriWidgetsCore} />;

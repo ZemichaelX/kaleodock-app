@@ -289,6 +289,26 @@ export const commands = {
 	 *  app. Only a plain `https://` address is opened.
 	 */
 	islandOpenLink: (link: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("island_open_link", { link }, options),
+	/**  The toast that shows now, for its page when it loads. */
+	toastNow: (options?: InvokeOptions) => __TAURI_INVOKE<ToastNote | null>("toast_now", undefined, options),
+	/**
+	 *  The toast's page says where the toast's box is in its window (none
+	 *  while no toast shows; `resting` with none: nothing is drawn any more).
+	 *  The sensor takes the pointer only there, and the window shows only
+	 *  while there is something drawn.
+	 */
+	toastHit: (parts: PxRect[], resting: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("toast_hit", { parts, resting }, options),
+	/**  One of the toast's buttons was pressed. */
+	toastAction: (id: number, action: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("toast_action", { id, action }, options),
+	/**  The toast's time ran out, or it was closed. */
+	toastDone: (options?: InvokeOptions) => __TAURI_INVOKE<void>("toast_done", undefined, options),
+	/**  The toast's notification is dismissed (its own Dismiss button). */
+	toastDismiss: (id: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("toast_dismiss", { id }, options),
+	/**
+	 *  Esc on the toast while it has the keyboard: the keyboard goes back to
+	 *  the app that had it.
+	 */
+	toastLeave: (options?: InvokeOptions) => __TAURI_INVOKE<void>("toast_leave", undefined, options),
 	/**
 	 *  Minutes until the battery is full at the rate it charges now, for the
 	 *  Island's Charging state; `None` while not charging or unknown (the rate
@@ -748,6 +768,7 @@ export const events = {
 	licenseChanged: makeEvent<LicenseChanged_Serialize, LicenseChanged_Deserialize>("license-changed"),
 	menuChanged: makeEvent<MenuChanged_Serialize, MenuChanged_Deserialize>("menu-changed"),
 	netlifyAccountChanged: makeEvent<NetlifyAccountChanged_Serialize, NetlifyAccountChanged_Deserialize>("netlify-account-changed"),
+	notificationToast: makeEvent<NotificationToast_Serialize, NotificationToast_Deserialize>("notification-toast"),
 	nowPlayingChanged: makeEvent<NowPlayingChanged_Serialize, NowPlayingChanged_Deserialize>("now-playing-changed"),
 	obsAccountChanged: makeEvent<ObsAccountChanged_Serialize, ObsAccountChanged_Deserialize>("obs-account-changed"),
 	panelChanged: makeEvent<PanelChanged_Serialize, PanelChanged_Deserialize>("panel-changed"),
@@ -757,6 +778,7 @@ export const events = {
 	settingsChanged: makeEvent<SettingsChanged, SettingsChanged>("settings-changed"),
 	solidChanged: makeEvent<SolidChanged, SolidChanged>("solid-changed"),
 	switcherChanged: makeEvent<SwitcherChanged_Serialize, SwitcherChanged_Deserialize>("switcher-changed"),
+	toastInput: makeEvent<ToastInput, ToastInput>("toast-input"),
 	trayChanged: makeEvent<TrayChanged_Serialize, TrayChanged_Deserialize>("tray-changed"),
 	trayIconsChanged: makeEvent<TrayIconsChanged_Serialize, TrayIconsChanged_Deserialize>("tray-icons-changed"),
 	updateChanged: makeEvent<UpdateChanged_Serialize, UpdateChanged_Deserialize>("update-changed"),
@@ -2979,6 +3001,15 @@ export type NetlifyAccountChanged_Deserialize = KeyAccount_Deserialize;
 /**  The Netlify sign-in moved on. */
 export type NetlifyAccountChanged_Serialize = KeyAccount_Serialize;
 
+/**  The toast to show in the toast's window, or none. */
+export type NotificationToast = NotificationToast_Serialize | NotificationToast_Deserialize;
+
+/**  The toast to show in the toast's window, or none. */
+export type NotificationToast_Deserialize = ToastNote | null;
+
+/**  The toast to show in the toast's window, or none. */
+export type NotificationToast_Serialize = ToastNote | null;
+
 /**  Something changed in what is playing: `None` is nothing. */
 export type NowPlayingChanged = NowPlayingChanged_Serialize | NowPlayingChanged_Deserialize;
 
@@ -3973,6 +4004,45 @@ export type TimesView = {
 	from: number | null,
 	to: number | null,
 };
+
+export type ToastAction = {
+	label: string,
+	id: string,
+};
+
+/**
+ *  What the pointer did on the toast. Its window never takes the pointer:
+ *  a sensor cut to the toast does, as for the Island.
+ */
+export type ToastInput = IslandInput;
+
+/**  One of Kaleo's own notifications, as its toast shows it. */
+export type ToastNote = {
+	id: number,
+	source: ToastSource,
+	title: string,
+	body: string,
+	/**  When it was posted (for an alarm: when it was set for), ms since 1970. */
+	atMs: number | null,
+	actions: ToastAction[],
+	/**
+	 *  Its toast has no time of its own and no close (an alarm that
+	 *  rings, alarms that were missed).
+	 */
+	stays: boolean,
+	/**  Alarms that were missed, for the page to list with their times. */
+	rows: ToastRow[],
+};
+
+/**  One alarm in a "missed" toast. */
+export type ToastRow = {
+	/**  What it is called; may be empty. */
+	label: string,
+	/**  When it was set for, ms since 1970. */
+	atMs: number | null,
+};
+
+export type ToastSource = "timer" | "focus" | "shelf" | "moment" | "trial" | "alarm";
 
 /**  Something a tile shows changed: the whole tray again. */
 export type TrayChanged = TrayChanged_Serialize | TrayChanged_Deserialize;

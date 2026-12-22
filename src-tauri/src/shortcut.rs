@@ -1,5 +1,7 @@
 //! The keyboard shortcut that takes focus to the dock (Win+Alt+D, or
-//! Ctrl+Win+Alt+D where Windows keeps Win+Alt+D for its clock): the dock
+//! Ctrl+Win+Alt+D where Windows keeps Win+Alt+D for its clock). While a
+//! toast shows, the first press takes focus to the toast instead and the
+//! next goes on to the dock. Otherwise the dock
 //! comes to the front and focus lands on the app in front, else the first
 //! app, so the arrow keys and Enter work at once.
 //!
@@ -75,7 +77,17 @@ pub fn start(app: &AppHandle) {
             return;
         }
         let app = handle.clone();
-        let _ = handle.run_on_main_thread(move || focus_dock(&app));
+        let _ = handle.run_on_main_thread(move || {
+            // A toast that shows gets the first press, so it can be
+            // answered from the keyboard (Esc gives the keyboard back);
+            // pressed again, the shortcut goes on to the dock
+            // (`kaleo_core::notifications::ToastKeys`, with its test).
+            if crate::notifications::keys().takes_shortcut() && crate::notifications::focus() {
+                info!("shortcut: toast focused");
+                return;
+            }
+            focus_dock(&app);
+        });
     });
     if let Some(shortcut) = got {
         info!(shortcut = shortcut.label, "shortcut: focuses the dock");

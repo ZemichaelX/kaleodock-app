@@ -817,6 +817,7 @@ impl DockController {
             ShellEvent::FullscreenApp(open) => {
                 self.fullscreen = open;
                 crate::island::fullscreen(open);
+                crate::notifications::fullscreen(open);
                 crate::recycle::sight_changed(&self.app, Change::Fullscreen(open));
                 crate::widgets::sight_changed(Change::Fullscreen(open));
                 if let Some(appbar) = &self.appbar {
@@ -1011,11 +1012,12 @@ impl DockController {
         self.publish(&placed, window, 0);
     }
 
-    /// Gives the widgets and the Island the work area.
+    /// Gives the widgets, the Island and the toast the work area.
     fn tell_area(&mut self, area: Rect, placed: &Placed) {
         self.area = Some(area);
         crate::widgets::area_changed(area, placed.scale);
         crate::island::area_changed(area, placed.glass, placed.scale);
+        crate::notifications::area_changed(area, placed.glass, placed.scale);
     }
 
     /// Looks at the work area once Windows has finished changing it.

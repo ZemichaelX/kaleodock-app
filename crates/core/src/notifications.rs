@@ -1,0 +1,1097 @@
+//! Notifications in v1 (docs/decisions.md, docs/research-system-features.md,
+//! section 3; Figma "Notification list" 463:27651 and "Toast" 463:27394).
+//!
+//! Two sources, one list:
+//! - **Windows' own.** Read when the bell's list opens, and only with the
+//!   user's notification access on. Kaleo never changes that switch, never
+//!   keeps what it read once the list has closed, and shows no toast for
+//!   them (Windows shows its own).
+//! - **Kaleo's own**: a timer that ended, a Focus round, the File shelf, a
+//!   Smart moment. Each shows as a toast from the dock's end and stays in
+//!   the list until dismissed. While it is quiet (Do Not Disturb, quiet
+//!   hours) a new one waits in the list without a toast.
+//!
+//! This file is the rule, with no Windows in it, so it is tested on any
+//! OS. Nothing here leaves the PC and nothing is written to disk: Kaleo's
+//! own notifications live as long as the dock runs.
+
+use std::collections::VecDeque;
+
+use serde::{Deserialize, Serialize};
+
+/// A toast shows this long, unless the pointer keeps it open (Figma's
+/// progress line runs out in this time).
+pub const TOAST_MS: u64 = 6000;
+/// Kaleo keeps at most this many of its own notifications: the oldest go.
+pub const KEPT: usize = 50;
+/// At most this many of Windows' are listed.
+pub const LISTED: usize = 100;
+
+/// What a Kaleo notification is about. Its name heads its group in the
+/// list and its toast.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Source {
+    Timer,
+    Focus,
+    Shelf,
+    Moment,
+    Trial,
+    /// An Alarm widget's alarm that rings now. Never in the list: its
+    /// toast is there while it rings and gone when it stops.
+    Alarm,
+}
+
+impl Source {
+    /// The words that head its group and its toast.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Timer => "Timer",
+            Self::Focus => "Focus",
+            Self::Shelf => "File shelf",
+            Self::Moment => "Smart moments",
+            Self::Trial => "Kaleo Dock",
+            Self::Alarm => "Alarm",
+        }
+    }
+}
+
+/// One of a toast's two buttons: what it says and what the app does when
+/// it is pressed (a word the sender understands, sent back to it).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Action {
+    pub label: String,
+    pub id: String,
+}
+
+/// One of Kaleo's own notifications.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Note {
+    /// Kaleo's own number for it, never reused while the dock runs.
+    pub id: u64,
+    pub source: Source,
+    pub title: String,
+    pub body: String,
+    /// When it was posted, ms since 1970.
+    pub at_ms: u64,
+    /// At most two (Figma's toast has two buttons).
+    pub actions: Vec<Action>,
+    /// Its toast has no time of its own and no close: it stays until what
+    /// it is about ends (an alarm that rings) or it is dismissed (alarms
+    /// that were missed).
+    pub stays: bool,
+    /// Alarms that were missed, for the page to list with their times in
+    /// the user's own way of writing them. Empty for every other toast.
+    pub rows: Vec<Row>,
+}
+
+/// One alarm in a "missed" toast: what it is called (may be empty) and
+/// when it was set for, ms since 1970.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Row {
+    pub label: String,
+    pub at_ms: u64,
+}
+
+/// An alarm that rings now, as the Alarm widgets' core gives it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ringing {
+    /// Whose alarm it is.
+    pub widget: u32,
+    /// What the user called it; may be empty. For the screen, never the log.
+    pub name: String,
+    /// When it was set for, ms since 1970.
+    pub at_ms: u64,
+}
+
+/// What an alarm's toast answers with.
+pub const SNOOZE: &str = "snooze";
+pub const STOP: &str = "stop";
+/// What a toast's Dismiss answers with.
+pub const DISMISS: &str = "dismiss";
+
+/// One of Windows' notifications, as the listener gives it. Never stored.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WindowsNote {
+    /// Windows' id, for removing it.
+    pub id: u32,
+    /// The app's display name.
+    pub app: String,
+    pub title: String,
+    pub body: String,
+    pub at_ms: u64,
+}
+
+/// Whether Windows lets Kaleo read its notifications.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Access {
+    /// The user's switch is on.
+    Allowed,
+    /// It is off (or Windows refused): the list says so, with a button to
+    /// the Settings page. Kaleo's own still show.
+    Denied,
+}
+
+/// One line of the list.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Item {
+    /// What to send back to dismiss it.
+    pub key: ItemKey,
+    pub title: String,
+    pub body: String,
+    /// "now", "2 min", "1 h", "3 d".
+    pub age: String,
+}
+
+/// Which notification a line is: one of Kaleo's or one of Windows'.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", tag = "from", content = "id")]
+pub enum ItemKey {
+    Kaleo(u64),
+    Windows(u32),
+}
+
+/// An app's notifications, newest first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Group {
+    /// The app's name, or a Kaleo source's.
+    pub app: String,
+    /// One of Kaleo's sources: the page draws its Kitset icon. `None` for
+    /// a Windows app.
+    pub source: Option<Source>,
+    pub items: Vec<Item>,
+}
+
+/// The bell's list, as the page draws it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ListView {
+    pub access: Access,
+    /// Do Not Disturb is on: new ones wait here without a toast.
+    pub quiet: bool,
+    /// Groups, the one with the newest notification first.
+    pub groups: Vec<Group>,
+}
+
+/// The bell on the tray (Figma "Tray notifications" 463:27308).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Bell {
+    None,
+    /// Kaleo posted something since the list was last open.
+    Unread,
+    DoNotDisturb,
+}
+
+/// Windows' notification listener, as the list uses it. The app gives the
+/// notifications module one (`kaleo_core::win::notifications`); tests give
+/// a fake. Every call may take a moment and is made off the UI thread.
+pub trait Listener: Send + Sync {
+    /// Whether the user's notification access switch is on, read each
+    /// time: the user can change it in Settings at any moment.
+    fn access(&self) -> Access;
+    /// Windows' notifications as they are now. Empty when access is off
+    /// or Windows refuses.
+    fn read(&self) -> Vec<WindowsNote>;
+    /// Removes one from Windows' own list, as its close button there does.
+    fn remove(&self, id: u32);
+    /// Removes all of them, as Windows' own "Clear all" does.
+    fn clear(&self);
+}
+
+/// How long ago `at_ms` was at `now_ms`, in the list's short words.
+#[must_use]
+pub fn age(at_ms: u64, now_ms: u64) -> String {
+    let minutes = now_ms.saturating_sub(at_ms) / 60_000;
+    match minutes {
+        0 => "now".to_owned(),
+        1..=59 => format!("{minutes} min"),
+        60..=1439 => format!("{} h", minutes / 60),
+        _ => format!("{} d", minutes / 1440),
+    }
+}
+
+/// Text from another app, made safe to show in one line of ours: control
+/// characters become spaces, runs of space become one, and it is cut at
+/// `max` characters. What an app puts in a notification is not trusted to
+/// be short or plain.
+#[must_use]
+pub fn plain(text: &str, max: usize) -> String {
+    let mut out = String::new();
+    let mut space = false;
+    for c in text.chars() {
+        if c.is_whitespace() || c.is_control() {
+            space = !out.is_empty();
+            continue;
+        }
+        if space {
+            out.push(' ');
+            space = false;
+        }
+        out.push(c);
+        if out.chars().count() >= max {
+            break;
+        }
+    }
+    out
+}
+
+/// What the toast has to do with the keyboard, for the shortcut that
+/// sends the keyboard to the dock.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ToastKeys {
+    /// No toast shows.
+    None,
+    /// A toast shows, and the keyboard is elsewhere.
+    Shown,
+    /// A toast shows and has the keyboard.
+    Held,
+}
+
+impl ToastKeys {
+    /// Whether the dock's shortcut sends the keyboard to the toast. A
+    /// toast that shows gets the first press, so it can be answered from
+    /// the keyboard; pressed again, with the keyboard on the toast, the
+    /// shortcut goes on to the dock. With no toast it is the dock's, as
+    /// it always was.
+    #[must_use]
+    pub const fn takes_shortcut(self) -> bool {
+        matches!(self, Self::Shown)
+    }
+}
+
+/// What the store wants done after a change.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Toast {
+    /// Show this one (in place of any showing).
+    Show(Note),
+    /// Take the toast away.
+    Hide,
+    /// Leave the toast as it is.
+    Keep,
+}
+
+/// Kaleo's own notifications, and the one toast that shows.
+#[derive(Debug)]
+pub struct Store {
+    /// Newest last.
+    notes: VecDeque<Note>,
+    next: u64,
+    /// The newest id seen when the list was last open.
+    seen: u64,
+    /// The toast on screen, and those waiting behind it (oldest first).
+    showing: Option<u64>,
+    waiting: VecDeque<u64>,
+    quiet: bool,
+    /// The alarm whose toast shows: its widget, when it was set for, and
+    /// its toast. It shows over any other, and through quiet.
+    alarm: Option<(u32, u64, Note)>,
+    /// The alarms that rang out unanswered, and their one toast. It shows
+    /// under an alarm that rings and over any other, through quiet, and
+    /// stays until it is dismissed.
+    missed: Option<(Vec<Ringing>, Note)>,
+}
+
+impl Default for Store {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Store {
+    /// An empty store.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            notes: VecDeque::new(),
+            next: 0,
+            seen: 0,
+            showing: None,
+            waiting: VecDeque::new(),
+            quiet: false,
+            alarm: None,
+            missed: None,
+        }
+    }
+
+    /// Posts one of Kaleo's own. It is listed at once. Its toast shows
+    /// now, or after the one showing, or not at all while it is quiet.
+    pub fn post(
+        &mut self,
+        source: Source,
+        title: &str,
+        body: &str,
+        actions: Vec<Action>,
+        now_ms: u64,
+    ) -> Toast {
+        self.next += 1;
+        let note = Note {
+            id: self.next,
+            source,
+            title: plain(title, 80),
+            body: plain(body, 200),
+            at_ms: now_ms,
+            actions: actions.into_iter().take(2).collect(),
+            stays: false,
+            rows: Vec::new(),
+        };
+        self.notes.push_back(note.clone());
+        while self.notes.len() > KEPT {
+            if let Some(gone) = self.notes.pop_front() {
+                self.waiting.retain(|id| *id != gone.id);
+            }
+        }
+        if self.quiet {
+            return Toast::Keep;
+        }
+        if self.showing.is_some() || self.held() {
+            self.waiting.push_back(note.id);
+            return Toast::Keep;
+        }
+        self.showing = Some(note.id);
+        Toast::Show(note)
+    }
+
+    /// The toast's time ran out, or it was closed: the next one waiting
+    /// shows, if any. The notification stays in the list.
+    pub fn toast_done(&mut self) -> Toast {
+        // An alarm's toast has no time to run out: it stays while it rings,
+        // and missed ones until they are dismissed.
+        if self.held() {
+            return Toast::Keep;
+        }
+        self.showing = None;
+        while let Some(id) = self.waiting.pop_front() {
+            if let Some(note) = self.notes.iter().find(|note| note.id == id) {
+                self.showing = Some(id);
+                return Toast::Show(note.clone());
+            }
+        }
+        Toast::Hide
+    }
+
+    /// Do Not Disturb went on or off. On, the toast showing goes and
+    /// those waiting stay in the list only. Off, nothing comes back as a
+    /// toast: what was missed is in the list.
+    pub fn set_quiet(&mut self, quiet: bool) -> Toast {
+        self.quiet = quiet;
+        if quiet && (self.showing.take().is_some() || !self.waiting.is_empty()) {
+            self.waiting.clear();
+            // An alarm rings through quiet, and its toast stays.
+            return if self.held() {
+                Toast::Keep
+            } else {
+                Toast::Hide
+            };
+        }
+        Toast::Keep
+    }
+
+    /// Dismisses one of Kaleo's own, from the list or from its toast's
+    /// own button.
+    pub fn dismiss(&mut self, id: u64) -> Toast {
+        self.notes.retain(|note| note.id != id);
+        self.waiting.retain(|waiting| *waiting != id);
+        if self.showing == Some(id) {
+            return self.toast_done();
+        }
+        Toast::Keep
+    }
+
+    /// Dismisses every one of a Kaleo source's (a group's close button).
+    pub fn dismiss_source(&mut self, source: Source) -> Toast {
+        let gone: Vec<u64> = self
+            .notes
+            .iter()
+            .filter(|note| note.source == source)
+            .map(|note| note.id)
+            .collect();
+        let mut toast = Toast::Keep;
+        for id in gone {
+            if let Toast::Show(note) = self.dismiss(id) {
+                toast = Toast::Show(note);
+            } else if self.showing.is_none() && toast == Toast::Keep {
+                toast = Toast::Hide;
+            }
+        }
+        toast
+    }
+
+    /// Clear all: every one of Kaleo's own goes, and the toast with them.
+    pub fn clear(&mut self) -> Toast {
+        self.notes.clear();
+        self.waiting.clear();
+        if self.showing.take().is_some() && !self.held() {
+            Toast::Hide
+        } else {
+            Toast::Keep
+        }
+    }
+
+    /// An alarm's toast shows, ringing or missed: no other takes its place.
+    fn held(&self) -> bool {
+        self.alarm.is_some() || self.missed.is_some()
+    }
+
+    /// What to do with the toast after a change to the alarms, given the
+    /// number of the one that showed before (`was`). A toast of the
+    /// ordinary kind that an alarm's covers waits its turn again; when no
+    /// alarm's shows any more, the next one waiting shows.
+    fn after_alarms(&mut self, was: Option<u64>) -> Toast {
+        if self.held() {
+            if let Some(id) = self.showing.take() {
+                self.waiting.push_front(id);
+            }
+        } else if self.showing.is_none() {
+            while let Some(id) = self.waiting.pop_front() {
+                if self.notes.iter().any(|note| note.id == id) {
+                    self.showing = Some(id);
+                    break;
+                }
+            }
+        }
+        match self.toast() {
+            Some(note) if Some(note.id) == was => Toast::Keep,
+            Some(note) => Toast::Show(note),
+            None if was.is_some() => Toast::Hide,
+            None => Toast::Keep,
+        }
+    }
+
+    /// The alarms that ring now (the first to ring at the front), each
+    /// time that changes. The front one's toast shows with Snooze and
+    /// Stop: over any other toast, and through Do Not Disturb and quiet
+    /// hours, because an alarm the user set must be seen and stopped. It
+    /// is not in the list. When that alarm no longer rings (stopped,
+    /// snoozed, or its minute is over) the next one's shows; when none
+    /// does, the toast that had to wait shows again, if any.
+    pub fn ringing(&mut self, alarms: &[Ringing]) -> Toast {
+        let was = self.toast().map(|note| note.id);
+        match alarms.first() {
+            None => self.alarm = None,
+            Some(front)
+                if self.alarm.as_ref().is_some_and(|(widget, at_ms, _)| {
+                    (*widget, *at_ms) == (front.widget, front.at_ms)
+                }) => {}
+            Some(front) => {
+                self.next += 1;
+                let title = plain(&front.name, 80);
+                let note = Note {
+                    id: self.next,
+                    source: Source::Alarm,
+                    title: if title.is_empty() {
+                        Source::Alarm.name().to_owned()
+                    } else {
+                        title
+                    },
+                    body: String::new(),
+                    at_ms: front.at_ms,
+                    actions: vec![
+                        Action {
+                            label: "Snooze".to_owned(),
+                            id: SNOOZE.to_owned(),
+                        },
+                        Action {
+                            label: "Stop".to_owned(),
+                            id: STOP.to_owned(),
+                        },
+                    ],
+                    stays: true,
+                    rows: Vec::new(),
+                };
+                self.alarm = Some((front.widget, front.at_ms, note));
+            }
+        }
+        self.after_alarms(was)
+    }
+
+    /// The alarms that rang out unanswered (during a full-screen game,
+    /// or while the PC slept or was off), all of them, each time that
+    /// changes. One toast for them all: "Missed alarm" with its name and
+    /// time, or "2 missed alarms" with each listed, and one Dismiss. It
+    /// stays until it is dismissed, makes no sound, and is not in the
+    /// list.
+    pub fn missed(&mut self, alarms: &[Ringing]) -> Toast {
+        let was = self.toast().map(|note| note.id);
+        if alarms.is_empty() {
+            self.missed = None;
+        } else if self.missed.as_ref().is_none_or(|(have, _)| have != alarms) {
+            self.next += 1;
+            let note = Note {
+                id: self.next,
+                source: Source::Alarm,
+                title: if alarms.len() == 1 {
+                    "Missed alarm".to_owned()
+                } else {
+                    format!("{} missed alarms", alarms.len())
+                },
+                body: String::new(),
+                at_ms: alarms.first().map_or(0, |alarm| alarm.at_ms),
+                actions: vec![Action {
+                    label: "Dismiss".to_owned(),
+                    id: DISMISS.to_owned(),
+                }],
+                stays: true,
+                rows: alarms
+                    .iter()
+                    .map(|alarm| Row {
+                        label: plain(&alarm.name, 80),
+                        at_ms: alarm.at_ms,
+                    })
+                    .collect(),
+            };
+            self.missed = Some((alarms.to_vec(), note));
+        }
+        self.after_alarms(was)
+    }
+
+    /// Whether `id` is the missed alarms' toast, for its Dismiss.
+    #[must_use]
+    pub fn is_missed(&self, id: u64) -> bool {
+        self.missed.as_ref().is_some_and(|(_, note)| note.id == id)
+    }
+
+    /// The widget whose alarm's toast `id` is, for its buttons.
+    #[must_use]
+    pub fn alarm(&self, id: u64) -> Option<u32> {
+        self.alarm
+            .as_ref()
+            .filter(|(_, _, note)| note.id == id)
+            .map(|(widget, _, _)| *widget)
+    }
+
+    /// The toast that shows now, for a page that loads meanwhile.
+    #[must_use]
+    pub fn toast(&self) -> Option<Note> {
+        if let Some((_, _, note)) = &self.alarm {
+            return Some(note.clone());
+        }
+        if let Some((_, note)) = &self.missed {
+            return Some(note.clone());
+        }
+        let id = self.showing?;
+        self.note(id).cloned()
+    }
+
+    /// The list was opened: nothing is unread any more.
+    pub fn opened(&mut self) {
+        self.seen = self.next;
+    }
+
+    /// The bell's state.
+    #[must_use]
+    pub fn bell(&self) -> Bell {
+        if self.quiet {
+            Bell::DoNotDisturb
+        } else if self.notes.iter().any(|note| note.id > self.seen) {
+            Bell::Unread
+        } else {
+            Bell::None
+        }
+    }
+
+    /// One of Kaleo's own by id, for its toast's buttons.
+    #[must_use]
+    pub fn note(&self, id: u64) -> Option<&Note> {
+        self.notes.iter().find(|note| note.id == id)
+    }
+
+    /// The list: Kaleo's own and, with access, Windows' as read just now
+    /// (`windows`), grouped by app, the group with the newest first.
+    #[must_use]
+    pub fn list(&self, access: Access, windows: &[WindowsNote], now_ms: u64) -> ListView {
+        // (newest time, group), in the order first seen.
+        let mut groups: Vec<(u64, Group)> = Vec::new();
+        let mut add = |app: &str, source: Option<Source>, at_ms: u64, item: Item| {
+            let found = groups
+                .iter_mut()
+                .find(|(_, group)| group.source == source && group.app == app);
+            if let Some((newest, group)) = found {
+                *newest = (*newest).max(at_ms);
+                group.items.push(item);
+            } else {
+                groups.push((
+                    at_ms,
+                    Group {
+                        app: app.to_owned(),
+                        source,
+                        items: vec![item],
+                    },
+                ));
+            }
+        };
+        // Newest first within a group: both sources are walked newest first.
+        let mut kaleo: Vec<&Note> = self.notes.iter().collect();
+        kaleo.sort_by_key(|note| std::cmp::Reverse((note.at_ms, note.id)));
+        for note in kaleo {
+            add(
+                note.source.name(),
+                Some(note.source),
+                note.at_ms,
+                Item {
+                    key: ItemKey::Kaleo(note.id),
+                    title: note.title.clone(),
+                    body: note.body.clone(),
+                    age: age(note.at_ms, now_ms),
+                },
+            );
+        }
+        if access == Access::Allowed {
+            let mut theirs: Vec<&WindowsNote> = windows.iter().collect();
+            theirs.sort_by_key(|note| std::cmp::Reverse((note.at_ms, note.id)));
+            for note in theirs.into_iter().take(LISTED) {
+                let app = plain(&note.app, 40);
+                let title = plain(&note.title, 80);
+                // A notification with no words at all is not listed.
+                if title.is_empty() && note.body.trim().is_empty() {
+                    continue;
+                }
+                add(
+                    if app.is_empty() { "Windows" } else { &app },
+                    None,
+                    note.at_ms,
+                    Item {
+                        key: ItemKey::Windows(note.id),
+                        title,
+                        body: plain(&note.body, 200),
+                        age: age(note.at_ms, now_ms),
+                    },
+                );
+            }
+        }
+        groups.sort_by_key(|(newest, _)| std::cmp::Reverse(*newest));
+        ListView {
+            access,
+            quiet: self.quiet,
+            groups: groups.into_iter().map(|(_, group)| group).collect(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const NOW: u64 = 1_800_000_000_000;
+
+    fn post(store: &mut Store, title: &str, at: u64) -> Toast {
+        store.post(Source::Timer, title, "4 min timer.", Vec::new(), at)
+    }
+
+    fn shown(toast: &Toast) -> Option<&str> {
+        match toast {
+            Toast::Show(note) => Some(note.title.as_str()),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn ages_read_as_the_list_writes_them() {
+        assert_eq!(age(NOW, NOW), "now");
+        assert_eq!(age(NOW - 59_000, NOW), "now");
+        assert_eq!(age(NOW - 2 * 60_000, NOW), "2 min");
+        assert_eq!(age(NOW - 59 * 60_000, NOW), "59 min");
+        assert_eq!(age(NOW - 60 * 60_000, NOW), "1 h");
+        assert_eq!(age(NOW - 23 * 3_600_000, NOW), "23 h");
+        assert_eq!(age(NOW - 3 * 86_400_000, NOW), "3 d");
+        // A clock that went back never shows a negative age.
+        assert_eq!(age(NOW + 5000, NOW), "now");
+    }
+
+    #[test]
+    fn other_apps_text_is_made_one_plain_line() {
+        assert_eq!(plain("  Maya in\n#launch\t ", 80), "Maya in #launch");
+        assert_eq!(plain("a\u{0007}b\u{200B}c", 80), "a b\u{200B}c");
+        assert_eq!(plain("abcdefgh", 5), "abcde");
+        assert_eq!(plain("   ", 80), "");
+    }
+
+    #[test]
+    fn a_toast_shows_at_once_and_the_next_waits_its_turn() {
+        let mut store = Store::default();
+        assert_eq!(
+            shown(&post(&mut store, "Tea is ready", NOW)),
+            Some("Tea is ready")
+        );
+        // A second one while the first shows: it waits.
+        assert_eq!(post(&mut store, "Eggs are ready", NOW + 1000), Toast::Keep);
+        // The first one's time runs out: the second shows.
+        assert_eq!(shown(&store.toast_done()), Some("Eggs are ready"));
+        // Then none.
+        assert_eq!(store.toast_done(), Toast::Hide);
+        // Both are still in the list.
+        let list = store.list(Access::Denied, &[], NOW + 2000);
+        assert_eq!(list.groups.len(), 1);
+        assert_eq!(list.groups[0].items.len(), 2);
+        assert_eq!(list.groups[0].items[0].title, "Eggs are ready");
+    }
+
+    #[test]
+    fn quiet_holds_toasts_and_keeps_them_in_the_list() {
+        let mut store = Store::default();
+        post(&mut store, "Tea is ready", NOW);
+        post(&mut store, "Eggs are ready", NOW);
+        // Do Not Disturb goes on: the toast goes, and the one waiting
+        // never shows.
+        assert_eq!(store.set_quiet(true), Toast::Hide);
+        assert_eq!(store.bell(), Bell::DoNotDisturb);
+        assert_eq!(post(&mut store, "Rice is ready", NOW), Toast::Keep);
+        // Off again: nothing comes back as a toast.
+        assert_eq!(store.set_quiet(false), Toast::Keep);
+        assert_eq!(store.toast_done(), Toast::Hide);
+        let list = store.list(Access::Denied, &[], NOW);
+        assert_eq!(list.groups[0].items.len(), 3);
+        // And the next one shows as usual.
+        assert_eq!(
+            shown(&post(&mut store, "Bread is ready", NOW)),
+            Some("Bread is ready")
+        );
+    }
+
+    #[test]
+    fn the_bell_is_unread_until_the_list_opens() {
+        let mut store = Store::default();
+        assert_eq!(store.bell(), Bell::None);
+        post(&mut store, "Tea is ready", NOW);
+        assert_eq!(store.bell(), Bell::Unread);
+        store.opened();
+        assert_eq!(store.bell(), Bell::None);
+        post(&mut store, "Eggs are ready", NOW);
+        assert_eq!(store.bell(), Bell::Unread);
+        // Dismissing what was unread leaves nothing unread.
+        let id = store.list(Access::Denied, &[], NOW).groups[0].items[0].key;
+        if let ItemKey::Kaleo(id) = id {
+            store.dismiss(id);
+        }
+        assert_eq!(store.bell(), Bell::None);
+    }
+
+    #[test]
+    fn dismissing_the_one_that_shows_brings_the_next() {
+        let mut store = Store::default();
+        assert_eq!(
+            shown(&post(&mut store, "Tea is ready", NOW)),
+            Some("Tea is ready")
+        );
+        let first = store.next;
+        post(&mut store, "Eggs are ready", NOW);
+        assert_eq!(shown(&store.dismiss(first)), Some("Eggs are ready"));
+        assert!(store.note(first).is_none());
+        // Dismissing one that only waits changes nothing on screen.
+        post(&mut store, "Rice is ready", NOW);
+        let waiting = store.next;
+        assert_eq!(store.dismiss(waiting), Toast::Keep);
+        assert_eq!(store.toast_done(), Toast::Hide);
+    }
+
+    #[test]
+    fn clear_all_and_a_groups_close_take_the_toast_with_them() {
+        let mut store = Store::default();
+        post(&mut store, "Tea is ready", NOW);
+        store.post(Source::Focus, "Break time", "5 min.", Vec::new(), NOW);
+        // Closing Timer's group: its toast goes and Focus's shows.
+        assert_eq!(
+            shown(&store.dismiss_source(Source::Timer)),
+            Some("Break time")
+        );
+        assert_eq!(store.clear(), Toast::Hide);
+        assert!(store.list(Access::Denied, &[], NOW).groups.is_empty());
+        assert_eq!(store.clear(), Toast::Keep);
+    }
+
+    #[test]
+    fn a_toast_has_two_buttons_at_most() {
+        let mut store = Store::default();
+        let actions = ["Start again", "Dismiss", "More"]
+            .into_iter()
+            .map(|label| Action {
+                label: label.to_owned(),
+                id: label.to_lowercase(),
+            })
+            .collect();
+        store.post(Source::Timer, "Tea", "", actions, NOW);
+        assert_eq!(store.note(1).map(|note| note.actions.len()), Some(2));
+    }
+
+    #[test]
+    fn only_the_newest_fifty_of_kaleos_own_are_kept() {
+        let mut store = Store::default();
+        store.set_quiet(true);
+        for at in 0..60u64 {
+            post(&mut store, &format!("Timer {at}"), NOW + at);
+        }
+        let list = store.list(Access::Denied, &[], NOW + 100);
+        assert_eq!(list.groups[0].items.len(), KEPT);
+        assert_eq!(list.groups[0].items[0].title, "Timer 59");
+        assert_eq!(list.groups[0].items[KEPT - 1].title, "Timer 10");
+    }
+
+    fn windows(id: u32, app: &str, title: &str, minutes_ago: u64) -> WindowsNote {
+        WindowsNote {
+            id,
+            app: app.to_owned(),
+            title: title.to_owned(),
+            body: "Body.".to_owned(),
+            at_ms: NOW - minutes_ago * 60_000,
+        }
+    }
+
+    #[test]
+    fn windows_notifications_join_the_list_only_with_access() {
+        let mut store = Store::default();
+        store.set_quiet(true);
+        post(&mut store, "Tea is ready", NOW - 10 * 60_000);
+        let theirs = [
+            windows(7, "Slack", "Daniel in #design", 18),
+            windows(8, "Slack", "Maya in #launch", 2),
+            windows(9, "Windows Update", "Restart needed", 60),
+        ];
+        // Access off: Kaleo's own only, and the view says access is off.
+        let denied = store.list(Access::Denied, &theirs, NOW);
+        assert_eq!(denied.access, Access::Denied);
+        assert_eq!(denied.groups.len(), 1);
+        // Access on: grouped by app, the group with the newest first, and
+        // newest first inside a group.
+        let allowed = store.list(Access::Allowed, &theirs, NOW);
+        let apps: Vec<&str> = allowed
+            .groups
+            .iter()
+            .map(|group| group.app.as_str())
+            .collect();
+        assert_eq!(apps, ["Slack", "Timer", "Windows Update"]);
+        let slack = &allowed.groups[0];
+        assert_eq!(slack.source, None);
+        assert_eq!(slack.items[0].title, "Maya in #launch");
+        assert_eq!(slack.items[0].age, "2 min");
+        assert_eq!(slack.items[0].key, ItemKey::Windows(8));
+        assert_eq!(slack.items[1].age, "18 min");
+        assert_eq!(allowed.groups[1].source, Some(Source::Timer));
+        assert_eq!(allowed.groups[2].items[0].age, "1 h");
+        assert!(allowed.quiet);
+    }
+
+    #[test]
+    fn an_app_named_like_a_kaleo_source_is_still_its_own_group() {
+        let mut store = Store::default();
+        store.set_quiet(true);
+        post(&mut store, "Tea is ready", NOW);
+        let list = store.list(Access::Allowed, &[windows(1, "Timer", "Theirs", 1)], NOW);
+        assert_eq!(list.groups.len(), 2);
+    }
+
+    #[test]
+    fn empty_and_unnamed_windows_notifications_are_handled() {
+        let store = Store::default();
+        let theirs = [
+            WindowsNote {
+                id: 1,
+                app: "  ".to_owned(),
+                title: "Hello".to_owned(),
+                body: String::new(),
+                at_ms: NOW,
+            },
+            WindowsNote {
+                id: 2,
+                app: "Quiet app".to_owned(),
+                title: " ".to_owned(),
+                body: "\n".to_owned(),
+                at_ms: NOW,
+            },
+        ];
+        let list = store.list(Access::Allowed, &theirs, NOW);
+        assert_eq!(list.groups.len(), 1);
+        assert_eq!(list.groups[0].app, "Windows");
+    }
+
+    /// The note a toast shows; one with no number if none shows (the
+    /// store's own numbers start at 1).
+    fn note_of(toast: Toast) -> Note {
+        match toast {
+            Toast::Show(note) => note,
+            _ => Note {
+                id: 0,
+                source: Source::Trial,
+                title: String::new(),
+                body: String::new(),
+                at_ms: 0,
+                actions: Vec::new(),
+                stays: false,
+                rows: Vec::new(),
+            },
+        }
+    }
+
+    fn ring(widget: u32, name: &str, at_ms: u64) -> Ringing {
+        Ringing {
+            widget,
+            name: name.to_owned(),
+            at_ms,
+        }
+    }
+
+    #[test]
+    fn an_alarm_shows_through_quiet_with_snooze_and_stop_and_is_not_listed() {
+        let mut store = Store::new();
+        store.set_quiet(true);
+        let note = note_of(store.ringing(&[ring(7, "Stand-up", 1_000)]));
+        assert_ne!(note.id, 0, "an alarm must show through quiet");
+        assert_eq!(note.source, Source::Alarm);
+        assert_eq!(note.title, "Stand-up");
+        assert_eq!(note.at_ms, 1_000);
+        assert!(note.stays);
+        let labels: Vec<&str> = note
+            .actions
+            .iter()
+            .map(|action| action.label.as_str())
+            .collect();
+        assert_eq!(labels, ["Snooze", "Stop"]);
+        assert_eq!(store.alarm(note.id), Some(7));
+        assert_eq!(store.alarm(note.id + 1), None);
+        assert_eq!(store.toast(), Some(note.clone()));
+        // Not in the list, and no time of its own to run out.
+        let list = store.list(Access::Denied, &[], 2_000);
+        assert!(list.groups.is_empty());
+        assert_eq!(store.toast_done(), Toast::Keep);
+        // Turning quiet on or off leaves it.
+        assert_eq!(store.set_quiet(false), Toast::Keep);
+        assert_eq!(store.set_quiet(true), Toast::Keep);
+        // The same alarm said again changes nothing.
+        assert_eq!(store.ringing(&[ring(7, "Stand-up", 1_000)]), Toast::Keep);
+        // It stops: the toast goes.
+        assert_eq!(store.ringing(&[]), Toast::Hide);
+        assert_eq!(store.toast(), None);
+        assert_eq!(store.ringing(&[]), Toast::Keep);
+    }
+
+    #[test]
+    fn an_alarm_without_a_name_is_called_alarm() {
+        let mut store = Store::new();
+        let note = note_of(store.ringing(&[ring(1, " ", 5)]));
+        assert_ne!(note.id, 0, "it must show");
+        assert_eq!(note.title, "Alarm");
+    }
+
+    #[test]
+    fn stopping_one_alarm_shows_the_next_that_still_rings() {
+        let mut store = Store::new();
+        let first = note_of(store.ringing(&[ring(1, "Tea", 10), ring(2, "Bus", 20)]));
+        assert_ne!(first.id, 0, "the first must show");
+        assert_eq!(store.alarm(first.id), Some(1));
+        // The first is stopped; the second still rings.
+        let second = note_of(store.ringing(&[ring(2, "Bus", 20)]));
+        assert_ne!(second.id, 0, "the second must show");
+        assert_eq!(second.title, "Bus");
+        assert_eq!(store.alarm(second.id), Some(2));
+        // The first one's buttons answer for nothing any more.
+        assert_eq!(store.alarm(first.id), None);
+        // The same widget's next ring is a new toast.
+        let again = note_of(store.ringing(&[ring(2, "Bus", 620)]));
+        assert_ne!(again.id, 0, "a new ring must show");
+        assert_ne!(again.id, second.id);
+    }
+
+    #[test]
+    fn a_toast_that_was_showing_waits_for_the_alarm_and_comes_back() {
+        let mut store = Store::new();
+        let timer = note_of(store.post(Source::Timer, "Tea is ready", "", Vec::new(), 1));
+        assert_ne!(timer.id, 0, "it must show");
+        let alarm = note_of(store.ringing(&[ring(3, "", 2)]));
+        assert_ne!(alarm.id, 0, "the alarm must show over it");
+        assert_eq!(alarm.source, Source::Alarm);
+        // One posted meanwhile waits too.
+        assert_eq!(
+            store.post(Source::Focus, "Round done", "", Vec::new(), 3),
+            Toast::Keep
+        );
+        // The alarm stops: the one that was showing is back, then the other.
+        assert_eq!(store.ringing(&[]), Toast::Show(timer));
+        let next = note_of(store.toast_done());
+        assert_ne!(next.id, 0, "the next must show");
+        assert_eq!(next.title, "Round done");
+        assert_eq!(store.toast_done(), Toast::Hide);
+    }
+
+    #[test]
+    fn clearing_the_list_leaves_an_alarm_s_toast() {
+        let mut store = Store::new();
+        store.post(Source::Timer, "Tea is ready", "", Vec::new(), 1);
+        let alarm = note_of(store.ringing(&[ring(3, "", 2)]));
+        assert_ne!(alarm.id, 0, "the alarm must show");
+        assert_eq!(store.clear(), Toast::Keep);
+        assert_eq!(store.toast(), Some(alarm.clone()));
+        // Dismissing by its number does nothing: it is stopped, not dismissed.
+        assert_eq!(store.dismiss(alarm.id), Toast::Keep);
+        assert_eq!(store.toast(), Some(alarm));
+        assert_eq!(store.ringing(&[]), Toast::Hide);
+    }
+
+    #[test]
+    fn the_dock_s_shortcut_goes_to_a_toast_first_and_then_on_to_the_dock() {
+        // No toast: the dock's, as ever.
+        assert!(!ToastKeys::None.takes_shortcut());
+        // A toast shows: the first press is the toast's.
+        assert!(ToastKeys::Shown.takes_shortcut());
+        // Pressed again with the keyboard on the toast: on to the dock.
+        assert!(!ToastKeys::Held.takes_shortcut());
+    }
+
+    #[test]
+    fn two_missed_alarms_are_one_toast_and_one_dismiss_clears_both() {
+        let mut store = Store::new();
+        store.set_quiet(true);
+        let one = note_of(store.missed(&[ring(1, "Tea", 10)]));
+        assert_eq!(one.title, "Missed alarm");
+        assert!(one.stays);
+        assert_eq!(
+            one.rows,
+            vec![Row {
+                label: "Tea".to_owned(),
+                at_ms: 10
+            }]
+        );
+        let labels: Vec<&str> = one
+            .actions
+            .iter()
+            .map(|action| action.label.as_str())
+            .collect();
+        assert_eq!(labels, ["Dismiss"]);
+        assert!(store.is_missed(one.id));
+        // A second is missed: still one toast, for both.
+        let both = note_of(store.missed(&[ring(1, "Tea", 10), ring(2, "", 20)]));
+        assert_eq!(both.title, "2 missed alarms");
+        assert_eq!(both.rows.len(), 2);
+        assert!(!store.is_missed(one.id));
+        assert!(store.is_missed(both.id));
+        // It has no time to run out, and the same list said again changes nothing.
+        assert_eq!(store.toast_done(), Toast::Keep);
+        assert_eq!(
+            store.missed(&[ring(1, "Tea", 10), ring(2, "", 20)]),
+            Toast::Keep
+        );
+        // Not in the list.
+        assert!(store.list(Access::Denied, &[], 30).groups.is_empty());
+        // Dismissed: the Alarm widgets' core has none missed any more.
+        assert_eq!(store.missed(&[]), Toast::Hide);
+        assert_eq!(store.toast(), None);
+    }
+
+    #[test]
+    fn an_alarm_that_rings_shows_over_the_missed_ones_which_come_back() {
+        let mut store = Store::new();
+        let timer = note_of(store.post(Source::Timer, "Tea is ready", "", Vec::new(), 1));
+        let missed = note_of(store.missed(&[ring(1, "Bus", 10)]));
+        assert_ne!(missed.id, 0, "the missed one must show over the timer's");
+        let rings = note_of(store.ringing(&[ring(2, "Stand-up", 20)]));
+        assert_eq!(rings.title, "Stand-up");
+        // Stopped: the missed one is back, and stays.
+        assert_eq!(store.ringing(&[]), Toast::Show(missed));
+        // Dismissed: the timer's, which waited all along.
+        assert_eq!(store.missed(&[]), Toast::Show(timer));
+    }
+}

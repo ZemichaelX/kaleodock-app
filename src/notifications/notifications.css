@@ -1,0 +1,492 @@
+/* The bell's list (Figma "Notification list" 463:27651) and Kaleo's toast
+   (Figma "Toast" 463:27394, Kind=Kaleo). */
+
+/* The list: 380 wide, 16 from the edge, 12 between its parts. */
+.note-list {
+  position: relative;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 380px;
+  padding: 16px;
+  border-radius: 24px;
+}
+
+.note-list p,
+.note-list h2,
+.note-toast p {
+  margin: 0;
+}
+
+.note-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.note-heading {
+  flex: 1 1 0;
+  font-family: var(--kd-type-text-title-family);
+  font-weight: var(--kd-type-text-title-weight);
+  font-size: var(--kd-type-text-title-size);
+  line-height: var(--kd-type-text-title-line);
+  letter-spacing: var(--kd-type-text-title-tracking);
+  color: var(--kd-ink-primary);
+}
+
+/* Text/Label: 12/16 medium. */
+.note-quiet-label,
+.note-app-name,
+.note-body,
+.note-line,
+.note-banner,
+.note-link,
+.note-clear,
+.note-action,
+.note-toast-button {
+  font-family: var(--kd-type-text-caption-family);
+  font-weight: 500;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.note-quiet-label,
+.note-body,
+.note-line {
+  color: var(--kd-ink-secondary);
+}
+
+/* The switch (463:27400): a 36 x 20 pill, the knob 16. Off, the track
+   alone is too faint on the glass: a 1 px ring in ink/tertiary. */
+.note-switch {
+  flex: none;
+  position: relative;
+  box-sizing: border-box;
+  width: 36px;
+  height: 20px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: var(--kd-fill-track);
+  box-shadow: inset 0 0 0 1px var(--kd-ink-tertiary);
+  cursor: default;
+}
+
+.note-switch[aria-checked="true"] {
+  background: var(--kd-accent-mark);
+  box-shadow: none;
+}
+
+.note-switch-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--kd-control-knob);
+  box-shadow:
+    0 1px 2px #16181b1f,
+    0 1px 3px #16181b38;
+  transition: transform 150ms var(--kd-ease-standard);
+}
+
+.note-switch[aria-checked="true"] .note-switch-knob {
+  transform: translateX(16px);
+}
+
+.note-switch:disabled {
+  opacity: 0.5;
+}
+
+/* An app's notifications: a well, 16 round. */
+.note-group,
+.note-banner {
+  border-radius: 16px;
+  background: var(--kd-fill-well);
+}
+
+.note-group {
+  padding: 4px 0;
+}
+
+.note-group-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px 4px;
+  color: var(--kd-ink-primary);
+}
+
+/* A Windows app's initial, where its logo would be (20 px, 77:221). */
+.note-app {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  background: var(--kd-accent-soft);
+  font-family: var(--kd-type-text-caption-family);
+  font-weight: 600;
+  font-size: 11px;
+  line-height: 14px;
+  color: var(--kd-ink-primary);
+}
+
+.note-app-name {
+  color: var(--kd-ink-primary);
+}
+
+/* Text/Caption: 11/14 medium. */
+.note-count,
+.note-age {
+  font-family: var(--kd-type-text-caption-family);
+  font-weight: var(--kd-type-text-caption-weight);
+  font-size: var(--kd-type-text-caption-size);
+  line-height: var(--kd-type-text-caption-line);
+  letter-spacing: var(--kd-type-text-caption-tracking);
+  font-variant-numeric: tabular-nums;
+  color: var(--kd-ink-secondary);
+  white-space: nowrap;
+}
+
+/* The close button draws 16 px; it is easy to hit at 24. */
+.note-close,
+.note-toast-close {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin: -4px -4px -4px auto;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  color: var(--kd-ink-primary);
+  cursor: default;
+}
+
+:is(.note-close, .note-toast-close):hover,
+.note-toast-close[data-hover] {
+  background: var(--kd-fill-well-strong);
+}
+
+.note-items {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.note-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 12px;
+}
+
+.note-words {
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.note-title {
+  font-family: var(--kd-type-text-title-family);
+  font-weight: var(--kd-type-text-title-weight);
+  font-size: var(--kd-type-text-title-size);
+  line-height: var(--kd-type-text-title-line);
+  letter-spacing: var(--kd-type-text-title-tracking);
+  color: var(--kd-ink-primary);
+}
+
+/* One line each in the list: a long one ends in an ellipsis. */
+.note-item .note-title,
+.note-item .note-body {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.note-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.note-link {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--kd-accent-text);
+  cursor: default;
+}
+
+.note-link:hover {
+  text-decoration: underline;
+}
+
+.note-clear,
+.note-toast-button {
+  margin: 0;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--kd-fill-well);
+  color: var(--kd-ink-primary);
+  cursor: default;
+}
+
+:is(.note-clear, .note-toast-button):hover,
+.note-toast-button[data-hover] {
+  background: var(--kd-fill-well-strong);
+}
+
+:is(.note-clear, .note-toast-button):active,
+.note-toast-button[data-press] {
+  background: var(--kd-fill-track);
+}
+
+/* Do not disturb: one line saying what happens to new ones (463:27457). */
+.note-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px;
+  color: var(--kd-ink-primary);
+}
+
+/* Empty (463:27523, 196 tall) and Access off (1084:138031, 218 tall):
+   centred, with 32 above and below. */
+.note-empty,
+.note-access {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 32px 0;
+  text-align: center;
+  color: var(--kd-ink-primary);
+}
+
+.note-access {
+  gap: 12px;
+}
+
+/* With notifications listed too, the access line sits above them, closer. */
+.note-access:not(:has(> .kd-icon)) {
+  padding: 4px 0;
+}
+
+.note-action {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--kd-action-fill);
+  color: var(--kd-action-on);
+  font-weight: 600;
+  font-size: 14px;
+  line-height: 16px;
+  cursor: default;
+}
+
+.note-action:hover {
+  filter: brightness(1.08);
+}
+
+:is(.note-switch, .note-close, .note-link, .note-clear, .note-action, .note-toast-button, .note-toast-close):focus-visible {
+  outline: 2px solid var(--kd-accent-mark);
+  outline-offset: 2px;
+}
+
+/* The toast: 360 wide, 16 from the edge, 12 between its parts. */
+.note-toast {
+  position: relative;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 360px;
+  padding: 16px;
+  border-radius: 20px;
+}
+
+.note-toast-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.note-toast-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: var(--kd-fill-well);
+  color: var(--kd-ink-primary);
+}
+
+.note-toast-words {
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.note-toast-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.note-toast .note-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Two lines of body at most. */
+.note-toast .note-body {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.note-toast-close {
+  margin: -4px -4px 0 0;
+  background: var(--kd-fill-well);
+}
+
+.note-toast-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.note-toast-button {
+  flex: 1 1 0;
+  min-width: 0;
+  text-align: center;
+  white-space: nowrap;
+}
+
+/* The time it has left: a 2 px line that runs out. Only a transform moves. */
+.note-toast-time {
+  height: 2px;
+  border-radius: 1px;
+  background: var(--kd-fill-track);
+  overflow: clip;
+}
+
+.note-toast-time > i {
+  display: block;
+  height: 100%;
+  border-radius: 1px;
+  background: var(--kd-ink-tertiary);
+  opacity: 0.8;
+  transform-origin: left center;
+  animation: note-time linear forwards;
+}
+
+@keyframes note-time {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .note-switch-knob {
+    transition: none;
+  }
+
+  /* The line still tells the time left, in steps. */
+  .note-toast-time > i {
+    animation-timing-function: steps(6, end);
+  }
+}
+
+@media (forced-colors: active) {
+  .note-group,
+  .note-banner,
+  .note-clear,
+  .note-toast-button,
+  .note-toast-icon {
+    border: 1px solid CanvasText;
+    background: Canvas;
+  }
+
+  .note-switch {
+    border: 1px solid ButtonText;
+    background: ButtonFace;
+    box-shadow: none;
+  }
+
+  .note-switch[aria-checked="true"] {
+    background: Highlight;
+  }
+
+  .note-switch-knob {
+    background: ButtonText;
+  }
+
+  .note-action {
+    border: 1px solid ButtonText;
+    background: ButtonFace;
+    color: ButtonText;
+  }
+}
+
+/* The toast's window: the toast sits at its lower right, with room around
+   it for its shadow. It comes and goes by opacity only, so its box is
+   where it is drawn from the first frame. */
+.note-toast-stage {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+}
+
+.note-toast-place {
+  position: absolute;
+  right: 32px;
+  bottom: 32px;
+  animation: note-toast-in 180ms var(--kd-ease-standard) both;
+}
+
+.note-toast-place[data-leaving="true"] {
+  animation: note-toast-out 150ms var(--kd-ease-standard) both;
+}
+
+@keyframes note-toast-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes note-toast-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
