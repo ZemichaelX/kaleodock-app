@@ -121,7 +121,7 @@ export function readColour(line: string): { hex: Hex; name: string } | null {
 }
 
 const NAMES: readonly (readonly [Hex, string])[] = [
-  ["#101214", "Black"], ["#3A3D42", "Charcoal"], ["#808387", "Grey"], ["#C6C8CB", "Silver"], ["#EBECED", "Mist"], ["#FAFAFA", "White"],
+  ["#101214", "Black"], ["#3A3D42", "Charcoal"], ["#808387", "Grey"], ["#C6C8CB", "Silver"], ["#EBECED", "Mist"], ["#FAFAFA", "Snow"],
   ["#F4EFE6", "Paper"], ["#EADCC2", "Cream"], ["#E9B872", "Sand"], ["#C9A66B", "Tan"], ["#7A5230", "Brown"], ["#4A2C1A", "Coffee"],
   ["#D92D27", "Red"], ["#8E1B2C", "Wine"], ["#C2562A", "Rust"], ["#E0734A", "Clay"], ["#F28C28", "Orange"], ["#F6BE3B", "Amber"], ["#F7E34B", "Yellow"],
   ["#7D8B2F", "Olive"], ["#A6D93B", "Lime"], ["#2E9E4F", "Green"], ["#17503A", "Forest"], ["#8FB3A5", "Sage"], ["#A8E6CF", "Mint"],
