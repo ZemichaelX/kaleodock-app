@@ -260,6 +260,30 @@ describe("Island panel", () => {
     fireEvent(group(), new PointerEvent("click", { bubbles: true, ...touch }));
     expect(level()).toBe("panel");
   });
+  it("taps told by the core do the same, and the window never takes the pointer", async () => {
+    const { island, controls } = core();
+    let tapped: ((x: number, y: number) => void) | null = null;
+    const onTap = vi.fn((listener: (x: number, y: number) => void) => {
+      tapped = listener;
+      return Promise.resolve(() => undefined);
+    });
+    render(
+      <Island core={{ ...island, controls: { ...controls, onTap } }} fixedNow={NOW} fixedMusic={TRACK} />,
+    );
+    await settle();
+    // jsdom lays nothing out: the tap lands on the surface itself, not on a control.
+    Object.defineProperty(document, "elementFromPoint", { value: () => group(), configurable: true });
+    act(() => {
+      tapped?.(240, 20);
+    });
+    expect(level()).toBe("hover");
+    act(() => {
+      tapped?.(240, 20);
+    });
+    expect(level()).toBe("panel");
+    expect(controls.hit.mock.calls.some(([, inside]) => inside)).toBe(false);
+    Reflect.deleteProperty(document, "elementFromPoint");
+  });
 });
 
 describe("Timer done", () => {

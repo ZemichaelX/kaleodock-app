@@ -74,6 +74,13 @@ struct State {
         reason = "read by pointer_entered, which the lead's sensor calls (docs/island-hover.md)"
     )]
     came: Option<fn(&AppHandle, bool)>,
+    /// Tells the page a finger tapped the surface, and where (physical
+    /// pixels from the window's top left).
+    #[allow(
+        dead_code,
+        reason = "read by pointer_tapped, which the lead's sensor calls (docs/island-hover.md)"
+    )]
+    tapped: Option<fn(&AppHandle, i32, i32)>,
     /// Whether the window takes the pointer now.
     reach: Reach,
     /// The panel is open and Windows gave the Island the keyboard for it.
@@ -206,15 +213,66 @@ fn place(app: &AppHandle) {
 }
 
 /// The app's sensor for the Island's pointer, and how the page is told
-/// the pointer came. Called once at start-up, before the window is made.
+/// the pointer came (`came`) or a finger tapped the surface (`tapped`).
+/// Called once at start-up, before the window is made.
 #[allow(
     dead_code,
     reason = "called by the island_hit command and the app's start-up, which the lead adds (docs/island-hover.md)"
 )]
-pub fn watch_pointer(sensor: Box<dyn Sensor>, came: fn(&AppHandle, bool)) {
+pub fn watch_pointer(
+    sensor: Box<dyn Sensor>,
+    came: fn(&AppHandle, bool),
+    tapped: fn(&AppHandle, i32, i32),
+) {
     with(|state| {
         state.sensor = Some(sensor);
         state.came = Some(came);
+        state.tapped = Some(tapped);
+    });
+}
+
+/// A finger tapped the surface at `at` (screen pixels). The window does
+/// not take the pointer for a finger: the page is told where, and does
+/// what was tapped. So a tap beside the Island is never the Island's.
+#[allow(
+    dead_code,
+    reason = "called by the app's start-up, which the lead adds (docs/island-hover.md)"
+)]
+pub fn pointer_tapped(at: (i32, i32)) {
+    let Some((app, tapped, x, y)) = with(|state| {
+        let app = state.app.clone()?;
+        let (left, top, _, _) = state.frame?;
+        Some((app, state.tapped?, at.0 - left, at.1 - top))
+    })
+    .flatten() else {
+        return;
+    };
+    tapped(&app, x, y);
+}
+
+/// The app's UI thread did not answer for a while (the hang detector says
+/// so once it does again). Windows may have taken the sensor's mouse hook
+/// out meanwhile, without a word: the sensor sets up again, and the
+/// pointer is checked where it is now, so a window that takes the pointer
+/// with the pointer elsewhere lets go at once. Any thread.
+#[allow(
+    dead_code,
+    reason = "called by the hang detector, which the lead wires (docs/island-hover.md)"
+)]
+pub fn ui_stalled(app: &AppHandle) {
+    let _ = app.run_on_main_thread(|| {
+        let taking = with(|state| {
+            if state.reach != Reach::Taking {
+                return false;
+            }
+            if let Some(sensor) = state.sensor.as_mut() {
+                sensor.restore();
+            }
+            true
+        });
+        if taking == Some(true) {
+            pointer_sensed(popup::pointer(), false);
+        }
     });
 }
 

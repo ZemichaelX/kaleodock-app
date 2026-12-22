@@ -44,6 +44,9 @@ pub trait Sensor {
     fn guard(&mut self, surface: &[Rect], around: &[Rect]);
     /// Stop watching.
     fn disarm(&mut self);
+    /// The app's UI thread did not answer for a while: whatever the sensor
+    /// watches with may have been taken away meanwhile. Set it up again.
+    fn restore(&mut self);
 }
 
 /// What the Island's window and its sensor should be doing.
