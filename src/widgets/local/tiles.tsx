@@ -53,6 +53,13 @@ import { useJson } from "./useJson";
 import { worldStore, zonesStore } from "./places";
 import { useUuids } from "./useUuids";
 import { useWarm, warmWhen } from "./warm";
+import { mainOutput, nextOutput, outputIcon, REFUSED, useSounds, useVolume, volumeIcon, volumeText } from "./sound";
+import { leftOf, lengthText, useSleep } from "./sleep";
+import { agoText, usePlayed } from "./played";
+import { quietText, useQuiet } from "./quiet";
+import { usePlaying } from "./track";
+import { Wave } from "./WaveBars";
+import type { WaveBox } from "./wave";
 import { Swatch } from "./Swatch";
 import { usePicks } from "./usePicks";
 import "./tiles.css";
@@ -544,6 +551,130 @@ function WordTile({ frame, now: fixedNow }: TileProps) {
   return frame({ label: word ? `${word.word}: ${word.meaning}` : "Word of the day", children: <Line icon="book-open" line={word?.word ?? "Word of the day"} /> });
 }
 
+/** The cover, and the three buttons; the tile itself has no press. */
+function PlayerTile({ core, frame }: TileProps) {
+  const view = usePlaying(core, undefined);
+  const cover = view?.art ?? view?.appIcon;
+  const button = (name: "previous" | "playPause" | "next", icon: GlyphName, label: string, able: boolean) => (
+    <button
+      type="button"
+      className="dock-w-play kl-tile-play"
+      aria-label={label}
+      disabled={!able}
+      onClick={(event) => {
+        event.stopPropagation();
+        core.playing?.press(name);
+      }}
+    >
+      <Glyph name={icon} />
+    </button>
+  );
+  return frame({
+    label: view ? `Mini player, ${view.title}, ${view.artist}` : "Mini player, nothing playing",
+    children: (
+      <>
+        {cover ? <img className="dock-w-art" src={cover} alt="" width={20} height={20} /> : <Glyph name="music" size={20} />}
+        <span className="kl-tile-plays">
+          {button("previous", "previous", "Previous", view?.controls.previous ?? false)}
+          {button("playPause", view?.playing ? "pause" : "play", view?.playing ? "Pause" : "Play", view?.controls.toggle ?? false)}
+          {button("next", "next", "Next", view?.controls.next ?? false)}
+        </span>
+      </>
+    ),
+  });
+}
+
+function VolumeTile({ core, frame }: TileProps) {
+  const { level, mute } = useVolume(core, undefined);
+  if (!level) return frame({ label: "Volume, no speakers", children: <Shown icon="volume-off" figure="–" /> });
+  return frame({
+    label: `Volume, ${volumeText(level)}. ${level.muted ? "Unmute" : "Mute"}`,
+    onPress: () => {
+      mute(!level.muted);
+    },
+    children: <Shown icon={volumeIcon(level)} figure={volumeText(level)} />,
+  });
+}
+
+function OutputTile({ core, frame }: TileProps) {
+  const { sounds, switchTo, refused } = useSounds(core, false, undefined);
+  const main = mainOutput(sounds);
+  const next = sounds ? nextOutput(sounds) : undefined;
+  const label = `Sound output, ${main?.name ?? "none"}`;
+  return frame({
+    label: next ? `${label}. Switch to ${next.name}` : label,
+    ...(next && {
+      onPress: () => {
+        switchTo(next);
+      },
+    }),
+    children: (
+      <>
+        <Glyph name={main ? outputIcon(main) : "headphones"} size={20} />
+        <span className="dock-w-figure kl-tile-device">{refused ? REFUSED : (main?.name ?? "No output")}</span>
+      </>
+    ),
+  });
+}
+
+function SleepTile({ core, frame, now: fixedNow }: TileProps) {
+  const { sleep, now, minutes, start, stop } = useSleep(core, null, undefined, fixedNow);
+  if (!sleep.on) {
+    return frame({
+      label: `Sleep timer, off. Start, ${lengthText(minutes)}`,
+      onPress: () => {
+        start(minutes);
+      },
+      children: <Shown icon="hourglass" figure={lengthText(minutes)} words="Off" />,
+    });
+  }
+  const { count, unit } = leftOf(sleep.on.to, now);
+  const left = `${String(count)} ${unit}`;
+  return frame({ label: `Sleep timer, ${left} left. Stop`, onPress: stop, children: <Shown icon="hourglass" figure={left} /> });
+}
+
+function PlayedTile({ core, frame, now: fixedNow }: TileProps) {
+  const { played, now } = usePlayed(core, undefined, fixedNow);
+  const last = played?.tracks[0];
+  return frame({
+    label: last ? `Recently played, ${last.title}, ${last.artist}, ${agoText(last.at, now)}` : "Recently played, nothing yet",
+    children: (
+      <>
+        <Glyph name="rotate-left" size={20} />
+        <span className="dock-w-figure kl-tile-device">{last ? last.title : "Nothing yet"}</span>
+      </>
+    ),
+  });
+}
+
+const TILE_WAVE: WaveBox = { wide: 36, high: 20, bars: 9, thick: 2.2 };
+
+function WaveTile({ core, frame }: TileProps) {
+  const view = usePlaying(core, undefined);
+  return frame({
+    label: view ? `Waveform, ${view.title}, ${view.artist}` : "Waveform, nothing playing",
+    children: (
+      <>
+        <Wave core={core} on={view?.playing ?? false} box={TILE_WAVE} />
+        <span className="kl-tile-song">{view ? view.title : "Nothing playing"}</span>
+      </>
+    ),
+  });
+}
+
+function QuietTile({ calendar, core, frame, now: fixedNow }: TileProps) {
+  const state = useQuiet(core, undefined, fixedNow);
+  const figure = quietText(calendar, state);
+  const { quiet, set } = state;
+  return frame({
+    label: `Do not disturb, ${quiet?.pending ? "waiting for Windows" : figure}. ${quiet?.on ? "Turn off" : "Turn on"}`,
+    onPress: () => {
+      if (quiet) set(!quiet.on);
+    },
+    children: <Shown icon={quiet?.on ? "bell-off" : "bell"} figure={figure} />,
+  });
+}
+
 /** Each local widget's tile, by its kind (kaleo-core widgets.rs `WidgetKind`). */
 const TILES = {
   timer: TimerTile,
@@ -587,6 +718,13 @@ const TILES = {
   month: MonthTile,
   quoteOfTheDay: QuoteTile,
   wordOfTheDay: WordTile,
+  miniPlayer: PlayerTile,
+  volume: VolumeTile,
+  audioOutput: OutputTile,
+  sleepTimer: SleepTile,
+  recentlyPlayed: PlayedTile,
+  waveform: WaveTile,
+  doNotDisturb: QuietTile,
 } satisfies Record<string, (props: TileProps) => ReactNode>;
 
 export type LocalKind = keyof typeof TILES;

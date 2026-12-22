@@ -32,12 +32,12 @@ function Face({ size, ready, takeKeyboard }: Pick<MoneyProps, "size" | "takeKeyb
       </div>
     );
   }
-  const row = (code: string, at: number, figure: string, end: React.ReactNode) => (
+  const row = (code: string, at: number, figure: string, moved: number, end: React.ReactNode) => (
     <button
       key={code}
       type="button"
       className="kd-on-row kd-on-rate"
-      aria-label={`${nameOf(code)}, ${figure}. Choose another currency`}
+      aria-label={`${nameOf(code)}, ${figure}, ${percent(moved, locales).words}. Choose another currency`}
       onClick={() => {
         choose(at + 1);
       }}
@@ -54,7 +54,8 @@ function Face({ size, ready, takeKeyboard }: Pick<MoneyProps, "size" | "takeKeyb
         <span className="kd-on-rows" data-gap="8">
           {money.to.slice(0, 3).map((code, at) => {
             const one = pair(code);
-            return row(code, at, one ? rateText(one.rate, locales) : "", <Change change={one?.change ?? 0} locales={locales} />);
+            const moved = one?.change ?? 0;
+            return row(code, at, one ? rateText(one.rate, locales) : "", moved, <Change change={moved} locales={locales} />);
           })}
         </span>
       </div>
@@ -79,7 +80,10 @@ function Face({ size, ready, takeKeyboard }: Pick<MoneyProps, "size" | "takeKeyb
           </button>
         </span>
         <span className="kd-on-rows">
-          {money.to.map((code, at) => row(code, at, worth(code), <Moved change={pair(code)?.change ?? 0} locales={locales} />))}
+          {money.to.map((code, at) => {
+            const moved = pair(code)?.change ?? 0;
+            return row(code, at, worth(code), moved, <Moved change={moved} locales={locales} />);
+          })}
         </span>
         <PairCurve days={month} height={84} words={`${money.from} to ${first} over 30 days`} />
       </span>

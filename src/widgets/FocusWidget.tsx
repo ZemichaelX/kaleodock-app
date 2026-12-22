@@ -11,7 +11,6 @@ import {
   choose,
   hoursMinutes,
   left,
-  length,
   load,
   minutesSeconds,
   pause,
@@ -22,6 +21,7 @@ import {
   skip,
   start,
   todayMs,
+  wholeOf,
 } from "./focus";
 
 interface FocusWidgetProps {
@@ -193,7 +193,7 @@ export function FocusWidget({
       }),
     [calendar.locale, calendar.hour12],
   );
-  const whole = length(focus.phase, focus.round);
+  const whole = wholeOf(focus);
   const rest = left(focus, now);
   const on = running(focus);
   const dialPx = size === "L" ? 120 : 88;

@@ -166,9 +166,9 @@ pub fn set_quiet(on: bool) {
     send(Message::SetQuiet(on, Origin::Manual));
 }
 
-/// The measurement build's cue for a change Kaleo makes on its own
-/// (`bench`), which an exit puts back. Nothing in the app makes one yet.
-#[cfg(feature = "bench")]
+/// A change Kaleo makes on its own, which an exit puts back: Do not disturb
+/// with an end (`local/quiet_until.rs`), and the measurement build's cue
+/// (`bench`).
 pub fn set_quiet_auto(on: bool) {
     send(Message::SetQuiet(on, Origin::Auto));
 }
@@ -662,6 +662,7 @@ fn log_change(before: &TrayView, after: &TrayView) {
             pending = after.quiet.pending,
             "tray: Do Not Disturb changed"
         );
+        crate::local::quiet_until::heard(after.quiet.on, after.quiet.pending);
     }
     if before.clock != after.clock {
         info!(

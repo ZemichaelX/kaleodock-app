@@ -1560,20 +1560,23 @@ function Test-Widgets {
                                 New-Item -ItemType Directory -Force $dir | Out-Null
                                 # Oldest first, a second apart, so the newest is
                                 # Figma's first row.
-                                foreach ($file in @(@('Moodboard v1.png', 12), @('Screen recording 2.mp4', 9), @('old-export.zip', 18))) {
-                                    $path = Join-Path $dir $file[0]
+                                # Not $file: that is settings.json, which every set after
+                                # this one writes its widgets to.
+                                foreach ($sent in @(@('Moodboard v1.png', 12), @('Screen recording 2.mp4', 9), @('old-export.zip', 18))) {
+                                    $path = Join-Path $dir $sent[0]
                                     $stream = [IO.File]::Create($path)
-                                    $stream.SetLength($file[1] * 1MB)
+                                    $stream.SetLength($sent[1] * 1MB)
                                     $stream.Close()
                                     [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($path, 'OnlyErrorDialogs', 'SendToRecycleBin')
                                     Start-Sleep -Milliseconds 1100
                                 }
                             }
                             $named = { param([string]$Name) @($root.FindAll($Tree::Descendants, (New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, $Name)))) }
-                            # A row reads as one name: "old-export.zip, 18 MB, Today".
+                            # A row reads as one name: "old-export.zip, 18 MB,
+                            # Today", without ".zip" where Explorer hides it.
                             Wait-Until -TimeoutMs 15000 -What 'the bin read' -Condition {
                                 $texts = $root.FindAll($Tree::Descendants, [Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name }
-                                @($texts | Where-Object { $_ -match '^old-export\.zip, 18 MB, \S' }).Count -eq 1 -and @($texts | Where-Object { $_ -match '^Moodboard v1\.png, 12 MB, \S' }).Count -eq 1 -and (& $named 'Empty bin').Count -eq 2
+                                @($texts | Where-Object { $_ -match '^old-export(\.zip)?, 18 MB, \S' }).Count -eq 1 -and @($texts | Where-Object { $_ -match '^Moodboard v1(\.png)?, 12 MB, \S' }).Count -eq 1 -and (& $named 'Empty bin').Count -eq 2
                             } | Out-Null
                             Move-Pointer ($area.Right - 8) ($area.Bottom - 8)
                             Start-Sleep -Milliseconds 400
@@ -2153,9 +2156,15 @@ function Test-License {
             Start-Sleep -Milliseconds 500
             Save-LicenseCard 'a-trial'
             $since = Get-LogLength
-            Send-Text 'KD7Q4M2XRT9HCPMW3B'
-            Send-Keys @(0x0D)
             try {
+                # Nothing is clicked first: the window opens with the
+                # cursor in the box, so a key can be typed or pasted.
+                Wait-Until -TimeoutMs 5000 -What 'the cursor in the key box' -Condition {
+                    $focus = [Windows.Automation.AutomationElement]::FocusedElement
+                    $null -ne $focus -and $focus.Current.Name -eq 'License key' -and $focus.Current.ControlType -eq [Windows.Automation.ControlType]::Edit
+                } | Out-Null
+                Send-Text 'KD7Q4M2XRT9HCPMW3B'
+                Send-Keys @(0x0D)
                 Wait-Until -TimeoutMs 10000 -What 'the activation answer' -Condition { (Read-LogSince $since) -match "license: this build can't check a key|license: the site" } | Out-Null
             } catch {
                 # Whether the key reached the window's box, and what the
@@ -2169,7 +2178,9 @@ function Test-License {
                     })
                 } else { @('no license window') }
                 $focus = [Windows.Automation.AutomationElement]::FocusedElement
-                Write-Host "  key box: $($boxes -join '; '); focus on '$(if ($focus) { $focus.Current.Name })' in process $(if ($focus) { $focus.Current.ProcessId })"
+                # Every page of the app is named "Kaleo Dock", so the window
+                # in front is what tells this one from the dock.
+                Write-Host "  key box: $($boxes -join '; '); focus on '$(if ($focus) { $focus.Current.Name })' in process $(if ($focus) { $focus.Current.ProcessId }); in front: $(Get-FrontDescription)"
                 (Read-LogSince $since) -split "`n" | Where-Object { $_ -match 'license' } | Select-Object -Last 10 | ForEach-Object { Write-Host "    log | $($_.Trim())" }
                 throw
             }

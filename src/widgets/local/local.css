@@ -2828,3 +2828,358 @@ button.kl-swatch:focus-visible {
   gap: 4px;
   padding: 10px 12px;
 }
+
+.kl-chip-button:disabled {
+  filter: none;
+  opacity: 0.4;
+}
+
+/* Mini player */
+.kl-song {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.kl-song > .kl-stack {
+  flex: 1 1 0;
+}
+
+.kl-song.kl-song-m {
+  gap: 12px;
+}
+
+.kl-song > .kl-stack > * {
+  max-width: 100%;
+}
+
+/* A display line of one or two, cut after them. */
+.kl-two-high {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  text-box: normal;
+}
+
+.kl-cover {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--kd-radius-inner);
+  background: var(--kd-fill-well);
+  color: var(--kd-ink-secondary);
+  object-fit: cover;
+}
+
+.kl[data-size="S"] .kl-cover {
+  border-radius: var(--kd-radius-inner-s);
+}
+
+.kl-app-icon {
+  flex: none;
+  object-fit: contain;
+}
+
+.kl-stack.kl-place {
+  align-items: stretch;
+}
+
+.kl-scrub {
+  position: relative;
+  display: block;
+  flex: none;
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(to right, var(--kd-accent-mark) calc(var(--kl-level) * 100%), var(--kd-fill-track) 0);
+  cursor: default;
+  touch-action: none;
+}
+
+/* A taller target than the bar. */
+.kl-scrub::after {
+  content: "";
+  position: absolute;
+  inset: -8px 0;
+}
+
+.kl-scrub:focus-visible {
+  outline: 2px solid var(--kd-accent-mark);
+  outline-offset: 4px;
+}
+
+.kl-scrub-knob {
+  position: absolute;
+  top: -4px;
+  left: calc(var(--kl-level) * (100% - 12px));
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--kd-control-knob);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 22%);
+  opacity: 0;
+}
+
+.kl-scrub:hover > .kl-scrub-knob,
+.kl-scrub:focus-visible > .kl-scrub-knob,
+.kl-scrub[data-held] > .kl-scrub-knob {
+  opacity: 1;
+}
+
+/* Volume and Audio output */
+.kl-loudness {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+}
+
+.kl-percent {
+  flex: none;
+  min-width: 34px;
+  text-align: end;
+}
+
+.kl-loud {
+  flex: none;
+  align-self: flex-start;
+}
+
+/* As tall as the figure, not its line. */
+.kl-loud > span {
+  display: block;
+}
+
+.kl-loudness > .kl-loud {
+  align-self: center;
+}
+
+.kl-loud[data-off] {
+  color: var(--kd-ink-secondary);
+}
+
+/* A device's long name leaves the title in the header whole. */
+.kl-goes-to {
+  flex: none;
+  max-width: 220px;
+}
+
+.kl-head > .kd-chip > .kl-cut {
+  max-width: 150px;
+}
+
+.kl-place > .kl-slider {
+  flex: none;
+}
+
+/* More than five apps scroll in their own space. */
+.kl-stack.kl-mixer {
+  flex: 1 1 0;
+  align-items: stretch;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.kl-mix {
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 12px;
+}
+
+.kl-mix > .kl-title {
+  flex: none;
+  width: 118px;
+}
+
+.kl-outs {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.kl-outs[data-size="L"] {
+  gap: 4px;
+}
+
+.kl-out {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.kl-out[data-size="L"] {
+  box-sizing: border-box;
+  height: 50px;
+  padding: 0 12px;
+  border-radius: 12px;
+  background: var(--kd-fill-well);
+}
+
+.kl-out[data-size="L"][aria-checked="true"] {
+  background: var(--kd-fill-well-strong);
+}
+
+.kl-out:focus-visible {
+  outline-offset: -2px;
+}
+
+.kl-out[aria-checked="true"] > .kd-icon {
+  color: var(--kd-accent-mark);
+}
+
+.kl-out-name {
+  display: flex;
+  flex: 1 1 0;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.kl-out-name > .kd-w-caption {
+  flex: none;
+}
+
+.kl-out[data-size="L"] > .kl-out-name {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+}
+
+.kl-radio {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 18px;
+  height: 18px;
+  border: 1.5px solid var(--kd-ink-secondary);
+  border-radius: 50%;
+}
+
+.kl-out[aria-checked="true"] > .kl-radio {
+  border-color: var(--kd-accent-mark);
+}
+
+.kl-out[aria-checked="true"] > .kl-radio::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--kd-accent-mark);
+}
+
+/* Sleep timer */
+.kl-press-ring {
+  display: inline-flex;
+  border-radius: 50%;
+}
+
+.kl-picks {
+  justify-content: center;
+  gap: 4px;
+}
+
+.kl-well.kl-fade {
+  padding: 10px 14px;
+}
+
+/* Recently played. */
+.kl-cover.kl-cover-s {
+  border-radius: var(--kd-radius-inner-s);
+}
+
+.kl-played {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.kl-played > li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+}
+
+.kl-played > li > .kl-stack {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.kl-played > li > .kl-stack > * {
+  max-width: 100%;
+}
+
+.kl[data-size="L"] > .kl-played {
+  gap: 12px;
+}
+
+.kl[data-size="L"] > .kl-played > li {
+  height: 36px;
+}
+
+.kl-played-last > * {
+  max-width: 100%;
+}
+
+/* Who, then when: a long name is cut, the time never is. */
+.kl-ago {
+  display: flex;
+  min-width: 0;
+}
+
+.kl-ago > :last-child:not(:first-child) {
+  flex: none;
+  white-space: pre;
+}
+
+/* Waveform. */
+.kl-share {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.kl-share > .kl-bar {
+  flex: 1 1 0;
+  align-self: center;
+}
+
+.kl-share > :first-child {
+  width: 48px;
+}
+
+.kl-share > :last-child {
+  width: 34px;
+  text-align: end;
+}
+
+/* Do not disturb. */
+.kl .kd-toggle:disabled {
+  opacity: 0.45;
+}
+
+.kl-well.kl-allowed {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+}

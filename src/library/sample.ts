@@ -1,5 +1,6 @@
 import type { WeatherHour, WidgetKind, WidgetsView } from "../ipc/bindings";
 import type { DockWidgetsCore, WidgetsCore } from "../ipc/core";
+import type { Played, Sounds } from "../widgets/local/core";
 import { sampleOnlineCore } from "../widgets/online/sample";
 
 /**
@@ -67,6 +68,44 @@ function agenda() {
       event("Lunch with Sam", 2, 60),
       event("Plan the week", 5, 30),
     ],
+  };
+}
+
+/** A few devices, and the mixer. Kinds only: a maker's name would read as the user's own. */
+function sounds(): Sounds {
+  return {
+    outputs: [
+      { id: "1", name: "Headphones", kind: "headphones", by: "bluetooth", main: true },
+      { id: "2", name: "Speakers", kind: "speakers", by: "builtIn", main: false },
+      { id: "3", name: "Monitor", kind: "screen", by: "screen", main: false },
+    ],
+    apps: [
+      { id: 1, name: "Music", icon: null, percent: 80 },
+      { id: 2, name: "Browser", icon: null, percent: 45 },
+      { id: 0, name: "System sounds", icon: null, percent: 30 },
+    ],
+  };
+}
+
+/** The evening's last tracks. */
+function played(): Played {
+  const heard = (title: string, artist: string, minutes: number) => ({
+    title,
+    artist,
+    app: "Music",
+    art: null,
+    icon: null,
+    at: Date.now() - minutes * 60_000,
+  });
+  return {
+    tracks: [
+      heard("Harbour Lights", "Noor Atlas", 6),
+      heard("Second Window", "Mara Ilse", 11),
+      heard("Slow Ferry", "Ivo Lund", 15),
+      heard("Morning Static", "Mara Ilse", 20),
+      heard("Copper Rain", "Noor Atlas", 24),
+    ],
+    times: [{ from: Date.now() - 50 * 60_000, to: Date.now() }],
   };
 }
 
@@ -335,6 +374,51 @@ const parts: Partial<WidgetsCore> = {
       paste: () => Promise.resolve(null),
       remove: () => Promise.resolve(),
     },
+    // It plays, or Waveform would have nothing to draw.
+    playing: {
+      read: () => Promise.resolve({ ...track(), playing: true }),
+      listen: unheard,
+      press: nothing,
+    },
+    volume: {
+      read: () => Promise.resolve({ volume: 64, muted: false }),
+      listen: unheard,
+      set: nothing,
+      mute: nothing,
+    },
+    readSounds: () => Promise.resolve(sounds()),
+    readSleep: () =>
+      Promise.resolve({
+        on: { from: Date.now() - 12 * 60_000, to: Date.now() + 18 * 60_000 },
+        minutes: 30,
+        fade: true,
+        keptOn: null,
+      }),
+    readPlayed: () => Promise.resolve(played()),
+    wave: {
+      watch: () => Promise.resolve(null),
+      // One moment of it, still: a preview moves nothing.
+      listen: (listener) => {
+        for (let at = 0; at < 46; at += 1) {
+          const level = 30 + 28 * Math.sin(at / 2.6) + 22 * Math.sin(at * 1.7);
+          listener({
+            level: Math.max(6, Math.round(level)),
+            parts: at === 45 ? { bass: 72, mid: 48, treble: 31, beat: 92 } : null,
+          });
+        }
+        return unheard();
+      },
+    },
+    quiet: {
+      read: () => Promise.resolve({ on: true, windows: true, pending: false }),
+      listen: unheard,
+      set: nothing,
+    },
+    readQuietUntil: () =>
+      Promise.resolve({
+        until: { from: Date.now() - 8 * 60_000, to: Date.now() + 22 * 60_000 },
+      }),
+    agenda: { read: () => Promise.resolve(agenda()), listen: unheard },
     takeKeyboard: nothing,
   },
 };
