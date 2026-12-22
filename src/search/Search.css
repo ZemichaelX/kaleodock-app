@@ -1,0 +1,388 @@
+/* Start search (Figma 689:64611): a panel of the shared glass
+   (styles/glass.css) and the panels' way on and off the screen
+   (control/ControlCenter.css `.cc`), 680 px wide and 560 tall, or less
+   where the screen has no room. 16 px padding (12 at the bottom), 14 px
+   between the field, the results and the hint. Icons are Kitset in
+   currentColor. */
+.cc.cc-search {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: 680px;
+  /* 16 and 12 px in from the outer edge: 1 less inside the glass's rim. */
+  padding: 15px 15px 11px;
+}
+
+.cc-search .search-field {
+  box-sizing: border-box;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  height: 44px;
+  padding: 0 8px 0 14px;
+  border: 1.5px solid var(--kd-accent-mark);
+  border-radius: 12px;
+  background: var(--kd-fill-well);
+  color: var(--kd-ink-secondary);
+}
+
+/* The arrow keys are in the list: the selected row has the ring. */
+.cc-search[data-keyed] .search-field {
+  border-color: transparent;
+}
+
+.search-input {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: none;
+  color: var(--kd-ink-primary);
+  font-family: var(--kd-type-text-body-family);
+  font-size: var(--kd-type-text-body-size);
+  font-weight: var(--kd-type-text-body-weight);
+  line-height: var(--kd-type-text-body-line);
+  letter-spacing: var(--kd-type-text-body-tracking);
+}
+
+.search-input::placeholder {
+  color: var(--kd-ink-tertiary);
+  opacity: 1;
+}
+
+.search-esc {
+  padding: 3px 8px;
+  border: 1px solid var(--kd-line-divider);
+  border-radius: 6px;
+  background: var(--kd-page-raised);
+}
+
+.search-esc,
+.search-row-detail,
+.search-tile-name,
+.search-pill,
+.search-detail-sub,
+.search-hint {
+  font-family: var(--kd-type-text-caption-family);
+  font-size: var(--kd-type-text-caption-size);
+  font-weight: var(--kd-type-text-caption-weight);
+  line-height: var(--kd-type-text-caption-line);
+  letter-spacing: var(--kd-type-text-caption-tracking);
+}
+
+.search-esc,
+.search-row-detail,
+.search-detail-sub,
+.search-hint,
+.search-group-label,
+.search-calc-expression,
+.search-none-text {
+  color: var(--kd-ink-secondary);
+}
+
+.search-body {
+  display: flex;
+  flex: 1;
+  gap: 14px;
+  min-height: 0;
+}
+
+.search-list {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 2px;
+  width: 310px;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.search-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.search-group + .search-group {
+  margin-top: 8px;
+}
+
+.search-group-label,
+.search-heading {
+  padding: 0 4px;
+}
+
+.search-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 24px;
+}
+
+.search-link {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 4px;
+  border-radius: 6px;
+  background: none;
+  color: var(--kd-accent-text);
+}
+
+.search-row,
+.search-window {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border: 2px solid transparent;
+  border-radius: 10px;
+  background: none;
+  text-align: left;
+}
+
+.search-row {
+  /* The ring's 2 px come out of the padding. */
+  padding: 4px 6px;
+}
+
+.search-row[data-selected],
+.search-tile[data-selected] {
+  background: var(--kd-accent-tile);
+  color: var(--kd-accent-on-tile);
+}
+
+.search-row[data-keyed],
+.search-tile[data-keyed] {
+  border-color: var(--kd-accent-mark);
+}
+
+.search-row[data-selected] .search-row-detail {
+  color: inherit;
+}
+
+.search-row-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.search-row-title,
+.search-row-detail,
+.search-tile-name,
+.search-detail-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.search-pill {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--kd-fill-well-strong);
+  color: var(--kd-accent-on);
+}
+
+.search-icon {
+  flex: none;
+  object-fit: contain;
+}
+
+.search-well,
+.search-kind {
+  box-sizing: border-box;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: 7px;
+  background: var(--kd-fill-well);
+}
+
+.search-kind {
+  border: 1px solid var(--kd-accent-text);
+  background: var(--kd-accent-soft);
+  color: var(--kd-accent-text);
+}
+
+[data-size="28"] {
+  width: 28px;
+  height: 28px;
+}
+
+[data-size="32"] {
+  width: 32px;
+  height: 32px;
+}
+
+[data-size="48"] {
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+}
+
+/* Pinned (Figma 689:64972): tiles 106 by 80 in rows of six. */
+.search-pinned {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+}
+
+.search-grid {
+  display: grid;
+  grid-template-columns: repeat(6, 106px);
+  gap: 4px 2px;
+  align-content: start;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.search-tile {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 80px;
+  padding: 0 6px;
+  border: 2px solid transparent;
+  border-radius: 12px;
+}
+
+.search-tile-name {
+  max-width: 100%;
+  text-align: center;
+}
+
+.search-empty {
+  margin: 0;
+  padding: 0 4px;
+  color: var(--kd-ink-secondary);
+}
+
+/* The details (Figma 689:65104). */
+.search-details {
+  box-sizing: border-box;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  padding: 16px;
+  overflow-y: auto;
+  border-radius: 14px;
+  background: var(--kd-fill-well);
+  scrollbar-width: none;
+}
+
+.search-detail-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  text-align: center;
+}
+
+.search-detail-name,
+.search-none-title {
+  max-width: 100%;
+  font-family: var(--kd-type-display-s-family);
+  font-size: var(--kd-type-display-s-size);
+  font-weight: var(--kd-type-display-s-weight);
+  line-height: var(--kd-type-display-s-line);
+  letter-spacing: var(--kd-type-display-s-tracking);
+}
+
+.search-divider {
+  flex: none;
+  height: 1px;
+  background: var(--kd-line-divider);
+}
+
+.search-windows,
+.search-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.search-action {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--kd-fill-well);
+  text-align: left;
+}
+
+.search-action[data-primary] {
+  background: var(--kd-accent-mark);
+  color: var(--kd-accent-on-mark);
+}
+
+.search-calc {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 24px 0;
+}
+
+.search-calc-expression,
+.search-none-text {
+  font-family: var(--kd-type-text-body-family);
+  font-size: var(--kd-type-text-body-size);
+  font-weight: var(--kd-type-text-body-weight);
+  line-height: var(--kd-type-text-body-line);
+  letter-spacing: var(--kd-type-text-body-tracking);
+}
+
+.search-calc-result {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  font-family: var(--kd-type-display-m-family);
+  font-size: var(--kd-type-display-m-size);
+  font-weight: var(--kd-type-display-m-weight);
+  line-height: var(--kd-type-display-m-line);
+  letter-spacing: var(--kd-type-display-m-tracking);
+  text-align: center;
+}
+
+/* No results (Figma 689:65888). */
+.search-none {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  text-align: center;
+}
+
+.search-kind.search-none-well {
+  border: 0;
+  background: var(--kd-fill-well);
+  color: var(--kd-ink-secondary);
+}
+
+.search-none-text {
+  width: 380px;
+  margin: 0;
+}
+
+.search-hint {
+  flex: none;
+  margin: 0;
+  padding: 0 4px;
+}

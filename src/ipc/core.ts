@@ -23,6 +23,11 @@ import type {
   PanelView,
   PxRect,
   RadioTile,
+  SearchApp,
+  SearchCalc,
+  SearchChoice,
+  SearchResults_Serialize as SearchResults,
+  SearchWindowHit,
   SettingsTile,
   DockAppInfo,
   DockPlacement,
@@ -52,6 +57,11 @@ export type {
   PanelView,
   PxRect,
   RadioTile,
+  SearchApp,
+  SearchCalc,
+  SearchChoice,
+  SearchResults,
+  SearchWindowHit,
   SettingsTile,
   DockAppInfo,
   DockPlacement,
@@ -123,6 +133,11 @@ export interface DockCore extends IconSource {
   openAppMenu: (key: string, anchor: PxRect, keyboard: boolean, windowMenu: boolean) => Promise<void>;
   /** The Start button: opens the Start menu, as the Windows key does. */
   openStart: () => Promise<void>;
+  /**
+   * The Search button: Start search opens lined up with the Start button
+   * (`start`, physical px) and takes the keyboard, or closes if open.
+   */
+  openSearch: (start: PxRect, keyboard: boolean) => Promise<void>;
   /** Show the previews of an app's windows next to its slot (physical px). */
   showPreview: (key: string, anchor: PxRect) => Promise<void>;
   /** Close the previews soon, unless the pointer arrives on them. */
@@ -220,6 +235,22 @@ export interface ControlCore extends IconCore {
   openSettings: (tile: SettingsTile) => Promise<void>;
 }
 
+/** What any panel's page asks of the core: what is open, its size, Esc and its fade out. */
+export type PanelCore = Pick<ControlCore, "getPanel" | "onPanel" | "panelDrawn" | "closePanel" | "panelLeft">;
+
+/** What Start search asks of the core. */
+export interface SearchCore extends PanelCore, IconSource {
+  /** What the query finds; with an empty query the pinned apps, or every app (`all`). */
+  search: (query: string, all: boolean) => Promise<SearchResults>;
+  /** The Start menu's list was read again: ask again. */
+  onIndex: (listener: () => void) => Promise<() => void>;
+  /** Icons for these keys (the rows on screen), sent as they load. */
+  loadIcons: (keys: string[]) => Promise<void>;
+  onSearchIcons: (listener: (icons: AppIcon[]) => void) => Promise<() => void>;
+  /** Enter or a click: search closes and this happens. */
+  choose: (choice: SearchChoice) => Promise<void>;
+}
+
 /** What a menu's card asks of the core. */
 export interface MenuCore {
   getMenu: () => Promise<MenuView | null>;
@@ -294,6 +325,7 @@ export const tauriCore: DockCore = {
   clickApp: (key, click) => commands.clickApp(key, click),
   openAppMenu: (key, anchor, keyboard, windowMenu) => commands.openAppMenu(key, anchor, keyboard, windowMenu),
   openStart: () => commands.openStart(),
+  openSearch: (start, keyboard) => commands.openSearch(start, keyboard),
   showPreview: (key, anchor) => commands.showPreview(key, anchor),
   hidePreview: () => commands.hidePreview(),
   showTooltip: (key, anchor) => commands.showTooltip(key, anchor),
@@ -604,4 +636,25 @@ export const tauriLicenseCore: LicenseCore = {
   open: (link) => {
     void commands.openLicenseLink(link).catch(() => undefined);
   },
+};
+
+export const tauriSearchCore: SearchCore = {
+  getPanel: tauriControlCore.getPanel,
+  onPanel: tauriControlCore.onPanel,
+  panelDrawn: tauriControlCore.panelDrawn,
+  closePanel: tauriControlCore.closePanel,
+  panelLeft: tauriControlCore.panelLeft,
+  getAppIcons: () => commands.getAppIcons(),
+  onAppIcons: tauriCore.onAppIcons,
+  search: (query, all) => commands.searchQuery(query, all),
+  onIndex: (listener) =>
+    events.searchIndexChanged.listen(() => {
+      listener();
+    }),
+  loadIcons: (keys) => commands.searchIcons(keys),
+  onSearchIcons: (listener) =>
+    events.searchIconsAdded.listen((event) => {
+      listener(event.payload);
+    }),
+  choose: (choice) => commands.searchChoose(choice),
 };

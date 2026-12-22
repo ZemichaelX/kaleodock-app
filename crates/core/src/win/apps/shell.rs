@@ -54,39 +54,15 @@ impl AppIndex {
 
     pub fn build() -> Self {
         let mut index = Self::default();
-        let Ok(folder) = parse_item::<IShellItem>("shell:AppsFolder") else {
-            return index;
-        };
-        // SAFETY: plain COM call on a valid item.
-        let Ok(items) =
-            (unsafe { folder.BindToHandler::<_, IEnumShellItems>(None, &BHID_EnumItems) })
-        else {
-            return index;
-        };
-        loop {
-            let mut batch = [None];
-            let mut fetched = 0u32;
-            // SAFETY: `batch` and `fetched` are valid out-buffers.
-            if unsafe { items.Next(&mut batch, Some(&raw mut fetched)) }.is_err() || fetched == 0 {
-                break;
-            }
-            let Some(item) = batch[0].take() else { break };
-            let Some(name) = display_name(&item, SIGDN_NORMALDISPLAY) else {
-                continue;
+        for app in start_apps() {
+            let entry = IndexEntry {
+                name: app.name,
+                app_id: app.app_id,
             };
-            let Ok(item2) = item.cast::<IShellItem2>() else {
-                continue;
-            };
-            let app_id = item_string(&item2, &PKEY_AppUserModel_ID)
-                .or_else(|| display_name(&item, SIGDN_PARENTRELATIVEPARSING));
-            let Some(app_id) = app_id else { continue };
-            let entry = IndexEntry { name, app_id };
-            if let Some(target) = item_string(&item2, &PKEY_Link_TargetParsingPath)
-                .filter(|target| target.to_lowercase().ends_with(".exe"))
-            {
+            if let Some(exe) = app.exe {
                 index
                     .by_exe
-                    .entry(target.to_lowercase())
+                    .entry(exe.to_string_lossy().to_lowercase())
                     .or_default()
                     .push(entry.clone());
             }
@@ -112,6 +88,61 @@ impl AppIndex {
             _ => None,
         }
     }
+}
+
+/// An app the Start menu lists: its name, its ID in `shell:AppsFolder`
+/// and, for a shortcut to a program, the program.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StartApp {
+    pub name: String,
+    /// Its AUMID, or for a program without one, the ID Windows gives it
+    /// from its path. `shell:AppsFolder\<app_id>` starts it.
+    pub app_id: String,
+    pub exe: Option<PathBuf>,
+}
+
+/// Every app the Start menu lists (`shell:AppsFolder`), in the folder's
+/// order. Needs COM on the calling thread; takes the shell some
+/// milliseconds per hundred apps.
+pub fn start_apps() -> Vec<StartApp> {
+    let mut apps = Vec::new();
+    let Ok(folder) = parse_item::<IShellItem>("shell:AppsFolder") else {
+        return apps;
+    };
+    // SAFETY: plain COM call on a valid item.
+    let Ok(items) = (unsafe { folder.BindToHandler::<_, IEnumShellItems>(None, &BHID_EnumItems) })
+    else {
+        return apps;
+    };
+    loop {
+        let mut batch = [None];
+        let mut fetched = 0u32;
+        // SAFETY: `batch` and `fetched` are valid out-buffers.
+        if unsafe { items.Next(&mut batch, Some(&raw mut fetched)) }.is_err() || fetched == 0 {
+            break;
+        }
+        let Some(item) = batch[0].take() else { break };
+        let Some(name) = display_name(&item, SIGDN_NORMALDISPLAY) else {
+            continue;
+        };
+        let Ok(item2) = item.cast::<IShellItem2>() else {
+            continue;
+        };
+        let app_id = item_string(&item2, &PKEY_AppUserModel_ID)
+            .or_else(|| display_name(&item, SIGDN_PARENTRELATIVEPARSING));
+        let Some(app_id) = app_id else { continue };
+        let exe = item_string(&item2, &PKEY_Link_TargetParsingPath)
+            .filter(|target| target.to_lowercase().ends_with(".exe"))
+            .map(PathBuf::from);
+        apps.push(StartApp { name, app_id, exe });
+    }
+    apps
+}
+
+/// Shows `path` selected in a File Explorer window ("Open file location").
+pub fn show_in_folder(path: &Path) -> windows::core::Result<()> {
+    let select = format!("/select,\"{}\"", path.to_string_lossy());
+    execute("explorer.exe", Some(&select), None, false)
 }
 
 fn parse_item<T: Interface>(name: &str) -> windows::core::Result<T> {

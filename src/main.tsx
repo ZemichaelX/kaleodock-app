@@ -15,12 +15,14 @@ import {
   tauriLicenseCore,
   tauriMenuCore,
   tauriPreviewCore,
+  tauriSearchCore,
   tauriSolid,
   tauriTray,
   tauriWidgetsCore,
 } from "./ipc/core";
 import { Menu } from "./menu/Menu";
 import { Previews } from "./preview/Previews";
+import { Search } from "./search/Search";
 import { followSolid } from "./styles/solid";
 import { Desktop } from "./widgets/Desktop";
 import "./styles/tokens.css";
@@ -76,6 +78,7 @@ function surface() {
         <Menu core={tauriMenuCore} />
         <Flyout core={tauriFlyoutCore} />
         <Panel core={tauriControlCore} />
+        <Search core={tauriSearchCore} />
       </>
     );
   }

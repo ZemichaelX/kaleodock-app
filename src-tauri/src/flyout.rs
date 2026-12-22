@@ -4,8 +4,9 @@
 //!
 //! - The tooltip (Figma "Dock tooltip" 682:56978, rules 683:69688): an
 //!   app's name, and its window count with 2 or more, beside its icon, or
-//!   "Start" by the Start button. The dock asks for it after the pointer
-//!   rests for 400 ms and no previews open; it goes as soon as the pointer
+//!   "Start" by the Start button, "Search" by the Search button. The dock
+//!   asks for it after the pointer rests for 400 ms and no previews open;
+//!   it goes as soon as the pointer
 //!   leaves or presses, and is never shown while a menu or previews are
 //!   open. Like the menus it is glass with Windows' blur behind it, clipped
 //!   to its rounded shape, with the shared shadow in a window under it.
@@ -64,6 +65,8 @@ const NOTE_ROOM_DIP: (f64, f64) = (320.0, 52.0);
 const TILE_PREFIX: &str = "tile:";
 /// The key the dock asks the Start button's tooltip for.
 pub const START_KEY: &str = "start";
+/// The key the dock asks the Search button's tooltip for.
+pub const SEARCH_KEY: &str = "search";
 /// Timer id on the window ("KDFT").
 const GIVE_UP_TIMER: usize = 0x4B44_4654;
 
@@ -266,6 +269,7 @@ pub fn apps_changed(keys: Vec<String>) {
     on_main(move |flyout| {
         if flyout.shown.as_ref().is_some_and(|shown| {
             shown.key != START_KEY
+                && shown.key != SEARCH_KEY
                 && !shown.key.starts_with(TILE_PREFIX)
                 && !keys.contains(&shown.key)
         }) {
@@ -293,6 +297,8 @@ impl Flyout {
     fn show_tooltip(&mut self, key: String, anchor: PxRect) {
         let (name, windows) = if key == START_KEY {
             ("Start".to_owned(), 0)
+        } else if key == SEARCH_KEY {
+            ("Search".to_owned(), 0)
         } else {
             let app = APPS
                 .lock()

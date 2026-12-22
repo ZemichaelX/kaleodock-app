@@ -3,7 +3,9 @@
 //! Center (Figma 882:43423); the clock opens its flyout (Figma 882:43448);
 //! the chevron before other apps' icons opens Hidden icons (Figma
 //! 462:27334). What opened it shows Panel = Open (solid accent/tile) for
-//! as long as it is open.
+//! as long as it is open. The dock's Search button opens Start search
+//! (Figma 689:64611, `search`), lined up with the Start button rather than
+//! centred over what opened it.
 //!
 //! Hidden icons can also open in the middle of a drag (the pointer rests
 //! on the chevron with an icon): then it doesn't take the keyboard, which
@@ -41,7 +43,7 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use kaleo_core::appbar::{Rect, to_px};
-use kaleo_core::flyout::place;
+use kaleo_core::flyout::{place, room, start_aligned};
 use kaleo_core::win::popup;
 use kaleo_core::win::shadow::SurfaceShadow;
 use tauri::{AppHandle, Manager};
@@ -58,11 +60,14 @@ pub const CONTROL_WIDTH_DIP: f64 = 360.0;
 pub const CLOCK_WIDTH_DIP: f64 = 320.0;
 /// Hidden icons' width (Figma 462:27334), in DIP.
 pub const HIDDEN_WIDTH_DIP: f64 = 216.0;
+/// Start search's width (Figma 689:64611), in DIP.
+pub const SEARCH_WIDTH_DIP: f64 = 680.0;
 /// Each panel's height before the UI has measured one, in DIP: about its
 /// main view.
 const FIRST_CONTROL_HEIGHT_DIP: f64 = 340.0;
 const FIRST_CLOCK_HEIGHT_DIP: f64 = 400.0;
 const FIRST_HIDDEN_HEIGHT_DIP: f64 = 150.0;
+const FIRST_SEARCH_HEIGHT_DIP: f64 = 560.0;
 /// A big panel's corner radius (Figma 882:43423), in DIP.
 pub const RADIUS_DIP: f64 = 20.0;
 /// The longest the panel waits for the UI to draw it. Past it, the page
@@ -99,6 +104,8 @@ static SHOWN: Mutex<Option<PanelView>> = Mutex::new(None);
 pub enum Opener {
     Tile(TrayTile),
     Overflow,
+    /// The dock's Search button.
+    Search,
 }
 
 impl From<crate::ipc::PanelOpener> for Opener {
@@ -110,6 +117,7 @@ impl From<crate::ipc::PanelOpener> for Opener {
             Pressed::Sound => Self::Tile(TrayTile::Sound),
             Pressed::Clock => Self::Tile(TrayTile::Clock),
             Pressed::Overflow => Self::Overflow,
+            Pressed::Search => Self::Search,
         }
     }
 }
@@ -118,7 +126,8 @@ struct Open {
     seq: u32,
     kind: PanelKind,
     tile: Opener,
-    center: (i32, i32),
+    /// What opened it on the screen (for search, the Start button).
+    anchor: Rect,
     rect: Rect,
     size_dip: (f64, f64),
     scale: f64,
@@ -171,8 +180,8 @@ struct Panels {
     seq: u32,
     open: Option<Open>,
     /// The heights the UI last measured (Control Center, clock, Hidden
-    /// icons), so the next panel of that kind opens close to it.
-    last_height_dip: [f64; 3],
+    /// icons, search), so the next panel of that kind opens close to it.
+    last_height_dip: [f64; 4],
     /// The tile whose panel closed when it lost the keyboard, and when:
     /// its tile's click, landing just after, must not open it again.
     lost_keyboard: Option<(Opener, Instant)>,
@@ -220,6 +229,7 @@ pub fn init(hwnd: HWND) {
                     FIRST_CONTROL_HEIGHT_DIP,
                     FIRST_CLOCK_HEIGHT_DIP,
                     FIRST_HIDDEN_HEIGHT_DIP,
+                    FIRST_SEARCH_HEIGHT_DIP,
                 ],
                 lost_keyboard: None,
                 painted: false,
@@ -407,6 +417,26 @@ pub fn close_now() {
     with_panels(Panels::close);
 }
 
+/// Something was chosen in Start search: it closes, and the keyboard goes
+/// with what was chosen (`keep_keyboard` false) or back to where it was
+/// (`true`, a result copied). Main thread.
+pub fn close_search(keep_keyboard: bool) {
+    with_panels(|panels| {
+        if panels
+            .open
+            .as_ref()
+            .is_none_or(|open| open.kind != PanelKind::Search)
+        {
+            return;
+        }
+        if keep_keyboard {
+            panels.close();
+        } else if !panels.close_quietly() {
+            info!("panels: search closed for what was chosen");
+        }
+    });
+}
+
 /// Takes the panel off the screen for what takes the window from it (a
 /// menu), which takes the keyboard too. Main thread.
 pub fn hide_now() {
@@ -494,6 +524,7 @@ fn kind_of(tile: Opener) -> PanelKind {
         Opener::Tile(TrayTile::Clock) => PanelKind::Clock,
         Opener::Tile(_) => PanelKind::Control,
         Opener::Overflow => PanelKind::Hidden,
+        Opener::Search => PanelKind::Search,
     }
 }
 
@@ -502,6 +533,7 @@ fn width_dip(kind: PanelKind) -> f64 {
         PanelKind::Control => CONTROL_WIDTH_DIP,
         PanelKind::Clock => CLOCK_WIDTH_DIP,
         PanelKind::Hidden => HIDDEN_WIDTH_DIP,
+        PanelKind::Search => SEARCH_WIDTH_DIP,
     }
 }
 
@@ -510,16 +542,31 @@ fn window_name(kind: PanelKind) -> &'static str {
         PanelKind::Control => "Kaleo Dock Control Center",
         PanelKind::Clock => "Kaleo Dock clock",
         PanelKind::Hidden => "Kaleo Dock hidden icons",
+        PanelKind::Search => "Kaleo Dock search",
+    }
+}
+
+/// Where a panel is placed from: centred on what opened it, or for search
+/// starting where the Start button starts.
+fn center_of(kind: PanelKind, anchor: Rect, size_dip: (f64, f64), scale: f64) -> (i32, i32) {
+    if kind == PanelKind::Search {
+        start_aligned(anchor, size_dip, scale)
+    } else {
+        (
+            i32::midpoint(anchor.left, anchor.right),
+            i32::midpoint(anchor.top, anchor.bottom),
+        )
     }
 }
 
 impl Panels {
     fn last_height(&mut self, kind: PanelKind) -> &mut f64 {
-        let [control, clock, hidden] = &mut self.last_height_dip;
+        let [control, clock, hidden, search] = &mut self.last_height_dip;
         match kind {
             PanelKind::Control => control,
             PanelKind::Clock => clock,
             PanelKind::Hidden => hidden,
+            PanelKind::Search => search,
         }
     }
 
@@ -547,13 +594,15 @@ impl Panels {
             right: dock.window.left + anchor.x + anchor.width,
             bottom: dock.window.top + anchor.y + anchor.height,
         };
-        let center = (
-            i32::midpoint(tile_rect.left, tile_rect.right),
-            i32::midpoint(tile_rect.top, tile_rect.bottom),
-        );
         let kind = kind_of(tile);
         popups::rename(Role::Panel, window_name(kind));
-        let size_dip = (width_dip(kind), *self.last_height(kind));
+        let mut size_dip = (width_dip(kind), *self.last_height(kind));
+        if kind == PanelKind::Search {
+            let room = room(dock.edge, dock.glass, dock.monitor, dock.scale);
+            size_dip.1 = size_dip.1.min(room);
+            crate::search::opened(room);
+        }
+        let center = center_of(kind, tile_rect, size_dip, dock.scale);
         let rect = place(
             dock.edge,
             dock.glass,
@@ -574,7 +623,7 @@ impl Panels {
             seq: self.seq,
             kind,
             tile,
-            center,
+            anchor: tile_rect,
             rect,
             size_dip,
             scale: dock.scale,
@@ -627,7 +676,7 @@ impl Panels {
             kind: open.kind,
             tile: match open.tile {
                 Opener::Tile(tile) => Some(tile),
-                Opener::Overflow => None,
+                Opener::Overflow | Opener::Search => None,
             },
             keyboard: open.keyboard,
             look: open.look,
@@ -674,7 +723,7 @@ impl Panels {
                 dock.edge,
                 dock.glass,
                 dock.monitor,
-                open.center,
+                center_of(open.kind, open.anchor, size_dip, open.scale),
                 size_dip,
                 open.scale,
             );
@@ -796,6 +845,9 @@ impl Panels {
         if open.kind == PanelKind::Control {
             crate::tray::watch_control(false);
         }
+        if open.kind == PanelKind::Search {
+            crate::search::closed();
+        }
         set_shown(None);
         Some(open)
     }
@@ -804,18 +856,9 @@ impl Panels {
     /// back at once, to the dock if it was opened from the keyboard, else
     /// to the window that had it.
     fn close(&mut self) {
-        let Some(open) = self.open.as_ref() else {
+        let keyboard = self.open.as_ref().is_some_and(|open| open.keyboard);
+        if self.close_quietly() {
             return;
-        };
-        let keyboard = open.keyboard;
-        if open.revealed {
-            if open.stage == PanelStage::Leave {
-                return;
-            }
-            self.next = None;
-            self.leave();
-        } else {
-            self.hide();
         }
         info!(keyboard, "panels: closed");
         if keyboard {
@@ -823,5 +866,24 @@ impl Panels {
         } else {
             crate::apps::return_keyboard();
         }
+    }
+
+    /// Closes the panel without giving the keyboard back: what was chosen
+    /// in it takes the front. `true` if nothing was open (or it was
+    /// already closing).
+    fn close_quietly(&mut self) -> bool {
+        let Some(open) = self.open.as_ref() else {
+            return true;
+        };
+        if open.revealed {
+            if open.stage == PanelStage::Leave {
+                return true;
+            }
+            self.next = None;
+            self.leave();
+        } else {
+            self.hide();
+        }
+        false
     }
 }

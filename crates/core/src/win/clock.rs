@@ -1,8 +1,11 @@
 //! How the user's regional format writes the time: its locale and whether
 //! the short time is 12-hour. Read at start and when Windows broadcasts a
-//! settings change ("intl").
+//! settings change ("intl"). Also how it writes numbers, for Start
+//! search's calculation, read each time search opens.
 
-use windows::Win32::Globalization::{GetLocaleInfoEx, GetUserDefaultLocaleName, LOCALE_SSHORTTIME};
+use windows::Win32::Globalization::{
+    GetLocaleInfoEx, GetUserDefaultLocaleName, LOCALE_SDECIMAL, LOCALE_SSHORTTIME, LOCALE_STHOUSAND,
+};
 use windows::Win32::System::SystemInformation::GetLocalTime;
 use windows::core::PCWSTR;
 
@@ -26,6 +29,33 @@ pub fn format() -> ClockFormat {
         unsafe { GetLocaleInfoEx(PCWSTR(name.as_ptr()), LOCALE_SSHORTTIME, Some(&mut pattern)) };
     let hour12 = text(&pattern, written).is_some_and(|pattern| is_12_hour(&pattern));
     ClockFormat { locale, hour12 }
+}
+
+/// The user's decimal mark and thousands mark (Windows' regional format),
+/// or the full stop and comma if Windows can't say.
+pub fn number_marks() -> crate::calc::Marks {
+    let mut marks = crate::calc::Marks::default();
+    let mut name = [0u16; TEXT_MAX];
+    // SAFETY: the buffer is valid for writes of its length.
+    let written = unsafe { GetUserDefaultLocaleName(&mut name) };
+    if text(&name, written).is_none() {
+        return marks;
+    }
+    let mut mark = [0u16; TEXT_MAX];
+    // SAFETY: `name` is NUL-terminated (written above); `mark` is valid
+    // for writes of its length.
+    let written =
+        unsafe { GetLocaleInfoEx(PCWSTR(name.as_ptr()), LOCALE_SDECIMAL, Some(&mut mark)) };
+    if let Some(decimal) = text(&mark, written) {
+        marks.decimal = decimal;
+    }
+    let mut mark = [0u16; TEXT_MAX];
+    // SAFETY: as above.
+    let written =
+        unsafe { GetLocaleInfoEx(PCWSTR(name.as_ptr()), LOCALE_STHOUSAND, Some(&mut mark)) };
+    // A locale may group with nothing at all; then thousands stay apart.
+    marks.group = text(&mark, written).unwrap_or_default();
+    marks
 }
 
 /// Minutes since midnight now, local time.

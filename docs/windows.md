@@ -266,6 +266,17 @@ Now (`panel.rs`, `ControlCenter.tsx`):
    is done (`panel_left`); only then is the window hidden. A panel opened
    meanwhile waits for that.
 
+Start search (`search.rs`, `src/search/Search.tsx`) is a panel too: the
+same popups window, renamed "Kaleo Dock search" while it holds search, with
+the same stages, clip, shadow and blur. It differs in three ways: it is
+placed from the Start button's left edge (top edge on a side dock) rather
+than centred on what opened it; its height is the Figma 560 px or the room
+between the dock and the screen's far edge, whichever is less, fixed while
+it is open so typing never resizes the window; and choosing a result closes
+it without taking the keyboard back, so what was chosen keeps the front.
+`windows.ps1` records the inventory with search open, and `memory-soak.ps1`
+reads memory with it open beside the Control Center.
+
 Windows' blur behind a window cannot fade: it is on or off. It is turned
 on when the fade-in completes and off when leaving starts, so the glass
 fades in clear and the blur settles under it. CI runs with the blur off

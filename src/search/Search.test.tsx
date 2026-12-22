@@ -1,0 +1,307 @@
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type {
+  AppIcon,
+  PanelView,
+  SearchApp,
+  SearchCore,
+  SearchResults,
+  SearchWindowHit,
+} from "../ipc/core";
+import { Search } from "./Search";
+
+const panel: PanelView = {
+  seq: 4,
+  kind: "search",
+  tile: null,
+  keyboard: false,
+  look: { dark: false, guard: false },
+  stage: "show",
+};
+
+const app = (
+  name: string,
+  id: string,
+  extra: Partial<SearchApp> = {},
+): SearchApp => ({
+  id,
+  name,
+  icon: id.replace(/^dock:/, ""),
+  windows: [],
+  packaged: false,
+  located: true,
+  ...extra,
+});
+
+const word = app("Microsoft Word", "start:word");
+const wordPad = app("WordPad", "start:wordpad");
+const terminal = app("Terminal", "dock:aumid:terminal", {
+  packaged: true,
+  located: false,
+  windows: [
+    { id: "11", title: "PowerShell", minimized: false },
+    { id: "12", title: "build", minimized: false },
+  ],
+});
+const notes: SearchWindowHit["window"] = {
+  id: "21",
+  title: "Kaleo Dock - release notes",
+  minimized: false,
+};
+const edge = app("Microsoft Edge", "dock:path:c:\\edge.exe", {
+  windows: [notes],
+});
+
+/** What the fake core finds: a tiny search over a few apps. */
+function found(query: string, all: boolean): SearchResults {
+  const text = query.trim().toLowerCase();
+  const apps = [word, wordPad, terminal, edge];
+  const base = { query, calc: null, windows: [], ready: true, room: 900 };
+  if (text === "") return { ...base, apps: all ? apps : [terminal, edge] };
+  if (text === "12*(3+4)") {
+    return {
+      ...base,
+      calc: { expression: "12 × (3 + 4)", result: "84", copy: "84" },
+      apps: [],
+    };
+  }
+  if (text === "release") {
+    return {
+      ...base,
+      apps: [],
+      windows: [{ window: notes, app: "Microsoft Edge", icon: edge.icon }],
+    };
+  }
+  return {
+    ...base,
+    apps: apps.filter((one) => one.name.toLowerCase().includes(text)),
+  };
+}
+
+function fakeCore(start: PanelView | null = panel) {
+  let icons: ((icons: AppIcon[]) => void) | undefined;
+  const core = {
+    getPanel: vi.fn(() => Promise.resolve(start)),
+    onPanel: vi.fn(() => Promise.resolve(() => undefined)),
+    panelDrawn: vi.fn(() => Promise.resolve()),
+    closePanel: vi.fn(() => Promise.resolve()),
+    panelLeft: vi.fn(() => Promise.resolve()),
+    getAppIcons: vi.fn(() =>
+      Promise.resolve([
+        { key: "aumid:terminal", url: "data:image/png;base64,AA" },
+      ]),
+    ),
+    onAppIcons: vi.fn(() => Promise.resolve(() => undefined)),
+    search: vi.fn((query: string, all: boolean) =>
+      Promise.resolve(found(query, all)),
+    ),
+    onIndex: vi.fn(() => Promise.resolve(() => undefined)),
+    loadIcons: vi.fn(() => Promise.resolve()),
+    onSearchIcons: vi.fn((listener: (icons: AppIcon[]) => void) => {
+      icons = listener;
+      return Promise.resolve(() => undefined);
+    }),
+    choose: vi.fn(() => Promise.resolve()),
+  } satisfies SearchCore;
+  return {
+    core,
+    sendIcons: (added: AppIcon[]) => {
+      icons?.(added);
+    },
+  };
+}
+
+async function settle() {
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+}
+
+async function mounted(start: PanelView | null = panel) {
+  const fake = fakeCore(start);
+  render(<Search core={fake.core} />);
+  await settle();
+  return fake;
+}
+
+async function type(text: string) {
+  fireEvent.change(screen.getByRole("combobox", { name: "Search" }), {
+    target: { value: text },
+  });
+  await settle();
+}
+
+const options = () =>
+  screen
+    .getAllByRole("option")
+    .map((option) => option.getAttribute("aria-label"));
+
+describe("Start search", () => {
+  beforeEach(() => {
+    Object.defineProperty(document, "fonts", {
+      configurable: true,
+      value: { ready: Promise.resolve() },
+    });
+  });
+
+  it("draws nothing for another panel, or before its first results", async () => {
+    await mounted({ ...panel, kind: "control" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("is a combobox over a listbox of options, read by Narrator", async () => {
+    await mounted();
+    const field = screen.getByRole("combobox", { name: "Search" });
+    const list = screen.getByRole("listbox");
+    expect(screen.getByRole("dialog", { name: "Search" })).toBeTruthy();
+    expect(field.getAttribute("aria-controls")).toBe(list.id);
+    expect(field.getAttribute("aria-autocomplete")).toBe("list");
+    expect(field.getAttribute("aria-expanded")).toBe("true");
+    const first = screen.getAllByRole("option")[0];
+    expect(field.getAttribute("aria-activedescendant")).toBe(first?.id);
+    expect(first?.getAttribute("aria-selected")).toBe("true");
+    expect(document.activeElement).toBe(field);
+  });
+
+  it("shows the dock's pinned apps before you type, and every app from All apps", async () => {
+    const { core } = await mounted();
+    expect(screen.getByText("Pinned")).toBeTruthy();
+    expect(options()).toEqual([
+      "Terminal, App, 2 windows",
+      "Microsoft Edge, App, 1 window",
+    ]);
+    fireEvent.click(screen.getByRole("button", { name: "All apps" }));
+    await settle();
+    expect(core.search).toHaveBeenLastCalledWith("", true);
+    expect(options()).toHaveLength(4);
+  });
+
+  it("filters as you type, best match first", async () => {
+    const { core } = await mounted();
+    await type("word");
+    expect(core.search).toHaveBeenLastCalledWith("word", false);
+    expect(options()).toEqual(["Microsoft Word, App", "WordPad, App"]);
+    expect(screen.getByRole("group", { name: "Best match" })).toBeTruthy();
+    expect(screen.getByRole("group", { name: "Apps" })).toBeTruthy();
+  });
+
+  it("moves the selection with the arrow keys and opens it with Enter", async () => {
+    const { core } = await mounted();
+    await type("word");
+    const field = screen.getByRole("combobox", { name: "Search" });
+    fireEvent.keyDown(field, { key: "ArrowDown" });
+    const second = screen.getByRole("option", { name: "WordPad, App" });
+    expect(field.getAttribute("aria-activedescendant")).toBe(second.id);
+    expect(second.getAttribute("aria-selected")).toBe("true");
+    fireEvent.keyDown(field, { key: "ArrowDown" });
+    expect(field.getAttribute("aria-activedescendant")).toBe(second.id);
+    fireEvent.keyDown(field, { key: "ArrowUp" });
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(core.choose).toHaveBeenLastCalledWith({
+      kind: "open",
+      id: "start:word",
+    });
+  });
+
+  it("offers the actions for the chosen app beside the results", async () => {
+    const { core } = await mounted();
+    await type("word");
+    expect(screen.getByText("App, not running")).toBeTruthy();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Run as administrator" }),
+    );
+    expect(core.choose).toHaveBeenLastCalledWith({
+      kind: "elevated",
+      id: "start:word",
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Open file location" }));
+    expect(core.choose).toHaveBeenLastCalledWith({
+      kind: "location",
+      id: "start:word",
+    });
+  });
+
+  it("lists a running app's windows, and Enter goes to the last one used", async () => {
+    const { core } = await mounted();
+    await type("term");
+    expect(screen.getByText("2 windows open")).toBeTruthy();
+    expect(
+      screen.getByText("Enter switches to the last window you used."),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Run as administrator" }),
+    ).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /^build/ }));
+    expect(core.choose).toHaveBeenLastCalledWith({ kind: "window", id: "12" });
+    fireEvent.keyDown(screen.getByRole("combobox"), { key: "Enter" });
+    expect(core.choose).toHaveBeenLastCalledWith({
+      kind: "open",
+      id: "dock:aumid:terminal",
+    });
+  });
+
+  it("finds a window by its title and brings it forward", async () => {
+    const { core } = await mounted();
+    await type("release");
+    expect(options()).toEqual([
+      "Kaleo Dock - release notes, Microsoft Edge window",
+    ]);
+    fireEvent.keyDown(screen.getByRole("combobox"), { key: "Enter" });
+    expect(core.choose).toHaveBeenLastCalledWith({ kind: "window", id: "21" });
+  });
+
+  it("works out a sum and copies its result with Enter", async () => {
+    const { core } = await mounted();
+    await type("12*(3+4)");
+    expect(options()).toEqual(["84, Calculation"]);
+    expect(screen.getByText("12 × (3 + 4)")).toBeTruthy();
+    expect(screen.getByText("Enter copies the result.")).toBeTruthy();
+    fireEvent.keyDown(screen.getByRole("combobox"), { key: "Enter" });
+    expect(core.choose).toHaveBeenLastCalledWith({ kind: "copy", text: "84" });
+  });
+
+  it("says when nothing is found", async () => {
+    await mounted();
+    await type("qwzx");
+    expect(screen.getByText("No results for “qwzx”")).toBeTruthy();
+    expect(screen.queryAllByRole("option")).toHaveLength(0);
+    expect(screen.getByRole("combobox").getAttribute("aria-expanded")).toBe(
+      "false",
+    );
+  });
+
+  it("closes with Esc", async () => {
+    const { core } = await mounted();
+    fireEvent.keyDown(screen.getByRole("combobox"), { key: "Escape" });
+    expect(core.closePanel).toHaveBeenCalledWith(4);
+  });
+
+  it("asks only for the icons it has not got, and shows them as they come", async () => {
+    const fake = await mounted();
+    await type("word");
+    expect(fake.core.loadIcons).toHaveBeenCalledWith([
+      "start:word",
+      "start:wordpad",
+    ]);
+    act(() => {
+      fake.sendIcons([{ key: "start:word", url: "data:image/png;base64,BB" }]);
+    });
+    const row = screen.getByRole("option", { name: "Microsoft Word, App" });
+    expect(row.querySelector("img")?.getAttribute("src")).toBe(
+      "data:image/png;base64,BB",
+    );
+    await type("wor");
+    expect(fake.core.loadIcons).toHaveBeenCalledTimes(1);
+  });
+
+  it("is never taller than the room above the dock", async () => {
+    const fake = fakeCore();
+    fake.core.search.mockImplementation((query: string, all: boolean) =>
+      Promise.resolve({ ...found(query, all), room: 420 }),
+    );
+    render(<Search core={fake.core} />);
+    await settle();
+    expect(screen.getByRole("dialog").style.height).toBe("420px");
+  });
+});

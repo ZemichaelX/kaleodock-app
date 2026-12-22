@@ -72,6 +72,43 @@ pub fn place(
     }
 }
 
+/// The centre to give [`place`] so a part of `size_dip` starts where
+/// `anchor` starts along the dock (its left on a top or bottom dock, its
+/// top on a side dock), as Start search lines up with the Start button
+/// (Figma 689:64611), instead of centring on it.
+#[must_use]
+pub fn start_aligned(anchor: Rect, size_dip: (f64, f64), scale: f64) -> (i32, i32) {
+    let scale = if scale.is_finite() && scale > 0.0 {
+        scale
+    } else {
+        1.0
+    };
+    (
+        anchor.left + to_px(size_dip.0, scale) / 2,
+        anchor.top + to_px(size_dip.1, scale) / 2,
+    )
+}
+
+/// How tall a part beside the dock can be, in DIP: from the flyout gap
+/// off the glass to [`SIDE_DIP`] inside the screen's far edge, or the
+/// screen less both sides for a side dock.
+#[must_use]
+pub fn room(edge: Edge, glass: Rect, monitor: Rect, scale: f64) -> f64 {
+    let scale = if scale.is_finite() && scale > 0.0 {
+        scale
+    } else {
+        1.0
+    };
+    let gap = to_px(DOCK_FLYOUT_GAP, scale);
+    let side = to_px(SIDE_DIP, scale);
+    let px = match edge {
+        Edge::Bottom => glass.top - gap - monitor.top - side,
+        Edge::Top => monitor.bottom - side - glass.bottom - gap,
+        Edge::Left | Edge::Right => monitor.height() - 2 * side,
+    };
+    f64::from(px.max(0)) / scale
+}
+
 /// Where the dragged tile and its label go, a window of `size` physical
 /// pixels with the pointer at `pointer`: the tile is centred at the top of
 /// the window (the room for the label's shadow is the same on both sides)
@@ -106,6 +143,38 @@ mod tests {
         right: 1300,
         bottom: 1178,
     };
+
+    #[test]
+    fn start_search_lines_up_with_the_start_button() {
+        let start = Rect {
+            left: 610,
+            top: 1109,
+            right: 665,
+            bottom: 1164,
+        };
+        // 680 x 560 DIP at 125% is 850 x 700 px.
+        let center = start_aligned(start, (680.0, 560.0), 1.25);
+        let at = place(Edge::Bottom, GLASS, MONITOR, center, (680.0, 560.0), 1.25);
+        assert_eq!(at.left, 610);
+        assert_eq!(at.width(), 850);
+        assert_eq!(at.bottom, GLASS.top - 15);
+        let side = place(Edge::Left, GLASS, MONITOR, center, (680.0, 560.0), 1.25);
+        assert_eq!(side.top, 1200 - 10 - 700);
+    }
+
+    #[test]
+    fn room_is_what_lies_between_the_gap_and_the_far_edge() {
+        // 1100 - 15 - 10 = 1075 px at 125%: 860 DIP.
+        assert!((room(Edge::Bottom, GLASS, MONITOR, 1.25) - 860.0).abs() < 1e-9);
+        let top = Rect {
+            left: 600,
+            top: 0,
+            right: 1300,
+            bottom: 78,
+        };
+        assert!((room(Edge::Top, top, MONITOR, 1.0) - (1200.0 - 8.0 - 78.0 - 12.0)).abs() < 1e-9);
+        assert!((room(Edge::Left, GLASS, MONITOR, 1.0) - 1184.0).abs() < 1e-9);
+    }
 
     #[test]
     fn a_bottom_dock_part_is_centred_over_its_icon_above_the_gap() {

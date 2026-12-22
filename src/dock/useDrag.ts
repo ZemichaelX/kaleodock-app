@@ -52,10 +52,10 @@ export interface Drag {
   announcement: string;
 }
 
-/** The app slots (Start excluded) at rest, along the dock. */
+/** The app slots (Start and Search excluded) at rest, along the dock. */
 function readSlots(list: HTMLElement, vertical: boolean): Slot[] {
   return [...list.querySelectorAll<HTMLElement>("li[data-slot]")]
-    .filter((slot) => slot.dataset.slot !== "start")
+    .filter((slot) => slot.dataset.slot !== "start" && slot.dataset.slot !== "search")
     .map((slot) => ({
       key: slot.dataset.slot ?? "",
       start: vertical ? slot.offsetTop : slot.offsetLeft,
@@ -228,7 +228,7 @@ export function useDrag({ core, list: listRef, vertical, apps, move, setDrag, ca
     press.current = null;
     if (event.button !== 0 || !(event.target instanceof Element)) return;
     const key = event.target.closest<HTMLElement>("li[data-slot]")?.dataset.slot;
-    if (!key || key === "start") return;
+    if (!key || key === "start" || key === "search") return;
     press.current = {
       key,
       pointerId: event.pointerId,

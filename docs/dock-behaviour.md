@@ -65,6 +65,67 @@ desktop.
   menu (Win+X). The dock's empty glass and Start button open the dock's own
   menu; Win+X still works.
 
+## Start search
+
+Figma "Start search" (689:64611). The Search button sits right after
+Start (Kitset search, 20 px in the 44 px slot; tooltip and Narrator name
+"Search"). It is never dragged and apps never go before it.
+
+| Input | Search closed | Search open |
+|---|---|---|
+| Click, Enter or Space on the Search button | Opens search | Closes search |
+| Esc, a click elsewhere, opening a menu or another panel | | Closes search |
+| Typing | | Filters the results as you type |
+| Up, Down (and Left, Right among the pinned apps) | | Moves the selection |
+| Enter | | Does the selected row's first action |
+| Tab | | Moves to the actions beside the results |
+
+- It opens 12 px above the dock (the flyout gap) as the other panels do,
+  lined up with the Start button's left edge (top edge on a side dock),
+  680 by 560 px, or shorter where the screen has less room. It takes the
+  keyboard, so typing goes to its field, and gives it back on Esc or a
+  click elsewhere. Choosing something hands the front to what was chosen.
+- Narrator: the field is a combobox that controls a listbox; rows are
+  options in groups ("Best match", "Apps", "Windows"), and the selected
+  one is the field's active descendant, so Narrator reads each row as the
+  arrow keys move ("WordPad, App"; "84, Calculation").
+- Empty: the dock's pinned apps, six to a row, and "All apps", every app
+  A to Z. Nothing new is stored: no history, no recent files.
+- Apps: every app the Start menu lists (`shell:AppsFolder`) and every app
+  the dock shows. Ranked by how the name matches, best first: the whole
+  name, its start, the start of a word in it, the start of every word
+  typed, its initials ("vsc" for Visual Studio Code), anywhere in it.
+  Ties go to the shorter name. Case and accents don't count ("cafe" finds
+  "Café"). Enter does what Ctrl+click on the dock does: the last window
+  used comes forward, or the app starts. The pane beside the results
+  offers New window, Run as administrator (not for Store apps) and Open
+  file location (where the program is known); a running app lists its
+  windows there.
+- Open windows: a window whose title matches is listed under "Windows"
+  (an app whose name matches is listed once, as the app). Enter brings it
+  forward. Titles are never logged.
+- Calculation: `+ - * / % ^` (and `× ÷`), brackets, the decimal mark of
+  the Windows region (and `.`), a postfix `%` as a percent. Shown as a
+  row ("= 84") when the text has an operator; Enter copies the result.
+  Nothing shows for division by zero, an overflow or text over 200
+  characters or 32 levels of brackets (`kaleo_core::calc`).
+- No results: "No results for “…”", with a line saying what search covers.
+- How: the Start menu's list is read on a thread of its own when search
+  first opens, and kept in memory. It is read again on each open while a
+  read takes under 50 ms, else when it is over 10 minutes old (checked at
+  open; no timer). Each read is logged (`search: index apps=N ms=M`).
+  Icons load only for the rows on screen and are dropped when search
+  closes; nothing of search runs while it is closed. Nothing goes online.
+
+Part 1 (this) covers the Search button, apps, open windows, calculation,
+the empty state and no results. Left for later, each an owner decision
+first: files and Recent files (needs a file index or history), Settings
+pages, web results (which engine, and it would go online), the Scene
+quick action, a timer quick action (there is no timer to start yet: the
+Focus widget's pomodoro is fixed at 25 minutes and lives in the dock
+page), and opening search from the Start button or the Windows key, as
+the Figma notes as opt-in. Scenario `search`.
+
 ## App buttons: inputs
 
 | Input | Not running | Running, not in front | In front |
@@ -126,7 +187,7 @@ Notes, row by row:
   Pinned order is saved at once. An app that is not pinned keeps its place
   while it runs and leaves when it closes; pinning it keeps it where it
   is. Esc, or releasing off the dock, puts it back with nothing changed.
-  Start stays first, and Search with it once the dock has Search; apps
+  Start and Search stay first; apps
   never go before them or past the widgets and the tray. Each drag
   is logged (`apps: drag`, with the app, from, to and the result).
   Scenarios `drag-reorder-restart`, `drag-unpinned-between-pins`,
@@ -191,7 +252,7 @@ Notes, row by row:
 
 - The shortcut (Win+Alt+D, or Ctrl+Win+Alt+D where Windows keeps
   Win+Alt+D) brings the dock to the front and puts keyboard focus on the
-  app in front, else the first app after Start. The focus ring shows at
+  app in front, else the first app after Start and Search. The focus ring shows at
   once. Scenario `shortcut-then-mouse`.
 - Left and Right (Up and Down on a side dock) move between apps; Home and
   End go to the first and last. Enter or Space clicks the app (so a
@@ -361,8 +422,8 @@ Figma "Window previews" (464:27495).
 Figma "Dock tooltip" (682:56978), rules 683:69688.
 
 - Shows the app's name after the pointer rests on it for 400 ms, as on the
-  Windows 11 taskbar; on Start, "Start" (Search gets "Search" when it
-  comes). With 2 or more windows the count follows the name
+  Windows 11 taskbar; on Start, "Start"; on Search, "Search". With 2 or
+  more windows the count follows the name
   ("Telegram 2 windows", the count in the secondary ink).
 - It shows wherever resting does not open previews: on an app that is not
   running, and on a running app after a click, while the pointer stays.
@@ -432,6 +493,7 @@ longer.
 | `end-task` | With Windows' End task setting off the row is absent; on, End task ends the app within 3 s and its slot closes |
 | `jump-list-tasks` | An app's own task shows under "Tasks"; choosing it runs it |
 | `start-toggle` | Click opens Start, the next click closes it |
+| `search` | Search opens with the keyboard; "ProbeA" puts ProbeA first and Enter brings it forward with search gone; `12*(3+4)` shows a row named with 84; Esc closes search and gives the keyboard back |
 | `attention` | A flash shows attention; bringing the window forward clears it |
 | `hung-app` | A click on an app that stops answering never stalls the dock; a click on another app still acts |
 | `store-app` | Calculator (Settings where it is not installed): click, minimise, restore |
