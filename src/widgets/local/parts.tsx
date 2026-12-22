@@ -311,6 +311,7 @@ export function Area({
   value,
   className = "kl-field kl-area kd-w-label",
   most = 2000,
+  lines,
   autoFocus,
   onFocus,
   onChange,
@@ -319,6 +320,8 @@ export function Area({
   value: string;
   className?: string;
   most?: number;
+  /** One thing on each line: Enter starts the next instead of saving. */
+  lines?: boolean;
   autoFocus?: boolean;
   onFocus?: () => void;
   onChange: (value: string) => void;
@@ -339,7 +342,7 @@ export function Area({
       onKeyDown={(event) => {
         // In a form, Enter saves; Shift and Enter is a new line.
         const { form } = event.currentTarget;
-        if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing || !form) return;
+        if (lines || event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing || !form) return;
         event.preventDefault();
         form.requestSubmit();
       }}

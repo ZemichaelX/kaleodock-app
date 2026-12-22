@@ -8,11 +8,15 @@ import { BreakWidget } from "./BreakWidget";
 import { BreathWidget } from "./BreathWidget";
 import { CalculatorWidget } from "./CalculatorWidget";
 import { ClockWidget } from "./ClockWidget";
+import { CodesWidget } from "./CodesWidget";
+import { ColourWidget } from "./ColourWidget";
+import { ContrastWidget } from "./ContrastWidget";
 import { EyeWidget } from "./EyeWidget";
 import { Glyph } from "./Glyph";
 import type { GlyphName } from "./Glyph";
 import { HolidaysWidget, inDays } from "./HolidaysWidget";
 import { JsonWidget, useJson } from "./JsonWidget";
+import { PaletteWidget } from "./PaletteWidget";
 import { QuickNoteWidget } from "./QuickNoteWidget";
 import { StandWidget } from "./StandWidget";
 import { StickyWidget } from "./StickyWidget";
@@ -38,6 +42,9 @@ import { countdownStore, leftUntil } from "./countdowns";
 import { eyeDay, eyeStore } from "./eyes";
 import { comingHolidays, regionOf, regionStore, useHolidays } from "./holidays";
 import { useHome } from "./home";
+import { lineFor, ratioText } from "./colour";
+import { Swatch, usePicks } from "./colourParts";
+import { pairName, pairStore, paletteStore, ratioOf } from "./palettes";
 import { countText } from "./json";
 import { lineOf, noteStore } from "./notes";
 import { stickyStore } from "./stickies";
@@ -46,6 +53,7 @@ import { nextSun } from "./sunday";
 import { useTick } from "./ticker";
 import { change, clockOf, left, press, running, timerStore } from "./timers";
 import { amount, convert, converterStore, typed, unitOf } from "./units";
+import { useCopied } from "./useCopied";
 import { shortUuid, uuidStore } from "./uuids";
 import { kept, todoStore, undone } from "./todos";
 import { tripStore } from "./trips";
@@ -368,6 +376,53 @@ function UuidTile({ id, core, frame }: TileProps) {
   });
 }
 
+/** `picks`: the tile picks a new colour; otherwise it copies the last one. */
+function ColourTile({ core, frame, picks }: TileProps & { picks: boolean }) {
+  const { all, copied, copy, pick } = usePicks(core.copyText, core.takeKeyboard, undefined);
+  const hex = all.picks[0]?.hex;
+  const press = picks || hex === undefined ? pick : () => { copy(hex); };
+  return frame({
+    label: `${picks ? "Colour picker" : "Colour codes"}${hex === undefined ? "" : `, ${hex}`}. ${picks || hex === undefined ? "Pick a colour" : "Copy"}`,
+    onPress: press,
+    children: hex === undefined ? (
+      <Shown icon="eyedropper" figure="Pick" words="a colour" />
+    ) : (
+      <>
+        <Swatch hex={hex} className="kl-tile-swatch" />
+        <span className="kl-tile-code">{copied === hex ? "Copied" : hex}</span>
+      </>
+    ),
+  });
+}
+
+function PaletteTile({ id, core, frame }: TileProps) {
+  const [{ name, colours }] = useStore(paletteStore, id, undefined);
+  const [copied, copy] = useCopied(core.copyText);
+  return frame({
+    label: `${name}, ${colours.map((one) => one.name).join(", ")}. Copy all`,
+    onPress: () => {
+      copy(colours.map(lineFor).join("\n"));
+    },
+    children: (
+      <>
+        <Glyph name={copied ? "check" : "palette"} size={20} />
+        <span className="kl-tile-strip">
+          {colours.map(({ hex }, at) => (
+            <Swatch key={at} hex={hex} className="" />
+          ))}
+        </span>
+      </>
+    ),
+  });
+}
+
+function ContrastTile({ id, frame }: TileProps) {
+  const [[main]] = useStore(pairStore, id, undefined);
+  if (!main) return null;
+  const figure = `${ratioText(ratioOf(main))}:1`;
+  return frame({ label: `Contrast, ${pairName(main)}, ${figure}`, children: <Shown icon="eye" figure={figure} /> });
+}
+
 /** Every local widget in this folder, by its kind (kaleo-core widgets.rs `WidgetKind`). */
 export const LOCAL = {
   timer: {
@@ -495,6 +550,28 @@ export const LOCAL = {
     Face: UuidWidget,
     Tile: UuidTile,
     keeps: uuidStore.prefix,
+  },
+  colourPicker: {
+    name: "Colour picker",
+    Face: ({ size, core }) => <ColourWidget size={size} core={core} />,
+    Tile: (props) => <ColourTile {...props} picks />,
+  },
+  colourCodes: {
+    name: "Colour codes",
+    Face: CodesWidget,
+    Tile: (props) => <ColourTile {...props} picks={false} />,
+  },
+  palette: {
+    name: "Palette",
+    Face: PaletteWidget,
+    Tile: PaletteTile,
+    keeps: paletteStore.prefix,
+  },
+  contrastChecker: {
+    name: "Contrast checker",
+    Face: ContrastWidget,
+    Tile: ContrastTile,
+    keeps: pairStore.prefix,
   },
 } satisfies Record<string, LocalWidget>;
 

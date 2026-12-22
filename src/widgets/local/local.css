@@ -1841,3 +1841,284 @@ button.kl-sticky:focus-visible {
 .kl-uuid-buttons {
   gap: 4px;
 }
+
+.kl-one {
+  overflow: hidden;
+  max-width: 100%;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Colour picker (Figma 103:3517), Colour codes (272:27729), Palette
+   (261:25707) and Contrast checker (261:28119). */
+.kl-swatch {
+  flex: none;
+  padding: 0;
+  border: none;
+  /* Drawn inside, so a colour near the widget's own still has an edge. */
+  box-shadow: inset 0 0 0 1px var(--kd-line-divider);
+}
+
+button.kl-swatch:focus-visible {
+  outline: 2px solid var(--kd-accent-mark);
+  outline-offset: 2px;
+}
+
+.kl-swatch-s {
+  align-self: stretch;
+  height: 58px;
+  border-radius: 12px;
+}
+
+.kl-swatch-m {
+  width: 96px;
+  height: 106px;
+  border-radius: 11px;
+}
+
+.kl-swatch-l {
+  width: 72px;
+  height: 72px;
+  border-radius: 12px;
+}
+
+.kl-swatch-codes {
+  align-self: stretch;
+  height: 50px;
+  border-radius: 10px;
+}
+
+.kl-swatch-codes-m {
+  width: 96px;
+  height: 96px;
+  border-radius: 11px;
+}
+
+.kl-swatch-wide {
+  align-self: stretch;
+  height: 72px;
+  border-radius: 12px;
+}
+
+.kl-dot-20 {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+}
+
+.kl-dot-28 {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+}
+
+.kl-dot-16 {
+  width: 16px;
+  height: 16px;
+  border-radius: 5px;
+}
+
+.kl-colour-dots {
+  display: flex;
+  gap: 8px;
+}
+
+.kl-colour-m .kl-colour-dots,
+.kl-colour-dots[data-tight] {
+  gap: 4px;
+}
+
+.kl.kl-colour-s,
+.kl.kl-colour-m,
+.kl.kl-palette-s {
+  gap: 8px;
+}
+
+.kl.kl-colour-l {
+  gap: 12px;
+}
+
+.kl-colour-beside {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 16px;
+}
+
+.kl-colour-l > .kl-colour-beside {
+  gap: 12px;
+}
+
+.kl-colour-beside > .kl-fill {
+  flex: 1 0 0;
+}
+
+.kl-colour-middle {
+  justify-content: center;
+}
+
+.kl-code-xl {
+  color: var(--kd-ink-primary);
+  font: var(--kd-type-code-xl-weight) var(--kd-type-code-xl-size) / var(--kd-type-code-xl-line) var(--kd-type-code-xl-family);
+}
+
+.kl-code-small {
+  color: var(--kd-ink-secondary);
+  font: var(--kd-type-code-s-weight) var(--kd-type-code-s-size) / var(--kd-type-code-s-line) var(--kd-type-code-s-family);
+}
+
+.kl-colour-codes {
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px;
+}
+
+.kl-colour-row {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 18px;
+}
+
+.kl-colour-row > :first-child {
+  flex: none;
+  width: 40px;
+  color: var(--kd-ink-secondary);
+  font: var(--kd-type-text-label-weight) var(--kd-type-text-label-size) / var(--kd-type-text-label-line) var(--kd-type-text-label-family);
+}
+
+.kl-colour-row > :nth-child(2) {
+  flex: 1 0 0;
+  color: var(--kd-ink-primary);
+  font: var(--kd-type-code-m-weight) var(--kd-type-code-m-size) / var(--kd-type-code-m-line) var(--kd-type-code-m-family);
+  white-space: nowrap;
+}
+
+.kl-colour-row[data-big] {
+  height: 20px;
+}
+
+.kl-colour-row[data-big] > :nth-child(2) {
+  font: var(--kd-type-code-l-weight) var(--kd-type-code-l-size) / var(--kd-type-code-l-line) var(--kd-type-code-l-family);
+}
+
+.kl-codes-s {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.kl-palette-strip {
+  display: flex;
+  flex: none;
+  gap: 4px;
+  height: 56px;
+}
+
+.kl-swatch-strip {
+  flex: 1 0 0;
+  border-radius: 6px;
+}
+
+.kl-palette-row {
+  display: flex;
+  flex: none;
+  gap: 8px;
+}
+
+.kl-palette-row > button {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.kl-swatch-row {
+  align-self: stretch;
+  height: 48px;
+  border-radius: 8px;
+}
+
+.kl[data-size="L"] > .kl-body.kl-palette-list {
+  gap: 8px;
+}
+
+.kl-palette-line {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+}
+
+.kl-palette-line > .kl-stack {
+  flex: 1 0 0;
+}
+
+.kl-swatch-line {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+}
+
+.kl-contrast-m {
+  display: flex;
+  flex: 1 0 0;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+}
+
+.kl-sample {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 96px;
+  height: 34px;
+  border-radius: 10px;
+}
+
+.kl-sample > .kl-one {
+  /* The cut is for its width; the letters' tails stay. */
+  padding-block: 6px;
+}
+
+.kl-sample-wide {
+  overflow: hidden;
+  width: auto;
+  padding-inline: 12px;
+}
+
+.kl-pair {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.kl-pair:last-child {
+  flex: none;
+}
+
+.kl-swatch-pair {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+}
+
+.kl-tile-swatch {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+}
+
+.kl-tile-strip {
+  display: flex;
+  gap: 3px;
+}
+
+.kl-tile-strip > .kl-swatch {
+  width: 12px;
+  height: 20px;
+  border-radius: 4px;
+}
