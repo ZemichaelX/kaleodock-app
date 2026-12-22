@@ -3,6 +3,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { WidgetsView } from "../ipc/bindings";
 import type { WidgetsCore } from "../ipc/core";
 import { Desktop } from "./Desktop";
+import type { AlarmAnswer, LocalCore } from "./local/core";
 import type { LocalKind } from "./local/registry";
 import { LOCAL, worksUnseen } from "./local/registry";
 import { quietOnlineCore } from "./online/quiet";
@@ -180,7 +181,7 @@ describe("A widget waiting for room", () => {
     const alarm: WidgetsView = { ...base, items: [], waiting: [{ id: 7, kind: "alarm", size: "L" }] };
     const fake = fakeCore(alarm);
     const setRings = vi.fn(() => Promise.resolve());
-    render(<Desktop core={{ ...fake.core, local: { ...fake.core.local, setRings, hush: vi.fn(() => Promise.resolve()) } }} />);
+    render(<Desktop core={{ ...fake.core, local: { ...fake.core.local, setRings } }} />);
     await act(async () => {
       await Promise.resolve();
     });
@@ -218,6 +219,44 @@ describe("A widget waiting for room", () => {
     });
     expect(screen.queryByRole("group")).toBeNull();
     expect(setRings).toHaveBeenLastCalledWith(7, ends);
+  });
+
+  it("hears that its alarm was stopped or snoozed in the toast", async () => {
+    vi.useFakeTimers();
+    try {
+      const seven = new Date(2026, 11, 22, 7).getTime();
+      vi.setSystemTime(seven - 1000);
+      const list = [{ id: 1, at: 420, days: [0, 1, 2, 3, 4, 5, 6], name: "Early train", on: true, once: null }];
+      window.localStorage.setItem("kd.alarms.7", JSON.stringify({ list, stopped: 0, snoozed: null }));
+      const fake = fakeCore({ ...base, items: [], waiting: [{ id: 7, kind: "alarm", size: "L" }] });
+      const setRings = vi.fn(() => Promise.resolve());
+      let hear: (answer: AlarmAnswer) => void = () => undefined;
+      const alarm: LocalCore["alarm"] = {
+        stop: () => Promise.resolve(),
+        snooze: () => Promise.resolve(),
+        answer: () => Promise.resolve(null),
+        onAnswer: (listener) => {
+          hear = listener;
+          return Promise.resolve(() => undefined);
+        },
+      };
+      render(<Desktop core={{ ...fake.core, local: { ...fake.core.local, setRings, alarm } }} />);
+      await act(() => vi.advanceTimersByTimeAsync(1100));
+      expect(screen.queryByRole("group")).toBeNull();
+      const kept = () => JSON.parse(window.localStorage.getItem("kd.alarms.7") ?? "{}") as { stopped: number; snoozed: unknown };
+
+      hear({ widget: 7, at: seven + 5000, ring: seven, again: seven + 600_000 });
+      await act(() => vi.advanceTimersByTimeAsync(1));
+      expect(kept()).toMatchObject({ stopped: seven + 5000, snoozed: { id: 1, at: seven + 600_000 } });
+      expect(setRings).toHaveBeenLastCalledWith(7, expect.arrayContaining([{ at: seven + 600_000, id: 1, alarm: true, name: "Early train" }]));
+
+      hear({ widget: 7, at: seven + 603_000, ring: seven + 600_000, again: null });
+      await act(() => vi.advanceTimersByTimeAsync(1));
+      expect(kept()).toMatchObject({ stopped: seven + 603_000, snoozed: null });
+    } finally {
+      vi.useRealTimers();
+      window.localStorage.clear();
+    }
   });
 
   it("reads nothing, on the PC or online, that only its face needs", async () => {
@@ -310,7 +349,7 @@ describe("A desktop nobody can see", () => {
       return Promise.resolve();
     });
     const { core } = fakeCore({ ...base, items: [{ id: 7, kind: "alarm", size: "S", x: 24, y: 24 }] });
-    render(<Desktop core={{ ...core, local: { ...core.local, setRings, hush: vi.fn(() => Promise.resolve()) } }} />);
+    render(<Desktop core={{ ...core, local: { ...core.local, setRings } }} />);
     await act(() => vi.advanceTimersByTimeAsync(100));
     seen(false);
     await act(() => vi.advanceTimersByTimeAsync(10 * 24 * 60 * 60_000));

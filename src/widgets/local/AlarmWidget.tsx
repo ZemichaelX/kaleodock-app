@@ -11,15 +11,13 @@ import {
   remove,
   replace,
   ringingNow,
-  snoozeRing,
-  stop,
   toggleDay,
   turn,
   weekdays,
 } from "./alarms";
 import type { LocalCore } from "./core";
 import { Chip, Field, Form, Head, TextButton, Time, Toggle } from "./parts";
-import { useRings } from "./rings";
+import { useAnswers, useRings } from "./rings";
 import { useStore } from "./store";
 import { useTick } from "./ticker";
 import { daysBetween, midnight, spanText, timeParts, untilMinute, weekday, MINUTE } from "./when";
@@ -28,7 +26,7 @@ interface AlarmWidgetProps {
   id: number;
   size: WidgetSize;
   calendar: CalendarView;
-  core: Pick<LocalCore, "takeKeyboard" | "setRings" | "hush">;
+  core: Pick<LocalCore, "takeKeyboard" | "setRings" | "alarm">;
   /** For tests and the design shots. */
   alarms?: Alarms;
   now?: number;
@@ -125,7 +123,8 @@ export function AlarmWidget({ id, size, calendar, core, alarms: fixed, now: fixe
     [locale],
   );
   const coming = comingRings(alarms, now);
-  useRings(id, coming.map(({ at }) => ({ at, alarm: true })), fixed === undefined ? core.setRings : undefined);
+  useRings(id, coming.map(({ alarm, at }) => ({ at, id: alarm.id, alarm: true, name: alarm.name })), fixed === undefined ? core.setRings : undefined);
+  useAnswers(id, fixed === undefined ? core.alarm : undefined);
 
   const flip = (alarm: Alarm) => (on: boolean) => {
     set((was, at) => replace(was, turn(alarm, on, at)));
@@ -144,12 +143,10 @@ export function AlarmWidget({ id, size, calendar, core, alarms: fixed, now: fixe
         ring={ringing}
         time={timeOf(ringing.alarm)}
         onStop={() => {
-          set(stop);
-          void core.hush?.();
+          void core.alarm?.stop(id);
         }}
         onSnooze={() => {
-          set((was, at) => snoozeRing(was, ringing, at));
-          void core.hush?.();
+          void core.alarm?.snooze(id);
         }}
       />
     );
