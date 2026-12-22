@@ -881,6 +881,8 @@ pub enum SettingsTile {
     WindowsUpdate,
     /// Bluetooth's devices, and where one is added.
     Bluetooth,
+    /// What fills the drives.
+    Storage,
     /// Location access, for the list of Wi-Fi networks nearby.
     Location,
 }
@@ -902,6 +904,7 @@ fn open_settings_tile(tile: SettingsTile) {
             SettingsTile::NightLight => SettingsPage::NightLight,
             SettingsTile::WindowsUpdate => SettingsPage::WindowsUpdate,
             SettingsTile::Bluetooth => SettingsPage::Bluetooth,
+            SettingsTile::Storage => SettingsPage::Storage,
             SettingsTile::Location => SettingsPage::Location,
         };
         crate::tray::open_page(page);
@@ -1416,6 +1419,13 @@ pub enum WidgetKind {
     Bluetooth,
     HeadphoneBattery,
     ControllerBattery,
+    Gpu,
+    GpuTemperature,
+    DiskSpace,
+    BatteryHealth,
+    Month,
+    QuoteOfTheDay,
+    WordOfTheDay,
     GithubStreak,
     GithubPulls,
     GithubChecks,
@@ -1439,6 +1449,8 @@ pub enum WidgetKind {
     OnThisDay,
     Latency,
     BuildStatus,
+    VercelDeploys,
+    NetlifyDeploys,
 }
 
 impl From<kaleo_core::widgets::WidgetKind> for WidgetKind {
@@ -1490,6 +1502,13 @@ impl From<kaleo_core::widgets::WidgetKind> for WidgetKind {
             kaleo_core::widgets::WidgetKind::Bluetooth => Self::Bluetooth,
             kaleo_core::widgets::WidgetKind::HeadphoneBattery => Self::HeadphoneBattery,
             kaleo_core::widgets::WidgetKind::ControllerBattery => Self::ControllerBattery,
+            kaleo_core::widgets::WidgetKind::Gpu => Self::Gpu,
+            kaleo_core::widgets::WidgetKind::GpuTemperature => Self::GpuTemperature,
+            kaleo_core::widgets::WidgetKind::DiskSpace => Self::DiskSpace,
+            kaleo_core::widgets::WidgetKind::BatteryHealth => Self::BatteryHealth,
+            kaleo_core::widgets::WidgetKind::Month => Self::Month,
+            kaleo_core::widgets::WidgetKind::QuoteOfTheDay => Self::QuoteOfTheDay,
+            kaleo_core::widgets::WidgetKind::WordOfTheDay => Self::WordOfTheDay,
             kaleo_core::widgets::WidgetKind::Stopwatch => Self::Stopwatch,
             kaleo_core::widgets::WidgetKind::GithubStreak => Self::GithubStreak,
             kaleo_core::widgets::WidgetKind::GithubPulls => Self::GithubPulls,
@@ -1514,6 +1533,8 @@ impl From<kaleo_core::widgets::WidgetKind> for WidgetKind {
             kaleo_core::widgets::WidgetKind::OnThisDay => Self::OnThisDay,
             kaleo_core::widgets::WidgetKind::Latency => Self::Latency,
             kaleo_core::widgets::WidgetKind::BuildStatus => Self::BuildStatus,
+            kaleo_core::widgets::WidgetKind::VercelDeploys => Self::VercelDeploys,
+            kaleo_core::widgets::WidgetKind::NetlifyDeploys => Self::NetlifyDeploys,
         }
     }
 }
@@ -1524,6 +1545,16 @@ pub enum WidgetSize {
     S,
     M,
     L,
+}
+
+impl From<WidgetSize> for kaleo_core::widgets::WidgetSize {
+    fn from(size: WidgetSize) -> Self {
+        match size {
+            WidgetSize::S => Self::S,
+            WidgetSize::M => Self::M,
+            WidgetSize::L => Self::L,
+        }
+    }
 }
 
 impl From<kaleo_core::widgets::WidgetSize> for WidgetSize {
@@ -1570,6 +1601,49 @@ pub struct WidgetsView {
     pub calendar: CalendarView,
     /// Widgets pinned to the dock, by id, left to right.
     pub dock: Vec<u32>,
+    /// Saved widgets this build doesn't draw, by id: what they keep stays.
+    pub held: Vec<u32>,
+    /// Widgets waiting for room on the desktop, the longest waiting first:
+    /// not in `items`. They keep their dock tile, what they do and what they
+    /// chose.
+    pub waiting: Vec<WaitingWidget>,
+}
+
+/// A widget no place on the desktop is free for. It comes back by itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct WaitingWidget {
+    pub id: u32,
+    pub kind: WidgetKind,
+    pub size: WidgetSize,
+}
+
+/// What became of a waiting widget the user asked to place.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum PlaceWaiting {
+    Placed,
+    /// Nothing is free at that size. These smaller ones would fit now, the
+    /// largest first; asking again with one of them places it.
+    NoRoom {
+        smaller: Vec<WidgetSize>,
+    },
+    /// It isn't waiting any more, this build holds it back, or the size is
+    /// larger than its own.
+    Refused,
+}
+
+impl From<kaleo_core::widgets::Placing> for PlaceWaiting {
+    fn from(placing: kaleo_core::widgets::Placing) -> Self {
+        use kaleo_core::widgets::Placing;
+        match placing {
+            Placing::Placed => Self::Placed,
+            Placing::NoRoom { smaller } => Self::NoRoom {
+                smaller: smaller.into_iter().map(Into::into).collect(),
+            },
+            Placing::Refused => Self::Refused,
+        }
+    }
 }
 
 /// The desktop's widgets changed (one added, moved, resized or removed),
@@ -1586,6 +1660,22 @@ fn get_widgets() -> Option<WidgetsView> {
     }
     #[cfg(not(windows))]
     None
+}
+
+/// Places a widget that waits for room, at the free place nearest to where
+/// it was: at its own size, or at a smaller one the user chose.
+#[tauri::command]
+#[specta::specta]
+fn place_waiting(id: u32, size: WidgetSize) -> PlaceWaiting {
+    #[cfg(windows)]
+    {
+        crate::widgets::place_waiting(id, size.into()).into()
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (id, size);
+        PlaceWaiting::Refused
+    }
 }
 
 /// The Island's page has a live state drawn (`true`) or has finished
@@ -2262,6 +2352,20 @@ fn read_agenda() -> AgendaView {
     }
 }
 
+/// The events around this month, for the Month widget.
+#[tauri::command]
+#[specta::specta]
+fn read_month() -> AgendaView {
+    #[cfg(windows)]
+    {
+        crate::calendar::month()
+    }
+    #[cfg(not(windows))]
+    {
+        AgendaView::default()
+    }
+}
+
 /// Reads the calendar at `link` and keeps the link if it is one. `null`
 /// when it didn't load, and nothing changed.
 #[tauri::command]
@@ -2663,20 +2767,159 @@ async fn paste_text() -> Option<String> {
 }
 
 /// A sound a widget has coming.
-#[derive(Debug, Clone, Copy, Deserialize, specta::Type)]
+#[derive(Debug, Clone, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct RingView {
     /// Milliseconds since 1970.
     pub at: f64,
+    /// Which of the widget's alarms, so each is missed once; 0 for a timer.
+    pub id: u32,
     /// Over and over until it is stopped; otherwise once.
     pub alarm: bool,
+    /// What an alarm is called, for the screen; may be empty.
+    pub name: String,
+}
+
+/// An alarm that rings now, or was missed.
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct RingingAlarm {
+    pub widget: u32,
+    /// What the user called it; may be empty. For the screen, never the log.
+    pub name: String,
+    /// When it was set for, milliseconds since 1970.
+    pub at: f64,
+}
+
+/// An alarm began to ring, was stopped or snoozed, or rang its minute: all
+/// that ring now, the first to ring at the front.
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type, Event)]
+pub struct AlarmsRinging(pub Vec<RingingAlarm>);
+
+/// An alarm was missed (it rang out unanswered, or was due while the PC
+/// slept or was off), or the missed ones were dismissed: all that are
+/// missed now, the oldest at the front. They never sound.
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type, Event)]
+pub struct AlarmsMissed(pub Vec<RingingAlarm>);
+
+/// What the user said to an Alarm widget's alarm, wherever they said it.
+/// The widget keeps it. Times are milliseconds since 1970.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct AlarmAnswer {
+    pub widget: u32,
+    pub at: f64,
+    /// The alarm that rang, by the time it was set for; none if none did.
+    pub ring: Option<f64>,
+    /// When it rings again, if it was snoozed.
+    pub again: Option<f64>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, specta::Type, Event)]
+pub struct AlarmAnswered(pub AlarmAnswer);
+
+#[allow(clippy::cast_precision_loss)] // Milliseconds since 1970.
+fn ringing_view(ringing: Vec<crate::local::ring::Ringing>) -> Vec<RingingAlarm> {
+    ringing
+        .into_iter()
+        .map(|alarm| RingingAlarm {
+            widget: alarm.widget,
+            name: alarm.name,
+            at: alarm.at as f64,
+        })
+        .collect()
+}
+
+#[allow(clippy::cast_precision_loss)] // Milliseconds since 1970.
+fn answer_view(answer: crate::local::ring::Answer) -> AlarmAnswer {
+    AlarmAnswer {
+        widget: answer.widget,
+        at: answer.at as f64,
+        ring: answer.ring.map(|at| at as f64),
+        again: answer.again.map(|at| at as f64),
+    }
+}
+
+pub fn alarms_ringing(app: &AppHandle, ringing: Vec<crate::local::ring::Ringing>) {
+    if let Err(err) = AlarmsRinging(ringing_view(ringing)).emit(app) {
+        tracing::warn!(%err, "alarms: the pages were not told");
+    }
+}
+
+#[allow(clippy::cast_precision_loss)] // Milliseconds since 1970.
+fn missed_view(missed: Vec<crate::local::ring::Due>) -> Vec<RingingAlarm> {
+    missed
+        .into_iter()
+        .map(|alarm| RingingAlarm {
+            widget: alarm.widget,
+            name: alarm.name,
+            at: alarm.at as f64,
+        })
+        .collect()
+}
+
+pub fn alarms_missed(app: &AppHandle, missed: Vec<crate::local::ring::Due>) {
+    if let Err(err) = AlarmsMissed(missed_view(missed)).emit(app) {
+        tracing::warn!(%err, "alarms: the pages were not told of a missed one");
+    }
+}
+
+pub fn alarm_answered(app: &AppHandle, answer: crate::local::ring::Answer) {
+    if let Err(err) = AlarmAnswered(answer_view(answer)).emit(app) {
+        tracing::warn!(%err, "alarms: the pages were not told of an answer");
+    }
+}
+
+/// The alarms that ring now, for a page that loads meanwhile.
+#[tauri::command]
+#[specta::specta]
+fn alarms_ringing_now() -> Vec<RingingAlarm> {
+    ringing_view(crate::local::ring::ringing())
+}
+
+/// The alarms that were missed and not dismissed yet.
+#[tauri::command]
+#[specta::specta]
+fn alarms_missed_now() -> Vec<RingingAlarm> {
+    missed_view(crate::local::ring::missed())
+}
+
+/// The missed alarms were dismissed, all of them.
+#[tauri::command]
+#[specta::specta]
+fn alarms_missed_seen() {
+    crate::local::ring::seen();
+}
+
+/// The last answer to `widget`'s alarm: its page may have been let go then.
+#[tauri::command]
+#[specta::specta]
+fn alarm_answer(widget: u32) -> Option<AlarmAnswer> {
+    crate::local::ring::answered(widget).map(answer_view)
+}
+
+/// Stops `widget`'s alarm, from the widget, its tile or Kaleo's toast.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn alarm_stop(app: AppHandle, widget: u32) {
+    crate::local::ring::answer(&app, widget, false);
+}
+
+/// Lets `widget`'s alarm ring again in ten minutes.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn alarm_snooze(app: AppHandle, widget: u32) {
+    crate::local::ring::answer(&app, widget, true);
 }
 
 /// The rings a widget has coming (Alarm, Timer), in place of the ones it
 /// had. Rung here because the page sleeps while nobody can see it.
 #[tauri::command]
 #[specta::specta]
-fn set_rings(widget: u32, rings: Vec<RingView>) {
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn set_rings(app: AppHandle, widget: u32, rings: Vec<RingView>) {
     let rings = rings
         .into_iter()
         // A date past what milliseconds hold exactly is no ring.
@@ -2684,10 +2927,12 @@ fn set_rings(widget: u32, rings: Vec<RingView>) {
         .map(|ring| crate::local::ring::Ring {
             #[allow(clippy::cast_possible_truncation, reason = "checked above")]
             at: ring.at as i64,
+            id: ring.id,
             alarm: ring.alarm,
+            name: ring.name,
         })
         .collect();
-    crate::local::ring::set(widget, rings);
+    crate::local::ring::set(&app, widget, rings);
 }
 
 /// The PC in use, or the tint on, from one time to another, in milliseconds
@@ -3098,6 +3343,224 @@ async fn join_network(profile: String) -> bool {
     }
 }
 
+/// The graphics card (GPU, GPU temperature). None where its driver doesn't
+/// say.
+#[derive(Debug, Clone, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct GpuView {
+    pub name: String,
+    /// 0 to 100.
+    pub load: u8,
+    pub mhz: Option<u32>,
+    pub used_mb: u32,
+    pub memory_mb: u32,
+    /// It uses the PC's memory.
+    pub shared: bool,
+    /// In °C, now and where the card slows itself down.
+    pub heat: Option<u8>,
+    pub limit: Option<u8>,
+    /// Switched off while another card does the work.
+    pub resting: bool,
+    /// Of the most it may draw, 0 to 100.
+    pub power: Option<u8>,
+    /// Turns a minute.
+    pub fan: Option<u32>,
+    pub loads: Vec<PastView>,
+    pub heats: Vec<PastView>,
+    pub apps: Vec<GpuApp>,
+}
+
+/// A moment on a chart.
+#[derive(Debug, Clone, Copy, Serialize, specta::Type)]
+pub struct PastView {
+    /// Milliseconds ago.
+    pub ago: u32,
+    pub value: u8,
+}
+
+#[derive(Debug, Clone, Serialize, specta::Type)]
+pub struct GpuApp {
+    pub name: String,
+    /// A PNG as a data address.
+    pub icon: Option<String>,
+    pub load: u8,
+}
+
+/// None for a PC without a graphics card.
+#[derive(Debug, Clone, Serialize, specta::Type)]
+pub struct GpuReading {
+    pub card: Option<GpuView>,
+}
+
+/// Reads the counters and the driver; `apps` lists the busiest apps too.
+#[tauri::command]
+#[specta::specta]
+async fn read_gpu(apps: bool) -> GpuReading {
+    #[cfg(windows)]
+    {
+        let read = tauri::async_runtime::spawn_blocking(move || crate::local::gpu::read(apps));
+        let card = read.await.ok().flatten().map(|gpu| {
+            let past = |points: Vec<(i64, u8)>| {
+                let now = gpu.loads.last().map_or(0, |(at, _)| *at);
+                points
+                    .into_iter()
+                    .map(|(at, value)| PastView {
+                        ago: u32::try_from(now - at).unwrap_or(0),
+                        value,
+                    })
+                    .collect()
+            };
+            GpuView {
+                loads: past(gpu.loads.clone()),
+                heats: past(gpu.heats),
+                name: gpu.name,
+                load: gpu.load,
+                mhz: gpu.mhz,
+                used_mb: megabytes(gpu.used),
+                memory_mb: megabytes(gpu.memory),
+                shared: gpu.shared,
+                heat: gpu.heat.now,
+                limit: gpu.heat.limit,
+                resting: gpu.heat.resting,
+                power: gpu.power,
+                fan: gpu.fan,
+                apps: gpu
+                    .apps
+                    .into_iter()
+                    .map(|app| GpuApp {
+                        name: app.name,
+                        icon: app.icon,
+                        load: app.load,
+                    })
+                    .collect(),
+            }
+        });
+        GpuReading { card }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = apps;
+        GpuReading { card: None }
+    }
+}
+
+#[cfg(windows)]
+fn megabytes(bytes: u64) -> u32 {
+    u32::try_from(bytes >> 20).unwrap_or(u32::MAX)
+}
+
+/// A drive in the PC, Windows' own first.
+#[derive(Debug, Clone, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct DiskView {
+    /// "C:"
+    pub letter: String,
+    pub name: String,
+    pub free_mb: u32,
+    pub size_mb: u32,
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn read_disks() -> Vec<DiskView> {
+    #[cfg(windows)]
+    {
+        tauri::async_runtime::spawn_blocking(crate::local::disks::read)
+            .await
+            .unwrap_or_default()
+            .into_iter()
+            .map(|disk| DiskView {
+                letter: disk.letter,
+                name: disk.name,
+                free_mb: megabytes(disk.free),
+                size_mb: megabytes(disk.size),
+            })
+            .collect()
+    }
+    #[cfg(not(windows))]
+    Vec::new()
+}
+
+/// What is on Windows' drive.
+#[derive(Debug, Clone, Copy, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ContentsView {
+    /// In the Recycle Bin, on every drive.
+    pub bin_mb: Option<u32>,
+    /// None until the folders have been counted once.
+    pub counted: Option<CountedView>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct CountedView {
+    pub apps_mb: u32,
+    pub media_mb: u32,
+}
+
+/// Starts a slow count of the folders when the last one is hours old.
+#[tauri::command]
+#[specta::specta]
+async fn read_contents() -> Option<ContentsView> {
+    #[cfg(windows)]
+    {
+        use crate::local::disks;
+        tauri::async_runtime::spawn_blocking(|| ContentsView {
+            bin_mb: disks::bin().map(megabytes),
+            counted: disks::contents().map(|counted| CountedView {
+                apps_mb: megabytes(counted.apps),
+                media_mb: megabytes(counted.media),
+            }),
+        })
+        .await
+        .ok()
+    }
+    #[cfg(not(windows))]
+    None
+}
+
+/// None for a PC without a battery.
+#[derive(Debug, Clone, Copy, Serialize, specta::Type)]
+pub struct CapacityReading {
+    pub battery: Option<CapacityView>,
+}
+
+/// How much of its first capacity the battery holds.
+#[derive(Debug, Clone, Copy, Serialize, specta::Type)]
+pub struct CapacityView {
+    /// 0 to 100.
+    pub health: u8,
+    pub cycles: Option<u32>,
+    pub sizes: Option<SizesView>,
+}
+
+/// The battery's capacities, in thousandths of a watt-hour.
+#[derive(Debug, Clone, Copy, Serialize, specta::Type)]
+pub struct SizesView {
+    pub full: u32,
+    pub designed: u32,
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn read_capacity() -> CapacityReading {
+    #[cfg(windows)]
+    {
+        let read = tauri::async_runtime::spawn_blocking(crate::local::capacity::read);
+        let battery = read.await.ok().flatten().map(|battery| CapacityView {
+            health: battery.health,
+            cycles: battery.cycles,
+            sizes: battery.sizes.map(|sizes| SizesView {
+                full: sizes.full,
+                designed: sizes.designed,
+            }),
+        });
+        CapacityReading { battery }
+    }
+    #[cfg(not(windows))]
+    CapacityReading { battery: None }
+}
+
 /// A paired Bluetooth device.
 #[derive(Debug, Clone, Serialize, specta::Type)]
 pub struct DeviceView {
@@ -3188,13 +3651,6 @@ async fn link_device(id: u32, on: bool) -> bool {
         let _ = (id, on);
         false
     }
-}
-
-/// Stops the alarm that is ringing.
-#[tauri::command]
-#[specta::specta]
-fn hush() {
-    crate::local::ring::hush();
 }
 
 /// A widget's text field wants typing: the widgets window takes the
@@ -3855,6 +4311,7 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         toast_leave,
         read_minutes_to_full,
         move_widget,
+        place_waiting,
         drag_widget,
         open_widget_menu,
         read_memory,
@@ -3866,6 +4323,7 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         press_media_button,
         read_weather,
         read_agenda,
+        read_month,
         connect_calendar,
         paste_calendar_link,
         remove_calendar,
@@ -3906,10 +4364,31 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         crate::online::latency::latency_find,
         crate::online::latency::latency_back_online,
         crate::online::github::github_branches,
+        crate::online::deploys::vercel_account,
+        crate::online::deploys::vercel_connect,
+        crate::online::deploys::vercel_disconnect,
+        crate::online::deploys::vercel_open_tokens,
+        crate::online::deploys::vercel_open,
+        crate::online::deploys::vercel_back_online,
+        crate::online::deploys::vercel_projects,
+        crate::online::deploys::vercel_deploys,
+        crate::online::deploys::netlify_account,
+        crate::online::deploys::netlify_connect,
+        crate::online::deploys::netlify_disconnect,
+        crate::online::deploys::netlify_open_sign_in,
+        crate::online::deploys::netlify_open,
+        crate::online::deploys::netlify_back_online,
+        crate::online::deploys::netlify_sites,
+        crate::online::deploys::netlify_deploys,
         widgets_take_keyboard,
         copy_text,
         set_rings,
-        hush,
+        alarms_ringing_now,
+        alarms_missed_now,
+        alarms_missed_seen,
+        alarm_answer,
+        alarm_stop,
+        alarm_snooze,
         read_use,
         paste_text,
         set_nudge,
@@ -3926,6 +4405,10 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         join_network,
         read_devices,
         link_device,
+        read_gpu,
+        read_disks,
+        read_contents,
+        read_capacity,
         open_dock_widget_menu,
         open_recycle_bin,
         empty_recycle_bin,
@@ -3956,8 +4439,13 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
 fn events() -> tauri_specta::Events {
     collect_events![
         AgendaChanged,
+        AlarmAnswered,
+        AlarmsRinging,
+        AlarmsMissed,
         crate::online::github::GithubAccountChanged,
         crate::online::obs::ObsAccountChanged,
+        crate::online::deploys::NetlifyAccountChanged,
+        crate::online::deploys::VercelAccountChanged,
         LicenseChanged,
         settings_window::SettingsChanged,
         update::UpdateChanged,

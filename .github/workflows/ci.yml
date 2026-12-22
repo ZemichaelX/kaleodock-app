@@ -4,7 +4,10 @@ name: CI
 # Fast, on every PR and push: quality gates, the Windows build and
 # installer, and a short taskbar smoke test on a real Windows desktop.
 # Full, on pushes to `next` (once per batch of merged PRs) or by hand:
-# every other job below, from the safety matrix to the long memory runs.
+# every other job below, from the safety matrix to the hour-long memory
+# runs. The 5.5-hour memory runs are not in a landing's run: they go by
+# hand with long_memory (docs/lanes.md), in a queue of their own, so a
+# landing never cancels them and never waits behind them.
 on:
   pull_request:
     # A draft PR gets the quality gates only; marking it ready runs the
@@ -15,9 +18,16 @@ on:
     # A docs-only push doesn't restart the full tier on next.
     paths-ignore: ["docs/**", "**/*.md"]
   workflow_dispatch:
+    inputs:
+      long_memory:
+        description: "Also run the 5.5-hour memory runs (a build close to final)"
+        type: boolean
+        default: false
 
 concurrency:
-  group: ci-${{ github.ref }}
+  # A long-memory run has a queue of its own: landings on `next` neither
+  # cancel it nor wait behind it.
+  group: ci-${{ github.ref }}${{ inputs.long_memory && '-long-memory' || '' }}
   # On `next` a newer push waits for the full tier that is running, and
   # only the newest waiting run is kept, so every batch gets a finished
   # run. Other branches cancel their older run.
@@ -30,6 +40,8 @@ env:
   # The GitHub App's public client ID (a repository variable, not a secret).
   # Without it the GitHub widgets say sign-in isn't set up in this build.
   KALEO_GITHUB_CLIENT_ID: ${{ vars.KALEO_GITHUB_CLIENT_ID }}
+  # The Netlify OAuth app's public client ID, for Netlify deploys. The same.
+  KALEO_NETLIFY_CLIENT_ID: ${{ vars.KALEO_NETLIFY_CLIENT_ID }}
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
   # Where the dock's hang detector finds the symbols of the build under test
@@ -239,6 +251,17 @@ jobs:
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           ./scripts/ci/taskbar-safety.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -Smoke
+      - name: Memory with widgets waiting for room
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/waiting-memory.ps1 -Installer $installer
+      - name: Widgets under a maximised window rest
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/covered.ps1 -Installer $installer
       - name: Logs
         if: always()
         shell: pwsh
@@ -573,17 +596,25 @@ jobs:
           - { mode: probe-memory-level, minutes: 40, every: 5, bench: 'renderer-limit,page-stats,switch=--enable-precise-memory-info', deep: true }
           - { mode: active, minutes: 60, every: 5, bench: 'renderer-limit,page-stats,switch=--enable-precise-memory-info' }
     steps:
-      - name: Long runs and probes go with the PR into main
+      - name: Which runs this run has
         id: scope
         shell: pwsh
         run: |
-          # The 5.5-hour runs and the 40-minute probes hold a runner each for
-          # hours. A PR stacked on another PR gets them once it targets main;
-          # a PR into main, a push and a manual run always have them. The
-          # 60-minute soaks run on every PR.
-          $run = ('${{ matrix.deep }}' -ne 'true') -or ('${{ github.event_name }}' -ne 'pull_request') -or ('${{ github.base_ref }}' -eq 'main')
+          # The 60-minute soaks run every time: their 5-to-60-minute growth
+          # is the leak guard on every landing. The 40-minute probes hold a
+          # runner each: a PR stacked on another PR gets them once it targets
+          # main. The 5.5-hour runs only by hand with long_memory, or on a
+          # push to main: a landing on `next` would otherwise hold its run
+          # for six hours and keep the next landing waiting.
+          $event = '${{ github.event_name }}'
+          if ('${{ matrix.long }}' -eq 'true') {
+              $run = ($event -eq 'workflow_dispatch' -and '${{ inputs.long_memory }}' -eq 'true') -or ($event -eq 'push' -and '${{ github.ref }}' -eq 'refs/heads/main')
+              if (-not $run) { Write-Host 'A 5.5-hour run: only by hand with long_memory (docs/lanes.md).' }
+          } else {
+              $run = ('${{ matrix.deep }}' -ne 'true') -or ($event -ne 'pull_request') -or ('${{ github.base_ref }}' -eq 'main')
+              if (-not $run) { Write-Host 'A stacked PR: this probe waits until the PR targets main.' }
+          }
           "run=$($run.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
-          if (-not $run) { Write-Host 'A stacked PR: this long run waits until the PR targets main.' }
       - uses: actions/checkout@v4
         if: steps.scope.outputs.run == 'true'
       - uses: actions/download-artifact@v4
@@ -937,7 +968,9 @@ jobs:
       - name: UI stalls (fails on any over 1 s)
         if: always()
         shell: pwsh
-        run: ./scripts/ci/ui-stalls.ps1
+        # The freezes this job asks for (the app's own thread asleep, five
+        # seconds at a time) are listed, not judged; any other stall fails.
+        run: ./scripts/ci/ui-stalls.ps1 -Asked "$env:RUNNER_TEMP/island-pointer/asked-stalls.txt"
 
   recycle:
     # The page process recycle (docs/architecture.md, Memory): forced 10
@@ -1137,6 +1170,12 @@ jobs:
           "### memory.ps1 on this VM (20 s and 1 min)`n`n``$line```n" | Out-File -Append $env:GITHUB_STEP_SUMMARY
           $dock = Get-Process kaleo-dock -ErrorAction SilentlyContinue | Select-Object -First 1
           if ($dock) { Start-Process -FilePath $dock.Path -ArgumentList '--quit' -Wait }
+      - name: Memory with widgets waiting for room
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/waiting-memory.ps1 -Installer $installer
       - name: Did the dock end with an exception
         if: always()
         shell: pwsh

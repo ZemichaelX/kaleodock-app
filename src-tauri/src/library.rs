@@ -25,7 +25,7 @@ pub struct LibraryWidget {
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct LibraryView {
-    /// Every kind, in the registry's order.
+    /// Every kind on offer, in the registry's order.
     pub widgets: Vec<LibraryWidget>,
     /// The widgets that are out now.
     pub out: WidgetsView,
@@ -41,10 +41,23 @@ pub enum LibraryPlace {
     Dock,
 }
 
+/// What became of an added widget.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum LibraryAdded {
+    /// It is out, on the desktop or in the dock, as asked.
+    Placed,
+    /// No place on the desktop is free for it: it is in the view's
+    /// `waiting`.
+    Waiting,
+    NotAdded,
+}
+
 #[cfg_attr(not(windows), allow(dead_code))]
 fn registry() -> Vec<LibraryWidget> {
     Kind::ALL
         .into_iter()
+        .filter(|kind| kind.offered())
         .map(|kind| LibraryWidget {
             kind: kind.into(),
             name: kind.name().to_owned(),
@@ -53,12 +66,12 @@ fn registry() -> Vec<LibraryWidget> {
         .collect()
 }
 
-/// The registry's own kind for the one the page names.
+/// The registry's own kind for the one the page names, if it is on offer.
 #[cfg_attr(not(windows), allow(dead_code))]
 fn kind_of(kind: WidgetKind) -> Option<Kind> {
     Kind::ALL
         .into_iter()
-        .find(|known| WidgetKind::from(*known) == kind)
+        .find(|known| known.offered() && WidgetKind::from(*known) == kind)
 }
 
 /// Runs on the main thread, where the widgets' state lives.
@@ -79,22 +92,33 @@ pub fn read_library() -> Option<LibraryView> {
 /// Puts a widget on the desktop, or in the dock. Main thread, as above.
 #[tauri::command]
 #[specta::specta]
-pub fn add_from_library(kind: WidgetKind, place: LibraryPlace) {
+pub fn add_from_library(kind: WidgetKind, place: LibraryPlace) -> LibraryAdded {
     #[cfg(windows)]
     {
-        use kaleo_core::widgets::WidgetSize;
+        use kaleo_core::widgets::{Added, WidgetSize};
         let Some(kind) = kind_of(kind) else {
-            return;
+            return LibraryAdded::NotAdded;
         };
-        match place {
+        let added = match place {
             LibraryPlace::S => crate::widgets::add_sized(kind, WidgetSize::S),
             LibraryPlace::M => crate::widgets::add_sized(kind, WidgetSize::M),
             LibraryPlace::L => crate::widgets::add_sized(kind, WidgetSize::L),
-            LibraryPlace::Dock => crate::widgets::add_to_dock(kind),
+            LibraryPlace::Dock if crate::widgets::add_to_dock(kind) => {
+                return LibraryAdded::Placed;
+            }
+            LibraryPlace::Dock => None,
+        };
+        match added {
+            Some(Added::Placed(_)) => LibraryAdded::Placed,
+            Some(Added::Waiting(_)) => LibraryAdded::Waiting,
+            None => LibraryAdded::NotAdded,
         }
     }
     #[cfg(not(windows))]
-    let _ = (kind, place);
+    {
+        let _ = (kind, place);
+        LibraryAdded::NotAdded
+    }
 }
 
 #[cfg(test)]
@@ -102,12 +126,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_kind_in_the_registry_is_listed_and_can_be_added() {
+    fn every_kind_on_offer_is_listed_and_can_be_added() {
         let listed = registry();
-        assert_eq!(listed.len(), Kind::ALL.len());
-        for (widget, kind) in listed.iter().zip(Kind::ALL) {
+        let offered: Vec<Kind> = Kind::ALL.into_iter().filter(|k| k.offered()).collect();
+        assert_eq!(listed.len(), offered.len());
+        for (widget, kind) in listed.iter().zip(offered) {
             assert_eq!(kind_of(widget.kind), Some(kind));
             assert_eq!(widget.name, kind.name());
+        }
+    }
+
+    #[test]
+    fn a_kind_held_back_cant_be_added() {
+        for kind in Kind::ALL.into_iter().filter(|kind| !kind.offered()) {
+            assert_eq!(kind_of(kind.into()), None);
         }
     }
 

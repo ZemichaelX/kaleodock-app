@@ -2,10 +2,12 @@
 //! (`SHQueryRecycleBinW`), its items (the Recycle Bin known folder) and
 //! emptying it. Nothing here touches the bin's files directly.
 
-use std::time::{Duration, Instant};
+use std::path::PathBuf;
+use std::time::{Duration, Instant, SystemTime};
 
 use windows::Win32::Foundation::PROPERTYKEY;
 use windows::Win32::Storage::EnhancedStorage::{PKEY_ItemNameDisplay, PKEY_Size};
+use windows::Win32::Storage::FileSystem::{GetDriveTypeW, GetLogicalDrives};
 use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::System::SystemServices::SFGAO_FOLDER;
 use windows::Win32::UI::Shell::{
@@ -13,7 +15,7 @@ use windows::Win32::UI::Shell::{
     KF_FLAG_DEFAULT, SHERB_NOCONFIRMATION, SHERB_NOSOUND, SHEmptyRecycleBinW, SHGetKnownFolderItem,
     SHQUERYRBINFO, SHQueryRecycleBinW, SIGDN_FILESYSPATH,
 };
-use windows::core::{GUID, Interface, PCWSTR};
+use windows::core::{GUID, HSTRING, Interface, PCWSTR};
 
 use crate::recycle_bin::{BinFile, kind_of, unix_ms};
 
@@ -36,6 +38,36 @@ pub fn totals() -> Option<(u64, u64)> {
         u64::try_from(info.i64Size).unwrap_or(0),
         u64::try_from(info.i64NumItems).unwrap_or(0),
     ))
+}
+
+/// `GetDriveTypeW`: a disk that stays in the PC.
+const DRIVE_FIXED: u32 = 3;
+
+/// When the bin's folder last changed, on each of the PC's own disks: a
+/// file going in or coming out changes it, and so does emptying. Asking is
+/// far cheaper than [`totals`], which goes through the whole bin. Only the
+/// folders' dates are read. A change within a tick of the one before (some
+/// 16 ms) has its date too, so ask for the totals now and then all the same.
+#[must_use]
+pub fn changed_at() -> Vec<(PathBuf, SystemTime)> {
+    // SAFETY: plain call.
+    let drives = unsafe { GetLogicalDrives() };
+    (b'A'..=b'Z')
+        .enumerate()
+        .filter(|(bit, _)| drives & (1 << bit) != 0)
+        .map(|(_, letter)| format!("{}:\\", char::from(letter)))
+        // SAFETY: the root is a NUL-ended string that outlives the call.
+        .filter(|root| unsafe { GetDriveTypeW(&HSTRING::from(root.as_str())) } == DRIVE_FIXED)
+        .filter_map(|root| std::fs::read_dir(format!("{root}$Recycle.Bin")).ok())
+        .flatten()
+        .filter_map(|folder| {
+            // Asked of the folder itself: the date in the list can lag. The
+            // other accounts' folders don't answer, which is right.
+            let path = folder.ok()?.path();
+            let at = std::fs::metadata(&path).ok()?.modified().ok()?;
+            Some((path, at))
+        })
+        .collect()
 }
 
 /// The bin's items, at most `most` and for at most `budget`. Needs COM on
@@ -117,4 +149,30 @@ fn stored_name(item: &IShellItem2) -> Option<String> {
 pub fn empty() -> windows::core::Result<()> {
     // SAFETY: no owner window and a null root (every drive).
     unsafe { SHEmptyRecycleBinW(None, PCWSTR::null(), SHERB_NOCONFIRMATION | SHERB_NOSOUND) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_going_into_the_bin_s_folder_changes_its_date() {
+        // A fresh account has no bin folder until its first deleted file.
+        let before = changed_at();
+        let Some((folder, _)) = before.first() else {
+            return;
+        };
+        let file = folder.join("kaleo-dock-test.tmp");
+        if std::fs::write(&file, b"").is_err() {
+            return;
+        }
+        let with_it = changed_at();
+        // Two changes within one tick of the file system's clock share a
+        // date, and this is quicker than a tick.
+        std::thread::sleep(Duration::from_millis(50));
+        let removed = std::fs::remove_file(&file);
+        assert_ne!(before, with_it);
+        assert!(removed.is_ok());
+        assert_ne!(with_it, changed_at());
+    }
 }

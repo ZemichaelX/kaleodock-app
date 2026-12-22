@@ -1,5 +1,7 @@
-// The local widgets' tiles in the dock. Nothing here may import a widget or
-// parts.tsx: the dock's page would load all of them (tiles.test.ts).
+// The local widgets' tiles in the dock, which loads them with the first one
+// it shows (dock.tsx). Nothing here may import a widget or parts.tsx: it
+// would load all of them (tiles.test.ts).
+import "../../design/allIcons";
 import { useState } from "react";
 import type { ReactNode } from "react";
 import type { CalendarView } from "../../ipc/bindings";
@@ -7,14 +9,19 @@ import { localesOf } from "../../tray/clock";
 import { Glyph } from "./Glyph";
 import type { GlyphName } from "./Glyph";
 import { HOURS, standingHours, useUse } from "./activity";
-import { alarmStore, comingRings, ringingNow, stop } from "./alarms";
+import { alarmStore, comingRings, ringingNow } from "./alarms";
 import { convert as recode, guess, length } from "./base64";
 import { STAND, breakDay, breakStore } from "./breaks";
 import { WORDS, phase, useBreath } from "./breath";
 import { marksOf, show } from "./calc";
 import { resultOf, sumStore } from "./calculator";
 import type { LocalCore } from "./core";
+import { loadQuotes, loadWords, placeFor, shortQuote, skipStore, useList } from "./daily";
 import { countdownStore, leftUntil } from "./countdowns";
+import { useCapacity, wearOf } from "./capacity";
+import { useDisks } from "./disks";
+import { heatText, useGpu } from "./gpu";
+import { megaText } from "./sizes";
 import { headphonesOf, padsOf, useDevices } from "./devices";
 import { eveningStore, nightsOf } from "./evening";
 import { eyeDay, eyeStore } from "./eyes";
@@ -24,8 +31,10 @@ import { lineFor, ratioText } from "./colour";
 import { pairName, pairStore, paletteStore, ratioOf } from "./palettes";
 import { countText } from "./json";
 import { signalIcon, speedNow, speedParts, speedText, useLinks, useRadios, wifiWords } from "./network";
+import { countText as eventsText, eventsOn, useMonth } from "./month";
 import { lineOf, noteStore } from "./notes";
 import { stickyStore } from "./stickies";
+import { useAnswers } from "./rings";
 import { useStore } from "./store";
 import { nextSun } from "./sunday";
 import { useTick } from "./ticker";
@@ -37,7 +46,7 @@ import { shortUuid } from "./uuids";
 import { kept, todoStore, undone } from "./todos";
 import { tripStore } from "./trips";
 import { addGlass, poured, today, waterStore } from "./water";
-import { daysBetween, midnight, spanText, timeText, untilMinute } from "./when";
+import { dayMonth, daysBetween, longDay, midnight, spanText, timeText, untilMinute } from "./when";
 import { aheadText, homeZone, timeFormatter, zoneTime } from "./zones";
 import { screenName, useScreens } from "./screens";
 import { useJson } from "./useJson";
@@ -125,15 +134,15 @@ function ClockTile({ calendar, frame, now: fixedNow }: TileProps) {
 }
 
 function AlarmTile({ id, calendar, core, frame, now: fixedNow }: TileProps) {
-  const [alarms, set] = useStore(alarmStore, id, undefined);
+  const [alarms] = useStore(alarmStore, id, undefined);
+  useAnswers(id, core.alarm);
   const now = useTick("minute", fixedNow);
   const ringing = ringingNow(alarms, now);
   if (ringing) {
     return frame({
       label: "Alarm ringing. Stop",
       onPress: () => {
-        set(stop);
-        void core.hush?.();
+        void core.alarm?.stop(id);
       },
       children: <Shown icon="alarm" figure={timeText(calendar, ringing.at)} words="Stop" />,
     });
@@ -475,6 +484,66 @@ function ControllerTile({ core, frame }: TileProps) {
   return frame({ label: main ? `${main.name}, ${main.share === null ? main.by.toLowerCase() : main.figure}` : "No controller connected", children: <Shown icon="gamepad" figure={main?.figure ?? "–"} /> });
 }
 
+function GpuTile({ core, frame }: TileProps) {
+  const card = useGpu(core, false, undefined)?.card;
+  const figure = card ? `${String(card.load)}%` : "–";
+  return frame({ label: card ? `Graphics card, load ${figure}` : "Graphics card, not known", children: <Shown icon="cpu" figure={figure} words="GPU" /> });
+}
+
+function GpuHeatTile({ core, frame }: TileProps) {
+  const card = useGpu(core, false, undefined)?.card;
+  const figure = heatText(card?.heat ?? null);
+  return frame({ label: `Graphics card, ${figure === "–" ? "temperature not known" : figure}`, children: <Shown icon="temperature" figure={figure} words="GPU" /> });
+}
+
+function DiskTile({ calendar, core, frame }: TileProps) {
+  const main = useDisks(core, undefined)?.[0];
+  const figure = main ? megaText(calendar.locale, main.freeMb) : "–";
+  return frame({ label: main ? `Disk ${main.letter} ${figure} free` : "Disk space, not known", children: <Shown icon="hard-drive" figure={figure} words="free" /> });
+}
+
+function BatteryHealthTile({ id, core, frame }: TileProps) {
+  const read = useCapacity(core, id, undefined);
+  const figure = read?.battery ? `${String(read.battery.health)}%` : "–";
+  return frame({ label: read?.battery ? `Battery health ${figure}, ${wearOf(read.battery.health).word.toLowerCase()}` : read ? "No battery in this PC" : "Battery health, not known", children: <Shown icon="battery-full" figure={figure} words="health" /> });
+}
+
+/** A tile that is a line of words, cut when it is long. */
+function Line({ icon, line, words }: { icon: GlyphName; line: string; words?: string }) {
+  return (
+    <>
+      <Glyph name={icon} size={20} />
+      <span className="dock-w-label kl-tile-name">{line}</span>
+      {words ? <span className="dock-w-label kl-tile-words">{words}</span> : null}
+    </>
+  );
+}
+
+function MonthTile({ calendar, core, frame, now: fixedNow }: TileProps) {
+  const now = useTick("minute", fixedNow);
+  const month = useMonth(core.month, undefined);
+  const count = month ? eventsOn(month.events, now).length : 0;
+  const words = count === 0 ? undefined : eventsText(count);
+  const label = longDay(calendar.locale, now) + (words === undefined ? "" : `, ${words}`);
+  return frame({ label, children: <Shown icon="calendar" figure={dayMonth(calendar.locale, now)} words={words} /> });
+}
+
+function QuoteTile({ id, frame, now: fixedNow }: TileProps) {
+  const now = useTick("minute", fixedNow);
+  const quotes = useList(loadQuotes, undefined);
+  const [skipped] = useStore(skipStore, id, undefined);
+  const quote = quotes?.[placeFor(now, quotes.length, skipped)];
+  if (!quote) return frame({ label: "Quote of the day", children: <Line icon="quote" line="Quote of the day" /> });
+  return frame({ label: `${quote.text} ${quote.author}`, children: <Line icon="quote" line={shortQuote(quote.text)} words={quote.author} /> });
+}
+
+function WordTile({ frame, now: fixedNow }: TileProps) {
+  const now = useTick("minute", fixedNow);
+  const words = useList(loadWords, undefined);
+  const word = words?.[placeFor(now, words.length)];
+  return frame({ label: word ? `${word.word}: ${word.meaning}` : "Word of the day", children: <Line icon="book-open" line={word?.word ?? "Word of the day"} /> });
+}
+
 /** Each local widget's tile, by its kind (kaleo-core widgets.rs `WidgetKind`). */
 const TILES = {
   timer: TimerTile,
@@ -511,13 +580,16 @@ const TILES = {
   bluetooth: BluetoothTile,
   headphoneBattery: HeadphonesTile,
   controllerBattery: ControllerTile,
+  gpu: GpuTile,
+  gpuTemperature: GpuHeatTile,
+  diskSpace: DiskTile,
+  batteryHealth: BatteryHealthTile,
+  month: MonthTile,
+  quoteOfTheDay: QuoteTile,
+  wordOfTheDay: WordTile,
 } satisfies Record<string, (props: TileProps) => ReactNode>;
 
 export type LocalKind = keyof typeof TILES;
-
-export function isLocal(kind: string): kind is LocalKind {
-  return Object.hasOwn(TILES, kind);
-}
 
 /** A local widget's tile in the dock (DockWidgets.tsx). */
 export function LocalTile({ kind, ...tile }: TileProps & { kind: LocalKind }) {

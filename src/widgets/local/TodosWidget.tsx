@@ -59,19 +59,20 @@ function Editor({ was, takeKeyboard, onSave, onCancel, onRemove }: {
 function Row({ todo, look, locale, now, onTick, onOpen }: { todo: Todo; look: "short" | "full"; locale: string; now: number; onTick: () => void; onOpen: () => void }) {
   const done = todo.doneAt !== null;
   const due = dueOf(todo, now);
+  const day = look === "full" && due !== null && !done ? dueText(todo, locale, now) : null;
   return (
-    <span className="kl-todo" role="listitem" data-done={done ? "" : undefined} data-look={look}>
+    <span className="kl-todo" role="listitem" aria-label={day === null ? todo.text : `${todo.text}, ${day}`} data-done={done ? "" : undefined} data-look={look}>
       <button type="button" role="checkbox" className="kl-plain kl-box" aria-checked={done} aria-label={todo.text} onClick={onTick}>
         <Glyph name={done ? "checkbox" : "checkbox-blank"} size={16} />
       </button>
       <button type="button" className="kl-plain kl-cut kd-w-body kl-todo-text" title={todo.text} aria-label={`Change ${todo.text}`} onClick={onOpen}>
         {todo.text}
       </button>
-      {look === "full" && due !== null && !done ? (
+      {day === null ? null : (
         <Chip icon="calendar" accent={due !== "later"}>
-          {dueText(todo, locale, now)}
+          {day}
         </Chip>
-      ) : null}
+      )}
     </span>
   );
 }

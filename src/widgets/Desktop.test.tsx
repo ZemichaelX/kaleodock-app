@@ -1,14 +1,19 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { WidgetsView } from "../ipc/bindings";
 import type { WidgetsCore } from "../ipc/core";
 import { Desktop } from "./Desktop";
+import type { AlarmAnswer, LocalCore } from "./local/core";
+import type { LocalKind } from "./local/registry";
+import { LOCAL, worksUnseen } from "./local/registry";
 import { quietOnlineCore } from "./online/quiet";
 
 const base: WidgetsView = {
   items: [{ id: 1, kind: "date", size: "M", x: 600, y: 24 }],
   calendar: { locale: "en-GB", firstDay: 0, firstWeek: 2, hour12: false },
   dock: [],
+  held: [],
+  waiting: [],
 };
 
 function fakeCore(view: WidgetsView) {
@@ -155,5 +160,199 @@ describe("Desktop widgets", () => {
     const sizes = screen.getAllByRole("group", { name: "Date widget" }).map((each) => each.dataset.size);
     expect(sizes).toEqual(["S", "M", "L"]);
     expect(screen.getByText(/days? left this year|the last day of the year/)).toBeTruthy();
+  });
+});
+
+it("keeps what a widget held back or waiting for room chose, and forgets a removed one's", async () => {
+  window.localStorage.setItem("kaleo.online.2", '{"site":"held"}');
+  window.localStorage.setItem("kaleo.online.3", '{"site":"removed"}');
+  window.localStorage.setItem("kaleo.online.4", '{"site":"waiting"}');
+  await mounted({ ...base, held: [2], waiting: [{ id: 4, kind: "githubChecks", size: "M" }] });
+  expect(window.localStorage.getItem("kaleo.online.4")).toBe('{"site":"waiting"}');
+  expect(window.localStorage.getItem("kaleo.online.2")).toBe('{"site":"held"}');
+  expect(window.localStorage.getItem("kaleo.online.3")).toBeNull();
+  window.localStorage.clear();
+});
+
+describe("A widget waiting for room", () => {
+  it("isn't drawn, and its alarm still rings until it is removed", async () => {
+    const list = [{ id: 1, at: 420, days: [0, 1, 2, 3, 4, 5, 6], name: "", on: true, once: null }];
+    window.localStorage.setItem("kd.alarms.7", JSON.stringify({ list, stopped: 0, snoozed: null }));
+    const alarm: WidgetsView = { ...base, items: [], waiting: [{ id: 7, kind: "alarm", size: "L" }] };
+    const fake = fakeCore(alarm);
+    const setRings = vi.fn(() => Promise.resolve());
+    render(<Desktop core={{ ...fake.core, local: { ...fake.core.local, setRings } }} />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.queryByRole("group")).toBeNull();
+    expect(setRings).toHaveBeenLastCalledWith(7, expect.arrayContaining([expect.objectContaining({ alarm: true })]));
+
+    // Back on the desktop, it is drawn and still rings.
+    act(() => {
+      fake.publish({ ...base, items: [{ id: 7, kind: "alarm", size: "L", x: 0, y: 0 }] });
+    });
+    expect(screen.getByRole("group", { name: "Alarm widget" })).toBeTruthy();
+    expect(setRings).toHaveBeenLastCalledWith(7, expect.arrayContaining([expect.objectContaining({ alarm: true })]));
+
+    act(() => {
+      fake.publish({ ...base, items: [] });
+    });
+    expect(setRings).toHaveBeenLastCalledWith(7, []);
+  });
+
+  it("lets a timer that runs end with its sound", async () => {
+    const since = Date.now();
+    const timer = { id: 1, name: "Pasta", length: 600_000, since, left: 600_000 };
+    window.localStorage.setItem("kd.timer.7", JSON.stringify([timer]));
+    const fake = fakeCore({ ...base, items: [{ id: 7, kind: "timer", size: "L", x: 0, y: 0 }] });
+    const setRings = vi.fn(() => Promise.resolve());
+    render(<Desktop core={{ ...fake.core, local: { ...fake.core.local, setRings } }} />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const ends = [{ at: since + 600_000, alarm: false }];
+    expect(setRings).toHaveBeenLastCalledWith(7, ends);
+    // The screen got smaller: it leaves the desktop, not its work.
+    act(() => {
+      fake.publish({ ...base, items: [], waiting: [{ id: 7, kind: "timer", size: "L" }] });
+    });
+    expect(screen.queryByRole("group")).toBeNull();
+    expect(setRings).toHaveBeenLastCalledWith(7, ends);
+  });
+
+  it("hears that its alarm was stopped or snoozed in the toast", async () => {
+    vi.useFakeTimers();
+    try {
+      const seven = new Date(2026, 11, 22, 7).getTime();
+      vi.setSystemTime(seven - 1000);
+      const list = [{ id: 1, at: 420, days: [0, 1, 2, 3, 4, 5, 6], name: "Early train", on: true, once: null }];
+      window.localStorage.setItem("kd.alarms.7", JSON.stringify({ list, stopped: 0, snoozed: null }));
+      const fake = fakeCore({ ...base, items: [], waiting: [{ id: 7, kind: "alarm", size: "L" }] });
+      const setRings = vi.fn(() => Promise.resolve());
+      let hear: (answer: AlarmAnswer) => void = () => undefined;
+      const alarm: LocalCore["alarm"] = {
+        stop: () => Promise.resolve(),
+        snooze: () => Promise.resolve(),
+        answer: () => Promise.resolve(null),
+        onAnswer: (listener) => {
+          hear = listener;
+          return Promise.resolve(() => undefined);
+        },
+      };
+      render(<Desktop core={{ ...fake.core, local: { ...fake.core.local, setRings, alarm } }} />);
+      await act(() => vi.advanceTimersByTimeAsync(1100));
+      expect(screen.queryByRole("group")).toBeNull();
+      const kept = () => JSON.parse(window.localStorage.getItem("kd.alarms.7") ?? "{}") as { stopped: number; snoozed: unknown };
+
+      hear({ widget: 7, at: seven + 5000, ring: seven, again: seven + 600_000 });
+      await act(() => vi.advanceTimersByTimeAsync(1));
+      expect(kept()).toMatchObject({ stopped: seven + 5000, snoozed: { id: 1, at: seven + 600_000 } });
+      expect(setRings).toHaveBeenLastCalledWith(7, expect.arrayContaining([{ at: seven + 600_000, id: 1, alarm: true, name: "Early train" }]));
+
+      hear({ widget: 7, at: seven + 603_000, ring: seven + 600_000, again: null });
+      await act(() => vi.advanceTimersByTimeAsync(1));
+      expect(kept()).toMatchObject({ stopped: seven + 603_000, snoozed: null });
+    } finally {
+      vi.useRealTimers();
+      window.localStorage.clear();
+    }
+  });
+
+  it("reads nothing, on the PC or online, that only its face needs", async () => {
+    const view: WidgetsView = {
+      ...base,
+      waiting: [
+        { id: 8, kind: "cpu", size: "M" },
+        { id: 9, kind: "githubStars", size: "M" },
+      ],
+    };
+    const fake = fakeCore(view);
+    const stars = vi.fn(quietOnlineCore.github.stars);
+    const account = vi.fn(quietOnlineCore.github.account);
+    const online = { ...quietOnlineCore, github: { ...quietOnlineCore.github, stars, account } };
+    render(<Desktop core={{ ...fake.core, online }} />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.getAllByRole("group")).toHaveLength(1);
+    expect(fake.core.readCpu).not.toHaveBeenCalled();
+    expect(account).not.toHaveBeenCalled();
+    expect(stars).not.toHaveBeenCalled();
+  });
+
+  it("goes on for every local widget that keeps the core told of something", () => {
+    const faces = import.meta.glob<string>("./local/*Widget.tsx", { query: "?raw", import: "default", eager: true });
+    const telling = Object.values(faces).filter((code) => /\buse(Rings|Nudge|EveningKept)\(/.test(code));
+    const kinds = Object.keys(LOCAL) as LocalKind[];
+    expect(telling.length).toBeGreaterThan(0);
+    expect(kinds.filter(worksUnseen)).toHaveLength(telling.length);
+  });
+});
+
+describe("A desktop nobody can see", () => {
+  // What WebView2 does when the core sets the controller's IsVisible.
+  function seen(yes: boolean) {
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue(yes ? "visible" : "hidden");
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+  }
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+    window.localStorage.clear();
+  });
+
+  it("stops its clocks and readings, and catches up at once when it is seen", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 11, 5, 21, 27, 10));
+    const { core } = await mounted({
+      ...base,
+      items: [
+        { id: 1, kind: "analogClock", size: "M", x: 24, y: 24 },
+        { id: 2, kind: "memory", size: "S", x: 384, y: 24 },
+        { id: 3, kind: "cpu", size: "S", x: 564, y: 24 },
+        { id: 4, kind: "battery", size: "M", x: 24, y: 204 },
+      ],
+    });
+    const reads = () => core.readMemory.mock.calls.length + core.readCpu.mock.calls.length + core.readBattery.mock.calls.length;
+    const clock = screen.getByRole("group", { name: "Analog clock widget" });
+    const before = reads();
+    await act(() => vi.advanceTimersByTimeAsync(10_000));
+    expect(reads()).toBeGreaterThan(before);
+    expect(clock.textContent).toContain("21:27");
+
+    seen(false);
+    await act(() => vi.advanceTimersByTimeAsync(3_000));
+    const covered = reads();
+    const face = clock.innerHTML;
+    await act(() => vi.advanceTimersByTimeAsync(60 * 60_000));
+    expect(reads()).toBe(covered);
+    expect(clock.innerHTML).toBe(face);
+
+    // No timer runs in between: this is the first thing it does.
+    seen(true);
+    expect(reads()).toBe(covered + 3);
+    expect(clock.textContent).toContain("22:27");
+  });
+
+  it("keeps the core told of an alarm however long it stays covered", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 11, 5, 21, 27));
+    const list = [{ id: 1, at: 420, days: [0, 1, 2, 3, 4, 5, 6], name: "", on: true, once: null }];
+    window.localStorage.setItem("kd.alarms.7", JSON.stringify({ list, stopped: 0, snoozed: null }));
+    const told: number[][] = [];
+    const setRings = vi.fn((_widget: number, rings: readonly { at: number }[]) => {
+      told.push(rings.map(({ at }) => at));
+      return Promise.resolve();
+    });
+    const { core } = fakeCore({ ...base, items: [{ id: 7, kind: "alarm", size: "S", x: 24, y: 24 }] });
+    render(<Desktop core={{ ...core, local: { ...core.local, setRings } }} />);
+    await act(() => vi.advanceTimersByTimeAsync(100));
+    seen(false);
+    await act(() => vi.advanceTimersByTimeAsync(10 * 24 * 60 * 60_000));
+    expect(told.at(-1)).toContain(new Date(2026, 11, 16, 7).getTime());
   });
 });

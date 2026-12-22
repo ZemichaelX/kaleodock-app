@@ -270,6 +270,20 @@
   overflow: visible;
 }
 
+/* The dial and, over it, the second hand. */
+.kd-clock-both {
+  position: relative;
+  flex: none;
+}
+
+/* A layer of its own: each second paints it again, and nothing under it. */
+.kd-clock-sweep {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  will-change: transform;
+}
+
 .kd-clock-dial {
   fill: var(--kd-fill-well);
 }

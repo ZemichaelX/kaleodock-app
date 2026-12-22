@@ -314,7 +314,7 @@ mod window {
     use kaleo_core::appbar::Rect;
     use kaleo_core::island::{Input, Part, Sensor, Surface, on_screen};
     use kaleo_core::notifications::ToastKeys;
-    use kaleo_core::win::{monitor, popup};
+    use kaleo_core::win::popup;
     use tauri::webview::PageLoadEvent;
     use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize};
     use tracing::{info, warn};
@@ -382,10 +382,9 @@ mod window {
         });
     }
 
-    /// The dock was placed on `monitor_rect`, its glass at `glass`: the
-    /// toast goes to the dock's end, and its window is made the first time.
-    pub fn area_changed(monitor_rect: Rect, glass: Rect, scale: f64) {
-        let area = monitor::work_area(monitor_rect).unwrap_or(monitor_rect);
+    /// The work area is `area` now, the dock's glass at `glass`: the toast
+    /// goes to the dock's end, and its window is made the first time.
+    pub fn area_changed(area: Rect, glass: Rect, scale: f64) {
         let Some((app, made)) = with(|state| {
             state.area = Some((area, glass, scale));
             state.app.clone().map(|app| (app, state.hwnd.is_some()))

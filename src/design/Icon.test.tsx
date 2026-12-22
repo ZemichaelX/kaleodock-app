@@ -1,8 +1,11 @@
 import { render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { Icon, fileFor } from "./Icon";
-import { ICONS } from "./icons";
+import { ICONS as START } from "./icons";
+import { MORE } from "./moreIcons";
 import { ONLINE_ICONS } from "./onlineIcons";
+
+const ICONS = { ...START, ...MORE };
 
 const strokes = (container: HTMLElement) =>
   [...container.querySelectorAll("path[stroke]")].map((path) => Number(path.getAttribute("stroke-width")));

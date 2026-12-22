@@ -533,6 +533,7 @@ function Details({ item, iconOf, onChoose }: DetailsProps) {
               key={window.id}
               type="button"
               className="search-window"
+              aria-label={`${window.title || app.name}, switch to this window`}
               onClick={() => {
                 onChoose({ kind: "window", id: window.id });
               }}

@@ -128,7 +128,7 @@ describe("before GitHub is connected", () => {
 
   it.each([
     ["denied", "Cancelled in the browser. Nothing was connected."],
-    ["expired", "The code ran out. Get a new one."],
+    ["expired", "The sign-in ran out of time. Try again."],
     ["offline", "GitHub not reached. Check your connection."],
     ["refused", "GitHub did not finish the sign-in."],
   ] as [Failure, string][])("says why a try failed: %s", async (failure, words) => {
@@ -154,7 +154,48 @@ describe("before GitHub is connected", () => {
   });
 });
 
+/** What Narrator reads of the buttons, in order. */
+const names = () => screen.getAllByRole("button").map((button) => button.getAttribute("aria-label"));
+
 describe("the readings", () => {
+  it("reads each row as a phrase", async () => {
+    const { core } = fake();
+    draw("githubPulls", "L", core);
+    await screen.findByText("Saved searches");
+    expect(names().slice(1)).toEqual([
+      "Saved searches, #142, fieldnote-site, 4 comments, Passing",
+      "Pricing page copy, #137, fieldnote-site, 1 comment, Running",
+    ]);
+    cleanup();
+    draw("githubPulls", "M", core);
+    await screen.findByText("Saved searches");
+    expect(names().slice(1)).toEqual([
+      "Saved searches, #142, fieldnote-site, Passing",
+      "Pricing page copy, #137, fieldnote-site, Running",
+    ]);
+    cleanup();
+    draw("githubChecks", "L", core);
+    await screen.findByText(/^Run \d+ on main$/);
+    expect(names().slice(1)).toEqual(["Run 419 on main: Add saved searches, started 3 min ago. Open it on GitHub"]);
+    cleanup();
+    draw("githubStars", "L", core);
+    await screen.findAllByText("2,431");
+    expect(names().slice(1)).toEqual([
+      "fieldnote-site, 2,431 stars, 2 this week",
+      "fieldnote-icons, 612 stars, 1 this week",
+      "note-scripts, 208 stars, none this week",
+    ]);
+  });
+
+  it("counts one comment as one", async () => {
+    const [first] = fixture.pulls.value.review;
+    if (!first) throw new Error("the fixture has no pull request");
+    const review = [{ ...first, comments: 1 }] as GithubPulls["review"];
+    const { core } = fake({ pulls: { ...GOOD.pulls, value: { ...(fixture.pulls.value as GithubPulls), review } } });
+    draw("githubPulls", "L", core);
+    expect(await screen.findByRole("button", { name: /, 1 comment, / })).toBeTruthy();
+  });
+
   it("streak: days in a row, the best and the squares", async () => {
     const { core } = fake();
     draw("githubStreak", "L", core);
@@ -205,7 +246,7 @@ describe("the readings", () => {
     draw("githubChecks", "S", core, 12);
     expect(await screen.findByText("CI, trunk")).toBeTruthy();
     // Forgotten with the widget.
-    pruneOnline([]);
+    pruneOnline([], []);
     expect(window.localStorage.length).toBe(0);
   });
 

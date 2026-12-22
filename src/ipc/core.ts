@@ -19,6 +19,7 @@ import type { Note } from "../notifications/types";
 import { physical } from "../island/shape";
 import type { IconDragCore } from "../tray/useIconDrag";
 import type {
+  AlarmAnswer_Serialize,
   WidgetsView,
   MemoryView,
   CpuView,
@@ -302,6 +303,8 @@ export interface PreviewCore extends IconSource {
   peekPreview: (id: string | null) => Promise<void>;
   hidePreview: () => Promise<void>;
 }
+
+const fromAnswer = ({ widget, at, ring, again }: AlarmAnswer_Serialize) => ({ widget, at: at ?? 0, ring, again });
 
 export const tauriCore: DockCore = {
   getPlacement: () => commands.getDockPlacement(),
@@ -608,8 +611,23 @@ export const tauriWidgetsCore: WidgetsCore = {
     searchCities: (query) => commands.searchCities(query),
     copyText: (text) => commands.copyText(text),
     pasteText: () => commands.pasteText(),
-    setRings: (id, rings) => commands.setRings(id, rings),
-    hush: () => commands.hush(),
+    setRings: (id, rings) =>
+      commands.setRings(
+        id,
+        rings.map((ring) => ({ ...ring, id: ring.id ?? 0, name: ring.name ?? "" })),
+      ),
+    alarm: {
+      stop: (id) => commands.alarmStop(id),
+      snooze: (id) => commands.alarmSnooze(id),
+      answer: async (id) => {
+        const answer = await commands.alarmAnswer(id);
+        return answer && fromAnswer(answer);
+      },
+      onAnswer: (listener) =>
+        events.alarmAnswered.listen((event) => {
+          listener(fromAnswer(event.payload));
+        }),
+    },
     readUse: async () => (await commands.readUse()).map(({ from, to }) => ({ from: from ?? 0, to: to ?? 0 })),
     setNudge: async (id, nudge) => {
       await commands.setNudge(id, nudge);
@@ -638,6 +656,18 @@ export const tauriWidgetsCore: WidgetsCore = {
         history: kept && { sleeps: kept.sleeps, on: kept.on.map(({ from, to }) => ({ from: from ?? 0, to: to ?? 0 })) },
       };
     },
+    month: {
+      read: () => commands.readMonth(),
+      listen: (hear) =>
+        events.agendaChanged.listen(() => {
+          hear();
+        }),
+      connect: (link) => commands.connectCalendar(link),
+      paste: () => commands.pasteCalendarLink(),
+      remove: async () => {
+        await commands.removeCalendar();
+      },
+    },
     readNetwork: async (since) =>
       (await commands.readNetwork(since)).map((link) => ({
         ...link,
@@ -653,6 +683,10 @@ export const tauriWidgetsCore: WidgetsCore = {
     joinNetwork: (profile) => commands.joinNetwork(profile),
     readDevices: () => commands.readDevices(),
     linkDevice: (id, on) => commands.linkDevice(id, on),
+    readGpu: (apps) => commands.readGpu(apps),
+    readDisks: () => commands.readDisks(),
+    readContents: () => commands.readContents(),
+    readCapacity: () => commands.readCapacity(),
     openSettings: (link) => {
       void commands.openSettingsTile(link);
     },

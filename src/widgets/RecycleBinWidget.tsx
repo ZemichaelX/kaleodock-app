@@ -12,6 +12,8 @@ import { useReading } from "./useReading";
 
 /** A reading that takes no argument: nothing to put together. */
 const same = (arg: null): null => arg;
+/** The bin is read on every other beat of the shared reading. */
+const BEATS = 2;
 import { useToday } from "./useToday";
 import type { Day } from "./calendar";
 
@@ -212,7 +214,7 @@ function FileRow({
   when: string;
 }) {
   return (
-    <div className="kd-bin-file" role="listitem">
+    <div className="kd-bin-file" role="listitem" aria-label={`${file.name}, ${size}, ${when}`}>
       <Icon name={KIND_ICONS[file.kind]} size={16} />
       <span className="kd-bin-file-text">
         <span className="kd-w-title">{file.name}</span>
@@ -226,7 +228,7 @@ function FileRow({
 /**
  * Recycle Bin (Figma 211:2412): how much the bin holds. S is the size, M
  * adds Open and Empty bin, L lists the latest items. Read from Windows on
- * the PC every two seconds while it can be seen; nothing goes online.
+ * the PC every four seconds while it can be seen; nothing goes online.
  */
 export function RecycleBinWidget({
   size,
@@ -235,7 +237,7 @@ export function RecycleBinWidget({
   reading: fixed,
   today: fixedToday,
 }: RecycleBinWidgetProps) {
-  const view = useReading(core.read, null, same, fixed);
+  const view = useReading(core.read, null, same, fixed, BEATS);
   const sizes = useSizes(locale);
   const today = useToday(fixedToday);
   const deletedText = useDeletedText(locale, today);

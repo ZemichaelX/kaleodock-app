@@ -605,11 +605,33 @@ dock that can't stay drawn must never leave the user without a taskbar.
 Which process ended. WebView2's report doesn't name it, so the app holds a
 handle on every page process (taken when WebView2 says its processes
 changed) and, on each report, looks which of them exited and with what exit
-code. Only the exact processes the recycle ended, with its exit code (1),
-are the recycle's own and never count; any other page process ending is a
-crash and counts, however soon after a recycle. No time window decides it.
+code. Only the exact processes the recycle ended, with its exit code (1)
+or a clean exit (0: Chromium can move the blank pages to a new process and
+let the old one exit on its own first), are the recycle's own and never
+count; any other page process ending is a crash and counts, whatever its
+code, however soon after a recycle. No time window decides it.
 One ending told to every web view is judged once: a report that finds no
-newly exited process is the same ending as the last. Ten recycles in a row
+newly exited process is the same ending as the last, told to another web
+view. Each web view is told of one process ending once, so a second report
+from a web view already told of the last ending is a new ending, and it
+counts, even when Windows hasn't marked any process ended yet (CI on
+e38f461: a fourth crash didn't quit, as the third passed uncounted this
+way). Not while a recycle is under way: its ending can be told early. The
+crash lines name each process found ended with its exit code, to compare
+with the processes the recycle's line names. A crash counts once
+however many page processes it ends: Windows can mark a killed process
+ended only after the first web view has been told, so a later report finds
+it then. A process that was already running when a crash was counted ends
+as part of that crash; one started after it (the pages loaded again) counts
+anew. This too goes by process, not by time. Counting may pass a crash
+over; loading the page again never does (`page_crash::act`): every report
+loads its page again unless the app quits or the page is the recycle's
+blank, which the recycle loads itself. A report judged as the recycle's on
+a page the recycle hasn't blanked loads that page again without counting.
+CI (taskbar safety): one page process crashes, 30 s later every process
+from the start ends (the dock's original among them): the dock page comes
+back, the taskbar stays hidden, the late end isn't counted, and two more
+whole crashes don't quit. Ten recycles in a row
 must never quit the app (the recycle job runs ten and fails on any crash
 line or a shown taskbar), and a crash of the new page process seconds after
 a recycle must count (the job's last step kills it). Helper processes (GPU,
@@ -818,10 +840,11 @@ Nothing polls. Every reaction starts from a Windows event:
 | `ABN_FULLSCREENAPP` | dock window subclass | Dock steps behind the full-screen app, returns after |
 | `TaskbarCreated` (Explorer restarted) | dock window subclass | Re-registers the AppBar, hides the new taskbar, re-hooks it. A dock that started before Explorer (early at sign-in) does its first hide here |
 | `EVENT_OBJECT_SHOW` on the taskbar | WinEvent hook (out of context) | Hides it again. Shown more than 10 times in 5 s (another taskbar tool fighting us), it is left visible for 30 s, then hidden again, so neither spins nor gives up for good (`kaleo_core::taskbar::ShowRate`) |
+| Another window in front, minimised, restored or cloaked; the one over the desktop (or in front) moves, hides or closes | the `cover` thread, only while widgets are on the desktop | Looks whether an opaque app window hides the widgets' whole area (`kaleo_core::cover`). Cloaked windows, tool windows, see-through ones (overlays) and topmost ones that aren't a full-screen game don't count. If so, or if the session is locked or the screen off, the widgets' page is told it is hidden (the controller's `IsVisible`), so its clocks and readings stop; it is told otherwise as soon as they can be seen. Covering waits 500 ms for the windows to settle, uncovering doesn't. What rings or reminds is kept in the core and goes on |
 | `WM_DISPLAYCHANGE`, `WM_DPICHANGED` | dock window subclass | Re-claims the band at the new size and scale |
 | `PBT_APMRESUMEAUTOMATIC` | dock window subclass | Re-asserts the hide and the band after sleep |
 | `WM_ENDSESSION` | dock window subclass | Restores the taskbar before sign-out or shutdown |
-| `WM_SETTINGCHANGE`, `WM_SYSCOLORCHANGE` | dock window subclass | Transparency effects and the clock's format are read again; if they changed, every surface turns solid or back to glass. The tone looks at the wallpaper again (a new wallpaper, a slideshow step and a new app theme all arrive this way); the shadow is redrawn if its look changed and hidden in high contrast |
+| `WM_SETTINGCHANGE`, `WM_SYSCOLORCHANGE` | dock window subclass | Transparency effects and the clock's format are read again; if they changed, every surface turns solid or back to glass. The tone looks at the wallpaper again (a new wallpaper, a slideshow step and a new app theme all arrive this way); the shadow is redrawn if its look changed and hidden in high contrast. A new work area arrives this way too: 0.5 s after the last change (and after each claim of the band) the widgets and the Island move to it |
 | Battery level or power source changes | power callback, to the tray thread | The battery tile is read again |
 | WLAN notification, `NetworkStatusChanged` | the tray thread | The Wi-Fi tile is read again |
 | Default playback device changes, volume or mute changes | Core Audio callbacks, to the tray thread | The sound tile is read again |
@@ -1024,6 +1047,7 @@ idempotent `restore`:
 | How the app ends | What restores the taskbar |
 |---|---|
 | Quit from the dock menu, `--quit` | The app, on `RunEvent::Exit`, before it lets a new copy start |
+| Quit, but the event loop doesn't end within 5 s (held in a WebView2 wait) | The quit thread ends the app (exit code 3); the watchdog, as after End task |
 | Panic (any thread) | Panic hook restores first, then logs (release builds abort on panic) |
 | Crash, End task, End process tree, `taskkill /F` | The watchdog. It is started through a short-lived middle process, so it is not in the app's process tree and dies with neither |
 | Watchdog killed | The app starts a new one |

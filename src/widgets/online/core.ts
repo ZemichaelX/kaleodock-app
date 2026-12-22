@@ -1,12 +1,14 @@
 import { useEffect, useState } from "react";
 import type { OnlineHealth } from "../../ipc/bindings";
 import type { MeetingsCore } from "./AgendaFrame";
+import type { NetlifyCore, VercelCore } from "./deploys";
 import type { FeedsCore } from "./feeds";
 import type { GithubCore } from "./github";
 import type { HistoryCore } from "./history";
 import type { LatencyCore } from "./latency";
 import type { MoneyCore } from "./money";
 import type { ObsCore } from "./obs";
+import type { OnlineKind } from "./kinds";
 import type { WeatherCore } from "../WeatherWidget";
 
 /** The online widgets' way to the core: one part for each service. */
@@ -19,8 +21,12 @@ export interface OnlineCore {
   history: HistoryCore;
   latency: LatencyCore;
   weather: WeatherCore;
+  vercel: VercelCore;
+  netlify: NetlifyCore;
   /** The widgets window takes the keyboard, so a field gets the typing. */
   takeKeyboard: () => void;
+  /** What the library's previews have picked (sample.ts); never set on the desktop or in the dock. */
+  picked?: Partial<Record<OnlineKind, unknown>>;
 }
 
 /**

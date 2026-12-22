@@ -126,7 +126,7 @@ function Join({ size, calendar, core, events, now, old, head }: AgendaProps & Ag
           {call.guests.slice(0, more > 0 ? 3 : 4).map((guest, at) => {
             const [reply, tone] = REPLIES[guest.reply];
             return (
-              <li key={at} className="kd-on-person">
+              <li key={at} className="kd-on-person" aria-label={`${guest.name}, ${reply.toLowerCase()}`}>
                 <Face name={guest.name} />
                 <span className="kd-on-row-text">
                   <span className="kd-w-title kd-on-clip">{guest.name}</span>

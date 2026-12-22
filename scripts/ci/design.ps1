@@ -1570,8 +1570,10 @@ function Test-Widgets {
                                 }
                             }
                             $named = { param([string]$Name) @($root.FindAll($Tree::Descendants, (New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, $Name)))) }
+                            # A row reads as one name: "old-export.zip, 18 MB, Today".
                             Wait-Until -TimeoutMs 15000 -What 'the bin read' -Condition {
-                                (& $named 'old-export.zip').Count -eq 1 -and (& $named 'Moodboard v1.png').Count -eq 1 -and (& $named 'Empty bin').Count -eq 2
+                                $texts = $root.FindAll($Tree::Descendants, [Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name }
+                                @($texts | Where-Object { $_ -match '^old-export\.zip, 18 MB, \S' }).Count -eq 1 -and @($texts | Where-Object { $_ -match '^Moodboard v1\.png, 12 MB, \S' }).Count -eq 1 -and (& $named 'Empty bin').Count -eq 2
                             } | Out-Null
                             Move-Pointer ($area.Right - 8) ($area.Bottom - 8)
                             Start-Sleep -Milliseconds 400
@@ -1841,11 +1843,11 @@ function Test-Widgets {
                                 Send-Click ([int]($box.X + $box.Width / 2)) ([int]($box.Y + $box.Height / 2))
                                 Wait-Until -TimeoutMs 5000 -What 'the city search' -Condition { (& $named 'Search for a city').Count -eq 1 } | Out-Null
                                 Send-Text 'nairo'
-                                Wait-Until -TimeoutMs 5000 -What 'Nairobi found' -Condition { (& $named 'Nairobi').Count -ge 1 } | Out-Null
+                                Wait-Until -TimeoutMs 5000 -What 'Nairobi found' -Condition { (& $named 'Nairobi, Kenya').Count -ge 1 } | Out-Null
                                 Move-Pointer ($area.Right - 8) ($area.Bottom - 8)
                                 Start-Sleep -Milliseconds 300
                                 Save-Region $area.Left $area.Top ($area.Left + [int](930 * $scale)) ($area.Top + [int](390 * $scale)) "$script:prefix-$($set.Shot)-search"
-                                $pick = & $named 'Nairobi' | Select-Object -First 1
+                                $pick = & $named 'Nairobi, Kenya' | Select-Object -First 1
                                 $box = $pick.Current.BoundingRectangle
                                 Send-Click ([int]($box.X + $box.Width / 2)) ([int]($box.Y + $box.Height / 2))
                                 Wait-Until -TimeoutMs 30000 -What 'M showing Nairobi' -Condition { (& $named 'Nairobi. Choose another city').Count -eq 1 } | Out-Null
@@ -1888,7 +1890,7 @@ function Test-Widgets {
                             }
                             Wait-Until -TimeoutMs 10000 -What 'the stopwatches running' -Condition {
                                 $texts = $root.FindAll($Tree::Descendants, [Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name }
-                                @($texts | Where-Object { $_ -match '^\d\d:\d\d\.\d$' }).Count -eq 3 -and @($texts | Where-Object { $_ -eq 'Fastest' }).Count -eq 1 -and @($texts | Where-Object { $_ -eq 'Slowest' }).Count -eq 1
+                                @($texts | Where-Object { $_ -match '^\d\d:\d\d\.\d$' }).Count -eq 3 -and @($texts | Where-Object { $_ -match '^Lap \d+, [\d:.]+, fastest$' }).Count -eq 1 -and @($texts | Where-Object { $_ -match '^Lap \d+, [\d:.]+, slowest$' }).Count -eq 1
                             } | Out-Null
                             Move-Pointer ($area.Right - 8) ($area.Bottom - 8)
                             Start-Sleep -Milliseconds 300
@@ -2201,6 +2203,84 @@ function Test-License {
             Stop-Dock $dock $proc
             Remove-Item $licenseFile -ErrorAction SilentlyContinue
         }
+    }
+}
+
+# The scale changed while the dock runs, as a person does in Settings
+# without signing out: every window must end the size it is after a fresh
+# start at that scale. The system DPI stays at its sign-in value, so any
+# window sized from it would show here. Measured: the dock window, its
+# glass, the dock's menu and the license card, fresh at 100% and 125%,
+# then live 100% to 125% and back. One monitor on the runner, so moving
+# to another monitor is not covered here.
+function Get-ScaleSizes([string]$What) {
+    $sizes = [ordered]@{}
+    $frame = Get-DockWindowFrame
+    $sizes['dock window'] = "$($frame.Right - $frame.Left) x $($frame.Bottom - $frame.Top)"
+    $glass = Get-DockGlassRect
+    $sizes['dock glass'] = if ($glass) { "$($glass.Right - $glass.Left) x $($glass.Bottom - $glass.Top)" } else { 'not found' }
+    $at = Get-DockEmptyPoint
+    [void](Open-ContextMenu $at.X $at.Y)
+    $menu = Get-WindowRect (Get-MenuWindow)
+    $sizes['dock menu'] = "$($menu.Right - $menu.Left) x $($menu.Bottom - $menu.Top)"
+    Invoke-MenuItem 'Enter license key'
+    $license = [IntPtr]::Zero
+    try {
+        Wait-Until -TimeoutMs 10000 -What 'the license window' -Condition {
+            $script:licenseHwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock license')
+            $script:licenseHwnd -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($script:licenseHwnd)
+        } | Out-Null
+        Start-Sleep -Milliseconds 500
+        $card = Get-WindowRect $script:licenseHwnd
+        $sizes['license card'] = "$($card.Right - $card.Left) x $($card.Bottom - $card.Top)"
+        Send-Keys @(0x1B)
+        Wait-Until -TimeoutMs 5000 -What 'the license window closing' -Condition {
+            [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock license') -eq [IntPtr]::Zero
+        } | Out-Null
+    } catch { $sizes['license card'] = "not measured ($($_.Exception.Message))" }
+    Move-Pointer 0 0
+    Write-Host "  $What`: $(($sizes.GetEnumerator() | ForEach-Object { "$($_.Key) $($_.Value)" }) -join '; ')"
+    return $sizes
+}
+
+function Wait-DockScale([int]$Percent) {
+    $dpi = [int]($Percent * 96 / 100)
+    Wait-Until -TimeoutMs 15000 -What "the dock at $Percent%" -Condition { [KaleoCi.Native]::GetDpiForWindow((Get-DockHwnd)) -eq $dpi } | Out-Null
+    # The dock is placed again on the change; menus and cards are sized as
+    # they open.
+    Start-Sleep -Seconds 3
+}
+
+function Test-LiveScale {
+    Set-Tone 'light'
+    $script:prefix = 'live-scale'
+    Write-Host '== Scale changed while the dock runs'
+    $fresh = @{}
+    foreach ($percent in 125, 100) {
+        Set-DisplayScale $percent
+        $run = Start-Dock $dock
+        try {
+            Wait-DockScale $percent
+            $fresh[$percent] = Get-ScaleSizes "fresh start at $percent%"
+        } finally { Stop-Dock $dock $run.Process }
+    }
+    Set-DisplayScale 100
+    $run = Start-Dock $dock
+    try {
+        Wait-DockScale 100
+        foreach ($percent in 125, 100) {
+            Set-DisplayScale $percent
+            Wait-DockScale $percent
+            $live = Get-ScaleSizes "changed to $percent% while running"
+            foreach ($name in $fresh[$percent].Keys) {
+                Assert ($live[$name] -eq $fresh[$percent][$name]) "$script:prefix $name at $percent% after a live change: $($live[$name]), as after a fresh start: $($fresh[$percent][$name])"
+            }
+        }
+    } catch {
+        Assert $false "$script:prefix`: $($_.Exception.Message)"
+    } finally {
+        Stop-Dock $dock $run.Process
+        Set-DisplayScale 100
     }
 }
 
@@ -2660,6 +2740,7 @@ try {
     Test-Switcher
     Test-Widgets
     Test-License
+    Test-LiveScale
     # Every popup shown over the busy wallpapers kept its ink at 4.5:1 over
     # what it read behind it.
     $looks = (Read-LogSince $logStart) -split "`n" | Where-Object { $_ -match 'popup tone: picked' }

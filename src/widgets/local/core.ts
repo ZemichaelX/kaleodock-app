@@ -1,10 +1,25 @@
+import type { AgendaView } from "../../ipc/bindings";
 import type { CitySearch } from "./spots";
 
 /** A sound to come: once for a timer, over and over until it is stopped for an alarm. */
 export interface Ring {
   /** Date.now() milliseconds. */
   at: number;
+  /** Which of the widget's alarms, so each is missed once; none for a timer. */
+  id?: number;
   alarm: boolean;
+  /** What an alarm is called, for the toast that says it rings. */
+  name?: string;
+}
+
+/** What the user said to a widget's alarm, in Date.now() milliseconds. */
+export interface AlarmAnswer {
+  widget: number;
+  at: number;
+  /** The alarm that rang, by the time it was set for; null if none did. */
+  ring: number | null;
+  /** When it rings again, if it was snoozed. */
+  again: number | null;
 }
 
 /** The PC in use from one time to another, in Date.now() milliseconds. */
@@ -139,8 +154,82 @@ export interface Devices {
   pads: readonly (number | null)[];
 }
 
+/** A moment on a chart. */
+export interface Past {
+  /** Milliseconds ago. */
+  ago: number;
+  value: number;
+}
+
+/** The graphics card (src-tauri/src/local/gpu.rs). Null where its driver doesn't say. */
+export interface Gpu {
+  /** "GeForce RTX 3070", or empty. */
+  name: string;
+  /** 0 to 100, the busiest of its engines. */
+  load: number;
+  mhz: number | null;
+  /** Megabytes in use, and all there are. */
+  usedMb: number;
+  memoryMb: number;
+  /** It has no memory of its own and uses the PC's. */
+  shared: boolean;
+  /** In °C, now and where the card starts to slow itself down. */
+  heat: number | null;
+  limit: number | null;
+  /** Switched off while the PC's other card does the work. */
+  resting: boolean;
+  /** Of the most it may draw, 0 to 100. */
+  power: number | null;
+  /** Turns a minute. */
+  fan: number | null;
+  /** The last minute's load and the last ten minutes' heat, oldest first. */
+  loads: readonly Past[];
+  heats: readonly Past[];
+  /** The busiest apps, when asked for. The icon is a data address. */
+  apps: readonly { name: string; icon: string | null; load: number }[];
+}
+
+/** A drive in the PC (src-tauri/src/local/disks.rs), Windows' own first. */
+export interface Disk {
+  /** "C:" */
+  letter: string;
+  /** The name the user gave it, or empty. */
+  name: string;
+  freeMb: number;
+  sizeMb: number;
+}
+
+/** What is on Windows' drive. */
+export interface DiskContents {
+  /** In the Recycle Bin, on every drive. */
+  binMb: number | null;
+  /** By kind; null until the folders have been counted, which takes a minute or two. */
+  counted: { appsMb: number; mediaMb: number } | null;
+}
+
+/** How much the battery still holds (src-tauri/src/local/capacity.rs). */
+export interface Capacity {
+  /** 0 to 100. */
+  health: number;
+  cycles: number | null;
+  /** Thousandths of a watt-hour; null where Windows doesn't give them. */
+  sizes: { full: number; designed: number } | null;
+}
+
 /** A page of Windows Settings; "wifi" is Windows' own list of networks. */
-export type SettingsLink = "display" | "nightLight" | "windowsUpdate" | "wifi" | "bluetooth" | "location";
+export type SettingsLink = "display" | "nightLight" | "windowsUpdate" | "wifi" | "bluetooth" | "location" | "storage";
+
+/** The calendar the user linked, a month either way (src-tauri/src/calendar.rs). */
+export interface MonthCore {
+  read: () => Promise<AgendaView>;
+  /** Hears when the calendar was read again, set or removed. */
+  listen: (hear: () => void) => Promise<() => void>;
+  /** Reads the calendar at the link and keeps it; null when it didn't load. */
+  connect: (link: string) => Promise<AgendaView | null>;
+  /** The link on the clipboard, if it holds one. */
+  paste: () => Promise<string | null>;
+  remove: () => Promise<void>;
+}
 
 /** What the local widgets ask of the core. Everything else they work out in the page. */
 export interface LocalCore {
@@ -154,8 +243,15 @@ export interface LocalCore {
   pasteText?: () => Promise<string | null>;
   /** The rings widget `id` has coming, in place of the ones it had. The core rings them, so they ring while the page sleeps. */
   setRings?: (id: number, rings: Ring[]) => Promise<void>;
-  /** Stops the sound that is ringing. */
-  hush?: () => Promise<void>;
+  /** The user's answers to alarms that ring. The toast gives them too, so a widget keeps what it hears from here, not its own press. */
+  alarm?: {
+    stop: (id: number) => Promise<void>;
+    /** It rings again in ten minutes. */
+    snooze: (id: number) => Promise<void>;
+    /** The last answer to widget `id`'s alarm: its page may have been let go when it was given. */
+    answer: (id: number) => Promise<AlarmAnswer | null>;
+    onAnswer: (listener: (answer: AlarmAnswer) => void) => Promise<() => void>;
+  };
   /** When the PC was in use in the last day; kept only while a widget has a nudge. */
   readUse?: () => Promise<Stretch[]>;
   /** The nudge widget `id` wants, in place of the one it had, or none. */
@@ -186,4 +282,12 @@ export interface LocalCore {
   readDevices?: () => Promise<Devices | null>;
   /** Connects or disconnects headphones or a speaker; false when it can't. */
   linkDevice?: (id: number, on: boolean) => Promise<boolean>;
+  /** The graphics card; null inside in a PC without one. `apps` asks for the ones that use it too. */
+  readGpu?: (apps: boolean) => Promise<{ card: Gpu | null } | null>;
+  readDisks?: () => Promise<readonly Disk[] | null>;
+  /** Asking starts a count of the folders on Windows' drive, a few times a day at most. */
+  readContents?: () => Promise<DiskContents | null>;
+  /** The battery; null inside in a PC without one. `report` asks for Windows' report too. */
+  readCapacity?: () => Promise<{ battery: Capacity | null } | null>;
+  month?: MonthCore;
 }

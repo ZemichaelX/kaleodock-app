@@ -38,6 +38,9 @@ pub struct Scenario {
     /// Keep the WebView2 memory target at Normal even when idle, to compare
     /// with the shipped Low-when-idle behaviour.
     pub memory_normal: bool,
+    /// Keep only the desktop widgets' page at Normal: it repaints every
+    /// second, so CI can tell what Low costs a page that is never idle.
+    pub widgets_normal: bool,
     /// One renderer process shared by every web view (the shipped
     /// shared-renderer switches).
     pub renderer_limit: bool,
@@ -161,6 +164,7 @@ pub fn parse(spec: &str) -> Scenario {
         match part.split_once('=') {
             Some(("webviews", n)) => scenario.extra_webviews = n.parse().unwrap_or(0),
             None if part == "memory-normal" => scenario.memory_normal = true,
+            None if part == "widgets-normal" => scenario.widgets_normal = true,
             None if part == "renderer-limit" => scenario.renderer_limit = true,
             None if part == "limit-only" => scenario.limit_only = true,
             None if part == "native" => scenario.native_window = true,
@@ -248,6 +252,10 @@ pub fn recycle_on_lock() -> bool {
 
 pub fn keep_memory_normal() -> bool {
     scenario().memory_normal
+}
+
+pub fn keep_widgets_normal() -> bool {
+    scenario().widgets_normal
 }
 
 pub fn no_shadow() -> bool {
@@ -1057,11 +1065,12 @@ mod tests {
         assert_eq!(parse(""), Scenario::default());
         assert_eq!(
             parse(
-                "webviews=3, memory-normal,renderer-limit,limit-only,native,hover-probe,no-shadow,no-apps,no-flyout,no-tray-icons,no-clip,freeze,processes,storm-events,storm-invoke,page-stats,quiet-auto,recycle-now,island-hang,recycle-at-threshold,recycle-on-lock,suspend-cue"
+                "webviews=3, memory-normal,widgets-normal,renderer-limit,limit-only,native,hover-probe,no-shadow,no-apps,no-flyout,no-tray-icons,no-clip,freeze,processes,storm-events,storm-invoke,page-stats,quiet-auto,recycle-now,island-hang,recycle-at-threshold,recycle-on-lock,suspend-cue"
             ),
             Scenario {
                 extra_webviews: 3,
                 memory_normal: true,
+                widgets_normal: true,
                 renderer_limit: true,
                 limit_only: true,
                 native_window: true,

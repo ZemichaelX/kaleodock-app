@@ -318,6 +318,11 @@ export const commands = {
 	/**  A widget dragged to (`x`, `y`), DIP from the work area's top-left. */
 	moveWidget: (id: number, x: number, y: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("move_widget", { id, x, y }, options),
 	/**
+	 *  Places a widget that waits for room, at the free place nearest to where
+	 *  it was: at its own size, or at a smaller one the user chose.
+	 */
+	placeWaiting: (id: number, size: WidgetSize, options?: InvokeOptions) => __TAURI_INVOKE<PlaceWaiting>("place_waiting", { id, size }, options),
+	/**
 	 *  A widget drag began (`true`) or ended: while it lasts the widget can be
 	 *  drawn anywhere on the desktop.
 	 */
@@ -353,6 +358,8 @@ export const commands = {
 	readWeather: (latitude: number | null, longitude: number | null, options?: InvokeOptions) => __TAURI_INVOKE<WeatherView_Serialize | null>("read_weather", { latitude, longitude }, options),
 	/**  The calendar as it stands; then it follows `AgendaChanged`. */
 	readAgenda: (options?: InvokeOptions) => __TAURI_INVOKE<AgendaView_Serialize>("read_agenda", undefined, options),
+	/**  The events around this month, for the Month widget. */
+	readMonth: (options?: InvokeOptions) => __TAURI_INVOKE<AgendaView_Serialize>("read_month", undefined, options),
 	/**
 	 *  Reads the calendar at `link` and keeps the link if it is one. `null`
 	 *  when it didn't load, and nothing changed.
@@ -466,6 +473,50 @@ export const commands = {
 	 *  every 5 minutes.
 	 */
 	githubBranches: (repo: string, options?: InvokeOptions) => __TAURI_INVOKE<GithubBranchesReading_Serialize>("github_branches", { repo }, options),
+	/**  Whether there is a Vercel token. Nothing goes online. */
+	vercelAccount: (options?: InvokeOptions) => __TAURI_INVOKE<KeyAccount_Serialize>("vercel_account", undefined, options),
+	/**
+	 *  Tries the token the user pasted, and keeps it in Windows Credential
+	 *  Manager if Vercel knows it. `VercelAccountChanged` follows.
+	 */
+	vercelConnect: (token: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("vercel_connect", { token }, options),
+	/**  Forgets the token: it is deleted from this PC. */
+	vercelDisconnect: (options?: InvokeOptions) => __TAURI_INVOKE<void>("vercel_disconnect", undefined, options),
+	/**  Opens Vercel's page where a token is made. */
+	vercelOpenTokens: (options?: InvokeOptions) => __TAURI_INVOKE<void>("vercel_open_tokens", undefined, options),
+	/**  Opens a deploy's page or its logs in the browser. */
+	vercelOpen: (url: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("vercel_open", { url }, options),
+	/**  Windows is back on the network: the next question is asked at once. */
+	vercelBackOnline: (options?: InvokeOptions) => __TAURI_INVOKE<void>("vercel_back_online", undefined, options),
+	/**  The projects the token can see; at most every 10 minutes. */
+	vercelProjects: (options?: InvokeOptions) => __TAURI_INVOKE<DeploySitesReading_Serialize>("vercel_projects", undefined, options),
+	/**
+	 *  A project's latest deploys; at most every 2 minutes, or every 30
+	 *  seconds while one is going.
+	 */
+	vercelDeploys: (project: string, team: string | null, options?: InvokeOptions) => __TAURI_INVOKE<SiteDeploysReading_Serialize>("vercel_deploys", { project, team }, options),
+	/**  Where the Netlify sign-in stands. Nothing goes online. */
+	netlifyAccount: (options?: InvokeOptions) => __TAURI_INVOKE<KeyAccount_Serialize>("netlify_account", undefined, options),
+	/**
+	 *  Signs in: opens Netlify's page in the browser, where the user says yes.
+	 *  `NetlifyAccountChanged` follows each step.
+	 */
+	netlifyConnect: (options?: InvokeOptions) => __TAURI_INVOKE<void>("netlify_connect", undefined, options),
+	/**  Stops a sign-in, or signs out: the token is deleted from this PC. */
+	netlifyDisconnect: (options?: InvokeOptions) => __TAURI_INVOKE<void>("netlify_disconnect", undefined, options),
+	/**  Opens the page to say yes on again. */
+	netlifyOpenSignIn: (options?: InvokeOptions) => __TAURI_INVOKE<void>("netlify_open_sign_in", undefined, options),
+	/**  Opens a deploy's page or its logs in the browser. */
+	netlifyOpen: (url: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("netlify_open", { url }, options),
+	/**  Windows is back on the network: the next question is asked at once. */
+	netlifyBackOnline: (options?: InvokeOptions) => __TAURI_INVOKE<void>("netlify_back_online", undefined, options),
+	/**  The user's sites; at most every 10 minutes. */
+	netlifySites: (options?: InvokeOptions) => __TAURI_INVOKE<DeploySitesReading_Serialize>("netlify_sites", undefined, options),
+	/**
+	 *  A site's latest deploys; at most every 2 minutes, or every 30 seconds
+	 *  while one is going.
+	 */
+	netlifyDeploys: (site: string, options?: InvokeOptions) => __TAURI_INVOKE<SiteDeploysReading_Serialize>("netlify_deploys", { site }, options),
 	/**
 	 *  A widget's text field wants typing: the widgets window takes the
 	 *  keyboard. On the main thread, with the widgets' state.
@@ -478,8 +529,18 @@ export const commands = {
 	 *  had. Rung here because the page sleeps while nobody can see it.
 	 */
 	setRings: (widget: number, rings: RingView[], options?: InvokeOptions) => __TAURI_INVOKE<void>("set_rings", { widget, rings }, options),
-	/**  Stops the alarm that is ringing. */
-	hush: (options?: InvokeOptions) => __TAURI_INVOKE<void>("hush", undefined, options),
+	/**  The alarms that ring now, for a page that loads meanwhile. */
+	alarmsRingingNow: (options?: InvokeOptions) => __TAURI_INVOKE<RingingAlarm[]>("alarms_ringing_now", undefined, options),
+	/**  The alarms that were missed and not dismissed yet. */
+	alarmsMissedNow: (options?: InvokeOptions) => __TAURI_INVOKE<RingingAlarm[]>("alarms_missed_now", undefined, options),
+	/**  The missed alarms were dismissed, all of them. */
+	alarmsMissedSeen: (options?: InvokeOptions) => __TAURI_INVOKE<void>("alarms_missed_seen", undefined, options),
+	/**  The last answer to `widget`'s alarm: its page may have been let go then. */
+	alarmAnswer: (widget: number, options?: InvokeOptions) => __TAURI_INVOKE<AlarmAnswer_Serialize | null>("alarm_answer", { widget }, options),
+	/**  Stops `widget`'s alarm, from the widget, its tile or Kaleo's toast. */
+	alarmStop: (widget: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("alarm_stop", { widget }, options),
+	/**  Lets `widget`'s alarm ring again in ten minutes. */
+	alarmSnooze: (widget: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("alarm_snooze", { widget }, options),
 	/**
 	 *  When the keyboard and mouse were in use in the last day. Kept only while
 	 *  a widget has a nudge.
@@ -516,6 +577,12 @@ export const commands = {
 	readDevices: (options?: InvokeOptions) => __TAURI_INVOKE<DevicesView_Serialize>("read_devices", undefined, options),
 	/**  Connects or disconnects headphones or a speaker. */
 	linkDevice: (id: number, on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("link_device", { id, on }, options),
+	/**  Reads the counters and the driver; `apps` lists the busiest apps too. */
+	readGpu: (apps: boolean, options?: InvokeOptions) => __TAURI_INVOKE<GpuReading_Serialize>("read_gpu", { apps }, options),
+	readDisks: (options?: InvokeOptions) => __TAURI_INVOKE<DiskView[]>("read_disks", undefined, options),
+	/**  Starts a slow count of the folders when the last one is hours old. */
+	readContents: (options?: InvokeOptions) => __TAURI_INVOKE<ContentsView_Serialize | null>("read_contents", undefined, options),
+	readCapacity: (options?: InvokeOptions) => __TAURI_INVOKE<CapacityReading_Serialize>("read_capacity", undefined, options),
 	/**
 	 *  A right-click on a widget's tile in the dock (or the menu key on it):
 	 *  "Unpin from dock", beside the tile (`anchor`, in the dock window).
@@ -578,7 +645,7 @@ export const commands = {
 	/**  Runs on the main thread, where the widgets' state lives. */
 	readLibrary: (options?: InvokeOptions) => __TAURI_INVOKE<LibraryView | null>("read_library", undefined, options),
 	/**  Puts a widget on the desktop, or in the dock. Main thread, as above. */
-	addFromLibrary: (kind: WidgetKind, place: LibraryPlace, options?: InvokeOptions) => __TAURI_INVOKE<void>("add_from_library", { kind, place }, options),
+	addFromLibrary: (kind: WidgetKind, place: LibraryPlace, options?: InvokeOptions) => __TAURI_INVOKE<LibraryAdded>("add_from_library", { kind, place }, options),
 	/**  Where updates stand; then the page follows [`UpdateChanged`]. */
 	readUpdate: (options?: InvokeOptions) => __TAURI_INVOKE<UpdateView_Serialize>("read_update", undefined, options),
 	/**  "Check now". */
@@ -590,6 +657,9 @@ export const commands = {
 /** Events */
 export const events = {
 	agendaChanged: makeEvent<AgendaChanged_Serialize, AgendaChanged_Deserialize>("agenda-changed"),
+	alarmAnswered: makeEvent<AlarmAnswered_Serialize, AlarmAnswered_Deserialize>("alarm-answered"),
+	alarmsMissed: makeEvent<AlarmsMissed, AlarmsMissed>("alarms-missed"),
+	alarmsRinging: makeEvent<AlarmsRinging, AlarmsRinging>("alarms-ringing"),
 	appIconsAdded: makeEvent<AppIconsAdded, AppIconsAdded>("app-icons-added"),
 	appsChanged: makeEvent<AppsChanged, AppsChanged>("apps-changed"),
 	controlChanged: makeEvent<ControlChanged_Serialize, ControlChanged_Deserialize>("control-changed"),
@@ -607,6 +677,7 @@ export const events = {
 	keysToDock: makeEvent<KeysToDock, KeysToDock>("keys-to-dock"),
 	licenseChanged: makeEvent<LicenseChanged_Serialize, LicenseChanged_Deserialize>("license-changed"),
 	menuChanged: makeEvent<MenuChanged_Serialize, MenuChanged_Deserialize>("menu-changed"),
+	netlifyAccountChanged: makeEvent<NetlifyAccountChanged_Serialize, NetlifyAccountChanged_Deserialize>("netlify-account-changed"),
 	notificationToast: makeEvent<NotificationToast_Serialize, NotificationToast_Deserialize>("notification-toast"),
 	nowPlayingChanged: makeEvent<NowPlayingChanged_Serialize, NowPlayingChanged_Deserialize>("now-playing-changed"),
 	obsAccountChanged: makeEvent<ObsAccountChanged_Serialize, ObsAccountChanged_Deserialize>("obs-account-changed"),
@@ -621,6 +692,7 @@ export const events = {
 	trayChanged: makeEvent<TrayChanged_Serialize, TrayChanged_Deserialize>("tray-changed"),
 	trayIconsChanged: makeEvent<TrayIconsChanged_Serialize, TrayIconsChanged_Deserialize>("tray-icons-changed"),
 	updateChanged: makeEvent<UpdateChanged_Serialize, UpdateChanged_Deserialize>("update-changed"),
+	vercelAccountChanged: makeEvent<VercelAccountChanged_Serialize, VercelAccountChanged_Deserialize>("vercel-account-changed"),
 	widgetsChanged: makeEvent<WidgetsChanged, WidgetsChanged>("widgets-changed"),
 };
 
@@ -713,6 +785,57 @@ export type AgendaView_Serialize = {
 	failed: boolean,
 	events: AgendaEvent_Serialize[],
 };
+
+/**
+ *  What the user said to an Alarm widget's alarm, wherever they said it.
+ *  The widget keeps it. Times are milliseconds since 1970.
+ */
+export type AlarmAnswer = AlarmAnswer_Serialize | AlarmAnswer_Deserialize;
+
+/**
+ *  What the user said to an Alarm widget's alarm, wherever they said it.
+ *  The widget keeps it. Times are milliseconds since 1970.
+ */
+export type AlarmAnswer_Deserialize = {
+	widget: number,
+	at: number | null,
+	/**  The alarm that rang, by the time it was set for; none if none did. */
+	ring?: number | null,
+	/**  When it rings again, if it was snoozed. */
+	again?: number | null,
+};
+
+/**
+ *  What the user said to an Alarm widget's alarm, wherever they said it.
+ *  The widget keeps it. Times are milliseconds since 1970.
+ */
+export type AlarmAnswer_Serialize = {
+	widget: number,
+	at: number | null,
+	/**  The alarm that rang, by the time it was set for; none if none did. */
+	ring: number | null,
+	/**  When it rings again, if it was snoozed. */
+	again: number | null,
+};
+
+export type AlarmAnswered = AlarmAnswered_Serialize | AlarmAnswered_Deserialize;
+
+export type AlarmAnswered_Deserialize = AlarmAnswer_Deserialize;
+
+export type AlarmAnswered_Serialize = AlarmAnswer_Serialize;
+
+/**
+ *  An alarm was missed (it rang out unanswered, or was due while the PC
+ *  slept or was off), or the missed ones were dismissed: all that are
+ *  missed now, the oldest at the front. They never sound.
+ */
+export type AlarmsMissed = RingingAlarm[];
+
+/**
+ *  An alarm began to ring, was stopped or snoozed, or rang its minute: all
+ *  that ring now, the first to ring at the front.
+ */
+export type AlarmsRinging = RingingAlarm[];
 
 /**
  *  A click on an app (`docs/dock-behaviour.md`): the core reads Windows
@@ -849,6 +972,38 @@ export type CalendarView = {
 	hour12: boolean,
 };
 
+/**  None for a PC without a battery. */
+export type CapacityReading = CapacityReading_Serialize | CapacityReading_Deserialize;
+
+/**  None for a PC without a battery. */
+export type CapacityReading_Deserialize = {
+	battery?: CapacityView_Deserialize | null,
+};
+
+/**  None for a PC without a battery. */
+export type CapacityReading_Serialize = {
+	battery: CapacityView_Serialize | null,
+};
+
+/**  How much of its first capacity the battery holds. */
+export type CapacityView = CapacityView_Serialize | CapacityView_Deserialize;
+
+/**  How much of its first capacity the battery holds. */
+export type CapacityView_Deserialize = {
+	/**  0 to 100. */
+	health: number,
+	cycles?: number | null,
+	sizes?: SizesView | null,
+};
+
+/**  How much of its first capacity the battery holds. */
+export type CapacityView_Serialize = {
+	/**  0 to 100. */
+	health: number,
+	cycles: number | null,
+	sizes: SizesView | null,
+};
+
 /**  A city from the built-in list. */
 export type CityView = {
 	name: string,
@@ -864,6 +1019,25 @@ export type ClockView = {
 	hour12: boolean,
 	/**  "Show seconds on the clock". */
 	seconds: boolean,
+};
+
+/**  What is on Windows' drive. */
+export type ContentsView = ContentsView_Serialize | ContentsView_Deserialize;
+
+/**  What is on Windows' drive. */
+export type ContentsView_Deserialize = {
+	/**  In the Recycle Bin, on every drive. */
+	binMb?: number | null,
+	/**  None until the folders have been counted once. */
+	counted?: CountedView | null,
+};
+
+/**  What is on Windows' drive. */
+export type ContentsView_Serialize = {
+	/**  In the Recycle Bin, on every drive. */
+	binMb: number | null,
+	/**  None until the folders have been counted once. */
+	counted: CountedView | null,
 };
 
 /**
@@ -930,6 +1104,11 @@ export type ControlView_Serialize = {
 	outputs: OutputView[],
 	/**  Kaleo's own warm tint is on. */
 	warmScreen: boolean,
+};
+
+export type CountedView = {
+	appsMb: number,
+	mediaMb: number,
 };
 
 /**  The app using the most processor time. */
@@ -1032,6 +1211,50 @@ export type CurrencyReading_Serialize = {
 	nextMs: number | null,
 };
 
+/**  A Vercel project or a Netlify site to watch. */
+export type DeploySite = DeploySite_Serialize | DeploySite_Deserialize;
+
+/**  A Vercel project or a Netlify site to watch. */
+export type DeploySite_Deserialize = {
+	id: string,
+	name: string,
+	/**  The Vercel team it belongs to. */
+	team?: string | null,
+};
+
+/**  A Vercel project or a Netlify site to watch. */
+export type DeploySite_Serialize = {
+	id: string,
+	name: string,
+	/**  The Vercel team it belongs to. */
+	team: string | null,
+};
+
+export type DeploySitesReading = DeploySitesReading_Serialize | DeploySitesReading_Deserialize;
+
+export type DeploySitesReading_Deserialize = {
+	/**  The last one that came through, however old. */
+	value?: DeploySite_Deserialize[] | null,
+	/**  ms since 1970; 0 never. */
+	updatedMs: number | null,
+	health: OnlineHealth,
+	/**  ms since 1970; asking before it gives the same. */
+	nextMs: number | null,
+};
+
+export type DeploySitesReading_Serialize = {
+	/**  The last one that came through, however old. */
+	value: DeploySite_Serialize[] | null,
+	/**  ms since 1970; 0 never. */
+	updatedMs: number | null,
+	health: OnlineHealth,
+	/**  ms since 1970; asking before it gives the same. */
+	nextMs: number | null,
+};
+
+/**  How far a deploy is. */
+export type DeployStage = "waiting" | "building" | "deploying" | "ready" | "failed" | "stopped";
+
 export type DeviceKind = "headphones" | "speaker" | "keyboard" | "mouse" | "controller" | "phone" | "computer" | "other";
 
 /**  A paired Bluetooth device. */
@@ -1077,6 +1300,15 @@ export type DevicesView_Serialize = {
 	devices: DeviceView_Serialize[],
 	/**  Xbox controllers: their battery from 0 to 3, none on a cable. */
 	pads: (number | null)[],
+};
+
+/**  A drive in the PC, Windows' own first. */
+export type DiskView = {
+	/**  "C:" */
+	letter: string,
+	name: string,
+	freeMb: number,
+	sizeMb: number,
 };
 
 /**  One app in the dock: pinned, running or both. */
@@ -1679,6 +1911,95 @@ export type GlassLook = {
 	guard: boolean,
 };
 
+export type GpuApp = GpuApp_Serialize | GpuApp_Deserialize;
+
+export type GpuApp_Deserialize = {
+	name: string,
+	/**  A PNG as a data address. */
+	icon?: string | null,
+	load: number,
+};
+
+export type GpuApp_Serialize = {
+	name: string,
+	/**  A PNG as a data address. */
+	icon: string | null,
+	load: number,
+};
+
+/**  None for a PC without a graphics card. */
+export type GpuReading = GpuReading_Serialize | GpuReading_Deserialize;
+
+/**  None for a PC without a graphics card. */
+export type GpuReading_Deserialize = {
+	card?: GpuView_Deserialize | null,
+};
+
+/**  None for a PC without a graphics card. */
+export type GpuReading_Serialize = {
+	card: GpuView_Serialize | null,
+};
+
+/**
+ *  The graphics card (GPU, GPU temperature). None where its driver doesn't
+ *  say.
+ */
+export type GpuView = GpuView_Serialize | GpuView_Deserialize;
+
+/**
+ *  The graphics card (GPU, GPU temperature). None where its driver doesn't
+ *  say.
+ */
+export type GpuView_Deserialize = {
+	name: string,
+	/**  0 to 100. */
+	load: number,
+	mhz?: number | null,
+	usedMb: number,
+	memoryMb: number,
+	/**  It uses the PC's memory. */
+	shared: boolean,
+	/**  In °C, now and where the card slows itself down. */
+	heat?: number | null,
+	limit?: number | null,
+	/**  Switched off while another card does the work. */
+	resting: boolean,
+	/**  Of the most it may draw, 0 to 100. */
+	power?: number | null,
+	/**  Turns a minute. */
+	fan?: number | null,
+	loads: PastView[],
+	heats: PastView[],
+	apps: GpuApp_Deserialize[],
+};
+
+/**
+ *  The graphics card (GPU, GPU temperature). None where its driver doesn't
+ *  say.
+ */
+export type GpuView_Serialize = {
+	name: string,
+	/**  0 to 100. */
+	load: number,
+	mhz: number | null,
+	usedMb: number,
+	memoryMb: number,
+	/**  It uses the PC's memory. */
+	shared: boolean,
+	/**  In °C, now and where the card slows itself down. */
+	heat: number | null,
+	limit: number | null,
+	/**  Switched off while another card does the work. */
+	resting: boolean,
+	/**  Of the most it may draw, 0 to 100. */
+	power: number | null,
+	/**  Turns a minute. */
+	fan: number | null,
+	loads: PastView[],
+	heats: PastView[],
+	apps: GpuApp_Serialize[],
+};
+
 /**  When the dock hides itself, as the page names it. */
 export type HideChoice = "never" | "always";
 
@@ -1856,6 +2177,34 @@ export type KeepAwakeView_Serialize = {
 	paused: boolean,
 };
 
+/**  Where the account stands: the widgets' Connect states. */
+export type KeyAccount = KeyAccount_Serialize | KeyAccount_Deserialize;
+
+/**  Where the account stands: the widgets' Connect states. */
+export type KeyAccount_Deserialize = { state: "out"; failure?: KeyFailure | null } | { state: "asking" } | 
+/**  Waiting for the user to say yes in the browser. */
+{ state: "browser" } | { state: "in" } | 
+/**  The service no longer takes the key. */
+{ state: "ended" };
+
+/**  Where the account stands: the widgets' Connect states. */
+export type KeyAccount_Serialize = { state: "out"; failure: KeyFailure | null } | { state: "asking" } | 
+/**  Waiting for the user to say yes in the browser. */
+{ state: "browser" } | { state: "in" } | 
+/**  The service no longer takes the key. */
+{ state: "ended" };
+
+/**  Why connecting didn't work. */
+export type KeyFailure = 
+/**  The service doesn't know the key. */
+"key" | 
+/**  Nobody said yes in the browser in time. */
+"expired" | "offline" | "refused" | 
+/**  Windows didn't keep the key. */
+"notKept" | 
+/**  This build has no app ID for the service. */
+"notSetUp";
+
 /**  Where a taskbar shortcut taken over for the dock puts the keyboard. */
 export type KeysTo = 
 /**
@@ -1940,11 +2289,21 @@ export type LatencyTrend_Serialize = {
 	network: string | null,
 };
 
+/**  What became of an added widget. */
+export type LibraryAdded = 
+/**  It is out, on the desktop or in the dock, as asked. */
+"placed" | 
+/**
+ *  No place on the desktop is free for it: it is in the view's
+ *  `waiting`.
+ */
+"waiting" | "notAdded";
+
 /**  Where a widget goes: the desktop at a size, or the dock. */
 export type LibraryPlace = "s" | "m" | "l" | "dock";
 
 export type LibraryView = {
-	/**  Every kind, in the registry's order. */
+	/**  Every kind on offer, in the registry's order. */
 	widgets: LibraryWidget[],
 	/**  The widgets that are out now. */
 	out: WidgetsView,
@@ -2289,6 +2648,15 @@ export type NearbyView = {
 	networks: NearbyNetwork[],
 };
 
+/**  The Netlify sign-in moved on. */
+export type NetlifyAccountChanged = NetlifyAccountChanged_Serialize | NetlifyAccountChanged_Deserialize;
+
+/**  The Netlify sign-in moved on. */
+export type NetlifyAccountChanged_Deserialize = KeyAccount_Deserialize;
+
+/**  The Netlify sign-in moved on. */
+export type NetlifyAccountChanged_Serialize = KeyAccount_Serialize;
+
 /**  The toast to show in the toast's window, or none. */
 export type NotificationToast = NotificationToast_Serialize | NotificationToast_Deserialize;
 
@@ -2490,6 +2858,8 @@ export type ObsStatus_Deserialize = {
 	format?: string | null,
 	/**  The letter of the disk recordings go to. */
 	disk?: string | null,
+	/**  The longest stream so far, this one included; 0 before the first. */
+	longestMs: number | null,
 };
 
 /**  OBS now. */
@@ -2508,6 +2878,8 @@ export type ObsStatus_Serialize = {
 	format: string | null,
 	/**  The letter of the disk recordings go to. */
 	disk: string | null,
+	/**  The longest stream so far, this one included; 0 before the first. */
+	longestMs: number | null,
 };
 
 export type ObsStream = {
@@ -2630,6 +3002,26 @@ export type PanelView_Serialize = {
 	stage: PanelStage,
 };
 
+/**  A moment on a chart. */
+export type PastView = {
+	/**  Milliseconds ago. */
+	ago: number,
+	value: number,
+};
+
+/**  What became of a waiting widget the user asked to place. */
+export type PlaceWaiting = { kind: "placed" } | 
+/**
+ *  Nothing is free at that size. These smaller ones would fit now, the
+ *  largest first; asking again with one of them places it.
+ */
+{ kind: "noRoom"; smaller: WidgetSize[] } | 
+/**
+ *  It isn't waiting any more, this build holds it back, or the size is
+ *  larger than its own.
+ */
+{ kind: "refused" };
+
 /**  Windows' power mode (Settings, Power). */
 export type PowerModeView = "bestPowerEfficiency" | "balanced" | "bestPerformance";
 
@@ -2740,8 +3132,21 @@ export type RecycleBinView_Serialize = {
 export type RingView = {
 	/**  Milliseconds since 1970. */
 	at: number | null,
+	/**  Which of the widget's alarms, so each is missed once; 0 for a timer. */
+	id: number,
 	/**  Over and over until it is stopped; otherwise once. */
 	alarm: boolean,
+	/**  What an alarm is called, for the screen; may be empty. */
+	name: string,
+};
+
+/**  An alarm that rings now, or was missed. */
+export type RingingAlarm = {
+	widget: number,
+	/**  What the user called it; may be empty. For the screen, never the log. */
+	name: string,
+	/**  When it was set for, milliseconds since 1970. */
+	at: number | null,
 };
 
 /**  How long the router takes to answer, in milliseconds. */
@@ -2932,6 +3337,8 @@ export type SettingsTile = "airplaneMode" |
 "windowsUpdate" | 
 /**  Bluetooth's devices, and where one is added. */
 "bluetooth" | 
+/**  What fills the drives. */
+"storage" | 
 /**  Location access, for the list of Wi-Fi networks nearby. */
 "location";
 
@@ -2949,6 +3356,76 @@ export type SettingsView = {
 	startWithWindows: boolean,
 	checkForUpdates: boolean,
 	version: string,
+};
+
+export type SiteDeploy = SiteDeploy_Serialize | SiteDeploy_Deserialize;
+
+export type SiteDeploy_Deserialize = {
+	id: string,
+	/**  The commit's or pull request's title. */
+	title?: string | null,
+	branch?: string | null,
+	by?: string | null,
+	stage: DeployStage,
+	/**  For the site itself, not a preview. */
+	production: boolean,
+	startedMs: number | null,
+	/**  How long it took. */
+	seconds?: number | null,
+	/**  When it became the live site. */
+	liveMs?: number | null,
+	/**  The page it made. */
+	url?: string | null,
+	/**  Its page at the service. */
+	logs?: string | null,
+};
+
+export type SiteDeploy_Serialize = {
+	id: string,
+	/**  The commit's or pull request's title. */
+	title: string | null,
+	branch: string | null,
+	by: string | null,
+	stage: DeployStage,
+	/**  For the site itself, not a preview. */
+	production: boolean,
+	startedMs: number | null,
+	/**  How long it took. */
+	seconds: number | null,
+	/**  When it became the live site. */
+	liveMs: number | null,
+	/**  The page it made. */
+	url: string | null,
+	/**  Its page at the service. */
+	logs: string | null,
+};
+
+export type SiteDeploysReading = SiteDeploysReading_Serialize | SiteDeploysReading_Deserialize;
+
+export type SiteDeploysReading_Deserialize = {
+	/**  The last one that came through, however old. */
+	value?: SiteDeploy_Deserialize[] | null,
+	/**  ms since 1970; 0 never. */
+	updatedMs: number | null,
+	health: OnlineHealth,
+	/**  ms since 1970; asking before it gives the same. */
+	nextMs: number | null,
+};
+
+export type SiteDeploysReading_Serialize = {
+	/**  The last one that came through, however old. */
+	value: SiteDeploy_Serialize[] | null,
+	/**  ms since 1970; 0 never. */
+	updatedMs: number | null,
+	health: OnlineHealth,
+	/**  ms since 1970; asking before it gives the same. */
+	nextMs: number | null,
+};
+
+/**  The battery's capacities, in thousandths of a watt-hour. */
+export type SizesView = {
+	full: number,
+	designed: number,
 };
 
 /**
@@ -3243,6 +3720,22 @@ export type UptimeView_Serialize = {
 	history: UptimeHistory | null,
 };
 
+/**  The Vercel token was kept, or is gone. */
+export type VercelAccountChanged = VercelAccountChanged_Serialize | VercelAccountChanged_Deserialize;
+
+/**  The Vercel token was kept, or is gone. */
+export type VercelAccountChanged_Deserialize = KeyAccount_Deserialize;
+
+/**  The Vercel token was kept, or is gone. */
+export type VercelAccountChanged_Serialize = KeyAccount_Serialize;
+
+/**  A widget no place on the desktop is free for. It comes back by itself. */
+export type WaitingWidget = {
+	id: number,
+	kind: WidgetKind,
+	size: WidgetSize,
+};
+
 /**  Kaleo's warm tint now. */
 export type WarmView = WarmView_Serialize | WarmView_Deserialize;
 
@@ -3360,7 +3853,7 @@ export type WeatherView_Serialize = {
 };
 
 /**  A widget kind, as the UI sees it. */
-export type WidgetKind = "date" | "analogClock" | "weekNumber" | "memory" | "cpu" | "battery" | "keepAwake" | "stopwatch" | "recycleBin" | "nowPlaying" | "focus" | "weather" | "nextEvent" | "timer" | "worldClock" | "calculator" | "unitConverter" | "clock" | "alarm" | "sun" | "timeUntil" | "timeZones" | "trip" | "todos" | "quickNote" | "stickyNote" | "holidays" | "breakReminder" | "water" | "standUp" | "breathing" | "eyeRest" | "jsonFormatter" | "base64" | "uuid" | "colourPicker" | "colourCodes" | "palette" | "contrastChecker" | "brightness" | "warmScreen" | "uptime" | "networkSpeed" | "wifi" | "bluetooth" | "headphoneBattery" | "controllerBattery" | "githubStreak" | "githubPulls" | "githubChecks" | "githubStars" | "liveTimer" | "bitrate" | "droppedFrames" | "recording" | "hourlyForecast" | "fiveDayForecast" | "uvIndex" | "wind" | "exchangeRates" | "currencyConverter" | "headlines" | "rssFeed" | "readLater" | "calendarToday" | "weekAgenda" | "joinMeeting" | "onThisDay" | "latency" | "buildStatus";
+export type WidgetKind = "date" | "analogClock" | "weekNumber" | "memory" | "cpu" | "battery" | "keepAwake" | "stopwatch" | "recycleBin" | "nowPlaying" | "focus" | "weather" | "nextEvent" | "timer" | "worldClock" | "calculator" | "unitConverter" | "clock" | "alarm" | "sun" | "timeUntil" | "timeZones" | "trip" | "todos" | "quickNote" | "stickyNote" | "holidays" | "breakReminder" | "water" | "standUp" | "breathing" | "eyeRest" | "jsonFormatter" | "base64" | "uuid" | "colourPicker" | "colourCodes" | "palette" | "contrastChecker" | "brightness" | "warmScreen" | "uptime" | "networkSpeed" | "wifi" | "bluetooth" | "headphoneBattery" | "controllerBattery" | "gpu" | "gpuTemperature" | "diskSpace" | "batteryHealth" | "month" | "quoteOfTheDay" | "wordOfTheDay" | "githubStreak" | "githubPulls" | "githubChecks" | "githubStars" | "liveTimer" | "bitrate" | "droppedFrames" | "recording" | "hourlyForecast" | "fiveDayForecast" | "uvIndex" | "wind" | "exchangeRates" | "currencyConverter" | "headlines" | "rssFeed" | "readLater" | "calendarToday" | "weekAgenda" | "joinMeeting" | "onThisDay" | "latency" | "buildStatus" | "vercelDeploys" | "netlifyDeploys";
 
 /**  A widget size: S 164 x 164, M 344 x 164, L 344 x 344 (DIP). */
 export type WidgetSize = "S" | "M" | "L";
@@ -3386,6 +3879,14 @@ export type WidgetsView = {
 	calendar: CalendarView,
 	/**  Widgets pinned to the dock, by id, left to right. */
 	dock: number[],
+	/**  Saved widgets this build doesn't draw, by id: what they keep stays. */
+	held: number[],
+	/**
+	 *  Widgets waiting for room on the desktop, the longest waiting first:
+	 *  not in `items`. They keep their dock tile, what they do and what they
+	 *  chose.
+	 */
+	waiting: WaitingWidget[],
 };
 
 /**

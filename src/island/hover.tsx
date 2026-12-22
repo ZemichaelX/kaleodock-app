@@ -372,16 +372,52 @@ export function QuietHover({ shown, actions }: { shown: boolean; actions: HoverA
 }
 
 /**
- * The link to join an event's meeting: the one its calendar gives for
- * the video call, or else the first https link in its place, or in its
- * notes (where Meet, Teams and Zoom put theirs). Null when there is none.
+ * Where meetings are held: the one list. A link joins a meeting only if
+ * its host is one of these or a subdomain of one. An event's own link is
+ * often its web page (a booking page, the organiser's site), and notes
+ * hold links to documents: neither is a meeting, and Join must not open
+ * them.
+ */
+export const MEETING_HOSTS: readonly string[] = [
+  // Zoom
+  "zoom.us",
+  "zoomgov.com",
+  // Google Meet
+  "meet.google.com",
+  // Microsoft Teams
+  "teams.microsoft.com",
+  "teams.live.com",
+  // Webex
+  "webex.com",
+  // GoTo
+  "meet.goto.com",
+  "gotomeeting.com",
+  "gotomeet.me",
+  // Whereby
+  "whereby.com",
+  // Jitsi
+  "meet.jit.si",
+];
+
+/** Whether `host` is a meeting service's: one of the list, or a subdomain of one. Never a part of a name. */
+export function isMeetingHost(host: string): boolean {
+  const name = host.toLowerCase().replace(/\.$/, "");
+  return MEETING_HOSTS.some((known) => name === known || name.endsWith(`.${known}`));
+}
+
+/**
+ * The link to join an event's meeting: the first https link to a known
+ * meeting service (`MEETING_HOSTS`) in the event's own link, then in its
+ * place, then in its notes. Null when there is none: no Join.
  */
 export function meetingLink(event: AgendaEvent): string | null {
   for (const text of [event.link, event.location, event.notes]) {
-    const found = /https:\/\/[^\s<>"')\]]+/.exec(text ?? "")?.[0];
-    if (found) {
+    for (const found of (text ?? "").match(/https:\/\/[^\s<>"')\]]+/g) ?? []) {
       try {
-        return new URL(found).href;
+        const link = new URL(found);
+        // The host as the browser reads it, so "zoom.us@elsewhere" and
+        // "zoom.us.elsewhere" are elsewhere.
+        if (link.protocol === "https:" && isMeetingHost(link.hostname)) return link.href;
       } catch {
         // Not a link after all.
       }

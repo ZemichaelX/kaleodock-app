@@ -30,7 +30,7 @@ use std::sync::{Mutex, PoisonError};
 
 use kaleo_core::appbar::Rect;
 use kaleo_core::island::{Input, Part, Sensor, Surface, meeting_link, on_screen, spans};
-use kaleo_core::win::{apps::shell, monitor, popup};
+use kaleo_core::win::{apps::shell, popup};
 use tauri::webview::PageLoadEvent;
 use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize};
 use tauri_specta::Event;
@@ -143,11 +143,10 @@ pub fn start(app: &AppHandle) {
     relay(|relay| relay.app = Some(app.clone()));
 }
 
-/// The dock was placed on `monitor_rect`, its glass at `glass`: the
-/// Island goes to the top centre of the work area (primary screen only,
-/// v1), made the first time.
-pub fn area_changed(monitor_rect: Rect, glass: Rect, scale: f64) {
-    let area = monitor::work_area(monitor_rect).unwrap_or(monitor_rect);
+/// The work area is `area` now, the dock's glass at `glass`: the Island
+/// goes to the area's top centre (primary screen only, v1), made the
+/// first time.
+pub fn area_changed(area: Rect, glass: Rect, scale: f64) {
     let Some((app, made)) = with(|state| {
         state.area = Some((area, glass, scale));
         state.app.clone().map(|app| (app, state.hwnd.is_some()))

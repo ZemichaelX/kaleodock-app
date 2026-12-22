@@ -76,6 +76,19 @@ describe("the widgets", () => {
     expect(await screen.findByText(words)).toBeTruthy();
   });
 
+  it("reads each of the next days as a phrase", async () => {
+    draw("fiveDayForecast", "L");
+    const days = await screen.findAllByRole("listitem");
+    expect(days.map((day) => day.getAttribute("aria-label"))).toEqual([
+      "Today, partly cloudy, 20% chance of rain, 60° to 64°",
+      "Sun, partly cloudy, 60% chance of rain, 54° to 66°",
+      "Mon, cloudy, 20% chance of rain, 49° to 58°",
+      "Tue, showers, 60% chance of rain, 45° to 54°",
+      "Wed, clear, 43° to 51°",
+      "Thu, clear, 44° to 52°",
+    ]);
+  });
+
   it.each(KINDS)("%s credits MET Norway at L", async (kind) => {
     draw(kind, "L");
     expect(await screen.findByText("Weather: MET Norway")).toBeTruthy();

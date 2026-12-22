@@ -800,6 +800,7 @@ function Test-Frozen($Set, $Point) {
     Reset-Island $Set
     foreach ($action in $actions) {
         $cue = Get-LogLength
+        $from = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() - 1
         Send-Bench 'KaleoBenchIslandFreeze'
         $asleep = Wait-Log $cue "island: bench, the app's own thread sleeps" 3000
         Test-Point 'app frozen' $Set $Point $action $true 300
@@ -810,7 +811,84 @@ function Test-Frozen($Set, $Point) {
         }
         [void](Wait-Log $cue "the app's own thread is back" 8000)
         Start-Sleep -Milliseconds 800
+        # The stall this case asked for, by the clock (unix seconds, from
+        # and to), for the job's UI stalls step: scripts/ci/ui-stalls.ps1
+        # -Asked. Any other stall still fails the job.
+        "$from $([DateTimeOffset]::UtcNow.ToUnixTimeSeconds() + 1)" | Add-Content (Join-Path $OutDir 'asked-stalls.txt')
     }
+}
+
+# A recycle: every page leaves and loads again, in well under a second.
+# While the Island's page is gone the Island draws nothing and is hidden,
+# so a press where its surface was lands behind. The press is sent the
+# moment the log says the Island is hidden, and judged only if the app had
+# not shown the Island again by then: a press on an Island that is back is
+# the Island's own (what can be seen can be clicked). If the page was back
+# first, another recycle is tried, three in all.
+function Test-Gone($Compact) {
+    $where = [pscustomobject]@{ Name = 'where the surface was'; X = $Compact.HoverX; Y = $Compact.HoverY; Dx = 0.0; Dy = 1.0 }
+    $problems = @('never tried'); $lines = @(); $ms = -1
+    foreach ($try in 1..3) {
+        Reset-Island $Compact
+        Start-Sleep -Milliseconds 350
+        $offset = Get-LogLength
+        $script:checkOffset = $offset
+        $before = (Get-Events).Count
+        $hidden = $false; $said = ''; $new = $null
+        Send-Bench 'KaleoBenchRecycle'
+        try {
+            $hidden = Wait-Log $offset 'island: hidden' 30000
+            Send-PointerTo $where.X $where.Y
+            $clock = Invoke-Action 'left' $where
+            # What the app had said by the time the press was sent.
+            $said = Read-LogSince $offset
+            while ($clock.ElapsedMilliseconds -lt 600) {
+                if ((Get-Events).Count -gt $before) { $ms = [int]$clock.ElapsedMilliseconds; break }
+                Start-Sleep -Milliseconds 5
+            }
+            $new = Wait-Events $before
+            try {
+                Wait-Until -TimeoutMs 30000 -What "the recycle's log line" -Condition {
+                    (Read-LogSince $offset) -match 'memory: (recycled page process|recycle skipped)'
+                } | Out-Null
+            } catch { $failures.Add("$($script:percent)% page gone: the log never said how the recycle ended") }
+        } finally {
+            Send-Bench 'KaleoBenchUnlock'
+        }
+        $recycle = @((Read-LogSince $offset) -split "`n" | Where-Object { $_ -match 'memory: (recycled page process|recycle skipped)' })
+        $skipped = $recycle.Count -and "$($recycle[-1])" -notmatch 'memory: recycled page process'
+        if ($skipped) {
+            $why = if ("$($recycle[-1])" -match 'recycle skipped \((.*)\)') { $Matches[1] } else { 'no reason in the log' }
+            Note "$($script:percent)%: the recycle was skipped: $why"
+        }
+        # The page is back, the Island with it.
+        try {
+            Wait-Until -TimeoutMs 30000 -What 'the Island back after the recycle' -Condition {
+                (Test-IslandShown) -and ((Read-LogSince $offset) -match 'island: hidden[\s\S]*island: shown')
+            } | Out-Null
+            Wait-Until -TimeoutMs 30000 -What 'the surface in the log again' -Condition { $null -ne (Get-Surface $offset) } | Out-Null
+        } catch {
+            $problems = @("the Island did not come back after the recycle ($($_.Exception.Message))")
+            break
+        }
+        Start-Sleep -Seconds 2
+        $lines = if ($new) { $new.Mouse } else { @() }
+        if (-not $hidden) {
+            $problems = @('the recycle never hid the Island')
+        } elseif ($skipped) {
+            $problems = @("the recycle was skipped: $why")
+        } elseif ($said -match 'island: hidden[\s\S]*island: shown') {
+            $problems = @('the page was back and the Island shown again before the press was sent: not a press while the page was gone')
+            Write-Host "  page gone: try $try was not a press while the page was gone (the Island was back first)"
+            continue
+        } else {
+            $problems = @(Get-Problems 'left' $lines $where)
+            if ($ms -gt $withinMs) { $problems += "the press reached the window behind after $ms ms (limit $withinMs)" }
+            if ($new.Keyboard.Count) { $problems += "the text box behind lost the keyboard ($(@($new.Keyboard | ForEach-Object { ($_ -split ' ')[0] }) -join ', '))" }
+        }
+        break
+    }
+    Add-Check 'page gone' $where.Name 'left' $problems $lines $ms
 }
 
 # Narrator's way in. Narrator asks UI Automation what is under the
@@ -987,7 +1065,10 @@ try {
             }
         }
         $offset = Get-LogLength
-        Start-Process -FilePath $Installer -ArgumentList '/S', '/R' -Wait
+        # The installer alone is waited for: -Wait would also wait for the
+        # dock it launches, which stays.
+        $setup = Start-Process -FilePath $Installer -ArgumentList '/S', '/R' -PassThru
+        if (-not $setup.WaitForExit(180000)) { $failures.Add('the installer (/S /R) had not ended after 3 minutes') }
         $launched = $null
         try {
             Wait-Until -TimeoutMs 40000 -What 'the dock the installer launched' -Condition {
@@ -1131,6 +1212,16 @@ try {
                 $failures.Add("$percent%: the dock is not at a lower integrity level than the window behind, so an admin's window behind was not tested")
             }
             Start-Sleep -Seconds 6
+            # The dock drops a switch of Do Not Disturb made before Windows
+            # has said how it stands ("quiet: still waiting for Windows; the
+            # switch is dropped"), and on a runner that answer has taken 40 s.
+            # The cue is sent once it is in.
+            Wait-Until -TimeoutMs 120000 -What 'Windows saying how Do Not Disturb stands (quiet: ready)' -Condition {
+                (Read-LogSince $logStart) -match 'quiet: ready'
+            } | Out-Null
+            if ((Read-LogSince $logStart) -match 'quiet: ready[^\n]*? ms=(\d+)' -and [int]$Matches[1] -gt 5000) {
+                Note "$percent%: Windows took $($Matches[1]) ms to say how Do Not Disturb stands; the cue waited for it."
+            }
             Send-Bench 'KaleoBench.QuietAuto.On'
             Wait-Until -TimeoutMs 30000 -What 'the Island showing Do Not Disturb' -Condition { Test-IslandShown } | Out-Null
             # The scale the Island really has, which Windows may have
@@ -1218,43 +1309,17 @@ try {
             while ($hang.ElapsedMilliseconds -lt 32000) { Start-Sleep -Milliseconds 200 }
             Start-Sleep -Seconds 2
 
-            # A recycle: the page goes blank and loads again. While it is
-            # gone the Island draws nothing, so a click where its surface
-            # was lands behind.
+            # A recycle, then the same points on the page that loaded again.
             Reset-Island $compact
             $compact = Get-Points (Get-Surface $logStart)
-            Move-Pointer $compact.AwayX $compact.AwayY
-            $offset = Get-LogLength
-            Send-Bench 'KaleoBenchRecycle'
-            try {
-                Wait-Until -TimeoutMs 30000 -What 'the Island hidden by the recycle' -Condition {
-                    (Read-LogSince $offset) -match 'island: hidden'
-                } | Out-Null
-                $where = [pscustomobject]@{ Name = 'where the surface was'; X = $compact.HoverX; Y = $compact.HoverY; Dx = 0.0; Dy = 1.0 }
-                Test-Point 'page gone' $compact $where 'left' $false
-                Wait-Until -TimeoutMs 30000 -What "the recycle's log line" -Condition {
-                    (Read-LogSince $offset) -match 'memory: (recycled page process|recycle skipped)'
-                } | Out-Null
-                $recycle = @((Read-LogSince $offset) -split "`n" | Where-Object { $_ -match 'memory: (recycled page process|recycle skipped)' })
-                if ("$($recycle[-1])" -notmatch 'memory: recycled page process') {
-                    $why = if ("$($recycle[-1])" -match 'recycle skipped \((.*)\)') { $Matches[1] } else { 'no reason in the log' }
-                    $failures.Add("$percent% the recycle was skipped: $why")
-                    Note "$percent%: the recycle was skipped: $why"
-                }
-            } finally {
-                Send-Bench 'KaleoBenchUnlock'
-            }
-            Wait-Until -TimeoutMs 30000 -What 'the Island back after the recycle' -Condition {
-                (Test-IslandShown) -and ((Read-LogSince $offset) -match 'island: shown')
-            } | Out-Null
-            Wait-Until -TimeoutMs 30000 -What 'the surface in the log again' -Condition { $null -ne (Get-Surface $offset) } | Out-Null
-            Start-Sleep -Seconds 2
-            $again = Get-Points (Get-Surface $offset)
+            Test-Gone $compact
+            Reset-Island $compact
+            $again = Get-HoveredPoints $logStart
             Test-Points 'after the recycle' $again @($again.Points[1])
 
             # Last, because it ends the live state: what a screen reader
             # finds under the pointer, and a real click on it.
-            Test-Button $again
+            Test-Button $compact
 
             if ($process.HasExited) { $failures.Add("$percent%: the dock exited") }
         } catch {

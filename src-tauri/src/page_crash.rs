@@ -17,7 +17,7 @@ use std::cell::RefCell;
 use std::sync::{Mutex, PoisonError};
 use std::time::Instant;
 
-use kaleo_core::page_crash::{Answer, Crashes, Whose, whose};
+use kaleo_core::page_crash::{Act, Answer, Reports, Whose, act};
 use tauri::{Manager, Runtime, WebviewWindow};
 use tracing::{debug, error, info, warn};
 use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Environment8;
@@ -29,17 +29,14 @@ struct Tracker {
     held: Vec<(u32, isize)>,
     /// The page processes the recycle ended, until they are seen exited.
     recycle_ended: Vec<u32>,
-    /// The last ending seen, and what was done about it: for the same
-    /// ending told to the other web views.
-    last: Option<(Whose, Option<Answer>)>,
-    crashes: Crashes,
+    /// Every report so far, judged (`kaleo_core::page_crash::Reports`).
+    reports: Reports,
 }
 
 static TRACKER: Mutex<Tracker> = Mutex::new(Tracker {
     held: Vec::new(),
     recycle_ended: Vec::new(),
-    last: None,
-    crashes: Crashes::new(),
+    reports: Reports::new(),
 });
 
 thread_local! {
@@ -218,26 +215,19 @@ fn exited(tracker: &mut Tracker) -> Vec<(u32, u32)> {
 
 /// What a report of the page process ending comes to: whose it is, and
 /// for a crash, what to do. Counts each crash once.
-fn judge() -> (Whose, Option<Answer>, Vec<(u32, u32)>) {
+fn judge(label: &str) -> (Whose, Option<Answer>, Vec<(u32, u32)>, bool) {
     hold_current();
     let mut tracker = tracker();
+    let running: Vec<u32> = tracker.held.iter().map(|(pid, _)| *pid).collect();
     let gone = exited(&mut tracker);
-    let mine = whose(&gone, &tracker.recycle_ended);
+    let recycle_ended = tracker.recycle_ended.clone();
+    let judged = tracker
+        .reports
+        .judge(label, Instant::now(), &gone, &running, &recycle_ended);
     tracker
         .recycle_ended
         .retain(|pid| !gone.iter().any(|(exited, _)| exited == pid));
-    let judged = match mine {
-        Whose::Recycle => (Whose::Recycle, None),
-        Whose::Crash => (Whose::Crash, Some(tracker.crashes.crashed(Instant::now()))),
-        // The same ending told to another web view: as decided then. With
-        // nothing seen before (a process never held), it counts.
-        Whose::Repeat => match tracker.last {
-            Some(last) => last,
-            None => (Whose::Crash, Some(tracker.crashes.crashed(Instant::now()))),
-        },
-    };
-    tracker.last = Some(judged);
-    (judged.0, judged.1, gone)
+    (judged.whose, judged.answer, gone, judged.counted)
 }
 
 /// One report from WebView2. On the UI thread.
@@ -270,11 +260,17 @@ fn failed<R: Runtime>(
     let (kind_n, reason_n) = (kind.0, reason.0);
 
     if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED {
-        let (mine, answer, gone) = judge();
-        let codes: Vec<String> = gone.iter().map(|(_, code)| format!("{code:#x}")).collect();
-        match (mine, answer) {
-            (Whose::Recycle, _) => debug!(label, "page process ended by the recycle"),
-            (_, Some(Answer::Quit)) => {
+        let (mine, answer, gone, counted) = judge(label);
+        // Each process found ended, with its exit code: the recycle's line
+        // names the processes it ended, to compare.
+        let codes: Vec<String> = gone
+            .iter()
+            .map(|(pid, code)| format!("{pid}:{code:#x}"))
+            .collect();
+        // Counting may pass a crash over; loading the page again never does
+        // (kaleo_core::page_crash::act).
+        match (act(answer, blank(window)), mine) {
+            (Act::Quit, _) => {
                 error!(
                     label,
                     reason = reason_n,
@@ -284,12 +280,27 @@ fn failed<R: Runtime>(
                 );
                 quit(window);
             }
-            _ => {
+            (Act::LeftToRecycle, _) => debug!(label, "page process ended by the recycle"),
+            (Act::LoadAgain, Whose::Recycle) => {
+                // Judged as the recycle's on a page the recycle hasn't
+                // blanked: not counted (it may be the recycle's, told late),
+                // but the page loads again, so the dock is never left blank.
                 warn!(
                     label,
                     reason = reason_n,
                     exit_code,
                     ?codes,
+                    "page process ended beside a recycle; the page loads again"
+                );
+                load_again(window);
+            }
+            (Act::LoadAgain, _) => {
+                warn!(
+                    label,
+                    reason = reason_n,
+                    exit_code,
+                    ?codes,
+                    counted,
                     "page process ended on its own; the page loads again"
                 );
                 load_again(window);
@@ -319,6 +330,13 @@ fn failed<R: Runtime>(
 }
 
 /// The page that was in `window` loads again, after this report is done.
+/// The page is the recycle's `about:blank`: the recycle loads it again.
+fn blank<R: Runtime>(window: &WebviewWindow<R>) -> bool {
+    window
+        .url()
+        .is_ok_and(|page| page.as_str() == "about:blank")
+}
+
 fn load_again<R: Runtime>(window: &WebviewWindow<R>) {
     let Ok(page) = window.url() else {
         warn!(

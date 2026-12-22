@@ -44,6 +44,9 @@ const NOTES: Readonly<Partial<Record<string, Note>>> = {
   trip: { category: "Time", text: "Days left until you leave." },
   worldClock: { category: "Time", text: "The time in other cities." },
   holidays: { category: "Time", text: "The next public holidays where you live." },
+  month: { category: "Time", text: "The whole month, with a dot on days that have events." },
+  quoteOfTheDay: { category: "Time", text: "A line from a book, new each morning." },
+  wordOfTheDay: { category: "Time", text: "A new word each day, with what it means." },
   todos: { category: "Notes", text: "What’s left to do, and what’s next." },
   quickNote: { category: "Notes", text: "Type a note right on the desktop." },
   stickyNote: { category: "Notes", text: "Short notes to keep in sight." },
@@ -54,6 +57,10 @@ const NOTES: Readonly<Partial<Record<string, Note>>> = {
   eyeRest: { category: "Health", text: "Every 20 minutes, 20 seconds of looking far away." },
   memory: { category: "System", text: "Memory in use, and the apps using the most." },
   cpu: { category: "System", text: "How busy the processor is." },
+  gpu: { category: "System", text: "How busy the graphics card is." },
+  gpuTemperature: { category: "System", text: "How hot the graphics card runs." },
+  diskSpace: { category: "System", text: "How full your drives are." },
+  batteryHealth: { category: "System", text: "How much of its first charge the battery still holds." },
   battery: { category: "System", text: "Charge, time left and battery saver." },
   recycleBin: { category: "System", text: "What’s in the bin, and how much room it takes." },
   headphoneBattery: { category: "System", text: "The charge left in your headphones." },
@@ -82,7 +89,7 @@ const NOTES: Readonly<Partial<Record<string, Note>>> = {
   githubChecks: { category: "Developer", text: "Whether a repo’s latest checks on GitHub pass." },
   githubStars: { category: "Developer", text: "The stars on your GitHub repos." },
   liveTimer: { category: "Streaming", text: "How long you’ve been live in OBS." },
-  bitrate: { category: "Streaming", text: "What OBS is sending, over the last minute." },
+  bitrate: { category: "Streaming", text: "What OBS is sending, and how steady it is." },
   droppedFrames: { category: "Streaming", text: "The frames OBS had to drop." },
   recording: { category: "Streaming", text: "Your OBS recording, and the room left on the disk." },
   hourlyForecast: { category: "Weather", text: "The next hours, with their rain." },
@@ -100,6 +107,8 @@ const NOTES: Readonly<Partial<Record<string, Note>>> = {
   onThisDay: { category: "News", text: "What happened on this day in other years." },
   latency: { category: "Connections", text: "How long a server takes to answer." },
   buildStatus: { category: "Developer", text: "Whether a branch’s latest build passed." },
+  vercelDeploys: { category: "Developer", text: "The latest deploys of a Vercel project." },
+  netlifyDeploys: { category: "Developer", text: "The latest deploys of a Netlify site." },
 };
 
 export function noteOf(kind: string): string | undefined {

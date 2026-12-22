@@ -81,10 +81,8 @@ pub fn hover_drawn<R: Runtime>(app: &AppHandle<R>) {
 
 /// Puts a web view made later (the previews) on the others' current level.
 pub fn match_level<R: Runtime>(app: &AppHandle<R>, window: &tauri::WebviewWindow<R>) {
-    set_target(
-        window,
-        app.state::<MemoryState>().others_low.load(Ordering::SeqCst),
-    );
+    let low = app.state::<MemoryState>().others_low.load(Ordering::SeqCst);
+    set_target(window, low && goes_low(window.label()));
 }
 
 /// The dock sat idle: every web view to Low.
@@ -96,9 +94,20 @@ fn go_low<R: Runtime>(app: &AppHandle<R>) {
     let state = app.state::<MemoryState>();
     state.low.store(low, Ordering::SeqCst);
     state.others_low.store(low, Ordering::SeqCst);
-    for window in app.webview_windows().values() {
-        set_target(window, low);
+    for (label, window) in &app.webview_windows() {
+        set_target(window, low && goes_low(label));
     }
+}
+
+/// Whether this web view follows the others to Low: always, but in a bench
+/// run that keeps the desktop widgets' page at Normal.
+#[cfg_attr(not(feature = "bench"), allow(unused_variables))]
+fn goes_low(label: &str) -> bool {
+    #[cfg(feature = "bench")]
+    let low = label != crate::widgets::LABEL || !crate::bench::keep_widgets_normal();
+    #[cfg(not(feature = "bench"))]
+    let low = true;
+    low
 }
 
 #[cfg(windows)]
