@@ -246,6 +246,12 @@ jobs:
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           ./scripts/ci/waiting-memory.ps1 -Installer $installer
+      - name: Widgets under a maximised window rest
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/covered.ps1 -Installer $installer
       - name: Logs
         if: always()
         shell: pwsh

@@ -461,6 +461,23 @@ mod tests {
     }
 
     #[test]
+    fn one_told_for_tomorrow_waits_for_it() {
+        // Water, its goal met: the page may rest when the day turns.
+        let mut log = Log::default();
+        let mut water = nudge(75, 360);
+        water.from = 1_000 * MINUTE;
+        log.set(1, Some(water), 0);
+        work(&mut log, 100, 900);
+        assert_eq!(log.turn(900 * MINUTE, 0), []);
+        // The night, then the next morning's use.
+        away(&mut log, 900, 1_400);
+        work(&mut log, 1_400, 1_474);
+        assert_eq!(log.turn(1_474 * MINUTE, 0), []);
+        work(&mut log, 1_474, 1_476);
+        assert_eq!(log.turn(1_476 * MINUTE, 0).len(), 1);
+    }
+
+    #[test]
     fn nobody_away_or_unasked_is_nudged() {
         let mut log = Log::default();
         work(&mut log, 100, 160);
