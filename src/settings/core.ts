@@ -18,6 +18,7 @@ export interface SettingsView {
   seconds: boolean;
   altTab: boolean;
   startWithWindows: boolean;
+  checkForUpdates: boolean;
   version: string;
 }
 
@@ -28,7 +29,24 @@ export type SettingChange =
   | { reserve: boolean }
   | { seconds: boolean }
   | { altTab: boolean }
-  | { startWithWindows: boolean };
+  | { startWithWindows: boolean }
+  | { checkForUpdates: boolean };
+
+/** Where updates stand (src-tauri/src/update.rs has what each phase means). */
+export interface UpdateView {
+  phase:
+    | "off"
+    | "waiting"
+    | "looking"
+    | "latest"
+    | "ready"
+    | "unreachable"
+    | "refused";
+  /** The version that is ready to install. */
+  version: string | null;
+  /** The last version that was tried and isn't there. */
+  failed: { version: string; installed: boolean } | null;
+}
 
 export interface SettingsCore {
   read: () => Promise<SettingsView | null>;
@@ -44,6 +62,13 @@ export interface SettingsCore {
   close: () => void;
   copyDiagnostics: () => void;
   library: LibraryCore;
+  update: {
+    read: () => Promise<UpdateView>;
+    listen: (next: (view: UpdateView) => void) => Promise<() => void>;
+    check: () => void;
+    /** Quits the dock, installs what is ready and starts it again. */
+    restart: () => void;
+  };
   license: {
     read: () => Promise<LicenseView>;
     listen: (next: (view: LicenseView) => void) => Promise<() => void>;

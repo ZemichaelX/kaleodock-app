@@ -11,7 +11,13 @@ import {
   Rows,
   ToggleRow,
 } from "./controls";
-import type { HideChoice, SettingsCore, SettingsView, SizeChoice } from "./core";
+import type {
+  HideChoice,
+  SettingsCore,
+  SettingsView,
+  SizeChoice,
+  UpdateView,
+} from "./core";
 
 export interface PageProps {
   core: SettingsCore;
@@ -307,12 +313,87 @@ export function LicensePage({ core }: PageProps) {
   );
 }
 
+function updateText({ phase, version }: UpdateView): string {
+  switch (phase) {
+    case "looking":
+      return "Looking for a newer version.";
+    case "latest":
+      return "This is the latest version.";
+    case "ready":
+      return `Version ${version ?? ""} is ready. The dock closes for a moment while it installs.`;
+    case "unreachable":
+      return "No answer. Check that this PC is online and try again.";
+    case "refused":
+      return "The update couldn't start. Nothing was changed.";
+    case "waiting":
+    case "off":
+      return "Not checked since the dock started.";
+  }
+}
+
+/** The last try that failed comes first, until a newer version is ready. */
+function updateRowText(update: UpdateView, current: string): string {
+  const { phase, version, failed } = update;
+  if (!failed || (version && version !== failed.version)) {
+    return updateText(update);
+  }
+  if (!failed.installed) {
+    return `Version ${failed.version} couldn't be installed, so ${current} is back. ${updateText(update)}`;
+  }
+  const back = `Version ${failed.version} didn't start, so ${current} is back.`;
+  return phase === "looking" || phase === "unreachable"
+    ? `${back} ${updateText(update)}`
+    : `${back} You get the next version once it's out.`;
+}
+
+function UpdateRows({ core, view, update }: PageProps & { update: UpdateView }) {
+  return (
+    <>
+      <Row
+        title="Updates"
+        text={updateRowText(update, view.version)}
+        control={({ describedby }) =>
+          update.version ? (
+            <Button
+              primary
+              describedby={describedby}
+              onClick={core.update.restart}
+            >
+              Restart to update
+            </Button>
+          ) : (
+            <Button
+              disabled={update.phase === "looking"}
+              describedby={describedby}
+              onClick={core.update.check}
+            >
+              Check now
+            </Button>
+          )
+        }
+      />
+      <ToggleRow
+        title="Check for updates"
+        text="Once a day. A new version downloads quietly and waits until you restart."
+        on={view.checkForUpdates}
+        onChange={(checkForUpdates) => {
+          core.change({ checkForUpdates });
+        }}
+      />
+    </>
+  );
+}
+
 export function AboutPage({ core, view }: PageProps) {
   const [copied, setCopied] = useState(false);
+  const update = useCoreValue(core.update.read, core.update.listen);
+  // A build the owner hasn't turned updates on for doesn't mention them.
+  const updates = update !== null && update.phase !== "off";
   return (
     <>
       <PageHead title="About" text={`Kaleo Dock ${view.version}`} />
       <Rows>
+        {updates && <UpdateRows core={core} view={view} update={update} />}
         <Row
           title="Website"
           text="Every widget and Scene, and where to buy a key."
@@ -358,8 +439,9 @@ export function AboutPage({ core, view }: PageProps) {
         />
       </Rows>
       <Private>
-        No account and no telemetry. Only the license check and the widgets you
-        turn on go online.
+        {updates
+          ? "No account and no telemetry. Only the license check, the update check and the widgets you turn on go online."
+          : "No account and no telemetry. Only the license check and the widgets you turn on go online."}
       </Private>
     </>
   );

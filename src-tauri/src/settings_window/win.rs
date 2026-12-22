@@ -73,6 +73,7 @@ pub fn view() -> Option<SettingsView> {
         seconds: settings.dock.clock_seconds,
         alt_tab: settings.shortcuts.alt_tab,
         start_with_windows: autostart::is_on(),
+        check_for_updates: settings.updates.check,
         version: env!("CARGO_PKG_VERSION").to_owned(),
     })
 }
@@ -127,6 +128,11 @@ pub fn change(app: &AppHandle, change: SettingChange) {
         SettingChange::Reserve(on) => {
             crate::settings_write::change("dock: keep windows clear", move |settings| {
                 settings.dock.reserve_space = on;
+            });
+        }
+        SettingChange::CheckForUpdates(on) => {
+            crate::settings_write::change("updates: check", move |settings| {
+                settings.updates.check = on;
             });
         }
         SettingChange::StartWithWindows(on) => {

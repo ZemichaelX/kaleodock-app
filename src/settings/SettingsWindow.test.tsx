@@ -1,7 +1,7 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LicenseView } from "../ipc/bindings";
-import type { SettingsCore, SettingsView } from "./core";
+import type { SettingsCore, SettingsView, UpdateView } from "./core";
 import { SettingsWindow } from "./SettingsWindow";
 
 const saved: SettingsView = {
@@ -12,6 +12,7 @@ const saved: SettingsView = {
   seconds: false,
   altTab: false,
   startWithWindows: false,
+  checkForUpdates: true,
   version: "0.1.0",
 };
 const trial: LicenseView = {
@@ -31,7 +32,14 @@ const licensed: LicenseView = {
   max: 3,
 };
 
-function fakeCore(view = saved, license = trial, freed = true) {
+const noUpdates: UpdateView = { phase: "off", version: null, failed: null };
+
+function fakeCore(
+  view = saved,
+  license = trial,
+  freed = true,
+  update = noUpdates,
+) {
   const heard: { tell?: (view: SettingsView) => void } = {};
   const core = {
     read: vi.fn(() => Promise.resolve(view)),
@@ -51,6 +59,12 @@ function fakeCore(view = saved, license = trial, freed = true) {
       listen: vi.fn(() => Promise.resolve(() => undefined)),
       add: vi.fn(),
       Face: () => null,
+    },
+    update: {
+      read: vi.fn(() => Promise.resolve(update)),
+      listen: vi.fn(() => Promise.resolve(() => undefined)),
+      check: vi.fn(),
+      restart: vi.fn(),
     },
     license: {
       read: vi.fn(() => Promise.resolve(license)),
@@ -239,5 +253,47 @@ describe("Settings > About", () => {
     expect(core.license.open).toHaveBeenCalledWith("support");
     expect(core.copyDiagnostics).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("button", { name: "Copied" })).toBeTruthy();
+  });
+
+  const withUpdate = (update: Partial<UpdateView>) =>
+    open("About", saved, trial, true, {
+      ...noUpdates,
+      phase: "waiting",
+      ...update,
+    });
+
+  it("doesn't mention updates in a build without them", async () => {
+    await open("About");
+    expect(screen.queryByText("Updates")).toBeNull();
+    expect(screen.queryByText(/update check/)).toBeNull();
+  });
+
+  it("checks for updates when asked, and by itself until turned off", async () => {
+    const { core } = await withUpdate({ phase: "latest" });
+    expect(screen.getByText("This is the latest version.")).toBeTruthy();
+    expect(screen.getByText(/the update check/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Check now" }));
+    expect(core.update.check).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("switch", { name: "Check for updates" }));
+    expect(core.change).toHaveBeenCalledWith({ checkForUpdates: false });
+  });
+
+  it("restarts to update only when the user presses it", async () => {
+    const { core } = await withUpdate({ phase: "ready", version: "0.2.0" });
+    expect(core.update.restart).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Restart to update" }));
+    expect(core.update.restart).toHaveBeenCalledTimes(1);
+  });
+
+  it("says when a version didn't start, until a newer one is ready", async () => {
+    const failed = { version: "0.2.0", installed: true };
+    await withUpdate({ phase: "latest", failed });
+    expect(
+      screen.getByText(/Version 0.2.0 didn't start, so 0.1.0 is back\./),
+    ).toBeTruthy();
+    expect(screen.queryByText(/This is the latest version/)).toBeNull();
+    cleanup();
+    await withUpdate({ phase: "ready", version: "0.2.1", failed });
+    expect(screen.queryByText(/didn't start/)).toBeNull();
   });
 });

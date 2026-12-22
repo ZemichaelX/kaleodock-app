@@ -17,7 +17,7 @@ use crate::ipc::DockSizeName;
 #[cfg(windows)]
 mod win;
 #[cfg(windows)]
-pub use win::{open, open_library};
+pub use win::{LABEL, open, open_library};
 
 /// When the dock hides itself, as the page names it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -68,6 +68,7 @@ pub struct SettingsView {
     /// "Use Kaleo's Alt+Tab".
     pub alt_tab: bool,
     pub start_with_windows: bool,
+    pub check_for_updates: bool,
     pub version: String,
 }
 
@@ -85,6 +86,7 @@ pub enum SettingChange {
     Seconds(bool),
     AltTab(bool),
     StartWithWindows(bool),
+    CheckForUpdates(bool),
 }
 
 /// The settings as they are saved; then the page follows
