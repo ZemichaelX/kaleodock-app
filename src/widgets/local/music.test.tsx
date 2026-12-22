@@ -204,6 +204,28 @@ describe("Audio output", () => {
     expect(setOutput).toHaveBeenLastCalledWith("a");
   });
 
+  it("says so for a while when Windows keeps the old device", async () => {
+    let now = sounds;
+    const readSounds = () => Promise.resolve({ ...now });
+    // Windows refuses: the next readings still have the old device.
+    render(<OutputWidget size="M" core={{ readSounds, setOutput: vi.fn() }} />);
+    await act(() => vi.advanceTimersByTimeAsync(50));
+    fireEvent.click(screen.getByRole("radio", { name: /Speakers/ }));
+    await act(() => vi.advanceTimersByTimeAsync(4000));
+    expect(screen.getByRole("status").textContent).toBe("2 outputs");
+    await act(() => vi.advanceTimersByTimeAsync(2000));
+    expect(screen.getByRole("status").textContent).toBe("Couldn’t switch");
+    expect(screen.getByRole("radio", { name: /Aura Buds Pro/ }).getAttribute("aria-checked")).toBe("true");
+    await act(() => vi.advanceTimersByTimeAsync(9000));
+    expect(screen.getByRole("status").textContent).toBe("2 outputs");
+    // And takes it: nothing to say.
+    fireEvent.click(screen.getByRole("radio", { name: /Speakers/ }));
+    now = { ...sounds, outputs: sounds.outputs.map((one) => ({ ...one, main: one.id === "b" })) };
+    await act(() => vi.advanceTimersByTimeAsync(4000));
+    await act(() => vi.advanceTimersByTimeAsync(3000));
+    expect(screen.getByRole("status").textContent).toBe("2 outputs");
+  });
+
   it("has nowhere to go with one device, and says when there is none", () => {
     expect(nextOutput({ outputs: [output("a", "Speakers", { main: true })], apps: [] })).toBeUndefined();
     render(<OutputWidget size="S" core={{}} sounds={{ outputs: [], apps: [] }} />);

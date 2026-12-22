@@ -201,7 +201,7 @@ mod win {
         IMMDevice, IMMDeviceEnumerator, MMDeviceEnumerator, eConsole, eRender,
     };
     use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance};
-    use windows::core::{HSTRING, Result};
+    use windows::core::HSTRING;
 
     use super::{Fade, Plan, State, Track, Turn};
     use crate::local::com::Com;
@@ -212,8 +212,9 @@ mod win {
     const TRIES: u8 = 4;
     /// How long an app gets to pause.
     const SETTLE: Duration = Duration::from_millis(700);
-    /// The longest a quit waits for the volume.
-    const QUIT: Duration = Duration::from_secs(1);
+    /// The longest a quit waits for the volume: a sound device that hangs
+    /// must not hold up the exit, and so the taskbar.
+    const QUIT: Duration = Duration::from_millis(200);
 
     enum Ask {
         Start(Option<u32>, bool),
@@ -247,11 +248,18 @@ mod win {
         ask(Ask::Fade(on));
     }
 
-    /// Puts the volume back before a quit, if a fade runs.
+    /// Puts the volume back at a quit, if a fade runs. What isn't back in
+    /// time stays in the file for the next start.
     pub fn settle() {
+        // A timer that is starting right now has no fade yet.
+        let Ok(thread) = ASK.try_lock().map(|ask| ask.clone()) else {
+            return;
+        };
         let (reply, done) = mpsc::sync_channel(1);
-        if ask(Ask::Quit(reply)) {
-            let _ = done.recv_timeout(QUIT);
+        if thread.is_some_and(|thread| thread.send(Ask::Quit(reply)).is_ok())
+            && done.recv_timeout(QUIT) == Err(RecvTimeoutError::Timeout)
+        {
+            warn!("sleep: the volume isn't back in time, the next start puts it back");
         }
     }
 
@@ -347,10 +355,12 @@ mod win {
         let _com = Com::enter();
         let mut plan: Option<Plan> = None;
         let mut fader = Fader::default();
+        let mut early = None;
         loop {
-            let ask = match &plan {
-                None => asked.recv().map_err(|_| RecvTimeoutError::Disconnected),
-                Some(plan) => asked.recv_timeout(plan.wait(now())),
+            let ask = match (early.take(), &plan) {
+                (Some(ask), _) => Ok(ask),
+                (None, None) => asked.recv().map_err(|_| RecvTimeoutError::Disconnected),
+                (None, Some(plan)) => asked.recv_timeout(plan.wait(now())),
             };
             match ask {
                 Ok(Ask::Start(minutes, fade)) => {
@@ -383,7 +393,10 @@ mod win {
                     Turn::Go(share) if share < 1.0 => fader.to(share),
                     Turn::Go(_) => fader.end(),
                     Turn::Pause => {
-                        kept_on = pause();
+                        match pause(asked) {
+                            Ok(app) => kept_on = app,
+                            Err(ask) => early = Some(ask),
+                        }
                         info!(paused = kept_on.is_none(), "sleep: timer over");
                         plan = None;
                     }
@@ -398,18 +411,20 @@ mod win {
     }
 
     /// Pauses every app that plays, one after another. The name of one that
-    /// didn't take it.
-    fn pause() -> Option<String> {
+    /// didn't take it, or what was asked meanwhile, which goes first.
+    fn pause(asked: &Receiver<Ask>) -> Result<Option<String>, Ask> {
         for _ in 0..TRIES {
             if !track().is_some_and(|track| track.playing) {
-                return None;
+                return Ok(None);
             }
             crate::now_playing::toggle();
-            std::thread::sleep(SETTLE);
+            if let Ok(ask) = asked.recv_timeout(SETTLE) {
+                return Err(ask);
+            }
         }
-        crate::now_playing::read()
+        Ok(crate::now_playing::read()
             .filter(|view| view.playing)
-            .map(|view| view.app)
+            .map(|view| view.app))
     }
 
     fn file() -> PathBuf {
@@ -424,7 +439,7 @@ mod win {
         }
     }
 
-    fn open(device: &str) -> Result<IAudioEndpointVolume> {
+    fn open(device: &str) -> windows::core::Result<IAudioEndpointVolume> {
         // SAFETY: plain creation on a thread with COM.
         let enumerator: IMMDeviceEnumerator =
             unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }?;

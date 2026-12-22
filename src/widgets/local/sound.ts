@@ -1,4 +1,5 @@
 // The PC's sound, as Volume, Audio output, Mini player and their tiles read, change and name it.
+import { useEffect, useRef, useState } from "react";
 import { useReading } from "../useReading";
 import type { Device, Level, LocalCore, OutputBy, SoundOutput, Sounds } from "./core";
 import type { GlyphName } from "./Glyph";
@@ -25,21 +26,59 @@ export function useVolume(core: Pick<LocalCore, "volume">, fixed: Level | undefi
   };
 }
 
+/** How long a switch may take before it counts as refused, and how long that is said. */
+const SWITCH = 5000;
+const SAID = 8000;
+
+/** Whether Windows kept its device after the last switch asked for here. Its sound settings are open then. */
+function useRefused(main: string | undefined): [refused: boolean, tried: (id: string) => void] {
+  const [last, setLast] = useState<{ id: string; refused: boolean } | null>(null);
+  const now = useRef(main);
+  useEffect(() => {
+    now.current = main;
+  }, [main]);
+  useEffect(() => {
+    if (!last) return;
+    const { id, refused } = last;
+    const timer = setTimeout(
+      () => {
+        setLast(refused || now.current === id ? null : { id, refused: true });
+      },
+      refused ? SAID : SWITCH,
+    );
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [last]);
+  return [
+    last?.refused ?? false,
+    (id) => {
+      setLast({ id, refused: false });
+    },
+  ];
+}
+
+export const REFUSED = "Couldn’t switch";
+
 /** The devices, and the mixer when `apps` asks for it. */
 export function useSounds(
   core: Pick<LocalCore, "readSounds" | "setAppVolume" | "setOutput">,
   apps: boolean,
   fixed: Sounds | undefined,
-): { sounds: Sounds | null; setApp: (id: number, percent: number) => void; switchTo: (output: SoundOutput) => void } {
-  const [sounds, ask] = useAsked(useReading(core.readSounds ?? nothing, apps, either, fixed));
+): { sounds: Sounds | null; setApp: (id: number, percent: number) => void; switchTo: (output: SoundOutput) => void; refused: boolean } {
+  const read = useReading(core.readSounds ?? nothing, apps, either, fixed);
+  const [sounds, ask] = useAsked(read);
+  const [refused, tried] = useRefused(read?.outputs.find(({ main }) => main)?.id);
   return {
     sounds,
+    refused,
     setApp: (id, percent) => {
       core.setAppVolume?.(id, percent);
       if (sounds) ask({ ...sounds, apps: sounds.apps.map((app) => (app.id === id ? { ...app, percent } : app)) });
     },
     switchTo: ({ id }) => {
       core.setOutput?.(id);
+      tried(id);
       if (sounds) ask({ ...sounds, outputs: sounds.outputs.map((one) => ({ ...one, main: one.id === id })) });
     },
   };

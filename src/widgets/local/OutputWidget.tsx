@@ -3,7 +3,7 @@ import type { Devices, Level, LocalCore, SoundOutput, Sounds } from "./core";
 import { useDevices } from "./devices";
 import { Glyph } from "./Glyph";
 import { Chip, ChipButton, Head, Slider } from "./parts";
-import { mainOutput, nextOutput, outputIcon, outputWords, useSounds, useVolume, volumeIcon, volumeText } from "./sound";
+import { mainOutput, nextOutput, outputIcon, outputWords, REFUSED, useSounds, useVolume, volumeIcon, volumeText } from "./sound";
 
 interface OutputWidgetProps {
   size: WidgetSize;
@@ -31,7 +31,7 @@ const intoView = (row: HTMLElement | null) => {
  * one Bluetooth headphones tell Windows.
  */
 export function OutputWidget({ size, core, sounds: fixed, devices: fixedDevices, level: fixedLevel }: OutputWidgetProps) {
-  const { sounds, switchTo } = useSounds(core, false, fixed);
+  const { sounds, switchTo, refused } = useSounds(core, false, fixed);
   const wireless = sounds?.outputs.some(({ by }) => by === "bluetooth") ?? false;
   const devices = useDevices(wireless ? core : {}, fixedDevices)?.devices;
   const { level, set } = useVolume(size === "L" ? core : {}, fixedLevel);
@@ -60,7 +60,9 @@ export function OutputWidget({ size, core, sounds: fixed, devices: fixedDevices,
         <Head icon={outputIcon(main)} title={title} />
         <span className="kl-stack kl-gap-8 kl-place">
           <span className="kd-w-display-s kl-two-high">{main.name}</span>
-          <span className="kd-w-label kl-cut">{words(main, " battery")}</span>
+          <span className="kd-w-label kl-cut" role="status">
+            {refused ? REFUSED : words(main, " battery")}
+          </span>
         </span>
         <span className="kl-foot">
           {next ? (
@@ -112,7 +114,9 @@ export function OutputWidget({ size, core, sounds: fixed, devices: fixedDevices,
     return (
       <div className="kl" data-size="M">
         <Head icon={outputIcon(main)} title={title}>
-          <span className="kd-w-label">{count(outputs.length)}</span>
+          <span className="kd-w-label" role="status">
+            {refused ? REFUSED : count(outputs.length)}
+          </span>
         </Head>
         {list}
       </div>
@@ -122,9 +126,15 @@ export function OutputWidget({ size, core, sounds: fixed, devices: fixedDevices,
   return (
     <div className="kl" data-size="L">
       <Head icon={outputIcon(main)} title={title}>
-        <Chip icon={outputIcon(main)} accent>
-          <span className="kl-cut">{main.name}</span>
-        </Chip>
+        {refused ? (
+          <span className="kd-w-label" role="status">
+            {REFUSED}
+          </span>
+        ) : (
+          <Chip icon={outputIcon(main)} accent>
+            <span className="kl-cut">{main.name}</span>
+          </Chip>
+        )}
       </Head>
       {list}
       {level ? (

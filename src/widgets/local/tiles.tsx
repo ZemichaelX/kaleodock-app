@@ -44,7 +44,7 @@ import { useJson } from "./useJson";
 import { worldStore, zonesStore } from "./places";
 import { useUuids } from "./useUuids";
 import { useWarm, warmWhen } from "./warm";
-import { mainOutput, nextOutput, outputIcon, useSounds, useVolume, volumeIcon, volumeText } from "./sound";
+import { mainOutput, nextOutput, outputIcon, REFUSED, useSounds, useVolume, volumeIcon, volumeText } from "./sound";
 import { leftOf, lengthText, useSleep } from "./sleep";
 import { usePlaying } from "./track";
 import { Swatch } from "./Swatch";
@@ -524,7 +524,7 @@ function VolumeTile({ core, frame }: TileProps) {
 }
 
 function OutputTile({ core, frame }: TileProps) {
-  const { sounds, switchTo } = useSounds(core, false, undefined);
+  const { sounds, switchTo, refused } = useSounds(core, false, undefined);
   const main = mainOutput(sounds);
   const next = sounds ? nextOutput(sounds) : undefined;
   const label = `Sound output, ${main?.name ?? "none"}`;
@@ -538,7 +538,7 @@ function OutputTile({ core, frame }: TileProps) {
     children: (
       <>
         <Glyph name={main ? outputIcon(main) : "headphones"} size={20} />
-        <span className="dock-w-figure kl-tile-device">{main?.name ?? "No output"}</span>
+        <span className="dock-w-figure kl-tile-device">{refused ? REFUSED : (main?.name ?? "No output")}</span>
       </>
     ),
   });
