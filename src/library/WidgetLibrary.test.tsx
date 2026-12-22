@@ -130,6 +130,15 @@ async function open(view = libraryOf(), Face: LibraryCore["Face"] = Widget) {
     },
     add: vi.fn(),
     place: vi.fn<LibraryCore["place"]>(() => Promise.resolve({ kind: "placed" })),
+    remove: vi.fn(),
+    doing: {
+      keepAwake: {
+        read: () => new Promise(() => undefined),
+        listen: () => Promise.resolve(() => undefined),
+      },
+      readWarm: () => Promise.resolve(null),
+      hush: vi.fn(),
+    },
     Face,
   } satisfies LibraryCore;
   const onRequest = vi.fn();
@@ -341,6 +350,18 @@ describe("Widget library", () => {
     });
     expect(screen.queryByText("Waiting for space")).toBeNull();
     expect(document.activeElement).toBe(screen.getByRole("searchbox"));
+  });
+
+  it("Remove takes a waiting widget away, and the keyboard goes on", async () => {
+    const { core, heard } = await openWaiting([waits(7, "weather", "L"), waits(3, "cpu", "M")]);
+    await press("Remove CPU");
+    expect(core.remove.mock.calls).toEqual([[3]]);
+    expect(core.place).not.toHaveBeenCalled();
+    act(() => {
+      heard.tell?.(libraryOf([], [], widgets, [waits(7, "weather", "L")]));
+    });
+    expect(rows()).toEqual(["Weather: Size L"]);
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Place Weather" }));
   });
 
   it("offers one smaller size when only that fits, and places it when picked", async () => {

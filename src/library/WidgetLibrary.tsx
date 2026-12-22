@@ -112,7 +112,7 @@ export function WidgetLibrary({
         <Waiting
           view={view}
           show={show}
-          place={core.place}
+          core={core}
           onShown={shown}
           onEmptied={toSearch}
         />
@@ -269,7 +269,7 @@ function WidgetPage({
       <p className="kd-set-caption" role="status">
         {counts.join(", ")}
       </p>
-      <Waiting view={view} only={kind} place={core.place} onEmptied={toBack} />
+      <Waiting view={view} only={kind} core={core} onEmptied={toBack} />
     </>
   );
 }

@@ -7,6 +7,7 @@ import type {
 } from "../ipc/bindings";
 import { Button, Row, Rows } from "../settings/controls";
 import type { LibraryCore, LibraryView } from "./core";
+import { LiveState } from "./live";
 
 /** What the last try came to, and the size it was for. */
 interface Tried {
@@ -29,13 +30,14 @@ function rowText({ size }: WaitingWidget, tried: Tried | undefined): string {
 
 /**
  * The widgets no spot on the desktop is free for. Each comes out by itself
- * when there is room, or here, at a smaller size if the user picks it.
+ * when there is room, or here, at a smaller size if the user picks it. What
+ * one goes on doing meanwhile is said beside its name.
  */
 export function Waiting({
   view,
   only,
   show = null,
-  place,
+  core: { place, remove, doing },
   onShown,
   onEmptied,
 }: {
@@ -44,15 +46,15 @@ export function Waiting({
   only?: WidgetKind;
   /** The one the library was opened at: its Place button gets the focus. */
   show?: number | null;
-  place: LibraryCore["place"];
+  core: Pick<LibraryCore, "place" | "remove" | "doing">;
   onShown?: () => void;
-  /** The last one was placed from here: the keyboard needs a new place. */
+  /** The last one was placed or removed from here: the keyboard needs a new place. */
   onEmptied: () => void;
 }) {
   const waiting = view.out.waiting.filter(({ kind }) => !only || kind === only);
   const [tries, setTries] = useState<Readonly<Record<number, Tried>>>({});
   const list = useRef<HTMLElement>(null);
-  // Where in the list the user pressed Place, until its row goes.
+  // Where in the list the user pressed a button, until its row goes.
   const pressed = useRef<{ id: number; at: number } | null>(null);
   const focusRow = (at: number) => {
     const row = list.current?.querySelectorAll(".kd-set-row")[at];
@@ -99,36 +101,55 @@ export function Waiting({
           const name = view.widgets.find((one) => one.kind === kind)?.name ?? kind;
           const smaller = offered(tries[id]);
           return (
-            <Row
+            <LiveState
               key={id}
-              title={name}
-              text={rowText(item, tries[id])}
-              live
-              control={({ describedby }) => (
-                <div className="kd-lib-place">
-                  <Button
-                    label={`Place ${name}`}
-                    describedby={describedby}
-                    onClick={() => {
-                      ask(id, at, size);
-                    }}
-                  >
-                    Place
-                  </Button>
-                  {smaller && (
-                    <Button
-                      label={`Place at ${smaller}: ${name}`}
-                      describedby={describedby}
-                      onClick={() => {
-                        ask(id, at, smaller);
-                      }}
-                    >
-                      Place at {smaller}
-                    </Button>
+              id={id}
+              kind={kind}
+              calendar={view.out.calendar}
+              doing={doing}
+            >
+              {({ text: does, rings }) => (
+                <Row
+                  title={does ? `${name}: ${does}` : name}
+                  text={rowText(item, tries[id])}
+                  live
+                  control={({ describedby }) => (
+                    <div className="kd-lib-place">
+                      <Button
+                        label={`Place ${name}`}
+                        describedby={describedby}
+                        onClick={() => {
+                          ask(id, at, size);
+                        }}
+                      >
+                        Place
+                      </Button>
+                      {smaller && (
+                        <Button
+                          label={`Place at ${smaller}: ${name}`}
+                          describedby={describedby}
+                          onClick={() => {
+                            ask(id, at, smaller);
+                          }}
+                        >
+                          Place at {smaller}
+                        </Button>
+                      )}
+                      <Button
+                        label={`Remove ${name}`}
+                        onClick={() => {
+                          pressed.current = { id, at };
+                          remove(id);
+                          if (rings) doing.hush();
+                        }}
+                      >
+                        Remove
+                      </Button>
+                    </div>
                   )}
-                </div>
+                />
               )}
-            />
+            </LiveState>
           );
         })}
       </Rows>

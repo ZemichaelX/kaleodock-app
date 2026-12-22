@@ -8,6 +8,8 @@ import type {
   WidgetView,
 } from "../ipc/bindings";
 import type { WidgetsCore } from "../ipc/core";
+import type { KeepAwakeCore } from "../widgets/KeepAwakeWidget";
+import type { Warm } from "../widgets/local/core";
 
 /** Where a widget goes: the desktop at a size, or the dock. */
 export type Place = "s" | "m" | "l" | "dock";
@@ -27,6 +29,13 @@ export interface LibraryView {
   out: WidgetsView;
 }
 
+export interface Doing {
+  keepAwake: Pick<KeepAwakeCore, "read" | "listen">;
+  readWarm: () => Promise<Warm | null>;
+  /** Stops the alarm that rings. */
+  hush: () => void;
+}
+
 /** What the library asks of the core (src-tauri/src/library.rs). */
 export interface LibraryCore {
   read: () => Promise<LibraryView | null>;
@@ -34,6 +43,10 @@ export interface LibraryCore {
   add: (kind: WidgetKind, place: Place) => void;
   /** Places a widget that waits for room, at its own size or a smaller one. */
   place: (id: number, size: WidgetSize) => Promise<PlaceWaiting>;
+  /** Removes a widget that waits for room, and stops what it does. */
+  remove: (id: number) => void;
+  /** What a widget that waits for room goes on doing, for the ones the core does it for. */
+  doing: Doing;
   /** The registry's own drawing of a widget (src/widgets/Desktop.tsx). */
   Face: ComponentType<{
     item: WidgetView;

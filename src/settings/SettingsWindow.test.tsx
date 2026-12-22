@@ -59,6 +59,15 @@ function fakeCore(
       listen: vi.fn(() => Promise.resolve(() => undefined)),
       add: vi.fn(),
       place: vi.fn(() => Promise.resolve({ kind: "refused" as const })),
+      remove: vi.fn(),
+      doing: {
+        keepAwake: {
+          read: () => new Promise(() => undefined),
+          listen: () => Promise.resolve(() => undefined),
+        },
+        readWarm: () => Promise.resolve(null),
+        hush: vi.fn(),
+      },
       Face: () => null,
     },
     update: {
