@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { basename, extname, join, resolve } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 
+const SECRETS = ["ES_USERNAME", "ES_PASSWORD", "ES_CREDENTIAL_ID", "ES_TOTP_SECRET"];
 const ATTEMPTS = 3;
 // A one-time code is good for 30 s and once: the next try needs a new one.
 const NEXT_CODE_MS = Number(process.env.KALEO_SIGN_RETRY_MS ?? 31_000);
@@ -41,9 +42,21 @@ function codeSign(file) {
     // It finds its conf folder from here.
     { cwd: tool, encoding: "utf8" },
   );
-  const said = `${stdout ?? ""}${stderr ?? ""}`.trim();
-  if (status !== 0) console.error(`sign: CodeSignTool ended with ${status}: ${said}`);
+  if (status !== 0) {
+    console.error(`sign: CodeSignTool ended with ${status}: ${lastError(`${stdout ?? ""}\n${stderr ?? ""}`)}`);
+  }
   return status === 0;
+}
+
+/**
+ * Only the tool's last error line: the rest of what it says isn't ours to
+ * vouch for. Not even that line if it holds one of the secrets.
+ */
+function lastError(output) {
+  const line = output.split(/\r?\n/).findLast((one) => /error|exception/i.test(one))?.trim();
+  if (!line) return "it gave no error line";
+  const held = SECRETS.some((name) => line.includes(process.env[name]));
+  return held ? "its error line holds a secret, so it isn't shown" : line;
 }
 
 /** CodeSignTool can end well without signing, so Windows has the last word. */
