@@ -476,14 +476,28 @@ fn install_hooks() {
 pub type WindowClosed = std::sync::Arc<dyn Fn(isize) + Send + Sync>;
 
 /// Who else wants to know when another program's window closes.
-static WINDOW_CLOSED: std::sync::OnceLock<WindowClosed> = std::sync::OnceLock::new();
+static WINDOW_CLOSED: std::sync::Mutex<Vec<WindowClosed>> = std::sync::Mutex::new(Vec::new());
 
 /// `closed` runs, on the apps thread, each time a window of another
 /// program closes, with its handle. The mirrored tray icons use it:
 /// Windows raises no event when an icon goes while the taskbar is hidden,
-/// but the app's windows close with it. Set once; later calls are ignored.
+/// but the app's windows close with it. Peek uses it to drop a closed
+/// window's thumbnail. Each caller registers once, at start-up.
 pub fn on_window_closed(closed: WindowClosed) {
-    let _ = WINDOW_CLOSED.set(closed);
+    if let Ok(mut listeners) = WINDOW_CLOSED.lock() {
+        listeners.push(closed);
+    }
+}
+
+/// Every window of another program a person sees now, top of the z-order
+/// first (see `windows::seen_windows`).
+pub(crate) fn seen_windows(own_pid: u32) -> Vec<HWND> {
+    windows::seen_windows(own_pid)
+}
+
+/// The window that shows the wallpaper (see `windows::desktop_window`).
+pub(crate) fn desktop_window() -> Option<HWND> {
+    windows::desktop_window()
 }
 
 /// The handles (as numbers) of every top-level window there is now.
@@ -506,10 +520,15 @@ unsafe extern "system" fn on_event(
     if object != OBJID_WINDOW.0 || child != CHILDID_SELF.cast_signed() || hwnd.is_invalid() {
         return;
     }
-    if event == EVENT_OBJECT_DESTROY
-        && let Some(closed) = WINDOW_CLOSED.get()
-    {
-        closed(hwnd.0 as isize);
+    if event == EVENT_OBJECT_DESTROY {
+        // A copy, so a listener never runs under the lock.
+        let listeners = WINDOW_CLOSED
+            .lock()
+            .map(|listeners| listeners.clone())
+            .unwrap_or_default();
+        for closed in listeners {
+            closed(hwnd.0 as isize);
+        }
     }
     with_state(|state| {
         let changed = match event {

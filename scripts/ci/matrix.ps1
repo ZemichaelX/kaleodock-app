@@ -673,8 +673,11 @@ function Get-ElementCentre($Element) {
     return [pscustomobject]@{ X = [int]($r.X + $r.Width / 2); Y = [int]($r.Y + $r.Height / 2) }
 }
 
-# Peek's scrim (kaleo_core::win::peek), while it exists.
+# Peek's surface (kaleo_core::win::peek): the wallpaper and the other
+# windows faded under the peeked one, while it exists.
 function Get-PeekHwnd { [KaleoCi.Native]::FindWindowW('KaleoPeek', [NullString]::Value) }
+# The lens: the peeked window's own thumbnail, above the surface.
+function Get-PeekLensHwnd { [KaleoCi.Native]::FindWindowW('KaleoPeekWindow', [NullString]::Value) }
 function Test-PeekShown {
     $p = Get-PeekHwnd
     return $p -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($p)
@@ -738,12 +741,15 @@ $scenarios['peek'] = @{
         Expect ((Get-Front) -eq $front) "Peek leaves the window in front as it was (was $(Describe $front), now $(Describe (Get-Front)))"
         Expect (-not (Test-Iconic $one) -and -not (Test-Iconic $two)) 'Peek changes neither window'
         Expect (Test-PreviewsShown) 'the previews stay on screen over Peek'
+        Expect ((Get-PeekLensHwnd) -ne [IntPtr]::Zero) "the peeked window shows in Peek's lens (lens window $(Get-PeekLensHwnd))"
         Wait-Until -TimeoutMs 1000 -What 'the log line previews: peek on' -Condition { (Read-LogSince $since) -match 'previews: peek on' } | Out-Null
         $off = Get-LogLength
         Move-Pointer 0 0
         Wait-Until -TimeoutMs 300 -What 'Peek hidden or gone within 300 ms of the pointer leaving' -Condition { -not (Test-PeekShown) } | Out-Null
         Wait-Until -TimeoutMs 1000 -What 'the log line previews: peek off' -Condition { (Read-LogSince $off) -match 'previews: peek off' } | Out-Null
         Wait-Stable { -not (Test-PreviewsShown) -and -not (Test-PeekShown) } 'the previews close and Peek stays gone' 3000 200
+        # Its windows are destroyed, not kept hidden: their thumbnails go with them.
+        Wait-Stable { (Get-PeekHwnd) -eq [IntPtr]::Zero -and (Get-PeekLensHwnd) -eq [IntPtr]::Zero } "Peek's surface and lens are destroyed once it ends" 1000 200
         Expect ((Get-Front) -eq $front) "the window in front is unchanged after Peek (now $(Describe (Get-Front)))"
     }
 }

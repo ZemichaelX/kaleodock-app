@@ -15,21 +15,23 @@
 //! on anyway a moment later.
 //!
 //! Peek: resting on a tile for [`PEEK_DELAY`] shows that window full size
-//! where it is, over a scrim (`kaleo_core::win::peek`). The page says
+//! where it is, with the other windows faded over the wallpaper
+//! (`kaleo_core::win::peek`). The page says
 //! which tile the pointer is on; a one-shot timer on the window waits, so
 //! nothing polls. Moving to another tile peeks that one at once; leaving
 //! the tiles, a click, Esc, the previews closing (a menu opening among
 //! them) and the dock's exit end it. Peek's windows exist only while it is
-//! on.
+//! on. A window that closes meanwhile drops out of Peek at once.
 //!
 //! Everything here runs on the main thread, where the window lives.
 
 use std::cell::RefCell;
-use std::sync::{Mutex, OnceLock};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use kaleo_core::appbar::Rect;
-use kaleo_core::peek::{PEEK_DELAY, scrim_colour};
+use kaleo_core::peek::PEEK_DELAY;
 use kaleo_core::preview::{PreviewLayout, layout, scrolled, wheel_tiles};
 use kaleo_core::win::apps::hwnd_of;
 use kaleo_core::win::peek::Peek;
@@ -61,6 +63,9 @@ static APP: OnceLock<AppHandle> = OnceLock::new();
 /// A copy of the layout on screen, for `current` to read from any thread:
 /// commands run on the main thread, which must not wait on itself.
 static SHOWN: Mutex<Option<WindowPreview>> = Mutex::new(None);
+/// Peek is on, for the apps thread to read: only then does a closed
+/// window need the main thread.
+static PEEKING: AtomicBool = AtomicBool::new(false);
 
 struct Previews {
     hwnd: HWND,
@@ -186,6 +191,11 @@ fn init(hwnd: HWND) {
             });
         }
     });
+    kaleo_core::win::apps::on_window_closed(Arc::new(|closed| {
+        if PEEKING.load(Ordering::Relaxed) {
+            on_main(move |previews| previews.peek_closed(closed));
+        }
+    }));
     info!("window previews ready");
 }
 
@@ -723,8 +733,9 @@ impl Previews {
             peek.aim(target, minimized, below).map(|()| *on = id)
         } else {
             let fade = kaleo_core::win::theme::animations_on();
-            Peek::show(target, minimized, below, scrim_colour(self.look.dark), fade).map(|peek| {
+            Peek::show(target, minimized, below, fade).map(|peek| {
                 debug!("previews: peek on");
+                PEEKING.store(true, Ordering::Relaxed);
                 self.peek = Some((id, peek));
             })
         };
@@ -748,11 +759,13 @@ impl Previews {
         }
     }
 
-    /// Ends Peek: its window and thumbnail go at once, the scrim fades.
+    /// Ends Peek: the peeked window and its thumbnail go at once, the
+    /// surface fades.
     fn end_peek(&mut self) {
         self.peek_due = None;
         popup::stop_soon(self.hwnd, PEEK_TIMER);
         if self.peek.take().is_some() {
+            PEEKING.store(false, Ordering::Relaxed);
             debug!("previews: peek off");
         }
     }
@@ -762,7 +775,16 @@ impl Previews {
         popup::stop_soon(self.hwnd, PEEK_TIMER);
         if let Some((_, peek)) = self.peek.take() {
             peek.end_now();
+            PEEKING.store(false, Ordering::Relaxed);
             debug!("previews: peek off");
+        }
+    }
+
+    /// Another program's window closed during Peek: its faded thumbnail
+    /// goes. The peeked window's own tile going ends Peek (`keep_peek`).
+    fn peek_closed(&self, closed: isize) {
+        if let Some((_, peek)) = &self.peek {
+            peek.forget(closed);
         }
     }
 

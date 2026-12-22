@@ -95,12 +95,13 @@ before.
 
 Two windows of `kaleo_core::win::peek`, made when Peek starts (the pointer
 rested 500 ms on a preview) and destroyed when it ends, so none exists at
-idle. Neither is ever activated, and the peeked window is only read.
+idle. Neither is ever activated, and every other window, the peeked one
+included, is only read: nothing is set on another app's window.
 
 | Window | Class | Style | Ex style | DWM | `WM_NCHITTEST` | Activation | Owner | Z band | Lifetime |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Peek scrim "Kaleo Dock peek" | `KaleoPeek` | POPUP (made by `frameless`) | TOPMOST TRANSPARENT TOOLWINDOW LAYERED NOACTIVATE; layered alpha 0 to 217 (85%), painted page/base of the previews' tone | corners not rounded (`frameless`) | `HTTRANSPARENT`: clicks go to the window below | Never | none | topmost, right below the lens | covers the peeked window's monitor while Peek is on; fades out over 120 ms (at once with animation effects off) and destroys itself |
-| Peek lens "Kaleo Dock peek window" | `KaleoPeekWindow` | as the scrim | as the scrim; colour key, so only the thumbnail shows | as the scrim; a `DwmRegisterThumbnail` of the peeked window at its own place and size (`fSourceClientAreaOnly` false, opacity 255) | `HTTRANSPARENT` | Never | none | topmost, right below the dock (the previews raised above it) | the peeked window's rect cut to its monitor (a minimised window's restored rect); destroyed with its thumbnail the moment Peek ends or moves on |
+| Peek surface "Kaleo Dock peek" | `KaleoPeek` | POPUP (made by `frameless`) | TOPMOST TRANSPARENT TOOLWINDOW LAYERED NOACTIVATE; layered alpha 0 to 255, only to fade | corners not rounded (`frameless`); from the back, a `DwmRegisterThumbnail` of the desktop's window (`Progman`, or the `WorkerW` behind the icons) at opacity 255, or, if DWM won't take it, the wallpaper painted from Windows' settings (`IDesktopWallpaper`, read only); then a thumbnail of every other shown window on the monitor (not cloaked, not a tool window, not ours; at most 32) at its visible frame (`DWMWA_EXTENDED_FRAME_BOUNDS`), opacity 38 (15%), in z-order | `HTTRANSPARENT`: clicks go to the window below | Never | none | topmost, right below the lens | covers the peeked window's monitor while Peek is on, hidden if neither wallpaper path works; fades out over 120 ms (at once with animation effects off) and destroys itself; every thumbnail is unregistered as it goes (`WM_NCDESTROY`), and a window that closes during Peek has its thumbnail unregistered at once |
+| Peek lens "Kaleo Dock peek window" | `KaleoPeekWindow` | as the surface | as the surface; colour key, so only the thumbnail shows | as the surface; a `DwmRegisterThumbnail` of the peeked window at its own place and size (`fSourceClientAreaOnly` false, opacity 255) | `HTTRANSPARENT` | Never | none | topmost, right below the dock (the previews raised above it) | the peeked window's rect cut to its monitor (a minimised window's restored rect); destroyed with its thumbnail the moment Peek ends or moves on |
 
 Peek ends on leaving the tiles, a click, Esc, a menu, the previews
 closing, the window closing, and first thing in the dock's exit (no

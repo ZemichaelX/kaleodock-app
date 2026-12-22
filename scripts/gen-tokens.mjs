@@ -262,9 +262,6 @@ pub const GLASS_CLEAR_DARK: [u8; 4] = ${rgba(toneHex("glass/clear", "Dark"))};
 /// glass/guard: the fill a popup takes over a mixed patch, as RGBA.
 pub const GLASS_GUARD_LIGHT: [u8; 4] = ${rgba(toneHex("glass/guard", "Light"))};
 pub const GLASS_GUARD_DARK: [u8; 4] = ${rgba(toneHex("glass/guard", "Dark"))};
-/// page/base of each tone, as RGBA: the colour of Peek's scrim.
-pub const PAGE_BASE_LIGHT: [u8; 4] = ${rgba(toneHex("page/base", "Light"))};
-pub const PAGE_BASE_DARK: [u8; 4] = ${rgba(toneHex("page/base", "Dark"))};
 `;
 
 const outputs = {

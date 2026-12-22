@@ -94,6 +94,48 @@ pub fn top_level_windows() -> Vec<HWND> {
     handles
 }
 
+/// Every window of another program a person sees now, top of the z-order
+/// first: shown, not minimised, not cloaked, not a tool window, and not
+/// the desktop or the taskbar. Peek fades these. Skips the windows of
+/// `own_pid`.
+pub fn seen_windows(own_pid: u32) -> Vec<HWND> {
+    top_level_windows()
+        .into_iter()
+        .filter(|hwnd| is_seen(*hwnd, own_pid))
+        .collect()
+}
+
+fn is_seen(hwnd: HWND, own_pid: u32) -> bool {
+    // SAFETY: plain query on a window handle; a stale handle reads false.
+    if !unsafe { IsWindowVisible(hwnd) }.as_bool() || is_minimized(hwnd) || is_cloaked(hwnd) {
+        return false;
+    }
+    // SAFETY: as above.
+    let ex = unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) };
+    let ex = u32::try_from(ex & 0xFFFF_FFFF).unwrap_or(0);
+    if ex & WS_EX_TOOLWINDOW.0 != 0 {
+        return false;
+    }
+    let pid = window_pid(hwnd);
+    pid != own_pid
+        && pid != 0
+        && !matches!(
+            class_name(hwnd).as_str(),
+            "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "Progman" | "WorkerW"
+        )
+}
+
+/// The window that shows the wallpaper: the lowest shown top-level desktop
+/// window (`Progman`, or a `WorkerW` when Windows has put one behind the
+/// desktop icons).
+pub fn desktop_window() -> Option<HWND> {
+    top_level_windows().into_iter().rev().find(|hwnd| {
+        // SAFETY: plain query on a window handle; a stale handle reads false.
+        unsafe { IsWindowVisible(*hwnd) }.as_bool()
+            && matches!(class_name(*hwnd).as_str(), "Progman" | "WorkerW")
+    })
+}
+
 /// One window, if the taskbar would show it, with its process id.
 pub fn read(hwnd: HWND, cache: &mut ProcessCache, own_pid: u32) -> Option<(u32, Found)> {
     if !is_taskbar_window(hwnd) {

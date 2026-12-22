@@ -21,6 +21,7 @@ pub mod media;
 pub mod monitor;
 pub mod network;
 pub mod peek;
+mod peek_scene;
 pub mod policy_config;
 pub mod popup;
 pub mod power;

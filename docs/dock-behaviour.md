@@ -329,17 +329,24 @@ Figma "Window previews" (464:27495).
   same. Scenario `preview-close`.
 - Peek (Figma "Previews - Peek" 830:36987): the pointer resting on a tile
   for 500 ms (Windows' own Peek delay) shows that window at its own place
-  and size, over a scrim of page/base at 85% on its screen, as if the
-  other windows were ghosted to 15%. The dock and the previews stay above
-  it, undimmed. A minimised window shows where it restores to. Moving to
-  another tile peeks that one at once; leaving the tiles (back to the
-  dock or away), a click, Esc, a menu opening, the previews closing and
-  the dock quitting end it at once. The scrim fades in and out in 120 ms,
-  with no fade when Windows' animation effects are off. The window itself
-  is never moved, restored or brought forward. Scenario `peek`.
-  Differs: Windows' Peek turns the other windows into glass outlines over
-  the wallpaper; the dock can't change other apps' windows, so it covers
-  them with the scrim instead, and the wallpaper is covered too.
+  and size, with every other window on its screen faded to 15% over the
+  wallpaper. The wallpaper shows as it is, with no dark layer over it. The
+  dock and the previews stay above it, undimmed. A minimised window shows
+  where it restores to. Moving to another tile peeks that one at once;
+  leaving the tiles (back to the dock or away), a click, Esc, a menu
+  opening, the previews closing and the dock quitting end it at once. A
+  window that closes during Peek drops out of it. Peek fades in and out
+  in 120 ms, with no fade when Windows' animation effects are off. No
+  window is ever moved, restored, brought forward or faded itself: Peek
+  draws live DWM thumbnails of them into a window of its own (the
+  desktop, then the others in their order at 15%, then the peeked one at
+  full). Scenario `peek`; design shot `c-peek` checks a bit of wallpaper
+  is unchanged and a faded window is at most 20% of itself.
+  Differs: Windows' Peek turns the other windows into glass outlines; it
+  does that with a call Windows doesn't document, so the dock fades them
+  instead. The wallpaper is the desktop's own window drawn by DWM (icons
+  included); where DWM won't draw it, the dock paints the wallpaper
+  picture from Windows' settings, without the icons.
 - Thumbnail toolbar buttons (Figma "Previews - thumbnail buttons
   (optional)" 830:37783): not built. Differs: apps hand these buttons
   (`ITaskbarList3::ThumbBarAddButtons`, such as a media player's play and
@@ -418,7 +425,7 @@ longer.
 | `next-app` | Minimise app A from the dock; Windows brings app B forward; the first click on B minimises B |
 | `several-windows` | Click opens the previews; Ctrl+click cycles through the windows |
 | `preview-close` | The close button on a hovered tile closes that window only; its app keeps running |
-| `peek` | Resting on a tile shows Peek (topmost, click-through) without changing the window in front; leaving ends it within 300 ms |
+| `peek` | Resting on a tile shows Peek (topmost, click-through, the peeked window in its lens) without changing the window in front; leaving ends it within 300 ms and its windows are destroyed |
 | `windows-churn` | Windows open and close while the app is being clicked |
 | `shortcut-then-mouse` | The shortcut, the focus ring at once, Esc, then a mouse click |
 | `menu-while-windows-change` | A menu stays usable and closes cleanly while its app's windows come and go |

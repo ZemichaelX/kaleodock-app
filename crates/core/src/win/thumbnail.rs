@@ -1,5 +1,5 @@
 //! Live window thumbnails drawn by DWM into one of our windows (the window
-//! previews, and Peek's lens). DWM composes them; we only say where.
+//! previews, and Peek's). DWM composes them; we only say where.
 
 use windows::Win32::Foundation::{HWND, SIZE};
 use windows::Win32::Graphics::Dwm::{
@@ -55,6 +55,20 @@ impl Thumbnail {
         part: Option<Rect>,
         visible: bool,
     ) -> windows::core::Result<()> {
+        self.show_faded(at, part, visible, u8::MAX)
+    }
+
+    /// As [`Self::show_part`], at `opacity` (255: fully).
+    ///
+    /// # Errors
+    /// DWM refused the update (the source window closed).
+    pub fn show_faded(
+        &self,
+        at: Rect,
+        part: Option<Rect>,
+        visible: bool,
+        opacity: u8,
+    ) -> windows::core::Result<()> {
         let source = if part.is_some() {
             DWM_TNP_RECTSOURCE
         } else {
@@ -68,7 +82,7 @@ impl Thumbnail {
                 | source,
             rcDestination: to_win(at),
             rcSource: to_win(part.unwrap_or_default()),
-            opacity: 255,
+            opacity,
             fVisible: visible.into(),
             fSourceClientAreaOnly: false.into(),
         };
