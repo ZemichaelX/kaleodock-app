@@ -923,10 +923,18 @@ try {
     }
     if ($Lowered) {
         # A web view process left by a copy that ran with more rights
-        # would be asked to serve one with fewer, and refuse.
+        # would be asked to serve one with fewer, and refuse (WebView2's
+        # 0x80080005). What is there is said, so the log shows whether
+        # that was the cause; then they are waited out, and stopped.
+        $webViews = { @(Get-Process msedgewebview2 -ErrorAction SilentlyContinue) }
+        $levelsOf = { param($Processes) (@($Processes | ForEach-Object { (Get-Level $_.Id).Name } | Sort-Object -Unique) -join ', ') }
+        $left = & $webViews
+        Note "Before the lowered start: $($left.Count) web view process(es) left by earlier copies$(if ($left.Count) { ", at $(& $levelsOf $left) integrity" })."
         $clock = [Diagnostics.Stopwatch]::StartNew()
-        while ($clock.ElapsedMilliseconds -lt 20000 -and (Get-Process msedgewebview2 -ErrorAction SilentlyContinue)) { Start-Sleep -Milliseconds 500 }
-        Get-Process msedgewebview2 -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+        while ($clock.ElapsedMilliseconds -lt 20000 -and (& $webViews).Count) { Start-Sleep -Milliseconds 500 }
+        $still = & $webViews
+        if ($left.Count) { Note "After $([int]($clock.ElapsedMilliseconds / 1000)) s: $($still.Count) still there$(if ($still.Count) { ", at $(& $levelsOf $still) integrity; stopped" })." }
+        $still | Stop-Process -Force -ErrorAction SilentlyContinue
         Start-Sleep -Seconds 2
     }
 
