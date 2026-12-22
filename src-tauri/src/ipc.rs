@@ -2404,13 +2404,15 @@ async fn paste_text() -> Option<String> {
 pub struct RingView {
     /// Milliseconds since 1970.
     pub at: f64,
+    /// Which of the widget's alarms, so each is missed once; 0 for a timer.
+    pub id: u32,
     /// Over and over until it is stopped; otherwise once.
     pub alarm: bool,
     /// What an alarm is called, for the screen; may be empty.
     pub name: String,
 }
 
-/// An alarm that rings now.
+/// An alarm that rings now, or was missed.
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct RingingAlarm {
@@ -2425,6 +2427,12 @@ pub struct RingingAlarm {
 /// that ring now, the first to ring at the front.
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type, Event)]
 pub struct AlarmsRinging(pub Vec<RingingAlarm>);
+
+/// An alarm was missed (it rang out unanswered, or was due while the PC
+/// slept or was off), or the missed ones were dismissed: all that are
+/// missed now, the oldest at the front. They never sound.
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type, Event)]
+pub struct AlarmsMissed(pub Vec<RingingAlarm>);
 
 /// What the user said to an Alarm widget's alarm, wherever they said it.
 /// The widget keeps it. Times are milliseconds since 1970.
@@ -2470,6 +2478,24 @@ pub fn alarms_ringing(app: &AppHandle, ringing: Vec<crate::local::ring::Ringing>
     }
 }
 
+#[allow(clippy::cast_precision_loss)] // Milliseconds since 1970.
+fn missed_view(missed: Vec<crate::local::ring::Due>) -> Vec<RingingAlarm> {
+    missed
+        .into_iter()
+        .map(|alarm| RingingAlarm {
+            widget: alarm.widget,
+            name: alarm.name,
+            at: alarm.at as f64,
+        })
+        .collect()
+}
+
+pub fn alarms_missed(app: &AppHandle, missed: Vec<crate::local::ring::Due>) {
+    if let Err(err) = AlarmsMissed(missed_view(missed)).emit(app) {
+        tracing::warn!(%err, "alarms: the pages were not told of a missed one");
+    }
+}
+
 pub fn alarm_answered(app: &AppHandle, answer: crate::local::ring::Answer) {
     if let Err(err) = AlarmAnswered(answer_view(answer)).emit(app) {
         tracing::warn!(%err, "alarms: the pages were not told of an answer");
@@ -2481,6 +2507,20 @@ pub fn alarm_answered(app: &AppHandle, answer: crate::local::ring::Answer) {
 #[specta::specta]
 fn alarms_ringing_now() -> Vec<RingingAlarm> {
     ringing_view(crate::local::ring::ringing())
+}
+
+/// The alarms that were missed and not dismissed yet.
+#[tauri::command]
+#[specta::specta]
+fn alarms_missed_now() -> Vec<RingingAlarm> {
+    missed_view(crate::local::ring::missed())
+}
+
+/// The missed alarms were dismissed, all of them.
+#[tauri::command]
+#[specta::specta]
+fn alarms_missed_seen() {
+    crate::local::ring::seen();
 }
 
 /// The last answer to `widget`'s alarm: its page may have been let go then.
@@ -2519,6 +2559,7 @@ fn set_rings(app: AppHandle, widget: u32, rings: Vec<RingView>) {
         .map(|ring| crate::local::ring::Ring {
             #[allow(clippy::cast_possible_truncation, reason = "checked above")]
             at: ring.at as i64,
+            id: ring.id,
             alarm: ring.alarm,
             name: ring.name,
         })
@@ -3747,6 +3788,8 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         copy_text,
         set_rings,
         alarms_ringing_now,
+        alarms_missed_now,
+        alarms_missed_seen,
         alarm_answer,
         alarm_stop,
         alarm_snooze,
@@ -3798,6 +3841,7 @@ fn events() -> tauri_specta::Events {
         AgendaChanged,
         AlarmAnswered,
         AlarmsRinging,
+        AlarmsMissed,
         crate::online::github::GithubAccountChanged,
         crate::online::obs::ObsAccountChanged,
         crate::online::deploys::NetlifyAccountChanged,

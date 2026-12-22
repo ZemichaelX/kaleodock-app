@@ -489,6 +489,10 @@ export const commands = {
 	setRings: (widget: number, rings: RingView[], options?: InvokeOptions) => __TAURI_INVOKE<void>("set_rings", { widget, rings }, options),
 	/**  The alarms that ring now, for a page that loads meanwhile. */
 	alarmsRingingNow: (options?: InvokeOptions) => __TAURI_INVOKE<RingingAlarm[]>("alarms_ringing_now", undefined, options),
+	/**  The alarms that were missed and not dismissed yet. */
+	alarmsMissedNow: (options?: InvokeOptions) => __TAURI_INVOKE<RingingAlarm[]>("alarms_missed_now", undefined, options),
+	/**  The missed alarms were dismissed, all of them. */
+	alarmsMissedSeen: (options?: InvokeOptions) => __TAURI_INVOKE<void>("alarms_missed_seen", undefined, options),
 	/**  The last answer to `widget`'s alarm: its page may have been let go then. */
 	alarmAnswer: (widget: number, options?: InvokeOptions) => __TAURI_INVOKE<AlarmAnswer_Serialize | null>("alarm_answer", { widget }, options),
 	/**  Stops `widget`'s alarm, from the widget, its tile or Kaleo's toast. */
@@ -606,6 +610,7 @@ export const commands = {
 export const events = {
 	agendaChanged: makeEvent<AgendaChanged_Serialize, AgendaChanged_Deserialize>("agenda-changed"),
 	alarmAnswered: makeEvent<AlarmAnswered_Serialize, AlarmAnswered_Deserialize>("alarm-answered"),
+	alarmsMissed: makeEvent<AlarmsMissed, AlarmsMissed>("alarms-missed"),
 	alarmsRinging: makeEvent<AlarmsRinging, AlarmsRinging>("alarms-ringing"),
 	appIconsAdded: makeEvent<AppIconsAdded, AppIconsAdded>("app-icons-added"),
 	appsChanged: makeEvent<AppsChanged, AppsChanged>("apps-changed"),
@@ -766,6 +771,13 @@ export type AlarmAnswered = AlarmAnswered_Serialize | AlarmAnswered_Deserialize;
 export type AlarmAnswered_Deserialize = AlarmAnswer_Deserialize;
 
 export type AlarmAnswered_Serialize = AlarmAnswer_Serialize;
+
+/**
+ *  An alarm was missed (it rang out unanswered, or was due while the PC
+ *  slept or was off), or the missed ones were dismissed: all that are
+ *  missed now, the oldest at the front. They never sound.
+ */
+export type AlarmsMissed = RingingAlarm[];
 
 /**
  *  An alarm began to ring, was stopped or snoozed, or rang its minute: all
@@ -2858,13 +2870,15 @@ export type RecycleBinView_Serialize = {
 export type RingView = {
 	/**  Milliseconds since 1970. */
 	at: number | null,
+	/**  Which of the widget's alarms, so each is missed once; 0 for a timer. */
+	id: number,
 	/**  Over and over until it is stopped; otherwise once. */
 	alarm: boolean,
 	/**  What an alarm is called, for the screen; may be empty. */
 	name: string,
 };
 
-/**  An alarm that rings now. */
+/**  An alarm that rings now, or was missed. */
 export type RingingAlarm = {
 	widget: number,
 	/**  What the user called it; may be empty. For the screen, never the log. */

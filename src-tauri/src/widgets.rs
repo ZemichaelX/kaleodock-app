@@ -58,6 +58,11 @@ fn with<T>(work: impl FnOnce(&mut State) -> T) -> Option<T> {
 pub fn start(app: &AppHandle, layout: WidgetLayout) {
     let held = layout.held().len();
     info!(widgets = layout.items.len() - held, held, "widgets: loaded");
+    let alarms = layout
+        .items
+        .iter()
+        .filter(|item| item.kind == WidgetKind::Alarm);
+    crate::local::ring::start(app, alarms.map(|item| item.id).collect());
     with(|state| {
         state.app = Some(app.clone());
         state.layout = layout;

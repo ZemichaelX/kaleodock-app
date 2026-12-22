@@ -248,7 +248,7 @@ describe("A widget waiting for room", () => {
       hear({ widget: 7, at: seven + 5000, ring: seven, again: seven + 600_000 });
       await act(() => vi.advanceTimersByTimeAsync(1));
       expect(kept()).toMatchObject({ stopped: seven + 5000, snoozed: { id: 1, at: seven + 600_000 } });
-      expect(setRings).toHaveBeenLastCalledWith(7, expect.arrayContaining([{ at: seven + 600_000, alarm: true, name: "Early train" }]));
+      expect(setRings).toHaveBeenLastCalledWith(7, expect.arrayContaining([{ at: seven + 600_000, id: 1, alarm: true, name: "Early train" }]));
 
       hear({ widget: 7, at: seven + 603_000, ring: seven + 600_000, again: null });
       await act(() => vi.advanceTimersByTimeAsync(1));

@@ -88,6 +88,8 @@ const COMMANDS: &[&str] = &[
     "copy_text",
     "set_rings",
     "alarms_ringing_now",
+    "alarms_missed_now",
+    "alarms_missed_seen",
     "alarm_answer",
     "alarm_stop",
     "alarm_snooze",
