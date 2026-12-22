@@ -724,3 +724,53 @@ button.island-tile:disabled::after {
     color: ButtonText;
   }
 }
+
+/* Level=Split (729:74122): two capsules, 6 apart. The surface is the left
+   one and sits left of the centre; the second is a pill of its own, of
+   two halves, that comes out of the first one's end. */
+.island-shift,
+.island-second {
+  position: absolute;
+  inset: 0;
+  will-change: transform;
+}
+
+.island-second {
+  opacity: 0;
+  will-change: transform, opacity;
+}
+
+.island-pill {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 480px;
+  height: 44px;
+  border-radius: 22px;
+  will-change: transform;
+}
+
+/* A capsule holds its state's shortest form: 14 after it (729:74123). */
+.island-content[data-level="split"] {
+  padding-right: 14px;
+}
+
+.island-content[data-level="split"][data-kind="quiet"] {
+  padding-right: 6px;
+}
+
+/* Level=Compact, State=Three live (728:113226): how many more are live. */
+.island-more {
+  display: grid;
+  place-items: center;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 12px;
+  background: var(--kd-fill-well-strong);
+  font-family: var(--kd-type-text-caption-family);
+  font-weight: 600;
+  font-size: 12px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+  color: var(--kd-ink-primary);
+}

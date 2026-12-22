@@ -107,7 +107,9 @@ describe("Island", () => {
     ).toBeTruthy();
     expect(shown().getByText("Low Tide Study")).toBeTruthy();
     expect(shown().getByText("Mara Ilse")).toBeTruthy();
-    expect(document.querySelectorAll(".island-bars > i")).toHaveLength(7);
+    expect(
+      document.querySelectorAll(".island-content[data-live='true'] .island-bars > i"),
+    ).toHaveLength(7);
     expect(screen.getByRole("status").textContent).toBe(
       "Music, Low Tide Study by Mara Ilse, playing",
     );
@@ -131,18 +133,19 @@ describe("Island", () => {
       keyOf(4),
       JSON.stringify(start(fresh(NOW), NOW - 6 * 60_000 - 36_000)),
     );
-    render(<Island core={core()} fixedNow={NOW} fixedMusic={TRACK} />);
+    render(<Island core={core()} fixedNow={NOW} fixedMusic={null} />);
     const group = screen.getByRole("group");
     expect(group.getAttribute("data-kind")).toBe("timer");
+    expect(group.getAttribute("data-level")).toBe("compact");
     expect(shown().getByText("18:24")).toBeTruthy();
     expect(shown().getByText("of 25 min, round 1")).toBeTruthy();
     expect(group.getAttribute("aria-label")).toBe(
       "Timer, 18:24 left, of 25 min, round 1",
     );
-    // Music stays drawn underneath, hidden from Narrator.
+    // Music's layer, were there any, stays hidden from Narrator.
     expect(
       document
-        .querySelector("[data-kind='music'].island-content")
+        .querySelector("[data-level='compact'][data-kind='quiet'].island-content")
         ?.getAttribute("aria-hidden"),
     ).toBe("true");
   });
@@ -166,8 +169,9 @@ describe("Island", () => {
       document.querySelector<HTMLElement>(".island-surface")?.style.opacity,
     ).toBe("1");
     expect(
-      document.querySelector<HTMLElement>("[data-kind='music'].island-content")
-        ?.style.opacity,
+      document.querySelector<HTMLElement>(
+        "[data-level='compact'][data-kind='music'].island-content",
+      )?.style.opacity,
     ).toBe("1");
   });
 

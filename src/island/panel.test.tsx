@@ -103,8 +103,10 @@ async function settle() {
 async function opened(island: IslandCore, music: NowPlayingView | null = TRACK) {
   render(<Island core={island} fixedNow={NOW} fixedMusic={music} />);
   await settle();
-  fireEvent.pointerMove(group(), { clientX: 240, clientY: 20, pointerType: "mouse" });
-  fireEvent.click(group(), { clientX: 240, clientY: 20 });
+  // x 225 is on the Island with one live (44 wide in jsdom, 218 to 262)
+  // and on the left capsule with two (193 to 236).
+  fireEvent.pointerMove(group(), { clientX: 225, clientY: 20, pointerType: "mouse" });
+  fireEvent.click(group(), { clientX: 225, clientY: 20 });
   await settle();
 }
 

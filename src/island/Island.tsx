@@ -183,9 +183,24 @@ const KINDS: readonly Kind[] = [
 ];
 
 /** The levels a state has a layout of its own at. The panel is one layout for all. */
-type StateLevel = "compact" | "hover";
+type StateLevel = "compact" | "hover" | "split";
 type Level = StateLevel | "panel";
-const LEVELS: readonly StateLevel[] = ["compact", "hover"];
+const LEVELS: readonly StateLevel[] = ["compact", "hover", "split"];
+
+/** The states that stay while they are live. The others pass by in seconds. */
+const LASTING: readonly Kind[] = ["music", "timer", "event", "quiet"];
+/** Two capsules sit this far apart (Figma Level=Split 729:74122). */
+const SPLIT_GAP = 6;
+
+/**
+ * The live states in the order they became live, oldest first: `was`
+ * without those that ended, then those that are new (several at once in
+ * the order given). Two live show as two capsules, the newer on the
+ * right; three or more as the pill with a "+N" chip.
+ */
+export function liveOrder(was: readonly Kind[], live: readonly Kind[]): Kind[] {
+  return [...was.filter((each) => live.includes(each)), ...live.filter((each) => !was.includes(each))];
+}
 
 /**
  * What shows (docs/island-2.md, section 2): a plug-in or a launch for its
@@ -519,7 +534,7 @@ export function islandLabel(
 
 /** The shape the surface rests at for `kind` at `level`, its content `width` wide. */
 function shapeOf(kind: Kind, level: StateLevel, width: number): Shape {
-  if (level === "compact") return { width: Math.max(MIN, width), ...COMPACT };
+  if (level !== "hover") return { width: Math.max(MIN, width), ...COMPACT };
   if (kind === "music") return { ...HOVER_MUSIC };
   return { width: Math.max(HOVER.height, width), ...HOVER };
 }
@@ -570,6 +585,15 @@ interface Engine {
   /** The panel's one layout, and the height it was last opened at. */
   panel: Track;
   panelHeight: number;
+  /** How far the surface sits from the centre: left of it while split. */
+  shift: Track;
+  /** The second capsule (Level=Split): its width, its centre from the window's, itself and its content. */
+  secondWidth: Track;
+  secondX: Track;
+  second: Track;
+  secondContent: Record<Kind, Track>;
+  /** Where the second capsule is going, or null while there is one surface. */
+  secondTarget: { width: number; x: number } | null;
   frame: number;
   last: number;
   kind: Kind | null;
@@ -577,6 +601,8 @@ interface Engine {
   open: boolean;
   /** Where the surface is going: what the pointer is tested against. */
   target: Shape | null;
+  /** How far from the centre it is going. */
+  targetShift: number;
   /** What was last written to each element, so nothing is written twice. */
   drawn: Map<string, string>;
 }
@@ -589,15 +615,22 @@ function newEngine(): Engine {
     surface: still(0, OPACITY),
     ghost: still(0, OPACITY),
     ghostShape: null,
-    content: { compact: tracks(KINDS, 0), hover: tracks(KINDS, 0) },
+    content: { compact: tracks(KINDS, 0), hover: tracks(KINDS, 0), split: tracks(KINDS, 0) },
     panel: still(0, OPACITY),
     panelHeight: 0,
+    shift: still(0),
+    secondWidth: still(MIN),
+    secondX: still(0),
+    second: still(0, OPACITY),
+    secondContent: tracks(KINDS, 0),
+    secondTarget: null,
     frame: 0,
     last: 0,
     kind: null,
     level: "compact",
     open: false,
     target: null,
+    targetShift: 0,
     drawn: new Map(),
   };
 }
@@ -610,6 +643,11 @@ function everyTrack(state: Engine): Track[] {
     state.surface,
     state.ghost,
     state.panel,
+    state.shift,
+    state.secondWidth,
+    state.secondX,
+    state.second,
+    ...KINDS.map((kind) => state.secondContent[kind]),
     ...LEVELS.flatMap((level) => KINDS.map((kind) => state.content[level][kind])),
   ];
 }
@@ -651,9 +689,35 @@ export function Island({
     quiet: sources.quiet,
     event: next.event ? { close: next.event.startMs - next.now <= CLOSE } : null,
   });
+  // What stays live, in the order it became live.
+  const lasting = LASTING.filter(
+    (each) =>
+      (each === "music" && music.live) ||
+      (each === "timer" && timer.running !== null) ||
+      (each === "event" && next.event !== null) ||
+      (each === "quiet" && sources.quiet),
+  );
+  const [order, setOrder] = useState<Kind[]>([]);
+  const ordered = liveOrder(order, lasting);
+  if (ordered.length !== order.length || ordered.some((each, at) => each !== order[at]))
+    setOrder(ordered);
+  // Several live, and one of them is what shows (not a plug-in, a launch
+  // or Timer done passing by).
+  const several = kind !== null && ordered.includes(kind) ? ordered.length : 1;
+  const older = several === 2 ? (ordered[0] ?? null) : null;
+  const newer = several === 2 ? (ordered[1] ?? null) : null;
   // "Timer done" has no hover level: its one control is in the pill.
+  // With several live, hovering opens the panel: it has them all.
   const level: Level =
-    kind === null ? "compact" : panel ? "panel" : open && kind !== "done" ? "hover" : "compact";
+    kind === null
+      ? "compact"
+      : panel || (open && several >= 2)
+        ? "panel"
+        : open && kind !== "done"
+          ? "hover"
+          : several === 2
+            ? "split"
+            : "compact";
   // Holding a state never changes which one is chosen, so this settles
   // in one more render.
   const held = open || panel ? kind : null;
@@ -682,7 +746,9 @@ export function Island({
   const layers = useRef<Record<StateLevel, Partial<Record<Kind, HTMLDivElement | null>>>>({
     compact: {},
     hover: {},
+    split: {},
   });
+  const secondLayers = useRef<Partial<Record<Kind, HTMLDivElement | null>>>({});
   const panelLayer = useRef<HTMLDivElement>(null);
   const engine = useRef<Engine>(null);
   engine.current ??= newEngine();
@@ -781,6 +847,28 @@ export function Island({
       }
     }
     draw("content.panel", panelLayer.current, "opacity", String(state.panel.spring.value));
+    // Split: the surface sits left of the centre, and the second capsule
+    // right of it, a pill of two halves like the first Island was.
+    // Each is two halves that meet at the window's centre line: moved by
+    // whole screen pixels, that seam stays on a pixel and never shows.
+    const whole = (value: number) => Math.round(value * ratio) / ratio;
+    draw("shift", at.shift, "transform", `translateX(${String(whole(state.shift.spring.value))}px)`);
+    const second = state.second.spring.value;
+    draw("second", at.second, "opacity", String(second));
+    if (second > 0) {
+      const wide = Math.max(MIN, state.secondWidth.spring.value);
+      draw("second", at.second, "transform", `translateX(${String(whole(state.secondX.spring.value))}px)`);
+      draw("second.left", at["second.left"], "transform", `translateX(${String(HALF - wide / 2)}px)`);
+      draw("second.right", at["second.right"], "transform", `translateX(${String(wide / 2 - STAGE.width)}px)`);
+    }
+    for (const kindOf of KINDS) {
+      draw(
+        `second.content.${kindOf}`,
+        secondLayers.current[kindOf],
+        "opacity",
+        String(state.secondContent[kindOf].spring.value),
+      );
+    }
   }, [draw]);
 
   const settle = useCallback(() => {
@@ -809,6 +897,11 @@ export function Island({
       state.surface = move(state.surface);
       state.ghost = move(state.ghost);
       state.panel = move(state.panel);
+      state.shift = move(state.shift);
+      state.secondWidth = move(state.secondWidth);
+      state.secondX = move(state.secondX);
+      state.second = move(state.second);
+      for (const kindOf of KINDS) state.secondContent[kindOf] = move(state.secondContent[kindOf]);
       for (const each of LEVELS)
         for (const kindOf of KINDS)
           state.content[each][kindOf] = move(state.content[each][kindOf]);
@@ -832,15 +925,40 @@ export function Island({
 
   /** Tells the core which parts take the pointer, and whether it is on them. */
   const report = useCallback(() => {
-    const target = engine.current?.target ?? null;
-    void controls
-      ?.hit(target ? parts(target) : [], target !== null && inside.current)
-      .catch(() => undefined);
+    const state = engine.current;
+    const target = state?.target ?? null;
+    const moved = (cut: Part[], by: number) => cut.map((part) => ({ ...part, x: part.x + by }));
+    const second = state?.secondTarget;
+    const cut = target
+      ? [
+          ...moved(parts(target), Math.round(state?.targetShift ?? 0)),
+          ...(second ? moved(parts({ width: second.width, ...COMPACT }), Math.round(second.x)) : []),
+        ]
+      : [];
+    void controls?.hit(cut, target !== null && inside.current).catch(() => undefined);
   }, [controls]);
 
-  /** Moves everything toward `kind` at `level`, shaped `shape` (null: close). */
+  /** Whether (`x`, `y`) of the window is on the Island: either capsule while split. */
+  const onIsland = useCallback((x: number, y: number) => {
+    const state = engine.current;
+    if (!state?.target) return false;
+    if (contains(state.target, x - state.targetShift, y)) return true;
+    const second = state.secondTarget;
+    return second !== null && contains({ width: second.width, ...COMPACT }, x - second.x, y);
+  }, []);
+
+  /**
+   * Moves everything toward `kind` at `level`, shaped `shape` (null:
+   * close). `second` is the capsule beside it while split: its state and
+   * its content's width.
+   */
   const retarget = useCallback(
-    (nextKind: Kind | null, nextLevel: Level, shape: Shape) => {
+    (
+      nextKind: Kind | null,
+      nextLevel: Level,
+      shape: Shape,
+      second: { kind: Kind; width: number } | null = null,
+    ) => {
       const state = engine.current;
       if (!state) return;
       const now = performance.now();
@@ -861,11 +979,27 @@ export function Island({
           for (const kindOf of KINDS)
             state.content[each][kindOf] = aim(state.content[each][kindOf], 0, fadeOut, now, delay);
         state.panel = aim(state.panel, 0, fadeOut, now, delay);
+        for (const kindOf of KINDS)
+          state.secondContent[kindOf] = aim(state.secondContent[kindOf], 0, fadeOut, now, delay);
+      };
+      const wasSplit = state.secondTarget !== null;
+      /** The second capsule goes back into the seam of a surface `width` wide, and out. */
+      const merge = (width: number, after: number) => {
+        state.secondTarget = null;
+        for (const kindOf of KINDS)
+          state.secondContent[kindOf] = aim(state.secondContent[kindOf], 0, fadeOut, now, 0);
+        state.second = aim(state.second, 0, fadeOut, now, after);
+        if (reduced) return;
+        state.secondWidth = aim(state.secondWidth, MIN, springs.merge, now, after);
+        state.secondX = aim(state.secondX, width / 2 - MIN / 2, springs.merge, now, after);
       };
       if (nextKind === null) {
         state.open = false;
         state.target = null;
+        state.targetShift = 0;
         hide();
+        if (wasSplit) merge(MIN, reduced ? 0 : delays.shapeAfterContentOut);
+        state.shift = reduced ? still(0) : aim(state.shift, 0, springs.close, now, 0);
         const after = reduced ? 0 : delays.shapeAfterContentOut;
         state.surface = aim(state.surface, 0, fadeOut, now, after);
         if (!reduced) {
@@ -879,8 +1013,15 @@ export function Island({
         const toPanel = state.level !== "panel" && nextLevel === "panel";
         const closing = fromPanel || (state.level === "hover" && nextLevel === "compact");
         const expanding = state.level === "compact" && nextLevel === "hover";
+        const splitting = second !== null && !wasSplit;
+        const merging = second === null && wasSplit;
+        // Split: the surface moves left by half of what joins it.
+        const shift = second ? -(SPLIT_GAP + second.width) / 2 : 0;
+        // The second capsule's centre, from the surface's: half of each and the gap.
+        const beside = second ? (shape.width + second.width) / 2 + SPLIT_GAP : 0;
         state.open = true;
         state.target = shape;
+        state.targetShift = shift;
         if (nextLevel === "panel" && state.panelHeight !== shape.height) {
           // The panel's shadow at the panel's height: set once, before it moves.
           state.panelHeight = shape.height;
@@ -911,7 +1052,7 @@ export function Island({
               radius: state.radius.spring.value,
             };
             const style = ghost.current.style;
-            style.left = `${String(HALF - was.width / 2)}px`;
+            style.left = `${String(HALF + state.shift.spring.value - was.width / 2)}px`;
             style.width = `${String(was.width)}px`;
             style.height = `${String(was.height)}px`;
             style.borderRadius = `${String(drawnRadius(was))}px`;
@@ -922,8 +1063,13 @@ export function Island({
           state.width = still(shape.width);
           state.height = still(shape.height);
           state.radius = still(shape.radius);
+          state.shift = still(shift);
         } else {
-          const spring = fromPanel
+          const spring = splitting
+            ? springs.split
+            : merging && !fromPanel && nextLevel !== "panel"
+              ? springs.merge
+              : fromPanel
             ? springs.panelClose
             : toPanel
               ? springs.panelOpen
@@ -932,7 +1078,8 @@ export function Island({
                 : expanding
                   ? springs.open
                   : springs.stateChange;
-          const after = closing ? delays.shapeAfterContentOut : 0;
+          const after = closing || merging ? delays.shapeAfterContentOut : 0;
+          state.shift = aim(state.shift, shift, spring, now, after);
           state.width = aim(state.width, shape.width, spring, now, after);
           state.height = aim(state.height, shape.height, spring, now, after);
           state.radius = aim(state.radius, shape.radius, spring, now, after);
@@ -940,9 +1087,37 @@ export function Island({
         state.surface = aim(state.surface, 1, fadeIn, now, 0);
         const wait = reduced
           ? 0
-          : closing
+          : closing || merging
             ? delays.contentInAfterClose
             : delays.contentInAfterShape;
+        if (second) {
+          state.secondTarget = { width: second.width, x: shift + beside };
+          if (splitting) {
+            // It comes out of the first capsule's right end (Figma: "the
+            // new right capsule grows from the seam"), or under reduced
+            // motion fades in at its size.
+            const from = state.shift.spring.value + state.width.spring.value / 2 - MIN / 2;
+            state.secondWidth = still(reduced ? second.width : MIN);
+            state.secondX = still(reduced ? shift + beside : from);
+          }
+          if (reduced) {
+            state.secondWidth = still(second.width);
+            state.secondX = still(shift + beside);
+          } else {
+            const spring = splitting ? springs.split : springs.stateChange;
+            state.secondWidth = aim(state.secondWidth, second.width, spring, now, 0);
+            state.secondX = aim(state.secondX, shift + beside, spring, now, 0);
+          }
+          state.second = aim(state.second, 1, fadeIn, now, 0);
+          for (const kindOf of KINDS) {
+            state.secondContent[kindOf] =
+              kindOf === second.kind
+                ? aim(state.secondContent[kindOf], 1, fadeIn, now, wait)
+                : aim(state.secondContent[kindOf], 0, fadeOut, now, 0);
+          }
+        } else if (wasSplit) {
+          merge(shape.width, reduced ? 0 : delays.shapeAfterContentOut);
+        }
         for (const each of LEVELS) {
           for (const kindOf of KINDS) {
             const track = state.content[each][kindOf];
@@ -971,9 +1146,17 @@ export function Island({
   // A new state or level (or none): measure its content and morph to it.
   // Its width then follows the content (a longer title, "10:00" to "9:59").
   useLayoutEffect(() => {
-    const layer = !kind ? null : level === "panel" ? panelLayer.current : layers.current[level][kind];
+    // Split: the older state's short form in the surface, the newer one's
+    // in the second capsule.
+    const first = level === "split" && older ? older : kind;
+    const beside = level === "split" && newer ? secondLayers.current[newer] : null;
+    const layer = !first
+      ? null
+      : level === "panel"
+        ? panelLayer.current
+        : layers.current[level][first];
     const state = engine.current;
-    if (!kind || !layer) {
+    if (!first || !layer) {
       if (state && (state.kind !== null || state.open))
         retarget(null, "compact", { width: MIN, ...COMPACT });
       return undefined;
@@ -983,23 +1166,28 @@ export function Island({
     const measure = (): Shape =>
       level === "panel"
         ? { ...PANEL, height: Math.max(MIN, Math.ceil(layer.offsetHeight)) }
-        : shapeOf(kind, level, Math.ceil(layer.offsetWidth));
-    retarget(kind, level, measure());
+        : shapeOf(first, level, Math.ceil(layer.offsetWidth));
+    const second = () =>
+      beside && newer ? { kind: newer, width: Math.max(MIN, Math.ceil(beside.offsetWidth)) } : null;
+    retarget(first, level, measure(), second());
     const observer = new ResizeObserver(() => {
       const shape = measure();
-      const target = engine.current?.target;
+      const next = second();
+      const now = engine.current;
       if (
-        !target ||
-        Math.abs(target.width - shape.width) >= 1 ||
-        Math.abs(target.height - shape.height) >= 1
+        !now?.target ||
+        Math.abs(now.target.width - shape.width) >= 1 ||
+        Math.abs(now.target.height - shape.height) >= 1 ||
+        Math.abs((now.secondTarget?.width ?? 0) - (next?.width ?? 0)) >= 1
       )
-        retarget(kind, level, shape);
+        retarget(first, level, shape, next);
     });
     observer.observe(layer);
+    if (beside) observer.observe(beside);
     return () => {
       observer.disconnect();
     };
-  }, [kind, level, retarget]);
+  }, [kind, level, older, newer, retarget]);
 
   // Hover intent: the pointer on the surface, steady for 150 ms, opens
   // the hover level; 250 ms after it leaves, it closes.
@@ -1096,8 +1284,7 @@ export function Island({
   // also the click that opens the panel.
   const pressedAt = useRef<Level>("compact");
   const onPointer = (event: PointerEvent<HTMLDivElement>) => {
-    const target = engine.current?.target;
-    const on = target ? contains(target, event.clientX, event.clientY) : false;
+    const on = onIsland(event.clientX, event.clientY);
     if (event.type === "pointerdown") pressedAt.current = level;
     if (event.pointerType === "mouse") {
       point(on);
@@ -1109,8 +1296,7 @@ export function Island({
   const onClick = (event: MouseEvent<HTMLDivElement>) => {
     if (panel || kind === null) return;
     if (event.target instanceof Element && event.target.closest("button, .island-track")) return;
-    const target = engine.current?.target;
-    if (!target || !contains(target, event.clientX, event.clientY)) return;
+    if (!onIsland(event.clientX, event.clientY)) return;
     // A finger's first tap opens the hover level; its second, the panel.
     const touch = "pointerType" in event.nativeEvent && event.nativeEvent.pointerType !== "mouse";
     if (touch && pressedAt.current === "compact" && kind !== "done") return;
@@ -1297,7 +1483,14 @@ export function Island({
         ? chargeCaption(charge, sources.tray)
         : "";
   const more = { charge, launch, event, caption, done: timer.done ?? doneLast };
-  const label = islandLabel(kind, view, timing, more);
+  const one = islandLabel(kind, view, timing, more);
+  // Split names both; more than two says how many more.
+  const label =
+    level === "split" && older && newer
+      ? `${islandLabel(older, view, timing, more)}. ${islandLabel(newer, view, timing, more)}`
+      : several >= 3
+        ? `${one}, and ${String(several - 1)} more live`
+        : one;
   const announce =
     kind === null
       ? ""
@@ -1348,7 +1541,63 @@ export function Island({
     ) : null,
     quiet: <QuietHover shown={live("quiet")} actions={actions} />,
   };
-  const contents: Record<StateLevel, Record<Kind, ReactNode>> = { compact, hover };
+  /** A state's shortest form, for a capsule of a split (Figma 729:74122). */
+  const short = (each: Kind): ReactNode => {
+    if (each === "music" && view) {
+      const picture = view.art ?? view.appIcon ?? null;
+      return (
+        <>
+          {picture ? (
+            <img className="island-art" src={picture} alt="" draggable={false} />
+          ) : (
+            <span className="island-badge">
+              <Icon name="music" size={16} />
+            </span>
+          )}
+          {view.playing ? (
+            <span className="island-bars" aria-hidden="true">
+              {[6.4, 12.8, 8.8, 16, 10.4, 13.6, 7.2].map((height, at) => (
+                <i key={at} style={{ height: `${String(height)}px` }} />
+              ))}
+            </span>
+          ) : (
+            <Icon name="pause" size={16} className="island-paused" />
+          )}
+        </>
+      );
+    }
+    if (each === "timer" && timing) {
+      return (
+        <>
+          <span className="island-badge">
+            <Icon name="timer" size={16} />
+          </span>
+          <span className="island-title island-figure">{minutesSeconds(timing.left)}</span>
+        </>
+      );
+    }
+    if (each === "event" && event) {
+      return (
+        <>
+          <span className="island-badge">
+            <Icon name="calendar-clock" size={16} />
+          </span>
+          <span className="island-title island-figure">{eventWords.split(",")[0]}</span>
+        </>
+      );
+    }
+    if (each === "quiet") {
+      return (
+        <span className="island-badge">
+          <Icon name="bell-off" size={16} />
+        </span>
+      );
+    }
+    return null;
+  };
+  const split = Object.fromEntries(KINDS.map((each) => [each, short(each)])) as Record<Kind, ReactNode>;
+  const contents: Record<StateLevel, Record<Kind, ReactNode>> = { compact, hover, split };
+  const shownKind = level === "split" && older ? older : kind;
   const quietView = sources.tray?.quiet ?? null;
 
   return (
@@ -1359,6 +1608,7 @@ export function Island({
       data-shown={shown}
       data-kind={kind ?? "none"}
       data-level={level}
+      data-live={several}
       ref={root}
       onPointerMove={onPointer}
       onPointerDown={onPointer}
@@ -1367,6 +1617,31 @@ export function Island({
       onClick={onClick}
       onKeyDown={onKeyDown}
     >
+      <div className="island-second" data-piece="second" aria-hidden={level !== "split"}>
+        {(["left", "right"] as const).map((side) => (
+          <div key={side} className={`island-half island-half-${side}`}>
+            <div className="island-pill kd-glass kd-glass-drop" data-piece={`second.${side}`} />
+          </div>
+        ))}
+        {LASTING.map((kindOf) =>
+          split[kindOf] === null ? null : (
+            <div
+              key={kindOf}
+              className="island-content"
+              data-level="split"
+              data-kind={kindOf}
+              data-live={level === "split" && newer === kindOf}
+              data-playing={kindOf === "music" ? view?.playing : undefined}
+              ref={(element) => {
+                secondLayers.current[kindOf] = element;
+              }}
+            >
+              {split[kindOf]}
+            </div>
+          ),
+        )}
+      </div>
+      <div className="island-shift" data-piece="shift">
       <div className="island-surface" ref={surface}>
         {HEIGHTS.map((height) => (
           <div
@@ -1421,14 +1696,17 @@ export function Island({
                 className="island-content"
                 data-level={each}
                 data-kind={kindOf}
-                data-live={level === each && kind === kindOf}
+                data-live={level === each && shownKind === kindOf}
                 data-playing={kindOf === "music" ? view?.playing : undefined}
-                aria-hidden={!(level === each && kind === kindOf)}
+                aria-hidden={!(level === each && shownKind === kindOf)}
                 ref={(element) => {
                   layers.current[each][kindOf] = element;
                 }}
               >
                 {contents[each][kindOf]}
+                {each === "compact" && kindOf === kind && several >= 3 ? (
+                  <span className="island-more">{`+${String(several - 1)}`}</span>
+                ) : null}
               </div>
             ),
           ),
@@ -1456,6 +1734,7 @@ export function Island({
             actions={actions}
           />
         </div>
+      </div>
       </div>
       <span className="island-status" role="status" aria-live="polite">
         {announce}
