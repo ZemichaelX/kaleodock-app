@@ -448,26 +448,13 @@ pub fn frame_drawn() -> bool {
     drawn
 }
 
-/// Creates the dock window (hidden) and supervises the watchdog, which
-/// `app::run` began launching earlier. The dock is shown once the watchdog
-/// is running, and the taskbar hidden only once the dock has drawn.
-pub fn start(
-    app: &AppHandle,
-    taskbar: SharedTaskbar,
-    settings: DockSettings,
-    watchdog: Option<watchdog::Starting>,
-) -> tauri::Result<()> {
-    #[cfg(feature = "bench")]
-    let bench_page = crate::bench::dock_page();
-    #[cfg(feature = "bench")]
-    let page = bench_page.as_str();
-    #[cfg(not(feature = "bench"))]
-    let page = "index.html";
-    // Windows sometimes refuses a web view the first time (0x80080005,
-    // "Server execution failed", while another copy's is still shutting
-    // down): one more try after a second, and then the answer stands. The
-    // caller ends Kaleo without a crash if there is no dock.
-    let (window, hwnd) = kaleo_core::attempt::twice(
+/// Makes the dock's window and its web view. Windows sometimes refuses a
+/// web view the first time (0x80080005, "Server execution failed", while
+/// another copy's is still shutting down): one more try after a second,
+/// and then the answer stands. The caller ends Kaleo without a crash if
+/// there is no dock.
+fn build_window(app: &AppHandle, page: &str) -> tauri::Result<(WebviewWindow, HWND)> {
+    kaleo_core::attempt::twice(
         || {
             crate::surfaces::build(
                 crate::surfaces::builder(app, LABEL, page, "Kaleo Dock").on_page_load(
@@ -490,7 +477,25 @@ pub fn start(
             }
             std::thread::sleep(WEB_VIEW_RETRY);
         },
-    )?;
+    )
+}
+
+/// Creates the dock window (hidden) and supervises the watchdog, which
+/// `app::run` began launching earlier. The dock is shown once the watchdog
+/// is running, and the taskbar hidden only once the dock has drawn.
+pub fn start(
+    app: &AppHandle,
+    taskbar: SharedTaskbar,
+    settings: DockSettings,
+    watchdog: Option<watchdog::Starting>,
+) -> tauri::Result<()> {
+    #[cfg(feature = "bench")]
+    let bench_page = crate::bench::dock_page();
+    #[cfg(feature = "bench")]
+    let page = bench_page.as_str();
+    #[cfg(not(feature = "bench"))]
+    let page = "index.html";
+    let (window, hwnd) = build_window(app, page)?;
     startup::mark("dock_window_created");
     DOCK.set(Some(DockController {
         app: app.clone(),
