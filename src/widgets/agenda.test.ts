@@ -28,6 +28,8 @@ function event(
     allDay,
     location: null,
     notes: null,
+    link: null,
+    guests: [],
   };
 }
 

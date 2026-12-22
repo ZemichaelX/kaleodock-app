@@ -335,6 +335,38 @@ try {
         }
         if ($process.HasExited) { break }
     }
+
+    # A crash soon after a recycle must still count: recycle once more,
+    # then kill the new page process within seconds. Only the processes the
+    # recycle ended are its own (page_crash.rs), so this one is a crash:
+    # logged as one, the pages load again in another process, the dock
+    # keeps running with the taskbar hidden.
+    if ($Cue -eq 'lock' -and -not $process.HasExited) {
+        $offset = Get-LogLength
+        Send-Bench 'KaleoBenchRecycle'
+        try {
+            Wait-Until -TimeoutMs 30000 -What 'the last recycle' -Condition { (Read-LogSince $offset) -match 'memory: (recycled page process|recycle skipped)' } | Out-Null
+        } finally { Send-Bench 'KaleoBenchUnlock' }
+        $log = Read-LogSince $offset
+        $problems = @()
+        $fresh = @()
+        if ($log -match 'new=\[([^\]]*)\]') { $fresh = Get-Pids $Matches[1] }
+        if ($fresh.Count -eq 0) {
+            $problems += 'no new page process after the last recycle'
+        } else {
+            $crashAt = Get-LogLength
+            $fresh | ForEach-Object { Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue }
+            try {
+                Wait-Until -TimeoutMs 15000 -What 'the crash counted' -Condition { (Read-LogSince $crashAt) -match 'page process ended on its own; the page loads again' } | Out-Null
+            } catch { $problems += 'a crash of the new page process soon after a recycle was not counted as a crash' }
+            Start-Sleep -Seconds 3
+            if ($process.HasExited) { $problems += 'the dock exited after one crash' }
+            if (Test-TaskbarVisible) { $problems += 'the taskbar showed after one crash' }
+        }
+        $verdictLine = if ($problems.Count) { $problems -join '; ' } else { 'ok' }
+        Note "Crash $(if ($fresh.Count) { "of page process $($fresh -join ' ') " })within seconds of a recycle: $verdictLine."
+        if ($problems.Count) { $failures.Add("crash after a recycle: $verdictLine") }
+    }
 } finally {
     if ($null -ne $cover) { Stop-Process -Id $cover.Id -Force -ErrorAction SilentlyContinue }
     if ($null -ne $process -and -not $process.HasExited) { Stop-Dock $dock $process }

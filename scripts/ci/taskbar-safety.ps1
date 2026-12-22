@@ -468,7 +468,7 @@ Record 'The page process keeps crashing: the app quits and the taskbar comes bac
             $new = @(Get-PageProcesses | ForEach-Object ProcessId)
             $new.Count -ge 1 -and @($new | Where-Object { $_ -in $old }).Count -eq 0
         } | Out-Null
-        # Reports within 2 s of the last crash count as the same crash.
+        # Let every web view hear of this crash before the next one.
         Start-Sleep -Milliseconds 2500
         Assert (-not $run.Process.HasExited) "the dock should keep running after crash $crash"
     }

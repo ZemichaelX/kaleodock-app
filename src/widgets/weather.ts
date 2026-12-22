@@ -176,7 +176,10 @@ export function rainLine(
 
 const KEY = "kaleo.weather.";
 
-function valid(value: unknown): value is Place {
+/** Told in this window when a widget's city changes; other windows get `storage`. */
+export const PLACE_CHANGED = "kaleo-place";
+
+export function isPlace(value: unknown): value is Place {
   if (typeof value !== "object" || value === null) return false;
   const place = value as Record<string, unknown>;
   return (
@@ -193,7 +196,7 @@ export function loadPlace(id: number): Place {
     const parsed: unknown = JSON.parse(
       window.localStorage.getItem(KEY + String(id)) ?? "null",
     );
-    return valid(parsed) ? parsed : NEW_YORK;
+    return isPlace(parsed) ? parsed : NEW_YORK;
   } catch {
     return NEW_YORK;
   }
@@ -205,6 +208,7 @@ export function savePlace(id: number, place: Place): void {
   } catch {
     // Storage full or off: the widget shows the city until it restarts.
   }
+  window.dispatchEvent(new Event(PLACE_CHANGED));
 }
 
 /** Forgets the cities of widgets that are gone. */

@@ -370,6 +370,82 @@ export const commands = {
 	 *  search never goes online.
 	 */
 	searchCities: (query: string, options?: InvokeOptions) => __TAURI_INVOKE<CityView[]>("search_cities", { query }, options),
+	/**  Where the user's GitHub account stands. Nothing goes online. */
+	githubAccount: (options?: InvokeOptions) => __TAURI_INVOKE<GithubAccount_Serialize>("github_account", undefined, options),
+	/**
+	 *  Signs in: asks GitHub for a code and opens its page in the browser.
+	 *  `GithubAccountChanged` follows each step.
+	 */
+	githubConnect: (options?: InvokeOptions) => __TAURI_INVOKE<void>("github_connect", undefined, options),
+	/**  Stops a sign-in, or signs out: the token is deleted from this PC. */
+	githubDisconnect: (options?: InvokeOptions) => __TAURI_INVOKE<void>("github_disconnect", undefined, options),
+	/**  Opens the page for the code again. */
+	githubOpenCode: (options?: InvokeOptions) => __TAURI_INVOKE<void>("github_open_code", undefined, options),
+	/**  Opens a page on github.com in the browser; any other is left alone. */
+	githubOpen: (url: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("github_open", { url }, options),
+	/**  Windows is back on the network: the next question is asked at once. */
+	githubBackOnline: (options?: InvokeOptions) => __TAURI_INVOKE<void>("github_back_online", undefined, options),
+	/**  The user's contributions; asked of GitHub at most every 30 minutes. */
+	githubStreak: (options?: InvokeOptions) => __TAURI_INVOKE<GithubStreakReading_Serialize>("github_streak", undefined, options),
+	/**  Open pull requests; at most every 3 minutes. */
+	githubPulls: (options?: InvokeOptions) => __TAURI_INVOKE<GithubPullsReading_Serialize>("github_pulls", undefined, options),
+	/**  The repositories pushed to last; at most every 5 minutes. */
+	githubRepos: (options?: InvokeOptions) => __TAURI_INVOKE<GithubReposReading_Serialize>("github_repos", undefined, options),
+	/**
+	 *  The runs on a branch of `repo` ("owner/name"); at most every 2 minutes,
+	 *  or every 30 seconds while one is going.
+	 */
+	githubChecks: (repo: string, branch: string, options?: InvokeOptions) => __TAURI_INVOKE<GithubChecksReading_Serialize>("github_checks", { repo, branch }, options),
+	/**  Stars on the user's repositories; at most every 30 minutes. */
+	githubStars: (options?: InvokeOptions) => __TAURI_INVOKE<GithubStarsReading_Serialize>("github_stars", undefined, options),
+	/**  Whether OBS is set up. OBS isn't asked. */
+	obsAccount: (options?: InvokeOptions) => __TAURI_INVOKE<ObsAccount_Serialize>("obs_account", undefined, options),
+	/**
+	 *  Tries the WebSocket server's password on this PC, and keeps it in
+	 *  Windows Credential Manager if OBS takes it. `ObsAccountChanged` follows.
+	 */
+	obsConnect: (port: number, password: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("obs_connect", { port, password }, options),
+	/**  Forgets OBS: its password is deleted from this PC. */
+	obsDisconnect: (options?: InvokeOptions) => __TAURI_INVOKE<void>("obs_disconnect", undefined, options),
+	/**
+	 *  The stream and the recording; OBS is asked at most every 2 seconds
+	 *  while one is going, and every 5 while none is.
+	 */
+	obsStatus: (options?: InvokeOptions) => __TAURI_INVOKE<ObsReading_Serialize>("obs_status", undefined, options),
+	/**  Presses a button in OBS; whether OBS did it. */
+	obsAct: (action: ObsAction, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("obs_act", { action }, options),
+	/**  The rates; the ECB is asked once a working day, when new ones are due. */
+	currencyRates: (options?: InvokeOptions) => __TAURI_INVOKE<CurrencyReading_Serialize>("currency_rates", undefined, options),
+	/**  Windows is back on the network: the next question is asked at once. */
+	currencyBackOnline: (options?: InvokeOptions) => __TAURI_INVOKE<void>("currency_back_online", undefined, options),
+	/**  The stories of these feeds, each asked at most every half hour. */
+	feedStories: (urls: string[], options?: InvokeOptions) => __TAURI_INVOKE<FeedReading_Serialize>("feed_stories", { urls }, options),
+	/**  The feed at an address the user typed, or the one its page names. */
+	feedFind: (address: string, options?: InvokeOptions) => __TAURI_INVOKE<FeedFound>("feed_find", { address }, options),
+	/**
+	 *  What the page at an address the user typed is called; `None` when it
+	 *  isn't one.
+	 */
+	feedPage: (address: string, options?: InvokeOptions) => __TAURI_INVOKE<FeedPage_Serialize | null>("feed_page", { address }, options),
+	/**  Opens a story in the browser: http and https pages only. */
+	feedOpen: (url: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("feed_open", { url }, options),
+	/**  Windows is back on the network: the next question is asked at once. */
+	feedBackOnline: (options?: InvokeOptions) => __TAURI_INVOKE<void>("feed_back_online", undefined, options),
+	/**  What happened on this day of any year; Wikipedia is asked once a day. */
+	historyDay: (month: number, day: number, options?: InvokeOptions) => __TAURI_INVOKE<HistoryReading_Serialize>("history_day", { month, day }, options),
+	/**  Windows is back on the network: the next question is asked at once. */
+	historyBackOnline: (options?: InvokeOptions) => __TAURI_INVOKE<void>("history_back_online", undefined, options),
+	/**  The server's last five minutes, with a new ping when one is due. */
+	latencyTrend: (host: string, options?: InvokeOptions) => __TAURI_INVOKE<LatencyReading_Serialize>("latency_trend", { host }, options),
+	/**  Tries an address the user typed, with one or two pings. */
+	latencyFind: (address: string, options?: InvokeOptions) => __TAURI_INVOKE<LatencyFound>("latency_find", { address }, options),
+	/**  Windows is back on the network: the next ping goes at once. */
+	latencyBackOnline: (options?: InvokeOptions) => __TAURI_INVOKE<void>("latency_back_online", undefined, options),
+	/**
+	 *  The branches of `repo` that ran lately, the last one first; at most
+	 *  every 5 minutes.
+	 */
+	githubBranches: (repo: string, options?: InvokeOptions) => __TAURI_INVOKE<GithubBranchesReading_Serialize>("github_branches", { repo }, options),
 	/**
 	 *  A widget's text field wants typing: the widgets window takes the
 	 *  keyboard. On the main thread, with the widgets' state.
@@ -502,6 +578,7 @@ export const events = {
 	dragEscape: makeEvent<DragEscape, DragEscape>("drag-escape"),
 	flyoutChanged: makeEvent<FlyoutChanged_Serialize, FlyoutChanged_Deserialize>("flyout-changed"),
 	focusApps: makeEvent<FocusApps, FocusApps>("focus-apps"),
+	githubAccountChanged: makeEvent<GithubAccountChanged_Serialize, GithubAccountChanged_Deserialize>("github-account-changed"),
 	iconDragged: makeEvent<IconDragged_Serialize, IconDragged_Deserialize>("icon-dragged"),
 	islandInput: makeEvent<IslandInput, IslandInput>("island-input"),
 	islandPanelClosed: makeEvent<IslandPanelClosed, IslandPanelClosed>("island-panel-closed"),
@@ -511,6 +588,7 @@ export const events = {
 	licenseChanged: makeEvent<LicenseChanged_Serialize, LicenseChanged_Deserialize>("license-changed"),
 	menuChanged: makeEvent<MenuChanged_Serialize, MenuChanged_Deserialize>("menu-changed"),
 	nowPlayingChanged: makeEvent<NowPlayingChanged_Serialize, NowPlayingChanged_Deserialize>("now-playing-changed"),
+	obsAccountChanged: makeEvent<ObsAccountChanged_Serialize, ObsAccountChanged_Deserialize>("obs-account-changed"),
 	panelChanged: makeEvent<PanelChanged_Serialize, PanelChanged_Deserialize>("panel-changed"),
 	previewChanged: makeEvent<PreviewChanged_Serialize, PreviewChanged_Deserialize>("preview-changed"),
 	searchIconsAdded: makeEvent<SearchIconsAdded, SearchIconsAdded>("search-icons-added"),
@@ -549,6 +627,10 @@ export type AgendaEvent_Deserialize = {
 	allDay: boolean,
 	location?: string | null,
 	notes?: string | null,
+	/**  The page that joins its video call. */
+	link?: string | null,
+	/**  Who else was asked. */
+	guests?: AgendaGuest[],
 };
 
 /**  One event from the user's calendar, as it happens on this PC. */
@@ -560,7 +642,21 @@ export type AgendaEvent_Serialize = {
 	allDay: boolean,
 	location: string | null,
 	notes: string | null,
+	/**  The page that joins its video call. */
+	link: string | null,
+	/**  Who else was asked. */
+	guests: AgendaGuest[],
 };
+
+export type AgendaGuest = {
+	name: string,
+	reply: AgendaReply,
+};
+
+/**  Whether someone said they would come. */
+export type AgendaReply = "yes" | "maybe" | "no" | 
+/**  Not yet. */
+"none";
 
 /**
  *  The calendar behind Next event: whether a link is set, its name, and
@@ -877,6 +973,43 @@ export type CpuView_Serialize = {
 	history: number[],
 };
 
+export type CurrencyRate = {
+	/**  "USD". */
+	code: string,
+	/**  How many of it a euro buys, for each of `days`. */
+	perEuro: (number | null)[],
+};
+
+/**  The rates of the last 31 days. */
+export type CurrencyRates = {
+	/**  "2026-12-21", oldest first: the ECB's working days. */
+	days: string[],
+	/**  Every currency but the euro. */
+	currencies: CurrencyRate[],
+};
+
+export type CurrencyReading = CurrencyReading_Serialize | CurrencyReading_Deserialize;
+
+export type CurrencyReading_Deserialize = {
+	/**  The last one that came through, however old. */
+	value?: CurrencyRates | null,
+	/**  ms since 1970; 0 never. */
+	updatedMs: number | null,
+	health: OnlineHealth,
+	/**  ms since 1970; asking before it gives the same. */
+	nextMs: number | null,
+};
+
+export type CurrencyReading_Serialize = {
+	/**  The last one that came through, however old. */
+	value: CurrencyRates | null,
+	/**  ms since 1970; 0 never. */
+	updatedMs: number | null,
+	health: OnlineHealth,
+	/**  ms since 1970; asking before it gives the same. */
+	nextMs: number | null,
+};
+
 export type DeviceKind = "headphones" | "speaker" | "keyboard" | "mouse" | "controller" | "phone" | "computer" | "other";
 
 /**  A paired Bluetooth device. */
@@ -1015,6 +1148,110 @@ export type DockWindowInfo = {
  */
 export type DragEscape = null;
 
+/**  What an address the user typed led to. */
+export type FeedFound = { result: "feed"; url: string; title: string } | 
+/**  Not an address of a web page. */
+{ result: "noAddress" } | 
+/**  The site wasn't reached, or said no. */
+{ result: "notReached" } | 
+/**  A page, without a feed. */
+{ result: "noFeed" };
+
+export type FeedHealth = {
+	url: string,
+	health: OnlineHealth,
+};
+
+/**  A page to read later. */
+export type FeedPage = FeedPage_Serialize | FeedPage_Deserialize;
+
+/**  A page to read later. */
+export type FeedPage_Deserialize = {
+	url: string,
+	/**  `None` when the page wasn't reached; empty when it has no title. */
+	title?: string | null,
+	/**  Whose page it is. */
+	site?: string | null,
+	/**  How long it takes to read; `None` when there is no article. */
+	minutes?: number | null,
+};
+
+/**  A page to read later. */
+export type FeedPage_Serialize = {
+	url: string,
+	/**  `None` when the page wasn't reached; empty when it has no title. */
+	title: string | null,
+	/**  Whose page it is. */
+	site: string | null,
+	/**  How long it takes to read; `None` when there is no article. */
+	minutes: number | null,
+};
+
+export type FeedReading = FeedReading_Serialize | FeedReading_Deserialize;
+
+export type FeedReading_Deserialize = {
+	/**  The last one that came through, however old. */
+	value?: FeedStories_Deserialize | null,
+	/**  ms since 1970; 0 never. */
+	updatedMs: number | null,
+	health: OnlineHealth,
+	/**  ms since 1970; asking before it gives the same. */
+	nextMs: number | null,
+};
+
+export type FeedReading_Serialize = {
+	/**  The last one that came through, however old. */
+	value: FeedStories_Serialize | null,
+	/**  ms since 1970; 0 never. */
+	updatedMs: number | null,
+	health: OnlineHealth,
+	/**  ms since 1970; asking before it gives the same. */
+	nextMs: number | null,
+};
+
+/**  The feeds of one widget, together. */
+export type FeedStories = FeedStories_Serialize | FeedStories_Deserialize;
+
+/**  The feeds of one widget, together. */
+export type FeedStories_Deserialize = {
+	/**  How each feed asked about is doing. */
+	feeds: FeedHealth[],
+	/**  Newest first; those without a date come last. */
+	stories: FeedStory_Deserialize[],
+};
+
+/**  The feeds of one widget, together. */
+export type FeedStories_Serialize = {
+	/**  How each feed asked about is doing. */
+	feeds: FeedHealth[],
+	/**  Newest first; those without a date come last. */
+	stories: FeedStory_Serialize[],
+};
+
+export type FeedStory = FeedStory_Serialize | FeedStory_Deserialize;
+
+export type FeedStory_Deserialize = {
+	title: string,
+	link: string,
+	/**  The feed's own name. */
+	source: string,
+	/**  Its place in `feeds`. */
+	feed: number,
+	/**  ms since 1970, when the feed says. */
+	at?: number | null,
+};
+
+export type FeedStory_Serialize = {
+	title: string,
+	link: string,
+	/**  The feed's own name. */
+	source: string,
+	/**  Its place in `feeds`. */
+	feed: number,
+	/**  ms since 1970, when the feed says. */
+	at: number | null,
+};
+
 /**  The flyout changed, or went (`None`). */
 export type FlyoutChanged = FlyoutChanged_Serialize | FlyoutChanged_Deserialize;
 
@@ -1095,6 +1332,321 @@ export type FlyoutView_Serialize = {
  */
 export type FocusApps = null;
 
+/**  Where the account stands: the widgets' Connect states. */
+export type GithubAccount = GithubAccount_Serialize | GithubAccount_Deserialize;
+
+/**  The account moved on: connected, waiting for its code, ended. */
+export type GithubAccountChanged = GithubAccountChanged_Serialize | GithubAccountChanged_Deserialize;
+
+/**  The account moved on: connected, waiting for its code, ended. */
+export type GithubAccountChanged_Deserialize = GithubAccount_Deserialize;
+
+/**  The account moved on: connected, waiting for its code, ended. */
+export type GithubAccountChanged_Serialize = GithubAccount_Serialize;
+
+/**  Where the account stands: the widgets' Connect states. */
+export type GithubAccount_Deserialize = { state: "out"; failure?: GithubFailure | null } | 
+/**  Asking GitHub for a code. */
+{ state: "asking" } | 
+/**  The code to type on `page`, which is open in the browser. */
+{ state: "code"; code: string; page: string; untilMs: number | null } | { state: "in" } | 
+/**  GitHub ended the sign-in. */
+{ state: "ended" };
+
+/**  Where the account stands: the widgets' Connect states. */
+export type GithubAccount_Serialize = { state: "out"; failure: GithubFailure | null } | 
+/**  Asking GitHub for a code. */
+{ state: "asking" } | 
+/**  The code to type on `page`, which is open in the browser. */
+{ state: "code"; code: string; page: string; untilMs: number | null } | { state: "in" } | 
+/**  GitHub ended the sign-in. */
+{ state: "ended" };
+
+export type GithubBranchesReading = GithubBranchesReading_Serialize | GithubBranchesReading_Deserialize;
+
+export type GithubBranchesReading_Deserialize = {
+	/**  The last one that came through, however old. */
+	value?: string[] | null,
+	/**  ms since 1970; 0 never. */
+	updatedMs: number | null,
+	health: OnlineHealth,
+	/**  ms since 1970; asking before it gives the same. */
+	nextMs: number | null,
+};
+
+export type GithubBranchesReading_Serialize = {
+	/**  The last one that came through, however old. */
+	value: string[] | null,
+	/**  ms since 1970; 0 never. */
+	updatedMs: number | null,
+	health: OnlineHealth,
+	/**  ms since 1970; asking before it gives the same. */
+	nextMs: number | null,
+};
+
+/**  Where a pull request's or a run's checks stand. */
+export type GithubCheck = "none" | "running" | "passed" | "failed" | "stopped";
+
+/**  A branch's workflow runs, newest first, and the lines of the newest. */
+export type GithubChecks = GithubChecks_Serialize | GithubChecks_Deserialize;
+
+export type GithubChecksReading = GithubChecksReading_Serialize | GithubChecksReading_Deserialize;
+
+export type GithubChecksReading_Deserialize = {
+	/**  The last one that came through, however old. */
+	value?: GithubChecks_Deserialize | null,
+	/**  ms since 1970; 0 never. */
+	updatedMs: number | null,
+	health: OnlineHealth,
+	/**  ms since 1970; asking before it gives the same. */
+	nextMs: number | null,
+};
+
+export type GithubChecksReading_Serialize = {
+	/**  The last one that came through, however old. */
+	value: GithubChecks_Serialize | null,
+	/**  ms since 1970; 0 never. */
+	updatedMs: number | null,
+	health: OnlineHealth,
+	/**  ms since 1970; asking before it gives the same. */
+	nextMs: number | null,
+};
+
+/**  A branch's workflow runs, newest first, and the lines of the newest. */
+export type GithubChecks_Deserialize = {
+	runs: GithubRun_Deserialize[],
+	steps: GithubStep_Deserialize[],
+};
+
+/**  A branch's workflow runs, newest first, and the lines of the newest. */
+export type GithubChecks_Serialize = {
+	runs: GithubRun_Serialize[],
+	steps: GithubStep_Serialize[],
+};
+
+export type GithubCurve = {
+	/**  How many days it covers: fewer when older stars weren't read. */
+	days: number,
+	new: number,
+	/**  Evenly spaced, the last one now. */
+	points: number[],
+};
+
+export type GithubDay = {
+	/**  "2026-12-21". */
+	date: string,
+	count: number,
+	/**  0 to 4, GitHub's own shade. */
+	level: number,
+};
+
+/**  Why connecting didn't finish. */
+export type GithubFailure = 
+/**  The user said no in the browser. */
+"denied" | 
+/**  The code wasn't typed in time. */
+"expired" | "offline" | "refused" | 
+/**  This build has no app ID for GitHub. */
+"notSetUp";
+
+export type GithubPull = {
+	number: number,
+	title: string,
+	repo: string,
+	url: string,
+	draft: boolean,
+	comments: number,
+	check: GithubCheck,
+};
+
+/**  Open pull requests: those waiting for the user's review, and their own. */
+export type GithubPulls = {
+	/**  All of them; the lists hold the first few. */
+	reviewCount: number,
+	review: GithubPull[],
+	mineCount: number,
+	mine: GithubPull[],
+	/**  How many of the user's own are drafts. */
+	drafts: number,
+};
+
+export type GithubPullsReading = GithubPullsReading_Serialize | GithubPullsReading_Deserialize;
+
+export type GithubPullsReading_Deserialize = {
+	/**  The last one that came through, however old. */
+	value?: GithubPulls | null,
+	/**  ms since 1970; 0 never. */
+	updatedMs: number | null,
+	health: OnlineHealth,
+	/**  ms since 1970; asking before it gives the same. */
+	nextMs: number | null,
+};
+
+export type GithubPullsReading_Serialize = {
+	/**  The last one that came through, however old. */
+	value: GithubPulls | null,
+	/**  ms since 1970; 0 never. */
+	updatedMs: number | null,
+	health: OnlineHealth,
+	/**  ms since 1970; asking before it gives the same. */
+	nextMs: number | null,
+};
+
+/**  A repository GitHub CI and Build status can watch, on its main branch. */
+export type GithubRepo = {
+	name: string,
+	/**  "owner/name". */
+	fullName: string,
+	branch: string,
+};
+
+export type GithubReposReading = GithubReposReading_Serialize | GithubReposReading_Deserialize;
+
+export type GithubReposReading_Deserialize = {
+	/**  The last one that came through, however old. */
+	value?: GithubRepo[] | null,
+	/**  ms since 1970; 0 never. */
+	updatedMs: number | null,
+	health: OnlineHealth,
+	/**  ms since 1970; asking before it gives the same. */
+	nextMs: number | null,
+};
+
+export type GithubReposReading_Serialize = {
+	/**  The last one that came through, however old. */
+	value: GithubRepo[] | null,
+	/**  ms since 1970; 0 never. */
+	updatedMs: number | null,
+	health: OnlineHealth,
+	/**  ms since 1970; asking before it gives the same. */
+	nextMs: number | null,
+};
+
+export type GithubRun = GithubRun_Serialize | GithubRun_Deserialize;
+
+export type GithubRun_Deserialize = {
+	number: number,
+	/**  The commit's or pull request's title. */
+	title: string,
+	url: string,
+	check: GithubCheck,
+	startedMs: number | null,
+	/**  How long it took; `None` while it runs. */
+	seconds?: number | null,
+};
+
+export type GithubRun_Serialize = {
+	number: number,
+	/**  The commit's or pull request's title. */
+	title: string,
+	url: string,
+	check: GithubCheck,
+	startedMs: number | null,
+	/**  How long it took; `None` while it runs. */
+	seconds: number | null,
+};
+
+export type GithubStarred = {
+	name: string,
+	fullName: string,
+	count: number,
+	/**  New in the last 7 days. */
+	week: number,
+};
+
+/**  Stars on the user's own repositories. */
+export type GithubStars = GithubStars_Serialize | GithubStars_Deserialize;
+
+export type GithubStarsReading = GithubStarsReading_Serialize | GithubStarsReading_Deserialize;
+
+export type GithubStarsReading_Deserialize = {
+	/**  The last one that came through, however old. */
+	value?: GithubStars_Deserialize | null,
+	/**  ms since 1970; 0 never. */
+	updatedMs: number | null,
+	health: OnlineHealth,
+	/**  ms since 1970; asking before it gives the same. */
+	nextMs: number | null,
+};
+
+export type GithubStarsReading_Serialize = {
+	/**  The last one that came through, however old. */
+	value: GithubStars_Serialize | null,
+	/**  ms since 1970; 0 never. */
+	updatedMs: number | null,
+	health: OnlineHealth,
+	/**  ms since 1970; asking before it gives the same. */
+	nextMs: number | null,
+};
+
+/**  Stars on the user's own repositories. */
+export type GithubStars_Deserialize = {
+	/**  The most starred first, three at most. */
+	repos: GithubStarred[],
+	/**  The first one's count over 30 days, and over a year. */
+	month?: GithubCurve | null,
+	year?: GithubCurve | null,
+};
+
+/**  Stars on the user's own repositories. */
+export type GithubStars_Serialize = {
+	/**  The most starred first, three at most. */
+	repos: GithubStarred[],
+	/**  The first one's count over 30 days, and over a year. */
+	month: GithubCurve | null,
+	year: GithubCurve | null,
+};
+
+export type GithubStep = GithubStep_Serialize | GithubStep_Deserialize;
+
+export type GithubStep_Deserialize = {
+	name: string,
+	check: GithubCheck,
+	/**  How long it took or has run so far; `None` before it starts. */
+	seconds?: number | null,
+};
+
+export type GithubStep_Serialize = {
+	name: string,
+	check: GithubCheck,
+	/**  How long it took or has run so far; `None` before it starts. */
+	seconds: number | null,
+};
+
+/**  Days in a row with a contribution. */
+export type GithubStreak = {
+	login: string,
+	current: number,
+	/**  The longest in the last year. */
+	best: number,
+	/**  Commits in the last year. */
+	commits: number,
+	/**  The last 24 weeks, oldest first, from a Sunday to today. */
+	days: GithubDay[],
+};
+
+export type GithubStreakReading = GithubStreakReading_Serialize | GithubStreakReading_Deserialize;
+
+export type GithubStreakReading_Deserialize = {
+	/**  The last one that came through, however old. */
+	value?: GithubStreak | null,
+	/**  ms since 1970; 0 never. */
+	updatedMs: number | null,
+	health: OnlineHealth,
+	/**  ms since 1970; asking before it gives the same. */
+	nextMs: number | null,
+};
+
+export type GithubStreakReading_Serialize = {
+	/**  The last one that came through, however old. */
+	value: GithubStreak | null,
+	/**  ms since 1970; 0 never. */
+	updatedMs: number | null,
+	health: OnlineHealth,
+	/**  ms since 1970; asking before it gives the same. */
+	nextMs: number | null,
+};
+
 /**
  *  How a popup draws its glass: the tone picked from what is behind it,
  *  and whether that patch is mixed enough to need the guard fill (the
@@ -1107,6 +1659,41 @@ export type GlassLook = {
 
 /**  When the dock hides itself, as the page names it. */
 export type HideChoice = "never" | "always";
+
+/**  The day's events, the shortest first. */
+export type HistoryDay = {
+	events: HistoryEvent[],
+};
+
+export type HistoryEvent = {
+	/**  Negative before the year 1. */
+	year: number,
+	text: string,
+	/**  The article it is about. */
+	link: string,
+};
+
+export type HistoryReading = HistoryReading_Serialize | HistoryReading_Deserialize;
+
+export type HistoryReading_Deserialize = {
+	/**  The last one that came through, however old. */
+	value?: HistoryDay | null,
+	/**  ms since 1970; 0 never. */
+	updatedMs: number | null,
+	health: OnlineHealth,
+	/**  ms since 1970; asking before it gives the same. */
+	nextMs: number | null,
+};
+
+export type HistoryReading_Serialize = {
+	/**  The last one that came through, however old. */
+	value: HistoryDay | null,
+	/**  ms since 1970; 0 never. */
+	updatedMs: number | null,
+	health: OnlineHealth,
+	/**  ms since 1970; asking before it gives the same. */
+	nextMs: number | null,
+};
 
 /**
  *  An icon dragged from one window is over the other (`window`), at `x`,
@@ -1264,6 +1851,72 @@ export type KeysTo =
  *  front: the UI puts keyboard focus where it says.
  */
 export type KeysToDock = KeysTo;
+
+/**  Whether an address the user typed can be followed. */
+export type LatencyFound = { result: "host"; host: string } | 
+/**  Not an address of a server. */
+{ result: "noAddress" } | 
+/**  No server has this name. */
+{ result: "notFound" } | 
+/**  It is there, but doesn't answer pings. */
+{ result: "silent" } | { result: "offline" };
+
+export type LatencyReading = LatencyReading_Serialize | LatencyReading_Deserialize;
+
+export type LatencyReading_Deserialize = {
+	/**  The last one that came through, however old. */
+	value?: LatencyTrend_Deserialize | null,
+	/**  ms since 1970; 0 never. */
+	updatedMs: number | null,
+	health: OnlineHealth,
+	/**  ms since 1970; asking before it gives the same. */
+	nextMs: number | null,
+};
+
+export type LatencyReading_Serialize = {
+	/**  The last one that came through, however old. */
+	value: LatencyTrend_Serialize | null,
+	/**  ms since 1970; 0 never. */
+	updatedMs: number | null,
+	health: OnlineHealth,
+	/**  ms since 1970; asking before it gives the same. */
+	nextMs: number | null,
+};
+
+export type LatencySample = LatencySample_Serialize | LatencySample_Deserialize;
+
+export type LatencySample_Deserialize = {
+	/**  ms since 1970. */
+	at: number | null,
+	/**  How long the answer took; `None` when none came. */
+	ms?: number | null,
+};
+
+export type LatencySample_Serialize = {
+	/**  ms since 1970. */
+	at: number | null,
+	/**  How long the answer took; `None` when none came. */
+	ms: number | null,
+};
+
+/**  The last five minutes of a server. */
+export type LatencyTrend = LatencyTrend_Serialize | LatencyTrend_Deserialize;
+
+/**  The last five minutes of a server. */
+export type LatencyTrend_Deserialize = {
+	/**  Oldest first. */
+	samples: LatencySample_Deserialize[],
+	/**  The name of the network this PC is on. */
+	network?: string | null,
+};
+
+/**  The last five minutes of a server. */
+export type LatencyTrend_Serialize = {
+	/**  Oldest first. */
+	samples: LatencySample_Serialize[],
+	/**  The name of the network this PC is on. */
+	network: string | null,
+};
 
 /**  Where a widget goes: the desktop at a size, or the dock. */
 export type LibraryPlace = "s" | "m" | "l" | "dock";
@@ -1708,6 +2361,154 @@ export type NudgeView_Serialize = {
 	/**  Or only keep the times, silently. */
 	sound: boolean,
 };
+
+/**  Where the connection stands: the widgets' Connect states. */
+export type ObsAccount = ObsAccount_Serialize | ObsAccount_Deserialize;
+
+/**  OBS was set up, or no longer is. */
+export type ObsAccountChanged = ObsAccountChanged_Serialize | ObsAccountChanged_Deserialize;
+
+/**  OBS was set up, or no longer is. */
+export type ObsAccountChanged_Deserialize = ObsAccount_Deserialize;
+
+/**  OBS was set up, or no longer is. */
+export type ObsAccountChanged_Serialize = ObsAccount_Serialize;
+
+/**  Where the connection stands: the widgets' Connect states. */
+export type ObsAccount_Deserialize = { state: "out"; failure?: ObsFailure | null } | { state: "asking" } | { state: "in" } | 
+/**  OBS no longer takes the password. */
+{ state: "ended" };
+
+/**  Where the connection stands: the widgets' Connect states. */
+export type ObsAccount_Serialize = { state: "out"; failure: ObsFailure | null } | { state: "asking" } | { state: "in" } | 
+/**  OBS no longer takes the password. */
+{ state: "ended" };
+
+/**  A button on an OBS widget. */
+export type ObsAction = "endStream" | "pauseRecording" | "resumeRecording" | "stopRecording";
+
+/**  Why setting up didn't work. */
+export type ObsFailure = 
+/**  OBS isn't running, or its WebSocket server is off. */
+"notReached" | "password" | 
+/**  Windows didn't keep the password. */
+"notKept";
+
+export type ObsReading = ObsReading_Serialize | ObsReading_Deserialize;
+
+export type ObsReading_Deserialize = {
+	/**  The last one that came through, however old. */
+	value?: ObsStatus_Deserialize | null,
+	/**  ms since 1970; 0 never. */
+	updatedMs: number | null,
+	health: OnlineHealth,
+	/**  ms since 1970; asking before it gives the same. */
+	nextMs: number | null,
+};
+
+export type ObsReading_Serialize = {
+	/**  The last one that came through, however old. */
+	value: ObsStatus_Serialize | null,
+	/**  ms since 1970; 0 never. */
+	updatedMs: number | null,
+	health: OnlineHealth,
+	/**  ms since 1970; asking before it gives the same. */
+	nextMs: number | null,
+};
+
+export type ObsRecording = ObsRecording_Serialize | ObsRecording_Deserialize;
+
+export type ObsRecording_Deserialize = {
+	/**  The start, had it never paused. */
+	startedMs: number | null,
+	durationMs: number | null,
+	paused: boolean,
+	bytes: number | null,
+	freeBytes?: number | null,
+	/**  The size of the disk it goes to. */
+	diskBytes?: number | null,
+};
+
+export type ObsRecording_Serialize = {
+	/**  The start, had it never paused. */
+	startedMs: number | null,
+	durationMs: number | null,
+	paused: boolean,
+	bytes: number | null,
+	freeBytes: number | null,
+	/**  The size of the disk it goes to. */
+	diskBytes: number | null,
+};
+
+/**  OBS now. */
+export type ObsStatus = ObsStatus_Serialize | ObsStatus_Deserialize;
+
+/**  OBS now. */
+export type ObsStatus_Deserialize = {
+	stream?: ObsStream | null,
+	recording?: ObsRecording_Deserialize | null,
+	/**  The scene that is on. */
+	scene?: string | null,
+	/**  "1080p 60". */
+	video?: string | null,
+	/**  The bitrate it is set to; only in OBS' simple output mode. */
+	targetKbps?: number | null,
+	/**  "NVENC". */
+	encoder?: string | null,
+	/**  "MKV". */
+	format?: string | null,
+	/**  The letter of the disk recordings go to. */
+	disk?: string | null,
+};
+
+/**  OBS now. */
+export type ObsStatus_Serialize = {
+	stream: ObsStream | null,
+	recording: ObsRecording_Serialize | null,
+	/**  The scene that is on. */
+	scene: string | null,
+	/**  "1080p 60". */
+	video: string | null,
+	/**  The bitrate it is set to; only in OBS' simple output mode. */
+	targetKbps: number | null,
+	/**  "NVENC". */
+	encoder: string | null,
+	/**  "MKV". */
+	format: string | null,
+	/**  The letter of the disk recordings go to. */
+	disk: string | null,
+};
+
+export type ObsStream = {
+	startedMs: number | null,
+	reconnecting: boolean,
+	kbps: number,
+	/**  Every 10 seconds over the last 10 minutes, as far as was seen. */
+	curve: number[],
+	/**  Frames the network, the encoder and the drawing were too slow for. */
+	network: number,
+	encoder: number,
+	render: number,
+	frames: number,
+	/**  The network's in each of the last 30 minutes, this one last. */
+	drops: number[],
+	/**  The share of the last minute's frames it dropped, 0 to 1. */
+	lately: number | null,
+	fps: number,
+};
+
+/**  How the last try for a reading went. */
+export type OnlineHealth = 
+/**  The first is on its way. */
+"waiting" | "good" | 
+/**  The service wasn't reached. */
+"offline" | 
+/**  It asked for fewer requests. */
+"limited" | 
+/**  It had a problem, or its answer didn't read. */
+"refused" | 
+/**  It has no such thing, or doesn't let this account see it. */
+"missing" | "signedOut";
 
 /**  A playback device in the Control Center's list. */
 export type OutputView = {
@@ -2430,6 +3231,14 @@ export type WeatherHour_Deserialize = {
 	rainMm: number | null,
 	/**  Chance of rain, 0 to 100, when MET gives one. */
 	chance?: number | null,
+	/**  m/s, the hour's mean. */
+	wind?: number | null,
+	/**  m/s. MET seldom gives gusts outside the Nordic countries. */
+	gust?: number | null,
+	/**  Where the wind comes from: degrees clockwise from north. */
+	windFrom?: number | null,
+	/**  The UV index under a clear sky. */
+	uv?: number | null,
 };
 
 /**  One hour of MET Norway's forecast. Temperatures in °C. */
@@ -2443,6 +3252,14 @@ export type WeatherHour_Serialize = {
 	rainMm: number | null,
 	/**  Chance of rain, 0 to 100, when MET gives one. */
 	chance: number | null,
+	/**  m/s, the hour's mean. */
+	wind: number | null,
+	/**  m/s. MET seldom gives gusts outside the Nordic countries. */
+	gust: number | null,
+	/**  Where the wind comes from: degrees clockwise from north. */
+	windFrom: number | null,
+	/**  The UV index under a clear sky. */
+	uv: number | null,
 };
 
 /**  A place's forecast, and how to show it. */
@@ -2456,6 +3273,8 @@ export type WeatherView_Deserialize = {
 	updatedMs: number | null,
 	hours: WeatherHour_Deserialize[],
 	blocks: WeatherBlock_Deserialize[],
+	/**  Wind in miles an hour (the US and the UK), or else in km/h. */
+	mph: boolean,
 };
 
 /**  A place's forecast, and how to show it. */
@@ -2466,10 +3285,12 @@ export type WeatherView_Serialize = {
 	updatedMs: number | null,
 	hours: WeatherHour_Serialize[],
 	blocks: WeatherBlock_Serialize[],
+	/**  Wind in miles an hour (the US and the UK), or else in km/h. */
+	mph: boolean,
 };
 
 /**  A widget kind, as the UI sees it. */
-export type WidgetKind = "date" | "analogClock" | "weekNumber" | "memory" | "cpu" | "battery" | "keepAwake" | "stopwatch" | "recycleBin" | "nowPlaying" | "focus" | "weather" | "nextEvent" | "timer" | "worldClock" | "calculator" | "unitConverter" | "clock" | "alarm" | "sun" | "timeUntil" | "timeZones" | "trip" | "todos" | "quickNote" | "stickyNote" | "holidays" | "breakReminder" | "water" | "standUp" | "breathing" | "eyeRest" | "jsonFormatter" | "base64" | "uuid" | "colourPicker" | "colourCodes" | "palette" | "contrastChecker" | "brightness" | "warmScreen" | "uptime" | "networkSpeed" | "wifi" | "bluetooth" | "headphoneBattery" | "controllerBattery";
+export type WidgetKind = "date" | "analogClock" | "weekNumber" | "memory" | "cpu" | "battery" | "keepAwake" | "stopwatch" | "recycleBin" | "nowPlaying" | "focus" | "weather" | "nextEvent" | "timer" | "worldClock" | "calculator" | "unitConverter" | "clock" | "alarm" | "sun" | "timeUntil" | "timeZones" | "trip" | "todos" | "quickNote" | "stickyNote" | "holidays" | "breakReminder" | "water" | "standUp" | "breathing" | "eyeRest" | "jsonFormatter" | "base64" | "uuid" | "colourPicker" | "colourCodes" | "palette" | "contrastChecker" | "brightness" | "warmScreen" | "uptime" | "networkSpeed" | "wifi" | "bluetooth" | "headphoneBattery" | "controllerBattery" | "githubStreak" | "githubPulls" | "githubChecks" | "githubStars" | "liveTimer" | "bitrate" | "droppedFrames" | "recording" | "hourlyForecast" | "fiveDayForecast" | "uvIndex" | "wind" | "exchangeRates" | "currencyConverter" | "headlines" | "rssFeed" | "readLater" | "calendarToday" | "weekAgenda" | "joinMeeting" | "onThisDay" | "latency" | "buildStatus";
 
 /**  A widget size: S 164 x 164, M 344 x 164, L 344 x 344 (DIP). */
 export type WidgetSize = "S" | "M" | "L";
