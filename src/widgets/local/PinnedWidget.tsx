@@ -19,7 +19,7 @@ interface PinnedWidgetProps {
 
 /** "edited 18:30", "42 items". */
 function pinState(calendar: CalendarView, file: FileEntry, now: number): string {
-  return file.gone ? "not found" : file.items === null ? `edited ${dayOrTime(calendar, file.at, now)}` : file.items === 1 ? "1 item" : `${String(file.items)} items`;
+  return file.gone ? "not found" : file.items === null ? `edited ${dayOrTime(calendar, file.at, now).replace(/^Yesterday$/, "yesterday")}` : file.items === 1 ? "1 item" : `${String(file.items)} items`;
 }
 
 /** Pinned files (Figma 212:1043): the files and folders the user put here, a press away. */

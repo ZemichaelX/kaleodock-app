@@ -21,7 +21,7 @@ interface FileRowProps {
 export function FileRow({ file, name, words, rest, tile, does = "Open", onPress, children }: FileRowProps) {
   const said = rest === undefined ? words : `${words}, ${rest}`;
   return (
-    <li className="kl-file" data-tile={tile ? "" : undefined} data-gone={file.gone ? "" : undefined}>
+    <li className="kl-file" aria-label={`${name}, ${said}`} data-tile={tile ? "" : undefined} data-gone={file.gone ? "" : undefined}>
       <button type="button" className="kl-plain" aria-label={`${does} ${name}. ${said}`} title={file.name} disabled={file.gone} onClick={onPress}>
         {tile ? (
           <span className="kl-file-tile">

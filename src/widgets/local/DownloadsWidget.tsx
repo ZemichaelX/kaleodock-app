@@ -93,7 +93,7 @@ export function DownloadsWidget({ size, calendar, core, downloads: fixed }: Down
       </Head>
       <span className="kl-scroll kl-downloads" role="list">
         {downloads.map((one) => (
-          <span key={one.id} role="listitem" className="kl-download">
+          <span key={one.id} role="listitem" className="kl-download" aria-label={`${one.name}, ${one.fresh ? "install" : "update"}. ${downloadWords(locale, one)}`}>
             <Art core={core} id={one.id} wide={44} high={44} />
             <span className="kl-stack">
               <span className="kl-between">

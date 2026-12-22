@@ -3453,6 +3453,7 @@ button.kl-swatch:focus-visible {
   flex: none;
   align-items: center;
   align-self: flex-start;
+  width: fit-content;
   height: 18px;
   padding: 0 6px;
   border-radius: var(--kd-radius-inner-s);

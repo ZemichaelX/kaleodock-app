@@ -225,6 +225,7 @@ describe("Pinned files", () => {
     expect(text()).toContain("Pictures, 42 items");
     expect(screen.getByRole<HTMLButtonElement>("button", { name: "Open Lost.pdf. Documents, not found" }).disabled).toBe(true);
     await press("Open Style guide.docx. Documents, edited Wed");
+    expect(screen.getByRole("listitem", { name: "Style guide.docx, Documents, edited Wed" })).toBeTruthy();
     expect(from.open).toHaveBeenCalledWith("C:\\Style guide.docx");
     await press("Unpin Lost.pdf");
     expect(from.unpin).toHaveBeenCalledWith("C:\\Lost.pdf");

@@ -233,12 +233,14 @@ describe("Download queue", () => {
   });
 
   it("follows the download", async () => {
+    // Off the beat the readings keep, or the second one comes at once.
+    vi.setSystemTime(Date.now() + 500);
     let had = 1000;
     const readDownloads = vi.fn(() => Promise.resolve([download("Northbound", { runs: true, had: (had += 1000) * MB, wanted: 10_000 * MB })]));
     render(<DownloadsWidget size="S" calendar={calendar} core={{ readDownloads }} />);
     await settle();
     expect(screen.getByText("20")).toBeTruthy();
-    await settle(2_100);
+    await settle(1_600);
     expect(screen.getByText("30")).toBeTruthy();
   });
 

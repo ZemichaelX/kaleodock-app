@@ -34,7 +34,7 @@ function Rows({ apps }: { apps: readonly AppTime[] }) {
   return (
     <span className="kl-times" role="list">
       {apps.slice(0, 4).map((app) => (
-        <span key={app.id} role="listitem">
+        <span key={app.id} role="listitem" aria-label={`${app.name}, ${hoursText(app.ms)}`}>
           <span className="kd-w-label kl-ink kl-cut" title={app.name}>
             {app.name}
           </span>
