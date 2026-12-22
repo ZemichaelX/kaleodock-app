@@ -265,7 +265,7 @@ jobs:
       - name: Logs
         if: always()
         shell: pwsh
-        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 80 }
+        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 80 }; ./scripts/ci/exit-check.ps1
       - name: UI stalls (fails on any over 1 s)
         if: always()
         shell: pwsh
@@ -312,7 +312,7 @@ jobs:
       - name: Logs
         if: always()
         shell: pwsh
-        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 80 }
+        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 80 }; ./scripts/ci/exit-check.ps1
       - name: UI stalls (fails on any over 1 s)
         if: always()
         shell: pwsh
@@ -383,7 +383,7 @@ jobs:
       - name: Logs
         if: always()
         shell: pwsh
-        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 120 }
+        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 120 }; ./scripts/ci/exit-check.ps1
       - name: UI stalls (fails on any over 1 s)
         if: always()
         shell: pwsh
@@ -429,7 +429,7 @@ jobs:
       - name: Logs
         if: always()
         shell: pwsh
-        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 120 }
+        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 120 }; ./scripts/ci/exit-check.ps1
       - name: UI stalls (fails on any over 1 s)
         if: always()
         shell: pwsh
@@ -469,7 +469,7 @@ jobs:
       - name: Logs
         if: always()
         shell: pwsh
-        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 80 }
+        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 80 }; ./scripts/ci/exit-check.ps1
       - name: UI stalls (fails on any over 1 s)
         if: always()
         shell: pwsh
@@ -506,7 +506,7 @@ jobs:
       - name: Logs
         if: always()
         shell: pwsh
-        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 120 }
+        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 120 }; ./scripts/ci/exit-check.ps1
       - name: UI stalls (fails on any over 1 s)
         if: always()
         shell: pwsh
@@ -546,7 +546,7 @@ jobs:
       - name: Logs
         if: always()
         shell: pwsh
-        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 120 }
+        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 120 }; ./scripts/ci/exit-check.ps1
       - name: UI stalls (fails on any over 1 s)
         if: always()
         shell: pwsh
@@ -752,7 +752,7 @@ jobs:
       - name: Logs
         if: always()
         shell: pwsh
-        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 120 }
+        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 120 }; ./scripts/ci/exit-check.ps1
       - name: UI stalls (fails on any over 1 s)
         if: always()
         shell: pwsh
@@ -815,7 +815,7 @@ jobs:
       - name: Logs
         if: always()
         shell: pwsh
-        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 200 }
+        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 200 }; ./scripts/ci/exit-check.ps1
       - name: UI stalls (fails on any over 1 s)
         if: always()
         shell: pwsh
@@ -869,7 +869,7 @@ jobs:
       - name: Logs
         if: always()
         shell: pwsh
-        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 120 }
+        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 120 }; ./scripts/ci/exit-check.ps1
       - name: UI stalls (fails on any over 1 s)
         if: always()
         shell: pwsh
@@ -1019,7 +1019,7 @@ jobs:
       - name: Logs
         if: always()
         shell: pwsh
-        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 200 }
+        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 200 }; ./scripts/ci/exit-check.ps1
       - name: UI stalls (fails on any over 1 s)
         if: always()
         shell: pwsh
@@ -1057,7 +1057,7 @@ jobs:
       - name: Logs
         if: always()
         shell: pwsh
-        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 200 }
+        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 200 }; ./scripts/ci/exit-check.ps1
 
   corners:
     name: Glitch watcher, popup corners (catches them on 444f364, none on this build)
@@ -1110,7 +1110,7 @@ jobs:
       - name: Logs
         if: always()
         shell: pwsh
-        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 120 }
+        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 120 }; ./scripts/ci/exit-check.ps1
       - name: UI stalls (fails on any over 1 s)
         if: always()
         shell: pwsh
@@ -1191,7 +1191,7 @@ jobs:
       - name: Logs
         if: always()
         shell: pwsh
-        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 60 }
+        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 60 }; ./scripts/ci/exit-check.ps1
       - name: UI stalls (fails on any over 1 s)
         if: always()
         shell: pwsh

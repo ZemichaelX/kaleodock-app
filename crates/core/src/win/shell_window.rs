@@ -79,6 +79,12 @@ pub enum ShellEvent {
     /// The display went on (`true`, dimmed included) or off (see
     /// [`watch_screen`]).
     Display(bool),
+    /// Posted by the app's quit when the event loop hasn't ended: the exit
+    /// runs here instead. The window's messages still come while the loop
+    /// is held in a wait (a web view being made pumps them), and this hook
+    /// runs before the window library's own handler. Handled synchronously,
+    /// as [`Self::SessionEnding`]: the process ends once it returns.
+    QuitNow,
 }
 
 impl ShellEvent {
@@ -99,6 +105,7 @@ impl ShellEvent {
             Self::Locked(true) => 13,
             Self::Display(false) => 14,
             Self::Display(true) => 15,
+            Self::QuitNow => 16,
         }
     }
 
@@ -119,6 +126,7 @@ impl ShellEvent {
             13 => Self::Locked(true),
             14 => Self::Display(false),
             15 => Self::Display(true),
+            16 => Self::QuitNow,
             _ => return None,
         })
     }
