@@ -13,6 +13,7 @@ import { BreakWidget } from "./BreakWidget";
 import { BreathWidget } from "./BreathWidget";
 import { BrightnessWidget } from "./BrightnessWidget";
 import { CalculatorWidget } from "./CalculatorWidget";
+import { batteryLog } from "./capacity";
 import { ClockWidget } from "./ClockWidget";
 import { CodesWidget } from "./CodesWidget";
 import { ColourWidget } from "./ColourWidget";
@@ -73,6 +74,8 @@ interface LocalWidget {
   Face: (props: FaceProps) => ReactNode;
   /** The prefix its settings are kept under. */
   keeps?: string;
+  /** The prefix of what all of its kind keep together: gone with the last one. */
+  shares?: string;
 }
 
 /** Every local widget in this folder, by its kind (kaleo-core widgets.rs `WidgetKind`). */
@@ -247,6 +250,7 @@ export const LOCAL = {
   batteryHealth: {
     name: "Battery health",
     Face: ({ id, size, calendar, core }) => <BatteryHealthWidget id={id} size={size} calendar={calendar} core={core} />,
+    shares: batteryLog.prefix,
   },
 } satisfies Record<LocalKind, LocalWidget>;
 
@@ -260,7 +264,9 @@ export function LocalFace({ kind, ...face }: FaceProps & { kind: LocalKind }) {
 
 /** Forgets what removed widgets kept, so a new widget given an old id starts fresh. */
 export function pruneLocal(items: readonly { id: number; kind: string }[]): void {
-  for (const [kind, { keeps }] of Object.entries<LocalWidget>(LOCAL)) {
-    if (keeps !== undefined) prune(keeps, items.filter((item) => item.kind === kind).map((item) => item.id));
+  for (const [kind, { keeps, shares }] of Object.entries<LocalWidget>(LOCAL)) {
+    const ids = items.filter((item) => item.kind === kind).map((item) => item.id);
+    if (keeps !== undefined) prune(keeps, ids);
+    if (shares !== undefined && ids.length === 0) prune(shares, []);
   }
 }

@@ -12,7 +12,8 @@ import { clockText, coolingOf, isHot, memoryText } from "./gpu";
 import { GpuHeatWidget } from "./GpuHeatWidget";
 import { GpuWidget } from "./GpuWidget";
 import { megaText, shareText } from "./sizes";
-import { load } from "./store";
+import { pruneLocal } from "./registry";
+import { load, save } from "./store";
 import type { LocalKind } from "./tiles";
 import { LocalTile } from "./tiles";
 
@@ -234,6 +235,17 @@ describe("Battery health", () => {
     await settle();
     expect(load(batteryLog, 0)).toMatchObject([{ health: 91 }]);
     expect(screen.getByText("A chart of its health starts here after a week.")).toBeTruthy();
+  });
+
+  it("keeps its notes until the last Battery health widget goes", () => {
+    save(batteryLog, 0, [{ at: NOW, health: 91 }]);
+    pruneLocal([
+      { id: 3, kind: "gpu" },
+      { id: 4, kind: "batteryHealth" },
+    ]);
+    expect(load(batteryLog, 0)).toHaveLength(1);
+    pruneLocal([{ id: 3, kind: "gpu" }]);
+    expect(load(batteryLog, 0)).toEqual([]);
   });
 
   it("notes nothing from the library's made-up battery", async () => {
