@@ -73,6 +73,9 @@ pub struct Folder {
     handle: HANDLE,
     told: Signal,
     slot: Box<Slot>,
+    /// Whether Windows took the last question. If it refused, no answer will
+    /// ever come, and nobody may wait for one.
+    asked: windows::core::Result<()>,
     /// The old name of a file whose new one is still to come.
     renamed: Option<PathBuf>,
 }
@@ -101,13 +104,15 @@ impl Folder {
                 call: OVERLAPPED::default(),
                 room: vec![0; ROOM],
             }),
+            asked: Ok(()),
             renamed: None,
         };
-        folder.ask()?;
+        folder.ask();
+        folder.asked.clone()?;
         Ok(folder)
     }
 
-    fn ask(&mut self) -> windows::core::Result<()> {
+    fn ask(&mut self) {
         self.told.reset();
         self.slot.call = OVERLAPPED {
             hEvent: self.told.0,
@@ -115,7 +120,7 @@ impl Folder {
         };
         // SAFETY: the slot is on the heap and stays there until the call
         // ended: `take` waits for it, and so does the drop.
-        unsafe {
+        self.asked = unsafe {
             ReadDirectoryChangesW(
                 self.handle,
                 self.slot.room.as_mut_ptr().cast::<c_void>(),
@@ -128,12 +133,17 @@ impl Folder {
                 Some(&raw mut self.slot.call),
                 None,
             )
+        };
+        if self.asked.is_err() {
+            // The folder is gone: the next `take` says so.
+            self.told.set();
         }
     }
 
     /// What Windows told, and waits for more. None when there was too much
     /// to tell; an error when the folder is gone.
     pub fn take(&mut self) -> windows::core::Result<Option<Vec<Change>>> {
+        self.asked.clone()?;
         let mut length = 0;
         // SAFETY: the call that `ask` made, which has ended.
         unsafe {
@@ -151,7 +161,7 @@ impl Folder {
             .take((length as usize).div_ceil(4))
             .flat_map(|four| four.to_le_bytes())
             .collect();
-        self.ask()?;
+        self.ask();
         Ok((length > 0).then(|| self.changes(&bytes)))
     }
 
@@ -183,18 +193,20 @@ impl Folder {
 
 impl Drop for Folder {
     fn drop(&mut self) {
-        // SAFETY: the call `ask` made, if it still runs.
-        let _ = unsafe { CancelIoEx(self.handle, Some(&raw const self.slot.call)) };
-        let mut length = 0;
-        // SAFETY: waits until Windows is done with the slot.
-        let _ = unsafe {
-            GetOverlappedResult(
-                self.handle,
-                &raw const self.slot.call,
-                &raw mut length,
-                true,
-            )
-        };
+        if self.asked.is_ok() {
+            // SAFETY: the call `ask` made, if it still runs.
+            let _ = unsafe { CancelIoEx(self.handle, Some(&raw const self.slot.call)) };
+            let mut length = 0;
+            // SAFETY: waits until Windows is done with the slot.
+            let _ = unsafe {
+                GetOverlappedResult(
+                    self.handle,
+                    &raw const self.slot.call,
+                    &raw mut length,
+                    true,
+                )
+            };
+        }
         // SAFETY: opened by `open`, closed once.
         let _ = unsafe { CloseHandle(self.handle) };
     }
@@ -251,7 +263,8 @@ pub fn wait(
         .chain(folders.iter().map(|folder| folder.told.0))
         .collect();
     let time = time.map_or(INFINITE, |time| {
-        u32::try_from(time.as_millis()).unwrap_or(INFINITE - 1)
+        // Up, not down: less than a millisecond isn't no time at all.
+        u32::try_from(time.as_nanos().div_ceil(1_000_000)).unwrap_or(INFINITE - 1)
     });
     // SAFETY: live events, fewer than Windows' most (`FOLDERS`).
     let WAIT_EVENT(woken) = unsafe { WaitForMultipleObjects(&events, false, time) };

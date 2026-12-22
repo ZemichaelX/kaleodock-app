@@ -450,8 +450,20 @@ mod on_windows {
             // Closes it and opens it again, all the time. None may fail.
             "again" => {
                 let end = Instant::now() + Duration::from_secs(4);
+                let mut times = 0;
                 while Instant::now() < end {
-                    open(path).write_all(&[7; 1000]).unwrap();
+                    let mut how = OpenOptions::new();
+                    how.write(true).create(true).append(true);
+                    std::os::windows::fs::OpenOptionsExt::share_mode(&mut how, 1);
+                    let wrote = how
+                        .open(path)
+                        .and_then(|mut file| file.write_all(&[7; 1000]));
+                    if let Err(err) = wrote {
+                        // Past the test program's own catching of what is said.
+                        let _ = writeln!(std::io::stderr(), "writer: after {times}: {err}");
+                        std::process::exit(3);
+                    }
+                    times += 1;
                 }
             }
             _ => unreachable!("an unknown writer"),
@@ -478,7 +490,8 @@ mod on_windows {
         tracker: Tracker,
         /// Every state a file was in, once each.
         states: Vec<(PathBuf, State)>,
-        wakes: usize,
+        /// What woke it, and how long before the end of the time.
+        wakes: Vec<(Woken, Duration)>,
     }
 
     impl Watch {
@@ -488,7 +501,7 @@ mod on_windows {
                 open: vec![Folder::open(dir).unwrap()],
                 tracker: Tracker::default(),
                 states: Vec::new(),
-                wakes: 0,
+                wakes: Vec::new(),
             }
         }
 
@@ -511,7 +524,6 @@ mod on_windows {
                 });
                 let time = due.map_or(left, |due| due.min(left));
                 let woken = wait(&self.signal, &self.open, Some(time)).unwrap();
-                self.wakes += 1;
                 turn(
                     &mut self.tracker,
                     &mut self.open,
@@ -519,6 +531,8 @@ mod on_windows {
                     &busy::Windows,
                     ring::now(),
                 );
+                let left = end.saturating_duration_since(Instant::now());
+                self.wakes.push((woken, left));
             }
         }
 
@@ -529,6 +543,17 @@ mod on_windows {
 
     fn done(shown: &[Shown]) -> bool {
         shown.first().is_some_and(|one| one.state == State::Done)
+    }
+
+    #[test]
+    fn what_windows_will_not_watch_is_let_go_of_at_once() {
+        let dir = tempfile::tempdir().unwrap();
+        // A folder may be a file by now: it opens, and can't be watched.
+        let path = dir.path().join("Videos");
+        fs::write(&path, "").unwrap();
+        let (say, hear) = std::sync::mpsc::channel();
+        std::thread::spawn(move || say.send(Folder::open(&path).is_err()));
+        assert_eq!(hear.recv_timeout(Duration::from_secs(10)), Ok(true));
     }
 
     #[test]
@@ -549,11 +574,12 @@ mod on_windows {
         assert!(child.wait().unwrap().success());
         assert_eq!(watch.states(), [State::Writing, State::Done]);
         assert_eq!(shown.first().unwrap().bytes, 100 * MB as u64);
-        // Done, and nothing wakes it any more.
+        // Done, and nothing wakes it any more but the end of the time.
         watch.until(1, |_| false);
-        watch.wakes = 0;
+        assert_eq!(watch.tracker.next_due(), None);
+        watch.wakes.clear();
         watch.until(3, |_| false);
-        assert!(watch.wakes <= 1, "{} wakes with nothing to do", watch.wakes);
+        assert!(watch.wakes.len() <= 1, "{:?}", watch.wakes);
     }
 
     #[test]
@@ -635,12 +661,15 @@ mod on_windows {
         let path = dir.path().join("a.mp4");
         let mut child = writer("again", &path);
         let mut held = 0;
+        let mut unsaid = None;
         while child.try_wait().unwrap().is_none() {
             busy::Windows.stat(&path);
+            unsaid = busy::holders(&path).err().or(unsaid);
             held += u32::from(busy::Windows.held(&path) != Held::Free);
         }
         // The writer says so if one opening failed.
-        assert!(child.wait().unwrap().success());
+        let ended = child.wait().unwrap();
+        assert!(ended.success(), "{ended}, Restart Manager: {unsaid:?}");
         assert!(held > 0, "it was never seen open");
         let end = Instant::now() + Duration::from_secs(5);
         while busy::Windows.held(&path) != Held::Free {

@@ -10,10 +10,11 @@ use std::fs::OpenOptions;
 use std::os::windows::ffi::OsStrExt;
 use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use tracing::debug;
 use windows::Win32::Foundation::{
-    CloseHandle, ERROR_MORE_DATA, ERROR_SHARING_VIOLATION, WIN32_ERROR,
+    CloseHandle, ERROR_FILE_NOT_FOUND, ERROR_MORE_DATA, ERROR_SHARING_VIOLATION, WIN32_ERROR,
 };
 use windows::Win32::Storage::FileSystem::{
     FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_SYSTEM,
@@ -32,6 +33,9 @@ use windows::core::{PCWSTR, PWSTR};
 use super::tracker::{Eyes, Held, Stat};
 
 pub struct Windows;
+
+/// Written this shortly ago, a file is still at work: nothing opens it.
+const AT_WORK: Duration = Duration::from_secs(2);
 
 impl Eyes for Windows {
     fn stat(&self, path: &Path) -> Option<Stat> {
@@ -62,7 +66,13 @@ impl Eyes for Windows {
             Err(err) => {
                 // Never the path: it is the user's.
                 debug!(?err, "export progress: Restart Manager didn't say");
-                tried(path)
+                match std::fs::metadata(path).and_then(|data| data.modified()) {
+                    Ok(at) if at.elapsed().is_ok_and(|since| since >= AT_WORK) => tried(path),
+                    // An app that closes it and opens it again must not find
+                    // it taken; it is asked about again in a second.
+                    Ok(_) => Held::By(Vec::new()),
+                    Err(_) => Held::Free,
+                }
             }
         }
     }
@@ -100,7 +110,10 @@ impl OrError for WIN32_ERROR {
 }
 
 /// The processes that have the file open.
-fn holders(path: &Path) -> Result<Vec<u32>, WIN32_ERROR> {
+pub(super) fn holders(path: &Path) -> Result<Vec<u32>, WIN32_ERROR> {
+    if !path.exists() {
+        return Err(ERROR_FILE_NOT_FOUND);
+    }
     let session = Session::start()?;
     let name: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
     let names = [PCWSTR(name.as_ptr())];
@@ -165,7 +178,8 @@ fn program(pid: u32) -> String {
 
 /// Only where Restart Manager fails: opens the file for a moment as someone
 /// who minds a writer, which Windows refuses while there is one. Nothing is
-/// read, and it is closed at once.
+/// read, and it is closed at once. The app could not open it in that moment,
+/// so this is for a file that is not being written.
 fn tried(path: &Path) -> Held {
     let opened = OpenOptions::new()
         .read(true)

@@ -149,7 +149,11 @@ impl Logs {
             } else if path.extension().is_some_and(|end| end == "jsonl")
                 && meta.modified().is_ok_and(|changed| changed >= oldest)
             {
-                self.log(&path, meta.len());
+                // Windows' listing is behind for a log that is still open.
+                self.log(
+                    &path,
+                    fs::metadata(&path).map_or(meta.len(), |now| now.len()),
+                );
             }
         }
     }
