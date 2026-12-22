@@ -97,6 +97,11 @@ enum Keys {
     Panel,
 }
 
+/// The measurement build's stand-in for a page that hangs: the page's word
+/// about the pointer is not heard (`bench_deaf`).
+#[cfg(feature = "bench")]
+static DEAF: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// What the window does with the pointer.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 enum Reach {
@@ -225,6 +230,10 @@ pub fn watch_pointer(sensor: Box<dyn Sensor>, came: fn(&AppHandle, bool)) {
 )]
 pub fn hit(parts: Vec<Part>, inside: bool) {
     let at = popup::pointer();
+    #[cfg(feature = "bench")]
+    if DEAF.load(std::sync::atomic::Ordering::Relaxed) {
+        return;
+    }
     let Some((app, hold)) = with(|state| {
         let app = state.app.clone()?;
         let (left, top, width, height) = state.frame?;
@@ -243,11 +252,15 @@ pub fn hit(parts: Vec<Part>, inside: bool) {
 /// the page is told, so it can open for a tap it did not see. Guarding the
 /// rest of the window, the pointer has left the surface: the window lets
 /// it through again at once, whatever the page is doing.
+///
+/// Returns whether the press belongs to what is under the Island's
+/// window: it came on the guard, so the sensor took a click meant for the
+/// window below, and passes it on now that nothing of ours is in the way.
 #[allow(
     dead_code,
     reason = "called by the island_hit command and the app's start-up, which the lead adds (docs/island-hover.md)"
 )]
-pub fn pointer_sensed(pressed: bool) {
+pub fn pointer_sensed(pressed: bool) -> bool {
     let at = popup::pointer();
     let Some((app, hold, sensed, came)) = with(|state| {
         let app = state.app.clone()?;
@@ -255,7 +268,7 @@ pub fn pointer_sensed(pressed: bool) {
         Some((app, hold, sensed, state.came))
     })
     .flatten() else {
-        return;
+        return false;
     };
     apply(&app, &hold);
     if sensed == Sensed::Came
@@ -263,6 +276,20 @@ pub fn pointer_sensed(pressed: bool) {
     {
         came(&app, pressed);
     }
+    pressed && sensed == Sensed::Left
+}
+
+/// The measurement build's stand-in for a page that hangs (`deaf`): from
+/// here on the page's word about the pointer is not heard, so only the
+/// core's own checks can let the pointer through again. CI proves they do
+/// (scripts/ci/island-pointer.ps1).
+#[cfg(feature = "bench")]
+pub fn bench_deaf(deaf: bool) {
+    info!(
+        deaf,
+        "island: bench, deaf to the page's word about the pointer"
+    );
+    DEAF.store(deaf, std::sync::atomic::Ordering::Relaxed);
 }
 
 /// The page began to load: at start, or again after a recycle sent it
@@ -322,11 +349,18 @@ fn apply(app: &AppHandle, hold: &Hold) {
         Hold::Watching(parts) | Hold::Taking(parts) => sensor.arm(parts),
         Hold::Through => sensor.disarm(),
     }
-    if reach != was
-        && let Some(window) = app.get_webview_window(LABEL)
-        && let Err(err) = window.set_ignore_cursor_events(reach == Reach::Through)
-    {
-        warn!(%err, ?reach, "island: the pointer was not handed over");
+    if reach != was {
+        // Rare (once as the pointer comes, once as it goes), and what CI
+        // reads to know the hand-over happened.
+        match reach {
+            Reach::Taking => info!("island: takes the pointer"),
+            Reach::Through => info!("island: lets the pointer through"),
+        }
+        if let Some(window) = app.get_webview_window(LABEL)
+            && let Err(err) = window.set_ignore_cursor_events(reach == Reach::Through)
+        {
+            warn!(%err, ?reach, "island: the pointer was not handed over");
+        }
     }
     with(|state| {
         state.sensor = Some(sensor);

@@ -852,6 +852,9 @@ function Test-UninstallWhileRunning([string]$Arguments) {
     $uninstaller = Join-Path $installDir 'uninstall.exe'
     # As if "Start with Windows" had been turned on.
     $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+    # A fresh runner profile may not have the Run key yet; Windows' own
+    # Settings creates it the same way when an app first asks to start.
+    if (-not (Test-Path $runKey)) { New-Item -Path $runKey -Force | Out-Null }
     Set-ItemProperty -Path $runKey -Name 'Kaleo Dock' -Value 'ci'
     Start-Process -FilePath $uninstaller -ArgumentList $Arguments -Wait
     Wait-Until -TimeoutMs 30000 -What 'app gone' -Condition { $run.Process.HasExited } | Out-Null

@@ -1,9 +1,8 @@
 import type { ReactNode } from "react";
-import { Component, useEffect, useMemo } from "react";
+import { Component, Suspense, useEffect, useMemo } from "react";
 import { DockWidgets } from "../dock/DockWidgets";
 import type { CalendarView, WidgetSize } from "../ipc/bindings";
 import "../tray/Tray.css";
-import { LOCAL, isLocal } from "../widgets/local/registry";
 import "../widgets/widgets.css";
 import type { LibraryCore, LibraryWidget, Place } from "./core";
 import { PREVIEW_ID, sampleCore, sampleDock } from "./sample";
@@ -31,9 +30,11 @@ class OrName extends Component<
 /**
  * Takes away what a widget saves just by being drawn (UUID keeps its first
  * one). Only where each widget has an entry of its own: what all of a kind
- * share, such as the to-dos, is the user's.
+ * share, such as the to-dos, is the user's. The registry holds every
+ * widget, so it is loaded here and not with the Settings window.
  */
-function forgetPreview(kind: string) {
+async function forgetPreview(kind: string) {
+  const { LOCAL, isLocal } = await import("../widgets/local/registry");
   if (!isLocal(kind)) return;
   const widget = LOCAL[kind];
   if (!("keeps" in widget)) return;
@@ -64,9 +65,9 @@ export function Preview({
   const { kind, name } = widget;
   const dock = useMemo(() => sampleDock(kind, calendar), [kind, calendar]);
   useEffect(() => {
-    forgetPreview(kind);
+    void forgetPreview(kind);
     return () => {
-      forgetPreview(kind);
+      void forgetPreview(kind);
     };
   }, [kind, place]);
   if (place === "dock") {
@@ -86,11 +87,15 @@ export function Preview({
       inert
     >
       <OrName key={`${kind}-${size}`} name={name}>
-        <Face
-          item={{ id: PREVIEW_ID, kind, size, x: 0, y: 0 }}
-          calendar={calendar}
-          core={sampleCore}
-        />
+        {/* The faces load when the first one is drawn; without this the
+            whole window would be empty until then. */}
+        <Suspense fallback={null}>
+          <Face
+            item={{ id: PREVIEW_ID, kind, size, x: 0, y: 0 }}
+            calendar={calendar}
+            core={sampleCore}
+          />
+        </Suspense>
       </OrName>
     </div>
   );
