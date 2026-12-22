@@ -58,8 +58,7 @@ import { worldStore, zonesStore } from "./places";
 import type { LocalKind } from "./tiles";
 
 export type { LocalKind } from "./tiles";
-// LocalTile: until DockWidgets.tsx takes it from tiles.tsx.
-export { LocalTile, isLocal } from "./tiles";
+export { isLocal } from "./tiles";
 
 export interface FaceProps {
   id: number;

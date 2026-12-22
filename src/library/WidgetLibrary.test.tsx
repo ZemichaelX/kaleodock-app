@@ -1,9 +1,11 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import { lazy } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { WidgetKind, WidgetView } from "../ipc/bindings";
 import { CpuWidget } from "../widgets/CpuWidget";
 import { FocusWidget } from "../widgets/FocusWidget";
 import { StopwatchWidget } from "../widgets/StopwatchWidget";
+import { LocalFace, isLocal } from "../widgets/local/registry";
 import { WeatherWidget } from "../widgets/WeatherWidget";
 import { noteOf } from "./catalogue";
 import type { LibraryCore, LibraryView, LibraryWidget } from "./core";
@@ -39,11 +41,46 @@ const widgets = [
   widget("timeUntil", "Time until", true),
   widget("timeZones", "Time zones", true),
   widget("trip", "Trip countdown", true),
+  widget("todos", "To-dos", true),
+  widget("quickNote", "Quick note", true),
+  widget("stickyNote", "Sticky note", true),
+  widget("holidays", "Holidays", true),
+  widget("breakReminder", "Break reminder", true),
+  widget("water", "Water", true),
+  widget("standUp", "Stand up", true),
+  widget("breathing", "Breathing", true),
+  widget("eyeRest", "Eye rest", true),
+  widget("jsonFormatter", "JSON formatter", true),
+  widget("base64", "Base64", true),
+  widget("uuid", "UUID", true),
+  widget("colourPicker", "Colour picker", true),
+  widget("colourCodes", "Colour codes", true),
+  widget("palette", "Palette", true),
+  widget("contrastChecker", "Contrast checker", true),
+  widget("brightness", "Brightness", true),
+  widget("warmScreen", "Warm screen", true),
+  widget("uptime", "Uptime", true),
+  widget("networkSpeed", "Network speed", true),
+  widget("wifi", "Wi-Fi", true),
+  widget("bluetooth", "Bluetooth", true),
+  widget("headphoneBattery", "Headphone battery", true),
+  widget("controllerBattery", "Controller battery", true),
 ];
 
 /** The faces that read something or keep something. */
 const Widget: LibraryCore["Face"] = ({ item, calendar, core }) => {
   const { id, size } = item;
+  if (isLocal(item.kind)) {
+    return (
+      <LocalFace
+        kind={item.kind}
+        id={id}
+        size={size}
+        calendar={calendar}
+        core={core.local}
+      />
+    );
+  }
   switch (item.kind) {
     case "cpu":
       return <CpuWidget size={size} locale="en-GB" read={core.readCpu} />;
@@ -132,7 +169,18 @@ describe("Widget library", () => {
     const headings = screen
       .getAllByRole("heading", { level: 2 })
       .map((heading) => heading.textContent);
-    expect(headings).toEqual(["Time", "System", "Media", "Weather", "Utilities"]);
+    expect(headings).toEqual([
+      "Time",
+      "Notes",
+      "Health",
+      "System",
+      "Connections",
+      "Media",
+      "Weather",
+      "Utilities",
+      "Colour",
+      "Developer",
+    ]);
     expect(document.querySelectorAll(".kd-lib-pick")).toHaveLength(widgets.length);
     expect(document.querySelectorAll(".kd-lib-preview[inert]")).toHaveLength(widgets.length);
   });
@@ -260,13 +308,38 @@ describe("Widget library", () => {
     log.mockRestore();
   });
 
+  it("stays in sight while the widgets' drawings load", async () => {
+    // As the app does it: src/ipc/core.ts loads them on demand.
+    let loaded: (face: { default: LibraryCore["Face"] }) => void = () => undefined;
+    const Face = lazy(
+      () =>
+        new Promise<{ default: LibraryCore["Face"] }>((resolve) => {
+          loaded = resolve;
+        }),
+    );
+    await open(libraryOf([], [], widgets.slice(0, 2)), Face);
+    expect(screen.getByRole("searchbox")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Date" })).toBeTruthy();
+    loaded({ default: () => <i data-testid="drawn" /> });
+    expect(await screen.findAllByTestId("drawn")).toHaveLength(2);
+  });
+
   it("keeps nothing in the widgets' own storage", async () => {
+    // To-dos are shared by every widget of the kind, under the same id.
+    window.localStorage.setItem("kd.todos.0", "[]");
     await open();
+    expect(document.querySelectorAll(".kl").length).toBeGreaterThan(20);
     for (const { name } of widgets) {
       pick(name);
       await settle();
+      const dock = screen.queryByRole("radio", { name: "Dock" });
+      if (dock) fireEvent.click(dock);
+      await settle();
       pick("All widgets");
     }
-    expect(window.localStorage).toHaveLength(0);
+    await vi.waitFor(() => {
+      expect(Object.keys(window.localStorage)).toEqual(["kd.todos.0"]);
+    });
+    window.localStorage.clear();
   });
 });
