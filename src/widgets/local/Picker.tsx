@@ -84,6 +84,7 @@ export function Picker<T>({
             <button
               type="button"
               className="kl-choice kd-w-label"
+              aria-label={[choice.name, choice.detail].filter(Boolean).join(", ")}
               onClick={() => {
                 onPick(choice.value);
               }}

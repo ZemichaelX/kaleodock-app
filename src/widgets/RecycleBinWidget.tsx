@@ -214,7 +214,7 @@ function FileRow({
   when: string;
 }) {
   return (
-    <div className="kd-bin-file" role="listitem">
+    <div className="kd-bin-file" role="listitem" aria-label={`${file.name}, ${size}, ${when}`}>
       <Icon name={KIND_ICONS[file.kind]} size={16} />
       <span className="kd-bin-file-text">
         <span className="kd-w-title">{file.name}</span>
