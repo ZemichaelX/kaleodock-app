@@ -541,6 +541,25 @@ mod on_windows {
         }
     }
 
+    /// Fails a test that hangs, so that it can't hold up the others. The
+    /// longest takes about 20 seconds.
+    fn limited(test: impl FnOnce() + Send + 'static) {
+        let (say, hear) = std::sync::mpsc::channel();
+        let run = std::thread::spawn(move || {
+            test();
+            let _ = say.send(());
+        });
+        // A test that failed drops `say`, and its own words come out below.
+        let waited = hear.recv_timeout(Duration::from_secs(90));
+        assert!(
+            waited != Err(std::sync::mpsc::RecvTimeoutError::Timeout),
+            "it hangs: not over after 90 seconds"
+        );
+        if let Err(failure) = run.join() {
+            std::panic::resume_unwind(failure);
+        }
+    }
+
     fn done(shown: &[Shown]) -> bool {
         shown.first().is_some_and(|one| one.state == State::Done)
     }
@@ -558,144 +577,160 @@ mod on_windows {
 
     #[test]
     fn a_slow_writer_is_followed_to_its_end() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("Trailer.mp4");
-        let mut watch = Watch::on(dir.path());
-        let mut child = writer("slow", &path);
-        let shown = watch.until(20, |shown| {
-            shown.first().is_some_and(|one| one.bytes > 60 << 20)
+        limited(|| {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("Trailer.mp4");
+            let mut watch = Watch::on(dir.path());
+            let mut child = writer("slow", &path);
+            let shown = watch.until(20, |shown| {
+                shown.first().is_some_and(|one| one.bytes > 60 << 20)
+            });
+            let speed = shown.first().unwrap().speed.unwrap();
+            assert!(
+                (8 * MB as u64..40 * MB as u64).contains(&speed),
+                "{speed} bytes a second"
+            );
+            let shown = watch.until(20, done);
+            assert!(child.wait().unwrap().success());
+            assert_eq!(watch.states(), [State::Writing, State::Done]);
+            assert_eq!(shown.first().unwrap().bytes, 100 * MB as u64);
+            // Done, and nothing wakes it any more but the end of the time.
+            watch.until(1, |_| false);
+            assert_eq!(watch.tracker.next_due(), None);
+            watch.wakes.clear();
+            watch.until(3, |_| false);
+            assert!(watch.wakes.len() <= 1, "{:?}", watch.wakes);
         });
-        let speed = shown.first().unwrap().speed.unwrap();
-        assert!(
-            (8 * MB as u64..40 * MB as u64).contains(&speed),
-            "{speed} bytes a second"
-        );
-        let shown = watch.until(20, done);
-        assert!(child.wait().unwrap().success());
-        assert_eq!(watch.states(), [State::Writing, State::Done]);
-        assert_eq!(shown.first().unwrap().bytes, 100 * MB as u64);
-        // Done, and nothing wakes it any more but the end of the time.
-        watch.until(1, |_| false);
-        assert_eq!(watch.tracker.next_due(), None);
-        watch.wakes.clear();
-        watch.until(3, |_| false);
-        assert!(watch.wakes.len() <= 1, "{:?}", watch.wakes);
     }
 
     #[test]
     fn a_writer_that_waits_is_paused_and_goes_on() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut watch = Watch::on(dir.path());
-        let mut child = writer("pause", &dir.path().join("a.mp4"));
-        watch.until(40, done);
-        assert!(child.wait().unwrap().success());
-        assert_eq!(
-            watch.states(),
-            [State::Writing, State::Paused, State::Writing, State::Done]
-        );
+        limited(|| {
+            let dir = tempfile::tempdir().unwrap();
+            let mut watch = Watch::on(dir.path());
+            let mut child = writer("pause", &dir.path().join("a.mp4"));
+            watch.until(40, done);
+            assert!(child.wait().unwrap().success());
+            assert_eq!(
+                watch.states(),
+                [State::Writing, State::Paused, State::Writing, State::Done]
+            );
+        });
     }
 
     #[test]
     fn a_file_renamed_at_the_end_shows_under_its_real_name_only() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("a.mov");
-        let mut watch = Watch::on(dir.path());
-        let mut child = writer("rename", &path);
-        watch.until(20, done);
-        assert!(child.wait().unwrap().success());
-        assert!(watch.states.iter().all(|(seen, _)| *seen == path));
-        assert_eq!(watch.states.last(), Some(&(path, State::Done)));
+        limited(|| {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("a.mov");
+            let mut watch = Watch::on(dir.path());
+            let mut child = writer("rename", &path);
+            watch.until(20, done);
+            assert!(child.wait().unwrap().success());
+            assert!(watch.states.iter().all(|(seen, _)| *seen == path));
+            assert_eq!(watch.states.last(), Some(&(path, State::Done)));
+        });
     }
 
     #[test]
     fn a_browsers_download_never_shows() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("a.zip");
-        let mut watch = Watch::on(dir.path());
-        let mut child = writer("browser", &path);
-        watch.until(6, |_| false);
-        assert!(child.wait().unwrap().success());
-        assert!(path.exists() && watch.states.is_empty());
+        limited(|| {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("a.zip");
+            let mut watch = Watch::on(dir.path());
+            let mut child = writer("browser", &path);
+            watch.until(6, |_| false);
+            assert!(child.wait().unwrap().success());
+            assert!(path.exists() && watch.states.is_empty());
+        });
     }
 
     #[test]
     fn a_sync_apps_file_never_shows() {
-        let dir = tempfile::tempdir().unwrap();
-        let program = tempfile::tempdir().unwrap();
-        let program = program.path().join("Dropbox.exe");
-        fs::copy(std::env::current_exe().unwrap(), &program).unwrap();
-        let mut watch = Watch::on(dir.path());
-        let mut child = start(&program, "slow", &dir.path().join("a.mp4"));
-        watch.until(8, |_| false);
-        assert!(child.wait().unwrap().success());
-        assert_eq!(watch.states, []);
+        limited(|| {
+            let dir = tempfile::tempdir().unwrap();
+            let program = tempfile::tempdir().unwrap();
+            let program = program.path().join("Dropbox.exe");
+            fs::copy(std::env::current_exe().unwrap(), &program).unwrap();
+            let mut watch = Watch::on(dir.path());
+            let mut child = start(&program, "slow", &dir.path().join("a.mp4"));
+            watch.until(8, |_| false);
+            assert!(child.wait().unwrap().success());
+            assert_eq!(watch.states, []);
+        });
     }
 
     #[test]
     fn two_at_once_both_show_and_a_folder_may_go_meanwhile() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut watch = Watch::on(dir.path());
-        let mut first = writer("slow", &dir.path().join("a.mp4"));
-        std::thread::sleep(Duration::from_millis(1500));
-        let mut second = writer("slow", &dir.path().join("b.png"));
-        let shown = watch.until(20, |shown| shown.len() == 2);
-        assert_eq!(shown.first().unwrap().path, dir.path().join("b.png"));
-        first.kill().unwrap();
-        second.kill().unwrap();
-        first.wait().unwrap();
-        second.wait().unwrap();
-        fs::remove_dir_all(dir.path()).unwrap();
-        watch.until(5, <[Shown]>::is_empty);
-        // Windows says that the folder is gone, and it is let go of.
-        watch.until(5, |_| false);
-        assert!(watch.open.is_empty() && watch.tracker.shown().is_empty());
-        assert_eq!(
-            wait(&watch.signal, &watch.open, Some(Duration::ZERO)).unwrap(),
-            Woken::Time
-        );
+        limited(|| {
+            let dir = tempfile::tempdir().unwrap();
+            let mut watch = Watch::on(dir.path());
+            let mut first = writer("slow", &dir.path().join("a.mp4"));
+            std::thread::sleep(Duration::from_millis(1500));
+            let mut second = writer("slow", &dir.path().join("b.png"));
+            let shown = watch.until(20, |shown| shown.len() == 2);
+            assert_eq!(shown.first().unwrap().path, dir.path().join("b.png"));
+            first.kill().unwrap();
+            second.kill().unwrap();
+            first.wait().unwrap();
+            second.wait().unwrap();
+            fs::remove_dir_all(dir.path()).unwrap();
+            watch.until(5, <[Shown]>::is_empty);
+            // Windows says that the folder is gone, and it is let go of.
+            watch.until(5, |_| false);
+            assert!(watch.open.is_empty() && watch.tracker.shown().is_empty());
+            assert_eq!(
+                wait(&watch.signal, &watch.open, Some(Duration::ZERO)).unwrap(),
+                Woken::Time
+            );
+        });
     }
 
     #[test]
     fn asking_never_stops_a_writer_from_opening_its_file() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("a.mp4");
-        let mut child = writer("again", &path);
-        let mut held = 0;
-        let mut unsaid = None;
-        while child.try_wait().unwrap().is_none() {
-            busy::Windows.stat(&path);
-            unsaid = busy::holders(&path).err().or(unsaid);
-            held += u32::from(busy::Windows.held(&path) != Held::Free);
-        }
-        // The writer says so if one opening failed.
-        let ended = child.wait().unwrap();
-        assert!(ended.success(), "{ended}, Restart Manager: {unsaid:?}");
-        assert!(held > 0, "it was never seen open");
-        let end = Instant::now() + Duration::from_secs(5);
-        while busy::Windows.held(&path) != Held::Free {
-            assert!(Instant::now() < end, "the writer is gone, yet it is open");
-            std::thread::sleep(Duration::from_millis(100));
-        }
+        limited(|| {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("a.mp4");
+            let mut child = writer("again", &path);
+            let mut held = 0;
+            let mut unsaid = None;
+            while child.try_wait().unwrap().is_none() {
+                busy::Windows.stat(&path);
+                unsaid = busy::holders(&path).err().or(unsaid);
+                held += u32::from(busy::Windows.held(&path) != Held::Free);
+            }
+            // The writer says so if one opening failed.
+            let ended = child.wait().unwrap();
+            assert!(ended.success(), "{ended}, Restart Manager: {unsaid:?}");
+            assert!(held > 0, "it was never seen open");
+            let end = Instant::now() + Duration::from_secs(5);
+            while busy::Windows.held(&path) != Held::Free {
+                assert!(Instant::now() < end, "the writer is gone, yet it is open");
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        });
     }
 
     #[test]
     fn windows_names_who_has_a_file_open() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("a.mp4");
-        let mut child = writer("slow", &path);
-        let end = Instant::now() + Duration::from_secs(10);
-        while !path.exists() && Instant::now() < end {
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        let own = std::env::current_exe().unwrap();
-        let own = own.file_name().unwrap().to_string_lossy().into_owned();
-        // A virus scanner may be there too.
-        let held = busy::Windows.held(&path);
-        assert!(
-            matches!(&held, Held::By(names) if names.contains(&own)),
-            "{held:?}"
-        );
-        child.kill().unwrap();
-        child.wait().unwrap();
+        limited(|| {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("a.mp4");
+            let mut child = writer("slow", &path);
+            let end = Instant::now() + Duration::from_secs(10);
+            while !path.exists() && Instant::now() < end {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            let own = std::env::current_exe().unwrap();
+            let own = own.file_name().unwrap().to_string_lossy().into_owned();
+            // A virus scanner may be there too.
+            let held = busy::Windows.held(&path);
+            assert!(
+                matches!(&held, Held::By(names) if names.contains(&own)),
+                "{held:?}"
+            );
+            child.kill().unwrap();
+            child.wait().unwrap();
+        });
     }
 }
