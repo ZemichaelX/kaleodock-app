@@ -1,11 +1,10 @@
 import { listen } from "@tauri-apps/api/event";
-import { StrictMode } from "react";
+import { StrictMode, Suspense, lazy } from "react";
 import { createRoot } from "react-dom/client";
 import { Panel } from "./control/ControlCenter";
 import { Dock } from "./dock/Dock";
 import { Flyout } from "./flyout/Flyout";
 import { Island } from "./island/Island";
-import { LicenseWindow } from "./license/LicenseWindow";
 import {
   tauriControlCore,
   tauriCore,
@@ -25,13 +24,18 @@ import {
 import { Menu } from "./menu/Menu";
 import { Previews } from "./preview/Previews";
 import { Search } from "./search/Search";
-import { SettingsWindow } from "./settings/SettingsWindow";
 import { SwitcherPopup } from "./switcher/Switcher";
 import { followSolid } from "./styles/solid";
-import { Desktop } from "./widgets/Desktop";
 import "./styles/tokens.css";
 import "./styles/base.css";
 import "./styles/glass.css";
+
+// Windows that only some starts need load their code when they open, so
+// the dock's page doesn't carry it: Settings, the license window and the
+// desktop widgets.
+const SettingsWindow = lazy(async () => ({ default: (await import("./settings/SettingsWindow")).SettingsWindow }));
+const LicenseWindow = lazy(async () => ({ default: (await import("./license/LicenseWindow")).LicenseWindow }));
+const Desktop = lazy(async () => ({ default: (await import("./widgets/Desktop")).Desktop }));
 
 // No browser menus anywhere: right-click is ours.
 document.addEventListener("contextmenu", (event) => {
@@ -99,7 +103,11 @@ function surface() {
 function render() {
   const root = document.getElementById("root");
   if (root) {
-    createRoot(root).render(<StrictMode>{surface()}</StrictMode>);
+    createRoot(root).render(
+      <StrictMode>
+        <Suspense fallback={null}>{surface()}</Suspense>
+      </StrictMode>,
+    );
   }
 }
 
