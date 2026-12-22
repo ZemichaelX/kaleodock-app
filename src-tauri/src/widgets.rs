@@ -387,7 +387,7 @@ fn create(app: &AppHandle) {
         crate::surfaces::builder(app, LABEL, "index.html?view=widgets", "Kaleo Dock widgets")
             .always_on_top(false),
     );
-    let (window, hwnd) = match built {
+    let (_, hwnd) = match built {
         Ok(built) => built,
         Err(err) => {
             warn!(%err, "widgets: no window, so no widgets on the desktop");
@@ -400,7 +400,6 @@ fn create(app: &AppHandle) {
     if let Err(err) = desktop_layer::place(hwnd, area) {
         warn!(%err, "widgets: the window was not placed");
     }
-    crate::memory::match_level(app, &window);
     with(|state| {
         state.hwnd = Some(hwnd);
         state.shown = false;

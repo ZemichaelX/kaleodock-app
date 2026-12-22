@@ -44,3 +44,7 @@ Updated 2026-12-08. Don't invent other facts; ask the owner.
 - Island animations (owner, 22 Dec 2026): what the user can see is clickable, and nothing they can't see. While the Island grows, the clickable area follows what is drawn (never ahead of it, never past the final shape); while it shrinks, it drops to the final shape at once. A click on a part not yet drawn, or disappearing, goes to the window behind.
 - Support: support@kaleodock.com.
 - Test machine: the owner's Windows 11 PC.
+
+## Memory budget (owner, 22 Dec 2026)
+
+The 150 MB budget is Task Manager's Memory (the private working set), summed over the whole process tree: the app, the watchdog and every WebView2 child process. That is what users see and judge. Private bytes get no absolute cap, because WebView2 commits far more than it uses, but they are a leak signal: they are always reported, and at idle they may grow by at most 10 MB between the 5 and 60 minute readings. The working set is never trimmed to make the number look smaller (no SetProcessWorkingSetSize, no EmptyWorkingSet, no WebView2 Low memory target for that purpose): that would be gaming the check. The dock's idle Low memory target, which only trimmed, was removed for this reason.
