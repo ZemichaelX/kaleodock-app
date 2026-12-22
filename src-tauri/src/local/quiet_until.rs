@@ -1,10 +1,13 @@
 //! Do not disturb until a time. The switch itself is `quiet.rs`'s; this
 //! counts, so it ends while the page sleeps.
 //!
-//! It is switched on as Kaleo's own change, so every way the app can end
-//! puts it back: nothing would be left to end it at its time. The end is
-//! the user's own choice and stays. Switched off by hand before then, in
-//! Kaleo or in Windows, it is over.
+//! It is switched on as Kaleo's own change, and that decides what an exit
+//! does (`QuietJournal::owed`): one that Kaleo turned on goes off, since
+//! its timer ends with Kaleo and Windows would be left changed with no end.
+//! One that was on in Windows before stays on. Should this ever use a
+//! Windows focus session, which holds its own end, an exit leaves that one
+//! running. The end is the user's own choice and stays. Switched off by
+//! hand before then, in Kaleo or in Windows, it is over.
 
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;

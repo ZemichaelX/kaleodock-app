@@ -6,7 +6,7 @@ import { restingSlotPx } from "./usePreviewTrigger";
  * it or the pointer presses in it: browsers only draw focus-visible after a
  * key press in the page, and the shortcut was pressed outside it.
  */
-function ringUntilLeft(group: HTMLElement) {
+export function ringUntilLeft(group: HTMLElement) {
   group.dataset.keys = "";
   const done = (event: Event) => {
     if (
@@ -53,7 +53,9 @@ export function keysTo(
       apps[(at + 1) % Math.max(1, apps.length)] ??
       list.querySelector<HTMLButtonElement>("button.app");
     if (!target) return;
-    list.dataset.keys = "";
+    // Cleared once focus leaves the apps (another app in front, too), so
+    // the next Win+T starts at the first app again, as the taskbar's does.
+    ringUntilLeft(list);
     target.focus({ focusVisible: true });
     return;
   }
@@ -74,7 +76,7 @@ export function keysTo(
   );
   const button = slot?.querySelector<HTMLButtonElement>("button.app");
   if (!button) return;
-  list.dataset.keys = "";
+  ringUntilLeft(list);
   button.focus({ focusVisible: true });
   void core.openAppMenu(to.appMenu, restingSlotPx(button), true, false);
 }

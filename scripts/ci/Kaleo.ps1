@@ -24,14 +24,24 @@ function Get-LogLength {
     if (Test-Path $script:LogFile) { return (Get-Item $script:LogFile).Length } else { return 0 }
 }
 
-# Log text written since byte $Offset (the log is shared with the app).
-function Read-LogSince([long]$Offset) {
-    if (-not (Test-Path $script:LogFile)) { return '' }
-    $stream = [IO.File]::Open($script:LogFile, 'Open', 'Read', 'ReadWrite')
+# The text of $Path from byte $Offset on (the log is shared with the app).
+function Read-FileFrom([string]$Path, [long]$Offset) {
+    if (-not (Test-Path $Path)) { return '' }
+    $stream = [IO.File]::Open($Path, 'Open', 'Read', 'ReadWrite')
     try {
         [void]$stream.Seek([Math]::Min($Offset, $stream.Length), 'Begin')
         return (New-Object IO.StreamReader($stream)).ReadToEnd()
     } finally { $stream.Dispose() }
+}
+
+# Log text written since byte $Offset. The app starts a new kaleo.log at
+# 1 MB and the old one becomes kaleo.1.log: when the log is now shorter
+# than $Offset, the text since is the old file's rest and all of the new.
+function Read-LogSince([long]$Offset) {
+    if (-not (Test-Path $script:LogFile)) { return '' }
+    if ((Get-Item $script:LogFile).Length -ge $Offset) { return Read-FileFrom $script:LogFile $Offset }
+    $rotated = Join-Path (Split-Path $script:LogFile) 'kaleo.1.log'
+    return (Read-FileFrom $rotated $Offset) + (Read-FileFrom $script:LogFile 0)
 }
 
 # Starts the dock and waits for its "dock visible" log line. Returns the

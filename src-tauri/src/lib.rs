@@ -115,10 +115,18 @@ fn exiting() -> bool {
     EXITING.load(std::sync::atomic::Ordering::SeqCst)
 }
 
-/// How long the event loop has to end once asked.
+/// After this, the event loop not having started the exit, the exit runs
+/// from the dock's window instead (`ShellEvent::QuitNow`).
+#[cfg(windows)]
+const EXIT_FROM_WINDOW_AFTER: std::time::Duration = std::time::Duration::from_secs(2);
+/// After this, no exit step having started, the app ends itself.
 #[cfg(windows)]
 const EXIT_AT_MOST: std::time::Duration = std::time::Duration::from_secs(5);
-/// The exit code when the event loop didn't end in time.
+/// After this, the exit's steps having started but not finished, the app
+/// ends itself (putting the taskbar back alone may take 3 s).
+#[cfg(windows)]
+const EXIT_STEPS_AT_MOST: std::time::Duration = std::time::Duration::from_secs(10);
+/// The exit code when the app had to end itself.
 #[cfg(windows)]
 const EXIT_STALLED: u32 = 3;
 
@@ -130,10 +138,14 @@ const EXIT_STALLED: u32 = 3;
 /// Windows can't hold up the exit; the helper finishes the put-back on its
 /// own if Windows takes longer. Then the exit begins.
 ///
-/// A quit always ends the app. The event loop can be held in a wait of
-/// WebView2's (a web view whose page process ended while it was being
-/// made), and then never comes to the exit. If the app still runs
-/// [`EXIT_AT_MOST`] after the ask, this thread ends it, and the watchdog
+/// A quit always ends the app, through its usual steps
+/// (`app::exit_steps`). The event loop runs them when it ends. It can be
+/// held in WebView2's wait while a web view is being made, which has no
+/// limit (`surfaces::build`); then, [`EXIT_FROM_WINDOW_AFTER`] on, the
+/// steps run from the dock's window, whose messages that wait still
+/// delivers. Only if no step has started [`EXIT_AT_MOST`] after the ask
+/// (or they haven't finished by [`EXIT_STEPS_AT_MOST`]) does this thread
+/// end the app, logged as an error ("exit: stalled"), and the watchdog
 /// puts the taskbar back, as after End task.
 fn quit<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     begin_exit();
@@ -146,10 +158,25 @@ fn quit<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
                 quiet::restore("quit");
                 local::sleep::settle();
                 local::clips::end();
-                tracing::info!("exit: asking the event loop to end");
+                let asked = std::time::Instant::now();
+                tracing::info!(
+                    building = ?surfaces::building(),
+                    "exit: asking the event loop to end"
+                );
                 handle.exit(0);
-                std::thread::sleep(EXIT_AT_MOST);
-                end_stalled();
+                std::thread::sleep(EXIT_FROM_WINDOW_AFTER);
+                if !app::exit_started() {
+                    tracing::warn!(
+                        building = ?surfaces::building(),
+                        "exit: the event loop hasn't started the exit; it runs from the dock's window"
+                    );
+                    dock::quit_now(&handle);
+                }
+                std::thread::sleep(EXIT_AT_MOST.saturating_sub(asked.elapsed()));
+                if app::exit_started() {
+                    std::thread::sleep(EXIT_STEPS_AT_MOST.saturating_sub(asked.elapsed()));
+                }
+                end_stalled(asked.elapsed());
             });
         if spawned.is_ok() {
             return;
@@ -158,20 +185,28 @@ fn quit<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     app.exit(0);
 }
 
-/// The event loop didn't end: the app ends here, and the watchdog restores.
+/// Nothing ended the app in time: it ends here, and the watchdog restores.
 #[cfg(windows)]
-fn end_stalled() {
-    use windows::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
-    tracing::warn!(
-        secs = EXIT_AT_MOST.as_secs(),
-        "exit: the event loop didn't end; ending the app, the watchdog puts the taskbar back"
+fn end_stalled(after: std::time::Duration) {
+    tracing::error!(
+        ms = after.as_millis(),
+        started = app::exit_started(),
+        building = ?surfaces::building(),
+        "exit: stalled; ending the app, the watchdog puts the taskbar back"
     );
+    logging::flush(std::time::Duration::from_millis(200));
+    end_process(EXIT_STALLED);
+}
+
+/// Ends this process at once, with `code`.
+#[cfg(windows)]
+pub(crate) fn end_process(code: u32) {
+    use windows::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
     // SAFETY: a plain call; the pseudo handle of this process needs no
     // closing.
     let me = unsafe { GetCurrentProcess() };
     // SAFETY: this process's own pseudo handle, from above.
-    let ended = unsafe { TerminateProcess(me, EXIT_STALLED) };
-    if let Err(err) = ended {
+    if let Err(err) = unsafe { TerminateProcess(me, code) } {
         tracing::error!(%err, "exit: the app couldn't end itself");
     }
 }
