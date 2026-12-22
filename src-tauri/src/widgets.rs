@@ -24,7 +24,7 @@ use kaleo_core::cover::Rest;
 use kaleo_core::recycle::Change;
 use kaleo_core::widgets::{Added, Placing, WidgetKind, WidgetLayout, WidgetSize};
 use kaleo_core::win::cover::CoverWatch;
-use kaleo_core::win::{clock, desktop_layer, monitor, popup};
+use kaleo_core::win::{clock, desktop_layer, popup};
 use tauri::{AppHandle, Manager};
 use tauri_specta::Event;
 use tracing::{debug, info, warn};
@@ -84,10 +84,9 @@ pub fn start(app: &AppHandle, layout: WidgetLayout) {
     });
 }
 
-/// The dock was placed on `monitor`: the work area may have changed (the
-/// dock's band, a new resolution or scale).
-pub fn area_changed(monitor_rect: Rect, scale: f64) {
-    let area = monitor::work_area(monitor_rect).unwrap_or(monitor_rect);
+/// The work area, where the widgets go, may have changed (the dock's band,
+/// a new resolution or scale).
+pub fn area_changed(area: Rect, scale: f64) {
     let changed = with(|state| {
         if state.area == Some((area, scale)) {
             return false;
