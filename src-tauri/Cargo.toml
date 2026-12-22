@@ -20,6 +20,10 @@ path = "src/main.rs"
 # Measurement build for CI only: extra surfaces and WebView2 options, picked
 # with the KALEO_BENCH variable. Never shipped.
 bench = []
+# A build for testing license activation end to end before launch: it takes
+# the site's "sandbox" tokens (Paddle sandbox keys) and never "live" ones.
+# Only CI's full tier builds it, as its own installer. Never released.
+license-sandbox = []
 
 [build-dependencies]
 tauri-build = { version = "2.8.0", features = [] }
