@@ -380,12 +380,14 @@ mod tests {
         }
         let other = dir.path().join("other");
         let write = |name: &str, text: String| std::fs::write(dir.path().join(name), text).unwrap();
+        // As Steam writes a path: each backslash twice.
+        let quoted = |path: &Path| path.display().to_string().replace('\\', "\\\\");
         write(
             "steamapps/libraryfolders.vdf",
             format!(
                 "\"libraryfolders\" {{ \"0\" {{ \"path\" \"{}\" }} \"1\" {{ \"path\" \"{}\" }} \"contentstatsid\" \"-55\" }}",
-                dir.path().display(),
-                other.display()
+                quoted(dir.path()),
+                quoted(&other)
             ),
         );
         write(
