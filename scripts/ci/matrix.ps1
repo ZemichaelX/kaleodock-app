@@ -814,7 +814,10 @@ function Wait-ShortcutsTaken {
     } | Out-Null
 }
 
-# The dock's apps in slot order (Win+1 is the first), Start left out.
+# The dock's apps in slot order (Win+1 is the first), Start and Search left
+# out, as the dock counts them (keysTo.ts, apps' slots): an app's own name
+# always has its state after a comma, so only those two buttons are named
+# exactly 'Start' or 'Search'.
 function Get-AppSlots {
     $hwnd = Get-DockHwnd
     if ($hwnd -eq [IntPtr]::Zero) { return @() }
@@ -823,7 +826,7 @@ function Get-AppSlots {
     $list = $Uia::FromHandle($hwnd).FindFirst($Tree::Descendants, (New-Object Windows.Automation.AndCondition($named, $isList)))
     if ($null -eq $list) { return @() }
     $button = New-Object Windows.Automation.PropertyCondition($Uia::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
-    return @($list.FindAll($Tree::Descendants, $button) | Where-Object { $_.Current.Name -ne 'Start' } | ForEach-Object { Get-AppName $_ })
+    return @($list.FindAll($Tree::Descendants, $button) | Where-Object { $_.Current.Name -ne 'Start' -and $_.Current.Name -ne 'Search' } | ForEach-Object { Get-AppName $_ })
 }
 
 function Get-Slot([string]$Name) {
@@ -1174,7 +1177,9 @@ function Wait-SearchFirst([string]$Pattern, [string]$What) {
     $script:options = @()
     try {
         Wait-Until -TimeoutMs 3000 -What $What -Condition {
-            $script:options = Get-SearchOptions
+            # @(): one option comes back as a bare string, and [0] of a
+            # string is its first character.
+            $script:options = @(Get-SearchOptions)
             $script:options.Count -gt 0 -and $script:options[0] -match $Pattern
         } | Out-Null
     } catch {

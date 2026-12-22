@@ -195,7 +195,7 @@ Notes, row by row:
   `click-wobble`. Differs: the taskbar switches to an app's window when a
   file is held over its button; the dock does not.
 - **Win+1 to Win+9, Win+0**: act on the dock's apps, counted from the
-  first app after Start (Win+0 is the tenth), as on the taskbar: not
+  first app after Start and Search (Win+0 is the tenth), as on the taskbar: not
   running, it starts; running and not in front, its last-used window comes
   forward; its only window in front, it minimises; several windows, each
   press brings the next one forward. Win+Shift+number starts another
