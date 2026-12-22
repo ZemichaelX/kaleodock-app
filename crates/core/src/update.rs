@@ -15,6 +15,7 @@
 //! - `trying.json`: there from the hand-over until the new version is on
 //!   screen ([`started`]). Its going is what tells the guard.
 //! - `failed.json`: the version that didn't start.
+//! - `looked.json`: when the app last looked for a newer version.
 //!
 //! Only `std` here: the whole hand-over is tested with stand-in programs.
 
@@ -32,6 +33,9 @@ use taskbar_guard::{WATCHDOG_EXE, atomic};
 use thiserror::Error;
 use tracing::{error, info, warn};
 
+/// The app looks for a newer version by itself at most this often, however
+/// often it is started (the owner's rule, docs/decisions.md).
+pub const LOOK_EVERY: Duration = Duration::from_hours(24);
 /// The argument that makes the program a guard; the program folder follows.
 pub const GUARD_ARG: &str = "--update-guard";
 /// Not `kaleo-dock.exe`: the installer ends every program of that name.
@@ -149,6 +153,12 @@ pub struct Failed {
     pub installed: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Looked {
+    at_ms: i64,
+}
+
 /// The files of an update.
 #[derive(Debug, Clone)]
 pub struct Updates {
@@ -196,6 +206,30 @@ impl Updates {
         {
             warn!(%err, name, "update: not cleaned up");
         }
+    }
+
+    /// Notes that the app looks for a newer version now, before it does: a
+    /// look that gets no answer counts too.
+    pub fn looked(&self, now_ms: i64) -> io::Result<()> {
+        self.write("looked.json", &Looked { at_ms: now_ms })
+    }
+
+    /// How long until the app may look by itself again; zero: now.
+    ///
+    /// A last look that is still to come means the clock was set back since.
+    /// The day then starts over from now: never a look too soon, and never
+    /// years without one after a clock that was far ahead.
+    pub fn until_next_look(&self, now_ms: i64) -> Duration {
+        let Some(Looked { at_ms }) = self.note("looked.json") else {
+            return Duration::ZERO;
+        };
+        let Ok(since) = u64::try_from(now_ms.saturating_sub(at_ms)) else {
+            if let Err(err) = self.looked(now_ms) {
+                warn!(%err, "update: the last look isn't moved to the clock's time");
+            }
+            return LOOK_EVERY;
+        };
+        LOOK_EVERY.saturating_sub(Duration::from_millis(since))
     }
 
     /// The last update that failed, until one succeeds.
@@ -636,6 +670,67 @@ mod tests {
             assert_eq!(updates.wanted("0.2.0", "0.1.0"), !installed);
             assert!(updates.wanted("0.2.1", "0.1.0"));
         }
+        Ok(())
+    }
+
+    const HOUR_MS: i64 = 3_600_000;
+    const HOUR: Duration = Duration::from_hours(1);
+
+    #[test]
+    fn a_restart_within_a_day_does_not_look() -> io::Result<()> {
+        let data = tempfile::tempdir()?;
+        let start = 1_800_000_000_000;
+        // Each question is a new start: only the disk remembers.
+        let wait = |now_ms| Updates::in_dir(data.path()).until_next_look(now_ms);
+        assert_eq!(wait(start), Duration::ZERO, "never looked");
+        Updates::in_dir(data.path()).looked(start)?;
+        assert_eq!(wait(start), LOOK_EVERY);
+        for hours in 1..24 {
+            let left = 24 - u32::try_from(hours).unwrap_or(0);
+            assert_eq!(wait(start + hours * HOUR_MS), HOUR * left);
+        }
+        assert_eq!(wait(start + 24 * HOUR_MS), Duration::ZERO);
+        assert_eq!(wait(start + 900 * HOUR_MS), Duration::ZERO);
+        Ok(())
+    }
+
+    #[test]
+    fn a_clock_set_back_does_not_look_early() -> io::Result<()> {
+        let data = tempfile::tempdir()?;
+        let updates = Updates::in_dir(data.path());
+        let start = 1_800_000_000_000;
+        updates.looked(start)?;
+        // Set back again and again, with starts in between.
+        for days in 1..5 {
+            assert_eq!(
+                updates.until_next_look(start - days * 24 * HOUR_MS),
+                LOOK_EVERY
+            );
+        }
+        // From the last of those on, a day like any other, not one that
+        // waits for the time the clock showed at first.
+        let back = start - 4 * 24 * HOUR_MS;
+        assert_eq!(updates.until_next_look(back + 23 * HOUR_MS), HOUR);
+        assert_eq!(updates.until_next_look(back + 24 * HOUR_MS), Duration::ZERO);
+        Ok(())
+    }
+
+    #[test]
+    fn an_update_keeps_the_time_of_the_last_look() -> Result<(), UpdateError> {
+        let data = tempfile::tempdir()?;
+        let updates = Updates::in_dir(data.path());
+        updates.looked(5)?;
+        updates.keep(INSTALLER, SIGNATURE, PUBLIC_KEY, "0.2.0")?;
+        updates.write(
+            "trying.json",
+            &Trying {
+                from: "0.1.0".into(),
+                to: "0.2.0".into(),
+            },
+        )?;
+        updates.started("0.2.0");
+        updates.tidy("0.2.0");
+        assert_eq!(updates.until_next_look(5), LOOK_EVERY);
         Ok(())
     }
 
