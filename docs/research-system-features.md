@@ -141,8 +141,11 @@ the features, not as a separate PR.
 - Warm screen: `src-tauri/src/warm.rs`. The Control Center tile switches it.
   The "Windows Night light settings" link lives in the Warm screen widget
   (round 43 of the design handoff), built with the widgets.
-- The bell (reading Windows' notifications) is built with the Island and
-  notifications step.
+- The bell (reading Windows' notifications): the rules are
+  `crates/core/src/notifications.rs`, the list and the toast
+  `src/notifications/`, the listener `crates/core/src/win/notifications.rs`.
+  The list is read when it opens and only with access on; nothing read is
+  kept, logged in words or sent anywhere. See docs/notifications.md.
 
 ## The short answer
 

@@ -152,6 +152,22 @@ pub enum Bell {
     DoNotDisturb,
 }
 
+/// Windows' notification listener, as the list uses it. The app gives the
+/// notifications module one (`kaleo_core::win::notifications`); tests give
+/// a fake. Every call may take a moment and is made off the UI thread.
+pub trait Listener: Send + Sync {
+    /// Whether the user's notification access switch is on, read each
+    /// time: the user can change it in Settings at any moment.
+    fn access(&self) -> Access;
+    /// Windows' notifications as they are now. Empty when access is off
+    /// or Windows refuses.
+    fn read(&self) -> Vec<WindowsNote>;
+    /// Removes one from Windows' own list, as its close button there does.
+    fn remove(&self, id: u32);
+    /// Removes all of them, as Windows' own "Clear all" does.
+    fn clear(&self);
+}
+
 /// How long ago `at_ms` was at `now_ms`, in the list's short words.
 #[must_use]
 pub fn age(at_ms: u64, now_ms: u64) -> String {
@@ -201,7 +217,7 @@ pub enum Toast {
 }
 
 /// Kaleo's own notifications, and the one toast that shows.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Store {
     /// Newest last.
     notes: VecDeque<Note>,
@@ -214,7 +230,26 @@ pub struct Store {
     quiet: bool,
 }
 
+impl Default for Store {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Store {
+    /// An empty store.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            notes: VecDeque::new(),
+            next: 0,
+            seen: 0,
+            showing: None,
+            waiting: VecDeque::new(),
+            quiet: false,
+        }
+    }
+
     /// Posts one of Kaleo's own. It is listed at once. Its toast shows
     /// now, or after the one showing, or not at all while it is quiet.
     pub fn post(
