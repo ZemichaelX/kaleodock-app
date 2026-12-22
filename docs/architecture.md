@@ -1047,7 +1047,8 @@ idempotent `restore`:
 | How the app ends | What restores the taskbar |
 |---|---|
 | Quit from the dock menu, `--quit` | The app, on `RunEvent::Exit`, before it lets a new copy start |
-| Quit, but the event loop doesn't end within 5 s (held in a WebView2 wait) | The quit thread ends the app (exit code 3); the watchdog, as after End task |
+| Quit while the event loop is held (WebView2 waits, pumping messages, while a web view is made, with no limit) | After 2 s the quit thread posts `QuitNow` to the dock's window, whose hook runs the same exit steps (`app::exit_steps`, at most once) and ends the process with code 0; logged as a warning naming the web views being made |
+| Quit and no exit step has started within 5 s (or the steps haven't finished in 10 s) | The quit thread ends the app (exit code 3), logged as an error, "exit: stalled"; the watchdog restores, as after End task. Every CI job fails on that line (`scripts/ci/exit-check.ps1`) |
 | Panic (any thread) | Panic hook restores first, then logs (release builds abort on panic) |
 | Crash, End task, End process tree, `taskkill /F` | The watchdog. It is started through a short-lived middle process, so it is not in the app's process tree and dies with neither |
 | Watchdog killed | The app starts a new one |
