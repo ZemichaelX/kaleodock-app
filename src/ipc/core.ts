@@ -793,6 +793,7 @@ export const tauriSettingsCore: SettingsCore = {
     doing: {
       keepAwake: tauriWidgetsCore.keepAwake,
       readWarm: () => commands.readWarm(),
+      alarm: tauriWidgetsCore.local.alarm,
     },
     // Loaded when the library first draws a preview, so no other page
     // carries every widget.
