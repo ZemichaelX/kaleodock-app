@@ -12,14 +12,17 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 // name: the file sizes it is drawn from, in the line style.
 const USED = {
+  braces: [16, 20],
   checkbox: [16, 20],
   "checkbox-blank": [16],
+  clipboard: [16],
   coffee: [20],
   edit: [16],
   eye: [16, 20],
   leaf: [16, 20],
   note: [16, 20],
   "person-standing": [16, 20],
+  refresh: [16],
   water: [16, 20],
 };
 

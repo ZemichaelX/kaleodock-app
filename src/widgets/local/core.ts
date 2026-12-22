@@ -36,6 +36,8 @@ export interface LocalCore {
   searchCities: CitySearch;
   /** Puts `text` on the clipboard. */
   copyText: (text: string) => Promise<void>;
+  /** The clipboard's text, read when the user asks for it; null if it holds none. */
+  pasteText?: () => Promise<string | null>;
   /** The rings widget `id` has coming, in place of the ones it had. The core rings them, so they ring while the page sleeps. */
   setRings?: (id: number, rings: Ring[]) => Promise<void>;
   /** Stops the sound that is ringing. */

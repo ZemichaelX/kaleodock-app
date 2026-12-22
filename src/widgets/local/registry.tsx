@@ -1,7 +1,9 @@
+import { useState } from "react";
 import type { ReactNode } from "react";
 import type { CalendarView, WidgetSize } from "../../ipc/bindings";
 import { localesOf } from "../../tray/clock";
 import { AlarmWidget } from "./AlarmWidget";
+import { Base64Widget } from "./Base64Widget";
 import { BreakWidget } from "./BreakWidget";
 import { BreathWidget } from "./BreathWidget";
 import { CalculatorWidget } from "./CalculatorWidget";
@@ -10,6 +12,7 @@ import { EyeWidget } from "./EyeWidget";
 import { Glyph } from "./Glyph";
 import type { GlyphName } from "./Glyph";
 import { HolidaysWidget, inDays } from "./HolidaysWidget";
+import { JsonWidget, useJson } from "./JsonWidget";
 import { QuickNoteWidget } from "./QuickNoteWidget";
 import { StandWidget } from "./StandWidget";
 import { StickyWidget } from "./StickyWidget";
@@ -20,10 +23,12 @@ import { TimerWidget } from "./TimerWidget";
 import { TodosWidget } from "./TodosWidget";
 import { TripWidget } from "./TripWidget";
 import { UnitConverterWidget } from "./UnitConverterWidget";
+import { UuidWidget, useUuids } from "./UuidWidget";
 import { WaterWidget } from "./WaterWidget";
 import { WorldClockWidget, worldStore } from "./WorldClockWidget";
 import { HOURS, standingHours, useUse } from "./activity";
 import { alarmStore, comingRings, ringingNow, stop } from "./alarms";
+import { convert as recode, guess, length } from "./base64";
 import { STAND, breakDay, breakStore, standStore } from "./breaks";
 import { WORDS, phase, useBreath } from "./breath";
 import { marksOf, show } from "./calc";
@@ -33,6 +38,7 @@ import { countdownStore, leftUntil } from "./countdowns";
 import { eyeDay, eyeStore } from "./eyes";
 import { comingHolidays, regionOf, regionStore, useHolidays } from "./holidays";
 import { useHome } from "./home";
+import { countText } from "./json";
 import { lineOf, noteStore } from "./notes";
 import { stickyStore } from "./stickies";
 import { prune, useStore } from "./store";
@@ -40,6 +46,7 @@ import { nextSun } from "./sunday";
 import { useTick } from "./ticker";
 import { change, clockOf, left, press, running, timerStore } from "./timers";
 import { amount, convert, converterStore, typed, unitOf } from "./units";
+import { shortUuid, uuidStore } from "./uuids";
 import { kept, todoStore, undone } from "./todos";
 import { tripStore } from "./trips";
 import { addGlass, poured, today, waterStore } from "./water";
@@ -308,6 +315,59 @@ function BreathTile({ frame, now: fixedNow }: TileProps) {
   });
 }
 
+function JsonTile({ core, frame }: TileProps) {
+  const [pasted, paste] = useJson(core.pasteText, undefined);
+  const json = pasted === null || typeof pasted === "string" ? null : pasted.json;
+  const figure = pasted === null ? "JSON" : json === null ? (pasted === "long" ? "Too long" : "No text") : json.ok ? "Valid" : "Not valid";
+  const words = pasted === null ? "Check" : json === null ? undefined : json.ok ? countText(json) : `Line ${String(json.line)}`;
+  return frame({
+    label: `JSON formatter${pasted === null ? "" : `, ${figure}${words ? `, ${words}` : ""}`}. Check the clipboard`,
+    onPress: paste,
+    children: <Shown icon="braces" figure={figure} words={words} />,
+  });
+}
+
+/** Turns what is on the clipboard into Base64 or back, and copies the result. */
+function Base64Tile({ core, frame }: TileProps) {
+  const [done, setDone] = useState<{ figure: string; words?: string } | null>(null);
+  const press = async () => {
+    const text = await core.pasteText?.();
+    if (!text) {
+      setDone({ figure: "No text" });
+      return;
+    }
+    const mode = guess(text);
+    const coded = recode(text, mode);
+    if (coded.kind !== "text") return;
+    await core.copyText(coded.text);
+    setDone({ figure: mode === "decode" ? "Decoded" : "Encoded", words: `${String(length(coded.text))} chars` });
+  };
+  return frame({
+    label: `Base64${done ? `, ${done.figure}${done.words ? `, ${done.words}, copied` : ""}` : ""}. Convert the clipboard`,
+    onPress: () => {
+      void press().catch(() => {
+        setDone({ figure: "No text" });
+      });
+    },
+    children: <Shown icon="exchange" figure={done?.figure ?? "Base64"} words={done ? done.words : "Convert"} />,
+  });
+}
+
+function UuidTile({ id, core, frame }: TileProps) {
+  const { uuids, copy, copied } = useUuids(id, core.copyText, undefined);
+  return frame({
+    label: `UUID ${uuids.id}. Copy`,
+    onPress: copy,
+    children: (
+      <>
+        <Glyph name="key" size={20} />
+        <span className="kl-tile-code">{shortUuid(uuids.id)}</span>
+        {copied ? <Glyph name="check" size={16} /> : null}
+      </>
+    ),
+  });
+}
+
 /** Every local widget in this folder, by its kind (kaleo-core widgets.rs `WidgetKind`). */
 export const LOCAL = {
   timer: {
@@ -419,6 +479,22 @@ export const LOCAL = {
     Face: EyeWidget,
     Tile: EyeTile,
     keeps: eyeStore.prefix,
+  },
+  jsonFormatter: {
+    name: "JSON formatter",
+    Face: ({ size, core }) => <JsonWidget size={size} core={core} />,
+    Tile: JsonTile,
+  },
+  base64: {
+    name: "Base64",
+    Face: ({ size, core }) => <Base64Widget size={size} core={core} />,
+    Tile: Base64Tile,
+  },
+  uuid: {
+    name: "UUID",
+    Face: UuidWidget,
+    Tile: UuidTile,
+    keeps: uuidStore.prefix,
   },
 } satisfies Record<string, LocalWidget>;
 
