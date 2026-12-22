@@ -294,21 +294,6 @@ impl Control {
         }
     }
 
-    /// Switches a radio; Windows' page for it when that can't be done.
-    fn set_radio(&self, kind: RadioKind, on: bool) {
-        let done = self
-            .radios
-            .as_ref()
-            .is_some_and(|radios| radios.set(kind, on));
-        info!(?kind, on, done, "control: radio switched");
-        if !done {
-            open_page(match kind {
-                RadioKind::Wifi => SettingsPage::Wifi,
-                RadioKind::Bluetooth => SettingsPage::Bluetooth,
-            });
-        }
-    }
-
     /// Sets the brightness; Windows' display page when the driver refuses.
     fn set_brightness(&self, percent: u8) {
         let done = self
@@ -367,6 +352,19 @@ fn show_note(
     }
 }
 
+/// Switches a radio; Windows' page for it when that can't be done. The
+/// Wi-Fi and Bluetooth widgets do so while the Control Center is closed.
+fn switch_radio(radios: Option<&Radios>, kind: RadioKind, on: bool) {
+    let done = radios.is_some_and(|radios| radios.set(kind, on));
+    info!(?kind, on, done, "control: radio switched");
+    if !done {
+        open_page(match kind {
+            RadioKind::Wifi => SettingsPage::Wifi,
+            RadioKind::Bluetooth => SettingsPage::Bluetooth,
+        });
+    }
+}
+
 /// The Control Center's side of the thread: its readers while it watches
 /// and what it was last told.
 #[derive(Default)]
@@ -402,7 +400,10 @@ impl ControlCenter {
             }
             Message::SetRadio(kind, on) => {
                 if let Some(readers) = &self.readers {
-                    readers.set_radio(*kind, *on);
+                    switch_radio(readers.radios.as_ref(), *kind, *on);
+                } else {
+                    let radios = Radios::new(&wake(wakes, Message::Radios)).ok();
+                    switch_radio(radios.as_ref(), *kind, *on);
                 }
                 false
             }
@@ -689,7 +690,7 @@ fn publish_control(app: &AppHandle, view: Option<&ControlView>) {
     }
 }
 
-fn radio_view(state: RadioState) -> RadioView {
+pub fn radio_view(state: RadioState) -> RadioView {
     match state {
         RadioState::On => RadioView::On,
         RadioState::Off => RadioView::Off,

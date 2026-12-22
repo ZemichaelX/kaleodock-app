@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import type { WidgetSize } from "../../ipc/bindings";
 import { coloursOf, lineFor, nameOf, readColours } from "./colour";
-import { Swatch } from "./colourParts";
+import { Swatch } from "./Swatch";
 import type { LocalCore } from "./core";
 import { Glyph } from "./Glyph";
 import type { Palette } from "./palettes";

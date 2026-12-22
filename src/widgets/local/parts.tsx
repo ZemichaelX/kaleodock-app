@@ -5,6 +5,7 @@ import type { GlyphName } from "./Glyph";
 // The sheet local.css builds on comes first: they are equal in weight, so
 // the later one wins, whichever window loads them.
 import "../widgets.css";
+import "./tiles.css";
 import "./local.css";
 
 /** The widget's header (docs/widget-layout-rules.md): icon and title, and at most one thing on the right. */
@@ -290,7 +291,7 @@ export function Time({ clock, half, look }: { clock: string; half: string; look:
 }
 
 /** Three figures side by side in wells, "days / hours / min". */
-export function Trio({ look, above, items }: { look: "display-xl" | "display-l" | "display-m" | "display-s"; above?: boolean; items: readonly { word: string; figure: string }[] }) {
+export function Trio({ look, above, items }: { look: "display-xl" | "display-l" | "display-m" | "display-s" | "title"; above?: boolean; items: readonly { word: string; figure: string }[] }) {
   return (
     <span className="kl-trio" data-above={above ? "" : undefined} data-look={look}>
       {items.map(({ word, figure }) => (

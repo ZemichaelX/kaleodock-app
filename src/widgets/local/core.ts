@@ -62,8 +62,85 @@ export interface Uptime {
   history: { sleeps: number; on: readonly Stretch[] } | null;
 }
 
-/** A page of Windows Settings. */
-export type SettingsLink = "display" | "nightLight" | "windowsUpdate";
+/** Bits a second up to a moment. */
+export interface Speed {
+  /** Date.now() milliseconds. */
+  at: number;
+  down: number;
+  up: number;
+}
+
+/** A connection in use (src-tauri/src/local/network.rs). */
+export interface Link {
+  wireless: boolean;
+  /** The internet goes over this one. */
+  main: boolean;
+  /** The network's name, as Windows shows it. */
+  name: string;
+  /** Wi-Fi with encryption; null when Windows doesn't say. */
+  secured: boolean | null;
+  /** Wi-Fi's signal, 0 to 5. */
+  bars: number | null;
+  internet: boolean;
+  /** Bits a second the adapter agreed on. */
+  most: number;
+  /** The last minute, oldest first; the last one is now. */
+  trace: readonly Speed[];
+  /** Bytes in and out since the time asked for. */
+  used: number | null;
+}
+
+/** A Wi-Fi network in reach. */
+export interface Nearby {
+  name: string;
+  /** 0 to 100. */
+  signal: number;
+  secured: boolean;
+  /** The settings Windows saved for it, or empty. */
+  profile: string;
+  connected: boolean;
+}
+
+/** `state` says why there are none: location access is off, or Wi-Fi is. */
+export interface NearbyNetworks {
+  state: "found" | "denied" | "off";
+  networks: readonly Nearby[];
+}
+
+/** "disabled": off by a switch on the PC or airplane mode. */
+export type RadioState = "on" | "off" | "disabled";
+
+/** Null for a radio the PC doesn't have. */
+export interface Radios {
+  wifi: RadioState | null;
+  bluetooth: RadioState | null;
+}
+
+export type DeviceKind = "headphones" | "speaker" | "keyboard" | "mouse" | "controller" | "phone" | "computer" | "other";
+
+/** A paired Bluetooth device (src-tauri/src/local/bluetooth.rs). */
+export interface Device {
+  id: number;
+  name: string;
+  kind: DeviceKind;
+  connected: boolean;
+  /** 0 to 100, as it last told Windows, or null. */
+  battery: number | null;
+  /** Minutes left at the rate it goes down, once that is known. */
+  minutes: number | null;
+  /** When it last connected. */
+  last: number | null;
+}
+
+export interface Devices {
+  /** The connected ones first, then the last used. */
+  devices: readonly Device[];
+  /** Xbox controllers: their battery from 0 (empty) to 3 (full), or null on a cable. */
+  pads: readonly (number | null)[];
+}
+
+/** A page of Windows Settings; "wifi" is Windows' own list of networks. */
+export type SettingsLink = "display" | "nightLight" | "windowsUpdate" | "wifi" | "bluetooth" | "location";
 
 /** What the local widgets ask of the core. Everything else they work out in the page. */
 export interface LocalCore {
@@ -95,4 +172,18 @@ export interface LocalCore {
   /** `history` reads the event log too. */
   readUptime?: (history: boolean) => Promise<Uptime | null>;
   openSettings?: (link: SettingsLink) => void;
+  /** The connections in use; `since` asks for the bytes used from then on too. */
+  readNetwork?: (since: number | null) => Promise<readonly Link[] | null>;
+  /** How long the router takes to answer, in milliseconds; null inside when it doesn't. */
+  readRouter?: () => Promise<{ ms: number | null } | null>;
+  readRadios?: () => Promise<Radios | null>;
+  /** The Control Center's own switch. */
+  setRadio?: (radio: "wifi" | "bluetooth", on: boolean) => void;
+  /** The networks in reach. Only when the user asks: Windows keeps them behind location access. */
+  readNearby?: () => Promise<NearbyNetworks>;
+  /** Joins by the settings Windows saved; false when it can't. */
+  joinNetwork?: (profile: string) => Promise<boolean>;
+  readDevices?: () => Promise<Devices | null>;
+  /** Connects or disconnects headphones or a speaker; false when it can't. */
+  linkDevice?: (id: number, on: boolean) => Promise<boolean>;
 }
