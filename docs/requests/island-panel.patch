@@ -1,9 +1,9 @@
 diff --git a/src-tauri/build.rs b/src-tauri/build.rs
-index 1964b95..4b7894f 100644
+index 4c06858..2b90223 100644
 --- a/src-tauri/build.rs
 +++ b/src-tauri/build.rs
-@@ -44,6 +44,7 @@ const COMMANDS: &[&str] = &[
-     "hush",
+@@ -47,6 +47,7 @@ const COMMANDS: &[&str] = &[
+     "set_nudge",
      "island_live",
      "island_hit",
 +    "island_panel",
@@ -78,7 +78,7 @@ index 53c4b8b..59455bb 100644
  
  fn build_and_run(
 diff --git a/src-tauri/src/ipc.rs b/src-tauri/src/ipc.rs
-index 8d38eb0..3149676 100644
+index 6ffe67d..297ede1 100644
 --- a/src-tauri/src/ipc.rs
 +++ b/src-tauri/src/ipc.rs
 @@ -283,6 +283,11 @@ pub fn drag_escape<R: Runtime>(app: &AppHandle<R>) {
@@ -93,7 +93,7 @@ index 8d38eb0..3149676 100644
  /// The pointer came onto the Island while its window let clicks through
  /// (`true`: with a tap or a click the page did not see). The window takes
  /// the pointer from here; the page says where it is with `islandHit`.
-@@ -1408,6 +1413,24 @@ fn island_hit(parts: Vec<PxRect>, inside: bool) {
+@@ -1440,6 +1445,24 @@ fn island_hit(parts: Vec<PxRect>, inside: bool) {
      let _ = (parts, inside);
  }
  
@@ -118,7 +118,7 @@ index 8d38eb0..3149676 100644
  /// The Island's Join: opens a meeting's link in the default browser or
  /// app. Only a plain `https://` address is opened.
  #[tauri::command]
-@@ -2883,6 +2906,7 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
+@@ -2999,6 +3022,7 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
          widgets_drawn,
          island_live,
          island_hit,
@@ -126,7 +126,7 @@ index 8d38eb0..3149676 100644
          island_open_link,
          read_minutes_to_full,
          move_widget,
-@@ -2957,6 +2981,7 @@ fn events() -> tauri_specta::Events {
+@@ -3076,6 +3100,7 @@ fn events() -> tauri_specta::Events {
          FocusApps,
          IslandShown,
          IslandPointer,
@@ -135,7 +135,7 @@ index 8d38eb0..3149676 100644
          KeysToDock,
          NowPlayingChanged,
 diff --git a/src/ipc/bindings.ts b/src/ipc/bindings.ts
-index b6eea1c..f2859db 100644
+index ce8b5f7..d5fb6b2 100644
 --- a/src/ipc/bindings.ts
 +++ b/src/ipc/bindings.ts
 @@ -276,6 +276,13 @@ export const commands = {
@@ -152,7 +152,7 @@ index b6eea1c..f2859db 100644
  	/**
  	 *  The Island's Join: opens a meeting's link in the default browser or
  	 *  app. Only a plain `https://` address is opened.
-@@ -459,6 +466,7 @@ export const events = {
+@@ -471,6 +478,7 @@ export const events = {
  	flyoutChanged: makeEvent<FlyoutChanged_Serialize, FlyoutChanged_Deserialize>("flyout-changed"),
  	focusApps: makeEvent<FocusApps, FocusApps>("focus-apps"),
  	iconDragged: makeEvent<IconDragged_Serialize, IconDragged_Deserialize>("icon-dragged"),
@@ -160,7 +160,7 @@ index b6eea1c..f2859db 100644
  	islandPointer: makeEvent<IslandPointer, IslandPointer>("island-pointer"),
  	islandShown: makeEvent<IslandShown, IslandShown>("island-shown"),
  	keepAwakeChanged: makeEvent<KeepAwakeChanged_Serialize, KeepAwakeChanged_Deserialize>("keep-awake-changed"),
-@@ -1058,6 +1066,12 @@ export type IconSlot = {
+@@ -1070,6 +1078,12 @@ export type IconSlot = {
  /**  Where a mirrored icon can be dragged: the dock, or Hidden icons. */
  export type IconWindow = "dock" | "hidden";
  
@@ -174,10 +174,10 @@ index b6eea1c..f2859db 100644
   *  The pointer came onto the Island while its window let clicks through
   *  (`true`: with a tap or a click the page did not see). The window takes
 diff --git a/src/ipc/core.ts b/src/ipc/core.ts
-index d3e3698..d6b6a69 100644
+index ecb1ec5..8f95aa0 100644
 --- a/src/ipc/core.ts
 +++ b/src/ipc/core.ts
-@@ -658,6 +658,12 @@ export const tauriIslandCore: IslandCore = {
+@@ -663,6 +663,12 @@ export const tauriIslandCore: IslandCore = {
      media: (button) => commands.pressMediaButton(button),
      volume: (percent) => commands.setVolume(percent),
      quietOff: () => commands.setQuiet(false),
