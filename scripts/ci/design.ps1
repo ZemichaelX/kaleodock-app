@@ -1560,20 +1560,23 @@ function Test-Widgets {
                                 New-Item -ItemType Directory -Force $dir | Out-Null
                                 # Oldest first, a second apart, so the newest is
                                 # Figma's first row.
-                                foreach ($file in @(@('Moodboard v1.png', 12), @('Screen recording 2.mp4', 9), @('old-export.zip', 18))) {
-                                    $path = Join-Path $dir $file[0]
+                                # Not $file: that is settings.json's path, for
+                                # the next set of widgets.
+                                foreach ($trash in @(@('Moodboard v1.png', 12), @('Screen recording 2.mp4', 9), @('old-export.zip', 18))) {
+                                    $path = Join-Path $dir $trash[0]
                                     $stream = [IO.File]::Create($path)
-                                    $stream.SetLength($file[1] * 1MB)
+                                    $stream.SetLength($trash[1] * 1MB)
                                     $stream.Close()
                                     [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($path, 'OnlyErrorDialogs', 'SendToRecycleBin')
                                     Start-Sleep -Milliseconds 1100
                                 }
                             }
                             $named = { param([string]$Name) @($root.FindAll($Tree::Descendants, (New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, $Name)))) }
-                            # A row reads as one name: "old-export.zip, 18 MB, Today".
+                            # A row reads as one name: "old-export.zip, 18 MB,
+                            # Today", without ".zip" where Explorer hides it.
                             Wait-Until -TimeoutMs 15000 -What 'the bin read' -Condition {
                                 $texts = $root.FindAll($Tree::Descendants, [Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name }
-                                @($texts | Where-Object { $_ -match '^old-export\.zip, 18 MB, \S' }).Count -eq 1 -and @($texts | Where-Object { $_ -match '^Moodboard v1\.png, 12 MB, \S' }).Count -eq 1 -and (& $named 'Empty bin').Count -eq 2
+                                @($texts | Where-Object { $_ -match '^old-export(\.zip)?, 18 MB, \S' }).Count -eq 1 -and @($texts | Where-Object { $_ -match '^Moodboard v1(\.png)?, 12 MB, \S' }).Count -eq 1 -and (& $named 'Empty bin').Count -eq 2
                             } | Out-Null
                             Move-Pointer ($area.Right - 8) ($area.Bottom - 8)
                             Start-Sleep -Milliseconds 400
