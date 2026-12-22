@@ -90,6 +90,10 @@ function Assert-Restored([bool]$ExpectAutoHide = $false) {
 
 Add-Type -Namespace KaleoCi -Name Keys -MemberDefinition @'
 [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, System.UIntPtr extra);
+[DllImport("user32.dll")] public static extern short GetAsyncKeyState(int key);
+[DllImport("user32.dll")] public static extern bool SetForegroundWindow(System.IntPtr hwnd);
+[DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(System.IntPtr hwnd, out uint pid);
+[DllImport("user32.dll")] public static extern void mouse_event(uint flags, int dx, int dy, uint data, System.UIntPtr extra);
 '@
 
 # Win+key as a person presses it: the Windows key (an extended key) down,
@@ -277,6 +281,76 @@ Record 'Killing the app (End task) restores the taskbar via the watchdog' {
     Stop-Process -Id $run.Process.Id -Force
     Assert-Restored
     Assert-KeysGivenBack $since $false
+}
+
+# Killed while a Windows key is down, right after the dock took Win+B: once
+# the dock is gone Windows must not still count a Windows key as down (every
+# key would be a Windows shortcut). The watchdog lets it go, with the mask
+# key first so Start stays shut, and typing in Notepad gives plain letters.
+Record 'Killed with a Windows key down: the key is let go and typing gives plain letters' {
+    Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+    $since = Get-LogLength
+    $run = Start-Dock $dock
+    $notepad = $null
+    try {
+        Assert-Hidden
+        Assert-KeysTaken $since
+        $notepad = Start-Process notepad -PassThru
+        Wait-Until -TimeoutMs 10000 -What 'Notepad' -Condition {
+            $notepad.Refresh(); $notepad.MainWindowHandle -ne [IntPtr]::Zero
+        } | Out-Null
+        $hwnd = $notepad.MainWindowHandle
+        $front = {
+            [KaleoCi.Keys]::mouse_event(0x0001, 0, 0, 0, [UIntPtr]::Zero)
+            [void][KaleoCi.Keys]::SetForegroundWindow($hwnd)
+            [KaleoCi.Native]::GetForegroundWindow() -eq $hwnd
+        }
+        Wait-Until -TimeoutMs 3000 -What 'Notepad in front' -Condition $front | Out-Null
+        # Win down, B down and up (the dock takes it), and Win stays down.
+        [KaleoCi.Keys]::keybd_event(0x5B, 0, 1, [UIntPtr]::Zero)
+        [KaleoCi.Keys]::keybd_event(0x42, 0, 0, [UIntPtr]::Zero)
+        [KaleoCi.Keys]::keybd_event(0x42, 0, 2, [UIntPtr]::Zero)
+        Wait-Until -TimeoutMs 3000 -What 'Win+B reaching the dock' -Condition { (Read-LogSince $since) -match 'shortcuts: Win\+B' } | Out-Null
+        Assert ([KaleoCi.Keys]::GetAsyncKeyState(0x5B) -lt 0) 'the Windows key should still be down before the kill'
+        Stop-Process -Id $run.Process.Id -Force
+        Assert-Restored
+        Wait-Until -TimeoutMs 5000 -What 'the Windows key let go after the kill' -Condition {
+            [KaleoCi.Keys]::GetAsyncKeyState(0x5B) -ge 0
+        } | Out-Null
+        $shell = 'StartMenuExperienceHost', 'SearchHost'
+        Start-Sleep -Milliseconds 800
+        [uint32]$frontPid = 0
+        [void][KaleoCi.Keys]::GetWindowThreadProcessId([KaleoCi.Native]::GetForegroundWindow(), [ref]$frontPid)
+        $frontName = (Get-Process -Id $frontPid -ErrorAction SilentlyContinue).ProcessName
+        Assert ($shell -notcontains $frontName) "Start opened when the Windows key was let go (in front: $frontName)"
+        Wait-Until -TimeoutMs 3000 -What 'Notepad in front again' -Condition $front | Out-Null
+        foreach ($key in [byte[]](0x4B, 0x41, 0x4C, 0x45, 0x4F)) { # K A L E O
+            [KaleoCi.Keys]::keybd_event($key, 0, 0, [UIntPtr]::Zero)
+            [KaleoCi.Keys]::keybd_event($key, 0, 2, [UIntPtr]::Zero)
+            Start-Sleep -Milliseconds 30
+        }
+        $read = {
+            $root = [Windows.Automation.AutomationElement]::FromHandle($hwnd)
+            $kinds = [Windows.Automation.ControlType]::Document, [Windows.Automation.ControlType]::Edit
+            foreach ($kind in $kinds) {
+                $cond = New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::ControlTypeProperty), $kind
+                $box = $root.FindFirst([Windows.Automation.TreeScope]::Descendants, $cond)
+                if (-not $box) { continue }
+                $pattern = $null
+                if ($box.TryGetCurrentPattern([Windows.Automation.TextPattern]::Pattern, [ref]$pattern)) { return $pattern.DocumentRange.GetText(-1).Trim() }
+                if ($box.TryGetCurrentPattern([Windows.Automation.ValuePattern]::Pattern, [ref]$pattern)) { return $pattern.Current.Value.Trim() }
+            }
+            return $null
+        }
+        $script:typed = $null
+        try {
+            Wait-Until -TimeoutMs 3000 -What 'Notepad holding the typed letters' -Condition { $script:typed = & $read; $script:typed -ceq 'kaleo' } | Out-Null
+        } catch { throw "typing after the kill gave '$script:typed', not plain letters 'kaleo'" }
+        Assert ((Get-Content (Join-Path (Split-Path $script:LogFile) 'watchdog.log') -Raw -ErrorAction SilentlyContinue) -match 'a Windows key was still down after the app ended; let go') 'the watchdog should log that it let a Windows key go'
+    } finally {
+        [KaleoCi.Keys]::keybd_event(0x5B, 0, 3, [UIntPtr]::Zero)
+        if ($notepad) { Stop-Process -Id $notepad.Id -Force -ErrorAction SilentlyContinue }
+    }
 }
 
 Record 'Killing the app tree (End process tree) restores the taskbar' {

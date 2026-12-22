@@ -9,13 +9,11 @@
 # process; docs/architecture.md, how to read the memory columns).
 #
 # It fails when Task Manager's Memory reaches the budget, or when the three
-# that wait add more than AddedMB of private bytes. The private bytes of the
-# desktop itself are only printed: they are over 150 MB with widgets on it,
-# whether any wait or not, which is an open question of its own.
+# that wait add more than AddedMB of private bytes. Private bytes in all have
+# no cap (docs/decisions.md, "Memory budget") and are only printed.
 param(
     [Parameter(Mandatory)] [string]$Installer,
-    # Seconds after the start at which memory is read. The dock trims its
-    # memory after 10 s idle.
+    # Seconds after the start at which memory is read.
     [int[]]$ReadAt = @(45, 120),
     [double]$BudgetMB = 150,
     # Private bytes the waiting widgets may add, at the same second.

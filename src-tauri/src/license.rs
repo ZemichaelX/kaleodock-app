@@ -657,7 +657,7 @@ pub fn open(app: &AppHandle) {
         return;
     }
     let handle = app.clone();
-    let _ = app.run_on_main_thread(move || create(&handle));
+    crate::surfaces::on_main_when_free(app, move || create(&handle));
 }
 
 fn create(app: &AppHandle) {

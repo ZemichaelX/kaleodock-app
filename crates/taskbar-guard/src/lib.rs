@@ -18,6 +18,7 @@ pub mod logfile;
 pub mod paths;
 pub mod peek;
 pub mod quiet;
+pub mod settle;
 #[cfg(windows)]
 pub mod windows;
 
