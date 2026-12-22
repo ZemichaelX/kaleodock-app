@@ -267,7 +267,8 @@ fn warm_up() -> ExitCode {
 /// Starts the Island and gives it its pointer sensor: the Island's window
 /// lets the pointer through, and the sensor watches its surface and hands
 /// the pointer over when it arrives, then guards the rest of the window
-/// and hands it back when it leaves.
+/// and hands it back when it leaves. Its panel hears when it loses the
+/// keyboard.
 #[cfg(windows)]
 fn start_island(app: &tauri::AppHandle) {
     crate::island::start(app);
@@ -286,6 +287,14 @@ fn start_island(app: &tauri::AppHandle) {
             tracing::warn!(%err, "island: no pointer sensor, so the Island only shows");
         }
     }
+    // A click elsewhere while the panel has the keyboard closes it.
+    crate::island::watch_panel(|app| {
+        let told =
+            tauri_specta::Event::emit_to(&crate::ipc::IslandPanelClosed, app, crate::island::LABEL);
+        if let Err(err) = told {
+            tracing::warn!(%err, "island: the page was not told its panel lost the keyboard");
+        }
+    });
 }
 
 fn build_and_run(

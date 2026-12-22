@@ -705,6 +705,12 @@ export const tauriIslandCore: IslandCore = {
     media: (button) => commands.pressMediaButton(button),
     volume: (percent) => commands.setVolume(percent),
     quietOff: () => commands.setQuiet(false),
+    quietOn: () => commands.setQuiet(true),
+    panel: (open) => commands.islandPanel(open),
+    onPanelClosed: (listener) =>
+      events.islandPanelClosed.listen(() => {
+        listener();
+      }),
     open: (link) => commands.islandOpenLink(link),
   },
 };

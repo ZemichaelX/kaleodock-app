@@ -60,6 +60,7 @@ const COMMANDS: &[&str] = &[
     "link_device",
     "island_live",
     "island_hit",
+    "island_panel",
     "island_open_link",
     "read_minutes_to_full",
     "open_dock_widget_menu",

@@ -277,6 +277,13 @@ export const commands = {
 	 */
 	islandHit: (parts: PxRect[], inside: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("island_hit", { parts, inside }, options),
 	/**
+	 *  The Island's full panel opened (`true`) or closed. Open, the Island
+	 *  takes the keyboard (Esc, the arrow keys, and a click elsewhere closes
+	 *  it); the answer says whether Windows agreed. Closed, the keyboard goes
+	 *  back to the window that had it.
+	 */
+	islandPanel: (open: boolean, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("island_panel", { open }, options),
+	/**
 	 *  The Island's Join: opens a meeting's link in the default browser or
 	 *  app. Only a plain `https://` address is opened.
 	 */
@@ -495,6 +502,7 @@ export const events = {
 	flyoutChanged: makeEvent<FlyoutChanged_Serialize, FlyoutChanged_Deserialize>("flyout-changed"),
 	focusApps: makeEvent<FocusApps, FocusApps>("focus-apps"),
 	iconDragged: makeEvent<IconDragged_Serialize, IconDragged_Deserialize>("icon-dragged"),
+	islandPanelClosed: makeEvent<IslandPanelClosed, IslandPanelClosed>("island-panel-closed"),
 	islandPointer: makeEvent<IslandPointer, IslandPointer>("island-pointer"),
 	islandShown: makeEvent<IslandShown, IslandShown>("island-shown"),
 	keepAwakeChanged: makeEvent<KeepAwakeChanged_Serialize, KeepAwakeChanged_Deserialize>("keep-awake-changed"),
@@ -1140,6 +1148,12 @@ export type IconSlot = {
 
 /**  Where a mirrored icon can be dragged: the dock, or Hidden icons. */
 export type IconWindow = "dock" | "hidden";
+
+/**
+ *  The Island lost the keyboard while its panel was open (a click
+ *  elsewhere): the page closes the panel.
+ */
+export type IslandPanelClosed = null;
 
 /**
  *  The pointer came onto the Island while its window let clicks through

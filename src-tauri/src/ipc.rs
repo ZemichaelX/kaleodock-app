@@ -283,6 +283,11 @@ pub fn drag_escape<R: Runtime>(app: &AppHandle<R>) {
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, Type, Event)]
 pub struct IslandShown(pub bool);
 
+/// The Island lost the keyboard while its panel was open (a click
+/// elsewhere): the page closes the panel.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, Type, Event)]
+pub struct IslandPanelClosed;
+
 /// The pointer came onto the Island while its window let clicks through
 /// (`true`: with a tap or a click the page did not see). The window takes
 /// the pointer from here; the page says where it is with `islandHit`.
@@ -1469,6 +1474,24 @@ fn island_hit(parts: Vec<PxRect>, inside: bool) {
     );
     #[cfg(not(windows))]
     let _ = (parts, inside);
+}
+
+/// The Island's full panel opened (`true`) or closed. Open, the Island
+/// takes the keyboard (Esc, the arrow keys, and a click elsewhere closes
+/// it); the answer says whether Windows agreed. Closed, the keyboard goes
+/// back to the window that had it.
+#[tauri::command]
+#[specta::specta]
+fn island_panel(open: bool) -> bool {
+    #[cfg(windows)]
+    {
+        crate::island::panel(open)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = open;
+        false
+    }
 }
 
 /// The Island's Join: opens a meeting's link in the default browser or
@@ -3471,6 +3494,7 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         widgets_drawn,
         island_live,
         island_hit,
+        island_panel,
         island_open_link,
         read_minutes_to_full,
         move_widget,
@@ -3561,6 +3585,7 @@ fn events() -> tauri_specta::Events {
         FocusApps,
         IslandShown,
         IslandPointer,
+        IslandPanelClosed,
         KeepAwakeChanged,
         KeysToDock,
         NowPlayingChanged,
