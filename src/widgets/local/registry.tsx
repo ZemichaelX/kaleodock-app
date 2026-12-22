@@ -33,11 +33,16 @@ import { QuoteWidget } from "./QuoteWidget";
 import { SleepWidget } from "./SleepWidget";
 import { PlayedWidget } from "./PlayedWidget";
 import { QuietWidget } from "./QuietWidget";
+import { ClaudeWidget } from "./ClaudeWidget";
 import { CommandsWidget } from "./CommandsWidget";
+import { DevServersWidget } from "./DevServersWidget";
+import { GitWidget } from "./GitWidget";
 import { LauncherWidget } from "./LauncherWidget";
+import { PortsWidget } from "./PortsWidget";
 import { ScreenTimeWidget } from "./ScreenTimeWidget";
 import { SearchWidget } from "./SearchWidget";
 import { commandStore } from "./commands";
+import { repoStore } from "./git";
 import { launchStore } from "./launcher";
 import { searchStore } from "./search";
 import { DownloadedWidget } from "./DownloadedWidget";
@@ -388,6 +393,23 @@ export const LOCAL = {
   screenTime: {
     name: "Screen time",
     Face: ({ size, calendar, core }) => <ScreenTimeWidget size={size} calendar={calendar} core={core} />,
+  },
+  gitBranch: {
+    name: "Git branch",
+    Face: ({ id, size, calendar, core }) => <GitWidget id={id} size={size} calendar={calendar} core={core} />,
+    keeps: repoStore.prefix,
+  },
+  devServers: {
+    name: "Dev servers",
+    Face: ({ size, calendar, core }) => <DevServersWidget size={size} calendar={calendar} core={core} />,
+  },
+  portMonitor: {
+    name: "Port monitor",
+    Face: ({ size, core }) => <PortsWidget size={size} core={core} />,
+  },
+  claudeCode: {
+    name: "Claude Code usage",
+    Face: ({ size, calendar, core }) => <ClaudeWidget size={size} calendar={calendar} core={core} />,
   },
 } satisfies Record<LocalKind, LocalWidget>;
 

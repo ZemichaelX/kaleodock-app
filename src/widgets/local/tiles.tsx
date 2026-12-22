@@ -67,6 +67,9 @@ import { AppIcon } from "./AppIcon";
 import { commandOf, commandStore, useCommands } from "./commands";
 import { launchStore, shownApps, useApps } from "./launcher";
 import { hoursText, todayTimes, useUsage } from "./usage";
+import { countText as tokenText, useClaude } from "./claude";
+import { apartText, repoStore, useRepo } from "./git";
+import { devServers, fullName, nameOf, usePorts } from "./ports";
 import "./tiles.css";
 
 /** What a tile in the dock is given: the shell's own frame draws the pill, its menu and its press. */
@@ -886,6 +889,69 @@ function ScreenTimeTile({ calendar, core, frame, now: fixedNow }: TileProps) {
   return frame({ label: `Screen time today, ${figure}`, children: <Shown icon="monitor" figure={figure} /> });
 }
 
+function GitTile({ id, core, frame }: TileProps) {
+  const [{ folder }] = useStore(repoStore, id, undefined);
+  const repo = useRepo(core, folder, undefined);
+  const [copied, copy] = useCopied(core.copyText);
+  if (!repo) return frame({ label: "Git branch, no folder chosen", children: <Shown icon="branch" figure="No project" /> });
+  const { ahead = 0, behind = 0 } = repo.apart ?? {};
+  const words = ahead > 0 ? `+${String(ahead)}` : behind > 0 ? `−${String(behind)}` : null;
+  return frame({
+    label: `Git branch, ${repo.branch}, ${apartText(repo) ?? repo.name}. Copy its name`,
+    onPress: () => {
+      copy(repo.branch);
+    },
+    children: (
+      <>
+        <Glyph name={copied ? "check" : "branch"} size={20} />
+        <span className="kl-tile-song">{copied ? "Copied" : repo.branch}</span>
+        {words === null || copied ? null : <span className="dock-w-label">{words}</span>}
+      </>
+    ),
+  });
+}
+
+function DevServersTile({ core, frame }: TileProps) {
+  const running = devServers(usePorts(core, undefined) ?? []);
+  const first = running.find(({ kind }) => kind === "web") ?? running[0];
+  if (!first) return frame({ label: "Dev servers, none running", children: <Shown icon="server" figure="None" /> });
+  const port = String(first.port);
+  const words = `Dev servers, ${String(running.length)} running, ${nameOf(first)} on port ${port}`;
+  return frame({
+    label: first.kind === "web" ? `${words}. Open it` : words,
+    ...(first.kind === "web" && {
+      onPress: () => {
+        core.ports?.open(first.port);
+      },
+    }),
+    children: (
+      <>
+        <span className="kl-server-dot" />
+        <span className="dock-w-figure">{`:${port}`}</span>
+        {running.length > 1 ? <span className="dock-w-label">{`+${String(running.length - 1)}`}</span> : null}
+      </>
+    ),
+  });
+}
+
+function PortsTile({ core, frame }: TileProps) {
+  const ports = usePorts(core, undefined)?.filter(({ windows }) => !windows) ?? [];
+  const few = ports.slice(0, 3).map((port) => `${fullName(port)} on ${String(port.port)}`);
+  return frame({
+    label: [`Port monitor, ${String(ports.length)} open`, ...few].join(", "),
+    children: <Shown icon="plug-connect" figure={String(ports.length)} words={ports.length === 1 ? "port" : "ports"} />,
+  });
+}
+
+function ClaudeTile({ calendar, core, frame }: TileProps) {
+  const use = useClaude(core, undefined);
+  const tokens = tokenText(calendar.locale, use?.block?.tokens ?? 0);
+  return frame({
+    label: use?.block ? `Claude Code, ${tokens} tokens in this 5-hour block, resets about ${timeText(calendar, use.block.to)}` : "Claude Code, no 5-hour block going on",
+    children: <Shown icon="claude-code" figure={tokens} />,
+  });
+}
+
 const TILES = {
   timer: TimerTile,
   worldClock: WorldTile,
@@ -947,6 +1013,10 @@ const TILES = {
   search: SearchTile,
   commands: CommandsTile,
   screenTime: ScreenTimeTile,
+  gitBranch: GitTile,
+  devServers: DevServersTile,
+  portMonitor: PortsTile,
+  claudeCode: ClaudeTile,
 } satisfies Record<string, (props: TileProps) => ReactNode>;
 
 export type LocalKind = keyof typeof TILES;
