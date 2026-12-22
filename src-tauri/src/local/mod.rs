@@ -9,9 +9,27 @@
 pub mod activity;
 #[allow(
     dead_code,
+    unused_imports,
+    reason = "nothing calls it until ipc.rs has read_devices and link_device"
+)]
+pub mod bluetooth;
+#[allow(
+    dead_code,
     reason = "nothing calls it until ipc.rs has set_evening and read_warm"
 )]
 pub mod evening;
+#[allow(
+    dead_code,
+    unused_imports,
+    reason = "nothing calls it until ipc.rs has read_nearby and join_network"
+)]
+pub mod nearby;
+#[allow(
+    dead_code,
+    unused_imports,
+    reason = "nothing calls it until ipc.rs has read_network and read_router"
+)]
+pub mod network;
 #[allow(
     dead_code,
     reason = "nothing calls it until ipc.rs has read_use and set_nudge"

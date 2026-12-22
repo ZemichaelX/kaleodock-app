@@ -17,9 +17,13 @@ const USED = {
   "checkbox-blank": [16],
   clipboard: [16],
   coffee: [20],
+  devices: [16],
+  download: [16, 20],
   edit: [16],
   eye: [16, 20],
   eyedropper: [16, 20],
+  gamepad: [16, 20],
+  keyboard: [16],
   laptop: [16],
   leaf: [16, 20],
   note: [16, 20],
@@ -28,6 +32,7 @@ const USED = {
   refresh: [16],
   "sun-low": [16],
   sync: [16],
+  upload: [16],
   water: [16, 20],
 };
 

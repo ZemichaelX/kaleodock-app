@@ -4,6 +4,7 @@ import type { CalendarView, WidgetSize } from "../../ipc/bindings";
 import { localesOf } from "../../tray/clock";
 import { AlarmWidget } from "./AlarmWidget";
 import { Base64Widget } from "./Base64Widget";
+import { BluetoothWidget } from "./BluetoothWidget";
 import { BreakWidget } from "./BreakWidget";
 import { BreathWidget } from "./BreathWidget";
 import { BrightnessWidget, screenName, useScreens } from "./BrightnessWidget";
@@ -12,11 +13,14 @@ import { ClockWidget } from "./ClockWidget";
 import { CodesWidget } from "./CodesWidget";
 import { ColourWidget } from "./ColourWidget";
 import { ContrastWidget } from "./ContrastWidget";
+import { ControllerWidget } from "./ControllerWidget";
 import { EyeWidget } from "./EyeWidget";
 import { Glyph } from "./Glyph";
 import type { GlyphName } from "./Glyph";
+import { HeadphonesWidget, headphonesOf } from "./HeadphonesWidget";
 import { HolidaysWidget, inDays } from "./HolidaysWidget";
 import { JsonWidget, useJson } from "./JsonWidget";
+import { NetworkWidget } from "./NetworkWidget";
 import { PaletteWidget } from "./PaletteWidget";
 import { QuickNoteWidget } from "./QuickNoteWidget";
 import { StandWidget } from "./StandWidget";
@@ -32,6 +36,7 @@ import { UptimeWidget } from "./UptimeWidget";
 import { UuidWidget, useUuids } from "./UuidWidget";
 import { WarmWidget, useWarm, warmWhen } from "./WarmWidget";
 import { WaterWidget } from "./WaterWidget";
+import { WifiWidget, wifiWords } from "./WifiWidget";
 import { WorldClockWidget, worldStore } from "./WorldClockWidget";
 import { HOURS, standingHours, useUse } from "./activity";
 import { alarmStore, comingRings, ringingNow, stop } from "./alarms";
@@ -42,6 +47,7 @@ import { marksOf, show } from "./calc";
 import { resultOf, sumStore } from "./calculator";
 import type { LocalCore } from "./core";
 import { countdownStore, leftUntil } from "./countdowns";
+import { padsOf, useDevices } from "./devices";
 import { eveningStore, nightsOf } from "./evening";
 import { eyeDay, eyeStore } from "./eyes";
 import { comingHolidays, regionOf, regionStore, useHolidays } from "./holidays";
@@ -50,6 +56,7 @@ import { lineFor, ratioText } from "./colour";
 import { Swatch, usePicks } from "./colourParts";
 import { pairName, pairStore, paletteStore, ratioOf } from "./palettes";
 import { countText } from "./json";
+import { signalIcon, speedNow, speedParts, speedText, useLinks, useRadios } from "./network";
 import { lineOf, noteStore } from "./notes";
 import { stickyStore } from "./stickies";
 import { prune, useStore } from "./store";
@@ -460,6 +467,55 @@ function UptimeTile({ calendar, core, frame, now: fixedNow }: TileProps) {
   return frame({ label: `Uptime ${figure}, ${sinceText(calendar, uptime.since, now).toLowerCase()}`, children: <Shown icon="history" figure={figure} /> });
 }
 
+function NetworkTile({ calendar, core, frame }: TileProps) {
+  const links = useLinks(core, null, undefined);
+  const link = links?.find(({ main }) => main) ?? links?.[0];
+  if (!link) return frame({ label: links ? "Network, not connected" : "Network, not known", children: <Shown icon="download" figure="–" /> });
+  const { down, up } = speedNow(link);
+  const { figure, unit } = speedParts(calendar.locale, down, true);
+  return frame({ label: `Network, ${speedText(calendar.locale, down)} down, ${speedText(calendar.locale, up)} up`, children: <Shown icon="download" figure={`${figure} ${unit}`} /> });
+}
+
+function WifiTile({ core, frame }: TileProps) {
+  const [radios] = useRadios(core, undefined);
+  const link = useLinks(core, null, undefined)?.find(({ wireless }) => wireless);
+  const words = wifiWords(radios, link);
+  const on = radios?.wifi === "on";
+  return frame({
+    label: `Wi-Fi, ${words.toLowerCase() === words || link ? words : words.toLowerCase()}. Choose a network`,
+    onPress: () => {
+      core.openSettings?.("wifi");
+    },
+    children: <Shown icon={!on ? "wifi-off" : link ? signalIcon(link.bars) : "wifi-no-internet"} figure={words} />,
+  });
+}
+
+function BluetoothTile({ core, frame }: TileProps) {
+  const [radios] = useRadios(core, undefined);
+  const connected = useDevices(core, undefined)?.devices.filter((device) => device.connected).length ?? 0;
+  const on = radios?.bluetooth === "on";
+  return frame({
+    label: `Bluetooth ${on ? `on, ${String(connected)} connected` : "off"}. Open its settings`,
+    onPress: () => {
+      core.openSettings?.("bluetooth");
+    },
+    children: on && connected > 0 ? <Shown icon="bluetooth" figure={String(connected)} words="connected" /> : <Shown icon={on ? "bluetooth" : "bluetooth-off"} figure={on ? "On" : "Off"} />,
+  });
+}
+
+function HeadphonesTile({ core, frame }: TileProps) {
+  const main = headphonesOf(useDevices(core, undefined))?.[0];
+  const battery = main?.connected ? main.battery : null;
+  const figure = battery === null ? "–" : `${String(battery)}%`;
+  return frame({ label: main ? `${main.name}, ${battery === null ? (main.connected ? "battery not known" : "not connected") : figure}` : "No headphones", children: <Shown icon="headphones" figure={figure} /> });
+}
+
+function ControllerTile({ core, frame }: TileProps) {
+  const read = useDevices(core, undefined);
+  const main = read ? padsOf(read)[0] : undefined;
+  return frame({ label: main ? `${main.name}, ${main.share === null ? main.by.toLowerCase() : main.figure}` : "No controller connected", children: <Shown icon="gamepad" figure={main?.figure ?? "–"} /> });
+}
+
 /** Every local widget in this folder, by its kind (kaleo-core widgets.rs `WidgetKind`). */
 export const LOCAL = {
   timer: {
@@ -625,6 +681,31 @@ export const LOCAL = {
     name: "Uptime",
     Face: ({ size, calendar, core }) => <UptimeWidget size={size} calendar={calendar} core={core} />,
     Tile: UptimeTile,
+  },
+  networkSpeed: {
+    name: "Network speed",
+    Face: ({ size, calendar, core }) => <NetworkWidget size={size} calendar={calendar} core={core} />,
+    Tile: NetworkTile,
+  },
+  wifi: {
+    name: "Wi-Fi",
+    Face: ({ size, calendar, core }) => <WifiWidget size={size} calendar={calendar} core={core} />,
+    Tile: WifiTile,
+  },
+  bluetooth: {
+    name: "Bluetooth",
+    Face: ({ size, calendar, core }) => <BluetoothWidget size={size} calendar={calendar} core={core} />,
+    Tile: BluetoothTile,
+  },
+  headphoneBattery: {
+    name: "Headphone battery",
+    Face: ({ size, calendar, core }) => <HeadphonesWidget size={size} calendar={calendar} core={core} />,
+    Tile: HeadphonesTile,
+  },
+  controllerBattery: {
+    name: "Controller battery",
+    Face: ({ size, core }) => <ControllerWidget size={size} core={core} />,
+    Tile: ControllerTile,
   },
 } satisfies Record<string, LocalWidget>;
 

@@ -2311,3 +2311,274 @@ button.kl-swatch:focus-visible {
 .kl-week > [data-today] > .kd-w-caption {
   color: var(--kd-accent-text);
 }
+
+/* Network speed (Figma 106:2100) */
+.kl-speed {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.kl-speed > .kd-icon {
+  flex: none;
+  color: var(--kd-accent-mark);
+}
+
+.kl-speed + .kl-speed > .kd-icon {
+  color: inherit;
+}
+
+.kl-speed-m {
+  display: flex;
+  flex: 1 0 0;
+  align-items: flex-start;
+  gap: 16px;
+  min-width: 0;
+}
+
+/* Wide enough for "84.2", so the chart stands still while the figure changes. */
+.kl-speed-m > .kl-stack:first-child {
+  flex: none;
+  min-width: 121px;
+}
+
+.kl-trace {
+  flex: 1 1 0;
+}
+
+.kl-body > .kl-trace {
+  flex: none;
+  align-self: stretch;
+}
+
+.kl-trace-up {
+  fill: none;
+  stroke: var(--kd-ink-tertiary);
+  stroke-width: 1.5px;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.kl-speed-wells {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.kl-speed-wells > .kl-well {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 10px 12px 12px;
+}
+
+/* The colours of the chart's lines. */
+.kl-speed-wells > .kl-well:first-child .kd-icon {
+  color: var(--kd-accent-mark);
+}
+
+.kl-thirds {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+/* Wi-Fi (Figma 210:2814) */
+.kl-net-now {
+  display: flex;
+  flex: none;
+  align-items: center;
+  align-self: flex-start;
+  gap: 8px;
+  max-width: 100%;
+}
+
+.kl-net-now > .kd-icon {
+  flex: none;
+}
+
+/* The display styles are trimmed to their capitals: room for a "g" where the text is cut. */
+.kd-w-display-s.kl-cut {
+  flex: none;
+  margin-block: -5px;
+  padding-block: 5px;
+}
+
+.kl-net-facts {
+  margin-block-start: auto;
+}
+
+.kl-net-facts > .kl-trio > .kl-well {
+  gap: 0;
+  padding: 8px 10px;
+}
+
+.kl.kl > .kl-nets {
+  flex: 1 1 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.kl-well.kl-net {
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 50px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: var(--kd-fill-well);
+  text-align: start;
+}
+
+.kl-net > .kd-icon {
+  flex: none;
+}
+
+.kl-net > .kl-stack {
+  flex: 1 1 0;
+}
+
+.kl-net > .kl-stack > .kl-cut {
+  max-width: 100%;
+}
+
+.kl-net-say {
+  padding-block-start: 8px;
+}
+
+/* Bluetooth (Figma 210:3433) */
+.kl-two-lines {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+}
+
+.kl > .kl-body.kl-devices {
+  justify-content: center;
+}
+
+.kl-device {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.kl-device > .kd-icon {
+  flex: none;
+  margin-inline-end: 4px;
+}
+
+.kl-device > .kd-w-caption {
+  flex: none;
+  padding-inline-end: 8px;
+}
+
+.kl-device[data-on] > .kd-icon,
+.kl-device-icon[data-on] {
+  color: var(--kd-accent-text);
+}
+
+.kl-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-inline: auto 0;
+  border-radius: 50%;
+  background: var(--kd-fill-track);
+}
+
+.kl-device[data-on] > .kl-dot {
+  background: var(--kd-state-up);
+}
+
+.kl-device-list {
+  align-items: stretch;
+}
+
+/* More than three devices scroll in their own space. */
+.kl-device-many {
+  overflow-y: auto;
+  max-height: 176px;
+  scrollbar-width: thin;
+}
+
+.kl-net.kl-device-row {
+  min-height: 52px;
+  padding: 10px 12px;
+}
+
+.kl-device-icon {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: var(--kd-fill-well-strong);
+}
+
+.kl-device-icon[data-on] {
+  background: var(--kd-accent-soft);
+}
+
+/* Headphone battery (Figma 106:3950) and Controller battery (248:20099) */
+.kl > .kl-body.kl-middle {
+  justify-content: center;
+}
+
+.kl-stack.kl-gap-2 {
+  gap: 2px;
+}
+
+.kl-ears {
+  padding-inline: 8px;
+}
+
+[data-away] .kl-ring-part {
+  opacity: 0.4;
+}
+
+[data-away] > .kl-digits {
+  color: var(--kd-ink-secondary);
+}
+
+.kl-net.kl-ears-other {
+  gap: 8px;
+  min-height: 56px;
+  padding: 12px;
+}
+
+.kl-pad-chip {
+  margin-block-start: 4px;
+}
+
+.kl-pads {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.kl-pad {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 116px 1fr 36px;
+  gap: 8px;
+}
+
+.kl-pad > .kl-bar {
+  align-self: center;
+}
+
+.kl-pad > .kl-digits {
+  text-align: end;
+}
+
+/* The part of a cut line that always shows. */
+.kl-title > .kl-whole {
+  flex: none;
+}
