@@ -1,6 +1,7 @@
-//! The calendar link (Figma 478:30087) behind the Next event widget
-//! (196:426) and the Island's Next event (728:113206): a read-only iCal
-//! address the user pastes. It stays on this PC, in its own file beside
+//! The calendar link (Figma 478:30087) behind the calendar widgets
+//! (Next event 196:426, Calendar - Today, Week agenda, Join meeting) and
+//! the Island's Next event (728:113206): a read-only iCal address the user
+//! pastes. It stays on this PC, in its own file beside
 //! the settings, and is never written to the log. While one is set the
 //! calendar is read every 15 minutes, through Windows' own HTTP stack, and
 //! every page hears the events of the next week.
@@ -11,13 +12,14 @@ use std::thread::Thread;
 use std::time::Duration;
 
 use kaleo_core::ical;
+use kaleo_core::online::meeting;
 use kaleo_core::win::{http, zones::WindowsZones};
 use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
 use tauri_specta::Event;
 use tracing::{info, warn};
 
-use crate::ipc::{AgendaChanged, AgendaEvent, AgendaView};
+use crate::ipc::{AgendaChanged, AgendaEvent, AgendaGuest, AgendaReply, AgendaView};
 
 const USER_AGENT: &str = concat!(
     "KaleoDock/",
@@ -217,8 +219,22 @@ fn view(state: &State) -> AgendaView {
                 all_day: event.all_day,
                 location: event.location.clone(),
                 notes: event.description.clone(),
+                link: meeting::link(event),
+                guests: event.guests.iter().map(guest).collect(),
             })
             .collect(),
+    }
+}
+
+fn guest(guest: &ical::Guest) -> AgendaGuest {
+    AgendaGuest {
+        name: guest.name.clone(),
+        reply: match guest.reply {
+            ical::Reply::Yes => AgendaReply::Yes,
+            ical::Reply::Maybe => AgendaReply::Maybe,
+            ical::Reply::No => AgendaReply::No,
+            ical::Reply::None => AgendaReply::None,
+        },
     }
 }
 

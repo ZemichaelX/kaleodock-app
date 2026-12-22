@@ -3,6 +3,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import type { WidgetsView } from "../ipc/bindings";
 import type { WidgetsCore } from "../ipc/core";
 import { Desktop } from "./Desktop";
+import { quietOnlineCore } from "./online/quiet";
 
 const base: WidgetsView = {
   items: [{ id: 1, kind: "date", size: "M", x: 600, y: 24 }],
@@ -59,6 +60,7 @@ function fakeCore(view: WidgetsView) {
       remove: vi.fn(() => Promise.resolve()),
       takeKeyboard: vi.fn(),
     },
+    online: quietOnlineCore,
     local: {
       takeKeyboard: vi.fn(),
       searchCities: vi.fn(() => Promise.resolve([])),

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-currency-back-online"
+description = "Enables the currency_back_online command without any pre-configured scope."
+commands.allow = ["currency_back_online"]
+
+[[permission]]
+identifier = "deny-currency-back-online"
+description = "Denies the currency_back_online command without any pre-configured scope."
+commands.deny = ["currency_back_online"]

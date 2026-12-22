@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?xml-stylesheet type="text/xsl" href="/feed.xsl"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:media="http://search.yahoo.com/mrss/" xmlns:content="http://purl.org/rss/1.0/modules/content/">
+  <channel>
+    <image><url>https://type.example/logo.png</url><title>The logo</title><link>https://type.example/logo</link></image>
+    <atom:link href="https://type.example/feed" rel="self" type="application/rss+xml"/>
+    <title>Notes on Type</title>
+    <link>https://type.example/</link>
+    <description>Letters, mostly.</description>
+    <ttl>90</ttl>
+    <item>
+      <title>A field guide to variable fonts</title>
+      <link>https://type.example/variable-fonts</link>
+      <description><![CDATA[<p>One file, <title>many</title> weights.</p>]]></description>
+      <pubDate>Mon, 21 Dec 2026 17:00:00 +0100</pubDate>
+      <guid isPermaLink="false">type-104</guid>
+    </item>
+    <item>
+      <media:title>A picture</media:title>
+      <title><![CDATA[Q&amp;A: <em>&ldquo;small caps&rdquo;</em> &amp; where they went]]></title>
+      <link>
+        https://type.example/small-caps?a=1&amp;b=2
+      </link>
+      <pubDate>Sun, 20 Dec 2026 17:30 EST</pubDate>
+    </item>
+    <item>
+      <title>How serif   headlines
+        came back</title>
+      <link>https://type.example/serif</link>
+      <pubDate>18 Dec 2026 08:05:00 GMT</pubDate>
+    </item>
+    <item><title/><guid>https://type.example/only-an-id</guid></item>
+    <item><title>No page</title><guid>type-9</guid></item>
+  </channel>
+</rss>

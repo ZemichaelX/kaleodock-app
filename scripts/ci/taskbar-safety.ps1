@@ -324,17 +324,37 @@ Record 'Killed with a Windows key down: the key is let go and typing gives plain
         $frontName = (Get-Process -Id $frontPid -ErrorAction SilentlyContinue).ProcessName
         Assert ($shell -notcontains $frontName) "Start opened when the Windows key was let go (in front: $frontName)"
         Wait-Until -TimeoutMs 3000 -What 'Notepad in front again' -Condition $front | Out-Null
+        # Notepad's text box, given the keyboard focus: in front, Notepad
+        # may still have its tabs or menu focused, and the letters then
+        # never reach the text (the first run read '' with Start shut).
+        $findBox = {
+            $root = [Windows.Automation.AutomationElement]::FromHandle($hwnd)
+            foreach ($kind in [Windows.Automation.ControlType]::Document, [Windows.Automation.ControlType]::Edit) {
+                $cond = New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::ControlTypeProperty), $kind
+                $found = $root.FindFirst([Windows.Automation.TreeScope]::Descendants, $cond)
+                if ($found) { return $found }
+            }
+            return $null
+        }
+        $box = & $findBox
+        Assert ($null -ne $box) "Notepad's text box was not found"
+        $focused = {
+            $now = [Windows.Automation.AutomationElement]::FocusedElement
+            $null -ne $now -and [Windows.Automation.Automation]::Compare($now, $box)
+        }
+        try {
+            Wait-Until -TimeoutMs 3000 -What "Notepad's text box focused" -Condition { try { $box.SetFocus() } catch { }; & $focused } | Out-Null
+        } catch {
+            $now = [Windows.Automation.AutomationElement]::FocusedElement
+            throw "Notepad's text box would not take the focus (focused: $(if ($now) { "$($now.Current.ControlType.ProgrammaticName) in process $($now.Current.ProcessId)" } else { 'nothing' }))"
+        }
         foreach ($key in [byte[]](0x4B, 0x41, 0x4C, 0x45, 0x4F)) { # K A L E O
             [KaleoCi.Keys]::keybd_event($key, 0, 0, [UIntPtr]::Zero)
             [KaleoCi.Keys]::keybd_event($key, 0, 2, [UIntPtr]::Zero)
             Start-Sleep -Milliseconds 30
         }
         $read = {
-            $root = [Windows.Automation.AutomationElement]::FromHandle($hwnd)
-            $kinds = [Windows.Automation.ControlType]::Document, [Windows.Automation.ControlType]::Edit
-            foreach ($kind in $kinds) {
-                $cond = New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::ControlTypeProperty), $kind
-                $box = $root.FindFirst([Windows.Automation.TreeScope]::Descendants, $cond)
+            foreach ($box in @(& $findBox)) {
                 if (-not $box) { continue }
                 $pattern = $null
                 if ($box.TryGetCurrentPattern([Windows.Automation.TextPattern]::Pattern, [ref]$pattern)) { return $pattern.DocumentRange.GetText(-1).Trim() }
@@ -345,7 +365,15 @@ Record 'Killed with a Windows key down: the key is let go and typing gives plain
         $script:typed = $null
         try {
             Wait-Until -TimeoutMs 3000 -What 'Notepad holding the typed letters' -Condition { $script:typed = & $read; $script:typed -ceq 'kaleo' } | Out-Null
-        } catch { throw "typing after the kill gave '$script:typed', not plain letters 'kaleo'" }
+        } catch {
+            # Which: the letters went elsewhere, or acted as Windows
+            # shortcuts (Win+E opens Explorer, Win+K, Win+A a panel).
+            [uint32]$afterPid = 0
+            [void][KaleoCi.Keys]::GetWindowThreadProcessId([KaleoCi.Native]::GetForegroundWindow(), [ref]$afterPid)
+            $afterName = (Get-Process -Id $afterPid -ErrorAction SilentlyContinue).ProcessName
+            $win = "LWIN $([KaleoCi.Keys]::GetAsyncKeyState(0x5B) -lt 0), RWIN $([KaleoCi.Keys]::GetAsyncKeyState(0x5C) -lt 0)"
+            throw "typing after the kill gave '$script:typed', not plain letters 'kaleo' (in front after typing: $afterName; Windows keys down: $win)"
+        }
         Assert ((Get-Content (Join-Path (Split-Path $script:LogFile) 'watchdog.log') -Raw -ErrorAction SilentlyContinue) -match 'a Windows key was still down after the app ended; let go') 'the watchdog should log that it let a Windows key go'
     } finally {
         [KaleoCi.Keys]::keybd_event(0x5B, 0, 3, [UIntPtr]::Zero)
@@ -388,6 +416,68 @@ Record 'A panic restores the taskbar' {
     Wait-Until -TimeoutMs 20000 -What 'panic exit' -Condition { $run.Process.HasExited } | Out-Null
     Assert-Restored
     Assert ((Get-Content $script:LogFile -Raw) -match 'panic; taskbar restored') 'panic hook should log its restore'
+}
+
+# The running dock's page processes: the renderers WebView2's browser
+# process for our profile started.
+function Get-PageProcesses {
+    $all = @(Get-CimInstance Win32_Process -Filter "Name = 'msedgewebview2.exe'")
+    $browsers = @($all | Where-Object { $_.CommandLine -match 'KaleoDock' -and $_.CommandLine -notmatch '--type=' } | ForEach-Object ProcessId)
+    return @($all | Where-Object { $_.ParentProcessId -in $browsers -and $_.CommandLine -match '--type=renderer' })
+}
+
+# Ends the dock's page processes (as a crash would) and waits for new ones.
+function Stop-PageProcesses {
+    $old = @(Get-PageProcesses | ForEach-Object ProcessId)
+    Assert ($old.Count -ge 1) 'no page process of the dock was found'
+    $old | ForEach-Object { Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue }
+    return $old
+}
+
+# A crashed page process must not leave an empty dock with the taskbar
+# hidden: the pages load again in a new one (page_crash.rs).
+Record 'The page process crashes: the dock draws again and the taskbar stays hidden' {
+    $since = Get-LogLength
+    $run = Start-Dock $dock
+    Assert-Hidden
+    Wait-Until -TimeoutMs 15000 -What 'dock glass' -Condition { $null -ne (Get-DockGlassRect) } | Out-Null
+    $old = Stop-PageProcesses
+    Wait-Until -TimeoutMs 10000 -What 'load-again log line' -Condition { (Read-LogSince $since) -match 'page process ended on its own; the page loads again' } | Out-Null
+    Wait-Until -TimeoutMs 15000 -What 'a new page process' -Condition {
+        $new = @(Get-PageProcesses | ForEach-Object ProcessId)
+        $new.Count -ge 1 -and @($new | Where-Object { $_ -in $old }).Count -eq 0
+    } | Out-Null
+    Wait-Until -TimeoutMs 15000 -What 'dock drawn again' -Condition { $null -ne (Get-DockGlassRect) } | Out-Null
+    Assert (-not $run.Process.HasExited) 'the dock should keep running after one crash'
+    Assert-Hidden
+    Stop-Dock $dock $run.Process
+    Assert-Restored
+}
+
+# More than 3 crashes in 10 minutes: the app quits through its usual exit,
+# so the taskbar comes back.
+Record 'The page process keeps crashing: the app quits and the taskbar comes back' {
+    $since = Get-LogLength
+    $run = Start-Dock $dock
+    $null = $run.Process.Handle
+    Assert-Hidden
+    for ($crash = 1; $crash -le 3; $crash++) {
+        Wait-Until -TimeoutMs 15000 -What "dock glass before crash $crash" -Condition { $null -ne (Get-DockGlassRect) } | Out-Null
+        $old = Stop-PageProcesses
+        Wait-Until -TimeoutMs 15000 -What "a new page process after crash $crash" -Condition {
+            $new = @(Get-PageProcesses | ForEach-Object ProcessId)
+            $new.Count -ge 1 -and @($new | Where-Object { $_ -in $old }).Count -eq 0
+        } | Out-Null
+        # Let every web view hear of this crash before the next one.
+        Start-Sleep -Milliseconds 2500
+        Assert (-not $run.Process.HasExited) "the dock should keep running after crash $crash"
+    }
+    Wait-Until -TimeoutMs 15000 -What 'dock glass before crash 4' -Condition { $null -ne (Get-DockGlassRect) } | Out-Null
+    $null = Stop-PageProcesses
+    Wait-Until -TimeoutMs 20000 -What 'dock exit after crash 4' -Condition { $run.Process.HasExited } | Out-Null
+    Assert-Restored
+    Assert ((Read-LogSince $since) -match 'page process keeps ending; quitting so the taskbar comes back') 'the quit should be logged'
+    Assert ($run.Process.ExitCode -eq 0) ('the dock should end through its usual quit (0), not 0x{0:x8}' -f $run.Process.ExitCode)
 }
 
 Record 'Explorer restart: the dock hides the new taskbar again' {
