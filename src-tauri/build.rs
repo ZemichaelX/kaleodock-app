@@ -108,6 +108,20 @@ const COMMANDS: &[&str] = &[
     "show_preview",
     "show_tile_tooltip",
     "show_tooltip",
+    "read_settings",
+    "change_setting",
+    "settings_drawn",
+    "drag_settings",
+    "settings_pressed",
+    "minimise_settings",
+    "close_settings",
+    "copy_diagnostics",
+    "open_license",
+    "read_library",
+    "add_from_library",
+    "read_update",
+    "check_update",
+    "restart_to_update",
 ];
 
 fn main() {
