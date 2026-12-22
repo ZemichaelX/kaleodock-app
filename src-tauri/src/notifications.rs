@@ -5,6 +5,17 @@
 //! asks Windows through the listener the app gives it, and tells the
 //! pages what changed.
 //!
+//! The toast has a window of its own at the dock's end (`window`, below):
+//! warm and hidden until a toast is drawn. It is larger than the toast
+//! (the shadow needs room), so, like the Island's, it never takes the
+//! pointer: a sensor cut to the toast's own box does, and the page is told
+//! what the pointer did there (docs/island-hover.md). It never takes the
+//! keyboard either, unless the user sends it there.
+//!
+//! An alarm that rings (the Alarm widgets' core says which) shows as a
+//! toast with Snooze and Stop, through Do Not Disturb and quiet hours,
+//! until the ring ends (docs/decisions.md, "Alarms").
+//!
 //! Nothing here is written to disk, logged in words, or sent anywhere: a
 //! notification's text stays in memory, and the log only counts.
 
@@ -16,8 +27,9 @@
 use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use kaleo_core::island::{Input, Sensor};
 use kaleo_core::notifications::{
-    Access, Action, Bell, ItemKey, ListView, Listener, Note, Source, Store, Toast,
+    Access, Action, Bell, ItemKey, ListView, Listener, Note, Ringing, SNOOZE, Source, Store, Toast,
 };
 use kaleo_core::win::apps::shell;
 use tauri::AppHandle;
@@ -36,6 +48,13 @@ pub enum Told {
         id: u64,
         action: String,
     },
+    /// An alarm's toast was answered: `widget`'s alarm stops, or (`snooze`)
+    /// rings again later. The Alarm widgets' core does it and then says
+    /// which alarms still ring.
+    Alarm { widget: u32, snooze: bool },
+    /// What the pointer did on the toast, in physical pixels from its
+    /// window's top left.
+    Input(Input),
 }
 
 struct Run {
@@ -63,10 +82,17 @@ fn now_ms() -> u64 {
         })
 }
 
-/// Starts notifications: `tell` is how the pages hear of a change, and
-/// `listener` reads Windows' notifications (none: only Kaleo's own show).
-/// Called once at start-up.
-pub fn start(app: &AppHandle, tell: fn(&AppHandle, Told), listener: Option<Box<dyn Listener>>) {
+/// Starts notifications: `tell` is how the pages hear of a change,
+/// `listener` reads Windows' notifications (none: only Kaleo's own show),
+/// and `sensor` takes the pointer on the toast (none: the toast shows but
+/// can't be pressed). Called once at start-up, on the app's own thread.
+pub fn start(
+    app: &AppHandle,
+    tell: fn(&AppHandle, Told),
+    listener: Option<Box<dyn Listener>>,
+    sensor: Option<Box<dyn Sensor>>,
+) {
+    window::start(app, sensor);
     let run = Run {
         app: app.clone(),
         tell,
@@ -178,9 +204,35 @@ pub fn toast_done() {
     apply(toast, bell);
 }
 
+/// The alarms that ring now changed (the first to ring at the front):
+/// the Alarm widgets' core says so each time. The front one's toast shows.
+pub fn alarms_ringing(alarms: &[Ringing]) {
+    let (toast, bell) = {
+        let mut store = store();
+        (store.ringing(alarms), store.bell())
+    };
+    // How many, never which or what they are called.
+    info!(ringing = alarms.len(), "notifications: alarms ringing");
+    apply(toast, bell);
+}
+
+/// The toast that shows now, for its page when it loads.
+pub fn toast() -> Option<Note> {
+    store().toast()
+}
+
 /// One of a toast's buttons: the sender hears which, and the toast's turn
-/// ends. The notification is dismissed: it has been answered.
+/// ends. The notification is dismissed: it has been answered. An alarm's
+/// toast is not dismissed: it goes when the alarm no longer rings.
 pub fn act(id: u64, action: &str) {
+    let alarm = store().alarm(id);
+    if let Some(widget) = alarm {
+        told(Told::Alarm {
+            widget,
+            snooze: action == SNOOZE,
+        });
+        return;
+    }
     let source = store().note(id).map(|note| note.source);
     if let Some(source) = source {
         told(Told::Action {
@@ -220,4 +272,357 @@ fn open(page: &'static str) {
             warn!(%err, page, "notifications: Windows' page did not open");
         }
     });
+}
+
+#[allow(
+    unused_imports,
+    reason = "focus: for the shortcut that sends the keyboard to the toast, which the lead binds (docs/notifications.md)"
+)]
+pub use window::{LABEL as TOAST, area_changed, focus, fullscreen, hit, leave, pointer_input};
+
+/// The toast's window.
+mod window {
+    use std::cell::RefCell;
+    use std::sync::{Mutex, PoisonError};
+
+    use kaleo_core::appbar::Rect;
+    use kaleo_core::island::{Input, Part, Sensor, Surface, on_screen};
+    use kaleo_core::win::{monitor, popup};
+    use tauri::webview::PageLoadEvent;
+    use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize};
+    use tracing::{info, warn};
+    use windows::Win32::Foundation::HWND;
+
+    use super::{Told, told};
+
+    pub const LABEL: &str = "toast";
+
+    /// The window, in DIP (src/notifications/notifications.css keeps the
+    /// margin): the toast is 360 wide and as tall as its words, at the
+    /// window's lower right, with 32 around it for its shadow.
+    const WIDTH: f64 = 424.0;
+    const HEIGHT: f64 = 320.0;
+    /// Between the toast and the dock (docs/notifications.md).
+    const GAP: f64 = 12.0;
+
+    #[derive(Default)]
+    struct State {
+        app: Option<AppHandle>,
+        hwnd: Option<HWND>,
+        /// The screen, the dock's glass (physical pixels) and the scale.
+        area: Option<(Rect, Rect, f64)>,
+        /// The toast's box as the page last gave it (physical pixels from
+        /// the window's top left), and whether it is still drawn (fading
+        /// out) though the box is given up.
+        parts: Vec<Part>,
+        fading: bool,
+        fullscreen: bool,
+        shown: bool,
+        /// The window on screen: left, top, width, height.
+        frame: Option<(i32, i32, i32, i32)>,
+        surface: Surface,
+        sensor: Option<Box<dyn Sensor>>,
+    }
+
+    thread_local! {
+        static STATE: RefCell<State> = RefCell::new(State::default());
+    }
+
+    /// The window's top left on screen, for the sensor's thread.
+    static ORIGIN: Mutex<(i32, i32)> = Mutex::new((0, 0));
+
+    fn with<T>(work: impl FnOnce(&mut State) -> T) -> Option<T> {
+        STATE.with(|cell| cell.try_borrow_mut().ok().map(|mut state| work(&mut state)))
+    }
+
+    /// Keeps the app's handle and the sensor; the window comes once the
+    /// dock is placed.
+    pub fn start(app: &AppHandle, sensor: Option<Box<dyn Sensor>>) {
+        with(|state| {
+            state.app = Some(app.clone());
+            state.sensor = sensor;
+        });
+    }
+
+    /// The dock was placed on `monitor_rect`, its glass at `glass`: the
+    /// toast goes to the dock's end, and its window is made the first time.
+    pub fn area_changed(monitor_rect: Rect, glass: Rect, scale: f64) {
+        let area = monitor::work_area(monitor_rect).unwrap_or(monitor_rect);
+        let Some((app, made)) = with(|state| {
+            state.area = Some((area, glass, scale));
+            state.app.clone().map(|app| (app, state.hwnd.is_some()))
+        })
+        .flatten() else {
+            return;
+        };
+        if made {
+            place(&app);
+        } else {
+            let handle = app.clone();
+            // Never inside another web view's making (see the Island's).
+            crate::surfaces::on_main_when_free(&app, move || {
+                if !with(|state| state.hwnd.is_some()).unwrap_or(true) {
+                    create(&handle);
+                }
+            });
+        }
+    }
+
+    #[allow(clippy::cast_possible_truncation)] // A screen's pixels fit an i32.
+    fn px(dip: f64, scale: f64) -> i32 {
+        (dip * scale).round() as i32
+    }
+
+    /// Where the toast's box goes on screen, given its size: at the
+    /// dock's end, 12 from it, and never off the screen. Under a dock
+    /// across the top, over one across the bottom, beside one down a side.
+    fn target(area: Rect, glass: Rect, scale: f64, width: i32, height: i32) -> (i32, i32) {
+        let gap = px(GAP, scale);
+        let across = glass.width() > glass.height();
+        let (left, top) = if across {
+            let on_top = glass.top < area.top + area.height() / 2;
+            let top = if on_top {
+                glass.bottom + gap
+            } else {
+                glass.top - gap - height
+            };
+            (glass.right - width, top)
+        } else {
+            let on_left = glass.left < area.left + area.width() / 2;
+            let left = if on_left {
+                glass.right + gap
+            } else {
+                glass.left - gap - width
+            };
+            (left, glass.bottom - height)
+        };
+        (
+            left.clamp(area.left, (area.right - width).max(area.left)),
+            top.clamp(area.top, (area.bottom - height).max(area.top)),
+        )
+    }
+
+    /// Sizes the window and puts it where the toast's box (as the page
+    /// last gave it) lands at the dock's end. Without a box it only sizes.
+    fn place(app: &AppHandle) {
+        let Some(Some((area, glass, scale))) = with(|state| state.area) else {
+            return;
+        };
+        let Some(window) = app.get_webview_window(LABEL) else {
+            return;
+        };
+        let width = px(WIDTH, scale);
+        let height = px(HEIGHT, scale);
+        let size = PhysicalSize::new(
+            u32::try_from(width).unwrap_or(0),
+            u32::try_from(height).unwrap_or(0),
+        );
+        if let Err(err) = window.set_size(size) {
+            warn!(%err, "toast: not sized");
+        }
+        // The toast's box within the window.
+        let Some(Some(inner)) = with(|state| bounds(&state.parts)) else {
+            return;
+        };
+        let (left, top) = target(area, glass, scale, inner.width(), inner.height());
+        let (x, y) = (left - inner.left, top - inner.top);
+        if with(|state| state.frame) == Some(Some((x, y, width, height))) {
+            return;
+        }
+        if let Err(err) = window.set_position(PhysicalPosition::new(x, y)) {
+            warn!(%err, "toast: not placed");
+        }
+        *ORIGIN.lock().unwrap_or_else(PoisonError::into_inner) = (x, y);
+        with(|state| {
+            state.frame = Some((x, y, width, height));
+            let frame = Rect {
+                left: x,
+                top: y,
+                right: x + width,
+                bottom: y + height,
+            };
+            let behind = state.hwnd.map_or(0, |hwnd| hwnd.0 as isize);
+            if let Some(sensor) = state.sensor.as_mut() {
+                sensor.place(frame, behind);
+            }
+        });
+    }
+
+    /// The rectangle around `parts`, if any.
+    fn bounds(parts: &[Part]) -> Option<Rect> {
+        let first = parts.first()?;
+        let mut all = Rect {
+            left: first.x,
+            top: first.y,
+            right: first.x + first.width,
+            bottom: first.y + first.height,
+        };
+        for part in parts {
+            all.left = all.left.min(part.x);
+            all.top = all.top.min(part.y);
+            all.right = all.right.max(part.x + part.width);
+            all.bottom = all.bottom.max(part.y + part.height);
+        }
+        Some(all)
+    }
+
+    /// Has the sensor cover the toast's box where the window is now.
+    fn cover() {
+        with(|state| {
+            let Some((left, top, width, height)) = state.frame else {
+                return;
+            };
+            let on = on_screen(&state.parts, left, top, width, height);
+            let parts = state.surface.shape(on).to_vec();
+            if let Some(sensor) = state.sensor.as_mut() {
+                sensor.cover(&parts);
+            }
+        });
+    }
+
+    /// The page's word: the toast's box covers `parts` (physical pixels
+    /// from the window's top left; none while no toast shows). `resting`
+    /// with no parts: nothing is drawn any more, not even one fading out.
+    pub fn hit(parts: Vec<Part>, resting: bool) {
+        let Some(Some(app)) = with(|state| {
+            state.fading = parts.is_empty() && !resting;
+            state.parts = parts;
+            state.app.clone()
+        }) else {
+            return;
+        };
+        place(&app);
+        cover();
+        refresh();
+    }
+
+    /// The sensor says what the pointer did on the toast (screen pixels).
+    /// Called on the sensor's own thread: the page is told, in pixels from
+    /// its window's top left.
+    pub fn pointer_input(input: Input) {
+        let (left, top) = *ORIGIN.lock().unwrap_or_else(PoisonError::into_inner);
+        let within = |at: (i32, i32)| (at.0 - left, at.1 - top);
+        told(Told::Input(match input {
+            Input::Move { at, touch } => Input::Move {
+                at: within(at),
+                touch,
+            },
+            Input::Press { button, at, touch } => Input::Press {
+                button,
+                at: within(at),
+                touch,
+            },
+            Input::Release { button, at, touch } => Input::Release {
+                button,
+                at: within(at),
+                touch,
+            },
+            Input::Wheel {
+                at,
+                delta,
+                horizontal,
+            } => Input::Wheel {
+                at: within(at),
+                delta,
+                horizontal,
+            },
+            Input::Leave => Input::Leave,
+        }));
+    }
+
+    /// The user sends the keyboard to the toast (a shortcut): its window
+    /// takes it, and the page puts it on the first button. Whether Windows
+    /// agreed, and a toast was there to take it.
+    pub fn focus() -> bool {
+        let Some(Some(hwnd)) = with(|state| state.hwnd.filter(|_| state.shown)) else {
+            return false;
+        };
+        let took = popup::take_foreground(hwnd);
+        info!(took, "toast: the keyboard was sent to it");
+        took
+    }
+
+    /// Esc on the toast: the keyboard goes back to the app that had it.
+    pub fn leave() {
+        crate::apps::return_keyboard();
+    }
+
+    /// A full-screen app came to the front (`true`) or left it: the toast
+    /// hides meanwhile, and shows when the dock is back if it still has
+    /// something to show.
+    pub fn fullscreen(open: bool) {
+        with(|state| state.fullscreen = open);
+        refresh();
+    }
+
+    /// The page began to load: at start, or again after a recycle. What it
+    /// drew is gone.
+    fn page_left() {
+        with(|state| {
+            state.parts.clear();
+            state.fading = false;
+            state.surface.reset();
+            if let Some(sensor) = state.sensor.as_mut() {
+                sensor.cover(&[]);
+            }
+        });
+        refresh();
+    }
+
+    fn create(app: &AppHandle) {
+        let builder =
+            crate::surfaces::builder(app, LABEL, "index.html?view=toast", "Kaleo Dock toast")
+                .on_page_load(|window, payload| {
+                    if payload.event() == PageLoadEvent::Started {
+                        let _ = window.app_handle().run_on_main_thread(page_left);
+                    }
+                });
+        let (window, hwnd) = match crate::surfaces::build(builder) {
+            Ok(built) => built,
+            Err(err) => {
+                warn!(%err, "toast: no window, so no toasts");
+                return;
+            }
+        };
+        // For good: the window never takes the pointer (the sensor does,
+        // on the toast only).
+        if let Err(err) = window.set_ignore_cursor_events(true) {
+            warn!(%err, "toast: clicks may stop on the toast's window");
+        }
+        crate::memory::match_level(app, &window);
+        with(|state| state.hwnd = Some(hwnd));
+        place(app);
+        info!("toast: window made, warm and hidden");
+        refresh();
+    }
+
+    /// Shows the window while a toast is drawn and no full-screen app is
+    /// in front; hides it otherwise.
+    fn refresh() {
+        let Some(Some((hwnd, show, changed))) = with(|state| {
+            let hwnd = state.hwnd?;
+            let show = (!state.parts.is_empty() || state.fading) && !state.fullscreen;
+            let changed = show != state.shown;
+            state.shown = show;
+            Some((hwnd, show, changed))
+        }) else {
+            return;
+        };
+        if !changed {
+            return;
+        }
+        if show {
+            popup::show(hwnd);
+            info!("toast: shown");
+        } else {
+            popup::hide(hwnd);
+            info!("toast: hidden");
+        }
+        with(|state| {
+            let parts = state.surface.shown(show).to_vec();
+            if let Some(sensor) = state.sensor.as_mut() {
+                sensor.cover(&parts);
+            }
+        });
+    }
 }

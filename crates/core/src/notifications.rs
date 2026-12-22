@@ -790,6 +790,23 @@ mod tests {
         assert_eq!(list.groups[0].app, "Windows");
     }
 
+    /// The note a toast shows; one with no number if none shows (the
+    /// store's own numbers start at 1).
+    fn note_of(toast: Toast) -> Note {
+        match toast {
+            Toast::Show(note) => note,
+            _ => Note {
+                id: 0,
+                source: Source::Trial,
+                title: String::new(),
+                body: String::new(),
+                at_ms: 0,
+                actions: Vec::new(),
+                stays: false,
+            },
+        }
+    }
+
     fn ring(widget: u32, name: &str, at_ms: u64) -> Ringing {
         Ringing {
             widget,
@@ -802,9 +819,8 @@ mod tests {
     fn an_alarm_shows_through_quiet_with_snooze_and_stop_and_is_not_listed() {
         let mut store = Store::new();
         store.set_quiet(true);
-        let Toast::Show(note) = store.ringing(&[ring(7, "Stand-up", 1_000)]) else {
-            panic!("an alarm must show through quiet");
-        };
+        let note = note_of(store.ringing(&[ring(7, "Stand-up", 1_000)]));
+        assert_ne!(note.id, 0, "an alarm must show through quiet");
         assert_eq!(note.source, Source::Alarm);
         assert_eq!(note.title, "Stand-up");
         assert_eq!(note.at_ms, 1_000);
@@ -836,44 +852,37 @@ mod tests {
     #[test]
     fn an_alarm_without_a_name_is_called_alarm() {
         let mut store = Store::new();
-        let Toast::Show(note) = store.ringing(&[ring(1, "  ", 5)]) else {
-            panic!("it must show");
-        };
+        let note = note_of(store.ringing(&[ring(1, " ", 5)]));
+        assert_ne!(note.id, 0, "it must show");
         assert_eq!(note.title, "Alarm");
     }
 
     #[test]
     fn stopping_one_alarm_shows_the_next_that_still_rings() {
         let mut store = Store::new();
-        let Toast::Show(first) = store.ringing(&[ring(1, "Tea", 10), ring(2, "Bus", 20)]) else {
-            panic!("the first must show");
-        };
+        let first = note_of(store.ringing(&[ring(1, "Tea", 10), ring(2, "Bus", 20)]));
+        assert_ne!(first.id, 0, "the first must show");
         assert_eq!(store.alarm(first.id), Some(1));
         // The first is stopped; the second still rings.
-        let Toast::Show(second) = store.ringing(&[ring(2, "Bus", 20)]) else {
-            panic!("the second must show");
-        };
+        let second = note_of(store.ringing(&[ring(2, "Bus", 20)]));
+        assert_ne!(second.id, 0, "the second must show");
         assert_eq!(second.title, "Bus");
         assert_eq!(store.alarm(second.id), Some(2));
         // The first one's buttons answer for nothing any more.
         assert_eq!(store.alarm(first.id), None);
         // The same widget's next ring is a new toast.
-        let Toast::Show(again) = store.ringing(&[ring(2, "Bus", 620)]) else {
-            panic!("a new ring must show");
-        };
+        let again = note_of(store.ringing(&[ring(2, "Bus", 620)]));
+        assert_ne!(again.id, 0, "a new ring must show");
         assert_ne!(again.id, second.id);
     }
 
     #[test]
     fn a_toast_that_was_showing_waits_for_the_alarm_and_comes_back() {
         let mut store = Store::new();
-        let Toast::Show(timer) = store.post(Source::Timer, "Tea is ready", "", Vec::new(), 1)
-        else {
-            panic!("it must show");
-        };
-        let Toast::Show(alarm) = store.ringing(&[ring(3, "", 2)]) else {
-            panic!("the alarm must show over it");
-        };
+        let timer = note_of(store.post(Source::Timer, "Tea is ready", "", Vec::new(), 1));
+        assert_ne!(timer.id, 0, "it must show");
+        let alarm = note_of(store.ringing(&[ring(3, "", 2)]));
+        assert_ne!(alarm.id, 0, "the alarm must show over it");
         assert_eq!(alarm.source, Source::Alarm);
         // One posted meanwhile waits too.
         assert_eq!(
@@ -882,9 +891,8 @@ mod tests {
         );
         // The alarm stops: the one that was showing is back, then the other.
         assert_eq!(store.ringing(&[]), Toast::Show(timer));
-        let Toast::Show(next) = store.toast_done() else {
-            panic!("the next must show");
-        };
+        let next = note_of(store.toast_done());
+        assert_ne!(next.id, 0, "the next must show");
         assert_eq!(next.title, "Round done");
         assert_eq!(store.toast_done(), Toast::Hide);
     }
@@ -893,9 +901,8 @@ mod tests {
     fn clearing_the_list_leaves_an_alarm_s_toast() {
         let mut store = Store::new();
         store.post(Source::Timer, "Tea is ready", "", Vec::new(), 1);
-        let Toast::Show(alarm) = store.ringing(&[ring(3, "", 2)]) else {
-            panic!("the alarm must show");
-        };
+        let alarm = note_of(store.ringing(&[ring(3, "", 2)]));
+        assert_ne!(alarm.id, 0, "the alarm must show");
         assert_eq!(store.clear(), Toast::Keep);
         assert_eq!(store.toast(), Some(alarm.clone()));
         // Dismissing by its number does nothing: it is stopped, not dismissed.
