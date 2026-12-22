@@ -1,0 +1,30 @@
+# Scratch branch only, never merged: why covered.ps1 saw no rest.
+name: Covered probe
+on:
+  push:
+    branches: [lane-3/covered-probe]
+concurrency:
+  group: covered-probe
+  cancel-in-progress: true
+permissions:
+  contents: read
+  actions: read
+jobs:
+  probe:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-installer
+          path: installer
+          run-id: 51085827032
+          github-token: ${{ github.token }}
+      - shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/covered-probe.ps1 -Installer $installer
+      - if: always()
+        shell: pwsh
+        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 400 }
