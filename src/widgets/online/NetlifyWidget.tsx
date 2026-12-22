@@ -110,13 +110,15 @@ function Face({
         const story = busy(about)
           ? `${about.stage === "waiting" ? "Queued" : "Started"} ${ago(whenMs(about), now)}${rest ? `, ${rest}` : ""}`
           : `${netlifyWords(about)} ${ago(whenMs(about), now)}`;
+        const line = old ?? (size === "M" ? story : `${branchOf(about)}, ${story.charAt(0).toLowerCase()}${story.slice(1)}`);
+        const said = `${titleOf(about)}. ${line}. Open it`;
         if (size === "M") {
           return (
             <div className="kd-on" data-size="M">
               {head(chip)}
-              <button type="button" className="kd-on-build" title="Open it" disabled={to === null} onClick={open}>
+              <button type="button" className="kd-on-build" title="Open it" aria-label={said} disabled={to === null} onClick={open}>
                 <span className="kd-w-title kd-on-clip">{titleOf(about)}</span>
-                <span className="kd-w-label kd-on-clip">{old ?? story}</span>
+                <span className="kd-w-label kd-on-clip">{line}</span>
               </button>
               {steps ? (
                 <div className="kd-on-last">
@@ -132,9 +134,9 @@ function Face({
           <div className="kd-on" data-size="L">
             {head(chip)}
             <div className="kd-on-about">
-              <button type="button" className="kd-on-build" title="Open it" disabled={to === null} onClick={open}>
+              <button type="button" className="kd-on-build" title="Open it" aria-label={said} disabled={to === null} onClick={open}>
                 <span className="kd-w-display-s kd-on-ink kd-on-clip">{titleOf(about)}</span>
-                <span className="kd-w-label kd-on-clip">{old ?? `${branchOf(about)}, ${story.charAt(0).toLowerCase()}${story.slice(1)}`}</span>
+                <span className="kd-w-label kd-on-clip">{line}</span>
               </button>
               {steps && <Progress deploy={about} />}
             </div>
@@ -153,6 +155,7 @@ function Face({
                       deploy={deploy}
                       title={titleOf(deploy)}
                       text={[of, word, when].filter(Boolean).join(", ")}
+                      told={word !== null}
                     />
                   );
                 })}

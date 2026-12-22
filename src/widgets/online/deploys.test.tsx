@@ -238,6 +238,22 @@ describe("Netlify deploys", () => {
     expect(text()).toMatch(/Live since \d\d:\d\d: Fix nav contrast/);
   });
 
+  it("reads each deploy as a phrase, with how it went once", async () => {
+    const [first, ...others] = netlifyDeploys;
+    const deploys = [first, ...others.map((one, at) => (at === 0 ? { ...one, stage: "failed" as const, liveMs: null } : one))].filter((one) => one !== undefined);
+    const names = () => screen.getAllByRole("button").map((button) => button.getAttribute("aria-label")).slice(1);
+    await show("netlify", "M", fake({ deploys: reading(deploys) }));
+    expect(names()).toEqual(["Add guide pages. Started 1 min ago, about 3 min left. Open it"]);
+    cleanup();
+    await show("netlify", "L", fake({ deploys: reading(deploys) }));
+    expect(names()).toEqual([
+      "Add guide pages. main, started 1 min ago, about 3 min left. Open it",
+      "Fix nav contrast, Failed, 4 min ago",
+      "Pricing copy, 2 h ago, Ready",
+      "New screenshots, Failed, 24 h ago",
+    ]);
+  });
+
   it("says what the site shows at S and in the dock, while a new one is built", async () => {
     await show("netlify", "S");
     expect(text()).toContain("PublishedFix nav contrast");
