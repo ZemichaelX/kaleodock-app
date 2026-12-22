@@ -27,7 +27,7 @@ import { useReading } from "../widgets/useReading";
 /** Tiles sharing a CPU reading: the busiest app if any asks for it. */
 const either = (a: boolean, b: boolean): boolean => a || b;
 import { degrees, current, loadPlace, sky } from "../widgets/weather";
-import { LocalTile, isLocal } from "../widgets/local/tiles";
+import { LocalTile, isLocal } from "../widgets/local/dock";
 import "./DockWidgets.css";
 
 /** A tile's rectangle in the dock window, in physical pixels. */

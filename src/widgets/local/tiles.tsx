@@ -1,5 +1,6 @@
-// The local widgets' tiles in the dock. Nothing here may import a widget or
-// parts.tsx: the dock's page would load all of them (tiles.test.ts).
+// The local widgets' tiles in the dock, which loads them with the first one
+// it shows (dock.tsx). Nothing here may import a widget or parts.tsx: it
+// would load all of them (tiles.test.ts).
 import { useState } from "react";
 import type { ReactNode } from "react";
 import type { CalendarView } from "../../ipc/bindings";
@@ -587,10 +588,6 @@ const TILES = {
 } satisfies Record<string, (props: TileProps) => ReactNode>;
 
 export type LocalKind = keyof typeof TILES;
-
-export function isLocal(kind: string): kind is LocalKind {
-  return Object.hasOwn(TILES, kind);
-}
 
 /** A local widget's tile in the dock (DockWidgets.tsx). */
 export function LocalTile({ kind, ...tile }: TileProps & { kind: LocalKind }) {

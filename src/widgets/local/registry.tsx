@@ -63,7 +63,7 @@ import { worldStore, zonesStore } from "./places";
 import type { LocalKind } from "./tiles";
 
 export type { LocalKind } from "./tiles";
-export { isLocal } from "./tiles";
+export { isLocal } from "./dock";
 
 export interface FaceProps {
   id: number;
