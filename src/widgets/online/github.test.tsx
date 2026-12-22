@@ -128,7 +128,7 @@ describe("before GitHub is connected", () => {
 
   it.each([
     ["denied", "Cancelled in the browser. Nothing was connected."],
-    ["expired", "The code ran out. Get a new one."],
+    ["expired", "The sign-in ran out of time. Try again."],
     ["offline", "GitHub not reached. Check your connection."],
     ["refused", "GitHub did not finish the sign-in."],
   ] as [Failure, string][])("says why a try failed: %s", async (failure, words) => {

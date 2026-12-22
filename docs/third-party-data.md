@@ -40,6 +40,26 @@ What the app carries or fetches that someone else made, and the terms.
 - Asked only while one of these widgets can be seen, once a working day, when new rates are due (about 16:00 in Frankfurt). Every hour for three hours if they are late, every six on a holiday. After a refusal the wait starts at 15 minutes and doubles up to an hour.
 - What is sent: the file's address and a User-Agent with product contacts only. The amount and the currencies stay on the PC.
 
+## Vercel (Vercel deploys)
+
+- The REST API at api.vercel.com, with a token the user makes in their own Vercel account and pastes. Read: teams, projects, and a project's latest deployments. The app only reads.
+- Vercel has no read-only kind of token. A token can be held to one team or project and given an end date; the Connect card asks for one held to a team.
+- Terms: the owner decided on 22 Dec 2026 that this is the user's own third-party tool. Vercel's API terms also have a line against developers who ask users for their tokens. Here the token goes from the user's PC to Vercel only and never reaches us, but the line needs a read in full before launch. Terms and limits (500 requests a minute) were read through a search engine's excerpts on 22 Dec 2026.
+- Asked only while the widget can be seen: deployments every 2 minutes, every 30 seconds while one is running; projects at most every 10 minutes, until one is picked or while the user picks. After a refusal the wait doubles; `Retry-After` and `X-RateLimit-Reset` are kept to.
+- What is sent: the token, to Vercel only, and the project's and team's IDs. A User-Agent with product contacts only.
+- The token is kept in Windows Credential Manager as `KaleoDock/vercel/token`, and deleted on Disconnect and on uninstall.
+- Vercel's triangle (src/widgets/online/logos.tsx) is Vercel's trademark, drawn unaltered in ink to say whose data it is.
+
+## Netlify (Netlify deploys)
+
+- The REST API at api.netlify.com, after a sign-in in the browser. Read: the user's sites, and a site's latest deploys. The app only reads.
+- Signing in: the way Netlify's own command line does it. The app asks for a ticket with its public client ID (the build variable `KALEO_NETLIFY_CLIENT_ID`), the user says yes on app.netlify.com, and the app trades the ticket for a token. No client secret, no server on the PC. Netlify documents no PKCE; its redirect to localhost would put the token in an address.
+- Netlify's tokens have no scopes: one can do what the user can.
+- Asked only while the widget can be seen: deploys every 2 minutes, every 30 seconds while one is running; sites at most every 10 minutes. During a sign-in the ticket is looked at every 3 seconds, for 10 minutes at most. After a refusal the wait doubles.
+- What is sent: the token, to Netlify only, and the site's ID. A User-Agent with product contacts only.
+- The token is kept in Windows Credential Manager as `KaleoDock/netlify/account`, and deleted on Disconnect and on uninstall.
+- Netlify's mark (src/widgets/online/logos.tsx) is Netlify's trademark, drawn in its own colours.
+
 ## OBS Studio (Live timer, Bitrate, Dropped frames, Recording)
 
 - obs-websocket 5, the server OBS has built in (github.com/obsproject/obs-websocket, GPL-2.0). The app talks to it over its public protocol and carries none of its code.

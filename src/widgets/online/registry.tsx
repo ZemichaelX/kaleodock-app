@@ -18,9 +18,11 @@ import { ReadLaterWidget } from "./ReadLaterWidget";
 import { RecordingWidget } from "./RecordingWidget";
 import { RssWidget } from "./RssWidget";
 import { StarsWidget } from "./StarsWidget";
+import { NetlifyWidget } from "./NetlifyWidget";
 import { StreakWidget } from "./StreakWidget";
 import { TodayWidget } from "./TodayWidget";
 import { UvWidget } from "./UvWidget";
+import { VercelWidget } from "./VercelWidget";
 import { WeekAgendaWidget } from "./WeekAgendaWidget";
 import { WindWidget } from "./WindWidget";
 import type { OnlineCore } from "./core";
@@ -63,6 +65,8 @@ const FACES: Record<OnlineKind, (props: FaceProps) => ReactNode> = {
   joinMeeting: ({ core, ...face }) => <JoinWidget {...face} core={core.meetings} />,
   latency: ({ core, ...face }) => <LatencyWidget {...face} core={core.latency} takeKeyboard={core.takeKeyboard} />,
   buildStatus: ({ core, ...face }) => <BuildWidget {...face} core={core.github} />,
+  vercelDeploys: ({ core, ...face }) => <VercelWidget {...face} core={core.vercel} takeKeyboard={core.takeKeyboard} />,
+  netlifyDeploys: ({ core, ...face }) => <NetlifyWidget {...face} core={core.netlify} />,
 };
 
 /** An online widget's face on the desktop, for the shell's frame (Desktop.tsx). */
