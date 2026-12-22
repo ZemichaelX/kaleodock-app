@@ -2490,7 +2490,7 @@ fn alarm_answer(widget: u32) -> Option<AlarmAnswer> {
     crate::local::ring::answered(widget).map(answer_view)
 }
 
-/// Stops `widget`'s alarm, from the widget, its tile or the Island.
+/// Stops `widget`'s alarm, from the widget, its tile or Kaleo's toast.
 #[tauri::command]
 #[specta::specta]
 #[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.

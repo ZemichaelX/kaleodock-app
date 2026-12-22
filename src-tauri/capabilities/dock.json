@@ -95,6 +95,8 @@
     "allow-copy-text",
     "allow-alarm-answer",
     "allow-alarm-stop",
+    "allow-alarm-snooze",
+    "allow-alarms-ringing-now",
     "allow-read-use",
     "allow-paste-text",
     "allow-read-screens",

@@ -491,7 +491,7 @@ export const commands = {
 	alarmsRingingNow: (options?: InvokeOptions) => __TAURI_INVOKE<RingingAlarm[]>("alarms_ringing_now", undefined, options),
 	/**  The last answer to `widget`'s alarm: its page may have been let go then. */
 	alarmAnswer: (widget: number, options?: InvokeOptions) => __TAURI_INVOKE<AlarmAnswer_Serialize | null>("alarm_answer", { widget }, options),
-	/**  Stops `widget`'s alarm, from the widget, its tile or the Island. */
+	/**  Stops `widget`'s alarm, from the widget, its tile or Kaleo's toast. */
 	alarmStop: (widget: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("alarm_stop", { widget }, options),
 	/**  Lets `widget`'s alarm ring again in ten minutes. */
 	alarmSnooze: (widget: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("alarm_snooze", { widget }, options),
