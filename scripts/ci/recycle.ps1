@@ -300,6 +300,9 @@ try {
         }
         if ($Cue -eq 'real-lock' -and $recycled -and $log -notmatch 'sight="the screen is dark"') { $problems += 'the recycle did not start as the dark-screen rule' }
         if ($log -match 'page process ended on its own|page process keeps ending|browser process ended') { $problems += 'the recycle was taken for a crash' }
+        # Every page is blank when the recycle ends its process; a page that
+        # wasn't loads again by itself, a second load the recycle missed.
+        if ($log -match 'page process ended beside a recycle') { $problems += 'a page the recycle had not blanked lost its process' }
         $drawnMs = ''
         if ($log -match 'reloaded dock page drew drawn_ms=(\d+) drawn_unseen=(true|false)') {
             $drawnMs = $Matches[1]

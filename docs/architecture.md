@@ -614,10 +614,15 @@ however many page processes it ends: Windows can mark a killed process
 ended only after the first web view has been told, so a later report finds
 it then. A process that was already running when a crash was counted ends
 as part of that crash; one started after it (the pages loaded again) counts
-anew. This too goes by process, not by time. A report judged as the
-recycle's with no process seen ending, on a page the recycle hasn't
-blanked, loads that page again without counting, so the dock is never left
-blank. Ten recycles in a row
+anew. This too goes by process, not by time. Counting may pass a crash
+over; loading the page again never does (`page_crash::act`): every report
+loads its page again unless the app quits or the page is the recycle's
+blank, which the recycle loads itself. A report judged as the recycle's on
+a page the recycle hasn't blanked loads that page again without counting.
+CI (taskbar safety): one page process crashes, 30 s later every process
+from the start ends (the dock's original among them): the dock page comes
+back, the taskbar stays hidden, the late end isn't counted, and two more
+whole crashes don't quit. Ten recycles in a row
 must never quit the app (the recycle job runs ten and fails on any crash
 line or a shown taskbar), and a crash of the new page process seconds after
 a recycle must count (the job's last step kills it). Helper processes (GPU,
