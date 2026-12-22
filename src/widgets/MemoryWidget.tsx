@@ -75,7 +75,7 @@ function Legend({ view, gb }: { view: MemoryView | null; gb: (mb: number) => str
 
 function AppRow({ app, inUse, amount }: { app: MemoryApp; inUse: number; amount: (mb: number) => string }) {
   return (
-    <div className="kd-mem-app" role="listitem">
+    <div className="kd-mem-app" role="listitem" aria-label={`${app.name}, ${amount(app.mb)}`}>
       <span className="kd-mem-app-name">
         {app.icon ? <img src={app.icon} alt="" width={18} height={18} /> : <span className="kd-mem-app-blank" />}
         <span className="kd-w-label">{app.name}</span>
