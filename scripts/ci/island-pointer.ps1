@@ -872,6 +872,22 @@ function Test-Button($Compact) {
     Move-Pointer $Compact.AwayX $Compact.AwayY
 }
 
+# The web view browser processes that are running now: for each, which exe
+# it serves (the shipped dock or the measurement one), its data folder,
+# its options, and its integrity level. Two docks may not share one
+# browser process with different options, nor one with other rights.
+function Get-WebViewOwners {
+    $found = @(Get-CimInstance Win32_Process -Filter "Name = 'msedgewebview2.exe'" -ErrorAction SilentlyContinue |
+        Where-Object { $_.CommandLine -and $_.CommandLine -notmatch '--type=' })
+    return @($found | ForEach-Object {
+            $line = $_.CommandLine
+            $exe = if ($line -match '--webview-exe-name=("[^"]+"|\S+)') { $Matches[1].Trim('"') } else { 'unknown exe' }
+            $data = if ($line -match '--user-data-dir=("[^"]+"|\S+)') { $Matches[1].Trim('"') } else { 'unknown folder' }
+            $options = @([regex]::Matches($line, '--(disable-features|enable-features|renderer-process-limit|js-flags|lang|disable-gpu\S*|process-per-\S+|single-process)(=("[^"]+"|\S+))?') | ForEach-Object { $_.Value }) -join ' '
+            "pid $($_.ProcessId), for $exe, at $((Get-Level $_.ProcessId).Name) integrity, data $data, options: $options"
+        })
+}
+
 # The dock at medium integrity, as Start-Dock starts it otherwise.
 function Start-LoweredDock([string]$Exe, [string]$Bench) {
     $offset = Get-LogLength
@@ -947,6 +963,9 @@ try {
         $acl | Set-Content (Join-Path $OutDir 'acl.txt')
         $webViews = { @(Get-Process msedgewebview2 -ErrorAction SilentlyContinue) }
         $levelsOf = { param($Processes) (@($Processes | ForEach-Object { (Get-Level $_.Id).Name } | Sort-Object -Unique) -join ', ') }
+        $owners = @(Get-WebViewOwners)
+        $owners | Set-Content (Join-Path $OutDir 'webviews.txt')
+        Note "Before the lowered start: $($owners.Count) web view browser process(es) running$(if ($owners.Count) { ': ' + ($owners -join ' | ') })."
         $left = & $webViews
         Note "Before the lowered start: $($left.Count) web view process(es) left by earlier copies$(if ($left.Count) { ", at $(& $levelsOf $left) integrity" })."
         $clock = [Diagnostics.Stopwatch]::StartNew()
@@ -970,6 +989,9 @@ try {
             $script:logStart = $logStart
             $script:checkOffset = 0
             $bench = 'renderer-limit,quiet-auto,recycle-now,island-hang'
+            $owners = @(Get-WebViewOwners)
+            Write-Host "$percent%: before the dock starts, $($owners.Count) web view browser process(es) are running."
+            $owners | ForEach-Object { Write-Host "    $_" }
             $started = if ($Lowered) { Start-LoweredDock $dock $bench } else { Start-Dock $dock $bench }
             $process = $started.Process
             # Who may take what: Windows keeps a lower process out of what
