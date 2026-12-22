@@ -260,9 +260,13 @@ export function useDrag({ core, list: listRef, vertical, apps, move, setDrag, ca
       const drag = dragging.current;
       const element = listRef.current;
       if (!drag || !element) return;
+      // The app goes where it was let go: the release's own place counts,
+      // in case the last moves before it were never handled.
+      update(event);
+      if (dragging.current !== drag) return;
       finish(overDock(element, event, vertical) ? { kind: "dropped", to: drag.to } : { kind: "outside" });
     },
-    [finish, listRef, vertical],
+    [finish, listRef, update, vertical],
   );
 
   // A press that leaves the apps before a move inside them passed the
