@@ -87,3 +87,35 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+.kl-tile-app {
+  flex: none;
+  object-fit: contain;
+}
+
+.kl-tile-game {
+  overflow: hidden;
+  max-width: 120px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* An app's icon, or its letter while it has none, here and on the desktop. */
+.kl-app-face {
+  flex: none;
+  object-fit: contain;
+}
+
+.kl-app-letter {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  background: var(--kd-fill-well-strong);
+  color: var(--kd-ink-primary);
+}
+
+/* Quick launcher's and Commands' buttons, each a target of its own. */
+.kl-tile-launch {
+  padding: 0;
+}

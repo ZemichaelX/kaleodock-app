@@ -1,6 +1,6 @@
 import type { WeatherHour, WidgetKind, WidgetsView } from "../ipc/bindings";
 import type { DockWidgetsCore, WidgetsCore } from "../ipc/core";
-import type { Played, Sounds } from "../widgets/local/core";
+import type { Files, Games, Played, Sounds, Usage } from "../widgets/local/core";
 import { sampleOnlineCore } from "../widgets/online/sample";
 
 /**
@@ -106,6 +106,130 @@ function played(): Played {
       heard("Copper Rain", "Noor Atlas", 24),
     ],
     times: [{ from: Date.now() - 50 * 60_000, to: Date.now() }],
+  };
+}
+
+function games(): Games {
+  const now = Date.now();
+  const game = (id: string, name: string, hoursAgo: number) => ({
+    id,
+    name,
+    store: "steam" as const,
+    played: now - hoursAgo * HOUR,
+    installing: false,
+  });
+  return {
+    games: [
+      game("1", "Northline", 0),
+      game("2", "Paper Harbour", 20),
+      game("3", "Lantern Road", 50),
+      game("4", "Small Orbit", 90),
+      game("5", "Ridge Runner", 140),
+    ],
+    sessions: [
+      { id: "2", name: "Paper Harbour", from: now - 22 * HOUR, to: now - 20 * HOUR },
+      { id: "1", name: "Northline", from: now - 72 * 60_000, to: now },
+    ],
+    playing: "1",
+  };
+}
+
+/** Files of a list, the newest first: a name, its size in MB and the hours since. */
+function filesOf(
+  list: readonly (readonly [string, number, number])[],
+  place: string | null = null,
+): Files {
+  const files = list.map(([name, mb, hours], index) => ({
+    id: String(index),
+    name,
+    folder: !name.includes("."),
+    bytes: mb * 1_048_576,
+    at: Date.now() - hours * HOUR,
+    place,
+    app: null,
+    items: name.includes(".") ? null : 12,
+    gone: false,
+  }));
+  return {
+    files,
+    coming: [],
+    today: Math.min(3, files.length),
+    todayBytes: 61 * 1_048_576,
+    folder: { bytes: 8.4 * GB, whole: true },
+    off: false,
+  };
+}
+
+const downloads = () => ({
+  ...filesOf([
+    ["Invoice March.pdf", 0.4, 0.2],
+    ["Moodboard.zip", 48, 1],
+    ["Interview.mp3", 12.6, 2],
+    ["Budget.xlsx", 0.2, 26],
+    ["Poster.png", 3.1, 50],
+  ]),
+  coming: [
+    { id: "part", name: "Site photos.zip", bytes: 119 * 1_048_576, speed: 1_800_000 },
+  ],
+});
+
+const shots = () =>
+  filesOf([
+    ["Screenshot 1.png", 1.2, 0.1],
+    ["Screenshot 2.png", 0.8, 1.5],
+    ["Screenshot 3.png", 2.4, 3],
+    ["Screenshot 4.png", 1.1, 27],
+  ]);
+
+const pinned = () =>
+  filesOf([
+    ["Budget.xlsx", 0.2, 26],
+    ["Client work", 0, 3],
+    ["Brand guide.pdf", 8.2, 70],
+    ["Notes.txt", 0.1, 5],
+  ]);
+
+/** The app each opens with, as Recent files names it. */
+const OPENS: Readonly<Record<string, string>> = {
+  docx: "Word",
+  xlsx: "Excel",
+  pdf: "PDF reader",
+  png: "Photos",
+};
+
+function recent(): Files {
+  const all = filesOf(
+    [
+      ["Proposal.docx", 0.6, 0.3],
+      ["Budget.xlsx", 0.2, 2],
+      ["Brand guide.pdf", 8.2, 4],
+      ["Trip plan.docx", 0.3, 27],
+      ["Poster.png", 3.1, 50],
+    ],
+    "Documents",
+  );
+  return {
+    ...all,
+    files: all.files.map((file) => ({
+      ...file,
+      app: OPENS[file.name.split(".").at(-1) ?? ""] ?? null,
+    })),
+  };
+}
+
+const APPS = ["Browser", "Mail", "Music", "Files", "Notes", "Photos"];
+
+/** Today up to now, a quarter of an hour at a time. */
+function usage(): Usage {
+  const quarter = 15 * 60_000;
+  const now = Math.floor(Date.now() / quarter);
+  return {
+    apps: APPS.map((name) => ({ id: name, name })),
+    slots: Array.from({ length: 24 }, (_, index) => ({
+      at: (now - 24 + index) * quarter,
+      app: [0, 0, 1, 2, 0, 4][index % 6] ?? 0,
+      ms: (6 + ((index * 5) % 9)) * 60_000,
+    })),
   };
 }
 
@@ -419,6 +543,76 @@ const parts: Partial<WidgetsCore> = {
         until: { from: Date.now() - 8 * 60_000, to: Date.now() + 22 * 60_000 },
       }),
     agenda: { read: () => Promise.resolve(agenda()), listen: unheard },
+    games: {
+      read: () => Promise.resolve(games()),
+      listen: unheard,
+      art: () => Promise.resolve(null),
+      start: nothing,
+    },
+    openStore: nothing,
+    readDownloads: () =>
+      Promise.resolve([
+        {
+          id: "1",
+          name: "Paper Harbour",
+          store: "steam",
+          fresh: true,
+          runs: true,
+          paused: false,
+          had: 14.2 * GB,
+          wanted: 38 * GB,
+          speed: 24_000_000,
+        },
+        {
+          id: "2",
+          name: "Northline",
+          store: "steam",
+          fresh: false,
+          runs: false,
+          paused: false,
+          had: 0,
+          wanted: 2.1 * GB,
+          speed: null,
+        },
+      ]),
+    files: {
+      downloads: () => Promise.resolve(downloads()),
+      screenshots: () => Promise.resolve(shots()),
+      pinned: () => Promise.resolve(pinned()),
+      recent: () => Promise.resolve(recent()),
+      picture: () => Promise.resolve(null),
+      open: nothing,
+      show: nothing,
+      copy: () => Promise.resolve(false),
+      openFolder: nothing,
+      pick: nothing,
+      unpin: nothing,
+      dropped: unheard,
+      pinDropped: nothing,
+    },
+    apps: {
+      list: () =>
+        Promise.resolve(
+          APPS.map((name) => ({ id: name, name, pinned: true })),
+        ),
+      icon: () => Promise.resolve(null),
+      open: nothing,
+    },
+    readUsage: () => Promise.resolve(usage()),
+    find: {
+      quick: () => Promise.resolve([]),
+      files: () => Promise.resolve([]),
+      open: nothing,
+      web: nothing,
+    },
+    openSearch: nothing,
+    oneShot: () => Promise.resolve(false),
+    emptyBin: nothing,
+    mic: { read: () => Promise.resolve({ muted: false }), mute: nothing },
+    theme: {
+      read: () => Promise.resolve({ dark: false }),
+      set: () => Promise.resolve(false),
+    },
     takeKeyboard: nothing,
   },
 };

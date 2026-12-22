@@ -2,6 +2,7 @@
 // so tests can pass a fake one.
 import { lazy } from "react";
 import { commands, events } from "./bindings";
+import { restingSlotPx } from "../dock/usePreviewTrigger";
 import type { LicenseCore } from "../license/LicenseWindow";
 import type { SettingsCore } from "../settings/core";
 import type { SolidSource } from "../styles/solid";
@@ -19,6 +20,7 @@ import type { IconDragCore } from "../tray/useIconDrag";
 import type {
   AlarmAnswer_Serialize,
   WidgetsView,
+  FileList,
   MemoryView,
   CpuView,
   BatteryWidgetView_Serialize,
@@ -55,6 +57,25 @@ import type {
   TrayView_Serialize as TrayView,
   WindowPreview,
 } from "./bindings";
+
+/** Sizes and dates are always there; the bindings can't say so. */
+async function readFiles(list: FileList, count: boolean) {
+  const { files, coming, today, todayBytes, folderBytes, folderMore, off } = await commands.readFiles(list, count, new Date().setHours(0, 0, 0, 0));
+  return {
+    files: files.map((file) => ({ ...file, bytes: file.bytes ?? 0, at: file.at ?? 0 })),
+    coming: coming.map((part) => ({ ...part, bytes: part.bytes ?? 0 })),
+    today,
+    todayBytes: todayBytes ?? 0,
+    folder: folderBytes === null ? null : { bytes: folderBytes, whole: !folderMore },
+    off,
+  };
+}
+
+/** Dates are always there; the bindings can't say so. */
+async function readGames() {
+  const { games, sessions, playing } = await commands.readGames();
+  return { games, sessions: sessions.map((one) => ({ ...one, from: one.from ?? 0, to: one.to ?? 0 })), playing };
+}
 
 export type {
   AppClick,
@@ -758,6 +779,93 @@ export const tauriWidgetsCore: WidgetsCore = {
     },
     setQuietUntil: (to) => {
       void commands.setQuietUntil(to);
+    },
+    games: {
+      read: readGames,
+      listen: (listener) =>
+        events.gamesChanged.listen(() => {
+          void readGames().then(listener);
+        }),
+      art: (id) => commands.readGameArt(id),
+      start: (id) => {
+        void commands.startGame(id);
+      },
+    },
+    openStore: (store, downloads) => {
+      void commands.openGameStore(store, downloads);
+    },
+    readDownloads: async () => {
+      const all = await commands.readDownloads();
+      return all.map((one) => ({ ...one, had: one.had ?? 0, wanted: one.wanted ?? 0 }));
+    },
+    apps: {
+      list: () => commands.readApps(),
+      icon: (id) => commands.readAppIcon(id),
+      open: (id) => {
+        void commands.launchApp(id);
+      },
+    },
+    readUsage: async () => {
+      const { apps, slots } = await commands.readUsage();
+      return { apps, slots: slots.map((slot) => ({ ...slot, at: slot.at ?? 0 })) };
+    },
+    find: {
+      quick: (query) => commands.findQuick(query),
+      files: (query) => commands.findFiles(query),
+      open: ({ id, kind }) => {
+        void commands.openFound(id, kind);
+      },
+      web: (query, engine) => {
+        void commands.searchWeb(query, engine);
+      },
+    },
+    openSearch: (tile) => {
+      void commands.openSearch(restingSlotPx(tile), false);
+    },
+    oneShot: (act) => commands.runOneShot(act),
+    emptyBin: () => {
+      void commands.emptyRecycleBin();
+    },
+    mic: {
+      read: async () => ({ muted: await commands.readMic() }),
+      mute: (muted) => {
+        void commands.muteMic(muted);
+      },
+    },
+    theme: {
+      read: async () => ({ dark: await commands.readTheme() }),
+      set: (dark) => commands.setTheme(dark),
+    },
+    files: {
+      downloads: (count) => readFiles("downloads", count),
+      screenshots: (count) => readFiles("screenshots", count),
+      pinned: () => readFiles("pinned", false),
+      recent: () => readFiles("recent", false),
+      // Sharp on a denser screen, too.
+      picture: (id, side) => commands.readShot(id, Math.ceil(side * Math.min(2, window.devicePixelRatio))),
+      open: (id) => {
+        void commands.openFile(id);
+      },
+      show: (id) => {
+        void commands.showFile(id);
+      },
+      copy: (id) => commands.copyFile(id),
+      openFolder: (list) => {
+        void commands.openFilesFolder(list);
+      },
+      pick: () => {
+        void commands.pickPins();
+      },
+      unpin: (id) => {
+        void commands.unpinFile(id);
+      },
+      dropped: (listener) =>
+        events.filesDropped.listen(({ payload }) => {
+          listener((payload.x ?? 0) / window.devicePixelRatio, (payload.y ?? 0) / window.devicePixelRatio);
+        }),
+      pinDropped: () => {
+        void commands.pinDropped();
+      },
     },
     agenda: {
       read: () => commands.readAgenda(),

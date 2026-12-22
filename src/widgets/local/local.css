@@ -3183,3 +3183,650 @@ button.kl-swatch:focus-visible {
   gap: 8px;
   padding: 10px 12px;
 }
+
+/* A game that can't be pressed says why, so it stays easy to read. */
+.kl-game:disabled,
+.kl-games > .kl-plain:disabled,
+.kl-game-rows > .kl-plain:disabled {
+  opacity: 1;
+}
+
+/* Games: the picture and the name are one button. */
+.kl-game {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  justify-content: space-between;
+  min-width: 0;
+}
+
+.kl-stack > .kl-cut {
+  max-width: 100%;
+}
+
+.kl-games {
+  display: grid;
+  flex: none;
+  gap: 7.33px;
+  grid-template-columns: repeat(4, 72px);
+}
+
+.kl[data-size="M"] .kl-games .kl-cover {
+  border-radius: var(--kd-radius-inner-s);
+}
+
+.kl-library > .kl-head {
+  min-height: 32px;
+}
+
+.kl.kl-library {
+  gap: 12px;
+}
+
+.kl-library > .kl-between > .kd-ibtn {
+  flex: none;
+}
+
+.kl-library .kl-cover {
+  border-radius: var(--kd-radius-inner-s);
+}
+
+.kl-stack.kl-game-rows {
+  align-items: stretch;
+}
+
+.kl-game-rows > .kl-plain {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+}
+
+.kl.kl-session {
+  gap: 8px;
+}
+
+.kl-session[data-size="L"] {
+  gap: 12px;
+}
+
+.kl-session-m {
+  flex: 1 0 0;
+}
+
+.kl-session-dial {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.kl-session-wells {
+  display: grid;
+  flex: none;
+  gap: 8px;
+  grid-template-columns: 1fr 1fr;
+}
+
+.kl-session-wells > .kl-well {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 6px;
+  height: 52px;
+  padding: 0 12px;
+}
+
+.kl-week-bars {
+  display: flex;
+  flex: none;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.kl-week-bars > span {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.kl-week-bar {
+  width: 100%;
+  border-radius: 6px;
+  background: var(--kd-fill-track);
+}
+
+.kl-week-bar[data-today] {
+  background: var(--kd-accent-mark);
+}
+
+.kl-download {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.kl-download > .kl-stack {
+  flex: 1 1 0;
+  gap: 8px;
+}
+
+.kl-download > .kl-stack > *,
+.kl-stack.kl-download-foot > * {
+  align-self: stretch;
+}
+
+.kl-scroll.kl-downloads {
+  gap: 16px;
+}
+
+/* Files. */
+.kl-well.kl-file-top {
+  align-items: center;
+  flex: none;
+  gap: 8px;
+  height: 54px;
+  padding: 0 12px;
+}
+
+.kl[data-size="M"] > .kl-file-top {
+  height: 68px;
+}
+
+.kl-file-top > .kl-stack,
+.kl-file-top > .kl-plain > .kl-stack,
+.kl-file > .kl-plain > .kl-stack {
+  flex: 1 1 0;
+}
+
+.kl-file-top > .kl-plain,
+.kl-file > .kl-plain:first-child {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.kl-file-top .kd-icon,
+.kl-file .kd-icon,
+.kl-pin > .kd-icon,
+.kl-recents .kd-icon {
+  flex: none;
+}
+
+.kl-files {
+  display: flex;
+  flex-direction: column;
+  align-self: stretch;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.kl-file {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.kl-file:not([data-tile]) {
+  height: 30px;
+}
+
+.kl-file-tile {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--kd-radius-inner-s);
+  background: var(--kd-fill-well);
+  color: var(--kd-accent-mark);
+}
+
+.kl-file-face,
+.kl-recent-file {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  justify-content: space-between;
+  min-width: 0;
+}
+
+.kl-recent-file {
+  justify-content: flex-start;
+  gap: 8px;
+}
+
+.kl-recents {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+}
+
+.kl-recents > .kl-plain {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+}
+
+.kl-recents .kl-cut {
+  flex: 1 1 0;
+}
+
+.kl-pins {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.kl[data-size="M"] > .kl-pins {
+  grid-template-columns: repeat(2, 151px);
+}
+
+.kl-well.kl-pin {
+  align-items: center;
+  width: 100%;
+  height: 36px;
+  gap: 4px;
+  padding: 0 8px;
+}
+
+/* Screenshot. */
+.kl-keycap {
+  display: flex;
+  flex: none;
+  align-items: center;
+  align-self: flex-start;
+  width: fit-content;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: var(--kd-radius-inner-s);
+  background: var(--kd-fill-well);
+}
+
+.kl-shot {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: var(--kd-fill-well);
+}
+
+.kl-shot > img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.kl-shot[data-side="130"] {
+  height: 72px;
+}
+
+.kl-shot[data-side="98"] {
+  height: 64px;
+}
+
+.kl-shot[data-side="72"] {
+  height: 40px;
+}
+
+.kl-shot[data-side="310"] {
+  height: 164px;
+}
+
+.kl-shot[aria-pressed="true"] {
+  outline: 2px solid var(--kd-accent-mark);
+  outline-offset: 1px;
+}
+
+.kl-shot-done {
+  position: absolute;
+  inset: auto 4px 4px auto;
+  display: inline-flex;
+  padding: 4px;
+  border-radius: 50%;
+  background: var(--kd-accent-tile);
+  color: var(--kd-accent-on-tile);
+}
+
+.kl-shots {
+  display: grid;
+  flex: none;
+  gap: 8px;
+  grid-template-columns: repeat(3, 98px);
+}
+
+.kl-gallery > .kl-shots {
+  grid-template-columns: repeat(4, 1fr);
+}
+
+.kl-file > .kl-unpin {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  margin-inline-end: -8px;
+}
+
+/* The button in the header doesn't push the files down. */
+.kl-head > .kl-note {
+  margin-block: -3px;
+}
+
+/* Quick launcher (Figma 213:1564) and Commands (471:46440). */
+.kl-launches {
+  display: grid;
+  flex: none;
+  gap: 8px;
+  grid-template-columns: repeat(4, 1fr);
+}
+
+.kl[data-size="S"] > .kl-launches {
+  grid-template-columns: repeat(2, 1fr);
+}
+
+.kl-launch {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* Half the gap on each side is the name's too: "Do not disturb" needs it. */
+.kl-launch > .kl-cut {
+  max-width: calc(100% + 8px);
+  margin-inline: -4px;
+  color: var(--kd-ink-primary);
+}
+
+.kl-launch-tile {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  align-self: stretch;
+  height: 40px;
+  border-radius: 12px;
+  background: var(--kd-fill-well);
+  color: var(--kd-ink-primary);
+}
+
+.kl[data-size="S"] .kl-launch-tile {
+  height: 44px;
+}
+
+.kl[data-size="L"] .kl-launch-tile {
+  height: 56px;
+}
+
+.kl-launch[data-busy] .kl-app-face {
+  opacity: 0.5;
+}
+
+.kl-launch[aria-pressed="true"] .kl-launch-tile,
+.kl-launch[data-asks] .kl-launch-tile {
+  background: var(--kd-accent-tile);
+  color: var(--kd-accent-on-tile);
+}
+
+.kl-launch[data-asks] .kl-launch-tile > span {
+  color: inherit;
+}
+
+.kl.kl-launcher-l {
+  gap: 12px;
+}
+
+/* A list with ticks, to pick what stands in a widget. */
+.kl-pick.kl-ticks {
+  gap: 8px;
+}
+
+.kl-tick {
+  flex: none;
+  justify-content: flex-start;
+}
+
+.kl-tick > .kl-choice-name {
+  flex: 1 1 0;
+  text-align: start;
+  white-space: nowrap;
+}
+
+.kl-tick > .kd-icon,
+.kl-tick > .kl-app-face {
+  flex: none;
+}
+
+.kl-tick[aria-checked="true"] > .kd-icon:last-child {
+  color: var(--kd-accent-mark);
+}
+
+.kl-tick:disabled {
+  opacity: 0.4;
+}
+
+/* Search (Figma 213:2677). */
+.kl-finder {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+}
+
+.kl-finder[data-all],
+.kl-launcher-l > .kl-finder {
+  gap: 12px;
+}
+
+.kl-search.kl-find {
+  height: 36px;
+  padding: 0 12px;
+  gap: 8px;
+}
+
+.kl-plain.kl-find-big {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  gap: 8px;
+  max-height: 80px;
+  padding: 0 12px;
+  border: 1px solid var(--kd-page-line);
+  background: var(--kd-fill-well);
+}
+
+.kl-founds {
+  gap: 8px;
+}
+
+.kl-found-part {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-self: stretch;
+  min-width: 0;
+}
+
+.kl-found-part > .kd-w-label,
+.kl-found-part > .kl-between {
+  margin-block-end: 4px;
+}
+
+.kl-found-row {
+  display: flex;
+  flex: none;
+  align-items: center;
+  align-self: stretch;
+  gap: 8px;
+  height: 42px;
+  min-width: 0;
+  padding: 0 8px;
+}
+
+.kl-found-row[data-small] {
+  height: 24px;
+  padding: 0 4px;
+}
+
+.kl-found-row[data-active] {
+  background: var(--kd-fill-well-strong);
+}
+
+.kl-found-row > .kd-icon {
+  flex: none;
+}
+
+.kl-found-tile {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--kd-fill-well);
+  color: var(--kd-accent-mark);
+}
+
+.kl-found-words {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.kl-found-row[data-small] > .kl-found-words {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.kl-found-row[data-small] .kl-found-place {
+  flex: none;
+  max-width: 40%;
+}
+
+/* At S the name needs the whole row. */
+.kl[data-size="S"] .kl-found-place {
+  display: none;
+}
+
+/* Screen time (Figma 101:739). */
+.kl.kl-times-m {
+  flex-direction: row;
+  gap: 16px;
+}
+
+.kl-times-left {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  justify-content: space-between;
+  min-width: 124px;
+}
+
+.kl-times-left .kd-chip {
+  margin-block-start: 4px;
+}
+
+.kl-times {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  align-self: stretch;
+  gap: 10px;
+  min-width: 0;
+}
+
+.kl-times-m > .kl-times {
+  justify-content: center;
+}
+
+.kl-times-m > .kl-say {
+  align-self: center;
+}
+
+.kl-screen-time > .kl-times {
+  flex: none;
+}
+
+.kl-times-top {
+  margin-block-start: 6px;
+}
+
+.kl-times > span {
+  display: grid;
+  align-items: center;
+  gap: 8px;
+  height: 16px;
+  grid-template-columns: 64px minmax(0, 1fr) 48px;
+}
+
+.kl-times-m > .kl-times > span {
+  grid-template-columns: 58px minmax(0, 1fr) 46px;
+}
+
+.kl-times > span > .kl-bar {
+  align-self: center;
+}
+
+.kl-times > span > .kl-digits {
+  text-align: end;
+  white-space: nowrap;
+}
+
+.kl.kl-screen-time {
+  gap: 12px;
+}
+
+.kl-times-bars {
+  display: flex;
+  align-items: flex-end;
+  align-self: stretch;
+  gap: 4px;
+  height: 52px;
+}
+
+.kl-times-bars > span {
+  flex: 1 1 0;
+  border-radius: 4px;
+  background: var(--kd-fill-track);
+}
+
+.kl-times-bars > span[data-now] {
+  background: var(--kd-accent-mark);
+}
+
+.kl-times-words {
+  position: relative;
+  display: flex;
+  align-self: stretch;
+  justify-content: space-between;
+}
+
+.kl-times-words > span[style] {
+  position: absolute;
+}

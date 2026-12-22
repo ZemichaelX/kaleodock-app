@@ -2,17 +2,20 @@
 //! send covers of up to a few megabytes.
 #![cfg(windows)]
 
+use std::path::Path;
+
 use tracing::debug;
+use windows::Win32::Foundation::GENERIC_READ;
 use windows::Win32::Graphics::Imaging::{
     CLSID_WICImagingFactory, GUID_ContainerFormatJpeg, GUID_WICPixelFormat24bppBGR,
-    IWICImagingFactory, WICBitmapEncoderNoCache, WICBitmapInterpolationModeFant,
+    IWICBitmapDecoder, IWICImagingFactory, WICBitmapEncoderNoCache, WICBitmapInterpolationModeFant,
     WICConvertBitmapSource, WICDecodeMetadataCacheOnDemand,
 };
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, CoCreateInstance, IStream, STATFLAG_NONAME, STATSTG, STREAM_SEEK_SET,
 };
 use windows::Win32::UI::Shell::SHCreateMemStream;
-use windows::core::{Error, Interface, Result};
+use windows::core::{Error, HSTRING, Interface, Result};
 
 use super::com::Com;
 use crate::apps::base64;
@@ -60,29 +63,66 @@ fn bytes(text: &str) -> Option<Vec<u8>> {
     Some(out)
 }
 
-fn shrink(picture: &[u8]) -> Result<Vec<u8>> {
+/// A picture file at `side`, as a `data:` URL, and its real size. For a
+/// thread with COM.
+pub fn of_file(path: &Path, side: u32) -> Option<(String, u32, u32)> {
+    let read = || -> Result<_> {
+        let factory = factory()?;
+        // SAFETY: a string that outlives the call; only read.
+        let decoder = unsafe {
+            factory.CreateDecoderFromFilename(
+                &HSTRING::from(path.as_os_str()),
+                None,
+                GENERIC_READ,
+                WICDecodeMetadataCacheOnDemand,
+            )
+        }?;
+        scale(&factory, &decoder, side)
+    };
+    read()
+        .inspect_err(|err| debug!(%err, "cover: a file wasn't read"))
+        .ok()
+        .map(|(jpeg, wide, high)| {
+            let text = base64(&jpeg);
+            (format!("data:image/jpeg;base64,{text}"), wide, high)
+        })
+}
+
+fn factory() -> Result<IWICImagingFactory> {
     // SAFETY: plain creation on a thread with COM.
-    let factory: IWICImagingFactory =
-        unsafe { CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER) }?;
+    unsafe { CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER) }
+}
+
+fn shrink(picture: &[u8]) -> Result<Vec<u8>> {
+    let factory = factory()?;
     // SAFETY: the stream copies the slice.
     let stream = unsafe { SHCreateMemStream(Some(picture)) }.ok_or_else(Error::from_thread)?;
     // SAFETY: a live stream; the decoder holds it.
     let decoder = unsafe {
         factory.CreateDecoderFromStream(&stream, std::ptr::null(), WICDecodeMetadataCacheOnDemand)
     }?;
+    scale(&factory, &decoder, SIDE).map(|(jpeg, _, _)| jpeg)
+}
+
+/// A JPEG whose shorter side is `side`, and the picture's own size.
+fn scale(
+    factory: &IWICImagingFactory,
+    decoder: &IWICBitmapDecoder,
+    side: u32,
+) -> Result<(Vec<u8>, u32, u32)> {
     // SAFETY: the first frame of a live decoder.
     let frame = unsafe { decoder.GetFrame(0) }?;
     let (mut width, mut height) = (0, 0);
     // SAFETY: out-parameters that outlive the call.
     unsafe { frame.GetSize(&raw mut width, &raw mut height) }?;
     let short = width.min(height).max(1);
-    let to = |side: u32| {
-        if short <= SIDE {
-            return side.max(1);
+    let to = |length: u32| {
+        if short <= side {
+            return length.max(1);
         }
-        u32::try_from(u64::from(side) * u64::from(SIDE) / u64::from(short)).unwrap_or(SIDE)
+        u32::try_from(u64::from(length) * u64::from(side) / u64::from(short)).unwrap_or(side)
     };
-    let (wide, high) = (to(width).min(4 * SIDE), to(height).min(4 * SIDE));
+    let (wide, high) = (to(width).min(4 * side), to(height).min(4 * side));
     // SAFETY: a plain call on a live factory.
     let scaler = unsafe { factory.CreateBitmapScaler() }?;
     // SAFETY: a live source, which the scaler holds.
@@ -108,7 +148,7 @@ fn shrink(picture: &[u8]) -> Result<Vec<u8>> {
     unsafe { page.Commit() }?;
     // SAFETY: its only frame is committed.
     unsafe { encoder.Commit() }?;
-    all(&out)
+    Ok((all(&out)?, width, height))
 }
 
 /// Everything in a stream.

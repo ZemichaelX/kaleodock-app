@@ -52,6 +52,18 @@ const KINDS: Record<LocalKind, true> = {
   recentlyPlayed: true,
   waveform: true,
   doNotDisturb: true,
+  sessionTimer: true,
+  gameLibrary: true,
+  downloadQueue: true,
+  downloads: true,
+  screenshots: true,
+  screenshot: true,
+  pinnedFiles: true,
+  recentFiles: true,
+  quickLauncher: true,
+  search: true,
+  commands: true,
+  screenTime: true,
 };
 
 export function isLocal(kind: string): kind is LocalKind {

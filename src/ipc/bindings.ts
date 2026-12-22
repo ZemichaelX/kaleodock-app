@@ -586,6 +586,66 @@ export const commands = {
 	readQuietUntil: (options?: InvokeOptions) => __TAURI_INVOKE<TimesView | null>("read_quiet_until", undefined, options),
 	/**  Do not disturb until `to`, ms since 1970. */
 	setQuietUntil: (to: number | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_quiet_until", { to }, options),
+	/**  The games on this PC and when they were played. */
+	readGames: (options?: InvokeOptions) => __TAURI_INVOKE<GamesView_Serialize>("read_games", undefined, options),
+	/**  The picture of a game `read_games` or `read_downloads` told about. */
+	readGameArt: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<GameArtView | null>("read_game_art", { id }, options),
+	/**  Starts a game `read_games` told about, or brings it to the front. */
+	startGame: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("start_game", { id }, options),
+	/**  Opens a store's own app, on its downloads where it has a link for that. */
+	openGameStore: (store: GameStore, downloads: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_game_store", { store, downloads }, options),
+	/**  The games and updates on their way, what runs first. */
+	readDownloads: (options?: InvokeOptions) => __TAURI_INVOKE<DownloadView_Serialize[]>("read_downloads", undefined, options),
+	/**
+	 *  One of the lists; `count` asks for the size of the whole folder too, and
+	 *  `midnight` is the start of today where the user is.
+	 */
+	readFiles: (list: FileList, count: boolean, midnight: number | null, options?: InvokeOptions) => __TAURI_INVOKE<FilesView_Serialize>("read_files", { list, count, midnight }, options),
+	/**  The picture of a screenshot `read_files` told about. */
+	readShot: (id: string, side: number, options?: InvokeOptions) => __TAURI_INVOKE<ShotView | null>("read_shot", { id, side }, options),
+	/**  Opens a file `read_files` told about in its own app. */
+	openFile: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_file", { id }, options),
+	/**  Shows a file `read_files` told about in File Explorer. */
+	showFile: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("show_file", { id }, options),
+	/**  Puts a file `read_files` told about on the clipboard. */
+	copyFile: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("copy_file", { id }, options),
+	/**  Opens the folder of a list. */
+	openFilesFolder: (list: FileList, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_files_folder", { list }, options),
+	/**  Windows' own dialog, for files to pin. */
+	pickPins: (options?: InvokeOptions) => __TAURI_INVOKE<void>("pick_pins", undefined, options),
+	/**  Takes a file off the pinned ones. The file itself stays. */
+	unpinFile: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("unpin_file", { id }, options),
+	/**  Pins the files that were dropped on the widgets last. */
+	pinDropped: (options?: InvokeOptions) => __TAURI_INVOKE<void>("pin_dropped", undefined, options),
+	/**  The apps on this PC, for Quick launcher. */
+	readApps: (options?: InvokeOptions) => __TAURI_INVOKE<ListedAppView[]>("read_apps", undefined, options),
+	/**  The icon of an app `read_apps`, `read_usage` or `find_quick` told about. */
+	readAppIcon: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<string | null>("read_app_icon", { id }, options),
+	/**  Brings such an app to the front, or starts it. */
+	launchApp: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("launch_app", { id }, options),
+	/**  The times apps were in front; kept only while a widget needs them. */
+	readUsage: (options?: InvokeOptions) => __TAURI_INVOKE<UsageView>("read_usage", undefined, options),
+	/**  Apps and pages of Windows Settings. */
+	findQuick: (query: string, options?: InvokeOptions) => __TAURI_INVOKE<FoundView_Serialize[]>("find_quick", { query }, options),
+	/**  The user's own files, by their name. */
+	findFiles: (query: string, options?: InvokeOptions) => __TAURI_INVOKE<FoundView_Serialize[]>("find_files", { query }, options),
+	/**  Opens what a search found. */
+	openFound: (id: string, kind: FoundKind, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_found", { id, kind }, options),
+	/**  Opens the browser with the words. */
+	searchWeb: (query: string, engine: WebSearch, options?: InvokeOptions) => __TAURI_INVOKE<void>("search_web", { query, engine }, options),
+	/**  Runs one of the built-in commands; false when Windows didn't take it. */
+	runOneShot: (act: OneShot, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("run_one_shot", { act }, options),
+	/**  Whether the microphone is off for every app; none without one. */
+	readMic: (options?: InvokeOptions) => __TAURI_INVOKE<boolean | null>("read_mic", undefined, options),
+	/**  Turns the microphone off for every app, or on again. */
+	muteMic: (muted: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("mute_mic", { muted }, options),
+	/**  Whether Windows' apps are dark; none with a contrast theme on. */
+	readTheme: (options?: InvokeOptions) => __TAURI_INVOKE<boolean | null>("read_theme", undefined, options),
+	/**
+	 *  Makes Windows dark or light, as its own switch does. It stays when the
+	 *  app ends. Whether Windows took it.
+	 */
+	setTheme: (dark: boolean, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("set_theme", { dark }, options),
 	/**
 	 *  A right-click on a widget's tile in the dock (or the menu key on it):
 	 *  "Unpin from dock", beside the tile (`anchor`, in the dock window).
@@ -674,8 +734,10 @@ export const events = {
 	dockPlacementChanged: makeEvent<DockPlacementChanged, DockPlacementChanged>("dock-placement-changed"),
 	dockPulse: makeEvent<DockPulse, DockPulse>("dock-pulse"),
 	dragEscape: makeEvent<DragEscape, DragEscape>("drag-escape"),
+	filesDropped: makeEvent<FilesDropped, FilesDropped>("files-dropped"),
 	flyoutChanged: makeEvent<FlyoutChanged_Serialize, FlyoutChanged_Deserialize>("flyout-changed"),
 	focusApps: makeEvent<FocusApps, FocusApps>("focus-apps"),
+	gamesChanged: makeEvent<GamesChanged, GamesChanged>("games-changed"),
 	githubAccountChanged: makeEvent<GithubAccountChanged_Serialize, GithubAccountChanged_Deserialize>("github-account-changed"),
 	iconDragged: makeEvent<IconDragged_Serialize, IconDragged_Deserialize>("icon-dragged"),
 	islandInput: makeEvent<IslandInput, IslandInput>("island-input"),
@@ -1403,6 +1465,41 @@ export type DockWindowInfo = {
 	minimized: boolean,
 };
 
+/**  A game or an update that isn't all there yet. */
+export type DownloadView = DownloadView_Serialize | DownloadView_Deserialize;
+
+/**  A game or an update that isn't all there yet. */
+export type DownloadView_Deserialize = {
+	id: string,
+	name: string,
+	store: GameStore,
+	/**  Not installed before. */
+	fresh: boolean,
+	runs: boolean,
+	paused: boolean,
+	/**  Bytes; `wanted` is 0 when the store doesn't say. */
+	had: number | null,
+	wanted: number | null,
+	/**  Bytes a second. */
+	speed?: number | null,
+};
+
+/**  A game or an update that isn't all there yet. */
+export type DownloadView_Serialize = {
+	id: string,
+	name: string,
+	store: GameStore,
+	/**  Not installed before. */
+	fresh: boolean,
+	runs: boolean,
+	paused: boolean,
+	/**  Bytes; `wanted` is 0 when the store doesn't say. */
+	had: number | null,
+	wanted: number | null,
+	/**  Bytes a second. */
+	speed: number | null,
+};
+
 /**
  *  Esc was pressed during a drag: the UI cancels it (and then reports it
  *  with `dragApp`, as `escape`).
@@ -1513,6 +1610,104 @@ export type FeedStory_Serialize = {
 	at: number | null,
 };
 
+/**  One of the lists of the user's files. */
+export type FileList = "downloads" | "screenshots" | "pinned" | "recent";
+
+/**  A download a browser is still writing. */
+export type FilePartView = FilePartView_Serialize | FilePartView_Deserialize;
+
+/**  A download a browser is still writing. */
+export type FilePartView_Deserialize = {
+	id: string,
+	name?: string | null,
+	bytes: number | null,
+	/**  Bytes a second. */
+	speed?: number | null,
+};
+
+/**  A download a browser is still writing. */
+export type FilePartView_Serialize = {
+	id: string,
+	name: string | null,
+	bytes: number | null,
+	/**  Bytes a second. */
+	speed: number | null,
+};
+
+/**  A file or folder of the user's. */
+export type FileView = FileView_Serialize | FileView_Deserialize;
+
+/**  A file or folder of the user's. */
+export type FileView_Deserialize = {
+	id: string,
+	name: string,
+	folder: boolean,
+	bytes: number | null,
+	/**  When it came, was opened or was changed, ms since 1970. */
+	at: number | null,
+	/**  The name of the folder it is in. */
+	place?: string | null,
+	/**  The app that opens it; only for a recent file. */
+	app?: string | null,
+	/**  What a pinned folder holds. */
+	items?: number | null,
+	gone: boolean,
+};
+
+/**  A file or folder of the user's. */
+export type FileView_Serialize = {
+	id: string,
+	name: string,
+	folder: boolean,
+	bytes: number | null,
+	/**  When it came, was opened or was changed, ms since 1970. */
+	at: number | null,
+	/**  The name of the folder it is in. */
+	place: string | null,
+	/**  The app that opens it; only for a recent file. */
+	app: string | null,
+	/**  What a pinned folder holds. */
+	items: number | null,
+	gone: boolean,
+};
+
+/**
+ *  Files were dropped on the widgets, at this place on their page in
+ *  physical pixels. A Pinned files widget there takes them.
+ */
+export type FilesDropped = {
+	x: number | null,
+	y: number | null,
+};
+
+export type FilesView = FilesView_Serialize | FilesView_Deserialize;
+
+export type FilesView_Deserialize = {
+	files: FileView_Deserialize[],
+	coming: FilePartView_Deserialize[],
+	today: number,
+	todayBytes: number | null,
+	/**  The folder's size, once it was counted. */
+	folderBytes?: number | null,
+	/**  The folder has more files than are counted. */
+	folderMore: boolean,
+	/**  Windows keeps no recent files, by the user's setting. */
+	off: boolean,
+};
+
+export type FilesView_Serialize = {
+	files: FileView_Serialize[],
+	coming: FilePartView_Serialize[],
+	today: number,
+	todayBytes: number | null,
+	/**  The folder's size, once it was counted. */
+	folderBytes: number | null,
+	/**  The folder has more files than are counted. */
+	folderMore: boolean,
+	/**  Windows keeps no recent files, by the user's setting. */
+	off: boolean,
+};
+
 /**  The flyout changed, or went (`None`). */
 export type FlyoutChanged = FlyoutChanged_Serialize | FlyoutChanged_Deserialize;
 
@@ -1592,6 +1787,95 @@ export type FlyoutView_Serialize = {
  *  keyboard focus on the app in front, else the first app.
  */
 export type FocusApps = null;
+
+export type FoundKind = "app" | "file" | "folder" | 
+/**  A page of Windows Settings. */
+"setting";
+
+/**  What a search found. */
+export type FoundView = FoundView_Serialize | FoundView_Deserialize;
+
+/**  What a search found. */
+export type FoundView_Deserialize = {
+	id: string,
+	name: string,
+	/**  The folder a file is in. */
+	place?: string | null,
+	kind: FoundKind,
+};
+
+/**  What a search found. */
+export type FoundView_Serialize = {
+	id: string,
+	name: string,
+	/**  The folder a file is in. */
+	place: string | null,
+	kind: FoundKind,
+};
+
+/**  A game's picture, or only its icon. */
+export type GameArtView = {
+	/**  A `data:` URL. */
+	url: string,
+	icon: boolean,
+};
+
+/**  A game played from one time to another, ms since 1970. */
+export type GameSessionView = {
+	id: string,
+	name: string,
+	from: number | null,
+	to: number | null,
+};
+
+/**  Where a game comes from. */
+export type GameStore = "steam" | "epic" | "gog" | "xbox" | "other";
+
+/**  A game on this PC. */
+export type GameView = GameView_Serialize | GameView_Deserialize;
+
+/**  A game on this PC. */
+export type GameView_Deserialize = {
+	id: string,
+	name: string,
+	store: GameStore,
+	/**  When it was last played, ms since 1970. */
+	played?: number | null,
+	installing: boolean,
+};
+
+/**  A game on this PC. */
+export type GameView_Serialize = {
+	id: string,
+	name: string,
+	store: GameStore,
+	/**  When it was last played, ms since 1970. */
+	played: number | null,
+	installing: boolean,
+};
+
+/**  A game started or ended: Game library and Session timer read again. */
+export type GamesChanged = null;
+
+export type GamesView = GamesView_Serialize | GamesView_Deserialize;
+
+export type GamesView_Deserialize = {
+	/**  The last played first. */
+	games: GameView_Deserialize[],
+	/**  Those of the last eight days, the oldest first. */
+	sessions: GameSessionView[],
+	/**  The game that runs; its session is the last one. */
+	playing?: string | null,
+};
+
+export type GamesView_Serialize = {
+	/**  The last played first. */
+	games: GameView_Serialize[],
+	/**  Those of the last eight days, the oldest first. */
+	sessions: GameSessionView[],
+	/**  The game that runs; its session is the last one. */
+	playing: string | null,
+};
 
 /**  Where the account stands: the widgets' Connect states. */
 export type GithubAccount = GithubAccount_Serialize | GithubAccount_Deserialize;
@@ -2437,6 +2721,14 @@ export type LinkView_Serialize = {
 	used: number | null,
 };
 
+/**  An app on this PC. */
+export type ListedAppView = {
+	id: string,
+	name: string,
+	/**  In the dock, whether it runs or not. */
+	pinned: boolean,
+};
+
 /**  A media button in the Now playing widget. */
 export type MediaButton = "previous" | "playPause" | "next";
 
@@ -2920,6 +3212,13 @@ export type ObsStream = {
 	lately: number | null,
 	fps: number,
 };
+
+/**  The built-in commands nothing else in the app does yet. */
+export type OneShot = "lock" | "sleep" | 
+/**  Empties the clipboard. */
+"forget" | 
+/**  A File Explorer window. */
+"explorer";
 
 /**  How the last try for a reading went. */
 export type OnlineHealth = 
@@ -3431,6 +3730,14 @@ export type SettingsView = {
 	version: string,
 };
 
+/**  A smaller copy of a screenshot, and the size of the real one. */
+export type ShotView = {
+	/**  A `data:` URL. */
+	url: string,
+	wide: number,
+	high: number,
+};
+
 export type SiteDeploy = SiteDeploy_Serialize | SiteDeploy_Deserialize;
 
 export type SiteDeploy_Deserialize = {
@@ -3814,6 +4121,27 @@ export type UptimeView_Serialize = {
 	history: UptimeHistory | null,
 };
 
+/**  Which apps were in front over the last two weeks, for how long. */
+export type UsageView = {
+	apps: UsedAppView[],
+	/**  The oldest first. */
+	slots: UsedQuarterView[],
+};
+
+export type UsedAppView = {
+	id: string,
+	name: string,
+};
+
+/**  The time an app was in front in one quarter of an hour. */
+export type UsedQuarterView = {
+	/**  When the quarter began, ms since 1970. */
+	at: number | null,
+	/**  Its place in `apps`. */
+	app: number,
+	ms: number,
+};
+
 /**  The Vercel token was kept, or is gone. */
 export type VercelAccountChanged = VercelAccountChanged_Serialize | VercelAccountChanged_Deserialize;
 
@@ -3995,8 +4323,10 @@ export type WeatherView_Serialize = {
 	mph: boolean,
 };
 
+export type WebSearch = "google" | "bing" | "duckDuckGo";
+
 /**  A widget kind, as the UI sees it. */
-export type WidgetKind = "date" | "analogClock" | "weekNumber" | "memory" | "cpu" | "battery" | "keepAwake" | "stopwatch" | "recycleBin" | "nowPlaying" | "focus" | "weather" | "nextEvent" | "timer" | "worldClock" | "calculator" | "unitConverter" | "clock" | "alarm" | "sun" | "timeUntil" | "timeZones" | "trip" | "todos" | "quickNote" | "stickyNote" | "holidays" | "breakReminder" | "water" | "standUp" | "breathing" | "eyeRest" | "jsonFormatter" | "base64" | "uuid" | "colourPicker" | "colourCodes" | "palette" | "contrastChecker" | "brightness" | "warmScreen" | "uptime" | "networkSpeed" | "wifi" | "bluetooth" | "headphoneBattery" | "controllerBattery" | "gpu" | "gpuTemperature" | "diskSpace" | "batteryHealth" | "month" | "quoteOfTheDay" | "wordOfTheDay" | "miniPlayer" | "volume" | "audioOutput" | "sleepTimer" | "recentlyPlayed" | "waveform" | "doNotDisturb" | "githubStreak" | "githubPulls" | "githubChecks" | "githubStars" | "liveTimer" | "bitrate" | "droppedFrames" | "recording" | "hourlyForecast" | "fiveDayForecast" | "uvIndex" | "wind" | "exchangeRates" | "currencyConverter" | "headlines" | "rssFeed" | "readLater" | "calendarToday" | "weekAgenda" | "joinMeeting" | "onThisDay" | "latency" | "buildStatus" | "vercelDeploys" | "netlifyDeploys";
+export type WidgetKind = "date" | "analogClock" | "weekNumber" | "memory" | "cpu" | "battery" | "keepAwake" | "stopwatch" | "recycleBin" | "nowPlaying" | "focus" | "weather" | "nextEvent" | "timer" | "worldClock" | "calculator" | "unitConverter" | "clock" | "alarm" | "sun" | "timeUntil" | "timeZones" | "trip" | "todos" | "quickNote" | "stickyNote" | "holidays" | "breakReminder" | "water" | "standUp" | "breathing" | "eyeRest" | "jsonFormatter" | "base64" | "uuid" | "colourPicker" | "colourCodes" | "palette" | "contrastChecker" | "brightness" | "warmScreen" | "uptime" | "networkSpeed" | "wifi" | "bluetooth" | "headphoneBattery" | "controllerBattery" | "gpu" | "gpuTemperature" | "diskSpace" | "batteryHealth" | "month" | "quoteOfTheDay" | "wordOfTheDay" | "miniPlayer" | "volume" | "audioOutput" | "sleepTimer" | "recentlyPlayed" | "waveform" | "doNotDisturb" | "githubStreak" | "githubPulls" | "githubChecks" | "githubStars" | "liveTimer" | "bitrate" | "droppedFrames" | "recording" | "hourlyForecast" | "fiveDayForecast" | "uvIndex" | "wind" | "exchangeRates" | "currencyConverter" | "headlines" | "rssFeed" | "readLater" | "calendarToday" | "weekAgenda" | "joinMeeting" | "onThisDay" | "latency" | "buildStatus" | "vercelDeploys" | "netlifyDeploys" | "sessionTimer" | "gameLibrary" | "downloadQueue" | "downloads" | "screenshots" | "screenshot" | "pinnedFiles" | "recentFiles" | "quickLauncher" | "search" | "commands" | "screenTime";
 
 /**  A widget size: S 164 x 164, M 344 x 164, L 344 x 344 (DIP). */
 export type WidgetSize = "S" | "M" | "L";
