@@ -58,6 +58,9 @@ pub fn start(app: &AppHandle, layout: WidgetLayout) {
     with(|state| {
         state.app = Some(app.clone());
         state.layout = layout;
+        if state.layout.tidy_dock() {
+            save(&state.layout);
+        }
         state.calendar = Some(read_calendar());
     });
 }
@@ -126,6 +129,7 @@ pub fn view() -> Option<WidgetsView> {
             })
             .collect(),
         calendar: state.calendar.clone().unwrap_or_else(read_calendar),
+        dock: state.layout.dock.clone(),
     })
 }
 
@@ -227,21 +231,55 @@ pub fn take_keyboard() {
 
 /// A widget's menu: the other two sizes, then "Remove widget".
 pub fn open_menu(id: u32, keyboard: bool) {
-    let Some(size) = with(|state| {
-        state
-            .layout
-            .items
-            .iter()
-            .find(|item| item.id == id)
-            .map(|item| item.size)
+    let Some((size, dock)) = with(|state| {
+        let item = state.layout.items.iter().find(|item| item.id == id)?;
+        let dock = if state.layout.docked(id) {
+            crate::menu::DockRow::Unpin
+        } else if item.kind.docks() {
+            crate::menu::DockRow::Pin
+        } else {
+            crate::menu::DockRow::None
+        };
+        Some((item.size, dock))
     })
     .flatten() else {
         return;
     };
-    crate::menu::open_widget_menu(id, size, keyboard, move |choice| match choice {
+    crate::menu::open_widget_menu(id, size, dock, keyboard, move |choice| match choice {
         crate::menu::WidgetChoice::Size(size) => resize(id, size),
+        crate::menu::WidgetChoice::Pin => set_docked(id, true),
+        crate::menu::WidgetChoice::Unpin => set_docked(id, false),
         crate::menu::WidgetChoice::Remove => remove(id),
     });
+}
+
+/// A widget's tile in the dock: its menu beside the tile, "Unpin from
+/// dock".
+pub fn open_dock_menu(id: u32, anchor: crate::ipc::PxRect, keyboard: bool) {
+    if !with(|state| state.layout.docked(id)).unwrap_or(false) {
+        return;
+    }
+    crate::menu::open_dock_widget_menu(id, anchor, keyboard, move || set_docked(id, false));
+}
+
+/// Pins widget `id` to the dock or takes it out; the desktop widget stays.
+fn set_docked(id: u32, docked: bool) {
+    let changed = with(|state| {
+        let changed = if docked {
+            state.layout.pin(id)
+        } else {
+            state.layout.unpin(id)
+        };
+        if changed {
+            save(&state.layout);
+        }
+        changed
+    })
+    .unwrap_or(false);
+    if changed {
+        info!(id, docked, "widgets: dock pins changed");
+        publish();
+    }
 }
 
 fn save(layout: &WidgetLayout) {
@@ -414,6 +452,10 @@ fn publish() {
     let Some(view) = view() else {
         return;
     };
+    // The dock draws the pinned widgets' tiles.
+    if let Err(err) = WidgetsChanged(view.clone()).emit_to(&app, crate::dock::LABEL) {
+        warn!(%err, "widgets: the dock was not told");
+    }
     if app.get_webview_window(LABEL).is_none() {
         return;
     }

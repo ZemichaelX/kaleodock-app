@@ -52,6 +52,8 @@ const WIDGET_S: u32 = 6;
 const WIDGET_M: u32 = 7;
 const WIDGET_L: u32 = 8;
 const REMOVE_WIDGET: u32 = 9;
+const PIN_WIDGET: u32 = 10;
+const UNPIN_WIDGET: u32 = 11;
 /// "Add … widget" entries: this plus the kind's place in `WidgetKind::ALL`.
 const ADD_WIDGET: u32 = 100;
 
@@ -601,7 +603,18 @@ pub fn open_clock_menu(app: &AppHandle, anchor: PxRect, keyboard: bool) {
 /// What was picked in a widget's menu.
 pub enum WidgetChoice {
     Size(WidgetSize),
+    Pin,
+    Unpin,
     Remove,
+}
+
+/// The dock row a widget's menu offers.
+#[derive(Clone, Copy)]
+pub enum DockRow {
+    /// The kind has no dock tile yet.
+    None,
+    Pin,
+    Unpin,
 }
 
 /// A widget's menu (right-click on it, or the menu key): the two sizes it
@@ -609,6 +622,7 @@ pub enum WidgetChoice {
 pub fn open_widget_menu(
     id: u32,
     size: WidgetSize,
+    dock: DockRow,
     keyboard: bool,
     chosen: impl FnOnce(WidgetChoice) + Send + 'static,
 ) {
@@ -627,6 +641,21 @@ pub fn open_widget_menu(
             hint: None,
         })
         .collect();
+    match dock {
+        DockRow::None => {}
+        DockRow::Pin => items.push(MenuItem {
+            id: PIN_WIDGET,
+            label: "Pin to dock".into(),
+            icon: MenuIcon::Pin,
+            hint: None,
+        }),
+        DockRow::Unpin => items.push(MenuItem {
+            id: UNPIN_WIDGET,
+            label: "Unpin from dock".into(),
+            icon: MenuIcon::PinOff,
+            hint: None,
+        }),
+    }
     items.push(MenuItem {
         id: REMOVE_WIDGET,
         label: "Remove widget".into(),
@@ -646,10 +675,40 @@ pub fn open_widget_menu(
                 Some(WIDGET_S) => WidgetChoice::Size(WidgetSize::S),
                 Some(WIDGET_M) => WidgetChoice::Size(WidgetSize::M),
                 Some(WIDGET_L) => WidgetChoice::Size(WidgetSize::L),
+                Some(PIN_WIDGET) => WidgetChoice::Pin,
+                Some(UNPIN_WIDGET) => WidgetChoice::Unpin,
                 Some(REMOVE_WIDGET) => WidgetChoice::Remove,
                 _ => return,
             };
             chosen(picked);
+        }),
+    );
+}
+
+/// A widget's tile in the dock: "Unpin from dock", beside the tile.
+pub fn open_dock_widget_menu(
+    id: u32,
+    anchor: PxRect,
+    keyboard: bool,
+    unpin: impl FnOnce() + Send + 'static,
+) {
+    open(
+        Owner::Widget(id),
+        vec![MenuSection {
+            heading: None,
+            items: vec![MenuItem {
+                id: UNPIN_WIDGET,
+                label: "Unpin from dock".into(),
+                icon: MenuIcon::PinOff,
+                hint: None,
+            }],
+        }],
+        Anchor::Slot(anchor),
+        keyboard,
+        Box::new(move |picked| {
+            if picked == Some(UNPIN_WIDGET) {
+                unpin();
+            }
         }),
     );
 }

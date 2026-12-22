@@ -430,6 +430,18 @@ export interface WidgetsCore {
   weather: WeatherCore;
 }
 
+/** What the dock's tiles of pinned widgets ask of the core. */
+export interface DockWidgetsCore {
+  getWidgets: () => Promise<WidgetsView | null>;
+  onWidgets: (listener: (view: WidgetsView | null) => void) => Promise<() => void>;
+  /** A tile's menu ("Unpin from dock") beside it. */
+  openMenu: (id: number, anchor: PxRect, keyboard: boolean) => Promise<void>;
+  readMemory: (apps: number) => Promise<MemoryView | null>;
+  readCpu: (apps: boolean) => Promise<CpuView | null>;
+  nowPlaying: Pick<NowPlayingCore, "read" | "listen" | "press">;
+  weather: Pick<WeatherCore, "read">;
+}
+
 export const tauriWidgetsCore: WidgetsCore = {
   getWidgets: () => commands.getWidgets(),
   onWidgets: (listener) =>
@@ -496,4 +508,14 @@ export const tauriWidgetsCore: WidgetsCore = {
       void commands.widgetsTakeKeyboard();
     },
   },
+};
+
+export const tauriDockWidgetsCore: DockWidgetsCore = {
+  getWidgets: tauriWidgetsCore.getWidgets,
+  onWidgets: tauriWidgetsCore.onWidgets,
+  openMenu: (id, anchor, keyboard) => commands.openDockWidgetMenu(id, anchor, keyboard),
+  readMemory: tauriWidgetsCore.readMemory,
+  readCpu: tauriWidgetsCore.readCpu,
+  nowPlaying: tauriWidgetsCore.nowPlaying,
+  weather: tauriWidgetsCore.weather,
 };

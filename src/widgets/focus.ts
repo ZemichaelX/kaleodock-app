@@ -153,6 +153,11 @@ export function hoursMinutes(ms: number): string {
 
 const KEY = "kaleo.focus.";
 
+/** Where widget `id`'s timer is kept. The dock's tile of a pinned widget shares it, and each hears the other's changes (a storage event). */
+export function keyOf(id: number): string {
+  return KEY + String(id);
+}
+
 function valid(value: unknown): value is Focus {
   if (typeof value !== "object" || value === null) return false;
   const focus = value as Record<string, unknown>;
@@ -171,7 +176,7 @@ function valid(value: unknown): value is Focus {
 export function load(id: number, now: number): Focus {
   try {
     const parsed: unknown = JSON.parse(
-      window.localStorage.getItem(KEY + String(id)) ?? "null",
+      window.localStorage.getItem(keyOf(id)) ?? "null",
     );
     return valid(parsed) ? parsed : fresh(now);
   } catch {
@@ -181,7 +186,7 @@ export function load(id: number, now: number): Focus {
 
 export function save(id: number, focus: Focus): void {
   try {
-    window.localStorage.setItem(KEY + String(id), JSON.stringify(focus));
+    window.localStorage.setItem(keyOf(id), JSON.stringify(focus));
   } catch {
     // Storage full or off: the timer still works, unsaved.
   }

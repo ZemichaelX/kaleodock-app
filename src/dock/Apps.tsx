@@ -271,7 +271,8 @@ export function Apps({ core, edge, onRaised }: AppsProps) {
 
   // Many apps on a small screen: first the tray's battery, Wi-Fi and sound
   // go to icon only (Figma 392:21287, "they open up to the full tiles
-  // whenever there is room"), then the slots shrink to fit what is left.
+  // whenever there is room"), then pinned widgets drop from the right, then
+  // the slots shrink to fit what is left.
   useLayoutEffect(() => {
     const element = list.current;
     const glass = element?.parentElement;
@@ -296,11 +297,20 @@ export function Apps({ core, edge, onRaised }: AppsProps) {
       }
       let free = room - padding;
       const tray = glass.querySelector<HTMLElement>(":scope > .tray");
+      const widgets = glass.querySelector<HTMLElement>(":scope > .dock-widgets");
+      const tiles = widgets ? [...widgets.querySelectorAll<HTMLElement>(":scope > .dock-w")] : [];
+      for (const tile of tiles) delete tile.dataset.dropped;
+      const widgetsNeed = () => (widgets && !vertical ? along(widgets) : 0);
       if (tray) {
         delete tray.dataset.layout;
-        if (!vertical && need + along(tray) > free) tray.dataset.layout = "icon";
+        if (!vertical && need + widgetsNeed() + along(tray) > free) tray.dataset.layout = "icon";
         free -= along(tray);
       }
+      while (tiles.length > 0 && need + widgetsNeed() > free) {
+        const last = tiles.pop();
+        if (last) last.dataset.dropped = "";
+      }
+      free -= widgetsNeed();
       const fitTo = need > 0 ? Math.min(1, free / need) : 1;
       element.style.setProperty("--app-fit", String(Math.max(0.5, fitTo)));
     };
@@ -308,14 +318,15 @@ export function Apps({ core, edge, onRaised }: AppsProps) {
     const observer = new ResizeObserver(fit);
     observer.observe(glass);
     // The tray arrives once the core has read it, and changes width with
-    // the clock's seconds or a network's name.
-    let watched: Element | null = null;
+    // the clock's seconds or a network's name; pinned widgets come and go
+    // and change width with a track's name.
+    let watched: Element[] = [];
     const watchTray = () => {
-      const tray = glass.querySelector(":scope > .tray");
-      if (tray === watched) return;
-      if (watched) observer.unobserve(watched);
-      if (tray) observer.observe(tray);
-      watched = tray;
+      const now = [...glass.querySelectorAll(":scope > .tray, :scope > .dock-widgets")];
+      if (now.length === watched.length && now.every((element, at) => element === watched[at])) return;
+      for (const element of watched) observer.unobserve(element);
+      for (const element of now) observer.observe(element);
+      watched = now;
       fit();
     };
     watchTray();

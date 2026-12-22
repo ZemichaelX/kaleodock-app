@@ -1225,6 +1225,8 @@ pub struct CalendarView {
 pub struct WidgetsView {
     pub items: Vec<WidgetView>,
     pub calendar: CalendarView,
+    /// Widgets pinned to the dock, by id, left to right.
+    pub dock: Vec<u32>,
 }
 
 /// The desktop's widgets changed (one added, moved, resized or removed),
@@ -1767,6 +1769,17 @@ fn widgets_take_keyboard() {
     crate::widgets::take_keyboard();
 }
 
+/// A right-click on a widget's tile in the dock (or the menu key on it):
+/// "Unpin from dock", beside the tile (`anchor`, in the dock window).
+#[tauri::command]
+#[specta::specta]
+fn open_dock_widget_menu(id: u32, anchor: PxRect, keyboard: bool) {
+    #[cfg(windows)]
+    crate::widgets::open_dock_menu(id, anchor, keyboard);
+    #[cfg(not(windows))]
+    let _ = (id, anchor, keyboard);
+}
+
 /// A right-click on a widget (or the menu key on it): its menu, at the
 /// pointer.
 #[tauri::command]
@@ -2214,6 +2227,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             read_weather,
             search_cities,
             widgets_take_keyboard,
+            open_dock_widget_menu,
             open_recycle_bin,
             empty_recycle_bin,
             start_keep_awake,

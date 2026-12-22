@@ -92,6 +92,11 @@ export function formatLap(ms: number): string {
 
 const KEY = "kd.stopwatch.";
 
+/** Where widget `id`'s stopwatch is kept. The dock's tile of a pinned widget shares it, and each hears the other's changes (a storage event). */
+export function keyOf(id: number): string {
+  return KEY + String(id);
+}
+
 function valid(value: unknown): value is Watch {
   if (typeof value !== "object" || value === null) return false;
   const watch = value as Record<string, unknown>;
@@ -106,7 +111,7 @@ function valid(value: unknown): value is Watch {
 /** The saved state of widget `id`, or zero. */
 export function load(id: number): Watch {
   try {
-    const parsed: unknown = JSON.parse(window.localStorage.getItem(KEY + String(id)) ?? "null");
+    const parsed: unknown = JSON.parse(window.localStorage.getItem(keyOf(id)) ?? "null");
     return valid(parsed) ? parsed : ZERO;
   } catch {
     return ZERO;
@@ -116,9 +121,9 @@ export function load(id: number): Watch {
 export function save(id: number, watch: Watch): void {
   try {
     if (watch.since === null && watch.banked === 0 && watch.laps.length === 0) {
-      window.localStorage.removeItem(KEY + String(id));
+      window.localStorage.removeItem(keyOf(id));
     } else {
-      window.localStorage.setItem(KEY + String(id), JSON.stringify(watch));
+      window.localStorage.setItem(keyOf(id), JSON.stringify(watch));
     }
   } catch {
     // Storage full or off: the stopwatch still works, unsaved.
