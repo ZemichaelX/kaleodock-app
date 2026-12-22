@@ -42,15 +42,11 @@ $app = Start-Process notepad -PassThru
 Wait-Until -What 'the app window' -Condition { $app.Refresh(); $app.MainWindowHandle -ne [IntPtr]::Zero } | Out-Null
 $window = $app.MainWindowHandle
 Start-Sleep 2; State 'app open'
-$o = Get-LogLength; [void][KaleoCi.Native]::ShowWindow($window, 3); Start-Sleep 4; State 'maximised as it was'; Did $o
-"  every window over the work area:"
-[KaleoCi.Probe]::All() | ForEach-Object { $d = Describe $_; if ([KaleoCi.Native]::IsWindowVisible($_) -and $d -match 'frame=(-?\d+),(-?\d+),(\d+),(\d+)' -and [int]$Matches[1] -le 2 -and [int]$Matches[2] -le 2 -and [int]$Matches[3] -ge 1000 -and [int]$Matches[4] -ge 600) { "    $d" } }
-$o = Get-LogLength; [void][KaleoCi.Native]::ShowWindow($window, 9); Start-Sleep 2; State 'restored'; Did $o
-$o = Get-LogLength; [KaleoCi.Native]::mouse_event(1, 0, 0, 0, [UIntPtr]::Zero); "  to front: $([KaleoCi.Probe]::SetForegroundWindow($window))"; Start-Sleep 2; State 'app in front'; Did $o
-$o = Get-LogLength; [void][KaleoCi.Native]::ShowWindow($window, 3); Start-Sleep 3; State 'maximised in front'; Did $o
-$o = Get-LogLength; [void][KaleoCi.Native]::ShowWindow($window, 9); Start-Sleep 2; State 'restored'; Did $o
-$o = Get-LogLength; [void][KaleoCi.Native]::ShowWindow($window, 3); Start-Sleep 3; [void][KaleoCi.Native]::ShowWindow($window, 6); Start-Sleep 2; State 'maximised, minimised'; Did $o
-$o = Get-LogLength; [void][KaleoCi.Native]::ShowWindow($window, 3); Start-Sleep 3; State 'maximised from the taskbar'; Did $o
+$o = Get-LogLength; [void][KaleoCi.Native]::MoveWindow($window, -8, -8, 1040, 784, $true); Start-Sleep 3; State 'app sized over all'; Did $o
+$o = Get-LogLength; [void][KaleoCi.Native]::MoveWindow($window, 100, 100, 600, 400, $true); Start-Sleep 3; State 'app small again'; Did $o
+$o = Get-LogLength; [void][KaleoCi.Native]::MoveWindow($window, -8, -8, 1040, 784, $true); Start-Sleep 3; State 'over all again'; Did $o
+$o = Get-LogLength; [void][KaleoCi.Native]::ShowWindow($window, 6); Start-Sleep 2; State 'minimised'; Did $o
+$o = Get-LogLength; [void][KaleoCi.Native]::ShowWindow($window, 9); Start-Sleep 3; State 'back over all'; Did $o
 $o = Get-LogLength; $app | Stop-Process -Force; Start-Sleep 2; $window = $null; State 'closed'; Did $o
 foreach ($look in 'opaque', 'clear', 'half', 'dimmed', 'perPixel', 'topmost', 'cloaked') {
     $o = Get-LogLength
