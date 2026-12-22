@@ -12,6 +12,8 @@ export const BREAK_MS = 5 * 60_000;
 /** After the last round. */
 export const LONG_BREAK_MS = 15 * 60_000;
 
+const MINUTE = 60_000;
+
 export interface Focus {
   phase: Phase;
   /** 1 to ROUNDS: the round this focus or break belongs to. */
@@ -46,6 +48,11 @@ export function fresh(now: number): Focus {
 export function length(phase: Phase, round: number): number {
   if (phase === "focus") return FOCUS_MS;
   return round >= ROUNDS ? LONG_BREAK_MS : BREAK_MS;
+}
+
+/** What the time left counts from: the phase's length, or more once minutes were added (`addMinute`). */
+export function wholeOf({ phase, round, left: rest }: Focus): number {
+  return Math.max(length(phase, round), Math.ceil(rest / MINUTE) * MINUTE);
 }
 
 export function running(focus: Focus): boolean {
@@ -189,27 +196,59 @@ export function isFocusKey(key: string | null): boolean {
   return key?.startsWith(KEY) ?? false;
 }
 
-/**
- * The Focus timer that runs at `now`, of every widget's (the Island shows
- * it): the one that ends first, settled to `now`; null when none runs.
- */
-export function runningTimer(now: number): Focus | null {
-  let found: Focus | null = null;
+/** One Focus widget's timer. */
+export interface FocusEntry {
+  /** The widget's id. */
+  id: number;
+  focus: Focus;
+}
+
+/** The timers kept for widgets on the desktop, settled to `now`. */
+function stored(now: number): FocusEntry[] {
+  const found: FocusEntry[] = [];
   try {
     for (let at = 0; at < window.localStorage.length; at += 1) {
       const key = window.localStorage.key(at);
-      if (key === null || !isFocusKey(key)) continue;
+      const id = Number(key?.slice(KEY.length));
+      if (key === null || key !== keyOf(id)) continue;
       const parsed: unknown = JSON.parse(window.localStorage.getItem(key) ?? "null");
-      if (!valid(parsed)) continue;
-      const focus = settle(parsed, now);
-      if (running(focus) && (found === null || left(focus, now) < left(found, now))) {
-        found = focus;
-      }
+      if (valid(parsed)) found.push({ id, focus: settle(parsed, now) });
     }
   } catch {
-    // Storage off or a bad value: no timer to show.
+    // Storage off or a bad value: no more timers to show.
   }
   return found;
+}
+
+/**
+ * The Focus timer that runs at `now`, of every widget's (the Island shows
+ * it): the one that ends first; null when none runs.
+ */
+export function runningEntry(now: number): FocusEntry | null {
+  return stored(now)
+    .filter(({ focus }) => running(focus))
+    .reduce<FocusEntry | null>((first, one) => (first && left(first.focus, now) <= left(one.focus, now) ? first : one), null);
+}
+
+export function runningTimer(now: number): Focus | null {
+  return runningEntry(now)?.focus ?? null;
+}
+
+/** Widget `id`'s timer, running or paused; null when it has none. */
+export function entry(id: number, now: number): FocusEntry | null {
+  return stored(now).find((one) => one.id === id) ?? null;
+}
+
+/** One more minute on widget `id`'s timer. The widget and its tile hear it, as they do every save. */
+export function addMinute(id: number, now: number): void {
+  const found = entry(id, now);
+  if (found) save(id, { ...found.focus, left: found.focus.left + MINUTE });
+}
+
+/** Pauses widget `id`'s timer if it runs, else starts it. */
+export function toggle(id: number, now: number): void {
+  const found = entry(id, now);
+  if (found) save(id, running(found.focus) ? pause(found.focus, now) : start(found.focus, now));
 }
 
 export function save(id: number, focus: Focus): void {

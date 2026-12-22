@@ -602,32 +602,48 @@ or WebView2's browser process ending (every web view goes with it), and the
 app quits through its usual exit, which puts the Windows taskbar back: a
 dock that can't stay drawn must never leave the user without a taskbar.
 
-Which process ended. WebView2's report doesn't name it, so the app holds a
+Crash rules. WebView2's report doesn't say which process ended, so the app holds a
 handle on every page process (taken when WebView2 says its processes
-changed) and, on each report, looks which of them exited and with what exit
-code. Only the exact processes the recycle ended, with its exit code (1)
-or a clean exit (0: Chromium can move the blank pages to a new process and
-let the old one exit on its own first), are the recycle's own and never
-count; any other page process ending is a crash and counts, whatever its
-code, however soon after a recycle. No time window decides it.
-One ending told to every web view is judged once: a report that finds no
-newly exited process is the same ending as the last, told to another web
-view. Each web view is told of one process ending once, so a second report
-from a web view already told of the last ending is a new ending, and it
-counts, even when Windows hasn't marked any process ended yet (CI on
-e38f461: a fourth crash didn't quit, as the third passed uncounted this
-way). Not while a recycle is under way: its ending can be told early. The
-crash lines name each process found ended with its exit code, to compare
-with the processes the recycle's line names. A crash counts once
-however many page processes it ends: Windows can mark a killed process
-ended only after the first web view has been told, so a later report finds
-it then. A process that was already running when a crash was counted ends
-as part of that crash; one started after it (the pages loaded again) counts
-anew. This too goes by process, not by time. Counting may pass a crash
-over; loading the page again never does (`page_crash::act`): every report
-loads its page again unless the app quits or the page is the recycle's
-blank, which the recycle loads itself. A report judged as the recycle's on
-a page the recycle hasn't blanked loads that page again without counting.
+changed) and, on each report, looks which of them exited since the last
+report and with what exit code. The crash lines name each one as pid:code.
+Every report is judged by the table below, and nothing else: no time
+window, no guess. Each row is one case of
+`page_crash::tests::every_row_of_the_rules_table` (rows 14 and 15:
+`rows_fourteen_and_fifteen_quit_within_the_window`); a change to the rules
+changes this table and that test together.
+
+"Told already": this web view was told of the last ending judged. "Same
+process": it was running when the last counted crash was counted. "The
+recycle's": a process the recycle ended and hasn't seen exit. The last
+column is for a page that isn't the recycle's blank; the recycle's blank is
+always left to the recycle, which loads it again, unless the app quits.
+
+| # | Report: what exited since the last report | Recycle under way | Same or new process | Counted | Page does |
+|---|---|---|---|---|---|
+| 1 | The recycle's processes, with its exit code (1) | Yes | The recycle's | No | Loads again |
+| 2 | The recycle's processes, a clean exit (0) | Yes | The recycle's | No | Loads again |
+| 3 | The recycle's process, with any other code | Yes | The recycle's | Yes | Loads again |
+| 4 | The recycle's process and another | Yes | New | Yes | Loads again |
+| 5 | A process that isn't the recycle's | Yes | New | Yes | Loads again |
+| 6 | A process started after the last counted crash | No | New | Yes | Loads again |
+| 7 | Only processes running at the last counted crash, to a web view not told of it | No | Same | No | Loads again |
+| 8 | Nothing, to a web view not told of the last ending | Either | Same | No | As decided then |
+| 9 | Nothing, to a web view told already | No | New | Yes | Loads again |
+| 10 | Nothing, to a web view told already | Yes | Same | No | As decided then |
+| 11 | Nothing, and nothing decided yet | No | New | Yes | Loads again |
+| 12 | Nothing, and nothing decided yet | Yes | The recycle's | No | Loads again |
+| 13 | Any process, to a web view told already | No | New | Yes | Loads again |
+| 14 | A counted crash, more than 3 within 10 minutes | Either | Either | Yes | Quits (the taskbar comes back) |
+| 15 | A counted crash, older ones past 10 minutes | Either | Either | Yes | Loads again |
+
+Rows 9 and 13 are the told-before rule: each web view is told of one
+ending once, so a second report to it is a new ending even before Windows
+marks its process ended (CI on e38f461: the third crash passed uncounted
+without it). Row 10 holds it off while a recycle is under way, whose
+ending can be told early. Row 12 is the same for the first ending the app
+ever sees. Counting may pass a crash over; loading the page again never
+does (`page_crash::act`).
+
 CI (taskbar safety): one page process crashes, 30 s later every process
 from the start ends (the dock's original among them): the dock page comes
 back, the taskbar stays hidden, the late end isn't counted, and two more

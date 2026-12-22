@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-quiet-until"
+description = "Enables the set_quiet_until command without any pre-configured scope."
+commands.allow = ["set_quiet_until"]
+
+[[permission]]
+identifier = "deny-set-quiet-until"
+description = "Denies the set_quiet_until command without any pre-configured scope."
+commands.deny = ["set_quiet_until"]

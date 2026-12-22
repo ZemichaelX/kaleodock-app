@@ -6,14 +6,21 @@ pub mod activity;
 pub mod bluetooth;
 pub mod capacity;
 pub mod com;
+pub mod cover;
 pub mod disks;
 pub mod evening;
 pub mod gpu;
 pub mod nearby;
 pub mod network;
+pub mod played;
+pub mod quiet_until;
 pub mod ring;
 pub mod screens;
+pub mod seek;
+pub mod sleep;
+pub mod sound;
 pub mod uptime;
+pub mod wave;
 
 /// Widget `id` was removed: what it had the core do ends. Its page says so
 /// too, but not when it goes with the widget, the last one on the desktop.

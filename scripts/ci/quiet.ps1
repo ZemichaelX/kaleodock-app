@@ -180,27 +180,67 @@ function Save-Screen([string]$Name) {
     $bitmap.Dispose()
 }
 
+# A Do not disturb widget (M) on the desktop from the next start, or with
+# $false none. The settings are the installed dock's own from an earlier case.
+function Set-QuietWidget([bool]$There) {
+    $file = Join-Path $script:DataDir 'settings.json'
+    if (-not $There -and -not (Test-Path $file)) { return }
+    Assert (Test-Path $file) 'an earlier case should have left settings.json'
+    $settings = Get-Content $file -Raw | ConvertFrom-Json
+    $items = @(if ($There) { [pscustomobject]@{ id = 1; kind = 'doNotDisturb'; size = 'M'; x = 24; y = 24 } })
+    $settings.widgets.items = $items
+    Set-Content -Path $file -Value ($settings | ConvertTo-Json -Depth 8) -Encoding utf8NoBOM
+}
+
+# A button of the widget by its name, once it can be pressed: while Windows
+# hasn't answered they are all disabled.
+function Wait-WidgetButton([string]$Name) {
+    $wanted = New-Object Windows.Automation.AndCondition(
+        (New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, $Name)),
+        (New-Object Windows.Automation.PropertyCondition($Uia::ControlTypeProperty, [Windows.Automation.ControlType]::Button)))
+    $script:found = $null
+    Wait-Quiet "the widget's $Name button" 15000 {
+        $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock widgets')
+        if ($hwnd -eq [IntPtr]::Zero) { return $false }
+        $script:found = $Uia::FromHandle($hwnd).FindFirst($Tree::Descendants, $wanted)
+        $null -ne $script:found -and $script:found.Current.IsEnabled
+    }
+    return $script:found
+}
+
 # The user's own setting, one change, then an ending. The change is a click
-# on the tile (by hand, in the installed dock) or Kaleo's own (the bench
-# cue); $Sets is the profile it should leave. Afterwards the exit rule has
+# on the tile (by hand, in the installed dock), Kaleo's own (the bench cue),
+# a press in the Do not disturb widget (its switch by hand, or "30 min",
+# which Kaleo owes an end) or the user's own switch in Windows; $Sets is the
+# profile it should leave. Afterwards the exit rule has
 # run (the journal is gone) and Windows must hold $After, and still hold it
 # a moment later.
-function Test-Ending([string]$How, [string]$UserProfile, [ValidateSet('tile', 'auto')] [string]$Change, [string]$Sets, [string]$After, [scriptblock]$End) {
+function Test-Ending([string]$How, [string]$UserProfile, [ValidateSet('tile', 'auto', 'widget switch', 'widget 30 min', 'Windows')] [string]$Change, [string]$Sets, [string]$After, [scriptblock]$End) {
     [KaleoCi.Quiet]::Set($UserProfile)
     Assert ([KaleoCi.Quiet]::Get() -eq $UserProfile) "the user's profile should read back as $UserProfile"
-    $run = if ($Change -eq 'tile') { Start-QuietDock } else { Start-QuietDock $script:BenchDock $script:AutoCue }
+    $run = if ($Change -eq 'auto') { Start-QuietDock $script:BenchDock $script:AutoCue } else { Start-QuietDock }
     $clock = Wait-Button (Get-DockHwnd) '^\d{1,2}:\d{2}\b'
     $quietNow = $UserProfile -ne $Off
     Assert (($clock.Current.Name -match 'Do not disturb is on') -eq $quietNow) "the clock should say Do not disturb is $quietNow ($($clock.Current.Name))"
     if ($Change -eq 'tile') {
         Open-ControlCenter
         Click-Element (Wait-Button (Get-PanelHwnd) '^Do not disturb')
+    } elseif ($Change -like 'widget *') {
+        # The widgets sit under every app, the runner's terminal included.
+        (New-Object -ComObject Shell.Application).MinimizeAll()
+        Start-Sleep -Milliseconds 800
+        Click-Element (Wait-WidgetButton $(if ($Change -eq 'widget switch') { 'Do not disturb' } else { '30 min' }))
+        Move-Pointer 0 0
+    } elseif ($Change -eq 'Windows') {
+        [KaleoCi.Quiet]::Set($Sets)
     } else {
         Send-QuietCue (-not $quietNow)
     }
     Wait-Quiet "Windows' profile $Sets" 5000 { [KaleoCi.Quiet]::Get() -eq $Sets }
-    $origin = if ($Change -eq 'tile') { 'manual' } else { 'auto' }
-    Assert ((Get-QuietOrigin) -eq $origin) "the journal should say the last change was $origin before ${How} (says $(Get-QuietOrigin))"
+    # A switch in Windows reaches the dock, and its journal, a moment later. If
+    # Kaleo has changed nothing, there may be no journal: nothing to put back.
+    $origin = if ($Change -in 'auto', 'widget 30 min') { @('auto') } elseif ($Change -eq 'Windows') { @('manual', 'missing') } else { @('manual') }
+    Assert ((Get-QuietOrigin) -in $origin) "the journal should say the last change was $($origin -join ' or ') before ${How} (says $(Get-QuietOrigin))"
     Wait-Quiet 'the clock follows' 5000 {
         $name = (Wait-Button (Get-DockHwnd) '^\d{1,2}:\d{2}\b').Current.Name
         ($name -match 'Do not disturb is on') -ne $quietNow
@@ -317,6 +357,33 @@ if (-not $Stall) {
         Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
         Assert ((Find-InstalledDock) -eq $dock) 'reinstalled in the same place'
     }
+
+    # The Do not disturb widget: with an end ("30 min") the switch is Kaleo's
+    # own, because nothing would be left to end it, so the watchdog puts it
+    # back when the dock is killed. Its plain switch, and the user's own
+    # switch in Windows, stay.
+    Record 'Do Not Disturb: the widget''s "30 min" is put back when the dock is killed (watchdog)' {
+        Set-QuietWidget $true
+        Test-Ending 'End task after the widget 30 min' $Off 'widget 30 min' $Priority $Off $script:EndTask
+    }
+
+    Record 'Do Not Disturb: the widget''s "30 min" is put back on Quit' {
+        Set-QuietWidget $true
+        Test-Ending 'Quit after the widget 30 min' $Off 'widget 30 min' $Priority $Off $script:Quit
+    }
+
+    Record 'Do Not Disturb: the widget''s own switch stays on when the dock is killed (watchdog)' {
+        Set-QuietWidget $true
+        Test-Ending 'End task after the widget switch' $Off 'widget switch' $Priority $Priority $script:EndTask
+        [KaleoCi.Quiet]::Set($Off)
+    }
+
+    Record 'Do Not Disturb: switched on in Windows, it stays on when the dock is killed (watchdog)' {
+        Set-QuietWidget $true
+        Test-Ending 'End task after a switch in Windows' $Off 'Windows' $Priority $Priority $script:EndTask
+        [KaleoCi.Quiet]::Set($Off)
+    }
+    Set-QuietWidget $false
 
     # (c) A switch by hand after Kaleo's own change takes it over: the tile
     # off and on again ends where a put-back would not.

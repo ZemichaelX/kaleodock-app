@@ -4,7 +4,9 @@ import type { CalendarView } from "../ipc/bindings";
 import { FocusWidget, status } from "./FocusWidget";
 import type { Focus } from "./focus";
 import {
+  addMinute,
   BREAK_MS,
+  entry,
   FOCUS_MS,
   LONG_BREAK_MS,
   choose,
@@ -16,11 +18,14 @@ import {
   minutesSeconds,
   pause,
   prune,
+  runningEntry,
+  runningTimer,
   save,
   settle,
   skip,
   start,
   todayMs,
+  toggle,
 } from "./focus";
 
 const gb: CalendarView = {
@@ -142,6 +147,39 @@ describe("Focus timer rounds", () => {
     expect(load(9, now)).toEqual(fresh(now));
     prune([8]);
     expect(load(7, now)).toEqual(fresh(now));
+  });
+
+  it("hands the Island the one that ends first, and any by its widget", () => {
+    prune([]);
+    expect(runningEntry(now)).toBeNull();
+    save(3, start(fresh(now), now));
+    save(4, figma);
+    save(5, pause(figma, now));
+    window.localStorage.setItem("kaleo.focus.x", JSON.stringify(figma));
+    expect(runningEntry(now)).toEqual({ id: 4, focus: figma });
+    expect(runningTimer(now)).toEqual(figma);
+    expect(entry(5, now)?.focus.since).toBeNull();
+    expect(entry(6, now)).toBeNull();
+    // Settled: 4's focus is over by then, and its break runs.
+    expect(entry(4, now + 20 * 60_000)?.focus.phase).toBe("break");
+  });
+
+  it("takes a minute more, a pause and a start from the Island", () => {
+    prune([]);
+    save(3, start(fresh(now), now));
+    addMinute(3, now + 20_000);
+    const more = load(3, now);
+    expect(left(more, now + 20_000)).toBe(FOCUS_MS + 40_000);
+    render(<FocusWidget id={3} size="S" calendar={gb} focus={more} now={now + 20_000} />);
+    expect(document.body.textContent).toContain("25:40of 26 min");
+    toggle(3, now + 80_000);
+    expect(load(3, now)).toMatchObject({ since: null, left: FOCUS_MS - 20_000, today: 80_000 });
+    toggle(3, now + 90_000);
+    expect(load(3, now).since).toBe(now + 90_000);
+    // Gone: nothing is made up for it.
+    addMinute(9, now);
+    toggle(9, now);
+    expect(entry(9, now)).toBeNull();
   });
 
   it("says when the next phase starts", () => {

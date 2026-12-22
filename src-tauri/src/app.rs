@@ -367,6 +367,7 @@ fn build_and_run(
             crate::tray_icons::start(app.handle(), tray_icons);
             crate::keep_awake::attach(app.handle());
             crate::now_playing::attach(app.handle());
+            crate::local::sleep::recover();
             crate::widgets::start(app.handle(), widgets);
             crate::island::start(app.handle());
             crate::calendar::start(app.handle());

@@ -69,6 +69,13 @@ pub enum WidgetKind {
     Month,
     QuoteOfTheDay,
     WordOfTheDay,
+    MiniPlayer,
+    Volume,
+    AudioOutput,
+    SleepTimer,
+    RecentlyPlayed,
+    Waveform,
+    DoNotDisturb,
     // Online widgets (lane 3, `online::kinds`).
     GithubStreak,
     GithubPulls,
@@ -161,6 +168,13 @@ impl WidgetKind {
             Self::Month => "Month",
             Self::QuoteOfTheDay => "Quote of the day",
             Self::WordOfTheDay => "Word of the day",
+            Self::MiniPlayer => "Mini player",
+            Self::Volume => "Volume",
+            Self::AudioOutput => "Audio output",
+            Self::SleepTimer => "Sleep timer",
+            Self::RecentlyPlayed => "Recently played",
+            Self::Waveform => "Waveform",
+            Self::DoNotDisturb => "Do not disturb",
             Self::GithubStreak => "GitHub streak",
             Self::GithubPulls => "GitHub PRs",
             Self::GithubChecks => "GitHub CI",
@@ -244,6 +258,13 @@ impl WidgetKind {
                     | Self::Month
                     | Self::QuoteOfTheDay
                     | Self::WordOfTheDay
+                    | Self::MiniPlayer
+                    | Self::Volume
+                    | Self::AudioOutput
+                    | Self::SleepTimer
+                    | Self::RecentlyPlayed
+                    | Self::Waveform
+                    | Self::DoNotDisturb
             )
     }
 
@@ -266,7 +287,7 @@ impl WidgetKind {
     }
 
     /// Every kind, in the order menus list them.
-    pub const ALL: [Self; 79] = [
+    pub const ALL: [Self; 86] = [
         Self::Date,
         Self::AnalogClock,
         Self::WeekNumber,
@@ -321,6 +342,13 @@ impl WidgetKind {
         Self::Month,
         Self::QuoteOfTheDay,
         Self::WordOfTheDay,
+        Self::MiniPlayer,
+        Self::Volume,
+        Self::AudioOutput,
+        Self::SleepTimer,
+        Self::RecentlyPlayed,
+        Self::Waveform,
+        Self::DoNotDisturb,
         Self::GithubStreak,
         Self::GithubPulls,
         Self::GithubChecks,
@@ -499,6 +527,13 @@ impl WidgetLayout {
     #[must_use]
     pub fn waits(&self, kind: WidgetKind) -> bool {
         self.waiting_items().iter().any(|item| item.kind == kind)
+    }
+
+    /// Whether a widget of `kind` does its job, seen or waiting for room:
+    /// only with the last one gone does what it does stop.
+    #[must_use]
+    pub fn works(&self, kind: WidgetKind) -> bool {
+        self.has(kind) || self.waits(kind)
     }
 
     /// Finds every widget its place on `area`, new or changed: brings those
@@ -1099,6 +1134,13 @@ mod tests {
             | WidgetKind::Month
             | WidgetKind::QuoteOfTheDay
             | WidgetKind::WordOfTheDay
+            | WidgetKind::MiniPlayer
+            | WidgetKind::Volume
+            | WidgetKind::AudioOutput
+            | WidgetKind::SleepTimer
+            | WidgetKind::RecentlyPlayed
+            | WidgetKind::Waveform
+            | WidgetKind::DoNotDisturb
             | WidgetKind::GithubStreak
             | WidgetKind::GithubPulls
             | WidgetKind::GithubChecks
@@ -1123,7 +1165,7 @@ mod tests {
             | WidgetKind::Latency
             | WidgetKind::BuildStatus
             | WidgetKind::VercelDeploys
-            | WidgetKind::NetlifyDeploys => 79,
+            | WidgetKind::NetlifyDeploys => 86,
         };
         assert_eq!(WidgetKind::ALL.len(), kinds(WidgetKind::Date));
         for (at, kind) in WidgetKind::ALL.iter().enumerate() {
@@ -1437,6 +1479,27 @@ mod tests {
             layout.place_waiting(date, WidgetSize::S, area),
             Placing::Refused
         );
+    }
+
+    #[test]
+    fn a_waiting_widget_can_be_removed_and_stops_working() {
+        let mut layout = WidgetLayout::default();
+        let area = (608, 448);
+        layout.add(WidgetKind::Weather, WidgetSize::L, area);
+        let first = layout.add(WidgetKind::KeepAwake, WidgetSize::L, area).id();
+        let second = layout.add(WidgetKind::KeepAwake, WidgetSize::L, area).id();
+        assert_eq!(layout.waiting, [first, second]);
+
+        assert!(layout.remove(first));
+        assert!(layout.works(WidgetKind::KeepAwake), "the other goes on");
+        assert!(layout.remove(second));
+        assert!(!layout.works(WidgetKind::KeepAwake));
+        assert!(!layout.remove(second), "once is enough");
+
+        let mut layout = saved(&layout);
+        assert_eq!(layout.items.len(), 1);
+        assert!(layout.waiting.is_empty());
+        assert!(!layout.arrange((1920, 1080)), "it doesn't come back");
     }
 
     #[test]

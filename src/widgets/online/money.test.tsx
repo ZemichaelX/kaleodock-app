@@ -106,6 +106,19 @@ describe("the widgets", () => {
     expect(screen.getByText("0.8640")).toBeTruthy();
   });
 
+  it.each(["M", "L"] as const)("a rate's row at %s says its day's change to Narrator", async (size) => {
+    const { container } = draw("exchangeRates", size);
+    await screen.findByLabelText(/^Euro, /);
+    const rows = [...container.querySelectorAll(".kd-on-rate")];
+    expect(rows).toHaveLength(size === "M" ? 3 : 5);
+    for (const row of rows) {
+      const [, figure, change] = [...row.children].map((part) => part.textContent);
+      expect(change).toMatch(/^[+−]?\d+\.\d%$/);
+      expect(row.getAttribute("aria-label")).toMatch(/\. Choose another currency$/);
+      expect(row.getAttribute("aria-label")).toContain(`, ${figure ?? ""}, ${change ?? ""}. `);
+    }
+  });
+
   it("works out what is typed at once, and keeps it", async () => {
     const core = fake();
     draw("currencyConverter", "L", core);

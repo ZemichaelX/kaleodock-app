@@ -121,6 +121,19 @@ pub fn add_from_library(kind: WidgetKind, place: LibraryPlace) -> LibraryAdded {
     }
 }
 
+/// Removes a widget that waits for space, and stops what it does. Only one
+/// that waits: the others are removed where they are seen.
+#[tauri::command]
+#[specta::specta]
+pub fn remove_waiting(id: u32) {
+    #[cfg(windows)]
+    if crate::widgets::view().is_some_and(|out| out.waiting.iter().any(|one| one.id == id)) {
+        crate::widgets::remove(id);
+    }
+    #[cfg(not(windows))]
+    let _ = id;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

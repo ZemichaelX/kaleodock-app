@@ -186,6 +186,12 @@ pub fn waits(kind: WidgetKind) -> bool {
     with(|state| state.layout.waits(kind)).unwrap_or(false)
 }
 
+/// Whether a widget of `kind` was added and not removed since. One that waits
+/// for room counts too: what it does goes on, and what it kept stays.
+fn out(kind: WidgetKind) -> bool {
+    with(|state| state.layout.items.iter().any(|item| item.kind == kind)).unwrap_or(false)
+}
+
 /// Puts a new widget of `kind` on the desktop, at M.
 pub fn add(kind: WidgetKind) -> Option<Added> {
     add_sized(kind, WidgetSize::M)
@@ -335,7 +341,7 @@ pub fn remove(id: u32) {
         crate::local::forget(id);
         // Only removing the last one stops it: one that waits for room
         // goes on.
-        if !has(WidgetKind::KeepAwake) && !waits(WidgetKind::KeepAwake) {
+        if !with(|state| state.layout.works(WidgetKind::KeepAwake)).unwrap_or(false) {
             crate::keep_awake::stop("its widget was removed");
         }
         refresh();
@@ -665,6 +671,14 @@ fn publish() {
     // Its streams count also while nobody sees it.
     let timer = has(WidgetKind::LiveTimer) || waits(WidgetKind::LiveTimer);
     crate::online::obs::follow(&app, timer);
+    // A timer no widget shows any more ends with the last one.
+    if !out(WidgetKind::SleepTimer) {
+        crate::local::sleep::stop();
+    }
+    if !out(WidgetKind::DoNotDisturb) && crate::local::quiet_until::read().is_some() {
+        crate::tray::set_quiet(false);
+    }
+    crate::local::played::wanted(out(WidgetKind::RecentlyPlayed));
     // The dock draws the pinned widgets' tiles.
     if let Err(err) = WidgetsChanged(view.clone()).emit_to(&app, crate::dock::LABEL) {
         warn!(%err, "widgets: the dock was not told");
