@@ -79,6 +79,48 @@ function Assert-Restored([bool]$ExpectAutoHide = $false) {
     Assert (-not (Test-RunOnceArmed)) 'sign-in safety net should be removed after a restore'
 }
 
+Add-Type -Namespace KaleoCi -Name Keys -MemberDefinition @'
+[DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, System.UIntPtr extra);
+'@
+
+# Win+key as a person presses it: the Windows key (an extended key) down,
+# the key down and up, the Windows key up.
+function Send-WinKey([byte]$Key) {
+    [KaleoCi.Keys]::keybd_event(0x5B, 0, 1, [UIntPtr]::Zero)
+    [KaleoCi.Keys]::keybd_event($Key, 0, 0, [UIntPtr]::Zero)
+    [KaleoCi.Keys]::keybd_event($Key, 0, 2, [UIntPtr]::Zero)
+    [KaleoCi.Keys]::keybd_event(0x5B, 0, 3, [UIntPtr]::Zero)
+}
+
+# The running dock has the taskbar's shortcuts: Win+B (focus to its tray,
+# harmless) reaches it. $Since: the log length before the dock started.
+function Assert-KeysTaken([long]$Since) {
+    Wait-Until -TimeoutMs 5000 -What 'the dock taking the taskbar shortcuts' -Condition {
+        (Read-LogSince $Since) -match 'shortcuts: Win\+1 to Win\+0, Win\+T and Win\+B act on the dock'
+    } | Out-Null
+    $at = Get-LogLength
+    Send-WinKey 0x42
+    Wait-Until -TimeoutMs 3000 -What 'Win+B reaching the dock' -Condition { (Read-LogSince $at) -match 'shortcuts: Win\+B' } | Out-Null
+}
+
+# Once the dock has ended, the shortcuts are Windows' again: Win+B (which
+# only moves the keyboard to the taskbar's tray, so it opens nothing)
+# reaches nothing of ours, and the taskbar stays on screen. $Clean: the
+# dock quit on its own, so it said it gave the keys back.
+function Assert-KeysGivenBack([long]$Since, [bool]$Clean) {
+    if ($Clean) {
+        Assert ((Read-LogSince $Since) -match 'shortcuts: given back to Windows') 'a clean quit should remove the keyboard hook'
+    }
+    $at = Get-LogLength
+    Send-WinKey 0x42
+    Start-Sleep -Milliseconds 1500
+    $heard = @((Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'shortcuts: ' })
+    Assert ($heard.Count -eq 0) "Win+B still reached the dock after it ended: $($heard -join ' / ')"
+    Assert (Test-TaskbarVisible) 'the taskbar should be on screen after Win+B'
+    [KaleoCi.Keys]::keybd_event(0x1B, 0, 0, [UIntPtr]::Zero)
+    [KaleoCi.Keys]::keybd_event(0x1B, 0, 2, [UIntPtr]::Zero)
+}
+
 # Install, the way a user would (per-user, no admin prompt).
 Write-Host "Installing $Installer"
 Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
@@ -128,6 +170,7 @@ function Write-DockSettings([string]$Size, [bool]$Reserve) {
 }
 
 Record 'Clean quit restores the taskbar and the work area' {
+    $since = Get-LogLength
     $run = Start-Dock $dock
     Assert-Hidden
     $wa = Get-WorkArea
@@ -143,9 +186,11 @@ Record 'Clean quit restores the taskbar and the work area' {
     $exStyle = [KaleoCi.Native]::GetWindowLongW((Get-ShadowWindow), -20) # GWL_EXSTYLE
     Assert (($exStyle -band 0x20) -ne 0 -and ($exStyle -band 0x80000) -ne 0) 'the shadow window should be layered and click-through'
     Write-Host "Work area bottom with dock: $($wa.Bottom) of $($wa.ScreenHeight)"
+    Assert-KeysTaken $since
     Stop-Dock $dock $run.Process
     Assert-Restored
     Wait-Until -What 'work area back' -Condition { (Get-WorkArea).Bottom -eq $fullWorkArea.Bottom } | Out-Null
+    Assert-KeysGivenBack $since $true
 }
 
 
@@ -205,10 +250,13 @@ Record 'The dock shadow never takes a click' {
 
 
 Record 'Killing the app (End task) restores the taskbar via the watchdog' {
+    $since = Get-LogLength
     $run = Start-Dock $dock
     Assert-Hidden
+    Assert-KeysTaken $since
     Stop-Process -Id $run.Process.Id -Force
     Assert-Restored
+    Assert-KeysGivenBack $since $false
 }
 
 Record 'Killing the app tree (End process tree) restores the taskbar' {

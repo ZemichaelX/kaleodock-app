@@ -1,6 +1,15 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { AppClick, AppDragEnd, AppIcon, PxRect, DockAppInfo, DockCore, DockPlacement } from "../ipc/core";
+import type {
+  AppClick,
+  AppDragEnd,
+  AppIcon,
+  PxRect,
+  DockAppInfo,
+  DockCore,
+  DockPlacement,
+  KeysTo,
+} from "../ipc/core";
 import { Apps, ENTER_WAIT_MS, appLabel } from "./Apps";
 import { SLIDE_MS } from "./magnify";
 import type { Box } from "./raised";
@@ -21,6 +30,7 @@ function fakeCore(initial: DockAppInfo[], icons: AppIcon[] = []) {
   let appsListener: ((apps: DockAppInfo[]) => void) | undefined;
   let iconsListener: ((icons: AppIcon[]) => void) | undefined;
   let focusListener: (() => void) | undefined;
+  let keysListener: ((to: KeysTo) => void) | undefined;
   let escapeListener: (() => void) | undefined;
   const placement: DockPlacement = {
     edge: "bottom",
@@ -50,6 +60,12 @@ function fakeCore(initial: DockAppInfo[], icons: AppIcon[] = []) {
       focusListener = next;
       return Promise.resolve(() => {
         focusListener = undefined;
+      });
+    }),
+    onKeysToDock: vi.fn((next: (to: KeysTo) => void) => {
+      keysListener = next;
+      return Promise.resolve(() => {
+        keysListener = undefined;
       });
     }),
     getApps: vi.fn(() => Promise.resolve(initial)),
@@ -93,6 +109,7 @@ function fakeCore(initial: DockAppInfo[], icons: AppIcon[] = []) {
     emitApps: (apps: DockAppInfo[]) => appsListener?.(apps),
     emitIcons: (added: AppIcon[]) => iconsListener?.(added),
     emitFocus: () => focusListener?.(),
+    emitKeys: (to: KeysTo) => keysListener?.(to),
     emitEscape: () => escapeListener?.(),
   };
 }
@@ -349,6 +366,88 @@ describe("Apps", () => {
     });
     fireEvent.pointerDown(list);
     expect(list.dataset.keys).toBeUndefined();
+  });
+
+  it("takes the keyboard to the first app on Win+T, and to the next app on each Win+T after", async () => {
+    const paint = { ...notepad, key: "aumid:paint", name: "Paint" };
+    const { core, emitKeys } = fakeCore([notepad, paint]);
+    render(<Apps core={core} edge="bottom" />);
+    await settle();
+    const list = screen.getByRole("list", { name: "Apps" });
+    const first = screen.getByRole("button", { name: "Notepad, not running" });
+    const second = screen.getByRole("button", { name: "Paint, not running" });
+    act(() => {
+      emitKeys("nextApp");
+    });
+    expect(document.activeElement).toBe(first);
+    expect(list.dataset.keys).toBe("");
+    act(() => {
+      emitKeys("nextApp");
+    });
+    expect(document.activeElement).toBe(second);
+    // Past the last app, round to the first; Start is never one of them.
+    act(() => {
+      emitKeys("nextApp");
+    });
+    expect(document.activeElement).toBe(first);
+    // After Esc, Win+T starts from the first app again.
+    act(() => {
+      emitKeys("nextApp");
+    });
+    fireEvent.keyDown(second, { key: "Escape" });
+    act(() => {
+      emitKeys("nextApp");
+    });
+    expect(document.activeElement).toBe(first);
+  });
+
+  it("opens the app's menu from the keyboard on Win+Alt+N", async () => {
+    const paint = { ...notepad, key: "aumid:paint", name: "Paint" };
+    const { core, emitKeys } = fakeCore([notepad, paint]);
+    render(<Apps core={core} edge="bottom" />);
+    await settle();
+    act(() => {
+      emitKeys({ appMenu: "aumid:paint" });
+    });
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Paint, not running" }));
+    expect(core.openAppMenu).toHaveBeenCalledTimes(1);
+    const [key, , keyboard, windowMenu] = core.openAppMenu.mock.calls[0] ?? [];
+    expect([key, keyboard, windowMenu]).toEqual(["aumid:paint", true, false]);
+    // An app that has gone since: nothing opens.
+    act(() => {
+      emitKeys({ appMenu: "aumid:gone" });
+    });
+    expect(core.openAppMenu).toHaveBeenCalledTimes(1);
+  });
+
+  it("takes the keyboard to the tray on Win+B: the Hidden icons chevron, else the first tile", async () => {
+    const { core, emitKeys } = fakeCore([notepad]);
+    const { container } = render(<Apps core={core} edge="bottom" />);
+    await settle();
+    const tray = document.createElement("div");
+    tray.className = "tray";
+    tray.innerHTML = '<button type="button" class="tile">Wi-Fi</button><button type="button" class="tile">Clock</button>';
+    container.append(tray);
+    act(() => {
+      emitKeys("tray");
+    });
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Wi-Fi" }));
+    // The ring shows at once (.tray[data-keys] .tile:focus) and goes when
+    // focus leaves the tray.
+    expect(tray.dataset.keys).toBe("");
+    const css = readFileSync("src/tray/Tray.css", "utf8");
+    expect(css).toMatch(/\.tray\[data-keys\] \.tile:focus/);
+    expect(css).toMatch(/\.tray\[data-keys\] \.overflow:focus/);
+    screen.getByRole("button", { name: "Notepad, not running" }).focus();
+    expect(tray.dataset.keys).toBeUndefined();
+    const mirrors = document.createElement("div");
+    mirrors.innerHTML = '<button type="button" class="overflow" aria-label="Show hidden icons"></button>';
+    tray.prepend(mirrors);
+    act(() => {
+      emitKeys("tray");
+    });
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Show hidden icons" }));
+    tray.remove();
   });
 
   it("moves focus along the dock with the arrow keys", async () => {

@@ -29,6 +29,7 @@ pub mod ram;
 pub mod recycle_bin;
 pub mod settings;
 pub mod shadow;
+pub mod shortcuts;
 pub mod taskband;
 pub mod taskbar;
 pub mod tokens;

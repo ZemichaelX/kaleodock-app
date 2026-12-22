@@ -380,6 +380,7 @@ export const events = {
 	iconDragged: makeEvent<IconDragged_Serialize, IconDragged_Deserialize>("icon-dragged"),
 	islandShown: makeEvent<IslandShown, IslandShown>("island-shown"),
 	keepAwakeChanged: makeEvent<KeepAwakeChanged_Serialize, KeepAwakeChanged_Deserialize>("keep-awake-changed"),
+	keysToDock: makeEvent<KeysToDock, KeysToDock>("keys-to-dock"),
 	licenseChanged: makeEvent<LicenseChanged_Serialize, LicenseChanged_Deserialize>("license-changed"),
 	menuChanged: makeEvent<MenuChanged_Serialize, MenuChanged_Deserialize>("menu-changed"),
 	nowPlayingChanged: makeEvent<NowPlayingChanged_Serialize, NowPlayingChanged_Deserialize>("now-playing-changed"),
@@ -1027,6 +1028,24 @@ export type KeepAwakeView_Serialize = {
 	/**  On, but on battery with "Only while plugged in": the PC can sleep. */
 	paused: boolean,
 };
+
+/**  Where a taskbar shortcut taken over for the dock puts the keyboard. */
+export type KeysTo = 
+/**
+ *  Win+T: the first app, or the app after the one focused by the last
+ *  Win+T.
+ */
+"nextApp" | 
+/**  Win+B: the tray's Hidden icons chevron, else its first tile. */
+"tray" | 
+/**  Win+Alt+N: this app's menu, opened from the keyboard. */
+{ appMenu: string };
+
+/**
+ *  A taskbar shortcut (Win+T, Win+B, Win+Alt+N) brought the dock to the
+ *  front: the UI puts keyboard focus where it says.
+ */
+export type KeysToDock = KeysTo;
 
 /**  The license window's view changed. */
 export type LicenseChanged = LicenseChanged_Serialize | LicenseChanged_Deserialize;

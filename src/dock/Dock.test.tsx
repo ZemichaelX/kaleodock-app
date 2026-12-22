@@ -43,6 +43,7 @@ function fakeCore() {
       return Promise.resolve(stopPulse);
     }),
     onFocusApps: vi.fn(() => Promise.resolve(() => undefined)),
+    onKeysToDock: vi.fn(() => Promise.resolve(() => undefined)),
     getApps: vi.fn(() => Promise.resolve([])),
     onApps: vi.fn(() => Promise.resolve(() => undefined)),
     getAppIcons: vi.fn(() => Promise.resolve([])),

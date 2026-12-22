@@ -580,6 +580,100 @@ $scenarios['shortcut-then-mouse'] = @{
     }
 }
 
+# The taskbar's shortcuts, taken over for the dock while it stands in for
+# the taskbar. They act only once the dock has taken the taskbar's place.
+function Wait-ShortcutsTaken {
+    Wait-Until -TimeoutMs 10000 -What 'the dock taking the taskbar shortcuts' -Condition {
+        (Read-LogSince 0) -match 'shortcuts: Win\+1 to Win\+0, Win\+T and Win\+B act on the dock'
+    } | Out-Null
+}
+
+# The dock's apps in slot order (Win+1 is the first), Start left out.
+function Get-AppSlots {
+    $hwnd = Get-DockHwnd
+    if ($hwnd -eq [IntPtr]::Zero) { return @() }
+    $named = New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, 'Apps')
+    $isList = New-Object Windows.Automation.PropertyCondition($Uia::ControlTypeProperty, [Windows.Automation.ControlType]::List)
+    $list = $Uia::FromHandle($hwnd).FindFirst($Tree::Descendants, (New-Object Windows.Automation.AndCondition($named, $isList)))
+    if ($null -eq $list) { return @() }
+    $button = New-Object Windows.Automation.PropertyCondition($Uia::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
+    return @($list.FindAll($Tree::Descendants, $button) | Where-Object { $_.Current.Name -ne 'Start' } | ForEach-Object { Get-AppName $_ })
+}
+
+function Get-Slot([string]$Name) {
+    $slots = @(Get-AppSlots)
+    $slot = [array]::IndexOf($slots, $Name) + 1
+    Expect ($slot -ge 1 -and $slot -le 10) "$Name in the dock's first ten slots ($($slots -join ', '))"
+    return $slot
+}
+
+# Win+number for a slot (Win+0 is the tenth), then: the outcome holds,
+# Start stayed shut, and the dock logged the press for that slot.
+function Press-WinSlot([int]$Slot, [string]$What, [scriptblock]$Outcome) {
+    $digit = $Slot % 10
+    $since = Get-LogLength
+    Send-Keys ([byte[]](0x5B, (0x30 + $digit)))
+    Wait-Stable $Outcome "Win+$digit $What"
+    Expect (-not (Test-StartOpen)) "Start opened after Win+$digit ($([KaleoCi.StartMenu]::Describe()))"
+    Wait-Until -TimeoutMs 3000 -What "the dock logging Win+$digit for slot $Slot" -Condition {
+        (Read-LogSince $since) -match "shortcuts: Win\+N slot=$Slot\b"
+    } | Out-Null
+}
+
+function Wait-Focused([string]$Name, [string]$What) {
+    $script:focused = $null
+    try {
+        Wait-Until -TimeoutMs 2000 -What $What -Condition {
+            $script:focused = [Windows.Automation.AutomationElement]::FocusedElement
+            $null -ne $script:focused -and $script:focused.Current.Name -match "^$([regex]::Escape($Name)), "
+        } | Out-Null
+    } catch {
+        $on = if ($script:focused) { $script:focused.Current.Name } else { 'nothing' }
+        throw "$What (focus is on $on)"
+    }
+}
+
+$scenarios['win-number'] = @{
+    Apps = @('ProbeA', 'ProbeB')
+    Setup = { Wait-ShortcutsTaken }
+    Run = {
+        param($n)
+        $a = Get-Window 'ProbeA 1'
+        $b = Get-Window 'ProbeB 1'
+        $slotA = Get-Slot 'ProbeA'
+        $slotB = Get-Slot 'ProbeB'
+        Set-Front $a
+        Set-Front $b
+        Press-WinSlot $slotA 'brings ProbeA to the front' { Test-InFront $a }
+        Press-WinSlot $slotB 'brings ProbeB to the front' { Test-InFront $b }
+        Press-WinSlot $slotB 'again minimises ProbeB, in front with one window' { Test-Iconic $b }
+        Expect ((Get-Front) -ne (Get-DockHwnd)) "the dock took the front after minimising (in front: $(Describe (Get-Front)))"
+    }
+}
+
+$scenarios['win-t'] = @{
+    Apps = @('ProbeA', 'ProbeB')
+    Setup = { Wait-ShortcutsTaken }
+    Run = {
+        param($n)
+        $a = Get-Window 'ProbeA 1'
+        Set-Front $a
+        $slots = @(Get-AppSlots)
+        Expect ($slots.Count -ge 2) "two apps or more in the dock ($($slots -join ', '))"
+        $since = Get-LogLength
+        Send-Keys ([byte[]](0x5B, 0x54))
+        Wait-Stable { (Get-Front) -eq (Get-DockHwnd) } 'Win+T brings the dock forward' 3000 100
+        Wait-Focused $slots[0] "Win+T puts focus on the first app ($($slots[0]))"
+        Send-Keys ([byte[]](0x5B, 0x54))
+        Wait-Focused $slots[1] "Win+T again moves focus to the second app ($($slots[1]))"
+        Expect (-not (Test-StartOpen)) "Start opened after Win+T ($([KaleoCi.StartMenu]::Describe()))"
+        Expect ((Get-Front) -eq (Get-DockHwnd)) "the dock keeps the keyboard (in front: $(Describe (Get-Front)))"
+        Wait-Until -TimeoutMs 3000 -What 'the dock logging Win+T' -Condition { (Read-LogSince $since) -match 'shortcuts: Win\+T' } | Out-Null
+        Send-Keys ([byte[]](0x1B))
+        Wait-Stable { Test-InFront $a } 'Esc gives the keyboard back to ProbeA' 3000 200
+    }
+}
+
 $scenarios['menu-while-windows-change'] = @{
     Apps = @('ProbeA', 'ProbeChurn')
     Run = {

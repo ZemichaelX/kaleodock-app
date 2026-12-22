@@ -3,6 +3,7 @@ import type { KeyboardEvent, MouseEvent } from "react";
 import type { DockAppInfo, DockCore, DockPlacement } from "../ipc/core";
 import { useApps } from "./useApps";
 import { useDrag } from "./useDrag";
+import { keysTo } from "./keysTo";
 import type { Box } from "./raised";
 import { useMagnify } from "./useMagnify";
 import { restingSlotPx, slotPx, usePreviewTrigger } from "./usePreviewTrigger";
@@ -258,6 +259,25 @@ export function Apps({ core, edge, onRaised }: AppsProps) {
         const target = element.querySelector<HTMLButtonElement>("button.app[data-active]") ?? buttons[1] ?? buttons[0];
         element.dataset.keys = "";
         target?.focus({ focusVisible: true });
+      })
+      .then((unlisten) => {
+        if (live) stop = unlisten;
+        else unlisten();
+      });
+    return () => {
+      live = false;
+      stop?.();
+    };
+  }, [core]);
+
+  // Win+T, Win+B and Win+Alt+N, taken over from the taskbar: the core has
+  // brought the dock forward; focus goes where the shortcut says.
+  useEffect(() => {
+    let live = true;
+    let stop: (() => void) | undefined;
+    void core
+      .onKeysToDock((to) => {
+        if (list.current) keysTo(list.current, to, core);
       })
       .then((unlisten) => {
         if (live) stop = unlisten;

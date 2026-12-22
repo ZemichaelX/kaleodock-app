@@ -121,6 +121,24 @@ pub struct DockPulse;
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, Type, Event)]
 pub struct FocusApps;
 
+/// Where a taskbar shortcut taken over for the dock puts the keyboard.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum KeysTo {
+    /// Win+T: the first app, or the app after the one focused by the last
+    /// Win+T.
+    NextApp,
+    /// Win+B: the tray's Hidden icons chevron, else its first tile.
+    Tray,
+    /// Win+Alt+N: this app's menu, opened from the keyboard.
+    AppMenu(String),
+}
+
+/// A taskbar shortcut (Win+T, Win+B, Win+Alt+N) brought the dock to the
+/// front: the UI puts keyboard focus where it says.
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+pub struct KeysToDock(pub KeysTo);
+
 /// Asks the UI for a pulse.
 pub fn pulse<R: Runtime>(app: &AppHandle<R>) {
     if let Err(err) = DockPulse.emit(app) {
@@ -2559,6 +2577,7 @@ fn events() -> tauri_specta::Events {
         FocusApps,
         IslandShown,
         KeepAwakeChanged,
+        KeysToDock,
         NowPlayingChanged,
         MenuChanged,
         PreviewChanged,

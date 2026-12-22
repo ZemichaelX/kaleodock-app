@@ -31,6 +31,7 @@ import type {
   IconDragOver,
   IconSlot,
   IconWindow,
+  KeysTo,
   MenuIcon,
   MenuItem,
   MenuSection,
@@ -59,6 +60,7 @@ export type {
   IconDragOver,
   IconSlot,
   IconWindow,
+  KeysTo,
   MirroredIcon,
   MenuIcon,
   MenuItem,
@@ -111,6 +113,8 @@ export interface DockCore extends IconSource {
   onPulse: (listener: () => void) => Promise<() => void>;
   /** The dock shortcut was pressed: focus goes to the apps. */
   onFocusApps: (listener: () => void) => Promise<() => void>;
+  /** Win+T, Win+B or Win+Alt+N brought the dock forward: focus goes where it says. */
+  onKeysToDock: (listener: (to: KeysTo) => void) => Promise<() => void>;
   getApps: () => Promise<DockAppInfo[]>;
   onApps: (listener: (apps: DockAppInfo[]) => void) => Promise<() => void>;
   /** A click: the core decides from Windows as it is when it lands. */
@@ -270,6 +274,10 @@ export const tauriCore: DockCore = {
   onFocusApps: (listener) =>
     events.focusApps.listen(() => {
       listener();
+    }),
+  onKeysToDock: (listener) =>
+    events.keysToDock.listen((event) => {
+      listener(event.payload);
     }),
   getApps: () => commands.getApps(),
   onApps: (listener) =>

@@ -527,9 +527,11 @@ fn watch_settings(app: AppHandle) -> std::io::Result<()> {
         .map(drop)
 }
 
-/// Takes the dock down: unhooks, gives the band back. Called on exit, before
-/// the taskbar is restored.
+/// Takes the dock down: gives the taskbar's shortcuts back to Windows,
+/// unhooks, gives the band back. Called on exit, before the taskbar is
+/// restored.
 pub fn stop(_app: &AppHandle) {
+    crate::shortcut::give_back_keys();
     DOCK.with(|cell| {
         if let Ok(mut dock) = cell.try_borrow_mut() {
             dock.take();
@@ -601,6 +603,7 @@ impl DockController {
         }
         self.place();
         self.auto_hide(Event::Arrived);
+        crate::shortcut::take_keys(&self.app);
         true
     }
 
@@ -614,6 +617,7 @@ impl DockController {
 
     fn on_watchdog_lost(&mut self) {
         self.rehide = None;
+        crate::shortcut::give_back_keys();
         self.taskbar_call("put the taskbar back", TASKBAR_WAIT, |taskbar| {
             let _ = taskbar.restore();
         });
@@ -698,6 +702,7 @@ impl DockController {
                 // Sign-out or shutdown: put everything back now. The process
                 // may be ended as soon as this returns.
                 self.rehide = None;
+                crate::shortcut::give_back_keys();
                 self.taskbar_call("put the taskbar back", EXIT_WAIT, |taskbar| {
                     let _ = taskbar.restore();
                 });
