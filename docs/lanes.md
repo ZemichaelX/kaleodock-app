@@ -17,6 +17,7 @@ CLAUDE.md, docs/decisions.md and docs/app-kickoff.md bind every lane. This file 
 6. Nobody merges into `main` but the owner.
 7. Fixes come before new batches. When the lead sends review fixes, or your PRs wait on a fix of your own, push that fix before you start anything new.
 8. `docs/third-party-data.md` is the one file two lanes touch. Keep it append-only, one section per lane: add to your lane's section, never change another's.
+9. Keep a PR that waits on another (stacked, or waiting on review fixes) as a draft. A draft gets only the quality gates; the Windows build and smoke test run when you mark it ready. The runners are shared with `next`'s full tier, so push to a PR when it has something new, not to keep it current with `next`.
 
 ## Shared files: only the lead changes these
 
