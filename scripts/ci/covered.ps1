@@ -32,6 +32,25 @@ function Measure-Cycles([int]$RootId, [string]$When, [int]$Seconds = $SampleSeco
     return $row
 }
 
+function Format-Rect($Rect) { return "$($Rect.Left),$($Rect.Top),$($Rect.Right),$($Rect.Bottom)" }
+
+function Get-WorkArea {
+    $rect = New-Object KaleoCi.Native+RECT
+    [void][KaleoCi.Native]::SystemParametersInfoW(0x30, 0, [ref]$rect, 0) # SPI_GETWORKAREA
+    return Format-Rect $rect
+}
+
+# A window's place as Windows draws it (DWMWA_EXTENDED_FRAME_BOUNDS).
+function Get-Frame([IntPtr]$Hwnd) {
+    $rect = New-Object KaleoCi.Native+RECT
+    [void][KaleoCi.Native]::DwmGetWindowAttribute($Hwnd, 9, [ref]$rect, 16)
+    return Format-Rect $rect
+}
+
+function Get-WidgetsArea {
+    return Get-Frame ([KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock widgets'))
+}
+
 # Does $Do, then waits for the app to say the page rests or goes on.
 # Returns how long that took.
 function Wait-Page([string]$What, [bool]$Resting, [scriptblock]$Do) {
@@ -39,7 +58,12 @@ function Wait-Page([string]$What, [bool]$Resting, [scriptblock]$Do) {
     $clock = [Diagnostics.Stopwatch]::StartNew()
     & $Do
     $line = "widgets: page why=.* resting=$($Resting.ToString().ToLower())"
-    Wait-Until -TimeoutMs 10000 -What "${What}: '$line' in the log" -Condition { (Read-LogSince $offset) -match $line } | Out-Null
+    try {
+        Wait-Until -TimeoutMs 10000 -What "${What}: '$line' in the log" -Condition { (Read-LogSince $offset) -match $line } | Out-Null
+    } catch {
+        Write-Host "  work area $(Get-WorkArea), widgets $(Get-WidgetsArea), in front $(Get-Frame ([KaleoCi.Native]::GetForegroundWindow()))"
+        throw
+    }
     Write-Host "  $What | $($clock.ElapsedMilliseconds) ms"
     return $clock.ElapsedMilliseconds
 }
@@ -89,6 +113,10 @@ try {
         $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock widgets')
         $hwnd -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($hwnd)
     } | Out-Null
+
+    # The widgets have the room beside the dock, no more: a window that
+    # ends at the dock covers them all, and none lies under the dock.
+    Wait-Until -What "the widgets' window over the work area" -Condition { (Get-WidgetsArea) -eq (Get-WorkArea) } | Out-Null
 
     # Open but not maximised: the desktop still shows.
     $offset = Get-LogLength

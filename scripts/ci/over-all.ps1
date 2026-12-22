@@ -4,6 +4,8 @@
 # apart. Runs until it is stopped.
 param([Parameter(Mandatory)] [ValidateSet('opaque', 'clear', 'half', 'dimmed', 'perPixel', 'topmost', 'cloaked')] [string]$Look)
 $ErrorActionPreference = 'Stop'
+# The class below only needs the assembly to compile; this script needs it loaded.
+Add-Type -AssemblyName System.Windows.Forms
 Add-Type -ReferencedAssemblies System.Windows.Forms, System.Windows.Forms.Primitives, System.Drawing.Primitives, System.ComponentModel.Primitives, System.Runtime.InteropServices -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
