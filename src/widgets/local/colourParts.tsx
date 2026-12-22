@@ -14,7 +14,7 @@ import { useStore } from "./store";
 import { useCopiedText } from "./useCopied";
 
 /** The picks, and `pick`: the next click anywhere on the screen is the new one, copied at once. */
-export function usePicks(copyText: LocalCore["copyText"], takeKeyboard: () => void, fixed: Picks | undefined) {
+export function usePicks(copyText: LocalCore["copyText"], takeKeyboard: (() => void) | undefined, fixed: Picks | undefined) {
   const [all, set] = useStore(pickStore, 0, fixed);
   const [copied, copy] = useCopiedText(copyText);
   const [typing, setTyping] = useState(false);
@@ -24,7 +24,7 @@ export function usePicks(copyText: LocalCore["copyText"], takeKeyboard: () => vo
       return;
     }
     // Escape leaves the eyedropper.
-    takeKeyboard();
+    takeKeyboard?.();
     void pickColour().then((hex) => {
       if (hex === null) return;
       set((was, at) => picked(was, hex, at));

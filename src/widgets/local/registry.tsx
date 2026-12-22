@@ -378,7 +378,8 @@ function UuidTile({ id, core, frame }: TileProps) {
 
 /** `picks`: the tile picks a new colour; otherwise it copies the last one. */
 function ColourTile({ core, frame, picks }: TileProps & { picks: boolean }) {
-  const { all, copied, copy, pick } = usePicks(core.copyText, core.takeKeyboard, undefined);
+  // The dock never takes the keyboard.
+  const { all, copied, copy, pick } = usePicks(core.copyText, undefined, undefined);
   const hex = all.picks[0]?.hex;
   const press = picks || hex === undefined ? pick : () => { copy(hex); };
   return frame({
