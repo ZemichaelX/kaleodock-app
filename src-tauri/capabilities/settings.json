@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "settings",
-  "description": "The Settings window: listen to core events, read and change the settings its pages show, move, minimise and close its window, read the license, free this PC, open the license window, the buy page or support's email, copy diagnostics, and read solid or glass. For the widget library: read the widget registry and add a widget. Read, check for and restart to an update. Nothing else.",
+  "description": "The Settings window: listen to core events, read and change the settings its pages show, move, minimise and close its window, read the license, free this PC, open the license window, the buy page or support's email, copy diagnostics, and read solid or glass. For the widget library: read the widget registry, add a widget and place one that waits for room. Read, check for and restart to an update. Nothing else.",
   "windows": [
     "settings"
   ],
@@ -23,6 +23,7 @@
     "allow-settings-pressed",
     "allow-read-library",
     "allow-add-from-library",
+    "allow-place-waiting",
     "allow-read-update",
     "allow-check-update",
     "allow-restart-to-update"

@@ -100,6 +100,8 @@ const NOTES: Readonly<Partial<Record<string, Note>>> = {
   onThisDay: { category: "News", text: "What happened on this day in other years." },
   latency: { category: "Connections", text: "How long a server takes to answer." },
   buildStatus: { category: "Developer", text: "Whether a branch’s latest build passed." },
+  vercelDeploys: { category: "Developer", text: "The latest deploys of a Vercel project." },
+  netlifyDeploys: { category: "Developer", text: "The latest deploys of a Netlify site." },
 };
 
 export function noteOf(kind: string): string | undefined {

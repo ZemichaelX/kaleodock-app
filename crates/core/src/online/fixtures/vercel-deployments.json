@@ -1,0 +1,175 @@
+{
+ "deployments": [
+  {
+   "uid": "dpl_p7q1",
+   "id": "dpl_p7q1",
+   "name": "fieldnote-site",
+   "projectId": "prj_site",
+   "ownerId": "team_fieldnote",
+   "url": "fieldnote-site-p7q1.vercel.app",
+   "created": 1797889100000,
+   "createdAt": 1797889100000,
+   "type": "LAMBDAS",
+   "creator": {
+    "uid": "u1",
+    "username": "mara-builds"
+   },
+   "inspectorUrl": "https://vercel.com/fieldnote/fieldnote-site/p7q1",
+   "state": "BUILDING",
+   "readyState": "BUILDING",
+   "target": null,
+   "source": "git",
+   "aliasAssigned": null,
+   "meta": {
+    "githubCommitRef": "feat/saved-searches",
+    "githubCommitMessage": "Add saved searches",
+    "githubCommitAuthorLogin": "mara-builds",
+    "githubCommitSha": "0f3c"
+   },
+   "buildingAt": 1797889104000
+  },
+  {
+   "uid": "dpl_k2x9",
+   "id": "dpl_k2x9",
+   "name": "fieldnote-site",
+   "projectId": "prj_site",
+   "ownerId": "team_fieldnote",
+   "url": "fieldnote-site-k2x9.vercel.app",
+   "created": 1797888975000,
+   "createdAt": 1797888975000,
+   "type": "LAMBDAS",
+   "creator": {
+    "uid": "u1",
+    "username": "mara-builds"
+   },
+   "inspectorUrl": "https://vercel.com/fieldnote/fieldnote-site/k2x9",
+   "state": "READY",
+   "readyState": "READY",
+   "target": "production",
+   "source": "git",
+   "aliasAssigned": null,
+   "meta": {
+    "githubCommitRef": "main",
+    "githubCommitMessage": "Tighten result card gaps\n\nThe cards were 4 px apart on narrow screens.",
+    "githubCommitAuthorLogin": "mara-builds",
+    "githubCommitSha": "0f3c"
+   },
+   "buildingAt": 1797888979000,
+   "ready": 1797889020000,
+   "readySubstate": "PROMOTED"
+  },
+  {
+   "uid": "dpl_m4d2",
+   "id": "dpl_m4d2",
+   "name": "fieldnote-site",
+   "projectId": "prj_site",
+   "ownerId": "team_fieldnote",
+   "url": "fieldnote-site-m4d2.vercel.app",
+   "created": 1797885495000,
+   "createdAt": 1797885495000,
+   "type": "LAMBDAS",
+   "creator": {
+    "uid": "u1",
+    "username": "mara-builds"
+   },
+   "inspectorUrl": "https://vercel.com/fieldnote/fieldnote-site/m4d2",
+   "state": "READY",
+   "readyState": "READY",
+   "target": null,
+   "source": "git",
+   "aliasAssigned": null,
+   "meta": {
+    "githubCommitRef": "fix/mobile-nav",
+    "githubCommitMessage": "Stop the nav menu clipping",
+    "githubCommitAuthorLogin": "mara-builds",
+    "githubCommitSha": "0f3c"
+   },
+   "buildingAt": 1797885500000,
+   "ready": 1797885540000
+  },
+  {
+   "uid": "dpl_e8r5",
+   "id": "dpl_e8r5",
+   "name": "fieldnote-site",
+   "projectId": "prj_site",
+   "ownerId": "team_fieldnote",
+   "url": "fieldnote-site-e8r5.vercel.app",
+   "created": 1797878310000,
+   "createdAt": 1797878310000,
+   "type": "LAMBDAS",
+   "creator": {
+    "uid": "u1",
+    "username": "mara-builds"
+   },
+   "inspectorUrl": "https://vercel.com/fieldnote/fieldnote-site/e8r5",
+   "state": "ERROR",
+   "readyState": "ERROR",
+   "target": null,
+   "source": "git",
+   "aliasAssigned": null,
+   "meta": {
+    "githubCommitRef": "feat/export",
+    "githubCommitMessage": "Export to PDF",
+    "githubCommitAuthorLogin": "mara-builds",
+    "githubCommitSha": "0f3c"
+   },
+   "buildingAt": 1797878315000,
+   "ready": 1797878340000,
+   "errorMessage": "Command \"pnpm build\" exited with 1"
+  },
+  {
+   "uid": "dpl_z1c3",
+   "id": "dpl_z1c3",
+   "name": "fieldnote-site",
+   "projectId": "prj_site",
+   "ownerId": "team_fieldnote",
+   "url": "fieldnote-site-z1c3.vercel.app",
+   "created": 1797799140000,
+   "createdAt": 1797799140000,
+   "type": "LAMBDAS",
+   "creator": {
+    "uid": "u1",
+    "username": "mara-builds"
+   },
+   "inspectorUrl": "https://vercel.com/fieldnote/fieldnote-site/z1c3",
+   "state": "CANCELED",
+   "readyState": "CANCELED",
+   "target": null,
+   "source": "cli",
+   "aliasAssigned": null,
+   "meta": {}
+  },
+  {
+   "uid": "dpl_x0x0",
+   "id": "dpl_x0x0",
+   "name": "fieldnote-site",
+   "projectId": "prj_site",
+   "ownerId": "team_fieldnote",
+   "url": "fieldnote-site-x0x0.vercel.app",
+   "created": 1797790140000,
+   "createdAt": 1797790140000,
+   "type": "LAMBDAS",
+   "creator": {
+    "uid": "u1",
+    "username": "mara-builds"
+   },
+   "inspectorUrl": "https://vercel.com/fieldnote/fieldnote-site/x0x0",
+   "state": "DELETED",
+   "readyState": "DELETED",
+   "target": null,
+   "source": "git",
+   "aliasAssigned": null,
+   "meta": {
+    "githubCommitRef": "main",
+    "githubCommitMessage": "Old",
+    "githubCommitAuthorLogin": "mara-builds",
+    "githubCommitSha": "0f3c"
+   }
+  }
+ ],
+ "pagination": {
+  "count": 6,
+  "next": 1797790140000,
+  "prev": 1797889140000
+ }
+}

@@ -90,9 +90,11 @@ macro_rules! online_reading {
     };
 }
 
+pub mod deploys;
 pub mod feeds;
 pub mod github;
 pub mod history;
+pub mod key;
 pub mod latency;
 pub mod obs;
 #[cfg(windows)]

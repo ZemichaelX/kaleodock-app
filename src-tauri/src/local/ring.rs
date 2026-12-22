@@ -48,6 +48,8 @@ struct Plan {
     /// Rings up to here have been dealt with, so none sounds twice.
     done: i64,
     ringing_until: Option<i64>,
+    /// The widgets whose alarm that is, and when each one's ends.
+    ringing: HashMap<u32, i64>,
 }
 
 impl Plan {
@@ -71,23 +73,29 @@ impl Plan {
     fn turn(&mut self, now: i64) -> Option<Sound> {
         // The clock was set back: what is coming is coming again.
         self.done = self.done.min(now);
-        let due = self
+        let due: Vec<(u32, bool)> = self
             .rings
-            .values()
-            .flatten()
-            .filter(|ring| ring.at > self.done && ring.at <= now && now - ring.at < TOO_LATE);
-        let alarm = due.fold(None, |found, ring| {
-            Some(found.unwrap_or(false) || ring.alarm)
-        });
+            .iter()
+            .flat_map(|(widget, rings)| rings.iter().map(|ring| (*widget, *ring)))
+            .filter(|(_, ring)| ring.at > self.done && ring.at <= now && now - ring.at < TOO_LATE)
+            .map(|(widget, ring)| (widget, ring.alarm))
+            .collect();
+        let alarm = (!due.is_empty()).then(|| due.iter().any(|(_, alarm)| *alarm));
         self.done = now;
         match alarm {
             Some(true) => {
-                self.ringing_until = Some(now + RINGS_FOR);
+                let until = now + RINGS_FOR;
+                self.ringing_until = Some(until);
+                self.ringing.extend(
+                    due.iter()
+                        .filter(|(_, alarm)| *alarm)
+                        .map(|(id, _)| (*id, until)),
+                );
                 Some(Sound::Over)
             }
             // A timer doesn't cut an alarm short.
             Some(false) if self.ringing_until.is_none_or(|until| until <= now) => {
-                self.ringing_until = None;
+                self.hush();
                 Some(Sound::Once)
             }
             _ if self.ringing_until.is_some_and(|until| until <= now) => self.hush(),
@@ -95,7 +103,22 @@ impl Plan {
         }
     }
 
+    /// `widget` was removed: it rings no more, and its alarm stops unless
+    /// another widget's rings too.
+    fn forget(&mut self, widget: u32, now: i64) -> Option<Sound> {
+        self.rings.remove(&widget);
+        self.ringing.remove(&widget)?;
+        match self.ringing.values().max() {
+            Some(until) if *until > now => {
+                self.ringing_until = Some(*until);
+                None
+            }
+            _ => self.hush(),
+        }
+    }
+
     fn hush(&mut self) -> Option<Sound> {
+        self.ringing.clear();
         self.ringing_until.take().map(|_| Sound::Silence)
     }
 
@@ -116,6 +139,7 @@ impl Plan {
 
 enum Ask {
     Set(u32, Vec<Ring>),
+    Forget(u32),
     Once,
     Hush,
 }
@@ -126,6 +150,11 @@ static BELL: Mutex<Option<Sender<Ask>>> = Mutex::new(None);
 pub fn set(widget: u32, rings: Vec<Ring>) {
     let idle = rings.is_empty();
     ask(Ask::Set(widget, rings), !idle);
+}
+
+/// `widget` was removed: nothing of it rings, now or later.
+pub fn forget(widget: u32) {
+    ask(Ask::Forget(widget), false);
 }
 
 /// Sounds once now, unless an alarm is ringing.
@@ -181,6 +210,7 @@ fn run(asked: &Receiver<Ask>) {
                 plan.set(widget, rings);
                 plan.turn(now())
             }
+            Ok(Ask::Forget(widget)) => plan.forget(widget, now()),
             Ok(Ask::Once) => plan.ringing_until.is_none().then_some(Sound::Once),
             Ok(Ask::Hush) => plan.hush(),
             Err(RecvTimeoutError::Timeout) => plan.turn(now()),
@@ -281,6 +311,19 @@ mod tests {
     }
 
     #[test]
+    fn a_removed_widget_rings_no_more_and_leaves_another_ringing() {
+        let mut plan = Plan::new(0);
+        plan.set(1, vec![ring(1_000, ALARM), ring(5_000, ALARM)]);
+        plan.set(2, vec![ring(1_000, ALARM)]);
+        plan.set(3, vec![ring(4_000, TIMER)]);
+        assert_eq!(plan.turn(1_000), Some(Sound::Over));
+        assert_eq!(plan.forget(3, 1_000), None);
+        assert_eq!(plan.forget(1, 1_000), None, "the other one still rings");
+        assert_eq!(plan.forget(2, 1_000), Some(Sound::Silence));
+        assert_eq!(plan.wait(1_000), None);
+    }
+
+    #[test]
     fn a_timer_leaves_a_ringing_alarm_alone() {
         let mut plan = Plan::new(0);
         plan.set(1, vec![ring(1_000, ALARM)]);
@@ -296,6 +339,30 @@ mod tests {
         plan.set(1, vec![ring(1_000, ALARM)]);
         assert_eq!(plan.turn(3_600_000), None);
         assert_eq!(plan.wait(3_600_000), None);
+    }
+
+    #[test]
+    fn a_removed_widget_isn_t_kept_ringing_by_one_whose_minute_is_up() {
+        // The first one's minute ends as the second rings, or just after.
+        for second in [1_000 + RINGS_FOR, 1_000 + RINGS_FOR - 5] {
+            let mut plan = Plan::new(0);
+            plan.set(1, vec![ring(1_000, ALARM)]);
+            plan.set(2, vec![ring(second, ALARM)]);
+            assert_eq!(plan.turn(1_000), Some(Sound::Over));
+            assert_eq!(plan.turn(second), Some(Sound::Over));
+            assert_eq!(plan.forget(2, second + 10), Some(Sound::Silence));
+        }
+    }
+
+    #[test]
+    fn a_ring_ends_with_its_own_minute_once_the_later_one_is_removed() {
+        let mut plan = Plan::new(0);
+        plan.set(1, vec![ring(1_000, ALARM)]);
+        plan.set(2, vec![ring(31_000, ALARM)]);
+        assert_eq!(plan.turn(1_000), Some(Sound::Over));
+        assert_eq!(plan.turn(31_000), Some(Sound::Over));
+        assert_eq!(plan.forget(2, 32_000), None, "the first one still rings");
+        assert_eq!(plan.turn(61_000), Some(Sound::Silence));
     }
 
     #[test]
