@@ -138,6 +138,16 @@ impl<'a> Account<'a> {
         }
     }
 
+    /// Ends the sign-in and forgets its tokens in one step, unless a newer
+    /// try or a cancel came first.
+    fn end(&self, attempt: u64) {
+        let mut state = self.state();
+        if state.attempt == attempt {
+            state.phase = Phase::Ended;
+            self.vault.remove(self.name);
+        }
+    }
+
     /// Moves on, unless a newer try or a cancel came first.
     fn go(&self, attempt: u64, phase: Phase) -> bool {
         let mut state = self.state();
@@ -149,10 +159,11 @@ impl<'a> Account<'a> {
     }
 
     /// Signs in, from asking for a code to the tokens in the vault. Blocks
-    /// until the user is done in the browser, the code runs out or
-    /// [`Account::leave`]: call it on a thread of its own. `changed` is
-    /// called at each step, with the page to open once there is a code.
-    pub fn connect(&self, changed: &dyn Fn(Option<&str>)) {
+    /// until the user is done in the browser, the code runs out,
+    /// [`Account::leave`], or nothing is left that is `wanted`: call it on a
+    /// thread of its own. `changed` is called at each step, with the page to
+    /// open once there is a code.
+    pub fn connect(&self, changed: &dyn Fn(Option<&str>), wanted: &dyn Fn() -> bool) {
         let attempt = {
             let mut state = self.state();
             if matches!(state.phase, Phase::In(_) | Phase::Asking | Phase::Code(_)) {
@@ -163,39 +174,48 @@ impl<'a> Account<'a> {
             state.attempt
         };
         changed(None);
-        let phase = match self.sign_in(attempt, changed) {
-            Ok(Some(tokens)) => Phase::In(tokens),
+        match self.sign_in(attempt, changed, wanted) {
+            Ok(true) => changed(None),
             // Left behind: whoever moved on has said so.
-            Ok(None) => return,
-            Err(failure) => Phase::Out(Some(failure)),
-        };
-        if self.go(attempt, phase) {
-            changed(None);
+            Ok(false) => {}
+            Err(why) => {
+                if self.go(attempt, Phase::Out(why)) {
+                    changed(None);
+                }
+            }
         }
     }
 
+    /// Whether it signed in, or was left behind. An error without a failure
+    /// is a try nobody waits for any more.
     fn sign_in(
         &self,
         attempt: u64,
         changed: &dyn Fn(Option<&str>),
-    ) -> Result<Option<Tokens>, Failure> {
+        wanted: &dyn Fn() -> bool,
+    ) -> Result<bool, Option<Failure>> {
         let answer = self
             .net
             .send(&ask_code(&self.service, self.scope))
-            .ok_or(Failure::Offline)?;
-        let code = read_code(&answer, self.clock.now_ms()).ok_or(Failure::Refused)?;
+            .ok_or(Some(Failure::Offline))?;
+        let code =
+            read_code(&self.service, &answer, self.clock.now_ms()).ok_or(Some(Failure::Refused))?;
         if !self.go(attempt, Phase::Code(code.clone())) {
-            return Ok(None);
+            return Ok(false);
         }
         changed(Some(&code.page));
         let mut every = code.every_ms;
         loop {
             self.clock.sleep_ms(every);
             if self.state().attempt != attempt {
-                return Ok(None);
+                return Ok(false);
+            }
+            // The last widget of the service went: nothing more is sent.
+            if !wanted() {
+                return Err(None);
             }
             if self.clock.now_ms() >= code.until_ms {
-                return Err(Failure::Expired);
+                return Err(Some(Failure::Expired));
             }
             // Not reached for a moment is not the end of it: the code
             // holds until it runs out.
@@ -205,19 +225,22 @@ impl<'a> Account<'a> {
             match read_tokens(&answer, every, self.clock.now_ms()) {
                 Asked::Wait(next) => every = next,
                 Asked::Unread => {}
-                Asked::Denied => return Err(Failure::Denied),
-                Asked::Expired => return Err(Failure::Expired),
-                Asked::Failed => return Err(Failure::Refused),
+                Asked::Denied => return Err(Some(Failure::Denied)),
+                Asked::Expired => return Err(Some(Failure::Expired)),
+                Asked::Failed => return Err(Some(Failure::Refused)),
                 Asked::Tokens(tokens) => {
+                    // Held from the check to the end, so that a Disconnect
+                    // comes before both or after both, and never between.
+                    let mut state = self.state();
                     // Cancelled while GitHub answered: nothing is kept.
-                    if self.state().attempt != attempt {
-                        return Ok(None);
+                    if state.attempt != attempt {
+                        return Ok(false);
                     }
-                    return if self.save(&tokens) {
-                        Ok(Some(tokens))
-                    } else {
-                        Err(Failure::Refused)
-                    };
+                    if !self.save(&tokens) {
+                        return Err(Some(Failure::Refused));
+                    }
+                    state.phase = Phase::In(tokens);
+                    return Ok(true);
                 }
             }
         }
@@ -284,9 +307,7 @@ impl<'a> Account<'a> {
             }
             Asked::Unread | Asked::Wait(_) => Err(NoToken::Offline),
             Asked::Denied | Asked::Expired | Asked::Failed => {
-                if self.go(attempt, Phase::Ended) {
-                    self.vault.remove(self.name);
-                }
+                self.end(attempt);
                 Err(NoToken::SignIn)
             }
         }
@@ -322,6 +343,7 @@ mod tests {
     const SERVICE: Service = Service {
         code_url: "https://example.com/code",
         token_url: "https://example.com/token",
+        site: "https://example.com/",
         client_id: "app",
         user_agent: "KaleoDock/test",
     };
@@ -426,10 +448,13 @@ mod tests {
         assert_eq!(account.view(), View::Out(None));
         assert_eq!(account.token(), Err(NoToken::SignIn));
         let seen = RefCell::new(Vec::new());
-        account.connect(&|page| {
-            seen.borrow_mut()
-                .push((account.view(), page.map(str::to_owned)));
-        });
+        account.connect(
+            &|page| {
+                seen.borrow_mut()
+                    .push((account.view(), page.map(str::to_owned)));
+            },
+            &|| true,
+        );
         let page = "https://example.com/device".to_owned();
         assert_eq!(
             seen.into_inner(),
@@ -453,7 +478,7 @@ mod tests {
     #[test]
     fn stays_signed_in_after_a_restart() {
         let (net, vault, clock) = (Tape::of(&[CODE, TOKENS]), Safe::default(), Hands::default());
-        account(&net, &vault, &clock).connect(&|_| {});
+        account(&net, &vault, &clock).connect(&|_| {}, &|| true);
         let again = account(&net, &vault, &clock);
         assert_eq!(again.view(), View::In);
         assert_eq!(again.token().as_deref(), Ok("one"));
@@ -472,7 +497,7 @@ mod tests {
         for (answers, failure) in cases {
             let (net, vault, clock) = (Tape::of(answers), Safe::default(), Hands::default());
             let account = account(&net, &vault, &clock);
-            account.connect(&|_| {});
+            account.connect(&|_| {}, &|| true);
             assert_eq!(account.view(), View::Out(Some(failure)));
             assert!(!vault.has());
         }
@@ -486,7 +511,7 @@ mod tests {
             ..Safe::default()
         };
         let account = account(&net, &vault, &clock);
-        account.connect(&|_| {});
+        account.connect(&|_| {}, &|| true);
         assert_eq!(account.view(), View::Out(Some(Failure::Refused)));
     }
 
@@ -498,14 +523,77 @@ mod tests {
             Hands::default(),
         );
         let account = account(&net, &vault, &clock);
-        account.connect(&|page| {
-            if page.is_some() {
-                account.leave();
-            }
-        });
+        account.connect(
+            &|page| {
+                if page.is_some() {
+                    account.leave();
+                }
+            },
+            &|| true,
+        );
         assert_eq!(account.view(), View::Out(None));
         assert_eq!(net.asked().len(), 1, "only the code was asked for");
         assert!(!vault.has());
+    }
+
+    #[test]
+    fn a_sign_in_nobody_waits_for_ends_without_another_question() {
+        let (net, vault, clock) = (
+            Tape::of(&[CODE, PENDING, TOKENS]),
+            Safe::default(),
+            Hands::default(),
+        );
+        let account = account(&net, &vault, &clock);
+        // The last widget goes after the first question about the code.
+        let changes = AtomicI64::new(0);
+        account.connect(
+            &|_| {
+                changes.fetch_add(1, Ordering::SeqCst);
+            },
+            &|| net.asked().len() < 2,
+        );
+        assert_eq!(account.view(), View::Out(None));
+        assert_eq!(net.asked().len(), 2, "the code, and one question about it");
+        assert_eq!(changes.load(Ordering::SeqCst), 3);
+        assert!(!vault.has());
+    }
+
+    /// Says when a write begins, and takes its time over it.
+    struct Slow {
+        safe: Safe,
+        writing: std::sync::mpsc::Sender<()>,
+    }
+
+    impl Vault for Slow {
+        fn read(&self, name: &str) -> Option<String> {
+            self.safe.read(name)
+        }
+        fn write(&self, name: &str, secret: &str) -> bool {
+            let _ = self.writing.send(());
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            self.safe.write(name, secret)
+        }
+        fn remove(&self, name: &str) {
+            self.safe.remove(name);
+        }
+    }
+
+    #[test]
+    fn a_disconnect_during_the_save_leaves_no_token_behind() {
+        let (writing, written) = std::sync::mpsc::channel();
+        let vault = Slow {
+            safe: Safe::default(),
+            writing,
+        };
+        let (net, clock) = (Tape::of(&[CODE, TOKENS]), Hands::default());
+        let account = Account::new(SERVICE, "", "test", &net, &vault, &clock);
+        std::thread::scope(|scope| {
+            scope.spawn(|| account.connect(&|_| {}, &|| true));
+            assert!(written.recv().is_ok());
+            account.leave();
+        });
+        assert_eq!(account.view(), View::Out(None));
+        assert!(!vault.safe.has(), "the token was written back");
     }
 
     #[test]
@@ -516,7 +604,7 @@ mod tests {
             Hands::default(),
         );
         let account = account(&net, &vault, &clock);
-        account.connect(&|_| {});
+        account.connect(&|_| {}, &|| true);
         clock.sleep_ms(28_700_000);
         assert_eq!(account.token(), Err(NoToken::Offline));
         assert_eq!(account.view(), View::In, "being offline signs nobody out");
@@ -544,12 +632,12 @@ mod tests {
             Hands::default(),
         );
         let account = account(&net, &vault, &clock);
-        account.connect(&|_| {});
+        account.connect(&|_| {}, &|| true);
         clock.sleep_ms(28_800_000);
         assert_eq!(account.token(), Err(NoToken::SignIn));
         assert_eq!(account.view(), View::Ended);
         assert!(!vault.has());
-        account.connect(&|_| {});
+        account.connect(&|_| {}, &|| true);
         assert_eq!(account.token().as_deref(), Ok("two"));
     }
 
@@ -557,7 +645,7 @@ mod tests {
     fn only_the_token_in_use_ends_the_sign_in() {
         let (net, vault, clock) = (Tape::of(&[CODE, TOKENS]), Safe::default(), Hands::default());
         let account = account(&net, &vault, &clock);
-        account.connect(&|_| {});
+        account.connect(&|_| {}, &|| true);
         assert!(!account.refused("zero"));
         assert_eq!(account.view(), View::In);
         assert!(account.refused("one"));
@@ -569,7 +657,7 @@ mod tests {
     fn signing_out_forgets_the_tokens() {
         let (net, vault, clock) = (Tape::of(&[CODE, TOKENS]), Safe::default(), Hands::default());
         let account = account(&net, &vault, &clock);
-        account.connect(&|_| {});
+        account.connect(&|_| {}, &|| true);
         account.leave();
         assert_eq!(account.view(), View::Out(None));
         assert!(!vault.has());

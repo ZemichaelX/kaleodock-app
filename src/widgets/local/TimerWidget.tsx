@@ -3,8 +3,9 @@ import type { CalendarView, WidgetSize } from "../../ipc/bindings";
 import { shortTimeFormatter } from "../../tray/clock";
 import { IconButton } from "../IconButton";
 import { Glyph } from "./Glyph";
-import { chime } from "./chime";
+import type { LocalCore } from "./core";
 import { Chip, ChipButton, Head, Ring, TextButton } from "./parts";
+import { useRings } from "./rings";
 import { useStore } from "./store";
 import { useTick } from "./ticker";
 import type { Timer, Timers } from "./timers";
@@ -15,6 +16,7 @@ import {
   change,
   clockOf,
   done,
+  endsOf,
   left,
   parseLength,
   press,
@@ -23,7 +25,6 @@ import {
   reset,
   running,
   timerStore,
-  untilEnds,
 } from "./timers";
 
 interface TimerWidgetProps {
@@ -32,27 +33,14 @@ interface TimerWidgetProps {
   calendar: CalendarView;
   /** The widgets window takes the keyboard, so the fields get the typing. */
   takeKeyboard: () => void;
+  /** A sound when a timer ends. */
+  setRings?: LocalCore["setRings"];
   /** For tests and the design shots: fixed timers and time. */
   timers?: Timers;
   now?: number;
 }
 
 const QUICK = [5, 10, 25] as const;
-
-/** Sounds when a timer ends, whether or not the widget can be seen. */
-function useRing(timers: Timers, fixed: boolean): void {
-  useEffect(() => {
-    if (fixed) return undefined;
-    const waits = untilEnds(timers, Date.now()).map((ms) =>
-      window.setTimeout(() => {
-        chime();
-      }, ms),
-    );
-    return () => {
-      for (const wait of waits) window.clearTimeout(wait);
-    };
-  }, [timers, fixed]);
-}
 
 /** Name and length of a new timer (no Figma state). */
 function Editor({ size, takeKeyboard, onStart, onCancel }: {
@@ -118,15 +106,15 @@ const nameOf = (timer: Timer) => (timer.name === "" ? "Timer" : timer.name);
 
 /**
  * Timer (Figma 101:1806): S is the time left in a ring, M adds when it ends
- * and the buttons, L more timers and Quick start. A chime when one ends.
+ * and the buttons, L more timers and Quick start. A sound when one ends.
  * Everything stays in the widget, on this PC.
  */
-export function TimerWidget({ id, size, calendar, takeKeyboard, timers: fixed, now: fixedNow }: TimerWidgetProps) {
+export function TimerWidget({ id, size, calendar, takeKeyboard, setRings, timers: fixed, now: fixedNow }: TimerWidgetProps) {
   const [timers, set] = useStore(timerStore, id, fixed);
   const [editing, setEditing] = useState(false);
   // The clock stops once nothing counts.
   const now = useTick((at) => (timers.some((timer) => running(timer, at)) ? "second" : null), fixedNow);
-  useRing(timers, fixed !== undefined);
+  useRings(id, endsOf(timers).map((at) => ({ at, alarm: false })), fixed === undefined ? setRings : undefined);
   const time = useMemo(
     () => shortTimeFormatter({ locale: calendar.locale, hour12: calendar.hour12, seconds: false }),
     [calendar.locale, calendar.hour12],

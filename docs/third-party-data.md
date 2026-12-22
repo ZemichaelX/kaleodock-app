@@ -40,3 +40,36 @@ What the app carries or fetches that someone else made, and the terms.
 - The stream key is never read. OBS' stream settings, which hold it, are not asked for.
 - "OBS" is used as the program's name only. No OBS logo is carried.
 - tungstenite (the WebSocket library): MIT or Apache-2.0.
+
+## Public holidays (Holidays widget)
+
+- src/widgets/local/holidays.json: public holidays of 246 regions, 2026 to 2035, from the holidays package 0.111 (github.com/vacanza/holidays). Made by scripts/gen-holidays.py.
+- Holidays that follow the moon are the package's best estimate.
+- The list is read on the PC: nothing goes online.
+- Licence: MIT. Its notice:
+
+```
+Copyright (c) Vacanza Team and individual contributors (see CONTRIBUTORS file)
+Copyright (c) dr-prodigy <dr.prodigy.github@gmail.com>, 2017-2023
+Copyright (c) ryanss <ryanssdev@icloud.com>, 2014-2017
+
+All rights reserved.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+```
