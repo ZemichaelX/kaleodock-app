@@ -284,8 +284,9 @@ GPU, utility, crash handler).
 The hour-long memory runs (`memory-soak` in CI) read all four every 5
 minutes, idle and in use, and also with the dock in use (the pointer on it,
 the Control Center open) at minute 0, 10 and 60. They fail on any reading of
-the first two at or over 150 MB, or if memory still rises over the last 20
-minutes.
+the private working set (Task Manager's Memory) at or over 150 MB, if idle
+private bytes grow by more than 10 MB from minute 5 to minute 60, or if
+memory still rises over the last 20 minutes (decisions.md, memory budget).
 
 ### Start-up and idle cost of what ships
 
