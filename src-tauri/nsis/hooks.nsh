@@ -42,12 +42,16 @@
 
 !macro NSIS_HOOK_POSTUNINSTALL
   ; Updates keep everything. A real uninstall removes the sign-in safety net
-  ; (the taskbar is already back, see PREUNINSTALL) and what is rebuilt on
+  ; (the taskbar is already back, see PREUNINSTALL), "Start with Windows"
+  ; (and Windows' own note on it, if the user turned it off in Task
+  ; Manager; crates/core/src/win/autostart.rs) and what is rebuilt on
   ; the next start: the WebView2 profile and the logs. Settings stay, so a
   ; reinstall remembers them, unless "Also remove my settings" is ticked
   ; (or /DELETEAPPDATA is passed): then the whole data folder goes.
   ${If} $UpdateMode <> 1
     DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\RunOnce" "KaleoDockTaskbarRestore"
+    DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Kaleo Dock"
+    DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "Kaleo Dock"
     SetShellVarContext current
     ${If} $DeleteAppDataCheckboxState = 1
       RMDir /r "$LOCALAPPDATA\KaleoDock"
