@@ -365,6 +365,18 @@ export const commands = {
 	/**  Stops the alarm that is ringing. */
 	hush: (options?: InvokeOptions) => __TAURI_INVOKE<void>("hush", undefined, options),
 	/**
+	 *  When the keyboard and mouse were in use in the last day. Kept only while
+	 *  a widget has a nudge.
+	 */
+	readUse: (options?: InvokeOptions) => __TAURI_INVOKE<StretchView[]>("read_use", undefined, options),
+	/**
+	 *  The clipboard's text, for a widget whose Paste was pressed (JSON
+	 *  formatter, Base64). Never read on its own.
+	 */
+	pasteText: (options?: InvokeOptions) => __TAURI_INVOKE<string | null>("paste_text", undefined, options),
+	/**  The nudge a widget wants, in place of the one it had, or none. */
+	setNudge: (widget: number, nudge: NudgeView_Deserialize | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_nudge", { widget, nudge }, options),
+	/**
 	 *  A right-click on a widget's tile in the dock (or the menu key on it):
 	 *  "Unpin from dock", beside the tile (`anchor`, in the dock window).
 	 */
@@ -1466,6 +1478,47 @@ export type NowPlayingView_Serialize = {
 	sampledMs: number | null,
 };
 
+/**  A nudge after so much use (Break reminder, Stand up, Eye rest). */
+export type NudgeView = NudgeView_Serialize | NudgeView_Deserialize;
+
+/**  A nudge after so much use (Break reminder, Stand up, Eye rest). */
+export type NudgeView_Deserialize = {
+	/**  Minutes of use. */
+	every: number,
+	/**  Minutes away that start it again. */
+	rest: number,
+	/**
+	 *  Seconds of the pause it asks for, after which it starts over by
+	 *  itself; 0 waits for the user.
+	 */
+	lasts: number,
+	/**  The last one the user took by hand, in milliseconds since 1970, or 0. */
+	from: number | null,
+	/**  When it was snoozed, and until when. */
+	snoozed?: [number | null, number | null] | null,
+	/**  Or only keep the times, silently. */
+	sound: boolean,
+};
+
+/**  A nudge after so much use (Break reminder, Stand up, Eye rest). */
+export type NudgeView_Serialize = {
+	/**  Minutes of use. */
+	every: number,
+	/**  Minutes away that start it again. */
+	rest: number,
+	/**
+	 *  Seconds of the pause it asks for, after which it starts over by
+	 *  itself; 0 waits for the user.
+	 */
+	lasts: number,
+	/**  The last one the user took by hand, in milliseconds since 1970, or 0. */
+	from: number | null,
+	/**  When it was snoozed, and until when. */
+	snoozed: [number | null, number | null] | null,
+	/**  Or only keep the times, silently. */
+	sound: boolean,
+};
+
 /**  A playback device in the Control Center's list. */
 export type OutputView = {
 	/**  Windows' endpoint id: send it back to `setOutput`. */
@@ -1822,6 +1875,12 @@ export type SoundView = {
 	headphones: boolean,
 };
 
+/**  The PC in use from one time to another, in milliseconds since 1970. */
+export type StretchView = {
+	from: number | null,
+	to: number | null,
+};
+
 /**  The switcher changed, or went (`None`). */
 export type SwitcherChanged = SwitcherChanged_Serialize | SwitcherChanged_Deserialize;
 
@@ -2087,7 +2146,7 @@ export type WeatherView_Serialize = {
 };
 
 /**  A widget kind, as the UI sees it. */
-export type WidgetKind = "date" | "analogClock" | "weekNumber" | "memory" | "cpu" | "battery" | "keepAwake" | "stopwatch" | "recycleBin" | "nowPlaying" | "focus" | "weather" | "nextEvent" | "timer" | "worldClock" | "calculator" | "unitConverter" | "clock" | "alarm" | "sun" | "timeUntil" | "timeZones" | "trip";
+export type WidgetKind = "date" | "analogClock" | "weekNumber" | "memory" | "cpu" | "battery" | "keepAwake" | "stopwatch" | "recycleBin" | "nowPlaying" | "focus" | "weather" | "nextEvent" | "timer" | "worldClock" | "calculator" | "unitConverter" | "clock" | "alarm" | "sun" | "timeUntil" | "timeZones" | "trip" | "todos" | "quickNote" | "stickyNote" | "holidays" | "breakReminder" | "water" | "standUp" | "breathing" | "eyeRest" | "jsonFormatter" | "base64" | "uuid" | "colourPicker" | "colourCodes" | "palette" | "contrastChecker";
 
 /**  A widget size: S 164 x 164, M 344 x 164, L 344 x 344 (DIP). */
 export type WidgetSize = "S" | "M" | "L";

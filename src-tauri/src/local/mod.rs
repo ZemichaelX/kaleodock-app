@@ -2,4 +2,5 @@
 //! starts with the first widget that asks for it and does nothing on its
 //! own.
 
+pub mod activity;
 pub mod ring;

@@ -57,6 +57,15 @@ function onChange(hear: (key: string | null) => void): () => void {
   };
 }
 
+/** Saves a fresh entry if widget `id` has none, for one whose start is by chance: every page then shows the same. */
+export function settle<T>(store: Store<T>, id: number): void {
+  try {
+    if (window.localStorage.getItem(keyOf(store, id)) === null) save(store, id, store.fresh());
+  } catch {
+    // Storage off: each page has its own.
+  }
+}
+
 /** Forgets what removed widgets kept, so a new widget given an old id starts fresh. */
 export function prune(prefix: string, ids: readonly number[]): void {
   try {

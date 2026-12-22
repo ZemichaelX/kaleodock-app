@@ -58,6 +58,8 @@
     "allow-show-tile-tooltip",
     "allow-show-tooltip",
     "allow-copy-text",
-    "allow-hush"
+    "allow-hush",
+    "allow-read-use",
+    "allow-paste-text"
   ]
 }
