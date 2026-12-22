@@ -648,6 +648,7 @@ mod window {
         if let Err(err) = window.set_ignore_cursor_events(true) {
             warn!(%err, "toast: clicks may stop on the toast's window");
         }
+        crate::memory::match_level(app, &window);
         if !popup::watch_deactivate(hwnd, on_deactivate) {
             warn!("toast: the shortcut may not go on to the dock while a toast has the keyboard");
         }
