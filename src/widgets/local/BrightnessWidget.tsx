@@ -91,9 +91,9 @@ export function BrightnessWidget({ size, calendar, core, screens: fixed, warm: f
         </Head>
         <span className="kd-w-display-l kl-digits">{`${String(main.percent)}%`}</span>
         <span className="kl-foot kl-dim">
-          {size === "M" ? <Glyph name="sun-low" /> : null}
-          {slider(main)}
           {size === "M" ? <Glyph name="sun" /> : null}
+          {slider(main)}
+          {size === "M" ? <Glyph name="sun" size={20} /> : null}
         </span>
       </div>
     );

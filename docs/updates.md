@@ -14,10 +14,9 @@ them nothing goes online and the Settings window doesn't mention updates.
 | `KALEO_UPDATE_URL` | The https address of `latest.json` |
 | `KALEO_UPDATE_PUBLIC_KEY` | The public half of the update key |
 
-CLAUDE.md lets only the license check and the widgets the user turns on go
-online. The owner decides whether the update check joins them before setting
-these, and whether it starts on or off (`UpdateSettings` in
-`crates/core/src/settings.rs`; off until he rules).
+With both set, "Check for updates" is on until the user turns it off (the
+owner's ruling, docs/decisions.md). The address can't hold the updater's
+placeholders, such as `{{current_version}}`: a build with one has no updates.
 
 ## What the owner creates
 
@@ -42,11 +41,13 @@ run, signs the installer with it, checks the result and throws the key away.
 
 ## What happens on a PC
 
-1. While "Check for updates" is on, the app asks for `latest.json` two minutes
-   after each start (or after the switch is turned on) and then once a day. The
-   switch is off until the user turns it on; "Check now" works either way.
-   The request says nothing about the
-   user, the PC or the version that runs.
+1. While "Check for updates" is on, the app asks for `latest.json` at most once
+   a day: two minutes after a start or 24 hours after the last look, whichever
+   is later. The time of the last look is kept in `update\looked.json`, so
+   restarts don't add looks, and a clock set back starts the 24 hours over.
+   "Check now" works at any time, also with the switch off, and counts as the
+   day's look. The request says nothing about the user, the PC or the version
+   that runs.
 2. A newer version downloads quietly. It is kept only if the signature fits
    the key in the app and the signed file name has the version it is offered
    as, so an old installer can't be passed off as new.
