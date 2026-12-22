@@ -104,7 +104,7 @@ pub fn flush(within: Duration) {
 }
 
 /// The measurement build also logs debug lines (every hover's first-frame
-/// time) for CI to read.
+/// time, memory target switches) for CI to read.
 #[cfg(feature = "bench")]
 const LEVEL: tracing::Level = tracing::Level::DEBUG;
 #[cfg(not(feature = "bench"))]
