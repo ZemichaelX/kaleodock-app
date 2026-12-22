@@ -2,11 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { lazy } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { WidgetKind, WidgetView } from "../ipc/bindings";
-import { CpuWidget } from "../widgets/CpuWidget";
-import { FocusWidget } from "../widgets/FocusWidget";
-import { StopwatchWidget } from "../widgets/StopwatchWidget";
-import { LocalFace, isLocal } from "../widgets/local/registry";
-import { WeatherWidget } from "../widgets/WeatherWidget";
+import { Widget } from "../widgets/Desktop";
 import { noteOf } from "./catalogue";
 import type { LibraryCore, LibraryView, LibraryWidget } from "./core";
 import { WidgetLibrary } from "./WidgetLibrary";
@@ -66,41 +62,6 @@ const widgets = [
   widget("headphoneBattery", "Headphone battery", true),
   widget("controllerBattery", "Controller battery", true),
 ];
-
-/** The faces that read something or keep something. */
-const Widget: LibraryCore["Face"] = ({ item, calendar, core }) => {
-  const { id, size } = item;
-  if (isLocal(item.kind)) {
-    return (
-      <LocalFace
-        kind={item.kind}
-        id={id}
-        size={size}
-        calendar={calendar}
-        core={core.local}
-      />
-    );
-  }
-  switch (item.kind) {
-    case "cpu":
-      return <CpuWidget size={size} locale="en-GB" read={core.readCpu} />;
-    case "stopwatch":
-      return <StopwatchWidget id={id} size={size} />;
-    case "focus":
-      return <FocusWidget id={id} size={size} calendar={calendar} />;
-    case "weather":
-      return (
-        <WeatherWidget
-          id={id}
-          size={size}
-          calendar={calendar}
-          core={core.weather}
-        />
-      );
-    default:
-      return null;
-  }
-};
 
 const placed = (id: number, kind: WidgetKind): WidgetView => ({
   id,
@@ -324,22 +285,25 @@ describe("Widget library", () => {
     expect(await screen.findAllByTestId("drawn")).toHaveLength(2);
   });
 
-  it("keeps nothing in the widgets' own storage", async () => {
+  // One test each, so it stays short however many widgets there are.
+  it.each(widgets)("keeps nothing in storage for $name", async (one) => {
     // To-dos are shared by every widget of the kind, under the same id.
     window.localStorage.setItem("kd.todos.0", "[]");
-    await open();
-    expect(document.querySelectorAll(".kl").length).toBeGreaterThan(20);
-    for (const { name } of widgets) {
-      pick(name);
+    await open(libraryOf([], [], [one]));
+    // Drawn by the widget, and not only its name.
+    const drawn = document.querySelector(".kd-lib-preview")?.innerHTML;
+    expect(drawn).toBeTruthy();
+    expect(drawn).not.toBe(`<p class="kd-w-title">${one.name}</p>`);
+    pick(one.name);
+    await settle();
+    if (one.docks) {
+      fireEvent.click(screen.getByRole("radio", { name: "Dock" }));
       await settle();
-      const dock = screen.queryByRole("radio", { name: "Dock" });
-      if (dock) fireEvent.click(dock);
-      await settle();
-      pick("All widgets");
+      expect(document.querySelector(".kd-lib-dock > *")).toBeTruthy();
     }
+    pick("All widgets");
     await vi.waitFor(() => {
       expect(Object.keys(window.localStorage)).toEqual(["kd.todos.0"]);
     });
-    window.localStorage.clear();
   });
 });
