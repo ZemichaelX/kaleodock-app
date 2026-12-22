@@ -296,7 +296,8 @@ fn resize(id: u32, size: WidgetSize) {
     }
 }
 
-fn remove(id: u32) {
+/// Takes a widget away, one that waits for room too, and stops what it does.
+pub fn remove(id: u32) {
     let removed = with(|state| {
         let removed = state.layout.remove(id);
         if removed {
@@ -309,9 +310,11 @@ fn remove(id: u32) {
         info!(id, "widgets: removed");
         // Only removing the last one stops it: one that waits for room
         // goes on.
-        if !has(WidgetKind::KeepAwake) && !waits(WidgetKind::KeepAwake) {
+        if !with(|state| state.layout.works(WidgetKind::KeepAwake)).unwrap_or(false) {
             crate::keep_awake::stop("its widget was removed");
         }
+        // The last widget's page goes with its window, too soon to say so.
+        crate::ipc::forget_widget(id);
         refresh();
     }
 }

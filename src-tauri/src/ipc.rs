@@ -2603,6 +2603,15 @@ fn set_evening(widget: u32, hours: Option<Vec<StretchView>>) {
     crate::local::evening::set(widget, hours, set_warm_screen);
 }
 
+/// Widget `id` is removed: no more of the rings, nudges and warm evenings
+/// its page told the core of.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn forget_widget(widget: u32) {
+    set_rings(widget, Vec::new());
+    set_nudge(widget, None);
+    set_evening(widget, None);
+}
+
 /// How long Windows has run (Uptime).
 #[derive(Debug, Clone, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -3690,6 +3699,7 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         settings_window::open_license,
         library::read_library,
         library::add_from_library,
+        library::remove_waiting,
         update::read_update,
         update::check_update,
         update::restart_to_update,
