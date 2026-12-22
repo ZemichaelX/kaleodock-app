@@ -19,7 +19,7 @@ import { NextEventWidget } from "./NextEventWidget";
 import { NowPlayingWidget } from "./NowPlayingWidget";
 import { RecycleBinWidget } from "./RecycleBinWidget";
 import { WeekNumber } from "./WeekNumber";
-import { LOCAL, LocalFace, isLocal, pruneLocal } from "./local/registry";
+import { LOCAL, LocalFace, isLocal, pruneLocal, worksUnseen } from "./local/registry";
 import type { LocalKind } from "./local/registry";
 import { ONLINE_NAMES, isOnline } from "./online/kinds";
 import type { OnlineKind } from "./online/kinds";
@@ -216,6 +216,14 @@ export function Desktop({ core }: { core: WidgetsCore }) {
           </div>
         );
       })}
+      {view.waiting.map((item) =>
+        // Waiting for room, it isn't drawn, but its alarms still ring.
+        isLocal(item.kind) && worksUnseen(item.kind) ? (
+          <div key={item.id} hidden>
+            <Widget item={{ ...item, x: 0, y: 0 }} calendar={view.calendar} core={core} />
+          </div>
+        ) : null,
+      )}
     </div>
   );
 }

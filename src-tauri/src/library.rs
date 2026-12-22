@@ -45,9 +45,10 @@ pub enum LibraryPlace {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub enum LibraryAdded {
-    /// It is out.
+    /// It is out, on the desktop or in the dock, as asked.
     Placed,
-    /// No place is free for it: it is in the view's `waiting`.
+    /// No place on the desktop is free for it: it is in the view's
+    /// `waiting`.
     Waiting,
     NotAdded,
 }
@@ -102,7 +103,10 @@ pub fn add_from_library(kind: WidgetKind, place: LibraryPlace) -> LibraryAdded {
             LibraryPlace::S => crate::widgets::add_sized(kind, WidgetSize::S),
             LibraryPlace::M => crate::widgets::add_sized(kind, WidgetSize::M),
             LibraryPlace::L => crate::widgets::add_sized(kind, WidgetSize::L),
-            LibraryPlace::Dock => crate::widgets::add_to_dock(kind),
+            LibraryPlace::Dock if crate::widgets::add_to_dock(kind) => {
+                return LibraryAdded::Placed;
+            }
+            LibraryPlace::Dock => None,
         };
         match added {
             Some(Added::Placed(_)) => LibraryAdded::Placed,

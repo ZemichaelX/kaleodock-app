@@ -84,10 +84,6 @@ pub fn area_changed(monitor_rect: Rect, scale: f64) {
         if state.layout.waiting.len() > waited {
             log_waiting();
         }
-        // Nothing keeps the PC awake that can't be seen and stopped.
-        if state.layout.waits(WidgetKind::KeepAwake) && !state.layout.has(WidgetKind::KeepAwake) {
-            crate::keep_awake::stop("its widget waits for room");
-        }
         true
     })
     .unwrap_or(false);
@@ -157,12 +153,12 @@ pub fn view() -> Option<WidgetsView> {
     })
 }
 
-/// Whether a widget of `kind` is out (for the dock's menu).
+/// Whether a widget of `kind` can be seen, on the desktop or in the dock.
 pub fn has(kind: WidgetKind) -> bool {
     with(|state| state.layout.has(kind)).unwrap_or(false)
 }
 
-/// Whether a widget of `kind` waits for room.
+/// Whether a widget of `kind` waits for room on the desktop.
 pub fn waits(kind: WidgetKind) -> bool {
     with(|state| state.layout.waits(kind)).unwrap_or(false)
 }
@@ -174,33 +170,31 @@ pub fn add(kind: WidgetKind) -> Option<Added> {
 
 /// Puts a new widget of `kind` in the dock, for the library: the one that
 /// is out already, or a new one at M. In the dock already, nothing changes.
-/// One that waits for room gets its tile once it has some. Returns which
-/// widget it is, and whether it waits.
-pub fn add_to_dock(kind: WidgetKind) -> Option<Added> {
+/// The dock has room of its own, so one that waits for room on the desktop
+/// has its tile too. Returns whether it is there.
+pub fn add_to_dock(kind: WidgetKind) -> bool {
     if !kind.docks() {
         warn!(kind = kind.name(), "widgets: this one has no dock tile");
-        return None;
+        return false;
     }
     if !has(kind) && !waits(kind) {
-        add(kind)?;
+        add(kind);
     }
     let found = with(|state| {
         let layout = &state.layout;
         let of_kind = || layout.items.iter().filter(|item| item.kind == kind);
-        let item = of_kind()
+        of_kind()
             .rfind(|item| layout.docked(item.id))
             .or_else(|| of_kind().rfind(|item| !layout.waiting.contains(&item.id)))
-            .or_else(|| of_kind().next_back())?;
-        Some(if layout.waiting.contains(&item.id) {
-            Added::Waiting(item.id)
-        } else {
-            Added::Placed(item.id)
-        })
+            .or_else(|| of_kind().next_back())
+            .map(|item| item.id)
     })
-    .flatten()?;
+    .flatten();
     // Pinned already, nothing changes.
-    set_docked(found.id(), true);
-    Some(found)
+    if let Some(id) = found {
+        set_docked(id, true);
+    }
+    found.is_some()
 }
 
 /// Puts a new widget of `kind` on the desktop at `size`, or has it wait
@@ -313,8 +307,9 @@ fn remove(id: u32) {
     .unwrap_or(false);
     if removed {
         info!(id, "widgets: removed");
-        // Nothing keeps the PC awake that can't be seen and stopped.
-        if !with(|state| state.layout.has(WidgetKind::KeepAwake)).unwrap_or(false) {
+        // Only removing the last one stops it: one that waits for room
+        // goes on.
+        if !has(WidgetKind::KeepAwake) && !waits(WidgetKind::KeepAwake) {
             crate::keep_awake::stop("its widget was removed");
         }
         refresh();
@@ -413,7 +408,8 @@ fn refresh() {
     let Some((Some(app), empty, hwnd, area)) = with(|state| {
         (
             state.app.clone(),
-            state.layout.shown().items.is_empty(),
+            // The page of one that waits still does its work (Desktop.tsx).
+            state.layout.shown().items.is_empty() && state.layout.waiting_items().is_empty(),
             state.hwnd,
             state.area,
         )
@@ -519,7 +515,7 @@ fn clip() {
             return Some((hwnd, None));
         }
         let (_, scale) = state.area?;
-        let parts = state
+        let mut parts = state
             .layout
             .shown()
             .items
@@ -534,6 +530,15 @@ fn clip() {
                 }
             })
             .collect::<Vec<_>>();
+        if parts.is_empty() {
+            // Only waiting ones: nothing of the window may take a click.
+            parts.push(Rect {
+                left: 0,
+                top: 0,
+                right: 0,
+                bottom: 0,
+            });
+        }
         Some((hwnd, Some(parts)))
     })
     .flatten() else {
