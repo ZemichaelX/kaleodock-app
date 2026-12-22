@@ -4,7 +4,6 @@ import { createRoot } from "react-dom/client";
 import { Panel } from "./control/ControlCenter";
 import { Dock } from "./dock/Dock";
 import { Flyout } from "./flyout/Flyout";
-import { Island } from "./island/Island";
 import {
   tauriControlCore,
   tauriCore,
@@ -36,6 +35,8 @@ import "./styles/glass.css";
 const SettingsWindow = lazy(async () => ({ default: (await import("./settings/SettingsWindow")).SettingsWindow }));
 const LicenseWindow = lazy(async () => ({ default: (await import("./license/LicenseWindow")).LicenseWindow }));
 const Desktop = lazy(async () => ({ default: (await import("./widgets/Desktop")).Desktop }));
+// The Island is a window of its own: only that window loads its page.
+const Island = lazy(async () => ({ default: (await import("./island/Island")).Island }));
 
 // No browser menus anywhere: right-click is ours.
 document.addEventListener("contextmenu", (event) => {
