@@ -29,11 +29,11 @@ pub mod github;
 pub mod github_service;
 pub mod github_views;
 pub mod kinds;
+pub mod link;
 pub mod obs;
 pub mod obs_service;
 pub mod obs_track;
 pub mod page;
-pub mod link;
 pub mod poll;
 pub mod rates;
 #[cfg(windows)]
