@@ -42,3 +42,23 @@
   height: 20px;
   border-radius: 4px;
 }
+
+/* Mini player's three buttons, each a target of its own. */
+.kl-tile-plays {
+  display: flex;
+}
+
+.dock-w-play.kl-tile-play {
+  margin-inline-end: 0;
+}
+
+.kl-tile-play:disabled {
+  opacity: 0.4;
+}
+
+.kl-tile-device {
+  overflow: hidden;
+  max-width: 160px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
