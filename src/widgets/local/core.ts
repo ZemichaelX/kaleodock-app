@@ -589,4 +589,9 @@ export interface LocalCore {
     read: () => Promise<{ muted: boolean | null }>;
     mute: (muted: boolean) => void;
   };
+  /** Windows' light and dark; null inside with a contrast theme on. Setting it stays, like Windows' own switch. */
+  theme?: {
+    read: () => Promise<{ dark: boolean | null }>;
+    set: (dark: boolean) => Promise<boolean>;
+  };
 }

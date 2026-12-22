@@ -25,6 +25,7 @@ pub mod screens;
 pub mod seek;
 pub mod sleep;
 pub mod sound;
+pub mod theme;
 pub mod uptime;
 pub mod usage;
 pub mod wave;
