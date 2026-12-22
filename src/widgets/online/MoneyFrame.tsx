@@ -8,7 +8,7 @@ import { useMinute } from "../NextEventWidget";
 import { evaluate, marksOf } from "../local/calc";
 import { useOnline } from "./core";
 import { useKept } from "./keep";
-import { SOURCE, amountText, asOf, codesOf, firstMoney, isMoney, nameOf, pairOf, percent, put, settle } from "./money";
+import { RATES_PAGE, SOURCE, amountText, asOf, codesOf, firstMoney, isMoney, nameOf, pairOf, percent, put, settle } from "./money";
 import type { Money, MoneyCore, Pair } from "./money";
 import { Head, Quiet, Tabs } from "./parts";
 import { curvePath } from "./StarsWidget";
@@ -52,8 +52,10 @@ export interface Ready {
   pair: (code: string) => Pair | null;
   /** The amount in another currency; empty while there is no rate. */
   worth: (code: string) => string;
-  /** "ECB, Friday". */
+  /** "ECB, Friday": the ECB's credit, which opens its page of the rates. */
   dated: (short: boolean) => ReactNode;
+  /** The same in other words. */
+  credit: (words: string) => ReactNode;
   locales: string[];
   head: (label: string, children?: ReactNode) => ReactNode;
 }
@@ -125,6 +127,19 @@ export function MoneyFrame({
   }
   const amount = typedAmount(money.text, locales);
   const pair = (code: string) => pairOf(rates, money.from, code);
+  const credit = (words: string) => (
+    <button
+      type="button"
+      className="kd-on-source"
+      title={`${SOURCE}. ${asOf(reading, rates, now, locales, false)}`}
+      aria-label={`${words}. Opens the European Central Bank's page of the rates`}
+      onClick={() => {
+        core.open(RATES_PAGE);
+      }}
+    >
+      {words}
+    </button>
+  );
   return children({
     rates,
     money,
@@ -136,7 +151,8 @@ export function MoneyFrame({
       const rate = pair(code)?.rate;
       return rate === undefined ? "" : amountText(amount * rate, code, locales);
     },
-    dated: (short) => <span title={SOURCE}>{asOf(reading, rates, now, locales, short)}</span>,
+    dated: (short) => credit(asOf(reading, rates, now, locales, short)),
+    credit,
     locales,
     head,
   });

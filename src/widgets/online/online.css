@@ -82,6 +82,28 @@
   color: var(--kd-ink-primary);
 }
 
+/* Whose figures these are, in the words around it; a press opens their page. */
+.kd-on-source {
+  flex: none;
+  max-width: 100%;
+  overflow: hidden;
+  margin: -2px 0;
+  padding: 2px 0;
+  border: none;
+  border-radius: var(--kd-radius-inner-s);
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: start;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: default;
+}
+
 .kd-on-close {
   display: flex;
   flex: none;
@@ -99,11 +121,13 @@
 }
 
 .kd-on-change:hover,
+.kd-on-source:hover,
 .kd-on-close:hover {
   background: var(--kd-fill-well);
 }
 
 .kd-on-change:focus-visible,
+.kd-on-source:focus-visible,
 .kd-on-close:focus-visible,
 .kd-on-tab:focus-visible,
 .kd-on-row:focus-visible,
@@ -245,6 +269,10 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+}
+
+.kd-on-foot[data-close] {
+  gap: 4px;
 }
 
 .kd-on-foot[data-low] {

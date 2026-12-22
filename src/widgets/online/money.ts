@@ -6,6 +6,8 @@ import type { CurrencyRates as Rates, OnlineHealth } from "../../ipc/bindings";
 export interface MoneyCore {
   rates: () => Promise<RatesReading>;
   backOnline: () => Promise<unknown>;
+  /** Opens a web page in the browser. */
+  open: (url: string) => void;
 }
 
 export interface RatesReading {
@@ -177,13 +179,20 @@ export function dayText(rates: Rates, now: number, locales: string[], short: boo
   }).format(ms);
 }
 
-/** Whose rates and of when: "ECB, Friday", or what kept newer ones away. */
+/**
+ * Whose rates and of when: "ECB, Friday", and what keeps newer ones away.
+ * The ECB is named whatever happens; S has room for the day alone after it,
+ * which says as much: the rates are the day's.
+ */
 export function asOf(reading: RatesReading, rates: Rates, now: number, locales: string[], short: boolean): string {
-  const why = { offline: "Offline", limited: "On hold", refused: "No answer" }[reading.health as string] ?? "ECB";
+  const why = { offline: "offline", limited: "on hold", refused: "no answer" }[reading.health as string];
   const day = dayText(rates, now, locales, short);
-  // S has no room for both once the day is a date.
-  return short && now - dayMs(rates.days.at(-1) ?? "") >= 7 * DAY ? day : `${why}, ${day}`;
+  if (short) return `ECB ${day}`;
+  return ["ECB", day, why].filter(Boolean).join(", ");
 }
 
 /** The whole of it, for the pointer and Narrator. The ECB asks that its rates' home, and that they are free, be told. */
 export const SOURCE = "European Central Bank reference rates, for information only. Free at ecb.europa.eu";
+
+/** The ECB's page of these rates. */
+export const RATES_PAGE = "https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html";

@@ -35,7 +35,7 @@ What the app carries or fetches that someone else made, and the terms.
 
 - The euro foreign exchange reference rates, one XML file with the last 90 days: www.ecb.europa.eu/stats/eurofxref/eurofxref-hist-90d.xml. No account, no key. Both widgets share one request.
 - Terms (www.ecb.europa.eu/services/using-our-site/disclaimer): free use of what is on the site, as long as it is reproduced accurately and the ECB is named as the source. Whoever sells something with it in must also tell buyers that it is free on the ECB's site, before they pay and each time they see it. Read through a search engine's excerpt on 22 Dec 2026; to be read in full before launch.
-- What we do for that: both L sizes say "free at ecb.europa.eu", and so does the tooltip on the rate or its date at S and M. The page where Kaleo Dock is sold has to say it too (for the owner).
+- What we do for that: every size names the ECB, online or not, and the name opens its page of the rates (www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates). Both L sizes say "free at ecb.europa.eu", and so does the tooltip on the name at S and M. The page where Kaleo Dock is sold has to say it too (for the owner).
 - Every pair without the euro is worked out from two of the ECB's rates. The rates are for information, not for trading; the tooltip says so.
 - Asked only while one of these widgets can be seen, once a working day, when new rates are due (about 16:00 in Frankfurt). Every hour for three hours if they are late, every six on a holiday. After a refusal the wait starts at 15 minutes and doubles up to an hour.
 - What is sent: the file's address and a User-Agent with product contacts only. The amount and the currencies stay on the PC.

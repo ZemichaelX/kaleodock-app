@@ -50,6 +50,9 @@ export const tauriOnlineCore: OnlineCore = {
       return { ...reading, value: reading.value ?? null };
     },
     backOnline: () => commands.currencyBackOnline(),
+    open: (url) => {
+      void commands.feedOpen(url);
+    },
   },
   feeds: {
     stories: async (urls) => {
