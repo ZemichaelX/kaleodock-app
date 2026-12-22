@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PxRect, DockCore, DockPlacement } from "../ipc/core";
 import { Dock } from "./Dock";
@@ -13,6 +13,7 @@ const placed: DockPlacement = {
   movePx: 0,
   windowWidthPx: 0,
   windowHeightPx: 0,
+  hidden: false,
 };
 
 function fakeCore() {
@@ -31,6 +32,7 @@ function fakeCore() {
     }),
     ready: vi.fn(() => Promise.resolve(true)),
     settled: vi.fn(() => Promise.resolve()),
+    slid: vi.fn<(hidden: boolean) => Promise<void>>(() => Promise.resolve()),
     openMenu: vi.fn<(keyboard: boolean) => Promise<void>>(() => Promise.resolve()),
     setActive: vi.fn<(active: boolean) => Promise<void>>(() => Promise.resolve()),
     setRaised: vi.fn<(lifted: boolean, icons: PxRect[]) => Promise<void>>(() => Promise.resolve()),
@@ -297,6 +299,208 @@ describe("Dock", () => {
       expect(core.settled).toHaveBeenCalledTimes(1);
       media.mockRestore();
       animate.mockRestore();
+    });
+  });
+
+  describe("when the dock hides itself", () => {
+    const floating: DockPlacement = { ...placed, reserve: false, gapPx: 20, grownPx: 16 };
+
+    function fakeAnimation() {
+      return { onfinish: null as (() => void) | null, cancel: vi.fn() };
+    }
+
+    async function mounted() {
+      const fake = fakeCore();
+      fake.core.getPlacement.mockResolvedValue(floating);
+      render(<Dock core={fake.core} />);
+      await act(async () => {
+        await Promise.resolve();
+      });
+      return { ...fake, glass: screen.getByRole("navigation") };
+    }
+
+    function reducedMotion() {
+      return vi.spyOn(window, "matchMedia").mockImplementation(
+        (query) =>
+          ({
+            matches: true,
+            media: query,
+            addEventListener: vi.fn(),
+            removeEventListener: vi.fn(),
+          }) as unknown as MediaQueryList,
+      );
+    }
+
+    it("slides the glass down past the edge on the close spring, then tells the core", async () => {
+      const out = fakeAnimation();
+      const { core, emit, glass } = await mounted();
+      const animate = vi.spyOn(Element.prototype, "animate").mockReturnValueOnce(out as unknown as Animation);
+
+      act(() => {
+        emit({ ...floating, hidden: true });
+      });
+      expect(animate).toHaveBeenCalledTimes(1);
+      expect(animate.mock.contexts[0]).toBe(glass);
+      const [frames, timing] = animate.mock.calls[0] ?? [];
+      expect(frames).toEqual([{ transform: "none" }, { transform: "translateY(82px)" }]);
+      const { easing, duration } = timing as KeyframeAnimationOptions;
+      expect(easing).toMatch(/^linear\(0, .*, 1\)$/);
+      expect(duration).toBeGreaterThan(200);
+      expect(duration).toBeLessThan(500);
+      // At rest it stays out, and lets the pointer through to the band.
+      expect(glass.style.transform).toBe("translateY(82px)");
+      expect(glass.style.pointerEvents).toBe("none");
+
+      expect(core.slid).not.toHaveBeenCalled();
+      act(() => {
+        out.onfinish?.();
+      });
+      act(() => {
+        vi.advanceTimersToNextFrame();
+        vi.advanceTimersToNextFrame();
+      });
+      expect(core.slid).toHaveBeenCalledExactlyOnceWith(true);
+      animate.mockRestore();
+    });
+
+    it("slides back in on the open spring and tells the core again", async () => {
+      const { core, emit, glass } = await mounted();
+      const animate = vi.spyOn(Element.prototype, "animate");
+      act(() => {
+        emit({ ...floating, hidden: true });
+      });
+      const out = animate.mock.results[0]?.value as { onfinish: (() => void) | null };
+      act(() => {
+        out.onfinish?.();
+        vi.advanceTimersToNextFrame();
+        vi.advanceTimersToNextFrame();
+      });
+      animate.mockClear();
+
+      act(() => {
+        emit(floating);
+      });
+      const [frames, timing] = animate.mock.calls[0] ?? [];
+      expect(frames).toEqual([{ transform: "translateY(82px)" }, { transform: "none" }]);
+      // The open spring is softer than the close one: it takes longer.
+      expect((timing as KeyframeAnimationOptions).duration).toBeGreaterThan(300);
+      expect(glass.style.transform).toBe("");
+      expect(glass.style.pointerEvents).toBe("");
+      const back = animate.mock.results[0]?.value as { onfinish: (() => void) | null };
+      act(() => {
+        back.onfinish?.();
+        vi.advanceTimersToNextFrame();
+        vi.advanceTimersToNextFrame();
+      });
+      expect(core.slid.mock.calls).toEqual([[true], [false]]);
+      animate.mockRestore();
+    });
+
+    it("slides each edge's way", async () => {
+      const cases = [
+        ["top", "translateY(-82px)"],
+        ["left", "translateX(-82px)"],
+        ["right", "translateX(82px)"],
+      ] as const;
+      for (const [edge, away] of cases) {
+        const { emit, glass } = await mounted();
+        const animate = vi.spyOn(Element.prototype, "animate");
+        act(() => {
+          emit({ ...floating, edge });
+        });
+        animate.mockClear();
+        act(() => {
+          emit({ ...floating, edge, hidden: true });
+        });
+        expect(animate.mock.calls[0]?.[0]).toEqual([{ transform: "none" }, { transform: away }]);
+        expect(glass.style.transform).toBe(away);
+        animate.mockRestore();
+        cleanup();
+      }
+    });
+
+    it("turns round from where the glass is when it comes back mid-slide", async () => {
+      const out = fakeAnimation();
+      const { core, emit } = await mounted();
+      const animate = vi.spyOn(Element.prototype, "animate").mockReturnValueOnce(out as unknown as Animation);
+      const style = vi
+        .spyOn(window, "getComputedStyle")
+        .mockReturnValue({ transform: "matrix(1, 0, 0, 1, 0, 30)", opacity: "1" } as CSSStyleDeclaration);
+      act(() => {
+        emit({ ...floating, hidden: true });
+      });
+      act(() => {
+        emit(floating);
+      });
+      expect(out.cancel).toHaveBeenCalledTimes(1);
+      expect(animate.mock.calls[1]?.[0]).toEqual([{ transform: "matrix(1, 0, 0, 1, 0, 30)" }, { transform: "none" }]);
+      // The slide out never finished, so only the way back is reported.
+      const back = animate.mock.results[1]?.value as { onfinish: (() => void) | null };
+      act(() => {
+        out.onfinish?.();
+        back.onfinish?.();
+        vi.advanceTimersToNextFrame();
+        vi.advanceTimersToNextFrame();
+      });
+      expect(core.slid.mock.calls).toEqual([[false]]);
+      style.mockRestore();
+      animate.mockRestore();
+    });
+
+    it("fades in place with reduced motion, then tells the core", async () => {
+      const media = reducedMotion();
+      const { core, emit, glass } = await mounted();
+      const animate = vi.spyOn(Element.prototype, "animate");
+      act(() => {
+        emit({ ...floating, hidden: true });
+      });
+      expect(animate.mock.calls[0]).toEqual([
+        [{ opacity: "1" }, { opacity: "0" }],
+        { duration: 150, easing: "linear" },
+      ]);
+      expect(glass.style.opacity).toBe("0");
+      expect(glass.style.transform).toBe("");
+      const fade = animate.mock.results[0]?.value as { onfinish: (() => void) | null };
+      act(() => {
+        fade.onfinish?.();
+        vi.advanceTimersToNextFrame();
+        vi.advanceTimersToNextFrame();
+      });
+      expect(core.slid).toHaveBeenCalledExactlyOnceWith(true);
+      media.mockRestore();
+      animate.mockRestore();
+    });
+
+    it("starts nothing while it stays hidden", async () => {
+      const { core, emit } = await mounted();
+      const animate = vi.spyOn(Element.prototype, "animate");
+      act(() => {
+        emit({ ...floating, hidden: true });
+      });
+      const out = animate.mock.results[0]?.value as { onfinish: (() => void) | null };
+      act(() => {
+        out.onfinish?.();
+        vi.advanceTimersToNextFrame();
+        vi.advanceTimersToNextFrame();
+      });
+      animate.mockClear();
+      // The display changed while hidden: the glass waits further out, still.
+      act(() => {
+        emit({ ...floating, hidden: true, glassPx: 78, gapPx: 25 });
+      });
+      expect(animate).not.toHaveBeenCalled();
+      expect(vi.getTimerCount()).toBe(0);
+      expect(core.slid).toHaveBeenCalledTimes(1);
+      animate.mockRestore();
+    });
+
+    it("tells the core when the pointer arrives at the edge", async () => {
+      const { core } = await mounted();
+      const band = document.querySelector(".dock-band");
+      if (!band) throw new Error("no dock band");
+      fireEvent.pointerEnter(band);
+      fireEvent.pointerLeave(band);
+      expect(core.setActive.mock.calls).toEqual([[true], [false]]);
     });
   });
 

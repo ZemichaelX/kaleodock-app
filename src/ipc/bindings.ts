@@ -37,6 +37,11 @@ export const commands = {
 	 */
 	dockSettled: (options?: InvokeOptions) => __TAURI_INVOKE<void>("dock_settled", undefined, options),
 	/**
+	 *  The glass finished sliding out past the screen edge (`hidden`) or back
+	 *  in (see `DockPlacement::hidden`).
+	 */
+	dockSlid: (hidden: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("dock_slid", { hidden }, options),
+	/**
 	 *  A drag of an app ended (`docs/dock-behaviour.md`): the core moves it and
 	 *  saves the pins' order, or logs why nothing moved.
 	 */
@@ -795,6 +800,12 @@ export type DockPlacement = {
 	 */
 	windowWidthPx: number,
 	windowHeightPx: number,
+	/**
+	 *  The dock hides itself and is away now: the UI slides the glass past
+	 *  the screen edge (or fades it), then calls `dockSlid`; it slides it
+	 *  back when this turns false and calls `dockSlid` again.
+	 */
+	hidden: boolean,
 };
 
 /**  Sent whenever the placement changes (display change, Explorer restart). */
@@ -1145,8 +1156,11 @@ export type MenuChanged_Deserialize = MenuView_Deserialize | null;
 /**  A menu opened, or closed (`None`). */
 export type MenuChanged_Serialize = MenuView_Serialize | null;
 
-/**  A 16 px icon in a menu row (Kitset, design/kitset). */
-export type MenuIcon = "none" | "document" | "desktop" | "pin" | "pinOff" | "dismiss";
+/**
+ *  A 16 px icon in a menu row (Kitset, design/kitset). `Check` marks a
+ *  setting row that is on.
+ */
+export type MenuIcon = "none" | "document" | "desktop" | "pin" | "pinOff" | "dismiss" | "check";
 
 /**  One row of a menu. */
 export type MenuItem = MenuItem_Serialize | MenuItem_Deserialize;

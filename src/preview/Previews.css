@@ -90,7 +90,7 @@
 }
 
 .preview-pick:focus-visible {
-  outline: 2px solid var(--kd-accent-base);
+  outline: 2px solid var(--kd-accent-mark);
   outline-offset: 1px;
 }
 
@@ -174,7 +174,7 @@
 }
 
 .preview-close:focus-visible {
-  outline: 2px solid var(--kd-accent-base);
+  outline: 2px solid var(--kd-accent-mark);
 }
 
 /* Kitset close at 16, in the ink colour of the light or dark tone. */

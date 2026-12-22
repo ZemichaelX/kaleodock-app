@@ -518,6 +518,95 @@ Record 'A corrupted settings file is set aside, the dock still starts' {
     Assert-Restored
 }
 
+# "Hide the dock automatically" (dock.hide = "always"): the dock reserves
+# nothing and, once it has taken over, slides away until the pointer rests
+# at the screen edge. Hidden, its window keeps only a strip of at most
+# 2 px along the edge. The Windows taskbar stays hidden throughout, and a
+# quit from the dock's menu (revealed first) gives it back.
+function Write-HidingSettings {
+    $json = @{
+        version = 10
+        taskbar = @{ mode = 'full' }
+        dock = @{ size = 'm'; reserveSpace = $true; clockSeconds = $false; trayOrder = @('battery', 'wifi', 'sound', 'clock'); hide = 'always' }
+        apps = @{ pinned = @(); importedTaskbarPins = $true }
+        trayIcons = @{}
+        widgets = @{ items = @() }
+        keepAwake = @{ minutes = 120; screenOn = $false; pluggedOnly = $true; stopOnLock = $false }
+    }
+    New-Item -ItemType Directory -Force -Path $script:DataDir | Out-Null
+    Set-Content -Path (Join-Path $script:DataDir 'settings.json') -Value ($json | ConvertTo-Json -Depth 5) -Encoding utf8NoBOM
+}
+
+# The dock window's clip box (window pixels), or $null with no clip.
+function Get-DockClipBox([IntPtr]$Hwnd) {
+    $box = New-Object KaleoCi.Native+RECT
+    if ([KaleoCi.Native]::GetWindowRgnBox($Hwnd, [ref]$box) -ge 2) { return $box }
+    return $null
+}
+
+function Wait-DockHidden([long]$Since, [IntPtr]$Hwnd) {
+    Wait-Until -TimeoutMs 10000 -What 'dock: hidden' -Condition { (Read-LogSince $Since) -match 'dock: hidden' } | Out-Null
+    $box = Get-DockClipBox $Hwnd
+    Assert ($null -ne $box -and ($box.Bottom - $box.Top) -le 2) "the hidden dock should keep only a strip at most 2 px deep (clip $(if ($box) { "$($box.Left),$($box.Top)-$($box.Right),$($box.Bottom)" } else { 'none' }))"
+    $frame = Get-DockWindowFrame
+    $screen = Get-MonitorRect $Hwnd
+    Assert ($frame.Top + $box.Bottom -eq $screen.Bottom) "the strip should lie on the screen's bottom row (window $($frame.Top)-$($frame.Bottom), clip $($box.Top)-$($box.Bottom), screen bottom $($screen.Bottom))"
+    Assert (-not [KaleoCi.Native]::IsWindowVisible((Get-ShadowWindow))) 'the shadow should be hidden with the dock'
+    Assert (-not (Test-TaskbarVisible)) 'the Windows taskbar should stay hidden while the dock is'
+}
+
+function Show-DockAtEdge([IntPtr]$Hwnd) {
+    $screen = Get-MonitorRect $Hwnd
+    $since = Get-LogLength
+    Move-Pointer ([int](($screen.Left + $screen.Right) / 2)) ($screen.Bottom - 1)
+    Wait-Until -TimeoutMs 5000 -What 'dock: revealed (edge rest)' -Condition { (Read-LogSince $since) -match 'dock: revealed \(edge rest\)' } | Out-Null
+    Wait-Until -TimeoutMs 3000 -What 'the dock clipped to its glass again' -Condition {
+        $box = Get-DockClipBox $Hwnd
+        $null -ne $box -and ($box.Bottom - $box.Top) -gt 2
+    } | Out-Null
+}
+
+Record 'Hide the dock automatically: hides, comes back at the edge, quit restores the taskbar' {
+    $settingsFile = Join-Path $script:DataDir 'settings.json'
+    $saved = if (Test-Path $settingsFile) { Get-Content $settingsFile -Raw } else { $null }
+    try {
+        Write-HidingSettings
+        $offset = Get-LogLength
+        $run = Start-Dock $dock
+        $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock')
+        $screen = Get-MonitorRect $hwnd
+        $screenMiddle = { Move-Pointer ([int](($screen.Left + $screen.Right) / 2)) ([int](($screen.Top + $screen.Bottom) / 2)) }
+        & $screenMiddle
+        Assert-Hidden
+        Wait-DockHidden $offset $hwnd
+        $work = (Get-WorkArea).Bottom
+        Assert ($work -eq $screen.Bottom) "a dock that hides reserves nothing (work area bottom $work, screen bottom $($screen.Bottom))"
+
+        Show-DockAtEdge $hwnd
+        Assert (-not (Test-TaskbarVisible)) 'the Windows taskbar should stay hidden when the dock comes back'
+
+        $since = Get-LogLength
+        & $screenMiddle
+        Wait-DockHidden $since $hwnd
+
+        # A hidden dock has no menu to quit from: bring it back, then quit.
+        Show-DockAtEdge $hwnd
+        Wait-Until -TimeoutMs 3000 -What 'the glass back on screen' -Condition {
+            $glass = Get-DockGlassRect
+            $null -ne $glass -and $glass.Bottom -lt $screen.Bottom
+        } | Out-Null
+        Start-Sleep -Milliseconds 300
+        $since = Get-LogLength
+        Invoke-DockMenuQuit
+        Wait-Until -What 'the dock quitting from its menu' -Condition { $run.Process.HasExited } | Out-Null
+        Assert ((Read-LogSince $since) -match 'quit from the menu') 'the dock should have quit through its menu'
+        Assert-Restored
+    } finally {
+        if ($null -ne $saved) { Set-Content -Path $settingsFile -Value $saved -NoNewline -Encoding utf8NoBOM }
+        else { Remove-Item $settingsFile -Force -ErrorAction SilentlyContinue }
+    }
+}
+
 # With another taskbar tool running: the taskbar stays hidden, apart from
 # blinks the re-hide catches at once, and the dock never pauses its re-hide
 # (it does after 10 re-shows in 5 s, for 30 s).

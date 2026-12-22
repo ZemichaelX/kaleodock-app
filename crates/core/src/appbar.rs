@@ -189,6 +189,16 @@ impl DockLayout {
         self.span(monitor, band, edge, near, self.gap + self.height)
     }
 
+    /// The window of a dock that hides itself: the glass and all of its gap
+    /// to the band's outer side, so the window touches the screen edge and
+    /// can keep a strip there to catch the pointer while the glass is away.
+    /// Shown, the gap counts as the dock: the pointer can go down to the
+    /// edge without leaving it.
+    #[must_use]
+    pub fn window_to_edge(&self, monitor: Rect, band: Rect, edge: Edge) -> Rect {
+        self.span(monitor, band, edge, 0, self.gap + self.height)
+    }
+
     /// A strip `near..far` px in from the band's outer side, inset along it.
     fn span(&self, monitor: Rect, band: Rect, edge: Edge, near: i32, far: i32) -> Rect {
         match edge {
@@ -465,6 +475,19 @@ mod tests {
                 bottom: 1060
             }
         );
+    }
+
+    #[test]
+    fn a_dock_that_hides_reaches_the_screen_edge_on_every_side() {
+        let layout = DockLayout::new(DockSize::M, false, 1.0);
+        for edge in [Edge::Bottom, Edge::Top, Edge::Left, Edge::Right] {
+            let band = proposed_band(SCREEN, edge, layout.reserved());
+            let glass = layout.glass(SCREEN, band, edge);
+            let window = layout.window_to_edge(SCREEN, band, edge);
+            assert_eq!(SCREEN.outer_offset(&window, edge), 0, "{edge:?}");
+            assert_eq!(window.outer_offset(&glass, edge), 20, "{edge:?}");
+            assert_eq!(window.union(&glass), window, "{edge:?}");
+        }
     }
 
     #[test]

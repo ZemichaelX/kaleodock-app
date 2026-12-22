@@ -18,6 +18,11 @@
 //!    give the same place, so the dock doesn't move.
 //!
 //! If the page never draws, the taskbar is never hidden.
+//!
+//! With "Hide the dock automatically" on, the dock reserves no space and
+//! slides off the screen edge when the pointer leaves it
+//! ([`kaleo_core::autohide`] decides when). Hidden, its window keeps only a
+//! clear strip along the edge, which hears the pointer arrive.
 
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -25,7 +30,8 @@ use std::sync::{Arc, TryLockError};
 use std::time::{Duration, Instant};
 
 use kaleo_core::appbar::{DockLayout, Edge, Rect};
-use kaleo_core::settings::{DockSettings, SettingsStore};
+use kaleo_core::autohide::{Action, AutoHide, Event, STRIP_PX, Timer, edge_strip};
+use kaleo_core::settings::{DockHide, DockSettings, SettingsStore};
 use kaleo_core::shadow::ShadowSpec;
 use kaleo_core::taskbar::TaskbarState;
 use kaleo_core::win::appbar::AppBar;
@@ -65,6 +71,10 @@ const EXIT_WAIT: Duration = Duration::from_secs(3);
 /// window is shrunk back to its final size anyway after this long. The
 /// animation itself is 240 ms.
 const MOVE_TIMEOUT: Duration = Duration::from_millis(1500);
+
+/// If the UI never says its auto-hide slide ended, the dock goes on as if
+/// it had after this long. The springs settle in under 400 ms.
+const SLIDE_TIMEOUT: Duration = Duration::from_secs(1);
 
 /// Tauri's default WebView2 switches, which we keep.
 /// Chromium features we turn off in every web view: Edge's out-of-process
@@ -209,6 +219,25 @@ struct DockController {
     /// The clip last given to the window, so an unchanged shape isn't set
     /// again.
     clipped: Option<Clip>,
+    /// "Hide the dock automatically": whether the dock is away now.
+    autohide: AutoHide,
+    /// The glass sliding out or back in, until the UI says it has arrived.
+    slide: Slide,
+    slide_count: u64,
+    /// What held the dock on screen at the last hide check, so each hold
+    /// is logged once.
+    holding: Option<&'static str>,
+}
+
+/// The auto-hide slide under way, by token.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Slide {
+    Still,
+    /// Out past the screen edge: the window keeps its clip until the glass
+    /// is gone, then only the strip at the edge.
+    Out(u64),
+    /// Back in: the shadow returns once the glass is there.
+    In(u64),
 }
 
 /// How far the dock has come in taking the taskbar's place (the module
@@ -270,6 +299,48 @@ fn with_dock(f: impl FnOnce(&mut DockController)) {
     });
 }
 
+/// The page says the pointer entered (`true`) or left the dock.
+pub fn pointer<R: Runtime>(app: &AppHandle<R>, on: bool) {
+    let event = if on {
+        Event::PointerEntered
+    } else {
+        Event::PointerLeft
+    };
+    let _ = app.run_on_main_thread(move || with_dock(|dock| dock.auto_hide(event)));
+}
+
+/// The UI finished sliding the glass out (`hidden`) or back in.
+pub fn slid<R: Runtime>(app: &AppHandle<R>, hidden: bool) {
+    let _ = app.run_on_main_thread(move || with_dock(|dock| dock.end_slide(hidden, None)));
+}
+
+/// The dock's shortcut was pressed: a hidden dock comes back. Main thread.
+pub fn shortcut() {
+    with_dock(|dock| dock.auto_hide(Event::Shortcut));
+}
+
+/// When the dock hides itself. Main thread.
+pub fn hide_mode() -> DockHide {
+    let mut hide = DockHide::Never;
+    with_dock(|dock| hide = dock.settings.hide);
+    hide
+}
+
+/// "Hide the dock automatically" from the dock's menu: applied at once and
+/// saved to settings.json, keeping everything else in it.
+pub fn save_hide(app: &AppHandle, hide: DockHide) {
+    let _ = app.run_on_main_thread(move || {
+        with_dock(|dock| {
+            let mut settings = dock.settings;
+            settings.hide = hide;
+            dock.apply_settings(settings);
+        });
+    });
+    crate::settings_write::change("dock: hide", move |settings| {
+        settings.dock.hide = hide;
+    });
+}
+
 /// Where the dock is now. Main thread only (the controller lives there).
 pub fn geometry() -> Option<Geometry> {
     let mut geometry = None;
@@ -311,18 +382,7 @@ pub fn set_raised<R: Runtime>(app: &AppHandle<R>, lifted: bool, icons: Vec<Rect>
 /// room above them. Main thread only.
 pub fn takes_pointer(x: i32, y: i32) -> bool {
     let mut takes = false;
-    with_dock(|dock| {
-        let Some(placed) = dock.placed else {
-            return;
-        };
-        let window = dock.window_for(&placed);
-        takes = match dock.hit(&placed) {
-            Clip::Whole => window.contains(x, y),
-            Clip::Parts(parts) => parts
-                .iter()
-                .any(|part| part.offset(window.left, window.top).contains(x, y)),
-        };
-    });
+    with_dock(|dock| takes = dock.takes_pointer_at(x, y));
     takes
 }
 
@@ -390,6 +450,10 @@ pub fn start(
         placement_window_start: Instant::now(),
         raised: Raised::default(),
         clipped: None,
+        autohide: AutoHide::new(settings.hide),
+        slide: Slide::Still,
+        slide_count: 0,
+        holding: None,
     }));
     shell_window::attach(
         hwnd,
@@ -536,6 +600,7 @@ impl DockController {
             self.watch_taskbar(state);
         }
         self.place();
+        self.auto_hide(Event::Arrived);
         true
     }
 
@@ -710,7 +775,14 @@ impl DockController {
             }
         }
         let appbar = self.appbar.as_ref()?;
-        let layout = DockLayout::new(self.settings.size, self.settings.reserve_space, scale);
+        // A dock that hides itself floats and reserves nothing, so windows
+        // keep their size when it comes and goes.
+        let hides = self.settings.hide == DockHide::Always;
+        let layout = DockLayout::new(
+            self.settings.size,
+            self.settings.reserve_space && !hides,
+            scale,
+        );
         let band = if self.arrival == Arrival::TookOver {
             appbar.reserve(self.edge, monitor, layout.reserved())
         } else {
@@ -720,7 +792,11 @@ impl DockController {
             layout,
             scale,
             monitor,
-            window: layout.window(monitor, band, self.edge),
+            window: if hides {
+                layout.window_to_edge(monitor, band, self.edge)
+            } else {
+                layout.window(monitor, band, self.edge)
+            },
             glass: layout.glass(monitor, band, self.edge),
         })
     }
@@ -778,9 +854,11 @@ impl DockController {
         if settings == self.settings {
             return;
         }
-        let gap_only = settings.size == self.settings.size;
+        // A hidden dock comes straight to its new place as it slides back.
+        let gap_only = settings.size == self.settings.size && !self.autohide.hidden();
         info!(?settings, "dock settings changed");
         self.settings = settings;
+        self.auto_hide(Event::ModeChanged(settings.hide));
         let from = self
             .placed
             .filter(|_| gap_only && self.arrival != Arrival::Hidden && !self.fullscreen);
@@ -795,6 +873,14 @@ impl DockController {
         // shrinks to the new place once the UI has anchored the glass to
         // the side that stays put.
         let span = self.window_for(&from).union(&self.window_for(&to));
+        let travel =
+            span.outer_offset(&from.glass, self.edge) - span.outer_offset(&to.glass, self.edge);
+        if travel == 0 {
+            // Only the window changed (hiding turned on or off while
+            // floating): the glass stays where it is.
+            self.place();
+            return;
+        }
         self.move_window(span);
         if let Some(shadow) = &self.shadow {
             shadow.hide();
@@ -804,8 +890,6 @@ impl DockController {
         self.moving = Some((token, to));
         self.clipped = None;
         self.apply_reach();
-        let travel =
-            span.outer_offset(&from.glass, self.edge) - span.outer_offset(&to.glass, self.edge);
         self.publish(&to, span, travel);
         let app = self.app.clone();
         tauri::async_runtime::spawn(async move {
@@ -858,6 +942,15 @@ impl DockController {
         #[cfg(all(windows, feature = "bench"))]
         if crate::bench::no_clip() {
             return Clip::Whole;
+        }
+        if self.autohide.hidden() && !matches!(self.slide, Slide::Out(_)) {
+            let window = self.window_for(placed);
+            return Clip::Parts(vec![edge_strip(
+                window.width(),
+                window.height(),
+                self.edge,
+                STRIP_PX,
+            )]);
         }
         if self.moving.is_some() || self.raised.lifted {
             return Clip::Whole;
@@ -920,6 +1013,7 @@ impl DockController {
                 move_px: travel,
                 window_width_px: px(window.width()),
                 window_height_px: px(window.height()),
+                hidden: self.autohide.hidden(),
             },
         );
     }
@@ -974,7 +1068,8 @@ impl DockController {
     }
 
     /// The shadow shows with the dock, below it, except behind full-screen
-    /// apps, in high contrast and while the glass is moving.
+    /// apps, in high contrast, while the glass is moving and while it is
+    /// hidden or sliding.
     fn show_shadow(&self) {
         let Some(shadow) = &self.shadow else {
             return;
@@ -983,11 +1078,188 @@ impl DockController {
             && !self.shadow_deferred
             && !self.fullscreen
             && self.moving.is_none()
+            && !self.autohide.hidden()
+            && self.slide == Slide::Still
             && !theme::high_contrast()
         {
             shadow.show_below(self.hwnd);
         } else {
             shadow.hide();
+        }
+    }
+}
+
+/// Auto-hide: the dock slides away and back
+/// ([`kaleo_core::autohide`] decides when).
+impl DockController {
+    /// Whether the window takes the pointer at the screen point `x`, `y`.
+    fn takes_pointer_at(&self, x: i32, y: i32) -> bool {
+        let Some(placed) = self.placed else {
+            return false;
+        };
+        let window = self.window_for(&placed);
+        match self.hit(&placed) {
+            Clip::Whole => window.contains(x, y),
+            Clip::Parts(parts) => parts
+                .iter()
+                .any(|part| part.offset(window.left, window.top).contains(x, y)),
+        }
+    }
+
+    /// Tells auto-hide what happened and does what it answers.
+    fn auto_hide(&mut self, event: Event) {
+        if matches!(event, Event::PointerEntered | Event::PointerLeft) {
+            // A hold after the pointer comes and goes is a new one.
+            self.holding = None;
+        }
+        match self.autohide.step(event) {
+            Action::None => {}
+            Action::ArmReveal(timer) => self.arm(timer, false),
+            Action::ArmHide(timer) => self.arm(timer, true),
+            Action::Reveal(then) => {
+                let why = match event {
+                    Event::RestCheck { .. } => "edge rest",
+                    Event::Shortcut => "shortcut",
+                    _ => "setting",
+                };
+                info!("dock: revealed ({why})");
+                self.slide(false);
+                if let Some(timer) = then {
+                    self.arm(timer, true);
+                }
+            }
+            Action::Hide => self.slide(true),
+        }
+    }
+
+    /// Arms a one-shot check: the hide check (`hide`) or the reveal's rest
+    /// at the edge. Nothing else wakes while the dock is hidden.
+    fn arm(&self, timer: Timer, hide: bool) {
+        let app = self.app.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(timer.after).await;
+            let _ = app.run_on_main_thread(move || {
+                with_dock(|dock| {
+                    if hide {
+                        dock.hide_check(timer.token);
+                    } else {
+                        dock.rest_check(timer.token);
+                    }
+                });
+            });
+        });
+    }
+
+    /// The pointer arrived at the edge a moment ago: is it still there?
+    fn rest_check(&mut self, token: u64) {
+        let (x, y) = kaleo_core::win::popup::pointer();
+        let at_edge = self
+            .placed
+            .is_some_and(|placed| self.window_for(&placed).contains(x, y));
+        self.auto_hide(Event::RestCheck { token, at_edge });
+    }
+
+    /// The pointer left a moment ago: hide, unless it is back or something
+    /// holds the dock.
+    fn hide_check(&mut self, token: u64) {
+        if !self.autohide.hide_pending(token) {
+            return;
+        }
+        let (x, y) = kaleo_core::win::popup::pointer();
+        let over_dock = self.takes_pointer_at(x, y);
+        let hold = self.hold();
+        if let Some(what) = hold
+            && self.holding != hold
+        {
+            info!("dock: hide held ({what})");
+        }
+        self.holding = hold;
+        self.auto_hide(Event::HideCheck {
+            token,
+            over_dock,
+            held: hold.is_some(),
+        });
+    }
+
+    /// What keeps the dock on screen now, if anything: something opened
+    /// from it, a drag, a gap move, or the keyboard in it.
+    fn hold(&self) -> Option<&'static str> {
+        if crate::menu::showing() {
+            Some("menu")
+        } else if crate::preview::showing() {
+            Some("previews")
+        } else if crate::flyout::current().is_some() {
+            Some("flyout")
+        } else if crate::panel::current().is_some() {
+            Some("panel")
+        } else if self.raised.lifted {
+            Some("drag")
+        } else if self.moving.is_some() {
+            Some("move")
+        } else if self.in_front() {
+            Some("keyboard")
+        } else {
+            None
+        }
+    }
+
+    /// The dock has the keyboard (its shortcut brought it to the front; a
+    /// click never does).
+    fn in_front(&self) -> bool {
+        // SAFETY: takes nothing; only reads which window is in front.
+        let front = unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() };
+        front == self.hwnd
+    }
+
+    /// Starts sliding the glass out past the screen edge (`hidden`) or back
+    /// in. Out, the window keeps its clip until the glass is gone; in, it
+    /// gets it back first, so the glass is seen as it comes.
+    fn slide(&mut self, hidden: bool) {
+        self.slide_count += 1;
+        let token = self.slide_count;
+        self.slide = if hidden {
+            self.holding = None;
+            Slide::Out(token)
+        } else {
+            Slide::In(token)
+        };
+        self.apply_reach();
+        self.show_shadow();
+        if self.moving.is_none()
+            && let Some(placed) = self.placed
+        {
+            self.publish(&placed, self.window_for(&placed), 0);
+        }
+        let app = self.app.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(SLIDE_TIMEOUT).await;
+            let _ = app.run_on_main_thread(move || {
+                with_dock(|dock| dock.end_slide(hidden, Some(token)));
+            });
+        });
+    }
+
+    /// Ends the slide out (`hidden`) or in, when the UI says so (`token`
+    /// `None`) or its timeout `token` runs out: hidden, only the strip at
+    /// the edge is left; back in, the shadow returns.
+    fn end_slide(&mut self, hidden: bool, token: Option<u64>) {
+        let current = match self.slide {
+            Slide::Out(current) if hidden => current,
+            Slide::In(current) if !hidden => current,
+            _ => return,
+        };
+        if token.is_some_and(|token| token != current) {
+            return;
+        }
+        if token.is_some() {
+            warn!(hidden, "the dock UI did not finish its slide in time");
+        }
+        self.slide = Slide::Still;
+        if hidden {
+            self.apply_reach();
+            info!("dock: hidden");
+        } else {
+            self.show_shadow();
         }
     }
 }

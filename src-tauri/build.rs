@@ -8,6 +8,7 @@ const COMMANDS: &[&str] = &[
     "dock_pressed",
     "dock_ready",
     "dock_settled",
+    "dock_slid",
     "drag_app",
     "drag_outside",
     "drag_started",

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { DockPlacement } from "../ipc/core";
-import { glassStyle, moveFrom, overreach } from "./glassLayout";
+import { glassStyle, hiddenStyle, hiddenTransform, moveFrom, overreach } from "./glassLayout";
 
 const base: DockPlacement = {
   edge: "bottom",
@@ -12,6 +12,7 @@ const base: DockPlacement = {
   movePx: 0,
   windowWidthPx: 1856,
   windowHeightPx: 86,
+  hidden: false,
 };
 
 describe("glassStyle", () => {
@@ -90,5 +91,32 @@ describe("moveFrom", () => {
     expect(moveFrom({ ...base, edge: "top", movePx: 15 }, 1.25)).toBe("translateY(12px)");
     expect(moveFrom({ ...base, edge: "left", movePx: 12 }, 1)).toBe("translateX(12px)");
     expect(moveFrom({ ...base, edge: "right", movePx: 12 }, 1)).toBe("translateX(-12px)");
+  });
+});
+
+describe("hiddenTransform", () => {
+  it("slides the glass past the screen edge by its depth and its gap", () => {
+    // A floating M dock at 125%: 78 px of glass, 25 px of gap, 82.4 CSS px.
+    const floating = { ...base, reserve: false, glassPx: 78, gapPx: 25 };
+    expect(hiddenTransform(floating, 1.25)).toBe("translateY(82.4px)");
+    expect(hiddenTransform({ ...floating, edge: "top" }, 1.25)).toBe("translateY(-82.4px)");
+    expect(hiddenTransform({ ...floating, edge: "left" }, 1.25)).toBe("translateX(-82.4px)");
+    expect(hiddenTransform({ ...floating, edge: "right" }, 1.25)).toBe("translateX(82.4px)");
+  });
+});
+
+describe("hiddenStyle", () => {
+  it("adds nothing while the dock is shown", () => {
+    expect(hiddenStyle(base, 1, false)).toEqual({});
+    expect(hiddenStyle(base, 1, true)).toEqual({});
+  });
+
+  it("keeps the hidden glass past the edge, letting the pointer through to the band", () => {
+    const hidden = { ...base, hidden: true, gapPx: 20 };
+    expect(hiddenStyle(hidden, 1, false)).toEqual({ transform: "translateY(82px)", pointerEvents: "none" });
+  });
+
+  it("fades the hidden glass where it is with reduced motion", () => {
+    expect(hiddenStyle({ ...base, hidden: true }, 1, true)).toEqual({ opacity: 0, pointerEvents: "none" });
   });
 });
