@@ -35,6 +35,7 @@ pub mod ram;
 pub mod recycle_bin;
 pub mod rehide;
 pub mod screen;
+pub mod sensor;
 pub mod shadow;
 pub mod shell_calls;
 pub mod shell_window;

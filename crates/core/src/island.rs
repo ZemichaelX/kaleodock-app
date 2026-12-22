@@ -1,0 +1,361 @@
+//! The Island's pointer (docs/island-hover.md; Figma "Island 2.0"
+//! 729:74138). The Island's window is larger than the Island: its page
+//! draws the surface and the shadow around it, and the surface grows when
+//! the pointer rests on it. Whatever the mouse, a finger or a pen does
+//! beside the surface, in that window, must reach the window behind, as
+//! the user did it.
+//!
+//! So the Island's own window never takes the pointer at all: it is
+//! click-through for good. A [`Sensor`] takes the pointer instead: a small
+//! window that draws nothing, shaped exactly like the visible surface and
+//! never larger, on a thread of its own. It tells what the pointer does on
+//! the surface ([`Input`]) and the page acts on it. Beside the surface
+//! there is nothing of ours to take anything: no hook, no guard, nothing
+//! to let go of in time, whatever the page or the app's own thread is
+//! doing.
+//!
+//! This file is the rule for the sensor's shape, with no Windows in it,
+//! so it is tested on any OS. `src-tauri/src/island.rs` applies it.
+
+use crate::appbar::Rect;
+
+/// A mouse button.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Button {
+    Left,
+    Right,
+    Middle,
+}
+
+/// What the pointer did on the surface, in screen pixels. `touch`: it was
+/// a finger or a pen, which does not rest on the surface as a mouse does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Input {
+    /// The pointer is on the surface, here.
+    Move { at: (i32, i32), touch: bool },
+    /// The pointer left the surface.
+    Leave,
+    Press {
+        button: Button,
+        at: (i32, i32),
+        touch: bool,
+    },
+    Release {
+        button: Button,
+        at: (i32, i32),
+        touch: bool,
+    },
+    /// The wheel turned: `delta` in Windows' units (120 a notch, positive
+    /// away from the user or to the right).
+    Wheel {
+        at: (i32, i32),
+        delta: i32,
+        horizontal: bool,
+    },
+}
+
+/// Takes the pointer on the Island's surface and tells what it does there.
+/// The app gives the Island one. Neither call waits on the sensor: each
+/// leaves its word for the sensor's own thread to take up.
+pub trait Sensor {
+    /// The Island's window is at `frame` on screen (`behind` is its
+    /// handle). Nothing is covered until the next `cover`.
+    fn place(&mut self, frame: Rect, behind: isize);
+    /// Take the pointer on `parts` (screen pixels) and nowhere else, in
+    /// place of any covered before. None: nowhere.
+    fn cover(&mut self, parts: &[Rect]);
+}
+
+/// What the sensor covers: what the page says the pointer may be taken
+/// on, while the window shows. The page gives only what is on screen now
+/// and stays (src/island/shape.ts `covered`): while the surface is on its
+/// way from one shape to another, what it draws now and will still draw
+/// at the end, so never more than the visible surface.
+#[derive(Debug, Default)]
+pub struct Surface {
+    /// The window is on screen.
+    shown: bool,
+    /// What the page says to cover, in screen pixels.
+    covered: Vec<Rect>,
+}
+
+impl Surface {
+    /// The page's word: the pointer may be taken on `parts` (screen
+    /// pixels; none while nothing shows).
+    pub fn shape(&mut self, parts: Vec<Rect>) -> &[Rect] {
+        self.covered = parts;
+        self.cover()
+    }
+
+    /// The window was shown or hidden. Hidden, nothing is covered; what
+    /// the page says it draws meanwhile is kept for when it shows again.
+    pub fn shown(&mut self, shown: bool) -> &[Rect] {
+        self.shown = shown;
+        self.cover()
+    }
+
+    /// The page left (it reloads, or went blank), or the window moved: it
+    /// draws no surface there until it says so again.
+    pub fn reset(&mut self) -> &[Rect] {
+        self.covered.clear();
+        self.cover()
+    }
+
+    /// What the sensor covers now.
+    #[must_use]
+    pub fn cover(&self) -> &[Rect] {
+        if self.shown { &self.covered } else { &[] }
+    }
+}
+
+/// The surface's `parts` as spans across the screen: each run of parts
+/// that touch or overlap from left to right, as (left, right). One span is
+/// one capsule; two are a split, with the gap between them. For the log:
+/// CI aims by it (scripts/ci/island-pointer.ps1).
+#[must_use]
+pub fn spans(parts: &[Rect]) -> Vec<(i32, i32)> {
+    let mut edges: Vec<(i32, i32)> = parts.iter().map(|part| (part.left, part.right)).collect();
+    edges.sort_unstable();
+    let mut spans: Vec<(i32, i32)> = Vec::new();
+    for (left, right) in edges {
+        match spans.last_mut() {
+            Some(last) if left <= last.1 => last.1 = last.1.max(right),
+            _ => spans.push((left, right)),
+        }
+    }
+    spans
+}
+
+/// Whether a mouse message was made by Windows from a finger or a pen,
+/// from the message's extra information. Windows marks such messages: the
+/// top 24 bits say "from touch or pen".
+#[must_use]
+pub fn from_finger_or_pen(extra: isize) -> bool {
+    // Only the low 32 bits carry the mark.
+    const SIGNATURE: isize = 0xFF51_5700;
+    const MASK: isize = 0xFFFF_FF00;
+    extra & MASK == SIGNATURE
+}
+
+/// One part of the Island's surface as the page gives it: physical pixels
+/// from the top left of the Island's window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Part {
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
+}
+
+/// The page's `parts` on screen, for a window whose top left is at
+/// (`left`, `top`) and that is `width` x `height`: each part moved there
+/// and cut to the window, and a part that is empty or wholly outside left
+/// out. A page can never make the sensor watch beyond its own window.
+#[must_use]
+pub fn on_screen(parts: &[Part], left: i32, top: i32, width: i32, height: i32) -> Vec<Rect> {
+    let window = Rect {
+        left,
+        top,
+        right: left.saturating_add(width),
+        bottom: top.saturating_add(height),
+    };
+    parts
+        .iter()
+        .filter_map(|part| {
+            let rect = Rect {
+                left: left.saturating_add(part.x),
+                top: top.saturating_add(part.y),
+                right: left.saturating_add(part.x).saturating_add(part.width),
+                bottom: top.saturating_add(part.y).saturating_add(part.height),
+            };
+            rect.intersection(&window)
+        })
+        .collect()
+}
+
+/// A meeting link is at most this long: longer is not a link anyone sent.
+const LINK_MAX: usize = 2048;
+
+/// `link` if it is a link the Island's Join may open: an `https://` web
+/// address with a host, in one piece. The link comes from the user's own
+/// calendar, but it is handed to the shell, which would also run a file
+/// or a program: only a web address ever gets there.
+#[must_use]
+pub fn meeting_link(link: &str) -> Option<&str> {
+    let rest = link.strip_prefix("https://")?;
+    let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let plain = link.len() <= LINK_MAX
+        && link.chars().all(|c| {
+            c.is_ascii_graphic() && !matches!(c, '"' | '<' | '>' | '\\' | '^' | '`' | '|')
+        });
+    let named = !host.is_empty()
+        && host
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':'))
+        && host
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_alphanumeric());
+    (plain && named).then_some(link)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_plain_https_address_is_opened() {
+        for link in [
+            "https://meet.example.com/abc-defg-hij",
+            "https://teams.example.com/l/meetup-join/19%3ameeting?context=%7b%22Tid%22%7d",
+            "https://example.zoom.us:443/j/123?pwd=a.b_c",
+        ] {
+            assert_eq!(meeting_link(link), Some(link));
+        }
+        for link in [
+            "",
+            "https://",
+            "http://meet.example.com/abc",
+            "HTTPS://meet.example.com/abc",
+            "file:///C:/Windows/System32/calc.exe",
+            "C:\\Windows\\System32\\calc.exe",
+            "ms-settings:privacy",
+            "https:///C:/calc.exe",
+            "https://user@evil.example/abc",
+            "https://meet.example.com/a b",
+            "https://meet.example.com/\"& calc",
+            "https://meet.example.com/a\nb",
+            "https://-bad.example/x",
+            " https://meet.example.com/abc",
+        ] {
+            assert_eq!(meeting_link(link), None, "{link:?}");
+        }
+        let long = format!("https://meet.example.com/{}", "a".repeat(LINK_MAX));
+        assert_eq!(meeting_link(&long), None);
+    }
+
+    fn rect(left: i32, top: i32, right: i32, bottom: i32) -> Rect {
+        Rect {
+            left,
+            top,
+            right,
+            bottom,
+        }
+    }
+
+    fn pill() -> Vec<Rect> {
+        vec![rect(900, 16, 1100, 60)]
+    }
+
+    #[test]
+    fn nothing_is_covered_while_the_window_is_hidden() {
+        let mut surface = Surface::default();
+        assert!(surface.cover().is_empty());
+        // The page has a surface, but the window is hidden.
+        assert!(surface.shape(pill()).is_empty());
+        // Shown: what the page said.
+        assert_eq!(surface.shown(true), pill());
+        // The hover level, then nothing live any more.
+        let hover = vec![rect(810, 16, 1190, 124)];
+        assert_eq!(surface.shape(hover.clone()), hover);
+        assert!(surface.shape(Vec::new()).is_empty());
+    }
+
+    #[test]
+    fn hiding_the_window_or_losing_the_page_covers_nothing() {
+        let mut surface = Surface::default();
+        surface.shown(true);
+        surface.shape(pill());
+        // A full-screen app came to the front.
+        assert!(surface.shown(false).is_empty());
+        // Back: the page draws what it drew.
+        assert_eq!(surface.shown(true), pill());
+        // The page reloads.
+        assert!(surface.reset().is_empty());
+        assert_eq!(surface.shape(pill()), pill());
+    }
+
+    #[test]
+    fn a_finger_and_a_pen_are_told_from_a_mouse() {
+        // A mouse: no extra information, or an app's own.
+        assert!(!from_finger_or_pen(0));
+        assert!(!from_finger_or_pen(0x1234_5678));
+        // A finger (bit 7 set) and a pen (bit 7 clear), any contact id.
+        assert!(from_finger_or_pen(0xFF51_5780));
+        assert!(from_finger_or_pen(0xFF51_57FF));
+        assert!(from_finger_or_pen(0xFF51_5700));
+        assert!(from_finger_or_pen(0xFF51_5701));
+        // Close, but not the mark.
+        assert!(!from_finger_or_pen(0xFF51_5800));
+        assert!(!from_finger_or_pen(0x0051_5780));
+    }
+
+    #[test]
+    fn a_split_surface_is_two_spans_with_the_gap_between() {
+        assert!(spans(&[]).is_empty());
+        // One capsule, cut into rows.
+        let one = [
+            rect(904, 16, 1096, 18),
+            rect(900, 18, 1100, 58),
+            rect(904, 58, 1096, 60),
+        ];
+        assert_eq!(spans(&one), vec![(900, 1100)]);
+        // Two, six pixels apart, given in any order.
+        let two = [
+            rect(1006, 16, 1200, 60),
+            rect(804, 18, 996, 58),
+            rect(800, 20, 1000, 56),
+            rect(1010, 18, 1196, 58),
+        ];
+        assert_eq!(spans(&two), vec![(800, 1000), (1006, 1200)]);
+        // Parts that only touch are one span.
+        assert_eq!(
+            spans(&[rect(0, 0, 10, 4), rect(10, 0, 20, 4)]),
+            vec![(0, 20)]
+        );
+    }
+
+    #[test]
+    fn parts_land_on_screen_and_never_leave_the_window() {
+        let parts = [
+            Part {
+                x: 139,
+                y: 0,
+                width: 202,
+                height: 44,
+            },
+            // Reaches past the window's right edge.
+            Part {
+                x: 400,
+                y: 10,
+                width: 200,
+                height: 20,
+            },
+            // Wholly outside, and empty.
+            Part {
+                x: 600,
+                y: 0,
+                width: 10,
+                height: 10,
+            },
+            Part {
+                x: 10,
+                y: 10,
+                width: 0,
+                height: 10,
+            },
+        ];
+        assert_eq!(
+            on_screen(&parts, 720, 16, 480, 160),
+            vec![rect(859, 16, 1061, 60), rect(1120, 26, 1200, 46)]
+        );
+        // Values no window has don't overflow.
+        let wild = [Part {
+            x: i32::MAX,
+            y: i32::MIN,
+            width: i32::MAX,
+            height: i32::MAX,
+        }];
+        assert!(on_screen(&wild, 720, 16, 480, 160).is_empty());
+    }
+}

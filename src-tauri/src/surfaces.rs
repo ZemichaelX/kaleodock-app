@@ -94,6 +94,20 @@ pub fn builder<'a, R: Runtime, M: Manager<R>>(
     title: &str,
 ) -> WebviewWindowBuilder<'a, R, M> {
     let label = label.into();
+    let args = crate::dock::browser_args();
+    let data = crate::dock::webview_data_dir();
+    // Every web view shares one browser process, which takes one set of
+    // options and one data folder; a second set while the first process
+    // lives is refused. So what each window asks for is said, to tell a
+    // refusal for that from one for the folder or for rights.
+    info!(
+        label = %label,
+        args,
+        data = %data.display(),
+        language = "not set",
+        exe = %std::env::current_exe().map_or_else(|_| "unknown".into(), |exe| exe.display().to_string()),
+        "surfaces: a web view is asked for"
+    );
     NEXT_LABEL.with(|next| next.borrow_mut().clone_from(&label));
     WebviewWindowBuilder::new(manager, label, WebviewUrl::App(page.into()))
         .title(title)
@@ -108,8 +122,8 @@ pub fn builder<'a, R: Runtime, M: Manager<R>>(
         .focused(false)
         .visible(false)
         .theme(Some(crate::tone::window_theme()))
-        .data_directory(crate::dock::webview_data_dir())
-        .additional_browser_args(&crate::dock::browser_args())
+        .data_directory(data)
+        .additional_browser_args(&args)
 }
 
 /// Builds the window and makes it frameless. Returns it with its handle.
@@ -139,7 +153,15 @@ pub fn build<R: Runtime, M: Manager<R>>(
     }
     drop(now);
     BUILDING.fetch_sub(1, Ordering::SeqCst);
-    let window = built?;
+    let window = match built {
+        Ok(window) => window,
+        Err(err) => {
+            // The window asked for in the line before this one. The error
+            // carries Windows' own code (an HRESULT) where it has one.
+            warn!(%err, ms, "surfaces: the web view was not made");
+            return Err(err);
+        }
+    };
     // On the UI thread, so a slow one is a stall: logged to tell a slow
     // web view start (runner CPU, other web views starting) from a nested one.
     info!(label = window.label(), ms, "surfaces: web view built");

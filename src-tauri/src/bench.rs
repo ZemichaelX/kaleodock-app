@@ -100,6 +100,12 @@ pub struct Scenario {
     /// later whatever the memory; [`SHOW_EVENT`] acts as if the app showed
     /// the dock again. CI's `recycle.ps1` sets them.
     pub recycle_now: bool,
+    /// `island-hang`: [`ISLAND_HANG_EVENT`] makes the Island's page hang
+    /// for half a minute, and [`ISLAND_FREEZE_EVENT`] makes the app's own
+    /// thread sleep for five seconds. CI then checks a press beside the
+    /// Island's surface still reaches the window behind
+    /// (scripts/ci/island-pointer.ps1).
+    pub island_hang: bool,
     /// `recycle-at-threshold[=MB]`: once a minute, recycle the page process
     /// whenever it has grown this many bytes past where it settled (the
     /// rule's 20 MB if no number is given), whether or not anyone can see
@@ -125,6 +131,13 @@ pub const RECYCLE_EVENT: windows::core::PCWSTR = w!("Local\\KaleoBenchRecycle");
 pub const UNLOCK_EVENT: windows::core::PCWSTR = w!("Local\\KaleoBenchUnlock");
 pub const HIDDEN_IDLE_EVENT: windows::core::PCWSTR = w!("Local\\KaleoBenchHiddenIdle");
 pub const SHOW_EVENT: windows::core::PCWSTR = w!("Local\\KaleoBenchShow");
+/// The named event `island-hang` waits on: the Island's page hangs for
+/// half a minute (its script runs a loop), as a page that has stopped
+/// answering does.
+pub const ISLAND_HANG_EVENT: windows::core::PCWSTR = w!("Local\\KaleoBenchIslandHang");
+/// The other named event `island-hang` waits on: the app's own thread
+/// sleeps for five seconds, as one that has stalled does.
+pub const ISLAND_FREEZE_EVENT: windows::core::PCWSTR = w!("Local\\KaleoBenchIslandFreeze");
 /// The named events `suspend-cue` waits on.
 pub const SUSPEND_EVENT: windows::core::PCWSTR = w!("Local\\KaleoBenchSuspend");
 pub const RESUME_EVENT: windows::core::PCWSTR = w!("Local\\KaleoBenchResume");
@@ -169,6 +182,7 @@ pub fn parse(spec: &str) -> Scenario {
             None if part == "page-stats" => scenario.page_stats = true,
             None if part == "quiet-auto" => scenario.quiet_auto = true,
             None if part == "recycle-now" => scenario.recycle_now = true,
+            None if part == "island-hang" => scenario.island_hang = true,
             None if part == "recycle-on-lock" => scenario.recycle_on_lock = true,
             None if part == "suspend-cue" => scenario.suspend_cue = true,
             None if part == "recycle-at-threshold" => {
@@ -347,6 +361,9 @@ pub fn start(app: &AppHandle) {
     }
     if scenario.recycle_now {
         listen_for_recycle(app);
+    }
+    if scenario.island_hang {
+        listen_for_island_hang(app);
     }
     if scenario.suspend_cue {
         listen_for_suspend(app);
@@ -598,6 +615,52 @@ fn log_processes(app: &AppHandle) {
             warn!(%err, "bench: no WebView2 page list");
         }
     });
+}
+
+/// Waits in the kernel for CI to set [`ISLAND_HANG_EVENT`] or
+/// [`ISLAND_FREEZE_EVENT`], until the app ends.
+fn listen_for_island_hang(app: &AppHandle) {
+    use windows::Win32::Foundation::{HANDLE, WAIT_OBJECT_0};
+    use windows::Win32::System::Threading::{CreateEventW, INFINITE, WaitForMultipleObjects};
+
+    // SAFETY: auto-reset events with static names; they live as long as
+    // the process (never closed: the thread below waits on them until the
+    // end).
+    let (Ok(hang), Ok(freeze)) = (
+        unsafe { CreateEventW(None, false, false, ISLAND_HANG_EVENT) },
+        unsafe { CreateEventW(None, false, false, ISLAND_FREEZE_EVENT) },
+    ) else {
+        warn!("bench: no Island events");
+        return;
+    };
+    let handles = [hang.0 as isize, freeze.0 as isize];
+    let app = app.clone();
+    let spawned = std::thread::Builder::new()
+        .name("bench-island".into())
+        .spawn(move || {
+            let events = handles.map(|handle| HANDLE(handle as *mut _));
+            loop {
+                // SAFETY: the handles stay open for the process's life.
+                let woke = unsafe { WaitForMultipleObjects(&events, false, INFINITE) };
+                let handle = app.clone();
+                // The Island's window is the main thread's, and the freeze
+                // is that thread's own.
+                let told = if woke == WAIT_OBJECT_0 {
+                    app.run_on_main_thread(move || crate::island::bench_hang(&handle))
+                } else if woke.0 == WAIT_OBJECT_0.0 + 1 {
+                    app.run_on_main_thread(crate::island::bench_freeze)
+                } else {
+                    warn!("bench: the Island events failed");
+                    return;
+                };
+                if let Err(err) = told {
+                    warn!(%err, "bench: the Island was not told");
+                }
+            }
+        });
+    if let Err(err) = spawned {
+        warn!(%err, "bench: no Island thread");
+    }
 }
 
 /// Waits in the kernel for CI to set [`RECYCLE_EVENT`], [`UNLOCK_EVENT`],
@@ -1002,7 +1065,7 @@ mod tests {
         assert_eq!(parse(""), Scenario::default());
         assert_eq!(
             parse(
-                "webviews=3, memory-normal,widgets-normal,renderer-limit,limit-only,native,hover-probe,no-shadow,no-apps,no-flyout,no-tray-icons,no-clip,freeze,processes,storm-events,storm-invoke,page-stats,quiet-auto,recycle-now,recycle-at-threshold,recycle-on-lock,suspend-cue"
+                "webviews=3, memory-normal,widgets-normal,renderer-limit,limit-only,native,hover-probe,no-shadow,no-apps,no-flyout,no-tray-icons,no-clip,freeze,processes,storm-events,storm-invoke,page-stats,quiet-auto,recycle-now,island-hang,recycle-at-threshold,recycle-on-lock,suspend-cue"
             ),
             Scenario {
                 extra_webviews: 3,
@@ -1025,6 +1088,7 @@ mod tests {
                 page_stats: true,
                 quiet_auto: true,
                 recycle_now: true,
+                island_hang: true,
                 recycle_at: Some(kaleo_core::recycle::RECYCLE_ABOVE),
                 recycle_on_lock: true,
                 suspend_cue: true,

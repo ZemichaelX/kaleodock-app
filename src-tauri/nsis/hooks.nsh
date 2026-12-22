@@ -30,14 +30,55 @@
   !insertmacro KALEO_STOP_AND_RESTORE_TASKBAR
 !macroend
 
+; Whether this installer runs elevated, from its own token (TokenElevation):
+; $0 is 1 if it does, 0 if not. The account type is not enough: with
+; Windows' account control off an administrator's programs are all
+; elevated. $1 to $4 are kept as they were.
+!macro KALEO_IS_ELEVATED
+  Push $1
+  Push $2
+  Push $3
+  Push $4
+  StrCpy $0 0
+  System::Call 'kernel32::GetCurrentProcess() p .r1'
+  System::Call 'advapi32::OpenProcessToken(p r1, i 0x0008, *p .r2) i .r3' ; TOKEN_QUERY
+  ${If} $3 <> 0
+    System::Call 'advapi32::GetTokenInformation(p r2, i 20, *i .r4, i 4, *i .r1) i .r3' ; TokenElevation
+    ${If} $3 <> 0
+    ${AndIf} $4 <> 0
+      StrCpy $0 1
+    ${EndIf}
+    System::Call 'kernel32::CloseHandle(p r2)'
+  ${EndIf}
+  Pop $4
+  Pop $3
+  Pop $2
+  Pop $1
+!macroend
+
 !macro NSIS_HOOK_POSTINSTALL
   ; Create the WebView2 profile now, in a hidden window that touches nothing
   ; else, so the first start is as quick as every later one. It gives up by
   ; itself after 30 s. The status line says what is happening, so the page
   ; never looks stuck.
-  DetailPrint "$(kaleoGettingReady)"
-  nsExec::Exec '"$INSTDIR\kaleo-dock.exe" --warm-up'
-  Pop $0
+  ;
+  ; Not if the installer was run as administrator: nothing of Kaleo's runs
+  ; elevated, and the profile is never made by an elevated program. The
+  ; first start warms up instead (a slower first start, once). One line in
+  ; install.log, beside the program, says so; an install that is not
+  ; elevated leaves no such file.
+  Delete "$INSTDIR\install.log"
+  !insertmacro KALEO_IS_ELEVATED
+  ${If} $0 = 1
+    DetailPrint "$(kaleoWarmUpSkipped)"
+    FileOpen $0 "$INSTDIR\install.log" w
+    FileWrite $0 "warm-up skipped: the installer is elevated; the first start warms up instead$\r$\n"
+    FileClose $0
+  ${Else}
+    DetailPrint "$(kaleoGettingReady)"
+    nsExec::Exec '"$INSTDIR\kaleo-dock.exe" --warm-up'
+    Pop $0
+  ${EndIf}
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL
@@ -56,6 +97,8 @@
     nsExec::Exec '"$INSTDIR\kaleo-watchdog.exe" --forget-accounts'
     Pop $0
   ${EndIf}
+  ; The installer's one line, if it left one.
+  Delete "$INSTDIR\install.log"
   ; A copy a rollback couldn't finish.
   Delete "$INSTDIR\kaleo-dock.back"
   Delete "$INSTDIR\kaleo-watchdog.back"

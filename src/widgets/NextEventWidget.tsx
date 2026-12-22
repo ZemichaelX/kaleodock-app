@@ -229,7 +229,10 @@ export function AddCalendar({
   );
 }
 
-/** The heading: opens the link form, to change or remove the calendar. */
+/**
+ * The heading: opens the link form, to change or remove the calendar. The
+ * chip stands beside the button: inside it, Narrator would not read it.
+ */
 function Head({
   size,
   onChange,
@@ -239,7 +242,7 @@ function Head({
   onChange: () => void;
   children?: ReactNode;
 }) {
-  return (
+  const change = (
     <button
       type="button"
       className="kd-agenda-head kd-agenda-change"
@@ -248,8 +251,14 @@ function Head({
     >
       <Icon name="calendar-clock" size={16} />
       <span className="kd-w-label">{size === "S" ? "Next" : "Next event"}</span>
-      {children}
     </button>
+  );
+  if (!children) return change;
+  return (
+    <div className="kd-agenda-head">
+      {change}
+      {children}
+    </div>
   );
 }
 

@@ -10,7 +10,9 @@
 #
 # Each build starts the dock:
 #   fresh  as after a first install: no settings and no WebView2 profile,
-#          then the installer (which warms the profile);
+#          then the installer, which warms the profile (where the runner's
+#          installer is elevated and so skips the warm-up, the same
+#          warm-up is run by hand: Invoke-WarmUpIfSkipped);
 #   cold   with no WebView2 profile at all, so the web view takes seconds
 #          to load its page (the owner's first start took 3.6 s);
 #   warm   an ordinary start.
@@ -120,6 +122,7 @@ try {
     Note "## $Name"
     Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
     $dock = Find-InstalledDock
+    Note "After each install the WebView2 profile is warmed by $(Invoke-WarmUpIfSkipped $dock)."
     Wait-TaskbarUp 'the taskbar before the runs'
     $bare = Get-BareDesktop
     Note "Strip watched: the bottom $stripH px of a $screenW x $screenH screen. A grab with the taskbar down and less than $([KaleoCi.FirstStart]::MinShown * 100)% of the settled dock shown is a gap."
@@ -134,6 +137,7 @@ try {
         if ($kind -eq 'fresh') {
             Get-ChildItem $script:DataDir -ErrorAction SilentlyContinue | Where-Object Name -ne 'logs' | Remove-Item -Recurse -Force
             Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+            [void](Invoke-WarmUpIfSkipped $dock)
         }
         if ($kind -eq 'cold') { Remove-Item -Recurse -Force (Join-Path $script:DataDir 'WebView2') -ErrorAction SilentlyContinue }
         Wait-TaskbarUp "the taskbar before run $n"

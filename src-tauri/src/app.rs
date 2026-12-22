@@ -316,6 +316,71 @@ fn warm_up() -> ExitCode {
     }
 }
 
+/// Starts the Island and gives it its pointer sensor. The Island's window
+/// never takes the pointer; the sensor takes it on the visible surface
+/// only, and the page is told what the pointer did there. Its panel hears
+/// when it loses the keyboard.
+#[cfg(windows)]
+fn start_island(app: &tauri::AppHandle) {
+    crate::island::start(app);
+    // The Island's window never takes the pointer. The sensor does, on
+    // the visible surface only, from a thread of its own, and the page is
+    // told what the pointer did there.
+    let sensor = kaleo_core::win::sensor::PointerSensor::start(crate::island::pointer_input);
+    match sensor {
+        Ok(sensor) => crate::island::watch_pointer(Box::new(sensor), |app, input| {
+            let told = tauri_specta::Event::emit_to(
+                &crate::ipc::IslandInput::from(input),
+                app,
+                crate::island::LABEL,
+            );
+            if let Err(err) = told {
+                tracing::warn!(%err, "island: the page was not told what the pointer did");
+            }
+        }),
+        Err(err) => {
+            tracing::warn!(%err, "island: no pointer sensor, so the Island only shows");
+        }
+    }
+    // A click elsewhere while the panel has the keyboard closes it.
+    crate::island::watch_panel(|app| {
+        let told =
+            tauri_specta::Event::emit_to(&crate::ipc::IslandPanelClosed, app, crate::island::LABEL);
+        if let Err(err) = told {
+            tracing::warn!(%err, "island: the page was not told its panel lost the keyboard");
+        }
+    });
+}
+
+/// What the user is told when Kaleo could not start. The taskbar is only
+/// hidden once the dock has drawn, so it is as it was.
+const COULD_NOT_START: &str =
+    "Kaleo Dock couldn't start. Your taskbar is unchanged. Details are in the log.";
+
+/// Kaleo could not start: without this the user who started it would see
+/// nothing happen. One plain Windows message box (no web view, since that
+/// is what failed) with OK, and the same in the log. The measurement
+/// build, which runs with nobody there to press OK, only logs it.
+fn say_it_could_not_start() {
+    tracing::error!("{COULD_NOT_START}");
+    #[cfg(all(windows, not(feature = "bench")))]
+    {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            MB_ICONERROR, MB_OK, MB_SETFOREGROUND, MessageBoxW,
+        };
+        use windows::core::{HSTRING, w};
+        // SAFETY: plain strings that outlive the call; no owner window.
+        unsafe {
+            MessageBoxW(
+                None,
+                &HSTRING::from(COULD_NOT_START),
+                w!("Kaleo Dock"),
+                MB_OK | MB_ICONERROR | MB_SETFOREGROUND,
+            );
+        }
+    }
+}
+
 fn build_and_run(
     taskbar: &SharedTaskbar,
     dock_settings: DockSettings,
@@ -376,9 +441,21 @@ fn build_and_run(
             crate::now_playing::attach(app.handle());
             crate::local::sleep::recover();
             crate::widgets::start(app.handle(), widgets);
-            crate::island::start(app.handle());
+            start_island(app.handle());
             crate::calendar::start(app.handle());
-            dock::start(app.handle(), setup_taskbar, dock_settings, watchdog)?;
+            if let Err(err) = dock::start(app.handle(), setup_taskbar, dock_settings, watchdog) {
+                // No dock, after two tries. Windows' taskbar must not be
+                // left hidden behind nothing, and a failed start is not a
+                // crash: Kaleo ends the way a quit does, which hands the
+                // taskbar back, and says why.
+                tracing::error!(
+                    %err,
+                    "dock: its web view could not be made, twice; the taskbar stays and Kaleo ends"
+                );
+                say_it_could_not_start();
+                app.handle().exit(1);
+                return Ok(());
+            }
             startup::mark("setup_done");
             crate::shortcut::start(app.handle());
             crate::update::start(app.handle());

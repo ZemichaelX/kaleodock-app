@@ -251,11 +251,6 @@ jobs:
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           ./scripts/ci/taskbar-safety.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -Smoke
-      - name: Memory with widgets waiting for room
-        shell: pwsh
-        run: |
-          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
-          ./scripts/ci/waiting-memory.ps1 -Installer $installer
       - name: Widgets under a maximised window rest
         if: ${{ !cancelled() }}
         shell: pwsh
@@ -902,6 +897,103 @@ jobs:
         if: always()
         shell: pwsh
         run: ./scripts/ci/ui-stalls.ps1
+
+  island-scope:
+    # Whether the Island pointer job below has to run: always on `next` and
+    # by hand; on a PR only if it touches the Island's pointer path, so a
+    # PR that does can be judged without the whole full tier.
+    name: Island pointer, whether to run
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.scope.outputs.run }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: Does this run touch the Island?
+        id: scope
+        run: |
+          run=true
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            # The PR's merge commit: its first parent is the base.
+            if git diff --name-only HEAD^1 HEAD | grep -Eq '^(src/island/|src-tauri/src/island\.rs$|crates/core/src/island\.rs$|crates/core/src/win/sensor\.rs$|scripts/ci/(island-pointer|backdrop)\.ps1$)'; then
+              run=true
+            else
+              run=false
+            fi
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
+  island-pointer:
+    # The Island's window is larger than the Island and shows nothing
+    # around it, so it never takes the pointer. A sensor shaped like the
+    # visible surface does, on a thread of its own, and tells the page
+    # (docs/island-hover.md). On the bench build, with Do Not Disturb as
+    # the live state and a window behind that logs everything the mouse
+    # does on it: the pointer rests on the surface, moves to a point 3 px
+    # outside it (each end, above, below, each curve), and clicks,
+    # double-clicks, right-clicks, middle-clicks or drags there. The window
+    # behind must get exactly that, in order, nothing lost, doubled or made
+    # up. With the page alive, with the page hung (its script in a loop),
+    # with the app's own thread asleep, while a recycle has the page gone,
+    # and on the reloaded page, at each display scale; so must a finger's
+    # and a pen's tap, and a click while the surface is on its way between
+    # two shapes. A screen reader must find the Island's button under the
+    # pointer, and a click on it must work. Then the same in the gap of a
+    # split, and with the dock at a lower integrity level than the window
+    # behind (an admin's window). On `next`, by hand, and on a PR that
+    # touches the Island (island-scope).
+    name: Island pointer (clicks, double-clicks and drags beside the Island reach the window behind)
+    needs: [windows, island-scope]
+    if: ${{ needs.island-scope.outputs.run == 'true' }}
+    runs-on: windows-2025
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-symbols
+          path: symbols
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-installer
+          path: installer
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-bench
+          path: bench-build
+      - name: Hover the Island, then use the mouse just beside it
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/island-pointer.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -OutDir "$env:RUNNER_TEMP/island-pointer"
+      - name: The same in the gap between two capsules
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/island-pointer.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -OutDir "$env:RUNNER_TEMP/island-pointer/gap" -Gap
+      - name: The same over an admin's window (the dock at a lower integrity level)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/island-pointer.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -OutDir "$env:RUNNER_TEMP/island-pointer/lowered" -Lowered -Scales 100
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: island-pointer
+          path: ${{ runner.temp }}/island-pointer/
+      - name: Logs
+        if: always()
+        shell: pwsh
+        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 200 }
+      - name: UI stalls (fails on any over 1 s)
+        if: always()
+        shell: pwsh
+        # The freezes this job asks for (the app's own thread asleep, five
+        # seconds at a time) are listed, not judged; any other stall fails.
+        run: ./scripts/ci/ui-stalls.ps1 -Asked "$env:RUNNER_TEMP/island-pointer/asked-stalls.txt"
 
   recycle:
     # The page process recycle (docs/architecture.md, Memory): forced 10

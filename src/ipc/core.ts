@@ -15,6 +15,7 @@ import type { OnlineCore } from "../widgets/online/core";
 import { tauriOnlineCore } from "../widgets/online/tauri";
 import type { AgendaCore } from "../widgets/NextEventWidget";
 import type { IslandCore } from "../island/Island";
+import { physical } from "../island/shape";
 import type { IconDragCore } from "../tray/useIconDrag";
 import type {
   AlarmAnswer_Serialize,
@@ -1036,6 +1037,26 @@ export const tauriIslandCore: IslandCore = {
     events.islandShown.listen((event) => {
       listener(event.payload);
     }),
+  controls: {
+    surface: (parts, resting) =>
+      commands.islandHit(physical(parts, window.devicePixelRatio || 1), resting),
+    onInput: (listener) =>
+      events.islandInput.listen((event) => {
+        // The core speaks in the window's physical pixels.
+        const ratio = window.devicePixelRatio || 1;
+        listener({ ...event.payload, x: event.payload.x / ratio, y: event.payload.y / ratio });
+      }),
+    media: (button) => commands.pressMediaButton(button),
+    volume: (percent) => commands.setVolume(percent),
+    quietOff: () => commands.setQuiet(false),
+    quietOn: () => commands.setQuiet(true),
+    panel: (open) => commands.islandPanel(open),
+    onPanelClosed: (listener) =>
+      events.islandPanelClosed.listen(() => {
+        listener();
+      }),
+    open: (link) => commands.islandOpenLink(link),
+  },
 };
 
 /** The license window's core (src-tauri/src/license.rs). */
