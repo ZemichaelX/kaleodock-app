@@ -881,9 +881,16 @@ function Assert-TaskbarStaysOn([int]$Ms) {
     $sw = [Diagnostics.Stopwatch]::StartNew()
     while ($sw.ElapsedMilliseconds -lt $Ms) {
         $s = Get-TaskbarStatus $script:Watchdog
-        Assert ($s.primaryTaskbarVisible -eq $true -and $s.journal -eq 'missing') "the taskbar should stay, never hidden: $($s | ConvertTo-Json -Compress)"
+        # "restored" is a copy that just gave the taskbar back while its
+        # watchdog checks that it held (the trial ending while the dock ran);
+        # "present" would mean hidden.
+        Assert ($s.primaryTaskbarVisible -eq $true -and $s.journal -in @('missing', 'restored')) "the taskbar should stay, never hidden: $($s | ConvertTo-Json -Compress)"
         Start-Sleep -Milliseconds 250
     }
+    Wait-Until -TimeoutMs 15000 -What 'the watchdog verified the restore and removed its journal' -Condition {
+        $s = Get-TaskbarStatus $script:Watchdog
+        $s.primaryTaskbarVisible -eq $true -and $s.journal -eq 'missing'
+    } | Out-Null
 }
 function Assert-OnlyLicenseWindow([long]$Since) {
     Wait-Until -TimeoutMs 30000 -What 'the trial-over log line' -Condition {

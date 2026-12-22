@@ -337,11 +337,16 @@ fn build_and_run(
         RunEvent::ExitRequested { .. } => crate::begin_exit(),
         RunEvent::Exit => {
             crate::begin_exit();
+            // Each step is logged as it starts, so a quit that stalls names
+            // the step it stalled in (the hang detector is off by now).
+            info!("exit: peek");
             // Peek is a topmost window over everything: it goes first.
             crate::preview::end_peek_now();
+            info!("exit: the dock and its band");
             // The taskbar and the reserved band are handed back first, so a
             // new copy never sees our band or has its hide undone by us.
             dock::stop(handle);
+            info!("exit: the taskbar");
             // From the Explorer thread, waited for at most 3 s: a hung
             // Explorer can't hold the quit, and the watchdog puts the
             // taskbar back if this didn't.
@@ -356,6 +361,7 @@ fn build_and_run(
             );
             // Do Not Disturb's exit rule ran before the exit began (`quit`);
             // any other ending leaves it to the watchdog.
+            info!("exit: settings");
             crate::settings_write::finish();
             drop(instance.take());
             info!("stopped; a new copy can start");

@@ -128,6 +128,7 @@ fn quit<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
             .name("quit".into())
             .spawn(move || {
                 quiet::restore("quit");
+                tracing::info!("exit: asking the event loop to end");
                 handle.exit(0);
             });
         if spawned.is_ok() {
