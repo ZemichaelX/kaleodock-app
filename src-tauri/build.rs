@@ -23,6 +23,8 @@ fn main() {
         "read_battery",
         "read_keep_awake",
         "read_recycle_bin",
+        "read_now_playing",
+        "press_media_button",
         "open_recycle_bin",
         "empty_recycle_bin",
         "start_keep_awake",

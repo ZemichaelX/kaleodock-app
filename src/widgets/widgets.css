@@ -1596,3 +1596,196 @@
 .kd-wbtn[data-danger] {
   color: var(--kd-state-down);
 }
+
+/* Now playing (Figma 62:1548). S: cover and play or pause, then the track,
+   the app and artist, and a thin bar. M: cover beside the track, bar,
+   times and transport. L: large cover, track, bar, times, then the
+   speaker, transport and a balancing gap. */
+.kd-np {
+  display: flex;
+  height: 100%;
+  color: var(--kd-ink-secondary);
+}
+
+.kd-np-s {
+  flex-direction: column;
+  gap: 8px;
+}
+
+.kd-np-m {
+  align-items: center;
+  gap: 16px;
+}
+
+.kd-np-l {
+  flex-direction: column;
+  gap: 12px;
+}
+
+.kd-np-top {
+  display: flex;
+  flex: 1 0 0;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 0;
+}
+
+.kd-np-art {
+  flex: none;
+  border-radius: var(--kd-radius-inner);
+  object-fit: cover;
+}
+
+.kd-np-s .kd-np-art {
+  border-radius: var(--kd-radius-inner-s);
+}
+
+.kd-np-art-none {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--kd-fill-well);
+  color: var(--kd-ink-secondary);
+}
+
+.kd-np-text,
+.kd-np-names {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.kd-np-names {
+  flex: 1 0 0;
+  gap: 4px;
+}
+
+.kd-np-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--kd-ink-primary);
+}
+
+.kd-np-by {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.kd-np-by > .kd-w-label,
+.kd-np-names > .kd-w-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kd-np-app {
+  flex: none;
+  object-fit: contain;
+}
+
+.kd-np-side {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+  min-width: 0;
+  height: 100%;
+}
+
+.kd-np-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.kd-np-l .kd-np-heading {
+  align-items: center;
+}
+
+.kd-np-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.kd-np-m .kd-np-progress {
+  gap: 8px;
+}
+
+.kd-np-track {
+  position: relative;
+  display: block;
+  height: 4px;
+  overflow: hidden;
+  border-radius: var(--kd-radius-pill);
+  background: var(--kd-fill-track);
+}
+
+.kd-np-track > span {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--kd-radius-pill);
+  background: var(--kd-accent-mark);
+  transform-origin: left center;
+}
+
+.kd-np-times {
+  display: flex;
+  justify-content: space-between;
+  font-variant-numeric: tabular-nums;
+}
+
+.kd-np-transport {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.kd-np-l .kd-np-transport {
+  gap: 12px;
+}
+
+.kd-np-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.kd-np-speaker {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin: -4px;
+  padding: 0;
+  border: none;
+  border-radius: var(--kd-radius-pill);
+  background: none;
+  color: var(--kd-ink-secondary);
+}
+
+.kd-np-speaker:hover:not(:disabled) {
+  background: var(--kd-fill-well);
+}
+
+.kd-np-speaker:focus-visible {
+  outline: 2px solid var(--kd-accent-mark);
+  outline-offset: 1px;
+}
+
+.kd-np-balance {
+  width: 16px;
+  height: 16px;
+}
+
+/* Nothing playing: the words step back, the buttons are disabled. */
+.kd-np[data-quiet] .kd-np-title {
+  color: var(--kd-ink-secondary);
+}

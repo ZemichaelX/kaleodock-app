@@ -1,0 +1,226 @@
+//! Now playing (Figma 62:1548): what plays in the app Windows calls
+//! current, from Windows' media session, on a thread of its own. The thread
+//! starts with the first Now playing widget and then only wakes when
+//! Windows says something changed (a track, play or pause, a seek, another
+//! app): no polling. The widget moves the progress bar between reports.
+
+use std::sync::mpsc::{self, Receiver, Sender, SyncSender, TryRecvError};
+use std::sync::{Arc, OnceLock};
+use std::time::Duration;
+
+use kaleo_core::media::{Playing, Track, source_label};
+use kaleo_core::win::apps::shell;
+use kaleo_core::win::media::Media;
+use tauri::AppHandle;
+use tauri_specta::Event;
+use tracing::{debug, info, warn};
+use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
+
+use crate::apps::base64;
+use crate::ipc::{NowPlayingChanged, NowPlayingView};
+
+/// The app's icon beside the artist, made at twice its largest size (20).
+const ICON_PX: u32 = 40;
+/// Covers read for one track before giving up: apps often send the cover
+/// a moment after the title.
+const ART_TRIES: u8 = 3;
+/// How long a read waits for the thread's first reading.
+const FIRST_READ: Duration = Duration::from_secs(2);
+/// Reports closer together than this are read once.
+const SETTLE: Duration = Duration::from_millis(40);
+
+enum Command {
+    /// Windows said something changed.
+    Wake,
+    Toggle,
+    Next,
+    Previous,
+    Read(SyncSender<Option<NowPlayingView>>),
+}
+
+static APP: OnceLock<AppHandle> = OnceLock::new();
+static THREAD: OnceLock<Sender<Command>> = OnceLock::new();
+
+/// The app, to tell the widgets window about changes.
+pub fn attach(app: &AppHandle) {
+    let _ = APP.set(app.clone());
+}
+
+fn send(command: Command) -> bool {
+    let thread = THREAD.get_or_init(|| {
+        let (tx, rx) = mpsc::channel();
+        let wake = tx.clone();
+        if let Err(err) = std::thread::Builder::new()
+            .name("now playing".into())
+            .spawn(move || run(&rx, wake))
+        {
+            warn!(%err, "now playing: no thread");
+        }
+        tx
+    });
+    thread.send(command).is_ok()
+}
+
+/// What is playing now, `None` for nothing. The first call starts the
+/// thread and waits for its first reading.
+pub fn read() -> Option<NowPlayingView> {
+    let (reply, answer) = mpsc::sync_channel(1);
+    if !send(Command::Read(reply)) {
+        return None;
+    }
+    answer.recv_timeout(FIRST_READ).ok().flatten()
+}
+
+pub fn toggle() {
+    send(Command::Toggle);
+}
+
+pub fn next() {
+    send(Command::Next);
+}
+
+pub fn previous() {
+    send(Command::Previous);
+}
+
+/// The thread's own state.
+#[derive(Default)]
+struct Reader {
+    view: Option<NowPlayingView>,
+    /// The cover, for this track, and how many times it was tried.
+    art: Option<(Track, Option<String>, u8)>,
+    /// Each source app's icon, read once.
+    icons: Vec<(String, Option<String>)>,
+}
+
+fn run(commands: &Receiver<Command>, wake: Sender<Command>) {
+    // SAFETY: plain call, once, on this thread's start; WinRT's waits want
+    // a multithreaded apartment.
+    let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+    let wake: kaleo_core::tray::Wake = Arc::new(move || {
+        let _ = wake.send(Command::Wake);
+    });
+    let media = Media::new(&wake)
+        .inspect_err(|err| warn!(%err, "now playing: Windows' media session is not available"))
+        .ok();
+    info!(available = media.is_some(), "now playing: started");
+    let mut reader = Reader::default();
+    reader.refresh(media.as_ref());
+    while let Ok(command) = commands.recv() {
+        match command {
+            Command::Wake => {
+                // Apps report in bursts (title, cover, timeline): read once.
+                std::thread::sleep(SETTLE);
+                let mut later = Vec::new();
+                loop {
+                    match commands.try_recv() {
+                        Ok(Command::Wake) => {}
+                        Ok(other) => later.push(other),
+                        Err(TryRecvError::Empty | TryRecvError::Disconnected) => break,
+                    }
+                }
+                if let Some(media) = &media {
+                    media.follow();
+                }
+                reader.refresh(media.as_ref());
+                for command in later {
+                    reader.handle(command, media.as_ref());
+                }
+            }
+            other => reader.handle(other, media.as_ref()),
+        }
+    }
+}
+
+impl Reader {
+    fn handle(&self, command: Command, media: Option<&Media>) {
+        match (command, media) {
+            (Command::Read(reply), _) => {
+                let _ = reply.send(self.view.clone());
+            }
+            (Command::Toggle, Some(media)) => media.toggle(),
+            (Command::Next, Some(media)) => media.next(),
+            (Command::Previous, Some(media)) => media.previous(),
+            _ => {}
+        }
+    }
+
+    /// Reads again and tells the widgets when anything changed.
+    fn refresh(&mut self, media: Option<&Media>) {
+        let now = media.and_then(Media::now);
+        let view = now.map(|playing| {
+            let art = self.art(media, &playing.track);
+            let icon = self.icon(&playing.track.source);
+            view_of(&playing, art, icon)
+        });
+        if view == self.view {
+            return;
+        }
+        debug!(
+            playing = view.as_ref().map(|view| view.playing),
+            "now playing: changed"
+        );
+        self.view.clone_from(&view);
+        if let Some(app) = APP.get()
+            && let Err(err) = NowPlayingChanged(view).emit_to(app, crate::widgets::LABEL)
+        {
+            warn!(%err, "now playing: the widgets were not told");
+        }
+    }
+
+    fn art(&mut self, media: Option<&Media>, track: &Track) -> Option<String> {
+        if let Some((known, art, tries)) = &mut self.art
+            && known == track
+        {
+            if art.is_none() && *tries < ART_TRIES {
+                *tries += 1;
+                *art = media
+                    .and_then(Media::art)
+                    .map(|(bytes, kind)| data_url(&kind, &bytes));
+            }
+            return art.clone();
+        }
+        let art = media
+            .and_then(Media::art)
+            .map(|(bytes, kind)| data_url(&kind, &bytes));
+        self.art = Some((track.clone(), art.clone(), 1));
+        art
+    }
+
+    fn icon(&mut self, source: &str) -> Option<String> {
+        if let Some((_, icon)) = self.icons.iter().find(|(known, _)| known == source) {
+            return icon.clone();
+        }
+        let icon = shell::icon_png(&[format!("shell:AppsFolder\\{source}")], ICON_PX)
+            .map(|png| data_url("image/png", &png));
+        self.icons.push((source.to_owned(), icon.clone()));
+        icon
+    }
+}
+
+fn data_url(kind: &str, bytes: &[u8]) -> String {
+    format!("data:{kind};base64,{}", base64(bytes))
+}
+
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "times well inside f64's whole numbers"
+)]
+fn view_of(playing: &Playing, art: Option<String>, icon: Option<String>) -> NowPlayingView {
+    NowPlayingView {
+        title: playing.track.title.clone(),
+        artist: playing.track.artist.clone(),
+        app: source_label(&playing.track.source),
+        app_icon: icon,
+        art,
+        playing: playing.playing,
+        controls: crate::ipc::MediaButtons {
+            previous: playing.controls.previous,
+            next: playing.controls.next,
+            toggle: playing.controls.toggle,
+        },
+        position_ms: playing.position_ms as f64,
+        duration_ms: playing.duration_ms as f64,
+        sampled_ms: playing.sampled_ms as f64,
+    }
+}

@@ -111,6 +111,12 @@ const USED = {
   folder: ["line", [16]],
   image: ["line", [16]],
   video: ["line", [16]],
+  // Now playing (Figma 62:1548): previous and next are media controls,
+  // solid; the music note (solid in the mapping) stands in for a missing
+  // cover.
+  previous: ["solid", [16]],
+  next: ["solid", [16]],
+  music: ["solid", [20, 24]],
 };
 
 // The Kitset stroke at each file size (design/kitset/README.md).
