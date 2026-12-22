@@ -569,7 +569,15 @@ ms=Z` with the old and new process ids, or `memory: recycle skipped
 (reason)`.
 
 Why it's invisible. It only starts behind the lock screen, a dark display,
-a full-screen app or a dock the app hid, with nothing open on the dock. If
+a full-screen app or a dock the app hid, with nothing open on the dock.
+The end, the reload and the reloaded dock page's first frame all happen
+while the dock is still out of sight: the recycle waits (10 s at most) for
+the page to report it drew and logs `memory: the reloaded dock page drew
+drawn_ms=N drawn_unseen=true`. The recycle job fails if any run says
+`drawn_unseen=false`, and its `real-lock` run locks and unlocks the
+session for real and checks every grab from the first one of the desktop.
+WebView2's own `TrySuspend` with the Low target is measured beside the
+recycle (`suspend-compare.ps1`). If
 the dock comes back in sight while the pages are blank, the recycle still
 finishes: the old process normally exits soon after the pages leave (the
 recycled line's `ms` says how soon), and the wait for it is cut to 1 s
@@ -593,8 +601,14 @@ it), each page loads again in a new one; one crash, told to every web view
 within 2 s, counts once. More than 3 crashes in 10 minutes, or WebView2's
 browser process ending (every web view goes with it), and the app quits
 through its usual exit, which puts the Windows taskbar back: a dock that
-can't stay drawn must never leave the user without a taskbar. Reports of
-the recycle's own ending are left to the recycle. Helper processes (GPU,
+can't stay drawn must never leave the user without a taskbar. The
+recycle's own ending never counts (`kaleo_core::page_crash::whose`): a
+report within a minute of the recycle ending the process is the
+recycle's if the pages haven't gone back yet or it carries the recycle's
+exit code (1); with another exit code after the pages went back, the page
+loads again, uncounted. Ten recycles in a row must never quit the app
+(the recycle job runs ten and fails on any crash line or a shown
+taskbar). Helper processes (GPU,
 utility) only log: WebView2 starts them again itself.
 
 CI (`recycle` job, `scripts/ci/recycle.ps1`, run twice): the bench
