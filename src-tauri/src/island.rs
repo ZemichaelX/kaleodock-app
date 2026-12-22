@@ -221,7 +221,7 @@ fn place(app: &AppHandle) {
         }
         resized
     });
-    cover();
+    cover(true);
     if resized == Some(true)
         && let Some(shown) = with(|state| state.shown)
         && let Err(err) = IslandShown(shown).emit_to(app, LABEL)
@@ -231,21 +231,22 @@ fn place(app: &AppHandle) {
 }
 
 /// Has the sensor cover what the page last said, where the window is now.
-fn cover() {
+/// `resting`: the surface is drawn where it rests, so its place is logged.
+fn cover(resting: bool) {
     with(|state| {
         let Some((left, top, width, height)) = state.frame else {
             return;
         };
         let on = on_screen(&state.parts, left, top, width, height);
-        // Where the surface is on screen, said when it changes (a new
-        // state or level, a split, a merge, each step of a morph): what CI
-        // aims by.
+        // Where the surface rests on screen, said when it changes (a new
+        // state or level, a split, a merge), not at each step of the way
+        // there: rare, and what CI aims by.
         let across = spans(&on);
         let rows = (
             on.iter().map(|part| part.top).min().unwrap_or(0),
             on.iter().map(|part| part.bottom).max().unwrap_or(0),
         );
-        if (across.as_slice(), rows) != (state.spans.as_slice(), state.rows) {
+        if resting && (across.as_slice(), rows) != (state.spans.as_slice(), state.rows) {
             info!(spans = ?across, top = rows.0, bottom = rows.1, "island: surface");
             state.spans = across;
             state.rows = rows;
@@ -316,14 +317,15 @@ pub fn pointer_input(input: Input) {
 
 /// The page's word: the pointer may be taken on `parts` (physical pixels
 /// from the window's top left; none while nothing shows). The page gives
-/// only what it draws now and will still draw once it has settled.
+/// only what it draws now and will still draw once it has settled;
+/// `resting` once it has.
 #[allow(
     dead_code,
     reason = "called by the island_hit command, which the lead adds (docs/island-hover.md)"
 )]
-pub fn hit(parts: Vec<Part>) {
+pub fn hit(parts: Vec<Part>, resting: bool) {
     with(|state| state.parts = parts);
-    cover();
+    cover(resting);
 }
 
 /// The measurement build makes the Island's page hang: its script runs a

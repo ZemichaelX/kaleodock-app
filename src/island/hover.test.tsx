@@ -254,6 +254,9 @@ describe("Island hover level", () => {
     run(600);
     expect(Math.max(...said.map(([cut]) => widest(cut)))).toBe(HOVER_MUSIC.width);
     expect(widest(said.at(-1)?.[0])).toBe(HOVER_MUSIC.width);
+    // Only then is it said to rest there.
+    expect(said.filter(([cut, resting]) => resting && widest(cut) > 42 && widest(cut) < HOVER_MUSIC.width)).toEqual([]);
+    expect(said.at(-1)?.[1]).toBe(true);
     // The pointer leaves: the pill at once, though it is still drawn large.
     away();
     act(() => {
@@ -270,7 +273,7 @@ describe("Island hover level", () => {
       await Promise.resolve();
     });
     rerender(<Island core={island} fixedNow={NOW} fixedMusic={null} />);
-    expect(buttons.surface).toHaveBeenLastCalledWith([]);
+    expect(buttons.surface).toHaveBeenLastCalledWith([], true);
   });
 
   it("Music: the buttons press the app's own, and one it doesn't take is off", async () => {

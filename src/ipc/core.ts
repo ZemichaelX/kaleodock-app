@@ -697,7 +697,8 @@ export const tauriIslandCore: IslandCore = {
       listener(event.payload);
     }),
   controls: {
-    surface: (parts) => commands.islandHit(physical(parts, window.devicePixelRatio || 1)),
+    surface: (parts, resting) =>
+      commands.islandHit(physical(parts, window.devicePixelRatio || 1), resting),
     onInput: (listener) =>
       events.islandInput.listen((event) => {
         // The core speaks in the window's physical pixels.

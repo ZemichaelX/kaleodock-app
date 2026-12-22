@@ -274,8 +274,9 @@ export const commands = {
 	 *  be taken (none while nothing shows): what it draws of its surface now
 	 *  and will still draw once it has settled. The sensor takes the pointer
 	 *  only there; everywhere else a click reaches what is under it.
+	 *  `resting`: the surface is drawn where it rests, not on its way.
 	 */
-	islandHit: (parts: PxRect[], options?: InvokeOptions) => __TAURI_INVOKE<void>("island_hit", { parts }, options),
+	islandHit: (parts: PxRect[], resting: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("island_hit", { parts, resting }, options),
 	/**
 	 *  The Island's full panel opened (`true`) or closed. Open, the Island
 	 *  takes the keyboard (Esc, the arrow keys, and a click elsewhere closes

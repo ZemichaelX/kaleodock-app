@@ -1557,9 +1557,10 @@ fn island_live(live: bool) {
 /// be taken (none while nothing shows): what it draws of its surface now
 /// and will still draw once it has settled. The sensor takes the pointer
 /// only there; everywhere else a click reaches what is under it.
+/// `resting`: the surface is drawn where it rests, not on its way.
 #[tauri::command]
 #[specta::specta]
-fn island_hit(parts: Vec<PxRect>) {
+fn island_hit(parts: Vec<PxRect>, resting: bool) {
     #[cfg(windows)]
     crate::island::hit(
         parts
@@ -1571,9 +1572,10 @@ fn island_hit(parts: Vec<PxRect>) {
                 height: part.height,
             })
             .collect(),
+        resting,
     );
     #[cfg(not(windows))]
-    drop(parts);
+    drop((parts, resting));
 }
 
 /// The Island's full panel opened (`true`) or closed. Open, the Island

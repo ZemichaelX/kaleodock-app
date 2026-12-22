@@ -144,9 +144,10 @@ export interface IslandInput {
 export interface IslandControls {
   /**
    * The parts of the window the pointer may be taken on (none: nothing
-   * shows): what is drawn of the surface now and stays.
+   * shows): what is drawn of the surface now and stays. `resting`: the
+   * surface is drawn where it rests, not on its way there.
    */
-  surface: (parts: Part[]) => Promise<void>;
+  surface: (parts: Part[], resting: boolean) => Promise<void>;
   /** What the pointer did on those parts. */
   onInput: (listener: (input: IslandInput) => void) => Promise<() => void>;
   media: (button: MediaButton) => Promise<void>;
@@ -945,6 +946,12 @@ export function Island({
       const target = state?.target ?? null;
       const moved = (cut: Part[], by: number) => cut.map((part) => ({ ...part, x: part.x + by }));
       let cut: Part[] = [];
+      let resting = true;
+      const ratio = window.devicePixelRatio || 1;
+      const name = (given: Part[]) =>
+        physical(given, ratio)
+          .map((part) => `${String(part.x)},${String(part.y)},${String(part.width)},${String(part.height)}`)
+          .join(";");
       if (state && target) {
         const second = state.secondTarget;
         const rest = [
@@ -968,14 +975,13 @@ export function Island({
             : []),
         ];
         cut = covered(now, rest);
+        // At rest, all of where it is going is drawn.
+        resting = name(cut) === name(rest);
       }
-      const ratio = window.devicePixelRatio || 1;
-      const key = `${String(ratio)}:${physical(cut, ratio)
-        .map((part) => `${String(part.x)},${String(part.y)},${String(part.width)},${String(part.height)}`)
-        .join(";")}`;
+      const key = `${String(ratio)}:${String(resting)}:${name(cut)}`;
       if (!again && key === said.current) return;
       said.current = key;
-      void controls?.surface(cut).catch(() => undefined);
+      void controls?.surface(cut, resting).catch(() => undefined);
     },
     [controls],
   );
