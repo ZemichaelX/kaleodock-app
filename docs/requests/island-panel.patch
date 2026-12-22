@@ -1,9 +1,9 @@
 diff --git a/src-tauri/build.rs b/src-tauri/build.rs
-index 2c7ca83..f576195 100644
+index 1964b95..4b7894f 100644
 --- a/src-tauri/build.rs
 +++ b/src-tauri/build.rs
-@@ -41,6 +41,7 @@ const COMMANDS: &[&str] = &[
-     "widgets_take_keyboard",
+@@ -44,6 +44,7 @@ const COMMANDS: &[&str] = &[
+     "hush",
      "island_live",
      "island_hit",
 +    "island_panel",
@@ -49,28 +49,39 @@ index 0000000..76769de
 +description = "Denies the island_panel command without any pre-configured scope."
 +commands.deny = ["island_panel"]
 diff --git a/src-tauri/src/app.rs b/src-tauri/src/app.rs
-index c02c4db..00d97be 100644
+index 53c4b8b..59455bb 100644
 --- a/src-tauri/src/app.rs
 +++ b/src-tauri/src/app.rs
-@@ -297,6 +297,13 @@ fn build_and_run(
-                     tracing::warn!(%err, "island: no pointer sensor, so the Island only shows");
-                 }
-             }
-+            crate::island::watch_panel(|app| {
-+                let told =
-+                    tauri_specta::Event::emit_to(&crate::ipc::IslandPanelClosed, app, crate::island::LABEL);
-+                if let Err(err) = told {
-+                    tracing::warn!(%err, "island: the page was not told its panel lost the keyboard");
-+                }
-+            });
-             crate::calendar::start(app.handle());
-             dock::start(app.handle(), setup_taskbar, dock_settings, watchdog)?;
-             startup::mark("setup_done");
+@@ -266,7 +266,8 @@ fn warm_up() -> ExitCode {
+ 
+ /// Starts the Island and gives it its pointer sensor: the Island's window
+ /// lets the pointer through, and the sensor watches its surface and hands
+-/// the pointer over when it arrives.
++/// the pointer over when it arrives. Its panel hears when it loses the
++/// keyboard.
+ #[cfg(windows)]
+ fn start_island(app: &tauri::AppHandle) {
+     crate::island::start(app);
+@@ -285,6 +286,14 @@ fn start_island(app: &tauri::AppHandle) {
+             tracing::warn!(%err, "island: no pointer sensor, so the Island only shows");
+         }
+     }
++    // A click elsewhere while the panel has the keyboard closes it.
++    crate::island::watch_panel(|app| {
++        let told =
++            tauri_specta::Event::emit_to(&crate::ipc::IslandPanelClosed, app, crate::island::LABEL);
++        if let Err(err) = told {
++            tracing::warn!(%err, "island: the page was not told its panel lost the keyboard");
++        }
++    });
+ }
+ 
+ fn build_and_run(
 diff --git a/src-tauri/src/ipc.rs b/src-tauri/src/ipc.rs
-index 3eaf68b..2ffd651 100644
+index 8d38eb0..3149676 100644
 --- a/src-tauri/src/ipc.rs
 +++ b/src-tauri/src/ipc.rs
-@@ -280,6 +280,11 @@ pub fn drag_escape<R: Runtime>(app: &AppHandle<R>) {
+@@ -283,6 +283,11 @@ pub fn drag_escape<R: Runtime>(app: &AppHandle<R>) {
  #[derive(Debug, Clone, Copy, Serialize, Deserialize, Type, Event)]
  pub struct IslandShown(pub bool);
  
@@ -82,7 +93,7 @@ index 3eaf68b..2ffd651 100644
  /// The pointer came onto the Island while its window let clicks through
  /// (`true`: with a tap or a click the page did not see). The window takes
  /// the pointer from here; the page says where it is with `islandHit`.
-@@ -1385,6 +1390,24 @@ fn island_hit(parts: Vec<PxRect>, inside: bool) {
+@@ -1408,6 +1413,24 @@ fn island_hit(parts: Vec<PxRect>, inside: bool) {
      let _ = (parts, inside);
  }
  
@@ -107,7 +118,7 @@ index 3eaf68b..2ffd651 100644
  /// The Island's Join: opens a meeting's link in the default browser or
  /// app. Only a plain `https://` address is opened.
  #[tauri::command]
-@@ -2803,6 +2826,7 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
+@@ -2883,6 +2906,7 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
          widgets_drawn,
          island_live,
          island_hit,
@@ -115,7 +126,7 @@ index 3eaf68b..2ffd651 100644
          island_open_link,
          read_minutes_to_full,
          move_widget,
-@@ -2858,6 +2882,7 @@ fn events() -> tauri_specta::Events {
+@@ -2957,6 +2981,7 @@ fn events() -> tauri_specta::Events {
          FocusApps,
          IslandShown,
          IslandPointer,
@@ -124,7 +135,7 @@ index 3eaf68b..2ffd651 100644
          KeysToDock,
          NowPlayingChanged,
 diff --git a/src/ipc/bindings.ts b/src/ipc/bindings.ts
-index 84c76b1..cfc49af 100644
+index b6eea1c..f2859db 100644
 --- a/src/ipc/bindings.ts
 +++ b/src/ipc/bindings.ts
 @@ -276,6 +276,13 @@ export const commands = {
@@ -141,7 +152,7 @@ index 84c76b1..cfc49af 100644
  	/**
  	 *  The Island's Join: opens a meeting's link in the default browser or
  	 *  app. Only a plain `https://` address is opened.
-@@ -417,6 +424,7 @@ export const events = {
+@@ -459,6 +466,7 @@ export const events = {
  	flyoutChanged: makeEvent<FlyoutChanged_Serialize, FlyoutChanged_Deserialize>("flyout-changed"),
  	focusApps: makeEvent<FocusApps, FocusApps>("focus-apps"),
  	iconDragged: makeEvent<IconDragged_Serialize, IconDragged_Deserialize>("icon-dragged"),
@@ -149,7 +160,7 @@ index 84c76b1..cfc49af 100644
  	islandPointer: makeEvent<IslandPointer, IslandPointer>("island-pointer"),
  	islandShown: makeEvent<IslandShown, IslandShown>("island-shown"),
  	keepAwakeChanged: makeEvent<KeepAwakeChanged_Serialize, KeepAwakeChanged_Deserialize>("keep-awake-changed"),
-@@ -1011,6 +1019,12 @@ export type IconSlot = {
+@@ -1058,6 +1066,12 @@ export type IconSlot = {
  /**  Where a mirrored icon can be dragged: the dock, or Hidden icons. */
  export type IconWindow = "dock" | "hidden";
  
@@ -163,10 +174,10 @@ index 84c76b1..cfc49af 100644
   *  The pointer came onto the Island while its window let clicks through
   *  (`true`: with a tap or a click the page did not see). The window takes
 diff --git a/src/ipc/core.ts b/src/ipc/core.ts
-index ce7e88d..b2036e0 100644
+index d3e3698..d6b6a69 100644
 --- a/src/ipc/core.ts
 +++ b/src/ipc/core.ts
-@@ -643,6 +643,12 @@ export const tauriIslandCore: IslandCore = {
+@@ -658,6 +658,12 @@ export const tauriIslandCore: IslandCore = {
      media: (button) => commands.pressMediaButton(button),
      volume: (percent) => commands.setVolume(percent),
      quietOff: () => commands.setQuiet(false),
