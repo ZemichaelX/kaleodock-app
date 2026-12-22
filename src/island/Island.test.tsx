@@ -1,8 +1,15 @@
 import { act, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { NowPlayingView } from "../ipc/bindings";
+import type { DockAppInfo, NowPlayingView, TrayView } from "../ipc/bindings";
 import { fresh, keyOf, start } from "../widgets/focus";
-import { Island, islandLabel, timerCaption, type IslandCore } from "./Island";
+import {
+  chooseKind,
+  Island,
+  islandLabel,
+  timerCaption,
+  type IslandCore,
+} from "./Island";
+import { chargeCaption } from "./sources";
 
 const NOW = Date.parse("2026-12-22T09:00:00Z");
 
@@ -27,6 +34,16 @@ function core(): IslandCore & { live: ReturnType<typeof vi.fn> } {
     },
     live: vi.fn(() => Promise.resolve()),
     onShown: vi.fn(() => Promise.resolve(() => undefined)),
+    tray: {
+      read: vi.fn(() => Promise.resolve(null)),
+      listen: vi.fn(() => Promise.resolve(() => undefined)),
+    },
+    apps: {
+      read: vi.fn(() => Promise.resolve([])),
+      listen: vi.fn(() => Promise.resolve(() => undefined)),
+      icon: vi.fn(() => Promise.resolve(null)),
+    },
+    minutesToFull: vi.fn(() => Promise.resolve(null)),
   };
 }
 
@@ -174,6 +191,155 @@ describe("Island", () => {
         "false",
       );
     });
+  });
+});
+
+function tray(plugged: boolean, quiet = false): TrayView {
+  return {
+    battery: { percent: 82, charging: plugged, plugged },
+    wifi: null,
+    sound: null,
+    clock: { locale: "en-GB", hour12: false, seconds: false },
+    quiet: { on: quiet, windows: true, pending: false },
+    order: [],
+  };
+}
+
+function app(key: string, name: string, windows: number): DockAppInfo {
+  return {
+    key,
+    name,
+    pinned: false,
+    active: false,
+    attention: false,
+    starting: false,
+    windows: Array.from({ length: windows }, (_, at) => ({
+      id: `${key}${String(at)}`,
+      title: name,
+      minimized: false,
+    })),
+  };
+}
+
+/** A core whose tray and apps the test sends by hand. */
+function feeding() {
+  const island = core();
+  const send: {
+    tray: ((value: TrayView | null) => void) | null;
+    apps: ((value: DockAppInfo[]) => void) | null;
+  } = {
+    tray: null,
+    apps: null,
+  };
+  island.tray.listen = vi.fn((listener: (value: TrayView | null) => void) => {
+    send.tray = listener;
+    return Promise.resolve(() => undefined);
+  });
+  island.apps.listen = vi.fn((listener: (value: DockAppInfo[]) => void) => {
+    send.apps = listener;
+    return Promise.resolve(() => undefined);
+  });
+  return { island, send };
+}
+
+describe("Island transients and Do Not Disturb", () => {
+  it("plugging in shows Charging for 6 s, then gives way", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.setSystemTime(NOW);
+    const { island, send } = feeding();
+    island.minutesToFull = vi.fn(() => Promise.resolve(48));
+    render(<Island core={island} fixedNow={NOW} fixedMusic={TRACK} />);
+    await act(async () => {
+      send.tray?.(tray(false));
+      await Promise.resolve();
+    });
+    expect(screen.getByRole("group").getAttribute("data-kind")).toBe("music");
+    await act(async () => {
+      send.tray?.(tray(true));
+      await Promise.resolve();
+    });
+    expect(screen.getByRole("group").getAttribute("data-kind")).toBe(
+      "charging",
+    );
+    expect(screen.getByText("82%")).toBeTruthy();
+    expect(screen.getByText("Full at 09:48")).toBeTruthy();
+    expect(screen.getByRole("group").getAttribute("aria-label")).toBe(
+      "Charging, 82%, full at 09:48",
+    );
+    act(() => {
+      vi.advanceTimersByTime(6000);
+    });
+    expect(screen.getByRole("group").getAttribute("data-kind")).toBe("music");
+    vi.useRealTimers();
+  });
+
+  it("already plugged in at start shows nothing", async () => {
+    const { island, send } = feeding();
+    render(<Island core={island} fixedNow={NOW} fixedMusic={null} />);
+    await act(async () => {
+      send.tray?.(tray(true));
+      await Promise.resolve();
+    });
+    expect(screen.getByRole("group").getAttribute("data-kind")).toBe("none");
+  });
+
+  it("an app's first window shows it launched, with its icon", async () => {
+    const { island, send } = feeding();
+    island.apps.icon = vi.fn(() =>
+      Promise.resolve("data:image/png;base64,AA=="),
+    );
+    render(<Island core={island} fixedNow={NOW} fixedMusic={null} />);
+    await act(async () => {
+      send.apps?.([app("notepad", "Notepad", 1)]);
+      await Promise.resolve();
+    });
+    expect(screen.getByRole("group").getAttribute("data-kind")).toBe("none");
+    await act(async () => {
+      send.apps?.([app("notepad", "Notepad", 2), app("discord", "Discord", 1)]);
+      await Promise.resolve();
+    });
+    expect(screen.getByRole("group").getAttribute("data-kind")).toBe(
+      "launched",
+    );
+    expect(screen.getByText("Discord")).toBeTruthy();
+    expect(screen.getByText("Launched")).toBeTruthy();
+    expect(
+      document.querySelector(".island-app-icon")?.getAttribute("src"),
+    ).toBe("data:image/png;base64,AA==");
+    expect(island.apps.icon).toHaveBeenCalledWith("discord");
+  });
+
+  it("Do Not Disturb stays while on, below everything else", async () => {
+    const { island, send } = feeding();
+    render(<Island core={island} fixedNow={NOW} fixedMusic={null} />);
+    await act(async () => {
+      send.tray?.(tray(false, true));
+      await Promise.resolve();
+    });
+    expect(screen.getByRole("group").getAttribute("data-kind")).toBe("quiet");
+    expect(screen.getByText("Do Not Disturb")).toBeTruthy();
+    expect(screen.getByText("Until you turn it off")).toBeTruthy();
+  });
+
+  it("chooses by the spec's priority", () => {
+    const charge = { percent: 50, minutesToFull: null, at: 2 };
+    const launch = { key: "a", name: "A", icon: null, at: 1 };
+    const none = {
+      charge: null,
+      launch: null,
+      timer: false,
+      music: false,
+      quiet: false,
+    };
+    expect(chooseKind(none)).toBeNull();
+    expect(chooseKind({ ...none, quiet: true, music: true })).toBe("music");
+    expect(chooseKind({ ...none, music: true, timer: true })).toBe("timer");
+    expect(chooseKind({ ...none, timer: true, launch })).toBe("launched");
+    expect(chooseKind({ ...none, charge, launch })).toBe("charging");
+    expect(chooseKind({ ...none, charge, launch: { ...launch, at: 3 } })).toBe(
+      "launched",
+    );
+    expect(chargeCaption(charge, null)).toBe("Charging");
   });
 });
 

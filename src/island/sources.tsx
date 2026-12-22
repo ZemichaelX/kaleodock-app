@@ -1,0 +1,252 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Icon } from "../design/Icon";
+import type { DockAppInfo, TrayView } from "../ipc/bindings";
+import { shortTimeFormatter } from "../tray/clock";
+
+// The Island's other live states (Figma "Island 2.0" Level=Compact): the
+// battery charging and an app launched, which show for a few seconds, and
+// Do Not Disturb, which stays while it is on. All of them come from events
+// the core already sends every page (the tray, the apps); nothing polls.
+
+/** How long the transient states show (docs/island-2.md, section 2). */
+export const CHARGING_MS = 6000;
+export const LAUNCHED_MS = 2500;
+
+export interface Charge {
+  percent: number;
+  /** Null until Windows knows the rate (a few seconds after plug-in). */
+  minutesToFull: number | null;
+  /** When it was plugged in (Date.now() ms). */
+  at: number;
+}
+
+export interface Launch {
+  key: string;
+  name: string;
+  /** The app's icon, a `data:` URL, once read. */
+  icon: string | null;
+  at: number;
+}
+
+export interface IslandSourcesCore {
+  tray: {
+    read: () => Promise<TrayView | null>;
+    listen: (listener: (tray: TrayView | null) => void) => Promise<() => void>;
+  };
+  apps: {
+    read: () => Promise<DockAppInfo[]>;
+    listen: (listener: (apps: DockAppInfo[]) => void) => Promise<() => void>;
+    /** One app's icon, a `data:` URL, or null. */
+    icon: (key: string) => Promise<string | null>;
+  };
+  minutesToFull: () => Promise<number | null>;
+}
+
+/**
+ * A value that shows for `ms`, then goes. The last one is kept, so its
+ * content can stay drawn while it fades out.
+ */
+function useTransient<T>(ms: number) {
+  const [state, setState] = useState<{ now: T | null; last: T | null }>({
+    now: null,
+    last: null,
+  });
+  const timer = useRef(0);
+  const show = useCallback(
+    (value: T) => {
+      window.clearTimeout(timer.current);
+      setState({ now: value, last: value });
+      timer.current = window.setTimeout(() => {
+        setState((was) => ({ now: null, last: was.last }));
+      }, ms);
+    },
+    [ms],
+  );
+  /** Changes the value showing (an icon or a time read late), not one gone. */
+  const update = useCallback((change: (value: T) => T) => {
+    setState((was) =>
+      was.now === null ? was : { now: change(was.now), last: change(was.now) },
+    );
+  }, []);
+  useEffect(
+    () => () => {
+      window.clearTimeout(timer.current);
+    },
+    [],
+  );
+  return { now: state.now, last: state.last, show, update };
+}
+
+/**
+ * Subscribes `listener` to `listen` and gives it `read`'s first answer,
+ * unless an event came first: the event is newer, and a late answer must
+ * not put an old state back (a plug-in would then never be seen).
+ */
+function useFeed<T>(
+  read: () => Promise<T>,
+  listen: (listener: (value: T) => void) => Promise<() => void>,
+  listener: (value: T) => void,
+) {
+  useEffect(() => {
+    let live = true;
+    let heard = false;
+    let stop: (() => void) | null = null;
+    void listen((value) => {
+      heard = true;
+      if (live) listener(value);
+    }).then((unlisten) => {
+      if (live) stop = unlisten;
+      else unlisten();
+    });
+    void read().then((value) => {
+      if (live && !heard) listener(value);
+    });
+    return () => {
+      live = false;
+      stop?.();
+    };
+  }, [read, listen, listener]);
+}
+
+/** The apps with a window open, by key. */
+function running(apps: readonly DockAppInfo[]): Map<string, DockAppInfo> {
+  return new Map(
+    apps.filter((app) => app.windows.length > 0).map((app) => [app.key, app]),
+  );
+}
+
+/**
+ * The tray (battery, Do Not Disturb, the clock's format), a plug-in shown
+ * for 6 s and an app's first window shown for 2.5 s. The first reading of
+ * each is where they start from: nothing shows for what was already so.
+ */
+export function useSources(core: IslandSourcesCore) {
+  const [tray, setTray] = useState<TrayView | null>(null);
+  const charge = useTransient<Charge>(CHARGING_MS);
+  const launch = useTransient<Launch>(LAUNCHED_MS);
+  const plugged = useRef<boolean | null>(null);
+  const open = useRef<Map<string, DockAppInfo> | null>(null);
+  const { show: showCharge, update: updateCharge } = charge;
+  const { show: showLaunch, update: updateLaunch } = launch;
+
+  const onTray = useCallback(
+    (next: TrayView | null) => {
+      setTray(next);
+      const battery = next?.battery ?? null;
+      const was = plugged.current;
+      plugged.current = battery ? battery.plugged : null;
+      if (battery?.plugged && was === false) {
+        showCharge({
+          percent: battery.percent,
+          minutesToFull: null,
+          at: Date.now(),
+        });
+        void core
+          .minutesToFull()
+          .then((minutes) => {
+            updateCharge((value) => ({ ...value, minutesToFull: minutes }));
+          })
+          .catch(() => undefined);
+      }
+    },
+    [core, showCharge, updateCharge],
+  );
+
+  const onApps = useCallback(
+    (apps: DockAppInfo[]) => {
+      const now = running(apps);
+      const was = open.current;
+      open.current = now;
+      if (was === null) return;
+      const started = [...now.values()]
+        .filter((app) => !was.has(app.key))
+        .at(-1);
+      if (!started) return;
+      showLaunch({
+        key: started.key,
+        name: started.name,
+        icon: null,
+        at: Date.now(),
+      });
+      void core.apps
+        .icon(started.key)
+        .then((icon) => {
+          updateLaunch((value) =>
+            value.key === started.key ? { ...value, icon } : value,
+          );
+        })
+        .catch(() => undefined);
+    },
+    [core, showLaunch, updateLaunch],
+  );
+
+  useFeed(core.tray.read, core.tray.listen, onTray);
+  useFeed(core.apps.read, core.apps.listen, onApps);
+
+  const quiet = tray?.quiet?.on === true && !tray.quiet.pending;
+  return { tray, charge, launch, quiet };
+}
+
+/** "Full at 23:10" in the user's clock format, or "Charging" while Windows doesn't know. */
+export function chargeCaption(charge: Charge, tray: TrayView | null): string {
+  if (charge.minutesToFull === null || !tray) return "Charging";
+  const full = new Date(charge.at + charge.minutesToFull * 60_000);
+  return `Full at ${shortTimeFormatter(tray.clock)(full)}`;
+}
+
+export function ChargingContent({
+  charge,
+  tray,
+}: {
+  charge: Charge;
+  tray: TrayView | null;
+}) {
+  return (
+    <>
+      <span className="island-badge">
+        <Icon name="battery-charging" size={20} />
+      </span>
+      <span className="island-text">
+        <span className="island-title island-figure">{`${String(charge.percent)}%`}</span>
+        <span className="island-caption">{chargeCaption(charge, tray)}</span>
+      </span>
+    </>
+  );
+}
+
+export function LaunchedContent({ launch }: { launch: Launch }) {
+  return (
+    <>
+      <span className="island-badge">
+        {launch.icon ? (
+          <img
+            className="island-app-icon"
+            src={launch.icon}
+            alt=""
+            draggable={false}
+          />
+        ) : (
+          <Icon name="monitor" size={20} />
+        )}
+      </span>
+      <span className="island-text">
+        <span className="island-title island-clamp">{launch.name}</span>
+        <span className="island-caption">Launched</span>
+      </span>
+    </>
+  );
+}
+
+export function QuietContent() {
+  return (
+    <>
+      <span className="island-badge">
+        <Icon name="bell-off" size={20} />
+      </span>
+      <span className="island-text">
+        <span className="island-title">Do Not Disturb</span>
+        <span className="island-caption">Until you turn it off</span>
+      </span>
+    </>
+  );
+}

@@ -172,3 +172,9 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+.island-app-icon {
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+}

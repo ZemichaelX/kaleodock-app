@@ -76,15 +76,19 @@ export function useListened<T>(
   useEffect(() => {
     if (fixed !== undefined) return undefined;
     let live = true;
+    // An event that came before the first read's answer is newer: the
+    // answer must not put the older value back.
+    let heard = false;
     let unlisten: (() => void) | null = null;
     void listen((next) => {
+      heard = true;
       if (live) setValue(next);
     }).then((stop) => {
       if (live) unlisten = stop;
       else stop();
     });
     void read().then((next) => {
-      if (live) setValue(next);
+      if (live && !heard) setValue(next);
     });
     return () => {
       live = false;

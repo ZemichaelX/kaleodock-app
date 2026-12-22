@@ -1,4 +1,4 @@
-import { act, fireEvent, render } from "@testing-library/react";
+import { act, fireEvent, render, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { NowPlayingView, SoundView } from "../ipc/bindings";
 import {
@@ -6,6 +6,7 @@ import {
   clock,
   positionAt,
   speaker,
+  useListened,
 } from "./NowPlayingWidget";
 import type { NowPlayingCore } from "./NowPlayingWidget";
 
@@ -201,5 +202,27 @@ describe("Now playing widget", () => {
       vi.advanceTimersByTime(5_000);
     });
     expect(getByText("1:14")).toBeTruthy();
+  });
+});
+
+describe("useListened", () => {
+  it("keeps an event that came before the first read's answer", async () => {
+    let send: ((value: string | null) => void) | null = null;
+    let answer: ((value: string | null) => void) | null = null;
+    const read = () =>
+      new Promise<string | null>((resolve) => {
+        answer = resolve;
+      });
+    const listen = (listener: (value: string | null) => void) => {
+      send = listener;
+      return Promise.resolve(() => undefined);
+    };
+    const { result } = renderHook(() => useListened(read, listen, undefined));
+    await act(async () => {
+      send?.("new track");
+      answer?.("old track");
+      await Promise.resolve();
+    });
+    expect(result.current).toBe("new track");
   });
 });
