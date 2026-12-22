@@ -752,6 +752,7 @@ mod tests {
     mod hand_over {
         use super::*;
         use std::os::unix::fs::PermissionsExt;
+        use std::sync::{Mutex, MutexGuard, PoisonError};
 
         const QUICK: Patience = Patience {
             install: Duration::from_secs(10),
@@ -760,23 +761,32 @@ mod tests {
             look: Duration::from_millis(10),
         };
 
+        /// One hand-over at a time. A script can't be run while any process
+        /// holds it open for writing, and a child forked by another test
+        /// holds every file this process has open until it execs: running
+        /// one then fails with "Text file busy", and moving the file aside
+        /// doesn't help, as it is the same file. These are the only tests
+        /// here that start processes on Linux, so in turn none can be
+        /// forked while another writes.
+        static ALONE: Mutex<()> = Mutex::new(());
+
         struct Pc {
             dir: tempfile::TempDir,
             updates: Updates,
+            _alone: MutexGuard<'static, ()>,
         }
 
         fn script(path: &Path, lines: &str) -> io::Result<()> {
-            // Written aside and moved: a file just open for writing can't
-            // be run while another test forks.
-            let aside = path.with_extension("new");
-            fs::write(&aside, format!("#!/bin/sh\n{lines}\n"))?;
-            fs::set_permissions(&aside, fs::Permissions::from_mode(0o755))?;
-            fs::rename(aside, path)
+            fs::write(path, format!("#!/bin/sh\n{lines}\n"))?;
+            fs::set_permissions(path, fs::Permissions::from_mode(0o755))
         }
 
         impl Pc {
             /// A PC on 0.1.0 whose update installs a dock that runs `new`.
             fn new(new: &str, installer_ends: &str) -> Result<Self, UpdateError> {
+                // A test that failed while it held it leaves nothing behind
+                // that the next one needs.
+                let alone = ALONE.lock().unwrap_or_else(PoisonError::into_inner);
                 let dir = tempfile::tempdir()?;
                 let program = dir.path().join("program");
                 let data = dir.path().join("data");
@@ -817,7 +827,11 @@ mod tests {
                         data.display(),
                     ),
                 )?;
-                Ok(Self { dir, updates })
+                Ok(Self {
+                    dir,
+                    updates,
+                    _alone: alone,
+                })
             }
 
             fn guard(&self) -> Outcome {
