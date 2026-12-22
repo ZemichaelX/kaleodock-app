@@ -1,5 +1,6 @@
 import type { WeatherHour, WidgetKind, WidgetsView } from "../ipc/bindings";
 import type { DockWidgetsCore, WidgetsCore } from "../ipc/core";
+import { sampleOnlineCore } from "../widgets/online/sample";
 
 /**
  * What the previews show: made-up readings, so browsing the library reads
@@ -190,6 +191,7 @@ const parts: Partial<WidgetsCore> = {
     remove: () => Promise.resolve(),
     takeKeyboard: nothing,
   },
+  online: sampleOnlineCore,
   local: {
     // Any city, somewhere in this PC's time zone, so the sun has a place.
     searchCities: (name) =>
@@ -231,5 +233,6 @@ export function sampleDock(
     nowPlaying: sampleCore.nowPlaying,
     weather: sampleCore.weather,
     local: sampleCore.local,
+    online: sampleCore.online,
   };
 }

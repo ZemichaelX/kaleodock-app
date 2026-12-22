@@ -11,6 +11,7 @@ import type { DockWidgetsCore } from "../ipc/core";
 import { load as loadFocus, save as saveFocus } from "../widgets/focus";
 import { load as loadWatch } from "../widgets/stopwatch";
 import { DockWidgets, dockClock, pinned } from "./DockWidgets";
+import { quietOnlineCore } from "../widgets/online/quiet";
 
 const cpu: CpuView = {
   percent: 24,
@@ -98,6 +99,7 @@ function fakeCore(dock: number[]) {
       press: vi.fn(),
     },
     weather: { read: vi.fn(() => Promise.resolve(weatherNow())) },
+    online: quietOnlineCore,
     local: {
       takeKeyboard: vi.fn(),
       searchCities: vi.fn(() => Promise.resolve([])),

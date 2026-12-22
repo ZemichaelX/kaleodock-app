@@ -1281,6 +1281,10 @@ pub enum WidgetKind {
     ColourCodes,
     Palette,
     ContrastChecker,
+    GithubStreak,
+    GithubPulls,
+    GithubChecks,
+    GithubStars,
 }
 
 impl From<kaleo_core::widgets::WidgetKind> for WidgetKind {
@@ -1325,6 +1329,10 @@ impl From<kaleo_core::widgets::WidgetKind> for WidgetKind {
             kaleo_core::widgets::WidgetKind::Palette => Self::Palette,
             kaleo_core::widgets::WidgetKind::ContrastChecker => Self::ContrastChecker,
             kaleo_core::widgets::WidgetKind::Stopwatch => Self::Stopwatch,
+            kaleo_core::widgets::WidgetKind::GithubStreak => Self::GithubStreak,
+            kaleo_core::widgets::WidgetKind::GithubPulls => Self::GithubPulls,
+            kaleo_core::widgets::WidgetKind::GithubChecks => Self::GithubChecks,
+            kaleo_core::widgets::WidgetKind::GithubStars => Self::GithubStars,
         }
     }
 }
@@ -2980,6 +2988,17 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         start_licensed,
         open_license_link,
         search_cities,
+        crate::online::github::github_account,
+        crate::online::github::github_connect,
+        crate::online::github::github_disconnect,
+        crate::online::github::github_open_code,
+        crate::online::github::github_open,
+        crate::online::github::github_back_online,
+        crate::online::github::github_streak,
+        crate::online::github::github_pulls,
+        crate::online::github::github_repos,
+        crate::online::github::github_checks,
+        crate::online::github::github_stars,
         widgets_take_keyboard,
         copy_text,
         set_rings,
@@ -3017,6 +3036,7 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
 fn events() -> tauri_specta::Events {
     collect_events![
         AgendaChanged,
+        crate::online::github::GithubAccountChanged,
         LicenseChanged,
         settings_window::SettingsChanged,
         update::UpdateChanged,

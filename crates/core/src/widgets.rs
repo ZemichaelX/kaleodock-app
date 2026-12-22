@@ -54,6 +54,11 @@ pub enum WidgetKind {
     ColourCodes,
     Palette,
     ContrastChecker,
+    // Online widgets (lane 3, `online::kinds`).
+    GithubStreak,
+    GithubPulls,
+    GithubChecks,
+    GithubStars,
 }
 
 impl WidgetKind {
@@ -100,6 +105,10 @@ impl WidgetKind {
             Self::ColourCodes => "Colour codes",
             Self::Palette => "Palette",
             Self::ContrastChecker => "Contrast checker",
+            Self::GithubStreak => "GitHub streak",
+            Self::GithubPulls => "GitHub PRs",
+            Self::GithubChecks => "GitHub CI",
+            Self::GithubStars => "GitHub stars",
         }
     }
 
@@ -108,45 +117,46 @@ impl WidgetKind {
     /// readings; the clock and battery are already the tray's.
     #[must_use]
     pub const fn docks(self) -> bool {
-        matches!(
-            self,
-            Self::Memory
-                | Self::Cpu
-                | Self::Stopwatch
-                | Self::NowPlaying
-                | Self::Focus
-                | Self::Weather
-                | Self::Timer
-                | Self::WorldClock
-                | Self::Calculator
-                | Self::UnitConverter
-                | Self::Clock
-                | Self::Alarm
-                | Self::Sun
-                | Self::TimeUntil
-                | Self::TimeZones
-                | Self::Trip
-                | Self::Todos
-                | Self::QuickNote
-                | Self::StickyNote
-                | Self::Holidays
-                | Self::BreakReminder
-                | Self::Water
-                | Self::StandUp
-                | Self::Breathing
-                | Self::EyeRest
-                | Self::JsonFormatter
-                | Self::Base64
-                | Self::Uuid
-                | Self::ColourPicker
-                | Self::ColourCodes
-                | Self::Palette
-                | Self::ContrastChecker
-        )
+        crate::online::kinds::docks(self)
+            || matches!(
+                self,
+                Self::Memory
+                    | Self::Cpu
+                    | Self::Stopwatch
+                    | Self::NowPlaying
+                    | Self::Focus
+                    | Self::Weather
+                    | Self::Timer
+                    | Self::WorldClock
+                    | Self::Calculator
+                    | Self::UnitConverter
+                    | Self::Clock
+                    | Self::Alarm
+                    | Self::Sun
+                    | Self::TimeUntil
+                    | Self::TimeZones
+                    | Self::Trip
+                    | Self::Todos
+                    | Self::QuickNote
+                    | Self::StickyNote
+                    | Self::Holidays
+                    | Self::BreakReminder
+                    | Self::Water
+                    | Self::StandUp
+                    | Self::Breathing
+                    | Self::EyeRest
+                    | Self::JsonFormatter
+                    | Self::Base64
+                    | Self::Uuid
+                    | Self::ColourPicker
+                    | Self::ColourCodes
+                    | Self::Palette
+                    | Self::ContrastChecker
+            )
     }
 
     /// Every kind, in the order menus list them.
-    pub const ALL: [Self; 39] = [
+    pub const ALL: [Self; 43] = [
         Self::Date,
         Self::AnalogClock,
         Self::WeekNumber,
@@ -186,6 +196,10 @@ impl WidgetKind {
         Self::ColourCodes,
         Self::Palette,
         Self::ContrastChecker,
+        Self::GithubStreak,
+        Self::GithubPulls,
+        Self::GithubChecks,
+        Self::GithubStars,
     ];
 }
 
@@ -596,7 +610,11 @@ mod tests {
             | WidgetKind::ColourPicker
             | WidgetKind::ColourCodes
             | WidgetKind::Palette
-            | WidgetKind::ContrastChecker => 39,
+            | WidgetKind::ContrastChecker
+            | WidgetKind::GithubStreak
+            | WidgetKind::GithubPulls
+            | WidgetKind::GithubChecks
+            | WidgetKind::GithubStars => 43,
         };
         assert_eq!(WidgetKind::ALL.len(), kinds(WidgetKind::Date));
         for (at, kind) in WidgetKind::ALL.iter().enumerate() {

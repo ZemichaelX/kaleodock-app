@@ -28,6 +28,7 @@ import { useReading } from "../widgets/useReading";
 const either = (a: boolean, b: boolean): boolean => a || b;
 import { degrees, current, loadPlace, sky } from "../widgets/weather";
 import { LocalTile, isLocal } from "../widgets/local/registry";
+import { OnlineTile, isOnline } from "../widgets/online/registry";
 import "./DockWidgets.css";
 
 /** A tile's rectangle in the dock window, in physical pixels. */
@@ -341,6 +342,17 @@ function KindTile({
         id={widget.id}
         calendar={calendar}
         core={core.local}
+        now={now}
+        frame={(tile) => <Tile id={widget.id} core={core} {...tile} />}
+      />
+    );
+  }
+  if (isOnline(widget.kind)) {
+    return (
+      <OnlineTile
+        kind={widget.kind}
+        id={widget.id}
+        core={core.online}
         now={now}
         frame={(tile) => <Tile id={widget.id} core={core} {...tile} />}
       />

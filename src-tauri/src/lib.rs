@@ -10,6 +10,7 @@ mod ipc;
 mod local;
 mod logging;
 mod memory;
+mod online;
 
 /// The dock window's label, here so the parts that also build on Linux
 /// (the memory levels) can name it.

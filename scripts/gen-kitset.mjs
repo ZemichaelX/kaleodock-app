@@ -151,9 +151,9 @@ const USED = {
   // The license window (Figma 640:46671): the key field, its errors, the
   // success mark, and the note on what the check sends (687:63742).
   key: ["line", [16]],
-  "close-circle": ["line", [16]],
+  "close-circle": ["line", [16, 20]],
   "alert-triangle": ["line", [16]],
-  "check-circle": ["line", [24]],
+  "check-circle": ["line", [16, 20, 24]],
   lock: ["line", [16]],
   link: ["line", [16]],
   // The local widgets (src/widgets/local).
@@ -181,6 +181,13 @@ const USED = {
   "person-standing": ["line", [16, 20]],
   refresh: ["line", [16]],
   water: ["line", [16, 20]],
+  // Online widgets (lane 3).
+  "pull-request": ["line", [16]],
+  chats: ["line", [16]],
+  branch: ["line", [16]],
+  star: ["line", [16, 20]],
+  trophy: ["line", [16]],
+  "plug-connect": ["line", [16]],
 };
 
 // The Kitset stroke at each file size (design/kitset/README.md).

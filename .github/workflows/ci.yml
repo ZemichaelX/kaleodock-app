@@ -21,6 +21,9 @@ permissions:
   contents: read
 
 env:
+  # The GitHub App's public client ID (a repository variable, not a secret).
+  # Without it the GitHub widgets say sign-in isn't set up in this build.
+  KALEO_GITHUB_CLIENT_ID: ${{ vars.KALEO_GITHUB_CLIENT_ID }}
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
   # Where the dock's hang detector finds the symbols of the build under test
