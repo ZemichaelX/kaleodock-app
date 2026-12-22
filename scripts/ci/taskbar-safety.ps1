@@ -925,8 +925,17 @@ Record 'The trial ends while the dock runs: the taskbar comes back, then the lic
     }
 }
 
+# A widget's connected account, as Windows Credential Manager holds it
+# (docs/decisions.md: "KaleoDock/" names, deleted on uninstall, kept on an
+# update). cmdkey lists only names, never secrets.
+function Set-TestAccount { cmdkey /generic:KaleoDock/ci/account /user:ci /pass:not-a-secret | Out-Null }
+function Test-TestAccount { [bool]((cmdkey /list:KaleoDock/ci/account | Out-String) -match 'KaleoDock/ci/account') }
+
 Record 'Uninstall while running restores the taskbar and keeps settings' {
+    Set-TestAccount
+    Assert (Test-TestAccount) 'the test account should be in Credential Manager'
     Test-UninstallWhileRunning '/S'
+    Assert (-not (Test-TestAccount)) 'uninstall should delete every KaleoDock/ entry in Credential Manager'
     Wait-Until -What 'WebView2 profile and logs removed' -Condition {
         -not (Test-Path (Join-Path $script:DataDir 'WebView2')) -and -not (Test-Path (Join-Path $script:DataDir 'logs'))
     } | Out-Null
@@ -936,7 +945,12 @@ Record 'Uninstall while running restores the taskbar and keeps settings' {
 Record 'Uninstall with "Also remove my settings" removes everything' {
     Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
     Assert ((Find-InstalledDock) -eq $dock) 'reinstalled in the same place'
+    # Installing over an installed copy is an update: accounts are kept.
+    Set-TestAccount
+    Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+    Assert (Test-TestAccount) 'installing over the top should keep KaleoDock/ entries in Credential Manager'
     Test-UninstallWhileRunning '/S /DELETEAPPDATA'
+    Assert (-not (Test-TestAccount)) 'uninstall should delete every KaleoDock/ entry in Credential Manager'
     Wait-Until -What 'data folder removed' -Condition { -not (Test-Path $script:DataDir) } | Out-Null
 }
 
