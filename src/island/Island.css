@@ -1,10 +1,20 @@
-/* The Island (Figma "Island 2.0" 729:74138, Level=Compact). The window is
-   480 x 104 DIP (src-tauri/src/island.rs); the 44 px pill sits at its top,
-   with room below for the glass shadow (0 12 32). */
+/* The Island (Figma "Island 2.0" 729:74138, Level=Compact, Hover and
+   Panel). The window is 480 x 440 DIP (src-tauri/src/island.rs,
+   src/island/shape.ts); the surface sits at its top centre, with room
+   below for the full panel and the glass shadow (0 12 32). */
 .island {
   position: fixed;
   inset: 0;
   overflow: hidden;
+}
+
+/* An opacity that reaches 1 would stop being a layer of its own, and the
+   page would be laid out again mid-move: these always are one. */
+.island-surface,
+.island-shadow,
+.island-ghost,
+.island-content {
+  will-change: opacity;
 }
 
 .island-surface {
@@ -13,9 +23,36 @@
   opacity: 0;
 }
 
-/* Two halves of one long pill, each clipped at the centre line: moved
-   apart by transform, they make a pill of any width with its rim and
-   shadow whole. The clip is horizontal only, so the shadow below shows. */
+/* The surface is four copies of one glass box, each showing a corner of
+   it. Two bands split it at its middle line; in each, two halves are
+   clipped at the centre line. The clips cut only between the copies, so
+   nothing outside them is lost, and none of them ever changes: the bands
+   meet on the split's top edge, and the page moves the split to the
+   middle line and the copies to their corners, by transform alone. */
+.island-split,
+.island-band,
+.island-shadow {
+  position: absolute;
+  inset: 0;
+}
+
+.island-split {
+  will-change: transform;
+}
+
+/* Each clip stops a quarter of a screen pixel short of the line
+   (--island-nudge, set by the page for the display's scale). A browser
+   rounds a clip's edge to whole pixels, outward or to the nearest, and a
+   line that is a hair off a whole pixel (175%, or a custom scale) would
+   otherwise put one row in both bands: a visible line. */
+.island-band[data-edge="top"] {
+  clip-path: inset(-512px -64px calc(100% + var(--island-nudge, 0.25px)) -64px);
+}
+
+.island-band[data-edge="bottom"] {
+  clip-path: inset(var(--island-nudge, 0.25px) -64px -512px -64px);
+}
+
 .island-half {
   position: absolute;
   top: 0;
@@ -33,14 +70,93 @@
   left: 240px;
 }
 
-.island-pill {
+.island-body,
+.island-shade {
   position: absolute;
   top: 0;
   left: 0;
   width: 480px;
-  height: 44px;
-  border-radius: 22px;
   will-change: transform;
+}
+
+/* 240: half the tallest surface and a corner (shape.ts, BODY). */
+.island-body {
+  height: 240px;
+  border-radius: 22px;
+}
+
+/* The rim's gradient (Glass/Rim: top, side at 45%, bottom) runs over the
+   surface's own height, not the copy's: from the top edge down in the top
+   copies, from the bottom edge up in the bottom ones. */
+.island-body[data-edge="top"]::before {
+  background: linear-gradient(
+    180deg,
+    var(--kd-rim-top),
+    var(--kd-rim-side) calc(var(--island-height, 44px) * 0.45),
+    var(--kd-rim-bottom) var(--island-height, 44px)
+  );
+}
+
+.island-body[data-edge="bottom"]::before {
+  background: linear-gradient(
+    0deg,
+    var(--kd-rim-bottom),
+    var(--kd-rim-side) calc(var(--island-height, 44px) * 0.55),
+    var(--kd-rim-top) var(--island-height, 44px)
+  );
+}
+
+/* The drop shadow of one resting height, drawn once at its own size and
+   radius. While the surface morphs, the two nearest are stretched to it
+   and cross-faded, so no shadow is ever drawn again mid-move. */
+.island-shadow {
+  opacity: 0;
+}
+
+.island-shade {
+  box-shadow: var(--kd-shadow-clear);
+  transform-origin: 0 0;
+}
+
+/* Reduced motion: the old shape, fading out under the new one. */
+.island-ghost {
+  position: absolute;
+  top: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Every content layer sits under one clip that follows the surface: four
+   boxes of the window's size, one in the other, each with one round
+   corner. The page moves each so that its round corner is the surface's,
+   and the layers back to where they were: transforms only, and no clip
+   ever changes. The corners are as round as the roundest surface (32), so
+   the clip is never outside a surface that is still on its way there. */
+.island-clip,
+.island-clip-hold {
+  position: absolute;
+  inset: 0;
+  will-change: transform;
+}
+
+.island-clip {
+  overflow: clip;
+}
+
+.island-clip[data-corner="bottom-right"] {
+  border-bottom-right-radius: 32px;
+}
+
+.island-clip[data-corner="top-left"] {
+  border-top-left-radius: 32px;
+}
+
+.island-clip[data-corner="top-right"] {
+  border-top-right-radius: 32px;
+}
+
+.island-clip[data-corner="bottom-left"] {
+  border-bottom-left-radius: 32px;
 }
 
 .island-content {
@@ -140,8 +256,10 @@
   animation-delay: -0.5s;
 }
 
-/* Only while the Island shows: nothing moves while it is hidden. */
-.island[data-shown="false"] .island-bars > i {
+/* Only while the Island shows them: nothing moves while it is hidden, or
+   under the hover level. */
+.island[data-shown="false"] .island-bars > i,
+.island[data-level="hover"] .island-bars > i {
   animation-play-state: paused;
 }
 
@@ -158,12 +276,6 @@
   color: var(--kd-ink-secondary);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .island-bars > i {
-    animation: none;
-  }
-}
-
 .island-status {
   position: absolute;
   width: 1px;
@@ -177,4 +289,535 @@
   width: 20px;
   height: 20px;
   object-fit: contain;
+}
+
+/* Level=Hover (728:113282 to 728:113315): a 64 px pill, 44 px badge, the
+   text and the state's controls, 12 apart, 10 from the edge. */
+.island-content[data-level="hover"] {
+  gap: 12px;
+  height: 64px;
+  padding: 10px;
+}
+
+/* The two that end in text (Charging 728:113289, App launched
+   728:113297) keep 22 px after it. */
+.island-content[data-level="hover"][data-kind="charging"],
+.island-content[data-level="hover"][data-kind="launched"] {
+  padding-right: 22px;
+}
+
+.island-badge-hover {
+  width: 44px;
+  height: 44px;
+  border-radius: 22px;
+}
+
+/* An app's own icon, 32 px in the badge's 44 (728:113290). */
+.island-app {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+}
+
+.island-app > img {
+  width: 32px;
+  height: 32px;
+  object-fit: contain;
+}
+
+/* Display/S: the timer's time (728:113272). */
+.island-display {
+  font-family: var(--kd-type-display-s-family);
+  font-weight: var(--kd-type-display-s-weight);
+  font-size: var(--kd-type-display-s-size);
+  line-height: var(--kd-type-display-s-line);
+  letter-spacing: var(--kd-type-display-s-tracking);
+  font-variant-numeric: tabular-nums;
+  color: var(--kd-ink-primary);
+  text-box: trim-both cap alphabetic;
+}
+
+/* A long title ends in an ellipsis: 160 px beside a control (728:113308),
+   or the space the controls leave (Music). */
+.island-ellipsis {
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.island-text[data-grow="true"] {
+  flex: 1 1 0;
+}
+
+.island-text[data-grow="true"] > .island-ellipsis {
+  max-width: 100%;
+}
+
+.island-content[data-level="hover"]:not([data-kind="music"]) .island-text[data-grow="true"] {
+  flex: 0 1 auto;
+  max-width: 160px;
+}
+
+/* The controls. They take the pointer only while their layer shows. */
+.island-round,
+.island-pill-button {
+  flex: none;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: var(--kd-fill-well-strong);
+  color: var(--kd-ink-primary);
+  cursor: default;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.island-content[data-live="true"] :is(.island-round, .island-pill-button, .island-track[data-seek="true"]) {
+  pointer-events: auto;
+}
+
+.island-round {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 18px;
+}
+
+.island-round[data-main="true"] {
+  width: 44px;
+  height: 44px;
+  border-radius: 22px;
+}
+
+.island-pill-button {
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 18px;
+  font-family: var(--kd-type-text-title-family);
+  font-weight: var(--kd-type-text-title-weight);
+  font-size: var(--kd-type-text-title-size);
+  line-height: var(--kd-type-text-title-line);
+  letter-spacing: var(--kd-type-text-title-tracking);
+  white-space: nowrap;
+}
+
+:is(.island-round, .island-pill-button)[data-strong="true"] {
+  background: var(--kd-accent-mark);
+  color: var(--kd-accent-on-mark);
+}
+
+/* Pointer over, pressed, off and keyboard focus: each easy to tell apart
+   on the glass, in either tone. */
+:is(.island-round, .island-pill-button)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--kd-ink-primary);
+  opacity: 0;
+  transition: opacity 120ms var(--kd-ease-standard);
+  pointer-events: none;
+}
+
+:is(.island-round, .island-pill-button) {
+  position: relative;
+}
+
+:is(.island-round, .island-pill-button):hover::after {
+  opacity: 0.08;
+}
+
+:is(.island-round, .island-pill-button):active::after {
+  opacity: 0.16;
+}
+
+:is(.island-round, .island-pill-button):disabled {
+  opacity: 0.4;
+}
+
+:is(.island-round, .island-pill-button):disabled::after {
+  display: none;
+}
+
+:is(.island-round, .island-pill-button, .island-track):focus-visible {
+  outline: 2px solid var(--kd-accent-mark);
+  outline-offset: 2px;
+}
+
+/* Level=Hover, State=Music (728:113228): 380 x 108, the cover, the text
+   and three controls, then the timeline or the volume. */
+.island-content[data-level="hover"][data-kind="music"] {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  width: 380px;
+  height: 108px;
+  padding: 12px 14px;
+}
+
+.island-music-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.island-cover {
+  flex: none;
+  width: 56px;
+  height: 56px;
+  border-radius: 14px;
+  object-fit: cover;
+}
+
+.island-cover-none {
+  display: grid;
+  place-items: center;
+  background: var(--kd-accent-soft);
+  color: var(--kd-accent-mark);
+}
+
+.island-controls {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.island-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 16px;
+}
+
+.island-row-icon {
+  flex: none;
+  color: var(--kd-ink-secondary);
+}
+
+/* The track is as tall as its row, so it is easy to hit; its bar is 4 px. */
+.island-track {
+  flex: 1 1 0;
+  display: grid;
+  align-items: center;
+  height: 16px;
+}
+
+.island-track > b {
+  position: relative;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--kd-fill-track);
+  overflow: clip;
+}
+
+.island-track i {
+  position: absolute;
+  inset: 0;
+  border-radius: 2px;
+  background: var(--kd-accent-mark);
+}
+
+/* The position is told once a second; between two tellings it glides. */
+.island-content[data-live="true"] .island-track i[data-playing="true"] {
+  transition: transform 1s linear;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .island-bars > i {
+    animation: none;
+  }
+
+  .island-track i,
+  :is(.island-round, .island-pill-button)::after {
+    transition: none !important;
+  }
+}
+
+/* Windows high contrast: system colours. */
+@media (forced-colors: active) {
+  .island-round,
+  .island-pill-button {
+    border: 1px solid ButtonText;
+    background: ButtonFace;
+    color: ButtonText;
+  }
+
+  .island-track > b {
+    background: Canvas;
+    outline: 1px solid CanvasText;
+  }
+
+  .island-track i {
+    background: Highlight;
+  }
+}
+
+/* Level=Compact, State=Timer done (742:32866): a check on the accent, the
+   words, and Dismiss, 12 apart, 6 from every edge. */
+.island-content[data-level="compact"][data-kind="done"] {
+  gap: 12px;
+  padding: 6px;
+}
+
+.island-badge-done {
+  background: var(--kd-accent-mark);
+  color: var(--kd-accent-on-mark);
+}
+
+.island-pill-small {
+  height: 32px;
+  border-radius: 16px;
+}
+
+/* Level=Panel (729:74058): 400 wide, 14 from the edge, 10 between its
+   parts. Its height is what is live. */
+.island-panel {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  width: 400px;
+  height: auto;
+  padding: 14px;
+  white-space: normal;
+  outline: none;
+}
+
+.island-panel-title {
+  padding: 2px 4px;
+  font-family: var(--kd-type-text-caption-family);
+  font-weight: 600;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--kd-ink-secondary);
+}
+
+/* A live activity: a raised card, its badge 40 px, 12 between its parts. */
+.island-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px;
+  border-radius: 18px;
+  background: var(--kd-page-raised);
+  white-space: nowrap;
+}
+
+.island-card .island-badge-hover {
+  width: 40px;
+  height: 40px;
+  border-radius: 20px;
+}
+
+.island-card .island-text[data-grow="true"] {
+  flex: 1 1 0;
+  max-width: none;
+}
+
+/* Music's card (729:74061): the cover 48, play 40, then the timeline. */
+.island-card-music {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  padding: 12px;
+}
+
+.island-card-music .island-cover {
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+}
+
+.island-round[data-size="40"] {
+  width: 40px;
+  height: 40px;
+  border-radius: 20px;
+}
+
+/* The quick tiles (729:74103): three across, 8 apart. */
+.island-tiles {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.island-tile {
+  flex: 1 1 0;
+  position: relative;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 12px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--kd-page-raised);
+  color: var(--kd-ink-primary);
+  text-align: left;
+  white-space: nowrap;
+  cursor: default;
+}
+
+/* On: the accent tile, as the tray's open tile and the Control Center's. */
+.island-tile[data-on="true"] {
+  background: var(--kd-accent-tile);
+  color: var(--kd-accent-on-tile);
+}
+
+.island-tile[data-on="true"] :is(.island-title, .island-caption) {
+  color: inherit;
+}
+
+.island-tile::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: currentColor;
+  opacity: 0;
+  transition: opacity 120ms var(--kd-ease-standard);
+  pointer-events: none;
+}
+
+button.island-tile:hover::after {
+  opacity: 0.08;
+}
+
+button.island-tile:active::after {
+  opacity: 0.16;
+}
+
+button.island-tile:disabled {
+  opacity: 0.5;
+}
+
+button.island-tile:disabled::after {
+  display: none;
+}
+
+/* The Timer tile once pressed: its three lengths. */
+.island-choices {
+  display: flex;
+  gap: 4px;
+}
+
+.island-choice {
+  box-sizing: border-box;
+  min-width: 30px;
+  height: 22px;
+  margin: 0;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 11px;
+  background: var(--kd-fill-well-strong);
+  color: var(--kd-ink-primary);
+  font-family: var(--kd-type-text-title-family);
+  font-weight: var(--kd-type-text-title-weight);
+  font-size: var(--kd-type-text-title-size);
+  line-height: 18px;
+  letter-spacing: var(--kd-type-text-title-tracking);
+  font-variant-numeric: tabular-nums;
+  cursor: default;
+}
+
+.island-choice:hover {
+  background: var(--kd-accent-mark);
+  color: var(--kd-accent-on-mark);
+}
+
+.island-tile-choice {
+  gap: 4px;
+}
+
+.island-panel[data-live="true"] :is(.island-tile, .island-choice) {
+  pointer-events: auto;
+}
+
+/* The keyboard's ring (Figma "Island - Keyboard 3" 730:77167): 2 px of the
+   accent, 2 px off the control. */
+:is(.island-tile, .island-choice):focus-visible {
+  outline: 2px solid var(--kd-accent-mark);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .island-tile::after {
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .island-card,
+  .island-tile {
+    border: 1px solid CanvasText;
+    background: Canvas;
+    color: CanvasText;
+  }
+
+  .island-tile[data-on="true"] {
+    background: Highlight;
+    color: HighlightText;
+  }
+
+  .island-choice {
+    border: 1px solid ButtonText;
+    background: ButtonFace;
+    color: ButtonText;
+  }
+}
+
+/* Level=Split (729:74122): two capsules, 6 apart. The surface is the left
+   one and sits left of the centre; the second is a pill of its own, of
+   two halves, that comes out of the first one's end. */
+.island-shift,
+.island-second {
+  position: absolute;
+  inset: 0;
+  will-change: transform;
+}
+
+.island-second {
+  opacity: 0;
+  will-change: transform, opacity;
+}
+
+.island-pill {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 480px;
+  height: 44px;
+  border-radius: 22px;
+  will-change: transform;
+}
+
+/* A capsule holds its state's shortest form: 14 after it (729:74123). */
+.island-content[data-level="split"] {
+  padding-right: 14px;
+}
+
+.island-content[data-level="split"][data-kind="quiet"] {
+  padding-right: 6px;
+}
+
+/* Level=Compact, State=Three live (728:113226): how many more are live. */
+.island-more {
+  display: grid;
+  place-items: center;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 12px;
+  background: var(--kd-fill-well-strong);
+  font-family: var(--kd-type-text-caption-family);
+  font-weight: 600;
+  font-size: 12px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+  color: var(--kd-ink-primary);
 }

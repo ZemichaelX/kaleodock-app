@@ -316,6 +316,60 @@ fn warm_up() -> ExitCode {
     }
 }
 
+/// Starts the Island and gives it its pointer sensor: the Island's window
+/// lets the pointer through, and the sensor watches its surface and hands
+/// the pointer over when it arrives, then guards the rest of the window
+/// and hands it back when it leaves. Its panel hears when it loses the
+/// keyboard.
+#[cfg(windows)]
+fn start_island(app: &tauri::AppHandle) {
+    crate::island::start(app);
+    // Windows takes a low-level hook away from a thread that did not
+    // answer in time: after a stall the Island's sensor sets up again.
+    let handle = app.clone();
+    kaleo_core::win::hang::after_stall(move |_| crate::island::ui_stalled(&handle));
+    let sensor = kaleo_core::win::sensor::PointerSensor::create(
+        crate::island::pointer_sensed,
+        crate::island::pointer_tapped,
+    );
+    match sensor {
+        Ok(sensor) => crate::island::watch_pointer(
+            Box::new(sensor),
+            |app, pressed| {
+                let told = tauri_specta::Event::emit_to(
+                    &crate::ipc::IslandPointer(pressed),
+                    app,
+                    crate::island::LABEL,
+                );
+                if let Err(err) = told {
+                    tracing::warn!(%err, "island: the page was not told the pointer came");
+                }
+            },
+            |app, x, y| {
+                let told = tauri_specta::Event::emit_to(
+                    &crate::ipc::IslandTap { x, y },
+                    app,
+                    crate::island::LABEL,
+                );
+                if let Err(err) = told {
+                    tracing::warn!(%err, "island: the page was not told of a tap");
+                }
+            },
+        ),
+        Err(err) => {
+            tracing::warn!(%err, "island: no pointer sensor, so the Island only shows");
+        }
+    }
+    // A click elsewhere while the panel has the keyboard closes it.
+    crate::island::watch_panel(|app| {
+        let told =
+            tauri_specta::Event::emit_to(&crate::ipc::IslandPanelClosed, app, crate::island::LABEL);
+        if let Err(err) = told {
+            tracing::warn!(%err, "island: the page was not told its panel lost the keyboard");
+        }
+    });
+}
+
 fn build_and_run(
     taskbar: &SharedTaskbar,
     dock_settings: DockSettings,
@@ -368,7 +422,7 @@ fn build_and_run(
             crate::keep_awake::attach(app.handle());
             crate::now_playing::attach(app.handle());
             crate::widgets::start(app.handle(), widgets);
-            crate::island::start(app.handle());
+            start_island(app.handle());
             crate::calendar::start(app.handle());
             dock::start(app.handle(), setup_taskbar, dock_settings, watchdog)?;
             startup::mark("setup_done");

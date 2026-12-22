@@ -97,6 +97,11 @@ pub struct Scenario {
     /// later whatever the memory; [`SHOW_EVENT`] acts as if the app showed
     /// the dock again. CI's `recycle.ps1` sets them.
     pub recycle_now: bool,
+    /// `island-hang`: [`ISLAND_HANG_EVENT`] makes the Island's page hang
+    /// for half a minute. CI then checks the Island's window still lets
+    /// the pointer through beside its surface
+    /// (scripts/ci/island-pointer.ps1).
+    pub island_hang: bool,
     /// `recycle-at-threshold[=MB]`: once a minute, recycle the page process
     /// whenever it has grown this many bytes past where it settled (the
     /// rule's 20 MB if no number is given), whether or not anyone can see
@@ -114,6 +119,10 @@ pub const RECYCLE_EVENT: windows::core::PCWSTR = w!("Local\\KaleoBenchRecycle");
 pub const UNLOCK_EVENT: windows::core::PCWSTR = w!("Local\\KaleoBenchUnlock");
 pub const HIDDEN_IDLE_EVENT: windows::core::PCWSTR = w!("Local\\KaleoBenchHiddenIdle");
 pub const SHOW_EVENT: windows::core::PCWSTR = w!("Local\\KaleoBenchShow");
+/// The named event `island-hang` waits on: the Island's page hangs for
+/// half a minute (its script runs a loop), as a page that has stopped
+/// answering does.
+pub const ISLAND_HANG_EVENT: windows::core::PCWSTR = w!("Local\\KaleoBenchIslandHang");
 /// How long after [`RECYCLE_EVENT`] or [`HIDDEN_IDLE_EVENT`] the recycle
 /// starts.
 const RECYCLE_AFTER: std::time::Duration = std::time::Duration::from_secs(2);
@@ -154,6 +163,7 @@ pub fn parse(spec: &str) -> Scenario {
             None if part == "page-stats" => scenario.page_stats = true,
             None if part == "quiet-auto" => scenario.quiet_auto = true,
             None if part == "recycle-now" => scenario.recycle_now = true,
+            None if part == "island-hang" => scenario.island_hang = true,
             None if part == "recycle-at-threshold" => {
                 scenario.recycle_at = Some(kaleo_core::recycle::RECYCLE_ABOVE);
             }
@@ -322,6 +332,9 @@ pub fn start(app: &AppHandle) {
     }
     if scenario.recycle_now {
         listen_for_recycle(app);
+    }
+    if scenario.island_hang {
+        listen_for_island_hang(app);
     }
     if let Some(above) = scenario.recycle_at {
         crate::recycle::at_threshold(app, above);
@@ -570,6 +583,44 @@ fn log_processes(app: &AppHandle) {
             warn!(%err, "bench: no WebView2 page list");
         }
     });
+}
+
+/// Waits in the kernel for CI to set [`ISLAND_HANG_EVENT`], until the app
+/// ends.
+fn listen_for_island_hang(app: &AppHandle) {
+    use windows::Win32::Foundation::{HANDLE, WAIT_OBJECT_0};
+    use windows::Win32::System::Threading::{CreateEventW, INFINITE, WaitForSingleObject};
+
+    // SAFETY: an auto-reset event with a static name; it lives as long as
+    // the process (never closed: the thread below waits on it until the
+    // end).
+    let Ok(event) = (unsafe { CreateEventW(None, false, false, ISLAND_HANG_EVENT) }) else {
+        warn!("bench: no Island event");
+        return;
+    };
+    let handle = event.0 as isize;
+    let app = app.clone();
+    let spawned = std::thread::Builder::new()
+        .name("bench-island".into())
+        .spawn(move || {
+            let event = HANDLE(handle as *mut _);
+            loop {
+                // SAFETY: the handle stays open for the process's life.
+                if unsafe { WaitForSingleObject(event, INFINITE) } != WAIT_OBJECT_0 {
+                    warn!("bench: the Island event failed");
+                    return;
+                }
+                let handle = app.clone();
+                // The Island's window is the main thread's.
+                if let Err(err) = app.run_on_main_thread(move || crate::island::bench_hang(&handle))
+                {
+                    warn!(%err, "bench: the Island was not told");
+                }
+            }
+        });
+    if let Err(err) = spawned {
+        warn!(%err, "bench: no Island thread");
+    }
 }
 
 /// Waits in the kernel for CI to set [`RECYCLE_EVENT`], [`UNLOCK_EVENT`],
@@ -880,7 +931,7 @@ mod tests {
         assert_eq!(parse(""), Scenario::default());
         assert_eq!(
             parse(
-                "webviews=3, memory-normal,renderer-limit,limit-only,native,hover-probe,no-shadow,no-apps,no-flyout,no-tray-icons,no-clip,freeze,processes,storm-events,storm-invoke,page-stats,quiet-auto,recycle-now,recycle-at-threshold"
+                "webviews=3, memory-normal,renderer-limit,limit-only,native,hover-probe,no-shadow,no-apps,no-flyout,no-tray-icons,no-clip,freeze,processes,storm-events,storm-invoke,page-stats,quiet-auto,recycle-now,island-hang,recycle-at-threshold"
             ),
             Scenario {
                 extra_webviews: 3,
@@ -902,6 +953,7 @@ mod tests {
                 page_stats: true,
                 quiet_auto: true,
                 recycle_now: true,
+                island_hang: true,
                 recycle_at: Some(kaleo_core::recycle::RECYCLE_ABOVE),
             }
         );

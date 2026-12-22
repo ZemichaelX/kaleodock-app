@@ -270,6 +270,25 @@ export const commands = {
 	 */
 	islandLive: (live: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("island_live", { live }, options),
 	/**
+	 *  The Island's page says which parts of its window the surface covers
+	 *  (none while nothing shows) and whether the pointer is on them. The
+	 *  window takes the pointer only there; everywhere else a click reaches
+	 *  what is under it.
+	 */
+	islandHit: (parts: PxRect[], inside: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("island_hit", { parts, inside }, options),
+	/**
+	 *  The Island's full panel opened (`true`) or closed. Open, the Island
+	 *  takes the keyboard (Esc, the arrow keys, and a click elsewhere closes
+	 *  it); the answer says whether Windows agreed. Closed, the keyboard goes
+	 *  back to the window that had it.
+	 */
+	islandPanel: (open: boolean, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("island_panel", { open }, options),
+	/**
+	 *  The Island's Join: opens a meeting's link in the default browser or
+	 *  app. Only a plain `https://` address is opened.
+	 */
+	islandOpenLink: (link: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("island_open_link", { link }, options),
+	/**
 	 *  Minutes until the battery is full at the rate it charges now, for the
 	 *  Island's Charging state; `None` while not charging or unknown (the rate
 	 *  reads 0 for a few seconds after plug-in).
@@ -483,7 +502,10 @@ export const events = {
 	flyoutChanged: makeEvent<FlyoutChanged_Serialize, FlyoutChanged_Deserialize>("flyout-changed"),
 	focusApps: makeEvent<FocusApps, FocusApps>("focus-apps"),
 	iconDragged: makeEvent<IconDragged_Serialize, IconDragged_Deserialize>("icon-dragged"),
+	islandPanelClosed: makeEvent<IslandPanelClosed, IslandPanelClosed>("island-panel-closed"),
+	islandPointer: makeEvent<IslandPointer, IslandPointer>("island-pointer"),
 	islandShown: makeEvent<IslandShown, IslandShown>("island-shown"),
+	islandTap: makeEvent<IslandTap, IslandTap>("island-tap"),
 	keepAwakeChanged: makeEvent<KeepAwakeChanged_Serialize, KeepAwakeChanged_Deserialize>("keep-awake-changed"),
 	keysToDock: makeEvent<KeysToDock, KeysToDock>("keys-to-dock"),
 	licenseChanged: makeEvent<LicenseChanged_Serialize, LicenseChanged_Deserialize>("license-changed"),
@@ -1129,11 +1151,34 @@ export type IconSlot = {
 export type IconWindow = "dock" | "hidden";
 
 /**
+ *  The Island lost the keyboard while its panel was open (a click
+ *  elsewhere): the page closes the panel.
+ */
+export type IslandPanelClosed = null;
+
+/**
+ *  The pointer came onto the Island while its window let clicks through
+ *  (`true`: with a tap or a click the page did not see). The window takes
+ *  the pointer from here; the page says where it is with `islandHit`.
+ */
+export type IslandPointer = boolean;
+
+/**
  *  The Island's window was shown (`true`) or hidden, for a full-screen
  *  app or because nothing is live: the page runs no animation while
  *  hidden.
  */
 export type IslandShown = boolean;
+
+/**
+ *  A finger tapped the Island's surface, at (`x`, `y`) in physical pixels
+ *  from its window's top left. The window does not take the pointer for a
+ *  finger; the page does what was tapped.
+ */
+export type IslandTap = {
+	x: number,
+	y: number,
+};
 
 /**  Keep awake changed: started, stopped, ran out, an option, the charger. */
 export type KeepAwakeChanged = KeepAwakeChanged_Serialize | KeepAwakeChanged_Deserialize;
