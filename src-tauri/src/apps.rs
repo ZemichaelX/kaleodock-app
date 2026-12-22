@@ -123,6 +123,11 @@ pub fn click(key: String, input: ClickInput, anchor: PxRect) {
     send(Command::Click(key, input));
 }
 
+/// Win+1 to Win+0 on the app in `slot` (1 to 10), as a click on it.
+pub fn shortcut(slot: u8, how: kaleo_core::shortcuts::AppKeys) {
+    send(Command::Shortcut(slot, how));
+}
+
 /// A drag of an app ended: it moves, or the log says why not.
 pub fn drag(key: String, end: kaleo_core::win::apps::DragEnd) {
     send(Command::Drag(key, end));

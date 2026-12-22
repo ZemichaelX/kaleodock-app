@@ -61,7 +61,9 @@ button.tile,
 
 .tile:focus-visible,
 .tile button:focus-visible,
-.sound-slider:focus-visible {
+.sound-slider:focus-visible,
+.tray[data-keys] .tile:focus,
+.tray[data-keys] .tile button:focus {
   outline: 2px solid var(--kd-accent-mark);
   outline-offset: 2px;
 }
@@ -141,7 +143,8 @@ button.tile,
   background: var(--kd-page-raised);
 }
 
-.overflow:focus-visible {
+.overflow:focus-visible,
+.tray[data-keys] .overflow:focus {
   outline: 2px solid var(--kd-accent-mark);
   outline-offset: 2px;
 }

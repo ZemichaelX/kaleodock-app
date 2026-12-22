@@ -133,8 +133,18 @@ Notes, row by row:
   `drag-esc`, `drag-outside`, `drag-windows-churn`, `drag-magnify`,
   `click-wobble`. Differs: the taskbar switches to an app's window when a
   file is held over its button; the dock does not.
-- **Win+1 to Win+9**: Windows keeps these for its own taskbar buttons even
-  while the taskbar is hidden, so the dock can't take them. Differs.
+- **Win+1 to Win+9, Win+0**: act on the dock's apps, counted from the
+  first app after Start (Win+0 is the tenth), as on the taskbar: not
+  running, it starts; running and not in front, its last-used window comes
+  forward; its only window in front, it minimises; several windows, each
+  press brings the next one forward. Win+Shift+number starts another
+  copy, Win+Ctrl+number steps through the windows, Win+Ctrl+Shift+number
+  starts it as administrator (Windows asks first), and Win+Alt+number
+  opens its menu from the keyboard. Each press is logged
+  (`shortcuts: Win+N`, with the slot and the decision). Scenario
+  `win-number`. Differs only with an administrator's window in front:
+  Windows keeps those keys from a program without administrator rights,
+  so they go to the hidden taskbar as before.
 
 ## App buttons: states
 
@@ -193,6 +203,19 @@ Notes, row by row:
   Narrator says its new place ("Notepad, moved to position 3 of 7").
 - After the shortcut, mouse clicks behave exactly as without it: the next
   click decides from what is in front at that moment (the dock).
+- Win+T brings the dock forward with focus on the first app, as on the
+  taskbar; each Win+T after moves to the next app, round to the first.
+  Win+B puts focus on the tray: the Hidden icons chevron when it shows,
+  else the first tile. Esc gives the keyboard back from either. A hidden
+  dock comes back for these and for Win+number. Scenario `win-t`.
+- How: while the dock stands in for the taskbar, a low-level keyboard hook
+  on a thread of its own takes only Win+0 to Win+9, Win+T and Win+B (with
+  the keys above) and lets every other key straight through. So that
+  Windows doesn't open Start when the Windows key comes up after one of
+  them, an unassigned key (0xE8) is pressed and released just before.
+  The hook goes before the taskbar comes back on every orderly ending;
+  any other ending ends the process, which removes it. Nothing in Windows
+  is changed.
 
 ## App menu (right-click)
 

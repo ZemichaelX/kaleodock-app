@@ -52,6 +52,7 @@ use self::windows::ProcessCache;
 use crate::apps::{
     Arranger, DockApp, Identity, Launch, OpenWindow, PinnedApp, Starting, start_needs_press,
 };
+use crate::shortcuts::AppKeys;
 pub use crate::tracker::ClickInput;
 use crate::tracker::{Decision, Front, Probe, Seen, Tracker, decide};
 
@@ -162,6 +163,9 @@ pub enum Command {
     SetIconSize(u32),
     /// A click on an app, decided from Windows as it is when it lands.
     Click(String, ClickInput),
+    /// Win+1 to Win+0 on the app in that slot (1 to 10, counted from the
+    /// first app), as a click on it would.
+    Shortcut(u8, AppKeys),
     /// Start another copy, whatever is running.
     Launch(String),
     /// The window menu's choice, for each of the app's windows.
@@ -869,7 +873,10 @@ fn handle(state: &mut State, command: Command) {
                 send_icons(state);
             }
         }
-        Command::Click(key, input) => click(state, &key, input),
+        Command::Click(key, input) => {
+            click(state, &key, input);
+        }
+        Command::Shortcut(slot, how) => shortcut(state, slot, how),
         Command::Launch(key) => {
             if let Some(app) = state.apps.iter().find(|app| app.key == key) {
                 let windows = app.windows.len();
@@ -1049,12 +1056,38 @@ fn start(launch: Option<Launch>, identity: Identity, name: &str, elevated: bool)
     }
 }
 
+/// Win+1 to Win+0 (`docs/dock-behaviour.md`, "Keyboard"): the app in
+/// that slot, decided and done as a click on it with the keys that stand
+/// for the press.
+fn shortcut(state: &mut State, slot: u8, how: AppKeys) {
+    let app = usize::from(slot)
+        .checked_sub(1)
+        .and_then(|at| state.apps.get(at));
+    let Some(app) = app else {
+        info!(
+            slot,
+            ?how,
+            result = "no app in that slot",
+            "shortcuts: Win+N"
+        );
+        return;
+    };
+    let key = app.key.clone();
+    let Some(input) = how.click(!app.windows.is_empty()) else {
+        return;
+    };
+    if let Some((decision, result)) = click(state, &key, input) {
+        info!(slot, ?how, ?decision, result, "shortcuts: Win+N");
+    }
+}
+
 /// A click on an app: reads Windows now, decides, acts, and logs all
-/// three (`docs/dock-behaviour.md`, "How the dock knows").
-fn click(state: &mut State, key: &str, input: ClickInput) {
+/// three (`docs/dock-behaviour.md`, "How the dock knows"). Returns the
+/// decision and what came of it, unless the app is gone.
+fn click(state: &mut State, key: &str, input: ClickInput) -> Option<(Decision, &'static str)> {
     let Some(app) = state.apps.iter().find(|app| app.key == key) else {
         info!(key, "apps: click on an app that is gone; nothing to do");
-        return;
+        return None;
     };
     let (name, windows) = (app.name.clone(), app.windows.clone());
     let now = Instant::now();
@@ -1124,6 +1157,7 @@ fn click(state: &mut State, key: &str, input: ClickInput) {
         "apps: click"
     );
     schedule(state);
+    Some((decision, result))
 }
 
 /// The window menu's choice, on each of the app's windows as they are now.
