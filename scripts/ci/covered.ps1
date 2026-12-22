@@ -51,6 +51,40 @@ function Get-WidgetsArea {
     return Get-Frame ([KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock widgets'))
 }
 
+# Whether the widgets have the whole work area, and it is $Area.
+function Wait-Area([string]$What, [string]$Area) {
+    try {
+        Wait-Until -What "${What}: the widgets on $Area" -Condition { (Get-WorkArea) -eq $Area -and (Get-WidgetsArea) -eq $Area } | Out-Null
+    } catch { Write-Host "  work area $(Get-WorkArea), widgets $(Get-WidgetsArea)"; throw }
+}
+
+function Wait-AreaOther([string]$What, [string]$Before) {
+    try {
+        Wait-Until -What "${What}: the widgets on a new work area" -Condition { (Get-WorkArea) -ne $Before -and (Get-WidgetsArea) -eq (Get-WorkArea) } | Out-Null
+    } catch { Write-Host "  work area $(Get-WorkArea), widgets $(Get-WidgetsArea)"; throw }
+    Write-Host "  $What | work area $(Get-WorkArea), was $Before"
+}
+
+# How often the dock told the widgets of another work area since $Since.
+function Get-AreaChanges([long]$Since, [string]$What) {
+    $lines = @((Read-LogSince $Since) -split "`n" | Where-Object { $_ -match 'dock: the work area changed' })
+    Write-Host "  $What | told of a new work area $($lines.Count) times"
+    $lines | ForEach-Object { Write-Host "    $($_.Trim())" }
+    return $lines.Count
+}
+
+function Set-DockHide([string]$Hide) {
+    $now = Get-Content $settingsFile -Raw | ConvertFrom-Json
+    $now.dock | Add-Member -NotePropertyName hide -NotePropertyValue $Hide -Force
+    Set-Content -Path $settingsFile -Value ($now | ConvertTo-Json -Depth 8) -Encoding utf8NoBOM
+}
+
+# The widget at the bottom of the work area is still where it was put.
+function Assert-Lowest([string]$When) {
+    $item = (Get-Content $settingsFile -Raw | ConvertFrom-Json).widgets.items | Where-Object id -eq 4
+    if ($item.y -ne $lowest) { throw "the lowest widget moved $When`: y $($item.y), was $lowest" }
+}
+
 # Does $Do, then waits for the app to say the page rests or goes on.
 # Returns how long that took.
 function Wait-Page([string]$What, [bool]$Resting, [scriptblock]$Do) {
@@ -100,10 +134,15 @@ $through = @()
 $wrong = @()
 try {
     $settings = $settingsWere | ConvertFrom-Json
+    # The lowest place there is beside a medium dock (70 px at 100%): an
+    # area read while the taskbar still has its room would move a widget
+    # from there, for good.
+    $lowest = [KaleoCi.Native]::GetSystemMetrics(1) - 70 - 164
     $layout = [pscustomobject]@{ items = @(
         [pscustomobject]@{ id = 1; kind = 'analogClock'; size = 'L'; x = 24; y = 24 }
         [pscustomobject]@{ id = 2; kind = 'memory'; size = 'M'; x = 384; y = 24 }
         [pscustomobject]@{ id = 3; kind = 'cpu'; size = 'M'; x = 384; y = 204 }
+        [pscustomobject]@{ id = 4; kind = 'date'; size = 'S'; x = 24; y = $lowest }
     ) }
     $settings | Add-Member -NotePropertyName widgets -NotePropertyValue $layout -Force
     Set-Content -Path $settingsFile -Value ($settings | ConvertTo-Json -Depth 8) -Encoding utf8NoBOM
@@ -117,6 +156,9 @@ try {
     # The widgets have the room beside the dock, no more: a window that
     # ends at the dock covers them all, and none lies under the dock.
     Wait-Until -What "the widgets' window over the work area" -Condition { (Get-WidgetsArea) -eq (Get-WorkArea) } | Out-Null
+
+    $areaAtStart = Get-WorkArea
+    Assert-Lowest 'after the start'
 
     # Open but not maximised: the desktop still shows.
     $offset = Get-LogLength
@@ -154,6 +196,35 @@ try {
         Close-OverAll
         Start-Sleep -Seconds 1
     }
+
+    # A dock that hides itself keeps no band: the widgets get its room, and
+    # sliding in and out changes nothing.
+    $offset = Get-LogLength
+    Set-DockHide 'always'
+    Wait-AreaOther 'the dock hides itself' $areaAtStart
+    Start-Sleep -Seconds 5
+    $changes = Get-AreaChanges $offset 'the dock hides itself'
+    if ($changes -gt 1) { throw "the work area kept changing under a dock that hides itself: $changes times" }
+    $offset = Get-LogLength
+    Set-DockHide 'never'
+    Wait-Area 'the dock stays again' $areaAtStart
+    Start-Sleep -Seconds 3
+    $changes = Get-AreaChanges $offset 'the dock stays again'
+    if ($changes -gt 1) { throw "the work area kept changing once the dock stays: $changes times" }
+    Assert-Lowest 'after the dock hid itself and stayed again'
+
+    # Explorer's new taskbar takes its room, then the dock hides it and
+    # claims the band again. The widgets hear of none of the steps between.
+    $offset = Get-LogLength
+    Get-Process explorer | Stop-Process -Force
+    Start-Sleep -Seconds 3
+    if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer.exe }
+    Wait-Until -TimeoutMs 30000 -What 'the dock claiming its band from the new Explorer' -Condition { (Read-LogSince $offset) -match 'Explorer restarted; claiming the dock band again' } | Out-Null
+    Start-Sleep -Seconds 5
+    Wait-Area 'Explorer restarted' $areaAtStart
+    $changes = Get-AreaChanges $offset 'Explorer restarted'
+    if ($changes) { throw "the widgets were given another work area while Explorer restarted: $changes times" }
+    Assert-Lowest 'after Explorer restarted'
 } finally {
     Close-OverAll
     if ($app -and -not $app.HasExited) { $app | Stop-Process -Force -ErrorAction SilentlyContinue }
