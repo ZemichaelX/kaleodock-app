@@ -1148,6 +1148,12 @@ function Test-Widgets {
                     $hwnd = $script:widgetsHwnd
                     $dpi = [int]($percent * 96 / 100)
                     Wait-Until -TimeoutMs 15000 -What "widgets at $percent%" -Condition { [KaleoCi.Native]::GetDpiForWindow($hwnd) -eq $dpi } | Out-Null
+                    # Every app window minimised, as Win+M does: the runner
+                    # leaves its terminal open over the top-left, and the
+                    # widgets sit under every app. They stay on the desktop.
+                    (New-Object -ComObject Shell.Application).MinimizeAll()
+                    Start-Sleep -Milliseconds 800
+                    Assert ([KaleoCi.Native]::IsWindowVisible($hwnd) -and -not [KaleoCi.Native]::IsIconic($hwnd)) "$script:prefix the widgets stay on the desktop when every window is minimised"
                     # The window covers the work area; a widget's place is
                     # DIP from its top-left.
                     $area = Get-WindowRect $hwnd
