@@ -137,8 +137,6 @@ const USED = {
   "cloud-snow": ["line", [20]],
   "cloud-fog": ["line", [20]],
   "cloud-lightning": ["line", [20]],
-  temperature: ["line", [16]],
-  "temperature-celsius": ["line", [16]],
   drop: ["line", [16]],
   // Start search (Figma 689:64611): the dock's Search button (20), the
   // field (16), No results' well (24), the result tiles and the actions.
