@@ -209,7 +209,7 @@ function Face({ id, size, calendar, core, now: fixed }: GithubWidgetProps) {
       </Quiet>
     );
   }
-  const old = stale(reading, now);
+  const old = reading && stale(reading, now);
   const number = `Build ${String(run.number)}`;
   const open = () => {
     core.open(run.url);
@@ -258,7 +258,7 @@ function Face({ id, size, calendar, core, now: fixed }: GithubWidgetProps) {
         <span className="kd-w-label kd-on-ink kd-on-clip">{`${repo.branch}, started ${started}`}</span>
       </button>
       <div className="kd-on-jobs">
-        {firstToSee(read.steps, 4).map((step, at) => (
+        {firstToSee(read.steps, 5).map((step, at) => (
           <Line key={`${String(at)}-${step.name}`} step={step} />
         ))}
       </div>

@@ -77,8 +77,7 @@ pub(super) fn checks(session: &Session, repo: &str, branch: &str) -> Made<Checks
 
 /// The branches of `repo` that ran lately.
 pub(super) fn branches(session: &Session, repo: &str) -> Made<Vec<String>> {
-    let ask =
-        github::ask_recent(&session.token, session.agent(), repo).ok_or(Outcome::Refused)?;
+    let ask = github::ask_recent(&session.token, session.agent(), repo).ok_or(Outcome::Refused)?;
     Ok((github::read_branches(&session.look(&ask)?, repo)?, None))
 }
 

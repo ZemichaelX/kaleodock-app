@@ -35,13 +35,13 @@ pub mod history;
 #[cfg(windows)]
 pub mod icmp;
 pub mod kinds;
+pub mod link;
 pub mod meeting;
 pub mod obs;
 pub mod obs_service;
 pub mod obs_track;
 pub mod page;
 pub mod ping;
-pub mod link;
 pub mod poll;
 pub mod rates;
 #[cfg(windows)]

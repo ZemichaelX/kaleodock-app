@@ -1,6 +1,5 @@
 import { Icon } from "../../design/Icon";
 import { BUILD_WORDS, useBuild } from "./builds";
-import { checkTone } from "./github";
 import { useGithub } from "./tiles";
 import type { TileProps } from "./tiles";
 
@@ -22,12 +21,12 @@ export function BuildTile({ id, core: { github }, frame }: TileProps) {
     }),
     children: (
       <>
-        <Icon name="check-circle" size={20} />
+        <span className="kd-on-check kd-on-check-ink" data-check={run?.check}>
+          <Icon name={run?.check === "failed" ? "close-circle" : "check-circle"} size={20} />
+        </span>
         {run ? (
           <>
-            <span className="dock-w-label kd-on-ink" data-tone-ink={checkTone(run.check)}>
-              {BUILD_WORDS[run.check]}
-            </span>
+            <span className="dock-w-label kd-on-ink">{BUILD_WORDS[run.check]}</span>
             <span className="dock-w-label">{run.number}</span>
           </>
         ) : (

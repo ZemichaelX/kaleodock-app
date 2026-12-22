@@ -76,7 +76,10 @@ mod tests {
         ] {
             assert_eq!(web(url), None, "{url:?}");
         }
-        assert_eq!(web(&format!("https://a.example/{}", "a".repeat(3_000))), None);
+        assert_eq!(
+            web(&format!("https://a.example/{}", "a".repeat(3_000))),
+            None
+        );
     }
 
     #[test]

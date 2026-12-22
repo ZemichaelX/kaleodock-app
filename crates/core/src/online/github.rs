@@ -1039,7 +1039,11 @@ mod tests {
         };
         let own = r#","head_repository":{"full_name":"A/b"}"#;
         let body = [
-            run(5, r#""main""#, r#","head_repository":{"full_name":"fork/b"}"#),
+            run(
+                5,
+                r#""main""#,
+                r#","head_repository":{"full_name":"fork/b"}"#,
+            ),
             run(4, r#""main""#, r#","head_repository":null"#),
             run(3, r#""feat/search""#, own),
             run(2, r#""main""#, own),

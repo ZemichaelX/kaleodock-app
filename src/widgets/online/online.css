@@ -2275,3 +2275,8 @@ input.kd-on-amount[class*="kd-w-display"] {
 .kd-on-list-name {
   flex: none;
 }
+
+/* The dock's mark is the widget's icon: ink until a build passes or fails. */
+.kd-on-check-ink:not([data-check="passed"], [data-check="failed"]) {
+  color: inherit;
+}

@@ -2,6 +2,14 @@
   "account": {
     "state": "in"
   },
+  "branches": {
+    "health": "good",
+    "nextMs": 1797887040000.0,
+    "updatedMs": 1797886740000.0,
+    "value": [
+      "main"
+    ]
+  },
   "checks": {
     "health": "good",
     "nextMs": 1797886770000.0,
