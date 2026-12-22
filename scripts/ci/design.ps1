@@ -1560,10 +1560,12 @@ function Test-Widgets {
                                 New-Item -ItemType Directory -Force $dir | Out-Null
                                 # Oldest first, a second apart, so the newest is
                                 # Figma's first row.
-                                foreach ($file in @(@('Moodboard v1.png', 12), @('Screen recording 2.mp4', 9), @('old-export.zip', 18))) {
-                                    $path = Join-Path $dir $file[0]
+                                # Not $file: that is settings.json, which every set after
+                                # this one writes its widgets to.
+                                foreach ($sent in @(@('Moodboard v1.png', 12), @('Screen recording 2.mp4', 9), @('old-export.zip', 18))) {
+                                    $path = Join-Path $dir $sent[0]
                                     $stream = [IO.File]::Create($path)
-                                    $stream.SetLength($file[1] * 1MB)
+                                    $stream.SetLength($sent[1] * 1MB)
                                     $stream.Close()
                                     [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($path, 'OnlyErrorDialogs', 'SendToRecycleBin')
                                     Start-Sleep -Milliseconds 1100
