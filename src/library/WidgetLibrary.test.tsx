@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import { lazy } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { WidgetKind, WidgetView } from "../ipc/bindings";
 import { CpuWidget } from "../widgets/CpuWidget";
@@ -56,6 +57,14 @@ const widgets = [
   widget("colourCodes", "Colour codes", true),
   widget("palette", "Palette", true),
   widget("contrastChecker", "Contrast checker", true),
+  widget("brightness", "Brightness", true),
+  widget("warmScreen", "Warm screen", true),
+  widget("uptime", "Uptime", true),
+  widget("networkSpeed", "Network speed", true),
+  widget("wifi", "Wi-Fi", true),
+  widget("bluetooth", "Bluetooth", true),
+  widget("headphoneBattery", "Headphone battery", true),
+  widget("controllerBattery", "Controller battery", true),
 ];
 
 /** The faces that read something or keep something. */
@@ -165,6 +174,7 @@ describe("Widget library", () => {
       "Notes",
       "Health",
       "System",
+      "Connections",
       "Media",
       "Weather",
       "Utilities",
@@ -298,6 +308,22 @@ describe("Widget library", () => {
     log.mockRestore();
   });
 
+  it("stays in sight while the widgets' drawings load", async () => {
+    // As the app does it: src/ipc/core.ts loads them on demand.
+    let loaded: (face: { default: LibraryCore["Face"] }) => void = () => undefined;
+    const Face = lazy(
+      () =>
+        new Promise<{ default: LibraryCore["Face"] }>((resolve) => {
+          loaded = resolve;
+        }),
+    );
+    await open(libraryOf([], [], widgets.slice(0, 2)), Face);
+    expect(screen.getByRole("searchbox")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Date" })).toBeTruthy();
+    loaded({ default: () => <i data-testid="drawn" /> });
+    expect(await screen.findAllByTestId("drawn")).toHaveLength(2);
+  });
+
   it("keeps nothing in the widgets' own storage", async () => {
     // To-dos are shared by every widget of the kind, under the same id.
     window.localStorage.setItem("kd.todos.0", "[]");
@@ -311,7 +337,9 @@ describe("Widget library", () => {
       await settle();
       pick("All widgets");
     }
-    expect(Object.keys(window.localStorage)).toEqual(["kd.todos.0"]);
+    await vi.waitFor(() => {
+      expect(Object.keys(window.localStorage)).toEqual(["kd.todos.0"]);
+    });
     window.localStorage.clear();
   });
 });
