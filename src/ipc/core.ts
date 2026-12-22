@@ -10,6 +10,8 @@ import type { RecycleBinCore } from "../widgets/RecycleBinWidget";
 import type { NowPlayingCore } from "../widgets/NowPlayingWidget";
 import type { WeatherCore } from "../widgets/WeatherWidget";
 import type { LocalCore } from "../widgets/local/core";
+import type { OnlineCore } from "../widgets/online/core";
+import { tauriOnlineCore } from "../widgets/online/tauri";
 import type { AgendaCore } from "../widgets/NextEventWidget";
 import type { IslandCore } from "../island/Island";
 import type { ToastCore } from "../notifications/ToastWindow";
@@ -505,6 +507,7 @@ export interface WidgetsCore {
   weather: WeatherCore;
   agenda: AgendaCore;
   local: LocalCore;
+  online: OnlineCore;
 }
 
 /** What the dock's tiles of pinned widgets ask of the core. */
@@ -518,6 +521,7 @@ export interface DockWidgetsCore {
   nowPlaying: Pick<NowPlayingCore, "read" | "listen" | "press">;
   weather: Pick<WeatherCore, "read">;
   local: LocalCore;
+  online: OnlineCore;
 }
 
 export const tauriWidgetsCore: WidgetsCore = {
@@ -599,6 +603,7 @@ export const tauriWidgetsCore: WidgetsCore = {
       void commands.widgetsTakeKeyboard();
     },
   },
+  online: tauriOnlineCore,
   local: {
     searchCities: (query) => commands.searchCities(query),
     copyText: (text) => commands.copyText(text),
@@ -666,6 +671,7 @@ export const tauriDockWidgetsCore: DockWidgetsCore = {
   nowPlaying: tauriWidgetsCore.nowPlaying,
   weather: tauriWidgetsCore.weather,
   local: tauriWidgetsCore.local,
+  online: tauriOnlineCore,
 };
 
 /** A toast as the core gives it: a date that is no number shows as none. */

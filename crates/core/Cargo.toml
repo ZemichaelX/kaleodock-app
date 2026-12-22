@@ -23,6 +23,11 @@ base64 = "0.23"
 sha2 = "0.11"
 # Update signatures. The copy Tauri's updater brings.
 minisign-verify = "0.3"
+# OBS' own WebSocket server on this PC (`online::obs`). No TLS features:
+# it never leaves 127.0.0.1.
+tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
+# RSS and Atom feeds (`online::feed`). Already in the tree through Tauri.
+quick-xml = "0.42"
 
 [features]
 # `license::sign`, for tests and tools that need a token the way the site
@@ -54,6 +59,7 @@ windows = { workspace = true, features = [
   "UI_Notifications_Management",
   "UI_Composition_Desktop",
   "Web_Http",
+  "Web_Http_Filters",
   "Web_Http_Headers",
   "Win32_Devices_DeviceAndDriverInstallation",
   "Win32_Devices_Display",
@@ -64,8 +70,11 @@ windows = { workspace = true, features = [
   "Win32_Graphics_Imaging",
   "Win32_Media_Audio",
   "Win32_Media_Audio_Endpoints",
+  "Win32_NetworkManagement_IpHelper",
   "Win32_NetworkManagement_WiFi",
+  "Win32_Networking_WinSock",
   "Win32_Security",
+  "Win32_Security_Credentials",
   "Win32_Security_Cryptography",
   "Win32_Storage_EnhancedStorage",
   "Win32_Storage_FileSystem",

@@ -372,12 +372,12 @@ export function QuietHover({ shown, actions }: { shown: boolean; actions: HoverA
 }
 
 /**
- * The link to join an event's meeting: the first https link in its place,
- * or else in its notes (where Meet, Teams and Zoom put theirs). Null when
- * there is none.
+ * The link to join an event's meeting: the one its calendar gives for
+ * the video call, or else the first https link in its place, or in its
+ * notes (where Meet, Teams and Zoom put theirs). Null when there is none.
  */
 export function meetingLink(event: AgendaEvent): string | null {
-  for (const text of [event.location, event.notes]) {
+  for (const text of [event.link, event.location, event.notes]) {
     const found = /https:\/\/[^\s<>"')\]]+/.exec(text ?? "")?.[0];
     if (found) {
       try {
