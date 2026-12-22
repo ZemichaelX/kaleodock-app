@@ -1572,10 +1572,11 @@ function Test-Widgets {
                                 }
                             }
                             $named = { param([string]$Name) @($root.FindAll($Tree::Descendants, (New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, $Name)))) }
-                            # A row reads as one name: "old-export.zip, 18 MB, Today".
+                            # A row reads as one name: "old-export.zip, 18 MB,
+                            # Today", without ".zip" where Explorer hides it.
                             Wait-Until -TimeoutMs 15000 -What 'the bin read' -Condition {
                                 $texts = $root.FindAll($Tree::Descendants, [Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name }
-                                @($texts | Where-Object { $_ -match '^old-export\.zip, 18 MB, \S' }).Count -eq 1 -and @($texts | Where-Object { $_ -match '^Moodboard v1\.png, 12 MB, \S' }).Count -eq 1 -and (& $named 'Empty bin').Count -eq 2
+                                @($texts | Where-Object { $_ -match '^old-export(\.zip)?, 18 MB, \S' }).Count -eq 1 -and @($texts | Where-Object { $_ -match '^Moodboard v1(\.png)?, 12 MB, \S' }).Count -eq 1 -and (& $named 'Empty bin').Count -eq 2
                             } | Out-Null
                             Move-Pointer ($area.Right - 8) ($area.Bottom - 8)
                             Start-Sleep -Milliseconds 400

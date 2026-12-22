@@ -100,6 +100,8 @@ describe("Next event", () => {
       />,
     );
     expect(m.getByText("In 48 min")).toBeTruthy();
+    // Inside the labelled button Narrator would not read it.
+    expect(m.getByText("In 48 min").closest("button")).toBeNull();
     expect(m.getByText("22:15 to 23:00, Work")).toBeTruthy();
     m.unmount();
 

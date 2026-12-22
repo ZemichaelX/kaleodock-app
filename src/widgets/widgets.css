@@ -2319,12 +2319,16 @@
   color: var(--kd-ink-secondary);
 }
 
-.kd-agenda-head > .kd-w-label {
+.kd-agenda-head > .kd-w-label:not(.kd-chip) {
   flex: 1 0 0;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   text-align: left;
+}
+
+.kd-agenda-head > .kd-agenda-change {
+  flex: 1 0 0;
 }
 
 .kd-agenda-head > .kd-chip {
