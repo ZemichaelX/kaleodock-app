@@ -14,6 +14,7 @@ import { WORDS, phase, useBreath } from "./breath";
 import { marksOf, show } from "./calc";
 import { resultOf, sumStore } from "./calculator";
 import type { LocalCore } from "./core";
+import { loadQuotes, loadWords, placeFor, shortQuote, skipStore, useList } from "./daily";
 import { countdownStore, leftUntil } from "./countdowns";
 import { useCapacity, wearOf } from "./capacity";
 import { useDisks } from "./disks";
@@ -28,6 +29,7 @@ import { lineFor, ratioText } from "./colour";
 import { pairName, pairStore, paletteStore, ratioOf } from "./palettes";
 import { countText } from "./json";
 import { signalIcon, speedNow, speedParts, speedText, useLinks, useRadios, wifiWords } from "./network";
+import { countText as eventsText, eventsOn, useMonth } from "./month";
 import { lineOf, noteStore } from "./notes";
 import { stickyStore } from "./stickies";
 import { useStore } from "./store";
@@ -41,7 +43,7 @@ import { shortUuid } from "./uuids";
 import { kept, todoStore, undone } from "./todos";
 import { tripStore } from "./trips";
 import { addGlass, poured, today, waterStore } from "./water";
-import { daysBetween, midnight, spanText, timeText, untilMinute } from "./when";
+import { dayMonth, daysBetween, longDay, midnight, spanText, timeText, untilMinute } from "./when";
 import { aheadText, homeZone, timeFormatter, zoneTime } from "./zones";
 import { screenName, useScreens } from "./screens";
 import { useJson } from "./useJson";
@@ -503,6 +505,42 @@ function BatteryHealthTile({ id, core, frame }: TileProps) {
   return frame({ label: read?.battery ? `Battery health ${figure}, ${wearOf(read.battery.health).word.toLowerCase()}` : read ? "No battery in this PC" : "Battery health, not known", children: <Shown icon="battery-full" figure={figure} words="health" /> });
 }
 
+/** A tile that is a line of words, cut when it is long. */
+function Line({ icon, line, words }: { icon: GlyphName; line: string; words?: string }) {
+  return (
+    <>
+      <Glyph name={icon} size={20} />
+      <span className="dock-w-label kl-tile-name">{line}</span>
+      {words ? <span className="dock-w-label kl-tile-words">{words}</span> : null}
+    </>
+  );
+}
+
+function MonthTile({ calendar, core, frame, now: fixedNow }: TileProps) {
+  const now = useTick("minute", fixedNow);
+  const month = useMonth(core.month, undefined);
+  const count = month ? eventsOn(month.events, now).length : 0;
+  const words = count === 0 ? undefined : eventsText(count);
+  const label = longDay(calendar.locale, now) + (words === undefined ? "" : `, ${words}`);
+  return frame({ label, children: <Shown icon="calendar" figure={dayMonth(calendar.locale, now)} words={words} /> });
+}
+
+function QuoteTile({ id, frame, now: fixedNow }: TileProps) {
+  const now = useTick("minute", fixedNow);
+  const quotes = useList(loadQuotes, undefined);
+  const [skipped] = useStore(skipStore, id, undefined);
+  const quote = quotes?.[placeFor(now, quotes.length, skipped)];
+  if (!quote) return frame({ label: "Quote of the day", children: <Line icon="quote" line="Quote of the day" /> });
+  return frame({ label: `${quote.text} ${quote.author}`, children: <Line icon="quote" line={shortQuote(quote.text)} words={quote.author} /> });
+}
+
+function WordTile({ frame, now: fixedNow }: TileProps) {
+  const now = useTick("minute", fixedNow);
+  const words = useList(loadWords, undefined);
+  const word = words?.[placeFor(now, words.length)];
+  return frame({ label: word ? `${word.word}: ${word.meaning}` : "Word of the day", children: <Line icon="book-open" line={word?.word ?? "Word of the day"} /> });
+}
+
 /** Each local widget's tile, by its kind (kaleo-core widgets.rs `WidgetKind`). */
 const TILES = {
   timer: TimerTile,
@@ -543,6 +581,9 @@ const TILES = {
   gpuTemperature: GpuHeatTile,
   diskSpace: DiskTile,
   batteryHealth: BatteryHealthTile,
+  month: MonthTile,
+  quoteOfTheDay: QuoteTile,
+  wordOfTheDay: WordTile,
 } satisfies Record<string, (props: TileProps) => ReactNode>;
 
 export type LocalKind = keyof typeof TILES;

@@ -1,3 +1,4 @@
+import type { AgendaView } from "../../ipc/bindings";
 import type { CitySearch } from "./spots";
 
 /** A sound to come: once for a timer, over and over until it is stopped for an alarm. */
@@ -204,6 +205,18 @@ export interface Capacity {
 /** A page of Windows Settings; "wifi" is Windows' own list of networks. */
 export type SettingsLink = "display" | "nightLight" | "windowsUpdate" | "wifi" | "bluetooth" | "location" | "storage";
 
+/** The calendar the user linked, a month either way (src-tauri/src/calendar.rs). */
+export interface MonthCore {
+  read: () => Promise<AgendaView>;
+  /** Hears when the calendar was read again, set or removed. */
+  listen: (hear: () => void) => Promise<() => void>;
+  /** Reads the calendar at the link and keeps it; null when it didn't load. */
+  connect: (link: string) => Promise<AgendaView | null>;
+  /** The link on the clipboard, if it holds one. */
+  paste: () => Promise<string | null>;
+  remove: () => Promise<void>;
+}
+
 /** What the local widgets ask of the core. Everything else they work out in the page. */
 export interface LocalCore {
   /** The widgets window takes the keyboard, so a field gets the typing. */
@@ -255,4 +268,5 @@ export interface LocalCore {
   readContents?: () => Promise<DiskContents | null>;
   /** The battery; null inside in a PC without one. `report` asks for Windows' report too. */
   readCapacity?: () => Promise<{ battery: Capacity | null } | null>;
+  month?: MonthCore;
 }

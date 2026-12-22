@@ -26,16 +26,19 @@ export function Chip({
   icon,
   state,
   accent,
+  plain,
   children,
 }: {
   icon?: GlyphName;
   state?: "ok" | "warn" | "low";
   accent?: boolean;
+  /** Only the words, without the dot. */
+  plain?: boolean;
   children: ReactNode;
 }) {
   return (
     <span className="kd-chip kd-w-label" data-state={state} data-accent={accent ? "" : undefined}>
-      {icon ? <Glyph name={icon} size={12} /> : <span className="kd-chip-dot" />}
+      {icon ? <Glyph name={icon} size={12} /> : plain ? null : <span className="kd-chip-dot" />}
       {children}
     </span>
   );
