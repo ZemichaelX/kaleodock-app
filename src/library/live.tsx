@@ -144,6 +144,52 @@ function WaterLive({ children }: LiveProps) {
   return children({ text: today(water, now).length < water.goal ? "reminders on" : null });
 }
 
+const nothing = () => Promise.resolve(null);
+
+function SleepLive({ calendar, doing, children }: LiveProps) {
+  const sleep = useReading(doing.readSleep ?? nothing, null, same, undefined);
+  const now = useTick("minute", undefined);
+  const to = sleep?.on?.to ?? 0;
+  return children({ text: to > now ? `pauses the music at ${timeText(calendar, to)}` : null });
+}
+
+function QuietLive({ calendar, doing, children }: LiveProps) {
+  const quiet = useReading(doing.readQuietUntil ?? nothing, null, same, undefined);
+  const now = useTick("minute", undefined);
+  const to = quiet?.until?.to ?? 0;
+  return children({ text: to > now ? `on until ${timeText(calendar, to)}` : null });
+}
+
+function ClipsLive({ doing: { clips }, children }: LiveProps) {
+  const [paused, setPaused] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!clips) return undefined;
+    let gone = false;
+    let stop: (() => void) | undefined;
+    const read = () => {
+      void clips.paused().then((next) => {
+        if (!gone) setPaused(next);
+      });
+    };
+    void clips.listen(read).then((unlisten) => {
+      if (gone) unlisten();
+      else stop = unlisten;
+    });
+    read();
+    return () => {
+      gone = true;
+      stop?.();
+    };
+  }, [clips]);
+  return children({ text: paused === null ? null : paused ? "paused" : "keeps what you copy" });
+}
+
+/** The core goes on with it for as long as the widget is there. */
+const always =
+  (text: string) =>
+  ({ children }: LiveProps) =>
+    children({ text });
+
 const LIVE: Partial<Record<WidgetKind, (props: LiveProps) => ReactNode>> = {
   timer: TimerLive,
   stopwatch: StopwatchLive,
@@ -155,6 +201,15 @@ const LIVE: Partial<Record<WidgetKind, (props: LiveProps) => ReactNode>> = {
   standUp: ({ children }) => children({ text: every(STAND_EVERY) }),
   eyeRest: ({ children }) => children({ text: every(EYES_EVERY) }),
   water: WaterLive,
+  sleepTimer: SleepLive,
+  doNotDisturb: QuietLive,
+  clipboardHistory: ClipsLive,
+  recentlyPlayed: always("notes what you play"),
+  sessionTimer: always("counts game time"),
+  gameLibrary: always("counts game time"),
+  screenTime: always("counts app time"),
+  quickLauncher: always("counts which apps you use"),
+  exportProgress: always("watches for exports"),
 };
 
 const Still = ({ children }: LiveProps) => children({ text: null });

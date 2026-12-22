@@ -293,6 +293,10 @@ pub fn pin(id: u32, pinned: bool) -> bool {
     history().pin(id, pinned)
 }
 
+pub fn paused() -> bool {
+    history().paused
+}
+
 /// While it is paused nothing new is kept; what is there stays.
 pub fn pause(paused: bool) {
     let mut kept = history();

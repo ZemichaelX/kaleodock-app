@@ -681,6 +681,11 @@ export const commands = {
 	copyClip: (id: number, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("copy_clip", { id }, options),
 	/**  A pinned one stays when newer ones push the others out. */
 	pinClip: (id: number, pinned: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("pin_clip", { id, pinned }, options),
+	/**
+	 *  Whether the clipboard history is paused, and nothing of what it holds:
+	 *  the widget library says what a waiting widget goes on doing.
+	 */
+	clipsPaused: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("clips_paused", undefined, options),
 	/**  Keeps nothing that is copied, until it is resumed. */
 	pauseClips: (paused: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("pause_clips", { paused }, options),
 	/**  Forgets all of them, the pinned ones too. */

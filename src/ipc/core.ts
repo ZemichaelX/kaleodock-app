@@ -1110,6 +1110,12 @@ export const tauriSettingsCore: SettingsCore = {
     doing: {
       keepAwake: tauriWidgetsCore.keepAwake,
       readWarm: () => commands.readWarm(),
+      readSleep: tauriWidgetsCore.local.readSleep,
+      readQuietUntil: tauriWidgetsCore.local.readQuietUntil,
+      clips: {
+        paused: () => commands.clipsPaused(),
+        listen: (hear) => events.clipsChanged.listen(hear),
+      },
       alarm: tauriWidgetsCore.local.alarm,
     },
     // Loaded when the library first draws a preview, so no other page

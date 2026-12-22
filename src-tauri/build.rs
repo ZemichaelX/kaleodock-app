@@ -160,6 +160,7 @@ const COMMANDS: &[&str] = &[
     "read_clips",
     "copy_clip",
     "pin_clip",
+    "clips_paused",
     "pause_clips",
     "clear_clips",
     "read_exports",

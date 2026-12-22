@@ -4799,6 +4799,21 @@ async fn pin_clip(app: tauri::AppHandle, id: u32, pinned: bool) {
     let _ = (app, id, pinned);
 }
 
+/// Whether the clipboard history is paused, and nothing of what it holds:
+/// the widget library says what a waiting widget goes on doing.
+#[tauri::command]
+#[specta::specta]
+fn clips_paused() -> bool {
+    #[cfg(windows)]
+    {
+        crate::local::clips::paused()
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
 /// Keeps nothing that is copied, until it is resumed.
 #[tauri::command]
 #[specta::specta]
@@ -6072,6 +6087,7 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         read_clips,
         copy_clip,
         pin_clip,
+        clips_paused,
         pause_clips,
         clear_clips,
         open_dock_widget_menu,
