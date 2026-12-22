@@ -1195,20 +1195,26 @@ export function Island({
   };
 
   // A finger: the core says where it tapped, and the window takes nothing.
-  // The first tap opens the hover level. A tap on one of its controls
-  // presses it. Either way it stays open four seconds more.
+  // The first tap opens the hover level. A tap on a control presses it.
+  // A second tap on the surface itself opens the panel (Timer done's first
+  // does). The hover level stays open four seconds after the last tap.
   useEffect(() => {
     if (!controls?.onTap) return undefined;
     let live = true;
     let stop: (() => void) | null = null;
     void controls
       .onTap((x, y) => {
-        const opened = root.current?.dataset.level !== "compact";
-        if (opened && typeof document.elementFromPoint === "function") {
-          const control = document.elementFromPoint(x, y)?.closest("button");
-          if (control instanceof HTMLButtonElement && !control.disabled) control.click();
+        const at = root.current?.dataset.level;
+        const done = root.current?.dataset.kind === "done";
+        const under =
+          typeof document.elementFromPoint === "function" ? document.elementFromPoint(x, y) : null;
+        const control = under?.closest("button");
+        if ((at !== "compact" || done) && control instanceof HTMLButtonElement) {
+          if (!control.disabled) control.click();
+        } else if ((at === "hover" || (at === "compact" && done)) && !under?.closest(".island-track")) {
+          setPanel(true);
         }
-        tap();
+        if (at !== "panel") tap();
       })
       .then((unlisten) => {
         if (live) stop = unlisten;
