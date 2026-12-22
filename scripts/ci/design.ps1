@@ -1157,6 +1157,7 @@ function Test-Widgets {
                     Set-DisplayScale $percent
                     $script:prefix = "$percent-$tone-widgets"
                     Write-Host "== Widgets ($($set.Shot)) at $percent%, $tone"
+                    $logAt = Get-LogLength
                     $run = Start-Dock $dock
                     $notepad = $null
                     try {
@@ -1181,10 +1182,18 @@ function Test-Widgets {
                             # The system widgets read the PC: each shows a share
                             # in use ("61%"), and the L one lists the apps using
                             # the most, before the shot is taken.
-                            Wait-Until -TimeoutMs 10000 -What 'a memory reading' -Condition {
-                                $texts = $root.FindAll($Tree::Descendants, [Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name }
-                                @($texts | Where-Object { $_ -match '^\d{1,3}%$' }).Count -ge 2 -and @($texts | Where-Object { $_ -match '^\d+([.,]\d)? (GB|MB)$' }).Count -ge 3
-                            } | Out-Null
+                            try {
+                                Wait-Until -TimeoutMs 10000 -What 'a memory reading' -Condition {
+                                    $script:texts = @($root.FindAll($Tree::Descendants, [Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name } | Where-Object { $_ })
+                                    @($script:texts | Where-Object { $_ -match '^\d{1,3}%$' }).Count -ge 2 -and @($script:texts | Where-Object { $_ -match '^\d+([.,]\d)? (GB|MB)$' }).Count -ge 3
+                                } | Out-Null
+                            } catch {
+                                # What Narrator saw and what the widgets said, so
+                                # the cause shows in the job's own output.
+                                Write-Host "  Narrator saw: $(($script:texts | Select-Object -First 40) -join ' | ')"
+                                (Read-LogSince $logAt) -split "`n" | Where-Object { $_ -match 'widgets' } | Select-Object -Last 15 | ForEach-Object { Write-Host "    log | $_" }
+                                throw
+                            }
                             Save-Region $area.Left $area.Top ($area.Left + [int](940 * $scale)) ($area.Top + [int](400 * $scale)) "$script:prefix-$($set.Shot)"
                         }
                         foreach ($name in $set.Names) {
