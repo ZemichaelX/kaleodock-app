@@ -245,7 +245,7 @@ fn run(asked: &Receiver<()>) {
 
 /// Milliseconds since the last input, or 0 if Windows doesn't say.
 #[cfg(windows)]
-fn idle() -> i64 {
+pub(super) fn idle() -> i64 {
     use windows::Win32::System::SystemInformation::GetTickCount;
     use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
 
@@ -271,6 +271,12 @@ fn idle() -> i64 {
 /// A full-screen game, a presentation or a call: not the time to sound.
 #[cfg(windows)]
 fn busy() -> bool {
+    full_screen() || microphone_in_use()
+}
+
+/// A film, a game or a presentation fills the screen.
+#[cfg(windows)]
+pub(super) fn full_screen() -> bool {
     use windows::Win32::UI::Shell::{
         QUNS_BUSY, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN,
         SHQueryUserNotificationState,
@@ -278,15 +284,14 @@ fn busy() -> bool {
 
     // SAFETY: takes no arguments.
     let state = unsafe { SHQueryUserNotificationState() };
-    let screen = state.is_ok_and(|state| {
+    state.is_ok_and(|state| {
         [
             QUNS_BUSY,
             QUNS_PRESENTATION_MODE,
             QUNS_RUNNING_D3D_FULL_SCREEN,
         ]
         .contains(&state)
-    });
-    screen || microphone_in_use()
+    })
 }
 
 #[cfg(not(windows))]

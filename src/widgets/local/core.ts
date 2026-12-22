@@ -330,6 +330,35 @@ export interface Shot {
   high: number;
 }
 
+/** An app on this PC. */
+export interface AppName {
+  id: string;
+  name: string;
+}
+
+/** The time apps were in front, over the last two weeks. */
+export interface Usage {
+  apps: AppName[];
+  /** `ms` of one app, by its place in `apps`, in the quarter of an hour from `at`; the oldest first. */
+  slots: { at: number; app: number; ms: number }[];
+}
+
+export type FoundKind = "app" | "file" | "folder" | "setting";
+
+/** What a search found. */
+export interface Found {
+  id: string;
+  name: string;
+  /** The folder a file is in. */
+  place: string | null;
+  kind: FoundKind;
+}
+
+export type WebSearch = "google" | "bing" | "duckDuckGo";
+
+/** What nothing else in the app does yet: the lock screen, sleep, emptying the clipboard, a File Explorer window. */
+export type OneShot = "lock" | "sleep" | "forget" | "explorer";
+
 /** What the local widgets ask of the core. Everything else they work out in the page. */
 export interface LocalCore {
   /** The widgets window takes the keyboard, so a field gets the typing. */
@@ -449,5 +478,33 @@ export interface LocalCore {
     dropped: (listener: (x: number, y: number) => void) => Promise<() => void>;
     /** Pins the files dropped last. */
     pinDropped: () => void;
+  };
+  /** The apps Windows' Start menu lists, those pinned to the dock first. */
+  apps?: {
+    list: () => Promise<(AppName & { pinned: boolean })[]>;
+    icon: (id: string) => Promise<string | null>;
+    /** Brings it to the front, or starts it. */
+    open: (id: string) => void;
+  };
+  /** Kept only while a Screen time or Quick launcher is on the desktop. */
+  readUsage?: () => Promise<Usage | null>;
+  find?: {
+    /** Apps and pages of Windows Settings. */
+    quick: (query: string) => Promise<Found[]>;
+    /** The user's files, by name; the first question of a search takes a moment. */
+    files: (query: string) => Promise<Found[]>;
+    open: (found: Found) => void;
+    /** Opens the browser with the words. */
+    web: (query: string, engine: WebSearch) => void;
+  };
+  /** The dock's own Start search, over the tile that was pressed. */
+  openSearch?: (tile: Element) => void;
+  /** False when Windows didn't take it. */
+  oneShot?: (act: OneShot) => Promise<boolean>;
+  emptyBin?: () => void;
+  /** Whether the microphone is off for every app; null inside without one. */
+  mic?: {
+    read: () => Promise<{ muted: boolean | null }>;
+    mute: (muted: boolean) => void;
   };
 }
