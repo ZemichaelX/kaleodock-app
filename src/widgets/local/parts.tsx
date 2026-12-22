@@ -2,6 +2,9 @@ import { useEffect } from "react";
 import type { ReactNode } from "react";
 import { Glyph } from "./Glyph";
 import type { GlyphName } from "./Glyph";
+// The sheet local.css builds on comes first: they are equal in weight, so
+// the later one wins, whichever window loads them.
+import "../widgets.css";
 import "./local.css";
 
 /** The widget's header (docs/widget-layout-rules.md): icon and title, and at most one thing on the right. */
@@ -229,11 +232,13 @@ export function Field({
   label,
   value,
   type = "text",
+  most = type === "number" ? 99 : 40,
   onChange,
   autoFocus,
 }: {
   label: string;
   value: string;
+  most?: number;
   type?: "text" | "date" | "time" | "number";
   onChange: (value: string) => void;
   autoFocus?: boolean;
@@ -245,14 +250,104 @@ export function Field({
       aria-label={label}
       title={type === "text" ? undefined : label}
       placeholder={label}
-      maxLength={type === "text" ? 40 : undefined}
+      maxLength={type === "text" ? most : undefined}
       min={type === "number" ? 0 : undefined}
-      max={type === "date" ? "9999-12-31" : type === "number" ? 99 : undefined}
+      max={type === "date" ? "9999-12-31" : type === "number" ? most : undefined}
       autoFocus={autoFocus}
       spellCheck={false}
       value={value}
       onChange={(event) => {
         onChange(event.target.value);
+      }}
+    />
+  );
+}
+
+/** A question in a form on one line: its words, and a small field or a switch at the end. */
+export function Asked({ words, children }: { words: string; children: ReactNode }) {
+  return (
+    <span className="kl-ask">
+      <span className="kd-w-label">{words}</span>
+      {children}
+    </span>
+  );
+}
+
+/** Figures with their names over them, beside a ring at L. */
+export function Facts({ facts }: { facts: readonly { word: string; figure: string }[] }) {
+  return (
+    <span className="kl-stack kl-gap-8">
+      {facts.map(({ word, figure }) => (
+        <span key={word} className="kl-stack">
+          <span className="kd-w-caption">{word}</span>
+          <span className="kd-w-title kl-digits">{figure}</span>
+        </span>
+      ))}
+    </span>
+  );
+}
+
+/** A big figure with its words beside it. */
+export function Hero({ figure, words, look = "display-l" }: { figure: string; words: string; look?: "display-l" | "display-xl" }) {
+  return (
+    <span className="kl-time">
+      <span className={`kd-w-${look} kl-digits`}>{figure}</span>
+      <span className="kd-w-title kl-quiet">{words}</span>
+    </span>
+  );
+}
+
+/** One block per hour or glass, `filled` ones in the accent. */
+export function Blocks({ filled, tall }: { filled: readonly boolean[]; tall?: number }) {
+  return (
+    <span className="kl-blocks" style={tall === undefined ? undefined : { height: tall }} aria-hidden="true">
+      {filled.map((one, at) => (
+        <span key={at} data-on={one ? "" : undefined} />
+      ))}
+    </span>
+  );
+}
+
+/** Words over several lines, in a form or as the widget's own text. */
+export function Area({
+  label,
+  value,
+  className = "kl-field kl-area kd-w-label",
+  most = 2000,
+  lines,
+  autoFocus,
+  onFocus,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  className?: string;
+  most?: number;
+  /** One thing on each line: Enter starts the next instead of saving. */
+  lines?: boolean;
+  autoFocus?: boolean;
+  onFocus?: () => void;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <textarea
+      className={className}
+      aria-label={label}
+      placeholder={label}
+      maxLength={most}
+      autoFocus={autoFocus}
+      spellCheck={false}
+      value={value}
+      onFocus={onFocus}
+      onChange={(event) => {
+        onChange(event.target.value);
+      }}
+      onKeyDown={(event) => {
+        // In a form, Enter saves; Shift and Enter is a new line.
+        const { form } = event.currentTarget;
+        if (lines || event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing || !form) return;
+        event.preventDefault();
+        form.requestSubmit();
       }}
     />
   );
@@ -265,6 +360,9 @@ export function Form({
   takeKeyboard,
   onSave,
   onCancel,
+  removes = "Remove",
+  removeIcon = "trash",
+  small,
   onRemove,
   children,
 }: {
@@ -273,6 +371,11 @@ export function Form({
   takeKeyboard: () => void;
   onSave: () => void;
   onCancel: () => void;
+  /** What the bin does, if not that, and its icon. */
+  removes?: string | undefined;
+  removeIcon?: GlyphName;
+  /** At S there is no room for three buttons with words. */
+  small?: boolean;
   onRemove?: (() => void) | undefined;
   children: ReactNode;
 }) {
@@ -291,14 +394,18 @@ export function Form({
       }}
     >
       <span className="kl-form-fields">{children}</span>
-      <span className="kl-actions">
+      <span className="kl-actions" data-small={small ? "" : undefined}>
         <button type="submit" className="kd-wbtn kd-w-title kl-small" data-primary="" disabled={!ready}>
           {save}
         </button>
-        <button type="button" className="kd-wbtn kd-w-title kl-small" onClick={onCancel}>
-          Cancel
-        </button>
-        {onRemove ? <GlyphButton icon="trash" label="Remove" onClick={onRemove} /> : null}
+        {small && onRemove ? (
+          <GlyphButton icon="close" label="Cancel" onClick={onCancel} />
+        ) : (
+          <button type="button" className="kd-wbtn kd-w-title kl-small" onClick={onCancel}>
+            Cancel
+          </button>
+        )}
+        {onRemove ? <GlyphButton icon={removeIcon} label={removes} onClick={onRemove} /> : null}
       </span>
     </form>
   );
