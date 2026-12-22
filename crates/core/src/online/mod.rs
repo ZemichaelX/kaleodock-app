@@ -10,7 +10,8 @@
 //! - [`github`]: the four GitHub widgets.
 //! - [`github_service`]: the account and its readings, as the commands
 //!   (`src-tauri/src/online/github.rs`) hand them to the widgets.
-//! - [`kinds`]: which widgets are here, and which are ready.
+//! - [`kinds`]: which widgets are here.
+//! - [`link`]: which addresses may go to the browser.
 //! - `windows`: Windows' own HTTP stack and Credential Manager.
 
 pub mod account;
@@ -21,6 +22,7 @@ pub mod github;
 pub mod github_service;
 pub mod github_views;
 pub mod kinds;
+pub mod link;
 pub mod poll;
 #[cfg(windows)]
 pub mod windows;
@@ -43,10 +45,14 @@ pub trait Vault: Send + Sync {
 
 /// What the dock does for a service.
 pub trait Host: Send + Sync {
-    /// Opens an https page in the user's browser.
+    /// Opens a page in the user's browser. The caller has checked it
+    /// ([`link`]).
     fn open(&self, url: &str);
     /// The account moved on: tell every page.
     fn account_changed(&self);
+    /// Whether a widget of the service is out, on the desktop or in the
+    /// dock.
+    fn wanted(&self) -> bool;
     /// Runs `work` on a thread of its own.
     fn spawn(&self, work: Box<dyn FnOnce() + Send>);
 }

@@ -5,12 +5,16 @@
 use serde::{Deserialize, Serialize};
 
 use super::answer::{Answer, Body, Request, form};
+use super::link::on_site;
 
 /// Where a service's device flow lives, and who we are to it.
 #[derive(Debug, Clone, Copy)]
 pub struct Service {
     pub code_url: &'static str,
     pub token_url: &'static str,
+    /// Where its page for the code is, as in `https://github.com/`. No
+    /// other site is opened.
+    pub site: &'static str,
     pub client_id: &'static str,
     pub user_agent: &'static str,
 }
@@ -128,11 +132,12 @@ struct CodeAnswer {
     interval: Option<i64>,
 }
 
-/// Reads the code. The page must be https, since it goes to the browser.
+/// Reads the code. The page goes to the browser, so it must be on the
+/// service's own site.
 #[must_use]
-pub fn read_code(answer: &Answer, now_ms: i64) -> Option<Code> {
+pub fn read_code(service: &Service, answer: &Answer, now_ms: i64) -> Option<Code> {
     let code: CodeAnswer = serde_json::from_str(&answer.body).ok()?;
-    if !code.verification_uri.starts_with("https://") {
+    if !on_site(&code.verification_uri, service.site) {
         return None;
     }
     Some(Code {
@@ -221,6 +226,7 @@ mod tests {
     const SERVICE: Service = Service {
         code_url: "https://example.com/code",
         token_url: "https://example.com/token",
+        site: "https://example.com/",
         client_id: "app",
         user_agent: "KaleoDock/test",
     };
@@ -236,8 +242,9 @@ mod tests {
 
     fn code() -> Option<Code> {
         read_code(
+            &SERVICE,
             &body(
-                r#"{"device_code":"dev","user_code":"WDJB-MJHT","verification_uri":"https://github.com/login/device","expires_in":900,"interval":5}"#,
+                r#"{"device_code":"dev","user_code":"WDJB-MJHT","verification_uri":"https://example.com/device","expires_in":900,"interval":5}"#,
             ),
             NOW,
         )
@@ -263,11 +270,18 @@ mod tests {
     }
 
     #[test]
-    fn a_page_that_is_not_https_is_refused() {
-        let answer = body(
-            r#"{"device_code":"d","user_code":"u","verification_uri":"file:///c:/x","expires_in":900}"#,
-        );
-        assert_eq!(read_code(&answer, NOW), None);
+    fn a_page_on_another_site_is_refused() {
+        for page in [
+            "file:///c:/x",
+            "http://example.com/device",
+            "https://example.com.example.org/device",
+            "https://example.com/device --flag",
+        ] {
+            let answer = body(&format!(
+                r#"{{"device_code":"d","user_code":"u","verification_uri":"{page}","expires_in":900}}"#
+            ));
+            assert_eq!(read_code(&SERVICE, &answer, NOW), None, "{page}");
+        }
     }
 
     #[test]
