@@ -9,6 +9,8 @@
     "core:event:allow-listen",
     "core:event:allow-unlisten",
     "allow-get-solid",
+    "allow-read-glass",
+    "allow-read-frost",
     "allow-read-scenes",
     "allow-toast-action",
     "allow-toast-dismiss",

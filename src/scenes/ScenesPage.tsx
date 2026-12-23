@@ -93,7 +93,7 @@ function SceneRow({
             title="Do Not Disturb"
             text={
               quiet
-                ? `Comes on with ${name} and goes off when you leave it or quit. If you switch it yourself, your choice stays.`
+                ? `Comes on with ${name} and goes off when you leave it or quit. If you switch it off yourself, it stays off until you leave ${name}.`
                 : `${name} leaves Do Not Disturb as you set it.`
             }
             on={quiet}
@@ -121,6 +121,10 @@ export function ScenesPage({ core, dark }: { core: ScenesCore; dark: boolean }) 
         title="Scenes"
         text="Each Scene has its own pinned apps, widgets and accent colour. What you change while one is on stays with it."
       />
+      <p className="kd-set-caption kd-scene-unsaved" role="alert">
+        {view.unsaved &&
+          `${view.on === null ? DESKTOP : SCENES[view.on].name} stayed on. ${view.unsaved}`}
+      </p>
       <Rows>
         <SceneRow core={core} view={view} scene={null} dark={dark} />
         {view.scenes.map(({ id }) => (

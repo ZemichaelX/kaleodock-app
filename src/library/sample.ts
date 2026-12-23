@@ -815,6 +815,7 @@ export function sampleDock(
         held: [],
         waiting: [],
         away: [],
+        forget: true,
       }),
     onWidgets: unheard,
     openMenu: () => Promise.resolve(),

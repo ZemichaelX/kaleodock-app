@@ -39,6 +39,13 @@ pub const INSTANCE_MUTEX_NAME: &str = "Local\\KaleoDock.Instance";
 /// after another, never interleaved.
 pub const QUIET_TURN_MUTEX_NAME: &str = "Local\\KaleoDock.QuietTurn";
 
+/// Owned by a watchdog for the whole of a restore (`--restore`, the watch
+/// after a dock ends, the sign-in safety net), so restores run one after
+/// another. With it, a busy instance lock is a dock, never a restore: one
+/// that finds a restore under way waits for it, then restores and verifies
+/// itself, and returns that result.
+pub const RESTORE_TURN_MUTEX_NAME: &str = "Local\\KaleoDock.RestoreTurn";
+
 /// Name of the event that asks the running app to quit cleanly.
 pub const QUIT_EVENT_NAME: &str = "Local\\KaleoDock.Quit";
 

@@ -479,7 +479,11 @@ fn build_window(app: &AppHandle, page: &str) -> tauri::Result<(WebviewWindow, HW
             {
                 warn!(%err, "dock: the window of the first try was not taken away");
             }
-            std::thread::sleep(WEB_VIEW_RETRY);
+            // A browser started early with other options refuses this one
+            // (`preload`): it goes, and the next try starts its own.
+            if crate::preload::let_go_and_wait().is_none() {
+                std::thread::sleep(WEB_VIEW_RETRY);
+            }
         },
     )
 }
@@ -590,7 +594,7 @@ fn watch_settings(app: AppHandle) -> std::io::Result<()> {
             let store = SettingsStore::in_dir(&dir);
             let watched = watch::watch(&dir, || match store.read() {
                 Ok(settings) => {
-                    crate::apps::set_pins(settings.apps.pinned);
+                    crate::scenes::pins_changed();
                     crate::tray_icons::set_places(settings.tray_icons);
                     let _ = app.run_on_main_thread(move || {
                         with_dock(|dock| dock.apply_settings(settings.dock));
@@ -878,6 +882,7 @@ impl DockController {
                 // is redrawn only if its look actually changed.
                 crate::solid::settings_changed(&self.app);
                 crate::tone::settings_changed();
+                crate::settings_window::windows_changed();
                 crate::tray::settings_changed();
                 crate::widgets::settings_changed();
                 self.redraw_shadow();

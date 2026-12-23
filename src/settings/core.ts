@@ -7,10 +7,13 @@ import type { LicenseLink, LicenseView } from "../ipc/bindings";
 
 export type HideChoice = "never" | "always";
 export type SizeChoice = "s" | "m" | "l";
+export type GlassChoice = "clear" | "prism" | "frost" | "solid";
+/** "windows" is Match Windows. */
+export type ToneChoice = "auto" | "light" | "dark" | "windows";
 
 /** Every setting the window shows, as it is saved. */
 export interface SettingsView {
-  /** The tone picked from what is behind the window as it opened. */
+  /** The tone the user asked for, or the one picked from what is behind the window as it opened. */
   dark: boolean;
   hide: HideChoice;
   size: SizeChoice;
@@ -20,6 +23,10 @@ export interface SettingsView {
   altTab: boolean;
   startWithWindows: boolean;
   checkForUpdates: boolean;
+  glass: GlassChoice;
+  tone: ToneChoice;
+  /** Windows' transparency effects are on. Off, every glass is solid. */
+  transparency: boolean;
   version: string;
 }
 
@@ -31,7 +38,9 @@ export type SettingChange =
   | { seconds: boolean }
   | { altTab: boolean }
   | { startWithWindows: boolean }
-  | { checkForUpdates: boolean };
+  | { checkForUpdates: boolean }
+  | { glass: GlassChoice }
+  | { tone: ToneChoice };
 
 /** Where updates stand (src-tauri/src/update.rs has what each phase means). */
 export interface UpdateView {
