@@ -439,13 +439,28 @@ describe("Dock", () => {
       });
       expect(animate).toHaveBeenLastCalledWith([{ transform: "none" }, { transform: "translateY(82px)" }], curve);
       land(0);
+      expect(core.slid.mock.calls).toEqual([[true]]);
+      // The core moves the window to the new edge, showing nothing: the
+      // glass is drawn away past that edge, with no slide, and the core is
+      // told once it has been.
+      act(() => {
+        emit({ ...floating, edge: "left", hidden: true, changing: true });
+      });
+      expect(animate).toHaveBeenCalledTimes(1);
+      expect(glass.style.transform).toBe("translateX(-82px)");
+      expect(core.slid.mock.calls).toEqual([[true]]);
+      act(() => {
+        vi.advanceTimersToNextFrame();
+        vi.advanceTimersToNextFrame();
+      });
+      expect(core.slid.mock.calls).toEqual([[true], [true]]);
       act(() => {
         emit({ ...floating, edge: "left", changing: true });
       });
       expect(animate).toHaveBeenLastCalledWith([{ transform: "translateX(-82px)" }, { transform: "none" }], curve);
       expect(glass.style.transform).toBe("");
       land(1);
-      expect(core.slid.mock.calls).toEqual([[true], [false]]);
+      expect(core.slid.mock.calls).toEqual([[true], [true], [false]]);
       // The flag going out is no slide.
       act(() => {
         emit({ ...floating, edge: "left" });

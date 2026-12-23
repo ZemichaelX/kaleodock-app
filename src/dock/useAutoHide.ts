@@ -119,6 +119,25 @@ export function useAutoHide(
     };
   }, [hidden, glass, slid]);
 
+  // Changing place, the core moves the window to the new edge while it
+  // shows nothing. Once the glass has been drawn away past that edge, it is
+  // told (`slid` again), and only then shows the window and asks for the
+  // slide in. Only a new edge counts: the slide off the old one says
+  // `slid` itself.
+  const { edge } = placement;
+  const placedEdge = useRef(edge);
+  useLayoutEffect(() => {
+    if (placedEdge.current === edge) return;
+    placedEdge.current = edge;
+    if (!changing || !hidden) return;
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => void slid(true));
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+    };
+  }, [edge, changing, hidden, slid]);
+
   useEffect(
     () => () => {
       running.current?.cancel();
