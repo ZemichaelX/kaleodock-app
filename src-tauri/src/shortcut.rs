@@ -115,8 +115,9 @@ pub fn start(app: &AppHandle) {
 /// The dock is in front: a hidden dock comes back, and keyboard focus goes
 /// into its page, then to an app.
 fn focus_dock(app: &AppHandle) {
-    crate::menu::close_now();
-    crate::panel::close_now();
+    // The keyboard goes to the dock: no give-back from what closes.
+    crate::menu::close_for_keys();
+    crate::panel::close_for_keys();
     dock::shortcut();
     let Some(window) = app.get_webview_window(dock::LABEL) else {
         return;
@@ -196,8 +197,16 @@ pub fn give_back_keys() {
 /// A taskbar shortcut, on the main thread. A hidden dock comes back for
 /// each, and an open menu or panel closes, as the taskbar's do.
 fn pressed(app: &AppHandle, shortcut: Shortcut) {
-    crate::menu::close_now();
-    crate::panel::close_now();
+    // A shortcut that sends the keyboard to the dock decides where it goes:
+    // what it closes must not give the keyboard back as well. Opening an
+    // app goes through the apps thread after the give-back, in order.
+    if keys_to_dock_for(shortcut) {
+        crate::menu::close_for_keys();
+        crate::panel::close_for_keys();
+    } else {
+        crate::menu::close_now();
+        crate::panel::close_now();
+    }
     dock::shortcut();
     match shortcut {
         Shortcut::App {
@@ -240,6 +249,15 @@ fn pressed(app: &AppHandle, shortcut: Shortcut) {
             keys_to_dock(app, KeysTo::Tray);
         }
     }
+}
+
+/// Whether `shortcut` sends the keyboard to the dock itself: Win+T, Win+B
+/// and an app's menu (Win+Alt+N). Opening or switching an app doesn't.
+const fn keys_to_dock_for(shortcut: Shortcut) -> bool {
+    !matches!(
+        shortcut,
+        Shortcut::App { how, .. } if !matches!(how, AppKeys::Menu)
+    )
 }
 
 /// The keyboard hook is installed again, in front (`KeyHook::rearm`): once
