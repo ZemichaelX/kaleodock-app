@@ -101,6 +101,13 @@ pub struct StartApp {
     pub exe: Option<PathBuf>,
 }
 
+impl StartApp {
+    /// A pin for it.
+    pub fn pin(self) -> PinnedApp {
+        PinnedApp::listed(self.name, self.app_id, self.exe)
+    }
+}
+
 /// Every app the Start menu lists (`shell:AppsFolder`), in the folder's
 /// order. Needs COM on the calling thread; takes the shell some
 /// milliseconds per hundred apps.

@@ -19,6 +19,7 @@
 //! with the parts of the app that apply them.
 
 pub mod auto;
+pub mod begin;
 
 use std::collections::BTreeMap;
 
@@ -268,8 +269,8 @@ impl Settings {
     /// above `above`: one added on screen meanwhile may not be saved yet.
     /// Returns whether anything changed.
     ///
-    /// A Scene used for the first time starts with the Desktop's apps and
-    /// its own two widgets.
+    /// A Scene used for the first time starts with the Desktop's apps, until
+    /// [`Self::start_pins`] gives it its own, and with its own widgets.
     pub fn switch_scene(&mut self, to: Option<SceneId>, area: (i32, i32), above: u32) -> bool {
         let from = self.scenes.on;
         if from == to {
@@ -299,6 +300,11 @@ impl Settings {
                 if kind.offered() {
                     let id = set.widgets.add(kind, WidgetSize::M, area).id();
                     set.widgets.pin(id);
+                }
+            }
+            for &kind in to.iter().flat_map(|id| id.starts_on_desk()) {
+                if kind.offered() {
+                    set.widgets.add(kind, WidgetSize::S, area);
                 }
             }
             set
@@ -682,7 +688,10 @@ mod tests {
                 .filter(|kind| kind.offered())
                 .collect();
             let out: Vec<_> = settings.widgets.items.iter().map(|w| w.kind).collect();
-            assert_eq!(out, offered, "{id:?}");
+            let all = [&offered, id.starts_on_desk()].concat();
+            assert_eq!(out, all, "{id:?}");
+            assert_eq!(out.len(), id.starts_with_many() as usize, "{id:?}");
+            assert!(settings.widgets.waiting.is_empty(), "{id:?}");
             // Next event has no dock tile.
             let tiles = offered.iter().filter(|kind| kind.docks()).count();
             assert_eq!(settings.widgets.dock.len(), tiles, "{id:?}");

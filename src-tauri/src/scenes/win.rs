@@ -10,12 +10,15 @@
 //! ([`SceneQuiet`]).
 
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
+use std::time::Duration;
 
+use kaleo_core::apps::PinnedApp;
 use kaleo_core::notifications::Source;
 use kaleo_core::scenes::auto::{Auto, Move, When};
 use kaleo_core::scenes::{QuietAsk, QuietNews, SceneId, SceneQuiet, ScenesSettings};
 use kaleo_core::settings::{Settings, WriteError};
 use kaleo_core::widgets::PlacedWidget;
+use kaleo_core::win::apps::shell;
 use tauri::AppHandle;
 use tauri_specta::Event;
 use tracing::{info, warn};
@@ -40,6 +43,9 @@ pub(super) struct Now {
     /// A full-screen app is in front: the keys are its own meanwhile.
     pub fullscreen: bool,
 }
+
+/// It takes milliseconds; this is for a shell that hangs.
+const LIST_WAIT: Duration = Duration::from_secs(2);
 
 static NOW: Mutex<Option<Now>> = Mutex::new(None);
 static APP: OnceLock<AppHandle> = OnceLock::new();
@@ -102,11 +108,34 @@ pub(super) fn arrange() {
 }
 
 fn go(settings: &mut Settings, to: Option<SceneId>, area: (i32, i32)) -> bool {
+    let new = to.filter(|_| settings.scenes.first_time(to));
     // Its first widgets' numbers, taken now: one added on screen meanwhile
     // isn't in the file yet.
-    let many = if settings.scenes.first_time(to) { 2 } else { 0 };
+    let many = new.map_or(0, SceneId::starts_with_many);
     let above = crate::widgets::take_numbers(settings.highest_widget(), many);
-    settings.switch_scene(to, area, above)
+    let switched = settings.switch_scene(to, area, above);
+    if switched && new.is_some() {
+        let own = settings.start_pins(&installed());
+        info!(own, "scenes: its first apps");
+    }
+    switched
+}
+
+/// The Start menu's apps, as pins. None if Windows takes too long: the
+/// settings' writer waits here, once for each Scene.
+fn installed() -> Vec<PinnedApp> {
+    let (send, listed) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _com = crate::local::com::Com::enter();
+        let _ = send.send(shell::start_apps());
+    });
+    match listed.recv_timeout(LIST_WAIT) {
+        Ok(apps) => apps.into_iter().map(shell::StartApp::pin).collect(),
+        Err(err) => {
+            warn!(%err, "scenes: the Start menu's apps weren't listed");
+            Vec::new()
+        }
+    }
 }
 
 /// Who wants another Scene.
