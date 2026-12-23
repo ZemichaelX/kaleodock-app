@@ -46,9 +46,10 @@
   flex: none;
 }
 
+/* Clipped at its sides only, so no tail of a g, p or y is cut under it. */
 .kl-title > span,
 .kl-cut {
-  overflow: hidden;
+  overflow-x: clip;
   min-width: 0;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -673,7 +674,7 @@ input.kl-amount[class*="kd-w-display"] {
 .kl-unit {
   max-width: 100%;
   border-radius: 0;
-  overflow: hidden;
+  overflow-x: clip;
   text-overflow: ellipsis;
 }
 

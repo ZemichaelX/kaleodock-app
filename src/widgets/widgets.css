@@ -667,6 +667,7 @@
   gap: 12px;
   min-height: 0;
   overflow: clip;
+  overflow-clip-margin: 1px;
 }
 
 .kd-mem-apps,
@@ -871,6 +872,7 @@
   gap: 12px;
   min-height: 0;
   overflow: clip;
+  overflow-clip-margin: 1px;
 }
 
 .kd-cpu-l-load {
@@ -1273,6 +1275,7 @@
   gap: 12px;
   min-height: 0;
   overflow: clip;
+  overflow-clip-margin: 1px;
 }
 
 .kd-awake-l-now {
@@ -1497,6 +1500,7 @@
   gap: 8px;
   min-height: 0;
   overflow: clip;
+  overflow-clip-margin: 1px;
 }
 
 .kd-watch-laps {
@@ -1570,7 +1574,8 @@
   flex-direction: column;
   gap: 12px;
   min-height: 0;
-  overflow: hidden;
+  overflow: clip;
+  overflow-clip-margin: 1px;
 }
 
 .kd-bin-body .kd-bin-figure {
