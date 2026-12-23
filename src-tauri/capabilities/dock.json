@@ -86,6 +86,7 @@
     "allow-read-memory",
     "allow-read-now-playing",
     "allow-read-weather",
+    "allow-weather-back-online",
     "allow-report-hover-frame",
     "allow-report-motion",
     "allow-return-keyboard",

@@ -1,7 +1,8 @@
 // The currency widgets' sums, from the European Central Bank's reference
 // rates (crates/core/src/online/rates.rs): how many of each currency a euro
 // buys. Every other pair is worked out from two of them.
-import type { CurrencyRates as Rates, OnlineHealth } from "../../ipc/bindings";
+import type { CurrencyRates as Rates } from "../../ipc/bindings";
+import type { Reading } from "./core";
 
 export interface MoneyCore {
   rates: () => Promise<RatesReading>;
@@ -10,12 +11,7 @@ export interface MoneyCore {
   open: (url: string) => void;
 }
 
-export interface RatesReading {
-  value: Rates | null;
-  updatedMs: number | null;
-  health: OnlineHealth;
-  nextMs: number | null;
-}
+export type RatesReading = Reading<Rates>;
 
 /** What a currency widget keeps: the amount as typed, and its currencies. */
 export interface Money {
@@ -172,7 +168,8 @@ export const nameOf = (code: string): string => names.of(code) ?? code;
 /** The day the rates are of: "Friday" this week, "18 Dec" after that. */
 export function dayText(rates: Rates, now: number, locales: string[], short: boolean): string {
   const ms = dayMs(rates.days.at(-1) ?? "");
-  const lately = now - ms < 7 * DAY;
+  // A day still to come is another clock's: its date says more.
+  const lately = now >= ms && now - ms < 7 * DAY;
   return new Intl.DateTimeFormat(locales, {
     timeZone: "UTC",
     ...(lately ? { weekday: short ? "short" : "long" } : { day: "numeric", month: "short" }),
@@ -185,7 +182,9 @@ export function dayText(rates: Rates, now: number, locales: string[], short: boo
  * which says as much: the rates are the day's.
  */
 export function asOf(reading: RatesReading, rates: Rates, now: number, locales: string[], short: boolean): string {
-  const why = { offline: "offline", limited: "on hold", refused: "no answer" }[reading.health as string];
+  const why = reading.clockWrong
+    ? "check clock"
+    : { offline: "offline", limited: "on hold", refused: "no answer" }[reading.health as string];
   const day = dayText(rates, now, locales, short);
   if (short) return `ECB ${day}`;
   return ["ECB", day, why].filter(Boolean).join(", ");

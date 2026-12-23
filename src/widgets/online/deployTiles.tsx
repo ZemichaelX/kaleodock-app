@@ -4,7 +4,10 @@ import type { Account } from "./Connect";
 import { busy, netlifyWords, settled, stageTone, stageWords, useDeploys } from "./deploys";
 import type { Deploy, DeploysCore } from "./deploys";
 import { NetlifyLogo, VercelLogo } from "./logos";
+import { labelled } from "./tile";
 import type { Frame, TileProps } from "./tile";
+import { told } from "./words";
+import { useMinute } from "../useMinute";
 
 /** How the site stands. The dot goes amber while a new deploy is on its way; a press opens the site. */
 function DeployTile({
@@ -15,6 +18,7 @@ function DeployTile({
   logo,
   wordOf,
   connect,
+  now: fixed,
 }: {
   id: number;
   core: DeploysCore & {
@@ -27,10 +31,12 @@ function DeployTile({
   wordOf: (deploy: Deploy) => string;
   /** A tile can start a sign-in; a token is pasted on the desktop. */
   connect?: { start: () => void; again: () => void };
+  now: number | undefined;
 }) {
   const account = useCoreValue(core.account, core.onAccount);
   const on = account?.state === "in";
-  const { site, reading } = useDeploys(id, core, on);
+  const { site, sites, reading } = useDeploys(id, core, on);
+  const say = told(reading ?? sites, useMinute(fixed));
   if (!on) {
     const waiting = account?.state === "browser";
     const press = waiting ? connect?.again : connect?.start;
@@ -53,9 +59,12 @@ function DeployTile({
   const to = about?.url ?? about?.logs ?? null;
   const dot = next ?? about;
   return frame({
-    label: [`${name} deploys`, site?.name, about && wordOf(about), next && next !== about ? `${wordOf(next)} a new one` : null]
-      .filter(Boolean)
-      .join(", "),
+    label: labelled(
+      [`${name} deploys`, site?.name, about && wordOf(about), next && next !== about ? `${wordOf(next)} a new one` : null]
+        .filter(Boolean)
+        .join(", "),
+      say,
+    ),
     ...(to !== null && {
       onPress: () => {
         core.open(to);
@@ -67,21 +76,25 @@ function DeployTile({
         {about && dot ? (
           <>
             <span className="dock-w-figure">{wordOf(about)}</span>
-            <span className="kd-on-stage" data-tone={stageTone(dot)} />
+            {say ? (
+              <span className="dock-w-label">{say.short}</span>
+            ) : (
+              <span className="kd-on-stage" data-tone={stageTone(dot)} />
+            )}
           </>
         ) : (
-          <span className="dock-w-label">{reading?.health === "missing" ? "No access" : reading?.value ? "No deploys" : "Deploys"}</span>
+          <span className="dock-w-label">{say?.short ?? (reading?.value ? "No deploys" : "Deploys")}</span>
         )}
       </>
     ),
   });
 }
 
-export function VercelTile({ id, core: { vercel }, frame }: TileProps) {
-  return <DeployTile id={id} core={vercel} frame={frame} name="Vercel" logo={<VercelLogo size={20} />} wordOf={stageWords} />;
+export function VercelTile({ id, core: { vercel }, frame, now }: TileProps) {
+  return <DeployTile id={id} core={vercel} frame={frame} name="Vercel" logo={<VercelLogo size={20} />} wordOf={stageWords} now={now} />;
 }
 
-export function NetlifyTile({ id, core: { netlify }, frame }: TileProps) {
+export function NetlifyTile({ id, core: { netlify }, frame, now }: TileProps) {
   return (
     <DeployTile
       id={id}
@@ -90,6 +103,7 @@ export function NetlifyTile({ id, core: { netlify }, frame }: TileProps) {
       name="Netlify"
       logo={<NetlifyLogo size={20} />}
       wordOf={netlifyWords}
+      now={now}
       connect={{ start: netlify.connect, again: netlify.openCode }}
     />
   );

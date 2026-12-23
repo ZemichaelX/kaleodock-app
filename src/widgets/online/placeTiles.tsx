@@ -1,15 +1,28 @@
 import { Icon } from "../../design/Icon";
 import { CREDIT, useHistory, yearWord } from "./history";
 import { figure, lineOf, useLatency } from "./latency";
-import { Figure } from "./tile";
+import { Figure, labelled } from "./tile";
+import { told } from "./words";
 import { useMinute } from "../useMinute";
 import type { TileProps } from "./tile";
 
 /** The day's event; a press opens its article. */
 export function HistoryTile({ core: { history }, frame, now: fixed }: TileProps) {
   const now = useMinute(fixed);
-  const first = useHistory(history, now)?.value?.events[0];
-  if (!first) return frame({ label: "On this day", children: <Icon name="calendar-today" size={20} /> });
+  const reading = useHistory(history, now);
+  const first = reading?.value?.events[0];
+  if (!first) {
+    const say = told(reading, now);
+    return frame({
+      label: labelled("On this day", say),
+      children: (
+        <>
+          <Icon name="calendar-today" size={20} />
+          <Figure say={say} />
+        </>
+      ),
+    });
+  }
   return frame({
     label: `On this day in ${yearWord(first.year)}: ${first.text} ${CREDIT}`,
     onPress: () => {
@@ -38,7 +51,7 @@ export function LatencyTile({ id, core: { latency }, frame }: TileProps) {
           <Figure value={words} />
         ) : (
           <span className="dock-w-label">
-            {host === "" ? "" : reading?.health === "offline" ? "Offline" : reading ? "No answer" : ""}
+            {host === "" ? "" : reading?.health === "offline" ? "Offline" : reading?.health === "refused" ? "Not found" : reading ? "No answer" : ""}
           </span>
         )}
       </>

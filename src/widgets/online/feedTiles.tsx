@@ -3,19 +3,21 @@ import { Icon } from "../../design/Icon";
 import { localesOf } from "../../tray/clock";
 import { NOTHING_SAVED, isSaved, since, useFeeds } from "./feeds";
 import { useKept } from "./keep";
-import { Figure } from "./tile";
+import { Figure, labelled } from "./tile";
+import { told } from "./words";
 import { useMinute } from "../useMinute";
 import type { TileProps } from "./tile";
 
-export function RssTile({ id, core, frame }: TileProps) {
+export function RssTile({ id, core, frame, now: fixed }: TileProps) {
   const { reading, fresh } = useFeeds(id, core.feeds, null);
+  const say = told(reading, useMinute(fixed));
   const count = reading?.value ? String(fresh.length) : null;
   return frame({
-    label: count ? `RSS feed, ${count} new` : "RSS feed",
+    label: labelled(count ? `RSS feed, ${count} new` : "RSS feed", say),
     children: (
       <>
         <Icon name="rss" size={20} />
-        {count && <Figure value={count} unit="new" />}
+        <Figure value={count} unit="new" say={say} />
       </>
     ),
   });
@@ -23,13 +25,24 @@ export function RssTile({ id, core, frame }: TileProps) {
 
 /** The latest story; a press opens it. */
 export function HeadlinesTile({ id, calendar, core, frame, now: fixed }: TileProps) {
-  const { stories } = useFeeds(id, core.feeds, "top");
+  const { stories, reading } = useFeeds(id, core.feeds, "top");
   const now = useMinute(fixed);
   const locales = useMemo(() => localesOf(calendar.locale), [calendar.locale]);
   const [first] = stories;
-  if (!first) return frame({ label: "Headlines", children: <Icon name="news" size={20} /> });
+  const say = told(reading, now);
+  if (!first) {
+    return frame({
+      label: labelled("Headlines", say),
+      children: (
+        <>
+          <Icon name="news" size={20} />
+          <Figure say={say} />
+        </>
+      ),
+    });
+  }
   return frame({
-    label: `Top story: ${first.title}, ${first.source}`,
+    label: labelled(`Top story: ${first.title}, ${first.source}`, say),
     onPress: () => {
       core.feeds.open(first.link);
     },
@@ -37,7 +50,7 @@ export function HeadlinesTile({ id, calendar, core, frame, now: fixed }: TilePro
       <>
         <Icon name="news" size={20} />
         <span className="dock-w-label kd-on-ink kd-on-dock-story">{first.title}</span>
-        {first.at !== null && <span className="dock-w-label">{since(first.at, now, locales)}</span>}
+        {say ? <Figure say={say} /> : first.at !== null && <span className="dock-w-label">{since(first.at, now, locales)}</span>}
       </>
     ),
   });

@@ -52,7 +52,7 @@ function weather() {
     symbol: at % 8 < 4 ? "partlycloudy_day" : "lightrain",
     chance: at % 8 < 4 ? 10 : 60,
   }));
-  return { fahrenheit: false, mph: false, updatedMs: Date.now(), hours, blocks };
+  return { fahrenheit: false, mph: false, hours, blocks };
 }
 
 function agenda() {
@@ -546,7 +546,9 @@ const parts: Partial<WidgetsCore> = {
     setMuted: nothing,
   },
   weather: {
-    read: () => Promise.resolve(weather()),
+    read: () =>
+      Promise.resolve({ value: weather(), updatedMs: Date.now(), health: "good", nextMs: Date.now() + 24 * HOUR }),
+    backOnline: () => Promise.resolve(),
     search: () => Promise.resolve([]),
     takeKeyboard: nothing,
   },
