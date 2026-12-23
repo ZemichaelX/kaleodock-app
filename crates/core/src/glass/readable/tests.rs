@@ -195,7 +195,7 @@ fn widgets() -> Vec<Surface> {
 
 fn docks() -> Vec<Surface> {
     let of = |kinds| Surface {
-        shows: Shows::Dock(kinds),
+        shows: Shows::Dock(kinds, None),
         area: DOCK,
     };
     let mut docks = vec![of(Vec::new()), of(WidgetKind::ALL.to_vec())];
@@ -382,9 +382,56 @@ fn the_faintest_text_decides_and_not_the_main_ink() {
     }
 }
 
+/// KD-103: a tray with other apps' icons begins up to 819 DIP from the end,
+/// and only the last 420 were looked at.
+#[test]
+fn the_dock_is_judged_from_where_its_tray_begins() {
+    let from = |tray: Option<i32>| {
+        let dock = Surface {
+            shows: Shows::Dock(Vec::new(), tray),
+            area: DOCK,
+        };
+        let lines = dock.lines(1.0);
+        DOCK.right
+            - lines
+                .iter()
+                .map(|(_, at)| at.left)
+                .min()
+                .unwrap_or(DOCK.right)
+    };
+    for tray in [300, 461, 819, 1200] {
+        assert_eq!(from(Some(tray)), tray);
+    }
+    assert!(from(Some(5000)) <= DOCK.width());
+    // Until the page has said, and with a widget before the tray.
+    assert!((420..=440).contains(&from(None)));
+    let widget = Surface {
+        shows: Shows::Dock(vec![WidgetKind::Weather], Some(300)),
+        area: DOCK,
+    };
+    assert!(
+        widget
+            .lines(1.0)
+            .iter()
+            .any(|(_, at)| at.left < DOCK.left + 20)
+    );
+    // On a side it counts from the bottom.
+    let side = Surface {
+        shows: Shows::Dock(Vec::new(), Some(500)),
+        area: Rect {
+            left: 8,
+            top: 40,
+            right: 70,
+            bottom: 1000,
+        },
+    };
+    let lines = side.lines(1.0);
+    assert_eq!(lines.iter().map(|(_, at)| at.top).min(), Some(500));
+}
+
 #[test]
 fn an_unread_wallpaper_counts_as_both_bright_and_black() {
-    let texts = Shows::Dock(Vec::new()).texts("desktop");
+    let texts = Shows::Dock(Vec::new(), None).texts("desktop");
     let look = text_look(GlassSettings::default(), Tone::Dark, &[], &texts);
     assert!(look.guard.is_some());
 }
