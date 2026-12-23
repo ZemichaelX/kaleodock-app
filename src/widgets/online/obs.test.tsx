@@ -184,6 +184,11 @@ describe("the widgets", () => {
     expect((await screen.findByText(/^Started/)).textContent).not.toContain("Longest");
   });
 
+  it("says when the longest one can't be read (KD-092)", async () => {
+    draw("liveTimer", "L", fake(reading({ ...status, longestMs: null })).core);
+    expect(await screen.findByText(/Longest one can't be read\.$/)).toBeTruthy();
+  });
+
   it("pauses, and says so when OBS can't", async () => {
     const { core, obs } = fake();
     obs.act.mockResolvedValueOnce(false);

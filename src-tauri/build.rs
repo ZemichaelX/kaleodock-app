@@ -183,6 +183,7 @@ const COMMANDS: &[&str] = &[
     "pick_reference",
     "drop_reference",
     "set_reference",
+    "list_unread",
     "island_live",
     "island_look_drawn",
     "toast_look_drawn",
