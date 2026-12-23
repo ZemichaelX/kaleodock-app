@@ -805,7 +805,8 @@ It is made again only when the wallpaper, the screen or the style changes, and
 dropped with the style, so it costs nothing at idle and doesn't depend on
 Windows' backdrop, which CI can't show. The dock keeps showing the wallpaper
 when a window is behind it. The Island and the toast move over apps, so they
-take the picture's average colour there. Popups have Windows' own blur.
+take the picture's average colour there (not an Island that reads its own tone
+from what is behind it: that tone was picked for what shows through). Popups have Windows' own blur.
 
 **Light or dark**: Auto (default, the rule above), Light, Dark, Match Windows
 (Windows' app mode, followed live). A tone the user asks for is always the one

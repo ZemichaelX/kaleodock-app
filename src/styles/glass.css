@@ -103,7 +103,9 @@
    screen, stretched back over it, so each surface shows the part behind it
    (`--kd-at-x`, `--kd-at-y`: where it is on the page, src/glass/place.ts).
    The Island and the toast move and lie over apps, so they show its average
-   colour there instead. Without a picture (it can't be read, or isn't there
+   colour there instead; an Island with a tone of its own (`data-tone`, from
+   what is behind it) shows what that tone was picked for, never the
+   wallpaper's colour under it. Without a picture (it can't be read, or isn't there
    yet) the fill stands alone. */
 @media not (forced-colors: active) {
   [data-glass="frost"] :is(.dock, .kd-desktop > .kd-widget).kd-glass {
@@ -114,7 +116,7 @@
         calc(var(--kd-frost-top, 0px) - var(--kd-at-y, 0px)) / var(--kd-frost-size, auto) no-repeat border-box;
   }
 
-  [data-glass="frost"] :is(.island-body, .island-pill, .island-ghost, .note-toast).kd-glass {
+  [data-glass="frost"] :is(.island:not([data-tone]) *, .note-toast).kd-glass {
     background:
       linear-gradient(var(--kd-glass-fill) 0 0),
       linear-gradient(var(--kd-glass-under, transparent) 0 0),
