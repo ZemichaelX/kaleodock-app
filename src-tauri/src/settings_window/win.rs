@@ -346,9 +346,15 @@ pub fn drawn() {
 
 /// Lifts the veil, once: the window is on screen, with the keyboard.
 fn reveal() {
-    let Some((_, hwnd)) = window() else {
+    let Some((window, hwnd)) = window() else {
         return;
     };
+    // `popup::show` put it on screen without tao knowing, so tao's first
+    // `show` takes it off for a moment and puts it back. Behind the veil
+    // nobody sees that; after it, the window would blink.
+    if let Err(err) = window.show() {
+        warn!(%err, "settings window: not shown");
+    }
     popup::stop_soon(hwnd, SHOW_TIMER);
     let made = OPEN.with_borrow_mut(|open| {
         open.shown = true;
