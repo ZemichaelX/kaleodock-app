@@ -425,7 +425,7 @@ jobs:
 
   license-path:
     # A paid key is never lost, never taken for the trial's end, and never
-    # makes the app ask or restart without a pause: thirteen cases against a
+    # makes the app ask or restart without a pause: fifteen cases against a
     # stand-in for the site (license-path.ps1).
     name: License path (stand-in site)
     needs: windows

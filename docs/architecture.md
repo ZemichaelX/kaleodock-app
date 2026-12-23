@@ -1290,7 +1290,7 @@ KD-042).
 **What the window says** (`LicenseTrouble`): no connection; the PC's clock is
 wrong (the token is good by the site's `Date`, not by this PC's clock); the
 key is on 3 other PCs, with the key field and Try again (KD-039); the license
-can't be saved; this PC was taken off the key. No price is shown anywhere in
+can't be saved; this PC was taken off the key; the license can't be read. No price is shown anywhere in
 the app (KD-044).
 
 **What ends a saved key.** The site's `revoked`, `invalid_key`, or
@@ -1307,9 +1307,14 @@ account on the same PC types the key again.
   site, and no new copy of the app starts before the file has the license
   that copy would read (KD-036).
 - Only "file not found" is a new install. Any other failure is tried again
-  for 3 s, then the copy counts. With neither readable the trial runs from
-  memory, the files are tried again each minute, and nothing is written over
-  them until a key is typed (KD-037). If the file is missing but the copy
+  for 3 s, then the copy counts. With neither readable the dock runs on a
+  trial in memory, the files are tried again each minute, and nothing is
+  written over them until a key is typed (KD-037). The license window opens at
+  every such start and asks for the key, because a paid key may be in there (a
+  Windows password reset by an administrator makes both unreadable). A typed
+  key writes both files anew. The trial in memory ends after 7 days like any
+  other: no file can say so, so the new copy of the app is told with
+  `--trial-over`. A start by hand after that begins a new one (KD-060). If the file is missing but the copy
   holds a key, the key is taken from the copy.
 
 **Clock.** The trial and the token are judged by the latest time this PC has
@@ -1317,5 +1322,5 @@ seen, so days that passed don't come back. A clock that is held back does
 stretch both; accepted for version 1 (KD-041).
 
 CI: the License path job runs the bench build against a stand-in for the site
-(`crates/core/examples/license_server.rs`, a test key) through thirteen cases;
+(`crates/core/examples/license_server.rs`, a test key) through fifteen cases;
 `scripts/ci/license-path.ps1` lists them.

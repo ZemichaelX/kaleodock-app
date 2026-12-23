@@ -23,6 +23,12 @@
 #   12. an offline reinstall (KD-038). Can't fail: 8aeb0f3 has no uninstall
 #       marker; the bug was in the uninstall change it is merged with
 #   13. the token runs out while the dock runs, offline. Passes: KD-017
+# Two more for files that stay unreadable (KD-060), as after a Windows
+# password reset by an administrator. The build before (55762101) fails both:
+#   14. the window asks for the key at every start; a typed key writes both
+#       files anew. Fails: day 1 of a trial, and no window
+#   15. the trial in memory ends after 7 days, with the window and not the
+#       dock in the new copy. Fails: it runs on
 param(
     [Parameter(Mandatory)] [string]$BenchDir,
     [Parameter(Mandatory)] [string]$Server,
@@ -30,7 +36,7 @@ param(
 )
 . (Join-Path $PSScriptRoot 'Kaleo.ps1')
 . (Join-Path $PSScriptRoot 'Win32.ps1')
-Add-Type -AssemblyName System.Drawing, UIAutomationClient, UIAutomationTypes
+Add-Type -AssemblyName System.Drawing, System.Windows.Forms, UIAutomationClient, UIAutomationTypes
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 $exe = Join-Path $BenchDir 'kaleo-dock-bench.exe'
 $port = 48123
@@ -304,6 +310,7 @@ Invoke-Case '10. The files unreadable for one start: nothing is written over the
     try {
         Start-Bench
         Wait-Dock 40 'the dock started without its files'
+        Assert-WindowSays "Kaleo Dock can${q}t read your license on this PC"
         Start-Sleep -Seconds 5
         Stop-All
     } finally { Set-Readable $files $true }
@@ -353,6 +360,74 @@ Invoke-Case '13. The token runs out while the dock runs, offline: the taskbar co
     Assert-WindowSays 'Connect once to check your license'
     Start-Site 'token'
     Wait-Dock 45 'the dock back once the site answered'
+}
+
+# Both files as Windows leaves them when it can't unseal them any more:
+# there, and nothing to be had from them.
+function Break-StateFiles {
+    foreach ($file in $license, $copy) { [IO.File]::WriteAllBytes($file, [byte[]](1..200)) }
+}
+
+Invoke-Case '14. Both files unreadable for good: every start asks for the key, and a typed key writes both anew' {
+    Write-State 'token=1728000', 'checked=5'
+    Break-StateFiles
+    $before = (Get-FileHash $license).Hash + (Get-FileHash $copy).Hash
+    foreach ($start in 1, 2) {
+        Start-Bench
+        Wait-Dock 40 "start $start without a license to read"
+        Assert-WindowSays "Kaleo Dock can${q}t read your license on this PC"
+        Assert-WindowSays 'Enter your license key to save it again.'
+        Assert-WindowSays 'Buy a license'
+        if ($start -eq 1) { Stop-All }
+    }
+    if ($before -ne (Get-FileHash $license).Hash + (Get-FileHash $copy).Hash) { throw 'the files were written over before a key was typed' }
+    Start-Site 'token'
+    # The window opened with the cursor in the key field.
+    Wait-Until -TimeoutMs 5000 -What 'the cursor in the key field' -Condition {
+        $focus = [Windows.Automation.AutomationElement]::FocusedElement
+        $null -ne $focus -and $focus.Current.Name -eq 'License key' -and $focus.Current.ControlType -eq [Windows.Automation.ControlType]::Edit
+    } | Out-Null
+    [Windows.Forms.SendKeys]::SendWait('KD7Q4M2XRT9HCPMW3B{ENTER}')
+    Wait-Log 'activated on this PC' 30 'the typed key activated'
+    Stop-All
+    Stop-Site
+    # Either file alone has the key now.
+    foreach ($file in $license, $copy) {
+        $kept = [IO.File]::ReadAllBytes($file)
+        [IO.File]::WriteAllBytes($file, [byte[]](1..200))
+        Start-Bench
+        Wait-Dock 40 "the dock started without $(Split-Path $file -Leaf)"
+        if ((Get-Since) -notmatch 'active on this PC') { throw "the typed key isn't in the other file than $(Split-Path $file -Leaf)" }
+        Stop-All
+        [IO.File]::WriteAllBytes($file, $kept)
+    }
+}
+
+Invoke-Case '15. The trial in memory ends after 7 days: the taskbar comes back and stays, and the window asks for the key' {
+    Write-State 'token=1728000', 'checked=5'
+    Break-StateFiles
+    $time = Get-Service w32time -ErrorAction SilentlyContinue
+    $ran = $time -and $time.Status -eq 'Running'
+    if ($ran) { Stop-Service w32time -Force }
+    $ahead = $false
+    $week = [TimeSpan]::FromMinutes(7 * 24 * 60 + 1)
+    try {
+        Start-Bench
+        Wait-Dock 40 'the dock started without a license to read'
+        Set-Date -Adjust $week | Out-Null
+        $ahead = $true
+        # With files to try again, the app looks at the time every minute.
+        Wait-Log 'the taskbar comes back' 100 'the end of the 7 days'
+        $script:offset = Get-LogLength
+        Wait-Log 'the trial is over with no key' 40 'the new copy, told so'
+        Start-Sleep -Seconds 5
+        if ((Get-Since) -match 'dock_visible_ms=') { throw 'the dock started again on a new trial' }
+        Assert-TaskbarSeen 'after the 7 days'
+        Assert-WindowSays "Kaleo Dock can${q}t read your license on this PC"
+    } finally {
+        if ($ahead) { Set-Date -Adjust $week.Negate() | Out-Null }
+        if ($ran) { Start-Service w32time }
+    }
 }
 
 Remove-Item Env:\KALEO_BENCH_LICENSE_PUBLIC_KEY, Env:\KALEO_BENCH_LICENSE_API -ErrorAction SilentlyContinue

@@ -197,10 +197,10 @@ try {
     $run = Start-Dock $script:dock
     Wait-Until -TimeoutMs 90000 -What "the trial's reminder" -Condition { (Read-LogSince $since) -match "the trial's reminder shows day=5 days_left=2" } | Out-Null
     $script:button = $null
-    Wait-Until -TimeoutMs 5000 -What 'its Enter key button' -Condition {
+    Wait-Until -TimeoutMs 5000 -What 'its Enter license key button' -Condition {
         $toast = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock toast')
         if ($toast -eq [IntPtr]::Zero) { return $false }
-        $named = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::NameProperty, 'Enter key')
+        $named = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::NameProperty, 'Enter license key')
         $script:button = [Windows.Automation.AutomationElement]::FromHandle($toast).FindFirst([Windows.Automation.TreeScope]::Descendants, $named)
         return $null -ne $script:button
     } | Out-Null
@@ -216,8 +216,8 @@ try {
             $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock license')
             $hwnd -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($hwnd)
         } | Out-Null
-        Assert $true 'Enter key opens the license window'
-    } catch { Assert $false 'Enter key opens the license window' }
+        Assert $true 'Enter license key opens the license window'
+    } catch { Assert $false 'Enter license key opens the license window' }
     Assert ((Read-State).remindedDay -eq 5) 'the day is remembered, so it shows once'
     Assert (@(Get-Requests).Count -eq 0) 'the trial asked the site nothing'
     Stop-Dock $script:dock $run.Process
