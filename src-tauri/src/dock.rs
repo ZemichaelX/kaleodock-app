@@ -859,6 +859,8 @@ impl DockController {
                 self.place();
                 // A Keep awake whose time ran out while the PC slept ends now.
                 crate::keep_awake::check();
+                // And a moment that began or ended meanwhile is seen now.
+                crate::moments::woke();
             }
             // Handled before the dock is borrowed (`quit_from_window`).
             ShellEvent::QuitNow => {}

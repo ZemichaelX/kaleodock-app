@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-moments-switches"
+description = "Enables the set_moments_switches command without any pre-configured scope."
+commands.allow = ["set_moments_switches"]
+
+[[permission]]
+identifier = "deny-set-moments-switches"
+description = "Denies the set_moments_switches command without any pre-configured scope."
+commands.deny = ["set_moments_switches"]
