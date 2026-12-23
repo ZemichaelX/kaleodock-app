@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { MomentsPage } from "./MomentsPage";
 import {
   clockOf,
+  clockWords,
   DEFAULT_SWITCHES,
   minutesOf,
   SmartMoments,
@@ -94,7 +95,7 @@ describe("the Smart moments card", () => {
     ).toBeTruthy();
   });
 
-  it("quiet hours show their times, and the times can be changed", () => {
+  it("quiet hours show their times, and a time is kept when its field is left", () => {
     const onChange = vi.fn();
     render(
       <SmartMoments value={DEFAULT_SWITCHES} calendar onChange={onChange} />,
@@ -104,28 +105,71 @@ describe("the Smart moments card", () => {
         name: "Quiet hours, 22:00 to 07:00. Change",
       }),
     );
-    fireEvent.change(screen.getByLabelText("Quiet hours start"), {
-      target: { value: "23:30" },
-    });
+    const start = screen.getByLabelText("Quiet hours start");
+    fireEvent.change(start, { target: { value: "23:30" } });
+    fireEvent.blur(start);
     expect(onChange).toHaveBeenLastCalledWith({
       ...DEFAULT_SWITCHES,
       quietFrom: 23 * 60 + 30,
     });
-    fireEvent.change(screen.getByLabelText("Quiet hours end"), {
-      target: { value: "06:15" },
-    });
+    const end = screen.getByLabelText("Quiet hours end");
+    fireEvent.change(end, { target: { value: "06:15" } });
+    fireEvent.blur(end);
     expect(onChange).toHaveBeenLastCalledWith({
       ...DEFAULT_SWITCHES,
       quietTo: 6 * 60 + 15,
     });
     // What is not a time changes nothing.
     onChange.mockClear();
-    fireEvent.change(screen.getByLabelText("Quiet hours end"), {
-      target: { value: "" },
-    });
+    fireEvent.change(end, { target: { value: "" } });
+    fireEvent.blur(end);
     expect(onChange).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
     expect(screen.getByRole("button", { name: /^Quiet hours, / })).toBeTruthy();
+  });
+
+  it("a time is not kept at every key: typing 11 PM passes through 1 PM (KD-107)", () => {
+    const onChange = vi.fn();
+    render(
+      <SmartMoments value={DEFAULT_SWITCHES} calendar onChange={onChange} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /^Quiet hours, / }));
+    const start = screen.getByLabelText("Quiet hours start");
+    // The field's value as the keys come: 1, then 11, then PM.
+    fireEvent.change(start, { target: { value: "13:00" } });
+    fireEvent.change(start, { target: { value: "23:00" } });
+    expect(onChange).not.toHaveBeenCalled();
+    // Enter keeps what is typed, once.
+    fireEvent.keyDown(start, { key: "Enter" });
+    expect(onChange.mock.calls).toEqual([
+      [{ ...DEFAULT_SWITCHES, quietFrom: 23 * 60 }],
+    ]);
+  });
+
+  it("a field left as it was keeps nothing", () => {
+    const onChange = vi.fn();
+    render(
+      <SmartMoments value={DEFAULT_SWITCHES} calendar onChange={onChange} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /^Quiet hours, / }));
+    const start = screen.getByLabelText("Quiet hours start");
+    fireEvent.blur(start);
+    fireEvent.keyDown(start, { key: "Enter" });
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("says the hours the way the PC's clock does (KD-111)", () => {
+    const { rerender } = render(
+      <SmartMoments value={DEFAULT_SWITCHES} calendar hour12 onChange={vi.fn()} />,
+    );
+    const tag = screen.getByRole("button", {
+      name: "Quiet hours, 10:00 PM to 7:00 AM. Change",
+    });
+    expect(tag.textContent).toBe("10:00 PM to 7:00 AM");
+    rerender(
+      <SmartMoments value={DEFAULT_SWITCHES} calendar hour12={false} onChange={vi.fn()} />,
+    );
+    expect(tag.textContent).toBe("22:00 to 07:00");
   });
 
   it("says it runs on this PC, and that Kaleo puts back what it turned on", () => {
@@ -143,6 +187,10 @@ describe("the Smart moments card", () => {
 
 describe("quiet hours' times", () => {
   it("reads minutes as a clock and back", () => {
+    expect(clockWords(1320, true)).toBe("10:00 PM");
+    expect(clockWords(0, true)).toBe("12:00 AM");
+    expect(clockWords(12 * 60 + 5, true)).toBe("12:05 PM");
+    expect(clockWords(1320, false)).toBe("22:00");
     expect(clockOf(1320)).toBe("22:00");
     expect(clockOf(420)).toBe("07:00");
     expect(clockOf(0)).toBe("00:00");
@@ -226,4 +274,15 @@ describe("the Smart moments page", () => {
         .getAttribute("aria-checked"),
     ).toBe("false");
   });
+  it("says the hours the way the PC's clock does, as the core tells it (KD-111)", async () => {
+    const moments = {
+      read: () => Promise.resolve({ switches: DEFAULT_SWITCHES, calendar: true, hour12: true }),
+      save: vi.fn(),
+    };
+    render(<MomentsPage moments={moments} />);
+    expect(
+      await screen.findByRole("button", { name: "Quiet hours, 10:00 PM to 7:00 AM. Change" }),
+    ).toBeTruthy();
+  });
+
 });
