@@ -602,7 +602,7 @@ export function Panel({ core }: PanelProps) {
       ) : null}
       {panel.kind === "language" && core.language ? (
         <Suspense fallback={null}>
-          <LanguagePanel core={core.language} onPicked={close} />
+          <LanguagePanel core={core.language} onPicked={close} takeFocus={shown && keyboard} />
         </Suspense>
       ) : null}
     </section>
