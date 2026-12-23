@@ -1515,6 +1515,19 @@ Record 'Uninstall while running restores the taskbar and keeps settings' {
     Assert (Test-Path (Join-Path $script:DataDir 'settings.json')) 'settings are kept for a reinstall'
 }
 
+# The uninstaller's copy of itself: NSIS 3.11 and later (the build uses
+# 3.13) write it as Un.exe, 3.08 as Un_A.exe, in a ~nsu* folder under the
+# temp folder. Matched by that path, so the name NSIS picks can't hide it.
+function Get-UninstallerCopies {
+    # Not compared with the temp folder's own path: a runner's can be the
+    # short 8.3 form while a process's path is the long one.
+    @(Get-Process -ErrorAction SilentlyContinue | Where-Object {
+            $path = $_.Path
+            $path -and (Split-Path -Leaf (Split-Path -Parent $path)) -like '~nsu*' -and
+            (Split-Path -Leaf $path) -match '^Un(_[A-Z])?\.exe$'
+        })
+}
+
 # KD-032: uninstalled while Explorer can't answer for 15 s. The restore
 # can't see the taskbar meanwhile, so the uninstaller must keep the sign-in
 # safety net and the watchdog it runs until it is seen: never take a
@@ -1538,9 +1551,9 @@ Record 'Uninstall with Explorer frozen for 15 s: the safety net and its program 
         $clock = [Diagnostics.Stopwatch]::StartNew()
         $uninstall = Start-Process -FilePath (Join-Path $installDir 'uninstall.exe') -ArgumentList '/S' -PassThru
         while ($clock.ElapsedMilliseconds -lt 15000) {
-            # uninstall.exe copies itself to the temp folder (Un_A.exe) and
+            # uninstall.exe copies itself to the temp folder (Un.exe) and
             # its first process ends at once: the copy is the uninstaller.
-            $copies += @(Get-Process -Name 'Un_*' -ErrorAction SilentlyContinue | Where-Object { $_.Id -notin $copies.Id })
+            $copies += @(Get-UninstallerCopies | Where-Object { $_.Id -notin $copies.Id })
             if (-not (Test-RunOnceArmed)) { $gone += "safety net at $($clock.ElapsedMilliseconds) ms" }
             if (-not (Test-Path $watchdogExe)) { $gone += "kaleo-watchdog.exe at $($clock.ElapsedMilliseconds) ms" }
             if ($gone.Count) { break }
@@ -1551,7 +1564,7 @@ Record 'Uninstall with Explorer frozen for 15 s: the safety net and its program 
         [void][KaleoCi.Freeze]::CloseHandle($explorer)
     }
     Assert ($gone.Count -eq 0) "the uninstaller took the restore for done while the taskbar was not on screen: $($gone -join ', ') gone"
-    Assert ($copies.Count -gt 0) 'the uninstaller''s copy (Un_*.exe in the temp folder) was never seen running'
+    Assert ($copies.Count -gt 0) 'the uninstaller''s copy (Un.exe or Un_*.exe under the temp folder''s ~nsu*) was never seen running'
     Write-Host "Explorer woke at $($clock.ElapsedMilliseconds) ms; the uninstaller's copy is still running: $(@($copies | Where-Object { -not $_.HasExited }).Count -gt 0)"
     Wait-Until -TimeoutMs 300000 -What 'the uninstaller''s copy ended' -Condition {
         $uninstall.HasExited -and -not ($copies | Where-Object { -not $_.HasExited })
