@@ -4,6 +4,7 @@ import { Icon } from "../design/Icon";
 import type { DockAppInfo, DockCore, DockPlacement } from "../ipc/core";
 import { useApps } from "./useApps";
 import { useDrag } from "./useDrag";
+import { onSide } from "./glassLayout";
 import { keysTo, ringUntilLeft, whenPageLeft } from "./keysTo";
 import type { Box } from "./raised";
 import { useMagnify } from "./useMagnify";
@@ -217,7 +218,7 @@ interface AppsProps {
 export function Apps({ core, edge, onRaised }: AppsProps) {
   const { apps, icons, move } = useApps(core);
   const list = useRef<HTMLUListElement>(null);
-  const vertical = edge === "left" || edge === "right";
+  const vertical = onSide(edge);
   const reduced = useReducedMotion();
   useEffect(() => {
     void core.reportMotion(reduced);
@@ -324,8 +325,8 @@ export function Apps({ core, edge, onRaised }: AppsProps) {
 
   // Many apps on a small screen: first the tray's battery, Wi-Fi and sound
   // go to icon only (Figma 392:21287, "they open up to the full tiles
-  // whenever there is room"), then pinned widgets drop from the right, then
-  // the slots shrink to fit what is left.
+  // whenever there is room"; on a side edge they always are), then pinned
+  // widgets drop from the end, then the slots shrink to fit what is left.
   useLayoutEffect(() => {
     const element = list.current;
     const glass = element?.parentElement;
@@ -353,7 +354,7 @@ export function Apps({ core, edge, onRaised }: AppsProps) {
       const widgets = glass.querySelector<HTMLElement>(":scope > .dock-widgets");
       const tiles = widgets ? [...widgets.querySelectorAll<HTMLElement>(":scope > .dock-w")] : [];
       for (const tile of tiles) delete tile.dataset.dropped;
-      const widgetsNeed = () => (widgets && !vertical ? along(widgets) : 0);
+      const widgetsNeed = () => (widgets ? along(widgets) : 0);
       if (tray) {
         delete tray.dataset.layout;
         if (!vertical && need + widgetsNeed() + along(tray) > free) tray.dataset.layout = "icon";

@@ -4,6 +4,7 @@ import type { DockPlacement } from "../ipc/core";
 import motion from "../island/island-motion.json";
 import { PX, advance, settleTime } from "../island/spring";
 import type { Spring, SpringSpec } from "../island/spring";
+import { tokens } from "../design/tokens";
 import { hiddenTransform } from "./glassLayout";
 
 /** Points per second in a spring's `linear()` easing. */
@@ -36,7 +37,10 @@ export function springEasing(
  * Slides the glass out past the screen edge when the core hides the dock,
  * and back in when it returns (Figma "Dock - Auto-hide"): in on the
  * Island's open spring, out on its close spring, with a transform only.
- * With reduced motion it fades in place instead. Once the glass has
+ * When the dock changes place (`changing`) it goes and comes on the dock's
+ * own 240 ms curve instead (Figma "Dock - placement" 479:30013), out past
+ * the old edge and in from the new one. With reduced motion it fades in
+ * place instead. Once the glass has
  * arrived the core is told (`slid`): hidden, it clips the window to a strip
  * at the edge; shown, the shadow comes back. A slide that turns round
  * starts from where the glass is. Nothing runs between slides.
@@ -52,10 +56,11 @@ export function useAutoHide(
   const distance = (placement.glassPx + placement.gapPx) / ratio;
   // The latest shape, read when a slide starts; a change to it alone
   // starts nothing.
-  const latest = useRef({ away, distance, reduced });
+  const { changing } = placement;
+  const latest = useRef({ away, distance, reduced, changing });
   useLayoutEffect(() => {
-    latest.current = { away, distance, reduced };
-  }, [away, distance, reduced]);
+    latest.current = { away, distance, reduced, changing };
+  }, [away, distance, reduced, changing]);
 
   const hidden = placement.hidden;
   const shown = useRef(hidden);
@@ -95,10 +100,12 @@ export function useAutoHide(
               { transform: now?.transform ?? (hidden ? "none" : shape.away) },
               { transform: hidden ? shape.away : "none" },
             ],
-            springEasing(
-              hidden ? motion.springs.close : motion.springs.open,
-              shape.distance,
-            ),
+            shape.changing
+              ? { duration: tokens.dock.placementMs, easing: tokens.dock.easeStandard }
+              : springEasing(
+                  hidden ? motion.springs.close : motion.springs.open,
+                  shape.distance,
+                ),
           );
       running.current = animation;
       animation.onfinish = () => {

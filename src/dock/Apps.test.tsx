@@ -43,6 +43,7 @@ function fakeCore(initial: DockAppInfo[], icons: AppIcon[] = []) {
     windowWidthPx: 0,
     windowHeightPx: 0,
     hidden: false,
+    changing: false,
   };
   const core = {
     getPlacement: vi.fn(() => Promise.resolve(placement)),

@@ -38,6 +38,7 @@ const panel: PanelView = {
   tile: "wifi",
   keyboard: false,
   look: { dark: false, guard: false },
+  edge: "bottom",
   stage: "show",
 };
 

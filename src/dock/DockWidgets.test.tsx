@@ -245,6 +245,38 @@ describe("dock widget tiles", () => {
     ).toBeTruthy();
   });
 
+  it("on a side edge says in its tooltip what the small tile leaves out", async () => {
+    const { core } = fakeCore([1, 4]);
+    const { getByRole, rerender } = render(<DockWidgets core={core} side />);
+    await settled();
+    expect(getByRole("group", { name: "CPU 24%" }).title).toBe("CPU 24%");
+    expect(getByRole("group", { name: "Low Tide Study, Mara Ilse" }).title).toBe("Low Tide Study, Mara Ilse");
+    rerender(<DockWidgets core={core} />);
+    expect(getByRole("group", { name: "CPU 24%" }).hasAttribute("title")).toBe(false);
+  });
+
+  it("on a side edge gives up a figure that doesn't fit, until one does", async () => {
+    let wide = true;
+    const scroll = vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockImplementation(() => (wide ? 61 : 24));
+    const client = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => (wide ? 42 : 24));
+    const { core } = fakeCore([1]);
+    const { getByRole, rerender } = render(<DockWidgets core={core} side />);
+    await settled();
+    const tile = getByRole("group", { name: "CPU 24%" });
+    expect(tile.dataset.tight).toBe("");
+    wide = false;
+    rerender(<DockWidgets core={{ ...core }} side />);
+    await settled();
+    expect(getByRole("group", { name: "CPU 24%" }).dataset.tight).toBeUndefined();
+    // A top or bottom dock has room for it: nothing is looked at.
+    wide = true;
+    rerender(<DockWidgets core={{ ...core }} />);
+    await settled();
+    expect(getByRole("group", { name: "CPU 24%" }).dataset.tight).toBeUndefined();
+    scroll.mockRestore();
+    client.mockRestore();
+  });
+
   it("a right-click or the menu key opens the tile's menu, not the dock's", async () => {
     const { core } = fakeCore([1]);
     const outer = vi.fn();

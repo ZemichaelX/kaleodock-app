@@ -148,6 +148,7 @@ describe("Tray", () => {
         tile: "wifi",
         keyboard: false,
         look: { dark: false, guard: false },
+        edge: "bottom",
         stage: "show",
       });
     });
@@ -155,7 +156,7 @@ describe("Tray", () => {
     expect(wifi.getAttribute("aria-expanded")).toBe("true");
     expect(screen.getByLabelText("Battery 82%").dataset.panel).toBeUndefined();
     act(() => {
-      emitPanel({ seq: 1, kind: "control", tile: "wifi", keyboard: false, look: { dark: false, guard: false }, stage: "leave" });
+      emitPanel({ seq: 1, kind: "control", tile: "wifi", keyboard: false, look: { dark: false, guard: false }, edge: "bottom", stage: "leave" });
     });
     // Closed as soon as its panel starts to fade out.
     expect(wifi.dataset.panel).toBeUndefined();
@@ -497,7 +498,7 @@ describe("Other apps' icons", () => {
     fireEvent.click(chevron, { detail: 1 });
     expect(core.openHiddenIcons).toHaveBeenLastCalledWith(expect.any(Object), false, false);
     act(() => {
-      emitPanel({ seq: 2, kind: "hidden", tile: null, keyboard: false, look: { dark: false, guard: false }, stage: "show" });
+      emitPanel({ seq: 2, kind: "hidden", tile: null, keyboard: false, look: { dark: false, guard: false }, edge: "bottom", stage: "show" });
     });
     expect(chevron.getAttribute("data-panel")).toBe("open");
     expect(chevron.getAttribute("aria-expanded")).toBe("true");
@@ -591,12 +592,12 @@ describe("a tile lifted off the dock", () => {
 
 describe("clock tile A3b (Figma 425:22900)", () => {
   const slot = { style: {}, "data-tile": "clock" } as unknown as Parameters<typeof ClockTile>[0]["slot"];
-  const drawn = (status: ClockStatus, open = false) => {
+  const drawn = (status: ClockStatus, open = false, side = false, clock: TrayView["clock"] = desk.clock) => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date(2026, 11, 5, 21, 27, 8));
     try {
       const view = render(
-        <ClockTile clock={desk.clock} status={status} core={fakeCore().core} slot={slot} open={open} />,
+        <ClockTile clock={clock} status={status} core={fakeCore().core} slot={slot} open={open} side={side} />,
       );
       return view.container.querySelector<HTMLButtonElement>(".tile-clock");
     } finally {
@@ -634,6 +635,25 @@ describe("clock tile A3b (Figma 425:22900)", () => {
 
   it("is marked open while its flyout is on screen", () => {
     expect(drawn({ kind: "none" }, true)?.getAttribute("data-panel")).toBe("open");
+  });
+
+  it("on a side edge stands the time over the weekday and day, and its status under them", () => {
+    const tile = drawn({ kind: "none" }, false, true);
+    expect(tile?.querySelector(".clock-time")?.textContent).toBe("21:27");
+    expect(tile?.querySelector(".clock-side")?.textContent).toBe("Sat 5");
+    expect(tile?.querySelector(".clock-divider")).toBeNull();
+    expect(tile?.getAttribute("aria-label")).toBe("21:27, Sat 5 Dec");
+    expect(drawn({ kind: "quiet" }, false, true)?.querySelector(".clock-side > .clock-moon")).not.toBeNull();
+    expect(drawn({ kind: "notifications" }, false, true)?.querySelector(".clock-side > .clock-dot")).not.toBeNull();
+    const next = drawn({ kind: "nextEvent", at: new Date(2026, 11, 5, 21, 40) }, false, true);
+    expect(next?.querySelector(".clock-event")?.textContent).toBe("21:40");
+  });
+
+  it("on a side edge lets a 12-hour time break before PM, with the seconds beside it", () => {
+    const clock = { locale: "en-US", hour12: true, seconds: false };
+    expect(drawn({ kind: "none" }, false, true, clock)?.querySelector(".clock-time")?.textContent).toBe("9:27 PM");
+    const ticking = drawn({ kind: "none" }, false, true, { ...clock, seconds: true });
+    expect(ticking?.querySelector(".clock-seconds")?.textContent).toMatch(/^:08\sPM$/);
   });
 
   it("takes the moon from Do Not Disturb, Windows' own or Kaleo-only", () => {

@@ -1,3 +1,4 @@
+import { breakable } from "../dock/side";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, MouseEvent, PointerEvent, WheelEvent } from "react";
 import type { PxRect, TrayCore, TrayTile, TrayView } from "../ipc/core";
@@ -369,7 +370,8 @@ function statusLabel(status: ClockStatus, eventTime: string | null): string {
  * The clock tile (Figma "Dock tile/Clock" A3b, 425:22900): the time in
  * Display/S, a hairline, then the day over the date in Text/Caps. Bare at
  * rest, the well on hover, raised with the accent ring while its flyout is
- * open. Its status sits by the date (ClockStatus).
+ * open. Its status sits by the date (ClockStatus). On a side edge (475:28721)
+ * it is a glass tile, 44 by 52: the time over "Sat 5", the status under them.
  */
 export function ClockTile({
   clock,
@@ -377,12 +379,15 @@ export function ClockTile({
   core,
   slot,
   open,
+  side = false,
 }: {
   clock: TrayView["clock"];
   status: ClockStatus;
   core: TrayCore;
   slot: SlotProps;
   open: boolean;
+  /** The dock stands on the left or right edge. */
+  side?: boolean;
 }) {
   const format = useMemo(() => clockFormatter(clock), [clock]);
   const eventFormat = useMemo(() => shortTimeFormatter(clock), [clock]);
@@ -416,39 +421,62 @@ export function ClockTile({
       }}
     >
       <time className="clock-time" dateTime={now.toISOString()}>
-        {text.head}
-        {text.seconds && <span className="clock-seconds">{text.seconds}</span>}
-        {text.tail}
-      </time>
-      <span className="clock-divider" aria-hidden="true" />
-      <span className="clock-date" aria-hidden="true">
-        {eventTime === null ? (
-          <>
-            <span className="clock-day">
-              {text.weekday}
-              {status.kind === "notifications" && <span className="clock-dot" />}
-            </span>
-            <span className="clock-line">
-              {text.date}
-              {status.kind === "quiet" && <Moon />}
-            </span>
-          </>
-        ) : (
-          <>
-            <span className="clock-day">{`${text.weekday} ${text.date}`}</span>
-            <span className="clock-line clock-event">
-              <span className="clock-dot" />
-              {eventTime}
-            </span>
-          </>
+        {side ? breakable(text.head) : text.head}
+        {text.seconds && (
+          <span className="clock-seconds">
+            {text.seconds}
+            {side && text.tail}
+          </span>
         )}
-      </span>
+        {!side && text.tail}
+      </time>
+      {side ? (
+        <span className="clock-side" aria-hidden="true">
+          <span className="clock-short">{text.short}</span>
+          {status.kind === "quiet" && <Moon />}
+          {status.kind === "notifications" && <span className="clock-dot" />}
+          {eventTime !== null && (
+            <span className="clock-event">
+              <span className="clock-dot" />
+              {breakable(eventTime)}
+            </span>
+          )}
+        </span>
+      ) : (
+        <>
+          <span className="clock-divider" aria-hidden="true" />
+          <span className="clock-date" aria-hidden="true">
+            {eventTime === null ? (
+              <>
+                <span className="clock-day">
+                  {text.weekday}
+                  {status.kind === "notifications" && <span className="clock-dot" />}
+                </span>
+                <span className="clock-line">
+                  {text.date}
+                  {status.kind === "quiet" && <Moon />}
+                </span>
+              </>
+            ) : (
+              <>
+                <span className="clock-day">{`${text.weekday} ${text.date}`}</span>
+                <span className="clock-line clock-event">
+                  <span className="clock-dot" />
+                  {eventTime}
+                </span>
+              </>
+            )}
+          </span>
+        </>
+      )}
     </button>
   );
 }
 
 interface TrayProps {
   core: TrayCore;
+  /** The dock stands on the left or right edge. */
+  side?: boolean;
 }
 
 const NO_ORDER: readonly TrayTile[] = ["battery", "wifi", "sound", "clock"];
@@ -472,7 +500,7 @@ export function clockStatus(tray: TrayView): ClockStatus {
  * room, the dock sets `data-layout="icon"` on this group and battery,
  * Wi-Fi and sound collapse to their glyphs (Figma 392:21287).
  */
-export function Tray({ core }: TrayProps) {
+export function Tray({ core, side = false }: TrayProps) {
   const tray = useTray(core);
   const panel = useCoreValue(core.getPanel, core.onPanel);
   const group = useRef<HTMLDivElement>(null);
@@ -498,7 +526,7 @@ export function Tray({ core }: TrayProps) {
         return tray.sound && <SoundTile key={key} sound={tray.sound} core={core} slot={slot} open={open(key)} />;
       case "clock":
         return (
-          <ClockTile key={key} clock={tray.clock} status={clockStatus(tray)} core={core} slot={slot} open={open(key)} />
+          <ClockTile key={key} clock={tray.clock} status={clockStatus(tray)} core={core} slot={slot} open={open(key)} side={side} />
         );
     }
   };

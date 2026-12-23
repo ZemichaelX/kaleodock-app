@@ -354,6 +354,7 @@ function SearchCard({ core, panel }: CardProps) {
       className="cc cc-search kd-glass"
       role="dialog"
       aria-label="Search"
+      data-edge={panel.edge}
       data-stage={panel.stage}
       data-keyed={keyed ? "" : undefined}
       style={{ height: `${String(height)}px` }}

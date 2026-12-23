@@ -567,6 +567,7 @@ export function Panel({ core }: PanelProps) {
       className={className}
       role="dialog"
       aria-label={label}
+      data-edge={panel.edge}
       data-stage={panel.stage}
       {...lookAttributes(panel.look)}
     >

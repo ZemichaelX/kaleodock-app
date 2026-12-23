@@ -13,6 +13,7 @@ const base: DockPlacement = {
   windowWidthPx: 1856,
   windowHeightPx: 86,
   hidden: false,
+  changing: false,
 };
 
 describe("glassStyle", () => {
