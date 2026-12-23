@@ -1,9 +1,10 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Frame } from "../widgets/local/tiles";
 import { forgetIcons } from "../widgets/local/useIcon";
 import { NotificationsTile } from "./NotificationsTile";
 import { moreText, namesText, NotificationsWidget, timeWords } from "./NotificationsWidget";
+import { useNotifications } from "./widgetCore";
 import type { NotificationsCore } from "./widgetCore";
 import type { WidgetRow, WidgetView } from "./types";
 
@@ -99,15 +100,15 @@ describe("Notifications widget, the faces", () => {
     expect(screen.queryByText("Friend online")).toBeNull();
     expect(screen.getByText("3 more from earlier")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Clear all notifications, in Windows too" }).textContent).toContain("Clear all");
-    expect(screen.queryByText(/Do Not Disturb/)).toBeNull();
+    expect(screen.queryByText(/Do not disturb/)).toBeNull();
   });
 
-  it("L says that Do Not Disturb holds alerts, with its end only where there is one", () => {
+  it("L says that Do not disturb holds alerts, with its end only where there is one", () => {
     const { core: made } = core();
     const { rerender } = render(
       <NotificationsWidget size="L" calendar={CALENDAR} core={made} view={view({ quiet: true })} today={TODAY} />,
     );
-    expect(screen.getByText("Do Not Disturb holds alerts")).toBeTruthy();
+    expect(screen.getByText("Do not disturb holds alerts")).toBeTruthy();
     rerender(
       <NotificationsWidget
         size="L"
@@ -117,7 +118,7 @@ describe("Notifications widget, the faces", () => {
         today={TODAY}
       />,
     );
-    expect(screen.getByText("Do Not Disturb holds alerts until 22:00")).toBeTruthy();
+    expect(screen.getByText("Do not disturb holds alerts until 22:00")).toBeTruthy();
   });
 
   it("with fewer than a size lists, nothing is counted as more", () => {
@@ -199,7 +200,7 @@ describe("Notifications widget, the faces", () => {
     rerender(<NotificationsTile core={made} frame={frame} view={view({ access: "denied", rows: [] })} />);
     expect(container.querySelector(".dock-w-track")).toBeNull();
     expect(container.querySelector(".dock-w-label")?.textContent).toBe("Access off");
-    expect(labels).toEqual(["Notifications, 7 new", "Notifications, access is off"]);
+    expect(labels).toEqual(["Notifications, 7 new. Look again", "Notifications, access is off. Open notification settings"]);
   });
 
   it("the dock tile reads as the widget does", async () => {
@@ -355,5 +356,62 @@ describe("Notifications widget, its words", () => {
     expect(namesText(["Steam", "Chrome", "Notion", "Slack"])).toBe("Steam, Chrome and 2 other apps");
     expect(moreText(ROWS.slice(2))).toBe("5 more from Steam, Chrome and Notion");
     expect(moreText(ROWS.slice(6))).toBe("1 more from Notion");
+  });
+});
+
+describe("a slow first read", () => {
+  it("never says access is off before Windows has answered, and shows its answer", async () => {
+    let answer: (view: WidgetView) => void = () => undefined;
+    let hear: () => void = () => undefined;
+    const core: NotificationsCore = {
+      // Without a read of Windows yet, the core has no view to give.
+      read: (fresh) => (fresh ? new Promise((done) => (answer = done)) : Promise.resolve(null)),
+      listen: (next) => {
+        hear = next;
+        return Promise.resolve(() => undefined);
+      },
+      clear: () => undefined,
+      openAccess: () => undefined,
+    };
+    const { result, unmount } = renderHook(() => useNotifications(core));
+    // One of Kaleo's own arrives meanwhile.
+    await act(async () => {
+      hear();
+      await Promise.resolve();
+    });
+    expect(result.current.view).toBeNull();
+    const view: WidgetView = { access: "allowed", quiet: false, quietUntilMs: null, rows: [] };
+    await act(async () => {
+      answer(view);
+      await Promise.resolve();
+    });
+    expect(result.current.view).toBe(view);
+    unmount();
+  });
+
+  it("drops an answer older than the one shown", async () => {
+    const answers: ((view: WidgetView) => void)[] = [];
+    let hear: () => void = () => undefined;
+    const core: NotificationsCore = {
+      read: () => new Promise((done) => answers.push(done)),
+      listen: (next) => {
+        hear = next;
+        return Promise.resolve(() => undefined);
+      },
+      clear: () => undefined,
+      openAccess: () => undefined,
+    };
+    const { result } = renderHook(() => useNotifications(core));
+    act(() => {
+      hear();
+    });
+    const view = (quiet: boolean): WidgetView => ({ access: "allowed", quiet, quietUntilMs: null, rows: [] });
+    await act(async () => {
+      answers[1]?.(view(true));
+      await Promise.resolve();
+      answers[0]?.(view(false));
+      await Promise.resolve();
+    });
+    expect(result.current.view?.quiet).toBe(true);
   });
 });

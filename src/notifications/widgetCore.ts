@@ -5,8 +5,9 @@ import type { ItemKey, WidgetView } from "./types";
 // What the Notifications widget and its dock tile ask of the core, and
 // when they ask. It is not a live mirror: Windows is read when a face
 // comes into sight (it is made, or its page is shown again after being
-// covered) and after Clear all, never on a timer and never as
-// notifications arrive. Kaleo's own show at once, since they are ours.
+// covered), when the dock's tile is pressed and after Clear all, never on
+// a timer and never as notifications arrive. Kaleo's own show at once,
+// since they are ours.
 //
 // Nothing here imports the widget's faces: the dock loads the tile only.
 
@@ -14,7 +15,8 @@ import type { ItemKey, WidgetView } from "./types";
 export interface NotificationsCore {
   /**
    * The view. With `fresh`, Windows is read now; without, the view is
-   * what the last read found, with Kaleo's own as they are now.
+   * what the last read found, with Kaleo's own as they are now, and null
+   * while Windows has not answered yet.
    */
   read: (fresh: boolean) => Promise<WidgetView | null>;
   /**
@@ -31,33 +33,50 @@ export interface NotificationsCore {
   apps?: LocalCore["apps"];
 }
 
+/** For a page without them: only the head is drawn. */
+export const UNREAD: NotificationsCore = {
+  read: () => Promise.resolve(null),
+  clear: () => undefined,
+  openAccess: () => undefined,
+};
+
 /**
  * The view, read by the rule above. `clear` clears what the view held
- * when it was pressed, then reads Windows again.
+ * when it was pressed, then reads Windows again; `again` only reads it.
  */
 export function useNotifications(
   core: NotificationsCore,
   fixed?: WidgetView,
-): { view: WidgetView | null; clear: () => void } {
+): { view: WidgetView | null; clear: () => void; again: () => void } {
   const [read, setRead] = useState<WidgetView | null>(null);
   const asked = useRef(0);
+  // The latest ask with an answer.
+  const answered = useRef(0);
   const view = fixed ?? read;
 
   const ask = useCallback(
     (fresh: boolean) => {
       const mine = ++asked.current;
       void core.read(fresh).then((next) => {
-        // An answer that a later ask overtook is dropped.
-        if (next !== null && mine === asked.current) setRead(next);
+        // An answer older than the one shown is dropped. A later ask with
+        // nothing to say yet doesn't count: the slow first read still shows.
+        if (next === null || mine <= answered.current) return;
+        answered.current = mine;
+        setRead(next);
       });
     },
     [core],
   );
 
+  // Nothing that is still on its way is shown.
+  const drop = useCallback(() => {
+    answered.current = asked.current;
+  }, []);
+
   useEffect(() => {
     if (fixed) return undefined;
     // In sight now: the widget was made (Kaleo started, the widget was
-    // added, the dock tile's flyout opened).
+    // added).
     if (document.visibilityState === "visible") ask(true);
     // In sight again: the desktop was uncovered.
     const seen = () => {
@@ -76,12 +95,11 @@ export function useNotifications(
       });
     return () => {
       gone = true;
-      // Nothing that is still on its way is shown.
-      asked.current += 1;
+      drop();
       document.removeEventListener("visibilitychange", seen);
       stop?.();
     };
-  }, [ask, core, fixed]);
+  }, [ask, core, drop, fixed]);
 
   const clear = useCallback(() => {
     // Only what was on the widget at the press: nothing that came to
@@ -93,5 +111,9 @@ export function useNotifications(
     });
   }, [ask, core, view]);
 
-  return { view, clear };
+  const again = useCallback(() => {
+    ask(true);
+  }, [ask]);
+
+  return { view, clear, again };
 }

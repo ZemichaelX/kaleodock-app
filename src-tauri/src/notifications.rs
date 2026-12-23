@@ -83,11 +83,12 @@ static STORE: Mutex<Store> = Mutex::new(Store::new());
 static RUN: OnceLock<Run> = OnceLock::new();
 
 /// What Windows held when the Notifications widget last read it, and
-/// whether the user's access was on then. In memory only, and replaced
-/// whole by each read.
-static HELD: Mutex<(Access, Vec<WindowsNote>)> = Mutex::new((Access::Denied, Vec::new()));
+/// whether the user's access was on then: `None` until Windows has
+/// answered once, never "off" for want of an answer. In memory only, and
+/// replaced whole by each read.
+static HELD: Mutex<(Option<Access>, Vec<WindowsNote>)> = Mutex::new((None, Vec::new()));
 
-fn held() -> MutexGuard<'static, (Access, Vec<WindowsNote>)> {
+fn held() -> MutexGuard<'static, (Option<Access>, Vec<WindowsNote>)> {
     HELD.lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
@@ -249,8 +250,8 @@ pub fn list(read: bool) -> Listed {
             } => {
                 let changed = {
                     let mut held = held();
-                    let changed = held.0 != access || held.1 != theirs;
-                    *held = (access, theirs);
+                    let changed = held.0 != Some(access) || held.1 != theirs;
+                    *held = (Some(access), theirs);
                     changed
                 };
                 if changed {
@@ -308,7 +309,7 @@ pub fn list_closed() {
 pub fn widget_wanted(out: bool) {
     let was = WIDGET_OUT.swap(out, Ordering::SeqCst);
     if !out {
-        *held() = (Access::Denied, Vec::new());
+        *held() = (None, Vec::new());
     }
     if was != out {
         tracing::debug!(
@@ -325,14 +326,15 @@ pub fn bell() -> Bell {
 
 /// The Notifications widget's view. With `read`, Windows is asked now, and
 /// only with the user's access on: a face came into sight (the desktop
-/// was uncovered, the dock tile's flyout opened, Kaleo started) or Clear
+/// was uncovered, the dock tile was pressed, Kaleo started) or Clear
 /// all was pressed. Without, Windows is left alone: the view is what the
 /// last read found, with Kaleo's own as they are now. Never called on a
-/// timer. Call it off the UI thread: Windows can take a moment.
+/// timer. Call it off the UI thread: Windows can take a moment. `None`
+/// while Windows has not answered yet: there is nothing true to show.
 ///
 /// Clear all sends `dismiss` the keys of the view the user pressed it on,
 /// so nothing that came since is cleared unseen.
-pub fn widget(read: bool) -> WidgetView {
+pub fn widget(read: bool) -> Option<WidgetView> {
     if read {
         let listener = RUN.get().and_then(|run| run.listener.as_deref());
         let access = listener.map_or(Access::Denied, Listener::access);
@@ -342,21 +344,22 @@ pub fn widget(read: bool) -> WidgetView {
         };
         let changed = {
             let mut held = held();
-            let changed = held.0 != access || held.1 != theirs;
-            *held = (access, theirs);
+            let changed = held.0 != Some(access) || held.1 != theirs;
+            *held = (Some(access), theirs);
             changed
         };
-        // Another face (the dock's tile beside the flyout's list) shows
+        // Another face (the dock's tile beside the desktop's list) shows
         // the same without reading again.
         if changed {
             told(Told::Widget);
         }
     }
+    // Do not disturb set in Kaleo until a time says when it ends; a switch
+    // by the user or by Windows has no end to name.
+    let until = crate::local::quiet_until::read().and_then(|(_, to)| u64::try_from(to).ok());
     let view = {
         let held = held();
-        // Kaleo's own quiet hours will say when they end; a switch by the
-        // user or by Windows has no end to name.
-        store().widget(held.0, &held.1, None)
+        store().widget(held.0?, &held.1, until)
     };
     // Counts only: nothing of a notification's words reaches the log.
     info!(
@@ -365,7 +368,7 @@ pub fn widget(read: bool) -> WidgetView {
         count = view.rows.len(),
         "notifications: the widget was read"
     );
-    view
+    Some(view)
 }
 
 /// Dismisses notifications: Kaleo's own from the store, Windows' from
@@ -491,6 +494,11 @@ pub fn act(id: u64, action: &str) {
         });
     }
     dismiss(&[ItemKey::Kaleo(id)]);
+}
+
+/// Do not disturb has another end: the widget names it.
+pub fn quiet_end_changed() {
+    told(Told::Widget);
 }
 
 /// Do Not Disturb went on or off (Windows' own, or Kaleo's quiet): on,
