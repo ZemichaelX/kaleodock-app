@@ -207,7 +207,7 @@ fn a_surface_that_reads_as_it_is_is_left_alone() {
 #[test]
 fn a_speck_needs_no_guard_and_a_stripe_does() {
     let surface = Surface {
-        shows: Shows::Dock(Vec::new()),
+        shows: Shows::Dock(Vec::new(), None),
         area: DOCK,
     };
     let look = |wide: i32, high: i32| {
@@ -311,7 +311,7 @@ fn where_a_line_is_not_known_every_place_counts() {
     // Light under one tile of a long dock.
     let at: Pattern = Box::new(|x, _| if (900..948).contains(&x) { LIGHT } else { DARK });
     let surface = Surface {
-        shows: Shows::Dock(vec![WidgetKind::Weather]),
+        shows: Shows::Dock(vec![WidgetKind::Weather], None),
         area: DOCK,
     };
     let desk = desk(&ground(&at), GlassStyle::Clear, ToneChoice::Dark, "desktop");

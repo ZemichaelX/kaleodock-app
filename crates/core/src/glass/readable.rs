@@ -78,7 +78,9 @@ pub struct Surface {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Shows {
     Widget(WidgetKind, WidgetSize),
-    Dock(Vec<WidgetKind>),
+    /// The widgets in it, and how far from its end the tray begins, in
+    /// physical pixels; None before its page has said.
+    Dock(Vec<WidgetKind>, Option<i32>),
 }
 
 impl Shows {
@@ -86,7 +88,7 @@ impl Shows {
     fn nths(&self) -> Vec<usize> {
         let mut nths = match self {
             Self::Widget(kind, size) => of(Some(*kind), (*size).into()).to_vec(),
-            Self::Dock(kinds) => kinds
+            Self::Dock(kinds, _) => kinds
                 .iter()
                 .map(|kind| Some(*kind))
                 .chain([None])
@@ -115,8 +117,9 @@ fn in_scene(scene: &str, nths: &[usize]) -> Vec<Text> {
         .collect()
 }
 
-/// The dock's thickness at M, and how much of its end the tray's tiles take
-/// there at most, in DIP: without a widget no other text is on the glass.
+/// The dock's thickness at M, and how much of its end counts as the tray
+/// until its page has said where it begins, in DIP. Without a widget no
+/// other text is on the glass.
 const DOCK_M_DIP: i32 = 62;
 const TRAY_DIP: i32 = 420;
 /// Where a line's place isn't known (in the dock, on a widget never drawn
@@ -130,15 +133,18 @@ impl Surface {
         let area = self.area;
         let known = match &self.shows {
             Shows::Widget(kind, size) => lines(*kind, (*size).into()),
-            Shows::Dock(kinds) => {
-                let within = inset(area, scale);
-                let tray = area.height() * TRAY_DIP / DOCK_M_DIP;
-                let left = if kinds.is_empty() && area.width() > area.height() {
-                    within.left.max(area.right - tray)
+            Shows::Dock(kinds, tray) => {
+                let mut within = inset(area, scale);
+                let deep = area.width().min(area.height());
+                let tray = tray.unwrap_or(deep * TRAY_DIP / DOCK_M_DIP);
+                if !kinds.is_empty() {
+                    // A widget's tile can be anywhere before it.
+                } else if area.width() > area.height() {
+                    within.left = within.left.max(area.right - tray);
                 } else {
-                    within.left
-                };
-                return self.anywhere(Rect { left, ..within }, scale);
+                    within.top = within.top.max(area.bottom - tray);
+                }
+                return self.anywhere(within, scale);
             }
         };
         // Never drawn yet: any of its texts could be anywhere.
