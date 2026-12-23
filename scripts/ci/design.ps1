@@ -1850,7 +1850,7 @@ function Test-Widgets {
                                     $script:islandHwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock Island')
                                     $script:islandHwnd -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($script:islandHwnd) -and
                                         @($Uia::FromHandle($script:islandHwnd).FindAll($Tree::Descendants, [Windows.Automation.Condition]::TrueCondition) |
-                                            Where-Object { $_.Current.Name -match '^Next event, Design review, (in \d+ min|now), ' }).Count -eq 1
+                                            Where-Object { $_.Current.Name -match '^Next event, Design review, (in \d+ min|now), ' -and $_.Current.ControlType -eq [Windows.Automation.ControlType]::Group }).Count -eq 1
                                 } | Out-Null
                                 Start-Sleep -Milliseconds 700
                                 $island = Get-WindowRect $script:islandHwnd
