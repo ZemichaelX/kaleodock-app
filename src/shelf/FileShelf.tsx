@@ -1,5 +1,6 @@
 import type { DragEvent, ReactNode } from "react";
 import { GLYPH_ICON, ShelfIcon } from "./ShelfIcon";
+import { NOT_KEPT } from "./types";
 import type { ShelfActions, ShelfItem, ShelfView } from "./types";
 import "./shelf.css";
 
@@ -39,6 +40,15 @@ function Head({ children }: { children?: ReactNode }) {
         <span>File shelf</span>
       </span>
       {children}
+    </span>
+  );
+}
+
+/** While what is parked can't be kept: the one line that says so. */
+export function NotKept() {
+  return (
+    <span className="shelf-label shelf-note" role="status">
+      {NOT_KEPT}
     </span>
   );
 }
@@ -101,10 +111,20 @@ export function ShelfFace({
   actions: ShelfActions;
 }) {
   const empty = view.items.length === 0;
+  // S has room for the count only: there the line is the face's own name
+  // and its tooltip.
+  const label = `File shelf, ${view.count}${view.notKept && size === "S" ? `. ${NOT_KEPT}` : ""}`;
   if (size === "S") {
     const { figure, word } = countParts(view);
     return (
-      <div className="shelf-face" data-size="S" role="group" aria-label={`File shelf, ${view.count}`}>
+      <div
+        className="shelf-face"
+        data-size="S"
+        role="group"
+        aria-label={label}
+        title={view.notKept ? NOT_KEPT : undefined}
+        onPointerEnter={actions.look}
+      >
         <Head />
         <span className="shelf-s">
           <Stack items={view.items} />
@@ -118,13 +138,14 @@ export function ShelfFace({
   }
   if (size === "M") {
     return (
-      <div className="shelf-face" data-size="M" role="group" aria-label={`File shelf, ${view.count}`}>
+      <div className="shelf-face" data-size="M" role="group" aria-label={label} onPointerEnter={actions.look}>
         <Head>{empty ? null : <span className="shelf-chip">{view.count}</span>}</Head>
         {empty ? (
           <DropZone more={false} />
         ) : (
           <span className="shelf-grid">
-            {view.items.slice(0, 4).map((item) => (
+            {/* The line takes the room of the grid's second row. */}
+            {view.items.slice(0, view.notKept ? 2 : 4).map((item) => (
               <Row
                 key={item.path}
                 item={item}
@@ -134,11 +155,12 @@ export function ShelfFace({
             ))}
           </span>
         )}
+        {view.notKept ? <NotKept /> : null}
       </div>
     );
   }
   return (
-    <div className="shelf-face" data-size="L" role="group" aria-label={`File shelf, ${view.count}`}>
+    <div className="shelf-face" data-size="L" role="group" aria-label={label} onPointerEnter={actions.look}>
       <Head />
       <span className="shelf-list">
         {view.items.slice(0, 4).map((item) => (
@@ -146,6 +168,7 @@ export function ShelfFace({
         ))}
         <DropZone more={!empty} />
       </span>
+      {view.notKept ? <NotKept /> : null}
       <span className="shelf-foot">
         <span className="shelf-label shelf-total">
           {empty ? "Files you park for later" : view.total || view.summary}

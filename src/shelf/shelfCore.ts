@@ -4,8 +4,8 @@ import type { ShelfActions, ShelfView } from "./types";
 // What the File shelf's widget, its dock tile and its flyout ask of the
 // core, and how they keep up with it: the shelf is read when a face is
 // made, each time the core says it changed (a file parked, a link taken
-// off, Clear all), when its page comes back into sight, and when the dock
-// tile is pressed. A file can be moved or deleted in Explorer at any time
+// off, Clear all), when its page comes back into sight, when the pointer
+// comes onto it, and when the dock tile is pressed. A file can be moved or deleted in Explorer at any time
 // and nothing says so: the core asks the disk on each read, so a file
 // that is gone reads "Moved or deleted" as soon as the shelf is looked at
 // again. The links are Kaleo's own, kept by the core; nothing here reads
@@ -38,12 +38,21 @@ export function useShelf(
   const [read, setRead] = useState<ShelfView | null>(null);
   const asked = useRef(0);
 
+  // A read is on its way: the pointer coming on again does not ask twice.
+  const reading = useRef(0);
+
   const ask = useCallback(() => {
     const mine = ++asked.current;
-    void core.read().then((next) => {
-      // An answer that a later ask overtook is dropped.
-      if (next !== null && mine === asked.current) setRead(next);
-    });
+    reading.current += 1;
+    void core
+      .read()
+      .then((next) => {
+        // An answer that a later ask overtook is dropped.
+        if (next !== null && mine === asked.current) setRead(next);
+      })
+      .finally(() => {
+        reading.current -= 1;
+      });
   }, [core]);
 
   useEffect(() => {
@@ -74,6 +83,14 @@ export function useShelf(
       remove: core.remove,
       clearAll: core.clearAll,
       dragOut: core.dragOut,
+      // The pointer came onto the shelf: the user is about to use it, so
+      // it asks the disk again (a file may have been moved or deleted in
+      // Explorer). Once per coming on, never on a timer.
+      look: fixed
+        ? undefined
+        : () => {
+            if (reading.current === 0) ask();
+          },
       // The tile is looked at when it is pressed: it reads again, as the
       // flyout it opens does when it is made.
       open: open

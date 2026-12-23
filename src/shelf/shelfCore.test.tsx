@@ -127,6 +127,64 @@ describe("the File shelf on the core", () => {
     sight.mockRestore();
   });
 
+  it("looks at its files again when the pointer comes onto it, once, and never on a timer", async () => {
+    // The tester's addition to KD-055.
+    vi.useFakeTimers();
+    const { core } = shelfCore();
+    render(<ShelfWidget size="M" core={core} />);
+    await settle();
+    expect(core.read).toHaveBeenCalledTimes(1);
+    const face = screen.getByRole("group", { name: "File shelf, 2 files" });
+    // A slow disk: the pointer coming on again meanwhile does not ask twice.
+    let answer: ((view: ShelfView) => void) | undefined;
+    core.read.mockImplementationOnce(() => new Promise<ShelfView>((done) => (answer = done)));
+    fireEvent.pointerEnter(face);
+    fireEvent.pointerEnter(face);
+    expect(core.read).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      answer?.(FULL);
+      await Promise.resolve();
+    });
+    fireEvent.pointerEnter(face);
+    await settle();
+    expect(core.read).toHaveBeenCalledTimes(3);
+    // Left alone for an hour, nothing more is read.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60 * 60_000);
+    });
+    expect(core.read).toHaveBeenCalledTimes(3);
+    vi.useRealTimers();
+  });
+
+  it("says in one line when what is parked now can't be kept, and only then", async () => {
+    // The tester's addition to KD-057.
+    const line = "Files you add now won’t be kept after a restart.";
+    const { core } = shelfCore({ ...FULL, notKept: true });
+    const { unmount } = render(<ShelfWidget size="L" core={core} />);
+    await settle();
+    expect(screen.getByRole("status").textContent).toBe(line);
+    unmount();
+    const medium = render(<ShelfWidget size="M" core={core} />);
+    await settle();
+    expect(screen.getByRole("status").textContent).toBe(line);
+    medium.unmount();
+    // S has room for the count only: the line is its name and tooltip.
+    const small = render(<ShelfWidget size="S" core={core} />);
+    await settle();
+    expect(screen.getByRole("group", { name: `File shelf, 2 files. ${line}` }).getAttribute("title")).toBe(line);
+    small.unmount();
+    const flyout = render(<ShelfPanel core={core} />);
+    await settle();
+    expect(screen.getByRole("status").textContent).toBe(line);
+    flyout.unmount();
+    // Kept as usual: no line anywhere.
+    const kept = shelfCore();
+    render(<ShelfWidget size="L" core={kept.core} />);
+    await settle();
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(line).not.toMatch(/[!\u2014]|seamless|unlock|elevate/i);
+  });
+
   it("the dock's tile reads again when it is pressed", async () => {
     const { core } = shelfCore();
     const open = vi.fn();

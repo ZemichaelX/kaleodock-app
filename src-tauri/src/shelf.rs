@@ -229,11 +229,17 @@ fn find(path: &str) -> Option<Found> {
 /// UI thread: a link to a drive that sleeps or a share that is away can
 /// take a moment to answer.
 pub fn view() -> ShelfView {
-    let shelf = run()
+    let (shelf, saving) = run()
         .as_ref()
-        .map(|run| run.shelf.clone())
-        .unwrap_or_default();
-    shelf_view(&shelf, find)
+        .map_or((Shelf::default(), Saving::On), |run| {
+            (run.shelf.clone(), run.saving)
+        });
+    ShelfView {
+        // Only once it is certain: while the file is still being tried
+        // again, what is parked is joined to it and kept.
+        not_kept: saving == Saving::Off,
+        ..shelf_view(&shelf, find)
+    }
 }
 
 /// Files were dropped on the shelf's tile. Returns how many are new.

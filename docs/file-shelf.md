@@ -76,7 +76,7 @@ What to look at on its first run: that a drag from the flyout's panel starts whi
 
 ### 5. A file moved or deleted in Explorer
 
-Nothing tells Kaleo when a parked file is moved or deleted, and it does not watch folders. The core asks the disk on every read of the shelf, and the page reads when a face is made, when the shelf changed, when its page comes back into sight, when the dock tile is pressed, and when a drag is refused because the file is gone. Never on a timer.
+Nothing tells Kaleo when a parked file is moved or deleted, and it does not watch folders. The core asks the disk on every read of the shelf, and the page reads when a face is made, when the shelf changed, when its page comes back into sight, when the pointer comes onto the widget or the flyout (once per coming on; not again while a read is on its way), when the dock tile is pressed, and when a drag is refused because the file is gone. Never on a timer.
 
 ### 6. The shelf's file is never written over unread
 
@@ -85,7 +85,7 @@ Nothing tells Kaleo when a parked file is moved or deleted, and it does not watc
 - Not there: an empty shelf.
 - There, and it can't be read just now (in use, no access, a slow drive): it is tried again every half second for three seconds, off the UI thread. What is parked meanwhile is kept in memory and joined to it when it is read. Nothing is written meanwhile.
 - Read, and not a shelf this build knows (damaged, or from another version), or still unreadable after the tries: it is moved to `shelf.set-aside-<time>.json` beside it, and the shelf starts empty.
-- If it can be neither read nor set aside, nothing is saved while the dock runs, so the file stays as it is.
+- If it can be neither read nor set aside, nothing is saved while the dock runs, so the file stays as it is. The shelf then says so in one line, "Files you add now won't be kept after a restart.", on M, L and the flyout; S has room for the count only, so there it is the face's name for a screen reader and its tooltip. On M the line takes the room of the second row of files. The view carries it as `notKept`. During the three seconds of tries nothing is said: what is parked then is joined to the list and kept.
 
 ## Decisions
 

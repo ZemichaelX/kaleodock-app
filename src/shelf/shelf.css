@@ -231,6 +231,13 @@
   color: var(--kd-ink-primary);
 }
 
+/* The one line while what is parked can't be kept (no frame in Figma:
+   Text/Label in ink/secondary, as the foot's own words). */
+.shelf-note {
+  display: block;
+  margin: 0;
+}
+
 .shelf-foot {
   display: flex;
   align-items: center;

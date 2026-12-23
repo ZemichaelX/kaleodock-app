@@ -1,5 +1,5 @@
 import { Icon } from "../design/Icon";
-import { dragOut, Thumb } from "./FileShelf";
+import { dragOut, NotKept, Thumb } from "./FileShelf";
 import { ShelfIcon } from "./ShelfIcon";
 import type { ShelfActions, ShelfView } from "./types";
 import "./shelf.css";
@@ -12,7 +12,7 @@ import "./shelf.css";
 export function ShelfFlyout({ view, actions }: { view: ShelfView; actions: ShelfActions }) {
   const empty = view.items.length === 0;
   return (
-    <div className="shelf-flyout kd-glass" role="dialog" aria-label="File shelf">
+    <div className="shelf-flyout kd-glass" role="dialog" aria-label="File shelf" onPointerEnter={actions.look}>
       <div className="shelf-flyout-head">
         <ShelfIcon name="tray-add" size={20} />
         <h2 className="shelf-name">File shelf</h2>
@@ -72,6 +72,7 @@ export function ShelfFlyout({ view, actions }: { view: ShelfView; actions: Shelf
           })}
         </ul>
       )}
+      {view.notKept ? <NotKept /> : null}
       <hr className="shelf-divider" />
       <div className="shelf-foot">
         <span className="shelf-label shelf-total">{empty ? "No files" : view.summary}</span>

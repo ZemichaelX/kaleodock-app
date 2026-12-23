@@ -316,6 +316,11 @@ pub struct ShelfView {
     pub total: String,
     /// "3 files here, 1 missing" (the flyout's foot), or "4 files here".
     pub summary: String,
+    /// The shelf's own file could be neither read nor set aside, so
+    /// nothing is saved while the dock runs: what is parked now is gone
+    /// after a restart, and the shelf says so in one line. The app sets
+    /// it; the rules here know nothing of the file.
+    pub not_kept: bool,
 }
 
 /// A path's last part: the file's name.
@@ -472,6 +477,7 @@ pub fn view(shelf: &Shelf, find: impl Fn(&str) -> Option<Found>) -> ShelfView {
         count,
         total,
         summary,
+        not_kept: false,
     }
 }
 
