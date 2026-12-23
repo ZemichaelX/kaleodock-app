@@ -895,6 +895,25 @@ function Test-Gone($Compact) {
         $backAfter = if ($null -ne $shownAt -and $null -ne $pressedAt) { [int]($shownAt - $pressedAt).TotalMilliseconds } else { $null }
         $releasedAfter = if ($null -ne $releasedBy -and $null -ne $pressedAt) { [int]($releasedBy - $pressedAt).TotalMilliseconds } else { $null }
         $times = "the log's `"island: shown`" is $(if ($null -eq $backAfter) { 'not there' } else { "$backAfter ms after the press was sent" }), the release was seen at the window behind $(if ($null -eq $releasedAfter) { 'never' } else { "$releasedAfter ms after it" })"
+        # For reading the order of things: every line the app logged from
+        # the recycle's ask to 0.7 s after the press, each with its time
+        # from the press (debug lines too: the bench build writes them).
+        # Printed for every try, the ones that pass as well, so a press
+        # that got a move can be read against one that did not.
+        if ($null -ne $pressedAt) {
+            $timed = @()
+            foreach ($line in ((Read-LogSince $offset) -split "`n")) {
+                if ("$line" -match '^(\d{4}-\d\d-\d\dT[\d:.]+Z)\s+(.*\S)\s*$') {
+                    $words = $Matches[2]
+                    try { $at = [DateTime]::Parse($Matches[1], [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind).ToUniversalTime() } catch { continue }
+                    $from = [int]($at - $pressedAt).TotalMilliseconds
+                    if ($from -le 700) { $timed += ('      {0,6} ms  {1}' -f $from, $(if ($words.Length -gt 240) { $words.Substring(0, 240) + ' ...' } else { $words })) }
+                }
+            }
+            if ($timed.Count -gt 120) { $timed = @("      ... ($($timed.Count - 120) earlier lines left out)") + @($timed[-120..-1]) }
+            Write-Host "  page gone: try $try at $($script:percent)%: the window behind got [$($lines -join ', ')]; $times. The app's lines, by their time from the press:"
+            $timed | ForEach-Object { Write-Host $_ }
+        }
         if (-not $hidden) {
             $problems = @('the recycle never hid the Island')
         } elseif ($skipped) {
