@@ -763,7 +763,7 @@ fn sound_view(sound: Sound) -> SoundView {
 
 fn clock_view(format: ClockFormat, seconds: bool) -> ClockView {
     ClockView {
-        locale: format.locale,
+        locale: format.page_locale(),
         hour12: format.hour12,
         seconds,
     }

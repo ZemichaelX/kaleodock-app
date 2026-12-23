@@ -1235,7 +1235,7 @@ export type BinKind = "file" | "folder" | "image" | "video";
 
 /**  How the user's regional format counts the calendar. */
 export type CalendarView = {
-	/**  The regional format's locale name ("en-GB"). */
+	/**  The regional format, for `Intl` ("en-GB-u-ca-gregory"). */
 	locale: string,
 	/**  0 is Monday, 6 is Sunday. */
 	firstDay: number,
@@ -1350,7 +1350,7 @@ export type ClipsView = {
 
 /**  How the clock tile (Figma "Dock tile/Clock" 425:22900) writes the time. */
 export type ClockView = {
-	/**  The user's regional format, for `Intl` ("en-GB"). */
+	/**  The user's regional format, for `Intl` ("en-GB-u-ca-gregory"). */
 	locale: string,
 	hour12: boolean,
 	/**  "Show seconds on the clock". */

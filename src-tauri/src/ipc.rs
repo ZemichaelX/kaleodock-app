@@ -492,7 +492,7 @@ pub struct SoundView {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ClockView {
-    /// The user's regional format, for `Intl` ("en-GB").
+    /// The user's regional format, for `Intl` ("en-GB-u-ca-gregory").
     pub locale: String,
     pub hour12: bool,
     /// "Show seconds on the clock".
@@ -1555,7 +1555,7 @@ pub struct WidgetView {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct CalendarView {
-    /// The regional format's locale name ("en-GB").
+    /// The regional format, for `Intl` ("en-GB-u-ca-gregory").
     pub locale: String,
     /// 0 is Monday, 6 is Sunday.
     pub first_day: u8,
