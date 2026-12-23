@@ -4,11 +4,11 @@ import { forgetIcons } from "../widgets/local/useIcon";
 import {
   moreText,
   namesText,
-  NotificationsDockTile,
   NotificationsWidget,
   timeWords,
-  type NotificationsWidgetCore,
 } from "./NotificationsWidget";
+import { NotificationsDockTile } from "./NotificationsDockTile";
+import type { NotificationsWidgetCore } from "./useNotifications";
 import type { WidgetRow, WidgetView } from "./types";
 
 const CALENDAR = { locale: "en-GB", hour12: false };
@@ -103,15 +103,15 @@ describe("Notifications widget, the faces", () => {
     expect(screen.queryByText("Friend online")).toBeNull();
     expect(screen.getByText("3 more from earlier")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Clear all notifications, in Windows too" }).textContent).toContain("Clear all");
-    expect(screen.queryByText(/Do Not Disturb/)).toBeNull();
+    expect(screen.queryByText(/Do not disturb/)).toBeNull();
   });
 
-  it("L says that Do Not Disturb holds alerts, with its end only where there is one", () => {
+  it("L says that Do not disturb holds alerts, with its end only where there is one", () => {
     const { core: made } = core();
     const { rerender } = render(
       <NotificationsWidget size="L" calendar={CALENDAR} core={made} view={view({ quiet: true })} today={TODAY} />,
     );
-    expect(screen.getByText("Do Not Disturb holds alerts")).toBeTruthy();
+    expect(screen.getByText("Do not disturb holds alerts")).toBeTruthy();
     rerender(
       <NotificationsWidget
         size="L"
@@ -121,7 +121,7 @@ describe("Notifications widget, the faces", () => {
         today={TODAY}
       />,
     );
-    expect(screen.getByText("Do Not Disturb holds alerts until 22:00")).toBeTruthy();
+    expect(screen.getByText("Do not disturb holds alerts until 22:00")).toBeTruthy();
   });
 
   it("with fewer than a size lists, nothing is counted as more", () => {
@@ -191,11 +191,10 @@ describe("Notifications widget, the faces", () => {
   });
 
   it("the dock tile is the bell, the count and new", () => {
-    const { core: made } = core();
-    const { container, rerender } = render(<NotificationsDockTile core={made} view={view()} />);
+    const { container, rerender } = render(<NotificationsDockTile view={view()} />);
     expect(container.querySelector(".dock-w-track")?.textContent).toBe("7");
     expect(container.querySelector(".dock-w-label")?.textContent).toContain("new");
-    rerender(<NotificationsDockTile core={made} view={view({ access: "denied", rows: [] })} />);
+    rerender(<NotificationsDockTile view={view({ access: "denied", rows: [] })} />);
     expect(container.querySelector(".dock-w-track")).toBeNull();
     expect(container.querySelector(".dock-w-label")?.textContent).toContain("Access off");
   });

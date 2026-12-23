@@ -183,7 +183,7 @@ pub fn list() -> ListView {
 
 /// The Notifications widget's view. With `read`, Windows is asked now, and
 /// only with the user's access on: a face came into sight (the desktop
-/// was uncovered, the dock tile's flyout opened, Kaleo started) or Clear
+/// was uncovered, the dock tile was pressed, Kaleo started) or Clear
 /// all was pressed. Without, Windows is left alone: the view is what the
 /// last read found, with Kaleo's own as they are now. Never called on a
 /// timer. Call it off the UI thread: Windows can take a moment.
@@ -204,7 +204,7 @@ pub fn widget(read: bool) -> WidgetView {
             *held = (access, theirs);
             changed
         };
-        // Another face (the dock's tile beside the flyout's list) shows
+        // Another face (the dock's tile beside the desktop's list) shows
         // the same without reading again.
         if changed {
             told(Told::Widget);

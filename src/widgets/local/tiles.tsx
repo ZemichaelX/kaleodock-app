@@ -78,6 +78,8 @@ import { devServers, fullName, nameOf, usePorts } from "./ports";
 import { clipOf, useClips } from "./clips";
 import { useDocker } from "./docker";
 import { sizeWords } from "./ruler";
+import { NotificationsDockTile } from "../../notifications/NotificationsDockTile";
+import { UNREAD, useNotifications } from "../../notifications/useNotifications";
 import { useHeard } from "./useHeard";
 import { exportCount, exportSpeed, standing, useExports } from "./exports";
 import "./tiles.css";
@@ -722,6 +724,22 @@ function MicTile({ core, obs, frame }: Pick<TileProps, "core" | "frame"> & { obs
   });
 }
 
+/** Windows is read again with a press, as the dock is never covered. */
+function NotificationsTile({ core, frame }: TileProps) {
+  const from = core.notifications ?? UNREAD;
+  const { view, again } = useNotifications(from);
+  const off = view?.access === "denied";
+  return frame({
+    label: !view
+      ? "Notifications"
+      : off
+        ? "Notifications, access is off. Open notification settings"
+        : `Notifications, ${String(view.rows.length)} new. Look again`,
+    onPress: off ? from.openAccess : again,
+    children: <NotificationsDockTile view={view} />,
+  });
+}
+
 function QuietTile({ calendar, core, frame, now: fixedNow }: TileProps) {
   const state = useQuiet(core, undefined, fixedNow);
   const figure = quietText(calendar, state);
@@ -1169,6 +1187,7 @@ const TILES = {
   referenceImage: ReferenceTile,
   exportProgress: ExportTile,
   micLevel: MicLevelTile,
+  notifications: NotificationsTile,
 } satisfies Record<string, (props: TileProps) => ReactNode>;
 
 export type LocalKind = keyof typeof TILES;
