@@ -8,8 +8,9 @@
 # - it starts to come back: that clip opens;
 # - it is back: the shadow is there again.
 #
-# The slide itself takes about 0.3 s (the Island's close spring, 640/50),
-# so "within 150 ms" is when it starts to leave; it is gone within 600.
+# A window is in the way for 120 ms before the dock starts to leave
+# (autohide.rs, IN_THE_WAY_FOR), and the slide takes about 0.3 s (the
+# Island's close spring, 640/50): the dock is gone within 600 ms.
 param(
     [Parameter(Mandatory)] [string]$Installer,
     [int]$Runs = 20,
@@ -37,6 +38,16 @@ public static class InTheWay {
     public static bool Strip() {
         RECT box;
         return GetWindowRgnBox(Dock, out box) >= 2 && box.Bottom - box.Top <= 2;
+    }
+    [DllImport("user32.dll")] static extern bool MoveWindow(IntPtr hwnd, int x, int y, int w, int h, bool paint);
+    // Has the window at one top for `ms`, then at another. Says how long it
+    // was there at most: from before the first move to after the second.
+    public static double Pass(IntPtr hwnd, int x, int over, int off, int w, int h, int ms) {
+        var clock = Stopwatch.StartNew();
+        MoveWindow(hwnd, x, over, w, h, true);
+        while (clock.Elapsed.TotalMilliseconds < ms) Thread.SpinWait(200);
+        MoveWindow(hwnd, x, off, w, h, true);
+        return clock.Elapsed.TotalMilliseconds;
     }
     public static bool ShadowShown() { return IsWindowVisible(Shadow); }
     public static void Start() { Clock.Restart(); }
@@ -146,7 +157,8 @@ function Assert-Between([double]$Ms, [double]$From, [double]$To, [string]$What) 
 }
 
 function Assert-Gone([double[]]$Times, [string]$What) {
-    Assert-Between $Times[0] 0 150 "$What`: the dock started to leave"
+    # The clock starts before the window moves, so never too early.
+    Assert-Between $Times[0] 120 600 "$What`: the dock started to leave"
     Assert-Between $Times[1] 0 600 "$What`: the dock was gone"
 }
 
@@ -243,6 +255,22 @@ try {
         Assert-Gone $times 'the window reached the dock'
         $times[0]
     }
+    Test-Case 'A window there for 40 ms: the dock stays' {
+        # A slow runner can hold the window there for longer, and the dock
+        # may leave then: that try says nothing, so it is made again.
+        foreach ($try in 1..5) {
+            Reset-Desktop
+            Move-NearDock $one $overX
+            $over = Get-TopFor $one ($glass.Top + 20)
+            $off = Get-TopFor $one ($glass.Top - 12)
+            $there = [KaleoCi.InTheWay]::Pass($one, $overX, $over, $off, $W, $H, 40)
+            $stays = [KaleoCi.InTheWay]::Stays($false, 1500)
+            if ($there -lt 100) { break }
+        }
+        if ($there -ge 100) { throw "five tries, and the window was never there for less than 100 ms: $([math]::Round($there)) ms" }
+        if (-not $stays) { throw "the dock left for a window that was there for $([math]::Round($there)) ms" }
+        $there
+    }
     Test-Case 'The window moves off: the dock starts to come back' {
         Assert-Gone (Cover-Dock) 'the window reached the dock'
         [KaleoCi.InTheWay]::Start()
@@ -283,7 +311,7 @@ try {
         [void][KaleoCi.Native]::ShowWindow($one, $SW_MAXIMIZE)
         $times = [KaleoCi.InTheWay]::Wait($true, 3000)
         # Windows sizes the window before it says so.
-        Assert-Between $times[0] 0 400 'maximised: the dock started to leave'
+        Assert-Between $times[0] 120 850 'maximised: the dock started to leave'
         Assert-Between $times[1] 0 850 'maximised: the dock was gone'
         # No room is kept, and nothing resizes when the dock comes in.
         $before = Get-FrameBounds $one
