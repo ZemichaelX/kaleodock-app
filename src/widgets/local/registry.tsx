@@ -15,10 +15,13 @@ import { BrightnessWidget } from "./BrightnessWidget";
 import { CalculatorWidget } from "./CalculatorWidget";
 import { batteryLog } from "./capacity";
 import { ClockWidget } from "./ClockWidget";
+import { ClipsWidget } from "./ClipsWidget";
 import { CodesWidget } from "./CodesWidget";
 import { ColourWidget } from "./ColourWidget";
 import { ContrastWidget } from "./ContrastWidget";
 import { ControllerWidget } from "./ControllerWidget";
+import { DockerWidget } from "./DockerWidget";
+import { ExportsWidget } from "./ExportsWidget";
 import { EyeWidget } from "./EyeWidget";
 import { HeadphonesWidget } from "./HeadphonesWidget";
 import { HolidaysWidget } from "./HolidaysWidget";
@@ -30,14 +33,21 @@ import { OutputWidget } from "./OutputWidget";
 import { PaletteWidget } from "./PaletteWidget";
 import { QuickNoteWidget } from "./QuickNoteWidget";
 import { QuoteWidget } from "./QuoteWidget";
+import { ReferenceWidget } from "./ReferenceWidget";
+import { RulerWidget } from "./RulerWidget";
 import { SleepWidget } from "./SleepWidget";
 import { PlayedWidget } from "./PlayedWidget";
 import { QuietWidget } from "./QuietWidget";
+import { ClaudeWidget } from "./ClaudeWidget";
 import { CommandsWidget } from "./CommandsWidget";
+import { DevServersWidget } from "./DevServersWidget";
+import { GitWidget } from "./GitWidget";
 import { LauncherWidget } from "./LauncherWidget";
+import { PortsWidget } from "./PortsWidget";
 import { ScreenTimeWidget } from "./ScreenTimeWidget";
 import { SearchWidget } from "./SearchWidget";
 import { commandStore } from "./commands";
+import { repoStore } from "./git";
 import { launchStore } from "./launcher";
 import { searchStore } from "./search";
 import { DownloadedWidget } from "./DownloadedWidget";
@@ -388,6 +398,45 @@ export const LOCAL = {
   screenTime: {
     name: "Screen time",
     Face: ({ size, calendar, core }) => <ScreenTimeWidget size={size} calendar={calendar} core={core} />,
+  },
+  gitBranch: {
+    name: "Git branch",
+    Face: ({ id, size, calendar, core }) => <GitWidget id={id} size={size} calendar={calendar} core={core} />,
+    keeps: repoStore.prefix,
+  },
+  devServers: {
+    name: "Dev servers",
+    Face: ({ size, calendar, core }) => <DevServersWidget size={size} calendar={calendar} core={core} />,
+  },
+  portMonitor: {
+    name: "Port monitor",
+    Face: ({ size, core }) => <PortsWidget size={size} core={core} />,
+  },
+  claudeCode: {
+    name: "Claude Code usage",
+    Face: ({ size, calendar, core }) => <ClaudeWidget size={size} calendar={calendar} core={core} />,
+  },
+  // Nothing is kept here: the core holds the clips in memory.
+  clipboardHistory: {
+    name: "Clipboard history",
+    Face: ({ size, calendar, core }) => <ClipsWidget size={size} calendar={calendar} core={core} />,
+  },
+  dockerContainers: {
+    name: "Docker containers",
+    Face: ({ size, calendar, core }) => <DockerWidget size={size} calendar={calendar} core={core} />,
+  },
+  // One measurement and one picture for the PC; the core forgets them with the last widget.
+  ruler: {
+    name: "Ruler",
+    Face: ({ size, core }) => <RulerWidget size={size} core={core} />,
+  },
+  exportProgress: {
+    name: "Export progress",
+    Face: ({ size, calendar, core }) => <ExportsWidget size={size} calendar={calendar} core={core} />,
+  },
+  referenceImage: {
+    name: "Reference image",
+    Face: ({ size, core }) => <ReferenceWidget size={size} core={core} />,
   },
 } satisfies Record<LocalKind, LocalWidget>;
 

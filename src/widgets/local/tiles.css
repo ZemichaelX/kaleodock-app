@@ -119,3 +119,32 @@
 .kl-tile-launch {
   padding: 0;
 }
+
+/* The dot of a running server (Figma 80:133). */
+.kl-server-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--kd-state-up);
+}
+
+/* A copied colour (Clipboard history). */
+.kl-clip-colour {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+}
+
+/* Docker containers: whether any runs (Figma 80:1664). */
+.kl-tile-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--kd-ink-tertiary);
+}
+
+.kl-tile-dot[data-on] {
+  background: var(--kd-state-up);
+}
