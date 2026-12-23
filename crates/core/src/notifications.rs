@@ -179,6 +179,9 @@ pub struct WindowsNote {
     pub id: u32,
     /// The app's display name.
     pub app: String,
+    /// Windows' own id for the app (its `AppUserModelID`), which its icon is
+    /// read by. Empty for an app without one.
+    pub app_id: String,
     pub title: String,
     pub body: String,
     pub at_ms: u64,
@@ -236,6 +239,46 @@ pub struct ListView {
     pub quiet: bool,
     /// Groups, the one with the newest notification first.
     pub groups: Vec<Group>,
+}
+
+/// One line of the Notifications widget (Figma 332:37556).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WidgetRow {
+    /// What to send back to clear it.
+    pub key: ItemKey,
+    /// The app's name, or a Kaleo source's.
+    pub app: String,
+    /// One of Kaleo's sources: the page draws its Kitset icon. `None` for
+    /// a Windows app.
+    pub source: Option<Source>,
+    /// What the app's own icon is read by (`aumid:` and Windows' id for
+    /// the app, in small letters, as the apps' list names it). Empty for
+    /// Kaleo's own and for an app without an id: the page draws the
+    /// name's first letter.
+    pub app_id: String,
+    pub title: String,
+    pub body: String,
+    /// When it was posted, ms since 1970: the page writes the time the
+    /// user's way.
+    pub at_ms: u64,
+}
+
+/// The Notifications widget, as its faces draw it: what waited when
+/// Windows was last read, with Kaleo's own as they are now.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WidgetView {
+    pub access: Access,
+    /// Do Not Disturb is on: new ones wait here without a toast.
+    pub quiet: bool,
+    /// When Do Not Disturb ends by itself, ms since 1970, where Kaleo
+    /// knows (its own quiet hours). `None` when the user or Windows
+    /// switched it: the line then names no time.
+    pub quiet_until_ms: Option<u64>,
+    /// Every notification that waits, newest first. The faces show the
+    /// first few and count the rest.
+    pub rows: Vec<WidgetRow>,
 }
 
 /// The bell on the tray (Figma "Tray notifications" 463:27308).
@@ -745,20 +788,17 @@ impl Store {
             let mut theirs: Vec<&WindowsNote> = windows.iter().collect();
             theirs.sort_by_key(|note| std::cmp::Reverse((note.at_ms, note.id)));
             for note in theirs.into_iter().take(LISTED) {
-                let app = plain(&note.app, 40);
-                let title = plain(&note.title, 80);
-                // A notification with no words at all is not listed.
-                if title.is_empty() && note.body.trim().is_empty() {
+                let Some((app, title, body)) = words(note) else {
                     continue;
-                }
+                };
                 add(
-                    if app.is_empty() { "Windows" } else { &app },
+                    &app,
                     None,
                     note.at_ms,
                     Item {
                         key: ItemKey::Windows(note.id),
                         title,
-                        body: plain(&note.body, 200),
+                        body,
                         age: age(note.at_ms, now_ms),
                     },
                 );
@@ -771,6 +811,91 @@ impl Store {
             groups: groups.into_iter().map(|(_, group)| group).collect(),
         }
     }
+}
+
+impl Store {
+    /// The Notifications widget: Kaleo's own as they are now and, with
+    /// access, Windows' as they were last read (`windows`), in one list,
+    /// newest first.
+    #[must_use]
+    pub fn widget(
+        &self,
+        access: Access,
+        windows: &[WindowsNote],
+        quiet_until_ms: Option<u64>,
+    ) -> WidgetView {
+        let mut rows: Vec<WidgetRow> = self
+            .notes
+            .iter()
+            .map(|note| WidgetRow {
+                key: ItemKey::Kaleo(note.id),
+                app: note.source.name().to_owned(),
+                source: Some(note.source),
+                app_id: String::new(),
+                title: note.title.clone(),
+                body: note.body.clone(),
+                at_ms: note.at_ms,
+            })
+            .collect();
+        if access == Access::Allowed {
+            let mut theirs: Vec<&WindowsNote> = windows.iter().collect();
+            theirs.sort_by_key(|note| std::cmp::Reverse((note.at_ms, note.id)));
+            for note in theirs.into_iter().take(LISTED) {
+                let Some((app, title, body)) = words(note) else {
+                    continue;
+                };
+                let id = note.app_id.trim();
+                rows.push(WidgetRow {
+                    key: ItemKey::Windows(note.id),
+                    app,
+                    source: None,
+                    app_id: if id.is_empty() {
+                        String::new()
+                    } else {
+                        format!("aumid:{}", id.to_lowercase())
+                    },
+                    title,
+                    body,
+                    at_ms: note.at_ms,
+                });
+            }
+        }
+        // Newest first; of two posted in the same millisecond, Kaleo's
+        // own first, then the later one.
+        rows.sort_by_key(|row| {
+            let (kaleo, id) = match row.key {
+                ItemKey::Kaleo(id) => (true, id),
+                ItemKey::Windows(id) => (false, u64::from(id)),
+            };
+            std::cmp::Reverse((row.at_ms, kaleo, id))
+        });
+        WidgetView {
+            access,
+            quiet: self.quiet,
+            quiet_until_ms: quiet_until_ms.filter(|_| self.quiet),
+            rows,
+        }
+    }
+}
+
+/// One of Windows' notifications as it is shown: the app's name, the
+/// title and the body, as plain text of a set length. `None` for one with
+/// no words at all, which is not listed.
+fn words(note: &WindowsNote) -> Option<(String, String, String)> {
+    let title = plain(&note.title, 80);
+    if title.is_empty() && note.body.trim().is_empty() {
+        return None;
+    }
+    let app = plain(&note.app, 40);
+    Some((
+        if app.is_empty() {
+            "Windows".to_owned()
+        } else {
+            app
+        },
+        title,
+        plain(&note.body, 200),
+    ))
 }
 
 #[cfg(test)]
@@ -966,6 +1091,7 @@ mod tests {
         WindowsNote {
             id,
             app: app.to_owned(),
+            app_id: format!("Vendor.{app}"),
             title: title.to_owned(),
             body: "Body.".to_owned(),
             at_ms: NOW - minutes_ago * 60_000,
@@ -1022,6 +1148,7 @@ mod tests {
             WindowsNote {
                 id: 1,
                 app: "  ".to_owned(),
+                app_id: String::new(),
                 title: "Hello".to_owned(),
                 body: String::new(),
                 at_ms: NOW,
@@ -1029,6 +1156,7 @@ mod tests {
             WindowsNote {
                 id: 2,
                 app: "Quiet app".to_owned(),
+                app_id: String::new(),
                 title: " ".to_owned(),
                 body: "\n".to_owned(),
                 at_ms: NOW,
@@ -1223,6 +1351,95 @@ mod tests {
         assert_eq!(store.ringing(&[]), Toast::Show(missed));
         // Dismissed: the timer's, which waited all along.
         assert_eq!(store.missed(&[]), Toast::Show(timer));
+    }
+
+    #[test]
+    fn the_widget_is_one_list_newest_first_with_kaleos_own_among_windows() {
+        let mut store = Store::default();
+        post(&mut store, "Timer done", NOW - 5 * 60_000);
+        let theirs = [
+            windows(7, "Steam", "Download finished", 40),
+            windows(9, "Discord", "Daniel Okoye", 1),
+            windows(8, "Notion", "Weekly review", 20),
+        ];
+        let view = store.widget(Access::Allowed, &theirs, None);
+        let titles: Vec<&str> = view.rows.iter().map(|row| row.title.as_str()).collect();
+        assert_eq!(
+            titles,
+            [
+                "Daniel Okoye",
+                "Timer done",
+                "Weekly review",
+                "Download finished"
+            ]
+        );
+        // A Windows app's icon is read by its id, as the apps' list names
+        // it; Kaleo's own has its source and no id.
+        assert_eq!(view.rows[0].app, "Discord");
+        assert_eq!(view.rows[0].app_id, "aumid:vendor.discord");
+        assert_eq!(view.rows[0].source, None);
+        assert_eq!(view.rows[0].key, ItemKey::Windows(9));
+        assert_eq!(view.rows[1].source, Some(Source::Timer));
+        assert_eq!(view.rows[1].app_id, "");
+        assert_eq!(view.rows[1].at_ms, NOW - 5 * 60_000);
+    }
+
+    #[test]
+    fn the_widget_shows_none_of_windows_with_access_off() {
+        let mut store = Store::default();
+        post(&mut store, "Timer done", NOW);
+        let theirs = [windows(7, "Steam", "Download finished", 40)];
+        let view = store.widget(Access::Denied, &theirs, None);
+        assert_eq!(view.access, Access::Denied);
+        assert_eq!(view.rows.len(), 1);
+        assert_eq!(view.rows[0].key, ItemKey::Kaleo(1));
+    }
+
+    #[test]
+    fn the_widget_lists_what_the_bells_list_lists() {
+        // The same rule for both: no words at all is not listed, an app
+        // without a name is "Windows", and an app without an id has none.
+        let store = Store::default();
+        let theirs = [
+            WindowsNote {
+                id: 1,
+                app: "  ".to_owned(),
+                app_id: " ".to_owned(),
+                title: "Hello".to_owned(),
+                body: String::new(),
+                at_ms: NOW,
+            },
+            WindowsNote {
+                id: 2,
+                app: "Quiet app".to_owned(),
+                app_id: "Quiet.App".to_owned(),
+                title: " ".to_owned(),
+                body: "\n".to_owned(),
+                at_ms: NOW,
+            },
+        ];
+        let view = store.widget(Access::Allowed, &theirs, None);
+        assert_eq!(view.rows.len(), 1);
+        assert_eq!(view.rows[0].app, "Windows");
+        assert_eq!(view.rows[0].app_id, "");
+    }
+
+    #[test]
+    fn the_widgets_quiet_line_has_an_end_only_while_quiet() {
+        let mut store = Store::default();
+        let until = Some(NOW + 3_600_000);
+        assert_eq!(
+            store.widget(Access::Allowed, &[], until).quiet_until_ms,
+            None
+        );
+        let _ = store.set_quiet(true);
+        let view = store.widget(Access::Allowed, &[], until);
+        assert!(view.quiet);
+        assert_eq!(view.quiet_until_ms, until);
+        assert_eq!(
+            store.widget(Access::Allowed, &[], None).quiet_until_ms,
+            None
+        );
     }
 
     fn session(kind: SessionKind, key: &str, minutes: u32, ended_at_ms: u64) -> Session {

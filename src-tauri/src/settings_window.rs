@@ -12,12 +12,13 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri_specta::Event;
 
+use crate::glass::{GlassName, ToneName};
 use crate::ipc::DockSizeName;
 
 #[cfg(windows)]
 mod win;
 #[cfg(windows)]
-pub use win::{LABEL, open, open_library};
+pub use win::{LABEL, open, open_library, open_scenes, windows_changed};
 
 /// When the dock hides itself, as the page names it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -61,7 +62,8 @@ fn dock_size(size: DockSizeName) -> DockSize {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct SettingsView {
-    /// The tone picked from what was behind the window as it opened.
+    /// The tone the user asked for, or the one picked from what was behind
+    /// the window as it opened.
     pub dark: bool,
     pub hide: HideChoice,
     pub size: DockSizeName,
@@ -72,6 +74,10 @@ pub struct SettingsView {
     pub alt_tab: bool,
     pub start_with_windows: bool,
     pub check_for_updates: bool,
+    pub glass: GlassName,
+    pub tone: ToneName,
+    /// Windows' transparency effects are on. Off, every glass is solid.
+    pub transparency: bool,
     pub version: String,
 }
 
@@ -90,6 +96,8 @@ pub enum SettingChange {
     AltTab(bool),
     StartWithWindows(bool),
     CheckForUpdates(bool),
+    Glass(GlassName),
+    Tone(ToneName),
 }
 
 /// The settings as they are saved; then the page follows
@@ -225,6 +233,14 @@ mod tests {
             (
                 r#"{"startWithWindows":false}"#,
                 SettingChange::StartWithWindows(false),
+            ),
+            (
+                r#"{"glass":"frost"}"#,
+                SettingChange::Glass(GlassName::Frost),
+            ),
+            (
+                r#"{"tone":"windows"}"#,
+                SettingChange::Tone(ToneName::Windows),
             ),
         ] {
             assert_eq!(serde_json::from_str::<SettingChange>(sent)?, change);

@@ -30,6 +30,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 
 use crate::atomic;
+use crate::journal::{READ_WITHIN, patiently};
 
 /// Windows' profile with Do Not Disturb off.
 pub const UNRESTRICTED: &str = "Microsoft.QuietHoursProfile.Unrestricted";
@@ -90,6 +91,11 @@ pub enum QuietError {
     Unreadable { chars: usize },
     #[error("quiet journal: {0}")]
     Journal(#[source] io::Error),
+    /// The journal is there but Windows won't give its bytes (another
+    /// program holds it). Nothing is changed and the journal stays, so a
+    /// later try still knows what is owed.
+    #[error("the Do Not Disturb journal is there but can't be read")]
+    JournalUnreadable,
 }
 
 /// Who made a change to Do Not Disturb.
@@ -197,7 +203,10 @@ impl QuietJournal {
 pub enum QuietRead {
     Missing,
     Valid(QuietJournal),
+    /// Read, and broken (or from an older version).
     Corrupt,
+    /// There, but Windows won't give its bytes: not known to be broken.
+    Unreadable,
 }
 
 impl QuietRead {
@@ -232,7 +241,7 @@ impl QuietStore {
     pub fn read(&self) -> QuietRead {
         match std::fs::read(&self.path) {
             Err(err) if err.kind() == io::ErrorKind::NotFound => QuietRead::Missing,
-            Err(_) => QuietRead::Corrupt,
+            Err(_) => QuietRead::Unreadable,
             Ok(bytes) => match serde_json::from_slice::<QuietJournal>(&bytes) {
                 Ok(journal)
                     if journal.version == QUIET_JOURNAL_VERSION
@@ -244,6 +253,18 @@ impl QuietStore {
                 _ => QuietRead::Corrupt,
             },
         }
+    }
+
+    /// Reads the journal, trying again for up to [`READ_WITHIN`] while it
+    /// can't be read (KD-091). Whatever it reads last is the answer,
+    /// `Unreadable` included.
+    #[must_use]
+    pub fn read_patiently(&self) -> QuietRead {
+        patiently(
+            || self.read(),
+            |found| *found == QuietRead::Unreadable,
+            READ_WITHIN,
+        )
     }
 
     pub fn write(&self, journal: &QuietJournal) -> io::Result<()> {
@@ -341,9 +362,15 @@ impl<Q: QuietHours> QuietGuard<Q> {
     /// Takes in what Windows reports: a profile Kaleo didn't set was
     /// switched by hand, so the journal says so. Returns the journal as it
     /// now stands.
+    ///
+    /// A journal that can't be read is an error, not "no journal": a change
+    /// journaled over it would forget what Kaleo owes, and a Scene's "on"
+    /// would be put down as the user's own.
     pub fn notice(&self, now: &str) -> Result<Option<QuietJournal>, QuietError> {
-        let QuietRead::Valid(journal) = self.journal.read() else {
-            return Ok(None);
+        let journal = match self.journal.read_patiently() {
+            QuietRead::Valid(journal) => journal,
+            QuietRead::Unreadable => return Err(QuietError::JournalUnreadable),
+            QuietRead::Missing | QuietRead::Corrupt => return Ok(None),
         };
         match journal.after_report(now) {
             Some(changed) => {
@@ -400,10 +427,15 @@ impl<Q: QuietHours> QuietGuard<Q> {
     /// automatic change if the last change was Kaleo's and Windows still
     /// shows it; anything else stays as the user has it. Only an automatic
     /// change reaches Windows. Idempotent. On an error the journal stays,
-    /// so the next try still knows what is owed.
+    /// so the next try still knows what is owed. A journal that can't be
+    /// read (KD-091) is tried for up to [`READ_WITHIN`]; still held, Windows
+    /// is left alone, the journal stays, and the watchdog, the next start
+    /// or the sign-in safety net finishes. Only a journal that was read and
+    /// is broken counts as damaged.
     pub fn restore(&self) -> Result<QuietRestore, QuietError> {
-        let outcome = match self.journal.read() {
+        let outcome = match self.journal.read_patiently() {
             QuietRead::Missing => return Ok(QuietRestore::Nothing),
+            QuietRead::Unreadable => return Err(QuietError::JournalUnreadable),
             QuietRead::Corrupt => QuietRestore::Corrupt,
             QuietRead::Valid(journal) if journal.last == Origin::Manual => QuietRestore::Kept {
                 on: is_quiet(&journal.set),
@@ -982,6 +1014,111 @@ mod tests {
             assert_eq!(hours.sets.get(), 0);
             assert_eq!(journal.read(), QuietRead::Missing);
         }
+        Ok(())
+    }
+
+    /// Holds the journal the way another program can: the file is moved
+    /// aside and a directory stands in its place, so it is there and can't
+    /// be read. Gives the place the journal was moved to.
+    fn hold(journal: &QuietStore) -> io::Result<PathBuf> {
+        let aside = journal.path().with_extension("aside");
+        std::fs::rename(journal.path(), &aside)?;
+        std::fs::create_dir(journal.path())?;
+        Ok(aside)
+    }
+
+    fn free(journal: &QuietStore, aside: &Path) -> io::Result<()> {
+        std::fs::remove_dir(journal.path())?;
+        std::fs::rename(aside, journal.path())
+    }
+
+    #[test]
+    fn a_journal_held_at_quit_leaves_windows_and_the_journal_alone() -> TestResult {
+        // KD-091: a Scene turned it on; the journal is held as Kaleo quits.
+        let (_dir, journal) = store()?;
+        let hours = FakeHours::new(UNRESTRICTED);
+        let guard = QuietGuard::new(&hours, journal.clone());
+        guard.set(true, Auto)?;
+        let sets = hours.sets.get();
+        let aside = hold(&journal)?;
+        let begun = std::time::Instant::now();
+        assert!(matches!(
+            guard.restore(),
+            Err(QuietError::JournalUnreadable)
+        ));
+        assert!(
+            begun.elapsed() >= READ_WITHIN,
+            "tried again for a second first"
+        );
+        assert_eq!(journal.read(), QuietRead::Unreadable);
+        assert_eq!(
+            (hours.now(), hours.sets.get()),
+            (PRIORITY_ONLY.to_owned(), sets)
+        );
+        assert!(
+            journal.path().exists(),
+            "the journal stays for the next try"
+        );
+        // Once it is free, the next try (the watchdog, the next start, the
+        // sign-in safety net) puts back what was owed.
+        free(&journal, &aside)?;
+        assert_eq!(guard.restore()?, QuietRestore::Restored { on: false });
+        assert_eq!(hours.now(), UNRESTRICTED);
+        assert_eq!(journal.read(), QuietRead::Missing);
+        Ok(())
+    }
+
+    #[test]
+    fn a_journal_held_during_a_scene_is_never_written_over() -> TestResult {
+        // KD-091: with the journal held, a Scene's switch would otherwise
+        // start a new journal and put its "on" down as the user's own.
+        let (_dir, journal) = store()?;
+        let hours = FakeHours::new(UNRESTRICTED);
+        let guard = QuietGuard::new(&hours, journal.clone());
+        guard.set(true, Auto)?;
+        let sets = hours.sets.get();
+        let aside = hold(&journal)?;
+        for on in [false, true] {
+            assert!(matches!(
+                guard.set(on, Auto),
+                Err(QuietError::JournalUnreadable)
+            ));
+        }
+        assert!(matches!(
+            guard.notice(PRIORITY_ONLY),
+            Err(QuietError::JournalUnreadable)
+        ));
+        assert_eq!(
+            (hours.now(), hours.sets.get()),
+            (PRIORITY_ONLY.to_owned(), sets)
+        );
+        free(&journal, &aside)?;
+        assert_eq!(
+            journal.read(),
+            QuietRead::Valid(auto(UNRESTRICTED, PRIORITY_ONLY))
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_patient_read_takes_the_quiet_journal_once_it_is_free() -> TestResult {
+        let (_dir, journal) = store()?;
+        journal.write(&auto(UNRESTRICTED, PRIORITY_ONLY))?;
+        let aside = hold(&journal)?;
+        let freeing = {
+            let (journal, aside) = (journal.clone(), aside.clone());
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(200));
+                free(&journal, &aside)
+            })
+        };
+        assert_eq!(
+            journal.read_patiently(),
+            QuietRead::Valid(auto(UNRESTRICTED, PRIORITY_ONLY))
+        );
+        freeing
+            .join()
+            .map_err(|_| "the freeing thread panicked")??;
         Ok(())
     }
 
