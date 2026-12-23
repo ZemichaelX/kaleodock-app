@@ -91,6 +91,10 @@ pub struct DockPlacement {
     /// the screen edge (or fades it), then calls `dockSlid`; it slides it
     /// back when this turns false and calls `dockSlid` again.
     pub hidden: bool,
+    /// The slide is a change of place, not auto-hide: true from the slide
+    /// off the old edge until the one in from the new edge has said
+    /// `dockSlid`.
+    pub changing: bool,
 }
 
 impl Default for DockPlacement {
@@ -106,6 +110,7 @@ impl Default for DockPlacement {
             window_width_px: 0,
             window_height_px: 0,
             hidden: false,
+            changing: false,
         }
     }
 }
@@ -988,6 +993,8 @@ pub struct PanelView {
     /// Opened from the keyboard: its first control takes the focus.
     pub keyboard: bool,
     pub look: GlassLook,
+    /// The edge the dock is on: the panel comes in from there.
+    pub edge: DockEdge,
     /// Where it is in its opening or closing (docs/windows.md, Panels).
     pub stage: PanelStage,
 }

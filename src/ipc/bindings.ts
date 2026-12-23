@@ -1637,6 +1637,12 @@ export type DockPlacement = {
 	 *  back when this turns false and calls `dockSlid` again.
 	 */
 	hidden: boolean,
+	/**
+	 *  The slide is a change of place, not auto-hide: true from the slide
+	 *  off the old edge until the one in from the new edge has said
+	 *  `dockSlid`.
+	 */
+	changing: boolean,
 };
 
 /**  Sent whenever the placement changes (display change, Explorer restart). */
@@ -3623,6 +3629,8 @@ export type PanelView_Deserialize = {
 	/**  Opened from the keyboard: its first control takes the focus. */
 	keyboard: boolean,
 	look: GlassLook,
+	/**  The edge the dock is on: the panel comes in from there. */
+	edge: DockEdge,
 	/**  Where it is in its opening or closing (docs/windows.md, Panels). */
 	stage: PanelStage,
 };
@@ -3640,6 +3648,8 @@ export type PanelView_Serialize = {
 	/**  Opened from the keyboard: its first control takes the focus. */
 	keyboard: boolean,
 	look: GlassLook,
+	/**  The edge the dock is on: the panel comes in from there. */
+	edge: DockEdge,
 	/**  Where it is in its opening or closing (docs/windows.md, Panels). */
 	stage: PanelStage,
 };

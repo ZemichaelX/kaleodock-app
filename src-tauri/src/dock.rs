@@ -1269,6 +1269,7 @@ impl DockController {
                 window_width_px: px(window.width()),
                 window_height_px: px(window.height()),
                 hidden: self.autohide.hidden(),
+                changing: false,
             },
         );
     }
