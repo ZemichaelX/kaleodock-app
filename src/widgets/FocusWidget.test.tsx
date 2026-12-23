@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { focusKey } from "../island/timer";
 import type { CalendarView } from "../ipc/bindings";
 import { FocusWidget, status } from "./FocusWidget";
 import type { Focus } from "./focus";
@@ -291,6 +292,8 @@ describe("a round or a break that runs out by itself", () => {
     expect(onEnded).not.toHaveBeenCalled();
     pass(1);
     expect(onEnded.mock.calls).toEqual([[{ kind: "focus", key: "focus:4", minutes: 25, endedAt: now + FOCUS_MS }]]);
+    // The Island tells the same end by the same name, so the core posts one toast.
+    expect(focusKey(4)).toBe("focus:4");
     pass(BREAK_MS);
     expect(onEnded).toHaveBeenLastCalledWith({
       kind: "break",
