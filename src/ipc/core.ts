@@ -557,6 +557,15 @@ export interface DockWidgetsCore {
   online: OnlineCore;
 }
 
+/** The apps Windows' Start menu lists. */
+const startApps: NonNullable<LocalCore["apps"]> = {
+  list: () => commands.readApps(),
+  icon: (id) => commands.readAppIcon(id),
+  open: (id) => {
+    void commands.launchApp(id);
+  },
+};
+
 export const tauriWidgetsCore: WidgetsCore = {
   getWidgets: () => commands.getWidgets(),
   onWidgets: (listener) =>
@@ -825,12 +834,33 @@ export const tauriWidgetsCore: WidgetsCore = {
       const all = await commands.readDownloads();
       return all.map((one) => ({ ...one, had: one.had ?? 0, wanted: one.wanted ?? 0 }));
     },
-    apps: {
-      list: () => commands.readApps(),
-      icon: (id) => commands.readAppIcon(id),
-      open: (id) => {
-        void commands.launchApp(id);
+    apps: startApps,
+    notifications: {
+      read: async (fresh) => {
+        const view = await commands.notificationsWidget(fresh);
+        return (
+          view && {
+            ...view,
+            access: view.access ? "allowed" : "denied",
+            rows: view.rows.map((row) => ({ ...row, atMs: row.atMs ?? 0 })),
+          }
+        );
       },
+      onChanged: (listener) => {
+        const listening = events.notificationsChanged.listen(listener);
+        return () => {
+          void listening.then((stop) => {
+            stop();
+          });
+        };
+      },
+      clear: async (keys) => {
+        await commands.dismissNotifications(keys);
+      },
+      openAccess: () => {
+        void commands.openNotificationAccess();
+      },
+      apps: startApps,
     },
     readUsage: async () => {
       const { apps, slots } = await commands.readUsage();

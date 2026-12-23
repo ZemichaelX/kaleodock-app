@@ -97,6 +97,7 @@ const widgets = [
   widget("referenceImage", "Reference image", true),
   widget("exportProgress", "Export progress", true),
   widget("micLevel", "Mic level", true),
+  widget("notifications", "Notifications", true),
   widget("githubStreak", "GitHub streak", true),
   widget("githubPulls", "GitHub PRs", true),
   widget("githubChecks", "GitHub CI", true),

@@ -94,6 +94,8 @@
     "allow-read-played",
     "allow-watch-wave",
     "allow-watch-mix",
+    "allow-notifications-widget",
+    "allow-open-notification-access",
     "allow-read-quiet-until",
     "allow-set-quiet-until",
     "allow-read-games",

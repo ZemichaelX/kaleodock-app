@@ -645,6 +645,19 @@ export const commands = {
 	watchMix: (on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("watch_mix", { on }, options),
 	/**  Mutes one of OBS' sources, or lets it be heard; whether OBS did it. */
 	muteInObs: (name: string, muted: boolean, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("mute_in_obs", { name, muted }, options),
+	/**
+	 *  The Notifications widget. With `read`, Windows is asked now, which can
+	 *  take a moment; without, it is what the last read found. Null if it
+	 *  could not be told.
+	 */
+	notificationsWidget: (read: boolean, options?: InvokeOptions) => __TAURI_INVOKE<NotificationsView_Serialize | null>("notifications_widget", { read }, options),
+	/**
+	 *  Clears these notifications, Windows' from Windows' own list too.
+	 *  Answers once they are gone.
+	 */
+	dismissNotifications: (keys: NotificationKey[], options?: InvokeOptions) => __TAURI_INVOKE<void>("dismiss_notifications", { keys }, options),
+	/**  Windows' page where the user lets apps read notifications. */
+	openNotificationAccess: (options?: InvokeOptions) => __TAURI_INVOKE<void>("open_notification_access", undefined, options),
 	/**  When Do not disturb began and ends; none when it has no end. */
 	readQuietUntil: (options?: InvokeOptions) => __TAURI_INVOKE<TimesView | null>("read_quiet_until", undefined, options),
 	/**  Do not disturb until `to`, ms since 1970. */
@@ -843,6 +856,7 @@ export const events = {
 	mixChanged: makeEvent<MixChanged_Serialize, MixChanged_Deserialize>("mix-changed"),
 	netlifyAccountChanged: makeEvent<NetlifyAccountChanged_Serialize, NetlifyAccountChanged_Deserialize>("netlify-account-changed"),
 	notificationToast: makeEvent<NotificationToast_Serialize, NotificationToast_Deserialize>("notification-toast"),
+	notificationsChanged: makeEvent<NotificationsChanged, NotificationsChanged>("notifications-changed"),
 	nowPlayingChanged: makeEvent<NowPlayingChanged_Serialize, NowPlayingChanged_Deserialize>("now-playing-changed"),
 	obsAccountChanged: makeEvent<ObsAccountChanged_Serialize, ObsAccountChanged_Deserialize>("obs-account-changed"),
 	panelChanged: makeEvent<PanelChanged_Serialize, PanelChanged_Deserialize>("panel-changed"),
@@ -3269,6 +3283,48 @@ export type NetlifyAccountChanged_Deserialize = KeyAccount_Deserialize;
 /**  The Netlify sign-in moved on. */
 export type NetlifyAccountChanged_Serialize = KeyAccount_Serialize;
 
+/**  Whose notification one is. */
+export type NotificationFrom = "kaleo" | "windows";
+
+/**  Which notification a line of the Notifications widget is. */
+export type NotificationKey = {
+	from: NotificationFrom,
+	id: number,
+};
+
+/**  One line of the Notifications widget. */
+export type NotificationRow = NotificationRow_Serialize | NotificationRow_Deserialize;
+
+/**  One line of the Notifications widget. */
+export type NotificationRow_Deserialize = {
+	key: NotificationKey,
+	/**  The app's name, or a Kaleo source's. */
+	app: string,
+	/**  One of Kaleo's sources; null for a Windows app. */
+	source?: ToastSource | null,
+	/**  What `read_app_icon` takes; empty for one without an icon to read. */
+	appId: string,
+	title: string,
+	body: string,
+	/**  When it was posted, ms since 1970. */
+	atMs: number | null,
+};
+
+/**  One line of the Notifications widget. */
+export type NotificationRow_Serialize = {
+	key: NotificationKey,
+	/**  The app's name, or a Kaleo source's. */
+	app: string,
+	/**  One of Kaleo's sources; null for a Windows app. */
+	source: ToastSource | null,
+	/**  What `read_app_icon` takes; empty for one without an icon to read. */
+	appId: string,
+	title: string,
+	body: string,
+	/**  When it was posted, ms since 1970. */
+	atMs: number | null,
+};
+
 /**  The toast to show in the toast's window, or none. */
 export type NotificationToast = NotificationToast_Serialize | NotificationToast_Deserialize;
 
@@ -3277,6 +3333,37 @@ export type NotificationToast_Deserialize = ToastNote | null;
 
 /**  The toast to show in the toast's window, or none. */
 export type NotificationToast_Serialize = ToastNote | null;
+
+/**
+ *  What the Notifications widget shows may have changed: its page asks
+ *  again, without a new read of Windows. Nothing of a notification is in it.
+ */
+export type NotificationsChanged = null;
+
+/**  What the Notifications widget shows, newest first. */
+export type NotificationsView = NotificationsView_Serialize | NotificationsView_Deserialize;
+
+/**  What the Notifications widget shows, newest first. */
+export type NotificationsView_Deserialize = {
+	/**  Whether Windows lets Kaleo read its notifications. */
+	access: boolean,
+	/**  Do Not Disturb is on. */
+	quiet: boolean,
+	/**  When it ends by itself, ms since 1970; null when Kaleo doesn't know. */
+	quietUntilMs?: number | null,
+	rows: NotificationRow_Deserialize[],
+};
+
+/**  What the Notifications widget shows, newest first. */
+export type NotificationsView_Serialize = {
+	/**  Whether Windows lets Kaleo read its notifications. */
+	access: boolean,
+	/**  Do Not Disturb is on. */
+	quiet: boolean,
+	/**  When it ends by itself, ms since 1970; null when Kaleo doesn't know. */
+	quietUntilMs: number | null,
+	rows: NotificationRow_Serialize[],
+};
 
 /**  Something changed in what is playing: `None` is nothing. */
 export type NowPlayingChanged = NowPlayingChanged_Serialize | NowPlayingChanged_Deserialize;
@@ -4819,7 +4906,7 @@ export type WeatherView_Serialize = {
 export type WebSearch = "google" | "bing" | "duckDuckGo";
 
 /**  A widget kind, as the UI sees it. */
-export type WidgetKind = "date" | "analogClock" | "weekNumber" | "memory" | "cpu" | "battery" | "keepAwake" | "stopwatch" | "recycleBin" | "nowPlaying" | "focus" | "weather" | "nextEvent" | "timer" | "worldClock" | "calculator" | "unitConverter" | "clock" | "alarm" | "sun" | "timeUntil" | "timeZones" | "trip" | "todos" | "quickNote" | "stickyNote" | "holidays" | "breakReminder" | "water" | "standUp" | "breathing" | "eyeRest" | "jsonFormatter" | "base64" | "uuid" | "colourPicker" | "colourCodes" | "palette" | "contrastChecker" | "brightness" | "warmScreen" | "uptime" | "networkSpeed" | "wifi" | "bluetooth" | "headphoneBattery" | "controllerBattery" | "gpu" | "gpuTemperature" | "diskSpace" | "batteryHealth" | "month" | "quoteOfTheDay" | "wordOfTheDay" | "miniPlayer" | "volume" | "audioOutput" | "sleepTimer" | "recentlyPlayed" | "waveform" | "doNotDisturb" | "githubStreak" | "githubPulls" | "githubChecks" | "githubStars" | "liveTimer" | "bitrate" | "droppedFrames" | "recording" | "hourlyForecast" | "fiveDayForecast" | "uvIndex" | "wind" | "exchangeRates" | "currencyConverter" | "headlines" | "rssFeed" | "readLater" | "calendarToday" | "weekAgenda" | "joinMeeting" | "onThisDay" | "latency" | "buildStatus" | "vercelDeploys" | "netlifyDeploys" | "sessionTimer" | "gameLibrary" | "downloadQueue" | "downloads" | "screenshots" | "screenshot" | "pinnedFiles" | "recentFiles" | "quickLauncher" | "search" | "commands" | "screenTime" | "gitBranch" | "devServers" | "portMonitor" | "claudeCode" | "clipboardHistory" | "dockerContainers" | "ruler" | "referenceImage" | "exportProgress" | "micLevel";
+export type WidgetKind = "date" | "analogClock" | "weekNumber" | "memory" | "cpu" | "battery" | "keepAwake" | "stopwatch" | "recycleBin" | "nowPlaying" | "focus" | "weather" | "nextEvent" | "timer" | "worldClock" | "calculator" | "unitConverter" | "clock" | "alarm" | "sun" | "timeUntil" | "timeZones" | "trip" | "todos" | "quickNote" | "stickyNote" | "holidays" | "breakReminder" | "water" | "standUp" | "breathing" | "eyeRest" | "jsonFormatter" | "base64" | "uuid" | "colourPicker" | "colourCodes" | "palette" | "contrastChecker" | "brightness" | "warmScreen" | "uptime" | "networkSpeed" | "wifi" | "bluetooth" | "headphoneBattery" | "controllerBattery" | "gpu" | "gpuTemperature" | "diskSpace" | "batteryHealth" | "month" | "quoteOfTheDay" | "wordOfTheDay" | "miniPlayer" | "volume" | "audioOutput" | "sleepTimer" | "recentlyPlayed" | "waveform" | "doNotDisturb" | "githubStreak" | "githubPulls" | "githubChecks" | "githubStars" | "liveTimer" | "bitrate" | "droppedFrames" | "recording" | "hourlyForecast" | "fiveDayForecast" | "uvIndex" | "wind" | "exchangeRates" | "currencyConverter" | "headlines" | "rssFeed" | "readLater" | "calendarToday" | "weekAgenda" | "joinMeeting" | "onThisDay" | "latency" | "buildStatus" | "vercelDeploys" | "netlifyDeploys" | "sessionTimer" | "gameLibrary" | "downloadQueue" | "downloads" | "screenshots" | "screenshot" | "pinnedFiles" | "recentFiles" | "quickLauncher" | "search" | "commands" | "screenTime" | "gitBranch" | "devServers" | "portMonitor" | "claudeCode" | "clipboardHistory" | "dockerContainers" | "ruler" | "referenceImage" | "exportProgress" | "micLevel" | "notifications";
 
 /**  A widget size: S 164 x 164, M 344 x 164, L 344 x 344 (DIP). */
 export type WidgetSize = "S" | "M" | "L";
