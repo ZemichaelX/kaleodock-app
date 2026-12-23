@@ -29,7 +29,7 @@ use std::cell::RefCell;
 use std::sync::{Mutex, PoisonError};
 
 use kaleo_core::appbar::Rect;
-use kaleo_core::island::{Input, Part, Sensor, Surface, meeting_link, on_screen, spans};
+use kaleo_core::island::{Choices, Input, Part, Sensor, Surface, meeting_link, on_screen, spans};
 use kaleo_core::win::{apps::shell, popup};
 use tauri::webview::PageLoadEvent;
 use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize};
@@ -141,6 +141,65 @@ fn with<T>(work: impl FnOnce(&mut State) -> T) -> Option<T> {
 pub fn start(app: &AppHandle) {
     with(|state| state.app = Some(app.clone()));
     relay(|relay| relay.app = Some(app.clone()));
+    let file = taskbar_guard::paths::data_dir().join("island.json");
+    let choices = std::fs::read_to_string(&file)
+        .map(|text| Choices::from_json(&text))
+        .unwrap_or_default();
+    info!(next_event = choices.next_event, "island: choices loaded");
+    *choices_lock() = Some(Saved { file, choices });
+    // The calendar is read for the Island only while its Next event is
+    // on (and a link is set, which the reader knows).
+    crate::calendar::needed(crate::calendar::For::Island, choices.next_event);
+}
+
+/// The Island's choices and the file they are kept in.
+struct Saved {
+    file: std::path::PathBuf,
+    choices: Choices,
+}
+
+static CHOICES: Mutex<Option<Saved>> = Mutex::new(None);
+
+fn choices_lock() -> std::sync::MutexGuard<'static, Option<Saved>> {
+    CHOICES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Whether the Island shows the next event: the user's switch in
+/// Settings, on unless they turned it off.
+pub fn next_event() -> bool {
+    choices_lock()
+        .as_ref()
+        .map_or_else(Choices::default, |saved| saved.choices)
+        .next_event
+}
+
+/// The user switched "Next event on the Island". Kept, and the calendar
+/// is told: with it off the Island no longer needs the calendar read.
+/// True when it changed.
+pub fn set_next_event(on: bool) -> bool {
+    {
+        let mut guard = choices_lock();
+        let Some(saved) = guard.as_mut() else {
+            return false;
+        };
+        if saved.choices.next_event == on {
+            return false;
+        }
+        saved.choices.next_event = on;
+        // Written beside the file and swapped in, so a crash mid-way
+        // leaves the old file whole.
+        let beside = saved.file.with_extension("json.new");
+        let written = std::fs::write(&beside, saved.choices.to_json())
+            .and_then(|()| std::fs::rename(&beside, &saved.file));
+        if let Err(err) = written {
+            warn!(%err, "island: the choice was not saved; kept until the dock quits");
+        }
+    }
+    info!(next_event = on, "island: Next event switched");
+    crate::calendar::needed(crate::calendar::For::Island, on);
+    true
 }
 
 /// The work area is `area` now, the dock's glass at `glass`: the Island

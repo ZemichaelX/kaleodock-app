@@ -403,7 +403,7 @@ mod on_windows {
     use crate::local::ring;
 
     const JOB: &str = "KALEO_TEST_WRITER";
-    const MB: usize = 1_000_000;
+    const STEP: usize = 400_000;
 
     fn open(path: &Path) -> fs::File {
         // As exporters do: others may read, nobody else may write.
@@ -414,9 +414,10 @@ mod on_windows {
     }
 
     fn write(file: &mut fs::File, seconds: u64) {
-        // 20 MB a second, in steps.
+        // 2 MB a second, in steps: a CI disk once managed no more than 3, and
+        // the writers must keep to their time.
         for _ in 0..seconds * 5 {
-            file.write_all(&vec![7; 4 * MB]).unwrap();
+            file.write_all(&vec![7; STEP]).unwrap();
             std::thread::sleep(Duration::from_millis(200));
         }
     }
@@ -581,19 +582,25 @@ mod on_windows {
             let dir = tempfile::tempdir().unwrap();
             let path = dir.path().join("Trailer.mp4");
             let mut watch = Watch::on(dir.path());
+            let begun = Instant::now();
             let mut child = writer("slow", &path);
             let shown = watch.until(20, |shown| {
-                shown.first().is_some_and(|one| one.bytes > 60 << 20)
+                shown.first().is_some_and(|one| one.bytes > 6 << 20)
             });
-            let speed = shown.first().unwrap().speed.unwrap();
+            // The speed shown is the file's real one, within a factor of
+            // two: the writer aims at 2 MB a second, but a busy CI disk
+            // may be slower, and the widget is right to say so.
+            let one = shown.first().unwrap();
+            let real = u128::from(one.bytes) * 1000 / begun.elapsed().as_millis().max(1);
+            let speed = u128::from(one.speed.unwrap());
             assert!(
-                (8 * MB as u64..40 * MB as u64).contains(&speed),
-                "{speed} bytes a second"
+                (real / 2..real * 2).contains(&speed),
+                "{speed} bytes a second shown, {real} written"
             );
             let shown = watch.until(20, done);
             assert!(child.wait().unwrap().success());
             assert_eq!(watch.states(), [State::Writing, State::Done]);
-            assert_eq!(shown.first().unwrap().bytes, 100 * MB as u64);
+            assert_eq!(shown.first().unwrap().bytes, 25 * STEP as u64);
             // Done, and nothing wakes it any more but the end of the time.
             watch.until(1, |_| false);
             assert_eq!(watch.tracker.next_due(), None);

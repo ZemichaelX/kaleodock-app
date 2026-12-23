@@ -40,6 +40,10 @@ mod license;
 #[cfg(windows)]
 mod menu;
 #[cfg(windows)]
+mod moments;
+#[cfg(any(windows, test))]
+mod not_read;
+#[cfg(windows)]
 mod notifications;
 #[cfg(windows)]
 mod now_playing;
@@ -49,6 +53,8 @@ mod page_crash;
 mod panel;
 #[cfg(windows)]
 mod popups;
+#[cfg(windows)]
+mod preload;
 #[cfg(windows)]
 mod preview;
 #[cfg(windows)]
@@ -60,6 +66,8 @@ mod search;
 mod settings_window;
 #[cfg(windows)]
 mod settings_write;
+#[cfg(windows)]
+mod shelf;
 #[cfg(windows)]
 mod shortcut;
 #[cfg(windows)]

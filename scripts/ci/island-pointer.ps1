@@ -1480,8 +1480,7 @@ try {
     $failures.Add("stopped: $($_.Exception.Message)")
     Note "Stopped: $($_.Exception.Message)"
 } finally {
-    # A process on its way out has no path any more: it is left to end.
-    Get-Process kaleo-dock, kaleo-dock-bench -ErrorAction SilentlyContinue | Where-Object { $_.Path } | ForEach-Object { Start-Process -FilePath $_.Path -ArgumentList '--quit' -Wait }
+    Stop-LeftDocks
     Set-DisplayScale 100
     if ($script:animationsWere -eq 0) { [void][KaleoCi.Native]::SpiSet(0x1043, 0, [IntPtr]::Zero, 3) }
     if ($Gap) { Remove-Item $calendar -ErrorAction SilentlyContinue }
