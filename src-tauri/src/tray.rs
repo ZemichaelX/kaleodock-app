@@ -502,7 +502,7 @@ fn run(
         battery: battery_now(),
         wifi: Some(network_view(wifi.as_ref())),
         sound: audio.as_ref().and_then(Audio::sound).map(sound_view),
-        clock: clock_view(clock::format(), seconds),
+        clock: clock_view(&clock::format(), seconds),
         quiet: quiet.view(),
         order: order_view(saved.tray_order),
     };
@@ -625,7 +625,7 @@ fn reread(next: &mut TrayView, batch: &[Message], wifi: Option<&WifiWatch>, audi
         next.sound = audio.and_then(Audio::sound).map(sound_view);
     }
     if has(&[Message::Settings]) {
-        next.clock = clock_view(clock::format(), next.clock.seconds);
+        next.clock = clock_view(&clock::format(), next.clock.seconds);
     }
 }
 
@@ -761,7 +761,7 @@ fn sound_view(sound: Sound) -> SoundView {
     }
 }
 
-fn clock_view(format: ClockFormat, seconds: bool) -> ClockView {
+fn clock_view(format: &ClockFormat, seconds: bool) -> ClockView {
     ClockView {
         locale: format.page_locale(),
         hour12: format.hour12,
