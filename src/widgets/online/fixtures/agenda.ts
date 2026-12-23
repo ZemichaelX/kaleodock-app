@@ -32,6 +32,7 @@ const lines: readonly Line[] = [
 
 export const agenda: AgendaView = {
   connected: true,
+  linkLeft: null,
   name: "Work",
   updatedMs: AGENDA_NOW - 60_000,
   failed: false,

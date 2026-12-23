@@ -1,4 +1,4 @@
-import type { AgendaGuest, AgendaView } from "../ipc/bindings";
+import type { AgendaGuest, AgendaView, LinkAnswer, LinkLeft, WidgetSize } from "../ipc/bindings";
 import { localesOf, shortTimeFormatter } from "../tray/clock";
 
 /** The Island shows an event from this long before it starts (docs/island-2.md). */
@@ -21,6 +21,25 @@ export interface AgendaEvent {
   /** The page that joins its video call. */
   link: string | null;
   guests: AgendaGuest[];
+}
+
+/** Why a pasted calendar link wasn't kept. */
+export function linkProblem(answer: Exclude<LinkAnswer, "connected">, size: WidgetSize): string {
+  if (answer === "notSaved") return "Couldn’t save the link. Try again.";
+  return size === "S"
+    ? "That link did not load. Use the secret address that ends in .ics."
+    : "That link did not load. Check that it ends in .ics and is the secret address, not the public one.";
+}
+
+/** What a calendar widget says after Remove, when the link's file could not be deleted. */
+export function leftText(left: LinkLeft, size: WidgetSize): string {
+  if (left === "unused")
+    return size === "S"
+      ? "Removed, but its link couldn’t be deleted."
+      : "Calendar removed, but its link couldn’t be deleted from this PC. Kaleo Dock won’t use it.";
+  return size === "S"
+    ? "The link couldn’t be deleted. It comes back at the next start."
+    : "The link couldn’t be deleted from this PC. The calendar comes back at the next start: remove it again then.";
 }
 
 /** The calendar's events with their times; one without a start is dropped. */

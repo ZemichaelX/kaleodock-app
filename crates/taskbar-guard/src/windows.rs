@@ -304,11 +304,17 @@ pub mod process {
 
     use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 
-    use windows::Win32::Foundation::{FILETIME, HANDLE, STILL_ACTIVE, WAIT_OBJECT_0};
+    use std::time::Duration;
+
+    use windows::Win32::Foundation::{FILETIME, HANDLE, STILL_ACTIVE, WAIT_OBJECT_0, WAIT_TIMEOUT};
+    use windows::Win32::System::SystemInformation::GetSystemTimeAsFileTime;
     use windows::Win32::System::Threading::{
-        GetCurrentProcess, GetExitCodeProcess, GetProcessTimes, INFINITE, OpenProcess,
-        PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, WaitForSingleObject,
+        CreateEventW, GetCurrentProcess, GetExitCodeProcess, GetProcessTimes, INFINITE, OpenEventW,
+        OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
+        SYNCHRONIZATION_SYNCHRONIZE, SetEvent, TerminateProcess, WaitForMultipleObjects,
+        WaitForSingleObject,
     };
+    use windows::core::HSTRING;
 
     /// A process we can wait on, checked against its creation time so a
     /// reused process id can never be mistaken for the one we meant.
@@ -416,6 +422,120 @@ pub mod process {
             // SAFETY: the handle is open with SYNCHRONIZE access.
             let result = unsafe { WaitForSingleObject(self.raw(), ms) };
             result == WAIT_OBJECT_0
+        }
+    }
+
+    /// How long ago a process created at `created` (100 ns ticks since
+    /// 1601) started.
+    #[must_use]
+    pub fn age(created: u64) -> Duration {
+        // SAFETY: no arguments; it only reads the clock.
+        let now = unsafe { GetSystemTimeAsFileTime() };
+        let now = (u64::from(now.dwHighDateTime) << 32) | u64::from(now.dwLowDateTime);
+        Duration::from_nanos(now.saturating_sub(created).saturating_mul(100))
+    }
+
+    /// Ends `pid` with `code` if it is still the process created at
+    /// `created`. Returns whether it was told to end.
+    #[must_use]
+    pub fn end(pid: u32, created: u64, code: u32) -> bool {
+        // SAFETY: OpenProcess has no pointer arguments; on success we own
+        // the returned handle and wrap it right away.
+        let Ok(raw) = (unsafe {
+            OpenProcess(
+                PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION,
+                false,
+                pid,
+            )
+        }) else {
+            return false;
+        };
+        // SAFETY: `raw` is a fresh, open handle that nothing else owns.
+        let handle = unsafe { OwnedHandle::from_raw_handle(raw.0) };
+        let raw = HANDLE(handle.as_raw_handle());
+        if creation_time(raw) != Some(created) {
+            return false;
+        }
+        // SAFETY: the handle is open with terminate rights.
+        unsafe { TerminateProcess(raw, code) }.is_ok()
+    }
+
+    /// The app's word to its watchdog that its start is over (KD-065): the
+    /// dock has drawn, or the app runs without one (the license window). A
+    /// named event, one per app process, so the watchdog can wait on it
+    /// beside the app's process handle without polling.
+    #[derive(Debug)]
+    pub struct Settled {
+        handle: OwnedHandle,
+    }
+
+    /// What came of [`WatchedProcess::wait_until_settled`].
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum Waited {
+        Ended,
+        Settled,
+        TimedOut,
+        Failed,
+    }
+
+    fn settled_name(pid: u32, created: u64) -> HSTRING {
+        HSTRING::from(format!("Local\\KaleoDock.Settled.{pid}.{created}"))
+    }
+
+    impl Settled {
+        /// Made by the app for itself, before its watchdog starts.
+        #[must_use]
+        pub fn create() -> Option<Self> {
+            let created = current_creation_time()?;
+            let name = settled_name(std::process::id(), created);
+            // SAFETY: `name` outlives the call; a manual-reset event that
+            // starts unset.
+            let raw = unsafe { CreateEventW(None, true, false, &name) }.ok()?;
+            // SAFETY: `raw` is a fresh, open handle that nothing else owns.
+            let handle = unsafe { OwnedHandle::from_raw_handle(raw.0) };
+            Some(Self { handle })
+        }
+
+        /// Opened by the watchdog for the app it watches. `None` for an app
+        /// that made none.
+        #[must_use]
+        pub fn open(pid: u32, created: u64) -> Option<Self> {
+            let name = settled_name(pid, created);
+            // SAFETY: `name` outlives the call; wait rights only.
+            let raw = unsafe { OpenEventW(SYNCHRONIZATION_SYNCHRONIZE, false, &name) }.ok()?;
+            // SAFETY: `raw` is a fresh, open handle that nothing else owns.
+            let handle = unsafe { OwnedHandle::from_raw_handle(raw.0) };
+            Some(Self { handle })
+        }
+
+        /// The start is over. Setting it again does nothing more.
+        pub fn set(&self) -> bool {
+            // SAFETY: the handle was made by `create`, with every right.
+            unsafe { SetEvent(HANDLE(self.handle.as_raw_handle())) }.is_ok()
+        }
+    }
+
+    impl WatchedProcess {
+        /// Blocks until the process ends, `settled` is set, or `limit`
+        /// passes, whichever comes first.
+        #[must_use]
+        pub fn wait_until_settled(&self, settled: &Settled, limit: Duration) -> Waited {
+            let ms = u32::try_from(limit.as_millis())
+                .unwrap_or(u32::MAX)
+                .min(INFINITE - 1);
+            let handles = [self.raw(), HANDLE(settled.handle.as_raw_handle())];
+            // SAFETY: both handles are open with SYNCHRONIZE access and
+            // outlive the call.
+            let result = unsafe { WaitForMultipleObjects(&handles, false, ms) };
+            if result == WAIT_OBJECT_0 {
+                Waited::Ended
+            } else if result.0 == WAIT_OBJECT_0.0 + 1 {
+                Waited::Settled
+            } else if result == WAIT_TIMEOUT {
+                Waited::TimedOut
+            } else {
+                Waited::Failed
+            }
         }
     }
 }

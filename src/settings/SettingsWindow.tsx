@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Icon } from "../design/Icon";
 import { useCoreValue } from "../ipc/useCoreValue";
 import { WidgetLibrary } from "../library/WidgetLibrary";
+import { SmartMomentsPage } from "../moments/MomentsPage";
 import fan from "../license/fan.svg";
 import type { SettingsCore } from "./core";
 import type { KitIconName } from "./KitIcon";
@@ -45,6 +46,7 @@ const PAGES: readonly [Page, ...Page[]] = [
   { id: "general", label: "General", icon: "sliders", Content: GeneralPage },
   { id: "dock", label: "Dock", icon: "monitor", Content: DockPage },
   { id: "widgets", label: "Widgets", icon: "widgets", Content: WidgetsPage },
+  { id: "moments", label: "Smart moments", icon: "sparkle", Content: SmartMomentsPage },
   { id: "keyboard", label: "Keyboard", icon: "keyboard", Content: KeyboardPage },
   { id: "license", label: "License", icon: "key", Content: LicensePage },
   { id: "about", label: "About", icon: "about", Content: AboutPage },
