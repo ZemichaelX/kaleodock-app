@@ -785,6 +785,36 @@ their own request when they land. The design job checks a light wallpaper
 with Windows in dark mode (Light ink), a dark wallpaper set while the dock
 runs (Dark ink, no restart) and a mid-grey one (Windows decides).
 
+## Glass styles, and light or dark
+
+Settings, Glass (`src/glass/GlassPage.tsx`) has two choices, both saved in
+settings.json as `glass: { style, tone }` and applied at once.
+
+**Style**: Clear (default), Prism, Frost, Solid. Each page has it on its root
+as `data-glass` before its first frame (`src/glass/follow.ts`), and
+`src/styles/glass.css` does the rest, from Figma's effect styles Prism
+glass/Scene, Material/Frost and Material/Solid. Solid goes the way "Transparency
+effects off" goes (`solid::wanted`), in glass/solid instead of page/raised.
+
+**Frost's blur** is a still picture, not a live one. What is behind the dock
+and the widgets is the wallpaper, so the tone thread, which already holds the
+wallpaper at 256 px, draws it at one cell per 12 DIP, blurs it (Figma's 30,
+which is a standard deviation of 15 DIP) and hands it to those two pages as a
+58 KB bitmap, which they stretch back over the screen (`kaleo_core::glass`).
+It is made again only when the wallpaper, the screen or the style changes, and
+dropped with the style, so it costs nothing at idle and doesn't depend on
+Windows' backdrop, which CI can't show. The dock keeps showing the wallpaper
+when a window is behind it. The Island and the toast move over apps, so they
+take the picture's average colour there (not an Island that reads its own tone
+from what is behind it: that tone was picked for what shows through). Popups have Windows' own blur.
+
+**Light or dark**: Auto (default, the rule above), Light, Dark, Match Windows
+(Windows' app mode, followed live). A tone the user asks for is always the one
+they get. Where its ink would fall under 4.5:1 it takes glass/guard over the
+style's fill: on the dock for what is behind the dock, on the widgets, the
+Island and the toast if any of 8 by 5 cells of the wallpaper needs it, on a
+popup for what is behind that popup.
+
 ## Transparency effects off
 
 When Windows' "Transparency effects" (Settings > Personalization > Colors)
@@ -1277,7 +1307,7 @@ settings; the uninstaller's "Also remove my settings" checkbox (or
 
 | File | Written how |
 |---|---|
-| `settings.json` | Version 7 (v2 gained the `dock` section: size and "Keep windows clear of the dock"; v3 the `apps` section: pinned apps, and whether the taskbar's pins were copied in; v4 copies packaged pins in again; v5 the clock's `clockSeconds`; v6 the tray tiles' `trayOrder`; v7 `trayIcons`: which of other apps' tray icons show in the dock and which in Hidden icons, by program). Migrated on load, atomic write (temp file, flush, rename). A damaged file is kept as `settings.corrupt-<time>.json` and defaults are used. A file from a newer version is never overwritten. |
+| `settings.json` | Version 7 (v2 gained the `dock` section: size and "Keep windows clear of the dock"; v3 the `apps` section: pinned apps, and whether the taskbar's pins were copied in; v4 copies packaged pins in again; v5 the clock's `clockSeconds`; v6 the tray tiles' `trayOrder`; v7 `trayIcons`: which of other apps' tray icons show in the dock and which in Hidden icons, by program). Migrated on load, atomic write (temp file, flush, rename). A damaged file is kept as `settings.corrupt-<time>.json` and defaults are used. A file from a newer version is never overwritten and never taken as damaged: a copy is kept as `settings.v<version>.json`, and every field this version knows is used, so the pins and widgets stay. What it can't read is left out one piece at a time (an unknown field, an unknown value back to its default, one unreadable pin or widget dropped, not the list). Each version step is checked against `crates/core/src/settings/v12.json` (KD-048). |
 | `taskbar-journal.json` | Atomic write; exists only while the taskbar is hidden |
 | `logs\kaleo.log`, `logs\watchdog.log` | Rotating, 1 MB x 4 and 128 KB x 2. Local only. "Copy diagnostics" in the dock menu copies the last 200 lines, versions and settings, with the user's profile path masked |
 | `WebView2\` | The shared WebView2 profile |

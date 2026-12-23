@@ -23,6 +23,7 @@ pub mod cpu;
 pub mod diagnostics;
 pub mod end_task;
 pub mod flyout;
+pub mod glass;
 pub mod hang;
 pub mod ical;
 pub mod island;

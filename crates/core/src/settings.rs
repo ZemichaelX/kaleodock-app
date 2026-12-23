@@ -15,10 +15,13 @@ use taskbar_guard::{HideMode, atomic};
 
 use crate::appbar::DockSize;
 use crate::apps::AppsSettings;
+use crate::glass::GlassSettings;
 use crate::keep_awake::KeepAwakeOptions;
 use crate::scenes::ScenesSettings;
 use crate::tray_places::TrayPlaces;
 use crate::widgets::WidgetLayout;
+
+mod known;
 
 /// Current settings format. Bump it and add a step to [`migrate`] when the
 /// shape changes.
@@ -41,6 +44,8 @@ pub struct Settings {
     /// Which keyboard shortcuts the dock takes beyond the taskbar's.
     pub shortcuts: ShortcutSettings,
     pub updates: UpdateSettings,
+    /// What the glass is made of, and light or dark.
+    pub glass: GlassSettings,
     /// The Scenes: which is on, and what each has. While one is on, `apps`
     /// and `widgets` above are its own.
     pub scenes: ScenesSettings,
@@ -221,6 +226,7 @@ impl Default for Settings {
             keep_awake: KeepAwakeOptions::default(),
             shortcuts: ShortcutSettings::default(),
             updates: UpdateSettings::default(),
+            glass: GlassSettings::default(),
             scenes: ScenesSettings::default(),
         }
     }
@@ -249,10 +255,14 @@ pub enum LoadOutcome {
     RecoveredFromCorrupt {
         backup: PathBuf,
     },
-    /// A newer app wrote the file. We use defaults in memory and never
-    /// overwrite it, so going back to the newer version loses nothing.
+    /// A newer app wrote the file. Every field this version knows is used
+    /// (a newer file is never taken as damaged, so the pins and widgets stay),
+    /// a copy is kept beside it, and it is never overwritten, so going back to
+    /// the newer version loses nothing.
     NewerVersionKept {
         version: u32,
+        /// Fields, entries or values this version couldn't read.
+        left_out: usize,
     },
 }
 
@@ -341,8 +351,13 @@ pub fn migrate(mut doc: Value) -> Result<(Settings, u32), SettingsError> {
         obj.entry("updates")
             .or_insert_with(|| serde_json::json!({ "check": true }));
     }
+    if from < 13 {
+        // v13 lets the user pick the glass and the tone: Clear, and Auto.
+        obj.entry("glass")
+            .or_insert_with(|| serde_json::json!({ "style": "clear", "tone": "auto" }));
+    }
     if from < 14 {
-        // v13 is the glass (lane 2). v14 has Scenes: the user's own Desktop, to start.
+        // v14 has Scenes: the user's own Desktop, to start.
         let scenes = serde_json::to_value(ScenesSettings::default())
             .map_err(|err| SettingsError::Invalid(err.to_string()))?;
         obj.entry("scenes").or_insert(scenes);
@@ -392,12 +407,34 @@ impl SettingsStore {
                 let _ = self.save(&settings);
                 (settings, LoadOutcome::Migrated { from })
             }
-            Err(SettingsError::FromNewerVersion(version)) => (
-                Settings::default(),
-                LoadOutcome::NewerVersionKept { version },
-            ),
+            Err(SettingsError::FromNewerVersion(version)) => self.newer(&bytes, version),
             Err(_) => self.recover(),
         }
+    }
+
+    /// The path of the copy kept of a file from settings `version`.
+    #[must_use]
+    pub fn newer_copy(&self, version: u32) -> PathBuf {
+        self.path
+            .with_file_name(format!("settings.v{version}.json"))
+    }
+
+    fn newer(&self, bytes: &[u8], version: u32) -> (Settings, LoadOutcome) {
+        let copy = self.newer_copy(version);
+        if !copy.exists() && atomic::write(&copy, bytes).is_err() {
+            tracing::warn!(version, "settings: could not keep a copy of the newer file");
+        }
+        let known = serde_json::from_slice::<Value>(bytes)
+            .ok()
+            .and_then(known::read_known);
+        let (settings, left_out) = known.map_or_else(
+            || (Settings::default(), usize::MAX),
+            |known| (known.settings, known.left_out),
+        );
+        (
+            settings,
+            LoadOutcome::NewerVersionKept { version, left_out },
+        )
     }
 
     /// Reads the file without changing anything on disk: no migration
@@ -596,7 +633,7 @@ fn apply<T>(
     };
     let (mut settings, outcome) =
         read.map_or_else(|| store.load(), |settings| (settings, LoadOutcome::Loaded));
-    if let LoadOutcome::NewerVersionKept { version } = outcome {
+    if let LoadOutcome::NewerVersionKept { version, .. } = outcome {
         return Err(WriteError::NewerVersion(version));
     }
     let made = change(&mut settings);
@@ -1045,6 +1082,29 @@ mod tests {
     }
 
     #[test]
+    fn version_12_starts_with_clear_glass_and_the_wallpapers_tone() -> TestResult {
+        let (_dir, store) = store()?;
+        std::fs::write(
+            store.path(),
+            br#"{"version":12,"taskbar":{"mode":"full"},"dock":{"size":"l","reserveSpace":true,
+                "clockSeconds":false,"trayOrder":["battery","wifi","sound","clock"],
+                "hide":"never"},
+                "apps":{"pinned":[],"importedTaskbarPins":true},"trayIcons":{},
+                "widgets":{"items":[]},"keepAwake":{"minutes":120,"screenOn":false,
+                "pluggedOnly":true,"stopOnLock":false},"shortcuts":{"altTab":false},
+                "updates":{"check":false}}"#,
+        )?;
+        let (settings, outcome) = store.load();
+        assert_eq!(outcome, LoadOutcome::Migrated { from: 12 });
+        assert_eq!(settings.glass, GlassSettings::default());
+        // The rest is as it was.
+        assert_eq!(settings.dock.size, DockSize::L);
+        assert!(!settings.updates.check);
+        assert_eq!(store.load(), (settings, LoadOutcome::Loaded));
+        Ok(())
+    }
+
+    #[test]
     fn an_unknown_hide_mode_counts_as_corrupt() -> TestResult {
         let (_dir, store) = store()?;
         std::fs::write(
@@ -1072,7 +1132,8 @@ mod tests {
                 "apps":{"pinned":[],"importedTaskbarPins":true},"trayIcons":{},
                 "widgets":{"items":[]},"keepAwake":{"minutes":120,"screenOn":false,
                 "pluggedOnly":true,"stopOnLock":false},"shortcuts":{"altTab":false},
-                "updates":{"check":true},"scenes":{"on":null,"keys":true}}"#,
+                "updates":{"check":true},"glass":{"style":"clear","tone":"auto"},
+                "scenes":{"on":null,"keys":true}}"#,
         )?;
         let (settings, outcome) = store.load();
         assert_eq!(outcome, LoadOutcome::Loaded);
@@ -1137,9 +1198,117 @@ mod tests {
         let newer = br#"{"version":99,"taskbar":{"mode":"full"},"future":true}"#;
         std::fs::write(store.path(), newer)?;
         let (settings, outcome) = store.load();
-        assert_eq!(settings, Settings::default());
-        assert_eq!(outcome, LoadOutcome::NewerVersionKept { version: 99 });
+        let expected = Settings {
+            taskbar: TaskbarSettings {
+                mode: HideMode::Full,
+            },
+            ..Settings::default()
+        };
+        assert_eq!(settings, expected);
+        assert_eq!(
+            outcome,
+            LoadOutcome::NewerVersionKept {
+                version: 99,
+                // "future", and the nine sections it doesn't have.
+                left_out: 10
+            }
+        );
         assert_eq!(std::fs::read(store.path())?, newer);
+        assert_eq!(std::fs::read(store.newer_copy(99))?, newer);
+        Ok(())
+    }
+
+    /// KD-048: a file from a newer build keeps the pins, the widgets and
+    /// every other field this build knows. Unknown fields, nested ones, an
+    /// unknown value and one pin this build can't read cost only themselves.
+    #[test]
+    fn a_newer_file_keeps_what_this_version_knows() -> TestResult {
+        let (_dir, store) = store()?;
+        let mut doc: Value = serde_json::from_str(V12)?;
+        let (base, _) = migrate(doc.clone())?;
+        doc["version"] = Value::from(SETTINGS_VERSION + 3);
+        doc["moods"] = serde_json::json!({ "focus": { "pins": [] } });
+        doc["dock"]["placement"] = Value::from("top");
+        doc["dock"]["hide"] = Value::from("whenScenesSayHide");
+        doc["apps"]["pinned"][0]["scene"] = Value::from("focus");
+        doc["apps"]["pinned"][1]["launch"] = serde_json::json!({ "kind": "teleport" });
+        doc["widgets"]["items"][0]["tone"] = Value::from("auto");
+        let bytes = serde_json::to_vec(&doc)?;
+        std::fs::write(store.path(), &bytes)?;
+
+        let (settings, outcome) = store.load();
+        assert_eq!(
+            outcome,
+            LoadOutcome::NewerVersionKept {
+                version: SETTINGS_VERSION + 3,
+                // The six above, and the two sections v12 doesn't have.
+                left_out: 8
+            }
+        );
+        let mut pinned = base.apps.pinned.clone();
+        pinned.remove(1);
+        assert_eq!(settings.apps.pinned, pinned);
+        assert!(settings.apps.pinned.len() >= 2);
+        assert_eq!(settings.widgets, base.widgets);
+        assert!(!settings.widgets.items.is_empty());
+        assert_eq!(settings.dock.hide, DockSettings::default().hide);
+        assert_eq!(settings.dock.size, base.dock.size);
+        assert_eq!(settings.tray_icons, base.tray_icons);
+        assert_eq!(settings.keep_awake, base.keep_awake);
+        assert_eq!(std::fs::read(store.path())?, bytes);
+        assert_eq!(
+            std::fs::read(store.newer_copy(SETTINGS_VERSION + 3))?,
+            bytes
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_newer_file_that_isnt_settings_still_starts() -> TestResult {
+        let (_dir, store) = store()?;
+        std::fs::write(store.path(), br#"{"version":99,"taskbar":7}"#)?;
+        let (settings, outcome) = store.load();
+        assert_eq!(settings, Settings::default());
+        assert!(matches!(
+            outcome,
+            LoadOutcome::NewerVersionKept { version: 99, .. }
+        ));
+        Ok(())
+    }
+
+    /// A v12 file as the v12 build wrote it, with pins and widgets. Every
+    /// later version's step is checked against it.
+    const V12: &str = include_str!("settings/v12.json");
+
+    #[test]
+    fn a_v12_file_keeps_every_field_through_every_step() -> TestResult {
+        let doc: Value = serde_json::from_str(V12)?;
+        let (settings, from) = migrate(doc.clone())?;
+        assert_eq!(from, 12);
+        assert!(settings.apps.pinned.len() >= 3);
+        assert!(settings.widgets.items.len() >= 2);
+        // Everything the v12 file held is still there, as it was.
+        let now = serde_json::to_value(&settings)?;
+        for (key, value) in doc.as_object().ok_or("not an object")? {
+            if key != "version" {
+                assert_eq!(now.get(key), Some(value), "{key} changed on the way up");
+            }
+        }
+        // And what came with v13 and v14, as a new install has it.
+        assert_eq!(settings.glass, GlassSettings::default());
+        assert_eq!(settings.scenes, ScenesSettings::default());
+        let mut new: Vec<_> = now.as_object().ok_or("not an object")?.keys().collect();
+        new.retain(|key| doc.get(key.as_str()).is_none());
+        new.sort();
+        assert_eq!(new, ["glass", "scenes"]);
+
+        // Through the store: saved once, then it is a v14 file.
+        let (_dir, store) = store()?;
+        std::fs::write(store.path(), V12)?;
+        let (loaded, outcome) = store.load();
+        assert_eq!(outcome, LoadOutcome::Migrated { from: 12 });
+        assert_eq!(loaded, settings);
+        assert_eq!(store.load(), (settings, LoadOutcome::Loaded));
         Ok(())
     }
 

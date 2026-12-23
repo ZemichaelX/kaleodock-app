@@ -876,6 +876,7 @@ impl DockController {
                 // is redrawn only if its look actually changed.
                 crate::solid::settings_changed(&self.app);
                 crate::tone::settings_changed();
+                crate::settings_window::windows_changed();
                 crate::tray::settings_changed();
                 crate::widgets::settings_changed();
                 self.redraw_shadow();

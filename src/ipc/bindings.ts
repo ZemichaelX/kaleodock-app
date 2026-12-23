@@ -88,6 +88,13 @@ export const commands = {
 	 *  A page asks once, as it starts, then follows `SolidChanged`.
 	 */
 	getSolid: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("get_solid", undefined, options),
+	/**
+	 *  The glass now. A page asks once, as it starts, then follows
+	 *  [`GlassChanged`].
+	 */
+	readGlass: (options?: InvokeOptions) => __TAURI_INVOKE<GlassView>("read_glass", undefined, options),
+	/**  Frost's picture for the window that asks, or `None` while there is none. */
+	readFrost: (options?: InvokeOptions) => __TAURI_INVOKE<FrostView | null>("read_frost", undefined, options),
 	/**  The switcher on screen now, for a UI that (re)loads. */
 	getSwitcher: (options?: InvokeOptions) => __TAURI_INVOKE<SwitcherView_Serialize | null>("get_switcher", undefined, options),
 	/**  The tray now, for a UI that (re)loads; then it follows `TrayChanged`. */
@@ -841,6 +848,7 @@ export const events = {
 	focusApps: makeEvent<FocusApps, FocusApps>("focus-apps"),
 	gamesChanged: makeEvent<GamesChanged, GamesChanged>("games-changed"),
 	githubAccountChanged: makeEvent<GithubAccountChanged_Serialize, GithubAccountChanged_Deserialize>("github-account-changed"),
+	glassChanged: makeEvent<GlassChanged, GlassChanged>("glass-changed"),
 	iconDragged: makeEvent<IconDragged_Serialize, IconDragged_Deserialize>("icon-dragged"),
 	islandInput: makeEvent<IslandInput, IslandInput>("island-input"),
 	islandPanelClosed: makeEvent<IslandPanelClosed, IslandPanelClosed>("island-panel-closed"),
@@ -2065,6 +2073,25 @@ export type FoundView_Serialize = {
 	kind: FoundKind,
 };
 
+/**  Frost's blurred wallpaper, placed for the page that asked. */
+export type FrostView = {
+	/**  A small `data:image/bmp` picture of the whole screen. */
+	url: string,
+	/**
+	 *  Where the screen's top left corner is on the page, and the screen's
+	 *  size, in CSS pixels.
+	 */
+	left: number | null,
+	top: number | null,
+	width: number | null,
+	height: number | null,
+	/**
+	 *  The average colour behind the page's window, as RGB, for a surface
+	 *  that moves within it.
+	 */
+	tint: [number, number, number],
+};
+
 /**  A game's picture, or only its icon. */
 export type GameArtView = {
 	/**  A `data:` URL. */
@@ -2444,6 +2471,9 @@ export type GithubStreakReading_Serialize = {
 	nextMs: number | null,
 };
 
+/**  The glass changed. */
+export type GlassChanged = GlassView;
+
 /**
  *  How a popup draws its glass: the tone picked from what is behind it,
  *  and whether that patch is mixed enough to need the guard fill (the
@@ -2452,6 +2482,28 @@ export type GithubStreakReading_Serialize = {
 export type GlassLook = {
 	dark: boolean,
 	guard: boolean,
+};
+
+/**  A glass style, as the pages name it. */
+export type GlassName = "clear" | "prism" | "frost" | "solid";
+
+/**  The glass of every surface on a page. */
+export type GlassView = {
+	style: GlassName,
+	/**
+	 *  The user picked the tone: where it needs glass/guard, the guard lies
+	 *  over the style's own fill (`Fills::guarded`).
+	 */
+	asked: boolean,
+	/**
+	 *  The dock needs glass/guard. The popups say for themselves
+	 *  (`GlassLook`).
+	 */
+	guardDock: boolean,
+	/**  The widgets, the Island and the toast do. */
+	guardDesk: boolean,
+	/**  Counts Frost's pictures: a new one is there to be read. 0 is none. */
+	frost: number,
 };
 
 export type GpuApp = GpuApp_Serialize | GpuApp_Deserialize;
@@ -4183,7 +4235,7 @@ export type SearchWindowHit = {
 };
 
 /**  One setting and its new value. */
-export type SettingChange = ({ hide: HideChoice }) & { altTab?: never; checkForUpdates?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never } | ({ size: DockSizeName }) & { altTab?: never; checkForUpdates?: never; hide?: never; reserve?: never; seconds?: never; startWithWindows?: never } | ({ reserve: boolean }) & { altTab?: never; checkForUpdates?: never; hide?: never; seconds?: never; size?: never; startWithWindows?: never } | ({ seconds: boolean }) & { altTab?: never; checkForUpdates?: never; hide?: never; reserve?: never; size?: never; startWithWindows?: never } | ({ altTab: boolean }) & { checkForUpdates?: never; hide?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never } | ({ startWithWindows: boolean }) & { altTab?: never; checkForUpdates?: never; hide?: never; reserve?: never; seconds?: never; size?: never } | ({ checkForUpdates: boolean }) & { altTab?: never; hide?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never };
+export type SettingChange = ({ hide: HideChoice }) & { altTab?: never; checkForUpdates?: never; glass?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never; tone?: never } | ({ size: DockSizeName }) & { altTab?: never; checkForUpdates?: never; glass?: never; hide?: never; reserve?: never; seconds?: never; startWithWindows?: never; tone?: never } | ({ reserve: boolean }) & { altTab?: never; checkForUpdates?: never; glass?: never; hide?: never; seconds?: never; size?: never; startWithWindows?: never; tone?: never } | ({ seconds: boolean }) & { altTab?: never; checkForUpdates?: never; glass?: never; hide?: never; reserve?: never; size?: never; startWithWindows?: never; tone?: never } | ({ altTab: boolean }) & { checkForUpdates?: never; glass?: never; hide?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never; tone?: never } | ({ startWithWindows: boolean }) & { altTab?: never; checkForUpdates?: never; glass?: never; hide?: never; reserve?: never; seconds?: never; size?: never; tone?: never } | ({ checkForUpdates: boolean }) & { altTab?: never; glass?: never; hide?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never; tone?: never } | ({ glass: GlassName }) & { altTab?: never; checkForUpdates?: never; hide?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never; tone?: never } | ({ tone: ToneName }) & { altTab?: never; checkForUpdates?: never; glass?: never; hide?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never };
 
 /**  A setting was saved, by this window or anywhere else. */
 export type SettingsChanged = SettingsView;
@@ -4222,7 +4274,10 @@ export type SettingsTile = "airplaneMode" |
 
 /**  Every setting the window shows, as it is saved. */
 export type SettingsView = {
-	/**  The tone picked from what was behind the window as it opened. */
+	/**
+	 *  The tone the user asked for, or the one picked from what was behind
+	 *  the window as it opened.
+	 */
 	dark: boolean,
 	hide: HideChoice,
 	size: DockSizeName,
@@ -4233,6 +4288,10 @@ export type SettingsView = {
 	altTab: boolean,
 	startWithWindows: boolean,
 	checkForUpdates: boolean,
+	glass: GlassName,
+	tone: ToneName,
+	/**  Windows' transparency effects are on. Off, every glass is solid. */
+	transparency: boolean,
 	version: string,
 };
 
@@ -4518,6 +4577,9 @@ export type ToastRow = {
 };
 
 export type ToastSource = "timer" | "focus" | "shelf" | "moment" | "trial" | "alarm";
+
+/**  Who decides between light and dark, as the pages name it. */
+export type ToneName = "auto" | "light" | "dark" | "windows";
 
 /**  Something a tile shows changed: the whole tray again. */
 export type TrayChanged = TrayChanged_Serialize | TrayChanged_Deserialize;

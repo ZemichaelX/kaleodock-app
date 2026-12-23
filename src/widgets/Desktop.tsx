@@ -1,6 +1,7 @@
 import "../design/allIcons";
 import { useEffect, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
+import { frostAt } from "../glass/place";
 import type { CalendarView, WidgetKind, WidgetView, WidgetsView } from "../ipc/bindings";
 import type { WidgetsCore } from "../ipc/core";
 import { useCoreValue } from "../ipc/useCoreValue";
@@ -218,6 +219,7 @@ export function Desktop({ core }: { core: WidgetsCore }) {
             role="group"
             aria-label={`${nameOf(item.kind)} widget`}
             style={{
+              ...frostAt(place.x + (dragging?.dx ?? 0), place.y + (dragging?.dy ?? 0)),
               left: place.x,
               top: place.y,
               animationDelay: turn >= 0 ? `calc(${String(turn)} * var(--kd-dur-scene-widget-stagger))` : undefined,
