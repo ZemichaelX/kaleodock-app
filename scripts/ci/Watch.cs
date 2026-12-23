@@ -480,6 +480,51 @@ namespace KaleoCi
             return new[] { ring, ink > 0 ? sat / ink : 0 };
         }
 
+        /// <summary>
+        /// How far from one side of a frame (0 left, 1 top, 2 right, 3
+        /// bottom) anything shows that `rest` doesn't, in pixels, looking no
+        /// further than `depth`. 0 when that side looks as it does in `rest`.
+        /// </summary>
+        public static int Reach(byte[] f, byte[] rest, int width, int height, int side, int depth)
+        {
+            bool across = side == 0 || side == 2;
+            int length = across ? height : width;
+            for (int from = Math.Min(depth, across ? width : height) - 1; from >= 0; from--)
+            {
+                for (int along = 0; along < length; along++)
+                {
+                    int x = across ? (side == 0 ? from : width - 1 - from) : along;
+                    int y = across ? along : (side == 1 ? from : height - 1 - from);
+                    int at = (y * width + x) * 4;
+                    for (int c = 0; c < 3; c++) if (Math.Abs(f[at + c] - rest[at + c]) > 6) return from + 1;
+                }
+            }
+            return 0;
+        }
+
+        /// <summary>
+        /// What is wrong in the frames of a dock going from one side of the
+        /// strip to the other, as "frame index|what": it leaves the old side
+        /// once and for good, then grows from the new one without falling
+        /// back. Reaches in pixels, frame by frame; `slack` is what a frame
+        /// may fall back without counting.
+        /// </summary>
+        public static List<string> EdgeChange(int[] old, int[] now, int slack)
+        {
+            var wrong = new List<string>();
+            bool gone = false;
+            int most = 0;
+            for (int i = 0; i < old.Length; i++)
+            {
+                if (old[i] == 0) gone = true;
+                else if (gone) wrong.Add(i + "|the dock shows on the old edge again, " + old[i] + " px of it");
+                if (now[i] > 0 && old[i] > 0) wrong.Add(i + "|the dock shows on both edges, " + old[i] + " px on the old and " + now[i] + " px on the new");
+                if (now[i] < most - slack) wrong.Add(i + "|the dock falls back on the new edge, from " + most + " px to " + now[i]);
+                most = Math.Max(most, now[i]);
+            }
+            return wrong;
+        }
+
         /// <summary>A rectangle of a frame as its own frame (for a PNG in the log).</summary>
         public static byte[] Crop(byte[] f, int width, int left, int top, int w, int h)
         {

@@ -431,6 +431,43 @@ function Watch-SideCrossing([string]$Scenario, [int]$Y, [bool]$Fast) {
     } finally { $rec.Dispose() }
 }
 
+# The dock going to the opposite edge ("Position" in Settings) while a strip
+# across the middle of the screen is recorded, so both edges are in every
+# frame: it slides off the old edge, and nothing of it shows until it slides
+# in from the new one. An edge is compared with itself without the dock:
+# the new one in the first frame, the old one in the last.
+function Watch-EdgeChange([string]$From, [string]$To) {
+    $scenario = "edge change, $From to $To"
+    $sides = @{ left = 0; top = 1; right = 2; bottom = 3 }
+    $wide = [int](40 * $script:scale)
+    $rec = if ($From -in 'left', 'right') {
+        New-Recorder 0 ([int](($script:screenH - $wide) / 2)) $script:screenW $wide 600
+    } else {
+        New-Recorder ([int](($script:screenW - $wide) / 2)) 0 $wide $script:screenH 600
+    }
+    try {
+        $rec.Start()
+        Start-Sleep -Milliseconds 200
+        Set-DockEdge $To
+        Start-Sleep -Milliseconds 500
+        $shots = $rec.Finish()
+        $script:rates.Add($rec.Rate())
+        $first = $shots[0].Pixels; $last = $shots[$shots.Count - 1].Pixels
+        $depth = [int](200 * $script:scale)
+        $old = [int[]]@($shots | ForEach-Object { [KaleoCi.Watch]::Reach($_.Pixels, $last, $rec.Width, $rec.Height, $sides[$From], $depth) })
+        $now = [int[]]@($shots | ForEach-Object { [KaleoCi.Watch]::Reach($_.Pixels, $first, $rec.Width, $rec.Height, $sides[$To], $depth) })
+        if ($old[0] -eq 0 -or $now[-1] -eq 0) { throw "the dock was not seen on both edges (at first $($old[0]) px on the $From, at last $($now[-1]) px on the $To)" }
+        foreach ($wrong in [KaleoCi.Watch]::EdgeChange($old, $now, 2)) {
+            $at, $what = $wrong -split '\|', 2
+            Found 'edge change' $scenario $what $rec $shots ([int]$at) @(0, 0, $script:screenW, $script:screenH)
+        }
+        $off = @($old | Where-Object { $_ -gt 0 -and $_ -lt $old[0] }).Count
+        $in = @($now | Where-Object { $_ -gt 0 -and $_ -lt $now[-1] }).Count
+        $none = @(0..($old.Count - 1) | Where-Object { $old[$_] -eq 0 -and $now[$_] -eq 0 }).Count
+        Note "- ${scenario}: $($shots.Count) frames, $off sliding off, $none with no dock, $in sliding in"
+    } finally { $rec.Dispose() }
+}
+
 # --- Panels --------------------------------------------------------------
 
 $block = 8
@@ -1113,6 +1150,22 @@ try {
             }
             Note "- the dock at rest on the left edge matches a caption by at most $($most.ToString('0.00')); frames are judged from there"
         } catch { Stopped 'hover, left edge' $_ }
+
+        # 9. The dock going from edge to edge while it runs.
+        try {
+            Note ''
+            Note "### $Name, from edge to edge"
+            Move-Pointer 5 5
+            Start-Sleep -Milliseconds 500
+            foreach ($pair in @('left', 'right'), @('top', 'bottom')) {
+                if ((Get-DockEdge) -ne $pair[0]) { Set-DockEdge $pair[0]; Start-Sleep -Milliseconds 500 }
+                for ($n = 0; $n -lt 3; $n++) {
+                    Watch-EdgeChange $pair[0] $pair[1]
+                    Watch-EdgeChange $pair[1] $pair[0]
+                }
+            }
+        } catch { Stopped 'edge change' $_ }
+    }
     }
 } catch {
     Note "watcher stopped: $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)"
@@ -1144,6 +1197,7 @@ $groups = [ordered]@{
     '4. open tile with no glyph' = { $_.Kind -eq 'tile glyph' }
     'open tile not in the open look (ring, ink glyph)' = { $_.Kind -eq 'tile look' }
     '5. pale bar at the top corners (KD-007)' = { $_.Kind -eq 'corner' }
+    '6. the dock on the wrong edge while it moves' = { $_.Kind -eq 'edge change' }
     'other' = { $_.Kind -eq 'watcher stopped' -or ($_.Kind -eq 'resize cursor' -and $_.Scenario -notlike 'hover*') }
 }
 $seen = @{}
@@ -1176,7 +1230,9 @@ if ($Expect -eq 'caught') {
     if ($seen[$two] -eq 0) { Write-Host "::warning::$Name`: the runner did not bring the caption back on switching or minimising" }
     $look = 'open tile not in the open look (ring, ink glyph)'
     $corners = '5. pale bar at the top corners (KD-007)'
-    $missed = @($groups.Keys | Where-Object { $_ -ne 'other' -and $_ -ne $two -and $_ -ne $look -and $_ -ne $corners -and $seen[$_] -eq 0 })
+    # 787ee74 knows no edge but the bottom.
+    $edges = '6. the dock on the wrong edge while it moves'
+    $missed = @($groups.Keys | Where-Object { $_ -ne 'other' -and $_ -ne $edges -and $_ -ne $two -and $_ -ne $look -and $_ -ne $corners -and $seen[$_] -eq 0 })
     if ($missed.Count -or $seen['other']) {
         Write-Host "::error::the watcher did not see on $Name`: $($missed -join '; ')$(if ($seen['other']) { ' (and it stopped early)' })"
         exit 1
