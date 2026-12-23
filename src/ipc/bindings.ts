@@ -3335,14 +3335,34 @@ export type NotificationsList = NotificationsList_Serialize | NotificationsList_
 
 /**  The bell's list (`kaleo_core::notifications::ListView`). */
 export type NotificationsList_Deserialize = {
-	access: NotificationAccess,
+	/**
+	 *  Counts the answers in the order they were made: a page keeps the
+	 *  one with the highest count, whichever order they reach it in.
+	 */
+	made: number,
+	/**
+	 *  Whether Windows lets Kaleo read its notifications. None until
+	 *  Windows has answered the list's first read: nothing is said about
+	 *  access then, on or off.
+	 */
+	access?: NotificationAccess | null,
 	quiet: boolean,
 	groups: NotificationsGroup_Deserialize[],
 };
 
 /**  The bell's list (`kaleo_core::notifications::ListView`). */
 export type NotificationsList_Serialize = {
-	access: NotificationAccess,
+	/**
+	 *  Counts the answers in the order they were made: a page keeps the
+	 *  one with the highest count, whichever order they reach it in.
+	 */
+	made: number,
+	/**
+	 *  Whether Windows lets Kaleo read its notifications. None until
+	 *  Windows has answered the list's first read: nothing is said about
+	 *  access then, on or off.
+	 */
+	access: NotificationAccess | null,
 	quiet: boolean,
 	groups: NotificationsGroup_Serialize[],
 };

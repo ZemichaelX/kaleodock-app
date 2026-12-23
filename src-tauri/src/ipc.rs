@@ -1968,20 +1968,28 @@ pub struct NotificationsGroup {
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct NotificationsList {
-    pub access: NotificationAccess,
+    /// Counts the answers in the order they were made: a page keeps the
+    /// one with the highest count, whichever order they reach it in.
+    pub made: u32,
+    /// Whether Windows lets Kaleo read its notifications. None until
+    /// Windows has answered the list's first read: nothing is said about
+    /// access then, on or off.
+    pub access: Option<NotificationAccess>,
     pub quiet: bool,
     pub groups: Vec<NotificationsGroup>,
 }
 
 #[cfg(windows)]
-impl From<kaleo_core::notifications::ListView> for NotificationsList {
-    fn from(view: kaleo_core::notifications::ListView) -> Self {
+impl From<crate::notifications::Listed> for NotificationsList {
+    fn from(listed: crate::notifications::Listed) -> Self {
         use kaleo_core::notifications::{Access, ItemKey, Source};
+        let crate::notifications::Listed { made, view } = listed;
         Self {
-            access: match view.access {
+            made,
+            access: view.access.map(|access| match access {
                 Access::Allowed => NotificationAccess::Allowed,
                 Access::Denied => NotificationAccess::Denied,
-            },
+            }),
             quiet: view.quiet,
             groups: view
                 .groups
