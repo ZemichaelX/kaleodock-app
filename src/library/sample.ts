@@ -1,5 +1,6 @@
 import type { WeatherHour, WidgetKind, WidgetsView } from "../ipc/bindings";
 import type { DockWidgetsCore, WidgetsCore } from "../ipc/core";
+import type { WidgetView } from "../notifications/types";
 import type {
   ClaudeUse,
   Export,
@@ -223,6 +224,34 @@ function recent(): Files {
       ...file,
       app: OPENS[file.name.split(".").at(-1) ?? ""] ?? null,
     })),
+  };
+}
+
+/** The last hours' notifications, newest first. */
+function waiting(): WidgetView {
+  const now = Date.now();
+  const from = (id: number, app: string, title: string, body: string, minutes: number): WidgetView["rows"][number] => ({
+    key: { from: "windows", id },
+    app,
+    source: null,
+    appId: "",
+    title,
+    body,
+    atMs: now - minutes * 60_000,
+  });
+  return {
+    access: "allowed",
+    quiet: false,
+    quietUntilMs: null,
+    rows: [
+      from(7, "Mail", "Daniel Okoye", "Are we still on for tonight?", 4),
+      from(6, "Notes", "Weekly review", "Reminder for Sunday 10:00", 28),
+      from(5, "Files", "Download finished", "Your file is ready to open", 47),
+      from(4, "Browser", "Parcel desk", "Your parcel is out for delivery", 96),
+      from(3, "Files", "Copy finished", "24 photos copied", 130),
+      from(2, "Browser", "Calendar", "Stand-up in 10 minutes", 171),
+      from(1, "Notes", "Comment", "Jo left a comment", 214),
+    ],
   };
 }
 
@@ -610,6 +639,11 @@ const parts: Partial<WidgetsCore> = {
       paste: () => Promise.resolve(null),
       remove: () => Promise.resolve(),
     },
+    notifications: {
+      read: () => Promise.resolve(waiting()),
+      clear: nothing,
+      openAccess: nothing,
+    },
     mixer: {
       obs: sampleOnlineCore.obs,
       watch: () => Promise.resolve(null),
@@ -827,6 +861,7 @@ export function sampleDock(
         dock: [PREVIEW_ID],
         held: [],
         waiting: [],
+        away: [],
         forget: true,
       }),
     onWidgets: unheard,
