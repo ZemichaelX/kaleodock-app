@@ -50,7 +50,7 @@ export function wordsLeft(minutes: number): string {
 }
 
 /** Keep awake as the page knows it: read once, then told of changes. */
-function useKeepAwake(core: KeepAwakeCore, fixed: KeepAwakeView | undefined): KeepAwakeView | null {
+export function useKeepAwake(core: Pick<KeepAwakeCore, "read" | "listen">, fixed: KeepAwakeView | undefined): KeepAwakeView | null {
   const [view, setView] = useState<KeepAwakeView | null>(fixed ?? null);
   useEffect(() => {
     if (fixed) return undefined;
@@ -79,7 +79,7 @@ function useKeepAwake(core: KeepAwakeCore, fixed: KeepAwakeView | undefined): Ke
  * The time now, moving on when the minutes left change: one timer a
  * minute while it runs and can be seen, none while off or hidden.
  */
-function useNow(untilMs: number | null, fixed: number | undefined): number {
+export function useNow(untilMs: number | null, fixed: number | undefined): number {
   const [now, setNow] = useState(() => fixed ?? Date.now());
   useEffect(() => {
     if (fixed !== undefined || untilMs === null) return undefined;
