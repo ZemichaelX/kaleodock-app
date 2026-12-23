@@ -252,7 +252,7 @@ $failures = [Collections.Generic.List[string]]::new()
 $dock = Join-Path $BenchDir 'kaleo-dock-bench.exe'
 $process = $null
 if ($Cue -eq 'real-lock' -and -not (Test-CanUnlock)) {
-    $verdict = 'NOT JUDGED: a real lock and unlock. This runner refuses to reconnect the session (tscon, Windows error 7045: the session access is denied), so the job could not unlock it, ran no recycle and says nothing about one behind a real lock. Not a pass: it is on the owner's PC test list (lock with Windows+L, wait, unlock).'
+    $verdict = 'NOT JUDGED: a real lock and unlock. This runner refuses to reconnect the session (tscon, Windows error 7045: the session access is denied), so the job could not unlock it, ran no recycle and says nothing about one behind a real lock. Not a pass: it is on the owner''s PC test list (lock with Windows+L, wait, unlock).'
     Note $verdict
     if ($env:GITHUB_STEP_SUMMARY) { @("### Page process recycle ($Cue)", '', $verdict, '') | Out-File -Append $env:GITHUB_STEP_SUMMARY }
     Write-Host "::warning::$verdict"
