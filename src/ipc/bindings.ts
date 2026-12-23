@@ -186,6 +186,12 @@ export const commands = {
 	 *  change, and logged, so a dock that does not magnify can be explained.
 	 */
 	reportMotion: (reduced: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("report_motion", { reduced }, options),
+	/**
+	 *  How far from the dock's end its tray begins, in physical pixels: what the
+	 *  wallpaper is judged under. Sent at start and when the tray's length
+	 *  changes.
+	 */
+	reportTray: (px: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("report_tray", { px }, options),
 	/**  The brightness slider: 0 to 100, snapped to what the screen supports. */
 	setBrightness: (percent: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_brightness", { percent }, options),
 	/**  The pointer entered (`true`) or left (`false`) the dock. */

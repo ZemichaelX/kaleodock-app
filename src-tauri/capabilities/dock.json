@@ -92,6 +92,7 @@
     "allow-read-weather",
     "allow-report-hover-frame",
     "allow-report-motion",
+    "allow-report-tray",
     "allow-return-keyboard",
     "allow-set-dock-active",
     "allow-set-dock-raised",
