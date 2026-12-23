@@ -50,6 +50,14 @@ Rules:
 
 Code: `crates/core/src/language.rs` (the rules, tested), `crates/core/src/win/language.rs` (the read, the switch and the watch), `src-tauri/src/language.rs` (run time), `src/language/` (the tile and the list).
 
+## On a full dock (KD-098)
+
+The dots, the language tile, the bell, the tray's arrow and the clock always stay whole. What gives way when the dock runs out of room is the dock's own rule (lane 2's "More apps", `src/dock/fit.ts`), in this order: the app icons' size, other programs' tray icons over four, apps behind "More apps", the last four tray icons.
+
+Nothing here adds to that rule. The dock measures the tray as one box, the clock in it, gives that box its room first, and watches it for a change of size. The dots, the language tile and the bell are the tray's own children, so they are in that measure, and when a call's dots come on the tray grows, the dock fits again, and the apps give way. They are never among the tray icons that give way (those carry `data-icon-id`). `src/privacy/tray.test.tsx` holds both.
+
+Checked in Chromium with this branch and lane 2's merged, the real dock, a call's two dots and all three coming on and going: at 1366 wide with 24 apps and 6 tray icons, 1024 wide with the same, 1920 wide with 40 apps and 8 icons, and a dock on the left edge 768 tall with 16 apps. In every case the tray, the clock, the bell, the dots, the language tile and the arrow are whole inside the glass, no app overlaps the tray, and with the dots gone the dock is as it was.
+
 ## Not yet tried on Windows
 
 None of the Windows calls have run on a real PC. To check first:
