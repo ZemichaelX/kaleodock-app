@@ -119,12 +119,19 @@ pub struct Scenario {
     /// hide and suspend every web view (WebView2's `TrySuspend`), then show
     /// them again, to compare what that gives back with the recycle.
     pub suspend_cue: bool,
+    /// `toast-cue`: [`TOAST_CUE`] posts one of Kaleo's own notifications,
+    /// so CI can show a toast without setting up a widget (the glitch job
+    /// checks the toast's window for Windows' painting, KD-007).
+    pub toast_cue: bool,
 }
 
 /// The named events `quiet-auto` waits on: Do Not Disturb on, or off, as
 /// Kaleo's own change.
 pub const QUIET_AUTO_ON: &str = "Local\\KaleoBench.QuietAuto.On";
 pub const QUIET_AUTO_OFF: &str = "Local\\KaleoBench.QuietAuto.Off";
+/// The named event `toast-cue` waits on: post one of Kaleo's own
+/// notifications.
+pub const TOAST_CUE: &str = "Local\\KaleoBench.Toast";
 
 /// The named events `recycle-now` waits on (this session's namespace).
 pub const RECYCLE_EVENT: windows::core::PCWSTR = w!("Local\\KaleoBenchRecycle");
@@ -185,6 +192,7 @@ pub fn parse(spec: &str) -> Scenario {
             None if part == "island-hang" => scenario.island_hang = true,
             None if part == "recycle-on-lock" => scenario.recycle_on_lock = true,
             None if part == "suspend-cue" => scenario.suspend_cue = true,
+            None if part == "toast-cue" => scenario.toast_cue = true,
             None if part == "recycle-at-threshold" => {
                 scenario.recycle_at = Some(kaleo_core::recycle::RECYCLE_ABOVE);
             }
@@ -359,6 +367,9 @@ pub fn start(app: &AppHandle) {
     if scenario.quiet_auto {
         start_quiet_cues();
     }
+    if scenario.toast_cue {
+        start_toast_cue();
+    }
     if scenario.recycle_now {
         listen_for_recycle(app);
     }
@@ -430,6 +441,35 @@ fn start_quiet_cues() {
         });
     if let Err(err) = started {
         warn!(%err, "bench: no Do Not Disturb cue thread");
+    }
+}
+
+/// Posts a Timer notification each time CI sets [`TOAST_CUE`].
+fn start_toast_cue() {
+    use kaleo_core::win::instance::{NamedEvent, wait_any};
+    let cue = match NamedEvent::create(TOAST_CUE) {
+        Ok(cue) => cue,
+        Err(err) => {
+            warn!(%err, "bench: no toast cue");
+            return;
+        }
+    };
+    let started = std::thread::Builder::new()
+        .name("bench-toast".into())
+        .spawn(move || {
+            info!("bench: waiting for toast cues");
+            while wait_any(&[&cue]).is_some() {
+                info!("bench: a toast is posted");
+                crate::notifications::post(
+                    kaleo_core::notifications::Source::Timer,
+                    "Timer",
+                    "Time is up",
+                    Vec::new(),
+                );
+            }
+        });
+    if let Err(err) = started {
+        warn!(%err, "bench: no toast cue thread");
     }
 }
 
@@ -1065,7 +1105,7 @@ mod tests {
         assert_eq!(parse(""), Scenario::default());
         assert_eq!(
             parse(
-                "webviews=3, memory-normal,widgets-normal,renderer-limit,limit-only,native,hover-probe,no-shadow,no-apps,no-flyout,no-tray-icons,no-clip,freeze,processes,storm-events,storm-invoke,page-stats,quiet-auto,recycle-now,island-hang,recycle-at-threshold,recycle-on-lock,suspend-cue"
+                "webviews=3, memory-normal,widgets-normal,renderer-limit,limit-only,native,hover-probe,no-shadow,no-apps,no-flyout,no-tray-icons,no-clip,freeze,processes,storm-events,storm-invoke,page-stats,quiet-auto,recycle-now,island-hang,recycle-at-threshold,recycle-on-lock,suspend-cue,toast-cue"
             ),
             Scenario {
                 extra_webviews: 3,
@@ -1092,6 +1132,7 @@ mod tests {
                 recycle_at: Some(kaleo_core::recycle::RECYCLE_ABOVE),
                 recycle_on_lock: true,
                 suspend_cue: true,
+                toast_cue: true,
             }
         );
         assert_eq!(
