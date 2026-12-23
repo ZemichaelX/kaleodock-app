@@ -693,7 +693,8 @@ struct Status {
     app_running: bool,
     /// Windows' quiet-hours profile (Do Not Disturb), if it can be read.
     quiet_profile: Option<String>,
-    /// The Do Not Disturb journal: "missing", "present" or "corrupt".
+    /// The Do Not Disturb journal: "missing", "present", "corrupt" or
+    /// "unreadable".
     quiet_journal: &'static str,
 }
 
@@ -709,6 +710,7 @@ fn print_status() -> ExitCode {
         QuietRead::Missing => "missing",
         QuietRead::Valid(_) => "present",
         QuietRead::Corrupt => "corrupt",
+        QuietRead::Unreadable => "unreadable",
     };
     // SAFETY: COM for this thread, before the quiet-hours object is made.
     let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
