@@ -37,6 +37,9 @@ const OnlineTile = lazy(async () => ({ default: (await import("../widgets/online
 /** The tiles of the first desktop widgets, which came to the dock later: loaded with the first of them. */
 const EarlyTile = lazy(async () => ({ default: (await import("../widgets/EarlyTiles")).EarlyTile }));
 
+/** Next event's, which stands with the other calendar widgets' tiles. */
+const NextEventTile = lazy(async () => ({ default: (await import("../widgets/online/agendaTiles")).NextEventTile }));
+
 /** A tile's rectangle in the dock window, in physical pixels. */
 function anchorOf(element: Element): PxRect {
   const rect = element.getBoundingClientRect();
@@ -401,6 +404,17 @@ function KindTile({
             kind={widget.kind}
             calendar={calendar}
             core={core}
+            now={now}
+            frame={(tile) => <Tile id={widget.id} core={core} {...tile} />}
+          />
+        </Suspense>
+      );
+    case "nextEvent":
+      return (
+        <Suspense fallback={null}>
+          <NextEventTile
+            calendar={calendar}
+            core={core.online}
             now={now}
             frame={(tile) => <Tile id={widget.id} core={core} {...tile} />}
           />
