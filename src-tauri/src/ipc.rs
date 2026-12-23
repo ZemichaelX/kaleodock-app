@@ -286,6 +286,13 @@ pub fn drag_escape<R: Runtime>(app: &AppHandle<R>) {
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, Type, Event)]
 pub struct IslandShown(pub bool);
 
+/// The Island's look changed: the tone of what is behind it on screen
+/// (other programs' windows, not the wallpaper the dock reads), and
+/// whether that patch is mixed enough to need the guard fill. The page
+/// draws it and answers `island_look_drawn`; a show waits for that.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, Type, Event)]
+pub struct IslandLook(pub GlassLook);
+
 /// The Island lost the keyboard while its panel was open (a click
 /// elsewhere): the page closes the panel.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, Type, Event)]
@@ -1499,6 +1506,7 @@ widget_kinds! {
     Ruler,
     ReferenceImage,
     ExportProgress,
+    MicLevel,
 }
 
 /// A widget size: S 164 x 164, M 344 x 164, L 344 x 344 (DIP).
@@ -1693,6 +1701,31 @@ fn island_live(live: bool) {
     let _ = live;
 }
 
+/// The toast's look changed: the tone of what is behind it on screen
+/// (other programs' windows, not the wallpaper the dock reads), and
+/// whether that patch is mixed enough to need the guard fill. The page
+/// draws it and answers `toast_look_drawn`; a show waits for that.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, Type, Event)]
+pub struct ToastLook(pub GlassLook);
+
+/// The toast's page has drawn with the look it was last told
+/// (`ToastLook`): its window may show.
+#[tauri::command]
+#[specta::specta]
+fn toast_look_drawn() {
+    #[cfg(windows)]
+    crate::notifications::look_drawn();
+}
+
+/// The Island's page has drawn with the look it was last told
+/// (`IslandLook`): its window may show.
+#[tauri::command]
+#[specta::specta]
+fn island_look_drawn() {
+    #[cfg(windows)]
+    crate::island::look_drawn();
+}
+
 /// The Island's page says on which parts of its window the pointer may
 /// be taken (none while nothing shows): what it draws of its surface now
 /// and will still draw once it has settled. The sensor takes the pointer
@@ -1815,6 +1848,55 @@ pub struct NotificationToast(pub Option<ToastNote>);
 /// a sensor cut to the toast does, as for the Island.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, Type, Event)]
 pub struct ToastInput(pub IslandInput);
+
+/// What ran out (`kaleo_core::notifications::SessionKind`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum SessionKind {
+    Timer,
+    Focus,
+    Break,
+}
+
+/// A timer, a Focus round or a break ran out by itself (not stopped,
+/// skipped or reset): Kaleo's toast for it. `key` names the timer
+/// ("quick", "focus:4") and `ended_at` when it ran out, ms since 1970;
+/// together they name one end, so two pages that tell the same end get
+/// one toast. The words are written here, not by the page.
+#[tauri::command]
+#[specta::specta]
+#[allow(
+    clippy::needless_pass_by_value,
+    reason = "a command takes what the page sends, whole"
+)]
+fn session_ended(kind: SessionKind, key: String, minutes: u32, ended_at: f64) {
+    #[cfg(windows)]
+    {
+        use kaleo_core::notifications::{Session, SessionKind as Kind};
+        // A time that is no time is no end.
+        if !(0.0..9e15).contains(&ended_at) {
+            return;
+        }
+        crate::notifications::session_ended(&Session {
+            kind: match kind {
+                SessionKind::Timer => Kind::Timer,
+                SessionKind::Focus => Kind::Focus,
+                SessionKind::Break => Kind::Break,
+            },
+            // A timer's key is short; anything longer is not one.
+            key: key.chars().take(40).collect(),
+            minutes,
+            #[allow(
+                clippy::cast_possible_truncation,
+                clippy::cast_sign_loss,
+                reason = "checked above"
+            )]
+            ended_at_ms: ended_at as u64,
+        });
+    }
+    #[cfg(not(windows))]
+    let _ = (kind, key, minutes, ended_at);
+}
 
 /// The toast that shows now, for its page when it loads.
 #[tauri::command]
@@ -2060,6 +2142,85 @@ pub struct KeepAwakeSwitches {
 #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
 pub struct KeepAwakeChanged(pub KeepAwakeView);
 
+/// Smart moments' switches (Settings > Smart moments), as the core keeps
+/// them (`kaleo_core::moments::Switches`). All off until the user turns
+/// one on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct MomentSwitches {
+    pub meeting_focus: bool,
+    pub pause_on_call: bool,
+    pub quiet_hours: bool,
+    /// Quiet hours start, in minutes after midnight (22:00 is 1320).
+    pub quiet_from: u16,
+    /// Quiet hours end, in minutes after midnight (07:00 is 420).
+    pub quiet_to: u16,
+}
+
+impl From<kaleo_core::moments::Switches> for MomentSwitches {
+    fn from(switches: kaleo_core::moments::Switches) -> Self {
+        Self {
+            meeting_focus: switches.meeting_focus,
+            pause_on_call: switches.pause_on_call,
+            quiet_hours: switches.quiet_hours,
+            quiet_from: switches.quiet_from,
+            quiet_to: switches.quiet_to,
+        }
+    }
+}
+
+impl From<MomentSwitches> for kaleo_core::moments::Switches {
+    fn from(switches: MomentSwitches) -> Self {
+        Self {
+            meeting_focus: switches.meeting_focus,
+            pause_on_call: switches.pause_on_call,
+            quiet_hours: switches.quiet_hours,
+            quiet_from: switches.quiet_from,
+            quiet_to: switches.quiet_to,
+        }
+    }
+}
+
+/// The Smart moments page: the switches, and whether a calendar is
+/// connected (without one no meeting can start Focus).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct MomentsView {
+    pub switches: MomentSwitches,
+    pub calendar: bool,
+}
+
+/// Smart moments as they are set, for the Settings page when it loads.
+#[tauri::command]
+#[specta::specta]
+fn moments_switches() -> MomentsView {
+    #[cfg(windows)]
+    {
+        MomentsView {
+            switches: crate::moments::switches().into(),
+            calendar: crate::calendar::read().connected,
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        MomentsView {
+            switches: kaleo_core::moments::Switches::default().into(),
+            calendar: false,
+        }
+    }
+}
+
+/// A switch or the hours changed on the Smart moments page: kept, then
+/// applied.
+#[tauri::command]
+#[specta::specta]
+fn set_moments_switches(switches: MomentSwitches) {
+    #[cfg(windows)]
+    crate::moments::set_switches(switches.into());
+    #[cfg(not(windows))]
+    let _ = switches;
+}
+
 /// Keep awake as it is now.
 #[tauri::command]
 #[specta::specta]
@@ -2295,12 +2456,42 @@ pub enum AgendaReply {
     None,
 }
 
+/// What came of a pasted calendar link. Only `Connected` changes anything.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum LinkAnswer {
+    Connected,
+    /// Not a link, not reached, or no calendar there.
+    NotLoaded,
+    /// The calendar read fine, but its link couldn't be kept.
+    NotSaved,
+    /// The user removed the calendar, or pasted another link, while this one
+    /// was being read: that stands.
+    Overtaken,
+}
+
+/// A calendar link that is on the PC and not in use.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum LinkLeft {
+    /// Removed, but not deleted. It isn't used again; every start tries to
+    /// delete it.
+    Unused,
+    /// Removed, but not deleted, and the next start would use it again.
+    Returns,
+    /// The link's file couldn't be read at the start, so this run can't say
+    /// whether there is a calendar, and changes nothing.
+    Unread,
+}
+
 /// The calendar behind Next event: whether a link is set, its name, and
 /// its events from a day back to a week ahead, in order.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct AgendaView {
     pub connected: bool,
+    /// Why there may be a link although none is connected.
+    pub link_left: Option<LinkLeft>,
     pub name: Option<String>,
     /// When it was last read, ms since 1970; 0 before the first read.
     pub updated_ms: f64,
@@ -2312,6 +2503,38 @@ pub struct AgendaView {
 /// The calendar was read again, set or removed.
 #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
 pub struct AgendaChanged(pub AgendaView);
+
+/// "Next event on the Island" was switched in Settings: on or off.
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+pub struct IslandNextEventChanged(pub bool);
+
+/// Whether the Island shows the next event of the user's calendar: the
+/// switch in Settings, on unless they turned it off.
+#[tauri::command]
+#[specta::specta]
+fn island_next_event() -> bool {
+    #[cfg(windows)]
+    return crate::island::next_event();
+    #[cfg(not(windows))]
+    true
+}
+
+/// "Next event on the Island" was switched: kept, the Island and the
+/// Settings page hear it, and the calendar is no longer read for the
+/// Island while it is off.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn set_island_next_event<R: Runtime>(app: AppHandle<R>, on: bool) {
+    #[cfg(windows)]
+    if crate::island::set_next_event(on)
+        && let Err(err) = IslandNextEventChanged(on).emit(&app)
+    {
+        tracing::warn!(%err, "island: the pages were not told of the switch");
+    }
+    #[cfg(not(windows))]
+    let _ = (app, on);
+}
 
 /// A city from the built-in list.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
@@ -2345,10 +2568,13 @@ async fn read_weather(latitude: f64, longitude: f64) -> Option<WeatherView> {
 /// The calendar as it stands; then it follows `AgendaChanged`.
 #[tauri::command]
 #[specta::specta]
-fn read_agenda() -> AgendaView {
+async fn read_agenda() -> AgendaView {
+    // Waits for the link's file at the start.
     #[cfg(windows)]
     {
-        crate::calendar::read()
+        tauri::async_runtime::spawn_blocking(crate::calendar::read_loaded)
+            .await
+            .unwrap_or_default()
     }
     #[cfg(not(windows))]
     {
@@ -2359,10 +2585,13 @@ fn read_agenda() -> AgendaView {
 /// The events around this month, for the Month widget.
 #[tauri::command]
 #[specta::specta]
-fn read_month() -> AgendaView {
+async fn read_month() -> AgendaView {
+    // Waits for the link's file at the start.
     #[cfg(windows)]
     {
-        crate::calendar::month()
+        tauri::async_runtime::spawn_blocking(crate::calendar::month)
+            .await
+            .unwrap_or_default()
     }
     #[cfg(not(windows))]
     {
@@ -2370,22 +2599,21 @@ fn read_month() -> AgendaView {
     }
 }
 
-/// Reads the calendar at `link` and keeps the link if it is one. `null`
-/// when it didn't load, and nothing changed.
+/// Reads the calendar at `link` and keeps the link if it is one. The events
+/// come with `AgendaChanged`.
 #[tauri::command]
 #[specta::specta]
-async fn connect_calendar(link: String) -> Option<AgendaView> {
+async fn connect_calendar(link: String) -> LinkAnswer {
     #[cfg(windows)]
     {
         tauri::async_runtime::spawn_blocking(move || crate::calendar::connect(&link))
             .await
-            .ok()
-            .flatten()
+            .unwrap_or(LinkAnswer::NotLoaded)
     }
     #[cfg(not(windows))]
     {
         let _ = link;
-        None
+        LinkAnswer::NotLoaded
     }
 }
 
@@ -2411,9 +2639,9 @@ async fn paste_calendar_link() -> Option<String> {
 /// Forgets the calendar link and its events.
 #[tauri::command]
 #[specta::specta]
-fn remove_calendar() {
+async fn remove_calendar() {
     #[cfg(windows)]
-    crate::calendar::remove();
+    let _ = tauri::async_runtime::spawn_blocking(crate::calendar::remove).await;
 }
 
 /// Where the trial and the key stand.
@@ -2450,8 +2678,28 @@ pub struct LicenseView {
     /// waits for the site): closing the window quits, and an activated or
     /// confirmed key starts the dock.
     pub gated: bool,
-    /// The last check of the key didn't reach the site.
-    pub unreached: bool,
+    /// What is in the way of the key, for the window to say.
+    pub trouble: Option<LicenseTrouble>,
+}
+
+/// What is in the way of a saved key, or why it went.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum LicenseTrouble {
+    /// The last check didn't reach the site.
+    Offline,
+    /// The site's token is good by the site's time, not by this PC's clock.
+    ClockWrong,
+    /// Other PCs have every spot of the key.
+    DeviceLimit,
+    /// The license isn't in its file (a full disk, a locked file). It is
+    /// saved again by itself.
+    NotSaved,
+    /// The site took this PC off the key, and the key is forgotten here.
+    TakenOff,
+    /// Neither license file can be read (a Windows password reset by an
+    /// administrator does that), so whether there is a key isn't known.
+    Unreadable,
 }
 
 /// "On 2 of 3 PCs".
@@ -2474,6 +2722,10 @@ pub enum ActivateOutcome {
     WrongKey,
     DeviceLimit,
     Offline,
+    /// Activated and kept, but this PC's clock is wrong.
+    ClockWrong,
+    /// Activated, but not saved yet. It is saved again by itself.
+    NotSaved,
 }
 
 /// The links at the foot of the license window.
@@ -2516,7 +2768,18 @@ async fn activate_license(key: String) -> ActivateOutcome {
     }
 }
 
-/// Frees this PC from the key ("Free this PC"). `false` when the site
+/// "Try again": checks the saved key with the site now. Then
+/// `LicenseChanged` says how it stands.
+#[tauri::command]
+#[specta::specta]
+async fn check_license() {
+    #[cfg(windows)]
+    if let Err(err) = tauri::async_runtime::spawn_blocking(crate::license::check_now).await {
+        tracing::warn!(%err, "license: not checked");
+    }
+}
+
+/// Frees this PC from the key ("Release this PC"). `false` when the site
 /// wasn't reached, and the key stays.
 #[tauri::command]
 #[specta::specta]
@@ -3998,6 +4261,90 @@ fn watch_wave(window: tauri::WebviewWindow) {
     );
     #[cfg(not(windows))]
     let _ = window;
+}
+
+/// One of OBS' sources on Mic level.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct MixSourceView {
+    /// Its name in OBS.
+    pub name: String,
+    pub muted: bool,
+    /// The loudest of the last half second, -60 to 0.
+    pub db: i8,
+    /// How far its meter goes, 0 to 100.
+    pub lit: u8,
+    /// It was as loud as OBS goes in the last seconds.
+    pub clips: bool,
+}
+
+/// OBS' levels for a tenth of a second.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct MixView {
+    pub mic: Option<MixSourceView>,
+    pub desktop: Option<MixSourceView>,
+    /// The first of the others that sounds.
+    pub other: Option<MixSourceView>,
+}
+
+impl From<&crate::local::mixer::Mix> for MixView {
+    fn from(mix: &crate::local::mixer::Mix) -> Self {
+        let view = |source: &Option<crate::local::mixer::Source>| {
+            source.as_ref().map(|source| MixSourceView {
+                name: source.name.clone(),
+                muted: source.muted,
+                db: source.db,
+                lit: source.lit,
+                clips: source.clips,
+            })
+        };
+        Self {
+            mic: view(&mix.mic),
+            desktop: view(&mix.desktop),
+            other: view(&mix.other),
+        }
+    }
+}
+
+/// Only to the windows that asked with `watch_mix`; null when OBS isn't open.
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type, Event)]
+pub struct MixChanged(pub Option<MixView>);
+
+/// This window can see a Mic level: it hears `MixChanged` for the next few
+/// seconds. Or, with `on` false, it can't any more.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn watch_mix(window: tauri::WebviewWindow, on: bool) {
+    #[cfg(windows)]
+    if on {
+        crate::local::mixer::watch(
+            tauri::Manager::app_handle(&window),
+            window.label().to_owned(),
+        );
+    } else {
+        crate::local::mixer::leave(window.label());
+    }
+    #[cfg(not(windows))]
+    let _ = (window, on);
+}
+
+/// Mutes one of OBS' sources, or lets it be heard; whether OBS did it.
+#[tauri::command]
+#[specta::specta]
+async fn mute_in_obs(app: AppHandle, name: String, muted: bool) -> bool {
+    #[cfg(windows)]
+    {
+        tauri::async_runtime::spawn_blocking(move || crate::local::mixer::mute(app, &name, muted))
+            .await
+            .unwrap_or(false)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (app, name, muted);
+        std::future::ready(false).await
+    }
 }
 
 /// When Do not disturb began and ends; none when it has no end.
@@ -5798,6 +6145,15 @@ fn open_start() {
     crate::apps::open_start();
 }
 
+/// The strip at the dock's far end: every window out of the way, and with
+/// a second click back, as Win+D does.
+#[tauri::command]
+#[specta::specta]
+fn show_desktop() {
+    #[cfg(windows)]
+    crate::apps::show_desktop();
+}
+
 /// The dock's Search button (or Enter on it): Start search opens above
 /// the dock, lined up with the Start button (`start`, its slot in the dock
 /// window), and takes the keyboard; or closes if it is open.
@@ -6306,6 +6662,7 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         open_dock_menu,
         open_settings_tile,
         open_start,
+        show_desktop,
         open_search,
         search_query,
         search_icons,
@@ -6342,9 +6699,12 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         get_widgets,
         widgets_drawn,
         island_live,
+        island_look_drawn,
+        toast_look_drawn,
         island_hit,
         island_panel,
         island_open_link,
+        session_ended,
         toast_now,
         toast_hit,
         toast_action,
@@ -6371,6 +6731,7 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         remove_calendar,
         read_license,
         activate_license,
+        check_license,
         free_license,
         license_size,
         close_license,
@@ -6476,6 +6837,8 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         fade_sleep_timer,
         read_played,
         watch_wave,
+        watch_mix,
+        mute_in_obs,
         read_quiet_until,
         set_quiet_until,
         read_games,
@@ -6522,6 +6885,10 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         start_keep_awake,
         stop_keep_awake,
         set_keep_awake_options,
+        moments_switches,
+        set_moments_switches,
+        island_next_event,
+        set_island_next_event::<tauri::Wry>,
         icon_drop_slot,
         end_tray_icon_drag,
         open_hidden_icons,
@@ -6533,6 +6900,8 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         settings_window::minimise_settings,
         settings_window::close_settings,
         settings_window::copy_diagnostics,
+        settings_window::quit_from_settings,
+        settings_window::write_feedback,
         settings_window::open_license,
         library::read_library,
         library::add_from_library,
@@ -6547,6 +6916,7 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
 fn events() -> tauri_specta::Events {
     collect_events![
         AgendaChanged,
+        IslandNextEventChanged,
         AlarmAnswered,
         AlarmsRinging,
         AlarmsMissed,
@@ -6568,6 +6938,8 @@ fn events() -> tauri_specta::Events {
         IconDragged,
         FocusApps,
         IslandShown,
+        IslandLook,
+        ToastLook,
         IslandInput,
         IslandPanelClosed,
         NotificationToast,
@@ -6583,6 +6955,7 @@ fn events() -> tauri_specta::Events {
         SwitcherChanged,
         TrayChanged,
         WaveChanged,
+        MixChanged,
         GamesChanged,
         FilesDropped,
         ClipsChanged,

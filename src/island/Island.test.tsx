@@ -390,6 +390,82 @@ describe("Island transients and Do Not Disturb", () => {
     expect(shown().getByText(`In 12 min, ${time}`)).toBeTruthy();
     expect(screen.getByRole("group").getAttribute("aria-label")).toBe(`Next event, Design review, in 12 min, ${time}`);
   });
+
+  describe("with \"Next event on the Island\" in Settings (KD-021)", () => {
+    const soon = () => {
+      const start = NOW + 12 * 60_000;
+      return {
+        connected: true,
+        name: "Work",
+        updatedMs: NOW,
+        failed: false,
+        events: [
+          { title: "Design review", startMs: start, endMs: start + 3_600_000, allDay: false, location: null, notes: null },
+        ],
+      };
+    };
+    const tick = () =>
+      act(async () => {
+        await Promise.resolve();
+      });
+
+    it("switched off, no event shows, though the calendar has one", async () => {
+      const island = core();
+      island.agenda.read = vi.fn(() => Promise.resolve(soon()));
+      island.agenda.shown = {
+        read: () => Promise.resolve(false),
+        listen: () => Promise.resolve(() => undefined),
+      };
+      render(<Island core={island} fixedNow={NOW} fixedMusic={null} />);
+      await tick();
+      await tick();
+      expect(screen.queryByText("Design review")).toBeNull();
+      expect(screen.getByRole("group").getAttribute("data-kind")).not.toBe("event");
+    });
+
+    it("shows nothing until the switch has answered, then the event if it is on", async () => {
+      const island = core();
+      island.agenda.read = vi.fn(() => Promise.resolve(soon()));
+      let answer: ((on: boolean) => void) | undefined;
+      island.agenda.shown = {
+        read: () => new Promise<boolean>((done) => (answer = done)),
+        listen: () => Promise.resolve(() => undefined),
+      };
+      render(<Island core={island} fixedNow={NOW} fixedMusic={null} />);
+      await tick();
+      expect(screen.queryByText("Design review")).toBeNull();
+      await act(async () => {
+        answer?.(true);
+        await Promise.resolve();
+      });
+      expect(shown().getByText("Design review")).toBeTruthy();
+    });
+
+    it("follows the switch while the Island runs", async () => {
+      const island = core();
+      island.agenda.read = vi.fn(() => Promise.resolve(soon()));
+      let hear: ((on: boolean | null) => void) | undefined;
+      island.agenda.shown = {
+        read: () => Promise.resolve(true),
+        listen: (heard) => {
+          hear = heard;
+          return Promise.resolve(() => undefined);
+        },
+      };
+      render(<Island core={island} fixedNow={NOW} fixedMusic={null} />);
+      await tick();
+      await tick();
+      expect(screen.getByRole("group").getAttribute("data-kind")).toBe("event");
+      act(() => {
+        hear?.(false);
+      });
+      expect(screen.getByRole("group").getAttribute("data-kind")).not.toBe("event");
+      act(() => {
+        hear?.(true);
+      });
+      expect(screen.getByRole("group").getAttribute("data-kind")).toBe("event");
+    });
+  });
 });
 
 describe("Island words", () => {
@@ -409,5 +485,85 @@ describe("Island words", () => {
       "Music, Low Tide Study, playing",
     );
     expect(islandLabel(null, null, null)).toBe("Island");
+  });
+});
+
+describe("Island look", () => {
+  /** A core whose look the test tells, as the app's core does when what is behind the Island changes. */
+  function lookCore() {
+    let tell: (look: { dark: boolean; guard: boolean }) => void = () =>
+      undefined;
+    const lookDrawn = vi.fn(() => Promise.resolve());
+    const onLook = vi.fn((listener: typeof tell) => {
+      tell = listener;
+      return Promise.resolve(() => undefined);
+    });
+    return {
+      core: { ...core(), onLook, lookDrawn },
+      lookDrawn,
+      tell: (look: Parameters<typeof tell>[0]) => {
+        act(() => {
+          tell(look);
+        });
+      },
+    };
+  }
+  const root = () => document.querySelector<HTMLElement>(".island");
+
+  it("has no tone of its own until the core tells one", () => {
+    const { core: island, lookDrawn } = lookCore();
+    render(<Island core={island} />);
+    expect(root()?.hasAttribute("data-tone")).toBe(false);
+    expect(root()?.hasAttribute("data-guard")).toBe(false);
+    expect(lookDrawn).not.toHaveBeenCalled();
+  });
+
+  it("takes the tone of what is behind it, not the dock's", async () => {
+    const { core: island, tell } = lookCore();
+    render(<Island core={island} />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    // Over a light window: light glass, dark ink.
+    tell({ dark: false, guard: false });
+    expect(root()?.getAttribute("data-tone")).toBe("light");
+    expect(root()?.hasAttribute("data-guard")).toBe(false);
+    // The window under it changed to a dark one.
+    tell({ dark: true, guard: false });
+    expect(root()?.getAttribute("data-tone")).toBe("dark");
+    // Over a patch that is light and dark at once: the guard fill.
+    tell({ dark: true, guard: true });
+    expect(root()?.getAttribute("data-tone")).toBe("dark");
+    expect(root()?.hasAttribute("data-guard")).toBe(true);
+  });
+
+  it("says it has drawn each look only after the frame that carries it", async () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((frame) =>
+      frames.push(frame),
+    );
+    const { core: island, lookDrawn, tell } = lookCore();
+    render(<Island core={island} />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    tell({ dark: false, guard: false });
+    // On the root, not yet a frame old: the window must not show yet.
+    expect(root()?.getAttribute("data-tone")).toBe("light");
+    expect(lookDrawn).not.toHaveBeenCalled();
+    act(() => {
+      frames.splice(0).forEach((frame) => {
+        frame(0);
+      });
+    });
+    expect(lookDrawn).toHaveBeenCalledTimes(1);
+    tell({ dark: true, guard: false });
+    expect(lookDrawn).toHaveBeenCalledTimes(1);
+    act(() => {
+      frames.splice(0).forEach((frame) => {
+        frame(16);
+      });
+    });
+    expect(lookDrawn).toHaveBeenCalledTimes(2);
   });
 });

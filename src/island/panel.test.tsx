@@ -271,6 +271,54 @@ describe("Island panel", () => {
   });
 });
 
+describe("a timer that runs out", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("is told to the core once, with what it was and when it ended", async () => {
+    vi.useFakeTimers({ now: NOW });
+    // A 5 min timer with two seconds left.
+    window.localStorage.setItem(QUICK_KEY, JSON.stringify(quickStart(5, NOW - 298_000)));
+    const { island } = core();
+    const sessionEnded = vi.fn();
+    render(<Island core={{ ...island, sessionEnded }} fixedMusic={null} />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    expect(sessionEnded).not.toHaveBeenCalled();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1500);
+    });
+    expect(sessionEnded.mock.calls).toEqual([[{ kind: "timer", key: "quick", minutes: 5, endedAt: NOW + 2000 }]]);
+    // "Timer done" shows for its ten seconds and goes: nothing more is told.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(15_000);
+    });
+    expect(sessionEnded).toHaveBeenCalledTimes(1);
+  });
+
+  it("a timer paused before its time is not told", async () => {
+    vi.useFakeTimers({ now: NOW });
+    const running = quickStart(5, NOW - 298_000);
+    window.localStorage.setItem(QUICK_KEY, JSON.stringify(running));
+    const { island } = core();
+    const sessionEnded = vi.fn();
+    render(<Island core={{ ...island, sessionEnded }} fixedMusic={null} />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(500);
+    });
+    // Paused from elsewhere: the storage says so, and the Island reads it.
+    await act(async () => {
+      const paused = { ...running, since: null, left: 1500 };
+      window.localStorage.setItem(QUICK_KEY, JSON.stringify(paused));
+      window.dispatchEvent(new StorageEvent("storage", { key: QUICK_KEY }));
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    expect(sessionEnded).not.toHaveBeenCalled();
+  });
+});
+
 describe("Timer done", () => {
   it("shows when the quick timer ends, above a running timer and music", () => {
     window.localStorage.setItem(QUICK_KEY, JSON.stringify(quickStart(10, NOW - 600_000 - 1000)));

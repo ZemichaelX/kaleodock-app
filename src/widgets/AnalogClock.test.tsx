@@ -64,7 +64,12 @@ describe("Analog clock", () => {
     expect(getByText("21:27")).toBeTruthy();
     expect(getByText("Saturday 5 December")).toBeTruthy();
     rerender(<AnalogClock size="M" calendar={us} at={at} zone="America/New_York" />);
-    expect(getByText("9:27 PM")).toBeTruthy();
+    // Apart: in one piece at the figures' size, "12:38 PM" lost part of its M.
+    expect(getByText("9:27").className).toBe("kd-w-display-xl");
+    expect(getByText("PM").className).toBe("kd-w-title");
+    rerender(<AnalogClock size="M" calendar={{ ...us, locale: "ko-KR" }} at={at} zone="America/New_York" />);
+    expect(getByText("9:27")).toBeTruthy();
+    expect(getByText("오후")).toBeTruthy();
   });
 
   it("L puts the place after the date, and leaves it out for a zone with no city", () => {
