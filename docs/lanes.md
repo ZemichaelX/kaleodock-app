@@ -124,6 +124,41 @@ Rules for these parts:
 
 New folders: lane 2 `src/glass/**`, `src-tauri/src/glass.rs`, `crates/core/src/glass.rs`; lane 3 `src/wallpapers/**`, `src-tauri/src/wallpapers.rs`, `crates/core/src/wallpapers.rs`; lane 5 `src/scenes/**`, `src-tauri/src/scenes.rs`, `crates/core/src/scenes.rs`. Lane 4's folders already cover the bell, toasts and the shelf. `src/styles/glass.css` stays the lead's: lane 2 asks for its changes.
 
+## v1 gaps found by the tester (23 Dec, evening)
+
+KD Tester compared everything promised for v1 with the code. All 109 launch widgets are drawn at S, M and L; what is missing is mostly the connections between parts that already exist. Assigned by the orchestrator on 23 Dec 2026. A lane's open review fixes and tester bugs still come first.
+
+| Part | Lane | Can start tonight | Waits for |
+|---|---|---|---|
+| Alarms file: the settings rule. 3 s of tries; after that, the run writes nothing to `alarms.json`; one toast for both files; an alarm set in such a run rings but isn't kept | 5 | yes, first | nothing |
+| Quit in Settings, General | 5 | yes | nothing |
+| Send feedback in Settings, About: opens an email to support@kaleodock.com with the Kaleo and Windows versions filled in. The app itself sends nothing | 5 | yes | nothing |
+| Each Scene's starting set, as the site says (`src/lib/scenes.ts` in the site repo): Game Steam and Discord, Night Notion and Spotify, Code VS Code, Create Figma, only apps that are installed, else the Desktop's; PRs and CI on Code's desk, a colour picker on Create's | 5 | yes | #134 and #139 on `next` |
+| Focus and Create start the timer in the Island | 5 | the request | lane 4's Island timer, through IPC the lead lands |
+| Each Scene sets its wallpaper | 5 with 3 | no | lane 3's wallpapers (#132, #141, #140) and v15 |
+| The Wallpapers and Glass pages in Settings | 5 | no | lane 3's wallpapers and lane 2's glass styles on `next` |
+| KD-070, the toast reads what's behind it | 4 | yes, first | #117 before #120 |
+| The bell's tile and panel | 4 | yes | #129 |
+| File shelf: registry entry, window, drop on the tile | 4 | yes | the registry line is a request to the lead |
+| Mic, camera and location dots; the input language tile (Figma, Dock - taskbar parts). The hidden taskbar was the only place that showed them | 4 | yes | nothing |
+| KD-069, menu and panel text over fine stripes | 2 | yes, first | the tester's pictures (through the orchestrator) |
+| KD-072 (S2): apps that don't fit go behind a "More apps" button, on every edge; the tray and clock always stay. Seen as a side dock with 16 apps at 150% pushing the clock and tray off the end, where `Apps.tsx` stops shrinking at half size | 2 | yes | nothing |
+| Show desktop: a strip at the dock's far end and a row in the dock menu | 2 | yes | the show-desktop command is a request to the lead |
+| Kaleo's commands in the dock's search, the same list as the Commands widget | 2 | yes | nothing |
+| KD-073 (S3): Remove while Connect still reads is undone; `connect()` saves after the read without looking | 3 | yes | nothing |
+| KD-075: `USER_FILES` in `crates/core/src/update.rs` keeps `calendar.json` but not its "removed" mark | 3 | yes | the file is lane 5's: a commit marked "(request to lane 5)" |
+| KD-076: a held `calendar.json` at start says "Add your calendar" | 3 | yes | nothing |
+| The 20 made-up pictures out of the wallpaper list | 3 | yes | nothing |
+| The watchdog puts a Scene's wallpaper back | 3 with the lead | no | v15 |
+| "In the way" wired to the dock, with KD-066 to KD-068 | lead | yes | lane 3's `lane-3/in-the-way` |
+| KD-064, KD-065 | lead | yes | nothing |
+| KD-071, the solid surface where the popups' blur draws black | lead | yes | nothing |
+| The dock's window on the top, left and right edges | lead | yes | lane 2's `lane-2/dock-edges` |
+
+For KD-072, Show desktop and the search commands, lane 2 may change `src/dock/Apps.tsx`, the dock's search list and the dock menu's rows; the lead doesn't touch them until those parts land. Everything else in `src/dock/**` and `src/menu` stays the lead's.
+
+After launch, not now: the compact pill, the battery's Ring and Dots, a Scene's own keys, a glass style per Scene, more Settings pages. Badges and progress on app icons stay out of v1.
+
 ## Not in a lane yet
 
 The lead keeps these until the owner assigns them: the dock and its apps (`src/dock/**` other than the registry files above, `src/menu`, `src/preview`, Peek), the tray and Control Center (`src/tray`, `src/control`, `src/clock`, `src/flyout`), Do Not Disturb and Warm screen (`src-tauri/src/{quiet,warm,tray,tray_icons,flyout}.rs`), Start search, Alt+Tab, keyboard shortcuts and jump lists.
