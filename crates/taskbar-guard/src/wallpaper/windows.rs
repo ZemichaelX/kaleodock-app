@@ -245,6 +245,50 @@ mod tests {
         PathBuf::from(files[at].to_str().unwrap().trim_start_matches(r"\\?\"))
     }
 
+    /// What Windows says it shows, from the moment of each change on: every
+    /// answer that differs from the last, with its time.
+    fn timings(walls: &WindowsWalls, one: &str, two: &str, folder: &Path) {
+        type Step<'a> = (&'a str, Box<dyn Fn() -> io::Result<()> + 'a>);
+        let id = walls.screens().unwrap()[0].id.clone();
+        let own = picture("focus").to_str().unwrap().to_owned();
+        let slides = Slides {
+            items: vec![folder.to_str().unwrap().to_owned()],
+            shuffle: false,
+            every_ms: 600_000,
+        };
+        let steps: [Step; 7] = [
+            ("one, every screen", Box::new(|| walls.show(None, one))),
+            (
+                "two, by its screen",
+                Box::new(|| walls.show(Some(&id), two)),
+            ),
+            ("ours, every screen", Box::new(|| walls.show(None, &own))),
+            ("a colour", Box::new(|| walls.show_colour())),
+            ("one, after a colour", Box::new(|| walls.show(None, one))),
+            ("a slideshow", Box::new(|| walls.start_slides(&slides))),
+            ("two, after a slideshow", Box::new(|| walls.show(None, two))),
+        ];
+        for (what, step) in &steps {
+            let start = std::time::Instant::now();
+            let came = step();
+            let mut said = Vec::new();
+            let mut last = String::new();
+            while start.elapsed().as_millis() < 4000 {
+                // SAFETY: no id asks about every screen.
+                let every = unsafe { walls.0.GetWallpaper(PCWSTR::null()) }.map(take);
+                let now = format!("{:?} every: {every:?}", walls.read());
+                if now != last {
+                    said.push(format!("{} ms: {now}", start.elapsed().as_millis()));
+                    last = now;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            let said = format!("{what}: {came:?}\n  {}\n", said.join("\n  "));
+            // Past the test's own capture, so a run that passes shows it too.
+            std::io::Write::write_all(&mut io::stderr(), said.as_bytes()).unwrap();
+        }
+    }
+
     /// The real thing, one kind of background after the other. It changes
     /// this PC's wallpaper, so it only runs on GitHub's.
     #[test]
@@ -283,6 +327,8 @@ mod tests {
             println!("{what}, after ({back:?}): {after:?}");
             (before, after, back)
         };
+
+        timings(&walls, &file("one.jpg"), &file("two.jpg"), dir.path());
 
         walls.show(None, &file("one.jpg")).unwrap();
         walls.set_position(3).unwrap();
