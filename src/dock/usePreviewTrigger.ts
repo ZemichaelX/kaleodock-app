@@ -37,6 +37,8 @@ export const TOOLTIP_DWELL_MS = 400;
 export const START_TOOLTIP_KEY = "start";
 /** The key the Search button's tooltip is asked for by: the core says "Search". */
 export const SEARCH_TOOLTIP_KEY = "search";
+/** The key the "More apps" button's tooltip is asked for by. */
+export const MORE_TOOLTIP_KEY = "moreApps";
 
 export interface PreviewTrigger {
   /** The pointer arrived on an app's slot. */
@@ -45,6 +47,8 @@ export interface PreviewTrigger {
   enterStart: (slot: Element) => void;
   /** The pointer arrived on the Search button: its tooltip after a rest. */
   enterSearch: (slot: Element) => void;
+  /** The pointer arrived on "More apps": its tooltip after a rest. */
+  enterMore: (slot: Element) => void;
   /** The pointer left the slot (the core waits a moment before closing previews). */
   leave: () => void;
   /** A menu, a drag, or the pointer off the dock: no previews or tooltip now. */
@@ -146,6 +150,12 @@ export function usePreviewTrigger(core: DockCore): PreviewTrigger {
         hideTip();
         void core.hidePreview();
         tipLater(SEARCH_TOOLTIP_KEY, slot);
+      },
+      enterMore: (slot) => {
+        cancel();
+        hideTip();
+        void core.hidePreview();
+        tipLater(MORE_TOOLTIP_KEY, slot);
       },
       // The core closes them soon, unless the pointer reaches them or
       // another app first; moving to another app keeps switching at once.

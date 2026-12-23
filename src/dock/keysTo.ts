@@ -48,7 +48,7 @@ export function ringUntilLeft(group: HTMLElement) {
   group.addEventListener("pointerdown", done);
 }
 
-/** The app buttons in dock order, Start and Search left out. */
+/** The app buttons in dock order, then "More apps"; Start and Search left out. */
 function appButtons(list: HTMLUListElement): HTMLButtonElement[] {
   return [
     ...list.querySelectorAll<HTMLButtonElement>("button.app:not(.app-start):not(.app-search)"),
@@ -103,7 +103,8 @@ export function keysTo(
   const slot = [...list.querySelectorAll<HTMLElement>("li[data-slot]")].find(
     (element) => element.dataset.slot === to.appMenu,
   );
-  const button = slot?.querySelector<HTMLButtonElement>("button.app");
+  // An app without room in the dock has its menu beside "More apps".
+  const button = (slot ?? list).querySelector<HTMLButtonElement>(slot ? "button.app" : "button.app-more");
   if (!button) return;
   ringUntilLeft(list);
   button.focus({ focusVisible: true });

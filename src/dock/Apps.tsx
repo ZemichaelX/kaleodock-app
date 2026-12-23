@@ -4,6 +4,7 @@ import { Icon } from "../design/Icon";
 import type { DockAppInfo, DockCore, DockPlacement } from "../ipc/core";
 import { useApps } from "./useApps";
 import { useDrag } from "./useDrag";
+import { fitApps } from "./fit";
 import { keysTo, ringUntilLeft, whenPageLeft } from "./keysTo";
 import type { Box } from "./raised";
 import { useMagnify } from "./useMagnify";
@@ -184,6 +185,51 @@ function SearchSlot({ core, preview }: { core: DockCore; preview: PreviewTrigger
   );
 }
 
+/** What a screen reader says for the apps without room in the dock. */
+export function moreLabel(apps: readonly DockAppInfo[]): string {
+  const parts = ["More apps", String(apps.length)];
+  if (apps.some((app) => app.active)) parts.push("one is in front");
+  if (apps.some((app) => app.attention)) parts.push("one wants attention");
+  return parts.join(", ");
+}
+
+/**
+ * "More apps", after the last app there is room for: a menu of the rest,
+ * beside the dock. It has the dot, the glow and the well of the apps in it.
+ */
+function MoreSlot({ apps, core, preview }: { apps: readonly DockAppInfo[]; core: DockCore; preview: PreviewTrigger }) {
+  const has = (state: (app: DockAppInfo) => boolean) => apps.some(state) || undefined;
+  return (
+    <li data-slot="more">
+      <button
+        type="button"
+        className="app app-more"
+        aria-label={moreLabel(apps)}
+        aria-haspopup="menu"
+        data-opener="moreApps"
+        data-running={has((app) => app.windows.length > 0)}
+        data-active={has((app) => app.active)}
+        data-attention={has((app) => app.attention)}
+        onPointerEnter={(event) => {
+          preview.enterMore(event.currentTarget);
+        }}
+        onPointerLeave={preview.leave}
+        onClick={(event) => {
+          preview.dismiss();
+          const keys = apps.map((app) => app.key);
+          void core.openMoreApps(keys, restingSlotPx(event.currentTarget), event.detail === 0);
+        }}
+      >
+        <span className="app-art" data-art>
+          <span className="app-well" />
+          <Icon name="more-horizontal" className="app-icon search-icon" />
+        </span>
+        <span className="app-dot" />
+      </button>
+    </li>
+  );
+}
+
 /** Steps focus between apps with the arrow keys along the dock. */
 function moveFocus(event: KeyboardEvent<HTMLUListElement>, vertical: boolean) {
   const back = vertical ? "ArrowUp" : "ArrowLeft";
@@ -217,6 +263,8 @@ interface AppsProps {
 export function Apps({ core, edge, onRaised }: AppsProps) {
   const { apps, icons, move } = useApps(core);
   const list = useRef<HTMLUListElement>(null);
+  /** How many apps there is room for; the rest are behind "More apps". */
+  const [room, setRoom] = useState(Infinity);
   const vertical = edge === "left" || edge === "right";
   const reduced = useReducedMotion();
   useEffect(() => {
@@ -325,7 +373,8 @@ export function Apps({ core, edge, onRaised }: AppsProps) {
   // Many apps on a small screen: first the tray's battery, Wi-Fi and sound
   // go to icon only (Figma 392:21287, "they open up to the full tiles
   // whenever there is room"), then pinned widgets drop from the right, then
-  // the slots shrink to fit what is left.
+  // the slots shrink to fit what is left, and at their smallest the last
+  // apps go behind "More apps": the tray and the clock always stay.
   useLayoutEffect(() => {
     const element = list.current;
     const glass = element?.parentElement;
@@ -341,13 +390,15 @@ export function Apps({ core, edge, onRaised }: AppsProps) {
       const padding = vertical
         ? parseFloat(style.paddingTop) + parseFloat(style.paddingBottom)
         : parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
-      // A slot still opening takes room only once the glass has grown:
-      // icons never shrink for a moment and pop back.
+      // Every slot is as long as the first. Worked out for all the apps, so
+      // the ones behind "More apps" count too. A slot still opening takes
+      // room only once the glass has grown: icons never shrink for a moment
+      // and pop back.
       const gap = parseFloat(vertical ? getComputedStyle(element).rowGap : getComputedStyle(element).columnGap) || 0;
-      let need = vertical ? element.scrollHeight : element.scrollWidth;
-      for (const slot of element.querySelectorAll<HTMLElement>("li[data-entering]")) {
-        need -= (vertical ? slot.offsetHeight : slot.offsetWidth) + gap;
-      }
+      const first = element.querySelector<HTMLElement>("li");
+      const slot = (vertical ? first?.offsetHeight : first?.offsetWidth) ?? 0;
+      const slots = 2 + apps.length - entering.size;
+      const need = slots * slot + (slots - 1) * gap;
       let free = room - padding;
       const tray = glass.querySelector<HTMLElement>(":scope > .tray");
       const widgets = glass.querySelector<HTMLElement>(":scope > .dock-widgets");
@@ -364,8 +415,9 @@ export function Apps({ core, edge, onRaised }: AppsProps) {
         if (last) last.dataset.dropped = "";
       }
       free -= widgetsNeed();
-      const fitTo = need > 0 ? Math.min(1, free / need) : 1;
-      element.style.setProperty("--app-fit", String(Math.max(0.5, fitTo)));
+      const fitted = fitApps({ free, slot, gap, apps: apps.length, opening: entering.size });
+      element.style.setProperty("--app-fit", String(fitted.scale));
+      setRoom(fitted.shown);
     };
     fit();
     const observer = new ResizeObserver(fit);
@@ -391,6 +443,8 @@ export function Apps({ core, edge, onRaised }: AppsProps) {
     };
   }, [apps.length, entering, vertical]);
 
+  const shown = apps.slice(0, room);
+  const hidden = apps.slice(room);
   return (
     <>
       <ul
@@ -438,7 +492,7 @@ export function Apps({ core, edge, onRaised }: AppsProps) {
       >
         <StartSlot core={core} preview={preview} />
         <SearchSlot core={core} preview={preview} />
-        {apps.map((app) => (
+        {shown.map((app) => (
           <AppSlot
             key={app.key}
             app={app}
@@ -448,6 +502,7 @@ export function Apps({ core, edge, onRaised }: AppsProps) {
             preview={preview}
           />
         ))}
+        {hidden.length > 0 && <MoreSlot apps={hidden} core={core} preview={preview} />}
       </ul>
       <span className="apps-status" role="status" aria-live="polite">
         {drag.announcement}

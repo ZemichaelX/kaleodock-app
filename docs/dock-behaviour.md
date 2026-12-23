@@ -65,6 +65,30 @@ desktop.
   menu (Win+X). The dock's empty glass and Start button open the dock's own
   menu; Win+X still works.
 
+## More apps than fit
+
+The tray and the clock always stay whole. As the room runs out the labels
+go first, then pinned widgets from the end, then the app slots shrink: to
+half their size, but never under 24 px (the least a pointer target may
+be). Apps still without room go behind **More apps**, the last button of
+the list, on every edge.
+
+| Input | More apps |
+|---|---|
+| Click, Enter or Space | A list of the apps without a slot, in the dock's order |
+| Again, Esc, or a click elsewhere | Closes the list |
+| A row: click or Enter | What a click on the app does |
+| A row: right-click or the menu key | The app's own menu |
+
+- The button carries what is behind it: the running dot, the wider dot
+  when one is in front, the accent while one wants attention. Narrator
+  hears the count and the same.
+- An app keeps its place in the order, so making room (closing an app,
+  a smaller dock) brings the first ones back. An app can't be dragged to
+  the button.
+- Differs: the taskbar's own overflow is a grid of icons; this is a list
+  with names, in the menu the dock already has.
+
 ## Start search
 
 Figma "Start search" (689:64611). The Search button sits right after
