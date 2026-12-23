@@ -2,10 +2,12 @@
 //! (Next event 196:426, Calendar - Today, Week agenda, Join meeting) and
 //! the Island's Next event (728:113206): a read-only iCal address the user
 //! pastes. It stays on this PC, in its own file beside
-//! the settings, and is never written to the log. While one is set the
-//! calendar is read every 15 minutes, through Windows' own HTTP stack, and
-//! every page hears the events of the next week. The Month widget
-//! (196:3269) asks for the month's, their names and times only.
+//! the settings, and is never written to the log. While one is set and
+//! something shows it ([`needed`]), the calendar is read every 15 minutes,
+//! through Windows' own HTTP stack, and every page hears the events of the
+//! next week. The Month widget (196:3269) asks for the month's, their names
+//! and times only. Once nothing shows it, nothing is read and the events
+//! are forgotten; the link stays until the user removes it.
 
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
@@ -14,6 +16,7 @@ use std::time::Duration;
 
 use kaleo_core::ical;
 use kaleo_core::online::meeting;
+use kaleo_core::widgets::{PlacedWidget, WidgetKind, WidgetSize};
 use kaleo_core::win::{http, zones::WindowsZones};
 use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
@@ -41,10 +44,27 @@ const MONTH_AHEAD_MS: i64 = 46 * 24 * 3_600_000;
 /// The pages get no more than this many.
 const SENT: usize = 200;
 
+/// What can show the calendar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(
+    dead_code,
+    reason = "lane 4 calls it for the Island and the Smart moments"
+)]
+pub enum For {
+    /// A widget ([`shown_by`]), on the desktop or in the dock.
+    Widgets = 1,
+    /// The Island's Next event (lane 4 says when).
+    Island = 2,
+    /// The Smart moment "Focus when a meeting starts" (lane 4 says when).
+    Moments = 4,
+}
+
 #[derive(Default)]
 struct State {
     link: Option<String>,
     loaded: bool,
+    /// Who shows it, one bit for each [`For`].
+    needs: u8,
     name: Option<String>,
     events: Vec<ical::Event>,
     /// The weeks around now, for the Month widget.
@@ -161,16 +181,81 @@ pub fn start(app: &AppHandle) {
     }
 }
 
+/// Whether one of these widgets shows the user's events. Do Not Disturb has
+/// "until the event ends" at M and L.
+pub fn shown_by(items: &[PlacedWidget]) -> bool {
+    items.iter().any(|item| match item.kind {
+        WidgetKind::NextEvent
+        | WidgetKind::CalendarToday
+        | WidgetKind::WeekAgenda
+        | WidgetKind::JoinMeeting
+        | WidgetKind::Month => true,
+        WidgetKind::DoNotDisturb => item.size != WidgetSize::S,
+        _ => false,
+    })
+}
+
+/// `who` shows the calendar from now on, or no longer. The first one has it
+/// read at once; after the last one its events are forgotten.
+pub fn needed(who: For, yes: bool) {
+    let told = {
+        let mut state = state();
+        if !state.need(who, yes) {
+            return;
+        }
+        load(&mut state);
+        state.link.is_some().then(|| view(&state))
+    };
+    let Some(view) = told else {
+        return;
+    };
+    info!(?who, yes, "calendar: who shows it changed");
+    if let Some(reader) = READER.get() {
+        reader.unpark();
+    }
+    tell(view);
+}
+
+impl State {
+    /// Notes who shows it. True when that starts or ends the reading.
+    fn need(&mut self, who: For, yes: bool) -> bool {
+        let before = self.needs;
+        if yes {
+            self.needs |= who as u8;
+        } else {
+            self.needs &= !(who as u8);
+        }
+        let turned = (before == 0) != (self.needs == 0);
+        if turned && self.needs == 0 {
+            *self = Self {
+                link: self.link.take(),
+                loaded: self.loaded,
+                ..Self::default()
+            };
+        }
+        turned
+    }
+
+    /// The link to read next and how long from now; none while there is
+    /// nothing to read or nobody to show it.
+    fn due(&self, now: i64) -> Option<(&str, i64)> {
+        let link = self.link.as_deref().filter(|_| self.needs != 0)?;
+        Some((link, self.next_ms - now))
+    }
+}
+
 /// Sleeps until the next read is due, reads, tells the pages, again. A
-/// change of link wakes it at once.
+/// change of link, or of who shows it, wakes it at once.
 fn reader() {
     loop {
-        let (link, wait) = {
+        let due = {
             let mut state = state();
             load(&mut state);
-            (state.link.clone(), state.next_ms - now_ms())
+            state
+                .due(now_ms())
+                .map(|(link, wait)| (link.to_owned(), wait))
         };
-        let Some(link) = link else {
+        let Some((link, wait)) = due else {
             std::thread::park();
             continue;
         };
@@ -181,8 +266,9 @@ fn reader() {
         let read = fetch(&link);
         let now = now_ms();
         let mut state = state();
-        // The link changed while this one was being read.
-        if state.link.as_deref() != Some(link.as_str()) {
+        // The link changed while this one was being read, or nothing shows
+        // it any more.
+        if state.due(now).is_none_or(|(now, _)| now != link) {
             continue;
         }
         keep(&mut state, read, now);
@@ -331,6 +417,7 @@ pub fn remove() {
         let mut state = state();
         *state = State {
             loaded: true,
+            needs: state.needs,
             ..State::default()
         };
         view(&state)
@@ -343,7 +430,77 @@ pub fn remove() {
 
 #[cfg(test)]
 mod tests {
-    use super::normalise;
+    use kaleo_core::widgets::{PlacedWidget, WidgetKind, WidgetSize};
+
+    use super::{EVERY_MS, For, Read, State, keep, normalise, shown_by};
+
+    fn connected() -> State {
+        State {
+            link: Some("https://example.com/a.ics".into()),
+            loaded: true,
+            ..State::default()
+        }
+    }
+
+    fn read() -> Read {
+        Read {
+            name: Some("Fieldnote".into()),
+            week: Vec::new(),
+            month: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn nothing_is_read_while_nothing_shows_it() {
+        let mut state = connected();
+        assert_eq!(state.due(0), None);
+        assert!(state.need(For::Widgets, true));
+        assert_eq!(state.due(0), Some(("https://example.com/a.ics", 0)));
+        keep(&mut state, Some(read()), 1_000);
+        assert_eq!(state.due(1_000).map(|(_, wait)| wait), Some(EVERY_MS));
+        // The last widget goes: the events too, the link stays.
+        assert!(state.need(For::Widgets, false));
+        assert_eq!(state.due(i64::MAX), None);
+        assert_eq!((state.updated_ms, &state.name), (0, &None));
+        assert!(state.link.is_some());
+        // Back again: read at once, not when the old wait ends.
+        assert!(state.need(For::Widgets, true));
+        assert_eq!(state.due(2_000).map(|(_, wait)| wait), Some(-2_000));
+    }
+
+    #[test]
+    fn it_is_read_until_the_last_one_goes() {
+        let mut state = connected();
+        assert!(state.need(For::Island, true));
+        assert!(!state.need(For::Widgets, true));
+        assert!(!state.need(For::Widgets, true));
+        assert!(!state.need(For::Island, false));
+        assert!(state.due(0).is_some());
+        assert!(!state.need(For::Moments, false));
+        assert!(state.need(For::Widgets, false));
+        assert_eq!(state.due(0), None);
+    }
+
+    #[test]
+    fn the_calendar_s_widgets_show_it() {
+        let widget = |kind, size| PlacedWidget {
+            id: 1,
+            kind,
+            size,
+            x: 0,
+            y: 0,
+        };
+        for kind in [WidgetKind::NextEvent, WidgetKind::Month] {
+            assert!(shown_by(&[widget(kind, WidgetSize::S)]));
+        }
+        assert!(shown_by(&[widget(WidgetKind::DoNotDisturb, WidgetSize::M)]));
+        assert!(!shown_by(&[widget(
+            WidgetKind::DoNotDisturb,
+            WidgetSize::S
+        )]));
+        assert!(!shown_by(&[widget(WidgetKind::Weather, WidgetSize::L)]));
+        assert!(!shown_by(&[]));
+    }
 
     #[test]
     fn only_https_links_are_kept() {
