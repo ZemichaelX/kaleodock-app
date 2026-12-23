@@ -5,7 +5,7 @@
 //! The rules:
 //! - A full-screen game goes before an app, and an app before a time. Of
 //!   two alike, the one that began last wins, also after a restart
-//!   (KD-114): their order is saved ([`ScenesSettings::began`]), and what
+//!   (KD-118): their order is saved ([`ScenesSettings::began`]), and what
 //!   is new at the start began after them.
 //! - When the last reason ends, what was on before the first comes back.
 //! - A switch by hand wins until the reason has ended and begun again, also
@@ -13,7 +13,7 @@
 //!   ([`Cause`]) and counts at the start only while that same reason holds.
 //! - A Scene that went because its reason ended doesn't come back for the
 //!   same one within a minute ([`REST`]), whatever the reason does
-//!   (KD-113). One that goes twice in a row as soon as it is on stays away
+//!   (KD-117). One that goes twice in a row as soon as it is on stays away
 //!   until its reason has been gone for that long.
 
 use std::time::{Duration, Instant};
@@ -572,7 +572,7 @@ mod tests {
         assert_eq!(desk.now(&[], NOON, false), None);
     }
 
-    /// KD-114: Create comes after Code in the list of Scenes, so without
+    /// KD-118: Create comes after Code in the list of Scenes, so without
     /// the order saved it would win at every start.
     #[test]
     fn of_two_apps_the_one_opened_last_wins_after_a_restart_too() {
@@ -795,7 +795,7 @@ mod tests {
     const MINUTE: Duration = Duration::from_mins(1);
     const CODE: Option<SceneId> = Some(SceneId::Code);
 
-    /// KD-113: the app is pinned on the Desktop with an ID its windows don't
+    /// KD-117: the app is pinned on the Desktop with an ID its windows don't
     /// show, and not in the Scene that turns on with it.
     #[test]
     fn a_scene_without_its_own_apps_pin_stays_on() {

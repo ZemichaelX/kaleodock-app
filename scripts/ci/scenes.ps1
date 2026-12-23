@@ -279,10 +279,23 @@ Record '50 switches with a pin made or taken off in each: every Scene keeps its 
         $at = Get-LogLength
         $names = @($Marks.Keys)
         $missed = 0
+        # Where each pin was made or taken off, against the Scene its menu
+        # was opened in (KD-119).
+        $elsewhere = @()
+        $from = $null
+        $seen = $at
+        $check = {
+            foreach ($made in [regex]::Matches((Read-LogSince $seen), 'apps: (?:un)?pinned an app place=(?:Some\((\w+)\)|None)')) {
+                $where = if ($made.Groups[1].Success) { $made.Groups[1].Value.ToLowerInvariant() } else { 'desktop' }
+                if ($where -ne $from) { "chosen in $from, made in $where" }
+            }
+        }
         for ($i = 1; $i -le 50; $i++) {
             $to = $names[$i % $names.Count]
-            # The menu is open on the Scene before; the key and the click on
-            # its first row then land within milliseconds of each other.
+            # The menu is open on the Scene before. By turns the click on its
+            # row comes right before the key, so it is on its way while the
+            # Scenes change and has to count, or well after it, when the menu
+            # is gone.
             $point = Get-CharMapPoint
             if ($null -eq $point) { Send-SceneKey $Numbers[$to]; $missed++; Start-Sleep -Milliseconds 200; continue }
             try { [void](Open-ContextMenu $point.X $point.Y) } catch { Send-SceneKey $Numbers[$to]; $missed++; continue }
@@ -291,18 +304,24 @@ Record '50 switches with a pin made or taken off in each: every Scene keeps its 
             $r = $row.Current.BoundingRectangle
             Move-Pointer ([int]($r.X + $r.Width / 2)) ([int]($r.Y + $r.Height / 2))
             Start-Sleep -Milliseconds 100
+            # The switch before is long done, with a menu opened since.
+            $elsewhere += @(if ($null -ne $from) { & $check })
+            $seen = Get-LogLength
+            $from = $names[($i - 1) % $names.Count]
             # Before the key and after it, by turns.
             if ($i % 2) { Send-SceneKey $Numbers[$to] }
             Send-Click ([int]($r.X + $r.Width / 2)) ([int]($r.Y + $r.Height / 2))
             if (-not ($i % 2)) { Send-SceneKey $Numbers[$to] }
         }
         Start-Sleep -Seconds 2
+        $elsewhere += @(& $check)
         $log = Read-LogSince $at
         $pins = [regex]::Matches($log, 'apps: (un)?pinned an app').Count
         $switches = [regex]::Matches($log, 'scenes: switched').Count
         Write-Host "  $switches switches, $pins pins made or taken off, $missed without the menu"
         Assert ($switches -ge 45) "50 keys should switch, $switches did"
         Assert ($pins -ge 20) "pins should be made as the Scenes change, only $pins were"
+        Assert ($elsewhere.Count -eq 0) "a pin should be made in the Scene its menu was opened in: $($elsewhere -join '; ')"
         Assert-Marks 'after 50 switches'
         # What the dock shows is what is saved.
         Switch-Scene 0 $null
@@ -413,7 +432,7 @@ Record 'An app brings its Scene, and closing it brings the Desktop back' {
     Wait-Scene 'code' 15000 'Code with its app'
     Stop-Process -Id $opened.Id -Force
     Wait-Scene $null 15000 'the Desktop after it'
-    # It went by itself, so for the same app it waits a minute (KD-113).
+    # It went by itself, so for the same app it waits a minute (KD-117).
     $gone = [Diagnostics.Stopwatch]::StartNew()
     $opened = Start-Process $chosen -PassThru
     Wait-Scene 'code' 90000 'Code with its app again'
@@ -439,7 +458,7 @@ Record 'An app brings its Scene, and closing it brings the Desktop back' {
     Stop-Dock $script:Dock $run.Process
 }
 
-Record "An app pinned on the Desktop but not in its Scene: the Scene comes once and stays (KD-113)" {
+Record "An app pinned on the Desktop but not in its Scene: the Scene comes once and stays (KD-117)" {
     # The pin has an ID that Character Map's window doesn't show, as many
     # programs' pins do.
     $settings = Read-Settings
@@ -467,7 +486,7 @@ Record "An app pinned on the Desktop but not in its Scene: the Scene comes once 
     Stop-Dock $script:Dock $run.Process
 }
 
-Record 'Of two apps the one opened last has its Scene, also after a restart (KD-114)' {
+Record 'Of two apps the one opened last has its Scene, also after a restart (KD-118)' {
     # Create is the later one in the list of Scenes, Code the later opened.
     $other = Join-Path $env:WINDIR 'System32\notepad.exe'
     $settings = Read-Settings

@@ -396,8 +396,7 @@ fn show(settings: &Settings) {
     let widgets = crate::widgets::FromFile::new(settings);
     if let Some(app) = APP.get() {
         let shown = app.run_on_main_thread(move || {
-            // One open now is for an app or a widget that may be gone.
-            crate::menu::close_now();
+            crate::menu::put_away();
             crate::widgets::show_scene(widgets);
         });
         if let Err(err) = shown {

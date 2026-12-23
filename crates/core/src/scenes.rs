@@ -437,6 +437,9 @@ pub struct Pins {
     pub list: Vec<PinnedApp>,
     place: Option<SceneId>,
     changes: Changes<Vec<PinnedApp>>,
+    /// What the places put away had. A menu closes as the Scene it was
+    /// opened in goes, and its choice can come a moment later.
+    away: BTreeMap<Option<SceneId>, Vec<PinnedApp>>,
 }
 
 /// Pinned apps to save.
@@ -465,7 +468,33 @@ impl Pins {
             list,
             place,
             changes: Changes::default(),
+            away: BTreeMap::new(),
         }
+    }
+
+    /// The place `list` is of.
+    #[must_use]
+    pub fn place(&self) -> Option<SceneId> {
+        self.place
+    }
+
+    /// Changes the pins of `place`, also when another one is shown by now.
+    /// `change` says whether it did anything. Returns what to save.
+    pub fn change_in(
+        &mut self,
+        place: Option<SceneId>,
+        change: impl FnOnce(&mut Vec<PinnedApp>) -> bool,
+    ) -> Option<SavePins> {
+        let list = if place == self.place {
+            &mut self.list
+        } else {
+            self.away.get_mut(&place)?
+        };
+        change(list).then(|| SavePins {
+            place,
+            number: self.changes.made(place, list),
+            pins: list.clone(),
+        })
     }
 
     /// `list` was changed: what to save.
@@ -480,9 +509,11 @@ impl Pins {
     /// Another Scene is on. Returns whether its list is another one.
     pub fn show(&mut self, ShowPins { place, pins, saved }: ShowPins) -> bool {
         let pins = self.changes.newest(place, saved, pins);
-        self.place = place;
         let other = pins != self.list;
-        self.list = pins;
+        let before = std::mem::replace(&mut self.list, pins);
+        self.away.insert(self.place, before);
+        self.away.remove(&place);
+        self.place = place;
         other
     }
 }
@@ -656,6 +687,40 @@ mod tests {
 
     const AREA: (i32, i32) = (1920, 1040);
     const NIGHT: Option<SceneId> = Some(SceneId::Night);
+
+    fn add(name: &str) -> impl FnOnce(&mut Vec<PinnedApp>) -> bool {
+        let app = pin(name);
+        move |pins| {
+            pins.push(app);
+            true
+        }
+    }
+
+    #[test]
+    fn a_pin_chosen_as_the_scene_changes_is_of_the_scene_its_menu_was_in() {
+        let mut pins = Pins::new(None, vec![pin("mine")]);
+        let show = |place, names: &[&str], saved| ShowPins {
+            place,
+            pins: names.iter().map(|name| pin(name)).collect(),
+            saved,
+        };
+        pins.show(show(NIGHT, &["dark"], 0));
+        // Chosen in the Desktop's menu; it comes when Night is on.
+        let save = pins.change_in(None, add("late")).unwrap();
+        assert_eq!((save.place, save.number), (None, 1));
+        assert_eq!(save.pins, [pin("mine"), pin("late")]);
+        assert_eq!(pins.list, [pin("dark")], "Night keeps its own");
+        // Back before that is saved: the file is behind.
+        assert!(pins.show(show(None, &["mine"], 0)));
+        assert_eq!(pins.list, [pin("mine"), pin("late")]);
+        // And taken off again in the Scene that is on.
+        let off = pins.change_in(None, |list| list.pop().is_some()).unwrap();
+        assert_eq!((off.place, off.pins), (None, vec![pin("mine")]));
+        assert_eq!(pins.list, [pin("mine")]);
+        // Nothing changed, nothing to save; nor for one never shown.
+        assert_eq!(pins.change_in(NIGHT, |_| false), None);
+        assert_eq!(pins.change_in(Some(SceneId::Game), add("x")), None);
+    }
 
     /// Do Not Disturb as Windows says it is.
     const fn windows(on: bool) -> QuietNews {
