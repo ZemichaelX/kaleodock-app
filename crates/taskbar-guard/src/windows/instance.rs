@@ -57,6 +57,12 @@ pub fn claim_quiet_turn(patience: Duration) -> windows::core::Result<Claim> {
     claim_named(crate::QUIET_TURN_MUTEX_NAME, patience, &[])
 }
 
+/// Waits up to `patience` for the restores' turn
+/// ([`crate::RESTORE_TURN_MUTEX_NAME`]).
+pub fn claim_restore_turn(patience: Duration) -> windows::core::Result<Claim> {
+    claim_named(crate::RESTORE_TURN_MUTEX_NAME, patience, &[])
+}
+
 /// [`claim`] with zero patience: the lock, or `None` if a copy is running.
 pub fn try_claim() -> windows::core::Result<Option<InstanceLock>> {
     claim_within(Duration::ZERO)
