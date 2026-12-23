@@ -1244,12 +1244,14 @@ mod tests {
             ..Settings::default()
         };
         assert_eq!(settings, expected);
+        // "future", and every section but the version and the taskbar.
+        let own = serde_json::to_value(Settings::default())?;
+        let sections = own.as_object().ok_or("not an object")?.len();
         assert_eq!(
             outcome,
             LoadOutcome::NewerVersionKept {
                 version: 99,
-                // "future", and the nine sections it doesn't have.
-                left_out: 10
+                left_out: 1 + sections - 2
             }
         );
         assert_eq!(std::fs::read(store.path())?, newer);
@@ -1263,8 +1265,8 @@ mod tests {
     #[test]
     fn a_newer_file_keeps_what_this_version_knows() -> TestResult {
         let (_dir, store) = store()?;
-        let mut doc: Value = serde_json::from_str(V12)?;
-        let (base, _) = migrate(doc.clone())?;
+        let (base, _) = migrate(serde_json::from_str(V12)?)?;
+        let mut doc = serde_json::to_value(&base)?;
         doc["version"] = Value::from(SETTINGS_VERSION + 3);
         doc["moods"] = serde_json::json!({ "focus": { "pins": [] } });
         doc["dock"]["placement"] = Value::from("top");
@@ -1280,8 +1282,7 @@ mod tests {
             outcome,
             LoadOutcome::NewerVersionKept {
                 version: SETTINGS_VERSION + 3,
-                // The six above, and the two sections v12 doesn't have.
-                left_out: 8
+                left_out: 6
             }
         );
         let mut pinned = base.apps.pinned.clone();

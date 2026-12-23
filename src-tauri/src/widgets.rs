@@ -815,6 +815,10 @@ fn publish() {
     {
         crate::tray::set_quiet(false);
     }
+    crate::calendar::needed(
+        crate::calendar::For::Widgets,
+        with(|state| crate::calendar::shown_by(&state.layout.items)).unwrap_or(false),
+    );
     tell_wanted(&app);
     // The dock draws the pinned widgets' tiles.
     if let Err(err) = WidgetsChanged(view.clone()).emit_to(&app, crate::dock::LABEL) {
