@@ -4,11 +4,20 @@
 //! at a time and in the order they were made.
 
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use kaleo_core::settings::{Settings, SettingsStore, SettingsWriter, WriteError};
 use tracing::warn;
 
 static WRITER: OnceLock<Option<SettingsWriter>> = OnceLock::new();
+static SHUT: AtomicBool = AtomicBool::new(false);
+
+/// This run started without the user's settings
+/// (`LoadOutcome::UnreadableKept`), so it saves none. Before the first
+/// change.
+pub fn shut() {
+    SHUT.store(true, Ordering::SeqCst);
+}
 
 /// Queues a change to settings.json; `what` names it in the log. The
 /// writer's thread starts with the first change.
@@ -40,7 +49,11 @@ pub fn look(what: &'static str, look: impl FnOnce(&Settings) + Send + 'static) {
 
 fn writer(what: &'static str) -> Option<&'static SettingsWriter> {
     let writer = WRITER.get_or_init(|| {
-        SettingsWriter::new(SettingsStore::in_dir(&taskbar_guard::paths::data_dir()))
+        let mut store = SettingsStore::in_dir(&taskbar_guard::paths::data_dir());
+        if SHUT.load(Ordering::SeqCst) {
+            store = store.shut();
+        }
+        SettingsWriter::new(store)
             .inspect_err(|err| warn!(%err, "settings: no writer, so changes are not saved"))
             .ok()
     });

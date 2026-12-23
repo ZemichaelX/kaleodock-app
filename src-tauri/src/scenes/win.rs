@@ -260,6 +260,9 @@ fn stay(who: Who, err: &WriteError) {
         WriteError::NewerVersion(_) => {
             "Your settings are from a newer Kaleo Dock. Update Kaleo Dock, then try again."
         }
+        WriteError::NotRead => {
+            "Kaleo Dock couldn\u{2019}t read your settings when it started. Quit it, then start it again."
+        }
         WriteError::Settings(_) => {
             "Kaleo Dock can\u{2019}t save your settings. Check that the disk isn\u{2019}t full."
         }

@@ -264,6 +264,11 @@ pub enum LoadOutcome {
         /// Fields, entries or values this version couldn't read.
         left_out: usize,
     },
+    /// The file is there but couldn't be read: another program held it. It
+    /// is left as it is and defaults are used until the next start. Nothing
+    /// may be saved meanwhile ([`SettingsStore::shut`]): what is on screen
+    /// isn't the user's.
+    UnreadableKept,
 }
 
 /// Brings any older settings document up to [`SETTINGS_VERSION`].
@@ -370,14 +375,30 @@ pub fn migrate(mut doc: Value) -> Result<(Settings, u32), SettingsError> {
 
 pub struct SettingsStore {
     path: PathBuf,
+    shut: bool,
 }
+
+/// How often a read or a write of a file another program holds is tried,
+/// [`TRY_EVERY`] apart: a quarter of a second for a change, three seconds
+/// at the start, when all that is shown depends on it.
+const TRIES: u32 = 5;
+const TRIES_AT_START: u32 = 60;
+const TRY_EVERY: std::time::Duration = std::time::Duration::from_millis(50);
 
 impl SettingsStore {
     #[must_use]
     pub fn in_dir(dir: &Path) -> Self {
         Self {
             path: dir.join("settings.json"),
+            shut: false,
         }
+    }
+
+    /// Changes through a writer of this store are refused: for a run that
+    /// started without the user's settings ([`LoadOutcome::UnreadableKept`]).
+    #[must_use]
+    pub fn shut(self) -> Self {
+        Self { shut: true, ..self }
     }
 
     #[must_use]
@@ -388,7 +409,7 @@ impl SettingsStore {
     /// Loads settings. Never fails: every problem ends in usable settings
     /// and a [`LoadOutcome`] that says what happened.
     pub fn load(&self) -> (Settings, LoadOutcome) {
-        let bytes = match patiently(|| std::fs::read(&self.path)) {
+        let bytes = match patiently(TRIES_AT_START, || std::fs::read(&self.path)) {
             Ok(bytes) => bytes,
             Err(err) if err.kind() == io::ErrorKind::NotFound => {
                 let settings = Settings::default();
@@ -396,7 +417,7 @@ impl SettingsStore {
                 let _ = self.save(&settings);
                 return (settings, LoadOutcome::CreatedDefaults);
             }
-            Err(_) => return self.recover(),
+            Err(_) => return (Settings::default(), LoadOutcome::UnreadableKept),
         };
         let parsed = serde_json::from_slice::<Value>(&bytes)
             .map_err(|err| SettingsError::Invalid(err.to_string()))
@@ -448,7 +469,7 @@ impl SettingsStore {
         let mut bytes = serde_json::to_vec_pretty(settings)
             .map_err(|err| SettingsError::Invalid(err.to_string()))?;
         bytes.push(b'\n');
-        patiently(|| atomic::write(&self.path, &bytes))?;
+        patiently(TRIES, || atomic::write(&self.path, &bytes))?;
         Ok(())
     }
 
@@ -594,6 +615,8 @@ impl SettingsWriter {
 pub enum WriteError {
     #[error("the settings file is from a newer Kaleo Dock (version {0}), so it is kept as it is")]
     NewerVersion(u32),
+    #[error("the settings file couldn't be read at the start, so it is kept as it is")]
+    NotRead,
     #[error(transparent)]
     Settings(#[from] SettingsError),
 }
@@ -605,13 +628,13 @@ fn parse(bytes: &[u8]) -> Result<Settings, SettingsError> {
 }
 
 /// Another program (a virus scanner, a backup) may hold the file for a
-/// moment: tries again for a quarter of a second. A file that isn't there
-/// needs no patience.
-fn patiently<T>(work: impl Fn() -> io::Result<T>) -> io::Result<T> {
-    for _ in 0..5 {
+/// moment: tries again, `tries` times. A file that isn't there needs no
+/// patience.
+fn patiently<T>(tries: u32, work: impl Fn() -> io::Result<T>) -> io::Result<T> {
+    for _ in 0..tries {
         match work() {
             Err(err) if err.kind() != io::ErrorKind::NotFound => {
-                std::thread::sleep(std::time::Duration::from_millis(50));
+                std::thread::sleep(TRY_EVERY);
             }
             done => return done,
         }
@@ -626,7 +649,10 @@ fn apply<T>(
     store: &SettingsStore,
     change: impl FnOnce(&mut Settings) -> T,
 ) -> Result<(T, Settings), WriteError> {
-    let read = match patiently(|| std::fs::read(&store.path)) {
+    if store.shut {
+        return Err(WriteError::NotRead);
+    }
+    let read = match patiently(TRIES, || std::fs::read(&store.path)) {
         Ok(bytes) => parse(&bytes).ok(),
         Err(err) if err.kind() == io::ErrorKind::NotFound => None,
         Err(err) => return Err(SettingsError::from(err).into()),
@@ -693,7 +719,7 @@ mod tests {
             });
         }
         writer.finish();
-        let saved = SettingsStore { path }.read()?;
+        let saved = SettingsStore { path, shut: false }.read()?;
         assert_eq!(saved.dock.tray_order, orders[0]);
         Ok(())
     }
@@ -725,7 +751,7 @@ mod tests {
             part.join().map_err(|_| "a part panicked")?;
         }
         writer.finish();
-        let saved = SettingsStore { path }.read()?;
+        let saved = SettingsStore { path, shut: false }.read()?;
         assert_eq!(saved.dock.tray_order, order);
         assert!(saved.dock.clock_seconds);
         assert_eq!(saved.dock.size, DockSize::L);
@@ -768,7 +794,13 @@ mod tests {
         let was = Settings::default().dock.size;
         assert_eq!(told.recv()?, Some((was, DockSize::L)));
         assert_eq!(
-            SettingsStore { path: path.clone() }.read()?.dock.size,
+            SettingsStore {
+                path: path.clone(),
+                shut: false
+            }
+            .read()?
+            .dock
+            .size,
             DockSize::L
         );
         let (seen, saw) = mpsc::channel();
@@ -805,6 +837,37 @@ mod tests {
         assert!(!told.recv()?);
         writer.finish();
         assert!(path.is_dir(), "still where it was");
+        Ok(())
+    }
+
+    /// At the start too: the pins and widgets of a file that is only held by
+    /// another program are never lost, not even to the first save after it.
+    #[test]
+    fn a_start_that_cannot_read_the_file_leaves_it_alone() -> TestResult {
+        let (dir, store) = store()?;
+        std::fs::create_dir(store.path())?;
+        let (settings, outcome) = store.load();
+        assert_eq!(settings, Settings::default());
+        assert_eq!(outcome, LoadOutcome::UnreadableKept);
+        assert!(store.path().is_dir());
+        assert_eq!(std::fs::read_dir(dir.path())?.count(), 1, "no copy, no new");
+
+        // Free again: the user's file, which this run must not write to.
+        std::fs::remove_dir(store.path())?;
+        std::fs::write(store.path(), V12)?;
+        let path = store.path().to_owned();
+        let writer = SettingsWriter::new(store.shut())?;
+        let (tell, told) = mpsc::channel();
+        writer.change_then(
+            "pinned apps",
+            |settings| settings.apps.pinned.clear(),
+            move |saved| {
+                let _ = tell.send(matches!(saved, Err(WriteError::NotRead)));
+            },
+        );
+        assert!(told.recv()?);
+        writer.finish();
+        assert_eq!(std::fs::read(path)?, V12.as_bytes());
         Ok(())
     }
 
