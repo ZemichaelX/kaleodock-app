@@ -4,7 +4,7 @@ import { Icon } from "../design/Icon";
 import type { DockAppInfo, DockCore, DockPlacement } from "../ipc/core";
 import { useApps } from "./useApps";
 import { useDrag } from "./useDrag";
-import { keysTo, ringUntilLeft } from "./keysTo";
+import { keysTo, ringUntilLeft, whenPageLeft } from "./keysTo";
 import type { Box } from "./raised";
 import { useMagnify } from "./useMagnify";
 import { restingSlotPx, slotPx, usePreviewTrigger } from "./usePreviewTrigger";
@@ -418,7 +418,12 @@ export function Apps({ core, edge, onRaised }: AppsProps) {
           drag.onPointerDown(event);
         }}
         onBlur={(event) => {
-          if (!event.currentTarget.contains(event.relatedTarget)) delete event.currentTarget.dataset.keys;
+          const group = event.currentTarget;
+          if (event.relatedTarget === null) {
+            whenPageLeft(() => delete group.dataset.keys);
+          } else if (!group.contains(event.relatedTarget)) {
+            delete group.dataset.keys;
+          }
         }}
         onKeyDown={(event) => {
           if (drag.onKeyDown(event)) return;
