@@ -10,6 +10,7 @@
     "core:event:allow-unlisten",
     "allow-drag-widget",
     "allow-get-solid",
+    "allow-read-scenes",
     "allow-get-widgets",
     "allow-move-widget",
     "allow-open-settings-tile",

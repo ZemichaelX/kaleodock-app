@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-open-scenes"
+description = "Enables the open_scenes command without any pre-configured scope."
+commands.allow = ["open_scenes"]
+
+[[permission]]
+identifier = "deny-open-scenes"
+description = "Denies the open_scenes command without any pre-configured scope."
+commands.deny = ["open_scenes"]

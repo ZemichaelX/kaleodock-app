@@ -168,6 +168,11 @@ pub fn open_library(app: &AppHandle) {
     open_page(app, Some("widgets".to_owned()));
 }
 
+/// Opens the window at the Scenes.
+pub fn open_scenes(app: &AppHandle) {
+    open_page(app, Some("scenes".to_owned()));
+}
+
 /// Opens the widget library at a widget that waits for space, its Place
 /// button ready for the keyboard. In the address, so a window that is only
 /// now being made can't miss it.

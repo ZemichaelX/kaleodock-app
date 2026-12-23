@@ -55,6 +55,7 @@ mod preview;
 mod quiet;
 #[cfg(windows)]
 mod recycle;
+mod scenes;
 #[cfg(windows)]
 mod search;
 mod settings_window;

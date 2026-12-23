@@ -1,0 +1,211 @@
+import { readFileSync } from "node:fs";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { tokens } from "../design/tokens";
+import type { SceneName, ScenesCore, ScenesView, SceneWhen } from "./core";
+import { SCENES, sceneTile } from "./core";
+import { followScene } from "./follow";
+import { ScenesPage } from "./ScenesPage";
+import { spoken } from "./WhenRows";
+
+const order: SceneName[] = ["focus", "game", "stream", "chill", "night", "code", "create"];
+const desktop: ScenesView = {
+  on: null,
+  byItself: false,
+  games: true,
+  scenes: order.map((id) => ({ id, quiet: id === "stream" || id === "night", when: null })),
+  keys: true,
+  taken: [],
+};
+
+function fakeCore(view: ScenesView) {
+  const heard: { tell?: (view: ScenesView) => void } = {};
+  const core = {
+    read: vi.fn(() => Promise.resolve(view)),
+    listen: vi.fn((next: (view: ScenesView) => void) => {
+      heard.tell = next;
+      return Promise.resolve(() => undefined);
+    }),
+    turnOn: vi.fn(),
+    setQuiet: vi.fn(),
+    setKeys: vi.fn(),
+    setWhen: vi.fn(),
+    setGames: vi.fn(),
+    apps: vi.fn(() =>
+      Promise.resolve([
+        { key: "path:code", name: "Editor" },
+        { key: "path:draw", name: "Sketches" },
+      ]),
+    ),
+  } satisfies ScenesCore;
+  return { core, heard };
+}
+
+async function open(view = desktop) {
+  const fake = fakeCore(view);
+  render(<ScenesPage core={fake.core} dark={false} />);
+  await act(async () => {
+    await Promise.resolve();
+  });
+  return fake;
+}
+
+const row = (name: string) => screen.getByRole("group", { name });
+
+describe("Settings > Scenes", () => {
+  it("lists Desktop and the seven Scenes with their keys", async () => {
+    await open();
+    expect(screen.getAllByRole("group").map((one) => one.querySelector("p")?.textContent)).toEqual([
+      "DesktopAlt+0",
+      "FocusAlt+1",
+      "GameAlt+2",
+      "StreamAlt+3",
+      "ChillAlt+4",
+      "NightAlt+5",
+      "CodeAlt+6",
+      "CreateAlt+7",
+    ]);
+  });
+
+  it("turns a Scene on, and shows it on once the core says so", async () => {
+    const { core, heard } = await open();
+    expect(within(row("Desktop")).getByText("On")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Turn on Code" }));
+    expect(core.turnOn).toHaveBeenCalledWith("code");
+    expect(within(row("Code")).queryByText("On")).toBeNull();
+    act(() => {
+      heard.tell?.({ ...desktop, on: "code" });
+    });
+    expect(within(row("Code")).getByText("On")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Back to Desktop" }));
+    expect(core.turnOn).toHaveBeenLastCalledWith(null);
+  });
+
+  it("sets Do Not Disturb for one Scene in its options", async () => {
+    const { core } = await open();
+    expect(screen.queryByRole("switch", { name: "Do Not Disturb" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Night options" }));
+    const quiet = screen.getByRole("switch", { name: "Do Not Disturb" });
+    expect(quiet.getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(quiet);
+    expect(core.setQuiet).toHaveBeenCalledWith("night", false);
+  });
+
+  it("says when another app has a key, and shows none while they are off", async () => {
+    const { core, heard } = await open({ ...desktop, taken: [3] });
+    expect(within(row("Stream")).getByText("Alt+3 is another app’s")).toBeTruthy();
+    fireEvent.click(screen.getByRole("switch", { name: "Scene shortcuts" }));
+    expect(core.setKeys).toHaveBeenCalledWith(false);
+    act(() => {
+      heard.tell?.({ ...desktop, keys: false });
+    });
+    expect(within(row("Focus")).queryByText("Alt+1")).toBeNull();
+  });
+
+  const withWhen = (id: SceneName, when: SceneWhen): ScenesView => ({
+    ...desktop,
+    scenes: desktop.scenes.map((one) => (one.id === id ? { ...one, when } : one)),
+  });
+
+  it("turns a Scene on with an app, once one is chosen", async () => {
+    // Create has the drawing app already.
+    const { core } = await open(withWhen("create", { kind: "app", key: "path:draw", name: "Sketches" }));
+    expect(within(row("Create")).getByText(/On with Sketches\./)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Code options" }));
+    fireEvent.click(screen.getByRole("radio", { name: "With an app" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(core.setWhen).not.toHaveBeenCalled();
+    const list = screen.getByRole("combobox", { name: "App" });
+    expect(within(list).getAllByRole("option").map((one) => one.textContent)).toEqual(["Choose an app", "Editor"]);
+    fireEvent.change(list, { target: { value: "path:code" } });
+    expect(core.setWhen).toHaveBeenCalledWith("code", { kind: "app", key: "path:code", name: "Editor" });
+  });
+
+  it("keeps an app that isn't in the dock now", async () => {
+    await open(withWhen("code", { kind: "app", key: "path:old", name: "Old editor" }));
+    fireEvent.click(screen.getByRole("button", { name: "Code options" }));
+    expect(screen.getByRole<HTMLSelectElement>("combobox", { name: "App" }).value).toBe("path:old");
+  });
+
+  it("turns a Scene on at a time, and saves no half-typed one", async () => {
+    const { core, heard } = await open();
+    fireEvent.click(screen.getByRole("button", { name: "Night options" }));
+    fireEvent.click(screen.getByRole("radio", { name: "At a time" }));
+    const when: SceneWhen = { kind: "time", from: 1320, to: 420 };
+    expect(core.setWhen).toHaveBeenCalledWith("night", when);
+    act(() => {
+      heard.tell?.(withWhen("night", when));
+    });
+    expect(within(row("Night")).getByText(new RegExp(`On from ${spoken(1320)} to ${spoken(420)}\\.`))).toBeTruthy();
+    expect(screen.getByText(/, the next day\./)).toBeTruthy();
+    const from = screen.getByLabelText("From");
+    fireEvent.change(from, { target: { value: "" } });
+    expect(core.setWhen).toHaveBeenCalledTimes(1);
+    fireEvent.change(from, { target: { value: "21:30" } });
+    expect(core.setWhen).toHaveBeenLastCalledWith("night", { ...when, from: 1290 });
+    fireEvent.click(screen.getByRole("radio", { name: "Never" }));
+    expect(core.setWhen).toHaveBeenLastCalledWith("night", null);
+  });
+
+  it("asks about full-screen games for Game only", async () => {
+    const { core } = await open();
+    fireEvent.click(screen.getByRole("button", { name: "Focus options" }));
+    expect(screen.queryByRole("switch", { name: "Full-screen games" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Game options" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Full-screen games" }));
+    expect(core.setGames).toHaveBeenCalledWith(false);
+  });
+
+  it("says when a Scene turned on by itself", async () => {
+    await open({ ...desktop, on: "game", byItself: true });
+    expect(within(row("Game")).getByText("Turned on by itself, and goes off by itself.")).toBeTruthy();
+  });
+
+  it("names the widgets the core starts each Scene with", () => {
+    const rust = readFileSync("crates/core/src/scenes.rs", "utf8");
+    const names = readFileSync("crates/core/src/widgets.rs", "utf8");
+    const list = /fn starts_with[\s\S]*?match self \{([\s\S]*?)\n {8}\}/.exec(rust)?.[1] ?? "";
+    const starts = new Map<string, string>();
+    for (const [, ids = "", first = "", second = ""] of list.matchAll(/(.*) => \[WidgetKind::(\w+), WidgetKind::(\w+)\]/g)) {
+      const said = [first, second].map((kind) => new RegExp(`Self::${kind} => "([^"]+)"`).exec(names)?.[1]).join(" and ");
+      for (const [, id = ""] of ids.matchAll(/Self::(\w+)/g)) starts.set(id.toLowerCase(), said);
+    }
+    expect(Object.fromEntries(starts)).toEqual(
+      Object.fromEntries(order.map((id) => [id, SCENES[id].starts])),
+    );
+  });
+});
+
+describe("The Scene on a page", () => {
+  it("has a colour for each, in the order of their keys", () => {
+    expect(tokens.scenes).toEqual(order);
+  });
+
+  it("follows the Scene that is on, and the Desktop's look with none", async () => {
+    const root = document.createElement("div");
+    const { core, heard } = fakeCore({ ...desktop, on: "night" });
+    await followScene(core, root);
+    expect(root.dataset.scene).toBe("night");
+    heard.tell?.(desktop);
+    expect(root.dataset.scene).toBe("desktop");
+  });
+
+  it("keeps a switch heard while its first answer was on its way", async () => {
+    const root = document.createElement("div");
+    const { core, heard } = fakeCore({ ...desktop, on: "night" });
+    core.read.mockImplementation(() => {
+      heard.tell?.({ ...desktop, on: "chill" });
+      return Promise.resolve({ ...desktop, on: "night" });
+    });
+    await followScene(core, root);
+    expect(root.dataset.scene).toBe("chill");
+  });
+
+  it("is what the Island's tile says", () => {
+    expect(sceneTile({ ...desktop, on: "focus" })).toEqual({ name: "Focus", keys: "Alt + 1" });
+    expect(sceneTile(desktop)).toEqual({ name: "Desktop", keys: "Alt + 0" });
+    expect(sceneTile({ ...desktop, on: "create", keys: false })).toEqual({ name: "Create", keys: "keys off" });
+  });
+});

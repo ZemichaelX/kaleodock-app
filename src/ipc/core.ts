@@ -5,6 +5,8 @@ import { commands, events } from "./bindings";
 import { restingSlotPx } from "../dock/usePreviewTrigger";
 import type { LicenseCore } from "../license/LicenseWindow";
 import type { SettingsCore } from "../settings/core";
+import type { ScenesCore, ScenesView } from "../scenes/core";
+import { sceneTile } from "../scenes/core";
 import type { SolidSource } from "../styles/solid";
 import type { KeepAwakeCore } from "../widgets/KeepAwakeWidget";
 import type { RecycleBinCore } from "../widgets/RecycleBinWidget";
@@ -21,6 +23,7 @@ import { physical } from "../island/shape";
 import type { IconDragCore } from "../tray/useIconDrag";
 import type { WallpapersCore } from "../wallpapers/core";
 import type {
+  ScenesView as BoundScenes,
   AlarmAnswer_Serialize,
   WidgetsView,
   FileList,
@@ -400,6 +403,38 @@ export const tauriSolid: SolidSource = {
     events.solidChanged.listen((event) => {
       listener(event.payload);
     }),
+};
+
+/** The core leaves nothing out, but the event's type says it may. */
+const scenesView = (view: BoundScenes): ScenesView => ({
+  ...view,
+  on: view.on ?? null,
+  scenes: view.scenes.map((scene) => ({ ...scene, when: scene.when ?? null })),
+});
+
+/** The Scene that is on, for every page. */
+export const tauriScenes: ScenesCore = {
+  read: async () => scenesView(await commands.readScenes()),
+  listen: (next) =>
+    events.scenesChanged.listen((event) => {
+      next(scenesView(event.payload));
+    }),
+  turnOn: (scene) => {
+    send(commands.switchScene(scene));
+  },
+  setQuiet: (scene, on) => {
+    send(commands.setSceneQuiet(scene, on));
+  },
+  setKeys: (on) => {
+    send(commands.setSceneKeys(on));
+  },
+  setWhen: (scene, when) => {
+    send(commands.setSceneWhen(scene, when));
+  },
+  setGames: (on) => {
+    send(commands.setSceneGames(on));
+  },
+  apps: () => commands.readSceneApps(),
 };
 
 export const tauriPreviewCore: PreviewCore = {
@@ -1090,6 +1125,14 @@ export const tauriIslandCore: IslandCore = {
         listener();
       }),
     open: (link) => commands.islandOpenLink(link),
+    scene: {
+      read: async () => sceneTile(await tauriScenes.read()),
+      listen: (next) =>
+        tauriScenes.listen((view) => {
+          next(sceneTile(view));
+        }),
+      open: () => commands.openScenes(),
+    },
   },
 };
 
@@ -1163,6 +1206,7 @@ export const tauriSettingsCore: SettingsCore = {
   copyDiagnostics: () => {
     send(commands.copyDiagnostics());
   },
+  scenes: tauriScenes,
   library: {
     read: () => commands.readLibrary(),
     // The widgets are saved with the settings.
