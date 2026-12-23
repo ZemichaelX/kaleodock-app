@@ -16,7 +16,12 @@
 param(
     [Parameter(Mandatory)] [string]$Installer,
     [int]$Runs = 20,
-    [string[]]$Only = @()
+    [string[]]$Only = @(),
+    # A control for the Windows-key scenarios: 'no-dock' runs them with
+    # Kaleo not installed at all, 'taskbar-hidden' the same with Windows'
+    # taskbar hidden by this script alone, to see how often Windows opens
+    # Start by itself on these injected bursts.
+    [ValidateSet('dock', 'no-dock', 'taskbar-hidden')] [string]$Control = 'dock'
 )
 . $PSScriptRoot/Kaleo.ps1
 . $PSScriptRoot/Win32.ps1
@@ -537,7 +542,7 @@ function Start-Probe([string]$Name) {
     if ($probes[$Name].Mode -eq 'two') {
         Wait-Until -TimeoutMs 10000 -What "$Name second window" -Condition { (Get-Window "$Name 2") -ne [IntPtr]::Zero } | Out-Null
     }
-    [void](Wait-Button "^$Name, ")
+    if ($Control -eq 'dock') { [void](Wait-Button "^$Name, ") }
     return $p
 }
 
@@ -927,6 +932,46 @@ $scenarios['win-keys-no-start'] = @{
                 Send-KeysPaced $keys[$name] $gap
                 Expect-StartShut "$name ($(if ($gap) { 'paced' } else { 'burst' }))"
                 Send-Keys ([byte[]](0x1B))
+            }
+        }
+    }
+}
+
+# How often Start opens after each Windows-key burst, counted rather than
+# failed on: one number per key and pace, for the dock and for the control
+# runs (-Control no-dock, taskbar-hidden), which share this procedure. A
+# measurement, not a check: win-keys-no-start is the check.
+$script:keyRates = [ordered]@{}
+$scenarios['win-keys-rate'] = @{
+    Apps = @('ProbeA')
+    Setup = { if ($Control -eq 'dock') { Wait-ShortcutsTaken } }
+    Run = {
+        param($n)
+        $a = Get-Window 'ProbeA 1'
+        $keys = [ordered]@{
+            'Win+T' = [byte[]](0x5B, 0x54)
+            'Win+B' = [byte[]](0x5B, 0x42)
+        }
+        foreach ($name in $keys.Keys) {
+            foreach ($gap in 0, 40) {
+                $label = "$name ($(if ($gap) { 'paced' } else { 'burst' }))"
+                if (-not $script:keyRates.Contains($label)) { $script:keyRates[$label] = @{ Opened = 0; Sent = 0 } }
+                Set-Front $a
+                Send-KeysPaced $keys[$name] $gap
+                $opened = $false
+                $until = [DateTime]::UtcNow.AddMilliseconds(1000)
+                while (-not $opened -and [DateTime]::UtcNow -lt $until) {
+                    $opened = Test-StartOpen
+                    Start-Sleep -Milliseconds 25
+                }
+                $script:keyRates[$label].Sent++
+                if ($opened) {
+                    $script:keyRates[$label].Opened++
+                    Write-Host "  Start opened after $label, run $n"
+                    Close-Start
+                }
+                Send-Keys ([byte[]](0x1B))
+                Start-Sleep -Milliseconds 300
             }
         }
     }
@@ -2099,16 +2144,27 @@ $script:watchKeys = [KaleoCi.PassedKeys]::Start()
 if (-not $script:watchKeys) { Write-Host 'note: the test could not watch which keys get past the dock' }
 
 
-Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
-$dock = Find-InstalledDock
-$logStart = Get-LogLength
-$env:KALEO_LOG = 'debug'
-$run = Start-Dock $dock
-Remove-Item Env:\KALEO_LOG -ErrorAction SilentlyContinue
-Wait-Until -TimeoutMs 10000 -What 'every window made' -Condition { (Read-LogSince $logStart) -match 'tooltips ready' } | Out-Null
-$registered = ((Read-LogSince $logStart) -split "`n" | Where-Object { $_ -match 'shortcut: focuses the dock' } | Select-Object -First 1)
-$script:shortcut = if ($registered -match 'Ctrl\+Win\+Alt\+D') { [byte[]](0x11, 0x5B, 0x12, 0x44) } else { [byte[]](0x5B, 0x12, 0x44) }
-Write-Host "dock shortcut: $(if ($script:shortcut.Count -eq 4) { 'Ctrl+Win+Alt+D' } else { 'Win+Alt+D' })"
+$run = $null
+$trayWnd = [IntPtr]::Zero
+if ($Control -eq 'dock') {
+    Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+    $dock = Find-InstalledDock
+    $logStart = Get-LogLength
+    $env:KALEO_LOG = 'debug'
+    $run = Start-Dock $dock
+    Remove-Item Env:\KALEO_LOG -ErrorAction SilentlyContinue
+    Wait-Until -TimeoutMs 10000 -What 'every window made' -Condition { (Read-LogSince $logStart) -match 'tooltips ready' } | Out-Null
+    $registered = ((Read-LogSince $logStart) -split "`n" | Where-Object { $_ -match 'shortcut: focuses the dock' } | Select-Object -First 1)
+    $script:shortcut = if ($registered -match 'Ctrl\+Win\+Alt\+D') { [byte[]](0x11, 0x5B, 0x12, 0x44) } else { [byte[]](0x5B, 0x12, 0x44) }
+    Write-Host "dock shortcut: $(if ($script:shortcut.Count -eq 4) { 'Ctrl+Win+Alt+D' } else { 'Win+Alt+D' })"
+} else {
+    Write-Host "control: $Control (Kaleo is not installed or running)"
+    if ($Control -eq 'taskbar-hidden') {
+        $trayWnd = [KaleoCi.Native]::FindWindowW('Shell_TrayWnd', [NullString]::Value)
+        [void][KaleoCi.Matrix]::ShowWindow($trayWnd, 0) # SW_HIDE
+        Write-Host "control: Windows' taskbar hidden by this script ($trayWnd)"
+    }
+}
 
 # The Store app: Calculator where it is installed, else Settings, which
 # every Windows has and Windows frames the same way (ApplicationFrameHost).
@@ -2177,7 +2233,7 @@ try {
         if ($id -eq 'hung-app') { $results[$id] += " (acted during the hang $($script:hungNote['acted']) times; Windows ignored a direct click during the hang $($script:hungNote['windows-ignored']) times)" }
         Write-Host "  $id`: $passes/$Runs"
         if ($passes -ne $Runs) { $failed++ }
-        Expect ($null -ne (Get-DockHwnd) -and -not $run.Process.HasExited) 'the dock is still running'
+        if ($run) { Expect ($null -ne (Get-DockHwnd) -and -not $run.Process.HasExited) 'the dock is still running' }
     }
 } catch {
     Write-Host "  FAIL $($_.Exception.Message)"
@@ -2185,7 +2241,8 @@ try {
 } finally {
     Stop-Probes
     [void][KaleoCi.Native]::SetCursorPos(0, 0)
-    if (-not $run.Process.HasExited) { Stop-Dock $dock $run.Process }
+    if ($run -and -not $run.Process.HasExited) { Stop-Dock $dock $run.Process }
+    if ($trayWnd -ne [IntPtr]::Zero) { [void][KaleoCi.Matrix]::ShowWindow($trayWnd, 5) } # SW_SHOW
     Start-Sleep -Seconds 2
     if (-not (Test-TaskbarVisible)) { Write-Host '  FAIL the taskbar is not back after quitting'; $failed++ }
 }
@@ -2193,4 +2250,8 @@ try {
 Write-Host ''
 Write-Host 'Dock behaviour matrix'
 foreach ($id in $results.Keys) { Write-Host ("  {0,-28} {1}" -f $id, $results[$id]) }
+foreach ($label in $script:keyRates.Keys) {
+    $rate = $script:keyRates[$label]
+    Write-Host ("  Start opened ({0}) after {1,-16} {2} of {3}" -f $Control, $label, $rate.Opened, $rate.Sent)
+}
 if ($failed -gt 0) { throw "$failed scenario(s) did not pass $Runs out of $Runs" }
