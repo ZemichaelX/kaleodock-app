@@ -62,6 +62,12 @@ pub struct Scenario {
     pub no_apps: bool,
     /// No tooltips, so CI can measure what they cost hover.
     pub no_flyout: bool,
+    /// `no-island`: no Island window, so CI can measure what its web view
+    /// costs.
+    pub no_island: bool,
+    /// `no-toast`: no notification toast window, so CI can measure what
+    /// its web view costs.
+    pub no_toast: bool,
     /// No mirrored tray icons, so CI can measure what the UI Automation
     /// client costs.
     pub no_tray_icons: bool,
@@ -174,6 +180,8 @@ pub fn parse(spec: &str) -> Scenario {
             None if part == "no-apps" => scenario.no_apps = true,
             None if part == "no-flyout" => scenario.no_flyout = true,
             None if part == "no-tray-icons" => scenario.no_tray_icons = true,
+            None if part == "no-island" => scenario.no_island = true,
+            None if part == "no-toast" => scenario.no_toast = true,
             None if part == "no-clip" => scenario.no_clip = true,
             None if part == "freeze" => scenario.freeze = true,
             None if part == "processes" => scenario.processes = true,
@@ -268,6 +276,14 @@ pub fn no_flyout() -> bool {
 
 pub fn no_apps() -> bool {
     scenario().no_apps
+}
+
+pub fn no_island() -> bool {
+    scenario().no_island
+}
+
+pub fn no_toast() -> bool {
+    scenario().no_toast
 }
 
 pub fn no_tray_icons() -> bool {
@@ -1065,7 +1081,7 @@ mod tests {
         assert_eq!(parse(""), Scenario::default());
         assert_eq!(
             parse(
-                "webviews=3, memory-normal,widgets-normal,renderer-limit,limit-only,native,hover-probe,no-shadow,no-apps,no-flyout,no-tray-icons,no-clip,freeze,processes,storm-events,storm-invoke,page-stats,quiet-auto,recycle-now,island-hang,recycle-at-threshold,recycle-on-lock,suspend-cue"
+                "webviews=3, memory-normal,widgets-normal,renderer-limit,limit-only,native,hover-probe,no-shadow,no-apps,no-flyout,no-island,no-toast,no-tray-icons,no-clip,freeze,processes,storm-events,storm-invoke,page-stats,quiet-auto,recycle-now,island-hang,recycle-at-threshold,recycle-on-lock,suspend-cue"
             ),
             Scenario {
                 extra_webviews: 3,
@@ -1079,6 +1095,8 @@ mod tests {
                 no_shadow: true,
                 no_apps: true,
                 no_flyout: true,
+                no_island: true,
+                no_toast: true,
                 no_tray_icons: true,
                 no_clip: true,
                 freeze: true,

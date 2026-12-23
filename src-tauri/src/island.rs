@@ -423,6 +423,10 @@ pub fn open_link(link: &str) {
 }
 
 fn create(app: &AppHandle) {
+    #[cfg(feature = "bench")]
+    if crate::bench::no_island() {
+        return;
+    }
     let builder =
         crate::surfaces::builder(app, LABEL, "index.html?view=island", "Kaleo Dock Island")
             .on_page_load(|window, payload| {

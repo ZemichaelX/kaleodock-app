@@ -14,6 +14,7 @@ param(
 . "$PSScriptRoot\Kaleo.ps1"
 . "$PSScriptRoot\Win32.ps1"
 . "$PSScriptRoot\Memory.ps1"
+. "$PSScriptRoot\AppMemory.ps1"
 Add-Type -Path (Join-Path $PSScriptRoot 'Wakes.cs')
 
 function Measure-Run([string]$Label, [string]$Exe, [string]$Bench = '', [int]$OpenWindows = 0, [switch]$Maximised) {
@@ -134,7 +135,7 @@ $warmedBy = 'the installer'
 $MemoryBudgetMB = 150
 # $Prefix names the run in the table; $EndSeconds is when the second
 # reading is taken (after start).
-function Measure-Memory([string]$Exe, [string]$Bench = '', [string]$Prefix = '', [int]$EndSeconds = 600) {
+function Measure-Memory([string]$Exe, [string]$Bench = '', [string]$Prefix = '', [int]$EndSeconds = 600, [switch]$AppBreakdown) {
     $opened = @(1..2 | ForEach-Object { Start-Process notepad -PassThru })
     $run = Start-Dock $Exe $Bench
     $clock = [Diagnostics.Stopwatch]::StartNew()
@@ -157,6 +158,7 @@ function Measure-Memory([string]$Exe, [string]$Bench = '', [string]$Prefix = '',
         if ($left -gt 0) { Start-Sleep -Seconds ([int][math]::Ceiling($left)) }
         $after = if ($EndSeconds % 60) { "$EndSeconds s" } else { "$($EndSeconds / 60) minutes" }
         $samples += Get-MemorySample "$($Prefix)$after after start, used then idle" $run.Process.Id $clock.Elapsed.TotalSeconds
+        if ($AppBreakdown) { Write-AppMemory $run.Process.Id "$($Prefix)$after after start" }
         return $samples
     } finally {
         Stop-Dock $Exe $run.Process
@@ -360,8 +362,14 @@ $memory = @(Measure-Memory $dock)
 # use, where Windows hands the pages back. Kept at Normal, the reading is
 # the one that tracks what the popups, pages and renderers cost, so it is
 # the one held against the baseline (memory-baseline.json).
-$normal = @(Measure-Memory $bench 'memory-normal,renderer-limit' 'Kept at Normal: ' 120)
+$normal = @(Measure-Memory $bench 'memory-normal,renderer-limit' 'Kept at Normal: ' 120 -AppBreakdown)
 $memory += $normal
+# What the Island's and the toast's web views add to that reading: the
+# same, without each window, then without both. Reported, not judged
+# beyond the budget.
+$memory += @(Measure-Memory $bench 'memory-normal,renderer-limit,no-island' 'Kept at Normal, no Island: ' 120 -AppBreakdown)
+$memory += @(Measure-Memory $bench 'memory-normal,renderer-limit,no-toast' 'Kept at Normal, no toast: ' 120 -AppBreakdown)
+$memory += @(Measure-Memory $bench 'memory-normal,renderer-limit,no-island,no-toast' 'Kept at Normal, no Island or toast: ' 120 -AppBreakdown)
 $memory += $inUseMemory
 
 # Hover: park the pointer off the dock, wait, move it onto the probe slot

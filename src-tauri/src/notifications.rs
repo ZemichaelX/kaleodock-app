@@ -628,6 +628,10 @@ mod window {
     }
 
     fn create(app: &AppHandle) {
+        #[cfg(feature = "bench")]
+        if crate::bench::no_toast() {
+            return;
+        }
         let builder =
             crate::surfaces::builder(app, LABEL, "index.html?view=toast", "Kaleo Dock toast")
                 .on_page_load(|window, payload| {
