@@ -312,7 +312,7 @@ pub fn run() -> ExitCode {
     crate::keep_awake::configure(settings.keep_awake);
     crate::glass::start(settings.glass);
     crate::shortcut::configure_alt_tab(settings.shortcuts.alt_tab);
-    crate::scenes::configure(&settings.scenes);
+    crate::scenes::configure(&settings);
     match build_and_run(
         &taskbar,
         settings.dock,

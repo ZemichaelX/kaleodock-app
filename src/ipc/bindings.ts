@@ -894,7 +894,11 @@ export const commands = {
 	setSceneWhen: (scene: SceneName, when: SceneWhen | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_scene_when", { scene, when }, options),
 	/**  Whether Game turns on by itself with a full-screen game. */
 	setSceneGames: (on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_scene_games", { on }, options),
-	/**  The apps a Scene can turn on with: those in the dock now, by name. */
+	/**
+	 *  The apps a Scene can turn on with: those in the dock now, by name. One
+	 *  that a Scene has already goes by the key it has there, whatever its pin
+	 *  here says.
+	 */
 	readSceneApps: (options?: InvokeOptions) => __TAURI_INVOKE<SceneApp[]>("read_scene_apps", undefined, options),
 	/**  The Settings window at its Scenes page, for the Island's Scene tile. */
 	openScenes: (options?: InvokeOptions) => __TAURI_INVOKE<void>("open_scenes", undefined, options),

@@ -20,6 +20,7 @@
 
 pub mod auto;
 pub mod begin;
+pub mod open;
 
 use std::collections::BTreeMap;
 
@@ -28,7 +29,7 @@ use serde::{Deserialize, Serialize};
 use crate::apps::PinnedApp;
 use crate::settings::Settings;
 use crate::widgets::{PlacedWidget, WidgetKind, WidgetLayout, WidgetSize};
-use auto::{Back, When};
+use auto::{Back, Cause, When};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -176,6 +177,16 @@ pub struct ScenesSettings {
     /// What is on turned on by itself, and this was on before it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub back: Option<Back>,
+    /// What would turn a Scene on now, had the user not switched since it
+    /// began: also after a restart it waits until it has ended and begun
+    /// again.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub turned_down: Vec<Cause>,
+    /// Every reason for a Scene to be on that holds, in the order they
+    /// began: of two alike the last wins, also after a restart, when both
+    /// are there already.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub began: Vec<Cause>,
     /// The user's own Desktop, put away while a Scene is on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub desktop: Option<SceneSet>,
@@ -200,6 +211,8 @@ impl Default for ScenesSettings {
             keys: true,
             games: true,
             back: None,
+            turned_down: Vec::new(),
+            began: Vec::new(),
             desktop: None,
             quiet_off: false,
             scenes: BTreeMap::new(),
@@ -218,6 +231,14 @@ impl ScenesSettings {
 
     pub fn scene_mut(&mut self, id: SceneId) -> &mut Scene {
         self.scenes.entry(id).or_insert_with(|| Scene::new(id))
+    }
+
+    /// The pins of every place: `on_screen` of the one that is on, and those
+    /// put away.
+    #[must_use]
+    pub fn places<'a>(&'a self, on_screen: &'a [PinnedApp]) -> Vec<&'a [PinnedApp]> {
+        let away = self.sets().map(|(_, set)| set.pinned.as_slice());
+        [on_screen].into_iter().chain(away).collect()
     }
 
     /// Whether what is on wants Do Not Disturb.
@@ -350,10 +371,21 @@ impl Settings {
     /// Saves the pinned apps of `place`, which may have been put away since
     /// they changed.
     pub fn save_pins(&mut self, place: Option<SceneId>, pins: Vec<PinnedApp>) {
-        if place == self.scenes.on {
-            self.apps.pinned = pins;
+        let before = if place == self.scenes.on {
+            std::mem::replace(&mut self.apps.pinned, pins)
         } else if let Some(set) = self.scenes.set_mut(place) {
-            set.pinned = pins;
+            std::mem::replace(&mut set.pinned, pins)
+        } else {
+            return;
+        };
+        // The last pin of an app may go: a Scene that turns on with it keeps
+        // what the pin knew.
+        for when in self.scenes.scenes.values_mut().map(|scene| &mut scene.when) {
+            if let Some(When::App { key, pin, .. }) = when
+                && let Some(known) = before.iter().find(|one| one.identity.key() == *key)
+            {
+                *pin = Some(known.identity.clone());
+            }
         }
     }
 

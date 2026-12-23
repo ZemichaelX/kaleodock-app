@@ -1380,10 +1380,23 @@ and a toast and the Scenes page say so.
   is in front. One that another app has is shown as such in Settings.
 - **By themselves** (`kaleo_core::scenes::auto`): with an app, at a time, and
   Game with a full-screen game, until the game closes. A game goes before an
-  app and an app before a time. What was on before is saved
+  app and an app before a time. Of two alike the one that began last wins;
+  their order is saved (`ScenesSettings::began`), so it also does after a
+  restart (KD-114), and what is new at the start began after those. What was
+  on before is saved
   (`ScenesSettings::back`) and comes back after the last reason ends, also
   after a restart. A switch by hand wins until the reason has ended and
-  begun again. One thread sleeps until the dock's list of apps changes or a
+  begun again, also after a restart (KD-109): what it turned down is saved
+  with its reason (`ScenesSettings::turned_down`: the app, the game, or when
+  that day's hours began, `kaleo_core::hours`), counts at the start only
+  while that same reason still holds, and goes from the file once it has
+  ended. An app is known by its program and its AUMID together, with the pins
+  of every place (`scenes::open`): the dock's own key for it depends on the
+  pins that are shown, so it changes with the Scene (KD-113). And whatever a
+  reason does, a Scene that turned itself off doesn't turn itself on again
+  for the same one within a minute (`auto::REST`). One that is gone within
+  ten seconds twice in a row isn't tried again until its reason has been gone
+  for a minute. One thread sleeps until the dock's list of apps changes or a
   full-screen app comes or goes; it looks at the clock, once a minute, only
   while a Scene has a time. A game is one that a store or Windows' own game
   list on this PC knows, or one that Windows says draws the whole screen.
