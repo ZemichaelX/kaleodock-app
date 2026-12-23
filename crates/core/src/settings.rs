@@ -295,7 +295,32 @@ pub enum LoadOutcome {
     UnreadableKept,
 }
 
+/// Why a run keeps none of the changes the user makes to the settings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NotKept {
+    /// The file couldn't be read ([`LoadOutcome::UnreadableKept`]).
+    NotRead,
+    /// A newer Kaleo Dock wrote it ([`LoadOutcome::NewerVersionKept`]).
+    Newer,
+}
+
 impl LoadOutcome {
+    /// Whether the run keeps no changes, and why. Not the same as widgets
+    /// that may be missing ([`Self::unseen`]): that stays so after a damaged
+    /// file, in runs that save everything (KD-090).
+    #[must_use]
+    pub const fn not_kept(&self) -> Option<NotKept> {
+        match self {
+            Self::UnreadableKept => Some(NotKept::NotRead),
+            Self::NewerVersionKept { .. } => Some(NotKept::Newer),
+            Self::Loaded
+            | Self::Migrated { .. }
+            | Self::CreatedDefaults
+            | Self::Partly { .. }
+            | Self::RecoveredFromCorrupt { .. } => None,
+        }
+    }
+
     /// The user may have widgets numbered up to this one that `settings`,
     /// as they were loaded, don't have: what a widget kept, its text or its
     /// alarm, must not be forgotten, and a new one's number is above. 0
