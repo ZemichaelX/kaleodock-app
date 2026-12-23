@@ -3,16 +3,21 @@
 //! never the owner's; only the bench build can be told to trust it.
 //!
 //! - `public-key`: prints the test key's public half, base64url.
-//! - `stale <machine-guid> <out>`: writes a plain `license.json` for this
-//!   PC: a key, a token that ran out a day ago (issued 31 days ago), and
-//!   a trial that started 40 days ago. The app reads a plain file once
-//!   and saves it protected.
+//! - `state <machine-guid> <out> [name=value ...]`: writes a plain
+//!   `license.json` for this PC. The app reads a plain file once and saves
+//!   it protected. Without more it is a paid key 31 days offline: a trial
+//!   that started 40 days ago, and a token that ran out a day ago.
+//!   `trial=<days ago>`, `token=<seconds it has left>` or `token=none`,
+//!   `checked=<seconds ago>`, `uninstalled=yes` and `key=none` change that.
 //! - `serve <port> <answer-file>`: answers `POST /activate` and
-//!   `/validate`. The answer file holds one word, read on every request:
-//!   `token` (a fresh 30-day token), `revoked`, `not_activated`,
-//!   `reactivate` (`validate` says `not_activated`, `activate` gives a
-//!   token) or `unavailable`. Each request is printed as one line: its action and
-//!   the answer, never the key.
+//!   `/validate`, with the site's `Date` in every reply. The answer file is
+//!   read on every request. Its first word is the answer: `token` (a fresh
+//!   30-day token), `revoked`, `not_activated`, `device_limit`,
+//!   `unavailable`, or `reactivate` (`validate` says `not_activated`,
+//!   `activate` gives a token). A number after it is how many seconds the
+//!   site's clock is from this PC's: `token -5184000` is what a PC sees
+//!   whose own clock is 60 days ahead. Each request is printed as one line:
+//!   its action and the answer, never the key.
 
 use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::net::{TcpListener, TcpStream};
@@ -54,17 +59,70 @@ fn public_key() -> String {
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(key.as_bytes())
 }
 
-fn stale(guid: &str, out: &str) -> Result<(), String> {
+/// The value of `name=value` in `options`.
+fn option<'a>(options: &'a [&str], name: &str) -> Option<&'a str> {
+    options
+        .iter()
+        .filter_map(|option| option.split_once('='))
+        .find_map(|(key, value)| (key == name).then_some(value))
+}
+
+fn number(options: &[&str], name: &str, usual: i64) -> Result<i64, String> {
+    option(options, name).map_or(Ok(usual), |value| {
+        value.parse().map_err(|_| format!("{name}={value}?"))
+    })
+}
+
+fn state(guid: &str, out: &str, options: &[&str]) -> Result<(), String> {
     let device = license::device_id(guid);
     let now = now_s();
-    let json = serde_json::json!({
-        "trialStartedMs": (now - 40 * DAY_S) * 1000,
-        "key": KEY,
-        "token": token(&device, now - 31 * DAY_S, now - DAY_S),
-        "checkedMs": (now - 31 * DAY_S) * 1000,
+    let mut json = serde_json::json!({
+        "trialStartedMs": (now - number(options, "trial", 40)? * DAY_S) * 1000,
         "highWaterMs": now * 1000,
     });
+    if option(options, "key") != Some("none") {
+        json["key"] = KEY.into();
+        json["checkedMs"] = ((now - number(options, "checked", 31 * DAY_S)?) * 1000).into();
+        if option(options, "token") != Some("none") {
+            let exp = now + number(options, "token", -DAY_S)?;
+            json["token"] = token(&device, exp - 30 * DAY_S, exp).into();
+        }
+        json["uninstalled"] = (option(options, "uninstalled") == Some("yes")).into();
+    }
     std::fs::write(out, json.to_string()).map_err(|err| err.to_string())
+}
+
+/// `at` (Unix seconds) as an HTTP `Date`.
+fn http_date(at: i64) -> String {
+    const WEEKDAYS: [&str; 7] = ["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"];
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    let (days, second) = (at.div_euclid(DAY_S), at.rem_euclid(DAY_S));
+    let named = |names: &[&'static str], at: i64| {
+        usize::try_from(at)
+            .ok()
+            .and_then(|at| names.get(at).copied())
+            .unwrap_or_default()
+    };
+    // Howard Hinnant's `civil_from_days`.
+    let shifted = days + 719_468;
+    let era = shifted.div_euclid(146_097);
+    let of_era = shifted.rem_euclid(146_097);
+    let year_of_era = (of_era - of_era / 1460 + of_era / 36_524 - of_era / 146_096) / 365;
+    let day_of_year = of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let from_march = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * from_march + 2) / 5 + 1;
+    let month = (from_march + 2) % 12;
+    let year = year_of_era + era * 400 + i64::from(month < 2);
+    format!(
+        "{}, {day:02} {} {year:04} {:02}:{:02}:{:02} GMT",
+        named(&WEEKDAYS, days.rem_euclid(7)),
+        named(&MONTHS, month),
+        second / 3600,
+        second / 60 % 60,
+        second % 60
+    )
 }
 
 /// The request's path and JSON body.
@@ -92,9 +150,10 @@ fn read_request(stream: &TcpStream) -> Option<(String, serde_json::Value)> {
     Some((path, serde_json::from_slice(&body).ok()?))
 }
 
-fn reply(mut stream: &TcpStream, status: &str, body: &str) {
+fn reply(mut stream: &TcpStream, now: i64, status: &str, body: &str) {
     let text = format!(
-        "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        "HTTP/1.1 {status}\r\nDate: {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        http_date(now),
         body.len()
     );
     let _ = stream.write_all(text.as_bytes());
@@ -102,8 +161,17 @@ fn reply(mut stream: &TcpStream, status: &str, body: &str) {
 }
 
 fn answer(stream: &TcpStream, answers: &str) {
+    let said = std::fs::read_to_string(answers).unwrap_or_default();
+    let mut said = said.split_whitespace();
+    let word = said.next().unwrap_or_default();
+    let now = now_s() + said.next().and_then(|by| by.parse().ok()).unwrap_or(0);
     let Some((path, body)) = read_request(stream) else {
-        reply(stream, "400 Bad Request", r#"{"error":"invalid_request"}"#);
+        reply(
+            stream,
+            now,
+            "400 Bad Request",
+            r#"{"error":"invalid_request"}"#,
+        );
         return;
     };
     let action = path.rsplit('/').next().unwrap_or_default().to_owned();
@@ -111,33 +179,37 @@ fn answer(stream: &TcpStream, answers: &str) {
         .get("deviceId")
         .and_then(serde_json::Value::as_str)
         .unwrap_or_default();
-    let word = std::fs::read_to_string(answers).unwrap_or_default();
-    let word = word.trim();
-    let devices = r#""devices":{"used":1,"max":3}"#;
     let word = match (word, action.as_str()) {
         ("reactivate", "activate") => "token",
         ("reactivate", _) => "not_activated",
         (word, _) => word,
     };
-    match word {
-        "token" => {
-            let now = now_s();
-            let fresh = token(device, now, now + 30 * DAY_S);
-            reply(
-                stream,
-                "200 OK",
-                &format!(r#"{{"token":"{fresh}",{devices}}}"#),
-            );
-        }
-        "revoked" => reply(stream, "403 Forbidden", r#"{"error":"revoked"}"#),
-        "not_activated" => reply(stream, "404 Not Found", r#"{"error":"not_activated"}"#),
-        _ => reply(
-            stream,
-            "503 Service Unavailable",
-            r#"{"error":"unavailable"}"#,
+    // As the site answers: src/lib/server/licenseApi.ts, licenseStore.ts.
+    let (status, body) = match word {
+        "token" => (
+            "200 OK",
+            format!(
+                r#"{{"ok":true,"token":"{}","devices":{{"used":1,"max":3}}}}"#,
+                token(device, now, now + 30 * DAY_S)
+            ),
         ),
-    }
+        "revoked" => ("403 Forbidden", refusal(word)),
+        "not_activated" => (
+            "404 Not Found",
+            r#"{"ok":false,"error":"not_activated","devices":{"used":1,"max":3}}"#.to_owned(),
+        ),
+        "device_limit" => (
+            "409 Conflict",
+            r#"{"ok":false,"error":"device_limit","devices":{"used":3,"max":3}}"#.to_owned(),
+        ),
+        _ => ("503 Service Unavailable", refusal("unavailable")),
+    };
+    reply(stream, now, status, &body);
     println!("{action} {word}");
+}
+
+fn refusal(error: &str) -> String {
+    format!(r#"{{"ok":false,"error":"{error}"}}"#)
 }
 
 fn serve(port: &str, answers: &str) -> Result<(), String> {
@@ -161,10 +233,10 @@ fn main() -> ExitCode {
             println!("{}", public_key());
             Ok(())
         }
-        ["stale", guid, out] => stale(guid, out),
+        ["state", guid, out, options @ ..] => state(guid, out, options),
         ["serve", port, answers] => serve(port, answers),
         _ => Err(
-            "usage: public-key | stale <machine-guid> <out> | serve <port> <answer-file>"
+            "usage: public-key | state <machine-guid> <out> [name=value ...] | serve <port> <answer-file>"
                 .to_owned(),
         ),
     };

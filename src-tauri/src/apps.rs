@@ -165,6 +165,11 @@ pub fn open_start() {
     }
 }
 
+/// The Show desktop strip: every window out of the way, or back.
+pub fn show_desktop() {
+    send(Command::ShowDesktop);
+}
+
 /// Brings one window forward. `id` is its handle as the UI got it.
 pub fn focus_window(id: &str) {
     if let Ok(hwnd) = id.parse() {

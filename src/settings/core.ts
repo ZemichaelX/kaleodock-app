@@ -70,6 +70,10 @@ export interface SettingsCore {
   minimise: () => void;
   close: () => void;
   copyDiagnostics: () => void;
+  /** As in the dock's menu: the taskbar comes back. */
+  quit: () => void;
+  /** Opens an email to support with the versions in it. Sends nothing. */
+  writeFeedback: () => void;
   library: LibraryCore;
   update: {
     read: () => Promise<UpdateView>;

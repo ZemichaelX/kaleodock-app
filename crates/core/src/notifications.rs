@@ -113,6 +113,65 @@ pub const STOP: &str = "stop";
 /// What a toast's Dismiss answers with.
 pub const DISMISS: &str = "dismiss";
 
+/// What ran out: the Island's quick timer, a round of the Focus widget,
+/// or one of its breaks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SessionKind {
+    Timer,
+    Focus,
+    Break,
+}
+
+/// A timer, a Focus round or a break that ran out by itself, as the page
+/// that saw it end tells it. Not one the user stopped, skipped or reset.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Session {
+    pub kind: SessionKind,
+    /// Which timer: "quick" for the Island's own, "focus:4" for Focus
+    /// widget 4's. With `ended_at_ms` it names one end, so the same end
+    /// told by two pages (the Island and the widget both watch a Focus
+    /// timer) gets one toast.
+    pub key: String,
+    /// How long it ran for, in minutes.
+    pub minutes: u32,
+    /// When it ran out, ms since 1970.
+    pub ended_at_ms: u64,
+}
+
+/// An end told this long after it happened gets no toast: the page was
+/// hidden or the PC asleep meanwhile, and "Timer done" a while later is
+/// not news. The widget and the Island still show it.
+pub const ENDED_FRESH_MS: u64 = 60_000;
+/// Two tellings of one end may differ by this much in the time they give.
+const SAME_END_MS: u64 = 2_000;
+/// How many ends are remembered, to know one told again.
+const ENDS_KEPT: usize = 16;
+
+/// The words of the toast for a session that ran out: whose it is, its
+/// title and its line.
+#[must_use]
+pub fn session_words(kind: SessionKind, minutes: u32) -> (Source, String, String) {
+    let minutes = minutes.max(1);
+    match kind {
+        SessionKind::Timer => (
+            Source::Timer,
+            "Timer done".to_owned(),
+            format!("{minutes} min timer."),
+        ),
+        SessionKind::Focus => (
+            Source::Focus,
+            "Focus round done".to_owned(),
+            format!("{minutes} min of focus. Time for a break."),
+        ),
+        SessionKind::Break => (
+            Source::Focus,
+            "Break over".to_owned(),
+            format!("{minutes} min break. The next round starts when you press Start."),
+        ),
+    }
+}
+
 /// One of Windows' notifications, as the listener gives it. Never stored.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WindowsNote {
@@ -296,6 +355,9 @@ pub struct Store {
     /// under an alarm that rings and over any other, through quiet, and
     /// stays until it is dismissed.
     missed: Option<(Vec<Ringing>, Note)>,
+    /// The sessions whose end was posted, newest last: which timer and
+    /// when it ran out.
+    ended: VecDeque<(String, u64)>,
 }
 
 impl Default for Store {
@@ -317,7 +379,33 @@ impl Store {
             quiet: false,
             alarm: None,
             missed: None,
+            ended: VecDeque::new(),
         }
+    }
+
+    /// A timer, a Focus round or a break ran out: its toast is posted, as
+    /// `post` does. `None` when nothing is posted: the same end was told
+    /// before (by another page, or by this one again after a reload), or
+    /// it is told too long after it happened.
+    pub fn session_ended(&mut self, session: &Session, now_ms: u64) -> Option<Toast> {
+        let at = session.ended_at_ms;
+        // Too late, or from a clock ahead of this one.
+        if now_ms.saturating_sub(at) > ENDED_FRESH_MS || at.saturating_sub(now_ms) > SAME_END_MS {
+            return None;
+        }
+        if self
+            .ended
+            .iter()
+            .any(|(key, told)| *key == session.key && told.abs_diff(at) <= SAME_END_MS)
+        {
+            return None;
+        }
+        self.ended.push_back((session.key.clone(), at));
+        while self.ended.len() > ENDS_KEPT {
+            self.ended.pop_front();
+        }
+        let (source, title, body) = session_words(session.kind, session.minutes);
+        Some(self.post(source, &title, &body, Vec::new(), now_ms))
     }
 
     /// Posts one of Kaleo's own. It is listed at once. Its toast shows
@@ -1135,5 +1223,101 @@ mod tests {
         assert_eq!(store.ringing(&[]), Toast::Show(missed));
         // Dismissed: the timer's, which waited all along.
         assert_eq!(store.missed(&[]), Toast::Show(timer));
+    }
+
+    fn session(kind: SessionKind, key: &str, minutes: u32, ended_at_ms: u64) -> Session {
+        Session {
+            kind,
+            key: key.to_owned(),
+            minutes,
+            ended_at_ms,
+        }
+    }
+
+    #[test]
+    fn a_timer_that_runs_out_gets_one_toast_however_many_pages_tell_it() {
+        let mut store = Store::default();
+        let end = session(SessionKind::Timer, "quick", 4, NOW);
+        let toast = store.session_ended(&end, NOW + 30);
+        assert_eq!(toast.as_ref().and_then(shown), Some("Timer done"));
+        // The same end again, from another page or after a reload, and a
+        // second telling that puts it a second later.
+        assert_eq!(store.session_ended(&end, NOW + 400), None);
+        let again = session(SessionKind::Timer, "quick", 4, NOW + 1_000);
+        assert_eq!(store.session_ended(&again, NOW + 1_200), None);
+        assert_eq!(
+            store.list(Access::Denied, &[], NOW).groups[0].items.len(),
+            1
+        );
+        // The next end of the same timer is a new one.
+        let next = session(SessionKind::Timer, "quick", 4, NOW + 240_000);
+        assert!(store.session_ended(&next, NOW + 240_010).is_some());
+    }
+
+    #[test]
+    fn two_timers_that_end_together_each_get_theirs() {
+        let mut store = Store::default();
+        assert!(
+            store
+                .session_ended(&session(SessionKind::Focus, "focus:4", 25, NOW), NOW)
+                .is_some()
+        );
+        assert!(
+            store
+                .session_ended(&session(SessionKind::Focus, "focus:7", 25, NOW), NOW)
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn an_end_told_too_late_or_from_the_future_gets_no_toast() {
+        let mut store = Store::default();
+        let end = session(SessionKind::Focus, "focus:4", 25, NOW);
+        assert_eq!(store.session_ended(&end, NOW + ENDED_FRESH_MS + 1), None);
+        let ahead = session(SessionKind::Focus, "focus:4", 25, NOW + 10_000);
+        assert_eq!(store.session_ended(&ahead, NOW), None);
+        // Neither was remembered as posted: told in time, it is.
+        assert!(store.session_ended(&end, NOW + ENDED_FRESH_MS).is_some());
+    }
+
+    #[test]
+    fn a_session_that_ends_while_it_is_quiet_waits_in_the_list() {
+        let mut store = Store::default();
+        let _ = store.set_quiet(true);
+        let toast = store.session_ended(&session(SessionKind::Break, "focus:4", 5, NOW), NOW);
+        assert_eq!(toast, Some(Toast::Keep));
+        let list = store.list(Access::Denied, &[], NOW);
+        assert_eq!(list.groups[0].items[0].title, "Break over");
+        assert_eq!(list.groups[0].source, Some(Source::Focus));
+    }
+
+    #[test]
+    fn the_words_say_what_ran_out_and_for_how_long() {
+        assert_eq!(
+            session_words(SessionKind::Timer, 4),
+            (
+                Source::Timer,
+                "Timer done".to_owned(),
+                "4 min timer.".to_owned()
+            )
+        );
+        assert_eq!(
+            session_words(SessionKind::Focus, 25),
+            (
+                Source::Focus,
+                "Focus round done".to_owned(),
+                "25 min of focus. Time for a break.".to_owned()
+            )
+        );
+        assert_eq!(
+            session_words(SessionKind::Break, 5),
+            (
+                Source::Focus,
+                "Break over".to_owned(),
+                "5 min break. The next round starts when you press Start.".to_owned()
+            )
+        );
+        // A timer of under a minute still says a minute.
+        assert_eq!(session_words(SessionKind::Timer, 0).2, "1 min timer.");
     }
 }
