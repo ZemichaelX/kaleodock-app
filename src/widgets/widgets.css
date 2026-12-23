@@ -2059,6 +2059,7 @@
 }
 
 .kd-weather-wait {
+  white-space: normal;
   color: var(--kd-ink-secondary);
 }
 
