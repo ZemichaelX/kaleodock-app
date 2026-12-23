@@ -167,42 +167,34 @@ On this branch `app.rs` only logs the last two, and nothing calls the first two,
 
 ## The Notifications widget (Figma 332:37556)
 
-The notifications that wait, on the desktop and in the dock: S is the count and the first three apps, M the latest two and which apps the rest are from, L the latest four with Clear all and a line when Do Not Disturb holds alerts. The dock tile is the bell and the count.
+The notifications that wait, on the desktop and in the dock: S is the count and the first three apps, M the latest two and which apps the rest are from, L the latest four with Clear all and a line when Do Not Disturb holds alerts. The dock tile is the bell and the count. The dock is never covered and has no flyout for a widget, so a press on the tile reads Windows again; with access off, it opens Windows' page.
 
-- **It is not a live mirror.** Windows is read when a face comes into sight (Kaleo starts, the widget is added, the desktop is uncovered, the dock tile's flyout opens) and after Clear all. Never on a timer, never as notifications arrive: that is the live mirroring that waits for the signed installer. Between reads the widget shows what the last read found.
+- **It is not a live mirror.** Windows is read when a face comes into sight (Kaleo starts, the widget is added, the desktop is uncovered), when the dock tile is pressed, and after Clear all. Never on a timer, never as notifications arrive: that is the live mirroring that waits for the signed installer. Between reads the widget shows what the last read found.
 - **Kaleo's own show at once**, since they are ours: a change of them asks for the view again without a new read of Windows.
 - **Only with notification access on.** With it off, every size says "Windows notifications show here once access is on." with a button to Windows' own page. Kaleo never flips the switch. Kaleo's own are not listed then either; the bell's list has them.
 - **"7 new" is every notification that waits**: what Windows held at the last read plus Kaleo's own. It is what the lines and the "more" add up to in the design (four and "3 more", two and "5 more").
 - **Clear all** clears what the widget held when it was pressed, all of it and nothing else: the lines it lists and the ones it only counts, in Windows' Notification Center too (as Windows' own close button does, one by one). A notification that reached Windows after the widget's last read is not cleared unseen. Then Windows is read again.
 - **Times** are written the user's way: the time for one of today's, the day ("11 Dec") for an older one.
 - **Icons.** An app's own icon is read by Windows' id for the app (`aumid:` and its AppUserModelID), through the same reader the Quick launcher uses. An app without an id, or whose icon can't be read, shows the first letter of its name. Kaleo's own show their Kitset icon.
-- **Do Not Disturb** has an end to name ("until 22:00") only where Kaleo knows one. Today nothing gives one (`quiet_until_ms` is `None`), so the line reads "Do Not Disturb holds alerts". Smart moments' quiet hours can fill it once they are in.
+- **Do Not Disturb** has an end to name ("until 22:00") only where Kaleo knows one. Today nothing gives one (`quiet_until_ms` is `None`), so the line reads "Do not disturb holds alerts". Smart moments' quiet hours can fill it once they are in.
 - **Nothing is stored or logged.** What the last read found is held in memory (`HELD` in `src-tauri/src/notifications.rs`) and replaced by the next read. The log has counts only: `notifications: the widget was read access=… read=… count=…`.
 
 Where it is: the view and its rules in `crates/core/src/notifications.rs` (`WidgetView`, `Store::widget`); the read in `src-tauri/src/notifications.rs` (`widget(read)`); the faces in `src/notifications/NotificationsWidget.tsx` (`NotificationsWidget({ size, calendar, core })`), on the local widgets' sheet and parts; the dock's tile in `src/notifications/NotificationsTile.tsx` (`NotificationsTile({ core, frame })`, which imports none of the faces: the dock loads tiles only); what both ask of the core, and when, in `src/notifications/widgetCore.ts` (`NotificationsCore`, `useNotifications`).
 
-### The commands (shared files, as a "For the lead" commit on the branch)
+### The commands
 
 | Command or event | Arguments | Returns | Calls |
 |---|---|---|---|
 | `notifications_widget` (async, off the UI thread) | `read: bool` | `NotificationsView` | `notifications::widget(read)` |
 | `notifications_clear` (async, off the UI thread) | `keys: Vec<NotificationKey>` | | `notifications::dismiss(&keys)` |
 | `notifications_open_access` | | | `notifications::open_access()` |
-| event `NotificationsChanged` | | | `Told::Widget`, to every page that listens |
+| event `NotificationsChanged` | | | `Told::Widget`, to the desktop's page and the dock's |
 
-`NotificationsView` and `NotificationsRow` in the bindings have the shape of `WidgetView` and `WidgetRow` in `src/notifications/types.ts`. The three commands are granted to the widgets' window (`capabilities/widgets.json`).
+`NotificationsView` and `NotificationsRow` in the bindings have the shape of `WidgetView` and `WidgetRow` in `src/notifications/types.ts`. The three commands are granted to the widgets' window (`capabilities/widgets.json`); all but `notifications_clear` to the dock's.
 
-### What is left (lane 2)
+### How it is placed
 
-Nothing shows in the app until these are placed:
-
-| What | Where | Note |
-|---|---|---|
-| The widget's kind (`notifications`), its sizes (S, M, L), that it docks, its place in the library | the widgets' registry | Its name is "Notifications", its icon `bell`. |
-| The page's core | `src/ipc/core.ts` | `NotificationsCore`: `read(fresh)` is `notifications_widget`, `listen` the `NotificationsChanged` event, `clear(keys)` is `notifications_clear`, `openAccess` is `notifications_open_access`, `apps` the Quick launcher's icon reader (the rows' `appId` is already in its form). |
-| The dock's grant | `capabilities/dock.json` | `notifications_widget` for the tile; the flyout's window if it is another one. |
-| `pnpm kitset` | after the dock imports `NotificationsTile` | The bell is in the later icon set today; the dock is start-up code. |
-| Sample data for the preview, and the tests that list every kind | lane 2's | |
+It is the kind `notifications` among the local widgets (`src/widgets/local/registry.tsx`, its tile through `tiles.tsx`), in the library under News. The page's core is `NotificationsCore` in `src/ipc/core.ts`. Only the desktop's page may clear; the dock's reads the widget and opens Windows' page.
 
 ## A toast when a timer or a Focus session runs out
 

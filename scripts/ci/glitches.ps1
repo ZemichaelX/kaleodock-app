@@ -251,8 +251,19 @@ function Watch-Dock([string]$Scenario, [scriptblock]$Act, [int]$AfterMs = 400) {
 # only darkens. Judged at rest, the pointer away, right after a start.
 $script:backdropColour = [Drawing.Color]::FromArgb(0xD8, 0xD4, 0xCC)
 function Test-Corners([string]$Scenario) {
-    $glass = Get-DockGlassRect
-    if (-not $glass) { $found.Add([pscustomobject]@{ Kind = 'corner'; Scenario = $Scenario; What = 'no glass to look at' }); return }
+    # The glass is found through the page's accessibility tree, which can
+    # miss it for a moment: one look found none on f591cbd7's run, and was
+    # counted as a pale bar without a word. It looks again for up to 2 s;
+    # still none is a finding of its own, and says so.
+    $glass = $null
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    while (-not ($glass = Get-DockGlassRect) -and $clock.ElapsedMilliseconds -lt 2000) { Start-Sleep -Milliseconds 100 }
+    if (-not $glass) {
+        $found.Add([pscustomobject]@{ Kind = 'corner'; Scenario = $Scenario; What = 'no glass to look at' })
+        Note "  - corner in $Scenario`: no glass to look at (the dock's glass is not in its accessibility tree after 2 s)"
+        return
+    }
+    if ($clock.ElapsedMilliseconds -ge 100) { Note "  - corner in $Scenario`: the glass was found after $($clock.ElapsedMilliseconds) ms" }
     $r = 24 * $script:scale
     $left = $script:frame.Left; $top = $script:frame.Top
     $width = $script:frame.Right - $left
@@ -965,6 +976,9 @@ try {
         # Settings are read at start: quit, write a large dock with more
         # pinned apps than fit beside the full tiles, start again.
         Stop-Dock (Join-Path $BenchDir 'kaleo-dock-bench.exe') $run.Process
+        # The settings from before, File Explorer's pin and all, for the
+        # scenarios after this one.
+        $script:settingsBefore = Get-Content (Join-Path $script:DataDir 'settings.json') -Raw -ErrorAction SilentlyContinue
         $pins = @('cmd', 'notepad', 'charmap', 'mspaint', 'write', 'calc', 'mstsc', 'msinfo32', 'taskmgr', 'osk', 'magnify', 'dxdiag', 'perfmon', 'resmon', 'winver', 'cleanmgr', 'control', 'sndvol') |
             ForEach-Object { Join-Path $env:SystemRoot "System32\$_.exe" } | Where-Object { Test-Path $_ }
         Write-Settings 'l' $pins
@@ -995,6 +1009,11 @@ try {
         Note ''
         Note "### $Name, the top corners of every surface"
         Stop-Dock (Join-Path $BenchDir 'kaleo-dock-bench.exe') $run.Process
+        # The tiles scenario pinned 17 test apps in place of the taskbar's
+        # pins; the menu's corners are judged on File Explorer's menu.
+        if ($script:settingsBefore) {
+            Set-Content -Path (Join-Path $script:DataDir 'settings.json') -Value $script:settingsBefore -Encoding utf8NoBOM -NoNewline
+        }
         $at = Get-LogLength
         $run = Start-Watched
         $script:frame = Get-DockWindowFrame

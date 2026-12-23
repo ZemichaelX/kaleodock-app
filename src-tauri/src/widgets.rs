@@ -18,11 +18,16 @@
 //! IPC commands and menu choices), so the state is thread-local.
 
 use std::cell::RefCell;
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 use kaleo_core::appbar::Rect;
 use kaleo_core::cover::Rest;
 use kaleo_core::recycle::Change;
-use kaleo_core::widgets::{Added, FAR_ABOVE, Placing, WidgetKind, WidgetLayout, WidgetSize};
+use kaleo_core::scenes::{Changes, SceneId};
+use kaleo_core::settings::Settings;
+use kaleo_core::widgets::{
+    Added, PlacedWidget, Placing, WidgetKind, WidgetLayout, WidgetSize, wanted,
+};
 use kaleo_core::win::cover::CoverWatch;
 use kaleo_core::win::{clock, desktop_layer, popup};
 use tauri::{AppHandle, Manager};
@@ -46,6 +51,14 @@ struct State {
     /// As it is saved, with what this build holds back and what waits for
     /// room: changes and saves go by it, drawing by `layout.shown()`.
     layout: WidgetLayout,
+    /// The Scene `layout` is of; `None` for the Desktop.
+    scene: Option<SceneId>,
+    /// The widgets put away with the Desktop and the other Scenes
+    /// (`crate::scenes`): not removed, so what they keep stays and those
+    /// that ring or remind still do.
+    away: Vec<PlacedWidget>,
+    /// What was changed here and isn't in the file yet.
+    changes: Changes<WidgetLayout>,
     /// The work area in physical pixels, and its scale.
     area: Option<(Rect, f64)>,
     hwnd: Option<HWND>,
@@ -60,10 +73,29 @@ struct State {
     watch: u32,
     dragging: bool,
     calendar: Option<CalendarView>,
+    /// The kinds the user removed one of in this run.
+    removed: Vec<WidgetKind>,
 }
 
 thread_local! {
     static STATE: RefCell<State> = RefCell::new(State::default());
+}
+
+/// The number of the last change to the widgets that is in the file.
+static SAVED: AtomicU64 = AtomicU64::new(0);
+
+/// The highest number given to a widget, whatever Scene it is in: widgets
+/// are added here and, with a Scene's first time, by the settings' writer,
+/// each before the other's are saved.
+static HIGHEST: AtomicU32 = AtomicU32::new(0);
+
+/// Takes `many` numbers for new widgets, above `known` and every number
+/// given so far. Returns the one below them. Any thread.
+pub fn take_numbers(known: u32, many: u32) -> u32 {
+    let taken = HIGHEST.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |highest| {
+        Some(highest.max(known).saturating_add(many))
+    });
+    taken.unwrap_or_else(|highest| highest).max(known)
 }
 
 fn with<T>(work: impl FnOnce(&mut State) -> T) -> Option<T> {
@@ -74,23 +106,82 @@ fn with<T>(work: impl FnOnce(&mut State) -> T) -> Option<T> {
 pub fn start(app: &AppHandle, layout: WidgetLayout) {
     let held = layout.held().len();
     info!(widgets = layout.items.len() - held, held, "widgets: loaded");
+    let away = crate::scenes::away();
     let alarms = layout
         .items
         .iter()
+        .chain(&away)
         .filter(|item| item.kind == WidgetKind::Alarm);
     if crate::settings_write::is_shut() {
         crate::local::ring::leave_kept();
     }
     let known = !crate::settings_write::not_all_known();
     crate::local::ring::start(app, known.then(|| alarms.map(|item| item.id).collect()));
+    let out = layout.items.iter().chain(&away).map(|item| item.id);
+    take_numbers(out.max().unwrap_or_default().max(layout.above), 0);
+    take_numbers(crate::settings_write::unseen(), 0);
     with(|state| {
         state.app = Some(app.clone());
         state.layout = layout;
+        state.scene = crate::scenes::on();
+        state.away = away;
         if state.layout.tidy() {
-            save(&state.layout);
+            save(state);
         }
         state.calendar = Some(read_calendar());
     });
+}
+
+/// A Scene's widgets, or the Desktop's, as the settings file has them.
+pub struct FromFile {
+    pub scene: Option<SceneId>,
+    pub layout: WidgetLayout,
+    /// What is put away, with what it is of.
+    pub away: Vec<(Option<SceneId>, WidgetLayout)>,
+    /// The last change made here that is in it.
+    pub saved: u64,
+}
+
+impl FromFile {
+    /// On the settings writer's thread, so [`SAVED`] is what the file has.
+    pub fn new(settings: &Settings) -> Self {
+        Self {
+            scene: settings.scenes.on,
+            layout: settings.widgets.clone(),
+            away: settings.scenes.put_away_widgets(),
+            saved: SAVED.load(Ordering::SeqCst),
+        }
+    }
+}
+
+/// Another Scene is on, or the Desktop is back: its widgets take the place
+/// of the ones out. A change made here since the file was written is newer
+/// than what it says.
+pub fn show_scene(file: FromFile) {
+    with(|state| {
+        state.scene = file.scene;
+        state.layout = state.changes.newest(file.scene, file.saved, file.layout);
+        state.away = file
+            .away
+            .into_iter()
+            .flat_map(|(scene, layout)| state.changes.newest(scene, file.saved, layout).items)
+            .collect();
+        state.dragging = false;
+        let tidied = state.layout.tidy();
+        // The screen may have changed since they were last out.
+        let arranged = state
+            .area
+            .is_some_and(|(area, scale)| state.layout.arrange(dip_size(area, scale)));
+        if tidied || arranged {
+            save(state);
+        }
+    });
+    refresh();
+}
+
+/// The work area in DIP, once the dock is placed.
+pub fn area() -> Option<(i32, i32)> {
+    with(|state| state.area.map(|(area, scale)| dip_size(area, scale))).flatten()
 }
 
 /// The work area, where the widgets go, may have changed (the dock's band,
@@ -106,7 +197,7 @@ pub fn area_changed(area: Rect, scale: f64) {
         }
         let waited = state.layout.waiting.len();
         if state.layout.arrange(dip_size(area, scale)) {
-            save(&state.layout);
+            save(state);
         }
         if state.layout.waiting.len() > waited {
             log_waiting();
@@ -152,6 +243,7 @@ pub fn view() -> Option<WidgetsView> {
     with(|state| {
         WidgetsView::new(
             &state.layout,
+            &state.away,
             state.calendar.clone().unwrap_or_else(read_calendar),
             !crate::settings_write::not_all_known(),
         )
@@ -169,9 +261,14 @@ pub fn waits(kind: WidgetKind) -> bool {
 }
 
 /// Whether a widget of `kind` was added and not removed since. One that waits
-/// for room counts too: what it does goes on, and what it kept stays.
+/// for room or is put away with another Scene counts too: what it does goes
+/// on, and what it kept stays.
 fn out(kind: WidgetKind) -> bool {
-    with(|state| state.layout.items.iter().any(|item| item.kind == kind)).unwrap_or(false)
+    with(|state| {
+        let mut added = state.layout.items.iter().chain(&state.away);
+        added.any(|item| item.kind == kind)
+    })
+    .unwrap_or(false)
 }
 
 /// Puts a new widget of `kind` on the desktop, at M.
@@ -213,15 +310,11 @@ pub fn add_to_dock(kind: WidgetKind) -> bool {
 pub fn add_sized(kind: WidgetKind, size: WidgetSize) -> Option<Added> {
     let added = with(|state| {
         let (area, scale) = state.area?;
-        let above = if crate::settings_write::not_all_known() {
-            FAR_ABOVE
-        } else {
-            0
-        };
-        let added = state
-            .layout
-            .add_above(above, kind, size, dip_size(area, scale));
-        save(&state.layout);
+        let known = state.layout.items.iter().map(|item| item.id).max();
+        let known = known.unwrap_or_default().max(state.layout.above);
+        state.layout.above = take_numbers(known, 1);
+        let added = state.layout.add(kind, size, dip_size(area, scale));
+        save(state);
         Some(added)
     })
     .flatten();
@@ -243,7 +336,7 @@ pub fn place_waiting(id: u32, size: WidgetSize) -> Placing {
         let (area, scale) = state.area?;
         let answer = state.layout.place_waiting(id, size, dip_size(area, scale));
         if answer == Placing::Placed {
-            save(&state.layout);
+            save(state);
         }
         Some(answer)
     })
@@ -269,7 +362,7 @@ fn settle_and_save(state: &mut State) {
     {
         info!("widgets: one waiting found room");
     }
-    save(&state.layout);
+    save(state);
 }
 
 pub fn move_widget(id: u32, x: i32, y: i32) {
@@ -318,8 +411,15 @@ fn resize(id: u32, size: WidgetSize) {
 /// does.
 pub fn remove(id: u32) {
     let removed = with(|state| {
+        let kind = state
+            .layout
+            .items
+            .iter()
+            .find(|item| item.id == id)
+            .map(|item| item.kind);
         let removed = state.layout.remove(id);
         if removed {
+            state.removed.extend(kind);
             settle_and_save(state);
         }
         removed
@@ -328,9 +428,14 @@ pub fn remove(id: u32) {
     if removed {
         info!(id, "widgets: removed");
         crate::local::forget(id);
-        // Only removing the last one stops it: one that waits for room
-        // goes on.
-        if !with(|state| state.layout.works(WidgetKind::KeepAwake)).unwrap_or(false) {
+        crate::settings_write::never_again(id);
+        // Only removing the last one stops it: one that waits for room or
+        // is put away goes on.
+        let works = with(|state| {
+            let away = |item: &PlacedWidget| item.kind == WidgetKind::KeepAwake;
+            state.layout.works(WidgetKind::KeepAwake) || state.away.iter().any(away)
+        });
+        if !works.unwrap_or(false) {
             crate::keep_awake::stop("its widget was removed");
         }
         refresh();
@@ -392,7 +497,7 @@ fn set_docked(id: u32, docked: bool) {
             state.layout.unpin(id)
         };
         if changed {
-            save(&state.layout);
+            save(state);
         }
         changed
     })
@@ -403,9 +508,18 @@ fn set_docked(id: u32, docked: bool) {
     }
 }
 
-fn save(layout: &WidgetLayout) {
-    let layout = layout.clone();
-    crate::settings_write::change("widgets", move |settings| settings.widgets = layout);
+fn save(state: &mut State) {
+    let (scene, layout) = (state.scene, state.layout.clone());
+    let number = state.changes.made(scene, &layout);
+    crate::settings_write::change_then(
+        "widgets",
+        move |settings| settings.save_widgets(scene, layout),
+        move |saved| {
+            if saved.is_ok() {
+                SAVED.store(number, Ordering::SeqCst);
+            }
+        },
+    );
 }
 
 /// The work area's size in DIP.
@@ -430,7 +544,9 @@ fn refresh() {
         (
             state.app.clone(),
             // The page of one that waits still does its work (Desktop.tsx).
-            state.layout.shown().items.is_empty() && state.layout.waiting_items().is_empty(),
+            state.layout.shown().items.is_empty()
+                && state.layout.waiting_items().is_empty()
+                && !state.away.iter().any(|item| item.kind.works_unseen()),
             state.hwnd,
             state.area,
         )
@@ -650,6 +766,41 @@ fn clip() {
     }
 }
 
+/// Starts what the widgets that are out need, and ends the rest: what is
+/// kept for it (the games' times, the screen time) goes with its last
+/// widget. Not while the user may have one this run doesn't know of, unless
+/// they removed one of the kind.
+fn tell_wanted(app: &AppHandle) {
+    use crate::local::{claude, clips, exports, games, git, played, reference, ruler, usage};
+    let known = !crate::settings_write::not_all_known();
+    let removed = with(|state| state.removed.clone()).unwrap_or_default();
+    let tell = |kinds: &[WidgetKind], hear: &dyn Fn(bool)| {
+        if let Some(yes) = wanted(kinds, out, known, &removed) {
+            hear(yes);
+        }
+    };
+    tell(&[WidgetKind::RecentlyPlayed], &played::wanted);
+    let games = [WidgetKind::GameLibrary, WidgetKind::SessionTimer];
+    tell(&games, &games::wanted);
+    let times = [WidgetKind::ScreenTime, WidgetKind::QuickLauncher];
+    tell(&times, &usage::wanted);
+    tell(&[WidgetKind::ClaudeCode], &claude::wanted);
+    tell(&[WidgetKind::GitBranch], &git::wanted);
+    let clipboard = [WidgetKind::ClipboardHistory];
+    tell(&clipboard, &|yes| clips::wanted(app, yes));
+    let exporting = [WidgetKind::ExportProgress];
+    tell(&exporting, &|yes| exports::wanted(app, yes));
+    tell(&[WidgetKind::Ruler], &ruler::wanted);
+    let picture = [WidgetKind::ReferenceImage];
+    tell(&picture, &|yes| reference::wanted(app, yes));
+    // The bell's list copies what Windows held for the widget only while
+    // one is out; with the last one gone, what was held is dropped.
+    tell(
+        &[WidgetKind::Notifications],
+        &crate::notifications::widget_wanted,
+    );
+}
+
 fn publish() {
     let Some(app) = with(|state| state.app.clone()).flatten() else {
         return;
@@ -674,15 +825,7 @@ fn publish() {
         crate::calendar::For::Widgets,
         with(|state| crate::calendar::shown_by(&state.layout.items)).unwrap_or(false),
     );
-    crate::local::played::wanted(out(WidgetKind::RecentlyPlayed));
-    crate::local::games::wanted(out(WidgetKind::GameLibrary) || out(WidgetKind::SessionTimer));
-    crate::local::usage::wanted(out(WidgetKind::ScreenTime) || out(WidgetKind::QuickLauncher));
-    crate::local::claude::wanted(out(WidgetKind::ClaudeCode));
-    crate::local::git::wanted(out(WidgetKind::GitBranch));
-    crate::local::clips::wanted(&app, out(WidgetKind::ClipboardHistory));
-    crate::local::exports::wanted(&app, out(WidgetKind::ExportProgress));
-    crate::local::ruler::wanted(out(WidgetKind::Ruler));
-    crate::local::reference::wanted(&app, out(WidgetKind::ReferenceImage));
+    tell_wanted(&app);
     // The dock draws the pinned widgets' tiles.
     if let Err(err) = WidgetsChanged(view.clone()).emit_to(&app, crate::dock::LABEL) {
         warn!(%err, "widgets: the dock was not told");

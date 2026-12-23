@@ -74,6 +74,7 @@ const KINDS: Record<LocalKind, true> = {
   referenceImage: true,
   exportProgress: true,
   micLevel: true,
+  notifications: true,
   fileShelf: true,
 };
 

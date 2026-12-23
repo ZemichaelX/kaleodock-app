@@ -110,27 +110,42 @@ pub struct StartApp {
     pub exe: Option<PathBuf>,
 }
 
+impl StartApp {
+    /// A pin for it.
+    pub fn pin(self) -> PinnedApp {
+        PinnedApp::listed(self.name, self.app_id, self.exe)
+    }
+}
+
 /// Every app the Start menu lists (`shell:AppsFolder`), in the folder's
 /// order. Needs COM on the calling thread; takes the shell some
 /// milliseconds per hundred apps.
 pub fn start_apps() -> Vec<StartApp> {
+    list_start_apps().0
+}
+
+/// As [`start_apps`], and whether that is all of them: false when Windows
+/// failed before the end.
+pub fn list_start_apps() -> (Vec<StartApp>, bool) {
     let mut apps = Vec::new();
     let Ok(folder) = parse_item::<IShellItem>("shell:AppsFolder") else {
-        return apps;
+        return (apps, false);
     };
     // SAFETY: plain COM call on a valid item.
     let Ok(items) = (unsafe { folder.BindToHandler::<_, IEnumShellItems>(None, &BHID_EnumItems) })
     else {
-        return apps;
+        return (apps, false);
     };
     loop {
         let mut batch = [None];
         let mut fetched = 0u32;
         // SAFETY: `batch` and `fetched` are valid out-buffers.
-        if unsafe { items.Next(&mut batch, Some(&raw mut fetched)) }.is_err() || fetched == 0 {
-            break;
+        if unsafe { items.Next(&mut batch, Some(&raw mut fetched)) }.is_err() {
+            return (apps, false);
         }
-        let Some(item) = batch[0].take() else { break };
+        let Some(item) = batch[0].take().filter(|_| fetched > 0) else {
+            return (apps, true);
+        };
         let Some(name) = display_name(&item, SIGDN_NORMALDISPLAY) else {
             continue;
         };
@@ -145,7 +160,6 @@ pub fn start_apps() -> Vec<StartApp> {
             .map(PathBuf::from);
         apps.push(StartApp { name, app_id, exe });
     }
-    apps
 }
 
 /// Shows `path` selected in a File Explorer window ("Open file location").

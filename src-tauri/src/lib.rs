@@ -6,6 +6,7 @@
 #![cfg_attr(not(windows), allow(dead_code))]
 
 mod diagnostics;
+mod glass;
 mod ipc;
 mod local;
 mod logging;
@@ -65,6 +66,7 @@ mod privacy;
 mod quiet;
 #[cfg(windows)]
 mod recycle;
+mod scenes;
 #[cfg(windows)]
 mod search;
 mod settings_window;
