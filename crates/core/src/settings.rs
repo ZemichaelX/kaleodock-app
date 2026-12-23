@@ -22,7 +22,7 @@ use crate::widgets::WidgetLayout;
 
 /// Current settings format. Bump it and add a step to [`migrate`] when the
 /// shape changes.
-pub const SETTINGS_VERSION: u32 = 13;
+pub const SETTINGS_VERSION: u32 = 14;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -341,8 +341,8 @@ pub fn migrate(mut doc: Value) -> Result<(Settings, u32), SettingsError> {
         obj.entry("updates")
             .or_insert_with(|| serde_json::json!({ "check": true }));
     }
-    if from < 13 {
-        // v13 has Scenes: the user's own Desktop, to start.
+    if from < 14 {
+        // v13 is the glass (lane 2). v14 has Scenes: the user's own Desktop, to start.
         let scenes = serde_json::to_value(ScenesSettings::default())
             .map_err(|err| SettingsError::Invalid(err.to_string()))?;
         obj.entry("scenes").or_insert(scenes);
@@ -934,7 +934,7 @@ mod tests {
         let (_dir, store) = store()?;
         std::fs::write(
             store.path(),
-            br#"{"version":13,"taskbar":{"mode":"full"},"dock":{"size":"m","reserveSpace":true,
+            br#"{"version":14,"taskbar":{"mode":"full"},"dock":{"size":"m","reserveSpace":true,
                 "clockSeconds":false,"trayOrder":["sound","bluetooth","sound","clock"],
                 "hide":"never"},
                 "apps":{"pinned":[],"importedTaskbarPins":true},"trayIcons":{},
