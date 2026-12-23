@@ -822,6 +822,54 @@ function Test-Frozen($Set, $Point) {
     }
 }
 
+# What Windows itself reported of windows on the desktop, which the
+# backdrop keeps beside its mouse log (backdrop.ps1): one line an event,
+# with Windows' own time for it in ms ("tick"), the kind, the window's
+# class and its process. The mouse's lines are in it too, on the same
+# clock. Read-only here: nothing is judged by it.
+function Get-WindowLog {
+    $file = "$eventLog.windows"
+    for ($try = 0; $try -lt 50; $try++) {
+        if (-not (Test-Path $file)) { return @() }
+        try { return @(Get-Content $file -ErrorAction Stop) } catch { Start-Sleep -Milliseconds 5 }
+    }
+    return @()
+}
+
+# Prints what Windows reported from 200 ms before this try's press to
+# 200 ms after its release. `$Before` is how many lines the window log had
+# before the try. Times are in ms from the press, by Windows' clock for
+# both; ">" marks what falls from the press to the release.
+function Show-WindowEvents([int]$Before, [string]$Title) {
+    $all = Get-WindowLog
+    $new = if ($all.Count -gt $Before) { @($all[$Before..($all.Count - 1)]) } else { @() }
+    $down = @($new | Where-Object { $_ -match ' mouse down L ' }) | Select-Object -First 1
+    $up = @($new | Where-Object { $_ -match ' mouse up L ' }) | Select-Object -First 1
+    if (-not $down -or -not $up) {
+        Write-Host "  ${Title}: the window log has no press and release for this try ($($new.Count) new lines)"
+        return
+    }
+    $from = [int64]("$down" -replace '^tick=(\d+) .*$', '$1')
+    $to = [int64]("$up" -replace '^tick=(\d+) .*$', '$1')
+    $shown = @()
+    # The try's own stretch of the log, and a little before it.
+    $start = [math]::Max(0, $Before - 4000)
+    foreach ($line in $all[$start..($all.Count - 1)]) {
+        if ("$line" -match '^tick=(\d+) noted=(\S+) (.*)$') {
+            $at = [int64]$Matches[1]
+            if ($at -ge $from - 200 -and $at -le $to + 200) {
+                $shown += ('      {0} {1,5} ms  {2}  (noted {3})' -f $(if ($at -ge $from -and $at -le $to) { '>' } else { ' ' }), ($at - $from), $Matches[3], $Matches[2])
+            }
+        }
+    }
+    Write-Host "  ${Title}. What Windows reported of windows, 200 ms either side; the press is at 0 and the release at $($to - $from) ms by Windows' clock, and `">`" marks what falls between them:"
+    if ($shown.Count -gt 400) {
+        Write-Host "      ... ($($shown.Count - 400) lines left out from the middle)"
+        $shown = @($shown[0..199]) + @($shown[-200..-1])
+    }
+    $shown | ForEach-Object { Write-Host $_ }
+}
+
 # A recycle: every page leaves and loads again, in well under a second.
 # While the Island's page is gone the Island draws nothing and is hidden,
 # so a press where its surface was lands behind. The press is judged only
@@ -860,6 +908,7 @@ function Test-Gone($Compact) {
         $script:checkOffset = $offset
         $before = (Get-Events).Count
         $hidden = $false; $gone = $false; $said = ''; $new = $null; $ms = -1
+        $windowsBefore = (Get-WindowLog).Count
         # When the press was sent and when its release was seen at the
         # window behind, by this PC's clock, which is the app's log's too.
         $pressedAt = $null; $releasedBy = $null
@@ -937,6 +986,14 @@ function Test-Gone($Compact) {
             if ($timed.Count -gt 120) { $timed = @("      ... ($($timed.Count - 120) earlier lines left out)") + @($timed[-120..-1]) }
             Write-Host "  page gone: try $try at $($script:percent)%: the window behind got [$($lines -join ', ')]; $times. The app's lines, by their time from the press:"
             $timed | ForEach-Object { Write-Host $_ }
+            # What Windows reported of windows around the press: for every
+            # try that got a move, and for the first one of the run that
+            # did not, to read against it.
+            $withMove = @($lines | Where-Object { $_ -match '^drag ' }).Count -gt 0
+            if ($withMove -or -not $script:cleanGoneShown) {
+                if (-not $withMove) { $script:cleanGoneShown = $true }
+                Show-WindowEvents $windowsBefore "page gone: try $try at $($script:percent)%, $(if ($withMove) { 'which got a move' } else { 'which got no move (shown once, for comparison)' })"
+            }
         }
         if (-not $hidden) {
             $problems = @('the recycle never hid the Island')
@@ -1120,6 +1177,9 @@ $dock = Join-Path $BenchDir 'kaleo-dock-bench.exe'
 $calendar = Join-Path $script:DataDir 'calendar.json'
 $unapplied = 0
 $script:loweredNotJudged = $false
+# Page gone: whether a try that got no move has had Windows' own report of
+# windows printed yet (once a run, to read a try with a move against).
+$script:cleanGoneShown = $false
 try {
     Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
     $installed = Find-InstalledDock
@@ -1594,7 +1654,15 @@ try {
     Note "Stopped: $($_.Exception.Message)"
 } finally {
     # A process on its way out has no path any more: it is left to end.
-    Get-Process kaleo-dock, kaleo-dock-bench -ErrorAction SilentlyContinue | Where-Object { $_.Path } | ForEach-Object { Start-Process -FilePath $_.Path -ArgumentList '--quit' -Wait }
+    # The path is read once: a process can lose it between two looks (it
+    # did, and that ended a step with an error where its verdict belongs).
+    Get-Process kaleo-dock, kaleo-dock-bench -ErrorAction SilentlyContinue | ForEach-Object {
+        $path = $null
+        try { $path = $_.Path } catch { $path = $null }
+        if ($path) {
+            try { Start-Process -FilePath $path -ArgumentList '--quit' -Wait } catch { Write-Host "a dock on its way out was left to end: $($_.Exception.Message)" }
+        }
+    }
     Set-DisplayScale 100
     if ($script:animationsWere -eq 0) { [void][KaleoCi.Native]::SpiSet(0x1043, 0, [IntPtr]::Zero, 3) }
     if ($Gap) { Remove-Item $calendar -ErrorAction SilentlyContinue }

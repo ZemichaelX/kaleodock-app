@@ -12,6 +12,15 @@
 # x,y" when it loses it, "inactive x,y" when the window stops being the
 # one in front. With -TextLog, an empty text box has the keyboard and its
 # text, as it is after each change, is written to that file.
+#
+# With -EventLog it also keeps a second file beside it, "<EventLog>.windows":
+# what Windows itself reports of windows on the desktop (made, destroyed,
+# shown, hidden, moved, reordered, cloaked; the mouse taken and given back;
+# the window in front changed), each with Windows' own time for it in ms,
+# the window's class, and the process it belongs to. No window's title is
+# read. The mouse's lines are in it too, with Windows' time for each. It is
+# for reading what changed on the desktop while a button was held; nothing
+# is judged by it.
 param(
     [Parameter(Mandatory)] [string]$Color,
     [int]$SplitX = -1,
@@ -27,6 +36,129 @@ if ($ClickLog -or $EventLog) {
 }
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
+if ($EventLog) {
+    Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+
+namespace KaleoBackdrop {
+    // What Windows reports of windows on the desktop, as it happens: kept
+    // in memory and written out by Flush, which the form's timer calls.
+    // The listener runs on the form's own thread (an out-of-context
+    // WinEvent hook needs its message loop), so a line may be noted late;
+    // its "tick" is Windows' own time for the event, in ms, the same
+    // clock a mouse message's time is on.
+    public static class Watch {
+        delegate void WinEventProc(IntPtr hook, uint kind, IntPtr hwnd, int idObject, int idChild, uint thread, uint time);
+
+        [DllImport("user32.dll")] static extern IntPtr SetWinEventHook(uint min, uint max, IntPtr module, WinEventProc proc, uint process, uint thread, uint flags);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr hwnd, StringBuilder name, int max);
+        [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint process);
+        [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
+        [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
+        [DllImport("user32.dll")] static extern int GetMessageTime();
+
+        static readonly object Gate = new object();
+        static readonly List<string> Lines = new List<string>();
+        static readonly Dictionary<IntPtr, string> Known = new Dictionary<IntPtr, string>();
+        static readonly Dictionary<uint, string> Names = new Dictionary<uint, string>();
+        static readonly List<WinEventProc> Keep = new List<WinEventProc>();
+        static string file;
+
+        static string KindOf(uint kind) {
+            switch (kind) {
+                case 0x0003: return "foreground";
+                case 0x0008: return "capture-start";
+                case 0x0009: return "capture-end";
+                case 0x8000: return "create";
+                case 0x8001: return "destroy";
+                case 0x8002: return "show";
+                case 0x8003: return "hide";
+                case 0x8004: return "reorder";
+                case 0x8005: return "focus";
+                case 0x800A: return "state";
+                case 0x800B: return "location";
+                case 0x8017: return "cloaked";
+                case 0x8018: return "uncloaked";
+                default: return null;
+            }
+        }
+
+        static string ClassOf(IntPtr hwnd) {
+            var name = new StringBuilder(128);
+            return GetClassName(hwnd, name, name.Capacity) > 0 ? name.ToString() : "";
+        }
+
+        // The window's class, its process and its top-level window's
+        // class; remembered, since a destroyed window can't be asked.
+        static string Describe(IntPtr hwnd) {
+            string cls = ClassOf(hwnd);
+            if (cls.Length == 0) {
+                string was;
+                return Known.TryGetValue(hwnd, out was) ? was + " gone=1" : "class=? pid=? process=? top=?";
+            }
+            uint pid;
+            GetWindowThreadProcessId(hwnd, out pid);
+            string process;
+            if (!Names.TryGetValue(pid, out process)) {
+                try { process = Process.GetProcessById((int)pid).ProcessName; } catch { process = "?"; }
+                Names[pid] = process;
+            }
+            IntPtr top = GetAncestor(hwnd, 2);
+            string said = "class=" + cls + " pid=" + pid + " process=" + process + " top=" + (top == hwnd ? "self" : ClassOf(top));
+            Known[hwnd] = said;
+            return said + " visible=" + (IsWindowVisible(hwnd) ? 1 : 0);
+        }
+
+        static void Heard(IntPtr hook, uint kind, IntPtr hwnd, int idObject, int idChild, uint thread, uint time) {
+            // Nothing here may stop the window that the tests press on.
+            try {
+                string name = KindOf(kind);
+                // The window itself only (not its parts, the caret or the
+                // pointer), except where the event has no window of its own.
+                if (name == null || (kind >= 0x8000 && idObject != 0)) return;
+                string line = "tick=" + time + " noted=" + DateTime.UtcNow.ToString("HH:mm:ss.fffffff") + " " + name + " hwnd=0x" + hwnd.ToInt64().ToString("X") + " " + (hwnd == IntPtr.Zero ? "class=- pid=- process=- top=-" : Describe(hwnd));
+                lock (Gate) { Lines.Add(line); }
+            } catch { }
+        }
+
+        public static void Start(string path) {
+            file = path;
+            File.WriteAllText(path, "");
+            // WINEVENT_OUTOFCONTEXT, and not this process's own windows.
+            foreach (var range in new[] { new uint[] { 0x0003, 0x0009 }, new uint[] { 0x8000, 0x800B }, new uint[] { 0x8017, 0x8018 } }) {
+                WinEventProc proc = Heard;
+                Keep.Add(proc);
+                SetWinEventHook(range[0], range[1], IntPtr.Zero, proc, 0, 0, 0);
+            }
+        }
+
+        // One of the mouse's lines, with Windows' time for the message
+        // being handled now.
+        public static void Mouse(string what) {
+            try {
+                string line = "tick=" + unchecked((uint)GetMessageTime()) + " noted=" + DateTime.UtcNow.ToString("HH:mm:ss.fffffff") + " mouse " + what;
+                lock (Gate) { Lines.Add(line); }
+            } catch { }
+        }
+
+        public static void Flush() {
+            string[] now;
+            lock (Gate) {
+                if (Lines.Count == 0) return;
+                now = Lines.ToArray();
+                Lines.Clear();
+            }
+            try { File.AppendAllLines(file, now); } catch { }
+        }
+    }
+}
+'@
+}
 $form = New-Object Windows.Forms.Form
 $form.Text = 'Kaleo CI backdrop'
 $form.FormBorderStyle = 'None'
@@ -51,8 +183,16 @@ if ($EventLog) {
     $note = {
         param([string]$What)
         $at = [Windows.Forms.Control]::MousePosition
+        # Windows' time for this message first, before the slower write.
+        if ($What -notmatch '^(focus|blur|inactive)') { [KaleoBackdrop.Watch]::Mouse("$What $($at.X),$($at.Y)") }
         Add-Content -Path $EventLog -Value "$What $($at.X),$($at.Y)"
     }.GetNewClosure()
+    # What Windows reports of windows, beside the mouse's own log.
+    [KaleoBackdrop.Watch]::Start("$EventLog.windows")
+    $flush = New-Object Windows.Forms.Timer
+    $flush.Interval = 200
+    $flush.Add_Tick({ [KaleoBackdrop.Watch]::Flush() })
+    $flush.Start()
     $form.Add_MouseDown({ param($control, $e) & $note "down $(& $button $e.Button) $($e.Clicks)" }.GetNewClosure())
     $form.Add_MouseUp({ param($control, $e) & $note "up $(& $button $e.Button)" }.GetNewClosure())
     $form.Add_MouseDoubleClick({ param($control, $e) & $note "double $(& $button $e.Button)" }.GetNewClosure())
