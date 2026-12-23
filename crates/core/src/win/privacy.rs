@@ -23,7 +23,10 @@ use windows::Win32::System::Threading::{CreateEventW, INFINITE, SetEvent, WaitFo
 use windows::core::{HSTRING, PCWSTR, PWSTR, w};
 
 use super::apps::shell::{StartApp, start_apps};
-use crate::privacy::{Record, Sensor, package_label, program_label, program_path};
+use crate::privacy::{
+    Record, Sensor, looks_older, package_label, package_runs, program_label, program_path,
+    program_runs,
+};
 
 /// Where Windows keeps who used what, under the user's own hive.
 const STORE: &str =
@@ -166,10 +169,31 @@ impl Names {
     }
 }
 
-/// Every app that uses a sensor right now. Needs COM on the calling
-/// thread the first time a Store app is named.
-pub fn read(names: &mut Names) -> Vec<Record> {
+/// The programs that run now, by path, looked at only when a record
+/// needs it and at most once a read.
+#[derive(Default)]
+struct Running(Option<Vec<String>>);
+
+impl Running {
+    fn list(&mut self) -> &[String] {
+        self.0.get_or_insert_with(|| {
+            super::processes::Programs::default()
+                .look(false)
+                .into_iter()
+                .map(|process| process.exe.to_string_lossy().into_owned())
+                .collect()
+        })
+    }
+}
+
+/// Every app that uses a sensor right now. A record that looks older than
+/// this run of Windows (`windows_started`, from [`windows_started`] at
+/// this read) has its program looked for among those that run; the rest
+/// are not asked. Needs COM on the calling thread the first time a Store
+/// app is named.
+pub fn read(names: &mut Names, windows_started: u64) -> Vec<Record> {
     let mut records = Vec::new();
+    let mut running = Running::default();
     for (sensor, name) in SENSORS {
         let Some(sensor_key) = Key::open(HKEY_CURRENT_USER, &format!("{STORE}\\{name}"), false)
         else {
@@ -183,22 +207,28 @@ pub fn read(names: &mut Names) -> Vec<Record> {
                 for program in programs.children() {
                     let used = Key::open(programs.0, &program, false).and_then(|key| key.in_use());
                     if let Some((started, stopped)) = used {
+                        let runs = looks_older(started, windows_started)
+                            && program_runs(&program_path(&program), running.list());
                         records.push(Record {
                             sensor,
                             app: names.program(&program),
                             started,
                             stopped,
+                            runs,
                         });
                     }
                 }
             } else if let Some((started, stopped)) =
                 Key::open(sensor_key.0, &app, false).and_then(|key| key.in_use())
             {
+                let runs =
+                    looks_older(started, windows_started) && package_runs(&app, running.list());
                 records.push(Record {
                     sensor,
                     app: names.package(&app),
                     started,
                     stopped,
+                    runs,
                 });
             }
         }
@@ -207,7 +237,8 @@ pub fn read(names: &mut Names) -> Vec<Record> {
 }
 
 /// When this run of Windows started, in the record's own time stamps
-/// (100 ns since 1601): now, less how long Windows has been up.
+/// (100 ns since 1601), by the clock and the uptime of this moment. Asked
+/// at every read, never kept: the clock may be set between two reads.
 #[must_use]
 pub fn windows_started() -> u64 {
     // SAFETY: no arguments; reads the clock.
@@ -215,7 +246,7 @@ pub fn windows_started() -> u64 {
     let now = (u64::from(now.dwHighDateTime) << 32) | u64::from(now.dwLowDateTime);
     // SAFETY: no arguments; reads how long Windows has been up, in ms.
     let up = unsafe { GetTickCount64() };
-    now.saturating_sub(up.saturating_mul(10_000))
+    crate::privacy::windows_started(now, up)
 }
 
 /// A running watch of Windows' record. Dropping it ends its thread.
@@ -226,9 +257,11 @@ pub struct Watch {
     thread: Option<std::thread::JoinHandle<()>>,
 }
 
-/// What the watch calls with each reading: once at the start and then
-/// whenever Windows says the record changed. On the watch's own thread.
-pub type Told = Box<dyn Fn(Vec<Record>) + Send>;
+/// What the watch calls with each reading, and with when this run of
+/// Windows started by the clock of that reading: once at the start and
+/// then whenever Windows says the record changed. On the watch's own
+/// thread.
+pub type Told = Box<dyn Fn(Vec<Record>, u64) + Send>;
 
 impl Watch {
     /// Starts watching. `None` when Windows gives no event or no thread.
@@ -318,7 +351,9 @@ fn watch_with_com(stop: isize, told: &Told) {
             );
             break;
         }
-        told(read(&mut names));
+        // By the clock of this read, not of an earlier one.
+        let since = windows_started();
+        told(read(&mut names, since), since);
         // SAFETY: both handles are open events of this module.
         let woke = unsafe { WaitForMultipleObjects(&[changed, handle(stop)], false, INFINITE) };
         if woke != WAIT_OBJECT_0 {

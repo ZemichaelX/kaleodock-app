@@ -13,7 +13,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use kaleo_core::privacy::{Dots, Record, View};
 use kaleo_core::win::apps::shell;
-use kaleo_core::win::privacy::{Watch, windows_started};
+use kaleo_core::win::privacy::Watch;
 use tauri::AppHandle;
 use tracing::{info, warn};
 
@@ -22,10 +22,6 @@ struct Run {
     /// How the dock's page hears the dots changed.
     tell: fn(&AppHandle, View),
     dots: Dots,
-    /// When this run of Windows started, in the records' time stamps: a
-    /// record left open from before it shows no dot. Read once: the clock
-    /// may be set later, the moment Windows started does not move.
-    windows_started: u64,
     /// What the page was last told.
     told: View,
     /// A wait for a lingering dot to go is under way until this moment.
@@ -56,13 +52,12 @@ pub fn start(app: &AppHandle, tell: fn(&AppHandle, View)) {
         app: app.clone(),
         tell,
         dots: Dots::new(),
-        windows_started: windows_started(),
         told: View::default(),
         waiting_until: None,
         watch: None,
     });
     // The watch reads once at once, then on each notice from Windows.
-    let watch = Watch::start(Box::new(|records| read(&records)));
+    let watch = Watch::start(Box::new(|records, since| read(&records, since)));
     if watch.is_none() {
         warn!("privacy: no watch; the tray shows no dots for sensors in use");
     }
@@ -71,12 +66,14 @@ pub fn start(app: &AppHandle, tell: fn(&AppHandle, View)) {
     }
 }
 
-/// Windows' record as it is now.
-fn read(records: &[Record]) {
+/// Windows' record as it is now, and when this run of Windows started by
+/// the clock of this read. That is never kept from one read to the next:
+/// a clock that was wrong when Kaleo started and was set right since
+/// would hide every record made after (KD-095).
+fn read(records: &[Record], windows_started: u64) {
     let now = now_ms();
     if let Some(run) = run().as_mut() {
-        let since = run.windows_started;
-        run.dots.read(records, since, now);
+        run.dots.read(records, windows_started, now);
     }
     look(now);
 }

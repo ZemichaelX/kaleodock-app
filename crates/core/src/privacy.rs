@@ -57,18 +57,83 @@ pub struct Record {
     pub app: String,
     pub started: u64,
     pub stopped: u64,
+    /// Its program is running now. Asked only for a record that looks
+    /// older than this run of Windows ([`looks_older`]); false where it
+    /// was not asked.
+    pub runs: bool,
+}
+
+/// Whether a record's start looks older than this run of Windows: only
+/// such a record needs its program looked for.
+#[must_use]
+pub fn looks_older(started: u64, windows_started: u64) -> bool {
+    started < windows_started
 }
 
 impl Record {
-    /// In use now: Windows has a start for it and no stop yet, and the
-    /// start is from this run of Windows (`windows_started`, in the same
-    /// time stamps). After a power cut Windows leaves the record of what
-    /// was in use open for good; nothing from before a restart can still
-    /// be in use, so such a record shows no dot.
+    /// In use now: Windows has a start for it and no stop yet, and it is
+    /// not a record left open by a power cut. After one, Windows leaves
+    /// the record of what was in use open for good, and it must not show
+    /// a dot for ever.
+    ///
+    /// A record is taken for left open only when both hold: its start
+    /// looks older than this run of Windows (`windows_started`, in the
+    /// same time stamps), and its program is not running now. The clock
+    /// alone is not believed: a PC whose clock was wrong and was then set
+    /// right has true records that look older than Windows' start, and a
+    /// missing dot is worse than one too many.
     #[must_use]
     pub fn in_use(&self, windows_started: u64) -> bool {
-        self.started != 0 && self.stopped == 0 && self.started >= windows_started
+        self.started != 0
+            && self.stopped == 0
+            && (!looks_older(self.started, windows_started) || self.runs)
     }
+}
+
+/// When this run of Windows started, in the records' time stamps (100 ns
+/// units), from the clock and the time Windows has been up at one moment.
+/// It is worked out anew at every read: the clock may have been set since
+/// the last one, and a start kept from an earlier clock would hide every
+/// record made after the clock was set back.
+#[must_use]
+pub fn windows_started(clock: u64, up_ms: u64) -> u64 {
+    clock.saturating_sub(up_ms.saturating_mul(10_000))
+}
+
+/// Whether a program Windows keeps a record under (its path) is among the
+/// programs that run (`running`, their paths), whatever the letters' case.
+/// With nothing to look at (`running` empty: the look failed) it counts as
+/// running: a dot too many, not one too few.
+#[must_use]
+pub fn program_runs(path: &str, running: &[String]) -> bool {
+    running.is_empty() || running.iter().any(|exe| exe.eq_ignore_ascii_case(path))
+}
+
+/// Whether a Store app Windows keeps a record under (its package family,
+/// `Name_PublisherId`) has a program among those that run. Windows keeps a
+/// package's programs in a folder named after it: the family itself for
+/// the apps that come with Windows, or `Name_Version_…_PublisherId` for
+/// the rest. With nothing to look at it counts as running.
+#[must_use]
+pub fn package_runs(family: &str, running: &[String]) -> bool {
+    if running.is_empty() {
+        return true;
+    }
+    let family = family.to_ascii_lowercase();
+    let Some((name, publisher)) = family.rsplit_once('_') else {
+        return running
+            .iter()
+            .any(|exe| exe.to_ascii_lowercase().contains(&family));
+    };
+    let (starts, ends) = (format!("{name}_"), format!("_{publisher}"));
+    running.iter().any(|exe| {
+        exe.to_ascii_lowercase().split(['\\', '/']).any(|folder| {
+            folder == family
+                || (folder.len() > starts.len() + ends.len()
+                    && folder.starts_with(&starts)
+                    && folder.ends_with(&ends))
+        })
+    })
 }
 
 /// One sensor's line in the flyout: its name and the apps that use it.
@@ -202,6 +267,14 @@ mod tests {
             app: app.to_owned(),
             started,
             stopped,
+            runs: false,
+        }
+    }
+
+    fn running(sensor: Sensor, app: &str, started: u64) -> Record {
+        Record {
+            runs: true,
+            ..record(sensor, app, started, 0)
         }
     }
 
@@ -279,6 +352,79 @@ mod tests {
         let mut dots = Dots::new();
         dots.read(&[record(Sensor::Microphone, "Zoom", 100, 0)], 100, 0);
         assert_eq!(sensors(&dots.view(0)), [Sensor::Microphone]);
+    }
+
+    #[test]
+    fn a_record_that_looks_older_still_counts_while_its_program_runs() {
+        // KD-095. The clock was a year ahead when Zoom took the camera,
+        // or was set forward since: by the clock, the record is from
+        // before Windows started. Zoom is running, so it is in use.
+        let mut dots = Dots::new();
+        dots.read(&[running(Sensor::Camera, "Zoom", 50)], 100, 0);
+        assert_eq!(sensors(&dots.view(0)), [Sensor::Camera]);
+        // The same record with Zoom not running is one a power cut left.
+        let mut dots = Dots::new();
+        dots.read(&[record(Sensor::Camera, "Zoom", 50, 0)], 100, 0);
+        assert!(dots.view(0).rows.is_empty());
+    }
+
+    #[test]
+    fn windows_start_follows_the_clock_of_each_read() {
+        // 100 ns units: Windows has been up 10 minutes.
+        const MINUTE: u64 = 600_000_000;
+        let up_ms = 10 * 60_000;
+        // KD-095: at Kaleo's start the clock was 3 hours ahead.
+        let ahead = 1_000 * MINUTE + 180 * MINUTE;
+        let at_start = windows_started(ahead, up_ms);
+        // Windows then set it right; a minute later Teams takes the mic.
+        let right = 1_000 * MINUTE + MINUTE;
+        let taken = right;
+        let at_read = windows_started(right, up_ms + 60_000);
+        // By the start worked out once, the record is 3 hours too old.
+        assert!(looks_older(taken, at_start));
+        // By the start worked out at the read, it is from this run.
+        assert!(!looks_older(taken, at_read));
+        let mut dots = Dots::new();
+        dots.read(&[record(Sensor::Microphone, "Teams", taken, 0)], at_read, 0);
+        assert_eq!(sensors(&dots.view(0)), [Sensor::Microphone]);
+        // A clock before Windows' own uptime never goes below zero.
+        assert_eq!(windows_started(5, 60_000), 0);
+    }
+
+    #[test]
+    fn a_program_is_found_among_those_that_run_whatever_the_case() {
+        let list = vec![
+            r"C:\Program Files\Zoom\bin\Zoom.exe".to_owned(),
+            r"C:\Windows\explorer.exe".to_owned(),
+        ];
+        assert!(program_runs(r"c:\program files\zoom\bin\zoom.exe", &list));
+        assert!(!program_runs(r"C:\Program Files\OBS\obs64.exe", &list));
+        // The look failed: a dot too many, not one too few.
+        assert!(program_runs(r"C:\Program Files\OBS\obs64.exe", &[]));
+    }
+
+    #[test]
+    fn a_store_app_is_found_by_its_packages_folder() {
+        let list = vec![
+            r"C:\Program Files\WindowsApps\Microsoft.WindowsCamera_2024.2501.1.0_x64__8wekyb3d8bbwe\WindowsCamera.exe"
+                .to_owned(),
+            r"C:\Windows\SystemApps\Microsoft.Windows.Search_cw5n1h2txyewy\SearchHost.exe".to_owned(),
+        ];
+        assert!(package_runs("Microsoft.WindowsCamera_8wekyb3d8bbwe", &list));
+        // An app that comes with Windows: the folder is the family itself.
+        assert!(package_runs(
+            "microsoft.windows.search_cw5n1h2txyewy",
+            &list
+        ));
+        // Another publisher's app of the same name, and one not running.
+        assert!(!package_runs(
+            "Microsoft.WindowsCamera_abcdefgh12345",
+            &list
+        ));
+        assert!(!package_runs("Microsoft.SkypeApp_kzf8qxf38zg5c", &list));
+        // A longer name that only starts the same is another app.
+        assert!(!package_runs("Microsoft.Windows_8wekyb3d8bbwe", &list));
+        assert!(package_runs("Microsoft.SkypeApp_kzf8qxf38zg5c", &[]));
     }
 
     #[test]
