@@ -4,11 +4,13 @@ import { createRoot } from "react-dom/client";
 import { Panel } from "./control/ControlCenter";
 import { Dock } from "./dock/Dock";
 import { Flyout } from "./flyout/Flyout";
+import { followGlass } from "./glass/follow";
 import {
   tauriControlCore,
   tauriCore,
   tauriDockWidgetsCore,
   tauriFlyoutCore,
+  tauriGlass,
   tauriIslandCore,
   tauriToastCore,
   tauriLicenseCore,
@@ -122,7 +124,9 @@ function render() {
   }
 }
 
-// Solid or glass is known before the first frame (one call to the core,
-// about a millisecond), so a page never shows the wrong one first. If the
-// core can't say, the page starts as glass and still follows changes.
-void followSolid(tauriSolid).catch(() => undefined).then(render);
+// Solid or glass, and which glass, is known before the first frame (two
+// calls to the core at once, about a millisecond), so a page never shows the
+// wrong one first. If the core can't say, the page starts as Clear glass and
+// still follows changes.
+const over = widgets || island || toast ? "desk" : popups || license || settings ? null : "dock";
+void Promise.allSettled([followSolid(tauriSolid), followGlass(tauriGlass, { over })]).then(render);

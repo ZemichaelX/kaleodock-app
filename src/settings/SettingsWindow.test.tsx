@@ -13,6 +13,9 @@ const saved: SettingsView = {
   altTab: false,
   startWithWindows: false,
   checkForUpdates: true,
+  glass: "clear",
+  tone: "auto",
+  transparency: true,
   version: "0.1.0",
 };
 const trial: LicenseView = {

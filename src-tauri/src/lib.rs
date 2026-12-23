@@ -6,6 +6,7 @@
 #![cfg_attr(not(windows), allow(dead_code))]
 
 mod diagnostics;
+mod glass;
 mod ipc;
 mod local;
 mod logging;

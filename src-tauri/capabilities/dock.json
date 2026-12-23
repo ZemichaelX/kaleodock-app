@@ -25,6 +25,8 @@
     "allow-get-drag-threshold",
     "allow-get-panel",
     "allow-get-solid",
+    "allow-read-glass",
+    "allow-read-frost",
     "allow-get-tray",
     "allow-get-tray-icons",
     "allow-get-widgets",

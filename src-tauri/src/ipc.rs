@@ -12,6 +12,7 @@ use specta::Type;
 use tauri::{AppHandle, Manager, Runtime, State};
 use tauri_specta::{Builder, Event, collect_commands, collect_events};
 
+use crate::glass;
 use crate::library;
 #[cfg(windows)]
 use crate::menu;
@@ -6243,6 +6244,8 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         get_menu,
         get_preview,
         get_solid,
+        glass::read_glass,
+        glass::read_frost,
         get_switcher,
         get_tray,
         get_tray_icons,
@@ -6529,6 +6532,7 @@ fn events() -> tauri_specta::Events {
         SearchIconsAdded,
         SearchIndexChanged,
         SolidChanged,
+        glass::GlassChanged,
         SwitcherChanged,
         TrayChanged,
         WaveChanged,

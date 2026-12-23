@@ -11,6 +11,8 @@
     "allow-get-app-icons",
     "allow-get-apps",
     "allow-get-solid",
+    "allow-read-glass",
+    "allow-read-frost",
     "allow-get-tray",
     "allow-island-hit",
     "allow-island-live",

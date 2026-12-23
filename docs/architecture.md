@@ -785,6 +785,35 @@ their own request when they land. The design job checks a light wallpaper
 with Windows in dark mode (Light ink), a dark wallpaper set while the dock
 runs (Dark ink, no restart) and a mid-grey one (Windows decides).
 
+## Glass styles, and light or dark
+
+Settings, Glass (`src/glass/GlassPage.tsx`) has two choices, both saved in
+settings.json as `glass: { style, tone }` and applied at once.
+
+**Style**: Clear (default), Prism, Frost, Solid. Each page has it on its root
+as `data-glass` before its first frame (`src/glass/follow.ts`), and
+`src/styles/glass.css` does the rest, from Figma's effect styles Prism
+glass/Scene, Material/Frost and Material/Solid. Solid goes the way "Transparency
+effects off" goes (`solid::wanted`), in glass/solid instead of page/raised.
+
+**Frost's blur** is a still picture, not a live one. What is behind the dock
+and the widgets is the wallpaper, so the tone thread, which already holds the
+wallpaper at 256 px, draws it at one cell per 12 DIP, blurs it (Figma's 30,
+which is a standard deviation of 15 DIP) and hands it to those two pages as a
+58 KB bitmap, which they stretch back over the screen (`kaleo_core::glass`).
+It is made again only when the wallpaper, the screen or the style changes, and
+dropped with the style, so it costs nothing at idle and doesn't depend on
+Windows' backdrop, which CI can't show. The dock keeps showing the wallpaper
+when a window is behind it. The Island and the toast move over apps, so they
+take the picture's average colour there. Popups have Windows' own blur.
+
+**Light or dark**: Auto (default, the rule above), Light, Dark, Match Windows
+(Windows' app mode, followed live). A tone the user asks for is always the one
+they get. Where its ink would fall under 4.5:1 it takes glass/guard over the
+style's fill: on the dock for what is behind the dock, on the widgets, the
+Island and the toast if any of 8 by 5 cells of the wallpaper needs it, on a
+popup for what is behind that popup.
+
 ## Transparency effects off
 
 When Windows' "Transparency effects" (Settings > Personalization > Colors)

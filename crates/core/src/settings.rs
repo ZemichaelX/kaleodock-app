@@ -15,13 +15,14 @@ use taskbar_guard::{HideMode, atomic};
 
 use crate::appbar::DockSize;
 use crate::apps::AppsSettings;
+use crate::glass::GlassSettings;
 use crate::keep_awake::KeepAwakeOptions;
 use crate::tray_places::TrayPlaces;
 use crate::widgets::WidgetLayout;
 
 /// Current settings format. Bump it and add a step to [`migrate`] when the
 /// shape changes.
-pub const SETTINGS_VERSION: u32 = 12;
+pub const SETTINGS_VERSION: u32 = 13;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -40,6 +41,8 @@ pub struct Settings {
     /// Which keyboard shortcuts the dock takes beyond the taskbar's.
     pub shortcuts: ShortcutSettings,
     pub updates: UpdateSettings,
+    /// What the glass is made of, and light or dark.
+    pub glass: GlassSettings,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -217,6 +220,7 @@ impl Default for Settings {
             keep_awake: KeepAwakeOptions::default(),
             shortcuts: ShortcutSettings::default(),
             updates: UpdateSettings::default(),
+            glass: GlassSettings::default(),
         }
     }
 }
@@ -335,6 +339,11 @@ pub fn migrate(mut doc: Value) -> Result<(Settings, u32), SettingsError> {
         // v12 can look for updates by itself: on, to start.
         obj.entry("updates")
             .or_insert_with(|| serde_json::json!({ "check": true }));
+    }
+    if from < 13 {
+        // v13 lets the user pick the glass and the tone: Clear, and Auto.
+        obj.entry("glass")
+            .or_insert_with(|| serde_json::json!({ "style": "clear", "tone": "auto" }));
     }
     obj.insert("version".into(), Value::from(SETTINGS_VERSION));
     let settings =
@@ -902,6 +911,29 @@ mod tests {
     }
 
     #[test]
+    fn version_12_starts_with_clear_glass_and_the_wallpapers_tone() -> TestResult {
+        let (_dir, store) = store()?;
+        std::fs::write(
+            store.path(),
+            br#"{"version":12,"taskbar":{"mode":"full"},"dock":{"size":"l","reserveSpace":true,
+                "clockSeconds":false,"trayOrder":["battery","wifi","sound","clock"],
+                "hide":"never"},
+                "apps":{"pinned":[],"importedTaskbarPins":true},"trayIcons":{},
+                "widgets":{"items":[]},"keepAwake":{"minutes":120,"screenOn":false,
+                "pluggedOnly":true,"stopOnLock":false},"shortcuts":{"altTab":false},
+                "updates":{"check":false}}"#,
+        )?;
+        let (settings, outcome) = store.load();
+        assert_eq!(outcome, LoadOutcome::Migrated { from: 12 });
+        assert_eq!(settings.glass, GlassSettings::default());
+        // The rest is as it was.
+        assert_eq!(settings.dock.size, DockSize::L);
+        assert!(!settings.updates.check);
+        assert_eq!(store.load(), (settings, LoadOutcome::Loaded));
+        Ok(())
+    }
+
+    #[test]
     fn an_unknown_hide_mode_counts_as_corrupt() -> TestResult {
         let (_dir, store) = store()?;
         std::fs::write(
@@ -923,13 +955,13 @@ mod tests {
         let (_dir, store) = store()?;
         std::fs::write(
             store.path(),
-            br#"{"version":12,"taskbar":{"mode":"full"},"dock":{"size":"m","reserveSpace":true,
+            br#"{"version":13,"taskbar":{"mode":"full"},"dock":{"size":"m","reserveSpace":true,
                 "clockSeconds":false,"trayOrder":["sound","bluetooth","sound","clock"],
                 "hide":"never"},
                 "apps":{"pinned":[],"importedTaskbarPins":true},"trayIcons":{},
                 "widgets":{"items":[]},"keepAwake":{"minutes":120,"screenOn":false,
                 "pluggedOnly":true,"stopOnLock":false},"shortcuts":{"altTab":false},
-                "updates":{"check":true}}"#,
+                "updates":{"check":true},"glass":{"style":"clear","tone":"auto"}}"#,
         )?;
         let (settings, outcome) = store.load();
         assert_eq!(outcome, LoadOutcome::Loaded);

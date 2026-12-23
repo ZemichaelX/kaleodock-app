@@ -5,6 +5,7 @@ import { commands, events } from "./bindings";
 import { restingSlotPx } from "../dock/usePreviewTrigger";
 import type { LicenseCore } from "../license/LicenseWindow";
 import type { SettingsCore } from "../settings/core";
+import type { GlassSource } from "../glass/follow";
 import type { SolidSource } from "../styles/solid";
 import type { KeepAwakeCore } from "../widgets/KeepAwakeWidget";
 import type { RecycleBinCore } from "../widgets/RecycleBinWidget";
@@ -399,6 +400,16 @@ export const tauriSolid: SolidSource = {
     events.solidChanged.listen((event) => {
       listener(event.payload);
     }),
+};
+
+/** The user's glass, for every page. */
+export const tauriGlass: GlassSource = {
+  readGlass: () => commands.readGlass(),
+  onGlass: (listener) =>
+    events.glassChanged.listen((event) => {
+      listener(event.payload);
+    }),
+  readFrost: () => commands.readFrost(),
 };
 
 export const tauriPreviewCore: PreviewCore = {
