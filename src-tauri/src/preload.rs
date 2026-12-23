@@ -11,15 +11,28 @@
 //! only until the first web view is built, then let go on its own thread:
 //! held longer it would keep the browser process alive through a page
 //! process recycle.
+//!
+//! If the options ever differ (a wry update, or the WebView2 runtime
+//! updating itself between the two calls), WebView2 refuses the dock's own
+//! environment. The dock's second try then first lets the early one go and
+//! waits for its browser process to end ([`let_go_and_wait`]), so that try
+//! starts a browser of its own. A Checks test fails when wry in Cargo.lock
+//! moves from the version this copies, and the bench's `preload-differs`
+//! makes the options differ on purpose, to prove the second try draws.
 
 use std::sync::mpsc;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+use windows::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0};
+use windows::Win32::System::Threading::{OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject};
+use windows::core::Interface;
+
 use tracing::{info, warn};
 use webview2_com::Microsoft::Web::WebView2::Win32::{
+    COREWEBVIEW2_PROCESS_KIND, COREWEBVIEW2_PROCESS_KIND_BROWSER,
     COREWEBVIEW2_SCROLLBAR_STYLE_DEFAULT, CreateCoreWebView2EnvironmentWithOptions,
-    ICoreWebView2Environment, ICoreWebView2EnvironmentOptions,
+    ICoreWebView2Environment, ICoreWebView2Environment8, ICoreWebView2EnvironmentOptions,
 };
 use webview2_com::{CoreWebView2EnvironmentOptions, CreateCoreWebView2EnvironmentCompletedHandler};
 use windows::Win32::Foundation::{E_POINTER, E_UNEXPECTED};
@@ -33,13 +46,25 @@ use windows::core::{HSTRING, PCWSTR};
 /// (the trial is over, or the dock didn't start).
 const HOLD_AT_MOST: Duration = Duration::from_secs(30);
 
-/// Told when the first web view has been built.
-static FIRST_BUILT: OnceLock<Mutex<Option<mpsc::Sender<()>>>> = OnceLock::new();
+/// How long a let-go waits for the early browser process to end.
+const GONE_WITHIN: Duration = Duration::from_secs(5);
+
+/// Why the early environment is let go.
+enum Release {
+    /// The first web view was built: it has joined the browser.
+    Built,
+    /// The first web view was refused: the browser must end before the
+    /// next try, which is told whether it did.
+    AndWait(mpsc::Sender<bool>),
+}
+
+/// Tells the preload thread to let its environment go.
+static RELEASE: OnceLock<Mutex<Option<mpsc::Sender<Release>>>> = OnceLock::new();
 
 /// Starts the browser process on a thread of its own. Returns at once.
 pub fn start() {
-    let (built, wait) = mpsc::channel();
-    if FIRST_BUILT.set(Mutex::new(Some(built))).is_err() {
+    let (release, wait) = mpsc::channel();
+    if RELEASE.set(Mutex::new(Some(release))).is_err() {
         return;
     }
     let spawned = std::thread::Builder::new()
@@ -52,19 +77,39 @@ pub fn start() {
 
 /// The first web view has been built: the early environment can go.
 pub fn first_built() {
-    let Some(sender) = FIRST_BUILT.get() else {
-        return;
-    };
-    let sender = sender
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .take();
-    if let Some(sender) = sender {
-        let _ = sender.send(());
+    if let Some(release) = take_release() {
+        let _ = release.send(Release::Built);
     }
 }
 
-fn run(first_built: &mpsc::Receiver<()>) {
+/// The first web view was refused: lets the early environment go and waits,
+/// up to [`GONE_WITHIN`], for its browser process to end, so the next try
+/// starts its own. `None` if no early environment was held (there was none,
+/// or it was let go already); else whether the browser ended in time.
+pub fn let_go_and_wait() -> Option<bool> {
+    let release = take_release()?;
+    let (told, answer) = mpsc::channel();
+    release.send(Release::AndWait(told)).ok()?;
+    let gone = answer
+        .recv_timeout(GONE_WITHIN + Duration::from_secs(1))
+        .ok()?;
+    warn!(
+        gone,
+        "webview preload: the first web view was refused, so the early browser was let go \
+         before the next try (its options may differ from wry's)"
+    );
+    Some(gone)
+}
+
+fn take_release() -> Option<mpsc::Sender<Release>> {
+    RELEASE
+        .get()?
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .take()
+}
+
+fn run(release: &mpsc::Receiver<Release>) {
     // SAFETY: plain call on a fresh thread; balanced below on success.
     let com = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
     if com.is_err() {
@@ -81,12 +126,18 @@ fn run(first_built: &mpsc::Receiver<()>) {
             kaleo_core::win::startup::mark("webview_preloaded");
             info!(ms, "webview preload: the browser process is up");
             let held = Instant::now();
-            let built = first_built.recv_timeout(HOLD_AT_MOST).is_ok();
+            let why = release.recv_timeout(HOLD_AT_MOST).ok();
             info!(
                 held_ms = u64::try_from(held.elapsed().as_millis()).unwrap_or(u64::MAX),
-                built, "webview preload: let go"
+                built = matches!(why, Some(Release::Built)),
+                "webview preload: let go"
             );
-            drop(environment);
+            match why {
+                Some(Release::AndWait(told)) => {
+                    let _ = told.send(drop_and_wait(environment));
+                }
+                Some(Release::Built) | None => drop(environment),
+            }
         }
         Err(err) => {
             // wry makes its own and reports its own error, if any.
@@ -98,13 +149,64 @@ fn run(first_built: &mpsc::Receiver<()>) {
     unsafe { CoUninitialize() };
 }
 
+/// Lets `environment` go and waits, up to [`GONE_WITHIN`], for its browser
+/// process to end. Whether it did; `true` if there was none to wait for.
+fn drop_and_wait(environment: ICoreWebView2Environment) -> bool {
+    let begun = Instant::now();
+    let browser = browser_pid(&environment);
+    // SYNCHRONIZE only, to wait on it.
+    let handle = browser.and_then(|pid| {
+        // SAFETY: plain call; the handle is closed below.
+        unsafe { OpenProcess(PROCESS_SYNCHRONIZE, false, pid) }.ok()
+    });
+    drop(environment);
+    let Some(handle) = handle else {
+        return true;
+    };
+    let wait_ms = u32::try_from(GONE_WITHIN.as_millis()).unwrap_or(u32::MAX);
+    // SAFETY: `handle` is open until the CloseHandle below.
+    let gone = unsafe { WaitForSingleObject(handle, wait_ms) } == WAIT_OBJECT_0;
+    // SAFETY: opened above, closed once.
+    let _ = unsafe { CloseHandle(handle) };
+    info!(
+        gone,
+        ms = u64::try_from(begun.elapsed().as_millis()).unwrap_or(u64::MAX),
+        "webview preload: the early browser process ended"
+    );
+    gone
+}
+
+/// The process id of `environment`'s browser process.
+fn browser_pid(environment: &ICoreWebView2Environment) -> Option<u32> {
+    let environment = environment.cast::<ICoreWebView2Environment8>().ok()?;
+    // SAFETY: a live environment of ours.
+    let infos = unsafe { environment.GetProcessInfos() }.ok()?;
+    let mut count = 0;
+    // SAFETY: `count` outlives the call.
+    unsafe { infos.Count(&raw mut count) }.ok()?;
+    (0..count).find_map(|index| {
+        // SAFETY: `index` is below the count just read.
+        let info = unsafe { infos.GetValueAtIndex(index) }.ok()?;
+        let mut kind = COREWEBVIEW2_PROCESS_KIND::default();
+        // SAFETY: `kind` outlives the call.
+        unsafe { info.Kind(&raw mut kind) }.ok()?;
+        if kind != COREWEBVIEW2_PROCESS_KIND_BROWSER {
+            return None;
+        }
+        let mut pid = 0;
+        // SAFETY: `pid` outlives the call.
+        unsafe { info.ProcessId(&raw mut pid) }.ok()?;
+        u32::try_from(pid).ok()
+    })
+}
+
 /// The environment wry makes (`wry::webview2::InnerWebView::create_environment`,
 /// wry 0.58), with the same folder and options, so the two are one browser.
 fn environment() -> webview2_com::Result<ICoreWebView2Environment> {
     let data = HSTRING::from(crate::dock::webview_data_dir().as_path());
     let options = CoreWebView2EnvironmentOptions::default();
     // SAFETY: a setter on a fresh options object of ours, as are the next three.
-    unsafe { options.set_additional_browser_arguments(crate::dock::browser_args()) };
+    unsafe { options.set_additional_browser_arguments(arguments()) };
     // SAFETY: as above.
     unsafe { options.set_are_browser_extensions_enabled(false) };
     // SAFETY: as above.
@@ -127,6 +229,18 @@ fn environment() -> webview2_com::Result<ICoreWebView2Environment> {
     unsafe { CreateCoreWebView2EnvironmentWithOptions(PCWSTR::null(), &data, &options, &handler) }
         .map_err(webview2_com::Error::WindowsError)?;
     webview2_com::wait_with_pump(made)?.map_err(webview2_com::Error::WindowsError)
+}
+
+/// The browser arguments the web views get; with the bench's
+/// `preload-differs`, one more, so WebView2 refuses the dock's own
+/// environment and the second try has to recover.
+fn arguments() -> String {
+    let arguments = crate::dock::browser_args();
+    #[cfg(feature = "bench")]
+    if crate::bench::preload_differs() {
+        return format!("{arguments} --kaleo-preload-differs");
+    }
+    arguments
 }
 
 /// The user's language as wry gives it, to the letter: the whole buffer,

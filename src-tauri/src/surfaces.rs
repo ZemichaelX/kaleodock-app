@@ -153,9 +153,12 @@ pub fn build<R: Runtime, M: Manager<R>>(
     }
     drop(now);
     BUILDING.fetch_sub(1, Ordering::SeqCst);
-    // The early browser process has been joined (or the build failed
-    // without it): it is let go.
-    crate::preload::first_built();
+    if built.is_ok() {
+        // The early browser process has been joined: it is let go. A
+        // refused first web view lets it go before trying again instead
+        // (`dock::build_window`).
+        crate::preload::first_built();
+    }
     let window = match built {
         Ok(window) => window,
         Err(err) => {
