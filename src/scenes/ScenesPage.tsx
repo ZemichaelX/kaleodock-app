@@ -1,0 +1,142 @@
+import { useId, useState } from "react";
+import { useCoreValue } from "../ipc/useCoreValue";
+import { Button, PageHead, Rows, ToggleRow } from "../settings/controls";
+import type { SceneName, ScenesCore, ScenesView } from "./core";
+import { DESKTOP, SCENES, numberOf } from "./core";
+import { WhenRows, whenText } from "./WhenRows";
+import "./scenes.css";
+
+/** Its key, or why it has none. */
+function keyText({ keys, taken }: ScenesView, number: number): string | null {
+  if (!keys) return null;
+  const key = `Alt+${String(number)}`;
+  return taken.includes(number) ? `${key} is another app’s` : key;
+}
+
+function SceneRow({
+  core,
+  view,
+  scene,
+  dark,
+}: {
+  core: ScenesCore;
+  view: ScenesView;
+  scene: SceneName | null;
+  dark: boolean;
+}) {
+  const id = useId();
+  const [open, setOpen] = useState(false);
+  const on = view.on === scene;
+  const name = scene === null ? DESKTOP : SCENES[scene].name;
+  const info = view.scenes.find((one) => one.id === scene);
+  const quiet = info?.quiet ?? false;
+  const auto = info && whenText(info, view.games);
+  const text =
+    scene === null
+      ? "Your own apps and widgets, with no Scene on."
+      : on && view.byItself
+        ? "Turned on by itself, and goes off by itself."
+        : [`Starts with ${SCENES[scene].starts}.`, auto, quiet && "Turns Do Not Disturb on."].filter(Boolean).join(" ");
+  const key = keyText(view, numberOf(view, scene));
+  return (
+    <div className="kd-scene">
+      <div className="kd-scene-row" role="group" aria-labelledby={`${id}-name`} aria-current={on || undefined}>
+        <span
+          className="kd-scene-dot"
+          data-scene={scene ?? "desktop"}
+          data-tone={dark ? "dark" : "light"}
+          aria-hidden="true"
+        />
+        <div className="kd-set-row-text">
+          <p className="kd-set-row-title">
+            <span id={`${id}-name`}>{name}</span>
+            {key !== null && <span className="kd-scene-key">{key}</span>}
+          </p>
+          <p className="kd-set-caption" id={`${id}-text`}>
+            {text}
+          </p>
+        </div>
+        {scene !== null && (
+          <button
+            type="button"
+            className="kd-set-button"
+            aria-label={`${name} options`}
+            aria-expanded={open}
+            aria-controls={open ? `${id}-options` : undefined}
+            onClick={() => {
+              setOpen(!open);
+            }}
+          >
+            Options
+          </button>
+        )}
+        {on ? (
+          <span className="kd-set-chip kd-scene-on" data-accent="true">
+            <span className="kd-set-dot" aria-hidden="true" />
+            On
+          </span>
+        ) : (
+          <Button
+            label={scene === null ? "Back to Desktop" : `Turn on ${name}`}
+            describedby={`${id}-text`}
+            onClick={() => {
+              core.turnOn(scene);
+            }}
+          >
+            {scene === null ? "Go back" : "Turn on"}
+          </Button>
+        )}
+      </div>
+      {info && open && (
+        <div className="kd-scene-options" id={`${id}-options`}>
+          <ToggleRow
+            title="Do Not Disturb"
+            text={
+              quiet
+                ? `Comes on with ${name} and goes off when you leave it or quit. If you switch it yourself, your choice stays.`
+                : `${name} leaves Do Not Disturb as you set it.`
+            }
+            on={quiet}
+            onChange={(next) => {
+              core.setQuiet(info.id, next);
+            }}
+          />
+          <WhenRows core={core} view={view} scene={info} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Settings > Scenes. Figma has the sidebar's item (653:47347) but no page,
+ * so this one is made of the window's own rows and buttons.
+ */
+export function ScenesPage({ core, dark }: { core: ScenesCore; dark: boolean }) {
+  const view = useCoreValue(core.read, core.listen);
+  if (!view) return null;
+  return (
+    <>
+      <PageHead
+        title="Scenes"
+        text="Each Scene has its own pinned apps, widgets and accent colour. What you change while one is on stays with it."
+      />
+      <Rows>
+        <SceneRow core={core} view={view} scene={null} dark={dark} />
+        {view.scenes.map(({ id }) => (
+          <SceneRow key={id} core={core} view={view} scene={id} dark={dark} />
+        ))}
+        <ToggleRow
+          title="Scene shortcuts"
+          text={
+            view.keys
+              ? "Alt+1 to Alt+7 turn a Scene on and Alt+0 goes back to Desktop. A full-screen app keeps these keys for itself."
+              : "Alt with a number does nothing in Kaleo Dock."
+          }
+          on={view.keys}
+          onChange={core.setKeys}
+        />
+      </Rows>
+    </>
+  );
+}

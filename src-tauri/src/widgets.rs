@@ -22,7 +22,8 @@ use std::cell::RefCell;
 use kaleo_core::appbar::Rect;
 use kaleo_core::cover::Rest;
 use kaleo_core::recycle::Change;
-use kaleo_core::widgets::{Added, Placing, WidgetKind, WidgetLayout, WidgetSize};
+use kaleo_core::scenes::SceneId;
+use kaleo_core::widgets::{Added, PlacedWidget, Placing, WidgetKind, WidgetLayout, WidgetSize};
 use kaleo_core::win::cover::CoverWatch;
 use kaleo_core::win::{clock, desktop_layer, popup};
 use tauri::{AppHandle, Manager};
@@ -46,6 +47,12 @@ struct State {
     /// As it is saved, with what this build holds back and what waits for
     /// room: changes and saves go by it, drawing by `layout.shown()`.
     layout: WidgetLayout,
+    /// The Scene `layout` is of; `None` for the Desktop.
+    scene: Option<SceneId>,
+    /// The widgets put away with the Desktop and the other Scenes
+    /// (`crate::scenes`): not removed, so what they keep stays and those
+    /// that ring or remind still do.
+    away: Vec<PlacedWidget>,
     /// The work area in physical pixels, and its scale.
     area: Option<(Rect, f64)>,
     hwnd: Option<HWND>,
@@ -74,19 +81,48 @@ fn with<T>(work: impl FnOnce(&mut State) -> T) -> Option<T> {
 pub fn start(app: &AppHandle, layout: WidgetLayout) {
     let held = layout.held().len();
     info!(widgets = layout.items.len() - held, held, "widgets: loaded");
+    let away = crate::scenes::away();
     let alarms = layout
         .items
         .iter()
+        .chain(&away)
         .filter(|item| item.kind == WidgetKind::Alarm);
     crate::local::ring::start(app, alarms.map(|item| item.id).collect());
     with(|state| {
         state.app = Some(app.clone());
         state.layout = layout;
+        state.scene = crate::scenes::on();
+        state.away = away;
         if state.layout.tidy() {
-            save(&state.layout);
+            save(state);
         }
         state.calendar = Some(read_calendar());
     });
+}
+
+/// Another Scene is on, or the Desktop is back: its widgets take the place
+/// of the ones out, and `away` are all the others.
+pub fn show_scene(scene: Option<SceneId>, layout: WidgetLayout, away: Vec<PlacedWidget>) {
+    with(|state| {
+        state.scene = scene;
+        state.layout = layout;
+        state.away = away;
+        state.dragging = false;
+        let tidied = state.layout.tidy();
+        // The screen may have changed since they were last out.
+        let arranged = state
+            .area
+            .is_some_and(|(area, scale)| state.layout.arrange(dip_size(area, scale)));
+        if tidied || arranged {
+            save(state);
+        }
+    });
+    refresh();
+}
+
+/// The work area in DIP, once the dock is placed.
+pub fn area() -> Option<(i32, i32)> {
+    with(|state| state.area.map(|(area, scale)| dip_size(area, scale))).flatten()
 }
 
 /// The work area, where the widgets go, may have changed (the dock's band,
@@ -102,7 +138,7 @@ pub fn area_changed(area: Rect, scale: f64) {
         }
         let waited = state.layout.waiting.len();
         if state.layout.arrange(dip_size(area, scale)) {
-            save(&state.layout);
+            save(state);
         }
         if state.layout.waiting.len() > waited {
             log_waiting();
@@ -161,19 +197,35 @@ pub fn view() -> Option<WidgetsView> {
                 .collect(),
             calendar: state.calendar.clone().unwrap_or_else(read_calendar),
             dock: shown.dock,
-            held: state.layout.held(),
-            waiting: state
+            held: state
                 .layout
-                .waiting_items()
-                .iter()
-                .map(|item| WaitingWidget {
-                    id: item.id,
-                    kind: item.kind.into(),
-                    size: item.size.into(),
-                })
+                .held()
+                .into_iter()
+                .chain(
+                    state
+                        .away
+                        .iter()
+                        .filter(|item| !item.kind.offered())
+                        .map(|item| item.id),
+                )
                 .collect(),
+            away: state
+                .away
+                .iter()
+                .filter(|item| item.kind.offered())
+                .map(unplaced)
+                .collect(),
+            waiting: state.layout.waiting_items().iter().map(unplaced).collect(),
         }
     })
+}
+
+fn unplaced(item: &PlacedWidget) -> WaitingWidget {
+    WaitingWidget {
+        id: item.id,
+        kind: item.kind.into(),
+        size: item.size.into(),
+    }
 }
 
 /// Whether a widget of `kind` can be seen, on the desktop or in the dock.
@@ -187,9 +239,14 @@ pub fn waits(kind: WidgetKind) -> bool {
 }
 
 /// Whether a widget of `kind` was added and not removed since. One that waits
-/// for room counts too: what it does goes on, and what it kept stays.
+/// for room or is put away with another Scene counts too: what it does goes
+/// on, and what it kept stays.
 fn out(kind: WidgetKind) -> bool {
-    with(|state| state.layout.items.iter().any(|item| item.kind == kind)).unwrap_or(false)
+    with(|state| {
+        let mut added = state.layout.items.iter().chain(&state.away);
+        added.any(|item| item.kind == kind)
+    })
+    .unwrap_or(false)
 }
 
 /// Puts a new widget of `kind` on the desktop, at M.
@@ -232,7 +289,7 @@ pub fn add_sized(kind: WidgetKind, size: WidgetSize) -> Option<Added> {
     let added = with(|state| {
         let (area, scale) = state.area?;
         let added = state.layout.add(kind, size, dip_size(area, scale));
-        save(&state.layout);
+        save(state);
         Some(added)
     })
     .flatten();
@@ -254,7 +311,7 @@ pub fn place_waiting(id: u32, size: WidgetSize) -> Placing {
         let (area, scale) = state.area?;
         let answer = state.layout.place_waiting(id, size, dip_size(area, scale));
         if answer == Placing::Placed {
-            save(&state.layout);
+            save(state);
         }
         Some(answer)
     })
@@ -280,7 +337,7 @@ fn settle_and_save(state: &mut State) {
     {
         info!("widgets: one waiting found room");
     }
-    save(&state.layout);
+    save(state);
 }
 
 pub fn move_widget(id: u32, x: i32, y: i32) {
@@ -339,9 +396,13 @@ pub fn remove(id: u32) {
     if removed {
         info!(id, "widgets: removed");
         crate::local::forget(id);
-        // Only removing the last one stops it: one that waits for room
-        // goes on.
-        if !with(|state| state.layout.works(WidgetKind::KeepAwake)).unwrap_or(false) {
+        // Only removing the last one stops it: one that waits for room or
+        // is put away goes on.
+        let works = with(|state| {
+            let away = |item: &PlacedWidget| item.kind == WidgetKind::KeepAwake;
+            state.layout.works(WidgetKind::KeepAwake) || state.away.iter().any(away)
+        });
+        if !works.unwrap_or(false) {
             crate::keep_awake::stop("its widget was removed");
         }
         refresh();
@@ -403,7 +464,7 @@ fn set_docked(id: u32, docked: bool) {
             state.layout.unpin(id)
         };
         if changed {
-            save(&state.layout);
+            save(state);
         }
         changed
     })
@@ -414,9 +475,11 @@ fn set_docked(id: u32, docked: bool) {
     }
 }
 
-fn save(layout: &WidgetLayout) {
-    let layout = layout.clone();
-    crate::settings_write::change("widgets", move |settings| settings.widgets = layout);
+fn save(state: &State) {
+    let (scene, layout) = (state.scene, state.layout.clone());
+    crate::settings_write::change("widgets", move |settings| {
+        settings.save_widgets(scene, layout);
+    });
 }
 
 /// The work area's size in DIP.
@@ -441,7 +504,9 @@ fn refresh() {
         (
             state.app.clone(),
             // The page of one that waits still does its work (Desktop.tsx).
-            state.layout.shown().items.is_empty() && state.layout.waiting_items().is_empty(),
+            state.layout.shown().items.is_empty()
+                && state.layout.waiting_items().is_empty()
+                && !state.away.iter().any(|item| item.kind.works_unseen()),
             state.hwnd,
             state.area,
         )

@@ -181,6 +181,15 @@ pub fn taskbar_status() -> String {
     )
 }
 
+/// The calling thread runs the UI. From here on, any time it stops taking
+/// messages for over 250 ms, the log gets how long and where it was.
+fn watch_for_stalls() {
+    let stall_file = paths::logs_dir().join("ui-stalls.log");
+    if let Err(err) = kaleo_core::win::hang::start(watchdog_exe(), Some(stall_file)) {
+        warn!(%err, "ui: hang detector unavailable");
+    }
+}
+
 pub fn run() -> ExitCode {
     if let Some(code) = crate::update::guard_from_args() {
         return code;
@@ -235,12 +244,7 @@ pub fn run() -> ExitCode {
     };
     info!(version = env!("CARGO_PKG_VERSION"), ?log_path, "starting");
     startup::mark("instance_checked");
-    // This thread runs the UI. From here on, any time it stops taking
-    // messages for over 250 ms, the log gets how long and where it was.
-    let stall_file = paths::logs_dir().join("ui-stalls.log");
-    if let Err(err) = kaleo_core::win::hang::start(watchdog_exe(), Some(stall_file)) {
-        warn!(%err, "ui: hang detector unavailable");
-    }
+    watch_for_stalls();
     // The watchdog launches in the background while the dock window and
     // WebView2 are created; the taskbar is still only hidden once it runs.
     let watchdog = match watchdog::start(watchdog_exe()) {
@@ -282,6 +286,7 @@ pub fn run() -> ExitCode {
     crate::keep_awake::configure(settings.keep_awake);
     crate::wallpapers::configure(settings.wallpapers);
     crate::shortcut::configure_alt_tab(settings.shortcuts.alt_tab);
+    crate::scenes::configure(&settings.scenes);
     match build_and_run(
         &taskbar,
         settings.dock,
@@ -587,6 +592,7 @@ fn build_and_run(
             }
             startup::mark("setup_done");
             crate::shortcut::start(app.handle());
+            crate::scenes::start(app.handle());
             crate::update::start(app.handle());
             crate::wallpapers::start(app.handle());
             if let Some(signals) = signals {
