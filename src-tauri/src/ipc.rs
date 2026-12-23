@@ -566,6 +566,8 @@ pub struct MirroredIcon {
     pub picture: Option<String>,
     /// In Hidden icons (Figma 462:27334), not in the dock.
     pub hidden: bool,
+    /// In the dock, which has no room for it now: Hidden icons shows it.
+    pub behind: bool,
 }
 
 /// Other apps' icons changed: the whole list again, those in the dock in
@@ -1343,6 +1345,33 @@ fn open_app_menu(key: String, anchor: PxRect, keyboard: bool, window_menu: bool)
     let _ = (key, anchor, keyboard, window_menu);
 }
 
+/// The "More apps" button (or Enter on it): a menu of `keys`, the apps
+/// without room in the dock, opens beside `anchor`, its slot in the dock
+/// window; or closes if it is open.
+#[tauri::command]
+#[specta::specta]
+fn open_more_apps(keys: Vec<String>, anchor: PxRect, keyboard: bool) {
+    #[cfg(windows)]
+    crate::apps::open_more(keys, anchor, keyboard);
+    #[cfg(not(windows))]
+    let _ = (keys, anchor, keyboard);
+}
+
+/// What the dock has no room for, whenever it changes: `apps`, behind "More
+/// apps", whose list follows while it is open, and `icons`, other apps'
+/// tray icons, behind the arrow that opens Hidden icons.
+#[tauri::command]
+#[specta::specta]
+fn report_behind(apps: Vec<String>, icons: Vec<u32>) {
+    #[cfg(windows)]
+    {
+        crate::apps::set_behind(apps);
+        crate::tray_icons::set_behind(icons);
+    }
+    #[cfg(not(windows))]
+    let _ = (apps, icons);
+}
+
 /// A 16 px icon in a menu row (Kitset, design/kitset). `Check` marks a
 /// setting row that is on. A jump list item gets `Document`, `Folder` or
 /// `Web` by what it opens; a task gets `Desktop`, or `Private` for one
@@ -1386,6 +1415,22 @@ pub struct MenuSection {
     pub scrolls: bool,
 }
 
+/// What a row of the "More apps" menu shows of its app, as its slot in the
+/// dock would.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct MenuApp {
+    /// Its row's item.
+    pub id: u32,
+    /// Its icon, as a `data:image/png` URL, once Windows gave one.
+    pub icon: Option<String>,
+    pub running: bool,
+    pub active: bool,
+    pub attention: bool,
+    /// What a right-click on the row chooses: the app's own menu.
+    pub menu: u32,
+}
+
 /// The menu on screen. `seq` changes with every menu; the UI answers
 /// `menu_drawn(seq)` once it has painted it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -1393,6 +1438,8 @@ pub struct MenuSection {
 pub struct MenuView {
     pub seq: u32,
     pub sections: Vec<MenuSection>,
+    /// The apps of "More apps", by row; empty in every other menu.
+    pub apps: Vec<MenuApp>,
     /// Opened from the keyboard: focus starts on the first row.
     pub keyboard: bool,
     pub look: GlassLook,
@@ -6471,7 +6518,8 @@ fn menu_choose(seq: u32, id: Option<u32>) {
     let _ = (seq, id);
 }
 
-/// A press on the dock (not a right-click): an open menu closes, and an
+/// A press on the dock (not a right-click): an open menu closes (but not
+/// "More apps" for a press on its button, whose click closes it), and an
 /// open panel unless the press is on what opened it (`opener`, a tile or
 /// the chevron, whose click closes it), or on an app's icon (`on_icon`)
 /// while Hidden icons is open.
@@ -6480,8 +6528,8 @@ fn menu_choose(seq: u32, id: Option<u32>) {
 fn dock_pressed(on_icon: bool, opener: Option<PanelOpener>) {
     #[cfg(windows)]
     {
-        menu::dock_pressed();
-        crate::panel::dock_pressed(on_icon, opener.map(crate::panel::Opener::from));
+        menu::dock_pressed(opener == Some(PanelOpener::MoreApps));
+        crate::panel::dock_pressed(on_icon, opener.and_then(crate::panel::Opener::of));
     }
     #[cfg(not(windows))]
     let _ = (on_icon, opener);
@@ -6501,6 +6549,8 @@ pub enum PanelOpener {
     Search,
     /// The tray's bell.
     Bell,
+    /// The "More apps" button, which opens a menu.
+    MoreApps,
 }
 
 /// The Start button: opens the Start menu, as the Windows key does, and
@@ -7027,6 +7077,8 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         menu_choose,
         menu_drawn,
         open_app_menu,
+        open_more_apps,
+        report_behind,
         open_clock_menu,
         open_dock_menu,
         open_settings_tile,

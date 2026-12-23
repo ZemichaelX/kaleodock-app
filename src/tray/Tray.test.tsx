@@ -414,8 +414,8 @@ describe("Tray.css", () => {
 });
 
 describe("Other apps' icons", () => {
-  const steam: MirroredIcon = { id: 3, name: "Steam\nOnline", picture: "data:image/png;base64,AAAA", hidden: false };
-  const blank: MirroredIcon = { id: 4, name: "Backup", picture: null, hidden: false };
+  const steam: MirroredIcon = { id: 3, name: "Steam\nOnline", picture: "data:image/png;base64,AAAA", hidden: false, behind: false };
+  const blank: MirroredIcon = { id: 4, name: "Backup", picture: null, hidden: false, behind: false };
 
   it("come before the tiles, named by their tooltips", async () => {
     await mounted(desk, [steam, blank]);
@@ -522,6 +522,15 @@ describe("Other apps' icons", () => {
     });
     expect(core.placeTrayIcon).toHaveBeenLastCalledWith(3, { hidden: true, index: 0 });
     expect(document.activeElement?.getAttribute("aria-label")).toBe("Show hidden icons");
+  });
+
+  it("go no further along the dock than there is room for (KD-084)", async () => {
+    const { core } = await mounted(desk, [steam, blank]);
+    // The dock has room for one (src/dock/Apps.tsx).
+    screen.getByRole("button", { name: "Backup" }).dataset.dropped = "";
+    fireEvent.keyDown(screen.getByRole("button", { name: "Steam, Online" }), { key: "ArrowRight", altKey: true, shiftKey: true });
+    expect(core.placeTrayIcon).not.toHaveBeenCalled();
+    expect(readFileSync("src/tray/Tray.css", "utf8")).toMatch(/\.mirror\[data-dropped\] \{\s+display: none;/);
   });
 
   it("make room for an icon dragged in from Hidden icons and say where", async () => {
