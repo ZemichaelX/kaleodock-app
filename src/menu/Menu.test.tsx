@@ -135,6 +135,33 @@ describe("Menu", () => {
     expect(core.choose).toHaveBeenCalledWith(8, 8);
   });
 
+  it("scrolls a menu taller than the work area, every row in reach", async () => {
+    const items = Array.from({ length: 100 }, (_, at) => ({
+      id: at + 1,
+      label: `Row ${String(at + 1)}`,
+      icon: "none" as const,
+      hint: null,
+    }));
+    const { container, core } = await mounted({ ...appMenu, seq: 9, sections: [{ heading: null, items, scrolls: false }] });
+    // Every row is in the list that scrolls; the card around it is the window.
+    const list = container.querySelector(".menu > .menu-list");
+    expect(list?.querySelectorAll("[role=menuitem]")).toHaveLength(100);
+    expect(rows()).toHaveLength(100);
+    const css = readFileSync("src/menu/Menu.css", "utf8");
+    expect(/\n\.menu-list \{([^}]*)\}/.exec(css)?.[1]).toMatch(/min-height: 0;\s+overflow-y: auto;/);
+    // Reached from the keyboard: focus scrolls a row into sight.
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "End" });
+    expect(document.activeElement?.textContent).toBe("Row 100");
+    fireEvent.click(screen.getByRole("menuitem", { name: "Row 100" }));
+    expect(core.choose).toHaveBeenCalledWith(9, 100);
+  });
+
+  it("keeps two rows of files, or a shorter list whole, in a menu that is too tall", async () => {
+    const { container } = await mounted(jumpList);
+    // Two headings and two rows are over 64 px; the first part has no divider.
+    expect(container.querySelector<HTMLElement>(".menu-files")?.style.minHeight).toBe("64px");
+  });
+
   it("says it is painted only after two frames, so the core reveals a drawn card", async () => {
     const { core } = await mounted();
     expect(core.menuDrawn).not.toHaveBeenCalled();

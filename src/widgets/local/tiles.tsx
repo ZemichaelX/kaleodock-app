@@ -5,6 +5,7 @@ import "../../design/allIcons";
 import { useState } from "react";
 import type { ReactNode } from "react";
 import type { CalendarView } from "../../ipc/bindings";
+import { useCoreValue } from "../../ipc/useCoreValue";
 import { localesOf } from "../../tray/clock";
 import { Glyph } from "./Glyph";
 import type { GlyphName } from "./Glyph";
@@ -15,6 +16,7 @@ import { STAND, breakDay, breakStore } from "./breaks";
 import { WORDS, phase, useBreath } from "./breath";
 import { marksOf, show } from "./calc";
 import { resultOf, sumStore } from "./calculator";
+import type { ObsCore } from "../online/obs";
 import type { LocalCore } from "./core";
 import { loadQuotes, loadWords, placeFor, shortQuote, skipStore, useList } from "./daily";
 import { countdownStore, leftUntil } from "./countdowns";
@@ -57,6 +59,7 @@ import { mainOutput, nextOutput, outputIcon, REFUSED, useSounds, useVolume, volu
 import { leftOf, lengthText, useSleep } from "./sleep";
 import { agoText, usePlayed } from "./played";
 import { quietText, useQuiet } from "./quiet";
+import { levelText, useMix } from "./mix";
 import { clockOf as playedClock, gameWords, lastSession, lengthOf, useArt, useGames, useStart } from "./games";
 import { bareName, countToday, dayOrTime, shotName, useFileCopied, useFiles, sizeText } from "./files";
 import { downloadWords, leftText, percentOf, useDownloads } from "./downloads";
@@ -75,6 +78,8 @@ import { devServers, fullName, nameOf, usePorts } from "./ports";
 import { clipOf, useClips } from "./clips";
 import { useDocker } from "./docker";
 import { sizeWords } from "./ruler";
+import { NotificationsTile } from "../../notifications/NotificationsTile";
+import { UNREAD } from "../../notifications/widgetCore";
 import { useHeard } from "./useHeard";
 import { exportCount, exportSpeed, standing, useExports } from "./exports";
 import "./tiles.css";
@@ -677,6 +682,48 @@ function WaveTile({ core, frame }: TileProps) {
   });
 }
 
+/** Set up on a desktop widget: the dock has no field to type a password in. */
+function MicLevelTile({ core, frame }: TileProps) {
+  return core.mixer ? <MicTile core={core} obs={core.mixer.obs} frame={frame} /> : null;
+}
+
+function MicTile({ core, obs, frame }: Pick<TileProps, "core" | "frame"> & { obs: ObsCore }) {
+  const account = useCoreValue(obs.account, obs.onAccount);
+  const on = account?.state === "in";
+  const { mix, bar } = useMix(core, on, undefined);
+  const mic = mix?.mic;
+  if (!mic) {
+    const [said, label] = !account || (on && mix === undefined)
+      ? ["", "Mic level, looking for OBS"]
+      : !on
+        ? ["Set up OBS", "Mic level. Set up OBS on a desktop widget"]
+        : mix
+          ? ["No mic", "Mic level, no mic in OBS"]
+          : ["OBS closed", "Mic level, OBS is not open"];
+    return frame({
+      label,
+      children: (
+        <>
+          <Glyph name="microphone" size={20} />
+          <span className="dock-w-label">{said}</span>
+        </>
+      ),
+    });
+  }
+  return frame({
+    label: `Mic level, ${levelText(mic)}`,
+    children: (
+      <>
+        <Glyph name={mic.muted ? "microphone-off" : "microphone"} size={20} />
+        <span className="kl-tile-gauge" data-clips={mic.clips ? "" : undefined}>
+          <span ref={bar("mic")} data-parts={8} />
+        </span>
+        <span className="dock-w-label kl-tile-level">{levelText(mic)}</span>
+      </>
+    ),
+  });
+}
+
 function QuietTile({ calendar, core, frame, now: fixedNow }: TileProps) {
   const state = useQuiet(core, undefined, fixedNow);
   const figure = quietText(calendar, state);
@@ -876,7 +923,7 @@ function CommandsTile({ id, core, frame }: TileProps) {
                 title={asks ? "Press again to empty the Recycle Bin for good" : name}
                 onClick={(event) => {
                   event.stopPropagation();
-                  press(key);
+                  void press(key);
                 }}
               >
                 {asks ? <span className="dock-w-label">Sure?</span> : <Glyph name={said === "Done" ? "check" : said ? "close" : icon} size={20} />}
@@ -1123,6 +1170,8 @@ const TILES = {
   ruler: RulerTile,
   referenceImage: ReferenceTile,
   exportProgress: ExportTile,
+  micLevel: MicLevelTile,
+  notifications: ({ core, frame }) => <NotificationsTile core={core.notifications ?? UNREAD} frame={frame} />,
 } satisfies Record<string, (props: TileProps) => ReactNode>;
 
 export type LocalKind = keyof typeof TILES;

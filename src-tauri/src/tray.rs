@@ -169,8 +169,8 @@ pub fn set_quiet(on: bool) {
 
 /// A change Kaleo makes on its own, which an exit puts back unless the
 /// user has switched it by hand since: Do not disturb with an end
-/// (`local/quiet_until.rs`), a Scene's (`scenes`), Smart moments
-/// (`crate::moments`) and the measurement build's cue (`bench`).
+/// (`local/quiet_until.rs`), Smart moments (`crate::moments`), a Scene's
+/// (`crate::scenes`) and the measurement build's cue (`bench`).
 pub fn set_quiet_auto(on: bool) {
     send(Message::SetQuiet(on, Origin::Auto));
 }

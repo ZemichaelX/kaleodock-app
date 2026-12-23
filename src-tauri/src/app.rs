@@ -217,7 +217,7 @@ fn load_settings() -> Settings {
     if outcome == LoadOutcome::CreatedDefaults {
         first_settings(&store, &mut settings);
     }
-    crate::settings_write::started(&outcome);
+    crate::settings_write::started(&outcome, &settings);
     match &outcome {
         LoadOutcome::Loaded => {}
         // First run, or an older file brought up to date: nothing is wrong.
@@ -242,8 +242,8 @@ pub fn run() -> ExitCode {
     }
 
     let log_path = logging::init();
-    if std::env::args().any(|arg| arg == "--warm-up") {
-        return warm_up();
+    if let Some(code) = installer_errand() {
+        return code;
     }
     install_panic_hook();
     wait_for_previous_copy();
@@ -360,6 +360,20 @@ fn wait_for_previous_copy() {
     } else {
         warn!("the previous copy is still quitting; going on");
     }
+}
+
+/// What the installer and the uninstaller run this program for: done
+/// without a dock, a tray or a trial.
+fn installer_errand() -> Option<ExitCode> {
+    if std::env::args().any(|arg| arg == "--warm-up") {
+        return Some(warm_up());
+    }
+    if std::env::args().any(|arg| arg == kaleo_core::license::RELEASE_ARG) {
+        let code = crate::license::release_for_uninstall();
+        crate::logging::flush(LAST_LINES_WITHIN);
+        return Some(code);
+    }
+    None
 }
 
 /// `kaleo-dock.exe --warm-up`, run by the installer: creates the WebView2
@@ -509,6 +523,15 @@ fn start_notifications(app: &tauri::AppHandle) {
                 Told::MissedSeen => {
                     tracing::info!("alarms: the missed ones were dismissed from the toast");
                     crate::local::ring::seen();
+                    Ok(())
+                }
+                Told::Widget => crate::ipc::notifications_changed(app),
+                Told::Action {
+                    source: kaleo_core::notifications::Source::Trial,
+                    action,
+                    ..
+                } => {
+                    crate::license::answered(app, &action);
                     Ok(())
                 }
                 // A button of a moment's toast: "End Focus" or "Keep it on".

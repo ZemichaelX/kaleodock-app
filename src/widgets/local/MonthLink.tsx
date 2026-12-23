@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { LinkAnswer, LinkLeft, WidgetSize } from "../../ipc/bindings";
 import { leftText, linkProblem } from "../agenda";
+import type { LinkProblem } from "../agenda";
 import type { MonthCore } from "./core";
 import { Glyph } from "./Glyph";
 import { Head, TextButton } from "./parts";
@@ -23,7 +24,7 @@ export function MonthLink({
   onDone: () => void;
 }) {
   const [link, setLink] = useState(first);
-  const [state, setState] = useState<"idle" | "reading" | Exclude<LinkAnswer, "connected">>(first === "" ? "idle" : "reading");
+  const [state, setState] = useState<"idle" | "reading" | LinkProblem>(first === "" ? "idle" : "reading");
   const problem = state === "idle" || state === "reading" ? null : linkProblem(state, size);
   const field = useRef<HTMLInputElement>(null);
   const live = useRef(false);
@@ -40,8 +41,8 @@ export function MonthLink({
   const read = (asked: string) => {
     const end = (answer: LinkAnswer) => {
       if (!live.current) return;
-      if (answer === "connected") onDone();
-      else setState(answer);
+      if (answer === "notLoaded" || answer === "notSaved") setState(answer);
+      else onDone();
     };
     void core.connect(asked).then(end, () => {
       end("notLoaded");
@@ -131,18 +132,21 @@ export function AddMonth({ size, left, onPaste }: { size: Exclude<WidgetSize, "S
             <span className="kd-agenda-well">
               <Glyph name="calendar" size={20} />
             </span>
-            <span className="kd-w-title">Add your calendar</span>
+            {left === "unread" ? null : <span className="kd-w-title">Add your calendar</span>}
           </>
         ) : null}
         <span role={left ? "status" : undefined} className={size === "L" ? "kd-w-body kd-agenda-quiet" : "kd-w-label kd-agenda-wrap"}>
           {words}
         </span>
       </div>
-      <span className="kl-foot">
-        <TextButton icon="link" primary onClick={onPaste}>
-          Paste calendar link
-        </TextButton>
-      </span>
+      {/* That run can't keep a link either. */}
+      {left === "unread" ? null : (
+        <span className="kl-foot">
+          <TextButton icon="link" primary onClick={onPaste}>
+            Paste calendar link
+          </TextButton>
+        </span>
+      )}
     </div>
   );
 }

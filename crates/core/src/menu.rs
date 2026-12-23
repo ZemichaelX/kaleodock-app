@@ -8,7 +8,8 @@
 //! An app's menu (Figma "App menu - jump list" 826:35045) is wider, and
 //! its file groups (Pinned, Recent and the app's own) scroll when the menu
 //! would be taller than the room beside the dock less 24 px; its Tasks and
-//! actions always show.
+//! actions always show, unless they alone are taller than that. Then the
+//! whole menu scrolls: no menu is ever taller than its room.
 
 use crate::appbar::{Edge, Rect};
 
@@ -39,48 +40,51 @@ pub struct Part {
     pub scrolls: bool,
 }
 
-/// The card's height in DIP for `parts` (empty parts are left out), and
-/// how much of it is the scrolling area.
-fn heights(parts: &[Part]) -> (f64, f64) {
+/// The card's height in DIP for `parts` (empty parts are left out).
+#[must_use]
+pub fn height_dip(parts: &[Part]) -> f64 {
     let parts: Vec<&Part> = parts.iter().filter(|part| part.rows > 0).collect();
     let mut height = 2.0 * PADDING_DIP;
-    let mut scrolling = 0.0;
     for (at, part) in parts.iter().enumerate() {
-        #[allow(clippy::cast_precision_loss)] // A few dozen rows at most.
-        let own = part.rows as f64 * ROW_DIP + if part.heading { HEADING_DIP } else { 0.0 };
         let joined = at > 0 && part.scrolls && parts[at - 1].scrolls;
         if at > 0 && !joined {
             height += DIVIDER_DIP;
         }
-        height += own;
-        if part.scrolls {
-            scrolling += own;
-        }
+        #[allow(clippy::cast_precision_loss)] // A few dozen rows at most.
+        let rows = part.rows as f64;
+        height += rows * ROW_DIP + if part.heading { HEADING_DIP } else { 0.0 };
     }
-    (height, scrolling)
+    height
 }
 
-/// The card's height in DIP for `parts` (empty parts are left out).
-#[must_use]
-pub fn height_dip(parts: &[Part]) -> f64 {
-    heights(parts).0
-}
-
-/// The card's height in DIP for `parts` with `room_dip` to fit in: the
-/// scrolling area gives up what doesn't fit, down to two rows.
+/// The card's height in DIP for `parts` with `room_dip` to fit in. The
+/// scrolling area gives up what doesn't fit, down to two rows; what is
+/// still too tall scrolls as a whole (Menu.css). Never taller than the
+/// room, short of a screen with no room for two rows.
 #[must_use]
 pub fn fitted_height_dip(parts: &[Part], room_dip: f64) -> f64 {
-    let (height, scrolling) = heights(parts);
-    if height <= room_dip || scrolling <= 0.0 {
-        return height;
+    let least = 2.0 * PADDING_DIP + MIN_SCROLL_ROWS * ROW_DIP;
+    height_dip(parts).min(room_dip.max(least))
+}
+
+/// Where a menu may be, in physical pixels: the work area, so another
+/// bar's room on the screen stays clear, but up to the monitor's edge on
+/// the dock's own side, whose room the dock takes out of the work area.
+#[must_use]
+pub fn area(edge: Edge, monitor: Rect, work: Rect) -> Rect {
+    let mut area = work;
+    match edge {
+        Edge::Bottom => area.bottom = monitor.bottom,
+        Edge::Top => area.top = monitor.top,
+        Edge::Left => area.left = monitor.left,
+        Edge::Right => area.right = monitor.right,
     }
-    let fixed = height - scrolling;
-    let least = fixed + scrolling.min(MIN_SCROLL_ROWS * ROW_DIP);
-    room_dip.max(least)
+    area
 }
 
 /// The room a menu has, in DIP: from the dock's glass to the far edge of
-/// the monitor (along it, for a dock on a side), less [`ROOM_MARGIN_DIP`].
+/// `monitor`, or the part of it it may be on ([`area`]), along it for a
+/// dock on a side, less [`ROOM_MARGIN_DIP`].
 #[must_use]
 pub fn room_dip(edge: Edge, glass: Rect, monitor: Rect, scale: f64) -> f64 {
     let scale = if scale.is_finite() && scale > 0.0 {
@@ -149,12 +153,67 @@ mod tests {
         let whole = height_dip(&chrome());
         assert!(near(fitted_height_dip(&chrome(), 1000.0), whole));
         assert!(near(fitted_height_dip(&chrome(), 300.0), 300.0));
-        // Never below the tasks and actions and two rows of files.
-        let fixed = whole - (5.0 * 32.0 + 2.0 * 26.0);
-        assert!(near(fitted_height_dip(&chrome(), 10.0), fixed + 64.0));
-        // A menu with nothing that scrolls keeps its height.
-        let plain = [part(false, 2, false)];
-        assert!(near(fitted_height_dip(&plain, 10.0), height_dip(&plain)));
+        // Too little for the tasks, the actions and two rows of files: the
+        // whole menu scrolls (Menu.css), still no taller than its room.
+        assert!(near(fitted_height_dip(&chrome(), 200.0), 200.0));
+    }
+
+    #[test]
+    fn a_menu_with_no_files_is_capped_too() {
+        // The dock's menu when it listed every widget: 3,312 px, on a
+        // 1920 x 1200 screen at 125%.
+        let long = [part(false, 103, false)];
+        assert!(near(height_dip(&long), 3312.0));
+        assert!(near(fitted_height_dip(&long, 872.0), 872.0));
+        // One that fits keeps its height; no room at all leaves two rows.
+        let short = [part(false, 7, false)];
+        assert!(near(fitted_height_dip(&short, 872.0), height_dip(&short)));
+        assert!(near(fitted_height_dip(&long, 10.0), 80.0));
+    }
+
+    #[test]
+    fn a_menu_stays_in_the_work_area_on_every_side() {
+        let monitor = Rect {
+            left: 1920,
+            top: 0,
+            right: 3840,
+            bottom: 1200,
+        };
+        // Another bar holds 60 px at the top, the dock its own side.
+        let long = [part(false, 103, false)];
+        for edge in [Edge::Bottom, Edge::Left, Edge::Right] {
+            let (work, glass) = match edge {
+                Edge::Left => (rect(2010, 60, 3840, 1200), rect(1930, 300, 2000, 900)),
+                Edge::Right => (rect(1920, 60, 3750, 1200), rect(3760, 300, 3830, 900)),
+                _ => (rect(1920, 60, 3840, 1110), rect(2400, 1120, 3360, 1190)),
+            };
+            for scale in [1.0, 1.25, 1.5, 1.75, 2.0, 3.0] {
+                let area = area(edge, monitor, work);
+                let height = fitted_height_dip(&long, room_dip(edge, glass, area, scale));
+                let at = crate::flyout::place(
+                    edge,
+                    glass,
+                    area,
+                    (glass.left + 20, glass.top + 20),
+                    (WIDTH_DIP, height),
+                    scale,
+                );
+                assert!(
+                    at.top >= work.top && at.bottom <= monitor.bottom,
+                    "{edge:?} at {scale}: {at:?}"
+                );
+                assert!(at.left >= monitor.left && at.right <= monitor.right);
+            }
+        }
+    }
+
+    fn rect(left: i32, top: i32, right: i32, bottom: i32) -> Rect {
+        Rect {
+            left,
+            top,
+            right,
+            bottom,
+        }
     }
 
     #[test]

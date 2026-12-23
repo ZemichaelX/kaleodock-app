@@ -123,6 +123,23 @@ pub struct PinnedApp {
     pub launch: Launch,
 }
 
+impl PinnedApp {
+    /// A pin for an app of the Start menu's. The ID Windows makes from a
+    /// program's path is no AUMID: its windows are known by the program.
+    #[must_use]
+    pub fn listed(name: String, app_id: String, exe: Option<PathBuf>) -> Self {
+        let own_id = exe.is_none() || !app_id.contains('\\');
+        Self {
+            name,
+            identity: Identity {
+                aumid: own_id.then(|| app_id.clone()),
+                exe,
+            },
+            launch: Launch::AppsFolder { aumid: app_id },
+        }
+    }
+}
+
 /// The apps section of the settings.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -425,6 +442,22 @@ mod tests {
             aumid: Some(id.into()),
             exe: Some(PathBuf::from(path)),
         }
+    }
+
+    #[test]
+    fn a_start_menu_app_is_known_by_its_id_or_else_its_program() {
+        let path = r"C:\Program Files (x86)\Steam\steam.exe";
+        let exe_only = exe(path);
+        let made = r"{7C5A40EF-A0FB-4BFC-874A-C0F2E0B9FA8E}\Steam\steam.exe";
+        let steam = PinnedApp::listed("Steam".into(), made.into(), Some(path.into()));
+        assert_eq!(steam.identity, exe_only);
+        assert_eq!(steam.launch, Launch::AppsFolder { aumid: made.into() });
+        let own = "com.squirrel.Discord.Discord";
+        let discord = PinnedApp::listed("Discord".into(), own.into(), Some(path.into()));
+        assert_eq!(discord.identity.aumid.as_deref(), Some(own));
+        // Nothing else to know it by.
+        let store = PinnedApp::listed("Odd".into(), made.into(), None);
+        assert_eq!(store.identity.aumid.as_deref(), Some(made));
     }
 
     fn pin(name: &str, identity: Identity) -> PinnedApp {
