@@ -2366,9 +2366,11 @@
   flex-direction: column;
   gap: 4px;
   min-height: 0;
+  container-type: size;
 }
 
 .kd-agenda-title {
+  flex: none;
   display: -webkit-box;
   overflow: hidden;
   white-space: normal;
@@ -2376,6 +2378,28 @@
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
   line-clamp: 3;
+}
+
+/* A display line is only as high as its capitals, and these hide what is
+   outside them: room for the tail of a "g" and an accent, at the same place.
+   Less for the title of three lines, or its fourth would show. */
+.kd-agenda-clamp[class*="kd-w-display"] {
+  margin-block: -0.4em;
+  padding-block: 0.4em;
+}
+
+.kd-agenda-title {
+  margin-block: -5px -4px;
+  padding-block: 5px 4px;
+}
+
+/* Where the line at the bottom takes two rows, a third line of the title has
+   no room: it ends in an ellipsis on the second. */
+@container (height < 76px) {
+  .kd-agenda-title {
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+  }
 }
 
 .kd-agenda-grow {

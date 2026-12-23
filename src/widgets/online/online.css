@@ -140,6 +140,13 @@
   white-space: nowrap;
 }
 
+/* A display line is only as high as its capitals, and a cut one hides what is
+   outside it: room for the tail of a "g" and an accent, at the same place. */
+.kd-on-clip[class*="kd-w-display"] {
+  margin-block: -0.4em;
+  padding-block: 0.4em;
+}
+
 .kd-on-wrap {
   white-space: normal;
 }
@@ -699,12 +706,6 @@
 
 .kd-on-stat-low {
   padding: 10px;
-}
-
-/* The display line is as high as its capitals: room for a "p" and a comma. */
-.kd-on-stat-low > .kd-w-display-s {
-  margin-bottom: -4px;
-  padding-bottom: 4px;
 }
 
 .kd-on-stat-low > .kd-w-title {
@@ -1967,12 +1968,6 @@ input.kd-on-amount[class*="kd-w-display"] {
   background: var(--kd-state-down);
 }
 
-/* These titles are trimmed to their letters, and still end in an ellipsis. */
-.kd-on-call > .kd-on-clip[class*="kd-w-display"] {
-  margin-block: -0.4em;
-  padding-block: 0.4em;
-}
-
 /* Latency (Figma 247:21410) and On this day (332:36762). */
 .kd-on-signal > rect {
   fill: var(--kd-ink-primary);
@@ -2233,12 +2228,6 @@ input.kd-on-amount[class*="kd-w-display"] {
 
 .kd-on-ends > :last-child:not(:first-child) {
   flex: none;
-}
-
-/* A display line is tighter than its letters, and a cut one hides what is outside it. */
-.kd-on-about .kd-on-clip[class*="kd-w-display"] {
-  margin-block: -0.2em;
-  padding-block: 0.2em;
 }
 
 .kd-on-stand-word {
