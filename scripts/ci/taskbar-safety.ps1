@@ -10,7 +10,11 @@ param(
     [Parameter(Mandatory)] [string]$Installer,
     [Parameter(Mandatory)] [string]$BenchDir,
     [ValidateSet('', 'TranslucentTB')] [string]$Alongside = '',
-    [switch]$Smoke
+    [switch]$Smoke,
+    # Runs only the tests whose name matches this wildcard, each -Repeat
+    # times (chasing a race; the full suite runs everything once).
+    [string]$Only = '',
+    [ValidateRange(1, 100)] [int]$Repeat = 1
 )
 . "$PSScriptRoot\Kaleo.ps1"
 . "$PSScriptRoot\Win32.ps1"
@@ -24,6 +28,12 @@ $smokeTests = @(
 )
 function Record([string]$Name, [scriptblock]$Body) {
     if ($Smoke -and $Name -notin $smokeTests) { return }
+    if ($Only -and $Name -notlike $Only) { return }
+    foreach ($n in 1..$Repeat) {
+        Record-Once $(if ($Repeat -gt 1) { "$Name (run $n)" } else { $Name }) $Body
+    }
+}
+function Record-Once([string]$Name, [scriptblock]$Body) {
     Write-Host "::group::$Name"
     try {
         & $Body
