@@ -394,6 +394,43 @@ pub fn standing(licensed: bool, trial_started_ms: i64, now_ms: i64) -> Standing 
     }
 }
 
+/// The trial days with a reminder (Figma "Trial toast" 687:63708): day 5,
+/// with 2 days left, and day 7, the last.
+const REMIND_ON: [u32; 2] = [5, 7];
+
+/// Whether day `day` of the trial has a reminder that hasn't shown yet.
+/// `reminded` is the trial day the last one showed on. A PC that was off
+/// on day 5 is reminded on day 6.
+pub fn reminder_due(day: u32, reminded: Option<u32>) -> bool {
+    REMIND_ON
+        .into_iter()
+        .rfind(|on| *on <= day)
+        .is_some_and(|on| reminded.is_none_or(|last| last < on))
+}
+
+/// When the next day with a reminder starts, after day `day`, in the
+/// trial's own days of 24 h from its start.
+pub fn next_reminder_ms(trial_started_ms: i64, day: u32) -> Option<i64> {
+    REMIND_ON
+        .into_iter()
+        .find(|on| *on > day)
+        .map(|on| trial_started_ms.saturating_add(i64::from(on - 1).saturating_mul(DAY_MS)))
+}
+
+/// What the reminder says: its title and its text.
+pub fn reminder_words(days_left: u32) -> (String, &'static str) {
+    const KEEP: &str =
+        "Every feature keeps working until then. Buy a key to keep the dock after day 7.";
+    match days_left {
+        0 => (
+            "Last day of your free trial".to_owned(),
+            "Every feature keeps working until it ends. Buy a key to keep the dock.",
+        ),
+        1 => ("1 day left in your free trial".to_owned(), KEEP),
+        more => (format!("{more} days left in your free trial"), KEEP),
+    }
+}
+
 /// Whether to re-validate now: never checked, the last good check is a day
 /// old or more, or it is in the future (the clock moved back).
 pub fn revalidate_due(last_check_ms: Option<i64>, now_ms: i64) -> bool {
@@ -1052,6 +1089,52 @@ mod tests {
                     "{status} {body}"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn the_trial_reminds_on_day_5_and_on_the_last_day() {
+        let due = |day, reminded| reminder_due(day, reminded);
+        for day in 1..=4 {
+            assert!(!due(day, None), "day {day}");
+        }
+        assert!(due(5, None));
+        // Once a day with a reminder, however often the dock starts.
+        assert!(!due(5, Some(5)));
+        assert!(!due(6, Some(5)));
+        // Off on day 5: day 6 makes up for it, and day 7 still has its own.
+        assert!(due(6, None));
+        assert!(!due(6, Some(6)));
+        assert!(due(7, Some(6)));
+        assert!(due(7, None));
+        assert!(!due(7, Some(7)));
+    }
+
+    #[test]
+    fn the_next_reminder_is_at_the_start_of_its_day() {
+        let start = 1_000;
+        assert_eq!(next_reminder_ms(start, 1), Some(start + 4 * DAY_MS));
+        assert_eq!(next_reminder_ms(start, 5), Some(start + 6 * DAY_MS));
+        assert_eq!(next_reminder_ms(start, 7), None);
+        // `standing` agrees on when that day is.
+        assert!(matches!(
+            standing(false, start, start + 4 * DAY_MS),
+            Standing::Trial {
+                day: 5,
+                days_left: 2,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn the_reminder_says_the_days_left() {
+        assert_eq!(reminder_words(2).0, "2 days left in your free trial");
+        assert_eq!(reminder_words(1).0, "1 day left in your free trial");
+        assert_eq!(reminder_words(0).0, "Last day of your free trial");
+        for left in 0..=2 {
+            let (title, text) = reminder_words(left);
+            assert!(!format!("{title}{text}").contains(['!', '\u{2014}']));
         }
     }
 

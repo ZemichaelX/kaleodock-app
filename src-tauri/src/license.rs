@@ -35,7 +35,8 @@ use std::thread::Thread;
 use std::time::Duration;
 
 use kaleo_core::license::{self, Answer, Claims, Devices, Env, Refusal, Standing};
-use kaleo_core::win::{apps::shell, dpapi, http, machine, monitor, popup};
+use kaleo_core::notifications::{Action, Source};
+use kaleo_core::win::{apps::shell, cover, dpapi, http, machine, monitor, popup};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize};
 use tauri_specta::Event;
@@ -74,6 +75,15 @@ const RELEASE_WITHIN: Duration = Duration::from_secs(4);
 /// How long a reinstalled app whose trial is over waits for its spot back
 /// before the license window opens instead of the dock.
 const TAKE_BACK_WITHIN: Duration = Duration::from_secs(5);
+/// The trial's reminder never shows right as the dock starts, and waits
+/// for a full-screen app or Do Not Disturb to end.
+const REMIND_AFTER_START_MS: i64 = 60_000;
+const REMIND_AGAIN_MS: i64 = 10 * 60_000;
+/// The same as on the license window (`PRICE`, src/license/LicenseWindow.tsx).
+const PRICE: &str = "$6.99";
+/// What the reminder's two buttons send back.
+const REMIND_BUY: &str = "buy";
+const REMIND_KEY: &str = "key";
 
 /// `license.json` in the app's data folder.
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
@@ -95,6 +105,8 @@ struct Stored {
     /// The app was uninstalled with this key and its spot was, or may have
     /// been, freed: the next start takes the spot back.
     uninstalled: bool,
+    /// The trial day its last reminder showed on.
+    reminded_day: Option<u32>,
 }
 
 struct State {
@@ -106,6 +118,8 @@ struct State {
     gated: bool,
     /// The last daily check that didn't reach the site.
     tried_ms: Option<i64>,
+    /// No reminder of the trial before this time.
+    remind_from_ms: i64,
 }
 
 static STATE: OnceLock<Mutex<State>> = OnceLock::new();
@@ -285,6 +299,7 @@ pub fn load() -> bool {
         api: api(),
         gated: false,
         tried_ms: None,
+        remind_from_ms: now + REMIND_AFTER_START_MS,
     };
     let mut standing = standing(&state, now);
     state.gated = standing == Standing::TrialEnded;
@@ -673,6 +688,11 @@ fn check(key: &str) {
 /// What the watcher does next, and how long it waits first.
 enum Next {
     Check(String),
+    /// The trial's reminder, on its day `day`.
+    Remind {
+        day: u32,
+        days_left: u32,
+    },
     End,
     Wait(i64),
 }
@@ -690,7 +710,25 @@ fn next(now: i64) -> Next {
     }
     match standing(&state, now) {
         Standing::TrialEnded => Next::End,
-        Standing::Trial { ends_ms, .. } => Next::Wait(ends_ms - judged(&state, now)),
+        Standing::Trial {
+            day,
+            days_left,
+            ends_ms,
+        } => {
+            let at = judged(&state, now);
+            let ends = ends_ms - at;
+            if license::reminder_due(day, state.stored.reminded_day) {
+                let wait = state.remind_from_ms - now;
+                if wait <= 0 {
+                    return Next::Remind { day, days_left };
+                }
+                return Next::Wait(wait.min(ends));
+            }
+            let start = license::trial_start(state.stored.trial_started_ms, at);
+            Next::Wait(
+                license::next_reminder_ms(start, day).map_or(ends, |next| (next - at).min(ends)),
+            )
+        }
         Standing::Licensed => {
             let retry = state.tried_ms.map(|tried| tried + RETRY_MS);
             let due = license::revalidate_due(state.stored.checked_ms, now)
@@ -716,11 +754,57 @@ fn next(now: i64) -> Next {
     }
 }
 
-/// Ends the trial on time, and checks a held key daily.
+/// Shows the trial's reminder as Kaleo's own toast (Figma "Trial toast"
+/// 687:63708), once for its day. Not over a full-screen app or while Do
+/// Not Disturb is on: a toast nobody sees doesn't count, so it tries again.
+fn remind(day: u32, days_left: u32) {
+    let quiet = crate::tray::current().is_some_and(|tray| tray.quiet.on);
+    if quiet || cover::shell_sees_fullscreen() {
+        if let Some(mut state) = state() {
+            state.remind_from_ms = now_ms() + REMIND_AGAIN_MS;
+        }
+        info!(day, "license: the trial's reminder waits for a better time");
+        return;
+    }
+    let (title, text) = license::reminder_words(days_left);
+    let button = |label: String, id: &str| Action {
+        label,
+        id: id.to_owned(),
+    };
+    crate::notifications::post(
+        Source::Trial,
+        &title,
+        text,
+        vec![
+            button(format!("Buy, {PRICE}"), REMIND_BUY),
+            button("Enter key".to_owned(), REMIND_KEY),
+        ],
+    );
+    if let Some(mut state) = state() {
+        state.stored.reminded_day = Some(day);
+        save(&state.stored);
+    }
+    info!(day, days_left, "license: the trial's reminder shows");
+}
+
+/// One of the reminder's buttons was pressed.
+pub fn answered(app: &AppHandle, action: &str) {
+    match action {
+        REMIND_KEY => open(app),
+        // Off this thread: the shell can take a moment.
+        REMIND_BUY => {
+            std::thread::spawn(|| open_link(LicenseLink::Buy));
+        }
+        _ => {}
+    }
+}
+
+/// Ends the trial on time, reminds of its end, and checks a held key daily.
 fn watcher() {
     loop {
         match next(now_ms()) {
             Next::Check(key) => check(&key),
+            Next::Remind { day, days_left } => remind(day, days_left),
             Next::End => {
                 info!("license: the trial is over with no key; the taskbar comes back");
                 restart();
@@ -871,7 +955,13 @@ pub fn open_link(link: LicenseLink) {
 
 #[cfg(test)]
 mod tests {
-    use super::mask;
+    use super::{PRICE, mask};
+
+    #[test]
+    fn the_reminder_and_the_license_window_name_one_price() {
+        let window = include_str!("../../src/license/LicenseWindow.tsx");
+        assert!(window.contains(&format!("PRICE = \"{PRICE}\"")));
+    }
 
     #[test]
     fn the_key_shows_its_ends_only() {

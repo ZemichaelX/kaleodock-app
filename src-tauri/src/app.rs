@@ -465,6 +465,14 @@ fn start_notifications(app: &tauri::AppHandle) {
                     crate::local::ring::seen();
                     Ok(())
                 }
+                Told::Action {
+                    source: kaleo_core::notifications::Source::Trial,
+                    action,
+                    ..
+                } => {
+                    crate::license::answered(app, &action);
+                    Ok(())
+                }
                 // The bell and the list have no window yet.
                 Told::Bell(_) | Told::Action { .. } => Ok(()),
             };
