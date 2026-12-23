@@ -34,6 +34,9 @@ import "./DockWidgets.css";
 /** Loaded once an online widget is in the dock, so a dock without one doesn't carry them. */
 const OnlineTile = lazy(async () => ({ default: (await import("../widgets/online/tiles")).OnlineTile }));
 
+/** The tiles of the first desktop widgets, which came to the dock later: loaded with the first of them. */
+const EarlyTile = lazy(async () => ({ default: (await import("../widgets/EarlyTiles")).EarlyTile }));
+
 /** A tile's rectangle in the dock window, in physical pixels. */
 function anchorOf(element: Element): PxRect {
   const rect = element.getBoundingClientRect();
@@ -386,6 +389,23 @@ function KindTile({
       return <WeatherTile {...props} />;
     case "nowPlaying":
       return <NowPlayingTile {...props} />;
+    case "date":
+    case "weekNumber":
+    case "analogClock":
+    case "battery":
+    case "keepAwake":
+    case "recycleBin":
+      return (
+        <Suspense fallback={null}>
+          <EarlyTile
+            kind={widget.kind}
+            calendar={calendar}
+            core={core}
+            now={now}
+            frame={(tile) => <Tile id={widget.id} core={core} {...tile} />}
+          />
+        </Suspense>
+      );
     default:
       return null;
   }
