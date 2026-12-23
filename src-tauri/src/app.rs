@@ -204,7 +204,7 @@ fn load_settings() -> Settings {
     if outcome == LoadOutcome::CreatedDefaults {
         first_settings(&store, &mut settings);
     }
-    crate::settings_write::started(&outcome);
+    crate::settings_write::started(&outcome, &settings);
     match &outcome {
         LoadOutcome::Loaded => {}
         // First run, or an older file brought up to date: nothing is wrong.
