@@ -6,6 +6,11 @@
 //! - A Scene's is Kaleo's. What was there before goes to a journal on disk
 //!   *before* the first change, so any process can put it back: the app at
 //!   Alt+0 and at quit, the watchdog after a crash, the uninstaller.
+//! - The same facts are in a second file, written before the journal, which
+//!   takes over when the journal can't be read. Both go only once Windows
+//!   was seen to show the user's own again. While neither can be read no
+//!   Scene touches the wallpaper: a journal that can't be read never means
+//!   that nothing was changed (KD-094).
 //! - What the user changed meanwhile wins, screen by screen, and is what
 //!   the next put-back returns to.
 //!
@@ -14,10 +19,12 @@
 
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 use crate::atomic;
+use crate::journal::{READ_WITHIN, patiently};
 
 #[cfg(windows)]
 pub mod windows;
@@ -27,7 +34,13 @@ pub const FILL: i32 = 4;
 
 const VERSION: u32 = 1;
 const JOURNAL: &str = "wallpaper-journal.json";
+/// The second copy. Every version of Kaleo reads it, so its shape only ever
+/// gains fields, and its `version` isn't looked at.
+const COPY: &str = "wallpaper-before.json";
 const PICKED: &str = "wallpaper-picked.json";
+
+/// How long Windows has to show what was put back.
+const SEEN_WITHIN: Duration = Duration::from_secs(2);
 
 /// What one screen shows.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -55,10 +68,12 @@ pub struct Background {
     /// Fill, fit, stretch and so on, as Windows numbers them.
     pub position: i32,
     /// Behind and around the picture, 0x00BBGGRR. Kaleo never changes it.
+    #[serde(default)]
     pub colour: u32,
     pub slides: Option<Slides>,
     /// Windows Spotlight changes the picture. No documented call turns it
     /// on again.
+    #[serde(default)]
     pub spotlight: bool,
 }
 
@@ -106,7 +121,26 @@ struct Journal {
     before: Background,
     /// The files Kaleo showed for a Scene: the last one, and while it
     /// changes also the one before, as a crash can leave either up.
+    #[serde(default)]
     ours: Vec<String>,
+}
+
+/// What the journal and its copy say together.
+enum Kept {
+    /// No Scene has changed the wallpaper.
+    Nothing,
+    Known(Journal),
+    /// The journal is damaged or from another version. This is the copy's.
+    Copy(Journal),
+    /// Another program holds the journal. The copy's, if that can be read.
+    Held(Option<Journal>),
+    /// Something was changed, and neither file says what was there.
+    Lost,
+}
+
+/// Whether a file can't be read just now, unlike one whose contents are no use.
+fn held<T>(read: &io::Result<T>) -> bool {
+    matches!(read, Err(err) if err.kind() != io::ErrorKind::InvalidData)
 }
 
 /// Windows' paths don't care about case.
@@ -124,6 +158,34 @@ fn text(file: &Path) -> io::Result<&str> {
 }
 
 impl Background {
+    /// The picture for screens whose own is gone: another screen's.
+    fn spare(&self) -> Option<&str> {
+        let mut files = self.screens.iter().map(|screen| screen.file.as_str());
+        files.find(|file| there(file))
+    }
+
+    fn slides_there(&self) -> Option<&Slides> {
+        let there = |slides: &&Slides| slides.items.iter().any(|item| Path::new(item).exists());
+        self.slides.as_ref().filter(there)
+    }
+
+    /// Whether this is what Windows shows, as near as it can be shown.
+    fn is_up(&self, now: &Background) -> bool {
+        if self.slides_there().is_some() {
+            return now.slides.is_some();
+        }
+        now.slides.is_none()
+            && now.screens.iter().all(|screen| {
+                let own = self.screens.iter().find(|own| own.id == screen.id);
+                let file = own
+                    .map(|own| own.file.as_str())
+                    .filter(|file| there(file))
+                    .or_else(|| self.spare())
+                    .unwrap_or_default();
+                same(&screen.file, file)
+            })
+    }
+
     fn all_show(&self, file: &str) -> bool {
         self.slides.is_none()
             && !self.screens.is_empty()
@@ -217,6 +279,9 @@ pub enum Shown {
     Asks(Trouble),
     /// Nothing was changed: the user has picked another meanwhile.
     Theirs,
+    /// Nothing was changed: what the user had couldn't be read, so what is
+    /// up stays.
+    Left,
 }
 
 /// What a put-back did.
@@ -229,7 +294,8 @@ pub enum Back {
     Nearly(Trouble),
     /// The user picked another since. It stays.
     Theirs,
-    /// The journal can't be read, so what is there stays.
+    /// Neither the journal nor its copy says what was there, so what is up
+    /// stays.
     Lost,
 }
 
@@ -250,7 +316,7 @@ pub fn journal_dir() -> PathBuf {
 /// Whether there may be something to put back, without asking Windows.
 #[must_use]
 pub fn owes(dir: &Path) -> bool {
-    dir.join(JOURNAL).exists()
+    dir.join(JOURNAL).exists() || dir.join(COPY).exists()
 }
 
 impl<W: Walls> Keeper<W> {
@@ -290,10 +356,47 @@ impl<W: Walls> Keeper<W> {
         }
     }
 
-    fn forget(&self) -> io::Result<()> {
-        match std::fs::remove_file(self.dir.join(JOURNAL)) {
-            Err(err) if err.kind() != io::ErrorKind::NotFound => Err(err),
-            _ => Ok(()),
+    /// Tries a held journal for a second.
+    fn kept(&self) -> Kept {
+        let journal = patiently(|| self.journal(), held, READ_WITHIN);
+        let copy = || self.load::<Journal>(COPY);
+        match journal {
+            Ok(Some(journal)) => Kept::Known(journal),
+            Ok(None) => match patiently(copy, held, READ_WITHIN) {
+                Ok(None) => Kept::Nothing,
+                Ok(Some(journal)) => Kept::Known(journal),
+                read if held(&read) => Kept::Held(None),
+                Err(_) => Kept::Lost,
+            },
+            journal if held(&journal) => Kept::Held(copy().ok().flatten()),
+            Err(_) => match patiently(copy, held, READ_WITHIN) {
+                Ok(Some(journal)) => Kept::Copy(journal),
+                read if held(&read) => Kept::Held(None),
+                _ => Kept::Lost,
+            },
+        }
+    }
+
+    /// Writes what was there, the copy first: at every moment one of the two
+    /// is whole.
+    fn keep(&self, journal: &Journal) -> io::Result<()> {
+        self.save(COPY, journal)?;
+        self.save(JOURNAL, journal)
+    }
+
+    /// Keeps a file that can't be read beside the others, for a look at it.
+    fn set_aside(&self, name: &str) {
+        let file = self.dir.join(name);
+        // One that stays is met the same way the next time.
+        let _ = std::fs::rename(&file, file.with_extension("aside.json"));
+    }
+
+    /// The user's own is up. The journal goes last: while it is there the
+    /// put-back runs again, and finds nothing to do.
+    fn forget(&self) {
+        for name in [COPY, JOURNAL] {
+            // One that is held is forgotten the next time.
+            let _ = std::fs::remove_file(self.dir.join(name));
         }
     }
 
@@ -304,11 +407,17 @@ impl<W: Walls> Keeper<W> {
     /// The journal couldn't be written, and then nothing was changed; or
     /// Windows refused, and then what was there is back.
     pub fn scene(&self, file: &Path, anyway: bool) -> io::Result<Shown> {
-        let now = self.walls.read()?;
-        // One that can't be read tells nothing: what is there now is what
-        // can be put back.
-        let journal = self.journal().unwrap_or_default();
-        self.change(file, anyway, &now, journal)
+        match self.kept() {
+            Kept::Nothing => self.change(file, anyway, &self.walls.read()?, None),
+            Kept::Known(journal) => self.change(file, anyway, &self.walls.read()?, Some(journal)),
+            // The next change has a journal to go by again.
+            Kept::Copy(journal) => {
+                self.set_aside(JOURNAL);
+                self.keep(&journal)?;
+                Ok(Shown::Left)
+            }
+            Kept::Held(_) | Kept::Lost => Ok(Shown::Left),
+        }
     }
 
     /// The Scene's own picture is another one now (its folder turned). It
@@ -317,10 +426,17 @@ impl<W: Walls> Keeper<W> {
     /// # Errors
     /// As [`Keeper::scene`].
     pub fn scene_turned(&self, file: &Path) -> io::Result<Shown> {
-        let now = self.walls.read()?;
-        match self.journal()? {
-            Some(journal) if journal.all_ours(&now) => self.change(file, true, &now, Some(journal)),
-            _ => Ok(Shown::Theirs),
+        match self.kept() {
+            Kept::Nothing => Ok(Shown::Theirs),
+            Kept::Known(journal) => {
+                let now = self.walls.read()?;
+                if journal.all_ours(&now) {
+                    self.change(file, true, &now, Some(journal))
+                } else {
+                    Ok(Shown::Theirs)
+                }
+            }
+            Kept::Copy(_) | Kept::Held(_) | Kept::Lost => Ok(Shown::Left),
         }
     }
 
@@ -344,14 +460,15 @@ impl<W: Walls> Keeper<W> {
             ours: journal.map_or_else(Vec::new, |journal| journal.ours),
         };
         next.ours.push(file.to_owned());
-        self.save(JOURNAL, &next)?;
+        self.keep(&next)?;
         if let Err(err) = self.fill(file) {
             // Half a change is still Kaleo's.
             let _ = self.put_back();
             return Err(err);
         }
         next.ours = vec![file.to_owned()];
-        self.save(JOURNAL, &next)?;
+        // It is up, and what is kept names it already.
+        let _ = self.keep(&next);
         Ok(Shown::Yes)
     }
 
@@ -370,12 +487,27 @@ impl<W: Walls> Keeper<W> {
     /// comes back after it; else it comes up now, and stays.
     ///
     /// # Errors
-    /// Windows refused, or it couldn't be noted.
+    /// Windows refused, or it couldn't be noted. While the journal is held
+    /// nothing is changed.
     pub fn pick(&self, file: &Path) -> io::Result<()> {
         let file = text(file)?;
         let now = self.walls.read()?;
-        match self.journal() {
-            Ok(Some(mut journal)) if journal.all_ours(&now) => {
+        let journal = match self.kept() {
+            Kept::Nothing => None,
+            Kept::Known(journal) => Some(journal),
+            Kept::Copy(journal) => {
+                self.set_aside(JOURNAL);
+                Some(journal)
+            }
+            // The user's new one takes the place of the lost one.
+            Kept::Lost => {
+                self.set_aside(JOURNAL);
+                None
+            }
+            Kept::Held(_) => return Err(unreadable()),
+        };
+        match journal {
+            Some(mut journal) if journal.all_ours(&now) => {
                 journal.before = Background {
                     screens: now
                         .screens
@@ -390,11 +522,11 @@ impl<W: Walls> Keeper<W> {
                     slides: None,
                     spotlight: false,
                 };
-                self.save(JOURNAL, &journal)?;
+                self.keep(&journal)?;
             }
             _ => {
                 self.fill(file)?;
-                self.forget()?;
+                self.forget();
             }
         }
         self.save(PICKED, &file)
@@ -410,15 +542,18 @@ impl<W: Walls> Keeper<W> {
     /// Windows. With a Scene on, whether it comes back after it.
     ///
     /// # Errors
-    /// Windows doesn't say.
+    /// Windows doesn't say, or what was there can't be read.
     pub fn has_pick(&self) -> io::Result<bool> {
         let Some(picked) = self.load::<String>(PICKED)? else {
             return Ok(false);
         };
         let now = self.walls.read()?;
-        Ok(match self.journal()? {
-            Some(journal) => journal.owed(&now),
-            None => now,
+        Ok(match self.kept() {
+            Kept::Nothing => now,
+            Kept::Known(journal) | Kept::Copy(journal) | Kept::Held(Some(journal)) => {
+                journal.owed(&now)
+            }
+            Kept::Held(None) | Kept::Lost => return Err(unreadable()),
         }
         .all_show(&picked))
     }
@@ -427,51 +562,60 @@ impl<W: Walls> Keeper<W> {
     /// user changed since. Does nothing the second time.
     ///
     /// # Errors
-    /// Windows refused. The journal stays, for the next try.
+    /// Windows refused or doesn't show it, or neither file can be read just
+    /// now. Both stay, for the next try.
     pub fn put_back(&self) -> io::Result<Back> {
-        if !self.owes() {
-            return Ok(Back::Nothing);
-        }
-        let journal = match self.journal() {
-            Ok(Some(journal)) => journal,
-            Ok(None) => return Ok(Back::Nothing),
-            Err(err) if err.kind() == io::ErrorKind::InvalidData => {
-                self.forget()?;
+        let journal = match self.kept() {
+            Kept::Nothing => return Ok(Back::Nothing),
+            Kept::Known(journal) | Kept::Held(Some(journal)) => journal,
+            Kept::Copy(journal) => {
+                self.set_aside(JOURNAL);
+                journal
+            }
+            Kept::Held(None) => return Err(unreadable()),
+            Kept::Lost => {
+                self.set_aside(JOURNAL);
+                self.set_aside(COPY);
                 return Ok(Back::Lost);
             }
-            Err(err) => return Err(err),
         };
         let now = self.walls.read()?;
         let owed = journal.owed(&now);
         if owed == now {
-            self.forget()?;
+            self.forget();
             return Ok(Back::Theirs);
         }
         self.restore(&owed)?;
-        self.forget()?;
+        let up = || self.walls.read().is_ok_and(|now| owed.is_up(&now));
+        if !patiently(up, |up| !up, SEEN_WITHIN) {
+            return Err(io::Error::other("Windows doesn't show the user's own"));
+        }
+        self.forget();
         Ok(owed.trouble().map_or(Back::Done, Back::Nearly))
     }
 
     fn restore(&self, owed: &Background) -> io::Result<()> {
         self.walls.set_position(owed.position)?;
-        if let Some(slides) = &owed.slides
-            && slides.items.iter().any(|item| Path::new(item).exists())
-        {
+        if let Some(slides) = owed.slides_there() {
             return self.walls.start_slides(slides);
         }
         // A picture that is gone gives way to another screen's, or to the
         // background colour: a Scene's never stays.
-        let Some(spare) = owed.screens.iter().find(|screen| there(&screen.file)) else {
+        let Some(spare) = owed.spare() else {
             return self.walls.show_colour();
         };
-        self.walls.show(None, &spare.file)?;
+        self.walls.show(None, spare)?;
         for screen in &owed.screens {
-            if there(&screen.file) && !same(&screen.file, &spare.file) {
+            if there(&screen.file) && !same(&screen.file, spare) {
                 self.walls.show(Some(&screen.id), &screen.file)?;
             }
         }
         Ok(())
     }
+}
+
+fn unreadable() -> io::Error {
+    io::Error::other("what the user had can't be read now")
 }
 
 #[cfg(test)]

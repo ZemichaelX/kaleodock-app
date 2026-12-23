@@ -12,6 +12,8 @@ struct Fake {
     now: RefCell<Background>,
     /// It ends the process after this many changes, as a crash does.
     left: Cell<u32>,
+    /// It takes changes and doesn't show them.
+    deaf: Cell<bool>,
 }
 
 impl Fake {
@@ -20,7 +22,9 @@ impl Fake {
             return Err(io::Error::other("ended"));
         };
         self.left.set(left);
-        change(&mut self.now.borrow_mut());
+        if !self.deaf.get() {
+            change(&mut self.now.borrow_mut());
+        }
         Ok(())
     }
 }
@@ -72,6 +76,7 @@ impl Bench {
                     spotlight: false,
                 }),
                 left: Cell::new(u32::MAX),
+                deaf: Cell::new(false),
             },
             dir,
         };
@@ -331,12 +336,203 @@ fn a_put_back_that_fails_is_tried_again() {
     assert_eq!(bench.now(), before);
 }
 
+/// What can be wrong with a file of ours.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Wrong {
+    /// Another program holds it.
+    Held,
+    CutOff,
+    /// A newer Kaleo wrote it, in a way of its own.
+    Newer,
+}
+
+const WRONG: [Wrong; 3] = [Wrong::Held, Wrong::CutOff, Wrong::Newer];
+
+/// Holds a file as another program does, until it is dropped.
+struct Hold {
+    #[cfg(windows)]
+    _file: fs::File,
+    #[cfg(not(windows))]
+    path: PathBuf,
+}
+
+impl Hold {
+    #[cfg(windows)]
+    fn new(path: &Path) -> Self {
+        use std::os::windows::fs::OpenOptionsExt;
+        let file = fs::OpenOptions::new().read(true).share_mode(0).open(path);
+        Self {
+            _file: file.unwrap(),
+        }
+    }
+
+    /// A folder in its place can't be read or written over either.
+    #[cfg(not(windows))]
+    fn new(path: &Path) -> Self {
+        fs::rename(path, path.with_extension("away")).unwrap();
+        fs::create_dir(path).unwrap();
+        fs::write(path.join("x"), "x").unwrap();
+        Self { path: path.into() }
+    }
+}
+
+#[cfg(not(windows))]
+impl Drop for Hold {
+    fn drop(&mut self) {
+        fs::remove_dir_all(&self.path).unwrap();
+        fs::rename(self.path.with_extension("away"), &self.path).unwrap();
+    }
+}
+
+impl Bench {
+    fn data(&self, name: &str) -> PathBuf {
+        self.dir.path().join("data").join(name)
+    }
+
+    fn spoil(&self, name: &str, wrong: Wrong) -> Option<Hold> {
+        let path = self.data(name);
+        match wrong {
+            Wrong::Held => return Some(Hold::new(&path)),
+            Wrong::CutOff => {
+                let bytes = fs::read(&path).unwrap();
+                fs::write(&path, &bytes[..bytes.len() / 2]).unwrap();
+            }
+            Wrong::Newer => fs::write(&path, r#"{"version":2,"was":[]}"#).unwrap(),
+        }
+        None
+    }
+}
+
+/// KD-094: the first Scene's picture was taken for the user's, and the
+/// user's own was lost for good.
 #[test]
-fn a_journal_that_cannot_be_read_changes_nothing() {
+fn a_journal_that_cannot_be_read_between_two_scenes_loses_nothing() {
+    for wrong in WRONG {
+        let bench = Bench::new();
+        let before = bench.now();
+        bench.scene("focus");
+        let hold = bench.spoil(JOURNAL, wrong);
+        let game = bench.file("game");
+        let shown = bench.keeper().scene(&game, true).unwrap();
+        assert_eq!(shown, Shown::Left, "{wrong:?}");
+        assert_eq!(bench.up(), ["focus", "focus"], "{wrong:?}");
+        drop(hold);
+        if wrong != Wrong::Held {
+            assert!(bench.data("wallpaper-journal.aside.json").exists());
+        }
+        // The one after it is shown again.
+        bench.scene("game");
+        assert_eq!(bench.keeper().put_back().unwrap(), Back::Done, "{wrong:?}");
+        assert_eq!(bench.now(), before, "{wrong:?}");
+        assert!(!bench.keeper().owes(), "{wrong:?}");
+    }
+}
+
+/// The app ended at any point of the second Scene's change; the watchdog
+/// comes next.
+#[test]
+fn a_journal_that_cannot_be_read_after_a_crash_loses_nothing() {
+    for wrong in WRONG {
+        for at in 0..3 {
+            let bench = Bench::new();
+            let before = bench.now();
+            bench.scene("focus");
+            bench.fake.left.set(at);
+            let _ = bench.keeper().scene(&bench.file("game"), true);
+            let hold = bench.spoil(JOURNAL, wrong);
+            bench.fake.left.set(u32::MAX);
+            let back = bench.keeper().put_back().unwrap();
+            assert_eq!(back, Back::Done, "{wrong:?} at {at}");
+            assert_eq!(bench.now(), before, "{wrong:?} at {at}");
+            drop(hold);
+            // One that was held is still there, and has nothing to do.
+            let again = bench.keeper().put_back().unwrap();
+            assert!(matches!(again, Back::Theirs | Back::Nothing));
+            assert_eq!(bench.now(), before, "{wrong:?} at {at}");
+            assert!(!bench.keeper().owes(), "{wrong:?} at {at}");
+        }
+    }
+}
+
+/// The uninstaller has one try, and deletes the folder after it.
+#[test]
+fn a_journal_that_cannot_be_read_at_uninstall_loses_nothing() {
+    for wrong in WRONG {
+        let bench = Bench::new();
+        let before = bench.now();
+        bench.scene("focus");
+        bench.scene("game");
+        let _hold = bench.spoil(JOURNAL, wrong);
+        assert_eq!(bench.keeper().put_back().unwrap(), Back::Done, "{wrong:?}");
+        assert_eq!(bench.now(), before, "{wrong:?}");
+    }
+}
+
+/// Without the copy too, nothing says what the user had: nothing changes.
+#[test]
+fn with_neither_file_readable_nothing_changes() {
+    for wrong in WRONG {
+        let bench = Bench::new();
+        let before = bench.now();
+        bench.scene("focus");
+        let holds = [JOURNAL, COPY].map(|name| bench.spoil(name, wrong));
+        let shown = bench.keeper().scene(&bench.file("game"), true).unwrap();
+        assert_eq!(shown, Shown::Left, "{wrong:?}");
+        let back = bench.keeper().put_back();
+        assert_eq!(bench.up(), ["focus", "focus"], "{wrong:?}");
+        drop(holds);
+        if wrong == Wrong::Held {
+            assert!(back.is_err());
+            assert_eq!(bench.keeper().put_back().unwrap(), Back::Done);
+            assert_eq!(bench.now(), before);
+        } else {
+            assert_eq!(back.unwrap(), Back::Lost, "{wrong:?}");
+            assert!(bench.data("wallpaper-before.aside.json").exists());
+        }
+        assert!(!bench.keeper().owes(), "{wrong:?}");
+    }
+}
+
+/// A newer Kaleo's copy has more in it, and still says what goes back.
+#[test]
+fn a_newer_copy_is_read() {
+    let bench = Bench::new();
+    let before = bench.now();
+    bench.scene("focus");
+    let mut copy: serde_json::Value =
+        serde_json::from_slice(&fs::read(bench.data(COPY)).unwrap()).unwrap();
+    copy["version"] = 2.into();
+    copy["before"]["more"] = "x".into();
+    copy["more"] = 1.into();
+    fs::write(bench.data(COPY), copy.to_string()).unwrap();
+    let _ = bench.spoil(JOURNAL, Wrong::Newer);
+    assert_eq!(bench.keeper().put_back().unwrap(), Back::Done);
+    assert_eq!(bench.now(), before);
+}
+
+#[test]
+fn a_pick_waits_for_a_held_journal() {
     let bench = Bench::new();
     bench.scene("focus");
-    fs::write(bench.dir.path().join("data").join(JOURNAL), "{").unwrap();
-    assert_eq!(bench.keeper().put_back().unwrap(), Back::Lost);
+    let hold = bench.spoil(JOURNAL, Wrong::Held);
+    assert!(bench.keeper().pick(&bench.file("mine")).is_err());
     assert_eq!(bench.up(), ["focus", "focus"]);
-    assert!(!bench.keeper().owes());
+    drop(hold);
+    bench.keeper().pick(&bench.file("mine")).unwrap();
+    assert_eq!(bench.keeper().put_back().unwrap(), Back::Done);
+    assert_eq!(bench.up(), ["mine", "mine"]);
+}
+
+/// Windows says yes, and shows the Scene's all the same.
+#[test]
+fn a_put_back_that_is_not_seen_keeps_both_files() {
+    let bench = Bench::new();
+    let before = bench.now();
+    bench.scene("focus");
+    bench.fake.deaf.set(true);
+    assert!(bench.keeper().put_back().is_err());
+    assert!(bench.data(JOURNAL).exists() && bench.data(COPY).exists());
+    bench.fake.deaf.set(false);
+    assert_eq!(bench.keeper().put_back().unwrap(), Back::Done);
+    assert_eq!(bench.now(), before);
 }

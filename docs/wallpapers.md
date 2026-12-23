@@ -29,6 +29,15 @@ for the user's.
   slideshow. It goes back at Alt+0, at quit and at the next start; after a
   crash and at uninstall by the watchdog. Kaleo never changes the
   background colour, so that is kept but never written back.
+- **When the journal can't be read**: a second file beside it,
+  `wallpaper-before.json`, says the same and is written before it. A journal
+  that another program holds is tried for a second. After that, and with one
+  that is damaged or from a newer Kaleo, a Scene changes everything but the
+  wallpaper; what goes back comes from the second file. A damaged or newer
+  journal is kept as `wallpaper-journal.aside.json`. Both files are deleted
+  only after Windows was seen to show the user's own again. If neither can
+  be read, what is up stays. An unreadable journal never counts as "nothing
+  was changed".
 - **Changed by the user meanwhile**, in Windows or in Kaleo: it stays, screen
   by screen, and is what the next put-back returns to. A folder on the
   desktop stops turning once another wallpaper is picked in Windows.
