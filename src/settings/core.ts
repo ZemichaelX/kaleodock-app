@@ -4,7 +4,7 @@
 import type { LibraryCore } from "../library/core";
 import type { LicenseLink, LicenseView } from "../ipc/bindings";
 
-export type HideChoice = "never" | "always";
+export type HideChoice = "never" | "always" | "inTheWay";
 export type SizeChoice = "s" | "m" | "l";
 
 /** Every setting the window shows, as it is saved. */
