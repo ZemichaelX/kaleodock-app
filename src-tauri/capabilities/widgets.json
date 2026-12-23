@@ -175,6 +175,9 @@
     "allow-set-keep-awake-options",
     "allow-read-cpu",
     "allow-read-memory",
-    "allow-widgets-drawn"
+    "allow-widgets-drawn",
+    "allow-notifications-widget",
+    "allow-notifications-clear",
+    "allow-notifications-open-access"
   ]
 }

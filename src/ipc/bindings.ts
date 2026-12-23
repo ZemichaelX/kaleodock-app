@@ -310,6 +310,25 @@ export const commands = {
 	 */
 	toastLeave: (options?: InvokeOptions) => __TAURI_INVOKE<void>("toast_leave", undefined, options),
 	/**
+	 *  The Notifications widget's view. With `read`, Windows is asked now, and
+	 *  only with the user's notification access on: a face came into sight or
+	 *  Clear all was pressed. Without, the view is what the last read found,
+	 *  with Kaleo's own as they are now. Off the UI thread: Windows can take
+	 *  a moment.
+	 */
+	notificationsWidget: (read: boolean, options?: InvokeOptions) => __TAURI_INVOKE<NotificationsView_Serialize | null>("notifications_widget", { read }, options),
+	/**
+	 *  Clear all on the Notifications widget: clears the notifications the
+	 *  widget held when it was pressed, Windows' from Windows' own list too,
+	 *  and nothing that came since. Off the UI thread, as the read is.
+	 */
+	notificationsClear: (keys: NotificationKey[], options?: InvokeOptions) => __TAURI_INVOKE<void>("notifications_clear", { keys }, options),
+	/**
+	 *  Windows' own Settings page for notification access. Kaleo never flips
+	 *  the switch.
+	 */
+	notificationsOpenAccess: (options?: InvokeOptions) => __TAURI_INVOKE<void>("notifications_open_access", undefined, options),
+	/**
 	 *  Minutes until the battery is full at the rate it charges now, for the
 	 *  Island's Charging state; `None` while not charging or unknown (the rate
 	 *  reads 0 for a few seconds after plug-in).
@@ -835,6 +854,7 @@ export const events = {
 	menuChanged: makeEvent<MenuChanged_Serialize, MenuChanged_Deserialize>("menu-changed"),
 	netlifyAccountChanged: makeEvent<NetlifyAccountChanged_Serialize, NetlifyAccountChanged_Deserialize>("netlify-account-changed"),
 	notificationToast: makeEvent<NotificationToast_Serialize, NotificationToast_Deserialize>("notification-toast"),
+	notificationsChanged: makeEvent<NotificationsChanged, NotificationsChanged>("notifications-changed"),
 	nowPlayingChanged: makeEvent<NowPlayingChanged_Serialize, NowPlayingChanged_Deserialize>("now-playing-changed"),
 	obsAccountChanged: makeEvent<ObsAccountChanged_Serialize, ObsAccountChanged_Deserialize>("obs-account-changed"),
 	panelChanged: makeEvent<PanelChanged_Serialize, PanelChanged_Deserialize>("panel-changed"),
@@ -3220,6 +3240,15 @@ export type NetlifyAccountChanged_Deserialize = KeyAccount_Deserialize;
 /**  The Netlify sign-in moved on. */
 export type NetlifyAccountChanged_Serialize = KeyAccount_Serialize;
 
+/**  Whether Windows lets Kaleo read its notifications. */
+export type NotificationAccess = "allowed" | "denied";
+
+/**
+ *  Which notification a line of the Notifications widget is: one of
+ *  Kaleo's or one of Windows'.
+ */
+export type NotificationKey = { from: "kaleo"; id: number } | { from: "windows"; id: number };
+
 /**  The toast to show in the toast's window, or none. */
 export type NotificationToast = NotificationToast_Serialize | NotificationToast_Deserialize;
 
@@ -3228,6 +3257,70 @@ export type NotificationToast_Deserialize = ToastNote | null;
 
 /**  The toast to show in the toast's window, or none. */
 export type NotificationToast_Serialize = ToastNote | null;
+
+/**
+ *  What the Notifications widget shows may have changed without a read
+ *  of the page's own: one of Kaleo's came or went, Do Not Disturb
+ *  switched, or another face read Windows. The page asks for its view
+ *  again with `read` false.
+ */
+export type NotificationsChanged = null;
+
+/**  One line of the Notifications widget (`kaleo_core::notifications::WidgetRow`). */
+export type NotificationsRow = NotificationsRow_Serialize | NotificationsRow_Deserialize;
+
+/**  One line of the Notifications widget (`kaleo_core::notifications::WidgetRow`). */
+export type NotificationsRow_Deserialize = {
+	key: NotificationKey,
+	/**  The app's name, or a Kaleo source's. */
+	app: string,
+	/**  One of Kaleo's sources, or none for a Windows app. */
+	source?: ToastSource | null,
+	/**  What the app's own icon is read by; empty when it has none. */
+	appId: string,
+	title: string,
+	body: string,
+	/**  When it was posted, ms since 1970. */
+	atMs: number | null,
+};
+
+/**  One line of the Notifications widget (`kaleo_core::notifications::WidgetRow`). */
+export type NotificationsRow_Serialize = {
+	key: NotificationKey,
+	/**  The app's name, or a Kaleo source's. */
+	app: string,
+	/**  One of Kaleo's sources, or none for a Windows app. */
+	source: ToastSource | null,
+	/**  What the app's own icon is read by; empty when it has none. */
+	appId: string,
+	title: string,
+	body: string,
+	/**  When it was posted, ms since 1970. */
+	atMs: number | null,
+};
+
+/**  The Notifications widget (`kaleo_core::notifications::WidgetView`). */
+export type NotificationsView = NotificationsView_Serialize | NotificationsView_Deserialize;
+
+/**  The Notifications widget (`kaleo_core::notifications::WidgetView`). */
+export type NotificationsView_Deserialize = {
+	access: NotificationAccess,
+	quiet: boolean,
+	/**  When Do Not Disturb ends by itself, where Kaleo knows. */
+	quietUntilMs?: number | null,
+	/**  Every notification that waits, newest first. */
+	rows: NotificationsRow_Deserialize[],
+};
+
+/**  The Notifications widget (`kaleo_core::notifications::WidgetView`). */
+export type NotificationsView_Serialize = {
+	access: NotificationAccess,
+	quiet: boolean,
+	/**  When Do Not Disturb ends by itself, where Kaleo knows. */
+	quietUntilMs: number | null,
+	/**  Every notification that waits, newest first. */
+	rows: NotificationsRow_Serialize[],
+};
 
 /**  Something changed in what is playing: `None` is nothing. */
 export type NowPlayingChanged = NowPlayingChanged_Serialize | NowPlayingChanged_Deserialize;
