@@ -30,7 +30,9 @@
 //! The route is undocumented, so it is checked at start-up. Where it is
 //! missing the tile switches Kaleo-only quiet instead, says so, and links to
 //! Windows' own setting. Windows' object can also fail to answer for a
-//! while; each Control Center open then tries again.
+//! while (its server restarts after a switch); the quiet thread then tries
+//! again by itself after 2 s, 15 s and 2 min, and each Control Center open
+//! tries again after that.
 //!
 //! The helpers run from a thread of their own ("quiet"), never the tray
 //! thread, so a slow answer never stalls the tiles or the Control Center.
@@ -41,7 +43,7 @@
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -65,6 +67,16 @@ const RESTORE_WAIT: Duration = Duration::from_secs(2);
 /// limit for an unanswered call (two minutes), so a helper is never given
 /// up on while Windows may still answer it.
 const CALL_WAIT: Duration = Duration::from_secs(150);
+
+/// When the quiet thread tries again by itself after Windows didn't answer
+/// at start-up, counted from the last try: its server can be restarting
+/// (it does after a switch) or slow to start. After these, each Control
+/// Center open tries again, so nothing polls for long.
+const TRY_AGAIN: [Duration; 3] = [
+    Duration::from_secs(2),
+    Duration::from_secs(15),
+    Duration::from_mins(2),
+];
 
 /// Runs one call in a helper; see `QuietAnswer::ask`.
 fn ask_windows(call: QuietCall, wait: Duration) -> Result<QuietAnswer, String> {
@@ -167,10 +179,16 @@ fn work(
     let mut reached = windows;
     let mut watching = reached && watch(watcher);
     let mut backlog = VecDeque::new();
-    while let Some(request) = next(&mut backlog, requests) {
+    let mut later = TRY_AGAIN.iter();
+    loop {
+        let wait = if reached { None } else { later.next().copied() };
+        let Some(request) = next_within(&mut backlog, requests, wait) else {
+            break;
+        };
         if !reached {
             // Windows' object didn't answer before (its server can fail to
-            // start): each Control Center open tries again.
+            // start, or be restarting): a few timed tries, then each
+            // Control Center open tries again.
             reached = reach(state, "a later try");
             if reached {
                 info!("quiet: Windows' Do Not Disturb reached");
@@ -215,6 +233,26 @@ fn work(
         }
         watching = watching || watch(watcher);
         changed();
+    }
+}
+
+/// The next request, or, if `wait` passes with none, a read: how the quiet
+/// thread tries Windows again by itself while it hasn't answered.
+fn next_within(
+    backlog: &mut VecDeque<Request>,
+    requests: &Receiver<Request>,
+    wait: Option<Duration>,
+) -> Option<Request> {
+    let Some(wait) = wait.filter(|_| backlog.is_empty()) else {
+        return next(backlog, requests);
+    };
+    match requests.recv_timeout(wait) {
+        Ok(request) => {
+            backlog.push_back(request);
+            next(backlog, requests)
+        }
+        Err(RecvTimeoutError::Timeout) => Some(Request::Read),
+        Err(RecvTimeoutError::Disconnected) => None,
     }
 }
 
@@ -388,6 +426,33 @@ mod tests {
         ));
         quiet.set(false, Origin::Auto);
         assert!(requests.try_recv().is_err(), "one switch at a time");
+    }
+
+    #[test]
+    fn with_no_answer_yet_a_quiet_wait_becomes_a_try() {
+        let (sender, requests) = channel();
+        let mut backlog = VecDeque::new();
+        let short = Some(Duration::from_millis(10));
+        assert!(matches!(
+            next_within(&mut backlog, &requests, short),
+            Some(Request::Read)
+        ));
+        sender.send(Request::Set(true, Origin::Manual)).ok();
+        assert!(matches!(
+            next_within(&mut backlog, &requests, short),
+            Some(Request::Set(true, Origin::Manual))
+        ));
+        backlog.push_back(Request::Set(false, Origin::Auto));
+        assert!(
+            matches!(
+                next_within(&mut backlog, &requests, short),
+                Some(Request::Set(false, Origin::Auto))
+            ),
+            "a waiting request comes first"
+        );
+        drop(sender);
+        assert!(next_within(&mut backlog, &requests, short).is_none());
+        assert!(next_within(&mut backlog, &requests, None).is_none());
     }
 
     #[test]
