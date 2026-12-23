@@ -31,6 +31,7 @@ pub mod ical;
 pub mod island;
 pub mod jumplist;
 pub mod keep_awake;
+pub mod kept;
 pub mod license;
 pub mod media;
 pub mod menu;
