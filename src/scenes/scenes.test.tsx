@@ -222,12 +222,20 @@ describe("Settings > Scenes", () => {
 
   it("names the widgets the core starts each Scene with", () => {
     const rust = readFileSync("crates/core/src/scenes.rs", "utf8");
-    const names = readFileSync("crates/core/src/widgets.rs", "utf8");
+    const begin = readFileSync("crates/core/src/scenes/begin.rs", "utf8");
+    const names = readFileSync("crates/core/src/widgets.rs", "utf8") + readFileSync("crates/core/src/online/kinds.rs", "utf8");
+    const desk = (id: string) => {
+      const kinds = new RegExp(`Self::${id} => &\\[(WidgetKind::[^\\]]+)\\]`).exec(begin)?.[1] ?? "";
+      return [...kinds.matchAll(/WidgetKind::(\w+)/g)].map(([, kind = ""]) => kind);
+    };
+    const name = (kind: string) => new RegExp(`(?:Self|K)::${kind} => "([^"]+)"`).exec(names)?.[1] ?? kind;
     const list = /fn starts_with[\s\S]*?match self \{([\s\S]*?)\n {8}\}/.exec(rust)?.[1] ?? "";
     const starts = new Map<string, string>();
     for (const [, ids = "", first = "", second = ""] of list.matchAll(/(.*) => \[WidgetKind::(\w+), WidgetKind::(\w+)\]/g)) {
-      const said = [first, second].map((kind) => new RegExp(`Self::${kind} => "([^"]+)"`).exec(names)?.[1]).join(" and ");
-      for (const [, id = ""] of ids.matchAll(/Self::(\w+)/g)) starts.set(id.toLowerCase(), said);
+      for (const [, id = ""] of ids.matchAll(/Self::(\w+)/g)) {
+        const all = [first, second, ...desk(id)].map(name);
+        starts.set(id.toLowerCase(), `${all.slice(0, -1).join(", ")} and ${all.at(-1) ?? ""}`);
+      }
     }
     expect(Object.fromEntries(starts)).toEqual(
       Object.fromEntries(order.map((id) => [id, SCENES[id].starts])),
