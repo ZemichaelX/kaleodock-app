@@ -20,6 +20,7 @@ pub mod frameless;
 pub mod hang;
 pub mod hotkey;
 pub mod http;
+pub mod in_the_way;
 pub mod instance;
 pub mod language;
 pub mod machine;

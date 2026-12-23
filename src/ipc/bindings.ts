@@ -514,11 +514,8 @@ export const commands = {
 	 *  `LicenseChanged` says how it stands.
 	 */
 	checkLicense: (options?: InvokeOptions) => __TAURI_INVOKE<void>("check_license", undefined, options),
-	/**
-	 *  Frees this PC from the key ("Release this PC"). `false` when the site
-	 *  wasn't reached, and the key stays.
-	 */
-	freeLicense: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("free_license", undefined, options),
+	/**  Frees this PC from the key ("Release this PC"). */
+	freeLicense: (options?: InvokeOptions) => __TAURI_INVOKE<FreeOutcome>("free_license", undefined, options),
 	/**
 	 *  The license card's height in CSS pixels: the window takes its size and
 	 *  shows.
@@ -954,9 +951,15 @@ export const commands = {
 	quitFromSettings: (options?: InvokeOptions) => __TAURI_INVOKE<void>("quit_from_settings", undefined, options),
 	/**
 	 *  "Send feedback": an email to support in the user's own mail app, with
-	 *  this version and Windows' filled in. Nothing is sent from here.
+	 *  this version and Windows' filled in. Nothing is sent from here. Returns
+	 *  whether a mail app answered; if none did, Settings shows the address.
 	 */
-	writeFeedback: (options?: InvokeOptions) => __TAURI_INVOKE<void>("write_feedback", undefined, options),
+	writeFeedback: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("write_feedback", undefined, options),
+	/**
+	 *  Copy, under "Write an email" when no mail app answered: puts support's
+	 *  address on the clipboard. The page can't choose the text.
+	 */
+	copySupportAddress: (options?: InvokeOptions) => __TAURI_INVOKE<void>("copy_support_address", undefined, options),
 	/**  "Enter key": the license window, where a key is typed. */
 	openLicense: (options?: InvokeOptions) => __TAURI_INVOKE<void>("open_license", undefined, options),
 	/**  A page asks once, as it starts, then follows [`ScenesChanged`]. */
@@ -1055,7 +1058,14 @@ export const events = {
 
 /* Types */
 /**  How an activation went (Figma 640:46671's states). */
-export type ActivateOutcome = "done" | "wrongKey" | "deviceLimit" | "offline" | 
+export type ActivateOutcome = "done" | "wrongKey" | 
+/**  The key was refunded. */
+"refunded" | "deviceLimit" | "offline" | 
+/**
+ *  The site was reached and couldn't say: too many tries, or its own
+ *  trouble.
+ */
+"busy" | 
 /**  Activated and kept, but this PC's clock is wrong. */
 "clockWrong" | 
 /**  Activated, but not saved yet. It is saved again by itself. */
@@ -1331,7 +1341,7 @@ export type BinKind = "file" | "folder" | "image" | "video";
 
 /**  How the user's regional format counts the calendar. */
 export type CalendarView = {
-	/**  The regional format's locale name ("en-GB"). */
+	/**  The regional format, for `Intl` ("en-GB-u-ca-gregory"). */
 	locale: string,
 	/**  0 is Monday, 6 is Sunday. */
 	firstDay: number,
@@ -1446,7 +1456,7 @@ export type ClipsView = {
 
 /**  How the clock tile (Figma "Dock tile/Clock" 425:22900) writes the time. */
 export type ClockView = {
-	/**  The user's regional format, for `Intl` ("en-GB"). */
+	/**  The user's regional format, for `Intl` ("en-GB-u-ca-gregory"). */
 	locale: string,
 	hour12: boolean,
 	/**  "Show seconds on the clock". */
@@ -2271,6 +2281,9 @@ export type FoundView_Serialize = {
 	kind: FoundKind,
 };
 
+/**  How "Release this PC" went. After all but `done` the key stays. */
+export type FreeOutcome = "done" | "offline" | "busy";
+
 /**  Frost's blurred wallpaper, placed for the page that asked. */
 export type FrostView = {
 	/**  A small `data:image/bmp` picture of the whole screen. */
@@ -2794,7 +2807,7 @@ export type GpuView_Serialize = {
 };
 
 /**  When the dock hides itself, as the page names it. */
-export type HideChoice = "never" | "always";
+export type HideChoice = "never" | "always" | "inTheWay";
 
 /**  The day's events, the shortest first. */
 export type HistoryDay = {
