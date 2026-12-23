@@ -1863,6 +1863,13 @@ impl From<kaleo_core::notifications::WidgetView> for NotificationsView {
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, Type, Event)]
 pub struct NotificationsChanged;
 
+/// Tells the two pages that can show the widget: the desktop's and the dock's.
+#[cfg(windows)]
+pub fn notifications_changed(app: &AppHandle) -> tauri::Result<()> {
+    NotificationsChanged.emit_to(app, crate::widgets::LABEL)?;
+    NotificationsChanged.emit_to(app, crate::dock::LABEL)
+}
+
 /// The Notifications widget's view. With `read`, Windows is asked now, and
 /// only with the user's notification access on: a face came into sight or
 /// Clear all was pressed. Without, the view is what the last read found,

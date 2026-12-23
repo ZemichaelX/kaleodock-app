@@ -447,9 +447,7 @@ fn start_notifications(app: &tauri::AppHandle) {
                     crate::local::ring::seen();
                     Ok(())
                 }
-                // Every page that shows the Notifications widget asks for
-                // its view again; a page that does not listen hears nothing.
-                Told::Widget => tauri_specta::Event::emit(&crate::ipc::NotificationsChanged, app),
+                Told::Widget => crate::ipc::notifications_changed(app),
                 // The bell and the list have no window yet.
                 Told::Bell(_) | Told::Action { .. } => Ok(()),
             };

@@ -136,7 +136,7 @@ Where it is: the view and its rules in `crates/core/src/notifications.rs` (`Widg
 | `notifications_widget` (async, off the UI thread) | `read: bool` | `NotificationsView` | `notifications::widget(read)` |
 | `notifications_clear` (async, off the UI thread) | `keys: Vec<NotificationKey>` | | `notifications::dismiss(&keys)` |
 | `notifications_open_access` | | | `notifications::open_access()` |
-| event `NotificationsChanged` | | | `Told::Widget`, to every page that listens |
+| event `NotificationsChanged` | | | `Told::Widget`, to the desktop's page and the dock's |
 
 `NotificationsView` and `NotificationsRow` in the bindings have the shape of `WidgetView` and `WidgetRow` in `src/notifications/types.ts`. The three commands are granted to the widgets' window (`capabilities/widgets.json`); all but `notifications_clear` to the dock's.
 
