@@ -495,6 +495,11 @@ pub(crate) fn seen_windows(own_pid: u32) -> Vec<HWND> {
     windows::seen_windows(own_pid)
 }
 
+/// Those that can be in the dock's way (see `windows::windows_in_the_way`).
+pub(crate) fn windows_in_the_way(own_pid: u32) -> Vec<HWND> {
+    windows::windows_in_the_way(own_pid)
+}
+
 /// Whether `hwnd` is a window the taskbar shows, and not minimised.
 pub(crate) fn is_open_app_window(hwnd: HWND) -> bool {
     windows::is_taskbar_window(hwnd) && windows::probe(hwnd) == Some(false)

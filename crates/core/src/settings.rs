@@ -99,6 +99,8 @@ pub enum DockHide {
     /// Slides off the screen edge whenever the pointer leaves it, reserves
     /// no space, and comes back when the pointer rests at the edge.
     Always,
+    /// The same, but only while a window overlaps the dock's place.
+    InTheWay,
 }
 
 /// One of our tray tiles.
@@ -898,6 +900,18 @@ mod tests {
         let text = std::fs::read_to_string(store.path())?;
         assert!(text.contains(r#""check": true"#));
         assert_eq!(store.load(), (settings, LoadOutcome::Loaded));
+        Ok(())
+    }
+
+    #[test]
+    fn hiding_when_a_window_is_in_the_way_is_kept() -> TestResult {
+        let (_dir, store) = store()?;
+        let mut settings = Settings::default();
+        settings.dock.hide = DockHide::InTheWay;
+        store.save(&settings)?;
+        assert_eq!(store.load(), (settings, LoadOutcome::Loaded));
+        let text = std::fs::read_to_string(store.path())?;
+        assert!(text.contains(r#""hide": "inTheWay""#), "{text}");
         Ok(())
     }
 

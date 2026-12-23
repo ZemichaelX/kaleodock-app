@@ -25,6 +25,7 @@ pub mod end_task;
 pub mod flyout;
 pub mod hang;
 pub mod ical;
+pub mod in_the_way;
 pub mod island;
 pub mod jumplist;
 pub mod keep_awake;
