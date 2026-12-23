@@ -233,8 +233,8 @@ pub fn run() -> ExitCode {
     }
 
     let log_path = logging::init();
-    if std::env::args().any(|arg| arg == "--warm-up") {
-        return warm_up();
+    if let Some(code) = installer_errand() {
+        return code;
     }
     install_panic_hook();
     wait_for_previous_copy();
@@ -353,6 +353,20 @@ fn wait_for_previous_copy() {
     } else {
         warn!("the previous copy is still quitting; going on");
     }
+}
+
+/// What the installer and the uninstaller run this program for: done
+/// without a dock, a tray or a trial.
+fn installer_errand() -> Option<ExitCode> {
+    if std::env::args().any(|arg| arg == "--warm-up") {
+        return Some(warm_up());
+    }
+    if std::env::args().any(|arg| arg == kaleo_core::license::RELEASE_ARG) {
+        let code = crate::license::release_for_uninstall();
+        crate::logging::flush(LAST_LINES_WITHIN);
+        return Some(code);
+    }
+    None
 }
 
 /// `kaleo-dock.exe --warm-up`, run by the installer: creates the WebView2
@@ -515,6 +529,14 @@ fn start_notifications(app: &tauri::AppHandle) {
                 // The tray's bell shows it, and an open list asks again.
                 Told::Bell(bell) => {
                     tauri_specta::Event::emit(&crate::ipc::NotificationBell(bell.into()), app)
+                }
+                Told::Action {
+                    source: kaleo_core::notifications::Source::Trial,
+                    action,
+                    ..
+                } => {
+                    crate::license::answered(app, &action);
+                    Ok(())
                 }
                 // A button of a moment's toast: "End Focus" or "Keep it on".
                 Told::Action {

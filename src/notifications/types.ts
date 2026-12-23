@@ -54,6 +54,22 @@ export interface Listed extends ListView {
  */
 export type Bell = "none" | "doNotDisturb" | { unread: number };
 
+/**
+ * A timer, a Focus round or a break that ran out by itself (not stopped,
+ * skipped or reset), as the page that saw it end tells the core, which
+ * posts Kaleo's toast for it. `key` names the timer ("quick" for the
+ * Island's own, "focus:4" for Focus widget 4's) and `endedAt` when it ran
+ * out, ms since 1970: together they name one end, so the same end told by
+ * two pages gets one toast.
+ */
+export interface SessionEnded {
+  kind: "timer" | "focus" | "break";
+  key: string;
+  /** How long it ran for, in minutes. */
+  minutes: number;
+  endedAt: number;
+}
+
 /** One of a toast's buttons. */
 export interface ToastAction {
   label: string;

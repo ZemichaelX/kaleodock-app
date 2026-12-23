@@ -4,7 +4,7 @@ import { Icon } from "../design/Icon";
 import type { IconName } from "../design/icons";
 import type { AgendaView, CalendarView, LinkAnswer, LinkLeft, WidgetSize } from "../ipc/bindings";
 import { useCoreValue } from "../ipc/useCoreValue";
-import type { AgendaEvent, Words } from "./agenda";
+import type { AgendaEvent, LinkProblem, Words } from "./agenda";
 import { useMinute } from "./useMinute";
 import {
   dayWord,
@@ -61,7 +61,7 @@ export function LinkForm({
 }) {
   const [link, setLink] = useState(first);
   const [state, setState] = useState<
-    "idle" | "reading" | Exclude<LinkAnswer, "connected">
+    "idle" | "reading" | LinkProblem
   >(first === "" ? "idle" : "reading");
   const problem =
     state === "idle" || state === "reading" ? null : linkProblem(state, size);
@@ -83,8 +83,8 @@ export function LinkForm({
     let live = true;
     void core.connect(first).then((answer) => {
       if (!live) return;
-      if (answer === "connected") onDone();
-      else setState(answer);
+      if (answer === "notLoaded" || answer === "notSaved") setState(answer);
+      else onDone();
     });
     return () => {
       live = false;
@@ -95,8 +95,8 @@ export function LinkForm({
     setState("reading");
     void core.connect(asked).then((answer) => {
       if (!mounted.current) return;
-      if (answer === "connected") onDone();
-      else setState(answer);
+      if (answer === "notLoaded" || answer === "notSaved") setState(answer);
+      else onDone();
     });
   };
 
@@ -181,7 +181,7 @@ export function AddCalendar({
   size: WidgetSize;
   icon: IconName;
   head: string;
-  /** The removed calendar's link, when it could not be deleted. */
+  /** Why there may be a link on the PC although none is connected. */
   left: LinkLeft | null | undefined;
   onPaste: () => void;
 }) {
@@ -204,7 +204,9 @@ export function AddCalendar({
             <span className="kd-agenda-well">
               <Icon name={icon} size={20} />
             </span>
-            <span className="kd-w-title">Add your calendar</span>
+            {left !== "unread" && (
+              <span className="kd-w-title">Add your calendar</span>
+            )}
           </>
         )}
         <span
@@ -218,15 +220,18 @@ export function AddCalendar({
           {body}
         </span>
       </div>
-      <button
-        type="button"
-        className="kd-wbtn kd-w-title kd-agenda-paste"
-        data-primary=""
-        onClick={onPaste}
-      >
-        <Icon name="link" size={16} />
-        {size === "S" ? "Paste link" : "Paste calendar link"}
-      </button>
+      {/* That run can't keep a link either. */}
+      {left !== "unread" && (
+        <button
+          type="button"
+          className="kd-wbtn kd-w-title kd-agenda-paste"
+          data-primary=""
+          onClick={onPaste}
+        >
+          <Icon name="link" size={16} />
+          {size === "S" ? "Paste link" : "Paste calendar link"}
+        </button>
+      )}
     </>
   );
 }
@@ -462,7 +467,9 @@ export function NextEventWidget({
     );
   }
 
-  if (!view?.connected) {
+  // Not known yet: at the start the link's file can take a moment.
+  if (!view) return <div className="kd-agenda" data-size={size} />;
+  if (!view.connected) {
     const paste = () => {
       void core.paste().then((link) => {
         setForm(link ?? "");
@@ -474,7 +481,7 @@ export function NextEventWidget({
           size={size}
           icon="calendar-clock"
           head={size === "S" ? "Next" : "Next event"}
-          left={view?.linkLeft}
+          left={view.linkLeft}
           onPaste={paste}
         />
       </div>

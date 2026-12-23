@@ -338,6 +338,14 @@ describe("Month", () => {
     expect(text()).toContain("Calendar removed, but its link couldn’t be deleted from this PC.");
   });
 
+  it("doesn't ask for a calendar when the link can't be read", async () => {
+    show(link(view([], { connected: false, linkLeft: "unread" })).month);
+    await pass();
+    expect(text()).toContain("can’t read your calendar link right now");
+    expect(text()).not.toContain("Add your calendar");
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
   it("removes the link from the form behind the month's name", async () => {
     const remove = vi.fn(() => Promise.resolve());
     show(link(view([PLAN]), { remove }).month);

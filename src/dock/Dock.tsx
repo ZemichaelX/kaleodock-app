@@ -4,6 +4,7 @@ import type { DockCore, DockWidgetsCore, TrayCore } from "../ipc/core";
 import { Tray } from "../tray/Tray";
 import { Apps } from "./Apps";
 import { DockWidgets } from "./DockWidgets";
+import { ShowDesktop } from "./ShowDesktop";
 import { timeFirstFrame } from "./firstFrame";
 import { glassStyle, hiddenStyle } from "./glassLayout";
 import { openerOf } from "./opener";
@@ -108,6 +109,7 @@ export function Dock({ core, tray, widgets, probe = false }: DockProps) {
         <Apps core={core} edge={placement.edge} onRaised={onRaised} />
         {widgets && <DockWidgets core={widgets} />}
         {tray && <Tray core={tray} />}
+        <ShowDesktop core={core} />
       </nav>
     </div>
   );

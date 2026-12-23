@@ -520,6 +520,10 @@
   position: fixed;
   inset: 0;
   overflow: hidden;
+  /* The toast's tone is its own (data-tone on this root, from what is
+     behind it on screen), so its ink is resolved here and not inherited
+     from the page, whose tone is the dock's. */
+  color: var(--kd-ink-primary);
 }
 
 .note-toast-place {
