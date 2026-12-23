@@ -341,6 +341,7 @@ fn warm_up() -> ExitCode {
         });
     let started = std::time::Instant::now();
     let app = tauri::Builder::default()
+        .device_event_filter(tauri::DeviceEventFilter::Always)
         .setup(move |app| {
             crate::surfaces::build(
                 crate::surfaces::builder(app, "warm-up", "index.html", "Kaleo Dock warm-up")
@@ -367,6 +368,28 @@ fn warm_up() -> ExitCode {
             ExitCode::SUCCESS
         }
     }
+}
+
+/// Logs the raw input devices this process has registered, once: none,
+/// with the device event filter at Always.
+#[cfg(windows)]
+fn log_raw_input() {
+    use windows::Win32::UI::Input::{GetRegisteredRawInputDevices, RAWINPUTDEVICE};
+    let size = u32::try_from(std::mem::size_of::<RAWINPUTDEVICE>()).unwrap_or(u32::MAX);
+    let mut count = 0;
+    // SAFETY: asks for the count only; `count` outlives the call.
+    unsafe { GetRegisteredRawInputDevices(None, &raw mut count, size) };
+    let mut devices = vec![RAWINPUTDEVICE::default(); count as usize];
+    if count > 0 {
+        // SAFETY: `devices` holds `count` entries and outlives the call.
+        unsafe { GetRegisteredRawInputDevices(Some(devices.as_mut_ptr()), &raw mut count, size) };
+    }
+    let listed: Vec<String> = devices
+        .iter()
+        .take(count as usize)
+        .map(|d| format!("{}/{} flags {:#x}", d.usUsagePage, d.usUsage, d.dwFlags.0))
+        .collect();
+    tracing::info!(count, devices = ?listed, "raw input: devices registered by this process");
 }
 
 /// Starts the Island and gives it its pointer sensor. The Island's window
@@ -521,6 +544,12 @@ fn build_and_run(
     let exit_taskbar = Arc::clone(taskbar);
 
     let app = tauri::Builder::default()
+        // No raw input. tao registers the keyboard and mouse for raw input
+        // unless told not to, and a process with raw keyboard input in
+        // front keeps low-level keyboard hooks from running, ours included:
+        // a Windows key's release then gets past the dock and opens Start.
+        // Nothing here reads device events.
+        .device_event_filter(tauri::DeviceEventFilter::Always)
         .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(ipc.invoke_handler())
         .manage(ipc::PlacementState::default())
@@ -542,6 +571,8 @@ fn build_and_run(
         })
         .setup(move |app| {
             startup::mark("tauri_setup");
+            #[cfg(windows)]
+            log_raw_input();
             ipc.mount_events(app);
             if crate::license::start(app.handle()) {
                 verify_restore_later();
