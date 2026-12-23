@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { GlassLook } from "../ipc/core";
 import { NotificationList, type ListActions } from "./NotificationList";
 import { at, sensor } from "../island/testing";
 import { boxParts } from "./pointer";
@@ -329,7 +330,7 @@ describe("Kaleo's toast", () => {
       const frames: FrameRequestCallback[] = [];
       vi.spyOn(window, "requestAnimationFrame").mockImplementation((run) => frames.push(run));
       const { toast, show } = core();
-      let tell: ((look: { dark: boolean; guard: boolean }) => void) | undefined;
+      let tell: ((look: GlassLook) => void) | undefined;
       const lookDrawn = vi.fn(() => Promise.resolve());
       const { container } = render(
         <ToastWindow
@@ -349,10 +350,10 @@ describe("Kaleo's toast", () => {
       expect(stage?.getAttribute("data-tone")).toBeNull();
       show(NOTE);
       act(() => {
-        tell?.({ dark: false, guard: false });
+        tell?.({ dark: false, guard: 0 });
       });
       expect(stage?.getAttribute("data-tone")).toBe("light");
-      expect(stage?.hasAttribute("data-guard")).toBe(false);
+      expect(stage?.hasAttribute("data-guarded")).toBe(false);
       // The core hears only after the frame that carries the look: the
       // window shows once it has.
       expect(lookDrawn).not.toHaveBeenCalled();
@@ -364,10 +365,11 @@ describe("Kaleo's toast", () => {
       expect(lookDrawn).toHaveBeenCalledTimes(1);
       // A dark window comes under it while it shows, a mixed one after.
       act(() => {
-        tell?.({ dark: true, guard: true });
+        tell?.({ dark: true, guard: 62 });
       });
       expect(stage?.getAttribute("data-tone")).toBe("dark");
-      expect(stage?.getAttribute("data-guard")).toBe("true");
+      expect(stage?.hasAttribute("data-guarded")).toBe(true);
+      expect(stage?.getAttribute("style")).toContain("--kd-guard: 62%");
       act(() => {
         frames.splice(0).forEach((run) => {
           run(0);
