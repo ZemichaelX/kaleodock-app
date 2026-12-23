@@ -814,6 +814,7 @@ export function sampleDock(
         dock: [PREVIEW_ID],
         held: [],
         waiting: [],
+        forget: true,
       }),
     onWidgets: unheard,
     openMenu: () => Promise.resolve(),

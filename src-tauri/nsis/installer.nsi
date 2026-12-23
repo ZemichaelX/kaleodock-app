@@ -753,9 +753,16 @@ Section Uninstall
     Delete "$INSTDIR\\{{this.[1]}}"
   {{/each}}
 
-  ; Delete external binaries
+  ; Delete external binaries. Kaleo: not the watchdog while the taskbar
+  ; has not been seen on screen, since the sign-in safety net runs it
+  ; (hooks.nsh, KaleoTaskbarNotSeen).
   {{#each binaries}}
-    Delete "$INSTDIR\\{{this}}"
+    ${If} $KaleoTaskbarNotSeen = 1
+    ${AndIf} "{{this}}" == "kaleo-watchdog.exe"
+      DetailPrint "$(kaleoTaskbarNotSeen)"
+    ${Else}
+      Delete "$INSTDIR\\{{this}}"
+    ${EndIf}
   {{/each}}
 
   ; Delete app associations

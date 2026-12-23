@@ -163,6 +163,10 @@ impl TaskbarShell for WindowsShell {
         }
         Ok(())
     }
+
+    fn primary_visible(&self) -> Option<bool> {
+        primary_taskbar_visible()
+    }
 }
 
 /// How long `set_autohide` gives the taskbar to apply the change.

@@ -5,7 +5,8 @@
 use std::time::{Duration, Instant};
 
 use taskbar_guard::{
-    GuardError, HideMode, HideReport, LogonRecovery, RestoreReport, TaskbarGuard, TaskbarShell,
+    GuardError, HideMode, HideReport, LogonRecovery, RestoreReport, Shown, TaskbarGuard,
+    TaskbarShell,
 };
 use tracing::{info, warn};
 
@@ -30,6 +31,9 @@ pub struct TaskbarService<S, R> {
     guard: TaskbarGuard<S, R>,
     mode: HideMode,
     state: TaskbarState,
+    /// Set by [`Self::end`]: the app is ending, and nothing hides the
+    /// taskbar again.
+    ended: bool,
 }
 
 impl<S: TaskbarShell, R: LogonRecovery> TaskbarService<S, R> {
@@ -38,6 +42,7 @@ impl<S: TaskbarShell, R: LogonRecovery> TaskbarService<S, R> {
             guard,
             mode,
             state: TaskbarState::Visible,
+            ended: false,
         }
     }
 
@@ -53,6 +58,9 @@ impl<S: TaskbarShell, R: LogonRecovery> TaskbarService<S, R> {
 
     /// Hides the taskbar, but only once a watchdog is guarding us.
     pub fn hide(&mut self, watchdog_running: bool) -> TaskbarState {
+        if self.ended {
+            return self.state;
+        }
         if !watchdog_running {
             warn!("watchdog is not running, keeping the Windows taskbar");
             self.state = TaskbarState::KeptNoWatchdog;
@@ -105,6 +113,9 @@ impl<S: TaskbarShell, R: LogonRecovery> TaskbarService<S, R> {
     /// Hides it again after Windows brought it back (Explorer restart, resume,
     /// Start menu). No-op unless we are in a hidden state.
     pub fn reassert(&mut self) {
+        if self.ended {
+            return;
+        }
         if let TaskbarState::Hidden { mode } = self.state
             && let Err(err) = self.guard.reassert(mode)
         {
@@ -112,11 +123,30 @@ impl<S: TaskbarShell, R: LogonRecovery> TaskbarService<S, R> {
         }
     }
 
+    /// The app is ending: restores the taskbar, and no hide runs after this
+    /// one. A change that held the service while the end waited ran before
+    /// it, so this restore is the last word.
+    pub fn end(&mut self) -> Result<RestoreReport, GuardError> {
+        self.ended = true;
+        self.restore()
+    }
+
     /// Restores the taskbar. Safe to call any number of times.
     pub fn restore(&mut self) -> Result<RestoreReport, GuardError> {
         let result = self.guard.restore();
         match &result {
-            Ok(report) => info!(?report, "taskbar restored; the watchdog verifies it held"),
+            // Said only once the taskbar is seen on screen: a show is only
+            // posted to Explorer, and the app can end before Explorer acts.
+            Ok(
+                report @ RestoreReport {
+                    shown: Shown::Visible { .. } | Shown::NoTaskbar,
+                    ..
+                },
+            ) => info!(?report, "taskbar restored; the watchdog verifies it held"),
+            Ok(report) => warn!(
+                ?report,
+                "taskbar asked back, but not on screen yet; the watchdog checks again"
+            ),
             Err(err) => warn!(%err, "taskbar restore failed; the watchdog will retry"),
         }
         if result.is_ok() {
@@ -219,6 +249,9 @@ mod tests {
             self.visible.set(true);
             Ok(())
         }
+        fn primary_visible(&self) -> Option<bool> {
+            self.running.get().then(|| self.visible.get())
+        }
     }
 
     struct NoRecovery;
@@ -286,6 +319,24 @@ mod tests {
         assert_eq!(service.state(), TaskbarState::Visible);
         service.reassert();
         assert!(shell.visible.get());
+        Ok(())
+    }
+
+    #[test]
+    fn nothing_hides_the_taskbar_after_the_end() -> TestResult {
+        let dir = tempfile::tempdir()?;
+        let shell = shell(false);
+        let guard = TaskbarGuard::new(&shell, JournalStore::in_dir(dir.path()), NoRecovery);
+        let mut service = TaskbarService::new(guard, HideMode::Full);
+        service.hide(true);
+        service.end()?;
+        assert!(shell.visible.get());
+        // A hide, a reassert or an Explorer restart that comes in late.
+        assert_eq!(service.hide(true), TaskbarState::Visible);
+        service.reassert();
+        assert_eq!(service.shell_started(), TaskbarState::Visible);
+        assert!(shell.visible.get());
+        assert!(!shell.autohide.get());
         Ok(())
     }
 

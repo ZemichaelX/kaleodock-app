@@ -38,6 +38,7 @@ namespace KaleoCi {
     public static class Holder {
         [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr GetOpenClipboardWindow();
         [System.Runtime.InteropServices.DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+        [System.Runtime.InteropServices.DllImport("ole32.dll")] public static extern int OleFlushClipboard();
         // The process whose window has the clipboard open: 0 for none, -1
         // when it is open with no window.
         public static long Pid() {
@@ -190,8 +191,26 @@ try {
     Wait-Shown "$marker one"
     Assert (-not (Test-Shown "$marker before")) 'what was copied before the dock started should not be there'
 
+    # An app may promise a text and hand it over a moment later, as Office and
+    # .NET do. A dock that asks for it in between has the clipboard open until
+    # the app answers, and the app's copy fails. This thread answers nobody
+    # while it sleeps, as an app doesn't between two tries.
+    $promise = New-Object Windows.Forms.DataObject
+    $promise.SetText("$marker promised", [Windows.Forms.TextDataFormat]::UnicodeText)
+    [Windows.Forms.Clipboard]::SetDataObject($promise, $false, 50, 100)
+    [Threading.Thread]::Sleep(1000)
+    $holder = Get-ClipboardHolder
+    $flushed = [KaleoCi.Holder]::OleFlushClipboard()
+    Assert ($holder -notlike 'Kaleo Dock*') "Kaleo Dock holds the clipboard open while an app still owes its copy: $holder"
+    Assert ($flushed -eq 0) ("a copy handed over a second after it was promised should not fail (0x{0:X8}; the clipboard was held by $holder)" -f $flushed)
+    Wait-Shown "$marker promised"
+    Write-Host '  a copy handed over later works, and is kept'
+
     foreach ($format in 'ExcludeClipboardContentFromMonitorProcessing', 'CanIncludeInClipboardHistory') {
         Copy-Text "$marker secret $format" $format
+        # The dock reads a copy once the clipboard has been still for a moment
+        # (listen.rs: about 2 s at most): it has seen this one before the next.
+        Start-Sleep -Seconds 3
         # A text copied after it shows that Windows' word of it has come.
         Copy-Text "$marker after $format"
         Wait-Shown "$marker after $format"
@@ -201,8 +220,11 @@ try {
     Invoke-WidgetButton '^Pause$'
     Wait-Shown 'Paused'
     Copy-Text "$marker paused"
-    Start-Sleep -Seconds 2
+    Start-Sleep -Seconds 3
     Invoke-WidgetButton '^Resume$'
+    # The press only reaches the page: the app resumes a moment later, and a
+    # copy from before that counts as made while paused. Pause is back once it has.
+    Wait-Until -TimeoutMs 5000 -What 'the history to resume' -Condition { @(Get-WidgetNames) -ccontains 'Pause' } | Out-Null
     Copy-Text "$marker resumed"
     Wait-Shown "$marker resumed"
     Assert (-not (Test-Shown "$marker paused")) 'what was copied while paused should not be there'

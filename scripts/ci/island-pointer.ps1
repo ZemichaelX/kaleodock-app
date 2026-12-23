@@ -1653,16 +1653,7 @@ try {
     $failures.Add("stopped: $($_.Exception.Message)")
     Note "Stopped: $($_.Exception.Message)"
 } finally {
-    # A process on its way out has no path any more: it is left to end.
-    # The path is read once: a process can lose it between two looks (it
-    # did, and that ended a step with an error where its verdict belongs).
-    Get-Process kaleo-dock, kaleo-dock-bench -ErrorAction SilentlyContinue | ForEach-Object {
-        $path = $null
-        try { $path = $_.Path } catch { $path = $null }
-        if ($path) {
-            try { Start-Process -FilePath $path -ArgumentList '--quit' -Wait } catch { Write-Host "a dock on its way out was left to end: $($_.Exception.Message)" }
-        }
-    }
+    Stop-LeftDocks
     Set-DisplayScale 100
     if ($script:animationsWere -eq 0) { [void][KaleoCi.Native]::SpiSet(0x1043, 0, [IntPtr]::Zero, 3) }
     if ($Gap) { Remove-Item $calendar -ErrorAction SilentlyContinue }

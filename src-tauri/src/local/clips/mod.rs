@@ -97,6 +97,8 @@ struct History {
     /// The last one first.
     clips: Vec<Clip>,
     next: u32,
+    /// Counts each Pause, Resume and Clear.
+    turn: u32,
 }
 
 impl History {
@@ -106,6 +108,7 @@ impl History {
             paused: false,
             clips: Vec::new(),
             next: 0,
+            turn: 0,
         }
     }
 
@@ -263,10 +266,18 @@ fn forget_pause() {
     }
 }
 
-/// Something was copied. Whether the list changed.
-fn heard(text: Copied, now: i64) -> bool {
+/// Which Pause, Resume or Clear was the last. A text is read a moment after
+/// it was copied: one from before any of them isn't kept after it.
+#[cfg_attr(not(windows), allow(dead_code, reason = "Windows tells of a copy"))]
+fn turn() -> u32 {
+    history().turn
+}
+
+/// Something was copied, at that [`turn`]. Whether the list changed.
+fn heard(text: Copied, copied_at: u32, now: i64) -> bool {
     dumps::delete(&dumps::folder());
-    history().take(text, now)
+    let mut kept = history();
+    kept.turn == copied_at && kept.take(text, now)
 }
 
 pub fn read(search: &str) -> Clips {
@@ -304,6 +315,7 @@ pub fn pause(paused: bool) {
         return;
     }
     kept.paused = paused;
+    kept.turn = kept.turn.wrapping_add(1);
     drop(kept);
     if !paused {
         forget_pause();
@@ -315,7 +327,11 @@ pub fn pause(paused: bool) {
 
 /// Forgets all of them, the pinned ones too.
 pub fn clear() {
-    history().clips = Vec::new();
+    {
+        let mut kept = history();
+        kept.clips = Vec::new();
+        kept.turn = kept.turn.wrapping_add(1);
+    }
     dumps::delete(&dumps::folder());
     info!("clipboard history: cleared");
 }
@@ -522,27 +538,27 @@ mod tests {
         tracing::subscriber::with_default(lines, || {
             assert!(switch(true));
             pause(false);
-            assert!(heard(Copied::new(marker.clone()), 1));
-            assert!(heard(Copied::new(format!("{marker} again")), 2));
+            assert!(heard(Copied::new(marker.clone()), turn(), 1));
+            assert!(heard(Copied::new(format!("{marker} again")), turn(), 2));
             let view = read(&marker);
             assert_eq!(view.shown.len(), 2);
             let id = view.shown.first().unwrap().id;
             assert!(pin(id, true));
             pause(true);
             assert!(paused_file().exists());
-            assert!(!heard(Copied::new(format!("{marker} paused")), 3));
+            assert!(!heard(Copied::new(format!("{marker} paused")), turn(), 3));
             pause(false);
             tracing::trace!(history = ?*history(), "all of it, as a careless line would");
             clear();
             assert_eq!(read("").kept, 0);
-            heard(Copied::new(marker.clone()), 4);
+            heard(Copied::new(marker.clone()), turn(), 4);
             pause(true);
             assert!(switch(false));
             // The last widget took them, and the pause, with it.
             assert!(switch(true));
             let view = read("");
             assert!(!view.paused && view.kept == 0 && !paused_file().exists());
-            heard(Copied::new(marker.clone()), 5);
+            heard(Copied::new(marker.clone()), turn(), 5);
         });
         // The log works, or this would prove nothing.
         let written = fs::read_to_string(&log).unwrap();
@@ -573,19 +589,26 @@ mod tests {
         switch(true);
         assert!(!dump.exists());
         crash();
-        heard(text("one"), 1);
+        heard(text("one"), turn(), 1);
         assert!(!dump.exists());
+        // Copied before Clear, or in a pause, and read a moment after it.
+        let before = turn();
         crash();
         clear();
         assert!(!dump.exists());
+        assert!(!heard(text("one"), before, 1));
+        pause(true);
+        let paused = turn();
+        pause(false);
+        assert!(!heard(text("one"), paused, 1) && read("").kept == 0);
         crash();
-        heard(text("two"), 2);
+        heard(text("two"), turn(), 2);
         crash();
         pause(true);
         end();
         assert!(!dump.exists() && read("").kept == 0);
         // The pause is for the next start.
-        assert!(paused_file().exists() && !heard(text("three"), 3));
+        assert!(paused_file().exists() && !heard(text("three"), turn(), 3));
         assert!(other.exists());
         fs::remove_dir_all(folder()).unwrap();
     }

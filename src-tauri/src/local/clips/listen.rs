@@ -2,26 +2,38 @@
 //! and may be kept. Windows sends word (`AddClipboardFormatListener`), so
 //! nothing is polled: between two copies the thread sleeps. There is no
 //! thread without a widget.
+//!
+//! An app may put a promise on the clipboard first and the text a moment
+//! later (`OleSetClipboard`, then `OleFlushClipboard`: Office and every .NET
+//! app). Asked for the text in between, Windows waits for that app with the
+//! clipboard open here, while the app waits for the clipboard: its copy
+//! fails. So the clipboard is read once it has been still for `SETTLED`, and
+//! not while the app that owns it is too busy to answer and may still owe the
+//! text. All the waiting is on this thread, never on the dock's.
 
 use std::sync::{Mutex, PoisonError, mpsc};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tauri::AppHandle;
 use tracing::{info, warn};
-use windows::Win32::Foundation::{HGLOBAL, HWND, LPARAM, WPARAM};
+use windows::Win32::Foundation::{
+    ERROR_SUCCESS, ERROR_TIMEOUT, GetLastError, HGLOBAL, HWND, LPARAM, SetLastError, WPARAM,
+};
 use windows::Win32::System::DataExchange::{
-    AddClipboardFormatListener, CloseClipboard, GetClipboardData, IsClipboardFormatAvailable,
-    OpenClipboard, RegisterClipboardFormatW, RemoveClipboardFormatListener,
+    AddClipboardFormatListener, CloseClipboard, GetClipboardData, GetClipboardOwner,
+    IsClipboardFormatAvailable, OpenClipboard, RegisterClipboardFormatW,
+    RemoveClipboardFormatListener,
 };
 use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DestroyWindow, GetMessageW, HWND_MESSAGE, MSG, PostThreadMessageW,
-    WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLIPBOARDUPDATE, WM_QUIT,
+    CreateWindowExW, DestroyWindow, GetMessageW, HWND_MESSAGE, KillTimer, MSG, PostThreadMessageW,
+    SMTO_ABORTIFHUNG, SMTO_BLOCK, SendMessageTimeoutW, SetTimer, WINDOW_EX_STYLE, WINDOW_STYLE,
+    WM_CLIPBOARDUPDATE, WM_NULL, WM_QUIT, WM_TIMER,
 };
 use windows::core::{PCWSTR, w};
 
-use super::{Copied, LONGEST, heard};
+use super::{Copied, LONGEST, heard, turn};
 use crate::local::ring;
 
 /// `CF_UNICODETEXT`.
@@ -29,6 +41,16 @@ const TEXT: u32 = 13;
 /// Another app may hold the clipboard for a moment.
 const TRIES: u32 = 10;
 const AGAIN: Duration = Duration::from_millis(20);
+/// How long after the last change the clipboard is read, in ms. A change in
+/// that time starts it anew.
+const SETTLED: u32 = 150;
+/// How long the app that copied may take to answer, in ms. It is asked again
+/// `SETTLED` apart, until the copy is as old as `PATIENCE`; then that copy is
+/// left out. If the app hands it over later still, Windows tells of that too.
+const ANSWER: u32 = 100;
+const PATIENCE: Duration = Duration::from_millis(1_800);
+/// The one timer of the listening window.
+const TIMER: usize = 1;
 
 /// The listening thread.
 static THREAD: Mutex<Option<u32>> = Mutex::new(None);
@@ -101,15 +123,87 @@ fn run(app: &AppHandle, ready: &mpsc::Sender<u32>) {
 
 fn listen(app: &AppHandle, window: HWND, formats: &Formats) {
     let mut message = MSG::default();
+    let mut since = Instant::now();
+    let mut copied_at = turn();
     // SAFETY: a local to fill. 0 is WM_QUIT and -1 an error: both end it.
     while unsafe { GetMessageW(&raw mut message, None, 0, 0) }.0 > 0 {
-        if message.message == WM_CLIPBOARDUPDATE
-            && let Some(text) = read(window, formats)
-            && heard(text, ring::now())
-        {
-            crate::ipc::clips_changed(app);
+        match message.message {
+            WM_CLIPBOARDUPDATE => {
+                since = Instant::now();
+                copied_at = turn();
+                // SAFETY: this thread's own window; a running one starts anew.
+                if unsafe { SetTimer(Some(window), TIMER, SETTLED, None) } == 0 {
+                    warn!("clipboard history: no timer, so this copy is not read");
+                }
+            }
+            WM_TIMER => {
+                let owed = busy_owner() && !handed_over(window, formats);
+                if owed && since.elapsed() < PATIENCE {
+                    // The timer goes on, and asks again.
+                    continue;
+                }
+                // SAFETY: set above, on this thread.
+                let _ = unsafe { KillTimer(Some(window), TIMER) };
+                let ms = since.elapsed().as_millis();
+                if owed {
+                    info!(ms, "clipboard history: not read, its app doesn't answer");
+                    continue;
+                }
+                if let Some(text) = read(window, formats)
+                    && heard(text, copied_at, ring::now())
+                {
+                    crate::ipc::clips_changed(app);
+                }
+            }
+            _ => {}
         }
     }
+}
+
+/// Whether the app that copied doesn't answer, so it couldn't hand over what
+/// it promised either. No owner, one that is gone, or one Windows doesn't let
+/// us ask is not busy.
+fn busy_owner() -> bool {
+    // SAFETY: takes no arguments.
+    let Ok(owner) = (unsafe { GetClipboardOwner() }) else {
+        return false;
+    };
+    // SAFETY: a plain value. Cleared first: a hung window may leave it alone.
+    unsafe { SetLastError(ERROR_SUCCESS) };
+    // SAFETY: plain values: WM_NULL does nothing and carries nothing.
+    let answer = unsafe {
+        SendMessageTimeoutW(
+            owner,
+            WM_NULL,
+            WPARAM(0),
+            LPARAM(0),
+            SMTO_ABORTIFHUNG | SMTO_BLOCK,
+            ANSWER,
+            None,
+        )
+    };
+    // SAFETY: takes no arguments.
+    let why = unsafe { GetLastError() };
+    answer.0 == 0 && (why == ERROR_TIMEOUT || why == ERROR_SUCCESS)
+}
+
+/// Whether nothing is owed any more. OLE says whose promise it is in a format
+/// of its own, a window, and puts a zero there once it is all handed over
+/// (a script that never answers may have done that long ago). Any other
+/// promise can't be told from a text that is there: that is a no.
+fn handed_over(window: HWND, formats: &Formats) -> bool {
+    // SAFETY: this thread's own window.
+    if unsafe { OpenClipboard(Some(window)) }.is_err() {
+        return false;
+    }
+    let _open = Open;
+    there(formats.promised) && with(formats.promised, no_window).unwrap_or(false)
+}
+
+fn no_window(bytes: &[u8]) -> bool {
+    bytes
+        .get(..size_of::<usize>())
+        .is_some_and(|window| window.iter().all(|byte| *byte == 0))
 }
 
 /// The formats an app adds to say what a clipboard history may do.
@@ -118,6 +212,8 @@ struct Formats {
     keep_out: [u32; 2],
     /// A number: 0 is no.
     may: u32,
+    /// OLE's: the window that still owes what is on the clipboard, or zero.
+    promised: u32,
 }
 
 impl Formats {
@@ -132,6 +228,7 @@ impl Formats {
                 format(w!("Clipboard Viewer Ignore")),
             ],
             may: format(w!("CanIncludeInClipboardHistory")),
+            promised: format(w!("DataObject")),
         }
     }
 }
@@ -168,7 +265,13 @@ fn there(format: u32) -> bool {
 
 /// The text on the clipboard, if it is text and may be kept.
 fn read(window: HWND, formats: &Formats) -> Option<Copied> {
-    let _open = Open::enter(window)?;
+    let Some(_open) = Open::enter(window) else {
+        info!(
+            tries = TRIES,
+            "clipboard history: not read, another app has it open"
+        );
+        return None;
+    };
     if formats.keep_out.into_iter().any(there) {
         return None;
     }
@@ -241,6 +344,14 @@ mod tests {
         assert_eq!(read(&wide("no zero")).as_deref(), Some("no zero"));
         assert_eq!(read(&[]).as_deref(), Some(""));
         assert_eq!(read(&wide(&"a".repeat(LONGEST + 1))), None);
+    }
+
+    #[test]
+    fn a_zero_says_that_all_is_handed_over() {
+        assert!(no_window(&[0; 8]) && no_window(&[0; 16]));
+        assert!(!no_window(&[0, 0, 0x4a, 0, 0, 0, 0, 0]));
+        // Too short to say anything.
+        assert!(!no_window(&[]) && !no_window(&[0; 4]));
     }
 
     #[test]
