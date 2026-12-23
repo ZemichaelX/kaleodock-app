@@ -2686,13 +2686,31 @@ pub struct AgendaChanged(pub AgendaView);
 /// that Scene's Focus widget's when `focus_widget` names one, so the
 /// widget on the desk and the Island count the same timer, else the
 /// Island's own, `minutes` long. A timer that already runs is left alone.
-/// Sent where Scenes are switched (lane 5).
+/// Sent by `island::start_timer`, which is what a Scene calls: the event
+/// only says that an ask waits, and the page takes it with
+/// `island_take_timer`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type, Event)]
 #[serde(rename_all = "camelCase")]
 pub struct IslandStartTimer {
     pub minutes: u32,
     /// The id of the Scene's Focus widget; `None` when the user took it off.
     pub focus_widget: Option<u32>,
+}
+
+/// The Island's page takes the timer a Scene asked for, if one waits:
+/// once. It asks when it is told ([`IslandStartTimer`]) and when it
+/// loads, so an ask made before the page was there is not lost, and none
+/// starts a timer twice.
+#[tauri::command]
+#[specta::specta]
+fn island_take_timer() -> Option<IslandStartTimer> {
+    #[cfg(windows)]
+    return crate::island::take_timer().map(|ask| IslandStartTimer {
+        minutes: ask.minutes,
+        focus_widget: ask.focus_widget,
+    });
+    #[cfg(not(windows))]
+    None
 }
 
 /// "Next event on the Island" was switched in Settings: on or off.
@@ -7084,6 +7102,7 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         moments_switches,
         set_moments_switches,
         island_next_event,
+        island_take_timer,
         set_island_next_event::<tauri::Wry>,
         icon_drop_slot,
         end_tray_icon_drag,

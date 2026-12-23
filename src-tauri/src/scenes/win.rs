@@ -24,7 +24,7 @@ use tauri_specta::Event;
 use tracing::{info, warn};
 
 use super::{ScenesChanged, ScenesView};
-use crate::ipc::{IslandStartTimer, QuietView};
+use crate::ipc::QuietView;
 
 #[derive(Default)]
 pub(super) struct Now {
@@ -370,15 +370,9 @@ fn start_timer(settings: &Settings) {
     let Some((minutes, focus_widget)) = settings.scene_timer() else {
         return;
     };
-    let ask = IslandStartTimer {
-        minutes,
-        focus_widget,
-    };
     if let Some(app) = APP.get() {
-        match ask.emit(app) {
-            Ok(()) => info!(minutes, ?focus_widget, "scenes: asked for its timer"),
-            Err(err) => warn!(%err, "scenes: its timer wasn't asked for"),
-        }
+        info!(minutes, ?focus_widget, "scenes: asks for its timer");
+        crate::island::start_timer(app, minutes, focus_widget);
     }
 }
 

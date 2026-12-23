@@ -7,7 +7,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // the core sends is what starts the timer.
 
 const { heard } = vi.hoisted(() => ({
-  heard: { startTimer: undefined as ((event: { payload: unknown }) => void) | undefined },
+  heard: {
+    // The page is told that an ask waits; the ask itself is in the core.
+    startTimer: undefined as (() => void) | undefined,
+    waiting: null as { minutes: number; focusWidget?: number | null } | null,
+    taken: 0,
+  },
 }));
 
 vi.mock("../ipc/bindings", () => {
@@ -15,14 +20,21 @@ vi.mock("../ipc/bindings", () => {
   const none = () => Promise.resolve([]);
   const event = { listen: () => Promise.resolve(() => undefined) };
   const startTimer = {
-    listen: (listener: (event: { payload: unknown }) => void) => {
+    listen: (listener: () => void) => {
       heard.startTimer = listener;
       return Promise.resolve(() => {
         heard.startTimer = undefined;
       });
     },
   };
-  const answers: Record<string, unknown> = { getApps: none, getAppIcons: none };
+  // The core hands the ask out once.
+  const islandTakeTimer = () => {
+    heard.taken += 1;
+    const ask = heard.waiting;
+    heard.waiting = null;
+    return Promise.resolve(ask);
+  };
+  const answers: Record<string, unknown> = { getApps: none, getAppIcons: none, islandTakeTimer };
   return {
     commands: new Proxy({}, { get: (_all, name) => answers[String(name)] ?? nothing }),
     events: new Proxy({}, { get: (_all, name) => (name === "islandStartTimer" ? startTimer : event) }),
@@ -153,6 +165,8 @@ describe("the Scene's ask, on the app's own core and the Island's page", () => {
   beforeEach(() => {
     window.localStorage.clear();
     heard.startTimer = undefined;
+    heard.waiting = null;
+    heard.taken = 0;
     vi.useFakeTimers({ now: NOW });
   });
   afterEach(() => {
@@ -160,35 +174,58 @@ describe("the Scene's ask, on the app's own core and the Island's page", () => {
     window.localStorage.clear();
   });
 
-  it("starts the Focus widget's timer when the core's event names it", async () => {
-    render(<Island core={tauriIslandCore} fixedMusic={null} />);
+  const loaded = async () => {
+    const view = render(<Island core={tauriIslandCore} fixedMusic={null} />);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(50);
     });
-    expect(heard.startTimer).toBeDefined();
-    act(() => {
-      heard.startTimer?.({ payload: { minutes: 25, focusWidget: 4 } });
+    return view;
+  };
+  const told = async () => {
+    await act(async () => {
+      heard.startTimer?.();
+      await vi.advanceTimersByTimeAsync(10);
     });
-    expect(running(load(4, NOW + 50))).toBe(true);
+  };
+
+  it("starts the Focus widget's timer when the core says an ask waits", async () => {
+    await loaded();
+    expect(heard.startTimer).toBeDefined();
+    expect(running(load(4, NOW + 50))).toBe(false);
+    heard.waiting = { minutes: 25, focusWidget: 4 };
+    await told();
+    expect(running(load(4, NOW + 60))).toBe(true);
   });
 
-  it("starts the Island's own when the event names no widget, as the core sends a missing one", async () => {
-    render(<Island core={tauriIslandCore} fixedMusic={null} />);
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(50);
-    });
-    act(() => {
-      // An Option that is None may arrive as null or not at all.
-      heard.startTimer?.({ payload: { minutes: 25 } });
-    });
-    expect(loadQuick(NOW + 50)?.minutes).toBe(25);
+  it("takes an ask made before the page was there, when it loads", async () => {
+    // A Scene came on as the app started: nobody was listening yet.
+    heard.waiting = { minutes: 25, focusWidget: 4 };
+    await loaded();
+    expect(running(load(4, NOW + 50))).toBe(true);
+    // Told as well, late: the core has nothing left, so nothing changes.
+    const before = window.localStorage.getItem(keyOf(4));
+    await told();
+    expect(window.localStorage.getItem(keyOf(4))).toBe(before);
+    expect(heard.taken).toBe(2);
+  });
+
+  it("starts the Island's own when the ask names no widget, as the core sends a missing one", async () => {
+    await loaded();
+    // An Option that is None may arrive as null or not at all.
+    heard.waiting = { minutes: 25 };
+    await told();
+    expect(loadQuick(NOW + 60)?.minutes).toBe(25);
+  });
+
+  it("starts nothing when nothing waits", async () => {
+    await loaded();
+    await told();
+    expect(loadQuick(NOW + 60)).toBeNull();
+    expect(window.localStorage.getItem(keyOf(4))).toBeNull();
   });
 
   it("stops hearing when the page goes", async () => {
-    const { unmount } = render(<Island core={tauriIslandCore} fixedMusic={null} />);
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(50);
-    });
+    const { unmount } = await loaded();
     unmount();
     expect(heard.startTimer).toBeUndefined();
   });
