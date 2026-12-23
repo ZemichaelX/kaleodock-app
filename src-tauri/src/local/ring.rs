@@ -149,6 +149,22 @@ impl Plan {
         }
     }
 
+    /// An alarm rings within `soon`. A timer or a break only sounds, and
+    /// never shows a toast; a ring that was dealt with is not coming.
+    #[cfg_attr(
+        not(windows),
+        allow(
+            dead_code,
+            reason = "only Windows has the toast's window to make ahead"
+        )
+    )]
+    fn alarm_within(&self, now: i64, soon: i64) -> bool {
+        self.rings
+            .values()
+            .flatten()
+            .any(|ring| ring.alarm && ring.at > self.done && ring.at - now <= soon)
+    }
+
     /// Takes back what was kept for `widgets`, the Alarm widgets there are.
     /// What was due since then is dealt with at the next turn.
     fn open(&mut self, kept: Kept, widgets: &[u32]) {
@@ -545,10 +561,13 @@ fn run(asked: &Receiver<Ask>) {
             kept = new;
         }
         tell(&plan, answer);
-        // An alarm or a timer is armed: the window of Kaleo's toast is
-        // made ahead, so its toast is on time.
+        // An alarm rings soon: the window of Kaleo's toast is made ahead,
+        // so its toast is on time. While a ring is coming this thread
+        // looks at the clock at least every `LOOK_AGAIN`, so twice that is
+        // never missed. An alarm that is already late (the PC was off)
+        // has its window made by its toast.
         #[cfg(windows)]
-        if plan.rings.iter().any(|(_, rings)| !rings.is_empty()) {
+        if plan.alarm_within(now(), 2 * LOOK_AGAIN) {
             crate::notifications::expect();
         }
     }
@@ -644,6 +663,23 @@ mod tests {
 
     fn who(plan: &Plan) -> Vec<u32> {
         plan.ringing.iter().map(|alarm| alarm.widget).collect()
+    }
+
+    #[test]
+    fn only_an_alarm_that_rings_soon_wants_the_toasts_window_ahead() {
+        const SOON: i64 = 2 * LOOK_AGAIN;
+        let mut plan = Plan::new(0);
+        // A timer only sounds, even one that is due now.
+        plan.set(1, vec![ring(1_000, TIMER)]);
+        assert!(!plan.alarm_within(1_000, SOON));
+        // An alarm in an hour is not soon.
+        plan.set(2, vec![ring(3_600_000, ALARM)]);
+        assert!(!plan.alarm_within(0, SOON));
+        // The same alarm, a minute before it rings.
+        assert!(plan.alarm_within(3_540_000, SOON));
+        // Once it has rung it is not coming any more.
+        let _ = plan.turn(3_600_000);
+        assert!(!plan.alarm_within(3_600_000, SOON));
     }
 
     #[test]
