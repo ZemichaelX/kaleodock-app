@@ -864,6 +864,12 @@ export const commands = {
 	setSceneQuiet: (scene: SceneName, on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_scene_quiet", { scene, on }, options),
 	/**  Alt+1 to Alt+7 and Alt+0, on or off. */
 	setSceneKeys: (on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_scene_keys", { on }, options),
+	/**  When a Scene turns on by itself; `null` for never. */
+	setSceneWhen: (scene: SceneName, when: SceneWhen | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_scene_when", { scene, when }, options),
+	/**  Whether Game turns on by itself with a full-screen game. */
+	setSceneGames: (on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_scene_games", { on }, options),
+	/**  The apps a Scene can turn on with: those in the dock now, by name. */
+	readSceneApps: (options?: InvokeOptions) => __TAURI_INVOKE<SceneApp[]>("read_scene_apps", undefined, options),
 	/**  The Settings window at its Scenes page, for the Island's Scene tile. */
 	openScenes: (options?: InvokeOptions) => __TAURI_INVOKE<void>("open_scenes", undefined, options),
 	/**  Runs on the main thread, where the widgets' state lives. */
@@ -4214,13 +4220,38 @@ export type RouterView_Serialize = {
 /**  The user measured something. */
 export type RulerChanged = MeasureView;
 
+/**  An app a Scene can turn on with: one in the dock now. */
+export type SceneApp = {
+	key: string,
+	name: string,
+};
+
 export type SceneName = "focus" | "game" | "stream" | "chill" | "night" | "code" | "create";
 
-export type SceneView = {
+export type SceneView = SceneView_Serialize | SceneView_Deserialize;
+
+export type SceneView_Deserialize = {
 	id: SceneName,
 	/**  It turns Do Not Disturb on. */
 	quiet: boolean,
+	/**  When it turns on by itself; `null` for never. */
+	when?: SceneWhen | null,
 };
+
+export type SceneView_Serialize = {
+	id: SceneName,
+	/**  It turns Do Not Disturb on. */
+	quiet: boolean,
+	/**  When it turns on by itself; `null` for never. */
+	when: SceneWhen | null,
+};
+
+/**  When a Scene turns on by itself. */
+export type SceneWhen = 
+/**  While this app is open. */
+{ kind: "app"; key: string; name: string } | 
+/**  Between two times of day, in minutes since midnight. */
+{ kind: "time"; from: number; to: number };
 
 /**  Another Scene is on, or a setting of theirs changed. */
 export type ScenesChanged = ScenesChanged_Serialize | ScenesChanged_Deserialize;
@@ -4236,8 +4267,12 @@ export type ScenesView = ScenesView_Serialize | ScenesView_Deserialize;
 export type ScenesView_Deserialize = {
 	/**  The Scene that is on; `null` for the Desktop. */
 	on?: SceneName | null,
+	/**  It turned on by itself, and goes again by itself. */
+	byItself: boolean,
+	/**  Game turns on by itself with a full-screen game. */
+	games: boolean,
 	/**  In the order of their keys, Alt+1 to Alt+7. */
-	scenes: SceneView[],
+	scenes: SceneView_Deserialize[],
 	/**  Alt+1 to Alt+7 and Alt+0 switch. */
 	keys: boolean,
 	/**  The numbers whose key another app has. */
@@ -4252,8 +4287,12 @@ export type ScenesView_Deserialize = {
 export type ScenesView_Serialize = {
 	/**  The Scene that is on; `null` for the Desktop. */
 	on: SceneName | null,
+	/**  It turned on by itself, and goes again by itself. */
+	byItself: boolean,
+	/**  Game turns on by itself with a full-screen game. */
+	games: boolean,
 	/**  In the order of their keys, Alt+1 to Alt+7. */
-	scenes: SceneView[],
+	scenes: SceneView_Serialize[],
 	/**  Alt+1 to Alt+7 and Alt+0 switch. */
 	keys: boolean,
 	/**  The numbers whose key another app has. */

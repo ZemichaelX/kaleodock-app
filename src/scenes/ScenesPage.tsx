@@ -3,6 +3,7 @@ import { useCoreValue } from "../ipc/useCoreValue";
 import { Button, PageHead, Rows, ToggleRow } from "../settings/controls";
 import type { SceneName, ScenesCore, ScenesView } from "./core";
 import { DESKTOP, SCENES, numberOf } from "./core";
+import { WhenRows, whenText } from "./WhenRows";
 import "./scenes.css";
 
 /** Its key, or why it has none. */
@@ -27,11 +28,15 @@ function SceneRow({
   const [open, setOpen] = useState(false);
   const on = view.on === scene;
   const name = scene === null ? DESKTOP : SCENES[scene].name;
-  const quiet = view.scenes.some((one) => one.id === scene && one.quiet);
+  const info = view.scenes.find((one) => one.id === scene);
+  const quiet = info?.quiet ?? false;
+  const auto = info && whenText(info, view.games);
   const text =
     scene === null
       ? "Your own apps and widgets, with no Scene on."
-      : `Starts with ${SCENES[scene].starts}.${quiet ? " Turns Do Not Disturb on." : ""}`;
+      : on && view.byItself
+        ? "Turned on by itself, and goes off by itself."
+        : [`Starts with ${SCENES[scene].starts}.`, auto, quiet && "Turns Do Not Disturb on."].filter(Boolean).join(" ");
   const key = keyText(view, numberOf(view, scene));
   return (
     <div className="kd-scene">
@@ -82,7 +87,7 @@ function SceneRow({
           </Button>
         )}
       </div>
-      {scene !== null && open && (
+      {info && open && (
         <div className="kd-scene-options" id={`${id}-options`}>
           <ToggleRow
             title="Do Not Disturb"
@@ -93,9 +98,10 @@ function SceneRow({
             }
             on={quiet}
             onChange={(next) => {
-              core.setQuiet(scene, next);
+              core.setQuiet(info.id, next);
             }}
           />
+          <WhenRows core={core} view={view} scene={info} />
         </div>
       )}
     </div>

@@ -425,7 +425,11 @@ export const tauriGlass: GlassSource = {
 };
 
 /** The core leaves nothing out, but the event's type says it may. */
-const scenesView = (view: BoundScenes): ScenesView => ({ ...view, on: view.on ?? null });
+const scenesView = (view: BoundScenes): ScenesView => ({
+  ...view,
+  on: view.on ?? null,
+  scenes: view.scenes.map((scene) => ({ ...scene, when: scene.when ?? null })),
+});
 
 /** The Scene that is on, for every page. */
 export const tauriScenes: ScenesCore = {
@@ -443,6 +447,13 @@ export const tauriScenes: ScenesCore = {
   setKeys: (on) => {
     send(commands.setSceneKeys(on));
   },
+  setWhen: (scene, when) => {
+    send(commands.setSceneWhen(scene, when));
+  },
+  setGames: (on) => {
+    send(commands.setSceneGames(on));
+  },
+  apps: () => commands.readSceneApps(),
 };
 
 export const tauriPreviewCore: PreviewCore = {

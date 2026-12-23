@@ -61,6 +61,7 @@ pub fn start(settings: &Settings, icon_px: u32) {
             }
             crate::local::games::apps_changed();
             crate::local::usage::apps_changed();
+            crate::scenes::apps_changed();
             if let Some(app) = HANDLE.get() {
                 let keys: Vec<String> = apps.iter().map(|app| app.key.clone()).collect();
                 crate::flyout::apps_changed(keys.clone());

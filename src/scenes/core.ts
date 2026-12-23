@@ -1,15 +1,27 @@
 // What the pages need to know of Scenes. The types live here so the pages
 // and tests don't depend on how the core is reached (src/ipc/core.ts fills
 // this in).
-import type { SceneName } from "../ipc/bindings";
+import type { SceneApp, SceneName, SceneWhen } from "../ipc/bindings";
 
-export type { SceneName };
+export type { SceneApp, SceneName, SceneWhen };
+
+export interface SceneInfo {
+  id: SceneName;
+  /** It turns Do Not Disturb on. */
+  quiet: boolean;
+  /** When it turns on by itself; null for never. */
+  when: SceneWhen | null;
+}
 
 export interface ScenesView {
   /** The Scene that is on; null for the Desktop. */
   on: SceneName | null;
+  /** It turned on by itself, and goes again by itself. */
+  byItself: boolean;
+  /** Game turns on by itself with a full-screen game. */
+  games: boolean;
   /** In the order of their keys, Alt+1 to Alt+7. */
-  scenes: readonly { id: SceneName; quiet: boolean }[];
+  scenes: readonly SceneInfo[];
   /** Alt+1 to Alt+7 and Alt+0 switch. */
   keys: boolean;
   /** The numbers whose key another app has. */
@@ -28,6 +40,10 @@ export interface ScenesCore extends ScenesSource {
   turnOn: (scene: SceneName | null) => void;
   setQuiet: (scene: SceneName, on: boolean) => void;
   setKeys: (on: boolean) => void;
+  setWhen: (scene: SceneName, when: SceneWhen | null) => void;
+  setGames: (on: boolean) => void;
+  /** The apps in the dock now, by name. */
+  apps: () => Promise<readonly SceneApp[]>;
 }
 
 export const DESKTOP = "Desktop";

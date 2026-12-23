@@ -4,17 +4,22 @@
 //! Every page follows [`ScenesChanged`]: the Scene's accent is Figma's
 //! Scene mode, `data-scene` on the page's root (`src/scenes/follow.ts`).
 
+use kaleo_core::scenes::auto::When;
 use kaleo_core::scenes::{SceneId, ScenesSettings};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri_specta::Event;
 
 #[cfg(windows)]
+mod auto;
+#[cfg(windows)]
 mod win;
 #[cfg(windows)]
+pub use auto::look as apps_changed;
+#[cfg(windows)]
 pub use win::{
-    away, by_hand, configure, fullscreen, heard_quiet, on, pins_changed, set_keys, set_quiet,
-    start, switch, take_over_quiet,
+    away, by_hand, configure, fullscreen, heard_quiet, on, pins_changed, set_games, set_keys,
+    set_quiet, set_when, start, switch, take_over_quiet,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -63,6 +68,44 @@ pub struct SceneView {
     pub id: SceneName,
     /// It turns Do Not Disturb on.
     pub quiet: bool,
+    /// When it turns on by itself; `null` for never.
+    pub when: Option<SceneWhen>,
+}
+
+/// When a Scene turns on by itself.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum SceneWhen {
+    /// While this app is open.
+    App { key: String, name: String },
+    /// Between two times of day, in minutes since midnight.
+    Time { from: u32, to: u32 },
+}
+
+impl From<When> for SceneWhen {
+    fn from(when: When) -> Self {
+        match when {
+            When::App { key, name } => Self::App { key, name },
+            When::Time { from, to } => Self::Time { from, to },
+        }
+    }
+}
+
+impl From<SceneWhen> for When {
+    fn from(when: SceneWhen) -> Self {
+        match when {
+            SceneWhen::App { key, name } => Self::App { key, name },
+            SceneWhen::Time { from, to } => Self::Time { from, to },
+        }
+    }
+}
+
+/// An app a Scene can turn on with: one in the dock now.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SceneApp {
+    pub key: String,
+    pub name: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -70,6 +113,10 @@ pub struct SceneView {
 pub struct ScenesView {
     /// The Scene that is on; `null` for the Desktop.
     pub on: Option<SceneName>,
+    /// It turned on by itself, and goes again by itself.
+    pub by_itself: bool,
+    /// Game turns on by itself with a full-screen game.
+    pub games: bool,
     /// In the order of their keys, Alt+1 to Alt+7.
     pub scenes: Vec<SceneView>,
     /// Alt+1 to Alt+7 and Alt+0 switch.
@@ -85,11 +132,17 @@ impl ScenesView {
     fn new(scenes: &ScenesSettings, taken: &[u8], unsaved: Option<&str>) -> Self {
         Self {
             on: scenes.on.map(Into::into),
+            by_itself: scenes.back.is_some(),
+            games: scenes.games,
             scenes: SceneId::ALL
                 .into_iter()
-                .map(|id| SceneView {
-                    id: id.into(),
-                    quiet: scenes.scene(id).quiet,
+                .map(|id| {
+                    let scene = scenes.scene(id);
+                    SceneView {
+                        id: id.into(),
+                        quiet: scene.quiet,
+                        when: scene.when.map(Into::into),
+                    }
                 })
                 .collect(),
             keys: scenes.keys,
@@ -135,6 +188,44 @@ pub fn set_scene_quiet(scene: SceneName, on: bool) {
     set_quiet(scene.into(), on);
     #[cfg(not(windows))]
     let _ = (scene, on);
+}
+
+/// When a Scene turns on by itself; `null` for never.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri hands arguments over by value.
+pub fn set_scene_when(scene: SceneName, when: Option<SceneWhen>) {
+    #[cfg(windows)]
+    set_when(scene.into(), when.map(Into::into));
+    #[cfg(not(windows))]
+    let _ = (scene, when);
+}
+
+/// Whether Game turns on by itself with a full-screen game.
+#[tauri::command]
+#[specta::specta]
+pub fn set_scene_games(on: bool) {
+    #[cfg(windows)]
+    set_games(on);
+    #[cfg(not(windows))]
+    let _ = on;
+}
+
+/// The apps a Scene can turn on with: those in the dock now, by name.
+#[tauri::command]
+#[specta::specta]
+pub fn read_scene_apps() -> Vec<SceneApp> {
+    let mut apps: Vec<SceneApp> = crate::ipc::APPS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .iter()
+        .map(|app| SceneApp {
+            key: app.key.clone(),
+            name: app.name.clone(),
+        })
+        .collect();
+    apps.sort_by_key(|app| app.name.to_lowercase());
+    apps
 }
 
 /// Alt+1 to Alt+7 and Alt+0, on or off.

@@ -12,6 +12,7 @@
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 
 use kaleo_core::notifications::Source;
+use kaleo_core::scenes::auto::{Auto, Move, When};
 use kaleo_core::scenes::{QuietAsk, QuietNews, SceneId, SceneQuiet, ScenesSettings};
 use kaleo_core::settings::{Settings, WriteError};
 use kaleo_core::widgets::PlacedWidget;
@@ -23,22 +24,27 @@ use super::{ScenesChanged, ScenesView};
 use crate::ipc::QuietView;
 
 #[derive(Default)]
-struct Now {
+pub(super) struct Now {
     /// As they are saved.
-    scenes: ScenesSettings,
+    pub scenes: ScenesSettings,
+    pub auto: Auto,
+    /// A game that filled the screen still runs.
+    pub playing: bool,
+    /// How often the user changed when Scenes turn on.
+    pub edits: u64,
     quiet: SceneQuiet,
     /// The numbers whose key another app has.
     taken: Vec<u8>,
     /// Why the last switch couldn't be saved, so wasn't made.
     unsaved: Option<&'static str>,
     /// A full-screen app is in front: the keys are its own meanwhile.
-    fullscreen: bool,
+    pub fullscreen: bool,
 }
 
 static NOW: Mutex<Option<Now>> = Mutex::new(None);
 static APP: OnceLock<AppHandle> = OnceLock::new();
 
-fn with<T>(work: impl FnOnce(&mut Now) -> T) -> T {
+pub(super) fn with<T>(work: impl FnOnce(&mut Now) -> T) -> T {
     let mut now: MutexGuard<'_, Option<Now>> = NOW.lock().unwrap_or_else(PoisonError::into_inner);
     work(now.get_or_insert_with(Now::default))
 }
@@ -71,11 +77,55 @@ pub fn start(app: &AppHandle) {
     }
     want_quiet();
     hold_keys();
+    super::auto::start();
 }
 
-/// Switches to `to`, or to the Desktop for `None`. `why` is for the log.
-/// Any thread.
+/// The user switches to `to`, or to the Desktop for `None`. It stays, also
+/// when what turned a Scene on by itself ends. `why` is for the log. Any
+/// thread.
 pub fn switch(to: Option<SceneId>, why: &'static str) {
+    change(why, Who::User(to), move |settings, area| {
+        settings.scenes.back = None;
+        go(settings, to, area)
+    });
+}
+
+/// Makes the switch that is due by itself, if one still is.
+pub(super) fn arrange() {
+    change("by itself", Who::Kaleo, |settings, area| {
+        let due = with(|now| now.auto.next(settings.scenes.on, settings.scenes.back));
+        due.is_some_and(|Move { to, back }| {
+            settings.scenes.back = back;
+            go(settings, to, area)
+        })
+    });
+}
+
+fn go(settings: &mut Settings, to: Option<SceneId>, area: (i32, i32)) -> bool {
+    // Its first widgets' numbers, taken now: one added on screen meanwhile
+    // isn't in the file yet.
+    let many = if settings.scenes.first_time(to) { 2 } else { 0 };
+    let above = crate::widgets::take_numbers(settings.highest_widget(), many);
+    settings.switch_scene(to, area, above)
+}
+
+/// Who wants another Scene.
+#[derive(Clone, Copy)]
+enum Who {
+    /// The user, this one.
+    User(Option<SceneId>),
+    /// Kaleo: one is due by itself.
+    Kaleo,
+}
+
+/// Changes which Scene is on, in the settings and, once they are saved, on
+/// screen: `work` says whether it is another one, with the area the widgets
+/// go in.
+fn change(
+    why: &'static str,
+    who: Who,
+    work: impl FnOnce(&mut Settings, (i32, i32)) -> bool + Send + 'static,
+) {
     let Some(app) = APP.get() else {
         return;
     };
@@ -87,21 +137,20 @@ pub fn switch(to: Option<SceneId>, why: &'static str) {
         };
         crate::settings_write::change_then(
             "scene",
-            move |settings| {
-                // Its first widgets' numbers, taken now: one added on
-                // screen meanwhile isn't in the file yet.
-                let many = if settings.scenes.first_time(to) { 2 } else { 0 };
-                let above = crate::widgets::take_numbers(settings.highest_widget(), many);
-                settings.switch_scene(to, area, above)
-            },
+            move |settings| work(settings, area),
             move |saved| match saved {
-                Ok((switched, settings)) => {
-                    if switched {
-                        info!(?to, why, "scenes: switched");
+                Ok((made, settings)) => {
+                    if matches!(who, Who::User(_)) {
+                        with(|now| now.auto.by_hand());
+                    }
+                    if made {
+                        info!(to = ?settings.scenes.on, why, "scenes: switched");
                         show(settings);
+                    } else {
+                        took(settings);
                     }
                 }
-                Err(err) => stay(to, err),
+                Err(err) => stay(who, err),
             },
         );
     });
@@ -119,6 +168,53 @@ pub fn set_quiet(scene: SceneId, on: bool) {
             settings.scenes.quiet_off = false;
         }
     });
+}
+
+/// When `scene` turns on by itself; `None` for never.
+pub fn set_when(scene: SceneId, when: Option<When>) {
+    edit("scene: turns on by itself", move |scenes| {
+        scenes.scene_mut(scene).when = when.map(When::checked);
+    });
+}
+
+/// Whether Game turns on by itself with a full-screen game.
+pub fn set_games(on: bool) {
+    edit("scene: full-screen games", move |scenes| scenes.games = on);
+}
+
+/// The user changes when Scenes turn on by themselves. What is on stays on,
+/// for good if the reason for it was taken away.
+fn edit(what: &'static str, change: impl FnOnce(&mut ScenesSettings) + Send + 'static) {
+    crate::settings_write::change_then(
+        what,
+        move |settings| {
+            change(&mut settings.scenes);
+            let (mut auto, playing) = with(|now| (now.auto.clone(), now.playing));
+            let found = super::auto::now(&settings.scenes, playing);
+            auto.edited(&found);
+            let due = auto.next(settings.scenes.on, settings.scenes.back);
+            if due.is_some_and(|due| due.back.is_none()) {
+                settings.scenes.back = None;
+            }
+            auto
+        },
+        |saved| {
+            if let Ok((auto, settings)) = saved {
+                // Both at once: a new time must not look as if it had just
+                // come.
+                with(|now| {
+                    now.auto = auto;
+                    now.scenes = settings.scenes.clone();
+                    now.edits += 1;
+                });
+                took(settings);
+                super::auto::look();
+            } else {
+                // The page shows it as it still is.
+                tell();
+            }
+        },
+    );
 }
 
 /// Alt+1 to Alt+7 and Alt+0, on or off.
@@ -143,9 +239,19 @@ fn save(what: &'static str, change: impl FnOnce(&mut Settings) + Send + 'static)
     });
 }
 
-/// The switch to `to` couldn't be saved: what was on stays on, and the user
-/// hears why.
-fn stay(to: Option<SceneId>, err: &WriteError) {
+/// A switch couldn't be saved: what was on stays on, and the user hears
+/// why. One due by itself is tried again at the next look, up to every
+/// minute, and only told once.
+fn stay(who: Who, err: &WriteError) {
+    let (due, told) = with(|now| {
+        let due = now.auto.next(now.scenes.on, now.scenes.back);
+        (due.map(|due| due.to), now.unsaved.is_some())
+    });
+    let (to, told) = match (who, due) {
+        (Who::User(to), _) => (to, false),
+        (Who::Kaleo, Some(to)) => (to, told),
+        (Who::Kaleo, None) => return,
+    };
     let title = to.map_or_else(
         || "Can\u{2019}t go back to Desktop".to_owned(),
         |scene| format!("Can\u{2019}t switch to {}", scene.name()),
@@ -163,6 +269,9 @@ fn stay(to: Option<SceneId>, err: &WriteError) {
     };
     warn!(?to, %err, "scenes: not switched, it couldn't be saved");
     with(|now| now.unsaved = Some(why));
+    if told {
+        return;
+    }
     tell();
     // Kaleo's own word: `Trial` is the source headed "Kaleo Dock".
     crate::notifications::post(Source::Trial, &title, why, Vec::new());
@@ -303,6 +412,7 @@ pub fn fullscreen(open: bool) {
     let changed = with(|now| std::mem::replace(&mut now.fullscreen, open) != open);
     if changed {
         hold_keys();
+        super::auto::look();
     }
 }
 
