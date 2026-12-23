@@ -11,6 +11,7 @@ publish.workspace = true
 taskbar-guard.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+serde_path_to_error.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 # License tokens: Ed25519 signatures, base64url parts. base64 0.23 is
