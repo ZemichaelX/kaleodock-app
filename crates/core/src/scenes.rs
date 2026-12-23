@@ -102,6 +102,16 @@ impl SceneId {
         }
     }
 
+    /// The timer it starts as it comes on, in minutes: Focus and Create run
+    /// one, as the site says.
+    #[must_use]
+    pub const fn starts_timer(self) -> Option<u32> {
+        match self {
+            Self::Focus | Self::Create => Some(25),
+            Self::Game | Self::Stream | Self::Chill | Self::Night | Self::Code => None,
+        }
+    }
+
     /// Whether it starts with Do Not Disturb on: Stream and Night hold the
     /// user's alerts, as the site says.
     #[must_use]
@@ -325,6 +335,16 @@ impl Settings {
         // would take over what that one keeps.
         self.widgets.above = above;
         true
+    }
+
+    /// The timer of the Scene that is on: its minutes, and the number of
+    /// its Focus widget, if the user kept one.
+    #[must_use]
+    pub fn scene_timer(&self) -> Option<(u32, Option<u32>)> {
+        let minutes = self.scenes.on?.starts_timer()?;
+        let mut widgets = self.widgets.items.iter();
+        let focus = widgets.find(|widget| widget.kind == WidgetKind::Focus);
+        Some((minutes, focus.map(|widget| widget.id)))
     }
 
     /// Saves the pinned apps of `place`, which may have been put away since
@@ -674,6 +694,32 @@ mod tests {
             .add(WidgetKind::QuickNote, WidgetSize::L, AREA);
         settings.widgets.add(WidgetKind::Alarm, WidgetSize::S, AREA);
         settings
+    }
+
+    #[test]
+    fn focus_and_create_start_the_timer_of_their_own_widget() {
+        let mut settings = Settings::default();
+        assert_eq!(settings.scene_timer(), None, "the Desktop");
+        for scene in SceneId::ALL {
+            settings.switch_scene(Some(scene), AREA, 0);
+            let runs = matches!(scene, SceneId::Focus | SceneId::Create);
+            assert_eq!(settings.scene_timer().is_some(), runs, "{scene:?}");
+            if let Some((minutes, focus)) = settings.scene_timer() {
+                assert_eq!(minutes, 25);
+                let widget = settings
+                    .widgets
+                    .items
+                    .iter()
+                    .find(|widget| Some(widget.id) == focus);
+                assert_eq!(widget.map(|widget| widget.kind), Some(WidgetKind::Focus));
+            }
+        }
+        // Taken off by the user: the Island's own timer.
+        settings
+            .widgets
+            .items
+            .retain(|widget| widget.kind != WidgetKind::Focus);
+        assert_eq!(settings.scene_timer(), Some((25, None)));
     }
 
     #[test]

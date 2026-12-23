@@ -4,7 +4,7 @@ The site says Focus and Create start a 25 minute focus timer. Scenes are switche
 
 ## The event
 
-`IslandStartTimer { minutes, focusWidget }` (`src-tauri/src/ipc.rs`), sent where a Scene comes on (lane 5):
+`IslandStartTimer { minutes, focusWidget }` (`src-tauri/src/ipc.rs`), sent once each time Focus or Create comes on, by hand or by itself (`start_timer` in `src-tauri/src/scenes/win.rs`; what it asks for is `Settings::scene_timer`). A Scene that was still on when Kaleo quit sends nothing at the next start:
 
 - `minutes`: how long. 25 for Focus and Create.
 - `focusWidget`: the id of that Scene's Focus widget, or none when the user took it off.
