@@ -73,6 +73,7 @@ const KINDS: Record<LocalKind, true> = {
   ruler: true,
   referenceImage: true,
   exportProgress: true,
+  fileShelf: true,
 };
 
 export function isLocal(kind: string): kind is LocalKind {

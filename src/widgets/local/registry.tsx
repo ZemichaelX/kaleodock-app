@@ -94,6 +94,8 @@ import { uuidStore } from "./uuids";
 import { tripStore } from "./trips";
 import { worldStore, zonesStore } from "./places";
 import type { LocalKind } from "./tiles";
+import { ShelfWidget } from "../../shelf/ShelfWidget";
+import { NO_SHELF } from "../../shelf/shelfCore";
 
 export type { LocalKind } from "./tiles";
 export { isLocal } from "./dock";
@@ -429,6 +431,11 @@ export const LOCAL = {
   ruler: {
     name: "Ruler",
     Face: ({ size, core }) => <RulerWidget size={size} core={core} />,
+  },
+  // Links only, kept by the core (src/shelf); nothing is kept here.
+  fileShelf: {
+    name: "File shelf",
+    Face: ({ size, core }) => <ShelfWidget size={size} core={core.shelf ?? NO_SHELF} />,
   },
   exportProgress: {
     name: "Export progress",

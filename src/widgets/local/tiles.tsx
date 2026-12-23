@@ -77,10 +77,19 @@ import { useDocker } from "./docker";
 import { sizeWords } from "./ruler";
 import { useHeard } from "./useHeard";
 import { exportCount, exportSpeed, standing, useExports } from "./exports";
+import { ShelfDockTile } from "../../shelf/ShelfDockTile";
+import { NO_SHELF } from "../../shelf/shelfCore";
+import type { PanelOpener } from "../../ipc/core";
 import "./tiles.css";
 
 /** What a tile in the dock is given: the shell's own frame draws the pill, its menu and its press. */
-export type Frame = (tile: { label: string; onPress?: () => void; children: ReactNode }) => ReactNode;
+export type Frame = (tile: {
+  label: string;
+  onPress?: () => void;
+  /** The tile opens a panel above itself: a press on it is its own, so its click closes the panel. */
+  opener?: PanelOpener;
+  children: ReactNode;
+}) => ReactNode;
 
 export interface TileProps {
   id: number;
@@ -1053,6 +1062,11 @@ function ExportTile({ calendar, core, frame, now: fixedNow }: TileProps) {
 }
 
 /** Each local widget's tile, by its kind (kaleo-core widgets.rs `WidgetKind`). */
+/** The File shelf's tile (src/shelf): a press opens its flyout, and files dropped on it are parked. */
+function ShelfTileEntry({ id, core, frame }: TileProps) {
+  return <ShelfDockTile core={core.shelf ?? NO_SHELF} frame={frame} tileId={id} />;
+}
+
 const TILES = {
   timer: TimerTile,
   worldClock: WorldTile,
@@ -1123,6 +1137,7 @@ const TILES = {
   ruler: RulerTile,
   referenceImage: ReferenceTile,
   exportProgress: ExportTile,
+  fileShelf: ShelfTileEntry,
 } satisfies Record<string, (props: TileProps) => ReactNode>;
 
 export type LocalKind = keyof typeof TILES;
