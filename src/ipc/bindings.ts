@@ -3804,8 +3804,11 @@ export type ObsStatus_Deserialize = {
 	format?: string | null,
 	/**  The letter of the disk recordings go to. */
 	disk?: string | null,
-	/**  The longest stream so far, this one included; 0 before the first. */
-	longestMs: number | null,
+	/**
+	 *  The longest stream so far, this one included; 0 before the first,
+	 *  none when its file can't be read.
+	 */
+	longestMs?: number | null,
 };
 
 /**  OBS now. */
@@ -3824,7 +3827,10 @@ export type ObsStatus_Serialize = {
 	format: string | null,
 	/**  The letter of the disk recordings go to. */
 	disk: string | null,
-	/**  The longest stream so far, this one included; 0 before the first. */
+	/**
+	 *  The longest stream so far, this one included; 0 before the first,
+	 *  none when its file can't be read.
+	 */
 	longestMs: number | null,
 };
 
