@@ -129,4 +129,37 @@ beforeEach(() => {
   watch.observe(document.body, { attributes: true, childList: true, subtree: true });
 });
 
-afterEach(look);
+/** The test's own timers may be stopped. */
+const { setImmediate: turn } = globalThis;
+
+/**
+ * React stops for others after 5 ms of work, so on a busy computer two
+ * changes that belong together came one by one, with a face between them. For
+ * as long as something runs in one go, no time passes.
+ */
+const realNow = performance.now.bind(performance);
+let held: number | undefined;
+performance.now = () => {
+  if (held === undefined) {
+    held = realNow();
+    turn(() => {
+      held = undefined;
+    });
+  }
+  return held;
+};
+
+/**
+ * What a test's last step set off is drawn too, before the clean-up: some
+ * end as soon as they have seen enough, and whether the rest still came was
+ * chance.
+ */
+afterEach(async () => {
+  for (let quiet = 0, turns = 0; quiet < 3 && turns < 60; turns += 1) {
+    const before = document.body.innerHTML;
+    await vi.dynamicImportSettled();
+    await new Promise((done) => turn(done));
+    quiet = before === document.body.innerHTML ? quiet + 1 : 0;
+  }
+  look();
+});
