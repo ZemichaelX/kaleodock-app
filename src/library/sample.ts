@@ -608,6 +608,16 @@ const parts: Partial<WidgetsCore> = {
       paste: () => Promise.resolve(null),
       remove: () => Promise.resolve(),
     },
+    mixer: {
+      obs: sampleOnlineCore.obs,
+      watch: () => Promise.resolve(null),
+      listen: (listener) => {
+        const source = (name: string, db: number, lit: number) => ({ name, db, lit, muted: false, clips: false });
+        listener({ mic: source("Studio mic", -12, 80), desktop: source("Desktop audio", -20, 67), other: source("Music", -28, 53) });
+        return unheard();
+      },
+      mute: () => Promise.resolve(true),
+    },
     // It plays, or Waveform would have nothing to draw.
     playing: {
       read: () => Promise.resolve({ ...track(), playing: true }),

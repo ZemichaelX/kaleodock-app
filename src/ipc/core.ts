@@ -765,6 +765,18 @@ export const tauriWidgetsCore: WidgetsCore = {
       const { tracks, times } = await commands.readPlayed();
       return { tracks: tracks.map((one) => ({ ...one, at: one.at ?? 0 })), times: times.map(({ from, to }) => ({ from: from ?? 0, to: to ?? 0 })) };
     },
+    mixer: {
+      obs: tauriOnlineCore.obs,
+      watch: async () => {
+        await commands.watchMix();
+        return null;
+      },
+      listen: (listener) =>
+        events.mixChanged.listen((event) => {
+          listener(event.payload);
+        }),
+      mute: (name, muted) => commands.muteInObs(name, muted),
+    },
     wave: {
       watch: async () => {
         await commands.watchWave();

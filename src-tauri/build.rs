@@ -123,6 +123,8 @@ const COMMANDS: &[&str] = &[
     "fade_sleep_timer",
     "read_played",
     "watch_wave",
+    "watch_mix",
+    "mute_in_obs",
     "read_quiet_until",
     "set_quiet_until",
     "read_games",
