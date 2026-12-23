@@ -50,13 +50,16 @@ function Sparkline({ history, height }: { history: readonly number[]; height: nu
   );
 }
 
-/** A label, its value, and a thin bar under them (Figma 64:703). */
-function Meter({ label, value, share }: { label: string; value: string; share: number }) {
+/** A label, its value, and a thin bar under them (Figma 64:703). A long `name` before the value is shortened, the value never. */
+function Meter({ label, name, value, share }: { label: string; name?: string | undefined; value: string; share: number }) {
   return (
     <div className="kd-cpu-meter">
       <span className="kd-cpu-meter-text">
         <span className="kd-w-label">{label}</span>
-        <span className="kd-w-title">{value}</span>
+        <span className="kd-cpu-meter-value kd-w-title" title={name}>
+          {name === undefined ? null : <span>{name}</span>}
+          <span>{value}</span>
+        </span>
       </span>
       <span className="kd-cpu-meter-track" aria-hidden="true">
         <span style={{ "--kd-share": Math.min(1, Math.max(0, share)) } as CSSProperties} />
@@ -157,7 +160,8 @@ export function CpuWidget({ size, locale, read, reading: fixed }: CpuWidgetProps
             {gpuMeter}
             <Meter
               label="Top app"
-              value={view?.top ? `${view.top.name} ${String(view.top.percent)}%` : ""}
+              name={view?.top?.name}
+              value={view?.top ? `${String(view.top.percent)}%` : ""}
               share={(view?.top?.percent ?? 0) / 100}
             />
           </span>
@@ -175,7 +179,10 @@ export function CpuWidget({ size, locale, read, reading: fixed }: CpuWidgetProps
         <span className="kd-cpu-l-load">
           <span className="kd-w-display-xl">{percent}</span>
           {view?.top ? (
-            <span className="kd-chip kd-w-label">{`Top: ${view.top.name} ${String(view.top.percent)}%`}</span>
+            <span className="kd-chip kd-w-label kd-cpu-top" title={view.top.name}>
+              <span>{`Top: ${view.top.name}`}</span>
+              <span>{`${String(view.top.percent)}%`}</span>
+            </span>
           ) : null}
         </span>
         <Sparkline history={history} height={52} />
