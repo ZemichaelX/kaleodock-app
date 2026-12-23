@@ -838,16 +838,24 @@ function Test-Gone($Compact) {
         $offset = Get-LogLength
         $script:checkOffset = $offset
         $before = (Get-Events).Count
-        $hidden = $false; $said = ''; $new = $null
+        $hidden = $false; $said = ''; $new = $null; $ms = -1
+        # When the press was sent and when its release was seen at the
+        # window behind, by this PC's clock, which is the app's log's too.
+        $pressedAt = $null; $releasedBy = $null
         Send-Bench 'KaleoBenchRecycle'
         try {
             $hidden = Wait-Log $offset 'island: hidden' 30000
             Send-PointerTo $where.X $where.Y
+            $pressedAt = [DateTime]::UtcNow
             $clock = Invoke-Action 'left' $where
             # What the app had said by the time the press was sent.
             $said = Read-LogSince $offset
             while ($clock.ElapsedMilliseconds -lt 600) {
-                if ((Get-Events).Count -gt $before) { $ms = [int]$clock.ElapsedMilliseconds; break }
+                $seen = @(Get-Events)
+                if ($seen.Count -gt $before) {
+                    if ($ms -lt 0) { $ms = [int]$clock.ElapsedMilliseconds }
+                    if (@($seen[$before..($seen.Count - 1)] | Where-Object { $_ -match '^up L ' }).Count) { $releasedBy = [DateTime]::UtcNow; break }
+                }
                 Start-Sleep -Milliseconds 5
             }
             $new = Wait-Events $before
@@ -877,30 +885,45 @@ function Test-Gone($Compact) {
         }
         Start-Sleep -Seconds 2
         $lines = if ($new) { $new.Mouse } else { @() }
+        # When the Island came back after the recycle hid it, by the app's
+        # own log, read now that the log has been written out (the line
+        # can reach the file a moment after the fact).
+        $shownAt = $null
+        if ((Read-LogSince $offset) -match 'island: hidden[\s\S]*?(\d{4}-\d\d-\d\dT[\d:.]+Z)\s+INFO island: shown') {
+            try { $shownAt = [DateTime]::Parse($Matches[1], [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind).ToUniversalTime() } catch { $shownAt = $null }
+        }
+        $backAfter = if ($null -ne $shownAt -and $null -ne $pressedAt) { [int]($shownAt - $pressedAt).TotalMilliseconds } else { $null }
+        $releasedAfter = if ($null -ne $releasedBy -and $null -ne $pressedAt) { [int]($releasedBy - $pressedAt).TotalMilliseconds } else { $null }
+        $times = "the log's `"island: shown`" is $(if ($null -eq $backAfter) { 'not there' } else { "$backAfter ms after the press was sent" }), the release was seen at the window behind $(if ($null -eq $releasedAfter) { 'never' } else { "$releasedAfter ms after it" })"
         if (-not $hidden) {
             $problems = @('the recycle never hid the Island')
         } elseif ($skipped) {
             $problems = @("the recycle was skipped: $why")
-        } elseif ($said -match 'island: hidden[\s\S]*island: shown') {
+        } elseif (($said -match 'island: hidden[\s\S]*island: shown') -or ($null -ne $backAfter -and $backAfter -le 0)) {
             $problems = @('the page was back and the Island shown again before the press was sent: not a press while the page was gone')
-            Write-Host "  page gone: try $try was not a press while the page was gone (the Island was back first)"
+            Write-Host "  page gone: try $try was not a press while the page was gone (the Island was back first; $times)"
             continue
         } else {
             # A move with the button held, at the very place of the press,
             # when the script sent none: Windows' own, which it sends the
             # window that has the mouse when another window comes to lie
-            # under a still pointer. So the page came back, and the Island
-            # with it, between the press and the release (the log's
-            # "island: shown" can be written a moment after the fact, so
-            # the check above did not see it). That is not a press while
-            # the page was gone, and it is tried again. A move to any
-            # other place is judged as the problem it is.
+            # under a still pointer. Where the app's log also says the
+            # Island came back between the press and the release, the
+            # page was not gone for the whole press: not a press while the
+            # page was gone, and it is tried again. Both must hold. A move
+            # at the press with no Island back in between is judged, and
+            # so is a move to any other place.
             $press = if ($lines.Count) { ($lines[0] -split ' ')[-1] } else { '' }
             $moves = @($lines | Where-Object { $_ -match '^drag L ' })
             $moved = @($moves | Where-Object { ($_ -split ' ')[-1] -ne $press })
-            if ($moves.Count -and -not $moved.Count) {
-                $problems = @("the page came back, and the Island with it, between the press and the release (the window behind got [$($lines -join ', ')], the move at the place of the press): not a press while the page was gone")
-                Write-Host "  page gone: try $try was not a press while the page was gone (the Island came back during the press; the window behind got [$($lines -join ', ')])"
+            $atPress = $moves.Count -and -not $moved.Count
+            $during = $null -ne $backAfter -and $null -ne $releasedAfter -and $backAfter -gt 0 -and $backAfter -le $releasedAfter
+            if ($moves.Count) {
+                Write-Host "  page gone: try $try, the window behind got [$($lines -join ', ')]: the move is $(if ($atPress) { "at the place of the press ($press)" } else { 'not at the place of the press' }); $times"
+            }
+            if ($atPress -and $during) {
+                $problems = @("the page came back, and the Island with it, between the press and the release (the window behind got [$($lines -join ', ')], the move at the place of the press; $times): not a press while the page was gone")
+                Write-Host "  page gone: try $try was not a press while the page was gone (the Island came back during the press)"
                 continue
             }
             $problems = @(Get-Problems 'left' $lines $where)
