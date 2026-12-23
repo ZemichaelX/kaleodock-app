@@ -5,7 +5,7 @@
 
 use std::io;
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const EVERY: Duration = Duration::from_millis(50);
 /// A quarter of a second, for a change.
@@ -23,6 +23,20 @@ pub fn read_at_start(path: &Path) -> io::Result<Vec<u8>> {
 /// of a second. A file that isn't there needs no patience.
 pub fn patiently<T>(work: impl Fn() -> io::Result<T>) -> io::Result<T> {
     tried(TRIES, work)
+}
+
+/// Does `work` for up to `within`, when more hangs on it than a moment's
+/// patience is worth. A file that isn't there needs none.
+pub fn for_up_to<T>(within: Duration, work: impl Fn() -> io::Result<T>) -> io::Result<T> {
+    let until = Instant::now() + within;
+    loop {
+        match work() {
+            Err(err) if err.kind() != io::ErrorKind::NotFound && Instant::now() < until => {
+                std::thread::sleep(EVERY);
+            }
+            done => return done,
+        }
+    }
 }
 
 fn tried<T>(tries: u32, work: impl Fn() -> io::Result<T>) -> io::Result<T> {
