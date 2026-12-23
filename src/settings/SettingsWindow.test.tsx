@@ -71,7 +71,7 @@ function fakeCore(
     copyDiagnostics: vi.fn(),
     quit: vi.fn(),
     writeFeedback: vi.fn(() => Promise.resolve(true)),
-    copyText: vi.fn(),
+    copyAddress: vi.fn(),
     library: {
       read: vi.fn<SettingsCore["library"]["read"]>(() => Promise.resolve(null)),
       listen: vi.fn(() => Promise.resolve(() => undefined)),
@@ -410,7 +410,7 @@ describe("Settings > About", () => {
     await write();
     expect(screen.getByText("support@kaleodock.com")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Copy" }));
-    expect(core.copyText).toHaveBeenCalledWith("support@kaleodock.com");
+    expect(core.copyAddress).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("button", { name: "Copied" })).toBeTruthy();
   });
 

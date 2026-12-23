@@ -76,7 +76,8 @@ export interface SettingsCore {
   /** Opens an email to support with the versions in it. Sends nothing.
    * Says whether a mail app answered. */
   writeFeedback: () => Promise<boolean>;
-  copyText: (text: string) => void;
+  /** Puts support's address on the clipboard. */
+  copyAddress: () => void;
   library: LibraryCore;
   scenes: ScenesCore;
   update: {

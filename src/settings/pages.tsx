@@ -476,7 +476,7 @@ export function AboutPage({ core, view }: PageProps) {
               <Button
                 describedby={describedby}
                 onClick={() => {
-                  core.copyText(SUPPORT);
+                  core.copyAddress();
                   setAddress(true);
                 }}
               >

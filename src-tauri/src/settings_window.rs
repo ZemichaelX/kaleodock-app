@@ -220,6 +220,20 @@ pub async fn write_feedback() -> bool {
     }
 }
 
+/// Copy, under "Write an email" when no mail app answered: puts support's
+/// address on the clipboard. The page can't choose the text.
+#[tauri::command]
+#[specta::specta]
+pub fn copy_support_address() {
+    #[cfg(windows)]
+    copy_address_with(crate::search::copy);
+}
+
+#[cfg(any(windows, test))]
+fn copy_address_with(copy: impl FnOnce(String)) {
+    copy(kaleo_core::feedback::ADDRESS.to_owned());
+}
+
 /// "Enter key": the license window, where a key is typed.
 #[tauri::command]
 #[specta::specta]
@@ -234,6 +248,13 @@ pub fn open_license(app: tauri::AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_support_address_is_copied() {
+        let mut copied = Vec::new();
+        copy_address_with(|text| copied.push(text));
+        assert_eq!(copied, ["support@kaleodock.com"]);
+    }
 
     #[test]
     fn a_change_reads_as_the_page_sends_it() -> serde_json::Result<()> {

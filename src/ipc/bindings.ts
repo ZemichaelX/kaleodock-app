@@ -871,6 +871,11 @@ export const commands = {
 	 *  whether a mail app answered; if none did, Settings shows the address.
 	 */
 	writeFeedback: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("write_feedback", undefined, options),
+	/**
+	 *  Copy, under "Write an email" when no mail app answered: puts support's
+	 *  address on the clipboard. The page can't choose the text.
+	 */
+	copySupportAddress: (options?: InvokeOptions) => __TAURI_INVOKE<void>("copy_support_address", undefined, options),
 	/**  "Enter key": the license window, where a key is typed. */
 	openLicense: (options?: InvokeOptions) => __TAURI_INVOKE<void>("open_license", undefined, options),
 	/**  A page asks once, as it starts, then follows [`ScenesChanged`]. */

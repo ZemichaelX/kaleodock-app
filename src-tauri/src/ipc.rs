@@ -7097,6 +7097,7 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         settings_window::copy_diagnostics,
         settings_window::quit_from_settings,
         settings_window::write_feedback,
+        settings_window::copy_support_address,
         settings_window::open_license,
         scenes::read_scenes,
         scenes::switch_scene,
