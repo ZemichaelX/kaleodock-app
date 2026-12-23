@@ -994,6 +994,10 @@ pub struct PanelView {
     pub look: GlassLook,
     /// Where it is in its opening or closing (docs/windows.md, Panels).
     pub stage: PanelStage,
+    /// The most height it may take, in DIP: the room beside the dock on
+    /// this screen. A panel with more to show than that scrolls inside.
+    /// The core always says it; `None` is for a page drawn without one.
+    pub room: Option<u32>,
 }
 
 /// A panel's way on and off the screen. Its window shows nothing of it

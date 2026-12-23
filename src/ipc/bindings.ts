@@ -3846,6 +3846,12 @@ export type PanelView_Deserialize = {
 	look: GlassLook,
 	/**  Where it is in its opening or closing (docs/windows.md, Panels). */
 	stage: PanelStage,
+	/**
+	 *  The most height it may take, in DIP: the room beside the dock on
+	 *  this screen. A panel with more to show than that scrolls inside.
+	 *  The core always says it; `None` is for a page drawn without one.
+	 */
+	room?: number | null,
 };
 
 /**  A tray panel on screen (`panel`). */
@@ -3863,6 +3869,12 @@ export type PanelView_Serialize = {
 	look: GlassLook,
 	/**  Where it is in its opening or closing (docs/windows.md, Panels). */
 	stage: PanelStage,
+	/**
+	 *  The most height it may take, in DIP: the room beside the dock on
+	 *  this screen. A panel with more to show than that scrolls inside.
+	 *  The core always says it; `None` is for a page drawn without one.
+	 */
+	room: number | null,
 };
 
 /**  A moment on a chart. */

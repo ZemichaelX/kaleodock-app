@@ -575,6 +575,8 @@ export function Panel({ core }: PanelProps) {
       role="dialog"
       aria-label={label}
       data-stage={panel.stage}
+      // The room beside the dock: a list with more to show scrolls inside it.
+      style={panel.room ? ({ "--panel-room": `${String(panel.room)}px` } as CSSProperties) : undefined}
       {...lookAttributes(panel.look)}
     >
       {panel.kind === "clock" && <ClockFlyout clock={tray.clock} />}
@@ -582,7 +584,7 @@ export function Panel({ core }: PanelProps) {
       {panel.kind === "hidden" && <HiddenIcons core={core} />}
       {panel.kind === "notifications" && core.notifications ? (
         <Suspense fallback={null}>
-          <BellPanel core={core.notifications} inPanel />
+          <BellPanel core={core.notifications} inPanel takeFocus={shown && keyboard} />
         </Suspense>
       ) : null}
     </section>
