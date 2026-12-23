@@ -356,6 +356,12 @@ function Send-Cue([string]$Name) {
     try { [void]$script:cue.Set() } finally { $script:cue.Dispose() }
 }
 
+# Whether a build's bench offers a cue at all. 787ee74's bench came
+# before the toast and Do Not Disturb cues.
+function Test-CueOffered([string]$Name) {
+    try { [Threading.EventWaitHandle]::OpenExisting("Local\$Name").Dispose(); $true } catch { $false }
+}
+
 function Wait-Shown([string]$Title, [int]$TimeoutMs = 10000) {
     $script:shownHwnd = [IntPtr]::Zero
     Wait-Until -TimeoutMs $TimeoutMs -What "the window $Title showing" -Condition {
@@ -368,8 +374,18 @@ function Wait-Shown([string]$Title, [int]$TimeoutMs = 10000) {
 # A menu opened on File Explorer's icon, checked, and closed.
 function Test-MenuCorners([string]$Scenario) {
     $icon = Get-DockButton '^File Explorer'
+    $clickedAt = Get-LogLength
     Send-Click $icon.X $icon.Y $true
-    $menu = Wait-Shown 'Kaleo Dock menu'
+    try { $menu = Wait-Shown 'Kaleo Dock menu' }
+    catch {
+        # Whether the right-click reached the dock, so a red says whether
+        # it is the check or the app.
+        $dock = Get-WindowRect (Get-DockHwnd)
+        $under = Get-WindowAtPoint $icon.X $icon.Y
+        Note "  no menu in ${Scenario}: right-click at $($icon.X),$($icon.Y) on $($icon.Name) ($($icon.Left),$($icon.Top) $($icon.Width)x$($icon.Height)); dock window $($dock.Left),$($dock.Top)-$($dock.Right),$($dock.Bottom); the window there is the dock: $($under -eq (Get-DockHwnd))"
+        foreach ($line in ((Read-LogSince $clickedAt) -split "`n" | Where-Object { $_ -match 'menu|click|pointer|scale|dpi' } | Select-Object -First 20)) { Note "    $line" }
+        throw
+    }
     # Its open animation is opacity and scale: the window's corners are
     # judged once it has settled.
     Start-Sleep -Milliseconds 500
@@ -1020,19 +1036,25 @@ try {
         $script:band = Get-DockWindowRect
         Test-Corners 'corners, dock'
         Test-MenuCorners 'corners, menu'
-        Send-Cue 'KaleoBench.Toast'
-        $toast = Wait-Shown 'Kaleo Dock toast'
-        Start-Sleep -Milliseconds 500
-        Test-SurfaceCorners $toast 'corners, toast'
-        # The dock drops a Do Not Disturb switch made before Windows has
-        # said how it stands; on a runner that has taken 40 s.
-        Wait-Until -TimeoutMs 120000 -What 'quiet: ready' -Condition { (Read-LogSince $at) -match 'quiet: ready' } | Out-Null
-        Send-Cue 'KaleoBench.QuietAuto.On'
-        $island = Wait-Shown 'Kaleo Dock Island' 30000
-        Start-Sleep -Milliseconds 800
-        Test-SurfaceCorners $island 'corners, Island'
-        Send-Cue 'KaleoBench.QuietAuto.Off'
-        Start-Sleep -Milliseconds 800
+        # Only an older build's run, where the corners are not judged
+        # (-Expect caught), may go on without the cues; this build's never.
+        if ($Expect -eq 'caught' -and -not (Test-CueOffered 'KaleoBench.Toast')) {
+            Note "  $Name's bench has no toast or Do Not Disturb cue: its toast and Island corners are not looked at"
+        } else {
+            Send-Cue 'KaleoBench.Toast'
+            $toast = Wait-Shown 'Kaleo Dock toast'
+            Start-Sleep -Milliseconds 500
+            Test-SurfaceCorners $toast 'corners, toast'
+            # The dock drops a Do Not Disturb switch made before Windows has
+            # said how it stands; on a runner that has taken 40 s.
+            Wait-Until -TimeoutMs 120000 -What 'quiet: ready' -Condition { (Read-LogSince $at) -match 'quiet: ready' } | Out-Null
+            Send-Cue 'KaleoBench.QuietAuto.On'
+            $island = Wait-Shown 'Kaleo Dock Island' 30000
+            Start-Sleep -Milliseconds 800
+            Test-SurfaceCorners $island 'corners, Island'
+            Send-Cue 'KaleoBench.QuietAuto.Off'
+            Start-Sleep -Milliseconds 800
+        }
 
         Note '- theme change: apps and Windows dark'
         $toneWas = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' -Name AppsUseLightTheme -ErrorAction SilentlyContinue).AppsUseLightTheme

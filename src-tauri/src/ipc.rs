@@ -492,7 +492,7 @@ pub struct SoundView {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ClockView {
-    /// The user's regional format, for `Intl` ("en-GB").
+    /// The user's regional format, for `Intl` ("en-GB-u-ca-gregory").
     pub locale: String,
     pub hour12: bool,
     /// "Show seconds on the clock".
@@ -1611,7 +1611,7 @@ pub struct WidgetView {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct CalendarView {
-    /// The regional format's locale name ("en-GB").
+    /// The regional format, for `Intl` ("en-GB-u-ca-gregory").
     pub locale: String,
     /// 0 is Monday, 6 is Sunday.
     pub first_day: u8,
@@ -3121,12 +3121,26 @@ pub struct LicenseChanged(pub LicenseView);
 pub enum ActivateOutcome {
     Done,
     WrongKey,
+    /// The key was refunded.
+    Refunded,
     DeviceLimit,
     Offline,
+    /// The site was reached and couldn't say: too many tries, or its own
+    /// trouble.
+    Busy,
     /// Activated and kept, but this PC's clock is wrong.
     ClockWrong,
     /// Activated, but not saved yet. It is saved again by itself.
     NotSaved,
+}
+
+/// How "Release this PC" went. After all but `done` the key stays.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum FreeOutcome {
+    Done,
+    Offline,
+    Busy,
 }
 
 /// The links at the foot of the license window.
@@ -3180,20 +3194,19 @@ async fn check_license() {
     }
 }
 
-/// Frees this PC from the key ("Release this PC"). `false` when the site
-/// wasn't reached, and the key stays.
+/// Frees this PC from the key ("Release this PC").
 #[tauri::command]
 #[specta::specta]
-async fn free_license() -> bool {
+async fn free_license() -> FreeOutcome {
     #[cfg(windows)]
     {
         tauri::async_runtime::spawn_blocking(crate::license::free)
             .await
-            .unwrap_or(false)
+            .unwrap_or(FreeOutcome::Offline)
     }
     #[cfg(not(windows))]
     {
-        false
+        FreeOutcome::Offline
     }
 }
 
@@ -7484,6 +7497,7 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         settings_window::copy_diagnostics,
         settings_window::quit_from_settings,
         settings_window::write_feedback,
+        settings_window::copy_support_address,
         settings_window::open_license,
         scenes::read_scenes,
         scenes::switch_scene,
