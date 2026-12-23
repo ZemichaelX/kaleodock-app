@@ -25,7 +25,9 @@ use kaleo_core::cover::Rest;
 use kaleo_core::recycle::Change;
 use kaleo_core::scenes::{Changes, SceneId};
 use kaleo_core::settings::Settings;
-use kaleo_core::widgets::{Added, PlacedWidget, Placing, WidgetKind, WidgetLayout, WidgetSize};
+use kaleo_core::widgets::{
+    Added, FAR_ABOVE, PlacedWidget, Placing, WidgetKind, WidgetLayout, WidgetSize,
+};
 use kaleo_core::win::cover::CoverWatch;
 use kaleo_core::win::{clock, desktop_layer, popup};
 use tauri::{AppHandle, Manager};
@@ -84,9 +86,6 @@ static SAVED: AtomicU64 = AtomicU64::new(0);
 /// are added here and, with a Scene's first time, by the settings' writer,
 /// each before the other's are saved.
 static HIGHEST: AtomicU32 = AtomicU32::new(0);
-/// Above any number the user's own widgets have: where new ones begin when
-/// not all of those are known ([`crate::settings_write::not_all_known`]).
-const FAR_ABOVE: u32 = 1_000_000;
 
 /// Takes `many` numbers for new widgets, above `known` and every number
 /// given so far. Returns the one below them. Any thread.
@@ -113,12 +112,12 @@ pub fn start(app: &AppHandle, layout: WidgetLayout) {
         .filter(|item| item.kind == WidgetKind::Alarm);
     if crate::settings_write::is_shut() {
         crate::local::ring::leave_kept();
-    } else {
-        crate::local::ring::start(app, alarms.map(|item| item.id).collect());
     }
+    let known = !crate::settings_write::not_all_known();
+    crate::local::ring::start(app, known.then(|| alarms.map(|item| item.id).collect()));
     let out = layout.items.iter().chain(&away).map(|item| item.id);
     take_numbers(out.max().unwrap_or_default().max(layout.above), 0);
-    if crate::settings_write::not_all_known() {
+    if !known {
         take_numbers(FAR_ABOVE, 0);
     }
     with(|state| {

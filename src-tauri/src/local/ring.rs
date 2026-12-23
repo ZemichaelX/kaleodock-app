@@ -35,6 +35,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use kaleo_core::widgets::FAR_ABOVE;
 use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
 use tracing::{debug, info, warn};
@@ -150,11 +151,14 @@ impl Plan {
         }
     }
 
-    /// Takes back what was kept for `widgets`, the Alarm widgets there are.
-    /// What was due since then is dealt with at the next turn.
-    fn open(&mut self, kept: Kept, widgets: &[u32]) {
+    /// Takes back what was kept for `widgets`, the Alarm widgets there are,
+    /// or for every widget when not all of them are known (`None`): one this
+    /// run can't see still has its alarms. What was due since then is dealt
+    /// with at the next turn.
+    fn open(&mut self, kept: Kept, widgets: Option<&[u32]>) {
+        let there = |due: &Due| widgets.is_none_or(|widgets| widgets.contains(&due.widget));
         for due in kept.coming {
-            if widgets.contains(&due.widget) {
+            if there(&due) {
                 self.rings.entry(due.widget).or_default().push(Ring {
                     at: due.at,
                     id: due.id,
@@ -164,12 +168,13 @@ impl Plan {
             }
         }
         self.missed = kept.missed;
-        self.missed.retain(|due| widgets.contains(&due.widget));
+        self.missed.retain(there);
         self.done = 0;
     }
 
     /// What to keep in case the app ends now. An alarm that rings then is
-    /// one nobody answered.
+    /// one nobody answered. A widget that isn't saved keeps none: nobody
+    /// could remove its alarm after a restart.
     fn kept(&self) -> Kept {
         let mut coming: Vec<Due> = self
             .rings
@@ -186,6 +191,9 @@ impl Plan {
         coming.sort_by_key(|due| (due.at, due.widget, due.id));
         let mut missed = self.missed.clone();
         missed.extend(self.ringing.iter().map(Due::from));
+        for dues in [&mut coming, &mut missed] {
+            dues.retain(|due| due.widget <= FAR_ABOVE);
+        }
         Kept { coming, missed }
     }
 
@@ -345,8 +353,9 @@ impl Plan {
 }
 
 enum Ask {
-    /// The app started, with these Alarm widgets.
-    Open(Vec<u32>),
+    /// The app started, with these Alarm widgets; `None` when the user may
+    /// have others.
+    Open(Option<Vec<u32>>),
     /// The missed alarms were dismissed.
     Seen,
     Set(u32, Vec<Ring>),
@@ -395,18 +404,20 @@ pub fn seen() {
     ask(Ask::Seen, false);
 }
 
-/// The app started, with these Alarm widgets: what was due while it wasn't
-/// running was missed. Without any kept, nothing starts.
-pub fn start(app: &AppHandle, widgets: Vec<u32>) {
+/// The app started, with these Alarm widgets, or `None` when the user may
+/// have others this run doesn't know of: then every alarm that was kept
+/// rings and stays kept. What was due while it wasn't running was missed.
+/// Without any kept, nothing starts.
+pub fn start(app: &AppHandle, widgets: Option<Vec<u32>>) {
     let _ = APP.set(app.clone());
     if file().exists() {
         ask(Ask::Open(widgets), true);
     }
 }
 
-/// The app started without the user's settings, so their Alarm widgets
-/// aren't known: what is kept of them stays in the file for the next start,
-/// and this run keeps nothing.
+/// This run keeps nothing: the app started without the user's settings. Said
+/// before [`start`], whose alarms ring all the same; the file they are in
+/// stays as it is for the next start.
 pub fn leave_kept() {
     LEFT_ALONE.store(true, Ordering::SeqCst);
 }
@@ -501,59 +512,90 @@ fn write(path: &Path, kept: &Kept) -> std::io::Result<()> {
     std::fs::rename(new, path)
 }
 
-fn run(asked: &Receiver<Ask>) {
-    let mut plan = Plan::new(now());
-    let mut kept = Kept::default();
-    loop {
-        let ask = match plan.wait(now()) {
-            None => asked.recv().map_err(|_| RecvTimeoutError::Disconnected),
-            Some(wait) => asked.recv_timeout(wait),
-        };
-        let mut answer = None;
-        let change = match ask {
-            Ok(Ask::Open(widgets)) => {
-                let old = read(&file());
-                plan.open(old.clone(), &widgets);
-                kept = old;
-                plan.turn(now())
+/// The plan, and the file it is kept in.
+struct Bell {
+    plan: Plan,
+    kept: Kept,
+    file: PathBuf,
+}
+
+impl Bell {
+    fn new(file: PathBuf, now: i64) -> Self {
+        Self {
+            plan: Plan::new(now),
+            kept: Kept::default(),
+            file,
+        }
+    }
+
+    /// Does what was asked, or with `None` what the time asks for. Returns
+    /// what to play now, if that changes, and the answer to an alarm.
+    fn hear(&mut self, ask: Option<Ask>, now: i64) -> (Option<Sound>, Option<Answer>) {
+        let plan = &mut self.plan;
+        let sound = match ask {
+            Some(Ask::Open(widgets)) => {
+                let old = read(&self.file);
+                plan.open(old.clone(), widgets.as_deref());
+                self.kept = old;
+                plan.turn(now)
             }
-            Ok(Ask::Seen) => {
+            Some(Ask::Seen) => {
                 plan.missed.clear();
                 None
             }
-            Ok(Ask::Set(widget, rings)) => {
+            Some(Ask::Set(widget, rings)) => {
                 // After a sleep the page may be first to wake, and no longer
                 // lists what was due meanwhile.
-                let due = plan.turn(now());
+                let due = plan.turn(now);
                 plan.set(widget, rings);
-                plan.turn(now()).or(due)
+                plan.turn(now).or(due)
             }
-            Ok(Ask::Forget(widget)) => {
+            Some(Ask::Forget(widget)) => {
                 // Its number may be a new widget's one day.
                 board().answers.retain(|answer| answer.widget != widget);
-                plan.forget(widget, now())
+                plan.forget(widget, now)
             }
-            Ok(Ask::Once) => plan.ringing.is_empty().then_some(Sound::Once),
-            Ok(Ask::Answer { widget, snooze }) => {
-                let (said, change) = plan.answer(widget, snooze, now());
-                answer = Some(said);
-                change
+            Some(Ask::Once) => plan.ringing.is_empty().then_some(Sound::Once),
+            Some(Ask::Answer { widget, snooze }) => {
+                let (said, sound) = plan.answer(widget, snooze, now);
+                return (sound, Some(said));
             }
-            Err(RecvTimeoutError::Timeout) => plan.turn(now()),
+            None => plan.turn(now),
+        };
+        (sound, None)
+    }
+
+    /// Writes the file if what is in it changed, unless it is `left_alone`.
+    fn keep(&mut self, left_alone: bool) {
+        let new = self.plan.kept();
+        if left_alone || new == self.kept {
+            return;
+        }
+        if let Err(err) = write(&self.file, &new) {
+            warn!(%err, "rings: not kept, a restart forgets them");
+        }
+        self.kept = new;
+    }
+}
+
+fn run(asked: &Receiver<Ask>) {
+    let mut bell = Bell::new(file(), now());
+    loop {
+        let ask = match bell.plan.wait(now()) {
+            None => asked.recv().map_err(|_| RecvTimeoutError::Disconnected),
+            Some(wait) => asked.recv_timeout(wait),
+        };
+        let (sound, answer) = match ask {
+            Ok(ask) => bell.hear(Some(ask), now()),
+            Err(RecvTimeoutError::Timeout) => bell.hear(None, now()),
             Err(RecvTimeoutError::Disconnected) => return,
         };
-        if let Some(sound) = change {
+        if let Some(sound) = sound {
             debug!(?sound, "rings");
             play(sound);
         }
-        let new = plan.kept();
-        if new != kept && !LEFT_ALONE.load(Ordering::SeqCst) {
-            if let Err(err) = write(&file(), &new) {
-                warn!(%err, "rings: not kept, a restart forgets them");
-            }
-            kept = new;
-        }
-        tell(&plan, answer);
+        bell.keep(LEFT_ALONE.load(Ordering::SeqCst));
+        tell(&bell.plan, answer);
     }
 }
 
@@ -808,7 +850,7 @@ mod tests {
     /// The app ends and starts again at `now`, its widgets still `widgets`.
     fn restarted(plan: &Plan, widgets: &[u32], now: i64) -> (Plan, Option<Sound>) {
         let mut next = Plan::new(now);
-        next.open(plan.kept(), widgets);
+        next.open(plan.kept(), Some(widgets));
         let sound = next.turn(now);
         (next, sound)
     }
@@ -958,6 +1000,99 @@ mod tests {
         write(&path, &Kept::default()).unwrap();
         std::fs::write(&path, "{").unwrap();
         assert_eq!(read(&path), Kept::default());
+    }
+
+    /// Settings with `ours`, the Alarm widget this version can see, and one in
+    /// a Scene that only a newer version knows of.
+    const NEWER: &str = r#"{
+        "version": 99,
+        "widgets": { "items": [{ "id": 1, "kind": "alarm", "size": "M", "x": 24, "y": 24 }] },
+        "scenes": { "scenes": { "night": { "set": { "widgets": { "items": [
+            { "id": 5, "kind": "alarm", "size": "M", "x": 24, "y": 24 }
+        ] } } } } }
+    }"#;
+
+    /// alarms.json in `dir`, with an alarm of widgets 1 and 5.
+    fn with_alarms(dir: &Path) -> Bell {
+        let mut plan = Plan::new(0);
+        plan.set(1, vec![called(50_000, 1, "Early train")]);
+        plan.set(5, vec![called(90_000, 2, "Wind down")]);
+        let file = dir.join("alarms.json");
+        write(&file, &plan.kept()).unwrap();
+        Bell::new(file, 0)
+    }
+
+    /// KD-063: settings.json was held by another program at the start.
+    #[test]
+    fn an_alarm_rings_in_a_run_without_the_users_settings_and_its_file_stays() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut bell = with_alarms(dir.path());
+        let before = std::fs::read(&bell.file).unwrap();
+        let mut hear = |ask, now| {
+            let said = bell.hear(ask, now);
+            bell.keep(true);
+            assert_eq!(std::fs::read(&bell.file).unwrap(), before);
+            (said.0, who(&bell.plan))
+        };
+        assert_eq!(hear(Some(Ask::Open(None)), 10_000), (None, vec![]));
+        assert_eq!(hear(None, 50_000), (Some(Sound::Over), vec![1]));
+        let stop = Ask::Answer {
+            widget: 1,
+            snooze: false,
+        };
+        assert_eq!(hear(Some(stop), 51_000), (Some(Sound::Silence), vec![]));
+        // One set in this run rings too, and isn't kept either.
+        let new = Ask::Set(FAR_ABOVE + 1, vec![ring(60_000, ALARM)]);
+        assert_eq!(hear(Some(new), 52_000), (None, vec![]));
+        assert_eq!(hear(None, 60_000), (Some(Sound::Over), vec![FAR_ABOVE + 1]));
+        // The next start has all of it.
+        let mut next = Bell::new(bell.file.clone(), 0);
+        next.hear(Some(Ask::Open(Some(vec![1, 5]))), 20_000);
+        assert_eq!(next.plan.kept(), read(&next.file));
+        assert_eq!(next.plan.kept().coming.len(), 2);
+    }
+
+    /// KD-063: settings.json is from a newer version.
+    #[test]
+    fn an_alarm_of_a_widget_this_version_cannot_see_survives_a_change_to_another() {
+        use kaleo_core::settings::{LoadOutcome, SettingsStore};
+        use kaleo_core::widgets::WidgetKind;
+
+        let dir = tempfile::tempdir().unwrap();
+        let store = SettingsStore::in_dir(dir.path());
+        std::fs::write(store.path(), NEWER).unwrap();
+        let (settings, outcome) = store.load();
+        assert!(matches!(outcome, LoadOutcome::NewerVersionKept { .. }));
+        let alarms = settings.widgets.items.iter();
+        let seen: Vec<u32> = alarms
+            .filter(|item| item.kind == WidgetKind::Alarm)
+            .map(|item| item.id)
+            .collect();
+        assert_eq!(seen, [1], "the Scene's own isn't seen");
+
+        let mut bell = with_alarms(dir.path());
+        bell.hear(Some(Ask::Open(None)), 10_000);
+        bell.keep(false);
+        // The user moves the one they see to later, and sets one on a new
+        // widget, which is not saved.
+        let later = vec![called(70_000, 1, "Early train")];
+        bell.hear(Some(Ask::Set(1, later)), 11_000);
+        bell.keep(false);
+        let new = vec![ring(80_000, ALARM)];
+        bell.hear(Some(Ask::Set(FAR_ABOVE + 1, new)), 12_000);
+        bell.keep(false);
+        let kept = |bell: &Bell| -> Vec<(u32, i64)> {
+            let coming = read(&bell.file).coming;
+            coming.iter().map(|due| (due.widget, due.at)).collect()
+        };
+        assert_eq!(kept(&bell), [(1, 70_000), (5, 90_000)]);
+        // It rings here too, and removing the other leaves it.
+        bell.hear(Some(Ask::Forget(1)), 13_000);
+        bell.keep(false);
+        assert_eq!(kept(&bell), [(5, 90_000)]);
+        bell.hear(Some(Ask::Forget(FAR_ABOVE + 1)), 14_000);
+        assert_eq!(bell.hear(None, 90_000).0, Some(Sound::Over));
+        assert_eq!(who(&bell.plan), [5]);
     }
 
     #[test]
