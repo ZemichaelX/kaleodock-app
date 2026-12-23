@@ -1,0 +1,397 @@
+//! Smart moments at run time (docs/smart-moments.md): the thread that
+//! tells the rules (`kaleo_core::moments`) what happened and does what
+//! they say.
+//!
+//! Nothing is polled. The thread sleeps until the next thing a moment
+//! waits for (a meeting's start or end, quiet hours' start or end) and is
+//! woken earlier by what the rest of the app hears from Windows: Do Not
+//! Disturb changed, the player changed, the microphone or the camera
+//! turned on or off, the calendar was read, the PC woke. With every
+//! switch off it sleeps for good and the calendar is not looked at.
+//!
+//! Do Not Disturb is switched through the Control Center's own guarded
+//! path, marked as Kaleo's own change (`tray::set_quiet_auto`). That mark
+//! is what puts it back on every exit, a crash or a kill included, unless
+//! the user has switched it by hand since (`crate::quiet`): this file
+//! adds no exit path of its own.
+//!
+//! The switches are kept in `%LOCALAPPDATA%\KaleoDock\moments.json`.
+//! Nothing here goes online, and a meeting's title is never logged.
+
+#![allow(
+    dead_code,
+    reason = "called by the hooks and commands the lead adds (docs/smart-moments.md)"
+)]
+
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::sync::{Mutex, OnceLock, PoisonError};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use kaleo_core::moments::{
+    Action, Booked, Event, Meeting, Moments, Said, Switches, clock_text, current, local_minute,
+    next_change, offset_minutes,
+};
+use kaleo_core::win::calls::CallWatch;
+use kaleo_core::win::clock;
+use tauri::AppHandle;
+use tracing::{info, warn};
+
+use crate::ipc::QuietView;
+
+/// How long after a switch Windows did not take the next try comes.
+const RETRY: Duration = Duration::from_mins(1);
+/// How many tries a switch gets before it waits for the next thing that
+/// happens. Windows' Do Not Disturb can stay silent for minutes; it is
+/// not asked for ever.
+const RETRIES: u8 = 3;
+
+/// What the thread is told.
+enum Told {
+    /// Do Not Disturb as Windows has it, once Windows has answered.
+    Quiet(bool),
+    Music(bool),
+    Call(bool),
+    /// The calendar was read again, or the PC woke: look at the time.
+    Look,
+    Switches(Switches),
+    /// A button of the meeting's toast.
+    EndFocus,
+    KeepFocus,
+    /// The Scene that turned Do Not Disturb on is left ([`holds_quiet`]).
+    LeftByScene,
+}
+
+static THREAD: OnceLock<Sender<Told>> = OnceLock::new();
+/// The switches as saved, for the Settings page.
+static SWITCHES: Mutex<Option<Saved>> = Mutex::new(None);
+/// Do Not Disturb as the tray last showed it.
+static QUIET: Mutex<Option<QuietView>> = Mutex::new(None);
+/// A moment that is on wants Do Not Disturb.
+static HOLDS: AtomicBool = AtomicBool::new(false);
+/// The microphone and camera watch runs.
+static CALLS: OnceLock<()> = OnceLock::new();
+
+struct Saved {
+    file: PathBuf,
+    switches: Switches,
+}
+
+fn tell(told: Told) {
+    if let Some(thread) = THREAD.get() {
+        let _ = thread.send(told);
+    }
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| {
+            u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
+        })
+}
+
+/// The local minute of the day.
+fn minute_now() -> u16 {
+    u16::try_from(clock::minutes_now() % 1440).unwrap_or(0)
+}
+
+/// Loads the switches and starts the thread. `say` shows a moment's toast
+/// (the dock's toast, never the Island). Called once at start-up.
+pub fn start(app: &AppHandle, say: fn(&AppHandle, &Said)) {
+    let file = taskbar_guard::paths::data_dir().join("moments.json");
+    let switches = std::fs::read_to_string(&file)
+        .ok()
+        .and_then(|text| serde_json::from_str::<Switches>(&text).ok())
+        .unwrap_or_default();
+    info!(
+        meeting_focus = switches.meeting_focus,
+        pause_on_call = switches.pause_on_call,
+        quiet_hours = switches.quiet_hours,
+        "moments: loaded"
+    );
+    *SWITCHES.lock().unwrap_or_else(PoisonError::into_inner) = Some(Saved { file, switches });
+    // The calendar is read for "Focus when a meeting starts" only while
+    // that moment is on.
+    crate::calendar::needed(crate::calendar::For::Moments, switches.meeting_focus);
+    let (sender, told) = channel();
+    let app = app.clone();
+    let spawned = std::thread::Builder::new()
+        .name("moments".into())
+        .spawn(move || run(&app, say, &told, switches));
+    match spawned {
+        Ok(_) => {
+            let _ = THREAD.set(sender);
+            if switches.pause_on_call {
+                watch_calls();
+            }
+        }
+        Err(err) => warn!(%err, "moments: no thread; Smart moments are off"),
+    }
+}
+
+/// The switches, for the Settings page.
+pub fn switches() -> Switches {
+    SWITCHES
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .as_ref()
+        .map(|saved| saved.switches)
+        .unwrap_or_default()
+}
+
+/// The user changed a switch or the hours: kept, then applied.
+pub fn set_switches(switches: Switches) {
+    {
+        let mut guard = SWITCHES.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(saved) = guard.as_mut() else {
+            return;
+        };
+        if saved.switches == switches {
+            return;
+        }
+        saved.switches = switches;
+        // Written beside the file and swapped in, so a crash mid-way
+        // leaves the old file whole.
+        let beside = saved.file.with_extension("json.new");
+        let written = serde_json::to_string(&switches)
+            .map_err(std::io::Error::other)
+            .and_then(|text| std::fs::write(&beside, text))
+            .and_then(|()| std::fs::rename(&beside, &saved.file));
+        if let Err(err) = written {
+            warn!(%err, "moments: not saved; kept until the dock quits");
+        }
+    }
+    info!(
+        meeting_focus = switches.meeting_focus,
+        pause_on_call = switches.pause_on_call,
+        quiet_hours = switches.quiet_hours,
+        "moments: switches changed"
+    );
+    crate::calendar::needed(crate::calendar::For::Moments, switches.meeting_focus);
+    if switches.pause_on_call {
+        watch_calls();
+    }
+    tell(Told::Switches(switches));
+}
+
+/// The tray's Do Not Disturb, each time the tray tells the dock. Only a
+/// state Windows has confirmed is passed on, and only when it is news: a
+/// change, or Windows' answer to a switch.
+pub fn quiet_changed(view: QuietView) {
+    let was = QUIET
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .replace(view);
+    if view.pending {
+        return;
+    }
+    if was.is_none_or(|was| was.pending || was.on != view.on) {
+        tell(Told::Quiet(view.on));
+    }
+}
+
+/// Whether a moment that is on wants Do Not Disturb. A Scene that is left
+/// then leaves it on and says so ([`left_by_scene`]).
+pub fn holds_quiet() -> bool {
+    HOLDS.load(Ordering::SeqCst)
+}
+
+/// The Scene that turned Do Not Disturb on is left, and it is still on.
+pub fn left_by_scene() {
+    tell(Told::LeftByScene);
+}
+
+/// The player started or stopped.
+pub fn music_changed(playing: bool) {
+    tell(Told::Music(playing));
+}
+
+/// The calendar was read again, set or removed.
+pub fn calendar_changed() {
+    tell(Told::Look);
+}
+
+/// The PC woke, or its clock was set: a wait that was running is stale.
+pub fn woke() {
+    tell(Told::Look);
+}
+
+/// A button of the meeting's toast: "end" or "keep" (`Button::id`).
+pub fn button(id: &str) {
+    match id {
+        "end" => tell(Told::EndFocus),
+        "keep" => tell(Told::KeepFocus),
+        _ => warn!("moments: a button nobody knows"),
+    }
+}
+
+/// Starts the microphone and camera watch, once, the first time "Pause
+/// music when a call starts" is on. It sleeps on Windows' own records and
+/// never opens either device.
+fn watch_calls() {
+    if CALLS.set(()).is_err() {
+        return;
+    }
+    let spawned = std::thread::Builder::new()
+        .name("moments calls".into())
+        .spawn(|| {
+            let Some(watch) = CallWatch::open() else {
+                warn!("moments: Windows keeps no microphone or camera records here");
+                return;
+            };
+            let mut on = watch.in_use();
+            info!(on, "moments: watching the microphone and the camera");
+            tell(Told::Call(on));
+            while watch.wait() && !crate::exiting() {
+                let now = watch.in_use();
+                if now != on {
+                    on = now;
+                    info!(on, "moments: the microphone or the camera changed");
+                    tell(Told::Call(on));
+                }
+            }
+        });
+    if let Err(err) = spawned {
+        warn!(%err, "moments: no thread to watch for calls");
+    }
+}
+
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "a time in ms since 1970, clamped to zero and up"
+)]
+fn whole_ms(ms: f64) -> u64 {
+    ms.max(0.0) as u64
+}
+
+/// The calendar's timed events. Not read at all while "Focus when a
+/// meeting starts" is off.
+fn booked(switches: Switches) -> Vec<Booked> {
+    if !switches.meeting_focus {
+        return Vec::new();
+    }
+    crate::calendar::read()
+        .events
+        .into_iter()
+        .filter(|event| !event.all_day && event.end_ms > event.start_ms)
+        .map(|event| Booked {
+            title: event.title,
+            start_ms: whole_ms(event.start_ms),
+            end_ms: whole_ms(event.end_ms),
+        })
+        .collect()
+}
+
+/// The time now and the meeting that is on, as the rules take it.
+fn look(booked: &[Booked]) -> Event {
+    let (now, minute) = (now_ms(), minute_now());
+    let meeting = current(booked, now).map(|event| Meeting {
+        title: event.title.clone(),
+        start_ms: event.start_ms,
+        end_ms: event.end_ms,
+        until: clock_text(
+            local_minute(event.end_ms, offset_minutes(minute, now)),
+            clock::format().hour12,
+        ),
+    });
+    Event::Clock { minute, meeting }
+}
+
+/// Whether something plays now, asked of the player itself: the player's
+/// own changes only arrive once something has started its thread.
+fn playing() -> bool {
+    crate::now_playing::read().is_some_and(|view| view.playing)
+}
+
+fn run(app: &AppHandle, say: fn(&AppHandle, &Said), told: &Receiver<Told>, saved: Switches) {
+    let mut switches = saved;
+    let mut moments = Moments::new(switches);
+    let mut tries = 0u8;
+    // Do Not Disturb as the tray already has it, if this started second.
+    let known = *QUIET.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(view) = known.filter(|view| !view.pending) {
+        act(app, say, moments.on(Event::Quiet(view.on)));
+    }
+    act(app, say, moments.on(look(&booked(switches))));
+    HOLDS.store(moments.holds(), Ordering::SeqCst);
+    loop {
+        let events = booked(switches);
+        let mut wait =
+            next_change(&switches, &events, now_ms(), minute_now()).map(Duration::from_millis);
+        let retry = moments.missed() && tries < RETRIES;
+        if retry {
+            wait = Some(wait.map_or(RETRY, |wait| wait.min(RETRY)));
+        }
+        let heard = match wait {
+            Some(wait) => told.recv_timeout(wait),
+            None => told.recv().map_err(|_| RecvTimeoutError::Disconnected),
+        };
+        if crate::exiting() {
+            return;
+        }
+        let event = match heard {
+            Ok(Told::Quiet(on)) => Event::Quiet(on),
+            Ok(Told::Music(on)) => Event::Music(on),
+            Ok(Told::Call(on)) => {
+                if switches.pause_on_call {
+                    moments.on(Event::Music(playing()));
+                }
+                Event::Call(on)
+            }
+            Ok(Told::Switches(new)) => {
+                switches = new;
+                Event::Switches(new)
+            }
+            Ok(Told::EndFocus) => Event::EndFocus,
+            Ok(Told::KeepFocus) => Event::KeepFocus,
+            Ok(Told::LeftByScene) => Event::LeftByScene,
+            Ok(Told::Look) => look(&booked(switches)),
+            Err(RecvTimeoutError::Timeout) => {
+                if retry {
+                    tries += 1;
+                }
+                look(&events)
+            }
+            Err(RecvTimeoutError::Disconnected) => return,
+        };
+        // "End Focus" is the user's word: a Scene doesn't keep it on then.
+        let by_hand = event == Event::EndFocus;
+        let mut actions = moments.on(event);
+        if !by_hand
+            && actions.contains(&Action::SetQuiet(false))
+            && crate::scenes::take_over_quiet()
+        {
+            info!("moments: over, and the Scene that is on keeps Do Not Disturb");
+            actions.retain(|action| *action != Action::SetQuiet(false));
+            actions.extend(moments.on(Event::KeptByScene));
+        }
+        HOLDS.store(moments.holds(), Ordering::SeqCst);
+        act(app, say, actions);
+        if !moments.missed() {
+            tries = 0;
+        }
+    }
+}
+
+fn act(app: &AppHandle, say: fn(&AppHandle, &Said), actions: Vec<Action>) {
+    for action in actions {
+        match action {
+            Action::SetQuiet(on) => {
+                info!(on, "moments: switching Do Not Disturb");
+                crate::tray::set_quiet_auto(on);
+            }
+            Action::PauseMusic => {
+                info!("moments: pausing the music for a call");
+                crate::now_playing::toggle();
+            }
+            Action::PlayMusic => {
+                info!("moments: the call ended; playing the music again");
+                crate::now_playing::toggle();
+            }
+            Action::Toast(said) => say(app, &said),
+        }
+    }
+}

@@ -4,28 +4,21 @@
 //! at a time and in the order they were made.
 
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
-use kaleo_core::notifications::Source;
 use kaleo_core::settings::{LoadOutcome, Settings, SettingsStore, SettingsWriter, WriteError};
-use kaleo_core::win::cover;
-use tracing::{info, warn};
-
-pub const NOT_READ: &str = "Kaleo Dock can\u{2019}t read your settings right now";
-const NOT_READ_DO: &str = "Quit and start it again. Nothing you change now is kept.";
-const SAY_AFTER_START: Duration = Duration::from_secs(5);
-const SAY_AGAIN: Duration = Duration::from_mins(1);
+use kaleo_core::widgets::FAR_ABOVE;
+use tracing::warn;
 
 static WRITER: OnceLock<Option<SettingsWriter>> = OnceLock::new();
 static SHUT: AtomicBool = AtomicBool::new(false);
-static NOT_ALL: AtomicBool = AtomicBool::new(false);
+static UNSEEN: AtomicU32 = AtomicU32::new(0);
 
 /// After the file's first read, before the first change: whether this run
-/// has the user's own settings.
-pub fn started(outcome: &LoadOutcome) {
+/// has the user's own settings, and all of them.
+pub fn started(outcome: &LoadOutcome, settings: &Settings) {
     SHUT.store(*outcome == LoadOutcome::UnreadableKept, Ordering::SeqCst);
-    NOT_ALL.store(!outcome.all_known(), Ordering::SeqCst);
+    UNSEEN.store(outcome.unseen(settings), Ordering::SeqCst);
 }
 
 /// This run started without the user's settings, so it saves none.
@@ -33,34 +26,40 @@ pub fn is_shut() -> bool {
     SHUT.load(Ordering::SeqCst)
 }
 
-/// The user may have widgets this run doesn't know of
-/// ([`LoadOutcome::all_known`]).
-pub fn not_all_known() -> bool {
-    NOT_ALL.load(Ordering::SeqCst)
+/// The user may have widgets this run doesn't know of, numbered up to this
+/// one ([`LoadOutcome::unseen`]). 0 when it knows them all.
+pub fn unseen() -> u32 {
+    UNSEEN.load(Ordering::SeqCst)
 }
 
-/// Says once that this run doesn't have the user's settings, if so. Once
-/// the dock is there, and not over a full-screen app or while Do Not
-/// Disturb is on: a toast nobody sees says nothing.
-pub fn say_if_shut() {
-    if !is_shut() {
+/// The user may have widgets this run doesn't know of.
+pub fn not_all_known() -> bool {
+    unseen() > 0
+}
+
+/// Widget `id` was removed. While not all are known, what it kept stays on
+/// the PC, unseen, so its number is never another widget's.
+pub fn never_again(id: u32) {
+    let unseen = unseen();
+    if unseen == 0 || id <= unseen {
         return;
     }
-    let told = std::thread::Builder::new()
-        .name("settings-toast".into())
-        .spawn(|| {
-            std::thread::sleep(SAY_AFTER_START);
-            while crate::tray::current().is_some_and(|tray| tray.quiet.on)
-                || cover::shell_sees_fullscreen()
-            {
-                std::thread::sleep(SAY_AGAIN);
-            }
-            // Kaleo's own word: `Trial` is the source headed "Kaleo Dock".
-            crate::notifications::post(Source::Trial, NOT_READ, NOT_READ_DO, Vec::new());
-            info!("settings: the user was told that they couldn't be read");
+    UNSEEN.fetch_max(id, Ordering::SeqCst);
+    // Further up nothing of the run is saved.
+    if unseen < FAR_ABOVE {
+        change("widget numbers", move |settings| {
+            settings.lost_widgets = settings.lost_widgets.max(id);
         });
-    if let Err(err) = told {
-        warn!(%err, "settings: the user wasn't told that they couldn't be read");
+    }
+}
+
+/// Says once that this run keeps none of the user's changes, if so: the
+/// file couldn't be read, or a newer Kaleo Dock wrote it (KD-064).
+pub fn say_if_not_kept() {
+    if is_shut() {
+        crate::not_read::tell(crate::not_read::File::Settings);
+    } else if not_all_known() {
+        crate::not_read::tell(crate::not_read::File::NewerSettings);
     }
 }
 

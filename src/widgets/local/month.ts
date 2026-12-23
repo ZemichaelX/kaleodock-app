@@ -1,7 +1,7 @@
 // The month's days and events (src-tauri/src/calendar.rs `month`), from the
 // iCal link the calendar widgets share.
 import { useEffect, useState } from "react";
-import type { AgendaView, CalendarView } from "../../ipc/bindings";
+import type { AgendaView, CalendarView, LinkLeft } from "../../ipc/bindings";
 import { eventsOf, span, wordsFor } from "../agenda";
 import type { AgendaEvent } from "../agenda";
 import type { MonthCore } from "./core";
@@ -75,6 +75,8 @@ export const countText = (count: number) => (count === 0 ? "No events" : count =
 export interface Month {
   /** A calendar link is set. */
   connected: boolean;
+  /** A removed calendar whose link could not be deleted. */
+  linkLeft: LinkLeft | null;
   events: readonly MonthEvent[];
   /** What to say in place of the events, before the first reading. */
   waits: string | null;
@@ -84,6 +86,7 @@ export function monthOf(view: AgendaView): Month {
   const read = view.updatedMs !== null && view.updatedMs !== 0;
   return {
     connected: view.connected,
+    linkLeft: view.linkLeft ?? null,
     events: eventsOf(view),
     waits: read ? null : view.failed ? "Calendar not reached. Trying again soon." : "Reading the calendar",
   };

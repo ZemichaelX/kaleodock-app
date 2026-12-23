@@ -14,7 +14,10 @@ param(
     # Runs only the tests whose name matches this wildcard, each -Repeat
     # times (chasing a race; the full suite runs everything once).
     [string]$Only = '',
-    [ValidateRange(1, 100)] [int]$Repeat = 1
+    [ValidateRange(1, 100)] [int]$Repeat = 1,
+    # Stalls this script asks for on purpose (a start that hangs, KD-065):
+    # one "from to why" line each, for ui-stalls.ps1 -Asked.
+    [string]$AskedStalls = (Join-Path $env:RUNNER_TEMP 'safety-asked-stalls.txt')
 )
 . "$PSScriptRoot\Kaleo.ps1"
 . "$PSScriptRoot\Win32.ps1"
@@ -611,6 +614,80 @@ Record 'The early environment was made with other options: the dock still draws'
     Assert-Restored
 }
 
+# KD-065: a start whose dock never draws, WebView2 never answering, must not
+# leave the taskbar hidden behind nothing. A killed copy left it hidden
+# here, so nothing but the watchdog's 20 s limit brings it back: it ends the
+# stuck copy, restores, and says so in a message of its own.
+function Test-HungStart([string]$Exe, [string]$Bench, [string]$Why, [scriptblock]$Block = {}) {
+    $run = Start-Dock $dock
+    Assert-Hidden
+    Get-WatchdogProcesses | Stop-Process -Force
+    Stop-Process -Id $run.Process.Id -Force
+    Start-Sleep -Seconds 1
+    $s = Get-TaskbarStatus $script:Watchdog
+    Assert ($s.journal -eq 'present') "the taskbar should be left hidden for this case: $($s | ConvertTo-Json -Compress)"
+    & $Block
+    $from = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+    Add-Content $AskedStalls "$from $($from + 90) $Why"
+    $watchdogLog = Join-Path $script:DataDir 'logs\watchdog.log'
+    $watchdogAt = if (Test-Path $watchdogLog) { (Get-Item $watchdogLog).Length } else { 0 }
+    $offset = Get-LogLength
+    $env:KALEO_BENCH = $Bench
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $proc = Start-Process -FilePath $Exe -PassThru
+    Remove-Item Env:\KALEO_BENCH -ErrorAction SilentlyContinue
+    try {
+        $look = Wait-TaskbarSeen 30000
+        Write-Host "  taskbar seen after $($clock.ElapsedMilliseconds) ms: $($look.Said)"
+        Assert $look.Seen "the taskbar wasn't seen within 30 s of a start that hung: $($look.Said)"
+        # Who ended the start: the watchdog at 20 s, or the app itself
+        # once WebView2 refused it twice.
+        $script:why = $null
+        Wait-Until -TimeoutMs 30000 -What 'the start said why it ended' -Condition {
+            $dogSaid = if (Test-Path $watchdogLog) { Read-FileFrom $watchdogLog $watchdogAt } else { '' }
+            if ($dogSaid -match "the dock hadn't drawn 20 s after its start; ended it") { $script:why = 'watchdog'; return $true }
+            if ((Read-LogSince $offset) -match 'the taskbar is restored and Kaleo ends') { $script:why = 'app'; return $true }
+            return $false
+        } | Out-Null
+        Write-Host "  the start was ended by: $script:why"
+        # Each says so in a plain Windows message that waits for OK; the
+        # measurement build only logs it.
+        $owner = if ($script:why -eq 'watchdog') { 'kaleo-watchdog' } else { [IO.Path]::GetFileNameWithoutExtension($Exe) }
+        $showsBox = $script:why -eq 'watchdog' -or $Exe -eq $dock
+        if ($showsBox) {
+            Wait-Until -TimeoutMs 10000 -What "the message from $owner" -Condition {
+                @(Get-Process -Name $owner -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -eq 'Kaleo Dock' }).Count -eq 1
+            } | Out-Null
+            Get-Process -Name $owner -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -eq 'Kaleo Dock' } | Stop-Process -Force
+        }
+        Wait-Until -TimeoutMs 15000 -What 'the stuck copy ended' -Condition { $proc.HasExited } | Out-Null
+        Assert-Restored
+    } finally {
+        if (-not $proc.HasExited) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
+    }
+}
+
+Record 'A start that hangs where the dock is built: the taskbar is back within 30 s' {
+    Test-HungStart (Join-Path $BenchDir 'kaleo-dock-bench.exe') 'start-hang' 'start-hang: the dock never draws (KD-065)'
+}
+
+# The same with WebView2 itself blocked: its browser process is swapped for
+# one that only waits (the runner is a throwaway VM with admin rights).
+# Whether the start then hangs or gives up, the taskbar must be back.
+Record 'WebView2 blocked at start: the taskbar is back within 30 s' {
+    $ifeo = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\msedgewebview2.exe'
+    try {
+        Test-HungStart $dock '' 'WebView2 blocked at start (KD-065)' {
+            New-Item -Force -Path $ifeo | Out-Null
+            Set-ItemProperty -Path $ifeo -Name Debugger -Value "$env:WINDIR\System32\cmd.exe /c ping -n 600 127.0.0.1 >nul & rem"
+            Get-Process msedgewebview2 -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+        }
+    } finally {
+        Remove-Item -Force -Path $ifeo -ErrorAction SilentlyContinue
+        Get-Process ping -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    }
+}
+
 # The running dock's page processes: the renderers WebView2's browser
 # process for our profile started.
 function Get-PageProcesses {
@@ -976,6 +1053,30 @@ Record 'Auto-hide on is kept: menu Quit, twice' {
     }
 }
 
+# KD-080: another program (a backup, a scan) holding the journal at the
+# moment of a Quit once made the restore call it damaged and switch the
+# user's auto-hide off for good. Held with no sharing through the Quit and
+# 3 s more: the taskbar must come back, auto-hide must stay on meanwhile,
+# and once it is free the watchdog finishes the restore.
+Record 'Auto-hide on is kept: the journal held at Quit, twice (KD-080)' {
+    Test-AutoHideKept 'a Quit with the journal held' {
+        param($run)
+        $path = Join-Path $script:DataDir 'taskbar-journal.json'
+        $held = [System.IO.File]::Open($path, 'Open', 'Read', 'None')
+        try {
+            $since = Get-LogLength
+            Stop-Dock $dock $run.Process
+            Assert (Wait-Until -TimeoutMs 5000 -What 'the taskbar back' -Condition { Test-TaskbarVisible }) 'the taskbar should come back with its journal held'
+            Start-Sleep -Seconds 3
+            Assert (Get-TaskbarAutoHide) 'auto-hide should stay on while the journal is held'
+            Assert (Test-Path $path) 'the journal should stay while it is held'
+            Assert ((Read-LogSince $since) -match "the restore journal is there but can't be read") 'the dock should say why it left auto-hide alone'
+        } finally {
+            $held.Dispose()
+        }
+    }
+}
+
 Record 'Auto-hide on is kept: the watchdog restores after a crash, twice' {
     Test-AutoHideKept 'a crash' {
         param($run)
@@ -1041,6 +1142,47 @@ Record 'A corrupted settings file is set aside, the dock still starts' {
     Assert (@(Get-ChildItem $script:DataDir -Filter 'settings.corrupt-*.json').Count -ge 1) 'corrupt file kept for support'
     Stop-Dock $dock $run.Process
     Assert-Restored
+}
+
+# KD-077 to KD-079. A start that reads the whole file keeps a copy; a
+# damaged file is replaced by it, and what widgets kept stays: here the
+# games' times, which an ordinary start without a games widget deletes.
+Record 'A damaged settings file costs neither the settings nor what widgets kept' {
+    $file = Join-Path $script:DataDir 'settings.json'
+    $good = Join-Path $script:DataDir 'settings.last-good.json'
+    $games = Join-Path $script:DataDir 'games.json'
+    $before = if (Test-Path $file) { [IO.File]::ReadAllBytes($file) } else { $null }
+    try {
+        # A field from another build, one it doesn't know, and a choice it
+        # can't read: only the last is lost.
+        $json = '{"version": 12, "dock": {"size": "s", "hide": "sometimes", "later": 5}, "later": {"n": 1}, "widgets": {"items": []}, "apps": {"pinned": [], "importedTaskbarPins": true}}'
+        [IO.File]::WriteAllText($file, $json)
+        $run = Start-Dock $dock
+        Stop-Dock $dock $run.Process
+        $saved = Get-Content $file -Raw | ConvertFrom-Json
+        Assert ($saved.dock.size -eq 's' -and $saved.later.n -eq 1) 'an odd field costs only itself'
+
+        [IO.File]::WriteAllText($file, $json.Replace('sometimes', 'never'))
+        $run = Start-Dock $dock
+        Stop-Dock $dock $run.Process
+        Assert (Test-Path $good) 'a file read whole is copied'
+
+        [IO.File]::WriteAllBytes($file, [byte[]]::new(700))
+        [IO.File]::WriteAllText($games, '{}')
+        foreach ($start in 'the start with the damaged file', 'the one after it') {
+            $run = Start-Dock $dock
+            Start-Sleep -Seconds 2
+            Stop-Dock $dock $run.Process
+            $saved = Get-Content $file -Raw | ConvertFrom-Json
+            Assert ($saved.dock.size -eq 's') "the last good settings are used at $start"
+            Assert ($saved.lostWidgets -gt 0) "the file says that widgets may be missing at $start"
+            Assert (Test-Path $games) "what a widget kept is still there at $start"
+        }
+        Assert-Restored
+    } finally {
+        Remove-Item $good, $games -ErrorAction SilentlyContinue
+        if ($before) { [IO.File]::WriteAllBytes($file, $before) }
+    }
 }
 
 # "Hide the dock automatically" (dock.hide = "always"): the dock reserves

@@ -555,6 +555,21 @@ impl SceneQuiet {
         }
     }
 
+    /// A Smart moment that turned it on is over. If the Scene that is on
+    /// wants it on, it stays, and from here on it is the Scene's. Returns
+    /// whether it does.
+    pub fn take_over(&mut self) -> bool {
+        let keeps = self.wanted && !self.left_off;
+        self.ours |= keeps;
+        keeps
+    }
+
+    /// What was asked for last isn't done: a Smart moment keeps Do Not
+    /// Disturb on and has taken it over.
+    pub fn kept_by_moment(&mut self) {
+        self.asked = false;
+    }
+
     fn settle(&mut self, on: bool, pending: bool) -> Option<QuietAsk> {
         if pending {
             return None;
@@ -858,6 +873,35 @@ mod tests {
         assert_eq!(quiet.heard(ON).ask, None);
         assert_eq!(quiet.want(Some(SceneId::Stream), true, ON), None);
         assert_eq!(quiet.want(None, false, ON), Some(QuietAsk::Off));
+    }
+
+    /// Quiet hours turned it on and end while Night is on.
+    #[test]
+    fn a_moment_s_quiet_becomes_the_scene_s_when_the_moment_ends() {
+        let mut quiet = SceneQuiet::default();
+        assert!(!quiet.take_over(), "the Desktop doesn't want it");
+        assert_eq!(quiet.want(NIGHT, true, ON), None);
+        assert!(quiet.take_over());
+        assert_eq!(quiet.want(None, false, ON), Some(QuietAsk::Off));
+        // Off by hand in Night, it isn't kept on.
+        let mut quiet = SceneQuiet::default();
+        assert_eq!(quiet.want(NIGHT, true, ON), None);
+        assert!(quiet.heard(OFF).left_off);
+        assert!(!quiet.take_over());
+    }
+
+    /// Night is left inside quiet hours: they keep it, and it is off by
+    /// hand only when the user switches it.
+    #[test]
+    fn quiet_a_moment_keeps_is_no_longer_the_scene_s() {
+        let mut quiet = SceneQuiet::default();
+        assert_eq!(quiet.want(NIGHT, true, OFF), Some(QuietAsk::On));
+        assert_eq!(quiet.heard(ON).ask, None);
+        assert_eq!(quiet.want(None, false, ON), Some(QuietAsk::Off));
+        quiet.kept_by_moment();
+        // Another quiet Scene, and out of it: still the moment's.
+        assert_eq!(quiet.want(NIGHT, true, ON), None);
+        assert_eq!(quiet.want(None, false, ON), None);
     }
 
     #[test]

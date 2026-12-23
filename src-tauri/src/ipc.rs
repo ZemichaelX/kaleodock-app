@@ -1582,7 +1582,7 @@ pub struct WidgetsView {
 impl WidgetsView {
     /// What `layout` has on screen, with what is `away`, put away with the
     /// Desktop or another Scene. `all_known` is whether it is all the
-    /// user has ([`kaleo_core::settings::LoadOutcome::all_known`]).
+    /// user has ([`kaleo_core::settings::LoadOutcome::unseen`] is 0).
     #[cfg_attr(not(windows), allow(dead_code))]
     pub fn new(
         layout: &kaleo_core::widgets::WidgetLayout,
@@ -2081,6 +2081,85 @@ pub struct KeepAwakeSwitches {
 #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
 pub struct KeepAwakeChanged(pub KeepAwakeView);
 
+/// Smart moments' switches (Settings > Smart moments), as the core keeps
+/// them (`kaleo_core::moments::Switches`). All off until the user turns
+/// one on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct MomentSwitches {
+    pub meeting_focus: bool,
+    pub pause_on_call: bool,
+    pub quiet_hours: bool,
+    /// Quiet hours start, in minutes after midnight (22:00 is 1320).
+    pub quiet_from: u16,
+    /// Quiet hours end, in minutes after midnight (07:00 is 420).
+    pub quiet_to: u16,
+}
+
+impl From<kaleo_core::moments::Switches> for MomentSwitches {
+    fn from(switches: kaleo_core::moments::Switches) -> Self {
+        Self {
+            meeting_focus: switches.meeting_focus,
+            pause_on_call: switches.pause_on_call,
+            quiet_hours: switches.quiet_hours,
+            quiet_from: switches.quiet_from,
+            quiet_to: switches.quiet_to,
+        }
+    }
+}
+
+impl From<MomentSwitches> for kaleo_core::moments::Switches {
+    fn from(switches: MomentSwitches) -> Self {
+        Self {
+            meeting_focus: switches.meeting_focus,
+            pause_on_call: switches.pause_on_call,
+            quiet_hours: switches.quiet_hours,
+            quiet_from: switches.quiet_from,
+            quiet_to: switches.quiet_to,
+        }
+    }
+}
+
+/// The Smart moments page: the switches, and whether a calendar is
+/// connected (without one no meeting can start Focus).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct MomentsView {
+    pub switches: MomentSwitches,
+    pub calendar: bool,
+}
+
+/// Smart moments as they are set, for the Settings page when it loads.
+#[tauri::command]
+#[specta::specta]
+fn moments_switches() -> MomentsView {
+    #[cfg(windows)]
+    {
+        MomentsView {
+            switches: crate::moments::switches().into(),
+            calendar: crate::calendar::read().connected,
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        MomentsView {
+            switches: kaleo_core::moments::Switches::default().into(),
+            calendar: false,
+        }
+    }
+}
+
+/// A switch or the hours changed on the Smart moments page: kept, then
+/// applied.
+#[tauri::command]
+#[specta::specta]
+fn set_moments_switches(switches: MomentSwitches) {
+    #[cfg(windows)]
+    crate::moments::set_switches(switches.into());
+    #[cfg(not(windows))]
+    let _ = switches;
+}
+
 /// Keep awake as it is now.
 #[tauri::command]
 #[specta::specta]
@@ -2316,12 +2395,35 @@ pub enum AgendaReply {
     None,
 }
 
+/// What came of a pasted calendar link. Only `Connected` changes anything.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum LinkAnswer {
+    Connected,
+    /// Not a link, not reached, or no calendar there.
+    NotLoaded,
+    /// The calendar read fine, but its link couldn't be kept.
+    NotSaved,
+}
+
+/// A removed calendar link that is still on the PC.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum LinkLeft {
+    /// It isn't used again; every start tries to delete it.
+    Unused,
+    /// The next start would use it again.
+    Returns,
+}
+
 /// The calendar behind Next event: whether a link is set, its name, and
 /// its events from a day back to a week ahead, in order.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct AgendaView {
     pub connected: bool,
+    /// A calendar the user removed whose link couldn't be deleted.
+    pub link_left: Option<LinkLeft>,
     pub name: Option<String>,
     /// When it was last read, ms since 1970; 0 before the first read.
     pub updated_ms: f64,
@@ -2333,6 +2435,38 @@ pub struct AgendaView {
 /// The calendar was read again, set or removed.
 #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
 pub struct AgendaChanged(pub AgendaView);
+
+/// "Next event on the Island" was switched in Settings: on or off.
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+pub struct IslandNextEventChanged(pub bool);
+
+/// Whether the Island shows the next event of the user's calendar: the
+/// switch in Settings, on unless they turned it off.
+#[tauri::command]
+#[specta::specta]
+fn island_next_event() -> bool {
+    #[cfg(windows)]
+    return crate::island::next_event();
+    #[cfg(not(windows))]
+    true
+}
+
+/// "Next event on the Island" was switched: kept, the Island and the
+/// Settings page hear it, and the calendar is no longer read for the
+/// Island while it is off.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn set_island_next_event<R: Runtime>(app: AppHandle<R>, on: bool) {
+    #[cfg(windows)]
+    if crate::island::set_next_event(on)
+        && let Err(err) = IslandNextEventChanged(on).emit(&app)
+    {
+        tracing::warn!(%err, "island: the pages were not told of the switch");
+    }
+    #[cfg(not(windows))]
+    let _ = (app, on);
+}
 
 /// A city from the built-in list.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
@@ -2391,22 +2525,21 @@ fn read_month() -> AgendaView {
     }
 }
 
-/// Reads the calendar at `link` and keeps the link if it is one. `null`
-/// when it didn't load, and nothing changed.
+/// Reads the calendar at `link` and keeps the link if it is one. The events
+/// come with `AgendaChanged`.
 #[tauri::command]
 #[specta::specta]
-async fn connect_calendar(link: String) -> Option<AgendaView> {
+async fn connect_calendar(link: String) -> LinkAnswer {
     #[cfg(windows)]
     {
         tauri::async_runtime::spawn_blocking(move || crate::calendar::connect(&link))
             .await
-            .ok()
-            .flatten()
+            .unwrap_or(LinkAnswer::NotLoaded)
     }
     #[cfg(not(windows))]
     {
         let _ = link;
-        None
+        LinkAnswer::NotLoaded
     }
 }
 
@@ -6545,6 +6678,10 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         start_keep_awake,
         stop_keep_awake,
         set_keep_awake_options,
+        moments_switches,
+        set_moments_switches,
+        island_next_event,
+        set_island_next_event::<tauri::Wry>,
         icon_drop_slot,
         end_tray_icon_drag,
         open_hidden_icons,
@@ -6578,6 +6715,7 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
 fn events() -> tauri_specta::Events {
     collect_events![
         AgendaChanged,
+        IslandNextEventChanged,
         AlarmAnswered,
         AlarmsRinging,
         AlarmsMissed,
@@ -6657,7 +6795,7 @@ mod tests {
                 &settings.widgets,
                 &settings.scenes.elsewhere(),
                 calendar.clone(),
-                outcome.all_known(),
+                outcome.unseen(settings) == 0,
             )
         };
         let view = view_of(&settings, &outcome);
@@ -6669,6 +6807,36 @@ mod tests {
         let (settings, outcome) = store.load();
         assert_eq!(outcome, LoadOutcome::Loaded);
         assert!(view_of(&settings, &outcome).forget);
+        Ok(())
+    }
+
+    /// KD-079: a damaged settings file costs no sticky note its text, at
+    /// that start or at the ones after it, with a good copy or without.
+    #[test]
+    fn a_damaged_settings_file_tells_the_page_to_forget_nothing()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use kaleo_core::settings::{LoadOutcome, SettingsStore};
+        let file: serde_json::Value = serde_json::from_str(include_str!(
+            "../../src/widgets/fixtures/newer-settings.json"
+        ))?;
+        let calendar: CalendarView = serde_json::from_value(file["view"]["calendar"].clone())?;
+        for good in [true, false] {
+            let dir = tempfile::tempdir()?;
+            let store = SettingsStore::in_dir(dir.path());
+            store.load();
+            if good {
+                store.load();
+            }
+            assert_eq!(store.good_copy().exists(), good);
+            std::fs::write(store.path(), b"{\"version\": 1, \"widg")?;
+            for start in 0..3 {
+                let (settings, outcome) = store.load();
+                let damaged = matches!(outcome, LoadOutcome::RecoveredFromCorrupt { .. });
+                assert_eq!(damaged, start == 0);
+                let known = outcome.unseen(&settings) == 0;
+                assert!(!WidgetsView::new(&settings.widgets, &[], calendar.clone(), known).forget);
+            }
+        }
         Ok(())
     }
 
