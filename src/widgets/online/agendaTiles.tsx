@@ -1,12 +1,13 @@
 import type { ReactNode } from "react";
 import { Icon } from "../../design/Icon";
 import type { IconName } from "../../design/icons";
-import { isOver, untilWord, wordsFor } from "../agenda";
+import { daysApart, isOver, nextEvent, untilWord, wordsFor } from "../agenda";
 import { callOf, countOf, eventsOn, isOn, todayLine, weekAhead } from "./agendaDays";
 import { Figure } from "./tile";
 import { useAgenda } from "./useAgenda";
 import { plural } from "./words";
 import type { TileProps } from "./tile";
+import "./tiles.css";
 
 /** Before there is a calendar, and before it was read. */
 const plain = (frame: TileProps["frame"], icon: IconName, label: string, words = ""): ReactNode =>
@@ -51,6 +52,31 @@ export function WeekAgendaTile({ calendar, core, frame, now: fixed }: TileProps)
       <>
         <Icon name="calendar" size={20} />
         <Figure value={words} unit="this week" />
+      </>
+    ),
+  });
+}
+
+/** Next event (Figma 196:89): "22:15 Release notes", and the day when it isn't today. */
+export function NextEventTile({ calendar, core, frame, now: fixed }: Omit<TileProps, "id">) {
+  const { view, now, events, time, days } = useAgenda(core.meetings, calendar, fixed);
+  if (view?.linkLeft === "unread")
+    return plain(frame, "calendar-clock", "Next event, can’t read your calendar link", "Can’t read calendar");
+  if (view && !view.connected) return plain(frame, "calendar-clock", "Next event, no calendar yet", "No calendar");
+  if (!view?.updatedMs) return plain(frame, "calendar-clock", "Next event");
+  const event = nextEvent(events, now);
+  if (!event) return plain(frame, "calendar-clock", "Next event, nothing this week", "Nothing this week");
+  const when = event.startMs <= now ? "Now" : time(new Date(event.startMs));
+  const apart = daysApart(now, event.startMs);
+  const day = apart === 1 ? "Tomorrow" : days.short(event.startMs);
+  const what = apart <= 0 ? event.title : `${day}, ${event.title}`;
+  return frame({
+    label: `Next event, ${when}, ${what}`,
+    children: (
+      <>
+        <Icon name="calendar-clock" size={20} />
+        <span className="dock-w-figure">{when}</span>
+        <span className="dock-w-label kd-on-dock-event">{what}</span>
       </>
     ),
   });

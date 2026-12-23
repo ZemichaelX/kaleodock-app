@@ -11,7 +11,9 @@
 //   update key. With both, the installer gets its .sig and latest.json.
 // - RELEASE_TAG: the tag being released; it has to name the version.
 //
-// The result is in the folder `release`. How the owner sets this up:
+// The result is in the folder `release`: KaleoDock-Setup.exe, the name the
+// site's download link has, and with the update key the same file once more
+// under a name with its version, for the app's updates. How the owner sets this up:
 // docs/code-signing.md and docs/updates.md.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -92,28 +94,37 @@ try {
 const nsis = join(root, "target/release/bundle/nsis");
 const name = `Kaleo Dock_${version}_x64-setup.exe`;
 if (!readdirSync(nsis).includes(name)) stop(`no ${name} in ${nsis}`);
+// What people download. The same for every version: the site links to it
+// (INSTALLER_FILE in kaleodock-site).
+const download = "KaleoDock-Setup.exe";
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out);
-const installer = join(out, name);
-copyFileSync(join(nsis, name), installer);
+copyFileSync(join(nsis, name), join(out, download));
 
+const files = [download];
 if (updates) {
-  // After the certificate: this signature covers the file people download.
+  // The version stays in this one's name: the update signature covers the
+  // name, so an older installer can't be passed off as a newer one. After
+  // the certificate, so it is the same file people download.
+  const installer = join(out, name);
+  copyFileSync(join(nsis, name), installer);
+  files.push(name);
   run("pnpm", ["tauri", "signer", "sign", installer]);
   const folder = new URL(".", env.KALEO_UPDATE_URL).href;
   run("node", ["scripts/release/update-manifest.mjs", installer, folder]);
 }
 
-const sum = createHash("sha256").update(readFileSync(installer)).digest("hex");
-writeFileSync(join(out, "SHA256SUMS.txt"), `${sum}  ${name}\n`);
+const sum = createHash("sha256").update(readFileSync(join(out, download))).digest("hex");
+writeFileSync(join(out, "SHA256SUMS.txt"), files.map((file) => `${sum}  ${file}\n`).join(""));
 const report = [
   `### Kaleo Dock ${version}`,
   "",
   signing
     ? "- Signed with the owner's certificate."
     : "- **Unsigned**: the certificate's secrets aren't set (docs/code-signing.md).",
+  `- ${download} is the file for the site's download link.`,
   updates
-    ? "- Update: upload the installer first, then latest.json."
+    ? `- Update: upload ${name} first, then latest.json.`
     : "- No update files: the update key or its address isn't set (docs/updates.md).",
   `- SHA-256 \`${sum}\``,
   "",

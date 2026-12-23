@@ -9,7 +9,8 @@ import {
   type ReactNode,
 } from "react";
 import { Icon } from "../design/Icon";
-import type { MediaButton, NowPlayingView } from "../ipc/bindings";
+import { lookAttributes } from "../design/look";
+import type { GlassLook, MediaButton, NowPlayingView } from "../ipc/bindings";
 import type { AgendaEvent } from "../widgets/agenda";
 import { CLOSE } from "../widgets/agenda";
 import { minutesSeconds } from "../widgets/focus";
@@ -69,6 +70,7 @@ import {
   dismissDone,
   doneMinutes,
   doneUntil,
+  endedSession,
   entry,
   isTimerKey,
   quickEndsAt,
@@ -78,6 +80,7 @@ import {
   type FocusTimers,
   type IslandTimer,
 } from "./timer";
+import type { SessionEnded } from "../notifications/types";
 import "./Island.css";
 
 export { timerCaption } from "./timer";
@@ -192,8 +195,22 @@ export interface IslandCore extends IslandSourcesCore {
   live: (live: boolean) => Promise<void>;
   /** The window was shown or hidden (a full-screen app, or nothing live). */
   onShown: (listener: (shown: boolean) => void) => Promise<() => void>;
+  /**
+   * The Island's own look: the tone of what is behind it on screen, and
+   * whether that patch needs the guard fill. The Island sits over other
+   * programs' windows, so the dock's tone (from the wallpaper) is not its
+   * own. Without it the page keeps the tone the window was given.
+   */
+  onLook?: (listener: (look: GlassLook) => void) => Promise<() => void>;
+  /** The page has drawn with the look it was last told: the window may show. */
+  lookDrawn?: () => Promise<void>;
   /** The hover level's controls. Without them the Island only shows. */
   controls?: IslandControls;
+  /**
+   * A timer the Island shows ran out by itself: the core posts Kaleo's
+   * toast for it (once for one end, whoever else tells it).
+   */
+  sessionEnded?: (session: SessionEnded) => void;
 }
 
 type Kind = "music" | "timer" | "done" | "charging" | "launched" | "event" | "quiet";
@@ -353,22 +370,41 @@ function useTimer(
   shown: boolean,
   held: boolean,
   fixedNow: number | undefined,
+  onEnded?: (session: SessionEnded) => void,
 ) {
   const [state, setState] = useState(() => {
     const now = fixedNow ?? Date.now();
     const found = runningEntry(timers, now);
     return { now, running: found, last: found, done: doneMinutes(now) };
   });
+  // A timer that ran out (the quick one, a Focus round, a break) is told
+  // to the core, which posts Kaleo's toast for it. The Island's page is
+  // always there, also while the desktop's widgets are covered and their
+  // clocks stand still, so the toast comes on time. A Focus widget tells
+  // the same end; the core posts it once.
+  //
+  // Every look is held against the look before it, here and not in what
+  // was last drawn: two looks can be drawn as one, and a timer paused
+  // just before its time would then read as one that ran out.
+  const looked = useRef<IslandTimer | null>(null);
+  useEffect(() => {
+    if (fixedNow === undefined) looked.current = runningEntry(timers, Date.now());
+  }, [timers, fixedNow]);
   const read = useCallback(() => {
     const now = fixedNow ?? Date.now();
     const found = runningEntry(timers, now);
+    if (fixedNow === undefined) {
+      const ended = endedSession(looked.current, found, now);
+      looked.current = found;
+      if (ended !== null) onEnded?.(ended);
+    }
     setState((was) => ({
       now,
       running: found,
       last: found ?? (was.last ? (entry(timers, was.last.key, now) ?? was.last) : null),
       done: doneMinutes(now),
     }));
-  }, [timers, fixedNow]);
+  }, [timers, fixedNow, onEnded]);
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
       if (event.key === null || isTimerKey(event.key)) read();
@@ -396,9 +432,10 @@ function useTimer(
       window.clearTimeout(timer);
     };
   }, [until, fixedNow, read]);
-  // And one to the moment the quick timer ends, when nothing ticks (the
-  // window hidden): "Timer done" must not wait for the next second.
-  const ends = state.running?.key === "quick" ? quickEndsAt(state.now) : null;
+  // And one look at the moment the running timer ends, when nothing
+  // ticks (the window hidden): "Timer done" and the toast must not wait
+  // for the next second.
+  const ends = state.running?.key === "quick" ? quickEndsAt(state.now) : (state.running?.endsAt ?? null);
   useEffect(() => {
     if (ends === null || fixedNow !== undefined) return undefined;
     const timer = window.setTimeout(read, Math.max(0, ends - Date.now()) + 20);
@@ -433,6 +470,43 @@ function useSecond(on: boolean, fixedNow: number | undefined): number {
  * it again, unchanged, when it has forgotten the surface (the screen's
  * scale changed).
  */
+/**
+ * The look the core picked from what is behind the Island. Each one is
+ * drawn (the attributes are on the root and a frame has passed) before the
+ * core hears of it, because a show waits for that: the Island never shows
+ * in one tone and turns to another.
+ */
+function useLook(core: IslandCore): GlassLook | null {
+  const [look, setLook] = useState<GlassLook | null>(null);
+  const { onLook, lookDrawn } = core;
+  useEffect(() => {
+    if (!onLook) return;
+    let live = true;
+    let stop: (() => void) | null = null;
+    void onLook((next) => {
+      if (live) setLook(next);
+    }).then((unlisten) => {
+      if (live) stop = unlisten;
+      else unlisten();
+    });
+    return () => {
+      live = false;
+      stop?.();
+    };
+  }, [onLook]);
+  useEffect(() => {
+    if (!look || !lookDrawn) return;
+    // After the frame that carries it.
+    const frame = requestAnimationFrame(() => {
+      void lookDrawn().catch(() => undefined);
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+    };
+  }, [look, lookDrawn]);
+  return look;
+}
+
 function useShown(core: IslandCore) {
   const [state, setState] = useState({ shown: true, told: 0 });
   useEffect(() => {
@@ -702,6 +776,7 @@ export function Island({
   fixedMusic?: NowPlayingView | null | undefined;
 }) {
   const { shown, told } = useShown(core);
+  const look = useLook(core);
   const { controls } = core;
   const [intent, setIntent] = useState<Intent>("idle");
   const open = expanded(intent);
@@ -715,7 +790,7 @@ export function Island({
   // its own time: a plug-in's 6 s, a timer paused from the Island.
   const [hold, setHold] = useState<Kind | null>(null);
   const music = useMusic(core.nowPlaying, fixedMusic);
-  const timer = useTimer(controls?.timers, shown, hold === "timer", fixedNow);
+  const timer = useTimer(controls?.timers, shown, hold === "timer", fixedNow, core.sessionEnded);
   const sources = useSources(core);
   const next = useNextEvent(core.agenda, fixedNow);
   const kind = chooseKind({
@@ -1800,6 +1875,7 @@ export function Island({
   return (
     <div
       className="island"
+      {...(look ? lookAttributes(look) : {})}
       role="group"
       aria-label={label}
       data-shown={shown}

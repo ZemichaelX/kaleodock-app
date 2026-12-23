@@ -24,6 +24,7 @@
 )]
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -58,6 +59,8 @@ enum Told {
     /// A button of the meeting's toast.
     EndFocus,
     KeepFocus,
+    /// The Scene that turned Do Not Disturb on is left ([`holds_quiet`]).
+    LeftByScene,
 }
 
 static THREAD: OnceLock<Sender<Told>> = OnceLock::new();
@@ -65,6 +68,8 @@ static THREAD: OnceLock<Sender<Told>> = OnceLock::new();
 static SWITCHES: Mutex<Option<Saved>> = Mutex::new(None);
 /// Do Not Disturb as the tray last showed it.
 static QUIET: Mutex<Option<QuietView>> = Mutex::new(None);
+/// A moment that is on wants Do Not Disturb.
+static HOLDS: AtomicBool = AtomicBool::new(false);
 /// The microphone and camera watch runs.
 static CALLS: OnceLock<()> = OnceLock::new();
 
@@ -187,6 +192,17 @@ pub fn quiet_changed(view: QuietView) {
     }
 }
 
+/// Whether a moment that is on wants Do Not Disturb. A Scene that is left
+/// then leaves it on and says so ([`left_by_scene`]).
+pub fn holds_quiet() -> bool {
+    HOLDS.load(Ordering::SeqCst)
+}
+
+/// The Scene that turned Do Not Disturb on is left, and it is still on.
+pub fn left_by_scene() {
+    tell(Told::LeftByScene);
+}
+
 /// The player started or stopped.
 pub fn music_changed(playing: bool) {
     tell(Told::Music(playing));
@@ -300,6 +316,7 @@ fn run(app: &AppHandle, say: fn(&AppHandle, &Said), told: &Receiver<Told>, saved
         act(app, say, moments.on(Event::Quiet(view.on)));
     }
     act(app, say, moments.on(look(&booked(switches))));
+    HOLDS.store(moments.holds(), Ordering::SeqCst);
     loop {
         let events = booked(switches);
         let mut wait =
@@ -330,6 +347,7 @@ fn run(app: &AppHandle, say: fn(&AppHandle, &Said), told: &Receiver<Told>, saved
             }
             Ok(Told::EndFocus) => Event::EndFocus,
             Ok(Told::KeepFocus) => Event::KeepFocus,
+            Ok(Told::LeftByScene) => Event::LeftByScene,
             Ok(Told::Look) => look(&booked(switches)),
             Err(RecvTimeoutError::Timeout) => {
                 if retry {
@@ -339,7 +357,19 @@ fn run(app: &AppHandle, say: fn(&AppHandle, &Said), told: &Receiver<Told>, saved
             }
             Err(RecvTimeoutError::Disconnected) => return,
         };
-        act(app, say, moments.on(event));
+        // "End Focus" is the user's word: a Scene doesn't keep it on then.
+        let by_hand = event == Event::EndFocus;
+        let mut actions = moments.on(event);
+        if !by_hand
+            && actions.contains(&Action::SetQuiet(false))
+            && crate::scenes::take_over_quiet()
+        {
+            info!("moments: over, and the Scene that is on keeps Do Not Disturb");
+            actions.retain(|action| *action != Action::SetQuiet(false));
+            actions.extend(moments.on(Event::KeptByScene));
+        }
+        HOLDS.store(moments.holds(), Ordering::SeqCst);
+        act(app, say, actions);
         if !moments.missed() {
             tries = 0;
         }

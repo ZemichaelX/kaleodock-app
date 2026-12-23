@@ -1,29 +1,34 @@
 //! Settings: one versioned JSON file, migrated on load, written atomically.
 //!
 //! A crash mid-write can't corrupt it (see [`taskbar_guard::atomic`]). If the
-//! file is damaged anyway (disk error, hand edit), it is moved aside for
-//! support and the app starts with defaults instead of failing.
+//! file is damaged anyway (disk error, hand edit), so that it isn't JSON any
+//! more, it is moved aside for support and the last one that was read whole
+//! is used, or defaults without one. In a file that is JSON, what can't be
+//! read costs only itself ([`known`]).
 
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Mutex, mpsc};
 use std::thread::JoinHandle;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use taskbar_guard::{HideMode, atomic};
+use taskbar_guard::HideMode;
 
 use crate::appbar::DockSize;
 use crate::apps::AppsSettings;
 use crate::glass::GlassSettings;
 use crate::keep_awake::KeepAwakeOptions;
-use crate::patient::{self, patiently};
 use crate::scenes::ScenesSettings;
 use crate::tray_places::TrayPlaces;
 use crate::wallpapers::WallpaperSettings;
-use crate::widgets::WidgetLayout;
+use crate::widgets::{FAR_ABOVE, WidgetLayout};
 
 mod known;
+mod store;
+
+use known::Known;
+pub use store::SettingsStore;
 
 /// Current settings format. Bump it and add a step to [`migrate`] when the
 /// shape changes.
@@ -41,6 +46,12 @@ pub struct Settings {
     pub tray_icons: TrayPlaces,
     /// The widgets on the desktop, back to front.
     pub widgets: WidgetLayout,
+    /// Widgets numbered up to this one may be the user's without being in
+    /// here, because a settings file was damaged. What they kept (a note's
+    /// text, an alarm) stays, and a new widget's number is above. Left out
+    /// of the file while 0.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub lost_widgets: u32,
     /// The Keep awake widget's options.
     pub keep_awake: KeepAwakeOptions,
     /// Which keyboard shortcuts the dock takes beyond the taskbar's.
@@ -227,6 +238,7 @@ impl Default for Settings {
             apps: AppsSettings::default(),
             tray_icons: TrayPlaces::default(),
             widgets: WidgetLayout::default(),
+            lost_widgets: 0,
             keep_awake: KeepAwakeOptions::default(),
             shortcuts: ShortcutSettings::default(),
             updates: UpdateSettings::default(),
@@ -256,9 +268,20 @@ pub enum LoadOutcome {
         from: u32,
     },
     CreatedDefaults,
-    /// The file was unreadable; it was moved to `backup` and defaults used.
+    /// The file of version `from` was read, but not everything in it.
+    Partly {
+        from: u32,
+        /// Values and entries that couldn't be read. The values have their
+        /// default; the entries stay in the file.
+        unread: usize,
+        /// The highest number of a widget among what isn't used, or 0.
+        unseen: u32,
+    },
+    /// The file was damaged, not JSON any more; it was moved to `backup`.
+    /// The last file that was read whole is used, or defaults without one.
     RecoveredFromCorrupt {
         backup: PathBuf,
+        from_good: bool,
     },
     /// A newer app wrote the file. Every field this version knows is used
     /// (a newer file is never taken as damaged, so the pins and widgets stay),
@@ -276,24 +299,75 @@ pub enum LoadOutcome {
     UnreadableKept,
 }
 
+/// Why a run keeps none of the changes the user makes to the settings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NotKept {
+    /// The file couldn't be read ([`LoadOutcome::UnreadableKept`]).
+    NotRead,
+    /// A newer Kaleo Dock wrote it ([`LoadOutcome::NewerVersionKept`]).
+    Newer,
+}
+
 impl LoadOutcome {
-    /// Whether what was loaded is all the user has. If not, they may have
-    /// widgets this run doesn't know of (the file couldn't be read, or is
-    /// from a newer version), and nothing is saved: what a widget kept, its
-    /// text or its alarm, must not be forgotten.
+    /// Whether the run keeps no changes, and why. Not the same as widgets
+    /// that may be missing ([`Self::unseen`]): that stays so after a damaged
+    /// file, in runs that save everything (KD-090).
     #[must_use]
-    pub const fn all_known(&self) -> bool {
-        !matches!(self, Self::NewerVersionKept { .. } | Self::UnreadableKept)
+    pub const fn not_kept(&self) -> Option<NotKept> {
+        match self {
+            Self::UnreadableKept => Some(NotKept::NotRead),
+            Self::NewerVersionKept { .. } => Some(NotKept::Newer),
+            Self::Loaded
+            | Self::Migrated { .. }
+            | Self::CreatedDefaults
+            | Self::Partly { .. }
+            | Self::RecoveredFromCorrupt { .. } => None,
+        }
+    }
+
+    /// The user may have widgets numbered up to this one that `settings`,
+    /// as they were loaded, don't have: what a widget kept, its text or its
+    /// alarm, must not be forgotten, and a new one's number is above. 0
+    /// when what was loaded is all they have.
+    ///
+    /// It is [`FAR_ABOVE`] when the file couldn't be read or is from a newer
+    /// version. Such a run saves nothing.
+    #[must_use]
+    pub fn unseen(&self, settings: &Settings) -> u32 {
+        match self {
+            Self::NewerVersionKept { .. } | Self::UnreadableKept => FAR_ABOVE,
+            Self::Partly { unseen, .. } => settings.lost_widgets.max(*unseen),
+            _ => settings.lost_widgets,
+        }
     }
 }
 
 /// Brings any older settings document up to [`SETTINGS_VERSION`].
-pub fn migrate(mut doc: Value) -> Result<(Settings, u32), SettingsError> {
-    let from = doc
-        .get("version")
-        .and_then(Value::as_u64)
-        .and_then(|v| u32::try_from(v).ok())
-        .ok_or_else(|| SettingsError::Invalid("missing version".into()))?;
+///
+/// # Errors
+/// When it is from a newer version, or no settings document at all.
+pub fn migrate(doc: Value) -> Result<(Settings, u32), SettingsError> {
+    brought_up(doc).map(|(known, from)| (known.value, from))
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref, reason = "serde asks for it so")]
+const fn is_zero(number: &u32) -> bool {
+    *number == 0
+}
+
+/// The version that wrote `doc`. One without a version, or one that isn't a
+/// number, is taken for this version's: what it doesn't have gets its
+/// default either way.
+fn version_of(doc: &Value) -> u32 {
+    let version = doc.get("version").and_then(Value::as_u64);
+    version.map_or(SETTINGS_VERSION, |version| {
+        u32::try_from(version).unwrap_or(u32::MAX)
+    })
+}
+
+/// [`migrate`], with what the document has besides.
+fn brought_up(mut doc: Value) -> Result<(Known<Settings>, u32), SettingsError> {
+    let from = version_of(&doc);
     if from > SETTINGS_VERSION {
         return Err(SettingsError::FromNewerVersion(from));
     }
@@ -390,114 +464,9 @@ pub fn migrate(mut doc: Value) -> Result<(Settings, u32), SettingsError> {
         obj.entry("wallpapers").or_insert(wallpapers);
     }
     obj.insert("version".into(), Value::from(SETTINGS_VERSION));
-    let settings =
-        serde_json::from_value(doc).map_err(|err| SettingsError::Invalid(err.to_string()))?;
-    Ok((settings, from))
-}
-
-pub struct SettingsStore {
-    path: PathBuf,
-    shut: bool,
-}
-
-impl SettingsStore {
-    #[must_use]
-    pub fn in_dir(dir: &Path) -> Self {
-        Self {
-            path: dir.join("settings.json"),
-            shut: false,
-        }
-    }
-
-    /// Changes through a writer of this store are refused: for a run that
-    /// started without the user's settings ([`LoadOutcome::UnreadableKept`]).
-    #[must_use]
-    pub fn shut(self) -> Self {
-        Self { shut: true, ..self }
-    }
-
-    #[must_use]
-    pub fn path(&self) -> &Path {
-        &self.path
-    }
-
-    /// Loads settings. Never fails: every problem ends in usable settings
-    /// and a [`LoadOutcome`] that says what happened.
-    pub fn load(&self) -> (Settings, LoadOutcome) {
-        let bytes = match patient::read_at_start(&self.path) {
-            Ok(bytes) => bytes,
-            Err(err) if err.kind() == io::ErrorKind::NotFound => {
-                let settings = Settings::default();
-                // A failed first write is retried on the next save.
-                let _ = self.save(&settings);
-                return (settings, LoadOutcome::CreatedDefaults);
-            }
-            Err(_) => return (Settings::default(), LoadOutcome::UnreadableKept),
-        };
-        let parsed = serde_json::from_slice::<Value>(&bytes)
-            .map_err(|err| SettingsError::Invalid(err.to_string()))
-            .and_then(migrate);
-        match parsed {
-            Ok((settings, from)) if from == SETTINGS_VERSION => (settings, LoadOutcome::Loaded),
-            Ok((settings, from)) => {
-                let _ = self.save(&settings);
-                (settings, LoadOutcome::Migrated { from })
-            }
-            Err(SettingsError::FromNewerVersion(version)) => self.newer(&bytes, version),
-            Err(_) => self.recover(),
-        }
-    }
-
-    /// The path of the copy kept of a file from settings `version`.
-    #[must_use]
-    pub fn newer_copy(&self, version: u32) -> PathBuf {
-        self.path
-            .with_file_name(format!("settings.v{version}.json"))
-    }
-
-    fn newer(&self, bytes: &[u8], version: u32) -> (Settings, LoadOutcome) {
-        let copy = self.newer_copy(version);
-        if !copy.exists() && atomic::write(&copy, bytes).is_err() {
-            tracing::warn!(version, "settings: could not keep a copy of the newer file");
-        }
-        let known = serde_json::from_slice::<Value>(bytes)
-            .ok()
-            .and_then(known::read_known);
-        let (settings, left_out) = known.map_or_else(
-            || (Settings::default(), usize::MAX),
-            |known| (known.settings, known.left_out),
-        );
-        (
-            settings,
-            LoadOutcome::NewerVersionKept { version, left_out },
-        )
-    }
-
-    /// Reads the file without changing anything on disk: no migration
-    /// write, no recovery. For picking up edits while the app runs, where a
-    /// half-written or broken file must just be ignored until it is fixed.
-    pub fn read(&self) -> Result<Settings, SettingsError> {
-        parse(&std::fs::read(&self.path)?)
-    }
-
-    pub fn save(&self, settings: &Settings) -> Result<(), SettingsError> {
-        let mut bytes = serde_json::to_vec_pretty(settings)
-            .map_err(|err| SettingsError::Invalid(err.to_string()))?;
-        bytes.push(b'\n');
-        patiently(|| atomic::write(&self.path, &bytes))?;
-        Ok(())
-    }
-
-    fn recover(&self) -> (Settings, LoadOutcome) {
-        let backup = self
-            .path
-            .with_extension(format!("corrupt-{}.json", unix_seconds()));
-        let settings = Settings::default();
-        if std::fs::rename(&self.path, &backup).is_ok() {
-            let _ = self.save(&settings);
-        }
-        (settings, LoadOutcome::RecoveredFromCorrupt { backup })
-    }
+    let known = known::read(doc)
+        .ok_or_else(|| SettingsError::Invalid("too much of it can't be read".into()))?;
+    Ok((known, from))
 }
 
 /// One change to settings.json: writes it, or says why not. Returns
@@ -636,12 +605,6 @@ pub enum WriteError {
     Settings(#[from] SettingsError),
 }
 
-fn parse(bytes: &[u8]) -> Result<Settings, SettingsError> {
-    let doc = serde_json::from_slice::<Value>(bytes)
-        .map_err(|err| SettingsError::Invalid(err.to_string()))?;
-    migrate(doc).map(|(settings, _)| settings)
-}
-
 /// Reads the file as it is now, changes it and saves it. A file from a
 /// newer Kaleo Dock is never overwritten, nor is one that is there but
 /// can't be read now.
@@ -649,28 +612,24 @@ fn apply<T>(
     store: &SettingsStore,
     change: impl FnOnce(&mut Settings) -> T,
 ) -> Result<(T, Settings), WriteError> {
-    if store.shut {
+    if store.is_shut() {
         return Err(WriteError::NotRead);
     }
-    let read = match patiently(|| std::fs::read(&store.path)) {
-        Ok(bytes) => parse(&bytes).ok(),
-        Err(err) if err.kind() == io::ErrorKind::NotFound => None,
-        Err(err) => return Err(SettingsError::from(err).into()),
-    };
-    let (mut settings, outcome) =
-        read.map_or_else(|| store.load(), |settings| (settings, LoadOutcome::Loaded));
-    if let LoadOutcome::NewerVersionKept { version, .. } = outcome {
-        return Err(WriteError::NewerVersion(version));
+    let (mut known, outcome) = store.load_for_a_change()?;
+    match outcome {
+        LoadOutcome::NewerVersionKept { version, .. } => {
+            return Err(WriteError::NewerVersion(version));
+        }
+        LoadOutcome::UnreadableKept => return Err(WriteError::NotRead),
+        // Damaged, and still in its place: another program has it.
+        LoadOutcome::RecoveredFromCorrupt { backup, .. } if !backup.exists() => {
+            return Err(WriteError::NotRead);
+        }
+        _ => {}
     }
-    let made = change(&mut settings);
-    store.save(&settings)?;
-    Ok((made, settings))
-}
-
-fn unix_seconds() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |elapsed| elapsed.as_secs())
+    let made = change(&mut known.value);
+    store.save_known(&known)?;
+    Ok((made, known.value))
 }
 
 #[cfg(test)]
@@ -877,15 +836,16 @@ mod tests {
     /// change waits. The start waits, and has the user's own settings.
     #[test]
     fn a_start_waits_for_a_file_held_for_two_seconds() -> TestResult {
-        // Of this version, so that the start has nothing to write.
-        let [.., (_, file)] = FILES;
         let (_dir, store) = store()?;
         let path = store.path().to_owned();
+        // As this version wrote it, so the load has no reason to.
+        let own = store::parse(V12.as_bytes())?.0.value;
+        let bytes = serde_json::to_vec(&own)?;
         // Held for real, by a program that shares it with nobody.
         #[cfg(windows)]
         let held = {
             use std::os::windows::fs::OpenOptionsExt;
-            std::fs::write(&path, file)?;
+            std::fs::write(&path, &bytes)?;
             let mut open = std::fs::OpenOptions::new();
             open.read(true).share_mode(0).open(&path)?
         };
@@ -894,19 +854,21 @@ mod tests {
         // in between would rightly begin anew.
         #[cfg(not(windows))]
         std::os::unix::fs::symlink(std::env::temp_dir(), &path)?;
+        #[cfg(not(windows))]
+        let held = bytes.clone();
         let freed = std::thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_secs(2));
             #[cfg(windows)]
             drop(held);
             #[cfg(not(windows))]
-            atomic::write(&path, file.as_bytes())?;
+            taskbar_guard::atomic::write(&path, &held)?;
             io::Result::Ok(())
         });
         let (settings, outcome) = store.load();
         assert!(freed.join().is_ok_and(|done| done.is_ok()));
         assert_eq!(outcome, LoadOutcome::Loaded);
-        assert_eq!(settings, parse(file.as_bytes())?);
-        assert_eq!(std::fs::read(store.path())?, file.as_bytes());
+        assert_eq!(settings, own);
+        assert_eq!(std::fs::read(store.path())?, bytes);
         Ok(())
     }
 
@@ -1207,7 +1169,7 @@ mod tests {
     }
 
     #[test]
-    fn an_unknown_hide_mode_counts_as_corrupt() -> TestResult {
+    fn an_unknown_hide_mode_costs_only_itself() -> TestResult {
         let (_dir, store) = store()?;
         std::fs::write(
             store.path(),
@@ -1218,8 +1180,14 @@ mod tests {
                 "pluggedOnly":true,"stopOnLock":false}}"#,
         )?;
         let (settings, outcome) = store.load();
-        assert!(matches!(outcome, LoadOutcome::RecoveredFromCorrupt { .. }));
+        let partly = LoadOutcome::Partly {
+            from: 10,
+            unread: 1,
+            unseen: 0,
+        };
+        assert_eq!(outcome, partly);
         assert_eq!(settings.dock.hide, DockHide::Never);
+        assert_eq!(settings.keep_awake.minutes, Some(120));
         Ok(())
     }
 
@@ -1253,28 +1221,33 @@ mod tests {
     }
 
     #[test]
-    fn unknown_dock_size_counts_as_corrupt() -> TestResult {
+    fn an_unknown_dock_size_costs_only_itself() -> TestResult {
         let (_dir, store) = store()?;
         std::fs::write(
             store.path(),
-            br#"{"version":2,"taskbar":{"mode":"full"},"dock":{"size":"xl","reserveSpace":true}}"#,
+            br#"{"version":2,"taskbar":{"mode":"full"},"dock":{"size":"xl","reserveSpace":false}}"#,
         )?;
-        assert!(matches!(
-            store.load().1,
-            LoadOutcome::RecoveredFromCorrupt { .. }
-        ));
+        let (settings, _) = store.load();
+        assert_eq!(settings.dock.size, DockSize::M);
+        assert!(!settings.dock.reserve_space);
         Ok(())
     }
 
     #[test]
-    fn corrupt_file_is_kept_aside_and_defaults_used() -> TestResult {
+    fn a_damaged_file_with_no_good_copy_is_kept_aside_and_defaults_used() -> TestResult {
         let (dir, store) = store()?;
         std::fs::write(store.path(), b"{\"version\": 2, \"taskbar\": ")?;
         let (settings, outcome) = store.load();
-        assert_eq!(settings, Settings::default());
-        let LoadOutcome::RecoveredFromCorrupt { backup } = outcome else {
+        let defaults = Settings {
+            lost_widgets: settings.lost_widgets,
+            ..Settings::default()
+        };
+        assert_eq!(settings, defaults);
+        assert!(settings.lost_widgets > 0, "what widgets kept stays");
+        let LoadOutcome::RecoveredFromCorrupt { backup, from_good } = outcome else {
             return Err(format!("unexpected outcome {outcome:?}").into());
         };
+        assert!(!from_good);
         assert!(backup.starts_with(dir.path()));
         assert_eq!(std::fs::read(&backup)?, b"{\"version\": 2, \"taskbar\": ");
         assert_eq!(store.load().1, LoadOutcome::Loaded);
@@ -1282,16 +1255,15 @@ mod tests {
     }
 
     #[test]
-    fn wrong_shape_counts_as_corrupt() -> TestResult {
+    fn an_unknown_taskbar_mode_costs_only_itself() -> TestResult {
         let (_dir, store) = store()?;
         std::fs::write(
             store.path(),
-            br#"{"version":2,"taskbar":{"mode":"sideways"},"dock":{"size":"m","reserveSpace":true}}"#,
+            br#"{"version":2,"taskbar":{"mode":"sideways"},"dock":{"size":"l","reserveSpace":true}}"#,
         )?;
-        assert!(matches!(
-            store.load().1,
-            LoadOutcome::RecoveredFromCorrupt { .. }
-        ));
+        let (settings, _) = store.load();
+        assert_eq!(settings.taskbar.mode, HideMode::Full);
+        assert_eq!(settings.dock.size, DockSize::L);
         Ok(())
     }
 
@@ -1308,12 +1280,14 @@ mod tests {
             ..Settings::default()
         };
         assert_eq!(settings, expected);
+        // "future", and every section but the version and the taskbar.
+        let own = serde_json::to_value(Settings::default())?;
+        let sections = own.as_object().ok_or("not an object")?.len();
         assert_eq!(
             outcome,
             LoadOutcome::NewerVersionKept {
                 version: 99,
-                // "future", and the ten sections it doesn't have.
-                left_out: 11
+                left_out: 1 + sections - 2
             }
         );
         assert_eq!(std::fs::read(store.path())?, newer);
@@ -1327,8 +1301,8 @@ mod tests {
     #[test]
     fn a_newer_file_keeps_what_this_version_knows() -> TestResult {
         let (_dir, store) = store()?;
-        let mut doc: Value = serde_json::from_str(V12)?;
-        let (base, _) = migrate(doc.clone())?;
+        let (base, _) = migrate(serde_json::from_str(V12)?)?;
+        let mut doc = serde_json::to_value(&base)?;
         doc["version"] = Value::from(SETTINGS_VERSION + 3);
         doc["moods"] = serde_json::json!({ "focus": { "pins": [] } });
         doc["dock"]["placement"] = Value::from("top");
@@ -1344,8 +1318,7 @@ mod tests {
             outcome,
             LoadOutcome::NewerVersionKept {
                 version: SETTINGS_VERSION + 3,
-                // The six above, and the three sections v12 doesn't have.
-                left_out: 9
+                left_out: 6
             }
         );
         let mut pinned = base.apps.pinned.clone();
@@ -1445,7 +1418,44 @@ mod tests {
                 assert_eq!(settings.wallpapers, WallpaperSettings::default());
             }
             assert_eq!(store.load(), (settings, LoadOutcome::Loaded));
-            assert_eq!(std::fs::read_dir(dir.path())?.count(), 1, "nothing aside");
+            assert!(store.good_copy().exists());
+            assert_eq!(std::fs::read_dir(dir.path())?.count(), 2, "nothing aside");
+        }
+        Ok(())
+    }
+
+    /// One bad value in a Scene costs that value: not the Scene, nor the
+    /// others.
+    #[test]
+    fn one_bad_value_in_a_scene_costs_only_itself() -> TestResult {
+        let whole: Value = serde_json::from_str(include_str!("settings/v14.json"))?;
+        let (good, _) = migrate(whole.clone())?;
+        for (at, bad) in [
+            ("/scenes/scenes/focus/quiet", serde_json::json!("maybe")),
+            (
+                "/scenes/scenes/focus/set/widgets/items/0/size",
+                serde_json::json!("XL"),
+            ),
+            (
+                "/scenes/scenes/focus/set/pinned/0/launch",
+                serde_json::json!(4),
+            ),
+            ("/scenes/on", serde_json::json!("party")),
+        ] {
+            let mut doc = whole.clone();
+            *doc.pointer_mut(at).ok_or(at)? = bad;
+            let (settings, _) = migrate(doc)?;
+            assert_eq!(settings.apps, good.apps, "{at}");
+            assert_eq!(settings.widgets, good.widgets, "{at}");
+            assert_eq!(settings.scenes.desktop, good.scenes.desktop, "{at}");
+            assert_eq!(settings.scenes.keys, good.scenes.keys, "{at}");
+            let widgets = |settings: &Settings| {
+                let away = settings.scenes.put_away_widgets();
+                away.iter()
+                    .map(|(_, layout)| layout.items.len())
+                    .sum::<usize>()
+            };
+            assert_eq!(widgets(&settings), widgets(&good), "{at}");
         }
         Ok(())
     }
@@ -1459,8 +1469,8 @@ mod tests {
             style: GlassStyle::Frost,
             tone: ToneChoice::Dark,
         };
-        assert_eq!(parse(v13.as_bytes())?.glass, glass);
-        let settings = parse(v14.as_bytes())?;
+        assert_eq!(store::parse(v13.as_bytes())?.0.value.glass, glass);
+        let settings = store::parse(v14.as_bytes())?.0.value;
         assert_eq!(settings.glass, glass);
         let scenes = settings.scenes;
         assert_eq!(scenes.on, Some(SceneId::Stream));
@@ -1469,8 +1479,11 @@ mod tests {
         assert_eq!((desktop.pinned.len(), desktop.widgets.items.len()), (3, 2));
         let focus = scenes.scenes.get(&SceneId::Focus).ok_or("no Focus")?;
         assert!(focus.quiet && focus.set.is_some());
-        let settings = parse(v15.as_bytes())?;
-        assert_eq!(settings.scenes, parse(v14.as_bytes())?.scenes);
+        let settings = migrate(serde_json::from_str(v15)?)?.0;
+        assert_eq!(
+            settings.scenes,
+            migrate(serde_json::from_str(v14)?)?.0.scenes
+        );
         assert_eq!(settings.wallpapers.picks.len(), 2);
         assert!(settings.wallpapers.folder.is_some());
         Ok(())
@@ -1508,8 +1521,11 @@ mod tests {
     }
 
     #[test]
-    fn migrate_rejects_documents_without_a_version() {
-        assert!(migrate(serde_json::json!({"taskbar": {"mode": "full"}})).is_err());
+    fn a_document_without_a_version_is_this_versions() -> TestResult {
+        let (settings, from) = migrate(serde_json::json!({"taskbar": {"mode": "autoHide"}}))?;
+        assert_eq!(from, SETTINGS_VERSION);
+        assert_eq!(settings.taskbar.mode, HideMode::AutoHide);
         assert!(migrate(serde_json::json!([1, 2])).is_err());
+        Ok(())
     }
 }

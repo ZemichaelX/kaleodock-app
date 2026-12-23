@@ -28,14 +28,6 @@ static SOLID: AtomicBool = AtomicBool::new(false);
 /// No graphics adapter here draws the blur: solid whatever the setting.
 static NO_BLUR: AtomicBool = AtomicBool::new(false);
 
-/// What the surfaces should be now: solid by Windows' setting, by the
-/// user's, or as no blur can be drawn here.
-pub fn wanted() -> bool {
-    !theme::transparency_on()
-        || NO_BLUR.load(Ordering::SeqCst)
-        || crate::glass::settings().style == GlassStyle::Solid
-}
-
 /// Reads the settings, and whether the blur can be drawn here, before the
 /// first page starts.
 pub fn start() {
@@ -57,6 +49,14 @@ pub fn start() {
     let solid = wanted();
     SOLID.store(solid, Ordering::SeqCst);
     info!(solid, "transparency effects: {}", describe(solid));
+}
+
+/// What the surfaces should be now: solid with transparency effects off, with
+/// the user's glass Solid, or where the blur can't be drawn.
+pub fn wanted() -> bool {
+    !theme::transparency_on()
+        || crate::glass::settings().style == GlassStyle::Solid
+        || NO_BLUR.load(Ordering::SeqCst)
 }
 
 /// Whether the blur can be drawn here. With `KALEO_BLUR=off` (screenshots

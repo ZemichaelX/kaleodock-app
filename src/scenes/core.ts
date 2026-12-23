@@ -48,15 +48,15 @@ export interface ScenesCore extends ScenesSource {
 
 export const DESKTOP = "Desktop";
 
-/** Each Scene's name, and what it starts with (`starts_with` in crates/core/src/scenes.rs). */
+/** Each Scene's name, and what it starts with (`starts_with` in crates/core/src/scenes.rs, `starts_on_desk` in scenes/begin.rs). */
 export const SCENES: Record<SceneName, { name: string; starts: string }> = {
   focus: { name: "Focus", starts: "Focus timer and Next event" },
   game: { name: "Game", starts: "GPU temperature and Now playing" },
   stream: { name: "Stream", starts: "CPU and Clock" },
   chill: { name: "Chill", starts: "Now playing and Weather" },
   night: { name: "Night", starts: "Clock and Weather" },
-  code: { name: "Code", starts: "CPU and Clock" },
-  create: { name: "Create", starts: "Now playing and Focus timer" },
+  code: { name: "Code", starts: "CPU, Clock, GitHub PRs and GitHub CI" },
+  create: { name: "Create", starts: "Now playing, Focus timer and Colour picker" },
 };
 
 /** The number Alt switches to `scene` with. */
