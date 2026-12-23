@@ -26,6 +26,12 @@ pub enum GuardError {
     Journal(#[source] io::Error),
     #[error("the taskbar is not on screen yet")]
     NotShown,
+    /// The journal is there but couldn't be read for
+    /// [`crate::journal::READ_WITHIN`]. Nothing is decided from it: a
+    /// restore has shown the taskbar and left auto-hide as it is, and the
+    /// journal and the sign-in safety net stay for the next try (KD-080).
+    #[error("the restore journal is there but can't be read")]
+    JournalUnreadable,
 }
 
 /// The Windows taskbar, behind a trait so the guard logic is tested on any OS.
@@ -131,6 +137,9 @@ pub enum Verify {
     /// The primary taskbar is not on screen (or there is no taskbar window
     /// yet), so the show was asked for again. Not verified.
     NotShown,
+    /// The journal is there but can't be read just now. Not verified: try
+    /// again later, and change nothing meanwhile.
+    Unreadable,
 }
 
 pub struct TaskbarGuard<S, R> {
@@ -214,11 +223,15 @@ impl<S: TaskbarShell, R: LogonRecovery> TaskbarGuard<S, R> {
         // watchdog never knew it had not been on screen.
         let asked = self.shell.show_all();
         let seen = asked.is_ok().then(|| self.wait_shown(begun));
-        let (target, journal_was_corrupt) = match self.journal.read() {
-            JournalRead::Missing => (None, false),
-            JournalRead::Valid(journal) => (Some(journal.original_autohide), false),
-            // Unknown original: a pinned, visible taskbar is the safe answer.
-            JournalRead::Corrupt => (Some(false), true),
+        let found = self.journal.read_patiently();
+        let target = match found {
+            JournalRead::Missing | JournalRead::Unreadable => None,
+            JournalRead::Valid(journal) => Some(journal.original_autohide),
+            // Read and broken: unknown original, so a pinned, visible
+            // taskbar is the safe answer. Not for one that can't be read:
+            // it may only be held for a moment, and turning auto-hide off
+            // would undo the user's own setting for good (KD-080).
+            JournalRead::Corrupt => Some(false),
         };
         if let Some(autohide) = target {
             self.apply(autohide)?;
@@ -227,15 +240,20 @@ impl<S: TaskbarShell, R: LogonRecovery> TaskbarGuard<S, R> {
                 .map_err(GuardError::Journal)?;
         }
         asked?;
+        if found == JournalRead::Unreadable {
+            // Shown; auto-hide, the journal and the safety net untouched.
+            // The watchdog tries again until the journal can be read.
+            return Err(GuardError::JournalUnreadable);
+        }
         let shown = seen.unwrap_or(Shown::NoTaskbar);
-        if target.is_none() && matches!(shown, Shown::Visible { .. }) {
+        if found == JournalRead::Missing && matches!(shown, Shown::Visible { .. }) {
             // The safety net is only needed while a journal exists, or while
             // the taskbar has not been seen on screen.
             let _ = self.recovery.disarm();
         }
         Ok(RestoreReport {
             autohide_restored_to: target,
-            journal_was_corrupt,
+            journal_was_corrupt: found == JournalRead::Corrupt,
             shown,
         })
     }
@@ -299,8 +317,9 @@ impl<S: TaskbarShell, R: LogonRecovery> TaskbarGuard<S, R> {
     /// Checks, some time after a restore, that Windows kept the user's
     /// auto-hide setting, in Explorer and saved. If not, sets it again.
     pub fn verify(&self) -> Result<Verify, GuardError> {
-        let want = match self.journal.read() {
+        let want = match self.journal.read_patiently() {
             JournalRead::Missing => return Ok(Verify::Clean),
+            JournalRead::Unreadable => return Ok(Verify::Unreadable),
             JournalRead::Valid(journal) if journal.restored => journal.original_autohide,
             JournalRead::Valid(_) | JournalRead::Corrupt => return Ok(Verify::Hidden),
         };
@@ -352,11 +371,14 @@ impl<S: TaskbarShell, R: LogonRecovery> TaskbarGuard<S, R> {
     /// A journal from an earlier session wins, restored or not, because the
     /// live value may be one we set, or one Windows changed after we gave it
     /// back. It is carried forward until a restore has been verified.
+    /// A journal that can't be read refuses the hide: the live value may be
+    /// one an earlier run set, and recording it would make it the user's.
     fn original_autohide(&self) -> Result<(bool, bool), GuardError> {
-        match self.journal.read() {
+        match self.journal.read_patiently() {
             JournalRead::Valid(journal) => Ok((journal.original_autohide, true)),
             JournalRead::Corrupt => Ok((false, true)),
             JournalRead::Missing => Ok((self.shell.is_autohide()?, false)),
+            JournalRead::Unreadable => Err(GuardError::JournalUnreadable),
         }
     }
 }
@@ -689,9 +711,12 @@ mod tests {
         let shell = FakeShell::new(false);
         let recovery = FakeRecovery::default();
         let guard = TaskbarGuard::new(&shell, journal, &recovery);
+        // Windows reads that path as missing, and the write fails; Linux
+        // says it can't be read, and the hide stops there. Either way the
+        // shell is untouched.
         assert!(matches!(
             guard.hide(HideMode::Full),
-            Err(GuardError::Journal(_))
+            Err(GuardError::Journal(_) | GuardError::JournalUnreadable)
         ));
         assert!(!shell.autohide.get());
         assert!(shell.primary_visible.get());
@@ -890,6 +915,61 @@ mod tests {
         guard.restore()?;
         // Already saved as the user had it: nothing to write.
         assert!(!shell.calls.borrow().contains(&"save_autohide"));
+        Ok(())
+    }
+
+    #[test]
+    fn a_journal_held_at_the_end_shows_the_taskbar_and_leaves_autohide_alone() -> TestResult {
+        let fx = fixture()?;
+        // The owner's own taskbar is on auto-hide.
+        let shell = FakeShell::new(true);
+        let recovery = FakeRecovery::default();
+        let guard = TaskbarGuard::new(&shell, fx.journal.clone(), &recovery);
+        guard.hide(HideMode::Full)?;
+        assert!(recovery.armed.get());
+
+        // Another program holds the journal past the patient read.
+        fx.journal.remove()?;
+        std::fs::create_dir(fx.journal.path())?;
+        assert!(matches!(
+            guard.restore(),
+            Err(GuardError::JournalUnreadable)
+        ));
+        assert!(shell.primary_visible.get());
+        assert!(shell.autohide.get(), "auto-hide was switched off");
+        assert!(!shell.calls.borrow().contains(&"set_autohide"));
+        // The journal and the safety net stay for a later try.
+        assert!(fx.journal.path().exists());
+        assert!(recovery.armed.get());
+        assert_eq!(guard.verify()?, Verify::Unreadable);
+        assert!(guard.finish().is_ok());
+        assert!(fx.journal.path().exists());
+        assert!(recovery.armed.get());
+
+        // Once it is free, the watchdog's next try puts the user's own back.
+        std::fs::remove_dir(fx.journal.path())?;
+        fx.journal.write(&Journal::new(true))?;
+        assert_eq!(guard.restore()?.autohide_restored_to, Some(true));
+        assert!(shell.autohide.get());
+        assert_eq!(guard.verify()?, Verify::Held { autohide: true });
+        guard.finish()?;
+        assert_eq!(fx.journal.read(), JournalRead::Missing);
+        Ok(())
+    }
+
+    #[test]
+    fn a_journal_that_cannot_be_read_refuses_the_hide() -> TestResult {
+        let fx = fixture()?;
+        let shell = FakeShell::new(false);
+        let recovery = FakeRecovery::default();
+        let guard = TaskbarGuard::new(&shell, fx.journal.clone(), &recovery);
+        std::fs::create_dir(fx.journal.path())?;
+        assert!(matches!(
+            guard.hide(HideMode::Full),
+            Err(GuardError::JournalUnreadable)
+        ));
+        assert!(!shell.autohide.get());
+        assert!(shell.primary_visible.get());
         Ok(())
     }
 }
