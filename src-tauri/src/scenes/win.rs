@@ -1,6 +1,8 @@
 //! Puts a Scene on. The switch is made in settings.json by its one writer,
-//! in one write, and what the file has from then on is what the dock's
-//! apps, the widgets, Do Not Disturb and the pages are given.
+//! in one write, and once that is saved, what the file has is what the
+//! dock's apps, the widgets, Do Not Disturb and the pages are given. A
+//! switch that can't be saved isn't made: the screen and the file never
+//! have two Scenes on.
 //!
 //! Do Not Disturb from a Scene is Kaleo's own change (`Origin::Auto`):
 //! every way out puts it back, unless the user switched it by hand since
@@ -9,15 +11,17 @@
 
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 
-use kaleo_core::scenes::auto::{Auto, Cause, Move, When};
-use kaleo_core::scenes::{QuietAsk, SceneId, SceneQuiet, ScenesSettings};
-use kaleo_core::settings::Settings;
+use kaleo_core::notifications::Source;
+use kaleo_core::scenes::auto::{Auto, Move, When};
+use kaleo_core::scenes::{QuietAsk, QuietNews, SceneId, SceneQuiet, ScenesSettings};
+use kaleo_core::settings::{Settings, WriteError};
 use kaleo_core::widgets::PlacedWidget;
 use tauri::AppHandle;
 use tauri_specta::Event;
 use tracing::{info, warn};
 
 use super::{ScenesChanged, ScenesView};
+use crate::ipc::QuietView;
 
 #[derive(Default)]
 pub(super) struct Now {
@@ -26,9 +30,13 @@ pub(super) struct Now {
     pub auto: Auto,
     /// A game that filled the screen still runs.
     pub playing: bool,
+    /// How often the user changed when Scenes turn on.
+    pub edits: u64,
     quiet: SceneQuiet,
     /// The numbers whose key another app has.
     taken: Vec<u8>,
+    /// Why the last switch couldn't be saved, so wasn't made.
+    unsaved: Option<&'static str>,
     /// A full-screen app is in front: the keys are its own meanwhile.
     pub fullscreen: bool,
 }
@@ -57,7 +65,7 @@ pub fn away() -> Vec<PlacedWidget> {
 }
 
 pub fn view() -> ScenesView {
-    with(|now| ScenesView::new(&now.scenes, &now.taken))
+    with(|now| ScenesView::new(&now.scenes, &now.taken, now.unsaved))
 }
 
 /// Takes the keys, and Do Not Disturb if a Scene is still on that wants it.
@@ -76,28 +84,46 @@ pub fn start(app: &AppHandle) {
 /// when what turned a Scene on by itself ends. `why` is for the log. Any
 /// thread.
 pub fn switch(to: Option<SceneId>, why: &'static str) {
-    change(why, move |settings, area| {
-        with(|now| now.auto.by_hand());
+    change(why, Who::User(to), move |settings, area| {
         settings.scenes.back = None;
-        settings.switch_scene(to, area)
+        go(settings, to, area)
     });
 }
 
 /// Makes the switch that is due by itself, if one still is.
 pub(super) fn arrange() {
-    change("by itself", |settings, area| {
+    change("by itself", Who::Kaleo, |settings, area| {
         let due = with(|now| now.auto.next(settings.scenes.on, settings.scenes.back));
         due.is_some_and(|Move { to, back }| {
             settings.scenes.back = back;
-            settings.switch_scene(to, area)
+            go(settings, to, area)
         })
     });
 }
 
-/// Changes which Scene is on, in the settings and then on screen: `work`
-/// says whether it is another one, with the area the widgets go in.
+fn go(settings: &mut Settings, to: Option<SceneId>, area: (i32, i32)) -> bool {
+    // Its first widgets' numbers, taken now: one added on screen meanwhile
+    // isn't in the file yet.
+    let many = if settings.scenes.first_time(to) { 2 } else { 0 };
+    let above = crate::widgets::take_numbers(settings.highest_widget(), many);
+    settings.switch_scene(to, area, above)
+}
+
+/// Who wants another Scene.
+#[derive(Clone, Copy)]
+enum Who {
+    /// The user, this one.
+    User(Option<SceneId>),
+    /// Kaleo: one is due by itself.
+    Kaleo,
+}
+
+/// Changes which Scene is on, in the settings and, once they are saved, on
+/// screen: `work` says whether it is another one, with the area the widgets
+/// go in.
 fn change(
     why: &'static str,
+    who: Who,
     work: impl FnOnce(&mut Settings, (i32, i32)) -> bool + Send + 'static,
 ) {
     let Some(app) = APP.get() else {
@@ -109,14 +135,24 @@ fn change(
             warn!("scenes: not switched, the dock isn't placed yet");
             return;
         };
-        crate::settings_write::change("scene", move |settings| {
-            if work(settings, area) {
-                info!(to = ?settings.scenes.on, why, "scenes: switched");
-                show(settings);
-            } else {
-                took(settings);
-            }
-        });
+        crate::settings_write::change_then(
+            "scene",
+            move |settings| work(settings, area),
+            move |saved| match saved {
+                Ok((made, settings)) => {
+                    if matches!(who, Who::User(_)) {
+                        with(|now| now.auto.by_hand());
+                    }
+                    if made {
+                        info!(to = ?settings.scenes.on, why, "scenes: switched");
+                        show(settings);
+                    } else {
+                        took(settings);
+                    }
+                }
+                Err(err) => stay(who, err),
+            },
+        );
     });
     if let Err(err) = asked {
         warn!(%err, "scenes: not switched");
@@ -125,67 +161,129 @@ fn change(
 
 /// Whether `scene` turns Do Not Disturb on.
 pub fn set_quiet(scene: SceneId, on: bool) {
-    crate::settings_write::change("scene: Do Not Disturb", move |settings| {
+    save("scene: Do Not Disturb", move |settings| {
         settings.scenes.scene_mut(scene).quiet = on;
-        took(settings);
-        want_quiet();
+        // Asked for again: what they did by hand before is over.
+        if settings.scenes.on == Some(scene) {
+            settings.scenes.quiet_off = false;
+        }
     });
 }
 
 /// When `scene` turns on by itself; `None` for never.
 pub fn set_when(scene: SceneId, when: Option<When>) {
-    crate::settings_write::change("scene: turns on by itself", move |settings| {
-        settings.scenes.scene_mut(scene).when = when.map(When::checked);
-        edited(settings);
+    edit("scene: turns on by itself", move |scenes| {
+        scenes.scene_mut(scene).when = when.map(When::checked);
     });
 }
 
 /// Whether Game turns on by itself with a full-screen game.
 pub fn set_games(on: bool) {
-    crate::settings_write::change("scene: full-screen games", move |settings| {
-        settings.scenes.games = on;
-        edited(settings);
-    });
+    edit("scene: full-screen games", move |scenes| scenes.games = on);
 }
 
-/// The user changed when Scenes turn on by themselves. What is on stays on,
+/// The user changes when Scenes turn on by themselves. What is on stays on,
 /// for good if the reason for it was taken away.
-fn edited(settings: &mut Settings) {
-    let playing = with(|now| {
-        now.scenes = settings.scenes.clone();
-        now.playing
-    });
-    let found: Vec<Cause> = super::auto::now(playing);
-    let due = with(|now| {
-        now.auto.edited(&found);
-        now.auto.next(settings.scenes.on, settings.scenes.back)
-    });
-    if due.is_some_and(|due| due.back.is_none()) {
-        settings.scenes.back = None;
-    }
-    took(settings);
-    super::auto::look();
+fn edit(what: &'static str, change: impl FnOnce(&mut ScenesSettings) + Send + 'static) {
+    crate::settings_write::change_then(
+        what,
+        move |settings| {
+            change(&mut settings.scenes);
+            let (mut auto, playing) = with(|now| (now.auto.clone(), now.playing));
+            let found = super::auto::now(&settings.scenes, playing);
+            auto.edited(&found);
+            let due = auto.next(settings.scenes.on, settings.scenes.back);
+            if due.is_some_and(|due| due.back.is_none()) {
+                settings.scenes.back = None;
+            }
+            auto
+        },
+        |saved| {
+            if let Ok((auto, settings)) = saved {
+                // Both at once: a new time must not look as if it had just
+                // come.
+                with(|now| {
+                    now.auto = auto;
+                    now.scenes = settings.scenes.clone();
+                    now.edits += 1;
+                });
+                took(settings);
+                super::auto::look();
+            } else {
+                // The page shows it as it still is.
+                tell();
+            }
+        },
+    );
 }
 
 /// Alt+1 to Alt+7 and Alt+0, on or off.
 pub fn set_keys(on: bool) {
-    crate::settings_write::change("scene: keys", move |settings| {
-        settings.scenes.keys = on;
-        took(settings);
-        hold_keys();
+    save("scene: keys", move |settings| settings.scenes.keys = on);
+}
+
+/// Changes how Scenes are set, and goes by it once it is saved.
+fn save(what: &'static str, change: impl FnOnce(&mut Settings) + Send + 'static) {
+    crate::settings_write::change_then(what, change, |saved| {
+        if let Ok(((), settings)) = saved {
+            let keys = with(|now| now.scenes.keys) != settings.scenes.keys;
+            took(settings);
+            want_quiet();
+            if keys {
+                hold_keys();
+            }
+        } else {
+            // The page shows it as it still is.
+            tell();
+        }
     });
 }
 
-/// Puts what is in `settings` on screen. The writer's thread.
+/// A switch couldn't be saved: what was on stays on, and the user hears
+/// why. One due by itself is tried again at the next look, up to every
+/// minute, and only told once.
+fn stay(who: Who, err: &WriteError) {
+    let (due, told) = with(|now| {
+        let due = now.auto.next(now.scenes.on, now.scenes.back);
+        (due.map(|due| due.to), now.unsaved.is_some())
+    });
+    let (to, told) = match (who, due) {
+        (Who::User(to), _) => (to, false),
+        (Who::Kaleo, Some(to)) => (to, told),
+        (Who::Kaleo, None) => return,
+    };
+    let title = to.map_or_else(
+        || "Can\u{2019}t go back to Desktop".to_owned(),
+        |scene| format!("Can\u{2019}t switch to {}", scene.name()),
+    );
+    let why = match err {
+        WriteError::NewerVersion(_) => {
+            "Your settings are from a newer Kaleo Dock. Update Kaleo Dock, then try again."
+        }
+        WriteError::Settings(_) => {
+            "Kaleo Dock can\u{2019}t save your settings. Check that the disk isn\u{2019}t full."
+        }
+    };
+    warn!(?to, %err, "scenes: not switched, it couldn't be saved");
+    with(|now| now.unsaved = Some(why));
+    if told {
+        return;
+    }
+    tell();
+    // Kaleo's own word: `Trial` is the source headed "Kaleo Dock".
+    crate::notifications::post(Source::Trial, &title, why, Vec::new());
+}
+
+/// Puts what is in `settings`, and in the file, on screen. The writer's
+/// thread.
 fn show(settings: &Settings) {
-    crate::apps::set_pins(settings.apps.pinned.clone());
-    let (scene, layout) = (settings.scenes.on, settings.widgets.clone());
-    let away = settings.scenes.elsewhere();
+    crate::apps::set_pins(settings.scenes.on, settings.apps.pinned.clone());
+    let widgets = crate::widgets::FromFile::new(settings);
     if let Some(app) = APP.get() {
         let shown = app.run_on_main_thread(move || {
             // One open now is for an app or a widget that may be gone.
             crate::menu::close_now();
-            crate::widgets::show_scene(scene, layout, away);
+            crate::widgets::show_scene(widgets);
         });
         if let Err(err) = shown {
             warn!(%err, "scenes: the widgets stay as they were");
@@ -195,9 +293,23 @@ fn show(settings: &Settings) {
     want_quiet();
 }
 
+/// settings.json changed, maybe by hand: the dock shows the pins it has for
+/// the Scene that is on. Read on the writer's thread, so never as they were
+/// before a switch. Which Scene is on is only read at start.
+pub fn pins_changed() {
+    crate::settings_write::look("pinned apps", |settings| {
+        if settings.scenes.on == on() {
+            crate::apps::set_pins(settings.scenes.on, settings.apps.pinned.clone());
+        }
+    });
+}
+
 /// Keeps what is saved now, and tells the pages.
 fn took(settings: &Settings) {
-    with(|now| now.scenes = settings.scenes.clone());
+    with(|now| {
+        now.scenes = settings.scenes.clone();
+        now.unsaved = None;
+    });
     tell();
 }
 
@@ -210,24 +322,65 @@ fn tell() {
 }
 
 fn want_quiet() {
-    // Not read yet is as good as not answered yet.
-    let (on, pending) =
-        crate::tray::current().map_or((false, true), |tray| (tray.quiet.on, tray.quiet.pending));
+    let news = quiet_now();
     ask(with(|now| {
         let wanted = now.scenes.quiet();
-        now.quiet.want(wanted, on, pending)
+        now.quiet.want(now.scenes.on, wanted, news)
     }));
 }
 
-/// The tray thread has news of Do Not Disturb.
-pub fn heard_quiet(on: bool, pending: bool) {
-    ask(with(|now| now.quiet.heard(on, pending)));
+const fn quiet_news(quiet: QuietView) -> QuietNews {
+    QuietNews {
+        on: quiet.on,
+        pending: quiet.pending,
+        windows: quiet.windows,
+    }
 }
 
-/// The user switched Do Not Disturb, or gave it an end: it is theirs, and
-/// leaving the Scene leaves it as it is.
-pub fn by_hand() {
-    with(|now| now.quiet.by_hand());
+fn quiet_now() -> QuietNews {
+    // Not read yet is as good as not answered yet.
+    let unread = QuietNews {
+        pending: true,
+        ..QuietNews::default()
+    };
+    crate::tray::current().map_or(unread, |tray| quiet_news(tray.quiet))
+}
+
+/// The tray thread has news of Do Not Disturb.
+pub fn heard_quiet(quiet: QuietView) {
+    // On the way out Kaleo puts back its own change: not the user's.
+    if crate::exiting() {
+        return;
+    }
+    let (heard, scene) = with(|now| (now.quiet.heard(quiet_news(quiet)), now.scenes.on));
+    if heard.left_off {
+        keep_off(scene);
+    }
+    ask(heard.ask);
+}
+
+/// The user switched Do Not Disturb to `on`, or gave it an end: it is
+/// theirs, and leaving the Scene leaves it as it is.
+pub fn by_hand(on: bool) {
+    let news = quiet_now();
+    let (left_off, scene) = with(|now| (now.quiet.by_hand(on, news), now.scenes.on));
+    if left_off {
+        keep_off(scene);
+    }
+}
+
+/// The user switched Do Not Disturb off by hand in `scene`: it stays off
+/// until they leave it, also after a restart.
+fn keep_off(scene: Option<SceneId>) {
+    info!(
+        ?scene,
+        "scenes: Do Not Disturb is off by hand, until it is left"
+    );
+    save("scene: Do Not Disturb off by hand", move |settings| {
+        if settings.scenes.on == scene {
+            settings.scenes.quiet_off = true;
+        }
+    });
 }
 
 fn ask(what: Option<QuietAsk>) {

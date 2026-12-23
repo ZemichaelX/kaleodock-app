@@ -1228,12 +1228,20 @@ follows the one that is on (`src/scenes/follow.ts`), "desktop" with none.
 
 `kaleo_core::scenes` has the rules, `src-tauri/src/scenes/win.rs` puts one
 on. What is on screen is always the settings' own `apps.pinned` and
-`widgets`, so no other part needs to know about Scenes, and a change made
+`widgets`, so few other parts need to know about Scenes, and a change made
 while one is on is that Scene's. A switch puts both away under the Scene
 that was on (or as the user's Desktop) and takes out the next one's, in one
-write of settings.json by its one writer; what was written is then given to
-the apps service, the widgets, Do Not Disturb and the pages.
+write of settings.json by its one writer. Only once that is saved is it
+given to the apps service, the widgets, Do Not Disturb and the pages
+(`SettingsWriter::change_then`). If it can't be saved, what was on stays on,
+and a toast and the Scenes page say so.
 
+- **A change carries its Scene.** Pins are changed on the apps thread and
+  widgets on the main thread, and both hear of a switch a moment after it is
+  saved. A list to save says which Scene it is of (`save_pins`,
+  `save_widgets`), and one for another Scene than the one that is on changes
+  that one only. Shown again before its last change was saved, a Scene keeps
+  the change (`scenes::Changes`).
 - **Widgets put away aren't removed.** Their numbers are never given to
   another widget (`WidgetLayout::above`), what they keep stays, and those
   that ring, remind or tint the screen go on, unseen, as one that waits for
@@ -1241,6 +1249,12 @@ the apps service, the widgets, Do Not Disturb and the pages.
 - **Do Not Disturb** is Kaleo's own change (`Origin::Auto`), so every way out
   puts it back. Leaving the Scene does too, unless it was on before or the
   user has switched it since (`SceneQuiet`).
+  Switched off by hand in a Scene, it stays off until that Scene is left,
+  also after a restart (`quietOff`). Windows' first good answer after the
+  start, which can take minutes, is not taken for the user's switch.
+- **Widget numbers** are given out by `widgets::take_numbers` alone, for the
+  user's new widgets and for those a Scene starts with, so two made at the
+  same moment never share one.
 - **Keys** are `RegisterHotKey` ones, held on the widget shortcuts' thread,
   which sleeps until a press. They are given back while a full-screen app
   is in front. One that another app has is shown as such in Settings.

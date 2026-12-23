@@ -268,7 +268,7 @@ pub fn run() -> ExitCode {
     // can show them.
     let scale = kaleo_core::win::monitor::primary_monitor().map_or(1.0, |(_, scale)| scale);
     crate::apps::start(
-        &settings.apps,
+        &settings,
         kaleo_core::apps::icon_px(settings.dock.size.height(), scale),
     );
     let taskbar: SharedTaskbar = Arc::new(Mutex::new(TaskbarService::new(

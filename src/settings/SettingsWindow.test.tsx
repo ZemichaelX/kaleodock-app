@@ -40,6 +40,7 @@ const scenes: ScenesView = {
   scenes: [{ id: "focus", quiet: false, when: null }],
   keys: true,
   taken: [],
+  unsaved: null,
 };
 
 const noUpdates: UpdateView = { phase: "off", version: null, failed: null };
