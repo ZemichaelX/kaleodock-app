@@ -1549,12 +1549,16 @@ Record 'Uninstall with Explorer frozen for 15 s: the safety net and its program 
     $explorer = [KaleoCi.Freeze]::OpenProcess(0x0800, $false, $explorerPid) # PROCESS_SUSPEND_RESUME
     Assert ($explorer -ne [IntPtr]::Zero) 'could open Explorer to freeze it'
     $gone = @()
+    $copies = @()
     $uninstall = $null
     try {
         [void][KaleoCi.Freeze]::NtSuspendProcess($explorer)
         $clock = [Diagnostics.Stopwatch]::StartNew()
         $uninstall = Start-Process -FilePath (Join-Path $installDir 'uninstall.exe') -ArgumentList '/S' -PassThru
         while ($clock.ElapsedMilliseconds -lt 15000) {
+            # uninstall.exe copies itself to the temp folder (Un_A.exe) and
+            # its first process ends at once: the copy is the uninstaller.
+            $copies += @(Get-Process -Name 'Un_*' -ErrorAction SilentlyContinue | Where-Object { $_.Id -notin $copies.Id })
             if (-not (Test-RunOnceArmed)) { $gone += "safety net at $($clock.ElapsedMilliseconds) ms" }
             if (-not (Test-Path $watchdogExe)) { $gone += "kaleo-watchdog.exe at $($clock.ElapsedMilliseconds) ms" }
             if ($gone.Count) { break }
@@ -1565,20 +1569,16 @@ Record 'Uninstall with Explorer frozen for 15 s: the safety net and its program 
         [void][KaleoCi.Freeze]::CloseHandle($explorer)
     }
     Assert ($gone.Count -eq 0) "the uninstaller took the restore for done while the taskbar was not on screen: $($gone -join ', ') gone"
-    Wait-Until -TimeoutMs 300000 -What 'the uninstaller finished' -Condition { $uninstall.HasExited } | Out-Null
+    Assert ($copies.Count -gt 0) 'the uninstaller''s copy (Un_*.exe in the temp folder) was never seen running'
+    Write-Host "Explorer woke at $($clock.ElapsedMilliseconds) ms; the uninstaller's copy is still running: $(@($copies | Where-Object { -not $_.HasExited }).Count -gt 0)"
+    Wait-Until -TimeoutMs 300000 -What 'the uninstaller''s copy ended' -Condition {
+        $uninstall.HasExited -and -not ($copies | Where-Object { -not $_.HasExited })
+    } | Out-Null
     $look = Wait-TaskbarSeen 10000
     Assert $look.Seen "the taskbar is not on screen after the uninstall: $($look.Said)"
-    if (Test-RunOnceArmed) {
-        # The uninstaller gave up before Explorer woke, so it kept the net
-        # and its program. They must still be whole, and what Windows runs at
-        # the next sign-in must see the taskbar and take the net away.
-        Write-Host 'The uninstaller kept the safety net (Explorer was still frozen when it gave up)'
-        Assert (Test-Path $watchdogExe) 'the safety net was kept but its program was removed'
-        Start-Process -FilePath $watchdogExe -ArgumentList '--restore' -Wait -NoNewWindow
-        Assert (-not (Test-RunOnceArmed)) 'the sign-in restore saw the taskbar but left the safety net'
-    } else {
-        Write-Host 'The uninstaller saw the taskbar once Explorer woke and took the safety net away'
-    }
+    # Explorer woke while the uninstaller still waited, so it must have seen
+    # the taskbar and taken its safety net away itself.
+    Assert (-not (Test-RunOnceArmed)) 'the uninstaller ended with Explorer awake but left the safety net'
     Wait-Until -TimeoutMs 30000 -What 'install folder removed' -Condition { -not (Test-Path $dock) } | Out-Null
 }
 
