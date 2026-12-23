@@ -850,12 +850,15 @@ needs it.
 each widget and each popup is judged by its own texts (`glass/texts.rs`,
 written by `scripts/readable.mjs` from the tests' own faces) over what is
 behind it: the desk's tone, then on Auto the other one, then as little
-glass/guard as it takes to have all of them at 4.5:1. Popups read the screen
-and lie on Windows' blur, so 16 DIP averages are what is behind them. The dock
-and the widgets lie on the sharp wallpaper, where fine stripes (blinds, a
-city's windows, big letters) average out to a grey the text only seems to read
-on. So on Clear and Prism each line of text is judged again, 8 DIP at a time,
-by the darkest and the lightest quarter of what it stands on. For that the
+glass/guard as it takes. Popups read the screen and lie on Windows' blur, so
+each text needs 4.5:1 on every 16 DIP average behind them. The dock and the
+widgets are judged line by line, by how bright the wallpaper in the line's box
+is on the screen, through the glass: the middle must give 4.5:1, and the 5th
+and the 95th percentile 3:1. A line that has that needs no guard. So both the
+dark and the light of fine stripes (blinds, a city's windows, big letters)
+count, and a speck doesn't. In the dock, where a tile can be anywhere, every
+48 by 16 DIP counts as a line. Frost blurs the wallpaper, so it is judged on
+the averages. For that the
 tone thread reads the picture once more at a pixel for every 2 DIP (960 by 540
 on most screens), when the wallpaper, the screen or the style changes, and
 keeps those pixels (1.5 MB). Nothing runs in between. The Settings window can

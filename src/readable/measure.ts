@@ -18,8 +18,8 @@ export interface Text {
   /** The text over the glass, and what is around it. */
   ink: Rgba;
   ground: Rgba;
-  /** Where it is, or could reach to, from the surface's corner. */
-  at: Box;
+  /** Where it is, and where longer words would reach to, from the surface's corner. */
+  at: readonly Box[];
   /** A picture or a gradient lies under it: its colours are not in `ground`. */
   pictured: boolean;
 }
@@ -163,7 +163,8 @@ export function texts(surface: Element): Text[] {
       for (const share of [0.02, 0.5, 0.98]) {
         const seen = look(surface, holder, parse(colour), rect.left + rect.width * share, y);
         if (seen) {
-          found.push({ words, ...seen, at: { x: left - corner.left, y: rect.top - corner.top, width: right - left, height: rect.height } });
+          const from = (x: number, width: number) => ({ x: x - corner.left, y: rect.top - corner.top, width, height: rect.height });
+          found.push({ words, ...seen, at: [from(rect.left, rect.width), from(left, right - left)] });
         }
       }
     }

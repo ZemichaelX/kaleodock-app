@@ -1,13 +1,11 @@
 //! Pictures whose stripes average out to a grey the text would read on.
 
-use std::collections::HashSet;
-
 use super::*;
 
 const DARK: [u8; 3] = [18, 22, 30];
 const LIGHT: [u8; 3] = [238, 236, 230];
 
-type Pattern = Box<dyn Fn(i32, i32) -> [u8; 3]>;
+type Pattern = Box<dyn Fn(i32, i32) -> [u8; 3] + Send + Sync>;
 
 /// Blinds, bars, a city's windows at night, and big letters' strokes, as the
 /// screen shows them.
@@ -88,12 +86,15 @@ fn ground(at: &Pattern) -> Ground {
 
 /// A handful of every size, all over the screen, and the dock with none, all
 /// and one of them.
-fn surfaces() -> Vec<Surface> {
-    let widgets = apart(widgets()).into_iter().step_by(17);
+fn surfaces(every: usize) -> Vec<Surface> {
+    let widgets = apart(widgets()).into_iter().step_by(every);
     widgets.chain(docks().into_iter().take(3)).collect()
 }
 
-/// The least contrast any line of `surface` has on any pixel under it.
+/// The share of the contrast it needs that the least readable line of
+/// `surface` has, judged as the tester does: by how bright each pixel under it
+/// is on the screen, through the glass. The middle needs 4.5:1, the 5th and
+/// the 95th percentile 3:1.
 fn faintest_line(at: &Pattern, glass: GlassSettings, surface: &Surface, look: TextLook) -> f64 {
     let fill = look.guard.map_or_else(
         || fill_of(glass.style.fills(), look.tone),
@@ -101,70 +102,75 @@ fn faintest_line(at: &Pattern, glass: GlassSettings, surface: &Surface, look: Te
     );
     let mut least = f64::INFINITY;
     for (nths, line) in surface.lines(1.0) {
-        let pixels =
-            (line.top..line.bottom).flat_map(|y| (line.left..line.right).map(move |x| (x, y)));
-        let colours: HashSet<_> = pixels.map(|(x, y)| at(x, y)).collect();
-        for colour in colours {
-            let under = over(fill, colour.map(f64::from));
+        let mut pixels: Vec<_> = (line.top..line.bottom)
+            .flat_map(|y| (line.left..line.right).map(move |x| (x, y)))
+            .map(|(x, y)| over(fill, at(x, y).map(f64::from)))
+            .map(|under| (luminance(under), under))
+            .collect();
+        pixels.sort_by(|one, two| one.0.total_cmp(&two.0));
+        let (end, middle) = (pixels.len() / 20, pixels.len() / 2);
+        let light = pixels.len() - 1 - end;
+        for (nth, needs) in [(end, 3.0), (middle, 4.5), (light, 3.0)] {
             for text in in_scene("desktop", &nths) {
                 let pair = if look.tone.is_dark() {
                     text.dark
                 } else {
                     text.light
                 };
-                least = least.min(contrast(pair, under));
+                least = least.min(contrast(pair, pixels[nth].1) / needs);
             }
         }
     }
     least
 }
 
-/// The look as it was judged by the average alone.
-fn by_average(desk: &Desk, surface: &Surface) -> TextLook {
-    let cells = desk.ground.as_ref().map(|at| at.behind(surface.area));
-    text_look(
-        desk.glass,
-        desk.tone,
-        &cells.unwrap_or_default(),
-        &surface.shows.texts(desk.scene),
-    )
+/// The look there would be without a guard, in the desk's own tone.
+fn bare(desk: &Desk) -> TextLook {
+    TextLook {
+        tone: desk.tone,
+        guard: None,
+    }
 }
 
 #[test]
 fn every_line_reads_on_fine_stripes_in_clear_and_prism() {
-    let surfaces = surfaces();
-    for (name, at) in patterns() {
-        let ground = ground(&at);
-        for style in [GlassStyle::Clear, GlassStyle::Prism] {
-            for choice in [ToneChoice::Auto, ToneChoice::Light, ToneChoice::Dark] {
-                let desk = desk(&ground, style, choice, "desktop");
-                let mut lost = 0;
-                for surface in &surfaces {
-                    let look = desk.look(surface);
-                    let least = faintest_line(&at, desk.glass, surface, look);
-                    assert!(
-                        least >= TEXT_CONTRAST,
-                        "{name} {style:?} {choice:?} {surface:?} {look:?}: {least}"
-                    );
-                    let before = by_average(&desk, surface);
-                    lost += usize::from(
-                        faintest_line(&at, desk.glass, surface, before) < TEXT_CONTRAST,
-                    );
-                }
-                // The average alone lost many on Auto. A tone asked for has
-                // guard already, and on some that is enough.
+    stripes_read(61);
+}
+
+#[test]
+#[ignore = "takes minutes: the full set, for once a night"]
+fn full_every_line_reads_on_fine_stripes() {
+    stripes_read(5);
+}
+
+fn stripes_read(every: usize) {
+    std::thread::scope(|scope| {
+        for (name, at) in patterns() {
+            scope.spawn(move || every_line_reads_on(&name, &at, every));
+        }
+    });
+}
+
+fn every_line_reads_on(name: &str, at: &Pattern, every: usize) {
+    let surfaces = surfaces(every);
+    let ground = ground(at);
+    for style in [GlassStyle::Clear, GlassStyle::Prism] {
+        for choice in [ToneChoice::Auto, ToneChoice::Light, ToneChoice::Dark] {
+            let desk = desk(&ground, style, choice, "desktop");
+            for surface in &surfaces {
+                let look = desk.look(surface);
+                let least = faintest_line(at, desk.glass, surface, look);
                 assert!(
-                    choice != ToneChoice::Auto || lost * 3 > surfaces.len(),
-                    "{name} {style:?}: {lost}"
+                    least >= 1.0,
+                    "{name} {style:?} {choice:?} {surface:?} {look:?}: {least}"
                 );
             }
         }
     }
 }
 
-#[test]
-fn a_look_only_changes_where_a_line_could_not_be_read() {
-    // Soft hills, a hard edge, and a small bright sign on a dark wall.
+/// Soft hills, a hard edge, and a small bright sign on a dark wall.
+fn scenery() -> [Pattern; 3] {
     let hills: Pattern = Box::new(|x, y| {
         let height = (f64::from(x) / 170.0).sin() * 60.0 + f64::from(y);
         let value = u8::try_from(whole((height / 5.0).clamp(0.0, 255.0))).unwrap_or(u8::MAX);
@@ -175,35 +181,46 @@ fn a_look_only_changes_where_a_line_could_not_be_read() {
         let lit = (400..460).contains(&x) && (60..80).contains(&y);
         if lit { LIGHT } else { DARK }
     });
-    let surfaces = surfaces();
-    for at in [hills, edge, sign] {
+    [hills, edge, sign]
+}
+
+#[test]
+fn a_surface_that_reads_as_it_is_is_left_alone() {
+    let surfaces = surfaces(61);
+    for at in scenery() {
         let ground = ground(&at);
         for style in [GlassStyle::Clear, GlassStyle::Prism] {
             let desk = desk(&ground, style, ToneChoice::Auto, "desktop");
             for surface in &surfaces {
-                let (before, look) = (by_average(&desk, surface), desk.look(surface));
-                let least = faintest_line(&at, desk.glass, surface, before);
+                let look = desk.look(surface);
+                let least = faintest_line(&at, desk.glass, surface, bare(&desk));
                 assert!(
-                    look == before || least < TEXT_CONTRAST,
-                    "{surface:?}: {before:?} to {look:?}, {least}"
+                    look == bare(&desk) || least < 1.0,
+                    "{surface:?}: {look:?}, {least}"
                 );
             }
         }
     }
 }
 
+/// A bright sign smaller than a twentieth of the line is a speck.
 #[test]
-fn plain_wallpapers_keep_the_look_their_average_gives() {
-    for (name, value) in [("bright", 255), ("black", 0), ("mid grey", 128)] {
-        let at: Pattern = Box::new(move |_, _| [value; 3]);
-        let ground = ground(&at);
-        for style in [GlassStyle::Clear, GlassStyle::Prism] {
-            let desk = desk(&ground, style, ToneChoice::Auto, "desktop");
-            for surface in &surfaces() {
-                assert_eq!(desk.look(surface), by_average(&desk, surface), "{name}");
-            }
-        }
-    }
+fn a_speck_needs_no_guard_and_a_stripe_does() {
+    let surface = Surface {
+        shows: Shows::Dock(Vec::new()),
+        area: DOCK,
+    };
+    let look = |wide: i32, high: i32| {
+        let at: Pattern = Box::new(move |x, y| {
+            let lit = x % 48 < wide && y % 16 < high;
+            if lit { LIGHT } else { DARK }
+        });
+        let desk = desk(&ground(&at), GlassStyle::Clear, ToneChoice::Dark, "desktop");
+        desk.look(&surface).guard
+    };
+    assert_eq!(look(0, 0), None);
+    assert_eq!(look(2, 4), None);
+    assert!(look(6, 16).is_some());
 }
 
 #[test]
@@ -214,11 +231,25 @@ fn frost_and_a_picture_read_small_go_by_the_average() {
         fine: None,
         ..ground.clone()
     };
+    let line = Rect {
+        left: 96,
+        top: 96,
+        right: 256,
+        bottom: 128,
+    };
+    let [dark, .., light] = ground.behind_line(line, false);
+    assert_eq!((dark, light), (DARK, LIGHT));
+    let [dark, .., light] = ground.behind_line(line, true);
+    assert!(light[0] - dark[0] < 40, "{dark:?} {light:?}");
+    assert_eq!(
+        unread.behind_line(line, false),
+        ground.behind_line(line, true)
+    );
+    // The style decides which.
     let frost = desk(&ground, GlassStyle::Frost, ToneChoice::Auto, "desktop");
-    let clear = desk(&unread, GlassStyle::Clear, ToneChoice::Auto, "desktop");
-    for surface in &surfaces() {
-        assert_eq!(frost.look(surface), by_average(&frost, surface));
-        assert_eq!(clear.look(surface), by_average(&clear, surface));
+    let small = desk(&unread, GlassStyle::Frost, ToneChoice::Auto, "desktop");
+    for surface in &surfaces(61) {
+        assert_eq!(frost.look(surface), small.look(surface));
     }
 }
 
@@ -262,27 +293,29 @@ fn a_line_is_judged_by_all_of_itself_and_nothing_beside_it() {
             right: 260,
             bottom,
         };
-        ground.ends_behind(line).unwrap_or_default()
+        ground.behind_line(line, false)
     };
-    assert_eq!(seen(386, 400), [DARK]);
-    assert_eq!(seen(402, 440), [LIGHT]);
-    // Its last 4 px reach in.
-    assert_eq!(seen(392, 406), [DARK, LIGHT]);
+    assert_eq!(seen(386, 400), [DARK; 4]);
+    assert_eq!(seen(402, 440), [LIGHT; 4]);
+    // Its last 3 px reach in.
+    assert_eq!(seen(390, 404), [DARK, DARK, DARK, LIGHT]);
     // Off the screen: the nearest there is.
-    assert_eq!(seen(-60, -40), [DARK]);
+    assert_eq!(seen(-60, -40), [DARK; 4]);
 }
 
 #[test]
-fn patches_cover_a_line_from_end_to_end() {
-    let starts = |looks| {
-        patches(looks)
-            .into_iter()
-            .map(|patch| (patch.start, patch.end))
+fn where_a_line_is_not_known_every_place_counts() {
+    assert_eq!(parts(0, 48, 48), [(0, 48)]);
+    assert_eq!(parts(10, 40, 48), [(10, 40)]);
+    assert_eq!(parts(0, 100, 48), [(0, 48), (48, 96), (52, 100)]);
+    // Light under one tile of a long dock.
+    let at: Pattern = Box::new(|x, _| if (900..948).contains(&x) { LIGHT } else { DARK });
+    let surface = Surface {
+        shows: Shows::Dock(vec![WidgetKind::Weather]),
+        area: DOCK,
     };
-    assert!(starts(0..4).eq([(0, 4)]));
-    assert!(starts(3..5).eq([(3, 5)]));
-    assert!(starts(10..17).eq([(10, 14), (13, 17)]));
-    assert!(starts(0..12).eq([(0, 4), (4, 8), (8, 12)]));
+    let desk = desk(&ground(&at), GlassStyle::Clear, ToneChoice::Dark, "desktop");
+    assert!(desk.look(&surface).guard.is_some());
 }
 
 #[test]
@@ -314,11 +347,11 @@ fn a_tiled_and_a_centred_picture_are_looked_at_where_they_are_shown() {
             right: left + 60,
             bottom: top + 14,
         };
-        ground.ends_behind(line).unwrap_or_default()
+        ground.behind_line(line, false)
     };
-    assert_eq!(seen(Fit::Tile, 420, 730), [LIGHT]);
-    assert_eq!(seen(Fit::Tile, 520, 730), [DARK]);
-    assert_eq!(seen(Fit::Center, 20, 20), [[90; 3]]);
-    assert_eq!(seen(Fit::Center, 880, 530), [LIGHT]);
-    assert_eq!(seen(Fit::Center, 980, 530), [DARK]);
+    assert_eq!(seen(Fit::Tile, 420, 730), [LIGHT; 4]);
+    assert_eq!(seen(Fit::Tile, 520, 730), [DARK; 4]);
+    assert_eq!(seen(Fit::Center, 20, 20), [[90; 3]; 4]);
+    assert_eq!(seen(Fit::Center, 880, 530), [LIGHT; 4]);
+    assert_eq!(seen(Fit::Center, 980, 530), [DARK; 4]);
 }

@@ -8,11 +8,11 @@
 //! What its texts are is `texts.rs`, taken from the widgets as they are
 //! drawn, so the faintest one decides and not only the main ink.
 //!
-//! That is judged by the wallpaper's average colour, a patch at a time. Fine
-//! stripes (blinds, a city's windows, big letters) average out to a grey the
-//! text reads on, and are still there behind it: Clear and Prism don't blur.
-//! So each line is then judged by the darkest and the lightest it stands on,
-//! and only where one can't be read there does the look change again.
+//! Each line of text is judged by itself, by how bright what it stands on is
+//! at screen size: the middle of it must give 4.5:1, and the 5th and the
+//! 95th percentile 3:1. So the dark and the light of fine stripes (blinds, a
+//! city's windows, big letters) both count on Clear and Prism, which don't
+//! blur, and a speck doesn't. A line that has that needs no guard.
 
 use std::ops::Range;
 use std::sync::{Arc, LazyLock};
@@ -119,6 +119,10 @@ fn in_scene(scene: &str, nths: &[usize]) -> Vec<Text> {
 /// there at most, in DIP: without a widget no other text is on the glass.
 const DOCK_M_DIP: i32 = 62;
 const TRAY_DIP: i32 = 420;
+/// Where a line's place isn't known (in the dock, on a widget never drawn
+/// yet) every box of this size counts as one, in DIP: a tile's width, and a
+/// caption's height.
+const LINE_DIP: (f64, f64) = (48.0, 16.0);
 
 impl Surface {
     /// Which text stands where: a line's texts, and its box on the screen.
@@ -134,12 +138,12 @@ impl Surface {
                 } else {
                     within.left
                 };
-                return vec![(self.shows.nths(), Rect { left, ..within })];
+                return self.anywhere(Rect { left, ..within }, scale);
             }
         };
         // Never drawn yet: any of its texts could be anywhere.
         let Some(known) = known else {
-            return vec![(self.shows.nths(), inset(area, scale))];
+            return self.anywhere(inset(area, scale), scale);
         };
         let at = |from: i32, grains: u8| from + whole(f64::from(grains) * GRAIN * scale);
         let boxed = known.iter().map(|(nth, [left, top, right, bottom])| {
@@ -153,6 +157,41 @@ impl Surface {
         });
         boxed.collect()
     }
+
+    /// Any of its texts, anywhere in `area`.
+    fn anywhere(&self, area: Rect, scale: f64) -> Vec<(Vec<usize>, Rect)> {
+        let nths = self.shows.nths();
+        let across = parts(area.left, area.right, whole(LINE_DIP.0 * scale));
+        let down = parts(area.top, area.bottom, whole(LINE_DIP.1 * scale));
+        down.iter()
+            .flat_map(|(top, bottom)| {
+                across.iter().map(|(left, right)| Rect {
+                    left: *left,
+                    top: *top,
+                    right: *right,
+                    bottom: *bottom,
+                })
+            })
+            .map(|line| (nths.clone(), line))
+            .collect()
+    }
+}
+
+/// `from` to `to` in parts of `step`, the last one flush with the end.
+fn parts(from: i32, to: i32, step: i32) -> Vec<(i32, i32)> {
+    let step = step.max(1);
+    let last = (to - step).max(from);
+    let mut starts = Vec::new();
+    let mut at = from;
+    while at < last {
+        starts.push(at);
+        at += step;
+    }
+    starts.push(last);
+    starts
+        .into_iter()
+        .map(|start| (start, (start + step).min(to)))
+        .collect()
 }
 
 /// `area` without its edge, where no text stands.
@@ -356,14 +395,23 @@ const CELL_DIP: f64 = 16.0;
 /// How far within a surface's edge no text stands, in DIP.
 const EDGE_DIP: f64 = 8.0;
 
-/// The size of the patches a line is judged by, in DIP: about a letter.
-const PATCH_DIP: f64 = 8.0;
-/// How many times a patch is looked at along each side: every 2 DIP, so a
-/// stripe as thick as a letter's own strokes shows.
-const LOOKS: u32 = 4;
-/// How many of a patch's looks are averaged to its darkest and its lightest:
-/// a speck that is smaller than that is not what a letter gets lost in.
-const END: usize = 4;
+/// How far apart the wallpaper is looked at behind a line, in DIP: a stripe
+/// as thick as a letter's own strokes shows.
+const LOOK_DIP: f64 = 2.0;
+/// The contrast a line needs at its dark and its light end, the 5th and the
+/// 95th percentile of what it stands on; beyond them is a speck. In the
+/// middle it is [`TEXT_CONTRAST`].
+const END_CONTRAST: f64 = 3.0;
+/// The percentiles that are looked at, a little beyond the 5th, the 50th and
+/// the 95th. A look is 2 DIP across, so a thin bright line is dimmer in it
+/// than on the screen; a line's box is known to 4 DIP; and where half of it
+/// is dark and half light, a hair decides which one is the middle.
+const SPOTS: [(usize, f64); 4] = [
+    (2, END_CONTRAST),
+    (42, TEXT_CONTRAST),
+    (58, TEXT_CONTRAST),
+    (98, END_CONTRAST),
+];
 
 /// How large to read a picture of `size` for [`Ground::new`]'s `fine`, where
 /// it is shown as `placement` says on a screen of `scale`: a pixel for each
@@ -371,7 +419,7 @@ const END: usize = 4;
 #[must_use]
 pub fn fine_size(placement: &Placement, scale: f64) -> (u32, u32) {
     let shown = shown_at(placement);
-    let step = PATCH_DIP * scale.max(0.5) / f64::from(LOOKS);
+    let step = LOOK_DIP * scale.max(0.5);
     let side = |length: f64, full: u32| {
         let looks = u32::try_from(whole((length / step).ceil())).unwrap_or(1);
         looks.clamp(1, full.clamp(1, MOST_FINE))
@@ -408,7 +456,7 @@ impl Ground {
         background: [u8; 3],
         scale: f64,
     ) -> Self {
-        let step = PATCH_DIP * scale.max(0.5) / f64::from(LOOKS);
+        let step = LOOK_DIP * scale.max(0.5);
         Self {
             grid: Grid::drawn(picture, placement, background, CELL_DIP * scale.max(0.5)),
             fine: fine.map(|fine| Arc::new(looks(fine, placement, background, step))),
@@ -417,46 +465,37 @@ impl Ground {
         }
     }
 
-    /// The colours behind `area` (physical pixels), each once.
-    #[must_use]
-    pub fn behind(&self, area: Rect) -> Vec<[u8; 3]> {
-        once(self.grid.under(self.monitor, inset(area, self.scale)))
-    }
-
-    /// The darkest and the lightest in each patch of `line`, each once. The
-    /// patches lie from its own corner, the last ones flush with its end:
-    /// all of it counts, and nothing beside it.
-    fn ends_behind(&self, line: Rect) -> Option<Vec<[u8; 3]>> {
-        let fine = self.fine.as_ref()?;
-        let across = patches(looks_in(
+    /// What `line` stands on at each of [`SPOTS`], `blurred` in cells.
+    fn behind_line(&self, line: Rect, blurred: bool) -> [[u8; 3]; SPOTS.len()] {
+        let grid = match &self.fine {
+            Some(fine) if !blurred => fine,
+            _ => &self.grid,
+        };
+        let monitor = self.monitor;
+        let across = looks_in(
             line.left,
             line.right,
-            self.monitor.left,
-            self.monitor.right,
-            fine.width,
-        ));
-        let down = patches(looks_in(
+            monitor.left,
+            monitor.right,
+            grid.width,
+        );
+        let down = looks_in(
             line.top,
             line.bottom,
-            self.monitor.top,
-            self.monitor.bottom,
-            fine.height,
-        ));
-        let mut both = Vec::new();
-        for rows in &down {
-            for columns in &across {
-                let mut seen: Vec<_> = rows
-                    .clone()
-                    .flat_map(|y| columns.clone().map(move |x| y * fine.width + x))
-                    .filter_map(|at| fine.rgb.get(usize::try_from(at).ok()?))
-                    .map(|seen| (luminance(seen.map(f64::from)), *seen))
-                    .collect();
-                seen.sort_unstable_by(|one, two| one.0.total_cmp(&two.0));
-                let end = END.min(seen.len());
-                both.extend([mean(&seen[..end]), mean(&seen[seen.len() - end..])]);
-            }
-        }
-        Some(once(both.into_iter()))
+            monitor.top,
+            monitor.bottom,
+            grid.height,
+        );
+        let mut seen: Vec<_> = down
+            .flat_map(|y| across.clone().map(move |x| y * grid.width + x))
+            .filter_map(|at| grid.rgb.get(usize::try_from(at).ok()?))
+            .map(|seen| (luminance(seen.map(f64::from)), *seen))
+            .collect();
+        seen.sort_unstable_by(|one, two| one.0.total_cmp(&two.0));
+        let Some(last) = seen.len().checked_sub(1) else {
+            return [[0; 3]; SPOTS.len()];
+        };
+        SPOTS.map(|(percent, _)| seen[(last * percent + 50) / 100].1)
     }
 }
 
@@ -477,17 +516,6 @@ fn looks_in(from: i32, to: i32, start: i32, end: i32, count: u32) -> Range<u32> 
     };
     let from = first(from).min(count.saturating_sub(1));
     from..first(to).max(from + 1)
-}
-
-/// `looks` in patches of [`LOOKS`].
-fn patches(looks: Range<u32>) -> Vec<Range<u32>> {
-    let last = looks.end.saturating_sub(LOOKS).max(looks.start);
-    let step = usize::try_from(LOOKS).unwrap_or(1);
-    (looks.start..last)
-        .step_by(step)
-        .chain([last])
-        .map(|from| from..(from + LOOKS).min(looks.end))
-        .collect()
 }
 
 /// What `placement.monitor` shows every `step` pixels.
@@ -547,14 +575,6 @@ fn looks(picture: Small<'_>, placement: &Placement, background: [u8; 3], step: f
     Grid { rgb, width, height }
 }
 
-fn mean(seen: &[(f64, [u8; 3])]) -> [u8; 3] {
-    let count = u32::try_from(seen.len()).unwrap_or(1).max(1);
-    [0, 1, 2].map(|at| {
-        let sum: u32 = seen.iter().map(|(_, colour)| u32::from(colour[at])).sum();
-        u8::try_from((sum + count / 2) / count).unwrap_or(u8::MAX)
-    })
-}
-
 /// What every look is worked out from beside the surface itself.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Desk {
@@ -567,10 +587,19 @@ pub struct Desk {
     pub scene: &'static str,
 }
 
-/// A line's texts, and the darkest and the lightest they stand on.
+/// A line's texts, and what they stand on at each of [`SPOTS`].
 struct Line {
     texts: Vec<Text>,
-    ends: Vec<[u8; 3]>,
+    on: [[u8; 3]; SPOTS.len()],
+}
+
+impl Line {
+    fn reads(&self, fill: [u8; 4], tone: Tone) -> bool {
+        self.on
+            .iter()
+            .zip(SPOTS)
+            .all(|(on, (_, needs))| least_contrast(fill, tone, *on, &self.texts) >= needs)
+    }
 }
 
 impl Desk {
@@ -583,48 +612,22 @@ impl Desk {
                 guard: None,
             };
         }
-        let cells = self.ground.as_ref().map(|at| at.behind(surface.area));
-        let cells = cells.filter(|cells| !cells.is_empty());
-        let cells = cells.unwrap_or_else(|| UNREAD.to_vec());
-        let texts = surface.shows.texts(self.scene);
-        let look = text_look(self.glass, self.tone, &cells, &texts);
-        let Some(lines) = self.lines(surface) else {
-            return look;
+        let Some(ground) = &self.ground else {
+            let texts = surface.shows.texts(self.scene);
+            return text_look(self.glass, self.tone, &UNREAD, &texts);
         };
-        let reads = |fill, tone| {
-            lines.iter().all(|Line { texts, ends }| {
-                let mut ends = ends.iter();
-                ends.all(|end| read_on(fill, tone, *end, texts))
+        let blurred = self.glass.style == GlassStyle::Frost;
+        let lines: Vec<_> = surface
+            .lines(ground.scale)
+            .into_iter()
+            .map(|(nths, line)| Line {
+                texts: in_scene(self.scene, &nths),
+                on: ground.behind_line(line, blurred),
             })
-        };
-        let fill = look.guard.map_or_else(
-            || fill_of(self.glass.style.fills(), look.tone),
-            |percent| guard_at(look.tone, percent),
-        );
-        if reads(fill, look.tone) {
-            return look;
-        }
+            .collect();
         first_that_reads(self.glass, self.tone, |fill, tone| {
-            reads(fill, tone) && cells.iter().all(|cell| read_on(fill, tone, *cell, &texts))
+            lines.iter().all(|line| line.reads(fill, tone))
         })
-    }
-
-    /// Each line of `surface`. `None` where what is behind them isn't known,
-    /// or not what shows: Frost has the wallpaper blurred.
-    fn lines(&self, surface: &Surface) -> Option<Vec<Line>> {
-        if !matches!(self.glass.style, GlassStyle::Clear | GlassStyle::Prism) {
-            return None;
-        }
-        let ground = self.ground.as_ref()?;
-        let lines = surface.lines(ground.scale).into_iter();
-        lines
-            .map(|(nths, area)| {
-                Some(Line {
-                    texts: in_scene(self.scene, &nths),
-                    ends: ground.ends_behind(area)?,
-                })
-            })
-            .collect()
     }
 }
 

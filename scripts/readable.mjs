@@ -120,13 +120,13 @@ const PAGE = { light: [251, 250, 247], dark: [14, 16, 20] };
 /** What can be under a widget's text: the glass over any grey and some colours. */
 const BASES = [...Array.from({ length: 18 }, (_, at) => Array(3).fill(at * 15)), [90, 150, 220], [200, 60, 40], [40, 120, 60], [230, 200, 60]];
 
-/** Whether `one` is at least as hard to read as `other`, wherever either is hard. */
+/** Whether `one` is at least as hard to read as `other`, wherever that is hard. */
 function covers(one, other) {
   return one.every((text, scene) =>
     TONES.every((tone) => BASES.every((base) => {
       const a = contrast(text[tone], base);
       const b = contrast(other[scene][tone], base);
-      return a <= b + 0.005 || a >= 7;
+      return a <= b + 0.005 || b >= 7;
     })),
   );
 }
@@ -139,26 +139,7 @@ const ease = (text) => sum(text.flatMap((scene) => TONES.flatMap((tone) => BASES
 const GRAIN = 4;
 const snapped = ({ x, y, width, height }) => [Math.max(0, Math.floor(x / GRAIN)), Math.max(0, Math.floor(y / GRAIN)), Math.ceil((x + width) / GRAIN), Math.ceil((y + height) / GRAIN)];
 
-/** The fewest boxes that hold the same: none within another, and two that make up one box as that one. */
-function joined(boxes) {
-  const list = [...boxes];
-  for (let one = 0; one < list.length; one += 1) {
-    for (let two = 0; two < list.length; two += 1) {
-      if (one === two) continue;
-      const [a, b] = [list[one], list[two]];
-      const both = [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])];
-      const inside = a[0] >= b[0] && a[1] >= b[1] && a[2] <= b[2] && a[3] <= b[3];
-      const row = a[1] === b[1] && a[3] === b[3] && a[0] <= b[2] && b[0] <= a[2];
-      const column = a[0] === b[0] && a[2] === b[2] && a[1] <= b[3] && b[1] <= a[3];
-      if (!inside && !row && !column) continue;
-      list[two] = both;
-      list.splice(one, 1);
-      one = -1;
-      break;
-    }
-  }
-  return list.sort((a, b) => a[1] - b[1] || a[0] - b[0] || a[3] - b[3] || a[2] - b[2]);
-}
+const inOrder = (boxes) => [...boxes].sort((a, b) => a[1] - b[1] || a[0] - b[0] || a[3] - b[3] || a[2] - b[2]);
 
 function written(texts, sets, lines) {
   const rgba = (c) => `[${c.join(", ")}]`;
@@ -276,8 +257,7 @@ try {
       const id = JSON.stringify(plain(text));
       if (!found.has(id)) found.set(id, { face, nth, words: text.words, kind, place, pictured: text.pictured });
       if (!has.get(key).has(id)) has.get(key).set(id, new Map());
-      const box = snapped(text.at);
-      has.get(key).get(id).set(box.join(), box);
+      for (const box of text.at.map(snapped)) has.get(key).get(id).set(box.join(), box);
     });
   });
   const ids = [...found.keys()];
@@ -329,7 +309,7 @@ try {
       if (TONES.every((tone) => inScenes.get(id).every((text) => text[tone].ground[3] === 255))) continue;
       boxes.set(like.get(id), [...(boxes.get(like.get(id)) ?? []), ...at.values()]);
     }
-    return [key, [...boxes].sort(([a], [b]) => a - b).flatMap(([nth, list]) => joined(list).map((box) => [nth, box]))];
+    return [key, [...boxes].sort(([a], [b]) => a - b).flatMap(([nth, list]) => inOrder(new Map(list.map((box) => [box.join(), box])).values()).map((box) => [nth, box]))];
   }));
   const source = written(used.map((id) => inScenes.get(id)), new Map([...kept].map(([key, list]) => [key, list.map((id) => used.indexOf(id)).sort((a, b) => a - b)])), lines);
   if (process.argv.includes("--write")) writeFileSync(FILE, source);
