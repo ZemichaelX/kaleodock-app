@@ -521,6 +521,10 @@ fn start_notifications(app: &tauri::AppHandle) {
                     Ok(())
                 }
                 Told::Widget => crate::ipc::notifications_changed(app),
+                // The tray's bell shows it, and an open list asks again.
+                Told::Bell(bell) => {
+                    tauri_specta::Event::emit(&crate::ipc::NotificationBell(bell.into()), app)
+                }
                 Told::Action {
                     source: kaleo_core::notifications::Source::Trial,
                     action,
@@ -538,8 +542,8 @@ fn start_notifications(app: &tauri::AppHandle) {
                     crate::moments::button(&action);
                     Ok(())
                 }
-                // The bell and the list have no window yet.
-                Told::Bell(_) | Told::Action { .. } => Ok(()),
+                // Any other button: whoever posted it hears of it, nobody yet.
+                Told::Action { .. } => Ok(()),
             };
             if let Err(err) = sent {
                 tracing::warn!(%err, "notifications: a page was not told");

@@ -99,6 +99,22 @@ pub enum Verdict {
     /// The last Windows key's release after a shortcut: press and release
     /// [`MASK_KEY`], then pass it on.
     MaskThenPass,
+    /// The last Windows key's release with no other key pressed since it
+    /// went down: Windows opens Start. Passed on; a hidden dock comes in,
+    /// as the taskbar does.
+    PassAlone,
+}
+
+/// What else happened while a Windows key was down.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum Since {
+    /// Nothing: its release opens Start.
+    #[default]
+    Alone,
+    /// Another key went down, which isn't ours.
+    Other,
+    /// A shortcut was taken: the release must be masked.
+    Shortcut,
 }
 
 /// What the hook has seen of the keyboard.
@@ -106,8 +122,8 @@ pub enum Verdict {
 pub struct Keys {
     left_win: bool,
     right_win: bool,
-    /// A shortcut was taken since a Windows key went down.
-    used: bool,
+    /// What else happened since a Windows key went down.
+    since: Since,
     /// The keys taken and not yet released, one bit per key ([`bit`]).
     taken: u16,
 }
@@ -119,6 +135,10 @@ impl Keys {
     pub fn key(&mut self, vk: u32, up: bool, held: impl FnOnce() -> Held) -> Verdict {
         if vk == VK_LWIN || vk == VK_RWIN {
             return self.win_key(vk == VK_LWIN, up, held);
+        }
+        if !up && self.win_down() && self.since == Since::Alone {
+            // Win+E, Win+Shift+S and the rest: Windows opens no Start.
+            self.since = Since::Other;
         }
         let Some(bit) = bit(vk) else {
             return Verdict::Pass;
@@ -150,7 +170,7 @@ impl Keys {
             return Verdict::Pass;
         };
         self.taken |= bit;
-        self.used = true;
+        self.since = Since::Shortcut;
         Verdict::Take(shortcut)
     }
 
@@ -159,7 +179,7 @@ impl Keys {
     /// key is still down.
     #[must_use]
     pub fn needs_mask(self) -> bool {
-        self.used && self.win_down()
+        self.since == Since::Shortcut && self.win_down()
     }
 
     fn win_down(self) -> bool {
@@ -177,14 +197,14 @@ impl Keys {
                 return Verdict::Pass;
             }
             self.taken = 0;
-            return if std::mem::take(&mut self.used) {
-                Verdict::MaskThenPass
-            } else {
-                Verdict::Pass
+            return match std::mem::take(&mut self.since) {
+                Since::Shortcut => Verdict::MaskThenPass,
+                Since::Alone => Verdict::PassAlone,
+                Since::Other => Verdict::Pass,
             };
         }
         if !self.win_down() {
-            self.used = false;
+            self.since = Since::Alone;
             self.taken = 0;
         } else if !held().win {
             // Seen down, but Windows has it up: its release went to a
@@ -354,6 +374,40 @@ mod tests {
         Verdict::Take(Shortcut::App { slot, how })
     }
 
+    /// The Windows key alone opens Start; with anything else in between
+    /// it opens nothing, and a hidden dock stays hidden.
+    #[test]
+    fn the_windows_key_alone_is_told() {
+        let win = WIN;
+        let mut keys = Keys::default();
+        assert_eq!(down(&mut keys, VK_LWIN, win), Verdict::Pass);
+        // Held down, it repeats: still alone.
+        assert_eq!(down(&mut keys, VK_LWIN, win), Verdict::Pass);
+        assert_eq!(up(&mut keys, VK_LWIN), Verdict::PassAlone);
+
+        // Win+E: Windows opens Explorer, not Start.
+        assert_eq!(down(&mut keys, VK_RWIN, win), Verdict::Pass);
+        assert_eq!(down(&mut keys, 0x45, win), Verdict::Pass);
+        assert_eq!(up(&mut keys, 0x45), Verdict::Pass);
+        assert_eq!(up(&mut keys, VK_RWIN), Verdict::Pass);
+
+        // A shortcut of ours: masked, as before.
+        assert_eq!(down(&mut keys, VK_LWIN, win), Verdict::Pass);
+        assert_eq!(down(&mut keys, VK_T, win), Verdict::Take(Shortcut::Apps));
+        assert_eq!(up(&mut keys, VK_T), Verdict::Swallow);
+        assert_eq!(up(&mut keys, VK_LWIN), Verdict::MaskThenPass);
+
+        // Both Windows keys: told once, when the last comes up.
+        assert_eq!(down(&mut keys, VK_LWIN, win), Verdict::Pass);
+        assert_eq!(down(&mut keys, VK_RWIN, win), Verdict::Pass);
+        assert_eq!(up(&mut keys, VK_LWIN), Verdict::Pass);
+        assert_eq!(up(&mut keys, VK_RWIN), Verdict::PassAlone);
+
+        // A key pressed before the Windows key doesn't count.
+        assert_eq!(down(&mut keys, 0x45, Held::default()), Verdict::Pass);
+        assert_eq!(down(&mut keys, VK_LWIN, win), Verdict::Pass);
+        assert_eq!(up(&mut keys, VK_LWIN), Verdict::PassAlone);
+    }
     #[test]
     fn win_and_a_number_is_taken_and_start_is_masked() {
         let mut keys = Keys::default();
@@ -367,10 +421,11 @@ mod tests {
     #[test]
     fn a_plain_windows_key_press_still_opens_start() {
         let mut keys = Keys::default();
+        // Passed on, and told: Start opens.
         assert_eq!(down(&mut keys, VK_LWIN, WIN), Verdict::Pass);
-        assert_eq!(up(&mut keys, VK_LWIN), Verdict::Pass);
+        assert_eq!(up(&mut keys, VK_LWIN), Verdict::PassAlone);
         assert_eq!(down(&mut keys, VK_RWIN, WIN), Verdict::Pass);
-        assert_eq!(up(&mut keys, VK_RWIN), Verdict::Pass);
+        assert_eq!(up(&mut keys, VK_RWIN), Verdict::PassAlone);
     }
 
     #[test]
@@ -519,8 +574,8 @@ mod tests {
         down(&mut keys, VK_2, WIN);
         // Windows says it is up when it goes down again: a new press.
         assert_eq!(down(&mut keys, VK_LWIN, Held::default()), Verdict::Pass);
-        // No shortcut since, so Start opens as usual.
-        assert_eq!(up(&mut keys, VK_LWIN), Verdict::Pass);
+        // Nothing since, so Start opens as usual.
+        assert_eq!(up(&mut keys, VK_LWIN), Verdict::PassAlone);
     }
 
     #[test]

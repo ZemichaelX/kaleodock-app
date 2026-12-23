@@ -1473,6 +1473,11 @@ wrong (the token is good by the site's `Date`, not by this PC's clock); the
 key is on 3 other PCs, with the key field and Try again (KD-039); the license
 can't be saved; this PC was taken off the key; the license can't be read. No price is shown anywhere in
 the app (KD-044).
+A typed key also has its own words for a refund, and for a site that
+answered but couldn't say (429, 503, any other error): "busy", never "can't
+reach" (KD-099). A Wi-Fi login page in the site's place still counts as not
+reached. With neither file readable, nothing in the app counts trial days,
+says the trial is over or shows the trial's reminder (KD-102).
 
 **What ends a saved key.** The site's `revoked`, `invalid_key`, or
 `not_activated` on a check: this PC was taken off the key, so the user types

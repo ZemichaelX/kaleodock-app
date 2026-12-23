@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-notifications-clear-all"
+description = "Enables the notifications_clear_all command without any pre-configured scope."
+commands.allow = ["notifications_clear_all"]
+
+[[permission]]
+identifier = "deny-notifications-clear-all"
+description = "Denies the notifications_clear_all command without any pre-configured scope."
+commands.deny = ["notifications_clear_all"]
