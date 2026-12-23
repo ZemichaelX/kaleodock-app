@@ -1696,8 +1696,10 @@
   gap: 4px;
 }
 
+/* Clipped at its sides only: the display styles' box ends at the baseline,
+   and the tails of g, p and y hang below it. */
 .kd-np-title {
-  overflow: hidden;
+  overflow-x: clip;
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--kd-ink-primary);
