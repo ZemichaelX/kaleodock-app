@@ -97,6 +97,7 @@ pub enum WidgetKind {
     Ruler,
     ReferenceImage,
     ExportProgress,
+    MicLevel,
     // Online widgets (lane 3, `online::kinds`).
     GithubStreak,
     GithubPulls,
@@ -217,23 +218,30 @@ impl WidgetKind {
             Self::Ruler => "Ruler",
             Self::ReferenceImage => "Reference image",
             Self::ExportProgress => "Export progress",
+            Self::MicLevel => "Mic level",
             _ => crate::online::kinds::name(self),
         }
     }
 
     /// Whether the kind has a dock tile (Figma's Size=Dock) yet, so its
-    /// menu offers "Pin to dock". Step 7 brings the core set's live
-    /// readings; the clock and battery are already the tray's.
+    /// menu offers "Pin to dock".
     #[must_use]
     pub const fn docks(self) -> bool {
         crate::online::kinds::docks(self)
             || matches!(
                 self,
-                Self::Memory
+                Self::Date
+                    | Self::AnalogClock
+                    | Self::WeekNumber
+                    | Self::Memory
                     | Self::Cpu
+                    | Self::Battery
+                    | Self::KeepAwake
                     | Self::Stopwatch
+                    | Self::RecycleBin
                     | Self::NowPlaying
                     | Self::Focus
+                    | Self::NextEvent
                     | Self::Weather
                     | Self::Timer
                     | Self::WorldClock
@@ -304,6 +312,7 @@ impl WidgetKind {
                     | Self::Ruler
                     | Self::ReferenceImage
                     | Self::ExportProgress
+                    | Self::MicLevel
             )
     }
 
@@ -326,7 +335,7 @@ impl WidgetKind {
     }
 
     /// Every kind, in the order menus list them.
-    pub const ALL: [Self; 107] = [
+    pub const ALL: [Self; 108] = [
         Self::Date,
         Self::AnalogClock,
         Self::WeekNumber,
@@ -434,6 +443,7 @@ impl WidgetKind {
         Self::Ruler,
         Self::ReferenceImage,
         Self::ExportProgress,
+        Self::MicLevel,
     ];
 }
 
@@ -1104,12 +1114,10 @@ mod tests {
         let area = (1920, 1032);
         let mut layout = WidgetLayout::default();
         let weather = layout.add(WidgetKind::Weather, WidgetSize::M, area).id();
-        let date = layout.add(WidgetKind::Date, WidgetSize::S, area).id();
         let cpu = layout.add(WidgetKind::Cpu, WidgetSize::S, area).id();
         assert!(layout.pin(cpu));
         assert!(layout.pin(weather));
         assert!(!layout.pin(weather), "already there");
-        assert!(!layout.pin(date), "Date has no dock tile yet");
         assert!(!layout.pin(99), "no such widget");
         assert_eq!(layout.dock, vec![cpu, weather]);
         assert!(layout.unpin(cpu));
@@ -1135,12 +1143,18 @@ mod tests {
     }
 
     #[test]
-    fn tidying_drops_unknown_twice_and_tileless_entries() {
+    fn every_kind_has_a_dock_tile() {
+        for kind in WidgetKind::ALL {
+            assert!(kind.docks(), "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn tidying_drops_unknown_and_twice_listed_entries() {
         let mut layout = WidgetLayout::default();
         let area = (1920, 1032);
         let focus = layout.add(WidgetKind::Focus, WidgetSize::S, area).id();
-        let date = layout.add(WidgetKind::Date, WidgetSize::S, area).id();
-        layout.dock = vec![focus, 42, date, focus];
+        layout.dock = vec![focus, 42, focus];
         assert!(layout.tidy());
         assert_eq!(layout.dock, vec![focus]);
         assert!(!layout.tidy());

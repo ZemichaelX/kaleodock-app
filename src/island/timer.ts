@@ -4,9 +4,11 @@ import {
   length,
   ROUNDS,
   running,
-  runningTimer,
+  runningEntry as runningFocusEntry,
+  wholeOf,
   type Focus,
 } from "../widgets/focus";
+import type { SessionEnded } from "../notifications/types";
 import {
   DONE_MS,
   loadQuick,
@@ -30,8 +32,10 @@ import {
 // in as `FocusTimers`, through `IslandControls.timers`: lane 2's own typed
 // functions, handed over by the app (asked of lane 2 in
 // docs/island-hover.md). Without them the Island shows the running Focus
-// timer through lane 2's `runningTimer`, as part 1 does, and cannot act on
-// it. The quick timer is the Island's own and needs nothing.
+// timer through lane 2's `runningEntry`, and cannot act on it. Either way
+// the timer is named by its widget ("focus:4"), the one name its end is
+// told under, by the Island and by the widget alike (KD-051). The quick
+// timer is the Island's own and needs nothing.
 
 /** One Focus widget's timer, as lane 2 gives it. */
 export interface FocusEntry {
@@ -61,6 +65,24 @@ export interface IslandTimer {
   running: boolean;
   /** "of 25 min, round 2", "of 10 min". */
   caption: string;
+  /** What it is: the quick timer, a Focus round or a break. */
+  kind: SessionEnded["kind"];
+  /** When it runs out (ms since 1970); null while paused. */
+  endsAt: number | null;
+  /** How long it runs for, in minutes, with any minutes added. */
+  minutes: number;
+}
+
+/**
+ * The timer that ran out between two looks: `was` ran, its time is up at
+ * `now`, and what runs now is not it. A timer that was paused, skipped,
+ * reset or given more time has not run out: its end is not behind `now`,
+ * or it is still the one running.
+ */
+export function endedSession(was: IslandTimer | null, running: IslandTimer | null, now: number): SessionEnded | null {
+  if (was?.endsAt == null || was.endsAt > now) return null;
+  if (running?.key === was.key && running.kind === was.kind && running.endsAt === was.endsAt) return null;
+  return { kind: was.kind, key: was.key, minutes: was.minutes, endedAt: was.endsAt };
 }
 
 /** "of 25 min, round 2" (Figma 728:113182); a break says which. */
@@ -78,8 +100,14 @@ export function isTimerKey(key: string | null): boolean {
   return key === QUICK_KEY || isFocusKey(key);
 }
 
-/** The key of the running Focus timer lane 2's `runningTimer` gives: it names no widget. */
-const UNNAMED = "focus";
+/**
+ * The name of Focus widget `id`'s timer: what the Island shows it under,
+ * and what its end is told under. The Focus widget tells the same end by
+ * the same name, so the core posts one toast for it.
+ */
+export function focusKey(id: number): string {
+  return `focus:${String(id)}`;
+}
 
 /** The Focus widget a timer's key names, or null for another timer. */
 function focusId(key: string): number | null {
@@ -93,17 +121,16 @@ function focusView(key: string, focus: Focus, now: number): IslandTimer {
     left: left(focus, now),
     running: running(focus),
     caption: timerCaption(focus),
+    kind: focus.phase,
+    endsAt: focus.since === null ? null : focus.since + focus.left,
+    minutes: Math.max(1, Math.round(wholeOf(focus) / 60_000)),
   };
 }
 
-/** The running Focus timer: lane 2's entry when the timers are given, else the one `runningTimer` knows. */
+/** The running Focus timer, named by its widget: from the timers when they are given, else from lane 2's own read. */
 function runningFocus(timers: FocusTimers | undefined, now: number): IslandTimer | null {
-  if (timers) {
-    const found = timers.runningEntry(now);
-    return found ? focusView(`focus:${String(found.id)}`, found.focus, now) : null;
-  }
-  const focus = runningTimer(now);
-  return focus ? focusView(UNNAMED, focus, now) : null;
+  const found = timers ? timers.runningEntry(now) : runningFocusEntry(now);
+  return found ? focusView(focusKey(found.id), found.focus, now) : null;
 }
 
 /** The quick timer, unless it has ended: one that has is "Timer done", not a timer. */
@@ -115,6 +142,9 @@ function quickView(now: number): IslandTimer | null {
     left: quickLeft(quick, now),
     running: quickRunning(quick),
     caption: `of ${String(quick.minutes)} min`,
+    kind: "timer",
+    endsAt: quick.since === null ? null : quick.since + quick.left,
+    minutes: quick.minutes,
   };
 }
 

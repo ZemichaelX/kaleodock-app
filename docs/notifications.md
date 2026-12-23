@@ -2,6 +2,17 @@
 
 Lane 4. Design: Figma "Notification list" 463:27651 (Default, Do not disturb, Empty, Access off), "Toast" 463:27394 (Kind=Kaleo), "Tray notifications" 463:27308. Decision: docs/decisions.md, "Notifications in v1" (owner, 2026-12-17). Research: docs/research-system-features.md, section 3.
 
+## The toast's tone (KD-070)
+
+The toast lies over other programs' windows, not over the wallpaper, so the dock's tone is not its own. Over a light window with a dark wallpaper it used to keep the dock's Dark tone: pale words on pale glass, and an alarm's Stop and Snooze could not be read.
+
+It now picks its tone from what is behind it, the way the Island does:
+
+- Before the window shows, the screen is read where the toast's box will be (the window is hidden, so nothing of the toast is in it). The page is told the look (`ToastLook`), draws it, and answers `toast_look_drawn`; only then does the window show. A page that is slow is not waited for longer than 300 ms. So the toast never shows in one tone and turns to another.
+- While it shows, the window under it is followed. When that changes, a strip beside the box that the toast does not cover is read again, and the toast turns without being hidden.
+- With transparency effects off the toast is solid and takes the dock's tone, as every popup does.
+- Measured in Chromium on an alarm's and a timer's toast, every line and both buttons: as found, 1.2:1 to 1.4:1 over a white window with the dock Dark; told its look, 12.3:1 at the least, over white, light grey, dark grey and black windows, whichever tone the dock has. On Windows the design job's toast case measures the same on screen (`Test-ToastTone`), which has not run yet.
+
 ## What v1 does
 
 - **The bell's list** reads Windows' notifications **when it opens**, and only with the user's notification access on. Kaleo never changes that switch and never asks for it.
@@ -78,7 +89,7 @@ The list's Do not disturb switch uses the existing `set_quiet`. When Do Not Dist
 Design: Figma "Toast" 463:27394, Kind=Kaleo (the one with two buttons). There is no Alarm frame in the file; an alarm's toast uses Kind=Kaleo as it is.
 
 - **Where.** At the dock's end, 12 from it: over a dock across the bottom, under one across the top, beside one down a side, at its lower end. Never off the screen.
-- **The window** (`src-tauri/src/notifications.rs`, `window`) is made once the dock is placed and stays warm and hidden. The page (`src/notifications/ToastWindow.tsx`, `?view=toast`) draws the toast and says where its box is; the window is put so that box lands at the dock's end, and shows only while something is drawn and no full-screen app is in front.
+- **The window** (`src-tauri/src/notifications.rs`, `window`) is not made at start: a web view kept hidden since start cost about 7 MB that most sessions never use. It is made for the first toast, and ahead of one when an alarm is about to ring: within two minutes of it the rings' thread says so (`notifications::expect`), so an alarm's toast is never late and an alarm set for tomorrow costs nothing today. A timer or a break reminder only sounds and shows no toast, so neither makes the window. Once made it stays, hidden until a toast is drawn. The app logs how long a toast took from being asked for to its window on screen, and whether the window had to be made for it (`toast: shown ms=… window_made_for_it=…`). The page (`src/notifications/ToastWindow.tsx`, `?view=toast`) draws the toast and says where its box is; the window is put so that box lands at the dock's end, and shows only while something is drawn and no full-screen app is in front.
 - **It never takes the pointer.** The window is larger than the toast (the shadow needs room), so it is click-through for good, and a sensor of its own, cut to the toast's rounded box, takes the pointer there and tells the page (docs/island-hover.md has the design). A click beside the toast reaches what is under it. The page marks the button under the pointer and presses it on a press and release that both land on it (`src/notifications/pointer.ts`).
 - **It never takes the keyboard**, unless the user sends it there. While a toast shows, the dock's shortcut (Win+Alt+D) goes to the toast first: its window takes the keyboard, the page puts it on the toast's first button, Tab moves between them, and Esc gives the keyboard back to the app that had it. Pressed again, the shortcut goes on to the dock. With no toast it is the dock's, as before. The rule is `kaleo_core::notifications::ToastKeys::takes_shortcut` (with a test); `shortcut.rs` calls it.
 - **Screen readers.** An alarm that rings is announced at once (`role="alert"`); every other toast when the reader is next idle (`role="status"`). The sensor's window hands UI Automation the toast's own content, as the Island's does.
@@ -192,6 +203,21 @@ Nothing shows in the app until these are placed:
 | The dock's grant | `capabilities/dock.json` | `notifications_widget` for the tile; the flyout's window if it is another one. |
 | `pnpm kitset` | after the dock imports `NotificationsTile` | The bell is in the later icon set today; the dock is start-up code. |
 | Sample data for the preview, and the tests that list every kind | lane 2's | |
+
+## A toast when a timer or a Focus session runs out
+
+- **What gets one**: the Island's quick timer, a Focus round, and a break, when it runs out by itself. Not one the user paused, skipped, reset or gave more time.
+- **The words** are the core's (`session_words`), so they are in one place: "Timer done" and "4 min timer."; "Focus round done" and "25 min of focus. Time for a break."; "Break over" and "5 min break. The next round starts when you press Start."
+- **One toast for one end.** The page that sees a timer run out tells the core (`session_ended`): what it was, its key ("quick", "focus:4"), how long it ran and when it ended. The Island and a Focus widget both watch a Focus timer, so the same end can be told twice; the core posts it once (same key, end times within 2 s).
+- **Not late.** An end told more than a minute after it happened gets no toast: the page was hidden or the PC asleep, and "Timer done" a while later is not news. The widget and the Island still show it.
+- **Who tells**: the Island, for every timer it shows (`endedSession` in `src/island/timer.ts`). Its page is always there, also while the desktop's widgets are covered and their clocks stand still, so the toast comes on time. Each look at the timers is held against the look before it. The Focus widget may tell the same end with the same call (lane 2), which covers a PC where the Island is off.
+- **Do Not Disturb**: it waits in the bell's list without a toast, as every Kaleo notification does except an alarm that rings.
+- **The Island's own "Timer done"** line still shows for its ten seconds. It is not a notification (notifications never use the Island); the toast is what stays in the bell's list.
+- **Logs**: the kind and the minutes, nothing a user typed. `notifications: a session ran out; its toast is posted kind=… minutes=…`.
+
+For another lane's page: `core.sessionEnded({ kind, key, minutes, endedAt })`, the `SessionEnded` type in `src/notifications/types.ts`, over the `session_ended` command (granted to the Island's and the widgets' windows).
+
+For a toast from Rust with one button (the trial's reminder): `notifications::post(Source::Trial, title, line, vec![Action { label, id }])`. The press comes back through `Told::Action { source, id, action }` in `app.rs`.
 
 ## Decisions
 

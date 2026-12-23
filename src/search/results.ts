@@ -9,12 +9,23 @@ import type {
   SearchWindowHit,
 } from "../ipc/core";
 import type { IconName } from "../design/icons";
+import type { Command, CommandKey, CommandState } from "../widgets/local/commands";
 
-/** One row of the results: an app, a window or a calculation. */
+/** One of Kaleo's commands (the Commands widget's list) and how it stands. */
+export interface Found {
+  command: Command;
+  state: CommandState;
+}
+
+/** One row of the results: an app, a window, a command or a calculation. */
 export type Item =
   | { kind: "calc"; id: string; calc: SearchCalc }
   | { kind: "app"; id: string; app: SearchApp }
-  | { kind: "window"; id: string; hit: SearchWindowHit };
+  | { kind: "window"; id: string; hit: SearchWindowHit }
+  | { kind: "command"; id: string; found: Found };
+
+/** What Enter on a row, or an action beside it, does. */
+export type Choice = SearchChoice | { kind: "command"; key: CommandKey };
 
 export interface Group {
   label: string;
@@ -38,6 +49,22 @@ const windowItem = (hit: SearchWindowHit): Item => ({
   hit,
 });
 
+const commandItem = (found: Found): Item => ({
+  kind: "command",
+  id: `command:${found.command.key}`,
+  found,
+});
+/** What undoes a command that is on, for its button and the line below. */
+function undoOf({ key, name }: Command): { label: string; hint: string } {
+  if (key === "mic" || key === "sound")
+    return { label: `Un${name.toLowerCase()}`, hint: "Enter unmutes it." };
+  if (key === "focus") return { label: "End focus", hint: "Enter ends it." };
+  return { label: "Turn off", hint: "Enter turns it off." };
+}
+
+/** Commands a query shows at most. */
+export const MAX_COMMANDS = 4;
+
 /** The rows in order, as the arrow keys go through them. */
 export function itemsOf(view: View): Item[] {
   if (view.kind === "pinned") return view.items;
@@ -49,10 +76,16 @@ export function itemsOf(view: View): Item[] {
 /**
  * The view for `results`: with no query the pinned apps (or with `all`
  * every app A to Z); else "Best match" (a calculation first, then the
- * best app, then the best window), then the other apps and the windows
- * found by their title; "No results" when nothing is found.
+ * best app, then a command, then the best window), then the other apps,
+ * the commands and the windows found by their title; "No results" when
+ * nothing is found. A command whose name starts with the query goes
+ * before an app whose name doesn't ("lock" is Lock PC, not Clock).
  */
-export function viewOf(results: SearchResults, all: boolean): View {
+export function viewOf(
+  results: SearchResults,
+  all: boolean,
+  found: readonly Found[] = [],
+): View {
   if (results.query.trim() === "") {
     const items = results.apps.map(appItem);
     return all
@@ -64,10 +97,24 @@ export function viewOf(results: SearchResults, all: boolean): View {
   const calc: Item[] = results.calc
     ? [{ kind: "calc", id: "calc", calc: results.calc }]
     : [];
-  const best = calc[0] ?? apps.shift() ?? windows.shift();
+  const commands = found.slice(0, MAX_COMMANDS).map(commandItem);
+  const starts = (name: string | undefined) =>
+    name
+      ?.toLocaleLowerCase()
+      .startsWith(results.query.trim().toLocaleLowerCase()) === true;
+  const named =
+    starts(found[0]?.command.name) && !starts(results.apps[0]?.name);
+  const best =
+    calc[0] ??
+    (named ? commands.shift() : undefined) ??
+    apps.shift() ??
+    commands.shift() ??
+    windows.shift();
   if (!best) return { kind: "none", query: results.query.trim() };
   const groups: Group[] = [{ label: "Best match", items: [best] }];
   if (apps.length > 0) groups.push({ label: "Apps", items: apps });
+  if (commands.length > 0)
+    groups.push({ label: "Commands", items: commands });
   if (windows.length > 0) groups.push({ label: "Windows", items: windows });
   return { kind: "results", groups, all: false };
 }
@@ -89,6 +136,15 @@ export function linesOf(item: Item): { title: string; detail: string } {
         title: item.hit.window.title || item.hit.app,
         detail: `${item.hit.app} window`,
       };
+    case "command": {
+      const { command, state } = item.found;
+      return {
+        title: command.name,
+        detail: state.asks
+          ? "Enter again to do it"
+          : (state.said ?? (state.on ? "Command, on" : "Command")),
+      };
+    }
   }
 }
 
@@ -103,7 +159,7 @@ export function labelOf(item: Item): string {
 }
 
 /** What Enter on the row does. */
-export function primaryOf(item: Item): SearchChoice {
+export function primaryOf(item: Item): Choice {
   switch (item.kind) {
     case "calc":
       return { kind: "copy", text: item.calc.copy };
@@ -111,6 +167,8 @@ export function primaryOf(item: Item): SearchChoice {
       return { kind: "open", id: item.app.id };
     case "window":
       return { kind: "window", id: item.hit.window.id };
+    case "command":
+      return { kind: "command", key: item.found.command.key };
   }
 }
 
@@ -119,7 +177,7 @@ export interface Action {
   id: string;
   label: string;
   icon: IconName;
-  choice: SearchChoice;
+  choice: Choice;
   /** The accent button: what Enter does. */
   primary: boolean;
 }
@@ -143,6 +201,22 @@ export function actionsOf(item: Item): Action[] {
         id: "switch",
         label: "Switch to this window",
         icon: "arrow-right",
+        choice: primaryOf(item),
+        primary: true,
+      },
+    ];
+  }
+  if (item.kind === "command") {
+    const { command, state } = item.found;
+    return [
+      {
+        id: "command",
+        label: state.asks
+          ? "Empty it for good"
+          : state.on
+            ? undoOf(command).label
+            : command.name,
+        icon: command.icon,
         choice: primaryOf(item),
         primary: true,
       },
@@ -194,6 +268,13 @@ export function hintOf(item: Item | undefined): string {
   if (!item) return "Up and Down move. Enter opens.";
   if (item.kind === "calc") return "Enter copies the result.";
   if (item.kind === "window") return "Enter switches to this window.";
+  if (item.kind === "command") {
+    const { command, state } = item.found;
+    if (state.asks) return "This can’t be undone. Enter empties the bin.";
+    return state.on
+      ? undoOf(command).hint
+      : `Enter does it. ${command.words}.`;
+  }
   if (item.app.windows.length > 0)
     return "Enter switches to the last window you used.";
   return "Enter opens. Up and Down move. Tab moves to the actions.";
