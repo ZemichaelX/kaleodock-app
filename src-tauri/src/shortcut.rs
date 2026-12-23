@@ -35,7 +35,8 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     MapVirtualKeyExW, RegisterHotKey, ToUnicodeEx, UnregisterHotKey, VK_CONTROL, VK_MENU,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetMessageW, MSG, PM_NOREMOVE, PeekMessageW, PostThreadMessageW, WM_APP, WM_HOTKEY,
+    GetForegroundWindow, GetMessageW, MSG, PM_NOREMOVE, PeekMessageW, PostThreadMessageW, WM_APP,
+    WM_HOTKEY,
 };
 
 use crate::dock;
@@ -221,7 +222,18 @@ fn pressed(app: &AppHandle, shortcut: Shortcut) {
         Shortcut::App { slot, how } => crate::apps::shortcut(slot, how),
         Shortcut::Apps => {
             info!("shortcuts: Win+T");
-            keys_to_dock(app, KeysTo::NextApp);
+            // Whether this Win+T follows one with the dock still in front is
+            // read here, from Windows, not guessed by the page from its own
+            // focus: the dock focusing its web view again on a second Win+T
+            // blurs the page for a moment, and the page took that as the
+            // dock having been left (CI: the second Win+T went back to the
+            // first app in every run).
+            let to = if dock_in_front(app) {
+                KeysTo::NextApp
+            } else {
+                KeysTo::FirstApp
+            };
+            keys_to_dock(app, to);
         }
         Shortcut::Tray => {
             info!("shortcuts: Win+B");
@@ -242,6 +254,19 @@ pub fn rearm_keys(why: shortcut_keys::Rearm) {
     {
         hook.rearm(why);
     }
+}
+
+/// Whether the dock's window has the keyboard now (a shortcut brought it
+/// forward; a click never does).
+fn dock_in_front(app: &AppHandle) -> bool {
+    let Some(hwnd) = app
+        .get_webview_window(dock::LABEL)
+        .and_then(|window| window.hwnd().ok())
+    else {
+        return false;
+    };
+    // SAFETY: takes nothing; only reads which window is in front.
+    unsafe { GetForegroundWindow() == hwnd }
 }
 
 /// The dock takes the keyboard and its page puts focus on `to`.
