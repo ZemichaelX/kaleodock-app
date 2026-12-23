@@ -13,12 +13,23 @@ import "../widgets/local/local.css";
 import "../widgets/local/tiles.css";
 import "../widgets/online/online.css";
 import "../widgets/online/tiles.css";
+import "../menu/Menu.css";
+import "../control/ControlCenter.css";
+import "../clock/ClockFlyout.css";
+import "../search/Search.css";
+import "../tray/IconDrag.css";
+import "../tray/HiddenIcons.css";
+import "../flyout/Flyout.css";
+import "../preview/Previews.css";
+import "../settings/settings.css";
+import "../library/library.css";
 import { texts } from "./measure";
 import type { Rgba, Text } from "./measure";
 
 interface Face {
-  place: "S" | "M" | "L" | "dock";
+  place: "S" | "M" | "L" | "dock" | "popup";
   html: string;
+  root?: string;
 }
 
 type Both = Pick<Text, "words" | "pictured" | "at"> & Record<"light" | "dark", { ink: Rgba; ground: Rgba }>;
@@ -34,6 +45,11 @@ still.textContent = `
   html, body { overflow: auto; }
   * { pointer-events: auto !important; animation: none !important; transition: none !important; }
   .face { position: relative !important; float: left; margin: 8px; color: var(--kd-ink-primary); }
+  .face.menu { width: 280px; }
+  .face.previews { width: 900px; height: 300px; }
+  /* All of a page of Settings, and not only what fits its window. */
+  .face.kd-set { width: 960px; height: auto; }
+  .face.kd-set * { overflow: visible !important; }
 `;
 document.head.append(still);
 
@@ -41,10 +57,11 @@ let drawn: HTMLElement[] = [];
 
 function draw(faces: readonly Face[], scene: string) {
   document.documentElement.dataset.scene = scene;
-  drawn = faces.map(({ place, html }) => {
+  drawn = faces.map(({ place, html, root = "" }) => {
     const face = document.createElement("div");
-    face.className = place === "dock" ? "face tray" : "face kd-widget kd-glass";
-    if (place !== "dock") face.dataset.size = place;
+    face.className = `face ${place === "dock" ? "tray" : place === "popup" ? root : "kd-widget kd-glass"}`;
+    if (place === "popup") face.dataset.stage = "show";
+    else if (place !== "dock") face.dataset.size = place;
     face.innerHTML = html;
     return face;
   });

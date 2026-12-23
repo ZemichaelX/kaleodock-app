@@ -23,10 +23,12 @@ use crate::tokens::{
     GLASS_GUARD_LIGHT, GLASS_PRISM_DARK, GLASS_PRISM_LIGHT,
 };
 use crate::tone::{
-    Linear, Look, Placement, Reason, TEXT_CONTRAST, Tone, average, coverage, pick_on,
-    pick_patch_on, with_background, worst,
+    Linear, Placement, Reason, TEXT_CONTRAST, Tone, average, coverage, pick_on, with_background,
+    worst,
 };
-pub use readable::{Desk, Ground, Looks, Shows, Surface, TextLook, text_look};
+pub use readable::{
+    Desk, Ground, Looks, PopupLook, Shows, Surface, TextLook, fine_size, popup_look, text_look,
+};
 
 /// What the glass is made of.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -168,27 +170,6 @@ pub fn desk_guard(glass: GlassSettings, cells: &[Linear], apps_dark: bool) -> bo
     glass.tone.asked(apps_dark).is_some_and(|tone| {
         cells.is_empty() || worst(glass.style.fills(), cells, tone) < TEXT_CONTRAST
     })
-}
-
-/// The look of a popup over `cells` (`tone::pick_patch`), in the tone the
-/// user asked for if they did.
-#[must_use]
-pub fn popup_look(glass: GlassSettings, cells: &[Linear], apps_dark: bool) -> Look {
-    let fills = glass.style.fills();
-    let Some(tone) = glass.tone.asked(apps_dark) else {
-        return pick_patch_on(fills, cells, apps_dark);
-    };
-    let bare = worst(fills, cells, tone);
-    let guard = cells.is_empty() || bare < TEXT_CONTRAST;
-    Look {
-        tone,
-        guard,
-        worst: if guard {
-            worst(fills.guarded(), cells, tone)
-        } else {
-            bare
-        },
-    }
 }
 
 /// One cell of Frost's picture, in DIP: the page stretches it back over the
@@ -515,7 +496,8 @@ mod tests {
                 ] {
                     let glass = glass(style, choice);
                     assert_eq!(desk_look(glass, Some(grey(value)), apps_dark).tone, tone);
-                    assert_eq!(popup_look(glass, &[grey(value)], apps_dark).tone, tone);
+                    let popup = popup_look(glass, &[grey(value)], apps_dark, "menu", "desktop");
+                    assert_eq!(popup.look.tone, tone);
                 }
             }
         }
@@ -548,29 +530,6 @@ mod tests {
             &light,
             false
         ));
-    }
-
-    #[test]
-    fn a_popup_reads_at_4_5_in_every_style_and_tone() {
-        for style in [GlassStyle::Clear, GlassStyle::Prism, GlassStyle::Frost] {
-            for choice in [ToneChoice::Auto, ToneChoice::Light, ToneChoice::Dark] {
-                for a in (0..=255).step_by(15) {
-                    for b in (0..=255).step_by(15) {
-                        let look = popup_look(glass(style, choice), &[grey(a), grey(b)], false);
-                        assert!(
-                            look.worst >= TEXT_CONTRAST,
-                            "{style:?} {choice:?} {a} and {b}: {look:?}"
-                        );
-                    }
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn a_popup_that_could_not_read_the_screen_is_guarded() {
-        let look = popup_look(glass(GlassStyle::Clear, ToneChoice::Dark), &[], false);
-        assert_eq!((look.tone, look.guard), (Tone::Dark, true));
     }
 
     /// Left half black, right half light, 64 by 36.

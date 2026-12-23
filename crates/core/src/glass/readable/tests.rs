@@ -1,3 +1,6 @@
+mod popups;
+mod stripes;
+
 use super::*;
 use crate::glass::Small;
 use crate::glass::texts::ALL;
@@ -17,7 +20,8 @@ const MONITOR: Rect = Rect {
     bottom: 1080,
 };
 
-/// A wallpaper of 192 by 108, by its colour at each point (0 to 1).
+/// A wallpaper of 192 by 108, by its colour at each point (0 to 1), and never
+/// read finely: that is `stripes`.
 fn wallpaper(at: impl Fn(f64, f64) -> [u8; 3]) -> Ground {
     let bgra: Vec<u8> = (0..108)
         .flat_map(|y| (0..192).map(move |x| (x, y)))
@@ -38,7 +42,7 @@ fn wallpaper(at: impl Fn(f64, f64) -> [u8; 3]) -> Ground {
         width: 192,
         height: 108,
     };
-    Ground::new(Some(small), &placement, [0; 3], 1.0)
+    Ground::new(Some(small), None, &placement, [0; 3], 1.0)
 }
 
 /// The tester's five, by name.

@@ -18,7 +18,7 @@ export interface Text {
   /** The text over the glass, and what is around it. */
   ink: Rgba;
   ground: Rgba;
-  /** Where it is, from the surface's corner. */
+  /** Where it is, or could reach to, from the surface's corner. */
   at: Box;
   /** A picture or a gradient lies under it: its colours are not in `ground`. */
   pictured: boolean;
@@ -154,13 +154,16 @@ export function texts(surface: Element): Text[] {
   const found: Text[] = [];
   const add = (holder: Element, words: string, rects: Iterable<DOMRect>, colour: string) => {
     if (!visible(holder, surface)) return;
+    // Longer words would reach as far as their box does.
+    const own = holder instanceof SVGElement || getComputedStyle(holder).display === "inline" ? null : holder.getBoundingClientRect();
     for (const rect of rects) {
       if (rect.width < 2 || rect.height < 2) continue;
+      const [left, right] = [Math.min(rect.left, own?.left ?? rect.left), Math.max(rect.right, own?.right ?? rect.right)];
       const y = rect.top + rect.height / 2;
       for (const share of [0.02, 0.5, 0.98]) {
         const seen = look(surface, holder, parse(colour), rect.left + rect.width * share, y);
         if (seen) {
-          found.push({ words, ...seen, at: { x: rect.left - corner.left, y: rect.top - corner.top, width: rect.width, height: rect.height } });
+          found.push({ words, ...seen, at: { x: left - corner.left, y: rect.top - corner.top, width: right - left, height: rect.height } });
         }
       }
     }
