@@ -146,8 +146,25 @@ fn follow_leaving(
 
     let on_done = label.to_owned();
     let handler = NavigationCompletedEventHandler::create(Box::new(move |sender, _| {
-        if sender.is_some_and(|core| source(&core).as_deref() == Some("about:blank")) {
-            crate::recycle::page_left(&on_done);
+        let Some(core) = sender else {
+            return Ok(());
+        };
+        let back = stopped_page(&on_done);
+        if source(&core).as_deref() != Some("about:blank") {
+            return Ok(());
+        }
+        match back {
+            // Stopped too late (`stop_leaving`): it went blank after all,
+            // so its page loads again.
+            Some(page) => {
+                let page = windows::core::HSTRING::from(page.as_str());
+                // SAFETY: a COM call on the live web view, on the UI thread;
+                // the address is a local string WebView2 copies.
+                if let Err(err) = unsafe { core.Navigate(&page) } {
+                    warn!(%err, label = on_done, "a page stopped too late did not load again");
+                }
+            }
+            None => crate::recycle::page_left(&on_done),
         }
         Ok(())
     }));
@@ -157,6 +174,50 @@ fn follow_leaving(
     if let Err(err) = unsafe { core.add_NavigationCompleted(&handler, &raw mut token) } {
         warn!(%err, label, "a web view won't say when it has left its page; the recycle won't run");
     }
+}
+
+/// Pages a skipped recycle asked to stop leaving, with where each was,
+/// until each next completes a navigation. UI thread.
+static STOPPED: Mutex<Vec<(String, tauri::Url)>> = Mutex::new(Vec::new());
+
+/// A skipped recycle: `window` was still on its way to `about:blank`. Its
+/// navigation stops, so the page that shows stays and is not loaded again;
+/// if it went blank all the same, it loads `page` again. UI thread.
+pub fn stop_leaving<R: Runtime>(window: &WebviewWindow<R>, page: tauri::Url) {
+    let label = window.label().to_owned();
+    STOPPED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .push((label.clone(), page));
+    let asked = window.with_webview(move |webview| {
+        // SAFETY: COM calls on the live controller, on the UI thread where
+        // `with_webview` runs this closure.
+        let stopped = unsafe { webview.controller().CoreWebView2() }
+            // SAFETY: as above, on the web view just obtained.
+            .and_then(|core| unsafe { core.Stop() });
+        if let Err(err) = stopped {
+            warn!(%err, label, "a page could not stop leaving");
+        }
+    });
+    if let Err(err) = asked {
+        warn!(%err, label = window.label(), "a page could not stop leaving");
+    }
+}
+
+/// Where `label` was, if a skipped recycle stopped it; forgets it either
+/// way, as its navigation has now completed.
+fn stopped_page(label: &str) -> Option<tauri::Url> {
+    let mut stopped = STOPPED.lock().unwrap_or_else(PoisonError::into_inner);
+    let at = stopped.iter().position(|(known, _)| known == label)?;
+    Some(stopped.remove(at).1)
+}
+
+/// A new recycle starts: no page is waiting from an earlier one.
+pub fn forget_stopped() {
+    STOPPED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clear();
 }
 
 /// The address the web view shows. UI thread.

@@ -619,6 +619,21 @@ the page to report it drew and logs `memory: the reloaded dock page drew
 drawn_ms=N drawn_unseen=true`. The recycle job fails if any run says
 `drawn_unseen=false`, and its `real-lock` run locks and unlocks the
 session for real and checks every grab from the first one of the desktop.
+GitHub's hosted runners refuse the unlock (`tscon`, Windows error 7045:
+the session access is denied), so there that run first asks `tscon` and,
+on 7045 only, locks nothing and reports "NOT JUDGED", never a pass; the
+real lock is on the owner's PC test list. Any other `tscon` error, and
+anything after an unlock that worked, still fails.
+
+A page that hasn't reached `about:blank` within 2 s: the recycle ends
+nothing, logs the page and how long it waited (`memory: a page did not
+leave its process`), loads the blank pages again and stops the late one's
+navigation, so a page still showing is never loaded again (if it went
+blank all the same, it loads again then). Nothing ended means nothing to
+count as a crash. The recycle is tried again 30 minutes later while the
+dock stays out of sight, as after any skip. The wait runs on the async
+runtime, driven by the web views' NavigationCompleted events and a timer;
+the UI thread never waits on it.
 WebView2's own `TrySuspend` with the Low target is measured beside the
 recycle (`suspend-compare.ps1`). If
 the dock comes back in sight while the pages are blank, the recycle still

@@ -391,8 +391,16 @@ async fn recycle(app: &AppHandle, overrides: Overrides) -> Result<(), &'static s
         None => None,
     };
     if blanked.is_some() && !left {
+        // Nothing ended, nothing counted: the blank pages load again, the
+        // others stop leaving and stay as they are. Tried again later.
         stop_listening();
-        reload_all(app);
+        let on_ui = app.clone();
+        if app
+            .run_on_main_thread(move || stay_or_load(&on_ui))
+            .is_err()
+        {
+            warn!("memory: the pages could not be sent back");
+        }
         return Err("a page did not leave its process in time; nothing was ended");
     }
     stop_listening();
@@ -529,6 +537,7 @@ pub fn is_blank(label: &str) -> bool {
 fn listen_for_leaving() -> mpsc::UnboundedReceiver<String> {
     let (tell, heard) = mpsc::unbounded_channel();
     BLANK.lock().unwrap_or_else(PoisonError::into_inner).clear();
+    crate::page_crash::forget_stopped();
     *LEAVING.lock().unwrap_or_else(PoisonError::into_inner) = Some(tell);
     heard
 }
@@ -560,6 +569,25 @@ async fn pages_left(mut heard: mpsc::UnboundedReceiver<String>) -> bool {
     }
     warn!(still = ?waiting, ms, "memory: a page did not leave its process; nothing is ended");
     false
+}
+
+/// After a recycle that ended nothing: the pages that reached
+/// `about:blank` load again; a page still leaving stops and stays as it
+/// is, never loaded again while it shows (`page_crash::stop_leaving`).
+/// Main thread.
+fn stay_or_load(app: &AppHandle) {
+    let blank = std::mem::take(&mut *BLANK.lock().unwrap_or_else(PoisonError::into_inner));
+    let pages = std::mem::take(&mut *LEFT.lock().unwrap_or_else(PoisonError::into_inner));
+    for (label, page) in pages {
+        let Some(window) = app.get_webview_window(&label) else {
+            continue;
+        };
+        if !blank.contains(&label) {
+            crate::page_crash::stop_leaving(&window, page);
+        } else if let Err(err) = window.navigate(page) {
+            warn!(%err, label, "memory: a page did not load again");
+        }
+    }
 }
 
 /// Every page that left loads again, on the main thread.
