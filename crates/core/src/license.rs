@@ -15,6 +15,8 @@ use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD_INDIFFERENT;
 use ed25519_dalek::{Signature, VerifyingKey};
 
+pub mod store;
+
 /// Length of the free trial.
 pub const TRIAL_DAYS: u32 = 7;
 /// One day in milliseconds.
@@ -178,6 +180,38 @@ pub fn verify(
     Ok(claims)
 }
 
+/// What a token the site just sent is good for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Fresh {
+    Good(Claims),
+    /// Good by the site's own time, or just made with no site time given,
+    /// and expired by this PC's clock: the clock is wrong, not the key.
+    ClockWrong,
+    Bad(TokenError),
+}
+
+/// Judges a token the site just sent, at `server_ms`, the site's time from
+/// its `Date` header, when it gave one. `now_ms` is this PC's clock and
+/// `high_water_ms` the latest time seen, which counts only without the
+/// site's time: a clock that was once set far ahead can't lock the PC for
+/// good.
+pub fn judge_fresh(
+    token: &str,
+    public_key: &[u8; 32],
+    device_id: &str,
+    env: Env,
+    now_ms: i64,
+    high_water_ms: Option<i64>,
+    server_ms: Option<i64>,
+) -> Fresh {
+    let at = |ms: i64| verify(token, public_key, device_id, env, ms.div_euclid(1000));
+    match at(judged_now(now_ms, server_ms.or(high_water_ms))) {
+        Ok(claims) => Fresh::Good(claims),
+        Err(TokenError::Expired) if server_ms.is_none_or(|ms| at(ms).is_ok()) => Fresh::ClockWrong,
+        Err(err) => Fresh::Bad(err),
+    }
+}
+
 /// Just the version, read before the rest so a newer shape says so.
 #[derive(serde::Deserialize)]
 struct VersionOnly {
@@ -267,15 +301,9 @@ pub enum Refusal {
 }
 
 impl Refusal {
-    /// Whether this answer turns a license off: `Revoked`, `InvalidKey`
-    /// and `NotActivated` (the site says this PC isn't on the key).
-    /// Whether the site's answer ends a saved key for good: only a key the
-    /// site revoked or doesn't know. A key not on this PC any more is
-    /// activated again; anything else is tried again.
-    pub fn ends_key(self) -> bool {
-        matches!(self, Refusal::Revoked | Refusal::InvalidKey)
-    }
-
+    /// Whether the site's word turns a saved key off here: the key was
+    /// revoked, the site doesn't know it, or this PC was taken off it.
+    /// After any other answer the key stays and is asked for again.
     pub fn ends_license(self) -> bool {
         matches!(
             self,
@@ -379,7 +407,7 @@ pub enum Standing {
     /// The trial is over and a key is saved, but its token can't be used
     /// (it ran out after 30 days offline, or it isn't this PC's): the key
     /// must be checked with the site, never taken for "the trial ended".
-    /// Only the site's `revoked` or `invalid_key` ends it.
+    /// Only the site's word ends it ([`Refusal::ends_license`]).
     KeyToCheck,
 }
 
@@ -418,6 +446,43 @@ pub fn standing(licensed: bool, trial_started_ms: i64, now_ms: i64) -> Standing 
         day,
         days_left: TRIAL_DAYS - day,
         ends_ms,
+    }
+}
+
+/// The trial days with a reminder (Figma "Trial toast" 687:63708): day 5,
+/// with 2 days left, and day 7, the last.
+const REMIND_ON: [u32; 2] = [5, 7];
+
+/// Whether day `day` of the trial has a reminder that hasn't shown yet.
+/// `reminded` is the trial day the last one showed on. A PC that was off
+/// on day 5 is reminded on day 6.
+pub fn reminder_due(day: u32, reminded: Option<u32>) -> bool {
+    REMIND_ON
+        .into_iter()
+        .rfind(|on| *on <= day)
+        .is_some_and(|on| reminded.is_none_or(|last| last < on))
+}
+
+/// When the next day with a reminder starts, after day `day`, in the
+/// trial's own days of 24 h from its start.
+pub fn next_reminder_ms(trial_started_ms: i64, day: u32) -> Option<i64> {
+    REMIND_ON
+        .into_iter()
+        .find(|on| *on > day)
+        .map(|on| trial_started_ms.saturating_add(i64::from(on - 1).saturating_mul(DAY_MS)))
+}
+
+/// What the reminder says: its title and its text.
+pub fn reminder_words(days_left: u32) -> (String, &'static str) {
+    const KEEP: &str =
+        "Every feature keeps working until then. Buy a key to keep the dock after day 7.";
+    match days_left {
+        0 => (
+            "Last day of your free trial".to_owned(),
+            "Every feature keeps working until it ends. Buy a key to keep the dock.",
+        ),
+        1 => ("1 day left in your free trial".to_owned(), KEEP),
+        more => (format!("{more} days left in your free trial"), KEEP),
     }
 }
 
@@ -561,6 +626,19 @@ fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
 /// Dock") gets: it waits for the copy that started it, `pid` created at
 /// `created` (Windows' 100 ns ticks), to finish quitting first.
 pub const AFTER_ARG: &str = "--after";
+
+/// The argument the uninstaller runs this program with, once the dock is
+/// closed: frees this PC's spot on the key, if there is a key.
+pub const RELEASE_ARG: &str = "--release-license";
+
+/// The argument a copy started by the trial's end gets when the trial ran
+/// from memory: no file says that it is over, so the new copy is told.
+pub const TRIAL_OVER_ARG: &str = "--trial-over";
+
+/// The start of a trial that is just over at `now_ms`.
+pub fn trial_over_start(now_ms: i64) -> i64 {
+    now_ms.saturating_sub(i64::from(TRIAL_DAYS).saturating_mul(DAY_MS))
+}
 
 /// The value that goes with [`AFTER_ARG`].
 pub fn after_value(pid: u32, created: u64) -> String {
@@ -945,6 +1023,51 @@ mod tests {
     }
 
     #[test]
+    fn a_fresh_token_a_clock_far_ahead_refuses_says_the_clock_is_wrong() {
+        let site = NOW_S * 1000;
+        let token = token_with(|_| {});
+        let judge = |now: i64, high: Option<i64>, server: Option<i64>| {
+            judge_fresh(&token, &public(), DEVICE, Env::Live, now, high, server)
+        };
+        assert!(matches!(judge(site, None, Some(site)), Fresh::Good(_)));
+        // 60 days ahead: past the 30 the token is good for.
+        let ahead = site + 60 * DAY_MS;
+        assert_eq!(judge(ahead, Some(ahead), Some(site)), Fresh::ClockWrong);
+        // Put right, the time the clock once had doesn't count.
+        assert!(matches!(
+            judge(site, Some(ahead), Some(site)),
+            Fresh::Good(_)
+        ));
+        // A few hours ahead is no trouble.
+        assert!(matches!(
+            judge(site + DAY_MS / 5, None, Some(site)),
+            Fresh::Good(_)
+        ));
+        // No site time: a token that was just made and has already expired
+        // still says it is the clock.
+        assert_eq!(judge(ahead, None, None), Fresh::ClockWrong);
+        // Expired by the site's time too: not the clock.
+        let old = token_with(|claims| claims.exp = NOW_S - 1);
+        assert_eq!(
+            judge_fresh(&old, &public(), DEVICE, Env::Live, ahead, None, Some(site)),
+            Fresh::Bad(TokenError::Expired)
+        );
+        // Another PC's token isn't the clock's fault.
+        assert_eq!(
+            judge_fresh(
+                &token,
+                &public(),
+                "other",
+                Env::Live,
+                ahead,
+                None,
+                Some(site)
+            ),
+            Fresh::Bad(TokenError::Device)
+        );
+    }
+
+    #[test]
     fn tokens_expire_at_exp() {
         let token = sign(&claims(), &SECRET);
         let exp = claims().exp;
@@ -1075,6 +1198,52 @@ mod tests {
                     "{status} {body}"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn the_trial_reminds_on_day_5_and_on_the_last_day() {
+        let due = |day, reminded| reminder_due(day, reminded);
+        for day in 1..=4 {
+            assert!(!due(day, None), "day {day}");
+        }
+        assert!(due(5, None));
+        // Once a day with a reminder, however often the dock starts.
+        assert!(!due(5, Some(5)));
+        assert!(!due(6, Some(5)));
+        // Off on day 5: day 6 makes up for it, and day 7 still has its own.
+        assert!(due(6, None));
+        assert!(!due(6, Some(6)));
+        assert!(due(7, Some(6)));
+        assert!(due(7, None));
+        assert!(!due(7, Some(7)));
+    }
+
+    #[test]
+    fn the_next_reminder_is_at_the_start_of_its_day() {
+        let start = 1_000;
+        assert_eq!(next_reminder_ms(start, 1), Some(start + 4 * DAY_MS));
+        assert_eq!(next_reminder_ms(start, 5), Some(start + 6 * DAY_MS));
+        assert_eq!(next_reminder_ms(start, 7), None);
+        // `standing` agrees on when that day is.
+        assert!(matches!(
+            standing(false, start, start + 4 * DAY_MS),
+            Standing::Trial {
+                day: 5,
+                days_left: 2,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn the_reminder_says_the_days_left() {
+        assert_eq!(reminder_words(2).0, "2 days left in your free trial");
+        assert_eq!(reminder_words(1).0, "1 day left in your free trial");
+        assert_eq!(reminder_words(0).0, "Last day of your free trial");
+        for left in 0..=2 {
+            let (title, text) = reminder_words(left);
+            assert!(!format!("{title}{text}").contains(['!', '\u{2014}']));
         }
     }
 
@@ -1294,7 +1463,7 @@ mod tests {
     }
 
     #[test]
-    fn a_trial_set_back_three_days_still_ends_on_time() {
+    fn days_seen_to_pass_dont_come_back_with_the_clock() {
         let start = 1_800_000_000_000;
         let real_now = start + 6 * DAY_MS + 23 * 3_600_000;
         // The PC saw `real_now`, then its clock went back three days.
@@ -1307,7 +1476,8 @@ mod tests {
         ));
         let an_hour_later = judged_now(set_back + 3_600_000, Some(high));
         // Still judged by the latest time, which hasn't moved: the trial
-        // can't run longer than its 7 days by setting the clock back.
+        // can't get days back that were already seen to pass. (A clock
+        // held back all along does stretch it: KD-041, accepted for v1.)
         assert_eq!(an_hour_later, high - CLOCK_MARGIN_MS);
         let past_the_end = raise_high_water(Some(high), start + 7 * DAY_MS + CLOCK_MARGIN_MS);
         assert_eq!(
@@ -1384,6 +1554,20 @@ mod tests {
     }
 
     #[test]
+    fn a_new_copy_told_the_trial_is_over_starts_with_it_over() {
+        let now = NOW_S * 1000;
+        let start = trial_start(Some(trial_over_start(now)), now);
+        assert_eq!(
+            standing_with_key(false, false, start, now),
+            Standing::TrialEnded
+        );
+        assert_eq!(
+            standing_with_key(false, false, start, now + DAY_MS),
+            Standing::TrialEnded
+        );
+    }
+
+    #[test]
     fn the_copy_to_wait_for_is_read_from_the_arguments() {
         let value = after_value(4242, 133_800_000_000_000_000);
         assert_eq!(value, "4242:133800000000000000");
@@ -1425,20 +1609,5 @@ mod tests {
             standing_with_key(false, true, start, start + DAY_MS),
             Standing::Trial { .. }
         ));
-    }
-
-    #[test]
-    fn only_revoked_or_unknown_keys_end_a_saved_key() {
-        assert!(Refusal::Revoked.ends_key());
-        assert!(Refusal::InvalidKey.ends_key());
-        for kept in [
-            Refusal::NotActivated,
-            Refusal::DeviceLimit,
-            Refusal::RateLimited,
-            Refusal::Unavailable,
-            Refusal::InvalidRequest,
-        ] {
-            assert!(!kept.ends_key(), "{kept:?}");
-        }
     }
 }

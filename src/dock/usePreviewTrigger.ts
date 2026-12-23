@@ -39,6 +39,8 @@ export const START_TOOLTIP_KEY = "start";
 export const SEARCH_TOOLTIP_KEY = "search";
 /** The key the "More apps" button's tooltip is asked for by. */
 export const MORE_TOOLTIP_KEY = "moreApps";
+/** The Show desktop strip's: the core says "Show desktop". */
+export const DESKTOP_TOOLTIP_KEY = "showDesktop";
 
 export interface PreviewTrigger {
   /** The pointer arrived on an app's slot. */

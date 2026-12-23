@@ -11,10 +11,7 @@
   inset: 0;
   display: flex;
   flex-direction: column;
-  /* 8 px with the glass's 1 px border (styles/glass.css): the core sizes the
-     card for 8, so 8 inside the border left every list 2 px short, with a
-     scroll bar for them (KD-088). */
-  padding: 7px;
+  padding: 8px;
   /* Clipped at the glass's outer edge, so its rim stays (styles/glass.css). */
   overflow: clip;
   overflow-clip-margin: 1px;
@@ -30,19 +27,32 @@
   }
 }
 
+/* The parts. When the core caps the card at its room and the files below
+   can't give way enough, or there are none, this scrolls as a whole. The
+   card's 8 px are measured from its outer edge, over the glass's 1 px
+   rim: without the margin every menu would be 2 px short and scroll. */
+.menu-list {
+  margin: -1px 0;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
 .menu-part {
   flex: none;
 }
 
 /* An app's file groups (Pinned, Recent, its own) share one area. When the
    core makes the card shorter than the menu (the room beside the dock less
-   24 px), only this area gives way and scrolls; Tasks and the actions
-   stay. */
+   24 px), only this area gives way and scrolls, down to two rows (its
+   min-height, from Menu.tsx); Tasks and the actions stay. */
 .menu-files {
   display: flex;
   flex: 0 1 auto;
   flex-direction: column;
-  min-height: 0;
 }
 
 .menu-scroll {
@@ -53,14 +63,17 @@
 }
 
 /* Figma: a 3 px bar, radius 2, in the tertiary ink, no track. */
+.menu-list::-webkit-scrollbar,
 .menu-scroll::-webkit-scrollbar {
   width: 3px;
 }
 
+.menu-list::-webkit-scrollbar-track,
 .menu-scroll::-webkit-scrollbar-track {
   background: none;
 }
 
+.menu-list::-webkit-scrollbar-thumb,
 .menu-scroll::-webkit-scrollbar-thumb {
   border-radius: 2px;
   background: var(--kd-ink-tertiary);

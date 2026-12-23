@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-check-license"
+description = "Enables the check_license command without any pre-configured scope."
+commands.allow = ["check_license"]
+
+[[permission]]
+identifier = "deny-check-license"
+description = "Denies the check_license command without any pre-configured scope."
+commands.deny = ["check_license"]

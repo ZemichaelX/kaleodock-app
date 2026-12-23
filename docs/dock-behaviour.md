@@ -103,6 +103,22 @@ shows, so the clock never leaves the glass while it comes.
 - Differs: the taskbar's own overflow is a grid of icons; this is a list
   with names, in the menu the dock already has.
 
+## Show desktop
+
+Figma "Show desktop" (464:27682): the strip at the dock's far end, after
+the clock, on every edge. Its button reaches to the glass's edge.
+
+| Input | Windows on screen | Desktop shown |
+|---|---|---|
+| Click, Enter or Space on the strip | All out of the way | Back as they were |
+| "Show desktop" in the dock's menu | The same | The same |
+
+- Windows does it (the shell's own toggle), so the strip and Win+D stay in
+  step. Scenario `show-desktop`.
+- Its name shows after the pointer rests on it.
+- Not built: Figma's peek (windows fade to outlines after 500 ms on the
+  strip).
+
 ## Start search
 
 Figma "Start search" (689:64611). The Search button sits right after
@@ -124,7 +140,7 @@ Start (Kitset search, 20 px in the 44 px slot; tooltip and Narrator name
   keyboard, so typing goes to its field, and gives it back on Esc or a
   click elsewhere. Choosing something hands the front to what was chosen.
 - Narrator: the field is a combobox that controls a listbox; rows are
-  options in groups ("Best match", "Apps", "Windows"), and the selected
+  options in groups ("Best match", "Apps", "Commands", "Windows"), and the selected
   one is the field's active descendant, so Narrator reads each row as the
   arrow keys move ("WordPad, App"; "84, Calculation").
 - Empty: the dock's pinned apps, six to a row, and "All apps", every app
@@ -142,6 +158,13 @@ Start (Kitset search, 20 px in the 44 px slot; tooltip and Narrator name
 - Open windows: a window whose title matches is listed under "Windows"
   (an app whose name matches is listed once, as the app). Enter brings it
   forward. Titles are never logged.
+- Commands: the Commands widget's own list and nothing else, found by the
+  start of a word of their name or a few other words for them ("clipboard"
+  finds Clear copied). At most four, after the apps; one whose name starts
+  with the query goes before an app whose name doesn't ("lock" is Lock PC,
+  not Clock). Enter does it and search closes; it stays open when Windows
+  refuses, and for Empty bin, which asks for Enter again. What is typed is
+  never run.
 - Calculation: `+ - * / % ^` (and `× ÷`), brackets, the decimal mark of
   the Windows region (and `.`), a postfix `%` as a percent. Shown as a
   row ("= 84") when the text has an operator; Enter copies the result.
@@ -155,7 +178,8 @@ Start (Kitset search, 20 px in the 44 px slot; tooltip and Narrator name
   Icons load only for the rows on screen and are dropped when search
   closes; nothing of search runs while it is closed. Nothing goes online.
 
-Part 1 (this) covers the Search button, apps, open windows, calculation,
+Part 1 (this) covers the Search button, apps, open windows, Kaleo's
+commands, calculation,
 the empty state and no results. Left for later, each an owner decision
 first: files and Recent files (needs a file index or history), Settings
 pages, web results (which engine, and it would go online), the Scene

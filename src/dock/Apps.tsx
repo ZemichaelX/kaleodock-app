@@ -410,6 +410,13 @@ export function Apps({ core, edge, onRaised }: AppsProps) {
       const slots = 2 + apps.length;
       const need = slots * slot + (slots - 1) * gap;
       let free = room - padding;
+      const strip = glass.querySelector<HTMLElement>(":scope > .show-desktop");
+      if (strip) {
+        const own = getComputedStyle(strip);
+        const [before, after] = vertical ? [own.marginTop, own.marginBottom] : [own.marginLeft, own.marginRight];
+        // Its margins are in its own zoom, its box in the page's.
+        free -= along(strip) + ((parseFloat(before) || 0) + (parseFloat(after) || 0)) * (parseFloat(own.zoom) || 1);
+      }
       const tray = glass.querySelector<HTMLElement>(":scope > .tray");
       const widgets = glass.querySelector<HTMLElement>(":scope > .dock-widgets");
       const tiles = widgets ? [...widgets.querySelectorAll<HTMLElement>(":scope > .dock-w")] : [];

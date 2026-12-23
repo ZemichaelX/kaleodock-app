@@ -68,7 +68,7 @@ const USED = {
   bell: ["line", [16, 20]],
   "bell-dot": ["line", [16, 20]],
   "bell-off": ["line", [16, 20]],
-  microphone: ["line", [16]],
+  microphone: ["line", [16, 20]],
   "microphone-off": ["line", [16, 20]],
   sunset: ["line", [16, 20]],
   lightning: ["line", [16]],

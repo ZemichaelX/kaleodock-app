@@ -15,8 +15,25 @@ export function whenPageLeft(left: () => void) {
   }, 0);
 }
 
-/** The app each group's last Win+T focused. */
-const lastFocused = new WeakMap<HTMLElement, HTMLButtonElement>();
+/**
+ * The app each group's last Win+T focused, while the page keeps the
+ * keyboard: once the keyboard leaves the dock (another window, or one of
+ * Kaleo's menus or panels), the page forgets its place, and the next Win+T
+ * starts from the first app (the orchestrator's rule, 23 Dec 2026).
+ */
+let lastFocused = new WeakMap<HTMLElement, HTMLButtonElement>();
+let forgetting = false;
+
+/** Forgets every place once the page has lost the keyboard. Set up once. */
+function forgetWhenLeft() {
+  if (forgetting) return;
+  forgetting = true;
+  window.addEventListener("blur", () => {
+    whenPageLeft(() => {
+      lastFocused = new WeakMap();
+    });
+  });
+}
 
 /**
  * Shows the focus ring in `group` at once ([data-keys]) until focus leaves
@@ -65,6 +82,7 @@ export function keysTo(
   to: KeysTo,
   core: Pick<DockCore, "openAppMenu">,
 ): void {
+  forgetWhenLeft();
   if (to === "firstApp" || to === "nextApp") {
     // Win+T with the dock still in front from the last one moves on from
     // the app the keyboard is on, or the one the last Win+T focused;

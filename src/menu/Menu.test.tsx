@@ -136,6 +136,33 @@ describe("Menu", () => {
     expect(core.choose).toHaveBeenCalledWith(8, 8);
   });
 
+  it("scrolls a menu taller than the work area, every row in reach", async () => {
+    const items = Array.from({ length: 100 }, (_, at) => ({
+      id: at + 1,
+      label: `Row ${String(at + 1)}`,
+      icon: "none" as const,
+      hint: null,
+    }));
+    const { container, core } = await mounted({ ...appMenu, seq: 9, sections: [{ heading: null, items, scrolls: false }] });
+    // Every row is in the list that scrolls; the card around it is the window.
+    const list = container.querySelector(".menu > .menu-list");
+    expect(list?.querySelectorAll("[role=menuitem]")).toHaveLength(100);
+    expect(rows()).toHaveLength(100);
+    const css = readFileSync("src/menu/Menu.css", "utf8");
+    expect(/\n\.menu-list \{([^}]*)\}/.exec(css)?.[1]).toMatch(/min-height: 0;\s+overflow-y: auto;/);
+    // Reached from the keyboard: focus scrolls a row into sight.
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "End" });
+    expect(document.activeElement?.textContent).toBe("Row 100");
+    fireEvent.click(screen.getByRole("menuitem", { name: "Row 100" }));
+    expect(core.choose).toHaveBeenCalledWith(9, 100);
+  });
+
+  it("keeps two rows of files, or a shorter list whole, in a menu that is too tall", async () => {
+    const { container } = await mounted(jumpList);
+    // Two headings and two rows are over 64 px; the first part has no divider.
+    expect(container.querySelector<HTMLElement>(".menu-files")?.style.minHeight).toBe("64px");
+  });
+
   it("says it is painted only after two frames, so the core reveals a drawn card", async () => {
     const { core } = await mounted();
     expect(core.menuDrawn).not.toHaveBeenCalled();
@@ -214,10 +241,12 @@ describe("Menu", () => {
     const rust = readFileSync("crates/core/src/menu.rs", "utf8");
     const dip = (name: string) => Number(new RegExp(`${name}: f64 = ([0-9.]+);`).exec(rust)?.[1]);
     const rule = (selector: string) => new RegExp(`\\n${selector} \\{([^}]*)\\}`).exec(css)?.[1] ?? "";
-    // The card's border is inside the size the core gives it (KD-088).
+    // The card's border is inside the size the core gives it: the
+    // list takes it back, or every menu would scroll (KD-088).
     const border = Number(/border: (\d+)px solid transparent/.exec(readFileSync("src/styles/glass.css", "utf8"))?.[1]);
     expect(border).toBe(1);
-    expect(rule("\\.menu")).toMatch(new RegExp(`padding: ${String(dip("PADDING_DIP") - border)}px;`));
+    expect(rule("\\.menu")).toMatch(new RegExp(`padding: ${String(dip("PADDING_DIP"))}px;`));
+    expect(rule("\\.menu-list")).toMatch(new RegExp(`margin: -${String(border)}px 0;`));
     expect(rule("\\.menu")).toMatch(new RegExp(`border-radius: ${String(dip("RADIUS_DIP"))}px;`));
     expect(rule("\\.menu-row")).toMatch(new RegExp(`height: ${String(dip("ROW_DIP"))}px;`));
     // Heading: 8 above, a 14 px line, 4 below.
