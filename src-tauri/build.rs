@@ -153,6 +153,7 @@ const COMMANDS: &[&str] = &[
     "read_theme",
     "set_theme",
     "island_live",
+    "island_look_drawn",
     "island_hit",
     "island_panel",
     "island_open_link",

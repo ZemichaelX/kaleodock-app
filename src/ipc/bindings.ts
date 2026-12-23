@@ -270,6 +270,11 @@ export const commands = {
 	 */
 	islandLive: (live: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("island_live", { live }, options),
 	/**
+	 *  The Island's page has drawn with the look it was last told
+	 *  (`IslandLook`): its window may show.
+	 */
+	islandLookDrawn: (options?: InvokeOptions) => __TAURI_INVOKE<void>("island_look_drawn", undefined, options),
+	/**
 	 *  The Island's page says on which parts of its window the pointer may
 	 *  be taken (none while nothing shows): what it draws of its surface now
 	 *  and will still draw once it has settled. The sensor takes the pointer
@@ -761,6 +766,7 @@ export const events = {
 	githubAccountChanged: makeEvent<GithubAccountChanged_Serialize, GithubAccountChanged_Deserialize>("github-account-changed"),
 	iconDragged: makeEvent<IconDragged_Serialize, IconDragged_Deserialize>("icon-dragged"),
 	islandInput: makeEvent<IslandInput, IslandInput>("island-input"),
+	islandLook: makeEvent<IslandLook, IslandLook>("island-look"),
 	islandPanelClosed: makeEvent<IslandPanelClosed, IslandPanelClosed>("island-panel-closed"),
 	islandShown: makeEvent<IslandShown, IslandShown>("island-shown"),
 	keepAwakeChanged: makeEvent<KeepAwakeChanged_Serialize, KeepAwakeChanged_Deserialize>("keep-awake-changed"),
@@ -2422,6 +2428,14 @@ export type IslandInput = {
 };
 
 export type IslandInputKind = "move" | "leave" | "press" | "release" | "wheel";
+
+/**
+ *  The Island's look changed: the tone of what is behind it on screen
+ *  (other programs' windows, not the wallpaper the dock reads), and
+ *  whether that patch is mixed enough to need the guard fill. The page
+ *  draws it and answers `island_look_drawn`; a show waits for that.
+ */
+export type IslandLook = GlassLook;
 
 /**
  *  The Island lost the keyboard while its panel was open (a click
