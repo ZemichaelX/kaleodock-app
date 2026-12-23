@@ -7,6 +7,7 @@
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Once, OnceLock};
+use std::time::{Duration, Instant};
 
 use kaleo_core::appbar::Rect;
 use kaleo_core::settings::SettingsStore;
@@ -26,6 +27,12 @@ const WIDTH: f64 = 960.0;
 const HEIGHT: f64 = 658.0;
 const MARGIN: f64 = 12.0;
 const RADIUS: f64 = 20.0;
+/// How long the window waits for its page's first frame before it shows
+/// anyway: one that opens late or empty can be seen, one that never opens
+/// looks like a click that did nothing.
+const SHOWN_WITHIN: Duration = Duration::from_secs(2);
+/// The timer for that, on the window ("KDST").
+const SHOW_TIMER: usize = 0x4B44_5354;
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
 /// The tone picked for the open window.
@@ -38,8 +45,11 @@ struct Open {
     /// Where on the title bar the pointer took it, in DIP from the
     /// window's corner: a screen with another scale keeps the same spot.
     grip: Option<(f64, f64)>,
+    /// When it was made.
+    made: Option<Instant>,
     /// It has been on screen: a page that loads again (`recycle`) while
-    /// the window is minimised doesn't bring it back.
+    /// the window is minimised doesn't bring it back. Until then it waits
+    /// behind its veil (`popup::veil`).
     shown: bool,
 }
 
@@ -166,12 +176,17 @@ pub fn open_waiting(app: &AppHandle, id: u32) {
 }
 
 /// `page` is a page's address, from this file only: it goes into a script.
+///
+/// A task of its own, never run where it is asked: a menu's choice arrives
+/// inside the menu's own web view call, and a web view made in there is
+/// never finished (WebView2 answers only once that call is over).
 fn open_page(app: &AppHandle, page: Option<String>) {
     let _ = APP.set(app.clone());
     let handle = app.clone();
-    let _ = app.run_on_main_thread(move || {
+    let asked = Instant::now();
+    crate::surfaces::on_main_when_free(app, move || {
         let Some((window, _)) = window() else {
-            create(&handle, page.as_deref().unwrap_or("general"));
+            create(&handle, page.as_deref().unwrap_or("general"), asked);
             return;
         };
         if let Some(page) = page
@@ -179,7 +194,10 @@ fn open_page(app: &AppHandle, page: Option<String>) {
         {
             warn!(%err, page, "settings window: it stays on its page");
         }
-        come_forward();
+        // Not shown yet: it shows once its page has drawn.
+        if OPEN.with_borrow(|open| open.shown) {
+            come_forward();
+        }
     });
 }
 
@@ -198,7 +216,7 @@ fn middle(area: Rect, scale: f64) -> Rect {
     }
 }
 
-fn create(app: &AppHandle, page: &str) {
+fn create(app: &AppHandle, page: &str, asked: Instant) {
     let Some((screen, scale)) = monitor::primary_monitor() else {
         warn!("settings window: no main screen");
         return;
@@ -215,13 +233,15 @@ fn create(app: &AppHandle, page: &str) {
     )
     .always_on_top(false)
     .focused(true);
-    let window = match crate::surfaces::build(builder) {
-        Ok((window, _)) => window,
+    let (window, hwnd) = match crate::surfaces::build(builder) {
+        Ok(made) => made,
         Err(err) => {
             warn!(%err, "settings window: not made");
             return;
         }
     };
+    OPEN.with_borrow_mut(|open| open.made = Some(Instant::now()));
+    info!(page, ms = millis(asked), "settings window: made");
     window.on_window_event(|event| match event {
         // Another screen's scale, too: the window keeps its size in DIP.
         WindowEvent::Resized(_) => shape(),
@@ -240,12 +260,39 @@ fn create(app: &AppHandle, page: &str) {
     if let Err(err) = placed {
         warn!(%err, "settings window: not placed");
     }
-    shape();
+    if OPEN.with_borrow(|open| open.shown) {
+        // The page was quicker than this.
+        come_forward();
+    } else {
+        // On screen behind its veil, as the popups wait: a web view in a
+        // hidden window may never paint, and the page says it has drawn
+        // only once it was painted.
+        popup::veil(hwnd);
+        popup::show(hwnd);
+        popup::run_after(hwnd, SHOW_TIMER, SHOWN_WITHIN, Some(show_late));
+    }
     follow_file();
 }
 
-/// Rounds the glass to the window's size as it is now.
+fn millis(since: Instant) -> u64 {
+    u64::try_from(since.elapsed().as_millis()).unwrap_or(u64::MAX)
+}
+
+/// The page hasn't said it drew in time: the window shows as it is.
+unsafe extern "system" fn show_late(hwnd: HWND, _msg: u32, id: usize, _time: u32) {
+    popup::stop_soon(hwnd, id);
+    if !OPEN.with_borrow(|open| open.shown) {
+        warn!("settings window: shown before its page said it had drawn");
+        reveal();
+    }
+}
+
+/// Rounds the glass to the window's size as it is now, which lifts the
+/// veil it waits behind: not before it shows.
 fn shape() {
+    if !OPEN.with_borrow(|open| open.shown) {
+        return;
+    }
     let Some((window, hwnd)) = window() else {
         return;
     };
@@ -263,6 +310,9 @@ fn shape() {
 
 /// Puts the shadow under the window where it is now, if it shows.
 fn shade() {
+    if !OPEN.with_borrow(|open| open.shown) {
+        return;
+    }
     let Some((window, hwnd)) = window() else {
         return;
     };
@@ -287,9 +337,24 @@ fn shade() {
 
 /// The page drew: the window shows, with the keyboard.
 pub fn drawn() {
-    if !OPEN.with_borrow_mut(|open| std::mem::replace(&mut open.shown, true)) {
-        come_forward();
+    if !OPEN.with_borrow(|open| open.shown) {
+        reveal();
     }
+}
+
+/// Lifts the veil, once: the window is on screen, with the keyboard.
+fn reveal() {
+    let Some((_, hwnd)) = window() else {
+        return;
+    };
+    popup::stop_soon(hwnd, SHOW_TIMER);
+    let made = OPEN.with_borrow_mut(|open| {
+        open.shown = true;
+        open.made
+    });
+    shape();
+    come_forward();
+    info!(ms = made.map(millis), "settings window: shown");
 }
 
 /// Shows the window if it was minimised, and gives it the keyboard.
