@@ -2374,12 +2374,35 @@ pub enum AgendaReply {
     None,
 }
 
+/// What came of a pasted calendar link. Only `Connected` changes anything.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum LinkAnswer {
+    Connected,
+    /// Not a link, not reached, or no calendar there.
+    NotLoaded,
+    /// The calendar read fine, but its link couldn't be kept.
+    NotSaved,
+}
+
+/// A removed calendar link that is still on the PC.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum LinkLeft {
+    /// It isn't used again; every start tries to delete it.
+    Unused,
+    /// The next start would use it again.
+    Returns,
+}
+
 /// The calendar behind Next event: whether a link is set, its name, and
 /// its events from a day back to a week ahead, in order.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct AgendaView {
     pub connected: bool,
+    /// A calendar the user removed whose link couldn't be deleted.
+    pub link_left: Option<LinkLeft>,
     pub name: Option<String>,
     /// When it was last read, ms since 1970; 0 before the first read.
     pub updated_ms: f64,
@@ -2449,22 +2472,21 @@ fn read_month() -> AgendaView {
     }
 }
 
-/// Reads the calendar at `link` and keeps the link if it is one. `null`
-/// when it didn't load, and nothing changed.
+/// Reads the calendar at `link` and keeps the link if it is one. The events
+/// come with `AgendaChanged`.
 #[tauri::command]
 #[specta::specta]
-async fn connect_calendar(link: String) -> Option<AgendaView> {
+async fn connect_calendar(link: String) -> LinkAnswer {
     #[cfg(windows)]
     {
         tauri::async_runtime::spawn_blocking(move || crate::calendar::connect(&link))
             .await
-            .ok()
-            .flatten()
+            .unwrap_or(LinkAnswer::NotLoaded)
     }
     #[cfg(not(windows))]
     {
         let _ = link;
-        None
+        LinkAnswer::NotLoaded
     }
 }
 
