@@ -16,6 +16,8 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 use serde_path_to_error::Segment;
 
+use crate::scenes::SceneId;
+
 /// More than this many pieces left out and the file isn't worth reading.
 const MOST_LEFT_OUT: usize = 4096;
 
@@ -295,6 +297,14 @@ impl Reader {
             "x" | "y" if in_widgets => Some(json!(24)),
             "items" | "pinned" => Some(json!([])),
             "widgets" => Some(json!({ "items": [] })),
+            // A Scene's, by which one it is.
+            "quiet" => {
+                let Step::Key(scene) = parent.last()? else {
+                    return None;
+                };
+                let scene: SceneId = serde_json::from_value(json!(scene)).ok()?;
+                Some(json!(scene.starts_quiet()))
+            }
             _ => None,
         }
     }

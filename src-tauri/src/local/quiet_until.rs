@@ -90,7 +90,11 @@ pub fn start(to: i64) {
         return;
     }
     #[cfg(windows)]
-    crate::tray::set_quiet_auto(true);
+    {
+        // On for a Scene already, it goes by this end from now on.
+        crate::scenes::by_hand(true);
+        crate::tray::set_quiet_auto(true);
+    }
     info!("do not disturb: on until a time");
     if now_on.counts {
         CHANGED.notify_all();

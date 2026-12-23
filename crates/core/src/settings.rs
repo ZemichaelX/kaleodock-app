@@ -17,7 +17,9 @@ use taskbar_guard::HideMode;
 
 use crate::appbar::DockSize;
 use crate::apps::AppsSettings;
+use crate::glass::GlassSettings;
 use crate::keep_awake::KeepAwakeOptions;
+use crate::scenes::ScenesSettings;
 use crate::tray_places::TrayPlaces;
 use crate::widgets::{FAR_ABOVE, WidgetLayout};
 
@@ -29,7 +31,7 @@ pub use store::SettingsStore;
 
 /// Current settings format. Bump it and add a step to [`migrate`] when the
 /// shape changes.
-pub const SETTINGS_VERSION: u32 = 12;
+pub const SETTINGS_VERSION: u32 = 14;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -54,6 +56,11 @@ pub struct Settings {
     /// Which keyboard shortcuts the dock takes beyond the taskbar's.
     pub shortcuts: ShortcutSettings,
     pub updates: UpdateSettings,
+    /// What the glass is made of, and light or dark.
+    pub glass: GlassSettings,
+    /// The Scenes: which is on, and what each has. While one is on, `apps`
+    /// and `widgets` above are its own.
+    pub scenes: ScenesSettings,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -232,6 +239,8 @@ impl Default for Settings {
             keep_awake: KeepAwakeOptions::default(),
             shortcuts: ShortcutSettings::default(),
             updates: UpdateSettings::default(),
+            glass: GlassSettings::default(),
+            scenes: ScenesSettings::default(),
         }
     }
 }
@@ -433,14 +442,26 @@ fn brought_up(mut doc: Value) -> Result<(Known<Settings>, u32), SettingsError> {
         obj.entry("updates")
             .or_insert_with(|| serde_json::json!({ "check": true }));
     }
+    if from < 13 {
+        // v13 lets the user pick the glass and the tone: Clear, and Auto.
+        obj.entry("glass")
+            .or_insert_with(|| serde_json::json!({ "style": "clear", "tone": "auto" }));
+    }
+    if from < 14 {
+        // v14 has Scenes: the user's own Desktop, to start.
+        let scenes = serde_json::to_value(ScenesSettings::default())
+            .map_err(|err| SettingsError::Invalid(err.to_string()))?;
+        obj.entry("scenes").or_insert(scenes);
+    }
     obj.insert("version".into(), Value::from(SETTINGS_VERSION));
     let known = known::read(doc)
         .ok_or_else(|| SettingsError::Invalid("too much of it can't be read".into()))?;
     Ok((known, from))
 }
 
-/// One change to settings.json, with what it is for the log.
-type Change = (&'static str, Box<dyn FnOnce(&mut Settings) + Send>);
+/// One change to settings.json: writes it, or says why not. Returns
+/// whether there was anything to write.
+type Change = Box<dyn FnOnce(&SettingsStore) -> Result<bool, WriteError> + Send>;
 
 /// Writes settings.json for every part of the app that changes it (pins,
 /// the tray order, the clock's seconds, other apps' tray icons): one change
@@ -453,7 +474,7 @@ type Change = (&'static str, Box<dyn FnOnce(&mut Settings) + Send>);
 /// tray tiles undone that way came back through the settings watcher as
 /// the tiles swapping by themselves.
 pub struct SettingsWriter {
-    queue: Mutex<Option<mpsc::Sender<Change>>>,
+    queue: Mutex<Option<mpsc::Sender<(&'static str, Change)>>>,
     thread: Mutex<Option<JoinHandle<()>>>,
 }
 
@@ -463,19 +484,20 @@ impl SettingsWriter {
     /// # Errors
     /// When the thread can't be started.
     pub fn new(store: SettingsStore) -> io::Result<Self> {
-        let (queue, changes) = mpsc::channel::<Change>();
+        let (queue, changes) = mpsc::channel::<(&'static str, Change)>();
         let thread = std::thread::Builder::new()
             .name("settings-writer".into())
             .spawn(move || {
                 for (what, change) in changes {
                     let started = std::time::Instant::now();
-                    let result = apply(&store, change);
+                    let result = change(&store);
                     // The disk's flush is most of it; a slow one is worth
                     // seeing in the log.
                     let ms = started.elapsed().as_millis();
                     match result {
-                        Ok(()) if ms >= 1000 => tracing::warn!(ms, "{what} saved, slowly"),
-                        Ok(()) => tracing::info!(ms, "{what} saved"),
+                        Ok(false) => {}
+                        Ok(true) if ms >= 1000 => tracing::warn!(ms, "{what} saved, slowly"),
+                        Ok(true) => tracing::info!(ms, "{what} saved"),
                         Err(err) => tracing::warn!(%err, ms, "{what} not saved"),
                     }
                 }
@@ -490,11 +512,59 @@ impl SettingsWriter {
     /// "tray: order saved"). After [`Self::finish`]
     /// it is dropped, with a warning.
     pub fn change(&self, what: &'static str, change: impl FnOnce(&mut Settings) + Send + 'static) {
+        self.send(
+            what,
+            Box::new(move |store| apply(store, change).map(|_| true)),
+        );
+    }
+
+    /// As [`Self::change`], for what may only be seen once it is saved:
+    /// `then` runs on the writer's thread after the save, with what
+    /// `change` returned and what the file has now, or why it wasn't
+    /// written.
+    pub fn change_then<T: 'static>(
+        &self,
+        what: &'static str,
+        change: impl FnOnce(&mut Settings) -> T + Send + 'static,
+        then: impl FnOnce(Result<(T, &Settings), &WriteError>) + Send + 'static,
+    ) {
+        self.send(
+            what,
+            Box::new(move |store| match apply(store, change) {
+                Ok((made, settings)) => {
+                    then(Ok((made, &settings)));
+                    Ok(true)
+                }
+                Err(err) => {
+                    then(Err(&err));
+                    Err(err)
+                }
+            }),
+        );
+    }
+
+    /// Hands `look` the file as it is once every change asked for before
+    /// is in it, and none asked for later. A file that doesn't read (half
+    /// written, or being edited) is left for the next look.
+    pub fn look(&self, what: &'static str, look: impl FnOnce(&Settings) + Send + 'static) {
+        self.send(
+            what,
+            Box::new(move |store| {
+                match store.read() {
+                    Ok(settings) => look(&settings),
+                    Err(err) => tracing::debug!(%err, what, "settings: not read"),
+                }
+                Ok(false)
+            }),
+        );
+    }
+
+    fn send(&self, what: &'static str, change: Change) {
         let queue = self.queue.lock().ok();
         let sent = queue
             .as_ref()
             .and_then(|queue| queue.as_ref())
-            .is_some_and(|queue| queue.send((what, Box::new(change))).is_ok());
+            .is_some_and(|queue| queue.send((what, change)).is_ok());
         if !sent {
             tracing::warn!(what, "settings: not saved, the writer has stopped");
         }
@@ -528,10 +598,10 @@ pub enum WriteError {
 /// Reads the file as it is now, changes it and saves it. A file from a
 /// newer Kaleo Dock is never overwritten, nor is one that is there but
 /// can't be read now.
-fn apply(
+fn apply<T>(
     store: &SettingsStore,
-    change: Box<dyn FnOnce(&mut Settings) + Send>,
-) -> Result<(), WriteError> {
+    change: impl FnOnce(&mut Settings) -> T,
+) -> Result<(T, Settings), WriteError> {
     if store.is_shut() {
         return Err(WriteError::NotRead);
     }
@@ -547,14 +617,16 @@ fn apply(
         }
         _ => {}
     }
-    change(&mut known.value);
+    let made = change(&mut known.value);
     store.save_known(&known)?;
-    Ok(())
+    Ok((made, known.value))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::glass::{GlassStyle, ToneChoice};
+    use crate::scenes::SceneId;
 
     type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -654,6 +726,50 @@ mod tests {
     }
 
     #[test]
+    fn what_follows_a_change_hears_whether_it_was_saved() -> TestResult {
+        let (dir, store) = store()?;
+        let path = store.path().to_owned();
+        let writer = SettingsWriter::new(store)?;
+        let (tell, told) = mpsc::channel();
+        let ask = |size: DockSize| {
+            let tell = tell.clone();
+            writer.change_then(
+                "size",
+                move |settings| std::mem::replace(&mut settings.dock.size, size),
+                move |saved| {
+                    let _ = tell.send(saved.map(|(was, now)| (was, now.dock.size)).ok());
+                },
+            );
+        };
+        ask(DockSize::L);
+        let was = Settings::default().dock.size;
+        assert_eq!(told.recv()?, Some((was, DockSize::L)));
+        assert_eq!(
+            SettingsStore {
+                path: path.clone(),
+                shut: false
+            }
+            .read()?
+            .dock
+            .size,
+            DockSize::L
+        );
+        let (seen, saw) = mpsc::channel();
+        writer.look("size", move |settings| {
+            let _ = seen.send(settings.dock.size);
+        });
+        assert_eq!(saw.recv()?, DockSize::L);
+        // Nothing can be written where the folder should be.
+        drop(dir);
+        std::fs::write(path.parent().ok_or("no folder")?, b"in the way")?;
+        ask(DockSize::S);
+        assert_eq!(told.recv()?, None);
+        writer.finish();
+        std::fs::remove_file(path.parent().ok_or("no folder")?)?;
+        Ok(())
+    }
+
+    #[test]
     fn a_file_that_cannot_be_read_now_is_not_replaced() -> TestResult {
         let (_dir, store) = store()?;
         let path = store.path().to_owned();
@@ -661,7 +777,15 @@ mod tests {
         // another program.
         std::fs::create_dir(&path)?;
         let writer = SettingsWriter::new(store)?;
-        writer.change("seconds", |settings| settings.dock.clock_seconds = true);
+        let (tell, told) = mpsc::channel();
+        writer.change_then(
+            "seconds",
+            |settings| settings.dock.clock_seconds = true,
+            move |saved| {
+                let _ = tell.send(saved.is_ok());
+            },
+        );
+        assert!(!told.recv()?);
         writer.finish();
         assert!(path.is_dir(), "still where it was");
         Ok(())
@@ -684,7 +808,15 @@ mod tests {
         std::fs::write(store.path(), V12)?;
         let path = store.path().to_owned();
         let writer = SettingsWriter::new(store.shut())?;
-        writer.change("pinned apps", |settings| settings.apps.pinned.clear());
+        let (tell, told) = mpsc::channel();
+        writer.change_then(
+            "pinned apps",
+            |settings| settings.apps.pinned.clear(),
+            move |saved| {
+                let _ = tell.send(matches!(saved, Err(WriteError::NotRead)));
+            },
+        );
+        assert!(told.recv()?);
         writer.finish();
         assert_eq!(std::fs::read(path)?, V12.as_bytes());
         Ok(())
@@ -1004,6 +1136,29 @@ mod tests {
     }
 
     #[test]
+    fn version_12_starts_with_clear_glass_and_the_wallpapers_tone() -> TestResult {
+        let (_dir, store) = store()?;
+        std::fs::write(
+            store.path(),
+            br#"{"version":12,"taskbar":{"mode":"full"},"dock":{"size":"l","reserveSpace":true,
+                "clockSeconds":false,"trayOrder":["battery","wifi","sound","clock"],
+                "hide":"never"},
+                "apps":{"pinned":[],"importedTaskbarPins":true},"trayIcons":{},
+                "widgets":{"items":[]},"keepAwake":{"minutes":120,"screenOn":false,
+                "pluggedOnly":true,"stopOnLock":false},"shortcuts":{"altTab":false},
+                "updates":{"check":false}}"#,
+        )?;
+        let (settings, outcome) = store.load();
+        assert_eq!(outcome, LoadOutcome::Migrated { from: 12 });
+        assert_eq!(settings.glass, GlassSettings::default());
+        // The rest is as it was.
+        assert_eq!(settings.dock.size, DockSize::L);
+        assert!(!settings.updates.check);
+        assert_eq!(store.load(), (settings, LoadOutcome::Loaded));
+        Ok(())
+    }
+
+    #[test]
     fn an_unknown_hide_mode_costs_only_itself() -> TestResult {
         let (_dir, store) = store()?;
         std::fs::write(
@@ -1031,13 +1186,14 @@ mod tests {
         let (_dir, store) = store()?;
         std::fs::write(
             store.path(),
-            br#"{"version":12,"taskbar":{"mode":"full"},"dock":{"size":"m","reserveSpace":true,
+            br#"{"version":14,"taskbar":{"mode":"full"},"dock":{"size":"m","reserveSpace":true,
                 "clockSeconds":false,"trayOrder":["sound","bluetooth","sound","clock"],
                 "hide":"never"},
                 "apps":{"pinned":[],"importedTaskbarPins":true},"trayIcons":{},
                 "widgets":{"items":[]},"keepAwake":{"minutes":120,"screenOn":false,
                 "pluggedOnly":true,"stopOnLock":false},"shortcuts":{"altTab":false},
-                "updates":{"check":true}}"#,
+                "updates":{"check":true},"glass":{"style":"clear","tone":"auto"},
+                "scenes":{"on":null,"keys":true}}"#,
         )?;
         let (settings, outcome) = store.load();
         assert_eq!(outcome, LoadOutcome::Loaded);
@@ -1113,12 +1269,14 @@ mod tests {
             ..Settings::default()
         };
         assert_eq!(settings, expected);
+        // "future", and every section but the version and the taskbar.
+        let own = serde_json::to_value(Settings::default())?;
+        let sections = own.as_object().ok_or("not an object")?.len();
         assert_eq!(
             outcome,
             LoadOutcome::NewerVersionKept {
                 version: 99,
-                // "future", and the seven sections it doesn't have.
-                left_out: 8
+                left_out: 1 + sections - 2
             }
         );
         assert_eq!(std::fs::read(store.path())?, newer);
@@ -1132,10 +1290,10 @@ mod tests {
     #[test]
     fn a_newer_file_keeps_what_this_version_knows() -> TestResult {
         let (_dir, store) = store()?;
-        let mut doc: Value = serde_json::from_str(V12)?;
-        let (base, _) = migrate(doc.clone())?;
+        let (base, _) = migrate(serde_json::from_str(V12)?)?;
+        let mut doc = serde_json::to_value(&base)?;
         doc["version"] = Value::from(SETTINGS_VERSION + 3);
-        doc["scenes"] = serde_json::json!({ "focus": { "pins": [] } });
+        doc["moods"] = serde_json::json!({ "focus": { "pins": [] } });
         doc["dock"]["placement"] = Value::from("top");
         doc["dock"]["hide"] = Value::from("whenScenesSayHide");
         doc["apps"]["pinned"][0]["scene"] = Value::from("focus");
@@ -1187,20 +1345,125 @@ mod tests {
     /// later version's step is checked against it.
     const V12: &str = include_str!("settings/v12.json");
 
-    #[test]
-    fn a_v12_file_keeps_every_field_through_every_step() -> TestResult {
-        let doc: Value = serde_json::from_str(V12)?;
-        let (settings, from) = migrate(doc.clone())?;
-        assert_eq!(from, 12);
-        assert!(settings.apps.pinned.len() >= 3);
-        assert!(settings.widgets.items.len() >= 2);
-        // Everything the v12 file held is still there, as it was.
-        let now = serde_json::to_value(&settings)?;
-        for (key, value) in doc.as_object().ok_or("not an object")? {
-            if key != "version" {
-                assert_eq!(now.get(key), Some(value), "{key} changed on the way up");
-            }
+    /// Real files, each written by the version it is of: v12 by the first
+    /// combined build, v13 by the glass (#131), v14 with Scenes in use. Each
+    /// has pins and widgets of the user's.
+    const FILES: [(u32, &str); 3] = [
+        (12, V12),
+        (13, include_str!("settings/v13.json")),
+        (14, include_str!("settings/v14.json")),
+    ];
+
+    /// Whether `now` has all of `was`, as it was. A field added since is fine.
+    fn holds(now: &Value, was: &Value) -> bool {
+        match (now, was) {
+            (Value::Object(now), Value::Object(was)) => was
+                .iter()
+                .all(|(key, was)| now.get(key).is_some_and(|now| holds(now, was))),
+            _ => now == was,
         }
+    }
+
+    /// No upgrade resets anything (KD-062's list): the pins, the widgets,
+    /// the glass and the Scenes each file holds are there after it, and
+    /// nothing is put aside as damaged.
+    #[test]
+    fn every_file_since_v12_loads_whole() -> TestResult {
+        assert_eq!(
+            FILES.last().map(|(version, _)| *version),
+            Some(SETTINGS_VERSION),
+            "a new version adds its own file here"
+        );
+        for (version, file) in FILES {
+            let doc: Value = serde_json::from_str(file)?;
+            let (dir, store) = store()?;
+            std::fs::write(store.path(), file)?;
+            let (settings, outcome) = store.load();
+            if version == SETTINGS_VERSION {
+                assert_eq!(outcome, LoadOutcome::Loaded);
+            } else {
+                assert_eq!(outcome, LoadOutcome::Migrated { from: version });
+            }
+            assert!(!settings.apps.pinned.is_empty(), "v{version}: pins");
+            assert!(settings.widgets.items.len() >= 2, "v{version}: widgets");
+
+            // In what is used now, and in what is on the disk.
+            let saved = serde_json::from_slice::<Value>(&std::fs::read(store.path())?)?;
+            for now in [serde_json::to_value(&settings)?, saved] {
+                for (key, value) in doc.as_object().ok_or("not an object")? {
+                    let kept = now.get(key).is_some_and(|now| holds(now, value));
+                    assert!(key == "version" || kept, "v{version}: {key} changed");
+                }
+            }
+            // What came after it starts as a new install has it.
+            if version < 13 {
+                assert_eq!(settings.glass, GlassSettings::default());
+            }
+            if version < 14 {
+                assert_eq!(settings.scenes, ScenesSettings::default());
+            }
+            assert_eq!(store.load(), (settings, LoadOutcome::Loaded));
+            assert!(store.good_copy().exists());
+            assert_eq!(std::fs::read_dir(dir.path())?.count(), 2, "nothing aside");
+        }
+        Ok(())
+    }
+
+    /// One bad value in a Scene costs that value: not the Scene, nor the
+    /// others.
+    #[test]
+    fn one_bad_value_in_a_scene_costs_only_itself() -> TestResult {
+        let whole: Value = serde_json::from_str(include_str!("settings/v14.json"))?;
+        let (good, _) = migrate(whole.clone())?;
+        for (at, bad) in [
+            ("/scenes/scenes/focus/quiet", serde_json::json!("maybe")),
+            (
+                "/scenes/scenes/focus/set/widgets/items/0/size",
+                serde_json::json!("XL"),
+            ),
+            (
+                "/scenes/scenes/focus/set/pinned/0/launch",
+                serde_json::json!(4),
+            ),
+            ("/scenes/on", serde_json::json!("party")),
+        ] {
+            let mut doc = whole.clone();
+            *doc.pointer_mut(at).ok_or(at)? = bad;
+            let (settings, _) = migrate(doc)?;
+            assert_eq!(settings.apps, good.apps, "{at}");
+            assert_eq!(settings.widgets, good.widgets, "{at}");
+            assert_eq!(settings.scenes.desktop, good.scenes.desktop, "{at}");
+            assert_eq!(settings.scenes.keys, good.scenes.keys, "{at}");
+            let widgets = |settings: &Settings| {
+                let away = settings.scenes.put_away_widgets();
+                away.iter()
+                    .map(|(_, layout)| layout.items.len())
+                    .sum::<usize>()
+            };
+            assert_eq!(widgets(&settings), widgets(&good), "{at}");
+        }
+        Ok(())
+    }
+
+    /// What the v13 and v14 files hold isn't what a new install has, so the
+    /// test above would see it reset.
+    #[test]
+    fn the_kept_files_hold_choices() -> TestResult {
+        let [_, (_, v13), (_, v14)] = FILES;
+        let glass = GlassSettings {
+            style: GlassStyle::Frost,
+            tone: ToneChoice::Dark,
+        };
+        assert_eq!(store::parse(v13.as_bytes())?.0.value.glass, glass);
+        let settings = store::parse(v14.as_bytes())?.0.value;
+        assert_eq!(settings.glass, glass);
+        let scenes = settings.scenes;
+        assert_eq!(scenes.on, Some(SceneId::Stream));
+        assert!(scenes.quiet_off);
+        let desktop = scenes.desktop.ok_or("no Desktop put away")?;
+        assert_eq!((desktop.pinned.len(), desktop.widgets.items.len()), (3, 2));
+        let focus = scenes.scenes.get(&SceneId::Focus).ok_or("no Focus")?;
+        assert!(focus.quiet && focus.set.is_some());
         Ok(())
     }
 

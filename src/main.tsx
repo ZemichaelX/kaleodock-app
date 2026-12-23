@@ -4,16 +4,19 @@ import { createRoot } from "react-dom/client";
 import { Panel } from "./control/ControlCenter";
 import { Dock } from "./dock/Dock";
 import { Flyout } from "./flyout/Flyout";
+import { followGlass } from "./glass/follow";
 import {
   tauriControlCore,
   tauriCore,
   tauriDockWidgetsCore,
   tauriFlyoutCore,
+  tauriGlass,
   tauriIslandCore,
   tauriToastCore,
   tauriLicenseCore,
   tauriMenuCore,
   tauriPreviewCore,
+  tauriScenes,
   tauriSearchCore,
   tauriSettingsCore,
   tauriSwitcherCore,
@@ -23,6 +26,7 @@ import {
 } from "./ipc/core";
 import { Menu } from "./menu/Menu";
 import { Previews } from "./preview/Previews";
+import { followScene } from "./scenes/follow";
 import { Search } from "./search/Search";
 import { SwitcherPopup } from "./switcher/Switcher";
 import { followSolid } from "./styles/solid";
@@ -122,7 +126,13 @@ function render() {
   }
 }
 
-// Solid or glass is known before the first frame (one call to the core,
-// about a millisecond), so a page never shows the wrong one first. If the
-// core can't say, the page starts as glass and still follows changes.
-void followSolid(tauriSolid).catch(() => undefined).then(render);
+// Solid or glass, which glass, and which Scene is on, are known before the
+// first frame (calls to the core at once, about a millisecond), so a page
+// never shows the wrong look first. If the core can't say, the page starts as
+// Clear glass and as the Desktop, and still follows changes.
+const over = widgets || island || toast ? "desk" : popups || license || settings ? null : "dock";
+void Promise.allSettled([
+  followSolid(tauriSolid),
+  followGlass(tauriGlass, { over }),
+  followScene(tauriScenes),
+]).then(render);

@@ -817,6 +817,36 @@ their own request when they land. The design job checks a light wallpaper
 with Windows in dark mode (Light ink), a dark wallpaper set while the dock
 runs (Dark ink, no restart) and a mid-grey one (Windows decides).
 
+## Glass styles, and light or dark
+
+Settings, Glass (`src/glass/GlassPage.tsx`) has two choices, both saved in
+settings.json as `glass: { style, tone }` and applied at once.
+
+**Style**: Clear (default), Prism, Frost, Solid. Each page has it on its root
+as `data-glass` before its first frame (`src/glass/follow.ts`), and
+`src/styles/glass.css` does the rest, from Figma's effect styles Prism
+glass/Scene, Material/Frost and Material/Solid. Solid goes the way "Transparency
+effects off" goes (`solid::wanted`), in glass/solid instead of page/raised.
+
+**Frost's blur** is a still picture, not a live one. What is behind the dock
+and the widgets is the wallpaper, so the tone thread, which already holds the
+wallpaper at 256 px, draws it at one cell per 12 DIP, blurs it (Figma's 30,
+which is a standard deviation of 15 DIP) and hands it to those two pages as a
+58 KB bitmap, which they stretch back over the screen (`kaleo_core::glass`).
+It is made again only when the wallpaper, the screen or the style changes, and
+dropped with the style, so it costs nothing at idle and doesn't depend on
+Windows' backdrop, which CI can't show. The dock keeps showing the wallpaper
+when a window is behind it. The Island and the toast move over apps, so they
+take the picture's average colour there (not an Island that reads its own tone
+from what is behind it: that tone was picked for what shows through). Popups have Windows' own blur.
+
+**Light or dark**: Auto (default, the rule above), Light, Dark, Match Windows
+(Windows' app mode, followed live). A tone the user asks for is always the one
+they get. Where its ink would fall under 4.5:1 it takes glass/guard over the
+style's fill: on the dock for what is behind the dock, on the widgets, the
+Island and the toast if any of 8 by 5 cells of the wallpaper needs it, on a
+popup for what is behind that popup.
+
 ## Transparency effects off
 
 When Windows' "Transparency effects" (Settings > Personalization > Colors)
@@ -1300,9 +1330,45 @@ defaults (Desktop, Light or Dark as Windows says, Glass, App) sit on
 primitive is written out; an alias into another collection stays a `var()`.
 Because a `var()` in a custom property resolves where it is declared,
 Surface and Context, which alias Tone, are declared again on every element
-with its own `data-tone`. The Scene goes on the root element only: the app
-sets `data-scene="focus"` there today, which keeps the teal it had before
-Scenes, until the Scenes step switches it.
+with its own `data-tone`. The Scene goes on the root element: every page
+follows the one that is on (`src/scenes/follow.ts`), "desktop" with none.
+
+## Scenes
+
+`kaleo_core::scenes` has the rules, `src-tauri/src/scenes/win.rs` puts one
+on. What is on screen is always the settings' own `apps.pinned` and
+`widgets`, so few other parts need to know about Scenes, and a change made
+while one is on is that Scene's. A switch puts both away under the Scene
+that was on (or as the user's Desktop) and takes out the next one's, in one
+write of settings.json by its one writer. Only once that is saved is it
+given to the apps service, the widgets, Do Not Disturb and the pages
+(`SettingsWriter::change_then`). If it can't be saved, what was on stays on,
+and a toast and the Scenes page say so.
+
+- **A change carries its Scene.** Pins are changed on the apps thread and
+  widgets on the main thread, and both hear of a switch a moment after it is
+  saved. A list to save says which Scene it is of (`save_pins`,
+  `save_widgets`), and one for another Scene than the one that is on changes
+  that one only. Shown again before its last change was saved, a Scene keeps
+  the change (`scenes::Changes`).
+- **Widgets put away aren't removed.** Their numbers are never given to
+  another widget (`WidgetLayout::above`), what they keep stays, and those
+  that ring, remind or tint the screen go on, unseen, as one that waits for
+  room does.
+- **Do Not Disturb** is Kaleo's own change (`Origin::Auto`), so every way out
+  puts it back. Leaving the Scene does too, unless it was on before or the
+  user has switched it since (`SceneQuiet`), or a Smart moment still wants
+  it: then it stays on and is the moment's (`moments::holds_quiet`). A
+  moment that ends in a Scene that wants it leaves it to the Scene in turn.
+  Switched off by hand in a Scene, it stays off until that Scene is left,
+  also after a restart (`quietOff`). Windows' first good answer after the
+  start, which can take minutes, is not taken for the user's switch.
+- **Widget numbers** are given out by `widgets::take_numbers` alone, for the
+  user's new widgets and for those a Scene starts with, so two made at the
+  same moment never share one.
+- **Keys** are `RegisterHotKey` ones, held on the widget shortcuts' thread,
+  which sleeps until a press. They are given back while a full-screen app
+  is in front. One that another app has is shown as such in Settings.
 
 ## Files on disk
 

@@ -10,6 +10,7 @@
     "dock": [1],
     "held": [],
     "waiting": [],
+    "away": [],
     "forget": false
   }
 }

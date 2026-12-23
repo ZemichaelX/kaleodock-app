@@ -12,9 +12,11 @@ use specta::Type;
 use tauri::{AppHandle, Manager, Runtime, State};
 use tauri_specta::{Builder, Event, collect_commands, collect_events};
 
+use crate::glass;
 use crate::library;
 #[cfg(windows)]
 use crate::menu;
+use crate::scenes;
 use crate::settings_window;
 use crate::update;
 
@@ -1577,17 +1579,22 @@ pub struct WidgetsView {
     /// not in `items`. They keep their dock tile, what they do and what they
     /// chose.
     pub waiting: Vec<WaitingWidget>,
+    /// Widgets put away with the Desktop or another Scene: what they keep
+    /// stays, and those that ring or remind still do.
+    pub away: Vec<WaitingWidget>,
     /// What a widget that isn't here kept can go. `false` when the user may
     /// have widgets this run doesn't know of: their settings couldn't be read.
     pub forget: bool,
 }
 
 impl WidgetsView {
-    /// What `layout` has on screen. `all_known` is whether it is all the
+    /// What `layout` has on screen, with what is `away`, put away with the
+    /// Desktop or another Scene. `all_known` is whether it is all the
     /// user has ([`kaleo_core::settings::LoadOutcome::unseen`] is 0).
     #[cfg_attr(not(windows), allow(dead_code))]
     pub fn new(
         layout: &kaleo_core::widgets::WidgetLayout,
+        away: &[kaleo_core::widgets::PlacedWidget],
         calendar: CalendarView,
         all_known: bool,
     ) -> Self {
@@ -1606,18 +1613,32 @@ impl WidgetsView {
                 .collect(),
             calendar,
             dock: shown.dock,
-            held: layout.held(),
-            waiting: layout
-                .waiting_items()
-                .iter()
-                .map(|item| WaitingWidget {
-                    id: item.id,
-                    kind: item.kind.into(),
-                    size: item.size.into(),
-                })
+            held: layout
+                .held()
+                .into_iter()
+                .chain(
+                    away.iter()
+                        .filter(|item| !item.kind.offered())
+                        .map(|item| item.id),
+                )
                 .collect(),
+            away: away
+                .iter()
+                .filter(|item| item.kind.offered())
+                .map(unplaced)
+                .collect(),
+            waiting: layout.waiting_items().iter().map(unplaced).collect(),
             forget: all_known,
         }
+    }
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn unplaced(item: &kaleo_core::widgets::PlacedWidget) -> WaitingWidget {
+    WaitingWidget {
+        id: item.id,
+        kind: item.kind.into(),
+        size: item.size.into(),
     }
 }
 
@@ -6650,6 +6671,8 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         get_menu,
         get_preview,
         get_solid,
+        glass::read_glass,
+        glass::read_frost,
         get_switcher,
         get_tray,
         get_tray_icons,
@@ -6903,6 +6926,11 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         settings_window::quit_from_settings,
         settings_window::write_feedback,
         settings_window::open_license,
+        scenes::read_scenes,
+        scenes::switch_scene,
+        scenes::set_scene_quiet,
+        scenes::set_scene_keys,
+        scenes::open_scenes,
         library::read_library,
         library::add_from_library,
         library::remove_waiting,
@@ -6949,9 +6977,11 @@ fn events() -> tauri_specta::Events {
         NowPlayingChanged,
         MenuChanged,
         PreviewChanged,
+        crate::scenes::ScenesChanged,
         SearchIconsAdded,
         SearchIndexChanged,
         SolidChanged,
+        glass::GlassChanged,
         SwitcherChanged,
         TrayChanged,
         WaveChanged,
@@ -6992,11 +7022,15 @@ mod tests {
             outcome,
             LoadOutcome::NewerVersionKept { version: 99, .. }
         ));
-        let view = WidgetsView::new(
-            &settings.widgets,
-            calendar.clone(),
-            outcome.unseen(&settings) == 0,
-        );
+        let view_of = |settings: &kaleo_core::settings::Settings, outcome: &LoadOutcome| {
+            WidgetsView::new(
+                &settings.widgets,
+                &settings.scenes.elsewhere(),
+                calendar.clone(),
+                outcome.unseen(settings) == 0,
+            )
+        };
+        let view = view_of(&settings, &outcome);
         assert_eq!(serde_json::to_value(&view)?, file["view"]);
         assert!(!view.forget);
 
@@ -7004,9 +7038,7 @@ mod tests {
         store.save(&settings)?;
         let (settings, outcome) = store.load();
         assert_eq!(outcome, LoadOutcome::Loaded);
-        assert!(
-            WidgetsView::new(&settings.widgets, calendar, outcome.unseen(&settings) == 0).forget
-        );
+        assert!(view_of(&settings, &outcome).forget);
         Ok(())
     }
 
@@ -7034,7 +7066,7 @@ mod tests {
                 let damaged = matches!(outcome, LoadOutcome::RecoveredFromCorrupt { .. });
                 assert_eq!(damaged, start == 0);
                 let known = outcome.unseen(&settings) == 0;
-                assert!(!WidgetsView::new(&settings.widgets, calendar.clone(), known).forget);
+                assert!(!WidgetsView::new(&settings.widgets, &[], calendar.clone(), known).forget);
             }
         }
         Ok(())

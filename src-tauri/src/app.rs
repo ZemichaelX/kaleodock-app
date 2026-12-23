@@ -298,7 +298,7 @@ pub fn run() -> ExitCode {
     // can show them.
     let scale = kaleo_core::win::monitor::primary_monitor().map_or(1.0, |(_, scale)| scale);
     crate::apps::start(
-        &settings.apps,
+        &settings,
         kaleo_core::apps::icon_px(settings.dock.size.height(), scale),
     );
     let taskbar: SharedTaskbar = Arc::new(Mutex::new(TaskbarService::new(
@@ -310,7 +310,9 @@ pub fn run() -> ExitCode {
     // stays, and only the license window opens (`license::start`).
     crate::license::load();
     crate::keep_awake::configure(settings.keep_awake);
+    crate::glass::start(settings.glass);
     crate::shortcut::configure_alt_tab(settings.shortcuts.alt_tab);
+    crate::scenes::configure(&settings.scenes);
     match build_and_run(
         &taskbar,
         settings.dock,
@@ -643,6 +645,7 @@ fn start_dock(
     }
     startup::mark("setup_done");
     crate::shortcut::start(app);
+    crate::scenes::start(app);
     crate::update::start(app);
     if let Some(signals) = signals {
         listen(app.clone(), signals);

@@ -51,6 +51,22 @@
   cursor: grabbing;
 }
 
+/* A Scene's widgets come in (Figma Motion spec 392:21289): up 8 px and out
+   of nothing, each a moment after the one before. With less motion they are
+   just there. */
+@media (prefers-reduced-motion: no-preference) {
+  .kd-widget[data-arriving] {
+    animation: kd-widget-arrive var(--kd-dur-scene-widget-in) var(--kd-ease-standard) backwards;
+  }
+}
+
+@keyframes kd-widget-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
 .kd-widget:focus-visible {
   outline: 2px solid var(--kd-focus-ring, var(--kd-accent-mark));
   outline-offset: 2px;

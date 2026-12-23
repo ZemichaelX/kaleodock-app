@@ -825,6 +825,7 @@ export function sampleDock(
         dock: [PREVIEW_ID],
         held: [],
         waiting: [],
+        away: [],
         forget: true,
       }),
     onWidgets: unheard,

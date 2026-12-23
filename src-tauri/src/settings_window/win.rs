@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use kaleo_core::appbar::Rect;
 use kaleo_core::settings::SettingsStore;
 use kaleo_core::win::shadow::SurfaceShadow;
-use kaleo_core::win::{autostart, monitor, popup, watch};
+use kaleo_core::win::{autostart, monitor, popup, theme, watch};
 use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewWindow, WindowEvent};
 use tauri_specta::Event;
 use tracing::{info, warn};
@@ -76,7 +76,7 @@ pub fn view() -> Option<SettingsView> {
         .inspect_err(|err| warn!(%err, "settings window: the file can't be read"))
         .ok()?;
     Some(SettingsView {
-        dark: DARK.load(Ordering::SeqCst),
+        dark: crate::glass::ask_dark().unwrap_or_else(|| DARK.load(Ordering::SeqCst)),
         hide: settings.dock.hide.into(),
         size: settings.dock.size.into(),
         reserve: settings.dock.reserve_space,
@@ -84,6 +84,9 @@ pub fn view() -> Option<SettingsView> {
         alt_tab: settings.shortcuts.alt_tab,
         start_with_windows: autostart::is_on(),
         check_for_updates: settings.updates.check,
+        glass: settings.glass.style.into(),
+        tone: settings.glass.tone.into(),
+        transparency: theme::transparency_on(),
         version: env!("CARGO_PKG_VERSION").to_owned(),
     })
 }
@@ -101,6 +104,14 @@ fn tell() {
         && let Err(err) = SettingsChanged(view).emit_to(app, LABEL)
     {
         warn!(%err, "settings window: the page wasn't told");
+    }
+}
+
+/// Windows' own settings changed, which the page also shows (light or dark
+/// apps, transparency effects): an open window is told.
+pub fn windows_changed() {
+    if OPEN.with_borrow(|open| open.made.is_some()) {
+        tauri::async_runtime::spawn_blocking(tell);
     }
 }
 
@@ -148,6 +159,8 @@ pub fn change(app: &AppHandle, change: SettingChange) {
                 crate::update::turned_on();
             }
         }
+        SettingChange::Glass(style) => crate::glass::choose_style(app, style.into()),
+        SettingChange::Tone(tone) => crate::glass::choose_tone(app, tone.into()),
         SettingChange::StartWithWindows(on) => {
             if let Err(err) = autostart::set(on) {
                 warn!(%err, on, "settings window: starting with Windows not changed");
@@ -166,6 +179,11 @@ pub fn open(app: &AppHandle) {
 /// Opens the window at the widget library.
 pub fn open_library(app: &AppHandle) {
     open_page(app, Some("widgets".to_owned()));
+}
+
+/// Opens the window at the Scenes.
+pub fn open_scenes(app: &AppHandle) {
+    open_page(app, Some("scenes".to_owned()));
 }
 
 /// `page` is a page's address, from this file only: it goes into a script.
