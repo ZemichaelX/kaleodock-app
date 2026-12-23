@@ -1988,43 +1988,54 @@ $Do
                                 }
                                 Wait-Until -TimeoutMs 15000 -What 'the widgets in sight again' -Condition { (Read-LogSince $from) -match 'widgets: page why=.* resting=false' } | Out-Null
                             }
+                            # Windows' notification platform has been down on
+                            # the runner before. The widget can't be judged on
+                            # that, so the output says so.
+                            $down = ''
+                            try { [void](& $windows $clear) } catch {
+                                if ("$_" -notmatch 'notification platform is unavailable') { throw }
+                                $down = "$_"
+                            }
                             try {
-                                [void](& $windows $clear)
                                 & $access 'Deny'
                                 & $coverUp
                                 Wait-Until -TimeoutMs 10000 -What 'access off in all three' -Condition {
                                     (& $times 'Windows notifications show here once access is on.') -eq 3 -and $null -ne (& $tile 'Notifications, access is off. Open notification settings')
                                 } | Out-Null
                                 & $shoot '-off'
-                                & $access 'Allow'
-                                Assert ((& $windows "Post 'Weekly review' 'Reminder for Sunday 10:00'; Post 'Daniel Okoye' 'Are we still on for tonight?'") -eq 2) "$script:prefix Windows holds the two test notifications"
-                                & $coverUp
-                                # Whatever else Windows held is counted too.
-                                Wait-Until -TimeoutMs 10000 -What 'the two in M and L' -Condition { (& $times 'Daniel Okoye') -eq 2 -and (& $times 'Reminder for Sunday 10:00') -eq 2 } | Out-Null
-                                $chip = (& $texts) | Where-Object { $_ -match '^(\d+) new$' } | Select-Object -First 1
-                                Assert ($null -ne $chip) "$script:prefix M and L say how many are new"
-                                $count = [int]($chip -replace '\D')
-                                Wait-Until -TimeoutMs 5000 -What "$count in the dock" -Condition { $null -ne (& $tile "Notifications, $count new. Look again") } | Out-Null
-                                Start-Sleep -Seconds 6
-                                & $shoot ''
-                                # It is no live mirror: a new one waits.
-                                [void](& $windows "Post 'Parcel desk' 'Your parcel is out for delivery'")
-                                Start-Sleep -Seconds 3
-                                Assert ((& $times 'Parcel desk') -eq 0 -and $null -ne (& $tile "Notifications, $count new. Look again")) "$script:prefix a notification that arrives isn't read by itself"
-                                $press = (& $tile "Notifications, $count new. Look again").Current.BoundingRectangle
-                                Send-Click ([int]($press.X + $press.Width / 2)) ([int]($press.Y + $press.Height / 2))
-                                Wait-Until -TimeoutMs 10000 -What 'the third after a press on the tile' -Condition { (& $times 'Parcel desk') -eq 2 -and $null -ne (& $tile "Notifications, $($count + 1) new. Look again") } | Out-Null
-                                $button = $root.FindFirst($Tree::Descendants, (New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, 'Clear all notifications, in Windows too')))
-                                Assert ($null -ne $button) "$script:prefix L has Clear all"
-                                $box = $button.Current.BoundingRectangle
-                                Send-Click ([int]($box.X + $box.Width / 2)) ([int]($box.Y + $box.Height / 2))
-                                Wait-Until -TimeoutMs 15000 -What 'none left' -Condition { (& $times 'No new notifications.') -eq 2 -and $null -ne (& $tile 'Notifications, 0 new. Look again') } | Out-Null
-                                Assert ((& $windows '') -eq 0) "$script:prefix Clear all cleared them in Windows too"
-                                & $shoot '-none'
-                                Assert (-not ((Read-LogSince $logAt) -match 'Okoye|Weekly review|Parcel desk|out for delivery')) "$script:prefix nothing a notification says is in the log"
+                                if ($down) {
+                                    Write-Host "  NOT JUDGED: $script:prefix Notifications with access on. $down"
+                                } else {
+                                    & $access 'Allow'
+                                    Assert ((& $windows "Post 'Weekly review' 'Reminder for Sunday 10:00'; Post 'Daniel Okoye' 'Are we still on for tonight?'") -eq 2) "$script:prefix Windows holds the two test notifications"
+                                    & $coverUp
+                                    # Whatever else Windows held is counted too.
+                                    Wait-Until -TimeoutMs 10000 -What 'the two in M and L' -Condition { (& $times 'Daniel Okoye') -eq 2 -and (& $times 'Reminder for Sunday 10:00') -eq 2 } | Out-Null
+                                    $chip = (& $texts) | Where-Object { $_ -match '^(\d+) new$' } | Select-Object -First 1
+                                    Assert ($null -ne $chip) "$script:prefix M and L say how many are new"
+                                    $count = [int]($chip -replace '\D')
+                                    Wait-Until -TimeoutMs 5000 -What "$count in the dock" -Condition { $null -ne (& $tile "Notifications, $count new. Look again") } | Out-Null
+                                    Start-Sleep -Seconds 6
+                                    & $shoot ''
+                                    # It is no live mirror: a new one waits.
+                                    [void](& $windows "Post 'Parcel desk' 'Your parcel is out for delivery'")
+                                    Start-Sleep -Seconds 3
+                                    Assert ((& $times 'Parcel desk') -eq 0 -and $null -ne (& $tile "Notifications, $count new. Look again")) "$script:prefix a notification that arrives isn't read by itself"
+                                    $press = (& $tile "Notifications, $count new. Look again").Current.BoundingRectangle
+                                    Send-Click ([int]($press.X + $press.Width / 2)) ([int]($press.Y + $press.Height / 2))
+                                    Wait-Until -TimeoutMs 10000 -What 'the third after a press on the tile' -Condition { (& $times 'Parcel desk') -eq 2 -and $null -ne (& $tile "Notifications, $($count + 1) new. Look again") } | Out-Null
+                                    $button = $root.FindFirst($Tree::Descendants, (New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, 'Clear all notifications, in Windows too')))
+                                    Assert ($null -ne $button) "$script:prefix L has Clear all"
+                                    $box = $button.Current.BoundingRectangle
+                                    Send-Click ([int]($box.X + $box.Width / 2)) ([int]($box.Y + $box.Height / 2))
+                                    Wait-Until -TimeoutMs 15000 -What 'none left' -Condition { (& $times 'No new notifications.') -eq 2 -and $null -ne (& $tile 'Notifications, 0 new. Look again') } | Out-Null
+                                    Assert ((& $windows '') -eq 0) "$script:prefix Clear all cleared them in Windows too"
+                                    & $shoot '-none'
+                                    Assert (-not ((Read-LogSince $logAt) -match 'Okoye|Weekly review|Parcel desk|out for delivery')) "$script:prefix nothing a notification says is in the log"
+                                }
                             } finally {
                                 if ($null -eq $consentWas) { Remove-ItemProperty $consent Value -ErrorAction SilentlyContinue } else { Set-ItemProperty $consent Value $consentWas }
-                                [void](& $windows $clear)
+                                if (-not $down) { [void](& $windows $clear) }
                             }
                         } elseif ($set.Shot -eq 'k-weather') {
                             $named = { param([string]$Name) @($root.FindAll($Tree::Descendants, (New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, $Name)))) }
