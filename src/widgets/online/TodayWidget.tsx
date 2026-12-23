@@ -47,17 +47,22 @@ function Today({ size, calendar, core, events, now, time, days, old, head, chang
       <div className="kd-on" data-size={size} data-gap="8">
         {heading("", number, "kd-w-display-l")}
         {first ? (
-          <div className="kd-on-today-s" title={old ?? undefined}>
+          <div className="kd-on-today-s">
             <span className="kd-on-dot8" />
             <span className="kd-on-row-text">
-              <span className="kd-w-title kd-on-lines" data-lines="2">
+              {/* An old calendar says so on a line of the title's. */}
+              <span className={old ? "kd-w-title kd-on-ink kd-on-clip" : "kd-w-title kd-on-lines"} data-lines="2" title={first.title}>
                 {first.title}
               </span>
               <span className="kd-w-label kd-on-quiet kd-on-clip">{todayLine(first, now, time)}</span>
+              {old && <span className="kd-w-caption kd-on-clip">{old}</span>}
             </span>
           </div>
         ) : (
-          <span className="kd-w-label kd-on-wrap">{all.length > 0 ? "Nothing else today" : "Nothing today"}</span>
+          <>
+            <span className="kd-w-label kd-on-wrap">{all.length > 0 ? "Nothing else today" : "Nothing today"}</span>
+            {old && <span className="kd-w-caption">{old}</span>}
+          </>
         )}
       </div>
     );

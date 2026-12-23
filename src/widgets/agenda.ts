@@ -24,11 +24,20 @@ export interface AgendaEvent {
 }
 
 /** Why a pasted calendar link wasn't kept. */
-export type LinkProblem = Extract<LinkAnswer, "notLoaded" | "notSaved">;
+export type LinkProblem = Extract<LinkAnswer, "notLoaded" | "notReached" | "notSaved">;
+
+/** Whether the form stays open to say what went wrong. */
+export const isProblem = (answer: LinkAnswer): answer is LinkProblem =>
+  answer === "notLoaded" || answer === "notReached" || answer === "notSaved";
 
 /** What the form says then. */
 export function linkProblem(answer: LinkProblem, size: WidgetSize): string {
   if (answer === "notSaved") return "Couldn’t save the link. Try again.";
+  // Without a connection nobody can say whether the link is good.
+  if (answer === "notReached")
+    return size === "S"
+      ? "Not reached. Check your internet connection."
+      : "Calendar not reached. Check your internet connection and this PC’s clock.";
   return size === "S"
     ? "That link did not load. Use the secret address that ends in .ics."
     : "That link did not load. Check that it ends in .ics and is the secret address, not the public one.";

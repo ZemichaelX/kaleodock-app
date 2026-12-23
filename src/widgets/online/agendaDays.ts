@@ -1,11 +1,8 @@
 // What the three calendar widgets work out of the user's events.
-import type { AgendaView } from "../../ipc/bindings";
 import { localesOf } from "../../tray/clock";
 import { CLOSE, daysApart, isOver } from "../agenda";
 import type { AgendaEvent } from "../agenda";
-import { age } from "./words";
 
-const HOUR = 3_600_000;
 /** A call can be joined from this long before it starts. */
 const EARLY = 15 * 60_000;
 
@@ -121,12 +118,6 @@ export function initials(name: string): string {
   const words = name.split(/[\s.,_-]+/).filter((word) => word !== "");
   const letter = (word: string | undefined) => (/^./su.exec(word ?? "")?.[0] ?? "").toLocaleUpperCase();
   return letter(words[0]) + (words.length > 1 ? letter(words.at(-1)) : "");
-}
-
-/** "2 h old" while the calendar can't be read and what is shown is from a while ago. */
-export function oldness(view: AgendaView, now: number): string | null {
-  const old = now - (view.updatedMs ?? 0);
-  return view.failed && old >= HOUR / 2 ? `Offline, ${age(old)} old` : null;
 }
 
 /** How the user's region writes days. */

@@ -2397,6 +2397,13 @@
   line-clamp: 3;
 }
 
+/* These are trimmed to their letters: room for a g's tail and an É's accent. */
+.kd-agenda-title[class*="kd-w-display"],
+.kd-agenda-clamp[class*="kd-w-display"] {
+  margin-block: -0.25em;
+  padding-block: 0.25em;
+}
+
 .kd-agenda-grow {
   flex: 1 0 0;
   min-height: 0;

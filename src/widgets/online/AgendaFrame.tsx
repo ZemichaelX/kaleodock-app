@@ -6,8 +6,8 @@ import type { CalendarView, WidgetSize } from "../../ipc/bindings";
 import { AddCalendar, LinkForm } from "../NextEventWidget";
 import type { AgendaCore } from "../NextEventWidget";
 import type { AgendaEvent } from "../agenda";
-import { oldness } from "./agendaDays";
 import type { DayWords } from "./agendaDays";
+import { calendarOld, calendarWait, linkGone } from "./calendarState";
 import { Head, Quiet } from "./parts";
 import { useAgenda } from "./useAgenda";
 
@@ -79,7 +79,8 @@ export function AgendaFrame({
     </Head>
   );
   if (view === null) return <div className="kd-on" data-size={size} />;
-  if (!view.connected) {
+  const gone = linkGone(view);
+  if (!view.connected || gone) {
     return (
       <div className="kd-agenda" data-size={size} data-empty="">
         <AddCalendar
@@ -87,6 +88,7 @@ export function AgendaFrame({
           icon={icon}
           head={label}
           left={view.linkLeft}
+          gone={gone ? calendarWait(view) : null}
           onPaste={() => {
             void core.paste().then((link) => {
               setForm(link ?? "");
@@ -99,9 +101,9 @@ export function AgendaFrame({
   if (view.updatedMs === null || view.updatedMs === 0) {
     return (
       <Quiet size={size} head={head()}>
-        {view.failed ? "Calendar not reached. Trying again soon." : "Reading the calendar"}
+        {calendarWait(view)}
       </Quiet>
     );
   }
-  return children({ events, now, time, days, old: oldness(view, now), head, change });
+  return children({ events, now, time, days, old: calendarOld(view, now), head, change });
 }
