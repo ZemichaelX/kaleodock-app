@@ -23,7 +23,8 @@
 //! never sounds; it is told until it is dismissed, its widget is removed or
 //! the same alarm rings again. So that this survives a restart, the alarms
 //! coming and the ones missed are kept in `alarms.json`, written only when
-//! they change and gone with the last of them.
+//! they change and gone with the last of them. A start that can't read that
+//! file for three seconds goes without and leaves it alone.
 //!
 //! The sounds are Windows' own files, played as they are; nothing is
 //! installed, and Windows is told of nothing that could outlive the dock.
@@ -35,6 +36,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use kaleo_core::patient;
 use kaleo_core::widgets::FAR_ABOVE;
 use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
@@ -410,7 +412,7 @@ pub fn seen() {
 /// Without any kept, nothing starts.
 pub fn start(app: &AppHandle, widgets: Option<Vec<u32>>) {
     let _ = APP.set(app.clone());
-    if file().exists() {
+    if !matches!(file().try_exists(), Ok(false)) {
         ask(Ask::Open(widgets), true);
     }
 }
@@ -492,11 +494,14 @@ fn file() -> PathBuf {
     taskbar_guard::paths::data_dir().join("alarms.json")
 }
 
-fn read(path: &Path) -> Kept {
-    std::fs::read(path)
-        .ok()
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-        .unwrap_or_default()
+/// What is kept in the file, nothing without one. An error if it is there
+/// but another program holds it.
+fn read(path: &Path) -> std::io::Result<Kept> {
+    match patient::read_at_start(path) {
+        Ok(bytes) => Ok(serde_json::from_slice(&bytes).unwrap_or_default()),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(Kept::default()),
+        Err(err) => Err(err),
+    }
 }
 
 /// Whole or not at all: a PC that goes off half-way leaves the old one.
@@ -517,6 +522,9 @@ struct Bell {
     plan: Plan,
     kept: Kept,
     file: PathBuf,
+    /// The file was there at the start but couldn't be read, so it is left
+    /// as it is: alarms ring in this run and aren't kept.
+    not_read: bool,
 }
 
 impl Bell {
@@ -525,6 +533,7 @@ impl Bell {
             plan: Plan::new(now),
             kept: Kept::default(),
             file,
+            not_read: false,
         }
     }
 
@@ -534,9 +543,16 @@ impl Bell {
         let plan = &mut self.plan;
         let sound = match ask {
             Some(Ask::Open(widgets)) => {
-                let old = read(&self.file);
-                plan.open(old.clone(), widgets.as_deref());
-                self.kept = old;
+                match read(&self.file) {
+                    Ok(old) => {
+                        plan.open(old.clone(), widgets.as_deref());
+                        self.kept = old;
+                    }
+                    Err(err) => {
+                        warn!(%err, "rings: the file can't be read, it is left alone");
+                        self.not_read = true;
+                    }
+                }
                 plan.turn(now)
             }
             Some(Ask::Seen) => {
@@ -565,16 +581,18 @@ impl Bell {
         (sound, None)
     }
 
-    /// Writes the file if what is in it changed, unless it is `left_alone`.
+    /// Writes the file if what is in it changed, unless it is `left_alone`
+    /// or couldn't be read. One that can't be written now is tried again at
+    /// the next turn.
     fn keep(&mut self, left_alone: bool) {
         let new = self.plan.kept();
-        if left_alone || new == self.kept {
+        if left_alone || self.not_read || new == self.kept {
             return;
         }
-        if let Err(err) = write(&self.file, &new) {
-            warn!(%err, "rings: not kept, a restart forgets them");
+        match patient::patiently(|| write(&self.file, &new)) {
+            Ok(()) => self.kept = new,
+            Err(err) => warn!(%err, "rings: not kept for now, a restart forgets them"),
         }
-        self.kept = new;
     }
 }
 
@@ -594,8 +612,13 @@ fn run(asked: &Receiver<Ask>) {
             debug!(?sound, "rings");
             play(sound);
         }
-        bell.keep(LEFT_ALONE.load(Ordering::SeqCst));
+        #[cfg(windows)]
+        if bell.not_read {
+            crate::not_read::tell(crate::not_read::File::Alarms);
+        }
+        // First what is on screen: the file may take a moment.
         tell(&bell.plan, answer);
+        bell.keep(LEFT_ALONE.load(Ordering::SeqCst));
     }
 }
 
@@ -987,19 +1010,19 @@ mod tests {
     fn what_is_kept_is_written_whole_and_goes_with_the_last_of_it() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("alarms.json");
-        assert_eq!(read(&path), Kept::default());
+        assert_eq!(read(&path).unwrap(), Kept::default());
         let mut plan = Plan::new(0);
         plan.set(1, vec![ring(5_000, ALARM), ring(6_000, TIMER)]);
         let kept = plan.kept();
         assert_eq!(kept.coming.len(), 1, "the page keeps its timers");
         write(&path, &kept).unwrap();
-        assert_eq!(read(&path), kept);
+        assert_eq!(read(&path).unwrap(), kept);
         write(&path, &Kept::default()).unwrap();
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
         // Nothing to take away is no error; what can't be read is nothing.
         write(&path, &Kept::default()).unwrap();
         std::fs::write(&path, "{").unwrap();
-        assert_eq!(read(&path), Kept::default());
+        assert_eq!(read(&path).unwrap(), Kept::default());
     }
 
     /// Settings with `ours`, the Alarm widget this version can see, and one in
@@ -1048,8 +1071,59 @@ mod tests {
         // The next start has all of it.
         let mut next = Bell::new(bell.file.clone(), 0);
         next.hear(Some(Ask::Open(Some(vec![1, 5]))), 20_000);
-        assert_eq!(next.plan.kept(), read(&next.file));
+        assert_eq!(next.plan.kept(), read(&next.file).unwrap());
         assert_eq!(next.plan.kept().coming.len(), 2);
+    }
+
+    /// KD-062 for alarms.json: another program holds it as the app starts.
+    /// A folder in its place can't be read either.
+    #[test]
+    fn a_file_that_cannot_be_read_at_the_start_is_left_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut bell = with_alarms(dir.path());
+        let before = std::fs::read(&bell.file).unwrap();
+        let aside = dir.path().join("aside");
+        std::fs::rename(&bell.file, &aside).unwrap();
+        std::fs::create_dir(&bell.file).unwrap();
+
+        bell.hear(Some(Ask::Open(Some(vec![1, 5]))), 10_000);
+        assert!(bell.not_read);
+        // Free again, and still nothing is written to it. The widget's page
+        // says when its alarm rings, and it does.
+        std::fs::remove_dir(&bell.file).unwrap();
+        std::fs::rename(&aside, &bell.file).unwrap();
+        let mut hear = |ask, now| {
+            let said = bell.hear(ask, now);
+            bell.keep(false);
+            assert_eq!(std::fs::read(&bell.file).unwrap(), before);
+            (said.0, who(&bell.plan))
+        };
+        let set = Ask::Set(1, vec![called(50_000, 1, "Early train")]);
+        assert_eq!(hear(Some(set), 11_000), (None, vec![]));
+        assert_eq!(hear(None, 50_000), (Some(Sound::Over), vec![1]));
+        assert_eq!(hear(Some(Ask::Forget(1)), 51_000).1, Vec::<u32>::new());
+
+        // The next start has all of it, and keeps again.
+        let mut next = Bell::new(bell.file.clone(), 0);
+        next.hear(Some(Ask::Open(Some(vec![1, 5]))), 20_000);
+        assert!(!next.not_read);
+        assert_eq!(next.plan.kept().coming.len(), 2);
+        next.hear(Some(Ask::Forget(1)), 21_000);
+        next.keep(false);
+        assert_eq!(read(&next.file).unwrap().coming.len(), 1);
+    }
+
+    #[test]
+    fn a_write_that_fails_is_tried_again_at_the_next_turn() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut bell = Bell::new(dir.path().join("alarms.json"), 0);
+        std::fs::create_dir(&bell.file).unwrap();
+        bell.hear(Some(Ask::Set(1, vec![ring(50_000, ALARM)])), 10_000);
+        bell.keep(false);
+        std::fs::remove_dir(&bell.file).unwrap();
+        bell.hear(None, 20_000);
+        bell.keep(false);
+        assert_eq!(read(&bell.file).unwrap().coming.len(), 1);
     }
 
     /// KD-063: settings.json is from a newer version.
@@ -1082,7 +1156,7 @@ mod tests {
         bell.hear(Some(Ask::Set(FAR_ABOVE + 1, new)), 12_000);
         bell.keep(false);
         let kept = |bell: &Bell| -> Vec<(u32, i64)> {
-            let coming = read(&bell.file).coming;
+            let coming = read(&bell.file).unwrap().coming;
             coming.iter().map(|due| (due.widget, due.at)).collect()
         };
         assert_eq!(kept(&bell), [(1, 70_000), (5, 90_000)]);

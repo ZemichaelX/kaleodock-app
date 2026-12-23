@@ -778,6 +778,10 @@ fn publish() {
     {
         crate::tray::set_quiet(false);
     }
+    crate::calendar::needed(
+        crate::calendar::For::Widgets,
+        with(|state| crate::calendar::shown_by(&state.layout.items)).unwrap_or(false),
+    );
     crate::local::played::wanted(out(WidgetKind::RecentlyPlayed));
     crate::local::games::wanted(out(WidgetKind::GameLibrary) || out(WidgetKind::SessionTimer));
     crate::local::usage::wanted(out(WidgetKind::ScreenTime) || out(WidgetKind::QuickLauncher));

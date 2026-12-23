@@ -157,13 +157,19 @@ pub fn webview_data_dir() -> PathBuf {
     taskbar_guard::paths::data_dir().join("WebView2")
 }
 
-/// Windows' blur behind a popup's window (`hwnd`, ours), or none with
 /// `KALEO_BLUR=off`: for screenshots on a PC without a graphics card,
-/// where Windows draws the blur black (CI). Over one flat colour a blur
-/// changes nothing, so a popup shot there over a flat window is what a PC
-/// shows. Returns `false` where Windows refused.
+/// where Windows draws the blur black (CI). The glass is kept, without
+/// Windows' blur behind the popups: over one flat colour a blur changes
+/// nothing, so a popup shot there over a flat window is what a PC shows.
+/// Without it such a PC gets solid surfaces (`solid`, KD-071).
+pub fn blur_off_asked() -> bool {
+    std::env::var_os("KALEO_BLUR").is_some_and(|value| value.eq_ignore_ascii_case("off"))
+}
+
+/// Windows' blur behind a popup's window (`hwnd`, ours), or none with
+/// [`blur_off_asked`]. Returns `false` where Windows refused.
 pub fn popup_blur(hwnd: HWND) -> bool {
-    if std::env::var_os("KALEO_BLUR").is_some_and(|value| value.eq_ignore_ascii_case("off")) {
+    if blur_off_asked() {
         return kaleo_core::win::popup::no_blur(hwnd);
     }
     kaleo_core::win::popup::blur_behind(hwnd)
@@ -747,6 +753,7 @@ impl DockController {
         }
         self.arrival = Arrival::TookOver;
         startup::mark("drawn_on_screen");
+        watchdog::settled();
         crate::startup_step(crate::StartupStep::Painted);
         // Marked and logged when Explorer has done it (`TaskbarSettled`).
         self.hide_sent = Some(Instant::now());
@@ -862,6 +869,8 @@ impl DockController {
                 crate::keep_awake::check();
                 // A wallpaper that was due meanwhile comes up now.
                 crate::wallpapers::woke();
+                // And a moment that began or ended meanwhile is seen now.
+                crate::moments::woke();
             }
             // Handled before the dock is borrowed (`quit_from_window`).
             ShellEvent::QuitNow => {}

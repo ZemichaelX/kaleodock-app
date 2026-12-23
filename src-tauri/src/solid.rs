@@ -4,6 +4,11 @@
 //! drawn solid in surface/cover, and the popups lose Windows' blur behind
 //! them. Not: the user's glass, with the tone rule and glass/guard as before.
 //!
+//! Also solid, whatever the setting, where no graphics adapter draws
+//! Windows' blur (KD-071, `kaleo_core::adapters`): there the blur comes out
+//! black, and a Light menu would be dark text on near-black. That is asked
+//! once, at start.
+//!
 //! Read once at start, then again only when Windows broadcasts a settings
 //! change, which is how the switch arrives (`WM_SETTINGCHANGE`, which the
 //! dock already hears for the tone). No thread, no timer, no polling: at
@@ -11,25 +16,58 @@
 //! (`SolidChanged`), so what is on screen switches without a restart.
 
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Instant;
 
 use kaleo_core::glass::GlassStyle;
 use kaleo_core::win::theme;
 use tauri::AppHandle;
-use tracing::info;
+use tracing::{info, warn};
 
 /// What the pages were last told.
 static SOLID: AtomicBool = AtomicBool::new(false);
+/// No graphics adapter here draws the blur: solid whatever the setting.
+static NO_BLUR: AtomicBool = AtomicBool::new(false);
 
-/// What the surfaces should be now, by Windows' setting and the user's.
+/// What the surfaces should be now: solid by Windows' setting, by the
+/// user's, or as no blur can be drawn here.
 pub fn wanted() -> bool {
-    !theme::transparency_on() || crate::glass::settings().style == GlassStyle::Solid
+    !theme::transparency_on()
+        || NO_BLUR.load(Ordering::SeqCst)
+        || crate::glass::settings().style == GlassStyle::Solid
 }
 
-/// Reads the settings before the first page starts.
+/// Reads the settings, and whether the blur can be drawn here, before the
+/// first page starts.
 pub fn start() {
+    let started = Instant::now();
+    let drawn = blur_drawn();
+    let ms = started.elapsed().as_millis();
+    match drawn {
+        Some(true) => info!(ms, "graphics: an adapter here draws the blur"),
+        Some(false) => info!(
+            ms,
+            "graphics: no adapter here draws the blur (only Microsoft's basic ones); surfaces solid"
+        ),
+        None => warn!(
+            ms,
+            "graphics: Windows didn't list the adapters; the blur is taken as drawn"
+        ),
+    }
+    NO_BLUR.store(drawn == Some(false), Ordering::SeqCst);
     let solid = wanted();
     SOLID.store(solid, Ordering::SeqCst);
     info!(solid, "transparency effects: {}", describe(solid));
+}
+
+/// Whether the blur can be drawn here. With `KALEO_BLUR=off` (screenshots
+/// on a PC with no GPU, `dock::blur_off_asked`) the glass stays, without
+/// the blur, so CI still tests the glass and the switch to solid.
+fn blur_drawn() -> Option<bool> {
+    if crate::dock::blur_off_asked() {
+        info!("graphics: KALEO_BLUR=off, glass without the blur");
+        return Some(true);
+    }
+    theme::blur_drawn()
 }
 
 /// Surfaces are solid, as the pages were last told.
@@ -65,9 +103,9 @@ pub fn settings_changed(app: &AppHandle) {
 
 /// The design checks read these words. The user's own Solid counts as off.
 fn describe(solid: bool) -> &'static str {
-    if solid {
-        "off, surfaces solid"
-    } else {
-        "on, surfaces glass"
+    match (solid, NO_BLUR.load(Ordering::SeqCst)) {
+        (false, _) => "on, surfaces glass",
+        (true, false) => "off, surfaces solid",
+        (true, true) => "surfaces solid, as no adapter here draws the blur",
     }
 }
