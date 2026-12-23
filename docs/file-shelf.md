@@ -30,29 +30,38 @@ Files you park for later. Drag files from anywhere onto the shelf's tile in the 
 
 `pub mod shelf;` in `crates/core/src/lib.rs`, `mod shelf;` in `src-tauri/src/lib.rs`, and `start_shelf` in `src-tauri/src/app.rs` are in the PR as a "For the lead" commit, so the shelf's tests run in CI. Until the three parts below exist, a change to the shelf is only counted in the log and nothing shows in the app.
 
-### 2. The widget's registry entry
+### 2. Done: the commands and the faces on the core
 
-- Kind `FileShelf`, name "File shelf", sizes S, M and L, and it docks.
-- Its face: `<ShelfFace size view actions />`. Its tile's inside: `<ShelfTile view />`, in the dock's own pill.
-- The flyout, opened by the tile's click: `<ShelfFlyout view actions />`, 340 wide, in the popups' window like the other panels.
+In the PR for the tile and the flyout, as a "For the lead" commit (`ipc.rs`, `build.rs`, `app.rs`, bindings, generated permissions, grants for the widgets', the dock's and the popups' windows):
 
-### 3. IPC
-
-Each is one line that calls `crate::shelf`. `ShelfView` and `Item` mirror `kaleo_core::shelf` (camelCase already). `src/shelf/types.ts` has the same shapes, plus `thumb`.
-
-| Command | Arguments | Returns | Calls |
+| Command or event | Arguments | Returns | Calls |
 |---|---|---|---|
-| `read_shelf` (async: a sleeping drive can take a moment) | | `ShelfView` | `shelf::view()` |
-| `remove_from_shelf` | `path: String` | | `shelf::remove(&path)` |
-| `clear_shelf` | | | `shelf::clear()` |
-| `drag_from_shelf` | `path: String` | | starts the drag with `shelf::drag_path(&path)` |
+| `shelf_read` (async: a sleeping drive can take a moment) | | `ShelfContents` | `shelf::view()` |
+| `shelf_add` (async) | `paths: Vec<String>` | how many are new | `shelf::add(&paths)` |
+| `shelf_remove` | `path: String` | | `shelf::remove(&path)` |
+| `shelf_clear` | | | `shelf::clear()` |
+| event `ShelfChanged` | | | `start`'s `tell`, to every page that listens |
 
-Event `ShelfChanged` when `start`'s `tell` is called.
+`ShelfContents` has the shape of `ShelfView` in `src/shelf/types.ts` (without `thumb`, until the shell's picture is read).
 
-### 4. Three Windows calls (`crates/core/src/win/`)
+In `src/shelf`, each on a `ShelfCore` (`shelfCore.ts`: `read`, `listen`, `add`, `remove`, `clearAll`, `dragOut`):
 
-- **Dropping files on the dock tile.** The dock's window already accepts files. When a drop lands on the shelf's tile, its paths go to `shelf::add(&paths)`. A drop anywhere else on the dock stays what it is today.
-- **Dragging a file out.** An OLE drag (`DoDragDrop`) that carries the one file as `CF_HDROP`, so any app takes it as it would from Explorer. Only `shelf::drag_path` decides which file: a page can't make the dock hand out a file that was not parked.
+- `ShelfWidget({ size, core })`: the desktop widget.
+- `ShelfDockTile({ core, frame, onOpen })`: the dock's tile in the shell's frame, labelled "File shelf, 4 files"; a press calls `onOpen`.
+- `ShelfPanel({ core })`: the tile's flyout, 340 wide.
+
+They read the shelf when they are made and again on `ShelfChanged`. Before the first answer they draw nothing.
+
+### 3. What is left (the lead and lane 2)
+
+- **The registry entry**: kind `FileShelf`, name "File shelf", sizes S, M and L, and it docks; its place in the library.
+- **The core object** in `src/ipc/core.ts`: `read` is `shelf_read`, `listen` the `ShelfChanged` event, `add` is `shelf_add`, `remove` is `shelf_remove`, `clearAll` is `shelf_clear`.
+- **The flyout's window**: a press on the tile opens `<ShelfPanel core />` in the popups' window, like the other panels. It is the first flyout of a dock tile.
+- **A drop of files on the tile** (and on the widget): its paths go to `core.add(paths)`. The dock's window already accepts files; a drop anywhere else on the dock stays what it is today.
+
+### 4. Two Windows calls still to write (`crates/core/src/win/`)
+
+- **Dragging a file out** (then a `shelf_drag(path)` command and `core.dragOut`; until then a row can't be dragged out, and the faces don't offer it). An OLE drag (`DoDragDrop`) that carries the one file as `CF_HDROP`, so any app takes it as it would from Explorer. Only `shelf::drag_path` decides which file: a page can't make the dock hand out a file that was not parked.
 - **Thumbnails.** The shell's picture for a path (`IShellItemImageFactory`, 64 px), as a `data:` URL in `Item.thumb`, for images. Without it every file shows its kind's icon, which is how it looks now.
 
 ## Decisions

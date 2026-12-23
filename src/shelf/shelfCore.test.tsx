@@ -1,0 +1,114 @@
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import type { Frame } from "../widgets/local/tiles";
+import { ShelfDockTile, shelfLabel, ShelfPanel, ShelfWidget } from "./ShelfWidget";
+import type { ShelfCore } from "./shelfCore";
+import type { ShelfView } from "./types";
+
+const FULL: ShelfView = {
+  items: [
+    { path: "C:\\Downloads\\Pitch deck v3.pdf", name: "Pitch deck v3.pdf", size: "4.8 MB", detail: "PDF, 4.8 MB, Downloads", glyph: "text", missing: false },
+    { path: "C:\\Desktop\\hero-shot.png", name: "hero-shot.png", size: "1.2 MB", detail: "PNG, 1.2 MB, Desktop", glyph: "image", missing: false },
+  ],
+  count: "2 files",
+  total: "6.0 MB in 2 files",
+  summary: "2 files here",
+};
+const ONE: ShelfView = { items: FULL.items.slice(0, 1), count: "1 file", total: "4.8 MB in 1 file", summary: "1 file here" };
+
+function shelfCore(first: ShelfView | null = FULL) {
+  let hear: (() => void) | undefined;
+  const made = {
+    read: vi.fn<() => Promise<ShelfView | null>>(() => Promise.resolve(first)),
+    listen: vi.fn((heard: () => void) => {
+      hear = heard;
+      return Promise.resolve(() => {
+        hear = undefined;
+      });
+    }),
+    remove: vi.fn(),
+    clearAll: vi.fn(),
+  } satisfies ShelfCore;
+  return {
+    core: made,
+    change: () => {
+      hear?.();
+    },
+  };
+}
+
+const settle = () => act(() => Promise.resolve());
+const frame: Frame = ({ label, onPress, children }) => (
+  <button type="button" aria-label={label} onClick={onPress}>
+    {children}
+  </button>
+);
+
+describe("the File shelf on the core", () => {
+  it("the widget reads the shelf when it is made and again when it changed", async () => {
+    const { core, change } = shelfCore();
+    render(<ShelfWidget size="M" core={core} />);
+    await settle();
+    expect(core.read).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("Pitch deck v3.pdf")).toBeTruthy();
+    core.read.mockResolvedValueOnce(ONE);
+    act(change);
+    await settle();
+    expect(core.read).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText("hero-shot.png")).toBeNull();
+  });
+
+  it("draws nothing before the core's first answer", () => {
+    const { core } = shelfCore();
+    core.read.mockImplementationOnce(() => new Promise<ShelfView>(() => undefined));
+    const { container } = render(<ShelfWidget size="L" core={core} />);
+    expect(container.firstChild).toBeNull();
+  });
+
+  it("stops hearing when it goes", async () => {
+    const { core, change } = shelfCore();
+    const { unmount } = render(<ShelfWidget size="S" core={core} />);
+    await settle();
+    unmount();
+    act(change);
+    await settle();
+    expect(core.read).toHaveBeenCalledTimes(1);
+  });
+
+  it("an answer a later read overtook is not shown", async () => {
+    const { core, change } = shelfCore();
+    let slow: (view: ShelfView) => void = () => undefined;
+    core.read.mockImplementationOnce(() => new Promise<ShelfView>((done) => (slow = done)));
+    render(<ShelfWidget size="M" core={core} />);
+    core.read.mockResolvedValueOnce(ONE);
+    act(change);
+    await settle();
+    await act(async () => {
+      slow(FULL);
+      await Promise.resolve();
+    });
+    expect(screen.queryByText("hero-shot.png")).toBeNull();
+  });
+
+  it("the dock's tile shows the count in the shell's frame, and a press opens the flyout", async () => {
+    const { core } = shelfCore();
+    const onOpen = vi.fn();
+    const { container } = render(<ShelfDockTile core={core} frame={frame} onOpen={onOpen} />);
+    await settle();
+    expect(container.querySelector(".dock-w-figure")?.textContent).toBe("2");
+    fireEvent.click(screen.getByRole("button", { name: "File shelf, 2 files" }));
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    expect(shelfLabel(null)).toBe("File shelf");
+    expect(shelfLabel(ONE)).toBe("File shelf, 1 file");
+  });
+
+  it("the flyout removes one link and clears all through the core", async () => {
+    const { core } = shelfCore();
+    render(<ShelfPanel core={core} />);
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: /Remove Pitch deck v3\.pdf/ }));
+    expect(core.remove).toHaveBeenCalledWith("C:\\Downloads\\Pitch deck v3.pdf");
+    fireEvent.click(screen.getByRole("button", { name: /Clear all/ }));
+    expect(core.clearAll).toHaveBeenCalledTimes(1);
+  });
+});
