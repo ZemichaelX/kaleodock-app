@@ -70,12 +70,15 @@
 # (resting on a capsule would open the panel over the gap). All five, page
 # alive and page hung.
 #
-# -Lowered: an admin's window behind. The dock is started at medium
-# integrity and the window behind stays at the runner's own, higher one;
-# both levels are logged and the run fails unless the dock's is lower.
-# Windows lets a lower process neither see nor take what the pointer does
-# on a higher window, so nothing of the dock's may be in the way there. At
-# rest and page alive, every point, all five.
+# -Lowered: the dock as a program not run as administrator. It is started
+# with a token Windows itself calls not elevated (the run fails if it does
+# not), and the pointer cases are judged whenever the Island's window is
+# made. Both integrity levels are logged. Windows lets a lower process
+# neither see nor take what the pointer does on a higher window, so where
+# the dock's level is below the window's, that is an admin's window
+# behind; where it is not (a runner with account control off keeps such a
+# token at high integrity), the run says a window above the dock was not
+# judged. At rest and page alive, every point, all five.
 param(
     [Parameter(Mandatory)] [string]$Installer,
     [Parameter(Mandatory)] [string]$BenchDir,
@@ -202,11 +205,9 @@ public static class Inject {
     [DllImport("advapi32.dll")] static extern IntPtr GetSidSubAuthority(IntPtr sid, uint index);
     [DllImport("advapi32.dll")] static extern IntPtr GetSidSubAuthorityCount(IntPtr sid);
     [DllImport("advapi32.dll")] static extern int GetLengthSid(IntPtr sid);
-    [DllImport("advapi32.dll", SetLastError = true)] static extern bool DuplicateTokenEx(IntPtr token, uint access, IntPtr attributes, int impersonation, int type, out IntPtr duplicate);
     [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)] static extern bool ConvertStringSidToSidW(string text, out IntPtr sid);
     [StructLayout(LayoutKind.Sequential)] struct SID_AND_ATTRIBUTES { public IntPtr Sid; public uint Attributes; }
     [StructLayout(LayoutKind.Sequential)] struct TOKEN_MANDATORY_LABEL { public SID_AND_ATTRIBUTES Label; }
-    [DllImport("advapi32.dll", SetLastError = true)] static extern bool SetTokenInformation(IntPtr token, int cls, ref TOKEN_MANDATORY_LABEL info, int length);
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     struct STARTUPINFO {
         public int cb; public string lpReserved; public string lpDesktop; public string lpTitle;
@@ -239,10 +240,6 @@ public static class Inject {
         } finally { CloseHandle(process); }
     }
 
-    [DllImport("advapi32.dll", SetLastError = true)] static extern bool SaferCreateLevel(uint scope, uint level, uint open, out IntPtr handle, IntPtr reserved);
-    [DllImport("advapi32.dll", SetLastError = true)] static extern bool SaferComputeTokenFromLevel(IntPtr handle, IntPtr inToken, out IntPtr outToken, uint flags, IntPtr reserved);
-    [DllImport("advapi32.dll")] static extern bool SaferCloseLevel(IntPtr handle);
-
     /// Whether a process's token is an elevated one; -1 unknown.
     public static int Elevated(int pid) {
         IntPtr process = OpenProcess(0x1000, false, pid);
@@ -261,38 +258,47 @@ public static class Inject {
         } finally { CloseHandle(process); }
     }
 
-    /// Starts `exe` at medium integrity, with this process's environment.
-    /// `limited`: with the token Windows gives a program that is not run
-    /// as administrator (the administrators group for refusals only, the
-    /// extra privileges gone), as `runas /trustlevel:0x20000` makes it.
-    /// Otherwise this process's own token with only its level lowered.
-    /// Its process id, or the negative of Windows' error.
-    public static int StartMedium(string exe, bool limited) {
-        IntPtr own, lowered, sid;
-        if (!OpenProcessToken(GetCurrentProcess(), 0xF01FF, out own)) return -Marshal.GetLastWin32Error(); // TOKEN_ALL_ACCESS
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool GetTokenInformation(IntPtr token, int cls, out int info, int length, out int needed);
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool CreateRestrictedToken(IntPtr token, uint flags, int disable, IntPtr sidsToDisable, int delete, IntPtr privilegesToDelete, int restrict, IntPtr sidsToRestrict, out IntPtr restricted);
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool SetTokenInformation(IntPtr token, int cls, ref IntPtr info, int length);
+    [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)] static extern bool ConvertStringSecurityDescriptorToSecurityDescriptorW(string text, uint revision, out IntPtr descriptor, IntPtr size);
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool GetSecurityDescriptorDacl(IntPtr descriptor, out bool present, out IntPtr dacl, out bool defaulted);
+
+    /// Starts `exe` as this user without administrator rights, with this
+    /// process's environment: with the token Windows' account control
+    /// gives an administrator's ordinary programs (LUA_TOKEN), the way
+    /// scripts/ci/installer-pages.ps1 does it (StartWithoutAdmin). The
+    /// token of `runas /trustlevel` still reads "elevated" on a runner.
+    /// What the program makes belongs to the user and is open to the user,
+    /// as on a PC: this process's own defaults name only the
+    /// administrators, which would shut the app out of its own helper
+    /// processes. Its process id; throws if Windows refuses, or still
+    /// calls the token elevated.
+    public static int StartWithoutAdmin(string exe) {
+        IntPtr own, limited;
+        if (!OpenProcessToken(GetCurrentProcess(), 0xF01FF, out own)) throw new System.ComponentModel.Win32Exception(); // TOKEN_ALL_ACCESS
         try {
-            if (limited) {
-                IntPtr level;
-                if (!SaferCreateLevel(2, 0x20000, 1, out level, IntPtr.Zero)) return -Marshal.GetLastWin32Error(); // user scope, normal user, open
-                try {
-                    if (!SaferComputeTokenFromLevel(level, IntPtr.Zero, out lowered, 0, IntPtr.Zero)) return -Marshal.GetLastWin32Error();
-                } finally { SaferCloseLevel(level); }
-            } else if (!DuplicateTokenEx(own, 0xF01FF, IntPtr.Zero, 2, 1, out lowered)) return -Marshal.GetLastWin32Error(); // impersonation, primary
+            if (!CreateRestrictedToken(own, 0x4, 0, IntPtr.Zero, 0, IntPtr.Zero, 0, IntPtr.Zero, out limited)) throw new System.ComponentModel.Win32Exception(); // LUA_TOKEN
             try {
-                if (!ConvertStringSidToSidW("S-1-16-8192", out sid)) return -Marshal.GetLastWin32Error(); // medium
-                var label = new TOKEN_MANDATORY_LABEL();
-                label.Label.Sid = sid;
-                label.Label.Attributes = 0x20; // SE_GROUP_INTEGRITY
-                if (!SetTokenInformation(lowered, 25, ref label, Marshal.SizeOf(label) + GetLengthSid(sid))) return -Marshal.GetLastWin32Error();
+                int elevated, needed;
+                if (!GetTokenInformation(limited, 20, out elevated, 4, out needed)) throw new System.ComponentModel.Win32Exception(); // TokenElevation
+                if (elevated != 0) throw new InvalidOperationException("Windows still calls the limited token elevated");
+                IntPtr user, descriptor, dacl;
+                bool present, defaulted;
+                string sid = System.Security.Principal.WindowsIdentity.GetCurrent().User.Value;
+                if (!ConvertStringSidToSidW(sid, out user)) throw new System.ComponentModel.Win32Exception();
+                if (!SetTokenInformation(limited, 4, ref user, IntPtr.Size)) throw new System.ComponentModel.Win32Exception(); // TokenOwner
+                if (!ConvertStringSecurityDescriptorToSecurityDescriptorW("D:(A;;GA;;;SY)(A;;GA;;;" + sid + ")", 1, out descriptor, IntPtr.Zero)) throw new System.ComponentModel.Win32Exception();
+                if (!GetSecurityDescriptorDacl(descriptor, out present, out dacl, out defaulted)) throw new System.ComponentModel.Win32Exception();
+                if (!SetTokenInformation(limited, 6, ref dacl, IntPtr.Size)) throw new System.ComponentModel.Win32Exception(); // TokenDefaultDacl
                 var startup = new STARTUPINFO();
                 startup.cb = Marshal.SizeOf(startup);
                 PROCESS_INFORMATION made;
-                var command = new StringBuilder("\"" + exe + "\"");
-                if (!CreateProcessAsUserW(lowered, null, command, IntPtr.Zero, IntPtr.Zero, false, 0, IntPtr.Zero, null, ref startup, out made)) return -Marshal.GetLastWin32Error();
+                if (!CreateProcessAsUserW(limited, null, new StringBuilder("\"" + exe + "\""), IntPtr.Zero, IntPtr.Zero, false, 0, IntPtr.Zero, null, ref startup, out made)) throw new System.ComponentModel.Win32Exception();
                 CloseHandle(made.hThread);
                 CloseHandle(made.hProcess);
                 return made.dwProcessId;
-            } finally { CloseHandle(lowered); }
+            } finally { CloseHandle(limited); }
         } finally { CloseHandle(own); }
     }
 }
@@ -1013,12 +1019,12 @@ function Get-WebViewOwners {
         })
 }
 
-# The dock at medium integrity, as Start-Dock starts it otherwise.
-function Start-LoweredDock([string]$Exe, [string]$Bench, [bool]$Limited = $true) {
+# The dock as a program that is not run as administrator, started as
+# Start-Dock starts it otherwise.
+function Start-LoweredDock([string]$Exe, [string]$Bench) {
     $offset = Get-LogLength
     $env:KALEO_BENCH = $Bench
-    try { $id = [KaleoCi.Inject]::StartMedium($Exe, $Limited) } finally { Remove-Item Env:\KALEO_BENCH -ErrorAction SilentlyContinue }
-    if ($id -le 0) { throw "the dock could not be started at medium integrity (Windows' error $(-$id))" }
+    try { $id = [KaleoCi.Inject]::StartWithoutAdmin($Exe) } finally { Remove-Item Env:\KALEO_BENCH -ErrorAction SilentlyContinue }
     Wait-Until -TimeoutMs 30000 -What 'dock visible log line' -Condition { (Read-LogSince $offset) -match 'dock_visible_ms=(\d+)' } | Out-Null
     return [pscustomobject]@{ Process = (Get-Process -Id $id) }
 }
@@ -1035,6 +1041,10 @@ $dock = Join-Path $BenchDir 'kaleo-dock-bench.exe'
 $calendar = Join-Path $script:DataDir 'calendar.json'
 $unapplied = 0
 $script:loweredNotJudged = $false
+# The lowered step: the dock is not below the window behind, so the
+# pointer cases are judged as a program not run as administrator, and a
+# window above the dock is not.
+$script:loweredSameLevel = $false
 try {
     Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
     $installed = Find-InstalledDock
@@ -1233,22 +1243,10 @@ try {
             $started = if (-not $Lowered) {
                 Start-Dock $dock $bench
             } else {
-                # A program that is not run as administrator has a limited
-                # token; that is what the dock gets here. If it can't
-                # start with it, the other kind is tried (this process's
-                # own token, only its level lowered), to tell which the
-                # web view refuses.
-                try {
-                    Start-LoweredDock $dock $bench $true
-                } catch {
-                    Note "$percent%: with a limited token the dock did not start ($($_.Exception.Message)). Trying this process's own token with only its level lowered."
-                    Get-IslandLog $logStart | Out-Null
-                    @((Read-LogSince $logStart) -split "`n" | Where-Object { $_ -match 'WARN|ERROR' } | Select-Object -Last 8) | ForEach-Object { Write-Host "      $(($_ -replace '^\S+\s+', '').Trim())" }
-                    Get-Process kaleo-dock-bench -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue }
-                    Start-Sleep -Seconds 3
-                    $failures.Add("$percent%: the dock did not start with the limited token of a program not run as administrator")
-                    Start-LoweredDock $dock $bench $false
-                }
+                # A program that is not run as administrator: the token
+                # Windows' account control gives an administrator's
+                # ordinary programs. Windows must call it "not elevated".
+                Start-LoweredDock $dock $bench
             }
             $process = $started.Process
             # Who may take what: Windows keeps a lower process out of what
@@ -1256,8 +1254,19 @@ try {
             $ours = Get-Level $process.Id
             $behind = Get-Level $backdrop.Id
             Note "$percent%: the dock runs at $($ours.Name) integrity (0x$('{0:x}' -f $ours.Level)) with $($ours.Token), the window behind at $($behind.Name) (0x$('{0:x}' -f $behind.Level)) with $($behind.Token)."
-            if ($Lowered -and ($ours.Level -lt 0 -or $behind.Level -lt 0 -or $ours.Level -ge $behind.Level)) {
-                $failures.Add("$percent%: the dock is not at a lower integrity level than the window behind, so an admin's window behind was not tested")
+            if ($Lowered -and ($ours.Level -lt 0 -or $behind.Level -lt 0)) {
+                $failures.Add("$percent%: the integrity level of the dock or of the window behind could not be read, so what was tested is not known")
+            } elseif ($Lowered -and $ours.Level -ge $behind.Level) {
+                # Windows keeps a process out of a window's input by level,
+                # not by whether its token is elevated. Where account
+                # control is off (this runner), a token that is not
+                # elevated still runs at high integrity, the same as the
+                # window behind: nothing separates them, and lowering the
+                # level as well makes Explorer, which is high there too,
+                # refuse the dock its place. So the cases below are judged
+                # as a program without administrator rights, and the
+                # window above the dock is said to be not judged.
+                $script:loweredSameLevel = $true
             }
             if ($Lowered) {
                 # The start itself: as a program not run as administrator,
@@ -1269,19 +1278,31 @@ try {
                 if ((Read-LogSince $logStart) -match 'surfaces: the web view was not made') { $problems += 'the log says a web view was not made' }
                 $script:checkOffset = 0
                 Add-Check 'lowered start' 'the dock' 'start' $problems @() -1
+                # Before anything is judged: Windows itself must call the
+                # dock's token "not elevated". A token that only has its
+                # level lowered is not what a user's program has.
+                if ($ours.Token -ne 'a token that is not elevated') {
+                    $failures.Add("$percent%: the dock runs with $($ours.Token), so it is not a program run without administrator rights and nothing over an admin's window is judged")
+                    Note "$percent%: the dock runs with $($ours.Token): nothing over an admin's window is judged."
+                    continue
+                }
                 # The pointer over an admin's window needs the dock in its
-                # place. Explorer gives a dock its place, and where Explorer
-                # itself is elevated (a runner, with Windows' account
-                # control off) it refuses one below it, so the Island's
-                # window is never made. That is the runner, not a PC.
-                $shell = Get-Process explorer -ErrorAction SilentlyContinue | Select-Object -First 1
-                $shells = if ($shell) { Get-Level $shell.Id } else { $null }
-                if ($null -ne $shells -and $shells.Level -gt $ours.Level) {
+                # place, which Explorer gives it, and then the Island's
+                # window. If Explorer refuses a dock below it (seen on this
+                # runner, whose Explorer is elevated, with a token that
+                # only had its level lowered), the Island's window is never
+                # made and the pointer cases can't be tried: said, and not
+                # judged.
+                $made = Wait-Log $logStart 'island: window made' 20000
+                if (-not $made) {
                     $refused = (Read-LogSince $logStart) -match 'AppBar registration failed'
-                    Note "$percent%: not judged here: Explorer runs at $($shells.Name) integrity, above the dock's $($ours.Name)$(if ($refused) { ', and refused it its place ("AppBar registration failed")' }), so the Island's window is not made and the pointer over an admin's window can't be tried on this runner. It needs a PC with account control on; the steps are in the PR's how-to-test."
+                    $shell = Get-Process explorer -ErrorAction SilentlyContinue | Select-Object -First 1
+                    $shells = if ($shell) { Get-Level $shell.Id } else { $null }
+                    Note "$percent%: not judged here: the Island's window was not made$(if ($refused) { ', because Explorer refused the dock its place ("AppBar registration failed")' }). Explorer runs at $(if ($shells) { "$($shells.Name) integrity with $($shells.Token)" } else { 'an unknown level' }), the dock at $($ours.Name) with $($ours.Token). The pointer over an admin's window needs a PC with account control on; the steps are in the PR's how-to-test."
                     $script:loweredNotJudged = $true
                     continue
                 }
+                Note "$percent%: the dock has its place and the Island its window, as a program not run as administrator ($($ours.Name) integrity, $($ours.Token)), under a window at $($behind.Name) integrity: the pointer cases are judged.$(if ($script:loweredSameLevel) { " NOT JUDGED: a window at a higher integrity level than the dock. The dock's level is $($ours.Name), the window's $($behind.Name), so nothing separates them." })"
             }
             Start-Sleep -Seconds 6
             # The dock drops a switch of Do Not Disturb made before Windows
@@ -1490,17 +1511,21 @@ $verdict = if ($failures.Count) {
     "FAIL: $($checks.Count) checks ran, not $($each * $judged)"
 } else {
     if ($Lowered -and $script:loweredNotJudged) {
-        "PASS: $($checks.Count) check(s): as a program not run as administrator (a limited token), the dock starts and its web view is made. Not judged here: the pointer over an admin's window, which this runner can't show (its Explorer is elevated and refuses a dock below it)."
+        "PASS: $($checks.Count) check(s): as a program not run as administrator (Windows calls its token not elevated), the dock starts and its web view is made. Not judged here: the pointer over an admin's window, because the Island's window was not made on this runner."
     } else {
-    "PASS: $($checks.Count) checks at $judged display scale(s): whatever the mouse did $outside px beside the Island's surface reached the window behind as it was done$(if ($Lowered) { ', the dock at a lower integrity level than that window' } elseif (-not $Gap) { ', with the page alive, hung, gone and reloaded and the app frozen; so did a finger and a pen, and a click mid-way; a screen reader finds the button' })"
+    "PASS: $($checks.Count) checks at $judged display scale(s): whatever the mouse did $outside px beside the Island's surface reached the window behind as it was done$(if ($Lowered -and $script:loweredSameLevel) { ', the dock as a program not run as administrator (Windows calls its token not elevated), under a window at the same integrity level' } elseif ($Lowered) { ', the dock as a program not run as administrator, at a lower integrity level than that window' } elseif (-not $Gap) { ', with the page alive, hung, gone and reloaded and the app frozen; so did a finger and a pen, and a click mid-way; a screen reader finds the button' })"
     }
 }
 Note $verdict
+if ($Lowered -and $script:loweredSameLevel -and -not $script:loweredNotJudged) {
+    # A line of its own, so the pass above is not read as covering it.
+    Note "NOT JUDGED: the pointer over a window at a higher integrity level than the dock (an administrator's window). This run did not test it and says nothing about it: on this runner a token that is not elevated still runs at the same level as the window behind, so nothing separates them. It is tested by hand on a PC with account control on (the PR's how-to-test)."
+}
 
 $table = @('| Scale | Case | Thing | Passed | The window behind got |', '|---|---|---|---|---|')
 $table += $rows | ForEach-Object { "| $($_.Scale) | $($_.Case) | $($_.Action) | $($_.Passed) | $($_.Got) |" }
 if ($env:GITHUB_STEP_SUMMARY) {
-    @("### The Island's pointer$(if ($Gap) { ', the gap of a split' } elseif ($Lowered) { ', an admin window behind' })", '', ($table -join "`n"), '', ($summary -join "`n`n"), '') | Out-File -Append $env:GITHUB_STEP_SUMMARY
+    @("### The Island's pointer$(if ($Gap) { ', the gap of a split' } elseif ($Lowered) { ', as a program not run as administrator' })", '', ($table -join "`n"), '', ($summary -join "`n`n"), '') | Out-File -Append $env:GITHUB_STEP_SUMMARY
 }
 $name = if ($Gap) { 'island-gap' } elseif ($Lowered) { 'island-lowered' } else { 'island-pointer' }
 $checks | ConvertTo-Json | Set-Content (Join-Path $OutDir "$name.json")

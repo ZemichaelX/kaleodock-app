@@ -1060,7 +1060,7 @@ jobs:
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           ./scripts/ci/island-pointer.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -OutDir "$env:RUNNER_TEMP/island-pointer/gap" -Gap
-      - name: The same over an admin's window (the dock at a lower integrity level)
+      - name: The same as a program not run as administrator (over an admin's window where the runner has one)
         if: ${{ !cancelled() }}
         shell: pwsh
         run: |
