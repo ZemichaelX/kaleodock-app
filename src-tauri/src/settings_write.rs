@@ -4,17 +4,52 @@
 //! at a time and in the order they were made.
 
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 
-use kaleo_core::settings::{Settings, SettingsStore, SettingsWriter};
+use kaleo_core::settings::{LoadOutcome, Settings, SettingsStore, SettingsWriter};
 use tracing::warn;
 
 static WRITER: OnceLock<Option<SettingsWriter>> = OnceLock::new();
+static SHUT: AtomicBool = AtomicBool::new(false);
+static NOT_ALL: AtomicBool = AtomicBool::new(false);
+
+/// After the file's first read, before the first change: whether this run
+/// has the user's own settings.
+pub fn started(outcome: &LoadOutcome) {
+    SHUT.store(*outcome == LoadOutcome::UnreadableKept, Ordering::SeqCst);
+    NOT_ALL.store(!outcome.all_known(), Ordering::SeqCst);
+}
+
+/// This run started without the user's settings, so it saves none.
+pub fn is_shut() -> bool {
+    SHUT.load(Ordering::SeqCst)
+}
+
+/// The user may have widgets this run doesn't know of
+/// ([`LoadOutcome::all_known`]).
+pub fn not_all_known() -> bool {
+    NOT_ALL.load(Ordering::SeqCst)
+}
+
+/// Says once that this run keeps none of the user's changes, if so: the
+/// file couldn't be read, or a newer Kaleo Dock wrote it (KD-064).
+pub fn say_if_not_kept() {
+    if is_shut() {
+        crate::not_read::tell(crate::not_read::File::Settings);
+    } else if not_all_known() {
+        crate::not_read::tell(crate::not_read::File::NewerSettings);
+    }
+}
 
 /// Queues a change to settings.json; `what` names it in the log. The
 /// writer's thread starts with the first change.
 pub fn change(what: &'static str, change: impl FnOnce(&mut Settings) + Send + 'static) {
     let writer = WRITER.get_or_init(|| {
-        SettingsWriter::new(SettingsStore::in_dir(&taskbar_guard::paths::data_dir()))
+        let mut store = SettingsStore::in_dir(&taskbar_guard::paths::data_dir());
+        if is_shut() {
+            store = store.shut();
+        }
+        SettingsWriter::new(store)
             .inspect_err(|err| warn!(%err, "settings: no writer, so changes are not saved"))
             .ok()
     });

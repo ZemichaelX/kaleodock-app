@@ -4,7 +4,6 @@ import type { ActivateOutcome, LicenseView } from "../ipc/bindings";
 import {
   LicenseWindow,
   MISREAD,
-  PRICE,
   misreadKey,
   pcs,
 } from "./LicenseWindow";
@@ -18,6 +17,7 @@ const trial: LicenseView = {
   max: 0,
   devices: null,
   gated: false,
+  unreached: false,
 };
 const ended: LicenseView = {
   ...trial,
@@ -25,6 +25,7 @@ const ended: LicenseView = {
   day: 7,
   daysLeft: 0,
   gated: true,
+  unreached: false,
 };
 const licensed: LicenseView = {
   standing: "licensed",
@@ -34,6 +35,7 @@ const licensed: LicenseView = {
   max: 3,
   devices: { used: 2, max: 3 },
   gated: false,
+  unreached: false,
 };
 
 function fakeCore(
@@ -90,7 +92,7 @@ describe("LicenseWindow", () => {
     );
     expect(screen.getByText("Day 5 of 7")).toBeTruthy();
     expect(screen.getByRole("meter").getAttribute("aria-valuenow")).toBe("5");
-    expect(screen.getByRole("button", { name: `Buy, ${PRICE}` })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Buy a license" })).toBeTruthy();
     expect(
       screen.getByRole("button", { name: "Activate" }).hasAttribute("disabled"),
     ).toBe(true);
@@ -177,7 +179,7 @@ describe("LicenseWindow", () => {
   it("opens the buy page and support, and closes on the button and Escape", () => {
     const core = fakeCore(ended);
     render(<LicenseWindow core={core} view={ended} />);
-    fireEvent.click(screen.getByRole("button", { name: `Buy, ${PRICE}` }));
+    fireEvent.click(screen.getByRole("button", { name: "Buy a license" }));
     fireEvent.click(screen.getByRole("button", { name: "Contact support" }));
     expect(core.open.mock.calls).toEqual([["buy"], ["support"]]);
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
@@ -240,6 +242,36 @@ describe("LicenseWindow", () => {
     const freed = { ...trial, devices: { used: 1, max: 3 } };
     render(<LicenseWindow core={fakeCore(freed)} view={freed} />);
     expect(screen.getByText("Your key is on 1 of 3 PCs.")).toBeTruthy();
+  });
+});
+
+describe("a saved key whose token ran out", () => {
+  const check: LicenseView = {
+    ...licensed,
+    standing: "check",
+    max: 0,
+    gated: true,
+  };
+
+  it("is checked, never called the trial's end, with no Buy and no key box", () => {
+    render(<LicenseWindow core={fakeCore(check)} view={check} />);
+    expect(screen.getByRole("heading").textContent).toBe(
+      "Checking your license",
+    );
+    expect(screen.getByText("Key KD-7Q4M-••••-••••-MW3B")).toBeTruthy();
+    expect(screen.queryByText(/days are up/)).toBeNull();
+    expect(screen.queryByRole("button", { name: /Buy/ })).toBeNull();
+    expect(screen.queryByLabelText("License key")).toBeNull();
+    expect(screen.getByRole("button", { name: "Contact support" })).toBeTruthy();
+  });
+
+  it("asks to connect once when the server wasn't reached", () => {
+    const away = { ...check, unreached: true };
+    render(<LicenseWindow core={fakeCore(away)} view={away} />);
+    expect(screen.getByRole("heading").textContent).toBe(
+      "Connect once to check your license",
+    );
+    expect(screen.queryByRole("button", { name: /Buy/ })).toBeNull();
   });
 });
 

@@ -390,7 +390,9 @@ impl Store {
                 self.waiting.retain(|id| *id != gone.id);
             }
         }
-        if self.quiet {
+        // A moment's toast says that Kaleo turned Do Not Disturb on, and
+        // why: it shows though it is on.
+        if self.quiet && source != Source::Moment {
             return Toast::Keep;
         }
         if self.showing.is_some() || self.held() {
@@ -421,9 +423,18 @@ impl Store {
 
     /// Do Not Disturb went on or off. On, the toast showing goes and
     /// those waiting stay in the list only. Off, nothing comes back as a
-    /// toast: what was missed is in the list.
+    /// toast: what was missed is in the list. A moment's toast stays: it
+    /// is the one that says Do Not Disturb went on.
     pub fn set_quiet(&mut self, quiet: bool) -> Toast {
         self.quiet = quiet;
+        let moment = self
+            .showing
+            .and_then(|id| self.note(id))
+            .is_some_and(|note| note.source == Source::Moment);
+        if quiet && moment {
+            self.waiting.clear();
+            return Toast::Keep;
+        }
         if quiet && (self.showing.take().is_some() || !self.waiting.is_empty()) {
             self.waiting.clear();
             // An alarm rings through quiet, and its toast stays.
@@ -876,6 +887,37 @@ mod tests {
         assert_eq!(
             shown(&post(&mut store, "Bread is ready", NOW)),
             Some("Bread is ready")
+        );
+    }
+
+    #[test]
+    fn a_moments_toast_shows_though_do_not_disturb_is_on() {
+        let moment =
+            |store: &mut Store| store.post(Source::Moment, "Focus is on", "", Vec::new(), NOW);
+        // Kaleo turned Do Not Disturb on for a meeting and says so: the
+        // toast shows whichever of the two Windows tells of first.
+        let mut store = Store::default();
+        assert_eq!(shown(&moment(&mut store)), Some("Focus is on"));
+        assert_eq!(store.set_quiet(true), Toast::Keep);
+        assert_eq!(
+            store.toast().map(|note| note.title),
+            Some("Focus is on".to_owned())
+        );
+        let mut store = Store::default();
+        assert_eq!(store.set_quiet(true), Toast::Keep);
+        assert_eq!(shown(&moment(&mut store)), Some("Focus is on"));
+        // Anything else still waits in the list while it is quiet, and
+        // does not show when the moment's toast is done.
+        assert_eq!(post(&mut store, "Tea is ready", NOW), Toast::Keep);
+        assert_eq!(store.toast_done(), Toast::Hide);
+        assert_eq!(
+            store
+                .list(Access::Denied, &[], NOW)
+                .groups
+                .iter()
+                .map(|group| group.items.len())
+                .sum::<usize>(),
+            2
         );
     }
 

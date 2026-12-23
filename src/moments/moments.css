@@ -1,0 +1,252 @@
+/* The Smart moments card (Figma "Smart moments settings" 476:30609): 520
+   wide, 16 from its edge, 12 between its parts. */
+.moments {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 520px;
+  max-width: 100%;
+  padding: 16px;
+  border-radius: 24px;
+  background: var(--kd-page-raised);
+  color: var(--kd-ink-primary);
+}
+
+.moments p,
+.moments h2 {
+  margin: 0;
+}
+
+.moments-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* Display/S: 18 semibold. */
+.moments-title {
+  font-family: var(--kd-type-display-s-family);
+  font-weight: var(--kd-type-display-s-weight);
+  font-size: var(--kd-type-display-s-size);
+  line-height: var(--kd-type-display-s-line);
+  letter-spacing: var(--kd-type-display-s-tracking);
+  color: var(--kd-ink-primary);
+  text-box: trim-both cap alphabetic;
+}
+
+.moments-lead {
+  margin-top: 4px;
+  font-family: var(--kd-type-text-label-family);
+  font-weight: var(--kd-type-text-label-weight);
+  font-size: var(--kd-type-text-label-size);
+  line-height: var(--kd-type-text-label-line);
+  color: var(--kd-ink-secondary);
+}
+
+.moments-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  border-radius: 16px;
+  background: var(--kd-fill-well);
+  list-style: none;
+}
+
+.moment-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+}
+
+.moment-row + .moment-row {
+  border-top: 1px solid var(--kd-line-divider);
+}
+
+.moment-icon {
+  flex: none;
+  align-self: flex-start;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: var(--kd-fill-well-strong);
+  color: var(--kd-ink-primary);
+}
+
+.moment-words {
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+}
+
+.moment-title {
+  font-family: var(--kd-type-text-title-family);
+  font-weight: var(--kd-type-text-title-weight);
+  font-size: var(--kd-type-text-title-size);
+  line-height: var(--kd-type-text-title-line);
+  letter-spacing: var(--kd-type-text-title-tracking);
+  color: var(--kd-ink-primary);
+}
+
+/* Text/Caption 11/14. */
+.moment-detail,
+.moment-tag,
+.moments-foot,
+.moment-time {
+  font-family: var(--kd-type-text-caption-family);
+  font-weight: var(--kd-type-text-caption-weight);
+  font-size: var(--kd-type-text-caption-size);
+  line-height: var(--kd-type-text-caption-line);
+  letter-spacing: var(--kd-type-text-caption-tracking);
+  color: var(--kd-ink-secondary);
+}
+
+/* A small note: where it reads from, or its hours. */
+.moment-tag {
+  box-sizing: border-box;
+  margin: 4px 0 0;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--kd-fill-well-strong);
+  color: var(--kd-ink-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.moment-tag-button {
+  cursor: default;
+}
+
+.moment-tag-button:hover {
+  filter: brightness(1.12);
+}
+
+.moment-hours {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.moment-hours .moment-tag {
+  margin: 0;
+}
+
+.moment-time {
+  box-sizing: border-box;
+  height: 22px;
+  padding: 0 6px;
+  border: 1px solid var(--kd-ink-tertiary);
+  border-radius: 8px;
+  background: var(--kd-page-raised);
+  color: var(--kd-ink-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The switch (36 x 20, the knob 16). Off, the track alone is too faint:
+   a 1 px ring in ink/tertiary. */
+.moment-switch {
+  flex: none;
+  position: relative;
+  box-sizing: border-box;
+  width: 36px;
+  height: 20px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: var(--kd-fill-track);
+  box-shadow: inset 0 0 0 1px var(--kd-ink-tertiary);
+  cursor: default;
+}
+
+.moment-switch[aria-checked="true"] {
+  background: var(--kd-accent-mark);
+  box-shadow: none;
+}
+
+.moment-switch-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--kd-control-knob);
+  box-shadow:
+    0 1px 2px #16181b1f,
+    0 1px 3px #16181b38;
+  transition: transform 150ms var(--kd-ease-standard);
+}
+
+.moment-switch[aria-checked="true"] .moment-switch-knob {
+  transform: translateX(16px);
+}
+
+.moment-switch:disabled {
+  opacity: 0.5;
+}
+
+/* "Coming soon": a chip, in place of a switch. */
+.moment-soon {
+  flex: none;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 9px 0 7px;
+  border: 1px solid var(--kd-page-line);
+  border-radius: 999px;
+  font-family: var(--kd-type-text-label-family);
+  font-weight: var(--kd-type-text-label-weight);
+  font-size: var(--kd-type-text-label-size);
+  line-height: var(--kd-type-text-label-line);
+  color: var(--kd-ink-secondary);
+  white-space: nowrap;
+}
+
+.moments-foot {
+  padding: 0 1px;
+}
+
+:is(.moment-switch, .moment-tag-button, .moment-time):focus-visible {
+  outline: 2px solid var(--kd-accent-mark);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .moment-switch-knob {
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .moment-switch {
+    border: 1px solid ButtonText;
+    background: ButtonFace;
+    box-shadow: none;
+  }
+
+  .moment-switch[aria-checked="true"] {
+    background: Highlight;
+  }
+
+  .moment-switch-knob {
+    background: ButtonText;
+  }
+
+  .moments-list,
+  .moment-icon,
+  .moment-tag {
+    border: 1px solid CanvasText;
+    background: Canvas;
+  }
+}
