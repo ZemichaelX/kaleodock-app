@@ -771,6 +771,34 @@ function Test-AutoHideKept([string]$How, [scriptblock]$End, [bool]$ExpectPeek = 
     }
 }
 
+# The owner's ruling (23 Dec 2026): a taskbar on auto-hide at first start
+# makes the dock hide itself and keep no room, so desktop icons don't move.
+Record 'First start with auto-hide on: the dock hides itself and keeps no room' {
+    $file = Join-Path $script:DataDir 'settings.json'
+    $kept = if (Test-Path $file) { Get-Content $file -Raw } else { $null }
+    Set-UserAutoHide $true
+    try {
+        Remove-Item $file -Force -ErrorAction SilentlyContinue
+        $since = Get-LogLength
+        $run = Start-Dock $dock
+        Assert-Hidden
+        Assert ((Read-LogSince $since) -match 'settings: the taskbar at first start auto_hides=Some\(true\)') "the dock should read the user's auto-hide at first start"
+        $saved = Get-Content $file -Raw | ConvertFrom-Json
+        Assert ($saved.dock.hide -eq 'always' -and $saved.dock.reserveSpace -eq $false) "first settings should hide the dock and keep no room ($($saved.dock | ConvertTo-Json -Compress))"
+        $wa = Get-WorkArea
+        Assert ($wa.Bottom -eq $wa.ScreenHeight) "no room should be kept (work area bottom $($wa.Bottom) of $($wa.ScreenHeight))"
+        Stop-Dock $dock $run.Process
+        Assert-Restored -ExpectAutoHide $true
+    } finally {
+        Set-UserAutoHide $false
+        if ($null -ne $kept) {
+            Set-Content -Path $file -Value $kept -Encoding utf8NoBOM -NoNewline
+        } else {
+            Remove-Item $file -Force -ErrorAction SilentlyContinue
+        }
+    }
+}
+
 Record 'Auto-hide on is kept: menu Quit, twice' {
     Test-AutoHideKept 'a menu Quit' {
         param($run)

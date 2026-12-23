@@ -18,6 +18,7 @@ Updated 2026-12-08. Don't invent other facts; ask the owner.
 - Glass: default "Clear"; options Prism, Frost, Solid. Never "Liquid Glass" or "iOS". Clear is clear refraction with no blur. Frost may use the Windows Acrylic backdrop (blur), if it measures well (step 2).
 - Light/dark: by default follows the active Scene and wallpaper tone. Setting: Auto (default), Light, Dark, Match Windows.
 - "Keep windows clear of the dock" (on by default): the gap under the dock is 8 px and Windows reserves dock + gap, so maximised windows end at the dock's top. Off: the dock floats 20 px up and reserves nothing.
+- First start (owner, 23 Dec 2026): if the Windows taskbar was on auto-hide, Kaleo does the same: "Hide the dock automatically" starts on and "Keep windows clear of the dock" starts off, so no space is kept and desktop icons don't move. If the taskbar was always shown, the defaults above stay. Either can be changed afterwards as usual.
 - Uninstall: always restores the taskbar. Keeps settings by default; the uninstaller has an "Also remove my settings" checkbox.
 - First start after install: a one-time slower start is acceptable, but keep it as short as possible and measure it on a real PC.
 - Fonts: Funnel Display + Funnel Sans; JetBrains Mono for code text only. Never #FFFFFF.

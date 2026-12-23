@@ -42,6 +42,19 @@ pub fn watchdog_exe() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from(WATCHDOG_EXE))
 }
 
+/// First start: the dock does as the user's taskbar did. With auto-hide on,
+/// it hides itself and keeps no room.
+fn first_settings(store: &SettingsStore, settings: &mut kaleo_core::settings::Settings) {
+    let auto_hides = new_guard().user_autohide();
+    info!(?auto_hides, "settings: the taskbar at first start");
+    if auto_hides == Some(true) {
+        settings.dock.like_the_taskbar(true);
+        if let Err(err) = store.save(settings) {
+            warn!(%err, "settings: the dock's first settings weren't saved");
+        }
+    }
+}
+
 fn new_guard() -> TaskbarGuard<WindowsShell, RunOnceRecovery> {
     TaskbarGuard::new(
         WindowsShell,
@@ -234,7 +247,11 @@ pub fn run() -> ExitCode {
         }
     };
 
-    let (settings, outcome) = SettingsStore::in_dir(&paths::data_dir()).load();
+    let store = SettingsStore::in_dir(&paths::data_dir());
+    let (mut settings, outcome) = store.load();
+    if outcome == LoadOutcome::CreatedDefaults {
+        first_settings(&store, &mut settings);
+    }
     match &outcome {
         LoadOutcome::Loaded => {}
         // First run, or an older file brought up to date: nothing is wrong.
