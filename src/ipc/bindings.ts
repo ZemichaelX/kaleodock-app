@@ -2864,7 +2864,12 @@ export type LicenseLink = "buy" | "support";
 /**  Where the trial and the key stand. */
 export type LicenseStanding = "trial" | 
 /**  The trial is over and no key is active: the dock didn't start. */
-"ended" | "licensed";
+"ended" | "licensed" | 
+/**
+ *  A saved key whose token ran out is being checked with the site;
+ *  the dock starts by itself once it is confirmed. Never "ended".
+ */
+"check";
 
 /**  The license window's and the dock menu's view of the license. */
 export type LicenseView = LicenseView_Serialize | LicenseView_Deserialize;
@@ -2886,10 +2891,13 @@ export type LicenseView_Deserialize = {
 	 */
 	devices?: LicenseDevices | null,
 	/**
-	 *  The dock didn't start (the trial ended with no key): closing the
-	 *  window quits, and an activated key starts the dock.
+	 *  The dock didn't start (the trial ended with no key, or a saved key
+	 *  waits for the site): closing the window quits, and an activated or
+	 *  confirmed key starts the dock.
 	 */
 	gated: boolean,
+	/**  The last check of the key didn't reach the site. */
+	unreached: boolean,
 };
 
 /**  The license window's and the dock menu's view of the license. */
@@ -2909,10 +2917,13 @@ export type LicenseView_Serialize = {
 	 */
 	devices: LicenseDevices | null,
 	/**
-	 *  The dock didn't start (the trial ended with no key): closing the
-	 *  window quits, and an activated key starts the dock.
+	 *  The dock didn't start (the trial ended with no key, or a saved key
+	 *  waits for the site): closing the window quits, and an activated or
+	 *  confirmed key starts the dock.
 	 */
 	gated: boolean,
+	/**  The last check of the key didn't reach the site. */
+	unreached: boolean,
 };
 
 /**  A connection in use (Network speed, Wi-Fi). */

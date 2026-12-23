@@ -112,3 +112,8 @@ tempfile.workspace = true
 
 [lints]
 workspace = true
+
+# The CI license job's stand-in for the site (scripts/ci/license-path.ps1).
+[[example]]
+name = "license_server"
+required-features = ["signing"]
