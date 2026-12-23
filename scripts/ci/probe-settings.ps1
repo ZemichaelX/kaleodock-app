@@ -22,7 +22,7 @@ foreach ($entry in 'Widgets', 'Settings') {
         # By the keyboard and Enter: the row can be off the screen.
         $row = Get-MenuRows | Where-Object { $_.Current.Name -eq $name } | Select-Object -First 1
         $sw = [Diagnostics.Stopwatch]::StartNew()
-        $row.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+        try { Invoke-MenuItem $name } catch { Write-Host "  - note $($_.Exception.Message)" }
         $seen = $null
         while ($sw.ElapsedMilliseconds -lt 12000) {
             $w = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock settings')
@@ -34,7 +34,7 @@ foreach ($entry in 'Widgets', 'Settings') {
         $r = [UIntPtr]::Zero
         $answers = [KaleoCi.Probe]::SendMessageTimeoutW($h, 0, [UIntPtr]::Zero, [IntPtr]::Zero, 2, 3000, [ref]$r)
         Write-Host "  - at $($sw.ElapsedMilliseconds) ms: window $w, visible $([KaleoCi.Native]::IsWindowVisible($w)), dock answers $answers, hung $([KaleoCi.Probe]::IsHungAppWindow($h))"
-        (Read-LogSince $since) -split "`n" | Select-Object -Last 40 | ForEach-Object { Write-Host "  - log $($_.Trim())" }
+        (Read-LogSince $since) -split "`n" | Select-Object -First 40 | ForEach-Object { Write-Host "  - log $($_.Trim())" }
     } catch { Write-Host "  FAIL $($_.Exception.Message)" }
     finally { try { Stop-Dock $dock $run.Process } catch { Write-Host "  FAIL quit: $($_.Exception.Message)"; $run.Process.Kill() }; Start-Sleep 3 }
 }
