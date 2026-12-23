@@ -198,6 +198,8 @@ const COMMANDS: &[&str] = &[
     "set_keep_awake_options",
     "moments_switches",
     "set_moments_switches",
+    "island_next_event",
+    "set_island_next_event",
     "end_tray_icon_drag",
     "flyout_drawn",
     "focus_window",

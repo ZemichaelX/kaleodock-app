@@ -107,6 +107,9 @@ pub fn start(app: &AppHandle, say: fn(&AppHandle, &Said)) {
         "moments: loaded"
     );
     *SWITCHES.lock().unwrap_or_else(PoisonError::into_inner) = Some(Saved { file, switches });
+    // The calendar is read for "Focus when a meeting starts" only while
+    // that moment is on.
+    crate::calendar::needed(crate::calendar::For::Moments, switches.meeting_focus);
     let (sender, told) = channel();
     let app = app.clone();
     let spawned = std::thread::Builder::new()
@@ -161,6 +164,7 @@ pub fn set_switches(switches: Switches) {
         quiet_hours = switches.quiet_hours,
         "moments: switches changed"
     );
+    crate::calendar::needed(crate::calendar::For::Moments, switches.meeting_focus);
     if switches.pause_on_call {
         watch_calls();
     }

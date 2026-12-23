@@ -756,6 +756,17 @@ export const commands = {
 	 */
 	setMomentsSwitches: (switches: MomentSwitches, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_moments_switches", { switches }, options),
 	/**
+	 *  Whether the Island shows the next event of the user's calendar: the
+	 *  switch in Settings, on unless they turned it off.
+	 */
+	islandNextEvent: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("island_next_event", undefined, options),
+	/**
+	 *  "Next event on the Island" was switched: kept, the Island and the
+	 *  Settings page hear it, and the calendar is no longer read for the
+	 *  Island while it is off.
+	 */
+	setIslandNextEvent: (on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_island_next_event", { on }, options),
+	/**
 	 *  The window under a dragged icon from the other window shows it would
 	 *  land at `slot` (`null`: nowhere).
 	 */
@@ -834,6 +845,7 @@ export const events = {
 	githubAccountChanged: makeEvent<GithubAccountChanged_Serialize, GithubAccountChanged_Deserialize>("github-account-changed"),
 	iconDragged: makeEvent<IconDragged_Serialize, IconDragged_Deserialize>("icon-dragged"),
 	islandInput: makeEvent<IslandInput, IslandInput>("island-input"),
+	islandNextEventChanged: makeEvent<IslandNextEventChanged, IslandNextEventChanged>("island-next-event-changed"),
 	islandPanelClosed: makeEvent<IslandPanelClosed, IslandPanelClosed>("island-panel-closed"),
 	islandShown: makeEvent<IslandShown, IslandShown>("island-shown"),
 	keepAwakeChanged: makeEvent<KeepAwakeChanged_Serialize, KeepAwakeChanged_Deserialize>("keep-awake-changed"),
@@ -2646,6 +2658,9 @@ export type IslandInput = {
 };
 
 export type IslandInputKind = "move" | "leave" | "press" | "release" | "wheel";
+
+/**  "Next event on the Island" was switched in Settings: on or off. */
+export type IslandNextEventChanged = boolean;
 
 /**
  *  The Island lost the keyboard while its panel was open (a click
