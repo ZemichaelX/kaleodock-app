@@ -406,6 +406,38 @@ Against the budgets:
   at the Low memory target; 4.8 ms median when warm. Every hover reached a
   frame.
 
+### WebView2 preload
+
+The dock's first web view stalled the UI thread for 709 to 2,512 ms on CI
+runners (`surfaces::build`, inside wry's `new_in_hwnd`). The stack of one,
+1,812 ms in, was loading WebView2's client DLL (`EmbeddedBrowserWebView`)
+inside `CreateCoreWebView2EnvironmentWithOptions`. Since the preload
+(`src-tauri/src/preload.rs`), a thread of its own makes the same
+environment just after the instance check, with the folder and options
+wry uses (copied from wry 0.58.2's `create_environment`), so that loading
+is done by the time the dock asks. Making the environment does not start
+the browser process; the first web view does. The early environment is
+let go once the first web view is built.
+
+WebView2 refuses a second set of options for one folder while a browser
+process runs for it. With the bench's `preload-differs` (one more browser
+argument in the early environment) it did not refuse: no browser process
+was running yet. Should the dock's first web view be refused all the
+same, its second try lets the early environment go, waits up to 5 s for
+any browser process of its to end, and builds again, with a warning in
+the log. A Checks test (`src-tauri/tests/wry_version.rs`) fails when wry
+in Cargo.lock is no longer 0.58.2, to compare the two again.
+
+The dock's web view is built only once the preload is done, made or not,
+and at most 5 s after setup asks (`preload::after_ready`); the event loop
+runs meanwhile. Built while the preload was still inside WebView2, the UI
+thread waited on a lock in `CreateSharedWebViewEnvironmentInternal` for
+1,282 ms (the DND quit job of run 51361446310). The log says how long the
+dock waited, and warns if it was built before the preload was done.
+
+Before and after, on CI: measured on the preload's own run (to be filled in
+from that run before it lands).
+
 ### Memory on a PC in use (step 3)
 
 The tables above are at idle, after the dock's web views dropped to the Low
