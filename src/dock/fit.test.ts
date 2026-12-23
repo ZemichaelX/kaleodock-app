@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fitApps, KEPT_ICONS, LEAST_SLOT_PX } from "./fit";
+import { fitApps, KEPT_APPS, KEPT_ICONS, LEAST_SLOT_PX } from "./fit";
 import type { Room } from "./fit";
 
 /** What the apps take along the dock once fitted, "More apps" included. */
@@ -88,7 +88,7 @@ describe("other programs' tray icons", () => {
     }
   });
 
-  it("gives up room in order: slots, icons over four, apps, the last four icons", () => {
+  it("gives up room in order: slots, icons over four, apps over three, the last four icons, the last three apps", () => {
     // Slots shrink before any icon goes.
     const slots = fitApps(dock(1216, 12, 6));
     expect(slots).toMatchObject({ shown: 12, icons: 6 });
@@ -99,14 +99,32 @@ describe("other programs' tray icons", () => {
     expect(icons.icons).toBeLessThan(12);
     expect(icons.icons).toBeGreaterThanOrEqual(KEPT_ICONS);
     // Then apps, with four icons left.
-    const apps = fitApps(dock(656, 16, 8));
+    const apps = fitApps(dock(720, 16, 8));
     expect(apps.icons).toBe(KEPT_ICONS);
     expect(apps.shown).toBeLessThan(16);
-    expect(apps.shown).toBeGreaterThan(0);
-    // Then the last four.
-    const last = fitApps(dock(416, 16, 8));
-    expect(last.shown).toBe(0);
-    expect(last.icons).toBeLessThan(KEPT_ICONS);
+    expect(apps.shown).toBeGreaterThan(KEPT_APPS);
+    // Then the last four, with three apps left.
+    const four = fitApps(dock(540, 16, 8));
+    expect(four.shown).toBe(KEPT_APPS);
+    expect(four.icons).toBeLessThan(KEPT_ICONS);
+    // Then the last three.
+    const three = fitApps(dock(400, 16, 8));
+    expect(three.shown).toBeLessThan(KEPT_APPS);
+    expect(three.icons).toBe(0);
+  });
+
+  it("keeps three apps in sight while a tray icon is, whatever there is", () => {
+    for (let long = 380; long <= 1216; long += 4) {
+      for (const apps of [1, 2, 3, 4, 10, 40]) {
+        for (const icons of [0, 2, 4, 9, 24]) {
+          const fit = fitApps(dock(long, apps, icons));
+          const at = JSON.stringify({ long, apps, with: icons, ...fit });
+          if (fit.icons > 0) expect(fit.shown, at).toBeGreaterThanOrEqual(Math.min(apps, KEPT_APPS));
+          // Icons over four are gone before the first app is.
+          if (fit.shown < apps) expect(fit.icons, at).toBeLessThanOrEqual(KEPT_ICONS);
+        }
+      }
+    }
   });
 
   it("hides no more than it takes", () => {

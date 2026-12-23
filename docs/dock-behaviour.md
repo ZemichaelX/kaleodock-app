@@ -75,8 +75,10 @@ gives way after that, in this order:
    least a pointer target may be).
 2. Other apps' tray icons over four go behind the **Hidden icons** arrow,
    last first.
-3. Apps go behind **More apps**, the last button of the list, last first.
+3. Apps go behind **More apps**, the last button of the list, last first,
+   until three are left.
 4. The last four tray icons go behind the arrow, last first.
+5. Only then do the last three apps go too.
 
 A new app's place counts from the moment it is there, before its icon
 shows, so the clock never leaves the glass while it comes.

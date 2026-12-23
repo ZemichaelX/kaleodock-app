@@ -7,8 +7,11 @@
  */
 export const LEAST_SLOT_PX = 24;
 
-/** Tray icons that stay until every app has gone behind "More apps". */
+/** Tray icons that stay until only the last few apps are left. */
 export const KEPT_ICONS = 4;
+
+/** Apps that stay until every tray icon has gone behind the Hidden icons arrow. */
+export const KEPT_APPS = 3;
 
 /** Start, Search and "More apps" take a slot each. */
 const OWN_SLOTS = 2;
@@ -47,7 +50,8 @@ const length = (slots: number, { slot, gap }: Room) => slots * slot + (slots - 1
 /**
  * More than the dock has room for: the slots shrink; at their smallest the
  * tray icons over four go behind the Hidden icons arrow, last first; then
- * the last apps go behind "More apps"; and then the last four tray icons.
+ * the last apps go behind "More apps" until three are left; then the last
+ * four tray icons; and only then the last three apps.
  * The arrow, the tray and the clock keep their room, and so do the dots of
  * a sensor in use, the input language and the bell. Where they alone are
  * longer than the dock (a side of a small screen, or one at 200%), the
@@ -69,9 +73,10 @@ export function fitApps(room: Room): Fit {
   };
   const scaled = (slots: number) => Math.min(1, Math.max(least, free / length(slots, room)));
   if (makeRoom(OWN_SLOTS + apps, KEPT_ICONS)) return { scale: scaled(OWN_SLOTS + apps), shown: apps, icons, tray: 1 };
-  makeRoom(OWN_SLOTS + (apps > 0 ? MORE_SLOT : 0), 0);
-  const slots = Math.floor((free / least + gap) / (slot + gap));
-  const shown = Math.min(apps, Math.max(0, slots - OWN_SLOTS - MORE_SLOT));
+  // Not all of them: three and the button, or all if there are no more.
+  makeRoom(OWN_SLOTS + (apps > KEPT_APPS ? KEPT_APPS + MORE_SLOT : apps), 0);
+  const slots = Math.floor((free / least + gap) / (slot + gap) + 1e-9);
+  const shown = OWN_SLOTS + apps <= slots ? apps : Math.max(0, slots - OWN_SLOTS - MORE_SLOT);
   const left = OWN_SLOTS + shown + (shown < apps ? MORE_SLOT : 0);
   const short = least * length(left, room) - free;
   // The tray as long as it is with the icons that are left.
