@@ -1,4 +1,4 @@
-import type { AgendaGuest, AgendaView, LinkLeft, WidgetSize } from "../ipc/bindings";
+import type { AgendaGuest, AgendaView, LinkAnswer, LinkLeft, WidgetSize } from "../ipc/bindings";
 import { localesOf, shortTimeFormatter } from "../tray/clock";
 
 /** The Island shows an event from this long before it starts (docs/island-2.md). */
@@ -22,6 +22,12 @@ export interface AgendaEvent {
   link: string | null;
   guests: AgendaGuest[];
 }
+
+/** Why a pasted calendar link wasn't kept. */
+export const LINK_PROBLEM: Record<Exclude<LinkAnswer, "connected">, string> = {
+  notLoaded: "That link did not load. Check that it ends in .ics and is the secret address, not the public one.",
+  notSaved: "Couldn’t save the link. Try again.",
+};
 
 /** What a calendar widget says after Remove, when the link's file could not be deleted. */
 export function leftText(left: LinkLeft, size: WidgetSize): string {

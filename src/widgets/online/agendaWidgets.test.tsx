@@ -28,7 +28,7 @@ function meetings(view: AgendaView = agenda) {
   return {
     read: vi.fn(() => Promise.resolve(view)),
     listen: vi.fn(() => Promise.resolve(() => undefined)),
-    connect: vi.fn(() => Promise.resolve(view)),
+    connect: vi.fn(() => Promise.resolve("connected" as const)),
     paste: vi.fn(() => Promise.resolve(null)),
     remove: vi.fn(() => Promise.resolve()),
     takeKeyboard: vi.fn(),
