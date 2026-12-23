@@ -26,7 +26,7 @@ export interface PageProps {
 export function GeneralPage({ core, view }: PageProps) {
   return (
     <>
-      <PageHead title="General" text="How Kaleo Dock starts." />
+      <PageHead title="General" text="How Kaleo Dock starts and quits." />
       <Rows>
         <ToggleRow
           title="Start with Windows"
@@ -39,6 +39,19 @@ export function GeneralPage({ core, view }: PageProps) {
           onChange={(startWithWindows) => {
             core.change({ startWithWindows });
           }}
+        />
+        <Row
+          title="Quit Kaleo Dock"
+          text={
+            view.startWithWindows
+              ? "Windows’ taskbar comes back until you open Kaleo Dock or sign in again."
+              : "Windows’ taskbar comes back until you open Kaleo Dock again."
+          }
+          control={({ describedby }) => (
+            <Button describedby={describedby} label="Quit Kaleo Dock" onClick={core.quit}>
+              Quit
+            </Button>
+          )}
         />
       </Rows>
     </>
@@ -409,16 +422,11 @@ export function AboutPage({ core, view }: PageProps) {
           )}
         />
         <Row
-          title="Support"
-          text="Opens an email to support@kaleodock.com."
+          title="Send feedback"
+          text="An email to support@kaleodock.com, with your Kaleo Dock and Windows versions in it."
           control={({ describedby }) => (
-            <Button
-              describedby={describedby}
-              onClick={() => {
-                core.license.open("support");
-              }}
-            >
-              Write to support
+            <Button describedby={describedby} onClick={core.writeFeedback}>
+              Write an email
             </Button>
           )}
         />

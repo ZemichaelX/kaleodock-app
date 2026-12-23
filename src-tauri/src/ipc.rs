@@ -6533,6 +6533,8 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         settings_window::minimise_settings,
         settings_window::close_settings,
         settings_window::copy_diagnostics,
+        settings_window::quit_from_settings,
+        settings_window::write_feedback,
         settings_window::open_license,
         library::read_library,
         library::add_from_library,

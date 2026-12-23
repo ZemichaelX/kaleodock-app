@@ -55,6 +55,8 @@ function fakeCore(
     minimise: vi.fn(),
     close: vi.fn(),
     copyDiagnostics: vi.fn(),
+    quit: vi.fn(),
+    writeFeedback: vi.fn(),
     library: {
       read: vi.fn<SettingsCore["library"]["read"]>(() => Promise.resolve(null)),
       listen: vi.fn(() => Promise.resolve(() => undefined)),
@@ -304,13 +306,23 @@ describe("Settings > License", () => {
   });
 });
 
+describe("Settings > General", () => {
+  it("quits, and says when the dock is back", async () => {
+    const { core } = await open("General");
+    expect(screen.getByText(/^Windows’ taskbar comes back until/)).toBeTruthy();
+    expect(core.quit).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Quit Kaleo Dock" }));
+    expect(core.quit).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("Settings > About", () => {
-  it("has the version, support and diagnostics", async () => {
+  it("has the version, feedback and diagnostics", async () => {
     const { core } = await open("About");
     expect(screen.getByText("Kaleo Dock 0.1.0")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Write to support" }));
+    fireEvent.click(screen.getByRole("button", { name: "Write an email" }));
     fireEvent.click(screen.getByRole("button", { name: "Copy diagnostics" }));
-    expect(core.license.open).toHaveBeenCalledWith("support");
+    expect(core.writeFeedback).toHaveBeenCalledTimes(1);
     expect(core.copyDiagnostics).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("button", { name: "Copied" })).toBeTruthy();
   });
