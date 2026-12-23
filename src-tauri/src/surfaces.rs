@@ -124,6 +124,11 @@ pub fn builder<'a, R: Runtime, M: Manager<R>>(
         .theme(Some(crate::tone::window_theme()))
         .data_directory(data)
         .additional_browser_args(&args)
+        // No redirection surface (KD-007): a web view window has nothing of
+        // its own for Windows to paint a caption into, so no pale bar can
+        // show at its top. WebView2 draws through DirectComposition, which
+        // doesn't need one.
+        .no_redirection_bitmap(true)
 }
 
 /// Builds the window and makes it frameless. Returns it with its handle.
@@ -153,6 +158,12 @@ pub fn build<R: Runtime, M: Manager<R>>(
     }
     drop(now);
     BUILDING.fetch_sub(1, Ordering::SeqCst);
+    if built.is_ok() {
+        // The early browser process has been joined: it is let go. A
+        // refused first web view lets it go before trying again instead
+        // (`dock::build_window`).
+        crate::preload::first_built();
+    }
     let window = match built {
         Ok(window) => window,
         Err(err) => {

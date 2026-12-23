@@ -51,6 +51,8 @@ mod panel;
 #[cfg(windows)]
 mod popups;
 #[cfg(windows)]
+mod preload;
+#[cfg(windows)]
 mod preview;
 #[cfg(windows)]
 mod quiet;
