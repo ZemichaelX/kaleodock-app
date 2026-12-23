@@ -69,6 +69,7 @@ import {
   dismissDone,
   doneMinutes,
   doneUntil,
+  endedSession,
   entry,
   isTimerKey,
   quickEndsAt,
@@ -78,6 +79,7 @@ import {
   type FocusTimers,
   type IslandTimer,
 } from "./timer";
+import type { SessionEnded } from "../notifications/types";
 import "./Island.css";
 
 export { timerCaption } from "./timer";
@@ -194,6 +196,11 @@ export interface IslandCore extends IslandSourcesCore {
   onShown: (listener: (shown: boolean) => void) => Promise<() => void>;
   /** The hover level's controls. Without them the Island only shows. */
   controls?: IslandControls;
+  /**
+   * A timer the Island shows ran out by itself: the core posts Kaleo's
+   * toast for it (once for one end, whoever else tells it).
+   */
+  sessionEnded?: (session: SessionEnded) => void;
 }
 
 type Kind = "music" | "timer" | "done" | "charging" | "launched" | "event" | "quiet";
@@ -353,22 +360,41 @@ function useTimer(
   shown: boolean,
   held: boolean,
   fixedNow: number | undefined,
+  onEnded?: (session: SessionEnded) => void,
 ) {
   const [state, setState] = useState(() => {
     const now = fixedNow ?? Date.now();
     const found = runningEntry(timers, now);
     return { now, running: found, last: found, done: doneMinutes(now) };
   });
+  // A timer that ran out (the quick one, a Focus round, a break) is told
+  // to the core, which posts Kaleo's toast for it. The Island's page is
+  // always there, also while the desktop's widgets are covered and their
+  // clocks stand still, so the toast comes on time. A Focus widget tells
+  // the same end; the core posts it once.
+  //
+  // Every look is held against the look before it, here and not in what
+  // was last drawn: two looks can be drawn as one, and a timer paused
+  // just before its time would then read as one that ran out.
+  const looked = useRef<IslandTimer | null>(null);
+  useEffect(() => {
+    if (fixedNow === undefined) looked.current = runningEntry(timers, Date.now());
+  }, [timers, fixedNow]);
   const read = useCallback(() => {
     const now = fixedNow ?? Date.now();
     const found = runningEntry(timers, now);
+    if (fixedNow === undefined) {
+      const ended = endedSession(looked.current, found, now);
+      looked.current = found;
+      if (ended !== null) onEnded?.(ended);
+    }
     setState((was) => ({
       now,
       running: found,
       last: found ?? (was.last ? (entry(timers, was.last.key, now) ?? was.last) : null),
       done: doneMinutes(now),
     }));
-  }, [timers, fixedNow]);
+  }, [timers, fixedNow, onEnded]);
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
       if (event.key === null || isTimerKey(event.key)) read();
@@ -396,9 +422,10 @@ function useTimer(
       window.clearTimeout(timer);
     };
   }, [until, fixedNow, read]);
-  // And one to the moment the quick timer ends, when nothing ticks (the
-  // window hidden): "Timer done" must not wait for the next second.
-  const ends = state.running?.key === "quick" ? quickEndsAt(state.now) : null;
+  // And one look at the moment the running timer ends, when nothing
+  // ticks (the window hidden): "Timer done" and the toast must not wait
+  // for the next second.
+  const ends = state.running?.key === "quick" ? quickEndsAt(state.now) : (state.running?.endsAt ?? null);
   useEffect(() => {
     if (ends === null || fixedNow !== undefined) return undefined;
     const timer = window.setTimeout(read, Math.max(0, ends - Date.now()) + 20);
@@ -715,7 +742,7 @@ export function Island({
   // its own time: a plug-in's 6 s, a timer paused from the Island.
   const [hold, setHold] = useState<Kind | null>(null);
   const music = useMusic(core.nowPlaying, fixedMusic);
-  const timer = useTimer(controls?.timers, shown, hold === "timer", fixedNow);
+  const timer = useTimer(controls?.timers, shown, hold === "timer", fixedNow, core.sessionEnded);
   const sources = useSources(core);
   const next = useNextEvent(core.agenda, fixedNow);
   const kind = chooseKind({

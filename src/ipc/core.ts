@@ -15,6 +15,8 @@ import type { OnlineCore } from "../widgets/online/core";
 import { tauriOnlineCore } from "../widgets/online/tauri";
 import type { AgendaCore } from "../widgets/NextEventWidget";
 import type { IslandCore } from "../island/Island";
+import type { FocusTimers } from "../island/timer";
+import { addMinute, entry, runningEntry, toggle } from "../widgets/focus";
 import type { NextEventRowCore } from "../island/NextEventRow";
 import type { ToastCore } from "../notifications/ToastWindow";
 import type { Note } from "../notifications/types";
@@ -1055,6 +1057,9 @@ export const tauriToastCore: ToastCore = {
   leave: () => commands.toastLeave(),
 };
 
+/** The Focus timers as the Island reads and acts on them: lane 2's own functions. */
+const focusTimers: FocusTimers = { runningEntry, entry, addMinute, toggle };
+
 /** "Next event on the Island", the row in Settings (src/island/NextEventRow.tsx). */
 export const tauriNextEventRowCore: NextEventRowCore = {
   read: () => commands.islandNextEvent(),
@@ -1100,6 +1105,10 @@ export const tauriIslandCore: IslandCore = {
     icon: async (key) => (await commands.getAppIcons()).find((icon) => icon.key === key)?.url ?? null,
   },
   minutesToFull: () => commands.readMinutesToFull(),
+  // A timer the Island shows ran out: Kaleo's toast for it, posted once.
+  sessionEnded: ({ kind, key, minutes, endedAt }) => {
+    void commands.sessionEnded(kind, key, minutes, endedAt);
+  },
   live: (live) => commands.islandLive(live),
   onShown: (listener) =>
     events.islandShown.listen((event) => {
@@ -1118,6 +1127,10 @@ export const tauriIslandCore: IslandCore = {
     volume: (percent) => commands.setVolume(percent),
     quietOff: () => commands.setQuiet(false),
     quietOn: () => commands.setQuiet(true),
+    // Lane 2's Focus timers, by their own functions: the Island shows a
+    // paused one, acts on them (+1 min, pause), and names each by its
+    // widget, as the widget itself does when it tells its end.
+    timers: focusTimers,
     panel: (open) => commands.islandPanel(open),
     onPanelClosed: (listener) =>
       events.islandPanelClosed.listen(() => {

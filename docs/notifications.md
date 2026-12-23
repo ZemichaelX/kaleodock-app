@@ -113,6 +113,21 @@ On this branch `app.rs` only logs the last two, and nothing calls the first two,
 | `src/main.tsx`, `src/ipc/{core,bindings}.ts` | The `?view=toast` view, loaded only by the toast's window; `tauriToastCore` |
 | `src-tauri/src/shortcut.rs` | Win+Alt+D goes to a toast that shows first, then on to the dock |
 
+## A toast when a timer or a Focus session runs out
+
+- **What gets one**: the Island's quick timer, a Focus round, and a break, when it runs out by itself. Not one the user paused, skipped, reset or gave more time.
+- **The words** are the core's (`session_words`), so they are in one place: "Timer done" and "4 min timer."; "Focus round done" and "25 min of focus. Time for a break."; "Break over" and "5 min break. The next round starts when you press Start."
+- **One toast for one end.** The page that sees a timer run out tells the core (`session_ended`): what it was, its key ("quick", "focus:4"), how long it ran and when it ended. The Island and a Focus widget both watch a Focus timer, so the same end can be told twice; the core posts it once (same key, end times within 2 s).
+- **Not late.** An end told more than a minute after it happened gets no toast: the page was hidden or the PC asleep, and "Timer done" a while later is not news. The widget and the Island still show it.
+- **Who tells**: the Island, for every timer it shows (`endedSession` in `src/island/timer.ts`). Its page is always there, also while the desktop's widgets are covered and their clocks stand still, so the toast comes on time. Each look at the timers is held against the look before it. The Focus widget may tell the same end with the same call (lane 2), which covers a PC where the Island is off.
+- **Do Not Disturb**: it waits in the bell's list without a toast, as every Kaleo notification does except an alarm that rings.
+- **The Island's own "Timer done"** line still shows for its ten seconds. It is not a notification (notifications never use the Island); the toast is what stays in the bell's list.
+- **Logs**: the kind and the minutes, nothing a user typed. `notifications: a session ran out; its toast is posted kind=… minutes=…`.
+
+For another lane's page: `core.sessionEnded({ kind, key, minutes, endedAt })`, the `SessionEnded` type in `src/notifications/types.ts`, over the `session_ended` command (granted to the Island's and the widgets' windows).
+
+For a toast from Rust with one button (the trial's reminder): `notifications::post(Source::Trial, title, line, vec![Action { label, id }])`. The press comes back through `Told::Action { source, id, action }` in `app.rs`.
+
 ## Decisions
 
 - **Clear all clears Windows' notifications too.** It is what the button says, and what Windows' own does. A group's close does the same for that app.

@@ -29,7 +29,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use kaleo_core::island::{Input, Sensor};
 use kaleo_core::notifications::{
-    Access, Action, Bell, ItemKey, ListView, Listener, Note, Ringing, SNOOZE, Source, Store, Toast,
+    Access, Action, Bell, ItemKey, ListView, Listener, Note, Ringing, SNOOZE, Session, Source,
+    Store, Toast,
 };
 use kaleo_core::win::apps::shell;
 use tauri::AppHandle;
@@ -131,6 +132,28 @@ pub fn post(source: Source, title: &str, body: &str, actions: Vec<Action>) {
         (toast, store.bell())
     };
     info!(?source, "notifications: posted one of Kaleo's own");
+    apply(toast, bell);
+}
+
+/// A timer, a Focus round or a break ran out by itself: Kaleo's toast for
+/// it, once for one end however many pages tell it. Through Do Not Disturb
+/// it waits in the list without a toast. The log says what kind and for
+/// how long, nothing a user typed.
+pub fn session_ended(session: &Session) {
+    let outcome = store().session_ended(session, now_ms());
+    let Some(toast) = outcome else {
+        info!(
+            kind = ?session.kind,
+            "notifications: a session's end was told again or too late; nothing posted"
+        );
+        return;
+    };
+    info!(
+        kind = ?session.kind,
+        minutes = session.minutes,
+        "notifications: a session ran out; its toast is posted"
+    );
+    let bell = store().bell();
     apply(toast, bell);
 }
 
