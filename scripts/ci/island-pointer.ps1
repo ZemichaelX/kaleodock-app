@@ -70,12 +70,15 @@
 # (resting on a capsule would open the panel over the gap). All five, page
 # alive and page hung.
 #
-# -Lowered: an admin's window behind. The dock is started at medium
-# integrity and the window behind stays at the runner's own, higher one;
-# both levels are logged and the run fails unless the dock's is lower.
-# Windows lets a lower process neither see nor take what the pointer does
-# on a higher window, so nothing of the dock's may be in the way there. At
-# rest and page alive, every point, all five.
+# -Lowered: the dock as a program not run as administrator. It is started
+# with a token Windows itself calls not elevated (the run fails if it does
+# not), and the pointer cases are judged whenever the Island's window is
+# made. Both integrity levels are logged. Windows lets a lower process
+# neither see nor take what the pointer does on a higher window, so where
+# the dock's level is below the window's, that is an admin's window
+# behind; where it is not (a runner with account control off keeps such a
+# token at high integrity), the run says a window above the dock was not
+# judged. At rest and page alive, every point, all five.
 param(
     [Parameter(Mandatory)] [string]$Installer,
     [Parameter(Mandatory)] [string]$BenchDir,
@@ -1038,6 +1041,10 @@ $dock = Join-Path $BenchDir 'kaleo-dock-bench.exe'
 $calendar = Join-Path $script:DataDir 'calendar.json'
 $unapplied = 0
 $script:loweredNotJudged = $false
+# The lowered step: the dock is not below the window behind, so the
+# pointer cases are judged as a program not run as administrator, and a
+# window above the dock is not.
+$script:loweredSameLevel = $false
 try {
     Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
     $installed = Find-InstalledDock
@@ -1247,8 +1254,19 @@ try {
             $ours = Get-Level $process.Id
             $behind = Get-Level $backdrop.Id
             Note "$percent%: the dock runs at $($ours.Name) integrity (0x$('{0:x}' -f $ours.Level)) with $($ours.Token), the window behind at $($behind.Name) (0x$('{0:x}' -f $behind.Level)) with $($behind.Token)."
-            if ($Lowered -and ($ours.Level -lt 0 -or $behind.Level -lt 0 -or $ours.Level -ge $behind.Level)) {
-                $failures.Add("$percent%: the dock is not at a lower integrity level than the window behind, so an admin's window behind was not tested")
+            if ($Lowered -and ($ours.Level -lt 0 -or $behind.Level -lt 0)) {
+                $failures.Add("$percent%: the integrity level of the dock or of the window behind could not be read, so what was tested is not known")
+            } elseif ($Lowered -and $ours.Level -ge $behind.Level) {
+                # Windows keeps a process out of a window's input by level,
+                # not by whether its token is elevated. Where account
+                # control is off (this runner), a token that is not
+                # elevated still runs at high integrity, the same as the
+                # window behind: nothing separates them, and lowering the
+                # level as well makes Explorer, which is high there too,
+                # refuse the dock its place. So the cases below are judged
+                # as a program without administrator rights, and the
+                # window above the dock is said to be not judged.
+                $script:loweredSameLevel = $true
             }
             if ($Lowered) {
                 # The start itself: as a program not run as administrator,
@@ -1284,7 +1302,7 @@ try {
                     $script:loweredNotJudged = $true
                     continue
                 }
-                Note "$percent%: the dock has its place and the Island its window, as a program not run as administrator ($($ours.Name) integrity, $($ours.Token)), under a window at $($behind.Name) integrity: the pointer cases are judged."
+                Note "$percent%: the dock has its place and the Island its window, as a program not run as administrator ($($ours.Name) integrity, $($ours.Token)), under a window at $($behind.Name) integrity: the pointer cases are judged.$(if ($script:loweredSameLevel) { " Not judged here: a window at a higher integrity level than the dock. The dock's level is $($ours.Name), the window's $($behind.Name), so nothing separates them." })"
             }
             Start-Sleep -Seconds 6
             # The dock drops a switch of Do Not Disturb made before Windows
@@ -1496,7 +1514,7 @@ $verdict = if ($failures.Count) {
     if ($Lowered -and $script:loweredNotJudged) {
         "PASS: $($checks.Count) check(s): as a program not run as administrator (Windows calls its token not elevated), the dock starts and its web view is made. Not judged here: the pointer over an admin's window, because the Island's window was not made on this runner."
     } else {
-    "PASS: $($checks.Count) checks at $judged display scale(s): whatever the mouse did $outside px beside the Island's surface reached the window behind as it was done$(if ($Lowered) { ', the dock at a lower integrity level than that window' } elseif (-not $Gap) { ', with the page alive, hung, gone and reloaded and the app frozen; so did a finger and a pen, and a click mid-way; a screen reader finds the button' })"
+    "PASS: $($checks.Count) checks at $judged display scale(s): whatever the mouse did $outside px beside the Island's surface reached the window behind as it was done$(if ($Lowered -and $script:loweredSameLevel) { ', the dock as a program not run as administrator (Windows calls its token not elevated). Not judged here: a window at a higher integrity level than the dock, because on this runner a token that is not elevated still runs at the same level as that window' } elseif ($Lowered) { ', the dock as a program not run as administrator, at a lower integrity level than that window' } elseif (-not $Gap) { ', with the page alive, hung, gone and reloaded and the app frozen; so did a finger and a pen, and a click mid-way; a screen reader finds the button' })"
     }
 }
 Note $verdict
@@ -1504,7 +1522,7 @@ Note $verdict
 $table = @('| Scale | Case | Thing | Passed | The window behind got |', '|---|---|---|---|---|')
 $table += $rows | ForEach-Object { "| $($_.Scale) | $($_.Case) | $($_.Action) | $($_.Passed) | $($_.Got) |" }
 if ($env:GITHUB_STEP_SUMMARY) {
-    @("### The Island's pointer$(if ($Gap) { ', the gap of a split' } elseif ($Lowered) { ', an admin window behind' })", '', ($table -join "`n"), '', ($summary -join "`n`n"), '') | Out-File -Append $env:GITHUB_STEP_SUMMARY
+    @("### The Island's pointer$(if ($Gap) { ', the gap of a split' } elseif ($Lowered) { ', as a program not run as administrator' })", '', ($table -join "`n"), '', ($summary -join "`n`n"), '') | Out-File -Append $env:GITHUB_STEP_SUMMARY
 }
 $name = if ($Gap) { 'island-gap' } elseif ($Lowered) { 'island-lowered' } else { 'island-pointer' }
 $checks | ConvertTo-Json | Set-Content (Join-Path $OutDir "$name.json")
