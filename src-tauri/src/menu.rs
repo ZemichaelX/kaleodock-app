@@ -285,6 +285,21 @@ pub fn close_now() {
     });
 }
 
+/// Closes the menu for a taskbar shortcut that sends the keyboard to the
+/// dock, without giving the keyboard back: the give-back ran after the
+/// shortcut and took the keyboard to the window it came from (CI: Win+T
+/// from an open menu, 0 of 40).
+pub fn close_for_keys() {
+    with_menus(|menus| {
+        if let Some(mut open) = menus.hide() {
+            info!("menus: closed for a shortcut");
+            if let Some(chosen) = open.chosen.take() {
+                chosen(None);
+            }
+        }
+    });
+}
+
 /// The apps changed: an app's menu closes once the app is gone.
 pub fn apps_changed(keys: Vec<String>) {
     on_main(move |menus| {

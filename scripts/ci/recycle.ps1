@@ -454,9 +454,7 @@ try {
 } finally {
     if ($null -ne $cover) { Stop-Process -Id $cover.Id -Force -ErrorAction SilentlyContinue }
     if ($null -ne $process -and -not $process.HasExited) { Stop-Dock $dock $process }
-    # A process already ending has no path: skipped, so the clean-up never
-    # hides the run's own error.
-    Get-Process kaleo-dock, kaleo-dock-bench -ErrorAction SilentlyContinue | Where-Object { $_.Path } | ForEach-Object { Start-Process -FilePath $_.Path -ArgumentList '--quit' -Wait }
+    Stop-LeftDocks
     Set-TaskbarAutoHide $false
 }
 

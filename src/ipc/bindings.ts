@@ -2743,8 +2743,13 @@ export type KeyFailure =
 /**  Where a taskbar shortcut taken over for the dock puts the keyboard. */
 export type KeysTo = 
 /**
- *  Win+T: the first app, or the app after the one focused by the last
- *  Win+T.
+ *  Win+T with another window in front: the first app, as the taskbar's
+ *  does.
+ */
+"firstApp" | 
+/**
+ *  Win+T with the dock still in front from the last one: the app after
+ *  the one the keyboard is on, or the one the last Win+T focused.
  */
 "nextApp" | 
 /**  Win+B: the tray's Hidden icons chevron, else its first tile. */
@@ -4845,6 +4850,11 @@ export type WidgetsView = {
 	 *  chose.
 	 */
 	waiting: WaitingWidget[],
+	/**
+	 *  What a widget that isn't here kept can go. `false` when the user may
+	 *  have widgets this run doesn't know of: their settings couldn't be read.
+	 */
+	forget: boolean,
 };
 
 /**
