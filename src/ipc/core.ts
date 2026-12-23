@@ -17,6 +17,7 @@ import type { AgendaCore } from "../widgets/NextEventWidget";
 import type { IslandCore } from "../island/Island";
 import type { NotificationsListCore } from "../notifications/BellPanel";
 import type { BellCore } from "../notifications/bellCore";
+import type { NextEventRowCore } from "../island/NextEventRow";
 import type { ToastCore } from "../notifications/ToastWindow";
 import type { Note } from "../notifications/types";
 import { physical } from "../island/shape";
@@ -1084,11 +1085,30 @@ export const tauriToastCore: ToastCore = {
   leave: () => commands.toastLeave(),
 };
 
+/** "Next event on the Island", the row in Settings (src/island/NextEventRow.tsx). */
+export const tauriNextEventRowCore: NextEventRowCore = {
+  read: () => commands.islandNextEvent(),
+  listen: (hear) =>
+    events.islandNextEventChanged.listen((event) => {
+      hear(event.payload);
+    }),
+  set: (on) => {
+    void commands.setIslandNextEvent(on);
+  },
+};
+
 /** The Island: what plays, and its window shown or hidden. */
 export const tauriIslandCore: IslandCore = {
   agenda: {
     read: tauriWidgetsCore.agenda.read,
     listen: tauriWidgetsCore.agenda.listen,
+    shown: {
+      read: () => commands.islandNextEvent(),
+      listen: (hear) =>
+        events.islandNextEventChanged.listen((event) => {
+          hear(event.payload);
+        }),
+    },
   },
   nowPlaying: {
     read: tauriWidgetsCore.nowPlaying.read,
