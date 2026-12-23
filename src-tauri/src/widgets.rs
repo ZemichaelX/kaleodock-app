@@ -793,6 +793,12 @@ fn tell_wanted(app: &AppHandle) {
     tell(&[WidgetKind::Ruler], &ruler::wanted);
     let picture = [WidgetKind::ReferenceImage];
     tell(&picture, &|yes| reference::wanted(app, yes));
+    // The bell's list copies what Windows held for the widget only while
+    // one is out; with the last one gone, what was held is dropped.
+    tell(
+        &[WidgetKind::Notifications],
+        &crate::notifications::widget_wanted,
+    );
 }
 
 fn publish() {
