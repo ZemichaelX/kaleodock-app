@@ -9,8 +9,9 @@
 //! exit applies it: quit and the panic hook here, crash and kill in the
 //! watchdog, the sign-in safety net and the uninstaller through
 //! `kaleo-watchdog --restore`, and the next start for anything they all
-//! missed. Nothing in the app switches it on its own yet; the measurement
-//! build does on cue (`bench`), so CI can test the put-back.
+//! missed. Two things switch it on its own: a Scene that asks for it
+//! (`scenes`) and Do not disturb with an end (`local/quiet_until.rs`); the
+//! measurement build does on cue (`bench`), so CI can test the put-back.
 //!
 //! The dock never calls Windows' object itself. It is undocumented and
 //! served by another process, and a call to it can wait for minutes (seen
