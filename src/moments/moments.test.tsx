@@ -182,6 +182,37 @@ describe("the Smart moments page", () => {
     });
   });
 
+  it("opens with the page's heading, above the card's own", async () => {
+    const moments = {
+      read: () => Promise.resolve({ switches: saved, calendar: true }),
+      save: vi.fn(),
+    };
+    render(<MomentsPage moments={moments} />);
+    await screen.findByRole("switch", { name: "Quiet hours", checked: true });
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Smart moments" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("heading", { level: 2, name: "Smart moments" }),
+    ).toBeTruthy();
+  });
+
+  it("marks what is not built yet with an hourglass and the words", () => {
+    const moments = {
+      read: () => new Promise<never>(() => undefined),
+      save: vi.fn(),
+    };
+    render(<MomentsPage moments={moments} />);
+    const soon = screen.getAllByText("Coming soon");
+    expect(soon).toHaveLength(2);
+    for (const chip of soon) {
+      const icon = chip.querySelector("svg[data-icon='hourglass']");
+      expect(icon?.getAttribute("width")).toBe("12");
+      // Drawn for the eye only: the words say it.
+      expect(icon?.getAttribute("aria-hidden")).toBe("true");
+    }
+  });
+
   it("takes no change before the saved switches are read", () => {
     const save = vi.fn();
     // Never answers: a click must not write "all off" over what is saved.

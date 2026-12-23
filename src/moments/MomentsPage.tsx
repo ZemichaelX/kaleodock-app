@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { PageHead } from "../settings/controls";
 import { tauriMomentsCore, type MomentsCore } from "./core";
 import {
   DEFAULT_SWITCHES,
@@ -38,15 +39,19 @@ export function MomentsPage({
   }, [moments]);
 
   return (
-    <SmartMoments
-      value={switches}
-      calendar={calendar}
-      onChange={(next) => {
-        if (!read) return;
-        setSwitches(next);
-        moments.save(next);
-      }}
-    />
+    <>
+      {/* The page's own heading, as every Settings page has; the card below is Figma's (476:30609). */}
+      <PageHead title="Smart moments" text="What Kaleo Dock does on its own." />
+      <SmartMoments
+        value={switches}
+        calendar={calendar}
+        onChange={(next) => {
+          if (!read) return;
+          setSwitches(next);
+          moments.save(next);
+        }}
+      />
+    </>
   );
 }
 

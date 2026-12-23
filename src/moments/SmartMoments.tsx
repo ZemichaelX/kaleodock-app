@@ -46,11 +46,12 @@ export function minutesOf(clock: string): number | null {
 
 type Name = IconName | MomentIconName;
 
-function Glyph({ name }: { name: Name }) {
+function Glyph({ name, size = 16 }: { name: Name; size?: 12 | 16 }) {
+  // The app's own icons are drawn at 16 here; only the card's own come smaller.
   if (!(name in MOMENT_ICONS)) return <Icon name={name as IconName} size={16} />;
   const marks: readonly IconMark[] = MOMENT_ICONS[name as MomentIconName][16];
   return (
-    <svg className="kd-icon" data-icon={name} width={16} height={16} viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false">
+    <svg className="kd-icon" data-icon={name} width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false">
       {marks.map(([d, width, , evenodd]) =>
         width > 0 ? (
           <path key={d} d={d} stroke="currentColor" strokeWidth={width} strokeLinecap="round" strokeLinejoin="round" />
@@ -120,7 +121,13 @@ function Switch({
   );
 }
 
-const Soon = () => <span className="moment-soon">Coming soon</span>;
+/** "Coming soon", with its small hourglass (Figma 1069:54744: 12 px, 5 from the words). */
+const Soon = () => (
+  <span className="moment-soon">
+    <Glyph name="hourglass" size={12} />
+    Coming soon
+  </span>
+);
 
 /** Quiet hours' times: a tag that says them, and two fields once it is pressed. */
 function Hours({

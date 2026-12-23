@@ -198,10 +198,11 @@
 .moment-soon {
   flex: none;
   box-sizing: border-box;
-  display: grid;
-  place-items: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   height: 22px;
-  padding: 0 9px;
+  padding: 0 9px 0 7px;
   border: 1px solid var(--kd-page-line);
   border-radius: 999px;
   font-family: var(--kd-type-text-label-family);
